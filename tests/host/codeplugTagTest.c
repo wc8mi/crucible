@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The generic channel-mode layer (docs/spec/channel-modes.md) on a simulated NOR flash, with a synthetic kind and system
 // type registered the way a mode module would: name check vectors, a tag's bytes, the live rule, a channel write that
 // renames, makes plain or lands on a stale tag, a delete, a kind this build doesn't know, the parameter block, a full
-// area, and the mode-scoped record families (a kind's radio-wide record, targets, receive lists, traffic keys)
+// area, the mode-scoped record families (a kind's radio-wide record, targets, receive lists, traffic keys), and another
+// editor's tag layout (2.5)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -598,6 +600,87 @@ static void test_aes_reference(void)
 }
 #endif
 
+// A tag of any kind at n under name, the record in its safe shape first
+static void raw_tag(uint16_t n, const char *name, uint8_t kind, uint8_t flags, const uint8_t *params, uint16_t len)
+{
+	channel_t c = make(name, RADIO_MODE_DMR, true);
+	CHECK(codeplug_set_channel(n, &c));
+	codeplug_tag_t t = { .kind = kind, .system = CODEPLUG_SYSTEM_NONE, .flags = flags };
+	CHECK(codeplug_tag_write(n, name, &t, params, len));
+}
+
+// The Open25 web editor's keyring header at EEPROM 0x7C00, with a good or a bad CRC
+static void keyring(bool good)
+{
+	uint8_t h[16] = { 'D', 'V', 'A', 'E', 'S', '1', 0, 0, 4, 96 };
+	uint32_t crc = storage_crc32(0, h, 12) ^ (good ? 0u : 1u);
+	for (unsigned i = 0; i < 4; i++)
+		h[12 + i] = (uint8_t)(crc >> (8 * i));
+	CHECK(storage_write(EE + 0x7C00u, h, sizeof h));
+	codeplug_reload();
+}
+
+// Another editor's layout (docs/spec/channel-modes.md 2.5): its channels read as unsupported, never as the mode our id
+// means, and a write from the radio keeps their tags as found
+static void test_other_layout(void)
+{
+	static const uint8_t aes[] = { 0x25, 0x07 };
+	static const uint8_t nxdn[] = { 0x01, 0x01, 0x01, 0x01, 0x07 };	// byte 3 = 1, key 7: our scrambler, its AES
+	static const uint8_t not_aes[] = { 0x11, 0x00 };
+	uint16_t tags = 99;
+	uint8_t v[16];
+	channel_t c;
+
+	fresh();
+	raw_tag(10, "AES", CODEPLUG_KIND_DMR_AES, CODEPLUG_TAG_TX, aes, sizeof aes);
+	raw_tag(11, "NX", CODEPLUG_KIND_NXDN, CODEPLUG_TAG_TX, nxdn, sizeof nxdn);
+	CHECK(!codeplug_tag_other_layout(&tags) && tags == 0);
+	CHECK(get(10).kind == CODEPLUG_KIND_DMR_AES && get(11).kind == CODEPLUG_KIND_NXDN && !get(11).rx_only);
+
+	// Its AM receive channel: kind 5 with no block. Unsupported, receive only; and now its NXDN AES is no scrambler
+	raw_tag(12, "AM", 5, 0, NULL, 0);
+	CHECK(codeplug_tag_other_layout(&tags) && tags == 1);
+	c = get(12);
+	CHECK(c.kind == CODEPLUG_KIND_OTHER && !codeplug_kind_built(c.kind) && c.rx_only);
+	CHECK(strcmp(codeplug_kind_name(c.kind), "?") == 0);
+	CHECK(get(11).kind == CODEPLUG_KIND_OTHER);
+	CHECK(get(10).kind == CODEPLUG_KIND_DMR_AES);	// ours, with its algorithm, stays AES
+	raw_tag(13, "AM2", 5, 0, not_aes, sizeof not_aes);
+	CHECK(codeplug_tag_other_layout(&tags) && tags == 2 && get(13).kind == CODEPLUG_KIND_OTHER);
+
+	// A write from the radio (a rename) keeps its tag byte for byte under the new name; a copy takes it
+	c = get(12);
+	strcpy(c.name, "AM Renamed");
+	CHECK(codeplug_set_channel(12, &c));
+	CHECK(tag_bytes(12, v, sizeof v) == 5 && v[0] == 5 && v[2] == (codeplug_name_check("AM Renamed") & 0xFF));
+	c = get(12);
+	CHECK(c.kind == CODEPLUG_KIND_OTHER && strcmp(c.name, "AM Renamed") == 0);
+	CHECK(codeplug_set_channel(15, &c) && codeplug_tag_copy(12, 15, &c));
+	CHECK(tag_bytes(15, v, sizeof v) == 5 && v[0] == 5 && get(15).kind == CODEPLUG_KIND_OTHER);
+
+	// Its other ids (6 YSF, 8 NXDN scrambler, 9 D-STAR) are signs too, and read as unsupported the same way
+	CHECK(codeplug_tag_remove(12) && codeplug_tag_remove(13) && codeplug_tag_remove(15));
+	CHECK(!codeplug_tag_other_layout(NULL) && get(11).kind == CODEPLUG_KIND_NXDN);
+	static const uint8_t ids[] = { 6, 8, 9 };
+	for (unsigned i = 0; i < sizeof ids; i++) {
+		raw_tag(14, "Other", ids[i], CODEPLUG_TAG_TX, NULL, 0);
+		CHECK(codeplug_tag_other_layout(&tags) && tags == 1);
+		CHECK(get(14).kind == CODEPLUG_KIND_OTHER && tag_bytes(14, v, sizeof v) == 5 && v[0] == ids[i]);
+		CHECK(!codeplug_kind_built(get(14).kind));
+		CHECK(get(11).kind == CODEPLUG_KIND_OTHER);
+		CHECK(codeplug_tag_remove(14));
+	}
+
+	// Its keyring alone is a sign; with a bad CRC it is none
+	fresh();
+	raw_tag(11, "NX", CODEPLUG_KIND_NXDN, CODEPLUG_TAG_TX, nxdn, sizeof nxdn);
+	keyring(false);
+	CHECK(!codeplug_other_keyring() && !codeplug_tag_other_layout(NULL) && get(11).kind == CODEPLUG_KIND_NXDN);
+	keyring(true);
+	CHECK(codeplug_other_keyring() && codeplug_tag_other_layout(&tags) && tags == 0);
+	CHECK(get(11).kind == CODEPLUG_KIND_OTHER && get(11).rx_only == false);
+}
+
 int main(void)
 {
 #if CONFIG_DMR_AES
@@ -613,6 +696,7 @@ int main(void)
 	test_full_area();
 	test_records();
 	test_systems();
+	test_other_layout();
 	sim_flash_free();
 	if (failures) {
 		printf("codeplugTagTest: %d failure(s)\n", failures);

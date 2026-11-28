@@ -12,6 +12,7 @@
 #include "ui/ui.h"
 #include "ui/i18n.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_tag.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
@@ -541,6 +542,9 @@ static void storage_section(dl_text_t *t)
 	codeplug_evidence(&ev_good, &ev_bad);
 	dl_text(t, "codeplug.foreign=%u\ncodeplug.accepted=%u\ncodeplug.evidence=%u,%u\n", codeplug_foreign(),
 		codeplug_acceptance() == CODEPLUG_ACCEPT_YES, ev_good, ev_bad);
+	uint16_t other_tags;
+	bool other = codeplug_tag_other_layout(&other_tags);
+	dl_text(t, "codeplug.other_layout=%u\ncodeplug.other_tags=%u\n", other, other_tags);
 	uint32_t zone_edits;
 	uint8_t zone_last;
 	zone_edit_stats(&zone_edits, &zone_last);

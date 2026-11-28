@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Codeplug: an open-firmware codeplug in the board's data flash (docs/spec/open-firmware-cps.md 7,
 // docs/spec/hardware-dm1701.md 13.2), or a small built-in set of simplex FM channels when there is none.
 // Records are read from flash on demand; RAM holds only an in-use bitmap of the channels and the used zone slots.
@@ -122,6 +123,11 @@ static uint8_t used[CH_MAX / 8];	// bit set = channel record passed the checks
 // Bit per bank where a read failed at the index (its in-use bitmap, or a record it marks): which of its channels exist
 // isn't known, so until an index reads it nothing writes that bitmap (it would clear their bits) or a free slot there
 static uint8_t banks_unread;
+static bool other_keyring;	// another editor's keyring header found at the last index (codeplug_other_keyring)
+
+// The Open25 web editor's AES keyring (docs/spec/channel-modes.md 2.5): a 16 byte header at EEPROM 0x7C00, the
+// magic "DVAES1" and two NULs, slot count 4, entry size 96, CRC-32 of bytes 0-11 at 12. Our layout leaves 0x7C00 unused
+#define OTHER_KEYRING	EE(0x7C00u)
 _Static_assert(CH_BANKS <= 8u, "banks_unread");
 static uint16_t channel_max;		// highest used channel number
 static uint8_t zone_slot[ZONE_SLOTS];
@@ -533,6 +539,19 @@ static void index_builtin(void)
 	}
 }
 
+static bool keyring_found(void)
+{
+	static const uint8_t magic[8] = { 'D', 'V', 'A', 'E', 'S', '1', 0, 0 };
+	uint8_t h[16];
+	return flash_read(OTHER_KEYRING, h, sizeof h) && memcmp(h, magic, sizeof magic) == 0 && h[8] == 4u &&
+	       h[9] == 96u && le32(&h[12]) == storage_crc32(0, h, 12);
+}
+
+bool codeplug_other_keyring(void)
+{
+	return other_keyring;
+}
+
 static codeplug_source_t index_all(void)
 {
 	const hal_flash_map_t *m = have_flash() ? board.flash->map : NULL;
@@ -549,6 +568,7 @@ static codeplug_source_t index_all(void)
 		index_channels();
 		index_evidence();
 	}
+	other_keyring = keyring_found();
 	// Records in use that fail the rule are another firmware's codeplug: shown as none (the built-in set), the bytes
 	// left alone
 	if (codeplug_foreign()) {

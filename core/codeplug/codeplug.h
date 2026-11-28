@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug as the core sees it: channels, zones, contacts and RX group lists, whatever format is stored
 // underneath. This is the editing model the UI and the CPS share (docs/spec/codeplug-native.md 2).
 // Today it is stored in the open-firmware layout (docs/spec/open-firmware-cps.md 7), read on demand and written through
@@ -92,6 +93,9 @@ codeplug_source_t codeplug_source(void);
 bool codeplug_foreign(void);
 // The evidence counts behind it: the good and bad open-firmware records found
 void codeplug_evidence(uint16_t *good, uint16_t *bad);
+// Another editor's AES keyring header was found at the last index: a sign of its tag layout (codeplug_tag.h,
+// docs/spec/channel-modes.md 2.5)
+bool codeplug_other_keyring(void);
 // "Start new": clear what the radio reads of the other firmware's codeplug (general settings up to the hang times,
 // boot text, quick keys, contacts) and start a stored one from the built-in set. true when the codeplug is ours after
 bool codeplug_start_new(void);
