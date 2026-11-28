@@ -887,8 +887,9 @@ beepReel: beepReel.c beep_names.awk $(UIDEPS) $(BEEP_DIR)/beep.c $(BEEP_DIR)/bee
 	$(CC) -I$(BEEPINC) $(UIFLAGS) -o $@ beepReel.c $(UIAPP) $(BEEP_DIR)/beep.c -lz
 
 # The highlight colors the gallery shows its color pages in: the list in .github/workflows/ui-gallery.yml, so the
-# committed gallery and a pull request's before / after pictures show the same colors
-UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p' $(ROOT)/.github/workflows/ui-gallery.yml)
+# committed gallery and a pull request's before / after pictures show the same colors. Without the workflow file
+# (Crucible deletes it), its list as last kept, so the gallery keeps its color pages
+UI_GALLERY_COLORS ?= $(or $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p' $(ROOT)/.github/workflows/ui-gallery.yml 2>/dev/null),red yellow light_blue)
 
 ui-gallery: uiSim uiSimParrot
 	rm -rf $(ROOT)/docs/ux/screens/*/
@@ -1823,15 +1824,17 @@ run-cpsfast: cpsFastTest
 PYTHON  ?= $(shell command -v python3)
 TESTS   += cpsSim
 SIMDL   := $(CPSF) $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/debuglink_iddb.c $(CORE)/debuglink/dl_fmt.c \
-	   $(CORE)/debuglink/debuglink_view_power.c
+	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/codeplug/codeplug_records.c
+# --detail prints a YSF channel's block as the radio reads it
+SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1
 
-cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
+cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h $(CORE)/ysf/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
 
 # cpsSim as one real radio (site/tests/fixtures.py): SIM_RADIO_H its generated header (name, flash map, power levels,
 # features), SIM_DEFS the board's codeplug base defines (board.mk MCU_DEFS), SIM_OUT the program
 sim-radio: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(SIM_RADIO_H)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 -DSIM_RADIO_H='"$(SIM_RADIO_H)"' $(SIM_DEFS) -o $(SIM_OUT) \
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) -DSIM_RADIO_H='"$(SIM_RADIO_H)"' $(SIM_DEFS) -o $(SIM_OUT) \
 		cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
 .PHONY: sim-radio
 

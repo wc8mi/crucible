@@ -101,7 +101,7 @@ static void make_line(uint8_t *line, char number, uint32_t id, const char *epoch
 	line[0] = (uint8_t)number;
 	line[1] = ' ';
 	static const char alpha5[] = "ABCDEFGHJKLMNPQRSTUVWXYZ";	// 10 to 33: Alpha-5 skips I and O
-	line[2] = id < 100000u ? (uint8_t)('0' + id / 10000u) : (uint8_t)alpha5[id / 10000u - 10u];
+	line[2] = (uint8_t)(id < 100000u ? (char)('0' + id / 10000u) : alpha5[id / 10000u - 10u]);
 	line[3] = (uint8_t)('0' + id / 1000u % 10u);
 	line[4] = (uint8_t)('0' + id / 100u % 10u);
 	line[5] = (uint8_t)('0' + id / 10u % 10u);
@@ -749,7 +749,7 @@ static void test_alpha5_and_listen_only_profiles(void)
 	CHECK(command(list, sizeof(list)) == 10u && output[0] == DL_ST_OK && output[1] == 1u &&
 	      get32(output + 2u) == 101102u);
 
-	// Full-size arrays: the setters' prototypes take SATELLITE_PROFILE_MAX entries (GCC -Wstringop-overread)
+	// Full-size arrays: the store's prototypes declare [SATELLITE_PROFILE_MAX], and GCC checks a call against it
 	satellite_frequency_profile_t listen[SATELLITE_PROFILE_MAX] = {
 		{ 59112u, "SONATE-2", 145880000u, 0u, 0u },
 		{ 101101u, "SO-131", 436888000u, 145925000u, 0u },
