@@ -11269,6 +11269,7 @@ static void m17_far_call(const char *src, const char *dst, uint8_t can, uint16_t
 static void test_m17(void)
 {
 	radio_m17_stats_t s0, s1;
+	settings_t saved;
 	radio_m17_settings_t set;
 	size_t len = 0;
 	char buf[4096];
@@ -11330,6 +11331,19 @@ static void test_m17(void)
 	m17_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "m17.built=1\n") && strstr(buf, "m17.on=1\n") && strstr(buf, "m17.rx.src=N1ABC\n") &&
 	      strstr(buf, "m17.run.can=5\n") && strstr(buf, "m17.run.dst=ALL\n") && strstr(buf, "m17.rx.deny=none\n"));
+
+	// A beep after the call is mixed into M17's stream, not played on its own: one of its own took the stream over and
+	// stopped it at its end, and no later call decoded (the bench, 6e68d6e4)
+	beep_stats_t bs0, bs1;
+	beep_get_stats(&bs0);
+	req(RREQ_BEEP, BEEP_KEY);
+	run(2000);
+	beep_get_stats(&bs1);
+	CHECK(bs1.shared == bs0.shared + 1 && aud.started && aud.cb != NULL);
+	radio_m17_stats(&s0);
+	m17_far_call("N1ABC", "ALL", 5, 0, 20);
+	radio_m17_stats(&s1);
+	CHECK(s1.c2_frames >= s0.c2_frames + 36);
 
 	// Another CAN is not played; with hear-any it is
 	radio_m17_stats(&s0);
@@ -11425,6 +11439,41 @@ static void test_m17(void)
 	m17_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "m17.set.can=3\n") && strstr(buf, "m17.set.dst=M17-M17\n") && strstr(buf, "m17.rx.dst=M17-M17\n"));
 	req(RREQ_VFO, 0);
+	run(200);
+
+	// After a crash (radio_core_safe_start): the saved M17 VFO comes back in FM, M17 not started. The saved mode stays M17,
+	// so the next start, the crash seen, brings it back
+	req(RREQ_VFO, 1);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	run(5000);
+	settings_read(&saved);
+	CHECK(saved.vfo && settings_vfo_mode(&saved) == RADIO_MODE_M17);
+	radio_core_safe_start(true);
+	boot();
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && !radio_m17_running() && sm.view.safe_start);
+	run(5000);
+	settings_read(&saved);
+	CHECK(settings_vfo_mode(&saved) == RADIO_MODE_M17);
+	boot();		// the next start: no crash
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running() && !sm.view.safe_start);
+	// ... and a saved M17 channel gives way to the VFO, in FM; the channel is one key away
+	req(RREQ_VFO, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(5000);
+	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	radio_core_safe_start(true);
+	boot();
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && !radio_m17_running() && sm.view.safe_start);
+	req(RREQ_VFO, 0);
+	run(200);
+	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	// An FM channel after a crash: nothing to give way
+	req(RREQ_ZONE_POS, 0);
+	run(5000);
+	radio_core_safe_start(true);
+	boot();
+	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && sm.view.safe_start);
 	run(200);
 
 	// A board whose air interface can't carry M17: the channel is not taken as M17

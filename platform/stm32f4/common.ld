@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 The RadioFoundry Authors */
+/* Copyright (c) 2026 David Behnke */
 /* STM32F4 application layout, INCLUDEd by each board's memory.ld after its MEMORY (FLASH, RAM, CCMRAM). The image
  * starts with the vector table at ORIGIN(FLASH) (board.mk APP_BASE, where the bootloader starts the application).
  *
@@ -12,9 +13,13 @@ ENTRY(Reset_Handler)
 /* The initial stack pointer: the top of the board's RAM region. One stock bootloader rejects SP = top of RAM
  * (hardware-dm1701.md 18 (1)), so the regions end 4 bytes short */
 _estack = ORIGIN(RAM) + LENGTH(RAM);
-_Min_Heap_Size = 0x1000;
-_Min_Stack_Size = 0x800;	/* main stack: start-up and interrupts (at least this much RAM stays free for it) */
-_Min_Task_Heap = 24K;		/* the RTOS heap: every task stack (about 20 KB with DMR), queues */
+_Min_Heap_Size = 0x1000;	/* the RTOS heap's main RAM region: at least this much stays free for it */
+_Min_Stack_Size = 0x1000;	/* main stack: start-up, interrupts and a fault's capture, at the top of RAM (300 B measured) */
+_Min_Task_Heap = 24K;		/* the RTOS heap's CCM region: every task stack (about 20 KB with DMR), queues */
+/* The RTOS heap, both regions: the tasks at start-up (19.3 KB used in FM, measured), then what a mode's start takes on
+ * top (an air mode's: the audio task 5.1 KB, the prompt FIFO 1.8 KB, the DMR soft combiner 2 KB while the switch
+ * overlaps it) and a margin. A CCM-only heap of 28.5 KB ran out as M17 started, which this would have refused */
+_Min_Rtos_Heap = 32K;
 _Ccm_Spare = 256;		/* CCM the heap leaves free, so the build's memory report shows what the statics use */
 
 SECTIONS
@@ -78,17 +83,25 @@ SECTIONS
 	} >CCMRAM
 	ASSERT(_eccmheap - _sccmheap >= _Min_Task_Heap, "CCM: less than _Min_Task_Heap left for the RTOS heap (task stacks)")
 
+	/* The least main RAM the statics leave: the link fails without it. No _sbrk: the C heap is never used */
 	._user_heap_stack :
 	{
 		. = ALIGN(8);
 		PROVIDE(end = .);
 		PROVIDE(_end = .);
-		/* Nothing uses the heap (no _sbrk): the main stack may grow down to here, its canary words (irq_stack.c) */
-		__main_stack_bottom = .;
 		. = . + _Min_Heap_Size;
 		. = . + _Min_Stack_Size;
 		. = ALIGN(8);
 	} >RAM
+
+	/* The rest of main RAM below the main stack: the RTOS heap's second region (ccm.c), taken after the CCM's. Symbols,
+	 * not a section, so the memory report shows what the statics take, plus the reserve above. The main stack may grow
+	 * down to __main_stack_bottom, its canary words (irq_stack.c) */
+	_sramheap = ALIGN(_ebss, 8);
+	__main_stack_bottom = (_estack - _Min_Stack_Size) & ~7;
+	_esramheap = __main_stack_bottom;
+	ASSERT(_esramheap - _sramheap >= _Min_Heap_Size, "RAM: less than _Min_Heap_Size left for the RTOS heap's second region")
+	ASSERT((_eccmheap - _sccmheap) + (_esramheap - _sramheap) >= _Min_Rtos_Heap, "RTOS heap: less than _Min_Rtos_Heap in all")
 
 	/DISCARD/ : { libc.a(*) libm.a(*) libgcc.a(*) }
 	.ARM.attributes 0 : { *(.ARM.attributes) }

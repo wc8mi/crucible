@@ -100,6 +100,8 @@ bool radio_m17_in_force(radio_m17_settings_t *out);
 bool radio_m17_begin(const channel_t *ch, uint16_t number, const char *radio_name);
 void radio_m17_end(void);
 bool radio_m17_running(void);
+// The voice stream runs (radio task): a beep mixes into it instead of taking the stream over
+bool radio_m17_streaming(void);
 void radio_m17_retuned(void);
 // The settings changed: the engine takes them
 void radio_m17_apply(const channel_t *ch, uint16_t number, const char *radio_name);

@@ -874,7 +874,7 @@ the original firmware sounds the same on this radio is not checked); UHF receive
 | PLL | M 4, N 72, P 2, Q 3: SYSCLK 72 MHz, USB 48 MHz |
 | Buses | AHB 72 MHz, APB1 36 MHz (timers 72 MHz), APB2 72 MHz |
 | Flash | 0x0800C000-0x080BFFFF application (sectors 3-9, 720 KB); sectors 10-11 kept for the codec |
-| RAM | 128 KB main SRAM (DMA buffers), 64 KB CCM (RTOS heap and task stacks, `RFOUNDRY_CPU_RAM`) |
+| RAM | 128 KB main SRAM (DMA buffers, the RTOS heap's second region), 64 KB CCM (RTOS heap and task stacks, `RFOUNDRY_CPU_RAM`) |
 
 ### 19.3 Board revisions in one image
 

@@ -142,6 +142,31 @@ runs in main SRAM only, so the words and the record survive it.
 The debug link's view section `reset` (23) shows it with or without a record: `reset.cause`, `reset.flags` (the chip's
 register as read, 0 without one), `reset.uptime_ms`, `reset.warm`.
 
+### 1.4 A safe start
+
+A mode that faults or hangs the radio as it starts would do it again at every power-up, the saved VFO or channel
+bringing it back each time. So a start that follows a crash starts in FM. Code: `crash_safe_start` in
+`core/crash/crash.c`, `radio_core_safe_start` in `core/radio/radio_sm.c`, called by `core/app/app.c` before the radio
+task starts.
+
+| Start | Safe |
+|---|---|
+| after the watchdog (`reset.cause` `watchdog`) | yes |
+| with a record the UI hasn't shown (no `CRASH_F_SEEN`) | yes |
+| after a crash already shown, a reboot, a power-on | no |
+
+A safe start changes only how the radio comes up, never what is saved:
+
+| Saved | Comes up in |
+|---|---|
+| the VFO in an air-interface mode (P25, NXDN, YSF, M17) | the VFO in its default mode |
+| a channel in an air-interface mode | the VFO in its default mode; the channel is one key away and starts as usual |
+| anything else | as saved |
+
+The saved mode and channel stay, so the next start, the crash seen, brings them back. A return from a detour (scan,
+dual watch) restores the VFO as saved. The debug link's `core` view shows `safe_start` 1 for such a start. Builds
+without `CONFIG_CRASH_LOG` never start safe.
+
 ## 2. Platforms
 
 ### 2.1 STM32F4

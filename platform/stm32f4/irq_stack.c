@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The main stack's fill and canary (platform.h). Once the scheduler runs, the main stack (MSP) holds only the interrupt
 // handlers' frames: the tasks run on their own stacks, and starting the scheduler sets MSP back to the vector table's
-// initial value (_estack), dropping main()'s frames. The stack has no end of its own: it may grow down to the end of
-// .bss (common.ld __main_stack_bottom), and past that it overwrites data. FreeRTOS checks the task stacks only, so
-// main() fills the free part first, the tick checks the lowest words, and the debug link reads how much of the fill was
-// never touched (the same scheme as the HR_C7000's interrupt stack).
+// initial value (_estack), dropping main()'s frames. It may grow down to common.ld __main_stack_bottom, _Min_Stack_Size
+// below the top of RAM, and past that it overwrites the RTOS heap's main RAM region. FreeRTOS checks the task stacks
+// only, so main() fills the free part first, the tick checks the lowest words, and the debug link reads how much of the
+// fill was never touched (the same scheme as the HR_C7000's interrupt stack).
 #include "config.h"
 #include "platform.h"
 #include "FreeRTOS.h"

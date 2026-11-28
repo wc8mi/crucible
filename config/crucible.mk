@@ -17,3 +17,16 @@ CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
 MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+
+# The STM32F4 radios run M17 at the edge of their RAM: these network services, little used on a handheld, are off there
+# to give M17 room (measured with CONFIG_M17=y: main RAM -8 KB and flash -31 KB on each; on one, the radio task's free
+# stack 112 -> 512 B). The web control page, HTTP API, APRS-IS, KISS and the DMR IP gateway stay. The maximal build
+# still turns them on
+ifeq ($(PLATFORM),stm32f4)
+CONFIG_SNMP ?= n
+CONFIG_DMR_CONTROL_STATION ?= n
+CONFIG_NET_USRP ?= n
+CONFIG_NET_RIGCTL ?= n
+CONFIG_MDNS ?= n
+CONFIG_TFTP ?= n
+endif

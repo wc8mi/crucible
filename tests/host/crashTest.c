@@ -237,6 +237,35 @@ static void test_reset(void)
 	have_boot = true;
 }
 
+// A safe start (crash_safe_start): after the watchdog, or a crash the UI hasn't shown; not after a reboot or a crash seen
+static void test_safe_start(void)
+{
+	crash_record_t r = fault();
+
+	memset(&store, 0, sizeof store);
+	chip_cause = CRASH_RESET_UNKNOWN;
+	hal_crash_soft_mark();
+	crash_init();
+	CHECK(!crash_safe_start());		// a reboot, no record
+	chip_cause = CRASH_RESET_WATCHDOG;
+	crash_init();
+	CHECK(crash_safe_start());		// the watchdog: a hang the hang check didn't catch
+	chip_cause = CRASH_RESET_UNKNOWN;
+	crash_seal(&r, NULL);
+	store = r;
+	hal_crash_soft_mark();			// a crash's restart is a software reset
+	crash_init();
+	CHECK(crash_last() != NULL && crash_safe_start());
+	crash_mark(CRASH_F_SEEN);		// the UI showed it: this start stays safe ...
+	CHECK(crash_safe_start());
+	hal_crash_soft_mark();
+	crash_init();
+	CHECK(!crash_safe_start());		// ... and the next one isn't
+	crash_clear();
+	crash_init();
+	CHECK(!crash_safe_start());
+}
+
 static void test_pack(void)
 {
 	crash_record_t r = fault();
@@ -718,6 +747,7 @@ int main(void)
 	test_seal();
 	test_store();
 	test_reset();
+	test_safe_start();
 	test_pack();
 	test_summary();
 	test_ui_svc();
