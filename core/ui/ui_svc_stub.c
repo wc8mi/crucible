@@ -128,8 +128,15 @@ WEAK bool ui_svc_call_alert(uint32_t id) { (void)id; return false; }
 WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
 
 WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
+#if CONFIG_POSITION
+WEAK bool ui_svc_position_set_fixed(int32_t lat_e7, int32_t lon_e7) { (void)lat_e7; (void)lon_e7; return false; }
+#endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 WEAK bool ui_svc_position_save_gps(void) { return false; }
+#endif
+#if CONFIG_CLOCK
+WEAK bool ui_svc_clock_now(int64_t *utc_s, uint8_t *src, uint32_t *age_s) { (void)utc_s; (void)src; (void)age_s; return false; }
+WEAK bool ui_svc_clock_set(int64_t utc_s) { (void)utc_s; return false; }
 #endif
 #if CONFIG_SATELLITE_TLE
 WEAK uint8_t ui_svc_satellite_count(void) { return 0; }
@@ -265,6 +272,7 @@ static int32_t nxdn_default[UI_SET_NXDN_TG - UI_SET_NXDN_RATE + 1] = { 0, 0, 1, 
 static int32_t scan_delay_ms = RADIO_SCAN_DELAY_MS;
 static int32_t scan_resume = SCAN_RESUME_CARRIER, scan_hold_s = RADIO_SCAN_HOLD_S;	// and its resume mode and hold
 static int32_t ysf_vfo[2];	// the VFO in YSF, past the table too: DN Wide
+static int32_t sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch, past the table too: the store's default
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -294,6 +302,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return scan_hold_s;
 	if (id == UI_SET_YSF_VOICE || id == UI_SET_YSF_NARROW)
 		return ysf_vfo[id - UI_SET_YSF_VOICE];
+	if (id == UI_SET_SAT_SQUELCH)
+		return sat_squelch;
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return rx_audio_preferences[id - UI_SET_RX_AGC_DMR];
@@ -356,6 +366,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value > (id == UI_SET_YSF_VOICE ? 2 : 1))
 			return false;
 		ysf_vfo[id - UI_SET_YSF_VOICE] = value;
+		return true;
+	}
+	if (id == UI_SET_SAT_SQUELCH) {
+		if (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL)
+			return false;
+		sat_squelch = value;
 		return true;
 	}
 	if (id >= UI_SET_RAM_COUNT)

@@ -85,6 +85,9 @@
 #include "audio/rx_agc.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
+#if CONFIG_CLOCK
+#include "clock/clock.h"
+#endif
 #endif
 // The board is changed at run time here (display, key map): this file defines it writable, the UI sees it const
 #define board board_as_declared
@@ -820,6 +823,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	if ((id == UI_SET_YSF_VOICE && (value < 0 || value > 2)) ||
 	    (id == UI_SET_YSF_NARROW && value != 0 && value != 1))
 		return false;	// ui_svc_storage.c's ysf_vfo_set: DN, VW, V/D mode 1; Wide, Narrow
+	if (id == UI_SET_SAT_SQUELCH && (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL))
+		return false;
 #if CONFIG_NXDN
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
 		return sim_nxdn_default(id, value);
@@ -1758,8 +1763,9 @@ void radio_req_monitor(bool down)
 {
 	if (down)
 		to_selected();
-	// As the radio core (#19): on DMR a short press toggles digital monitor on its release; FM holds it open
-	if (view.ch.mode == RADIO_MODE_DMR && !view.monitor) {
+	// As the radio core (#19): on DMR, NXDN and P25 a short press toggles digital monitor on its release; FM holds it
+	// open
+	if (radio_dmon_mode(&view.ch) && !view.monitor) {
 		if (!down) {
 			view.dmr.hear_all_latch = !view.dmr.hear_all_latch;
 			view.dmr.hear_all = view.dmr.hear_all_latch;
@@ -2510,6 +2516,7 @@ static bool sim_satellite_path_pending;
 static bool sim_satellite_los_pending;
 static bool sim_satellite_future_pass;
 static bool sim_satellite_empty;
+static uint8_t sim_satellite_missing;	// RADIO_SAT_SCAN_NO_POSITION / _NO_TIME: what the scan lacks (0: nothing)
 static uint16_t sim_satellite_tle_age_days;
 static uint32_t sim_satellite_test_id_offset;
 static const char *const sim_satellite_names[] = { "ISS", "NOAA 19", "SO-50", "AO-91", "AO-123" };
@@ -2632,8 +2639,44 @@ bool ui_svc_satellite_scan(bool enabled)
 
 void ui_svc_satellite_poll(void) { }
 
+#if CONFIG_CLOCK
+// The clock (ui_svc.h): unset until "clockgps" or the Date & time screen sets it; its age stands still
+static int64_t sim_clock_utc;
+static uint8_t sim_clock_src;
+bool ui_svc_clock_now(int64_t *utc_s, uint8_t *src, uint32_t *age_s)
+{
+	if (sim_clock_src == CLOCK_SRC_NONE)
+		return false;
+	if (utc_s != NULL) *utc_s = sim_clock_utc;
+	if (src != NULL) *src = sim_clock_src;
+	if (age_s != NULL) *age_s = sim_clock_src == CLOCK_SRC_GPS ? 180u : 0u;
+	return true;
+}
+
+bool ui_svc_clock_set(int64_t utc_s)
+{
+	if (utc_s < 1577836800)	// 2020-01-01, as the clock refuses
+		return false;
+	sim_clock_utc = utc_s;
+	sim_clock_src = CLOCK_SRC_MANUAL;
+	return true;
+}
+#endif
+
 void ui_svc_satellite_scan_state(uint8_t *status, uint8_t *completed, uint8_t *total, uint8_t *passes)
 {
+	uint8_t missing = sim_satellite_missing;
+#if CONFIG_CLOCK
+	if (missing == RADIO_SAT_SCAN_NO_TIME && sim_clock_src != CLOCK_SRC_NONE)
+		missing = 0;	// the next scan finds the time
+#endif
+	if (status != NULL && missing != 0u) {
+		*status = missing;
+		if (completed != NULL) *completed = 0u;
+		if (total != NULL) *total = ui_svc_satellite_count();
+		if (passes != NULL) *passes = 0u;
+		return;
+	}
 	if (status != NULL) *status = sim_satellite_predicting ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
 	if (completed != NULL) *completed = sim_satellite_predicting ? 2u : ui_svc_satellite_count();
 	if (total != NULL) *total = ui_svc_satellite_count();
@@ -2889,6 +2932,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SCAN_DELAY_MS - UI_SET_RAM_COUNT] = RADIO_SCAN_DELAY_MS;	// the radio core's default
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
+	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -2942,7 +2986,12 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
 	sim_satellite_empty = false;
+	sim_satellite_missing = 0;
 	sim_satellite_tle_age_days = 1u;
+#if CONFIG_CLOCK
+	sim_clock_utc = 0;
+	sim_clock_src = CLOCK_SRC_NONE;
+#endif
 	memset(&satellite_view, 0, sizeof satellite_view);
 #endif
 	vfo_mode = RADIO_MODE_FM;	// a fresh VFO
@@ -3270,6 +3319,7 @@ static bool check(const char *kv, char *err, size_t len)
 		snprintf(got, sizeof got, "%u", (unsigned char)value[0] == 0x81);
 	}
 	else if (strcmp(key, "masterpower") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_MASTER_POWER));
+	else if (strcmp(key, "satsquelch") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SAT_SQUELCH));
 	else if (strcmp(key, "power") == 0) snprintf(got, sizeof got, "%u", view.power);
 	else if (strcmp(key, "sq") == 0) snprintf(got, sizeof got, "%u", view.squelch);
 	else if (strcmp(key, "ts") == 0) snprintf(got, sizeof got, "%u", view.dmr.ts);
@@ -4432,6 +4482,21 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "satnopos") == 0) {	// no GPS fix and no fixed position
+		sim_satellite_missing = RADIO_SAT_SCAN_NO_POSITION;
+		return true;
+	}
+	if (strcmp(t, "satnotime") == 0) {	// the clock is not set
+		sim_satellite_missing = RADIO_SAT_SCAN_NO_TIME;
+		return true;
+	}
+#if CONFIG_CLOCK
+	if (strcmp(t, "clockgps") == 0) {	// a GPS fix set the clock to 2026-11-27 13:05:09 UTC, 3 minutes ago
+		sim_clock_utc = 1795784709;
+		sim_clock_src = CLOCK_SRC_GPS;
+		return true;
+	}
+#endif
 	if (strcmp(t, "satnopasses") == 0) {
 		sim_satellite_no_passes = true;
 		return true;
@@ -4610,5 +4675,15 @@ void ui_svc_p25_parrot_view(p25_parrot_view_t *out)
 		out->cal[i].gain_q16 = 98407u + i * 20000u;
 		out->cal[i].limited_blocks = (uint16_t)i;
 	}
+}
+#endif
+
+#if CONFIG_POSITION
+// The fixed position as one change (ui_svc.h): the sim keeps both halves as settings
+bool ui_svc_position_set_fixed(int32_t lat_e7, int32_t lon_e7)
+{
+	if (lat_e7 < -900000000 || lat_e7 > 900000000 || lon_e7 < -1800000000 || lon_e7 > 1800000000)
+		return false;
+	return ui_svc_setting_set(UI_SET_POS_FIXED_LAT, lat_e7) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, lon_e7);
 }
 #endif

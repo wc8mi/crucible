@@ -297,6 +297,12 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		uint8_t squelch = SETTINGS_FIELD(squelch);
 		return squelch <= 9 ? squelch : ui_svc_ram_get(id);
 	}
+#if CONFIG_SATELLITE_TLE
+	case UI_SET_SAT_SQUELCH: {
+		uint8_t squelch = SETTINGS_FIELD(sat_squelch);
+		return squelch <= SETTINGS_SAT_SQUELCH_NORMAL ? squelch : SETTINGS_SAT_SQUELCH_OPEN;
+	}
+#endif
 #if CONFIG_RX_EXT
 	case UI_SET_RX_EXT:
 		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_RX_EXT) != 0;
@@ -800,6 +806,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		settings_end(hal_millis());
 		radio_req_reload();	// the default squelch is a preference the radio core reads on reload
 		return true;
+#if CONFIG_SATELLITE_TLE
+	case UI_SET_SAT_SQUELCH:
+		if (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL)
+			return false;
+		st = settings_begin();
+		st->sat_squelch = (uint8_t)value;
+		settings_end(hal_millis());
+		radio_req_satellite_squelch((uint8_t)value);	// not a reload: that would end a tracking session
+		return true;
+#endif
 #if CONFIG_RX_EXT
 	case UI_SET_RX_EXT:
 		st = settings_begin();
@@ -999,6 +1015,21 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return ui_svc_ram_set(id, value);
 	}
 }
+
+#if CONFIG_POSITION
+// Both halves at once: set one after the other, a report between them would send half the old position
+bool ui_svc_position_set_fixed(int32_t lat_e7, int32_t lon_e7)
+{
+	if (lat_e7 < -900000000 || lat_e7 > 900000000 || lon_e7 < -1800000000 || lon_e7 > 1800000000)
+		return false;
+	position_cfg_t pc;
+	position_get_cfg(&pc);
+	pc.fix_lat = lat_e7;
+	pc.fix_lon = lon_e7;
+	position_set_cfg(&pc, hal_millis());
+	return true;
+}
+#endif
 
 // --- Codeplug writes, on the housekeeping task (storage_job_post) ---
 

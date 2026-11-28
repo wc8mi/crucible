@@ -210,6 +210,31 @@ static const flow_t flows[] = {
 	  "screen=satellite shows=ISS", 15, false },
 	{ "Canceled satellite TLE entry reopens empty", "", "ok 6 9 ok ctx 2 back back ctx",
 	  "screen=satellite-tle-text hides=A_", 19, false },
+	// What the prediction lacks opens the screen that sets it (docs/spec/clock.md)
+	{ "Pass list without a position says so", "satnopos", "ok 6 9",
+	  "screen=satellite-passes shows=No_position:_set_it focus=No_position:_set_it", 3, false },
+	{ "Pass list without a position opens Fixed position", "satnopos ok 6 9", "ok", "screen=fixed-pos", 1, false },
+	{ "Pass list without a time says so", "satnotime", "ok 6 9",
+	  "screen=satellite-passes shows=No_time:_set_it focus=No_time:_set_it", 3, false },
+#if CONFIG_CLOCK
+	{ "Pass list without a time opens Date & time", "satnotime ok 6 9", "ok",
+	  "screen=clock shows=Not_set", 1, false },
+	{ "Pass list fills in once the clock is set", "clockgps satnotime", "ok 6 9",
+	  "screen=satellite-passes shows=Next_passes", 3, false },
+	{ "Clock typed date", "satnotime ok 6 9 ok", "ok 2 0 2 6 1 1 2 7 ok",
+	  "screen=clock toast=Time_set shows=2026-11-27 shows=00:00:00 shows=Typed", 10, false },
+	{ "Clock typed time keeps the date", "clockgps ok 7 5 down down down down down ok", "down ok 0 7 3 0 0 0 ok",
+	  "toast=Time_set shows=2026-11-27 shows=07:30:00", 9, false },
+	{ "Clock Up steps the field with a wrap", "clockgps ok 7 5 down down down down down ok", "down ok down long:ok",
+	  "toast=Time_set shows=12:05:09", 4, false },
+	{ "Clock refuses a year before 2020", "satnotime ok 6 9 ok", "ok 1 9 9 9",
+	  "toast=Year_2020_to_2099 shows=[2026]-01-01", 5, false },
+	{ "Clock BACK takes a digit, then leaves unchanged", "satnotime ok 6 9 ok", "ok 2 0 back back back",
+	  "screen=clock shows=Not_set toast=none", 6, false },
+	{ "Clock source and age", "clockgps ok 7 5 down down down down down ok", "", "shows=GPS,_3m shows=13:05:09", 0, false },
+	{ "Date & time from Settings > Location", "ok 7 5 down down down down down", "ok",
+	  "screen=clock shows=Not_set", 1, false },
+#endif
 #endif
 	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
 	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
@@ -238,6 +263,29 @@ static const flow_t flows[] = {
 #endif
 #endif
 	{ "P25 channel shows its mode", "dlmode:p25", "", "mode=p25 screen=home shows=P25 hides=No_tone hides=12.5k hides=25k hides=SQ5", 0, false },
+	// Digital monitor on P25 and NXDN as on DMR (ADR 007): the monitor key's press, tile 5, a Monitor toggle key
+#if CONFIG_P25	// digital monitor needs the P25 engine (radio_dmon_mode)
+	{ "P25 monitor key: digital monitor", "dlmode:p25", "mon",
+	  "mode=p25 hearall=1 monitor=0 toast=Digital_monitor_on",
+	  1, false },
+	{ "P25 monitor key, again: off", "dlmode:p25 mon", "mon", "hearall=0 toast=Digital_monitor_off", 1,
+	  false },
+	{ "P25 quick 5: digital monitor", "dlmode:p25", "quick 5", "hearall=1 monitor=0", 2, false },
+	{ "P25 monitor toggle key: digital monitor", "dlmode:p25", "monkey", "hearall=1 monitor=0", 1, false },
+	{ "P25 digital monitor: DMon on Home", "dlmode:p25 mon", "wait:100", "screen=home shows=DMon", 0, false },
+	{ "P25 digital monitor off: no DMon", "dlmode:p25 mon mon", "wait:100", "screen=home hides=DMon", 0, false },
+#endif
+#if CONFIG_NXDN
+	{ "NXDN monitor key: digital monitor", "dlmode:nxdn", "mon",
+	  "mode=nxdn hearall=1 monitor=0 toast=Digital_monitor_on",
+	  1, false },
+	{ "NXDN monitor key, again: off", "dlmode:nxdn mon", "mon", "hearall=0 toast=Digital_monitor_off", 1,
+	  false },
+	{ "NXDN quick 5: digital monitor", "dlmode:nxdn", "quick 5", "hearall=1 monitor=0", 2, false },
+	{ "NXDN monitor toggle key: digital monitor", "dlmode:nxdn", "monkey", "hearall=1 monitor=0", 1, false },
+	{ "NXDN digital monitor: DMon on Home", "dlmode:nxdn mon", "wait:100", "screen=home shows=DMon", 0, false },
+	{ "NXDN digital monitor off: no DMon", "dlmode:nxdn mon mon", "wait:100", "screen=home hides=DMon", 0, false },
+#endif
 #if CONFIG_NXDN
 	// NXDN the same way: the power, the RAN sent and the rate in the chips, the group PTT calls on the talk line
 	{ "NXDN channel shows its mode", "dlmode:nxdn", "", "mode=nxdn screen=home shows=NXDN shows=RAN_1_4800 shows=TG_1 hides=No_tone hides=SQ5", 0, false },
@@ -1520,6 +1568,21 @@ static const flow_t flows[] = {
 #if CONFIG_SATELLITE_TLE
 	{ "L save GPS without a fix", "ok 7 5 down down down down", "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
 #endif
+#if CONFIG_SATELLITE_TLE
+	// Settings > Talk & listen > Pass squelch (satellite.md, Pass squelch): just above the last row, Default TX power
+#if CONFIG_TX_POWER_MENU
+#define PASS_SQUELCH_ROW	"ok 7 3 up up"
+#define PASS_SQUELCH_KEYS	5
+#else
+#define PASS_SQUELCH_ROW	"ok 7 3 up"
+#define PASS_SQUELCH_KEYS	4
+#endif
+	{ "S pass squelch row: Open", "", PASS_SQUELCH_ROW, "screen=group focus=Pass_squelch satsquelch=0",
+	  PASS_SQUELCH_KEYS, false },
+	{ "S pass squelch: a level", PASS_SQUELCH_ROW, "ok up ok", "focus=Pass_squelch satsquelch=1", 3, false },
+	{ "S pass squelch: Normal at the top", PASS_SQUELCH_ROW, "ok 1 0 ok", "focus=Pass_squelch satsquelch=10", 4,
+	  false },
+#endif
 	{ "L fixed position page", "ok 7 5 down down", "ok", "screen=fixed-pos", 1, false },
 	{ "L no fixed position yet", "ok 7 5 down down", "ok", "shows=Not_set", 1, false },
 	{ "L fixed position found by latitude", "", "5 2 8 4 8 8 3 3", "shows=Fixed_position", 8, false },
@@ -1533,6 +1596,16 @@ static const flow_t flows[] = {
 	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
 	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
 	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
+	// Grid: a Maidenhead locator sets both, to its square's center (EN82mn: 42.5625 N, 82.9583 W)
+	{ "L grid row opens the editor empty", "ok 7 5 down down ok down down", "ok", "screen=grid-text shows=Grid", 1, false },
+	{ "L grid typed sets latitude and longitude", "ok 7 5 down down ok down down ok",
+	  "3 3 6 6 long:8 long:2 6 wait:1100 6 6 ok",
+	  "screen=fixed-pos pos_lat=425625000 pos_lon=-829583334 shows=EN82mn", 11, false },
+	{ "L grid of 4 characters", "ok 7 5 down down ok down down ok", "3 3 6 6 long:8 long:2 ok",
+	  "pos_lat=425000000 pos_lon=-830000000 shows=EN82mm", 7, false },
+	{ "L grid refused leaves the position", "ok 7 5 down down ok down down ok", "3 3 6 ok",
+	  "screen=fixed-pos pos_lat=0 toast=Grid:_4,_6_or_8_characters shows=Not_set", 4, false },
+	{ "L grid BACK on empty leaves", "ok 7 5 down down ok down down ok", "back", "screen=fixed-pos pos_lat=0", 1, false },
 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },

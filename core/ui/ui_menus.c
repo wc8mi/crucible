@@ -73,6 +73,9 @@ extern const ui_scr_def_t ui_gps_screen;	// ui_gps.c
 extern const ui_scr_def_t ui_satellite_screen;	// ui_satellite.c
 extern const ui_scr_def_t ui_satellite_passes_screen;	// ui_satellite.c
 #endif
+#if CONFIG_CLOCK
+extern const ui_scr_def_t ui_clock_screen;	// ui_clock.c
+#endif
 #if CONFIG_DUAL_WATCH
 extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_screen;	// ui_dual.c
 #endif
@@ -2147,7 +2150,7 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 }
 #endif
 
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
+#if UI_TEXT_ENTRY
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
@@ -2176,6 +2179,9 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
 #if CONFIG_SATELLITE_TLE
 	TEXT_SATELLITE,
 #endif
+#if UI_GRID_ENTRY
+	TEXT_GRID,
+#endif
 	TEXT_PREFIXES };
 static uint8_t text_prefix;
 
@@ -2198,6 +2204,10 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 #if CONFIG_SATELLITE_TLE
 	if (screen == SCR_SATELLITE_TEXT)
 		text_prefix = TEXT_SATELLITE;
+#endif
+#if UI_GRID_ENTRY
+	if (screen == SCR_GRID_TEXT)
+		text_prefix = TEXT_GRID;
 #endif
 	ui_push(screen, 0);
 }
@@ -2236,6 +2246,13 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
 #endif
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
+#endif
+#if UI_GRID_ENTRY
+void ui_menus_grid_text(char *target, uint8_t max, void (*done)(void))
+{
+	text_open(target, max, SCR_GRID_TEXT);
+	text_done = done;
+}
 #endif
 
 static void text_enter(void)
@@ -2283,12 +2300,16 @@ static void text_append(char c)
 
 static void text_draw(void)
 {
-	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
+	static const tr_id_t prefixes[TEXT_PREFIXES] = {
+		[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
+		[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
 #if CONFIG_SATELLITE_TLE
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite") };
-#else
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
+		[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
 #endif
+#if UI_GRID_ENTRY
+		[TEXT_GRID] = TRN(WORD_GRID, "Grid"),
+#endif
+	};
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
@@ -2444,6 +2465,12 @@ static const ui_scr_def_t text_screen = {
 #if CONFIG_SATELLITE_TLE
 static const ui_scr_def_t satellite_text_screen = {
 	.name = "satellite-tle-text", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+#endif
+
+#if UI_GRID_ENTRY
+static const ui_scr_def_t grid_text_screen = {
+	.name = "grid-text", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
 };
 #endif
 
@@ -7059,7 +7086,7 @@ bool ui_menus_home_leave(ui_scr_t scr, bool text_open)
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
-	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF };	// signaling tone steps, by sig_event_t
+	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7498,6 +7525,12 @@ static const set_item_t s_talk[] = {
 	TOGGLE(TRN(SET_LABEL_P25_CONTACT_LOOKUP, "P25 contact lookup"), "DMR caller callsign name database",
 		UI_SET_P25_ID_LOOKUP),
 #endif
+#if CONFIG_SATELLITE_TLE
+	// The squelch while a tracked satellite is up: Open, a level, or Normal (the radio's own); satellite.md.
+	// Near the end, so the rows above keep their places (Default TX power stays the last)
+	NUMBER(TRN(SET_LABEL_PASS_SQUELCH, "Pass squelch"), "satellite AOS LOS open monitor", UI_SET_SAT_SQUELCH, 0,
+		SETTINGS_SAT_SQUELCH_NORMAL, 1, NULL),
+#endif
 #if CONFIG_TX_POWER_MENU
 	NUMBER(TRN(SET_LABEL_DEFAULT_TX_POWER, "Default TX power"), "transmit watt level", UI_SET_MASTER_POWER, -1, 0, 1, NULL),
 #endif
@@ -7530,6 +7563,9 @@ static const set_item_t s_location[] = {
 		UI_SET_POS_DMR_CALLS),
 #if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	ACTION(TRN(SAVE_GPS_POSITION, "Save GPS position"), "save current GPS fix as fixed fallback", SA_SAVE_GPS_POS),
+#endif
+#if CONFIG_CLOCK
+	ACTION(TRN(SET_LABEL_DATE_TIME, "Date & time"), "clock UTC time date set satellite", SA_CLOCK),
 #endif
 #endif
 };
@@ -8168,6 +8204,14 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 			break;
 		}
 #endif
+#if CONFIG_SATELLITE_TLE
+		if (s->id == UI_SET_SAT_SQUELCH &&
+		    (v == SETTINGS_SAT_SQUELCH_OPEN || v == SETTINGS_SAT_SQUELCH_NORMAL)) {
+			sb_str(&b, v == SETTINGS_SAT_SQUELCH_OPEN ? TR(SET_VALUE_SQUELCH_OPEN, "Open") :
+				   TR(SET_VALUE_SQUELCH_NORMAL, "Normal"));
+			break;
+		}
+#endif
 #if CONFIG_NXDN
 		if ((s->id == UI_SET_NXDN_RX_RAN && v == 0) || (s->id == UI_SET_NXDN_TG && v == NXDN_TG_ALL)) {
 			sb_str(&b, s->id == UI_SET_NXDN_RX_RAN ? TR(NXDN_VALUE_ANY_RAN, "Any") : TR(QUICK_VALUE_ALL, "All"));
@@ -8502,6 +8546,9 @@ static void group_select(uint16_t i, bool hold)
 #endif
 #if CONFIG_POSITION
 		case SA_FIXED_POS: ui_push(SCR_FIXED_POS, 0); break;
+#if CONFIG_CLOCK
+		case SA_CLOCK: ui_push(SCR_CLOCK, 0); break;
+#endif
 #endif
 #if CONFIG_POSITION && CONFIG_GPS && CONFIG_SATELLITE_TLE
 		case SA_SAVE_GPS_POS:
@@ -9202,6 +9249,12 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_SATELLITE_PASSES] = &ui_satellite_passes_screen,
 	[SCR_SATELLITE] = &ui_satellite_screen,
 	[SCR_SATELLITE_TEXT] = &satellite_text_screen,
+#if CONFIG_CLOCK
+	[SCR_CLOCK] = &ui_clock_screen,
+#endif
+#endif
+#if UI_GRID_ENTRY
+	[SCR_GRID_TEXT] = &grid_text_screen,
 #endif
 #if CONFIG_CRASH_SCREEN
 	[SCR_CRASH] = &crash_screen,

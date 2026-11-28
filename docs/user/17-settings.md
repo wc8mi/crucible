@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Settings
 
@@ -88,6 +89,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Scan resume | Carrier, Time, Stop | Carrier | When a scan leaves a signal. Carrier: Scan delay after the signal ends. Time: moves on after Scan hold of continuous signal (the count restarts with each over), or Scan delay after the signal ends. Stop: the scan ends on the signal and stays on that channel. Takes effect at once, in a scan already running too. Dual watch always waits for the signal to end ([Scan](12-scan.md#how-the-scan-moves)) | Host tested |
 | Scan delay | 1 s, 2 s, 3 s, 5 s, 10 s, 15 s | 5 s | How long a scan stays on a channel after the signal ends before it moves on, so it hears the reply. Takes effect at once, in a scan already running too. A radio updated from older firmware keeps 2 s if a setting such as Key tones, TX timeout or Backlight was changed since its last factory reset ([Scan](12-scan.md#how-the-scan-moves)). A wait set over the debug link that isn't in the list is shown in seconds until you pick one. Dimmed when Scan resume is Stop. Dual watch has its own delay, below | Host tested |
 | Scan hold | 3 s, 5 s, 10 s, 15 s, 30 s | 5 s | With Scan resume Time: how long a scan stays on a continuous signal before it moves on, even if the signal goes on. The count restarts with each over. Dimmed with Carrier or Stop, and OK says why. A hold set over the debug link that isn't in the list is shown in seconds until you pick one | Host tested |
+| Pass squelch | Open, 1 to 9, Normal | Open | The FM squelch while a tracked satellite is up, from AOS to LOS, so a fading satellite signal isn't chopped. Open: the receiver plays the whole pass, no need to hold Monitor. 1 to 9: that level. Normal: the radio's own squelch. Changing the squelch during a pass gives you your own level until the pass ends. Applies at once. Satellite builds ([Satellite tracking](18-satellite.md#pass-squelch)) | Host tested; on-air check pending |
 | P25 contact lookup | On, Off | Off | On P25 Home and dual watch, use a private contact or the installed DMR ID database to name the caller; unknown IDs stay numeric. Rich caller display keeps the numeric ID alongside a known label. Useful when callers use their DMR IDs on P25. Names are local labels; P25 IDs can belong to different people. Available with P25 caller lookup built in | Host tested; radio listening check pending |
 | Dual watch talk back | On, Off | Off | Off: a call on the other channel never moves **PTT**. On: when a call ends on the other channel, that channel becomes the selected one for 10 s (restarting with each reply and call there), so **PTT** answers there ([Dual watch](12-scan.md#talk-back)) | Works |
 | Dual watch delay | 0.5 s, 1 s, 1.5 s, 2 s, 3 s, 5 s | 1 s | How long dual watch stays on a channel after a call ends, for the reply. It looks at the other channel meanwhile and shows **Busy** there ([Dual watch](12-scan.md#the-wait-after-a-call)) | Works |
@@ -112,9 +114,27 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Send position | Off, 1 min, 5 min, 15 min | Off | Send your position at this interval | Dimmed without GPS |
 | Answer GPS requests | On, Off | On | Answer LRRP location requests (Find also finds it as "position"). With no position the answer is "no fix" | Works |
 | Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR calls, location requests and APRS. See Position below | Works |
-| Fixed position | Latitude, Longitude | Not set | A position you type in, for a radio without GPS or one that stays in place ([how to type it](13-aprs.md#position)) | Works |
+| Fixed position | Latitude, Longitude, Grid | Not set | A position you type in, for a radio without GPS or one that stays in place: degrees, or a Maidenhead grid square such as EN82mn ([how to type it](13-aprs.md#position)) | Works |
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
+| Date & time | UTC date, UTC time | Not set | The clock satellite prediction uses. A GPS or computer fix sets it; type it here when neither has. See Date & time below | Satellite builds |
+
+#### Date & time
+
+The radio keeps one UTC clock. A GPS fix or a computer's NMEA sets it, and so does a time you type here. The last one
+set wins, so a typed time holds until the next fix. The **Source** row says where the time came from and how long ago
+(GPS, Computer, Typed or RTC). On radios with a real-time clock the time is saved there and comes back after a restart.
+
+| Key | In the editor |
+|---|---|
+| **OK** | Open the row; then the next field; on the last field, save |
+| Long **OK** | Save at once |
+| Digits | Type the field. It moves on when full |
+| Up / Down, knob | Step the field |
+| **Back** | Take back a digit, then go to the field before, then leave unchanged |
+
+Type UTC, not local time. Saving the date keeps the clock's time of day; saving the time keeps its date. Years 2020 to
+2099 are accepted.
 
 #### Position
 
@@ -169,7 +189,7 @@ For a repeater that always needs the tone, turn on **Tone burst** in the channel
 | Long press time | 400 to 1200 ms, steps of 100 | 600 ms | How long you hold a key for a long press | Works |
 | Key repeat | 60 to 300 ms, steps of 20 | 120 ms | The repeat rate of **Up** and **Down** while held | Works |
 | Up/Down on Home | Channel, Zone, Talk target | Channel | What **Up** and **Down** change on Home. Talk target steps through the channel's contact and its listen list on DMR channels. On FM channels they change the channel | Works |
-| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **5** does: on FM it latches the squelch open or closes it again, on DMR it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Back follows the normal Back navigation, including any unsaved-edit confirmation. Holding a key assigned Back follows normal Home navigation. Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO | Works |
+| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR, NXDN and P25. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **5** does: on FM it latches the squelch open or closes it again, on DMR, NXDN and P25 it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Back follows the normal Back navigation, including any unsaved-edit confirmation. Holding a key assigned Back follows normal Home navigation. Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO | Works |
 | The key's name and "hold" (SK1 hold, ...) | Default, Nothing, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Emergency, Key lock, Home zone, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What holding the key does. Emergency needs a 1.5 s hold. With Monitor as the press, the hold works on DMR channels; on FM holding the key keeps the squelch open (for an open squelch that stays, use **\***, **5**) | Works |
 
 The list has a row pair for each key the menus don't need; [the radio's list](23-radios.md#key-roles) says which. On a

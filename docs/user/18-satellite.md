@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Satellite Tracking
 
@@ -15,7 +16,7 @@ python tools/satellite_tle.py catalog --source amsat
 ```
 
 For a browser workflow, open **Tools > Satellite TLE Update** on the RadioFoundry site. Click **Load latest
-TLEs** or browse for a TLE file, then choose up to 10 FM satellites by name. The button reads the AMSAT daily bulletin
+TLEs** or browse for a TLE file, then choose up to 18 FM satellites by name. The button reads the AMSAT daily bulletin
 and PE0SAT's amateur list and keeps the newest TLE for each satellite; each satellite shows its TLE's age and source.
 Non-FM objects are not shown. ISS, SO-50 and AO-91 start selected when present, and the page remembers your choices
 for the next visit. Search does not clear checked selections. The page fetches both lists again before each push or
@@ -54,7 +55,8 @@ Frequency profiles are separate from orbital elements. The daily TLE bulletin co
 the radio's built-in table: the FM voice satellites on AMSAT's live FM page, plus satellites you can only listen to
 (SSTV and telemetry downlinks, or an uplink outside the radio's bands). The page marks those "listen only, no TX".
 Non-FM objects are omitted. TLEs with six-digit catalog numbers (Alpha-5, such as `A1101` for 101101) are read too.
-A profile list has a maximum of 10 entries. A website push replaces the radio's satellite TLE and frequency tables with
+A profile list has a maximum of 18 entries (10 on firmware with satellite protocol 8 or older). The page and the
+PC utility check the radio's limit before they write anything. A website push replaces the radio's satellite TLE and frequency tables with
 the selected satellites, so unselected satellites disappear from the tracking list. The codeplug is left unchanged.
 The PC utility also reads or changes the built-in profile ID list directly:
 
@@ -65,7 +67,7 @@ python tools/satellite_tle.py profiles --id 25544,27607,43017
 
 The PC utility requires protocol v4 or later for replacement. Schema-v3 frequency bundles require protocol v5.
 Protocol v5 supports up to four selected frequency profiles;
-protocol v6 supports the full ten. Listen-only satellites and six-digit catalog numbers require protocol v8: update
+protocol v6 to v8 ten, and protocol v9 eighteen. Listen-only satellites and six-digit catalog numbers require protocol v8: update
 the radio firmware if the page or utility asks for it. Profile-only ID changes require protocol v3 or newer.
 
 ## Enter a TLE on the radio
@@ -79,10 +81,14 @@ TLE available while entering it.
 ## Track a satellite
 
 Open **OK**, **6** (Tools), then choose **Satellite**. The radio uses the selected position source for coordinates
-and altitude, and fresh GPS or computer NMEA for UTC, to predict passes for the installed TLEs. A saved fixed position
-can therefore provide the observer location while the GPS is acquiring its first fix, once the receiver provides
-current date and time. Computer fixes and UTC do not survive a restart: send fresh NMEA again, including altitude and
-date/time. The list is ordered by time to AOS and shows each pass's maximum elevation. When prediction finishes, the
+and altitude, and the radio's UTC clock for the time, to predict passes for the installed TLEs. A GPS or computer fix
+sets the clock, or you type it in Settings > Location > **Date & time** ([Settings](17-settings.md#date--time)), so a
+radio indoors without a fix can still predict passes from a fixed position and a typed time. A fixed position typed
+without altitude counts as sea level, which is close enough for pass times. When something is missing, the list says
+**No position: set it** or **No time: set it**; **OK** on that row opens Fixed position or Date & time, and the list
+fills in once you come back. Installing TLEs from the computer also sets the clock from the computer's time
+(firmware with satellite protocol 9). Computer fixes do not survive a restart. The clock does on radios with a real-time
+clock. The list is ordered by time to AOS and shows each pass's maximum elevation. When prediction finishes, the
 first pass is highlighted. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
 satellite is remembered across power cycles.
 The firmware image contains no TLEs. Load selected records into the radio's flash store from the site's Satellite TLE
@@ -113,9 +119,19 @@ While SO-50 is actively tracked, long-press **OK** on its detail screen to send 
 seconds. The radio applies its normal transmit checks and uses the active Doppler-adjusted uplink. This does not change
 the normal 67.0 Hz profile tone, and the arm signal is never sent automatically when PTT is released.
 The radio retains one pass at a time: the upcoming pass becomes current at AOS, then tracking rolls forward to the next
-pass after LOS. A missing position, altitude, valid UTC, unavailable record or stale TLE leaves the session unavailable
+pass after LOS. A missing position, valid UTC, unavailable record or stale TLE leaves the session unavailable
 and does not apply a correction. The radio restores ordinary channel frequencies when tracking stops, the channel/VFO
 context changes, scan or hotspot mode starts, or required inputs become invalid.
+
+## Pass squelch
+
+While the satellite you track is up, from AOS to LOS, the radio's FM squelch is open by default, so you hear the whole
+pass without holding Monitor. Settings > Talk & listen > **Pass squelch** chooses: **Open**, a level from 1 to 9, or
+**Normal** (the radio's own squelch). If you change the squelch during a pass, your own level applies until that
+pass ends; the next pass starts on the setting again. Below the horizon and when tracking stops, the radio's own
+squelch is back.
+
+## Stop tracking
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
 the previous channel or VFO settings; leaving the screen shows a "Tracking stopped" notice. Opening the TLE editor or

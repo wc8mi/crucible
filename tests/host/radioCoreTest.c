@@ -15,6 +15,9 @@
 #include "radio/radio_sfr.h"
 #include "radio/radio_bands.h"
 #include "radio/tones.h"
+#if CONFIG_SATELLITE_TLE
+#include "satellite/tracking.h"	// SATELLITE_TRACKING_*: the pass squelch test
+#endif
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/ambe/ambeVoice.h"
@@ -52,6 +55,9 @@
 #include "dmr/trunk/t3_sys.h"
 #endif
 #include "fuzz.h"
+#if CONFIG_CLOCK
+#include "clock/clock.h"
+#endif
 #include "position/position.h"
 #include "radio/beep.h"
 
@@ -980,6 +986,95 @@ static void test_startup(void)
 }
 
 #if CONFIG_SATELLITE_TLE
+static void sat_pass(uint8_t status)
+{
+	radio_sm_satellite_update(&sm, true, 2u, status, 437800000u, 145990000u, 670u, true, 437800000u, 145990000u,
+				  0, 0, now);
+}
+
+static void sat_squelch_setting(uint8_t v)
+{
+	settings_begin()->sat_squelch = v;
+	settings_end(now);
+	req(RREQ_SATELLITE_SQUELCH, v);
+}
+
+// Pass squelch (satellite.md, Pass squelch): AOS to LOS the FM squelch is the setting's (Open by default), not the
+// radio's; Normal leaves the radio's; a squelch change during the pass yields to the user until LOS or the session ends
+static void test_satellite_pass_squelch(void)
+{
+	setup_codeplug();
+	start();
+	CHECK(sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE);
+	rx_signal(120, true);				// no carrier: over every level's line
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE);
+
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS: open
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.satellite_view.squelch == 0);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.temp_squelch);	// the radio's own is untouched
+
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS: the radio's squelch closes on the noise
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE);
+
+	// A level: a signal the level opens on and the default doesn't
+	sat_squelch_setting(3);
+	uint8_t n = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	CHECK(n < radio_sm_squelch_open_below(3));
+	rx_signal(n, true);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.satellite_view.squelch == 3);
+
+	// Normal: the radio's own squelch through the pass (an open one holds on that signal: its hysteresis), so the
+	// same signal no longer opens it
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_NORMAL);
+	CHECK(sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE);
+	rx_signal(120, true);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+	rx_signal(n, true);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// The user's change during the pass: theirs until LOS
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_OPEN);
+	rx_signal(120, true);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.satellite_view.squelch == 0);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT + 1 && sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// still the same pass
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS, then the next pass opens again
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.satellite_view.squelch == 0);
+
+	// At the end of the range the press still hands the squelch back; the session's end forgets it
+	req(RREQ_SQUELCH, -9);
+	req(RREQ_SQUELCH, -1);
+	CHECK(sm.view.squelch == 0 && sm.satellite_squelch_yield);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(!sm.satellite_squelch_yield && sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE);
+
+	sat_squelch_setting(7);				// kept across a restart
+	boot();
+	CHECK(sm.satellite_squelch == 7);
+
+	settings_defaults(settings_begin());
+	settings_end(now);
+	setup_codeplug();
+}
+
 // A listen-only profile (TX 0): tracking tunes the downlink and PTT is refused as receive only, whatever the channel
 static void test_satellite_listen_only_refuses_ptt(void)
 {
@@ -4319,6 +4414,9 @@ uint8_t radio_p25_parrot_state(void) { return sm.p25_parrot ? P25_PARROT_READY :
 #endif
 void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
 void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
+#if CONFIG_SATELLITE_TLE
+void radio_req_satellite_squelch(uint8_t value) { req(RREQ_SATELLITE_SQUELCH, value); }
+#endif
 void radio_req_volume(uint8_t step) { req(RREQ_VOLUME, step); }
 void radio_req_volume_override(int8_t step) { req(RREQ_VOLUME_OVERRIDE, step); }
 void radio_req_volume_hold(bool hold) { req(RREQ_VOLUME_HOLD, hold); }
@@ -4652,6 +4750,27 @@ static void test_position(void)
 #endif
 	position_nmea(rmc, strlen(rmc), true, now);
 	CHECK(ui_svc_position(&up) && up.fix && up.sats == 8 && up.lat_e7 == 481173000 && up.lon_e7 == 115166666);
+#if CONFIG_CLOCK
+	// The clock takes a receiver's time only with a fix (status A) and a plausible date: 1994 is a receiver's default
+	static const char rmc_2026[] = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,271126,003.1,W*64";
+	static const char rmc_2026_void[] = "$GPRMC,123519,V,,,,,,,271126,,,N*5F";
+	const int64_t utc_2026 = INT64_C(1795737600) + 12 * 3600 + 35 * 60 + 19;	// 2026-11-27 12:35:19
+	int64_t clock_utc;
+	uint8_t clock_src;
+	clock_init(now);
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(!clock_now(&clock_utc, NULL, now));
+	position_nmea(rmc_2026_void, strlen(rmc_2026_void), true, now);
+	CHECK(!clock_now(&clock_utc, NULL, now));
+	CHECK(clock_set(utc_2026 - 600, CLOCK_SRC_MANUAL, now));
+	position_nmea(rmc_2026_void, strlen(rmc_2026_void), true, now);
+	CHECK(clock_now(&clock_utc, &clock_src, now) && clock_utc == utc_2026 - 600 && clock_src == CLOCK_SRC_MANUAL);
+	position_nmea(rmc_2026, strlen(rmc_2026), true, now);
+	CHECK(clock_now(&clock_utc, &clock_src, now) && clock_utc == utc_2026 && clock_src == CLOCK_SRC_GPS);
+	// GPS lost: the time goes on
+	CHECK(clock_now(&clock_utc, NULL, now + 3600000u) && clock_utc == utc_2026 + 3600);
+	position_nmea(rmc, strlen(rmc), true, now);
+#endif
 	CHECK(up.alt_ok && up.alt_m == 545 && up.course == 84);
 	position_cfg_t original_cfg;
 	position_get_cfg(&original_cfg);
@@ -4691,6 +4810,16 @@ static void test_position(void)
 	saved_cfg.pref = POSITION_FIXED;
 	position_set_cfg(&saved_cfg, now);
 	CHECK(position_fix(&merged_fix, now) == POSITION_SRC_FIXED && merged_fix.lat == up.lat_e7);
+#if CONFIG_SATELLITE_TLE
+	// A fixed position typed by hand has no altitude: satellites take it as 0 m, everything else as none
+	position_cfg_t typed_cfg = saved_cfg;
+	typed_cfg.fix_alt_m = INT16_MIN;
+	position_set_cfg(&typed_cfg, now);
+	CHECK(position_fix(&merged_fix, now) == POSITION_SRC_FIXED && merged_fix.alt_m == POSITION_ALT_NONE);
+	CHECK(position_fix_for_satellite(&merged_fix, now) == POSITION_SRC_FIXED);
+	CHECK(merged_fix.lat == up.lat_e7 && merged_fix.lon == up.lon_e7 && merged_fix.alt_m == 0);
+	position_set_cfg(&saved_cfg, now);
+#endif
 #if CONFIG_SATELLITE_TLE
 	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
 #endif
@@ -9206,6 +9335,97 @@ static void test_p25_mic_gain(void)
 	radio_p25_end();
 }
 
+// Digital monitor on P25 (p25.md 7.5, ADR 007): the monitor key's press latches every NAC and talk group on a
+// conventional channel; PTT still sends the channel's NAC, unit and talk group; another channel ends it. In dual watch
+// between two P25 channels each keeps its own latch
+static void test_p25_monitor(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_settings_t s, mine = { .rx_nac = 0x123, .tx_nac = 0x123, .rx_tgid = 55, .talkaround = RADIO_P25_TA_AUTO,
+					 .tx_dst = 55 };
+
+	setup_codeplug_p25();
+	add(2, "P25 VFO", 446200000, RADIO_MODE_P25, false, 2);	// position 1: the radio's settings
+	add(3, "P25 rptr", 446100000, RADIO_MODE_DMR, false, 2);	// position 2: a stored channel
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567,
+					  .target = 201, .target_unit = false, .talkaround = true };
+	start();
+	radio_req_p25_settings(&mine);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && radio_p25_running() && !sm.view.dmr.hear_all_latch);
+	// Off: another NAC stays silent
+	far_begin(0x1B5, 1001, false, 7);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(!(v->flags & RADIO_P25_PLAYED) && sm.view.state == RS_IDLE);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	// The key: on at the release; only the receive side changes
+	req(RREQ_MONITOR, 1);
+	CHECK(!sm.view.monitor && !sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch && radio_p25_in_force(&s) && s.rx_nac == P25_NAC_ANY && s.rx_tgid == 0);
+	CHECK(s.tx_nac == 0x2A1 && s.tx_dst == 201 && s.unit_id == 1234567 && !s.unit_call);
+	far_begin(0x1B5, 1001, false, 7);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_P25_PLAYED) && v->dst == 7);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	// PTT: the channel's NAC, unit and talk group
+	far_begin(0x2A1, 1001, false, 1);
+	run(100);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	run(1000);
+	CHECK(far_heard.starts == 1 && far_heard.call.nac == 0x2A1 && far_heard.call.lc.src == 1234567 &&
+	      far_heard.call.lc.tgid == 201);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && sm.view.dmr.hear_all_latch && radio_p25_in_force(&s) &&
+	      s.rx_nac == P25_NAC_ANY);
+	// Off with the key; on with the request; another P25 channel ends it
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.dmr.hear_all_latch && radio_p25_in_force(&s) && s.rx_nac == 0x2A0 && s.rx_tgid == 201);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(sm.view.dmr.hear_all_latch && radio_p25_in_force(&s) && s.rx_nac == P25_NAC_ANY);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.channel_number == 2 && radio_p25_running() && !sm.view.dmr.hear_all_latch);
+	CHECK(radio_p25_in_force(&s) && s.rx_nac == 0x123 && s.rx_tgid == 55);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!sm.view.dmr.hear_all_latch && radio_p25_in_force(&s) && s.rx_nac == 0x2A0);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// Dual watch, B selected and latched: at every look B hears all and A its own NAC and talk group
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 2 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 1) && sm.view.scan == SCAN_DUAL);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.channel_number == 3 && sm.view.dmr.hear_all_latch);
+	uint16_t looks_a = 0, looks_b = 0, bad = 0;
+	for (int i = 0; i < 4000 / RADIO_POLL_MS; i++) {
+		run(RADIO_POLL_MS);
+		if (!radio_p25_in_force(&s))
+			continue;
+		if (sm.view.channel_number == 3) {
+			looks_b++;
+			bad += !sm.view.dmr.hear_all_latch || s.rx_nac != P25_NAC_ANY;
+		} else if (sm.view.channel_number == 2) {
+			looks_a++;
+			bad += sm.view.dmr.hear_all_latch || s.rx_nac != 0x123 || s.rx_tgid != 55;
+		}
+	}
+	CHECK(sm.view.scan == SCAN_DUAL && looks_a > 0 && looks_b > 0 && bad == 0);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+#endif
+	far_stop();
+	p25_defaults();
+}
+
 static void test_p25(void)
 {
 #if CONFIG_P25_TRUNK
@@ -9220,6 +9440,7 @@ static void test_p25(void)
 #endif
 	test_p25_rx();
 	test_p25_stored();
+	test_p25_monitor();
 #if CONFIG_SCAN
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH
@@ -9495,11 +9716,18 @@ static void test_nxdn_tx(void)
 	run(100);
 
 	// PTT: keyed on the channel's TX frequency at 12.5 kHz, its power, no tone; the provider starts inside the key
+	ambe_voice_stats_t vs0, vs1;
+	ambeVoiceGetStats(&vs0);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.keyed && fair[0].on && fair[0].begins == 1);
 	CHECK(hw.tx_hz == 446100000 && hw.tx_bw == RADIO_BW_12K5 && hw.tx_tone.type == TONE_NONE && hw.tx_power == 2);
 	CHECK(hw.led[LED_RED] && v->tx != AIR_TX_IDLE);
-	run(1000);
+	// The lead-in (200 ms of the reference pattern) goes first; the encoder starts once it is all queued, so the
+	// voice waits no longer in the encoder's queue than without it
+	run(40);
+	ambeVoiceGetStats(&vs1);
+	CHECK(vs1.tx_frames == vs0.tx_frames && fair[0].sent > 0);
+	run(960);
 	CHECK(sm.view.state == RS_TX && fair[0].underruns == 0);
 	// The far radio hears the call: RAN 1, unit 1, group 1; its voice is the encoder's frames
 	CHECK(nfar_heard.starts == 1 && nfar_heard.ends == 0 && nfar_heard.call.ran == 1);
@@ -9551,6 +9779,37 @@ static void test_nxdn_tx(void)
 	req(RREQ_PTT, 0);
 	run(800);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && nfar_heard.starts == 1 && nfar_heard.ends == 1);
+
+	// Unit 0 (the radio default's own): the DMR ID where it fits, else 1 (ADR 007, 1a). The engine takes it with
+	// its settings
+	codeplug_set_dmr_id(31234);
+	s.unit_id = 0;
+	radio_req_nxdn_settings(&s);
+	nfar_begin(false, 1, 2001, false, 1);
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(nfar_heard.starts == 1 && nfar_heard.call.vcall.src == 31234);
+	req(RREQ_PTT, 0);
+	run(800);
+	codeplug_set_dmr_id(3123456);	// too long for NXDN
+	s.unit_id = 1;
+	radio_req_nxdn_settings(&s);
+	s.unit_id = 0;
+	radio_req_nxdn_settings(&s);
+	nfar_begin(false, 1, 2001, false, 1);
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(nfar_heard.starts == 1 && nfar_heard.call.vcall.src == 1);
+	req(RREQ_PTT, 0);
+	run(800);
+	codeplug_set_dmr_id(9996543);
+	s.unit_id = 1;
+	radio_req_nxdn_settings(&s);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	// At both rates the encoder starts after the lead-in is queued: no frame waits in its queue long enough to be
+	// dropped (at 4800 bit/s the header alone is 80 ms)
+	ambeVoiceGetStats(&vs1);
+	CHECK(vs1.tx_overflows == vs0.tx_overflows && vs1.tx_frames > vs0.tx_frames);
 
 	// A provider that transmits the rate only (no receive): the engine runs, PTT keys, the far radio hears it
 	air_fit2400[0] = AIR_FIT_TX;
@@ -9620,11 +9879,16 @@ static void test_nxdn_mode(void)
 	radio_nxdn_settings(&s);
 	CHECK(!s.rate9600 && s.rx_ran == 7 && s.tx_ran == 7 && s.unit_id == 1234 && s.tx_dst == 55 && !s.unit_call);
 	CHECK(radio_nxdn_running() && !(sm.view.nxdn.flags & RADIO_NXDN_9600) && sm.view.nxdn.rx_ran == 7);
-	static const uint8_t bad_ran[] = { 0x01, 64, 1, 0, 0, 1, 0, 1, 0 }, bad_unit[] = { 0x01, 1, 1, 0, 0, 0, 0, 1, 0 },
+	static const uint8_t bad_ran[] = { 0x01, 64, 1, 0, 0, 1, 0, 1, 0 }, bad_unit[] = { 0x01, 1, 1, 0, 0, 0xF0, 0xFF, 1, 0 },
 			     bad_flag[] = { 0x08, 1, 1, 0, 0, 1, 0, 1, 0 };
 	CHECK(debuglink_radio_feature_op(DL_OP_NXDN, bad_ran, sizeof bad_ran) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_NXDN, bad_unit, sizeof bad_unit) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_NXDN, bad_flag, sizeof bad_flag) == DL_ST_BAD_ARG);
+	// Unit 0: the radio's own, from the codeplug (ADR 007)
+	static const uint8_t own_unit[] = { 0x00, 7, 7, 0, 0, 0, 0, 55, 0 };
+	CHECK(debuglink_radio_feature_op(DL_OP_NXDN, own_unit, sizeof own_unit) == DL_ST_OK);
+	radio_nxdn_settings(&s);
+	CHECK(s.unit_id == 0);
 	CHECK(debuglink_radio_feature_op(DL_OP_NXDN, op, 8) == DL_ST_BAD_ARG);
 	CHECK(debuglink_is_feature_op(DL_OP_NXDN));
 	nxdn_defaults();
@@ -9669,6 +9933,11 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 		return false;
 	*out = stored_nxdn[number];
 	return true;
+}
+// The radio-wide record is absent here: the DMR ID where it fits, else 1 (nxdn_unit_id_decode)
+uint16_t nxdn_radio_unit_id(void)
+{
+	return own_dmr_id >= 1 && own_dmr_id <= RADIO_NXDN_UNIT_MAX ? (uint16_t)own_dmr_id : 1u;
 }
 bool nxdn_system_load(uint8_t system, uint16_t *own_id)
 {
@@ -10289,6 +10558,127 @@ static void test_nxdn_radio_default(void)
 	setup_codeplug();
 }
 
+// Digital monitor on NXDN (nxdn.md 6.5, ADR 007): the monitor key's press latches every RAN and every call on the
+// channel, the squelch not opened; PTT still sends the channel's; a retune to another channel ends it, an NXDN one too.
+// In dual watch between two NXDN channels each keeps its own latch at every look
+static void test_nxdn_monitor(void)
+{
+	const radio_nxdn_view_t *v = &sm.view.nxdn;
+	radio_nxdn_settings_t s, mine = nxdn_default_set;
+
+	setup_codeplug_nxdn();
+	add(2, "NXDN VFO", 446200000, RADIO_MODE_NXDN, false, 2);	// position 1: the radio's settings
+	add(3, "NXDN rptr", 446100000, RADIO_MODE_DMR, false, 2);	// position 2: a stored channel
+	chans[3].kind = CODEPLUG_KIND_NXDN;
+	chans[3].system = 0xFF;
+	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 8,
+						      .squelch = NXDN_SQUELCH_SELECTIVE },
+					    .unit_id = 4321, .target = 20, .target_unit = false };
+	start();
+	mine.rx_ran = 5;
+	mine.rx_gid = 30;
+	radio_req_nxdn_settings(&mine);
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && radio_nxdn_running() && !sm.view.dmr.hear_all_latch);
+	// Off: another RAN stays silent
+	nfar_begin(true, 9, 2001, false, 21);
+	nfar_call(600);
+	CHECK(sm.view.state == RS_IDLE);
+	// The key: on at the release, the squelch never opened; only the receive side changes
+	req(RREQ_MONITOR, 1);
+	CHECK(!sm.view.monitor && !sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch && radio_nxdn_in_force(&s) && s.rx_ran == NXDN_RAN_ANY && s.rx_gid == 0);
+	CHECK(s.tx_ran == 8 && s.tx_dst == 20 && s.unit_id == 4321 && !s.unit_call);
+	nfar_begin(true, 9, 2001, false, 21);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	run(800);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_NXDN_PLAYED) && v->dst == 21 && v->ran == 9);
+	nxdn_engine_tx_stop(&nfar);
+	run(500);
+	// PTT: the channel's RAN, unit and group; the latch is still on after it
+	nfar_begin(true, 8, 2001, false, 1);
+	run(100);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	run(1000);
+	CHECK(nfar_heard.starts == 1 && nfar_heard.call.ran == 8 && nfar_heard.call.vcall.src == 4321 &&
+	      nfar_heard.call.vcall.dst == 20);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && sm.view.dmr.hear_all_latch && radio_nxdn_in_force(&s) &&
+	      s.rx_ran == NXDN_RAN_ANY);
+	// The key again: off, the channel's RAN and group back
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.dmr.hear_all_latch && radio_nxdn_in_force(&s) && s.rx_ran == 7 && s.rx_gid == 20);
+	// The request sets the same latch; another NXDN channel ends it, and it stays off back here
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(sm.view.dmr.hear_all_latch && radio_nxdn_in_force(&s) && s.rx_ran == NXDN_RAN_ANY);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.channel_number == 2 && radio_nxdn_running() && !sm.view.dmr.hear_all_latch);
+	CHECK(radio_nxdn_in_force(&s) && s.rx_ran == 5 && s.rx_gid == 30);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!sm.view.dmr.hear_all_latch && radio_nxdn_in_force(&s) && s.rx_ran == 7);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// Dual watch, B selected: the key latches B. At every look B hears all and A its own RAN and group
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 2 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 1) && sm.view.scan == SCAN_DUAL);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.channel_number == 3 && sm.view.dmr.hear_all_latch);
+	uint16_t looks_a = 0, looks_b = 0, bad = 0;
+	for (int i = 0; i < 4000 / RADIO_POLL_MS; i++) {
+		run(RADIO_POLL_MS);
+		if (!radio_nxdn_in_force(&s))
+			continue;
+		if (sm.view.channel_number == 3) {
+			looks_b++;
+			bad += !sm.view.dmr.hear_all_latch || s.rx_ran != NXDN_RAN_ANY;
+		} else if (sm.view.channel_number == 2) {
+			looks_a++;
+			bad += sm.view.dmr.hear_all_latch || s.rx_ran != 5 || s.rx_gid != 30;
+		}
+	}
+	CHECK(sm.view.scan == SCAN_DUAL && looks_a > 0 && looks_b > 0 && bad == 0);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	// Both VFOs on NXDN, the second latched before the watch starts: the first, with nothing kept yet, starts without
+	// it (both are channel 0, so only the watch's own state tells them apart)
+	const ui_dual_ref_t v0 = { true, 0, 0 }, v1 = { true, 0, 1 }, vfos[2] = { v0, v1 };
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446200000);
+	req(RREQ_MODE, RADIO_MODE_NXDN);
+	CHECK(ui_svc_dual(vfos, 1) && ui_svc_dual(NULL, 0) && sm.view.vfo && sm.view.vfo_index == 1);
+	req(RREQ_VFO_SET, 446300000);
+	req(RREQ_MODE, RADIO_MODE_NXDN);
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running());
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(sm.view.dmr.hear_all_latch);
+	CHECK(ui_svc_dual(vfos, 1) && sm.view.scan == SCAN_DUAL);
+	looks_a = looks_b = bad = 0;
+	for (int i = 0; i < 4000 / RADIO_POLL_MS; i++) {
+		run(RADIO_POLL_MS);
+		if (!sm.view.vfo || !radio_nxdn_in_force(&s))
+			continue;
+		if (sm.vfo_idx == 1) {
+			looks_b++;
+			bad += !sm.view.dmr.hear_all_latch || s.rx_ran != NXDN_RAN_ANY;
+		} else {
+			looks_a++;
+			bad += sm.view.dmr.hear_all_latch || s.rx_ran != 5;
+		}
+	}
+	CHECK(sm.view.scan == SCAN_DUAL && looks_a > 0 && looks_b > 0 && bad == 0);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	req(RREQ_DMR_HEAR_ALL, 0);
+	req(RREQ_VFO, 0);
+#endif
+	nfar_stop();
+	nxdn_defaults();
+}
+
 static void test_nxdn(void)
 {
 	test_nxdn_rx();
@@ -10299,6 +10689,7 @@ static void test_nxdn(void)
 #endif
 	test_nxdn_mode();
 	test_nxdn_stored();
+	test_nxdn_monitor();
 #if CONFIG_SCAN
 	test_nxdn_scan();
 #if CONFIG_P25
@@ -13478,6 +13869,7 @@ int main(void)
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
+	test_satellite_pass_squelch();
 	test_satellite_listen_only_refuses_ptt();
 #if CONFIG_FM_TX_TONES
 	test_so50_arm();
