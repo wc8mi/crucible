@@ -16,8 +16,8 @@
 // fields, raw}], secret (the module's fields, {raw} for a type without, null for none), flagsRaw, raw}.
 // m.modeSettings: {kind id: the module's fields}.
 // A channel whose tag is another editor's (foreign.js) has opaque set: it reads as a kind this editor doesn't know
-// (params null), whatever its id means here, and its tag is kept byte for byte. m.otherLayout: {channels: how many}
-// when the codeplug shows that editor's layout, else null.
+// (params null), whatever its id means here, and its tag is kept byte for byte. m.otherLayout: {channels: how many
+// read as its, tags: how many of its kinds are stored} when the codeplug shows that editor's layout, else null.
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
@@ -141,7 +141,8 @@ export function decodeModes(m, b) {
 		if (traffic) s.trafficKeys.push({ ...traffic, slot: key });
 	}
 	// another editor's layout: its signs in every tag stored, live or not, and its keyring
-	const layout = detectLayout(b, entries.filter((e) => inFamily(e.key, MODE_KEY.tag, MODE_LIMITS.tags)).map((e) => decodeTag(e.value)).filter(Boolean)).layout;
+	const signs = detectLayout(b, entries.filter((e) => inFamily(e.key, MODE_KEY.tag, MODE_LIMITS.tags)).map((e) => decodeTag(e.value)).filter(Boolean));
+	const layout = signs.layout;
 	let others = 0;
 	for (const c of m.channels) {
 		c.kind = 0;
@@ -173,7 +174,7 @@ export function decodeModes(m, b) {
 		delete s.fbChan;
 		delete s.fbCheck;
 	}
-	m.otherLayout = layout ? { channels: others } : null;
+	m.otherLayout = layout ? { channels: others, tags: signs.tags } : null;
 	for (const k of KINDS) {
 		const set = k.module.settings;
 		if (set) m.modeSettings[k.id] = set.decode(getValue(entries, MODE_KEY.setting + k.id));

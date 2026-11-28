@@ -5,13 +5,17 @@
 // (tools/cps_client.py --exec) can be tested without a radio. The debug link's frames on the same stream get VERSION
 // and the fast codeplug protocol (CODEPLUG, docs/spec/cps-fast.md; tools/cps_fast.py --exec):
 //
-//   cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--detail] [--iddb ID]... [--no-staging]
+//   cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--no-staging]
 //          [--features LIST]
 //
 // --populate stores a small codeplug first, --image loads a flash image (file offset = flash address), --dump
-// writes the flash to FILE when stdin closes, --list prints the stored channels, contacts and zones and exits.
+// writes the flash to FILE when stdin closes, --list prints the stored channels, contacts and zones and exits, --kinds
+// prints the channel kinds this build runs and exits.
 // --detail prints every record the radio reads, with all its fields, and the ID database's text for each --iddb ID
-// (the web codeplug editor's tests compare their decoder with it, site/tests/codeplug.test.mjs). A "reboot" (C 6 0 /
+// (the web codeplug editor's tests compare their decoder with it, site/tests/codeplug.test.mjs). With the channel
+// tags it prints each tagged channel's mode as the radio reads it, the radio-wide mode records and another editor's
+// signs: the codeplug regression check's dump (cpdump, docs/dev/cps-and-codeplug.md), whose twin is
+// site/tests/cpdump.mjs. Built with modes off (make cpdump-off), the same image prints what such a build reads. A "reboot" (C 6 0 /
 // 1) re-reads the settings and the codeplug, as the radio would after its restart. --no-staging takes the staging area
 // out of the map (a radio whose fast protocol writes go through the journal block by block). --features sets the
 // VERSION features list, so a host can be shown an older radio (without CPS_FAST or IDDB_COMPACT).
@@ -34,6 +38,17 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/dmr_iddb.h"
 #include "ysf/ysf_codeplug.h"
+#include "codeplug/codeplug_tag.h"
+#include "codeplug/codeplug_records.h"
+#if CONFIG_P25
+#include "p25/p25_codeplug.h"
+#endif
+#if CONFIG_NXDN
+#include "nxdn/nxdn_codeplug.h"
+#endif
+#if CONFIG_M17
+#include "m17/m17_codeplug.h"
+#endif
 #include "settings/settings.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
@@ -60,6 +75,20 @@ static hal_flash_map_t map = {
 	.native_addr = 0xE00000u, .native_size = 0x100000u,
 	.staging_addr = 0xF00000u, .staging_size = 0x040000u,
 };
+#endif
+
+// The simulated radio's air interface carries every mode its build has (codeplug_modes.h CODEPLUG_RUNS_*)
+#if CONFIG_P25
+bool radio_p25_fits(void) { return true; }
+#endif
+#if CONFIG_NXDN
+bool radio_nxdn_fits(void) { return true; }
+#endif
+#if CONFIG_YSF
+bool radio_ysf_fits(void) { return true; }
+#endif
+#if CONFIG_M17
+bool radio_m17_fits(void) { return true; }
 #endif
 
 static uint32_t radio_type(void) { return 8; }
@@ -191,6 +220,83 @@ static void print_tone(const char *label, const subtone_t *t)
 	}
 }
 
+// A tagged channel's mode as the radio reads it: the kind (0xFE another editor's), whether this build runs it, its
+// system, the tag's stored block in hex (its first 64 octets; "-" for another editor's), and the fields of a mode
+// this build has
+static void mode_line(uint16_t n, const channel_t *c)
+{
+	if (c->kind == CODEPLUG_KIND_NONE) {
+		return;
+	}
+	uint8_t b[64 + CODEPLUG_TAG_HEAD_MAX];	// codeplug_tag_params reads the header into it too
+	int len = codeplug_tag_params(n, c, b, 64);
+	printf("mode %u kind %u runs %u sys %u rxonly %u block ", (unsigned)n, c->kind,
+	       c->kind != CODEPLUG_KIND_OTHER && codeplug_kind_built(c->kind), c->system, c->rx_only);
+	for (int i = 0; i < len && i < 64; i++) {
+		printf("%02x", b[i]);
+	}
+	if (len <= 0) {
+		printf("-");
+	}
+#if CONFIG_DMR_AES
+	if (c->kind == CODEPLUG_KIND_DMR_AES) {
+		printf(" ref %u", (unsigned)c->aes_ref);
+	}
+#endif
+#if CONFIG_P25
+	p25_conv_t p;
+	if (c->kind == CODEPLUG_KIND_P25 && p25_conv_params(n, c, &p)) {
+		printf(" rxnac %03x txnac %03x squelch %u encrypted %u", p.rx_nac, p.tx_nac, p.squelch,
+		       p25_conv_encrypted(n, c));
+	}
+#endif
+#if CONFIG_NXDN
+	nxdn_conv_cfg_t x;
+	if (c->kind == CODEPLUG_KIND_NXDN && nxdn_conv_load(n, c, &x)) {
+		printf(" rate %u rxran %u txran %u squelch %u unit %u cipher %u key %u", x.conv.rate9600 ? 9600u : 4800u,
+		       x.conv.rx_ran, x.conv.tx_ran, x.conv.squelch, x.unit_id, x.tx_cipher, x.tx_key_id);
+	}
+#endif
+#if CONFIG_M17
+	m17_chan_t m;
+	if (c->kind == CODEPLUG_KIND_M17 && m17_chan_load(n, c, &m)) {
+		printf(" can %u hearany %u dest \"%s\"", m.can, m.hear_any, m.dest);
+	}
+#endif
+	printf("\n");
+}
+
+// The radio-wide mode records and another editor's signs (channel-modes.md 2.5)
+static void mode_records(void)
+{
+	uint16_t tags = 0;
+	bool other = codeplug_tag_other_layout(&tags);
+	printf("modes other %u tags %u", other, (unsigned)tags);
+#if CONFIG_P25
+	printf(" p25unit %u", (unsigned)p25_radio_unit_id(codeplug_dmr_id()));
+#endif
+#if CONFIG_NXDN
+	printf(" nxdnunit %u", (unsigned)nxdn_radio_unit_id());
+#endif
+#if CONFIG_M17
+	uint8_t b[M17_CP_CALL_LEN + 8];	// the record's own callsign, without m17_callsign's fallbacks
+	m17_radio_t r;
+	m17_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b), &r);
+	printf(" m17call \"%s\"", r.callsign);
+#endif
+	printf("\n");
+}
+
+// The kinds this build runs (--kinds): what its dump's twin is told, so it prints the same fields
+#define KIND_BUILT(id, token, name, built)	if (codeplug_kind_built(id)) printf(" %u", (unsigned)id);
+static void kinds(void)
+{
+	printf("kinds");
+	CODEPLUG_KINDS(KIND_BUILT)
+	printf("\n");
+}
+#undef KIND_BUILT
+
 // Every record with every field the radio reads, one line each (--detail)
 static void detail(const uint32_t *ids, unsigned id_count)
 {
@@ -212,15 +318,19 @@ static void detail(const uint32_t *ids, unsigned id_count)
 		print_tone("rxtone", &c.rx_tone);
 		print_tone("txtone", &c.tx_tone);
 		printf(" cc %u ts %u contact %u list %u id %u dmo %u rxonly %u skip %u vox %u nobeep %u noeco %u roam %u"
-		       " burst %u alias %u\n", c.color_code, c.timeslot, (unsigned)c.contact, (unsigned)c.listen_list,
+		       " burst %u alias %u badcrc %u\n", c.color_code, c.timeslot, (unsigned)c.contact, (unsigned)c.listen_list,
 		       (unsigned)c.dmr_id, c.dmo, c.rx_only, c.scan_skip, c.vox, c.no_beep, c.no_eco, c.roam, c.tone_burst,
-		       c.alias_tx);
+		       c.alias_tx, c.accept_bad_crc);
+#if CONFIG_YSF
 		ysf_chan_t y;
 		if (ysf_chan_load(n, &c, &y)) {
 			printf("ysf %u txdgid %u rxdgid %u voice %u narrow %u\n", (unsigned)n, y.tx_dgid, y.rx_dgid, y.voice,
 			       y.narrow);
 		}
+#endif
+		mode_line(n, &c);
 	}
+	mode_records();
 	for (uint16_t z = 0; z < codeplug_zone_count(); z++) {
 		zone_t zn;
 		if (codeplug_zone(z, &zn)) {
@@ -366,6 +476,9 @@ int main(int argc, char **argv)
 			image = argv[++i];
 		} else if (strcmp(argv[i], "--list") == 0) {
 			listing = true;
+		} else if (strcmp(argv[i], "--kinds") == 0) {
+			kinds();
+			return 0;
 		} else if (strcmp(argv[i], "--detail") == 0) {
 			details = true;
 		} else if (strcmp(argv[i], "--iddb") == 0 && i + 1 < argc && id_count < 64) {
@@ -381,7 +494,7 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--master") == 0 && i + 1 < argc) {
 			master = atoi(argv[++i]);
 		} else {
-			fprintf(stderr, "usage: cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--detail] [--iddb ID]... "
+			fprintf(stderr, "usage: cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... "
 				"[--no-staging] [--features LIST] [--board-name NAME] [--master LEVEL]\n");
 			return 2;
 		}

@@ -1866,12 +1866,27 @@ run-cpsfast: cpsFastTest
 PYTHON  ?= $(shell command -v python3)
 TESTS   += cpsSim
 SIMDL   := $(CPSF) $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/debuglink_iddb.c $(CORE)/debuglink/dl_fmt.c \
-	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/codeplug/codeplug_records.c
-# --detail prints a YSF channel's block as the radio reads it
-SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1
+	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/codeplug/codeplug_records.c \
+	   $(CORE)/codeplug/codeplug_talk.c $(CORE)/p25/p25_codeplug.c $(CORE)/nxdn/nxdn_codeplug.c $(CORE)/m17/m17_codeplug.c
+# --detail prints each mode's channels as the radio reads them (the codeplug regression check's dump)
+SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_M17=1
 
 cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h $(CORE)/ysf/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
+
+# The codeplug regression check's dump (site/tests/cpcheck.test.mjs) under the address and undefined-behavior
+# sanitizers: cpsSim-san with every mode, cpsSim-no-<SWITCH> with that CONFIG_ switch off (site/tests/fixtures.py
+# builds one for each switch crucible.toml's CI matrix or config/crucible.mk turns off that gates a channel kind). A
+# switch off takes the ones named after it along (P25_TRUNK with P25), as config.h requires
+CPDUMP_SAN := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+CPDUMP_SRC := cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
+
+cpsSim-san: $(CPDUMP_SRC) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h $(CORE)/nxdn/*.h $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) $(CPDUMP_SAN) -o $@ $(CPDUMP_SRC)
+
+cpsSim-no-%: $(CPDUMP_SRC) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h $(CORE)/nxdn/*.h $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(filter-out -DCONFIG_$*%,$(SIMYSF)) -DCONFIG_$*=0 \
+		$(CPDUMP_SAN) -o $@ $(CPDUMP_SRC)
 
 # cpsSim as one real radio (site/tests/fixtures.py): SIM_RADIO_H its generated header (name, flash map, power levels,
 # features), SIM_DEFS the board's codeplug base defines (board.mk MCU_DEFS), SIM_OUT the program
