@@ -5380,6 +5380,11 @@ msgid "No callsign"
 msgstr "无呼号"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_DMON"
+msgid "DMon"
+msgstr "数听"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
 msgid "Broadcast FM"
 msgstr "调频广播"
@@ -5748,11 +5753,6 @@ msgstr "漫游？"
 msgctxt "HOME_CHIP_ROAM"
 msgid "Roam"
 msgstr "漫游"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "DMon"
-msgstr "数听"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_PRIVACY"
