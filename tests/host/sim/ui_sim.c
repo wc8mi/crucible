@@ -780,6 +780,8 @@ int32_t ui_svc_setting_get(uint8_t id)
 #endif
 	if (id >= UI_SET_AGC_RX_AUTO && id <= UI_SET_TX_LEVEL_NXDN)	// Digital AGC: the stub keeps them as settings_t does
 		return ui_svc_ram_get(id);
+	if (id >= UI_SET_M17_CAN && id <= UI_SET_RX_AGC_M17)		// the VFO in M17 and its levels: the stub's too
+		return ui_svc_ram_get(id);
 	return id >= UI_SET_RAM_COUNT && id < UI_SET_COUNT ? sim_late[id - UI_SET_RAM_COUNT] : ui_svc_ram_get(id);
 }
 
@@ -835,6 +837,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #endif
 	if (id >= UI_SET_AGC_RX_AUTO && id <= UI_SET_TX_LEVEL_NXDN)
 		return ui_svc_ram_set(id, value);
+	if (id >= UI_SET_M17_CAN && id <= UI_SET_RX_AGC_M17)
+		return ui_svc_ram_set(id, value);
 	if (id < UI_SET_RAM_COUNT || id >= UI_SET_COUNT)
 		return ui_svc_ram_set(id, value);
 	if (id == UI_SET_SIG_STEP) {	// a whole step: the firmware writes one record, here its two settings
@@ -878,7 +882,7 @@ const char *ui_svc_p25_name(uint32_t id)
 static struct {
 	uint16_t number;
 	channel_t ch;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 	bool air_set;		// saved with a block (ui_svc_write_channel_air)
 	ui_air_conv_t air;
 #endif
@@ -904,7 +908,7 @@ static int sim_write(uint16_t number, const channel_t *ch)
 		n_edits++;
 	sim_edits[i].number = number;
 	sim_edits[i].ch = *ch;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 	sim_edits[i].air_set = false;
 #endif
 	sim_rec.codeplug_writes++;
@@ -919,7 +923,7 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 	return sim_write(number, ch) >= 0;
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 // The block goes with the channel: a plain channel in P25 or NXDN becomes one of the kind, as the storage job makes it
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
@@ -1061,6 +1065,36 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 }
 #endif
 
+#if CONFIG_M17
+// A stored M17 channel's block (m17_codeplug.c): CAN 0, BROADCAST, unless the editor saved one
+bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_M17)
+		return false;
+	memset(out, 0, sizeof *out);
+	if (sim_air(number) != NULL)
+		*out = sim_air(number)->m17;
+	return true;
+}
+// m17_codeplug.c's checks: A-Z, 0-9, '-' and '/' (a destination also '.' and space), nine at most
+static bool sim_m17_text(const char *s, bool dest)
+{
+	size_t n = strlen(s);
+
+	if (n > M17_CP_DEST_LEN)
+		return false;
+	for (size_t i = 0; i < n; i++) {
+		char c = s[i];
+		if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '/' ||
+		      (dest && (c == '.' || c == ' '))))
+			return false;
+	}
+	return true;
+}
+bool m17_callsign_ok(const char *s) { return sim_m17_text(s, false); }
+bool m17_dest_ok(const char *s) { return sim_m17_text(s, true); }
+#endif
+
 #if CONFIG_YSF
 static bool ysf_radio;		// below: the "ysf" token
 bool radio_ysf_fits(void) { return ysf_radio; }
@@ -1086,6 +1120,33 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 	// The typed one (My radio), else the radio name's
 	strcpy(out, sim_names[UI_NAME_YSF_CALL][0] ? sim_names[UI_NAME_YSF_CALL] : "N0CALL");
 }
+#if CONFIG_M17
+// M17: the typed callsign, else the YSF one's; the VFO's destination ("" = BROADCAST), checked as the store does
+static char sim_m17_dest[M17_CP_DEST_LEN + 1];
+void ui_svc_m17_callsign(char out[M17_CP_CALL_LEN + 1])
+{
+	str_copy(out, M17_CP_CALL_LEN + 1, sim_names[UI_NAME_M17_CALL][0] ? sim_names[UI_NAME_M17_CALL] :
+		 sim_names[UI_NAME_YSF_CALL][0] ? sim_names[UI_NAME_YSF_CALL] : "N0CALL");
+}
+void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1]) { strcpy(out, sim_m17_dest); }
+bool ui_svc_set_m17_dest(const char *dest)
+{
+	char d[M17_CP_DEST_LEN + 1];
+	size_t n = 0;
+
+	for (; dest[n] && n < M17_CP_DEST_LEN; n++)
+		d[n] = dest[n] >= 'a' && dest[n] <= 'z' ? (char)(dest[n] - 'a' + 'A') : dest[n];
+	while (n > 0 && d[n - 1] == ' ')
+		n--;
+	d[n] = '\0';
+	if (strcmp(d, "ALL") == 0)
+		d[0] = '\0';
+	if (!m17_dest_ok(d))
+		return false;
+	strcpy(sim_m17_dest, d);
+	return true;
+}
+#endif
 static radio_view_t view;	// (defined again below: one object)
 // The DG-ID set (quick settings, the Rooms page): the view shows it at once; dgid / dgchan in the results
 static int sim_dgid = -1, sim_dgchan = -1;
@@ -1973,6 +2034,10 @@ static void sim_names_reset(void)
 	strcpy(sim_names[UI_NAME_BOOT1], "Q0TEST");
 	strcpy(sim_names[UI_NAME_BOOT2], "Jamie Thompson");
 	sim_names[UI_NAME_YSF_CALL][0] = '\0';
+	sim_names[UI_NAME_M17_CALL][0] = '\0';
+#if CONFIG_M17
+	sim_m17_dest[0] = '\0';
+#endif
 }
 void ui_svc_name_get(uint8_t which, char out[17])
 {
@@ -2929,6 +2994,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	// The VFO in YSF as a new radio starts: DN, Wide
 	sim_late[UI_SET_YSF_VOICE - UI_SET_RAM_COUNT] = sim_late[UI_SET_YSF_NARROW - UI_SET_RAM_COUNT] = 0;
+	// The VFO in M17 and its levels as a new radio starts: CAN 0, only its own; Off
+	for (uint8_t id = UI_SET_M17_CAN; id <= UI_SET_RX_AGC_M17; id++)
+		ui_svc_ram_set(id, 0);
 	sim_late[UI_SET_SCAN_DELAY_MS - UI_SET_RAM_COUNT] = RADIO_SCAN_DELAY_MS;	// the radio core's default
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
@@ -3112,6 +3180,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	rx_agc_reset();
 	for (uint8_t id = UI_SET_RX_AGC_DMR; id <= UI_SET_RX_AUDIO_LEVELS; id++)
 		ui_svc_setting_set(id, 0);
+	ui_svc_setting_set(UI_SET_RX_AGC_M17, 0);
 #endif
 
 #if CONFIG_SIGNAL_METER
@@ -3854,7 +3923,7 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		ui_svc_setting_set(UI_SET_RX_AUDIO_LEVELS, 1);
 		ui_svc_setting_set(UI_SET_AGC_RX_AUTO, 0);	// Digital AGC RX Off: the mode's own row is in force
-		ui_svc_setting_set((uint8_t)(UI_SET_RX_AGC_DMR + mode), (int32_t)choice);
+		ui_svc_setting_set(ui_set_rx_agc((rx_agc_mode_t)mode), (int32_t)choice);
 		rx_agc_t state;
 		rx_agc_begin(&state, (rx_agc_mode_t)mode, 9991234, 0);
 		int16_t pcm[AUDIO_BLOCK_SAMPLES];
@@ -3903,7 +3972,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25 or NXDN channel: its tag, over a stand-in record
 		unsigned n = 0;
 		char k[8] = "";

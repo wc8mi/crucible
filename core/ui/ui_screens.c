@@ -2226,8 +2226,7 @@ static void rx_audio_text(rx_agc_mode_t mode, char *buf, size_t len)
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	sb_str(&b, TR(AGC_LABEL_PREFIX, "AGC "));
-	uint8_t id = (uint8_t)(UI_SET_RX_AGC_DMR + mode);
-	if (ui_svc_setting_get(id) == 0) {
+	if (ui_svc_setting_get(ui_set_rx_agc(mode)) == 0) {
 		sb_str(&b, TR(VALUE_OFF, "Off"));
 		return;
 	}
@@ -2248,9 +2247,10 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 	case RADIO_MODE_P25: agc = RX_AGC_P25; break;
 	case RADIO_MODE_NXDN: agc = RX_AGC_NXDN; break;
 	case RADIO_MODE_YSF: agc = RX_AGC_YSF; break;
+	case RADIO_MODE_M17: agc = RX_AGC_M17; break;
 	default: if (len) out[0] = 0; return false;
 	}
-	if (!rx_audio_levels() || ui_svc_setting_get((uint8_t)(UI_SET_RX_AGC_DMR + agc)) == 0) {
+	if (!rx_audio_levels() || ui_svc_setting_get(ui_set_rx_agc(agc)) == 0) {
 		if (len) out[0] = 0;
 		return false;
 	}
@@ -2726,8 +2726,8 @@ static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 		sb_str(&b, " dBm");
 		y = call_line(L->small, y, buf, ui_col.fg);
 	}
-	rx_audio_text(v->ch.mode == RADIO_MODE_P25 ? RX_AGC_P25 : v->ch.mode == RADIO_MODE_YSF ? RX_AGC_YSF : RX_AGC_NXDN,
-		      buf, sizeof buf);
+	rx_audio_text(v->ch.mode == RADIO_MODE_P25 ? RX_AGC_P25 : v->ch.mode == RADIO_MODE_YSF ? RX_AGC_YSF :
+		      v->ch.mode == RADIO_MODE_M17 ? RX_AGC_M17 : RX_AGC_NXDN, buf, sizeof buf);
 	call_line(L->small, y, buf, ui_col.dim);
 	ui_draw_hint(TR(HINT_PTT_REPLIES, "PTT replies"), false);
 	return true;

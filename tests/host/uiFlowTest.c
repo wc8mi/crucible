@@ -56,12 +56,19 @@
 #else
 #define TL_P25TX ""
 #endif
+#if CONFIG_M17
+#define TL_M17 " up"
+#else
+#define TL_M17 ""
+#endif
 #define TL_MIC		"ok 7 3 up up up"
-#define TL_YSF_TX	TL_MIC TL_YSF
-#define TL_P25_TX	TL_MIC TL_YSF TL_NXDN " up"
-#define TL_DMR_TX	TL_MIC TL_YSF TL_NXDN TL_P25TX " up"
+#define TL_M17_TX	TL_MIC TL_M17
+#define TL_YSF_TX	TL_MIC TL_M17 TL_YSF
+#define TL_P25_TX	TL_MIC TL_M17 TL_YSF TL_NXDN " up"
+#define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
-#define TL_DMR_RX	TL_AGC_TX TL_YSF TL_NXDN TL_P25 " up"
+#define TL_M17_RX	TL_AGC_TX TL_M17
+#define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
 
 static int fails, flows_run;
@@ -370,6 +377,22 @@ static const flow_t flows[] = {
 	{ "E Mode: the saved YSF channel opens as YSF", "ysf ok 5 ok down down ok long:ok back back back", "ok 5 ok",
 	  "screen=channel shows=YSF shows=DG-ID hides=Color_code", 3, false },
 	{ "E YSF DG-ID: typed", "ysf ok 5 ok down down ok down", "ok 4 2 ok", "focus=DG-ID shows=42", 4, false },
+#if CONFIG_M17
+	// An M17 channel: CAN, destination (ALL: BROADCAST) and hear every CAN; no contact or ID row (ADR 006 6)
+#define E_M17	"m17 ok 5 ok down down ok"
+	{ "E Mode: DMR to M17", "m17 ok 5 ok down down", "ok", "focus=Mode shows=M17 shows=CAN hides=TX_contact", 1, false },
+	{ "E M17 rows", E_M17, "down down down", "focus=Hear_every_CAN shows=Destination shows=ALL shows=Off", 3, false },
+	{ "E M17 CAN: typed", E_M17 " down", "ok 1 2 ok", "focus=CAN shows=12", 4, false },
+	{ "E M17 CAN: stepped down from 0", E_M17 " down", "ok down ok", "focus=CAN shows=15", 3, false },
+	{ "E M17 destination: opens text entry", E_M17 " down down", "ok", "screen=text", 1, false },
+	{ "E M17 destination: typed", E_M17 " down down", "ok 2 ok", "screen=channel focus=Destination shows=A hides=ALL",
+	  3, false },
+	{ "E M17 hear every CAN", E_M17 " down down down", "ok", "focus=Hear_every_CAN shows=On", 1, false },
+	{ "E Mode: DMR channel saved as M17", E_M17 " down ok 1 2 ok", "long:ok",
+	  "screen=channel writes=1 toast=Saved_channel_3 shows=M17 shows=CAN", 1, true },
+	{ "E Mode: the saved M17 channel keeps its CAN", E_M17 " down ok 1 2 ok long:ok back back back", "ok 5 ok down down down",
+	  "screen=channel focus=CAN shows=12 hides=Color_code", 6, false },
+#endif
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Node shows=Room_ID", 2, false },
 	{ "T YSF: 0 in Tools is Rooms", "dlmode:ysf", "ok 6 0", "screen=rooms shows=Node", 3, false },
@@ -1288,6 +1311,22 @@ static const flow_t flows[] = {
 	{ "S YSF VFO without YSF on the radio", TL_AGC_RX TL_NXDN " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
 #endif
+#if CONFIG_M17
+	// The VFO in M17, a page under the row above YSF's: CAN 0, only its own, BROADCAST (ADR 006 7); and its levels
+#define TL_M17_PAGE	TL_AGC_RX TL_NXDN TL_YSF " up"
+	{ "S M17 VFO page", "m17 " TL_M17_PAGE, "ok",
+	  "screen=group focus=CAN shows=For_the_VFO", 1, false },
+	{ "S M17 VFO destination: BROADCAST", "m17 " TL_M17_PAGE " ok down", "down", "focus=Destination shows=ALL", 1,
+	  false },
+	{ "S M17 VFO CAN typed", "m17 " TL_M17_PAGE " ok", "ok 1 2 ok", "focus=CAN shows=12", 4, false },
+	{ "S M17 VFO hears every CAN", "m17 " TL_M17_PAGE " ok down", "ok", "focus=Hear_every_CAN shows=On", 1, false },
+	{ "S M17 destination opens text entry", "m17 " TL_M17_PAGE " ok down down", "ok", "screen=text", 1, false },
+	{ "S M17 destination typed and kept", "m17 " TL_M17_PAGE " ok down down ok", "2 ok",
+	  "screen=group toast=Saved focus=Destination shows=A hides=ALL", 2, false },
+	{ "S M17 VFO without M17 on the radio", TL_M17_PAGE, "ok", "screen=group toast=Not_on_this_radio", 1, false },
+	{ "S M17 RX AGC row", "", TL_M17_RX, "screen=group focus=M17_RX_AGC", 20, false },
+	{ "S M17 TX level row", "", TL_M17_TX, "screen=group focus=M17_TX_level", 12, false },
+#endif
 #endif
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
 	{ "S mic AGC on", "", "ok 7 3 down down down down down ok", "set71=1 shows=AGC", 9, false },
@@ -1338,6 +1377,13 @@ static const flow_t flows[] = {
 	{ "S My radio shows the YSF radio ID", "ok 7 0 ok", "down down down down down", "screen=dmr-id focus=YSF_RID shows=K7Q2Z", 5, false },
 	{ "S About shows the YSF radio ID", "ok 7 0 down ok", "down", "screen=about shows=K7Q2Z", 1, false },
 	{ "S the radio ID is not editable", "ok 7 0 ok down down down down down", "ok", "screen=dmr-id toast=Read_only", 1, false },
+#endif
+#if CONFIG_M17 && CONFIG_YSF
+	// The M17 callsign: the YSF callsign's (here the radio name's) until one is typed (m17-codeplug.md 3)
+	{ "S My radio shows the M17 callsign", "ok 7 0 ok", "down down down down down down",
+	  "screen=dmr-id focus=M17_callsign shows=N0CALL", 6, false },
+	{ "S M17 callsign typed and saved", "ok 7 0 ok down down down down down down ok", "2 ok",
+	  "screen=dmr-id toast=Saved writes=1 focus=M17_callsign", 2, true },
 #endif
 	{ "S About from My radio", "", "ok 7 0 down ok", "screen=about shows=Build:", 5, false },
 	{ "S DMR ID typed and saved", "ok 7 0 ok", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },

@@ -2490,6 +2490,21 @@ msgid "Deviation"
 msgstr "频偏"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_CAN"
+msgid "CAN"
+msgstr "CAN"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DESTINATION"
+msgid "Destination"
+msgstr "目标"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_HEAR_EVERY_CAN"
+msgid "Hear every CAN"
+msgstr "收听所有 CAN"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_YSF_NARROW"
 msgid "Narrow"
 msgstr "小"
@@ -2573,6 +2588,11 @@ msgstr "DCS 码仅用 0-7"
 msgctxt "CHAN_TOAST_NAC_REPEATER"
 msgid "F7F is for repeaters"
 msgstr "F7F 仅用于中继台"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_TOAST_M17_DEST_CHARS"
+msgid "Letters, digits, - / . and spaces only"
+msgstr "仅限字母、数字、- / . 和空格"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
@@ -3193,6 +3213,11 @@ msgstr "YSF 呼号"
 msgctxt "MYID_LABEL_YSF_RID"
 msgid "YSF RID"
 msgstr "YSF RID"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_M17_CALLSIGN"
+msgid "M17 callsign"
+msgstr "M17 呼号"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
@@ -4415,6 +4440,11 @@ msgid "YSF RX AGC"
 msgstr "YSF 接收 AGC"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_M17_RX_AGC"
+msgid "M17 RX AGC"
+msgstr "M17 接收 AGC"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DIGITAL_AGC_TX"
 msgid "Digital AGC TX"
 msgstr "数字 AGC 发射"
@@ -4438,6 +4468,11 @@ msgstr "NXDN 发射电平"
 msgctxt "SET_LABEL_YSF_TX_LEVEL"
 msgid "YSF TX level"
 msgstr "YSF 发射电平"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_M17_TX_LEVEL"
+msgid "M17 TX level"
+msgstr "M17 发射电平"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT"
@@ -4953,6 +4988,11 @@ msgstr "用于 VFO 和临时切换到 NXDN 的信道。已保存的 NXDN 信道�
 msgctxt "SET_BODY_YSF_VFO"
 msgid "For the VFO and channels in YSF for now. Stored YSF channels keep their own."
 msgstr "用于 VFO 和临时切换到 YSF 的信道。已保存的 YSF 信道保留其设置。"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_M17_VFO"
+msgid "For the VFO and channels in M17 for now. Stored M17 channels keep their own."
+msgstr "用于 VFO 和临时切换到 M17 的信道。已保存的 M17 信道保留其设置。"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
