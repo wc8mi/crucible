@@ -23,7 +23,8 @@ static const hal_audio_t *aud;
 static radio_m17_settings_t set;
 static m17_engine_t *eng;		// while running
 static radio_m17_settings_t run;	// the parameters in force while running
-static bool no_call;			// no callsign to send as (the view says so; transmit will refuse)
+static bool no_call;			// no callsign to send as (the view says so; PTT is refused)
+static m17_tx_id_t tx_id;		// what PTT sends while running
 static radio_m17_stats_t stats;
 static m17_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
 static m17_voice_stats_t voice_base;
@@ -41,6 +42,11 @@ void radio_m17_init(const hal_audio_t *audio)
 	memset(&set, 0, sizeof set);
 	eng = NULL;
 	streaming = false;
+}
+
+void radio_m17_set_tx_level(uint16_t rms, uint16_t manual_q8)
+{
+	m17_voice_set_tx_level(rms, manual_q8);
 }
 
 void radio_m17_set_mixer(bool (*mix)(int16_t *spk))
@@ -115,13 +121,19 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 		*p = set;
 	}
 	m17_callsign(radio_name, call);
-	no_call = call[0] == '\0';
+	no_call = call[0] == '\0' || !m17_addr_encode(call, strlen(call), &tx_id.src);
+	if (!m17_addr_dest(p->dest, strlen(p->dest), &tx_id.dst))
+		tx_id.dst = M17_ADDR_BROADCAST;
+	tx_id.can = p->can;
 }
 
 static void engine_cfg(const radio_m17_settings_t *p, m17_engine_cfg_t *c)
 {
 	c->can = p->can;
 	c->hear_any = p->hear_any;
+	c->tx = tx_id;
+	c->tx_inhibit = no_call;
+	c->silence = m17_voice_silence;
 }
 
 // ── Voice. The hooks run in the provider's task, the only one feeding m17_voice while M17 runs ──
@@ -144,7 +156,14 @@ static void v_end(void *ctx)
 	m17_voice_rx_end();
 }
 
-static const m17_engine_hooks_t voice_hooks = { v_start, NULL, v_voice, v_end };
+// Transmit: the encoder's next frame, or none yet (the engine sends silence)
+static bool v_tx(uint8_t *v, void *ctx)
+{
+	(void)ctx;
+	return m17_voice_tx_next(v);
+}
+
+static const m17_engine_hooks_t voice_hooks = { v_start, NULL, v_voice, v_end, v_tx };
 
 // ── The stream's callback (audio task) ──
 static void speaker(bool on)
@@ -359,15 +378,64 @@ bool radio_m17_poll(radio_m17_view_t *v)
 	return changed;
 }
 
-// ── Transmit: none yet (ADR 006 step 4). PTT is refused before anything is queued ──
-static bool m17_no_tx(void) { return true; }
-static bool m17_tx_prepare(void) { return false; }
-static bool m17_tx_go(void) { return false; }
-static void m17_tx_nop(void) { }
-static uint8_t m17_tx_state(void) { return (uint8_t)AIR_TX_IDLE; }
+// ── Transmit (docs/spec/m17.md 7), radio_ysf.c's shape: the stream runs from prepare, so the encoder's first frames
+// are ready when the stream frames want them ──
+static void voice_tx(bool on)
+{
+	if (on && !streaming)
+		stream_start();
+	m17_voice_tx(on);
+}
+
+static bool m17_no_tx(void)
+{
+	return eng != NULL && (eng->av.session.fit & AIR_FIT_TX) == 0;
+}
+
+static bool m17_tx_prepare(void)
+{
+	if (eng == NULL || !m17_engine_tx_prepare(eng))
+		return false;
+	voice_tx(true);
+	return true;
+}
+
+static bool m17_tx_go(void)
+{
+	return eng != NULL && m17_engine_tx_go(eng);
+}
+
+static void m17_tx_stop(void)
+{
+	if (eng != NULL) {
+		m17_voice_tx(false);
+		m17_engine_tx_stop(eng);
+	}
+}
+
+static void m17_tx_abort(void)
+{
+	if (eng != NULL) {
+		m17_voice_tx(false);
+		m17_engine_tx_abort(eng);
+	}
+}
+
+static uint8_t m17_tx_state(void)
+{
+	return eng != NULL ? (uint8_t)m17_engine_tx_state(eng) : (uint8_t)AIR_TX_IDLE;
+}
+
+static void m17_tx_clear(void)
+{
+	if (eng != NULL) {
+		m17_voice_tx(false);
+		m17_engine_tx_clear(eng);
+	}
+}
 
 const radio_air_ops_t radio_m17_air = {
-	radio_m17_running, m17_no_tx, m17_tx_prepare, m17_tx_go, m17_tx_nop, m17_tx_nop, m17_tx_state, m17_tx_nop,
+	radio_m17_running, m17_no_tx, m17_tx_prepare, m17_tx_go, m17_tx_stop, m17_tx_abort, m17_tx_state, m17_tx_clear,
 };
 
 void radio_m17_stats(radio_m17_stats_t *out)

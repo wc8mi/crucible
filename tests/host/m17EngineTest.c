@@ -213,7 +213,7 @@ static void h_voice(const uint8_t p[M17_STREAM_BYTES], bool first, void *ctx)
 	if (rx.nvoice < VMAX)
 		rx.fn_of[rx.nvoice++] = fn;
 }
-static const m17_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end };
+static const m17_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end, NULL };
 
 static void start(uint8_t can, bool any)
 {

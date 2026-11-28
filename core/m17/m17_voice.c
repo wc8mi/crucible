@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "m17_voice.h"
+#include "dsp/tx_level.h"
+
+const uint8_t m17_voice_silence[M17_VOICE_BYTES] = { 0x01, 0x00, 0x09, 0x43, 0x9C, 0xE4, 0x21, 0x08 };
 
 _Static_assert((M17_VOICE_QUEUE & (M17_VOICE_QUEUE - 1)) == 0, "the receive queue is a power of two");
 _Static_assert((M17_VOICE_TX_QUEUE & (M17_VOICE_TX_QUEUE - 1)) == 0, "the transmit queue is a power of two");
@@ -18,13 +21,23 @@ static m17_voice_mem_t *mem;
 static m17_voice_stats_t stats;
 // Provider's side
 static uint32_t q_in, tq_out;
+static uint8_t tx_seen;			// the transmission whose frames tq_out takes
 static uint8_t rx_call, rx_ended;	// the call frames come in for; the call that ended (rx_call + 1 while none)
 // Callback's side
 static uint32_t q_out, tq_in;
 static uint8_t codec, play_call;
 static bool playing, repeat_ok;
+static tx_level_t level;
+static uint16_t level_target;		// the target and manual gain of the transmission in hand
+static uint32_t level_manual;
+static uint8_t enc_gen;			// the transmission the encoder was set up for
+static uint32_t tx_mark;		// where enc_gen's frames start in the queue, stored before mark_gen
+static uint8_t mark_gen;
 // Radio task's
 static bool tx_on;
+static uint8_t tx_gen;			// bumped at each transmission's start
+// Any task's
+static uint16_t tx_target, tx_manual_q8 = 256;
 
 void m17_voice_begin(m17_voice_mem_t *m)
 {
@@ -33,6 +46,8 @@ void m17_voice_begin(m17_voice_mem_t *m)
 	rx_ended = 1;
 	codec = CODEC_NONE;
 	playing = repeat_ok = tx_on = false;
+	tx_seen = mark_gen = tx_gen;
+	tx_mark = 0;
 	STORE(mem, m);
 }
 
@@ -135,34 +150,65 @@ static void rx_block(m17_voice_mem_t *m, int16_t *spk)
 // ── Transmit ──
 void m17_voice_tx(bool on)
 {
+	if (on && !tx_on)
+		STORE(tx_gen, (uint8_t)(tx_gen + 1u));
 	STORE(tx_on, on);
 }
 
-bool m17_voice_tx_take(uint8_t payload[M17_STREAM_BYTES])
+void m17_voice_set_tx_level(uint16_t rms, uint16_t manual_q8)
+{
+	STORE(tx_manual_q8, manual_q8);
+	STORE(tx_target, rms);
+}
+
+bool m17_voice_tx_next(uint8_t v[M17_VOICE_BYTES])
 {
 	m17_voice_mem_t *m = LOAD(mem);
+	uint8_t gen = LOAD(tx_gen);
 	uint32_t out = tq_out;
 
-	if (m == NULL || LOAD(tq_in) - out < 2u)
+	if (m == NULL || LOAD(mark_gen) != gen)
+		return false;		// the encoder has not started on this transmission yet
+	if (gen != tx_seen) {
+		// A new transmission: what an earlier one left is not its voice; its own frames start at the mark
+		tx_seen = gen;
+		out = LOAD(tx_mark);
+		STORE(tq_out, out);
+	}
+	if (LOAD(tq_in) == out)
 		return false;
-	for (int i = 0; i < 2; i++)
-		memcpy(&payload[i * M17_VOICE_BYTES], m->tq[(out + (uint32_t)i) & (M17_VOICE_TX_QUEUE - 1)], M17_VOICE_BYTES);
-	STORE(tq_out, out + 2u);
-	stats.tx_frames += 2;
+	memcpy(v, m->tq[out & (M17_VOICE_TX_QUEUE - 1)], M17_VOICE_BYTES);
+	STORE(tq_out, out + 1u);
+	stats.tx_frames++;
 	return true;
 }
 
 static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 {
 	static const int16_t silence[M17_VOICE_SAMPLES];
+	int16_t pcm[M17_VOICE_SAMPLES];
 	uint8_t bits[M17_VOICE_BYTES];
+	uint8_t gen = LOAD(tx_gen);
 
-	if (codec != CODEC_ENC) {
+	if (codec != CODEC_ENC || enc_gen != gen) {
+		// Each transmission starts the encoder and the leveler afresh, its frames from here in the queue
+		enc_gen = gen;
+		STORE(tx_mark, tq_in);
+		STORE(mark_gen, gen);
 		c2fxp_encoder_init(&m->c.enc);
 		codec = CODEC_ENC;
 		playing = false;
+		level_target = LOAD(tx_target);
+		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
+		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
 	}
-	c2fxp_encode(&m->c.enc, bits, mic ? mic : silence);
+	if (mic) {
+		uint32_t was = level.limited_blocks;
+		tx_level_process(&level, mic, pcm, M17_VOICE_SAMPLES, level_manual, level_target, NULL);
+		if (level.limited_blocks != was)
+			stats.tx_limited++;
+	}
+	c2fxp_encode(&m->c.enc, bits, mic ? pcm : silence);
 	stats.tx_encoded++;
 	uint32_t in = tq_in;
 	if (in - LOAD(tq_out) >= M17_VOICE_TX_QUEUE) {

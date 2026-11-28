@@ -7,11 +7,11 @@
  *  RX: the engine hands in each stream frame's payload (m17_voice_rx); the audio block callback takes one Codec 2
  *      frame per 20 ms and decodes it. Playback starts once M17_VOICE_PRIME frames are queued. A block with nothing
  *      queued during a call plays the last frame again once, then silence.
- *  TX: while a transmission is on (m17_voice_tx), the block callback encodes each mic block and queues the frame;
- *      the engine takes them two at a time for a stream frame (m17_voice_tx_take).
+ *  TX: while a transmission is on (m17_voice_tx), the block callback levels each mic block (m17_voice_set_tx_target),
+ *      encodes it and queues the frame; the engine takes them one at a time (m17_voice_tx_next), two to a stream frame.
  *
  * Threading: m17_voice_begin, m17_voice_tx and m17_voice_end run in the radio core's task, m17_voice_rx and
- * m17_voice_tx_take in the provider's, the codec only in the block callback (m17_voice_block). Each queue is single
+ * m17_voice_tx_next in the provider's, the codec only in the block callback (m17_voice_block). Each queue is single
  * producer / single consumer, counters each side only reads from the other. No RTOS call.
  *
  * Memory is the caller's (m17_voice_mem_t): it may be lent by something idle while M17 runs. A radio transmits or
@@ -34,6 +34,10 @@
 #define M17_VOICE_TX_QUEUE	8	// encoded frames waiting for the engine (160 ms), power of two
 
 _Static_assert(M17_STREAM_BYTES == 2 * M17_VOICE_BYTES, "a stream frame carries two Codec 2 frames");
+
+// A Codec 2 3200 frame of silence: what the encoder settles to on digital silence (decoded, it peaks near -58 dBFS).
+// The engine sends it when the encoder has nothing ready, and to fill the last stream frame
+extern const uint8_t m17_voice_silence[M17_VOICE_BYTES];
 
 typedef struct {
 	uint8_t call;		// the call it belongs to (m17_voice_rx's new_call counts them)
@@ -60,6 +64,7 @@ typedef struct {
 	uint32_t tx_encoded;	// mic blocks encoded
 	uint32_t tx_frames;	// frames handed to the engine
 	uint32_t tx_dropped;	// encoded frames dropped, queue full
+	uint32_t tx_limited;	// mic blocks the leveler's peak limit cut
 } m17_voice_stats_t;
 
 // Start on mem (radio task, before the engine starts): receiving, nothing queued
@@ -72,8 +77,12 @@ void m17_voice_rx_end(void);
 // A transmission starts (the encoder is set up again; from the next block the mic is encoded) or ends (the decoder
 // is set up again). Radio task
 void m17_voice_tx(bool on);
-// Two encoded frames for a stream frame (provider's task); false with fewer queued
-bool m17_voice_tx_take(uint8_t payload[M17_STREAM_BYTES]);
+// The next encoded frame (provider's task); false with none queued. Frames left from a transmission before are
+// dropped first
+bool m17_voice_tx_next(uint8_t v[M17_VOICE_BYTES]);
+// The mic leveling (dsp/tx_level.h): an RMS target (tx_level_choice_rms), or 0 for the manual gain (Q8, 256 unity)
+// with only the peak limit. Any task; taken when a transmission starts
+void m17_voice_set_tx_level(uint16_t rms, uint16_t manual_q8);
 // The 20 ms block (the audio callback): mic in while transmitting, speaker out while receiving. True while a call
 // plays (the block is its sound, or the one repeat that covers a late frame): the caller routes the speaker by it
 bool m17_voice_block(const int16_t *mic, int16_t *spk);

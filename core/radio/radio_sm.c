@@ -7249,6 +7249,12 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_M17
+	if (sm->view.ch.mode == RADIO_MODE_M17 && (sm->view.m17.flags & RADIO_M17_NO_CALL) != 0) {
+		deny(sm, TXDENY_NO_ID);		// no callsign to send (docs/spec/m17-codeplug.md 3)
+		return;
+	}
+#endif
 #if CONFIG_AIR
 	if (air_mode(sm->view.ch.mode)) {
 #if CONFIG_P25_TRUNK

@@ -163,6 +163,10 @@ M17RX   := $(CORE)/m17/m17_call.c $(CORE)/m17/m17_engine.c $(CORE)/air/air_voice
 TESTS   += m17EngineTest
 m17EngineTest: m17EngineTest.c $(M17) $(M17RX) $(wildcard $(CORE)/m17/*.h) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17EngineTest.c $(M17) $(M17RX) $(FEC) -lm
+# M17 transmit: the call layer's frames against the specification's layout, then two engines on made-up providers
+TESTS   += m17TxTest
+m17TxTest: m17TxTest.c $(M17) $(M17RX) $(wildcard $(CORE)/m17/*.h) $(FEC)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17TxTest.c $(M17) $(M17RX) $(FEC) -lm
 
 # M17 voice and the Codec 2 benchmark (core/m17), on codec2-fixed-point: this tree's submodule, else
 # RFOUNDRY_THIRD_PARTY's (docs/dev/building.md "Worktrees")
@@ -320,6 +324,7 @@ run: $(TESTS)
 	./ysfTest | tail -1
 	./m17Test | tail -1
 	./m17EngineTest | tail -1
+	./m17TxTest | tail -1
 	./m17VoiceTest | tail -1
 	./p25TrunkTest
 	./p25VoiceTest

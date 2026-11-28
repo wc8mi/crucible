@@ -268,6 +268,142 @@ const air_mode_t m17_air_mode = {
 	.rx_lost = rx_lost,
 };
 
+// ── Transmit ──
+enum { TX_PRE, TX_LSF, TX_STREAM, TX_EOT, TX_DONE };
+
+void m17_lsf_voice(const m17_tx_id_t *id, uint8_t lsf[M17_LSF_BYTES])
+{
+	uint16_t type = (uint16_t)(M17_TYPE_STREAM | M17_TYPE_DATA_VOICE | (uint16_t)(id->can & 0x0Fu) << M17_TYPE_CAN_SHIFT);
+
+	memset(lsf, 0, M17_LSF_BYTES);
+	m17_addr_put(&lsf[M17_LSF_DST], id->dst);
+	m17_addr_put(&lsf[M17_LSF_SRC], id->src);
+	lsf[M17_LSF_TYPE] = (uint8_t)(type >> 8);
+	lsf[M17_LSF_TYPE + 1] = (uint8_t)type;
+	m17_lsf_crc_set(lsf);
+}
+
+static void tx_frame(m17_call_tx_t *t, uint8_t state)
+{
+	t->state = state;
+	t->sent = 0;
+	t->nsyms = M17_FRAME_SYMS;
+	t->ready = M17_FRAME_SYMS;
+	switch (state) {
+	case TX_PRE:
+		m17_preamble_put(t->frame);
+		break;
+	case TX_LSF:
+		m17_lsf_put(t->frame, t->lsf);
+		break;
+	case TX_STREAM:
+		// Built once both Codec 2 frames are in (the code and the interleaver reach over the whole frame)
+		t->nvoice = 0;
+		t->ready = 0;
+		break;
+	case TX_EOT:
+		m17_eot_put(t->frame);
+		break;
+	default:
+		t->nsyms = t->ready = 0;
+		break;
+	}
+}
+
+// The stream frame in hand is whole: coded, and released
+static void stream_build(m17_call_tx_t *t)
+{
+	uint8_t lich[M17_LICH_BYTES];
+
+	m17_lich_make(t->lsf, t->lich_n, lich);
+	t->last = t->ending;
+	m17_stream_put(t->frame, lich, (uint16_t)(t->fn | (t->last ? M17_FN_LAST : 0u)), t->payload);
+	t->ready = M17_FRAME_SYMS;
+	t->frames++;
+}
+
+void m17_call_tx_begin(m17_call_tx_t *t, const m17_tx_id_t *id)
+{
+	memset(t, 0, sizeof *t);
+	m17_lsf_voice(id, t->lsf);
+	tx_frame(t, TX_PRE);
+}
+
+uint16_t m17_call_tx_ready(const m17_call_tx_t *t, uint16_t *first)
+{
+	*first = t->sent;
+	return (uint16_t)(t->ready - t->sent);
+}
+
+const uint8_t *m17_call_tx_syms(const m17_call_tx_t *t)
+{
+	return t->frame;
+}
+
+void m17_call_tx_sent(m17_call_tx_t *t, uint16_t n)
+{
+	t->sent = (uint16_t)(t->sent + n);
+	if (t->sent < t->nsyms || t->state == TX_DONE)
+		return;
+	switch (t->state) {
+	case TX_PRE:
+		tx_frame(t, TX_LSF);
+		break;
+	case TX_LSF:
+		tx_frame(t, TX_STREAM);
+		break;
+	case TX_STREAM:
+		if (t->last) {
+			tx_frame(t, TX_EOT);
+			break;
+		}
+		t->fn = (uint16_t)((t->fn + 1u) & M17_FN_MASK);
+		t->lich_n = (uint8_t)(t->lich_n + 1u == M17_LICH_CHUNKS ? 0 : t->lich_n + 1u);
+		tx_frame(t, TX_STREAM);
+		break;
+	default:
+		tx_frame(t, TX_DONE);
+		break;
+	}
+}
+
+bool m17_call_tx_voice(m17_call_tx_t *t, const uint8_t *v)
+{
+	if (t->state != TX_STREAM || t->nvoice >= 2)
+		return false;
+	memcpy(&t->payload[t->nvoice * M17_VOICE_FRAME_BYTES], v, M17_VOICE_FRAME_BYTES);
+	if (++t->nvoice == 2)
+		stream_build(t);
+	return true;
+}
+
+void m17_call_tx_end(m17_call_tx_t *t, const uint8_t *silence)
+{
+	static const uint8_t zero[M17_VOICE_FRAME_BYTES];
+
+	if (t->ending)
+		return;
+	t->ending = true;
+	if (t->state != TX_STREAM)
+		return;		// the preamble or the LSF: the first stream frame is the last
+	if (t->nvoice >= 2) {
+		// Built without the end bit. Nothing of it sent yet: built again with it; else the next frame carries it,
+		// filled as voice comes or with silence (air_voice's tx_fill)
+		if (t->sent == 0) {
+			t->frames--;
+			stream_build(t);
+		}
+		return;
+	}
+	while (m17_call_tx_voice(t, silence ? silence : zero))
+		;
+}
+
+bool m17_call_tx_done(const m17_call_tx_t *t)
+{
+	return t->state == TX_DONE;
+}
+
 void m17_call_rx_init(m17_call_rx_t *c, const m17_call_sink_t *sink, void *ctx)
 {
 	memset(c, 0, sizeof *c);
