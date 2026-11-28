@@ -360,7 +360,7 @@ CONFIG_MBE2400 ?= n
 # path lands (ADR 006 step 2); on, it builds the codec and the debug link's CPU benchmark (docs/spec/debuglink.md)
 CONFIG_M17 ?= n
 # A bench probe for M17 transmit (docs/spec/m17.md 7.4): the PCM and Codec 2 frames of 64 frames of each transmission
-# kept in RAM (21 KB) for the debug link's dump, to run the host encoder on the same input. Never in a release
+# (the encoder's input and output, and the frames the engine took) kept in RAM (21 KB) for the debug link's dump, to run the host encoder on the same input. Never in a release
 CONFIG_M17_TX_CAPTURE ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
 # interface, on with any air-framed mode (P25, NXDN, YSF, M17); IMBE the full-rate voice decoder, with P25; MBE the MBE
