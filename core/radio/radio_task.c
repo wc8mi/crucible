@@ -36,6 +36,10 @@
 #if CONFIG_SATELLITE_TLE
 #include "satellite/service.h"
 #endif
+#if CONFIG_CLOCK
+#include "board.h"
+#include "clock/clock.h"
+#endif
 #if CONFIG_ZONE_WRITE
 #include "codeplug/zone_edit.h"
 #endif
@@ -274,6 +278,9 @@ static void satellite_run(uint32_t now_ms)
 static void radio_task(void *arg)
 {
 	(void)arg;
+#if CONFIG_CLOCK
+	clock_init(hal_millis());
+#endif
 #if CONFIG_SATELLITE_TLE
 	satellite_service_init(satellite_service);
 #endif
@@ -382,6 +389,9 @@ static void radio_task(void *arg)
 				next_tick = now + tick_period;	// a wake's tick counts as the next one
 			}
 		}
+		#if CONFIG_CLOCK
+		clock_tick(hal_millis());
+		#endif
 		#if CONFIG_SATELLITE_TLE
 		satellite_run(hal_millis());
 		#endif
@@ -429,6 +439,13 @@ void radio_core_start(void)
 #endif
 #if CONFIG_POSITION
 	position_set_lock(copy_lock, copy_unlock);
+#endif
+#if CONFIG_CLOCK
+	clock_set_lock(copy_lock, copy_unlock);
+	if (board.system != NULL) {
+		const clock_rtc_t rtc = { board.system->rtc_get, board.system->rtc_set };
+		clock_set_rtc(&rtc);
+	}
 #endif
 #if CONFIG_DMR_DATA_CORE
 	dmrDataServiceSetLock(data_lock, data_unlock);
@@ -540,6 +557,11 @@ void radio_req_satellite_scan(bool enabled)
 	radio_req_t req = { .type = RREQ_SATELLITE_SCAN, .arg = enabled };
 	send(&req, 0);
 }
+
+// The service's status goes to the UI as it is
+_Static_assert((int)RADIO_SAT_SCAN_UNAVAILABLE == (int)SATELLITE_SERVICE_SCAN_UNAVAILABLE &&
+	       (int)RADIO_SAT_SCAN_NO_POSITION == (int)SATELLITE_SERVICE_SCAN_NO_POSITION &&
+	       (int)RADIO_SAT_SCAN_NO_TIME == (int)SATELLITE_SERVICE_SCAN_NO_TIME, "one scan status order");
 
 void radio_get_satellite_scan(uint8_t *status, uint8_t *completed, uint8_t *total, uint8_t *passes)
 {
@@ -689,6 +711,7 @@ bool radio_req_satellite_tracking(bool enabled, uint8_t record_index)
 	return send(&req, 0);
 }
 void radio_req_satellite_arm(void) { post(RREQ_SATELLITE_ARM, 0, 0); }
+void radio_req_satellite_squelch(uint8_t value) { post(RREQ_SATELLITE_SQUELCH, value, 0); }
 #endif
 
 radio_vfo_copy_t radio_req_vfo_copy_checked(void)

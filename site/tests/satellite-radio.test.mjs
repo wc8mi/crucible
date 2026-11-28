@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -15,8 +16,10 @@ const record = {
 const profile = { catalog_id: 99001, rx_hz: 145900000, tx_hz: 435100000, tx_tone_tenths: 885 };
 
 class FakeLink {
-	constructor(version = 5, records = [record], profiles = [profile]) {
+	constructor(version = 5, records = [record], profiles = [profile], capacity = 10, profileMax = 18) {
 		this.version = version;
+		this.capacity = capacity;
+		this.profileMax = profileMax;
 		this.records = records;
 		this.expectedProfiles = profiles;
 		this.calls = [];
@@ -26,6 +29,8 @@ class FakeLink {
 		this.profiles = [];
 		this.reportedEpoch = 1794545852 - 8 * 86400;
 		this.keepOldEpoch = false;
+		this.clockStatus = 0;
+		this.clockSeconds = undefined;
 	}
 
 	async request(command, payload) {
@@ -41,9 +46,10 @@ class FakeLink {
 		this.calls.push([...payload]);
 		switch (payload[0]) {
 		case 0: {
-			const reply = new Uint8Array(5);
+			const reply = new Uint8Array(this.version >= 9 ? 6 : 5);
 			reply[0] = this.version;
-			new DataView(reply.buffer).setUint16(1, 10, true);
+			new DataView(reply.buffer).setUint16(1, this.capacity, true);
+			if (this.version >= 9) reply[5] = this.profileMax;
 			return reply;
 		}
 		case 1: {
@@ -69,6 +75,13 @@ class FakeLink {
 			if (!this.keepOldEpoch) this.reportedEpoch = 1794545852;
 			return new Uint8Array(0);
 		case 6:
+			return new Uint8Array(0);
+		case 15:
+			assert.equal(payload.length, 5);
+			if (this.clockStatus !== 0)
+				throw Object.assign(new Error(`status ${this.clockStatus}`),
+					{ status: this.clockStatus, operation: 15 });
+			this.clockSeconds = new DataView(Uint8Array.from(payload).buffer).getUint32(1, true);
 			return new Uint8Array(0);
 		case 9:
 			this.recordBytes = new Uint8Array(0);
@@ -170,6 +183,35 @@ test("rejects ten profiles on protocol-v5 before starting a transaction", async 
 	assert.deepEqual(link.calls.map((call) => call[0]), [0]);
 });
 
+function satellites(count) {
+	const records = Array.from({ length: count }, (_, index) => ({ ...record, catalog_id: 99001 + index,
+		name: `Satellite ${index}` }));
+	const profiles = records.map(({ catalog_id }) => ({ catalog_id, rx_hz: 145900000, tx_hz: 435100000,
+		tx_tone_tenths: 885 }));
+	return { records, profiles };
+}
+
+test("stages 18 profiles on a protocol-v9 radio", async () => {
+	const { records, profiles } = satellites(18);
+	const link = new FakeLink(9, records, profiles, 18, 18);
+	await pushSatelliteBundle(link, { schema_version: 3, records, profiles });
+	assert.equal(link.calls.filter((call) => call[0] === 12).length, 5);
+	assert.deepEqual(link.profiles, profiles);
+	assert.ok(link.calls.every((call) => call.length <= 64));
+});
+
+test("checks the radio's own limit before starting a transaction", async () => {
+	const { records, profiles } = satellites(11);
+	for (const link of [new FakeLink(8, records, profiles, 10), new FakeLink(9, records, profiles, 18, 10)]) {
+		await assert.rejects(() => pushSatelliteBundle(link, { schema_version: 3, records, profiles }),
+			{ translationKey: "tools.satellite.status.radio_limit", translationParams: { n: 10 } });
+		assert.deepEqual(link.calls.map((call) => call[0]), [0]);
+	}
+	await assert.rejects(() => pushSatelliteBundle(new FakeLink(9, records, profiles, 18),
+		{ schema_version: 3, records: satellites(19).records, profiles: satellites(19).profiles }),
+		/Invalid satellite bundle/);
+});
+
 test("listen-only or six-digit satellites need protocol v8; a listen-only uplink skips the band check", async () => {
 	const listen = { ...profile, tx_hz: 0, tx_tone_tenths: 0 };
 	for (const [records, profiles] of [[[record], [listen]],
@@ -199,4 +241,28 @@ test("reports a single-band radio before writing TLE data", async () => {
 	});
 	assert.deepEqual(link.calls.map((call) => call[0]), [0]);
 	assert.equal(link.viewCalls, 1);
+});
+
+test("protocol v9 sets the radio clock from the computer before the push", async () => {
+	const link = new FakeLink(9);
+	await pushSatelliteBundle(link, bundle, () => {}, () => 1795824000999);
+	assert.equal(link.calls[1][0], 15);
+	assert.equal(link.clockSeconds, 1795824000);
+	assert.ok(link.calls.some((call) => call[0] === 4));
+});
+
+test("a radio that refuses the clock or has none still takes the push", async () => {
+	for (const status of [7, 6]) {
+		const link = new FakeLink(9);
+		link.clockStatus = status;
+		await pushSatelliteBundle(link, bundle, () => {}, () => 1795824000000);
+		assert.equal(link.clockSeconds, undefined);
+		assert.ok(link.calls.some((call) => call[0] === 4));
+	}
+});
+
+test("protocol v8 and older are not sent the clock", async () => {
+	const link = new FakeLink(8);
+	await pushSatelliteBundle(link, bundle);
+	assert.ok(!link.calls.some((call) => call[0] === 15));
 });

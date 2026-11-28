@@ -42,7 +42,10 @@ Position source (setting: Auto, GPS, Computer, Fixed):
 - Auto takes a GPS fix younger than 60 s (`POSITION_STALE_MS`), else a configured fixed position, else a host fix
   younger than 60 s. This lets a saved location remain in use while GPS acquires a lock.
 - Satellite prediction uses the selected source when it has coordinates and altitude, then falls back to an
-  altitude-bearing fixed position if that source is unavailable. It obtains date and UTC independently from a fresh
+  altitude-bearing fixed position if that source is unavailable. A position still without altitude (a fixed
+  position typed by hand, a GPS fix without GGA) counts as 0 m for satellite prediction only
+  (`position_fix_for_satellite`): a few hundred meters move a low-orbit pass by seconds. Sent positions (DMR, LRRP,
+  APRS) still report no altitude. It obtains date and UTC independently from a fresh
   GPS or host NMEA stream. RMC date and GGA/RMC time components are retained even when a sentence reports no position
   fix, so a saved fixed coordinate can be used while the receiver acquires a fix.
 - Host fixes and their UTC are not saved across a restart. The host must send fresh position, altitude and date/time
@@ -137,6 +140,19 @@ longitude's first digit of 2-9 gets its leading zero by itself), a digit that wo
 with a toast, Up / Down or the knob switch N / S or E / W, BACK takes the last digit back (with none typed it closes
 the editor unchanged), OK saves with the places not typed as zeros. The editor starts with the stored value shown;
 the first digit starts over.
+
+A third row, Grid, is built with the keypad text editor (`UI_GRID_ENTRY`: `CONFIG_POSITION` and any of the switches
+that build the editor). It shows the fixed position's 6-character Maidenhead square, and OK opens the editor
+(`grid-text`) empty. A kept locator of 4, 6 or 8 characters, in either case, sets latitude and longitude together to
+the center of its square (`ui_svc_position_set_fixed()`: one change, one save, so no report sends half of each).
+Anything else is refused with a toast and changes nothing. The locator code is `core/position/maidenhead.c`, shared
+with the GPS screen's Grid page.
+
+| Locator | Square | Farthest point from the center (at the equator) |
+|---|---|---|
+| `EN82` | 2 x 1 degree | 125 km |
+| `EN82mn` | 5 x 2.5 minutes | 5.2 km |
+| `EN82mn47` | 30 x 15 seconds | 520 m |
 
 The altitude and the ambiguity are set over the debug link.
 

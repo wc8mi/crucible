@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 
 import { CMD } from "./flasher/link.js";
-import { tleEpochMilliseconds } from "./satellite-tle.js";
+import { MAX_SELECTED_PROFILES, tleEpochMilliseconds } from "./satellite-tle.js";
 
 const COMMAND = 0x26;
 const OP = Object.freeze({ INFO: 0, LIST: 1, DATA: 3, COMMIT: 4, ABORT: 5,
-	REPLACE_BEGIN: 9, PROFILE_STAGE: 10, PROFILE_VALUES_GET: 11, PROFILE_STAGE_CHUNK: 12 });
+	REPLACE_BEGIN: 9, PROFILE_STAGE: 10, PROFILE_VALUES_GET: 11, PROFILE_STAGE_CHUNK: 12, CLOCK_SET: 15 });
 const SINGLE_BAND_ERROR = "tools.satellite.status.single_band";
 const OTHER_BAND_ERROR = "tools.satellite.status.band_error";
 
@@ -105,12 +106,30 @@ async function checkProfileBands(link, profiles) {
 	}
 }
 
-export async function pushSatelliteBundle(link, bundle, onProgress = () => {}) {
+// Protocol v9: the computer's UTC, so a radio with no GPS fix can predict passes at once. Best effort: a radio
+// without a clock answers UNAVAILABLE and one that refuses the time keeps its own; neither stops the push
+export async function setRadioClock(link, milliseconds) {
+	const payload = new Uint8Array(5);
+	payload[0] = OP.CLOCK_SET;
+	put32(new DataView(payload.buffer), 1, Math.floor(milliseconds / 1000));
+	try {
+		await link.request(COMMAND, payload);
+		return true;
+	} catch (error) {
+		if (error?.status === undefined) throw error;
+		return false;
+	}
+}
+
+export async function pushSatelliteBundle(link, bundle, onProgress = () => {}, now = Date.now) {
 	if (bundle?.schema_version !== 3 || !Array.isArray(bundle.records) || !Array.isArray(bundle.profiles) ||
-	    bundle.records.length < 1 || bundle.records.length > 10 || bundle.profiles.length !== bundle.records.length)
+	    bundle.records.length < 1 || bundle.records.length > MAX_SELECTED_PROFILES || bundle.profiles.length !== bundle.records.length)
 		throw new Error("Invalid satellite bundle");
 	const info = await link.request(COMMAND, new Uint8Array([OP.INFO]));
-	if (info.length !== 5 || info[0] < 5) throw new Error("Radio firmware needs satellite protocol version 5 or newer");
+	// INFO: version, record capacity u16, installed count u16; protocol v9 appends the profile capacity (else 10)
+	if (info.length < 5 || info[0] < 5) throw new Error("Radio firmware needs satellite protocol version 5 or newer");
+	if (info.length !== (info[0] >= 9 ? 6 : 5)) throw new Error("Radio returned malformed satellite capability data");
+	const profileMax = info[0] >= 9 ? info[5] : 10;
 	if (bundle.profiles.length > 4 && info[0] < 6)
 		throw Object.assign(new Error("Radio firmware needs satellite protocol version 6 or newer for more than four profiles"),
 			{ translationKey: "tools.satellite.status.profile_version" });
@@ -119,9 +138,12 @@ export async function pushSatelliteBundle(link, bundle, onProgress = () => {}) {
 	    bundle.profiles.some((profile) => profile.tx_hz === 0)))
 		throw Object.assign(new Error("Radio firmware needs satellite protocol version 8 or newer for these satellites"),
 			{ translationKey: "tools.satellite.status.wide_version" });
-	if (get16(new DataView(info.buffer, info.byteOffset, info.byteLength), 1) < bundle.records.length)
-		throw new Error("The radio cannot store this many satellites");
+	const radioMax = Math.min(profileMax, get16(new DataView(info.buffer, info.byteOffset, info.byteLength), 1));
+	if (radioMax < bundle.records.length)
+		throw Object.assign(new Error(`This radio keeps at most ${radioMax} satellites`),
+			{ translationKey: "tools.satellite.status.radio_limit", translationParams: { n: radioMax } });
 	await checkProfileBands(link, bundle.profiles);
+	if (info[0] >= 9) await setRadioClock(link, now());
 
 	const data = encodeSatelliteRecords(bundle.records);
 	const crc = satelliteCrc32(data);

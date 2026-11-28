@@ -42,9 +42,11 @@ _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offse
 _Static_assert(offsetof(settings_t, nxdn_marker) == 428, "NXDN radio default block offset (Crucible)");
 _Static_assert(offsetof(settings_t, nxdn_tg) == 432, "NXDN talk group offset (Crucible)");
 _Static_assert(offsetof(settings_t, mic_input) == 434, "Mic input offset (Crucible)");
+_Static_assert(offsetof(settings_t, ysf_vfo) == 435, "YSF VFO offset (Crucible)");
+_Static_assert(offsetof(settings_t, sat_squelch) == 436, "Pass squelch offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 436, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(sizeof(settings_t) == 440, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -200,6 +202,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 		s->nxdn_tg = SETTINGS_NXDN_TG;
 		s->mic_input = mic_input_in_range(mic);
 		s->ysf_vfo = 0;
+		s->sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;
 		return;
 	}
 	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
@@ -213,6 +216,10 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	if (s->nxdn_tg == 0 || (s->nxdn_tg > SETTINGS_NXDN_TG_MAX && s->nxdn_tg != SETTINGS_NXDN_TG_ALL))
 		s->nxdn_tg = SETTINGS_NXDN_TG;
 	s->mic_input = mic_input_in_range(s->mic_input);
+	// Appended after the block's first eight bytes: a record from before it (436 bytes) reads Open
+	if (bytes < offsetof(settings_t, sat_squelch) + sizeof s->sat_squelch ||
+	    s->sat_squelch > SETTINGS_SAT_SQUELCH_NORMAL)
+		s->sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;
 }
 
 static void aes_migration_check(settings_t *s, size_t bytes)

@@ -1132,6 +1132,76 @@ msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK choisir  Retour"
 
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_SRC_GPS"
+msgid "GPS"
+msgstr "GPS"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_SRC_COMPUTER"
+msgid "Computer"
+msgstr "Ordinateur"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_SRC_TYPED"
+msgid "Typed"
+msgstr "Saisie"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_SRC_RTC"
+msgid "RTC"
+msgstr "RTC"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_LABEL_DATE"
+msgid "UTC date"
+msgstr "Date UTC"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_LABEL_TIME"
+msgid "UTC time"
+msgstr "Heure UTC"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_LABEL_SOURCE"
+msgid "Source"
+msgstr "Source"
+
+#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_rooms.c
+msgctxt "VALUE_NOT_SET"
+msgid "Not set"
+msgstr "Non défini"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_TOAST_REFUSED"
+msgid "Time not set"
+msgstr "Heure non réglée"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_TOAST_SET"
+msgid "Time set"
+msgstr "Heure réglée"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_TOAST_YEAR"
+msgid "Year 2020 to 2099"
+msgstr "Année 2020 à 2099"
+
+#: core/ui/ui_clock.c
+msgctxt "CLOCK_TOAST_RANGE"
+msgid "Out of range"
+msgstr "Hors limites"
+
+#: core/ui/ui_clock.c core/ui/ui_menus.c
+msgctxt "SET_LABEL_DATE_TIME"
+msgid "Date & time"
+msgstr "Date et heure"
+
+#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
+msgctxt "HINT_OK_CHANGE_BACK"
+msgid "OK change  Back"
+msgstr "OK modif  Retour"
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
@@ -1482,7 +1552,7 @@ msgctxt "GPS_TITLE_SIGNAL"
 msgid "Signal"
 msgstr "Signal"
 
-#: core/ui/ui_gps.c core/ui/ui_menus.c
+#: core/ui/ui_gps.c core/ui/ui_menus.c core/ui/ui_position.c
 msgctxt "WORD_GRID"
 msgid "Grid"
 msgstr "Grille"
@@ -3112,11 +3182,6 @@ msgctxt "MYID_LABEL_DMR_ID"
 msgid "DMR ID"
 msgstr "ID DMR"
 
-#: core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_rooms.c
-msgctxt "VALUE_NOT_SET"
-msgid "Not set"
-msgstr "Non défini"
-
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"
 msgid "YSF callsign"
@@ -4383,6 +4448,11 @@ msgid "P25 contact lookup"
 msgstr "Recherche de contacts P25"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_PASS_SQUELCH"
+msgid "Pass squelch"
+msgstr "Squelch passage"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Key type"
 msgstr "Type de clé"
@@ -4733,6 +4803,16 @@ msgid " steps"
 msgstr " étapes"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SQUELCH_OPEN"
+msgid "Open"
+msgstr "Ouvert"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SQUELCH_NORMAL"
+msgid "Normal"
+msgstr "Normal"
+
+#: core/ui/ui_menus.c
 msgctxt "NXDN_VALUE_ANY_RAN"
 msgid "Any"
 msgstr "Tous"
@@ -4871,11 +4951,6 @@ msgstr "Pour le VFO et les canaux en NXDN pour l'instant. Les canaux NXDN enregi
 msgctxt "SET_BODY_YSF_VFO"
 msgid "For the VFO and channels in YSF for now. Stored YSF channels keep their own."
 msgstr "Pour le VFO et les canaux en YSF pour l'instant. Les canaux YSF enregistrés gardent les leurs."
-
-#: core/ui/ui_menus.c core/ui/ui_position.c
-msgctxt "HINT_OK_CHANGE_BACK"
-msgid "OK change  Back"
-msgstr "OK modif  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -5058,6 +5133,16 @@ msgid "Longitude"
 msgstr "Longitude"
 
 #: core/ui/ui_position.c
+msgctxt "POS_TOAST_GRID"
+msgid "Grid: 4, 6 or 8 characters"
+msgstr "Grille : 4, 6 ou 8 caractères"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_NOT_SAVED"
+msgid "Position not saved"
+msgstr "Position non enregistrée"
+
+#: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Max 90 N/S, 180 E/O"
@@ -5233,6 +5318,16 @@ msgid "TLE age"
 msgstr "Âge du TLE"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_NO_POSITION"
+msgid "No position: set it"
+msgstr "Pas de position : la définir"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_NO_TIME"
+msgid "No time: set it"
+msgstr "Pas d'heure : la régler"
+
+#: core/ui/ui_satellite.c
 msgctxt "GPS_TIME_UNAVAILABLE"
 msgid "GPS/time unavailable"
 msgstr "GPS/heure indisponibles"
@@ -5381,6 +5476,11 @@ msgstr "Pas de fréq TX"
 msgctxt "HOME_STATE_NO_CALLSIGN"
 msgid "No callsign"
 msgstr "Pas d'indicatif"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_DMON"
+msgid "DMon"
+msgstr "DMon"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -5751,11 +5851,6 @@ msgstr "Roam ?"
 msgctxt "HOME_CHIP_ROAM"
 msgid "Roam"
 msgstr "Roam"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "DMon"
-msgstr "DMon"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_PRIVACY"

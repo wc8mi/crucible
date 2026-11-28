@@ -294,8 +294,19 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+#if CONFIG_POSITION
+// The fixed position's latitude and longitude together (1e-7 degree), one change and one save: false when out of
+// range
+bool ui_svc_position_set_fixed(int32_t lat_e7, int32_t lon_e7);
+#endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
+#endif
+#if CONFIG_CLOCK
+// The UTC clock (core/clock/clock.h): false while it was never set. src is clock_src_t, age_s the seconds since it was
+// last set. Setting is a time typed by hand (CLOCK_SRC_MANUAL); false: refused (before 2020)
+bool ui_svc_clock_now(int64_t *utc_s, uint8_t *src, uint32_t *age_s);
+bool ui_svc_clock_set(int64_t utc_s);
 #endif
 #if CONFIG_SATELLITE_TLE
 uint8_t ui_svc_satellite_count(void);
@@ -549,6 +560,10 @@ typedef enum {
 	// The VFO in YSF (CONFIG_YSF; ADR 005 6): the voice mode (ysf_cp_voice_t: 0 DN, 1 VW, 2 V/D mode 1) and Narrow
 	// (1: half deviation) the VFO and a channel in YSF for now run on. Stored, and to the radio at once. Appended
 	UI_SET_YSF_VOICE, UI_SET_YSF_NARROW,
+	// Pass squelch (CONFIG_SATELLITE_TLE; satellite.md, Pass squelch): the FM squelch while a tracked satellite is
+	// up, settings_t.sat_squelch: 0 Open, 1 to 9 a level, SETTINGS_SAT_SQUELCH_NORMAL the radio's own. Appended
+	// like the ones above
+	UI_SET_SAT_SQUELCH,
 	UI_SET_COUNT
 } ui_setting_t;
 
