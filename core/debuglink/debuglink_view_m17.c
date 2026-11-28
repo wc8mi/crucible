@@ -50,7 +50,8 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "m17.auth_frames=%u\nm17.eot=%u\nm17.packets=%u\nm17.held=%u\nm17.rx_chunks=%u\n",
 		(unsigned)c.auth_frames, (unsigned)c.eot, (unsigned)c.packets, (unsigned)c.held,
 		(unsigned)c.air.rx_chunks);
-	dl_text(t, "m17.tx_underruns=%u\nm17.tx_syms=%u\n", (unsigned)c.air.tx_underruns, (unsigned)c.air.tx_syms);
+	dl_text(t, "m17.tx_underruns=%u\nm17.tx_syms=%u\nm17.tx_filler=%u\n", (unsigned)c.air.tx_underruns,
+		(unsigned)c.air.tx_syms, (unsigned)c.air.tx_filler);
 	// The voice path: Codec 2 frames played, blocks concealed (a repeat or silence), blocks with nothing queued,
 	// frames dropped with the queue full, mic blocks encoded
 	dl_text(t, "m17.c2_frames=%u\nm17.c2_concealed=%u\nm17.c2_underruns=%u\nm17.c2_overflows=%u\nm17.tx_encoded=%u\n",
@@ -60,6 +61,13 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	// level), the latest transmission's loudest mic sample and the leveler's gain (65536 = unity)
 	dl_text(t, "m17.tx_limited=%u\nm17.tx_clipped=%u\nm17.tx_mic_peak=%u\nm17.tx_gain_q16=%u\n",
 		(unsigned)c.tx_limited, (unsigned)c.tx_clipped, (unsigned)c.tx_mic_peak, (unsigned)c.tx_gain_q16);
+	// The latest transmission's mic pace: blocks, their time and its gaps. 20000 us a block is 8 kHz;
+	// tx_mic_us_per_block above it is a mic sampled slower (a voice sent high, the engine short of frames: tx_filler)
+	dl_text(t, "m17.tx_mic_blocks=%u\nm17.tx_mic_span_us=%u\nm17.tx_mic_us_per_block=%u\n",
+		(unsigned)c.tx_mic_blocks, (unsigned)c.tx_mic_span_us,
+		c.tx_mic_blocks > 1u ? (unsigned)(c.tx_mic_span_us / (c.tx_mic_blocks - 1u)) : 0u);
+	dl_text(t, "m17.tx_mic_gap_min_us=%u\nm17.tx_mic_gap_max_us=%u\n", (unsigned)c.tx_mic_gap_min_us,
+		(unsigned)c.tx_mic_gap_max_us);
 	debuglink_view_m17_bench(t);
 #else
 	(void)v;

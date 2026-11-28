@@ -69,12 +69,20 @@ typedef struct {
 	uint32_t tx_clipped;	// mic blocks whose input reached M17_VOICE_CLIP: clipped before the leveler (analog)
 	uint16_t tx_mic_peak;	// the latest transmission's loudest mic sample, before the leveler (0..32768)
 	uint32_t tx_gain_q16;	// the leveler's latest gain (TX_LEVEL_UNITY = 65536 is unity)
+	// The latest transmission's mic blocks as they came, on the m17_voice_clock: how many, and the time from the
+	// first to the last over the gaps between (20000 us each at 8 kHz), the shortest and the longest gap. A mic
+	// sampled slower than 8 kHz shows here as longer gaps: its voice comes out high, short of frames
+	uint32_t tx_mic_blocks;
+	uint32_t tx_mic_span_us;
+	uint32_t tx_mic_gap_min_us, tx_mic_gap_max_us;
 } m17_voice_stats_t;
 // A mic sample this loud is taken as clipped in the analog stage or the converter: no gain after it repairs it
 #define M17_VOICE_CLIP	TX_METER_CLIP	// the same rail the call screen's TX line marks (audio/tx_meter.h)
 
 // Start on mem (radio task, before the engine starts): receiving, nothing queued
 void m17_voice_begin(m17_voice_mem_t *mem);
+// The microsecond clock the mic blocks are timed by (wraps; NULL: not timed). Radio task, before m17_voice_begin
+void m17_voice_clock(uint32_t (*now_us)(void));
 // A stream frame's payload (provider's task). new_call: the first frame of another call (a new LSF): what is queued
 // of the last call is dropped and playback primes again
 void m17_voice_rx(const uint8_t payload[M17_STREAM_BYTES], bool new_call);

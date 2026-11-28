@@ -261,6 +261,7 @@ bool radio_m17_begin(const channel_t *ch, uint16_t number, const char *radio_nam
 		stats.begin_fails++;
 		return false;
 	}
+	m17_voice_clock(board.air->now_us);
 	m17_voice_begin(vm);	// before the engine: its first call may come at once
 	calls = 0;
 	if (!m17_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
@@ -326,11 +327,13 @@ static void count(const m17_engine_view_t *ev)
 
 	stats.air.rx_calls += ev->rx_calls - air_base.rx_calls;
 	stats.air.tx_calls += ev->tx_calls - air_base.tx_calls;
+	stats.air.tx_filler += ev->tx_filler - air_base.tx_filler;
 	stats.air.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.air.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.air.tx_syms += a->tx_syms - air_base.tx_syms;
 	air_base.rx_calls = ev->rx_calls;
 	air_base.tx_calls = ev->tx_calls;
+	air_base.tx_filler = ev->tx_filler;
 	air_base.rx_chunks = a->rx_chunks;
 	air_base.tx_underruns = a->tx_underruns;
 	air_base.tx_syms = a->tx_syms;
@@ -349,6 +352,10 @@ static void count(const m17_engine_view_t *ev)
 	stats.tx_clipped += v.tx_clipped - voice_base.tx_clipped;
 	stats.tx_mic_peak = v.tx_mic_peak;
 	stats.tx_gain_q16 = v.tx_gain_q16;
+	stats.tx_mic_blocks = v.tx_mic_blocks;
+	stats.tx_mic_span_us = v.tx_mic_span_us;
+	stats.tx_mic_gap_min_us = v.tx_mic_blocks > 1u ? v.tx_mic_gap_min_us : 0;
+	stats.tx_mic_gap_max_us = v.tx_mic_gap_max_us;
 	voice_base = v;
 }
 

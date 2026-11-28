@@ -46,6 +46,13 @@ static bool tx_on;
 static uint8_t tx_gen;			// bumped at each transmission's start
 // Any task's
 static uint16_t tx_target, tx_manual_q8 = 256;
+static uint32_t (*clock_us)(void);
+static uint32_t mic_last_us;		// callback's: when the transmission's last mic block came
+
+void m17_voice_clock(uint32_t (*now_us)(void))
+{
+	clock_us = now_us;
+}
 
 void m17_voice_begin(m17_voice_mem_t *m)
 {
@@ -248,7 +255,24 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
 		stats.tx_mic_peak = 0;
+		stats.tx_mic_blocks = 0;
+		stats.tx_mic_span_us = 0;
+		stats.tx_mic_gap_min_us = UINT32_MAX;
+		stats.tx_mic_gap_max_us = 0;
 		tx_meter_begin();
+	}
+	if (clock_us != NULL) {
+		uint32_t t = clock_us();
+		if (stats.tx_mic_blocks != 0) {
+			uint32_t gap = t - mic_last_us;
+			stats.tx_mic_span_us += gap;
+			if (gap < stats.tx_mic_gap_min_us)
+				stats.tx_mic_gap_min_us = gap;
+			if (gap > stats.tx_mic_gap_max_us)
+				stats.tx_mic_gap_max_us = gap;
+		}
+		mic_last_us = t;
+		stats.tx_mic_blocks++;
 	}
 	if (mic) {
 		uint32_t was = level.limited_blocks;

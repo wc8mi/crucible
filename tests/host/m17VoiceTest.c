@@ -402,6 +402,42 @@ static void testLevel(void)
 	free(pcm);
 }
 
+// The mic's pace (m17.md 7.4): blocks timed on the clock, first to last, with the shortest and longest gap; a new
+// transmission starts it again. Here a mic sampled at 5333 Hz: 30 ms a block, one late at 45 ms
+static uint32_t fake_us;
+static uint32_t fake_clock(void) { return fake_us; }
+
+static void testMicPace(void)
+{
+	static m17_voice_mem_t m;
+	int16_t mic[M17_VOICE_SAMPLES] = { 0 }, spk[M17_VOICE_SAMPLES];
+	m17_voice_stats_t s;
+	uint8_t bits[M17_VOICE_BYTES];
+
+	fake_us = 0xFFFF0000u;	// across the wrap
+	m17_voice_clock(fake_clock);
+	m17_voice_begin(&m);
+	for (int round = 0; round < 2; round++) {
+		m17_voice_tx(true);
+		for (int b = 0; b < 10; b++) {
+			fake_us += b == 6 ? 45000u : 30000u;
+			m17_voice_block(mic, spk);
+			while (m17_voice_tx_next(bits))
+				;
+		}
+		m17_voice_stats(&s);
+		CHECK(s.tx_mic_blocks == 10 && s.tx_mic_span_us == 8 * 30000u + 45000u, "mic pace %d: %u blocks in %u us",
+		      round, s.tx_mic_blocks, s.tx_mic_span_us);
+		CHECK(s.tx_mic_gap_min_us == 30000u && s.tx_mic_gap_max_us == 45000u, "mic gaps %d: %u..%u us", round,
+		      s.tx_mic_gap_min_us, s.tx_mic_gap_max_us);
+		m17_voice_tx(false);
+		m17_voice_block(NULL, spk);
+		fake_us += 500000u;	// the gap between transmissions is no block's
+	}
+	m17_voice_end();
+	m17_voice_clock(NULL);
+}
+
 // The leveling's cost per 20 ms frame against the codec's, on this host (printed, not checked): the radio's
 // share is the ratio times the codec's measured share (m17.md 5)
 static double secs(void)
@@ -538,6 +574,7 @@ int main(void)
 	testQueue();
 	testSilence();
 	testLevel();
+	testMicPace();
 	testLevelCost();
 #if CONFIG_RX_AGC
 	testRxAgc();
