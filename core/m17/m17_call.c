@@ -255,9 +255,14 @@ const air_mode_t m17_air_mode = {
 			{ .id = M17_SID_LSF, .nsyms = 24, .max_errs = 1, .flags = AIR_SYNC_START_ONLY, .frame_at = 16,
 			  .syms = { PRE, PRE, PRE, PRE, 0x55, 0xF7 } },
 			{ .id = M17_SID_STREAM, .nsyms = 8, .max_errs = 1, .frame_at = 0, .syms = { 0xFF, 0x5D } },
-			{ .id = M17_SID_LSF, .nsyms = 8, .max_errs = 1, .frame_at = 0, .syms = { 0x55, 0xF7 } },
-			{ .id = M17_SID_EOT, .nsyms = 8, .max_errs = 0, .frame_at = 0, .syms = { 0x55, 0x5D } },
-			{ .id = M17_SID_PACKET, .nsyms = 8, .max_errs = 0, .frame_at = 0, .syms = { 0x75, 0xFF } },
+			// The rest give a soft modem no timing: the stream's syncs hold it, and each 8-symbol pattern it
+			// searched cost it more than the whole of YSF's receive (m17.md 6.1)
+			{ .id = M17_SID_LSF, .nsyms = 8, .max_errs = 1, .flags = AIR_SYNC_NO_TIMING, .frame_at = 0,
+			  .syms = { 0x55, 0xF7 } },
+			{ .id = M17_SID_EOT, .nsyms = 8, .max_errs = 0, .flags = AIR_SYNC_NO_TIMING, .frame_at = 0,
+			  .syms = { 0x55, 0x5D } },
+			{ .id = M17_SID_PACKET, .nsyms = 8, .max_errs = 0, .flags = AIR_SYNC_NO_TIMING, .frame_at = 0,
+			  .syms = { 0x75, 0xFF } },
 		},
 	},
 	.frame_syms = M17_FRAME_SYMS,

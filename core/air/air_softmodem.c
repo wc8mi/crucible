@@ -31,6 +31,7 @@
 // A fit's error: 256 x the mean square distance of the samples from the fitted line, in symbol levels. 92 is 0.6
 // of a level RMS, where slicing already fails often: a sync worse than that gives no timing worth taking
 #define Q_MAX		92
+#define GATE_MISS_MIN	4	// large steps a pattern needs before its gate forgives one missed
 #define LVL_NOM		(LINE_LVL * 256)
 #define LVL_MAX		(LVL_NOM * 3 / 2)
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
@@ -187,7 +188,7 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 		const air_sync_t *s = &p->sync[i];
 		int16_t s1 = 0, s2 = 0;
 
-		if (s->nsyms < 8 || s->nsyms > AIR_SYNC_SYMS_MAX)
+		if (s->nsyms < 8 || s->nsyms > AIR_SYNC_SYMS_MAX || (s->flags & AIR_SYNC_NO_TIMING))
 			continue;
 		for (uint8_t k = 0; k < s->nsyms; k++) {
 			int8_t e = air_sym_level(air_sym_get(s->syms, k));
@@ -208,6 +209,10 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 			if (d >= 4 || d <= -4)
 				m->gate_mask[i] |= (uint16_t)(1u << j);
 		}
+		// A step missed (noise on one) is forgiven only where enough are left to tell the pattern from noise: with
+		// fewer than GATE_MISS_MIN, one wrong would let a quarter to a half of all samples through
+		if (__builtin_popcount(m->gate_mask[i]) >= GATE_MISS_MIN)
+			m->gate_miss |= (uint8_t)(1u << i);
 	}
 #if CONFIG_AIR_RX_ADAPT
 	adapt_open(m);
@@ -908,16 +913,18 @@ static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->hold = SPS;
 }
 
-// Fit the symbol-spaced samples that end `back` samples before the line's newest to every pattern; returns the
-// least error (past Q_MAX too: the sides of a peak place its bottom), Q_NONE when no pattern's slope is there
-static uint16_t search(const air_softmodem_t *m, unsigned back, uint8_t *which, int16_t *lvl, int16_t *off)
+// Fit the symbol-spaced samples that end `back` samples before the line's newest to the patterns in `valid` (a bit
+// each); returns the least error (past Q_MAX too: the sides of a peak place its bottom), Q_NONE when no pattern's slope
+// is there
+static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, uint8_t *which, int16_t *lvl,
+		       int16_t *off)
 {
 	int8_t x[AIR_SYNC_SYMS_MAX];
 	const air_profile_t *p = m->p;
 	int32_t lvl_min = m->gain_known ? LVL_MIN_KNOWN : LVL_MIN_TRACKED;
 	int32_t sx = 0, sxx = 0;
 	uint16_t best = Q_NONE;
-	unsigned summed = 0, squared = 0, valid = m->valid;
+	unsigned summed = 0, squared = 0;
 	int at = (int)m->line_at - 1 - (int)back;
 
 	// x[k]: the sample k symbols back
@@ -981,16 +988,20 @@ static uint16_t search(const air_softmodem_t *m, unsigned back, uint8_t *which, 
 	return best;
 }
 
-// Can a pattern end at the newest sample: all its large steps there but one (steps: the sample's phase's bits)
-static bool gate(const air_softmodem_t *m, unsigned steps)
+// The patterns that can end at the newest sample, a bit each: all their large steps there but one (steps: the
+// sample's phase's bits). Only these are fitted: a short pattern has few large steps and lets noise through often, and
+// fitting every pattern each time one did cost a profile with several of them most of the modem's time
+static unsigned gate(const air_softmodem_t *m, unsigned steps)
 {
+	unsigned pass = 0;
+
 	for (unsigned i = 0, valid = m->valid; valid; i++, valid >>= 1) {
 		unsigned v = (steps ^ m->gate_up[i]) & m->gate_mask[i];
 
-		if ((valid & 1) && !(v & (v - 1)))
-			return true;
+		if ((valid & 1) && (v == 0 || (!(v & (v - 1)) && (m->gate_miss >> i & 1))))
+			pass |= 1u << i;
 	}
-	return false;
+	return pass;
 }
 
 // One filtered sample v (summed input counts, before the gain) into the line; t_us as emit's
@@ -1014,13 +1025,17 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 	m->due++;
 	// The fit, where it can matter: on a peak being climbed, and where the gate lets a pattern through. A peak's
 	// near side is the sample before, fitted now if it was not then
-	if (!m->hold && (m->cand_q != Q_NONE || gate(m, steps))) {
-		q = search(m, 0, &which, &lvl, &off);
+	unsigned pass = m->hold ? 0 : gate(m, steps);
+
+	if (!m->hold && m->cand_q != Q_NONE)
+		pass |= 1u << m->cand_sync;	// the peak being climbed, whatever its gate says now
+	if (pass) {
+		q = search(m, 0, pass, &which, &lvl, &off);
 		if (!m->fitted && q <= Q_MAX) {
 			uint8_t w;
 			int16_t l, o;
 
-			m->last_q = search(m, 1, &w, &l, &o);
+			m->last_q = search(m, 1, pass, &w, &l, &o);
 		}
 		m->fitted = true;
 	} else {

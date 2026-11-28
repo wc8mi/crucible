@@ -130,6 +130,7 @@ typedef struct {
 	uint16_t steps[AIR_SOFTMODEM_SPS];
 	uint16_t gate_up[AIR_SYNCS_MAX];	// per pattern: the bits of its steps up ...
 	uint16_t gate_mask[AIR_SYNCS_MAX];	// ... and which bits are steps of four levels or more (0: no gate)
+	uint8_t gate_miss;			// per pattern (a bit each): the gate forgives one step missed
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
 	// The sync search: the best fit so far of the peak being climbed
 	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
