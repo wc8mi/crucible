@@ -15,6 +15,8 @@
 #define HDLC_FLAG		0x7Eu
 #define HDLC_FRAME_MIN		(2u * AX25_ADDR_BYTES + 2u + 2u)	// two addresses, control, PID, FCS
 #define HDLC_BUF_MAX		(AX25_FRAME_MAX + 2u)			// a frame and its FCS
+// The decoder's buffer: a frame, its FCS and the closing flag's first seven bits, which go in before the flag is known
+#define HDLC_DEC_BUF		(HDLC_BUF_MAX + 1u)
 
 // Tone sequence bits: bit i of the buffer is byte i / 8, bit i % 8 (LSB first)
 static inline bool hdlc_tone_bit(const uint8_t *tones, uint32_t i)
@@ -43,7 +45,7 @@ typedef struct {
 	uint8_t ones;
 	bool in_frame;		// a flag was seen: bits are collected
 	uint32_t nbits;
-	uint8_t buf[HDLC_BUF_MAX];
+	uint8_t buf[HDLC_DEC_BUF];
 	uint32_t frames, fcs_errors, aborts;	// counters
 } hdlc_dec_t;
 
