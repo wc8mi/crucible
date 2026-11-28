@@ -144,8 +144,8 @@ Per system:
 When the codeplug holds keys, **Save** as a codeplug file asks whether to include them;
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
-hold neither: a channel of another mode goes into one as a receive-only DMR channel, and comes back from one as that.
-Keep a codeplug file for them.
+hold no systems or keys. A channel's **Mode** and its mode's own columns go into one (the YSF, NXDN and M17 columns
+below), but not which system it uses. Keep a codeplug file for them.
 
 ### P25 and NXDN
 
@@ -170,6 +170,12 @@ channel.
 | Squelch | RAN: every call on the RAN. Selective: the group and calls to this radio |
 | RX RAN | Radio access number heard, 0-63. 0 receives every RAN |
 | TX RAN | RAN sent. Blank: the RX RAN (1 when the RX RAN is 0) |
+
+CSV files carry **NXDN RX RAN**, **NXDN TX RAN**, **NXDN Scrambler Key ID** and **NXDN Scrambler TX** (Yes or No). A
+blank TX RAN is the RX RAN's default. Scrambler TX Yes needs a key ID.
+
+A P25 channel another editor marked as encrypted gets a warning under **Problems**: this firmware receives it but
+refuses to transmit on it. The editor keeps the mark and has no field to set it.
 
 **Radio tab**, per mode:
 
@@ -272,6 +278,34 @@ channel. CSV files carry both fields as **YSF Voice Mode** and **YSF Deviation**
 
 There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
 never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
+
+### M17
+
+Pick **M17** in the channel form's **Mode**. An M17 channel has no contact or Own ID. Letters typed in lower case are
+stored in upper case.
+
+**M17 channel:**
+
+| Field | Meaning |
+|---|---|
+| CAN | Channel access number, 0-15 |
+| Hear every CAN | Receive calls on every CAN, not only this one |
+| Destination | Up to 9 of A-Z, 0-9, space, `-`, `/` and `.`. Blank: broadcast |
+
+CSV files carry them as **M17 CAN**, **M17 Destination** and **M17 Hear Any**.
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| M17 callsign | The callsign M17 sends, up to 9 of A-Z, 0-9, `-` and `/`. Blank: the YSF callsign, else the radio name's first word |
+
+### A codeplug from another editor
+
+Another editor based on this one writes some channel modes this firmware doesn't run (AM, its own YSF and D-STAR, NXDN
+with AES). When the editor opens such a codeplug it says how many channels use them. Those channels show the mode
+**?** and load as unsupported, on the radio too. Saving keeps their mode settings byte for byte. Pick another mode to
+make a channel usable here ([the rules](../spec/channel-modes.md#25-another-editors-layout)).
 
 ### Files
 

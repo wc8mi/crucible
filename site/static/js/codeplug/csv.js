@@ -13,6 +13,8 @@ import { newChannel, newContact, remove, assignNumbers } from "./model.js";
 import { KINDS, kindRow } from "./modes.js";
 import { setKind } from "./channelmodes.js";
 import { VOICES as YSF_VOICES } from "./mode_ysf.js";
+import { RAN_MAX } from "./mode_nxdn.js";
+import { CAN_MAX as M17_CAN_MAX, DEST_LEN as M17_DEST_LEN, DEST_RE as M17_DEST_RE } from "./mode_m17.js";
 
 // --- RFC 4180 ---
 
@@ -157,10 +159,11 @@ const MODE_WORDS = { c4fm: YSF, fusion: YSF, analog: "fm", digital: "dmr" };
 // The Mode column: FM, DMR, or the channel's kind by its short name (P25, NXDN, M17, YSF, T3, P25T, AES), so a file read back
 // keeps each channel's mode. A file can make a channel YSF, P25 or NXDN (kinds that need no system: optionalSystem or
 // none); a kind that needs a system (the trunked ones) only stays what it was
-const modeText = (r) => (r.kind ? kindRow(r.kind)?.short ?? MODES[r.mode] : MODES[r.mode]);
+// A kind this editor doesn't know, or another editor's channel (opaque), is "?" and its number: read back, it stays
+const modeText = (r) => (r.kind ? (r.opaque || !kindRow(r.kind) ? `? ${r.kind}` : kindRow(r.kind).short) : MODES[r.mode]);
 function modeSet(r, s, m) {
 	const v = s.trim().toLowerCase();
-	if (!v) return;
+	if (!v || v === modeText(r).toLowerCase()) return;
 	const plain = Object.keys(MODES).find((k) => MODES[k].toLowerCase() === v) ?? (typeof MODE_WORDS[v] === "string" ? MODE_WORDS[v] : null);
 	if (plain) {
 		if (r.kind) setKind(m, r, 0, plain);
@@ -176,21 +179,40 @@ function modeSet(r, s, m) {
 }
 const needsSystem = (k) => !!k.module.systemType && !k.module.optionalSystem;
 
-// A YSF column: the channel's YSF field, blank on other channels; a value on another channel is a problem, the row kept
-const ysfCol = (header, aliases, get, put) => ({
-	header, aliases, key: `ysf.${header}`,
-	get: (r) => (r.kind === YSF && r.params ? get(r.params) : ""),
+// A column of a kind's field: the channel's field, blank on other channels; a value on another channel is a problem
+// (notCode), the row kept. A blank cell leaves the field as it was, or with blank(params) sets what blank means.
+// late: set after the row's other cells (a field whose blank or meaning follows another's)
+const kindCol = (kind, notCode) => (header, aliases, get, put, { blank = null, late = false } = {}) => ({
+	header, aliases, key: `k${kind}.${header}`, late,
+	get: (r) => (r.kind === kind && r.params && !r.opaque ? get(r.params) : ""),
 	set: (r, s, m, bad) => {
-		if (!s.trim()) return;
-		if (r.kind !== YSF || !r.params) {
-			bad(new Bad("not_ysf"));
+		const mine = r.kind === kind && r.params && !r.opaque;
+		if (!s.trim() && !(blank && mine)) return;
+		if (!mine) {
+			bad(new Bad(notCode, { mode: kindRow(kind).short }));
 			return;
 		}
 		// a copy: the row's record is a shallow copy of the channel, and a skipped row must leave it as it was
 		r.params = { ...r.params };
-		put(r.params, s);
+		if (s.trim()) put(r.params, s, bad);
+		else blank(r.params);
 	},
 });
+// A YSF column
+const ysfCol = kindCol(YSF, "not_ysf");
+const NXDN = 4, M17 = 7;
+const nxdnCol = kindCol(NXDN, "not_mode");
+const m17Col = kindCol(M17, "not_mode");
+// The TX RAN an NXDN channel sends when it leaves it unset: the RX RAN, RAN 1 when that is every RAN (mode_nxdn.js)
+const nxdnTxDefault = (rx) => (rx !== 0 ? rx : 1);
+const asRan = asInt(0, RAN_MAX);
+// An M17 destination: up to nine of the address alphabet, read as upper case; ALL is broadcast (blank)
+const asM17Dest = (s) => {
+	const v = s.trim().toUpperCase();
+	if (v.length > M17_DEST_LEN) throw new Bad("too_long", { max: M17_DEST_LEN });
+	if (!M17_DEST_RE.test(v)) throw new Bad("bad_m17_dest");
+	return v === "ALL" ? "" : v;
+};
 const YSF_VOICE = { dn: "DN", vw: "VW", vd1: "V/D 1" };
 // the FICH DT codes and the names other tools give each voice mode
 const YSF_VOICE_WORDS = { 0: "vd1", 2: "dn", 3: "vw", vd1: "vd1", "vdmode1": "vd1", "v/d1": "vd1", "v/dmode1": "vd1", dn: "dn",
@@ -408,6 +430,26 @@ export const TABLES = {
 			ysfCol("YSF Voice Mode", ["YSF DT", "Data Type", "YSF Data Type", "Voice Mode"], (p) => YSF_VOICE[p.voice] ?? "DN",
 				(p, s) => { p.voice = asYsfVoice(s); }),
 			ysfCol("YSF Deviation", ["Deviation"], (p) => (p.narrow ? "Narrow" : "Wide"), (p, s) => { p.narrow = asNarrow(s); }),
+			// the TX RAN follows a changed RX RAN when it was the RX RAN's default; a blank TX RAN is that default
+			nxdnCol("NXDN RX RAN", ["RX RAN", "RAN"], (p) => p.rxRan, (p, s) => {
+				const rx = asRan(s);
+				if (p.txRan === nxdnTxDefault(p.rxRan)) p.txRan = nxdnTxDefault(rx);
+				p.rxRan = rx;
+			}),
+			nxdnCol("NXDN TX RAN", ["TX RAN"], (p) => p.txRan, (p, s) => { p.txRan = asRan(s); },
+				{ late: true, blank: (p) => { p.txRan = nxdnTxDefault(p.rxRan); } }),
+			// the scrambler key the channel transmits with (blank: as it was); Scrambler TX No sends in the clear
+			nxdnCol("NXDN Scrambler Key ID", ["Scrambler Key ID", "NXDN TX Key", "TX Key ID"], (p) => p.txKeyId ?? "",
+				(p, s) => { p.txKeyId = asRan(s); }),
+			nxdnCol("NXDN Scrambler TX", ["Scrambler TX", "NXDN Scrambler"], (p) => yesNo(p.txKeyId != null), (p, s, bad) => {
+				if (!asBool(s)) delete p.txKeyId;
+				else if (p.txKeyId == null) bad(new Bad("nxdn_no_key"));
+			}, { late: true }),
+			m17Col("M17 CAN", ["CAN"], (p) => p.can, (p, s) => { p.can = asInt(0, M17_CAN_MAX)(s); }),
+			// blank or ALL: broadcast
+			m17Col("M17 Destination", ["M17 Dest", "Destination", "M17 DST"], (p) => p.dest, (p, s) => { p.dest = asM17Dest(s); },
+				{ blank: (p) => { p.dest = ""; } }),
+			m17Col("M17 Hear Any", ["Hear Any CAN", "M17 Hear Any CAN"], (p) => yesNo(p.hearAny), (p, s) => { p.hearAny = asBool(s); }),
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
@@ -496,8 +538,9 @@ export function importTable(m, text, table = detect(text)) {
 	const rows = parse(text);
 	const { found, unknown } = mapHeader(spec, rows[0] || []);
 	// Mode first (it sets a channel's kind, and so which kind's fields the row's other cells fill), the rest in the
-	// file's order, as its problems are reported
-	const ordered = [...found.filter((f) => f.col.key === "mode"), ...found.filter((f) => f.col.key !== "mode")];
+	// file's order, as its problems are reported, the late ones (fields that follow another's) last
+	const ordered = [...found.filter((f) => f.col.key === "mode"), ...found.filter((f) => f.col.key !== "mode" && !f.col.late),
+		...found.filter((f) => f.col.late)];
 	const problems = [];
 	const keys = new Set(found.map((f) => f.col.key));
 	const hasNumber = keys.has("number");

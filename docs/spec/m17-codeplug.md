@@ -65,8 +65,11 @@ None set: the radio has no callsign. Home says so, and transmit (when written) i
 ## 4. Writing from the radio
 
 Not written: the radio reads M17 channels but saves none yet. The VFO's M17 settings (CAN, hear every CAN,
-destination) are held in RAM; the settings record, the channel editor and saving the VFO as a channel come in ADR 006
-step 3.
+destination) are held in RAM; the radio's channel editor and saving the VFO as a channel come in ADR 006 step 3.
+
+The Codeplug Editor writes both: a channel's CAN, hear every CAN and destination, and the source callsign record (2).
+It takes text in lower case and stores it in upper case, and refuses a character outside the field's alphabet. A CSV
+file carries the channel fields as **M17 CAN**, **M17 Destination** and **M17 Hear Any**.
 
 ## 5. Sharing
 
