@@ -158,6 +158,12 @@ modem never fits it. A short pattern with few large steps (M17's 8-symbol syncs 
 forgives a missed step on half or more of the samples of noise, and fitting it there costs more than the rest of the
 receive. The mode then takes its timing from its other syncs.
 
+A sync with `AIR_SYNC_PERIODIC` opens every frame, exactly the profile's spacing (`sync_any_syms`, else
+`sync_every_syms`) after the one before. When the soft modem finds one, its search rests until two symbols before the
+next is due, then looks again. A sync missed there (a fade, the end of the transmission) leaves the search running
+on every sample until the next one is found. Only a mode with fixed-length frames sets it: a mode with units of several
+lengths (P25) does not.
+
 Receive cost, measured on the host (seconds of work per 1000 s of idle noise input; one platform's core does about
 the same per clock):
 
@@ -166,6 +172,10 @@ the same per clock):
 | YSF | 0.18 | 0.18 |
 | P25 | 0.24 | 0.24 |
 | M17 | 1.59 | 0.37 |
+
+M17 while a call is received (the same host bench, a 1.2 s transmission between noise, repeated): the soft modem from
+0.30 to 0.16 with `AIR_SYNC_PERIODIC`, and with the framer and the call layer from 0.43 to 0.29. Idle noise is
+unchanged (0.31 and 0.44); the interpolator and filter alone cost 0.115.
 
 The debug link's `air` view gives the share on a radio: `airp.rx_work_us` over `airp.rx_span_us`
 (`rfoundry_debug.py` prints it as `air.rx_load_pct`).

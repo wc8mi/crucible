@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The soft modem's receiver (core/air/air_softmodem.c) on a modeled channel: symbols through the mode's transmit
 // pulse to a deviation waveform, a band-limited tap sampled at its own rate and phase, with a scale error, an
 // offset and noise. It checks the symbols and soft values that come out, the times on them, that a whole P25 call
@@ -1119,14 +1120,18 @@ static void testM17(void)
 	CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL), "M17 open");
 	CHECK(m.valid == 0x3, "M17: the modem searches patterns %x", m.valid);
 	CHECK(!(m.gate_miss & 2), "M17: the stream's gate (three large steps) forgives no miss");
+	CHECK(m.periodic == 0x2, "M17: a stream sync found rests the search until the next (periodic %x)", m.periodic);
 
 	m17_tx_air(50);		// a second of voice (25 stream frames) and the last, of silence
 	whole = air_n;
 	CHECK(whole == 2u * M17_FRAME_SYMS + 26u * M17_FRAME_SYMS + M17_FRAME_SYMS, "M17 transmission: %u symbols", whole);
 	// 0: the whole transmission; 1: its last stream frame (FN's end bit) lost, so EoT, a pattern only the framer looks
-	// for, ends the call; 2: late, the receiver up past the preamble, the LSF and three stream frames
-	for (uint8_t run = 0; run < 3; run++) {
+	// for, ends the call; 2: late, the receiver up past the preamble, the LSF and three stream frames; 3: one stream
+	// frame's sync gone (the search, resting until it was due, goes on past it and takes the next); 4: the
+	// transmitter's clock 300 ppm fast (the next sync still where the rest ends)
+	for (uint8_t run = 0; run < 5; run++) {
 		bool late = run == 2;
+		double ppm = run == 4 ? 300 : 0;
 
 		if (run == 1) {
 			memmove(air + 27u * M17_FRAME_SYMS, air + 28u * M17_FRAME_SYMS, M17_FRAME_SYMS * sizeof(air[0]));
@@ -1135,8 +1140,14 @@ static void testM17(void)
 			m17_tx_air(50);
 			memmove(air, air + 5u * M17_FRAME_SYMS, (whole - 5u * M17_FRAME_SYMS) * sizeof(air[0]));
 			air_n = whole - 5u * M17_FRAME_SYMS;
+		} else if (run == 3) {
+			m17_tx_air(50);
+			for (uint16_t k = 0; k < 8; k++)
+				air[(2u + 12u) * M17_FRAME_SYMS + k] = 1;	// one level: no pattern there
+		} else if (run == 4) {
+			m17_tx_air(50);
 		}
-		modulate(p, 0);
+		modulate(p, ppm);
 		for (uint8_t i = 0; i < sizeof(sigma) / sizeof(sigma[0]); i++) {
 			sample_tap(8000, 7 + i, 3600, 2000, 300, sigma[i]);
 			memset(&m17got, 0, sizeof(m17got));
@@ -1148,13 +1159,13 @@ static void testM17(void)
 			feed(&m, 8000, 0, tap_n, 256);
 			out_framer = NULL;
 			printf("  M17 %s, noise %.0f: %u calls, %u stream frames, LSF %u, EoT %u, LICH fails %u\n",
-			       run == 0 ? "whole" : run == 1 ? "end bit lost" : "late", sigma[i], m17got.calls, m17got.voice,
+			       run == 0 ? "whole" : run == 1 ? "end bit lost" : late ? "late" : run == 3 ? "a sync gone" : "300 ppm", sigma[i], m17got.calls, m17got.voice,
 			       rx.stats.lsf_ok, rx.stats.eot, rx.stats.lich_fail);
 			CHECK(m17got.calls == 1 && m17got.late == late, "M17 run %u noise %.0f: %u calls", run, sigma[i], m17got.calls);
 			CHECK(m17got.ends == 1, "M17 run %u noise %.0f: %u ends", run, sigma[i], m17got.ends);
 			CHECK(rx.stats.eot == (run == 1), "M17 run %u noise %.0f: EoT taken %u times", run, sigma[i], rx.stats.eot);
 			if (!late)
-				CHECK(m17got.voice == 26u - run && rx.stats.lsf_ok == 1, "M17 run %u noise %.0f: %u stream frames, LSF %u", run, sigma[i], m17got.voice, rx.stats.lsf_ok);
+				CHECK(m17got.voice == 26u - (run == 1) && rx.stats.lsf_ok == 1, "M17 run %u noise %.0f: %u stream frames, LSF %u", run, sigma[i], m17got.voice, rx.stats.lsf_ok);
 			else	// the LSF from six frames' LICH chunks first: the frames before it are held
 				CHECK(m17got.voice + rx.stats.held >= 20, "M17 late noise %.0f: %u stream frames, %u held", sigma[i], m17got.voice, rx.stats.held);
 		}

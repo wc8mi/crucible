@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The soft modem's receiver (air_softmodem.h, docs/spec/air-interface.md 6).
 //
 // Input samples -> minus the tap's offset -> polyphase interpolator to five samples per symbol -> integrate and
@@ -32,6 +33,10 @@
 // of a level RMS, where slicing already fails often: a sync worse than that gives no timing worth taking
 #define Q_MAX		92
 #define GATE_MISS_MIN	4	// large steps a pattern needs before its gate forgives one missed
+// A periodic sync found: the search rests until this many samples before the next is due. The next is a frame after
+// this one's peak to the sample (the transmitter's clock, ppm off ours); two symbols take the sub-sample shifts and
+// let the peak's near side be climbed. Missed (a fade, the end of the transmission), the search just goes on
+#define WIN_HALF	(2 * SPS)
 #define LVL_NOM		(LINE_LVL * 256)
 #define LVL_MAX		(LVL_NOM * 3 / 2)
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
@@ -199,6 +204,8 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 		if (s->nsyms * s2 - s1 * s1 <= 0)
 			continue;	// one level only: nothing to fit
 		m->valid |= (uint8_t)(1u << i);
+		if ((s->flags & AIR_SYNC_PERIODIC) && sync_spacing(p) * SPS > 2 * WIN_HALF + LINE && sync_spacing(p) * SPS < 0xFFFF)
+			m->periodic |= (uint8_t)(1u << i);
 		// The gate's bits: bit j is the step from the symbol j + 1 back to the symbol j back
 		for (unsigned j = 0; j + 1 < s->nsyms && j < 16; j++) {
 			int d = air_sym_level(air_sym_get(s->syms, (uint16_t)(s->nsyms - 1 - j)))
@@ -910,7 +917,8 @@ static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->since_sync = 0;
 	m->locked = true;
 	m->cand_q = Q_NONE;
-	m->hold = SPS;
+	// The far side of the peak; for a periodic sync, the frame up to near the next one (the peak was `back` ago)
+	m->hold = (m->periodic >> m->cand_sync & 1) ? (uint16_t)(sync_spacing(m->p) * SPS - WIN_HALF - back) : SPS;
 }
 
 // Fit the symbol-spaced samples that end `back` samples before the line's newest to the patterns in `valid` (a bit

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The soft modem (docs/spec/air-interface.md 6): discriminator samples from a board's tap (hal_baseband.h) to the
 // air interface's symbol chunks, for a provider that receives through a tap. It resamples to five samples per
 // symbol, applies a receive filter, finds the profile's sync patterns in the filtered samples (a least squares fit
@@ -132,11 +133,12 @@ typedef struct {
 	uint16_t gate_mask[AIR_SYNCS_MAX];	// ... and which bits are steps of four levels or more (0: no gate)
 	uint8_t gate_miss;			// per pattern (a bit each): the gate forgives one step missed
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
+	uint8_t periodic;			// ... and is AIR_SYNC_PERIODIC: found, it holds the search until the next is due
 	// The sync search: the best fit so far of the peak being climbed
 	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
 	int16_t cand_lvl, cand_off;		// x 256
 	uint8_t cand_sync;
-	uint8_t hold;				// samples before a new candidate may start (the far side of a peak)
+	uint16_t hold;				// samples before a new candidate may start (the far side of a peak, or a frame)
 	// Symbols out
 	uint8_t due;				// how far back in the line the next symbol's center is, in samples
 	int8_t sub;				// ... and the rest of it, in 1/16 sample (positive: later)
