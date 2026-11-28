@@ -139,21 +139,21 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_ip_gateway` | not recorded | not recorded | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | off |
 | `dmr_tx_spacing` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run |
 | `zone_share` | off | off | off | off | off | off | off | ✕ |
-| `dmr_control_station` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
+| `dmr_control_station` | not recorded | off | not recorded | not recorded | off | off | off | off |
 | `net_tcp` | not recorded | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | off |
 | `net_kiss` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
 | `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
 | `net_http_gzip` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off |
 | `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off |
-| `net_rigctl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
-| `net_usrp` | not written | not recorded | not written | not written | not recorded | not recorded | pass, needs re-run | not written |
+| `net_rigctl` | not recorded | off | not recorded | not recorded | off | off | off | off |
+| `net_usrp` | not written | off | not written | not written | off | off | off | not written |
 | `net_aprsis` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
-| `mdns` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
-| `tftp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
-| `tftp_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off |
+| `mdns` | not recorded | off | not recorded | not recorded | off | off | off | off |
+| `tftp` | not recorded | off | not recorded | not recorded | off | off | off | off |
+| `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | off |
 | `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | ✕ |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
-| `snmp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
+| `snmp` | not recorded | off | not recorded | not recorded | off | off | off | off |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | off |
 | `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
 | `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ |
@@ -244,15 +244,15 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `NET_HTTP` | ● | ● | ● | ● | ● | ● | ● | ○ |
 | `NET_HTTP_GZIP` | ● | ● | ● | ● | ● | ● | ● | ○ |
 | `NET_WEBCTL` | ● | ● | ● | ● | ● | ● | ● | ○ |
-| `NET_RIGCTL` | ● | ● | ● | ● | ● | ● | ● | ○ |
+| `NET_RIGCTL` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
 | `NET_APRSIS` | ● | ● | ● | ● | ● | ● | ● | ○ |
-| `NET_USRP` | … | ● | … | … | ● | ● | ● | … |
-| `MDNS` | ● | ● | ● | ● | ● | ● | ● | ○ |
-| `TFTP` | ● | ● | ● | ● | ● | ● | ● | ○ |
-| `TFTP_IDDB` | ● | ● | ● | ● | ● | ● | ● | ○ |
+| `NET_USRP` | … | ○ | … | … | ○ | ○ | ○ | … |
+| `MDNS` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
+| `TFTP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
+| `TFTP_IDDB` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
 | `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_CONTROL_STATION` | ● | ● | ● | ● | ● | ● | ● | ○ |
-| `SNMP` | ● | ● | ● | ● | ● | ● | ● | ○ |
+| `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
+| `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ |
 | `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ |
 | `SFR_DUALPATH_RX` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ |
 | `SFR_CWID` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ |
