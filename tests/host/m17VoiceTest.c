@@ -449,6 +449,52 @@ static void testMicStats(void)
 }
 #endif
 
+#if CONFIG_M17_TX_CAPTURE
+// The bench probe (m17.md 7.4): frames 25..88 of each transmission, the encoder's input and output and the frames the
+// engine took, which the host encoder replays bit for bit from the transmission's start
+static void testCapture(void)
+{
+	static m17_voice_mem_t m;
+	static c2fxp_encoder_t e;
+	int16_t mic[M17_VOICE_SAMPLES], spk[M17_VOICE_SAMPLES];
+	uint8_t bits[M17_VOICE_BYTES];
+	const m17_capture_t *c = m17_voice_capture();
+	long k = 0;
+	uint32_t tx0 = c->tx;
+
+	m17_voice_begin(&m);
+	for (int round = 0; round < 2; round++) {
+		m17_voice_tx(true);
+		for (int b = 0; b < 120; b++) {
+			for (int i = 0; i < M17_VOICE_SAMPLES; i++, k++)
+				mic[i] = (int16_t)lrint(4000.0 * sin(2 * M_PI * 210.0 * k / 8000.0) +
+							1500.0 * sin(2 * M_PI * 1330.0 * k / 8000.0));
+			m17_voice_block(mic, spk);
+			while (m17_voice_tx_next(bits))
+				;
+		}
+		m17_voice_tx(false);
+		m17_voice_block(NULL, spk);
+		CHECK(c->magic == M17_CAPTURE_MAGIC && c->tx == tx0 + (uint32_t)round + 1u, "capture %d: tx %u", round, c->tx - tx0);
+		CHECK(c->frames == M17_CAPTURE_FRAMES && c->sent == M17_CAPTURE_FRAMES && c->first == M17_CAPTURE_SKIP,
+		      "capture %d: %u frames, %u sent, from %u", round, c->frames, c->sent, c->first);
+		CHECK(memcmp(c->bits, c->out, sizeof c->bits) == 0, "capture %d: the engine took the encoder's frames", round);
+		// The replay: the encoder's state at frame 25 is unknown to the host, so it runs on the captured PCM from a
+		// fresh state and must agree once that state has caught up
+		c2fxp_encoder_init(&e);
+		unsigned same = 0;
+		for (unsigned i = 0; i < M17_CAPTURE_FRAMES; i++) {
+			c2fxp_encode(&e, bits, c->pcm[i]);
+			if (i >= 8)
+				same += memcmp(bits, c->bits[i], sizeof bits) == 0;
+		}
+		CHECK(same == M17_CAPTURE_FRAMES - 8, "capture %d: the host encoder agrees on %u of %u frames", round, same,
+		      M17_CAPTURE_FRAMES - 8);
+	}
+	m17_voice_end();
+}
+#endif
+
 // The mic's pace (m17.md 7.4): blocks timed on the clock, first to last, with the shortest and longest gap; a new
 // transmission starts it again. Here a mic sampled at 5333 Hz: 30 ms a block, one late at 45 ms
 static uint32_t fake_us;
@@ -622,6 +668,9 @@ int main(void)
 	testSilence();
 	testLevel();
 	testMicPace();
+#if CONFIG_M17_TX_CAPTURE
+	testCapture();
+#endif
 #if CONFIG_RX_AGC
 	testMicStats();
 #endif
