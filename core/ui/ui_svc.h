@@ -559,6 +559,10 @@ typedef enum {
 	// The VFO in YSF (CONFIG_YSF; ADR 005 6): the voice mode (ysf_cp_voice_t: 0 DN, 1 VW, 2 V/D mode 1) and Narrow
 	// (1: half deviation) the VFO and a channel in YSF for now run on. Stored, and to the radio at once. Appended
 	UI_SET_YSF_VOICE, UI_SET_YSF_NARROW,
+	// Pass squelch (CONFIG_SATELLITE_TLE; satellite.md, Pass squelch): the FM squelch while a tracked satellite is
+	// up, settings_t.sat_squelch: 0 Open, 1 to 9 a level, SETTINGS_SAT_SQUELCH_NORMAL the radio's own. Appended
+	// like the ones above
+	UI_SET_SAT_SQUELCH,
 	UI_SET_COUNT
 } ui_setting_t;
 
