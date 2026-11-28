@@ -17,6 +17,7 @@ wrote it, and this page names each project Crucible builds on or takes code from
 | [Codec 2](https://github.com/drowe67/codec2) | David Rowe and contributors | LGPL-2.1-only | The codec codec2-fixed-point is made from; each of its files keeps David Rowe's copyright lines |
 | [Codec2-mod](https://github.com/M17-Project/Codec2-mod) | Wojciech Kaczmarski SP5WWP and the M17 Project | LGPL-2.1-only | The 3200-only refactor of Codec 2 that codec2-fixed-point starts from |
 | [libm17](https://github.com/M17-Project/libm17) | Wojciech Kaczmarski SP5WWP and the M17 Project | GPL-2.0-or-later | No code: the M17 test vectors in `tests/vectors/m17-frames.txt` were made with its encoder (v1.4.3) on a host and are committed as data. Neither linked nor shipped |
+| [m17-cxx-demod](https://github.com/mobilinkd/m17-cxx-demod) | Rob Riggs, Mobilinkd LLC, and contributors | GPL-3.0 | No code: its `m17-mod` and `m17-demod` are the independent implementation the M17 cross-check runs against (`tools/bench/m17tool.py crosscheck`, docs/spec/m17.md 7.5). `tools/docker/m17-cxx-demod` clones and builds them in an image, outside the tree. Neither linked nor shipped |
 
 Third-party libraries and fonts (FreeRTOS, TinyUSB, the STM32 HAL and CMSIS, the fonts) keep their own licenses, in
 [LICENSES/](LICENSES/), in each submodule and in `platform/<platform>/THIRD_PARTY`.
