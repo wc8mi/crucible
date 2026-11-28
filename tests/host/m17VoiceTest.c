@@ -368,6 +368,9 @@ static void testLevel(void)
 	m17_voice_stats(&s0);
 	CHECK(s0.tx_clipped == 0 && s0.tx_mic_peak < M17_VOICE_CLIP, "quiet speech is not clipped: %u %u", s0.tx_clipped,
 	      s0.tx_mic_peak);
+	tx_meter_view_t m0, m1;
+	tx_meter_view(&m0);
+	CHECK(m0.valid && m0.clipped == 0, "the call screen's TX line: speech, no clip: %d %u", m0.valid, m0.clipped);
 	unsigned hot_blocks = 0;
 	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++) {
 		int32_t v = pcm[i] * 256;	// the 1/8 copy 48 dB up: 30 dB over the original
@@ -389,6 +392,13 @@ static void testLevel(void)
 	      s1.tx_clipped - s0.tx_clipped, hot_blocks);
 	CHECK(s1.tx_mic_peak >= 32767 && s1.tx_gain_q16 < TX_LEVEL_UNITY, "the peak and the leveler's cut: %u %u",
 	      s1.tx_mic_peak, s1.tx_gain_q16);
+	// The TX line: CLIP, the mic far above the encoder's input, and that input near the -30 dBFS target
+	tx_meter_view(&m1);
+	printf("tx meter: mic %d dBFS > encoder %d dBFS, clipped %u\n", m1.mic_dbfs, m1.enc_dbfs, m1.clipped);
+	CHECK(m1.valid && m1.clipped == (hot_blocks > 255 ? 255 : hot_blocks), "the TX line counts the clips: %u of %u",
+	      m1.clipped, hot_blocks);
+	CHECK(m1.mic_dbfs > m1.enc_dbfs + 6 && m1.enc_dbfs >= -36 && m1.enc_dbfs <= -24, "the TX line's levels: %d > %d",
+	      m1.mic_dbfs, m1.enc_dbfs);
 	free(pcm);
 }
 

@@ -82,7 +82,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | NXDN TX level | Off, -30 to -12 dBFS | the DMR TX level's | The same for NXDN. Only in builds with NXDN | Host tested; on-air checks pending |
 | YSF TX level | Off, -30 to -12 dBFS | Off | The same for YSF. Only in builds with YSF | Host tested; on-air checks pending |
 | M17 TX level | Off, -30 to -12 dBFS | -30 dBFS | The same for M17. M17 starts at the lowest level: its codec warbles on clipped speech. If your voice warbles when you talk close to the microphone, lower Mic input. Only in builds with M17 | Host tested; on-air checks pending |
-| Mic input | -7 to +8 | 0 | The microphone's analog level into the radio's digital audio, before any of the above. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed on radios without it ([which radios](../feature-matrix.md)) | Host tested; on-air checks pending |
+| Mic input | -7 to +8 | 0 | The microphone's analog level into the radio's digital audio, before any of the above. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed on radios without it ([which radios](../feature-matrix.md)). `CLIP` on the transmit screen tells you to lower it | Host tested; on-air checks pending |
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
 | M17 | | | Opens the VFO's M17 settings: **CAN**, **Hear every CAN** and **Destination** ([M17 in the VFO](07-channels-zones-vfo.md#m17-in-the-vfo)). Only in builds with M17 | Host tested |
 | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
@@ -411,7 +411,11 @@ limits garbled or lost-frame audio; it cannot repair the sound.
 
 Enable **Settings > Display > RX audio levels** to see a compact row such as `AGC -37 > -25 dBFS`
 while receiving: input on the left, output on the right. These are averaged audio levels before volume,
-not RF signal strength. Pauses show dashes after one second. Off shows `AGC Off`. Small screens give this
+not RF signal strength. Pauses show dashes after one second. `AGC Off` means the AGC really is off: Digital AGC RX
+is off and that mode's RX AGC is Off. While you talk in a digital mode, the same setting shows `Mic -18 > -30 dBFS`
+in place of the time left: your microphone's level, then what goes into the voice encoder. `CLIP` after it means the
+microphone reached its limit in this transmission: lower **Mic input**. To set levels between two radios, step the
+TX level on one until the other's `AGC` input figure reads what you want. Small screens give this
 row space by hiding optional alias or location details. P25/NXDN large-text and all dual-watch layouts retain their
 usual information. See [receive AGC](../spec/rx-agc.md) for the measurement and limits.
 

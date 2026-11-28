@@ -5,6 +5,7 @@
 
 #include "m17_voice.h"
 #include "dsp/tx_level.h"
+#include "audio/tx_meter.h"
 #include "audio/rx_agc.h"
 
 const uint8_t m17_voice_silence[M17_VOICE_BYTES] = { 0x01, 0x00, 0x09, 0x43, 0x9C, 0xE4, 0x21, 0x08 };
@@ -247,6 +248,7 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
 		stats.tx_mic_peak = 0;
+		tx_meter_begin();
 	}
 	if (mic) {
 		uint32_t was = level.limited_blocks;
@@ -259,6 +261,7 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		if (in.peak > stats.tx_mic_peak)
 			stats.tx_mic_peak = in.peak;
 		stats.tx_gain_q16 = level.gain_q16;
+		tx_meter_block(mic, pcm, M17_VOICE_SAMPLES);
 	}
 	c2fxp_encode(&m->c.enc, bits, mic ? pcm : silence);
 	stats.tx_encoded++;

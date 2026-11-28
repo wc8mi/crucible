@@ -390,6 +390,13 @@ transmitting radio's TX level until the receiver reads the level wanted, then sw
 `dmr_tx_audio` view shows `voice.tx_profile`, `voice.tx_target_rms`, `voice.tx_target_dmr` and
 `voice.tx_target_ysf`.
 
+**TX audio levels.** With Settings > Display > RX audio levels on, a digital transmission (DMR, P25, NXDN, YSF, M17)
+shows one line in place of the time left: `Mic -18 > -30 dBFS`, the mic before the TX leveler and the encoder's
+input after it, and `CLIP` once a mic block reached 32000 (`TX_METER_CLIP`) in this transmission. The levels are
+speech levels averaged as the receive row's are ([rx-agc.md](rx-agc.md)); pauses don't lower them. Each voice path
+feeds `core/audio/tx_meter.h` one block at a time. With the receiving radio's row this closes the loop: step the TX
+level until the receiver's input figure reads the level wanted, and lower Mic input while CLIP shows.
+
 ### 3.7 DTMF transmit (CONFIG_DTMF)
 
 Touch tones on FM while PTT is held (#54, step 1: manual digits). Stored DTMF codes and DTMF decode are not built.

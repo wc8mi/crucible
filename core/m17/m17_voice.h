@@ -26,6 +26,7 @@
 #include <codec2/codec2_fxp.h>
 
 #include "m17.h"
+#include "audio/tx_meter.h"
 
 #define M17_VOICE_BYTES		C2FXP_BYTES_PER_FRAME	// a Codec 2 3200 frame, 20 ms
 #define M17_VOICE_SAMPLES	C2FXP_SAMPLES_PER_FRAME
@@ -70,7 +71,7 @@ typedef struct {
 	uint32_t tx_gain_q16;	// the leveler's latest gain (TX_LEVEL_UNITY = 65536 is unity)
 } m17_voice_stats_t;
 // A mic sample this loud is taken as clipped in the analog stage or the converter: no gain after it repairs it
-#define M17_VOICE_CLIP	32000u
+#define M17_VOICE_CLIP	TX_METER_CLIP	// the same rail the call screen's TX line marks (audio/tx_meter.h)
 
 // Start on mem (radio task, before the engine starts): receiving, nothing queued
 void m17_voice_begin(m17_voice_mem_t *mem);
