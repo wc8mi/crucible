@@ -1099,6 +1099,19 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 	view.ysf.rx_dgid = dgid;
 	return true;
 }
+// The voice mode set (quick settings tile 6): the view shows it at once; the VFO's is stored as Settings stores it
+// (ysfvfo), a channel's is not (ysfvoice, voicechan in the results)
+static int sim_voice_chan = -1;
+bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
+{
+	if (voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && voice == YSF_CP_VOICE_VW))
+		return false;
+	if (chan == 0 && !ui_svc_setting_set(UI_SET_YSF_VOICE, voice))
+		return false;
+	sim_voice_chan = chan;
+	view.ysf.voice = voice;
+	return true;
+}
 // Rooms: a command is recorded (wxcmd, wxarg in the results); the node's replies come from the wxdx and wxrooms
 // tokens
 static radio_ysf_wx_t sim_wx = { .asked_cmd = YSF_WX_NONE };
@@ -1593,6 +1606,12 @@ static void load_channel(void)
 	view.ch = ch_saved;
 	view.power = ui_default_power();
 	view.temp = 0;
+#if CONFIG_YSF
+	if (sim_voice_chan > 0) {
+		sim_voice_chan = 0;	// a channel's quick voice mode goes with it (radio_ysf params): the sim's
+		view.ysf.voice = YSF_CP_VOICE_DN;	// channels carry none of their own
+	}
+#endif
 	view.temporary = false;
 	view.squelch = 5;
 	temp_target = 0;
@@ -3053,6 +3072,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_wx.asked_cmd = YSF_WX_NONE;
 	sim_wx_cmd = -1;
 	sim_dgid = sim_dgchan = -1;
+	sim_voice_chan = -1;
 	sim_wx_arg = 0;
 #endif
 #if CONFIG_NXDN
@@ -3300,6 +3320,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
 	else if (strcmp(key, "dgid") == 0) snprintf(got, sizeof got, "%d", sim_dgid);
 	else if (strcmp(key, "dgchan") == 0) snprintf(got, sizeof got, "%d", sim_dgchan);
+	else if (strcmp(key, "ysfvoice") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ysf.voice);
+	else if (strcmp(key, "voicechan") == 0) snprintf(got, sizeof got, "%d", sim_voice_chan);
+	else if (strcmp(key, "ysfvfo") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_YSF_VOICE));
 	else if (strcmp(key, "wxarg") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_wx_arg);
 #endif
 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);

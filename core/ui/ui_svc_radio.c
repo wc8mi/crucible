@@ -207,6 +207,21 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 	return true;
 }
 
+bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
+{
+	radio_ysf_settings_t s;
+
+	if (voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && voice == YSF_CP_VOICE_VW))
+		return false;
+	if (chan == 0)
+		return ui_svc_setting_set(UI_SET_YSF_VOICE, voice);	// the VFO's sticks, as the Settings row
+	radio_ysf_settings(&s);
+	s.temp_voice_chan = chan;
+	s.temp_voice = voice;
+	radio_req_ysf_settings(&s);
+	return true;
+}
+
 void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 {
 	char name[CODEPLUG_NAME_LEN + 1];

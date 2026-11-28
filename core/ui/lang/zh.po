@@ -535,6 +535,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX：本机尚未支持"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_VW_NOT_IN_BUILD"
+msgid "VW: not in this build"
+msgstr "VW：本版本无"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_WHY_NXDN_RATE_NOT_ON_RADIO"
 msgid "This rate: not on this radio"
 msgstr "此速率：本机不支持"
@@ -593,6 +598,21 @@ msgstr "暂时时隙 1"
 msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
 msgid "Timeslot 2 for now"
 msgstr "暂时时隙 2"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_VW_CHANNEL"
+msgid "VW on this channel for now"
+msgstr "本信道暂用 VW"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_VW"
+msgid "YSF voice: VW"
+msgstr "YSF 语音：VW"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_DN"
+msgid "YSF voice: DN"
+msgstr "YSF 语音：DN"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_NXDN_9600"
@@ -6328,6 +6348,11 @@ msgstr "{发射频率|发频}"
 msgctxt "QUICK_LABEL_ROOMS"
 msgid "Rooms"
 msgstr "房间"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "语音"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"

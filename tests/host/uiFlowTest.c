@@ -378,6 +378,16 @@ static const flow_t flows[] = {
 	{ "Q YSF: tile 8 is the DG-ID", "dlmode:ysf", "quick 8", "screen=quick shows=DG-ID", 2, false },
 	{ "Q YSF: DG-ID typed", "dlmode:ysf", "quick 8 2 5 ok", "dgid=25 shows=25", 5, false },
 	{ "Q YSF: DG-ID stepped down from 00", "dlmode:ysf", "quick 8 down ok", "dgid=99", 4, false },
+	// Tile 6 on YSF is the voice mode (ysf.md 5), VOX on FM: DN by default; a channel's VW lasts until another
+	// channel and is never stored, the VFO's is stored as Settings stores it
+	{ "Q YSF: tile 6 on a channel: VW for now", "dlmode:ysf", "quick 6",
+	  "screen=quick ysfvoice=1 ysfvfo=0 toast=VW_on_this_channel_for_now", 2, false },
+	{ "Q YSF: tile 6 again on a channel: DN", "dlmode:ysf quick 6", "6", "ysfvoice=0 ysfvfo=0 toast=YSF_voice:_DN", 1, false },
+	{ "Q YSF: a channel's VW goes with the channel", "dlmode:ysf quick 6 back", "dlpos:1", "ysfvoice=0 voicechan=0", 0, false },
+	{ "Q YSF VFO: tile 6 stores VW", "dlvfo:438800000 dlmode:ysf", "quick 6",
+	  "vfo=1 ysfvoice=1 voicechan=0 ysfvfo=1 toast=YSF_voice:_VW", 2, false },
+	{ "Q YSF VFO: tile 6 again stores DN", "dlvfo:438800000 dlmode:ysf quick 6", "6",
+	  "vfo=1 ysfvoice=0 ysfvfo=0 toast=YSF_voice:_DN", 1, false },
 	{ "W Rooms: DG-ID row typed", "dlmode:ysf quick 3", "ok 1 2 ok", "screen=rooms dgid=12 shows=12", 4, false },
 	{ "W Rooms: DG-ID row, BACK leaves it", "dlmode:ysf quick 3", "ok 1 2 back", "screen=rooms dgid=-1", 4, false },
 	// Recent: a YSF call by its callsign and DG-ID; no DMR actions for it
@@ -398,12 +408,14 @@ static const flow_t flows[] = {
 	{ "E YSF DG-ID: saved with the channel", "ysf ok 5 ok down down ok down ok 4 2 ok", "long:ok",
 	  "screen=channel writes=1 shows=42", 1, true },
 	// Under the DG-ID, the deviation (Wide, Narrow) and the voice mode (DN, VW where the build sends it, V/D mode 1;
-	// this build has no VW): OK steps each, both go with the channel (ADR 005 6)
+	// this build has VW): OK steps each, both go with the channel (ADR 005 6)
 	{ "E YSF deviation: Wide, OK makes it Narrow", "ysf ok 5 ok down down ok down down", "ok",
 	  "focus=Deviation shows=Narrow hides=Wide", 1, false },
-	{ "E YSF voice mode: DN, OK steps past VW to V/D mode 1", "ysf ok 5 ok down down ok down down down", "ok",
+	{ "E YSF voice mode: DN, OK steps to VW", "ysf ok 5 ok down down ok down down down", "ok",
+	  "focus=Voice_mode shows=VW", 1, false },
+	{ "E YSF voice mode: OK again steps to V/D mode 1", "ysf ok 5 ok down down ok down down down ok", "ok",
 	  "focus=Voice_mode shows=V/D_mode_1", 1, false },
-	{ "E YSF voice mode and deviation: saved with the channel", "ysf ok 5 ok down down ok down down ok down ok",
+	{ "E YSF voice mode and deviation: saved with the channel", "ysf ok 5 ok down down ok down down ok down ok ok",
 	  "long:ok", "screen=channel writes=1 shows=Narrow shows=V/D_mode_1", 1, true },
 #endif
 #if CONFIG_P25
@@ -1281,7 +1293,8 @@ static const flow_t flows[] = {
 	// The VFO in YSF, a page under the row above NXDN's (or Digital AGC RX's): DN, Wide (ADR 005 6)
 	{ "S YSF VFO page", "ysf " TL_AGC_RX TL_NXDN " up", "ok",
 	  "screen=group focus=Voice_mode shows=For_the_VFO shows=DN shows=Wide", 1, false },
-	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_NXDN " up ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
+	{ "S YSF VFO voice mode: VW", "ysf " TL_AGC_RX TL_NXDN " up ok", "ok", "focus=Voice_mode shows=VW", 1, false },
+	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_NXDN " up ok ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
 	  1, false },
 	{ "S YSF VFO deviation: Narrow", "ysf " TL_AGC_RX TL_NXDN " up ok down", "ok", "focus=Deviation shows=Narrow", 1,
 	  false },

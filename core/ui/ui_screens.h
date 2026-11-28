@@ -164,6 +164,7 @@ enum {
 	QT_YSF_ROOMS,		// YSF, in place of FM's Tone: the Rooms page
 	QT_DGID,		// YSF, in place of FM's Width: the DG-ID, both ways
 	QT_NXDN_RATE,		// NXDN, in place of FM's Width: the radio default's rate, 4800 or 9600 bit/s
+	QT_YSF_VOICE,		// YSF, in place of FM's VOX: what PTT sends, DN or VW
 
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO

@@ -460,6 +460,10 @@ and room nodes hear it as they hear a commercial portable.
   Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID). In the VFO it stays until the radio is
   switched off; on a stored channel it lasts until you change channel. To keep a channel's DG-ID, set it in the
   channel editor.
+- **DN or VW for now**: quick settings tile **6** shows the voice mode PTT sends. **OK** switches between DN and VW.
+  In the VFO the choice is kept, as in Settings. On a stored channel it lasts until you press it again, change
+  channel or switch the radio off (dual watch keeps it); the channel itself isn't changed. DN is the default: every YSF radio hears it. On a
+  radio without VW the tile is dimmed.
 - **Voice mode** and **Deviation**: **Settings > Talk & listen > YSF**. The voice mode is what PTT sends: DN (the
   default), VW where the radio has it, or V/D mode 1. Deviation is Wide (the default) or Narrow; use Narrow only where
   the repeater or the other radios are set to it. Both are kept when the radio is switched off, and apply to the VFO and

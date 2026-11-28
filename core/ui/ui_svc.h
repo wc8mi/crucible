@@ -147,6 +147,9 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]);
 // Set the DG-ID both ways (0-99, 0 hears every one): in the VFO (chan 0) it stays; on stored channel chan it lasts
 // until another channel is taken (radio_ysf_settings_t.temp_chan). False: out of range
 bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan);
+// What PTT sends in YSF (ysf_cp_voice_t), from quick settings: chan 0 the VFO's, stored as Settings stores it; else
+// channel chan's for now, until another channel (ysf.md 5). False: a mode this build doesn't send, or no YSF
+bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan);
 // Rooms (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
 // room of the page held
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
