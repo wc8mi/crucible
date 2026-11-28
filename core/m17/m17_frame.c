@@ -221,6 +221,19 @@ int m17_stream_get(const uint8_t *hard, const int8_t *soft, m17_fec_work_t *w, u
 	return fixed;
 }
 
+void m17_preamble_put(uint8_t frame[M17_FRAME_BYTES])
+{
+	memset(frame, 0x77, M17_FRAME_BYTES);	// dibits 01 11: +3 -3
+}
+
+void m17_eot_put(uint8_t frame[M17_FRAME_BYTES])
+{
+	for (int i = 0; i < M17_FRAME_BYTES; i += 2) {
+		frame[i] = (uint8_t)(M17_EOT >> 8);
+		frame[i + 1] = (uint8_t)M17_EOT;
+	}
+}
+
 // ── The LSF in LICH chunks ──
 void m17_lich_make(const uint8_t lsf[M17_LSF_BYTES], uint8_t n, uint8_t lich[M17_LICH_BYTES])
 {

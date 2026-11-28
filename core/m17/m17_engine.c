@@ -72,19 +72,32 @@ static void on_end(void *ctx)
 
 static const m17_call_sink_t sink = { on_start, on_update, on_voice, on_end };
 
-// ── Transmit: none yet (ADR 006 step 4). air_voice's tx_fill is never reached: nothing begins a transmission ──
-static uint16_t t_ready(void *t, uint16_t *first) { (void)t; *first = 0; return 0; }
-static const uint8_t *t_syms(void *t) { (void)t; return NULL; }
-static void t_sent(void *t, uint16_t n) { (void)t; (void)n; }
-static bool t_done(void *t) { (void)t; return true; }
-static bool t_voice(void *t, const uint8_t *v) { (void)t; (void)v; return false; }
-static void t_end(void *t, const uint8_t *silence) { (void)t; (void)silence; }
-static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX]) { (void)eng; (void)v; return -1; }
-static const uint8_t *t_silence(void *eng) { (void)eng; return NULL; }
+// ── Transmit: the call layer behind air_voice's tx_fill ──
+static uint16_t t_ready(void *t, uint16_t *first) { return m17_call_tx_ready(t, first); }
+static const uint8_t *t_syms(void *t) { return m17_call_tx_syms(t); }
+static void t_sent(void *t, uint16_t n) { m17_call_tx_sent(t, n); }
+static bool t_done(void *t) { return m17_call_tx_done(t); }
+static bool t_voice(void *t, const uint8_t *v) { return m17_call_tx_voice(t, v); }
+static void t_end(void *t, const uint8_t *silence) { m17_call_tx_end(t, silence); }
 
+static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX])
+{
+	m17_engine_t *e = eng;
+
+	if (!e->hooks.tx_voice)
+		return -1;
+	return e->hooks.tx_voice(v, e->ctx) ? 1 : 0;
+}
+
+static const uint8_t *t_silence(void *eng)
+{
+	return ((m17_engine_t *)eng)->cfg.silence;
+}
+
+_Static_assert(M17_VOICE_FRAME_BYTES <= AIR_VOICE_FRAME_MAX, "a Codec 2 frame fits air_voice's");
 _Static_assert(offsetof(m17_engine_t, av) == 0, "air_voice_t first: tx_fill reaches the engine from it");
 static const air_voice_tx_ops_t tx_ops = {
-	offsetof(m17_engine_t, rx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
+	offsetof(m17_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
 };
 
 bool m17_engine_begin(m17_engine_t *e, const hal_air_t *air, const m17_engine_cfg_t *cfg,
@@ -114,9 +127,38 @@ void m17_engine_set(m17_engine_t *e, const m17_engine_cfg_t *cfg)
 	air_voice_recheck(&e->av);
 }
 
+bool m17_engine_tx_prepare(m17_engine_t *e)
+{
+	if (e->cfg.tx_inhibit || !air_voice_tx_can(&e->av, true))
+		return false;
+	if (air_voice_tx_begin(&e->av))
+		m17_call_tx_begin(&e->tx, &e->cfg.tx);
+	return air_voice_tx_prime(&e->av);
+}
+
+bool m17_engine_tx_go(m17_engine_t *e)
+{
+	return air_voice_tx_go(&e->av);
+}
+
+void m17_engine_tx_stop(m17_engine_t *e)
+{
+	air_voice_tx_stop(&e->av);
+}
+
+void m17_engine_tx_abort(m17_engine_t *e)
+{
+	air_voice_tx_abort(&e->av);
+}
+
 air_tx_state_t m17_engine_tx_state(const m17_engine_t *e)
 {
 	return air_voice_tx_state(&e->av);
+}
+
+void m17_engine_tx_clear(m17_engine_t *e)
+{
+	air_voice_tx_clear(&e->av);
 }
 
 void m17_engine_view(const m17_engine_t *e, m17_engine_view_t *out)
@@ -130,4 +172,6 @@ void m17_engine_view(const m17_engine_t *e, m17_engine_view_t *out)
 	out->tx = v.tx;
 	out->rx_calls = v.rx_calls;
 	out->tx_calls = v.tx_calls;
+	out->tx_filler = v.tx_filler;
+	out->tx_frames = e->tx.frames;
 }

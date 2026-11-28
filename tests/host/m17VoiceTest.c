@@ -4,6 +4,7 @@
 // hashes, which the radio's run is checked against; the synthesized test speech through the encoder, the transmit
 // queue, the receive queue and the decoder, bit for bit as the codec alone; priming, a call shorter than the
 // priming, a late frame, a new call, a full queue.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,6 +90,14 @@ static bool silent(const int16_t *s)
 	return true;
 }
 
+// Two frames, a stream frame's payload, the way the engine takes them; false with fewer queued
+static bool take(uint8_t payload[M17_STREAM_BYTES])
+{
+	if (!m17_voice_tx_next(payload))
+		return false;
+	return m17_voice_tx_next(&payload[M17_VOICE_BYTES]);
+}
+
 static void testSpeech(void)
 {
 	size_t blocks = 0;
@@ -116,14 +125,14 @@ static void testSpeech(void)
 		h = fnv(h, bits, sizeof bits);
 		CHECK(!m17_voice_block(mic, spk), "nothing plays while transmitting");
 		CHECK(silent(spk), "the speaker is quiet while transmitting");
-		if ((b & 1) && taken < nframes && m17_voice_tx_take(pl[taken]))
+		if ((b & 1) && taken < nframes && take(pl[taken]))
 			taken++;
 	}
 	printf("speech bits %08x\n", h);
 	CHECK(h == SPEECH_BITS_HASH, "the codec's bits for the test speech: %08x", h);
 	CHECK(taken == nframes, "a stream frame per 40 ms: %zu of %zu", taken, nframes);
 	uint8_t rest[M17_STREAM_BYTES];
-	CHECK(!m17_voice_tx_take(rest), "nothing left over");
+	CHECK(!take(rest), "nothing left over");
 	m17_voice_stats(&st);
 	CHECK(st.tx_encoded == blocks && st.tx_frames == blocks && st.tx_dropped == 0, "tx stats %u %u %u", st.tx_encoded,
 	      st.tx_frames, st.tx_dropped);
@@ -174,7 +183,7 @@ static void testSpeech(void)
 	CHECK(!m17_voice_block(NULL, spk), "ended: not playing");
 	CHECK(silent(spk), "ended: silence");
 	m17_voice_rx(pl[0], true);
-	CHECK(!m17_voice_tx_take(rest), "ended: nothing taken");
+	CHECK(!take(rest), "ended: nothing taken");
 	free(pl);
 	free(pcm);
 }
@@ -265,13 +274,90 @@ static void testQueue(void)
 	m17_voice_stats(&st);
 	CHECK(st.tx_dropped - st0.tx_dropped == 3, "tx drops 3: %u", st.tx_dropped - st0.tx_dropped);
 	for (int i = 0; i < M17_VOICE_TX_QUEUE / 2; i++)
-		CHECK(m17_voice_tx_take(p), "take %d", i);
-	CHECK(!m17_voice_tx_take(p), "empty");
+		CHECK(take(p), "take %d", i);
+	CHECK(!take(p), "empty");
 	m17_voice_block(NULL, spk);
-	CHECK(!m17_voice_tx_take(p), "one frame: not yet");
+	CHECK(m17_voice_tx_next(p), "one frame");
+	CHECK(!m17_voice_tx_next(p), "then none");
+
+	// A new transmission: what the last one left is not sent
 	m17_voice_block(NULL, spk);
-	CHECK(m17_voice_tx_take(p), "two frames: a stream frame");
+	m17_voice_block(NULL, spk);
+	m17_voice_tx(false);
+	m17_voice_tx(true);
+	CHECK(!m17_voice_tx_next(p), "the frames left from before dropped");
+	m17_voice_block(NULL, spk);
+	CHECK(m17_voice_tx_next(p), "the new transmission's frame");
 	m17_voice_end();
+}
+
+// The silence frame the engine fills with is what the encoder settles to on digital silence, and decodes near silent
+static void testSilence(void)
+{
+	int16_t z[M17_VOICE_SAMPLES] = { 0 }, o[M17_VOICE_SAMPLES];
+	uint8_t bits[M17_VOICE_BYTES];
+	int peak = 0;
+
+	c2fxp_encoder_init(&ref_enc);
+	for (int i = 0; i < 6; i++)
+		c2fxp_encode(&ref_enc, bits, z);
+	CHECK(!memcmp(bits, m17_voice_silence, sizeof bits), "m17_voice_silence is the encoder's silence");
+	c2fxp_decoder_init(&ref_dec);
+	for (int i = 0; i < 10; i++) {
+		c2fxp_decode(&ref_dec, o, m17_voice_silence);
+		for (int k = 0; k < M17_VOICE_SAMPLES; k++)
+			if (abs(o[k]) > peak)
+				peak = abs(o[k]);
+	}
+	CHECK(peak < 100, "it decodes near silent: peak %d", peak);
+}
+
+// The mic leveling: a target lifts quiet speech; the manual gain scales it; 0 with unity is the mic as it comes
+static double tx_rms(const int16_t *pcm, size_t blocks, uint16_t target, uint16_t manual_q8, uint32_t *hash)
+{
+	int16_t spk[M17_VOICE_SAMPLES], o[M17_VOICE_SAMPLES];
+	uint8_t bits[M17_VOICE_BYTES];
+	double sum = 0;
+	size_t n = 0;
+
+	m17_voice_set_tx_level(target, manual_q8);
+	m17_voice_begin(&vmem);
+	m17_voice_tx(true);
+	c2fxp_decoder_init(&ref_dec);
+	*hash = FNV0;
+	for (size_t b = 0; b < blocks; b++) {
+		m17_voice_block(&pcm[b * M17_VOICE_SAMPLES], spk);
+		while (m17_voice_tx_next(bits)) {
+			*hash = fnv(*hash, bits, sizeof bits);
+			c2fxp_decode(&ref_dec, o, bits);
+			for (int k = 0; b >= blocks / 2 && k < M17_VOICE_SAMPLES; k++, n++)
+				sum += (double)o[k] * o[k];
+		}
+	}
+	m17_voice_end();
+	m17_voice_set_tx_level(0, 256);
+	return n ? sqrt(sum / (double)n) : 0;
+}
+
+static void testLevel(void)
+{
+	size_t blocks;
+	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
+	uint32_t h_raw, h_quiet, h_lev, h_man;
+
+	if (!pcm)
+		return;
+	double raw = tx_rms(pcm, blocks, 0, 256, &h_raw);
+	CHECK(h_raw == SPEECH_BITS_HASH, "target 0, unity: the mic as it comes (%08x)", h_raw);
+	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++)
+		pcm[i] = (int16_t)(pcm[i] / 8);		// 18 dB down
+	double quiet = tx_rms(pcm, blocks, 0, 256, &h_quiet);
+	double lev = tx_rms(pcm, blocks, 2603, 256, &h_lev);	// -22 dBFS
+	double man = tx_rms(pcm, blocks, 0, 512, &h_man);	// +6 dB
+	printf("level: raw %.0f, 18 dB down %.0f, leveled to -22 dBFS %.0f, +6 dB manual %.0f\n", raw, quiet, lev, man);
+	CHECK(lev > quiet * 2.5, "a target lifts quiet speech: %.0f from %.0f", lev, quiet);
+	CHECK(man > quiet * 1.5 && man < quiet * 2.6, "the manual gain scales it: %.0f from %.0f", man, quiet);
+	free(pcm);
 }
 
 int main(void)
@@ -279,6 +365,8 @@ int main(void)
 	testBench();
 	testSpeech();
 	testQueue();
+	testSilence();
+	testLevel();
 	printf("m17VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

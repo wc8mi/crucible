@@ -11120,9 +11120,9 @@ static void test_ysf_dual(void)
 #endif	// CONFIG_YSF
 
 #if CONFIG_M17
-// ---- M17 in the radio core (docs/spec/m17.md 6): the far radio is a symbol source on the other fake provider, a
-// whole transmission built ahead (preamble, LSF, stream frames, EoT) and queued a chunk at a time. Receive only: PTT
-// is refused before the transmitter keys ----
+// ---- M17 in the radio core (docs/spec/m17.md 6-7): the far radio is a symbol source on the other fake provider, a
+// whole transmission built ahead (preamble, LSF, stream frames, EoT) and queued a chunk at a time. Transmit: a far M17
+// engine on the other provider hears what PTT sends ----
 #include "m17/m17.h"
 #include "m17/m17_call.h"
 #include "m17/m17_engine.h"
@@ -11195,6 +11195,14 @@ static void mfar_step(void)
 }
 
 static bool mfar_done(void) { return mfar_at == mfar_n && !fair[1].on; }
+
+// The far receiver for transmit
+static m17_engine_t mrx;
+static struct { uint16_t starts, ends; uint32_t frames; m17_call_t call; } mrx_got;
+static void mrx_start(const m17_call_t *c, void *ctx) { (void)ctx; mrx_got.starts++; mrx_got.call = *c; }
+static void mrx_end(void *ctx) { (void)ctx; mrx_got.ends++; }
+static void mrx_voice(const uint8_t p[M17_STREAM_BYTES], bool first, void *ctx) { (void)p; (void)first; (void)ctx; mrx_got.frames++; }
+static const m17_engine_hooks_t mrx_hooks = { mrx_start, NULL, mrx_voice, mrx_end, NULL };
 
 // The codec side (core/m17/m17_codeplug.c, tested in m17CodeplugTest): a stored channel's block, the callsign
 static m17_chan_t stored_m17[NCH + 1];
@@ -11292,13 +11300,34 @@ static void test_m17(void)
 	radio_m17_stats(&s1);
 	CHECK(s1.c2_frames == s0.c2_frames && sm.view.m17.deny == M17_DENY_ENC);
 
-	// PTT: refused before anything keys (ADR 006 step 4 brings transmit)
+	// PTT: our callsign, the channel's CAN, to everyone (no destination), heard by a far M17 receiver; the voice is
+	// the encoder's, two Codec 2 frames a stream frame, and the transmitter goes off after EoT
+	m17_engine_cfg_t fc = { .can = 5 };
+	char sb[16];
+	memset(&mrx_got, 0, sizeof mrx_got);
+	CHECK(m17_engine_begin(&mrx, &fake_air1, &fc, &mrx_hooks, NULL));
+	radio_m17_stats(&s0);
 	keyed0 = hw.tx_calls;
+	uint32_t sent0 = fair[0].sent, under0 = fair[0].underruns;
 	req(RREQ_PTT, 1);
 	run(100);
-	CHECK(hw.tx_calls == keyed0 && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX);
+	CHECK(hw.tx_calls == keyed0 + 1 && hw.keyed && sm.view.state == RS_TX && sm.view.tx_deny == TXDENY_NONE);
+	CHECK(aud.started);	// the encoder runs from the start
+	run(2000);
 	req(RREQ_PTT, 0);
-	run(50);
+	run(600);
+	CHECK(!hw.keyed && sm.view.state == RS_IDLE && fair[0].keyed_violations == 0);
+	CHECK(fair[0].underruns == under0 && fair[0].sent > sent0 && (fair[0].sent - sent0) % M17_FRAME_SYMS == 0);
+	CHECK(mrx_got.starts == 1 && mrx_got.ends == 1 && !mrx_got.call.late && mrx_got.call.can == 5);
+	m17_addr_decode(mrx_got.call.src, sb);
+	CHECK(strcmp(sb, "N0CALL") == 0);
+	CHECK(mrx_got.call.dst == M17_ADDR_BROADCAST);
+	CHECK(mrx_got.frames >= 50 && mrx_got.frames <= 60);	// 2.1 s keyed, a stream frame every 40 ms
+	radio_m17_stats(&s1);
+	CHECK(s1.air.tx_calls == s0.air.tx_calls + 1 && s1.tx_encoded >= s0.tx_encoded + 100);
+	m17_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "m17.tx=0\n") != NULL && strstr(buf, "m17.tx_underruns=0\n") != NULL);
+	m17_engine_end(&mrx);
 
 	// The VFO's settings (the debug link, Talk to) don't change a stored channel's; they hold on the VFO
 	set = (radio_m17_settings_t){ .can = 7, .hear_any = true, .dest = "w1aw " };
@@ -11323,6 +11352,13 @@ static void test_m17(void)
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(radio_m17_running() && (sm.view.m17.flags & RADIO_M17_NO_CALL));
+	// ... and PTT is refused: nothing to send as
+	keyed0 = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_ID);
+	req(RREQ_PTT, 0);
+	run(50);
 	strcpy(m17_call_stub, "N0CALL");
 
 	// The debug link (ops 31 and 46): the VFO in M17 on its settings; a call on their CAN plays

@@ -76,6 +76,9 @@ void *radio_m17_engine_mem(size_t *len);
 void radio_m17_init(const hal_audio_t *audio);
 // Beeps mixed into the stream while it runs (beep_mix): true when it added sound to the block. Audio task
 void radio_m17_set_mixer(bool (*mix)(int16_t *spk));
+// The mic leveling for M17 transmit (m17_voice_set_tx_level): an RMS target, or 0 for the manual gain (Q8) with only
+// the peak limit. Any task; a transmission takes it when it starts
+void radio_m17_set_tx_level(uint16_t rms, uint16_t manual_q8);
 // What the board's provider gives M17 (AIR_FIT_*; any task), and whether that is anything
 uint32_t radio_m17_fit(void);
 bool radio_m17_fits(void);

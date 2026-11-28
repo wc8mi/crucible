@@ -85,6 +85,11 @@ int m17_lich_get(const uint8_t *hard, const int8_t *soft, uint8_t lich[M17_LICH_
 int m17_stream_get(const uint8_t *hard, const int8_t *soft, m17_fec_work_t *w, uint16_t *fn,
 		   uint8_t payload[M17_STREAM_BYTES]);
 
+// The preamble before an LSF (spec, Physical Layer: Preamble): +3, -3 alternating for a whole frame (40 ms)
+void m17_preamble_put(uint8_t frame[M17_FRAME_BYTES]);
+// The end of transmission: M17_EOT over and over for a whole frame
+void m17_eot_put(uint8_t frame[M17_FRAME_BYTES]);
+
 // ── The LSF in LICH chunks ──
 // Chunk n (0..5) of the LSF with its counter
 void m17_lich_make(const uint8_t lsf[M17_LSF_BYTES], uint8_t n, uint8_t lich[M17_LICH_BYTES]);

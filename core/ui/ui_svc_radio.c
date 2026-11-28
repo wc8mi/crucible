@@ -41,6 +41,9 @@
 #include "radio/radio_p25.h"
 #include "p25/p25Voice.h"
 #endif
+#if CONFIG_M17
+#include "radio/radio_m17.h"
+#endif
 
 
 uint32_t ui_svc_feat_voice(void)
@@ -534,6 +537,18 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s)
 	return 10;
 }
 
+// M17 transmit's leveling. No M17 row yet (ADR 006 8, step 3): the Digital AGC switch On levels to the radio's default
+// target, as the AMBE modes; Off sends the mic with its gain and only the peak limit
+static void m17_tx_level_apply(void)
+{
+#if CONFIG_M17
+	bool manual = ui_svc_setting_get(UI_SET_AGC_TX_AUTO) == 0;
+
+	radio_m17_set_tx_level(manual ? 0 : tx_level_choice_rms(dagc_tx(DAGC_TX_YSF, false, 0, board.tx_level_default_db)),
+			       radio_mic_pcm_q8());
+#endif
+}
+
 static void apply_mic_gain(int32_t step, bool agc)
 {
 	if (step < 0)
@@ -541,6 +556,7 @@ static void apply_mic_gain(int32_t step, bool agc)
 	if (step > (int32_t)MIC_GAIN_STEPS)
 		step = MIC_GAIN_STEPS;
 	radio_set_mic_gain_with_agc((uint8_t)step, agc);
+	m17_tx_level_apply();
 }
 
 // Digital AGC (radio/digital_agc.h): each transmit profile's target in force, after the switch or a TX level row
@@ -565,6 +581,7 @@ static void agc_apply_tx(void)
 	uint8_t p25 = (uint8_t)ui_svc_setting_get(UI_SET_TX_LEVEL_P25);
 	p25VoiceSetTxTarget(tx_level_choice_rms(dagc_tx(DAGC_TX_P25, manual, p25, db)));
 #endif
+	m17_tx_level_apply();
 	(void)manual;
 	(void)db;
 }

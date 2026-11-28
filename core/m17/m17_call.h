@@ -96,6 +96,44 @@ void m17_call_rx_init(m17_call_rx_t *c, const m17_call_sink_t *sink, void *ctx);
 // Drop the call in hand (a retune): its end goes to the sink
 void m17_call_rx_reset(m17_call_rx_t *c);
 
+// ── Transmit (docs/spec/m17.md 7): a voice stream's frames, built one at a time and released as they fill, the
+// shape of ysf.h's and nxdn.h's: preamble, LSF, stream frames (each two Codec 2 3200 frames), EoT. ready: symbols from
+// `first` that can go now; sent: n of them went ──
+#define M17_VOICE_FRAME_BYTES	(M17_STREAM_BYTES / 2)	// a Codec 2 3200 frame (20 ms)
+
+// What a transmission says
+typedef struct {
+	uint64_t src, dst;		// addresses (m17_addr_*): our callsign, whom it calls (M17_ADDR_BROADCAST for all)
+	uint8_t can;			// 0-15
+} m17_tx_id_t;
+
+typedef struct {
+	uint8_t state;
+	bool ending;			// the operator let go: the next stream frame built is the last
+	bool last;			// the stream frame in hand carries FN's end bit
+	uint8_t nvoice;			// Codec 2 frames in the stream frame in hand
+	uint8_t lich_n;			// its LICH counter, 0-5
+	uint16_t fn;			// its FN, end bit off
+	uint16_t nsyms, ready, sent;
+	uint32_t frames;		// stream frames built
+	uint8_t lsf[M17_LSF_BYTES];
+	uint8_t payload[M17_STREAM_BYTES];
+	uint8_t frame[M17_FRAME_BYTES];
+} m17_call_tx_t;
+
+// The LSF a transmission sends: DST, SRC, TYPE (a stream, voice only, no encryption, the CAN), META empty, CRC
+void m17_lsf_voice(const m17_tx_id_t *id, uint8_t lsf[M17_LSF_BYTES]);
+void m17_call_tx_begin(m17_call_tx_t *t, const m17_tx_id_t *id);
+uint16_t m17_call_tx_ready(const m17_call_tx_t *t, uint16_t *first);
+const uint8_t *m17_call_tx_syms(const m17_call_tx_t *t);
+void m17_call_tx_sent(m17_call_tx_t *t, uint16_t n);
+// The next Codec 2 frame (M17_VOICE_FRAME_BYTES); false when the transmission takes none now
+bool m17_call_tx_voice(m17_call_tx_t *t, const uint8_t *v);
+// The operator let go: the stream frame in hand is filled with silence and sent as the last (FN's end bit), even one
+// without voice yet, so every stream ends with that bit; then EoT
+void m17_call_tx_end(m17_call_tx_t *t, const uint8_t *silence);
+bool m17_call_tx_done(const m17_call_tx_t *t);
+
 // The META text from a META field (M17_META_TEXT): block k of up to four, by the control byte. Returns false when the
 // control byte names no block
 bool m17_meta_text_add(m17_call_t *c, const uint8_t meta[M17_META_BYTES]);
