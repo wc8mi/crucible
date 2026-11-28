@@ -14,6 +14,7 @@
 #include "config.h"
 #include "product.h"	// the wordmark and the mark (Crucible)
 #include "audio/rx_agc.h"
+#include "radio/digital_agc.h"	// the RX AGC choice in force (Digital AGC)
 #include "ui_signal.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_DMR_TRUNK
@@ -2219,6 +2220,14 @@ static bool rx_audio_levels(void)
 	return ui_svc_setting_get(UI_SET_RX_AUDIO_LEVELS) != 0;
 }
 
+// The mode's RX AGC choice in force, 0 = Off: with Digital AGC RX On it is the radio's default, not the stored row
+static uint8_t rx_agc_in_force(rx_agc_mode_t mode)
+{
+	int32_t stored = ui_svc_setting_get(ui_set_rx_agc(mode));
+	return dagc_rx(ui_svc_setting_get(UI_SET_AGC_RX_AUTO) == 0, (uint8_t)(stored < 0 ? 0 : stored),
+		       board.rx_agc_default_db);
+}
+
 static void rx_audio_text(rx_agc_mode_t mode, char *buf, size_t len)
 {
 	rx_agc_view_t a;
@@ -2226,7 +2235,7 @@ static void rx_audio_text(rx_agc_mode_t mode, char *buf, size_t len)
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	sb_str(&b, TR(AGC_LABEL_PREFIX, "AGC "));
-	if (ui_svc_setting_get(ui_set_rx_agc(mode)) == 0) {
+	if (rx_agc_in_force(mode) == 0) {
 		sb_str(&b, TR(VALUE_OFF, "Off"));
 		return;
 	}
@@ -2250,7 +2259,7 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 	case RADIO_MODE_M17: agc = RX_AGC_M17; break;
 	default: if (len) out[0] = 0; return false;
 	}
-	if (!rx_audio_levels() || ui_svc_setting_get(ui_set_rx_agc(agc)) == 0) {
+	if (!rx_audio_levels() || rx_agc_in_force(agc) == 0) {
 		if (len) out[0] = 0;
 		return false;
 	}

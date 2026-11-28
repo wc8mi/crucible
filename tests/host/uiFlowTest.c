@@ -3163,6 +3163,26 @@ static void audio_annotation_checks(void)
 		printf("FAIL audio annotation: target Off must be omitted\n");
 		fails++;
 	}
+	// Digital AGC RX On: the radio's default is in force though the stored row is Off, so the levels show
+	ui_svc_setting_set(UI_SET_AGC_RX_AUTO, 1);
+	if (!ui_svc_rx_audio_text(RADIO_MODE_P25, out, sizeof out) || strcmp(out, "AGC -20 > -33 dBFS") != 0) {
+		printf("FAIL audio annotation: Digital AGC On with the row Off must show the levels, got '%s'\n", out);
+		fails++;
+	}
+#if CONFIG_M17
+	// The same for M17, the mode the bug was seen in (its row is Off until set)
+	if (!sim_run("agc:4,2,3277", err, sizeof err)) {
+		printf("FAIL audio annotation: M17 agc run: %s\n", err);
+		fails++;
+	}
+	ui_svc_setting_set(UI_SET_RX_AGC_M17, 0);
+	ui_svc_setting_set(UI_SET_AGC_RX_AUTO, 1);
+	if (!ui_svc_rx_audio_text(RADIO_MODE_M17, out, sizeof out) || strcmp(out, "AGC -20 > -33 dBFS") != 0) {
+		printf("FAIL audio annotation: M17 with Digital AGC On must show the levels, got '%s'\n", out);
+		fails++;
+	}
+#endif
+	ui_svc_setting_set(UI_SET_AGC_RX_AUTO, 0);
 #if CONFIG_YSF
 	// YSF has its own target, not NXDN's or P25's
 	if (ui_svc_rx_audio_text(RADIO_MODE_YSF, out, sizeof out)) {
