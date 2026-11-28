@@ -1891,7 +1891,10 @@ across the family.
    task stack), the slot engine, the radio state machine and the big CPU-only buffers there; `.ccmbss`
    (`RFOUNDRY_CPU_RAM`) is zeroed and `.ccmdata` (`RFOUNDRY_CPU_DATA`) copied from flash before `main` by a
    `.preinit_array` entry in `platform/stm32f4/ccm.c`, `.ccmram` (`RFOUNDRY_CPU_RAM_NOINIT`) is not. The heap is the rest of
-   the CCM. DMA buffers stay static in main SRAM, and each stream's set-up checks that (`DMA_RAM_OK`).
+   the CCM, then a second region: the main SRAM between `.bss` and the main stack's 4 KB at the top (`common.ld`
+   `_sramheap`; about 29 KB with M17 on). The link fails below 32 KB of heap in all (`_Min_Rtos_Heap`): a CCM-only heap
+   (28.5 KB) ran out as M17 started. A task stack may be in either region, so DMA buffers stay static in main SRAM, and
+   each stream's set-up checks that (`DMA_RAM_OK`).
 5. The codec must be at exactly 0x0807537C; the code budget is the space below it. Keep large constant tables above the
    codec end if the code grows.
 6. PA13 is SWDIO; driving it as mic power breaks SWD (use connect-under-reset).

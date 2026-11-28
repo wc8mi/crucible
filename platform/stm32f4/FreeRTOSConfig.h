@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // FreeRTOS for the STM32F4 radios (docs/spec/hardware-dm1701.md 3.1, hardware-md380.md 3: kernel at the lowest
 // priority, max syscall 4)
 #ifndef FREERTOS_CONFIG_H
@@ -23,7 +24,7 @@ extern uint32_t SystemCoreClock;
 #else
 #define configMINIMAL_STACK_SIZE		128
 #endif
-// No configTOTAL_HEAP_SIZE: the heap (heap_5) is the rest of the CCM, from the linker (ccm.c, common.ld)
+// No configTOTAL_HEAP_SIZE: the heap (heap_5) is the rest of the CCM and of main RAM, from the linker (ccm.c, common.ld)
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
