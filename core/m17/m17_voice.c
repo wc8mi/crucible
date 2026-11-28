@@ -49,23 +49,20 @@ static uint16_t tx_target, tx_manual_q8 = 256;
 static uint32_t (*clock_us)(void);
 #if CONFIG_M17_TX_CAPTURE
 static m17_capture_t cap;
-static uint32_t cap_frame;	// the transmission's frames so far
+static uint32_t cap_frame, cap_sent;
+static uint8_t cap_sent_gen;	// the transmission's frames so far: encoded; handed to the engine
 
 const m17_capture_t *m17_voice_capture(void)
 {
 	return &cap;
 }
 
-static void capture(const int16_t *mic, const int16_t *pcm, const uint8_t *bits)
+static void capture(const int16_t *pcm, const uint8_t *bits)
 {
 	uint32_t f = cap_frame++;
 	if (f < M17_CAPTURE_SKIP || cap.frames >= M17_CAPTURE_FRAMES)
 		return;
 	uint32_t i = cap.frames;
-	if (mic)
-		memcpy(cap.mic[i], mic, sizeof cap.mic[i]);
-	else
-		memset(cap.mic[i], 0, sizeof cap.mic[i]);
 	memcpy(cap.pcm[i], pcm, sizeof cap.pcm[i]);
 	memcpy(cap.bits[i], bits, sizeof cap.bits[i]);
 	if (i == 0)
@@ -257,6 +254,19 @@ bool m17_voice_tx_next(uint8_t v[M17_VOICE_BYTES])
 		return false;
 	memcpy(v, m->tq[out & (M17_VOICE_TX_QUEUE - 1)], M17_VOICE_BYTES);
 	STORE(tq_out, out + 1u);
+#if CONFIG_M17_TX_CAPTURE
+	// The engine's side of the probe: frame n of the transmission is the encoder's frame n (both start at the mark)
+	if (tx_seen != cap_sent_gen) {
+		cap_sent_gen = tx_seen;
+		cap_sent = 0;
+		STORE(cap.sent, 0u);
+	}
+	uint32_t f = cap_sent++;
+	if (f >= M17_CAPTURE_SKIP && f - M17_CAPTURE_SKIP < M17_CAPTURE_FRAMES) {
+		memcpy(cap.out[f - M17_CAPTURE_SKIP], v, M17_VOICE_BYTES);
+		STORE(cap.sent, f - M17_CAPTURE_SKIP + 1u);
+	}
+#endif
 	stats.tx_frames++;
 	return true;
 }
@@ -322,7 +332,7 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 	c2fxp_encode(&m->c.enc, bits, mic ? pcm : silence);
 	stats.tx_encoded++;
 #if CONFIG_M17_TX_CAPTURE
-	capture(mic, mic ? pcm : silence, bits);
+	capture(mic ? pcm : silence, bits);
 #endif
 	uint32_t in = tq_in;
 	if (in - LOAD(tq_out) >= M17_VOICE_TX_QUEUE) {

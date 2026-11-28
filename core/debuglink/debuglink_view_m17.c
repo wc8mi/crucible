@@ -79,9 +79,9 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_M17_TX_CAPTURE
 	// The bench probe (m17_voice.h): where to dump it from and how much
 	const m17_capture_t *cp = m17_voice_capture();
-	dl_text(t, "m17.cap_addr=0x%08X\nm17.cap_bytes=%u\nm17.cap_frames=%u\nm17.cap_tx=%u\n",
+	dl_text(t, "m17.cap_addr=0x%08X\nm17.cap_bytes=%u\nm17.cap_frames=%u\nm17.cap_sent=%u\nm17.cap_tx=%u\n",
 		(unsigned)(uintptr_t)cp, (unsigned)sizeof *cp, (unsigned)__atomic_load_n(&cp->frames, __ATOMIC_ACQUIRE),
-		(unsigned)cp->tx);
+		(unsigned)__atomic_load_n(&cp->sent, __ATOMIC_ACQUIRE), (unsigned)cp->tx);
 #endif
 	debuglink_view_m17_bench(t);
 #else
