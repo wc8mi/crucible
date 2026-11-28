@@ -5550,6 +5550,11 @@ msgid "AES recovery required"
 msgstr "请恢复 AES"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_ENCRYPTED"
+msgid "Encrypted: receive only"
+msgstr "加密：仅接收"
+
+#: core/ui/ui_screens.c
 msgctxt "WHY_MODE_NOT_IN_BUILD"
 msgid "Mode: not in this build"
 msgstr "模式：本版本无"

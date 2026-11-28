@@ -1582,6 +1582,7 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 #if CONFIG_DMR_AES
 	case TXDENY_AES_MIGRATION: sb_str(&b, TR(WHY_AES_MIGRATION, "AES recovery required")); break;
 #endif
+	case TXDENY_ENCRYPTED: sb_str(&b, TR(DENY_WHY_ENCRYPTED, "Encrypted: receive only")); break;
 	case TXDENY_MODE: sb_str(&b, TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build")); break;
 	case TXDENY_NO_CODEC: sb_str(&b, TR(WHY_NO_CODEC, "No codec: voice off")); break;
 	case TXDENY_NO_DMR: sb_str(&b, TR(DENY_WHY_MODEM_NOT_RUNNING, "DMR modem not running")); break;

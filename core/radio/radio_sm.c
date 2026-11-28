@@ -52,6 +52,7 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
+#include "p25/p25_codeplug.h"	// an encrypted channel's transmit refused (p25-codeplug.md 2.4)
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
 #include "radio/mic_gain.h"
@@ -1722,6 +1723,13 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		uint8_t deny = radio_aes_tx_deny(ch);
 		if (deny != TXDENY_NONE)
 			return deny;
+	}
+#endif
+#if CONFIG_P25
+	// Its owner set encryption (another editor writes it): never sent in clear. Read at each check, so no stale state
+	// lets it through
+	if (!sm->view.vfo && p25_conv_encrypted(sm->view.channel_number, ch)) {
+		return TXDENY_ENCRYPTED;
 	}
 #endif
 	if (trunk) {

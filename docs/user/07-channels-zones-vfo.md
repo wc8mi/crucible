@@ -348,6 +348,8 @@ silent.
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
+- A P25 channel another editor marked as encrypted receives normally, but PTT is refused with "Encrypted: receive
+  only". This firmware has no P25 encryption and never sends such a channel in clear.
 
 ### P25 trunked channels
 
