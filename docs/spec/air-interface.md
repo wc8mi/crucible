@@ -145,13 +145,40 @@ down to a hundredth of it).
 | Resampling | a polyphase interpolator (12 phases, 8 taps) to five samples per symbol |
 | Receive filter | an integrate and dump over one symbol for C4FM and square pulses, a shorter one otherwise |
 | Sync fit | the newest symbol-spaced samples are fitted to each pattern (level and offset, least squares). Where the error passes through a minimum under the limit, that sample is a symbol center; a parabola through the neighbors places it between samples |
-| Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there but one. Two missing steps put a fit over the limit whatever the rest does, so the gate changes no output; it removes the fit from all but a few percent of the samples of noise or data |
+| Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there, or all but one for a pattern with at least four such steps (`GATE_MISS_MIN`). Two missing steps put a fit over the limit whatever the rest does. Only the patterns whose gate passed are fitted, plus the one a candidate sync is tracking. It removes the fit from all but a few percent of the samples of noise or data |
 | Output | symbols leave from the far end of a delay line 26 symbols long, sampled on the latest sync's timing and scaled by its level and offset, so a sync is sampled on the timing it gave |
 | Level | a tap of known scale starts at the profile's deviation. A tap of unknown scale follows the input's average magnitude until the first sync gives the level. The averages start fast and slow down; when a 16-sample average of the magnitude is off the slow one by half or double (a signal after an unmodulated carrier, which leaves the discriminator quiet), both start fast again |
 
 Between syncs the timing, level and offset hold. Two crystal clocks do not move a fifth of a symbol in a second, so
 a mode whose syncs recur gets every frame on fresh timing. Chunks say `AIR_CHUNK_FREE_RUN` when no sync was seen
 within the profile's spacing, and `AIR_CHUNK_GAP` after a hole in the samples (the modem starts over).
+
+A sync with `AIR_SYNC_NO_TIMING` is not a timing pattern: the framer still finds it in the symbols, but the soft
+modem never fits it. A short pattern with few large steps (M17's 8-symbol syncs have two or three) passes a gate that
+forgives a missed step on half or more of the samples of noise, and fitting it there costs more than the rest of the
+receive. The mode then takes its timing from its other syncs.
+
+A sync with `AIR_SYNC_PERIODIC` opens every frame, exactly the profile's spacing (`sync_any_syms`, else
+`sync_every_syms`) after the one before. When the soft modem finds one, its search rests until two symbols before the
+next is due, then looks again. A sync missed there (a fade, the end of the transmission) leaves the search running
+on every sample until the next one is found. Only a mode with fixed-length frames sets it: a mode with units of several
+lengths (P25) does not.
+
+Receive cost, measured on the host (seconds of work per 1000 s of idle noise input; one platform's core does about
+the same per clock):
+
+| Profile | Before the per-pattern gate | Now |
+|---|---|---|
+| YSF | 0.18 | 0.18 |
+| P25 | 0.24 | 0.24 |
+| M17 | 1.59 | 0.37 |
+
+M17 while a call is received (the same host bench, a 1.2 s transmission between noise, repeated): the soft modem from
+0.30 to 0.16 with `AIR_SYNC_PERIODIC`, and with the framer and the call layer from 0.43 to 0.29. Idle noise is
+unchanged (0.31 and 0.44); the interpolator and filter alone cost 0.115.
+
+The debug link's `air` view gives the share on a radio: `airp.rx_work_us` over `airp.rx_span_us`
+(`rfoundry_debug.py` prints it as `air.rx_load_pct`).
 
 Cost: 3.3 KB of code and about 370 bytes of state, which the provider places. No transmit half is written: a
 provider with a tap for receive only sends through its chip.

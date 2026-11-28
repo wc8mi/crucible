@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The HR_C6000's physical layer mode as an air interface provider (see hrc6000_air.h; docs/spec/modem-hrc6000.md 10)
 #include <stddef.h>
 #include <string.h>
@@ -816,12 +817,14 @@ static void sm_out(const air_chunk_t *c, void *ctx)
 }
 
 // Copy samples the interrupt put in the ring, through the soft modem a half at a time (each has its own time stamp
-// and gap flag)
+// and gap flag). Only the halves there on entry: a half that lands while these run waits for the next poll, so a task
+// that can't keep up still returns to its loop (the interrupt counts the overrun) instead of never leaving here
 static void rx_samples(hrc6000_air_t *a)
 {
+	uint32_t h = a->rhead;
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
 	for (;;) {
-		uint32_t h = a->rhead, t = a->rtail;
-		__atomic_thread_fence(__ATOMIC_ACQUIRE);
+		uint32_t t = a->rtail;
 		if (t == h || !a->open) {
 			return;
 		}

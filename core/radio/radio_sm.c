@@ -171,6 +171,14 @@ enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
 #define BENCH_HELD(sm)		false
 #endif
 
+// radio_core_safe_start: for the power-up's radio_sm_init only (a detour's return restores the VFO as saved)
+static bool safe_start;
+
+void radio_core_safe_start(bool on)
+{
+	safe_start = on;
+}
+
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
 // Used ahead of their definitions by the emergency and trunking code
@@ -262,6 +270,9 @@ static inline bool voice_streaming(void)
 #endif
 #if CONFIG_P25 && CONFIG_IMBE
 	on = on || p25VoiceStreaming();
+#endif
+#if CONFIG_M17
+	on = on || radio_m17_streaming();	// its own stream, mixing beeps in (radio_m17_set_mixer)
 #endif
 	return on;
 }
@@ -8102,6 +8113,9 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN :
 		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF :
 		v.mode == RADIO_MODE_M17 && m17_ok() ? RADIO_MODE_M17 : VFO_MODE_DEFAULT;
+	if (safe_start && air_mode(sm->vfo_ch.mode)) {
+		sm->vfo_ch.mode = VFO_MODE_DEFAULT;	// after a crash: not a mode that may have caused it
+	}
 	if (sm->vfo_ch.mode != v.mode) {
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
 	}
@@ -9020,7 +9034,10 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->hs_power = sm->view.hs_power = default_power();
 	sm->hs_rf_level = RADIO_HS_RF_OWN;
 #endif
-	if (!sm->have_channels || (st.vfo && VFO_AVAILABLE)) {
+	sm->view.safe_start = safe_start;
+	// After a crash, a channel of an air mode gives way to the VFO (FM, restore_vfo): the user goes back to it
+	bool air_ch = safe_start && sm->have_channels && air_mode(sm->view.ch.mode);
+	if (!sm->have_channels || (st.vfo && VFO_AVAILABLE) || (air_ch && VFO_AVAILABLE)) {
 		if (VFO_AVAILABLE) {
 			enter_vfo(sm, now_ms);
 		} else {
@@ -9030,6 +9047,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 		tune(sm, now_ms);
 	}
 	sm->rssi_published = sm->view.rssi_dbm;
+	safe_start = false;
 #if CONFIG_APRS
 	aprs_init(now_ms);
 #endif

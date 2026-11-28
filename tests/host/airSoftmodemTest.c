@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The soft modem's receiver (core/air/air_softmodem.c) on a modeled channel: symbols through the mode's transmit
 // pulse to a deviation waveform, a band-limited tap sampled at its own rate and phase, with a scale error, an
 // offset and noise. It checks the symbols and soft values that come out, the times on them, that a whole P25 call
@@ -14,6 +15,9 @@
 #include "air/air_syms.h"
 #include "radio/tones.h"
 #include "p25/p25.h"
+#if CONFIG_M17
+#include "m17/m17_call.h"
+#endif
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -1057,6 +1061,118 @@ static void testNotchAfterNoise(void)
 }
 #endif
 
+#if CONFIG_M17
+// ── M17 through the modem: its short patterns are the framer's, not the modem's (AIR_SYNC_NO_TIMING) ──
+static struct { uint32_t calls, voice, ends; bool late; } m17got;
+static void m17_start(const m17_call_t *c, void *ctx) { (void)ctx; m17got.calls++; m17got.late = c->late; }
+static void m17_update(const m17_call_t *c, void *ctx) { (void)c; (void)ctx; }
+static void m17_voice(const uint8_t payload[M17_STREAM_BYTES], uint16_t fn, void *ctx) { (void)payload; (void)fn; (void)ctx; m17got.voice++; }
+static void m17_end(void *ctx) { (void)ctx; m17got.ends++; }
+
+// One transmission of `nvoice` Codec 2 frames, from its preamble to its EoT, as M17's own transmit builds it
+static void m17_tx_air(uint16_t nvoice)
+{
+	static const m17_call_sink_t unused;
+	m17_call_tx_t t;
+	m17_tx_id_t id = { .src = 0x123456789ull, .dst = 0xFFFFFFFFFFFFull, .can = 3 };
+	uint8_t v[M17_VOICE_FRAME_BYTES], silence[M17_VOICE_FRAME_BYTES];
+	uint16_t sent_voice = 0;
+	bool ended = false;
+
+	(void)unused;
+	memset(silence, 0, sizeof(silence));
+	air_n = 0;
+	m17_call_tx_begin(&t, &id);
+	while (!m17_call_tx_done(&t) && air_n < SYMS_MAX) {
+		uint16_t first, n = m17_call_tx_ready(&t, &first);
+
+		if (n) {
+			for (uint16_t i = 0; i < n && air_n < SYMS_MAX; i++)
+				air[air_n++] = air_sym_get(m17_call_tx_syms(&t), (uint16_t)(first + i));
+			m17_call_tx_sent(&t, n);
+		} else if (sent_voice < nvoice) {
+			fill(v, sizeof(v));
+			if (m17_call_tx_voice(&t, v))
+				sent_voice++;
+		} else if (!ended) {
+			m17_call_tx_end(&t, silence);
+			ended = true;
+		} else {
+			break;
+		}
+	}
+}
+
+static void testM17(void)
+{
+	static uint8_t fbuf[M17_FRAME_BYTES];
+	static int8_t fsoft[M17_FRAME_SYMS];
+	static const m17_call_sink_t sink = { m17_start, m17_update, m17_voice, m17_end };
+	static const double sigma[] = { 0, 500 };
+	const air_profile_t *p = &m17_air_mode.profile;
+	air_softmodem_t m;
+	air_framer_t fr;
+	m17_call_rx_t rx;
+	uint32_t whole;
+
+	// Only the 24-symbol LSF start and the stream's sync give the modem timing: each 8-symbol pattern it searched
+	// passed the gate at a quarter to a half of noise's samples and cost more than all of YSF's receive
+	CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL), "M17 open");
+	CHECK(m.valid == 0x3, "M17: the modem searches patterns %x", m.valid);
+	CHECK(!(m.gate_miss & 2), "M17: the stream's gate (three large steps) forgives no miss");
+	CHECK(m.periodic == 0x2, "M17: a stream sync found rests the search until the next (periodic %x)", m.periodic);
+
+	m17_tx_air(50);		// a second of voice (25 stream frames) and the last, of silence
+	whole = air_n;
+	CHECK(whole == 2u * M17_FRAME_SYMS + 26u * M17_FRAME_SYMS + M17_FRAME_SYMS, "M17 transmission: %u symbols", whole);
+	// 0: the whole transmission; 1: its last stream frame (FN's end bit) lost, so EoT, a pattern only the framer looks
+	// for, ends the call; 2: late, the receiver up past the preamble, the LSF and three stream frames; 3: one stream
+	// frame's sync gone (the search, resting until it was due, goes on past it and takes the next); 4: the
+	// transmitter's clock 300 ppm fast (the next sync still where the rest ends)
+	for (uint8_t run = 0; run < 5; run++) {
+		bool late = run == 2;
+		double ppm = run == 4 ? 300 : 0;
+
+		if (run == 1) {
+			memmove(air + 27u * M17_FRAME_SYMS, air + 28u * M17_FRAME_SYMS, M17_FRAME_SYMS * sizeof(air[0]));
+			air_n = whole - M17_FRAME_SYMS;
+		} else if (late) {
+			m17_tx_air(50);
+			memmove(air, air + 5u * M17_FRAME_SYMS, (whole - 5u * M17_FRAME_SYMS) * sizeof(air[0]));
+			air_n = whole - 5u * M17_FRAME_SYMS;
+		} else if (run == 3) {
+			m17_tx_air(50);
+			for (uint16_t k = 0; k < 8; k++)
+				air[(2u + 12u) * M17_FRAME_SYMS + k] = 1;	// one level: no pattern there
+		} else if (run == 4) {
+			m17_tx_air(50);
+		}
+		modulate(p, ppm);
+		for (uint8_t i = 0; i < sizeof(sigma) / sizeof(sigma[0]); i++) {
+			sample_tap(8000, 7 + i, 3600, 2000, 300, sigma[i]);
+			memset(&m17got, 0, sizeof(m17got));
+			m17_call_rx_init(&rx, &sink, NULL);
+			air_framer_init(&fr, &m17_air_mode, &rx, fbuf, fsoft, M17_FRAME_SYMS);
+			CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL), "open");
+			out_reset();
+			out_framer = &fr;
+			feed(&m, 8000, 0, tap_n, 256);
+			out_framer = NULL;
+			printf("  M17 %s, noise %.0f: %u calls, %u stream frames, LSF %u, EoT %u, LICH fails %u\n",
+			       run == 0 ? "whole" : run == 1 ? "end bit lost" : late ? "late" : run == 3 ? "a sync gone" : "300 ppm", sigma[i], m17got.calls, m17got.voice,
+			       rx.stats.lsf_ok, rx.stats.eot, rx.stats.lich_fail);
+			CHECK(m17got.calls == 1 && m17got.late == late, "M17 run %u noise %.0f: %u calls", run, sigma[i], m17got.calls);
+			CHECK(m17got.ends == 1, "M17 run %u noise %.0f: %u ends", run, sigma[i], m17got.ends);
+			CHECK(rx.stats.eot == (run == 1), "M17 run %u noise %.0f: EoT taken %u times", run, sigma[i], rx.stats.eot);
+			if (!late)
+				CHECK(m17got.voice == 26u - (run == 1) && rx.stats.lsf_ok == 1, "M17 run %u noise %.0f: %u stream frames, LSF %u", run, sigma[i], m17got.voice, rx.stats.lsf_ok);
+			else	// the LSF from six frames' LICH chunks first: the frames before it are held
+				CHECK(m17got.voice + rx.stats.held >= 20, "M17 late noise %.0f: %u stream frames, %u held", sigma[i], m17got.voice, rx.stats.held);
+		}
+	}
+}
+#endif
+
 int main(void)
 {
 	testFit();
@@ -1070,6 +1186,9 @@ int main(void)
 #if CONFIG_AIR_RX_ADAPT
 	testAdapt();
 	testNotchAfterNoise();
+#endif
+#if CONFIG_M17
+	testM17();	// last: it moves the noise generator the others' expected values were taken with
 #endif
 	printf("airSoftmodemTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

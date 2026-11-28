@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The crash log (CONFIG_CRASH_LOG, docs/spec/crash-log.md). A fault, a stack overflow, running out of heap, a failed
 // assertion or a hang fills a crash_record_t (hal_crash.h), keeps it where a reset doesn't clear it and restarts the radio. At
 // the next start crash_init() takes it up; the UI shows it and the crash report (CONFIG_CRASH_REPORT) can send it.
@@ -40,6 +41,10 @@ uint8_t crash_reset_cause(uint8_t chip, bool kept, bool soft);
 const char *crash_reset_name(uint8_t cause);
 // From the tick: the uptime, kept for the next start
 void crash_alive(uint32_t now_ms);
+// This start follows the watchdog, or a crash nobody has looked at yet (crash-log.md 1.4): start in what can't have
+// caused it, so a crash at start-up can't repeat at every start. As crash_init found it; a crash the UI marks seen
+// later in this run doesn't change it
+bool crash_safe_start(void);
 
 // --- Capture (firmware only: crash_capture.c) ---
 

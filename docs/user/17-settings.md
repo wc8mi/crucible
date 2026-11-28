@@ -350,6 +350,10 @@ Crash log** shows the record: what happened, how many crashes in a row, how long
 build. Without a record it says "No crash recorded." Switching the radio off may lose the record: look before you
 turn it off.
 
+After a crash, the radio starts in the VFO in FM if it was on P25, NXDN, YSF or M17, so a mode that crashes it can't
+do so again at every power-up. Your channel and the VFO's mode stay saved: select the channel or the mode to go back.
+The next start, once you've seen the crash, is normal.
+
 <img src="../ux/screens/160x120i5/crash_log.png" width="200" alt="Settings > Advanced > Crash log">
 
 | Item | What it does |

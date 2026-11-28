@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air interface (docs/spec/air-interface.md): symbols with time stamps between a provider (a modem chip in its
 // physical layer mode, or the soft modem on a board's sample taps) and the framer (core/air). It knows no mode. A
 // mode describes what it needs as a profile; a provider says how well it fits and then moves symbols in air order.
@@ -22,6 +23,12 @@ typedef enum { AIR_TIMING_CONTINUOUS, AIR_TIMING_TDMA } air_timing_t;
 
 // air_sync_t.flags
 #define AIR_SYNC_START_ONLY	0x01	// on air only at the start of a transmission (a preamble's tail + the first sync)
+// The framer finds it, a soft modem takes no timing from it: a short pattern that adds little to the timing the mode's
+// other patterns give, but costs a soft modem a search at most of its samples (air-interface.md 6)
+#define AIR_SYNC_NO_TIMING	0x02
+// It opens every frame, exactly sync_any_syms (else sync_every_syms) symbols after the one before, while a transmission
+// lasts: a soft modem locked on it searches only where the next is due (air-interface.md 6)
+#define AIR_SYNC_PERIODIC	0x04
 
 // One fixed pattern a mode puts on air. A provider with a correlator of its own takes the first ones it can use (a
 // modem chip: 24 symbols, all outer, not START_ONLY), as many as it holds, so a mode lists its patterns most useful
