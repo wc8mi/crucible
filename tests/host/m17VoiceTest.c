@@ -15,6 +15,7 @@
 #include "m17/m17_bench.h"
 #include "m17/m17_voice.h"
 #include "dsp/tx_level.h"
+#include "dsp/dc_block.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -33,6 +34,8 @@ static uint32_t fnv(uint32_t h, const void *p, size_t n)
 
 // FNV-1a of the Codec 2 bits of tests/data/voice/test_transmission.pcm: a regression of the whole codec on speech
 #define SPEECH_BITS_HASH	0xf7a75934u
+// The same through the transmit path at unity gain: the mic's DC taken out first (dsp/dc_block.h)
+#define SPEECH_DC_BITS_HASH	0xe9fa65ceu
 
 // ── The benchmark, with a clock that ticks once per read ──
 static uint32_t clock_now, pauses;
@@ -141,11 +144,15 @@ static void testSpeech(void)
 	CHECK(st.tx_encoded == blocks && st.tx_frames == blocks && st.tx_dropped == 0, "tx stats %u %u %u", st.tx_encoded,
 	      st.tx_frames, st.tx_dropped);
 
-	// The payloads hold the codec's own bits, in order
+	// The payloads hold the codec's own bits for the mic with its DC taken out, in order
+	dc_block_t dc;
+	dc_block_reset(&dc);
 	c2fxp_encoder_init(&ref_enc);
 	for (size_t b = 0; b < blocks; b++) {
 		uint8_t bits[M17_VOICE_BYTES];
-		c2fxp_encode(&ref_enc, bits, &pcm[b * M17_VOICE_SAMPLES]);
+		int16_t in[M17_VOICE_SAMPLES];
+		dc_block_process(&dc, &pcm[b * M17_VOICE_SAMPLES], in, M17_VOICE_SAMPLES);
+		c2fxp_encode(&ref_enc, bits, in);
 		same &= !memcmp(bits, &pl[b / 2][(b & 1) * M17_VOICE_BYTES], M17_VOICE_BYTES);
 	}
 	CHECK(same, "the stream frames carry the codec's frames in order");
@@ -352,7 +359,7 @@ static void testLevel(void)
 	if (!pcm)
 		return;
 	double raw = tx_rms(pcm, blocks, 0, 256, &h_raw);
-	CHECK(h_raw == SPEECH_BITS_HASH, "target 0, unity: the mic as it comes (%08x)", h_raw);
+	CHECK(h_raw == SPEECH_DC_BITS_HASH, "target 0, unity: the mic as it comes, less its DC (%08x)", h_raw);
 	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++)
 		pcm[i] = (int16_t)(pcm[i] / 8);		// 18 dB down
 	double quiet = tx_rms(pcm, blocks, 0, 256, &h_quiet);
@@ -399,6 +406,58 @@ static void testLevel(void)
 	      m1.clipped, hot_blocks);
 	CHECK(m1.mic_dbfs > m1.enc_dbfs + 6 && m1.enc_dbfs >= -36 && m1.enc_dbfs <= -24, "the TX line's levels: %d > %d",
 	      m1.mic_dbfs, m1.enc_dbfs);
+	free(pcm);
+}
+
+// A mic with a large DC offset (over 1,000 counts on some radios): the transmit path takes it out ahead of the leveler,
+// so the -30 dBFS target levels the voice, not the offset. Without it the offset met the target, the voice went
+// 6-10 dB under it, and Codec 2 warbled
+#if CONFIG_M17_TX_CAPTURE
+static void cap_level(double *mean, double *ac)
+{
+	const m17_capture_t *c = m17_voice_capture();
+	double sum = 0, sq = 0, n = (double)M17_CAPTURE_FRAMES * M17_VOICE_SAMPLES;
+
+	for (unsigned f = 0; f < M17_CAPTURE_FRAMES; f++)
+		for (unsigned i = 0; i < M17_VOICE_SAMPLES; i++) {
+			sum += c->pcm[f][i];
+			sq += (double)c->pcm[f][i] * c->pcm[f][i];
+		}
+	*mean = sum / n;
+	*ac = sqrt(sq / n - *mean * *mean);
+}
+#endif
+
+static void testDcOffset(void)
+{
+	size_t blocks;
+	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
+	uint16_t target = tx_level_choice_rms(1);	// -30 dBFS, DAGC_M17_TX_DB
+	uint32_t h;
+
+	if (!pcm)
+		return;
+	size_t n = blocks * M17_VOICE_SAMPLES;
+	for (size_t i = 0; i < n; i++)
+		pcm[i] = (int16_t)(pcm[i] / 8);		// a quiet voice, as the mic gives it
+	double clean = tx_rms(pcm, blocks, target, 256, &h);
+#if CONFIG_M17_TX_CAPTURE
+	double m0, ac0, m1, ac1;
+	cap_level(&m0, &ac0);
+#endif
+	for (size_t i = 0; i < n; i++)
+		pcm[i] = (int16_t)(pcm[i] + 1100);
+	double offset = tx_rms(pcm, blocks, target, 256, &h);
+	printf("dc offset: decoded voice %.0f clean, %.0f with +1100 DC\n", clean, offset);
+	CHECK(offset > clean * 0.84 && offset < clean * 1.19, "+1100 DC: the voice keeps its level, %.0f against %.0f",
+	      offset, clean);
+#if CONFIG_M17_TX_CAPTURE
+	cap_level(&m1, &ac1);
+	printf("dc offset: encoder input mean %.0f, AC %.0f (clean: mean %.0f, AC %.0f)\n", m1, ac1, m0, ac0);
+	CHECK(fabs(m1) < 50, "+1100 DC: the encoder's input has no DC: mean %.0f", m1);
+	CHECK(ac1 > ac0 * 0.84 && ac1 < ac0 * 1.19, "+1100 DC: the encoder's input is the clean voice's level: %.0f, %.0f",
+	      ac1, ac0);
+#endif
 	free(pcm);
 }
 
@@ -667,6 +726,7 @@ int main(void)
 	testQueue();
 	testSilence();
 	testLevel();
+	testDcOffset();
 	testMicPace();
 #if CONFIG_M17_TX_CAPTURE
 	testCapture();
