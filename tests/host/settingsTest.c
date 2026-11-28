@@ -1012,9 +1012,10 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, nxdn_tx_ran), 431 },
 		{ offsetof(settings_t, nxdn_tg), 432 },
 		{ offsetof(settings_t, mic_input), 434 },
-		{ offsetof(settings_t, sat_squelch), 435 },
+		{ offsetof(settings_t, ysf_vfo), 435 },
+		{ offsetof(settings_t, sat_squelch), 436 },
 	};
-	CHECK(sizeof(settings_t) == 436);
+	CHECK(sizeof(settings_t) == 440);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1340,7 +1341,8 @@ enum {
 	PRE_RSSI_SETTINGS_BYTES = 420,
 	PRE_DAGC_SETTINGS_BYTES = 424,
 	PRE_NXDN_SETTINGS_BYTES = 428,
-	CURRENT_SETTINGS_BYTES = 436,
+	PRE_SAT_SQUELCH_SETTINGS_BYTES = 436,
+	CURRENT_SETTINGS_BYTES = 440,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1472,7 +1474,7 @@ static void test_settings_nxdn_default(void)
 	settings_t d;
 	settings_defaults(&d);
 	nxdn_block_is_default(&d);
-	CHECK(d.mic_input == 0 && d.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
+	CHECK(d.mic_input == 0 && d.ysf_vfo == 0 && d.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
 
 	settings_t set = d;
 	set.squelch = 3;
@@ -1520,6 +1522,45 @@ static void test_settings_nxdn_default(void)
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.nxdn_tg == SETTINGS_NXDN_TG);
+
+	// The VFO's YSF voice mode and deviation ride in the block: kept, an unknown bit or mode dropped
+	settings_t ysf = set;
+	ysf.ysf_vfo = 2u | SETTINGS_YSF_NARROW;	// V/D mode 1, Narrow
+	boot_audio_record(&ysf, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ysf_vfo == (2u | SETTINGS_YSF_NARROW) && s.nxdn_tg == 4000);
+	ysf.ysf_vfo = 0xF0u | SETTINGS_YSF_VOICE;
+	boot_audio_record(&ysf, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ysf_vfo == 0);
+	foreign.ysf_vfo = SETTINGS_YSF_NARROW;	// another firmware's block: DN Wide
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ysf_vfo == 0);
+
+	// Pass squelch, appended at 436: kept; past Normal, a record from before it or another firmware's reads Open
+	settings_t sq = set;
+	sq.sat_squelch = 4u;
+	boot_audio_record(&sq, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sat_squelch == 4u && s.nxdn_tg == 4000);
+	sq.sat_squelch = SETTINGS_SAT_SQUELCH_NORMAL;
+	boot_audio_record(&sq, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sat_squelch == SETTINGS_SAT_SQUELCH_NORMAL);
+	sq.sat_squelch = SETTINGS_SAT_SQUELCH_NORMAL + 1u;
+	boot_audio_record(&sq, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
+	sq.sat_squelch = 4u;
+	sq.ysf_vfo = 1u;
+	boot_audio_record(&sq, PRE_SAT_SQUELCH_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN && s.ysf_vfo == 1u && s.nxdn_tg == 4000);
+	foreign.sat_squelch = 4u;
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
 
 	// All groups is a talk group the block holds
 	settings_t all = set;
