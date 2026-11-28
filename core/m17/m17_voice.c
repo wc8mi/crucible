@@ -5,6 +5,7 @@
 
 #include "m17_voice.h"
 #include "dsp/tx_level.h"
+#include "dsp/dc_block.h"
 #include "audio/tx_meter.h"
 #include "audio/rx_agc.h"
 
@@ -36,6 +37,9 @@ static rx_agc_t agc;
 static bool agc_on;
 #endif
 static tx_level_t level;
+// The mic's DC offset, taken out ahead of the leveler: a mic with a large offset (over 1,000 counts on some radios)
+// otherwise met the level target with DC alone, leaving the voice 6-10 dB under it, and Codec 2 warbled
+static dc_block_t mic_dc;
 static uint16_t level_target;		// the target and manual gain of the transmission in hand
 static uint32_t level_manual;
 static uint8_t enc_gen;			// the transmission the encoder was set up for
@@ -290,6 +294,7 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		level_target = LOAD(tx_target);
 		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
+		dc_block_reset(&mic_dc);
 		stats.tx_mic_peak = 0;
 		stats.tx_mic_blocks = 0;
 		stats.tx_mic_span_us = 0;
@@ -318,8 +323,10 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 	}
 	if (mic) {
 		uint32_t was = level.limited_blocks;
-		tx_level_meter_t in;
-		tx_level_process(&level, mic, pcm, M17_VOICE_SAMPLES, level_manual, level_target, &in);
+		// The clip and the peak are the mic's own, before the DC is taken out: a clip happened in the analog stage
+		tx_level_meter_t in = tx_level_measure(mic, M17_VOICE_SAMPLES, false);
+		dc_block_process(&mic_dc, mic, pcm, M17_VOICE_SAMPLES);
+		tx_level_process(&level, pcm, pcm, M17_VOICE_SAMPLES, level_manual, level_target, NULL);
 		if (level.limited_blocks != was)
 			stats.tx_limited++;
 		if (in.peak >= M17_VOICE_CLIP)
