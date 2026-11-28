@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "fm-dmr" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 3b8241eddc56dca55cfcdd3519ae19d224a4971aa75d8701ea6e76e305cbff1d
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "FM Simplex" rx 146520000 tx 146520000 mode 0 bw 1 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+channel 2 "FM CTCSS" rx 145230000 tx 144630000 mode 0 bw 1 power 0 tot 180 rxtone 100.0 txtone 100.0 cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+channel 3 "FM DCS" rx 442100000 tx 447100000 mode 0 bw 0 power 2 tot 0 rxtone D023N txtone D754I cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 1 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+channel 4 "FM Burst" rx 145600000 tx 145000000 mode 0 bw 0 power 255 tot 0 rxtone - txtone 88.5 cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 1 vox 0 nobeep 0 noeco 0 roam 0 burst 1 alias 0 badcrc 0
+channel 5 "FM RX only" rx 162550000 tx 162550000 mode 0 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 1 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+channel 6 "DMR TG" rx 444000000 tx 449000000 mode 1 bw 0 power 1 tot 0 rxtone - txtone - cc 1 ts 2 contact 1 list 1 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+channel 7 "DMR Private" rx 441000000 tx 446000000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 15 ts 1 contact 2 list 0 id 3100009 dmo 0 rxonly 0 skip 0 vox 0 nobeep 1 noeco 1 roam 0 burst 0 alias 0 badcrc 0
+channel 8 "DMR Simplex" rx 441000000 tx 441000000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 3 list 0 id 0 dmo 1 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 13 badcrc 0
+channel 9 "DMR Bad CRC" rx 433450000 tx 433450000 mode 1 bw 0 power 255 tot 600 rxtone - txtone - cc 7 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 1
+modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call ""
+zone 0 "Analog": 1 2 3 4 5
+zone 1 "Digital": 6 7 8 9
+contact 1 "TG 3100" id 3100 type 0 ts 0
+contact 2 "Unit 3100002" id 3100002 type 1 ts 2
+contact 3 "All Call" id 16777215 type 2 ts 0
+list 1 "Locals": 1 3
+iddb count 0

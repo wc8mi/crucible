@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "m17" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 50ee5fb2a4c4ccc61919117411a396414f7dddd6d629e88f47219e9b85c37a6f
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "M17 Bcast" rx 433475000 tx 433475000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 1 kind 7 runs 1 sys 255 rxonly 0 block 00202020202020202020 can 0 hearany 0 dest ""
+channel 2 "M17 Ref" rx 439800000 tx 432200000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 2 kind 7 runs 1 sys 255 rxonly 0 block 0f4d31372d4d31372043 can 15 hearany 0 dest "M17-M17 C"
+channel 3 "M17 Any" rx 145825000 tx 145825000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 3 kind 7 runs 1 sys 255 rxonly 0 block 13513041424320202020 can 3 hearany 1 dest "Q0ABC"
+modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call "Q0TST/P"
+zone 0 "All channels": 1 2 3
+iddb count 0

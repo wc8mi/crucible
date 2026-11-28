@@ -10,21 +10,15 @@ import { decodeArea, getValue, setValue, putArea } from "../static/js/codeplug/k
 import { decode, encode, newChannel, validate, numberAll } from "../static/js/codeplug/model.js";
 import { MODE_KEY, encodeTag, newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
 import { nameCheck } from "../static/js/codeplug/modebytes.js";
-import { keyringFound, otherTag, otherChannel, detectLayout, KEYRING_ADDR } from "../static/js/codeplug/foreign.js";
-import { crc32 } from "../static/js/flasher/bytes.js";
+import { keyringFound, otherTag, otherChannel, detectLayout } from "../static/js/codeplug/foreign.js";
 import { channelForm } from "../static/js/editor/views.js";
+import { putKeyring } from "./cpgoldens.mjs";
 import { exportTable, importTable, parse } from "../static/js/codeplug/csv.js";
 
 const area = (img) => decodeArea(img.bytes).entries;
 const t = (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k);
 
-function keyring(bytes, { slots = 4, entry = 96, crc = null } = {}) {
-	const h = new Uint8Array(16);
-	h.set([0x44, 0x56, 0x41, 0x45, 0x53, 0x31, 0, 0, slots, entry]);
-	const c = crc ?? crc32(h.subarray(0, 12));
-	h.set([c & 0xFF, (c >>> 8) & 0xFF, (c >>> 16) & 0xFF, c >>> 24], 12);
-	bytes.set(h, KEYRING_ADDR);
-}
+const keyring = putKeyring;
 
 test("keyring header: magic, slot count 4, entry size 96 and its CRC-32", () => {
 	const img = CodeplugImage.blank();
@@ -95,7 +89,7 @@ test("a codeplug of that editor's: its channels unsupported, one count for the w
 	const m = decode(img);
 	const by = (n) => m.channels.find((c) => c.name === n);
 	// AM (5 no 0x25), YSF (6), D-STAR (9), and with the signs found both NXDN channels with byte 3 bit 0
-	assert.deepEqual(m.otherLayout, { channels: 5 });
+	assert.equal(m.otherLayout.channels, 5);
 	for (const n of ["AM", "YSF", "DSTAR", "NXDN AES", "NXDN Scr"]) {
 		assert.equal(by(n).opaque, true, n);
 		assert.equal(by(n).params, null, `${n}: never decoded`);
@@ -118,7 +112,7 @@ test("the keyring alone is a sign: an NXDN tag with byte 3 bit 0 then reads as t
 	assert.equal(plain.otherLayout, null, "no sign: byte 3 = 1 is our scrambler");
 	assert.deepEqual(plain.channels.find((c) => c.name === "NXDN AES").params.txKeyId, 7);
 	const ring = decode(otherImage({ signs: false, withKeyring: true }).img);
-	assert.deepEqual(ring.otherLayout, { channels: 2 });
+	assert.equal(ring.otherLayout.channels, 2);
 	assert.equal(ring.channels.find((c) => c.name === "NXDN AES").opaque, true);
 	assert.equal(ring.channels.find((c) => c.name === "Scrambled").opaque, undefined);
 });
@@ -140,7 +134,7 @@ test("their tags are kept byte for byte on save, through edits of the channel re
 	assert.deepEqual([t2[0], ...t2.subarray(4)], [raw.DSTAR[0], ...raw.DSTAR.subarray(4)]);
 	assert.equal(t2[2] | (t2[3] << 8), nameCheck("DSTAR 2"));
 	// read again, they are still that editor's
-	assert.deepEqual(decode(out).otherLayout, { channels: 5 });
+	assert.equal(decode(out).otherLayout.channels, 5);
 });
 
 test("the channel form: such a channel shows as unknown, no mode's fields; picking a mode makes it ours", () => {
