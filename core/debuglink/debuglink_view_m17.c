@@ -7,8 +7,10 @@
 #include "debuglink/debuglink.h"
 #if CONFIG_M17
 #include "radio/radio_m17.h"
+#include "audio/tx_meter.h"
 #include "m17/m17_call.h"
 #include "m17/m17_engine.h"
+#include "m17/m17_voice.h"
 #endif
 
 #if CONFIG_M17
@@ -68,6 +70,19 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 		c.tx_mic_blocks > 1u ? (unsigned)(c.tx_mic_span_us / (c.tx_mic_blocks - 1u)) : 0u);
 	dl_text(t, "m17.tx_mic_gap_min_us=%u\nm17.tx_mic_gap_max_us=%u\n", (unsigned)c.tx_mic_gap_min_us,
 		(unsigned)c.tx_mic_gap_max_us);
+	// The raw mic of the latest digital transmission, any mode (audio/tx_meter.h): DC, the share below 150 Hz,
+	// high frequencies, and the joins of each block's halves
+	tx_meter_mic_t mm;
+	tx_meter_mic(&mm);
+	dl_text(t, "txmic.blocks=%u\ntxmic.mean=%d\ntxmic.low_db10=%d\ntxmic.high_db10=%d\ntxmic.join_db10=%d\n",
+		(unsigned)mm.blocks, mm.mean, mm.low_db10, mm.high_db10, mm.join_db10);
+#if CONFIG_M17_TX_CAPTURE
+	// The bench probe (m17_voice.h): where to dump it from and how much
+	const m17_capture_t *cp = m17_voice_capture();
+	dl_text(t, "m17.cap_addr=0x%08X\nm17.cap_bytes=%u\nm17.cap_frames=%u\nm17.cap_tx=%u\n",
+		(unsigned)(uintptr_t)cp, (unsigned)sizeof *cp, (unsigned)__atomic_load_n(&cp->frames, __ATOMIC_ACQUIRE),
+		(unsigned)cp->tx);
+#endif
 	debuglink_view_m17_bench(t);
 #else
 	(void)v;

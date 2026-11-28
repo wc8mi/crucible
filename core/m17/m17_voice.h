@@ -82,6 +82,25 @@ typedef struct {
 // Start on mem (radio task, before the engine starts): receiving, nothing queued
 void m17_voice_begin(m17_voice_mem_t *mem);
 // The microsecond clock the mic blocks are timed by (wraps; NULL: not timed). Radio task, before m17_voice_begin
+#if CONFIG_M17_TX_CAPTURE
+// The bench probe (CONFIG_M17_TX_CAPTURE, m17.md 7.4): from the transmission's frame M17_CAPTURE_SKIP, the next
+// M17_CAPTURE_FRAMES frames as the encoder saw them, then left alone until the next transmission. Read by address with
+// the debug link's dump (READ_MEM; RAM is readable on some chips only, docs/spec/debuglink.md 3.10)
+#define M17_CAPTURE_SKIP	25u	// half a second: past the key-up
+#define M17_CAPTURE_FRAMES	64u
+typedef struct {
+	uint32_t magic;		// M17_CAPTURE_MAGIC once the block is set up
+	uint32_t frames;	// frames held, 0..M17_CAPTURE_FRAMES; complete at M17_CAPTURE_FRAMES
+	uint32_t first;		// the transmission's frame the first one is (0 = its first)
+	uint32_t tx;		// transmissions since start: a dump reads one transmission's frames
+	int16_t mic[M17_CAPTURE_FRAMES][M17_VOICE_SAMPLES];	// the mic as captured
+	int16_t pcm[M17_CAPTURE_FRAMES][M17_VOICE_SAMPLES];	// the encoder's input, after the leveler
+	uint8_t bits[M17_CAPTURE_FRAMES][M17_VOICE_BYTES];	// its output
+} m17_capture_t;
+#define M17_CAPTURE_MAGIC	0x3731434Du	// "MC17"
+const m17_capture_t *m17_voice_capture(void);
+#endif
+
 void m17_voice_clock(uint32_t (*now_us)(void));
 // A stream frame's payload (provider's task). new_call: the first frame of another call (a new LSF): what is queued
 // of the last call is dropped and playback primes again

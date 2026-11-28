@@ -402,6 +402,53 @@ static void testLevel(void)
 	free(pcm);
 }
 
+#if CONFIG_RX_AGC
+// The raw mic's statistics (audio/tx_meter.h): a tone (not a divisor of 8 kHz, so the joins see every phase) with DC shows its mean, little below 150 Hz and continuous
+// joins; the same tone with each block's halves swapped shows the joins; hum shows a low share near 0 dB
+static void mic_run(int kind, tx_meter_mic_t *out)
+{
+	int16_t b[M17_VOICE_SAMPLES], o[M17_VOICE_SAMPLES];
+	long k = 0;
+
+	tx_meter_begin();
+	for (int blk = 0; blk < 100; blk++) {
+		for (int i = 0; i < M17_VOICE_SAMPLES; i++, k++) {
+			double t = (double)k / 8000.0;
+			b[i] = kind == 2 ? (int16_t)lrint(3000.0 * sin(2 * M_PI * 50.0 * t))
+					 : (int16_t)lrint(500.0 + 3000.0 * sin(2 * M_PI * 1013.0 * t + 0.3));
+		}
+		const int16_t *in = b;
+		if (kind == 1) {
+			for (int i = 0; i < M17_VOICE_SAMPLES / 2; i++) {
+				o[i] = b[i + M17_VOICE_SAMPLES / 2];
+				o[i + M17_VOICE_SAMPLES / 2] = b[i];
+			}
+			in = o;
+		}
+		tx_meter_block(in, in, M17_VOICE_SAMPLES);
+	}
+	tx_meter_mic(out);
+}
+
+static void testMicStats(void)
+{
+	tx_meter_mic_t t, sw, hum;
+
+	mic_run(0, &t);
+	mic_run(1, &sw);
+	mic_run(2, &hum);
+	printf("tx mic: tone mean %d low %d high %d join %d; halves swapped join %d; hum low %d\n", t.mean, t.low_db10,
+	       t.high_db10, t.join_db10, sw.join_db10, hum.low_db10);
+	CHECK(t.blocks == 100 && t.mean >= 495 && t.mean <= 505, "the mic's mean: %d", t.mean);
+	CHECK(t.low_db10 < -150 && t.join_db10 > -10 && t.join_db10 < 10, "a 1 kHz tone: low %d, joins %d", t.low_db10,
+	      t.join_db10);
+	CHECK(t.high_db10 > -30 && t.high_db10 < -15, "a 1 kHz tone's differences: %d (2 - 2 cos(0.8): -2.4 dB)",
+	      t.high_db10);
+	CHECK(sw.join_db10 > 20, "halves out of order show at the joins: %d", sw.join_db10);
+	CHECK(hum.low_db10 > -20, "hum shows below 150 Hz: %d", hum.low_db10);
+}
+#endif
+
 // The mic's pace (m17.md 7.4): blocks timed on the clock, first to last, with the shortest and longest gap; a new
 // transmission starts it again. Here a mic sampled at 5333 Hz: 30 ms a block, one late at 45 ms
 static uint32_t fake_us;
@@ -575,6 +622,9 @@ int main(void)
 	testSilence();
 	testLevel();
 	testMicPace();
+#if CONFIG_RX_AGC
+	testMicStats();
+#endif
 	testLevelCost();
 #if CONFIG_RX_AGC
 	testRxAgc();

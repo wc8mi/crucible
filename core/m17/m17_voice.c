@@ -47,6 +47,32 @@ static uint8_t tx_gen;			// bumped at each transmission's start
 // Any task's
 static uint16_t tx_target, tx_manual_q8 = 256;
 static uint32_t (*clock_us)(void);
+#if CONFIG_M17_TX_CAPTURE
+static m17_capture_t cap;
+static uint32_t cap_frame;	// the transmission's frames so far
+
+const m17_capture_t *m17_voice_capture(void)
+{
+	return &cap;
+}
+
+static void capture(const int16_t *mic, const int16_t *pcm, const uint8_t *bits)
+{
+	uint32_t f = cap_frame++;
+	if (f < M17_CAPTURE_SKIP || cap.frames >= M17_CAPTURE_FRAMES)
+		return;
+	uint32_t i = cap.frames;
+	if (mic)
+		memcpy(cap.mic[i], mic, sizeof cap.mic[i]);
+	else
+		memset(cap.mic[i], 0, sizeof cap.mic[i]);
+	memcpy(cap.pcm[i], pcm, sizeof cap.pcm[i]);
+	memcpy(cap.bits[i], bits, sizeof cap.bits[i]);
+	if (i == 0)
+		cap.first = f;
+	STORE(cap.frames, i + 1u);
+}
+#endif
 static uint32_t mic_last_us;		// callback's: when the transmission's last mic block came
 
 void m17_voice_clock(uint32_t (*now_us)(void))
@@ -260,6 +286,12 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		stats.tx_mic_gap_min_us = UINT32_MAX;
 		stats.tx_mic_gap_max_us = 0;
 		tx_meter_begin();
+#if CONFIG_M17_TX_CAPTURE
+		cap.magic = M17_CAPTURE_MAGIC;
+		STORE(cap.frames, 0u);
+		cap.tx++;
+		cap_frame = 0;
+#endif
 	}
 	if (clock_us != NULL) {
 		uint32_t t = clock_us();
@@ -289,6 +321,9 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 	}
 	c2fxp_encode(&m->c.enc, bits, mic ? pcm : silence);
 	stats.tx_encoded++;
+#if CONFIG_M17_TX_CAPTURE
+	capture(mic, mic ? pcm : silence, bits);
+#endif
 	uint32_t in = tq_in;
 	if (in - LOAD(tq_out) >= M17_VOICE_TX_QUEUE) {
 		stats.tx_dropped++;
