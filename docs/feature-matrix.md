@@ -66,7 +66,7 @@ is `tools/bringup.py list --radio <id>`.
 | `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
 | `ysf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded |
 | `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
-| `m17` | off | off | off | off | off | off | off | off |
+| `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mbe2400` | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run |
@@ -340,7 +340,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `YSF` | ● | ● | ● | ● | … | ● | ● | ● |
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● |
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `M17` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `M17` | ● | ● | ● | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) |
 <!-- end generated -->
