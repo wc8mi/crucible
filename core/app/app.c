@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The application: the start-up task brings up the board and starts the core tasks, then stays on as housekeeping
 // (power switch watch).
 //
@@ -119,6 +120,9 @@ static void startup_task(void *arg)
 	settings_end(hal_millis());
 	codeplug_init();
 	board.radio->init();
+#if CONFIG_CRASH_LOG
+	radio_core_safe_start(crash_safe_start());	// a crash at start-up doesn't repeat at every start
+#endif
 	radio_core_start();
 	input_start();
 	ui_start();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The crash log's record and its start-up side (crash.h). No RTOS calls: the host tests run all of it.
 #include <string.h>
 #include "config.h"
@@ -13,6 +14,7 @@
 static crash_record_t last;
 static bool have_last;
 static crash_reset_t reset;
+static bool safe_start;		// crash_safe_start
 static crash_boot_t *boot;	// the kept words, NULL before crash_init
 
 uint32_t crash_crc32(const void *data, size_t len)
@@ -103,6 +105,9 @@ void crash_init(void)
 	boot = hal_crash_boot();
 	bool kept = boot != NULL && boot->magic == CRASH_BOOT_MAGIC;
 	reset.cause = crash_reset_cause(chip, kept, kept && boot->soft == CRASH_BOOT_SOFT);
+	// The UI marks a record seen once it showed it: one start after a crash is safe, and every start while the radio
+	// crashes before the UI could show it
+	safe_start = reset.cause == CRASH_RESET_WATCHDOG || (have_last && !(last.flags & CRASH_F_SEEN));
 	if (kept) {
 		reset.uptime_ms = boot->uptime_ms;
 		reset.warm = boot->warm + 1u;
@@ -138,6 +143,11 @@ const char *crash_reset_name(uint8_t cause)
 const crash_reset_t *crash_reset(void)
 {
 	return &reset;
+}
+
+bool crash_safe_start(void)
+{
+	return safe_start;
 }
 
 void crash_alive(uint32_t now_ms)

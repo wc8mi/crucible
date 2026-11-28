@@ -518,6 +518,8 @@ typedef struct {
 	bool vfo_step_auto;
 	uint8_t vfo_drop;	// a saved VFO's mode that this build or board can't run, + 1 (it came back in the default
 				// mode instead); 0 none. Set at power-up only
+	bool safe_start;	// the power-up followed a crash or the watchdog (radio_core_safe_start): no air mode came
+				// back, the VFO in FM instead
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot
@@ -608,6 +610,10 @@ typedef struct {
 #define RADIO_TONE_BOTH		(RADIO_TONE_TX | RADIO_TONE_RX)
 
 void radio_core_start(void);
+// Before radio_core_start: this start follows a crash or the watchdog (crash_safe_start). The saved VFO comes back in
+// FM if its mode is an air mode, and a saved channel of an air mode gives way to the VFO, so a mode that crashes the
+// radio as it starts can't do it at every power-up (crash-log.md 1.4)
+void radio_core_safe_start(bool on);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active
