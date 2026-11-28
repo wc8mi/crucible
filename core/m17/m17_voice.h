@@ -74,6 +74,9 @@ void m17_voice_begin(m17_voice_mem_t *mem);
 void m17_voice_rx(const uint8_t payload[M17_STREAM_BYTES], bool new_call);
 // The call ended (its last frame, or the signal lost): what is queued plays out, then silence
 void m17_voice_rx_end(void);
+// Who the next call is from (provider's task, before its first frame): the receive AGC's caller and network
+// (audio/rx_agc.h, mode RX_AGC_M17), here a fold of the caller's address and the CAN
+void m17_voice_rx_caller(uint32_t source, uint16_t scope);
 // A transmission starts (the encoder is set up again; from the next block the mic is encoded) or ends (the decoder
 // is set up again). Radio task
 void m17_voice_tx(bool on);

@@ -74,6 +74,8 @@ void *radio_m17_engine_mem(size_t *len);
 
 // Start-up: the PCM stream the voice plays on, the settings at their defaults
 void radio_m17_init(const hal_audio_t *audio);
+// Start-up, after init: the VFO's stored settings (settings_t m17_vfo and m17_dest, a channel block's two fields)
+void radio_m17_seed(uint8_t vfo, const char dest[RADIO_M17_DEST_LEN]);
 // Beeps mixed into the stream while it runs (beep_mix): true when it added sound to the block. Audio task
 void radio_m17_set_mixer(bool (*mix)(int16_t *spk));
 // The mic leveling for M17 transmit (m17_voice_set_tx_level): an RMS target, or 0 for the manual gain (Q8) with only

@@ -17,7 +17,7 @@
 #define DAGC_P25_TX_DB		(-20)	// P25 transmit with the switch On, every radio
 
 // The transmit modes, in the order of the TX level rows
-typedef enum { DAGC_TX_DMR, DAGC_TX_P25, DAGC_TX_NXDN, DAGC_TX_YSF, DAGC_TX_MODES } dagc_tx_mode_t;
+typedef enum { DAGC_TX_DMR, DAGC_TX_P25, DAGC_TX_NXDN, DAGC_TX_YSF, DAGC_TX_M17, DAGC_TX_MODES } dagc_tx_mode_t;
 
 // The RX choice whose target is db, or the core default's when the list has no such target (0 without RX AGC)
 static inline uint8_t dagc_rx_choice_of_db(int db)

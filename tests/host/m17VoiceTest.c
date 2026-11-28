@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config.h"
+#include "audio/rx_agc.h"
 #include "m17/m17_bench.h"
 #include "m17/m17_voice.h"
 
@@ -360,6 +362,60 @@ static void testLevel(void)
 	free(pcm);
 }
 
+#if CONFIG_RX_AGC
+// The receive AGC (RX_AGC_M17): quiet speech received, its output's RMS over the second half with a choice
+static double rx_rms(const int16_t *pcm, size_t blocks, uint8_t choice, rx_agc_view_t *view)
+{
+	int16_t spk[M17_VOICE_SAMPLES];
+	uint8_t pl[M17_STREAM_BYTES];
+	double sum = 0;
+	size_t n = 0, f = 0, nframes = blocks / 2;
+
+	rx_agc_reset();
+	rx_agc_configure(RX_AGC_M17, choice);
+	c2fxp_encoder_init(&ref_enc);
+	m17_voice_begin(&vmem);
+	m17_voice_tx(false);
+	m17_voice_rx_caller(9991234u, 3);
+	for (size_t b = 0; b < blocks + 8; b++) {
+		if (!(b & 1) && f < nframes) {
+			c2fxp_encode(&ref_enc, pl, &pcm[2 * f * M17_VOICE_SAMPLES]);
+			c2fxp_encode(&ref_enc, pl + M17_VOICE_BYTES, &pcm[(2 * f + 1) * M17_VOICE_SAMPLES]);
+			m17_voice_rx(pl, f == 0);
+			if (++f == nframes)
+				m17_voice_rx_end();
+		}
+		m17_voice_block(NULL, spk);
+		for (int k = 0; b >= blocks / 2 && b < blocks && k < M17_VOICE_SAMPLES; k++, n++)
+			sum += (double)spk[k] * spk[k];
+		if (b == blocks - 1)
+			rx_agc_view(RX_AGC_M17, view);
+	}
+	m17_voice_end();
+	rx_agc_configure(RX_AGC_M17, 0);
+	return n ? sqrt(sum / (double)n) : 0;
+}
+
+static void testRxAgc(void)
+{
+	size_t blocks;
+	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
+	rx_agc_view_t off, on;
+
+	if (!pcm)
+		return;
+	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++)
+		pcm[i] = (int16_t)(pcm[i] / 8);		// 18 dB down
+	double quiet = rx_rms(pcm, blocks, 0, &off);
+	double lev = rx_rms(pcm, blocks, 5, &on);
+	printf("rx agc: 18 dB down %.0f, leveled %.0f\n", quiet, lev);
+	CHECK(!off.enabled, "choice 0: the AGC is Off");
+	CHECK(on.enabled && on.valid, "a choice: the AGC runs on the call (enabled %d valid %d)", on.enabled, on.valid);
+	CHECK(lev > quiet * 2, "it lifts quiet speech: %.0f from %.0f", lev, quiet);
+	free(pcm);
+}
+#endif
+
 int main(void)
 {
 	testBench();
@@ -367,6 +423,9 @@ int main(void)
 	testQueue();
 	testSilence();
 	testLevel();
+#if CONFIG_RX_AGC
+	testRxAgc();
+#endif
 	printf("m17VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

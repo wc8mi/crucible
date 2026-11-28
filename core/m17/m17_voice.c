@@ -5,6 +5,7 @@
 
 #include "m17_voice.h"
 #include "dsp/tx_level.h"
+#include "audio/rx_agc.h"
 
 const uint8_t m17_voice_silence[M17_VOICE_BYTES] = { 0x01, 0x00, 0x09, 0x43, 0x9C, 0xE4, 0x21, 0x08 };
 
@@ -23,10 +24,16 @@ static m17_voice_stats_t stats;
 static uint32_t q_in, tq_out;
 static uint8_t tx_seen;			// the transmission whose frames tq_out takes
 static uint8_t rx_call, rx_ended;	// the call frames come in for; the call that ended (rx_call + 1 while none)
+static uint32_t call_src[4];		// each recent call's caller and network for the receive AGC, by call & 3
+static uint16_t call_scope[4];
 // Callback's side
 static uint32_t q_out, tq_in;
 static uint8_t codec, play_call;
 static bool playing, repeat_ok;
+#if CONFIG_RX_AGC
+static rx_agc_t agc;
+static bool agc_on;
+#endif
 static tx_level_t level;
 static uint16_t level_target;		// the target and manual gain of the transmission in hand
 static uint32_t level_manual;
@@ -86,6 +93,14 @@ void m17_voice_rx(const uint8_t payload[M17_STREAM_BYTES], bool new_call)
 	}
 }
 
+void m17_voice_rx_caller(uint32_t source, uint16_t scope)
+{
+	uint8_t next = (uint8_t)(rx_call + 1u) & 3u;
+
+	call_src[next] = source;	// published by the first frame's q_in store
+	call_scope[next] = scope;
+}
+
 void m17_voice_rx_end(void)
 {
 	STORE(rx_ended, rx_call);
@@ -100,6 +115,30 @@ static void decode(m17_voice_mem_t *m, const uint8_t *bits, int16_t *spk)
 	c2fxp_decode(&m->c.dec, spk, bits);
 }
 
+// The receive AGC (audio/rx_agc.h): from a call's first block played to its end
+static void agc_stop(void)
+{
+#if CONFIG_RX_AGC
+	if (agc_on)
+		rx_agc_end(&agc);
+	agc_on = false;
+#endif
+}
+
+static void agc_block(int16_t *spk, bool learn)
+{
+#if CONFIG_RX_AGC
+	if (!agc_on) {
+		rx_agc_begin(&agc, RX_AGC_M17, call_src[play_call & 3u], call_scope[play_call & 3u]);
+		agc_on = true;
+	}
+	rx_agc_process(&agc, spk, learn);
+#else
+	(void)spk;
+	(void)learn;
+#endif
+}
+
 static void rx_block(m17_voice_mem_t *m, int16_t *spk)
 {
 	uint32_t in = LOAD(q_in);
@@ -109,8 +148,10 @@ static void rx_block(m17_voice_mem_t *m, int16_t *spk)
 		// Another call's frames came in: what is left of the call before is dropped, and the new one plays once
 		// primed, or at once if it already ended
 		uint8_t newest = m->q[(in - 1u) & (M17_VOICE_QUEUE - 1)].call;
-		if (playing && newest != play_call)
+		if (playing && newest != play_call) {
 			playing = false;
+			agc_stop();
+		}
 		if (!playing) {
 			while (m->q[q_out & (M17_VOICE_QUEUE - 1)].call != newest)
 				STORE(q_out, q_out + 1u);
@@ -128,18 +169,21 @@ static void rx_block(m17_voice_mem_t *m, int16_t *spk)
 			memcpy(m->last, m->q[q_out & (M17_VOICE_QUEUE - 1)].bits, M17_VOICE_BYTES);
 			STORE(q_out, q_out + 1u);
 			decode(m, m->last, spk);
+			agc_block(spk, true);
 			repeat_ok = true;
 			stats.rx_frames++;
 			return;
 		}
 		if (ended == play_call) {
 			playing = false;	// played out
+			agc_stop();
 		} else {
 			stats.rx_underruns++;
 			stats.rx_concealed++;
 			if (repeat_ok) {
 				repeat_ok = false;
 				decode(m, m->last, spk);
+				agc_block(spk, false);
 				return;
 			}
 		}
@@ -198,6 +242,7 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		c2fxp_encoder_init(&m->c.enc);
 		codec = CODEC_ENC;
 		playing = false;
+		agc_stop();
 		level_target = LOAD(tx_target);
 		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);

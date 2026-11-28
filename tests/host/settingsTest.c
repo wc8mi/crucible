@@ -1014,8 +1014,12 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, mic_input), 434 },
 		{ offsetof(settings_t, ysf_vfo), 435 },
 		{ offsetof(settings_t, sat_squelch), 436 },
+		{ offsetof(settings_t, m17_vfo), 437 },
+		{ offsetof(settings_t, m17_dest), 438 },
+		{ offsetof(settings_t, tx_level_m17), 447 },
+		{ offsetof(settings_t, rx_agc_m17), 448 },
 	};
-	CHECK(sizeof(settings_t) == 440);
+	CHECK(sizeof(settings_t) == 452);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1342,7 +1346,8 @@ enum {
 	PRE_DAGC_SETTINGS_BYTES = 424,
 	PRE_NXDN_SETTINGS_BYTES = 428,
 	PRE_SAT_SQUELCH_SETTINGS_BYTES = 436,
-	CURRENT_SETTINGS_BYTES = 440,
+	PRE_M17_SETTINGS_BYTES = 440,
+	CURRENT_SETTINGS_BYTES = 452,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1475,6 +1480,7 @@ static void test_settings_nxdn_default(void)
 	settings_defaults(&d);
 	nxdn_block_is_default(&d);
 	CHECK(d.mic_input == 0 && d.ysf_vfo == 0 && d.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
+	CHECK(d.m17_vfo == 0 && d.m17_dest[0] == '\0' && d.tx_level_m17 == 0 && d.rx_agc_m17 == 0);
 
 	settings_t set = d;
 	set.squelch = 3;
@@ -1561,6 +1567,31 @@ static void test_settings_nxdn_default(void)
 	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
+
+	// The VFO in M17 and its levels, appended at 437: kept; an unknown bit dropped, a destination with a character out
+	// of the set reads BROADCAST; a record from before them or another firmware's reads the defaults
+	settings_t m = set;
+	m.m17_vfo = SETTINGS_M17_HEAR_ANY | 9u;
+	memcpy(m.m17_dest, "M17-M17 A", 9);
+	m.tx_level_m17 = 3;
+	m.rx_agc_m17 = 4;
+	boot_audio_record(&m, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.m17_vfo == (SETTINGS_M17_HEAR_ANY | 9u) && memcmp(s.m17_dest, "M17-M17 A", 9) == 0);
+	CHECK(s.tx_level_m17 == 3 && s.rx_agc_m17 == 4 && s.nxdn_tg == 4000);
+	m.m17_vfo = 0xE0u | 2u;
+	memcpy(m.m17_dest, "n1abc    ", 9);
+	boot_audio_record(&m, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.m17_vfo == 2u && s.m17_dest[0] == '\0' && s.m17_dest[8] == '\0');
+	boot_audio_record(&m, PRE_M17_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.m17_vfo == 0 && s.m17_dest[0] == '\0' && s.tx_level_m17 == 0 && s.rx_agc_m17 == 0 && s.nxdn_tg == 4000);
+	foreign.m17_vfo = 5u;
+	foreign.tx_level_m17 = 2u;
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.m17_vfo == 0 && s.tx_level_m17 == 0);
 
 	// All groups is a talk group the block holds
 	settings_t all = set;

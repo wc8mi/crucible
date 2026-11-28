@@ -303,6 +303,15 @@ typedef struct {
 	// SETTINGS_SAT_SQUELCH_NORMAL: the radio's own squelch. Past NORMAL reads Open. Appended to the NXDN block
 	// (offset 436): a shorter record, or one without the block's marker, reads Open
 	uint8_t sat_squelch;
+	// The VFO in M17 (Crucible, docs/crucible/adr/006-m17.md 7; m17-codeplug.md 4), appended to the NXDN block at
+	// 437: m17_vfo is a channel block's byte 0 (SETTINGS_M17_CAN, SETTINGS_M17_HEAR_ANY), m17_dest its destination
+	// (space or NUL padded; blank or "ALL" is BROADCAST). tx_level_m17 and rx_agc_m17: M17's TX level (a
+	// tx_level_choice) and RX AGC (an rx_agc choice), 0 Off, as YSF's. A shorter record, or one without the block's
+	// marker, reads them all 0: CAN 0, this CAN only, BROADCAST, both levels Off
+	uint8_t m17_vfo;
+	char m17_dest[9];
+	uint8_t tx_level_m17;
+	uint8_t rx_agc_m17;
 	uint8_t crucible_reserved[3];	// the tail padding, named so the record has none; 0 = unused
 } settings_t;
 #define SETTINGS_AGC_MARKER	0xA6u
@@ -319,26 +328,32 @@ typedef struct {
 #define SETTINGS_NXDN_TG_ALL	0xFFFFu	// ... but all groups (NXDN_ID_ALL)
 #define SETTINGS_YSF_VOICE	0x03u	// ysf_vfo: the voice mode, a ysf_cp_voice_t (0 DN, 1 VW, 2 V/D mode 1; 3 reads DN)
 #define SETTINGS_YSF_NARROW	0x04u	// ysf_vfo: half deviation
+#define SETTINGS_M17_CAN	0x0Fu	// m17_vfo: the channel access number, 0-15
+#define SETTINGS_M17_HEAR_ANY	0x10u	// m17_vfo: play every CAN
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
 // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field
 // allows 16 pages (3776 bytes)
-// The stored receive AGC choice of an rx_agc_mode_t: DMR, P25 and NXDN in rx_agc[], YSF in a byte added later
+// The stored receive AGC choice of an rx_agc_mode_t: DMR, P25 and NXDN in rx_agc[], YSF and M17 in bytes added later
 #define SETTINGS_RX_AGC_STORED	3u
+#define SETTINGS_RX_AGC_YSF	3u	// RX_AGC_YSF; past it, RX_AGC_M17
 static inline size_t settings_rx_agc_offset(unsigned mode)
 {
-	return mode < SETTINGS_RX_AGC_STORED ? offsetof(settings_t, rx_agc) + mode : offsetof(settings_t, rx_agc_ysf);
+	return mode < SETTINGS_RX_AGC_STORED ? offsetof(settings_t, rx_agc) + mode :
+	       mode == SETTINGS_RX_AGC_YSF ? offsetof(settings_t, rx_agc_ysf) : offsetof(settings_t, rx_agc_m17);
 }
 static inline uint8_t settings_rx_agc(const settings_t *s, unsigned mode)
 {
-	return mode < SETTINGS_RX_AGC_STORED ? s->rx_agc[mode] : s->rx_agc_ysf;
+	return mode < SETTINGS_RX_AGC_STORED ? s->rx_agc[mode] : mode == SETTINGS_RX_AGC_YSF ? s->rx_agc_ysf : s->rx_agc_m17;
 }
 static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t choice)
 {
 	if (mode < SETTINGS_RX_AGC_STORED)
 		s->rx_agc[mode] = choice;
-	else
+	else if (mode == SETTINGS_RX_AGC_YSF)
 		s->rx_agc_ysf = choice;
+	else
+		s->rx_agc_m17 = choice;
 }
 
 #define SETTINGS_PAGE_BYTES	236u

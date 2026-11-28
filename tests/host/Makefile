@@ -176,8 +176,8 @@ C2SRC   := $(addprefix $(C2)/src/,analysis.c codec2_fxp.c delta_lsp_cb.c fxp_ana
 	lpc.c nlp.c quantise.c synthesis.c)
 M17V    := $(CORE)/m17/m17_voice.c $(CORE)/m17/m17_bench.c
 TESTS   += m17VoiceTest
-m17VoiceTest: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(wildcard $(CORE)/m17/*.h) $(C2SRC)
-	$(CC) $(CFLAGS) -O2 -I$(C2)/include -o $@ m17VoiceTest.c $(M17V) $(C2SRC) -lm
+m17VoiceTest: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(CORE)/audio/rx_agc.c $(wildcard $(CORE)/m17/*.h) $(C2SRC)
+	$(CC) $(CFLAGS) -O2 -I$(C2)/include -I$(ROOT)/hal -o $@ m17VoiceTest.c $(M17V) $(CORE)/audio/rx_agc.c $(C2SRC) -lm
 
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
@@ -1866,11 +1866,12 @@ run-cpsfast: cpsFastTest
 PYTHON  ?= $(shell command -v python3)
 TESTS   += cpsSim
 SIMDL   := $(CPSF) $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/debuglink_iddb.c $(CORE)/debuglink/dl_fmt.c \
-	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/codeplug/codeplug_records.c
-# --detail prints a YSF channel's block as the radio reads it
-SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1
+	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/m17/m17_codeplug.c \
+	   $(CORE)/codeplug/codeplug_records.c
+# --detail prints a YSF or M17 channel's block as the radio reads it
+SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1 -DCONFIG_M17=1
 
-cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h $(CORE)/ysf/*.h)
+cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h $(CORE)/ysf/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
 
 # cpsSim as one real radio (site/tests/fixtures.py): SIM_RADIO_H its generated header (name, flash map, power levels,

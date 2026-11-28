@@ -44,6 +44,19 @@ void radio_m17_init(const hal_audio_t *audio)
 	streaming = false;
 }
 
+void radio_m17_seed(uint8_t vfo, const char dest[RADIO_M17_DEST_LEN])
+{
+	uint8_t b[M17_CP_CHAN_LEN];
+	m17_chan_t c;
+
+	b[0] = vfo;	// the stored bytes are a channel block's (m17-codeplug.md 4)
+	memcpy(b + 1, dest, M17_CP_DEST_LEN);
+	m17_chan_decode(b, sizeof b, &c);
+	set.can = c.can;
+	set.hear_any = c.hear_any;
+	memcpy(set.dest, c.dest, sizeof set.dest);
+}
+
 void radio_m17_set_tx_level(uint16_t rms, uint16_t manual_q8)
 {
 	m17_voice_set_tx_level(rms, manual_q8);
@@ -139,8 +152,8 @@ static void engine_cfg(const radio_m17_settings_t *p, m17_engine_cfg_t *c)
 // ── Voice. The hooks run in the provider's task, the only one feeding m17_voice while M17 runs ──
 static void v_start(const m17_call_t *c, void *ctx)
 {
-	(void)c;
 	(void)ctx;
+	m17_voice_rx_caller((uint32_t)(c->src ^ (c->src >> 32)), c->can);
 	STORE(calls, (uint8_t)(calls + 1u));
 }
 
