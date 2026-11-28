@@ -48,6 +48,7 @@ typedef struct {
 #include "radio/radio_p25.h"
 #include "radio/radio_nxdn.h"
 #include "radio/radio_ysf.h"
+#include "radio/radio_m17.h"
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -580,6 +581,9 @@ typedef struct {
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
 #endif
+#if CONFIG_M17
+	radio_m17_view_t m17;	// M17 (docs/spec/m17.md 6): the same
+#endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
 #endif
@@ -724,6 +728,10 @@ void radio_req_ysf_settings(const radio_ysf_settings_t *s);
 // A room command to the node (docs/spec/ysf.md 9; YSF_WX_*: arg the room ID for CONNECT, the first entry for ALL,
 // text for SEARCH). Sent as a short transmission on a YSF channel, refused as PTT would be (view.tx_deny says why)
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
+#endif
+#if CONFIG_M17
+// The M17 settings (RAM only, radio_m17.h): the same
+void radio_req_m17_settings(const radio_m17_settings_t *s);
 #endif
 // A channel whose monitor key toggles digital monitor (the hear all latch) on its release instead of opening the
 // squelch while held: DMR, and conventional NXDN and P25. The radio core and the UI both ask this
