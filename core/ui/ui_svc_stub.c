@@ -274,7 +274,7 @@ static int32_t scan_delay_ms = RADIO_SCAN_DELAY_MS;
 static int32_t scan_resume = SCAN_RESUME_CARRIER, scan_hold_s = RADIO_SCAN_HOLD_S;	// and its resume mode and hold
 static int32_t ysf_vfo[2];	// the VFO in YSF, past the table too: DN Wide
 static int32_t m17_vfo[2];	// the VFO in M17, past the table too: CAN 0, only its own
-static int8_t tx_level_m17;	// M17 TX level, past the table too: Off
+static uint8_t tx_level_m17;	// M17 TX level, past the table too: a choice + 1, 0 = unset (DAGC_M17_TX_DB)
 static int32_t sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch, past the table too: the store's default
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
@@ -308,7 +308,7 @@ int32_t ui_svc_ram_get(uint8_t id)
 	if (id == UI_SET_M17_CAN || id == UI_SET_M17_HEAR_ANY)
 		return m17_vfo[id - UI_SET_M17_CAN];
 	if (id == UI_SET_TX_LEVEL_M17)
-		return tx_level_m17;
+		return dagc_tx_m17_stored(tx_level_m17);
 	if (id == UI_SET_SAT_SQUELCH)
 		return sat_squelch;
 #if CONFIG_RX_AGC
@@ -391,7 +391,7 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 	if (id == UI_SET_TX_LEVEL_M17) {
 		if (value < 0 || value >= (int32_t)TX_LEVEL_CHOICES)
 			return false;
-		tx_level_m17 = (int8_t)value;
+		tx_level_m17 = (uint8_t)(value + 1);
 		return true;
 	}
 	if (id == UI_SET_SAT_SQUELCH) {

@@ -246,12 +246,19 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		level_target = LOAD(tx_target);
 		level_manual = (uint32_t)LOAD(tx_manual_q8) << 8;
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
+		stats.tx_mic_peak = 0;
 	}
 	if (mic) {
 		uint32_t was = level.limited_blocks;
-		tx_level_process(&level, mic, pcm, M17_VOICE_SAMPLES, level_manual, level_target, NULL);
+		tx_level_meter_t in;
+		tx_level_process(&level, mic, pcm, M17_VOICE_SAMPLES, level_manual, level_target, &in);
 		if (level.limited_blocks != was)
 			stats.tx_limited++;
+		if (in.peak >= M17_VOICE_CLIP)
+			stats.tx_clipped++;
+		if (in.peak > stats.tx_mic_peak)
+			stats.tx_mic_peak = in.peak;
+		stats.tx_gain_q16 = level.gain_q16;
 	}
 	c2fxp_encode(&m->c.enc, bits, mic ? pcm : silence);
 	stats.tx_encoded++;

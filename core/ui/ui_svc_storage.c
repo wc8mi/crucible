@@ -416,10 +416,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(m17_vfo) & SETTINGS_M17_CAN;
 	case UI_SET_M17_HEAR_ANY:
 		return (SETTINGS_FIELD(m17_vfo) & SETTINGS_M17_HEAR_ANY) != 0;
-	case UI_SET_TX_LEVEL_M17: {
-		uint8_t c = SETTINGS_FIELD(tx_level_m17);
-		return c < TX_LEVEL_CHOICES ? c : 0;
-	}
+	case UI_SET_TX_LEVEL_M17:
+		return dagc_tx_m17_stored(SETTINGS_FIELD(tx_level_m17));
 #endif
 #if CONFIG_NXDN
 	case UI_SET_NXDN_RATE:
@@ -977,7 +975,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return m17_vfo_set(id, value);
 	case UI_SET_TX_LEVEL_M17:	// ui_svc_apply hands it on
 		st = settings_begin();
-		st->tx_level_m17 = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value : 0);
+		st->tx_level_m17 = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value + 1 : 1);
 		settings_end(hal_millis());
 		return true;
 #endif

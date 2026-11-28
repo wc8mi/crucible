@@ -106,6 +106,7 @@
 #include "ui/ui_svc_aprs.h"
 #include "codeplug/codeplug_tag.h"
 #include "radio/scan.h"
+#include "radio/digital_agc.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -2994,9 +2995,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	// The VFO in YSF as a new radio starts: DN, Wide
 	sim_late[UI_SET_YSF_VOICE - UI_SET_RAM_COUNT] = sim_late[UI_SET_YSF_NARROW - UI_SET_RAM_COUNT] = 0;
-	// The VFO in M17 and its levels as a new radio starts: CAN 0, only its own; Off
+	// The VFO in M17 and its levels as a new radio starts: CAN 0, only its own; TX -30 dBFS (DAGC_M17_TX_DB), RX
+	// AGC Off
 	for (uint8_t id = UI_SET_M17_CAN; id <= UI_SET_RX_AGC_M17; id++)
-		ui_svc_ram_set(id, 0);
+		ui_svc_ram_set(id, id == UI_SET_TX_LEVEL_M17 ? dagc_tx_choice_of_db(DAGC_M17_TX_DB) : 0);
 	sim_late[UI_SET_SCAN_DELAY_MS - UI_SET_RAM_COUNT] = RADIO_SCAN_DELAY_MS;	// the radio core's default
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;

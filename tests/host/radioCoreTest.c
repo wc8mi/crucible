@@ -11287,16 +11287,16 @@ static void test_m17(void)
 
 	// The settings record's VFO bytes seed the RAM settings at boot (radio_sm): CAN, hear every CAN, the destination
 	// trimmed; ALL is BROADCAST
-	radio_m17_settings_t boot;
-	radio_m17_settings(&boot);
-	CHECK(boot.can == 0 && !boot.hear_any && boot.dest[0] == '\0');
+	radio_m17_settings_t seeded;
+	radio_m17_settings(&seeded);
+	CHECK(seeded.can == 0 && !seeded.hear_any && seeded.dest[0] == '\0');
 	radio_m17_seed(0x10u | 7u, "M17-M17 A");
 	radio_m17_settings(&set);
 	CHECK(set.can == 7 && set.hear_any && strcmp(set.dest, "M17-M17 A") == 0);
 	radio_m17_seed(3u, "ALL      ");
 	radio_m17_settings(&set);
 	CHECK(set.can == 3 && !set.hear_any && set.dest[0] == '\0');
-	radio_m17_set_settings(&boot);
+	radio_m17_set_settings(&seeded);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());

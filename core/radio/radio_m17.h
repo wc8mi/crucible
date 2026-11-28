@@ -57,6 +57,9 @@ typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t lsf_ok, lsf_fail, lich_ok, lich_fail, frames, fn_gaps, fec_bits, auth_frames, eot, packets, held;
 	uint32_t c2_frames, c2_concealed, c2_underruns, c2_overflows, tx_encoded;	// the voice path's
+	uint32_t tx_limited, tx_clipped;	// mic blocks peak limited, and clipped before the leveler
+	uint32_t tx_gain_q16;		// the leveler's latest gain
+	uint16_t tx_mic_peak;		// the latest transmission's loudest mic sample
 	uint32_t begins, begin_fails;	// engine starts, and the ones refused (no provider, no fit, no memory)
 } radio_m17_stats_t;
 

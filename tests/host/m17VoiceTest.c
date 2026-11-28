@@ -8,11 +8,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "config.h"
 #include "audio/rx_agc.h"
 #include "m17/m17_bench.h"
 #include "m17/m17_voice.h"
+#include "dsp/tx_level.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -359,6 +361,109 @@ static void testLevel(void)
 	printf("level: raw %.0f, 18 dB down %.0f, leveled to -22 dBFS %.0f, +6 dB manual %.0f\n", raw, quiet, lev, man);
 	CHECK(lev > quiet * 2.5, "a target lifts quiet speech: %.0f from %.0f", lev, quiet);
 	CHECK(man > quiet * 1.5 && man < quiet * 2.6, "the manual gain scales it: %.0f from %.0f", man, quiet);
+
+	// Quiet speech reaches no clip; the same speech 30 dB up, saturated as an overdriven mic ADC gives it, counts
+	// its clipped blocks, and the -30 dBFS target (DAGC_M17_TX_DB) still keeps the encoder's input under the ceiling
+	m17_voice_stats_t s0, s1;
+	m17_voice_stats(&s0);
+	CHECK(s0.tx_clipped == 0 && s0.tx_mic_peak < M17_VOICE_CLIP, "quiet speech is not clipped: %u %u", s0.tx_clipped,
+	      s0.tx_mic_peak);
+	unsigned hot_blocks = 0;
+	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++) {
+		int32_t v = pcm[i] * 256;	// the 1/8 copy 48 dB up: 30 dB over the original
+		pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+	}
+	for (size_t b = 0; b < blocks; b++) {
+		const int16_t *p = &pcm[b * M17_VOICE_SAMPLES];
+		int peak = 0;
+		for (int k = 0; k < M17_VOICE_SAMPLES; k++)
+			peak = abs(p[k]) > peak ? abs(p[k]) : peak;
+		hot_blocks += peak >= (int)M17_VOICE_CLIP;
+	}
+	uint32_t h_hot;
+	tx_rms(pcm, blocks, tx_level_choice_rms(1), 256, &h_hot);
+	m17_voice_stats(&s1);
+	printf("clipped: %u of %zu blocks, mic peak %u, gain %u, limited %u\n", s1.tx_clipped - s0.tx_clipped, blocks,
+	       s1.tx_mic_peak, s1.tx_gain_q16, s1.tx_limited - s0.tx_limited);
+	CHECK(hot_blocks > 0 && s1.tx_clipped - s0.tx_clipped == hot_blocks, "each clipped mic block counted: %u of %u",
+	      s1.tx_clipped - s0.tx_clipped, hot_blocks);
+	CHECK(s1.tx_mic_peak >= 32767 && s1.tx_gain_q16 < TX_LEVEL_UNITY, "the peak and the leveler's cut: %u %u",
+	      s1.tx_mic_peak, s1.tx_gain_q16);
+	free(pcm);
+}
+
+// The leveling's cost per 20 ms frame against the codec's, on this host (printed, not checked): the radio's
+// share is the ratio times the codec's measured share (m17.md 5)
+static double secs(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (double)t.tv_sec + t.tv_nsec / 1e9;
+}
+
+static void testLevelCost(void)
+{
+	size_t blocks;
+	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
+	int16_t out[M17_VOICE_SAMPLES];
+	uint8_t bits[M17_VOICE_BYTES];
+	volatile uint32_t sink = 0;
+	const int reps = 20;
+
+	if (!pcm)
+		return;
+	tx_level_t lv;
+	double t0 = secs();
+	for (int r = 0; r < reps; r++) {
+		tx_level_reset(&lv, TX_LEVEL_UNITY);
+		for (size_t b = 0; b < blocks; b++) {
+			tx_level_meter_t in;
+			sink += tx_level_process(&lv, &pcm[b * M17_VOICE_SAMPLES], out, M17_VOICE_SAMPLES, 0,
+						 tx_level_choice_rms(1), &in);
+			sink += in.peak >= M17_VOICE_CLIP;
+		}
+	}
+	double t_tx = secs() - t0;
+#if CONFIG_RX_AGC
+	rx_agc_t agc;
+	rx_agc_reset();
+	rx_agc_configure(RX_AGC_M17, 3);
+	t0 = secs();
+	for (int r = 0; r < reps; r++) {
+		rx_agc_begin(&agc, RX_AGC_M17, 1, 0);
+		for (size_t b = 0; b < blocks; b++) {
+			memcpy(out, &pcm[b * M17_VOICE_SAMPLES], sizeof out);
+			rx_agc_process(&agc, out, true);
+			sink += (uint16_t)out[0];
+		}
+		rx_agc_end(&agc);
+	}
+	double t_rx = secs() - t0;
+	rx_agc_configure(RX_AGC_M17, 0);
+#else
+	double t_rx = 0;
+#endif
+	c2fxp_encoder_init(&ref_enc);
+	c2fxp_decoder_init(&ref_dec);
+	t0 = secs();
+	for (int r = 0; r < reps; r++)
+		for (size_t b = 0; b < blocks; b++) {
+			c2fxp_encode(&ref_enc, bits, &pcm[b * M17_VOICE_SAMPLES]);
+			sink += bits[0];
+		}
+	double t_enc = secs() - t0;
+	t0 = secs();
+	for (int r = 0; r < reps; r++)
+		for (size_t b = 0; b < blocks; b++) {
+			c2fxp_decode(&ref_dec, out, bits);
+			sink += (uint16_t)out[0];
+		}
+	double t_dec = secs() - t0;
+	double n = (double)reps * (double)blocks;
+	printf("level cost per 20 ms frame (host): tx leveler %.2f us (%.1f %% of encode %.1f us), rx AGC %.2f us "
+	       "(%.1f %% of decode %.1f us)\n", t_tx / n * 1e6, 100 * t_tx / t_enc, t_enc / n * 1e6, t_rx / n * 1e6,
+	       100 * t_rx / t_dec, t_dec / n * 1e6);
+	(void)sink;
 	free(pcm);
 }
 
@@ -423,6 +528,7 @@ int main(void)
 	testQueue();
 	testSilence();
 	testLevel();
+	testLevelCost();
 #if CONFIG_RX_AGC
 	testRxAgc();
 #endif

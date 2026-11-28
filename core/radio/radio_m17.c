@@ -345,6 +345,10 @@ static void count(const m17_engine_view_t *ev)
 	stats.c2_underruns += v.rx_underruns - voice_base.rx_underruns;
 	stats.c2_overflows += v.rx_overflows - voice_base.rx_overflows;
 	stats.tx_encoded += v.tx_encoded - voice_base.tx_encoded;
+	stats.tx_limited += v.tx_limited - voice_base.tx_limited;
+	stats.tx_clipped += v.tx_clipped - voice_base.tx_clipped;
+	stats.tx_mic_peak = v.tx_mic_peak;
+	stats.tx_gain_q16 = v.tx_gain_q16;
 	voice_base = v;
 }
 

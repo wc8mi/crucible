@@ -56,6 +56,10 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "m17.c2_frames=%u\nm17.c2_concealed=%u\nm17.c2_underruns=%u\nm17.c2_overflows=%u\nm17.tx_encoded=%u\n",
 		(unsigned)c.c2_frames, (unsigned)c.c2_concealed, (unsigned)c.c2_underruns, (unsigned)c.c2_overflows,
 		(unsigned)c.tx_encoded);
+	// Transmit levels: blocks the peak limit cut, blocks clipped before the leveler (lower Mic input, not the TX
+	// level), the latest transmission's loudest mic sample and the leveler's gain (65536 = unity)
+	dl_text(t, "m17.tx_limited=%u\nm17.tx_clipped=%u\nm17.tx_mic_peak=%u\nm17.tx_gain_q16=%u\n",
+		(unsigned)c.tx_limited, (unsigned)c.tx_clipped, (unsigned)c.tx_mic_peak, (unsigned)c.tx_gain_q16);
 	debuglink_view_m17_bench(t);
 #else
 	(void)v;

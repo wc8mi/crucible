@@ -305,9 +305,10 @@ typedef struct {
 	uint8_t sat_squelch;
 	// The VFO in M17 (Crucible, docs/crucible/adr/006-m17.md 7; m17-codeplug.md 4), appended to the NXDN block at
 	// 437: m17_vfo is a channel block's byte 0 (SETTINGS_M17_CAN, SETTINGS_M17_HEAR_ANY), m17_dest its destination
-	// (space or NUL padded; blank or "ALL" is BROADCAST). tx_level_m17 and rx_agc_m17: M17's TX level (a
-	// tx_level_choice) and RX AGC (an rx_agc choice), 0 Off, as YSF's. A shorter record, or one without the block's
-	// marker, reads them all 0: CAN 0, this CAN only, BROADCAST, both levels Off
+	// (space or NUL padded; blank or "ALL" is BROADCAST). tx_level_m17: M17's TX level, as tx_level_p25 a
+	// tx_level_choice + 1, 0 = unset (the -30 choice, DAGC_M17_TX_DB). rx_agc_m17: its RX AGC (an rx_agc choice), 0
+	// Off, as YSF's. A shorter record, or one without the block's marker, reads them all 0: CAN 0, this CAN only,
+	// BROADCAST, TX -30, RX AGC Off
 	uint8_t m17_vfo;
 	char m17_dest[9];
 	uint8_t tx_level_m17;

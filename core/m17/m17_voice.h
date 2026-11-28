@@ -65,7 +65,12 @@ typedef struct {
 	uint32_t tx_frames;	// frames handed to the engine
 	uint32_t tx_dropped;	// encoded frames dropped, queue full
 	uint32_t tx_limited;	// mic blocks the leveler's peak limit cut
+	uint32_t tx_clipped;	// mic blocks whose input reached M17_VOICE_CLIP: clipped before the leveler (analog)
+	uint16_t tx_mic_peak;	// the latest transmission's loudest mic sample, before the leveler (0..32768)
+	uint32_t tx_gain_q16;	// the leveler's latest gain (TX_LEVEL_UNITY = 65536 is unity)
 } m17_voice_stats_t;
+// A mic sample this loud is taken as clipped in the analog stage or the converter: no gain after it repairs it
+#define M17_VOICE_CLIP	32000u
 
 // Start on mem (radio task, before the engine starts): receiving, nothing queued
 void m17_voice_begin(m17_voice_mem_t *mem);

@@ -2369,6 +2369,24 @@ static void crawl(const sim_geom_t *g, sim_map_t map, const char *mapname)
 
 // About (Settings > Advanced): every word readable at every display class (nothing shortened with an ellipsis, all
 // the way to the end), no status strip while idle, the strip back while transmitting
+#if CONFIG_M17
+// M17's TX level row: unset, it reads the -30 dBFS choice (DAGC_M17_TX_DB), not Off; Off is a choice of its own
+static void m17_level_checks(void)
+{
+	int32_t was = ui_svc_setting_get(UI_SET_TX_LEVEL_M17);
+	if (was != 1) {
+		printf("FAIL M17 TX level: unset reads %d, not 1 (-30 dBFS)\n", (int)was);
+		fails++;
+	}
+	ui_svc_setting_set(UI_SET_TX_LEVEL_M17, 0);
+	if (ui_svc_setting_get(UI_SET_TX_LEVEL_M17) != 0) {
+		printf("FAIL M17 TX level: Off does not read back\n");
+		fails++;
+	}
+	ui_svc_setting_set(UI_SET_TX_LEVEL_M17, was);
+}
+#endif
+
 static void about_checks(void)
 {
 	char err[300];
@@ -3218,6 +3236,9 @@ int main(void)
 	audio_annotation_checks();
 #endif
 	about_checks();
+#if CONFIG_M17
+	m17_level_checks();
+#endif
 	call_screen_checks();
 #if CONFIG_SIGNAL_METER
 	signal_display_checks();
