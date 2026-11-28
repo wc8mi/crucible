@@ -19,8 +19,8 @@ CONFIG_ZONE_SHARE ?= n
 MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
 
 # M17 voice (docs/crucible/adr/006-m17.md 9): on in every Crucible build since its gate passed, a clean two-way call
-# between two radios (dm1701 and dm32, 7f5b1f5a, 2026-11-28). CONFIG_M17=n on the command line builds without it; CI
-# builds that too (crucible.toml [ci] matrix)
+# between an STM32F4 radio and a C-SKY one (7f5b1f5a, 2026-11-28). CONFIG_M17=n on the command line builds without
+# it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
 # The STM32F4 radios run M17 at the edge of their RAM: these network services, little used on a handheld, are off there
