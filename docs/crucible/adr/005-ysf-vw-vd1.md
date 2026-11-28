@@ -160,7 +160,7 @@ Every new string gets a key and is translated into each catalog before the merge
 | Host, air | The soft modem receiving at 1350 Hz; a Wide channel receiving a Narrow transmission and the reverse; fit at 1350 Hz on both providers |
 | Host, radio core | Path switching (`radioCoreTest`): VW received on a DN channel, PTT refused until the transmit path is restored; levels restored per mode; the memory layout on both platforms |
 | Host, UI | A `uiFlowTest` flow through the two new channel editor rows and the Settings entry; the gallery regenerated |
-| HIL | `tests/hil/test_ysf.py`: VW and V/D mode 1 transmissions decoded off air by `tools/bench/ysftool.py` (opt-in, `--allow-rf`); a `ysf_vw` entry in `tests/hil/features.toml` |
+| HIL | `tests/hil/test_ysf.py`: VW and V/D mode 1 transmissions decoded off air by `tools/bench/ysftool.py`, and calls in each that `ysftool.py gen` writes, played by the bench to the radio (opt-in, `--allow-rf`); a `ysf_vw` entry in `tests/hil/features.toml` |
 | On air | Owner checks, recorded in the bring-up records: a Yaesu radio in VW and in DN to and from Crucible, and a Pi-Star/MMDVM node in each mode. Until they pass, release notes say "untested on air" |
 
 ### 9. Taking code from the fork
@@ -189,7 +189,7 @@ lands.
 | 2 | Receive of V/D mode 1 and VW; `AIR_VOICE_FRAME_MAX` 11; `p25VoiceBegin` frames per burst; path switching; `CONFIG_YSF_VW`; Home and debug link | ysf.md 4 and 8, debuglink.md, build-config.md, feature-matrix.md | VW and V/D mode 1 calls play |
 | 3 | Codeplug byte 2, site, CSV, channel editor and Settings rows; Narrow profile and fit | ysf-codeplug.md 2, ysf.md 1 and 5, user guide | Choice of voice mode and deviation |
 | 4 | Transmit in V/D mode 1 and VW; transmit level measured and fixed | ysf.md 4, user guide | Can call in VW and V/D mode 1 |
-| 5 | HIL tests, on-air records, release notes | bring-up records, feature-matrix.md | Proven on air, or marked untested |
+| 5 | HIL tests, on-air records, release notes; the radio round shared with M17 ([ADR 006](006-m17.md)) | bring-up records, feature-matrix.md | Proven on air, or marked untested |
 
 ## Options considered
 

@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """
-ysftool: YSF DN voice on the bench, through the firmware's own code (core/ysf, core/air, core/fec, built for the
+ysftool: YSF voice on the bench, through the firmware's own code (core/ysf, core/air, core/fec, built for the
 host from tools/bench/ysf: `make -C tools/bench/ysf`, done here when the program is missing or older than its sources).
 
     ysftool.py decode IN [--unpacked | --records] [--json]
-    ysftool.py gen OUT.dibits --call N0CALL --dgid 0 --frames 40
+    ysftool.py gen OUT.dibits --call N0CALL --dgid 0 --frames 40 [--mode dn|vd1|vw]
     ysftool.py selftest
 
 decode reads symbols through the framer and the call layer and prints the call's start, updates and end, then a
-summary: frames, FICH and DCH failures, voice frames. The input is a dibit file (four symbols a byte, the first in
+summary: frames, FICH and DCH failures, voice frames (voice_out: AMBE frames, DN and V/D mode 1; vw_out: VW's IMBE
+frames, with vw_errs the bits their FEC corrected). The input is a dibit file (four symbols a byte, the first in
 bits 7-6, as `fsk4_bench.py rx --out` writes it), one symbol a byte with --unpacked, or the bench receiver's records
 (`fsk4_bench.py rx --records`) with --records. Exit code 0 when a call was heard, else 1.
 
-gen writes a DN voice transmission as the firmware's transmit path builds it (made-up voice frames, radio ID K7Q2Z).
+gen writes a voice transmission as the firmware's transmit path builds it, in DN, V/D mode 1 or VW (made-up voice
+frames, radio ID K7Q2Z). VW and V/D mode 1 follow docs/spec/ysf.md 4.4; on the bench they stand in for a Yaesu radio.
 """
 import argparse
 import json
@@ -75,19 +78,37 @@ def show(lines, as_json):
             print("call_end")
         elif x["ev"] == "stats":
             c = x["call"]
-            print("frames %d, FICH failed %d, DCH failed %d, voice frames %d, FEC bits %d" % (
-                c["frames"], c["fich_fail"], c["dch_fail"], x["voice_out"], c["fec_bits"]))
+            print("frames %d, FICH failed %d, DCH failed %d, voice frames %d, VW frames %d, FEC bits %d" % (
+                c["frames"], c["fich_fail"], c["dch_fail"], x["voice_out"], x.get("vw_out", 0), c["fec_bits"]))
+
+
+MODE_DT = {"dn": 2, "vd1": 0, "vw": 3}     # FICH DT (ysf.md 3.2)
+
+
+def gen(path, call="N0CALL", dgid=0, frames=40, mode="dn"):
+    """A voice transmission's dibit file (gen); returns its gen line"""
+    return run(["gen", path, call, dgid, frames, mode])[0]
+
+
+def voice_frames(stats, mode):
+    """The voice frames a decode handed on for mode: IMBE for VW, else AMBE"""
+    return stats["vw_out"] if mode == "vw" else stats["voice_out"]
 
 
 def selftest():
+    bad = []
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.dibits")
-        run(["gen", path, "N0CALL", 12, 40])
-        call, stats = summary(decode(path))
-    ok = call is not None and call["src"] == "N0CALL" and call["dgid"] == 12 and call["src_id"] == "K7Q2Z" and \
-        stats["voice_out"] == 40 and stats["call"]["fich_fail"] == 0
-    print("ysftool selftest: %s" % ("ok" if ok else "FAILED %r %r" % (call, stats)))
-    return 0 if ok else 1
+        for mode, dt in MODE_DT.items():
+            path = os.path.join(tmp, mode + ".dibits")
+            gen(path, "N0CALL", 12, 40, mode)
+            call, stats = summary(decode(path))
+            # The last frame is filled out with silence: 40 frames or a few more
+            if not (call is not None and call["src"] == "N0CALL" and call["dgid"] == 12 and call["src_id"] == "K7Q2Z"
+                    and call["dt"] == dt and 40 <= voice_frames(stats, mode) <= 44 and stats["call"]["fich_fail"] == 0
+                    and stats["vw_errs"] == 0):
+                bad.append((mode, call, stats))
+    print("ysftool selftest: %s" % ("ok" if not bad else "FAILED %r" % bad))
+    return 0 if not bad else 1
 
 
 def main():
@@ -103,12 +124,13 @@ def main():
     g.add_argument("--call", default="N0CALL")
     g.add_argument("--dgid", type=int, default=0)
     g.add_argument("--frames", type=int, default=40)
+    g.add_argument("--mode", choices=sorted(MODE_DT), default="dn")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
         return selftest()
     if a.cmd == "gen":
-        show(run(["gen", a.path, a.call, a.dgid, a.frames]), True)
+        show([gen(a.path, a.call, a.dgid, a.frames, a.mode)], True)
         return 0
     lines = decode(a.path, a.unpacked, a.records)
     show(lines, a.json)
