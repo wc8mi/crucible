@@ -11288,6 +11288,19 @@ static void test_m17(void)
 	CHECK(strstr(buf, "m17.built=1\n") && strstr(buf, "m17.on=1\n") && strstr(buf, "m17.rx.src=N1ABC\n") &&
 	      strstr(buf, "m17.run.can=5\n") && strstr(buf, "m17.run.dst=ALL\n") && strstr(buf, "m17.rx.deny=none\n"));
 
+	// A beep after the call is mixed into M17's stream, not played on its own: one of its own took the stream over and
+	// stopped it at its end, and no later call decoded (the bench, 6e68d6e4)
+	beep_stats_t bs0, bs1;
+	beep_get_stats(&bs0);
+	req(RREQ_BEEP, BEEP_KEY);
+	run(2000);
+	beep_get_stats(&bs1);
+	CHECK(bs1.shared == bs0.shared + 1 && aud.started && aud.cb != NULL);
+	radio_m17_stats(&s0);
+	m17_far_call("N1ABC", "ALL", 5, 0, 20);
+	radio_m17_stats(&s1);
+	CHECK(s1.c2_frames >= s0.c2_frames + 36);
+
 	// Another CAN is not played; with hear-any it is
 	radio_m17_stats(&s0);
 	m17_far_call("N2DEF", "ALL", 7, 0, 20);

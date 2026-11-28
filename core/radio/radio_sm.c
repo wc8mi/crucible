@@ -271,6 +271,9 @@ static inline bool voice_streaming(void)
 #if CONFIG_P25 && CONFIG_IMBE
 	on = on || p25VoiceStreaming();
 #endif
+#if CONFIG_M17
+	on = on || radio_m17_streaming();	// its own stream, mixing beeps in (radio_m17_set_mixer)
+#endif
 	return on;
 }
 

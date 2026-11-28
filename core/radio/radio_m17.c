@@ -195,6 +195,11 @@ static void stream_start(void)
 	streaming = aud != NULL && aud->start != NULL && aud->start(block, NULL);
 }
 
+bool radio_m17_streaming(void)
+{
+	return streaming;
+}
+
 static void stream_stop(void)
 {
 	if (streaming && aud != NULL) {
