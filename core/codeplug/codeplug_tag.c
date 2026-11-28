@@ -174,13 +174,14 @@ static bool other_id(uint8_t kind)
 	return (kind == 6u || kind == 8u || kind == 9u) && strcmp(codeplug_kind_name(kind), "?") == 0;
 }
 
-// Whether a stored value (v its first got bytes, n its length, t its header) is that editor's: a kind 5 without our
-// algorithm, one of its ids; with layout (its signs found) a kind 4 with byte 3 bit 0, its AES
+// Whether a stored value (v its first got bytes, n its length, t its header) is that editor's: a kind 5 whose block is
+// shorter than ours or starts with neither our algorithm nor 0 (our editors' "no key", 00 00), one of its ids; with
+// layout (its signs found) a kind 4 with byte 3 bit 0, its AES
 static bool other_value(const codeplug_tag_t *t, const uint8_t *v, int n, int got, bool layout)
 {
 	int at = (int)codeplug_tag_params_at(t);
 	if (t->kind == CODEPLUG_KIND_DMR_AES) {
-		return n < at + 2 || got < at + 1 || v[at] != AES_ALG;
+		return n < at + 2 || got < at + 1 || (v[at] != AES_ALG && v[at] != 0u);
 	}
 	if (t->kind == CODEPLUG_KIND_NXDN) {
 		return layout && n >= at + 4 && got >= at + 4 && (v[at + 3] & 1u) != 0;
@@ -192,7 +193,13 @@ static bool other_value(const codeplug_tag_t *t, const uint8_t *v, int n, int go
 // without tags pays no lookup per channel read. Under storage_lock
 static uint8_t seen_serial;
 static uint8_t any_state;	// 0 not looked, 1 none, 2 some
-static uint16_t other_tags;	// tags of that editor's kinds (5 without 0x25, 6, 8, 9)
+static uint16_t other_tags;	// tags of that editor's kinds (5 as other_value says, 6, 8, 9)
+static bool other_keyring;	// its keyring header, found at the last index
+
+void codeplug_tag_keyring(bool found)
+{
+	other_keyring = found;
+}
 
 static bool any_tag(void)
 {
@@ -227,7 +234,7 @@ bool codeplug_tag_other_layout(uint16_t *tags)
 	if (tags != NULL) {
 		*tags = n;
 	}
-	return n != 0 || codeplug_other_keyring();
+	return n != 0 || other_keyring;
 }
 
 void codeplug_tag_apply(uint16_t number, channel_t *ch)
@@ -243,13 +250,13 @@ void codeplug_tag_apply(uint16_t number, channel_t *ch)
 		return;
 	}
 	// That editor's channel reads as unsupported, never as the mode our id means: its AM is no AES channel, its NXDN
-	// AES no scrambled one
-	ch->kind = other_value(&t, v, n, got, other_tags != 0 || codeplug_other_keyring()) ? CODEPLUG_KIND_OTHER : t.kind;
+	// AES no scrambled one. Our "no key" block (00 00) stays AES without a key
+	ch->kind = other_value(&t, v, n, got, other_tags != 0 || other_keyring) ? CODEPLUG_KIND_OTHER : t.kind;
 	ch->system = t.system;
 #if CONFIG_DMR_AES
 	if (ch->kind == CODEPLUG_KIND_DMR_AES) {
 		int at = (int)codeplug_tag_params_at(&t);
-		ch->aes_ref = got >= at + 2 ? (uint16_t)(1u + v[at + 1]) : 0;	// other_value saw the algorithm
+		ch->aes_ref = got >= at + 2 && v[at] == AES_ALG ? (uint16_t)(1u + v[at + 1]) : 0;
 	}
 #endif
 	ch->rx_only = (t.flags & CODEPLUG_TAG_TX) == 0;

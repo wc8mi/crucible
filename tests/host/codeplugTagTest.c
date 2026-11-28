@@ -645,6 +645,11 @@ static void test_other_layout(void)
 	CHECK(strcmp(codeplug_kind_name(c.kind), "?") == 0);
 	CHECK(get(11).kind == CODEPLUG_KIND_OTHER);
 	CHECK(get(10).kind == CODEPLUG_KIND_DMR_AES);	// ours, with its algorithm, stays AES
+	static const uint8_t no_key[] = { 0x00, 0x00 };	// our editors' AES channel with no key picked
+	raw_tag(16, "NoKey", CODEPLUG_KIND_DMR_AES, CODEPLUG_TAG_TX, no_key, sizeof no_key);
+	CHECK(codeplug_tag_other_layout(&tags) && tags == 1);
+	CHECK(get(16).kind == CODEPLUG_KIND_DMR_AES && get(16).aes_ref == 0);
+	CHECK(codeplug_tag_remove(16));
 	raw_tag(13, "AM2", 5, 0, not_aes, sizeof not_aes);
 	CHECK(codeplug_tag_other_layout(&tags) && tags == 2 && get(13).kind == CODEPLUG_KIND_OTHER);
 
@@ -675,9 +680,9 @@ static void test_other_layout(void)
 	fresh();
 	raw_tag(11, "NX", CODEPLUG_KIND_NXDN, CODEPLUG_TAG_TX, nxdn, sizeof nxdn);
 	keyring(false);
-	CHECK(!codeplug_other_keyring() && !codeplug_tag_other_layout(NULL) && get(11).kind == CODEPLUG_KIND_NXDN);
+	CHECK(!codeplug_tag_other_layout(NULL) && get(11).kind == CODEPLUG_KIND_NXDN);
 	keyring(true);
-	CHECK(codeplug_other_keyring() && codeplug_tag_other_layout(&tags) && tags == 0);
+	CHECK(codeplug_tag_other_layout(&tags) && tags == 0);
 	CHECK(get(11).kind == CODEPLUG_KIND_OTHER && get(11).rx_only == false);
 }
 

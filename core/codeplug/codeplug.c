@@ -123,7 +123,6 @@ static uint8_t used[CH_MAX / 8];	// bit set = channel record passed the checks
 // Bit per bank where a read failed at the index (its in-use bitmap, or a record it marks): which of its channels exist
 // isn't known, so until an index reads it nothing writes that bitmap (it would clear their bits) or a free slot there
 static uint8_t banks_unread;
-static bool other_keyring;	// another editor's keyring header found at the last index (codeplug_other_keyring)
 
 // The Open25 web editor's AES keyring (docs/spec/channel-modes.md 2.5): a 16 byte header at EEPROM 0x7C00, the
 // magic "DVAES1" and two NULs, slot count 4, entry size 96, CRC-32 of bytes 0-11 at 12. Our layout leaves 0x7C00 unused
@@ -547,11 +546,6 @@ static bool keyring_found(void)
 	       h[9] == 96u && le32(&h[12]) == storage_crc32(0, h, 12);
 }
 
-bool codeplug_other_keyring(void)
-{
-	return other_keyring;
-}
-
 static codeplug_source_t index_all(void)
 {
 	const hal_flash_map_t *m = have_flash() ? board.flash->map : NULL;
@@ -568,7 +562,7 @@ static codeplug_source_t index_all(void)
 		index_channels();
 		index_evidence();
 	}
-	other_keyring = keyring_found();
+	codeplug_tag_keyring(keyring_found());	// a sign of that editor's tag layout
 	// Records in use that fail the rule are another firmware's codeplug: shown as none (the built-in set), the bytes
 	// left alone
 	if (codeplug_foreign()) {

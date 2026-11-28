@@ -93,9 +93,6 @@ codeplug_source_t codeplug_source(void);
 bool codeplug_foreign(void);
 // The evidence counts behind it: the good and bad open-firmware records found
 void codeplug_evidence(uint16_t *good, uint16_t *bad);
-// Another editor's AES keyring header was found at the last index: a sign of its tag layout (codeplug_tag.h,
-// docs/spec/channel-modes.md 2.5)
-bool codeplug_other_keyring(void);
 // "Start new": clear what the radio reads of the other firmware's codeplug (general settings up to the hang times,
 // boot text, quick keys, contacts) and start a stored one from the built-in set. true when the codeplug is ours after
 bool codeplug_start_new(void);

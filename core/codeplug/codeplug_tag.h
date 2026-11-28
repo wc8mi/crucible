@@ -81,6 +81,8 @@ bool codeplug_tag_other_layout(uint16_t *tags);
 // A live tag applied to a channel just read (kind, system, receive only); nothing for an untagged one. A codeplug with
 // no tag at all pays one walk of the tag keys per change of codeplug_kv_serial()
 void codeplug_tag_apply(uint16_t number, channel_t *ch);
+// At each index: whether the open-firmware image holds the other editor's AES keyring header (2.5)
+void codeplug_tag_keyring(bool found);
 // What a channel write does to the tag at its number (2.4)
 enum {
 	CODEPLUG_TAG_W_NONE,	// there is none

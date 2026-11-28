@@ -133,12 +133,13 @@ own. Some clash with ours:
 
 **Signs.** Any one of these marks a codeplug as that editor's:
 
-- a tag of kind 5 whose block is shorter than 2 octets or doesn't start with 0x25;
+- a tag of kind 5 whose block is shorter than 2 octets or starts with neither 0x25 nor 0x00 (our editors write an AES
+  channel with no key picked as 00 00);
 - a tag of kind 6, 8 or 9 while our registry (4) has no row for that id;
 - its AES keyring header at EEPROM offset 0x7C00 of the open-firmware image: `DVAES1`, two NULs, slot count 4, entry
   size 96, then the CRC-32 (IEEE, little endian) of octets 0-11 at 12. Our layout leaves 0x7C00 unused.
 
-**Reading.** A live tag of kind 5 without 0x25, or of kind 6, 8 or 9, makes its channel unsupported (6): it reads as
+**Reading.** A live tag of kind 5 that is such a sign, or of kind 6, 8 or 9, makes its channel unsupported (6): it reads as
 kind 0xFE (`CODEPLUG_KIND_OTHER`), which no build runs. That AM channel is never an AES channel. When the codeplug shows
 a sign, a kind 4 tag with byte 3 bit 0 set is that editor's AES and reads as unsupported too, never as a scrambled
 channel. Kind 0xFE is never stored. A write from the radio lets such a tag follow its channel (2.4) and keeps its kind
@@ -153,7 +154,7 @@ provisioned it.
 A merge that gives 6, 8 or 9 a row in our registry drops that id from the signs.
 
 Debug link (`storage` view): `codeplug.other_layout` (1: a sign was found) and `codeplug.other_tags` (the tags of
-kinds 5 without 0x25, 6, 8 and 9). The Codeplug Editor applies the same rules and warns when it opens such a codeplug.
+kind 5 that are signs, and of kinds 6, 8 and 9). The Codeplug Editor applies the same rules and warns when it opens such a codeplug.
 
 ## 3. Key families
 
