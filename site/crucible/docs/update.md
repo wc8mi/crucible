@@ -85,7 +85,8 @@ steps for your radio. The steps are also on the [Radios](radios.md) page.
 
 ### What the update keeps
 
-The update keeps your channels, settings, calibration and the voice codec. The Crucible images do not contain a voice
+The update keeps your channels, settings, calibration and the voice codec. It sets **Mic AGC**, **Digital AGC RX**
+and **Digital AGC TX** to on. Refer to [Audio](audio.md#after-an-update). The Crucible images do not contain a voice
 codec. The site does not change the codec that is in the radio.
 
 ### An older version

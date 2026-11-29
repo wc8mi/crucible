@@ -35,3 +35,7 @@ CONFIG_NET_RIGCTL ?= n
 CONFIG_MDNS ?= n
 CONFIG_TFTP ?= n
 endif
+
+# Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
+# and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
+CONFIG_AUDIO_AGC_ON_UPDATE ?= y

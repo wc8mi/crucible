@@ -1018,6 +1018,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, m17_dest), 438 },
 		{ offsetof(settings_t, tx_level_m17), 447 },
 		{ offsetof(settings_t, rx_agc_m17), 448 },
+		{ offsetof(settings_t, fw_build), 449 },
 	};
 	CHECK(sizeof(settings_t) == 452);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
@@ -1466,6 +1467,30 @@ static void test_settings_digital_agc(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Crucible's audio defaults after a firmware change (settings_fw_build_check; boot-level cases in settingsFwTest.c):
+// another build sets Mic AGC, Digital AGC RX and TX On and records the build, the same build changes nothing, an
+// unknown build (0) changes nothing. Only the low 24 bits of the commit count
+static void test_settings_fw_build(void)
+{
+	const uint8_t both = SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL;
+	settings_t s;
+	settings_defaults(&s);
+	CHECK(s.fw_build[0] == 0 && s.fw_build[1] == 0 && s.fw_build[2] == 0 && !(s.accent & SETTINGS_AUDIO_AGC));
+	s.agc_manual = both | 0x40u;	// a bit the check leaves alone
+	s.accent = SETTINGS_AUDIO_NO_NOISE_REDUCTION;
+	CHECK(!settings_fw_build_check(&s, 0));
+	CHECK(s.agc_manual == (both | 0x40u) && !(s.accent & SETTINGS_AUDIO_AGC));
+	CHECK(settings_fw_build_check(&s, 0x12abcdefu));
+	CHECK((s.accent & SETTINGS_AUDIO_AGC) && (s.accent & SETTINGS_AUDIO_NO_NOISE_REDUCTION) && s.agc_manual == 0x40u);
+	CHECK(s.fw_build[0] == 0xef && s.fw_build[1] == 0xcd && s.fw_build[2] == 0xab);
+	s.accent &= (uint8_t)~SETTINGS_AUDIO_AGC;	// the user turns them Off
+	s.agc_manual |= both;
+	CHECK(!settings_fw_build_check(&s, 0x12abcdefu) && !settings_fw_build_check(&s, 0x99abcdefu));
+	CHECK(!(s.accent & SETTINGS_AUDIO_AGC) && (s.agc_manual & both) == both);
+	CHECK(settings_fw_build_check(&s, 0x12abcdeeu));
+	CHECK((s.accent & SETTINGS_AUDIO_AGC) && (s.agc_manual & both) == 0 && s.fw_build[0] == 0xee);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -1871,6 +1896,7 @@ int main(void)
 	test_settings_basic();
 	test_settings_receive_agc();
 	test_settings_digital_agc();
+	test_settings_fw_build();
 	test_settings_nxdn_default();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();

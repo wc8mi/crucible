@@ -108,6 +108,11 @@ switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
+[feature.audio_agc_on_update]
+switch = "AUDIO_AGC_ON_UPDATE"
+spec = "docs/spec/settings-store.md"
+source = ["core/settings/settings.c"]
+
 [feature.p25_tx_agc]
 switch = "P25_TX_AGC"
 spec = "docs/spec/p25.md"

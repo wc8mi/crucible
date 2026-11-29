@@ -1636,9 +1636,15 @@ TESTS   += settingsTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
+# Crucible's audio defaults after a firmware change, through settings_init: the switch on, a fixed commit
+TESTS   += settingsFwTest
+settingsFwTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=1 -DRFOUNDRY_GIT_ID=0x12abcdefu -o $@ settingsFwTest.c $(STORE)
+
 run: run-settings
-run-settings: settingsTest digitalAgcTest spiNorTest spiNandTest nandSectorsTest
+run-settings: settingsTest settingsFwTest digitalAgcTest spiNorTest spiNandTest nandSectorsTest
 	./settingsTest
+	./settingsFwTest
 	./digitalAgcTest
 	./spiNorTest
 	./spiNandTest

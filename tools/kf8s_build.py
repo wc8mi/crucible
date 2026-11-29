@@ -322,7 +322,8 @@ def package_readme(version, parrot, without_aes, ysf=False, product=None, prerel
         + ('YSF TEST: experimental YSF (C4FM DN) receive and transmit, incomplete. DMR and P25 trunking are\n'
            'left out of this build. Report any YSF behavior with the version above.\n'
            if ysf else '') +
-        'An upgrade from older settings resets receive AGC to Off and hides the audio levels display.\n'
+        'Each firmware update turns Mic AGC, Digital AGC RX and Digital AGC TX On; you can turn each Off.\n'
+        'An upgrade from older settings hides the audio levels display.\n'
         'An ambiguous legacy counter blocks AES transmission until recovery. On AES-enabled images, open\n'
         'Settings > Advanced > AES recovery. Choose Keep AES counter, when available, only if you can verify\n'
         'the stored value is this radio\'s latest genuine AES reservation. Otherwise retire every AES transmit\n'
