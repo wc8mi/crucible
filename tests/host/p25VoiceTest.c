@@ -22,10 +22,13 @@ static bool running, spk_on;
 static bool speaker_pending;
 static unsigned pending_checks;
 static int starts, stops;
+static bool refuse_start;	// the board can't start the stream now
 static bool fake_start(audio_block_cb_t cb, void *ctx)
 {
 	(void)cb;
 	(void)ctx;
+	if (refuse_start)
+		return false;
 	running = true;
 	starts++;
 	return true;
@@ -205,6 +208,32 @@ static void testShortCallAndNewCall(void)
 	for (int i = 0; i < P25_VOICE_LEAD + 9; i++)
 		heard |= block();
 	CHECK(heard, "frames without a start did not play");
+}
+
+// The call number is 8 bits and zero means no call yet: the 256th call is not zero, so it starts a stream that is not
+// running (one the board refused, or one stopped between calls)
+static void testCallSequenceWrap(void)
+{
+	bool heard = false;
+
+	begin();
+	refuse_start = true;
+	for (unsigned i = 0; i < UINT8_MAX; i++) {
+		hk->rx_start(NULL, NULL);
+		p25VoicePoll();
+		hk->rx_end(NULL);
+	}
+	refuse_start = false;
+	CHECK(!running, "the stream started while the board refused it");
+	hk->rx_start(NULL, NULL);
+	ldu(0);
+	hk->rx_end(NULL);
+	p25VoicePoll();
+	CHECK(running, "the 256th call did not start the stream");
+	for (int i = 0; running && i < P25_VOICE_LEAD + P25_VOICE_FRAMES; i++)
+		heard |= block();
+	CHECK(heard, "the 256th call was not played");
+	p25VoiceEnd();
 }
 
 static bool mixing;
@@ -987,6 +1016,7 @@ int main(void)
 	testPlayback();
 	testBadAndOverflow();
 	testShortCallAndNewCall();
+	testCallSequenceWrap();
 	testMixerAndTx();
 	testTransmit();
 	testRouteTakeover();
