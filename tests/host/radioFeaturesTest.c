@@ -1900,13 +1900,16 @@ static void test_scan_dmr_mid_call(void)
 
 // #595: digital monitor on when the scan starts stays on at every stop. A call to a talkgroup we don't listen to then
 // holds the scan, the channel the scan ends on keeps digital monitor, and turning it off mid-scan ends it for the scan.
-// Turned on mid-scan with the monitor key (a short press on a DMR stop), it holds for the rest of the scan the same way
+// Turned on mid-scan with the monitor key (a short press on a DMR stop), it holds for the rest of the scan the same way.
+// Asked for on an FM channel (the UI's Monitor by default, as a zone scan starts), it waits for the digital stops:
+// the view shows it only there
 static void test_scan_dmr_digital_monitor(void)
 {
-	enum { LATCHED, OFF_MID_SCAN, KEY_MID_SCAN };
-	for (int how = LATCHED; how <= KEY_MID_SCAN; how++) {
+	enum { LATCHED, OFF_MID_SCAN, KEY_MID_SCAN, FROM_FM };
+	for (int how = LATCHED; how <= FROM_FM; how++) {
 		start();
-		all_dmr();
+		if (how != FROM_FM)
+			all_dmr();
 		signal_on(0, 438500000, 30, no_tone);
 		hw.sig[0].tdma = true;
 		air.on = true;
@@ -1917,7 +1920,8 @@ static void test_scan_dmr_digital_monitor(void)
 		req(RREQ_ZONE_POS, 6);
 		if (how != KEY_MID_SCAN) {
 			req(RREQ_DMR_HEAR_ALL, 1);
-			CHECK(sm.view.dmr.hear_all_latch);
+			CHECK(sm.hear_all_latch && sm.view.dmr.hear_all_latch == (how != FROM_FM));
+			CHECK(sm.view.ch.mode == (how == FROM_FM ? RADIO_MODE_FM : RADIO_MODE_DMR));
 		}
 		req(RREQ_SCAN, RSCAN_ZONE);
 		run(100);

@@ -92,7 +92,10 @@ up to 1.5 s while its squelch waits for a field (a late entry's talk group or gr
 move on from one that doesn't ([p25.md](p25.md) 7.1). Digital monitor on when a zone or VFO scan starts (the hear-all latch, [dmr-voice.md](dmr-voice.md) 1) stays on
 at every stop (`hear_all_latch` in the view), so a call to any talkgroup is played and holds the scan; the channel the
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
-the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell.
+the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell. Settings > Talk & listen >
+Monitor by default asks for it once as a zone scan starts (the UI, `ui_svc_hear_all`), from any channel, and again when
+the setting is turned on during one. Asked for at an FM stop, it is carried for the scan, but the view shows it only at
+the digital stops (`radio_dmon_mode`).
 
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never

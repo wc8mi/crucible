@@ -74,6 +74,7 @@
 #define TL_P25_TX	TL_MIC TL_M17 TL_YSF TL_NXDN " up"
 #define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
+#define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
 #define TL_M17_RX	TL_AGC_TX TL_M17
 #define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
@@ -1376,8 +1377,29 @@ static const flow_t flows[] = {
 	{ "S Up/Down on Home: talk target", "ok 7 8 down down ok ok long:back", "up", "talk=91 toast=Talking_to", 1,
 	  false },
 	{ "S Up/Down: back to the default", "ok 7 8 down down ok ok long:back up", "down", "talk=3100", 1, false },
-	{ "S hear all by default", "ok 7 3 down down down down down down down ok long:back", "up up", "hearall=1 pos=5", 2, false },
-	{ "S hear all by default: BACK", "ok 7 3 down down down down down down down ok long:back up up", "back", "hearall=0", 1, false },
+	{ "S hear all by default", HEAR_ALL_DEFAULT, "up up", "hearall=1 pos=5", 2, false },
+	{ "S hear all by default: BACK", HEAR_ALL_DEFAULT " up up", "back", "hearall=0", 1, false },
+	// Every channel with digital monitor (radio_dmon_mode), not only DMR; and a zone scan carries it from wherever it
+	// started, an FM channel too, so every digital stop hears all
+#if CONFIG_NXDN
+	{ "S hear all by default: an NXDN channel", HEAR_ALL_DEFAULT " chkind:3,nxdn", "dlpos:3 dlmode:nxdn",
+	  "mode=nxdn hearall=1", 0, false },
+	{ "S hear all by default: DMR to NXDN for now", HEAR_ALL_DEFAULT, "dlmode:nxdn", "mode=nxdn hearall=1", 0, false },
+#endif
+#if CONFIG_P25
+	{ "S hear all by default: a P25 channel", HEAR_ALL_DEFAULT " chkind:3,p25", "dlpos:3 dlmode:p25",
+	  "mode=p25 hearall=1", 0, false },
+#endif
+	{ "S hear all by default: not on FM", HEAR_ALL_DEFAULT " chhz:3,146520000", "dlpos:3", "mode=fm hearall=0", 0,
+	  false },
+	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12,
+	  false },
+	{ "S hear all by default: a zone scan from FM", HEAR_ALL_DEFAULT " chhz:3,146520000 dlpos:3", "ok 6 1",
+	  "scanning=1 hearall=0 scanhearall=1", 3, false },
+	{ "S hear all by default off: a zone scan from FM", "chhz:3,146520000 dlpos:3", "ok 6 1",
+	  "scanning=1 scanhearall=0", 3, false },
+	{ "S hear all by default turned on during a zone scan", "chhz:3,146520000 dlpos:3 ok 6 1", HEAR_ALL_DEFAULT,
+	  "scanning=1 scanhearall=1", 12, false },
 	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down ok", "set70=0", 10, false },
 #if CONFIG_TX_MIC_LIMITER
 	// The Digital AGC rows sit near the end of Talk & listen (TL_* above): with a switch On its rows are dimmed and

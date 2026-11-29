@@ -10109,6 +10109,24 @@ static void test_nxdn_scan(void)
 	nxdn_engine_tx_stop(&nfar);
 	run(600);
 	req(RREQ_SCAN, RSCAN_STOP);
+	// Digital monitor asked for on the FM channel the scan starts from (the UI's Monitor by default): the view shows it
+	// only at digital stops, and the other RAN's call holds the NXDN stop and plays. The scan's end keeps it there
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(!sm.view.dmr.hear_all_latch);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	nfar_begin(true, 9, 2004, false, 21);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	CHECK(scan_holds_on(3, 4000, &visits) && sm.view.dmr.hear_all_latch);
+	run(500);
+	CHECK((v->flags & RADIO_NXDN_PLAYED) && v->dst == 21 && v->ran == 9);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.channel_number == 3 && sm.view.dmr.hear_all_latch);
+	nxdn_engine_tx_stop(&nfar);
+	run(600);
+	req(RREQ_DMR_HEAR_ALL, 0);
 
 	// A 4800 bit/s channel on a board that only transmits 2400 symbols/s: never a stop. At 9600 it is one again
 	stored_nxdn[3].conv.rate9600 = false;
