@@ -39,9 +39,9 @@ no receiver for this report. To report a crash to Crucible, give a photo of the 
 <!-- requires: SUPPORT_INFO -->
 
 **Settings > Advanced > About** shows the release, the build, the source of the build and the chips of the radio.
-Give these lines in each issue.
+Give these lines in each issue. The start screen and **About** show the name Crucible. The **License** line of
+**About** also names RadioFoundry, because parts of Crucible come from RadioFoundry.
 <!-- spec: docs/spec/support-info.md -->
-<!-- unsure: Do the radio screens (splash, About, Version) say Crucible or RadioFoundry? (Dave) -->
 
 ## No voice on DMR, NXDN or YSF
 

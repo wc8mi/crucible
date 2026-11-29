@@ -11,7 +11,9 @@ FM operates on all channels and in the VFO. FM does not use the voice codec.
 
 ## Quick settings
 
-Push **\*** on the Home screen. Then push a number key:
+Push **\*** on the Home screen. Then push a number key. Or select a setting with **Up** and **Down**, then push
+**OK**. A radio without a keypad has other keys for **\*** and the number keys: see [Keys](radios.md#keys).
+The keys and settings are the same on all radios.
 
 | Key | Setting |
 |---|---|
@@ -29,7 +31,6 @@ Push **\*** on the Home screen. Then push a number key:
 A change from quick settings stays until you change the channel. To keep it, hold **OK** on the Home screen. The
 radio then saves the change in the channel.
 <!-- spec: docs/spec/ui.md -->
-<!-- unsure: Are the quick settings keys the same on every radio, {{boards/md9600}} too? (Dave) -->
 
 ## Squelch
 
@@ -69,8 +70,11 @@ tones**. Set **FM end tone** to **On air**.
 Hold **PTT** on an FM channel. Then push **0** to **9**, **\*** or **#**. The radio sends the DTMF tone of the key
 for as long as you push the key. The microphone is silent while a tone plays.
 
+While you hold **PTT**, these keys send only tones. They do not open quick settings or a menu. The keys **A** to
+**D** of a hand microphone send the tones A to D. When the keys are locked, the keys send no tones. On a radio
+without a keypad, use the keys of the hand microphone: see [Keys](radios.md#keys).
+
 The radio does not keep DTMF codes, and it does not decode DTMF.
-<!-- unsure: Does a number key with PTT held send DTMF on every radio, with no conflict with quick settings or side keys? (Dave) -->
 
 ## VOX
 <!-- requires: VOX -->

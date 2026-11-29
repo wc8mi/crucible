@@ -86,14 +86,17 @@ Without a GPS fix, it answers **no fix**.
 ## Emergency
 <!-- requires: DMR_EMERGENCY -->
 
-Hold the **Power level** key for 1.5 s to start an emergency. Hold the key again to stop it. The radio sends 3
-alarms. Then it transmits your microphone for 10 s. Emergency does not operate on FM, on a channel for receive only
-or without a DMR ID. Of the Crucible radios, only {{boards/dm1701}} has a **Power level** key.
+Hold the emergency key for 1.5 s to start an emergency. Hold the key again to stop it. The radio sends 3 alarms.
+Then it transmits your microphone for 10 s. Emergency does not operate on FM, on a channel for receive only or
+without a DMR ID.
+
+On {{boards/dm1701}}, the emergency key is the lowest side key. A push of that key changes the transmit power. The
+other radios have no emergency key from the start. In **Settings > Keys**, set the hold of a side key to
+**Emergency**.
 <!-- spec: docs/spec/dmr-emergency.md -->
 
 When the radio receives an emergency, push **OK** to accept it. Push **#** for the actions. Push **Back** to hide
 the alert.
-<!-- unsure: Is the Power level key on {{boards/dm1701}} only? Does {{boards/md9600}} have it, or another emergency key? (Dave) -->
 
 ## Roaming
 <!-- requires: DMR_ROAMING -->

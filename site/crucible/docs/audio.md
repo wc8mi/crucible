@@ -51,9 +51,9 @@ is 5.
 ## Volume bar
 <!-- requires: VOLUME_BAR -->
 
-When you turn the volume knob, the screen shows a volume bar for 3 s. This operates on radios where the firmware
-reads the knob.
-<!-- unsure: Which radios read the volume knob and show the bar: {{boards/dm32}} and {{boards/md9600}} too? (Dave) -->
+When you turn the volume knob, the screen shows a volume bar for 3 s. Only {{boards/dm1701}} and {{boards/mduv380}}
+show the bar. On {{boards/dm32}} and {{boards/md9600}}, the knob controls the amplifier directly. The firmware does
+not read it. {{boards/db25d}} has no volume knob: use **Settings > Sound > Volume**.
 
 ## Signal meter
 <!-- requires: SIGNAL_METER -->

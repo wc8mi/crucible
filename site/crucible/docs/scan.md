@@ -48,4 +48,3 @@ Dual watch listens to two channels, A and B. Each channel can be in a different 
 **PTT** transmits on the selected channel. **Settings > Talk & listen > Dual watch delay** sets the time on each
 channel. The default is 1 s. All Crucible radios have one receiver. Thus the radio can miss a call on the other
 channel.
-<!-- unsure: Does * then 7 start dual watch on every radio, {{boards/md9600}} too? (Dave) -->

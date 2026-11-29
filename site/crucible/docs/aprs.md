@@ -58,8 +58,14 @@ in USB network mode.
 - **Position source**: **Auto** uses the GPS, then the fixed position.
 - **Fixed position**: a latitude and a longitude, or a grid square.
 
-Not all radios have a GPS module. {{boards/dm1701}} has no module from the factory. It finds a module that you add.
-<!-- unsure: Which {{boards/db25d}} and {{boards/dm32}} variants have a GPS module? (Dave) -->
+Not all radios have a GPS module, and not all versions of one model have it. {{boards/dm32}} has a module. Some
+versions of {{boards/db25d}}, {{boards/md9600}} and {{boards/mduv380}} have a module. Other versions do not.
+{{boards/dm1701}} has no module from the factory, but it finds a module that you add.
+<!-- unsure: {{boards/db25d}}: GPS on some versions comes from Dave's memory. Confirm on a radio (QA). -->
+
+You do not have to know the version of your radio. The radio looks for a GPS module by itself. When it finds one,
+the status bar shows a GPS symbol. When it finds none, the **GPS** rows show **No GPS on this radio** and the GPS
+screen shows **No GPS, or it is off**. The radio then uses the **Fixed position**.
 
 ## Position screen
 <!-- requires: GPS_SKY -->

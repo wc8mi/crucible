@@ -7,7 +7,8 @@ order: 40
 requires: UI_SETTINGS
 summary: The Settings menu, keys, transmit power, the display, language and battery saver.
 ---
-To open **Settings**, push **OK**, then **7**. You can also push **\***, then **0**. Push a number key to open a
+To open **Settings**, push **OK**, then **7**. You can also push **\***, then **0**
+([Keys](radios.md#keys) gives the keys of a radio without a keypad). Push a number key to open a
 group. The radio saves each change immediately.
 
 ## Keys
@@ -20,7 +21,6 @@ group. The radio saves each change immediately.
 | **Long press time** | 600 ms |
 | **Key repeat** | 120 ms |
 | **Up/Down on Home** | **Channel** |
-<!-- unsure: Do the shortcuts on {{boards/db25d}} use P1 as the side key the page names? (Dave) -->
 
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->

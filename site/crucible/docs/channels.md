@@ -44,7 +44,6 @@ To change a zone, push **#** on it. The radio saves each change immediately.
 - **Add channel** adds a channel to the zone.
 - Push **#** on a channel to move it up or down, copy it, change it or remove it from the zone.
 - **Zone options** renames, copies or deletes the zone.
-<!-- unsure: Are the zone sharing rows gone from the zone menus in a Crucible build? (Dave) -->
 
 ## Contacts
 <!-- requires: CONTACT_EDIT -->

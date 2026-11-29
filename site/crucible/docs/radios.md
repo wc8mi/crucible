@@ -17,3 +17,18 @@ features.
 <!-- unsure: Do the {{boards/dm32}} update mode steps match ADR 001 revision 2? (Dave) -->
 
 {{radio-table}}
+
+## Keys
+
+These pages name the keys of a radio with a keypad: **\***, **#** and **0** to **9**. Two radios have no keypad on
+the front panel. On these radios, use these keys:
+
+| Key on these pages | {{boards/md9600}} | {{boards/db25d}} |
+|---|---|---|
+| **\*** | **P1**, or **\*** on the hand microphone | **P1**, or **P6** on the hand microphone |
+| **#** | **P2**, or **#** on the hand microphone | **P2**, or **P7** on the hand microphone |
+| **0** to **9** | The hand microphone | The hand microphone |
+| DTMF **A** to **D** | **A** to **D** on the hand microphone | **P4** to **P7** on the hand microphone |
+
+On {{boards/db25d}}, the **\*** and **#** keys of the hand microphone move down and up. Without the hand
+microphone, select an item with the knob, then push **OK**.
