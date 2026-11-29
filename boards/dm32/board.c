@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Baofeng DM-32UV: board descriptor, IO mux and reset-time pin levels, key map
 #include "board.h"
 #include "config.h"
@@ -103,7 +104,7 @@ const board_t board = {
 	.power_default = 1,	// low
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
 	.rx_agc_default_db = -30,
-	.tx_level_default_db = -26,
+	.tx_level_default_db = -30,	// -26 before the AMBE path removed the mic's DC (ADR 003, revision 1)
 	.display = &dm32_display,
 	.input = &dm32_input,
 	.keymap = keymap,

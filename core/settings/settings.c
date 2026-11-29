@@ -216,6 +216,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 		s->ysf_vfo = 0;
 		s->sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;
 		m17_vfo_default(s);
+		memset(s->fw_build, 0, sizeof s->fw_build);	// another firmware's bytes: no build seen
 		return;
 	}
 	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
@@ -270,6 +271,21 @@ static void aes_migration_check(settings_t *s, size_t bytes)
 	}
 }
 
+// The commit this firmware was built from (the Makefile passes it to the files that name it; 0 in a build without git)
+#ifndef RFOUNDRY_GIT_ID
+#define RFOUNDRY_GIT_ID 0u
+#endif
+
+// Crucible: a firmware change sets the three audio switches On (settings_fw_build_check). Whether live changed
+static bool fw_update_defaults(void)
+{
+#if CONFIG_AUDIO_AGC_ON_UPDATE
+	return settings_fw_build_check(&live, RFOUNDRY_GIT_ID);
+#else
+	return false;
+#endif
+}
+
 settings_load_t settings_init(void)
 {
 	const hal_flash_map_t *m = storage_map();
@@ -282,6 +298,7 @@ settings_load_t settings_init(void)
 	valid_mask = 0;
 	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
 	if (!have_flash) {
+		fw_update_defaults();
 		saved = live;
 		stats.load = storage_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN : SETTINGS_RAM;
 		return (settings_load_t)stats.load;
@@ -372,8 +389,22 @@ settings_load_t settings_init(void)
 	}
 	storage_unlock();
 	saved = live;
-	dirty = false;
+	dirty = fw_update_defaults();	// saved once, so the store holds what the radio runs
 	return (settings_load_t)stats.load;
+}
+
+bool settings_fw_build_check(settings_t *s, uint32_t build)
+{
+	build = settings_fw_build(build);
+	uint32_t seen = (uint32_t)s->fw_build[0] | (uint32_t)s->fw_build[1] << 8 | (uint32_t)s->fw_build[2] << 16;
+	if (build == 0 || build == seen)
+		return false;
+	s->accent |= SETTINGS_AUDIO_AGC;
+	s->agc_manual &= (uint8_t)~(SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL);
+	s->fw_build[0] = (uint8_t)build;
+	s->fw_build[1] = (uint8_t)(build >> 8);
+	s->fw_build[2] = (uint8_t)(build >> 16);
+	return true;
 }
 
 // Before settings_init: the defaults

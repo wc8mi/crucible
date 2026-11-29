@@ -24,12 +24,19 @@ The radio keeps the levels of ten recent callers until you set it to off.
 
 **Settings > Display > RX audio levels** shows the input and output levels of the receive AGC.
 
+### After an update
+<!-- requires: AUDIO_AGC_ON_UPDATE -->
+
+The first start after a firmware update sets **Mic AGC**, **Digital AGC RX** and **Digital AGC TX** to on. These
+levels operate best on all the radios. You can set each switch to off. The next update sets them to on again.
+<!-- spec: docs/crucible/adr/003-digital-agc.md -->
+
 ## Microphone and transmit level
 <!-- requires: TX_MIC_LIMITER TX_DC_BLOCK -->
 
 | Mode | Level with Digital AGC TX on |
 |---|---|
-| DMR, NXDN, YSF | -26 dBFS on {{boards/dm32}}. -30 dBFS on the other radios. |
+| DMR, NXDN, YSF | -30 dBFS. |
 | P25 | -20 dBFS. |
 | M17 | -30 dBFS. |
 
