@@ -159,6 +159,11 @@ pre-release while `[release] prerelease` was true for the build, else the latest
 and the link to the [usage guide](docs/kf8sfork/README.md) in the notes. Then raise `[release] version`. The
 [Crucible flasher](https://tinker.wc8mi.net/crucible/) lists a release once its site is rebuilt.
 
+Then rebuild the site, which rebuilds and audits the [documentation](#documentation) against the new release (the
+version, the switch changes since the release before, each radio's features), and deploy it. Read the
+**Releases and versions** page of the result before you copy it. A page the audit rejects stops the build: correct the
+page, not the audit.
+
 ## Flasher page
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) is one static folder: RadioFoundry's flasher page with
@@ -241,3 +246,45 @@ an older post loads it. `--self-test` checks the posts. Rebuild and deploy the s
 
 Documentation for testers: the [usage and testing guide](docs/kf8sfork/README.md) and the
 [changelog](docs/kf8sfork/CHANGELOG.md).
+
+## Documentation
+
+The site's `docs/` folder (`/crucible/docs/`) is Crucible's own user documentation and FAQ: static pages, a search over
+a JSON index the build writes, and nothing loaded from another site. Pages read without JavaScript; search and the
+theme switch need it. `tools/crucible_site.py` builds it with the rest of the site (`--docs-only` builds only it, to
+`<out>/docs/`), through `tools/crucible_docs.py`.
+
+| File | What |
+|---|---|
+| `site/crucible/docs/*.md` | One page each. Front matter: `title`, `group` (a `[nav] groups` entry), `order`, `requires`, `summary` |
+| `site/crucible/docs/docs.toml` | The groups, the internal switches with a reason each, short feature names, names of switched-off features, stale-fact patterns |
+| `site/crucible/docs/ste.toml` | The STE rules and word lists the lint reads |
+| `site/crucible/docs.css`, `docs.js` | The layout (DESIGN.md's look, set for reading) and the search |
+
+The pages are Crucible's own, written for the five radios and the features Crucible turns on. RadioFoundry's
+`docs/user` is a fact source, never copied. Page bodies are English only; the site has no translation of them.
+
+**Switches are the backbone.** The build reads each radio's effective switches (`make print-config`, after
+`config/crucible.mk`) and the release manifests. From them it writes the **Features** page, the **Radios** page and
+the switch changes between releases. `requires: X Y` names the switches a page describes (`none` for a page that
+describes none); a `<!-- requires: X -->` line under a heading does the same for that section. A page or section
+limited to some radios gets a note that names them. The audit checks coverage both ways: every switch a page names is
+on for at least one radio, and every switch that is on is named by a page or listed in `docs.toml [internal]` with a
+reason. A new upstream switch that Crucible turns on fails the build until a page or the allowlist covers it.
+
+**Placeholders.** `{{boards/<id>}}` is a radio's maker and model, `{{radios}}` all five, `{{latest}}` the newest
+release, `{{project.<key>}}` a crucible.toml value. Don't type radio names, versions or radio counts: the audit
+refuses them (`check_generic` patterns and `docs.toml [stale]`). `<!-- spec: docs/spec/x.md#anchor -->` records the
+spec a section follows; the audit checks that it exists.
+
+**STE.** Pages follow ASD-STE100 for the forms a program can check (`tools/ste_lint.py`, rules in `ste.toml`):
+sentences of at most 20 words in a numbered step and 25 elsewhere, paragraphs of at most six sentences, active voice,
+no -ing verb forms or contractions, approved words, no phrasal verbs, one name for one thing. The ADR 001 words
+(flash, bootloader, DFU, stock, codeplug, beta, upgrade, OEM) and the names of switched-off features fail the same
+way. Text in `code` and **bold** is a technical name (a key, a menu, a field): the word checks skip it. The lint
+cannot judge meaning: an approved word in an unapproved sense, an unclear sentence or a word missing from the lists
+passes, so a person still reads every page.
+
+The audit also fails on a broken link or anchor, a page that did not build and an unknown placeholder. It runs in
+`tools/ci.sh` (the site step) and in every site build. Rebuild, read and deploy the documentation with each release
+([Publishing a release](#publishing-a-release)).
