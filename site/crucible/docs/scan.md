@@ -33,7 +33,8 @@ Crucible uses a scan delay of 5 s. A radio with saved settings keeps its value. 
 <!-- spec: docs/spec/radio-features.md -->
 
 **Settings > Sound > Scan stop tone** plays a tone when the scan stops. It is off by default.
-<!-- unsure: Are Scan resume and Scan hold Crucible-only, or RadioFoundry settings too? (Dave) -->
+
+**Scan resume** and **Scan hold** are Crucible settings. RadioFoundry does not have them.
 
 ## Dual watch
 <!-- requires: DUAL_WATCH -->

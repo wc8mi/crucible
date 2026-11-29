@@ -30,7 +30,10 @@ position.
 - **Send report** sends the report.
 - **Send to** sets the contact for the report.
 - **After a crash** sets what the radio does: **Off**, **Ask** or **Auto**. The default is **Off**.
-<!-- unsure: Who receives a crash report, and which contact should Send to have by default? (Dave) -->
+
+**Send to** has no contact at first. The report goes to the contact that you select, on a DMR channel. Crucible has
+no receiver for this report. To report a crash to Crucible, give a photo of the **Crash log** screen in an issue.
+<!-- spec: docs/spec/crash-log.md -->
 
 ## Version and build
 <!-- requires: SUPPORT_INFO -->
