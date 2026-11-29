@@ -251,7 +251,9 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   NXDN channel says "NXDN: set in the channel".
 - On a YSF channel quick settings tile 3 opens Rooms (no tones) and tile 8 is the DG-ID (no width): Up/Down step
   0-99, digits type two, OK sets it both ways (`ui_svc_ysf_dgid`). In the VFO it stays; on a stored channel it lasts
-  until another channel is taken (`radio_ysf_settings_t.temp_chan`). # on Home opens Rooms (a YSF call has no
+  until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`,
+  no VOX): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in
+  the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens Rooms (a YSF call has no
   caller's actions). Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
 - Settings > My radio adds, with `CONFIG_YSF`, two rows. YSF callsign: OK opens text entry (up to 10 characters); OK

@@ -744,6 +744,65 @@ static void testTxProfiles(void)
 }
 #endif
 
+#if CONFIG_TX_DC_BLOCK
+// The mean and the RMS about it of an encoded block
+static void blockLevel(const int16_t *p, int32_t *mean, int32_t *ac_rms)
+{
+	int64_t sum = 0, sq = 0;
+	for (int i = 0; i < 160; i++) sum += p[i];
+	*mean = (int32_t)(sum / 160);
+	for (int i = 0; i < 160; i++) sq += (int64_t)(p[i] - *mean) * (p[i] - *mean);
+	int32_t r = 0;
+	while ((int64_t)(r + 1) * (r + 1) * 160 <= sq) r++;
+	*ac_rms = r;
+}
+
+// A mic with a steady +1100 count offset under quiet speech (a 1 kHz tone, RMS 300): the offset is taken out before
+// the gain. With a target the leveler brings the tone itself to the target, not tone and offset together; with manual
+// gain the offset isn't multiplied into the encoder's input
+static void testTxDcBlock(void)
+{
+	static const int16_t tone[8] = { 0, 300, 424, 300, 0, -300, -424, -300 };
+	ambeVoiceInit(&audio, &cap_vocoder);
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	ambe_voice_stats_t st;
+	int32_t mean, rms;
+	for (unsigned i = 0; i < 160; i++) mic[i] = (int16_t)(1100 + tone[i & 7]);
+	ambeVoiceSetMicGain(5);
+#if CONFIG_TX_MIC_LIMITER
+	ambeVoiceSetTxTarget(AMBE_TX_DMR, 1642);	// -26 dBFS
+	ncap = 0;
+	src->begin(src->ctx);
+	for (int b = 0; b < 60; b++) block();	// the gain rises at most 0.5 dB a block
+	ambeVoiceGetStats(&st);
+	blockLevel(cap_pcm[ncap - 1], &mean, &rms);
+	CHECK(mean > -50 && mean < 50, "leveled: offset removed, mean %d", (int)mean);
+	CHECK(rms > 1400 && rms < 1900, "leveled: the speech itself at the target, RMS %d", (int)rms);
+	src->end(src->ctx); block();
+	ambeVoiceSetTxTarget(AMBE_TX_DMR, 0);
+#endif
+	// Manual gain, +12 dB
+	ambeVoiceSetMicGainQ8(mic_gain_db_q8(12));
+	ncap = 0;
+	src->begin(src->ctx);
+	for (int b = 0; b < 20; b++) block();
+	ambeVoiceGetStats(&st);
+	blockLevel(cap_pcm[ncap - 1], &mean, &rms);
+	CHECK(mean > -50 && mean < 50, "manual: offset removed, mean %d", (int)mean);
+	CHECK(rms > 1100 && rms < 1300 && st.tx_enc_peak < 2000, "manual: +12 dB on the speech only, RMS %d peak %u",
+	      (int)rms, (unsigned)st.tx_enc_peak);
+	src->end(src->ctx); block();
+	// The first block of a transmission starts from that block's own mean: no step from zero
+	ncap = 0;
+	src->begin(src->ctx); block();
+	blockLevel(cap_pcm[0], &mean, &rms);
+	CHECK(mean > -50 && mean < 50, "first block: offset removed, mean %d", (int)mean);
+	src->end(src->ctx); block();
+	ambeVoiceSetMicGain(5);
+	ambeVoiceInit(&audio, &vocoder);
+}
+#endif
+
 static int zeroCrossings(const int16_t *p, int n)
 {
 	int c = 0;
@@ -1020,18 +1079,25 @@ int main(void)
 	testMicStats();
 	testFlagsMap();
 	testEncodeOptions();
-	testMicGain();
+	// These check the encoder's input sample for sample, or feed a steady level as the mic, which the DC block would
+	// take out. The gain after the DC block is the same code: ambeVoiceTest and ambeVoiceLevelTest run them
+	if (!CONFIG_TX_DC_BLOCK) {
+		testMicGain();
 #if CONFIG_TX_MIC_LIMITER
-	testTxProfiles();
+		testTxProfiles();
 #endif
-	testTxTone();
-	testRepeats();
+		testTxTone();
+		testRepeats();
+	}
 	testMicGate();
 #if CONFIG_TX_MIC_LIMITER
 	testMicGateHoldsLimiter();
 #endif
 #if CONFIG_VOICE_CAPTURE
 	testCapture();
+#endif
+#if CONFIG_TX_DC_BLOCK
+	testTxDcBlock();
 #endif
 	int previous_stops = stops, previous_starts = starts;
 	ambeVoiceStop();
