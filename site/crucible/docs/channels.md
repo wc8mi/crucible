@@ -94,6 +94,24 @@ The **Codeplug** page opens and saves CSV files: one file for each table. For ex
 An import deletes the rows that are not in the file. Columns that are not in the file keep their values. CSV files
 do not contain systems or keys.
 
+## CHIRP files
+
+The **Codeplug** page opens a CHIRP CSV file with **Open File**. If the radio has channels, select one of two
+methods:
+
+| Method | Result |
+|---|---|
+| **Add to the codeplug** (default) | The channels, zones and contacts stay. The new channels go after the last channel, in a new zone with the name of the file. |
+| **Replace channels and zones** | The page deletes the channels and zones. The new channels go in their place. The contacts stay. |
+
+A CHIRP file contains only FM settings. The page uses only the FM and NFM rows. A list shows each row that the page
+does not use, by row number. DMR, DN, P25 and NXDN rows are in that list: add them manually.
+
+The radio holds 1024 channels and 68 zones. The list also shows the rows that do not fit. **Undo** removes all of the import.
+
+To save the FM channels for CHIRP, click **Save** and then **CHIRP channel list (.csv)**. The file does not contain
+DMR, P25, NXDN, YSF or M17 channels.
+
 ## qdmr
 <!-- requires: CPS_OPENFW -->
 

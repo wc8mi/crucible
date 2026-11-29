@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // CHIRP CSV in the codeplug editor (static/js/codeplug/chirp.js): the mapping to the model, what is left out or can't
 // be read, and a round trip through the export; and the CHIRP image reader (chirp_img.js). The samples are made up.
 
@@ -31,7 +32,7 @@ test("import maps frequencies, offsets, tones, bandwidth and skips, and counts w
 	const m = empty();
 	const { counts, notes } = importChirp(m, SAMPLE, "Local");
 	assert.equal(counts.channels, 6);
-	assert.deepEqual(notes, [{ code: "mode", n: 1 }]);
+	assert.deepEqual(notes, [{ code: "mode", n: 1, rows: [6] }]);
 	const [a, b, c, d, e, f] = m.channels;
 	assert.deepEqual([a.number, a.name, a.rxHz, a.txHz, a.bw, a.rxTone, a.txTone], [1, "Simplex", 146520000, 146520000, 25, "", ""]);
 	assert.equal(b.txHz, 147660000);
@@ -50,7 +51,7 @@ test("import replaces the channels and zones, and splits zones at 80 channels", 
 	const m = empty();
 	importChirp(m, SAMPLE);
 	const rows = Array.from({ length: 100 }, (_, i) => `${i},C${i},146.${String(i).padStart(3, "0")}000,,0.6,,88.5,88.5,023,NN,023,Tone->Tone,FM,5,,,,,,,`);
-	importChirp(m, `${HEAD}\n${rows.join("\n")}\n`, "Big");
+	importChirp(m, `${HEAD}\n${rows.join("\n")}\n`, "Big", { mode: "replace" });
 	assert.equal(m.channels.length, 100);
 	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.length]), [["Big", 80], ["Big 2", 20]]);
 });
@@ -72,7 +73,9 @@ test("export then import keeps what CHIRP can hold, and leaves DMR channels out"
 	assert.ok(isChirp(text));
 	importChirp(back, text);
 	const keys = ["name", "rxHz", "txHz", "bw", "rxTone", "txTone", "allSkip", "power"];
-	assert.deepEqual(back.channels.map((c) => keys.map((k) => c[k])), m.channels.slice(0, 6).map((c) => keys.map((k) => c[k])));
+	// CHIRP needs a power: the radio's setting (0) goes out as 5 W and reads back as the mid level
+	const want = (c) => keys.map((k) => (k === "power" && c.power === 0 ? 6 : c[k]));
+	assert.deepEqual(back.channels.map((c) => keys.map((k) => c[k])), m.channels.slice(0, 6).map(want));
 });
 
 // A made-up image in the layout chirp_img.js documents: memory, then the footer naming the radio
