@@ -87,7 +87,8 @@ static void rx_start(const p25_call_t *c, void *ctx)
 	(void)c;
 #endif
 	(void)ctx;
-	STORE(rx_seq, (uint8_t)(rx_seq + 1));
+	uint8_t next = (uint8_t)(rx_seq + 1u);
+	STORE(rx_seq, next == 0 ? 1u : next);	// zero is "no call yet" to p25VoicePoll, so it is skipped on a wrap
 }
 
 static void rx_update(const p25_call_t *c, void *ctx)
