@@ -376,9 +376,9 @@ SEARCH_UI = ('<div class="dx-search" role="search" hidden>\n'
 
 
 def nav_html(pages, groups, current):
+    here = ' aria-current="page"' if current == 'index' else ''
     out = ['<nav class="dx-nav" id="pages" aria-label="Documentation pages">\n'
-           f'<p class="dx-home"><a href="index.html"{" aria-current=\"page\"" if current == "index" else ""}>'
-           'Documentation</a></p>\n']
+           f'<p class="dx-home"><a href="index.html"{here}>Documentation</a></p>\n']
     for group in groups:
         items = [p for p in pages if p['group'] == group]
         if items:
