@@ -435,6 +435,7 @@ def write_releases(releases, out, boards, repo):
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
     index = {'format': FORMAT, 'repo': repo, 'releases': []}
+    features = {}		# (tag, image path): the switches its manifest records, for the documentation
     for rel in releases:
         if not SAFE.match(rel['tag']):
             raise SiteError(f'unsafe tag {rel["tag"]!r}')
@@ -450,6 +451,7 @@ def write_releases(releases, out, boards, repo):
             for name, blob in img['files'].values():
                 (folder / name).write_bytes(blob)
             m = img['manifest']
+            features[(rel['tag'], f'{rel["tag"]}/{img["files"]["image"][0]}')] = m.get('features', '')
             entries.append({'board': img['board'], 'options': img['options'],
                             'image': f'{rel["tag"]}/{img["files"]["image"][0]}',
                             'manifest': f'{rel["tag"]}/{img["files"]["manifest"][0]}',
@@ -457,7 +459,35 @@ def write_releases(releases, out, boards, repo):
         index['releases'].append({k: rel[k] for k in ('tag', 'name', 'prerelease', 'published', 'url', 'notes')}
                                  | {'version': build.get('version', ''), 'images': entries})
     (rdir / 'index.json').write_text(json.dumps(index, indent=1) + '\n')
-    return index
+    return index, features
+
+
+def docs(out, project, boards, radios, assets, built, index=None, features=None):
+    """The documentation under out/docs/ (tools/crucible_docs.py): the pages in Crucible's shell, their search
+    index, and the audit, which fails the build."""
+    import crucible_docs
+    index = {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image']), ''))
+                                          for i in r['images']]) for r in index['releases']]} if index else None
+    ctx = crucible_docs.context(project, boards, radios, assets, latest=newest(index), index=index,
+                                update_mode=update_mode())
+
+    def page(doc, title, body):
+        return shell(doc, project, assets, built, '../', title, body,
+                     help_more='Search uses a file of this site. ', own=('docs.css',), terms=False)
+    problems = crucible_docs.build(out / 'docs', ctx, page)
+    todo = crucible_docs.unsure(crucible_docs.read_pages())
+    if todo:
+        print(f'crucible docs: {len(todo)} statements to confirm (<!-- unsure: -->):\n  ' + '\n  '.join(todo),
+              file=sys.stderr)
+    if problems:
+        raise SiteError('the documentation failed its audit:\n  ' + '\n  '.join(problems))
+
+
+def newest(index):
+    """The newest release's name, a full release before a test release."""
+    rels = (index or {}).get('releases') or []
+    full = [r for r in rels if not r.get('prerelease')]
+    return ((full or rels)[0].get('name') or (full or rels)[0].get('tag')) if rels else None
 
 
 def one(pattern, text, what, flags=re.S):
@@ -488,10 +518,11 @@ def catalog_words(page, project, extra=None):
     return page[:i18n.start(2)] + catalog + page[i18n.end(2):]
 
 
-def shell(page, project, assets, built, root, title, body, help_more='', styles=()):
+def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True):
     """A shared site page in Crucible's head, band and foot. root leads from the page to the site root ('' or
     '../../'); body is the new body tag; help_more follows the help line in the foot; styles are the page's own
-    stylesheets under static/, loaded before the shared ones."""
+    stylesheets under static/, loaded before the shared ones; own are stylesheets under crucible/, loaded after
+    crucible.css. terms sends a visitor who has not accepted the terms to them first (not on the documentation)."""
     name = html.escape(project['name'])
     head = (f'<head>\n<meta charset="utf-8">\n{CSP}\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<title>{title}</title>\n<meta name="description" content="{html.escape(project["tagline"])}">\n'
@@ -503,9 +534,10 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
             f'<link rel="stylesheet" href="{root}static/css/tokens.css?v={assets}">\n'
             f'<link rel="stylesheet" href="{root}static/css/site.css?v={assets}">\n'
             f'<link rel="stylesheet" href="{root}crucible/crucible.css?v={assets}">\n'
+            + ''.join(f'<link rel="stylesheet" href="{root}crucible/{x}?v={assets}">\n' for x in own) +
             '<script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>\n'
-            f'{TERMS_FIRST.replace("./#terms", (root or "./") + "#terms")}\n'
-            '</head>')
+            + (f'{TERMS_FIRST.replace("./#terms", (root or "./") + "#terms")}\n' if terms else '')
+            + '</head>')
     m = one(r'<head>.*?</head>', page, 'head')
     page = page[:m.start()] + head + page[m.end():]
     m = one(r'<body [^>]*>', page, 'body tag')
@@ -804,7 +836,8 @@ def build(out, packages, github, site_out=None):
         info.update({'version': f'crucible-{commit}', 'branch': '', 'repo': project['repo'], 'community': '', 'release': '', 'beta': '', 'reports': {'sentry_dsn': ''}})
         info.pop('tool', None)
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
-        shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible', ignore=shutil.ignore_patterns('page.html', 'radios', 'news'))
+        shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
+                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs'))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -832,7 +865,8 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index = write_releases(releases, out, set(boards), repo_slug)
+    index, features = write_releases(releases, out, set(boards), repo_slug)
+    docs(out, project, boards, radios['radios'], assets, built, index, features)
     after_update(out)
     local_links(out)
     return index
@@ -872,7 +906,7 @@ def self_test():
         digest = sha256(zpath.read_bytes())
         Path(str(zpath) + '.sha256').write_text(f'{digest}  {zpath.name}\n')
         out = d / 'out'
-        index = write_releases([local_release(zpath)], out, {'b1'}, 'o/r')
+        index, _ = write_releases([local_release(zpath)], out, {'b1'}, 'o/r')
         assert index['releases'][0]['tag'] == 'crucible-t-1'
         assert local_release('x/crucible-v0.1.0.zip') | {'zip': None} == {'tag': 'v0.1.0', 'name': 'v0.1.0', 'prerelease': True,
                                                                        'published': '', 'url': '', 'notes': '', 'zip': None}
@@ -1156,10 +1190,21 @@ def main():
     ap.add_argument('--package', action='append', default=[], help='a release ZIP (with its .zip.sha256 beside it) to offer')
     ap.add_argument('--no-github', action='store_true', help="don't fetch wc8mi/crucible's GitHub releases")
     ap.add_argument('--site', help='a site/build.py output to use instead of building one')
+    ap.add_argument('--docs-only', action='store_true',
+                    help='build and check only the documentation (docs/ under --out), without the shared site')
     ap.add_argument('--self-test', action='store_true')
     args = ap.parse_args()
     if args.self_test:
         self_test()
+        return
+    if args.docs_only:
+        sys.path.insert(0, str(ROOT / 'site'))
+        from rfoundrysite import repo as site_repo
+        out = Path(args.out)
+        shutil.rmtree(out / 'docs', ignore_errors=True)
+        cfg = crucible.config(ROOT)
+        docs(out, cfg['project'], crucible.board_ids(ROOT), site_repo.registry('site')['boards'], 'docs', 'docs only')
+        print(f'crucible site: {out / "docs"} (documentation only)')
         return
     index = build(Path(args.out), args.package, not args.no_github, args.site)
     n = sum(len(r['images']) for r in index['releases'])
