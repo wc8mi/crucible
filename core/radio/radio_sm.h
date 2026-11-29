@@ -425,6 +425,7 @@ typedef struct {
 	bool dual_peek;
 	bool dual_peek_heard;
 	uint32_t dual_wait_ms;
+	bool dual_look_muted;		// the DMR stack has no voice sink: a look runs (dmr_look_mute)
 #endif
 #endif
 	batt_t batt;

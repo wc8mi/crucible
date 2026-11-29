@@ -2585,6 +2585,45 @@ static void test_dual_wait(void)
 
 // What the debug link sends during the watch (radio-features.md 2.1): a position, a zone or a frequency acts on the
 // selected channel; a scan stop ends the watch and says so (view.dual_stops), so the UI doesn't start it again
+// One receiver: a DMR call that starts during a look at the other channel is not played (no voice, no RX) and the
+// look ends on time. A watch stopped during a look leaves DMR voice playing again
+static void test_dual_look_mutes_dmr(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	uint8_t lc[9];
+	mk_lc(lc, 9, 9995555);
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 500));
+	signal_on(0, 146520000, 30, no_tone);
+	run(300);
+	hw.sig[0].hz = 0;
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	run(25);
+	burst_lc(lc, 1, false);
+	burst_voice(0, 1, NULL);
+	run(25);
+	bool pcm = aud.pcm, rx = sm.view.state == RS_RX;
+	for (uint8_t b = 1; b < 6 && on_ref(dmr); b++) {
+		burst_voice(b, 1, b == 5 ? lc : NULL);
+		run(20);
+		pcm |= aud.pcm;
+		rx |= sm.view.state == RS_RX && on_ref(dmr);
+	}
+	CHECK(!pcm);	// no voice from a call during a look
+	CHECK(!rx);	// nor a reception
+	CHECK(wait_on(home, 500) && !sm.dual_peek && sm.view.scan == SCAN_DUAL);
+	// stopped during the next look: the watch is over, and a DMR call plays
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	dual_stop();
+	req(RREQ_ZONE_POS, 5);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.scan == SCAN_OFF);
+	signal_on(0, 438500000, 30, no_tone);
+	hear_call(9, 1, 1, false);
+	CHECK(aud.pcm && sm.view.state == RS_RX);	// DMR voice is not left muted
+	hw.sig[0].hz = 0;
+}
+
 static void test_dual_requests(void)
 {
 	start();
@@ -5113,6 +5152,7 @@ int main(void)
 	test_standalone_vfo_swap();
 	test_dual_wait();
 	test_dual_resume_time();
+	test_dual_look_mutes_dmr();
 	test_dual_requests();
 	test_dual_rx2();
 #endif
