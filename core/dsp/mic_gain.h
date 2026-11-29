@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 #ifndef RFOUNDRY_DSP_MIC_GAIN_H
 #define RFOUNDRY_DSP_MIC_GAIN_H
 #include <stdint.h>

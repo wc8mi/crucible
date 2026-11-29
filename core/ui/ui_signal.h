@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
 // Display-only VHF/UHF signal scale. Receiver decisions continue to use their unmodified measurements.
 #ifndef UI_SIGNAL_H
 #define UI_SIGNAL_H

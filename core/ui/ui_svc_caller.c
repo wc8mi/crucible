@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
 // Caller labels share DMR's contact/database policy. Cold reads run as UI-posted housekeeping jobs so a
 // contact scan never holds up P25 decoding or screen drawing. The UI owns the cache, including negative answers.
 #include "config.h"
