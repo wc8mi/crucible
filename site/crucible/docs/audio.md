@@ -53,6 +53,7 @@ is 5.
 
 When you turn the volume knob, the screen shows a volume bar for 3 s. This operates on radios where the firmware
 reads the knob.
+<!-- unsure: Which radios read the volume knob and show the bar: {{boards/dm32}} and {{boards/md9600}} too? (Dave) -->
 
 ## Signal meter
 <!-- requires: SIGNAL_METER -->

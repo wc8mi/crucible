@@ -30,6 +30,7 @@ position.
 - **Send report** sends the report.
 - **Send to** sets the contact for the report.
 - **After a crash** sets what the radio does: **Off**, **Ask** or **Auto**. The default is **Off**.
+<!-- unsure: Who receives a crash report, and which contact should Send to have by default? (Dave) -->
 
 ## Version and build
 <!-- requires: SUPPORT_INFO -->
@@ -37,6 +38,7 @@ position.
 **Settings > Advanced > About** shows the release, the build, the source of the build and the chips of the radio.
 Give these lines in each issue.
 <!-- spec: docs/spec/support-info.md -->
+<!-- unsure: Do the radio screens (splash, About, Version) say Crucible or RadioFoundry? (Dave) -->
 
 ## No voice on DMR, NXDN or YSF
 

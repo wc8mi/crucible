@@ -14,4 +14,6 @@ Use update mode only when the Crucible site tells you to.
 Each radio shows the features that not all Crucible radios have. The [Features](features.md) page shows all
 features.
 
+<!-- unsure: Do the {{boards/dm32}} update mode steps match ADR 001 revision 2? (Dave) -->
+
 {{radio-table}}

@@ -15,6 +15,7 @@ has the network features of RadioFoundry, but it does not test them on each radi
 The radio gets an address from its DMR ID: 12.x.y.z. The computer gets 13.x.y.z. The services answer only through
 the cable, not on the air. Keep an antenna or a dummy load on the radio. A packet to another radio goes on the air.
 
+<!-- unsure: Does a Listen button for a network audio link that Crucible turns off still appear on the web page? (Dave) -->
 ## IP over DMR
 
 **Settings > Connections > Data services > IP gateway** sets the DMR ID of a gateway radio. The default is **Off**.

@@ -298,6 +298,10 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
         return shell(doc, project, assets, built, '../', title, body,
                      help_more='Search uses a file of this site. ', own=('docs.css',), terms=False)
     problems = crucible_docs.build(out / 'docs', ctx, page)
+    todo = crucible_docs.unsure(crucible_docs.read_pages())
+    if todo:
+        print(f'crucible docs: {len(todo)} statements to confirm (<!-- unsure: -->):\n  ' + '\n  '.join(todo),
+              file=sys.stderr)
     if problems:
         raise SiteError('the documentation failed its audit:\n  ' + '\n  '.join(problems))
 

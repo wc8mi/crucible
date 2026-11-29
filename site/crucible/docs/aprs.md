@@ -59,6 +59,7 @@ in USB network mode.
 - **Fixed position**: a latitude and a longitude, or a grid square.
 
 Not all radios have a GPS module. {{boards/dm1701}} has no module from the factory. It finds a module that you add.
+<!-- unsure: Which {{boards/db25d}} and {{boards/dm32}} variants have a GPS module? (Dave) -->
 
 ## Position screen
 <!-- requires: GPS_SKY -->

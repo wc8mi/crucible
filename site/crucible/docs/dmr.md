@@ -93,6 +93,7 @@ or without a DMR ID. Of the Crucible radios, only {{boards/dm1701}} has a **Powe
 
 When the radio receives an emergency, push **OK** to accept it. Push **#** for the actions. Push **Back** to hide
 the alert.
+<!-- unsure: Is the Power level key on {{boards/dm1701}} only? Does {{boards/md9600}} have it, or another emergency key? (Dave) -->
 
 ## Roaming
 <!-- requires: DMR_ROAMING -->

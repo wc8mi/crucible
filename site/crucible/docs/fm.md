@@ -29,6 +29,7 @@ Push **\*** on the Home screen. Then push a number key:
 A change from quick settings stays until you change the channel. To keep it, hold **OK** on the Home screen. The
 radio then saves the change in the channel.
 <!-- spec: docs/spec/ui.md -->
+<!-- unsure: Are the quick settings keys the same on every radio, {{boards/md9600}} too? (Dave) -->
 
 ## Squelch
 
@@ -69,6 +70,7 @@ Hold **PTT** on an FM channel. Then push **0** to **9**, **\*** or **#**. The ra
 for as long as you push the key. The microphone is silent while a tone plays.
 
 The radio does not keep DTMF codes, and it does not decode DTMF.
+<!-- unsure: Does a number key with PTT held send DTMF on every radio, with no conflict with quick settings or side keys? (Dave) -->
 
 ## VOX
 <!-- requires: VOX -->

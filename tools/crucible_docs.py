@@ -26,6 +26,9 @@ Placeholders, filled at build time so that no radio, version or on/off state is 
 name), {{radios}} (every Crucible radio), {{latest}} (the newest release), {{project.<key>}} (crucible.toml
 [project]); and, alone in a paragraph, {{features}}, {{radio-table}}, {{switch-changes}} and {{contents}}.
 
+<!-- unsure: <the question> --> marks a statement that nobody has confirmed on the radio yet: the build lists each
+one (crucible_docs.py --unsure prints them) and does not fail, so it shows until a person confirms or corrects it.
+
 <!-- spec: docs/spec/<file>.md#<heading> --> after a statement names the spec it relies on; the audit checks that the
 file and heading exist. The audit also fails broken links and anchors, typed radio names and versions, names of
 features Crucible turns off (docs.toml [off_names]) and STE problems.
@@ -49,6 +52,7 @@ import ste_lint  # noqa: E402
 FRONT = re.compile(r'\A(?:\s*<!--.*?-->)*\s*---\n(.*?)\n---\n', re.S)
 KEYS = ('title', 'group', 'order', 'requires', 'summary')
 SECTION_REQUIRES = re.compile(r'^(#{2,3}) (.+)\n<!--\s*requires:\s*([A-Z0-9_ ]+?)\s*-->', re.M)
+UNSURE = re.compile(r'<!--\s*unsure:\s*(.*?)\s*-->', re.S)
 SPEC = re.compile(r'<!--\s*spec:\s*(\S+?)(?:#(\S+))?\s*-->')
 INLINE = re.compile(r'\{\{(boards/[a-z0-9_]+|radios|latest|project\.[a-z_]+)\}\}')
 BLOCKS = ('features', 'radio-table', 'switch-changes', 'contents')
@@ -121,6 +125,12 @@ def parse_page(name, text):
     return {'slug': page_slug, 'title': meta['title'], 'group': meta.get('group', ''),
             'order': int(meta.get('order') or 0), 'requires': req, 'summary': meta['summary'],
             'body': text[m.end():], 'line': text[:m.end()].count('\n') + 1}
+
+
+def unsure(pages):
+    """Every statement still to confirm: ['<page>.md:<line>: <question>'], in page order."""
+    return [f'{p["slug"]}.md:{p["line"] + p["body"][:m.start()].count(chr(10))}: {" ".join(m.group(1).split())}'
+            for p in pages for m in UNSURE.finditer(p['body'])]
 
 
 def read_pages(folder=SOURCE):
@@ -687,8 +697,14 @@ def self_test():
         raise AssertionError('an unknown front matter key passed')
     except DocsError:
         pass
+    marked = parse_page('u.md', '---\ntitle: U\ngroup: Help\nrequires: none\nsummary: S\n---\nText.\n\n'
+                                '<!-- unsure: which\n  key? -->\n')
+    assert unsure([marked]) == ['u.md:9: which key?'], unsure([marked])
     print('crucible docs: self-test passed')
 
 
 if __name__ == '__main__':
-    self_test()
+    if sys.argv[1:] == ['--unsure']:
+        print('\n'.join(unsure(read_pages())) or 'no statement to confirm')
+    else:
+        self_test()

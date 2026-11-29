@@ -20,6 +20,7 @@ group. The radio saves each change immediately.
 | **Long press time** | 600 ms |
 | **Key repeat** | 120 ms |
 | **Up/Down on Home** | **Channel** |
+<!-- unsure: Do the shortcuts on {{boards/db25d}} use P1 as the side key the page names? (Dave) -->
 
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->

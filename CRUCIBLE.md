@@ -277,6 +277,10 @@ release, `{{project.<key>}}` a crucible.toml value. Don't type radio names, vers
 refuses them (`check_generic` patterns and `docs.toml [stale]`). `<!-- spec: docs/spec/x.md#anchor -->` records the
 spec a section follows; the audit checks that it exists.
 
+**Unconfirmed facts.** `<!-- unsure: <question> -->` after a statement marks it as not yet confirmed on a radio. The
+build lists each one and does not fail; `python3 tools/crucible_docs.py --unsure` prints them. Remove the comment when
+a person confirms the statement, or correct the statement.
+
 **STE.** Pages follow ASD-STE100 for the forms a program can check (`tools/ste_lint.py`, rules in `ste.toml`):
 sentences of at most 20 words in a numbered step and 25 elsewhere, paragraphs of at most six sentences, active voice,
 no -ing verb forms or contractions, approved words, no phrasal verbs, one name for one thing. The ADR 001 words

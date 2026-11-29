@@ -33,6 +33,7 @@ Crucible uses a scan delay of 5 s. A radio with saved settings keeps its value. 
 <!-- spec: docs/spec/radio-features.md -->
 
 **Settings > Sound > Scan stop tone** plays a tone when the scan stops. It is off by default.
+<!-- unsure: Are Scan resume and Scan hold Crucible-only, or RadioFoundry settings too? (Dave) -->
 
 ## Dual watch
 <!-- requires: DUAL_WATCH -->
@@ -46,3 +47,4 @@ Dual watch listens to two channels, A and B. Each channel can be in a different 
 **PTT** transmits on the selected channel. **Settings > Talk & listen > Dual watch delay** sets the time on each
 channel. The default is 1 s. All Crucible radios have one receiver. Thus the radio can miss a call on the other
 channel.
+<!-- unsure: Does * then 7 start dual watch on every radio, {{boards/md9600}} too? (Dave) -->
