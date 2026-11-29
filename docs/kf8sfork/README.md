@@ -4,7 +4,7 @@
 
 # KF8S Fork Usage and Testing
 
-Updated for v0.3.0 (draft, November 29, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
+Updated for v0.3.0 (November 29, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
 by dbehnke (KF8S). Read the [changelog](CHANGELOG.md) for the history, the
 [Crucible documentation](https://tinker.wc8mi.net/crucible/docs/) for how each feature works, and the
 [RadioFoundry manual](../user/README.md) for inherited features. Menu labels below are the English labels; available
