@@ -181,11 +181,60 @@ static void test_callsign(void)
 	CHECK(r.callsign[0] == '\0');
 }
 
+static void test_record_and_save(void)
+{
+	uint8_t rec[M17_CP_CALL_LEN];
+	m17_radio_t r = { .callsign = "KF8S/M" }, back;
+	m17_chan_t mc = { .can = 4, .hear_any = true, .dest = "M17-M17 C" }, got;
+	codeplug_tag_t rt;
+	channel_t c, rd;
+	char out[M17_CP_CALL_LEN + 1];
+
+	fresh();
+	// The record: the callsign NUL padded, read back and sent
+	m17_radio_encode(&r, rec);
+	CHECK(memcmp(rec, "KF8S/M\0\0\0", 9) == 0);
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_M17, rec, sizeof rec));
+	m17_radio_load(&back);
+	CHECK(strcmp(back.callsign, "KF8S/M") == 0);
+	m17_callsign("N0CALL", out);
+	CHECK(strcmp(out, "KF8S/M") == 0);
+	strcpy(r.callsign, "AB1CDEFGH");
+	m17_radio_encode(&r, rec);
+	CHECK(memcmp(rec, "AB1CDEFGH", 9) == 0);
+	// The checks the radio's text entry and the channel editor use
+	CHECK(m17_callsign_ok("") && m17_callsign_ok("W1AW/P") && m17_callsign_ok("AB1CDEFGH"));
+	CHECK(!m17_callsign_ok("AB1CDEFGHI") && !m17_callsign_ok("W1 AW") && !m17_callsign_ok("w1aw") &&
+	      !m17_callsign_ok("M17.1"));
+	CHECK(m17_dest_ok("") && m17_dest_ok("M17-M17 C") && m17_dest_ok("ECHO.1") && !m17_dest_ok("#ECHO") &&
+	      !m17_dest_ok("M17-M17 CC"));
+	// A channel saved as M17: the stand-in record, the tag's transmit flag, the block
+	c = make("Refl C", 438900000, 438900000);
+	c.mode = RADIO_MODE_M17;	// as the radio core runs it
+	c.rx_only = false;
+	CHECK(m17_chan_save(30, &c, &mc));
+	CHECK(codeplug_channel(30, &rd) && rd.kind == CODEPLUG_KIND_M17 && !rd.rx_only && rd.mode == RADIO_MODE_DMR);
+	CHECK(codeplug_tag_read(30, &rt) && rt.kind == CODEPLUG_KIND_M17 && (rt.flags & CODEPLUG_TAG_TX) != 0);
+	CHECK(m17_chan_load(30, &rd, &got) && got.can == 4 && got.hear_any && strcmp(got.dest, "M17-M17 C") == 0);
+	// Saved again over it: the block changes
+	got.can = 0;
+	got.hear_any = false;
+	got.dest[0] = '\0';
+	CHECK(m17_chan_save(30, &rd, &got) && codeplug_channel(30, &rd) && m17_chan_load(30, &rd, &got) && got.can == 0 &&
+	      !got.hear_any && got.dest[0] == '\0');
+	// Receive only stays receive only
+	c.rx_only = true;
+	CHECK(m17_chan_save(31, &c, &mc) && codeplug_channel(31, &rd) && rd.rx_only);
+	codeplug_tag_remove(30);
+	CHECK(codeplug_channel(30, &rd) && rd.kind == CODEPLUG_KIND_NONE && rd.mode == RADIO_MODE_DMR && rd.rx_only);
+}
+
 int main(void)
 {
 	test_block();
 	test_load();
 	test_callsign();
+	test_record_and_save();
 	printf("# m17CodeplugTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures != 0;
 }

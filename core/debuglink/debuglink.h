@@ -63,6 +63,7 @@ enum {
 	DL_VIEW_POWER,		// complete supported power labels and the configured default
 	DL_VIEW_YSF,		// YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c)
 	DL_VIEW_M17,		// M17: the Codec 2 benchmark's result (debuglink_view_m17.c)
+	DL_VIEW_TXMIC,		// the raw mic of the latest digital transmission; M17's bench probe (the same file)
 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
 #if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
@@ -109,6 +110,10 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
 void debuglink_m17_reset(void);
 void debuglink_view_m17_bench(dl_text_t *t);
+// The txmic section: the raw mic of the latest digital transmission, any mode (audio/tx_meter.h), and with
+// CONFIG_M17_TX_CAPTURE where M17's bench probe lies. Its own section: in m17 they outgrew a reply (truncated=1 before
+// m17.cap_*, and the benchmark's keys lost)
+void debuglink_view_txmic(dl_text_t *t);
 // RADIO op 45: start the Codec 2 benchmark in a task of its own (DL_ST_OK); DL_ST_BUSY running or no heap for its
 // stack, DL_ST_REFUSED not on an FM channel, DL_ST_UNAVAILABLE no voice block
 uint8_t debuglink_m17_bench(void);

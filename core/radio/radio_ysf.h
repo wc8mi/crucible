@@ -34,6 +34,11 @@ typedef struct {
 	// channel taken drops it. 0: none
 	uint16_t temp_chan;
 	uint8_t temp_dgid;
+	// A stored channel's voice mode for now (quick settings box 6): on channel temp_voice_chan while it is in use, in
+	// place of its stored mode; another channel taken, or the stored mode chosen again, drops it. 0: none. Kept apart
+	// from the DG-ID's, so neither drops the other
+	uint16_t temp_voice_chan;
+	uint8_t temp_voice;	// ysf_cp_voice_t
 } radio_ysf_settings_t;
 
 // view flags
@@ -118,6 +123,9 @@ void radio_ysf_callsign(const char *radio_name, char out[RADIO_YSF_CALL_LEN + 1]
 // (0: the VFO). radio_name: the radio name (the callsign's fallback). False: no memory, no provider or no fit
 bool radio_ysf_begin(const channel_t *ch, uint16_t number, const char *radio_name);
 void radio_ysf_end(void);
+// The radio took channel number (0: the VFO), in any mode, other than for a dual watch look: the quick DG-ID and
+// voice mode of another channel go
+void radio_ysf_channel(uint16_t number);
 bool radio_ysf_running(void);
 void radio_ysf_retuned(void);
 void radio_ysf_apply(const channel_t *ch, uint16_t number, const char *radio_name);

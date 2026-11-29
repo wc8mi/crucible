@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DMR voice glue: call stack frames <-> FEC <-> vocoder <-> PCM blocks (ambeVoice.h)
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
+#include "dsp/dc_block.h"
 #include "dsp/fxp.h"
 #include "dsp/mic_gain.h"
 #include "dsp/tx_level.h"
+#include "audio/tx_meter.h"
 #include "radio/sigtone.h"
 
 #include <stddef.h>
@@ -89,6 +92,9 @@ static bool cb_mixing;
 // silence, and the decoder starts fresh once the transmission is over (cb_dec_fresh)
 static bool cb_tx_on, cb_dec_fresh;
 static uint16_t mic_gain_q8 = 256;	// ambeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
+#if CONFIG_TX_DC_BLOCK
+static dc_block_t mic_dc;		// the mic's DC, taken out before the gain: audio callback only
+#endif
 #if CONFIG_TX_MIC_LIMITER
 static tx_level_t mic_level;
 static uint16_t mic_low_q8;		// lowest limiter gain in the current transmission, audio callback only
@@ -582,6 +588,7 @@ static void tx_block(const int16_t *mic)
 		}
 		stats.tx_mic_peak = stats.tx_enc_peak = stats.tx_limited_blocks = 0;
 		stats.tx_mic_muted = 0;
+		tx_meter_begin();
 		uint16_t gain_q8 = LOAD(mic_gain_q8);
 		stats.tx_gain_q16 = (uint32_t)gain_q8 << 8;
 #if CONFIG_TX_MIC_LIMITER
@@ -591,6 +598,9 @@ static void tx_block(const int16_t *mic)
 #endif
 		tx_have_prev = false;
 		test_blocks = 0;
+#if CONFIG_TX_DC_BLOCK
+		dc_block_reset(&mic_dc);
+#endif
 #if CONFIG_SIG_TONES
 		tone_active = tone_mute = false;	// the request below may be for this transmission
 #endif
@@ -685,6 +695,16 @@ static void tx_block(const int16_t *mic)
 		// were, so the speech after the beep starts at the gain it had before it
 		enc_peak = 0;
 	} else {
+		const int16_t *raw = mic;	// the call screen's TX levels: before and after the gain (tx_meter.h)
+#if CONFIG_TX_DC_BLOCK
+		// A board's mic can carry a steady offset (a thousand counts and more): the leveler would take it for speech
+		// level and the manual gain would multiply it, so it goes before both. Only the mic's own blocks feed the
+		// estimate, not the test signal
+		if (!LOAD(test_signal)) {
+			dc_block_process(&mic_dc, mic, scaled, AUDIO_BLOCK_SAMPLES);
+			mic = scaled;
+		}
+#endif
 		uint16_t gain_q8 = LOAD(mic_gain_q8);
 		stats.tx_gain_q16 = (uint32_t)gain_q8 << 8;
 #if CONFIG_TX_MIC_LIMITER
@@ -706,6 +726,7 @@ static void tx_block(const int16_t *mic)
 		}
 		enc_peak = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, false).peak;
 #endif
+		tx_meter_block(raw, mic, AUDIO_BLOCK_SAMPLES);
 	}
 	if (enc_peak > stats.tx_enc_peak) {
 		stats.tx_enc_peak = enc_peak;

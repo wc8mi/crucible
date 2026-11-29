@@ -1358,6 +1358,22 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	apply_tot(sm);
 }
 
+// Channel number (0: the VFO) taken, in any mode: YSF's quick DG-ID and voice mode for another channel go (ysf.md 5).
+// A dual watch look is not a change: the watched channel's stay
+static void ysf_took(radio_sm_t *sm, uint16_t number)
+{
+	(void)sm;
+#if CONFIG_YSF
+#if CONFIG_SCAN
+	if (sm->scan.kind == SCAN_DUAL)
+		return;
+#endif
+	radio_ysf_channel(number);
+#else
+	(void)number;
+#endif
+}
+
 // A channel change
 static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 {
@@ -1371,6 +1387,7 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone.channels[pos];
+	ysf_took(sm, sm->view.channel_number);
 	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
 	if (kept) {
@@ -1443,6 +1460,7 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
+	ysf_took(sm, 0);
 	sm->view.channel_number = 0;
 	clear_temporary(sm);
 	apply_tot(sm);
@@ -9012,6 +9030,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_M17
 	radio_m17_init(pcm_audio());
+	radio_m17_seed(st.m17_vfo, st.m17_dest);
 #if CONFIG_BEEP
 	radio_m17_set_mixer(beep_mix);	// beeps while the M17 voice stream owns the PCM audio
 #endif

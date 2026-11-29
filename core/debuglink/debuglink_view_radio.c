@@ -535,8 +535,10 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		y.rx_dgid = a[1];
 		y.temp_chan = 0;	// the DG-IDs given are in force at once: a quick DG-ID on a channel goes
 		y.temp_dgid = 0;
-		if (len >= 4)
+		if (len >= 4) {
 			y.voice = a[3];
+			y.temp_voice_chan = 0;	// ... and so is a voice given: a quick voice mode on a channel goes
+		}
 		if (len >= 5)
 			y.narrow = a[4] != 0;
 #if CONFIG_AIR_RX_ADAPT

@@ -8,9 +8,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
+#include "config.h"
+#include "audio/rx_agc.h"
 #include "m17/m17_bench.h"
 #include "m17/m17_voice.h"
+#include "dsp/tx_level.h"
+#include "dsp/dc_block.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -29,6 +34,8 @@ static uint32_t fnv(uint32_t h, const void *p, size_t n)
 
 // FNV-1a of the Codec 2 bits of tests/data/voice/test_transmission.pcm: a regression of the whole codec on speech
 #define SPEECH_BITS_HASH	0xf7a75934u
+// The same through the transmit path at unity gain: the mic's DC taken out first (dsp/dc_block.h)
+#define SPEECH_DC_BITS_HASH	0xe9fa65ceu
 
 // ── The benchmark, with a clock that ticks once per read ──
 static uint32_t clock_now, pauses;
@@ -137,11 +144,15 @@ static void testSpeech(void)
 	CHECK(st.tx_encoded == blocks && st.tx_frames == blocks && st.tx_dropped == 0, "tx stats %u %u %u", st.tx_encoded,
 	      st.tx_frames, st.tx_dropped);
 
-	// The payloads hold the codec's own bits, in order
+	// The payloads hold the codec's own bits for the mic with its DC taken out, in order
+	dc_block_t dc;
+	dc_block_reset(&dc);
 	c2fxp_encoder_init(&ref_enc);
 	for (size_t b = 0; b < blocks; b++) {
 		uint8_t bits[M17_VOICE_BYTES];
-		c2fxp_encode(&ref_enc, bits, &pcm[b * M17_VOICE_SAMPLES]);
+		int16_t in[M17_VOICE_SAMPLES];
+		dc_block_process(&dc, &pcm[b * M17_VOICE_SAMPLES], in, M17_VOICE_SAMPLES);
+		c2fxp_encode(&ref_enc, bits, in);
 		same &= !memcmp(bits, &pl[b / 2][(b & 1) * M17_VOICE_BYTES], M17_VOICE_BYTES);
 	}
 	CHECK(same, "the stream frames carry the codec's frames in order");
@@ -348,7 +359,7 @@ static void testLevel(void)
 	if (!pcm)
 		return;
 	double raw = tx_rms(pcm, blocks, 0, 256, &h_raw);
-	CHECK(h_raw == SPEECH_BITS_HASH, "target 0, unity: the mic as it comes (%08x)", h_raw);
+	CHECK(h_raw == SPEECH_DC_BITS_HASH, "target 0, unity: the mic as it comes, less its DC (%08x)", h_raw);
 	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++)
 		pcm[i] = (int16_t)(pcm[i] / 8);		// 18 dB down
 	double quiet = tx_rms(pcm, blocks, 0, 256, &h_quiet);
@@ -357,8 +368,356 @@ static void testLevel(void)
 	printf("level: raw %.0f, 18 dB down %.0f, leveled to -22 dBFS %.0f, +6 dB manual %.0f\n", raw, quiet, lev, man);
 	CHECK(lev > quiet * 2.5, "a target lifts quiet speech: %.0f from %.0f", lev, quiet);
 	CHECK(man > quiet * 1.5 && man < quiet * 2.6, "the manual gain scales it: %.0f from %.0f", man, quiet);
+
+	// Quiet speech reaches no clip; the same speech 30 dB up, saturated as an overdriven mic ADC gives it, counts
+	// its clipped blocks, and the -30 dBFS target (DAGC_M17_TX_DB) still keeps the encoder's input under the ceiling
+	m17_voice_stats_t s0, s1;
+	m17_voice_stats(&s0);
+	CHECK(s0.tx_clipped == 0 && s0.tx_mic_peak < M17_VOICE_CLIP, "quiet speech is not clipped: %u %u", s0.tx_clipped,
+	      s0.tx_mic_peak);
+	tx_meter_view_t m0, m1;
+	tx_meter_view(&m0);
+	CHECK(m0.valid && m0.clipped == 0, "the call screen's TX line: speech, no clip: %d %u", m0.valid, m0.clipped);
+	unsigned hot_blocks = 0;
+	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++) {
+		int32_t v = pcm[i] * 256;	// the 1/8 copy 48 dB up: 30 dB over the original
+		pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+	}
+	for (size_t b = 0; b < blocks; b++) {
+		const int16_t *p = &pcm[b * M17_VOICE_SAMPLES];
+		int peak = 0;
+		for (int k = 0; k < M17_VOICE_SAMPLES; k++)
+			peak = abs(p[k]) > peak ? abs(p[k]) : peak;
+		hot_blocks += peak >= (int)M17_VOICE_CLIP;
+	}
+	uint32_t h_hot;
+	tx_rms(pcm, blocks, tx_level_choice_rms(1), 256, &h_hot);
+	m17_voice_stats(&s1);
+	printf("clipped: %u of %zu blocks, mic peak %u, gain %u, limited %u\n", s1.tx_clipped - s0.tx_clipped, blocks,
+	       s1.tx_mic_peak, s1.tx_gain_q16, s1.tx_limited - s0.tx_limited);
+	CHECK(hot_blocks > 0 && s1.tx_clipped - s0.tx_clipped == hot_blocks, "each clipped mic block counted: %u of %u",
+	      s1.tx_clipped - s0.tx_clipped, hot_blocks);
+	CHECK(s1.tx_mic_peak >= 32767 && s1.tx_gain_q16 < TX_LEVEL_UNITY, "the peak and the leveler's cut: %u %u",
+	      s1.tx_mic_peak, s1.tx_gain_q16);
+	// The TX line: CLIP, the mic far above the encoder's input, and that input near the -30 dBFS target
+	tx_meter_view(&m1);
+	printf("tx meter: mic %d dBFS > encoder %d dBFS, clipped %u\n", m1.mic_dbfs, m1.enc_dbfs, m1.clipped);
+	CHECK(m1.valid && m1.clipped == (hot_blocks > 255 ? 255 : hot_blocks), "the TX line counts the clips: %u of %u",
+	      m1.clipped, hot_blocks);
+	CHECK(m1.mic_dbfs > m1.enc_dbfs + 6 && m1.enc_dbfs >= -36 && m1.enc_dbfs <= -24, "the TX line's levels: %d > %d",
+	      m1.mic_dbfs, m1.enc_dbfs);
 	free(pcm);
 }
+
+// A mic with a large DC offset (over 1,000 counts on some radios): the transmit path takes it out ahead of the leveler,
+// so the -30 dBFS target levels the voice, not the offset. Without it the offset met the target, the voice went
+// 6-10 dB under it, and Codec 2 warbled
+#if CONFIG_M17_TX_CAPTURE
+static void cap_level(double *mean, double *ac)
+{
+	const m17_capture_t *c = m17_voice_capture();
+	double sum = 0, sq = 0, n = (double)M17_CAPTURE_FRAMES * M17_VOICE_SAMPLES;
+
+	for (unsigned f = 0; f < M17_CAPTURE_FRAMES; f++)
+		for (unsigned i = 0; i < M17_VOICE_SAMPLES; i++) {
+			sum += c->pcm[f][i];
+			sq += (double)c->pcm[f][i] * c->pcm[f][i];
+		}
+	*mean = sum / n;
+	*ac = sqrt(sq / n - *mean * *mean);
+}
+#endif
+
+static void testDcOffset(void)
+{
+	size_t blocks;
+	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
+	uint16_t target = tx_level_choice_rms(1);	// -30 dBFS, DAGC_M17_TX_DB
+	uint32_t h;
+
+	if (!pcm)
+		return;
+	size_t n = blocks * M17_VOICE_SAMPLES;
+	for (size_t i = 0; i < n; i++)
+		pcm[i] = (int16_t)(pcm[i] / 8);		// a quiet voice, as the mic gives it
+	double clean = tx_rms(pcm, blocks, target, 256, &h);
+#if CONFIG_M17_TX_CAPTURE
+	double m0, ac0, m1, ac1;
+	cap_level(&m0, &ac0);
+#endif
+	for (size_t i = 0; i < n; i++)
+		pcm[i] = (int16_t)(pcm[i] + 1100);
+	double offset = tx_rms(pcm, blocks, target, 256, &h);
+	printf("dc offset: decoded voice %.0f clean, %.0f with +1100 DC\n", clean, offset);
+	CHECK(offset > clean * 0.84 && offset < clean * 1.19, "+1100 DC: the voice keeps its level, %.0f against %.0f",
+	      offset, clean);
+#if CONFIG_M17_TX_CAPTURE
+	cap_level(&m1, &ac1);
+	printf("dc offset: encoder input mean %.0f, AC %.0f (clean: mean %.0f, AC %.0f)\n", m1, ac1, m0, ac0);
+	CHECK(fabs(m1) < 50, "+1100 DC: the encoder's input has no DC: mean %.0f", m1);
+	CHECK(ac1 > ac0 * 0.84 && ac1 < ac0 * 1.19, "+1100 DC: the encoder's input is the clean voice's level: %.0f, %.0f",
+	      ac1, ac0);
+#endif
+	free(pcm);
+}
+
+#if CONFIG_RX_AGC
+// The raw mic's statistics (audio/tx_meter.h): a tone (not a divisor of 8 kHz, so the joins see every phase) with DC shows its mean, little below 150 Hz and continuous
+// joins; the same tone with each block's halves swapped shows the joins; hum shows a low share near 0 dB
+static void mic_run(int kind, tx_meter_mic_t *out)
+{
+	int16_t b[M17_VOICE_SAMPLES], o[M17_VOICE_SAMPLES];
+	long k = 0;
+
+	tx_meter_begin();
+	for (int blk = 0; blk < 100; blk++) {
+		for (int i = 0; i < M17_VOICE_SAMPLES; i++, k++) {
+			double t = (double)k / 8000.0;
+			b[i] = kind == 2 ? (int16_t)lrint(3000.0 * sin(2 * M_PI * 50.0 * t))
+					 : (int16_t)lrint(500.0 + 3000.0 * sin(2 * M_PI * 1013.0 * t + 0.3));
+		}
+		const int16_t *in = b;
+		if (kind == 1) {
+			for (int i = 0; i < M17_VOICE_SAMPLES / 2; i++) {
+				o[i] = b[i + M17_VOICE_SAMPLES / 2];
+				o[i + M17_VOICE_SAMPLES / 2] = b[i];
+			}
+			in = o;
+		}
+		tx_meter_block(in, in, M17_VOICE_SAMPLES);
+	}
+	tx_meter_mic(out);
+}
+
+static void testMicStats(void)
+{
+	tx_meter_mic_t t, sw, hum;
+
+	mic_run(0, &t);
+	mic_run(1, &sw);
+	mic_run(2, &hum);
+	printf("tx mic: tone mean %d low %d high %d join %d; halves swapped join %d; hum low %d\n", t.mean, t.low_db10,
+	       t.high_db10, t.join_db10, sw.join_db10, hum.low_db10);
+	CHECK(t.blocks == 100 && t.mean >= 495 && t.mean <= 505, "the mic's mean: %d", t.mean);
+	CHECK(t.low_db10 < -150 && t.join_db10 > -10 && t.join_db10 < 10, "a 1 kHz tone: low %d, joins %d", t.low_db10,
+	      t.join_db10);
+	CHECK(t.high_db10 > -30 && t.high_db10 < -15, "a 1 kHz tone's differences: %d (2 - 2 cos(0.8): -2.4 dB)",
+	      t.high_db10);
+	CHECK(sw.join_db10 > 20, "halves out of order show at the joins: %d", sw.join_db10);
+	CHECK(hum.low_db10 > -20, "hum shows below 150 Hz: %d", hum.low_db10);
+}
+#endif
+
+#if CONFIG_M17_TX_CAPTURE
+// The bench probe (m17.md 7.4): frames 25..88 of each transmission, the encoder's input and output and the frames the
+// engine took, which the host encoder replays bit for bit from the transmission's start
+static void testCapture(void)
+{
+	static m17_voice_mem_t m;
+	static c2fxp_encoder_t e;
+	int16_t mic[M17_VOICE_SAMPLES], spk[M17_VOICE_SAMPLES];
+	uint8_t bits[M17_VOICE_BYTES];
+	const m17_capture_t *c = m17_voice_capture();
+	long k = 0;
+	uint32_t tx0 = c->tx;
+
+	m17_voice_begin(&m);
+	for (int round = 0; round < 2; round++) {
+		m17_voice_tx(true);
+		for (int b = 0; b < 120; b++) {
+			for (int i = 0; i < M17_VOICE_SAMPLES; i++, k++)
+				mic[i] = (int16_t)lrint(4000.0 * sin(2 * M_PI * 210.0 * k / 8000.0) +
+							1500.0 * sin(2 * M_PI * 1330.0 * k / 8000.0));
+			m17_voice_block(mic, spk);
+			while (m17_voice_tx_next(bits))
+				;
+		}
+		m17_voice_tx(false);
+		m17_voice_block(NULL, spk);
+		CHECK(c->magic == M17_CAPTURE_MAGIC && c->tx == tx0 + (uint32_t)round + 1u, "capture %d: tx %u", round, c->tx - tx0);
+		CHECK(c->frames == M17_CAPTURE_FRAMES && c->sent == M17_CAPTURE_FRAMES && c->first == M17_CAPTURE_SKIP,
+		      "capture %d: %u frames, %u sent, from %u", round, c->frames, c->sent, c->first);
+		CHECK(memcmp(c->bits, c->out, sizeof c->bits) == 0, "capture %d: the engine took the encoder's frames", round);
+		// The replay: the encoder's state at frame 25 is unknown to the host, so it runs on the captured PCM from a
+		// fresh state and must agree once that state has caught up
+		c2fxp_encoder_init(&e);
+		unsigned same = 0;
+		for (unsigned i = 0; i < M17_CAPTURE_FRAMES; i++) {
+			c2fxp_encode(&e, bits, c->pcm[i]);
+			if (i >= 8)
+				same += memcmp(bits, c->bits[i], sizeof bits) == 0;
+		}
+		CHECK(same == M17_CAPTURE_FRAMES - 8, "capture %d: the host encoder agrees on %u of %u frames", round, same,
+		      M17_CAPTURE_FRAMES - 8);
+	}
+	m17_voice_end();
+}
+#endif
+
+// The mic's pace (m17.md 7.4): blocks timed on the clock, first to last, with the shortest and longest gap; a new
+// transmission starts it again. Here a mic sampled at 5333 Hz: 30 ms a block, one late at 45 ms
+static uint32_t fake_us;
+static uint32_t fake_clock(void) { return fake_us; }
+
+static void testMicPace(void)
+{
+	static m17_voice_mem_t m;
+	int16_t mic[M17_VOICE_SAMPLES] = { 0 }, spk[M17_VOICE_SAMPLES];
+	m17_voice_stats_t s;
+	uint8_t bits[M17_VOICE_BYTES];
+
+	fake_us = 0xFFFF0000u;	// across the wrap
+	m17_voice_clock(fake_clock);
+	m17_voice_begin(&m);
+	for (int round = 0; round < 2; round++) {
+		m17_voice_tx(true);
+		for (int b = 0; b < 10; b++) {
+			fake_us += b == 6 ? 45000u : 30000u;
+			m17_voice_block(mic, spk);
+			while (m17_voice_tx_next(bits))
+				;
+		}
+		m17_voice_stats(&s);
+		CHECK(s.tx_mic_blocks == 10 && s.tx_mic_span_us == 8 * 30000u + 45000u, "mic pace %d: %u blocks in %u us",
+		      round, s.tx_mic_blocks, s.tx_mic_span_us);
+		CHECK(s.tx_mic_gap_min_us == 30000u && s.tx_mic_gap_max_us == 45000u, "mic gaps %d: %u..%u us", round,
+		      s.tx_mic_gap_min_us, s.tx_mic_gap_max_us);
+		m17_voice_tx(false);
+		m17_voice_block(NULL, spk);
+		fake_us += 500000u;	// the gap between transmissions is no block's
+	}
+	m17_voice_end();
+	m17_voice_clock(NULL);
+}
+
+// The leveling's cost per 20 ms frame against the codec's, on this host (printed, not checked): the radio's
+// share is the ratio times the codec's measured share (m17.md 5)
+static double secs(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (double)t.tv_sec + t.tv_nsec / 1e9;
+}
+
+static void testLevelCost(void)
+{
+	size_t blocks;
+	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
+	int16_t out[M17_VOICE_SAMPLES];
+	uint8_t bits[M17_VOICE_BYTES];
+	volatile uint32_t sink = 0;
+	const int reps = 20;
+
+	if (!pcm)
+		return;
+	tx_level_t lv;
+	double t0 = secs();
+	for (int r = 0; r < reps; r++) {
+		tx_level_reset(&lv, TX_LEVEL_UNITY);
+		for (size_t b = 0; b < blocks; b++) {
+			tx_level_meter_t in;
+			sink += tx_level_process(&lv, &pcm[b * M17_VOICE_SAMPLES], out, M17_VOICE_SAMPLES, 0,
+						 tx_level_choice_rms(1), &in);
+			sink += in.peak >= M17_VOICE_CLIP;
+		}
+	}
+	double t_tx = secs() - t0;
+#if CONFIG_RX_AGC
+	rx_agc_t agc;
+	rx_agc_reset();
+	rx_agc_configure(RX_AGC_M17, 3);
+	t0 = secs();
+	for (int r = 0; r < reps; r++) {
+		rx_agc_begin(&agc, RX_AGC_M17, 1, 0);
+		for (size_t b = 0; b < blocks; b++) {
+			memcpy(out, &pcm[b * M17_VOICE_SAMPLES], sizeof out);
+			rx_agc_process(&agc, out, true);
+			sink += (uint16_t)out[0];
+		}
+		rx_agc_end(&agc);
+	}
+	double t_rx = secs() - t0;
+	rx_agc_configure(RX_AGC_M17, 0);
+#else
+	double t_rx = 0;
+#endif
+	c2fxp_encoder_init(&ref_enc);
+	c2fxp_decoder_init(&ref_dec);
+	t0 = secs();
+	for (int r = 0; r < reps; r++)
+		for (size_t b = 0; b < blocks; b++) {
+			c2fxp_encode(&ref_enc, bits, &pcm[b * M17_VOICE_SAMPLES]);
+			sink += bits[0];
+		}
+	double t_enc = secs() - t0;
+	t0 = secs();
+	for (int r = 0; r < reps; r++)
+		for (size_t b = 0; b < blocks; b++) {
+			c2fxp_decode(&ref_dec, out, bits);
+			sink += (uint16_t)out[0];
+		}
+	double t_dec = secs() - t0;
+	double n = (double)reps * (double)blocks;
+	printf("level cost per 20 ms frame (host): tx leveler %.2f us (%.1f %% of encode %.1f us), rx AGC %.2f us "
+	       "(%.1f %% of decode %.1f us)\n", t_tx / n * 1e6, 100 * t_tx / t_enc, t_enc / n * 1e6, t_rx / n * 1e6,
+	       100 * t_rx / t_dec, t_dec / n * 1e6);
+	(void)sink;
+	free(pcm);
+}
+
+#if CONFIG_RX_AGC
+// The receive AGC (RX_AGC_M17): quiet speech received, its output's RMS over the second half with a choice
+static double rx_rms(const int16_t *pcm, size_t blocks, uint8_t choice, rx_agc_view_t *view)
+{
+	int16_t spk[M17_VOICE_SAMPLES];
+	uint8_t pl[M17_STREAM_BYTES];
+	double sum = 0;
+	size_t n = 0, f = 0, nframes = blocks / 2;
+
+	rx_agc_reset();
+	rx_agc_configure(RX_AGC_M17, choice);
+	c2fxp_encoder_init(&ref_enc);
+	m17_voice_begin(&vmem);
+	m17_voice_tx(false);
+	m17_voice_rx_caller(9991234u, 3);
+	for (size_t b = 0; b < blocks + 8; b++) {
+		if (!(b & 1) && f < nframes) {
+			c2fxp_encode(&ref_enc, pl, &pcm[2 * f * M17_VOICE_SAMPLES]);
+			c2fxp_encode(&ref_enc, pl + M17_VOICE_BYTES, &pcm[(2 * f + 1) * M17_VOICE_SAMPLES]);
+			m17_voice_rx(pl, f == 0);
+			if (++f == nframes)
+				m17_voice_rx_end();
+		}
+		m17_voice_block(NULL, spk);
+		for (int k = 0; b >= blocks / 2 && b < blocks && k < M17_VOICE_SAMPLES; k++, n++)
+			sum += (double)spk[k] * spk[k];
+		if (b == blocks - 1)
+			rx_agc_view(RX_AGC_M17, view);
+	}
+	m17_voice_end();
+	rx_agc_configure(RX_AGC_M17, 0);
+	return n ? sqrt(sum / (double)n) : 0;
+}
+
+static void testRxAgc(void)
+{
+	size_t blocks;
+	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
+	rx_agc_view_t off, on;
+
+	if (!pcm)
+		return;
+	for (size_t i = 0; i < blocks * M17_VOICE_SAMPLES; i++)
+		pcm[i] = (int16_t)(pcm[i] / 8);		// 18 dB down
+	double quiet = rx_rms(pcm, blocks, 0, &off);
+	double lev = rx_rms(pcm, blocks, 5, &on);
+	printf("rx agc: 18 dB down %.0f, leveled %.0f\n", quiet, lev);
+	CHECK(!off.enabled, "choice 0: the AGC is Off");
+	CHECK(on.enabled && on.valid, "a choice: the AGC runs on the call (enabled %d valid %d)", on.enabled, on.valid);
+	CHECK(lev > quiet * 2, "it lifts quiet speech: %.0f from %.0f", lev, quiet);
+	free(pcm);
+}
+#endif
 
 int main(void)
 {
@@ -367,6 +726,18 @@ int main(void)
 	testQueue();
 	testSilence();
 	testLevel();
+	testDcOffset();
+	testMicPace();
+#if CONFIG_M17_TX_CAPTURE
+	testCapture();
+#endif
+#if CONFIG_RX_AGC
+	testMicStats();
+#endif
+	testLevelCost();
+#if CONFIG_RX_AGC
+	testRxAgc();
+#endif
 	printf("m17VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

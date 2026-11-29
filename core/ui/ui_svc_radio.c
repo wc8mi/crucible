@@ -207,6 +207,21 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 	return true;
 }
 
+bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
+{
+	radio_ysf_settings_t s;
+
+	if (voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && voice == YSF_CP_VOICE_VW))
+		return false;
+	if (chan == 0)
+		return ui_svc_setting_set(UI_SET_YSF_VOICE, voice);	// the VFO's sticks, as the Settings row
+	radio_ysf_settings(&s);
+	s.temp_voice_chan = chan;
+	s.temp_voice = voice;
+	radio_req_ysf_settings(&s);
+	return true;
+}
+
 void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 {
 	char name[CODEPLUG_NAME_LEN + 1];
@@ -263,6 +278,16 @@ bool ui_svc_privacy(bool on)
 	return false;
 }
 #endif
+#endif
+
+#if CONFIG_M17
+void ui_svc_m17_callsign(char out[M17_CP_CALL_LEN + 1])
+{
+	char name[CODEPLUG_NAME_LEN + 1];
+
+	ui_svc_name_get(UI_NAME_RADIO, name);
+	m17_callsign(name, out);
+}
 #endif
 
 #if CONFIG_DMR_ROAMING
@@ -537,14 +562,15 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s)
 	return 10;
 }
 
-// M17 transmit's leveling. No M17 row yet (ADR 006 8, step 3): the Digital AGC switch On levels to the radio's default
-// target, as the AMBE modes; Off sends the mic with its gain and only the peak limit
+// M17 transmit's leveling (ADR 006 8): the Digital AGC switch On levels to the radio's default target, as the AMBE
+// modes; Off takes the M17 TX level row, whose Off sends the mic with its gain and only the peak limit
 static void m17_tx_level_apply(void)
 {
 #if CONFIG_M17
 	bool manual = ui_svc_setting_get(UI_SET_AGC_TX_AUTO) == 0;
+	uint8_t stored = (uint8_t)ui_svc_setting_get(UI_SET_TX_LEVEL_M17);
 
-	radio_m17_set_tx_level(manual ? 0 : tx_level_choice_rms(dagc_tx(DAGC_TX_YSF, false, 0, board.tx_level_default_db)),
+	radio_m17_set_tx_level(tx_level_choice_rms(dagc_tx(DAGC_TX_M17, manual, stored, board.tx_level_default_db)),
 			       radio_mic_pcm_q8());
 #endif
 }
@@ -616,6 +642,7 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_TX_LEVEL_YSF:
 	case UI_SET_TX_LEVEL_NXDN:
 	case UI_SET_TX_LEVEL_P25:
+	case UI_SET_TX_LEVEL_M17:
 		agc_apply_tx();
 		return;
 #if CONFIG_TX_MIC_LIMITER

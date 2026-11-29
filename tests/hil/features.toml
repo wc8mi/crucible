@@ -106,7 +106,7 @@ manual = "With both switches On, receive and transmit DMR, NXDN, YSF and P25 and
 [feature.tx_dc_block]
 switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
-source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c"]
+source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
 [feature.p25_tx_agc]
 switch = "P25_TX_AGC"
@@ -160,6 +160,12 @@ Set the channel's voice mode to VW, then V/D 1, and call the Yaesu radio: it pla
 switch = "M17"
 spec = "docs/spec/m17.md"
 source = ["core/m17", "core/radio/radio_m17.h", "core/radio/radio_m17_mem.c", "core/debuglink/debuglink_view_m17.c"]
+
+[feature.m17_tx_capture]
+switch = "M17_TX_CAPTURE"
+spec = "docs/spec/m17.md"
+source = ["core/m17/m17_voice.c", "core/m17/m17_voice.h", "core/debuglink/debuglink_view_m17.c"]
+manual = """A bench build only, never a release (m17.md 7.4): transmit M17 for two seconds or more, then view txmic shows m17.cap_frames and m17.cap_sent at 64, and rfoundry_debug.py dump at m17.cap_addr for m17.cap_bytes gives the capture."""
 
 [feature.mbe2400]
 switch = "MBE2400"
