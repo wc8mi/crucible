@@ -1381,11 +1381,15 @@ static const flow_t flows[] = {
 	{ "S hear all by default: BACK", HEAR_ALL_DEFAULT " up up", "back", "hearall=0", 1, false },
 	// Every channel with digital monitor (radio_dmon_mode), not only DMR; and a zone scan carries it from wherever it
 	// started, an FM channel too, so every digital stop hears all
+#if CONFIG_NXDN
 	{ "S hear all by default: an NXDN channel", HEAR_ALL_DEFAULT " chkind:3,nxdn", "dlpos:3 dlmode:nxdn",
 	  "mode=nxdn hearall=1", 0, false },
+	{ "S hear all by default: DMR to NXDN for now", HEAR_ALL_DEFAULT, "dlmode:nxdn", "mode=nxdn hearall=1", 0, false },
+#endif
+#if CONFIG_P25
 	{ "S hear all by default: a P25 channel", HEAR_ALL_DEFAULT " chkind:3,p25", "dlpos:3 dlmode:p25",
 	  "mode=p25 hearall=1", 0, false },
-	{ "S hear all by default: DMR to NXDN for now", HEAR_ALL_DEFAULT, "dlmode:nxdn", "mode=nxdn hearall=1", 0, false },
+#endif
 	{ "S hear all by default: not on FM", HEAR_ALL_DEFAULT " chhz:3,146520000", "dlpos:3", "mode=fm hearall=0", 0,
 	  false },
 	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12,
