@@ -45,7 +45,7 @@ refuses **PTT**. When the field is empty on the Channels page, the radio uses th
 
 ## On the radio
 
-- Quick setting **8** sets the DG-ID.
+- Quick setting **3** opens the rooms. Quick setting **8** sets the DG-ID.
 - **Tools > Rooms**, or **#** on the Home screen, opens the rooms.
 - In the VFO, **Settings > Talk & listen > YSF** sets the values.
 

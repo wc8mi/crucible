@@ -92,6 +92,22 @@ int main(void)
 	settings_read(&s);
 	CHECK(ALL_OFF(s));
 
+	// DMR basic privacy (ADR 009 6): kept across a restart of the same build, off once after an update
+	w = settings_begin();
+	w->privacy_active = 1;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.privacy_active == 1);
+	w = settings_begin();
+	w->fw_build[0] = 0x01;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.privacy_active == 0 && BUILT(s));
+
 	CHECK(sim_flash_violations() == 0);
 	sim_flash_free();
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);

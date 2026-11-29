@@ -8098,6 +8098,12 @@ bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out)
 	return true;
 }
 uint32_t p25_radio_unit_id(uint32_t dmr_id) { return p25_radio_id != 0 ? p25_radio_id : dmr_id; }
+uint32_t p25_radio_unit_id_stored(void) { return p25_radio_id; }
+void p25_unit_id_encode(uint32_t id, uint8_t out[P25_CP_RADIO_LEN])
+{
+	for (unsigned i = 0; i < P25_CP_RADIO_LEN; i++)
+		out[i] = (uint8_t)(id >> (8 * i));
+}
 // A stored channel whose block marks it encrypted (p25-codeplug.md 2.4), by number
 static bool p25_encrypted[NCH + 1];
 bool p25_conv_encrypted(uint16_t number, const channel_t *ch)
@@ -9446,6 +9452,71 @@ static void test_p25_monitor(void)
 	p25_defaults();
 }
 
+// The P25 radio default (ADR 009 4) and Talk to on it (ADR 009 7): stored, the settings at start-up, Settings and
+// Talk to change them, a stored P25 channel keeps its own record's
+static void test_p25_radio_default(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_settings_t s;
+
+	setup_codeplug_p25();
+	add(2, "P25 VFO", 446200000, RADIO_MODE_P25, false, 2);	// position 1: the radio's settings
+	add(3, "P25 rptr", 446100000, RADIO_MODE_DMR, false, 2);	// position 2: a stored channel
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567,
+					  .target = 201, .target_unit = false, .talkaround = true };
+	start();
+	// A new radio: NAC 293, talk group 1
+	CHECK(ui_svc_setting_get(UI_SET_P25_NAC) == 0x293 && ui_svc_setting_get(UI_SET_P25_TG) == 1);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running());
+	radio_p25_settings(&s);
+	CHECK(s.tx_nac == 0x293 && s.tx_dst == 1 && !s.unit_call);
+
+	// Set from Settings: stored, and in force at once
+	CHECK(ui_svc_setting_set(UI_SET_P25_NAC, 0x123));
+	CHECK(ui_svc_setting_set(UI_SET_P25_TG, 3100));
+	run(100);
+	radio_p25_settings(&s);
+	CHECK(s.rx_nac == 0x123 && s.tx_nac == 0x123 && s.tx_dst == 3100 && !s.unit_call && v->talk == 3100);
+	CHECK(!ui_svc_setting_set(UI_SET_P25_NAC, 0x1000) && !ui_svc_setting_set(UI_SET_P25_TG, 0));
+	CHECK(ui_svc_setting_get(UI_SET_P25_NAC) == 0x123 && ui_svc_setting_get(UI_SET_P25_TG) == 3100);
+
+	// Talk to: for now, not stored; a unit up to 16777214; DMR's all call is the all talk group; Back goes back
+	CHECK(ui_svc_talk_to(500, false, UI_TALK_TEMPORARY));
+	run(10);
+	CHECK(v->talk == 500 && !(v->flags & RADIO_P25_TALK_UNIT) && ui_svc_setting_get(UI_SET_P25_TG) == 3100);
+	CHECK(ui_svc_talk_to(16777214, true, UI_TALK_TEMPORARY));
+	run(10);
+	CHECK(v->talk == 16777214 && (v->flags & RADIO_P25_TALK_UNIT));
+	CHECK(ui_svc_talk_to(0xFFFFFF, false, UI_TALK_TEMPORARY));
+	run(10);
+	CHECK(v->talk == 0xFFFF && !(v->flags & RADIO_P25_TALK_UNIT));
+	CHECK(!ui_svc_talk_to(0, false, UI_TALK_TEMPORARY));
+	CHECK(!ui_svc_talk_to(65536, false, UI_TALK_TEMPORARY));	// past the talk groups
+	CHECK(!ui_svc_talk_to(16777216, true, UI_TALK_TEMPORARY));	// past the units (16777215 is DMR's all call)
+	run(10);
+	CHECK(v->talk == 0xFFFF);
+	CHECK(ui_svc_talk_to(0, false, UI_TALK_DEFAULT));
+	run(10);
+	CHECK(v->talk == 3100 && !(v->flags & RADIO_P25_TALK_UNIT));
+	// Kept for good: a group becomes the stored talk group; a unit stays for now
+	CHECK(ui_svc_talk_to(77, false, UI_TALK_PERMANENT));
+	run(10);
+	CHECK(v->talk == 77 && ui_svc_setting_get(UI_SET_P25_TG) == 77);
+	CHECK(ui_svc_talk_to(1234, true, UI_TALK_PERMANENT));
+	run(10);
+	CHECK(v->talk == 1234 && (v->flags & RADIO_P25_TALK_UNIT) && ui_svc_setting_get(UI_SET_P25_TG) == 77);
+
+	// A stored P25 channel runs on its record: Talk to is refused
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_P25);
+	CHECK(!ui_svc_talk_to(500, false, UI_TALK_TEMPORARY) && !ui_svc_talk_to(500, false, UI_TALK_PERMANENT));
+	CHECK(ui_svc_setting_get(UI_SET_P25_TG) == 77);
+	p25_defaults();
+}
+
 static void test_p25(void)
 {
 #if CONFIG_P25_TRUNK
@@ -9461,6 +9532,7 @@ static void test_p25(void)
 	test_p25_rx();
 	test_p25_stored();
 	test_p25_monitor();
+	test_p25_radio_default();
 #if CONFIG_SCAN
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH
@@ -9958,6 +10030,13 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 uint16_t nxdn_radio_unit_id(void)
 {
 	return own_dmr_id >= 1 && own_dmr_id <= RADIO_NXDN_UNIT_MAX ? (uint16_t)own_dmr_id : 1u;
+}
+// Settings > My radio's NXDN ID (ui_svc_storage.c): none stored, and its encoding as the codec's
+uint16_t nxdn_radio_unit_id_stored(void) { return 0; }
+void nxdn_unit_id_encode(uint16_t id, uint8_t out[NXDN_CP_RADIO_LEN])
+{
+	out[0] = (uint8_t)id;
+	out[1] = (uint8_t)(id >> 8);
 }
 bool nxdn_system_load(uint8_t system, uint16_t *own_id)
 {
@@ -11451,6 +11530,27 @@ static void test_m17(void)
 	CHECK(s1.air.rx_calls == s0.air.rx_calls + 1 && s1.c2_frames == s0.c2_frames && sm.view.m17.deny == M17_DENY_CAN);
 	m17_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "m17.rx.deny=can\n") && strstr(buf, "m17.rx.can=7\n"));
+#if CONFIG_DMR
+	// Digital monitor (ADR 009 3.3): the monitor key latches every CAN at its release, the settings unchanged; the
+	// key again ends it
+	CHECK(radio_dmon_mode(&sm.view.ch));
+	req(RREQ_MONITOR, 1);
+	CHECK(!sm.view.monitor && !sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch && !sm.view.monitor);
+	radio_m17_stats(&s0);
+	m17_far_call("N2DEF", "ALL", 7, 0, 20);
+	radio_m17_stats(&s1);
+	CHECK(s1.c2_frames >= s0.c2_frames + 36 && sm.view.m17.can == 7);
+	run(400);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.dmr.hear_all_latch);
+	radio_m17_stats(&s0);
+	m17_far_call("N2DEF", "ALL", 7, 0, 20);
+	radio_m17_stats(&s1);
+	CHECK(s1.c2_frames == s0.c2_frames && sm.view.m17.deny == M17_DENY_CAN);
+#endif
 	// An encrypted call is not played either
 	radio_m17_stats(&s0);
 	m17_far_call("N2DEF", "ALL", 5, 1u << 3, 20);

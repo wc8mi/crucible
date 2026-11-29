@@ -43,6 +43,11 @@ void p25_conv_encode(const p25_conv_t *c, uint8_t out[P25_CP_CONV_LEN]);
 uint32_t p25_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id);
 // The radio-wide unit ID as stored (1): the kind's record, else dmr_id
 uint32_t p25_radio_unit_id(uint32_t dmr_id);
+// The radio-wide record (1) for unit ID id, as My radio writes it (ADR 009 2)
+#define P25_CP_RADIO_LEN	4u
+void p25_unit_id_encode(uint32_t id, uint8_t out[P25_CP_RADIO_LEN]);
+// The record's own unit ID, 0 when there is none or it is out of range (the DMR ID is used)
+uint32_t p25_radio_unit_id_stored(void);
 
 // What a conventional call is set up from: the channel's NACs and squelch, our unit ID and the talk target
 typedef struct {

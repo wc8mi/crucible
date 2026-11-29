@@ -94,6 +94,8 @@ bool radio_m17_fits(void);
 bool radio_m17_take(channel_t *ch);
 // The board's provider receives M17: what scan and dual watch visit
 bool radio_m17_receives(void);
+// Digital monitor (radio task): every CAN, whatever the settings in force say; the next apply takes it
+void radio_m17_monitor(bool on);
 void radio_m17_settings(radio_m17_settings_t *out);		// any task
 void radio_m17_set_settings(const radio_m17_settings_t *s);	// radio task
 // The parameters in force: false when the engine isn't running (diagnostics only)

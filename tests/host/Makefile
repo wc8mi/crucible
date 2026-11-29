@@ -1800,7 +1800,7 @@ run-ysfcp: ysfCodeplugTest
 .PHONY: run-ysfcp
 
 TESTS   += m17CodeplugTest
-M17CP   := $(CPTAG) $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c $(CORE)/m17/m17_codeplug.c
+M17CP   := $(CPTAG) $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c $(CORE)/m17/m17_codeplug.c $(CORE)/m17/m17_addr.c
 
 m17CodeplugTest: m17CodeplugTest.c $(M17CP) $(wildcard $(CORE)/codeplug/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -o $@ m17CodeplugTest.c $(M17CP)
@@ -1881,7 +1881,8 @@ PYTHON  ?= $(shell command -v python3)
 TESTS   += cpsSim
 SIMDL   := $(CPSF) $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/debuglink_iddb.c $(CORE)/debuglink/dl_fmt.c \
 	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/codeplug/codeplug_records.c \
-	   $(CORE)/codeplug/codeplug_talk.c $(CORE)/p25/p25_codeplug.c $(CORE)/nxdn/nxdn_codeplug.c $(CORE)/m17/m17_codeplug.c
+	   $(CORE)/codeplug/codeplug_talk.c $(CORE)/p25/p25_codeplug.c $(CORE)/nxdn/nxdn_codeplug.c $(CORE)/m17/m17_codeplug.c \
+	   $(CORE)/m17/m17_addr.c
 # --detail prints each mode's channels as the radio reads them (the codeplug regression check's dump)
 SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_M17=1
 

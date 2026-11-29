@@ -84,6 +84,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | M17 TX level | Off, -30 to -12 dBFS | -30 dBFS | The same for M17. M17 starts at the lowest level, which leaves its codec the most headroom. If the TX screen shows CLIP when you talk close to the microphone, lower Mic input. Only in builds with M17 | Works |
 | Mic input | -7 to +8 | 0 | The microphone's analog level into the radio's digital audio, before any of the above. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed on radios without it ([which radios](../feature-matrix.md)). `CLIP` on the transmit screen tells you to lower it | Host tested; on-air checks pending |
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
+| P25 | | | Opens the [P25 radio default](#p25-radio-default). On radios with P25 | Host tested |
 | M17 | | | Opens the VFO's M17 settings: **CAN**, **Hear every CAN** and **Destination** ([M17 in the VFO](07-channels-zones-vfo.md#m17-in-the-vfo)). Only in builds with M17 | Host tested |
 | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
 | Monitor by default | On, Off | Off | Digital monitor (DMR: every talkgroup, promiscuous; Tier III: every talkgroup's call on the system) goes on each time you select a DMR channel, and a scan started from it keeps it on at every channel. **Back** on Home turns it off until the next channel | Works |
@@ -106,6 +107,9 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 |---|---|---|---|---|
 | Key type | Off, 8-bit (1-255), 16-bit (0-65535) | Off | The kind of basic privacy key ([DMR](09-dmr.md#privacy)). Off removes the key | Works |
 | Key | 8-bit 1 to 255, 16-bit 0 to 65535 | | The key value, typed with the number keys. Dimmed until a type is chosen | Works |
+| Privacy | On, Off | Off | Scrambles your DMR calls with the key. Refuses On without a key type. Off once after a firmware update; the key stays | Host tested |
+
+<img src="../ux/screens/160x120i5/privacy.png" width="200" alt="Settings, Privacy">
 
 ### Location (key 5)
 
@@ -214,7 +218,13 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 
 | Setting | What it does |
 |---|---|
-| DMR ID and name | The radio model, then your DMR ID, the radio name and the two boot screen lines, as stored in the codeplug. On **DMR ID**, type a new ID with the digit keys (up to 16776415; the IDs above it are reserved for the network) and press **OK**: the radio writes it into the codeplug and uses it at once, and the Codeplug Editor or qdmr shows it on the next read. **Back** takes back the last digit, and with none left leaves the ID unchanged. On **Radio name**, **Boot 1** or **Boot 2**, **OK** opens text entry ([Text entry](07-channels-zones-vfo.md#text-entry)); **OK** there saves it, up to 16 characters. On a radio that runs YSF, two more rows show what YSF sends: **YSF callsign** (the codeplug's, else the radio name's; **OK** types a new one, up to 10 letters, digits, - and /, and saved blank goes back to the radio name's) and **YSF RID**, made from the radio's chip, the same on every start and never editable; **About** shows it too ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)). In builds with M17, **M17 callsign** shows what M17 sends (the codeplug's, else the YSF callsign, else the radio name's); **OK** types a new one, up to 9 letters, digits, - and /, and saved blank goes back to the others |
+| DMR ID | Your DMR ID, as stored in the codeplug. Type a new ID with the digit keys (up to 16776415; the IDs above it are reserved for the network) and press **OK**: the radio writes it into the codeplug and uses it at once, and the Codeplug Editor or qdmr shows it on the next read. **Back** takes back the last digit, and with none left leaves the ID unchanged |
+| NXDN ID | In builds with NXDN: the unit ID NXDN sends on every channel without its own. Until you set one it shows "Same as DMR ID", or **1** when the DMR ID is above 65519 (or not set): NXDN then sends unit 1. Type an ID up to 65519 and press **OK**. Type **0** and **OK** to go back to the DMR ID. The Codeplug Editor shows it as the NXDN unit ID |
+| P25 ID | In builds with P25: the unit ID P25 sends on every channel without its own. Until you set one it shows "Same as DMR ID" ("Not set" without a DMR ID). Type an ID up to 16777214 and press **OK**; **0** and **OK** goes back to the DMR ID. The Codeplug Editor shows it as the P25 unit ID |
+| YSF callsign | On a radio that runs YSF: what YSF sends (the codeplug's, else the first word of the radio name). **OK** types a new one, up to 10 letters, digits, - and /. Saved blank goes back to the radio name's |
+| M17 callsign | In builds with M17: what M17 sends (the codeplug's, else the YSF callsign, else the first word of the radio name). **OK** types a new one, up to 9 letters, digits, - and /. Saved blank goes back to the others |
+| YSF RID | On a radio that runs YSF: the radio ID, made from the radio's chip, the same on every start and never editable. **About** shows it too ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)) |
+| Radio name, Boot 1, Boot 2 | The radio name and the two boot screen lines from the codeplug. **OK** opens text entry ([Text entry](07-channels-zones-vfo.md#text-entry)); **OK** there saves it, up to 16 characters |
 | About | The firmware version, its date and the radio model: the same page as **Settings > Advanced > About** (below) |
 
 ### Advanced (last row)
@@ -244,12 +254,24 @@ own. The radio keeps these when switched off; a change applies at once.
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
-| Rate | 4800 bit/s, 9600 bit/s | 4800 bit/s | Also quick settings tile 8 in NXDN |
+| Rate | 4800 bit/s, 9600 bit/s | 4800 bit/s | Also quick settings tile 3 in NXDN |
 | RX RAN | Any, 1 to 63 | Any | The radio access number heard. Any receives every RAN |
 | TX RAN | 0 to 63 | 1 | The RAN sent |
 | Talkgroup | 1 to 65519, All | 1 | The group **PTT** calls. **Up** past 65519 is All. Talk to a group (hold **OK**) sets it too |
 
 A new NXDN channel made on the radio starts with this rate and these RANs.
+
+#### P25 radio default
+
+**Settings > Talk & listen > P25.** What the VFO and a channel in P25 for now use. A saved P25 channel keeps its own.
+The radio keeps these when switched off; a change applies at once.
+
+| Setting | Values | Default | What it does |
+|---|---|---|---|
+| NAC | 000 to FFF | 293 | The NAC sent and heard (F7E hears every NAC). **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. Also quick settings tile 3 in P25 |
+| Talkgroup | 1 to 65534, All | 1 | The group **PTT** calls. **Up** past 65534 is All. Talk to a group (hold **OK**) sets it too |
+
+<img src="../ux/screens/160x120i5/settings_p25.png" width="200" alt="Settings, P25"> <img src="../ux/screens/160x120i5/settings_p25_nac.png" width="200" alt="Editing the NAC">
 
 #### Setting a TX level
 

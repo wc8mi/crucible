@@ -14,7 +14,7 @@ import { KINDS, kindRow } from "./modes.js";
 import { setKind } from "./channelmodes.js";
 import { VOICES as YSF_VOICES } from "./mode_ysf.js";
 import { RAN_MAX } from "./mode_nxdn.js";
-import { CAN_MAX as M17_CAN_MAX, DEST_LEN as M17_DEST_LEN } from "./mode_m17.js";
+import { CAN_MAX as M17_CAN_MAX, destOk as m17DestOk } from "./mode_m17.js";
 
 // --- RFC 4180 ---
 
@@ -228,11 +228,11 @@ const asCan = (s) => {
 	if (!Number.isInteger(n) || n < 0 || n > M17_CAN_MAX) throw new Bad("range", { min: 0, max: M17_CAN_MAX });
 	return n;
 };
-// blank or ALL: BROADCAST
+// blank, ALL or @ALL: BROADCAST
 const asM17Dest = (s) => {
 	const v = s.trim().toUpperCase();
-	if (v.length > M17_DEST_LEN || !/^[0-9A-Z/. -]*$/.test(v)) throw new Bad("m17_dest");
-	return v === "ALL" ? "" : v;
+	if (!m17DestOk(v)) throw new Bad("m17_dest");
+	return v === "ALL" || v === "@ALL" ? "" : v;
 };
 const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
 

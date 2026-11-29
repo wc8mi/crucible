@@ -73,6 +73,7 @@ typedef struct {
 	uint8_t trunk;		// RADIO_P25_TRUNK_*
 	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
 	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
+	uint16_t tx_nac;	// the NAC sent (the quick NAC tile; DMon leaves it); in what was padding
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
@@ -127,6 +128,9 @@ void radio_p25_trunk_burst_drop(void);
 #endif
 
 void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays on
+// Start-up, after init: the stored radio default (settings_t p25_nac, p25_tg; ADR 009 4): the NAC sent and received,
+// the talk group PTT calls
+void radio_p25_seed(uint16_t nac, uint16_t tg);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with

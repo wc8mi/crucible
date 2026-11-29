@@ -7033,6 +7033,9 @@ static void air_hear_all(radio_sm_t *sm)
 #if CONFIG_P25
 	radio_p25_monitor(on);
 #endif
+#if CONFIG_M17
+	radio_m17_monitor(on);
+#endif
 	(void)on;
 }
 
@@ -9106,6 +9109,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());
+	radio_p25_seed(st.p25_nac, st.p25_tg);	// the stored radio default, here only as NXDN's
 #if CONFIG_IMBE && CONFIG_BEEP
 	p25VoiceSetMixer(beep_mix);
 	p25VoiceSetMicGate(beep_mic_echo);

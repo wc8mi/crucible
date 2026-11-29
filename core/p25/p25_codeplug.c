@@ -65,6 +65,17 @@ uint32_t p25_radio_unit_id(uint32_t dmr_id)
 	return p25_unit_id_decode(b, codeplug_mode_settings(CODEPLUG_KIND_P25, b, sizeof b), dmr_id);
 }
 
+void p25_unit_id_encode(uint32_t id, uint8_t out[P25_CP_RADIO_LEN])
+{
+	wr16(out, (uint16_t)id);
+	wr16(out + 2, (uint16_t)(id >> 16));
+}
+
+uint32_t p25_radio_unit_id_stored(void)
+{
+	return p25_radio_unit_id(0);
+}
+
 // Our unit ID: the channel's (the record's own ID), else own (a system's, 0 = none), else the radio-wide P25 one, else the
 // DMR ID
 static uint32_t unit_id(const channel_t *ch, uint32_t own)

@@ -39,6 +39,12 @@ uint16_t nxdn_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id);
 // The radio's own unit ID from the codeplug: the radio-wide NXDN record, else the DMR ID, else 1. A channel without an
 // ID of its own and the VFO send this one
 uint16_t nxdn_radio_unit_id(void);
+// The radio-wide record for unit ID id (1 to NXDN_CP_UNIT_MAX): two bytes, little-endian. 0 is no record (removed)
+#define NXDN_CP_RADIO_LEN	2u
+void nxdn_unit_id_encode(uint16_t id, uint8_t out[NXDN_CP_RADIO_LEN]);
+// The radio-wide unit ID as stored: 0 when there is none or it is out of range (the DMR ID or 1 is used: "Same as DMR
+// ID" in Settings > My radio)
+uint16_t nxdn_radio_unit_id_stored(void);
 
 // What a conventional call is set up from: the channel's block, our unit ID and the talk target
 typedef struct {

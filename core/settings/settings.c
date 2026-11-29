@@ -41,6 +41,8 @@ _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
 _Static_assert(offsetof(settings_t, nxdn_marker) == 428, "NXDN radio default block offset (Crucible)");
 _Static_assert(offsetof(settings_t, nxdn_tg) == 432, "NXDN talk group offset (Crucible)");
+_Static_assert(offsetof(settings_t, p25_marker) == 452, "P25 radio default block offset (Crucible)");
+_Static_assert(offsetof(settings_t, p25_nac) == 454 && offsetof(settings_t, p25_tg) == 456, "P25 block fields");
 _Static_assert(offsetof(settings_t, mic_input) == 434, "Mic input offset (Crucible)");
 _Static_assert(offsetof(settings_t, ysf_vfo) == 435, "YSF VFO offset (Crucible)");
 _Static_assert(offsetof(settings_t, sat_squelch) == 436, "Pass squelch offset (Crucible)");
@@ -49,7 +51,7 @@ _Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (
 _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 452, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(sizeof(settings_t) == 460, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -96,6 +98,9 @@ void settings_defaults(settings_t *s)
 	s->nxdn_marker = SETTINGS_NXDN_MARKER;	// 4800 bit/s, RX any RAN, TX RAN 1, group 1
 	s->nxdn_tx_ran = SETTINGS_NXDN_TX_RAN;
 	s->nxdn_tg = SETTINGS_NXDN_TG;
+	s->p25_marker = SETTINGS_P25_MARKER;	// NAC 0x293, talk group 1
+	s->p25_nac = SETTINGS_P25_NAC;
+	s->p25_tg = SETTINGS_P25_TG;
 }
 
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a
@@ -243,11 +248,29 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	for (unsigned i = 0; i < sizeof s->m17_dest; i++) {
 		char c = s->m17_dest[i];
 		if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '-' || c == '/' || c == '.' || c == ' ' ||
-		      c == '\0')) {
+		      c == '#' || c == '@' || c == '\0')) {
 			memset(s->m17_dest, 0, sizeof s->m17_dest);	// a character out of the set: BROADCAST
 			break;
 		}
 	}
+}
+
+// The P25 radio default block (settings.h, ADR 009 4): a record without this firmware's marker reads the defaults,
+// marked in RAM as the NXDN block; a marked one has each value out of range read as its default
+static void p25_block_check(settings_t *s, size_t bytes)
+{
+	if (bytes < offsetof(settings_t, p25_reserved) + sizeof s->p25_reserved || s->p25_marker != SETTINGS_P25_MARKER) {
+		s->p25_marker = SETTINGS_P25_MARKER;
+		s->p25_reserved0 = 0;
+		s->p25_nac = SETTINGS_P25_NAC;
+		s->p25_tg = SETTINGS_P25_TG;
+		memset(s->p25_reserved, 0, sizeof s->p25_reserved);
+		return;
+	}
+	if (s->p25_nac > SETTINGS_P25_NAC_MAX)
+		s->p25_nac = SETTINGS_P25_NAC;
+	if (s->p25_tg == 0)
+		s->p25_tg = SETTINGS_P25_TG;
 }
 
 static void aes_migration_check(settings_t *s, size_t bytes)
@@ -386,6 +409,7 @@ settings_load_t settings_init(void)
 		aes_migration_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
+		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 	}
 	storage_unlock();
 	saved = live;
@@ -401,6 +425,7 @@ bool settings_fw_build_check(settings_t *s, uint32_t build)
 		return false;
 	s->accent |= SETTINGS_AUDIO_AGC;
 	s->agc_manual &= (uint8_t)~(SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL);
+	s->privacy_active = 0;	// DMR basic privacy off once, the key kept (ADR 009 6)
 	s->fw_build[0] = (uint8_t)build;
 	s->fw_build[1] = (uint8_t)(build >> 8);
 	s->fw_build[2] = (uint8_t)(build >> 16);
