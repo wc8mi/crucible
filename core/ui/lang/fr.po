@@ -533,6 +533,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX : non disponible"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_VW_NOT_IN_BUILD"
+msgid "VW: not in this build"
+msgstr "VW N/D"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_WHY_NXDN_RATE_NOT_ON_RADIO"
 msgid "This rate: not on this radio"
 msgstr "Débit : non disponible"
@@ -591,6 +596,21 @@ msgstr "TS1 actuellement"
 msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
 msgid "Timeslot 2 for now"
 msgstr "TS2 actuellement"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_VW_CHANNEL"
+msgid "VW on this channel for now"
+msgstr "VW sur ce canal pour l'instant"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_VW"
+msgid "YSF voice: VW"
+msgstr "Voix YSF: VW"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_DN"
+msgid "YSF voice: DN"
+msgstr "Voix YSF: DN"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_NXDN_9600"
@@ -6376,6 +6396,11 @@ msgstr "{Fréq TX|FréqTX}"
 msgctxt "QUICK_LABEL_ROOMS"
 msgid "Rooms"
 msgstr "Salons"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "Voix"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
