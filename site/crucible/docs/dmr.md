@@ -1,0 +1,107 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+---
+title: DMR
+group: Modes
+order: 20
+requires: DMR
+summary: DMR Tier II voice, privacy, messages, location, emergency and roaming.
+---
+DMR voice uses the AMBE voice codec of the radio. The Crucible images do not contain this codec. The update keeps the
+codec that is in the radio. Without the codec, DMR text messages, call alert and radio check operate, but voice does
+not.
+<!-- spec: docs/spec/dmr-voice.md -->
+
+A DMR channel has a color code, a timeslot, a TX contact and an RX group list. A DMR channel must have a TX contact,
+except a channel for receive only.
+
+## Digital monitor
+
+The digital monitor plays all calls on the channel. Push **Monitor** one time, or push **\*** and then **5**. The
+Home screen shows **DMon**. The monitor stops when you change the channel or push **Back** on the Home screen.
+
+## Basic privacy
+<!-- requires: DMR_PRIVACY -->
+
+1. Open **Settings > Privacy**.
+2. Set **Key type** to 8-bit or 16-bit.
+3. Write the key in **Key**.
+4. Push **\***, then **6**, to use privacy now.
+
+The Home screen shows **Priv**. The channel file does not keep the privacy key. With a 16-bit key, the radio sends
+no data.
+
+## AES-256
+<!-- requires: DMR_AES -->
+
+Prepare AES on the [Channels page](../channels/index.html):
+
+1. In **Systems**, add a **DMR AES-256** system.
+2. Add a traffic key with a key ID from 0 to 255. Click **Generate** to make a key.
+3. On the channel, select **DMR AES-256**, the system and the key ID.
+4. Write the channels to the radio.
+
+On the radio, push **OK** on the **AES key** row of the DMR channel editor to change the key. **None** removes AES.
+Without a key, the radio refuses **PTT**. AES channels do not send text or position.
+
+If the radio lost its AES counter, it opens **Settings > Advanced > AES recovery**. Select **Keep AES counter**,
+**Use new AES keys** or **Cancel**.
+
+## Caller details
+<!-- requires: CALLER_DETAILS DMR_TALKER_ALIAS -->
+
+The Home screen shows the callsign and the name of the caller from the DMR ID database. It also shows the DMR ID.
+The radio shows the talker alias that it receives. To stop this, set **Settings > Talk & listen > Show talker
+alias** to **Off**. The radio sends your callsign as talker alias when the channel asks for it.
+
+## Position in calls
+<!-- requires: DMR_GPS -->
+
+When a caller sends a position, the radio shows the distance and the direction, for example **12.3 km NE**. To send
+your position, set **Settings > Location > Send in DMR calls** to on. It is off by default.
+
+## Text messages
+<!-- requires: DMR_SMS DMR_TMS -->
+
+- To read messages, push **OK**, then **2**.
+- To send a message, push **#**, then **3**. Select a preset or **Write...**. A message has up to 143 characters.
+- **Settings > Connections > Message format** sets the format: **Automatic**, **ETSI**, **ETSI short** or **TMS**.
+
+The radio keeps messages in its memory until you set the radio to off.
+
+## Call alert and radio check
+<!-- requires: DMR_SIGNALING -->
+
+Push **#** on a contact or a call. Then push **5** for a call alert or **4** for a radio check. The radio tries up to
+3 times. **Settings > Connections** has **Answer call alerts** and **Answer radio checks**.
+
+## Registration and location
+<!-- requires: DMR_ARS DMR_LRRP -->
+
+**Settings > Connections > Data services > ARS server** sets the ID of the registration server. The value 0 sets
+registration to off. The radio answers location requests when **Settings > Location > Answer GPS requests** is on.
+Without a GPS fix, it answers **no fix**.
+<!-- spec: docs/spec/dmr-data.md -->
+
+## Emergency
+<!-- requires: DMR_EMERGENCY -->
+
+Hold the **Power level** key for 1.5 s to start an emergency. Hold the key again to stop it. The radio sends 3
+alarms. Then it transmits your microphone for 10 s. Emergency does not operate on FM, on a channel for receive only
+or without a DMR ID. Of the Crucible radios, only {{boards/dm1701}} has a **Power level** key.
+<!-- spec: docs/spec/dmr-emergency.md -->
+
+When the radio receives an emergency, push **OK** to accept it. Push **#** for the actions. Push **Back** to hide
+the alert.
+
+## Roaming
+<!-- requires: DMR_ROAMING -->
+
+Roaming moves the radio to the repeater with the best signal.
+
+1. Put the channels of the repeater sites in one zone, with the same contact.
+2. Open **Tools > Roaming**.
+3. Select **Roam in this zone**.
+
+**Tools > Roaming** also has **Roam now**, **Lock to this site** and **Site survey**.
+<!-- spec: docs/spec/dmr-roaming.md -->

@@ -1,0 +1,62 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+---
+title: Audio
+group: Operate
+order: 30
+requires: RX_AGC
+summary: Digital AGC, the microphone, beeps, the volume bar and the signal meter.
+---
+## Digital AGC
+
+Digital AGC sets the level of digital voice. It applies to DMR, P25, NXDN, YSF and M17. It does not apply to FM.
+**Settings > Talk & listen** has two switches. Both are on by default.
+<!-- spec: docs/crucible/adr/003-digital-agc.md -->
+
+| Switch | What it does |
+|---|---|
+| **Digital AGC RX** | Sets the received voice to one level for all callers. |
+| **Digital AGC TX** | Sets your transmitted voice to the level of the mode. |
+
+While a switch is on, the rows for each mode show the level in use. To set a level yourself, set the switch to off.
+The radio keeps the levels of ten recent callers until you set it to off.
+<!-- spec: docs/spec/rx-agc.md -->
+
+**Settings > Display > RX audio levels** shows the input and output levels of the receive AGC.
+
+## Microphone and transmit level
+<!-- requires: TX_MIC_LIMITER TX_DC_BLOCK -->
+
+| Mode | Level with Digital AGC TX on |
+|---|---|
+| DMR, NXDN, YSF | -26 dBFS on {{boards/dm32}}. -30 dBFS on the other radios. |
+| P25 | -20 dBFS. |
+| M17 | -30 dBFS. |
+
+With **Digital AGC TX** off, set each level yourself. The rows are **DMR TX level**, **NXDN TX level**, **YSF TX
+level**, **P25 TX level** and **M17 TX level**.
+
+- **Mic input** sets the input level, from -7 to +8. The default is 0.
+- **Mic gain** sets the gain, from 0 to 10. The default is 5. Each step is 2 dB.
+- A limiter stops peaks in digital voice.
+
+The radio removes the DC part of the microphone signal before the digital gain. This applies to all digital modes.
+
+## Beeps
+<!-- requires: BEEP -->
+
+**Settings > Sound** sets the key tones, the tone volume and each alert tone. The tone volume is 0 to 10. The default
+is 5.
+
+## Volume bar
+<!-- requires: VOLUME_BAR -->
+
+When you turn the volume knob, the screen shows a volume bar for 3 s. This operates on radios where the firmware
+reads the knob.
+
+## Signal meter
+<!-- requires: SIGNAL_METER -->
+
+The Home screen shows an S meter and the signal in dBm while the radio receives. S9 is -93 dBm. **Settings >
+Advanced > RSSI correction** corrects the value for VHF and UHF, from -20 dB to +20 dB. The correction changes only
+the display.
