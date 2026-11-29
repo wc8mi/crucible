@@ -40,7 +40,8 @@
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
 #      (tools/check_modes.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
-#      pass against rfoundry (site/tests/run.sh, needs Node 20+)
+#      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
+#      documentation build and audit (tools/crucible_site.py --docs-only)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -407,6 +408,19 @@ for f in sys.argv[1:]:
 		else
 			tail -20 "$OUT/i18n-site.log"
 			bad "site catalogs and second language (see $OUT/i18n-site.log)"
+		fi
+		# Crucible's site and documentation (CRUCIBLE.md, "Documentation"): the tools' self-tests, then the docs build
+		# and its audit (switch coverage both ways, STE, links, stale facts)
+		if [ -f crucible.toml ]; then
+			if { $SITE_PY tools/ste_lint.py --self-test && $SITE_PY tools/crucible_docs.py --self-test \
+				&& $SITE_PY tools/crucible_site.py --self-test \
+				&& $SITE_PY tools/crucible_site.py --docs-only --out "$OUT/crucible-docs"; } > "$OUT/crucible-docs.log" 2>&1
+			then
+				ok "Crucible site and documentation: $(ls "$OUT/crucible-docs/docs" | grep -c '\.html$') pages, audit passed"
+			else
+				tail -30 "$OUT/crucible-docs.log"
+				bad "Crucible site and documentation (see $OUT/crucible-docs.log)"
+			fi
 		fi
 	else
 		skip "web site build: site/requirements.txt not installed (pip install -r site/requirements.txt, or install uv)"

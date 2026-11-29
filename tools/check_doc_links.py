@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Check the relative links, images and anchors in the repository's Markdown.
 
     tools/check_doc_links.py              every *.md file git tracks or would track
@@ -111,7 +112,9 @@ def check(path):
 def tracked_markdown():
     out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"], cwd=ROOT, capture_output=True, check=True).stdout
     files = [os.path.join(ROOT, f) for f in out.decode().split("\0") if f]
-    return [f for f in files if os.path.isfile(f) and not os.path.relpath(f, ROOT).startswith("third_party/")]
+    # site/crucible/docs links to the built site's pages: tools/crucible_docs.py checks those links in the build
+    return [f for f in files if os.path.isfile(f)
+            and not os.path.relpath(f, ROOT).replace(os.sep, "/").startswith(("third_party/", "site/crucible/docs/"))]
 
 
 def self_test():
