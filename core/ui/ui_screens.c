@@ -3803,43 +3803,47 @@ static void __attribute__((noinline)) dual_choose(int avail, int gap, dual_fit_t
 static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
 
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
+// PROTOTYPE (u18): the active pane takes the screen in every mode; the other collapses to a strip
 static bool dual_identity_home(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_dual_t *d = &s->dual;
-	if (d->rx == UI_DUAL_NONE || d->pane[0].rx == d->pane[1].rx || v->state == RS_TX)
-		return false;
-	const ui_dual_pane_t *p = &d->pane[d->rx];
-	if (!p->heard || !p->src || (p->mode != RADIO_MODE_DMR && p->mode != RADIO_MODE_P25))
+	bool tx = v->state == RS_TX;
+	uint8_t a = tx ? d->sel : d->rx;
+	if (a == UI_DUAL_NONE)
+		a = d->pane[0].rx ? 0 : d->pane[1].rx ? 1 : UI_DUAL_NONE;
+	if (a == UI_DUAL_NONE)
 		return false;
 	const ui_layout_t *L = &ui_layout;
 	const font_t *sm = L->small, *ch = gfx_height() <= 64 ? sm : L->medium;
-	int gap = gfx_height() <= 64 ? 0 : 2;
-	int idle_h = gfx_height() <= 64 ? sm->h : ch->h + sm->h, active_h = L->hint_y - L->strip_h - idle_h - gap;
+	bool tiny = gfx_height() <= 64;
+	int gap = tiny ? 0 : 2;
+	int idle_h = tiny ? sm->h : ch->h + sm->h, active_h = L->hint_y - L->strip_h - idle_h - gap;
 	int y = L->strip_h;
-	char buf[64], fit[48], destination[24];
+	static char buf[64], fit[48], destination[24];
 	for (int i = 0; i < 2; i++) {
 		const ui_dual_pane_t *pane = &d->pane[i];
-		bool active = i == d->rx;
+		bool active = i == a;
 		int h = active ? active_h : idle_h;
-		color_t color = active ? ui_col.rx : ui_col.dim;
+		color_t color = active ? (tx ? ui_col.tx : ui_col.rx) : ui_col.dim;
 		sbuf_t b;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, i ? "B " : "A ");
 		dual_name(s, i, fit, sizeof fit);
 		sb_str(&b, fit);
-		if (!active && gfx_height() <= 64 && pane->target[0]) {
+		if (!active && tiny && pane->target[0]) {
 			sb_chr(&b, ' ');
 			sb_str(&b, pane->target);
 		}
-		const char *word = d->sel == i ? "PTT" : "RX";
-		int pill_w = active || d->sel == i ? dual_pill_w(word) : 0;
+		const char *word = active && tx ? "TX" : (!active && pane->rx) || (active && d->sel != i) ? "RX" : "PTT";
+		bool pill = active || d->sel == i || pane->rx;
+		int pill_w = pill ? dual_pill_w(word) : 0;
 		fit_end(ch, buf, gfx_width() - pill_w - (pill_w ? sm->w : 0), fit, sizeof fit);
 		gfx_text(ch, 0, y, fit, color);
-		if (active || d->sel == i)
-			gfx_pill(sm, gfx_width() - pill_w, y, sm->h, word,
-				ui_col.bg, active ? ui_col.rx : ui_col.fg);
+		if (pill)
+			gfx_pill(sm, gfx_width() - pill_w, y, sm->h, word, ui_col.bg,
+				active ? color : pane->rx ? ui_col.rx : ui_col.fg);
 		int row = y + ch->h;
-		if (active) {
+		if (active && !tx && pane->heard && pane->src && (pane->mode == RADIO_MODE_DMR || pane->mode == RADIO_MODE_P25)) {
 			bool audio = pane->heard && ui_svc_rx_audio_text(pane->mode, buf, sizeof buf);
 			int room = h - ch->h - (audio ? sm->h : 0);
 			int rows = room >= L->large->h + L->medium->h + sm->h ? 3 : 2;
@@ -3848,16 +3852,67 @@ static bool dual_identity_home(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&db, pane->group ? " TG " : " " GLYPH_ARROW " ");
 			sb_u32(&db, pane->dst, 1);
 			row = draw_caller_identity(pane->mode, pane->src, pane->src_name, 0, row, rows,
-				gfx_height() <= 64 ? destination : NULL, ui_col.fg);
+				tiny ? destination : NULL, ui_col.fg);
 			if (audio && row + sm->h <= y + h) {
 				gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
 				gfx_text(sm, 0, row, fit, color);
 				row += sm->h;
 			}
-			if (gfx_height() > 64 && row + sm->h <= y + h) {
+			if (!tiny && row + sm->h <= y + h) {
 				sb_init(&b, buf, sizeof buf);
 				sb_str(&b, pane->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
 				sb_u32(&b, pane->dst, 1);
+				gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
+				gfx_text(sm, 0, row, fit, ui_col.dim);
+			}
+		} else if (active) {
+			// Line 1 (large): who or what. Line 2 (medium): the rest of the call. Line 3 (small, dim): the channel
+			static char big[48], mid[48];
+			sbuf_t bb, mb;
+			sb_init(&bb, big, sizeof big);
+			sb_init(&mb, mid, sizeof mid);
+			if (tx) {
+				sb_str(&bb, "TALKING");
+				sb_str(&mb, pane->target[0] ? pane->target : pane->detail);
+			} else if (pane->mode == RADIO_MODE_FM) {
+				sb_str(&bb, pane->am ? "AM signal" : "FM signal");
+				if (!pane->vfo) {
+					sb_freq(&mb, pane->rx_hz);
+					sb_str(&mb, " MHz");
+				}
+			} else if ((pane->mode == RADIO_MODE_YSF || pane->mode == RADIO_MODE_M17) && pane->src_name[0]) {
+				// the caller's callsign large; YSF's DG-ID under it
+				sb_str(&bb, pane->src_name);
+				if (pane->mode == RADIO_MODE_YSF) {
+					sb_str(&mb, "DG-ID ");
+					sb_u32(&mb, pane->dst, 2);
+				}
+			} else if (pane->mode == RADIO_MODE_NXDN && pane->src) {
+				sb_str(&bb, "ID ");
+				sb_u32(&bb, pane->src, 1);
+				sb_str(&mb, pane->group ? "TG " : "Private to ");
+				sb_u32(&mb, pane->dst, 1);
+			} else {
+				sb_str(&bb, pane->caller[0] ? pane->caller : "Call");
+				sb_str(&mb, pane->heard ? "" : "Not played");
+			}
+			const font_t *bf = tiny ? sm : L->large;
+			if (gfx_text_width(bf, big) > gfx_width())
+				bf = tiny ? sm : L->medium;
+			gfx_text_fit(bf, big, gfx_width(), fit, sizeof fit);
+			gfx_text(bf, 0, row, fit, tx ? ui_col.tx : ui_col.fg);
+			row += bf->h;
+			if (mid[0] && row + (tiny ? sm->h : L->medium->h) <= y + h) {
+				const font_t *mf = tiny ? sm : L->medium;
+				gfx_text_fit(mf, mid, gfx_width(), fit, sizeof fit);
+				gfx_text(mf, 0, row, fit, ui_col.fg);
+				row += mf->h;
+			}
+			if (!tiny && row + sm->h <= y + h) {
+				sb_init(&b, buf, sizeof buf);
+				sb_str(&b, pane->mode == RADIO_MODE_FM && pane->am ? "AM" : ui_mode_name(pane->mode));
+				sb_chr(&b, ' ');
+				sb_str(&b, pane->detail);
 				gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
 				gfx_text(sm, 0, row, fit, ui_col.dim);
 			}

@@ -1188,6 +1188,14 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				x->heard = (v->p25.flags & RADIO_P25_PLAYED) != 0;
 			}
 #endif
+#if CONFIG_NXDN
+			if (shown_mode(&v->ch) == RADIO_MODE_NXDN && (v->nxdn.flags & RADIO_NXDN_RX) != 0) {	// PROTOTYPE (u18)
+				x->heard = (v->nxdn.flags & RADIO_NXDN_PLAYED) != 0;
+				x->src = v->nxdn.src;
+				x->dst = v->nxdn.dst;
+				x->group = (v->nxdn.flags & RADIO_NXDN_UNIT) == 0;
+			}
+#endif
 #if CONFIG_YSF
 			if (shown_mode(&v->ch) == RADIO_MODE_YSF && (v->ysf.flags & RADIO_YSF_RX) != 0) {
 				x->src = 0;	// the caller is its callsign
