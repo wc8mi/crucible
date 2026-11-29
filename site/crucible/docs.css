@@ -65,7 +65,7 @@ body.cx-docs { --wrap: 1280px; --measure: 70ch; }
 	background: var(--info-soft); font-size: 0.95rem; }
 
 /* The home page's contents: rows, a title and what the page tells */
-.dx-contents { list-style: none; padding: 0 !important; border-top: 1px solid var(--border); }
+.dx-contents { list-style: none; padding: 0 !important; }
 .dx-contents li { display: grid; grid-template-columns: minmax(9rem, 14rem) 1fr; gap: var(--space-1) var(--space-4);
 	margin: 0; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
 .dx-contents a { font-weight: 650; }
