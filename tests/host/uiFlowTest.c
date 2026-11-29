@@ -462,6 +462,15 @@ static const flow_t flows[] = {
 	{ "NXDN receive AGC levels", "dlmode:nxdn nxdnrx:1234,7 agc:2,5,464", "",
 	  "screen=home shows=AGC_-37_>_-25_dBFS shows=ID_1234 shows=TG_7", 0, false },
 #endif
+	// YSF and M17 name the caller by callsign and carry no numeric ID: the top line is the callsign, not "ID 0"
+#if CONFIG_YSF
+	{ "YSF receive AGC levels", "dlmode:ysf ysfrx:N1ABC,12 agc:3,5,464", "",
+	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
+#endif
+#if CONFIG_M17
+	{ "M17 receive AGC levels", "dlmode:m17 m17rx:N1ABC,@ALL,0 agc:4,5,464", "",
+	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
+#endif
 #endif
 	{ "P25 home: the caller", "dlmode:p25", "p25rx:3101234,7", "screen=home shows=ID_3101234 shows=TG_7", 0, false },
 	{ "P25 home: a unit call", "dlmode:p25", "p25rx:3101234,3105555,u", "shows=Private_to_3105555", 0, false },
@@ -775,6 +784,19 @@ static const flow_t flows[] = {
 	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN hides=FM", 0, false },
 	{ "11 dual watch modes: NXDN call", "nxdn chkind:3,nxdn up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=NXDN_call hides=FM_signal hides=DMR_call", 0, false },
+#endif
+	// YSF and M17 name the caller by callsign: the pane shows it, the mode's word only until it is heard
+#if CONFIG_YSF
+	{ "11 dual watch modes: YSF caller", "ysf chkind:3,ysf up down quick 7 tune:a", "ysfrx:N1ABC,12",
+	  "dual=1 shows=N1ABC hides=YSF_call", 0, false },
+	{ "11 dual watch modes: YSF call", "ysf chkind:3,ysf up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=YSF_call hides=FM_signal hides=P25_call", 0, false },
+#endif
+#if CONFIG_M17
+	{ "11 dual watch modes: M17 caller", "m17 chkind:3,m17 up down quick 7 tune:a", "m17rx:N1ABC,@ALL,0",
+	  "dual=1 shows=N1ABC hides=M17_call hides=P25_call", 0, false },
+	{ "11 dual watch modes: M17 call", "m17 chkind:3,m17 up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=M17_call hides=FM_signal hides=P25_call", 0, false },
 #endif
 #if CONFIG_P25_PARROT
 	{ "S P25 calibration opens", "", "ok 7 up ok up ok",
