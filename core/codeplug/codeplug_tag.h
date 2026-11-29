@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Channel tags (docs/spec/channel-modes.md 2): a key in the codeplug settings area that makes a codeplug channel one
 // of another kind (a digital mode the open-firmware record can't say). Built in every configuration, so a channel of a
 // kind the build doesn't run is an unsupported mode, never a plain DMR channel. Knows no kind's fields: a kind's
@@ -18,6 +19,9 @@
 #define CODEPLUG_TAG_FB_LEN	4u
 #define CODEPLUG_TAG_HEAD_MAX	(CODEPLUG_TAG_HDR + CODEPLUG_TAG_FB_LEN)
 #define CODEPLUG_SYSTEM_NONE	0xFFu	// no system
+// The kind a channel reads as (channel_t.kind) when its tag is another editor's (2.5): a mode this firmware doesn't
+// run, so the channel is unsupported. Never stored: the tag keeps its own kind byte
+#define CODEPLUG_KIND_OTHER	0xFEu
 
 // Flags: the low four bits are common to every kind, the high four the kind's own
 #define CODEPLUG_TAG_TX		0x01u	// transmit allowed (clear: receive only, so a zeroed tag never transmits)
@@ -70,10 +74,15 @@ bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch);
 // Remove channel number's tag; true when none is left
 bool codeplug_tag_remove(uint16_t number);
 
+// Another editor's tag layout (2.5): whether this codeplug shows its signs, and how many tags gave them
+bool codeplug_tag_other_layout(uint16_t *tags);
+
 // --- For codeplug.c, under storage_lock ---
 // A live tag applied to a channel just read (kind, system, receive only); nothing for an untagged one. A codeplug with
 // no tag at all pays one walk of the tag keys per change of codeplug_kv_serial()
 void codeplug_tag_apply(uint16_t number, channel_t *ch);
+// At each index: whether the open-firmware image holds the other editor's AES keyring header (2.5)
+void codeplug_tag_keyring(bool found);
 // What a channel write does to the tag at its number (2.4)
 enum {
 	CODEPLUG_TAG_W_NONE,	// there is none

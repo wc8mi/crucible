@@ -85,6 +85,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Boards | Only crucible.toml `[radios]`: `tools/ci.sh` narrows any selection to them |
 | Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
+| Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each of the five radios |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
 Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the five radios go in the
@@ -159,12 +160,19 @@ pre-release while `[release] prerelease` was true for the build, else the latest
 and the link to the [usage guide](docs/kf8sfork/README.md) in the notes. Then raise `[release] version`. The
 [Crucible flasher](https://tinker.wc8mi.net/crucible/) lists a release once its site is rebuilt.
 
+Then rebuild the site, which rebuilds and audits the [documentation](#documentation) against the new release (the
+version, the switch changes since the release before, each radio's features), and deploy it. Read the
+**Releases and versions** page of the result before you copy it. A page the audit rejects stops the build: correct the
+page, not the audit.
+
 ## Flasher page
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) is one static folder: RadioFoundry's flasher page with
-Crucible's shell and look, offering only the releases above. It only updates: Crucible supports an upgrade from a
-RadioFoundry base, never a first install on the manufacturer's firmware (KF8S, 2026-11-27; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
-revision 1). The front page sends a first install to [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html)
+Crucible's shell and look, offering only the releases above. It installs Crucible on a radio with the manufacturer's
+firmware and updates a radio with RadioFoundry or Crucible (KF8S, 2026-11-28; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
+revision 2). Each radio in crucible.toml `[radios]` gets an install card from its own words in
+`site/crucible/radios/<id>/` (`install.toml`, `update-mode.toml`); the build fails for a radio without them. The front
+page also names [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html) for a first install
 as a plain link; the site never calls a RadioFoundry service. Build it after publishing a release:
 
 ```
@@ -241,3 +249,49 @@ an older post loads it. `--self-test` checks the posts. Rebuild and deploy the s
 
 Documentation for testers: the [usage and testing guide](docs/kf8sfork/README.md) and the
 [changelog](docs/kf8sfork/CHANGELOG.md).
+
+## Documentation
+
+The site's `docs/` folder (`/crucible/docs/`) is Crucible's own user documentation and FAQ: static pages, a search over
+a JSON index the build writes, and nothing loaded from another site. Pages read without JavaScript; search and the
+theme switch need it. `tools/crucible_site.py` builds it with the rest of the site (`--docs-only` builds only it, to
+`<out>/docs/`), through `tools/crucible_docs.py`.
+
+| File | What |
+|---|---|
+| `site/crucible/docs/*.md` | One page each. Front matter: `title`, `group` (a `[nav] groups` entry), `order`, `requires`, `summary` |
+| `site/crucible/docs/docs.toml` | The groups, the internal switches with a reason each, short feature names, names of switched-off features, stale-fact patterns |
+| `site/crucible/docs/ste.toml` | The STE rules and word lists the lint reads |
+| `site/crucible/docs.css`, `docs.js` | The layout (DESIGN.md's look, set for reading) and the search |
+
+The pages are Crucible's own, written for the five radios and the features Crucible turns on. RadioFoundry's
+`docs/user` is a fact source, never copied. Page bodies are English only; the site has no translation of them.
+
+**Switches are the backbone.** The build reads each radio's effective switches (`make print-config`, after
+`config/crucible.mk`) and the release manifests. From them it writes the **Features** page, the **Radios** page and
+the switch changes between releases. `requires: X Y` names the switches a page describes (`none` for a page that
+describes none); a `<!-- requires: X -->` line under a heading does the same for that section. A page or section
+limited to some radios gets a note that names them. The audit checks coverage both ways: every switch a page names is
+on for at least one radio, and every switch that is on is named by a page or listed in `docs.toml [internal]` with a
+reason. A new upstream switch that Crucible turns on fails the build until a page or the allowlist covers it.
+
+**Placeholders.** `{{boards/<id>}}` is a radio's maker and model, `{{radios}}` all five, `{{latest}}` the newest
+release, `{{project.<key>}}` a crucible.toml value. Don't type radio names, versions or radio counts: the audit
+refuses them (`check_generic` patterns and `docs.toml [stale]`). `<!-- spec: docs/spec/x.md#anchor -->` records the
+spec a section follows; the audit checks that it exists.
+
+**Unconfirmed facts.** `<!-- unsure: <question> -->` after a statement marks it as not yet confirmed on a radio. The
+build lists each one and does not fail; `python3 tools/crucible_docs.py --unsure` prints them. Remove the comment when
+a person confirms the statement, or correct the statement.
+
+**STE.** Pages follow ASD-STE100 for the forms a program can check (`tools/ste_lint.py`, rules in `ste.toml`):
+sentences of at most 20 words in a numbered step and 25 elsewhere, paragraphs of at most six sentences, active voice,
+no -ing verb forms or contractions, approved words, no phrasal verbs, one name for one thing. The ADR 001 words
+(flash, bootloader, DFU, stock, codeplug, beta, upgrade, OEM) and the names of switched-off features fail the same
+way. Text in `code` and **bold** is a technical name (a key, a menu, a field): the word checks skip it. The lint
+cannot judge meaning: an approved word in an unapproved sense, an unclear sentence or a word missing from the lists
+passes, so a person still reads every page.
+
+The audit also fails on a broken link or anchor, a page that did not build and an unknown placeholder. It runs in
+`tools/ci.sh` (the site step) and in every site build. Rebuild, read and deploy the documentation with each release
+([Publishing a release](#publishing-a-release)).

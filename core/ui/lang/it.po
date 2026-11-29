@@ -5613,6 +5613,11 @@ msgid "AES recovery required"
 msgstr "Ripristino AES richiesto"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_ENCRYPTED"
+msgid "Encrypted: receive only"
+msgstr "Cifrato: solo ricezione"
+
+#: core/ui/ui_screens.c
 msgctxt "WHY_MODE_NOT_IN_BUILD"
 msgid "Mode: not in this build"
 msgstr "Modo: non in questa build"

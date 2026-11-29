@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "nxdn" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 2ffe78ba2e5b60ec366111d1158877afbdfb871bd17d662d1a1366fd4c5d9ae7
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "NXDN 4800" rx 451250000 tx 456250000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 1 kind 4 runs 1 sys 255 rxonly 0 block 040000 rate 4800 rxran 0 txran 1 squelch 0 unit 1234 cipher 0 key 64
+channel 2 "NXDN 9600" rx 451300000 tx 456300000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 2 kind 4 runs 1 sys 255 rxonly 0 block 010900 rate 9600 rxran 9 txran 9 squelch 1 unit 1234 cipher 0 key 64
+channel 3 "NXDN Unit" rx 451350000 tx 451350000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 2 list 0 id 4321 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 3 kind 4 runs 1 sys 255 rxonly 0 block 040082 rate 4800 rxran 0 txran 2 squelch 0 unit 4321 cipher 0 key 64
+channel 4 "NXDN Scr" rx 451400000 tx 456400000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 4 kind 4 runs 1 sys 0 rxonly 0 block 040c00013f rate 4800 rxran 12 txran 12 squelch 0 unit 1234 cipher 1 key 63
+modes other 0 tags 0 p25unit 3100001 nxdnunit 1234 m17call ""
+zone 0 "All channels": 1 2 3 4
+contact 1 "Group 7" id 7 type 0 ts 0
+contact 2 "Unit 42" id 42 type 1 ts 0
+iddb count 0
