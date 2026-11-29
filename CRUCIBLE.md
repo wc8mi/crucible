@@ -205,7 +205,8 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   page HTTPS. The page
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
-- builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Channels. The front page links
+- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites and Docs; the mark leads home
+- builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes
   and systems a Crucible radio runs, so no trunking, even with no radio picked; `data-update="off"` drops the offer
@@ -242,7 +243,7 @@ The post body, in Markdown.
 | `release` | no | The release tag. The post links to that GitHub release. |
 | `seq` | no | The order of posts on the same date. The highest number shows first. |
 
-The body is CommonMark. Raw HTML is shown as text. The ADR 001 word rules apply to the title (no banned word), not to
+The body is CommonMark, plus tables. Raw HTML is shown as text. The ADR 001 word rules apply to the title (no banned word), not to
 the body.
 
 To name a radio, write `{{boards/<id>}}` in the title or the body, with the radio's folder name under `boards/`. The

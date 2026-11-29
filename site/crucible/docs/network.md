@@ -29,7 +29,7 @@ This feature has host tests only.
 The computer uses its own driver. To return, select **Switch USB to serial**, or start the radio again. **Settings
 > Connections > USB network at start** starts the radio in network mode.
 
-The Crucible site and the Channels page can set the radio back to serial mode. If your browser cannot do this, the
+The Crucible site and the **Codeplug** page can set the radio back to serial mode. If your browser cannot do this, the
 page opens the web page of the radio. Click the button there.
 
 ## Network through the programming cable

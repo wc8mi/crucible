@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (KF8S, 2026-11-26); revised 2026-11-27: first install removed ([Revision 1](#revision-1-update-only)); revised 2026-11-28: first install back on every radio ([Revision 2](#revision-2-first-install-on-every-radio)) |
+| Status | Accepted (KF8S, 2026-11-26); revised 2026-11-27: first install removed ([Revision 1](#revision-1-update-only)); revised 2026-11-28: first install back on every radio ([Revision 2](#revision-2-first-install-on-every-radio)); revised 2026-11-29: the editor page is named Codeplug ([Revision 3](#revision-3-the-codeplug-page)) |
 | Date | 2026-11-26 |
 | Decides | The page at tinker.wc8mi.net/crucible/ |
 | Material | [001/prototype.html](001/prototype.html) (open with a local web server from the repository root), [001/screens/](001/screens/) |
@@ -245,6 +245,16 @@ The install route of each radio, from its `board.toml [flash]`:
 | DB25-D PRO | HR_C7000 stub | Connect starts update mode through the manufacturer's firmware. Fallback: hold P1, press power, red LED. Version: tested on 909E.DBB only. | Read from the radio in the backup; the user's Radioddity file if that fails |
 
 The DM32 web flasher's code is MIT; this revision takes its ideas, not its code.
+
+## Revision 3: the Codeplug page
+
+KF8S, 2026-11-29: the site menu names the channel editor **Codeplug**, and the page takes the same name (menu, page
+heading, browser tab, front page card, and the documentation).
+
+| # | Change | Why |
+|---|---|---|
+| 1 | "Codeplug" with a capital C is allowed as the name of the editor page only. The site's word check (`BANNED` in `tools/crucible_site.py`) passes it. The documentation writes it in bold, **Codeplug**, as a technical name that the STE word check skips. | Hams know the word, and the menu needs one short name for the page. |
+| 2 | The file is still a "channel file", and "back up the codeplug" is still banned. A lowercase "codeplug" still fails both checks. | One term for one thing: the page has a name; the file keeps its plain word. |
 
 ## Review log
 
