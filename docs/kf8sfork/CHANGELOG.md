@@ -9,7 +9,7 @@ v0.3.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.3.0, not released yet (draft)
+## v0.3.0, November 29, 2026
 
 The first full release: GitHub marks it the latest release, not a pre-release, and the [Crucible
 flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The v0.1.0 GitHub release is removed and its tag
@@ -130,16 +130,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.1.0`](https://github.com/wc8mi/crucible/releases/tag/v0.1.0) (pre-release) |
-| Firmware source | `e877e643` |
+| Version | [`v0.3.0`](https://github.com/wc8mi/crucible/releases/tag/v0.3.0) (full release) |
+| Firmware source | `fd2e2259` |
 | Upstream main included | `5168a55d` |
-| ZIP | `crucible-v0.1.0.zip` |
-| ZIP SHA-256 | `4bcfe7cebc2de7497a8b1b42725af822725154383d76ce18a70ace4a440c8894` |
+| ZIP | `crucible-v0.3.0.zip` |
+| ZIP SHA-256 | `2413f6d544a5cd34c0d68cfc84469829263f1a900952a72599d501330c612a88` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.1.0).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.3.0).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026

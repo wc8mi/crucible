@@ -103,7 +103,9 @@ python3 tools/kf8s_build.py --jobs 8
 ```
 
 The wrapper refuses other branches and dirty trees. It fetches RadioFoundry's main (the remote whose URL is
-crucible.toml `upstream`, else `origin`) and requires that commit to be an ancestor of the build. It builds each
+crucible.toml `upstream`, else `origin`) and requires that commit to be an ancestor of the build. To cut a release
+before the next upstream merge, `--upstream <commit>` names the RadioFoundry commit the build contains instead: it
+must be on RadioFoundry's main, and `build.json` records it. It builds each
 radio in crucible.toml `[radios]` with every band/power option (`--board` narrows that), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
 
