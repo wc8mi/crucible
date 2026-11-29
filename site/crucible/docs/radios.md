@@ -22,6 +22,7 @@ features.
 
 These pages name the keys of a radio with a keypad: **\***, **#** and **0** to **9**. Two radios have no keypad on
 the front panel. On these radios, use these keys:
+<!-- unsure: {{boards/db25d}}: Is the key labeled P1 on the radio, and where is it? (Dave, radio QA) -->
 
 | Key on these pages | {{boards/md9600}} | {{boards/db25d}} |
 |---|---|---|

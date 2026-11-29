@@ -37,6 +37,12 @@ The radio tracks in FM at 12.5 kHz. For SO-50, hold **OK** to send the 74.4 Hz t
 ## Date and time
 <!-- requires: CLOCK -->
 
-**Settings > Location > Date & time** sets the time in UTC. A GPS fix or a push from the computer also sets the
-time.
+Pass predictions must have your correct position and the correct time in UTC. A radio with GPS gets both from a
+GPS fix. A push from the Satellite TLE page also sets the time. On a radio without GPS, set both before you
+track a satellite: see [Radios without GPS](aprs.md#radios-without-gps).
+
+When the radio has no position, the pass list shows **No position: set it**. When it has no time, the list shows
+**No time: set it**. Push **OK** on that row to open the setting.
+
+Some radios lose the time when they are off: see the warning in [Set the date and time](aprs.md#set-the-date-and-time).
 <!-- spec: docs/spec/clock.md -->
