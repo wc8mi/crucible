@@ -32,7 +32,7 @@ Crucible operates on {{radios}}. The [Radios](radios.md) page shows what each ra
 
 ## Is there a full release?
 
-Yes. From `v0.3.0`, each release is a full release. The earlier releases are test releases. Refer to
+Yes. `v0.3.0` is the first full release. The site does not offer the earlier test releases. Refer to
 [Releases and versions](releases.md#full-releases-and-test-releases).
 
 ## Does M17 operate?

@@ -5,8 +5,8 @@ date: 2026-11-29
 title: Crucible v0.3.0, the first full release
 release: v0.3.0
 ---
-Crucible v0.3.0 is out, and it is a full release: the update page selects it for your radio. The earlier test releases
-are still there when you select **Show test releases**. There is no v0.2.0; that number was never released.
+Crucible v0.3.0 is out, and it is a full release: the update page selects it for your radio. The earlier test
+releases are removed from the update page. There is no v0.2.0; that number was never released.
 
 New in this release:
 

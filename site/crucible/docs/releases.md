@@ -26,10 +26,11 @@ The release notes tell you if a version changes your settings.
 ## Full releases and test releases
 
 The Crucible site selects the newest full release for your radio. A test release has fewer tests than a full
-release. The site shows test releases when you select **Show test releases**. When a radio has no full release, the
-site shows all test releases for that radio.
+release. When there is a test release, the site shows it when you select **Show test releases**. When a radio has no
+full release, the site shows all test releases for that radio.
 
-From `v0.3.0`, each release is a full release. The releases before `v0.3.0` are test releases. There is no `v0.2.0`.
+`v0.3.0` is the first full release. The site does not offer the test releases from before `v0.3.0`. There is no
+`v0.2.0`.
 YSF is not complete, but the parts of YSF that operate are in each full release.
 
 ## What is in a release

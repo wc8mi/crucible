@@ -11,10 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.3.0, not released yet (draft)
 
-The first full release: GitHub marks it the latest release, not a pre-release, and the
-[Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. Earlier releases stay under Show test
-releases. YSF is still incomplete (no Group Monitor, no data); what works is in the release. There is no 0.2.0: it
-was the queued version after v0.1.0 and was never released.
+The first full release: GitHub marks it the latest release, not a pre-release, and the [Crucible
+flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The v0.1.0 GitHub release is removed and its tag
+kept, so the flasher offers no test release. YSF is still incomplete (no Group Monitor, no data); what works is in the
+release. There is no 0.2.0: it was the queued version after v0.1.0 and was never released.
 
 Changes since v0.1.0 (pull request numbers in parentheses):
 

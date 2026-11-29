@@ -128,7 +128,7 @@ commit.
 | Key | What |
 |---|---|
 | `version` | The next release. `tools/kf8s_build.py` names the build `v<version>` and refuses a version already tagged here or on origin. |
-| `prerelease` | `false` (from 0.3.0) publishes the GitHub release as the latest release: the flasher selects it by default and keeps the older pre-releases under "Show test releases". `true` marks it a pre-release, a test release, which the flasher lists only under "Show test releases", or when a radio has no full release. |
+| `prerelease` | `false` (from 0.3.0) publishes the GitHub release as the latest release: the flasher selects it by default and lists any pre-release only under "Show test releases" (shown only when one exists). `true` marks it a pre-release, a test release, which the flasher lists only under "Show test releases", or when a radio has no full release. |
 
 - After each release, raise the patch in its own commit (0.1.0 to 0.1.1): the resting value assumes fixes only.
 - The pull request that merges the first new feature since the last release raises the minor in the same commit
@@ -142,7 +142,10 @@ commit.
 - Tags are `v` and the version, nothing else: no build metadata (`+...`), because the radio shows the name.
   Upstream's calendar tags (`v26.11`) never look like ours, and `tools/crucible.py tag` checks one.
 - Older names stay as tags only, so a report from one of those builds still finds its source: the dated test releases
-  (`crucible-<hash>-<hash>-<yymmdd>-<n>`) and `v0.1.0-beta.1`, rebuilt as `v0.1.0`.
+  (`crucible-<hash>-<hash>-<yymmdd>-<n>`) and `v0.1.0-beta.1`, rebuilt as `v0.1.0`. `v0.1.0`, a pre-release, follows
+  them when 0.3.0 is published: its GitHub release is deleted and its tag kept, so the flasher offers no test release
+  (KF8S, 2026-11-29, for this release only).
+
 
 ## Publishing a release
 

@@ -13,8 +13,8 @@ modes and options depend on the radio and build.
 ## Which build to test
 
 Test the newest release, **v0.3.0**: the first full release (not a pre-release). The
-[Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default; the older test releases are under Show
-test releases. The ZIP is `crucible-v0.3.0.zip` on the
+[Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default; it no longer offers the older test
+releases. The ZIP is `crucible-v0.3.0.zip` on the
 [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.3.0), with its `.zip.sha256` beside it. It has an
 image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
 
