@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 #
 # The radio's strings in 中文 (zh; docs/dev/translating.md). Kept in step with the source by
 # tools/i18n.py --sync: translate the empty msgstr lines; an empty one shows the English.
@@ -133,6 +134,21 @@ msgstr "NXDN：在信道中设置"
 msgctxt "CHAN_TOAST_NXDN_ID_MAX"
 msgid "NXDN IDs go up to 65519"
 msgstr "NXDN ID 最大 65519"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_P25_SET_IN_CHANNEL"
+msgid "P25: set in the channel"
+msgstr "P25：在信道中设置"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_P25_TG_MAX"
+msgid "P25 talkgroups go up to 65535"
+msgstr "P25 通话组最大 65535"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "TALK_TOAST_P25_UNIT_MAX"
+msgid "P25 unit IDs go up to 16777214"
+msgstr "P25 单元 ID 最大 16777214"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_FOR_NOW_ONLY"
@@ -545,6 +561,16 @@ msgid "This rate: not on this radio"
 msgstr "此速率：本机不支持"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TX_FREQ_IN_CHANNEL"
+msgid "TX freq: set in the channel"
+msgstr "发射频率：在信道中设置"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_M17_SET_IN_CHANNEL"
+msgid "M17: set in the channel"
+msgstr "M17：在信道中设置"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "带宽 25 kHz"
@@ -740,6 +766,11 @@ msgid "Call back: DMR only"
 msgstr "回呼：仅 DMR"
 
 #: core/ui/ui_app.c
+msgctxt "TALK_WHY_DMR_NXDN_P25_ONLY"
+msgid "Talk target: DMR, NXDN and P25 only"
+msgstr "通话目标：仅 DMR、NXDN 和 P25"
+
+#: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_PTT_OFF_HOLD_STAR"
 msgid "PTT is off while locked: hold * to unlock"
 msgstr "锁定时 PTT 关：长按 * 解锁"
@@ -758,11 +789,6 @@ msgstr "按键已解锁"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B：使用VFO或双守候"
-
-#: core/ui/ui_app.c
-msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
-msgid "Talk target: DMR channels only"
-msgstr "通话目标：仅 DMR 信道"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -2514,7 +2540,7 @@ msgctxt "CHAN_LABEL_DEVIATION"
 msgid "Deviation"
 msgstr "频偏"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "CHAN_LABEL_CAN"
 msgid "CAN"
 msgstr "CAN"
@@ -2615,9 +2641,9 @@ msgid "F7F is for repeaters"
 msgstr "F7F 仅用于中继台"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_TOAST_M17_DEST_CHARS"
-msgid "Letters, digits, - / . and spaces only"
-msgstr "仅限字母、数字、- / . 和空格"
+msgctxt "M17_TOAST_DEST_RULES"
+msgid "A callsign, a # address or @ALL"
+msgstr "呼号、# 地址或 @ALL"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
@@ -3240,6 +3266,11 @@ msgid "NXDN ID"
 msgstr "NXDN ID"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_P25_ID"
+msgid "P25 ID"
+msgstr "P25 ID"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"
 msgid "YSF callsign"
 msgstr "YSF 呼号"
@@ -3283,6 +3314,11 @@ msgstr "已保存"
 msgctxt "MYID_TOAST_NXDN_SAVED"
 msgid "NXDN ID saved"
 msgstr "NXDN ID 已保存"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_P25_SAVED"
+msgid "P25 ID saved"
+msgstr "P25 ID 已保存"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -4520,6 +4556,11 @@ msgid "Pass squelch"
 msgstr "过境静噪"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_PRIVACY"
+msgid "Privacy"
+msgstr "加密"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Key type"
 msgstr "按键类型"
@@ -4676,6 +4717,11 @@ msgstr "发射 RAN"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_TALKGROUP"
+msgid "Talkgroup"
+msgstr "通话组"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_TALKGROUP"
 msgid "Talkgroup"
 msgstr "通话组"
 
@@ -4965,6 +5011,11 @@ msgid "Talker alias: not in this build"
 msgstr "主叫别名：本版本无"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_PRIVACY_KEY_FIRST"
+msgid "Set a key type and key first"
+msgstr "请先设置密钥类型和密钥"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_WHY_PICK_KEY_TYPE_FIRST"
 msgid "Pick a key type first"
 msgstr "请先选按键类型"
@@ -4988,6 +5039,26 @@ msgstr "仅在扫描恢复为定时时可用"
 msgctxt "SET_WHY_SCAN_DELAY_NOT_STOP"
 msgid "Not used with Scan resume Stop"
 msgstr "扫描恢复为停止时不用"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_ROW_ALL_BROADCAST"
+msgid "@ALL (broadcast)"
+msgstr "@ALL（广播）"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_ROW_TYPE_DEST"
+msgid "Type a destination..."
+msgstr "输入目标..."
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_BROADCAST"
+msgid "Target: @ALL"
+msgstr "目标：@ALL"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TARGET"
+msgid "Target"
+msgstr "目标"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"
@@ -5023,6 +5094,11 @@ msgstr "用于 VFO 和临时切换到 YSF 的信道。已保存的 YSF 信道保
 msgctxt "SET_BODY_M17_VFO"
 msgid "For the VFO and channels in M17 for now. Stored M17 channels keep their own."
 msgstr "用于 VFO 和临时切换到 M17 的信道。已保存的 M17 信道保留其设置。"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_P25_DEFAULT"
+msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their own."
+msgstr "用于 VFO 和临时切换到 P25 的信道。已保存的 P25 信道保留其设置。"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -6418,6 +6494,11 @@ msgstr "房间"
 msgctxt "QUICK_LABEL_VOICE"
 msgid "Voice"
 msgstr "语音"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TALKGROUP"
+msgid "{Talkgroup|TG}"
+msgstr "{通话组|TG}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"

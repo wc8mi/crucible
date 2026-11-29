@@ -41,7 +41,8 @@ void m17_radio_encode(const m17_radio_t *r, uint8_t out[M17_CP_CALL_LEN]);
 void m17_radio_load(m17_radio_t *out);
 // The callsign as typed, checked: upper case, at most 9 of A-Z, 0-9, '-' and '/'. False: a character out of the set
 bool m17_callsign_ok(const char *s);
-// A destination as typed, checked as a callsign plus '.' and inner spaces ("" and "ALL" are BROADCAST)
+// A destination as typed, checked as the M17 address code takes it (m17_addr_dest; ADR 009 5): a callsign of A-Z, 0-9,
+// '-', '/', '.' and inner spaces, up to nine; a "#" address; "", "ALL" and "@ALL" are BROADCAST
 bool m17_dest_ok(const char *s);
 // The callsign we send as: the record's, else the YSF record's, else the radio name's (m17-codeplug.md 3). "" none
 void m17_callsign(const char *radio_name, char out[M17_CP_CALL_LEN + 1]);

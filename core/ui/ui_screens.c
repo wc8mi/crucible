@@ -4530,29 +4530,31 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 
 uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 {
-	static const uint8_t fm[UI_QUICK_TILES] = {
-		QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,
+	// One layout across modes (ADR 009 3): tiles 1, 2, 4, 7 and 9 are the same everywhere (Timeslot for Squelch on
+	// DMR), tile 3 is the mode's access code or setting, 5 the TX frequency, 6 the monitor (YSF: the voice mode), 8
+	// whom PTT calls. Only tiles 2, 3, 6 and 8 differ: the rows by radio_mode_t
+	static const uint8_t mode_tiles[][4] = {
+		[RADIO_MODE_FM] = { QT_SQUELCH, QT_TONE, QT_MONITOR, QT_BANDWIDTH },
+		[RADIO_MODE_DMR] = { QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_TALK_TO },
+		[RADIO_MODE_P25] = { QT_SQUELCH, QT_P25_NAC, QT_HEAR_ALL, QT_TALKGROUP },
+		[RADIO_MODE_NXDN] = { QT_SQUELCH, QT_NXDN_RATE, QT_HEAR_ALL, QT_TALKGROUP },
+		[RADIO_MODE_YSF] = { QT_SQUELCH, QT_YSF_ROOMS, QT_YSF_VOICE, QT_DGID },
+		[RADIO_MODE_M17] = { QT_SQUELCH, QT_M17_CAN, QT_HEAR_ALL, QT_M17_TARGET },
 	};
-	static const uint8_t dmr[UI_QUICK_TILES] = {
-		QT_POWER, QT_TIMESLOT, QT_CC, QT_MODE, QT_HEAR_ALL, QT_PRIVACY, QT_SCAN, QT_TALK_TO, QT_BRIGHTNESS,
+	static const uint8_t fixed[UI_QUICK_TILES] = {
+		QT_POWER, 0, 0, QT_MODE, QT_SPLIT, 0, QT_SCAN, 0, QT_BRIGHTNESS,
 	};
+	static const int8_t col[UI_QUICK_TILES] = { -1, 0, 1, -1, -1, 2, -1, 3, -1 };
 	if (pos < 0 || pos >= UI_QUICK_TILES)
 		return QT_POWER;
 	if (!v->vfo && pos == 3)
 		return QT_TO_VFO;	// a channel's tile 4 copies it to the VFO; the VFO's stays Mode
-	uint8_t kind = v->ch.mode == RADIO_MODE_DMR ? dmr[pos] : fm[pos];
-	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_TONE)
-		kind = QT_YSF_ROOMS;	// no tones on YSF: tile 3 opens Rooms
-	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_BANDWIDTH)
-		kind = QT_DGID;		// nor a width: tile 8 is the DG-ID
-	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_VOX)
-		kind = QT_YSF_VOICE;	// VOX is FM only: tile 6 is the voice mode, DN or VW
-	if (CONFIG_NXDN && v->ch.mode == RADIO_MODE_NXDN && kind == QT_BANDWIDTH)
-		kind = QT_NXDN_RATE;	// NXDN's width is fixed: tile 8 is the rate
-	if (kind == QT_MONITOR && v->ch.mode != RADIO_MODE_DMR && radio_dmon_mode(&v->ch))
-		kind = QT_HEAR_ALL;	// conventional NXDN and P25: tile 5 is digital monitor, as on DMR
-	if (v->vfo && (kind == QT_MONITOR || kind == QT_PRIVACY))
-		return QT_SPLIT;	// the VFO's TX frequency; Monitor stays on its key, privacy on channels
+	if (col[pos] < 0)
+		return fixed[pos];
+	uint8_t m = v->ch.mode < sizeof mode_tiles / sizeof mode_tiles[0] ? v->ch.mode : RADIO_MODE_FM;
+	uint8_t kind = mode_tiles[m][col[pos]];
+	if (kind == QT_HEAR_ALL && !radio_dmon_mode(&v->ch))
+		kind = QT_MONITOR;	// no digital monitor here (trunked P25, M17 without DMR): the squelch latch
 	return kind;
 }
 
@@ -4592,6 +4594,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_DGID] = TRX(QUICK_LABEL_DGID, "DG-ID"),
 		[QT_NXDN_RATE] = TRN(CHAN_LABEL_RATE, "Rate"),
 		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
+		[QT_P25_NAC] = TRX(CHAN_LABEL_NAC, "NAC"),
+		[QT_M17_CAN] = TRN(CHAN_LABEL_CAN, "CAN"),
+		[QT_TALKGROUP] = TRN(QUICK_LABEL_TALKGROUP, TEXT_ALT_OPEN "Talkgroup" TEXT_ALT_NEXT "TG" TEXT_ALT_CLOSE),
+		[QT_M17_TARGET] = TRN(QUICK_LABEL_TARGET, "Target"),
 	};
 	uint8_t kind = ui_quick_kind(tile, v);
 	bool editing = s->quick_edit && s->quick_focus == tile;
@@ -4694,6 +4700,67 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		// The rate in force; a stored NXDN channel's own is shown dimmed (OK says to set it in the channel)
 		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? "9600" : "4800");
 		return ui_nxdn_on_settings(v);
+#endif
+#if CONFIG_P25
+	case QT_P25_NAC:
+		// The NAC sent, also while digital monitor hears every NAC (ADR 009 3.5). The editor keeps its three hex
+		// digits in Home's entry digits (free while quick settings are open), the one under the cursor bracketed
+		if (editing) {
+			for (uint8_t i = 0; i < 3; i++) {
+				if (i == s->entry_len)
+					sb_chr(&b, '[');
+				sb_chr(&b, s->entry_digits[i]);
+				if (i == s->entry_len)
+					sb_chr(&b, ']');
+			}
+		} else {
+			sb_hex(&b, v->p25.tx_nac, 3);
+		}
+		return ui_p25_on_settings(v);
+#endif
+#if CONFIG_NXDN || CONFIG_P25
+	case QT_TALKGROUP: {
+		// Whom PTT calls in NXDN or P25: the radio default's target, or a stored channel's own, dimmed
+		uint32_t talk = 0;
+		bool unit = false, live = false;
+#if CONFIG_NXDN
+		if (v->ch.mode == RADIO_MODE_NXDN) {
+			talk = v->nxdn.talk;
+			unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+			live = ui_nxdn_on_settings(v);
+		}
+#endif
+#if CONFIG_P25
+		if (v->ch.mode == RADIO_MODE_P25) {
+			talk = v->p25.talk;
+			unit = (v->p25.flags & RADIO_P25_TALK_UNIT) != 0;
+			live = ui_p25_on_settings(v);
+		}
+#endif
+		if (!unit && talk == 0xFFFFu)
+			sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
+		else
+			sb_u32(&b, talk, 1);
+		return live && CONFIG_DMR;	// the picker lists the DMR contacts
+	}
+#endif
+#if CONFIG_M17
+	case QT_M17_CAN: {
+		// The radio default's CAN where it runs, else the stored channel's, dimmed (ADR 009 3.6)
+		bool live = ui_m17_on_settings(v);
+		sb_u32(&b, editing ? s->cc_edit : live ? (uint32_t)ui_svc_setting_get(UI_SET_M17_CAN) : v->m17.run_can, 1);
+		return live;
+	}
+	case QT_M17_TARGET: {
+		char d[M17_CP_DEST_LEN + 1];
+		bool live = ui_m17_on_settings(v);
+		if (live)
+			ui_svc_m17_dest(d);
+		else
+			str_copy(d, sizeof d, v->m17.run_dst);
+		sb_str(&b, d[0] != '\0' ? d : "@ALL");	// BROADCAST, as the M17 address names it
+		return live;
+	}
 #endif
 #if CONFIG_DMR
 	case QT_TIMESLOT:

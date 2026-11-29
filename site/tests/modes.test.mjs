@@ -533,7 +533,16 @@ test("M17: blocks as other M17 editors write them, and short or odd ones", () =>
 	assert.deepEqual(m17.decodeChan(block(0x1F, "m17-m17 c")), { can: 15, hearAny: true, dest: "M17-M17 C" });
 	assert.deepEqual(m17.decodeChan(Uint8Array.of(2, 0x57, 0x31, 0, 0, 0, 0, 0, 0, 0)), { can: 2, hearAny: false, dest: "W1" }, "NUL padded");
 	assert.deepEqual(m17.decodeChan(new Uint8Array(0)), { can: 0, hearAny: false, dest: "" }, "absent: CAN 0, BROADCAST");
-	assert.deepEqual(m17.decodeChan(block(1, "W1AW#    ")).dest, "", "a character out of the set: BROADCAST");
+	assert.deepEqual(m17.decodeChan(block(1, "W1AW#    ")).dest, "", "a # not first: BROADCAST");
+	assert.deepEqual(m17.decodeChan(block(1, "@ALL     ")).dest, "", "@ALL: BROADCAST");
+	assert.deepEqual(m17.decodeChan(block(1, "#M17REF  ")).dest, "#M17REF", "a # address");
+});
+
+test("M17: the destination follows the radio's address code (m17_addr_encode; ADR 009 5)", () => {
+	for (const ok of ["", "ALL", "@all", "W1AW", "M17-M17 A", "#12345678", "#A", "N0CALL/P"]) assert.ok(m17.destOk(ok), ok);
+	for (const bad of ["#", "#123456789", "W1AW#", "@W1AW", "W1AW&", "TOOLONGDEST", "@ALLX"]) assert.ok(!m17.destOk(bad), bad);
+	assert.equal(hexOf(m17.encodeChan({ can: 0, dest: "@ALL" })), "00414C4C202020202020", "@ALL is written ALL");
+	assert.equal(m17.decodeChan(m17.encodeChan({ can: 0, dest: "#abc" })).dest, "#ABC");
 });
 
 test("M17: the callsign record; the fields; the problems", () => {

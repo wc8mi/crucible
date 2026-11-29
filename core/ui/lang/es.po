@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 #
 # The radio's strings in Español (es; docs/dev/translating.md). Kept in step with the source by
 # tools/i18n.py --sync: translate the empty msgstr lines; an empty one shows the English.
@@ -131,6 +132,21 @@ msgstr "NXDN: se ajusta en el canal"
 msgctxt "CHAN_TOAST_NXDN_ID_MAX"
 msgid "NXDN IDs go up to 65519"
 msgstr "ID NXDN máximo es 65519"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_P25_SET_IN_CHANNEL"
+msgid "P25: set in the channel"
+msgstr "P25: se ajusta en el canal"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_P25_TG_MAX"
+msgid "P25 talkgroups go up to 65535"
+msgstr "Grupos P25 hasta 65535"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "TALK_TOAST_P25_UNIT_MAX"
+msgid "P25 unit IDs go up to 16777214"
+msgstr "ID de unidad P25 hasta 16777214"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_FOR_NOW_ONLY"
@@ -543,6 +559,16 @@ msgid "This rate: not on this radio"
 msgstr "Velocidad: no en esta radio"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TX_FREQ_IN_CHANNEL"
+msgid "TX freq: set in the channel"
+msgstr "Frec TX: se ajusta en el canal"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_M17_SET_IN_CHANNEL"
+msgid "M17: set in the channel"
+msgstr "M17: se ajusta en el canal"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "Ancho de banda 25 kHz"
@@ -738,6 +764,11 @@ msgid "Call back: DMR only"
 msgstr "Rellamar: solo DMR"
 
 #: core/ui/ui_app.c
+msgctxt "TALK_WHY_DMR_NXDN_P25_ONLY"
+msgid "Talk target: DMR, NXDN and P25 only"
+msgstr "Destino: solo DMR, NXDN y P25"
+
+#: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_PTT_OFF_HOLD_STAR"
 msgid "PTT is off while locked: hold * to unlock"
 msgstr "PTT inactivo bloqueado: mantener * para abrir"
@@ -756,11 +787,6 @@ msgstr "Teclas desbloq."
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B: use VFO o escucha dual"
-
-#: core/ui/ui_app.c
-msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
-msgid "Talk target: DMR channels only"
-msgstr "Destino: solo canales DMR"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -2512,7 +2538,7 @@ msgctxt "CHAN_LABEL_DEVIATION"
 msgid "Deviation"
 msgstr "Desviación"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "CHAN_LABEL_CAN"
 msgid "CAN"
 msgstr "CAN"
@@ -2613,9 +2639,9 @@ msgid "F7F is for repeaters"
 msgstr "F7F es para repetidores"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_TOAST_M17_DEST_CHARS"
-msgid "Letters, digits, - / . and spaces only"
-msgstr "Solo letras, dígitos, - / . y espacios"
+msgctxt "M17_TOAST_DEST_RULES"
+msgid "A callsign, a # address or @ALL"
+msgstr "Un indicativo, una dirección # o @ALL"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
@@ -3238,6 +3264,11 @@ msgid "NXDN ID"
 msgstr "ID NXDN"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_P25_ID"
+msgid "P25 ID"
+msgstr "ID P25"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"
 msgid "YSF callsign"
 msgstr "Indicativo YSF"
@@ -3281,6 +3312,11 @@ msgstr "Guardado"
 msgctxt "MYID_TOAST_NXDN_SAVED"
 msgid "NXDN ID saved"
 msgstr "ID NXDN guardado"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_P25_SAVED"
+msgid "P25 ID saved"
+msgstr "ID P25 guardado"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -4518,6 +4554,11 @@ msgid "Pass squelch"
 msgstr "Squelch en paso"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_PRIVACY"
+msgid "Privacy"
+msgstr "Privacidad"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Key type"
 msgstr "Tipo clave"
@@ -4674,6 +4715,11 @@ msgstr "RAN TX"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_TALKGROUP"
+msgid "Talkgroup"
+msgstr "Grupo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_TALKGROUP"
 msgid "Talkgroup"
 msgstr "Grupo"
 
@@ -4963,6 +5009,11 @@ msgid "Talker alias: not in this build"
 msgstr "Alias del emisor: no disponible"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_PRIVACY_KEY_FIRST"
+msgid "Set a key type and key first"
+msgstr "Primero elija tipo y clave"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_WHY_PICK_KEY_TYPE_FIRST"
 msgid "Pick a key type first"
 msgstr "Elige un tipo de clave antes"
@@ -4986,6 +5037,26 @@ msgstr "Solo si reanudar es Tiempo"
 msgctxt "SET_WHY_SCAN_DELAY_NOT_STOP"
 msgid "Not used with Scan resume Stop"
 msgstr "Sin uso si reanudar es Parar"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_ROW_ALL_BROADCAST"
+msgid "@ALL (broadcast)"
+msgstr "@ALL (todos)"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_ROW_TYPE_DEST"
+msgid "Type a destination..."
+msgstr "Escribir un destino..."
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_BROADCAST"
+msgid "Target: @ALL"
+msgstr "Destino: @ALL"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TARGET"
+msgid "Target"
+msgstr "Destino"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"
@@ -5021,6 +5092,11 @@ msgstr "Para el VFO y canales en YSF por ahora. Los canales YSF guardados usan l
 msgctxt "SET_BODY_M17_VFO"
 msgid "For the VFO and channels in M17 for now. Stored M17 channels keep their own."
 msgstr "Para el VFO y canales en M17 por ahora. Los canales M17 guardados usan los suyos."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_P25_DEFAULT"
+msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their own."
+msgstr "Para el VFO y canales en P25 por ahora. Los canales P25 guardados usan los suyos."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -6416,6 +6492,11 @@ msgstr "Salas"
 msgctxt "QUICK_LABEL_VOICE"
 msgid "Voice"
 msgstr "Voz"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TALKGROUP"
+msgid "{Talkgroup|TG}"
+msgstr "{Grupo|TG}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"

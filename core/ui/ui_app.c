@@ -544,6 +544,19 @@ static const char *nxdn_talk_refused(const ui_target_t *t)
 	return NULL;
 }
 #endif
+#if CONFIG_P25
+// The same for P25 (ADR 009 3.7): a talk group 1 to 65535, a unit 1 to 16777214
+static const char *p25_talk_refused(const ui_target_t *t)
+{
+	uint32_t dst;
+	if (ui_p25_stored_channel(view))
+		return TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel");
+	if (ui_p25_on_settings(view) && !ui_p25_talk_id(t->id, !t->group, &dst))
+		return t->group ? TR(TALK_TOAST_P25_TG_MAX, "P25 talkgroups go up to 65535") :
+			TR(TALK_TOAST_P25_UNIT_MAX, "P25 unit IDs go up to 16777214");
+	return NULL;
+}
+#endif
 
 void ui_talk(const ui_target_t *t, bool permanent)
 {
@@ -557,6 +570,15 @@ void ui_talk(const ui_target_t *t, bool permanent)
 	}
 	if (ui_nxdn_on_settings(view) && !t->group)
 		permanent = false;	// the NXDN radio default holds a talk group: a unit is a call for now
+#endif
+#if CONFIG_P25
+	const char *why25 = p25_talk_refused(t);
+	if (why25 != NULL) {
+		ui_toast(why25);
+		return;
+	}
+	if (ui_p25_on_settings(view) && !t->group)
+		permanent = false;	// as NXDN: a unit is a call for now
 #endif
 	ui_sb_target(name, sizeof name, t);
 	if (permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_PERMANENT)) {
@@ -1039,7 +1061,7 @@ bool ui_try_save_channel(void)
 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
 	} else if (view->hotspot) {
 		ui_toast(TR(CHAN_TOAST_STOP_HOTSPOT_TO_SAVE, "Stop hotspot to save"));
-	} else if (!view->temporary && !ui_st.privacy) {
+	} else if (!view->temporary) {
 		ui_toast(TR(CHAN_TOAST_NOTHING_TO_SAVE, "Nothing to save"));
 	} else if (view->channel_number == 0) {
 		ui_toast(TR(CHAN_TOAST_PICK_SAVED_CHANNEL, "Pick a saved channel"));
@@ -1310,11 +1332,10 @@ bool ui_home_key(const input_event_t *ev)
 			ui_st.hear_all = false;
 			ui_toast(dmon_text(false));
 #endif
-		} else if (view->temporary || ui_st.privacy || (CONFIG_DMR && target_manual())) {
+		} else if (view->temporary || (CONFIG_DMR && target_manual())) {
+			// Privacy is a setting (ADR 009 6): Back leaves it as it is
 			radio_req_clear_temporary();
 			ui_svc_talk_to(0, false, UI_TALK_DEFAULT);
-			if (ui_st.privacy && ui_svc_privacy(false))
-				ui_st.privacy = false;
 			ui_toast(TR(HOME_TOAST_CHANGES_UNDONE, "Changes undone"));
 #if CONFIG_DUAL_WATCH
 		} else if (ui_st.dual.on) {
@@ -1431,6 +1452,46 @@ static bool split_commit(void)
 	return true;
 }
 
+// The NAC editor (quick tile 3 on P25, ADR 009 3.5): three hex digits in Home's entry digits, the cursor in
+// entry_len (both free while quick settings are open). Up / Down step the digit under the cursor through 0 to F; a
+// typed digit 0 to 9 takes its place and moves the cursor on, wrapping
+static const char hexd[] = "0123456789ABCDEF";
+
+#if CONFIG_P25
+static void nac_open(uint16_t nac)
+{
+	for (int i = 0; i < 3; i++)
+		ui_st.entry_digits[i] = hexd[(nac >> (8 - 4 * i)) & 0xFu];
+	ui_st.entry_digits[3] = 0;
+	ui_st.entry_len = 0;
+}
+#endif
+
+static uint8_t nac_digit(char c)
+{
+	return (uint8_t)(c >= 'A' ? c - 'A' + 10 : c - '0');
+}
+
+static void nac_step(int8_t dir)
+{
+	char *d = &ui_st.entry_digits[ui_st.entry_len % 3u];
+	*d = hexd[(nac_digit(*d) + 16 + dir) & 0xFu];
+}
+
+static void nac_type(int digit)
+{
+	ui_st.entry_digits[ui_st.entry_len % 3u] = (char)('0' + digit);
+	ui_st.entry_len = (uint8_t)((ui_st.entry_len + 1u) % 3u);
+}
+
+#if CONFIG_P25
+static uint16_t nac_value(void)
+{
+	return (uint16_t)(nac_digit(ui_st.entry_digits[0]) << 8 | nac_digit(ui_st.entry_digits[1]) << 4 |
+		nac_digit(ui_st.entry_digits[2]));
+}
+#endif
+
 static void quick_change(uint8_t kind, int8_t dir)
 {
 	switch (kind) {
@@ -1448,11 +1509,15 @@ static void quick_change(uint8_t kind, int8_t dir)
 	case QT_SPLIT:
 		split_step(dir);
 		break;
-	case QT_CC: {
+	case QT_CC:
+	case QT_M17_CAN: {	// both 0 to 15
 		int c = ui_st.cc_edit + dir;
 		ui_st.cc_edit = (uint8_t)(c < 0 ? 15 : c > 15 ? 0 : c);
 		break;
 	}
+	case QT_P25_NAC:
+		nac_step(dir);
+		break;
 #if CONFIG_YSF
 	case QT_DGID: {
 		int g = ui_st.dgid_edit + dir;
@@ -1484,6 +1549,16 @@ static void quick_close_editor(void)
 	if (kind == QT_DGID && ui_st.quick_edit)
 		(void)ui_svc_ysf_dgid(ui_st.dgid_edit, view->vfo ? 0 : view->channel_number);
 #endif
+#if CONFIG_P25
+	if (kind == QT_P25_NAC && ui_st.quick_edit) {
+		(void)ui_svc_setting_set(UI_SET_P25_NAC, nac_value());
+		entry_cancel();
+	}
+#endif
+#if CONFIG_M17
+	if (kind == QT_M17_CAN && ui_st.quick_edit)
+		(void)ui_svc_setting_set(UI_SET_M17_CAN, ui_st.cc_edit);
+#endif
 	ui_st.quick_edit = false;
 }
 
@@ -1514,6 +1589,17 @@ static void quick_unavailable(uint8_t kind)
 			 TR(QUICK_WHY_NXDN_RATE_NOT_ON_RADIO, "This rate: not on this radio"));
 		break;
 #endif
+	case QT_SPLIT:
+		ui_toast(view->vfo ? TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build") :
+			TR(QUICK_TOAST_TX_FREQ_IN_CHANNEL, "TX freq: set in the channel"));
+		break;
+	case QT_TALKGROUP:	// a stored channel's own target (the picker needs DMR's contacts: always so in Crucible)
+		ui_toast(view->ch.mode == RADIO_MODE_P25 ? TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel") :
+			TR(TALK_TOAST_NXDN_SET_IN_CHANNEL, "NXDN: set in the channel"));
+		break;
+	case QT_P25_NAC: ui_toast(TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel")); break;
+	case QT_M17_CAN:
+	case QT_M17_TARGET: ui_toast(TR(QUICK_TOAST_M17_SET_IN_CHANNEL, "M17: set in the channel")); break;
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
 }
@@ -1682,6 +1768,30 @@ static void quick_activate(int tile)
 	case QT_HEAR_ALL:
 		quick_monitor(kind);
 		break;
+#if CONFIG_P25
+	case QT_P25_NAC:
+		nac_open(view->p25.tx_nac);
+		ui_st.quick_edit = true;
+		break;
+#endif
+#if CONFIG_NXDN || CONFIG_P25
+	case QT_TALKGROUP:
+		ui_push(SCR_PICKER, 0);
+		break;
+#endif
+#if CONFIG_M17
+	case QT_M17_CAN:
+		ui_st.cc_edit = (uint8_t)ui_svc_setting_get(UI_SET_M17_CAN);
+		ui_st.quick_edit = true;
+		break;
+	case QT_M17_TARGET:
+#if CONFIG_UI_SETTINGS
+		ui_push(SCR_M17_TARGET, 0);
+#else
+		ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));	// no Settings, no typing
+#endif
+		break;
+#endif
 	case QT_PRIVACY:
 		if (ui_svc_privacy(!ui_st.privacy)) {
 			ui_st.privacy = !ui_st.privacy;
@@ -1748,7 +1858,9 @@ bool ui_quick_key(const input_event_t *ev)
 				ui_toast(TR(QUICK_TOAST_ALL_DIGITS_TYPED, "All digits typed: OK sets TX"));
 			else
 				(void)ui_freq_entry_digit(ui_st.entry_digits, &ui_st.entry_len, (char)('0' + d));
-		} else if (ui_st.quick_edit && kind == QT_CC) {
+		} else if (ui_st.quick_edit && kind == QT_P25_NAC) {
+			nac_type(d);
+		} else if (ui_st.quick_edit && (kind == QT_CC || kind == QT_M17_CAN)) {
 			int c = ui_st.cc_edit * 10 + d;
 			ui_st.cc_edit = (uint8_t)(ui_st.cc_edit < 2 && c <= 15 && ui_st.cc_edit != 0 ? c : d);
 #if CONFIG_YSF
@@ -2298,6 +2410,33 @@ static void call_back_key(void)
 	ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
 }
 
+// The talk target picker opens on DMR, and on NXDN and P25 where the radio default runs (ADR 009 3.7); else a toast
+// says why
+static bool talk_picker_ok(void)
+{
+	uint8_t m = view->ch.mode;
+	if (CONFIG_DMR && m == RADIO_MODE_DMR)
+		return true;
+#if CONFIG_DMR && CONFIG_NXDN
+	if (m == RADIO_MODE_NXDN) {
+		if (ui_nxdn_on_settings(view))
+			return true;
+		ui_toast(TR(TALK_TOAST_NXDN_SET_IN_CHANNEL, "NXDN: set in the channel"));
+		return false;
+	}
+#endif
+#if CONFIG_DMR && CONFIG_P25
+	if (m == RADIO_MODE_P25) {
+		if (ui_p25_on_settings(view))
+			return true;
+		ui_toast(TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel"));
+		return false;
+	}
+#endif
+	ui_toast(TR(TALK_WHY_DMR_NXDN_P25_ONLY, "Talk target: DMR, NXDN and P25 only"));
+	return false;
+}
+
 void ui_app_key(const input_event_t *ev)
 {
 	// A contextual Select key keeps every screen's normal OK behavior. Only an idle Home hold selects A/B.
@@ -2444,17 +2583,13 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_LONG) {
-		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR)
-			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
-		else if (stack[sp].scr != SCR_PICKER)
+		if (talk_picker_ok() && stack[sp].scr != SCR_PICKER)
 			ui_push(SCR_PICKER, 0);
 		return;
 	}
 	if (ev->action == ACT_TALK_TARGET && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
-		if (CONFIG_DMR && view->ch.mode == RADIO_MODE_DMR)
+		if (talk_picker_ok())
 			ui_push(SCR_PICKER, 0);
-		else
-			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
 		return;
 	}
 	// A reassigned side key (core/input/keyassign.h): the same on a press and a long press, on any screen

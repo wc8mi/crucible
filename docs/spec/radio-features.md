@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Everyday radio features
 
@@ -298,9 +299,9 @@ the top of the scale: about 6 dB at sensitivity 1, 29 dB at 5, 58 dB at 10.
 The debug link's `vox.level` (features section) calls the hook on FM channels outside hotspot mode, so the level can
 be read with VOX off.
 
-The Quick VOX tile (FM) turns the `vox` setting to all or off; `vox_on` in the view says whether VOX is armed on
-the current channel. On a board without the hook the tile refuses to turn it on ("VOX: not on this radio yet")
-rather than show "VOX on" for a VOX that never keys.
+VOX is set in Settings (the `vox` setting); Crucible's quick menu has no VOX tile
+([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3). `vox_on` in the view says whether VOX is armed on the
+current channel; it stays off on a board without the hook.
 
 ### 3.5 Squelch tail elimination
 

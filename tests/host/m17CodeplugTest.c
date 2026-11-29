@@ -85,7 +85,9 @@ static void test_block(void)
 	CHECK(dec("\x00" "W1AW\0\0\0\0\0", 10, 0, false, "W1AW"));
 	CHECK(dec("\x00" "ALL      ", 10, 0, false, ""));
 	CHECK(dec("\x00" "M17-M17 C", 10, 0, false, "M17-M17 C"));
-	CHECK(dec("\x00" "#ECHO    ", 10, 0, false, ""));	// '#': out of the set
+	CHECK(dec("\x00" "#ECHO    ", 10, 0, false, "#ECHO"));	// a # address (ADR 009 5)
+	CHECK(dec("\x00" "@ALL     ", 10, 0, false, ""));	// @ALL is BROADCAST too
+	CHECK(dec("\x00" "W1AW#    ", 10, 0, false, ""));	// '#' only first: out of the set
 	CHECK(dec("\x00" "w1aw     ", 10, 0, false, "W1AW"));	// lower case reads as upper
 	CHECK(dec("\x02" "N0CALL", 7, 2, false, "N0CALL"));	// a block shorter than 10
 	// Bytes past the block are not read
@@ -206,8 +208,24 @@ static void test_record_and_save(void)
 	CHECK(m17_callsign_ok("") && m17_callsign_ok("W1AW/P") && m17_callsign_ok("AB1CDEFGH"));
 	CHECK(!m17_callsign_ok("AB1CDEFGHI") && !m17_callsign_ok("W1 AW") && !m17_callsign_ok("w1aw") &&
 	      !m17_callsign_ok("M17.1"));
-	CHECK(m17_dest_ok("") && m17_dest_ok("M17-M17 C") && m17_dest_ok("ECHO.1") && !m17_dest_ok("#ECHO") &&
-	      !m17_dest_ok("M17-M17 CC"));
+	CHECK(m17_dest_ok("") && m17_dest_ok("M17-M17 C") && m17_dest_ok("ECHO.1") && !m17_dest_ok("M17-M17 CC"));
+	// As the address code takes it (m17_addr_encode; ADR 009 5): a # address of up to 8 more, @ALL
+	CHECK(m17_dest_ok("#ECHO") && m17_dest_ok("#12345678") && m17_dest_ok("@ALL") && m17_dest_ok("ALL"));
+	CHECK(!m17_dest_ok("#") && !m17_dest_ok("#123456789") && !m17_dest_ok("W1AW#") && !m17_dest_ok("@W1AW") &&
+	      !m17_dest_ok("@ALLX") && !m17_dest_ok("W1AW&"));
+	// Read back: a # address kept, @ALL is broadcast ("")
+	{
+		m17_chan_t d = { 0 };
+		uint8_t blk[M17_CP_CHAN_LEN];
+		strcpy(d.dest, "#ECHO");
+		m17_chan_encode(&d, blk);
+		m17_chan_decode(blk, sizeof blk, &d);
+		CHECK(strcmp(d.dest, "#ECHO") == 0);
+		strcpy(d.dest, "@ALL");
+		m17_chan_encode(&d, blk);
+		m17_chan_decode(blk, sizeof blk, &d);
+		CHECK(d.dest[0] == '\0');
+	}
 	// A channel saved as M17: the stand-in record, the tag's transmit flag, the block
 	c = make("Refl C", 438900000, 438900000);
 	c.mode = RADIO_MODE_M17;	// as the radio core runs it

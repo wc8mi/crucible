@@ -419,6 +419,12 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_TX_LEVEL_M17:
 		return dagc_tx_m17_stored(SETTINGS_FIELD(tx_level_m17));
 #endif
+#if CONFIG_P25
+	case UI_SET_P25_NAC:
+		return SETTINGS_FIELD(p25_nac);
+	case UI_SET_P25_TG:
+		return SETTINGS_FIELD(p25_tg);
+#endif
 #if CONFIG_NXDN
 	case UI_SET_NXDN_RATE:
 		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_NXDN_9600) != 0;
@@ -447,6 +453,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_PRIVACY_KEY:
 		return (int32_t)(SETTINGS_FIELD(privacy_key[0]) & 0xFFFFu);
+	case UI_SET_PRIVACY_ON:
+		return SETTINGS_FIELD(privacy_active) != 0;
 #endif
 #if CONFIG_DMR_DATA_CORE
 	case UI_SET_CHECK_REPLY:
@@ -558,6 +566,30 @@ static bool nxdn_default_set(uint8_t id, int32_t value)
 }
 #endif
 
+#if CONFIG_P25
+// The P25 radio default (settings.h, ADR 009 4): stored, and into the radio's RAM settings at once, as NXDN's. The NAC
+// is sent and received; the talk group replaces a temporary target or unit call
+static bool p25_default_set(uint8_t id, int32_t value)
+{
+	if (id == UI_SET_P25_NAC ? value < 0 || value > (int32_t)SETTINGS_P25_NAC_MAX : value < 1 || value > 0xFFFF)
+		return false;
+	radio_p25_settings_t p;
+	radio_p25_settings(&p);
+	settings_t *st = settings_begin();
+	if (id == UI_SET_P25_NAC) {
+		st->p25_nac = (uint16_t)value;
+		p.rx_nac = p.tx_nac = (uint16_t)value;
+	} else {
+		st->p25_tg = (uint16_t)value;
+		p.tx_dst = (uint32_t)value;
+		p.unit_call = false;
+	}
+	settings_end(hal_millis());
+	radio_req_p25_settings(&p);
+	return true;
+}
+#endif
+
 #if CONFIG_YSF
 // The VFO in YSF (settings_t ysf_vfo): stored, and into the radio's RAM settings at once (DG-IDs kept). VW is stored
 // in a build without it too, so a codeplug-wide choice survives; the radio sends DN there (radio_ysf params)
@@ -625,7 +657,7 @@ bool ui_svc_set_m17_dest(const char *dest)
 		d[i] = dest[i] >= 'a' && dest[i] <= 'z' ? (char)(dest[i] - 'a' + 'A') : dest[i];
 	while (n > 0 && d[n - 1] == ' ')
 		d[--n] = '\0';
-	if (strcmp(d, "ALL") == 0)
+	if (strcmp(d, "ALL") == 0 || strcmp(d, "@ALL") == 0)
 		d[n = 0] = '\0';
 	if (!m17_dest_ok(d))
 		return false;
@@ -777,6 +809,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_PRIVACY_KEY:
 		privacy_store((uint8_t)ui_svc_setting_get(UI_SET_PRIVACY_TYPE), (uint32_t)clamp16(value, 0, 0xFFFF));
 		return true;
+	case UI_SET_PRIVACY_ON: {
+		// To the radio (which finds the key, and writes privacy_active itself when it next saves), and stored now
+		// so the row reads back at once
+		if (!ui_svc_privacy(value != 0))
+			return false;
+		st = settings_begin();
+		st->privacy_active = value != 0 ? 1 : 0;
+		settings_end(hal_millis());
+		return true;
+	}
 #endif
 #if CONFIG_CRASH_REPORT
 	case UI_SET_CRASH_MODE:
@@ -963,6 +1005,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_NXDN_TX_RAN:
 	case UI_SET_NXDN_TG:
 		return nxdn_default_set(id, value);
+#endif
+#if CONFIG_P25
+	case UI_SET_P25_NAC:
+	case UI_SET_P25_TG:
+		return p25_default_set(id, value);
 #endif
 #if CONFIG_YSF
 	case UI_SET_YSF_VOICE:
@@ -2093,6 +2140,38 @@ bool ui_svc_set_nxdn_unit_id(uint16_t id)
 		return false;
 	job.id = id;
 	return cp_post(nxdn_unit_job);
+}
+#endif
+
+#if CONFIG_P25
+uint32_t ui_svc_p25_unit_id(void)
+{
+	return p25_radio_unit_id_stored();
+}
+
+static void p25_unit_job(void *ctx)
+{
+	(void)ctx;
+	uint8_t rec[P25_CP_RADIO_LEN];
+	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_P25);
+	bool ok = true;
+
+	if (job.id != 0u) {
+		p25_unit_id_encode(job.id, rec);
+		ok = codeplug_kv_set(key, rec, sizeof rec);
+	} else {
+		codeplug_kv_remove(key);	// the DMR ID's again
+	}
+	if (!ok)
+		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+}
+
+bool ui_svc_set_p25_unit_id(uint32_t id)
+{
+	if (id > P25_CP_UNIT_MAX || job_busy())
+		return false;
+	job.id = id;
+	return cp_post(p25_unit_job);
 }
 #endif
 

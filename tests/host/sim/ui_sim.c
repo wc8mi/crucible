@@ -38,7 +38,7 @@
 //   ysfrx:<call>,<dgid>[,o|v|d] a YSF call: o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
-//   chkind:<n>,p25|nxdn[,<name>]  a stored P25 or NXDN channel, with an optional name (_ = space)
+//   chkind:<n>,p25|nxdn|ysf|m17[,<name>]  a stored digital channel, with an optional name (_ = space)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
 //                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
@@ -813,6 +813,30 @@ static bool sim_nxdn_default(uint8_t id, int32_t value)
 }
 #endif
 
+#if CONFIG_P25
+#if !CONFIG_NXDN
+static radio_view_t view;	// (defined again below: one object)
+static void changed(void);
+#endif
+// The P25 radio default (ui_svc_storage.c's p25_default_set): checked, stored, and in the RAM settings at once
+static bool sim_p25_default(uint8_t id, int32_t value)
+{
+	if (id == UI_SET_P25_NAC ? value < 0 || value > (int32_t)SETTINGS_P25_NAC_MAX : value < 1 || value > 0xFFFF)
+		return false;
+	sim_late[id - UI_SET_RAM_COUNT] = value;
+	if (id == UI_SET_P25_NAC) {
+		view.p25.tx_nac = (uint16_t)value;
+		if (view.p25.rx_nac != P25_NAC_ANY)
+			view.p25.rx_nac = (uint16_t)value;
+	} else {
+		view.p25.talk = (uint32_t)value;
+		view.p25.flags &= (uint8_t)~RADIO_P25_TALK_UNIT;
+	}
+	changed();
+	return true;
+}
+#endif
+
 bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
 	if ((id == UI_SET_RSSI_VHF || id == UI_SET_RSSI_UHF) && (value < -20 || value > 20))
@@ -832,6 +856,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
 		return sim_nxdn_default(id, value);
 #endif
+#if CONFIG_P25
+	if (id == UI_SET_P25_NAC || id == UI_SET_P25_TG)
+		return sim_p25_default(id, value);
+#endif
+	if (id == UI_SET_PRIVACY_ON) {	// as ui_svc_storage.c: on needs a key type; to the radio, then stored
+		if (value != 0 && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
+			return false;
+		(void)ui_svc_privacy(value != 0);
+		value = value != 0;
+	}
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return ui_svc_ram_set(id, value);
@@ -1140,7 +1174,7 @@ bool ui_svc_set_m17_dest(const char *dest)
 	while (n > 0 && d[n - 1] == ' ')
 		n--;
 	d[n] = '\0';
-	if (strcmp(d, "ALL") == 0)
+	if (strcmp(d, "ALL") == 0 || strcmp(d, "@ALL") == 0)
 		d[0] = '\0';
 	if (!m17_dest_ok(d))
 		return false;
@@ -2061,6 +2095,18 @@ bool ui_svc_set_nxdn_unit_id(uint16_t id)
 	return true;
 }
 #endif
+#if CONFIG_P25
+static uint32_t sim_p25_unit;	// the same for P25 (0: the DMR ID's)
+uint32_t ui_svc_p25_unit_id(void) { return sim_p25_unit; }
+bool ui_svc_set_p25_unit_id(uint32_t id)
+{
+	if (id > P25_CP_UNIT_MAX)
+		return false;
+	sim_p25_unit = id;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
 static void sim_names_reset(void)
 {
 	strcpy(sim_names[UI_NAME_RADIO], "Q0TEST");
@@ -2073,6 +2119,9 @@ static void sim_names_reset(void)
 #endif
 #if CONFIG_NXDN
 	sim_nxdn_unit = 0;
+#endif
+#if CONFIG_P25
+	sim_p25_unit = 0;
 #endif
 }
 void ui_svc_name_get(uint8_t which, char out[17])
@@ -2189,6 +2238,24 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 		view.nxdn.talk = dst;
 		view.nxdn.flags = (uint8_t)((view.nxdn.flags & ~RADIO_NXDN_TALK_UNIT) |
 			(life != UI_TALK_DEFAULT && private_call ? RADIO_NXDN_TALK_UNIT : 0));
+		changed();
+		return true;
+	}
+#endif
+#if CONFIG_P25
+	// P25 (ui_svc_radio.c's p25_talk_to), as NXDN's
+	if (ui_p25_stored_channel(&view))
+		return false;
+	if (ui_p25_on_settings(&view)) {
+		uint32_t dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+		if (life != UI_TALK_DEFAULT && !ui_p25_talk_id(id, private_call, &dst))
+			return false;
+		if (dst == UI_P25_TG_ALL || life == UI_TALK_DEFAULT)
+			private_call = false;
+		if (life == UI_TALK_PERMANENT && !private_call)
+			return ui_svc_setting_set(UI_SET_P25_TG, (int32_t)dst);
+		view.p25.talk = dst;
+		view.p25.flags = (uint8_t)((view.p25.flags & ~RADIO_P25_TALK_UNIT) | (private_call ? RADIO_P25_TALK_UNIT : 0));
 		changed();
 		return true;
 	}
@@ -3038,6 +3105,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
 	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
+	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
+	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -3169,7 +3238,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_P25
 	memset(&view.p25, 0, sizeof view.p25);
-	view.p25.rx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
+	view.p25.rx_nac = view.p25.tx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;
@@ -3231,6 +3300,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_VIBRATE, 1);
 	ui_svc_setting_set(UI_SET_PRIVACY_TYPE, 0);
 	ui_svc_setting_set(UI_SET_PRIVACY_KEY, 0);
+	ui_svc_setting_set(UI_SET_PRIVACY_ON, 0);
 	ui_svc_setting_set(UI_SET_ROAM_SURVEY, 1);
 	ui_svc_setting_set(UI_SET_ROAM_BEACON_S, 60);
 	ui_svc_setting_set(UI_SET_ROAM_BEACON_LEN, 4);
@@ -3463,6 +3533,14 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
+#if CONFIG_M17
+	else if (strcmp(key, "m17can") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_M17_CAN));
+	else if (strcmp(key, "m17dest") == 0) snprintf(got, sizeof got, "%s", sim_m17_dest[0] ? sim_m17_dest : "@ALL");
+#endif
+#if CONFIG_P25
+	else if (strcmp(key, "p25nac") == 0) snprintf(got, sizeof got, "%03X", (unsigned)view.p25.tx_nac);
+	else if (strcmp(key, "p25talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.p25.talk);
+#endif
 	else if (strcmp(key, "vox") == 0) snprintf(got, sizeof got, "%u", view.vox_on);
 	else if (strcmp(key, "focusid") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.focus_id);
 #if CONFIG_DMR_TRUNK

@@ -15,14 +15,17 @@ Push **\*** on the Home screen. Then push a number key. Or select a setting with
 **OK**. A radio without a keypad has other keys for **\*** and the number keys: see [Keys](radios.md#keys).
 The keys and settings are the same on all radios.
 
+Keys **3**, **6** and **8** change with the mode: see the page of each mode.
+**VOX** is in **Settings**.
+
 | Key | Setting |
 |---|---|
 | **1** | Transmit power |
 | **2** | Squelch |
 | **3** | Tone |
 | **4** | Mode, or copy the channel to the VFO |
-| **5** | Monitor |
-| **6** | VOX |
+| **5** | TX frequency. In the VFO, set the offset or the TX frequency. On a channel, set it in the channel. |
+| **6** | Monitor |
 | **7** | Dual watch |
 | **8** | Width, 12.5 kHz or 25 kHz |
 | **9** | Brightness |

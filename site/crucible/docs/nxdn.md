@@ -32,6 +32,16 @@ On the radio, a channel has the rows **RAN**, **Rate**, **TX contact** and **Own
 
 **Settings > Talk & listen > NXDN** sets the values for NXDN in the VFO: **Rate**, **RX RAN**, **TX RAN** and
 **Talkgroup**. A new radio uses 4800 bit/s, all RANs in, RAN 1 out and talk group 1.
+
+In the VFO, quick settings have these NXDN keys:
+
+| Key | Setting |
+|---|---|
+| **3** | Rate, 4800 bit/s or 9600 bit/s |
+| **6** | Digital monitor |
+| **8** | Talk group. Select a contact, a recent call or a number. Hold **OK** to keep a group. |
+
+On a saved NXDN channel, keys **3** and **8** show the values of the channel. Change them in the channel.
 <!-- spec: docs/crucible/adr/004-nxdn-radio-default.md -->
 
 The radio sends 200 ms of lead-in before each transmission. The digital monitor plays all RANs.

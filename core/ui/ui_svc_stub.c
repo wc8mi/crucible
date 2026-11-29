@@ -60,6 +60,10 @@ WEAK bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan) { (void)voice; (void)ch
 #if CONFIG_NXDN
 WEAK uint16_t ui_svc_nxdn_unit_id(void) { return 0; }
 WEAK bool ui_svc_set_nxdn_unit_id(uint16_t id) { (void)id; return false; }
+#if CONFIG_P25
+WEAK uint32_t ui_svc_p25_unit_id(void) { return 0; }
+WEAK bool ui_svc_set_p25_unit_id(uint32_t id) { (void)id; return false; }
+#endif
 #endif
 #if UI_AIR_CONV
 WEAK bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
@@ -281,6 +285,7 @@ static int32_t ysf_vfo[2];	// the VFO in YSF, past the table too: DN Wide
 static int32_t m17_vfo[2];	// the VFO in M17, past the table too: CAN 0, only its own
 static uint8_t tx_level_m17;	// M17 TX level, past the table too: a choice + 1, 0 = unset (DAGC_M17_TX_DB)
 static int32_t sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch, past the table too: the store's default
+static int32_t p25_default[2] = { SETTINGS_P25_NAC, SETTINGS_P25_TG };	// the P25 radio default, past the table too
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -316,6 +321,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return dagc_tx_m17_stored(tx_level_m17);
 	if (id == UI_SET_SAT_SQUELCH)
 		return sat_squelch;
+	if (id == UI_SET_P25_NAC || id == UI_SET_P25_TG)
+		return p25_default[id - UI_SET_P25_NAC];
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return rx_audio_preferences[id - UI_SET_RX_AGC_DMR];
@@ -385,6 +392,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value > (id == UI_SET_YSF_VOICE ? 2 : 1))
 			return false;
 		ysf_vfo[id - UI_SET_YSF_VOICE] = value;
+		return true;
+	}
+	if (id == UI_SET_P25_NAC || id == UI_SET_P25_TG) {
+		if (id == UI_SET_P25_NAC ? value < 0 || value > (int32_t)SETTINGS_P25_NAC_MAX : value < 1 || value > 0xFFFF)
+			return false;
+		p25_default[id - UI_SET_P25_NAC] = value;
 		return true;
 	}
 	if (id == UI_SET_M17_CAN || id == UI_SET_M17_HEAR_ANY) {

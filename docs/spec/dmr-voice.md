@@ -21,7 +21,7 @@ PTT always uses.
 
 | Call | Played when |
 |---|---|
-| Group (FLCO 0) | its talkgroup is the talk target's, all call (0xFFFFFF), in the channel's RX group list (listen list), the reply target's during the reply window, or hear all, "digital monitor" in the UI (the hear-all latch: the MONITOR key's press toggles it on a DMR channel, its release does nothing (#19), and the same on NXDN and conventional P25 ([nxdn.md](nxdn.md) 6.5, [p25.md](p25.md) 7.5); Quick 5; `radio_req_dmr_hear_all`; until the channel changes, DMR stops (a mode change), or BACK on Home; the end of a call doesn't end it. A zone or VFO scan started with it on keeps it on at every stop and latches it on the channel the scan ends on; turning it off during the scan ends it for the scan, [radio-features.md](radio-features.md) 2). On a trunked channel it follows every talkgroup's grant instead ([dmr-trunking.md](dmr-trunking.md), Grants): the call plays on its own slot and the system's color code, not any |
+| Group (FLCO 0) | its talkgroup is the talk target's, all call (0xFFFFFF), in the channel's RX group list (listen list), the reply target's during the reply window, or hear all, "digital monitor" in the UI (the hear-all latch: the MONITOR key's press toggles it on a DMR channel, its release does nothing (#19), and the same on NXDN and conventional P25 ([nxdn.md](nxdn.md) 6.5, [p25.md](p25.md) 7.5) and every CAN on M17 ([m17.md](m17.md) 6); Quick 6; `radio_req_dmr_hear_all`; until the channel changes, DMR stops (a mode change), or BACK on Home; the end of a call doesn't end it. A zone or VFO scan started with it on keeps it on at every stop and latches it on the channel the scan ends on; turning it off during the scan ends it for the scan, [radio-features.md](radio-features.md) 2). On a trunked channel it follows every talkgroup's grant instead ([dmr-trunking.md](dmr-trunking.md), Grants): the call plays on its own slot and the system's color code, not any |
 | Private (FLCO 3) | addressed to our ID (the channel's DMR ID override, else the radio's), or all call, or hear all |
 | Our own ID as source | not while we transmit or for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our call ended or was cut short (the repeater's echo of it); later it is judged as any other call, so a parrot's playback of our call plays (#294). A terminator from our ID ends only the call with its LC, never another station's |
 | Encrypted | with the applicable privacy key; AES requires the opening PI header and a matching key (section 5) |
@@ -225,6 +225,13 @@ data TX): [dmr-data.md](dmr-data.md) 13.
 The key is set over the debug link (RADIO op 19, `radio_req_dmr_privacy`). The radio core saves it in settings slot 1
 and loads the active slot at boot (`settings-store.md` 3.1); the open-firmware codeplug has no key storage, so qdmr can't
 set it.
+
+On the radio, Settings > Privacy holds the key type, the key and a Privacy row, On or Off
+([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 6). The row is the radio-wide choice
+(`settings_t.privacy_active`): Off by default, On refused until a key type is set ("Set a key type and key first"). It is
+a setting, not a change for now: BACK on Home leaves it, and there is no quick tile. Home shows "Priv" while it is on.
+At the first start after a firmware change privacy turns off once, the key kept (`settings_fw_build_check`, with
+`CONFIG_AUDIO_AGC_ON_UPDATE`, as the audio defaults).
 
 PI header (data type 0, CRC-CCITT masked 0x6969): heard between the voice LC header and burst A, it marks the call
 encrypted. Its algorithm ID (octet 0), key ID (octet 2) and MI (octets 3-6) go to the caller info (`pi_alg`,

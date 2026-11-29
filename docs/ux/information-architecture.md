@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 # Information architecture
 
 How the UI is organized: the Home screen, the logical input layer, what each key does in each context, quick settings, the six top-level destinations, settings grouped by intent, and the key maps for the four reference radios. Principles referenced as P1 to P10 are in `principles.md`.
@@ -126,34 +127,47 @@ Contacts, Recent and Messages are the "people" side, Zones, Channels and Tools t
 
 ## 5. Quick settings
 
-`QUICK` opens a 3x3 grid (240x320 and 160x128) or a numbered list (128x64). Positions are fixed; digits 1-9 act directly, matching the keypad layout. Positions that mean the same in FM and DMR are in the same place.
+`QUICK` opens a 3x3 grid (240x320 and 160x128) or a numbered list (128x64). Positions are fixed; digits 1-9 act directly, matching the keypad layout. One layout serves every mode ([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3): tiles 1, 2, 4, 7 and 9 are the same everywhere, and 3, 5, 6 and 8 hold the same kind of setting in each mode.
 
-| Key | DMR channel | FM channel |
-|---|---|---|
-| 1 | Power (full supported-level picker) | Power |
-| 2 | Timeslot 1/2 | Squelch level |
-| 3 | Color code | Tone (CTCSS/DCS, RX and TX) |
-| 4 | To VFO (copy the channel to the VFO and open it) | To VFO |
-| 5 | Hear all (promiscuous) on/off | Monitor latch on/off (TX freq in the VFO) |
-| 6 | Privacy on/off (TX freq in the VFO) | VOX on/off |
-| 7 | Dual watch (On / Off; a zone scan is in Tools > Scan) | Dual watch (On / Off; a zone scan is in Tools > Scan) |
-| 8 | Talk target | Bandwidth 12.5/25 kHz |
-| 9 | Brightness | Brightness |
-| 0 | All settings | All settings |
+| Key | FM | DMR | YSF | NXDN | P25 | M17 |
+|---|---|---|---|---|---|---|
+| 1 | Power | Power | Power | Power | Power | Power |
+| 2 | Squelch | Timeslot 1/2 | Squelch | Squelch | Squelch | Squelch |
+| 3 | Tone (CTCSS/DCS) | Color code | Rooms | Rate | NAC | CAN |
+| 4 | Mode in the VFO; To VFO on a channel | same | same | same | same | same |
+| 5 | TX freq | TX freq | TX freq | TX freq | TX freq | TX freq |
+| 6 | Monitor | DMon | Voice mode | DMon | DMon | DMon |
+| 7 | Dual watch (a zone scan is in Tools > Scan) | same | same | same | same | same |
+| 8 | Bandwidth 12.5/25 kHz | Talk to | DG-ID | Talkgroup | Talkgroup | Target |
+| 9 | Brightness | Brightness | Brightness | Brightness | Brightness | Brightness |
+| 0 | All settings | | | | | |
 
-- Toggle tiles change on one press; cycle tiles (power, timeslot, bandwidth) advance one value per press; value tiles (CC, squelch, tone, brightness) open an inline editor (`NAV_UP`/`NAV_DOWN` or digits, `SELECT` or `QUICK` to close).
+- Toggle tiles change on one press; cycle tiles (power, timeslot, bandwidth) advance one value per press; value tiles (CC, CAN, NAC, squelch, tone, brightness) open an inline editor (`NAV_UP`/`NAV_DOWN` or digits, `SELECT` or `QUICK` to close).
 - Every change is temporary on a channel (dot on Home). Long `SELECT` on a tile makes it permanent. In VFO, changes apply to the VFO directly.
-- Tile 4 depends on where you are. On a channel it is "To VFO": the channel's settings in effect now (temporary changes included) become the VFO's own and the VFO opens ("Copied to VFO"); the channel is unchanged, and a channel the VFO can't hold is refused with a toast. In the VFO, tile 4 is Mode (FM / DMR), kept like the VFO's other settings. A channel has no temporary mode change.
-- In the VFO, the tile that is Monitor on FM (5) and Privacy on DMR (6) is TX freq ("TXFreq" on a tile): the VFO's split, its TX frequency against RX ("Off", "+600k", "-5M"). Up / Down walk a line out from Off at once, Up +, Down -, through the band's usual offsets most common first and stopping at the ends (2 m 600 kHz, then 1 MHz; 1.25 m 1.6 MHz; 70 cm 5, 7.6, then 1.6 MHz, from the ARRL, IARU Region 1, RSGB and WIA band plans), skipping a TX outside RX's transmit band; a typed split goes to the first offset its way. While it edits, the hint row says what Up / Down and the digits do, and while digits are typed shows the whole TX frequency so far ("TX 147.02___"; the tile says "TX"). Any other split is typed: digits type a TX frequency, OK sets it (refused outside the transmit bands: "Can't transmit there"), BACK takes a digit back. Monitor stays on its key; privacy is for channels.
+- Tile 4 depends on where you are. On a channel it is "To VFO": the channel's settings in effect now (temporary changes included) become the VFO's own and the VFO opens ("Copied to VFO"); the channel is unchanged, and a channel the VFO can't hold is refused with a toast. In the VFO, tile 4 is Mode, kept like the VFO's other settings. A channel has no temporary mode change.
+- Tile 5 is TX freq in every mode ("TXFreq" on a tile). In the VFO it is the VFO's split, its TX frequency against RX ("Off", "+600k", "-5M"). Up / Down walk a line out from Off at once, Up +, Down -, through the band's usual offsets most common first and stopping at the ends (2 m 600 kHz, then 1 MHz; 1.25 m 1.6 MHz; 70 cm 5, 7.6, then 1.6 MHz, from the ARRL, IARU Region 1, RSGB and WIA band plans), skipping a TX outside RX's transmit band; a typed split goes to the first offset its way. While it edits, the hint row says what Up / Down and the digits do, and while digits are typed shows the whole TX frequency so far ("TX 147.02___"; the tile says "TX"). Any other split is typed: digits type a TX frequency, OK sets it (refused outside the transmit bands: "Can't transmit there"), BACK takes a digit back. On a channel the tile shows the channel's TX frequency or offset dimmed, and OK says "TX freq: set in the channel".
+- Tile 6 is the monitor: on FM the squelch latch (in the VFO too); on DMR, NXDN, conventional P25 and M17 digital monitor, a latch that hears every color code, RAN, NAC or CAN. YSF keeps its voice mode there; its monitor stays on the Monitor key. VOX is in Settings only.
 - Home shows a split VFO's TX frequency: on FM after PTT→; on DMR in the top row ("VFO  TX 147.120"), or as the offset among the chips on displays without that row. While transmitting, the large frequency is the TX frequency, in the TX color; the DMR call screen has a "TX 147.120 MHz" line under the target.
 - Each tile shows its current value. The voice prompt reads "Power, high" etc.
 - `BACK` or `QUICK` again closes and returns to where the user was.
 
-In NXDN tile 8 is the rate (4800 / 9600 bit/s): OK flips the NXDN radio default's rate, which is stored. A stored
-NXDN channel keeps its own rate: the tile is dimmed ([nxdn.md](../spec/nxdn.md) 6.2).
+Tile 3, the mode's code. NXDN Rate: OK flips 4800 / 9600 bit/s in the NXDN radio default, which is stored. P25 NAC:
+three hex digits, the NAC sent and received; digits 0-9 replace the digit under the cursor and move it on, Up / Down
+step that digit through 0-F, and closing the editor stores it in the P25 radio default. M17 CAN: 0-15, edited as the
+color code, stored in the M17 settings. YSF Rooms opens the Rooms page.
 
-In YSF tile 3 is Rooms, tile 6 the voice mode (DN / VW) and tile 8 the DG-ID. Tile 6's OK flips between DN and VW:
-stored in the VFO, for now on a channel until another channel is taken ([ysf.md](../spec/ysf.md) 5).
+Tile 8, who PTT calls. DMR Talk to, NXDN and P25 Talkgroup open the talk target picker (in NXDN and P25: Current,
+Default, Reply, Recent, "Type a number..." and "Select contact..."); a group up to 65519 (NXDN) or 65535 (P25), a
+unit up to 65519 (NXDN) or 16777214 (P25). M17 Target opens a list: "@ALL (broadcast)" and "Type a destination...". YSF
+DG-ID: Up / Down step 0-99, digits type two.
+
+A stored NXDN, P25 or M17 channel keeps its own settings: there the Rate, NAC, CAN, Talkgroup and Target tiles show the
+channel's value dimmed, and OK says to set it in the channel. They are live in the VFO in that mode and on a channel
+with no record of its own for that mode ([nxdn.md](../spec/nxdn.md) 6.2, [p25.md](../spec/p25.md) 7,
+[m17.md](../spec/m17.md) 6).
+
+YSF tile 6's OK flips between DN and VW: stored in the VFO, for now on a channel until another channel is taken
+([ysf.md](../spec/ysf.md) 5).
 
 DMR channel with no codec installed (any DMR tile, and the VFO's Mode tile switching to DMR): the DMR tiles show "DMR needs the codec (see docs)" instead of failing silently.
 

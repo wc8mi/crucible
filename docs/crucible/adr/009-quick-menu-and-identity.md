@@ -222,4 +222,4 @@ A destination that does not encode is refused at entry.
 | Part | State |
 |---|---|
 | 1, 2 (without the P25 ID row) | Built on `feat/callsign-myradio` (2058fce5); on the owner's DM32; NXDN ID text being fixed |
-| 2 (P25 ID row), 3 to 7 | Not started |
+| 2 (P25 ID row), 3 to 7 | Built on `feat/callsign-myradio`; host tested (uiFlowTest, radioCoreTest, m17CodeplugTest, site tests); radio checks pending |

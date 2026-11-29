@@ -155,17 +155,22 @@ typedef struct {
 #endif
 } ui_state_t;
 
-// Quick settings tiles. The position of each depends on the mode (information-architecture.md 5): ui_quick_kind()
+// Quick settings tiles. The position of each depends on the mode (information-architecture.md 5; Crucible's table:
+// docs/crucible/adr/009-quick-menu-and-identity.md 3): ui_quick_kind(). QT_VOX and QT_PRIVACY are in no table now;
+// they keep their numbers and names so upstream's changes keep applying
 enum {
 	QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,
 	QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_PRIVACY, QT_TALK_TO,
 	QT_TO_VFO,		// on a channel, in place of QT_MODE: copy the channel to the VFO
-	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
-	QT_YSF_ROOMS,		// YSF, in place of FM's Tone: the Rooms page
-	QT_DGID,		// YSF, in place of FM's Width: the DG-ID, both ways
-	QT_NXDN_RATE,		// NXDN, in place of FM's Width: the radio default's rate, 4800 or 9600 bit/s
-	QT_YSF_VOICE,		// YSF, in place of FM's VOX: what PTT sends, DN or VW
-
+	QT_SPLIT,		// tile 5: the TX frequency or offset; set in the VFO, shown dimmed on a channel
+	QT_YSF_ROOMS,		// YSF tile 3: the Rooms page
+	QT_DGID,		// YSF tile 8: the DG-ID, both ways
+	QT_NXDN_RATE,		// NXDN tile 3: the radio default's rate, 4800 or 9600 bit/s
+	QT_YSF_VOICE,		// YSF tile 6: what PTT sends, DN or VW
+	QT_P25_NAC,		// P25 tile 3: the radio default's NAC, sent and received
+	QT_M17_CAN,		// M17 tile 3: the radio default's CAN
+	QT_TALKGROUP,		// NXDN and P25 tile 8: the talk target picker on the radio default
+	QT_M17_TARGET,		// M17 tile 8: the radio default's destination
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);

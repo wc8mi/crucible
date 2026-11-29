@@ -69,6 +69,9 @@ typedef enum {
 #if CONFIG_TX_POWER_MENU
 	SCR_POWER,			// all power levels: arg 0 temporary, 1 radio default
 #endif
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+	SCR_M17_TARGET,			// quick tile 8 on M17: the radio default's destination (ADR 009 3.8)
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
