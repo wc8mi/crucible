@@ -545,8 +545,10 @@ export function importTable(m, text, table = detect(text)) {
 				col.set(work, row[index] ?? "", m, (e) => problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params }));
 			} catch (e) {
 				if (!(e instanceof Bad)) throw e;
-				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it
-				const lost = fresh && spec.required.includes(col.key);
+				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it. So
+				// would a new channel whose Mode can't be used (an unknown word, a trunked kind without its system): it
+				// would be saved as FM
+				const lost = fresh && (spec.required.includes(col.key) || (table === "channels" && col.key === "mode"));
 				problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost });
 				skip ||= lost;
 			}
