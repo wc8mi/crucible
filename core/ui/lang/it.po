@@ -1353,6 +1353,11 @@ msgid "YSF call"
 msgstr "Chiamata YSF"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_M17_CALL"
+msgid "M17 call"
+msgstr "Chiamata M17"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "Segnale AM"

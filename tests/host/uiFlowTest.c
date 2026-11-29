@@ -785,6 +785,19 @@ static const flow_t flows[] = {
 	{ "11 dual watch modes: NXDN call", "nxdn chkind:3,nxdn up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=NXDN_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
+	// YSF and M17 name the caller by callsign: the pane shows it, the mode's word only until it is heard
+#if CONFIG_YSF
+	{ "11 dual watch modes: YSF caller", "ysf chkind:3,ysf up down quick 7 tune:a", "ysfrx:N1ABC,12",
+	  "dual=1 shows=N1ABC hides=YSF_call", 0, false },
+	{ "11 dual watch modes: YSF call", "ysf chkind:3,ysf up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=YSF_call hides=FM_signal hides=P25_call", 0, false },
+#endif
+#if CONFIG_M17
+	{ "11 dual watch modes: M17 caller", "m17 chkind:3,m17 up down quick 7 tune:a", "m17rx:N1ABC,@ALL,0",
+	  "dual=1 shows=N1ABC hides=M17_call hides=P25_call", 0, false },
+	{ "11 dual watch modes: M17 call", "m17 chkind:3,m17 up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=M17_call hides=FM_signal hides=P25_call", 0, false },
+#endif
 #if CONFIG_P25_PARROT
 	{ "S P25 calibration opens", "", "ok 7 up ok up ok",
 	  "screen=p25parrot shows=P25_calibration shows=Record_speech shows=Ready:_no_RF shows=Decode_goal_dBFS", 6, false },

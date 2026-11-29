@@ -1355,6 +1355,11 @@ msgid "YSF call"
 msgstr "YSF 通话"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_M17_CALL"
+msgid "M17 call"
+msgstr "M17 通话"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "AM 信号"
