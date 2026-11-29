@@ -5186,23 +5186,31 @@ static const ui_scr_def_t info_screen = {
 	.select = info_select, .title = info_title, .body = info_body,
 };
 
-// ======================= My radio: DMR ID and names (Settings > My radio) =======================
-// The radio's own DMR ID (CONFIG_DMR) and the codeplug's name fields: the radio name and the two boot screen lines,
-// all saved in the codeplug (a CPS read shows them). On the ID row digits type a new one, OK writes it. Typed as the
-// channel editor's Own ID (ui.md 2.1): a digit past CODEPLUG_DMR_ID_MAX is refused, BACK takes the last digit back and
-// with none typed leaves the ID unchanged. OK on a name row opens the text entry; keeping it writes the name
+// ======================= My radio: IDs and names (Settings > My radio) =======================
+// The radio's own DMR ID (CONFIG_DMR), its NXDN unit ID (CONFIG_NXDN), the YSF and M17 callsigns and the codeplug's
+// name fields: the radio name and the two boot screen lines, all saved in the codeplug (a CPS read shows them). The
+// rows are Settings > My radio's own (s_my_radio, SA_MY_ROW + the row), so Find reaches each. On an ID row digits type
+// a new one, OK writes it. Typed as the channel editor's Own ID (ui.md 2.1): a digit past the ID's top is refused,
+// BACK takes the last digit back and with none typed leaves the ID unchanged. The NXDN ID takes 0: no ID of its own,
+// the DMR ID's ("Same as DMR ID"). OK on a name row opens the text entry; keeping it writes the name
 
 enum {
 #if CONFIG_DMR
 	MY_ID,
 #endif
-	MY_NAME, MY_BOOT1, MY_BOOT2,
+#if CONFIG_NXDN
+	MY_NXDN_ID,		// the radio-wide NXDN unit ID (nxdn-codeplug.md 1)
+#endif
 #if CONFIG_YSF
-	MY_YSF_CALL, MY_RID,	// read only: what YSF sends about this radio (docs/spec/ysf.md 6)
+	MY_YSF_CALL,
 #endif
 #if CONFIG_M17
 	MY_M17_CALL,		// what M17 sends as (m17-codeplug.md 3)
 #endif
+#if CONFIG_YSF
+	MY_RID,			// read only: what YSF sends about this radio (docs/spec/ysf.md 6)
+#endif
+	MY_NAME, MY_BOOT1, MY_BOOT2,
 	MY_COUNT };
 static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO, [MY_BOOT1] = UI_NAME_BOOT1, [MY_BOOT2] = UI_NAME_BOOT2,
 #if CONFIG_YSF
@@ -5220,10 +5228,13 @@ static uint32_t my_text_serial;
 static uint32_t dmr_id_value;
 static uint8_t dmr_id_len;		// digits typed
 static bool dmr_id_editing;
+static uint8_t dmr_id_row;		// the ID row being typed: MY_ID or MY_NXDN_ID
 static uint32_t dmr_id_saved, dmr_id_serial;	// the ID just saved, shown until the codeplug's serial moves on
+#if CONFIG_NXDN
+static int32_t nxdn_id_saved = -1;	// the NXDN ID just saved (0: the DMR ID's), -1 none
+static uint32_t nxdn_id_serial;
 #endif
-
-static uint16_t dmr_id_count(void) { return MY_COUNT; }
+#endif
 #if DATA_IDS
 static void ds_forget(void);	// Data services, below
 #endif
@@ -5237,6 +5248,9 @@ void ui_menus_save_failed(void)
 #if CONFIG_DMR
 	dmr_id_saved = 0;
 #endif
+#if CONFIG_NXDN
+	nxdn_id_saved = -1;
+#endif
 #if DATA_IDS
 	ds_forget();
 #endif
@@ -5249,9 +5263,10 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 #if CONFIG_DMR
 	if (i == MY_ID) {
 		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DMR_ID, "DMR ID"));
-		uint32_t v = dmr_id_editing ? dmr_id_value : dmr_id_saved != 0 && codeplug_serial() == dmr_id_serial ?
+		bool editing = dmr_id_editing && dmr_id_row == MY_ID;
+		uint32_t v = editing ? dmr_id_value : dmr_id_saved != 0 && codeplug_serial() == dmr_id_serial ?
 			     dmr_id_saved : (uint32_t)ui_svc_setting_get(UI_SET_DMR_ID);
-		if (dmr_id_editing) {
+		if (editing) {
 			if (dmr_id_len > 0)
 				sb_u32(&b, v, 1);
 			sb_chr(&b, '_');		// what is typed so far, as the channel editor: "3101_"
@@ -5261,6 +5276,25 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 		} else {
 			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));	// DMR transmit is refused until there is one
 		}
+		return;
+	}
+#endif
+#if CONFIG_NXDN
+	if (i == MY_NXDN_ID) {
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_NXDN_ID, "NXDN ID"));
+		if (dmr_id_editing && dmr_id_row == MY_NXDN_ID) {
+			if (dmr_id_len > 0)
+				sb_u32(&b, dmr_id_value, 1);
+			sb_chr(&b, '_');
+			it->flags |= UI_ITEM_EDIT;
+			return;
+		}
+		uint32_t v = nxdn_id_saved >= 0 && codeplug_serial() == nxdn_id_serial ? (uint32_t)nxdn_id_saved :
+			     ui_svc_nxdn_unit_id();
+		if (v != 0)
+			sb_u32(&b, v, 1);
+		else
+			sb_str(&b, TR(MYID_VALUE_SAME_AS_DMR_ID, "Same as DMR ID"));	// none of its own, or out of range
 		return;
 	}
 #endif
@@ -5315,19 +5349,6 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	sb_str(&b, name[0] != 0 ? name : TR(VALUE_NONE, "None"));
 }
 
-// My Radio's and Data Services' text above the rows, one buffer (the two screens never show together)
-static char id_body[48];
-
-static const char *dmr_id_body(void)
-{
-	sbuf_t b;
-	sb_init(&b, id_body, sizeof id_body);
-	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
-	sb_chr(&b, '\n');
-	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);		// as the info page it replaces
-	return id_body;
-}
 
 #if CONFIG_CHANNEL_EDIT
 static void my_text_kept(void)
@@ -5370,9 +5391,20 @@ static void my_text_kept(void)
 #endif
 
 #if CONFIG_DMR
-static void dmr_id_begin(void)
+// A row digits type: the DMR ID, the NXDN ID
+static bool my_id_row(uint16_t i)
+{
+#if CONFIG_NXDN
+	if (i == MY_NXDN_ID)
+		return true;
+#endif
+	return i == MY_ID;
+}
+
+static void dmr_id_begin(uint8_t row)
 {
 	dmr_id_editing = true;
+	dmr_id_row = row;
 	dmr_id_len = 0;
 	dmr_id_value = 0;
 }
@@ -5383,6 +5415,21 @@ static void dmr_id_save(void)
 		dmr_id_editing = false;	// nothing typed: as it was
 		return;
 	}
+#if CONFIG_NXDN
+	if (dmr_id_row == MY_NXDN_ID) {
+		dmr_id_editing = false;
+		uint32_t serial = codeplug_serial();
+		if (!ui_svc_set_nxdn_unit_id((uint16_t)dmr_id_value)) {
+			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			return;
+		}
+		nxdn_id_saved = (int32_t)dmr_id_value;
+		nxdn_id_serial = serial;
+		ui_toast(dmr_id_value != 0 ? TR(MYID_TOAST_NXDN_SAVED, "NXDN ID saved") :
+			TR(MYID_VALUE_SAME_AS_DMR_ID, "Same as DMR ID"));
+		return;
+	}
+#endif
 	if (dmr_id_value == 0) {
 		// 0 would leave the codeplug without one
 		ui_toast(TR(MYID_TOAST_IDS_START_AT_1, "IDs start at 1"));
@@ -5404,11 +5451,11 @@ static void dmr_id_select(uint16_t i, bool hold)
 {
 	(void)hold;
 #if CONFIG_DMR
-	if (i == MY_ID) {
-		if (dmr_id_editing)
+	if (my_id_row(i)) {
+		if (dmr_id_editing && dmr_id_row == i)
 			dmr_id_save();
 		else
-			dmr_id_begin();
+			dmr_id_begin((uint8_t)i);
 		return;
 	}
 #endif
@@ -5438,14 +5485,22 @@ static void dmr_id_select(uint16_t i, bool hold)
 #endif
 }
 
-static bool dmr_id_key(const input_event_t *ev)
+// A key on Settings > My radio, row the focused one's (MY_COUNT: a row of another group): digits type an ID row
+static bool dmr_id_key(const input_event_t *ev, uint16_t row)
 {
 #if CONFIG_DMR
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
-	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && ui_frame()->focus == MY_ID) {
-		if (!dmr_id_editing)
-			dmr_id_begin();
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && my_id_row(row)) {
+		if (!dmr_id_editing || dmr_id_row != row)
+			dmr_id_begin((uint8_t)row);
 		uint32_t v = dmr_id_value * 10u + (uint32_t)(ev->action - ACT_DIGIT_0);
+#if CONFIG_NXDN
+		if (row == MY_NXDN_ID && v > RADIO_NXDN_UNIT_MAX) {
+			// the IDs above are special (TS 1-B)
+			ui_toast(TR(CHAN_TOAST_NXDN_ID_MAX, "NXDN IDs go up to 65519"));
+			return true;
+		}
+#endif
 		if (v > CODEPLUG_DMR_ID_MAX) {
 			// the IDs above are the network's
 			ui_toast(TR(TOAST_ID_MAX_PRIVATE, "IDs go up to 16776415"));
@@ -5473,6 +5528,7 @@ static bool dmr_id_key(const input_event_t *ev)
 		dmr_id_editing = false;
 #else
 	(void)ev;
+	(void)row;
 #endif
 	return false;
 }
@@ -5483,18 +5539,10 @@ static void dmr_id_enter(void)
 	dmr_id_editing = false;
 	dmr_id_saved = 0;
 #endif
-}
-
-static const ui_scr_def_t dmr_id_screen = {
-	.name = "dmr-id", .flags = SF_LIST | SF_FIELD, .prefix = TRN(SET_TITLE_MY_RADIO, "My Radio"),
-#if CONFIG_DMR
-	.hint = TRN(HINT_TYPE_OK_EDIT_SAVE_BACK, "0-9 type  OK edit/save  Back"),
-#else
-	.hint = TRN(HINT_OK_EDIT_BACK, "OK edit  Back"),
+#if CONFIG_NXDN
+	nxdn_id_saved = -1;
 #endif
-	.count = dmr_id_count, .item = dmr_id_item, .select = dmr_id_select, .key = dmr_id_key, .enter = dmr_id_enter,
-	.body = dmr_id_body,
-};
+}
 
 #if DATA_IDS
 // ======================= Data services (Settings > Connections) =======================
@@ -5560,6 +5608,9 @@ static void ds_item(uint16_t i, ui_item_t *it)
 	else
 		sb_str(&b, TR(VALUE_OFF, "Off"));
 }
+
+// Data Services' text above the rows
+static char id_body[48];
 
 static const char *ds_body(void)
 {
@@ -7237,9 +7288,10 @@ bool ui_menus_home_leave(ui_scr_t scr, bool text_open)
 #if CONFIG_UI_SETTINGS
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
-enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
+enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
-	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST };	// signaling tone steps, by sig_event_t
+	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST,
+	SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7817,8 +7869,26 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(8),
 #endif
 };
+// The radio's IDs and names (My radio, above): each row is SA_MY_ROW + its MY_* row, in that order
 static const set_item_t s_my_radio[] = {
-	ACTION(TRN(SET_ROW_DMR_ID_AND_NAME, "DMR ID and name"), "callsign", SA_MY_RADIO),
+#if CONFIG_DMR
+	ACTION(TRN(MYID_LABEL_DMR_ID, "DMR ID"), "radio id own number", SA_MY_ROW + MY_ID),
+#endif
+#if CONFIG_NXDN
+	ACTION(TRN(MYID_LABEL_NXDN_ID, "NXDN ID"), "unit id radio own number", SA_MY_ROW + MY_NXDN_ID),
+#endif
+#if CONFIG_YSF
+	ACTION(TRN(MYID_LABEL_YSF_CALLSIGN, "YSF callsign"), "fusion C4FM call sign", SA_MY_ROW + MY_YSF_CALL),
+#endif
+#if CONFIG_M17
+	ACTION(TRN(MYID_LABEL_M17_CALLSIGN, "M17 callsign"), "call sign", SA_MY_ROW + MY_M17_CALL),
+#endif
+#if CONFIG_YSF
+	ACTION(TRN(MYID_LABEL_YSF_RID, "YSF RID"), "fusion radio id", SA_MY_ROW + MY_RID),
+#endif
+	ACTION(TRN(MYID_LABEL_RADIO_NAME, "Radio name"), "callsign alias", SA_MY_ROW + MY_NAME),
+	ACTION(TRN(MYID_LABEL_BOOT_1, "Boot 1"), "boot screen text startup line", SA_MY_ROW + MY_BOOT1),
+	ACTION(TRN(MYID_LABEL_BOOT_2, "Boot 2"), "boot screen text startup line", SA_MY_ROW + MY_BOOT2),
 	// Also in Advanced, where users didn't look for it
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
 };
@@ -8612,6 +8682,8 @@ static void group_item(uint16_t i, ui_item_t *it)
 	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
 		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
 #endif
+	else if (s->id >= SA_MY_ROW && s->id < SA_MY_ROW + MY_COUNT)
+		dmr_id_item((uint16_t)(s->id - SA_MY_ROW), it);
 	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
 		strcpy(it->value, "-");
 	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_agc_on())
@@ -8744,7 +8816,7 @@ static void group_select(uint16_t i, bool hold)
 			break;
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
-		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+		case SA_MY_ROW ... SA_MY_ROW + MY_COUNT - 1: dmr_id_select((uint16_t)(s->id - SA_MY_ROW), hold); break;
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 #if CONFIG_DMR_AES
 		case SA_AES_RECOVERY: ui_push(SCR_AES_RECOVERY, 0); break;
@@ -8796,8 +8868,11 @@ static void group_select(uint16_t i, bool hold)
 
 static bool group_key(const input_event_t *ev)
 {
-	if (!set_editing)
-		return false;
+	if (!set_editing) {
+		const set_item_t *m = set_item_at(ui_frame()->focus);
+		bool my = m != NULL && m->type == ST_ACTION && m->id >= SA_MY_ROW && m->id < SA_MY_ROW + MY_COUNT;
+		return dmr_id_key(ev, my ? (uint16_t)(m->id - SA_MY_ROW) : (uint16_t)MY_COUNT);
+	}
 	const set_item_t *s = set_item_at(ui_frame()->focus);
 	if (s == NULL) {
 		set_editing = false;
@@ -8864,7 +8939,11 @@ static bool group_key(const input_event_t *ev)
 	return false;
 }
 
-static void group_enter(void) { set_editing = false; }
+static void group_enter(void)
+{
+	set_editing = false;
+	dmr_id_enter();
+}
 
 static const char *group_title(void)
 {
@@ -9440,7 +9519,6 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
 #endif
 	[SCR_VOLUME] = &volume_screen, [SCR_LANGUAGE] = &lang_screen,
-	[SCR_DMR_ID] = &dmr_id_screen,
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if CONFIG_YSF
 	[SCR_ROOMS] = &ui_rooms_screen, [SCR_ROOM_LIST] = &ui_room_list_screen,

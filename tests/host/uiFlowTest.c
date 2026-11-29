@@ -100,6 +100,24 @@ typedef struct {
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
+// Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
+#if CONFIG_NXDN
+#define MYR_NXDN	"down "
+#else
+#define MYR_NXDN	""
+#endif
+#if CONFIG_M17
+#define MYR_M17		"down "
+#else
+#define MYR_M17		""
+#endif
+#if CONFIG_YSF
+#define MYR_YSF		"down "
+#else
+#define MYR_YSF		""
+#endif
+#define MYR_IDS		MYR_NXDN MYR_YSF MYR_M17 MYR_YSF
+
 static const flow_t flows[] = {
 	{ "Context Select opens Home menu", "", "selectab", "screen=hub", 1, false },
 	{ "Context Select opens menu row", "selectab", "selectab", "screen=contacts", 1, false },
@@ -365,6 +383,15 @@ static const flow_t flows[] = {
 #endif
 	{ "YSF channel shows its mode", "dlmode:ysf", "", "mode=ysf screen=home shows=YSF shows=DG-ID_00 hides=K7Q2Z hides=No_tone hides=SQ5", 0, false },
 	{ "YSF home: a call", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
+#if CONFIG_CALLER_DETAILS
+	// A YSF or M17 call played takes Home as P25's does (ui.md 2.1): the callsign large, then the DG-ID and voice mode,
+	// or the CAN and destination
+	{ "YSF call screen", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
+	{ "YSF call screen: not for room data", "dlmode:ysf", "ysfrx:N0RPT,0,d", "screen=home shows=N0RPT hides=DG-ID_00_DN", 0,
+	  false },
+	{ "M17 call screen", "dlmode:m17", "m17rx:N1ABC,@ALL,5", "screen=home shows=N1ABC shows=CAN_5", 0, false },
+	{ "M17 call screen: not when not played", "dlmode:m17", "m17rx:N1ABC,@ALL,7,1", "screen=home hides=CAN_7", 0, false },
+#endif
 	{ "YSF home: another DG-ID", "dlmode:ysf", "ysfrx:N1ABC,12,o", "screen=home shows=Other_DG-ID:_not_played hides=N1ABC", 0, false },
 	{ "YSF home: not DN voice", "dlmode:ysf", "ysfrx:N1ABC,0,v", "screen=home shows=Not_DN_voice:_not_played", 0, false },
 	// The channel editor: Mode steps on from NXDN to YSF (DG-ID 00), then FM; a YSF channel has a DG-ID row and no
@@ -1402,39 +1429,56 @@ static const flow_t flows[] = {
 	  "ok 4 5 ok", "set103=0 toast=Not_changed screen=sig-chain", 4, false },
 	{ "S signaling tones: Up and Down step the value", "ok 7 up up ok down down down down down down ok down down down down",
 	  "ok 5 0 0 up up ok 6 0 down ok", "set104=520 set134=50", 12, false },
-	// The own DMR ID (Settings > My radio, set76, the codeplug's): digits type it, OK saves, BACK takes the last digit
-	// back and with none typed leaves it; 0 is refused
-	{ "S DMR ID opens", "", "ok 7 0 ok", "screen=dmr-id shows=DMR_ID", 4, false },
+	// Settings > My radio lists the radio's IDs and names itself (no level between): DMR ID, NXDN ID, YSF callsign,
+	// M17 callsign, YSF RID, Radio name, Boot 1, Boot 2, About. MYR_* are the Downs past the rows a build has
+	// The own DMR ID (set76, the codeplug's): digits type it, OK saves, BACK takes the last digit back and with none
+	// typed leaves it; 0 is refused
+	{ "S My radio lists the DMR ID", "", "ok 7 0", "screen=group focus=DMR_ID shows=DMR_ID", 3, false },
+#if CONFIG_NXDN
+	// The radio-wide NXDN unit ID (nxdn-codeplug.md 1): the DMR ID's until one is typed; 1 to 65519; 0 is the DMR
+	// ID's again
+	{ "S My radio shows the NXDN ID", "ok 7 0", "down", "screen=group focus=NXDN_ID shows=Same_as_DMR_ID", 1, false },
+	{ "S NXDN ID typed and saved", "ok 7 0 down", "4 3 2 1 ok", "toast=NXDN_ID_saved writes=1 shows=4321", 5, true },
+	{ "S NXDN ID: past 65519 is refused", "ok 7 0 down", "6 5 5 2 0", "toast=NXDN_IDs_go_up shows=6552 hides=65520", 5, false },
+	{ "S NXDN ID: 0 is the DMR ID's", "ok 7 0 down 4 3 ok", "0 ok", "toast=Same_as_DMR_ID writes=2 shows=Same_as_DMR_ID", 2,
+	  true },
+	{ "S NXDN ID: BACK with none typed leaves it", "ok 7 0 down", "3 back back", "screen=group shows=Same_as_DMR_ID", 3,
+	  false },
+#endif
 #if CONFIG_YSF
 	// The YSF callsign: the radio name's until one is typed; the radio ID: shown, never edited (the chip's,
 	// docs/spec/ysf.md 6), and on About
-	{ "S My radio shows the YSF callsign", "ok 7 0 ok", "down down down down", "screen=dmr-id focus=YSF_callsign shows=N0CALL", 4, false },
-	{ "S YSF callsign opens text entry", "ok 7 0 ok down down down down", "ok", "screen=text", 1, false },
-	{ "S YSF callsign typed and saved", "ok 7 0 ok down down down down ok", "2 ok",
-	  "screen=dmr-id toast=Saved writes=1 focus=YSF_callsign hides=N0CALL", 2, true },
-	{ "S My radio shows the YSF radio ID", "ok 7 0 ok", "down down down down down", "screen=dmr-id focus=YSF_RID shows=K7Q2Z", 5, false },
-	{ "S About shows the YSF radio ID", "ok 7 0 down ok", "down", "screen=about shows=K7Q2Z", 1, false },
-	{ "S the radio ID is not editable", "ok 7 0 ok down down down down down", "ok", "screen=dmr-id toast=Read_only", 1, false },
+	{ "S My radio shows the YSF callsign", "ok 7 0", MYR_NXDN "down", "screen=group focus=YSF_callsign shows=N0CALL",
+	  1 + CONFIG_NXDN, false },
+	{ "S YSF callsign opens text entry", "ok 7 0 " MYR_NXDN "down", "ok", "screen=text", 1, false },
+	{ "S YSF callsign typed and saved", "ok 7 0 " MYR_NXDN "down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 focus=YSF_callsign hides=N0CALL", 2, true },
+	{ "S My radio shows the YSF radio ID", "ok 7 0 " MYR_NXDN "down " MYR_M17, "down", "screen=group focus=YSF_RID shows=K7Q2Z",
+	  1, false },
+	{ "S About shows the YSF radio ID", "ok 7 0 " MYR_IDS "down down down down ok", "down", "screen=about shows=K7Q2Z", 1,
+	  false },
+	{ "S the radio ID is not editable", "ok 7 0 " MYR_NXDN "down " MYR_M17 "down", "ok", "screen=group toast=Read_only", 1,
+	  false },
 #endif
 #if CONFIG_M17 && CONFIG_YSF
 	// The M17 callsign: the YSF callsign's (here the radio name's) until one is typed (m17-codeplug.md 3)
-	{ "S My radio shows the M17 callsign", "ok 7 0 ok", "down down down down down down",
-	  "screen=dmr-id focus=M17_callsign shows=N0CALL", 6, false },
-	{ "S M17 callsign typed and saved", "ok 7 0 ok down down down down down down ok", "2 ok",
-	  "screen=dmr-id toast=Saved writes=1 focus=M17_callsign", 2, true },
+	{ "S My radio shows the M17 callsign", "ok 7 0 " MYR_NXDN "down", "down",
+	  "screen=group focus=M17_callsign shows=N0CALL", 1, false },
+	{ "S M17 callsign typed and saved", "ok 7 0 " MYR_NXDN "down down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 focus=M17_callsign", 2, true },
 #endif
-	{ "S About from My radio", "", "ok 7 0 down ok", "screen=about shows=Build:", 5, false },
-	{ "S DMR ID typed and saved", "ok 7 0 ok", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
-	{ "S DMR ID: BACK takes a digit back", "ok 7 0 ok", "3 1 back ok", "set76=3 toast=DMR_ID_saved", 4, false },
-	{ "S DMR ID: BACK with none typed leaves it", "ok 7 0 ok 9 9 9 9 9 9 9 ok", "3 1 back back back",
-	  "set76=9999999 screen=dmr-id shows=9999999", 5, false },
-	{ "S DMR ID: OK with none typed leaves it", "ok 7 0 ok 9 9 9 9 9 9 9 ok", "ok ok", "set76=9999999 shows=9999999", 2,
+	{ "S About from My radio", "ok 7 0 " MYR_IDS "down down down", "down ok", "screen=about shows=Build:", 2, false },
+	{ "S DMR ID typed and saved", "ok 7 0", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
+	{ "S DMR ID: BACK takes a digit back", "ok 7 0", "3 1 back ok", "set76=3 toast=DMR_ID_saved", 4, false },
+	{ "S DMR ID: BACK with none typed leaves it", "ok 7 0 9 9 9 9 9 9 9 ok", "3 1 back back back",
+	  "set76=9999999 screen=group shows=9999999", 5, false },
+	{ "S DMR ID: OK with none typed leaves it", "ok 7 0 9 9 9 9 9 9 9 ok", "ok ok", "set76=9999999 shows=9999999", 2,
 	  false },
-	{ "S DMR ID: the last own ID", "ok 7 0 ok", "1 6 7 7 6 4 1 5 ok", "set76=16776415 toast=DMR_ID_saved", 9, false },
+	{ "S DMR ID: the last own ID", "ok 7 0", "1 6 7 7 6 4 1 5 ok", "set76=16776415 toast=DMR_ID_saved", 9, false },
 	// Above 16776415 are the network's IDs: the digit that would go past it is refused, as the channel editor's Own ID
-	{ "S DMR ID: past the last is refused", "ok 7 0 ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
-	{ "S DMR ID: the refused digit isn't kept", "ok 7 0 ok", "1 6 7 7 6 4 1 6 ok", "set76=1677641", 9, false },
-	{ "S DMR ID 0 is refused", "ok 7 0 ok 3 1 ok", "0 ok", "set76=31 toast=IDs_start screen=dmr-id", 2, false },
+	{ "S DMR ID: past the last is refused", "ok 7 0", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
+	{ "S DMR ID: the refused digit isn't kept", "ok 7 0", "1 6 7 7 6 4 1 6 ok", "set76=1677641", 9, false },
+	{ "S DMR ID 0 is refused", "ok 7 0 3 1 ok", "0 ok", "set76=31 toast=IDs_start screen=group", 2, false },
 	// Data services (Settings > Connections, the last row; set86 ARS server, set87 IP gateway, the codeplug's settings
 	// area): typed as the DMR ID, 0 turns the service off
 	{ "S data services opens", "", "ok 7 6 up ok", "screen=data-services shows=ARS_server shows=IP_gateway shows=Off", 5,
@@ -1448,12 +1492,13 @@ static const flow_t flows[] = {
 	  3, false },
 	{ "S ARS server: past the last ID is refused", "ok 7 6 up ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
 	// My radio's names (the codeplug's radio name and boot lines): OK types the row's text, OK saves it
-	{ "S radio name opens text entry", "ok 7 0 ok", "down ok", "screen=text", 2, false },
-	{ "S radio name typed and saved", "ok 7 0 ok down ok", "2 ok", "screen=dmr-id toast=Saved writes=1 shows=Q0TESTA", 2, true },
-	{ "S boot line 2 typed and saved", "ok 7 0 ok down down down ok", "2 ok", "screen=dmr-id toast=Saved writes=1 shows=Jamie_ThompsonA", 2,
+	{ "S radio name opens text entry", "ok 7 0 " MYR_IDS, "down ok", "screen=text", 2, false },
+	{ "S radio name typed and saved", "ok 7 0 " MYR_IDS "down ok", "2 ok", "screen=group toast=Saved writes=1 shows=Q0TESTA", 2,
 	  true },
-	{ "S digits on a name row type no ID", "ok 7 0 ok down", "3 1",
-	  "screen=dmr-id focus=Radio_name toast=No_item_with_that_number", 2, false },
+	{ "S boot line 2 typed and saved", "ok 7 0 " MYR_IDS "down down down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 shows=Jamie_ThompsonA", 2, true },
+	{ "S digits on a name row type no ID", "ok 7 0 " MYR_IDS "down", "3 1",
+	  "screen=group focus=Radio_name toast=No_item_with_that_number", 2, false },
 	// Vibrate (Settings > Sound, radio-features.md 4.1): ui_vibe_t 0 message, 1 call, 2 emergency
 	{ "S vibrate on a message", "", "msg:9991234,Hi", "vibes=1 vibe=0", 0, false },
 	{ "S vibrate on a call alert", "", "alert:91", "vibes=1 vibe=1", 0, false },
@@ -2628,6 +2673,64 @@ static void signal_display_checks(void)
 }
 #endif
 
+// A YSF or M17 call played: the callsign in the large font where the screen has room for three rows (as P25's
+// caller); a short one always fits
+static void air_call_size_checks(void)
+{
+#if CONFIG_CALLER_DETAILS && (CONFIG_YSF || CONFIG_M17)
+	static const char *const scripts[] = {
+#if CONFIG_YSF
+		"dlmode:ysf ysfrx:N1ABC,12",
+#endif
+#if CONFIG_M17
+		"dlmode:m17 m17rx:N1ABC,@ALL,0",
+#endif
+	};
+	char err[200], buf[64];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (size_t i = 0; i < sizeof scripts / sizeof scripts[0]; i++) {
+			int x, y, w, h;
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			snprintf(buf, sizeof buf, "%s", scripts[i]);
+			if (!sim_run(buf, err, sizeof err) || gfx_height() <= 64)
+				continue;
+			ui_draw_home(sim_view(), &ui_st);
+			if (!sim_text_bounds("N1ABC", &x, &y, &w, &h) || h < ui_layout.large->h) {
+				printf("FAIL air call callsign size [%s] %s\n", sim_geoms[g].name, scripts[i]); fails++;
+			}
+		}
+#endif
+}
+
+// Settings > My radio: each row is a Settings row of its own, so Find lists it and opens My radio on it (ui_find.c)
+static void my_radio_search_checks(void)
+{
+	static const char *const rows[] = { "DMR ID", "NXDN ID", "YSF callsign", "M17 callsign", "Radio name", "About" };
+	char err[200];
+	for (size_t r = 0; r < sizeof rows / sizeof rows[0]; r++) {
+		bool found = false;
+		for (uint8_t g = 0; g < ui_set_group_count() && !found; g++)
+			for (uint8_t i = 0; i < ui_set_item_count(g) && !found; i++) {
+				const char *syn;
+				if (strcmp(ui_set_item_name(g, i, true, &syn), rows[r]) != 0)
+					continue;
+				found = true;
+				sim_reset(&sim_geoms[0], SIM_MAP_K);
+				if (!sim_run("wait:200", err, sizeof err)) {
+					printf("FAIL My radio search %s: %s\n", rows[r], err); fails++;
+					continue;
+				}
+				ui_open_setting(g, i);
+				if (ui_frame()->scr != SCR_GROUP || ui_frame()->focus != i) {
+					printf("FAIL My radio search %s: not opened on its row\n", rows[r]); fails++;
+				}
+			}
+		if (!found && (r != 1 || CONFIG_NXDN) && (r != 2 || CONFIG_YSF) && (r != 3 || CONFIG_M17)) {
+			printf("FAIL My radio search: no Settings row %s\n", rows[r]); fails++;
+		}
+	}
+}
+
 static void call_screen_checks(void)
 {
 	static const struct { const char *name, *script, *expect; } cases[] = {
@@ -3343,6 +3446,8 @@ int main(void)
 	m17_level_checks();
 #endif
 	call_screen_checks();
+	my_radio_search_checks();
+	air_call_size_checks();
 #if CONFIG_SIGNAL_METER
 	signal_display_checks();
 #endif

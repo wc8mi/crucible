@@ -2048,6 +2048,19 @@ uint32_t ui_svc_features(void)
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
+#if CONFIG_NXDN
+// The radio-wide NXDN unit ID (0: the DMR ID's), saved at once as the codeplug's would be
+static uint16_t sim_nxdn_unit;
+uint16_t ui_svc_nxdn_unit_id(void) { return sim_nxdn_unit; }
+bool ui_svc_set_nxdn_unit_id(uint16_t id)
+{
+	if (id > RADIO_NXDN_UNIT_MAX)
+		return false;
+	sim_nxdn_unit = id;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
 static void sim_names_reset(void)
 {
 	strcpy(sim_names[UI_NAME_RADIO], "Q0TEST");
@@ -2057,6 +2070,9 @@ static void sim_names_reset(void)
 	sim_names[UI_NAME_M17_CALL][0] = '\0';
 #if CONFIG_M17
 	sim_m17_dest[0] = '\0';
+#endif
+#if CONFIG_NXDN
+	sim_nxdn_unit = 0;
 #endif
 }
 void ui_svc_name_get(uint8_t which, char out[17])

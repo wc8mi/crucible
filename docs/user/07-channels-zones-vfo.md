@@ -452,7 +452,8 @@ and room nodes hear it as they hear a commercial portable.
   word of the radio name when it reads as a callsign. Set it in **Settings > My radio > YSF callsign**. Without one,
   Home says "No callsign" and PTT is refused.
 - Home shows "YSF", the DG-ID PTT sends ("DG-ID 00") and the DG-ID heard ("RX DG-ID 00"). During a
-  call it shows the caller's callsign and the call's DG-ID, or why the call isn't played. Calls heard go into
+  call it shows the caller's callsign large, with the call's DG-ID and voice mode below it, or why the call isn't
+  played. Calls heard go into
   **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
   own callsign coming back from a hotspot is left out.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
@@ -527,6 +528,8 @@ channels, Codec 2). This version receives only: PTT on M17 is refused.
   A stored M17 channel keeps its own.
 - The callsign M17 will send is in **Settings > My radio > M17 callsign**: the codeplug's, else the YSF callsign,
   else the first word of the radio name when it reads as a callsign. Without one, Home says "No callsign".
+- During a call Home shows the caller's callsign large, with the CAN and destination below it ("CAN 5 > @ALL") and
+  the call's text, or why the call isn't played.
 - **M17 RX AGC** and **M17 TX level** are in **Settings > Talk & listen** with the other modes'
   ([Digital receive audio levels](17-settings.md#digital-receive-audio-levels)).
 

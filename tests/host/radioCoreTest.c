@@ -9959,6 +9959,13 @@ uint16_t nxdn_radio_unit_id(void)
 {
 	return own_dmr_id >= 1 && own_dmr_id <= RADIO_NXDN_UNIT_MAX ? (uint16_t)own_dmr_id : 1u;
 }
+// Settings > My radio's NXDN ID (ui_svc_storage.c): none stored, and its encoding as the codec's
+uint16_t nxdn_radio_unit_id_stored(void) { return 0; }
+void nxdn_unit_id_encode(uint16_t id, uint8_t out[NXDN_CP_RADIO_LEN])
+{
+	out[0] = (uint8_t)id;
+	out[1] = (uint8_t)(id >> 8);
+}
 bool nxdn_system_load(uint8_t system, uint16_t *own_id)
 {
 	*own_id = system == 2 ? 3333 : 0;

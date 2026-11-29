@@ -3228,6 +3228,16 @@ msgid "DMR ID"
 msgstr "ID DMR"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_NXDN_ID"
+msgid "NXDN ID"
+msgstr "ID NXDN"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_VALUE_SAME_AS_DMR_ID"
+msgid "Same as DMR ID"
+msgstr "Come ID DMR"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"
 msgid "YSF callsign"
 msgstr "Nominativo YSF"
@@ -3258,16 +3268,6 @@ msgid "Boot 2"
 msgstr "Avvio 2"
 
 #: core/ui/ui_menus.c
-msgctxt "BODY_SAVED_IN_CODEPLUG"
-msgid "Saved in the codeplug"
-msgstr "Salvato nel codeplug"
-
-#: core/ui/ui_menus.c
-msgctxt "BODY_RADIO"
-msgid "Radio: "
-msgstr "Radio: "
-
-#: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_YSF_CALL_CHARS"
 msgid "Letters, digits, - and / only"
 msgstr "Solo lettere, cifre, - e /"
@@ -3276,6 +3276,11 @@ msgstr "Solo lettere, cifre, - e /"
 msgctxt "TOAST_SAVED"
 msgid "Saved"
 msgstr "Salvato"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_NXDN_SAVED"
+msgid "NXDN ID saved"
+msgstr "ID NXDN salvato"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -3298,21 +3303,6 @@ msgid "Typing: not in this build"
 msgstr "Digitazione: non in questa build"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_TITLE_MY_RADIO"
-msgid "My Radio"
-msgstr "Mia radio"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
-msgid "0-9 type  OK edit/save  Back"
-msgstr "0-9 digita  OK salva  Indietro"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_OK_EDIT_BACK"
-msgid "OK edit  Back"
-msgstr "OK modifica  Indietro"
-
-#: core/ui/ui_menus.c
 msgctxt "DATA_LABEL_ARS_SERVER"
 msgid "ARS server"
 msgstr "Server ARS"
@@ -3321,6 +3311,11 @@ msgstr "Server ARS"
 msgctxt "DATA_LABEL_IP_GATEWAY"
 msgid "IP gateway"
 msgstr "Gateway IP"
+
+#: core/ui/ui_menus.c
+msgctxt "BODY_SAVED_IN_CODEPLUG"
+msgid "Saved in the codeplug"
+msgstr "Salvato nel codeplug"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_STATE_REGISTERING"
@@ -3351,6 +3346,11 @@ msgstr "ARS: "
 msgctxt "DATA_TITLE"
 msgid "Data Services"
 msgstr "Servizi dati"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
+msgid "0-9 type  OK edit/save  Back"
+msgstr "0-9 digita  OK salva  Indietro"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
@@ -3421,6 +3421,11 @@ msgstr "Build: "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "Data: "
+
+#: core/ui/ui_menus.c
+msgctxt "BODY_RADIO"
+msgid "Radio: "
+msgstr "Radio: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_YSF_RID"
@@ -4658,11 +4663,6 @@ msgid "Up/Down on Home"
 msgstr "Su/Giù in Home"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_DMR_ID_AND_NAME"
-msgid "DMR ID and name"
-msgstr "ID DMR e nome"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
 msgid "RX RAN"
 msgstr "RAN RX"
@@ -4775,6 +4775,11 @@ msgstr "Tasti"
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_MY_RADIO"
 msgid "My radio"
+msgstr "Mia radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_TITLE_MY_RADIO"
+msgid "My Radio"
 msgstr "Mia radio"
 
 #: core/ui/ui_menus.c

@@ -2064,6 +2064,38 @@ bool ui_svc_name_set(uint8_t which, const char *text)
 	return cp_post(name_job);
 }
 
+#if CONFIG_NXDN
+uint16_t ui_svc_nxdn_unit_id(void)
+{
+	return nxdn_radio_unit_id_stored();
+}
+
+static void nxdn_unit_job(void *ctx)
+{
+	(void)ctx;
+	uint8_t rec[NXDN_CP_RADIO_LEN];
+	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN);
+	bool ok = true;
+
+	if (job.id != 0u) {
+		nxdn_unit_id_encode((uint16_t)job.id, rec);
+		ok = codeplug_kv_set(key, rec, sizeof rec);
+	} else {
+		codeplug_kv_remove(key);	// the DMR ID's again
+	}
+	if (!ok)
+		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+}
+
+bool ui_svc_set_nxdn_unit_id(uint16_t id)
+{
+	if (id > NXDN_CP_UNIT_MAX || job_busy())
+		return false;
+	job.id = id;
+	return cp_post(nxdn_unit_job);
+}
+#endif
+
 #if CONFIG_KEY_ASSIGN
 // --- Side keys (core/input/keyassign.h): the codeplug's quick-key slots, a copy here (UI task only), the key map
 // built from them handed to the input task. A codeplug a CPS wrote is read again; a change made in Settings is

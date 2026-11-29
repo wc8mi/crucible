@@ -2627,6 +2627,11 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 	return false;
 }
 
+#if CONFIG_YSF
+// A YSF call's voice mode by its data type (YSF_DT_*; ysf.md 3.5), after the DG-ID
+static const char *const ysf_voice_mode[4] = { " V/D1", "", " DN", " VW" };
+#endif
+
 // Why the call isn't played, else who calls and where ("ID 1234 > TG 1", "ID 1234 > Private to 5678"; the ID is
 // missing until the call's link control is read)
 static void air_call_line(const air_call_t *c, const font_t *f, int y)
@@ -2686,7 +2691,6 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 	if (c->call != NULL) {
 		// YSF: "N0CALL > DG-ID 12 VW" with the voice mode (ysf.md 3.5: DN, VW, V/D1), or "N0RPT > Data" for a data
 		// transmission (room data); the mode goes first, the callsign is kept longest
-		static const char *const mode[4] = { " V/D1", "", " DN", " VW" };
 
 		for (int keep = 2; keep >= 0; keep--) {
 			sb_init(&b, buf, sizeof buf);
@@ -2698,7 +2702,7 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 				sb_str(&b, " " GLYPH_ARROW " DG-ID ");
 				sb_u32(&b, (uint32_t)c->dgid, 2);
 				if (keep == 2)
-					sb_str(&b, mode[c->dt & 3u]);
+					sb_str(&b, ysf_voice_mode[c->dt & 3u]);
 			}
 			if (gfx_text_width(f, buf) <= gfx_width())
 				break;
@@ -3067,25 +3071,101 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
 }
 
-#if CONFIG_CALLER_DETAILS && CONFIG_P25
-static void draw_p25_call(const radio_view_t *v, const ui_state_t *s)
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR && (CONFIG_P25 || CONFIG_YSF || CONFIG_M17)
+#define AIR_CALL_SCREEN	1
+// A P25, YSF or M17 call received and played takes Home below the status strip (not in large text or dual watch, whose
+// panes keep their line): the caller large, then the call's details, the receive levels and the meter. P25 names the
+// caller by ID (draw_caller_identity), YSF and M17 by callsign
+static bool air_call_screen(const radio_view_t *v, const ui_state_t *s, air_call_t *c)
+{
+	if (s->large_text || !air_call(v, c) || !c->played)
+		return false;
+#if CONFIG_M17
+	if (c->m17_src != NULL)
+		return true;
+#endif
+#if CONFIG_YSF
+	if (c->call != NULL)
+		return !c->data;	// room data keeps the levels screen or Home
+#endif
+	return v->ch.mode == RADIO_MODE_P25 && c->src != 0;
+}
+
+#if CONFIG_YSF || CONFIG_M17
+// A callsign as large as it fits ("?" until it is heard, as the call line); no numeric ID goes below it
+static int draw_callsign(const char *call, int y, int rows)
 {
 	const ui_layout_t *L = &ui_layout;
-	char buf[48];
+	const char *text = call[0] ? call : "?";
+	const font_t *f = rows >= 3 ? L->large : L->medium;
+	char fit[24];
+
+	if (f != L->medium && gfx_text_width(f, text) > gfx_width())
+		f = L->medium;
+	gfx_text_fit(f, text, gfx_width(), fit, sizeof fit);
+	gfx_text(f, 0, y, fit, ui_col.fg);
+	return y + f->h;
+}
+#endif
+
+static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_call_t *c)
+{
+	const ui_layout_t *L = &ui_layout;
+	int rows = gfx_height() > 64 ? 3 : 2;
+	char buf[48], dst[24];
 	sbuf_t b;
-	sb_init(&b, buf, sizeof buf);
-	sb_str(&b, v->p25.flags & RADIO_P25_UNIT ? TR(CALL_VALUE_PRIVATE_TO, "Private to ") : "TG ");
-	sb_u32(&b, v->p25.dst, 1);
+
+	// Where the call goes, the title; the details line below says it again with what else the call carries
+	sb_init(&b, dst, sizeof dst);
+#if CONFIG_M17
+	if (c->m17_src != NULL)
+		sb_str(&b, c->m17_dst);
+	else
+#endif
+#if CONFIG_YSF
+	if (c->call != NULL) {
+		sb_str(&b, "DG-ID ");
+		sb_u32(&b, (uint32_t)(c->dgid >= 0 ? c->dgid : 0), 2);
+	} else
+#endif
+	{
+		sb_str(&b, c->unit ? TR(CALL_VALUE_PRIVATE_TO, "Private to ") : "TG ");
+		sb_u32(&b, c->dst, 1);
+	}
 	gfx_clear(ui_col.bg);
-	int y = ui_draw_top(v, s, NULL, buf) + 1;
-	y = draw_caller_identity(RADIO_MODE_P25, v->p25.src, "", 0, y, gfx_height() > 64 ? 3 : 2, NULL, ui_col.fg);
+	int y = ui_draw_top(v, s, NULL, dst) + 1;
 	sb_init(&b, buf, sizeof buf);
-	sb_str(&b, "NAC ");
-	sb_hex(&b, v->p25.nac, 3);
-	if (v->p25.flags & RADIO_P25_ENC)
-		sb_str(&b, " ENC");
+#if CONFIG_M17
+	if (c->m17_src != NULL) {
+		y = draw_callsign(c->m17_src, y, rows);
+		sb_str(&b, "CAN ");	// "CAN 5 > @ALL"
+		sb_u32(&b, c->m17_can, 1);
+		sb_str(&b, " " GLYPH_ARROW " ");
+		sb_str(&b, c->m17_dst);
+	} else
+#endif
+#if CONFIG_YSF
+	if (c->call != NULL) {
+		y = draw_callsign(c->call, y, rows);
+		sb_str(&b, dst);	// "DG-ID 12 VW"
+		sb_str(&b, ysf_voice_mode[c->dt & 3u]);
+	} else
+#endif
+	{
+#if CONFIG_P25
+		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, rows, NULL, ui_col.fg);
+		sb_str(&b, "NAC ");
+		sb_hex(&b, v->p25.nac, 3);
+		if (c->enc)
+			sb_str(&b, " ENC");
+#endif
+	}
 	y = call_line(L->small, y, buf, ui_col.dim);
-	if (ui_svc_rx_audio_text(RADIO_MODE_P25, buf, sizeof buf))
+#if CONFIG_M17
+	if (c->m17_src != NULL && v->m17.text[0] != '\0')
+		y = call_line(L->small, y, v->m17.text, ui_col.rx);	// the call's META text (m17.md 6.1), as Home's line
+#endif
+	if (ui_svc_rx_audio_text(v->ch.mode, buf, sizeof buf))
 		y = call_line(L->small, y, buf, ui_col.rx);
 	if (!CONFIG_SIGNAL_METER && y + L->small->h <= L->hint_y) {
 		sb_init(&b, buf, sizeof buf);
@@ -3106,10 +3186,10 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 		return;
 	}
 #endif
-#if CONFIG_CALLER_DETAILS && CONFIG_P25
-	if (!s->large_text && v->ch.mode == RADIO_MODE_P25 && v->p25.src != 0 &&
-	    (v->p25.flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED)) {
-		draw_p25_call(v, s);
+#ifdef AIR_CALL_SCREEN
+	air_call_t ac;
+	if (air_call_screen(v, s, &ac)) {
+		draw_air_call(v, s, &ac);
 		draw_receive_signal(v, s);
 		return;
 	}

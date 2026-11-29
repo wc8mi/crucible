@@ -171,6 +171,12 @@ void ui_svc_m17_callsign(char out[M17_CP_CALL_LEN + 1]);
 void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1]);
 bool ui_svc_set_m17_dest(const char *dest);
 #endif
+#if CONFIG_NXDN
+// The radio-wide NXDN unit ID (nxdn-codeplug.md 1) as stored, 0 = none (the DMR ID is used), and setting it: a
+// storage job writes the codeplug's record, 0 removes it. False: above NXDN_CP_UNIT_MAX, or a job is pending
+uint16_t ui_svc_nxdn_unit_id(void);
+bool ui_svc_set_nxdn_unit_id(uint16_t id);
+#endif
 #if UI_AIR_CONV
 // A P25, NXDN, YSF or M17 channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
 // ysf-codeplug.md 2, m17-codeplug.md 1)

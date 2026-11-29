@@ -3230,6 +3230,16 @@ msgid "DMR ID"
 msgstr "DMR ID"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_NXDN_ID"
+msgid "NXDN ID"
+msgstr "NXDN ID"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_VALUE_SAME_AS_DMR_ID"
+msgid "Same as DMR ID"
+msgstr "同 DMR ID"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"
 msgid "YSF callsign"
 msgstr "YSF 呼号"
@@ -3260,16 +3270,6 @@ msgid "Boot 2"
 msgstr "启动文字2"
 
 #: core/ui/ui_menus.c
-msgctxt "BODY_SAVED_IN_CODEPLUG"
-msgid "Saved in the codeplug"
-msgstr "保存在电台频率中"
-
-#: core/ui/ui_menus.c
-msgctxt "BODY_RADIO"
-msgid "Radio: "
-msgstr "电台： "
-
-#: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_YSF_CALL_CHARS"
 msgid "Letters, digits, - and / only"
 msgstr "仅限字母、数字、- 和 /"
@@ -3278,6 +3278,11 @@ msgstr "仅限字母、数字、- 和 /"
 msgctxt "TOAST_SAVED"
 msgid "Saved"
 msgstr "已保存"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_NXDN_SAVED"
+msgid "NXDN ID saved"
+msgstr "NXDN ID 已保存"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -3300,21 +3305,6 @@ msgid "Typing: not in this build"
 msgstr "输入：本版本无"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_TITLE_MY_RADIO"
-msgid "My Radio"
-msgstr "我的电台"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
-msgid "0-9 type  OK edit/save  Back"
-msgstr "0-9 输入  OK 编辑/保存  返回"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_OK_EDIT_BACK"
-msgid "OK edit  Back"
-msgstr "OK 编辑  返回"
-
-#: core/ui/ui_menus.c
 msgctxt "DATA_LABEL_ARS_SERVER"
 msgid "ARS server"
 msgstr "ARS 服务器"
@@ -3323,6 +3313,11 @@ msgstr "ARS 服务器"
 msgctxt "DATA_LABEL_IP_GATEWAY"
 msgid "IP gateway"
 msgstr "IP 网关"
+
+#: core/ui/ui_menus.c
+msgctxt "BODY_SAVED_IN_CODEPLUG"
+msgid "Saved in the codeplug"
+msgstr "保存在电台频率中"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_STATE_REGISTERING"
@@ -3353,6 +3348,11 @@ msgstr "ARS： "
 msgctxt "DATA_TITLE"
 msgid "Data Services"
 msgstr "数据服务"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
+msgid "0-9 type  OK edit/save  Back"
+msgstr "0-9 输入  OK 编辑/保存  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
@@ -3423,6 +3423,11 @@ msgstr "构建： "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "日期： "
+
+#: core/ui/ui_menus.c
+msgctxt "BODY_RADIO"
+msgid "Radio: "
+msgstr "电台： "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_YSF_RID"
@@ -4660,11 +4665,6 @@ msgid "Up/Down on Home"
 msgstr "主页上下键"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_DMR_ID_AND_NAME"
-msgid "DMR ID and name"
-msgstr "DMR ID 和名称"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
 msgid "RX RAN"
 msgstr "接收 RAN"
@@ -4777,6 +4777,11 @@ msgstr "按键"
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_MY_RADIO"
 msgid "My radio"
+msgstr "我的电台"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_TITLE_MY_RADIO"
+msgid "My Radio"
 msgstr "我的电台"
 
 #: core/ui/ui_menus.c
