@@ -1505,6 +1505,9 @@ static void quick_unavailable(uint8_t kind)
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
+#if CONFIG_YSF
+	case QT_YSF_VOICE: ui_toast(TR(QUICK_WHY_YSF_VW_NOT_IN_BUILD, "VW: not in this build")); break;
+#endif
 #if CONFIG_NXDN
 	case QT_NXDN_RATE:
 		ui_toast(ui_nxdn_stored_channel(view) ? TR(TALK_TOAST_NXDN_SET_IN_CHANNEL, "NXDN: set in the channel") :
@@ -1648,6 +1651,20 @@ static void quick_activate(int tile)
 		ui_st.dgid_edit = view->ysf.tx_dgid;
 		ui_st.quick_edit = true;
 		break;
+	case QT_YSF_VOICE: {
+		// VW goes to DN, anything else to VW: DN stays the default, V/D mode 1 is set in Settings or the channel.
+		// The VFO's is stored; a channel's lasts until another channel (radio_ysf params)
+		bool vw = view->ysf.voice != YSF_CP_VOICE_VW;
+		bool chan = !view->vfo;
+		if (!ui_svc_ysf_voice(vw ? YSF_CP_VOICE_VW : YSF_CP_VOICE_DN, chan ? view->channel_number : 0))
+			quick_unavailable(kind);
+		else if (vw)
+			ui_toast(chan ? TR(QUICK_TOAST_YSF_VW_CHANNEL, "VW on this channel for now") :
+				TR(QUICK_TOAST_YSF_VW, "YSF voice: VW"));
+		else
+			ui_toast(TR(QUICK_TOAST_YSF_DN, "YSF voice: DN"));
+		break;
+	}
 #endif
 #if CONFIG_NXDN
 	case QT_NXDN_RATE: {

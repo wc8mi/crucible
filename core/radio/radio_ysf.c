@@ -93,6 +93,8 @@ void radio_ysf_set_settings(const radio_ysf_settings_t *s)
 		set.temp_chan = 0;
 	if (set.voice > YSF_CP_VOICE_VD1)
 		set.voice = YSF_CP_VOICE_DN;
+	if (set.temp_voice > YSF_CP_VOICE_VD1)
+		set.temp_voice_chan = 0;
 }
 
 uint32_t radio_ysf_fit(void)
@@ -147,8 +149,18 @@ void radio_ysf_callsign(const char *radio_name, char out[RADIO_YSF_CALL_LEN + 1]
 	ysf_callsign_from_name(radio_name, out);
 }
 
+// Not from params: a dual watch look starts the other channel's engine, and the radio core leaves those out
+void radio_ysf_channel(uint16_t number)
+{
+	if (number != set.temp_chan)
+		set.temp_chan = 0;	// another channel (or the VFO): the quick DG-ID was for the one left
+	if (number != set.temp_voice_chan)
+		set.temp_voice_chan = 0;	// ... and the quick voice mode
+}
+
 // The engine's configuration for channel ch at number (0: the VFO): a live stored YSF channel's tag gives the
-// DG-IDs (or the quick settings' DG-ID for it, for now), the voice mode and the deviation, else the settings
+// DG-IDs (or the quick settings' DG-ID for it, for now), the voice mode (or the quick settings' one) and the deviation,
+// else the settings
 static void params(const channel_t *ch, uint16_t number, const char *radio_name, ysf_engine_cfg_t *c)
 {
 	ysf_chan_t yc;
@@ -159,8 +171,6 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 #if CONFIG_YSF_VW
 	c->silence_vw = imbe_silence;
 #endif
-	if (number != set.temp_chan)
-		set.temp_chan = 0;	// another channel (or the VFO): the quick DG-ID was for the one left
 	if (number != 0 && ysf_chan_load(number, ch, &yc)) {
 		c->rx_dgid = yc.rx_dgid;
 		c->tx.dgid = yc.tx_dgid;
@@ -175,6 +185,12 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 	if (number != 0 && number == set.temp_chan) {
 		c->rx_dgid = set.temp_dgid;	// the quick DG-ID: the channel's voice mode and deviation stay
 		c->tx.dgid = set.temp_dgid;
+	}
+	if (number != 0 && number == set.temp_voice_chan) {
+		if (set.temp_voice == c->voice)
+			set.temp_voice_chan = 0;	// toggled back to the channel's own mode: nothing to override
+		else
+			c->voice = set.temp_voice;	// the quick voice mode, until another channel (ysf.md 5)
 	}
 	if (c->voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && c->voice == YSF_CP_VOICE_VW))
 		c->voice = YSF_CP_VOICE_DN;	// only a mode this build sends (ADR 005 6: a VW channel sends DN without VW)

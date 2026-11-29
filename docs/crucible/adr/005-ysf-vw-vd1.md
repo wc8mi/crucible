@@ -144,7 +144,8 @@ a codeplug moved from the fork keeps its choices.
 | Where | What |
 |---|---|
 | Channel editor, YSF | Two rows after DG-ID: Voice mode (DN, VW, V/D 1) and Deviation (Wide, Narrow). VW is offered only when `CONFIG_YSF_VW` is on |
-| VFO in YSF | The same two values in Settings > Talk & listen > YSF, stored with the radio's other YSF settings, DN Wide by default. No new quick tile: tile 3 (Rooms) and tile 8 (DG-ID) stay |
+| VFO in YSF | The same two values in Settings > Talk & listen > YSF, stored with the radio's other YSF settings, DN Wide by default. Tile 3 (Rooms) and tile 8 (DG-ID) stay |
+| Quick tile 6, YSF | The voice mode in force, in VOX's place (VOX is FM only). OK flips VW to DN and anything else to VW (revision 2). In the VFO the choice is stored as Settings stores it. On a stored channel it is for now: never written to the codeplug, dropped when the channel's own mode is chosen again, another channel or the VFO is taken (not for a dual watch look), or the radio restarts. Dimmed without `CONFIG_YSF_VW` ("VW: not in this build") |
 | Home | The call line shows the received mode (DN, VW, V/D 1) beside the caller. "Not DN voice" stays only for what is still not played (VW with the switch off, data) |
 | Debug link | `ysf.dt` (received), `ysf.tx_dt`, `ysf.dev`, `ysf.path` (none, ambe, imbe), `ysf.path_switches`, `ysf.vw_frames`, `ysf.vw_fec_bits`, `ysf.vd1_frames` |
 
@@ -226,6 +227,7 @@ lands.
 
 | Round | Verdict | Changes |
 |---|---|---|
+| 5 | Revision 2 (KF8S, 2026-11-28) | Quick tile 6 switches the YSF voice mode between DN and VW: stored in the VFO, for now on a stored channel. DN stays the default, the most compatible mode |
 | 4 | Revision 1 (KF8S, 2026-11-27) | VW transmit uses P25's TX level, not `tx_level_ysf`: one encoder, one starting value, adjusted after listening on a Yaesu radio. The YSF engine's block placed in CCM as planned once no DMA was found to touch it |
 | 3 | Accept | Wording: the STM32F4 memory row names the VW-on condition |
 | 2 | Revise | `CONFIG_YSF_VW` a normal switch, off per radio; CCM block only with VW on and no lend; receive AGC mode in `p25VoiceBegin`; heap floor and margin; units |
