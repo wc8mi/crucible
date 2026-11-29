@@ -34,6 +34,7 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/dmr_iddb.h"
 #include "ysf/ysf_codeplug.h"
+#include "m17/m17_codeplug.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
@@ -220,6 +221,12 @@ static void detail(const uint32_t *ids, unsigned id_count)
 			printf("ysf %u txdgid %u rxdgid %u voice %u narrow %u\n", (unsigned)n, y.tx_dgid, y.rx_dgid, y.voice,
 			       y.narrow);
 		}
+#if CONFIG_M17
+		m17_chan_t m;
+		if (m17_chan_load(n, &c, &m)) {
+			printf("m17 %u can %u hearany %u dest \"%s\"\n", (unsigned)n, m.can, m.hear_any, m.dest);
+		}
+#endif
 	}
 	for (uint16_t z = 0; z < codeplug_zone_count(); z++) {
 		zone_t zn;

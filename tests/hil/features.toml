@@ -163,6 +163,12 @@ switch = "M17"
 spec = "docs/spec/m17.md"
 source = ["core/m17", "core/radio/radio_m17.h", "core/radio/radio_m17_mem.c", "core/debuglink/debuglink_view_m17.c"]
 
+[feature.m17_tx_capture]
+switch = "M17_TX_CAPTURE"
+spec = "docs/spec/m17.md"
+source = ["core/m17/m17_voice.c", "core/m17/m17_voice.h", "core/debuglink/debuglink_view_m17.c"]
+manual = """A bench build only, never a release (m17.md 7.4): transmit M17 for two seconds or more, then view txmic shows m17.cap_frames and m17.cap_sent at 64, and rfoundry_debug.py dump at m17.cap_addr for m17.cap_bytes gives the capture."""
+
 [feature.mbe2400]
 switch = "MBE2400"
 spec = "docs/spec/mbe-2400.md"

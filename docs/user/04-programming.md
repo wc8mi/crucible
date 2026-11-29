@@ -273,6 +273,29 @@ channel. CSV files carry both fields as **YSF Voice Mode** and **YSF Deviation**
 There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
 never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
 
+### M17
+
+Pick **M17** in the channel form's **Mode** for M17 digital voice. Using it on the radio:
+[Channels, zones and the VFO](07-channels-zones-vfo.md#m17-channels). An M17 channel has no contact or Own ID. The
+channel block is the one other M17 firmware for these radios writes, so a channel made in either editor reads in the
+other.
+
+**M17 channel:**
+
+| Field | Meaning |
+|---|---|
+| CAN | Channel access number, 0-15. The radio sends it and hears only calls with it |
+| Destination | Up to 9 characters: a callsign, or a reflector and its module such as `M17-M17 A`. Blank calls everyone (BROADCAST) |
+| Hear every CAN | Plays calls on any CAN, not only this channel's |
+
+CSV files carry them as **M17 CAN**, **M17 Destination** (`ALL` for BROADCAST) and **M17 Hear Every CAN**.
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| M17 callsign | The callsign M17 sends, up to 9 letters, digits, - and /. Blank: the YSF callsign, else the radio name's first word |
+
 ### Files
 
 **Open File** takes:

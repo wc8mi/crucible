@@ -15,9 +15,12 @@
 
 #define DAGC_DEFAULT_DB		(-30)	// a board that gives no default
 #define DAGC_P25_TX_DB		(-20)	// P25 transmit with the switch On, every radio
+// M17 transmit, every radio: the switch On, and the row until the user sets it. The lowest choice: Codec 2's pitch
+// estimate fails on clipped speech (a warble on close talk), so M17 keeps the most headroom the list gives
+#define DAGC_M17_TX_DB		(-30)
 
 // The transmit modes, in the order of the TX level rows
-typedef enum { DAGC_TX_DMR, DAGC_TX_P25, DAGC_TX_NXDN, DAGC_TX_YSF, DAGC_TX_MODES } dagc_tx_mode_t;
+typedef enum { DAGC_TX_DMR, DAGC_TX_P25, DAGC_TX_NXDN, DAGC_TX_YSF, DAGC_TX_M17, DAGC_TX_MODES } dagc_tx_mode_t;
 
 // The RX choice whose target is db, or the core default's when the list has no such target (0 without RX AGC)
 static inline uint8_t dagc_rx_choice_of_db(int db)
@@ -54,13 +57,19 @@ static inline uint8_t dagc_tx(dagc_tx_mode_t mode, bool manual, uint8_t stored, 
 {
 	if (manual)
 		return stored;
-	return dagc_tx_choice_of_db(mode == DAGC_TX_P25 ? DAGC_P25_TX_DB : board_db != 0 ? board_db : DAGC_DEFAULT_DB);
+	return dagc_tx_choice_of_db(mode == DAGC_TX_P25 ? DAGC_P25_TX_DB : mode == DAGC_TX_M17 ? DAGC_M17_TX_DB :
+				    board_db != 0 ? board_db : DAGC_DEFAULT_DB);
 }
 
 // The stored P25 and NXDN TX bytes (settings.h: a choice + 1, 0 = unset) as a choice
 static inline uint8_t dagc_tx_p25_stored(uint8_t raw)
 {
 	return raw == 0 || raw > TX_LEVEL_CHOICES ? dagc_tx_choice_of_db(DAGC_P25_TX_DB) : (uint8_t)(raw - 1u);
+}
+// The stored M17 TX byte, as P25's: a choice + 1, 0 = unset (the DAGC_M17_TX_DB choice)
+static inline uint8_t dagc_tx_m17_stored(uint8_t raw)
+{
+	return raw == 0 || raw > TX_LEVEL_CHOICES ? dagc_tx_choice_of_db(DAGC_M17_TX_DB) : (uint8_t)(raw - 1u);
 }
 static inline uint8_t dagc_tx_nxdn_stored(uint8_t raw, uint8_t dmr_choice)
 {
