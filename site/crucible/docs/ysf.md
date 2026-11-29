@@ -7,7 +7,7 @@ order: 50
 requires: YSF
 summary: YSF (C4FM) voice in DN, VW and V/D mode 1. YSF is not complete.
 ---
-Crucible receives and transmits YSF voice. YSF is not complete. Thus each Crucible release is a test release.
+Crucible receives and transmits YSF voice. YSF is not complete: this page tells you what does not operate.
 <!-- spec: docs/spec/ysf.md -->
 
 DN voice uses the AMBE voice codec of the radio. Without the codec, the radio refuses **PTT** and shows **No codec**.

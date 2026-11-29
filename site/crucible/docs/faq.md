@@ -30,10 +30,10 @@ examines the codec. Refer to [Problems](problems.md#no-voice-on-dmr-nxdn-or-ysf)
 
 Crucible operates on {{radios}}. The [Radios](radios.md) page shows what each radio has.
 
-## Why is each release a test release?
+## Is there a full release?
 
-YSF is not complete. Each release is a test release until a release is stable. Refer to
-[Releases and versions](releases.md#test-releases).
+Yes. `v0.3.0` is the first full release. The site does not offer the earlier test releases. Refer to
+[Releases and versions](releases.md#full-releases-and-test-releases).
 
 ## Does M17 operate?
 

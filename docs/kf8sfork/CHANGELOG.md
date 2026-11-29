@@ -5,9 +5,79 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.1.0 on November 27, 2026.
+v0.3.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.3.0, not released yet (draft)
+
+The first full release: GitHub marks it the latest release, not a pre-release, and the [Crucible
+flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The v0.1.0 GitHub release is removed and its tag
+kept, so the flasher offers no test release. YSF is still incomplete (no Group Monitor, no data); what works is in the
+release. There is no 0.2.0: it was the queued version after v0.1.0 and was never released.
+
+Changes since v0.1.0 (pull request numbers in parentheses):
+
+- **YSF VW and V/D mode 1.** Receive and transmit, beside DN (#37, #42, #44). Voice mode and deviation per channel
+  and for the VFO, and in the Codeplug Editor (#38, #51). Quick setting 6 switches the current call between DN and VW
+  (#62). The MMDVM hotspot, the single frequency repeater and zone sharing are off, to leave flash for YSF VW and
+  M17 (#37).
+- **M17 voice.** Codec 2 3200 voice, receive and transmit, on kind 7 channels as the DM32 fork's codeplugs have them
+  (#48, #54, #56). Channel editor, VFO settings, your callsign, the Codeplug Editor and CSV (#57). On by default
+  (#60), with the STM32F4 radios' soft modem CPU fix (#58). Transmit level -30 dBFS by default (#61).
+- **Callsigns on the screen.** YSF and M17 calls show the caller's callsign, not "ID 0", also with the audio levels
+  on (#69). Dual watch panes do the same, and an M17 channel shows as M17 (#70).
+- **Conventional NXDN.** The unit ID from the codeplug and a 200 ms lead-in for repeater access (#53). Digital
+  monitor on NXDN and P25, and dual watch keeps each channel's monitor latch (#55).
+- **Satellites.** A longer list with six-digit IDs and listen-only satellites (#39); 18 satellites (#45). A position
+  without altitude counts as 0 m (#26). A UTC clock, kept through a restart on the STM32 radios, set from GPS, from
+  the menu or by the Satellite TLE page (#27, #28, #29, #50). A Maidenhead grid position (#31). Pass squelch from AOS
+  to LOS (#40).
+- **First install.** The flasher installs Crucible on a radio that runs the manufacturer's firmware, on every
+  Crucible radio, as well as updating one that runs RadioFoundry or Crucible (#66, ADR 001 revision 2).
+- **Documentation.** Crucible's own docs and FAQ at [/crucible/docs](https://tinker.wc8mi.net/crucible/docs/) (#74).
+- **Backup and restore.** Make a backup and Restore pages on the site, without an update (#77).
+- **Caller at a glance, My radio, one quick menu** (#86, ADR 009):
+  - **One call screen for P25, YSF and M17.** A played YSF or M17 call takes Home as a P25 call does, with the
+    caller's callsign in the large font, then DG-ID and voice mode (YSF) or CAN and destination (M17).
+  - **Settings > My radio lists its rows directly:** DMR ID, NXDN ID, P25 ID, YSF callsign, M17 callsign, YSF radio
+    ID, radio name and the two boot lines. The "DMR ID and name" level is gone. The NXDN and P25 IDs write the same
+    radio-wide records as the Codeplug Editor.
+  - **Quick menu: one layout in every mode.** Tile 3 is the mode's own setting (Tone, CC, Rooms, Rate, NAC or CAN).
+    Tile 5 is TX freq: set in the VFO, shown dimmed on a channel. Tile 6 is the monitor: Monitor on FM (now in the VFO
+    too), DMon on DMR, NXDN, P25 and M17 (a new M17 latch that hears every CAN), Voice mode on YSF. Tile 8 is whom
+    PTT calls: Talk to on DMR, Talkgroup on NXDN and P25 (the talk target picker), Target on M17. **Muscle memory:**
+    DMon on DMR, NXDN and P25 and Monitor on FM move from 5 to 6; NXDN Rate moves from 8 to 3; VOX and Privacy leave
+    the quick menu (VOX stays in Settings).
+  - **P25 radio default stored:** Settings > Talk & listen > P25 sets the NAC (sent and received, 0x293 by default)
+    and the Talkgroup (1 by default, or All), kept across a restart.
+  - **M17 destinations** take a callsign, a "#" address (#ECHO) or @ALL, on the radio and in the Codeplug Editor.
+  - **DMR basic privacy is a switch:** a Privacy On/Off row in Settings > Privacy, off by default. At the first start
+    after a firmware update it turns off; turn it on again in Settings.
+  - **P25 Talk to fix:** a target picked on a P25 channel went down the DMR path; it now sets the P25 talk group or
+    unit call.
+- **Dual watch fixes.** A look hears a digital carrier by its strength too (#76). DMR with no caller is not a call
+  (#81). A DMR call found during a look is muted (#82).
+- **P25 fixes.** Transmit is refused on a channel that the Open25 editor marked encrypted ("Encrypted: receive
+  only"); an AES channel with no key stays ours, and another editor's tag layout reads as unsupported (#67). The
+  256th call starts a stopped stream (#79). The IMBE frame sync bit is set on transmit (#83).
+- **Fixes from the Open25-DM32 and DM32-nxdn-p25 forks** (credited in CREDITS.md and the commits): the radio task
+  sets its next poll after the poll, which stops watchdog resets during scans (#71); a digital VFO scan skips the
+  listen bands instead of turning FM (#72); a scan step reads the start channel only with priority on (#80); and
+  the P25 and dual watch fixes above.
+- **Other fixes.** The microphone's DC is removed before the gain on AMBE transmit (DMR, YSF DN, NXDN) (#68). APRS
+  decodes a maximum-length AX.25 frame (#73). A DMR text message starts with CR LF, as MOTOTRBO sends it (#75). A CSV
+  channel with an unusable Mode is skipped, not made FM (#78). The Codeplug Editor offers only the Crucible radios'
+  modes, so no trunking (#47).
+- **Audio defaults.** Each firmware update turns Mic AGC, Digital AGC RX and Digital AGC TX On; you can turn each
+  Off, and it stays Off until the next firmware change (`CONFIG_AUDIO_AGC_ON_UPDATE`). The DM32's DMR, NXDN and YSF
+  transmit level is -30 dBFS by default, like the other radios: since the microphone's DC is removed (#68), its
+  -26 ran about 4 dB high (#85, ADR 003 revision 1).
+- **Tests and tools.** A codeplug regression check in CI (#67). Host and simulated-radio tests for YSF VW, the
+  satellite store and the gallery colors (#41, #49, #52); HIL tests for YSF VW and V/D mode 1 (#63). The `rfoundry`
+  tool no longer sends a flash log to RadioFoundry's API (#64).
+
+The settings record changed. If you go back to RadioFoundry, reset the settings.
 
 ## v0.1.0, November 27, 2026
 

@@ -319,8 +319,8 @@ def package_readme(version, parrot, without_aes, ysf=False, product=None, prerel
          if product else f'{version}\nPrivate KF8S test build based on RadioFoundry. Contact: dbehnke (KF8S).\n') +
         'Includes transmit and receive audio AGC, dual caller display, and optional P25 caller lookup.\n'
         f'{aes}{diagnostic}'
-        + ('YSF TEST: experimental YSF (C4FM DN) receive and transmit, incomplete. DMR and P25 trunking are\n'
-           'left out of this build. Report any YSF behavior with the version above.\n'
+        + ('YSF: C4FM receive and transmit (DN, and VW and V/D mode 1 where built), incomplete. DMR and P25\n'
+           'trunking are left out of this build. Report any YSF behavior with the version above.\n'
            if ysf else '') +
         'Each firmware update turns Mic AGC, Digital AGC RX and Digital AGC TX On; you can turn each Off.\n'
         'An upgrade from older settings hides the audio levels display.\n'
@@ -486,7 +486,7 @@ def self_test():
     assert "DMR AES follows each board's default" in default_readme and 'diagnostic is off' in default_readme
     assert 'DMR AES is disabled' in diagnostic_readme and 'disables DMR IP gateway' in diagnostic_readme
     assert all('Settings > Advanced > AES recovery' in readme for readme in (default_readme, diagnostic_readme))
-    assert 'YSF TEST' in package_readme('test-version', False, False, ysf=True) and 'YSF' not in default_readme
+    assert 'YSF: C4FM' in package_readme('test-version', False, False, ysf=True) and 'YSF' not in default_readme
     product = {'name': 'Crucible', 'issues': 'https://example.invalid/issues', 'flasher': 'https://example.invalid/f/'}
     crucible_readme = package_readme('test-version', False, False, ysf=True, product=product)
     assert 'Crucible pre-release' in crucible_readme and 'not RadioFoundry' in crucible_readme
