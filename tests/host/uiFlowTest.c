@@ -881,6 +881,8 @@ static const flow_t flows[] = {
 	  7, false },
 	{ "11 dual watch talk back on", "", "ok 7 3 down down down down down down down down down down down down ok",
 	  "shows=Dual_watch_talk_back", 16, false },
+	{ "11 dual watch: anonymous DMR sync does not become a call", TALK_BACK, "tune:b rx:0,0,g rxend wait:300",
+	  "dual=1 sel=A calls=0 hides=DMR_call", 0, false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
 	  false },
 	{ "11 dual watch talk back: then back on A", TALK_BACK, "tune:b call:9991234,91,g wait:4000 wait:11000",
