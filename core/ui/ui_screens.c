@@ -4451,6 +4451,8 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 		kind = QT_YSF_ROOMS;	// no tones on YSF: tile 3 opens Rooms
 	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_BANDWIDTH)
 		kind = QT_DGID;		// nor a width: tile 8 is the DG-ID
+	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_VOX)
+		kind = QT_YSF_VOICE;	// VOX is FM only: tile 6 is the voice mode, DN or VW
 	if (CONFIG_NXDN && v->ch.mode == RADIO_MODE_NXDN && kind == QT_BANDWIDTH)
 		kind = QT_NXDN_RATE;	// NXDN's width is fixed: tile 8 is the rate
 	if (kind == QT_MONITOR && v->ch.mode != RADIO_MODE_DMR && radio_dmon_mode(&v->ch))
@@ -4495,6 +4497,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_YSF_ROOMS] = TRN(QUICK_LABEL_ROOMS, "Rooms"),
 		[QT_DGID] = TRX(QUICK_LABEL_DGID, "DG-ID"),
 		[QT_NXDN_RATE] = TRN(CHAN_LABEL_RATE, "Rate"),
+		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
 	};
 	uint8_t kind = ui_quick_kind(tile, v);
 	bool editing = s->quick_edit && s->quick_focus == tile;
@@ -4587,6 +4590,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_DGID:
 		sb_u32(&b, editing ? s->dgid_edit : v->ysf.tx_dgid, 2);
 		return true;
+	case QT_YSF_VOICE:
+		// The mode in force (a channel's quick one included); dimmed in a build that sends only DN
+		sb_str(&b, v->ysf.voice == YSF_CP_VOICE_VW ? "VW" : v->ysf.voice == YSF_CP_VOICE_VD1 ? "V/D 1" : "DN");
+		return CONFIG_YSF_VW;
 #endif
 #if CONFIG_NXDN
 	case QT_NXDN_RATE:
