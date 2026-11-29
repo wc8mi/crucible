@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "aes" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 aa50a3e28cc44d52d8cb0e1c12bb47855e4bbca658eb38712cb384a78a1e32fb
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "AES Key 7" rx 446100000 tx 446100000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 1 kind 5 runs 1 sys 0 rxonly 0 block 2507 ref 8
+channel 2 "AES No Key" rx 446200000 tx 446200000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 2 kind 5 runs 1 sys 0 rxonly 0 block 0000 ref 0
+modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call ""
+zone 0 "All channels": 1 2
+contact 1 "TG 9" id 9 type 0 ts 0
+iddb count 0
