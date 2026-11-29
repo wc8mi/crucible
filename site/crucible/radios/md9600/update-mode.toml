@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The steps that put the radio in update mode, in the words of ADR 001 (tools/crucible_site.py update_mode): from
+# board.toml [flash.bootloader]. The power key alone does not start it: the DC power must go off
+steps = [
+	"Disconnect the DC power cable from the radio. The power key alone is not sufficient.",
+	"Connect the USB cable to the mini-USB port on the rear of the radio and to the computer.",
+	"Push and hold P1 and the orange key.",
+	"Connect the DC power cable again.",
+	"Release the keys. The screen stays blank and the backlight blinks one time each second. This is correct.",
+]

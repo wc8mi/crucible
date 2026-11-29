@@ -118,6 +118,44 @@ front of the block in place (`codeplug_tag_rewrite`): the system and flag bit 0 
 other flags and the block's bytes after the ones written stay as stored. With no tag of the kind there, it writes a
 new one.
 
+### 2.5 Another editor's layout
+
+The Open25 firmware's web editor, a modified copy of this Codeplug Editor, writes tags in the same area with kind ids of its
+own. Some clash with ours:
+
+| Id | That editor | This firmware |
+|---|---|---|
+| 4 | NXDN; block byte 3 bit 0 = AES, byte 4 = its key ID | NXDN; byte 3 = the TX cipher (1 = scrambler), byte 4 = key ID |
+| 5 | AM receive, no parameter block | DMR AES-256; the block always starts with algorithm 0x25 |
+| 6 | YSF | not ours |
+| 8 | NXDN scrambler | not ours |
+| 9 | D-STAR | not ours |
+
+**Signs.** Any one of these marks a codeplug as that editor's:
+
+- a tag of kind 5 whose block is shorter than 2 octets or starts with neither 0x25 nor 0x00 (our editors write an AES
+  channel with no key picked as 00 00);
+- a tag of kind 6, 8 or 9 while our registry (4) has no row for that id;
+- its AES keyring header at EEPROM offset 0x7C00 of the open-firmware image: `DVAES1`, two NULs, slot count 4, entry
+  size 96, then the CRC-32 (IEEE, little endian) of octets 0-11 at 12. Our layout leaves 0x7C00 unused.
+
+**Reading.** A live tag of kind 5 that is such a sign, or of kind 6, 8 or 9, makes its channel unsupported (6): it reads as
+kind 0xFE (`CODEPLUG_KIND_OTHER`), which no build runs. That AM channel is never an AES channel. When the codeplug shows
+a sign, a kind 4 tag with byte 3 bit 0 set is that editor's AES and reads as unsupported too, never as a scrambled
+channel. Kind 0xFE is never stored. A write from the radio lets such a tag follow its channel (2.4) and keeps its kind
+and block byte for byte; a copy takes it.
+
+**Residual risk.** Byte 3 = 1 means the same octets to both editors, so the NXDN rule hangs on a sign. That editor
+writes its keyring whenever it holds AES keys, and its NXDN AES channel needs one, so such a codeplug carries the sign
+in practice. One made by hand without the keyring and without another sign still reads as scrambled with that key ID.
+It never transmits in clear: transmit needs the scrambler key, and the radio holds none under that ID unless the owner
+provisioned it.
+
+A merge that gives 6, 8 or 9 a row in our registry drops that id from the signs.
+
+Debug link (`storage` view): `codeplug.other_layout` (1: a sign was found) and `codeplug.other_tags` (the tags of
+kind 5 that are signs, and of kinds 6, 8 and 9). The Codeplug Editor applies the same rules and warns when it opens such a codeplug.
+
 ## 3. Key families
 
 All are record lists ([codeplug-settings.md](codeplug-settings.md) 3), reserved as whole ranges here so a later mode

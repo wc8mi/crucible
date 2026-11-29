@@ -415,7 +415,7 @@ not RF signal strength. Pauses show dashes after one second. `AGC Off` means the
 is off and that mode's RX AGC is Off. While you talk in a digital mode, the same setting shows `Mic -18 > -30 dBFS`
 in place of the time left: your microphone's level, then what goes into the voice encoder. `CLIP` after it means the
 microphone reached its limit in this transmission: lower **Mic input**. To set levels between two radios, step the
-TX level on one until the other's `AGC` input figure reads what you want. Small screens give this
+TX level on one until the other's `AGC` input figure reads what you want. The caller's ID tops the screen, or the callsign on YSF and M17. Small screens give this
 row space by hiding optional alias or location details. P25/NXDN large-text and all dual-watch layouts retain their
 usual information. See [receive AGC](../spec/rx-agc.md) for the measurement and limits.
 
