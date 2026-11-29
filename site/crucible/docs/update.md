@@ -109,6 +109,58 @@ The site shows a message that starts with **STOP**. Read the message and do the 
 Each screen of the site has **Is there a problem?** and a **Report** button. The button saves a file on your
 computer. The site sends nothing. Give the file in a Crucible issue. Refer to [Support](support.md).
 
+## Backup and restore
+
+A backup is a file with the firmware, the voice codec, the calibration, the channels and the settings of a radio. Make
+a backup before a change to the radio. Keep the backup files.
+
+The front page of the [Crucible site](../index.html) has **Make a backup** and **Restore** under the two doors.
+
+### Make a backup
+
+The radio must have RadioFoundry or Crucible. {{boards/db25d}} and {{boards/dm32}} can also make a backup with the
+firmware of the manufacturer. On the other radios, use **Install**: the install makes a backup immediately after it
+writes Crucible.
+
+1. Open the [Crucible site](../index.html) and click **Make a backup**.
+2. In **Radio**, select your radio. Or connect the radio and click **Detect Radio**.
+3. Set the radio to on and connect the programming cable.
+4. Select the data for the backup: **Everything**, **Firmware and calibration**, **Channels and calibration** or
+   **Calibration only**.
+5. To restore the firmware of the manufacturer later, add its firmware file to the backup.
+6. Wait for the message **Backup saved as**. Keep the file in a safe place.
+
+The site saves the backup in the downloads folder of the browser. The file is a .zip file. Its name has the model of
+the radio, `_Backup_` and the date. The file stays on your computer. The site sends nothing.
+
+Do not open the .zip file and save its contents again. A restore uses the .zip file as the site saved it. On some
+radios the site cannot read the factory calibration. The site then shows a message, and the backup does not contain
+the calibration.
+
+### Restore a backup
+
+1. Open the [Crucible site](../index.html) and click **Restore**.
+2. In **Backup file**, select the .zip file of the backup.
+3. Select a restore option. The table shows the options.
+4. Do the steps that the site shows. Do not disconnect the cable.
+5. When the radio starts again, connect it. The site compares the channels and settings with the backup. Then it writes
+   the differences.
+
+| Option | What the site writes |
+|---|---|
+| **Full restore** | The firmware and the voice codec from the backup, then the channels and settings. |
+| **Channels and settings only** | The channels, contacts and settings. The firmware does not change. |
+| **Original firmware** | The firmware of the manufacturer, from your firmware file. Any version for the radio is correct. |
+| **Previous open firmware** | The other open firmware that the radio had before, from the backup. |
+
+The radio can refuse some protected areas. The site then shows how many parts the radio refused.
+
+After **Original firmware**, the channels and the calibration do not change. To get the channels of the manufacturer
+again, use the CPS of the manufacturer.
+
+On {{boards/db25d}} and {{boards/dm32}}, **Restore** also accepts the firmware file of the manufacturer without a
+backup. Select the file in **Backup file**.
+
 ## Return to RadioFoundry
 
 Crucible keeps some settings that RadioFoundry does not have. Examples are Digital AGC, the NXDN radio default and
