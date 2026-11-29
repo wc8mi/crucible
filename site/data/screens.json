@@ -1045,6 +1045,12 @@
     "CALLER_DETAILS"
    ]
   },
+  "caller_database_lastheard": {
+   "group": "home",
+   "needs": [
+    "CALLER_DETAILS"
+   ]
+  },
   "caller_database_dual": {
    "group": "calls",
    "needs": [
