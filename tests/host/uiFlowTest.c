@@ -462,6 +462,15 @@ static const flow_t flows[] = {
 	{ "NXDN receive AGC levels", "dlmode:nxdn nxdnrx:1234,7 agc:2,5,464", "",
 	  "screen=home shows=AGC_-37_>_-25_dBFS shows=ID_1234 shows=TG_7", 0, false },
 #endif
+	// YSF and M17 name the caller by callsign and carry no numeric ID: the top line is the callsign, not "ID 0"
+#if CONFIG_YSF
+	{ "YSF receive AGC levels", "dlmode:ysf ysfrx:N1ABC,12 agc:3,5,464", "",
+	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
+#endif
+#if CONFIG_M17
+	{ "M17 receive AGC levels", "dlmode:m17 m17rx:N1ABC,@ALL,0 agc:4,5,464", "",
+	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
+#endif
 #endif
 	{ "P25 home: the caller", "dlmode:p25", "p25rx:3101234,7", "screen=home shows=ID_3101234 shows=TG_7", 0, false },
 	{ "P25 home: a unit call", "dlmode:p25", "p25rx:3101234,3105555,u", "shows=Private_to_3105555", 0, false },
