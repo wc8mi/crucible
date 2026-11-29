@@ -140,6 +140,12 @@ PROVIDER(1)
 
 // ── The two radios ──
 static const uint8_t silence[P25_IMBE_BYTES] = { 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5 };
+
+// Bit 87 is the air interface's frame sync bit, which the transmitter sets; the 87 vocoder bits must come through
+static bool same_voice(const uint8_t *a, const uint8_t *b)
+{
+	return memcmp(a, b, P25_IMBE_BYTES - 1) == 0 && (a[P25_IMBE_BYTES - 1] & 0xFEu) == (b[P25_IMBE_BYTES - 1] & 0xFEu);
+}
 typedef struct {
 	p25_engine_t e;
 	// What it heard
@@ -249,9 +255,9 @@ static void testCall(void)
 	// Every encoded frame arrived, in order; the tail is silence up to the LDU's end, and whole LDUs came
 	CHECK(r[0].enc_taken == r[0].enc_made && r[1].nvoice % 9 == 0 && r[1].nvoice >= r[0].enc_made && r[1].nvoice < r[0].enc_made + 9 + v.tx_filler, "frames: made %u taken %u heard %u", r[0].enc_made, r[0].enc_taken, r[1].nvoice);
 	for (uint16_t i = 0, k = 0; i < r[1].nvoice; i++) {
-		if (!memcmp(r[1].voice[i], silence, P25_IMBE_BYTES))
+		if (same_voice(r[1].voice[i], silence))
 			continue;	// filler
-		if (k >= r[0].enc_made || memcmp(r[1].voice[i], r[0].enc[k++], P25_IMBE_BYTES))
+		if (k >= r[0].enc_made || !same_voice(r[1].voice[i], r[0].enc[k++]))
 			bad++;
 	}
 	CHECK(bad == 0 && r[1].voice_errs == 0, "%u frames out of order or wrong, %u with errors", bad, r[1].voice_errs);
@@ -294,7 +300,7 @@ static void testCall(void)
 		step(0);
 	}
 	CHECK(n > 40 && n < 52 && prov[1].underruns == 0, "no encoder: ended at %u, underruns %u", n, prov[1].underruns);
-	CHECK(r[0].starts == 1 && r[0].ends == 1 && r[0].call.lc.src == 2002 && r[0].nvoice >= 54 && !memcmp(r[0].voice[5], silence, P25_IMBE_BYTES), "no encoder: heard %u frames", r[0].nvoice);
+	CHECK(r[0].starts == 1 && r[0].ends == 1 && r[0].call.lc.src == 2002 && r[0].nvoice >= 54 && same_voice(r[0].voice[5], silence), "no encoder: heard %u frames", r[0].nvoice);
 	p25_engine_end(&r[0].e);
 	p25_engine_end(&r[1].e);
 }
