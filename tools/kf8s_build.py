@@ -508,6 +508,9 @@ def main():
                         help='build the temporary P25 calibration profile with RAM-heavy optional services disabled')
     parser.add_argument('--board', action='append', choices=sorted(boards.BOARDS),
                         help='build only this registry board (repeat for multiple boards)')
+    parser.add_argument('--upstream', metavar='COMMIT',
+                        help="build against this RadioFoundry commit instead of RadioFoundry's current main: one on "
+                             "its main that this build contains (a release cut before the next upstream merge)")
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -532,8 +535,11 @@ def main():
     source_repo = product['repo'].removeprefix('https://github.com/') if product else 'dbehnke/RadioFoundry'
     remote = upstream_remote()
     subprocess.run(['git', 'fetch', remote, 'main'], cwd=ROOT, check=True)
-    subprocess.run(['git', 'merge-base', '--is-ancestor', f'{remote}/main', 'HEAD'], cwd=ROOT, check=True)
-    upstream_full = git('rev-parse', f'{remote}/main')
+    main_full = git('rev-parse', f'{remote}/main')
+    upstream_full = git('rev-parse', '--verify', f'{args.upstream}^{{commit}}') if args.upstream else main_full
+    # a pinned commit must be RadioFoundry's (on its main), and the build must contain it like main otherwise
+    subprocess.run(['git', 'merge-base', '--is-ancestor', upstream_full, main_full], cwd=ROOT, check=True)
+    subprocess.run(['git', 'merge-base', '--is-ancestor', upstream_full, 'HEAD'], cwd=ROOT, check=True)
     commit_full = git('rev-parse', 'HEAD')
     commit_stamp = git('rev-parse', '--short=8', 'HEAD')
     upstream, commit = upstream_full[:8], commit_full[:8]
@@ -600,7 +606,7 @@ def main():
                            'build_overrides': image_flags})
             shutil.rmtree(build)
     if (git('branch', '--show-current') != branch or git('rev-parse', 'HEAD') != commit_full or git('status', '--porcelain') or
-            git('rev-parse', f'{remote}/main') != upstream_full):
+            git('rev-parse', f'{remote}/main') != main_full):
         raise ValueError('source changed during the build; refusing to package')
     write_release_sums(package, images)
     profile = 'p25-calibration' if args.parrot else 'agc'
