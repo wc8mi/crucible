@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The install card's words for this radio (tools/crucible_site.py install_card, ADR 001 revision 2). Connect starts
+# update mode through the manufacturer's firmware with no keys; the keys are the factory update mode, the way in when
+# that fails. Tested on the DBB batch only
+version_notice = "CAUTION: Look at the Version screen of the radio. If the code after 909E. is not DBB, Crucible is not tested on your radio. Do not continue."
+need = [
+	{ text = "The programming cable of the radio", note = "The cable connects to the K1 jack of the radio." },
+	{ text = "A 13.8 V power supply", note = "The radio has no battery. The install stops if the supply power stops." },
+	{ text = "The Radioddity firmware file", note = "Version 018, from 2024-05-09 or later. The installer usually reads the voice codec from the radio and asks for this file only if it cannot." },
+]
+problems = [
+	{ text = "The screen stays white and the red LED stays on.", note = "The radio is in the factory update mode. Click Troubleshooting and do the install again." },
+]

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // P25 in the codeplug (core/p25/p25_codeplug.c, docs/spec/p25-codeplug.md) on a simulated NOR flash: the shared vectors
 // (tests/vectors/channel-modes.txt, also read by the Codeplug Editor's tests), defaults, zeroed and short blocks, a
 // conventional channel's set-up from its tag, the radio-wide record and its record; with CONFIG_P25_TRUNK a trunked
@@ -194,6 +195,34 @@ static void test_conv_load(void)
 	channel_t plain = make("Plain", 453300000, 453300000);
 	CHECK(codeplug_set_channel(12, &plain) && codeplug_channel(12, &plain) && !p25_conv_load(12, &plain, &cfg));
 	CHECK(!p25_conv_params(12, &plain, &only));
+	CHECK(!p25_conv_encrypted(10, &c) && !p25_conv_encrypted(11, &c) && !p25_conv_encrypted(12, &plain));
+}
+
+// Encryption required, as another editor writes it (2.4): octet 5 bit 0. The rest of the block reads as before, and a
+// rewrite from the radio keeps octets 5-7
+static void test_conv_encrypted(void)
+{
+	static const uint8_t des[] = { 0x00, 0x34, 0x80, 0x93, 0x82, 0x03, 0x34, 0x12 };	// DES, key 0x1234
+	static const uint8_t bit1[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x02 };			// bit 0 clear: not marked
+	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX };
+	channel_t c = make("Enc", 453100000, 458100000);
+	p25_conv_t only;
+	uint8_t v[32];
+
+	fresh();
+	CHECK(codeplug_set_channel(10, &c) && codeplug_tag_write(10, "Enc", &t, des, sizeof des));
+	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_P25 && !c.rx_only);
+	CHECK(p25_conv_encrypted(10, &c));
+	CHECK(p25_conv_params(10, &c, &only) && only.rx_nac == 0x034 && only.tx_nac == 0x293);
+	only.rx_nac = 0x2A0;
+	CHECK(p25_conv_save(10, &c, &only));
+	CHECK(codeplug_channel(10, &c) && p25_conv_encrypted(10, &c));
+	int n = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_CH_TAG + 9u), v, sizeof v);
+	CHECK(n == (int)(CODEPLUG_TAG_HDR + sizeof des) && memcmp(&v[CODEPLUG_TAG_HDR + 5], &des[5], 3) == 0);
+
+	c = make("Enc2", 453200000, 453200000);
+	CHECK(codeplug_set_channel(11, &c) && codeplug_tag_write(11, "Enc2", &t, bit1, sizeof bit1));
+	CHECK(codeplug_channel(11, &c) && !p25_conv_encrypted(11, &c));
 }
 
 // A P25 channel written from the radio (2.3): the safe stand-in first, then a new tag; an edit after lets it follow
@@ -390,6 +419,7 @@ int main(void)
 	test_vectors();
 	test_conv_load();
 	test_conv_save();
+	test_conv_encrypted();
 #if CONFIG_P25_TRUNK
 	test_trunk_load();
 #endif

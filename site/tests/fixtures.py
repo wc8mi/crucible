@@ -22,11 +22,14 @@ Python it was ported from (site/tests/flasher.test.mjs):
     simulated stub (FakeF4) gives before and after CONFIG, so f4stub.js sends and parses the Python tool's bytes; and
     f4stub's test profile, a board with other SPI wiring
   - for the codeplug editor: the radio's own codeplug code on the host (tests/host/cpsSim), a codeplug it stored
-    and what it reads back, so site/tests/codeplug.test.mjs checks the JavaScript decoder and encoder against it
+    and what it reads back, so site/tests/codeplug.test.mjs checks the JavaScript decoder and encoder against it;
+    and for the codeplug regression check (site/tests/cpcheck.test.mjs) cpsSim under the sanitizers with every mode
+    and with each channel kind's switch off that Crucible may build off, with the kinds each runs
   - simulated radios: cpsSim built once per image of each radio with a codeplug, with that board's name, flash map,
     codeplug base, power levels and full-build features (sim_radios), for site/tests/simradios.test.mjs
 
     python3 site/tests/fixtures.py OUT_DIR
+    python3 site/tests/fixtures.py --codeplug OUT_DIR    only the codeplug regression check's (site/tests/cpcheck.sh)
 """
 import collections
 import concurrent.futures
@@ -370,6 +373,36 @@ def bfloader(out):
 			   "blocks": len(fake.blocks), "header": list(fake.header)}, f, indent=1)
 
 
+def kind_switches():
+	"""The CONFIG_ switches that gate a channel kind: those named in the build condition of a row of the kind registry
+	(core/codeplug/codeplug_modes.h CODEPLUG_KINDS) or of the CODEPLUG_RUNS_ macro it uses"""
+	import re
+	with open(os.path.join(ROOT, "core", "codeplug", "codeplug_modes.h")) as f:
+		src = f.read()
+	kinds = src[src.index("#define CODEPLUG_KINDS(X)"):]
+	kinds = kinds[:kinds.index("\n\n") if "\n\n" in kinds else len(kinds)]
+	found = set(re.findall(r"CONFIG_(\w+)", kinds))
+	for macro in re.findall(r"CODEPLUG_RUNS_(\w+)", kinds):
+		found.add(macro)		# CODEPLUG_RUNS_P25: CONFIG_P25 and the board
+	return found
+
+
+def cpdump_switches():
+	"""The kind switches a Crucible build may turn off: crucible.toml's CI matrix and config/crucible.mk's defaults
+	off; with no crucible.toml (upstream), every kind switch"""
+	import re
+	sys.path.insert(0, os.path.join(ROOT, "tools"))
+	import crucible
+	kinds = kind_switches()
+	c = crucible.config(ROOT)
+	if c is None:
+		return sorted(kinds)
+	off = set(c.get("ci", {}).get("matrix", []))
+	with open(os.path.join(ROOT, "config", "crucible.mk")) as f:
+		off |= set(re.findall(r"^CONFIG_(\w+)\s*\??=\s*n\b", f.read(), re.M))
+	return sorted(off & kinds)
+
+
 def codeplug(out):
 	host = os.path.join(ROOT, "tests", "host")
 	subprocess.run(["make", "-s", "-C", host, "cpsSim"], check=True)
@@ -377,8 +410,18 @@ def codeplug(out):
 	image = os.path.join(out, "codeplug_sim.bin")
 	subprocess.run([sim, "--populate", "--dump", image], stdin=subprocess.DEVNULL, check=True)
 	detail = subprocess.run([sim, "--image", image, "--detail"], capture_output=True, text=True, check=True).stdout
+	# The regression check's dumps (site/tests/cpcheck.test.mjs): every mode, then each kind switch off, sanitized
+	off = cpdump_switches()
+	targets = ["cpsSim-san"] + ["cpsSim-no-" + x for x in off]
+	subprocess.run(["make", "-s", "-j%d" % (os.cpu_count() or 4), "-C", host] + targets, check=True)
+	kinds = lambda prog: [int(x) for x in subprocess.run([prog, "--kinds"], capture_output=True, text=True,
+							     check=True).stdout.split()[1:]]
+	dumps = [{"off": None, "program": os.path.join(host, "cpsSim-san")}]
+	dumps += [{"off": x, "program": os.path.join(host, "cpsSim-no-" + x)} for x in off]
+	for d in dumps:
+		d["kinds"] = kinds(d["program"])
 	with open(os.path.join(out, "codeplug.json"), "w") as f:
-		json.dump({"cpssim": sim, "detail": detail}, f, indent=1)
+		json.dump({"cpssim": sim, "detail": detail, "cpdump": dumps}, f, indent=1)
 
 
 def _cstr(v):
@@ -443,5 +486,19 @@ def sim_radios(out, radios):
 		json.dump({"sims": sims}, f, indent=1)
 
 
+def codeplug_only(out):
+	"""Only what the codeplug regression check reads (site/tests/cpcheck.sh): codeplug.json, radios.json, sims.json"""
+	os.makedirs(out, exist_ok=True)
+	feats = repo.features()
+	radios, _ = repo.boards([f["name"] for f in feats], [v["id"] for v in repo.variants()])
+	codeplug(out)
+	with open(os.path.join(out, "radios.json"), "w") as f:
+		json.dump({"radios": radios}, f)
+	sim_radios(out, radios)
+
+
 if __name__ == "__main__":
-	main(sys.argv[1])
+	if sys.argv[1] == "--codeplug":
+		codeplug_only(sys.argv[2])
+	else:
+		main(sys.argv[1])

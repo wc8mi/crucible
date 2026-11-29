@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The Simplified Technical English rules of Crucible's documentation (ASD-STE100), the one place the lint
+# (tools/ste_lint.py) reads them. A page that breaks one fails the site build (CRUCIBLE.md, "Documentation").
+#
+# The lint checks form, not meaning: it cannot tell if an approved word has its approved meaning, if a sentence is
+# clear, or if a word that is not in [words] is approved. A reviewer still reads every page.
+#
+# Text in `code` and in **bold** (the names of keys, menus and fields as the radio and the site show them) is a
+# technical name: the word checks skip it, the length checks count it.
+
+[length]
+procedure = 20		# words in a sentence of a numbered step
+descriptive = 25	# words in any other sentence
+paragraph = 6		# sentences in a paragraph
+
+[passive]
+# a form of "be", then a past participle: a regular -ed word or one of these
+be = ["am", "is", "are", "was", "were", "be", "been", "being"]
+irregular = ["begun", "broken", "brought", "built", "bought", "caught", "chosen", "done", "drawn", "driven", "found",
+	"given", "gone", "held", "hidden", "kept", "known", "laid", "led", "left", "lost", "made", "meant", "paid",
+	"put", "read", "run", "said", "seen", "sent", "set", "shown", "shut", "sold", "spent", "stuck", "taken",
+	"taught", "thrown", "told", "understood", "won", "worn", "written"]
+# participles that tell a state, not an action, after "is": allowed ("The radio is connected")
+adjectives = ["connected", "disconnected", "selected", "locked", "unlocked", "installed", "damaged", "complete",
+	"incomplete", "necessary", "on", "off", "full", "empty", "correct", "incorrect", "different", "open", "closed",
+	"available", "applicable", "related", "dedicated", "untested", "encrypted", "scrambled", "unchanged"]
+
+[ing]
+# -ing words that are nouns, names or not verbs. Every other word that ends in -ing fails ("Scanning stops" ->
+# "The scan stops")
+allow = ["anything", "bring", "during", "everything", "king", "nothing", "ring", "setting", "settings", "something",
+	"spring", "string", "strings", "thing", "things", "warning", "warnings", "ping", "sing", "wing", "swing",
+	# technical names: the programming cable, signaling tones, DMR roaming
+	"programming", "signaling", "roaming"]
+
+[words]
+# a word STE does not approve, or does not approve in that sense, and what to use. Lowercase, whole words or
+# phrases. Also the words ADR 001 keeps out of what a user reads (flash, bootloader, DFU, stock, codeplug, beta,
+# upgrade, OEM)
+"able" = "can"
+"accomplish" = "do"
+"additional" = "more"
+"allows" = "lets"
+"approximately" = "about"
+"assist" = "help"
+"attempt" = "try"
+"beta" = "test release"
+"bootloader" = "update mode"
+"codeplug" = "channel file"
+"commence" = "start"
+"currently" = "now"
+"desire" = "want"
+"dfu" = "update mode"
+"disable" = "set to off"
+"disabled" = "off"
+"e.g." = "for example"
+"easily" = "(remove)"
+"enable" = "set to on"
+"enabled" = "on"
+"ensure" = "make sure"
+"etc." = "(list all the items)"
+"flash" = "install, update or write"
+"flashing" = "install, update or write"
+"i.e." = "that is"
+"in order to" = "to"
+"initiate" = "start"
+"just" = "(remove)"
+"locate" = "find"
+"might" = "can"
+"need" = "must, or necessary"
+"needs" = "must, or necessary"
+"needed" = "necessary"
+"numerous" = "many"
+"obtain" = "get"
+"oem" = "manufacturer"
+"perform" = "do"
+"please" = "(remove)"
+"prior to" = "before"
+"require" = "must, or necessary"
+"requires" = "must, or necessary"
+"required" = "necessary"
+"simply" = "(remove)"
+"stock" = "the manufacturer's"
+"sufficient" = "enough"
+"upgrade" = "update"
+"utilize" = "use"
+"via" = "through"
+"whether" = "if"
+
+[phrasal]
+# phrasal verbs: a verb and a particle with a meaning of their own
+"back up" = "make a backup"
+"carry out" = "do"
+"come back" = "return"
+"fill in" = "write"
+"find out" = "find"
+"go back" = "return"
+"hold down" = "hold"
+"log in" = "sign in"
+"look up" = "find"
+"pick up" = "get"
+"plug in" = "connect"
+"set up" = "prepare"
+"shut down" = "stop"
+"switch off" = "set to off"
+"switch on" = "set to on"
+"turn off" = "set to off"
+"turn on" = "set to on"
+
+[terms]
+# one word for one thing: the word to avoid and the word these pages use
+"firmware image" = "image"
+"handset" = "radio"
+"transceiver" = "radio"
+"web flasher" = "Crucible site"
+"zone list" = "zones"

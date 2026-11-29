@@ -348,6 +348,8 @@ silent.
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
+- A P25 channel another editor marked as encrypted receives normally, but PTT is refused with "Encrypted: receive
+  only". This firmware has no P25 encryption and never sends such a channel in clear.
 
 ### P25 trunked channels
 
@@ -487,7 +489,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID, and save. A 
   mode removes its YSF settings: the radio asks first.
 - Scan stops on YSF channels and holds on a call you would hear there. Dual watch takes one as A or B, with a channel
   of any other mode as the other one (FM, DMR, P25, NXDN or another YSF channel): the radio listens to each in turn
-  and stays on the one where a call you would hear comes in.
+  and stays on the one where a call you would hear comes in. The pane shows the caller's callsign and DG-ID.
 
 ### Rooms
 
@@ -517,7 +519,8 @@ channels, Codec 2). This version receives only: PTT on M17 is refused.
 - It plays voice calls on the VFO's CAN, or on every CAN with **Hear every CAN** on. Encrypted calls, voice with
   data (Codec 2 1600) and data-only streams show on Home but stay silent.
 - Home shows "M17", the destination ("ALL" for BROADCAST) and a CAN chip. During a call it shows "SRC > DST CAN n",
-  the caller's text message when it sends one, or why the call isn't played.
+  the caller's text message when it sends one, or why the call isn't played. In dual watch, an M17 channel's pane
+  shows the caller's callsign.
 - **CAN**, **Hear every CAN** and **Destination**: **Settings > Talk & listen > M17**. Type the CAN (0-15) or step
   it with Up/Down; **OK** on Destination opens text entry: up to 9 letters, digits, `-`, `/`, `.` and spaces, blank
   for BROADCAST. They are kept when the radio is switched off, and apply to the VFO and to channels in M17 for now.

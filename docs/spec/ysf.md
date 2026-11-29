@@ -290,7 +290,10 @@ callsign and the radio ID can't be set there.
 
 The HIL tests (`tests/hil/test_ysf.py`, feature `ysf`) use them: the mode switch, the DG-IDs through op 44, a stored
 channel written over CPS (opt-in), and a transmission decoded off air by the bench's 4FSK receiver and
-`tools/bench/ysftool.py`, the firmware's own framer and call layer built for the host (opt-in, `--ysf-mhz`).
+`tools/bench/ysftool.py`, the firmware's own framer and call layer built for the host (opt-in, `--ysf-mhz`). With
+feature `ysf_vw` and for V/D mode 1, the same transmission in VW and V/D mode 1 (op 44's voice mode), and a VW and a
+V/D mode 1 call that `ysftool.py gen` writes and the bench's 4FSK transmitter plays, received by the radio (opt-in,
+`--allow-rf`). Receive is checked against our own transmit path; a Yaesu radio is the on-air check.
 
 ### 5.4 Receive through a repeater
 
