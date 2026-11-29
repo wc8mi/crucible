@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 David Behnke
-"""YSF DN on the radio (docs/spec/ysf.md 5).
+"""YSF on the radio (docs/spec/ysf.md 5): DN, and V/D mode 1 and VW (ADR 005).
 
 test_ysf_mode_switch: the channel on view becomes YSF by a temporary mode change (the debug link's mode request,
 debuglink.md 3.8 op 31); the ysf view section must show the engine running (`ysf.on=1`, no new `begin_fails`).
@@ -32,6 +32,21 @@ for the host) decodes the symbols. Pass criteria:
 - on the radio: ysf.tx_calls one more, no ysf.tx_underruns.
 Skipped where the radio's air interface can't transmit YSF (`ysf.fit` without TX) or the radio has no callsign
 (`ysf.callsign` empty: PTT is refused, ysf.md 5.2).
+
+test_ysf_vw_tx, test_ysf_vd1_tx (opt-in as test_ysf_tx_off_air): the same with the VFO's voice mode VW or V/D mode 1
+(op 44's voice, ysf.md 4.4). The call decodes as that data type (VW 3, V/D mode 1 0) with its voice frames: IMBE for
+VW, AMBE for V/D mode 1. VW needs CONFIG_YSF_VW and the IMBE path as the VFO's home path before PTT (`ysf.path=2`,
+ysf.md 5.5). The voice mode is put back.
+
+test_ysf_vw_rx, test_ysf_vd1_rx (opt-in: --allow-rf --allow-service-stop --ysf-mhz MHz; the bench transmits, the radio
+only receives): the VFO on --ysf-mhz in YSF DN, every DG-ID, while the bench's 4FSK transmitter plays one call that
+tools/bench/ysftool.py gen writes in VW or V/D mode 1 (the firmware's own transmit path, standing in for a Yaesu
+radio): RX_FRAMES voice frames from RX_CALL on DG-ID RX_DGID. Pass criteria:
+- one call counted (`ysf.rx_calls`), from RX_CALL, its voice frames of that mode handed on (`ysf.vw_frames`,
+  `ysf.vd1_frames`) less what the first frame's path switch loses (VW) or the sync takes (RX_LOST);
+- VW: the IMBE path taken for the call and the DMR side's again after it (`ysf.path_switches` two more,
+  `ysf.path_fails` none, `ysf.path=1`), and no more than MAX_VW_ERRS bits per frame corrected (`ysf.vw_fec_bits`).
+These check the radio's receive against our own transmit; a Yaesu radio's signal is the on-air check (ADR 005 5).
 """
 import os
 import tempfile
@@ -66,8 +81,30 @@ def ysf_view(radio):
     return v
 
 
+VOICE = {"dn": 0, "vw": 1, "vd1": 2}            # ysf_cp_voice_t (ysf-codeplug.md), op 44's voice
+MODE_DT = {"dn": 2, "vw": 3, "vd1": 0}          # FICH DT (ysf.md 3.2)
+PATH_AMBE, PATH_IMBE = 1, 2                     # ysf.path (ysf.md 5.5)
+
+
 def settings_of(v):
-    return {"tx_dgid": int(v["ysf.tx_dgid"]), "rx_dgid": int(v["ysf.rx_dgid"])}
+    """op 44's arguments for the settings in v: the DG-IDs, and the voice mode and deviation where the firmware has
+    them (ADR 005 step 3)"""
+    s = {"tx_dgid": int(v["ysf.tx_dgid"]), "rx_dgid": int(v["ysf.rx_dgid"])}
+    if "ysf.voice_mode" in v:
+        # The op carries its fields in order: the soft modem's options in force go with the voice mode
+        s.update(bench=as_int(v.get("ysf.rx_bench_off")) or 0, voice=int(v["ysf.voice_mode"]),
+                 narrow=v.get("ysf.narrow") == "1")
+    return s
+
+
+def need_voice_mode(v, mode):
+    """Skips where the firmware can't set mode: no voice mode on the debug link, or VW not built"""
+    if mode == "dn":
+        return
+    if "ysf.voice_mode" not in v:
+        skip("not_built", "the debug link has no YSF voice mode (firmware before ADR 005 step 3)")
+    if mode == "vw" and v.get("ysf.vw") != "1":
+        skip("not_built", "built without CONFIG_YSF_VW")
 
 
 @pytest.mark.feature("ysf")
@@ -103,10 +140,6 @@ def test_ysf_mode_switch(radio):
         radio.wait_for(lambda x: x.get("dmr.active") == "1", 3.0, sections=("dmr",), what="the DMR stack back")
 
 
-PATH_AMBE, PATH_IMBE = 1, 2
-VOICE_DN, VOICE_VW, VOICE_VD1 = 0, 1, 2
-
-
 @pytest.mark.feature("ysf_vw")
 def test_ysf_voice_tile(radio):
     v = ysf_view(radio)
@@ -124,11 +157,11 @@ def test_ysf_voice_tile(radio):
         v = radio.wait_for(lambda x: x.get("mode") == "ysf" and x.get("ysf.on") == "1", 3.0,
                            sections=("core", "ysf"), what="YSF running on the channel")
         run0 = int(v["ysf.run.voice_mode"])
-        if run0 == VOICE_VD1:
+        if run0 == VOICE["vd1"]:
             skip("state", "V/D mode 1 in force (Settings > Talk & listen > YSF): the tile flips DN and VW only")
-        other = VOICE_DN if run0 == VOICE_VW else VOICE_VW
+        other = VOICE["dn"] if run0 == VOICE["vw"] else VOICE["vw"]
         for want in (other, run0):
-            path = PATH_IMBE if want == VOICE_VW else PATH_AMBE
+            path = PATH_IMBE if want == VOICE["vw"] else PATH_AMBE
             radio.go_home()
             radio.press("quick")
             radio.press("6")
@@ -235,12 +268,10 @@ def ysf_decode(job, done=None):
             pytest.fail(f"ysftool: {e}")
 
 
-@pytest.mark.feature("ysf")
-@pytest.mark.radio_tx
-@pytest.mark.bench_service
-@pytest.mark.sdr_rx
-@pytest.mark.needs_switch("VFO")
-def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
+def tx_off_air(radio, sdr_bench, pytestconfig, mode):
+    """The VFO on --ysf-mhz in YSF, voice mode mode, keyed for PTT_S while the bench's 4FSK receiver slices it; asserts
+    the module docstring's pass criteria"""
+    import ysftool
     mhz = rig(pytestconfig, "ysf-mhz")
     hz = round(mhz * 1e6)
     v = ysf_view(radio)
@@ -248,20 +279,29 @@ def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
         skip("no_hw", "the radio's air interface can't transmit YSF")
     if not v.get("ysf.callsign"):
         skip("state", "the radio has no YSF callsign: PTT is refused (ysf.md 5.2)")
+    need_voice_mode(v, mode)
     if not sdr_bench.can_fsk4_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     old = settings_of(v)
+    want_set = {"tx_dgid": TEST_DGID, "rx_dgid": 0}
+    if mode != "dn":
+        want_set.update(bench=old["bench"], voice=VOICE[mode], narrow=False)
     with radio.vfo_session():
         L = radio.link
         try:
             L.vfo_set(hz)
             radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
-            L.ysf_settings(tx_dgid=TEST_DGID, rx_dgid=0)
+            L.ysf_settings(**want_set)
             if radio.core().get("mode") != "ysf":
                 L.dmr_fields(mode="ysf")
-            v0 = radio.wait_for(lambda x: x.get("mode") == "ysf" and x.get("ysf.on") == "1" and
-                                x.get("ysf.run.tx_dgid") == str(TEST_DGID), 3.0, sections=("core", "ysf"),
-                                what="YSF on the VFO")
+            home = PATH_IMBE if mode == "vw" else PATH_AMBE
+
+            def ready(x):
+                return (x.get("mode") == "ysf" and x.get("ysf.on") == "1" and
+                        x.get("ysf.run.tx_dgid") == str(TEST_DGID) and
+                        (mode == "dn" or (x.get("ysf.run.voice_mode") == str(VOICE[mode]) and
+                                          x.get("ysf.path") == str(home))))
+            v0 = radio.wait_for(ready, 3.0, sections=("core", "ysf"), what=f"YSF {mode} on the VFO")
             assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
             radio.lowest_power()
             with sdr_bench.lease():
@@ -278,13 +318,130 @@ def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
     lines = ysf_decode(job, done)
     calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
     stats = next(x for x in lines if x["ev"] == "stats")
-    print(f"\nysf tx: radio {grew}; bench {done.get('summary')}; decoded {stats}")
+    print(f"\nysf {mode} tx: radio {grew}; bench {done.get('summary')}; decoded {stats}")
     assert sum(1 for x in lines if x["ev"] == "call_start") == 1, f"not one call: {calls}"
     last = calls[-1]
     assert last["src"] == v0.get("ysf.callsign") and last["src_id"] == v0.get("ysf.rid"), last
-    assert last["dgid"] == TEST_DGID and last["dt"] == 2, last      # DN voice (V/D mode 2)
+    assert last["dgid"] == TEST_DGID and last["dt"] == MODE_DT[mode], last
     want = int(PTT_S * 1000 / FRAME_MS) - MISSING_FRAMES
     assert stats["call"]["frames"] >= want, f"{stats['call']['frames']} frames, want {want} or more"
-    assert stats["voice_out"] > 0, "no voice frames handed on"
+    assert ysftool.voice_frames(stats, mode) > 0, "no voice frames handed on"
     assert stats["call"]["fich_fail"] <= MAX_FICH_FAIL, stats
     assert grew["tx_calls"] == 1 and grew["tx_underruns"] == 0, grew
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO")
+def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
+    tx_off_air(radio, sdr_bench, pytestconfig, "dn")
+
+
+@pytest.mark.feature("ysf_vw")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO")
+def test_ysf_vw_tx(radio, sdr_bench, pytestconfig):
+    tx_off_air(radio, sdr_bench, pytestconfig, "vw")
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO")
+def test_ysf_vd1_tx(radio, sdr_bench, pytestconfig):
+    tx_off_air(radio, sdr_bench, pytestconfig, "vd1")
+
+
+# --- Receive: a call the bench plays ---
+
+RX_CALL, RX_DGID = "N0YSF", 0
+RX_FRAMES = 60          # voice frames: 1.2 s of voice, a call of 13 to 14 frames
+RX_LOST = 10            # voice frames: the bench's first symbols and, for VW, the path switch (under 100 ms)
+MAX_VW_ERRS = 1.0       # bits corrected per VW voice frame, on average
+FSK4_HEX_MAX = 8192     # symbols the bench takes in the request itself (fsk4_bench.py)
+
+
+def rx_from_bench(radio, sdr_bench, pytestconfig, mode):
+    """The VFO on --ysf-mhz in YSF DN, every DG-ID, while the bench plays one call ysftool.py gen writes in mode.
+    Returns the view's core and ysf sections before and after."""
+    import ysftool
+    mhz = rig(pytestconfig, "ysf-mhz")
+    hz = round(mhz * 1e6)
+    v = ysf_view(radio)
+    if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_RX == 0:
+        skip("no_hw", "the radio's air interface can't receive YSF")
+    if mode == "vw" and v.get("ysf.vw") != "1":
+        skip("not_built", "built without CONFIG_YSF_VW")
+    old = settings_of(v)
+    want_set = {"tx_dgid": 0, "rx_dgid": 0}
+    if "voice" in old:
+        want_set.update(bench=old["bench"], voice=VOICE["dn"], narrow=False)     # DN at home: a VW call takes the IMBE path for itself
+    with radio.vfo_session():
+        L = radio.link
+        try:
+            L.vfo_set(hz)
+            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
+            L.ysf_settings(**want_set)
+            if radio.core().get("mode") != "ysf":
+                L.dmr_fields(mode="ysf")
+            v0 = radio.wait_for(lambda x: x.get("mode") == "ysf" and x.get("ysf.on") == "1" and
+                                x.get("ysf.run.rx_dgid") == "0" and x.get("ysf.path") == str(PATH_AMBE), 3.0,
+                                sections=("core", "ysf"), what="YSF DN on the VFO")
+            with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
+                path = os.path.join(tmp, "call.dibits")
+                n = ysftool.gen(path, RX_CALL, RX_DGID, RX_FRAMES, mode)["syms"]
+                assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
+                with open(path, "rb") as f:
+                    data = f.read()
+                # clip_hz: a bench board's deviation limit, which the root raised cosine's overshoot passes
+                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / BAUD + 2, symbols=n, hex=data.hex(), shape="rrc",
+                                        baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
+                tx.wait(n / BAUD + 30)
+            v1 = radio.wait_for(lambda x: x.get("ysf.rx") != "1" and x.get("ysf.path") == str(PATH_AMBE), 3.0,
+                                sections=("core", "ysf"), what="the reception ended, the DMR side's path back")
+        finally:
+            L.ysf_settings(**old)
+    return v0, v1
+
+
+def rx_check(v0, v1, mode):
+    def grew(key):
+        return (as_int(v1.get(f"ysf.{key}")) or 0) - (as_int(v0.get(f"ysf.{key}")) or 0)
+
+    frames = grew("vw_frames" if mode == "vw" else "vd1_frames")
+    print(f"\nysf {mode} from the bench: calls {grew('rx_calls')}, frames {grew('frames')} (FICH failed "
+          f"{grew('fich_fail')}), voice frames {frames} of {RX_FRAMES}, VW bits corrected {grew('vw_fec_bits')}, "
+          f"path switches {grew('path_switches')} (failed {grew('path_fails')}, dropped {grew('path_drops')}), "
+          f"from {v1.get('ysf.src')} ({v1.get('ysf.src_rid')}), RSSI {v1.get('rssi_dbm')} dBm")
+    assert grew("rx_calls") == 1, f"{grew('rx_calls')} receptions counted"
+    assert v1.get("ysf.src") == RX_CALL, f"the call from {v1.get('ysf.src')!r}, sent from {RX_CALL}"
+    assert frames >= RX_FRAMES - RX_LOST, f"{frames} voice frames handed on of {RX_FRAMES}"
+    if mode == "vw":
+        assert grew("path_switches") == 2 and grew("path_fails") == 0, \
+            f"path switches {grew('path_switches')}, failed {grew('path_fails')}: want to IMBE and back"
+        assert grew("vw_fec_bits") <= MAX_VW_ERRS * frames, f"{grew('vw_fec_bits')} bits corrected in {frames} frames"
+    else:
+        assert grew("path_switches") == 0, "V/D mode 1 is AMBE: no path switch"
+
+
+@pytest.mark.feature("ysf_vw")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_ysf_vw_rx(radio, sdr_bench, pytestconfig):
+    rx_check(*rx_from_bench(radio, sdr_bench, pytestconfig, "vw"), "vw")
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_ysf_vd1_rx(radio, sdr_bench, pytestconfig):
+    rx_check(*rx_from_bench(radio, sdr_bench, pytestconfig, "vd1"), "vd1")
