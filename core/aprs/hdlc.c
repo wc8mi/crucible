@@ -92,7 +92,7 @@ void hdlc_dec_init(hdlc_dec_t *d)
 
 static void append(hdlc_dec_t *d, bool bit)
 {
-	if (d->nbits >= HDLC_BUF_MAX * 8u) {
+	if (d->nbits >= HDLC_DEC_BUF * 8u) {
 		d->in_frame = false;	// too long: wait for the next flag
 		d->nbits = 0;
 		return;

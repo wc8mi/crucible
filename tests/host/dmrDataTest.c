@@ -104,7 +104,10 @@ static void testTMSRoundTrip(bool group, int preambles)
 	dmrDataUDP_t udp;
 	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp));
 	CHECK(udp.appPort == DMR_UDP_PORT_TMS);
-	CHECK(udp.length == (int)(6 + (2 * strlen(text))));
+	CHECK(udp.length == (int)(DMR_TMS_TEXT_START + (2 * strlen(text))));
+	// CR LF ahead of the text, as a MOTOTRBO radio sends it; the decoder drops it
+	static const uint8_t start[] = { 0x0D, 0x00, 0x0A, 0x00, 'H', 0x00 };
+	CHECK(memcmp(&udp.payload[6], start, sizeof(start)) == 0);
 
 	dmrDataTMS_t tms;
 	CHECK(dmrDataDecodeTMS(udp.payload, udp.length, &tms));
@@ -250,6 +253,34 @@ static void testRawPacket(void)
 	CHECK(dmrDataRxPacket.length == 2 && memcmp(dmrDataRxPacket.data, data, 2) == 0);
 	CHECK(!dmrDataGetUDP(&dmrDataRxPacket, &udp) && !dmrDataGetIP(&dmrDataRxPacket, &ip));
 	dumpBursts("raw-short-data", bursts, n);
+}
+
+// The datagram the confirmed sends use, octet for octet, and the longest text: cut at DMR_TMS_TEXT_MAX characters
+// with the prefix, nothing written past DMR_TMS_UDP_MAX
+static void testTMSTextUDP(void)
+{
+	static const uint8_t ab[] = {
+		0x0F, 0xA7, 0x0F, 0xA7, 0x00, 0x16, 0x00, 0x00,		// UDP 4007 to 4007, 22 octets, checksum later
+		0x00, 0x0C, 0xA0, 0x00, 0x83, 0x04,					// TMS length 12, text, no address, s/n 3, UTF-16LE
+		0x0D, 0x00, 0x0A, 0x00, 'A', 0x00, 'B', 0x00,
+	};
+	uint8_t buf[DMR_TMS_UDP_MAX + 2];
+
+	memset(buf, 0x5A, sizeof(buf));
+	int n = dmrDataTMSUDP("AB", 3, false, &buf[1]);
+	CHECK(n == (int)sizeof(ab) && memcmp(&buf[1], ab, sizeof(ab)) == 0);
+
+	char text[DMR_TMS_TEXT_MAX + 10];
+	memset(text, 'x', sizeof(text) - 1);
+	text[DMR_TMS_TEXT_MAX - 1] = 'Z';
+	text[sizeof(text) - 1] = 0;
+	memset(buf, 0x5A, sizeof(buf));
+	n = dmrDataTMSUDP(text, 3, true, &buf[1]);
+	CHECK(n == DMR_TMS_UDP_MAX);
+	CHECK(buf[0] == 0x5A && buf[sizeof(buf) - 1] == 0x5A);
+	dmrDataTMS_t tms;
+	CHECK(dmrDataDecodeTMS(&buf[1 + 8], n - 8, &tms));
+	CHECK(strlen(tms.text) == DMR_TMS_TEXT_MAX && tms.text[DMR_TMS_TEXT_MAX - 1] == 'Z');
 }
 
 static void testTMSAck(void)
@@ -920,7 +951,7 @@ static void testAirtime(void)
 	int arsLen = dmrDataBuildARSRegistration(9991234, ars);
 	struct { const char *what; int payload; int header3; } t[] = {
 		{ "ARS registration (7 digit ID)", arsLen, 9 },
-		{ "TMS, 16 characters", 6 + 32, 5 },		// ID 98 both ways
+		{ "TMS, 16 characters", DMR_TMS_TEXT_START + 32, 5 },		// ID 98 both ways
 		{ "TMS ACK", 5, 5 },
 		{ "LRRP immediate answer with a position", 26, 9 },
 		{ "SNMP GET, 60 octets", 60, 9 },
@@ -1389,6 +1420,7 @@ int main(void)
 	testTMSRates();
 	testIPPackets();
 	testRawPacket();
+	testTMSTextUDP();
 	testTMSAck();
 	testReferenceVectors();
 	testARS();

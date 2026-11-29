@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // P25 channels and systems in the codeplug (p25_codeplug.h, docs/spec/p25-codeplug.md)
 #include <string.h>
 #include "config.h"
@@ -114,6 +115,17 @@ bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out)
 	}
 	p25_conv_decode(b, len < cap ? len : cap, out);
 	return true;
+}
+
+bool p25_conv_encrypted(uint16_t number, const channel_t *ch)
+{
+	uint8_t b[P25_CP_ENCRYPT_AT + 1u + CODEPLUG_TAG_HEAD_MAX];
+	const int cap = (int)(sizeof b - CODEPLUG_TAG_HEAD_MAX);
+	if (ch->kind != CODEPLUG_KIND_P25) {
+		return false;
+	}
+	int len = codeplug_tag_params(number, ch, b, (uint16_t)cap);
+	return len > (int)P25_CP_ENCRYPT_AT && (b[P25_CP_ENCRYPT_AT] & 1u) != 0;
 }
 
 bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out)

@@ -63,7 +63,10 @@ tuned channel or frequency is the core view's as usual.
   channel as a channel change would (P25, NXDN: the engine starts there). Left out: parked channels, P25 trunked
   channels, and NXDN channels at a rate the board can't receive ([p25.md](p25.md) 7.1, [nxdn.md](nxdn.md) 6.4).
 - **VFO scan** steps the VFO frequency by its step from `lo` to `hi` and wraps. Without a range it sweeps the board
-  band the VFO frequency is in. Both ends must be in one band, at least one step apart.
+  band the VFO frequency is in. Both ends must be in one band, at least one step apart. A VFO in a digital mode
+  skips the listen bands inside the range (the AM air band and broadcast FM, [airband-and-broadcast.md](airband-and-broadcast.md)):
+  tuning there would turn the VFO to FM for good. With no other frequency left, the scan ends where it started. An FM
+  VFO scan stops there as usual.
 - **Dual watch** alternates between two channels, skip flags ignored (2.1). `radio_req_scan_dual(pos)` (the debug
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
@@ -101,6 +104,11 @@ The view counts the stops probed (`scan_probes`) and those with sync (`scan_sync
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
 
+The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
+work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while
+scanning, makes the next poll a whole period after it finished. Back-to-back polls would leave the UI and the idle
+task (the watchdog) no time.
+
 Stopping: STOP stays where the scan is. CANCEL goes back to the starting channel or frequency. PTT on a held signal
 stops there and talks back on it; PTT while still searching goes back to the start channel and transmits there. A
 channel, zone, VFO or frequency change by the user ends the scan where the user put it. **Nuisance delete** skips
@@ -130,7 +138,7 @@ A valid swap stops a standalone frequency scan first. Each memory retains its ow
 | The same pair again | Only the selection changes: no retune, the stop goes on (cheap; the UI asks again on every change) |
 | A new pair | The receiver stays where it is when that channel is still one of the two (a call it holds too), else it tunes the selected one |
 | A signal | Holds the receiver as in a scan, then the wait (`dual_delay_ms`, below). Resume mode stop counts as carrier: a signal never ends the watch |
-| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
+| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A look hears a carrier as a scan stop does: on a digital channel by its noise or its strength, once the settle has passed (a look doesn't move the scan's strength floor). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
 | DMR reply window | Holds the selected channel while it runs (PTT talks there). On the other channel it doesn't |
 | PTT | Tunes the selected channel first if the receiver is on the other, and transmits there. The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
 | Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release). The watch pauses there while the key is held |

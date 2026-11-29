@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "p25" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 3590a87f5786fa1ba4d37b7781a81fdee9f34922f61be64ce8618858634b22e9
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "P25 Default" rx 145090000 tx 145090000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 1 kind 2 runs 1 sys 255 rxonly 0 block 0000000000 rxnac 293 txnac 293 squelch 0 encrypted 0
+channel 2 "P25 NAC" rx 453100000 tx 458100000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 2 kind 2 runs 1 sys 255 rxonly 0 block 0134803580 rxnac 034 txnac 035 squelch 1 encrypted 0
+channel 3 "P25 Any" rx 453200000 tx 458200000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 2 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 3 kind 2 runs 1 sys 255 rxonly 0 block 007e8f0000 rxnac f7e txnac 293 squelch 0 encrypted 0
+channel 4 "P25 RX" rx 460500000 tx 465500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 1 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 4 kind 2 runs 1 sys 255 rxonly 1 block 0000000000 rxnac 293 txnac 293 squelch 0 encrypted 0
+channel 5 "P25 Enc" rx 460600000 tx 465600000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 5 kind 2 runs 1 sys 255 rxonly 0 block 0000000000030201 rxnac 293 txnac 293 squelch 0 encrypted 1
+modes other 0 tags 0 p25unit 1234567 nxdnunit 1 m17call ""
+zone 0 "All channels": 1 2 3 4 5
+contact 1 "TG 101" id 101 type 0 ts 0
+contact 2 "Unit 77" id 77 type 1 ts 0
+iddb count 0

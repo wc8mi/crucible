@@ -69,7 +69,8 @@ export function channelOn(target, c) {
 	}
 	if (target.ranges.length && !c.rxOnly && c.txHz > 0 && !inRange(target.ranges, c.txHz, true)) out.push({ code: "target_tx", field: "txHz" });
 	if (target.features) {
-		const need = c.kind ? kindRow(c.kind)?.feature : c.mode === "dmr" ? "DMR" : null;
+		// another editor's channel (opaque) runs on none: its validation warning says so
+		const need = c.kind ? (c.opaque ? null : kindRow(c.kind)?.feature) : c.mode === "dmr" ? "DMR" : null;
 		if (need && !target.features.includes(need)) {
 			out.push({ code: "target_mode", field: "mode", mode: c.kind ? kindRow(c.kind)?.short : "DMR" });
 		}

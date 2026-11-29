@@ -12,8 +12,8 @@
 #   tools/ci.sh --platform stm32f4   every board on that platform (or a comma separated list); with --toolchain,
 #                               the boards both select
 #   tools/ci.sh --matrix        only the feature matrix (no default builds; what the nightly CI adds per push)
-#   tools/ci.sh --steps host,python   only these steps (registry, host, bench, python, firmware, licenses,
-#                                     similarity; default all)
+#   tools/ci.sh --steps host,python   only these steps (registry, host, bench, codeplug, python, firmware,
+#                                     licenses, similarity; default all)
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
@@ -32,6 +32,9 @@
 #      under ASan and UBSan
 #   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25 and NXDN
 #      tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
+#   1c. codeplug: the codeplug regression check (site/tests/cpcheck.sh, docs/dev/cps-and-codeplug.md): golden
+#      codeplugs read by the radio's codeplug code under ASan and UBSan, with each channel kind's switch off, as each
+#      radio, and by the Codeplug Editor (needs Node 20+ and Python 3.11)
 #   2. Python: every tool and HIL test parses; pytest collects tests/hil (when pytest is installed); rfoundry's tests
 #      (tools/rfoundry/tests) and every tool's --self-test (the tools under tools/ and stub/ that have one); the stack
 #      check's self-test
@@ -40,7 +43,8 @@
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
 #      (tools/check_modes.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
-#      pass against rfoundry (site/tests/run.sh, needs Node 20+)
+#      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
+#      documentation build and audit (tools/crucible_site.py --docs-only)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -77,7 +81,7 @@ MATRIX=0
 ONLY=""
 PLATFORMS=""
 TOOLCHAINS=""
-STEPS="registry,host,bench,python,firmware,licenses,similarity"
+STEPS="registry,host,bench,codeplug,python,firmware,licenses,similarity"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--quick) QUICK=1 ;;
@@ -86,13 +90,13 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,69p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
 done
 for s in $(echo "$STEPS" | tr ',' ' '); do
-	case "$s" in registry|host|bench|python|firmware|licenses|similarity) ;; *) echo "ci: unknown step $s" >&2; exit 2 ;; esac
+	case "$s" in registry|host|bench|codeplug|python|firmware|licenses|similarity) ;; *) echo "ci: unknown step $s" >&2; exit 2 ;; esac
 done
 [ "$QUICK" = 1 ] && [ "$MATRIX" = 1 ] && { echo "ci: --quick and --matrix exclude each other" >&2; exit 2; }
 [ -n "$ONLY" ] && [ -n "$PLATFORMS$TOOLCHAINS" ] && { echo "ci: --board excludes --platform and --toolchain" >&2; exit 2; }
@@ -222,6 +226,24 @@ for mk in tools/bench/*/Makefile; do
 	fi
 	rm -rf "$OUT/bench-$name"
 done
+fi
+
+# ── 1c. codeplug regression check ───────────────────────────────────────────
+# The golden codeplugs read by the radio's codeplug code (sanitized, with each kind switch off, as each radio) and by
+# the Codeplug Editor (site/tests/cpcheck.sh). The site tests in the python step run it too; this step names it
+if step codeplug; then
+echo "== codeplug regression check"
+if ! command -v node > /dev/null; then
+	skip "codeplug regression check: node not installed"
+elif [ -z "$REG_PY" ]; then
+	skip "codeplug regression check: no Python 3.11 or later (set RFOUNDRY_PYTHON)"
+elif RFOUNDRY_SITE_FIXTURES="$OUT/cpcheck" PYTHON="$REG_PY" site/tests/cpcheck.sh > "$OUT/cpcheck.log" 2>&1; then
+	ok "codeplug regression check: $(grep -E '^. pass' "$OUT/cpcheck.log" | sed 's/^. //')"
+else
+	tail -30 "$OUT/cpcheck.log"
+	bad "codeplug regression check (see $OUT/cpcheck.log)"
+fi
+rm -rf "$OUT/cpcheck"
 fi
 
 # ── 2. Python ────────────────────────────────────────────────────────────────
@@ -407,6 +429,19 @@ for f in sys.argv[1:]:
 		else
 			tail -20 "$OUT/i18n-site.log"
 			bad "site catalogs and second language (see $OUT/i18n-site.log)"
+		fi
+		# Crucible's site and documentation (CRUCIBLE.md, "Documentation"): the tools' self-tests, then the docs build
+		# and its audit (switch coverage both ways, STE, links, stale facts)
+		if [ -f crucible.toml ]; then
+			if { $SITE_PY tools/ste_lint.py --self-test && $SITE_PY tools/crucible_docs.py --self-test \
+				&& $SITE_PY tools/crucible_site.py --self-test \
+				&& $SITE_PY tools/crucible_site.py --docs-only --out "$OUT/crucible-docs"; } > "$OUT/crucible-docs.log" 2>&1
+			then
+				ok "Crucible site and documentation: $(ls "$OUT/crucible-docs/docs" | grep -c '\.html$') pages, audit passed"
+			else
+				tail -30 "$OUT/crucible-docs.log"
+				bad "Crucible site and documentation (see $OUT/crucible-docs.log)"
+			fi
 		fi
 	else
 		skip "web site build: site/requirements.txt not installed (pip install -r site/requirements.txt, or install uv)"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 David Behnke
-// Crucible's installer front page (ADR 001): the browser gate, the terms once per computer, the Update door. The hash
-// names the screen. Update opens the shared flasher page (update.html); a first install is RadioFoundry's (a link).
+// Crucible's installer front page (ADR 001): the browser gate, the terms once per computer, the Install and Update
+// doors. The hash names the screen. Both open the shared flasher page: update.html#install with the install card.
 
 import { canInstall, route } from "./gate.js";
 import { nextPosts, pressesFor } from "./news.js";

@@ -858,27 +858,32 @@ int dmrDataBuildUDP(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, ui
 
 #if CONFIG_DMR_TMS
 // Motorola TMS simple text message: length, header (0xA0, or 0xE0 to request an ACK), no address,
-// sequence number, encoding, then the text as UTF-16LE
+// sequence number, encoding, then CR LF and the text as UTF-16LE. A MOTOTRBO radio starts its text with CR LF, and
+// some receivers drop the first two characters on that account: without it they lost the start of ours
 static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tms)
 {
 	int textLen = strlen(text);
 
-	if (textLen > 140)
+	if (textLen > DMR_TMS_TEXT_MAX)
 	{
-		textLen = 140;
+		textLen = DMR_TMS_TEXT_MAX;
 	}
 
-	int length = 6 + (2 * textLen);
+	int length = DMR_TMS_TEXT_START + (2 * textLen);
 	putU16(&tms[0], length - 2);
 	tms[2] = ackRequested ? 0xE0 : 0xA0;
 	tms[3] = 0x00;
 	tms[4] = 0x80 | (seq & 0x1F);
 	tms[5] = 0x04;
+	tms[6] = '\r';
+	tms[7] = 0x00;
+	tms[8] = '\n';
+	tms[9] = 0x00;
 
 	for (int i = 0; i < textLen; i++)
 	{
-		tms[6 + (2 * i)] = (uint8_t)text[i];
-		tms[7 + (2 * i)] = 0x00;
+		tms[DMR_TMS_TEXT_START + (2 * i)] = (uint8_t)text[i];
+		tms[DMR_TMS_TEXT_START + 1 + (2 * i)] = 0x00;
 	}
 	return length;
 }
@@ -896,7 +901,7 @@ static int tmsUdp(uint8_t *l4, int length)
 int dmrDataBuildTMS(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t seq, bool ackRequested,
 						uint8_t blockType, int preambles, dmrBurst_t *out, int maxBursts)
 {
-	DMR_DATA_BUFFER static uint8_t tms[6 + (2 * 140)];
+	DMR_DATA_BUFFER static uint8_t tms[DMR_TMS_PDU_MAX];
 	int length = tmsText(text, seq, ackRequested, tms);
 
 	return dmrDataBuildUDP(group, dst, src, DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS, tms, length, blockType, preambles, out, maxBursts);

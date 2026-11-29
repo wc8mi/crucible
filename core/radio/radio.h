@@ -78,6 +78,7 @@ typedef enum {
 	TXDENY_AES_WAIT,	// AES: the MI reservation is not saved yet (dmrAesSeq_t)
 	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
 	TXDENY_AES_MIGRATION,	// AES: legacy settings require owner recovery and restart
+	TXDENY_ENCRYPTED,	// a P25 channel marked encrypted, which this firmware can't send (p25-codeplug.md 2.4)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a

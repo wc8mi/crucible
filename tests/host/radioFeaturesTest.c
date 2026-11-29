@@ -12,6 +12,7 @@
 #include "board.h"
 #undef board
 #include "radio/radio_sm.h"
+#include "radio/radio_deadline.h"
 #include "radio/scan.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
@@ -583,6 +584,33 @@ static void test_scan_step_reads(void)
 	usable_reads = usable_origin_reads = 0;
 	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 2);
 	CHECK(usable_origin_reads == 1);
+}
+
+// The radio task's deadlines (radio_deadline.h): on time, the polls keep their cadence; a run of polls that each
+// outlast the period (a scan's slow retunes) still leaves a whole period idle after each one for the lower priority
+// tasks, instead of polling back to back; tick counts wrap
+static void test_radio_deadlines(void)
+{
+	const uint32_t P = RADIO_POLL_MS;
+	CHECK(radio_deadline_next(100, P, 104) == 100 + P);	// on time: the cadence holds
+	CHECK(radio_deadline_next(100, P, 100 + P) == 100 + 2 * P);	// finished just as the next was due
+	// the task loop with every poll taking 35 ms: time other tasks get between polls
+	uint32_t t = 1000, due = t, idle_min = UINT32_MAX;
+	for (int i = 0; i < 100; i++) {
+		if ((int32_t)(t - due) < 0) {
+			uint32_t idle = due - t;	// the task waits: the others run
+			if (idle < idle_min) {
+				idle_min = idle;
+			}
+			t = due;
+		}
+		t += 35;	// the poll
+		due = radio_deadline_next(due, P, t);
+	}
+	CHECK(idle_min == P);
+	// across the wrap
+	CHECK(radio_deadline_next(UINT32_MAX - 19, P, UINT32_MAX - 3) == (uint32_t)(UINT32_MAX - 19 + P));
+	CHECK(radio_deadline_next(UINT32_MAX - 19, P, 9) == 9 + P);
 }
 
 static void test_scan_engine(void)
@@ -2619,6 +2647,30 @@ static void test_dual_wait(void)
 	settings_end(now);
 	radio_sm_init(&sm, now);
 	CHECK(sm.set.dual_delay_ms == RADIO_DUAL_DELAY_MS);
+}
+
+// A look at a DMR channel in the wait after a call: a receiver whose noise reading stays up on a DMR signal shows it
+// by its strength only. The look counts the strength too, as a scan stop does, so the channel shows Busy
+static void test_dual_digital_busy(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 500));
+	signal_on(0, 146520000, 30, no_tone);
+	run(300);
+	CHECK(on_ref(home) && sm.view.scan_phase == SCAN_PH_HOLD);
+	signal_on(1, 438500000, 120, no_tone);	// the noise reading doesn't drop; the strength (-80 dBm) rises
+	hw.sig[1].tdma = true;
+	hw.sig[0].hz = 0;
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(sm.view.dual_busy == 2);
+	// Gone: the next look clears the mark
+	hw.sig[1].hz = 0;
+	CHECK(wait_on(dmr, 300) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.dual_busy == 0);
+	dual_stop();
 }
 
 // What the debug link sends during the watch (radio-features.md 2.1): a position, a zone or a frequency acts on the
@@ -5128,6 +5180,7 @@ static void test_host_audio(void)
 
 int main(void)
 {
+	test_radio_deadlines();
 	test_scan_engine();
 	test_scan_step_reads();
 	test_battery_module();
@@ -5151,6 +5204,7 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_standalone_vfo_swap();
 	test_dual_wait();
+	test_dual_digital_busy();
 	test_dual_resume_time();
 	test_dual_requests();
 	test_dual_rx2();
