@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Host tests for rfoundry: sector planning, manifests, the codec merge library, key derivation, the codec decision,
 and end-to-end runs against the fake bootloader. No USB, no radio, no real key or stock file.
 
@@ -2445,40 +2446,17 @@ class CodecCopyEverywhere(unittest.TestCase):
 
 
 class FlashLog(unittest.TestCase):
-    """The start and finish messages of a real flash (simulations send nothing), with urlopen replaced."""
+    """Crucible's rfoundry reports no flash to anyone."""
 
-    def setUp(self):
-        self.sent = []
-        real = cli.urllib.request.urlopen
-
-        def fake(req, timeout=None, context=None):
-            self.sent.append((req.get_method(), req.full_url, json.loads(req.data)))
-            return io.BytesIO(b"")
-        cli.urllib.request.urlopen = fake
-        self.addCleanup(setattr, cli.urllib.request, "urlopen", real)
-        os.environ.pop("REPORTING", None)
-
-    def args(self, off=False):
-        return cli.build_parser().parse_args(["flash", "x.bin"] + (["--no-reporting"] if off else []))
-
-    def test_start_and_finish(self):
-        man = {"version": "v0.1.0", "variant": "full", "features": "FM,DMR"}
-        started = cli.flash_started(self.args(), DM1701, man)
-        cli.flash_finished(started, dfumod.DfuError("no answer from /Users/someone/rfoundry/x.bin"))
-        (m1, u1, b1), (m2, u2, b2) = self.sent
-        self.assertEqual((m1, b1["task"], b1["source"], b1["radio"], b1["firmware"], b1["variant"], b1["features"]),
-                         ("POST", "install", "own", "dm1701", "v0.1.0", "full", "FM,DMR"))
-        self.assertEqual((m2, u2), ("PATCH", u1 + "/" + b1["id"]))
-        self.assertEqual(b2["result"], "fail")
-        self.assertNotIn("someone", b2["reason"])
-
-    def test_opt_out(self):
-        self.assertIsNone(cli.flash_started(self.args(off=True), DM1701, {}))
-        os.environ["REPORTING"] = "0"
-        self.addCleanup(os.environ.pop, "REPORTING", None)
-        self.assertIsNone(cli.flash_started(self.args(), DM1701, {}))
-        cli.flash_finished(None)
-        self.assertEqual(self.sent, [])
+    def test_never_sends(self):
+        # Crucible sends nothing to RadioFoundry's services (CRUCIBLE.md rule 6): no flash log, with or without
+        # --no-reporting
+        self.assertFalse(hasattr(cli, "FLASH_LOG_URL"))
+        args = cli.build_parser().parse_args(["flash", "x.bin"])
+        self.assertIsNone(cli.flash_started(args, DM1701, {"version": "v0.1.0"}))
+        cli.flash_finished(None, dfumod.DfuError("x"))
+        args = cli.build_parser().parse_args(["flash", "x.bin", "--no-reporting"])
+        self.assertIsNone(cli.flash_started(args, DM1701, {}))
 
 
 class AfterFlash(unittest.TestCase):

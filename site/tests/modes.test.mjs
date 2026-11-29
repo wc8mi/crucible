@@ -511,6 +511,61 @@ test("YSF: a channel round-trips, the callsign record too, and no field holds a 
 	assert.deepEqual(probs, ["ysf_callsign"]);
 });
 
+// --- M17 (docs/spec/m17-codeplug.md) ---
+
+import * as m17 from "../static/js/codeplug/mode_m17.js";
+
+test("M17: a channel round-trips; BROADCAST is written ALL; reserved bits and bytes past the block stay", () => {
+	assert.deepEqual(m17.m17Kind.newParams(), { can: 0, hearAny: false, dest: "" });
+	assert.equal(hexOf(m17.encodeChan(m17.m17Kind.newParams())), "00414C4C202020202020");
+	const v = m17.encodeChan({ can: 12, hearAny: true, dest: "m17-m17 a" }, Uint8Array.of(0xE3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAA));
+	assert.equal(hexOf(v), "FC4D31372D4D31372041AA");
+	assert.deepEqual(m17.decodeChan(v), { can: 12, hearAny: true, dest: "M17-M17 A" });
+	assert.equal(m17.encodeChan({ can: 16, hearAny: false, dest: "" })[0], 0, "a CAN out of range writes 0");
+	assert.equal(m17.decodeChan(m17.encodeChan({ can: 3, dest: "W1AW&" })).dest, "", "a bad destination writes BROADCAST");
+});
+
+test("M17: blocks as other M17 editors write them, and short or odd ones", () => {
+	const ascii = (s) => Uint8Array.from([...s].map((c) => c.charCodeAt(0)));
+	const block = (b0, dest) => Uint8Array.of(b0, ...ascii(dest));
+	assert.deepEqual(m17.decodeChan(block(0, "ALL      ")), { can: 0, hearAny: false, dest: "" });
+	assert.deepEqual(m17.decodeChan(block(5, "W1AW     ")), { can: 5, hearAny: false, dest: "W1AW" });
+	assert.deepEqual(m17.decodeChan(block(0x1F, "m17-m17 c")), { can: 15, hearAny: true, dest: "M17-M17 C" });
+	assert.deepEqual(m17.decodeChan(Uint8Array.of(2, 0x57, 0x31, 0, 0, 0, 0, 0, 0, 0)), { can: 2, hearAny: false, dest: "W1" }, "NUL padded");
+	assert.deepEqual(m17.decodeChan(new Uint8Array(0)), { can: 0, hearAny: false, dest: "" }, "absent: CAN 0, BROADCAST");
+	assert.deepEqual(m17.decodeChan(block(1, "W1AW#    ")).dest, "", "a character out of the set: BROADCAST");
+});
+
+test("M17: the callsign record; the fields; the problems", () => {
+	assert.equal(m17.encodeRadio({ callsign: "" }), null, "none: the YSF callsign, else the radio name's");
+	assert.equal(hexOf(m17.encodeRadio({ callsign: "n0call" })), "4E3043414C4C000000");
+	assert.deepEqual(m17.decodeRadio(m17.encodeRadio({ callsign: "W1AW/P" })), { callsign: "W1AW/P" });
+	assert.deepEqual(m17.decodeRadio(Uint8Array.of(0x41, 0x20, 0x42)), { callsign: "" }, "a space inside: unset");
+	assert.deepEqual(m17.m17Kind.fields().map((f) => f.key), ["can", "dest", "hearAny"]);
+	const probs = [];
+	const problem = { err: (f, code) => probs.push([f, code]), warn: () => {} };
+	m17.m17Kind.validate(null, { can: 0, dest: "W1AW&" }, problem);
+	m17.m17Kind.validate(null, { can: 0, dest: "TOOLONGDEST" }, problem);
+	m17.m17Kind.validate(null, { can: 0, dest: "M17-M17 A" }, problem);
+	m17.m17Kind.settings.validate({ callsign: "W1 AW" }, problem);
+	assert.deepEqual(probs, [["dest", "m17_dest"], ["dest", "m17_dest"], ["callsign", "m17_callsign"]]);
+});
+
+test("M17: a channel of kind 7 encodes and decodes with its block, and the callsign record with it", () => {
+	const m = empty();
+	const c = newChannel({ name: "M17 Ref", rxHz: 433475000, txHz: 433475000 });
+	m.channels.push(c);
+	setKind(m, c, 7);
+	Object.assign(c.params, { can: 9, hearAny: true, dest: "M17-M17 A" });
+	m.modeSettings = { ...m.modeSettings, 7: { callsign: "N0CALL" } };
+	const back = decode(encode(m));
+	const b = back.channels.find((x) => x.name === "M17 Ref");
+	assert.equal(b.kind, 7);
+	assert.deepEqual(b.params, { can: 9, hearAny: true, dest: "M17-M17 A" });
+	assert.ok(b.tagTx, "transmits by default");
+	assert.deepEqual(back.modeSettings[7], { callsign: "N0CALL" });
+});
+
 // A codeplug with an NXDN channel on a group, one on a unit, and the radio-wide unit ID
 function nxdnSample() {
 	const m = empty();

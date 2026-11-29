@@ -11298,6 +11298,37 @@ void m17_callsign(const char *radio_name, char out[M17_CP_CALL_LEN + 1])
 	(void)radio_name;
 	memcpy(out, m17_call_stub, sizeof m17_call_stub);
 }
+// The settings record's bytes as the channel block's (radio_m17_seed): CAN, hear every CAN, the destination trimmed
+void m17_chan_decode(const uint8_t *b, int len, m17_chan_t *out)
+{
+	memset(out, 0, sizeof *out);
+	if (len < 1)
+		return;
+	out->can = b[0] & M17_CP_CAN_MASK;
+	out->hear_any = (b[0] & M17_CP_HEAR_ANY) != 0;
+	int n = len - 1 < (int)M17_CP_DEST_LEN ? len - 1 : (int)M17_CP_DEST_LEN;
+	memcpy(out->dest, b + 1, (size_t)(n > 0 ? n : 0));
+	while (n > 0 && (out->dest[n - 1] == ' ' || out->dest[n - 1] == '\0'))
+		out->dest[--n] = '\0';
+	if (strcmp(out->dest, "ALL") == 0)
+		out->dest[0] = '\0';
+}
+// The UI's side (ui_svc_storage.c), not driven here
+bool m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *c)
+{
+	(void)ch;
+	if (number < 1 || number > NCH)
+		return false;
+	stored_m17[number] = *c;
+	return true;
+}
+bool m17_dest_ok(const char *s) { return strlen(s) <= M17_CP_DEST_LEN; }
+void m17_radio_encode(const m17_radio_t *r, uint8_t out[M17_CP_CALL_LEN])
+{
+	memset(out, 0, M17_CP_CALL_LEN);
+	memcpy(out, r->callsign, strnlen(r->callsign, M17_CP_CALL_LEN));
+}
+void m17_radio_load(m17_radio_t *out) { out->callsign[0] = '\0'; }
 
 static void m17_view_text(char *buf, size_t cap)
 {
@@ -11332,6 +11363,19 @@ static void test_m17(void)
 	memset(fair, 0, sizeof(fair));
 	start();
 	aud.feed = true;
+
+	// The settings record's VFO bytes seed the RAM settings at boot (radio_sm): CAN, hear every CAN, the destination
+	// trimmed; ALL is BROADCAST
+	radio_m17_settings_t seeded;
+	radio_m17_settings(&seeded);
+	CHECK(seeded.can == 0 && !seeded.hear_any && seeded.dest[0] == '\0');
+	radio_m17_seed(0x10u | 7u, "M17-M17 A");
+	radio_m17_settings(&set);
+	CHECK(set.can == 7 && set.hear_any && strcmp(set.dest, "M17-M17 A") == 0);
+	radio_m17_seed(3u, "ALL      ");
+	radio_m17_settings(&set);
+	CHECK(set.can == 3 && !set.hear_any && set.dest[0] == '\0');
+	radio_m17_set_settings(&seeded);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());

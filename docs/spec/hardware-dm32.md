@@ -1226,7 +1226,7 @@ Values written at init; field meanings from the datasheet:
 | 0x13 | CR_CK | 0x40 | MCLK / 2, 24 MHz |
 | 0x1F | GCR_DACL | 0x80 | left shared, 0 dB (bits 5:0: 0..31 = 0..−31 dB, 63..32 = +1..+32 dB). 0x87 (−7 dB) was quiet on FM receive; the scale direction checked on RadioFoundry at bring-up (2026-10-14) |
 | 0x23 | GCR_MIC1 | 0x00 | 0 dB |
-| 0x25 | GCR_ADCL | 0x8B | shared, +11 dB (bits 5:0 = 0..42 dB). Mic gain settings for FM and DMR are written here with bit 7 set |
+| 0x25 | GCR_ADCL | 0x8B | shared, +11 dB (bits 5:0 = 0..42 dB). Mic gain settings for FM and DMR are written here with bit 7 set. Firmware: 11 dB in FM (`MIC_GAIN_FM_DB`, at power-on and each FM entry), 5 dB plus the Mic input setting in DMR mode (`MIC_GAIN_DIGITAL_DB`, at each DMR entry), below |
 | 0x2B | CR_DAC_AGC | 0x00 | DAC AGC off |
 | 0x2F | CR_ADC_AGC | 0x00 | ADC AGC off |
 | 0x30 | DR_ADC_AGC | 0x34 | AGC data byte |
@@ -1240,6 +1240,15 @@ gain. The board leaves the register as it is (it also feeds the VOX meter) and a
 AMBE+2 encoder, with the core's peak limiter (`hal_radio_t.mic_pcm_db`, [radio-features.md](radio-features.md) 3.6).
 Expected: about -19 dBFS; not yet measured on air. This remains a provisional AMBE calibration. P25 transmit
 and its local diagnostic use their own PCM leveling and do not apply this offset.
+
+Close speech clips the ADC at 11 dB (M17 on air, 2026-11-28, a person close to the mic for 22 s: the mic peak at
+32768, 3 clipped 20 ms blocks, and the TX leveler cutting 7.8 dB to reach -30 dBFS). A clip before the leveler is
+one no TX level repairs, so DMR mode, which carries DMR and the air interface's voice (P25, NXDN, M17), sets 6 dB
+less: `MIC_GAIN_DIGITAL_DB` = 5 dB, and the PCM gain for AMBE+2 rises from 12 to 18 dB to keep DMR's level into the
+encoder. The other modes' levelers take up the 6 dB; with Digital AGC TX off, their manual gain sends about 6 dB less
+than before. FM keeps 11 dB, written again at each FM entry, so FM deviation and the VOX meter in FM are unchanged;
+in DMR mode the VOX meter sees the 6 dB less. The Mic input setting (`hal_radio_t.mic_input`) moves the DMR-mode gain
+1 dB a step. Untested on the radio.
 
 APRS AFSK transmit (measured on the SDR bench, a UHF test frequency, 25 kHz, lowest power): the tones go out with
 the microphone on the DMR path (0x2E = 0) and the codec's microphone muted. On the FM path (0x2E = 1) the microphone

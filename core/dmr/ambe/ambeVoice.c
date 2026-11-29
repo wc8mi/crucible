@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DMR voice glue: call stack frames <-> FEC <-> vocoder <-> PCM blocks (ambeVoice.h)
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
@@ -7,6 +8,7 @@
 #include "dsp/fxp.h"
 #include "dsp/mic_gain.h"
 #include "dsp/tx_level.h"
+#include "audio/tx_meter.h"
 #include "radio/sigtone.h"
 
 #include <stddef.h>
@@ -582,6 +584,7 @@ static void tx_block(const int16_t *mic)
 		}
 		stats.tx_mic_peak = stats.tx_enc_peak = stats.tx_limited_blocks = 0;
 		stats.tx_mic_muted = 0;
+		tx_meter_begin();
 		uint16_t gain_q8 = LOAD(mic_gain_q8);
 		stats.tx_gain_q16 = (uint32_t)gain_q8 << 8;
 #if CONFIG_TX_MIC_LIMITER
@@ -685,6 +688,7 @@ static void tx_block(const int16_t *mic)
 		// were, so the speech after the beep starts at the gain it had before it
 		enc_peak = 0;
 	} else {
+		const int16_t *raw = mic;	// the call screen's TX levels: before and after the gain (tx_meter.h)
 		uint16_t gain_q8 = LOAD(mic_gain_q8);
 		stats.tx_gain_q16 = (uint32_t)gain_q8 << 8;
 #if CONFIG_TX_MIC_LIMITER
@@ -706,6 +710,7 @@ static void tx_block(const int16_t *mic)
 		}
 		enc_peak = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, false).peak;
 #endif
+		tx_meter_block(raw, mic, AUDIO_BLOCK_SAMPLES);
 	}
 	if (enc_peak > stats.tx_enc_peak) {
 		stats.tx_enc_peak = enc_peak;
