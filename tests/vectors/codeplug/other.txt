@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "other" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 13e8c8c8aee2b66478ad6302aed65fa37e1860a7999aabc7611fcdfd63461002
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "AM" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 1 kind 254 runs 0 sys 255 rxonly 0 block -
+channel 2 "YSF6" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 2 kind 254 runs 0 sys 255 rxonly 0 block -
+channel 3 "DSTAR" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 3 kind 254 runs 0 sys 255 rxonly 0 block -
+channel 4 "NXDN AES" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 4 kind 254 runs 0 sys 255 rxonly 0 block -
+channel 5 "Our NoKey" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 5 kind 5 runs 1 sys 255 rxonly 0 block 0000 ref 0
+channel 6 "Our Scr" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 1 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 6 kind 254 runs 0 sys 255 rxonly 1 block -
+channel 7 "Plain" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 1 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+modes other 1 tags 3 p25unit 3100001 nxdnunit 1 m17call ""
+zone 0 "All channels": 1 2 3 4 5 6 7
+iddb count 0

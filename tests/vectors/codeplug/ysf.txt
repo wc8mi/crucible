@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "ysf" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 673232796a1849d1016fc24b0a131a7ef8ec50ab8c8a4647ea6054f7ca09c753
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "YSF DN" rx 145587500 tx 145587500 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+ysf 1 txdgid 0 rxdgid 0 voice 0 narrow 0
+mode 1 kind 103 runs 1 sys 255 rxonly 0 block 000002
+channel 2 "YSF VW" rx 438500000 tx 431100000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+ysf 2 txdgid 12 rxdgid 0 voice 1 narrow 1
+mode 2 kind 103 runs 1 sys 255 rxonly 0 block 0c0007
+channel 3 "YSF VD1" rx 438600000 tx 431200000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+ysf 3 txdgid 40 rxdgid 40 voice 2 narrow 0
+mode 3 kind 103 runs 1 sys 255 rxonly 0 block 282800
+modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call ""
+zone 0 "All channels": 1 2 3
+iddb count 0

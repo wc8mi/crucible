@@ -1353,6 +1353,11 @@ msgid "YSF call"
 msgstr "Appel YSF"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_M17_CALL"
+msgid "M17 call"
+msgstr "Appel M17"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "Signal AM"
@@ -5606,6 +5611,11 @@ msgstr "AES : attente, réessayez"
 msgctxt "WHY_AES_MIGRATION"
 msgid "AES recovery required"
 msgstr "Récupération AES requise"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_ENCRYPTED"
+msgid "Encrypted: receive only"
+msgstr "Chiffré : réception seule"
 
 #: core/ui/ui_screens.c
 msgctxt "WHY_MODE_NOT_IN_BUILD"
