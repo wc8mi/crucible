@@ -70,8 +70,28 @@ function load(model, name, { fromRadio = false } = {}) {
 	S.iddbChanged = false;
 	S.iddbSkipped = null;
 	if (!fromRadio && S.conn) S.conn.dbKnown = false;
+	otherLayoutNote(model);
 	refresh();
 	draftSoon();
+}
+
+// A codeplug made by another editor whose tag ids clash with ours (codeplug/foreign.js): one warning, kept above the
+// messages that follow the open until it is dismissed or another codeplug is loaded
+let otherNote = null;
+function otherLayoutNote(model) {
+	otherNote = null;
+	const o = model.otherLayout;
+	if (!o) return;
+	const n = h("div", { class: "notice warn" }, h("p", {}, t("editor.other_layout", { n: o.channels })));
+	const close = button("×", () => {
+		n.remove();
+		otherNote = null;
+	}, { quiet: true });
+	close.setAttribute("aria-label", t("editor.dismiss"));
+	close.classList.add("ed-dismiss");
+	n.prepend(close);
+	otherNote = n;
+	messages.replaceChildren(n);
 }
 
 // Run fn as one undoable change. A channel it left in a listen band (an import, a pasted RX) gets TX on RX in the same
@@ -114,7 +134,7 @@ function say(text, kind = "info", { report = null } = {}) {
 	close.setAttribute("aria-label", t("editor.dismiss"));
 	n.prepend(close);
 	close.classList.add("ed-dismiss");
-	messages.replaceChildren(n);
+	messages.replaceChildren(...(otherNote ? [otherNote] : []), n);
 }
 
 // --- Rendering ---
@@ -752,7 +772,7 @@ async function connect() {
 					const r = await toSerial();
 					say(t(r.back ? "flash.net.switched" : "flash.net.switch_unseen"), r.back ? "info" : "warn");
 				});
-				messages.firstChild?.append(h("p", {}, go), h("p", { class: "small" }, t("flash.net.not_secure")));
+				messages.lastChild?.append(h("p", {}, go), h("p", { class: "small" }, t("flash.net.not_secure")));
 				return null;
 			}
 		}

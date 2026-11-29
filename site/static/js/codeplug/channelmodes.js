@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The channel-mode layer of the editing model (docs/spec/channel-modes.md): channel tags, systems, their entries and
 // secrets, and the kinds' radio-wide records, in the codeplug settings area. Generic: a kind's or a type's bytes are
 // its mode module's (modes.js); a kind or type this editor doesn't know is kept byte for byte, and so is every byte a
@@ -14,11 +15,15 @@
 // (the module's; null for an unknown type), entries: [{cls, group, control, flags, chan, rxHz, txHz, the class's
 // fields, raw}], secret (the module's fields, {raw} for a type without, null for none), flagsRaw, raw}.
 // m.modeSettings: {kind id: the module's fields}.
+// A channel whose tag is another editor's (foreign.js) has opaque set: it reads as a kind this editor doesn't know
+// (params null), whatever its id means here, and its tag is kept byte for byte. m.otherLayout: {channels: how many
+// read as its, tags: how many of its kinds are stored} when the codeplug shows that editor's layout, else null.
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
 import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
+import { detectLayout, otherChannel } from "./foreign.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00, traffic: 0x1900 };
 export const MODE_LIMITS = { systems: 255, entries: 256, tags: 1024, traffic: 1024, name: 16 };
@@ -135,10 +140,23 @@ export function decodeModes(m, b) {
 		const traffic = typeRow(s?.type)?.module.traffic?.decode(value);
 		if (traffic) s.trafficKeys.push({ ...traffic, slot: key });
 	}
+	// another editor's layout: its signs in every tag stored, live or not, and its keyring
+	const signs = detectLayout(b, entries.filter((e) => inFamily(e.key, MODE_KEY.tag, MODE_LIMITS.tags)).map((e) => decodeTag(e.value)).filter(Boolean));
+	const layout = signs.layout;
+	let others = 0;
 	for (const c of m.channels) {
 		c.kind = 0;
+		delete c.opaque;
 		const raw = getValue(entries, MODE_KEY.tag + c.number - 1), t = decodeTag(raw);
 		if (!tagLive(t, c)) continue;
+		if (otherChannel(t, layout)) {
+			others++;
+			Object.assign(c, {
+				kind: t.kind, system: t.system === 0xFF ? null : find(m.systems, t.system + 1), tagTx: (t.flags & TAG.tx) !== 0,
+				baseOwn: (t.flags & TAG.baseOwn) !== 0, fallback: null, params: null, tagRaw: raw, opaque: true,
+			});
+			continue;
+		}
 		const mod = kindRow(t.kind)?.module;
 		Object.assign(c, {
 			kind: t.kind, system: t.system === 0xFF ? null : find(m.systems, t.system + 1), tagTx: (t.flags & TAG.tx) !== 0,
@@ -156,11 +174,16 @@ export function decodeModes(m, b) {
 		delete s.fbChan;
 		delete s.fbCheck;
 	}
+	m.otherLayout = layout ? { channels: others, tags: signs.tags } : null;
 	for (const k of KINDS) {
 		const set = k.module.settings;
 		if (set) m.modeSettings[k.id] = set.decode(getValue(entries, MODE_KEY.setting + k.id));
 	}
 }
+
+// The module that reads channel c's parameters: none for a plain channel, a kind this editor doesn't know, or another
+// editor's channel (opaque)
+export const kindModule = (c) => (c?.kind && !c.opaque ? kindRow(c.kind)?.module ?? null : null);
 
 // --- The record a channel of a kind keeps (2.3) ---
 
@@ -192,11 +215,12 @@ export function setKind(m, c, kind, mode = "dmr") {
 			c.rxOnly = !c.tagTx || (!c.baseOwn && kindRow(c.kind)?.module.ownFreqs === false);
 			Object.assign(c, { system: null, tagTx: false, baseOwn: false, fallback: null, params: null, tagRaw: null });
 		}
+		delete c.opaque;
 		c.kind = 0;
 		c.mode = mode;
 		return;
 	}
-	if (c.kind === kind) return;
+	if (c.kind === kind && !c.opaque) return;
 	const mod = kindRow(kind).module;
 	const tx = c.kind ? c.tagTx : !c.rxOnly;
 	setKind(m, c, 0);
@@ -374,7 +398,7 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 		const prev = getValue(out, key), here = decodeTag(prev), read = decodeTag(c.tagRaw);
 		// the tag the channel came with: the one at its number, else the one it had where it was read
 		const src = here && here.kind === c.kind ? here : read && read.kind === c.kind ? read : null;
-		const mod = kindRow(c.kind)?.module;
+		const mod = kindModule(c);
 		let params = src ? src.params : new Uint8Array(0);
 		if (mod && !(src && sameValue(mod.decode(src.params), c.params))) params = mod.encode(c.params, src?.params ?? null);
 		let flags = (src ? src.flags & (0xF0 | TAG.reserved) : 0) | (c.tagTx ? TAG.tx : 0) | (c.baseOwn ? TAG.baseOwn : 0);
@@ -484,7 +508,7 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 	for (const c of m.channels) {
 		if (!c.kind) continue;
 		const row = kindRow(c.kind);
-		if (!row) {
+		if (!row || c.opaque) {
 			warn("channels", c, "mode", "mode_kind_unknown", { kind: c.kind });
 			continue;
 		}

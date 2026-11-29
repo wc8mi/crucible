@@ -11,7 +11,7 @@ import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
 import { refNumber, listenBand, followListen } from "../codeplug/model.js";
 import { keyValid } from "../codeplug/kv.js";
 import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
-import { setKind } from "../codeplug/channelmodes.js";
+import { setKind, kindModule } from "../codeplug/channelmodes.js";
 import { specField } from "./modefields.js";
 import { combo, comboText } from "./combo.js";
 import { radioPowerOptions } from "../codeplug/power.js";
@@ -64,27 +64,30 @@ const kindText = (id, t) => {
 	const key = `editor.mode_name.${kindRow(id)?.token}`, s = kindRow(id) ? t(key) : key;
 	return s === key ? kindName(id) : s;
 };
-const modeText = (r, t) => (r.kind ? kindText(r.kind, t) : r.mode === "dmr" ? "DMR" : listenBand(r.rxHz) ? t(`editor.mode.${listenBand(r.rxHz)}`) : "FM");
+// another editor's channel (opaque, foreign.js) shows as a mode this editor doesn't know, whatever its id means here
+const modeText = (r, t) => (r.kind ? (r.opaque ? kindName(0) : kindText(r.kind, t)) : r.mode === "dmr" ? "DMR" : listenBand(r.rxHz) ? t(`editor.mode.${listenBand(r.rxHz)}`) : "FM");
 
 // A channel's Mode, in its form and in the table: FM, DMR and the kinds offered (modes.js), the channel's own kind too.
-// The value is "fm", "dmr" or "k<kind>"
+// The value is "fm", "dmr", "k<kind>", or "x<kind>" for another editor's channel (opaque), kept until another is picked
+const modeValue = (r) => (r.kind ? `${r.opaque ? "x" : "k"}${r.kind}` : r.mode);
 function modeColumn(m, t, features) {
 	const kinds = offeredKinds(m, features);
 	return {
 		options: (r) => {
 			const out = [["fm", "FM"], ["dmr", "DMR"], ...kinds.map((k) => [`k${k.id}`, kindText(k.id, t)])];
-			if (r?.kind && !kinds.some((k) => k.id === r.kind)) out.push([`k${r.kind}`, kindText(r.kind, t)]);
+			if (r?.opaque) out.push([modeValue(r), modeText(r, t)]);
+			else if (r?.kind && !kinds.some((k) => k.id === r.kind)) out.push([`k${r.kind}`, kindText(r.kind, t)]);
 			return out;
 		},
-		get: (r) => (r.kind ? `k${r.kind}` : r.mode),
+		get: modeValue,
 		set: (r, v) => {
-			if (v === (r.kind ? `k${r.kind}` : r.mode)) return;
+			if (v === modeValue(r)) return;
 			if (v.startsWith("k")) setKind(m, r, Number(v.slice(1)));
 			else setKind(m, r, 0, v);
 		},
 	};
 }
-const kindMod = (r) => (r.kind ? kindRow(r.kind)?.module ?? null : null);
+const kindMod = kindModule;
 // A channel of a kind keeps the record's fields its module lists (a talk target, a unit ID); the rest of FM and DMR
 // stays as stored and is not shown
 const recordField = (r, key) => !r.kind || !!kindMod(r)?.recordFields?.includes(key);
@@ -343,7 +346,7 @@ export function channelForm(m, t, { features = null, power = null, targets = nul
 	const mode = modeColumn(m, t, features);
 	const kindFields = [];
 	for (const k of kinds) {
-		const mod = k.module, on = (r) => r.kind === k.id;
+		const mod = k.module, on = (r) => r.kind === k.id && !r.opaque;
 		const holder = { on, get: (r) => r.params, put: (r, key, v) => (r.params = { ...r.params, [key]: v }) };
 		if (mod.systemType) kindFields.push({ ...sel("system", "editor.modes.system", (r) => systemOptions(m, t, mod.systemType, r.system, mod.optionalSystem)), key: `k${k.id}.system`, get: (r) => r.system, set: (r, v) => on(r) && (r.system = v), show: on });
 		if (mod.txKeyOptions) kindFields.push(sel(`k${k.id}.txKeyId`, "editor.nxdn.tx_key", (r) => {

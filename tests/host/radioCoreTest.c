@@ -8098,6 +8098,12 @@ bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out)
 	return true;
 }
 uint32_t p25_radio_unit_id(uint32_t dmr_id) { return p25_radio_id != 0 ? p25_radio_id : dmr_id; }
+// A stored channel whose block marks it encrypted (p25-codeplug.md 2.4), by number
+static bool p25_encrypted[NCH + 1];
+bool p25_conv_encrypted(uint16_t number, const channel_t *ch)
+{
+	return ch->kind == CODEPLUG_KIND_P25 && number >= 1 && number <= NCH && p25_encrypted[number];
+}
 // A plain channel in P25 saved as a stored one: the record and block it was given
 static struct { uint16_t number; channel_t ch; p25_conv_t conv; } p25_saved;
 bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
@@ -8273,6 +8279,20 @@ static void test_p25_stored(void)
 	CHECK(strstr(buf, "p25.rx_nac=659\n") != NULL);	// the settings are not what runs
 	CHECK(strstr(buf, "p25.run.rx_nac=672\np25.run.tx_nac=673\np25.run.rx_tgid=201\np25.run.talkaround=2\n") != NULL);
 	CHECK(strstr(buf, "p25.run.unit_call=0\np25.run.tx_dst=201\np25.run.unit_id=1234567\n") != NULL);
+
+	// Marked encrypted (p25-codeplug.md 2.4): PTT refused, nothing keyed; the engine still receives. Cleared, it keys
+	p25_encrypted[3] = true;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_ENCRYPTED && !hw.keyed && radio_p25_running());
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(sm.view.state == RS_IDLE || sm.view.state == RS_RX);
+	p25_encrypted[3] = false;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed);
 
 	// Selective: the channel's talk group plays, another is shown and not, everyone and a unit call to us play
 	far_begin(0x2A0, 1001, false, 201);

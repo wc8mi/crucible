@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The codeplug regression check's golden "trunk" (site/tests/cpgoldens.mjs): what the radio reads of it
+# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
+# image sha256 9e239c178b40e54153554e02296a891053d83a143c3c3ef3ae9a359aa0dc4c14
+general name "Q0TST" id 3100001 boot "" ""
+channel 1 "Plain FM" rx 446006250 tx 446006250 mode 0 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+channel 2 "T3 Ops" rx 451000000 tx 456000000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 2 kind 1 runs 1 sys 0 rxonly 0 block -
+channel 3 "P25 Trunk" rx 851012500 tx 851012500 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 1 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+mode 3 kind 3 runs 1 sys 1 rxonly 1 block 00
+modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call ""
+zone 0 "All channels": 1 2 3
+contact 1 "TG 100" id 100 type 0 ts 0
+iddb count 0

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The P25 mode modules of the Codeplug Editor (docs/spec/p25-codeplug.md): kind 2 (conventional), kind 3 (trunked)
 // and system type 3 on the channel-mode layer (channelmodes.js). Bytes to fields and back, and the fields the pages
 // show, as data. Talk targets are the contact list's: a group contact is a talk group, a private one a unit.
@@ -38,6 +39,10 @@ function tgRange(c, problem) {
 
 // --- Conventional channel (2) ---
 
+// Byte 5 bit 0, outside our block: another editor's "encryption required" (bit 1 DES, bytes 6-7 its key ID). The
+// firmware receives such a channel and refuses to transmit on it; the editor keeps the bytes and only reads the bit
+export const ENC_REQUIRED = 0x01;
+
 export function decodeConv(b) {
 	const sq = u8(b, 0) & 3;
 	let rx = nacField(u16(b, 1), NAC_DEFAULT);
@@ -45,7 +50,8 @@ export function decodeConv(b) {
 	const txDflt = rx === NAC_ANY ? NAC_DEFAULT : rx;
 	let tx = nacField(u16(b, 3), txDflt);
 	if (tx === NAC_ANY || tx === NAC_REPEAT_ANY) tx = txDflt;
-	return { squelch: sq === 1 ? 1 : 0, rxNac: rx, txNac: tx };
+	// encrypted: in the params only when set, never written (encodeConv keeps byte 5 as read)
+	return { squelch: sq === 1 ? 1 : 0, rxNac: rx, txNac: tx, ...(u8(b, 5) & ENC_REQUIRED ? { encrypted: true } : {}) };
 }
 
 export function encodeConv(p, prev = null) {
@@ -87,6 +93,7 @@ export const p25Kind = {
 		tgRange(c, problem);
 		if (p.rxNac === NAC_REPEAT_ANY) problem.err("rxNac", "p25_nac_repeat");
 		if (p.txNac === NAC_ANY || p.txNac === NAC_REPEAT_ANY) problem.err("txNac", "p25_nac_any_tx");
+		if (p.encrypted) problem.warn("mode", "p25_encrypted");
 	},
 	settings: {
 		key: "p25",
