@@ -313,7 +313,10 @@ typedef struct {
 	char m17_dest[9];
 	uint8_t tx_level_m17;
 	uint8_t rx_agc_m17;
-	uint8_t crucible_reserved[3];	// the tail padding, named so the record has none; 0 = unused
+	// The firmware that last started with this record (Crucible, CONFIG_AUDIO_AGC_ON_UPDATE; docs/crucible/adr/003-
+	// digital-agc.md, revision 1): the low 24 bits of its commit (RFOUNDRY_GIT_ID), little-endian; 0 = none (a record
+	// from before, or one without the NXDN block's marker). Was the tail padding, which every release wrote 0
+	uint8_t fw_build[3];
 } settings_t;
 #define SETTINGS_AGC_MARKER	0xA6u
 #define SETTINGS_AGC_RX_MANUAL	0x01u	// Digital AGC RX is Off: each mode's RX AGC row is in force
@@ -608,6 +611,13 @@ void settings_defaults(settings_t *s);
 
 // Load the newest valid record (after storage_init). Call once, before anything reads the settings
 settings_load_t settings_init(void);
+
+// Crucible's audio defaults after a firmware change (CONFIG_AUDIO_AGC_ON_UPDATE; ADR 003, revision 1): when the record
+// was last started by another build than build (a commit, RFOUNDRY_GIT_ID; 0 = unknown, which changes nothing), Mic
+// AGC, Digital AGC RX and Digital AGC TX are set On and the record takes build. Returns whether it changed s. The
+// user can turn each Off again; the next firmware change sets it On again. settings_init applies it to the record
+static inline uint32_t settings_fw_build(uint32_t build) { return build & 0xFFFFFFu; }
+bool settings_fw_build_check(settings_t *s, uint32_t build);
 
 // A consistent copy
 void settings_read(settings_t *out);

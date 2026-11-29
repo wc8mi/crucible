@@ -358,6 +358,9 @@
 #ifndef CONFIG_TX_DC_BLOCK
 #define CONFIG_TX_DC_BLOCK 0
 #endif
+#ifndef CONFIG_AUDIO_AGC_ON_UPDATE
+#define CONFIG_AUDIO_AGC_ON_UPDATE 0
+#endif
 #ifndef CONFIG_P25_TX_AGC
 #define CONFIG_P25_TX_AGC 0
 #endif

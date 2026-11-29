@@ -72,6 +72,7 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
 | MMDVM hotspot with split duplex, single frequency repeater, zone sharing | Off (`config/crucible.mk`), and out of the maximal build: their flash goes to YSF VW and M17 |
+| Audio after an update | The first start after each firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On (`CONFIG_AUDIO_AGC_ON_UPDATE`, [ADR 003](docs/crucible/adr/003-digital-agc.md) revision 1). Users can turn them Off until the next release |
 | Scan delay | 5 s by default (RadioFoundry's is 2 s): the value of `RADIO_SCAN_DELAY_MS` in `core/radio/radio.h`; keep 5000u on a merge conflict |
 | IP services, satellite tracking | On, best effort: upstream maintains them; their host tests run, but a failure alone doesn't block a release |
 

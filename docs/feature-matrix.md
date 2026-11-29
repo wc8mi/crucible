@@ -413,7 +413,7 @@ The levels each radio uses while **Digital AGC RX** and **Digital AGC TX** are O
 
 | Radio | RX: DMR, P25, NXDN, YSF | TX: DMR, NXDN, YSF | TX: P25 |
 |---|---|---|---|
-| DM-32UV | -30 | -26 | -20 |
+| DM-32UV | -30 | -30 | -20 |
 | DM-1701 | -30 | -30 | -20 |
 | DB25-D PRO | -30 | -30 | -20 |
 | MD-UV380 | -30 | -30 | -20 |
