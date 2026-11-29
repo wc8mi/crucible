@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The web flasher: a step-by-step page over the modules beside it. Three tasks:
 //
 //   update    a radio that runs RadioFoundry: connect once, keep its build (or edit it), write the current release
@@ -159,8 +160,9 @@ const RELEASES = document.body.dataset.releases || "";
 // A page's install card (data-card, its JSON): the install as one numbered list, the current step open, done steps one
 // line with their result, the steps and their words the page's (cardFor). Without it the stepper
 const CARD = document.body.dataset.card || "";
-// A page of prebuilt releases updates by default; #install starts a first install from the same releases
-const releaseTask = () => (/(?:^#|&)install(?:&|$)/.test(location.hash) ? "install" : "update");
+// A page of prebuilt releases updates by default; #install starts a first install from the same releases, #backup and
+// #restore the backup and restore tasks
+const releaseTask = () => location.hash.match(/(?:^#|&)(install|backup|restore)(?:&|$)/)?.[1] || "update";
 const NO_REPORTING = document.body.dataset.reporting === "off";
 const FLASH_LOG = !NO_REPORTING && new URLSearchParams(location.search).get("reporting") !== "0";
 
@@ -3539,13 +3541,14 @@ async function main() {
 	S.backupParts = [];
 	const m = location.hash.match(/radio=(\w+)/);
 	const r = m && S.data.radios.find((x) => x.id === m[1]);
-	// #update: the Update task (the Codeplug Editor's Update Firmware button); a page of prebuilt releases has no other
+	// #update: the Update task (the Codeplug Editor's Update Firmware button); a page of prebuilt releases has no start
+	// view, so its hash picks the task (releaseTask)
 	if (RELEASES && releaseTask() === "install") {
 		S.task = "install";
 		S.step = 0;
 		if (r && available(r, "install")) { selectRadio(r); S.step = 1; }
 	} else if (RELEASES || /(?:^#|&)update(?:&|$)/.test(location.hash)) {
-		S.task = "update";
+		S.task = RELEASES ? releaseTask() : "update";
 		S.step = 0;
 	} else if (r && available(r, "install")) {
 		S.task = "install";

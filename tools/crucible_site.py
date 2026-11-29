@@ -173,6 +173,61 @@ WORDS = {
     'flash.codec.or_connect': 'If the radio has Crucible or RadioFoundry, use Update.',
     'flash.write.title': 'Install',
     'flash.write.go': 'Install',
+    # backup and restore (update.html#backup, #restore): "make a backup", never "back up"; the installer, not the
+    # programming utility; Channels, not the Codeplug Editor
+    'flash.task.backup': 'Make a backup',
+    'flash.task.backup.text': 'Save the firmware, channels, settings and calibration in a file.',
+    'flash.task.restore.text': 'Put a backup file back on a radio.',
+    'flash.step.backup': 'Backup',
+    'flash.step.bundle': 'Backup file',
+    'flash.backup.task_title': 'Make a backup of a {name}',
+    'flash.backup.task_lead': 'Connect the radio and set it to ON. The radio must have Crucible or RadioFoundry.',
+    'flash.backup.title_before': 'Make a backup before the install',
+    'flash.backup.no_security': 'The installer cannot read the factory calibration of this radio (the security '
+                                'registers of its SPI memory). The backup does not include it.',
+    'flash.backup.from.stock_text': "The manufacturer's firmware. The installer cannot make a backup of it yet.",
+    'flash.backup.from.openfw_text': 'All data, read through the programming connection of that firmware. The radio '
+                                     'does not change.',
+    'flash.backup.from.unknown_text': 'Other firmware, or you do not know the firmware on the radio.',
+    'flash.backup.add_stock': "Add my manufacturer's firmware file to the backup. You need it to restore the "
+                              "manufacturer's firmware.",
+    'flash.backup.stock_none': "The installer cannot make a backup of a radio with the manufacturer's firmware. Use "
+                               'Install. The install makes a backup immediately after it writes Crucible.',
+    'flash.restore.lead': 'Select the .zip file that the installer saved when it made the backup.',
+    'flash.restore.lead_or_file': 'Select the .zip file that the installer saved when it made the backup. Without a '
+                                  "backup, select the original firmware file of the {radio} (.bin, or the "
+                                  "manufacturer's .zip). Any version for this radio is correct.",
+    'flash.restore.pick_or_file': 'Backup file (.zip) or original firmware file',
+    'flash.restore.err.part': '{file} is one of the files in a backup, not the backup. Select the .zip file of the '
+                              "backup. Its name is the radio's model, _Backup_ and the date.",
+    'flash.restore.err.parts': 'This .zip has files from a backup, but not its backup.json. A restore needs that file. '
+                               'Select the .zip file as the installer saved it.',
+    'flash.restore.err.codeplug': '{file} is a channel file, not a backup. To write it to the radio, open it in '
+                                  'Channels.',
+    'flash.restore.err.firmware': '{file} is the original firmware of the {radio}, not a backup. Without a backup, use '
+                                  'Troubleshooting to put the original firmware back.',
+    'flash.restore.err.other': "{file} is not a backup from the installer. A backup is a .zip file with the radio's "
+                               'model, _Backup_ and the date in its name. It is in your downloads folder.',
+    'flash.restore.to_rfoundry_text': 'The firmware and voice codec from the backup, then the channels and settings.',
+    'flash.restore.to_stock_text': "The manufacturer's firmware from your firmware file, with the voice codec.",
+    'flash.restore.stock_needed': "Select the manufacturer's firmware file. It has the original firmware and the key "
+                                  'for update mode. Any version for this radio is correct.',
+    'flash.restore.to_codeplug_text': 'The channels, contacts and settings from the backup. The firmware does not '
+                                      'change.',
+    'flash.restore.to_openfw_text': 'The other open firmware that the radio had before Crucible or RadioFoundry, from the backup.',
+    'flash.restore.fw_before': 'Earlier firmware',
+    'flash.restore.done_fw': 'The radio starts again with the firmware from the backup. The backup has no channels or '
+                             'settings, so they do not change.',
+    'flash.restore.done_fw_only': 'The radio starts again with the firmware from the backup.',
+    'flash.restore.done_stock': 'The radio starts again with its original firmware.',
+    'flash.restore.done_openfw': 'The radio starts again with its earlier firmware. The installer did not write '
+                                 "the channels and settings. If they are missing, write them with that firmware's "
+                                 'programming software.',
+    'flash.restore.codeplug_not_rfoundry': 'The channels in the backup use the layout of the original firmware. The '
+                                           'installer does not write them to the radio. To use them with Crucible, '
+                                           'open the backup file in Channels.',
+    'flash.restore.codeplug_lead': 'When the radio starts again, connect it. The installer compares the channels and '
+                                   'settings with the backup. Then it writes the differences.',
 }
 
 # Each radio's own words (site/crucible/radios/<id>/, the radio's place: check_generic): update-mode.toml, the steps
@@ -231,7 +286,11 @@ STEP_RESULTS = {'write': 'Installed', 'check': 'Checked'}
 CARD_PAGE = {'install': {'title': 'Install Crucible',
                          'lead': "Install Crucible on a radio with the manufacturer's firmware."},
              'update': {'title': 'Update Crucible',
-                        'lead': 'Your voice codec, channels and settings stay on the radio.'}}
+                        'lead': 'Your voice codec, channels and settings stay on the radio.'},
+             'backup': {'title': 'Make a backup',
+                        'lead': 'Save the firmware, channels, settings and calibration of the radio in a file.'},
+             'restore': {'title': 'Restore',
+                         'lead': 'Put a backup file back on the radio.'}}
 
 
 def backend_steps(js=ROOT / 'site' / 'static' / 'js' / 'flasher'):
@@ -1119,9 +1178,10 @@ def self_test():
             assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'front page: {x}'
     assert f'href="{SAT_PAGE}"' in home, 'the front page links the satellite page'
     assert f'href="{EDITOR_PAGE}"' in home, 'the front page links the channel editor'
+    assert 'href="update.html#backup"' in home and 'href="update.html#restore"' in home, 'the front page links backup and restore'
     assert not re.search(banned, EDITOR_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(EDITOR_LEAD))
     assert not re.search(banned, SAT_LEAD, re.I)
-    for v in WORDS.values():
+    for v in [*WORDS.values(), *(w for p in CARD_PAGE.values() for w in p.values())]:
         assert not re.search(banned, v, re.I), v
         assert all(len(x.split()) <= 25 for x in sentences(v)), f'too long: {v}'
     tpl = '{{csp}}<a href="{{rf_flash}}">R</a><h1>{{name}}</h1><ul>\n{{radios}}\n</ul><p>{{built}}</p><a href="{{issues}}">{{repo_slug}}</a><a href="{{community}}">D</a>'
