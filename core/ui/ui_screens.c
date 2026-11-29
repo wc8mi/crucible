@@ -2753,8 +2753,21 @@ static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 	char buf[64];
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
-	sb_str(&b, "ID ");
-	sb_u32(&b, c.src, 1);
+	// YSF and M17 name the caller by callsign and carry no numeric ID ("?" until the callsign is heard)
+#if CONFIG_M17
+	if (c.m17_src != NULL)
+		sb_str(&b, c.m17_src[0] ? c.m17_src : "?");
+	else
+#endif
+#if CONFIG_YSF
+	if (c.call != NULL)
+		sb_str(&b, c.call[0] ? c.call : "?");
+	else
+#endif
+	{
+		sb_str(&b, "ID ");
+		sb_u32(&b, c.src, 1);
+	}
 	y = call_line(L->medium, y, buf, ui_col.fg);
 	air_call_line(&c, L->small, y);
 	y += L->small->h;

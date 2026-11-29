@@ -101,6 +101,11 @@ The view counts the stops probed (`scan_probes`) and those with sync (`scan_sync
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
 
+The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
+work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while
+scanning, makes the next poll a whole period after it finished. Back-to-back polls would leave the UI and the idle
+task (the watchdog) no time.
+
 Stopping: STOP stays where the scan is. CANCEL goes back to the starting channel or frequency. PTT on a held signal
 stops there and talks back on it; PTT while still searching goes back to the start channel and transmits there. A
 channel, zone, VFO or frequency change by the user ends the scan where the user put it. **Nuisance delete** skips

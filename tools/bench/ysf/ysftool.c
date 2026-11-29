@@ -6,8 +6,9 @@
 // opaque: the frames the call layer hands on, never speech.
 //
 //   ysftool decode IN.dibits [--unpacked]	symbols through the framer and the call layer
-//   ysftool gen OUT.dibits CALL DGID FRAMES	a DN voice transmission as the transmit path builds it: CALL with
-//						radio ID K7Q2Z, FRAMES voice frames (made-up patterns), then its end
+//   ysftool gen OUT.dibits CALL DGID FRAMES [dn|vd1|vw]	a voice transmission as the transmit path builds it, in
+//						DN (the default), V/D mode 1 or VW: CALL with radio ID K7Q2Z, FRAMES
+//						voice frames (made-up patterns: AMBE, or IMBE for VW), then its end
 //
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
@@ -18,6 +19,7 @@
 #include "air/air_framer.h"
 #include "air/air_syms.h"
 #include "ysf/ysf.h"
+#include "ysf/ysf_vw.h"
 
 static void die(const char *msg, const char *arg)
 {
@@ -62,7 +64,7 @@ static uint8_t *read_syms(const char *path, int unpacked, size_t *nsyms)
 
 static ysf_call_rx_t g_call;
 static air_framer_t g_fr;
-static uint32_t g_voice_out;
+static uint32_t g_voice_out, g_vw_out, g_vw_errs;
 
 static void call_json(const char *ev, const ysf_call_t *c)
 {
@@ -79,8 +81,16 @@ static void on_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
 	g_voice_out++;
 }
 static void on_end(void *ctx) { (void)ctx; printf("{\"ev\":\"call_end\"}\n"); }
+static void on_vw(const uint8_t imbe[YSF_VW_BYTES], uint8_t errs, void *ctx)
+{
+	(void)imbe;
+	(void)ctx;
+	g_vw_out++;
+	g_vw_errs += errs;
+}
 
-static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_end, NULL, NULL };
+static const ysf_call_sink_t sink = { .start = on_start, .update = on_update, .voice = on_voice, .end = on_end,
+				       .vw = on_vw };
 
 static int cmd_decode(const char *in, int unpacked)
 {
@@ -117,18 +127,18 @@ static int cmd_decode(const char *in, int unpacked)
 
 	printf("{\"ev\":\"stats\",\"syms\":%zu,\"framer\":{\"syncs\":%u,\"frames\":%u},\"call\":{\"calls\":%u,"
 	       "\"frames\":%u,\"fich_fail\":%u,\"csd_fail\":%u,\"dch_fail\":%u,\"voice\":%u,\"fec_bits\":%u,"
-	       "\"vch_fixed\":%u,\"data_frames\":%u},\"voice_out\":%u}\n", n, g_fr.stats.syncs, g_fr.stats.frames,
-	       st->calls, st->frames, st->fich_fail, st->csd_fail, st->dch_fail, st->voice, st->fec_bits, st->vch_fixed,
-	       st->data_frames, g_voice_out);
+	       "\"vch_fixed\":%u,\"data_frames\":%u},\"voice_out\":%u,\"vw_out\":%u,\"vw_errs\":%u}\n", n,
+	       g_fr.stats.syncs, g_fr.stats.frames, st->calls, st->frames, st->fich_fail, st->csd_fail, st->dch_fail,
+	       st->voice, st->fec_bits, st->vch_fixed, st->data_frames, g_voice_out, g_vw_out, g_vw_errs);
 	free(s);
 	return 0;
 }
 
-static int cmd_gen(const char *out, const char *call, int dgid, int frames)
+static int cmd_gen(const char *out, const char *call, int dgid, int frames, uint8_t dt)
 {
 	static ysf_call_tx_t tx;
 	ysf_tx_id_t id = { .radio_id = "K7Q2Z", .dgid = (uint8_t)dgid, .mr = YSF_MR_DIRECT };
-	uint8_t v[YSF_VOICE_BYTES], silence[YSF_VOICE_BYTES] = { 0 }, byte = 0;
+	uint8_t v[YSF_VW_BYTES], silence[YSF_VW_BYTES] = { 0 }, byte = 0;	// the larger of AMBE's and IMBE's
 	uint16_t first;
 	size_t total = 0;
 	int made = 0;
@@ -137,7 +147,7 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames)
 	if (!f)
 		die("can't write", out);
 	snprintf(id.callsign, sizeof id.callsign, "%s", call);
-	ysf_call_tx_begin(&tx, &id, YSF_DT_VD2, false);
+	ysf_call_tx_begin(&tx, &id, dt, false);
 	while (!ysf_call_tx_done(&tx) && total < 4000000u) {
 		uint16_t n = ysf_call_tx_ready(&tx, &first);
 
@@ -166,16 +176,22 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames)
 			fputc(byte, f);
 	}
 	fclose(f);
-	printf("{\"ev\":\"gen\",\"syms\":%zu,\"voice\":%d}\n", total, made);
+	printf("{\"ev\":\"gen\",\"syms\":%zu,\"voice\":%d,\"dt\":%u}\n", total, made, dt);
 	return 0;
 }
 
 int main(int argc, char **argv)
 {
-	if (argc >= 6 && !strcmp(argv[1], "gen"))
-		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]));
+	if (argc >= 6 && !strcmp(argv[1], "gen")) {
+		const char *m = argc > 6 ? argv[6] : "dn";
+		uint8_t dt = !strcmp(m, "vw") ? YSF_DT_VW : !strcmp(m, "vd1") ? YSF_DT_VD1 : YSF_DT_VD2;
+
+		if (strcmp(m, "dn") && dt == YSF_DT_VD2)
+			die("voice mode dn, vd1 or vw, not", m);
+		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), dt);
+	}
 	if (argc < 3 || strcmp(argv[1], "decode") != 0) {
-		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES  (tools/bench/ysftool.py)\n");
+		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [dn|vd1|vw]  (tools/bench/ysftool.py)\n");
 		return 2;
 	}
 	return cmd_decode(argv[2], argc > 3 && !strcmp(argv[3], "--unpacked"));
