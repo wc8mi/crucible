@@ -5,9 +5,24 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.3.0.
+v0.3.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.3.1, November 29, 2026
+
+A fix release, the same day as v0.3.0. It merges RadioFoundry through `108d464b` (#88); v0.3.0 was cut before that
+merge, against RadioFoundry `5168a55d` (`kf8s_build.py --upstream`, #89).
+
+- **DMR parrot on simplex plays** (RadioFoundry #1275). A hotspot parrot that answered quickly could show as "Other
+  TG: not played" for the whole playback. On simplex, your own ID counts as your own only while you transmit;
+  through a repeater, a parrot that answers right after your echo ends plays.
+- **DMR calls that restart** (RadioFoundry #1235). A call whose sync was lost before any voice continues as one call
+  when its headers come back. The rest of #1235 (MD-380 receive, carrier-gated sync hunt) changes no Crucible radio.
+- **Site.** A menu in every page's band: Codeplug, Satellites, Docs. The channel editor is named Codeplug (ADR 001
+  revision 3). News posts show tables (#91).
+
+Settings and channels are the same as in v0.3.0.
 
 ## v0.3.0, November 29, 2026
 
@@ -130,16 +145,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.3.0`](https://github.com/wc8mi/crucible/releases/tag/v0.3.0) (full release) |
-| Firmware source | `fd2e2259` |
-| Upstream main included | `5168a55d` |
-| ZIP | `crucible-v0.3.0.zip` |
-| ZIP SHA-256 | `2413f6d544a5cd34c0d68cfc84469829263f1a900952a72599d501330c612a88` |
+| Version | [`v0.3.1`](https://github.com/wc8mi/crucible/releases/tag/v0.3.1) (full release) |
+| Firmware source | `f76712ed` |
+| Upstream main included | `108d464b` |
+| ZIP | `crucible-v0.3.1.zip` |
+| ZIP SHA-256 | `86b715a68a318e4879f58ecf24385b74eb2d3e25073b6248db8095bb640e99f5` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.3.0).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.3.1).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026
