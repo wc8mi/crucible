@@ -106,7 +106,7 @@ manual = "With both switches On, receive and transmit DMR, NXDN, YSF and P25 and
 [feature.tx_dc_block]
 switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
-source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c"]
+source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
 [feature.p25_tx_agc]
 switch = "P25_TX_AGC"
