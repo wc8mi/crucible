@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Turns the fields a mode module declares (codeplug/mode_*.js: {key, label, type, min, max, options, ...}) into the
 // fields of the editor's forms (views.js formDialog), and parses what was typed for them. No mode is named here.
 //
 // Field types: "int" (min..max; blank: the field's blank value, or "any" (null) with any), "hex" (the same in hex),
 // "freq" (MHz to Hz; zero: blank is 0), "bool", "select" (options: [value, label or i18n key]), "list" (whole numbers
-// split on spaces or commas, at most count), "hexbytes" (bytes octets in hex, or blank), "text".
+// split on spaces or commas, at most count), "hexbytes" (bytes octets in hex, or blank), "text" (upper: read as upper
+// case; maxLength and pattern, a RegExp, check it, error the i18n key of what is shown when either fails).
 // A select whose options(r) read other fields of the record (a key list from the channel's system) sets dynamic: the
 // form then rebuilds its list as those fields change, instead of keeping the one built when the form opened.
 
@@ -41,6 +43,12 @@ export function parseSpec(spec, raw, t, r = {}) {
 		const xs = s.split(/[\s,;]+/).filter(Boolean).map(Number);
 		if (xs.length > spec.count || xs.some((n) => !Number.isInteger(n) || n < lo || n > hi)) return { error: t("editor.err.list", { min: lo, max: hi, n: spec.count }) };
 		return { value: xs };
+	}
+	case "text": {
+		const v = spec.upper ? s.toUpperCase() : s;
+		if ((spec.maxLength != null && v.length > spec.maxLength) || (spec.pattern && !spec.pattern.test(v)))
+			return { error: t(spec.error ?? "editor.err.too_long", { max: spec.maxLength }) };
+		return { value: v };
 	}
 	default:
 		return { value: s };

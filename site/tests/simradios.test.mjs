@@ -86,8 +86,8 @@ function radioReads(sim, flash) {
 		for (const m of r.stdout.matchAll(/^ysf (\d+) txdgid (\d+) rxdgid (\d+) voice (\d+) narrow (\d+)/gm)) {
 			out[m[1]].ysf = { txDgid: Number(m[2]), rxDgid: Number(m[3]), voice: ["dn", "vw", "vd1"][Number(m[4])], narrow: m[5] === "1" };
 		}
-		// an M17 channel's block as the radio reads it (m17_chan_load)
-		for (const m of r.stdout.matchAll(/^m17 (\d+) can (\d+) hearany (\d+) dest "([^"]*)"/gm)) {
+		// an M17 channel's block as the radio reads it (m17_chan_load): its mode line (cpsSim.c mode_line)
+		for (const m of r.stdout.matchAll(/^mode (\d+) kind 7 runs 1 .* can (\d+) hearany (\d+) dest "([^"]*)"/gm)) {
 			out[m[1]].m17 = { can: Number(m[2]), hearAny: m[3] === "1", dest: m[4] };
 		}
 		return out;
