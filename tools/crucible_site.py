@@ -30,6 +30,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import boards  # noqa: E402
 import crucible  # noqa: E402
 
 FORMAT = 'release-index/1'
@@ -49,8 +50,7 @@ THEME_ICON = ('<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><ci
 WORDS = {
     'flash.release.title': 'Your radio',
     'flash.release.lead': 'The installer reads the radio and finds the correct update.',
-    'flash.release.first_install': "This page cannot install Crucible on a radio with the manufacturer's firmware. "
-                                   'Install RadioFoundry first.',
+    'flash.release.first_install': 'Use this page for a radio with Crucible or RadioFoundry. For a radio with the manufacturer\'s firmware, use Install.',
     'flash.release.running': 'On the radio now',
     'flash.release.choose': 'Select a version',
     'flash.release.installed': 'On your radio',
@@ -72,15 +72,14 @@ WORDS = {
     'flash.update.step_on': 'Set the radio to ON. Do not hold a key.',
     'flash.update.step_cable': 'Connect the programming cable to the radio and to the computer.',
     'flash.update.step_choose': 'Click Connect and select the radio in the list.',
-    'flash.update.not_rfoundry': 'STOP: The radio does not have RadioFoundry or Crucible. You cannot update it. Install '
-                                 'RadioFoundry first.',
+    'flash.update.first_install': 'Radio with the manufacturer\'s firmware?',
+    'flash.update.to_install': 'Go to Install',
+    'flash.update.not_rfoundry': 'STOP: The radio does not have Crucible or RadioFoundry. You cannot update it. Use Install.',
     'flash.update.backup': 'Make a backup first',
     'flash.update.backup_text': 'Optional. An update keeps the channels, settings, calibration and voice codec.',
     'flash.write.bootloader_title': 'Put the radio in update mode',
     'flash.write.then_connect': 'Click Connect.',
     'flash.write.found': 'The radio is in update mode.',
-    'flash.write.title': 'Update',
-    'flash.write.go': 'Update',
     'flash.write.writing': 'Do not disconnect the cable',
     'flash.write.finished': 'The update is complete. The radio starts again.',
     'flash.write.failed': 'STOP: The update stopped ({error}). Put the radio in update mode and do the update again.',
@@ -89,13 +88,16 @@ WORDS = {
     'flash.done.lead': 'When the radio shows its screen again, click Check the radio.',
     'flash.done.lead_noscreen': 'When the radio starts again, click Check the radio.',
     'flash.done.check': 'Check the radio',
-    # The Check step and the backup after the update. No "codeplug", "stock" or Codeplug Editor (the Crucible site has
-    # no editor)
+    # The Check step: the check, the backup after the install and the channel transfer. No "codeplug", "stock" or
+    # Codeplug Editor (the Crucible site has no editor)
     'flash.done.pick_port': 'The radio now has Crucible. The browser shows it as a new device. Click Check the radio '
                             'again and select {radio} in the list. If the list is empty, wait until the radio starts.',
-    'flash.done.no_codec': 'STOP: The radio has no voice codec. DMR voice is not available. FM operates. Report the '
-                           'problem.',
+    'flash.done.no_codec': "STOP: The radio has no voice codec. DMR voice is not available. FM operates. Go back to "
+                           "Firmware file and select the manufacturer's firmware file.",
     'flash.backup.title_after': 'Make a backup of the radio',
+    'flash.backup.after_lead': 'The radio has its original channels and calibration. Make a backup of them now.',
+    'flash.backup.after_channels': 'After the backup, the installer changes your channels, zones and contacts for '
+                                   'Crucible and writes them to the radio. The backup keeps the original channels.',
     'flash.backup.opt.all_text': 'Firmware, voice codec, calibration, channels and all other data in the memory chip.',
     'flash.backup.opt.firmware_text': 'The firmware, the voice codec and the factory calibration.',
     'flash.backup.opt.codeplug': 'Channels and calibration',
@@ -104,7 +106,42 @@ WORDS = {
     'flash.backup.run': 'Make the backup',
     'flash.backup.saved': 'The backup is saved as “{name}” ({size} KB). Keep it in a safe place.',
     'flash.nav.finish_no_backup': 'Finish without a backup',
+    'flash.nav.finish_no_channels': 'Finish without channels',
     'report.something_wrong': 'Is there a problem?',
+    'flash.channels.reading': 'Reading the channels',
+    'flash.channels.writing': 'Writing the channels',
+    'flash.channels.done': 'Your channels are on the radio: {counts}.',
+    'flash.channels.found': 'The radio has your channels from the manufacturer\'s firmware: {counts}. The installer can '
+                            'change them for Crucible and write them to the radio.',
+    'flash.channels.no_backup': 'CAUTION: You do not have a backup of your channels. If the write stops, you cannot '
+                                'restore them.',
+    'flash.channels.go': 'Write the channels',
+    'flash.channels.none': 'The radio has no channels to write.',
+    'flash.channels.no_storage': 'The memory chip of this radio is too small for Crucible channels. The installer did '
+                                 'not write them.',
+    'flash.channels.read_failed': 'The installer cannot read the channels. Crucible operates without them. The backup '
+                                  'has your channels.',
+    'flash.channels.convert_failed': 'The installer cannot change the channels for Crucible. Crucible operates without '
+                                     'them. The backup has your channels.',
+    'flash.channels.write_failed': 'STOP: The channel write stopped. Crucible operates without channels. The backup has '
+                                   'your channels. Report the problem.',
+    'flash.channels.check_failed': 'STOP: The radio did not accept the channels. It expected {want} and has {have}. The '
+                                   'backup has your channels. Report the problem.',
+    'flash.channels.read_failed_no_backup': 'The installer cannot read the channels. Crucible operates without them. '
+                                            'The channels are still in the radio. Make a backup to keep them.',
+    'flash.channels.convert_failed_no_backup': 'The installer cannot change the channels for Crucible. Crucible '
+                                               'operates without them. Make a backup to keep them.',
+    'flash.channels.write_failed_no_backup': 'STOP: The channel write stopped. Part of your channels can be lost. '
+                                             'Report the problem.',
+    'flash.channels.check_failed_no_backup': 'STOP: The radio did not accept the channels. It expected {want} and has '
+                                             '{have}. Report the problem.',
+    'flash.c7.channels.replace': 'The radio has Crucible channels: {have}. The original channels ({want}) replace them.',
+    'flash.c7.channels.keep': 'Keep these channels',
+    'flash.c7.channels.go': 'Write the original channels',
+    'flash.c7.channels.failed': 'STOP: The channel write stopped. The original channels are on the radio. They did not '
+                                'change.',
+    'flash.c7.channels.check_failed': 'STOP: The radio did not accept the channels. It expected {want} and has {have}. '
+                                      'The original channels are on the radio. Report the problem.',
     'flash.c7.check.title': 'Back up and check the radio',
     'flash.c7.check.run': 'Back up and check',
     'flash.done.ready': 'Crucible operates. DMR voice is available.',
@@ -133,15 +170,214 @@ WORDS = {
     'flash.codec.key_saved': 'This browser keeps the update key of the radio.',
     'flash.codec.image': 'Crucible: {what}, {size} bytes.',
     'flash.codec.why_not.unknown': "The installer cannot read the voice codec of a radio with the manufacturer's firmware.",
+    'flash.codec.or_connect': 'If the radio has Crucible or RadioFoundry, use Update.',
+    'flash.write.title': 'Install',
+    'flash.write.go': 'Install',
+    # backup and restore (update.html#backup, #restore): "make a backup", never "back up"; the installer, not the
+    # programming utility; Channels, not the Codeplug Editor
+    'flash.task.backup': 'Make a backup',
+    'flash.task.backup.text': 'Save the firmware, channels, settings and calibration in a file.',
+    'flash.task.restore.text': 'Put a backup file back on a radio.',
+    'flash.step.backup': 'Backup',
+    'flash.step.bundle': 'Backup file',
+    'flash.backup.task_title': 'Make a backup of a {name}',
+    'flash.backup.task_lead': 'Connect the radio and set it to ON. The radio must have Crucible or RadioFoundry.',
+    'flash.backup.title_before': 'Make a backup before the install',
+    'flash.backup.no_security': 'The installer cannot read the factory calibration of this radio (the security '
+                                'registers of its SPI memory). The backup does not include it.',
+    'flash.backup.from.stock_text': "The manufacturer's firmware. The installer cannot make a backup of it yet.",
+    'flash.backup.from.openfw_text': 'All data, read through the programming connection of that firmware. The radio '
+                                     'does not change.',
+    'flash.backup.from.unknown_text': 'Other firmware, or you do not know the firmware on the radio.',
+    'flash.backup.add_stock': "Add my manufacturer's firmware file to the backup. You need it to restore the "
+                              "manufacturer's firmware.",
+    'flash.backup.stock_none': "The installer cannot make a backup of a radio with the manufacturer's firmware. Use "
+                               'Install. The install makes a backup immediately after it writes Crucible.',
+    'flash.restore.lead': 'Select the .zip file that the installer saved when it made the backup.',
+    'flash.restore.lead_or_file': 'Select the .zip file that the installer saved when it made the backup. Without a '
+                                  "backup, select the original firmware file of the {radio} (.bin, or the "
+                                  "manufacturer's .zip). Any version for this radio is correct.",
+    'flash.restore.pick_or_file': 'Backup file (.zip) or original firmware file',
+    'flash.restore.err.part': '{file} is one of the files in a backup, not the backup. Select the .zip file of the '
+                              "backup. Its name is the radio's model, _Backup_ and the date.",
+    'flash.restore.err.parts': 'This .zip has files from a backup, but not its backup.json. A restore needs that file. '
+                               'Select the .zip file as the installer saved it.',
+    'flash.restore.err.codeplug': '{file} is a channel file, not a backup. To write it to the radio, open it in '
+                                  'Channels.',
+    'flash.restore.err.firmware': '{file} is the original firmware of the {radio}, not a backup. Without a backup, use '
+                                  'Troubleshooting to put the original firmware back.',
+    'flash.restore.err.other': "{file} is not a backup from the installer. A backup is a .zip file with the radio's "
+                               'model, _Backup_ and the date in its name. It is in your downloads folder.',
+    'flash.restore.to_rfoundry_text': 'The firmware and voice codec from the backup, then the channels and settings.',
+    'flash.restore.to_stock_text': "The manufacturer's firmware from your firmware file, with the voice codec.",
+    'flash.restore.stock_needed': "Select the manufacturer's firmware file. It has the original firmware and the key "
+                                  'for update mode. Any version for this radio is correct.',
+    'flash.restore.to_codeplug_text': 'The channels, contacts and settings from the backup. The firmware does not '
+                                      'change.',
+    'flash.restore.to_openfw_text': 'The other open firmware that the radio had before Crucible or RadioFoundry, from the backup.',
+    'flash.restore.fw_before': 'Earlier firmware',
+    'flash.restore.done_fw': 'The radio starts again with the firmware from the backup. The backup has no channels or '
+                             'settings, so they do not change.',
+    'flash.restore.done_fw_only': 'The radio starts again with the firmware from the backup.',
+    'flash.restore.done_stock': 'The radio starts again with its original firmware.',
+    'flash.restore.done_openfw': 'The radio starts again with its earlier firmware. The installer did not write '
+                                 "the channels and settings. If they are missing, write them with that firmware's "
+                                 'programming software.',
+    'flash.restore.codeplug_not_rfoundry': 'The channels in the backup use the layout of the original firmware. The '
+                                           'installer does not write them to the radio. To use them with Crucible, '
+                                           'open the backup file in Channels.',
+    'flash.restore.codeplug_lead': 'When the radio starts again, connect it. The installer compares the channels and '
+                                   'settings with the backup. Then it writes the differences.',
 }
 
-# The update-mode steps of a radio in the words of ADR 001 (site/crucible/radios/<id>/update-mode.toml): they replace
-# the shared ones (radios.json flash.bootloader), shown when an update must go through update mode
-def update_mode():
-    return {f.parent.name: tomllib.loads(f.read_text())['steps']
-            for f in sorted((ROOT / 'site' / 'crucible' / 'radios').glob('*/update-mode.toml'))}
+# Each radio's own words (site/crucible/radios/<id>/, the radio's place: check_generic): update-mode.toml, the steps
+# that put it in update mode, which replace the shared ones (radios.json flash.bootloader); install.toml, its install card
+RADIO_WORDS = ROOT / 'site' / 'crucible' / 'radios'
 
-# A first install is RadioFoundry's (ADR 001, revision 2026-11-27): a plain link to its flasher page, never a request
+
+def update_mode():
+    return modes_in(RADIO_WORDS)
+
+
+def modes_in(folder):
+    return {f.parent.name: tomllib.loads(f.read_text())['steps'] for f in sorted(Path(folder).glob('*/update-mode.toml'))}
+
+
+# The install card (ADR 001, decision 4, revision 2): a first install from the manufacturer's firmware as one numbered
+# list on the shared install steps (data-card). Every radio in crucible.toml [radios] gets one, built from its
+# install.toml and update-mode.toml; a radio without them fails the build. The shared steps a backend runs come from
+# its source (backend_steps), in their order; "now" is answered by the card ("stock"). Words as WORDS
+SAVE_CPS = {
+    'id': 'save', 'title': 'Save your channels', 'kind': 'checklist', 'result': 'Saved',
+    'lead': 'Save your channels in a file before the install. Crucible changes the channel memory of the radio.',
+    'do': ['Set the radio to ON.', 'Connect the radio to the computer with the programming cable.', 'Open the CPS.',
+           'In the CPS, click Read. The CPS copies the channels from the radio.', 'Save the file on your computer.'],
+    'confirm': 'I saved my channels in a file.',
+    'alt': {'summary': 'I do not have the CPS', 'result': 'Not saved', 'confirm': 'I continue without a channel file.',
+            'caution': 'CAUTION: Without a channel file, you cannot restore your channels. You must enter them again.'},
+}
+CPS_NEED = {'text': "The manufacturer's programming software (CPS)",
+            'note': 'The installer asks you to save your channels with the CPS. Most CPS programs operate only on '
+                    'Windows.'}
+# What can go wrong, and the repair, shown before the first step (an idea from another web flasher, ADR 001
+# revision 2): every radio, then the radio's own (install.toml problems), then the way back to the manufacturer's firmware of its backend
+PROBLEMS = [
+    {'text': 'The install stops before it is complete.',
+     'note': 'Click Troubleshooting under the error. Put the radio in update mode and do the install again. '
+             'The installer does not change update mode.'},
+    {'text': 'The radio does not start after the install.',
+     'note': 'Put the radio in update mode with the steps below. Then open this page and do the install again.'},
+    {'text': 'DMR voice is not available after the install.',
+     'note': "The installer did not get the voice codec. Do the install again with the manufacturer's firmware file."},
+]
+GO_BACK = {
+    'anyroad-dfu': {'text': "You want the manufacturer's firmware again.",
+                    'note': "Put the radio in update mode. Then write the manufacturer's firmware file with the "
+                            "manufacturer's update tool. Your channel file puts back your channels."},
+    'c7000-stub': {'text': "You want the manufacturer's firmware again.",
+                   'note': 'Keep the backup that the installer makes. Troubleshooting writes it back to the radio. '
+                           'Your channel file puts back your channels.'},
+}
+STEP_TITLES = {'radio': 'Radio', 'build': 'Version', 'codec': 'Firmware file', 'connect': 'Update mode',
+               'check': 'Backup', 'write': 'Install', 'done': 'Check'}
+# a shared step's fixed result shows whatever the step did: only results no route can skip (the HR_C7000 check step
+# takes no backup on the factory update-mode route, so it says Checked, not Saved)
+STEP_RESULTS = {'write': 'Installed', 'check': 'Checked'}
+CARD_PAGE = {'install': {'title': 'Install Crucible',
+                         'lead': "Install Crucible on a radio with the manufacturer's firmware."},
+             'update': {'title': 'Update Crucible',
+                        'lead': 'Your voice codec, channels and settings stay on the radio.'},
+             'backup': {'title': 'Make a backup',
+                        'lead': 'Save the firmware, channels, settings and calibration of the radio in a file.'},
+             'restore': {'title': 'Restore',
+                         'lead': 'Put a backup file back on the radio.'}}
+
+
+def backend_steps(js=ROOT / 'site' / 'static' / 'js' / 'flasher'):
+    """{backend id: its install steps} as the shared flasher's sources list them: app.js STEPS.install (the AnyRoad
+    DFU radios), c7000ui.js INSTALL (the HR_C7000 radios)."""
+    def js_list(path, pattern):
+        m = re.search(pattern, path.read_text())
+        if not m:
+            raise SiteError(f'{path.name}: its install steps moved (the shared flasher changed?)')
+        return re.findall(r'"([a-z]+)"', m.group(1))
+    return {'anyroad-dfu': js_list(js / 'app.js', r'const STEPS = \{\n\tinstall: \[([^\]]*)\]'),
+            'c7000-stub': js_list(js / 'c7000ui.js', r'const INSTALL = \[([^\]]*)\]')}
+
+
+def radio_card(rid, backend, shared, words, mode):
+    """One radio's card: its shared steps with the card's own between Version and the first step on the radio."""
+    if backend not in shared or backend not in GO_BACK:
+        raise SiteError(f'install card {rid}: no install steps for its backend {backend!r}')
+    if not mode:
+        raise SiteError(f'install card {rid}: no update-mode steps (site/crucible/radios/{rid}/update-mode.toml)')
+    unknown = set(words) - {'version_notice', 'need', 'problems'}
+    if unknown or not words.get('need'):
+        raise SiteError(f'install card {rid}: install.toml needs "need", knows version_notice and problems '
+                        f'(has {sorted(words)})')
+    ids = [x for x in shared[backend] if x != 'now']
+    if ids[:2] != ['radio', 'build'] or ids[-2:] != ['write', 'done']:
+        raise SiteError(f'install card {rid}: {backend} install steps {ids} (the shared flasher changed?)')
+    def step(x):
+        out = {'id': x, 'title': STEP_TITLES[x]}
+        if x in STEP_RESULTS:
+            out['result'] = STEP_RESULTS[x]
+        if x == 'build' and words.get('version_notice'):
+            out['notice'] = words['version_notice']
+        return out
+    need = {'id': 'need', 'title': 'Things you need', 'kind': 'checklist', 'result': 'Ready',
+            'lead': 'Get these items before you start.', 'items': [dict(i) for i in words['need']] + [CPS_NEED]}
+    problems = {'id': 'problems', 'title': 'If a problem occurs', 'kind': 'checklist', 'result': 'Read',
+                'lead': 'Read the problems and their repairs before you start. The numbered steps put the radio in '
+                        'update mode.',
+                'items': PROBLEMS + [dict(i) for i in words.get('problems', [])] + [GO_BACK[backend]],
+                'do': list(mode), 'confirm': 'I know what to do if a problem occurs.'}
+    steps = [step('radio'), step('build'), need, problems, SAVE_CPS] + [step(x) for x in ids[2:]]
+    return {'now': 'stock', 'steps': steps}
+
+
+def install_card(boards, radios, shared=None, words_dir=RADIO_WORDS):
+    """The card for every offered radio (crucible.toml [radios]): boards the board ids, radios radios.json's entries."""
+    shared = shared or backend_steps()
+    modes = modes_in(words_dir)
+    by_board = {r.get('flash', {}).get('board') or r['id']: r for r in radios}
+    card = {'page': CARD_PAGE, 'count': 'Step {n} of {total}',
+            'start': {'steps': [{'id': 'radio', 'title': 'Radio'}, {'id': 'build', 'title': 'Version'},
+                                {'id': 'need', 'title': 'Things you need'},
+                                {'id': 'problems', 'title': 'If a problem occurs'},
+                                {'id': 'save', 'title': 'Save your channels'}, {'id': 'write', 'title': 'Install'},
+                                {'id': 'done', 'title': 'Check', 'result': 'Installed'}]},
+            'radios': {}}
+    for b in boards:
+        r = by_board.get(b)
+        if r is None:
+            raise SiteError(f'install card {b}: not in radios.json')
+        f = Path(words_dir) / b / 'install.toml'
+        if not f.is_file():
+            raise SiteError(f'install card {b}: no site/crucible/radios/{b}/install.toml')
+        words = tomllib.loads(f.read_text())
+        card['radios'][r['id']] = radio_card(b, r['flash'].get('backend'), shared, words, modes.get(b))
+    return card
+
+
+def card_texts(card):
+    """Every string of the card a user reads, with its key: a step ("do") is an instruction (at most 20 words)."""
+    out = []
+    def walk(v, key=''):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k not in ('id', 'kind', 'now'):
+                    walk(x, k)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, key)
+        elif isinstance(v, str):
+            out.append((key, v))
+    walk(card)
+    return out
+
+
+# RadioFoundry's own first install stays a choice: a plain link to its flasher page, never a request
 RF_FLASH = 'https://radiofoundry.org/flash/index.html'
 
 # Crucible sends nothing to RadioFoundry or any other service: the browser allows requests and scripts from this
@@ -258,6 +494,7 @@ def write_releases(releases, out, boards, repo):
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
     index = {'format': FORMAT, 'repo': repo, 'releases': []}
+    features = {}		# (tag, image path): the switches its manifest records, for the documentation
     for rel in releases:
         if not SAFE.match(rel['tag']):
             raise SiteError(f'unsafe tag {rel["tag"]!r}')
@@ -273,6 +510,7 @@ def write_releases(releases, out, boards, repo):
             for name, blob in img['files'].values():
                 (folder / name).write_bytes(blob)
             m = img['manifest']
+            features[(rel['tag'], f'{rel["tag"]}/{img["files"]["image"][0]}')] = m.get('features', '')
             entries.append({'board': img['board'], 'options': img['options'],
                             'image': f'{rel["tag"]}/{img["files"]["image"][0]}',
                             'manifest': f'{rel["tag"]}/{img["files"]["manifest"][0]}',
@@ -280,7 +518,35 @@ def write_releases(releases, out, boards, repo):
         index['releases'].append({k: rel[k] for k in ('tag', 'name', 'prerelease', 'published', 'url', 'notes')}
                                  | {'version': build.get('version', ''), 'images': entries})
     (rdir / 'index.json').write_text(json.dumps(index, indent=1) + '\n')
-    return index
+    return index, features
+
+
+def docs(out, project, boards, radios, assets, built, index=None, features=None):
+    """The documentation under out/docs/ (tools/crucible_docs.py): the pages in Crucible's shell, their search
+    index, and the audit, which fails the build."""
+    import crucible_docs
+    index = {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image']), ''))
+                                          for i in r['images']]) for r in index['releases']]} if index else None
+    ctx = crucible_docs.context(project, boards, radios, assets, latest=newest(index), index=index,
+                                update_mode=update_mode())
+
+    def page(doc, title, body):
+        return shell(doc, project, assets, built, '../', title, body,
+                     help_more='Search uses a file of this site. ', own=('docs.css',), terms=False)
+    problems = crucible_docs.build(out / 'docs', ctx, page)
+    todo = crucible_docs.unsure(crucible_docs.read_pages())
+    if todo:
+        print(f'crucible docs: {len(todo)} statements to confirm (<!-- unsure: -->):\n  ' + '\n  '.join(todo),
+              file=sys.stderr)
+    if problems:
+        raise SiteError('the documentation failed its audit:\n  ' + '\n  '.join(problems))
+
+
+def newest(index):
+    """The newest release's name, a full release before a test release."""
+    rels = (index or {}).get('releases') or []
+    full = [r for r in rels if not r.get('prerelease')]
+    return ((full or rels)[0].get('name') or (full or rels)[0].get('tag')) if rels else None
 
 
 def one(pattern, text, what, flags=re.S):
@@ -311,10 +577,11 @@ def catalog_words(page, project, extra=None):
     return page[:i18n.start(2)] + catalog + page[i18n.end(2):]
 
 
-def shell(page, project, assets, built, root, title, body, help_more='', styles=()):
+def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True):
     """A shared site page in Crucible's head, band and foot. root leads from the page to the site root ('' or
     '../../'); body is the new body tag; help_more follows the help line in the foot; styles are the page's own
-    stylesheets under static/, loaded before the shared ones."""
+    stylesheets under static/, loaded before the shared ones; own are stylesheets under crucible/, loaded after
+    crucible.css. terms sends a visitor who has not accepted the terms to them first (not on the documentation)."""
     name = html.escape(project['name'])
     head = (f'<head>\n<meta charset="utf-8">\n{CSP}\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<title>{title}</title>\n<meta name="description" content="{html.escape(project["tagline"])}">\n'
@@ -326,9 +593,10 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
             f'<link rel="stylesheet" href="{root}static/css/tokens.css?v={assets}">\n'
             f'<link rel="stylesheet" href="{root}static/css/site.css?v={assets}">\n'
             f'<link rel="stylesheet" href="{root}crucible/crucible.css?v={assets}">\n'
+            + ''.join(f'<link rel="stylesheet" href="{root}crucible/{x}?v={assets}">\n' for x in own) +
             '<script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>\n'
-            f'{TERMS_FIRST.replace("./#terms", (root or "./") + "#terms")}\n'
-            '</head>')
+            + (f'{TERMS_FIRST.replace("./#terms", (root or "./") + "#terms")}\n' if terms else '')
+            + '</head>')
     m = one(r'<head>.*?</head>', page, 'head')
     page = page[:m.start()] + head + page[m.end():]
     m = one(r'<body [^>]*>', page, 'body tag')
@@ -358,13 +626,11 @@ def crucible_page(flash, project, assets, built):
     name = html.escape(project['name'])
     page = shell(page, project, assets, built, '', f'{name} · Update',
                  '<body class="page-flash" data-root="" data-home="" data-gl-more="More" '
-                 'data-releases="releases/index.json" data-reporting="off">',
+                 'data-releases="releases/index.json" data-card="data/install-card.json" data-reporting="off">',
                  'Report a Problem saves a file. Attach the file to the issue. ')
     lead = 'Your voice codec, channels and settings stay on the radio.'
     m = one(r'(<section class="wrap section page-head">\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)', page, 'page head')
-    first = (f'\n<p class="notice info cx-first">{name} updates only a radio with RadioFoundry or {name}. For a radio with the '
-             f'manufacturer\'s firmware, <a href="{RF_FLASH}">install RadioFoundry</a> first.</p>')
-    page = page[:m.start()] + m.group(1) + f'Update {name}' + m.group(3) + lead + m.group(5) + first + page[m.end():]
+    page = page[:m.start()] + m.group(1) + f'Update {name}' + m.group(3) + lead + m.group(5) + page[m.end():]
     m = one(r'<dialog id="beta-notice".*?</dialog>\s*', page, 'beta notice')
     page = page[:m.start()] + page[m.end():]
     page = page.replace('"../static/', '"static/')
@@ -578,8 +844,8 @@ def news_atom(posts, items, project):
 
 
 def front_page(template, project, radios, assets, built, news='', news_more=''):
-    """Crucible's front page (site/crucible/installer/page.html): the browser gate, the terms, the Update door and the
-    news (the newest posts as HTML; news_more the More button's markup, or empty when every post is shown)."""
+    """Crucible's front page (site/crucible/installer/page.html): the browser gate, the terms, the Install and Update
+    doors and the news (the newest posts as HTML; news_more the More button's markup, or empty when every post is shown)."""
     items = []
     for r in sorted(radios, key=lambda r: r.get('order', 0)):
         maker, model = r.get('maker', ''), r.get('model') or r['name'].removeprefix(r.get('maker', '') + ' ')
@@ -621,13 +887,16 @@ def build(out, packages, github, site_out=None):
             if mode:
                 r['flash']['bootloader'] = mode
         (out / 'data' / 'radios.json').write_text(json.dumps(radios))
+        card = install_card(boards, radios['radios'])
+        (out / 'data' / 'install-card.json').write_text(json.dumps(card, indent=1) + '\n')
         info = json.loads((site / 'data' / 'site.json').read_text())
         commit = subprocess.run(['git', 'rev-parse', '--short=8', 'HEAD'], cwd=ROOT, capture_output=True,
                                 text=True).stdout.strip()
         info.update({'version': f'crucible-{commit}', 'branch': '', 'repo': project['repo'], 'community': '', 'release': '', 'beta': '', 'reports': {'sentry_dsn': ''}})
         info.pop('tool', None)
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
-        shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible', ignore=shutil.ignore_patterns('page.html', 'radios', 'news'))
+        shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
+                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs'))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -655,7 +924,8 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index = write_releases(releases, out, set(boards), repo_slug)
+    index, features = write_releases(releases, out, set(boards), repo_slug)
+    docs(out, project, boards, radios['radios'], assets, built, index, features)
     after_update(out)
     local_links(out)
     return index
@@ -695,7 +965,7 @@ def self_test():
         digest = sha256(zpath.read_bytes())
         Path(str(zpath) + '.sha256').write_text(f'{digest}  {zpath.name}\n')
         out = d / 'out'
-        index = write_releases([local_release(zpath)], out, {'b1'}, 'o/r')
+        index, _ = write_releases([local_release(zpath)], out, {'b1'}, 'o/r')
         assert index['releases'][0]['tag'] == 'crucible-t-1'
         assert local_release('x/crucible-v0.1.0.zip') | {'zip': None} == {'tag': 'v0.1.0', 'name': 'v0.1.0', 'prerelease': True,
                                                                        'published': '', 'url': '', 'notes': '', 'zip': None}
@@ -850,22 +1120,68 @@ def self_test():
         assert (ROOT / 'boards' / rid / 'board.toml').is_file() and rid in offered, f'update mode {rid}: not a Crucible board'
         for v in steps:
             assert not re.search(banned, v, re.I) and len(v.split()) <= 20, f'update mode {rid}: {v}'
-    # Crucible never installs on a radio with the manufacturer's firmware (ADR 001, revision 2026-11-27): the update
-    # page has no install card and names RadioFoundry's flasher page for a first install, as a plain link
-    assert 'data-card' not in page and 'install-card' not in page, 'no install card on the update page'
-    assert f'<a href="{RF_FLASH}">install RadioFoundry</a> first' in page, 'the update page sends a first install to RadioFoundry'
+    # A first install from the manufacturer's firmware (ADR 001, revision 2): the update page carries the install card,
+    # and the front page has the Install door beside Update, with RadioFoundry's own flasher as a plain link
+    assert 'data-card="data/install-card.json"' in page, 'the update page has the install card'
     tpl_real = (ROOT / 'site' / 'crucible' / 'installer' / 'page.html').read_text()
-    assert 'update.html#install' not in tpl_real and 'data-screen="install"' not in tpl_real, 'the front page has no Install door'
-    assert '{{rf_flash}}' in tpl_real, 'the front page links RadioFoundry for a first install'
+    assert 'href="update.html#install"' in tpl_real and 'href="update.html"' in tpl_real, 'both doors'
+    assert '{{rf_flash}}' in tpl_real, 'the front page names RadioFoundry\'s own first install'
+    # the card: one for every offered radio, built from its own words, its backend's steps in their order
+    shared = backend_steps()
+    assert shared['c7000-stub'][-2:] == ['write', 'done'] and 'codec' in shared['anyroad-dfu'], shared
+    fams = {b: tomllib.loads((ROOT / 'boards' / b / 'board.toml').read_text())['flash']['family'] for b in offered}
+    fake = [{'id': b, 'flash': {'board': b, 'backend': boards.FAMILIES[fams[b]]['web']}} for b in offered]
+    card = install_card(offered, fake, shared)
+    assert sorted(card['radios']) == sorted(r['id'] for r in fake), 'a card for every crucible.toml radio'
+    def in_order(need, ids):
+        it = iter(ids)
+        return all(x in it for x in need)
+    for rid, r in card['radios'].items():
+        ids = [s['id'] for s in r['steps']]
+        b = next(x for x in fake if x['id'] == rid)['flash']
+        assert r['now'] == 'stock' and 'now' not in ids and ids[0] == 'radio' and ids[-2:] == ['write', 'done'], ids
+        assert in_order([x for x in shared[b['backend']] if x != 'now'], ids), f'{rid}: {ids}'
+        assert ids[2:5] == ['need', 'problems', 'save'], f'{rid}: the card\'s own steps before the radio is reached'
+        probs = next(s for s in r['steps'] if s['id'] == 'problems')
+        assert probs['do'] == modes[b['board']] and probs['items'][-1] == GO_BACK[b['backend']], f'{rid}: recovery'
+        for st in r['steps']:
+            if st.get('kind') != 'checklist' and 'result' in st:
+                assert STEP_RESULTS.get(st['id']) == st['result'], f'{rid}: {st}'
+    for key, v in card_texts(card):
+        assert not re.search(banned, v, re.I), f'install card: {v}'
+        assert all(len(x.split()) <= (20 if key == 'do' else 25) for x in sentences(v)), f'install card, too long: {v}'
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / 'b1').mkdir()
+        (Path(d) / 'b1' / 'update-mode.toml').write_text('steps = ["Set the radio to OFF."]\n')
+        one_radio = [{'id': 'b1', 'flash': {'board': 'b1', 'backend': 'anyroad-dfu'}}]
+        for body, why in (('', 'no need'), ('need = [{ text = "x" }]\nother = 1\n', 'an unknown key')):
+            (Path(d) / 'b1' / 'install.toml').write_text(body)
+            try:
+                install_card(['b1'], one_radio, shared, d)
+            except SiteError:
+                pass
+            else:
+                raise AssertionError(f'an install.toml with {why} passed')
+        (Path(d) / 'b1' / 'install.toml').write_text('need = [{ text = "x" }]\n')
+        assert install_card(['b1'], one_radio, shared, d)['radios']['b1']['steps'][-1]['id'] == 'done'
+        no_backend = [{'id': 'b1', 'flash': {'board': 'b1', 'backend': 'x'}}]
+        for boards_, radios_ in ((['b2'], one_radio), (['b1'], no_backend)):
+            try:
+                install_card(boards_, radios_, shared, d)
+            except SiteError:
+                pass
+            else:
+                raise AssertionError('a radio without words or a backend passed')
     home = re.search(r'<section data-screen="home".*?</section>', tpl_real, re.S).group(0)
     for para in re.findall(r'<(?:p|li|h2)[^>]*>(.*?)</(?:p|li|h2)>', home, re.S):
         for x in sentences(para):
             assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'front page: {x}'
     assert f'href="{SAT_PAGE}"' in home, 'the front page links the satellite page'
     assert f'href="{EDITOR_PAGE}"' in home, 'the front page links the channel editor'
+    assert 'href="update.html#backup"' in home and 'href="update.html#restore"' in home, 'the front page links backup and restore'
     assert not re.search(banned, EDITOR_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(EDITOR_LEAD))
     assert not re.search(banned, SAT_LEAD, re.I)
-    for v in WORDS.values():
+    for v in [*WORDS.values(), *(w for p in CARD_PAGE.values() for w in p.values())]:
         assert not re.search(banned, v, re.I), v
         assert all(len(x.split()) <= 25 for x in sentences(v)), f'too long: {v}'
     tpl = '{{csp}}<a href="{{rf_flash}}">R</a><h1>{{name}}</h1><ul>\n{{radios}}\n</ul><p>{{built}}</p><a href="{{issues}}">{{repo_slug}}</a><a href="{{community}}">D</a>'
@@ -934,10 +1250,21 @@ def main():
     ap.add_argument('--package', action='append', default=[], help='a release ZIP (with its .zip.sha256 beside it) to offer')
     ap.add_argument('--no-github', action='store_true', help="don't fetch wc8mi/crucible's GitHub releases")
     ap.add_argument('--site', help='a site/build.py output to use instead of building one')
+    ap.add_argument('--docs-only', action='store_true',
+                    help='build and check only the documentation (docs/ under --out), without the shared site')
     ap.add_argument('--self-test', action='store_true')
     args = ap.parse_args()
     if args.self_test:
         self_test()
+        return
+    if args.docs_only:
+        sys.path.insert(0, str(ROOT / 'site'))
+        from rfoundrysite import repo as site_repo
+        out = Path(args.out)
+        shutil.rmtree(out / 'docs', ignore_errors=True)
+        cfg = crucible.config(ROOT)
+        docs(out, cfg['project'], crucible.board_ids(ROOT), site_repo.registry('site')['boards'], 'docs', 'docs only')
+        print(f'crucible site: {out / "docs"} (documentation only)')
         return
     index = build(Path(args.out), args.package, not args.no_github, args.site)
     n = sum(len(r['images']) for r in index['releases'])

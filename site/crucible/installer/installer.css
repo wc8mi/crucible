@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 David Behnke */
 /*
- * Crucible's installer front page (ADR 001, docs/crucible/adr/): the browser gate, the terms, the Update door and the
- * way to a first install (RadioFoundry first). The
- * foundry world of DESIGN.md: hot-core band, iron or greensand ground, Barlow Condensed for h1, h2 and the wordmark
+ * Crucible's installer front page (ADR 001, docs/crucible/adr/): the browser gate, the terms, the Install and Update
+ * doors. The foundry world of DESIGN.md: hot-core band, iron or greensand ground, Barlow Condensed for h1, h2 and the wordmark
  * only. Dark is the default; light with the system setting unless the visitor picked dark, always with
  * data-theme="light".
  */
@@ -100,7 +99,8 @@ p { margin: .6rem 0 0; text-wrap: pretty; }
 .accept { display: flex; gap: .8rem; align-items: center; margin-top: 1.4rem; font-weight: 600; cursor: pointer; }
 .accept input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; }
 
-/* Home: the Update door beside the first-install steps, the Satellites door, then the policy */
+/* Home: two equal doors (Install, Update), the backup and restore row, the Channels and Satellites doors, then the
+   policy */
 .doors { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 2.2rem; }
 .door { display: flex; flex-direction: column; min-height: 17rem; padding: 1.5rem; background: var(--plate);
 	border: 1px solid var(--line); border-radius: 4px; color: var(--text); text-decoration: none; }
@@ -117,11 +117,10 @@ p { margin: .6rem 0 0; text-wrap: pretty; }
 .door.wide .text { flex: 1; max-width: 62ch; }
 .door.wide h2 { margin: 0; padding: 0; font-size: 1.6rem; }
 .door.wide .btn { flex: none; margin: 0; align-self: center; }
-.first { padding: 1.5rem; border: 1px solid var(--line); border-radius: 4px; }
-.first h2 { font-size: 1.6rem; line-height: 1.05; }
-.first > p { color: var(--muted); }
-.steps { margin: .9rem 0 0; padding-left: 1.3rem; display: grid; gap: .45rem; }
-.steps li::marker { color: var(--hot); font-weight: 700; }
+/* Backup and restore: secondary (PRODUCT.md), so a plain row under the two doors, no plate, quiet buttons */
+.door-more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
+	padding: .2rem 0 .6rem; }
+.door-more p { flex: 1 1 22rem; margin: 0; color: var(--muted); }
 .policy { margin-top: 2rem; max-width: 40rem; }
 .policy p:first-child { margin-top: 0; font-weight: 600; }
 .policy p + p { color: var(--muted); }

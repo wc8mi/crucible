@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The install card's words for this radio (tools/crucible_site.py install_card, ADR 001 revision 2). The check step backs
+# up the program memory and reads the voice codec from it; the manufacturer's file is the way when it cannot
+need = [
+	{ text = "The programming cable of the radio", note = "A charging cable cannot send data." },
+	{ text = "A charged battery", note = "Charge the battery to more than half." },
+	{ text = "The Baofeng firmware file", note = "Version DM32.01.01.049 or DM32.00.01.046. The installer usually reads the voice codec from the radio and asks for this file only if it cannot." },
+]
+problems = [
+	{ text = "The installer cannot connect to the radio.", note = "Put the radio in update mode with the steps below. Then click Connect again." },
+]

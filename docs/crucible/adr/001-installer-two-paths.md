@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (KF8S, 2026-11-26); revised 2026-11-27: first install removed ([Revision 1](#revision-1-update-only)) |
+| Status | Accepted (KF8S, 2026-11-26); revised 2026-11-27: first install removed ([Revision 1](#revision-1-update-only)); revised 2026-11-28: first install back on every radio ([Revision 2](#revision-2-first-install-on-every-radio)) |
 | Date | 2026-11-26 |
 | Decides | The page at tinker.wc8mi.net/crucible/ |
 | Material | [001/prototype.html](001/prototype.html) (open with a local web server from the repository root), [001/screens/](001/screens/) |
@@ -208,13 +208,43 @@ support upgrading from a RadioFoundry base."
 |---|---|---|
 | 1 | The home screen has one door, **Update**. Beside it, three steps send a first install to RadioFoundry's flash page (`https://radiofoundry.org/flash/index.html`, a plain link) | A first install from the manufacturer's firmware is RadioFoundry's job. A radio that works on RadioFoundry is a known base for Crucible. |
 | 2 | A policy note on the home screen: Crucible's features are opinionated and some are not tested; Crucible takes in RadioFoundry's changes and removes its own feature on a conflict or when RadioFoundry does it better; to return, install RadioFoundry and reset the settings (ADR 003, ADR 004) | The user decides with the facts in front of them. |
-| 3 | The work card, `data/install-card.json` and the release page's `#install` route are removed. The shared flasher (`app.js`) and its tests are back to their state before phase 2 (only Crucible's release-page additions are taken out). On a release page, Troubleshooting offers no reinstall, only the restores; the update task keeps its update-mode retry | A release page builds no image, so a reinstall there stops at an empty step. Other changes to the shared flasher stay as they were. |
+| 3 | The work card, `data/install-card.json` and the release page's `#install` route are removed. The shared flasher (`app.js`) and its tests are back to their state before phase 2 | No code path is left that a user cannot reach. The shared engine stays as upstream's. |
 | 4 | The update page names RadioFoundry for a first install, and its "not RadioFoundry" stop says to install RadioFoundry first | The words had said "Use Install". |
-| 5 | Under Update, a Satellites door opens the shared Satellite TLE page. It loads new satellite data on a radio with RadioFoundry or Crucible, without a firmware update | The flasher offers that page after an update, and it was not built. |
 
 The Update path does not change. It reads the radio over the debug link and accepts any firmware that answers with a
 board name of a Crucible radio, RadioFoundry's or Crucible's. The screens of the Install path above (4 to 17) are kept
 as a record. The phase plan's phases 2 and 3 are closed without the Install path.
+
+## Revision 2: first install on every radio
+
+| | |
+|---|---|
+| Status | Accepted (KF8S, 2026-11-28) |
+| Changes | Revision 1 is reversed: the Install path is back, on every Crucible radio. Revision 1's policy note stays, reworded. |
+
+KF8S asked to "look at https://donttellmeimcute.github.io/dm32-web-cps-flasher/ and how they do new install flashing,
+and bring back our newbie flasher for virgin radios", and that it "needs to work with all our radios".
+
+| No. | Change | Why |
+|---|---|---|
+| 1 | The home screen has two doors again, **Install** and **Update** (decision 3). The policy note says that the installer keeps the radio's update mode, so a stopped install is done again, and keeps RadioFoundry's own first install as a plain link | A new user starts here. RadioFoundry first is still a choice, not a requirement. |
+| 2 | The work card (decision 4) comes back, generated: `tools/crucible_site.py install_card` writes one for each radio in `crucible.toml [radios]`, from the radio's own `site/crucible/radios/<id>/install.toml` and `update-mode.toml`. A radio without them fails the build and the self-test | Phase 3's hand-written cards never reached the DM-32UV and the MD-9600. A new Crucible radio cannot ship without its card. |
+| 3 | The shared steps each backend runs are read from its source (`app.js` `STEPS.install`, `c7000ui.js` `INSTALL`), in their order. The card adds its own checklists between Version and the first step on the radio | The engine is the shared flasher's; the card only adds words. |
+| 4 | A new checklist on every card, **If a problem occurs**, before the first step on the radio: the shared problems and their repairs, the radio's own, the way back to the manufacturer's firmware, and the radio's update-mode steps | From the DM32 web flasher: tell a beginner what can go wrong, and that the radio can be recovered, before they start. |
+| 5 | The release page's `#install` route, the card engine in `app.js` and Troubleshooting's reinstall come back as they were before revision 1 (reverts of `ca9f122e` and `b2ad0e80`) | The code was removed only for revision 1. |
+| 6 | Nothing else changes: no RadioFoundry service is called (`data-reporting="off"`, the page's CSP), and no manufacturer file or key is hosted. The firmware file comes from the user's disk, or the codec from a read of the radio | Rule 6 of CRUCIBLE.md and rule 2 of AGENTS.md. |
+
+The install route of each radio, from its `board.toml [flash]`:
+
+| Radio | Backend | Update mode | Voice codec and key |
+|---|---|---|---|
+| DM-1701 | AnyRoad DFU | Volume off, hold PTT and SK1, volume on. Screen stays dark. | From the user's Baofeng or Radioddity file |
+| MD-UV380 family | AnyRoad DFU | As the DM-1701. Version: choose 10 W by the label. | From the user's TYT or Retevis file |
+| MD-9600 | AnyRoad DFU | Disconnect DC, hold P1 and the orange key, connect DC. Backlight blinks. Version: tested on V1-V3 boards only; transmit starts off. | From the user's TYT or Retevis file |
+| DM-32UV | HR_C7000 stub | Connect loads the stub. Fallback: hold PTT and SK1, turn on, green LED. | Read from the radio in the backup; the user's Baofeng file if that fails |
+| DB25-D PRO | HR_C7000 stub | Connect starts update mode through the manufacturer's firmware. Fallback: hold P1, press power, red LED. Version: tested on 909E.DBB only. | Read from the radio in the backup; the user's Radioddity file if that fails |
+
+The DM32 web flasher's code is MIT; this revision takes its ideas, not its code.
 
 ## Review log
 

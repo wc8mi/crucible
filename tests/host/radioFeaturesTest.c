@@ -548,6 +548,44 @@ static void set_tot(radio_settings_t *s);
 
 static bool all_usable(uint16_t pos, void *ctx) { (void)ctx; return pos != 3; }
 
+// Each call is a channel read from the codeplug on the radio: count them, and the positions read
+static unsigned usable_reads, usable_origin_reads;
+static bool counted_usable(uint16_t pos, void *ctx)
+{
+	usable_reads++;
+	if (pos == *(const uint16_t *)ctx)
+		usable_origin_reads++;
+	return pos != 3;
+}
+
+// Without priority, a step reads only the channels it passes, not the start channel too
+static void test_scan_step_reads(void)
+{
+	scan_t s;
+	memset(&s, 0, sizeof(s));
+	scan_cfg_t cfg = { .dwell_ms = 150, .probe_ms = 300, .hold_ms = 5000, .delay_ms = 2000,
+			   .resume = SCAN_RESUME_CARRIER };
+	s.origin_pos = 1;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	uint16_t origin = 1;
+	usable_reads = usable_origin_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 2);
+	CHECK(usable_reads == 1 && usable_origin_reads == 0);
+	usable_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 4);	// 3 is unusable: two reads
+	CHECK(usable_reads == 2 && usable_origin_reads == 0);
+	// the sweep still reaches the start channel in its turn
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 5);
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 0);
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 1 && usable_origin_reads == 1);
+	// with priority on, the start channel is checked for its revisit
+	cfg.priority = true;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	usable_reads = usable_origin_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 2);
+	CHECK(usable_origin_reads == 1);
+}
+
 // The radio task's deadlines (radio_deadline.h): on time, the polls keep their cadence; a run of polls that each
 // outlast the period (a scan's slow retunes) still leaves a whole period idle after each one for the lower priority
 // tasks, instead of polling back to back; tick counts wrap
@@ -2609,6 +2647,30 @@ static void test_dual_wait(void)
 	settings_end(now);
 	radio_sm_init(&sm, now);
 	CHECK(sm.set.dual_delay_ms == RADIO_DUAL_DELAY_MS);
+}
+
+// A look at a DMR channel in the wait after a call: a receiver whose noise reading stays up on a DMR signal shows it
+// by its strength only. The look counts the strength too, as a scan stop does, so the channel shows Busy
+static void test_dual_digital_busy(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 500));
+	signal_on(0, 146520000, 30, no_tone);
+	run(300);
+	CHECK(on_ref(home) && sm.view.scan_phase == SCAN_PH_HOLD);
+	signal_on(1, 438500000, 120, no_tone);	// the noise reading doesn't drop; the strength (-80 dBm) rises
+	hw.sig[1].tdma = true;
+	hw.sig[0].hz = 0;
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(sm.view.dual_busy == 2);
+	// Gone: the next look clears the mark
+	hw.sig[1].hz = 0;
+	CHECK(wait_on(dmr, 300) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.dual_busy == 0);
+	dual_stop();
 }
 
 // What the debug link sends during the watch (radio-features.md 2.1): a position, a zone or a frequency acts on the
@@ -5120,6 +5182,7 @@ int main(void)
 {
 	test_radio_deadlines();
 	test_scan_engine();
+	test_scan_step_reads();
 	test_battery_module();
 	test_beep_module();
 	test_beep_sweep();
@@ -5141,6 +5204,7 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_standalone_vfo_swap();
 	test_dual_wait();
+	test_dual_digital_busy();
 	test_dual_resume_time();
 	test_dual_requests();
 	test_dual_rx2();

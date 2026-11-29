@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The install card's words for this radio (tools/crucible_site.py install_card, ADR 001 revision 2). Only V1-V3 boards
+# (original firmware 03.xx-06.xx) are tested, and transmit starts off (board.toml flash.notice)
+version_notice = "CAUTION: Crucible is tested only on V1 to V3 radios, with firmware 03.28 to 06.24. On other radios, receive or transmit can fail. Transmit stays off until you set it to on in Settings, Advanced, Hardware."
+need = [
+	{ text = "The USB cable of the radio", note = "The cable connects to the mini-USB port on the rear of the radio. A charging cable cannot send data." },
+	{ text = "A 13.8 V power supply", note = "You disconnect and connect the power to start update mode." },
+	{ text = "The TYT or Retevis firmware file", note = "Use the version that your radio has. The installer uses it to open update mode and gets the voice codec from it." },
+]
+problems = [
+	{ text = "The radio does not transmit after the install.", note = "This is correct. Set transmit to on in Settings, Advanced, Hardware." },
+]
