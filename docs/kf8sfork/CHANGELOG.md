@@ -37,6 +37,25 @@ Changes since v0.1.0 (pull request numbers in parentheses):
   Crucible radio, as well as updating one that runs RadioFoundry or Crucible (#66, ADR 001 revision 2).
 - **Documentation.** Crucible's own docs and FAQ at [/crucible/docs](https://tinker.wc8mi.net/crucible/docs/) (#74).
 - **Backup and restore.** Make a backup and Restore pages on the site, without an update (#77).
+- **Caller at a glance, My radio, one quick menu** (#86, ADR 009):
+  - **One call screen for P25, YSF and M17.** A played YSF or M17 call takes Home as a P25 call does, with the
+    caller's callsign in the large font, then DG-ID and voice mode (YSF) or CAN and destination (M17).
+  - **Settings > My radio lists its rows directly:** DMR ID, NXDN ID, P25 ID, YSF callsign, M17 callsign, YSF radio
+    ID, radio name and the two boot lines. The "DMR ID and name" level is gone. The NXDN and P25 IDs write the same
+    radio-wide records as the Codeplug Editor.
+  - **Quick menu: one layout in every mode.** Tile 3 is the mode's own setting (Tone, CC, Rooms, Rate, NAC or CAN).
+    Tile 5 is TX freq: set in the VFO, shown dimmed on a channel. Tile 6 is the monitor: Monitor on FM (now in the VFO
+    too), DMon on DMR, NXDN, P25 and M17 (a new M17 latch that hears every CAN), Voice mode on YSF. Tile 8 is whom
+    PTT calls: Talk to on DMR, Talkgroup on NXDN and P25 (the talk target picker), Target on M17. **Muscle memory:**
+    DMon on DMR, NXDN and P25 and Monitor on FM move from 5 to 6; NXDN Rate moves from 8 to 3; VOX and Privacy leave
+    the quick menu (VOX stays in Settings).
+  - **P25 radio default stored:** Settings > Talk & listen > P25 sets the NAC (sent and received, 0x293 by default)
+    and the Talkgroup (1 by default, or All), kept across a restart.
+  - **M17 destinations** take a callsign, a "#" address (#ECHO) or @ALL, on the radio and in the Codeplug Editor.
+  - **DMR basic privacy is a switch:** a Privacy On/Off row in Settings > Privacy, off by default. At the first start
+    after a firmware update it turns off; turn it on again in Settings.
+  - **P25 Talk to fix:** a target picked on a P25 channel went down the DMR path; it now sets the P25 talk group or
+    unit call.
 - **Dual watch fixes.** A look hears a digital carrier by its strength too (#76). DMR with no caller is not a call
   (#81). A DMR call found during a look is muted (#82).
 - **P25 fixes.** Transmit is refused on a channel that the Open25 editor marked encrypted ("Encrypted: receive

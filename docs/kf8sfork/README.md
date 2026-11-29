@@ -24,7 +24,12 @@ image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1
 |---|---|---|
 | YSF VW and V/D mode 1 | Channel **Voice mode** (DN, VW, V/D 1) and **Deviation**; quick setting 6 switches DN and VW | YSF |
 | M17 voice | An M17 channel (kind 7) from the Channels page or CSV; **Settings > My radio > M17 callsign** | M17 |
-| Callsigns | A YSF or M17 call shows the caller's callsign on Home and in each dual watch pane | YSF, M17 |
+| Call screen | A YSF or M17 call shows the caller's callsign in the large font, as P25 does; dual watch panes show it too | YSF, M17 |
+| My radio | **Settings > My radio**: DMR ID, NXDN ID, P25 ID, YSF and M17 callsigns, YSF radio ID, radio name, boot lines | Settings |
+| Quick menu | 3 = mode setting, 5 = TX freq (VFO), 6 = Monitor or DMon (YSF: Voice mode), 8 = Talk to, Talkgroup or Target; VOX and Privacy tiles gone | each mode's page |
+| P25 radio default | **Settings > Talk & listen > P25**: NAC and Talkgroup, kept after a restart; P25 Talkgroup picker | P25 |
+| M17 destinations | A "#" address (#ECHO) and @ALL in the destination | M17 |
+| Privacy | **Settings > Privacy > Privacy** On/Off: Off after the update | DMR |
 | Conventional NXDN | Repeater access with the channel's unit ID; digital monitor on NXDN and P25 | NXDN, P25 |
 | Satellites | **Settings > Location > Date & time** on a radio without GPS; the pass list; pass squelch | Satellites |
 | Dual watch | A digital call during a look is muted; DMR with no caller does not stop the look | Scan |
