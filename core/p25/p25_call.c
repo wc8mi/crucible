@@ -225,9 +225,16 @@ bool p25_call_tx_wants_voice(const p25_call_tx_t *t)
 
 void p25_call_tx_voice(p25_call_tx_t *t, const uint8_t imbe[P25_IMBE_BYTES])
 {
+	uint8_t framed[P25_IMBE_BYTES];
+
 	if (!p25_call_tx_wants_voice(t))
 		return;
-	p25_ldu_voice_put(t->unit, t->nvoice, imbe);
+	// Bit 87 (u7's last bit, the frame's low bit) is the frame sync bit, not a vocoder parameter: it toggles every
+	// frame, through each LDU1/LDU2 pair without a break (BABA-A 1.8.6). The vocoder leaves it as it likes
+	memcpy(framed, imbe, sizeof framed);
+	framed[P25_IMBE_BYTES - 1] = (uint8_t)((framed[P25_IMBE_BYTES - 1] & 0xFEu) |
+					      ((t->nvoice + (t->state == TX_LDU2)) & 1u));
+	p25_ldu_voice_put(t->unit, t->nvoice, framed);
 	t->nvoice++;
 	t->ready = p25_ldu_voice_sym(t->nvoice);
 }

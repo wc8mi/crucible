@@ -277,6 +277,7 @@ def compare(lines, exp):
         for v, w in zip(u.get("voice", []), want[j].get("voice", [])):
             r["voice_frames"] += 1
             x = int.from_bytes(bytes.fromhex(v["imbe"]), "big") ^ int.from_bytes(bytes.fromhex(w), "big")
+            x &= ~1     # bit 87 is the frame sync bit, which the transmitter sets: compare the 87 vocoder bits
             diff, bare = bin(x).count("1"), bin(x & 0x7F).count("1")
             r["voice_bit_errs"] += diff
             r["voice_frames_wrong"] += 1 if diff else 0

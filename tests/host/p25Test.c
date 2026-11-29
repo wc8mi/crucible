@@ -486,6 +486,19 @@ static void cs_voice(const uint8_t imbe[P25_IMBE_BYTES], uint8_t errs, void *ctx
 }
 static const p25_call_sink_t cs_sink = { cs_start, cs_update, cs_voice, cs_end };
 
+// Bit 87 is the air interface's frame sync bit, which the transmitter sets; the 87 vocoder bits must come through
+static bool same_voice(const uint8_t *a, const uint8_t *b)
+{
+	return memcmp(a, b, P25_IMBE_BYTES - 1) == 0 && (a[P25_IMBE_BYTES - 1] & 0xFEu) == (b[P25_IMBE_BYTES - 1] & 0xFEu);
+}
+
+// The sync bit of the call's voice frame k (counted from the first LDU1): 0, 1, 0, ... through every LDU1/LDU2 pair,
+// so it toggles across each LDU boundary too (9 frames to an LDU)
+static bool sync_ok(const uint8_t *imbe, uint16_t k)
+{
+	return (imbe[P25_IMBE_BYTES - 1] & 1u) == ((k % 9u + (k / 9u) % 2u) & 1u);
+}
+
 // A transmission of nframes voice frames onto air[]; the symbols go out in pulls of any size, a voice frame comes
 // only when nothing else can go out (so a symbol sent before its frame was in would show as a wrong frame)
 static uint8_t tx_voice[64][P25_IMBE_BYTES];
@@ -548,10 +561,15 @@ static void testCallLayer(void)
 	CHECK(cs.starts == 1 && cs.ends == 1 && cs.updates == 1, "starts %u ends %u updates %u", cs.starts, cs.ends, cs.updates);
 	CHECK(!cs.call.late && cs.call.nac == 0x293 && cs.call.have_lc && cs.call.lc.tgid == 4321 && cs.call.lc.src == 7654321 && cs.call.have_alg && cs.call.algid == P25_ALGID_CLEAR, "call fields");
 	CHECK(cs.nvoice == 27 && cs.worst == 0, "voice frames %u, worst %u", cs.nvoice, cs.worst);
-	for (uint8_t i = 0; i < 27 && i < cs.nvoice; i++)
-		if (memcmp(cs.voice[i], i < 23 ? tx_voice[i] : silence, P25_IMBE_BYTES))
+	uint8_t unsynced = 0;
+	for (uint8_t i = 0; i < 27 && i < cs.nvoice; i++) {
+		if (!same_voice(cs.voice[i], i < 23 ? tx_voice[i] : silence))
 			bad++;
+		if (!sync_ok(cs.voice[i], i))
+			unsynced++;
+	}
 	CHECK(bad == 0, "%u voice frames differ", bad);
+	CHECK(unsynced == 0, "%u voice frames break the sync bit's alternation", unsynced);
 	CHECK(c.stats.units == 5 && c.stats.voice == 27 && c.stats.calls == 1 && !c.active, "stats: units %u voice %u", c.stats.units, c.stats.voice);
 
 	// Late entry: the receiver comes on the channel inside the first LDU. The call starts with the LDU2, the link
@@ -568,7 +586,11 @@ static void testCallLayer(void)
 	air_n -= tx_at[1] + 200;
 	run(&fr, 100, 0, 0);
 	CHECK(cs.starts == 1 && cs.ends == 1 && cs.call.late && cs.call.have_lc && cs.call.lc.src == 7654321, "late entry: starts %u ends %u late %d lc %d", cs.starts, cs.ends, cs.call.late, cs.call.have_lc);
-	CHECK(cs.nvoice == 27 && !memcmp(cs.voice[0], tx_voice[9], P25_IMBE_BYTES) && !memcmp(cs.voice[26], tx_voice[35], P25_IMBE_BYTES), "late entry: %u voice frames", cs.nvoice);
+	CHECK(cs.nvoice == 27 && same_voice(cs.voice[0], tx_voice[9]) && same_voice(cs.voice[26], tx_voice[35]), "late entry: %u voice frames", cs.nvoice);
+	unsynced = 0;
+	for (uint8_t i = 0; i < cs.nvoice; i++)
+		unsynced += !sync_ok(cs.voice[i], (uint16_t)(i + 9u));	// the call's frames from its first LDU2
+	CHECK(unsynced == 0, "late entry: %u voice frames break the sync bit's alternation", unsynced);
 
 	// PTT let go during the header: no LDU is sent
 	air_n = 0;
