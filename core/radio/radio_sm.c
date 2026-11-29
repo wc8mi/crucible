@@ -939,6 +939,8 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 	sm->close_count = 0;
 }
 
+static bool dual_peeking(const radio_sm_t *sm);
+
 // Receive on what view.ch says now
 static void dmr_begin(radio_sm_t *sm);
 static void dmr_end(radio_sm_t *sm);
@@ -2559,6 +2561,22 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	changed(sm);
 }
 
+// A look at the other channel (dual_wait_service) plays no DMR call it finds: the stack has no voice sink while it
+// runs, so nothing reaches the vocoder or the speaker, and the radio shows no reception, as FM's squelch stays shut.
+// Followed every poll, so a look ended any way (a tune, a stop, PTT) gives the voice back
+static void dmr_look_mute(radio_sm_t *sm)
+{
+#if CONFIG_DUAL_WATCH
+	bool look = dual_peeking(sm);
+	if (look != sm->dual_look_muted) {
+		sm->dual_look_muted = look;
+		dmr_call_set_voice(look ? NULL : ambeVoiceSink(), ambeVoiceSource());
+	}
+#else
+	(void)sm;
+#endif
+}
+
 // Follow the stack: release the board's TX arming once the stack is off the air (after the modem's TX done), PTT
 // refusals, TX while the stack sends without PTT, the RX state from the calls and data heard
 static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
@@ -2641,8 +2659,9 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	dmr_publish(sm, now_ms);
+	dmr_look_mute(sm);
 	if (sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED) {
-		bool rx = cv->state == DMR_CALL_STATE_RX;
+		bool rx = cv->state == DMR_CALL_STATE_RX && !dual_peeking(sm);
 		if (rx && sm->view.state != RS_RX) {
 			sm->view.state = RS_RX;
 			changed(sm);
@@ -5543,6 +5562,9 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	sc->phase_ms = sm->dual_wait_ms;
 	sm->dual_peek = true;
 	sm->dual_peek_heard = false;
+#if CONFIG_DMR
+	dmr_look_mute(sm);	// before the stack's next burst
+#endif
 	sm->view.dual_busy = busy;	// the mark stays until this look says
 	return true;
 }
