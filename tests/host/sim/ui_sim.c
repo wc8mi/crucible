@@ -899,7 +899,7 @@ const char *ui_svc_caller_text(uint8_t mode, uint32_t id, bool *database)
 		return "";
 	if (sim_caller_database && id == 9991234) {
 		*database = true;
-		return "Q1ABC Joe Smith";
+		return "Q1ABC Joe Smith Springfield Massachusetts";
 	}
 	if (codeplug_contact_find(id, false, &c))
 		memcpy(name, c.name, sizeof name);

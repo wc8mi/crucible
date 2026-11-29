@@ -2128,6 +2128,32 @@ static void draw_t3_other(const radio_view_t *v, int y)
 }
 #endif
 
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR
+// UI-owned scratch: a full database label must not enlarge the deepest drawing stack on small tasks.
+static char caller_label[49], caller_fit[49];
+static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
+
+// The radio's src_name holds a database record cut to CODEPLUG_NAME_LEN characters ("W8ABC Dave Detro") until the
+// UI's caller cache has the whole record: a name that fills it ends at its last whole word instead
+static void caller_whole_words(char *name)
+{
+	char *space = strlen(name) >= CODEPLUG_NAME_LEN ? strrchr(name, ' ') : NULL;
+	if (space != NULL && space > name)
+		*space = 0;
+}
+#endif
+
+// The caller on one line: a name with the details off is cut in the middle as other names are; with them on, the
+// record is cut at its end (its callsign and name come first)
+static void caller_fit_line(const font_t *f, const char *caller, int w, char *out, size_t len)
+{
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR
+	fit_end(f, caller, w, out, len);
+#else
+	gfx_text_fit(f, caller, w, out, len);
+#endif
+}
+
 // Activity on Home, DMR idle: the last call heard. Two lines where they fit (the caller, then where and when), else
 // one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s ago"
 static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
@@ -2144,6 +2170,17 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	}
 	sb_init(&b, who, sizeof who);
 	sb_caller(&b, &d->last);
+	const char *caller = who;
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR
+	// The whole database record once the caller cache has it, else src_name to its last whole word; either is cut
+	// at its end, never inside a word
+	bool database;
+	caller = ui_svc_caller_text(RADIO_MODE_DMR, d->last.src, &database);
+	if (!caller[0] || !d->last.src_name[0]) {
+		caller_whole_words(who);
+		caller = who;
+	}
+#endif
 	sb_init(&b, where, sizeof where);
 	if (d->last.group) {
 		sb_str(&b, "TG ");
@@ -2154,7 +2191,7 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	sb_chr(&b, ' ');
 	sb_age(&b, s->now_ms - d->last_ms);
 	if (ui_layout.activity_h >= 2 * sm->h) {
-		gfx_text_fit(sm, who, w, fit, sizeof fit);
+		caller_fit_line(sm, caller, w, fit, sizeof fit);
 		gfx_text(sm, 0, y, fit, ui_col.fg);
 		gfx_text_fit(sm, where, w, fit, sizeof fit);
 		gfx_text(sm, 0, y + sm->h, fit, ui_col.dim);
@@ -2165,7 +2202,7 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	gfx_text_fit(sm, where, w - 7 * sm->w, fit, sizeof fit);
 	int ww = gfx_text_width(sm, fit);
 	gfx_text(sm, w - ww, y, fit, ui_col.dim);
-	gfx_text_fit(sm, who, w - ww - sm->w, fit, sizeof fit);
+	caller_fit_line(sm, caller, w - ww - sm->w, fit, sizeof fit);
 	gfx_text(sm, 0, y, fit, ui_col.fg);
 }
 
@@ -2296,39 +2333,68 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 
 
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
-// UI-owned scratch: a full database label must not enlarge the deepest drawing stack on small tasks.
-static char caller_label[49], caller_fit[49];
-
 // A database record starts with a callsign; private contact names are free text. Keep the numeric ID independent
-// of either label. Two rows combine the callsign and name; three rows give each its own line.
-static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback, int x, int y, int rows, const char *destination, color_t color)
+// of either label. A record shows as callsign, second word, then the rest (the name or where the caller is) where the
+// room allows: rows up to bottom (the caller's lines below it stay), the rest word-wrapped on up to 2 rows. Without
+// the room for a row of the rest, "callsign second" share a small row and the rest takes the next, so a small display
+// still shows where the caller is. The ID line is last, with destination after it ("ID 9991234  TS1")
+static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback, int x, int y, int bottom,
+	const char *destination, color_t color)
 {
 	const ui_layout_t *L = &ui_layout;
+	const font_t *sm = L->small;
+	int w = gfx_width() - x;
 	bool database;
 	const char *text = ui_svc_caller_text(mode, id, &database);
-	if (!text[0])
+	if (!text[0]) {
 		text = fallback;
-	const font_t *f = rows >= 3 ? L->large : L->small;
+		database = false;
+	}
+	int room = bottom - y - sm->h;	// the ID line stays
 	if (text[0]) {
 		str_copy(caller_label, sizeof caller_label, text);
-		if (database && rows < 3) {
-			char *first = strchr(caller_label, ' ');
-			char *rest = first ? strchr(first + 1, ' ') : NULL;
+		if (text == fallback)
+			caller_whole_words(caller_label);
+		char *second = database ? strchr(caller_label, ' ') : NULL, *rest = NULL;
+		if (second) {
+			*second++ = 0;
+			rest = strchr(second, ' ');
 			if (rest)
-				*rest = 0;
+				*rest++ = 0;
 		}
-		char *name = database && rows >= 3 ? strchr(caller_label, ' ') : NULL;
-		if (name)
-			*name++ = 0;
-		if (f != L->small && gfx_text_width(f, caller_label) > (gfx_width() - x))
-			f = L->medium;
-		gfx_text_fit(f, caller_label, (gfx_width() - x), caller_fit, sizeof caller_fit);
-		gfx_text(f, x, y, caller_fit, color);
-		y += f->h;
-		if (name && *name) {
-			gfx_text_fit(L->medium, name, (gfx_width() - x), caller_fit, sizeof caller_fit);
-			gfx_text(L->medium, x, y, caller_fit, color);
-			y += L->medium->h;
+		if (room >= L->large->h + (second ? L->medium->h : 0) + (rest ? sm->h : 0)) {
+			const font_t *f = gfx_text_width(L->large, caller_label) <= w ? L->large : L->medium;
+			gfx_text_fit(f, caller_label, w, caller_fit, sizeof caller_fit);
+			gfx_text(f, x, y, caller_fit, color);
+			y += f->h;
+			room -= f->h;
+			if (second && *second) {
+				gfx_text_fit(L->medium, second, w, caller_fit, sizeof caller_fit);
+				gfx_text(L->medium, x, y, caller_fit, color);
+				y += L->medium->h;
+				room -= L->medium->h;
+			}
+			// The rest word-wrapped, the last row cut at its end
+			for (int n = 2; rest && *rest && n > 0 && room >= sm->h; n--) {
+				const char *next = wrap_line(sm, rest, w, caller_fit, sizeof caller_fit);
+				if (*next && (n == 1 || room < 2 * sm->h))
+					fit_end(sm, rest, w, caller_fit, sizeof caller_fit);
+				gfx_text(sm, x, y, caller_fit, color);
+				y += sm->h;
+				room -= sm->h;
+				rest = (char *)next;
+			}
+		} else {
+			if (second)
+				second[-1] = ' ';	// one row: "callsign second"
+			fit_end(sm, caller_label, w, caller_fit, sizeof caller_fit);
+			gfx_text(sm, x, y, caller_fit, color);
+			y += sm->h;
+			if (rest && *rest && room >= 2 * sm->h) {
+				fit_end(sm, rest, w, caller_fit, sizeof caller_fit);
+				gfx_text(sm, x, y, caller_fit, color);
+				y += sm->h;
+			}
 		}
 	}
 	sbuf_t b;
@@ -2337,8 +2403,9 @@ static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback,
 	sb_u32(&b, id, 1);
 	if (destination)
 		sb_str(&b, destination);
-	gfx_text(L->small, x, y, caller_label, text[0] ? ui_col.dim : color);
-	return y + L->small->h;
+	fit_end(sm, caller_label, w, caller_fit, sizeof caller_fit);
+	gfx_text(sm, x, y, caller_fit, text[0] && color == ui_col.fg ? ui_col.dim : color);
+	return y + sm->h;
 }
 #endif
 
@@ -2431,13 +2498,12 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 
 #if CONFIG_CALLER_DETAILS
 	sb_init(&b, buf, sizeof buf);
-	if (!d->call.src_name[0] && ui_sb_gw_caller(&b, d->call.src)) {
+	bool gateway = !d->call.src_name[0] && ui_sb_gw_caller(&b, d->call.src);
+	if (gateway)
 		y = call_line(L->medium, y, buf, ui_col.fg);
-	} else {
-		y = draw_caller_identity(RADIO_MODE_DMR, d->call.src, d->call.src_name, 0, y,
-			gfx_height() > 64 ? 3 : 2, NULL, d->call.emergency ? ui_col.warn : ui_col.fg);
-	}
 	sb_init(&b, buf, sizeof buf);
+	if (!gateway)
+		sb_str(&b, "  ");	// the slot goes on the ID line, a row more for the caller
 #else
 	// Receiving: the caller large, then ID, alias, talkgroup, signal
 	sb_init(&b, buf, sizeof buf);
@@ -2465,6 +2531,13 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		sb_str(&b, " ENC");	// privacy marker (played only with the key, never after a PI header)
 	if (d->call.emergency)
 		sb_str(&b, TR(CALL_CHIP_EMERGENCY, " EMERGENCY"));
+#if CONFIG_CALLER_DETAILS
+	if (!gateway)	// where or why, and the levels, stay below
+		y = draw_caller_identity(RADIO_MODE_DMR, d->call.src, d->call.src_name, 0, y,
+			L->hint_y - (caller_levels ? 2 : 1) * L->small->h, buf,
+			d->call.emergency ? ui_col.warn : ui_col.fg);
+	else
+#endif
 	y = call_line(L->small, y, buf, d->call.emergency ? ui_col.warn : ui_col.dim);
 	if (d->alias[0] != '\0' && s->alias_show
 #if CONFIG_CALLER_DETAILS
@@ -3111,7 +3184,9 @@ static int draw_callsign(const char *call, int y, int rows)
 static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_call_t *c)
 {
 	const ui_layout_t *L = &ui_layout;
+#if CONFIG_M17 || CONFIG_YSF
 	int rows = gfx_height() > 64 ? 3 : 2;
+#endif
 	char buf[48], dst[24];
 	sbuf_t b;
 
@@ -3153,14 +3228,16 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #endif
 	{
 #if CONFIG_P25
-		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, rows, NULL, ui_col.fg);
-		sb_str(&b, "NAC ");
+		sb_str(&b, "  NAC ");	// on the ID line, a row more for the caller
 		sb_hex(&b, v->p25.nac, 3);
 		if (c->enc)
 			sb_str(&b, " ENC");
+		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, L->hint_y - 2 * L->small->h, buf, ui_col.fg);
+		buf[0] = 0;
 #endif
 	}
-	y = call_line(L->small, y, buf, ui_col.dim);
+	if (buf[0])
+		y = call_line(L->small, y, buf, ui_col.dim);
 #if CONFIG_M17
 	if (c->m17_src != NULL && v->m17.text[0] != '\0')
 		y = call_line(L->small, y, v->m17.text, ui_col.rx);	// the call's META text (m17.md 6.1), as Home's line
@@ -3842,12 +3919,12 @@ static bool dual_identity_home(const radio_view_t *v, const ui_state_t *s)
 		if (active) {
 			bool audio = pane->heard && ui_svc_rx_audio_text(pane->mode, buf, sizeof buf);
 			int room = h - ch->h - (audio ? sm->h : 0);
-			int rows = room >= L->large->h + L->medium->h + sm->h ? 3 : 2;
 			sbuf_t db;
 			sb_init(&db, destination, sizeof destination);
 			sb_str(&db, pane->group ? " TG " : " " GLYPH_ARROW " ");
 			sb_u32(&db, pane->dst, 1);
-			row = draw_caller_identity(pane->mode, pane->src, pane->src_name, 0, row, rows,
+			row = draw_caller_identity(pane->mode, pane->src, pane->src_name, 0, row,
+				row + room - (gfx_height() > 64 ? sm->h : 0),	// the TG line stays
 				gfx_height() <= 64 ? destination : NULL, ui_col.fg);
 			if (audio && row + sm->h <= y + h) {
 				gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
