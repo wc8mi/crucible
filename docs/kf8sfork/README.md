@@ -207,8 +207,9 @@ unchanged panel keys. The new behavior needs real microphone testing; host tests
 
 ## Legacy settings and AES recovery
 
-Older settings layouts can reset RX AGC preferences to Off and hide RX audio levels. Recheck those settings after
-upgrading. AES transmit-counter state is preserved separately; factory reset does not clear it.
+Each firmware update turns Mic AGC, Digital AGC RX and Digital AGC TX On ([ADR 003, revision
+1](../crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update)); you can turn each Off
+until the next update. Older settings layouts can hide RX audio levels: recheck that setting after upgrading. AES transmit-counter state is preserved separately; factory reset does not clear it.
 
 If **AES recovery required** appears, follow the [AES recovery instructions](../user/09-dmr.md#aes-recovery).
 **Keep AES counter** is only for a verified latest valid counter for that radio. **Use new AES keys** requires
