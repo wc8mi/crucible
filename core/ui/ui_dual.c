@@ -1151,10 +1151,13 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 #if CONFIG_DMR
 			if (x->dmr)
 				x->heard = v->dmr.state == RDMR_RX && v->dmr.codec;
-			x->src = v->dmr.call.src;
-			x->dst = v->dmr.call.dst;
-			x->group = v->dmr.call.group;
-			strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
+			// The call fields are the last call's while the engine is idle: a bare signal names no one
+			if (!x->dmr || v->dmr.state != RDMR_IDLE) {
+				x->src = v->dmr.call.src;
+				x->dst = v->dmr.call.dst;
+				x->group = v->dmr.call.group;
+				strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
+			}
 #endif
 #if CONFIG_P25
 			if (shown_mode(&v->ch) == RADIO_MODE_P25) {
@@ -1168,15 +1171,21 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 	}
 	uint8_t sel0 = d->sel, back0 = d->back_to;
 	uint8_t heard = UI_DUAL_NONE;
+	// DMR with neither caller nor destination (sync, an idle repeater, a carrier) shows as "DMR call" while it lasts, but
+	// is no call: it isn't listed and starts no talk back
+	static bool anon[2];
 	for (uint8_t i = 0; i < 2; i++) {
 		ui_dual_pane_t *p = &d->pane[i];
 		ui_dual_rx_t *x = &r[i];
-		if (p->rx && !x->active) {
+		if (p->rx && !x->active && !anon[i]) {
 			call_ended(d, i, now);
 			if (d->talk_back && i != d->sel && v->state != RS_TX)
 				talk_back(d, i, now);
 		}
 		if (x->active) {
+			// a caller or destination seen once makes it a call, even if the engine ends a tick before the signal
+			bool none = x->dmr && x->src == 0 && x->dst == 0;
+			anon[i] = p->rx ? anon[i] && none : none;
 			if (p->mode == RADIO_MODE_P25)
 				str_copy(x->src_name, sizeof x->src_name, ui_svc_p25_name(x->src));
 			if (x->heard)

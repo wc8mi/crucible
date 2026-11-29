@@ -147,6 +147,8 @@ Turn on **Settings > Talk > Dual watch talk back** (off by default) and **PTT** 
 the other channel, that channel becomes the selected one ("Talk back on B"), so **PTT** answers there. The 10 s timer
 starts over with each reply and each call there. After it, the selection goes back ("Talking on A"). **#**, **1**, the
 **A/B** key or **Left** / **Right** go back at once. While it is on, the hint row says "# 1 back to A  Back stop".
+DMR that names no caller or talkgroup (a repeater's idle signal) shows "DMR call" while it lasts but is not a call: it
+starts no talk back and is not listed under the panes.
 
 <img src="../ux/screens/240x320/home_dual_talk_back.png" width="200" alt="Talk back on B">
 

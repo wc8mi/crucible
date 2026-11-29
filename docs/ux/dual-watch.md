@@ -159,7 +159,8 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 
 **Settings › Talk › Dual watch talk back** (off by default). Off, a call on the other channel never moves PTT: "# 1
 talk on B" is one press away. On, when a call ends on the other channel, that channel is selected ("Talk back on B")
-so PTT answers there. The time starts over with each reply and each call there; 10 s after the last, the selection goes
+so PTT answers there. DMR with neither caller nor destination (sync, an idle repeater, a bare carrier) is shown as
+"DMR call" while it lasts, without the last call's caller, but is no call: it moves no PTT and is not listed. The time starts over with each reply and each call there; 10 s after the last, the selection goes
 back ("Talking on A"). **#** **1**, the A/B key or Left / Right go back at once and end it.
 
 <img src="screens/240x320/home_dual_talk_back.png" width="200" alt="Talk back on B">
