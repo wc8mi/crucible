@@ -3223,6 +3223,11 @@ msgid "USB is a serial port again"
 msgstr "USB vuelve a ser puerto serie"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_VALUE_SAME_AS_DMR_ID"
+msgid "Same as DMR ID"
+msgstr "Igual que ID DMR"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DMR_ID"
 msgid "DMR ID"
 msgstr "ID DMR"
@@ -3231,11 +3236,6 @@ msgstr "ID DMR"
 msgctxt "MYID_LABEL_NXDN_ID"
 msgid "NXDN ID"
 msgstr "ID NXDN"
-
-#: core/ui/ui_menus.c
-msgctxt "MYID_VALUE_SAME_AS_DMR_ID"
-msgid "Same as DMR ID"
-msgstr "Igual que ID DMR"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"

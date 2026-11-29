@@ -5256,6 +5256,27 @@ void ui_menus_save_failed(void)
 #endif
 }
 
+#if CONFIG_DMR
+// The own DMR ID as My radio shows it: the one just saved until the codeplug read catches up, else the codeplug's
+static uint32_t my_dmr_id(void)
+{
+	return dmr_id_saved != 0 && codeplug_serial() == dmr_id_serial ? dmr_id_saved :
+	       (uint32_t)ui_svc_setting_get(UI_SET_DMR_ID);
+}
+#endif
+
+#if CONFIG_NXDN
+// What NXDN sends with no NXDN ID of its own (nxdn_unit_id_decode): the DMR ID where it fits, else unit 1
+static void nxdn_id_fallback(sbuf_t *b)
+{
+	uint32_t dmr = my_dmr_id();
+	if (dmr >= 1u && dmr <= RADIO_NXDN_UNIT_MAX)
+		sb_str(b, TR(MYID_VALUE_SAME_AS_DMR_ID, "Same as DMR ID"));
+	else
+		sb_u32(b, 1u, 1);	// no DMR ID, or one too long for NXDN
+}
+#endif
+
 static void dmr_id_item(uint16_t i, ui_item_t *it)
 {
 	sbuf_t b;
@@ -5264,8 +5285,7 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	if (i == MY_ID) {
 		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DMR_ID, "DMR ID"));
 		bool editing = dmr_id_editing && dmr_id_row == MY_ID;
-		uint32_t v = editing ? dmr_id_value : dmr_id_saved != 0 && codeplug_serial() == dmr_id_serial ?
-			     dmr_id_saved : (uint32_t)ui_svc_setting_get(UI_SET_DMR_ID);
+		uint32_t v = editing ? dmr_id_value : my_dmr_id();
 		if (editing) {
 			if (dmr_id_len > 0)
 				sb_u32(&b, v, 1);
@@ -5294,7 +5314,7 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 		if (v != 0)
 			sb_u32(&b, v, 1);
 		else
-			sb_str(&b, TR(MYID_VALUE_SAME_AS_DMR_ID, "Same as DMR ID"));	// none of its own, or out of range
+			nxdn_id_fallback(&b);	// none of its own, or out of range
 		return;
 	}
 #endif
@@ -5425,8 +5445,7 @@ static void dmr_id_save(void)
 		}
 		nxdn_id_saved = (int32_t)dmr_id_value;
 		nxdn_id_serial = serial;
-		ui_toast(dmr_id_value != 0 ? TR(MYID_TOAST_NXDN_SAVED, "NXDN ID saved") :
-			TR(MYID_VALUE_SAME_AS_DMR_ID, "Same as DMR ID"));
+		ui_toast(TR(MYID_TOAST_NXDN_SAVED, "NXDN ID saved"));
 		return;
 	}
 #endif

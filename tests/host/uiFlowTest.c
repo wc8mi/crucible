@@ -1436,14 +1436,17 @@ static const flow_t flows[] = {
 	{ "S My radio lists the DMR ID", "", "ok 7 0", "screen=group focus=DMR_ID shows=DMR_ID", 3, false },
 #if CONFIG_NXDN
 	// The radio-wide NXDN unit ID (nxdn-codeplug.md 1): the DMR ID's until one is typed; 1 to 65519; 0 is the DMR
-	// ID's again
-	{ "S My radio shows the NXDN ID", "ok 7 0", "down", "screen=group focus=NXDN_ID shows=Same_as_DMR_ID", 1, false },
-	{ "S NXDN ID typed and saved", "ok 7 0 down", "4 3 2 1 ok", "toast=NXDN_ID_saved writes=1 shows=4321", 5, true },
-	{ "S NXDN ID: past 65519 is refused", "ok 7 0 down", "6 5 5 2 0", "toast=NXDN_IDs_go_up shows=6552 hides=65520", 5, false },
-	{ "S NXDN ID: 0 is the DMR ID's", "ok 7 0 down 4 3 ok", "0 ok", "toast=Same_as_DMR_ID writes=2 shows=Same_as_DMR_ID", 2,
+	// ID's again (the DMR ID set to one that fits first: the sim keeps it from flow to flow)
+	{ "S My radio shows the NXDN ID", "ok 7 0 3 1 ok", "down", "screen=group focus=NXDN_ID shows=Same_as_DMR_ID", 1, false },
+	{ "S NXDN ID typed and saved", "ok 7 0 3 1 ok down", "4 3 2 1 ok", "toast=NXDN_ID_saved writes=1 shows=4321", 5, true },
+	{ "S NXDN ID: past 65519 is refused", "ok 7 0 3 1 ok down", "6 5 5 2 0", "toast=NXDN_IDs_go_up shows=6552 hides=65520", 5, false },
+	{ "S NXDN ID: 0 is the DMR ID's", "ok 7 0 3 1 ok down 4 3 ok", "0 ok", "toast=NXDN_ID_saved writes=2 shows=Same_as_DMR_ID", 2,
 	  true },
-	{ "S NXDN ID: BACK with none typed leaves it", "ok 7 0 down", "3 back back", "screen=group shows=Same_as_DMR_ID", 3,
+	{ "S NXDN ID: BACK with none typed leaves it", "ok 7 0 3 1 ok down", "3 back back", "screen=group shows=Same_as_DMR_ID", 3,
 	  false },
+	// A DMR ID too long for NXDN (or none): NXDN sends unit 1, and the row says so (nxdn_unit_id_decode)
+	{ "S NXDN ID: a long DMR ID gives unit 1", "ok 7 0 3 1 0 1 2 7 6 ok", "down",
+	  "set76=3101276 focus=NXDN_ID hides=Same_as_DMR_ID", 1, false },
 #endif
 #if CONFIG_YSF
 	// The YSF callsign: the radio name's until one is typed; the radio ID: shown, never edited (the chip's,

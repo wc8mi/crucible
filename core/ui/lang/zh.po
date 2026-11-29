@@ -3225,6 +3225,11 @@ msgid "USB is a serial port again"
 msgstr "USB 已恢复为串口"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_VALUE_SAME_AS_DMR_ID"
+msgid "Same as DMR ID"
+msgstr "同 DMR ID"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DMR_ID"
 msgid "DMR ID"
 msgstr "DMR ID"
@@ -3233,11 +3238,6 @@ msgstr "DMR ID"
 msgctxt "MYID_LABEL_NXDN_ID"
 msgid "NXDN ID"
 msgstr "NXDN ID"
-
-#: core/ui/ui_menus.c
-msgctxt "MYID_VALUE_SAME_AS_DMR_ID"
-msgid "Same as DMR ID"
-msgstr "同 DMR ID"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"
