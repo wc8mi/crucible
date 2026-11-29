@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """YSF DN on the radio (docs/spec/ysf.md 5).
 
 test_ysf_mode_switch: the channel on view becomes YSF by a temporary mode change (the debug link's mode request,
@@ -7,6 +8,12 @@ debuglink.md 3.8 op 31); the ysf view section must show the engine running (`ysf
 Undoing the change brings the channel's own mode back with the engine stopped. Nothing is sent.
 
 test_ysf_settings: the YSF DG-IDs (op 44, RAM only) round trip through the ysf view and are put back.
+
+test_ysf_voice_tile (nothing is sent): on a channel in YSF for now, quick settings tile 6 flips the voice mode in force
+between DN and VW (`ysf.run.voice_mode`), the path follows (`ysf.path`: 2 IMBE for VW, 1 AMBE for DN), and the VFO's
+stored mode (`ysf.voice_mode`) never changes: a channel's choice is for now. Pressed again it comes back. Skipped in
+the VFO (the tile stores the choice there), without VW in the build (`ysf.vw`) and with V/D mode 1 in force (the flip
+doesn't come back to it).
 
 test_ysf_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the channel on view is made a stored YSF
 channel over CPS (ysf-codeplug.md 2): its record the safe stand-in (DMR, receive only), a tag of kind 103 with no
@@ -94,6 +101,46 @@ def test_ysf_mode_switch(radio):
                    what=f"mode {mode0} back, YSF stopped")
     if mode0 == "dmr" and "DMR" in radio.features():
         radio.wait_for(lambda x: x.get("dmr.active") == "1", 3.0, sections=("dmr",), what="the DMR stack back")
+
+
+PATH_AMBE, PATH_IMBE = 1, 2
+VOICE_DN, VOICE_VW, VOICE_VD1 = 0, 1, 2
+
+
+@pytest.mark.feature("ysf_vw")
+def test_ysf_voice_tile(radio):
+    v = ysf_view(radio)
+    if v.get("ysf.vw") != "1":
+        skip("not_built", "built without CONFIG_YSF_VW")
+    snap = radio.snapshot()
+    if snap["vfo"] == "1":
+        skip("state", "in the VFO tile 6 stores the choice: run on a channel")
+    mode0 = radio.core().get("mode")
+    if mode0 == "ysf":
+        skip("state", "the channel is YSF already (a stored YSF channel's mode would be overridden)")
+    stored0 = v.get("ysf.voice_mode")
+    try:
+        radio.link.dmr_fields(mode="ysf")
+        v = radio.wait_for(lambda x: x.get("mode") == "ysf" and x.get("ysf.on") == "1", 3.0,
+                           sections=("core", "ysf"), what="YSF running on the channel")
+        run0 = int(v["ysf.run.voice_mode"])
+        if run0 == VOICE_VD1:
+            skip("state", "V/D mode 1 in force (Settings > Talk & listen > YSF): the tile flips DN and VW only")
+        other = VOICE_DN if run0 == VOICE_VW else VOICE_VW
+        for want in (other, run0):
+            path = PATH_IMBE if want == VOICE_VW else PATH_AMBE
+            radio.go_home()
+            radio.press("quick")
+            radio.press("6")
+            v = radio.wait_for(lambda x: x.get("ysf.run.voice_mode") == str(want) and x.get("ysf.path") == str(path),
+                               3.0, sections=("ysf",), what=f"voice mode {want} on path {path}")
+            assert v.get("ysf.voice_mode") == stored0, "a channel's quick voice mode changed the VFO's stored one"
+    finally:
+        radio.go_home()
+        radio.restore(snap)
+    radio.wait_for(lambda x: x.get("mode") == mode0 and x.get("ysf.on") == "0", 3.0, sections=("core", "ysf"),
+                   what=f"mode {mode0} back, YSF stopped")
+    assert radio.view(["ysf"]).get("ysf.voice_mode") == stored0
 
 
 @pytest.mark.feature("ysf")
