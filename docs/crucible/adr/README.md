@@ -15,6 +15,7 @@ record's supporting material (prototypes, screens) goes in a folder with the sam
 | [005](005-ysf-vw-vd1.md) | YSF VW and V/D mode 1: extend our engine, take the fork's self-contained parts | Accepted |
 | [006](006-m17.md) | M17 voice: a new air mode on core/air, Codec 2 from codec2-fixed-point | Accepted |
 | [007](007-nxdn-conventional.md) | Conventional NXDN: repeater access, digital monitor (NXDN and P25), dual watch | Accepted |
+| [009](009-quick-menu-and-identity.md) | Caller at a glance, My radio, one quick menu across modes, a privacy switch | Accepted |
 
 ## How to add one
 
