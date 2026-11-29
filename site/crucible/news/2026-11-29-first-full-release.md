@@ -18,8 +18,7 @@ New in this release:
 - **Satellites:** 18 satellites, listen-only satellites, a UTC clock and pass squelch.
 - **Install** on a radio with the manufacturer's firmware, on every Crucible radio.
 - **[Documentation and FAQ](https://tinker.wc8mi.net/crucible/docs/)**, and **Make a backup** and **Restore** pages.
-- Fixes to dual watch, scan, P25 and APRS. Some came from the Open25-DM32 and DM32-nxdn-p25 projects; CREDITS.md
-  names them.
+- Fixes to dual watch, scan, P25 and APRS. Some came from two other firmware projects; CREDITS.md names them.
 
 YSF is still not complete: Group Monitor and data do not operate. The
 [changelog](https://github.com/wc8mi/crucible/blob/main/docs/kf8sfork/CHANGELOG.md) lists all the changes.
