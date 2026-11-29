@@ -42,15 +42,19 @@ features have not run on every radio yet: the [usage guide](docs/kf8sfork/README
 
 ## Install and update
 
-Crucible updates only a radio that already runs RadioFoundry or Crucible. It does not install on the manufacturer's
-firmware.
+Use Crucible only if you accept opinionated features that are sometimes not tested. Crucible takes in RadioFoundry's
+changes and drops its own feature when it conflicts with RadioFoundry or RadioFoundry does it better.
 
-1. Install RadioFoundry from [radiofoundry.org](https://radiofoundry.org/flash/index.html) and get the radio working
-   with it.
-2. Use Crucible only if you accept opinionated features that are sometimes not tested. Crucible takes in
-   RadioFoundry's changes and drops its own feature when it conflicts with RadioFoundry or RadioFoundry does it better.
-3. Open the **[Crucible flasher](https://tinker.wc8mi.net/crucible/)** in Chrome or Edge: connect the radio, pick a
-   release, update. It keeps the codec, channels and settings, and can make a backup first.
+Open the **[Crucible flasher](https://tinker.wc8mi.net/crucible/)** in Chrome or Edge on a computer.
+
+- **Install** on a radio with the manufacturer's firmware. The installer goes step by step: the items you need, what to
+  do if a problem occurs, saving your channels with the CPS, update mode, the install and a check. It needs the
+  manufacturer's firmware file for the voice codec, or reads the codec from the radio; the file stays on your computer.
+- **Update** a radio that runs RadioFoundry or Crucible: connect the radio, pick a release, update. It keeps the codec,
+  channels and settings, and can make a backup first.
+
+You can also install RadioFoundry from [radiofoundry.org](https://radiofoundry.org/flash/index.html) first and then
+update to Crucible.
 
 To go back, install RadioFoundry again and reset the settings: Crucible keeps a few settings RadioFoundry may later
 use for something else ([ADR 003](docs/crucible/adr/003-digital-agc.md), [ADR 004](docs/crucible/adr/004-nxdn-radio-default.md)).

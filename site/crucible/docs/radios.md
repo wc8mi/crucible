@@ -1,0 +1,34 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+---
+title: Radios
+group: Start
+order: 40
+requires: none
+summary: The radios that Crucible operates on, how to put each in update mode and what each radio does not have.
+---
+Crucible operates on {{radios}}. This page comes from the build settings and the data of each radio.
+
+Use update mode only when the Crucible site tells you to.
+
+Each radio shows the features that not all Crucible radios have. The [Features](features.md) page shows all
+features.
+
+
+{{radio-table}}
+
+## Keys
+
+These pages name the keys of a radio with a keypad: **\***, **#** and **0** to **9**. Two radios have no keypad on
+the front panel. On these radios, use these keys:
+<!-- unsure: {{boards/db25d}}: Is the key labeled P1 on the radio, and where is it? (Dave, radio QA) -->
+
+| Key on these pages | {{boards/md9600}} | {{boards/db25d}} |
+|---|---|---|
+| **\*** | **P1**, or **\*** on the hand microphone | **P1**, or **P6** on the hand microphone |
+| **#** | **P2**, or **#** on the hand microphone | **P2**, or **P7** on the hand microphone |
+| **0** to **9** | The hand microphone | The hand microphone |
+| DTMF **A** to **D** | **A** to **D** on the hand microphone | **P4** to **P7** on the hand microphone |
+
+On {{boards/db25d}}, the **\*** and **#** keys of the hand microphone move down and up. Without the hand
+microphone, select an item with the knob, then push **OK**.
