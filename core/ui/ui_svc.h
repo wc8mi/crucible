@@ -15,6 +15,7 @@
 #include "config.h"
 #include "i18n.h"
 #include "radio/radio.h"
+#include "audio/rx_agc.h"
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
@@ -30,6 +31,11 @@
 #if CONFIG_YSF
 #include "ysf/ysf_codeplug.h"
 #endif
+#if CONFIG_M17
+#include "m17/m17_codeplug.h"
+#endif
+// The channel editor writes a channel's own block for these modes (ui_air_conv_t)
+#define UI_AIR_CONV	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -153,9 +159,18 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
-// ysf-codeplug.md 2)
+#if CONFIG_M17
+// The callsign M17 sends (m17_callsign): the codeplug's M17 record, else the YSF record's, else the radio name's;
+// "" = none (PTT refused)
+void ui_svc_m17_callsign(char out[M17_CP_CALL_LEN + 1]);
+// The VFO's M17 destination (settings_t m17_dest; "" = BROADCAST), and setting it: stored, and to the radio at once.
+// False: more than nine characters, or one out of M17's set (m17_dest_ok); lower case is taken as upper, "ALL" as ""
+void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1]);
+bool ui_svc_set_m17_dest(const char *dest);
+#endif
+#if UI_AIR_CONV
+// A P25, NXDN, YSF or M17 channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
+// ysf-codeplug.md 2, m17-codeplug.md 1)
 typedef union {
 #if CONFIG_P25
 	p25_conv_t p25;
@@ -165,6 +180,9 @@ typedef union {
 #endif
 #if CONFIG_YSF
 	ysf_chan_t ysf;
+#endif
+#if CONFIG_M17
+	m17_chan_t m17;
 #endif
 } ui_air_conv_t;
 // ui_svc_write_channel for a P25, NXDN or YSF channel (ch's kind, or a plain one in that mode) with conv as its block: the
@@ -564,8 +582,23 @@ typedef enum {
 	// up, settings_t.sat_squelch: 0 Open, 1 to 9 a level, SETTINGS_SAT_SQUELCH_NORMAL the radio's own. Appended
 	// like the ones above
 	UI_SET_SAT_SQUELCH,
+	// M17 (CONFIG_M17; docs/crucible/adr/006-m17.md 7-8): the VFO's CAN (0-15) and hear every CAN (1), stored and to
+	// the radio at once (the destination is text: ui_svc_m17_dest); M17's TX level (a tx_level_choice) and RX AGC (an
+	// rx_agc choice, ui_set_rx_agc's id for RX_AGC_M17), 0 Off. Appended like the ones above
+	UI_SET_M17_CAN, UI_SET_M17_HEAR_ANY, UI_SET_TX_LEVEL_M17, UI_SET_RX_AGC_M17,
 	UI_SET_COUNT
 } ui_setting_t;
+
+// The RX AGC row's id of an rx_agc_mode_t: DMR to YSF in their range, M17's appended
+static inline uint8_t ui_set_rx_agc(unsigned mode)
+{
+	return (uint8_t)(mode == RX_AGC_M17 ? UI_SET_RX_AGC_M17 : UI_SET_RX_AGC_DMR + mode);
+}
+// ... and back: the rx_agc_mode_t of an RX AGC row's id
+static inline unsigned ui_set_rx_agc_mode(uint8_t id)
+{
+	return id == UI_SET_RX_AGC_M17 ? RX_AGC_M17 : (unsigned)(id - UI_SET_RX_AGC_DMR);
+}
 
 // The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
 #define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))
@@ -634,7 +667,7 @@ typedef struct {
 void ui_svc_boot_text(char line1[17], char line2[17]);
 // The codeplug's name fields (Settings > My radio): the radio name (8 characters; APRS takes its first word as the
 // callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending
-enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_YSF
+enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_M17_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_YSF, M17_CALL: CONFIG_M17
 void ui_svc_name_get(uint8_t which, char out[17]);
 bool ui_svc_name_set(uint8_t which, const char *text);
 

@@ -13,6 +13,7 @@ import { newChannel, newContact, remove, assignNumbers } from "./model.js";
 import { KINDS, kindRow } from "./modes.js";
 import { setKind } from "./channelmodes.js";
 import { VOICES as YSF_VOICES } from "./mode_ysf.js";
+import { CAN_MAX as M17_CAN_MAX, DEST_LEN as M17_DEST_LEN } from "./mode_m17.js";
 
 // --- RFC 4180 ---
 
@@ -150,7 +151,7 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
-const YSF = 103;
+const YSF = 103, M17 = 7;
 // A file's other words for a mode (the fork and other tools write C4FM for YSF)
 const MODE_WORDS = { c4fm: YSF, fusion: YSF, analog: "fm", digital: "dmr" };
 
@@ -176,14 +177,15 @@ function modeSet(r, s, m) {
 }
 const needsSystem = (k) => !!k.module.systemType && !k.module.optionalSystem;
 
-// A YSF column: the channel's YSF field, blank on other channels; a value on another channel is a problem, the row kept
-const ysfCol = (header, aliases, get, put) => ({
-	header, aliases, key: `ysf.${header}`,
-	get: (r) => (r.kind === YSF && r.params ? get(r.params) : ""),
+// A mode's column (YSF, M17): the channel's field of that kind, blank on other channels; a value on another channel is
+// a problem, the row kept
+const kindCol = (kind, tag) => (header, aliases, get, put) => ({
+	header, aliases, key: `${tag}.${header}`,
+	get: (r) => (r.kind === kind && r.params ? get(r.params) : ""),
 	set: (r, s, m, bad) => {
 		if (!s.trim()) return;
-		if (r.kind !== YSF || !r.params) {
-			bad(new Bad("not_ysf"));
+		if (r.kind !== kind || !r.params) {
+			bad(new Bad(`not_${tag}`));
 			return;
 		}
 		// a copy: the row's record is a shallow copy of the channel, and a skipped row must leave it as it was
@@ -191,6 +193,7 @@ const ysfCol = (header, aliases, get, put) => ({
 		put(r.params, s);
 	},
 });
+const ysfCol = kindCol(YSF, "ysf"), m17Col = kindCol(M17, "m17");
 const YSF_VOICE = { dn: "DN", vw: "VW", vd1: "V/D 1" };
 // the FICH DT codes and the names other tools give each voice mode
 const YSF_VOICE_WORDS = { 0: "vd1", 2: "dn", 3: "vw", vd1: "vd1", "vdmode1": "vd1", "v/d1": "vd1", "v/dmode1": "vd1", dn: "dn",
@@ -210,6 +213,17 @@ const asDgid = (s) => {
 	const n = Number(s.trim());
 	if (!Number.isInteger(n) || n < 0 || n > 99) throw new Bad("range", { min: 0, max: 99 });
 	return n;
+};
+const asCan = (s) => {
+	const n = Number(s.trim());
+	if (!Number.isInteger(n) || n < 0 || n > M17_CAN_MAX) throw new Bad("range", { min: 0, max: M17_CAN_MAX });
+	return n;
+};
+// blank or ALL: BROADCAST
+const asM17Dest = (s) => {
+	const v = s.trim().toUpperCase();
+	if (v.length > M17_DEST_LEN || !/^[0-9A-Z/. -]*$/.test(v)) throw new Bad("m17_dest");
+	return v === "ALL" ? "" : v;
 };
 const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
 
@@ -408,6 +422,9 @@ export const TABLES = {
 			ysfCol("YSF Voice Mode", ["YSF DT", "Data Type", "YSF Data Type", "Voice Mode"], (p) => YSF_VOICE[p.voice] ?? "DN",
 				(p, s) => { p.voice = asYsfVoice(s); }),
 			ysfCol("YSF Deviation", ["Deviation"], (p) => (p.narrow ? "Narrow" : "Wide"), (p, s) => { p.narrow = asNarrow(s); }),
+			m17Col("M17 CAN", ["CAN"], (p) => p.can, (p, s) => { p.can = asCan(s); }),
+			m17Col("M17 Destination", ["Destination", "M17 Dest"], (p) => p.dest || "ALL", (p, s) => { p.dest = asM17Dest(s); }),
+			m17Col("M17 Hear Every CAN", ["Hear Every CAN"], (p) => yesNo(p.hearAny), (p, s) => { p.hearAny = asBool(s); }),
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],

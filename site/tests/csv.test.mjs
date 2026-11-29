@@ -253,6 +253,31 @@ test("a YSF file from another tool: its column names, C4FM, the YSF fields befor
 	assert.ok(m.channels.every((c) => c.tagTx), "a channel from a file transmits unless RX Only says otherwise");
 });
 
+test("M17 channels in a file: their columns, BROADCAST as ALL, other tools' names, problems naming row and column", () => {
+	const m = empty();
+	const c = newChannel({ name: "Ref", rxHz: 433475000, txHz: 433475000 });
+	m.channels.push(c, newChannel({ name: "FM", rxHz: 146520000, txHz: 146520000 }));
+	setKind(m, c, 7);
+	Object.assign(c.params, { can: 4, hearAny: true, dest: "M17-M17 A" });
+	m.channels.forEach((x, i) => { x.number = i + 1; });
+	const text = exportTable(m, "channels");
+	const ref = row(text, "Ref");
+	assert.deepEqual([ref.Mode, ref["M17 CAN"], ref["M17 Destination"], ref["M17 Hear Every CAN"]], ["M17", "4", "M17-M17 A", "Yes"]);
+	assert.equal(row(text, "FM")["M17 CAN"], "", "other channels leave the M17 columns blank");
+	const blank = empty();
+	assert.deepEqual(importTable(blank, text).problems, []);
+	assert.deepEqual(blank.channels.filter((x) => x.kind === 7).map((x) => x.params), [{ can: 4, hearAny: true, dest: "M17-M17 A" }]);
+	const f = empty();
+	const r = importTable(f, "Name,Mode,RX Frequency,CAN,Destination,Hear Every CAN\n" +
+		"A,M17,433.475,2,all,No\nB,M17,433.475,16,W1AW&,\nC,FM,146.52,3,,\n");
+	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code]), [
+		[3, "M17 CAN", "range"], [3, "M17 Destination", "m17_dest"], [4, "M17 CAN", "not_m17"],
+	]);
+	assert.deepEqual(f.channels.map((x) => [x.name, x.kind || 0, x.params ?? null]), [
+		["A", 7, { can: 2, hearAny: false, dest: "" }], ["B", 7, { can: 0, hearAny: false, dest: "" }], ["C", 0, null],
+	]);
+});
+
 test("YSF values a channel can't take are problems naming row and column; the row is kept", () => {
 	const m = empty();
 	const r = importTable(m, "Name,Mode,RX Frequency,YSF Voice Mode,YSF Deviation,YSF TX DG-ID\n" +
