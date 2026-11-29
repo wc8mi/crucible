@@ -68,7 +68,7 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 | Feature | In Crucible |
 |---|---|
 | FM, DMR, P25, NXDN | On |
-| YSF | On; incomplete, so every release is a pre-release until a build is stable |
+| YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
 | MMDVM hotspot with split duplex, single frequency repeater, zone sharing | Off (`config/crucible.mk`), and out of the maximal build: their flash goes to YSF VW and M17 |
@@ -128,13 +128,15 @@ commit.
 | Key | What |
 |---|---|
 | `version` | The next release. `tools/kf8s_build.py` names the build `v<version>` and refuses a version already tagged here or on origin. |
-| `prerelease` | `true` marks every release a GitHub pre-release, a test release: the flasher lists it under "Show test builds", and anyway while a radio has no full release. Set it `false` once a build is stable (YSF is still incomplete). |
+| `prerelease` | `false` (from 0.3.0) publishes the GitHub release as the latest release: the flasher selects it by default and keeps the older pre-releases under "Show test releases". `true` marks it a pre-release, a test release, which the flasher lists only under "Show test releases", or when a radio has no full release. |
 
 - After each release, raise the patch in its own commit (0.1.0 to 0.1.1): the resting value assumes fixes only.
 - The pull request that merges the first new feature since the last release raises the minor in the same commit
   (0.1.1 to 0.2.0), so `version` always matches what is queued. An upstream merge that adds features counts. 1.0.0 and
   later majors are for changes that break settings or codeplugs; before 1.0.0 a minor may also change them, so say so
   in the notes.
+- 0.2.0 was never released. It was queued after v0.1.0 (the YSF VW pull request, #37), and KF8S chose 0.3.0 for the
+  next release, the first full release (2026-11-29). There is no v0.2.0 tag or release.
 - A failed build reuses its version: remove `build/kf8s/<version>/` and build again. Once a version is tagged it is
   never rebuilt.
 - Tags are `v` and the version, nothing else: no build metadata (`+...`), because the radio shows the name.
