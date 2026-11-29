@@ -18,6 +18,8 @@ New in this release:
 - **Satellites:** 18 satellites, listen-only satellites, a UTC clock and pass squelch.
 - **Install** on a radio with the manufacturer's firmware, on every Crucible radio.
 - **[Documentation and FAQ](https://tinker.wc8mi.net/crucible/docs/)**, and **Make a backup** and **Restore** pages.
+- **Audio:** each update turns **Mic AGC**, **Digital AGC RX** and **Digital AGC TX** on again. You can turn each
+  off until the next update. The {{boards/dm32}} transmits DMR, NXDN and YSF at -30 dBFS, like the other radios.
 - Fixes to dual watch, scan, P25 and APRS. Some came from two other firmware projects; CREDITS.md names them.
 
 YSF is still not complete: Group Monitor and data do not operate. The

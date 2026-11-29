@@ -50,7 +50,10 @@ Changes since v0.1.0 (pull request numbers in parentheses):
   decodes a maximum-length AX.25 frame (#73). A DMR text message starts with CR LF, as MOTOTRBO sends it (#75). A CSV
   channel with an unusable Mode is skipped, not made FM (#78). The Codeplug Editor offers only the Crucible radios'
   modes, so no trunking (#47).
-- **AGC defaults.** _Placeholder: the AGC defaults pull request from crucible-b3 (not merged yet)._
+- **Audio defaults.** Each firmware update turns Mic AGC, Digital AGC RX and Digital AGC TX On; you can turn each
+  Off, and it stays Off until the next firmware change (`CONFIG_AUDIO_AGC_ON_UPDATE`). The DM32's DMR, NXDN and YSF
+  transmit level is -30 dBFS by default, like the other radios: since the microphone's DC is removed (#68), its
+  -26 ran about 4 dB high (#85, ADR 003 revision 1).
 - **Tests and tools.** A codeplug regression check in CI (#67). Host and simulated-radio tests for YSF VW, the
   satellite store and the gallery colors (#41, #49, #52); HIL tests for YSF VW and V/D mode 1 (#63). The `rfoundry`
   tool no longer sends a flash log to RadioFoundry's API (#64).

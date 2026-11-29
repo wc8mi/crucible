@@ -31,6 +31,7 @@ image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1
 | P25 | A channel marked encrypted by the Open25 editor refuses PTT ("Encrypted: receive only") | P25 |
 | First install | The flasher's Install on a radio with the manufacturer's firmware | Install and update |
 | Backup and restore | Make a backup and Restore on the site | Install and update |
+| Audio defaults | After the update, **Mic AGC**, **Digital AGC RX** and **Digital AGC TX** are On; DM32 DMR, NXDN and YSF transmit at -30 dBFS | Audio |
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) installs Crucible on a radio with the manufacturer's
 firmware (Install) and updates a radio that runs RadioFoundry or Crucible (Update). Each radio's install card lists
