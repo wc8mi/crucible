@@ -531,7 +531,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_UI_MESSAGE_TONE	0x04u
 #define SETTINGS_UI_ALIAS		0x08u	// show received talker aliases
 #define SETTINGS_UI_PTT_LOCKED		0x10u	// PTT works while the keys are locked
-#define SETTINGS_UI_HEAR_ALL		0x20u	// hear all on whenever a DMR channel is selected
+#define SETTINGS_UI_HEAR_ALL		0x20u	// hear all on whenever a channel with digital monitor is selected, and in a zone scan
 #define SETTINGS_UI_NO_VIBRATE		0x40u	// vibrate for alerts off (0 = on: older records keep it on)
 #define SETTINGS_UI_DUAL_TALK_BACK	0x80u	// dual watch: after a call on the other channel, PTT talks there a while
 

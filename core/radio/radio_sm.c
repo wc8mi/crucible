@@ -2202,7 +2202,8 @@ static void set_hear_all_latch(radio_sm_t *sm, bool on)
 	sm->scan_hear_all = on;
 	sm->latch_ch = sm->view.channel_number;
 	sm->latch_vfo = sm->view.vfo;
-	sm->view.dmr.hear_all_latch = on;
+	// On here only where a channel has digital monitor: asked for at an FM stop, it waits for the next digital one
+	sm->view.dmr.hear_all_latch = on && radio_dmon_mode(&sm->view.ch);
 	dmr_reconfigure(sm);
 #if CONFIG_AIR
 	if (air_running()) {

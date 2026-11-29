@@ -2354,11 +2354,15 @@ bool ui_svc_mode(uint8_t mode)
 	}
 	return true;
 }
+static bool sim_scan_hear_all;	// digital monitor carried by the scan, as radio_sm's scan_hear_all
 bool ui_svc_hear_all(bool on)
 {
 	to_selected();
-	view.dmr.hear_all_latch = on;
-	view.dmr.hear_all = on || view.monitor;
+	// As the radio core: on here only where the channel has digital monitor; during a scan, for the rest of it
+	view.dmr.hear_all_latch = on && radio_dmon_mode(&view.ch);
+	view.dmr.hear_all = view.dmr.hear_all_latch || view.monitor;
+	if (view.scan != 0)
+		sim_scan_hear_all = on;
 	changed();
 	return true;
 }
@@ -2389,6 +2393,7 @@ bool ui_svc_save_channel(void)
 bool ui_svc_scan(bool on)
 {
 	view.scan = on ? (view.vfo ? 2 : 1) : 0;	// scan_kind_t: zone, VFO
+	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
 	return true;
 }
@@ -3533,6 +3538,7 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
+	else if (strcmp(key, "scanhearall") == 0) snprintf(got, sizeof got, "%u", sim_scan_hear_all && view.scan != 0);
 #if CONFIG_M17
 	else if (strcmp(key, "m17can") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_M17_CAN));
 	else if (strcmp(key, "m17dest") == 0) snprintf(got, sizeof got, "%s", sim_m17_dest[0] ? sim_m17_dest : "@ALL");
