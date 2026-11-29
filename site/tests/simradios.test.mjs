@@ -86,6 +86,10 @@ function radioReads(sim, flash) {
 		for (const m of r.stdout.matchAll(/^ysf (\d+) txdgid (\d+) rxdgid (\d+) voice (\d+) narrow (\d+)/gm)) {
 			out[m[1]].ysf = { txDgid: Number(m[2]), rxDgid: Number(m[3]), voice: ["dn", "vw", "vd1"][Number(m[4])], narrow: m[5] === "1" };
 		}
+		// an M17 channel's block as the radio reads it (m17_chan_load)
+		for (const m of r.stdout.matchAll(/^m17 (\d+) can (\d+) hearany (\d+) dest "([^"]*)"/gm)) {
+			out[m[1]].m17 = { can: Number(m[2]), hearAny: m[3] === "1", dest: m[4] };
+		}
 		return out;
 	} finally {
 		rmSync(d, { recursive: true, force: true });
@@ -110,7 +114,7 @@ async function writeAs(tr, model, have) {
 }
 
 // One codeplug for every radio: each power step on 2 m and 70 cm, FM and DMR, a contact, a group list, a zone, and a
-// P25, NXDN and YSF channel
+// P25, NXDN, M17 and YSF channel
 function everyRadio() {
 	const m = empty();
 	m.general = { ...m.general, radioName: "Q0SIM", dmrId: 3101234 };
@@ -126,13 +130,15 @@ function everyRadio() {
 	}
 	m.channels.push(newChannel({ name: "Repeater", rxHz: 442100000, txHz: 447100000, txTone: "88.5", power: 9 }));
 	m.channels.push(newChannel({ name: "Listen 2m", rxHz: 162550000, txHz: 162550000, rxOnly: true }));
-	for (const [kind, name] of [[2, "P25 Simplex"], [4, "NXDN Simplex"], [103, "YSF Simplex"]]) {
+	for (const [kind, name] of [[2, "P25 Simplex"], [4, "NXDN Simplex"], [7, "M17 Simplex"], [103, "YSF Simplex"]]) {
 		const c = newChannel({ name, rxHz: 441000000 + kind * 25000, txHz: 441000000 + kind * 25000, power: 6 });
 		m.channels.push(c);
 		setKind(m, c, kind);
 	}
 	// the YSF channel away from every default: DG-IDs both ways, VW, Narrow (byte 2, ADR 005 6)
 	Object.assign(m.channels.at(-1).params, { txDgid: 12, rxDgid: 40, voice: "vw", narrow: true });
+	// the M17 channel away from every default: a CAN, hear every CAN, a reflector module
+	Object.assign(m.channels.at(-2).params, { can: 11, hearAny: true, dest: "M17-M17 A" });
 	m.channels.forEach((c, i) => { c.number = i + 1; });
 	m.zones.push({ number: 1, name: "Everything", channels: m.channels.slice(0, 16) });
 	syncModes(m);
@@ -143,7 +149,7 @@ function everyRadio() {
 // keeps them, keepIdentity)
 const summary = (m) => ({
 	channels: m.channels.map((c) => [c.number, c.name, c.rxHz, c.txHz, c.mode, c.kind || 0, c.power, c.rxOnly, c.contact?.name ?? null,
-		c.rxList?.name ?? null, c.txTone || "", c.kind === 103 ? c.params : null]),
+		c.rxList?.name ?? null, c.txTone || "", c.kind === 103 || c.kind === 7 ? c.params : null]),
 	contacts: m.contacts.map((c) => [c.name, c.id, c.type, c.timeslot]),
 	zones: m.zones.map((z) => [z.name, z.channels.map((c) => c.name)]),
 });
@@ -189,6 +195,7 @@ for (const sim of sims) {
 			const want = powerOn(target, c.power, c.txHz);
 			assert.equal(got.power, c.power ? want.level : DEFAULT, `${c.name}: power byte ${c.power} on ${sim.key}`);
 			if (c.kind === 103) assert.deepEqual(got.ysf, c.params, `${c.name}: the YSF block the radio reads`);
+			if (c.kind === 7) assert.deepEqual(got.m17, c.params, `${c.name}: the M17 block the radio reads`);
 		}
 
 		// read back by the editor from the radio as it is now

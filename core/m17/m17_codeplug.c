@@ -67,6 +67,41 @@ void m17_radio_decode(const uint8_t *b, int len, m17_radio_t *out)
 		text_get(out->callsign, b, len, M17_CP_CALL_LEN, false);
 }
 
+void m17_radio_encode(const m17_radio_t *r, uint8_t out[M17_CP_CALL_LEN])
+{
+	memset(out, 0, M17_CP_CALL_LEN);
+	memcpy(out, r->callsign, strnlen(r->callsign, M17_CP_CALL_LEN));
+}
+
+void m17_radio_load(m17_radio_t *out)
+{
+	uint8_t b[M17_CP_CALL_LEN + 8];
+
+	m17_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b), out);
+}
+
+static bool text_ok(const char *s, bool dest)
+{
+	size_t n = strlen(s);
+
+	if (n > (dest ? M17_CP_DEST_LEN : M17_CP_CALL_LEN))
+		return false;
+	for (size_t i = 0; i < n; i++)
+		if (!text_char((uint8_t)s[i], dest))
+			return false;
+	return true;
+}
+
+bool m17_callsign_ok(const char *s)
+{
+	return text_ok(s, false);
+}
+
+bool m17_dest_ok(const char *s)
+{
+	return text_ok(s, true);
+}
+
 // The first word of a radio name as a callsign: 3 to 9 letters and digits with at least one of each (ysf.md 5.2's
 // rule, nine characters for M17's address)
 static void call_from_name(const char *name, char out[M17_CP_CALL_LEN + 1])
@@ -130,6 +165,22 @@ bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 		return false;
 	m17_chan_decode(b, len < cap ? len : cap, out);
 	return true;
+}
+
+bool m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *mc)
+{
+	channel_t c = *ch;
+	uint8_t blk[M17_CP_CHAN_LEN];
+	codeplug_tag_t t = { .kind = CODEPLUG_KIND_M17, .system = CODEPLUG_SYSTEM_NONE,
+			     .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
+
+	c.kind = CODEPLUG_KIND_M17;
+	c.system = CODEPLUG_SYSTEM_NONE;
+	c.mode = RADIO_MODE_DMR;
+	c.rx_only = true;
+	m17_chan_encode(mc, blk);
+	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, sizeof blk) ||
+						     codeplug_tag_write(number, c.name, &t, blk, sizeof blk));
 }
 
 #endif	// CONFIG_M17

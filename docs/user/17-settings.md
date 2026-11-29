@@ -76,13 +76,15 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | FM broadcast step | 200 kHz, 100 kHz | 200 kHz | The VFO step in the broadcast band. 200 kHz lands on the odd tenths (88.1, 88.3), the stations in the Americas. You can still type any frequency. Only on radios with a broadcast receiver ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) | Works |
 | Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets DMR and P25, and FM on the radios that set the level in their microphone path ([Radio reference](23-radios.md)). Digital peak protection holds back loud peaks before encoding when built in. A change counts from the next transmission. The row shows "AGC" and is dimmed when AGC applies to the selected mode: Mic AGC, or in P25 the P25 TX level. P25 uses the saved step when its TX level is Off or compiled out | Works (DMR); FM not checked on air |
 | Mic AGC | On, Off | Off | The codec's own microphone AGC for DMR, on radios whose codec has one (dimmed elsewhere). It keeps the board's fixed AMBE calibration, unless a DMR or YSF TX level is in force: then the TX level levels instead. When AGC applies, it takes over from the manual step. Software cannot repair audio already clipped by the microphone input. P25 has its own leveling: the P25 TX level | Host tested; on-device checks pending |
-| Digital AGC TX | On, Off | On | On: the radio's own TX levels for every digital mode, -20 dBFS for P25 ([which levels](../feature-matrix.md)). The TX level rows below are dimmed and show the level in use. Off: each row's value applies. Your values are kept while it is On | Host tested; on-air checks pending |
+| Digital AGC TX | On, Off | On | On: the radio's own TX levels for every digital mode, -20 dBFS for P25 and -30 dBFS for M17 ([which levels](../feature-matrix.md)). The TX level rows below are dimmed and show the level in use. Off: each row's value applies. Your values are kept while it is On | M17 checked on air; the other modes host tested, on-air checks pending |
 | DMR TX level | Off, -30 to -12 dBFS | Off | With Digital AGC TX Off: the level the radio holds your voice at before the DMR encoder, 2 dB a step. Off uses Mic gain and Mic AGC as above. A level replaces the codec's AGC. To choose one, see [Setting a TX level](#setting-a-tx-level). Requires `CONFIG_TX_MIC_LIMITER` | Host tested; on-air checks pending |
 | P25 TX level | Off, -30 to -12 dBFS | -20 dBFS | The same for P25. Off uses Mic gain. Only in builds with `CONFIG_P25_TX_AGC` | Host tested; on-air checks pending |
 | NXDN TX level | Off, -30 to -12 dBFS | the DMR TX level's | The same for NXDN. Only in builds with NXDN | Host tested; on-air checks pending |
 | YSF TX level | Off, -30 to -12 dBFS | Off | The same for YSF. Only in builds with YSF | Host tested; on-air checks pending |
-| Mic input | -7 to +8 | 0 | The microphone's analog level into the radio's digital audio, before any of the above. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed on radios without it ([which radios](../feature-matrix.md)) | Host tested; on-air checks pending |
+| M17 TX level | Off, -30 to -12 dBFS | -30 dBFS | The same for M17. M17 starts at the lowest level, which leaves its codec the most headroom. If the TX screen shows CLIP when you talk close to the microphone, lower Mic input. Only in builds with M17 | Works |
+| Mic input | -7 to +8 | 0 | The microphone's analog level into the radio's digital audio, before any of the above. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed on radios without it ([which radios](../feature-matrix.md)). `CLIP` on the transmit screen tells you to lower it | Host tested; on-air checks pending |
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
+| M17 | | | Opens the VFO's M17 settings: **CAN**, **Hear every CAN** and **Destination** ([M17 in the VFO](07-channels-zones-vfo.md#m17-in-the-vfo)). Only in builds with M17 | Host tested |
 | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
 | Monitor by default | On, Off | Off | Digital monitor (DMR: every talkgroup, promiscuous; Tier III: every talkgroup's call on the system) goes on each time you select a DMR channel, and a scan started from it keeps it on at every channel. **Back** on Home turns it off until the next channel | Works |
 | Show talker alias | On, Off | On | Show received talker aliases (names) under the caller's ID | Works |
@@ -212,7 +214,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 
 | Setting | What it does |
 |---|---|
-| DMR ID and name | The radio model, then your DMR ID, the radio name and the two boot screen lines, as stored in the codeplug. On **DMR ID**, type a new ID with the digit keys (up to 16776415; the IDs above it are reserved for the network) and press **OK**: the radio writes it into the codeplug and uses it at once, and the Codeplug Editor or qdmr shows it on the next read. **Back** takes back the last digit, and with none left leaves the ID unchanged. On **Radio name**, **Boot 1** or **Boot 2**, **OK** opens text entry ([Text entry](07-channels-zones-vfo.md#text-entry)); **OK** there saves it, up to 16 characters. On a radio that runs YSF, two more rows show what YSF sends: **YSF callsign** (the codeplug's, else the radio name's; **OK** types a new one, up to 10 letters, digits, - and /, and saved blank goes back to the radio name's) and **YSF RID**, made from the radio's chip, the same on every start and never editable; **About** shows it too ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)) |
+| DMR ID and name | The radio model, then your DMR ID, the radio name and the two boot screen lines, as stored in the codeplug. On **DMR ID**, type a new ID with the digit keys (up to 16776415; the IDs above it are reserved for the network) and press **OK**: the radio writes it into the codeplug and uses it at once, and the Codeplug Editor or qdmr shows it on the next read. **Back** takes back the last digit, and with none left leaves the ID unchanged. On **Radio name**, **Boot 1** or **Boot 2**, **OK** opens text entry ([Text entry](07-channels-zones-vfo.md#text-entry)); **OK** there saves it, up to 16 characters. On a radio that runs YSF, two more rows show what YSF sends: **YSF callsign** (the codeplug's, else the radio name's; **OK** types a new one, up to 10 letters, digits, - and /, and saved blank goes back to the radio name's) and **YSF RID**, made from the radio's chip, the same on every start and never editable; **About** shows it too ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)). In builds with M17, **M17 callsign** shows what M17 sends (the codeplug's, else the YSF callsign, else the radio name's); **OK** types a new one, up to 9 letters, digits, - and /, and saved blank goes back to the others |
 | About | The firmware version, its date and the radio model: the same page as **Settings > Advanced > About** (below) |
 
 ### Advanced (last row)
@@ -396,7 +398,7 @@ values.
 
 **Settings > Talk & listen** has **Digital AGC RX**, On by default: every digital mode uses the radio's own receive
 target ([which targets](../feature-matrix.md)), and the rows below it are dimmed and show it. Turn it Off to set
-separate **DMR RX AGC**, **P25 RX AGC**, **NXDN RX AGC** and **YSF RX AGC** targets for the modes included in the
+separate **DMR RX AGC**, **P25 RX AGC**, **NXDN RX AGC**, **YSF RX AGC** and **M17 RX AGC** targets for the modes included in the
 build (Off by default). Try **-25 dBFS** to bring quiet and loud callers toward the same average level. Volume still controls the speaker. FM is unchanged.
 
 The controller adjusts quickly over the first 300 ms of active audio, then tracks a speech-energy average over
@@ -409,7 +411,11 @@ limits garbled or lost-frame audio; it cannot repair the sound.
 
 Enable **Settings > Display > RX audio levels** to see a compact row such as `AGC -37 > -25 dBFS`
 while receiving: input on the left, output on the right. These are averaged audio levels before volume,
-not RF signal strength. Pauses show dashes after one second. Off shows `AGC Off`. Small screens give this
+not RF signal strength. Pauses show dashes after one second. `AGC Off` means the AGC really is off: Digital AGC RX
+is off and that mode's RX AGC is Off. While you talk in a digital mode, the same setting shows `Mic -18 > -30 dBFS`
+in place of the time left: your microphone's level, then what goes into the voice encoder. `CLIP` after it means the
+microphone reached its limit in this transmission: lower **Mic input**. To set levels between two radios, step the
+TX level on one until the other's `AGC` input figure reads what you want. Small screens give this
 row space by hiding optional alias or location details. P25/NXDN large-text and all dual-watch layouts retain their
 usual information. See [receive AGC](../spec/rx-agc.md) for the measurement and limits.
 
