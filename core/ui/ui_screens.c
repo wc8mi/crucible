@@ -2627,6 +2627,11 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 	return false;
 }
 
+#if CONFIG_YSF
+// A YSF call's voice mode by its data type (YSF_DT_*; ysf.md 3.5), after the DG-ID
+static const char *const ysf_voice_mode[4] = { " V/D1", "", " DN", " VW" };
+#endif
+
 // Why the call isn't played, else who calls and where ("ID 1234 > TG 1", "ID 1234 > Private to 5678"; the ID is
 // missing until the call's link control is read)
 static void air_call_line(const air_call_t *c, const font_t *f, int y)
@@ -2686,7 +2691,6 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 	if (c->call != NULL) {
 		// YSF: "N0CALL > DG-ID 12 VW" with the voice mode (ysf.md 3.5: DN, VW, V/D1), or "N0RPT > Data" for a data
 		// transmission (room data); the mode goes first, the callsign is kept longest
-		static const char *const mode[4] = { " V/D1", "", " DN", " VW" };
 
 		for (int keep = 2; keep >= 0; keep--) {
 			sb_init(&b, buf, sizeof buf);
@@ -2698,7 +2702,7 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 				sb_str(&b, " " GLYPH_ARROW " DG-ID ");
 				sb_u32(&b, (uint32_t)c->dgid, 2);
 				if (keep == 2)
-					sb_str(&b, mode[c->dt & 3u]);
+					sb_str(&b, ysf_voice_mode[c->dt & 3u]);
 			}
 			if (gfx_text_width(f, buf) <= gfx_width())
 				break;
@@ -3067,25 +3071,101 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
 }
 
-#if CONFIG_CALLER_DETAILS && CONFIG_P25
-static void draw_p25_call(const radio_view_t *v, const ui_state_t *s)
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR && (CONFIG_P25 || CONFIG_YSF || CONFIG_M17)
+#define AIR_CALL_SCREEN	1
+// A P25, YSF or M17 call received and played takes Home below the status strip (not in large text or dual watch, whose
+// panes keep their line): the caller large, then the call's details, the receive levels and the meter. P25 names the
+// caller by ID (draw_caller_identity), YSF and M17 by callsign
+static bool air_call_screen(const radio_view_t *v, const ui_state_t *s, air_call_t *c)
+{
+	if (s->large_text || !air_call(v, c) || !c->played)
+		return false;
+#if CONFIG_M17
+	if (c->m17_src != NULL)
+		return true;
+#endif
+#if CONFIG_YSF
+	if (c->call != NULL)
+		return !c->data;	// room data keeps the levels screen or Home
+#endif
+	return v->ch.mode == RADIO_MODE_P25 && c->src != 0;
+}
+
+#if CONFIG_YSF || CONFIG_M17
+// A callsign as large as it fits ("?" until it is heard, as the call line); no numeric ID goes below it
+static int draw_callsign(const char *call, int y, int rows)
 {
 	const ui_layout_t *L = &ui_layout;
-	char buf[48];
+	const char *text = call[0] ? call : "?";
+	const font_t *f = rows >= 3 ? L->large : L->medium;
+	char fit[24];
+
+	if (f != L->medium && gfx_text_width(f, text) > gfx_width())
+		f = L->medium;
+	gfx_text_fit(f, text, gfx_width(), fit, sizeof fit);
+	gfx_text(f, 0, y, fit, ui_col.fg);
+	return y + f->h;
+}
+#endif
+
+static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_call_t *c)
+{
+	const ui_layout_t *L = &ui_layout;
+	int rows = gfx_height() > 64 ? 3 : 2;
+	char buf[48], dst[24];
 	sbuf_t b;
-	sb_init(&b, buf, sizeof buf);
-	sb_str(&b, v->p25.flags & RADIO_P25_UNIT ? TR(CALL_VALUE_PRIVATE_TO, "Private to ") : "TG ");
-	sb_u32(&b, v->p25.dst, 1);
+
+	// Where the call goes, the title; the details line below says it again with what else the call carries
+	sb_init(&b, dst, sizeof dst);
+#if CONFIG_M17
+	if (c->m17_src != NULL)
+		sb_str(&b, c->m17_dst);
+	else
+#endif
+#if CONFIG_YSF
+	if (c->call != NULL) {
+		sb_str(&b, "DG-ID ");
+		sb_u32(&b, (uint32_t)(c->dgid >= 0 ? c->dgid : 0), 2);
+	} else
+#endif
+	{
+		sb_str(&b, c->unit ? TR(CALL_VALUE_PRIVATE_TO, "Private to ") : "TG ");
+		sb_u32(&b, c->dst, 1);
+	}
 	gfx_clear(ui_col.bg);
-	int y = ui_draw_top(v, s, NULL, buf) + 1;
-	y = draw_caller_identity(RADIO_MODE_P25, v->p25.src, "", 0, y, gfx_height() > 64 ? 3 : 2, NULL, ui_col.fg);
+	int y = ui_draw_top(v, s, NULL, dst) + 1;
 	sb_init(&b, buf, sizeof buf);
-	sb_str(&b, "NAC ");
-	sb_hex(&b, v->p25.nac, 3);
-	if (v->p25.flags & RADIO_P25_ENC)
-		sb_str(&b, " ENC");
+#if CONFIG_M17
+	if (c->m17_src != NULL) {
+		y = draw_callsign(c->m17_src, y, rows);
+		sb_str(&b, "CAN ");	// "CAN 5 > @ALL"
+		sb_u32(&b, c->m17_can, 1);
+		sb_str(&b, " " GLYPH_ARROW " ");
+		sb_str(&b, c->m17_dst);
+	} else
+#endif
+#if CONFIG_YSF
+	if (c->call != NULL) {
+		y = draw_callsign(c->call, y, rows);
+		sb_str(&b, dst);	// "DG-ID 12 VW"
+		sb_str(&b, ysf_voice_mode[c->dt & 3u]);
+	} else
+#endif
+	{
+#if CONFIG_P25
+		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, rows, NULL, ui_col.fg);
+		sb_str(&b, "NAC ");
+		sb_hex(&b, v->p25.nac, 3);
+		if (c->enc)
+			sb_str(&b, " ENC");
+#endif
+	}
 	y = call_line(L->small, y, buf, ui_col.dim);
-	if (ui_svc_rx_audio_text(RADIO_MODE_P25, buf, sizeof buf))
+#if CONFIG_M17
+	if (c->m17_src != NULL && v->m17.text[0] != '\0')
+		y = call_line(L->small, y, v->m17.text, ui_col.rx);	// the call's META text (m17.md 6.1), as Home's line
+#endif
+	if (ui_svc_rx_audio_text(v->ch.mode, buf, sizeof buf))
 		y = call_line(L->small, y, buf, ui_col.rx);
 	if (!CONFIG_SIGNAL_METER && y + L->small->h <= L->hint_y) {
 		sb_init(&b, buf, sizeof buf);
@@ -3106,10 +3186,10 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 		return;
 	}
 #endif
-#if CONFIG_CALLER_DETAILS && CONFIG_P25
-	if (!s->large_text && v->ch.mode == RADIO_MODE_P25 && v->p25.src != 0 &&
-	    (v->p25.flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED)) {
-		draw_p25_call(v, s);
+#ifdef AIR_CALL_SCREEN
+	air_call_t ac;
+	if (air_call_screen(v, s, &ac)) {
+		draw_air_call(v, s, &ac);
 		draw_receive_signal(v, s);
 		return;
 	}
@@ -4450,29 +4530,31 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 
 uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 {
-	static const uint8_t fm[UI_QUICK_TILES] = {
-		QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,
+	// One layout across modes (ADR 009 3): tiles 1, 2, 4, 7 and 9 are the same everywhere (Timeslot for Squelch on
+	// DMR), tile 3 is the mode's access code or setting, 5 the TX frequency, 6 the monitor (YSF: the voice mode), 8
+	// whom PTT calls. Only tiles 2, 3, 6 and 8 differ: the rows by radio_mode_t
+	static const uint8_t mode_tiles[][4] = {
+		[RADIO_MODE_FM] = { QT_SQUELCH, QT_TONE, QT_MONITOR, QT_BANDWIDTH },
+		[RADIO_MODE_DMR] = { QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_TALK_TO },
+		[RADIO_MODE_P25] = { QT_SQUELCH, QT_P25_NAC, QT_HEAR_ALL, QT_TALKGROUP },
+		[RADIO_MODE_NXDN] = { QT_SQUELCH, QT_NXDN_RATE, QT_HEAR_ALL, QT_TALKGROUP },
+		[RADIO_MODE_YSF] = { QT_SQUELCH, QT_YSF_ROOMS, QT_YSF_VOICE, QT_DGID },
+		[RADIO_MODE_M17] = { QT_SQUELCH, QT_M17_CAN, QT_HEAR_ALL, QT_M17_TARGET },
 	};
-	static const uint8_t dmr[UI_QUICK_TILES] = {
-		QT_POWER, QT_TIMESLOT, QT_CC, QT_MODE, QT_HEAR_ALL, QT_PRIVACY, QT_SCAN, QT_TALK_TO, QT_BRIGHTNESS,
+	static const uint8_t fixed[UI_QUICK_TILES] = {
+		QT_POWER, 0, 0, QT_MODE, QT_SPLIT, 0, QT_SCAN, 0, QT_BRIGHTNESS,
 	};
+	static const int8_t col[UI_QUICK_TILES] = { -1, 0, 1, -1, -1, 2, -1, 3, -1 };
 	if (pos < 0 || pos >= UI_QUICK_TILES)
 		return QT_POWER;
 	if (!v->vfo && pos == 3)
 		return QT_TO_VFO;	// a channel's tile 4 copies it to the VFO; the VFO's stays Mode
-	uint8_t kind = v->ch.mode == RADIO_MODE_DMR ? dmr[pos] : fm[pos];
-	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_TONE)
-		kind = QT_YSF_ROOMS;	// no tones on YSF: tile 3 opens Rooms
-	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_BANDWIDTH)
-		kind = QT_DGID;		// nor a width: tile 8 is the DG-ID
-	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_VOX)
-		kind = QT_YSF_VOICE;	// VOX is FM only: tile 6 is the voice mode, DN or VW
-	if (CONFIG_NXDN && v->ch.mode == RADIO_MODE_NXDN && kind == QT_BANDWIDTH)
-		kind = QT_NXDN_RATE;	// NXDN's width is fixed: tile 8 is the rate
-	if (kind == QT_MONITOR && v->ch.mode != RADIO_MODE_DMR && radio_dmon_mode(&v->ch))
-		kind = QT_HEAR_ALL;	// conventional NXDN and P25: tile 5 is digital monitor, as on DMR
-	if (v->vfo && (kind == QT_MONITOR || kind == QT_PRIVACY))
-		return QT_SPLIT;	// the VFO's TX frequency; Monitor stays on its key, privacy on channels
+	if (col[pos] < 0)
+		return fixed[pos];
+	uint8_t m = v->ch.mode < sizeof mode_tiles / sizeof mode_tiles[0] ? v->ch.mode : RADIO_MODE_FM;
+	uint8_t kind = mode_tiles[m][col[pos]];
+	if (kind == QT_HEAR_ALL && !radio_dmon_mode(&v->ch))
+		kind = QT_MONITOR;	// no digital monitor here (trunked P25, M17 without DMR): the squelch latch
 	return kind;
 }
 
@@ -4512,6 +4594,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_DGID] = TRX(QUICK_LABEL_DGID, "DG-ID"),
 		[QT_NXDN_RATE] = TRN(CHAN_LABEL_RATE, "Rate"),
 		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
+		[QT_P25_NAC] = TRX(CHAN_LABEL_NAC, "NAC"),
+		[QT_M17_CAN] = TRN(CHAN_LABEL_CAN, "CAN"),
+		[QT_TALKGROUP] = TRN(QUICK_LABEL_TALKGROUP, TEXT_ALT_OPEN "Talkgroup" TEXT_ALT_NEXT "TG" TEXT_ALT_CLOSE),
+		[QT_M17_TARGET] = TRN(QUICK_LABEL_TARGET, "Target"),
 	};
 	uint8_t kind = ui_quick_kind(tile, v);
 	bool editing = s->quick_edit && s->quick_focus == tile;
@@ -4614,6 +4700,67 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		// The rate in force; a stored NXDN channel's own is shown dimmed (OK says to set it in the channel)
 		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? "9600" : "4800");
 		return ui_nxdn_on_settings(v);
+#endif
+#if CONFIG_P25
+	case QT_P25_NAC:
+		// The NAC sent, also while digital monitor hears every NAC (ADR 009 3.5). The editor keeps its three hex
+		// digits in Home's entry digits (free while quick settings are open), the one under the cursor bracketed
+		if (editing) {
+			for (uint8_t i = 0; i < 3; i++) {
+				if (i == s->entry_len)
+					sb_chr(&b, '[');
+				sb_chr(&b, s->entry_digits[i]);
+				if (i == s->entry_len)
+					sb_chr(&b, ']');
+			}
+		} else {
+			sb_hex(&b, v->p25.tx_nac, 3);
+		}
+		return ui_p25_on_settings(v);
+#endif
+#if CONFIG_NXDN || CONFIG_P25
+	case QT_TALKGROUP: {
+		// Whom PTT calls in NXDN or P25: the radio default's target, or a stored channel's own, dimmed
+		uint32_t talk = 0;
+		bool unit = false, live = false;
+#if CONFIG_NXDN
+		if (v->ch.mode == RADIO_MODE_NXDN) {
+			talk = v->nxdn.talk;
+			unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+			live = ui_nxdn_on_settings(v);
+		}
+#endif
+#if CONFIG_P25
+		if (v->ch.mode == RADIO_MODE_P25) {
+			talk = v->p25.talk;
+			unit = (v->p25.flags & RADIO_P25_TALK_UNIT) != 0;
+			live = ui_p25_on_settings(v);
+		}
+#endif
+		if (!unit && talk == 0xFFFFu)
+			sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
+		else
+			sb_u32(&b, talk, 1);
+		return live && CONFIG_DMR;	// the picker lists the DMR contacts
+	}
+#endif
+#if CONFIG_M17
+	case QT_M17_CAN: {
+		// The radio default's CAN where it runs, else the stored channel's, dimmed (ADR 009 3.6)
+		bool live = ui_m17_on_settings(v);
+		sb_u32(&b, editing ? s->cc_edit : live ? (uint32_t)ui_svc_setting_get(UI_SET_M17_CAN) : v->m17.run_can, 1);
+		return live;
+	}
+	case QT_M17_TARGET: {
+		char d[M17_CP_DEST_LEN + 1];
+		bool live = ui_m17_on_settings(v);
+		if (live)
+			ui_svc_m17_dest(d);
+		else
+			str_copy(d, sizeof d, v->m17.run_dst);
+		sb_str(&b, d[0] != '\0' ? d : "@ALL");	// BROADCAST, as the M17 address names it
+		return live;
+	}
 #endif
 #if CONFIG_DMR
 	case QT_TIMESLOT:

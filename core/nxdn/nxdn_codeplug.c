@@ -62,6 +62,21 @@ uint16_t nxdn_radio_unit_id(void)
 	return nxdn_unit_id_decode(b, codeplug_mode_settings(CODEPLUG_KIND_NXDN, b, sizeof b), codeplug_dmr_id());
 }
 
+void nxdn_unit_id_encode(uint16_t id, uint8_t out[NXDN_CP_RADIO_LEN])
+{
+	out[0] = (uint8_t)id;
+	out[1] = (uint8_t)(id >> 8);
+}
+
+uint16_t nxdn_radio_unit_id_stored(void)
+{
+	uint8_t b[8];
+	int len = codeplug_mode_settings(CODEPLUG_KIND_NXDN, b, sizeof b);
+	uint32_t id = len >= 2 ? (uint32_t)(b[0] | (b[1] << 8)) : 0u;
+
+	return unit_ok(id) ? (uint16_t)id : 0u;
+}
+
 // Our unit ID: the channel's (the record's own ID), else the radio's (nxdn_radio_unit_id)
 static uint16_t unit_id(const channel_t *ch)
 {

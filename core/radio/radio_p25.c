@@ -163,6 +163,13 @@ void radio_p25_init(const hal_audio_t *audio)
 #endif
 }
 
+void radio_p25_seed(uint16_t nac, uint16_t tg)
+{
+	set.rx_nac = set.tx_nac = nac & 0xFFFu;
+	set.tx_dst = tg != 0 ? tg : 1u;
+	set.unit_call = false;
+}
+
 void radio_p25_settings(radio_p25_settings_t *out)
 {
 	*out = set;
@@ -803,6 +810,7 @@ static void settings_view(radio_p25_view_t *n)
 	if (mem != NULL)
 		cfg_settings(&mem->eng.cfg, &s);
 	n->rx_nac = s.rx_nac;
+	n->tx_nac = s.tx_nac;
 	n->talk = s.tx_dst;
 	if (s.unit_call)
 		n->flags |= RADIO_P25_TALK_UNIT;

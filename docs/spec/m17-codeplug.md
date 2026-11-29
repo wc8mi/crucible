@@ -20,14 +20,14 @@ The tag ([channel-modes.md](channel-modes.md) 2): no system, flag bit 0 transmit
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Bits 0-3: the CAN, 0-15. Bit 4: hear every CAN (Crucible's own). Bits 5-7: reserved |
-| 1 | 9 | Destination, ASCII, padded with spaces or NUL. Blank or `ALL`: BROADCAST |
+| 1 | 9 | Destination, ASCII, padded with spaces or NUL. Blank, `ALL` or `@ALL`: BROADCAST |
 
 | Rule | Value |
 |---|---|
 | No block, or a block of 1 byte | CAN as byte 0 (0 without it), BROADCAST |
 | A block shorter than 10 | The destination is the bytes it has |
-| Destination characters | `0-9`, `A-Z`, `-`, `/`, `.` and space ([m17.md](m17.md) 3). Lower case reads as upper case |
-| Another character in the destination | The destination reads as BROADCAST |
+| Destination | What the M17 address code takes ([m17.md](m17.md) 3; [ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 5): `0-9`, `A-Z`, `-`, `/`, `.` and space, up to 9; or `#` and up to 8 of those; or `@ALL`. Lower case reads as upper case |
+| Another destination (another character, a `#` not first) | The destination reads as BROADCAST |
 | Bytes past offset 10 | Not read; kept by the editor |
 | Reserved bits of byte 0 | Not read. The radio writes 0; the editor keeps what it read |
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 #
 # The radio's strings in Français (fr; docs/dev/translating.md). Kept in step with the source by
 # tools/i18n.py --sync: translate the empty msgstr lines; an empty one shows the English.
@@ -131,6 +132,21 @@ msgstr "NXDN : réglé dans le canal"
 msgctxt "CHAN_TOAST_NXDN_ID_MAX"
 msgid "NXDN IDs go up to 65519"
 msgstr "ID NXDN: 65519 max"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_P25_SET_IN_CHANNEL"
+msgid "P25: set in the channel"
+msgstr "P25 : réglé dans le canal"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_P25_TG_MAX"
+msgid "P25 talkgroups go up to 65535"
+msgstr "Groupes P25 : 65535 max"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "TALK_TOAST_P25_UNIT_MAX"
+msgid "P25 unit IDs go up to 16777214"
+msgstr "ID d'unité P25 : 16777214 max"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_FOR_NOW_ONLY"
@@ -543,6 +559,16 @@ msgid "This rate: not on this radio"
 msgstr "Débit : non disponible"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TX_FREQ_IN_CHANNEL"
+msgid "TX freq: set in the channel"
+msgstr "Fréq TX : réglée dans le canal"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_M17_SET_IN_CHANNEL"
+msgid "M17: set in the channel"
+msgstr "M17 : réglé dans le canal"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "Bande 25 kHz"
@@ -738,6 +764,11 @@ msgid "Call back: DMR only"
 msgstr "Rappel : DMR seul"
 
 #: core/ui/ui_app.c
+msgctxt "TALK_WHY_DMR_NXDN_P25_ONLY"
+msgid "Talk target: DMR, NXDN and P25 only"
+msgstr "Cible : DMR, NXDN et P25 seulement"
+
+#: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_PTT_OFF_HOLD_STAR"
 msgid "PTT is off while locked: hold * to unlock"
 msgstr "Verrou : tenir *"
@@ -756,11 +787,6 @@ msgstr "Déverrouillé"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B : VFO ou double veille"
-
-#: core/ui/ui_app.c
-msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
-msgid "Talk target: DMR channels only"
-msgstr "Cible : DMR seul"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -2512,7 +2538,7 @@ msgctxt "CHAN_LABEL_DEVIATION"
 msgid "Deviation"
 msgstr "Déviation"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "CHAN_LABEL_CAN"
 msgid "CAN"
 msgstr "CAN"
@@ -2613,9 +2639,9 @@ msgid "F7F is for repeaters"
 msgstr "F7F: pour relais"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_TOAST_M17_DEST_CHARS"
-msgid "Letters, digits, - / . and spaces only"
-msgstr "Lettres, chiffres, - / . et espaces seulement"
+msgctxt "M17_TOAST_DEST_RULES"
+msgid "A callsign, a # address or @ALL"
+msgstr "Un indicatif, une adresse # ou @ALL"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
@@ -3223,9 +3249,24 @@ msgid "USB is a serial port again"
 msgstr "USB en série"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_VALUE_SAME_AS_DMR_ID"
+msgid "Same as DMR ID"
+msgstr "Comme l'ID DMR"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DMR_ID"
 msgid "DMR ID"
 msgstr "ID DMR"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_NXDN_ID"
+msgid "NXDN ID"
+msgstr "ID NXDN"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_P25_ID"
+msgid "P25 ID"
+msgstr "ID P25"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_YSF_CALLSIGN"
@@ -3258,16 +3299,6 @@ msgid "Boot 2"
 msgstr "Démarrage 2"
 
 #: core/ui/ui_menus.c
-msgctxt "BODY_SAVED_IN_CODEPLUG"
-msgid "Saved in the codeplug"
-msgstr "Sauvé dans codeplug"
-
-#: core/ui/ui_menus.c
-msgctxt "BODY_RADIO"
-msgid "Radio: "
-msgstr "Radio : "
-
-#: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_YSF_CALL_CHARS"
 msgid "Letters, digits, - and / only"
 msgstr "Lettres, chiffres, - et / seulement"
@@ -3276,6 +3307,16 @@ msgstr "Lettres, chiffres, - et / seulement"
 msgctxt "TOAST_SAVED"
 msgid "Saved"
 msgstr "Enregistré"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_NXDN_SAVED"
+msgid "NXDN ID saved"
+msgstr "ID NXDN enregistré"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_P25_SAVED"
+msgid "P25 ID saved"
+msgstr "ID P25 enregistré"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -3298,21 +3339,6 @@ msgid "Typing: not in this build"
 msgstr "Saisie non supportée"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_TITLE_MY_RADIO"
-msgid "My Radio"
-msgstr "Ma radio"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
-msgid "0-9 type  OK edit/save  Back"
-msgstr "0-9 tape OK mod/sauv"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_OK_EDIT_BACK"
-msgid "OK edit  Back"
-msgstr "OK modif  Retour"
-
-#: core/ui/ui_menus.c
 msgctxt "DATA_LABEL_ARS_SERVER"
 msgid "ARS server"
 msgstr "Serveur ARS"
@@ -3321,6 +3347,11 @@ msgstr "Serveur ARS"
 msgctxt "DATA_LABEL_IP_GATEWAY"
 msgid "IP gateway"
 msgstr "Passerelle IP"
+
+#: core/ui/ui_menus.c
+msgctxt "BODY_SAVED_IN_CODEPLUG"
+msgid "Saved in the codeplug"
+msgstr "Sauvé dans codeplug"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_STATE_REGISTERING"
@@ -3351,6 +3382,11 @@ msgstr "ARS : "
 msgctxt "DATA_TITLE"
 msgid "Data Services"
 msgstr "Services de données"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
+msgid "0-9 type  OK edit/save  Back"
+msgstr "0-9 tape OK mod/sauv"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
@@ -3421,6 +3457,11 @@ msgstr "Build : "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "Date : "
+
+#: core/ui/ui_menus.c
+msgctxt "BODY_RADIO"
+msgid "Radio: "
+msgstr "Radio : "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_YSF_RID"
@@ -4513,6 +4554,11 @@ msgid "Pass squelch"
 msgstr "Squelch passage"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_PRIVACY"
+msgid "Privacy"
+msgstr "Confidentialité"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Key type"
 msgstr "Type de clé"
@@ -4658,11 +4704,6 @@ msgid "Up/Down on Home"
 msgstr "Haut/Bas en Accueil"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_DMR_ID_AND_NAME"
-msgid "DMR ID and name"
-msgstr "ID DMR et nom"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
 msgid "RX RAN"
 msgstr "RAN RX"
@@ -4674,6 +4715,11 @@ msgstr "RAN TX"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_TALKGROUP"
+msgid "Talkgroup"
+msgstr "Groupe (TG)"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_TALKGROUP"
 msgid "Talkgroup"
 msgstr "Groupe (TG)"
 
@@ -4775,6 +4821,11 @@ msgstr "Touches"
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_MY_RADIO"
 msgid "My radio"
+msgstr "Ma radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_TITLE_MY_RADIO"
+msgid "My Radio"
 msgstr "Ma radio"
 
 #: core/ui/ui_menus.c
@@ -4958,6 +5009,11 @@ msgid "Talker alias: not in this build"
 msgstr "Alias interloc. N/D"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_PRIVACY_KEY_FIRST"
+msgid "Set a key type and key first"
+msgstr "Choisir d'abord type et clé"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_WHY_PICK_KEY_TYPE_FIRST"
 msgid "Pick a key type first"
 msgstr "Choisir type de clé"
@@ -4981,6 +5037,26 @@ msgstr "Seulement en reprise Durée"
 msgctxt "SET_WHY_SCAN_DELAY_NOT_STOP"
 msgid "Not used with Scan resume Stop"
 msgstr "Inutile en reprise Arrêt"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_ROW_ALL_BROADCAST"
+msgid "@ALL (broadcast)"
+msgstr "@ALL (diffusion)"
+
+#: core/ui/ui_menus.c
+msgctxt "M17_ROW_TYPE_DEST"
+msgid "Type a destination..."
+msgstr "Saisir une destination..."
+
+#: core/ui/ui_menus.c
+msgctxt "M17_TOAST_BROADCAST"
+msgid "Target: @ALL"
+msgstr "Cible : @ALL"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TARGET"
+msgid "Target"
+msgstr "Cible"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"
@@ -5016,6 +5092,11 @@ msgstr "Pour le VFO et les canaux en YSF pour l'instant. Les canaux YSF enregist
 msgctxt "SET_BODY_M17_VFO"
 msgid "For the VFO and channels in M17 for now. Stored M17 channels keep their own."
 msgstr "Pour le VFO et les canaux en M17 pour l'instant. Les canaux M17 enregistrés gardent les leurs."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_P25_DEFAULT"
+msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their own."
+msgstr "Pour le VFO et les canaux en P25 pour l'instant. Les canaux P25 enregistrés gardent les leurs."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -6411,6 +6492,11 @@ msgstr "Salons"
 msgctxt "QUICK_LABEL_VOICE"
 msgid "Voice"
 msgstr "Voix"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TALKGROUP"
+msgid "{Talkgroup|TG}"
+msgstr "{Groupe|TG}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"

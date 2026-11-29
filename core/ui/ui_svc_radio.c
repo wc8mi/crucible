@@ -349,15 +349,52 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 }
 #endif
 
+#if CONFIG_P25
+// The talk target in conventional P25 on the radio's settings (ui_p25_on_settings), as nxdn_talk_to: TEMPORARY sets
+// the RAM settings' call, PERMANENT makes a group the stored talk group (a unit stays a call for now), DEFAULT goes
+// back to the stored talk group (ADR 009 3.7, 7)
+static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
+{
+	radio_p25_settings_t p;
+	uint32_t dst;
+
+	radio_p25_settings(&p);
+	if (life == UI_TALK_DEFAULT) {
+		p.tx_dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+		p.unit_call = false;
+		radio_req_p25_settings(&p);
+		return true;
+	}
+	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_p25_talk_id(id, private_call, &dst))
+		return false;
+	if (dst == UI_P25_TG_ALL)
+		private_call = false;	// everyone is a group call
+	if (life == UI_TALK_PERMANENT && !private_call)
+		return ui_svc_setting_set(UI_SET_P25_TG, (int32_t)dst);	// stored, and in force at once
+	p.tx_dst = dst;
+	p.unit_call = private_call;
+	radio_req_p25_settings(&p);
+	return true;
+}
+#endif
+
 #if CONFIG_DMR
 bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
-#if CONFIG_NXDN
+#if CONFIG_NXDN || CONFIG_P25
 	radio_get_view(&ui_svc_view);
+#endif
+#if CONFIG_NXDN
 	if (ui_nxdn_on_settings(&ui_svc_view))
 		return nxdn_talk_to(id, private_call, life);
 	if (ui_nxdn_stored_channel(&ui_svc_view))
 		return false;	// its own record's target (the UI says so)
+#endif
+#if CONFIG_P25
+	if (ui_p25_on_settings(&ui_svc_view))
+		return p25_talk_to(id, private_call, life);
+	if (ui_p25_stored_channel(&ui_svc_view))
+		return false;	// as NXDN's
 #endif
 	switch (life) {
 	case UI_TALK_TEMPORARY:

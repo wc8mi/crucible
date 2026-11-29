@@ -17,7 +17,7 @@ except a channel for receive only.
 
 ## Digital monitor
 
-The digital monitor plays all calls on the channel. Push **Monitor** one time, or push **\*** and then **5**. The
+The digital monitor plays all calls on the channel. Push **Monitor** one time, or push **\*** and then **6**. The
 Home screen shows **DMon**. The monitor stops when you change the channel or push **Back** on the Home screen.
 
 ## Basic privacy
@@ -26,9 +26,10 @@ Home screen shows **DMon**. The monitor stops when you change the channel or pus
 1. Open **Settings > Privacy**.
 2. Set **Key type** to 8-bit or 16-bit.
 3. Write the key in **Key**.
-4. Push **\***, then **6**, to use privacy now.
+4. Set **Privacy** to **On**.
 
-The Home screen shows **Priv**. The channel file does not keep the privacy key. With a 16-bit key, the radio sends
+The Home screen shows **Priv**. Privacy stays on until you set it to **Off**. After a firmware update, privacy is off.
+The key does not change. The channel file does not keep the privacy key. With a 16-bit key, the radio sends
 no data.
 
 ## AES-256

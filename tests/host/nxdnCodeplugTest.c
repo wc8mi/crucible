@@ -160,9 +160,16 @@ static void test_conv_load(void)
 	// A DMR ID too long for NXDN: unit 1; the radio-wide unit ID, then the channel's own where it fits
 	CHECK(codeplug_set_dmr_id(3101276));
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 1 && nxdn_radio_unit_id() == 1);
-	uint8_t u[2] = { 0x39, 0x30 };	// 12345
+	CHECK(nxdn_radio_unit_id_stored() == 0);	// Settings > My radio: "Same as DMR ID"
+	uint8_t u[2];
+	nxdn_unit_id_encode(65520, u);		// a special ID: read as none stored
+	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN), u, 2));
+	CHECK(nxdn_radio_unit_id_stored() == 0 && nxdn_radio_unit_id() == 1);
+	nxdn_unit_id_encode(12345, u);
+	CHECK(u[0] == 0x39 && u[1] == 0x30);
 	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN), u, 2));
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 12345 && nxdn_radio_unit_id() == 12345);
+	CHECK(nxdn_radio_unit_id_stored() == 12345);
 	c.dmr_id = 7654321;		// out of range: not the channel's NXDN ID
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 12345);
 	c.dmr_id = 4321;

@@ -1019,8 +1019,12 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, tx_level_m17), 447 },
 		{ offsetof(settings_t, rx_agc_m17), 448 },
 		{ offsetof(settings_t, fw_build), 449 },
+		{ offsetof(settings_t, p25_marker), 452 },
+		{ offsetof(settings_t, p25_nac), 454 },
+		{ offsetof(settings_t, p25_tg), 456 },
+		{ offsetof(settings_t, p25_reserved), 458 },
 	};
-	CHECK(sizeof(settings_t) == 452);
+	CHECK(sizeof(settings_t) == 460);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1348,7 +1352,8 @@ enum {
 	PRE_NXDN_SETTINGS_BYTES = 428,
 	PRE_SAT_SQUELCH_SETTINGS_BYTES = 436,
 	PRE_M17_SETTINGS_BYTES = 440,
-	CURRENT_SETTINGS_BYTES = 452,
+	PRE_P25_SETTINGS_BYTES = 452,
+	CURRENT_SETTINGS_BYTES = 460,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1489,6 +1494,66 @@ static void test_settings_fw_build(void)
 	CHECK(!(s.accent & SETTINGS_AUDIO_AGC) && (s.agc_manual & both) == both);
 	CHECK(settings_fw_build_check(&s, 0x12abcdeeu));
 	CHECK((s.accent & SETTINGS_AUDIO_AGC) && (s.agc_manual & both) == 0 && s.fw_build[0] == 0xee);
+
+	// DMR basic privacy (ADR 009 6): kept by the same build, off once at a firmware change, its key kept
+	s.privacy_active = 1;
+	s.privacy_type[0] = 1;
+	s.privacy_key[0] = 0x1234;
+	CHECK(!settings_fw_build_check(&s, 0x12abcdeeu) && s.privacy_active == 1);
+	CHECK(settings_fw_build_check(&s, 0x12abcdedu));
+	CHECK(s.privacy_active == 0 && s.privacy_type[0] == 1 && s.privacy_key[0] == 0x1234);
+}
+
+// The P25 radio default (ADR 009 4): kept across a save; a record without the block (an older Crucible record, or
+// another firmware's bytes at 452) reads the defaults; a NAC past 0xFFF or talk group 0 reads its default
+static void p25_block_is_default(const settings_t *s)
+{
+	CHECK(s->p25_marker == SETTINGS_P25_MARKER && s->p25_nac == SETTINGS_P25_NAC && s->p25_tg == SETTINGS_P25_TG);
+}
+
+static void test_settings_p25_default(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	p25_block_is_default(&d);
+
+	settings_t set = d;
+	set.squelch = 3;
+	set.p25_nac = 0x123;
+	set.p25_tg = SETTINGS_P25_TG_ALL;
+	set.nxdn_tg = 4000;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.p25_nac == 0x123 && s.p25_tg == SETTINGS_P25_TG_ALL);
+	settings_begin()->squelch = 6;	// saved again: the block goes with it
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.p25_nac == 0x123 && s.p25_tg == SETTINGS_P25_TG_ALL);
+
+	// A record from before the block (fw_build its end): the defaults, the NXDN block kept
+	boot_audio_record(&set, PRE_P25_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.nxdn_tg == 4000);
+	p25_block_is_default(&s);
+
+	// A full-length record whose byte 452 is not the marker: the defaults
+	settings_t foreign = set;
+	foreign.p25_marker = 0x11;
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	p25_block_is_default(&s);
+
+	// Marked, out of range: each value its default
+	settings_t wild = set;
+	wild.p25_nac = 0x1000;
+	wild.p25_tg = 0;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	p25_block_is_default(&s);
+	CHECK(sim_flash_violations() == 0);
 }
 
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
@@ -1898,6 +1963,7 @@ int main(void)
 	test_settings_digital_agc();
 	test_settings_fw_build();
 	test_settings_nxdn_default();
+	test_settings_p25_default();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();

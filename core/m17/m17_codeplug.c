@@ -4,6 +4,7 @@
 #include <string.h>
 #include "config.h"
 #include "m17/m17_codeplug.h"
+#include "m17/m17.h"
 #include "codeplug/codeplug_modes.h"
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
@@ -13,7 +14,8 @@
 // A destination's or a callsign's character as stored (upper case); '.' and space only inside a destination
 static bool text_char(uint8_t c, bool dest)
 {
-	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '-' || c == '/' || (dest && (c == '.' || c == ' '));
+	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '-' || c == '/' ||
+	       (dest && (c == '.' || c == ' ' || c == '#' || c == '@'));
 }
 
 // A stored text field of n bytes: up to the first NUL, trailing spaces dropped, lower case read as upper (as the
@@ -47,7 +49,8 @@ void m17_chan_decode(const uint8_t *b, int len, m17_chan_t *out)
 	out->dest[0] = '\0';
 	if (len > 1)
 		text_get(out->dest, b + 1, len - 1, M17_CP_DEST_LEN, true);
-	if (strcmp(out->dest, "ALL") == 0)
+	// BROADCAST, and a destination the address code can't send (a '#' not first): BROADCAST, as the editor reads it
+	if (strcmp(out->dest, "ALL") == 0 || strcmp(out->dest, "@ALL") == 0 || !m17_dest_ok(out->dest))
 		out->dest[0] = '\0';
 }
 
@@ -97,9 +100,13 @@ bool m17_callsign_ok(const char *s)
 	return text_ok(s, false);
 }
 
+// What the address code takes (ADR 009 5): blank, "ALL" or "@ALL" (broadcast), a callsign, or a "#" address
 bool m17_dest_ok(const char *s)
 {
-	return text_ok(s, true);
+	uint64_t a;
+	size_t n = strlen(s);
+
+	return n <= M17_CP_DEST_LEN && text_ok(s, true) && m17_addr_dest(s, n, &a);
 }
 
 // The first word of a radio name as a callsign: 3 to 9 letters and digits with at least one of each (ysf.md 5.2's

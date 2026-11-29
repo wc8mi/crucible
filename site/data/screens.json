@@ -854,6 +854,27 @@
     "DMR"
    ]
   },
+  "settings_p25": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "P25"
+   ]
+  },
+  "settings_p25_nac": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "P25"
+   ]
+  },
+  "privacy": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "DMR_PRIVACY"
+   ]
+  },
   "volume_muted": {
    "group": "settings",
    "needs": []

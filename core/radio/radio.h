@@ -741,11 +741,13 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void radio_req_m17_settings(const radio_m17_settings_t *s);
 #endif
 // A channel whose monitor key toggles digital monitor (the hear all latch) on its release instead of opening the
-// squelch while held: DMR, and conventional NXDN and P25. The radio core and the UI both ask this
+// squelch while held: DMR, conventional NXDN and P25, and M17 (every CAN; ADR 009 3.3). The radio core and the UI
+// both ask this
 static inline bool radio_dmon_mode(const channel_t *ch)
 {
 	return (CONFIG_DMR && ch->mode == RADIO_MODE_DMR) || (CONFIG_NXDN && ch->mode == RADIO_MODE_NXDN) ||
-	       (CONFIG_P25 && ch->mode == RADIO_MODE_P25 && !codeplug_kind_trunked(ch->kind));
+	       (CONFIG_P25 && ch->mode == RADIO_MODE_P25 && !codeplug_kind_trunked(ch->kind)) ||
+	       (CONFIG_DMR && CONFIG_M17 && ch->mode == RADIO_MODE_M17);
 }
 #if CONFIG_DMR
 void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window
