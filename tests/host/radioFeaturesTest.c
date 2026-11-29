@@ -2583,6 +2583,30 @@ static void test_dual_wait(void)
 	CHECK(sm.set.dual_delay_ms == RADIO_DUAL_DELAY_MS);
 }
 
+// A look at a DMR channel in the wait after a call: a receiver whose noise reading stays up on a DMR signal shows it
+// by its strength only. The look counts the strength too, as a scan stop does, so the channel shows Busy
+static void test_dual_digital_busy(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 500));
+	signal_on(0, 146520000, 30, no_tone);
+	run(300);
+	CHECK(on_ref(home) && sm.view.scan_phase == SCAN_PH_HOLD);
+	signal_on(1, 438500000, 120, no_tone);	// the noise reading doesn't drop; the strength (-80 dBm) rises
+	hw.sig[1].tdma = true;
+	hw.sig[0].hz = 0;
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(sm.view.dual_busy == 2);
+	// Gone: the next look clears the mark
+	hw.sig[1].hz = 0;
+	CHECK(wait_on(dmr, 300) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.dual_busy == 0);
+	dual_stop();
+}
+
 // What the debug link sends during the watch (radio-features.md 2.1): a position, a zone or a frequency acts on the
 // selected channel; a scan stop ends the watch and says so (view.dual_stops), so the UI doesn't start it again
 static void test_dual_requests(void)
@@ -5112,6 +5136,7 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_standalone_vfo_swap();
 	test_dual_wait();
+	test_dual_digital_busy();
 	test_dual_resume_time();
 	test_dual_requests();
 	test_dual_rx2();
