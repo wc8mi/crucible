@@ -41,8 +41,11 @@ Give these lines in each issue.
 ## No voice on DMR, NXDN or YSF
 
 These modes use the AMBE voice codec of the radio. If the Crucible site reports that the radio has no voice codec,
-FM, P25 and M17 still operate. Report the problem. Refer to [Support](support.md).
+FM, P25 and M17 still operate. After an install, do the install again with the firmware file of the manufacturer.
+Refer to [The voice codec](update.md#the-voice-codec). After an update, report the problem. Refer to
+[Support](support.md).
 
-## The update stops
+## The install or the update stops
 
-Refer to [If the update stops](update.md#if-the-update-stops).
+Refer to [If the install stops](update.md#if-the-install-stops) or
+[If the update stops](update.md#if-the-update-stops).

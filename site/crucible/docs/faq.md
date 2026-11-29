@@ -9,8 +9,8 @@ summary: Short answers to the questions that users ask most.
 ---
 ## Can I install Crucible on a radio with the manufacturer's firmware?
 
-No. The Crucible site updates a radio that has RadioFoundry or Crucible. Install RadioFoundry first. Then update to
-Crucible. Refer to [Update the radio](update.md).
+Yes. Click **Install** on the front page of the Crucible site. You must have the firmware file of the manufacturer and
+its CPS. Refer to [Install Crucible](update.md#install-crucible).
 
 ## Does an update delete my channels?
 
@@ -72,6 +72,8 @@ Refer to [Scan settings](scan.md#scan-settings).
 ## Can I return to RadioFoundry?
 
 Yes. Install RadioFoundry. Then do a factory reset. Refer to [Return to RadioFoundry](update.md#return-to-radiofoundry).
+You can also return to the firmware of the manufacturer. Refer to
+[Return to the manufacturer's firmware](update.md#return-to-the-manufacturers-firmware).
 
 ## Does the Crucible site send data?
 

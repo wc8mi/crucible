@@ -6,7 +6,7 @@ requires: none
 summary: How to use Crucible on your radio.
 ---
 Crucible is firmware for DMR radios. It uses RadioFoundry as its base and adds its own changes. These pages tell
-you how to update a radio to Crucible and how to use the features that Crucible has.
+you how to install Crucible, how to update it and how to use the features that Crucible has.
 
 Crucible operates on these radios: {{radios}}. Some features are only on some radios. A page or section that is not
 on every radio shows the radios that have it.
