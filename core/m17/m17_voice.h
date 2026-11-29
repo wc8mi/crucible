@@ -26,6 +26,7 @@
 #include <codec2/codec2_fxp.h>
 
 #include "m17.h"
+#include "audio/tx_meter.h"
 
 #define M17_VOICE_BYTES		C2FXP_BYTES_PER_FRAME	// a Codec 2 3200 frame, 20 ms
 #define M17_VOICE_SAMPLES	C2FXP_SAMPLES_PER_FRAME
@@ -65,15 +66,51 @@ typedef struct {
 	uint32_t tx_frames;	// frames handed to the engine
 	uint32_t tx_dropped;	// encoded frames dropped, queue full
 	uint32_t tx_limited;	// mic blocks the leveler's peak limit cut
+	uint32_t tx_clipped;	// mic blocks whose input reached M17_VOICE_CLIP: clipped before the leveler (analog)
+	uint16_t tx_mic_peak;	// the latest transmission's loudest mic sample, before the leveler (0..32768)
+	uint32_t tx_gain_q16;	// the leveler's latest gain (TX_LEVEL_UNITY = 65536 is unity)
+	// The latest transmission's mic blocks as they came, on the m17_voice_clock: how many, and the time from the
+	// first to the last over the gaps between (20000 us each at 8 kHz), the shortest and the longest gap. A mic
+	// sampled slower than 8 kHz shows here as longer gaps: its voice comes out high, short of frames
+	uint32_t tx_mic_blocks;
+	uint32_t tx_mic_span_us;
+	uint32_t tx_mic_gap_min_us, tx_mic_gap_max_us;
 } m17_voice_stats_t;
+// A mic sample this loud is taken as clipped in the analog stage or the converter: no gain after it repairs it
+#define M17_VOICE_CLIP	TX_METER_CLIP	// the same rail the call screen's TX line marks (audio/tx_meter.h)
 
 // Start on mem (radio task, before the engine starts): receiving, nothing queued
 void m17_voice_begin(m17_voice_mem_t *mem);
+// The microsecond clock the mic blocks are timed by (wraps; NULL: not timed). Radio task, before m17_voice_begin
+#if CONFIG_M17_TX_CAPTURE
+// The bench probe (CONFIG_M17_TX_CAPTURE, m17.md 7.4): from the transmission's frame M17_CAPTURE_SKIP, the next
+// M17_CAPTURE_FRAMES frames as the encoder saw them and as the engine took them, then left alone until the next transmission. Read by address with
+// the debug link's dump (READ_MEM; RAM is readable on some chips only, docs/spec/debuglink.md 3.10)
+#define M17_CAPTURE_SKIP	25u	// half a second: past the key-up
+#define M17_CAPTURE_FRAMES	64u
+typedef struct {
+	uint32_t magic;		// M17_CAPTURE_MAGIC once the block is set up
+	uint32_t frames;	// frames held, 0..M17_CAPTURE_FRAMES; complete at M17_CAPTURE_FRAMES
+	uint32_t first;		// the transmission's frame the first one is (0 = its first)
+	uint32_t tx;		// transmissions since start: a dump reads one transmission's frames
+	uint32_t sent;		// frames of the same stretch the engine took (m17_voice_tx_next), 0..M17_CAPTURE_FRAMES
+	int16_t pcm[M17_CAPTURE_FRAMES][M17_VOICE_SAMPLES];	// the encoder's input, after the leveler
+	uint8_t bits[M17_CAPTURE_FRAMES][M17_VOICE_BYTES];	// its output
+	uint8_t out[M17_CAPTURE_FRAMES][M17_VOICE_BYTES];	// the same frames as the engine took them from the queue
+} m17_capture_t;
+#define M17_CAPTURE_MAGIC	0x3731434Du	// "MC17"
+const m17_capture_t *m17_voice_capture(void);
+#endif
+
+void m17_voice_clock(uint32_t (*now_us)(void));
 // A stream frame's payload (provider's task). new_call: the first frame of another call (a new LSF): what is queued
 // of the last call is dropped and playback primes again
 void m17_voice_rx(const uint8_t payload[M17_STREAM_BYTES], bool new_call);
 // The call ended (its last frame, or the signal lost): what is queued plays out, then silence
 void m17_voice_rx_end(void);
+// Who the next call is from (provider's task, before its first frame): the receive AGC's caller and network
+// (audio/rx_agc.h, mode RX_AGC_M17), here a fold of the caller's address and the CAN
+void m17_voice_rx_caller(uint32_t source, uint16_t scope);
 // A transmission starts (the encoder is set up again; from the next block the mic is encoded) or ends (the decoder
 // is set up again). Radio task
 void m17_voice_tx(bool on);
