@@ -88,6 +88,7 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | Message | Cause | What to do |
 |---|---|---|
 | This channel is RX only | The channel is set receive only | Pick another channel |
+| Encrypted: receive only | A P25 channel another editor marked as encrypted. This firmware has no P25 encryption, so it never sends on it | Pick another channel |
 | Outside ... | The frequency is outside the radio's transmit bands | Pick another channel, or tune into a band in the VFO |
 | TX time-out reached | You talked longer than the transmit timeout | Release **PTT** and press it again |
 | No TX frequency set | The channel has no transmit frequency | Fix the channel in the codeplug |

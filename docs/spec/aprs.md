@@ -161,6 +161,10 @@ Positions (plain, compressed, with and without timestamps), Mic-E (the destinati
 longitude, speed and course from the information field), objects, items, status, messages, third-party packets,
 queries, weather and telemetry recognized by type (not decoded further).
 
+Length: any frame up to the AX.25 maximum (`AX25_FRAME_MAX`, eight digipeaters and 256 information bytes) decodes.
+The HDLC decoder's buffer holds the frame, its FCS and the closing flag's first seven bits, which go in before the
+flag is recognized (`HDLC_DEC_BUF`); a longer frame is dropped.
+
 Third-party packets (`}SRC>DST,PATH:info`, how an iGate puts APRS-IS traffic on RF): a message or ack inside one is
 handled as from SRC (`aprs_ax25.c`, `third_party_in`). It is kept, matched to our pending message and acked under SRC; the
 ack goes to SRC on our own path. One level only. A packet from our own call is ignored. Nothing else inside is

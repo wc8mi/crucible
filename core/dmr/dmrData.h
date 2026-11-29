@@ -323,13 +323,16 @@ int dmrDataBuildConfirmed(uint8_t sap, uint32_t dst, uint32_t src, const uint8_t
 // The number of blocks a confirmed packet of length octets takes (0: more than DMR_CONFIRMED_MAX_BLOCKS)
 int dmrDataConfirmedBlocks(int length, uint8_t blockType);
 #if CONFIG_DMR_TMS	// Motorola TMS format support (docs/spec/dmr-data.md 5.1)
+#define DMR_TMS_TEXT_MAX				140		// characters we send
+#define DMR_TMS_TEXT_START				10		// the text's first octet: 6 header octets, then CR LF in UTF-16LE
+#define DMR_TMS_PDU_MAX					(DMR_TMS_TEXT_START + (2 * DMR_TMS_TEXT_MAX))
 int dmrDataBuildTMS(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t seq, bool ackRequested,
 						uint8_t blockType, int preambles, dmrBurst_t *out, int maxBursts);
 // seq: the 7 bit sequence number of the message being acknowledged
 int dmrDataBuildTMSAck(uint32_t dst, uint32_t src, uint8_t seq, int preambles, dmrBurst_t *out, int maxBursts);
 // The same text and ACK as UDP datagrams (header from and to DMR_UDP_PORT_TMS, checksum left 0 for the IPv4 layer,
 // then the TMS octets) into l4: their length. The data service sends individual ones as confirmed data with them
-#define DMR_TMS_UDP_MAX					(8 + 6 + (2 * 140))
+#define DMR_TMS_UDP_MAX					(8 + DMR_TMS_PDU_MAX)
 #define DMR_TMS_ACK_UDP_MAX				(8 + 6)
 int dmrDataTMSUDP(const char *text, uint8_t seq, bool ackRequested, uint8_t l4[DMR_TMS_UDP_MAX]);
 int dmrDataTMSAckUDP(uint8_t seq, uint8_t l4[DMR_TMS_ACK_UDP_MAX]);

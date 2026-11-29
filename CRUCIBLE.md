@@ -85,6 +85,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Boards | Only crucible.toml `[radios]`: `tools/ci.sh` narrows any selection to them |
 | Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
+| Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each of the five radios |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
 Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the five radios go in the
@@ -167,9 +168,11 @@ page, not the audit.
 ## Flasher page
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) is one static folder: RadioFoundry's flasher page with
-Crucible's shell and look, offering only the releases above. It only updates: Crucible supports an upgrade from a
-RadioFoundry base, never a first install on the manufacturer's firmware (KF8S, 2026-11-27; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
-revision 1). The front page sends a first install to [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html)
+Crucible's shell and look, offering only the releases above. It installs Crucible on a radio with the manufacturer's
+firmware and updates a radio with RadioFoundry or Crucible (KF8S, 2026-11-28; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
+revision 2). Each radio in crucible.toml `[radios]` gets an install card from its own words in
+`site/crucible/radios/<id>/` (`install.toml`, `update-mode.toml`); the build fails for a radio without them. The front
+page also names [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html) for a first install
 as a plain link; the site never calls a RadioFoundry service. Build it after publishing a release:
 
 ```

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # P25 in the codeplug
 
@@ -34,10 +35,11 @@ The tag ([channel-modes.md](channel-modes.md) 2): no system, flag bit 0 transmit
 | 0 | 1 | Bits 0-1 squelch: 0 normal (every call of the RX NAC), 1 selective (2.1); 2 and 3 read as normal. Bits 2-7: 0 |
 | 1 | 2 | RX NAC: bit 15 set = bits 11-0 hold the NAC, 0xF7E = any NAC; clear = 0x293. Bits 12-14: 0 |
 | 3 | 2 | TX NAC: the same encoding; clear = the RX NAC, 0x293 when the RX NAC is any |
+| 5 | 1 | Bit 0: encryption required (2.4). Other bits: kept as found |
+| 6 | 2 | Kept as found (another editor's key ID, 2.4) |
 
 A zeroed block, or none, is normal squelch on NAC 0x293 both ways; with the tag's flag bit 0 clear, receive only.
-0xF7F is refused as an RX NAC (read as 0x293), and 0xF7E and 0xF7F as a TX NAC (read as the default). Encryption
-fields (algorithm and key ID, selecting a traffic key of a system of type 2) are appended later.
+0xF7F is refused as an RX NAC (read as 0x293), and 0xF7E and 0xF7F as a TX NAC (read as the default).
 
 The base record carries:
 
@@ -88,6 +90,20 @@ stay, and under a tag with the base-record flag the record keeps its own mode. A
 edited NACs in place of the settings'. A channel the editor's Mode row made P25 is written the same way with a new
 tag and block: NAC 0x293 both ways (unless edited), squelch normal, its talk target and talkaround as the editor shows
 them.
+
+### 2.4 Encryption required
+
+Another editor (the Open25 firmware's, [channel-modes.md](channel-modes.md) 2.5) writes P25 encryption in the block:
+octet 5 bit 0 set requires encryption, bit 1 selects DES, and octets 6-7 hold the key ID. This firmware has no P25
+encryption. A channel with octet 5 bit 0 set:
+
+- receives as any P25 channel;
+- refuses PTT with `TXDENY_ENCRYPTED` ("Encrypted: receive only"), checked against the stored block at every PTT, so
+  it never sends in clear;
+- keeps octets 5 and later byte for byte when the radio or the Codeplug Editor rewrites the channel.
+
+The Codeplug Editor warns on such a channel and offers no way to set the bit. If a later RadioFoundry layout defines
+encryption fields at octet 5, this rule is reviewed on that merge.
 
 ## 3. Trunked system (type 3)
 

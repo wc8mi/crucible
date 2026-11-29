@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 David Behnke
+# The install card's words for this radio (tools/crucible_site.py install_card, ADR 001 revision 2). need: the items
+# besides the CPS; version_notice: a caution on the Version step; problems: this radio's own, after the shared ones
+need = [
+	{ text = "The programming cable of the radio", note = "A charging cable cannot send data." },
+	{ text = "A charged battery", note = "Charge the battery to more than half." },
+	{ text = "The Baofeng firmware file", note = "Version V02.06, or Radioddity V02.01 to V02.03. The installer uses it to open update mode and gets the voice codec from it." },
+]
