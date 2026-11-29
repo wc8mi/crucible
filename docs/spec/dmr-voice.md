@@ -333,7 +333,12 @@ privacy is recognized from the service options and PI headers only.
 ## 6. Encoding the microphone
 
 The vocoder encodes each 20 ms of microphone audio (`core/dmr/ambe/ambeVoice.c`, in the audio task). Before that the
-samples are scaled by the mic gain (Settings > Talk & listen, 2 dB a step). The codec itself can also clean up the
+microphone's DC offset is removed (`CONFIG_TX_DC_BLOCK`, the streaming blocker of [p25.md](p25.md) 5.2, reset for
+each transmission), then the samples are scaled by the mic gain (Settings > Talk & listen, 2 dB a step) or leveled
+to the TX level target. A board's mic can carry a steady offset of a thousand counts or more: left in, the leveler
+counts it as speech level and leaves quiet speech short of the target, and the manual gain multiplies it into the
+encoder's input. Only the mic's own blocks feed the estimate: a beep's muted echo, a signaling tone and the test
+signal neither pass through it nor update it. The same path serves NXDN and YSF V/D (DN). The codec itself can also clean up the
 input. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
 codec bits.
 

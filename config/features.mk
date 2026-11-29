@@ -335,8 +335,10 @@ CONFIG_SIGNAL_METER ?= y
 CONFIG_CALLER_DETAILS ?= $(CONFIG_DMR)
 # Shared digital microphone peak protection; fixed manual gain for AMBE and P25.
 CONFIG_TX_MIC_LIMITER ?= $(CONFIG_DMR)
+# Microphone DC removal before the gain, on every digital voice path that takes the mic (AMBE: DMR, NXDN, YSF V/D;
+# P25 and YSF VW). Needs DMR
+CONFIG_TX_DC_BLOCK ?= $(CONFIG_DMR)
 # P25 microphone leveling and temporary local AGC calibration (32 KB PCM plus encoded frames).
-CONFIG_TX_DC_BLOCK ?= $(CONFIG_P25)
 CONFIG_P25_TX_AGC ?= $(CONFIG_P25)
 CONFIG_P25_PARROT ?= n
 # NXDN conventional voice (core/nxdn, docs/spec/nxdn.md): 4800 and 9600 bit/s frames, the call layer and its engine
@@ -464,7 +466,8 @@ $(if $(and $(call feature_on,NXDN_SCRAMBLER),$(if $(call feature_on,NXDN),,x)),$
 $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y, CONFIG_NXDN=y, CONFIG_YSF=y or CONFIG_M17=y (an air-framed mode)))
 $(if $(and $(call feature_on,TX_MIC_LIMITER),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_MIC_LIMITER=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,M17_TX_CAPTURE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_TX_CAPTURE=y needs CONFIG_M17=y))
-$(foreach f,TX_DC_BLOCK P25_TX_AGC P25_PARROT,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,P25),,x)),$(error CONFIG_$(f)=y needs CONFIG_P25=y)))
+$(if $(and $(call feature_on,TX_DC_BLOCK),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_DC_BLOCK=y needs CONFIG_DMR=y))
+$(foreach f,P25_TX_AGC P25_PARROT,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,P25),,x)),$(error CONFIG_$(f)=y needs CONFIG_P25=y)))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
 $(if $(and $(call feature_on,CALLER_DETAILS),$(if $(call feature_on,DMR),,x)),$(error CONFIG_CALLER_DETAILS=y needs CONFIG_DMR=y))
