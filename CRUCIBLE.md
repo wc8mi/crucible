@@ -163,9 +163,11 @@ and the link to the [usage guide](docs/kf8sfork/README.md) in the notes. Then ra
 ## Flasher page
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) is one static folder: RadioFoundry's flasher page with
-Crucible's shell and look, offering only the releases above. It only updates: Crucible supports an upgrade from a
-RadioFoundry base, never a first install on the manufacturer's firmware (KF8S, 2026-11-27; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
-revision 1). The front page sends a first install to [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html)
+Crucible's shell and look, offering only the releases above. It installs Crucible on a radio with the manufacturer's
+firmware and updates a radio with RadioFoundry or Crucible (KF8S, 2026-11-28; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
+revision 2). Each radio in crucible.toml `[radios]` gets an install card from its own words in
+`site/crucible/radios/<id>/` (`install.toml`, `update-mode.toml`); the build fails for a radio without them. The front
+page also names [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html) for a first install
 as a plain link; the site never calls a RadioFoundry service. Build it after publishing a release:
 
 ```
