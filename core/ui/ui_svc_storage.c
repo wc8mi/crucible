@@ -267,8 +267,9 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_RX_AGC_DMR:
 	case UI_SET_RX_AGC_P25:
 	case UI_SET_RX_AGC_NXDN:
-	case UI_SET_RX_AGC_YSF: {
-		uint8_t choice = (uint8_t)settings_read_field(settings_rx_agc_offset(id - UI_SET_RX_AGC_DMR), 1);
+	case UI_SET_RX_AGC_YSF:
+	case UI_SET_RX_AGC_M17: {
+		uint8_t choice = (uint8_t)settings_read_field(settings_rx_agc_offset(ui_set_rx_agc_mode(id)), 1);
 		return choice < RX_AGC_TARGETS ? choice : 0;
 	}
 	case UI_SET_RX_AUDIO_LEVELS:
@@ -409,6 +410,14 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(ysf_vfo) & SETTINGS_YSF_VOICE;
 	case UI_SET_YSF_NARROW:
 		return (SETTINGS_FIELD(ysf_vfo) & SETTINGS_YSF_NARROW) != 0;
+#endif
+#if CONFIG_M17
+	case UI_SET_M17_CAN:
+		return SETTINGS_FIELD(m17_vfo) & SETTINGS_M17_CAN;
+	case UI_SET_M17_HEAR_ANY:
+		return (SETTINGS_FIELD(m17_vfo) & SETTINGS_M17_HEAR_ANY) != 0;
+	case UI_SET_TX_LEVEL_M17:
+		return dagc_tx_m17_stored(SETTINGS_FIELD(tx_level_m17));
 #endif
 #if CONFIG_NXDN
 	case UI_SET_NXDN_RATE:
@@ -572,6 +581,66 @@ static bool ysf_vfo_set(uint8_t id, int32_t value)
 }
 #endif
 
+#if CONFIG_M17
+// The VFO in M17 (settings_t m17_vfo): stored, and into the radio's RAM settings at once (the destination kept)
+static bool m17_vfo_set(uint8_t id, int32_t value)
+{
+	if (id == UI_SET_M17_CAN ? value < 0 || value > (int32_t)M17_CP_CAN_MAX : value != 0 && value != 1)
+		return false;
+	radio_m17_settings_t m;
+	radio_m17_settings(&m);
+	settings_t *st = settings_begin();
+	if (id == UI_SET_M17_CAN) {
+		st->m17_vfo = (uint8_t)((st->m17_vfo & ~SETTINGS_M17_CAN) | (uint8_t)value);
+		m.can = (uint8_t)value;
+	} else {
+		st->m17_vfo = (uint8_t)(value ? st->m17_vfo | SETTINGS_M17_HEAR_ANY : st->m17_vfo & ~SETTINGS_M17_HEAR_ANY);
+		m.hear_any = value != 0;
+	}
+	settings_end(hal_millis());
+	radio_req_m17_settings(&m);
+	return true;
+}
+
+void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1])
+{
+	uint8_t b[M17_CP_CHAN_LEN];
+	m17_chan_t c;
+
+	b[0] = 0;
+	for (unsigned i = 0; i < M17_CP_DEST_LEN; i++)
+		b[1 + i] = (uint8_t)settings_read_field(offsetof(settings_t, m17_dest) + i, 1);
+	m17_chan_decode(b, sizeof b, &c);
+	memcpy(out, c.dest, sizeof c.dest);
+}
+
+bool ui_svc_set_m17_dest(const char *dest)
+{
+	char d[M17_CP_DEST_LEN + 1];
+	size_t n = strnlen(dest, sizeof d);
+
+	if (n >= sizeof d)
+		return false;
+	for (size_t i = 0; i <= n; i++)
+		d[i] = dest[i] >= 'a' && dest[i] <= 'z' ? (char)(dest[i] - 'a' + 'A') : dest[i];
+	while (n > 0 && d[n - 1] == ' ')
+		d[--n] = '\0';
+	if (strcmp(d, "ALL") == 0)
+		d[n = 0] = '\0';
+	if (!m17_dest_ok(d))
+		return false;
+	radio_m17_settings_t m;
+	radio_m17_settings(&m);
+	settings_t *st = settings_begin();
+	memset(st->m17_dest, ' ', sizeof st->m17_dest);
+	memcpy(st->m17_dest, d, n);
+	settings_end(hal_millis());
+	memcpy(m.dest, d, n + 1);
+	radio_req_m17_settings(&m);
+	return true;
+}
+#endif
+
 bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
 	settings_t *st;
@@ -585,8 +654,9 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_RX_AGC_DMR:
 	case UI_SET_RX_AGC_P25:
 	case UI_SET_RX_AGC_NXDN:
-	case UI_SET_RX_AGC_YSF: {
-		uint8_t mode = id - UI_SET_RX_AGC_DMR;
+	case UI_SET_RX_AGC_YSF:
+	case UI_SET_RX_AGC_M17: {
+		uint8_t mode = (uint8_t)ui_set_rx_agc_mode(id);
 		uint8_t choice = value >= 0 && value < (int32_t)RX_AGC_TARGETS ? (uint8_t)value : 0;
 		st = settings_begin();
 		settings_set_rx_agc(st, mode, choice);
@@ -899,6 +969,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_YSF_NARROW:
 		return ysf_vfo_set(id, value);
 #endif
+#if CONFIG_M17
+	case UI_SET_M17_CAN:
+	case UI_SET_M17_HEAR_ANY:
+		return m17_vfo_set(id, value);
+	case UI_SET_TX_LEVEL_M17:	// ui_svc_apply hands it on
+		st = settings_begin();
+		st->tx_level_m17 = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value + 1 : 1);
+		settings_end(hal_millis());
+		return true;
+#endif
 	case UI_SET_NOISE_REDUCTION:	// ui_svc_apply hands them to the vocoder
 	case UI_SET_MIC_AGC: {
 		// The stored bit is set for "on" with AGC, for "off" with noise reduction (0 = the defaults)
@@ -1063,7 +1143,7 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
 #endif
@@ -1447,6 +1527,26 @@ static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t 
 }
 #endif
 
+#if CONFIG_M17
+// A plain channel in M17 made a stored M17 channel from the radio's M17 settings (the VFO's CAN, hear every CAN and
+// destination), or from given (the channel editor's). Uses job_ch
+static bool m17_save_now(uint16_t number, const channel_t *ch, const m17_chan_t *given)
+{
+	radio_m17_settings_t s;
+	m17_chan_t mc;
+
+	radio_m17_settings(&s);
+	mc.can = s.can;
+	mc.hear_any = s.hear_any;
+	memcpy(mc.dest, s.dest, sizeof mc.dest);
+	if (given != NULL)
+		mc = *given;
+	if (ch != &job_ch)
+		job_ch = *ch;
+	return m17_chan_save(number, &job_ch, &mc);
+}
+#endif
+
 // A plain channel in an air mode written as a stored channel of its kind (the VFO, a mode changed for now); false in
 // *ok's place when it isn't one: the caller writes it as a plain channel
 static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
@@ -1468,6 +1568,12 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 #if CONFIG_YSF
 	if (ch->mode == RADIO_MODE_YSF) {
 		*ok = ysf_save_now(number, ch, NULL);
+		return true;
+	}
+#endif
+#if CONFIG_M17
+	if (ch->mode == RADIO_MODE_M17) {
+		*ok = m17_save_now(number, ch, NULL);
 		return true;
 	}
 #endif
@@ -1538,7 +1644,7 @@ bool ui_svc_save_channel(void)
 	return take_channel() && cp_post(save_channel_job);
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 // The channel editor's P25, NXDN or YSF channel with its block: a plain one in that mode becomes a stored one as in
 // air_save_now; one of the kind is written with the block over its tag's, the rest of the tag kept. A copy (from: the
 // source, another number) takes the source's tag first, so it keeps the same; where that fails its tag is new. False
@@ -1546,7 +1652,7 @@ bool ui_svc_save_channel(void)
 static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, const ui_air_conv_t *conv, bool *ok)
 {
 	bool plain = ch->kind == CODEPLUG_KIND_NONE;
-	bool p25 = false, nxdn = false, ysf = false;
+	bool p25 = false, nxdn = false, ysf = false, m17 = false;
 #if CONFIG_P25
 	p25 = plain ? ch->mode == RADIO_MODE_P25 : ch->kind == CODEPLUG_KIND_P25;
 #endif
@@ -1556,7 +1662,10 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #if CONFIG_YSF
 	ysf = plain ? ch->mode == RADIO_MODE_YSF : ch->kind == CODEPLUG_KIND_YSF;
 #endif
-	if (!p25 && !nxdn && !ysf)
+#if CONFIG_M17
+	m17 = plain ? ch->mode == RADIO_MODE_M17 : ch->kind == CODEPLUG_KIND_M17;
+#endif
+	if (!p25 && !nxdn && !ysf && !m17)
 		return false;
 	if (!plain && from != 0 && from != number && codeplug_set_channel(number, ch))
 		(void)codeplug_tag_copy(from, number, ch);
@@ -1571,6 +1680,10 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #if CONFIG_YSF
 	if (ysf)
 		*ok = plain ? ysf_save_now(number, ch, &conv->ysf) : ysf_chan_save(number, ch, &conv->ysf);
+#endif
+#if CONFIG_M17
+	if (m17)
+		*ok = plain ? m17_save_now(number, ch, &conv->m17) : m17_chan_save(number, ch, &conv->m17);
 #endif
 	return true;
 }
@@ -1587,7 +1700,7 @@ static void write_channel_job(void *ctx)
 	bool ok = false;
 	uint16_t from = (uint16_t)job.id;
 	bool done = false;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
@@ -1618,7 +1731,7 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
 	job.id = from;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 	job.air_set = conv != NULL;	// before the post: the job may run at once on its own task
 	if (conv != NULL)
 		job.air = *(const ui_air_conv_t *)conv;
@@ -1633,7 +1746,7 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 	return write_channel_post(number, ch, from, NULL);
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	return write_channel_post(number, ch, from, conv);
@@ -1886,6 +1999,14 @@ void ui_svc_name_get(uint8_t which, char out[17])
 		memcpy(out, r.callsign, sizeof r.callsign);
 	}
 #endif
+#if CONFIG_M17
+	else if (which == UI_NAME_M17_CALL) {
+		m17_radio_t r;
+
+		m17_radio_load(&r);	// as stored; "" when the YSF record or the radio name gives it
+		memcpy(out, r.callsign, sizeof r.callsign);
+	}
+#endif
 	else
 		out[0] = '\0';
 }
@@ -1909,6 +2030,19 @@ static void name_job(void *ctx)
 		for (uint8_t i = 0; i < YSF_CP_CALL_LEN && job.name[i]; i++)
 			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		ysf_radio_encode(&r, rec);
+		ok = r.callsign[0] ? codeplug_kv_set(key, rec, sizeof rec) : (codeplug_kv_remove(key), true);
+#endif
+#if CONFIG_M17
+	} else if (job.channel == UI_NAME_M17_CALL) {
+		// The M17 record (m17-codeplug.md 2), as the YSF one: empty removes it (the YSF record or radio name gives one)
+		m17_radio_t r;
+		uint8_t rec[M17_CP_CALL_LEN];
+		uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_M17);
+
+		memset(&r, 0, sizeof r);
+		for (uint8_t i = 0; i < M17_CP_CALL_LEN && job.name[i]; i++)
+			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
+		m17_radio_encode(&r, rec);
 		ok = r.callsign[0] ? codeplug_kv_set(key, rec, sizeof rec) : (codeplug_kv_remove(key), true);
 #endif
 	} else {

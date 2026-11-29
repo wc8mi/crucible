@@ -533,6 +533,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX : non disponible"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_VW_NOT_IN_BUILD"
+msgid "VW: not in this build"
+msgstr "VW N/D"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_WHY_NXDN_RATE_NOT_ON_RADIO"
 msgid "This rate: not on this radio"
 msgstr "Débit : non disponible"
@@ -591,6 +596,21 @@ msgstr "TS1 actuellement"
 msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
 msgid "Timeslot 2 for now"
 msgstr "TS2 actuellement"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_VW_CHANNEL"
+msgid "VW on this channel for now"
+msgstr "VW sur ce canal pour l'instant"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_VW"
+msgid "YSF voice: VW"
+msgstr "Voix YSF: VW"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_DN"
+msgid "YSF voice: DN"
+msgstr "Voix YSF: DN"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_NXDN_9600"
@@ -2488,6 +2508,21 @@ msgid "Deviation"
 msgstr "Déviation"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_CAN"
+msgid "CAN"
+msgstr "CAN"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DESTINATION"
+msgid "Destination"
+msgstr "Destination"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_HEAR_EVERY_CAN"
+msgid "Hear every CAN"
+msgstr "Écouter tout CAN"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_YSF_NARROW"
 msgid "Narrow"
 msgstr "Étroite"
@@ -2571,6 +2606,11 @@ msgstr "Codes DCS: 0 à 7"
 msgctxt "CHAN_TOAST_NAC_REPEATER"
 msgid "F7F is for repeaters"
 msgstr "F7F: pour relais"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_TOAST_M17_DEST_CHARS"
+msgid "Letters, digits, - / . and spaces only"
+msgstr "Lettres, chiffres, - / . et espaces seulement"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
@@ -3191,6 +3231,11 @@ msgstr "Indicatif YSF"
 msgctxt "MYID_LABEL_YSF_RID"
 msgid "YSF RID"
 msgstr "RID YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_M17_CALLSIGN"
+msgid "M17 callsign"
+msgstr "Indicatif M17"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
@@ -4413,6 +4458,11 @@ msgid "YSF RX AGC"
 msgstr "AGC RX YSF"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_M17_RX_AGC"
+msgid "M17 RX AGC"
+msgstr "AGC RX M17"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DIGITAL_AGC_TX"
 msgid "Digital AGC TX"
 msgstr "AGC num. TX"
@@ -4436,6 +4486,11 @@ msgstr "Niveau TX NXDN"
 msgctxt "SET_LABEL_YSF_TX_LEVEL"
 msgid "YSF TX level"
 msgstr "Niveau TX YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_M17_TX_LEVEL"
+msgid "M17 TX level"
+msgstr "Niveau TX M17"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT"
@@ -4951,6 +5006,11 @@ msgstr "Pour le VFO et les canaux en NXDN pour l'instant. Les canaux NXDN enregi
 msgctxt "SET_BODY_YSF_VFO"
 msgid "For the VFO and channels in YSF for now. Stored YSF channels keep their own."
 msgstr "Pour le VFO et les canaux en YSF pour l'instant. Les canaux YSF enregistrés gardent les leurs."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_M17_VFO"
+msgid "For the VFO and channels in M17 for now. Stored M17 channels keep their own."
+msgstr "Pour le VFO et les canaux en M17 pour l'instant. Les canaux M17 enregistrés gardent les leurs."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -5923,6 +5983,16 @@ msgid "AGC "
 msgstr "AGC "
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_LABEL_TX_MIC"
+msgid "Mic "
+msgstr "Micro "
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_STATE_TX_CLIP"
+msgid " CLIP"
+msgstr " SAT"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "Privé "
@@ -6331,6 +6401,11 @@ msgstr "{Fréq TX|FréqTX}"
 msgctxt "QUICK_LABEL_ROOMS"
 msgid "Rooms"
 msgstr "Salons"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "Voix"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"

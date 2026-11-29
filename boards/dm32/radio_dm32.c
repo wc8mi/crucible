@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DM-32UV radio: FD6818 RF transceiver (bit-banged), the HR_C7000 baseband for FM and DMR, LNA / PA selects and the
 // PA drive on DAC channel B (docs/spec/hardware-dm32.md 3.8, 8, 9, 11.3; modem-hrc7000.md 4, 5.1, 8).
 //
@@ -20,7 +21,13 @@
 #define DAC_C_INIT		0x06E2u
 
 #define UHF_FROM_HZ		280000000u	// PA / LNA band split (8.5)
-#define MIC_GAIN_DB		11u		// GCR_ADCL at init (9.1)
+#define MIC_GAIN_FM_DB		11u		// GCR_ADCL at init and in FM (9.1)
+// GCR_ADCL in DMR mode, which carries DMR and the voice the air interface frames (P25, NXDN, M17). At 11 dB close
+// speech reached the ADC's full scale (M17 on air, 2026-11-28: m17.tx_mic_peak 32768, 3 clipped blocks in 22 s, the
+// leveler then cutting 7.8 dB), and a clip before the leveler is what no level setting cures. 6 dB less keeps the
+// peaks off the rail; MIC_PCM_DB takes the 6 dB back on the PCM for AMBE, and the other modes' levelers make it up.
+// The Mic input setting moves it 1 dB a step (hal_radio_t.mic_input)
+#define MIC_GAIN_DIGITAL_DB	5u
 // DMR bursts on the shared RF-burst task (dmr_rfburst.h), timed from the RF TX interrupt (hardware-dm32.md 8.5). The PA
 // keys up from the power cal table (radio/pa_keyup.h): a drive boost sized for the step, then the
 // step's drive. A low step's drive alone took 3-4 ms to full power; with the boost every step is up by the first
@@ -367,7 +374,7 @@ static void init(void)
 	hrc_modem_analog_init(DAC_C_INIT);
 	pa_off();
 	lna(0, false);
-	hrc7000_power_on_init(&modem, bf_cal_tx_center(), MIC_GAIN_DB);
+	hrc7000_power_on_init(&modem, bf_cal_tx_center(), MIC_GAIN_FM_DB);
 	modem.fm_tx_limit[0] = FM_TX_LIMIT_12K5;
 	modem.fm_tx_limit[1] = FM_TX_LIMIT_25K;
 	hrc7000_set_rf_tx_lead(&modem, RF_TX_LEAD);
@@ -407,6 +414,8 @@ static void css_words(bool dcs)
 	}
 }
 
+static int8_t mic_input_steps;	// the Mic input setting, dB on MIC_GAIN_DIGITAL_DB (radio task)
+
 static void set_mode(radio_mode_t m)
 {
 	wake();
@@ -417,7 +426,8 @@ static void set_mode(radio_mode_t m)
 		fd6818_set_mode(&fd, FD6818_MODE_DMR);	// the FM channel's receive tone off (0x51 would key it on the 4FSK)
 		css_words(false);
 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
-		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
+		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)),
+				  hrc7000_mic_db(MIC_GAIN_DIGITAL_DB, mic_input_steps));
 		mode = RADIO_MODE_DMR;
 		hrc_dmr_enter();
 	} else {
@@ -426,6 +436,7 @@ static void set_mode(radio_mode_t m)
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
 		hrc7000_fm_idle(&modem);
+		hrc7000_set_mic_gain(&modem, MIC_GAIN_FM_DB);	// FM's level back: the FM mic path and VOX keep 11 dB
 		mode = RADIO_MODE_FM;
 	}
 	have_rx = false;	// the next rx() retunes everything
@@ -911,16 +922,27 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return true;
 }
 
+// The Mic input setting (hal_radio_t.mic_input): DMR mode's ADC gain, now if in DMR mode, else at the next entry
+static void mic_input(int8_t steps)
+{
+	mic_input_steps = steps;
+	if (mode == RADIO_MODE_DMR) {
+		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(MIC_GAIN_DIGITAL_DB, steps));
+	}
+}
+
 // Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured
 // off air: speech from this radio's AMBE+2 encoder decoded at -31 dBFS (rms of the loudest 30 % of 100 ms blocks)
 // against -18 dBFS for another maker's handheld decoded the same way, while the encoder itself reaches full scale (a
 // speech clip on DMR). 12 dB brings normal speech to about that radio's level. Digital rather than the codec's
 // analogue gain (GCR_ADCL, 11 dB): that register also feeds the VOX meter and every other use of the mic ADC, and a
-// 16-bit PCM at -31 dBFS still has 60 dB and more over its quantization, so the analogue gain buys nothing audible
-#define MIC_PCM_DB		12
+// 16-bit PCM at -31 dBFS still has 60 dB and more over its quantization, so the analogue gain buys nothing audible.
+// 18 since DMR mode's analogue gain went from 11 to 5 dB (MIC_GAIN_DIGITAL_DB): the same level into the encoder
+#define MIC_PCM_DB		18
 
 const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,
+	.mic_input = mic_input,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

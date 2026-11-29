@@ -144,7 +144,8 @@ a codeplug moved from the fork keeps its choices.
 | Where | What |
 |---|---|
 | Channel editor, YSF | Two rows after DG-ID: Voice mode (DN, VW, V/D 1) and Deviation (Wide, Narrow). VW is offered only when `CONFIG_YSF_VW` is on |
-| VFO in YSF | The same two values in Settings > Talk & listen > YSF, stored with the radio's other YSF settings, DN Wide by default. No new quick tile: tile 3 (Rooms) and tile 8 (DG-ID) stay |
+| VFO in YSF | The same two values in Settings > Talk & listen > YSF, stored with the radio's other YSF settings, DN Wide by default. Tile 3 (Rooms) and tile 8 (DG-ID) stay |
+| Quick tile 6, YSF | The voice mode in force, in VOX's place (VOX is FM only). OK flips VW to DN and anything else to VW (revision 2). In the VFO the choice is stored as Settings stores it. On a stored channel it is for now: never written to the codeplug, dropped when the channel's own mode is chosen again, another channel or the VFO is taken (not for a dual watch look), or the radio restarts. Dimmed without `CONFIG_YSF_VW` ("VW: not in this build") |
 | Home | The call line shows the received mode (DN, VW, V/D 1) beside the caller. "Not DN voice" stays only for what is still not played (VW with the switch off, data) |
 | Debug link | `ysf.dt` (received), `ysf.tx_dt`, `ysf.dev`, `ysf.path` (none, ambe, imbe), `ysf.path_switches`, `ysf.vw_frames`, `ysf.vw_fec_bits`, `ysf.vd1_frames` |
 
@@ -160,7 +161,7 @@ Every new string gets a key and is translated into each catalog before the merge
 | Host, air | The soft modem receiving at 1350 Hz; a Wide channel receiving a Narrow transmission and the reverse; fit at 1350 Hz on both providers |
 | Host, radio core | Path switching (`radioCoreTest`): VW received on a DN channel, PTT refused until the transmit path is restored; levels restored per mode; the memory layout on both platforms |
 | Host, UI | A `uiFlowTest` flow through the two new channel editor rows and the Settings entry; the gallery regenerated |
-| HIL | `tests/hil/test_ysf.py`: VW and V/D mode 1 transmissions decoded off air by `tools/bench/ysftool.py` (opt-in, `--allow-rf`); a `ysf_vw` entry in `tests/hil/features.toml` |
+| HIL | `tests/hil/test_ysf.py`: VW and V/D mode 1 transmissions decoded off air by `tools/bench/ysftool.py`, and calls in each that `ysftool.py gen` writes, played by the bench to the radio (opt-in, `--allow-rf`); a `ysf_vw` entry in `tests/hil/features.toml` |
 | On air | Owner checks, recorded in the bring-up records: a Yaesu radio in VW and in DN to and from Crucible, and a Pi-Star/MMDVM node in each mode. Until they pass, release notes say "untested on air" |
 
 ### 9. Taking code from the fork
@@ -189,7 +190,7 @@ lands.
 | 2 | Receive of V/D mode 1 and VW; `AIR_VOICE_FRAME_MAX` 11; `p25VoiceBegin` frames per burst; path switching; `CONFIG_YSF_VW`; Home and debug link | ysf.md 4 and 8, debuglink.md, build-config.md, feature-matrix.md | VW and V/D mode 1 calls play |
 | 3 | Codeplug byte 2, site, CSV, channel editor and Settings rows; Narrow profile and fit | ysf-codeplug.md 2, ysf.md 1 and 5, user guide | Choice of voice mode and deviation |
 | 4 | Transmit in V/D mode 1 and VW; transmit level measured and fixed | ysf.md 4, user guide | Can call in VW and V/D mode 1 |
-| 5 | HIL tests, on-air records, release notes | bring-up records, feature-matrix.md | Proven on air, or marked untested |
+| 5 | HIL tests, on-air records, release notes; the radio round shared with M17 ([ADR 006](006-m17.md)) | bring-up records, feature-matrix.md | Proven on air, or marked untested |
 
 ## Options considered
 
@@ -226,6 +227,7 @@ lands.
 
 | Round | Verdict | Changes |
 |---|---|---|
+| 5 | Revision 2 (KF8S, 2026-11-28) | Quick tile 6 switches the YSF voice mode between DN and VW: stored in the VFO, for now on a stored channel. DN stays the default, the most compatible mode |
 | 4 | Revision 1 (KF8S, 2026-11-27) | VW transmit uses P25's TX level, not `tx_level_ysf`: one encoder, one starting value, adjusted after listening on a Yaesu radio. The YSF engine's block placed in CCM as planned once no DMA was found to touch it |
 | 3 | Accept | Wording: the STM32F4 memory row names the VW-on condition |
 | 2 | Revise | `CONFIG_YSF_VW` a normal switch, off per radio; CCM block only with VW on and no lend; receive AGC mode in `p25VoiceBegin`; heap floor and margin; units |

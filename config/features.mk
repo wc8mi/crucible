@@ -335,8 +335,10 @@ CONFIG_SIGNAL_METER ?= y
 CONFIG_CALLER_DETAILS ?= $(CONFIG_DMR)
 # Shared digital microphone peak protection; fixed manual gain for AMBE and P25.
 CONFIG_TX_MIC_LIMITER ?= $(CONFIG_DMR)
+# Microphone DC removal before the gain, on every digital voice path that takes the mic (AMBE: DMR, NXDN, YSF V/D;
+# P25 and YSF VW). Needs DMR
+CONFIG_TX_DC_BLOCK ?= $(CONFIG_DMR)
 # P25 microphone leveling and temporary local AGC calibration (32 KB PCM plus encoded frames).
-CONFIG_TX_DC_BLOCK ?= $(CONFIG_P25)
 CONFIG_P25_TX_AGC ?= $(CONFIG_P25)
 CONFIG_P25_PARROT ?= n
 # NXDN conventional voice (core/nxdn, docs/spec/nxdn.md): 4800 and 9600 bit/s frames, the call layer and its engine
@@ -359,6 +361,9 @@ CONFIG_MBE2400 ?= n
 # (third_party/codec2-fixed-point, LGPL-2.1), on the air interface. Its own codec: needs no DMR. Off until its receive
 # path lands (ADR 006 step 2); on, it builds the codec and the debug link's CPU benchmark (docs/spec/debuglink.md)
 CONFIG_M17 ?= n
+# A bench probe for M17 transmit (docs/spec/m17.md 7.4): the PCM and Codec 2 frames of 64 frames of each transmission
+# (the encoder's input and output, and the frames the engine took) kept in RAM (21 KB) for the debug link's dump, to run the host encoder on the same input. Never in a release
+CONFIG_M17_TX_CAPTURE ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
 # interface, on with any air-framed mode (P25, NXDN, YSF, M17); IMBE the full-rate voice decoder, with P25; MBE the MBE
 # core, with IMBE or MBE2400
@@ -393,7 +398,7 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER TX_DC_BLOCK P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW MBE2400 M17
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER TX_DC_BLOCK P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW MBE2400 M17 M17_TX_CAPTURE
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -460,7 +465,9 @@ endif
 $(if $(and $(call feature_on,NXDN_SCRAMBLER),$(if $(call feature_on,NXDN),,x)),$(error CONFIG_NXDN_SCRAMBLER=y needs CONFIG_NXDN=y))
 $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y, CONFIG_NXDN=y, CONFIG_YSF=y or CONFIG_M17=y (an air-framed mode)))
 $(if $(and $(call feature_on,TX_MIC_LIMITER),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_MIC_LIMITER=y needs CONFIG_DMR=y))
-$(foreach f,TX_DC_BLOCK P25_TX_AGC P25_PARROT,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,P25),,x)),$(error CONFIG_$(f)=y needs CONFIG_P25=y)))
+$(if $(and $(call feature_on,M17_TX_CAPTURE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_TX_CAPTURE=y needs CONFIG_M17=y))
+$(if $(and $(call feature_on,TX_DC_BLOCK),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_DC_BLOCK=y needs CONFIG_DMR=y))
+$(foreach f,P25_TX_AGC P25_PARROT,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,P25),,x)),$(error CONFIG_$(f)=y needs CONFIG_P25=y)))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
 $(if $(and $(call feature_on,CALLER_DETAILS),$(if $(call feature_on,DMR),,x)),$(error CONFIG_CALLER_DETAILS=y needs CONFIG_DMR=y))

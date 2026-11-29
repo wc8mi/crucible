@@ -55,8 +55,9 @@ WEAK void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
 }
 WEAK void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]) { out[0] = '\0'; }
 WEAK bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan) { (void)dgid; (void)chan; return false; }
+WEAK bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan) { (void)voice; (void)chan; return false; }
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if UI_AIR_CONV
 WEAK bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	(void)conv;
@@ -261,6 +262,7 @@ static int32_t settings[UI_SET_RAM_COUNT] = {
 
 #if CONFIG_RX_AGC
 static uint8_t rx_audio_preferences[UI_SET_RX_AUDIO_LEVELS - UI_SET_RX_AGC_DMR + 1];
+static uint8_t rx_agc_m17;	// M17's choice: its id came later, past the range
 #endif
 static int8_t tx_audio_preferences[UI_SET_MIC_INPUT - UI_SET_TX_LEVEL_DMR + 1];	// past the table: kept here
 // Digital AGC (radio/digital_agc.h), past the table too, held as settings_t holds them: the switches as manual bits
@@ -272,6 +274,8 @@ static int32_t nxdn_default[UI_SET_NXDN_TG - UI_SET_NXDN_RATE + 1] = { 0, 0, 1, 
 static int32_t scan_delay_ms = RADIO_SCAN_DELAY_MS;
 static int32_t scan_resume = SCAN_RESUME_CARRIER, scan_hold_s = RADIO_SCAN_HOLD_S;	// and its resume mode and hold
 static int32_t ysf_vfo[2];	// the VFO in YSF, past the table too: DN Wide
+static int32_t m17_vfo[2];	// the VFO in M17, past the table too: CAN 0, only its own
+static uint8_t tx_level_m17;	// M17 TX level, past the table too: a choice + 1, 0 = unset (DAGC_M17_TX_DB)
 static int32_t sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch, past the table too: the store's default
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
@@ -279,7 +283,7 @@ static void agc_rx_configure(void)
 {
 	for (unsigned mode = 0; mode < RX_AGC_MODES; mode++)
 		rx_agc_configure((rx_agc_mode_t)mode, dagc_rx((agc_manual & SETTINGS_AGC_RX_MANUAL) != 0,
-							   rx_audio_preferences[mode], board.rx_agc_default_db));
+			mode == RX_AGC_M17 ? rx_agc_m17 : rx_audio_preferences[mode], board.rx_agc_default_db));
 }
 #endif
 int32_t ui_svc_ram_get(uint8_t id)
@@ -302,11 +306,17 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return scan_hold_s;
 	if (id == UI_SET_YSF_VOICE || id == UI_SET_YSF_NARROW)
 		return ysf_vfo[id - UI_SET_YSF_VOICE];
+	if (id == UI_SET_M17_CAN || id == UI_SET_M17_HEAR_ANY)
+		return m17_vfo[id - UI_SET_M17_CAN];
+	if (id == UI_SET_TX_LEVEL_M17)
+		return dagc_tx_m17_stored(tx_level_m17);
 	if (id == UI_SET_SAT_SQUELCH)
 		return sat_squelch;
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return rx_audio_preferences[id - UI_SET_RX_AGC_DMR];
+	if (id == UI_SET_RX_AGC_M17)
+		return rx_agc_m17;
 #endif
 	return id < UI_SET_RAM_COUNT ? settings[id] : 0;
 }
@@ -320,6 +330,11 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		rx_audio_preferences[id - UI_SET_RX_AGC_DMR] = choice;
 		if (id != UI_SET_RX_AUDIO_LEVELS)
 			agc_rx_configure();
+		return true;
+	}
+	if (id == UI_SET_RX_AGC_M17) {
+		rx_agc_m17 = value >= 0 && value < (int32_t)RX_AGC_TARGETS ? (uint8_t)value : 0;
+		agc_rx_configure();
 		return true;
 	}
 #endif
@@ -366,6 +381,18 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value > (id == UI_SET_YSF_VOICE ? 2 : 1))
 			return false;
 		ysf_vfo[id - UI_SET_YSF_VOICE] = value;
+		return true;
+	}
+	if (id == UI_SET_M17_CAN || id == UI_SET_M17_HEAR_ANY) {
+		if (value < 0 || value > (id == UI_SET_M17_CAN ? 15 : 1))
+			return false;
+		m17_vfo[id - UI_SET_M17_CAN] = value;
+		return true;
+	}
+	if (id == UI_SET_TX_LEVEL_M17) {
+		if (value < 0 || value >= (int32_t)TX_LEVEL_CHOICES)
+			return false;
+		tx_level_m17 = (uint8_t)(value + 1);
 		return true;
 	}
 	if (id == UI_SET_SAT_SQUELCH) {

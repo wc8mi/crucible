@@ -14,7 +14,7 @@ import { KINDS, kindRow } from "./modes.js";
 import { setKind } from "./channelmodes.js";
 import { VOICES as YSF_VOICES } from "./mode_ysf.js";
 import { RAN_MAX } from "./mode_nxdn.js";
-import { CAN_MAX as M17_CAN_MAX, DEST_LEN as M17_DEST_LEN, DEST_RE as M17_DEST_RE } from "./mode_m17.js";
+import { CAN_MAX as M17_CAN_MAX, DEST_LEN as M17_DEST_LEN } from "./mode_m17.js";
 
 // --- RFC 4180 ---
 
@@ -152,7 +152,7 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
-const YSF = 103;
+const YSF = 103, M17 = 7;
 // A file's other words for a mode (the fork and other tools write C4FM for YSF)
 const MODE_WORDS = { c4fm: YSF, fusion: YSF, analog: "fm", digital: "dmr" };
 
@@ -198,21 +198,11 @@ const kindCol = (kind, notCode) => (header, aliases, get, put, { blank = null, l
 		else blank(r.params);
 	},
 });
-// A YSF column
-const ysfCol = kindCol(YSF, "not_ysf");
-const NXDN = 4, M17 = 7;
-const nxdnCol = kindCol(NXDN, "not_mode");
-const m17Col = kindCol(M17, "not_mode");
+const NXDN = 4;
+const ysfCol = kindCol(YSF, "not_ysf"), m17Col = kindCol(M17, "not_m17"), nxdnCol = kindCol(NXDN, "not_mode");
 // The TX RAN an NXDN channel sends when it leaves it unset: the RX RAN, RAN 1 when that is every RAN (mode_nxdn.js)
 const nxdnTxDefault = (rx) => (rx !== 0 ? rx : 1);
 const asRan = asInt(0, RAN_MAX);
-// An M17 destination: up to nine of the address alphabet, read as upper case; ALL is broadcast (blank)
-const asM17Dest = (s) => {
-	const v = s.trim().toUpperCase();
-	if (v.length > M17_DEST_LEN) throw new Bad("too_long", { max: M17_DEST_LEN });
-	if (!M17_DEST_RE.test(v)) throw new Bad("bad_m17_dest");
-	return v === "ALL" ? "" : v;
-};
 const YSF_VOICE = { dn: "DN", vw: "VW", vd1: "V/D 1" };
 // the FICH DT codes and the names other tools give each voice mode
 const YSF_VOICE_WORDS = { 0: "vd1", 2: "dn", 3: "vw", vd1: "vd1", "vdmode1": "vd1", "v/d1": "vd1", "v/dmode1": "vd1", dn: "dn",
@@ -232,6 +222,17 @@ const asDgid = (s) => {
 	const n = Number(s.trim());
 	if (!Number.isInteger(n) || n < 0 || n > 99) throw new Bad("range", { min: 0, max: 99 });
 	return n;
+};
+const asCan = (s) => {
+	const n = Number(s.trim());
+	if (!Number.isInteger(n) || n < 0 || n > M17_CAN_MAX) throw new Bad("range", { min: 0, max: M17_CAN_MAX });
+	return n;
+};
+// blank or ALL: BROADCAST
+const asM17Dest = (s) => {
+	const v = s.trim().toUpperCase();
+	if (v.length > M17_DEST_LEN || !/^[0-9A-Z/. -]*$/.test(v)) throw new Bad("m17_dest");
+	return v === "ALL" ? "" : v;
 };
 const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
 
@@ -445,11 +446,9 @@ export const TABLES = {
 				if (!asBool(s)) delete p.txKeyId;
 				else if (p.txKeyId == null) bad(new Bad("nxdn_no_key"));
 			}, { late: true }),
-			m17Col("M17 CAN", ["CAN"], (p) => p.can, (p, s) => { p.can = asInt(0, M17_CAN_MAX)(s); }),
-			// blank or ALL: broadcast
-			m17Col("M17 Destination", ["M17 Dest", "Destination", "M17 DST"], (p) => p.dest, (p, s) => { p.dest = asM17Dest(s); },
-				{ blank: (p) => { p.dest = ""; } }),
-			m17Col("M17 Hear Any", ["Hear Any CAN", "M17 Hear Any CAN"], (p) => yesNo(p.hearAny), (p, s) => { p.hearAny = asBool(s); }),
+			m17Col("M17 CAN", ["CAN"], (p) => p.can, (p, s) => { p.can = asCan(s); }),
+			m17Col("M17 Destination", ["Destination", "M17 Dest"], (p) => p.dest || "ALL", (p, s) => { p.dest = asM17Dest(s); }),
+			m17Col("M17 Hear Every CAN", ["Hear Every CAN"], (p) => yesNo(p.hearAny), (p, s) => { p.hearAny = asBool(s); }),
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
