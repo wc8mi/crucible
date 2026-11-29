@@ -31,7 +31,7 @@ The FM squelch and CTCSS do not control YSF.
 
 ## Make a YSF channel
 
-On the [Channels page](../channels/index.html), set these fields:
+On the [**Codeplug** page](../channels/index.html), set these fields:
 
 | Field | What it does |
 |---|---|
@@ -41,7 +41,7 @@ On the [Channels page](../channels/index.html), set these fields:
 | **Deviation** | **Wide** or **Narrow**. The default is Wide. |
 
 The radio must have a YSF callsign. Set it in **Settings > My radio > YSF callsign**. Without a callsign, the radio
-refuses **PTT**. When the field is empty on the Channels page, the radio uses the first word of the radio name.
+refuses **PTT**. When the field is empty on the **Codeplug** page, the radio uses the first word of the radio name.
 
 ## On the radio
 

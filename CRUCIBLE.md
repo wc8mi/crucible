@@ -206,7 +206,7 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
 - puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites and Docs; the mark leads home
-- builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Channels. The front page links
+- builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes
   and systems a Crucible radio runs, so no trunking, even with no radio picked; `data-update="off"` drops the offer

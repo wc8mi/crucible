@@ -5,10 +5,10 @@ title: Channels, zones and contacts
 group: Operate
 order: 10
 requires: CHANNEL_LIST
-summary: Channels, zones, contacts and the VFO on the radio, and the Channels page of the Crucible site.
+summary: Channels, zones, contacts and the VFO on the radio, and how to edit them on the Crucible site.
 ---
 You can change channels, zones and contacts on the radio. For many changes, use the
-[Channels page](../channels/index.html) of the Crucible site.
+[**Codeplug** page](../channels/index.html) of the Crucible site.
 
 ## The channel list
 
@@ -69,10 +69,10 @@ The VFO lets you write a frequency. To go to the VFO, push **VFO/MR**, or push *
 **Settings > Talk & listen > VFO step** sets the step. To copy a channel to the VFO, push **\***, then **4**. In the
 VFO, **\*** and **4** change the mode. For a repeater offset, push **\*** and **5**.
 
-## The Channels page
+## The **Codeplug** page
 <!-- requires: CPS_FAST -->
 
-The [Channels page](../channels/index.html) edits the channels of the radio in your browser. It sends nothing to a
+The [**Codeplug** page](../channels/index.html) edits the channels of the radio in your browser. It sends nothing to a
 server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 
 1. Connect the radio with the programming cable. Set the radio to USB serial mode, not network mode.
@@ -88,7 +88,7 @@ then shows the radios that cannot use a channel. **Mode** shows only the modes t
 
 ## CSV files
 
-The Channels page opens and saves CSV files: one file for each table. For example, `channels.csv` and
+The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
 `contacts.csv`. Records refer to each other by name.
 
 An import deletes the rows that are not in the file. Columns that are not in the file keep their values. CSV files
@@ -102,7 +102,7 @@ qdmr can read and write the channels of a Crucible radio. After a write from qdm
 ## DMR ID database
 <!-- requires: IDDB_COMPACT -->
 
-The DMR ID database gives names to the DMR IDs of callers. On the Channels page, open **DMR ID Database**.
+The DMR ID database gives names to the DMR IDs of callers. On the **Codeplug** page, open **DMR ID Database**.
 
 1. Download `user.csv` from RadioID.
 2. Open the file on the page.

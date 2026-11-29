@@ -51,10 +51,10 @@ problem when a feature does not operate on your radio.
 
 ## Can I edit channels with a spreadsheet?
 
-Yes. The Channels page opens and saves CSV files. An import deletes the rows that are not in the file. Make a backup
+Yes. The **Codeplug** page opens and saves CSV files. An import deletes the rows that are not in the file. Make a backup
 first. Refer to [CSV files](channels.md#csv-files).
 
-## Why does the Channels page not download the DMR ID database?
+## Why does the **Codeplug** page not download the DMR ID database?
 
 The page does not connect to other servers. Download `user.csv` from RadioID. Then open the file on the page. Refer
 to [DMR ID database](channels.md#dmr-id-database).
@@ -77,7 +77,7 @@ You can also return to the firmware of the manufacturer. Refer to
 
 ## Does the Crucible site send data?
 
-No. The site and the Channels page send nothing to a server. The **Report** button saves a file on your computer.
+No. The site and the **Codeplug** page send nothing to a server. The **Report** button saves a file on your computer.
 
 ## Where do I ask for help?
 

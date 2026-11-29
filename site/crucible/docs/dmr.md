@@ -35,7 +35,7 @@ no data.
 ## AES-256
 <!-- requires: DMR_AES -->
 
-Prepare AES on the [Channels page](../channels/index.html):
+Prepare AES on the [**Codeplug** page](../channels/index.html):
 
 1. In **Systems**, add a **DMR AES-256** system.
 2. Add a traffic key with a key ID from 0 to 255. Click **Generate** to make a key.

@@ -14,7 +14,7 @@ DES or AES.
 
 ## Make an NXDN channel
 
-On the [Channels page](../channels/index.html), set these fields:
+On the [**Codeplug** page](../channels/index.html), set these fields:
 
 | Field | What it does |
 |---|---|
@@ -50,7 +50,7 @@ The radio sends 200 ms of lead-in before each transmission. The digital monitor 
 ## Scrambler
 <!-- requires: NXDN_SCRAMBLER -->
 
-1. On the Channels page, open **Systems** and add an **NXDN Conventional** system.
+1. On the **Codeplug** page, open **Systems** and add an **NXDN Conventional** system.
 2. In **Traffic keys**, add a key with a **Key ID** and a **Scrambler seed**.
 3. On the channel, select the **System** and the **Transmit key**.
 

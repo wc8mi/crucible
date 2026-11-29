@@ -692,13 +692,13 @@ def editor_page(editor, project, assets, built):
     """The shared Codeplug Editor page in Crucible's shell."""
     page = catalog_words(editor, project)
     name = html.escape(project['name'])
-    page = shell(page, project, assets, built, '../', f'{name} · Channels',
+    page = shell(page, project, assets, built, '../', f'{name} · Codeplug',
                  '<body class="page-codeplug" data-root="../" data-home="../" data-gl-more="More">',
                  'Report a Problem saves a file. Attach the file to the issue. ',
                  styles=('vendor/tom-select/tom-select.default.css',), here=EDITOR_PAGE)
     m = one(r'(<section class="wrap section page-head compact">\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'editor page head')
-    page = page[:m.start()] + m.group(1) + 'Channels' + m.group(3) + EDITOR_LEAD.format(name=name) + m.group(5) + page[m.end():]
+    page = page[:m.start()] + m.group(1) + 'Codeplug' + m.group(3) + EDITOR_LEAD.format(name=name) + m.group(5) + page[m.end():]
     m = one(r'<div id="editor" class="editor"', page, 'editor root')
     page = page[:m.end()] + ' data-targets="all" data-update="off" data-rid="file"' + page[m.end():]
     if 'tom-select.complete.min.js' not in page:
@@ -748,8 +748,9 @@ NEWS_FIRST = 5			# posts in the page itself; More loads the next NEWS_FIRST from
 NEWS_NAME = re.compile(r'^(\d{4}-\d{2}-\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$')
 # {{boards/<id>}} in a post is that radio's name (radio_names): a post names a radio without a radio id in its text
 NEWS_BOARD = re.compile(r'\{\{boards/([a-z0-9_]+)\}\}')
-# ADR 001's words: no banned term (titles, the front page, the update page)
-BANNED = r"\b(flash|bootloader|DFU|stock|codeplug|beta|upgrade|OEM)\b|n't"
+# ADR 001's words: no banned term (titles, the front page, the update page). "Codeplug" with a capital C is the editor
+# page's name and passes (ADR 001 revision 3); the word for the file stays "channel file"
+BANNED = r"\b(flash|bootloader|DFU|stock|(?-i:c)odeplug|beta|upgrade|OEM)\b|n't"
 
 
 def radio_names(radios):
@@ -1056,7 +1057,7 @@ def self_test():
           '<script src="../static/vendor/tom-select/tom-select.complete.min.js"></script>'
           '<script type="application/json" id="i18n">{"editor.title": "RadioFoundry Codeplug Editor"}</script></body></html>')
     edp = editor_page(ed, proj, '1', 'v')
-    assert '<h1>Channels</h1>' in edp and 'Codeplug Editor</h1>' not in edp and CSP in edp
+    assert '<h1>Codeplug</h1>' in edp and 'Codeplug Editor</h1>' not in edp and CSP in edp
     assert '<div id="editor" class="editor" data-targets="all" data-update="off" data-rid="file"' in edp
     assert 'href="../static/vendor/tom-select/tom-select.default.css?v=1"' in edp and '"Crucible Codeplug Editor"' in edp
     try:
