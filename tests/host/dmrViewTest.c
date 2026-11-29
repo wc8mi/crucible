@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
 // The DMR GET_VIEW reply budget with modem health diagnostics and a full talker alias and target name.
 #include <stdio.h>
 #include <string.h>

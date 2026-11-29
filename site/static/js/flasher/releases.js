@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
 // Prebuilt releases a site offers for the update (a page with data-releases: the index it names). Which of them fit
 // the radio, which one it runs, and whether one is older than what it runs. No DOM, so the Node tests can use it.
 //
