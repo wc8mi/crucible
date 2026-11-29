@@ -383,6 +383,10 @@
 #ifndef CONFIG_M17
 #define CONFIG_M17			0
 #endif
+// M17 transmit's bench probe: the encoder's input and output of each transmission kept for the debug link's dump
+#ifndef CONFIG_M17_TX_CAPTURE
+#define CONFIG_M17_TX_CAPTURE		0
+#endif
 #ifndef CONFIG_AIR
 #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 #endif
@@ -657,6 +661,9 @@
 #endif
 #if (CONFIG_TX_DC_BLOCK || CONFIG_P25_TX_AGC || CONFIG_P25_PARROT) && !CONFIG_P25
 #error "P25 input leveling and parrot need CONFIG_P25"
+#endif
+#if CONFIG_M17_TX_CAPTURE && !CONFIG_M17
+#error "CONFIG_M17_TX_CAPTURE needs CONFIG_M17"
 #endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"

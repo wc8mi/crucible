@@ -11,6 +11,7 @@
 #include <string.h>
 #include "dsp/fxp.h"
 #include "dsp/tx_level.h"
+#include "audio/tx_meter.h"
 #include "dsp/dc_block.h"
 #if CONFIG_P25_PARROT
 #include "dsp/speech_meter.h"
@@ -681,6 +682,7 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		if (peak > stats.tx_mic_peak) {
 			stats.tx_mic_peak = peak;
 		}
+		tx_meter_block(mic, scaled, AUDIO_BLOCK_SAMPLES);
 	}
 	uint8_t h = tx_head;
 	if ((uint8_t)(h - LOAD(tx_tail)) >= P25_VOICE_TX_QUEUE) {
@@ -725,6 +727,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			stats.tx_mic_peak = 0;
 			stats.tx_limited_blocks = 0;
 			stats.tx_mic_muted = 0;
+			tx_meter_begin();
 			imbe_enc_init(&enc);
 			uint32_t initial = p25VoiceAgc() ? TX_LEVEL_UNITY : (uint32_t)LOAD(mic_gain_q8) << 8;
 			tx_level_reset(&input_level, initial);

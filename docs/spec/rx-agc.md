@@ -58,7 +58,9 @@ jump. History is RAM only and clears at boot. Changing the target preserves usef
 
 An optional receive row shows `AGC -37 > -26 dBFS`: actual input and output, before user volume, not the configured
 target. Readings use the input and actual output energy averages, whole dB and about four updates per second. A pause holds the last reading for
-one second, then shows dashes. Off says `AGC Off`. On a small display this row takes the optional alias/location row;
+one second, then shows dashes. Off says `AGC Off`: the choice in force is Off, the mode's row with Digital AGC RX off.
+With the switch on, the radio's default is in force, so the row shows levels even while the stored row is Off.
+The same setting shows a transmission's levels ([radio-features.md](radio-features.md) 3.6). On a small display this row takes the optional alias/location row;
 caller identity, call destination and RX state remain. Larger displays put it below the signal meter when space
 allows. P25/NXDN large-text and all dual-watch layouts retain their usual information instead of adding the row. RF signal strength remains distinct from PCM audio level. Local sounds do not enter the readings.
 

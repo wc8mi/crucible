@@ -44,9 +44,12 @@ _Static_assert(offsetof(settings_t, nxdn_tg) == 432, "NXDN talk group offset (Cr
 _Static_assert(offsetof(settings_t, mic_input) == 434, "Mic input offset (Crucible)");
 _Static_assert(offsetof(settings_t, ysf_vfo) == 435, "YSF VFO offset (Crucible)");
 _Static_assert(offsetof(settings_t, sat_squelch) == 436, "Pass squelch offset (Crucible)");
+_Static_assert(offsetof(settings_t, m17_vfo) == 437, "M17 VFO offset (Crucible)");
+_Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (Crucible)");
+_Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 440, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(sizeof(settings_t) == 452, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -181,6 +184,15 @@ static void agc_block_check(settings_t *s, size_t bytes)
 
 static int8_t mic_input_in_range(int8_t v) { return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : 0; }
 
+// The M17 bytes' defaults (settings.h): the VFO on CAN 0 hearing only it, BROADCAST, both levels Off
+static void m17_vfo_default(settings_t *s)
+{
+	s->m17_vfo = 0;
+	memset(s->m17_dest, 0, sizeof s->m17_dest);
+	s->tx_level_m17 = 0;
+	s->rx_agc_m17 = 0;
+}
+
 // The NXDN radio default block (settings.h): a record without this firmware's marker reads the defaults, marked in
 // RAM like the Digital AGC block; a marked one has each value out of range read as its default. mic_input moved here
 // from offset 399 when upstream took that byte for aprs_cp_freq (ADR 004). Upstream's records are at most
@@ -203,6 +215,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 		s->mic_input = mic_input_in_range(mic);
 		s->ysf_vfo = 0;
 		s->sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;
+		m17_vfo_default(s);
 		return;
 	}
 	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
@@ -220,6 +233,20 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	if (bytes < offsetof(settings_t, sat_squelch) + sizeof s->sat_squelch ||
 	    s->sat_squelch > SETTINGS_SAT_SQUELCH_NORMAL)
 		s->sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;
+	// The M17 bytes, appended after it: a record from before them (440 bytes) reads the defaults
+	if (bytes < offsetof(settings_t, rx_agc_m17) + sizeof s->rx_agc_m17) {
+		m17_vfo_default(s);
+		return;
+	}
+	s->m17_vfo &= SETTINGS_M17_CAN | SETTINGS_M17_HEAR_ANY;
+	for (unsigned i = 0; i < sizeof s->m17_dest; i++) {
+		char c = s->m17_dest[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '-' || c == '/' || c == '.' || c == ' ' ||
+		      c == '\0')) {
+			memset(s->m17_dest, 0, sizeof s->m17_dest);	// a character out of the set: BROADCAST
+			break;
+		}
+	}
 }
 
 static void aes_migration_check(settings_t *s, size_t bytes)

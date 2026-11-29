@@ -57,6 +57,11 @@ typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t lsf_ok, lsf_fail, lich_ok, lich_fail, frames, fn_gaps, fec_bits, auth_frames, eot, packets, held;
 	uint32_t c2_frames, c2_concealed, c2_underruns, c2_overflows, tx_encoded;	// the voice path's
+	uint32_t tx_limited, tx_clipped;	// mic blocks peak limited, and clipped before the leveler
+	uint32_t tx_gain_q16;		// the leveler's latest gain
+	uint16_t tx_mic_peak;		// the latest transmission's loudest mic sample
+	uint32_t tx_mic_blocks, tx_mic_span_us;	// the latest transmission's mic blocks and their time (m17_voice.h)
+	uint32_t tx_mic_gap_min_us, tx_mic_gap_max_us;
 	uint32_t begins, begin_fails;	// engine starts, and the ones refused (no provider, no fit, no memory)
 } radio_m17_stats_t;
 
@@ -74,6 +79,8 @@ void *radio_m17_engine_mem(size_t *len);
 
 // Start-up: the PCM stream the voice plays on, the settings at their defaults
 void radio_m17_init(const hal_audio_t *audio);
+// Start-up, after init: the VFO's stored settings (settings_t m17_vfo and m17_dest, a channel block's two fields)
+void radio_m17_seed(uint8_t vfo, const char dest[RADIO_M17_DEST_LEN]);
 // Beeps mixed into the stream while it runs (beep_mix): true when it added sound to the block. Audio task
 void radio_m17_set_mixer(bool (*mix)(int16_t *spk));
 // The mic leveling for M17 transmit (m17_voice_set_tx_level): an RMS target, or 0 for the manual gain (Q8) with only
