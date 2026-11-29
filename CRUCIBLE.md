@@ -85,6 +85,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Boards | Only crucible.toml `[radios]`: `tools/ci.sh` narrows any selection to them |
 | Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
+| Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each of the five radios |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
 Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the five radios go in the

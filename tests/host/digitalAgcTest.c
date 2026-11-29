@@ -26,11 +26,15 @@ static void test_policy(void)
 	CHECK(dagc_tx(DAGC_TX_NXDN, false, 0, -26) == 3 && dagc_tx(DAGC_TX_YSF, false, 0, -26) == 3);
 	CHECK(dagc_tx(DAGC_TX_P25, false, 0, -26) == 6);	// P25 is -20 on every radio
 	CHECK(TX_LEVEL_CHOICE_DBFS(6) == -20);
+	CHECK(dagc_tx(DAGC_TX_M17, false, 0, -26) == 1 && dagc_tx(DAGC_TX_M17, false, 7, 0) == 1);	// M17: -30, every radio
+	CHECK(dagc_tx(DAGC_TX_M17, true, 0, -26) == 0 && dagc_tx(DAGC_TX_M17, true, 5, -26) == 5);	// manual: the row
 	CHECK(dagc_tx(DAGC_TX_DMR, false, 0, -27) == 1);	// not in the list
 	CHECK(dagc_tx(DAGC_TX_P25, true, 0, -26) == 0 && dagc_tx(DAGC_TX_YSF, true, 4, -26) == 4);
 	// Stored bytes: a choice + 1, 0 = unset
 	CHECK(dagc_tx_p25_stored(0) == 6 && dagc_tx_p25_stored(1) == 0 && dagc_tx_p25_stored(4) == 3);
 	CHECK(dagc_tx_p25_stored(200) == 6);
+	CHECK(dagc_tx_m17_stored(0) == 1 && dagc_tx_m17_stored(1) == 0 && dagc_tx_m17_stored(6) == 5 &&
+	      dagc_tx_m17_stored(200) == 1);
 	CHECK(dagc_tx_nxdn_stored(0, 5) == 5 && dagc_tx_nxdn_stored(3, 5) == 2 && dagc_tx_nxdn_stored(0, 99) == 0);
 }
 

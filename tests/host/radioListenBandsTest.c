@@ -668,6 +668,49 @@ static void test_bcast_vfo(void)
 	CHECK(sm.view.am && sm.view.ch.mode == RADIO_MODE_FM);
 }
 
+static void scan_vfo(uint32_t lo, uint32_t hi)
+{
+	radio_req_t r = { RREQ_SCAN_VFO, (int32_t)lo, (int32_t)hi };
+	radio_sm_request(&sm, &r, now);
+}
+
+// A digital VFO scan whose range reaches the air band (here 136.000 to 136.999 MHz, inside the VHF band): it skips
+// the frequencies there and keeps its mode, where tuning one would turn the VFO to FM for good. An FM VFO scan still
+// stops there and hears AM
+static void test_scan_listen_band(void)
+{
+	start();
+	req(RREQ_VFO_SET, 140000000);
+	run(30);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(30);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR && sm.view.vfo_step_hz == 12500);
+	scan_vfo(136950000, 137050000);
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == 137000000);
+	bool below = false, wrapped = false;
+	for (int i = 0; i < 200; i++) {
+		run(25);
+		below |= sm.view.ch.rx_hz < RADIO_AM_HI_HZ;
+		wrapped |= sm.view.ch.rx_hz == 137000000 && i > 50;
+		CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.am);
+	}
+	CHECK(!below && wrapped && sm.view.scan == SCAN_VFO);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	run(30);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == 140000000 && sm.view.ch.mode == RADIO_MODE_DMR);
+	// A digital range wholly inside the air band has no stop: the scan ends where it started, still DMR
+	scan_vfo(136000000, 136500000);
+	run(30);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == 140000000 && sm.view.ch.mode == RADIO_MODE_DMR);
+	// FM: the air band's frequencies are stops, heard in AM
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(30);
+	scan_vfo(136950000, 137050000);
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == 136950000 && sm.view.am);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	run(30);
+}
+
 int main(void)
 {
 	test_helpers();
@@ -680,6 +723,7 @@ int main(void)
 	test_bcast_dead();
 	test_bcast_step();
 	test_bcast_vfo();
+	test_scan_listen_band();
 	printf("# radioListenBandsTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

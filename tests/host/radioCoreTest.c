@@ -8098,6 +8098,12 @@ bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out)
 	return true;
 }
 uint32_t p25_radio_unit_id(uint32_t dmr_id) { return p25_radio_id != 0 ? p25_radio_id : dmr_id; }
+// A stored channel whose block marks it encrypted (p25-codeplug.md 2.4), by number
+static bool p25_encrypted[NCH + 1];
+bool p25_conv_encrypted(uint16_t number, const channel_t *ch)
+{
+	return ch->kind == CODEPLUG_KIND_P25 && number >= 1 && number <= NCH && p25_encrypted[number];
+}
 // A plain channel in P25 saved as a stored one: the record and block it was given
 static struct { uint16_t number; channel_t ch; p25_conv_t conv; } p25_saved;
 bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
@@ -8273,6 +8279,20 @@ static void test_p25_stored(void)
 	CHECK(strstr(buf, "p25.rx_nac=659\n") != NULL);	// the settings are not what runs
 	CHECK(strstr(buf, "p25.run.rx_nac=672\np25.run.tx_nac=673\np25.run.rx_tgid=201\np25.run.talkaround=2\n") != NULL);
 	CHECK(strstr(buf, "p25.run.unit_call=0\np25.run.tx_dst=201\np25.run.unit_id=1234567\n") != NULL);
+
+	// Marked encrypted (p25-codeplug.md 2.4): PTT refused, nothing keyed; the engine still receives. Cleared, it keys
+	p25_encrypted[3] = true;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_ENCRYPTED && !hw.keyed && radio_p25_running());
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(sm.view.state == RS_IDLE || sm.view.state == RS_RX);
+	p25_encrypted[3] = false;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed);
 
 	// Selective: the channel's talk group plays, another is shown and not, everyone and a unit call to us play
 	far_begin(0x2A0, 1001, false, 201);
@@ -11019,6 +11039,85 @@ static void test_ysf_vw_tx(void)
 	req(RREQ_RELOAD, 0);
 	run(50);
 }
+
+// Quick settings tile 6 on a DN channel (ysf.md 5): VW for now takes the IMBE path, the stored channel stays DN, and
+// the override goes when DN is chosen again or another channel is taken (through an FM one too), not for a dual watch
+// look. The quick DG-ID beside it is kept apart
+static void test_ysf_quick_voice(void)
+{
+	radio_ysf_settings_t s;
+	uint16_t number;
+
+	setup_codeplug();
+	add(3, "YSF DN", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .voice = YSF_CP_VOICE_DN, .tx_dgid = 5, .rx_dgid = 5 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	number = sm.view.channel_number;
+	CHECK(radio_ysf_running() && sm.view.ysf.voice == YSF_CP_VOICE_DN && sm.view.ysf.path == YSF_PATH_AMBE);
+	radio_ysf_settings(&s);
+	s.temp_voice_chan = number;
+	s.temp_voice = YSF_CP_VOICE_VW;
+	s.temp_chan = number;
+	s.temp_dgid = 42;
+	radio_req_ysf_settings(&s);
+	run(200);
+	CHECK(sm.view.ysf.voice == YSF_CP_VOICE_VW && sm.view.ysf.path == YSF_PATH_IMBE && sm.view.ysf.tx_dgid == 42);
+	CHECK(stored_ysf[3].voice == YSF_CP_VOICE_DN);
+	// DN again: the channel's own mode, so nothing is left to override; the DG-ID stays
+	radio_ysf_settings(&s);
+	s.temp_voice = YSF_CP_VOICE_DN;
+	radio_req_ysf_settings(&s);
+	run(200);
+	radio_ysf_settings(&s);
+	CHECK(sm.view.ysf.voice == YSF_CP_VOICE_DN && sm.view.ysf.path == YSF_PATH_AMBE && s.temp_voice_chan == 0);
+	CHECK(sm.view.ysf.tx_dgid == 42 && s.temp_chan == number);
+	// VW again, then another channel and back: both quick settings went with the channel
+	s.temp_voice_chan = number;
+	s.temp_voice = YSF_CP_VOICE_VW;
+	radio_req_ysf_settings(&s);
+	run(200);
+	CHECK(sm.view.ysf.voice == YSF_CP_VOICE_VW);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// A dual watch from here (A, as quick tile 7 starts one) with an FM channel is no channel change: each look back
+	// at this one runs VW, and so does this channel once the watch stops on it
+	{
+		const ui_dual_ref_t a = { false, 0, 2 }, b = { false, 0, 0 }, pair[2] = { a, b };
+		int vw_looks = 0, dn_looks = 0;
+
+		CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+		for (int i = 0; i < 4000 / RADIO_POLL_MS; i++) {
+			run(RADIO_POLL_MS);
+			if (sm.view.channel_number == number && radio_ysf_running()) {
+				vw_looks += sm.view.ysf.voice == YSF_CP_VOICE_VW;
+				dn_looks += sm.view.ysf.voice == YSF_CP_VOICE_DN;
+			}
+		}
+		CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+		radio_ysf_settings(&s);
+		CHECK(vw_looks > 0 && dn_looks == 0 && s.temp_voice_chan == number);
+		req(RREQ_ZONE_POS, 2);
+		run(200);
+		CHECK(sm.view.ysf.voice == YSF_CP_VOICE_VW);
+	}
+#endif
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	radio_ysf_settings(&s);
+	CHECK(sm.view.ysf.voice == YSF_CP_VOICE_DN);
+	CHECK(sm.view.ysf.tx_dgid == 5);
+	CHECK(s.temp_voice_chan == 0 && s.temp_chan == 0);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
 #endif
 
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
@@ -11219,6 +11318,37 @@ void m17_callsign(const char *radio_name, char out[M17_CP_CALL_LEN + 1])
 	(void)radio_name;
 	memcpy(out, m17_call_stub, sizeof m17_call_stub);
 }
+// The settings record's bytes as the channel block's (radio_m17_seed): CAN, hear every CAN, the destination trimmed
+void m17_chan_decode(const uint8_t *b, int len, m17_chan_t *out)
+{
+	memset(out, 0, sizeof *out);
+	if (len < 1)
+		return;
+	out->can = b[0] & M17_CP_CAN_MASK;
+	out->hear_any = (b[0] & M17_CP_HEAR_ANY) != 0;
+	int n = len - 1 < (int)M17_CP_DEST_LEN ? len - 1 : (int)M17_CP_DEST_LEN;
+	memcpy(out->dest, b + 1, (size_t)(n > 0 ? n : 0));
+	while (n > 0 && (out->dest[n - 1] == ' ' || out->dest[n - 1] == '\0'))
+		out->dest[--n] = '\0';
+	if (strcmp(out->dest, "ALL") == 0)
+		out->dest[0] = '\0';
+}
+// The UI's side (ui_svc_storage.c), not driven here
+bool m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *c)
+{
+	(void)ch;
+	if (number < 1 || number > NCH)
+		return false;
+	stored_m17[number] = *c;
+	return true;
+}
+bool m17_dest_ok(const char *s) { return strlen(s) <= M17_CP_DEST_LEN; }
+void m17_radio_encode(const m17_radio_t *r, uint8_t out[M17_CP_CALL_LEN])
+{
+	memset(out, 0, M17_CP_CALL_LEN);
+	memcpy(out, r->callsign, strnlen(r->callsign, M17_CP_CALL_LEN));
+}
+void m17_radio_load(m17_radio_t *out) { out->callsign[0] = '\0'; }
 
 static void m17_view_text(char *buf, size_t cap)
 {
@@ -11253,6 +11383,19 @@ static void test_m17(void)
 	memset(fair, 0, sizeof(fair));
 	start();
 	aud.feed = true;
+
+	// The settings record's VFO bytes seed the RAM settings at boot (radio_sm): CAN, hear every CAN, the destination
+	// trimmed; ALL is BROADCAST
+	radio_m17_settings_t seeded;
+	radio_m17_settings(&seeded);
+	CHECK(seeded.can == 0 && !seeded.hear_any && seeded.dest[0] == '\0');
+	radio_m17_seed(0x10u | 7u, "M17-M17 A");
+	radio_m17_settings(&set);
+	CHECK(set.can == 7 && set.hear_any && strcmp(set.dest, "M17-M17 A") == 0);
+	radio_m17_seed(3u, "ALL      ");
+	radio_m17_settings(&set);
+	CHECK(set.can == 3 && !set.hear_any && set.dest[0] == '\0');
+	radio_m17_set_settings(&seeded);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
@@ -14056,6 +14199,7 @@ int main(void)
 #if CONFIG_YSF_VW
 	test_ysf_vw_path();
 	test_ysf_vw_tx();
+	test_ysf_quick_voice();
 	test_ysf_dl_settings();
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH

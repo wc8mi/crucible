@@ -348,6 +348,8 @@ silent.
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
+- A P25 channel another editor marked as encrypted receives normally, but PTT is refused with "Encrypted: receive
+  only". This firmware has no P25 encryption and never sends such a channel in clear.
 
 ### P25 trunked channels
 
@@ -460,6 +462,10 @@ and room nodes hear it as they hear a commercial portable.
   Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID). In the VFO it stays until the radio is
   switched off; on a stored channel it lasts until you change channel. To keep a channel's DG-ID, set it in the
   channel editor.
+- **DN or VW for now**: quick settings tile **6** shows the voice mode PTT sends. **OK** switches between DN and VW.
+  In the VFO the choice is kept, as in Settings. On a stored channel it lasts until you press it again, change
+  channel or switch the radio off (dual watch keeps it); the channel itself isn't changed. DN is the default: every YSF radio hears it. On a
+  radio without VW the tile is dimmed.
 - **Voice mode** and **Deviation**: **Settings > Talk & listen > YSF**. The voice mode is what PTT sends: DN (the
   default), VW where the radio has it, or V/D mode 1. Deviation is Wide (the default) or Narrow; use Narrow only where
   the repeater or the other radios are set to it. Both are kept when the radio is switched off, and apply to the VFO and
@@ -483,7 +489,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID, and save. A 
   mode removes its YSF settings: the radio asks first.
 - Scan stops on YSF channels and holds on a call you would hear there. Dual watch takes one as A or B, with a channel
   of any other mode as the other one (FM, DMR, P25, NXDN or another YSF channel): the radio listens to each in turn
-  and stays on the one where a call you would hear comes in.
+  and stays on the one where a call you would hear comes in. The pane shows the caller's callsign and DG-ID.
 
 ### Rooms
 
@@ -504,6 +510,37 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 
 Each command is a short transmission (about half a second) with your callsign and radio ID, refused where PTT would be
 (receive only, no callsign, outside the bands). The node answers on its own; the page shows the answer as it comes.
+
+### M17 in the VFO
+
+In builds with M17, M17 is the VFO's last mode, after YSF ("VFO: M17"). It is M17 digital voice (4FSK, 9.6 kHz
+channels, Codec 2). This version receives only: PTT on M17 is refused.
+
+- It plays voice calls on the VFO's CAN, or on every CAN with **Hear every CAN** on. Encrypted calls, voice with
+  data (Codec 2 1600) and data-only streams show on Home but stay silent.
+- Home shows "M17", the destination ("ALL" for BROADCAST) and a CAN chip. During a call it shows "SRC > DST CAN n",
+  the caller's text message when it sends one, or why the call isn't played. In dual watch, an M17 channel's pane
+  shows the caller's callsign.
+- **CAN**, **Hear every CAN** and **Destination**: **Settings > Talk & listen > M17**. Type the CAN (0-15) or step
+  it with Up/Down; **OK** on Destination opens text entry: up to 9 letters, digits, `-`, `/`, `.` and spaces, blank
+  for BROADCAST. They are kept when the radio is switched off, and apply to the VFO and to channels in M17 for now.
+  A stored M17 channel keeps its own.
+- The callsign M17 will send is in **Settings > My radio > M17 callsign**: the codeplug's, else the YSF callsign,
+  else the first word of the radio name when it reads as a callsign. Without one, Home says "No callsign".
+- **M17 RX AGC** and **M17 TX level** are in **Settings > Talk & listen** with the other modes'
+  ([Digital receive audio levels](17-settings.md#digital-receive-audio-levels)).
+
+### M17 channels
+
+An M17 channel comes from a codeplug written on a computer ([M17 in the editor](04-programming.md#m17)), the VFO (in
+M17, open **Channels**, **New channel from current settings** and save it), or any channel: press **OK** on its Mode
+until it says M17 and save. A channel made M17 starts with the VFO's M17 settings.
+
+- **CAN** (0-15): type it or step it with Up/Down. The radio sends it and hears only calls with it.
+- **Destination**: **OK** opens text entry. Blank, or `ALL`, is BROADCAST.
+- **Hear every CAN**: **OK** turns it on or off.
+- An M17 channel has no TX contact and no Own ID: M17 names you by your callsign.
+- Saving the channel as another mode removes its M17 settings: the radio asks first.
 
 ### Your radio ID
 

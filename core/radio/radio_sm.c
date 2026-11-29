@@ -52,6 +52,7 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
+#include "p25/p25_codeplug.h"	// an encrypted channel's transmit refused (p25-codeplug.md 2.4)
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
 #include "radio/mic_gain.h"
@@ -1358,6 +1359,22 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	apply_tot(sm);
 }
 
+// Channel number (0: the VFO) taken, in any mode: YSF's quick DG-ID and voice mode for another channel go (ysf.md 5).
+// A dual watch look is not a change: the watched channel's stay
+static void ysf_took(radio_sm_t *sm, uint16_t number)
+{
+	(void)sm;
+#if CONFIG_YSF
+#if CONFIG_SCAN
+	if (sm->scan.kind == SCAN_DUAL)
+		return;
+#endif
+	radio_ysf_channel(number);
+#else
+	(void)number;
+#endif
+}
+
 // A channel change
 static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 {
@@ -1371,6 +1388,7 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone.channels[pos];
+	ysf_took(sm, sm->view.channel_number);
 	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
 	if (kept) {
@@ -1443,6 +1461,7 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
+	ysf_took(sm, 0);
 	sm->view.channel_number = 0;
 	clear_temporary(sm);
 	apply_tot(sm);
@@ -1722,6 +1741,13 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		uint8_t deny = radio_aes_tx_deny(ch);
 		if (deny != TXDENY_NONE)
 			return deny;
+	}
+#endif
+#if CONFIG_P25
+	// Its owner set encryption (another editor writes it): never sent in clear. Read at each check, so no stale state
+	// lets it through
+	if (!sm->view.vfo && p25_conv_encrypted(sm->view.channel_number, ch)) {
+		return TXDENY_ENCRYPTED;
 	}
 #endif
 	if (trunk) {
@@ -5178,6 +5204,26 @@ static bool scan_mixed(radio_sm_t *sm, uint8_t was, scan_act_t act, bool heard, 
 	return true;
 }
 
+// A VFO scan's next stop after hz, 0 when there is none. A VFO in a digital mode skips the listen bands (AM air band,
+// broadcast FM): tuning there turns the VFO to FM for good (tune), so the scan would go on, and end, in FM
+static uint32_t scan_vfo_next(const radio_sm_t *sm, uint32_t hz)
+{
+	const scan_t *sc = &sm->scan;
+	uint32_t step = sm->view.vfo_step_hz;
+	if (step == 0 || sc->hi_hz < sc->lo_hz) {
+		return 0;
+	}
+	bool digital = sm->view.ch.mode != RADIO_MODE_FM;
+	uint32_t n = (sc->hi_hz - sc->lo_hz) / step + 1;
+	for (uint32_t i = 0; i < n; i++) {
+		hz = scan_next_hz(sc, hz, step);
+		if (hz == 0 || !digital || !radio_listen_band(hz)) {
+			return hz;
+		}
+	}
+	return 0;
+}
+
 // Move to the next stop. False (and the scan ends) when there is none
 static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -5190,7 +5236,7 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		}
 		dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~(1u << sm->dual_at)));	// the watch hears it itself now
 	} else if (sc->kind == SCAN_VFO) {
-		uint32_t hz = scan_next_hz(sc, sm->view.ch.rx_hz, sm->view.vfo_step_hz);
+		uint32_t hz = scan_vfo_next(sm, sm->view.ch.rx_hz);
 		if (hz == 0 || !board_in_band(hz, false)) {
 			scan_stop(sm, false, now_ms);
 			return false;
@@ -9012,6 +9058,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_M17
 	radio_m17_init(pcm_audio());
+	radio_m17_seed(st.m17_vfo, st.m17_dest);
 #if CONFIG_BEEP
 	radio_m17_set_mixer(beep_mix);	// beeps while the M17 voice stream owns the PCM audio
 #endif

@@ -12,6 +12,7 @@
 #include "ui/ui.h"
 #include "ui/i18n.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_tag.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
@@ -541,6 +542,9 @@ static void storage_section(dl_text_t *t)
 	codeplug_evidence(&ev_good, &ev_bad);
 	dl_text(t, "codeplug.foreign=%u\ncodeplug.accepted=%u\ncodeplug.evidence=%u,%u\n", codeplug_foreign(),
 		codeplug_acceptance() == CODEPLUG_ACCEPT_YES, ev_good, ev_bad);
+	uint16_t other_tags;
+	bool other = codeplug_tag_other_layout(&other_tags);
+	dl_text(t, "codeplug.other_layout=%u\ncodeplug.other_tags=%u\n", other, other_tags);
 	uint32_t zone_edits;
 	uint8_t zone_last;
 	zone_edit_stats(&zone_edits, &zone_last);
@@ -623,7 +627,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
-						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17",
+						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic",
 #if CONFIG_DEBUGLINK_DMRIP
 						  "dmrip",
 #endif
@@ -776,6 +780,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_M17:
 		debuglink_view_m17(v, t);
+		break;
+	case DL_VIEW_TXMIC:
+		debuglink_view_txmic(t);
 		break;
 #if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:

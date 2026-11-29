@@ -63,7 +63,10 @@ tuned channel or frequency is the core view's as usual.
   channel as a channel change would (P25, NXDN: the engine starts there). Left out: parked channels, P25 trunked
   channels, and NXDN channels at a rate the board can't receive ([p25.md](p25.md) 7.1, [nxdn.md](nxdn.md) 6.4).
 - **VFO scan** steps the VFO frequency by its step from `lo` to `hi` and wraps. Without a range it sweeps the board
-  band the VFO frequency is in. Both ends must be in one band, at least one step apart.
+  band the VFO frequency is in. Both ends must be in one band, at least one step apart. A VFO in a digital mode
+  skips the listen bands inside the range (the AM air band and broadcast FM, [airband-and-broadcast.md](airband-and-broadcast.md)):
+  tuning there would turn the VFO to FM for good. With no other frequency left, the scan ends where it started. An FM
+  VFO scan stops there as usual.
 - **Dual watch** alternates between two channels, skip flags ignored (2.1). `radio_req_scan_dual(pos)` (the debug
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
@@ -100,6 +103,11 @@ channels are not stops (above), so they are never checked.
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
+
+The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
+work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while
+scanning, makes the next poll a whole period after it finished. Back-to-back polls would leave the UI and the idle
+task (the watchdog) no time.
 
 Stopping: STOP stays where the scan is. CANCEL goes back to the starting channel or frequency. PTT on a held signal
 stops there and talks back on it; PTT while still searching goes back to the start channel and transmits there. A
@@ -343,7 +351,7 @@ existing internal AGC options remain unchanged. A codec with internal AGC uses t
 fixed board calibration still applies. The TX level settings below add an optional software RMS target in its
 place. The shared AMBE microphone path also serves NXDN, with its own profile (`AMBE_TX_NXDN`) and target. Which
 target each profile gets comes from Digital AGC (`core/radio/digital_agc.h`): with the switch On, the board's
-`tx_level_default_db` (0 = -30 dBFS) for DMR, NXDN and YSF and -20 dBFS for P25; Off, each mode's TX level row. Receive
+`tx_level_default_db` (0 = -30 dBFS) for DMR, NXDN and YSF, -20 dBFS for P25 and -30 dBFS for M17; Off, each mode's TX level row. Receive
 works the same way with `rx_agc_default_db` ([Crucible ADR 003](../crucible/adr/003-digital-agc.md)).
 
 `CONFIG_TX_MIC_LIMITER` defaults to DMR and protects the digital microphone PCM before AMBE or P25 encoding.
@@ -389,6 +397,13 @@ digital mode entry. Boards without the hook dim the row; [feature-matrix.md](../
 transmitting radio's TX level until the receiver reads the level wanted, then swap. The debug link's
 `dmr_tx_audio` view shows `voice.tx_profile`, `voice.tx_target_rms`, `voice.tx_target_dmr` and
 `voice.tx_target_ysf`.
+
+**TX audio levels.** With Settings > Display > RX audio levels on, a digital transmission (DMR, P25, NXDN, YSF, M17)
+shows one line in place of the time left: `Mic -18 > -30 dBFS`, the mic before the TX leveler and the encoder's
+input after it, and `CLIP` once a mic block reached 32000 (`TX_METER_CLIP`) in this transmission. The levels are
+speech levels averaged as the receive row's are ([rx-agc.md](rx-agc.md)); pauses don't lower them. Each voice path
+feeds `core/audio/tx_meter.h` one block at a time. With the receiving radio's row this closes the loop: step the TX
+level until the receiver's input figure reads the level wanted, and lower Mic input while CLIP shows.
 
 ### 3.7 DTMF transmit (CONFIG_DTMF)
 

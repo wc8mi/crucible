@@ -245,6 +245,7 @@ Yaesu's tables (ADR 005 4): unverified on air. Receive accepts any FT (4.3).
 |---|---|
 | Mode | `RADIO_MODE_YSF`, a channel's mode only: the board stays in its digital mode, its DMR stack stopped, as for P25 and NXDN. Offered where the board's air interface fits the profile (`radio_ysf_fits`) |
 | Channels | A stored channel of kind 103 runs in YSF with its own DG-IDs, voice mode and deviation ([ysf-codeplug.md](ysf-codeplug.md) 2); the VFO and a channel in YSF for now take the radio's YSF settings: DG-ID 0 both ways until the debug link or quick settings set others, and the voice mode and deviation in Settings > Talk & listen > YSF (stored, `settings_t.ysf_vfo`; DN Wide by default). A quick DG-ID on a stored channel keeps the channel's voice mode and deviation. A VW choice in a build without `CONFIG_YSF_VW` runs as DN |
+| Quick voice mode | Quick settings tile 6 (VOX's place) shows the voice mode in force; OK sends VW to DN and anything else to VW (`ui_svc_ysf_voice`). In the VFO it sets `settings_t.ysf_vfo` as the Settings row does. On a stored channel it is for now (`radio_ysf_settings_t.temp_voice_chan`, `temp_voice`), never written to the codeplug, and goes when the channel's own mode is chosen again, another channel or the VFO is taken (`radio_ysf_channel`, through a channel in any mode; a dual watch look is not a change), or the radio restarts. The quick DG-ID follows the same rule. It keeps the quick DG-ID and the channel's deviation. Debug link op 44 drops it when it gives a voice mode. Without `CONFIG_YSF_VW` the tile is dimmed |
 | Deviation | The engine opens its session with the channel's profile (`ysf_air_mode` Wide, `ysf_air_mode_narrow` Narrow); `ysf_engine_fit` takes the choice, so a provider can refuse one deviation and take the other. Receive and transmit use the same profile; a change of deviation (another channel, the VFO's setting) starts a new session, a change of voice mode alone does not |
 | Memory | The engine runs in P25's memory where P25's isn't lent to the vocoder, else in one block it shares with NXDN (`radio_air_mem.c`): one air mode runs at a time. With `CONFIG_YSF_VW` and P25's own memory, a VW call's voice takes that memory, so the engine has a block of its own (5.5) |
 | PTT | Refused without a callsign (`TXDENY_NO_ID`), without the vocoder (`TXDENY_NO_CODEC`), where the provider can't transmit the profile, and while the channel's transmit path isn't running: a call heard holds the other one, a switch is due, or the IMBE path found no memory (5.5) |
@@ -289,7 +290,10 @@ callsign and the radio ID can't be set there.
 
 The HIL tests (`tests/hil/test_ysf.py`, feature `ysf`) use them: the mode switch, the DG-IDs through op 44, a stored
 channel written over CPS (opt-in), and a transmission decoded off air by the bench's 4FSK receiver and
-`tools/bench/ysftool.py`, the firmware's own framer and call layer built for the host (opt-in, `--ysf-mhz`).
+`tools/bench/ysftool.py`, the firmware's own framer and call layer built for the host (opt-in, `--ysf-mhz`). With
+feature `ysf_vw` and for V/D mode 1, the same transmission in VW and V/D mode 1 (op 44's voice mode), and a VW and a
+V/D mode 1 call that `ysftool.py gen` writes and the bench's 4FSK transmitter plays, received by the radio (opt-in,
+`--allow-rf`). Receive is checked against our own transmit path; a Yaesu radio is the on-air check.
 
 ### 5.4 Receive through a repeater
 

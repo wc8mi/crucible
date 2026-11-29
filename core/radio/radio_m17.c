@@ -44,6 +44,19 @@ void radio_m17_init(const hal_audio_t *audio)
 	streaming = false;
 }
 
+void radio_m17_seed(uint8_t vfo, const char dest[RADIO_M17_DEST_LEN])
+{
+	uint8_t b[M17_CP_CHAN_LEN];
+	m17_chan_t c;
+
+	b[0] = vfo;	// the stored bytes are a channel block's (m17-codeplug.md 4)
+	memcpy(b + 1, dest, M17_CP_DEST_LEN);
+	m17_chan_decode(b, sizeof b, &c);
+	set.can = c.can;
+	set.hear_any = c.hear_any;
+	memcpy(set.dest, c.dest, sizeof set.dest);
+}
+
 void radio_m17_set_tx_level(uint16_t rms, uint16_t manual_q8)
 {
 	m17_voice_set_tx_level(rms, manual_q8);
@@ -139,8 +152,8 @@ static void engine_cfg(const radio_m17_settings_t *p, m17_engine_cfg_t *c)
 // ── Voice. The hooks run in the provider's task, the only one feeding m17_voice while M17 runs ──
 static void v_start(const m17_call_t *c, void *ctx)
 {
-	(void)c;
 	(void)ctx;
+	m17_voice_rx_caller((uint32_t)(c->src ^ (c->src >> 32)), c->can);
 	STORE(calls, (uint8_t)(calls + 1u));
 }
 
@@ -248,6 +261,7 @@ bool radio_m17_begin(const channel_t *ch, uint16_t number, const char *radio_nam
 		stats.begin_fails++;
 		return false;
 	}
+	m17_voice_clock(board.air->now_us);
 	m17_voice_begin(vm);	// before the engine: its first call may come at once
 	calls = 0;
 	if (!m17_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
@@ -313,11 +327,13 @@ static void count(const m17_engine_view_t *ev)
 
 	stats.air.rx_calls += ev->rx_calls - air_base.rx_calls;
 	stats.air.tx_calls += ev->tx_calls - air_base.tx_calls;
+	stats.air.tx_filler += ev->tx_filler - air_base.tx_filler;
 	stats.air.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.air.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.air.tx_syms += a->tx_syms - air_base.tx_syms;
 	air_base.rx_calls = ev->rx_calls;
 	air_base.tx_calls = ev->tx_calls;
+	air_base.tx_filler = ev->tx_filler;
 	air_base.rx_chunks = a->rx_chunks;
 	air_base.tx_underruns = a->tx_underruns;
 	air_base.tx_syms = a->tx_syms;
@@ -332,6 +348,14 @@ static void count(const m17_engine_view_t *ev)
 	stats.c2_underruns += v.rx_underruns - voice_base.rx_underruns;
 	stats.c2_overflows += v.rx_overflows - voice_base.rx_overflows;
 	stats.tx_encoded += v.tx_encoded - voice_base.tx_encoded;
+	stats.tx_limited += v.tx_limited - voice_base.tx_limited;
+	stats.tx_clipped += v.tx_clipped - voice_base.tx_clipped;
+	stats.tx_mic_peak = v.tx_mic_peak;
+	stats.tx_gain_q16 = v.tx_gain_q16;
+	stats.tx_mic_blocks = v.tx_mic_blocks;
+	stats.tx_mic_span_us = v.tx_mic_span_us;
+	stats.tx_mic_gap_min_us = v.tx_mic_blocks > 1u ? v.tx_mic_gap_min_us : 0;
+	stats.tx_mic_gap_max_us = v.tx_mic_gap_max_us;
 	voice_base = v;
 }
 
