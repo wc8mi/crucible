@@ -70,8 +70,8 @@ screen shows **No GPS, or it is off**. The radio then uses the **Fixed position*
 ## Radios without GPS
 <!-- requires: GPS -->
 
-Without a GPS module, the radio uses the position and the time that you set. APRS, DMR position and satellite passes
-use them.
+Without a GPS module, the radio uses the position that you set. APRS, DMR position and satellite passes use it.
+Satellite passes also use the time: see [Satellites](satellite.md#date-and-time).
 
 ### Set your position
 
@@ -92,28 +92,6 @@ Set **Position source** to **Auto** or **Fixed**. **Auto** uses the GPS when it 
 other times. The radio keeps the fixed position when it is off. On a radio with GPS, **Save GPS position** copies the
 GPS position into the fixed position.
 <!-- spec: docs/spec/position.md -->
-
-### Set the date and time
-<!-- requires: CLOCK -->
-
-1. Open **Settings > Location > Date & time**.
-2. Select **UTC date** and push **OK**.
-3. Type the year, the month and the day. Hold **OK** to save.
-4. Select **UTC time** and push **OK**.
-5. Type the hours, the minutes and the seconds in UTC. Hold **OK** to save.
-
-Use UTC, not your local time. The **Source** row shows where the time came from and how old it is.
-
-A radio with GPS sets its date and time from each GPS fix. A time that you type stays until the next fix. Thus a
-radio with GPS does not have to do these steps after its first fix. A push from the Satellite TLE page also sets
-the time.
-
-**Warning: the radio can lose the date and time when it is off.** {{boards/dm32}} and {{boards/db25d}} have no clock
-that keeps the time. Set the time again after each start. {{boards/dm1701}}, {{boards/md9600}} and
-{{boards/mduv380}} keep the time in a clock through a restart. We do not know yet if this clock keeps the time when the
-power is off. When the satellite list shows **No time: set it**, set the time again.
-<!-- unsure: Clock across power-off (tbd, Dave's radio QA): does it keep time on {{boards/dm1701}}, {{boards/md9600}} and {{boards/mduv380}}? Is it lost on {{boards/dm32}} and {{boards/db25d}}, which have no RTC hook? -->
-<!-- spec: docs/spec/clock.md -->
 
 ## Position screen
 <!-- requires: GPS_SKY -->
