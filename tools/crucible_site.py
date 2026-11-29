@@ -532,7 +532,7 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
 
     def page(doc, title, body):
         return shell(doc, project, assets, built, '../', title, body,
-                     help_more='Search uses a file of this site. ', own=('docs.css',), terms=False)
+                     help_more='Search uses a file of this site. ', own=('docs.css',), terms=False, here='docs/index.html')
     problems = crucible_docs.build(out / 'docs', ctx, page)
     todo = crucible_docs.unsure(crucible_docs.read_pages())
     if todo:
@@ -577,11 +577,23 @@ def catalog_words(page, project, extra=None):
     return page[:i18n.start(2)] + catalog + page[i18n.end(2):]
 
 
-def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True):
+# The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
+NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('docs/index.html', 'Docs'))
+
+
+def nav(root, here=None):
+    """The band's menu; root leads to the site root, here is the NAV page this page belongs to (aria-current)."""
+    links = ''.join(f'<a href="{root}{href}"' + (' aria-current="page"' if href == here else '') + f'>{label}</a>'
+                    for href, label in NAV)
+    return f'<nav class="cx-nav" aria-label="Site">{links}</nav>'
+
+
+def shell(page, project, assets, built, root, title, body, help_more='', styles=(), own=(), terms=True, here=None):
     """A shared site page in Crucible's head, band and foot. root leads from the page to the site root ('' or
     '../../'); body is the new body tag; help_more follows the help line in the foot; styles are the page's own
     stylesheets under static/, loaded before the shared ones; own are stylesheets under crucible/, loaded after
-    crucible.css. terms sends a visitor who has not accepted the terms to them first (not on the documentation)."""
+    crucible.css. terms sends a visitor who has not accepted the terms to them first (not on the documentation). here
+    marks the page's menu item (NAV)."""
     name = html.escape(project['name'])
     head = (f'<head>\n<meta charset="utf-8">\n{CSP}\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<title>{title}</title>\n<meta name="description" content="{html.escape(project["tagline"])}">\n'
@@ -603,6 +615,7 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
     page = page[:m.start()] + body + page[m.end():]
     band = ('<header class="cx-band">\n\t<div class="wrap">\n'
             f'\t\t<a class="cx-brand" href="{root or "./"}">{MARK}<span class="cx-word">{name}</span></a>\n'
+            f'\t\t{nav(root, here)}\n'
             f'\t\t<button class="theme-toggle" type="button" aria-label="Switch light and dark" title="Switch light and dark">{THEME_ICON}</button>\n'
             '\t</div>\n</header>')
     m = one(r'<header class="site-header">.*?</header>', page, 'site header')
@@ -656,7 +669,7 @@ def satellite_page(tle, project, assets, built):
     name = html.escape(project['name'])
     page = shell(page, project, assets, built, '../../', f'{name} · Satellites',
                  '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
-                 "The Load latest TLEs button gets the AMSAT and PE0SAT lists through this site. ")
+                 "The Load latest TLEs button gets the AMSAT and PE0SAT lists through this site. ", here=SAT_PAGE)
     m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'satellite page head')
     page = (page[:m.start()] + m.group(1) + m.group(2) + 'Satellites' + m.group(4) + SAT_LEAD.format(name=name)
@@ -682,7 +695,7 @@ def editor_page(editor, project, assets, built):
     page = shell(page, project, assets, built, '../', f'{name} · Channels',
                  '<body class="page-codeplug" data-root="../" data-home="../" data-gl-more="More">',
                  'Report a Problem saves a file. Attach the file to the issue. ',
-                 styles=('vendor/tom-select/tom-select.default.css',))
+                 styles=('vendor/tom-select/tom-select.default.css',), here=EDITOR_PAGE)
     m = one(r'(<section class="wrap section page-head compact">\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
             page, 'editor page head')
     page = page[:m.start()] + m.group(1) + 'Channels' + m.group(3) + EDITOR_LEAD.format(name=name) + m.group(5) + page[m.end():]
@@ -821,7 +834,7 @@ def news_html(posts, repo, render):
 
 def markdown_renderer():
     from markdown_it import MarkdownIt		# site/requirements.txt
-    md = MarkdownIt('commonmark', {'html': False, 'linkify': False})
+    md = MarkdownIt('commonmark', {'html': False, 'linkify': False}).enable('table')	# CommonMark has no tables
     return md.render
 
 
@@ -853,7 +866,7 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
         small = html.escape(maker + (f' · also {also}' if also else ''))
         items.append(f'\t\t\t<li>{html.escape(model)} <small>{small}</small></li>')
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
-    fill.update(csp=CSP, rf_flash=RF_FLASH, news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
+    fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav(''), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
     page = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], template)
     if not items:
@@ -1054,6 +1067,7 @@ def self_test():
         raise AssertionError('an editor page without tom-select passed')
     assert CSP in sat and 'amsat.org' not in CSP and 'pe0sat' not in CSP and 'location.replace("../../#terms")' in sat and '"Crucible"' in sat
     assert 'href="../../crucible/crucible.css?v=1"' in sat and 'class="cx-brand" href="../../"' in sat
+    assert '<a href="../../tools/satellite/index.html" aria-current="page">' in sat and sat.count('aria-current="page"') == 1
     assert all(len(x.split()) <= 25 for x in re.split(r'(?<=\.) ', SAT_LEAD))
     with tempfile.TemporaryDirectory() as d:
         out = Path(d)
