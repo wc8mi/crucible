@@ -54,7 +54,9 @@ or name, as in the zone's channel list.
 ## 3. Home
 
 With `CONFIG_CALLER_DETAILS`, one heard DMR or P25 call expands its pane with the caller's label and numeric ID.
-Database callsign and name use separate lines where they fit. Compact screens combine them; a 64-pixel display
+A database record uses the call screen's layout (`docs/spec/ui.md`, caller identity) in the room the pane has: the
+callsign, the second word and where the caller is where they fit; compact panes put callsign and second word on one
+row and the rest on the next. A 64-pixel display
 keeps the inactive channel on one row. P25 labels follow the P25 contact lookup preference. Optional input/output
 audio levels appear on the heard pane when their provider enables them. Two simultaneous calls and large-text
 mode keep the layout below.

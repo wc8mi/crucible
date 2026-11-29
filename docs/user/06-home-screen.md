@@ -48,8 +48,9 @@ key. The most common hints:
 
 During a DMR call, Home shows the caller:
 
-- the name, from your contacts or else from the DMR ID database in the codeplug;
-- the DMR ID and the timeslot;
+- the name, from your contacts or else from the DMR ID database in the codeplug. A database record shows whole where
+  the screen has room: the callsign, the first name, then the rest (often where the caller is) on up to two rows;
+- the DMR ID and the timeslot, on one row;
 - the talker alias as it arrives, unless **Settings > Talk & listen > Show talker alias** is off;
 - the talkgroup, or "Private to you";
 - the signal strength (in DMR, the peak of the last 120 ms, so the empty timeslot doesn't show as a drop).

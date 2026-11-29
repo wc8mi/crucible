@@ -46,6 +46,7 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "home_dmr", "" },
 	{ "caller_database_dmr", "callerdb:on rx:9991234,91,g" },
+	{ "caller_database_lastheard", "callerdb:on call:9991234,91,g wait:11000" },
 	{ "caller_database_dual", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g" },
 #if CONFIG_P25_ID_LOOKUP
 	{ "caller_database_dual_p25", "p25 dlvfo:438800000 dlmode:p25 p25names:on callerdb:on quick 7 tune:a p25rx:9991234,7" },

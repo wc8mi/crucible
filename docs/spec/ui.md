@@ -135,7 +135,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 
 | Screen | Name | Reached by |
 |---|---|---|
-| Home | `home` | start, long BACK from anywhere. With `CONFIG_CALLER_DETAILS`, a played P25, YSF or M17 call takes Home below the status strip, one screen for the three (`draw_air_call`): the caller large (P25 by ID with its database label, YSF and M17 by callsign, "?" until it is heard), then a details line ("NAC 293 ENC"; "DG-ID 12 DN"; "CAN 5 > @ALL"), M17's META text, the RX AGC line and the signal meter. The title is the call's destination (talkgroup, DG-ID, M17 destination). It comes before the RX audio levels screen, whose line it carries. Large text and dual watch keep their own layouts; a YSF room data transmission and a call not played keep Home's call line. |
+| Home | `home` | start, long BACK from anywhere. With `CONFIG_CALLER_DETAILS`, a played P25, YSF or M17 call takes Home below the status strip, one screen for the three (`draw_air_call`): the caller large (P25 by ID with its database label, YSF and M17 by callsign, "?" until it is heard), then a details line ("DG-ID 12 DN"; "CAN 5 > @ALL"; P25's NAC goes on its ID line, "ID 9991234  NAC 293 ENC", 8 caller identity), M17's META text, the RX AGC line and the signal meter. The title is the call's destination (talkgroup, DG-ID, M17 destination). It comes before the RX audio levels screen, whose line it carries. Large text and dual watch keep their own layouts; a YSF room data transmission and a call not played keep Home's call line. |
 | Quick settings | `quick` | QUICK (`*`), or long SELECT on a radio without a QUICK key |
 | Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings (0 Last caller on a radio without CONTEXT) |
 | Find | `find` | a digit on Home |
@@ -852,3 +852,20 @@ before power when space is tight; the talk target shortens before the receive fr
 retain two-row panes and show selected power in the idle hint footer. Arbitrary contact names and aliases remain
 opaque. Structured database identities prefer callsign and first name on a compact row; taller layouts may show
 additional names on their own row, with numeric IDs retained.
+
+#### Caller identity (`CONFIG_CALLER_DETAILS`)
+
+The DMR call screen, the P25 call screen and dual watch's heard pane draw the caller with one routine
+(`draw_caller_identity`). A record from the DMR ID database ("callsign name [city state ...]", up to 48 characters,
+cached by the UI) shows by the room below the status strip, keeping the lines under it:
+
+| Room | Layout |
+|---|---|
+| A large row, a medium row and a small row | The callsign large (medium when it is too wide), the second word medium, then the rest word-wrapped on up to two small rows; the last row is cut at the end of a word with an ellipsis |
+| Less | "callsign second" on one small row, the rest on the next where it fits, both cut at the end |
+
+Then one small row: "ID 9991234" with the slot ("TS1 late ENC", DMR) or the NAC ("NAC 293 ENC", P25) after it, which
+frees a row for the caller. A contact name is free text: one row, large where it fits. Until the cache holds the
+record, the radio's 16-character name is shown cut to its last whole word. Home's last heard line shows the cached
+record too, cut at its end. Without the switch, the call screen keeps the contact name large and the slot on its own
+row.
