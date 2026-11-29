@@ -1,16 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """rfoundry command line (tools/rfoundry/README.md)."""
 import argparse
-import json
 import os
 import random
-import re
 import sys
-import threading
 import time
-import urllib.request
-import uuid
 
 from . import __version__, boards, bootkey, codecsave, debuglink, manifest as mf, plan as planmod, state, stockfw
 from . import dfu as dfumod
@@ -64,48 +60,14 @@ class UsageError(Exception):
     pass
 
 
-# minimal non-invasive reporting for helping the RadioFoundry project track programming failures; opt out with
-# --no-reporting or env REPORTING=0
-FLASH_LOG_URL = "https://api.radiofoundry.org/v1/flashes"
-
-
-def _send_in_background(method, url, body):
-    """Send in the background; never delays or fails a flash."""
-    def go():
-        try:
-            req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"},
-                                         method=method)
-            urllib.request.urlopen(req, timeout=5, context=relmod._ssl_context()).close()
-        except Exception:
-            pass
-    t = threading.Thread(target=go, daemon=True)
-    t.start()
-    return t
-
-
+# Crucible sends nothing to RadioFoundry's services (CRUCIBLE.md rule 6): upstream's flash log is removed. The two
+# hooks stay so the flash paths keep upstream's shape; --no-reporting is still accepted and does nothing
 def flash_started(args, board, man):
-    if args.no_reporting or os.environ.get("REPORTING") == "0":
-        return None
-    fid = str(uuid.uuid4())
-    sent = _send_in_background("POST", FLASH_LOG_URL, {
-        "id": fid, "tool": "rfoundry", "tool_version": __version__, "task": "install",
-        "source": "release" if args.release else "own", "radio": board.id,
-        "firmware": str(man.get("version", "")), "variant": str(man.get("variant", "")),
-        "features": str(man.get("features", ""))})
-    return fid, sent
+    return None
 
 
 def flash_finished(started, error=None):
-    if not started:
-        return
-    fid, sent = started
-    sent.join(5)	# the start must arrive first
-    body = {"result": "success"}
-    if error is not None:
-        # file paths can hold user names
-        msg = re.sub(r"(?:[A-Za-z]:)?[\\/][^\s'\"]+", "<path>", str(error))
-        body = {"result": "fail", "reason": ("%s: %s" % (type(error).__name__, msg))[:300]}
-    _send_in_background("PATCH", "%s/%s" % (FLASH_LOG_URL, fid), body).join(5)
+    return
 
 
 def say(msg=""):
@@ -1410,7 +1372,7 @@ def build_parser():
                    help="a radio whose hardware revision follows its original firmware (board.toml "
                         "[flash.original_version]): don't read that firmware's version before the bootloader")
     f.add_argument("--no-reporting", action="store_true",
-                   help="don't send the RadioFoundry project the radio model, build and result of this flash")
+                   help="accepted for compatibility; this build never reports a flash")
     f.add_argument("--simulate", choices=("stock", "rfoundry-codec", "rfoundry-nocodec", "blank"),
                    help="run against a fake radio (testing: no USB); --stock synthetic gives a synthetic stock file")
     common(f)
