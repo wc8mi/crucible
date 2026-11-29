@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug editor's decoder and encoder (static/js/codeplug/), checked against the radio's own codeplug code on
 // the host: tests/host/cpsSim stores a codeplug and lists what the radio reads (--detail), both ways. Fixtures from
 // site/tests/fixtures.py; run with site/tests/run.sh.
@@ -17,45 +18,11 @@ import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putN
 import * as iddb from "../static/js/codeplug/iddb.js";
 import { blankChannel, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
 import { targets } from "../static/js/flasher/restore.js";
+import { detail } from "./cpdump.mjs";	// what cpsSim --detail prints for a model
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const fx = JSON.parse(readFileSync(join(DIR, "codeplug.json"), "utf8"));
 const simImage = () => CodeplugImage.from(new Uint8Array(readFileSync(join(DIR, "codeplug_sim.bin"))).slice(0, CODEPLUG_SPAN));
-
-// What cpsSim --detail prints for a model, as the radio would read it (core/codeplug/codeplug.c)
-const POWER_LEVELS = 9;	// cpsSim's board
-function detail(m, ids = [], db = []) {
-	const out = [];
-	const g = m.general;
-	out.push(`general name "${g.radioName}" id ${g.dmrId} boot "${g.bootLine1}" "${g.bootLine2}"`);
-	const tone = (t) => (t ? (t.startsWith("D") ? t : t) : "-");
-	const used = new Set(m.channels.map((c) => c.number));
-	for (const c of [...m.channels].sort((a, b) => a.number - b.number)) {
-		const power = c.power === 0 ? 255 : Math.min(c.power - 1, POWER_LEVELS - 1);
-		const alias = (c.aliasTs1 & 2 ? 1 : 0) | (c.aliasTs2 & 2 ? 2 : 0) | (c.aliasTs1 & 1 ? 4 : 0) | (c.aliasTs2 & 1 ? 8 : 0);
-		const b = (x) => (x ? 1 : 0);
-		out.push(`channel ${c.number} "${c.name}" rx ${c.rxHz} tx ${c.txHz} mode ${b(c.mode === "dmr")} bw ${b(c.bw === 25)}` +
-			` power ${power} tot ${c.tot} rxtone ${tone(c.rxTone)} txtone ${tone(c.txTone)} cc ${c.colorCode} ts ${c.timeslot}` +
-			` contact ${refNumber(c.contact)} list ${refNumber(c.rxList)} id ${c.dmrId} dmo ${b(c.dmo)} rxonly ${b(c.rxOnly)}` +
-			` skip ${b(c.zoneSkip)} vox ${b(c.vox)} nobeep ${b(c.noBeep)} noeco ${b(c.noEco)} roam ${b(c.roam)}` +
-			` burst ${b(c.toneBurst)} alias ${alias}`);
-	}
-	m.zones.forEach((z, i) => {
-		const chs = z.channels.map(refNumber).filter((n) => used.has(n));
-		out.push(`zone ${i} "${z.name}":` + chs.map((n) => " " + n).join(""));
-	});
-	const types = { group: 0, private: 1, all: 2 };
-	for (const c of [...m.contacts].sort((a, b) => a.number - b.number)) {
-		out.push(`contact ${c.number} "${c.name}" id ${c.type === "all" ? 0xFFFFFF : c.id} type ${types[c.type]} ts ${c.timeslot}`);
-	}
-	for (const l of [...m.rxLists].sort((a, b) => a.number - b.number)) {
-		out.push(`list ${l.number} "${l.name}":` + l.contacts.map((c) => " " + refNumber(c)).join(""));
-	}
-	out.push(`iddb count ${db.length}`);
-	const byId = new Map(db.map((r) => [r.id, r.text]));
-	for (const id of ids) out.push(byId.has(id) ? `iddb ${id} "${byId.get(id)}"` : `iddb ${id} -`);
-	return out.join("\n") + "\n";
-}
 
 // cpsSim on a flash image a simulated radio left (simRadio's close)
 function simDetailFlash(flash, ids = []) {

@@ -63,7 +63,10 @@ tuned channel or frequency is the core view's as usual.
   channel as a channel change would (P25, NXDN: the engine starts there). Left out: parked channels, P25 trunked
   channels, and NXDN channels at a rate the board can't receive ([p25.md](p25.md) 7.1, [nxdn.md](nxdn.md) 6.4).
 - **VFO scan** steps the VFO frequency by its step from `lo` to `hi` and wraps. Without a range it sweeps the board
-  band the VFO frequency is in. Both ends must be in one band, at least one step apart.
+  band the VFO frequency is in. Both ends must be in one band, at least one step apart. A VFO in a digital mode
+  skips the listen bands inside the range (the AM air band and broadcast FM, [airband-and-broadcast.md](airband-and-broadcast.md)):
+  tuning there would turn the VFO to FM for good. With no other frequency left, the scan ends where it started. An FM
+  VFO scan stops there as usual.
 - **Dual watch** alternates between two channels, skip flags ignored (2.1). `radio_req_scan_dual(pos)` (the debug
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
@@ -100,6 +103,11 @@ channels are not stops (above), so they are never checked.
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
+
+The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
+work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while
+scanning, makes the next poll a whole period after it finished. Back-to-back polls would leave the UI and the idle
+task (the watchdog) no time.
 
 Stopping: STOP stays where the scan is. CANCEL goes back to the starting channel or frequency. PTT on a held signal
 stops there and talks back on it; PTT while still searching goes back to the start channel and transmits there. A

@@ -7,6 +7,7 @@
 // so the host link's MMDVM replies stay fast (docs/testing/mmdvm-audit.md A-15).
 #include <string.h>
 #include "radio/radio.h"
+#include "radio/radio_deadline.h"
 #include "radio/radio_sm.h"
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
@@ -381,13 +382,13 @@ static void radio_task(void *arg)
 			parrot_request_state = P25_PARROT_OFF;
 		}
 #endif
+		// Each deadline is set from the clock after its work, not before: a tick or poll that outlasts its period
+		// (a scan's retune) must not make the next one due at once, or the lower priority tasks never run
 		TickType_t now = xTaskGetTickCount();
 		if (woken || (int32_t)(now - next_tick) >= 0) {
 			radio_sm_tick(&sm, hal_millis());
-			next_tick += tick_period;
-			if (woken || (int32_t)(now - next_tick) >= 0) {
-				next_tick = now + tick_period;	// a wake's tick counts as the next one
-			}
+			now = xTaskGetTickCount();
+			next_tick = radio_deadline_next(woken ? now : next_tick, tick_period, now);	// a wake's tick counts as the next one
 		}
 		#if CONFIG_CLOCK
 		clock_tick(hal_millis());
@@ -400,10 +401,7 @@ static void radio_task(void *arg)
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
 #endif
-			next_poll += period;
-			if ((int32_t)(now - next_poll) >= 0) {	// fell behind: don't try to catch up
-				next_poll = now + period;
-			}
+			next_poll = radio_deadline_next(next_poll, period, xTaskGetTickCount());
 		}
 		publish();
 	}

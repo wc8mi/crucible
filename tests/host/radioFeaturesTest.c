@@ -12,6 +12,7 @@
 #include "board.h"
 #undef board
 #include "radio/radio_sm.h"
+#include "radio/radio_deadline.h"
 #include "radio/scan.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
@@ -546,6 +547,33 @@ static void set_tot(radio_settings_t *s);
 // ---- the scan engine on its own ----
 
 static bool all_usable(uint16_t pos, void *ctx) { (void)ctx; return pos != 3; }
+
+// The radio task's deadlines (radio_deadline.h): on time, the polls keep their cadence; a run of polls that each
+// outlast the period (a scan's slow retunes) still leaves a whole period idle after each one for the lower priority
+// tasks, instead of polling back to back; tick counts wrap
+static void test_radio_deadlines(void)
+{
+	const uint32_t P = RADIO_POLL_MS;
+	CHECK(radio_deadline_next(100, P, 104) == 100 + P);	// on time: the cadence holds
+	CHECK(radio_deadline_next(100, P, 100 + P) == 100 + 2 * P);	// finished just as the next was due
+	// the task loop with every poll taking 35 ms: time other tasks get between polls
+	uint32_t t = 1000, due = t, idle_min = UINT32_MAX;
+	for (int i = 0; i < 100; i++) {
+		if ((int32_t)(t - due) < 0) {
+			uint32_t idle = due - t;	// the task waits: the others run
+			if (idle < idle_min) {
+				idle_min = idle;
+			}
+			t = due;
+		}
+		t += 35;	// the poll
+		due = radio_deadline_next(due, P, t);
+	}
+	CHECK(idle_min == P);
+	// across the wrap
+	CHECK(radio_deadline_next(UINT32_MAX - 19, P, UINT32_MAX - 3) == (uint32_t)(UINT32_MAX - 19 + P));
+	CHECK(radio_deadline_next(UINT32_MAX - 19, P, 9) == 9 + P);
+}
 
 static void test_scan_engine(void)
 {
@@ -5114,6 +5142,7 @@ static void test_host_audio(void)
 
 int main(void)
 {
+	test_radio_deadlines();
 	test_scan_engine();
 	test_battery_module();
 	test_beep_module();
