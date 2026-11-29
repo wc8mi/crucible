@@ -547,6 +547,44 @@ static void set_tot(radio_settings_t *s);
 
 static bool all_usable(uint16_t pos, void *ctx) { (void)ctx; return pos != 3; }
 
+// Each call is a channel read from the codeplug on the radio: count them, and the positions read
+static unsigned usable_reads, usable_origin_reads;
+static bool counted_usable(uint16_t pos, void *ctx)
+{
+	usable_reads++;
+	if (pos == *(const uint16_t *)ctx)
+		usable_origin_reads++;
+	return pos != 3;
+}
+
+// Without priority, a step reads only the channels it passes, not the start channel too
+static void test_scan_step_reads(void)
+{
+	scan_t s;
+	memset(&s, 0, sizeof(s));
+	scan_cfg_t cfg = { .dwell_ms = 150, .probe_ms = 300, .hold_ms = 5000, .delay_ms = 2000,
+			   .resume = SCAN_RESUME_CARRIER };
+	s.origin_pos = 1;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	uint16_t origin = 1;
+	usable_reads = usable_origin_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 2);
+	CHECK(usable_reads == 1 && usable_origin_reads == 0);
+	usable_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 4);	// 3 is unusable: two reads
+	CHECK(usable_reads == 2 && usable_origin_reads == 0);
+	// the sweep still reaches the start channel in its turn
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 5);
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 0);
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 1 && usable_origin_reads == 1);
+	// with priority on, the start channel is checked for its revisit
+	cfg.priority = true;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	usable_reads = usable_origin_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 2);
+	CHECK(usable_origin_reads == 1);
+}
+
 static void test_scan_engine(void)
 {
 	scan_t s;
@@ -5091,6 +5129,7 @@ static void test_host_audio(void)
 int main(void)
 {
 	test_scan_engine();
+	test_scan_step_reads();
 	test_battery_module();
 	test_beep_module();
 	test_beep_sweep();

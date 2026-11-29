@@ -213,8 +213,9 @@ int scan_next_pos(scan_t *s, uint16_t count, scan_usable_fn usable, void *ctx)
 	if (count == 0) {
 		return -1;
 	}
-	bool origin_ok = s->origin_pos < count && pos_ok(s, s->origin_pos, usable, ctx);
-	if (s->cfg.priority && origin_ok && s->since_priority >= SCAN_PRIORITY_EVERY) {
+	// Only priority revisits the start channel, so only then is it read here (a codeplug read on every step)
+	bool origin_ok = s->cfg.priority && s->origin_pos < count && pos_ok(s, s->origin_pos, usable, ctx);
+	if (origin_ok && s->since_priority >= SCAN_PRIORITY_EVERY) {
 		s->since_priority = 0;
 		return s->origin_pos;
 	}
