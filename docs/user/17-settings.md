@@ -109,6 +109,8 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Key | 8-bit 1 to 255, 16-bit 0 to 65535 | | The key value, typed with the number keys. Dimmed until a type is chosen | Works |
 | Privacy | On, Off | Off | Scrambles your DMR calls with the key. Refuses On without a key type. Off once after a firmware update; the key stays | Host tested |
 
+<img src="../ux/screens/160x120i5/privacy.png" width="200" alt="Settings, Privacy">
+
 ### Location (key 5)
 
 | Setting | Values | Default | What it does | Status |
@@ -268,6 +270,8 @@ The radio keeps these when switched off; a change applies at once.
 |---|---|---|---|
 | NAC | 000 to FFF | 293 | The NAC sent and heard (F7E hears every NAC). **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. Also quick settings tile 3 in P25 |
 | Talkgroup | 1 to 65534, All | 1 | The group **PTT** calls. **Up** past 65534 is All. Talk to a group (hold **OK**) sets it too |
+
+<img src="../ux/screens/160x120i5/settings_p25.png" width="200" alt="Settings, P25"> <img src="../ux/screens/160x120i5/settings_p25_nac.png" width="200" alt="Editing the NAC">
 
 #### Setting a TX level
 

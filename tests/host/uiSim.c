@@ -253,6 +253,14 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
 	{ "dmr_id_entry", "ok 7 0 ok 3 1 0 9" },
 #endif
+#if CONFIG_P25
+	// Settings > Talk & listen > P25 (ADR 009 4): the radio default's page, and the NAC edited by its cursor digit
+	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up ok" },
+	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up ok ok up" },
+#endif
+#if CONFIG_DMR_PRIVACY
+	{ "privacy", "ok 7 4" },	// the Privacy row, Off by default (ADR 009 6)
+#endif
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },
 };
