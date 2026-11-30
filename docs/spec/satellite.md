@@ -178,6 +178,18 @@ the radio's own level.
 - Debug link view key `satellite.squelch`: the level in force (0 open to 9), or `none` when the radio's own squelch
   applies.
 
+### Screen during a pass
+
+While a tracked satellite is up (tracking status `VISIBLE`, AOS to LOS) on the tracked channel, the backlight stays at
+full brightness, whatever the squelch does. The radio core sets `radio_view_t.sat_pass` in that window, the same one
+the pass squelch uses, and `radio_view_wakes()` returns true while it is set, so the UI keeps the light up through its
+usual wake path on any screen. Before AOS, after LOS and once the session ends (stop, another channel or VFO), the
+Display settings' dim and off time-outs run again from the last wake.
+
+There is no setting. The window is bounded (a pass lasts minutes, and only while the user tracks a satellite), the
+backlight costs little against the receiver and the speaker that run through it, and a dark screen mid-pass loses the
+sky plot and the LOS countdown, which are what tracking is for.
+
 ## 5. User-facing behavior
 
 Tools > Satellite first predicts passes for every locally installed TLE using one current GPS position and UTC

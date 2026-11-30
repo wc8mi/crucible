@@ -139,6 +139,9 @@ pass ends; the next pass starts on the setting again. Below the horizon and when
 squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
 any FM channel ([Monitor](08-fm.md#monitor)); **\***, **6** again closes it.
 
+The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the
+countdown stay readable. Before AOS and after LOS, the Display settings' dim and off times apply as usual.
+
 ## Stop tracking
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
