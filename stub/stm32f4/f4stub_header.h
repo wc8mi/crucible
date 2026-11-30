@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The STM32F4 stub's image header (docs/spec/stub-stm32f4.md 3.1): 16 bytes at a fixed offset in the image, right
 // after the entry code. The one definition of its layout and numbers, shared by the stub (f4stub_main.c), RadioFoundry
 // (platform/stm32f4/stub_entry.c) and the host tests. f4stub.py and the web flasher read the same layout, and
@@ -17,8 +18,9 @@
 
 // The stub's version, in the header and in HELLO. 2: the external SPI flash (memory 1, XERASE, XPROGRAM). 3: the
 // image header, and the stub feeds the IWDG. 4: CONFIG, the board record and HELLO's echo (the shared engine). 5: the
-// SPI flash's security registers (SREAD, SWRITE)
-#define F4STUB_VERSION			5u
+// SPI flash's security registers (SREAD, SWRITE). 6: a reply packet waits 10 s for the host, not 1 s, and a reply the
+// host stopped taking drops the replies after it until the host sends again (f4stub_tx.h)
+#define F4STUB_VERSION			6u
 #define F4STUB_VERSION_FEEDS_IWDG	3u	// the first version that feeds the IWDG
 
 #define F4STUB_FLAG_FEEDS_IWDG		0x00000001u	// feeds the IWDG in every loop that can take time

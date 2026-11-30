@@ -18,8 +18,8 @@ the radio's board record (section 5.2), and only then can the stub write. It doe
 | Switch | `CONFIG_STUB_ENTRY`, on by default on every radio, with or without the debug link ([stub-entry.md](stub-entry.md)) |
 
 Status (2026-10-25): built, host tested and run on an HR_C6000 board (section 11, with protocol 2). Protocol 4 (the board
-record) and protocol 5 (the SPI flash's security registers, section 6.2) are host tested only (`tested = false` in each
-board's `[flash.stub]`).
+record), protocol 5 (the SPI flash's security registers, section 6.2) and protocol 6 (the 10 s IN wait, section 4) are
+host tested only (`tested = false` in each board's `[flash.stub]`).
 
 | Contents | |
 |---|---|
@@ -135,6 +135,13 @@ candidates are never guessed between: it stops and says so.
 The stub handles a bus reset at any time, so a host that resets the port gets a fresh enumeration. FIFO RAM in cold
 start: RX 128 words, EP0 TX 16, EP1 TX 64, EP2 TX 16. A transfer that ends on a full 64-byte packet gets a
 zero-length packet after it. HELLO's flags byte says which start happened.
+
+A reply leaves packet by packet (`f4stub_tx.h`, shared with the host simulator):
+
+| Rule | Value | Why |
+|---|---|---|
+| Wait for the host to take a packet | 10 s (`F4STUB_IN_WAIT_MS`); 1 s before version 6 | Chrome on macOS stops taking a reply for more than 1 s after 2-3 KB of a 4 KB record (2026-11-30). pyserial on the same Mac and port reads at full speed, so the pause is the browser's. Every wait feeds the IWDG (at least 22 s) |
+| A packet not taken in time | the rest of that reply and every later reply are dropped at once, until the host sends again | a gone host costs one wait, not one per packet of every record still to come in a READ |
 
 None of this is a board fact. OTG_FS on PA11 / PA12 is the STM32F405's only full speed port, and RadioFoundry has set its
 pins up before the jump. Every STM32F4 radio runs it with VBUS sensing off and gives RadioFoundry's serial number from the UID, so the stub carries no USB settings per radio.
@@ -262,10 +269,17 @@ The HR_C7000 stub made the same choice.
 updates and backs up a radio running RadioFoundry with stub entry through it ([website.md](../dev/website.md)). It sends the
 records `config_record()` makes, carried in the site's `data/flash-boards.json`, and builds none itself.
 
-Both hosts read a reply's body for as long as its bytes keep coming: they give up after 1.5 s with no byte, or 30 s in
-all (`FRAME` in stub.js, `FRAME_IDLE` and `FRAME_MAX` in stubtool.py). Some hosts carry the stub's replies at 2-3 KB/s;
-a fixed deadline of 0.5 s plus 0.2 ms a byte made every 4 KB read come up short there. A body slower than a tenth of the
-usual rate is noted once in the log (`slow link:`).
+Both hosts read a reply's body for as long as its bytes keep coming: they give up after 12 s with no byte, or 30 s in
+all (`FRAME` in stub.js, `FRAME_IDLE` and `FRAME_MAX` in stubtool.py). 12 s is longer than the stub's 10 s wait for a
+packet (section 4), so a host that paused gets the rest of the reply instead of asking again while the stub still sends
+it. A fixed deadline of 0.5 s plus 0.2 ms a byte made every 4 KB read come up short in Chrome on macOS. The log, measured
+to the last byte that came:
+
+| Line | When |
+|---|---|
+| `stalled after N of M bytes (no byte for T ms)` | a body given up |
+| `the link paused T ms after N of M bytes, then went on` | a body that completed after a pause of at least 0.5 s; once a session |
+| `slow link: …` | a body without such a pause, slower than a tenth of the usual rate; once a session |
 
 ## 6. Safety rules
 

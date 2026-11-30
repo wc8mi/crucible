@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The STM32F4 flash stub's entry and main loop (docs/spec/stub-stm32f4.md). RadioFoundry copies the image to 0x20000000 and
 // jumps to f4stub_entry with interrupts masked, every NVIC source off, the DMA controllers reset and r0 = the handoff
 // flags (platform/stm32f4/stub_entry.c). The clocks, the GPIO levels and the USB core are as RadioFoundry left them. The stub
@@ -177,7 +178,7 @@ void stub_delay_ms(uint32_t ms)
 static void port_write(void *ctx, const uint8_t *buf, uint32_t n)
 {
 	(void)ctx;
-	(void)usb_write(buf, n);
+	(void)usb_write(buf, n);	// a reply the host doesn't take drops the ones after it too (f4stub_tx.h)
 }
 
 static void port_read(void *ctx, uint32_t addr, void *dst, uint32_t n)

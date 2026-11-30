@@ -1361,7 +1361,8 @@ run-debuglinkDmrData: debuglinkDmrDataTest
 # The flash stubs' shared protocol engine (stub/common/stubeng.c) with the STM32F4 target's board record check
 # (stub/stm32f4/f4stub_board.c, docs/spec/stub-stm32f4.md)
 F4STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/stm32f4/f4stub_board.c
-F4STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32f4/f4stub.h $(ROOT)/stub/stm32f4/f4stub_header.h
+F4STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32f4/f4stub.h $(ROOT)/stub/stm32f4/f4stub_header.h \
+	      $(ROOT)/stub/stm32f4/f4stub_tx.h
 F4STUB_INC := -I$(ROOT)/stub/common -I$(ROOT)/stub/stm32f4
 TESTS   += f4stubTest
 f4stubTest: f4stubTest.c $(F4STUB_SRC) $(F4STUB_H)
