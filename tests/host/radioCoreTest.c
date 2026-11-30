@@ -5224,6 +5224,31 @@ static void test_ui_glue(void)
 	storage_job_poll();
 	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && strstr(tr_en(last_ev.why), "not saved") != NULL);
 	CHECK(sm.view.temporary);
+	// The storage area still holding another firmware's data refuses every write: the toast says why
+	{
+		static const hal_flash_map_t fmap = {
+			.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+			.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+			.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+			.native_addr = 0x30000u, .native_size = 0x4000u,
+		};
+		sim_flash_create(0x40000u, &fmap);
+		for (uint32_t k = 0; k < 3000u; k++)
+			sim_flash_data[fmap.settings_addr + 0x2000u + k] = (uint8_t)(k * 7u + 1u);
+		storage_init();
+		CHECK(storage_region() == STORAGE_REGION_FOREIGN);
+		n_ev = 0;
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED &&
+		      strcmp(tr_en(last_ev.why), "Storage not set up: use the Codeplug Editor") == 0);
+		sim_flash.map = NULL;
+		storage_init();		// back to no flash: the generic message again
+		n_ev = 0;
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(n_ev == 1 && strcmp(tr_en(last_ev.why), "Couldn't write the codeplug: not saved") == 0);
+	}
 	cp_write_fails = false;
 	req(RREQ_CLEAR_TEMP, 0);
 	// The permanent talk target: at once for now, then the channel's contact once the job ran

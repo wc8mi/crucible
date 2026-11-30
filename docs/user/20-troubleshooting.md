@@ -46,6 +46,7 @@ also from the installer's [manual install kit](02-installing.md#install-from-the
 | No audio on FM | The squelch is closed or the channel needs a tone. Hold **Monitor** to open the squelch. Check the tone with **\***, **3** |
 | A key does nothing and the screen says "Keys locked" | Hold **\*** to unlock. Check **Settings > Key lock > Auto lock** |
 | "Not used here" | That key has no function on this screen |
+| "Storage not set up: use the Codeplug Editor" on every channel or zone edit | The radio's settings area still holds the previous firmware's data. See [Settings are not kept](#settings-are-not-kept) |
 | "...: not in this build" | The feature is switched off in this build, or isn't built yet |
 | The radio is stuck on the hotspot screen | A host has the serial port open. Press **OK**, or stop the host program. Turn **Settings > Connections > Hotspot allowed** off to prevent it |
 | Zone or channel changed by itself | A scan is running (SCAN in the status line). Press **Back** on Home |
@@ -54,11 +55,18 @@ also from the installer's [manual install kit](02-installing.md#install-from-the
 
 ## Settings are not kept
 
-If settings go back to their defaults after a restart, and qdmr writes fail, the radio has found another firmware's
-data in the flash area where RadioFoundry keeps its settings. RadioFoundry doesn't erase it, so you don't lose data by accident. The
-radio runs on the defaults in memory.
+If settings go back to their defaults after a restart, edits on the radio show "Storage not set up: use the Codeplug
+Editor", and qdmr writes fail, the radio has found another firmware's data in the flash area where RadioFoundry keeps
+its settings. RadioFoundry doesn't erase it, so you don't lose data by accident. The radio runs on the defaults in
+memory.
 
-To give the area to RadioFoundry (developers, over the debug link):
+To give the area to RadioFoundry, use one of these. Each one erases the old data, so back up the whole radio first if
+you want to keep it:
+
+- Update the radio with the web flasher. After the update it explains, offers a full backup first, and prepares the
+  area when you agree. **Erase Without Backup** skips the backup; **Not Now** leaves the area as it is.
+- In the Codeplug Editor, choose **Write to Radio**. It offers to prepare the area before it writes.
+- Over the debug link (developers):
 
 ```
 tools/rfoundry_debug.py storage info     # shows region=foreign
