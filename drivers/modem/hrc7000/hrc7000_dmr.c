@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR slot engine (hrc7000_dmr.h; docs/spec/modem-hrc7000.md 3, 5, 6)
 #include <string.h>
 #include "hrc7000_dmr.h"
@@ -65,7 +66,9 @@
 #define RX_IDLE_TICKS		20u	// slot timing but nothing taken for 600 ms: the timing is stale
 #define POST_TX_HOLD_TICKS	5u	// after a direct transmission: an answer is awaited on our slot timing for 150 ms
 #define SLOT_US			30000u
-#define TC_LOCK			4u	// a repeater's slot numbering: this many BS bursts in a row with TC alternating
+#define TC_LOCK			4u	// a repeater's slot numbering: this many BS bursts in a row, their TCs fitting their slots
+#define TC_LOCK_FLIPS		2u	// ... of which this many a slot apart (or three) with the TC changed
+#define TC_GAP_MAX		3u	// ... with at most two missed bursts between two of them
 #define TC_LOCK_WAIT_TICKS	33u	// an aligned start through a repeater waits this long for the lock (1 s)
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
@@ -538,8 +541,14 @@ static bool tx_ticking(const hrc7000_dmr_t *e)
 	return e->tx_state != TXS_IDLE && e->tx_state != TXS_LOCK;
 }
 
-// A repeater's slot numbering (modem-hrc7000.md 5.3): the CACH TC of BS-sourced bursts, locked once it alternated
-// TC_LOCK times in a row; the estimate then runs on with the slot ticks. The first bursts after the receiver syncs
+// The run of BS bursts is long enough, and has enough TC changes, to trust the TC (track_tc)
+static bool tc_run_locks(const hrc7000_dmr_t *e)
+{
+	return e->tc_agree >= TC_LOCK && e->tc_flips >= TC_LOCK_FLIPS;
+}
+
+// A repeater's slot numbering (modem-hrc7000.md 5.3): the CACH TC of BS-sourced bursts, locked once TC_LOCK in a row
+// fit their slots (tc_run_locks); the estimate then runs on with the slot ticks. The first bursts after the receiver syncs
 // to a repeater can carry a wrong TC (LAYER2_STATUS b31 still set): a TX slot picked from one of them was the wrong
 // one about half the time (issue 72, on the SDR bench, 2026-10-18)
 static void track_tc(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s)
@@ -556,12 +565,18 @@ static void track_tc(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s)
 	bool early = us < SLOT_US / 2u;
 	uint32_t slot = e->tick - (early ? 1u : 0u);
 	e->st.rx_deframe_ms = (uint8_t)(us / 1000u > 255u ? 255u : us / 1000u);
-	bool next = e->tc_agree > 0 && s->tc != e->tc_prev && slot - e->tc_tick == 1u;
+	// A missed burst on a weak repeater no longer restarts the count: a gap of up to TC_GAP_MAX slots counts when the
+	// TC changed by the gap's parity. A lock also needs TC_LOCK_FLIPS odd gaps with the TC changed, so a constant TC
+	// every other slot (a direct mode sender with BS sync, issue 928) or a TC stuck after sync (issue 72) never locks.
+	// The HR_C6000's CACH_RUN reasons the same way
+	uint32_t gap = slot - e->tc_tick;
+	bool next = e->tc_agree > 0 && gap >= 1u && gap <= TC_GAP_MAX && (uint32_t)(s->tc ^ e->tc_prev) == (gap & 1u);
 	e->tc_agree = next ? (uint8_t)(e->tc_agree < 255u ? e->tc_agree + 1u : 255u) : 1u;
+	e->tc_flips = next ? (uint8_t)(e->tc_flips + ((gap & 1u) != 0u && e->tc_flips < 255u ? 1u : 0u)) : 0u;
 	e->tc_prev = s->tc;
 	e->tc_tick = slot;
 	e->tc_est = early ? (uint8_t)(s->tc ^ 1u) : s->tc;	// the slot started at the last interrupt
-	if (e->tc_agree >= TC_LOCK) {
+	if (tc_run_locks(e)) {
 		e->cach_seen = true;
 	}
 	// The same CACH's AT bit, for the slot its TC names (DMR_TICK_AT_*): a BS signal's inbound busy state
@@ -572,7 +587,7 @@ static void track_tc(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s)
 // The lock holds while the repeater is heard: a burst in the last 390 ms
 static bool tc_locked(const hrc7000_dmr_t *e)
 {
-	return e->tc_agree >= TC_LOCK && e->tick - e->tc_tick <= RX_LOST_TICKS;
+	return tc_run_locks(e) && e->tick - e->tc_tick <= RX_LOST_TICKS;
 }
 
 // Aligned start (2.5): LAYER2_CONTROL stays passive and the TX slot is built from the receive slot. Writing
