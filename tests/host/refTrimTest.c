@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The reference trim setting (core/radio/ref_trim.c, docs/spec/radio-features.md 6.1): ppb clamped to +-10000 and
-// rounded to 100 ppb (0.1 ppm) steps, then handed to the board's hal_radio_t.ref_trim; without the hook only stored
+// rounded to 100 ppb (0.1 ppm) steps, then handed to the board's hal_radio_t.ref_trim; without the hook only stored.
+// One value for UHF, one for VHF (below 300 MHz): the board gets the one for the band it is tuned on
 #include <stdio.h>
 #include "radio/ref_trim.h"
 
@@ -63,6 +65,41 @@ int main(void)
 	hook_retune = true;
 	CHECK(radio_set_ref_trim(0));
 	CHECK(hook_calls == 3 && hook_ppb == 0 && radio_ref_trim() == 0);
+
+	// The bands' boundary: 300 MHz, the top of VHF. Every band of a board's table is on one side
+	CHECK(ref_trim_vhf(136000000u) && ref_trim_vhf(174000000u) && ref_trim_vhf(299999999u));
+	CHECK(!ref_trim_vhf(300000000u) && !ref_trim_vhf(400000000u) && !ref_trim_vhf(520000000u));
+
+	// Per band (a radio that needed -2.1 ppm on UHF, -3.0 on VHF). Tuned on UHF until the first tune, so the
+	// VHF value waits for a VHF tune: kept, not handed on, no retune
+	hook_calls = 0;
+	CHECK(radio_set_ref_trim(-2100) && hook_ppb == -2100 && hook_calls == 1);
+	CHECK(!radio_set_ref_trim_vhf(-3040) && radio_ref_trim_vhf() == -3000 && hook_calls == 1);
+	radio_ref_trim_tune(145500000u, true);		// a VHF receive tune: its value first
+	CHECK(hook_calls == 2 && hook_ppb == -3000 && radio_ref_trim_board() == -3000);
+	radio_ref_trim_tune(146520000u, true);		// the same band: nothing new
+	CHECK(hook_calls == 2);
+	// Now the VHF value moves the board and the UHF one waits
+	CHECK(radio_set_ref_trim_vhf(-2900) && hook_ppb == -2900 && hook_calls == 3);
+	CHECK(!radio_set_ref_trim(-2200) && hook_ppb == -2900 && hook_calls == 3 && radio_ref_trim() == -2200);
+	// A split: transmit on UHF while receiving on VHF, then back to the receive band's value
+	radio_ref_trim_tune(435000000u, false);
+	CHECK(hook_calls == 4 && hook_ppb == -2200);
+	radio_ref_trim_rx();
+	CHECK(hook_calls == 5 && hook_ppb == -2900 && radio_ref_trim_board() == -2900);
+	radio_ref_trim_rx();				// a second tx_off: nothing new
+	CHECK(hook_calls == 5);
+	// A simplex transmission on the receive band hands nothing over either way
+	radio_ref_trim_tune(146520000u, false);
+	radio_ref_trim_rx();
+	CHECK(hook_calls == 5);
+	// The same value on both bands: a band change hands nothing on
+	(void)radio_set_ref_trim(-2900);
+	radio_ref_trim_tune(440000000u, true);
+	CHECK(hook_calls == 5 && radio_ref_trim_board() == -2900);
+	// A board that applies at once answers false: no retune either way
+	hook_retune = false;
+	CHECK(!radio_set_ref_trim(-1000) && hook_calls == 6 && hook_ppb == -1000);
 
 	if (failures) {
 		printf("refTrimTest: %d failures\n", failures);

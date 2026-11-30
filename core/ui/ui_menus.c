@@ -5798,25 +5798,32 @@ static const ui_scr_def_t ds_screen = {
 
 #if CONFIG_REF_TRIM
 // ======================= Freq trim (Settings > Advanced) =======================
-// The reference trim (radio/ref_trim.h; radio-features.md 6.1), drawn as a volume-style page: the value in large type
-// over a slider from -10 to +10 ppm, then what it moves a carrier by at 440 and 144 MHz. Up / Down step 0.1 ppm (0.5
+// The reference trim (radio/ref_trim.h; radio-features.md 6.1), one page for each band's value (its push argument: 1
+// VHF, 0 UHF), drawn as a volume-style page: the value in large type over a slider from -10 to +10 ppm, then what it
+// moves a carrier by at the band's calling frequency (440 or 144 MHz). Up / Down step 0.1 ppm (0.5
 // held) and are saved at once (a board that retunes for it does so once the trim holds still), so a counter or a
 // hotspot shows each step; # flips the sign. Digits type the size in tenths as a calculator does (4 5 = 4.5), keeping
 // the sign; OK sets it, OK with nothing typed leaves
 
 static int32_t trim_typed;		// tenths of a ppm typed so far
 static bool trim_typing, trim_neg;	// digits typed; the typed value's sign
+static bool trim_vhf;			// the page's band (its push argument)
+
+static uint8_t trim_id(void)
+{
+	return trim_vhf ? UI_SET_REF_TRIM_VHF : UI_SET_REF_TRIM;
+}
 
 static int32_t trim_now(void)
 {
-	return trim_typing ? (trim_neg ? -trim_typed : trim_typed) * 100 : ui_svc_setting_get(UI_SET_REF_TRIM);
+	return trim_typing ? (trim_neg ? -trim_typed : trim_typed) * 100 : ui_svc_setting_get(trim_id());
 }
 
 static void trim_store(int32_t ppb)
 {
 	ppb = ref_trim_clamp(ppb);
-	if (ui_svc_setting_set(UI_SET_REF_TRIM, ppb))
-		ui_svc_apply(UI_SET_REF_TRIM, ppb);
+	if (ui_svc_setting_set(trim_id(), ppb))
+		ui_svc_apply(trim_id(), ppb);
 	else
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 }
@@ -5858,7 +5865,8 @@ static void trim_draw(void)
 	char buf[24];
 	sbuf_t b;
 	gfx_clear(ui_col.bg);
-	int y = ui_draw_top(ui_view(), &ui_st, TR(TRIM_TITLE, "Freq Trim"), NULL) + 2;
+	int y = ui_draw_top(ui_view(), &ui_st, trim_vhf ? TR(TRIM_TITLE_VHF, "Freq Trim VHF") :
+			    TR(TRIM_TITLE_UHF, "Freq Trim UHF"), NULL) + 2;
 	bool roomy = L->hint_y - y >= L->large->h + 3 * L->medium->h + 24;	// room for the scale and the hint line
 
 	// The value, centered: the number large, " ppm" smaller on its baseline; typing shows a cursor
@@ -5894,11 +5902,11 @@ static void trim_draw(void)
 		y += t->h + 4;
 	}
 
-	// What it comes to at the two bands' calling frequencies
+	// What it comes to at the band's calling frequency
 	const font_t *f = roomy ? L->medium : L->small;
-	static const uint16_t mhz[2] = { 440, 144 };
-	for (int i = 0; i < 2 && y + f->h <= L->hint_y; i++) {
-		int32_t hz = ref_trim_hz_at(ppb, mhz[i]);
+	uint16_t mhz = trim_vhf ? 144u : 440u;
+	if (y + f->h <= L->hint_y) {
+		int32_t hz = ref_trim_hz_at(ppb, mhz);
 		sb_init(&b, buf, sizeof buf);
 		if (hz > 0)
 			sb_chr(&b, '+');
@@ -5909,7 +5917,7 @@ static void trim_draw(void)
 		sb_init(&b, label, sizeof label);
 		const char *at = TR(TRIM_BODY_AT, "At ");
 		sb_str(&b, gfx_text_width(f, at) + gfx_text_width(f, "440 MHz -4400 Hz") + 4 <= w ? at : "@ ");
-		sb_u32(&b, mhz[i], 1);
+		sb_u32(&b, mhz, 1);
 		sb_str(&b, " MHz");
 		trim_line(f, y, label, buf);
 		y += f->h;
@@ -5942,12 +5950,12 @@ static bool trim_key(const input_event_t *ev)
 		// A held key steps 0.5 ppm; a knob event carries its detents (up to 8, as the other number editors)
 		int n = ev->action != ACT_ENC_STEP ? 1 : ev->value < -8 || ev->value > 8 ? 8 : ev->value < 0 ? -ev->value : ev->value;
 		int32_t step = ev->gesture == GESTURE_REPEAT ? 5 * REF_TRIM_STEP_PPB : n * REF_TRIM_STEP_PPB;
-		trim_store(ui_svc_setting_get(UI_SET_REF_TRIM) + dir * step);
+		trim_store(ui_svc_setting_get(trim_id()) + dir * step);
 		ui_dirty();
 		return true;
 	}
 	if (ev->action == ACT_CONTEXT && press) {		// #: the other sign
-		int32_t v = ui_svc_setting_get(UI_SET_REF_TRIM);
+		int32_t v = ui_svc_setting_get(trim_id());
 		if (trim_typing) {
 			trim_neg = !trim_neg;
 		} else if (v == 0) {
@@ -5964,7 +5972,7 @@ static bool trim_key(const input_event_t *ev)
 		if (!trim_typing) {
 			trim_typing = true;
 			trim_typed = 0;
-			trim_neg = ui_svc_setting_get(UI_SET_REF_TRIM) < 0;
+			trim_neg = ui_svc_setting_get(trim_id()) < 0;
 		}
 		int32_t v = trim_typed * 10 + (ev->action - ACT_DIGIT_0);
 		if (v * 100 > REF_TRIM_MAX_PPB) {
@@ -5997,6 +6005,7 @@ static bool trim_key(const input_event_t *ev)
 static void trim_enter(void)
 {
 	trim_typing = false;
+	trim_vhf = ui_frame()->arg != 0;
 }
 
 static const ui_scr_def_t trim_screen = {
@@ -8073,9 +8082,11 @@ static const set_item_t s_advanced[] = {
 	ACTION(TRN(P25_PARROT_TITLE, "P25 calibration"), "audio microphone codec levels", SA_P25_PARROT),
 #endif
 #if CONFIG_REF_TRIM
-	NUMBER(TRN(SET_ROW_FREQ_TRIM, "Freq trim"), "frequency offset reference oscillator calibration ppm",
-		UI_SET_REF_TRIM, -REF_TRIM_MAX_PPB,
-	       REF_TRIM_MAX_PPB, REF_TRIM_STEP_PPB, NULL),	// its own page (trim_screen); last: Up from the top
+	// Each on its own page (trim_screen); last: Up from the top
+	NUMBER(TRN(SET_ROW_FREQ_TRIM_UHF, "Freq trim UHF"), "frequency offset reference oscillator calibration ppm uhf",
+	       UI_SET_REF_TRIM, -REF_TRIM_MAX_PPB, REF_TRIM_MAX_PPB, REF_TRIM_STEP_PPB, NULL),
+	NUMBER(TRN(SET_ROW_FREQ_TRIM_VHF, "Freq trim VHF"), "frequency offset reference oscillator calibration ppm vhf",
+	       UI_SET_REF_TRIM_VHF, -REF_TRIM_MAX_PPB, REF_TRIM_MAX_PPB, REF_TRIM_STEP_PPB, NULL),
 #endif
 #if RFOUNDRY_HWOPTS
 	// Only on radios with hardware options (hal_hwopt.h): last, so the rows above keep their places
@@ -8156,7 +8167,7 @@ static bool set_hidden(const set_item_t *s)
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands
 #endif
-	if (s->type != ST_ACTION && s->id == UI_SET_REF_TRIM)
+	if (s->type != ST_ACTION && (s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF))
 		return !(feats() & UI_FEAT_REF_TRIM);	// only a radio whose board has the trim
 	return !board_has_battery() && s->type != ST_ACTION &&
 	       (s->id == UI_SET_BATTERY_SAVER || s->id == UI_SET_LOW_BATTERY);
@@ -8556,7 +8567,7 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 		break;
 	case ST_NUMBER:
 #if CONFIG_REF_TRIM
-		if (s->id == UI_SET_REF_TRIM) {
+		if (s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF) {
 			sb_ppm(&b, v);
 			break;
 		}
@@ -8925,8 +8936,8 @@ static void group_select(uint16_t i, bool hold)
 		return;
 	}
 #if CONFIG_REF_TRIM
-	if (s->id == UI_SET_REF_TRIM && s->type == ST_NUMBER) {
-		ui_push(SCR_REF_TRIM, 0);
+	if ((s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF) && s->type == ST_NUMBER) {
+		ui_push(SCR_REF_TRIM, s->id == UI_SET_REF_TRIM_VHF);
 		return;
 	}
 #endif

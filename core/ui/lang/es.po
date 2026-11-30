@@ -3389,9 +3389,14 @@ msgid "0-9 type  OK edit/save  Back"
 msgstr "0-9  OK guardar  Atrás"
 
 #: core/ui/ui_menus.c
-msgctxt "TRIM_TITLE"
-msgid "Freq Trim"
-msgstr "Ajuste frec"
+msgctxt "TRIM_TITLE_VHF"
+msgid "Freq Trim VHF"
+msgstr "Ajuste frec VHF"
+
+#: core/ui/ui_menus.c
+msgctxt "TRIM_TITLE_UHF"
+msgid "Freq Trim UHF"
+msgstr "Ajuste frec UHF"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_BODY_AT"
@@ -4759,9 +4764,14 @@ msgid "RX past bands"
 msgstr "RX fuera de banda"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_FREQ_TRIM"
-msgid "Freq trim"
-msgstr "Ajuste frec"
+msgctxt "SET_ROW_FREQ_TRIM_UHF"
+msgid "Freq trim UHF"
+msgstr "Ajuste frec UHF"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_ROW_FREQ_TRIM_VHF"
+msgid "Freq trim VHF"
+msgstr "Ajuste frec VHF"
 
 #: core/ui/ui_menus.c
 msgctxt "AES_RECOVERY_TITLE"
