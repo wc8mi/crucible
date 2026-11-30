@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 speaker routing as pin levels (docs/spec/hardware-md9600.md 6.1). Two sources reach the volume control and
 // the amplifier: FM audio from the band's IF chip (U_V_AF_SW picks the band, FM_MUTE high lets it through) and the
 // HR_C6000's line out (DMR voice, beeps, prompts), which is always connected. The amplifier mute is AF_SW. PCM wins
@@ -10,6 +11,7 @@
 #define SPEAKER_MD9600_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef struct {
 	bool af_mute;		// PB6 AF_SW: high = amplifier muted
@@ -29,6 +31,20 @@ static inline md9600_speaker_t md9600_speaker_lines(bool fm, bool pcm, bool dmr,
 	s.af_vhf = vhf;
 	s.codec_out = pcm;
 	return s;
+}
+
+// Click suppression (hardware-md9600.md 6.1): AF_SW is PWM, and a mute holds the amplifier part way off at this duty
+// rather than switching it fully off, so it never clicks off and back on. Another firmware's figure for this radio
+#define MD9600_AF_PARTIAL_PCT	30u
+
+// AF_SW's duty, percent, for a speaker state: 0 while the amplifier plays; muted, the partial duty with click
+// suppression on, else 100 (fully off, as the plain GPIO)
+static inline uint8_t md9600_af_mute_duty(bool af_mute, bool suppress)
+{
+	if (!af_mute) {
+		return 0;
+	}
+	return suppress ? MD9600_AF_PARTIAL_PCT : 100u;
 }
 
 #endif

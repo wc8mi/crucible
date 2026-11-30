@@ -657,6 +657,9 @@ typedef enum {
 	// What holding Up / Down on Home does (Settings > Keys > Hold Up/Down, CONFIG_SCAN; settings_t.trim_flags bits
 	// 1-2): SETTINGS_HOLD_UPDOWN_SCAN (0, the default), _FAST (1), _NOTHING (2)
 	UI_SET_HOLD_UPDOWN,
+	// Click suppress (Settings > Sound; hal_audio_t.click_suppress, radio-features.md 4.5): 1 on (the default), 0 off.
+	// Shown only on a board with the hook (settings_t.trim_flags SETTINGS_NO_CLICK_SUPPRESS, stored inverted)
+	UI_SET_CLICK_SUPPRESS,
 	UI_SET_COUNT
 } ui_setting_t;
 

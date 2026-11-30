@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 power: the power key, "off" as standby, the supply reading and the ADC1 scan (docs/spec/hardware-md9600.md
 // 10).
 //
@@ -10,6 +11,7 @@
 #include "md9600.h"
 #include "pins.h"
 #include "periph_md9600.h"
+#include "afmute_md9600.h"
 #include "hal_time.h"
 #include "radio/power_key.h"
 #include "audio/miclevel/miclevel.h"
@@ -119,6 +121,7 @@ static void latch(bool on)
 	PIN_WRITE(PIN_T5_U, false);
 	PIN_WRITE(PIN_POWER, false);
 	PIN_WRITE(PIN_MIC_GPS_POWER, false);	// the hand mic and GPS rail: off for the standby (board.c keeps it off)
+	md9600_af_off();	// the amplifier fully off, not held part way (click suppression), into the standby
 	backup_write(STANDBY_MAGIC);
 	__disable_irq();
 	NVIC_SystemReset();

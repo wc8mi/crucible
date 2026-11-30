@@ -1641,6 +1641,36 @@ static void test_settings_hold_updown(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Click suppress (Crucible; trim_flags bit 3, stored inverted): on in a new or older record, off kept across a load
+// beside Hold Up/Down and the VHF trim's bit
+static void test_settings_click_suppress(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(!(d.trim_flags & SETTINGS_NO_CLICK_SUPPRESS));
+
+	settings_t old = d;	// the release before: trim_flags 0
+	old.trim_flags = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(!(s.trim_flags & SETTINGS_NO_CLICK_SUPPRESS));
+
+	settings_t own = d;
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | (SETTINGS_HOLD_UPDOWN_FAST << SETTINGS_HOLD_UPDOWN_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_NO_CLICK_SUPPRESS) && settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_FAST &&
+	      (s.trim_flags & SETTINGS_TRIM_VHF));
+
+	// An invalid Hold Up/Down choice reads Scan without touching the switch
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | SETTINGS_HOLD_UPDOWN_MASK;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.trim_flags == (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS));
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -2051,6 +2081,7 @@ int main(void)
 	test_settings_p25_default();
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
+	test_settings_click_suppress();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();

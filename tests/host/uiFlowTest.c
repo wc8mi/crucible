@@ -3172,6 +3172,9 @@ static void no_battery_checks(void)
 		{ "Power settings", "nobattery ok 7 7", "hides=Battery_saver hides=Low_battery shows=Auto_power_off" },
 		{ "Supply: no warning", "supply:9000 battery:14", "banner=none hides=%" },
 		{ "Supply: no battery settings", "supply:13800 ok 7 7", "hides=Battery_saver hides=Low_battery" },
+		// Settings > Sound > Click suppress (radio-features.md 4.5): only on a board with the hook, on by default
+		{ "Sound: no Click suppress row", "ok 7 1 up up", "screen=group hides=Click_suppress" },
+		{ "Sound: Click suppress row", "clicksup ok 7 1 up up", "screen=group shows=Click_suppress" },
 	};
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {
