@@ -112,9 +112,12 @@ While you track a listen-only satellite, the TX row shows "RX only" and the radi
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to
-zenith and marks the satellite's current position while it is visible. On 128x64 displays, the detail screen shows the
-AOS and LOS countdowns instead of the plot. Rise is left-aligned and set is right-aligned. While the satellite is up,
+zenith and marks the satellite's current position while it is visible. On 128x64 displays, the plot is on the right of the
+screen, beside the text. The frequencies leave out "MHz", and the key hint shows only **OK** (track, or hold to arm
+SO-50); **Back** still works, under the plot. Rise is left-aligned and set is right-aligned. While the satellite is up,
 the rise countdown shows `Now`.
+The receiver follows the Doppler shift in steps of 1 kHz, so it retunes only every few seconds at the fastest part of a
+pass; a retune can make a short click. The transmit frequency follows closely and is set when you key.
 During an active transmission, the TX row shows the frequency in use;
 tracking continues calculating the latest target in the background and applies it as soon as transmission ends.
 While SO-50 is actively tracked, long-press **OK** on its detail screen to send the 74.4 Hz CTCSS arm signal for two
