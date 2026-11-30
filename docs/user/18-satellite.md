@@ -134,7 +134,8 @@ While the satellite you track is up, from AOS to LOS, the radio's FM squelch is 
 pass without holding Monitor. Settings > Talk & listen > **Pass squelch** chooses: **Open**, a level from 1 to 9, or
 **Normal** (the radio's own squelch). If you change the squelch during a pass, your own level applies until that
 pass ends; the next pass starts on the setting again. Below the horizon and when tracking stops, the radio's own
-squelch is back.
+squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
+any FM channel ([Monitor](08-fm.md#monitor)); **\***, **6** again closes it.
 
 The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the
 countdown stay readable. Before AOS and after LOS, the Display settings' dim and off times apply as usual.

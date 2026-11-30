@@ -36,7 +36,9 @@ The radio tracks in FM at 12.5 kHz. For SO-50, hold **OK** to send the 74.4 Hz t
 The receiver changes its frequency in steps of 1 kHz during a pass. Each step can make a short click. Near the middle
 of a high pass, the steps come about every 8 s. The radio sets the transmit frequency when you push PTT.
 
-**Settings > Talk & listen > Pass squelch** sets the squelch during a pass. The default is **Open**.
+**Settings > Talk & listen > Pass squelch** sets the squelch during a pass. The default is **Open**. Before AOS, or
+when Pass squelch is **Normal**, push **\*** and then **6** to open the squelch. Push **\*** and then **6** again to
+close the squelch.
 
 The screen stays on at full brightness from AOS to LOS while the radio tracks the satellite. Before and after the pass,
 the screen dims and goes off at the usual times.
