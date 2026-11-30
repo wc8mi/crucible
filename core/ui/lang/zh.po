@@ -1385,12 +1385,12 @@ msgctxt "DUAL_VALUE_M17_CALL"
 msgid "M17 call"
 msgstr "M17 通话"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "AM 信号"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_FM_SIGNAL"
 msgid "FM signal"
 msgstr "FM 信号"
@@ -3391,9 +3391,14 @@ msgid "0-9 type  OK edit/save  Back"
 msgstr "0-9 输入  OK 编辑/保存  返回"
 
 #: core/ui/ui_menus.c
-msgctxt "TRIM_TITLE"
-msgid "Freq Trim"
-msgstr "频率微调"
+msgctxt "TRIM_TITLE_VHF"
+msgid "Freq Trim VHF"
+msgstr "VHF频率微调"
+
+#: core/ui/ui_menus.c
+msgctxt "TRIM_TITLE_UHF"
+msgid "Freq Trim UHF"
+msgstr "UHF频率微调"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_BODY_AT"
@@ -4761,9 +4766,14 @@ msgid "RX past bands"
 msgstr "超频段接收"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_FREQ_TRIM"
-msgid "Freq trim"
-msgstr "频率微调"
+msgctxt "SET_ROW_FREQ_TRIM_UHF"
+msgid "Freq trim UHF"
+msgstr "UHF频率微调"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_ROW_FREQ_TRIM_VHF"
+msgid "Freq trim VHF"
+msgstr "VHF频率微调"
 
 #: core/ui/ui_menus.c
 msgctxt "AES_RECOVERY_TITLE"
@@ -5896,6 +5906,11 @@ msgid "Ask to add your ID"
 msgstr "请添加你的 ID"
 
 #: core/ui/ui_screens.c
+msgctxt "P25_VALUE_NAC_ANY"
+msgid "any"
+msgstr "任意"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
 msgid "Phone line"
 msgstr "电话"
@@ -6081,6 +6096,16 @@ msgid " CLIP"
 msgstr " 过载"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_ENCRYPTED"
+msgid "Encrypted: not played"
+msgstr "已加密：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_TG"
+msgid "Other TG: not played"
+msgstr "其他通话组：不播放"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "个呼 "
@@ -6139,16 +6164,6 @@ msgstr " 晚"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " 紧急"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_ENCRYPTED"
-msgid "Encrypted: not played"
-msgstr "已加密：不播放"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_TG"
-msgid "Other TG: not played"
-msgstr "其他通话组：不播放"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"
@@ -6334,6 +6349,11 @@ msgstr "{# 1 在 A 通话  返回 停止|# 1 在 A 通话}"
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# 选项  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_WHY_NOT_PLAYED"
+msgid "Not played"
+msgstr "不播放"
 
 #: core/ui/ui_screens.c
 msgctxt "BANNER_HINT_OPEN"

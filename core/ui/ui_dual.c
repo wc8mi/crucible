@@ -855,9 +855,9 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
-// "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last. YSF and
-// M17 name the caller by callsign (name): "N1ABC DG-ID 12" on YSF, the callsign alone on M17. Without a caller: what
-// pane p hears ("FM signal")
+// "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last (NXDN: the
+// unit ID, "1234 TG 5"). YSF and M17 name the caller by callsign (name): "N1ABC DG-ID 12" on YSF, the callsign alone
+// on M17. Without a caller: what pane p hears ("FM signal")
 static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr, uint32_t src, const char *name,
 			uint32_t dst, bool group)
 {
@@ -879,7 +879,7 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 		}
 		return;
 	}
-	if ((!dmr && p->mode != RADIO_MODE_P25) || (!src && !dst)) {
+	if ((!dmr && p->mode != RADIO_MODE_P25 && p->mode != RADIO_MODE_NXDN) || (!src && !dst)) {
 		sb_str(&b, signal_word(p, dmr));
 		return;
 	}
@@ -1198,9 +1198,18 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 #endif
 #if CONFIG_M17
 			if (shown_mode(&v->ch) == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0) {
-				x->src = x->dst = 0;
+				x->src = 0;	// the caller is its callsign
+				x->dst = v->m17.can;
 				str_copy(x->src_name, sizeof x->src_name, v->m17.src);
 				x->heard = (v->m17.flags & RADIO_M17_PLAYED) != 0;
+			}
+#endif
+#if CONFIG_NXDN
+			if (shown_mode(&v->ch) == RADIO_MODE_NXDN && (v->nxdn.flags & RADIO_NXDN_RX) != 0) {
+				x->src = v->nxdn.src;
+				x->dst = v->nxdn.dst;
+				x->group = (v->nxdn.flags & RADIO_NXDN_UNIT) == 0;
+				x->heard = (v->nxdn.flags & RADIO_NXDN_PLAYED) != 0;
 			}
 #endif
 		}

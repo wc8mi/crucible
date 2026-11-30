@@ -322,7 +322,8 @@ On a radio that runs P25 ([feature matrix](../feature-matrix.md)), P25 is one of
 
 - It hears clear P25 voice calls on network access code 293, to every talkgroup. Encrypted calls stay silent.
 - PTT sends a P25 voice call to talkgroup 1 from your P25 unit ID, or your DMR ID when the codeplug has none.
-- Home shows "P25", what PTT calls ("TG 1") and the network access code ("NAC 293"). During a call it shows who calls
+- Home shows "P25", what PTT calls ("TG 1") and the network access code heard ("NAC 293"). With digital monitor on,
+  or on a channel set to hear every NAC (F7E), it says "NAC any". During a call it shows who calls
   and where ("ID 3101234 > TG 7"), or why the call isn't played ("Encrypted: not played", "Other TG: not played").
   FM's tone and width tiles say "FM only: this is a P25 channel".
 - **Settings > Talk & listen > P25** sets the radio default: the NAC (sent and heard) and the talkgroup. The radio
@@ -349,8 +350,8 @@ silent.
 - The channel's settings show "P25" as the mode and only the settings P25 uses. Talkaround is On or Auto (on
   when RX and TX are the same frequency).
 - **NAC** sets the network access code both ways. Type its hex digits; **Up** and **Down** step the last digit
-  through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC. The talk group is **TX contact**, your
-  unit ID **Own ID**.
+  through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC; the row then shows "any". The talk
+  group is **TX contact**, your unit ID **Own ID**.
 - **OK** on Mode steps to NXDN (on a radio that runs it), FM, DMR, then back to P25 with its settings as they were, so
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.

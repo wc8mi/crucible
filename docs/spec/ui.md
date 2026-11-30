@@ -135,7 +135,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 
 | Screen | Name | Reached by |
 |---|---|---|
-| Home | `home` | start, long BACK from anywhere. With `CONFIG_CALLER_DETAILS`, a played P25, YSF or M17 call takes Home below the status strip, one screen for the three (`draw_air_call`): the caller large (P25 by ID with its database label, YSF and M17 by callsign, "?" until it is heard), then a details line ("NAC 293 ENC"; "DG-ID 12 DN"; "CAN 5 > @ALL"), M17's META text, the RX AGC line and the signal meter. The title is the call's destination (talkgroup, DG-ID, M17 destination). It comes before the RX audio levels screen, whose line it carries. Large text and dual watch keep their own layouts; a YSF room data transmission and a call not played keep Home's call line. |
+| Home | `home` | start, long BACK from anywhere. With `CONFIG_CALLER_DETAILS`, a played P25, YSF or M17 call takes Home below the status strip, one screen for the three (`draw_air_call`): the caller large (P25 by ID with its database label, YSF and M17 by callsign, "?" until it is heard), then a details line ("DG-ID 12 DN"; "CAN 5 > @ALL"; P25's NAC goes on its ID line, "ID 9991234  NAC 293 ENC", 8 caller identity), M17's META text, the RX AGC line and the signal meter. The title is the call's destination (talkgroup, DG-ID, M17 destination). It comes before the RX audio levels screen, whose line it carries. Large text and dual watch keep their own layouts; a YSF room data transmission and a call not played keep Home's call line. |
 | Quick settings | `quick` | QUICK (`*`), or long SELECT on a radio without a QUICK key |
 | Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings (0 Last caller on a radio without CONTEXT) |
 | Find | `find` | a digit on Home |
@@ -164,7 +164,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
 | Roaming | `roaming` | Tools 8 (7 without diagnostics): roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
-| Freq Trim | `freq-trim` | Settings > Advanced > Freq trim (radio-features.md 6.1): the trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at 440 MHz and at 144 MHz, in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
+| Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
 (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
 | My Radio | `group` | Settings > My radio lists the radio's IDs and names as its own rows, each a Settings row Find reaches by name or search words: DMR ID (`CONFIG_DMR`), NXDN ID (`CONFIG_NXDN`), P25 ID (`CONFIG_P25`), YSF callsign and M17 callsign (`CONFIG_YSF`, `CONFIG_M17`), YSF RID (`CONFIG_YSF`), Radio name, Boot 1, Boot 2, then About. NXDN ID is the radio-wide unit ID ([nxdn-codeplug.md](nxdn-codeplug.md)), typed as DMR ID up to 65519 ("NXDN IDs go up to 65519"); unset, or a stored one out of range, it shows what NXDN sends then (`nxdn_unit_id_decode`): "Same as DMR ID" while the DMR ID is 1 to 65519, else "1"; 0 typed removes the record (`ui_svc_set_nxdn_unit_id`), "NXDN ID saved". P25 ID is the radio-wide P25 unit ID ([p25-codeplug.md](p25-codeplug.md) 1), typed the same way up to 16777214 ("P25 unit IDs go up to 16777214", past the DMR network's top); unset it shows "Same as DMR ID" (every DMR ID fits P25), or "Not set" without a DMR ID; 0 removes the record (`ui_svc_set_p25_unit_id`), "P25 ID saved". On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
 | Signaling Tone Steps | `sig-chain` | Settings > Signaling tones > Start / End / Idle steps (the title is Start Tone, End Tone or Idle Tone): the event's ten steps, a row each ("Step 1", value "1570 Hz  40 ms", or "-" when its length is 0), above them "Length: n / 900 ms" or "Standard sound" with no step. OK on a step opens its frequency (digits type it, Up / Down / the knob step it by 10, 0 to 3400), OK takes it and opens the length (0 to 900 ms in steps of 10), OK saves both; a value off the steps or out of the range is refused with what fits, BACK leaves the step as it was. A step that was off starts at 40 ms. A length of 0 ends the chain ([radio-features.md](radio-features.md) 4.3) |
@@ -277,7 +277,8 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   `/` with a toast; saved empty, the radio name's callsign is used again. YSF RID: read only, OK says it is made from
   the MCU's unique ID and can't be edited ([ysf.md](ysf.md) 6); a radio ID from the fallback ends in "?". About shows
   it too ("YSF RID: ").
-- NAC shows the received NAC in hex, then the sent one where they differ ("F7E/293"); RAN the same in decimal. OK opens
+- NAC shows the received NAC in hex, then the sent one where they differ ("any/293": F7E shows as "any", while the
+  editor keeps the hex digits); RAN the same in decimal. OK opens
   it. NAC: digits type hex digits (up to 3; a fourth starts over), Up and Down step the last one through 0-F (so A-F
   are reached), with none typed they step the whole NAC; BACK takes a digit back. RAN: a spinner 0-63 that also takes
   digits, as Color code. OK sets both ways, except F7E (every NAC) and RAN 0 (every RAN), which set the received one
@@ -777,8 +778,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - The board sets FM gain when it supplies `hal_radio_t.mic_gain`. AMBE and P25 apply gain before encoding, using
   hardware where the board provides it and software elsewhere ([radio-features.md](radio-features.md) 3.6).
   The GPS options are stored but act on nothing (no GPS owner); they are dimmed on boards without `CAP_GPS`.
-- Freq trim (Advanced, the last row: Up from the top) is shown only on a radio whose board has `hal_radio_t.ref_trim`
-  (`UI_FEAT_REF_TRIM`). The row shows the trim in ppm and opens the Freq Trim page (`freq-trim`, section 2).
+- Freq trim UHF and Freq trim VHF (Advanced, the last two rows: Up from the top is VHF) are shown only on a radio whose
+  board has `hal_radio_t.ref_trim` (`UI_FEAT_REF_TRIM`). Each row shows its band's trim in ppm and opens the Freq Trim
+  page for that band (`freq-trim`, section 2).
 - Voice prompts are dimmed ("Voice prompts aren't built yet: no recorded speech").
 - Theme switches the color palette (dark, light, high contrast, night). Night is four shades of pure red on black
   (red 255, 176, 112, 56; green and blue 0), for eyes adapted to the dark: the meanings other themes give hues take
@@ -852,3 +854,27 @@ before power when space is tight; the talk target shortens before the receive fr
 retain two-row panes and show selected power in the idle hint footer. Arbitrary contact names and aliases remain
 opaque. Structured database identities prefer callsign and first name on a compact row; taller layouts may show
 additional names on their own row, with numeric IDs retained.
+
+A call or a transmission on either pane expands that pane, in every mode, and collapses the other to its name and
+one row (`dual_expanded`, [dual-watch.md](../ux/dual-watch.md) 3). The expanded pane follows the call screen's order:
+who or what large (the caller's identity below, "ID 1234", a YSF or M17 callsign, "FM signal", TALKING), then the
+target or why the call isn't played, then a dim small row (details, audio levels, or the time on air). The reasons
+are the call screen's own (`dmr_why`, `air_why`), read from the radio view only while one receiver hears the pane;
+otherwise "Not played". Without a call, or in large text, the panes are equal as above.
+
+#### Caller identity (`CONFIG_CALLER_DETAILS`)
+
+The DMR call screen, the P25 call screen and dual watch's expanded pane draw the caller with one routine
+(`draw_caller_identity`). A record from the DMR ID database ("callsign name [city state ...]", up to 48 characters,
+cached by the UI) shows by the room below the status strip, keeping the lines under it:
+
+| Room | Layout |
+|---|---|
+| A large row, a medium row and a small row | The callsign large (medium when it is too wide), the second word medium, then the rest word-wrapped on up to two small rows; the last row is cut at the end of a word with an ellipsis |
+| Less | "callsign second" on one small row, the rest on the next where it fits, both cut at the end |
+
+Then one small row: "ID 9991234" with the slot ("TS1 late ENC", DMR) or the NAC ("NAC 293 ENC", P25) after it, which
+frees a row for the caller. A contact name is free text: one row, large where it fits. Until the cache holds the
+record, the radio's 16-character name is shown cut to its last whole word. Home's last heard line shows the cached
+record too, cut at its end. Without the switch, the call screen keeps the contact name large and the slot on its own
+row.

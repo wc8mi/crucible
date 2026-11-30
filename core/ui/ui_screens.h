@@ -331,5 +331,9 @@ uint8_t ui_default_power(void);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+#if CONFIG_P25
+// A P25 NAC as the user reads it: three hex digits ("293"), or "any" for F7E, which takes every NAC (p25.md 7.5)
+void ui_sb_nac(sbuf_t *b, uint16_t nac);
+#endif
 
 #endif

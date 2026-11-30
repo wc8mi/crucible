@@ -46,6 +46,7 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "home_dmr", "" },
 	{ "caller_database_dmr", "callerdb:on rx:9991234,91,g" },
+	{ "caller_database_lastheard", "callerdb:on call:9991234,91,g wait:11000" },
 	{ "caller_database_dual", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g" },
 #if CONFIG_P25_ID_LOOKUP
 	{ "caller_database_dual_p25", "p25 dlvfo:438800000 dlmode:p25 p25names:on callerdb:on quick 7 tune:a p25rx:9991234,7" },
@@ -63,6 +64,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_vfo_dmr", "ok 4 up ok quick 4 back" },
 	{ "home_large_text", "ok 7 2 down down down down down ok long:back" },
 	{ "home_monitor", "down mondown" },
+#if CONFIG_P25
+	{ "home_p25_nac_any", "p25 dlmode:p25 mondown monup wait:3000" },	// digital monitor: receive takes every NAC
+#endif
 	{ "home_plain", "strip:off" },	// Settings > Display > Filled status bar off
 	{ "home_locked", "long:quick 5" },
 	{ "home_usb_ip", "usbnet:on" },
@@ -229,6 +233,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_pill_row3", "quick 7 ctx 1 wait:3000" },
 	{ "home_dual_other_zone", "quick 7 ctx 1 zone+ ctx 1 wait:3000 tune:b fmrx" },
 	{ "home_dual_fm", "quick 7 ctx 3 2 ok wait:3000" },
+	{ "home_dual_rx_fm", "quick 7 ctx 3 2 ok wait:3000 tune:b fmrx wait:1000" },
+	{ "home_dual_not_played", "quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g rxfiltered wait:1000" },
 	{ "home_dual_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
 	// A radio with a receiver per channel: calls on both at once, the second one muted
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
@@ -730,6 +736,38 @@ static int run_parrot_gallery(const char *dir)
 }
 #endif
 
+#if CONFIG_NXDN && CONFIG_YSF && CONFIG_M17
+// Dual watch with a call on A in each air mode uiSim isn't built with (uiSimAir, make ui-gallery)
+static const struct { const char *name, *script; } air_shots[] = {
+	{ "home_dual_rx_nxdn", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a "
+	  "nxdnrx:1234,7 wait:1000" },
+	{ "home_dual_rx_ysf", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a "
+	  "ysfrx:N1ABC,12 wait:1000" },
+	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
+	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
+};
+
+static int run_air_gallery(const char *dir)
+{
+	for (int g = 0; g < sim_geom_count; g++) {
+		char path[512], err[256];
+		snprintf(path, sizeof path, "%s/%s", dir, sim_geoms[g].name);
+		mkdir(path, 0755);
+		for (size_t i = 0; i < sizeof air_shots / sizeof air_shots[0]; i++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			if (!sim_run(air_shots[i].script, err, sizeof err)) {
+				fprintf(stderr, "%s %s: %s\n", sim_geoms[g].name, air_shots[i].name, err);
+				return 1;
+			}
+			snprintf(path, sizeof path, "%s/%s/%s.png", dir, sim_geoms[g].name, air_shots[i].name);
+			if (!sim_save_png(path, 1))
+				return 1;
+		}
+	}
+	return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	const sim_geom_t *g = &sim_geoms[0];
@@ -742,6 +780,10 @@ int main(int argc, char **argv)
 #if CONFIG_P25_PARROT
 		if (strcmp(a, "--parrot-gallery") == 0 && v != NULL)
 			return run_parrot_gallery(v);
+#endif
+#if CONFIG_NXDN && CONFIG_YSF && CONFIG_M17
+		if (strcmp(a, "--air-gallery") == 0 && v != NULL)
+			return run_air_gallery(v);
 #endif
 		if (strcmp(a, "--gallery") == 0 && v != NULL)
 			return run_gallery(v);

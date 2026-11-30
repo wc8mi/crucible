@@ -899,7 +899,7 @@ const char *ui_svc_caller_text(uint8_t mode, uint32_t id, bool *database)
 		return "";
 	if (sim_caller_database && id == 9991234) {
 		*database = true;
-		return "Q1ABC Joe Smith";
+		return "Q1ABC Joe Smith Springfield Massachusetts";
 	}
 	if (codeplug_contact_find(id, false, &c))
 		memcpy(name, c.name, sizeof name);
@@ -1603,6 +1603,11 @@ static void changed(void)
 	view.vfo_step_hz = sim_step == 833 ? 8333u : sim_step > 0 ? (uint32_t)sim_step * 10u :
 			   view.ch.bw == RADIO_BW_25K ? 25000u : 12500u;
 	view.vfo_step_auto = sim_step == 0;
+#if CONFIG_P25
+	// As radio_p25.c's monitored(): digital monitor takes every NAC on receive; what PTT sends stays the channel's
+	if (view.ch.mode == RADIO_MODE_P25)
+		view.p25.rx_nac = view.dmr.hear_all_latch ? P25_NAC_ANY : view.p25.tx_nac;
+#endif
 	serial++;
 }
 
@@ -2354,11 +2359,15 @@ bool ui_svc_mode(uint8_t mode)
 	}
 	return true;
 }
+static bool sim_scan_hear_all;	// digital monitor carried by the scan, as radio_sm's scan_hear_all
 bool ui_svc_hear_all(bool on)
 {
 	to_selected();
-	view.dmr.hear_all_latch = on;
-	view.dmr.hear_all = on || view.monitor;
+	// As the radio core: on here only where the channel has digital monitor; during a scan, for the rest of it
+	view.dmr.hear_all_latch = on && radio_dmon_mode(&view.ch);
+	view.dmr.hear_all = view.dmr.hear_all_latch || view.monitor;
+	if (view.scan != 0)
+		sim_scan_hear_all = on;
 	changed();
 	return true;
 }
@@ -2389,6 +2398,7 @@ bool ui_svc_save_channel(void)
 bool ui_svc_scan(bool on)
 {
 	view.scan = on ? (view.vfo ? 2 : 1) : 0;	// scan_kind_t: zone, VFO
+	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
 	return true;
 }
@@ -2678,6 +2688,7 @@ bool ui_svc_position(ui_position_t *out)
 #if CONFIG_SATELLITE_TLE
 static uint8_t sim_satellite_selected;
 static bool sim_satellite_predicting;
+static bool sim_satellite_repredicting;	// predicting again, the last list still shown
 static bool sim_satellite_no_passes;
 static bool sim_satellite_stop_fails;
 static bool sim_satellite_path_pending;
@@ -2793,7 +2804,8 @@ bool ui_svc_satellite_view(radio_satellite_view_t *pass)
 	pass->los_in_s = satellite_view.tracking.tracking ? (sim_satellite_future_pass ? 121u :
 			sim_satellite_los_pending ? 0u : 5500u) : 0u;
 	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
-	pass->elevation_tenths = satellite_view.tracking.tracking ? 330 : 0;
+	// Below the horizon before a future pass, as the tracker reports it (signed, service.c)
+	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 : 330;
 	return true;
 }
 
@@ -2845,8 +2857,9 @@ void ui_svc_satellite_scan_state(uint8_t *status, uint8_t *completed, uint8_t *t
 		if (passes != NULL) *passes = 0u;
 		return;
 	}
-	if (status != NULL) *status = sim_satellite_predicting ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
-	if (completed != NULL) *completed = sim_satellite_predicting ? 2u : ui_svc_satellite_count();
+	bool running = sim_satellite_predicting || sim_satellite_repredicting;
+	if (status != NULL) *status = running ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
+	if (completed != NULL) *completed = running ? 2u : ui_svc_satellite_count();
 	if (total != NULL) *total = ui_svc_satellite_count();
 	if (passes != NULL) *passes = sim_satellite_predicting || sim_satellite_no_passes ? 0u : ui_svc_satellite_count();
 }
@@ -3154,6 +3167,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
+	sim_satellite_repredicting = false;
 	sim_satellite_no_passes = false;
 	sim_satellite_stop_fails = false;
 	sim_satellite_path_pending = false;
@@ -3257,6 +3271,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_TOT_S, 180);
 	ui_svc_setting_set(UI_SET_BACKLIGHT_S, 30);
 	ui_svc_setting_set(UI_SET_REF_TRIM, 0);
+	ui_svc_setting_set(UI_SET_REF_TRIM_VHF, 0);
 	ui_svc_setting_set(UI_SET_POS_SOURCE, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
@@ -3533,6 +3548,7 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
+	else if (strcmp(key, "scanhearall") == 0) snprintf(got, sizeof got, "%u", sim_scan_hear_all && view.scan != 0);
 #if CONFIG_M17
 	else if (strcmp(key, "m17can") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_M17_CAN));
 	else if (strcmp(key, "m17dest") == 0) snprintf(got, sizeof got, "%s", sim_m17_dest[0] ? sim_m17_dest : "@ALL");
@@ -4657,8 +4673,13 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_satellite_predicting = true;
 		return true;
 	}
+	if (strcmp(t, "satrepredict") == 0) {
+		sim_satellite_repredicting = true;
+		return true;
+	}
 	if (strcmp(t, "satdone") == 0) {
 		sim_satellite_predicting = false;
+		sim_satellite_repredicting = false;
 		advance(200);
 		return true;
 	}

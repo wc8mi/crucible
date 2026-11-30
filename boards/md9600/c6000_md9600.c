@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 HR_C6000: power-up, the DMR receive path, the PCM audio stream and the speaker routing
 // (docs/spec/hardware-md9600.md 4, 6). The chip and its glue are the shared STM32 code: the configuration and voice
 // ports (platform/stm32f4/hrc/hrc_bus.c; MOSI is PE5 and MISO PE4 here, the voice port SPI1), the slot engine and its
@@ -114,7 +115,15 @@ static void ref_offset(uint32_t hz)
 	if (!md9600_cal_ref_tune(band == MD9600_UHF, &off)) {
 		off = 0;
 	}
+	diag.ref = off;
 	count(hrc6000_set_ref_offset(&modem, off, false));
+}
+
+// The DMR modulation pair at hz, kept for the debug link (c6000.mod)
+static void dmr_pair(uint32_t hz, uint8_t *mod2, uint8_t *mod1)
+{
+	*mod2 = diag.mod2 = cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz);
+	*mod1 = diag.mod1 = cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz);
 }
 
 // --- speaker ---
@@ -212,6 +221,9 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide)
 		.mic_gain = FM_MIC_GAIN,
 	};
 	fm_tx = true;
+	diag.ref = off;
+	diag.mod2 = cfg.mod2;
+	diag.mod1 = cfg.mod1;
 #if MD9600_TX_SIG
 	tx_sig_dev = hrc6000_fm_deviation(cfg.uhf, wide).dtmf;
 #endif
@@ -470,9 +482,9 @@ void md9600_c6000_mode(bool dmr, uint32_t hz)
 	if (dmr) {
 #if CONFIG_DMR
 		count(hrc6000_rx_iq_swap(&modem, iq_swap(hz), false));
-		count(hrc6000_dmr_enter(&modem, cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz),
-					cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz),
-					hrc_mic_gain_steps(DMR_MIC_GAIN, mic_input_steps)));
+		uint8_t m2, m1;
+		dmr_pair(hz, &m2, &m1);
+		count(hrc6000_dmr_enter(&modem, m2, m1, hrc_mic_gain_steps(DMR_MIC_GAIN, mic_input_steps)));
 #endif
 		ref_offset(hz);
 		tuned_hz = hz;
@@ -513,8 +525,9 @@ void md9600_c6000_retune(uint32_t hz)
 #endif
 	if (diag.dmr && hz != tuned_hz) {
 		// New channel: its modulation pair, and the receiver searches again
-		count(hrc_set_mod_gain(&modem, cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz),
-				       cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz)));
+		uint8_t m2, m1;
+		dmr_pair(hz, &m2, &m1);
+		count(hrc_set_mod_gain(&modem, m2, m1));
 		stm32_hrc_dmr_rx_restart();
 	}
 	tuned_hz = hz;

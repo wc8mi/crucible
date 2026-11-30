@@ -92,7 +92,10 @@ up to 1.5 s while its squelch waits for a field (a late entry's talk group or gr
 move on from one that doesn't ([p25.md](p25.md) 7.1). Digital monitor on when a zone or VFO scan starts (the hear-all latch, [dmr-voice.md](dmr-voice.md) 1) stays on
 at every stop (`hear_all_latch` in the view), so a call to any talkgroup is played and holds the scan; the channel the
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
-the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell.
+the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell. Settings > Talk & listen >
+Monitor by default asks for it once as a zone scan starts (the UI, `ui_svc_hear_all`), from any channel, and again when
+the setting is turned on during one. Asked for at an FM stop, it is carried for the scan, but the view shows it only at
+the digital stops (`radio_dmon_mode`).
 
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
@@ -858,10 +861,13 @@ new default setting is omitted. The channel editor always retains its full picke
 
 ### 6.1 Reference trim
 
-Settings > Advanced > Freq trim: a fraction of the reference, -10.0 to +10.0 ppm in 0.1 ppm steps, 0 by default
-(`core/radio/ref_trim.c`). It is for a radio whose reference oscillator is off even with its calibration: it moves
-receive and transmit together, FM and DMR. A fraction of the reference moves every carrier by the same fraction, so
-one value holds on every band; the Hz it comes to grows with the frequency.
+Settings > Advanced > Freq trim UHF and Freq trim VHF: a fraction of the reference, -10.0 to +10.0 ppm in 0.1 ppm
+steps, 0 by default (`core/radio/ref_trim.c`). It is for a radio whose reference oscillator is off even with its
+calibration: it moves receive and transmit together, FM and DMR. A fraction of the reference moves every carrier by
+the same fraction, but a radio whose factory calibration or synthesizers differ per band can need another value on
+each band, so there are two: Freq trim VHF for frequencies below 300 MHz (`REF_TRIM_VHF_TOP_HZ`, the top of VHF),
+Freq trim UHF for the rest. Every band in a board's table (`board_t.bands`) lies on one side, so a band takes one
+value over its whole range. The Hz a trim comes to grows with the frequency.
 
 | Trim | At 440 MHz | At 144 MHz |
 |---|---|---|
@@ -869,10 +875,20 @@ one value holds on every band; the Hz it comes to grows with the frequency.
 | 4.5 ppm | 1980 Hz | 648 Hz |
 | 10.0 ppm (the limit) | 4.4 kHz | 1.44 kHz |
 
-The value is held in parts per billion (ppb, 100 a step), an int16: `hal_radio_t.ref_trim`, `settings_t.ref_trim_ppb`,
-the debug link. The UI stores it and applies it at start-up and on each change with `radio_set_ref_trim()`, which
-clamps, rounds to the step and calls `hal_radio_t.ref_trim` when the value differs from the one the board has (the
-board starts at 0, so a start-up with no trim calls nothing). The debug link's SETTING op 35 sets it in RAM only.
+Each value is held in parts per billion (ppb, 100 a step), an int16: `hal_radio_t.ref_trim`, `settings_t.ref_trim_ppb`
+(UHF) and `settings_t.ref_trim_vhf_ppb` (VHF), the debug link. The UI stores them and applies them at start-up and on
+each change with `radio_set_ref_trim()` and `radio_set_ref_trim_vhf()`, which clamp and round to the step. The board
+holds one trim at a time: before each `rx()`, `rx_am()` and `tx()` the radio task hands it the value for the
+frequency it tunes (`radio_ref_trim_tune`), and before `tx_off()` and `dmr_tx_end()` the receive band's again
+(`radio_ref_trim_rx`), so a split across the boundary (a satellite pass, a cross-band link) transmits with the
+transmit band's value and receives with the receive band's. `hal_radio_t.ref_trim` is called only when the value
+differs from the one the board has (the board starts at 0, so a start-up with no trim calls nothing). Setting the
+value of the band not tuned keeps it for that band's next tune: the board is not called and nothing retunes. The
+debug link's SETTING ops 35 (UHF) and 38 (VHF) set them in RAM only.
+
+The VHF value came after the single one. A settings record from before it reads the VHF value as the single trim it
+had (`settings_t.trim_flags`, [settings-store.md](settings-store.md)), so an update moves no radio until its owner sets
+Freq trim VHF.
 
 | Board | Trim |
 |---|---|
@@ -885,11 +901,13 @@ one that applies it when it tunes returns true, and the caller (the UI, the debu
 tune again (`radio_req_retune`, the `RREQ_RETUNE` request). A tune ends a reception in progress, so the radio task tunes
 once the trim has held still `RADIO_RETUNE_SETTLE_MS` (400 ms), not at each step: when idle, after an APRS
 transmission, or at the end of a transmission or the hotspot. Until then the hotspot or a transmission in progress
-keeps the trim it started with on receive. The RF chips' bus stays the radio task's.
+keeps the trim it started with on receive. The RF chips' bus stays the radio task's. A board that latches the trim at
+its receive tune for DMR bursts keeps the receive band's value for a DMR split across the boundary; FM takes the
+transmit band's.
 
 The value is a correction to enter by hand: measure the carrier against a reference (a frequency counter, a service
 monitor, or a hotspot's MMDVMCal BER test) and enter the error with its sign reversed. A radio 2 kHz high at 448.7 MHz
-is 4.5 ppm high and takes -4.5 ppm. [feature-matrix.md](../feature-matrix.md) lists which radios have the hook.
+is 4.5 ppm high and takes -4.5 ppm on UHF. Measure each band the radio uses. [feature-matrix.md](../feature-matrix.md) lists which radios have the hook.
 
 ### 6.2 Receive past the band table (CONFIG_RX_EXT)
 

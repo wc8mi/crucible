@@ -53,19 +53,41 @@ or name, as in the zone's channel list.
 
 ## 3. Home
 
-With `CONFIG_CALLER_DETAILS`, one heard DMR or P25 call expands its pane with the caller's label and numeric ID.
-Database callsign and name use separate lines where they fit. Compact screens combine them; a 64-pixel display
-keeps the inactive channel on one row. P25 labels follow the P25 contact lookup preference. Optional input/output
-audio levels appear on the heard pane when their provider enables them. Two simultaneous calls and large-text
-mode keep the layout below.
+With no call, two panes of the same size, A over B (below). **A call or a transmission expands the active pane**:
+only one channel can be heard at a time, so it takes the screen and the other collapses to its name and one dim row
+(its target; its caller while a second receiver hears it, section 3.1). The active pane is the one transmitting, else
+the one whose audio plays, else the one receiving. When the call ends, both panes are equal again. Large text keeps
+its own layout.
 
+The expanded pane, under its name, PTT/RX/TX pill and in the call screen's order:
+
+| Case | Large | Medium | Small, dim |
+|---|---|---|---|
+| DMR, P25 with `CONFIG_CALLER_DETAILS` | The caller's identity as the call screen draws it (`docs/spec/ui.md`, caller identity): callsign, second word, where the caller is | | "TG 91" or "Private to 5678"; the audio levels where their provider gives them |
+| DMR, P25 without, NXDN | "ID 1234" | "TG 7" or "Private to 5678" | The mode and the channel's details |
+| YSF | The callsign | "DG-ID 12" | |
+| M17 | The callsign | "CAN 0 → @ALL" (the destination where the call is on the radio's own receiver) | |
+| FM, AM | "FM signal", "AM signal" | The frequency (a VFO: the tone and width, its frequency is the name) | The tone and width |
+| A call not played | As above | Why, in amber: "Other TG: not played", "No codec: voice off", "Encrypted: not played", "Other DG-ID: not played", "Other CAN: not played"; "Not played" where the reason is on another receiver | |
+| Transmitting | "TALKING", red | What PTT talks to | The time on air and the time-out, "0:04 of 3:00"; without a row for it, the time at the end of TALKING's row |
+
+A database record uses the room the pane has: callsign, second word and where the caller is where they fit; compact
+panes put callsign and second word on one row and the rest on the next. A 64-pixel display keeps the collapsed channel
+on one row. P25 labels follow the P25 contact lookup preference. A medium line too wide for the screen is drawn small,
+whole. Gallery: `home_dual_rx_nxdn`, `home_dual_rx_ysf`, `home_dual_rx_m17` (rendered by `uiSimAir`, a uiSim build
+with every air mode), `home_dual_rx_fm`, `home_dual_not_played`, `home_dual_rx_b`, `home_dual_tx`, `home_dual_two_rx`.
+
+<img src="screens/240x320/home_dual_rx_nxdn.png" width="200" alt="An NXDN call on A">
+<img src="screens/240x320/home_dual_rx_ysf.png" width="200" alt="A YSF call on A">
+<img src="screens/240x320/home_dual_rx_fm.png" width="200" alt="An FM signal on B">
+<img src="screens/240x320/home_dual_not_played.png" width="200" alt="A DMR call that is not played">
 
 <img src="screens/240x320/home_dual.png" width="200" alt="Dual watch Home, 240x320">
 <img src="screens/240x320/home_dual_rx_b.png" width="200" alt="A call on B">
 <img src="screens/240x320/home_dual_tx.png" width="200" alt="Talking on A">
 <img src="screens/240x320/home_dual_other_zone.png" width="200" alt="B in another zone">
 
-Two panes of the same size, A over B: neither channel is second class. Each pane:
+Without a call, two panes of the same size, A over B: neither channel is second class. Each pane:
 
 | Row | Shows |
 |---|---|
@@ -82,14 +104,13 @@ digit; OK or # tunes it.
 <img src="screens/160x120i5/home_dual_vfo_entry.png" width="200" alt="Frequency entry on the selected B VFO pane">
 
 **Which channel PTT uses** (asked for: "easy to tell which one transmits"): the selected pane's tag is filled and has
-the arrow, and its row 1 always has the **PTT** pill. The other pane has neither. While transmitting, the tag and pill
-turn red and say **TX**, and the line under the panes says "TALKING on A" with the time.
+the arrow, and its row 1 always has the **PTT** pill. The other pane has neither. While transmitting, the pane expands
+(above): its name and pill turn red, the pill says **TX**, and the pane says TALKING with the time.
 
-**Where a call is coming in**: that pane's tag and text turn green, row 2 names the caller with an **RX** pill at its
-right, and the line under the panes says "Receiving on B" with the meter. On the selected pane the pane shows both
-PTT (row 1) and RX (row 2). The other pane dims.
+**Where a call is coming in**: that pane expands (above), its name green with an **RX** pill, or the **PTT** pill when
+it is the selected one; the meter stays on the bottom row. The other pane dims.
 
-**Under the panes**: the state line (TALKING or Receiving) when there is one, then the last calls, newest first, each with its pane's letter: "B Joe
+**Under the panes** (no call): the last calls, newest first, each with its pane's letter: "B Joe
 Smith TG 91 10s ago". Each pane says how long ago its own last call ended, "Heard 7s ago" (or "7s ago") at the right
 of its first row where it fits whole: amber on the pane of the newest call, dim on the other. On displays without room
 for the list (128x64) and no room in the first row, the newest call's pane says "7s ago" at the right of its second
@@ -113,9 +134,10 @@ selected one marked with an arrow at its left, green while a call comes in on it
 
 ### 3.1 Two receivers
 
-With `ui_svc_receivers()` > 1, both panes can receive at once, each with its caller and RX pill. Under the panes there is
-a line per receiving pane: "Receiving on A" with its meter, and "Receiving on B, muted" for the one that is not
-heard; where there is room for one line only, "Receiving on A and B". The strip says RX. Gallery: `home_dual_two_rx`,
+With `ui_svc_receivers()` > 1, both panes can receive at once. The pane heard expands; the other, collapsed, names
+its caller in green with its RX pill. When the heard call ends, the other one is heard and its pane expands. The
+strip says RX. The calls' own fields (why one isn't played, the M17 destination) are read from the radio view only
+when one receiver hears the pane, so with two receivers an unplayed call says "Not played". Gallery: `home_dual_two_rx`,
 `home_dual_two_rx_large_text`. The simulator has `receivers:2`, `rxa:` / `rxb:` and the `rxaend` / `rxbend` tokens; uiFlowTest
 checks a call on each, one ending (the other is then the one heard, and the ended call is listed), and talking on B.
 
@@ -240,3 +262,5 @@ Asked in this design's first round and decided by the owner (2026-10-21):
 8. Nothing ends the watch but a deliberate stop, and power on resumes it (owner, 2026-10-22).
 9. One Back doesn't stop it: two presses within 2 s do. A hold isn't used, since a long Back is Home from anywhere
    (owner, 2026-10-22).
+10. A call or a transmission expands the active pane in every mode, and the other pane collapses to one row
+    (Regula crucible u18, from the prototype in draft PR #93; owner, 2026-11-29).

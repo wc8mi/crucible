@@ -1406,14 +1406,14 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 	}
 	bool pw_temp = v->power != channel_power(v);
 	if (v->ch.mode == RADIO_MODE_P25) {
-		// No sub-audio tone, always 12.5 kHz, no FM squelch: the power, then the NAC heard (F7E: any)
+		// No sub-audio tone, always 12.5 kHz, no FM squelch: the power, then the NAC heard ("NAC any": every NAC)
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "NAC ");
-		sb_hex(&b, v->p25.rx_nac, 3);
+		ui_sb_nac(&b, v->p25.rx_nac);
 		if (x + gfx_text_width(f, buf) <= w)
 			x = gfx_text(f, x, y, buf, ui_col.fg) + f->w;
 		draw_dmon_chip(f, x, y, v->dmr.hear_all_latch);
@@ -1682,6 +1682,16 @@ static bool sending_data(const radio_view_t *v)
 }
 
 // Outside the DMR block: the event banners call it in every build
+#if CONFIG_P25
+void ui_sb_nac(sbuf_t *b, uint16_t nac)
+{
+	if (nac == P25_NAC_ANY)
+		sb_str(b, TR(P25_VALUE_NAC_ANY, "any"));
+	else
+		sb_hex(b, nac, 3);
+}
+#endif
+
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src)
 {
 #if CONFIG_DMR_TRUNK_GW
@@ -2128,6 +2138,32 @@ static void draw_t3_other(const radio_view_t *v, int y)
 }
 #endif
 
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR
+// UI-owned scratch: a full database label must not enlarge the deepest drawing stack on small tasks.
+static char caller_label[49], caller_fit[49];
+static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
+
+// The radio's src_name holds a database record cut to CODEPLUG_NAME_LEN characters ("W8ABC Dave Detro") until the
+// UI's caller cache has the whole record: a name that fills it ends at its last whole word instead
+static void caller_whole_words(char *name)
+{
+	char *space = strlen(name) >= CODEPLUG_NAME_LEN ? strrchr(name, ' ') : NULL;
+	if (space != NULL && space > name)
+		*space = 0;
+}
+#endif
+
+// The caller on one line: a name with the details off is cut in the middle as other names are; with them on, the
+// record is cut at its end (its callsign and name come first)
+static void caller_fit_line(const font_t *f, const char *caller, int w, char *out, size_t len)
+{
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR
+	fit_end(f, caller, w, out, len);
+#else
+	gfx_text_fit(f, caller, w, out, len);
+#endif
+}
+
 // Activity on Home, DMR idle: the last call heard. Two lines where they fit (the caller, then where and when), else
 // one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s ago"
 static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
@@ -2144,6 +2180,17 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	}
 	sb_init(&b, who, sizeof who);
 	sb_caller(&b, &d->last);
+	const char *caller = who;
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR
+	// The whole database record once the caller cache has it, else src_name to its last whole word; either is cut
+	// at its end, never inside a word
+	bool database;
+	caller = ui_svc_caller_text(RADIO_MODE_DMR, d->last.src, &database);
+	if (!caller[0] || !d->last.src_name[0]) {
+		caller_whole_words(who);
+		caller = who;
+	}
+#endif
 	sb_init(&b, where, sizeof where);
 	if (d->last.group) {
 		sb_str(&b, "TG ");
@@ -2154,7 +2201,7 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	sb_chr(&b, ' ');
 	sb_age(&b, s->now_ms - d->last_ms);
 	if (ui_layout.activity_h >= 2 * sm->h) {
-		gfx_text_fit(sm, who, w, fit, sizeof fit);
+		caller_fit_line(sm, caller, w, fit, sizeof fit);
 		gfx_text(sm, 0, y, fit, ui_col.fg);
 		gfx_text_fit(sm, where, w, fit, sizeof fit);
 		gfx_text(sm, 0, y + sm->h, fit, ui_col.dim);
@@ -2165,7 +2212,7 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	gfx_text_fit(sm, where, w - 7 * sm->w, fit, sizeof fit);
 	int ww = gfx_text_width(sm, fit);
 	gfx_text(sm, w - ww, y, fit, ui_col.dim);
-	gfx_text_fit(sm, who, w - ww - sm->w, fit, sizeof fit);
+	caller_fit_line(sm, caller, w - ww - sm->w, fit, sizeof fit);
 	gfx_text(sm, 0, y, fit, ui_col.fg);
 }
 
@@ -2296,39 +2343,68 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 
 
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
-// UI-owned scratch: a full database label must not enlarge the deepest drawing stack on small tasks.
-static char caller_label[49], caller_fit[49];
-
 // A database record starts with a callsign; private contact names are free text. Keep the numeric ID independent
-// of either label. Two rows combine the callsign and name; three rows give each its own line.
-static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback, int x, int y, int rows, const char *destination, color_t color)
+// of either label. A record shows as callsign, second word, then the rest (the name or where the caller is) where the
+// room allows: rows up to bottom (the caller's lines below it stay), the rest word-wrapped on up to 2 rows. Without
+// the room for a row of the rest, "callsign second" share a small row and the rest takes the next, so a small display
+// still shows where the caller is. The ID line is last, with destination after it ("ID 9991234  TS1")
+static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback, int x, int y, int bottom,
+	const char *destination, color_t color)
 {
 	const ui_layout_t *L = &ui_layout;
+	const font_t *sm = L->small;
+	int w = gfx_width() - x;
 	bool database;
 	const char *text = ui_svc_caller_text(mode, id, &database);
-	if (!text[0])
+	if (!text[0]) {
 		text = fallback;
-	const font_t *f = rows >= 3 ? L->large : L->small;
+		database = false;
+	}
+	int room = bottom - y - sm->h;	// the ID line stays
 	if (text[0]) {
 		str_copy(caller_label, sizeof caller_label, text);
-		if (database && rows < 3) {
-			char *first = strchr(caller_label, ' ');
-			char *rest = first ? strchr(first + 1, ' ') : NULL;
+		if (text == fallback)
+			caller_whole_words(caller_label);
+		char *second = database ? strchr(caller_label, ' ') : NULL, *rest = NULL;
+		if (second) {
+			*second++ = 0;
+			rest = strchr(second, ' ');
 			if (rest)
-				*rest = 0;
+				*rest++ = 0;
 		}
-		char *name = database && rows >= 3 ? strchr(caller_label, ' ') : NULL;
-		if (name)
-			*name++ = 0;
-		if (f != L->small && gfx_text_width(f, caller_label) > (gfx_width() - x))
-			f = L->medium;
-		gfx_text_fit(f, caller_label, (gfx_width() - x), caller_fit, sizeof caller_fit);
-		gfx_text(f, x, y, caller_fit, color);
-		y += f->h;
-		if (name && *name) {
-			gfx_text_fit(L->medium, name, (gfx_width() - x), caller_fit, sizeof caller_fit);
-			gfx_text(L->medium, x, y, caller_fit, color);
-			y += L->medium->h;
+		if (room >= L->large->h + (second ? L->medium->h : 0) + (rest ? sm->h : 0)) {
+			const font_t *f = gfx_text_width(L->large, caller_label) <= w ? L->large : L->medium;
+			gfx_text_fit(f, caller_label, w, caller_fit, sizeof caller_fit);
+			gfx_text(f, x, y, caller_fit, color);
+			y += f->h;
+			room -= f->h;
+			if (second && *second) {
+				gfx_text_fit(L->medium, second, w, caller_fit, sizeof caller_fit);
+				gfx_text(L->medium, x, y, caller_fit, color);
+				y += L->medium->h;
+				room -= L->medium->h;
+			}
+			// The rest word-wrapped, the last row cut at its end
+			for (int n = 2; rest && *rest && n > 0 && room >= sm->h; n--) {
+				const char *next = wrap_line(sm, rest, w, caller_fit, sizeof caller_fit);
+				if (*next && (n == 1 || room < 2 * sm->h))
+					fit_end(sm, rest, w, caller_fit, sizeof caller_fit);
+				gfx_text(sm, x, y, caller_fit, color);
+				y += sm->h;
+				room -= sm->h;
+				rest = (char *)next;
+			}
+		} else {
+			if (second)
+				second[-1] = ' ';	// one row: "callsign second"
+			fit_end(sm, caller_label, w, caller_fit, sizeof caller_fit);
+			gfx_text(sm, x, y, caller_fit, color);
+			y += sm->h;
+			if (rest && *rest && room >= 2 * sm->h) {
+				fit_end(sm, rest, w, caller_fit, sizeof caller_fit);
+				gfx_text(sm, x, y, caller_fit, color);
+				y += sm->h;
+			}
 		}
 	}
 	sbuf_t b;
@@ -2337,10 +2413,18 @@ static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback,
 	sb_u32(&b, id, 1);
 	if (destination)
 		sb_str(&b, destination);
-	gfx_text(L->small, x, y, caller_label, text[0] ? ui_col.dim : color);
-	return y + L->small->h;
+	fit_end(sm, caller_label, w, caller_fit, sizeof caller_fit);
+	gfx_text(sm, x, y, caller_fit, text[0] && color == ui_col.fg ? ui_col.dim : color);
+	return y + sm->h;
 }
 #endif
+
+// Why a DMR call isn't heard, NULL when it is: the call screen and dual watch's expanded pane say it
+static const char *dmr_why(const radio_dmr_view_t *d)
+{
+	return d->state == RDMR_RX_OTHER ? (d->call.encrypted ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+		TR(CALL_WHY_OTHER_TG, "Other TG: not played")) : !d->codec ? TR(WHY_NO_CODEC, "No codec: voice off") : NULL;
+}
 
 // Receiving and Transmitting: the call takes the screen below the status strip
 static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
@@ -2431,13 +2515,12 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 
 #if CONFIG_CALLER_DETAILS
 	sb_init(&b, buf, sizeof buf);
-	if (!d->call.src_name[0] && ui_sb_gw_caller(&b, d->call.src)) {
+	bool gateway = !d->call.src_name[0] && ui_sb_gw_caller(&b, d->call.src);
+	if (gateway)
 		y = call_line(L->medium, y, buf, ui_col.fg);
-	} else {
-		y = draw_caller_identity(RADIO_MODE_DMR, d->call.src, d->call.src_name, 0, y,
-			gfx_height() > 64 ? 3 : 2, NULL, d->call.emergency ? ui_col.warn : ui_col.fg);
-	}
 	sb_init(&b, buf, sizeof buf);
+	if (!gateway)
+		sb_str(&b, "  ");	// the slot goes on the ID line, a row more for the caller
 #else
 	// Receiving: the caller large, then ID, alias, talkgroup, signal
 	sb_init(&b, buf, sizeof buf);
@@ -2465,6 +2548,13 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		sb_str(&b, " ENC");	// privacy marker (played only with the key, never after a PI header)
 	if (d->call.emergency)
 		sb_str(&b, TR(CALL_CHIP_EMERGENCY, " EMERGENCY"));
+#if CONFIG_CALLER_DETAILS
+	if (!gateway)	// where or why, and the levels, stay below
+		y = draw_caller_identity(RADIO_MODE_DMR, d->call.src, d->call.src_name, 0, y,
+			L->hint_y - (caller_levels ? 2 : 1) * L->small->h, buf,
+			d->call.emergency ? ui_col.warn : ui_col.fg);
+	else
+#endif
 	y = call_line(L->small, y, buf, d->call.emergency ? ui_col.warn : ui_col.dim);
 	if (d->alias[0] != '\0' && s->alias_show
 #if CONFIG_CALLER_DETAILS
@@ -2509,10 +2599,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		y = call_line(L->small, y, buf, ui_col.fg);
 	}
 	// Then why it isn't heard, or where the call goes ("TG 91 World")
-	const char *why = d->state == RDMR_RX_OTHER ? (d->call.encrypted ?
-		TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
-		TR(CALL_WHY_OTHER_TG, "Other TG: not played")) : !d->codec ? TR(WHY_NO_CODEC, "No codec: voice off") :
-			NULL;
+	const char *why = dmr_why(d);
 	if (why != NULL) {
 		y = call_line(L->small, y, why, ui_col.warn);
 	} else {
@@ -2634,22 +2721,46 @@ static const char *const ysf_voice_mode[4] = { " V/D1", "", " DN", " VW" };
 
 // Why the call isn't played, else who calls and where ("ID 1234 > TG 1", "ID 1234 > Private to 5678"; the ID is
 // missing until the call's link control is read)
+// Why an air call isn't played, NULL when it is (a YSF data transmission is shown, never played: NULL too). Home's
+// call line and dual watch's expanded pane say it
+static const char *air_why(const air_call_t *c)
+{
+#if CONFIG_M17
+	if (c->m17_src != NULL) {
+		// The reason (m17.md 6): encrypted, voice and data (Codec 2 1600), a stream without voice, another CAN
+		return c->played ? NULL : c->m17_deny == M17_DENY_ENC ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+			c->m17_deny == M17_DENY_1600 ? TR(CALL_WHY_M17_1600, "Voice+data: not played") :
+			c->m17_deny == M17_DENY_DATA ? TR(CALL_WHY_NO_VOICE, "No voice: not played") :
+			TR(CALL_WHY_OTHER_CAN, "Other CAN: not played");
+	}
+#endif
+#if CONFIG_YSF
+	if (c->played || c->data)
+		return NULL;
+	return c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+		c->not_dn ? TR(CALL_WHY_NOT_DN, "Not DN voice: not played") :
+		c->dgid >= 0 ? TR(CALL_WHY_OTHER_DGID, "Other DG-ID: not played") :
+		TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+#else
+	if (c->played)
+		return NULL;
+	return c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") : TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+#endif
+}
+
 static void air_call_line(const air_call_t *c, const font_t *f, int y)
 {
 	char buf[64], fit[48];
 	sbuf_t b;
 
+	const char *why = air_why(c);
+	if (why != NULL) {
+		gfx_text_fit(f, why, gfx_width(), fit, sizeof fit);
+		gfx_text(f, 0, y, fit, ui_col.warn);
+		return;
+	}
 #if CONFIG_M17
 	if (c->m17_src != NULL) {
-		if (!c->played) {
-			// The reason (m17.md 6): encrypted, voice and data (Codec 2 1600), a stream without voice, another CAN
-			gfx_text_fit(f, c->m17_deny == M17_DENY_ENC ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
-				c->m17_deny == M17_DENY_1600 ? TR(CALL_WHY_M17_1600, "Voice+data: not played") :
-				c->m17_deny == M17_DENY_DATA ? TR(CALL_WHY_NO_VOICE, "No voice: not played") :
-				TR(CALL_WHY_OTHER_CAN, "Other CAN: not played"), gfx_width(), fit, sizeof fit);
-			gfx_text(f, 0, y, fit, ui_col.warn);
-			return;
-		}
 		// "N0CALL > @ALL CAN 5", shorter as it must: the CAN goes first, the callsign is kept longest
 		for (int keep = 2; keep >= 0; keep--) {
 			sb_init(&b, buf, sizeof buf);
@@ -2667,23 +2778,6 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 		}
 		gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
 		gfx_text(f, 0, y, fit, ui_col.rx);
-		return;
-	}
-#endif
-#if CONFIG_YSF
-	if (!c->played && !c->data) {
-		gfx_text_fit(f, c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
-			c->not_dn ? TR(CALL_WHY_NOT_DN, "Not DN voice: not played") :
-			c->dgid >= 0 ? TR(CALL_WHY_OTHER_DGID, "Other DG-ID: not played") :
-			TR(CALL_WHY_OTHER_TG, "Other TG: not played"), gfx_width(), fit, sizeof fit);
-		gfx_text(f, 0, y, fit, ui_col.warn);
-		return;
-	}
-#else
-	if (!c->played) {
-		gfx_text_fit(f, c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
-			TR(CALL_WHY_OTHER_TG, "Other TG: not played"), gfx_width(), fit, sizeof fit);
-		gfx_text(f, 0, y, fit, ui_col.warn);
 		return;
 	}
 #endif
@@ -3111,7 +3205,9 @@ static int draw_callsign(const char *call, int y, int rows)
 static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_call_t *c)
 {
 	const ui_layout_t *L = &ui_layout;
+#if CONFIG_M17 || CONFIG_YSF
 	int rows = gfx_height() > 64 ? 3 : 2;
+#endif
 	char buf[48], dst[24];
 	sbuf_t b;
 
@@ -3153,14 +3249,16 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #endif
 	{
 #if CONFIG_P25
-		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, rows, NULL, ui_col.fg);
-		sb_str(&b, "NAC ");
-		sb_hex(&b, v->p25.nac, 3);
+		sb_str(&b, "  NAC ");	// on the ID line, a row more for the caller
+		ui_sb_nac(&b, v->p25.nac);
 		if (c->enc)
 			sb_str(&b, " ENC");
+		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, L->hint_y - 2 * L->small->h, buf, ui_col.fg);
+		buf[0] = 0;
 #endif
 	}
-	y = call_line(L->small, y, buf, ui_col.dim);
+	if (buf[0])
+		y = call_line(L->small, y, buf, ui_col.dim);
 #if CONFIG_M17
 	if (c->m17_src != NULL && v->m17.text[0] != '\0')
 		y = call_line(L->small, y, v->m17.text, ui_col.rx);	// the call's META text (m17.md 6.1), as Home's line
@@ -3802,68 +3900,193 @@ static void __attribute__((noinline)) dual_choose(int avail, int gap, dual_fit_t
 
 static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
 
+// The expanded pane's body, from row to bottom: who or what (large), the rest of the call (medium, or why it isn't
+// played), then a dim small line, in the single-watch call screen's order. own: the radio view is this pane's (one
+// receiver, or the transmission), so the call's own fields are read from it. Static buffers: the UI's deepest path
+static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_dual_pane_t *p, bool tx, bool own,
+	int row, int bottom, color_t color)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *sm = L->small;
+	bool tiny = gfx_height() <= 64;
+	static char big[48], mid[48], low[64], fit[48];
+	const char *why = NULL;
+	sbuf_t bb, mb, lb;
+	sb_init(&bb, big, sizeof big);
+	sb_init(&mb, mid, sizeof mid);
+	sb_init(&lb, low, sizeof low);
+	bool audio = !tx && p->heard && ui_svc_rx_audio_text(p->mode, low, sizeof low);
+	if (tx) {
+		// "TALKING", what PTT talks to, the time on air and the time-out
+		sb_str(&bb, TR(STATE_TALKING, "TALKING"));
+		sb_str(&mb, p->target[0] ? p->target : p->detail);
+		sb_mmss(&lb, v->tx_elapsed_ms / 1000u);
+		if (v->tot_s) {
+			sb_str(&lb, TR(PART_OF, " of "));
+			sb_mmss(&lb, v->tot_s);
+		}
+	} else {
+#if CONFIG_DMR
+		if (own && p->mode == RADIO_MODE_DMR)
+			why = dmr_why(&v->dmr);
+#endif
+#if CONFIG_AIR
+		air_call_t c;
+		if (own && p->mode != RADIO_MODE_DMR && p->mode != RADIO_MODE_FM && air_call(v, &c))
+			why = air_why(&c);
+#endif
+		if (!why && !p->heard && p->mode != RADIO_MODE_FM)
+			why = TR(DUAL_WHY_NOT_PLAYED, "Not played");
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
-static bool dual_identity_home(const radio_view_t *v, const ui_state_t *s)
+		if (!why && p->src && (p->mode == RADIO_MODE_DMR || p->mode == RADIO_MODE_P25)) {
+			// The caller's identity as the call screen draws it (u13); the talkgroup line and the levels stay
+			static char destination[24];
+			int audio_h = audio ? sm->h : 0;
+			sb_init(&mb, destination, sizeof destination);
+			sb_str(&mb, p->group ? "  TG " : "  " GLYPH_ARROW " ");
+			sb_u32(&mb, p->dst, 1);
+			row = draw_caller_identity(p->mode, p->src, p->src_name, 0, row, bottom - audio_h - (tiny ? 0 : sm->h),
+				tiny ? destination : NULL, ui_col.fg);
+			if (audio && row + sm->h <= bottom) {
+				gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
+				gfx_text(sm, 0, row, fit, color);
+				row += sm->h;
+			}
+			if (!tiny && row + sm->h <= bottom) {
+				sb_init(&lb, low, sizeof low);
+				sb_str(&lb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
+				sb_u32(&lb, p->dst, 1);
+				gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
+				gfx_text(sm, 0, row, fit, ui_col.dim);
+			}
+			return;
+		}
+#endif
+		if (p->mode == RADIO_MODE_FM) {
+			// What is heard large, then the frequency (a VFO's is the pane's name already) and the tone
+			sb_str(&bb, p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal"));
+			if (p->vfo) {
+				sb_str(&mb, p->detail);
+			} else {
+				sb_freq(&mb, p->rx_hz);
+				sb_str(&mb, " MHz");
+			}
+		} else if ((p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17) && p->src_name[0]) {
+			sb_str(&bb, p->src_name);	// the callsign
+			if (p->mode == RADIO_MODE_YSF) {
+				sb_str(&mb, "DG-ID ");
+				sb_u32(&mb, p->dst, 2);
+			} else {
+				sb_str(&mb, "CAN ");
+				sb_u32(&mb, p->dst, 1);
+#if CONFIG_M17
+				if (own && v->m17.dst[0]) {
+					sb_str(&mb, " " GLYPH_ARROW " ");
+					sb_str(&mb, v->m17.dst);
+				}
+#endif
+			}
+		} else if ((p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_DMR) && p->src) {
+			sb_str(&bb, "ID ");	// the unit or radio ID: no name lookup here
+			sb_u32(&bb, p->src, 1);
+			sb_str(&mb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
+			sb_u32(&mb, p->dst, 1);
+		} else {
+			sb_str(&bb, p->caller);	// "DMR call", "NXDN call": no caller known yet
+		}
+		if (!audio) {
+			// The channel's details, dim: "No tone 25k", "DMR TS1 CC1"
+			sb_init(&lb, low, sizeof low);
+			if (p->mode == RADIO_MODE_FM) {
+				if (!p->vfo)
+					sb_str(&lb, p->detail);
+			} else {
+				sb_str(&lb, ui_mode_name(p->mode));
+				sb_chr(&lb, ' ');
+				sb_str(&lb, p->detail);
+			}
+		}
+	}
+	const font_t *bf = tiny ? sm : gfx_text_width(L->large, big) <= gfx_width() ? L->large : L->medium;
+	const char *second = why ? why : mid;
+	const font_t *mf = tiny || gfx_text_width(L->medium, second) > gfx_width() ? sm : L->medium;	// whole, smaller
+	int top = row;
+	if (big[0]) {
+		gfx_text_fit(bf, big, gfx_width(), fit, sizeof fit);
+		gfx_text(bf, 0, row, fit, tx ? ui_col.tx : ui_col.fg);
+		row += bf->h;
+	}
+	if (second[0] && row + mf->h <= bottom) {
+		gfx_text_fit(mf, second, gfx_width(), fit, sizeof fit);
+		gfx_text(mf, 0, row, fit, why ? ui_col.warn : ui_col.fg);
+		row += mf->h;
+	}
+	if (low[0] && row + sm->h <= bottom) {
+		gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
+		gfx_text(sm, 0, row, fit, audio ? color : tx ? ui_col.fg : ui_col.dim);
+	} else if (tx) {
+		// No row left for the time on air: it goes at the end of TALKING's, without the time-out if need be
+		int room = gfx_width() - gfx_text_width(bf, big) - sm->w;
+		if (gfx_text_width(sm, low) > room) {
+			sb_init(&lb, low, sizeof low);
+			sb_mmss(&lb, v->tx_elapsed_ms / 1000u);
+		}
+		if (gfx_text_width(sm, low) <= room)
+			gfx_text(sm, gfx_width() - gfx_text_width(sm, low), top + bf->h - sm->h, low, ui_col.fg);
+	}
+}
+
+// Dual watch with a call or a transmission (docs/ux/dual-watch.md 3): only one pane can be heard at a time, so the
+// active one takes the screen and the other collapses to its name and one dim row. Active: the pane transmitting,
+// else the one whose audio plays (d->rx), else the one receiving. False when neither is: two equal panes then
+static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_dual_t *d = &s->dual;
-	if (d->rx == UI_DUAL_NONE || d->pane[0].rx == d->pane[1].rx || v->state == RS_TX)
-		return false;
-	const ui_dual_pane_t *p = &d->pane[d->rx];
-	if (!p->heard || !p->src || (p->mode != RADIO_MODE_DMR && p->mode != RADIO_MODE_P25))
+	bool tx = v->state == RS_TX;
+	uint8_t a = tx ? d->sel : d->rx;
+	if (a == UI_DUAL_NONE)
+		a = d->pane[0].rx ? 0 : d->pane[1].rx ? 1 : UI_DUAL_NONE;
+	if (a == UI_DUAL_NONE)
 		return false;
 	const ui_layout_t *L = &ui_layout;
-	const font_t *sm = L->small, *ch = gfx_height() <= 64 ? sm : L->medium;
-	int gap = gfx_height() <= 64 ? 0 : 2;
-	int idle_h = gfx_height() <= 64 ? sm->h : ch->h + sm->h, active_h = L->hint_y - L->strip_h - idle_h - gap;
+	bool tiny = gfx_height() <= 64;
+	const font_t *sm = L->small, *ch = tiny ? sm : L->medium;
+	int gap = tiny ? 0 : 2;
+	int idle_h = tiny ? sm->h : ch->h + sm->h, active_h = L->hint_y - L->strip_h - idle_h - gap;
 	int y = L->strip_h;
-	char buf[64], fit[48], destination[24];
+	static char buf[64], fit[48];
 	for (int i = 0; i < 2; i++) {
 		const ui_dual_pane_t *pane = &d->pane[i];
-		bool active = i == d->rx;
+		bool active = i == a;
 		int h = active ? active_h : idle_h;
-		color_t color = active ? ui_col.rx : ui_col.dim;
+		color_t color = active ? (tx ? ui_col.tx : ui_col.rx) : ui_col.dim;
 		sbuf_t b;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, i ? "B " : "A ");
 		dual_name(s, i, fit, sizeof fit);
 		sb_str(&b, fit);
-		if (!active && gfx_height() <= 64 && pane->target[0]) {
+		// The collapsed pane's one row: its caller while a call comes in there too (two receivers), else its target
+		const char *row1 = pane->rx ? (pane->caller[0] ? pane->caller : TR(STATE_RECEIVING, "Receiving")) :
+			pane->target[0] ? pane->target : pane->detail;
+		if (!active && tiny && row1[0]) {
 			sb_chr(&b, ' ');
-			sb_str(&b, pane->target);
+			sb_str(&b, row1);
 		}
-		const char *word = d->sel == i ? "PTT" : "RX";
-		int pill_w = active || d->sel == i ? dual_pill_w(word) : 0;
+		// The pill: TX on the pane transmitting, RX on a pane receiving that PTT doesn't talk on, else PTT
+		const char *word = active && tx ? "TX" : pane->rx && d->sel != i ? "RX" : "PTT";
+		bool pill = active || d->sel == i || pane->rx;
+		int pill_w = pill ? dual_pill_w(word) : 0;
 		fit_end(ch, buf, gfx_width() - pill_w - (pill_w ? sm->w : 0), fit, sizeof fit);
 		gfx_text(ch, 0, y, fit, color);
-		if (active || d->sel == i)
-			gfx_pill(sm, gfx_width() - pill_w, y, sm->h, word,
-				ui_col.bg, active ? ui_col.rx : ui_col.fg);
+		if (pill)
+			gfx_pill(sm, gfx_width() - pill_w, y, sm->h, word, ui_col.bg,
+				active ? color : pane->rx ? ui_col.rx : ui_col.fg);
 		int row = y + ch->h;
 		if (active) {
-			bool audio = pane->heard && ui_svc_rx_audio_text(pane->mode, buf, sizeof buf);
-			int room = h - ch->h - (audio ? sm->h : 0);
-			int rows = room >= L->large->h + L->medium->h + sm->h ? 3 : 2;
-			sbuf_t db;
-			sb_init(&db, destination, sizeof destination);
-			sb_str(&db, pane->group ? " TG " : " " GLYPH_ARROW " ");
-			sb_u32(&db, pane->dst, 1);
-			row = draw_caller_identity(pane->mode, pane->src, pane->src_name, 0, row, rows,
-				gfx_height() <= 64 ? destination : NULL, ui_col.fg);
-			if (audio && row + sm->h <= y + h) {
-				gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
-				gfx_text(sm, 0, row, fit, color);
-				row += sm->h;
-			}
-			if (gfx_height() > 64 && row + sm->h <= y + h) {
-				sb_init(&b, buf, sizeof buf);
-				sb_str(&b, pane->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
-				sb_u32(&b, pane->dst, 1);
-				gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
-				gfx_text(sm, 0, row, fit, ui_col.dim);
-			}
+			dual_body(v, pane, tx, tx || !d->both, row, y + h, color);
 		} else if (row + sm->h <= y + h) {
-			gfx_text_fit(sm, pane->target[0] ? pane->target : pane->detail, gfx_width(), fit, sizeof fit);
-			gfx_text(sm, 0, row, fit, color);
+			gfx_text_fit(sm, row1, gfx_width(), fit, sizeof fit);
+			gfx_text(sm, 0, row, fit, pane->rx ? ui_col.rx : color);
 		}
 		y += h + gap;
 		if (i == 0 && gap)
@@ -3871,7 +4094,6 @@ static bool dual_identity_home(const radio_view_t *v, const ui_state_t *s)
 	}
 	return true;
 }
-#endif
 
 void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 {
@@ -3883,11 +4105,9 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 	if (s->large_text) {
 		dual_large(v, s);
 	} else
-#if CONFIG_CALLER_DETAILS && CONFIG_DMR
-	if (dual_identity_home(v, s)) {
-		// Both channel panes were drawn with the receiving identity expanded.
+	if (dual_expanded(v, s)) {
+		// A call or a transmission: the active pane took the screen
 	} else
-#endif
 	{
 		int top = L->strip_h, gap = gfx_height() >= UI_TALL_PX ? 6 : 2, pad;
 		dual_fit_t fit;
@@ -4714,7 +4934,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 					sb_chr(&b, ']');
 			}
 		} else {
-			sb_hex(&b, v->p25.tx_nac, 3);
+			ui_sb_nac(&b, v->p25.tx_nac);
 		}
 		return ui_p25_on_settings(v);
 #endif

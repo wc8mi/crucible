@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 RF sequencing (boards/md9600/rfseq_md9600.c) and calibration rows (cal_md9600.c) against a fake board: every
 // line change, bus word, DAC write and delay is logged, and the tests check the order of the receive, transmit and
 // return sequences per board revision, the transmit gates, the error paths and the receiver probe. Nothing here
@@ -11,6 +12,7 @@
 #include "rfseq_md9600.h"
 #include "md9600.h"
 #include "config.h"
+#include "radio/ref_trim.h"
 
 #ifndef CONFIG_MD9600_TX
 #define CONFIG_MD9600_TX	0
@@ -904,6 +906,58 @@ static void test_ref_trim(void)
 	}
 }
 
+#if CONFIG_REF_TRIM
+// The core's reference trim per band (radio/ref_trim.h) on this board: the hook keeps the value for the next tune, as
+// radio_md9600.c's does, and the core hands over the band's value before each tune as the radio task does
+static bool seq_ref_trim(int16_t ppb)
+{
+	rf.trim_ppb = ppb;
+	return true;
+}
+static hal_radio_t seq_radio = { .ref_trim = seq_ref_trim };
+const board_t board = { .radio = &seq_radio };
+
+// Tuning across the bands programs each with its own value (-2.1 ppm UHF, -3.0 ppm VHF, as measured on a radio);
+// a transmission split across them takes the transmit band's, and the return the receive band's
+static void test_ref_trim_bands(void)
+{
+	for (int r = MD9600_REV_V1V3; r < MD9600_REV_COUNT; r++) {
+		if (!md9600_rev_built((md9600_rev_t)r)) {
+			continue;
+		}
+		fresh((md9600_rev_t)r, true);
+		(void)radio_set_ref_trim(-2100);
+		(void)radio_set_ref_trim_vhf(-3000);
+		radio_ref_trim_tune(446000000u, true);
+		CHECK(md9600_rf_rx(&rf, 446000000u, true) == MD9600_RF_OK);
+		CHECK(rf.trim_ppb == -2100 && rf.lo_hz == ref_trim_tune_hz(446000000u, -2100) - MD9600_IF_HZ);
+		radio_ref_trim_tune(145500000u, true);
+		CHECK(md9600_rf_rx(&rf, 145500000u, true) == MD9600_RF_OK);
+		CHECK(rf.trim_ppb == -3000 && rf.lo_hz == ref_trim_tune_hz(145500000u, -3000) + MD9600_IF_HZ);
+		CHECK(rf.lo_hz == 145499563u + MD9600_IF_HZ);	// 436.5 Hz low
+#if CONFIG_MD9600_TX
+		// Receive on UHF, transmit on VHF
+		radio_ref_trim_tune(435000000u, true);
+		CHECK(md9600_rf_rx(&rf, 435000000u, true) == MD9600_RF_OK && rf.trim_ppb == -2100);
+		pa_allowed = true;
+		radio_ref_trim_tune(146520000u, false);
+		CHECK(md9600_rf_tx(&rf, 146520000u, true, 0) == MD9600_RF_OK);
+		CHECK(rf.lo_hz == ref_trim_tune_hz(146520000u, -3000) && rf.tx_hz == 146520000u);
+		radio_ref_trim_rx();
+		md9600_rf_tx_off(&rf);
+		CHECK(rf.trim_ppb == -2100);
+		radio_ref_trim_tune(435000000u, true);
+		CHECK(md9600_rf_rx(&rf, 435000000u, true) == MD9600_RF_OK);
+		CHECK(rf.lo_hz == ref_trim_tune_hz(435000000u, -2100) - MD9600_IF_HZ);
+#endif
+		(void)radio_set_ref_trim(0);
+		(void)radio_set_ref_trim_vhf(0);
+		radio_ref_trim_tune(446000000u, true);
+		CHECK(rf.trim_ppb == 0);
+	}
+}
+#endif
+
 // The squelch's noise window: speech peaks don't close it, a dropped carrier does at once
 static void test_noise_window(void)
 {
@@ -1246,6 +1300,9 @@ int main(void)
 	test_readings();
 	test_noise_window();
 	test_ref_trim();
+#if CONFIG_REF_TRIM
+	test_ref_trim_bands();
+#endif
 	test_cal();
 	test_hwopt();
 	test_rev_text();

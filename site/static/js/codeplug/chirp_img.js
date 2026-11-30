@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A CHIRP image file (.img) of a Baofeng UV-5R into the editing model. An image is a radio's memory followed by a
 // footer CHIRP adds: a marker and a base64 JSON object naming the radio. The memory layout is learned from the
 // bytes of an image and the CSV CHIRP wrote from it (never from CHIRP's source), and only what the pair confirms is
@@ -69,7 +70,7 @@ function tone(v) {
 }
 
 // Add the image's channels to m as importChirp does a CSV's: {counts, notes}
-export function importChirpImg(m, bytes, zoneName = "CHIRP") {
+export function importChirpImg(m, bytes, zoneName = "CHIRP", opts = {}) {
 	const at = footerAt(bytes);
 	if (at < 0) throw new ChirpError("not_chirp");
 	const info = footer(bytes, at);
@@ -103,5 +104,5 @@ export function importChirpImg(m, bytes, zoneName = "CHIRP") {
 		});
 		if (a === null || b === null) notes.set("bad_tone", (notes.get("bad_tone") || 0) + 1);
 	}
-	return importRows(m, rows, zoneName, notes);
+	return importRows(m, rows, zoneName, notes, opts);
 }

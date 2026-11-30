@@ -74,6 +74,7 @@
 #define TL_P25_TX	TL_MIC TL_M17 TL_YSF TL_NXDN " up"
 #define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
+#define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
 #define TL_M17_RX	TL_AGC_TX TL_M17
 #define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
@@ -192,7 +193,7 @@ static const flow_t flows[] = {
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
 	{ "Satellite pass list selects tracking detail", "", "ok 6 9 ok",
-	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988_MHz shows=435.0036_MHz hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
+	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988 shows=435.0036 hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
 	{ "Pass list shows the oldest TLE age", "", "ok 6 9",
 	  "screen=satellite-passes shows=TLE_age shows=1d", 13, false },
 	{ "Pass list warns once for stale TLEs", "satagestale", "ok 6 9",
@@ -237,6 +238,13 @@ static const flow_t flows[] = {
 	  "screen=satellite-passes focus=NOAA_19", 1, false },
 	{ "A new prediction focuses the first pass", "ok 6 9 down satpredict wait:200", "satdone",
 	  "screen=satellite-passes focus=ISS", 0, false },
+	{ "A new prediction shows its progress above the last list", "ok 6 9", "satrepredict wait:200",
+	  "screen=satellite-passes shows=Predicting_passes shows=2/5 shows=ISS shows=NOAA_19 focus=ISS", 0, false },
+	{ "The focused pass stays focused while the progress row comes and goes",
+	  "ok 6 9 down satrepredict wait:200", "satdone",
+	  "screen=satellite-passes focus=NOAA_19", 0, false },
+	{ "A pass from the last list opens while the new one is predicted", "ok 6 9 satrepredict wait:200", "down ok",
+	  "screen=satellite shows=NOAA_19", 2, false },
 	{ "Completed prediction with no passes stays on the list", "satpredict satnopasses ok 6 9", "satdone ok",
 	  "screen=satellite-passes shows=No_passes_in_next_24h", 1, false },
 	{ "Satellite pass list opens from Tools", "", "ok 6 9",
@@ -383,14 +391,52 @@ static const flow_t flows[] = {
 	  "screen=home shows=ID_9991234 hides=Q1ABC", 0, false },
 	{ "P25 full database caller and numeric ID", "p25 dlmode:p25 p25names:on callerdb:on p25rx:9991234,1", "",
 	  "screen=home shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
-	{ "Dual DMR without codec does not expand as heard", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "rxcodec:off",
-	  "screen=home dual=1 hides=ID_9991234", 0, false },
-	{ "Dual filtered DMR does not expand as heard", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "rxfiltered",
-	  "screen=home dual=1 hides=ID_9991234", 0, false },
+	{ "Dual DMR without codec: the pane says why, no name", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g",
+	  "rxcodec:off", "screen=home dual=1 shows=No_codec hides=Q1ABC", 0, false },
+	{ "Dual filtered DMR: the pane says why, no name", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g",
+	  "rxfiltered", "screen=home dual=1 shows=Other_TG:_not_played hides=Q1ABC", 0, false },
 	{ "DMR full database caller and numeric ID", "callerdb:on rx:9991234,91,g", "",
 	  "screen=home shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
+	{ "DMR database record shows where the caller is, the slot on the ID line", "callerdb:on rx:9991234,91,g", "",
+	  "screen=home shows=Springfield shows=TS1", 0, false },
+	{ "Home last heard shows the database record", "callerdb:on " CALLER, "",
+	  "screen=home shows=Q1ABC_Joe", 0, false },
+	{ "P25 database record shows where the caller is, the NAC on the ID line",
+	  "p25 dlmode:p25 p25names:on callerdb:on p25rx:9991234,1", "",
+	  "screen=home shows=Springfield shows=NAC_293", 0, false },
+	// Dual watch with a call (docs/ux/dual-watch.md 3): the active pane takes the screen in every mode, then both panes
+	// come back equal
+#if CONFIG_NXDN
+	{ "Dual NXDN call: unit ID and TG", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
+	  "screen=home dual=1 shows=A_COUNTY_NXDN shows=ID_1234 shows=TG_7", 0, false },
+	{ "Dual NXDN scrambled call: the pane says why", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
+	  "screen=home dual=1 shows=ID_1234 shows=Encrypted:_not_played", 0, false },
+#endif
+#if CONFIG_YSF
+	{ "Dual YSF call: callsign and DG-ID", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12",
+	  "screen=home dual=1 shows=N1ABC shows=DG-ID_12", 0, false },
+	{ "Dual YSF call on another DG-ID: the pane says why", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12,o",
+	  "screen=home dual=1 shows=N1ABC shows=Other_DG-ID:_not_played", 0, false },
+#endif
+#if CONFIG_M17
+	{ "Dual M17 call: callsign, CAN and destination", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
+	  "screen=home dual=1 shows=N1ABC shows=CAN_0 shows=M17-M17", 0, false },
+#endif
+	{ "Dual FM signal on B", "quick 7 ctx 3 2 ok wait:3000 tune:b", "fmrx",
+	  "screen=home dual=1 shows=B_Base_repeater shows=FM_signal", 0, false },
+	{ "Dual transmit: TALKING and the time", "quick 7 ctx 3 5 ok wait:3000", "pttdown wait:2000",
+	  "screen=home dual=1 shows=TALKING shows=0:0", 1, false },
+	{ "Dual call on A, then B, then equal panes", "quick 7 ctx 3 5 ok wait:3000 tune:a",
+	  "rx:9991234,91,g wait:500 expect:shows=A_COUNTY_DMR rxend wait:500 tune:b rx:9997777,3100,g wait:500 "
+	  "expect:shows=B_Metro_DMR expect:shows=ID_9997777 expect:hides=ID_9991234 rxend wait:1000",
+	  "screen=home dual=1 hides=A_COUNTY_DMR hides=B_Metro_DMR", 0, false },
 	{ "P25 dual caller uses P25 source", "p25 chkind:3,p25 up down p25names:on callerdb:on quick 7 tune:a", "p25rx:9991234,7",
 	  "screen=home dual=1 shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
+	// Digital monitor sets the receive NAC to F7E, which takes every NAC: Home says "NAC any", not the raw hex (u21)
+	{ "P25 digital monitor: NAC any", "p25 dlmode:p25", "mondown monup",
+	  "screen=home shows=NAC_any hides=F7E", 1, false },
+	{ "P25 digital monitor off: the channel's NAC", "p25 dlmode:p25", "mondown monup mondown monup",
+	  "screen=home shows=NAC_293 hides=NAC_any", 2, false },
 	{ "P25 caller is unknown before link control", "p25 dlmode:p25 p25rx:0,7", "",
 	  "screen=home shows=TG_7 hides=ID_0", 0, false },
 	{ "P25 caller contact name", "p25 dlmode:p25 p25names:on p25rx:9991234,1", "",
@@ -916,15 +962,21 @@ static const flow_t flows[] = {
 	{ "S unset hardware option on the home screen", "hwopt", "wait:1000", "screen=home shows=Set:_Board_revision", 0, false },
 	{ "S stored hardware option leaves the home screen", "hwopt ok 7 up ok up ok ok long:ok", "long:back",
 	  "screen=home hides=Set:_Board_revision", 1, false },
-	{ "S freq trim opens its page", "trim", "ok 7 up ok up ok", "screen=freq-trim shows=440_MHz shows=144_MHz", 9, false },
-	{ "S freq trim: Down steps 0.1 ppm at once", "trim ok 7 up ok up ok", "down down",
+	// Two rows, the last two of Advanced: Freq trim UHF, then VHF (Up from the top)
+	{ "S freq trim opens its page", "trim", "ok 7 up ok up up ok",
+	  "screen=freq-trim shows=Freq_Trim_UHF shows=440_MHz hides=144_MHz", 10, false },
+	{ "S freq trim VHF opens its page", "trim", "ok 7 up ok up ok",
+	  "screen=freq-trim shows=Freq_Trim_VHF shows=144_MHz hides=440_MHz", 9, false },
+	{ "S freq trim: Down steps 0.1 ppm at once", "trim ok 7 up ok up up ok", "down down",
 	  "set77=-200 shows=-0.2 shows=-88_Hz", 2, false },
-	{ "S freq trim: # 4 5 OK types -4.5 ppm", "trim ok 7 up ok up ok", "ctx 4 5 ok",
+	{ "S freq trim VHF: Down steps its own value", "trim ok 7 up ok up ok", "down down down",
+	  "set194=-300 set77=0 shows=-0.3 shows=-43_Hz", 3, false },
+	{ "S freq trim: # 4 5 OK types -4.5 ppm", "trim ok 7 up ok up up ok", "ctx 4 5 ok",
 	  "set77=-4500 shows=-1980_Hz screen=freq-trim", 4, false },
-	{ "S freq trim: # flips the sign", "trim ok 7 up ok up ok up up", "ctx", "set77=-200", 1, false },
-	{ "S freq trim: BACK takes a digit back", "trim ok 7 up ok up ok 1 2", "back ok", "set77=100", 2, false },
-	{ "S freq trim: past 10.0 ppm is refused", "trim ok 7 up ok up ok 1 0", "1", "toast=Up_to_10.0", 1, false },
-	{ "S freq trim: OK leaves", "trim ok 7 up ok up ok", "ok", "screen=group shows=Freq_trim", 1, false },
+	{ "S freq trim: # flips the sign", "trim ok 7 up ok up up ok up up", "ctx", "set77=-200", 1, false },
+	{ "S freq trim: BACK takes a digit back", "trim ok 7 up ok up up ok 1 2", "back ok", "set77=100", 2, false },
+	{ "S freq trim: past 10.0 ppm is refused", "trim ok 7 up ok up up ok 1 0", "1", "toast=Up_to_10.0", 1, false },
+	{ "S freq trim: OK leaves", "trim ok 7 up ok up up ok", "ok", "screen=group shows=Freq_trim_UHF", 1, false },
 	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
 #if CONFIG_BACKLIGHT_TEST
 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three
@@ -1376,8 +1428,29 @@ static const flow_t flows[] = {
 	{ "S Up/Down on Home: talk target", "ok 7 8 down down ok ok long:back", "up", "talk=91 toast=Talking_to", 1,
 	  false },
 	{ "S Up/Down: back to the default", "ok 7 8 down down ok ok long:back up", "down", "talk=3100", 1, false },
-	{ "S hear all by default", "ok 7 3 down down down down down down down ok long:back", "up up", "hearall=1 pos=5", 2, false },
-	{ "S hear all by default: BACK", "ok 7 3 down down down down down down down ok long:back up up", "back", "hearall=0", 1, false },
+	{ "S hear all by default", HEAR_ALL_DEFAULT, "up up", "hearall=1 pos=5", 2, false },
+	{ "S hear all by default: BACK", HEAR_ALL_DEFAULT " up up", "back", "hearall=0", 1, false },
+	// Every channel with digital monitor (radio_dmon_mode), not only DMR; and a zone scan carries it from wherever it
+	// started, an FM channel too, so every digital stop hears all
+#if CONFIG_NXDN
+	{ "S hear all by default: an NXDN channel", HEAR_ALL_DEFAULT " chkind:3,nxdn", "dlpos:3 dlmode:nxdn",
+	  "mode=nxdn hearall=1", 0, false },
+	{ "S hear all by default: DMR to NXDN for now", HEAR_ALL_DEFAULT, "dlmode:nxdn", "mode=nxdn hearall=1", 0, false },
+#endif
+#if CONFIG_P25
+	{ "S hear all by default: a P25 channel", HEAR_ALL_DEFAULT " chkind:3,p25", "dlpos:3 dlmode:p25",
+	  "mode=p25 hearall=1", 0, false },
+#endif
+	{ "S hear all by default: not on FM", HEAR_ALL_DEFAULT " chhz:3,146520000", "dlpos:3", "mode=fm hearall=0", 0,
+	  false },
+	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12,
+	  false },
+	{ "S hear all by default: a zone scan from FM", HEAR_ALL_DEFAULT " chhz:3,146520000 dlpos:3", "ok 6 1",
+	  "scanning=1 hearall=0 scanhearall=1", 3, false },
+	{ "S hear all by default off: a zone scan from FM", "chhz:3,146520000 dlpos:3", "ok 6 1",
+	  "scanning=1 scanhearall=0", 3, false },
+	{ "S hear all by default turned on during a zone scan", "chhz:3,146520000 dlpos:3 ok 6 1", HEAR_ALL_DEFAULT,
+	  "scanning=1 scanhearall=1", 12, false },
 	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down ok", "set70=0", 10, false },
 #if CONFIG_TX_MIC_LIMITER
 	// The Digital AGC rows sit near the end of Talk & listen (TL_* above): with a switch On its rows are dimmed and
@@ -2029,6 +2102,8 @@ static const flow_t flows[] = {
 
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
+	{ "Satellite detail shows frequencies in MHz", "", "ok 6 9 ok",
+	  "screen=satellite shows=144.9988_MHz shows=435.0036_MHz", 13, false },
 	{ "Satellite detail rounds AOS and LOS timers up", "satfuturepass",
 	  "ok 6 9 ok",
 	  "screen=satellite shows=\x87_in shows=0:02 shows=\x88_in shows=0:03", 13, false },
@@ -2040,7 +2115,24 @@ static const flow_t satellite_detail_flows[] = {
 static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
 	  "ok 6 9 ok",
-	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03", 13, false },
+	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=-12\x83", 13, false },
+	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint
+	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
+	  "screen=satellite shows=RX_144.9988 shows=TX_435.0036 hides=MHz shows=Now shows=1:32 shows=N "
+	  "shows=33\x83 hides=Up_Down_satellite hides=OK_track hides=Back", 13, false },
+	{ "128x64 satellite detail while the pass is predicted", "satpathpending", "ok 6 9 ok",
+	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N hides=33\x83", 13, false },
+	{ "128x64 satellite detail when tracking is off", "", "ok 6 9 ok ok",
+	  "screen=satellite shows=Off shows=Up_Down_satellite hides=N hides=33\x83", 14, false },
+	// No hint, the same keys: Back, Up/Down pick, OK track, hold OK arms SO-50 with its toast
+	{ "128x64 satellite detail: Back works without the hint", "", "ok 6 9 ok back",
+	  "screen=satellite-passes", 14, false },
+	{ "128x64 satellite detail: Down picks the next satellite", "", "ok 6 9 ok down",
+	  "screen=satellite hides=ISS", 14, false },
+	{ "128x64 satellite detail: OK stops tracking", "", "ok 6 9 ok ok",
+	  "screen=satellite sattracking=0", 14, false },
+	{ "128x64 satellite detail: hold OK arms SO-50, the toast shows", "", "ok 6 9 down down ok long:ok",
+	  "screen=satellite shows=SO-50 toast=SO-50_arm_requested", 16, false },
 };
 #endif
 
@@ -3267,6 +3359,19 @@ static int check_name_is_id(void)
 }
 
 #if CONFIG_SATELLITE_TLE
+// The text column's right edge on the satellite screen: the screen's, or beside the plot on a short screen (128x64)
+// the plot's left edge less its gap. from_x: right of the text; rows y0 down to the hint row
+static int satellite_text_right(int from_x, int y0)
+{
+	if (gfx_height() > 64)
+		return gfx_width();
+	for (int x = from_x; x < gfx_width(); x++)
+		for (int y = y0; y < ui_layout.hint_y; y++)
+			if (gfx_get_pixel(x, y) != 0)
+				return x - 3;
+	return -1;
+}
+
 static int check_satellite_countdowns(void)
 {
 	static const char *const geoms[] = { "128x64", "160x120i5", "160x128", "240x320", "240x320i10x5" };
@@ -3283,7 +3388,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("1:32", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != gfx_width() ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
 		    !sim_text_has_color(GLYPH_UP, ui_col.dim) || !sim_text_has_color("Now", ui_col.fg)) {
 			printf("FAIL satellite countdown alignment/colors [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -3318,7 +3423,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("0:03", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != gfx_width() ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
 		    (gfx_bpp() != 1 && sim_text_has_color("0:02", ui_col.rx))) {
 			printf("FAIL satellite future countdowns [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -3331,6 +3436,47 @@ static int check_satellite_countdowns(void)
 				printf("FAIL satellite pending LOS [%s]: %s\n", geoms[i], err);
 				return 1;
 			}
+		}
+	}
+	return 0;
+}
+
+// 128x64: the plot takes the right of the screen down to the bottom edge; the elevation now, in a font larger than
+// the rows', sits under the countdown, left of the plot; no key hint. With tracking off there is no plot and the hint
+// takes the row
+static int check_satellite_small_plot(void)
+{
+	char err[160] = "";
+	const sim_geom_t *geom = sim_geom_find("128x64");
+	for (int tracking = 1; tracking >= 0; tracking--) {
+		sim_reset(geom, SIM_MAP_M);
+		if (!sim_run(tracking ? "ok 6 9 ok" : "ok 6 9 ok ok", err, sizeof err)) {
+			printf("FAIL satellite 128x64 plot: %s\n", err);
+			return 1;
+		}
+		int ink_right = 0, ink_bottom_right = 0;
+		for (int y = ui_layout.strip_h; y < gfx_height(); y++)
+			for (int x = gfx_width() * 3 / 5; x < gfx_width(); x++)
+				if (gfx_get_pixel(x, y) != 0) {
+					ink_right++;
+					ink_bottom_right += y > ui_layout.hint_y;
+				}
+		int x, y, w, h, set_x, set_y, set_w, set_h;
+		bool back = sim_text_bounds("Back", &x, &y, &w, &h);
+		if (!tracking) {
+			if (!back || x + w != gfx_width() - 1) {
+				printf("FAIL satellite 128x64 tracking off: Back %d at %d\n", back, back ? x + w : -1);
+				return 1;
+			}
+			continue;
+		}
+		bool elevation = sim_text_bounds("33" GLYPH_DEGREE, &x, &y, &w, &h);
+		bool set = sim_text_bounds("1:32", &set_x, &set_y, &set_w, &set_h);
+		if (ink_right == 0 || ink_bottom_right == 0 || back || !elevation || !set || h <= set_h ||
+		    y < set_y + set_h || y + h > gfx_height() || x != 0 || x + w > gfx_width() * 3 / 5) {
+			printf("FAIL satellite 128x64 plot: ink %d, below the hint line %d, Back %d, elevation %d at %d,%d "
+			       "%dx%d\n", ink_right, ink_bottom_right, back, elevation, x, y, w, h);
+			return 1;
 		}
 	}
 	return 0;
@@ -3486,6 +3632,8 @@ int main(void)
 	if (check_satellite_countdowns() != 0)
 		return 1;
 	if (check_satellite_path_endpoint_colors() != 0)
+		return 1;
+	if (check_satellite_small_plot() != 0)
 		return 1;
 #endif
 	static const struct { sim_map_t map; const char *name, *geom; } runs[] = {

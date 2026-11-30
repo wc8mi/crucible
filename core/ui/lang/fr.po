@@ -1383,12 +1383,12 @@ msgctxt "DUAL_VALUE_M17_CALL"
 msgid "M17 call"
 msgstr "Appel M17"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "Signal AM"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_FM_SIGNAL"
 msgid "FM signal"
 msgstr "Signal FM"
@@ -3389,9 +3389,14 @@ msgid "0-9 type  OK edit/save  Back"
 msgstr "0-9 tape OK mod/sauv"
 
 #: core/ui/ui_menus.c
-msgctxt "TRIM_TITLE"
-msgid "Freq Trim"
-msgstr "Calibrage fréq."
+msgctxt "TRIM_TITLE_VHF"
+msgid "Freq Trim VHF"
+msgstr "Calib. fréq. VHF"
+
+#: core/ui/ui_menus.c
+msgctxt "TRIM_TITLE_UHF"
+msgid "Freq Trim UHF"
+msgstr "Calib. fréq. UHF"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_BODY_AT"
@@ -4759,9 +4764,14 @@ msgid "RX past bands"
 msgstr "RX hors bandes"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_FREQ_TRIM"
-msgid "Freq trim"
-msgstr "Ajustement fréq."
+msgctxt "SET_ROW_FREQ_TRIM_UHF"
+msgid "Freq trim UHF"
+msgstr "Ajust. fréq. UHF"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_ROW_FREQ_TRIM_VHF"
+msgid "Freq trim VHF"
+msgstr "Ajust. fréq. VHF"
 
 #: core/ui/ui_menus.c
 msgctxt "AES_RECOVERY_TITLE"
@@ -5894,6 +5904,11 @@ msgid "Ask to add your ID"
 msgstr "Faites ajouter votre ID"
 
 #: core/ui/ui_screens.c
+msgctxt "P25_VALUE_NAC_ANY"
+msgid "any"
+msgstr "tous"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
 msgid "Phone line"
 msgstr "Ligne téléphonique"
@@ -6079,6 +6094,16 @@ msgid " CLIP"
 msgstr " SAT"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_ENCRYPTED"
+msgid "Encrypted: not played"
+msgstr "Chiffré : non lu"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_TG"
+msgid "Other TG: not played"
+msgstr "Autre TG : non lu"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "Privé "
@@ -6137,16 +6162,6 @@ msgstr " tardif"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " URGENCE"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_ENCRYPTED"
-msgid "Encrypted: not played"
-msgstr "Chiffré : non lu"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_TG"
-msgid "Other TG: not played"
-msgstr "Autre TG : non lu"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"
@@ -6332,6 +6347,11 @@ msgstr "{# 1 parl A Ret stop|# 1 parl A}"
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# options  Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_WHY_NOT_PLAYED"
+msgid "Not played"
+msgstr "Non lu"
 
 #: core/ui/ui_screens.c
 msgctxt "BANNER_HINT_OPEN"

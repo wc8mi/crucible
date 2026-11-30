@@ -1076,6 +1076,52 @@ static void test_satellite_pass_squelch(void)
 }
 
 // A listen-only profile (TX 0): tracking tunes the downlink and PTT is refused as receive only, whatever the channel
+// The screen through a pass (satellite.md 4): with the squelch closed (Pass squelch Normal, no signal) the view still
+// wakes the light from AOS to LOS, so it stays full past the off time-out; after LOS the usual dim and off times run.
+// The UI task's loop (ui.c) as it is: the last wake starts the idle time batt_backlight_pct reads
+static void test_satellite_pass_backlight(void)
+{
+	setup_codeplug();
+	start();
+	const uint16_t dim_s = 30u, off_s = 120u;
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_NORMAL);
+	rx_signal(120, true);				// no carrier
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.sat_pass && !radio_view_wakes(&sm.view));
+
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS
+	uint32_t woke = now;
+	for (uint32_t s = 0u; s < 2u * off_s; s++) {	// longer than the off time-out, an update a second
+		now += 1000u;
+		sat_pass(SATELLITE_TRACKING_VISIBLE);
+		poll_for(RADIO_POLL_MS);
+		if (radio_view_wakes(&sm.view))
+			woke = now;
+	}
+	CHECK(sm.view.state == RS_IDLE && sm.view.sat_pass);
+	CHECK(batt_backlight_pct(100u, dim_s, off_s, now - woke, BATT_OK) == 100u);
+
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS: the usual schedule from the last wake
+	poll_for(RADIO_POLL_MS);
+	CHECK(!sm.view.sat_pass && !radio_view_wakes(&sm.view));
+	CHECK(batt_backlight_pct(100u, dim_s, off_s, dim_s * 1000u, BATT_OK) == 20u);
+	CHECK(batt_backlight_pct(100u, dim_s, off_s, off_s * 1000u, BATT_OK) == 0u);
+
+	// Up again, then tracking stops mid-pass: no longer lit by the pass
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.sat_pass && radio_view_wakes(&sm.view));
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(!sm.view.sat_pass && !radio_view_wakes(&sm.view));
+
+	// And off another channel: tracking ended with it
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.sat_pass);
+	req(RREQ_CH_STEP, 1);
+	CHECK(!sm.view.sat_pass);
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_OPEN);
+}
+
 static void test_satellite_listen_only_refuses_ptt(void)
 {
 	setup_codeplug();
@@ -1128,7 +1174,21 @@ static void test_satellite_override(void)
 	CHECK(hw.rx_calls == rx_calls);
 	CHECK(sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 10u);
 	req(RREQ_PTT, 0);
-	CHECK(sm.view.ch.rx_hz == nominal_rx + 20u && sm.view.ch.tx_hz == nominal_tx + 20u);
+	// After the transmission the uplink takes the newest target; 10 Hz is inside the downlink's deadband
+	CHECK(sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 20u);
+	// A new uplink alone never retunes the receiver (a click on the speaker): the board gets it at key-up
+	rx_calls = hw.rx_calls;
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 900u, nominal_tx + 500u, 900, 500, now);
+	CHECK(hw.rx_calls == rx_calls && sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 500u);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == nominal_tx + 500u);
+	req(RREQ_PTT, 0);
+	sm.view.state = RS_IDLE;
+	// 1 kHz off: the receiver follows
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 1010u, nominal_tx + 500u, 1010, 500, now);
+	CHECK(hw.rx_calls > rx_calls && hw.rx_hz == nominal_rx + 1010u);
 	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
 				 true, 100000000u, 100000000u, 0, 0, now + 30u);
 	CHECK(sm.satellite_view.status == 1u);
@@ -1192,6 +1252,73 @@ static void test_satellite_override(void)
 	req(RREQ_PTT, 0);
 	CHECK(sm.view.ch.rx_hz == restore_rx && sm.view.ch.tx_hz == restore_tx);
 	CHECK(sm.view.ch.mode == restore_mode);
+}
+
+static uint64_t isqrt64(uint64_t v)
+{
+	uint64_t r = 0u, bit = 1ull << 62;
+	while (bit > v)
+		bit >>= 2;
+	for (; bit != 0u; bit >>= 2) {
+		if (v >= r + bit) {
+			v -= r + bit;
+			r = (r >> 1) + bit;
+		} else {
+			r >>= 1;
+		}
+	}
+	return r;
+}
+
+// A satellite's Doppler shift on f_hz at t_s from TCA: a straight flyby at 7.3 km/s passing 600 km away, which gives a
+// 70 cm downlink about 130 Hz/s at TCA (a high LEO pass: satellite.md 4). Approaching is positive
+static int32_t flyby_doppler_hz(uint32_t f_hz, int32_t t_s)
+{
+	const int64_t v_ms = 7300, d_m = 600000, c_ms = 299792458;
+	int64_t x = v_ms * t_s;
+	int64_t r = (int64_t)isqrt64((uint64_t)(d_m * d_m + x * x));
+	int64_t range_rate = v_ms * x / r;	// m/s, negative while it approaches
+	return (int32_t)(-(int64_t)f_hz * range_rate / c_ms);
+}
+
+// A whole pass: the receiver retunes about once per kilohertz of Doppler, not once a second (each retune is a click
+// on the speaker), stays within the deadband of the target, and the uplink follows to the hertz with no retune at all
+static void test_satellite_pass_retunes(void)
+{
+	setup_codeplug();
+	start();
+	const uint32_t down = 436795000u, up = 145850000u;
+	int rx_calls = -1, updates = 0, rx_moves = 0, tx_moves = 0;
+	uint32_t worst_rx = 0u, worst_tx = 0u, last_rx = 0u, last_tx = 0u;
+	for (int32_t t = -450; t <= 450; t++, updates++) {
+		uint32_t rx = (uint32_t)((int32_t)down + flyby_doppler_hz(down, t));
+		uint32_t tx = (uint32_t)((int32_t)up - flyby_doppler_hz(up, t));
+		now += 1000u;
+		radio_sm_satellite_update(&sm, true, 2u, 3u, down, up, 670u, true, rx, tx,
+					 (int64_t)rx - down, (int64_t)tx - up, now);
+		if (rx_calls < 0) {
+			rx_calls = hw.rx_calls;	// from the first update on: that one sets the channel up
+		} else {
+			rx_moves += sm.view.ch.rx_hz != last_rx;
+			tx_moves += sm.view.ch.tx_hz != last_tx;
+		}
+		last_rx = sm.view.ch.rx_hz;
+		last_tx = sm.view.ch.tx_hz;
+		uint32_t erx = hw.rx_hz > rx ? hw.rx_hz - rx : rx - hw.rx_hz;
+		uint32_t etx = sm.view.ch.tx_hz > tx ? sm.view.ch.tx_hz - tx : tx - sm.view.ch.tx_hz;
+		worst_rx = erx > worst_rx ? erx : worst_rx;
+		worst_tx = etx > worst_tx ? etx : worst_tx;
+	}
+	int retunes = hw.rx_calls - rx_calls;
+	// About 21 kHz of Doppler over the pass: some 21 retunes against 900 one-second updates
+	CHECK(updates == 901);
+	CHECK(retunes >= 15 && retunes <= 25);
+	// One rx() per downlink step and none for the hundreds of uplink steps between them (each was a click)
+	CHECK(retunes == rx_moves);
+	CHECK(tx_moves > 300);
+	CHECK(worst_rx < 1000u);
+	CHECK(worst_tx < 10u);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.satellite_view.tracking);
 }
 
 #if CONFIG_FM_TX_TONES
@@ -1671,6 +1798,47 @@ static void test_power(void)
 	req(RREQ_POWER, 1);
 	req(RREQ_CLEAR_TEMP, 0);
 	CHECK(sm.view.power == 1 && !sm.view.temporary);
+}
+
+// The reference trim per band (radio/ref_trim.h; radio-features.md 6.1): each tune hands the board the value for the
+// frequency it tunes to, a transmission split across the bands the transmit band's, and its end the receive band's
+// again; setting the band not tuned waits for its next tune
+static void test_ref_trim_bands(void)
+{
+#if CONFIG_REF_TRIM
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	(void)radio_set_ref_trim(-2100);
+	(void)radio_set_ref_trim_vhf(-3000);
+	req(RREQ_VFO_SET, 146520000);
+	CHECK(hw.rx_hz == 146520000 && ref_trim_ppb == -3000 && radio_ref_trim_board() == -3000);
+	req(RREQ_VFO_SET, 446000000);		// a band change: the UHF value before the tune
+	CHECK(hw.rx_hz == 446000000 && ref_trim_ppb == -2100);
+	req(RREQ_VFO_SET, 440000000);		// the same band: nothing to hand over
+	CHECK(ref_trim_ppb == -2100);
+
+	// The band not tuned: kept for its next tune, the board untouched and no retune asked for
+	CHECK(!radio_set_ref_trim_vhf(-2800) && ref_trim_ppb == -2100 && radio_ref_trim_vhf() == -2800);
+	// The band tuned: the board takes it (true: at the next tune, which the caller asks for)
+	CHECK(radio_set_ref_trim(-2000) && ref_trim_ppb == -2000);
+
+	// A split: receive on UHF, transmit on VHF, as a satellite pass or a cross-band link
+	req(RREQ_VFO_TX, 146000000);
+	if (sm.view.ch.tx_hz == 146000000) {
+		req(RREQ_PTT, 1);
+		CHECK(sm.view.state == RS_TX && hw.tx_hz == 146000000 && ref_trim_ppb == -2800);
+		req(RREQ_PTT, 0);
+		CHECK(ref_trim_ppb == -2000 && radio_ref_trim_board() == -2000);
+	} else {
+		CHECK(!"the VFO took no split across the bands");
+	}
+	req(RREQ_VFO_SET, 145500000);		// VHF again: its value
+	CHECK(ref_trim_ppb == -2800);
+	(void)radio_set_ref_trim(0);
+	(void)radio_set_ref_trim_vhf(0);
+	CHECK(ref_trim_ppb == 0);
+#endif
 }
 
 static void test_vfo(void)
@@ -5328,14 +5496,18 @@ static void test_ui_glue(void)
 	settings_t sv;
 	settings_read(&sv);
 	CHECK(sv.auto_lock_s == 60 && sv.mic_gain == 8 && sv.long_press_ms == 900 && sv.gps == 1 && sv.pos_send_s == 300);
-	// The reference trim (radio-features.md 6.1): stored rounded to 0.1 ppm, and applying it reaches the board
+	// The reference trims (radio-features.md 6.1): each stored rounded to 0.1 ppm, and applying them gives the board
+	// the one for the band it is tuned on
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2140) && ui_svc_setting_get(UI_SET_REF_TRIM) == -2100);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3040) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -3000);
 	settings_read(&sv);
-	CHECK(sv.ref_trim_ppb == -2100);
+	CHECK(sv.ref_trim_ppb == -2100 && sv.ref_trim_vhf_ppb == -3000 && (sv.trim_flags & SETTINGS_TRIM_VHF));
 	ui_svc_apply(UI_SET_REF_TRIM, ui_svc_setting_get(UI_SET_REF_TRIM));
-	CHECK(ref_trim_ppb == -2100);
+	ui_svc_apply(UI_SET_REF_TRIM_VHF, ui_svc_setting_get(UI_SET_REF_TRIM_VHF));
+	CHECK(ref_trim_ppb == (ref_trim_vhf(hw.rx_hz) ? -3000 : -2100));
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, 30000) && ui_svc_setting_get(UI_SET_REF_TRIM) == 10000);
-	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2100));
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -30000) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -10000);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2100) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
 #if CONFIG_DUAL_WATCH
 	// Dual watch's B, and whether the watch ran and which channel was selected (it comes back at power on)
 	CHECK(ui_svc_setting_set(UI_SET_DUAL_B, 37) && ui_svc_setting_get(UI_SET_DUAL_B) == 37);
@@ -10109,6 +10281,24 @@ static void test_nxdn_scan(void)
 	nxdn_engine_tx_stop(&nfar);
 	run(600);
 	req(RREQ_SCAN, RSCAN_STOP);
+	// Digital monitor asked for on the FM channel the scan starts from (the UI's Monitor by default): the view shows it
+	// only at digital stops, and the other RAN's call holds the NXDN stop and plays. The scan's end keeps it there
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(!sm.view.dmr.hear_all_latch);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	nfar_begin(true, 9, 2004, false, 21);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	CHECK(scan_holds_on(3, 4000, &visits) && sm.view.dmr.hear_all_latch);
+	run(500);
+	CHECK((v->flags & RADIO_NXDN_PLAYED) && v->dst == 21 && v->ran == 9);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.channel_number == 3 && sm.view.dmr.hear_all_latch);
+	nxdn_engine_tx_stop(&nfar);
+	run(600);
+	req(RREQ_DMR_HEAR_ALL, 0);
 
 	// A 4800 bit/s channel on a board that only transmits 2400 symbols/s: never a stop. At 9600 it is one again
 	stored_nxdn[3].conv.rate9600 = false;
@@ -14161,7 +14351,9 @@ int main(void)
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
+	test_satellite_pass_retunes();
 	test_satellite_pass_squelch();
+	test_satellite_pass_backlight();
 	test_satellite_listen_only_refuses_ptt();
 #if CONFIG_FM_TX_TONES
 	test_so50_arm();
@@ -14177,6 +14369,7 @@ int main(void)
 	test_deny_flash_then_tx();
 	test_timeout();
 	test_power();
+	test_ref_trim_bands();
 	test_vfo();
 	test_vfo_quick_settings_kept();
 	test_no_codeplug();

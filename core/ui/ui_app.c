@@ -23,6 +23,7 @@
 #include "fmt.h"
 #include "i18n.h"
 #include "input/input.h"
+#include "radio/scan.h"
 #include "radio/tones.h"
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
@@ -91,7 +92,8 @@ static bool power_off_due;		// auto power off: the housekeeping task switches of
 static bool batt_warned;		// the low battery banner was shown at this level (cleared 3 % above it)
 static uint32_t batt_warned_ms;
 #if CONFIG_DMR
-static uint32_t hear_all_key;		// the channel hear all by default last latched on (vfo, zone, position, mode)
+static uint64_t hear_all_key;		// the channel hear all by default last latched on (mode, zone, channel)
+static bool hear_all_scanned;		// hear all by default was asked for in this zone scan
 #endif
 static char emerg_name[CODEPLUG_NAME_LEN + 1];
 
@@ -2262,6 +2264,7 @@ void ui_app_init(void)
 	off_warned = power_off_due = batt_warned = false;
 #if CONFIG_DMR
 	hear_all_key = 0;
+	hear_all_scanned = false;
 #endif
 	has_quick_key = ui_has_action(ACT_QUICK);
 	has_unlock_key = has_quick_key || ui_has_action(ACT_BACK);
@@ -2321,6 +2324,7 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_st.hear_all_default = v != 0;
 #if CONFIG_DMR
 		hear_all_key = 0;
+		hear_all_scanned = false;	// turned on during a zone scan: on from now for the rest of it
 #endif
 		break;
 	case UI_SET_MESSAGE_TONE: ui_st.message_tone = v != 0; break;
@@ -2769,17 +2773,32 @@ static void battery_tick(const radio_view_t *v)
 }
 
 #if CONFIG_DMR
-// Hear all by default (Settings > Talk & listen): latched on each time a DMR channel is selected (not by a scan
-// passing through); BACK on Home still turns it off until the next channel
+// Hear all by default (Settings > Talk & listen): latched on each time a channel with digital monitor is selected
+// (radio_dmon_mode: DMR, conventional NXDN and P25, M17), and again when a temporary mode change makes it one. A zone
+// scan asks for it once, so every digital stop hears all (the radio core carries it through the scan, #595), from
+// wherever the scan started. BACK on Home still turns it off: until the next channel, or for the rest of the scan.
+// Not in the VFO (dmr-voice.md) or the hotspot, and not by a dual watch or VFO scan passing through
 static void hear_all_tick(const radio_view_t *v)
 {
-	if (!ui_st.hear_all_default || !(ui_svc_features() & UI_FEAT_HEAR_ALL) || v->scan != 0)
+	if (v->scan != SCAN_ZONE)
+		hear_all_scanned = false;
+	if (!ui_st.hear_all_default || !(ui_svc_features() & UI_FEAT_HEAR_ALL))
 		return;
-	if (v->vfo || v->hotspot || v->ch.mode != RADIO_MODE_DMR) {
-		hear_all_key = 0;	// back on a DMR channel later: on again
+	if (v->scan == SCAN_ZONE) {
+		if (!hear_all_scanned) {
+			hear_all_scanned = true;
+			if (!v->dmr.hear_all_latch)
+				ui_svc_hear_all(true);	// the view's latch follows at the next digital stop
+		}
 		return;
 	}
-	uint32_t key = 0x80000000u | ((uint32_t)v->zone_index << 16) | v->channel_number;
+	if (v->scan != SCAN_OFF)
+		return;
+	if (v->vfo || v->hotspot || !radio_dmon_mode(&v->ch)) {
+		hear_all_key = 0;	// back on such a channel later: on again
+		return;
+	}
+	uint64_t key = ((uint64_t)(v->ch.mode + 1u) << 32) | ((uint32_t)v->zone_index << 16) | v->channel_number;
 	if (key == hear_all_key)
 		return;
 	hear_all_key = key;
