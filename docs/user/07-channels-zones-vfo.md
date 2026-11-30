@@ -265,7 +265,7 @@ is always the FM broadcast step, whatever the VFO step. The step is in the statu
 
 ### Split (repeater offset)
 
-In the VFO, **\***, **5** (**\***, **6** in the DMR VFO) is **TX freq** (the split): TX against RX, "Off" or the offset ("+600k",
+In the VFO, **\***, **5** is **TX freq** (the split): TX against RX, "Off" or the offset ("+600k",
 "-5M").
 
 <img src="../ux/screens/160x120i5/quick_vfo_split.png" width="200" alt="Typing a TX frequency in TX freq">
