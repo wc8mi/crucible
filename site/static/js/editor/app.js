@@ -27,6 +27,7 @@ import { History } from "./undo.js";
 import { zonePick } from "./zonesfield.js";
 import { joinZone, leaveZone } from "../codeplug/zones.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey, powerOptions } from "./views.js";
+import { openModal } from "./modal.js";
 import { formBulkGroups, columnBulkGroups, runBulk, zoneApply } from "./bulk.js";
 import { bulkDialog } from "./bulkdialog.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
@@ -1400,14 +1401,13 @@ function dialog(title, body, okLabel, onOk, onClose = () => {}, { cancel = t("ed
 	const close = () => d.close();
 	const acts = h("div", { class: "confirm-actions" }, button(cancel, close));
 	if (okLabel) acts.append(button(okLabel, () => onOk(close), { primary }));
-	d.append(h("h2", {}, title), ...body, acts);
+	const heading = h("h2", {}, title);
+	d.append(heading, ...body, acts);
 	d.addEventListener("close", () => {
 		d.remove();
 		onClose();
 	});
-	document.body.append(d);
-	d.showModal();
-	return d;
+	return openModal(d, heading);
 }
 
 function confirmDialog(text, okLabel, onOk, { onClose = () => {}, ...opts } = {}) {
