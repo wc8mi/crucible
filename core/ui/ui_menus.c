@@ -3235,7 +3235,8 @@ static int32_t ced_val_or(int32_t stored)
 }
 
 #if UI_AIR_CONV
-// The NAC (hex) or RAN, received then sent where they differ ("F7E/293"); editing, the value on the spinner
+// The NAC (hex) or RAN, received then sent where they differ ("any/293": F7E takes every NAC); editing, the value
+// on the spinner, as typed
 #if CONFIG_YSF
 // A YSF channel's voice mode (ysf_cp_voice_t) as the editor shows it; VW also in a build that sends it as DN
 static const char *ysf_voice_name(uint8_t voice)
@@ -3288,6 +3289,11 @@ static void sb_ced_code(sbuf_t *b, const channel_t *ch, bool editing)
 #endif
 	for (uint8_t k = 0; k < 2; k++) {
 		uint16_t x = k ? tx : rx;
+#if CONFIG_P25
+		if (hex && !editing)
+			ui_sb_nac(b, x);
+		else
+#endif
 		if (hex)
 			sb_hex(b, x, 3);
 		else
@@ -8592,7 +8598,7 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 			break;
 		}
 		if (s->id == UI_SET_P25_NAC) {
-			sb_hex(&b, (uint32_t)v, 3);
+			ui_sb_nac(&b, (uint16_t)v);
 			break;
 		}
 #endif

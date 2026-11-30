@@ -277,7 +277,8 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   `/` with a toast; saved empty, the radio name's callsign is used again. YSF RID: read only, OK says it is made from
   the MCU's unique ID and can't be edited ([ysf.md](ysf.md) 6); a radio ID from the fallback ends in "?". About shows
   it too ("YSF RID: ").
-- NAC shows the received NAC in hex, then the sent one where they differ ("F7E/293"); RAN the same in decimal. OK opens
+- NAC shows the received NAC in hex, then the sent one where they differ ("any/293": F7E shows as "any", while the
+  editor keeps the hex digits); RAN the same in decimal. OK opens
   it. NAC: digits type hex digits (up to 3; a fourth starts over), Up and Down step the last one through 0-F (so A-F
   are reached), with none typed they step the whole NAC; BACK takes a digit back. RAN: a spinner 0-63 that also takes
   digits, as Color code. OK sets both ways, except F7E (every NAC) and RAN 0 (every RAN), which set the received one

@@ -102,6 +102,12 @@
    "group": "home",
    "needs": []
   },
+  "home_p25_nac_any": {
+   "group": "home",
+   "needs": [
+    "P25"
+   ]
+  },
   "home_plain": {
    "group": "home",
    "needs": []

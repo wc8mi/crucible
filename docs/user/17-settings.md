@@ -268,7 +268,7 @@ The radio keeps these when switched off; a change applies at once.
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
-| NAC | 000 to FFF | 293 | The NAC sent and heard (F7E hears every NAC). **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. Also quick settings tile 3 in P25 |
+| NAC | 000 to FFF | 293 | The NAC sent and heard (F7E hears every NAC, shown as "any"). **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. Also quick settings tile 3 in P25 |
 | Talkgroup | 1 to 65534, All | 1 | The group **PTT** calls. **Up** past 65534 is All. Talk to a group (hold **OK**) sets it too |
 
 <img src="../ux/screens/160x120i5/settings_p25.png" width="200" alt="Settings, P25"> <img src="../ux/screens/160x120i5/settings_p25_nac.png" width="200" alt="Editing the NAC">

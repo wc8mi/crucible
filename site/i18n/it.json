@@ -330,6 +330,7 @@
  "screen.home_gps_fix": "Home, GPS con posizione: la parabola con le onde",
  "screen.home_large_text": "Home, testo grande",
  "screen.home_monitor": "Home su FM, Monitor tenuto: squelch aperto, RX",
+ "screen.home_p25_nac_any": "Home su P25 con il monitor digitale attivo: NAC qualsiasi, ogni NAC ascoltato",
  "screen.home_plain": "Home, barra di stato non piena",
  "screen.in_color": "{screen}, evidenziazione {color}",
  "screen.in_theme": "{screen}, tema {theme}",

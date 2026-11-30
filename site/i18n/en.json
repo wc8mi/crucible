@@ -330,6 +330,7 @@
  "screen.home_gps_fix": "Home, GPS with a fix: the dish with waves",
  "screen.home_large_text": "Home, large text",
  "screen.home_monitor": "Home on FM, Monitor held: squelch open, RX",
+ "screen.home_p25_nac_any": "Home on P25 with digital monitor on: NAC any, every NAC heard",
  "screen.home_plain": "Home, status bar not filled",
  "screen.in_color": "{screen}, {color} highlight",
  "screen.in_theme": "{screen}, {theme} theme",
