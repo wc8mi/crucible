@@ -1385,12 +1385,12 @@ msgctxt "DUAL_VALUE_M17_CALL"
 msgid "M17 call"
 msgstr "M17 通话"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "AM 信号"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_FM_SIGNAL"
 msgid "FM signal"
 msgstr "FM 信号"
@@ -6081,6 +6081,16 @@ msgid " CLIP"
 msgstr " 过载"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_ENCRYPTED"
+msgid "Encrypted: not played"
+msgstr "已加密：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_TG"
+msgid "Other TG: not played"
+msgstr "其他通话组：不播放"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "个呼 "
@@ -6139,16 +6149,6 @@ msgstr " 晚"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " 紧急"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_ENCRYPTED"
-msgid "Encrypted: not played"
-msgstr "已加密：不播放"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_TG"
-msgid "Other TG: not played"
-msgstr "其他通话组：不播放"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"
@@ -6334,6 +6334,11 @@ msgstr "{# 1 在 A 通话  返回 停止|# 1 在 A 通话}"
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# 选项  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_WHY_NOT_PLAYED"
+msgid "Not played"
+msgstr "不播放"
 
 #: core/ui/ui_screens.c
 msgctxt "BANNER_HINT_OPEN"

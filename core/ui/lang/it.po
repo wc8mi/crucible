@@ -1383,12 +1383,12 @@ msgctxt "DUAL_VALUE_M17_CALL"
 msgid "M17 call"
 msgstr "Chiamata M17"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "Segnale AM"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_FM_SIGNAL"
 msgid "FM signal"
 msgstr "Segnale FM"
@@ -6079,6 +6079,16 @@ msgid " CLIP"
 msgstr " SAT"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_ENCRYPTED"
+msgid "Encrypted: not played"
+msgstr "Cifrata: non riprodotta"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_TG"
+msgid "Other TG: not played"
+msgstr "Altro TG: non riprodotto"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "Privata "
@@ -6137,16 +6147,6 @@ msgstr " tardi"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " EMERGENZA"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_ENCRYPTED"
-msgid "Encrypted: not played"
-msgstr "Cifrata: non riprodotta"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_TG"
-msgid "Other TG: not played"
-msgstr "Altro TG: non riprodotto"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"
@@ -6332,6 +6332,11 @@ msgstr "{# 1 parla su A  Indietro ferma|# 1 parla su A}"
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# opzioni  Indietro ferma"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_WHY_NOT_PLAYED"
+msgid "Not played"
+msgstr "Non riprodotto"
 
 #: core/ui/ui_screens.c
 msgctxt "BANNER_HINT_OPEN"
