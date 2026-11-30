@@ -86,6 +86,26 @@ The page writes only the changed data and examines it after the write. The radio
 **Made for** examines each channel against each Crucible radio. Select one radio, or **All radios**. **Problems**
 then shows the radios that cannot use a channel. **Mode** shows only the modes that one of the selected radios has.
 
+### Change the order of rows
+
+You can move rows in each table of the **Codeplug** page, and the channels of a zone or the contacts of an RX list.
+
+| To do this | Do this |
+|---|---|
+| Move one row | Drag the row by its handle (the six dots at its left side). A line shows where the row goes. |
+| Move many rows | Select the rows, then drag one of them by its handle. The rows move together and keep their order. |
+| Move with the keyboard | Select the rows. Push Alt+Up or Alt+Down. **Move Up** and **Move Down** do the same. |
+| Move to a number | Select the rows and click **Move To**. Type the number of the first row. |
+| Stop a drag | Push Esc before you release the row. |
+
+On a touch screen, put your finger on the handle and move it. Touch the row in a different area to scroll.
+
+The rows keep the numbers of the table. Zones, RX lists and channels that refer to a moved row keep the same row.
+Click **Undo** once to put the rows back.
+
+You cannot drag rows when a sort or a filter is on: the rows do not show in their true order. Click **Clear
+sort and filter** to drag again.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and

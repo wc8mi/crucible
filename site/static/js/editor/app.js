@@ -19,6 +19,7 @@ import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.j
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
+import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
@@ -293,6 +294,14 @@ function renderView(p) {
 		},
 		onSelect: () => S.grid?.update(),
 		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" ? (r) => openRecord(tab, r) : null,
+		onDrop: (items, target, after) => dropRows(tab, g, items, target, after),
+		onStep: (d) => {
+			const items = g.targets(), col = g.focus.col;
+			move(tab, g, d);
+			const i = g.view.indexOf(items[0]);
+			if (i >= 0) g.moveTo(i, col);
+		},
+		onView: () => S.grid?.update(),
 	});
 	g.filter = S.filter[tab] || "";
 	g.render();
@@ -303,7 +312,14 @@ function renderView(p) {
 		} });
 	const actions = h("div", { class: "ed-actions" });
 	const update = () => actions.replaceChildren(...tableActions(tab, g));
-	S.grid = { table: tab, g, update };
+	// the sort and the filter off, the filter box emptied with them (u33 replaces this with its filter bar's)
+	const clearView = () => {
+		S.filter[tab] = "";
+		filter.value = "";
+		g.sort = null;
+		g.setFilter("");
+	};
+	S.grid = { table: tab, g, update, clearView };
 	update();
 	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filter), g.el);
 }
@@ -320,9 +336,14 @@ function tableActions(tab, g) {
 		button(t("editor.delete"), () => del(tab, g), { disabled: !g.targets().length, danger: true }),
 		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length, quiet: true }),
 		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length, quiet: true }),
+		button(t("editor.move_to"), () => moveTo(tab, g), { disabled: !g.targets().length || g.reordered(), quiet: true }),
 	].filter(Boolean);
 	if (numbered) out.push(button(t("editor.renumber"), () => renumber(tab), { quiet: true }));
 	out.push(...extensions.tableActions(tab, api()));
+	// the rows shown in another order than the table's: drag and Move to are off, and one click shows the table's order
+	if (g.reordered()) {
+		out.push(h("p", { class: "ed-reorder-off" }, t("editor.drag.off_note"), button(t("editor.drag.clear"), () => S.grid.clearView(), { quiet: true })));
+	}
 	return out;
 }
 
@@ -402,6 +423,48 @@ function move(tab, g, d) {
 	});
 	g.sort = null;
 	g.render();
+}
+
+// A drop from the grid: the rows go before or after the target row as one block, one Undo step
+function dropRows(tab, g, items, target, after) {
+	const numbered = tab !== "zones";
+	const at = dropIndex(S.model[tab], items, target, after, { numbered });
+	if (at == null) return;
+	change(t("editor.undo.move"), () => (moveRecords(S.model[tab], items, at, { numbered }) ? undefined : false));
+	g.focusRow(items[0]);
+}
+
+// Move to: the targets go to a number (numbered tables) or a position (zones), as one block
+function moveTo(tab, g) {
+	const items = g.targets();
+	if (!items.length || g.reordered()) return;
+	const numbered = tab !== "zones";
+	const max = numbered ? TABLE_MAX[tab] : S.model.zones.length;
+	const first = numbered ? Math.min(...items.map((x) => x.number ?? max)) : S.model.zones.indexOf(items[0]) + 1;
+	const input = h("input", { type: "number", min: 1, max, step: 1, value: first, class: "ed-filter", required: true });
+	const err = h("p", { class: "small ed-err", role: "alert" });
+	const go = (close) => {
+		const n = Number(input.value);
+		if (!Number.isInteger(n) || n < 1 || n > max) {
+			err.textContent = t("editor.move_to.range", { max });
+			return input.focus();
+		}
+		close();
+		change(t("editor.undo.move"), () => (moveRecords(S.model[tab], items, positionIndex(S.model[tab], items, n, { numbered }), { numbered }) ? undefined : false));
+		g.focusRow(items[0]);
+	};
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Enter") {
+			e.preventDefault();
+			go(() => input.closest("dialog")?.close());
+		}
+	});
+	const d = dialog(t("editor.move_to_title", { n: items.length }), [
+		h("label", { class: "ed-move-to" }, h("span", {}, t(numbered ? "editor.move_to.number" : "editor.move_to.position")), input),
+		h("p", { class: "small muted" }, t(numbered ? "editor.move_to.number_hint" : "editor.move_to.position_hint")), err,
+	], t("editor.move_to_ok"), go);
+	input.select();
+	return d;
 }
 
 function renumber(tab) {

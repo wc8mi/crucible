@@ -622,6 +622,23 @@ table.grid tr.selected td { background: var(--accent-soft); }
 .grid-check { width: 2rem; text-align: center; }
 .grid-open { width: 2rem; }
 .grid-open .pencil { display: inline-block; width: 0.95rem; height: 0.95rem; max-width: none; vertical-align: -0.1rem; }
+.grid-drag { width: 1.75rem; padding-left: var(--space-1) !important; padding-right: 0 !important; }
+/* touch-action: a finger on the handle drags the row; anywhere else it still scrolls the table */
+.grid-handle { display: inline-grid; place-items: center; width: 1.5rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-sm);
+	background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.grid-handle:hover { color: var(--text); background: var(--accent-soft); }
+.grid-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.grid-handle[aria-disabled="true"] { cursor: not-allowed; opacity: 0.35; }
+.grid-handle[aria-disabled="true"]:hover { background: none; color: var(--muted); }
+.grid-handle .grip { width: 0.6rem; height: 1rem; max-width: none; }
+table.grid.dragging, table.grid.dragging * { cursor: grabbing; user-select: none; }
+table.grid tr.drag-src td { opacity: 0.4; }
+/* where the block lands: a 2px line on the edge of the row it goes before or after */
+table.grid tr.drop-before td { box-shadow: inset 0 2px 0 var(--focus); }
+table.grid tr.drop-after td { box-shadow: inset 0 -2px 0 var(--focus); }
+.grid-ghost { position: fixed; z-index: 50; pointer-events: none; padding: var(--space-1) var(--space-2); font-size: var(--text-sm); font-weight: 600;
+	background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 6px 18px rgb(0 0 0 / 28%); }
+.ed-reorder-off { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
 .ed-csv-problems { max-height: 50vh; overflow: auto; }
 .rid { display: grid; gap: var(--space-4); max-width: 60rem; }
 .rid-current { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -763,6 +780,21 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .members input[type="search"] { width: 100%; margin-bottom: var(--space-1); }
 .members-list { width: 100%; font: inherit; font-size: var(--text-sm); }
 .members-actions { display: grid; gap: var(--space-2); align-self: center; }
+.order-list { list-style: none; margin: 0; padding: 0; height: 21rem; overflow: auto; font-size: var(--text-sm); border: 1px solid var(--border);
+	border-radius: var(--radius-sm); background: var(--surface); }
+.order-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.order-list li { display: flex; align-items: center; gap: var(--space-1); padding: 0.15rem var(--space-2) 0.15rem 0; cursor: default; user-select: none; }
+.order-list li.picked { background: var(--accent-soft); }
+.order-list:focus-visible li.focus { box-shadow: inset 0 0 0 1px var(--focus); }
+.order-list li.drag-src { opacity: 0.4; }
+.order-list li.drop-before { box-shadow: inset 0 2px 0 var(--focus); }
+.order-list li.drop-after { box-shadow: inset 0 -2px 0 var(--focus); }
+.order-list.dragging, .order-list.dragging * { cursor: grabbing; }
+.order-handle { display: inline-grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; color: var(--muted); cursor: grab; touch-action: none; }
+.order-handle:hover { color: var(--text); }
+.order-handle .grip { width: 0.6rem; height: 1rem; max-width: none; }
+.order-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-move-to { display: grid; gap: var(--space-1); margin-bottom: var(--space-2); }
 @media (max-width: 640px) { .members { grid-template-columns: 1fr; } .ed-status { text-align: start; } }
 
 /* glossary terms in the docs (site.js turns the title into a popover) */

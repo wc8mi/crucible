@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug editor's table: one row per record, cells shown as text and edited in place (double-click, Enter or
 // typing on a focused cell), sorting by a column, a filter, row selection for bulk edits, and keyboard movement
 // between cells. Only the cell being edited holds an input, so a table of 1024 channels stays light.
+// With onDrop, each row has a handle that drags the row, or the selection it is part of, to a new place (pointer
+// events, so a mouse, a pen and a finger on the handle all work); Alt+Up and Alt+Down call onStep. Neither works while
+// a sort or the filter shows rows in another order than the table's.
 
 import { h } from "../flasher/dom.js";
 import { combo, comboValue } from "./combo.js";
@@ -24,11 +28,33 @@ function pencil() {
 	return svg;
 }
 
+// The drag handle's icon: two columns of dots
+function grip() {
+	const svg = document.createElementNS(SVG, "svg");
+	svg.setAttribute("viewBox", "0 0 10 16");
+	svg.setAttribute("aria-hidden", "true");
+	svg.setAttribute("class", "grip");
+	for (const x of [3, 7]) for (const y of [3, 8, 13]) {
+		const c = document.createElementNS(SVG, "circle");
+		c.setAttribute("cx", x);
+		c.setAttribute("cy", y);
+		c.setAttribute("r", "1.3");
+		c.setAttribute("fill", "currentColor");
+		svg.append(c);
+	}
+	return svg;
+}
+
+// How far the pointer moves on a handle before a press becomes a drag
+const DRAG_START_PX = 4;
+
 // A column: {key, label, type: "text" | "number" | "select" | "bool", get(row), set(row, value) -> error string or
 // undefined, format(value), options(row) -> [[value, label]], width, readOnly}
 export class Grid {
-	constructor({ columns, rows, onChange, onSelect, onOpen, t, empty = "" }) {
-		Object.assign(this, { columns, rows, onChange, onSelect, onOpen, t, empty });
+	// onDrop(items, target, after): move the rows in items next to the row target. onStep(d): move the targets d places
+	// onView(): the sort or the filter changed
+	constructor({ columns, rows, onChange, onSelect, onOpen, onDrop, onStep, onView, t, empty = "" }) {
+		Object.assign(this, { columns, rows, onChange, onSelect, onOpen, onDrop, onStep, onView, t, empty });
 		this.filter = "";
 		this.sort = null;	// {key, dir}
 		this.selected = new Set();
@@ -76,6 +102,11 @@ export class Grid {
 
 	// always a string: a column's format may hand back the value itself (a record number), and the filter and sort
 	// compare text
+	// True when the rows shown are not the table's order (a sort or the filter): drag and Alt+arrows are off then
+	reordered() {
+		return !!(this.sort || this.filter);
+	}
+
 	text(c, r) {
 		const v = c.get(r);
 		if (c.format) return String(c.format(v, r) ?? "");
@@ -98,7 +129,8 @@ export class Grid {
 			},
 		});
 		all.checked = this.view.length > 0 && this.view.every((r) => this.selected.has(r));
-		const head = h("tr", {}, h("th", { class: "grid-check" }, all), this.onOpen ? h("th", { class: "grid-open" }) : null, ...this.columns.map((c) => {
+		const drag = this.onDrop ? h("th", { class: "grid-drag" }, h("span", { class: "sr" }, this.t("editor.drag.column"))) : null;
+		const head = h("tr", {}, drag, h("th", { class: "grid-check" }, all), this.onOpen ? h("th", { class: "grid-open" }) : null, ...this.columns.map((c) => {
 			const dir = this.sort?.key === c.key ? (this.sort.dir > 0 ? "ascending" : "descending") : "none";
 			return h("th", { scope: "col", "aria-sort": dir, style: c.width ? `width:${c.width}` : null },
 				h("button", { type: "button", class: "grid-sort", onclick: () => this.sortBy(c.key) }, c.label));
@@ -114,7 +146,7 @@ export class Grid {
 				},
 			});
 			check.checked = this.selected.has(r);
-			const tr = h("tr", { "data-i": i, class: this.selected.has(r) ? "selected" : "" }, h("td", { class: "grid-check" }, check));
+			const tr = h("tr", { "data-i": i, class: this.selected.has(r) ? "selected" : "" }, this.onDrop ? h("td", { class: "grid-drag" }, this.handle(r)) : null, h("td", { class: "grid-check" }, check));
 			if (this.onOpen) tr.append(h("td", { class: "grid-open" }, h("button", { type: "button", class: "btn-quiet", "aria-label": this.t("editor.grid.open"), title: this.t("editor.grid.open"), onclick: () => this.onOpen(r) }, pencil())));
 			this.columns.forEach((c, j) => {
 				// locked for this row only (another mode's field, a system's frequencies): grayed as not applying
@@ -124,7 +156,7 @@ export class Grid {
 			});
 			body.append(tr);
 		});
-		const cols = this.columns.length + 1 + (this.onOpen ? 1 : 0);
+		const cols = this.columns.length + 1 + (this.onOpen ? 1 : 0) + (this.onDrop ? 1 : 0);
 		if (!this.view.length) body.append(h("tr", {}, h("td", { colspan: cols, class: "muted grid-empty" }, this.rows.length ? this.t("editor.grid.no_match") : this.empty)));
 		this.table.replaceChildren(h("thead", {}, head), body);
 		const cell = this.cell(this.focus.row, this.focus.col);
@@ -135,11 +167,13 @@ export class Grid {
 	sortBy(key) {
 		this.sort = this.sort?.key === key ? (this.sort.dir > 0 ? { key, dir: -1 } : null) : { key, dir: 1 };
 		this.render();
+		this.onView?.();
 	}
 
 	setFilter(text) {
 		this.filter = text;
 		this.render();
+		this.onView?.();
 	}
 
 	selection() {
@@ -182,6 +216,11 @@ export class Grid {
 
 	key(e) {
 		if (e.target.closest("input, select")) return;
+		if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && this.onStep) {
+			e.preventDefault();
+			if (!this.reordered()) this.onStep(e.key === "ArrowUp" ? -1 : 1);
+			return;
+		}
 		const td = e.target.closest("td[data-col]");
 		if (!td) return;
 		const i = Number(td.parentNode.dataset.i), j = Number(td.dataset.col);
@@ -328,6 +367,111 @@ export class Grid {
 		});
 		ts.focus();
 		ts.open();
+	}
+
+	// The handle of row r. A press that moves becomes a drag; a click alone focuses the row for Alt+arrows
+	handle(r) {
+		const off = this.reordered();
+		const b = h("button", {
+			type: "button", class: "grid-handle", "aria-disabled": off ? "true" : null,
+			"aria-label": this.t(off ? "editor.drag.off" : "editor.drag.handle"), title: this.t(off ? "editor.drag.off" : "editor.drag.handle"),
+		}, grip());
+		b.addEventListener("pointerdown", (e) => this.press(e, r, b));
+		b.addEventListener("click", () => this.focusRow(r));
+		return b;
+	}
+
+	// The rows a drag from row r carries: the selection if r is in it, else r alone, in table order
+	dragged(r) {
+		return this.selected.has(r) ? this.selection() : [r];
+	}
+
+	press(e, r, b) {
+		if (e.button !== 0 || this.reordered()) return;
+		const x0 = e.clientX, y0 = e.clientY;
+		let drag = null;
+		b.setPointerCapture?.(e.pointerId);
+		const move = (ev) => {
+			if (!drag) {
+				if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START_PX) return;
+				drag = this.dragStart(r);
+			}
+			this.dragOver(drag, ev.clientX, ev.clientY);
+		};
+		const end = (ev, drop) => {
+			b.removeEventListener("pointermove", move);
+			b.removeEventListener("pointerup", up);
+			b.removeEventListener("pointercancel", cancel);
+			document.removeEventListener("keydown", esc, true);
+			b.releasePointerCapture?.(ev.pointerId);
+			if (drag) this.dragEnd(drag, drop);
+		};
+		const up = (ev) => end(ev, true);
+		const cancel = (ev) => end(ev, false);
+		const esc = (ev) => {
+			if (ev.key !== "Escape") return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			end(e, false);
+		};
+		b.addEventListener("pointermove", move);
+		b.addEventListener("pointerup", up);
+		b.addEventListener("pointercancel", cancel);
+		document.addEventListener("keydown", esc, true);
+		e.preventDefault();
+	}
+
+	dragStart(r) {
+		const items = this.dragged(r);
+		const set = new Set(items);
+		for (const tr of this.table.tBodies[0]?.rows ?? []) if (set.has(this.view[Number(tr.dataset.i)])) tr.classList.add("drag-src");
+		this.table.classList.add("dragging");
+		const ghost = h("div", { class: "grid-ghost", role: "status" }, this.t("editor.drag.moving", { n: items.length }));
+		document.body.append(ghost);
+		return { items, set, ghost, target: null, after: false, mark: null, scroll: 0, timer: null, x: 0, y: 0 };
+	}
+
+	// The row under the pointer and which half of it: where the block would go. The table scrolls when the pointer
+	// is near its top or bottom edge, and keeps scrolling while it stays there
+	dragOver(d, x, y) {
+		Object.assign(d, { x, y });
+		d.ghost.style.left = `${x + 14}px`;
+		d.ghost.style.top = `${y + 10}px`;
+		const box = this.el.getBoundingClientRect();
+		const edge = 28;
+		d.scroll = y < box.top + edge ? -1 : y > box.bottom - edge ? 1 : 0;
+		if (d.scroll && !d.timer) {
+			d.timer = setInterval(() => {
+				if (!d.scroll) return;
+				this.el.scrollTop += d.scroll * 12;
+				this.dragAim(d);
+			}, 30);
+		}
+		this.dragAim(d);
+	}
+
+	dragAim(d) {
+		const rows = [...(this.table.tBodies[0]?.rows ?? [])].filter((tr) => tr.dataset.i != null);
+		const head = this.table.tHead?.getBoundingClientRect().bottom ?? -Infinity;
+		const y = Math.max(d.y, head + 1);
+		let tr = rows.find((x) => x.getBoundingClientRect().bottom > y) ?? rows.at(-1);
+		if (!tr) return;
+		const rect = tr.getBoundingClientRect();
+		const after = y > rect.top + rect.height / 2;
+		d.mark?.classList.remove("drop-before", "drop-after");
+		d.target = this.view[Number(tr.dataset.i)];
+		d.after = after;
+		d.mark = tr;
+		tr.classList.add(after ? "drop-after" : "drop-before");
+	}
+
+	dragEnd(d, drop) {
+		clearInterval(d.timer);
+		d.ghost.remove();
+		d.mark?.classList.remove("drop-before", "drop-after");
+		this.table.classList.remove("dragging");
+		for (const tr of this.table.querySelectorAll("tr.drag-src")) tr.classList.remove("drag-src");
+		if (drop && d.target) this.onDrop(d.items, d.target, d.after);
 	}
 
 	commit(row, c, value) {

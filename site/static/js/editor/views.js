@@ -14,6 +14,7 @@ import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
 import { setKind, kindModule } from "../codeplug/channelmodes.js";
 import { specField } from "./modefields.js";
 import { combo, comboText } from "./combo.js";
+import { orderList } from "./orderlist.js";
 import { radioPowerOptions } from "../codeplug/power.js";
 import { powerAcross } from "../codeplug/targets.js";
 
@@ -623,14 +624,23 @@ export function membersDialog(title, members, pool, max, t, label, onSave) {
 	let list = members.slice();
 	const filter = h("input", { type: "search", placeholder: t("editor.filter"), "aria-label": t("editor.filter") });
 	const avail = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.available") });
-	const chosen = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.chosen") });
+	// the members in order: a list whose rows drag by their handle and move with Alt+Up and Alt+Down
+	const chosen = orderList({
+		list: () => list, label: t("editor.members.chosen"), t,
+		text: (x) => (typeof x === "number" ? t("editor.missing", { n: x }) : label(x)),
+		onMove: (next) => (list = next),
+		onOpen: (items) => {
+			list = list.filter((x) => !items.includes(x));
+			fill();
+		},
+	});
 	const count = h("p", { class: "small muted" });
 	const fill = () => {
 		const f = filter.value.toLowerCase();
 		const inList = new Set(list);
 		avail.replaceChildren(...pool.filter((x) => !inList.has(x) && label(x).toLowerCase().includes(f))
 			.map((x) => Object.assign(h("option", {}, label(x)), { _v: x })));
-		chosen.replaceChildren(...list.map((x) => Object.assign(h("option", {}, typeof x === "number" ? t("editor.missing", { n: x }) : label(x)), { _v: x })));
+		chosen.render();
 		count.textContent = t("editor.members.count", { n: list.length, max });
 	};
 	const picked = (sel) => [...sel.selectedOptions].map((o) => o._v);
@@ -639,29 +649,20 @@ export function membersDialog(title, members, pool, max, t, label, onSave) {
 		fill();
 	};
 	const del = () => {
-		const p = new Set(picked(chosen));
+		const p = new Set(chosen.selected());
 		list = list.filter((x) => !p.has(x));
 		fill();
 	};
-	const move = (d) => {
-		const p = new Set(picked(chosen));
-		const idx = list.map((x, i) => (p.has(x) ? i : -1)).filter((i) => i >= 0);
-		if (!idx.length || (d < 0 && idx[0] === 0) || (d > 0 && idx[idx.length - 1] === list.length - 1)) return;
-		for (const i of d < 0 ? idx : idx.reverse()) [list[i], list[i + d]] = [list[i + d], list[i]];
-		fill();
-		for (const o of chosen.options) o.selected = p.has(o._v);
-	};
 	filter.addEventListener("input", fill);
 	avail.addEventListener("dblclick", add);
-	chosen.addEventListener("dblclick", del);
 	fill();
 	const dlg = h("dialog", { class: "confirm editor-dialog" });
 	dlg.append(h("h2", {}, title),
 		h("div", { class: "members" },
 			h("div", {}, h("h3", {}, t("editor.members.available")), filter, avail),
 			h("div", { class: "members-actions" }, button(t("editor.members.add"), add), button(t("editor.members.remove"), del),
-				button(t("editor.move_up"), () => move(-1)), button(t("editor.move_down"), () => move(1))),
-			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen, count)),
+				button(t("editor.move_up"), () => chosen.step(-1)), button(t("editor.move_down"), () => chosen.step(1))),
+			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen.el, count, h("p", { class: "small muted" }, t("editor.members.order_hint")))),
 		h("div", { class: "confirm-actions" }, button(t("editor.cancel"), () => dlg.close()),
 			button(t("editor.save_record"), () => {
 				onSave(list);

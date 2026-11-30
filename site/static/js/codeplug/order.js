@@ -55,3 +55,15 @@ export function positionIndex(table, items, n, { numbered = true } = {}) {
 	const at = numbered ? table.filter((x) => x.number != null && x.number < n).length : Math.trunc(n) - 1;
 	return Math.max(0, Math.min(rest, at));
 }
+
+// The index for a step: the block of items moves d places among the other rows (-1 up, 1 down), clamped at the ends.
+// The block's first row sets its place, so a scattered selection closes up around it
+export function stepIndex(table, items, d, { numbered = true } = {}) {
+	const order = ordered(table, numbered);
+	const moving = new Set(items);
+	const first = order.findIndex((x) => moving.has(x));
+	if (first < 0) return null;
+	const rest = order.length - order.filter((x) => moving.has(x)).length;
+	const at = order.slice(0, first).filter((x) => !moving.has(x)).length;
+	return Math.max(0, Math.min(rest, at + d));
+}
