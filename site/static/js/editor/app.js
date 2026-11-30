@@ -20,6 +20,7 @@ import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/ou
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
+import { modeChoices, modeWhere, zoneWhere } from "./filters.js";
 import { aprsForm } from "./aprsform.js";
 import { History } from "./undo.js";
 import { zonePick } from "./zonesfield.js";
@@ -53,7 +54,7 @@ const S = {
 	areaSource: null,	// only a read/write on this connection establishes a settings merge baseline
 	iddbChanged: false,
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
-	filter: {},
+	filter: {},		// per table: {text, column, mode, zone}; kept while the page is open, so a tab switch keeps it
 };
 
 const root = document.getElementById("editor");
@@ -282,7 +283,7 @@ function renderView(p) {
 	// a table: keep the grid (focus, sort, selection) when only its rows changed
 	if (S.grid && S.grid.table === tab) {
 		S.grid.g.setRows(S.model[tab]);
-		S.grid.update();
+		S.grid.refresh();
 		return;
 	}
 	const g = new Grid({
@@ -298,18 +299,74 @@ function renderView(p) {
 		onSelect: () => S.grid?.update(),
 		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" || tab === "aprs" ? (r) => openRecord(tab, r) : null,
 	});
-	g.filter = S.filter[tab] || "";
-	g.render();
-	const filter = h("input", { type: "search", class: "ed-filter", placeholder: t("editor.filter"), "aria-label": t("editor.filter"), value: g.filter,
-		oninput: (e) => {
-			S.filter[tab] = e.target.value;
-			g.setFilter(e.target.value);
-		} });
 	const actions = h("div", { class: "ed-actions" });
 	const update = () => actions.replaceChildren(...tableActions(tab, g));
-	S.grid = { table: tab, g, update };
-	update();
-	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filter), g.el);
+	const { el: filters, apply, refresh, clearView } = filterBar(tab, g, update);
+	S.grid = { table: tab, g, update, refresh, clearView };
+	apply();
+	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filters), g.el);
+}
+
+// The table's filters: the text, the column it looks in ("All columns" by default), and on Channels the Mode and
+// Zone. A count of the rows shown and a Clear button while any is on. apply() hands the filters to the grid;
+// refresh() redraws the count and the actions (after an edit, which redraws the grid with the same filters)
+function filterBar(tab, g, update) {
+	const f = (S.filter[tab] ??= { text: "", column: "", mode: "", zone: "" });
+	const modeCol = tab === "channels" ? g.columns.find((c) => c.key === "mode") : null;
+	if (f.zone && f.zone !== "none" && !S.model.zones.includes(f.zone)) f.zone = "";	// the zone was deleted
+	const pick = (label, opts, value, onchange) => {
+		// data-on marks a list set to anything but its first choice, so a chosen filter doesn't look like the default
+		const mark = (v) => { if (v) sel.dataset.on = "1"; else delete sel.dataset.on; };
+		const sel = h("select", { class: "ed-filter-pick", "aria-label": label, title: label, onchange: () => { const v = opts[sel.selectedIndex][0]; mark(v); onchange(v); } },
+			...opts.map(([, text]) => h("option", {}, text)));
+		sel.selectedIndex = Math.max(0, opts.findIndex(([v]) => v === value));
+		mark(opts[sel.selectedIndex]?.[0]);
+		return sel;
+	};
+	const apply = () => {
+		g.filter = f.text;
+		g.column = g.columns.some((c) => c.key === f.column) ? f.column : "";
+		g.where.clear();
+		if (modeCol && f.mode) g.where.set("mode", modeWhere(modeCol, f.mode));
+		if (modeCol && f.zone) g.where.set("zone", zoneWhere(() => S.model.zones, f.zone));
+		g.render();
+		refresh();
+	};
+	const count = h("span", { class: "ed-filter-count small", "aria-live": "polite" });
+	let unchecked = 0;	// selected rows the filters hid since they were last cleared
+	const reset = () => {
+		Object.assign(f, { text: "", column: "", mode: "", zone: "" });
+		unchecked = 0;
+		build();
+	};
+	const clear = button(t("editor.filter.clear"), () => { reset(); apply(); }, { quiet: true });
+	// the sort too: for actions that need the table in its stored order
+	const clearView = () => { reset(); g.sort = null; apply(); };
+	const refresh = () => {
+		const on = g.filtering();
+		unchecked = on ? unchecked + g.takeDropped() : (g.takeDropped(), 0);
+		count.textContent = !on ? "" : t("editor.filter.count", { n: g.view.length, total: g.rows.length })
+			+ (unchecked ? ` · ${t("editor.filter.unchecked", { n: unchecked })}` : "");
+		count.hidden = clear.hidden = !on;
+		update();
+	};
+	const el = h("div", { class: "ed-filters" });
+	const build = () => {
+		const parts = [];
+		if (modeCol) {
+			const modes = [["", t("editor.filter.mode_any")], ...modeChoices(modeCol, g.rows, (c, r) => g.text(c, r))];
+			const zones = [["", t("editor.filter.zone_any")], ["none", t("editor.filter.zone_none")], ...S.model.zones.map((z) => [z, z.name])];
+			parts.push(pick(t("editor.col.mode"), modes, f.mode, (v) => { f.mode = v; apply(); }),
+				pick(t("editor.filter.zone"), zones, f.zone, (v) => { f.zone = v; apply(); }));
+		}
+		const cols = [["", t("editor.filter.column_all")], ...g.columns.map((c) => [c.key, c.label])];
+		const text = h("input", { type: "search", class: "ed-filter", placeholder: t("editor.filter"), "aria-label": t("editor.filter"), value: f.text,
+			oninput: (e) => { f.text = e.target.value; apply(); } });
+		parts.push(h("div", { class: "ed-filter-text" }, pick(t("editor.filter.column"), cols, f.column, (v) => { f.column = v; apply(); }), text), count, clear);
+		el.replaceChildren(...parts);
+	};
+	build();
+	return { el, apply, refresh, clearView };
 }
 
 function tableActions(tab, g) {
@@ -322,8 +379,9 @@ function tableActions(tab, g) {
 		button(t("editor.add"), () => addRecord(tab, g), { disabled: full }),
 		button(t("editor.duplicate"), () => duplicate(tab, g), { disabled: full || !g.targets().length }),
 		button(t("editor.delete"), () => del(tab, g), { disabled: !g.targets().length, danger: true }),
-		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length, quiet: true }),
-		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length, quiet: true }),
+		// not while a filter is on: the row would swap with a neighbor the filter hides
+		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length || g.filtering(), quiet: true }),
+		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length || g.filtering(), quiet: true }),
 	].filter(Boolean);
 	if (numbered) out.push(button(t("editor.renumber"), () => renumber(tab), { quiet: true }));
 	out.push(...extensions.tableActions(tab, api()));
@@ -376,6 +434,7 @@ function duplicate(tab, g) {
 	}
 	g.sort = null;
 	g.render();
+	S.grid?.refresh();	// a filter may hide a copy: the count and the actions follow
 	if (done.copies.length) g.focusRow(done.copies[0]);
 	const notes = [];
 	if (done.copies.length < src.length) notes.push(t("editor.duplicate_table_full", { n: src.length, made: done.copies.length }));

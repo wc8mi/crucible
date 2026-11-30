@@ -95,6 +95,24 @@ selected. **Undo** removes all the copies.
 **Made for** examines each channel against each Crucible radio. Select one radio, or **All radios**. **Problems**
 then shows the radios that cannot use a channel. **Mode** shows only the modes that one of the selected radios has.
 
+### Find channels
+
+Use the filters above the table to show only some rows:
+
+| Filter | Shows |
+|---|---|
+| **Mode** (Channels only) | The channels of one mode. |
+| **Zone** (Channels only) | The channels of one zone. **In no zone** shows the channels that are not in a zone. |
+| Column list and text | The rows that contain the text. **All columns** looks in all of the columns. Select a column to look only in that column. |
+
+The filters work together. When a filter is on, the page shows the number of rows, for example "124 of 860 shown".
+Click **Clear filters** to show all rows again. The filters stay when you change tabs. They go away when the page
+starts again.
+
+The check boxes, **Bulk Edit**, **Delete** and the other buttons change only the rows that you can see. A filter
+removes the check from the rows that it hides. **Move Up** and **Move Down** do not
+work while a filter is on.
+
 ### The zones of a channel
 
 Open a channel. **Zones** shows a box for each zone, with the number of channels in the zone.

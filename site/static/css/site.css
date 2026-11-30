@@ -600,6 +600,18 @@ dialog.beta-notice .confirm-actions { position: sticky; bottom: calc(-1 * var(--
 .ed-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ed-filter { font: inherit; padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm);
 	background: var(--surface); color: var(--text); width: min(100%, 18rem); }
+.ed-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+/* the column picker and the text read as one control: "in Name: [text]" */
+.ed-filter-text { display: flex; min-width: 0; }
+.ed-filter-text .ed-filter-pick { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 0; max-width: 9rem; }
+.ed-filter-text .ed-filter { border-top-left-radius: 0; border-bottom-left-radius: 0; width: min(100%, 14rem); }
+/* a chosen filter takes the chosen-item edge, so it doesn't read as a default; the joined pair's focus ring stays inside
+   it, off the column list */
+.ed-filter-pick[data-on], .ed-filter-text .ed-filter:not(:placeholder-shown) { box-shadow: inset 0 -2px 0 var(--flame, var(--accent)); }
+.ed-filter-text > :focus-visible { outline-offset: -3px; }
+.ed-filter-pick { font: inherit; padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+	background: var(--surface); color: var(--text); max-width: 12rem; }
+.ed-filter-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed-err { color: var(--bad); }
 .grid-wrap { overflow: auto; max-height: calc(100vh - 16rem); min-height: 12rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 table.grid { font-size: var(--text-sm); }
@@ -649,7 +661,8 @@ table.grid tr.selected td { background: var(--accent-soft); }
 .rid-summary { margin: 0; }
 .rid-help { margin: 0; }
 .rid-summary.bad { color: var(--bad); }
-.grid-empty { text-align: center; padding: var(--space-5); }
+/* left and sticky: centered across a wide table, the message lands off screen on a phone */
+.grid-empty { text-align: start; position: sticky; left: 0; padding: var(--space-5); }
 .badge-bad { background: var(--bad-soft); color: var(--bad); }
 dialog.editor-dialog { max-width: 52rem; max-height: calc(100vh - 4rem); overflow: auto; padding: var(--space-4); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-2) var(--space-4); align-items: start; }
