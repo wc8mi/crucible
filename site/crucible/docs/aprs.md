@@ -62,7 +62,7 @@ settings for other CPS programs.
 | Setting | What it does |
 |---|---|
 | **APRS frequency (MHz)** | Empty: the radio uses its own APRS frequency. |
-| **Path 1**, **Path 2** | The radio uses WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1 or WIDE2-2. With a different path, it keeps its own path. |
+| **Digipeater path** | Select **None**, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1 or WIDE2-2. The radio uses these paths. Select **Other** to write **Path 1** and **Path 2**: the radio then keeps its own path. |
 | **Latitude**, **Longitude** | Decimal degrees. South and west are negative. |
 | **Grid locator** | 4, 6 or 8 characters. A locator gives the center of its square. When you change the degrees, the page changes the locator. |
 | **Symbol** | Select a symbol from the list, or write the **Table** and **Code** characters. |

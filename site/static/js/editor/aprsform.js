@@ -68,13 +68,16 @@ function positionField(t) {
 			labeled("f-lat", t("editor.col.lat"), lat, t("editor.aprs.lat_help")),
 			labeled("f-lon", t("editor.col.lon"), lon, t("editor.aprs.lon_help")),
 			labeled("f-locator", t("editor.aprs.locator"), loc, t("editor.aprs.locator_help"))),
-		// the first sync fills the inputs from the form's copy of the record
+		// the first sync fills the inputs from the form's copy of the record; the position is kept, greyed, while
+		// the fixed position is off
 		sync: (w) => {
-			if (started) return;
-			started = true;
-			lat.value = (w.lat ?? 0).toFixed(4);
-			lon.value = (w.lon ?? 0).toFixed(4);
-			toLoc();
+			if (!started) {
+				started = true;
+				lat.value = (w.lat ?? 0).toFixed(4);
+				lon.value = (w.lon ?? 0).toFixed(4);
+				toLoc();
+			}
+			for (const el of [lat, lon, loc]) el.disabled = !w.useFixed;
 		},
 		parse: (w) => {
 			const bad = [];
@@ -100,19 +103,18 @@ function symbolField(t) {
 		h("option", { value: "other" }, t("editor.aprs.sym_other")));
 	const char = (id) => h("input", { type: "text", id, maxlength: 1, spellcheck: "false", autocomplete: "off", class: "aprs-char", "aria-describedby": "f-symbol-shown" });
 	const table = char("f-symTable"), code = char("f-symCode");
-	const chip = h("span", { class: "aprs-chip", "aria-hidden": "true" });
 	const shown = h("span", { class: "small muted", id: "f-symbol-shown", "aria-live": "polite" });
 	let started = false;
 	// the name and the two characters as they are now
 	const show = () => {
 		const s = symbolOf(table.value, code.value);
 		pick.value = s ? String(SYMBOLS.indexOf(s)) : "other";
-		chip.textContent = `${table.value}${code.value}`;
 		const overlay = /^[0-9A-Z]$/.test(table.value) ? table.value : "";
 		shown.textContent = !validTable(table.value) ? t("editor.aprs.err_table")
 			: !validCode(code.value) ? t("editor.aprs.err_code")
-			: s ? (overlay ? t("editor.aprs.sym_overlay", { name: name(s), overlay }) : name(s))
+			: s ? (overlay ? t("editor.aprs.sym_overlay", { name: name(s), overlay }) : "")
 			: t("editor.aprs.sym_unnamed");
+		shown.hidden = !shown.textContent;
 	};
 	pick.addEventListener("change", () => {
 		const s = SYMBOLS[Number(pick.value)];
@@ -133,8 +135,7 @@ function symbolField(t) {
 			labeled("f-symbol", t("editor.aprs.symbol"), pick),
 			h("div", { class: "aprs-chars" },
 				labeled("f-symTable", t("editor.aprs.sym_table"), table),
-				labeled("f-symCode", t("editor.aprs.sym_code"), code),
-				chip),
+				labeled("f-symCode", t("editor.aprs.sym_code"), code)),
 			shown),
 		sync: (w) => {
 			if (started) return;
@@ -158,8 +159,15 @@ export function aprsForm(t) {
 	const chk = (key, label, help) => ({ key, label: t(label), type: "bool", help: help && t(help) });
 	const txt = (key, label, parse, format, help) => ({ key, label: t(label), type: "text", parse: parse(t), format, help: help && t(help) });
 	const typed = (value) => [value("path1"), value("path2")].map((v) => String(v ?? "").trim().toUpperCase());
+	// the path list's choice: one of the radio's paths, or "other" for the two entries typed. Kept here, not in the
+	// record, so Save copies nothing extra into it; the entries are taken from the inputs only on Other
+	let choice = null;
+	const other = () => choice === "other";
+	const entry = (key, label) => ({ ...txt(key, label, (t) => (r, k, v) => (other() ? path(t)(r, k, v) : undefined), (v) => v), show: other });
 	return [
-		{ type: "note", key: "uses", text: () => t("editor.aprs.uses") },
+		// the radio reads record 1 only (aprs.md 11): the others are for other CPS programs, which a callout says
+		{ type: "note", key: "uses", text: (value, w) => (w?.number > 1 ? "" : t("editor.aprs.uses")) },
+		{ type: "note", key: "notUsed", notice: "warn", text: (value, w) => (w?.number > 1 ? t("editor.aprs.not_used", { n: w.number }) : "") },
 		{ group: t("editor.aprs.group_station") },
 		txt("name", "editor.col.name", text(LIMITS.aprsName, true), (v) => v),
 		sel("ssid", "editor.col.ssid", () => [...Array(16).keys()].map((n) => [n, String(n)])),
@@ -171,9 +179,21 @@ export function aprsForm(t) {
 		} },
 		chk("baud300", "editor.aprs.baud300", "editor.aprs.baud300_help"),
 		{ group: t("editor.aprs.group_path") },
-		txt("path1", "editor.col.path1", path, (v) => v),
-		txt("path2", "editor.col.path2", path, (v) => v),
-		{ type: "note", key: "pathNote", text: (value) => {
+		{ key: "path", label: t("editor.aprs.path"), type: "select",
+			options: () => [...RADIO_PATHS.map((p) => [p, p || t("editor.none")]), ["other", t("editor.aprs.path_other")]],
+			get: (w) => {
+				const p = [w.path1, w.path2].filter(Boolean).join(",");
+				return (choice ??= RADIO_PATHS.includes(p) && !(!w.path1 && w.path2) ? p : "other");
+			},
+			set: (w, v) => {
+				choice = v;
+				if (v === "other") return;
+				[w.path1 = "", w.path2 = ""] = v ? v.split(",") : [];
+			} },
+		entry("path1", "editor.col.path1"),
+		entry("path2", "editor.col.path2"),
+		{ type: "note", key: "pathNote", notice: "warn", text: (value) => {
+			if (!other()) return "";
 			const [a, b] = typed(value);
 			if (!a && b) return t("editor.problem.aprs_path_gap");
 			return RADIO_PATHS.includes([a, b].filter(Boolean).join(",")) ? "" : t("editor.problem.aprs_path_other");

@@ -136,8 +136,7 @@ test("APRS form: every field round trips through Save and the codeplug image", (
 	form.type("comment", "Crucible test");
 	form.type("txHz", "144.390");
 	form.check("baud300", true);
-	form.type("path1", "wide2-1");
-	form.type("path2", "");
+	form.pick("path", "WIDE2-1");
 	form.check("useFixed", true);
 	form.type("lat", "42.3314");
 	form.type("lon", "-83.0458");
@@ -252,6 +251,7 @@ test("APRS form: a bad symbol blocks Save", () => {
 test("APRS form: bad paths, frequency and name block Save", () => {
 	let saved = null;
 	const form = openForm(blank(), (w) => (saved = w));
+	form.pick("path", "editor.aprs.path_other");
 	form.type("path1", "WIDE1-16");
 	form.type("txHz", "abc");
 	form.type("name", "");
@@ -277,6 +277,8 @@ test("APRS form: the frequency and path notes show as they are typed", () => {
 	assert.deepEqual(note("aprs_not_amateur"), []);
 	form.type("txHz", "162.550");
 	assert.equal(note("aprs_not_amateur").length, 1);
+	assert.deepEqual(note("aprs_path"), [], "no path note for one of the radio's paths");
+	form.pick("path", "editor.aprs.path_other");
 	form.type("path1", "");
 	form.type("path2", "WIDE2-1");
 	assert.equal(note("aprs_path_gap").length, 1);
@@ -307,4 +309,38 @@ test("validate: an APRS configuration's rules on the Problems tab", () => {
 	m.aprs = [blank({ name: "OVL", symTable: "I", symCode: "&" })];
 	numberAll(m);
 	assert.deepEqual(validate(m).filter((p) => p.table === "aprs"), []);
+});
+
+test("APRS form: the path list sets both entries; Other takes the two typed", () => {
+	let saved = null;
+	const form = openForm(blank({ path1: "WIDE1-1", path2: "WIDE2-1" }), (w) => (saved = w));
+	const sel = form.input("path");
+	assert.equal(sel.children[sel.selectedIndex].textContent, "WIDE1-1,WIDE2-1", "the record's path is picked");
+	form.pick("path", "editor.none");
+	form.save();
+	assert.deepEqual([saved.path1, saved.path2], ["", ""]);
+
+	saved = null;
+	const again = openForm(blank({ path1: "RELAY", path2: "WIDE2-2" }), (w) => (saved = w));
+	const s2 = again.input("path");
+	assert.equal(s2.children[s2.selectedIndex].textContent, "editor.aprs.path_other", "a path the radio does not take is Other");
+	again.type("path1", "wide1-1");
+	again.save();
+	assert.deepEqual([saved.path1, saved.path2], ["WIDE1-1", "WIDE2-2"]);
+});
+
+test("APRS form: configurations past 1 say the radio does not use them; the position greys out with the fixed position off", () => {
+	const form = openForm(blank({ number: 3 }), () => {});
+	const notes = form.dlg.all((e) => e.tagName === "P" && String(e.className).includes("form-note")).map((e) => e.textContent).filter(Boolean);
+	assert.ok(notes.some((n) => n.includes("editor.aprs.not_used")), notes.join(" | "));
+	assert.ok(!notes.some((n) => n === "editor.aprs.uses"));
+	assert.equal(form.input("lat").disabled, true, "fixed position off");
+	form.check("useFixed", true);
+	assert.equal(form.input("lat").disabled, false);
+	form.dlg.close();
+	const first = openForm(blank({ number: 1 }), () => {});
+	const n1 = first.dlg.all((e) => e.tagName === "P" && String(e.className).includes("form-note")).map((e) => e.textContent);
+	assert.ok(n1.includes("editor.aprs.uses"));
+	assert.ok(!n1.some((n) => n.includes("not_used")));
+	first.dlg.close();
 });
