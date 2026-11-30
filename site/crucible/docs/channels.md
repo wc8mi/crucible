@@ -83,8 +83,31 @@ server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 The page writes only the changed data and examines it after the write. The radio does not start again. Errors in
 **Problems** stop the write. Warnings do not stop the write.
 
+**Duplicate** copies the selected rows. Each copy goes directly after its original. The rows after it go one place
+down the list, with a number one higher. The copy gets the name of the original with the next free number:
+`Repeater` gives `Repeater 2`, then `Repeater 3`. If the name is too long, the page shortens it to 16 characters and
+keeps the number.
+
+A copy of a channel goes into each zone of the original, directly after the original. A zone with 80 channels is
+full: the page does not put the copy in it and shows the names of these zones. After **Duplicate**, the copies are
+selected. **Undo** removes all the copies.
+
 **Made for** examines each channel against each Crucible radio. Select one radio, or **All radios**. **Problems**
 then shows the radios that cannot use a channel. **Mode** shows only the modes that one of the selected radios has.
+
+### The zones of a channel
+
+Open a channel. **Zones** shows a box for each zone, with the number of channels in the zone.
+
+- Select a box to add the channel to the end of that zone.
+- Clear a box to remove the channel from that zone.
+- The page changes the zones when you click **Save**. One **Undo** removes all of the change.
+
+A zone holds 80 channels. If a zone is full, the page does not add the channel and shows the name of the zone. On the
+**Zones** tab, **Add** does not add more channels than the zone holds. The page shows how many channels it did not
+add. These channels stay in **Available**.
+
+If there are zones, **Problems** shows a warning for each channel that is in no zone.
 
 ## Change many rows
 
