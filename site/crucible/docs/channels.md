@@ -86,6 +86,20 @@ The page writes only the changed data and examines it after the write. The radio
 **Made for** examines each channel against each Crucible radio. Select one radio, or **All radios**. **Problems**
 then shows the radios that cannot use a channel. **Mode** shows only the modes that one of the selected radios has.
 
+### The zones of a channel
+
+Open a channel. **Zones** shows a box for each zone, with the number of channels in the zone.
+
+- Select a box to add the channel to the end of that zone.
+- Clear a box to remove the channel from that zone.
+- The page changes the zones when you click **Save**. One **Undo** removes all of the change.
+
+A zone holds 80 channels. If a zone is full, the page does not add the channel and shows the name of the zone. On the
+**Zones** tab, **Add** does not add more channels than the zone holds. The page shows how many channels it did not
+add. These channels stay in **Available**.
+
+If there are zones, **Problems** shows a warning for each channel that is in no zone.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and

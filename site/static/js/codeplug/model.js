@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The editing model: a whole codeplug as plain objects. Records keep their number (channel 1..1024, contact
 // 1..1024, list 1..76, DTMF contact 1..63, APRS configuration 1..8) so an edit rewrites only what changed. References
 // are the referenced objects themselves, so deleting or renumbering a record can't leave a reference pointing at the
@@ -357,6 +358,11 @@ export function validate(m, { bands = null, features = null } = {}) {
 		if (nameBytes(z.name) > LIMITS.name) err("zones", z, "name", "too_long", { max: LIMITS.name });
 		if (z.channels.length > LIMITS.zoneChannels) err("zones", z, "channels", "too_many", { max: LIMITS.zoneChannels, count: z.channels.length });
 		if (!z.channels.length) warn("zones", z, "channels", "empty");
+	}
+	// a channel in no zone is in none of the radio's zone lists: a warning, not an error, once the codeplug has zones
+	if (m.zones.length) {
+		const zoned = new Set(m.zones.flatMap((z) => z.channels));
+		for (const c of m.channels) if (!zoned.has(c)) warn("channels", c, null, "no_zone");
 	}
 	for (const c of m.contacts) {
 		if (!c.name) err("contacts", c, "name", "no_name");
