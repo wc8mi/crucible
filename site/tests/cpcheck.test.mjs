@@ -36,7 +36,9 @@ const full = fx.cpdump.find((d) => d.off === null);
 const offs = fx.cpdump.filter((d) => d.off !== null);
 
 const HEADER = (name) => [
+	// REUSE-IgnoreStart: the golden file's header, not this file's
 	"# SPDX-License-Identifier: GPL-3.0-or-later",
+	// REUSE-IgnoreEnd
 	"# Copyright (c) 2026 David Behnke",
 	`# The codeplug regression check's golden "${name}" (site/tests/cpgoldens.mjs): what the radio reads of it`,
 	"# (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.",

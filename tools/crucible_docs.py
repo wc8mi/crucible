@@ -637,7 +637,9 @@ def self_test():
            'update_mode': {}, 'releases': [], 'radio_patterns': {'ra': re.compile(r'\bA1\b')}}
 
     def page(name, front, body):
+        # REUSE-IgnoreStart: a test page's header, not this file's
         return parse_page(name, f'<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n---\n{front}\n---\n{body}')
+        # REUSE-IgnoreEnd
     home = page('index.md', 'title: Documentation\nrequires: none\nsummary: Read about the radio.',
                 'Read the pages.\n\n{{contents}}\n')
     voice = page('voice.md', 'title: Voice\ngroup: Modes\norder: 1\nrequires: VOICE\nsummary: Talk on the radio.',
