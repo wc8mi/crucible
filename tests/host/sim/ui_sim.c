@@ -3996,6 +3996,13 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
+#if CONFIG_SATELLITE_TLE
+	if (strcmp(t, "satmap") == 0 && arg != NULL) {	// u23 prototype: the 128x64 radar, 0 none, 1 above the hints, 2 to the bottom
+		extern uint8_t ui_satellite_map_variant;
+		ui_satellite_map_variant = (uint8_t)atoi(arg);
+		return true;
+	}
+#endif
 	if (strcmp(t, "dlpos") == 0 && arg != NULL) {	// the debug link (or any other task) asks for channel position N
 		radio_req_zone_pos((uint16_t)(atoi(arg) - 1));
 		advance(100);
