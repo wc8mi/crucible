@@ -1250,11 +1250,23 @@ bool ui_home_key(const input_event_t *ev)
 	bool press = ev->gesture == GESTURE_PRESS;
 	int d = digit_of(ev);
 	if (is_nav(ev)) {
+		bool arrows = ev->action != ACT_ENC_STEP;
+#if CONFIG_SCAN
+		// Settings > Keys > Hold Up/Down (Crucible): with Scan a tap steps (on its release, as always) and a hold
+		// starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step repeats the step.
+		// Home only (the bottom of the stack, no frequency being typed), the arrows only: the knob always steps.
+		// Dual watch took its arrows above (ui_dual_home_key) and keeps stepping: a scan would end the watch
+		if (arrows && sp == 0 && !ui_st.entry && ui_st.hold_updown != UI_HOLD_UPDOWN_FAST &&
+		    (ev->gesture == GESTURE_LONG || ev->gesture == GESTURE_REPEAT)) {
+			if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
+				ui_scan_toggle();
+			return true;
+		}
+#endif
 		if (ui_st.entry)
 			entry_cancel();
 		// Settings > Keys > Up/Down on Home: the channel (default), the zone, or the talk target (DMR channels). The
 		// arrow keys only: the channel knob always steps the channel, so the two can do different jobs (#25)
-		bool arrows = ev->action != ACT_ENC_STEP;
 		if (arrows && !view->vfo && ui_st.updown == 1) {
 			zone_step(nav_dir(ev));
 			return true;
@@ -2249,7 +2261,7 @@ void ui_app_init(void)
 		ui_svc_apply(id, ui_svc_setting_get(id));
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
-					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
+					  UI_SET_UPDOWN_HOME, UI_SET_HOLD_UPDOWN, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
 					  UI_SET_KNOB_WHEN_LOCKED,
 #if CONFIG_DUAL_WATCH
@@ -2338,6 +2350,9 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_svc_volume_hold(ui_st.locked && ui_st.knob_lock);
 		break;
 	case UI_SET_UPDOWN_HOME: ui_st.updown = (uint8_t)(v >= 0 && v <= 2 ? v : 0); break;
+	case UI_SET_HOLD_UPDOWN:
+		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= (int32_t)UI_HOLD_UPDOWN_NOTHING ? v : UI_HOLD_UPDOWN_SCAN);
+		break;
 	case UI_SET_LABEL_FIRST: ui_st.label_first = v != 0; break;
 	case UI_SET_LOW_BATTERY: ui_st.low_batt_pct = (uint8_t)(v >= 0 && v <= 50 ? v : 15); batt_warned = false; break;
 	case UI_SET_AUTO_OFF_MIN: ui_st.auto_off_min = clamp_u16(v); off_warned = false; break;

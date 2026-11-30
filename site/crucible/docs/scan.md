@@ -9,8 +9,9 @@ summary: Scan a zone or a band, and watch two channels.
 ---
 ## Scan
 
-To start a scan, push **OK**, **6** and **1**. You can also set a side key to **Scan**. On a channel, the radio
-scans the zone. In the VFO, it scans the band. To stop, push **Back** on the Home screen.
+To start a scan, push **OK**, **6** and **1**. You can also hold **Up** or **Down** on the Home screen, or set a
+side key to **Scan**. On a channel, the radio scans the zone. In the VFO, it scans the band. To stop, push **Back**
+on the Home screen, or hold **Up** or **Down** again.
 
 During a scan:
 

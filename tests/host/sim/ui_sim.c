@@ -9,6 +9,7 @@
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
 //   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   long:<key>          a long press (counted)
+//   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
@@ -3288,6 +3289,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_MIC_AGC, 0);
 	ui_svc_setting_set(UI_SET_MIC_GAIN, 5);
 	ui_svc_setting_set(UI_SET_UPDOWN_HOME, 0);
+	ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN);
 	ui_svc_setting_set(UI_SET_VFO_STEP, 0);
 	sim_step = 0;
 	for (uint8_t k = UI_SET_KEY_FIRST; k <= UI_SET_KEY_LAST; k++)
@@ -3686,6 +3688,22 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "long") == 0)
 		return press(arg, true, err, len);
+	if (strcmp(t, "rep") == 0) {
+		for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+			if (arg == NULL || strcmp(arg, keys[i].name) != 0)
+				continue;
+			if (!on_map(keys[i].action, true)) {
+				snprintf(err, len, "no key for long %s on this key map", arg);
+				return false;
+			}
+			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0 };
+			advance(100);
+			ui_app_key(&ev);
+			return true;
+		}
+		snprintf(err, len, "unknown key %s", arg != NULL ? arg : "");
+		return false;
+	}
 	if (strcmp(t, "ptt") == 0) {
 		uint32_t ms = arg != NULL ? (uint32_t)atoi(arg) : 1000u;
 		if (!on_map(ACT_PTT, false)) {

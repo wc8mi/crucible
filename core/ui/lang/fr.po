@@ -4179,6 +4179,11 @@ msgid "Channel"
 msgstr "Canal"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_HOLD_FAST_STEP"
+msgid "Fast step"
+msgstr "Pas rapide"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SCAN_RESUME_CARRIER"
 msgid "Carrier"
 msgstr "Porteuse"
@@ -4707,6 +4712,11 @@ msgstr "Répétition touche"
 msgctxt "SET_LABEL_UP_DOWN_ON_HOME"
 msgid "Up/Down on Home"
 msgstr "Haut/Bas en Accueil"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "Maintien Haut/Bas"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"

@@ -87,6 +87,9 @@ static uint16_t clamp16(int32_t v, int32_t lo, int32_t hi)
 	return (uint16_t)(v < lo ? lo : v > hi ? hi : v);
 }
 
+_Static_assert(UI_HOLD_UPDOWN_SCAN == SETTINGS_HOLD_UPDOWN_SCAN && UI_HOLD_UPDOWN_FAST == SETTINGS_HOLD_UPDOWN_FAST &&
+	       UI_HOLD_UPDOWN_NOTHING == SETTINGS_HOLD_UPDOWN_NOTHING, "Hold Up/Down: the UI's values are the store's");
+
 // The UI's on / off settings kept as settings_t.ui_flags bits (0: not one of them)
 static uint8_t ui_flag(uint8_t id)
 {
@@ -318,6 +321,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_ppb));
 	case UI_SET_REF_TRIM_VHF:
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
+	case UI_SET_HOLD_UPDOWN:
+		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -860,6 +865,14 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->ref_trim_vhf_ppb = ref_trim_clamp(value);
 		st->trim_flags |= SETTINGS_TRIM_VHF;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_HOLD_UPDOWN:
+		if (value < 0 || value > (int32_t)SETTINGS_HOLD_UPDOWN_NOTHING)
+			return false;
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
+					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_MIC_GAIN:

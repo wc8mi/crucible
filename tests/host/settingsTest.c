@@ -1603,6 +1603,44 @@ static void test_settings_ref_trim_vhf(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Hold Up/Down (Crucible; trim_flags bits 1-2): Scan in a new or older record, a choice kept with the VHF trim's bit
+// and the trim kept with it, 3 read as Scan
+static void test_settings_hold_updown(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(settings_hold_updown_of(d.trim_flags) == SETTINGS_HOLD_UPDOWN_SCAN);
+
+	settings_t old = d;	// the release before: trim_flags 0
+	old.trim_flags = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_SCAN && s.trim_flags == SETTINGS_TRIM_VHF);
+
+	settings_t own = d;
+	own.ref_trim_vhf_ppb = -3000;
+	own.trim_flags = SETTINGS_TRIM_VHF | (SETTINGS_HOLD_UPDOWN_NOTHING << SETTINGS_HOLD_UPDOWN_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING && s.ref_trim_vhf_ppb == -3000 &&
+	      (s.trim_flags & SETTINGS_TRIM_VHF));
+
+	// Without the VHF bit: the trim taken from UHF's, the choice kept
+	own.trim_flags = SETTINGS_HOLD_UPDOWN_FAST << SETTINGS_HOLD_UPDOWN_SHIFT;
+	own.ref_trim_ppb = -2100;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_FAST && s.ref_trim_vhf_ppb == -2100 &&
+	      (s.trim_flags & SETTINGS_TRIM_VHF));
+
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_HOLD_UPDOWN_MASK;	// 3: not a choice
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.trim_flags == SETTINGS_TRIM_VHF);
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -2012,6 +2050,7 @@ int main(void)
 	test_settings_nxdn_default();
 	test_settings_p25_default();
 	test_settings_ref_trim_vhf();
+	test_settings_hold_updown();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();

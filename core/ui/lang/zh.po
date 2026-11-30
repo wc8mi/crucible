@@ -4181,6 +4181,11 @@ msgid "Channel"
 msgstr "信道"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_HOLD_FAST_STEP"
+msgid "Fast step"
+msgstr "快速步进"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SCAN_RESUME_CARRIER"
 msgid "Carrier"
 msgstr "载波"
@@ -4709,6 +4714,11 @@ msgstr "按键重复"
 msgctxt "SET_LABEL_UP_DOWN_ON_HOME"
 msgid "Up/Down on Home"
 msgstr "主页上下键"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "长按上下键"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"

@@ -325,7 +325,8 @@ typedef struct {
 	uint8_t p25_marker;
 	// SETTINGS_TRIM_VHF when ref_trim_vhf_ppb holds the VHF trim (was p25_reserved0, which every release wrote 0). A
 	// record without the bit (an older one, or one without the block's marker) reads the VHF trim as ref_trim_ppb, the
-	// single trim it had, and is marked: no radio moves until its owner sets Freq trim VHF
+	// single trim it had, and is marked: no radio moves until its owner sets Freq trim VHF. Bits 1-2: Settings > Keys >
+	// Hold Up/Down (SETTINGS_HOLD_UPDOWN_*; docs/spec/ui.md 3), 0 in an older record: Scan
 	uint8_t trim_flags;
 	uint16_t p25_nac;		// sent and received, 0 to 0xFFF
 	uint16_t p25_tg;		// the group PTT calls: 1 to 65535 (0xFFFF: all)
@@ -347,6 +348,18 @@ typedef struct {
 #define SETTINGS_NXDN_TG_ALL	0xFFFFu	// ... but all groups (NXDN_ID_ALL)
 #define SETTINGS_P25_MARKER	0xA9u
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
+// trim_flags bits 1-2: what holding Up / Down on Home does (Crucible). 0 Scan: a tap steps, a hold starts or stops
+// the scan; 1 Fast step: the step repeats while held (RadioFoundry's); 2 Nothing: a hold does nothing. 3 reads as 0
+#define SETTINGS_HOLD_UPDOWN_SHIFT	1
+#define SETTINGS_HOLD_UPDOWN_MASK	0x06u
+#define SETTINGS_HOLD_UPDOWN_SCAN	0u
+#define SETTINGS_HOLD_UPDOWN_FAST	1u
+#define SETTINGS_HOLD_UPDOWN_NOTHING	2u
+static inline uint8_t settings_hold_updown_of(uint8_t trim_flags)
+{
+	uint8_t v = (uint8_t)((trim_flags & SETTINGS_HOLD_UPDOWN_MASK) >> SETTINGS_HOLD_UPDOWN_SHIFT);
+	return v <= SETTINGS_HOLD_UPDOWN_NOTHING ? v : SETTINGS_HOLD_UPDOWN_SCAN;
+}
 #define SETTINGS_P25_NAC	0x293u	// the defaults: NAC 0x293, talk group 1 (P25_NAC_DEFAULT)
 #define SETTINGS_P25_NAC_MAX	0xFFFu
 #define SETTINGS_P25_TG		1u

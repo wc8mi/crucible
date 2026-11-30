@@ -513,6 +513,10 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 // UI_SET_DUAL_B: 0 none, a codeplug channel number 1..CODEPLUG_CHANNELS_MAX, or a VFO (UI_DUAL_B_VFO + 0 or 1); with
 // UI_DUAL_ON when the watch runs (it comes back at power on), and UI_DUAL_B_SEL when B is selected: the code is then
 // A's, the channel the radio isn't on at power on (settings_t.dual_b, dual_state)
+// UI_SET_HOLD_UPDOWN's values (settings.h SETTINGS_HOLD_UPDOWN_*)
+#define UI_HOLD_UPDOWN_SCAN	0
+#define UI_HOLD_UPDOWN_FAST	1
+#define UI_HOLD_UPDOWN_NOTHING	2
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -650,6 +654,9 @@ typedef enum {
 	// longer a "for now" change. On needs a key (false without one); off once after a firmware change
 	UI_SET_PRIVACY_ON,
 	UI_SET_REF_TRIM_VHF,	// the same below 300 MHz (Settings > Advanced; settings_t.ref_trim_vhf_ppb)
+	// What holding Up / Down on Home does (Settings > Keys > Hold Up/Down, CONFIG_SCAN; settings_t.trim_flags bits
+	// 1-2): SETTINGS_HOLD_UPDOWN_SCAN (0, the default), _FAST (1), _NOTHING (2)
+	UI_SET_HOLD_UPDOWN,
 	UI_SET_COUNT
 } ui_setting_t;
 

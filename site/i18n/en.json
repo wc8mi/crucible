@@ -422,6 +422,7 @@
  "screen.volume": "Volume",
  "screen.dmr_id": "Your DMR ID, set on the radio and saved in the codeplug",
  "screen.dmr_id_entry": "Typing a new DMR ID",
+ "screen.settings_keys_hold": "Settings, Keys: what holding Up or Down does on Home",
  "screen.settings_p25": "The P25 radio default: the NAC and talk group for the VFO",
  "screen.settings_p25_nac": "Editing the NAC one digit at a time",
  "screen.privacy": "Privacy: the key type, the key and the On/Off row",

@@ -21,6 +21,13 @@ group. The radio saves each change immediately.
 | **Long press time** | 600 ms |
 | **Key repeat** | 120 ms |
 | **Up/Down on Home** | **Channel** |
+| **Hold Up/Down** | **Scan** |
+
+**Hold Up/Down** sets what occurs when you hold **Up** or **Down** on the Home screen:
+
+- **Scan**: Push the key to go to the next channel. Hold the key to start a scan. Hold the key again to stop the scan.
+- **Fast step**: Hold the key to go through the channels quickly.
+- **Nothing**: Hold the key and nothing occurs.
 
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
