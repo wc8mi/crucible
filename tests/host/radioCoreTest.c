@@ -1076,6 +1076,52 @@ static void test_satellite_pass_squelch(void)
 }
 
 // A listen-only profile (TX 0): tracking tunes the downlink and PTT is refused as receive only, whatever the channel
+// The screen through a pass (satellite.md 4): with the squelch closed (Pass squelch Normal, no signal) the view still
+// wakes the light from AOS to LOS, so it stays full past the off time-out; after LOS the usual dim and off times run.
+// The UI task's loop (ui.c) as it is: the last wake starts the idle time batt_backlight_pct reads
+static void test_satellite_pass_backlight(void)
+{
+	setup_codeplug();
+	start();
+	const uint16_t dim_s = 30u, off_s = 120u;
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_NORMAL);
+	rx_signal(120, true);				// no carrier
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.sat_pass && !radio_view_wakes(&sm.view));
+
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS
+	uint32_t woke = now;
+	for (uint32_t s = 0u; s < 2u * off_s; s++) {	// longer than the off time-out, an update a second
+		now += 1000u;
+		sat_pass(SATELLITE_TRACKING_VISIBLE);
+		poll_for(RADIO_POLL_MS);
+		if (radio_view_wakes(&sm.view))
+			woke = now;
+	}
+	CHECK(sm.view.state == RS_IDLE && sm.view.sat_pass);
+	CHECK(batt_backlight_pct(100u, dim_s, off_s, now - woke, BATT_OK) == 100u);
+
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS: the usual schedule from the last wake
+	poll_for(RADIO_POLL_MS);
+	CHECK(!sm.view.sat_pass && !radio_view_wakes(&sm.view));
+	CHECK(batt_backlight_pct(100u, dim_s, off_s, dim_s * 1000u, BATT_OK) == 20u);
+	CHECK(batt_backlight_pct(100u, dim_s, off_s, off_s * 1000u, BATT_OK) == 0u);
+
+	// Up again, then tracking stops mid-pass: no longer lit by the pass
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.sat_pass && radio_view_wakes(&sm.view));
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(!sm.view.sat_pass && !radio_view_wakes(&sm.view));
+
+	// And off another channel: tracking ended with it
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.sat_pass);
+	req(RREQ_CH_STEP, 1);
+	CHECK(!sm.view.sat_pass);
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_OPEN);
+}
+
 static void test_satellite_listen_only_refuses_ptt(void)
 {
 	setup_codeplug();
@@ -14307,6 +14353,7 @@ int main(void)
 	test_satellite_override();
 	test_satellite_pass_retunes();
 	test_satellite_pass_squelch();
+	test_satellite_pass_backlight();
 	test_satellite_listen_only_refuses_ptt();
 #if CONFIG_FM_TX_TONES
 	test_so50_arm();

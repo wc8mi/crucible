@@ -40,6 +40,9 @@ of a high pass, the steps come about every 8 s. The radio sets the transmit freq
 when Pass squelch is **Normal**, push **\*** and then **6** to open the squelch. Push **\*** and then **6** again to
 close the squelch.
 
+The screen stays on at full brightness from AOS to LOS while the radio tracks the satellite. Before and after the pass,
+the screen dims and goes off at the usual times.
+
 ## Date and time
 <!-- requires: CLOCK -->
 
