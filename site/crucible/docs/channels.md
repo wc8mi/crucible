@@ -129,7 +129,66 @@ The radio holds 1024 channels and 68 zones. The list also shows the rows that do
 To save the FM channels for CHIRP, click **Save** and then **CHIRP channel list (.csv)**. The file does not contain
 DMR, P25, NXDN, YSF or M17 channels.
 
-## qdmr
+## qdmr YAML files
+<!-- spec: docs/spec/qdmr-yaml.md -->
+
+The **Codeplug** page opens and saves the YAML files of qdmr.
+
+An import replaces all of the channels, zones, contacts, RX group lists and APRS configurations on the page. To keep
+a copy, save a file before you open the qdmr file. **Undo** removes all of the import.
+
+- To open a file, click **Open File** and select a `.yaml` or `.yml` file.
+- To save a file, click **Save** and then **qdmr YAML (.yaml)**.
+
+The page writes the file in the format of qdmr 0.15.1. The page also opens files of other qdmr versions. If the
+file is not a qdmr file, the page shows an error and does not change the data.
+
+The import also sets the DMR ID, the radio name, the boot text and the DMR hang times from the file. The VFOs keep
+their frequencies, but lose their contacts, RX group lists and APRS configurations.
+
+The page saves P25, NXDN, YSF and M17 channels as FM channels. Their mode and their systems go in a
+`radioFoundry` block. Open the file on the page again, and these channels return. If you save the file in qdmr,
+these channels become FM channels, because qdmr does not keep the block.
+
+If the page changes a part of the file or does not use it, a list shows it.
+
+### Open a file
+
+The radio holds 1024 channels, 1024 contacts, 76 RX group lists, 63 DTMF contacts, 68 zones and 8 APRS
+configurations.
+
+| In the file | Result |
+|---|---|
+| A channel that is not FM or DMR, or has no valid frequency | The page does not use the channel. |
+| A sub-tone that is not CTCSS or DCS | The page uses the channel without the tone. |
+| A channel with the TX timeout off | The channel uses the TX timeout of the radio. Set it in **Settings > Talk & listen > TX timeout**. |
+| A name that is too long | The page shortens the name. A channel, zone or contact name has up to 16 characters. The radio name and an APRS name have up to 8 characters. An APRS comment has up to 23 characters. |
+| A radio ID that is not a DMR ID | The page does not use the ID. |
+| A contact that is not a DMR or DTMF contact | The page does not use the contact. |
+| A zone with channels in list A and list B | The page makes two zones: "*name* A" and "*name* B". |
+| A zone with more than 80 channels | The page keeps the first 80 channels. |
+| An RX group list with more than 32 contacts | The page keeps the first 32 contacts. |
+| More rows than the radio holds | The list shows the number of rows that do not fit. |
+| An APRS path with more than two entries | The page keeps the first two entries. |
+| A qdmr APRS icon that the radio does not have | The page uses the car symbol. |
+| APRS beacon periods | The page does not use them. Set the period on the radio. |
+| DMR position reports, scan lists, roaming channels and zones, encryption keys | The page does not use them. The radio scans zones. |
+
+### Save a file
+
+| On the page | Result in the file |
+|---|---|
+| A channel location | A 6-character grid locator. The accuracy is about 5 km. |
+| The 1750 Hz tone burst | The file does not contain it. |
+| A power level that qdmr does not name | The default power of the radio. |
+| The keys of a system | The file does not contain keys. If you open the file on a page that has the same system, the system keeps its keys. If not, add the keys again. |
+| The fixed positions of APRS configurations | Only the first fixed position. When you open the file, all of the APRS configurations use that position. |
+| The APRS call sign | The first 6 letters and digits of the radio name. If the radio name has no letters or digits, the file uses N0CALL. |
+| An APRS frequency with no FM channel on that frequency | No APRS channel for that configuration. |
+| An APRS symbol with no qdmr icon | No icon for that configuration. |
+| The silent beacon and position ambiguity of APRS | The file does not contain them. |
+
+## Write the radio with qdmr
 <!-- requires: CPS_OPENFW -->
 
 qdmr can read and write the channels of a Crucible radio. After a write from qdmr, the radio starts again.
