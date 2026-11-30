@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 factory calibration and hardware option block (cal_md9600.h, docs/spec/hardware-md9600.md 11). Both blocks
 // are kept whole as read (drivers/cal/calblock), so the bytes nobody has decoded yet are there for the diagnostics and
 // for a later layout; only the rows the spec lists are read, each only when it isn't blank. Transmit stays refused
@@ -24,6 +25,8 @@
 #define OFF_RSSI_M70		0x05u
 #define OFF_REF_UHF		0x09u
 #define OFF_REF_VHF		0x0Cu
+#define OFF_POINTS_UHF		0x1B0u	// 9 RX / TX pairs
+#define OFF_POINTS_VHF		0x100u	// 5 pairs
 #define OPT_EDGES		0x14u	// four halfwords
 #define OPT_FLAGS		0x1Du
 #define OPT_BACKLIGHT_SWITCHED	0x10u
@@ -128,6 +131,24 @@ bool md9600_cal_ref_tune(bool uhf, int8_t *out)
 	}
 	*out = (int8_t)((int)b - 128);
 	return true;
+}
+
+bool md9600_cal_point_hz(bool uhf, uint8_t i, bool tx, uint32_t *hz)
+{
+	if (!calblock_ok(&cal) || i >= (uhf ? UHF_POINTS : VHF_POINTS)) {
+		return false;
+	}
+	uint16_t at = (uint16_t)((uhf ? OFF_POINTS_UHF : OFF_POINTS_VHF) + 8u * i + (tx ? 4u : 0u));
+	uint32_t v = 0;
+	for (int k = 3; k >= 0; k--) {	// the most significant digits in the last byte
+		uint8_t b = calblock_byte(&cal, (uint16_t)(at + k));
+		if ((b >> 4) > 9u || (b & 0x0Fu) > 9u) {
+			return false;	// blank (0xFF) or not BCD
+		}
+		v = v * 100u + (b >> 4) * 10u + (b & 0x0Fu);
+	}
+	*hz = v * 10u;
+	return v != 0;
 }
 
 bool md9600_cal_rssi(uint8_t *at_m120, uint8_t *at_m70)

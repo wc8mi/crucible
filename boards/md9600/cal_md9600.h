@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 factory calibration and hardware option block: what the radio code may ask (docs/spec/hardware-md9600.md
 // 11). Both are read once at start-up from the SPI flash security registers (calibration: registers 1-2, 512 bytes;
 // options: register 3, 64 bytes) and never written. The layout is unverified, so every accessor says when it has no
@@ -48,8 +49,13 @@ typedef enum {
 bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value);
 // Front-end tuning as a 12-bit DAC value: the row x 16, clamped; mid scale (2048) without calibration
 uint16_t md9600_cal_rx_tune(uint32_t hz);
-// The reference oscillator tune of a band (the HR_C6000's MOD2 offset), the stored byte - 128
+// The reference oscillator tune of a band (the HR_C6000's MOD1 offset, modem-hrc6000.md: 4:0x04 in transmit, 4:0x47 /
+// 0x48 in receive), the stored byte - 128
 bool md9600_cal_ref_tune(bool uhf, int8_t *out);
+// Calibration point i of a band (UHF 0-8, VHF 0-4) as the factory stored it: RX or TX frequency in Hz, from the table
+// at 0x1B0 (UHF) or 0x100 (VHF), RX / TX pairs of 32-bit little-endian BCD in 10 Hz units. False when blank or not BCD.
+// The rows are read at fixed points (11.3); these say where the factory measured them
+bool md9600_cal_point_hz(bool uhf, uint8_t i, bool tx, uint32_t *hz);
 // The RSSI readings stored for -120 dBm and -70 dBm
 bool md9600_cal_rssi(uint8_t *at_m120, uint8_t *at_m70);
 // A raw byte of the 512 (0xFF without calibration): the parts not decoded yet, for diagnostics and the debug link

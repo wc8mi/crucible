@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C6000 physical layer pipe (drivers/modem/hrc_common/hrc6000_air.c): fit, the two record layouts against golden
 // vectors and across chunk boundaries, soft scaling, the sync flag, gaps and the correlator re-arm, transmit halves per
 // slot interrupt with no stale half, underrun idle, last-chunk padding, the deviation pair set and put back, open /
@@ -412,6 +413,15 @@ static void test_fit(void)
 	CHECK(m1 == 0x65 && m2 == 0x34);
 	hrc6000_air_mod_pair(&p, 0x2A, 0x52, &m2, &m1);
 	CHECK(m1 == 0x50 && m2 == 0x29);	// C4FM 1800: 1903 Hz at the chip
+	// A pair calibrated high: scaled one by one, Mod2 stopped at 255 while Mod1 went on to 138, and the two-point
+	// ratio (2:1 here) broke. Both scale together instead, the larger to 255
+	q.dev_outer_hz = 2400;
+	hrc6000_air_mod_pair(&q, 0xE0, 0x70, &m2, &m1);
+	CHECK(m2 == 0xFF && m1 == 0x80);
+	hrc6000_air_mod_pair(&q, 0x60, 0xF0, &m2, &m1);	// Mod1 the larger
+	CHECK(m1 == 0xFF && m2 == 0x66);
+	hrc6000_air_mod_pair(&q, 0xCE, 0x67, &m2, &m1);	// 206: the largest that fits at 2400 Hz, unchanged rule
+	CHECK(m2 == 0xFE && m1 == 0x7F);
 }
 
 static void test_golden(void)

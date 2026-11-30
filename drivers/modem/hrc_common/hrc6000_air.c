@@ -199,18 +199,25 @@ uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, con
 	return f;
 }
 
-static uint8_t scale_mod(uint8_t cal, uint32_t target)
+static uint8_t scale_mod(uint8_t cal, uint32_t num, uint32_t den)
 {
-	uint32_t v = ((uint32_t)cal * target + CAL_DEV_HZ / 2) / CAL_DEV_HZ;
+	uint32_t v = ((uint32_t)cal * num + den / 2) / den;
 	return (uint8_t)(v < 1u ? 1u : v > 255u ? 255u : v);
 }
 
 void hrc6000_air_mod_pair(const air_profile_t *p, uint8_t cal2, uint8_t cal1, uint8_t *mod2, uint8_t *mod1)
 {
-	// Mod1 moves the deviation linearly through zero; Mod2 must keep its ratio to it (10.3)
-	uint32_t t = tx_target_hz(p);
-	*mod2 = scale_mod(cal2, t);
-	*mod1 = scale_mod(cal1, t);
+	// Mod1 moves the deviation linearly through zero; Mod2 must keep its ratio to it (10.3). A pair calibrated high
+	// would pass 255 scaled up: both then scale by the same factor, the larger to 255, so the ratio holds and only the
+	// deviation falls short. Clamped one by one, the reference half's share changed and the eye smeared
+	uint32_t num = tx_target_hz(p), den = CAL_DEV_HZ;
+	uint32_t top = cal2 > cal1 ? cal2 : cal1;
+	if (top * num > 255u * den) {
+		num = 255u;
+		den = top;
+	}
+	*mod2 = scale_mod(cal2, num, den);
+	*mod1 = scale_mod(cal1, num, den);
 }
 
 // A record in chip order to air order: (first symbol, count) runs. With a sync detection the 24-symbol pattern lands
