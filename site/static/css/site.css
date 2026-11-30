@@ -683,6 +683,15 @@ dialog.editor-dialog { max-width: 52rem; max-height: calc(100vh - 4rem); overflo
 /* read-only: a filled cell without an input's border */
 .power-list li { display: grid; gap: 0 var(--space-2); grid-template-columns: auto 1fr; align-items: baseline; padding: var(--space-1) var(--space-2);
 	border-radius: var(--radius-sm); background: var(--surface-2); }
+/* an APRS configuration's position (degrees and locator) and symbol: the form's full width */
+.aprs-position, .aprs-symbol { grid-column: 1 / -1; display: grid; gap: var(--space-2) var(--space-4); align-items: start; }
+.aprs-position { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.aprs-symbol { grid-template-columns: minmax(0, 18rem) auto; }
+.aprs-symbol select { width: 100%; min-width: 0; }
+.aprs-symbol > .small { grid-column: 1 / -1; }
+.aprs-chars { display: flex; gap: var(--space-2); }
+.aprs-chars input.aprs-char { width: 4ch; text-align: center; font-family: var(--font-mono, monospace); }
+@media (max-width: 640px) { .aprs-position, .aprs-symbol { grid-template-columns: minmax(0, 1fr); } }
 .power-radio { grid-column: 1 / -1; font-size: var(--text-xs); color: var(--muted); }
 .power-list strong { font-variant-numeric: tabular-nums; }
 .power-note { font-size: var(--text-xs); color: var(--muted); }

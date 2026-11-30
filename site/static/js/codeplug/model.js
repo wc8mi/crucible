@@ -16,6 +16,7 @@ import {
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
 } from "./records.js";
 import { parseTone, nameBytes } from "./fields.js";
+import { validateAprs } from "./aprs.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
@@ -377,11 +378,7 @@ export function validate(m, { bands = null, features = null } = {}) {
 		if (!d.name) err("dtmfContacts", d, "name", "no_name");
 		if (!validDtmf(d.code)) err("dtmfContacts", d, "code", "bad_dtmf");
 	}
-	for (const a of m.aprs) {
-		if (!a.name) err("aprs", a, "name", "no_name");
-		if (nameBytes(a.name) > LIMITS.aprsName) err("aprs", a, "name", "too_long", { max: LIMITS.aprsName });
-		if (nameBytes(a.comment) > LIMITS.aprsComment) err("aprs", a, "comment", "too_long", { max: LIMITS.aprsComment });
-	}
+	for (const a of m.aprs) validateAprs(a, err, warn);
 	validateModes(m, err, warn, { features, baseNames: () => (m.base ? channelNames(m.base.bytes) : new Map()) });
 	return out;
 }
