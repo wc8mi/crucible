@@ -49,6 +49,29 @@ The radio can send the packets it hears to APRS-IS. This operates with `tools/ap
 in USB network mode.
 <!-- spec: docs/spec/aprs.md -->
 
+## APRS on the **Codeplug** page
+<!-- requires: CPS_FAST -->
+
+The **APRS** tab of the [**Codeplug** page](../channels/index.html) shows the APRS configurations. Click the
+**Edit** button of a row to open all of its settings. **Save** keeps the changes. **Undo** removes all the changes
+of one save.
+
+The radio uses the **SSID**, the path, the **Comment** and the frequency of configuration 1. It keeps the other
+settings for other CPS programs.
+
+| Setting | What it does |
+|---|---|
+| **APRS frequency (MHz)** | Empty: the radio uses its own APRS frequency. |
+| **Path 1**, **Path 2** | The radio uses WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1 or WIDE2-2. With a different path, it keeps its own path. |
+| **Latitude**, **Longitude** | Decimal degrees. South and west are negative. |
+| **Grid locator** | 4, 6 or 8 characters. A locator gives the center of its square. When you change the degrees, the page changes the locator. |
+| **Symbol** | Select a symbol from the list, or write the **Table** and **Code** characters. |
+| **Position ambiguity** | Makes the position less accurate, from about 200 m to about 100 km. |
+
+**Problems** shows the errors and warnings of each configuration. A frequency outside the amateur bands is a
+warning: the radio does not transmit on it.
+<!-- spec: docs/spec/aprs.md -->
+
 ## GPS
 <!-- requires: GPS -->
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The editing model: a whole codeplug as plain objects. Records keep their number (channel 1..1024, contact
 // 1..1024, list 1..76, DTMF contact 1..63, APRS configuration 1..8) so an edit rewrites only what changed. References
 // are the referenced objects themselves, so deleting or renumbering a record can't leave a reference pointing at the
@@ -15,6 +16,7 @@ import {
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
 } from "./records.js";
 import { parseTone, nameBytes } from "./fields.js";
+import { validateAprs } from "./aprs.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
@@ -371,11 +373,7 @@ export function validate(m, { bands = null, features = null } = {}) {
 		if (!d.name) err("dtmfContacts", d, "name", "no_name");
 		if (!validDtmf(d.code)) err("dtmfContacts", d, "code", "bad_dtmf");
 	}
-	for (const a of m.aprs) {
-		if (!a.name) err("aprs", a, "name", "no_name");
-		if (nameBytes(a.name) > LIMITS.aprsName) err("aprs", a, "name", "too_long", { max: LIMITS.aprsName });
-		if (nameBytes(a.comment) > LIMITS.aprsComment) err("aprs", a, "comment", "too_long", { max: LIMITS.aprsComment });
-	}
+	for (const a of m.aprs) validateAprs(a, err, warn);
 	validateModes(m, err, warn, { features, baseNames: () => (m.base ? channelNames(m.base.bytes) : new Map()) });
 	return out;
 }

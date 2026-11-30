@@ -19,6 +19,7 @@ import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.j
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
+import { aprsForm } from "./aprsform.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
@@ -292,7 +293,7 @@ function renderView(p) {
 			return err;
 		},
 		onSelect: () => S.grid?.update(),
-		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" ? (r) => openRecord(tab, r) : null,
+		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" || tab === "aprs" ? (r) => openRecord(tab, r) : null,
 	});
 	g.filter = S.filter[tab] || "";
 	g.render();
@@ -465,6 +466,8 @@ function openRecord(tab, r) {
 	} else if (tab === "rxLists") {
 		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
 			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)));
+	} else if (tab === "aprs") {
+		formDialog(t("editor.aprs.title", { name: r.name }), aprsForm(t), r, t, (work) => change(t("editor.undo.edit"), () => Object.assign(r, work)));
 	}
 }
 
