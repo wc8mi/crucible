@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // What this build is, for VERSION in either listener (see build_info.h)
 #include "config.h"
 #include "hostlink/build_info.h"
@@ -11,9 +12,12 @@
 #include "radio/radio_nxdn.h"
 #endif
 #if CONFIG_YSF
-#include <string.h>
 #include "radio/radio_ysf.h"
 #endif
+#if CONFIG_M17
+#include "radio/radio_m17.h"
+#endif
+#include <string.h>
 
 #ifndef RFOUNDRY_PRESET
 #define RFOUNDRY_PRESET "unknown"
@@ -33,9 +37,6 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 #define P25_FEATURES	"P25,P25_TRUNK,"
 #elif CONFIG_P25
 #define P25_FEATURES	"P25,"
-#endif
-#if CONFIG_P25 && CONFIG_NXDN && !CONFIG_YSF
-static const char modes_both[] = P25_FEATURES "NXDN,";
 #endif
 
 static const char features[] =
@@ -231,9 +232,8 @@ static const char features[] =
 // there
 const char *build_modes_now(void)
 {
-#if CONFIG_YSF
 	// One buffer, rebuilt at each call: its callers copy it into their reply at once
-	static char modes[sizeof("P25,P25_TRUNK,NXDN,YSF,")];
+	static char modes[sizeof("P25,P25_TRUNK,NXDN,YSF,M17,")];
 
 	modes[0] = '\0';
 #if CONFIG_P25
@@ -244,20 +244,15 @@ const char *build_modes_now(void)
 	if (radio_nxdn_fits())
 		strcat(modes, "NXDN,");
 #endif
+#if CONFIG_YSF
 	if (radio_ysf_fits())
 		strcat(modes, "YSF,");
-	return modes;
-#elif CONFIG_P25 && CONFIG_NXDN
-	bool p25 = radio_p25_fits(), nxdn = radio_nxdn_fits();
-
-	return p25 && nxdn ? modes_both : p25 ? P25_FEATURES : nxdn ? "NXDN," : "";
-#elif CONFIG_P25
-	return radio_p25_fits() ? P25_FEATURES : "";
-#elif CONFIG_NXDN
-	return radio_nxdn_fits() ? "NXDN," : "";
-#else
-	return "";
 #endif
+#if CONFIG_M17
+	if (radio_m17_fits())
+		strcat(modes, "M17,");
+#endif
+	return modes;
 }
 
 const char *build_features_now(void)
