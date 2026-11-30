@@ -86,6 +86,23 @@ The page writes only the changed data and examines it after the write. The radio
 **Made for** examines each channel against each Crucible radio. Select one radio, or **All radios**. **Problems**
 then shows the radios that cannot use a channel. **Mode** shows only the modes that one of the selected radios has.
 
+### Find channels
+
+Use the filters above the table to show only some rows:
+
+| Filter | Shows |
+|---|---|
+| **Mode** (Channels only) | The channels of one mode. |
+| **Zone** (Channels only) | The channels of one zone. **In no zone** shows the channels that are not in a zone. |
+| Column list and text | The rows that contain the text. **All columns** looks in all of the columns. Select a column to look only in that column. |
+
+The filters work together. When a filter is on, the page shows the number of rows, for example "124 of 860 shown".
+Click **Clear filters** to show all rows again. The filters stay when you change tabs. They go away when the page
+starts again.
+
+The check boxes, **Bulk Edit**, **Delete** and the other buttons change only the rows that you can see. A filter
+removes the check from the rows that it hides.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
