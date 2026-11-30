@@ -109,9 +109,12 @@ and DCS codes. Typing narrows the list, and the arrow keys and Enter pick a tone
 filter to narrow the rows. The list beside the filter limits the text to one column. On Channels, **Mode** and **Zone**
 narrow the rows too; **In no zone** finds the channels no zone holds. The filters combine, and while one is on the bar
 shows how many rows are shown and a **Clear filters** button. They stay when you change tabs, not when the page
-reloads. Check rows and choose **Bulk Edit** to set one field on all of them (not on Zones or RX Lists, whose members
-are edited in their own dialog). The selection, the header checkbox and every action keep to the rows shown: a filter
-unchecks the rows it hides. **Undo** and **Redo**
+reloads. Check rows, Shift-click to check a range or Ctrl-click (Cmd-click on a Mac) to check one more, and choose
+**Bulk Edit** to set fields on all of them (not on Zones or RX Lists, whose members are edited in their own dialog).
+On channels it offers every field of the channel form, and adding to or removing from a zone; a field you don't tick
+stays as each channel has it, and one that doesn't apply to a channel (a DMR field on an FM channel) skips it and says
+how many it skipped. The selection, the header checkbox and every action keep to the rows shown: a filter unchecks the
+rows it hides. **Undo** and **Redo**
 cover every change, including an import.
 
 **ARS server** is the DMR ID of the presence server the radio registers with

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 display: 128x64 monochrome ST7567 on SPI2, shared with the data flash (chip select PD14, A0 PD13, reset PD12;
 // docs/spec/hardware-md9600.md 7), and the backlight PWM on TIM8 CH1 (PC6).
 #include "md9600.h"
@@ -125,6 +126,24 @@ static void set_backlight(uint8_t percent)
 	}
 }
 
+// One level of a backlight ramp (hal_display_t set_backlight_step). The full current going in or out in one edge is
+// heard as a click in the speaker on some radios (hardware-md9600.md 7.3), so the core spreads each change over
+// MD9600_BACKLIGHT_RAMP_MS. A dimmable backlight walks its dimming window as set_backlight does; a switched one has
+// no window, so its PWM runs 0..BL_ARR+1 linearly on the way and set_backlight switches it at the end
+#define MD9600_BACKLIGHT_RAMP_MS	300u
+
+static void set_backlight_step(uint8_t percent)
+{
+	if (!ready) {
+		return;
+	}
+	if (md9600_opt_backlight_switched()) {
+		TIM8->CCR1 = (uint32_t)(percent > 100u ? 100u : percent) * (BL_ARR + 1u) / 100u;
+	} else {
+		md9600_backlight(percent);
+	}
+}
+
 const hal_display_t md9600_display = {
 	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
 	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
@@ -134,4 +153,6 @@ const hal_display_t md9600_display = {
 	.init = init,
 	.flush = flush,
 	.set_backlight = set_backlight,
+	.backlight_ramp_ms = MD9600_BACKLIGHT_RAMP_MS,
+	.set_backlight_step = set_backlight_step,
 };
