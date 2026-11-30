@@ -646,6 +646,16 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			return DL_ST_UNAVAILABLE;
 		}
 		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
+	case DL_OP_SUBTONE_TX:
+		// source u8, level u8, flags u8: the FM sub-audio's generator for an A/B check (hal_radio_t.tx_subtone_src),
+		// RAM only, from the next key-up; all three 0 = the board's default
+		if (len < 3) {
+			return DL_ST_BAD_ARG;
+		}
+		if (board.radio == NULL || board.radio->tx_subtone_src == NULL) {
+			return DL_ST_UNAVAILABLE;
+		}
+		return board.radio->tx_subtone_src(a[0], a[1], a[2]) ? DL_ST_OK : DL_ST_BAD_ARG;
 	case DL_OP_PA_KEYUP: {
 		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us and (optional, else 0) ease_pm, each u16: the DMR
 		// PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's again

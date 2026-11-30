@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Analog FM transmit checked off air by the SDR bench (opt-in: --allow-rf --allow-service-stop; the radio and the
 bench's receive board only, the bench never transmits here).
 
@@ -17,6 +18,9 @@ Pass criteria:
 - test_fm_tx_dcs: DCS D023N decoded with the right polarity (an inverted code fails); deviation 150-900 Hz at 12.5 kHz;
   the board heard the 134.4 Hz turn-off tail after PTT release (its analysis needs about 125 ms of it, so this no
   longer times the tail).
+- test_fm_tx_tone_carrier: three 12.5 kHz overs, no tone, CTCSS 100.0 Hz and DCS D023N: the carrier with a tone is
+  within --max-tone-shift Hz (default 100) of the carrier without one. A sub-audio generator that moves the reference
+  oscillator (a DC step on its modulation input) moves the whole carrier; the absolute limit above allows 500 Hz.
 - test_fm_tx_bandwidth: the same CTCSS 100.0 Hz tone at 12.5 and at 25 kHz: the tone deviation at 25 kHz is 1.5 to
   2.6 times the one at 12.5 kHz (the radio scales every deviation with the channel bandwidth; nominally 2).
 - test_fm_tx_tone_burst: TONE_BURST on for 2 s (radio-features.md 3.3): one keyed segment holding a 1750 Hz tone
@@ -153,6 +157,24 @@ def test_fm_tx_dcs(fm_vfo, sdr_bench, pytestconfig):
     # The turn-off tail after PTT release: 134.4 Hz for about 200-300 ms (the core holds the carrier 300 ms). The board
     # says whether it heard the tone (for 125 ms or more), not how long
     assert r["dcs_turnoff"], f"no DCS turn-off tail (134.4 Hz) at the end: {r['sub']}"
+
+
+@pytest.mark.feature("subtone")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO_FM")
+def test_fm_tx_tone_carrier(fm_vfo, sdr_bench, pytestconfig):
+    limit = pytestconfig.getoption("--max-tone-shift")
+    set_fm(fm_vfo, False, "none", 0)
+    base = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5)["carrier_hz"]
+    shifts = {}
+    for kind, value, check in (("ctcss", 1000, {"ctcss": 100.0}), ("dcs", 0o23, {"dcs": "023N"})):
+        set_fm(fm_vfo, False, kind, value)
+        shifts[kind] = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, **check)["carrier_hz"] - base
+    print(f"carrier without a tone {base} Hz; shift with a tone {shifts}")
+    for kind, d in shifts.items():
+        assert abs(d) <= limit, f"{kind} moves the carrier {d:+.0f} Hz from {base} Hz without a tone (limit {limit})"
 
 
 @pytest.mark.feature("fm")

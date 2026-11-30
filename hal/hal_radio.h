@@ -93,6 +93,11 @@ typedef struct {
 	// chip can't), and the core unkeys at once. off: stop it, still keyed. The core keeps the carrier up
 	// RADIO_SUBTONE_TAIL_MS between the two, then calls tx_off(), which also ends a tail still running
 	bool (*tx_tail)(bool on);
+	// Optional: on a radio with two generators for the FM sub-audio (CTCSS, DCS), the one the next transmissions use,
+	// for an A/B check on the air (debug link RADIO op 47). source 0 the board's default, 1 the baseband chip's, 2 the
+	// other; level 0 the board's deviation, else the chip's deviation register (the board's own units); flags bit 0
+	// the other DCS polarity on the chip. RAM only, from the next tx(). False for a source or flag the board doesn't know
+	bool (*tx_subtone_src)(uint8_t source, uint8_t level, uint8_t flags);
 	// Optional: receiver power saving. true = receiver off (no status until woken), false = receive again with the
 	// last rx() settings
 	void (*rx_sleep)(bool sleep);

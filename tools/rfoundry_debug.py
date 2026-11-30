@@ -249,6 +249,8 @@ OP_NXDN = 43
 OP_YSF = 44
 OP_M17_BENCH = 45
 OP_M17 = 46
+OP_SUBTONE_TX = 47
+SUBTONE_SOURCES = {"default": 0, "chip": 1, "pwm": 2}  # hal_radio_t.tx_subtone_src, RADIO op 47
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5}
 YSF_VOICES = {"dn": 0, "vw": 1, "vd1": 2}  # ysf_cp_voice_t, RADIO op 44
@@ -1627,6 +1629,15 @@ class DebugLink:
         view's tx_drive lists each level's drive. Raises DebugLinkError over the board's limit or without the hook."""
         self.radio(OP_TX_DRIVE, struct.pack("<H", int(drive)))
 
+    def subtone_tx(self, source="default", level=0, flip_dcs=False):
+        """The FM sub-audio's generator for the next transmissions, for an A/B check on the air (RADIO op 47), RAM only:
+        "default" (the board's), "chip" (the baseband chip's) or "pwm" (the board's other); level the chip's deviation
+        register, 0 = the board's per band; flip_dcs the other DCS polarity on the chip. The board's view shows the
+        choice and the last transmission's plan (tone.tx). Raises DebugLinkError without the hook or for a source the
+        board doesn't know."""
+        src = SUBTONE_SOURCES[source] if isinstance(source, str) else int(source)
+        self.radio(OP_SUBTONE_TX, struct.pack("<BBB", src, int(level), 1 if flip_dcs else 0))
+
     def pa_keyup(self, dead_pm=None, knee_us=None, slope_us=None, window_us=None, settle_us=None, pa_us=None,
                  ease_pm=0):
         """The DMR PA key-up constants (RADIO op 37; docs/spec/pa-keyup.md), RAM only, from the next key-up: the dead
@@ -2385,6 +2396,13 @@ def cmd_radio(link, a):
             link.tx_limit(mhz=[float(f) for f in ",".join(args).split(",") if f])
     elif op == "tx-drive":            # tx-drive N|off (the next transmission's PA drive, power calibration)
         link.tx_drive(0 if args[:1] in ([], ["off"]) else num(0))
+    elif op == "subtone-tx":          # subtone-tx default|chip|pwm [LEVEL] [flip] (the FM sub-audio's generator, RAM only)
+        if not args or args[0] not in SUBTONE_SOURCES:
+            raise SystemExit("subtone-tx default|chip|pwm [LEVEL] [flip]")
+        rest = args[1:]
+        flip = "flip" in rest
+        nums = [a for a in rest if a != "flip"]
+        link.subtone_tx(args[0], int(nums[0], 0) if nums else 0, flip)
     elif op == "pa-keyrun":           # pa-keyrun KEY_MS GAP_MS DRIVE... (keys DMR itself, the board's constants)
         if len(args) < 3:
             raise SystemExit("pa-keyrun KEY_MS GAP_MS DRIVE...")
@@ -3309,7 +3327,7 @@ def main(argv=None):
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
-                                  "m17", "m17-bench", "roam"])
+                                  "m17", "m17-bench", "roam", "subtone-tx"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",
