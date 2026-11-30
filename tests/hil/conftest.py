@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """pytest set-up for the hardware-in-the-loop tests (README.md): the options, the markers, and the boards' own
 tests (boards/<id>/hil) added to a run of this directory. The hooks and fixtures (the radio, the SDR bench, the
 restore after every test, the opt-in skips) are in hil_plugin.py."""
@@ -55,6 +56,8 @@ def pytest_addoption(parser):
                                                         if os.environ.get("RFOUNDRY_BENCH_API_LEVEL") else None),
                 metavar="0-255", help="the bench board's transmit level for its jobs and FM (default: the board's own)")
     g.addoption("--max-foff", type=float, default=500.0, help="Hz: largest carrier offset the TX tests accept")
+    g.addoption("--max-tone-shift", type=float, default=100.0,
+                help="Hz: largest carrier move a CTCSS or DCS tone may cause (test_fm_tx_tone_carrier)")
     g.addoption("--allow-codeplug-write", action="store_true",
                 help="tests may write the radio's codeplug over CPS (marker codeplug_write: backed up first, "
                      "restored and verified afterwards)")
