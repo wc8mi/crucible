@@ -570,7 +570,7 @@ typedef enum {
 	UI_SET_BCAST_STEP,
 	UI_SET_ZONE_OFFERS,	// accept zone shares from other radios: 1 on (the default), 0 off (settings_t.zs_offers)
 	UI_SET_DMR_ID,		// the radio's own DMR ID in the codeplug, 1..CODEPLUG_DMR_ID_MAX (a set is a codeplug write job)
-	UI_SET_REF_TRIM,	// reference oscillator trim, ppb -10000..+10000 (Settings > Advanced; settings_t.ref_trim_ppb)
+	UI_SET_REF_TRIM,	// reference oscillator trim on UHF, ppb -10000..+10000 (Settings > Advanced; settings_t.ref_trim_ppb)
 	UI_SET_LANGUAGE,	// the UI's language, i18n.h lang_value: "en" English, 0 never picked (Settings > Display; settings_t.lang)
 	UI_SET_RX_EXT,		// receive past the band table (Settings > Advanced; settings_t.cp_flags, CONFIG_RX_EXT)
 	// Knob when locked: 1 the volume knob works while the keys are locked (the default), 0 it does nothing
@@ -649,6 +649,7 @@ typedef enum {
 	// DMR basic privacy on or off (CONFIG_DMR_PRIVACY; ADR 009 6): settings_t.privacy_active, a setting now and no
 	// longer a "for now" change. On needs a key (false without one); off once after a firmware change
 	UI_SET_PRIVACY_ON,
+	UI_SET_REF_TRIM_VHF,	// the same below 300 MHz (Settings > Advanced; settings_t.ref_trim_vhf_ppb)
 	UI_SET_COUNT
 } ui_setting_t;
 

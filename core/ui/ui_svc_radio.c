@@ -692,6 +692,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (radio_set_ref_trim(value))
 			radio_req_retune();	// a board that applies it when it tunes
 		return;
+	case UI_SET_REF_TRIM_VHF:	// the same below 300 MHz
+		if (radio_set_ref_trim_vhf(value))
+			radio_req_retune();
+		return;
 #if CONFIG_DMR
 	case UI_SET_MIC_AGC:
 	case UI_SET_NOISE_REDUCTION: {	// tone frames stay on (no setting)

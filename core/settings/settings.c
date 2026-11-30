@@ -36,6 +36,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+_Static_assert(offsetof(settings_t, ref_trim_vhf_ppb) == 458, "ref_trim_vhf_ppb: the P25 block's reserved bytes");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
@@ -101,6 +102,7 @@ void settings_defaults(settings_t *s)
 	s->p25_marker = SETTINGS_P25_MARKER;	// NAC 0x293, talk group 1
 	s->p25_nac = SETTINGS_P25_NAC;
 	s->p25_tg = SETTINGS_P25_TG;
+	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
 }
 
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a
@@ -259,18 +261,24 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 // marked in RAM as the NXDN block; a marked one has each value out of range read as its default
 static void p25_block_check(settings_t *s, size_t bytes)
 {
-	if (bytes < offsetof(settings_t, p25_reserved) + sizeof s->p25_reserved || s->p25_marker != SETTINGS_P25_MARKER) {
+	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
+	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
-		s->p25_reserved0 = 0;
+		s->trim_flags = 0;
 		s->p25_nac = SETTINGS_P25_NAC;
 		s->p25_tg = SETTINGS_P25_TG;
-		memset(s->p25_reserved, 0, sizeof s->p25_reserved);
-		return;
+	} else {
+		if (s->p25_nac > SETTINGS_P25_NAC_MAX)
+			s->p25_nac = SETTINGS_P25_NAC;
+		if (s->p25_tg == 0)
+			s->p25_tg = SETTINGS_P25_TG;
 	}
-	if (s->p25_nac > SETTINGS_P25_NAC_MAX)
-		s->p25_nac = SETTINGS_P25_NAC;
-	if (s->p25_tg == 0)
-		s->p25_tg = SETTINGS_P25_TG;
+	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps
+	s->trim_flags &= SETTINGS_TRIM_VHF;
+	if (!(s->trim_flags & SETTINGS_TRIM_VHF)) {
+		s->ref_trim_vhf_ppb = s->ref_trim_ppb;
+		s->trim_flags = SETTINGS_TRIM_VHF;
+	}
 }
 
 static void aes_migration_check(settings_t *s, size_t bytes)

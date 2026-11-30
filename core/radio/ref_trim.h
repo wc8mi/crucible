@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Reference oscillator trim (Settings > Advanced > Freq trim; docs/spec/radio-features.md 6.1): parts per billion
-// of the reference, -10000..+10000 (+-10.0 ppm) in 100 ppb (0.1 ppm) steps, for a radio whose reference is off. A
-// fraction of the reference moves every carrier by the same fraction, so one value holds on every band. The board's
-// hal_radio_t.ref_trim moves receive and transmit together; a radio without the hook has no setting.
+// Copyright (c) 2026 David Behnke
+// Reference oscillator trim (Settings > Advanced > Freq trim UHF / VHF; docs/spec/radio-features.md 6.1): parts per
+// billion of the reference, -10000..+10000 (+-10.0 ppm) in 100 ppb (0.1 ppm) steps, for a radio whose reference is
+// off. A fraction of the reference moves every carrier by the same fraction, but a radio whose synthesizer or factory
+// calibration differs per band can need another value on VHF than on UHF, so there are two: one for the frequencies
+// below REF_TRIM_VHF_TOP_HZ, one for the rest. The radio task hands the board the value for the frequency it tunes
+// (radio_ref_trim_tune) before each rx() and tx(); the board's hal_radio_t.ref_trim moves receive and transmit
+// together; a radio without the hook has no setting.
 //
-// Threading: any task. RAM only: the UI stores the setting (settings_t.ref_trim_ppb) and applies it at start-up.
+// Threading: the setters any task; radio_ref_trim_tune and radio_ref_trim_rx the radio task. RAM only: the UI stores
+// the settings (settings_t.ref_trim_ppb, ref_trim_vhf_ppb) and applies them at start-up.
 #ifndef RADIO_REF_TRIM_H
 #define RADIO_REF_TRIM_H
 
@@ -16,6 +21,15 @@
 
 #define REF_TRIM_MAX_PPB	10000
 #define REF_TRIM_STEP_PPB	100
+// The top of VHF (the ITU's 30-300 MHz): a frequency below it takes the VHF value, the rest the UHF value. Every band
+// in a board's table (board.bands) lies on one side, so a band takes one value over its whole range
+#define REF_TRIM_VHF_TOP_HZ	300000000u
+
+// The VHF value applies at hz
+static inline bool ref_trim_vhf(uint32_t hz)
+{
+	return hz < REF_TRIM_VHF_TOP_HZ;
+}
 
 // The radio has a trim (never without CONFIG_REF_TRIM, so its callers fold away)
 static inline bool ref_trim_available(void)
@@ -51,14 +65,31 @@ static inline int16_t ref_trim_clamp(int32_t ppb)
 	return (int16_t)((ppb + half) / REF_TRIM_STEP_PPB * REF_TRIM_STEP_PPB);
 }
 #if CONFIG_REF_TRIM
-// Set the trim (clamped and rounded) and hand it to the board when it differs from the one the board has. True when
-// the board takes it at the next tune: the caller then asks for one (radio_req_retune)
+// Set the UHF trim (clamped and rounded) and, while the radio is tuned on UHF, hand it to the board when it differs
+// from the one the board has. True when the board takes it at the next tune: the caller then asks for one
+// (radio_req_retune)
 bool radio_set_ref_trim(int32_t ppb);
-// The trim last set (0 until the first call)
+// The same for the VHF trim, handed to the board while the radio is tuned on VHF
+bool radio_set_ref_trim_vhf(int32_t ppb);
+// The trims last set (0 until the first call)
 int16_t radio_ref_trim(void);
+int16_t radio_ref_trim_vhf(void);
+// The trim the board has now: the value for the band last tuned
+int16_t radio_ref_trim_board(void);
+// Before the radio task tunes the board to hz: hands the board hz's band value when it differs from the one it has.
+// rx: a receive tune, the frequency radio_ref_trim_rx goes back to. No retune is needed: the tune that follows takes it
+void radio_ref_trim_tune(uint32_t hz, bool rx);
+// Before the board goes back to the last receive tune (tx_off, dmr_tx_end): the receive band's value, which a split
+// across the bands' boundary had changed for the transmission
+void radio_ref_trim_rx(void);
 #else
 static inline bool radio_set_ref_trim(int32_t ppb) { (void)ppb; return false; }
+static inline bool radio_set_ref_trim_vhf(int32_t ppb) { (void)ppb; return false; }
 static inline int16_t radio_ref_trim(void) { return 0; }
+static inline int16_t radio_ref_trim_vhf(void) { return 0; }
+static inline int16_t radio_ref_trim_board(void) { return 0; }
+static inline void radio_ref_trim_tune(uint32_t hz, bool rx) { (void)hz; (void)rx; }
+static inline void radio_ref_trim_rx(void) {}
 #endif
 
 #endif

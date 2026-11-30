@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 debug link view keys (the `board` section, docs/spec/debuglink.md 3.7; key list in
 // docs/spec/hardware-md9600.md 19.6): what a first power-up and a HIL test need to see without a screen. The board
 // revision and where it came from, the clock that started, the flash, the calibration and option blocks, the key
@@ -78,6 +79,65 @@ static bool audio_line(uint8_t i, char *buf, uint8_t len)
 	default:
 		return false;
 	}
+}
+
+// The factory calibration's raw transmit bytes (hardware-md9600.md 11.2), so a radio's values can be read and set
+// beside another radio's: the reference tune per band, the DMR and FM modulation rows (UHF's 9 points / VHF's 5, hex),
+// the frequencies the factory stored for its points (kHz, 0 blank), and what the board last wrote to the HR_C6000
+static const struct {
+	const char *name;
+	uint16_t uhf, vhf;
+} cal_rows[] = {
+	{ "dmr_i", 0x130, 0x139 }, { "dmr_q", 0x140, 0x149 }, { "fm_i", 0x170, 0x179 }, { "fm_q", 0x180, 0x189 },
+};
+#define CAL_ROWS	(sizeof cal_rows / sizeof cal_rows[0])
+#define CAL_LINES	(1u + CAL_ROWS + 4u + 2u)
+
+static void hex_bytes(char *out, uint16_t off, uint8_t n)
+{
+	static const char digits[] = "0123456789abcdef";
+	for (uint8_t k = 0; k < n; k++) {
+		uint8_t b = md9600_cal_byte((uint16_t)(off + k));
+		*out++ = digits[b >> 4];
+		*out++ = digits[b & 0x0Fu];
+	}
+	*out = '\0';
+}
+
+static bool cal_line(uint8_t i, char *buf, uint8_t len)
+{
+	if (i == 0) {
+		dl_fmt(buf, len, "cal.ref=0x%02x/0x%02x", md9600_cal_byte(0x09), md9600_cal_byte(0x0C));
+		return true;
+	}
+	i--;
+	if (i < CAL_ROWS) {
+		char u[2 * 9 + 1], v[2 * 5 + 1];
+		hex_bytes(u, cal_rows[i].uhf, 9);
+		hex_bytes(v, cal_rows[i].vhf, 5);
+		dl_fmt(buf, len, "cal.%s=%s/%s", cal_rows[i].name, u, v);
+		return true;
+	}
+	i = (uint8_t)(i - CAL_ROWS);
+	if (i < 4u) {	// uhf_rx, uhf_tx, vhf_rx, vhf_tx
+		bool uhf = i < 2u, tx = (i & 1u) != 0;
+		uint8_t n = uhf ? 9u : 5u;
+		uint8_t at = (uint8_t)dl_fmt(buf, len, "cal.%s_%s_khz=", uhf ? "uhf" : "vhf", tx ? "tx" : "rx");
+		for (uint8_t k = 0; k < n && at < len; k++) {
+			uint32_t hz = 0;
+			(void)md9600_cal_point_hz(uhf, k, tx, &hz);
+			at = (uint8_t)(at + dl_fmt(buf + at, (uint8_t)(len - at), k ? ",%u" : "%u", (unsigned)(hz / 1000u)));
+		}
+		return true;
+	}
+	md9600_c6000_diag_t c;
+	md9600_c6000_diag(&c);
+	if (i == 4u) {
+		dl_fmt(buf, len, "c6000.ref=%d", (int)c.ref);
+	} else {
+		dl_fmt(buf, len, "c6000.mod=0x%02x/0x%02x", c.mod2, c.mod1);
+	}
+	return true;
 }
 
 bool md9600_view_line(uint8_t i, char *buf, uint8_t len)
@@ -189,7 +249,11 @@ bool md9600_view_line(uint8_t i, char *buf, uint8_t len)
 		dl_fmt(buf, len, "adc.%s=%u", adc_names[a], md9600_adc_raw(a));
 		return true;
 	}
-	return audio_line((uint8_t)(a - MD9600_ADC_COUNT), buf, len);
+	uint8_t b = (uint8_t)(a - MD9600_ADC_COUNT);
+	if (b < CAL_LINES) {
+		return cal_line(b, buf, len);
+	}
+	return audio_line((uint8_t)(b - CAL_LINES), buf, len);
 }
 
 #endif	// CONFIG_DEBUGLINK
