@@ -5,9 +5,50 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.3.1.
+v0.4.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.4.0, November 30, 2026
+
+A feature release, built from `release/0.4.0` (#114). Settings and channels carry over from v0.3.x: the new Freq trim
+VHF value starts at the old single trim value.
+
+Satellites:
+
+- **No clicks during a pass** (#103). The receive frequency follows Doppler in 1 kHz steps instead of 10 Hz, and a
+  transmit step no longer retunes the receiver.
+- **Passes predicted again on each open** (#102). Tools > Satellite predicts again every time it opens. Until the new
+  prediction is ready, it shows the last list, brought up to date.
+- **Screen stays on during a pass** (#108). While a tracked satellite is up, the backlight stays full on every screen,
+  whatever the squelch does. After LOS, a stop or a channel change, the normal dim and off times apply.
+- **Pass map on 128x64 screens** (#101, #109). The radar sits right of the text, from the title to the bottom edge.
+  Under the AOS/LOS row, the current elevation shows in large digits ("33°", "-12°" before AOS). The key hint row is
+  gone; the keys are the same.
+
+Receive and display:
+
+- **Monitor by default** (#96) now latches on NXDN, conventional P25 and M17 channels, and through every zone scan.
+- **"NAC any"** (#100) instead of "NAC F7E" where receive takes every NAC: the Home chip, the call screen and quick
+  settings.
+- **Whole caller record** (#94). The DMR and P25 call screens and dual watch's heard pane show the ID database record
+  by the room they have: callsign, name, then the rest on up to two rows. The slot or NAC moves after the ID.
+- **Dual watch** (#99). The active pane expands in every mode, as DMR and P25 did before.
+
+Radio:
+
+- **Freq trim per band** (#98). Settings > Advanced has Freq trim UHF and Freq trim VHF, one ppm value each.
+- **MD-9600 calibration** (#97). The factory calibration read was checked against OpenRTX. M17 keeps the two-point
+  modulation ratio when a DMR calibration byte is high. New debug link keys show the calibration values.
+
+Codeplug editor (site):
+
+- **CHIRP CSV append** (#95). Opening a CHIRP file adds its FM channels after the last channel, in a zone named after
+  the file, by default. Replace is the other choice. Rows the editor can't take (DMR, DN, P25, NXDN, or past 1024
+  channels or 68 zones) are listed by row number. A Crucible export now opens in CHIRP's generic CSV without errors.
+
+Tools: `tools/ci.sh` runs `reuse lint` through `uvx` when reuse isn't installed (#112); two false SPDX reports fixed
+(#110).
 
 ## v0.3.1, November 29, 2026
 
@@ -145,16 +186,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.3.1`](https://github.com/wc8mi/crucible/releases/tag/v0.3.1) (full release) |
-| Firmware source | `f76712ed` |
+| Version | [`v0.4.0`](https://github.com/wc8mi/crucible/releases/tag/v0.4.0) (full release) |
+| Firmware source | `ecc3fe67` |
 | Upstream main included | `108d464b` |
-| ZIP | `crucible-v0.3.1.zip` |
-| ZIP SHA-256 | `86b715a68a318e4879f58ecf24385b74eb2d3e25073b6248db8095bb640e99f5` |
+| ZIP | `crucible-v0.4.0.zip` |
+| ZIP SHA-256 | `05e7ee31d265f26ae89049d7b266d3e35c16f5f684f04fbb29b2dcc1e679b780` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.3.1).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.4.0).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026

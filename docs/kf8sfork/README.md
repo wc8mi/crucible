@@ -4,7 +4,7 @@
 
 # KF8S Fork Usage and Testing
 
-Updated for v0.3.1 (November 29, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
+Updated for v0.4.0 (November 30, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
 by dbehnke (KF8S). Read the [changelog](CHANGELOG.md) for the history, the
 [Crucible documentation](https://tinker.wc8mi.net/crucible/docs/) for how each feature works, and the
 [RadioFoundry manual](../user/README.md) for inherited features. Menu labels below are the English labels; available
@@ -12,11 +12,22 @@ modes and options depend on the radio and build.
 
 ## Which build to test
 
-Test the newest release, **v0.3.1**: a full release (not a pre-release) with DMR fixes on top of v0.3.0, the first
-full release. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default; it no longer offers
-the older test releases. The ZIP is `crucible-v0.3.1.zip` on the
-[GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.3.1), with its `.zip.sha256` beside it. It has an
-image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
+Test the newest release, **v0.4.0**: a full release (not a pre-release) with satellite, receive display and
+Codeplug editor features. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
+`crucible-v0.4.0.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.4.0), with its
+`.zip.sha256` beside it. It has an image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
+
+## New in v0.4.0 to test
+
+- Tools > Satellite: no clicks while tracking an FM satellite; passes predicted again on each open; the screen stays on
+  while a tracked satellite is up (try Pass squelch Normal). On the MD9600, the radar beside the text and the large
+  elevation.
+- Monitor by default on NXDN, conventional P25 and M17 channels, and during a zone scan. P25 shows "NAC any".
+- The DMR and P25 call screens show more of the caller's ID database record. Dual watch expands the active pane in
+  every mode.
+- Settings > Advanced > Freq trim UHF and Freq trim VHF.
+- Codeplug editor: open a CHIRP CSV file. Append (the default) adds its FM channels in a new zone and lists the rows
+  it left out.
 
 ## New in v0.3.0 to test
 
