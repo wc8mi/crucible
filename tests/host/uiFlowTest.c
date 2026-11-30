@@ -2115,17 +2115,24 @@ static const flow_t satellite_detail_flows[] = {
 static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
 	  "ok 6 9 ok",
-	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03", 13, false },
-	// The plot beside the text: no "MHz", and a hint short enough for the column
+	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=-12\x83", 13, false },
+	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint
 	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
 	  "screen=satellite shows=RX_144.9988 shows=TX_435.0036 hides=MHz shows=Now shows=1:32 shows=N "
-	  "hides=Up_Down_satellite", 13, false },
+	  "shows=33\x83 hides=Up_Down_satellite hides=OK_track hides=Back", 13, false },
 	{ "128x64 satellite detail while the pass is predicted", "satpathpending", "ok 6 9 ok",
-	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N", 13, false },
+	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N hides=33\x83", 13, false },
 	{ "128x64 satellite detail when tracking is off", "", "ok 6 9 ok ok",
-	  "screen=satellite shows=Off shows=Up_Down_satellite hides=N", 14, false },
-	{ "128x64 satellite detail: Back still works under the plot", "", "ok 6 9 ok back",
+	  "screen=satellite shows=Off shows=Up_Down_satellite hides=N hides=33\x83", 14, false },
+	// No hint, the same keys: Back, Up/Down pick, OK track, hold OK arms SO-50 with its toast
+	{ "128x64 satellite detail: Back works without the hint", "", "ok 6 9 ok back",
 	  "screen=satellite-passes", 14, false },
+	{ "128x64 satellite detail: Down picks the next satellite", "", "ok 6 9 ok down",
+	  "screen=satellite hides=ISS", 14, false },
+	{ "128x64 satellite detail: OK stops tracking", "", "ok 6 9 ok ok",
+	  "screen=satellite sattracking=0", 14, false },
+	{ "128x64 satellite detail: hold OK arms SO-50, the toast shows", "", "ok 6 9 down down ok long:ok",
+	  "screen=satellite shows=SO-50 toast=SO-50_arm_requested", 16, false },
 };
 #endif
 
@@ -3434,8 +3441,9 @@ static int check_satellite_countdowns(void)
 	return 0;
 }
 
-// 128x64: the plot takes the right of the screen down to the bottom edge, over the hint row's right part; the hint
-// keeps the left. With tracking off there is no plot and the hint takes the row
+// 128x64: the plot takes the right of the screen down to the bottom edge; the elevation now, in a font larger than
+// the rows', sits under the countdown, left of the plot; no key hint. With tracking off there is no plot and the hint
+// takes the row
 static int check_satellite_small_plot(void)
 {
 	char err[160] = "";
@@ -3453,12 +3461,21 @@ static int check_satellite_small_plot(void)
 					ink_right++;
 					ink_bottom_right += y > ui_layout.hint_y;
 				}
-		int back_x, back_y, back_w, back_h;
-		bool back = sim_text_bounds("Back", &back_x, &back_y, &back_w, &back_h);
-		if (tracking ? ink_right == 0 || ink_bottom_right == 0 || !back || back_x + back_w > gfx_width() * 3 / 5 :
-		    back && back_x + back_w != gfx_width() - 1) {
-			printf("FAIL satellite 128x64 plot (tracking %d): ink %d, below the hint line %d, Back %d at %d\n",
-			       tracking, ink_right, ink_bottom_right, back, back ? back_x + back_w : -1);
+		int x, y, w, h, set_x, set_y, set_w, set_h;
+		bool back = sim_text_bounds("Back", &x, &y, &w, &h);
+		if (!tracking) {
+			if (!back || x + w != gfx_width() - 1) {
+				printf("FAIL satellite 128x64 tracking off: Back %d at %d\n", back, back ? x + w : -1);
+				return 1;
+			}
+			continue;
+		}
+		bool elevation = sim_text_bounds("33" GLYPH_DEGREE, &x, &y, &w, &h);
+		bool set = sim_text_bounds("1:32", &set_x, &set_y, &set_w, &set_h);
+		if (ink_right == 0 || ink_bottom_right == 0 || back || !elevation || !set || h <= set_h ||
+		    y < set_y + set_h || y + h > gfx_height() || x != 0 || x + w > gfx_width() * 3 / 5) {
+			printf("FAIL satellite 128x64 plot: ink %d, below the hint line %d, Back %d, elevation %d at %d,%d "
+			       "%dx%d\n", ink_right, ink_bottom_right, back, elevation, x, y, w, h);
 			return 1;
 		}
 	}

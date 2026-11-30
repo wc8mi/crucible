@@ -235,8 +235,6 @@ void ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix,
 void ui_draw_hint(const char *text, bool toast);
 // The bottom row: the toast if there is one, else the hint (unless hints are off)
 void ui_draw_bottom(const ui_state_t *s, const char *hint);
-// The same with the key hint kept to the left w pixels (a plot takes the rest of the row); a toast still spans the row
-void ui_draw_bottom_left(const ui_state_t *s, const char *hint, int w);
 // The banner, if one is up, over the lower part of the screen
 void ui_draw_banner(const ui_state_t *s);
 

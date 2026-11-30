@@ -824,15 +824,7 @@ static const char *key_names(const char *text, char *out, size_t cap, bool hint)
 // ("Back", "Back keeps", ...) is pinned to the right edge, under the key, and the others run from the left. A hint may
 // hold text alternates (font.h): the longest form that fits is used. A toast is centered; one too long for the row
 // takes a second line above it, so it is never shortened
-static void draw_hint_in(const char *text, bool toast, int w);
-
 void ui_draw_hint(const char *text, bool toast)
-{
-	draw_hint_in(text, toast, gfx_width());
-}
-
-// The hint row, w pixels wide from the left
-static void draw_hint_in(const char *text, bool toast, int w)
 {
 #if CONFIG_VOLUME_BAR
 	ui_hint_draws++;
@@ -841,6 +833,7 @@ static void draw_hint_in(const char *text, bool toast, int w)
 	// tight on some radios) and no more stack (the UI task's deepest chain runs through here, docs/dev/stack-check.md)
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->small;
+	int w = gfx_width();
 	char fit[64];
 	color_t bg = toast ? ui_col.fg : ui_col.hint_bg;
 	color_t fg = toast ? ui_col.bg : ui_col.dim;
@@ -4159,14 +4152,6 @@ void ui_draw_bottom(const ui_state_t *s, const char *hint)
 		ui_draw_hint(s->toast, true);
 	else if (s->hints && hint != NULL)
 		ui_draw_hint(hint, false);
-}
-
-void ui_draw_bottom_left(const ui_state_t *s, const char *hint, int w)
-{
-	if (s->toast != NULL)
-		ui_draw_hint(s->toast, true);
-	else if (s->hints && hint != NULL)
-		draw_hint_in(hint, false, w);
 }
 
 static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);

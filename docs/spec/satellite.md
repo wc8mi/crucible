@@ -58,8 +58,10 @@ observer locations must not be mixed. A pass already in progress is represented 
 its AOS when available. The UI reports countdowns to AOS and LOS and plots the retained pass on a north-up polar sky
 plot, with elevation mapped from the horizon at the rim to the zenith at the center. On 128x64 displays, the plot is
 too short under the text, so it takes the right of the screen from the title to the bottom edge. The text rows (RX
-and TX without the unit, the AOS and LOS countdowns) and a shorter key hint keep to its left. While the pass is still
-predicted, the plot is empty and the countdowns read `--`. AOS and LOS endpoints are interpolated to the horizon, and
+and TX without the unit, the AOS and LOS countdowns) keep to its left, over the current elevation in whole degrees
+in a large font. The elevation is in the text color while the satellite is up, and dimmed and negative before AOS.
+There is no key hint; the keys are the same as on other displays. While the pass is still predicted, the plot is
+empty, the countdowns read `--` and no elevation shows. AOS and LOS endpoints are interpolated to the horizon, and
 adjacent projected samples are smoothly connected across azimuth wrap. The live position is marked separately.
 
 The radio task allocates its satellite service workspace from the RTOS heap at startup and retains it while running.
