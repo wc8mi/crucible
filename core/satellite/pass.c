@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Bounded incremental pass prediction.
 #include <limits.h>
 #include <string.h>
@@ -7,63 +8,6 @@
 
 #define SECONDS_PER_HOUR INT64_C(3600)
 #define SECONDS_PER_MINUTE INT64_C(60)
-#define SUMMARY_ETA_SHIFT 4u
-#define SUMMARY_ETA_MASK 0x7FFu
-#define SUMMARY_ELEVATION_SHIFT 15u
-#define SUMMARY_VISIBLE_BIT (1u << 22)
-#define SUMMARY_AOS_REMAINDER_SHIFT 23u
-#define SUMMARY_AOS_REMAINDER_MASK 0x3Fu
-
-bool satellite_pass_cache_fresh(bool cache_valid, uint32_t now_ms, uint32_t completed_ms)
-{
-	return cache_valid && (uint32_t)(now_ms - completed_ms) < SATELLITE_PASS_CACHE_MS;
-}
-
-uint32_t satellite_pass_summary_pack(uint8_t record_index, uint16_t aos_minutes,
-				     uint8_t maximum_elevation_deg, bool visible_now)
-{
-	if (aos_minutes > SUMMARY_ETA_MASK)
-		aos_minutes = SUMMARY_ETA_MASK;
-	if (maximum_elevation_deg > 90u)
-		maximum_elevation_deg = 90u;
-	return ((uint32_t)(record_index & 0x0Fu)) |
-		((uint32_t)aos_minutes << SUMMARY_ETA_SHIFT) |
-		((uint32_t)maximum_elevation_deg << SUMMARY_ELEVATION_SHIFT) |
-		(visible_now ? SUMMARY_VISIBLE_BIT : 0u);
-}
-
-uint8_t satellite_pass_summary_index(uint32_t summary)
-{
-	return (uint8_t)(summary & 0x0Fu);
-}
-
-uint16_t satellite_pass_summary_aos_minutes(uint32_t summary)
-{
-	return (uint16_t)((summary >> SUMMARY_ETA_SHIFT) & SUMMARY_ETA_MASK);
-}
-
-uint32_t satellite_pass_summary_set_aos_remainder(uint32_t summary, uint8_t remainder_s)
-{
-	if (remainder_s >= 60u)
-		remainder_s = 0u;
-	return (summary & ~(SUMMARY_AOS_REMAINDER_MASK << SUMMARY_AOS_REMAINDER_SHIFT)) |
-		((uint32_t)remainder_s << SUMMARY_AOS_REMAINDER_SHIFT);
-}
-
-uint8_t satellite_pass_summary_aos_remainder(uint32_t summary)
-{
-	return (uint8_t)((summary >> SUMMARY_AOS_REMAINDER_SHIFT) & SUMMARY_AOS_REMAINDER_MASK);
-}
-
-uint8_t satellite_pass_summary_maximum_elevation(uint32_t summary)
-{
-	return (uint8_t)((summary >> SUMMARY_ELEVATION_SHIFT) & 0x7Fu);
-}
-
-bool satellite_pass_summary_visible_now(uint32_t summary)
-{
-	return (summary & SUMMARY_VISIBLE_BIT) != 0u;
-}
 
 uint16_t satellite_pass_eta_minutes(int64_t aos_s, int64_t now_s)
 {
@@ -72,23 +16,6 @@ uint16_t satellite_pass_eta_minutes(int64_t aos_s, int64_t now_s)
 		return 0u;
 	int64_t minutes = (delta + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE;
 	return minutes > 1440 ? 1440u : (uint16_t)minutes;
-}
-
-void satellite_pass_summary_insert(uint32_t *summaries, uint8_t *count, uint8_t capacity, uint32_t summary)
-{
-	if (summaries == NULL || count == NULL || capacity == 0u)
-		return;
-	uint8_t at = 0u;
-	uint16_t eta = satellite_pass_summary_aos_minutes(summary);
-	while (at < *count && satellite_pass_summary_aos_minutes(summaries[at]) <= eta)
-		at++;
-	if (*count < capacity)
-		(*count)++;
-	if (at >= capacity)
-		return;
-	for (uint8_t move = *count; move > at + 1u; move--)
-		summaries[move - 1u] = summaries[move - 2u];
-	summaries[at] = summary;
 }
 
 static int64_t crossing_time(int64_t before_s, int16_t before_elevation,

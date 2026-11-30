@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 #include <stdio.h>
 #include <string.h>
 #include "satellite/doppler.h"
@@ -324,46 +325,6 @@ static void test_orbit_parser_fuzz_loop(void)
 	}
 }
 
-static void test_pass_summary_order(void)
-{
-	uint32_t summaries[3] = {0};
-	uint8_t count = 0u;
-	satellite_pass_summary_insert(summaries, &count, 3u,
-		satellite_pass_summary_pack(2u, 45u, 41u, false));
-	satellite_pass_summary_insert(summaries, &count, 3u,
-		satellite_pass_summary_pack(1u, 10u, 36u, false));
-	satellite_pass_summary_insert(summaries, &count, 3u,
-		satellite_pass_summary_pack(3u, 25u, 35u, false));
-	satellite_pass_summary_insert(summaries, &count, 3u,
-		satellite_pass_summary_pack(4u, 5u, 90u, true));
-	CHECK(count == 3u);
-	CHECK(satellite_pass_summary_index(summaries[0]) == 4u);
-	CHECK(satellite_pass_summary_aos_minutes(summaries[0]) == 5u);
-	CHECK(satellite_pass_summary_maximum_elevation(summaries[0]) == 90u);
-	CHECK(satellite_pass_summary_visible_now(summaries[0]));
-	CHECK(satellite_pass_summary_index(summaries[1]) == 1u);
-	CHECK(satellite_pass_summary_index(summaries[2]) == 3u);
-	CHECK(satellite_pass_eta_minutes(3601, 0) == 61u);
-	CHECK(satellite_pass_eta_minutes(3600, 0) == 60u);
-	CHECK(satellite_pass_eta_minutes(0, 1) == 0u);
-	CHECK(satellite_pass_eta_minutes(90000, 0) == 1440u);
-	uint32_t bounded = satellite_pass_summary_pack(17u, UINT16_MAX, 120u, false);
-	CHECK(satellite_pass_summary_index(bounded) == 1u);
-	CHECK(satellite_pass_summary_aos_minutes(bounded) == 2047u);
-	CHECK(satellite_pass_summary_maximum_elevation(bounded) == 90u);
-}
-
-static void test_pass_cache_age(void)
-{
-	CHECK(!satellite_pass_cache_fresh(false, 100u, 100u));
-	CHECK(satellite_pass_cache_fresh(true, 100u, 100u));
-	CHECK(satellite_pass_cache_fresh(true, 300099u, 100u));
-	CHECK(!satellite_pass_cache_fresh(true, 300100u, 100u));
-	CHECK(satellite_pass_cache_fresh(true, 198u, UINT32_MAX - 100u));
-	CHECK(!satellite_pass_cache_fresh(true,
-		(uint32_t)(UINT32_MAX - 100u + SATELLITE_PASS_CACHE_MS), UINT32_MAX - 100u));
-}
-
 static void test_pass_search(void)
 {
 	satellite_record_t record = test_record();
@@ -539,8 +500,6 @@ int main(void)
 	test_invalid_decimal_field();
 	test_alpha5_catalog_numbers();
 	test_orbit_parser_fuzz_loop();
-	test_pass_summary_order();
-	test_pass_cache_age();
 	test_pass_search();
 	test_doppler();
 	test_utc_and_tracking_lifecycle();

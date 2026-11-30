@@ -21,8 +21,8 @@ Tracking needs three independent inputs:
 Satellite calculations are pure, bounded work: they take a TLE, observer state and UTC instant, then return a result.
 They do not read board registers, access settings storage, wait, or tune hardware. Position remains owned by
 `core/position`; the radio state machine remains the only owner of an applied channel tune. Satellite tracking supplies
-frequency targets to that state machine. `core/satellite/service.c` coordinates tracking requests, pass scans and their
-cache without RTOS or radio-state-machine dependencies. The radio task supplies current radio context and applies the
+frequency targets to that state machine. `core/satellite/service.c` coordinates tracking requests, pass scans and the
+pass list without RTOS or radio-state-machine dependencies. The radio task supplies current radio context and applies the
 service's updates. `core/satellite/store.c` owns persistent TLE storage; debug-link commands adapt its transfer API.
 
 Use the lightweight Keplerian model implemented by `core/satellite/orbit.c`: interpret the TLE mean elements as an
@@ -68,8 +68,22 @@ Once the pass path is predicted, retain that arc for the pass. While the satelli
 position marker; do not restart the path for observer-position drift. Resume prediction after the pass ends so the next
 upcoming arc can be shown.
 
-The completed pass list is cached for five minutes. Returning from a satellite details screen reuses the same results
-while that cache is fresh; an expired or absent cache starts a new scan.
+Each opening of the pass list starts a new scan, unless one is running or a satellite is tracked (the scan would take
+the tracking session's record workspace; the open then starts none). Returning from a satellite details screen does
+not open the list again, so it keeps its results. The list is what the last completed scan found: each pass is kept as
+its AOS offset from that scan's UTC snapshot and its duration to LOS (`satellite_service_pass_t`, 8 bytes, one per
+installed record). It is read as of now (`satellite_service_list_count`, `satellite_service_list_pass`): a pass shows
+as visible from its AOS and leaves the list at its LOS. A scan builds its own results and replaces the list only when
+it completes, so the last list stays shown, corrected to now, while the next scan runs; a scan stopped before it
+completes (tracking starts, or the request is withdrawn) leaves the last list as the result. A change of the TLE store
+drops the list, since its record indexes refer to the old store. A satellite's pass after the one listed is found only
+by a new scan.
+
+The scan takes one propagation sample per service tick (10 ms after the previous step), one satellite at a time,
+until it finds the satellite's next pass within the 24-hour horizon. Host counts over 96 start times for three
+amateur orbits gave a mean of 120 to 270 samples per satellite and a maximum near 800 (1440 for a satellite without a
+pass in the horizon): about 1 to 3 s per satellite plus the propagation time, so a full store of 18 takes tens of
+seconds.
 
 ## 3. Doppler compensation
 
@@ -158,7 +172,9 @@ position or Date & time ([clock.md](clock.md#user-interface)). While in either s
 2 s, so it fills in once the input appears; a position without altitude counts as 0 m ([position.md](position.md)). Its AOS countdown updates as time passes from the scan's UTC snapshot. The pass list shows the age of the oldest
 stored TLE when UTC is available, updates it as time passes, and warns once per inventory generation when it reaches
 14 days. TLEs fetched together can have different epochs. When prediction completes with passes, the first pass is
-focused; returning from details preserves the selected row while the results remain available. Selecting a pass persists its record,
+focused; returning from details preserves the selected row while the results remain available. While a new prediction
+runs over an earlier list, a Predicting passes row with its progress sits above that list, which stays selectable;
+the focused pass keeps the focus when the row appears and when the new list replaces it. Selecting a pass persists its record,
 starts tracking, and opens that satellite's detail screen with Doppler offsets, pass countdowns (`↑ in` to
 AOS and `↓ in` to LOS) and the sky path. Countdown minutes round up while time remains. The detail screen's pass data
 continues updating in bounded service steps. The rise countdown is left-aligned and the set countdown is right-aligned.
