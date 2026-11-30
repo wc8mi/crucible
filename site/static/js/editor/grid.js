@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug editor's table: one row per record, cells shown as text and edited in place (double-click, Enter or
 // typing on a focused cell), sorting by a column, a filter, row selection for bulk edits, and keyboard movement
-// between cells. Only the cell being edited holds an input, so a table of 1024 channels stays light.
+// between cells. Selection works as in a file list: Shift-click selects every shown row from the last row clicked,
+// Ctrl-click (Cmd on a Mac) adds or takes away one row, and Shift with Up or Down extends it from the keyboard. Only the cell being edited holds an input, so a table of 1024 channels stays light.
 
 import { h } from "../flasher/dom.js";
 import { combo, comboValue } from "./combo.js";
@@ -32,6 +34,8 @@ export class Grid {
 		this.filter = "";
 		this.sort = null;	// {key, dir}
 		this.selected = new Set();
+		this.anchor = null;	// the row a Shift-click's range starts from: the last row clicked or toggled
+		this.kb = null;	// a Shift with Up or Down range under way: {from, before: the selection it started on}
 		this.focus = { row: 0, col: 0 };
 		this.el = h("div", { class: "grid-wrap" });
 		this.table = h("table", { class: "grid", role: "grid" });
@@ -43,7 +47,21 @@ export class Grid {
 		});
 		this.table.addEventListener("click", (e) => {
 			const td = e.target.closest("td[data-col]");
-			if (td && !td.querySelector("input, select")) this.moveTo(Number(td.parentNode.dataset.i), Number(td.dataset.col));
+			if (!td || td.querySelector("input, select")) return;
+			const i = Number(td.parentNode.dataset.i);
+			if (e.shiftKey) {
+				if (!this.selectRange(i)) this.toggleRow(i, true);
+			}
+			else if (e.ctrlKey || e.metaKey) this.toggleRow(i);
+			else {
+				this.anchor = this.view[i] ?? null;
+				this.kb = null;
+			}
+			this.moveTo(i, Number(td.dataset.col));
+		});
+		// a Shift-click selects rows, not the text between two clicks
+		this.table.addEventListener("mousedown", (e) => {
+			if (e.shiftKey && e.target.closest("tbody")) e.preventDefault();
 		});
 		this.render();
 	}
@@ -98,6 +116,7 @@ export class Grid {
 			},
 		});
 		all.checked = this.view.length > 0 && this.view.every((r) => this.selected.has(r));
+		all.indeterminate = !all.checked && this.view.some((r) => this.selected.has(r));
 		const head = h("tr", {}, h("th", { class: "grid-check" }, all), this.onOpen ? h("th", { class: "grid-open" }) : null, ...this.columns.map((c) => {
 			const dir = this.sort?.key === c.key ? (this.sort.dir > 0 ? "ascending" : "descending") : "none";
 			return h("th", { scope: "col", "aria-sort": dir, style: c.width ? `width:${c.width}` : null },
@@ -107,14 +126,19 @@ export class Grid {
 		this.view.forEach((r, i) => {
 			const check = h("input", {
 				type: "checkbox", "aria-label": this.t("editor.grid.select_row"),
-				onchange: (e) => {
+				// click, not change: it carries Shift. The box has already flipped; a range takes the state it flipped to
+				onclick: (e) => {
+					if (e.shiftKey && this.selectRange(i, e.target.checked)) return;
 					e.target.checked ? this.selected.add(r) : this.selected.delete(r);
+					this.anchor = r;
+					this.kb = null;
 					tr.classList.toggle("selected", e.target.checked);
+					tr.setAttribute("aria-selected", String(e.target.checked));
 					this.onSelect?.(this.selection());
 				},
 			});
 			check.checked = this.selected.has(r);
-			const tr = h("tr", { "data-i": i, class: this.selected.has(r) ? "selected" : "" }, h("td", { class: "grid-check" }, check));
+			const tr = h("tr", { "data-i": i, class: this.selected.has(r) ? "selected" : "", "aria-selected": String(this.selected.has(r)) }, h("td", { class: "grid-check" }, check));
 			if (this.onOpen) tr.append(h("td", { class: "grid-open" }, h("button", { type: "button", class: "btn-quiet", "aria-label": this.t("editor.grid.open"), title: this.t("editor.grid.open"), onclick: () => this.onOpen(r) }, pencil())));
 			this.columns.forEach((c, j) => {
 				// locked for this row only (another mode's field, a system's frequencies): grayed as not applying
@@ -140,6 +164,48 @@ export class Grid {
 	setFilter(text) {
 		this.filter = text;
 		this.render();
+	}
+
+	// Select (or, with on false, clear) every shown row from the anchor to row i, and make i the anchor. False, with
+	// nothing changed, when there is no anchor among the shown rows (none yet, or the filter hid it)
+	selectRange(i, on = true) {
+		const a = this.anchor == null ? -1 : this.view.indexOf(this.anchor);
+		const r = this.view[i];
+		if (a < 0 || !r) return false;
+		const [lo, hi] = a < i ? [a, i] : [i, a];
+		for (let k = lo; k <= hi; k++) on ? this.selected.add(this.view[k]) : this.selected.delete(this.view[k]);
+		this.anchor = r;
+		this.kb = null;
+		this.reselect();
+		return true;
+	}
+
+	// Add row i to the selection or take it away (on: force one), and make it the anchor
+	toggleRow(i, on = null) {
+		const r = this.view[i];
+		if (!r) return;
+		if (on ?? !this.selected.has(r)) this.selected.add(r);
+		else this.selected.delete(r);
+		this.anchor = r;
+		this.kb = null;
+		this.reselect();
+	}
+
+	// Show the selection on the rows drawn, without drawing them again (that would take the focus away)
+	reselect() {
+		for (const tr of this.table.querySelectorAll("tbody tr[data-i]")) {
+			const on = this.selected.has(this.view[Number(tr.dataset.i)]);
+			tr.classList.toggle("selected", on);
+			tr.setAttribute("aria-selected", String(on));
+			const box = tr.querySelector(".grid-check input");
+			if (box) box.checked = on;
+		}
+		const all = this.table.querySelector("thead .grid-check input");
+		if (all) {
+			all.checked = this.view.length > 0 && this.view.every((x) => this.selected.has(x));
+			all.indeterminate = !all.checked && this.view.some((x) => this.selected.has(x));
+		}
+		this.onSelect?.(this.selection());
 	}
 
 	selection() {
@@ -186,8 +252,23 @@ export class Grid {
 		if (!td) return;
 		const i = Number(td.parentNode.dataset.i), j = Number(td.dataset.col);
 		const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], PageUp: [-15, 0], PageDown: [15, 0] };
-		if (moves[e.key]) {
+		if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+			// Shift with Up or Down: the rows selected before, plus every row from where it started (the anchor, else
+			// this row) to the row moved to. Moving back shrinks the range again
 			e.preventDefault();
+			if (!this.kb || !this.view.includes(this.kb.from)) {
+				const from = this.anchor != null && this.view.includes(this.anchor) ? this.anchor : this.view[i];
+				this.kb = { from, before: new Set(this.selected) };
+			}
+			const to = Math.max(0, Math.min(this.view.length - 1, i + moves[e.key][0]));
+			const a = this.view.indexOf(this.kb.from);
+			this.selected = new Set(this.kb.before);
+			for (let k = Math.min(a, to); k <= Math.max(a, to); k++) this.selected.add(this.view[k]);
+			this.reselect();
+			this.moveTo(to, j);
+		} else if (moves[e.key]) {
+			e.preventDefault();
+			this.kb = null;
 			this.moveTo(i + moves[e.key][0], j + moves[e.key][1]);
 		} else if (e.key === "Enter" || e.key === "F2") {
 			e.preventDefault();

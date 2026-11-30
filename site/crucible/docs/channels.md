@@ -86,6 +86,30 @@ The page writes only the changed data and examines it after the write. The radio
 **Made for** examines each channel against each Crucible radio. Select one radio, or **All radios**. **Problems**
 then shows the radios that cannot use a channel. **Mode** shows only the modes that one of the selected radios has.
 
+## Change many rows
+
+1. Select the rows. Click the box at the start of a row. To select a range, click the first row, then hold
+   **Shift** and click the last row. To add or remove one row, hold **Ctrl** (**Cmd** on a Mac) and click it. The box
+   at the top selects all of the rows that the filter shows.
+2. Click **Bulk Edit**.
+3. Select the box of each field that you want to change, and set its value. A field without a selected box does not
+   change.
+4. Click **Apply**.
+
+From the keyboard, hold **Shift** and push the up arrow or the down arrow to select rows.
+
+For channels, **Bulk Edit** shows all of the fields of the channel form. Some fields apply only to one mode, or only
+to channels that transmit. Below each selected field, the dialog shows how many channels the field skips. If you also
+change **Mode**, the dialog uses the new mode.
+
+If the selected rows have different values in a field, the field shows **Mixed**. The fields that apply to none of the
+selected rows are in a closed list. Click the list to open it.
+
+**Add to zone** and **Remove from zone** put the selected channels in a zone or remove them from a zone. A zone holds
+80 channels. When a zone is full, the dialog shows how many channels the page does not add.
+
+**Undo** removes all of the change. **Problems** examines the channels again.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and

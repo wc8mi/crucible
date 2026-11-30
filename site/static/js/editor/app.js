@@ -20,7 +20,9 @@ import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/ou
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
 import { History } from "./undo.js";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey, powerOptions } from "./views.js";
+import { formBulkGroups, columnBulkGroups, runBulk, zoneApply } from "./bulk.js";
+import { bulkDialog } from "./bulkdialog.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js";
@@ -314,7 +316,7 @@ function tableActions(tab, g) {
 	const numbered = tab !== "zones";
 	const out = [
 		// first, so it sits above the row checkboxes it acts on; not on a table with nothing it can set (zones, RX lists)
-		bulkColumns(tab, S.model, t, { features: features(), power: powerProfile() }).length ? button(sel.length ? t("editor.bulk_edit_n", { n: sel.length }) : t("editor.bulk_edit"), () => bulkSet(tab, g), { disabled: sel.length < 2 }) : null,
+		bulkColumns(tab, S.model, t, { features: features(), power: powerProfile() }).length ? button(sel.length ? t("editor.bulk_edit_n", { n: sel.length }) : t("editor.bulk_edit"), () => bulkSet(tab, g), { disabled: !sel.length }) : null,
 		button(t("editor.add"), () => addRecord(tab, g), { disabled: full }),
 		button(t("editor.duplicate"), () => duplicate(tab, g), { disabled: full || !g.targets().length }),
 		button(t("editor.delete"), () => del(tab, g), { disabled: !g.targets().length, danger: true }),
@@ -412,43 +414,30 @@ function renumber(tab) {
 	});
 }
 
+// Bulk Edit: on channels every field of the channel form, elsewhere the table's editable columns, as one Undo
 function bulkSet(tab, g) {
 	const rows = g.selection();
-	const cols = bulkColumns(tab, S.model, t, { features: features(), power: powerProfile() });
-	if (!cols.length) return;
-	const pickCol = h("select", {}, ...cols.map((c, i) => h("option", { value: String(i) }, c.label)));
-	const slot = h("div");
-	const errs = h("p", { class: "notice bad", hidden: true });
-	let input;
-	const fill = () => {
-		const c = cols[pickCol.selectedIndex];
-		if (c.type === "select") {
-			const opts = c.bulkOptions ? c.bulkOptions(rows) : c.options(rows[0]);
-			input = h("select", {}, ...opts.map(([, label], i) => h("option", { value: String(i) }, label)));
-			input._opts = opts;
-		} else if (c.type === "bool") {
-			input = h("select", {}, h("option", { value: "1" }, t("editor.yes")), h("option", { value: "0" }, t("editor.no")));
-		} else input = h("input", { type: "text" });
-		slot.replaceChildren(h("label", {}, t("editor.value"), input));
-	};
-	pickCol.addEventListener("change", fill);
-	fill();
-	dialog(t("editor.bulk_edit_n", { n: rows.length }), [h("label", {}, t("editor.field"), pickCol), slot, errs], t("editor.apply"), (close) => {
-		const c = cols[pickCol.selectedIndex];
-		const v = c.type === "select" ? input._opts[input.selectedIndex][0] : c.type === "bool" ? input.value === "1" : input.value;
-		let err = null;
-		change(t("editor.undo.edit"), () => {
-			for (const r of rows) {
-				err = c.set(r, v);
-				if (err) return false;
-			}
-		});
-		if (err) {
-			errs.hidden = false;
-			errs.textContent = err;
-			return;
-		}
-		close();
+	if (!rows.length) return;
+	const opts = { features: features(), power: powerProfile() };
+	const groups = tab === "channels"
+		? formBulkGroups(channelForm(S.model, t, { ...opts, targets: madeFor() }), rows,
+			{ t, options: (key, list) => (key === "power" ? powerOptions(t, opts.power, {}, list) : null) })
+		: columnBulkGroups(bulkColumns(tab, S.model, t, opts), rows);
+	groups.push(...extensions.bulkGroups(tab, rows, api()));
+	if (!groups.some((x) => x.fields.length)) return;
+	bulkDialog(t("editor.bulk_edit_n", { n: rows.length }), groups, rows, t, {
+		zones: tab === "channels" ? S.model.zones : null,
+		onApply: (picks, zones) => {
+			// a dry run first: a value one record refuses stops the change before any record is touched
+			const { error } = runBulk(rows, picks, { dry: true });
+			if (error) return error;
+			change(t("editor.undo.bulk"), () => {
+				runBulk(rows, picks);
+				zoneApply(rows, zones);
+				if (tab === "channels") syncModes(S.model);
+			});
+			return null;
+		},
 	});
 }
 

@@ -106,8 +106,11 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 In a table, double-click a cell or type on it to edit it in place. The RX Tone and TX Tone fields list the CTCSS tones
 and DCS codes. Typing narrows the list, and the arrow keys and Enter pick a tone. A tone missing from the list, such as
 69.4, is taken as typed, and a short DCS code such as D23 becomes D023N. Click a column heading to sort, and type in the
-filter to narrow the rows. Check rows and choose **Bulk Edit** to set one field on all of them (not on Zones or RX Lists, whose members are
-edited in their own dialog). **Undo** and **Redo**
+filter to narrow the rows. Check rows, Shift-click to check a range or Ctrl-click (Cmd-click on a Mac) to
+check one more, and choose **Bulk Edit** to set fields on all of them (not on Zones or RX Lists, whose members are
+edited in their own dialog). On channels it offers every field of the channel form, and adding to or removing from a
+zone; a field you don't tick stays as each channel has it, and one that doesn't apply to a channel (a DMR field on an
+FM channel) skips it and says how many it skipped. **Undo** and **Redo**
 cover every change, including an import.
 
 **ARS server** is the DMR ID of the presence server the radio registers with
