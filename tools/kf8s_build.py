@@ -68,6 +68,62 @@ def upstream_remote():
     return 'origin'
 
 
+def git_in(cwd, *args, check=True):
+    out = subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True)
+    if check and out.returncode:
+        raise ValueError('git ' + ' '.join(args) + ': ' + out.stderr.strip())
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def fetch_upstream(remote, cwd=ROOT):
+    """Fetch RadioFoundry's main. Offline is a warning: the build goes on with the ref fetched last."""
+    out = subprocess.run(['git', '-C', str(cwd), 'fetch', remote, 'main'], capture_output=True, text=True)
+    if out.returncode:
+        reason = (out.stderr.strip().splitlines() or ['git fetch failed'])[0].removeprefix('fatal: ')
+        print(f'warning: could not fetch {remote} main ({reason}); using the {remote}/main fetched last', flush=True)
+        return False
+    return True
+
+
+def upstream_state(remote, pin=None, cwd=ROOT):
+    """The RadioFoundry commit a build contains and how far RadioFoundry's main is ahead of it.
+
+    A release never waits on upstream (Dave, 2026-11-30): whether to merge it first is the maintainer's call, so drift
+    is reported, not refused. By default the build's upstream is the merge base of HEAD and <remote>/main, the newest
+    RadioFoundry commit it contains. A pinned commit must still be on RadioFoundry's main and in the build."""
+    main = git_in(cwd, 'rev-parse', '--verify', '--quiet', f'{remote}/main^{{commit}}', check=False)
+    if pin:
+        base = git_in(cwd, 'rev-parse', '--verify', f'{pin}^{{commit}}')
+        if main and git_in(cwd, 'merge-base', '--is-ancestor', base, main, check=False) is None:
+            raise ValueError(f'--upstream {pin} is not on {remote}/main')
+        if git_in(cwd, 'merge-base', '--is-ancestor', base, 'HEAD', check=False) is None:
+            raise ValueError(f'--upstream {pin} is not in this build: merge it first or pin an older commit')
+    elif main:
+        base = git_in(cwd, 'merge-base', 'HEAD', main, check=False)
+    else:
+        base = None
+    state = {'upstream': base, 'main': main, 'behind': 0, 'newest': None}
+    if main and base:
+        state['behind'] = int(git_in(cwd, 'rev-list', '--count', f'{base}..{main}'))
+        if state['behind']:
+            state['newest'] = git_in(cwd, 'log', '-1', '--format=%h %cs %s', main)
+    return state
+
+
+def drift_notice(state, remote):
+    """The lines printed before building: what RadioFoundry has that this build lacks, and how to merge it."""
+    if state['main'] is None:
+        return [f'warning: no {remote}/main ref: upstream drift unknown (git fetch {remote} main)']
+    if state['upstream'] is None:
+        return [f'warning: this build shares no history with {remote}/main: upstream drift unknown']
+    if not state['behind']:
+        return [f'upstream: contains RadioFoundry main {state["main"][:8]}, no drift']
+    return [f'upstream drift: RadioFoundry main has {state["behind"]} commit(s) this build lacks '
+            f'(built on {state["upstream"][:8]}; newest {state["newest"]})',
+            '  The build goes on. To include them first: tools/crucible_sync.sh, then merge the sync branch into main '
+            '(CRUCIBLE.md "Merging RadioFoundry").']
+
+
 def require_branch(branch):
     if branch not in BRANCH_PREFIX:
         raise ValueError('private version labels require branch ' + ' or '.join(BRANCH_PREFIX))
@@ -381,6 +437,55 @@ def test_release_notices():
         assert archive.with_suffix('.zip.sha256').read_text() == f'{digest}  {archive.name}\n'
 
 
+def test_upstream_drift():
+    """A scratch repository: RadioFoundry's main as a remote ref, a Crucible branch merged from it, then upstream moving on."""
+    with tempfile.TemporaryDirectory() as directory:
+        repo = Path(directory)
+        env = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t.invalid', 'GIT_COMMITTER_NAME': 't',
+               'GIT_COMMITTER_EMAIL': 't@t.invalid', 'GIT_AUTHOR_DATE': '2026-11-30T12:00:00Z',
+               'GIT_COMMITTER_DATE': '2026-11-30T12:00:00Z', 'PATH': os.environ.get('PATH', '')}
+
+        def run(*args):
+            return subprocess.run(['git', '-C', str(repo), *args], check=True, capture_output=True, text=True,
+                                  env=env).stdout.strip()
+        run('init', '-q', '-b', 'main')
+        run('commit', '-q', '--allow-empty', '-m', 'upstream one')
+        first = run('rev-parse', 'HEAD')
+        run('update-ref', 'refs/remotes/upstream/main', first)
+        run('commit', '-q', '--allow-empty', '-m', 'crucible change')
+        state = upstream_state('upstream', cwd=repo)
+        assert state == {'upstream': first, 'main': first, 'behind': 0, 'newest': None}, state
+        assert 'no drift' in drift_notice(state, 'upstream')[0]
+        # RadioFoundry moves on by two commits the build lacks: reported, and the build's upstream stays the merge base
+        run('checkout', '-q', '-b', 'up', first)
+        run('commit', '-q', '--allow-empty', '-m', 'upstream two')
+        run('commit', '-q', '--allow-empty', '-m', 'upstream three')
+        newest = run('rev-parse', 'HEAD')
+        run('update-ref', 'refs/remotes/upstream/main', newest)
+        run('checkout', '-q', 'main')
+        state = upstream_state('upstream', cwd=repo)
+        assert state['upstream'] == first and state['main'] == newest and state['behind'] == 2, state
+        assert state['newest'].endswith('2026-11-30 upstream three'), state
+        notice = drift_notice(state, 'upstream')
+        assert '2 commit(s)' in notice[0] and 'tools/crucible_sync.sh' in notice[1]
+        # a pin: on upstream main and in HEAD is fine; one the build lacks or not upstream's is refused
+        assert upstream_state('upstream', first, cwd=repo)['upstream'] == first
+        for pin in (newest, 'main'):
+            try:
+                upstream_state('upstream', pin, cwd=repo)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f'pin {pin} accepted')
+        # offline: the fetch fails with a warning and the last fetched ref still gives the drift
+        assert fetch_upstream('nowhere', cwd=repo) is False
+        assert upstream_state('upstream', cwd=repo)['behind'] == 2
+        # never fetched: drift unknown, the build still goes on
+        run('update-ref', '-d', 'refs/remotes/upstream/main')
+        state = upstream_state('upstream', cwd=repo)
+        assert state['upstream'] is None and 'unknown' in drift_notice(state, 'upstream')[0]
+
+
 def self_test():
     assert COMPILER_CRASH.search('csky-elf-gcc: internal compiler error: Segmentation fault signal terminated program cc1')
     assert COMPILER_CRASH.search('x\nSegmentation fault\nmake: *** [Makefile:467: a.tr] Error 1')
@@ -495,7 +600,8 @@ def self_test():
     assert 'Private KF8S' not in crucible_readme and 'Private KF8S' in default_readme
     assert 'Settings > Advanced > P25 calibration' in diagnostic_readme and 'Limited blocks' in diagnostic_readme
     test_release_notices()
-    print('kf8s build: branch guards, daily sequence, release labels, provenance, archive, notice and README checks passed')
+    test_upstream_drift()
+    print('kf8s build: branch guards, upstream drift, daily sequence, release labels, provenance, archive, notice and README checks passed')
 
 
 def main():
@@ -509,8 +615,8 @@ def main():
     parser.add_argument('--board', action='append', choices=sorted(boards.BOARDS),
                         help='build only this registry board (repeat for multiple boards)')
     parser.add_argument('--upstream', metavar='COMMIT',
-                        help="build against this RadioFoundry commit instead of RadioFoundry's current main: one on "
-                             "its main that this build contains (a release cut before the next upstream merge)")
+                        help="record this RadioFoundry commit as the build's upstream (optional; by default the newest "
+                             "RadioFoundry commit the build contains): it must be on RadioFoundry's main and in HEAD")
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -534,12 +640,11 @@ def main():
     selected = [boards.BOARDS[b] for b in shipped if not args.board or b in args.board]
     source_repo = product['repo'].removeprefix('https://github.com/') if product else 'dbehnke/RadioFoundry'
     remote = upstream_remote()
-    subprocess.run(['git', 'fetch', remote, 'main'], cwd=ROOT, check=True)
-    main_full = git('rev-parse', f'{remote}/main')
-    upstream_full = git('rev-parse', '--verify', f'{args.upstream}^{{commit}}') if args.upstream else main_full
-    # a pinned commit must be RadioFoundry's (on its main), and the build must contain it like main otherwise
-    subprocess.run(['git', 'merge-base', '--is-ancestor', upstream_full, main_full], cwd=ROOT, check=True)
-    subprocess.run(['git', 'merge-base', '--is-ancestor', upstream_full, 'HEAD'], cwd=ROOT, check=True)
+    fetched = fetch_upstream(remote)
+    upstream_info = upstream_state(remote, args.upstream)
+    for line in drift_notice(upstream_info, remote):
+        print(line, flush=True)
+    main_full, upstream_full = upstream_info['main'], upstream_info['upstream'] or 'unknown'
     commit_full = git('rev-parse', 'HEAD')
     commit_stamp = git('rev-parse', '--short=8', 'HEAD')
     upstream, commit = upstream_full[:8], commit_full[:8]
@@ -606,13 +711,15 @@ def main():
                            'build_overrides': image_flags})
             shutil.rmtree(build)
     if (git('branch', '--show-current') != branch or git('rev-parse', 'HEAD') != commit_full or git('status', '--porcelain') or
-            git('rev-parse', f'{remote}/main') != main_full):
+            git_in(ROOT, 'rev-parse', '--verify', '--quiet', f'{remote}/main', check=False) != main_full):
         raise ValueError('source changed during the build; refusing to package')
     write_release_sums(package, images)
     profile = 'p25-calibration' if args.parrot else 'agc'
     if args.without_aes:
         profile += '-test-no-aes'
-    metadata = {'version': version, 'upstream': upstream_full,
+    metadata = {'version': version, 'upstream': upstream_info['upstream'],
+                'upstream_main': main_full, 'upstream_behind': upstream_info['behind'],
+                'upstream_fetched': fetched,
                 'commit': commit_full, 'profile': profile,
                 **({'prerelease': prerelease} if product else {}),
                 'build_overrides': profile_flags, 'images': images}
