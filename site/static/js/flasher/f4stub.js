@@ -23,11 +23,12 @@ import * as protect from "./protect.js";
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
-export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15 };
+export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15, ESCAPE: 0x17 };
 export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
 export const HELLO_CONFIGURED = 0x80, HELLO_LEN = 26, REC_LEN = 24;	// HELLO v4 without the record echo; the board record
 export const CONFIG_VERSION = 4;	// the first protocol with CONFIG (3 added the image header and the watchdog feed)
 export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash's security registers 1-3 (stub-stm32f4.md 6.2)
+export const ESCAPE_VERSION = 7;	// the first protocol with ESCAPE (unescaping, readMode)
 const SUM_MAX = 800, READ_PACK = 16, ERASE_TIMEOUT = 6000;
 // Small reads (readMode): bytes per PEEK on macOS, the most one PEEK may ask for, and how long a small reply may take
 export const PEEK_SMALL = 384, PEEK_MAX = BLOCK, SMALL_WAIT = 2000;
@@ -41,26 +42,79 @@ const isBlank = (b) => b.every((x) => x === 0xFF);
 const memByte = (mem) => (mem === MEM_INTERNAL ? new Uint8Array(0) : new Uint8Array([mem]));
 const hex8 = (n) => "0x" + n.toString(16).toUpperCase().padStart(8, "0");
 
-// How the stub's flash reads travel: {how: "read" | "peek", n, why, bad}.
+// How the stub's flash reads travel: {how: "read" | "escape" | "peek", n, why, bad}.
 //
 // Chrome on macOS opens the port with PARMRK set and IGNBRK clear, so the Mac's tty keeps every data 0xFF twice in its
 // 1,024 slots, and IOSerialBSDClient's unsigned count of the free slots then wraps: from there the tty drops whatever
 // the page has not read yet (described in lightplayer's defect write-ups, CREDITS.md). A READ record is up to 4 KB of raw
 // flash, padding 0xFF and all, arriving in about 4 ms: the page always reads it late, and loses a run of bytes from
-// it. A PEEK of 384 bytes is at most 780 slots with its header, under what the tty holds with no reader at all, and
-// the page asks for the next one only once it has this one. Linux and Windows keep the 4 KB records.
+// it. Without a 0xFF on the wire the driver's count stays exact and it holds the stub back instead.
 //
-// search: the page's query; ?serialread=read or ?serialread=peek[:<bytes>] overrides the platform's choice for a
-// test. platform: navigator's platform name. bad: an override the page did not understand (the default is used)
+// escape (macOS): a stub from protocol 7 sends every reply with 0xFE and 0xFF escaped (ESCAPE, unescaping), so the
+// 4 KB records and every other reply come at full speed. An older stub falls back to peek for the internal flash.
+// peek: PEEKs of n bytes, one at a time. 384 bytes are at most 780 slots with the header, under what the tty holds with
+// no reader at all, and the page asks for the next one only once it has this one. Linux and Windows keep plain READ.
+//
+// search: the page's query; ?serialread=read, escape or peek[:<bytes>] overrides the platform's choice for a test.
+// platform: navigator's platform name. bad: an override the page did not understand (the default is used)
 export function readMode(search = "", platform = "") {
 	const q = new URLSearchParams(search).get("serialread");
 	const v = q?.trim().toLowerCase() ?? null;
 	if (v === "read") return { how: "read", n: BLOCK, why: `?serialread=${q}`, bad: null };
+	if (v === "escape") return { how: "escape", n: PEEK_SMALL, why: `?serialread=${q}`, bad: null };
 	const m = v && /^peek(?::(\d{1,5}))?$/.exec(v);
 	const n = m ? (m[1] ? Number(m[1]) : PEEK_SMALL) : 0;
 	if (n >= 1 && n <= PEEK_MAX) return { how: "peek", n, why: `?serialread=${q}`, bad: null };
 	const bad = q === null ? null : q;
-	return /mac/i.test(platform) ? { how: "peek", n: PEEK_SMALL, why: "macOS", bad } : { how: "read", n: BLOCK, why: "default", bad };
+	return /mac/i.test(platform) ? { how: "escape", n: PEEK_SMALL, why: "macOS", bad } : { how: "read", n: BLOCK, why: "default", bad };
+}
+
+// ESCAPE (protocol 7, f4stub_tx.h): the stub sends 0xFE and 0xFF as 0xFE 0x00 and 0xFE 0x01. escapeFF does what the
+// stub does (the simulated radio); unescaping(stream) is the stream the page reads through once the stub said yes:
+// the same buf, take and clear, decoded, with plain the stream under it. clear() also drops a half-read escape
+export function escapeFF(b) {
+	const out = [];
+	for (const x of b) {
+		if (x >= 0xFE) out.push(0xFE, x & 1);
+		else out.push(x);
+	}
+	return Uint8Array.from(out);
+}
+
+export function unescaping(inner) {
+	let out = new Uint8Array(0), esc = false;
+	const pull = () => {
+		if (!inner.buf.length) return;
+		const raw = inner.take(inner.buf.length), d = new Uint8Array(raw.length);
+		let k = 0;
+		for (const x of raw) {
+			if (esc) {
+				d[k++] = 0xFE | (x & 1);	// a damaged escape becomes a wrong byte, which the frame's sum or CRC catches
+				esc = false;
+			} else if (x === 0xFE) esc = true;
+			else d[k++] = x;
+		}
+		out = concat(out, d.subarray(0, k));
+	};
+	const own = {
+		plain: inner,
+		get buf() { pull(); return out; },
+		take(n) {
+			pull();
+			const r = out.slice(0, n);
+			out = out.slice(n);
+			return r;
+		},
+		clear() {
+			inner.clear();
+			out = new Uint8Array(0);
+			esc = false;
+		},
+	};
+	return new Proxy(inner, {
+		get: (t, k) => (k in own ? Reflect.get(own, k) : typeof t[k] === "function" ? t[k].bind(t) : t[k]),
+		set: (t, k, v) => Reflect.set(t, k, v),
+	});
 }
 
 // The browser's read mode: its query and platform. Outside a page (the host tests) the default
@@ -128,8 +182,14 @@ export class F4Stub extends Stub {
 		this.board = board;
 		this.read = read;
 		this.spiNoted = false;	// the note that SPI flash reads still come in 4 KB records is in the log
-		if (read.bad !== null) log(`?serialread=${read.bad} is not read or peek[:1-${PEEK_MAX}]: ignored`);
-		log(`flash reads: ${read.how === "peek" ? `${read.n}-byte PEEKs, one at a time` : "4 KB READ records"} (${read.why})`);
+		this.escNoted = false;	// the note that the loader has no ESCAPE is in the log
+		if (read.bad !== null) log(`?serialread=${read.bad} is not read, escape or peek[:1-${PEEK_MAX}]: ignored`);
+		const how = {
+			read: "4 KB READ records",
+			escape: `4 KB READ records with no 0xFF on the wire (ESCAPE); ${read.n}-byte PEEKs from a loader older than v${ESCAPE_VERSION}`,
+			peek: `${read.n}-byte PEEKs, one at a time`,
+		};
+		log(`flash reads: ${how[read.how]} (${read.why})`);
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
 		this.erased = false;		// writeImage erased sector 3: a restart now starts the bootloader
 	}
@@ -154,6 +214,7 @@ export class F4Stub extends Stub {
 	}
 
 	async hello({ retries = 0 } = {}) {
+		if (this.s.plain) this.s = this.s.plain;	// HELLO turns ESCAPE off in the stub: its reply is plain
 		const r = await this.request(OP.HELLO, new Uint8Array(0), { retries, timeout: 500 });
 		if (String.fromCharCode(...r.subarray(0, 6)) !== "F4STUB" || r.length < 17) throw new StubError("unexpected hello: not the STM32F4 stub");
 		const i = {
@@ -172,7 +233,26 @@ export class F4Stub extends Stub {
 		this.info = i;
 		// a stub left configured by an earlier run keeps its record: the echo alone tells whether it is this radio's
 		this.configured = i.version >= CONFIG_VERSION ? this.echoes() : this.configured;
+		await this.escapeOn(i);
 		return i;
+	}
+
+	// After every HELLO in escape mode (readMode): ESCAPE 1, then the page reads through unescaping. Its OK is plain
+	// (and holds no 0xFE or 0xFF, so a retry the stub answers escaped reads the same)
+	async escapeOn(i) {
+		if (this.read.how !== "escape") return;
+		if (i.version < ESCAPE_VERSION) {
+			if (!this.escNoted) this.log(`loader v${i.version} has no ESCAPE: internal flash reads are ${this.read.n}-byte PEEKs, one at a time`);
+			this.escNoted = true;
+			return;
+		}
+		await this.request(OP.ESCAPE, new Uint8Array([1]), { retries: this.retries, timeout: 500 });
+		this.s = unescaping(this.s);
+	}
+
+	// Small replies only (readMode peek, or escape with a loader older than protocol 7)
+	get small() {
+		return this.read.how === "peek" || (this.read.how === "escape" && !(this.info?.version >= ESCAPE_VERSION));
 	}
 
 	// The last HELLO echoes exactly this radio's record, with the application base the page writes from
@@ -257,7 +337,7 @@ export class F4Stub extends Stub {
 	// [{crc, blank}] per 4 KB block from addr (internal flash, or the SPI flash from 0), computed by the radio
 	async blockSums(addr, count, mem = MEM_INTERNAL) {
 		const out = [];
-		const max = this.read.how === "peek" ? SUM_SMALL : SUM_MAX;	// small replies on a Mac (readMode)
+		const max = this.small ? SUM_SMALL : SUM_MAX;	// small replies on a Mac (readMode)
 		while (count > 0) {
 			const k = Math.min(count, max);
 			// internal flash reads at memory speed; the SPI flash at about 0.5 MB/s
@@ -286,7 +366,7 @@ export class F4Stub extends Stub {
 	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
 		if (addr % BLOCK || n % BLOCK) throw new StubError("reads are whole 4 KB blocks");
-		if (this.read.how === "peek") {
+		if (this.small) {
 			if (mem === MEM_INTERNAL) return this.readSmall(addr, n, { progress, signal });
 			if (!this.spiNoted) {
 				this.spiNoted = true;

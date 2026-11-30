@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The flash stubs' shared protocol engine (stub/common/stubeng.c) with the STM32F4 target's facts and board record
 // check (stub/stm32f4/f4stub_board.c, docs/spec/stub-stm32f4.md) against a simulated 1 MB flash and a 1 MB SPI flash:
 // framing and resync, the board record (refusals, the echo, nothing written before it), every op's checks, the
 // bootloader guard, the commit sector interlock, blank checks and read-back, a whole update in the order the host tool
 // uses, the SPI flash's reads, erases and programs, its security registers (the lock bits, the maker check), and
-// another board's geometry (an application base at sector 4, 8-byte program units).
+// another board's geometry (an application base at sector 4, 8-byte program units), and ESCAPE with the target's
+// packet writer (f4stub_tx.h: no 0xFF on the wire).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "f4stub.h"
 #include "stubeng.h"
+#include "f4stub_tx.h"
 
 static int failures, checks;
 
@@ -985,6 +988,122 @@ static void test_reset(void)
 	CHECK(simple(STUB_OP_RESET, p, 4) == STUB_ST_OK && resets == 1, "reset after the reply");
 }
 
+// ESCAPE: the engine's switch, and f4stub_tx's packets with it on: no 0xFF on the wire, 0xFE and 0xFF as 0xFE 0x00
+// and 0xFE 0x01 (an escape may straddle two packets), a zero-length packet when the escaped reply ends on a full one
+static uint8_t wire[16384];
+static uint32_t wire_len, packets, zlps, longest;
+static int take_packets = -1;	// packets the host takes before it stops (-1: all)
+
+static bool cap_packet(const uint8_t *data, uint32_t n)
+{
+	if (take_packets == 0) {
+		return false;
+	}
+	if (take_packets > 0) {
+		take_packets--;
+	}
+	packets++;
+	zlps += n == 0;
+	longest = n > longest ? n : longest;
+	memcpy(wire + wire_len, data, n);
+	wire_len += n;
+	return true;
+}
+
+static bool tx(const uint8_t *buf, uint32_t n, bool escape)
+{
+	static bool dead;
+	wire_len = packets = zlps = longest = 0;
+	dead = false;
+	return f4stub_tx(&dead, cap_packet, buf, n, escape);
+}
+
+// The page's decoding (stub.js unescape); -1 for a lone or bad escape
+static long unescape(const uint8_t *w, uint32_t n, uint8_t *out)
+{
+	long k = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		if (w[i] == 0xFEu) {
+			if (++i == n || w[i] > 1u) {
+				return -1;
+			}
+			out[k++] = (uint8_t)(0xFEu | w[i]);
+		} else {
+			out[k++] = w[i];
+		}
+	}
+	return k;
+}
+
+static bool wire_has_ff(void)
+{
+	for (uint32_t i = 0; i < wire_len; i++) {
+		if (wire[i] == 0xFFu) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void test_escape(void)
+{
+	reset_flash();
+	const uint8_t on = 1, off = 0, two = 2;
+	CHECK(simple(STUB_OP_ESCAPE, &on, 1) == STUB_ST_OK && eng.escape, "ESCAPE 1: ok, on");
+	CHECK(sent_len == 6 && sent[1] == STUB_ST_OK, "its reply is the plain status frame");
+	CHECK(simple(STUB_OP_HELLO, NULL, 0) == STUB_ST_OK && !eng.escape, "HELLO turns it off");
+	(void)simple(STUB_OP_ESCAPE, &on, 1);
+	CHECK(simple(STUB_OP_ESCAPE, &off, 1) == STUB_ST_OK && !eng.escape, "ESCAPE 0: off");
+	(void)simple(STUB_OP_ESCAPE, &on, 1);
+	CHECK(simple(STUB_OP_ESCAPE, &two, 1) == STUB_ST_OK && !eng.escape, "ESCAPE 2: off");
+	(void)simple(STUB_OP_ESCAPE, &on, 1);
+	CHECK(simple(STUB_OP_ESCAPE, NULL, 0) == STUB_ST_OK && !eng.escape, "ESCAPE without a byte: off");
+
+	static uint8_t buf[8192], back[8192];
+	CHECK(tx(buf, 0, true) && packets == 0, "nothing to send: no packet");
+
+	// 63 plain bytes, then 0xFF: its escape ends the first packet, its 0x01 starts the second
+	memset(buf, 0x55, 63);
+	buf[63] = 0xFFu;
+	buf[64] = 0xFEu;
+	CHECK(tx(buf, 65, true) && wire_len == 67 && packets == 2 && wire[63] == 0xFEu && wire[64] == 0x01u &&
+		      wire[65] == 0xFEu && wire[66] == 0x00u, "an escape across two packets");
+
+	// 32 bytes of 0xFF are 64 on the wire: a full packet, then a zero-length one
+	memset(buf, 0xFF, 32);
+	CHECK(tx(buf, 32, true) && wire_len == 64 && packets == 2 && zlps == 1 && !wire_has_ff(), "ZLP after the escaped length");
+	CHECK(tx(buf, 32, false) && wire_len == 32 && packets == 1 && zlps == 0, "off: 32 bytes, one packet");
+	memset(buf, 0x55, 64);
+	CHECK(tx(buf, 64, false) && packets == 2 && zlps == 1, "off: 64 bytes, then a ZLP as before");
+
+	// a READ-sized reply of every byte value, both ways
+	uint32_t seed = 7;
+	for (uint32_t i = 0; i < 4103u; i++) {
+		seed = seed * 1103515245u + 12345u;
+		buf[i] = (i % 97u) < 20u ? 0xFFu : (uint8_t)(seed >> 16);
+	}
+	CHECK(tx(buf, 4103, true) && !wire_has_ff() && longest == F4STUB_IN_PACKET, "escaped: no 0xFF, 64-byte packets");
+	CHECK(unescape(wire, wire_len, back) == 4103 && memcmp(back, buf, 4103) == 0, "escaped: the page decodes it whole");
+	CHECK(zlps == (wire_len % F4STUB_IN_PACKET == 0) && packets == (wire_len + F4STUB_IN_PACKET - 1u) / F4STUB_IN_PACKET + zlps,
+	      "escaped: packet count");
+	CHECK(tx(buf, 4103, false) && wire_len == 4103 && memcmp(wire, buf, 4103) == 0, "off: the bytes as they are");
+
+	// a host that stops taking packets: the reply ends there
+	take_packets = 3;
+	CHECK(!tx(buf, 4103, true) && packets == 3, "a packet not taken ends the reply");
+	take_packets = -1;
+
+	// the engine's replies, escaped as the target sends them: a PEEK of erased flash
+	uint8_t pk[6];
+	put32(pk, 0x08080000u);
+	pk[4] = 0x01;
+	pk[5] = 0x00;
+	(void)simple(STUB_OP_ESCAPE, &on, 1);
+	CHECK(simple(STUB_OP_PEEK, pk, 6) == STUB_ST_OK && sent_len == 6u + 256u, "PEEK 256 bytes of erased flash");
+	CHECK(tx(sent, sent_len, eng.escape) && wire_len == 6u + 512u && !wire_has_ff(), "on the wire: 518 bytes, no 0xFF");
+	(void)simple(STUB_OP_HELLO, NULL, 0);
+}
+
 int main(void)
 {
 	memset(sram, 0, sizeof(sram));
@@ -1004,6 +1123,7 @@ int main(void)
 	test_sreg();
 	test_other_geometry();
 	test_reset();
+	test_escape();
 	printf("f4stubTest: %d checks, %d failures\n", checks, failures);
 	return failures == 0 ? 0 : 1;
 }

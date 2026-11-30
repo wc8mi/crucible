@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The flash stubs' shared protocol engine (stubeng.h, docs/spec/stub-stm32f4.md 13). Portable: no register access.
 // The safety rules are listed in stubeng.h.
 #include <string.h>
@@ -531,7 +532,12 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 	}
 	switch (op) {
 	case STUB_OP_HELLO:
+		s->escape = false;	// a host starting over reads HELLO plain
 		op_hello(s);
+		break;
+	case STUB_OP_ESCAPE:
+		status(s, STUB_ST_OK);	// plain: the host turns its decoding on after this reply
+		s->escape = len == 1 && p[0] == 1u;	// anything else: off
 		break;
 	case STUB_OP_CONFIG:
 		op_config(s, p, len);

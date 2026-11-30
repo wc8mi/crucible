@@ -23,23 +23,47 @@ typedef bool (*f4stub_packet_fn)(const uint8_t *data, uint32_t n);
 
 // buf as packets, then a zero-length one if it ends on a full packet, so a host reading bigger blocks sees the end.
 // A packet the host did not take ends this reply and every later one at once (*dead), until the host sends again
-// (the caller clears *dead): a gone host costs one wait, not one per packet of every record still to come
-static inline bool f4stub_tx(bool *dead, f4stub_packet_fn packet, const uint8_t *buf, uint32_t n)
+// (the caller clears *dead): a gone host costs one wait, not one per packet of every record still to come.
+// escape (STUB_OP_ESCAPE, version 7): 0xFE and 0xFF go as 0xFE 0x00 and 0xFE 0x01, so no 0xFF reaches the wire. Chrome
+// on macOS opens the port with PARMRK, its tty then queues each 0xFF twice, and past 1,020 queued slots the driver
+// overfills it and drops bytes; without 0xFF its backpressure is exact (docs/spec/stub-stm32f4.md 4). The zero-length
+// packet follows the escaped length
+static inline bool f4stub_tx(bool *dead, f4stub_packet_fn packet, const uint8_t *buf, uint32_t n, bool escape)
 {
 	if (*dead) {
 		return false;
 	}
-	for (uint32_t off = 0; off < n; off += F4STUB_IN_PACKET) {
-		if (!packet(buf + off, n - off < F4STUB_IN_PACKET ? n - off : F4STUB_IN_PACKET)) {
-			*dead = true;
-			return false;
+	uint8_t pkt[F4STUB_IN_PACKET];
+	uint32_t k = 0;
+	const uint8_t *end = buf + n;
+	int esc = 0;	// 1: the byte at buf still owes its escaped value
+	while (buf < end) {
+		uint8_t b = *buf;
+		if (esc) {
+			b &= 1u;
+			esc = 0;
+			buf++;
+		} else if (escape && b >= 0xFEu) {
+			b = 0xFEu;
+			esc = 1;
+		} else {
+			buf++;
+		}
+		pkt[k++] = b;
+		if (k == F4STUB_IN_PACKET) {
+			if (!packet(pkt, k)) {
+				goto gone;
+			}
+			k = 0;
 		}
 	}
-	if (n > 0 && n % F4STUB_IN_PACKET == 0 && !packet(NULL, 0)) {
-		*dead = true;
-		return false;
+	if ((k > 0 || n > 0) && !packet(pkt, k)) {	// the last part, or a zero-length packet after a full one
+		goto gone;
 	}
 	return true;
+gone:
+	*dead = true;
+	return false;
 }
 
 #endif
