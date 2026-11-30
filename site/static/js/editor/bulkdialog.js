@@ -7,6 +7,7 @@
 // them out of one.
 
 import { h, button } from "../flasher/dom.js";
+import { openModal, firstControl } from "./modal.js";
 import { combo, comboText } from "./combo.js";
 import { runBulk, zonePlan } from "./bulk.js";
 import { LIMITS } from "../codeplug/records.js";
@@ -45,7 +46,7 @@ export function bulkDialog(title, groups, rows, t, { zones = null, onApply }) {
 		};
 		zoneJoin = pick(t("editor.bulk.zone_add"));
 		zoneLeave = pick(t("editor.bulk.zone_remove"));
-		zoneNote = h("p", { class: "small muted bulk-zone-note", hidden: true });
+		zoneNote = h("p", { class: "small muted bulk-zone-note", role: "status", hidden: true });
 		body.append(h("h3", { class: "form-group" }, t("editor.bulk.zones")),
 			h("div", { class: "form-row bulk-row" }, h("label", { for: zoneJoin.id }, t("editor.bulk.zone_add")), zoneJoin),
 			h("div", { class: "form-row bulk-row" }, h("label", { for: zoneLeave.id }, t("editor.bulk.zone_remove")), zoneLeave),
@@ -172,11 +173,10 @@ export function bulkDialog(title, groups, rows, t, { zones = null, onApply }) {
 	zoneJoin?.addEventListener("change", update);
 	zoneLeave?.addEventListener("change", update);
 	const dlg = h("dialog", { class: "confirm editor-dialog bulk-dialog" });
-	dlg.append(h("h2", {}, title), intro, body, errs, h("div", { class: "confirm-actions bulk-actions" }, summary,
+	const heading = h("h2", {}, title);
+	dlg.append(heading, intro, body, errs, h("div", { class: "confirm-actions bulk-actions" }, summary,
 		button(t("editor.cancel"), () => dlg.close()), apply));
 	dlg.addEventListener("close", () => dlg.remove());
-	document.body.append(dlg);
 	update();
-	dlg.showModal();
-	return dlg;
+	return openModal(dlg, heading, firstControl([...(body.querySelectorAll?.("input, select, textarea") ?? [])]));
 }
