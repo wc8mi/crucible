@@ -9,6 +9,7 @@
 #include "board.h"
 #include "radio/radio_sm.h"
 #include "radio/tones.h"
+#include "radio/ref_trim.h"
 #include "settings/settings.h"
 #include "config.h"
 #include "audio/rx_agc.h"
@@ -106,6 +107,28 @@ static void cw_cancel(radio_sm_t *sm);
 #endif
 
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
+
+// The board's receive, its return to it and its DMR transmit end, each with the band's reference trim handed over
+// first (radio/ref_trim.h): the value for the frequency tuned, and back to the receive band's after a transmission
+static bool hw_rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
+{
+	radio_ref_trim_tune(hz, true);
+	return board.radio->rx(hz, bw, tone);
+}
+
+static void hw_tx_off(void)
+{
+	radio_ref_trim_rx();
+	board.radio->tx_off();
+}
+
+#if CONFIG_DMR
+static bool hw_dmr_tx_end(void)
+{
+	radio_ref_trim_rx();
+	return board.radio->dmr_tx_end();
+}
+#endif
 
 // The radio's own DMR ID when the codeplug's general settings hold none (build value; 0 = refuse DMR transmit)
 #ifndef RADIO_DMR_ID_DEFAULT
@@ -1148,6 +1171,8 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		board.radio->set_mode(board_mode);
 	}
 #if CONFIG_AM_RX
+	if (sm->view.am)
+		radio_ref_trim_tune(sm->view.ch.rx_hz, true);
 	if (sm->view.am && !board.radio->rx_am(sm->view.ch.rx_hz, (radio_bw_t)sm->view.ch.bw)) {
 		sm->view.am = false;	// the board refused: FM as before (TX stays refused in the air band)
 	}
@@ -1156,8 +1181,8 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	bcast_tune(sm);		// the channel receiver keeps its last frequency, muted, while the broadcast one plays
 #endif
 	if (!sm->view.am && !sm->view.bcast)
-		board.radio->rx(sm->view.ch.rx_hz, air ? RADIO_BW_12K5 : (radio_bw_t)sm->view.ch.bw,
-				mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
+		hw_rx(sm->view.ch.rx_hz, air ? RADIO_BW_12K5 : (radio_bw_t)sm->view.ch.bw,
+		      mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
 	if (mode == RADIO_MODE_DMR) {
 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
 	}
@@ -1709,6 +1734,7 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 		tx_limit_refused(hz);
 		return false;
 	}
+	radio_ref_trim_tune(hz, false);		// the transmit band's trim: a split may cross to the other band
 	return board.radio->tx(hz, bw, power, tone);
 }
 
@@ -2261,7 +2287,7 @@ static void sfr_rpt_end(radio_sm_t *sm)
 	radio_sfr_stop();
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		board.radio->tx_off();
+		hw_tx_off();
 	}
 	sm->sfr_rpt = false;
 	sm->view.dmr.sfr_rpt = false;
@@ -2390,7 +2416,7 @@ static void dmr_end(radio_sm_t *sm)
 	ambeVoiceStop();
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		board.radio->tx_off();
+		hw_tx_off();
 	}
 	sm->dmr_running = false;
 #if CONFIG_SFR
@@ -2600,8 +2626,8 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 #endif
 		// The stack is off the air: the receiver stays as the last burst left it when it can (a reply in our own
 		// timeslot comes 30 ms after our terminator; a receive set-up then misses it)
-		if (board.radio->dmr_tx_end == NULL || !board.radio->dmr_tx_end()) {
-			board.radio->tx_off();
+		if (board.radio->dmr_tx_end == NULL || !hw_dmr_tx_end()) {
+			hw_tx_off();
 		}
 	}
 	if (sm->ptt) {
@@ -6235,7 +6261,7 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
 		board.afsk->tx_stop();
 	}
 	if (phase >= APRS_RF_KEYUP) {
-		board.radio->tx_off();
+		hw_tx_off();
 		sm->tx_end_ms = now_ms;
 	}
 	sm->aprs_phase = APRS_RF_OFF;
@@ -6283,7 +6309,7 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
 	sm->aprs_ms = now_ms;
 	sm->aprs_listen_ms = now_ms;
 	sm->aprs_rand ^= now_ms;
-	board.radio->rx(sm->aprs_job.hz, sm->aprs_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K, &none);
+	hw_rx(sm->aprs_job.hz, sm->aprs_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K, &none);
 	outputs(sm);
 	changed(sm);
 }
@@ -6520,7 +6546,7 @@ static void fm_tx_end(radio_sm_t *sm, bool keyed, uint32_t now_ms)
 	sm->view.dtmf_digits[0] = 0;
 #endif
 	if (sm->view.state == RS_TX && !keyed) {
-		board.radio->tx_off();	// ends a sub-audio tail too
+		hw_tx_off();	// ends a sub-audio tail too
 	}
 #if CONFIG_SUBTONE
 	sm->tail_ms = 0;
@@ -7089,7 +7115,7 @@ static void air_stop(radio_sm_t *sm)
 #endif
 	if (sm->air_keyed) {
 		sm->air_keyed = false;
-		board.radio->tx_off();
+		hw_tx_off();
 	}
 	sm->air_tx = false;
 #if CONFIG_P25_TRUNK
@@ -7294,7 +7320,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
 		if (sm->air_keyed) {
 			sm->air_keyed = false;
-			board.radio->tx_off();
+			hw_tx_off();
 		}
 		o->tx_clear();
 		sm->air_tx = false;
@@ -7493,7 +7519,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_NET_USRP
 	// The board ends the injection itself at tx_off() / rx()
 	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
-		board.radio->tx_off();
+		hw_tx_off();
 		deny(sm, TXDENY_MODE);
 		return;
 	}
@@ -7671,12 +7697,12 @@ static void hotspot_arm(radio_sm_t *sm)
 			return;
 		}
 		sm->dmr_keyed = false;
-		board.radio->tx_off();
+		hw_tx_off();
 	}
 	sm->hs_power_due = false;
 	sm->dmr_keyed = key_tx(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none);
 	if (was && !sm->dmr_keyed) {
-		board.radio->rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
+		hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
 	}
 }
 
@@ -7737,14 +7763,14 @@ static void cw_restore(radio_sm_t *sm)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 	board.radio->tx_tone(0);
-	board.radio->tx_off();
+	hw_tx_off();
 	sm->cw_phase = CW_OFF;
 	sm->cw_key = false;
 	sm->board_mode = RADIO_MODE_DMR;
 	board.radio->set_mode(RADIO_MODE_DMR);
 #if CONFIG_SFR_CWID
 	if (sm->cw_sfr) {
-		board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
+		hw_rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
 		dmr_begin(sm);		// the role again (sfr_rpt still set; cw_sfr keeps the ID schedule), or the call
 					// stack if the radio may not transmit now
 		outputs(sm);
@@ -7752,7 +7778,7 @@ static void cw_restore(radio_sm_t *sm)
 	}
 #endif
 	if (sm->hs_rx_hz != 0) {
-		board.radio->rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);
+		hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);
 	}
 	hotspot_arm(sm);
 	outputs(sm);
@@ -7773,7 +7799,7 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		board.radio->tx_off();
+		hw_tx_off();
 	}
 	sm->board_mode = RADIO_MODE_FM;
 	board.radio->set_mode(RADIO_MODE_FM);
@@ -7847,7 +7873,7 @@ static void cw_cancel(radio_sm_t *sm)
 		return;
 	}
 	board.radio->tx_tone(0);
-	board.radio->tx_off();
+	hw_tx_off();
 	sm->cw_phase = CW_OFF;
 	sm->cw_key = false;
 	cw_ended(sm, false, 0);
@@ -7909,7 +7935,7 @@ static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 	}
 	uint32_t hz = (rx_hz != 0 && board_in_band(rx_hz, false)) ? rx_hz : sm->view.ch.rx_hz;
 	if (hz != 0 && board_in_band(hz, false)) {
-		board.radio->rx(hz, RADIO_BW_12K5, &none);
+		hw_rx(hz, RADIO_BW_12K5, &none);
 	}
 	sm->hs_rx_hz = hz;
 	sm->hs_tx_hz = 0;
@@ -7933,7 +7959,7 @@ static void hotspot_freq(radio_sm_t *sm, uint32_t rx_hz, uint32_t tx_hz)
 #if CONFIG_HOTSPOT
 	cw_abort(sm);
 #endif
-	board.radio->rx(rx_hz, RADIO_BW_12K5, &none);	// disarms; armed again below
+	hw_rx(rx_hz, RADIO_BW_12K5, &none);	// disarms; armed again below
 	sm->dmr_keyed = false;
 	sm->hs_rx_hz = rx_hz;
 	sm->hs_tx_hz = tx_hz;
@@ -7951,7 +7977,7 @@ static void hotspot_leave(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		board.radio->tx_off();
+		hw_tx_off();
 	}
 	sm->hotspot = false;
 	sm->view.hotspot = false;
@@ -7971,7 +7997,7 @@ static void bench_unkey(radio_sm_t *sm)
 		return;
 	}
 	sm->bench_keyed = false;
-	board.radio->tx_off();
+	hw_tx_off();
 	sm->view.state = RS_IDLE;
 	outputs(sm);
 	changed(sm);
@@ -8006,7 +8032,7 @@ static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 		board.radio->set_mode(RADIO_MODE_DMR);
 	}
 	if (sm->view.ch.rx_hz != 0 && board_in_band(sm->view.ch.rx_hz, false)) {
-		board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
+		hw_rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
 	}
 	sm->air_bench = true;
 	sm->view.state = RS_IDLE;
@@ -8036,7 +8062,7 @@ static void bench_key(radio_sm_t *sm, uint16_t max_ms, uint32_t now_ms)
 		return;
 	}
 	if (!board.air->tx_begin()) {
-		board.radio->tx_off();
+		hw_tx_off();
 		return;
 	}
 	sm->bench_keyed = true;
@@ -9993,7 +10019,7 @@ static void parrot_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_
 		if (radio_listen_band(hz) && board.band_count != 0)
 			hz = board.bands[0].lo_hz;
 		sm->view.state = RS_IDLE;
-		sm->p25_parrot = board.radio->rx(hz, RADIO_BW_12K5, &none) && radio_p25_parrot_open();
+		sm->p25_parrot = hw_rx(hz, RADIO_BW_12K5, &none) && radio_p25_parrot_open();
 #if CONFIG_BEEP
 		if (sm->p25_parrot) beep_service(true, now_ms); // the diagnostic took the beep stream over
 #endif
@@ -10873,7 +10899,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SUBTONE
 			tail_cancel(sm);
 #endif
-			board.radio->tx_off();
+			hw_tx_off();
 			deny(sm, TXDENY_TIMEOUT);	// until PTT is released
 			if (!sm->ptt) {
 				fm_tx_end(sm, true, now_ms);	// the roger beep ran into the time-out: nothing holds the deny

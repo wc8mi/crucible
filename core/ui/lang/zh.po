@@ -3391,9 +3391,14 @@ msgid "0-9 type  OK edit/save  Back"
 msgstr "0-9 输入  OK 编辑/保存  返回"
 
 #: core/ui/ui_menus.c
-msgctxt "TRIM_TITLE"
-msgid "Freq Trim"
-msgstr "频率微调"
+msgctxt "TRIM_TITLE_VHF"
+msgid "Freq Trim VHF"
+msgstr "VHF频率微调"
+
+#: core/ui/ui_menus.c
+msgctxt "TRIM_TITLE_UHF"
+msgid "Freq Trim UHF"
+msgstr "UHF频率微调"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_BODY_AT"
@@ -4761,9 +4766,14 @@ msgid "RX past bands"
 msgstr "超频段接收"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_ROW_FREQ_TRIM"
-msgid "Freq trim"
-msgstr "频率微调"
+msgctxt "SET_ROW_FREQ_TRIM_UHF"
+msgid "Freq trim UHF"
+msgstr "UHF频率微调"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_ROW_FREQ_TRIM_VHF"
+msgid "Freq trim VHF"
+msgstr "VHF频率微调"
 
 #: core/ui/ui_menus.c
 msgctxt "AES_RECOVERY_TITLE"

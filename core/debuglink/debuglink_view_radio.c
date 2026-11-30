@@ -761,7 +761,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_set_mic_gain((uint8_t)v);
 			return DL_ST_OK;
 		}
-		if (a[0] == DL_SETTING_REF_TRIM) {	// as the mic gain: the UI stores it, this sets it in RAM only
+		// As the mic gain: the UI stores them, this sets them in RAM only
+		if (a[0] == DL_SETTING_REF_TRIM || a[0] == DL_SETTING_REF_TRIM_VHF) {
 			int16_t ppb = (int16_t)v;
 			if (ppb < -REF_TRIM_MAX_PPB || ppb > REF_TRIM_MAX_PPB) {
 				return DL_ST_BAD_ARG;
@@ -769,7 +770,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			if (!ref_trim_available()) {
 				return DL_ST_UNAVAILABLE;
 			}
-			if (radio_set_ref_trim(ppb)) {
+			if (a[0] == DL_SETTING_REF_TRIM_VHF ? radio_set_ref_trim_vhf(ppb) : radio_set_ref_trim(ppb)) {
 				radio_req_retune();
 			}
 			return DL_ST_OK;

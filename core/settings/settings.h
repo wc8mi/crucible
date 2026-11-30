@@ -323,10 +323,15 @@ typedef struct {
 	// another firmware's bytes) reads the defaults at load: NAC 0x293 sent and received, talk group 1. A NAC past
 	// 0xFFF or a talk group of 0 reads its default
 	uint8_t p25_marker;
-	uint8_t p25_reserved0;
+	// SETTINGS_TRIM_VHF when ref_trim_vhf_ppb holds the VHF trim (was p25_reserved0, which every release wrote 0). A
+	// record without the bit (an older one, or one without the block's marker) reads the VHF trim as ref_trim_ppb, the
+	// single trim it had, and is marked: no radio moves until its owner sets Freq trim VHF
+	uint8_t trim_flags;
 	uint16_t p25_nac;		// sent and received, 0 to 0xFFF
 	uint16_t p25_tg;		// the group PTT calls: 1 to 65535 (0xFFFF: all)
-	uint8_t p25_reserved[2];
+	// The reference trim below 300 MHz, ppb, -10000..+10000 (radio/ref_trim.h; ref_trim_ppb is UHF's). Was
+	// p25_reserved[0..1]
+	int16_t ref_trim_vhf_ppb;
 } settings_t;
 #define SETTINGS_AGC_MARKER	0xA6u
 #define SETTINGS_AGC_RX_MANUAL	0x01u	// Digital AGC RX is Off: each mode's RX AGC row is in force
@@ -341,6 +346,7 @@ typedef struct {
 #define SETTINGS_NXDN_TG_MAX	65519u	// a group ID; the IDs above are special (NXDN TS 1-B) ...
 #define SETTINGS_NXDN_TG_ALL	0xFFFFu	// ... but all groups (NXDN_ID_ALL)
 #define SETTINGS_P25_MARKER	0xA9u
+#define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 #define SETTINGS_P25_NAC	0x293u	// the defaults: NAC 0x293, talk group 1 (P25_NAC_DEFAULT)
 #define SETTINGS_P25_NAC_MAX	0xFFFu
 #define SETTINGS_P25_TG		1u

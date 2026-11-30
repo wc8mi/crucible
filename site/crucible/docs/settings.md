@@ -58,13 +58,15 @@ default is **Off**.
 ## Frequency trim
 <!-- requires: REF_TRIM -->
 
-**Settings > Advanced > Freq trim** corrects a radio that is off frequency. It moves the receive and transmit
-frequency together.
+**Settings > Advanced > Freq trim UHF** and **Freq trim VHF** correct a radio that is off frequency. Each one moves
+the receive and transmit frequency together. Freq trim VHF is for frequencies below 300 MHz. Freq trim UHF is for
+frequencies above 300 MHz.
 
-1. Measure the frequency error with a frequency counter or a service monitor.
-2. Write the error with the opposite sign, in ppm.
+1. Measure the frequency error on each band with a frequency counter or a service monitor.
+2. Write the error with the opposite sign, in ppm, in the setting for that band.
 
-The range is -10 to +10 ppm. The default is 0.
+The range is -10 to +10 ppm. The default is 0. After an update from a release with one Freq trim, the two settings
+start at the old value.
 
 ## Diagnostics
 <!-- requires: DIAG -->

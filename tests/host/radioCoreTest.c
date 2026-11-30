@@ -1673,6 +1673,47 @@ static void test_power(void)
 	CHECK(sm.view.power == 1 && !sm.view.temporary);
 }
 
+// The reference trim per band (radio/ref_trim.h; radio-features.md 6.1): each tune hands the board the value for the
+// frequency it tunes to, a transmission split across the bands the transmit band's, and its end the receive band's
+// again; setting the band not tuned waits for its next tune
+static void test_ref_trim_bands(void)
+{
+#if CONFIG_REF_TRIM
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	(void)radio_set_ref_trim(-2100);
+	(void)radio_set_ref_trim_vhf(-3000);
+	req(RREQ_VFO_SET, 146520000);
+	CHECK(hw.rx_hz == 146520000 && ref_trim_ppb == -3000 && radio_ref_trim_board() == -3000);
+	req(RREQ_VFO_SET, 446000000);		// a band change: the UHF value before the tune
+	CHECK(hw.rx_hz == 446000000 && ref_trim_ppb == -2100);
+	req(RREQ_VFO_SET, 440000000);		// the same band: nothing to hand over
+	CHECK(ref_trim_ppb == -2100);
+
+	// The band not tuned: kept for its next tune, the board untouched and no retune asked for
+	CHECK(!radio_set_ref_trim_vhf(-2800) && ref_trim_ppb == -2100 && radio_ref_trim_vhf() == -2800);
+	// The band tuned: the board takes it (true: at the next tune, which the caller asks for)
+	CHECK(radio_set_ref_trim(-2000) && ref_trim_ppb == -2000);
+
+	// A split: receive on UHF, transmit on VHF, as a satellite pass or a cross-band link
+	req(RREQ_VFO_TX, 146000000);
+	if (sm.view.ch.tx_hz == 146000000) {
+		req(RREQ_PTT, 1);
+		CHECK(sm.view.state == RS_TX && hw.tx_hz == 146000000 && ref_trim_ppb == -2800);
+		req(RREQ_PTT, 0);
+		CHECK(ref_trim_ppb == -2000 && radio_ref_trim_board() == -2000);
+	} else {
+		CHECK(!"the VFO took no split across the bands");
+	}
+	req(RREQ_VFO_SET, 145500000);		// VHF again: its value
+	CHECK(ref_trim_ppb == -2800);
+	(void)radio_set_ref_trim(0);
+	(void)radio_set_ref_trim_vhf(0);
+	CHECK(ref_trim_ppb == 0);
+#endif
+}
+
 static void test_vfo(void)
 {
 	setup_codeplug();
@@ -5328,14 +5369,18 @@ static void test_ui_glue(void)
 	settings_t sv;
 	settings_read(&sv);
 	CHECK(sv.auto_lock_s == 60 && sv.mic_gain == 8 && sv.long_press_ms == 900 && sv.gps == 1 && sv.pos_send_s == 300);
-	// The reference trim (radio-features.md 6.1): stored rounded to 0.1 ppm, and applying it reaches the board
+	// The reference trims (radio-features.md 6.1): each stored rounded to 0.1 ppm, and applying them gives the board
+	// the one for the band it is tuned on
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2140) && ui_svc_setting_get(UI_SET_REF_TRIM) == -2100);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3040) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -3000);
 	settings_read(&sv);
-	CHECK(sv.ref_trim_ppb == -2100);
+	CHECK(sv.ref_trim_ppb == -2100 && sv.ref_trim_vhf_ppb == -3000 && (sv.trim_flags & SETTINGS_TRIM_VHF));
 	ui_svc_apply(UI_SET_REF_TRIM, ui_svc_setting_get(UI_SET_REF_TRIM));
-	CHECK(ref_trim_ppb == -2100);
+	ui_svc_apply(UI_SET_REF_TRIM_VHF, ui_svc_setting_get(UI_SET_REF_TRIM_VHF));
+	CHECK(ref_trim_ppb == (ref_trim_vhf(hw.rx_hz) ? -3000 : -2100));
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, 30000) && ui_svc_setting_get(UI_SET_REF_TRIM) == 10000);
-	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2100));
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -30000) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -10000);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2100) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
 #if CONFIG_DUAL_WATCH
 	// Dual watch's B, and whether the watch ran and which channel was selected (it comes back at power on)
 	CHECK(ui_svc_setting_set(UI_SET_DUAL_B, 37) && ui_svc_setting_get(UI_SET_DUAL_B) == 37);
@@ -14195,6 +14240,7 @@ int main(void)
 	test_deny_flash_then_tx();
 	test_timeout();
 	test_power();
+	test_ref_trim_bands();
 	test_vfo();
 	test_vfo_quick_settings_kept();
 	test_no_codeplug();

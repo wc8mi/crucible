@@ -1022,7 +1022,8 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, p25_marker), 452 },
 		{ offsetof(settings_t, p25_nac), 454 },
 		{ offsetof(settings_t, p25_tg), 456 },
-		{ offsetof(settings_t, p25_reserved), 458 },
+		{ offsetof(settings_t, trim_flags), 453 },
+		{ offsetof(settings_t, ref_trim_vhf_ppb), 458 },
 	};
 	CHECK(sizeof(settings_t) == 460);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
@@ -1556,6 +1557,52 @@ static void test_settings_p25_default(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// The VHF reference trim (radio-features.md 6.1): an update from the single trim gives VHF the value it had, from a
+// record of this firmware with the P25 block (whose two reserved bytes it takes) or one from before the block; a
+// record that has its own VHF value keeps it, a value of 0 too
+static void test_settings_ref_trim_vhf(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.ref_trim_ppb == 0 && d.ref_trim_vhf_ppb == 0 && d.trim_flags == SETTINGS_TRIM_VHF);
+
+	// The release before: the block's bytes 453 and 458-459 written 0, one trim
+	settings_t old = d;
+	old.ref_trim_ppb = -2100;
+	old.trim_flags = 0;
+	old.ref_trim_vhf_ppb = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
+	settings_begin()->squelch = 6;	// saved: marked, so the VHF value is its own from now on
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
+
+	// Older still: no P25 block at all
+	boot_audio_record(&old, PRE_P25_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
+	p25_block_is_default(&s);
+
+	// Set apart: kept, 0 on VHF too, and unknown flag bits dropped
+	settings_t own = d;
+	own.ref_trim_ppb = -2100;
+	own.ref_trim_vhf_ppb = 0;
+	own.trim_flags = SETTINGS_TRIM_VHF | 0x80u;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == 0 && s.trim_flags == SETTINGS_TRIM_VHF);
+	own.ref_trim_vhf_ppb = -3000;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ref_trim_vhf_ppb == -3000);
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -1964,6 +2011,7 @@ int main(void)
 	test_settings_fw_build();
 	test_settings_nxdn_default();
 	test_settings_p25_default();
+	test_settings_ref_trim_vhf();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();
