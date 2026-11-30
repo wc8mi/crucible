@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 #
 # The release gate: everything CI runs, in one script (docs/testing/README.md).
 #
@@ -66,7 +67,8 @@
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
-#   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
+#   4. tools/license_grep.sh, and `reuse lint` (reuse on PATH, else a pinned reuse through uvx; skipped with a notice
+#      when neither is there, or when uvx can't fetch reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
 #
@@ -696,10 +698,18 @@ if tools/license_grep.sh; then ok "license_grep"; else bad "license_grep: marker
 # symlinks (a merge would then replace the submodules in every checkout)
 if git ls-tree HEAD third_party/ | awk '$1 != "160000" {bad=1} END {exit bad}'; then ok "third_party: submodule links"
 else bad "third_party: entries in HEAD are not submodule links (git ls-tree HEAD third_party/)"; fi
-if command -v reuse > /dev/null; then
-	if reuse lint > "$OUT/reuse.log" 2>&1; then ok "reuse lint"; else tail -30 "$OUT/reuse.log"; bad "reuse lint (see $OUT/reuse.log)"; fi
+# Without reuse, uvx runs a pinned one. Fetching it (`reuse --version`) is done first, so an offline uvx is a skip
+# with its reason and only the lint itself can fail the step.
+REUSE_UVX="uvx --with charset-normalizer reuse@6.3.0"
+if command -v reuse > /dev/null; then REUSE=reuse
+elif command -v uvx > /dev/null; then
+	if $REUSE_UVX --version > "$OUT/reuse.log" 2>&1; then REUSE=$REUSE_UVX
+	else REUSE=; skip "reuse lint: uvx could not fetch reuse: $(tr -s '\n ' '  ' < "$OUT/reuse.log" | cut -c1-240)"; fi
 else
-	skip "reuse lint: reuse not installed (pipx install reuse, or pip install --user reuse)"
+	REUSE=; skip "reuse lint: neither reuse nor uvx installed (pipx install reuse, or install uv)"
+fi
+if [ -n "$REUSE" ]; then
+	if $REUSE lint > "$OUT/reuse.log" 2>&1; then ok "reuse lint ($REUSE)"; else tail -30 "$OUT/reuse.log"; bad "reuse lint (see $OUT/reuse.log)"; fi
 fi
 fi
 
