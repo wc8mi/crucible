@@ -384,10 +384,10 @@ static const flow_t flows[] = {
 	  "screen=home shows=ID_9991234 hides=Q1ABC", 0, false },
 	{ "P25 full database caller and numeric ID", "p25 dlmode:p25 p25names:on callerdb:on p25rx:9991234,1", "",
 	  "screen=home shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
-	{ "Dual DMR without codec does not expand as heard", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "rxcodec:off",
-	  "screen=home dual=1 hides=ID_9991234", 0, false },
-	{ "Dual filtered DMR does not expand as heard", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "rxfiltered",
-	  "screen=home dual=1 hides=ID_9991234", 0, false },
+	{ "Dual DMR without codec: the pane says why, no name", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g",
+	  "rxcodec:off", "screen=home dual=1 shows=No_codec hides=Q1ABC", 0, false },
+	{ "Dual filtered DMR: the pane says why, no name", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g",
+	  "rxfiltered", "screen=home dual=1 shows=Other_TG:_not_played hides=Q1ABC", 0, false },
 	{ "DMR full database caller and numeric ID", "callerdb:on rx:9991234,91,g", "",
 	  "screen=home shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
 	{ "DMR database record shows where the caller is, the slot on the ID line", "callerdb:on rx:9991234,91,g", "",
@@ -397,6 +397,32 @@ static const flow_t flows[] = {
 	{ "P25 database record shows where the caller is, the NAC on the ID line",
 	  "p25 dlmode:p25 p25names:on callerdb:on p25rx:9991234,1", "",
 	  "screen=home shows=Springfield shows=NAC_293", 0, false },
+	// Dual watch with a call (docs/ux/dual-watch.md 3): the active pane takes the screen in every mode, then both panes
+	// come back equal
+#if CONFIG_NXDN
+	{ "Dual NXDN call: unit ID and TG", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
+	  "screen=home dual=1 shows=A_COUNTY_NXDN shows=ID_1234 shows=TG_7", 0, false },
+	{ "Dual NXDN scrambled call: the pane says why", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
+	  "screen=home dual=1 shows=ID_1234 shows=Encrypted:_not_played", 0, false },
+#endif
+#if CONFIG_YSF
+	{ "Dual YSF call: callsign and DG-ID", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12",
+	  "screen=home dual=1 shows=N1ABC shows=DG-ID_12", 0, false },
+	{ "Dual YSF call on another DG-ID: the pane says why", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12,o",
+	  "screen=home dual=1 shows=N1ABC shows=Other_DG-ID:_not_played", 0, false },
+#endif
+#if CONFIG_M17
+	{ "Dual M17 call: callsign, CAN and destination", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
+	  "screen=home dual=1 shows=N1ABC shows=CAN_0 shows=M17-M17", 0, false },
+#endif
+	{ "Dual FM signal on B", "quick 7 ctx 3 2 ok wait:3000 tune:b", "fmrx",
+	  "screen=home dual=1 shows=B_Base_repeater shows=FM_signal", 0, false },
+	{ "Dual transmit: TALKING and the time", "quick 7 ctx 3 5 ok wait:3000", "pttdown wait:2000",
+	  "screen=home dual=1 shows=TALKING shows=0:0", 1, false },
+	{ "Dual call on A, then B, then equal panes", "quick 7 ctx 3 5 ok wait:3000 tune:a",
+	  "rx:9991234,91,g wait:500 expect:shows=A_COUNTY_DMR rxend wait:500 tune:b rx:9997777,3100,g wait:500 "
+	  "expect:shows=B_Metro_DMR expect:shows=ID_9997777 expect:hides=ID_9991234 rxend wait:1000",
+	  "screen=home dual=1 hides=A_COUNTY_DMR hides=B_Metro_DMR", 0, false },
 	{ "P25 dual caller uses P25 source", "p25 chkind:3,p25 up down p25names:on callerdb:on quick 7 tune:a", "p25rx:9991234,7",
 	  "screen=home dual=1 shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
 	{ "P25 caller is unknown before link control", "p25 dlmode:p25 p25rx:0,7", "",

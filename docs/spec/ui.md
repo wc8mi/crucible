@@ -854,9 +854,16 @@ retain two-row panes and show selected power in the idle hint footer. Arbitrary 
 opaque. Structured database identities prefer callsign and first name on a compact row; taller layouts may show
 additional names on their own row, with numeric IDs retained.
 
+A call or a transmission on either pane expands that pane, in every mode, and collapses the other to its name and
+one row (`dual_expanded`, [dual-watch.md](../ux/dual-watch.md) 3). The expanded pane follows the call screen's order:
+who or what large (the caller's identity below, "ID 1234", a YSF or M17 callsign, "FM signal", TALKING), then the
+target or why the call isn't played, then a dim small row (details, audio levels, or the time on air). The reasons
+are the call screen's own (`dmr_why`, `air_why`), read from the radio view only while one receiver hears the pane;
+otherwise "Not played". Without a call, or in large text, the panes are equal as above.
+
 #### Caller identity (`CONFIG_CALLER_DETAILS`)
 
-The DMR call screen, the P25 call screen and dual watch's heard pane draw the caller with one routine
+The DMR call screen, the P25 call screen and dual watch's expanded pane draw the caller with one routine
 (`draw_caller_identity`). A record from the DMR ID database ("callsign name [city state ...]", up to 48 characters,
 cached by the UI) shows by the room below the status strip, keeping the lines under it:
 
