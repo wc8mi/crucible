@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 calibration as the RF code uses it (md9600.h; docs/spec/hardware-md9600.md 11, 19.8): the PA drive per power
 // level and the squelch thresholds, on top of the row reader (cal_md9600.h). The layout is unverified, so a row group
 // counts only when it looks plausible: PA drive present at every point and rising with the level, squelch thresholds
@@ -12,22 +13,30 @@ static const md9600_cal_row_t pa_row[MD9600_FACTORY_PA_ROWS] = {
 };
 
 // The power levels from a wattmeter on one V1-V3 radio, two frequencies per band, cold and warm (hardware-md9600.md
-// 5.6). Below about 10 W the output follows the absolute drive, the same at every frequency of a band, so the three
-// low levels are fixed drives, each at least 20 counts over the drive where the power loop loses control (the PA
-// jumps to about 10 W there). Above, the output moves with frequency as the factory rows do: 25 W lies between the
-// rows by the watts they gave, the top level a fixed step over the top row
+// 5.6). The lowest level is a fixed drive at least 20 counts over the drive where the power loop loses control (the
+// PA jumps to about 10 W there): nothing is calibrated that low, and the margin matters more. 1 W and 5 W lie at a
+// fixed share of the span from the band's zero point up to the radio's own lowest factory row (about 10 W): measured,
+// that share holds within a few hundredths across both bands and frequencies, while a fixed drive lands differently
+// on a radio whose rows sit elsewhere. 10 W is the lowest row itself. Above, the output moves with frequency as the
+// factory rows do: 25 W lies between the rows by the watts they gave, the top level a fixed step over the top row
 typedef struct {
-	uint16_t low[3];			// 100 mW (UHF) or 250 mW (VHF), 1 W, 5 W
+	uint16_t low;				// the lowest level: 100 mW (UHF) or 250 mW (VHF)
+	uint16_t share_pm[2];			// 1 W and 5 W: per mille of the span from floor to row 0
 	uint16_t row_dw[MD9600_FACTORY_PA_ROWS];	// what the factory rows gave, tenths of a watt
-	uint16_t mid_dw;			// level 3: 25 W
-	uint16_t top_step;			// level 4 over the top row
+	uint16_t mid_dw;			// 25 W
+	uint16_t top_step;			// the top level over the top row
 	uint16_t floor;				// the drive where the output reaches zero
 } pa_band_t;
 
+// The shares are the mean of the two measured frequencies' (5.6), from the drive that gives exactly 1 W or 5 W on
+// each one's low curve
 static const pa_band_t pa_band[2] = {
-	[MD9600_UHF] = { { 456, 509, 680 }, { 92, 131, 242, 394 }, 250, 337, 440 },
-	[MD9600_VHF] = { { 880, 892, 947 }, { 101, 183, 266, 493 }, 250, 45, 870 },
+	[MD9600_UHF] = { 456, { 185, 654 }, { 92, 131, 242, 394 }, 250, 337, 440 },
+	[MD9600_VHF] = { 880, { 168, 590 }, { 101, 183, 266, 493 }, 250, 45, 870 },
 };
+
+// The levels' places in md9600_cal_apc's table
+enum { LV_LOW, LV_1W, LV_5W, LV_10W, LV_25W, LV_TOP };
 
 // The calibration points of a band: UHF 9 from 400 MHz in 10 MHz steps, VHF 5 from 136 MHz in 9.5 MHz steps
 static uint32_t point_hz(uint8_t band, uint8_t i)
@@ -117,19 +126,25 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 			return false;
 		}
 	}
-	for (uint8_t l = 0; l < 3u; l++) {
-		lv[l] = b->low[l];
+	lv[LV_LOW] = b->low;
+	lv[LV_10W] = row[0];
+	// A row 0 under the zero point gives no span: the levels then fail the rising check below. So does one so close
+	// over it that 1 W lands on the lowest level (UHF under about 530, VHF about 930; the measured radio's were
+	// 800-816 and 992-1008). A fixed 5 W drive wouldn't rescue either: it would sit over row 0
+	uint32_t lo_span = row[0] > b->floor ? (uint32_t)(row[0] - b->floor) : 0u;
+	for (uint8_t l = 0; l < 2u; l++) {
+		lv[LV_1W + l] = (uint16_t)(b->floor + (lo_span * b->share_pm[l] + 500u) / 1000u);
 	}
 	uint8_t r = 0;	// 25 W between the two rows around it (row 0 below it on every radio measured)
 	while (r + 2u < MD9600_FACTORY_PA_ROWS && b->row_dw[r + 1u] < b->mid_dw) {
 		r++;
 	}
 	int32_t span = (int32_t)b->row_dw[r + 1u] - (int32_t)b->row_dw[r];
-	lv[3] = (uint16_t)(row[r] + ((int32_t)row[r + 1u] - row[r]) * ((int32_t)b->mid_dw - b->row_dw[r]) / span);
+	lv[LV_25W] = (uint16_t)(row[r] + ((int32_t)row[r + 1u] - row[r]) * ((int32_t)b->mid_dw - b->row_dw[r]) / span);
 	// The top level follows the radio's own top row (the rows differ between radios), up to the most drive we give the
 	// PA: the output is flat well before it (2250 gave 47.1 W), so a row past it gets the most and still transmits
 	uint32_t top = (uint32_t)row[MD9600_FACTORY_PA_ROWS - 1u] + b->top_step;
-	lv[4] = (uint16_t)(top > MD9600_APC_MAX ? MD9600_APC_MAX : top);
+	lv[LV_TOP] = (uint16_t)(top > MD9600_APC_MAX ? MD9600_APC_MAX : top);
 	// A radio whose rows don't fit the measured shape (a level not over the one below) transmits on no level rather
 	// than on a wrong one
 	for (uint8_t l = 1; l < MD9600_POWER_LEVELS; l++) {

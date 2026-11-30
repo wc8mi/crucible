@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Analog FM transmit checked off air by the SDR bench (opt-in: --allow-rf --allow-service-stop; the radio and the
 bench's receive board only, the bench never transmits here).
 
@@ -44,7 +45,8 @@ Pass criteria:
   on each --wattmeter-mhz frequency (default 445 and 146 MHz, the middle of where hams transmit on 70 cm and 2 m)
   that the radio tunes and tx_mhz allows, 4 s apart, in one batch; the person notes each reading and types them all
   afterwards. Each level named in watts must read within 1 dB of its name (2 dB under 1 W), and each level must
-  read at least 1 dB over the one below.
+  read at least 1 dB over the one below. The result lists each level's PA drive (the view's tx_drive) beside its
+  reading.
 The VFO's bandwidth and TX tone are put back afterwards (restore_radio does the rest: channel, power, temporary
 changes).
 """
@@ -462,18 +464,23 @@ def _power_levels_wattmeter(radio, pytestconfig):
             continue
         n = int(radio.core().get("power_count") or "0")
         assert n >= 2, f"power_count {n}"
-        names = (radio.core().get("power_names") or "").split("/")
-        plan += [(mhz, lv, names[lv] if lv < len(names) else "?") for lv in range(n)]
+        core = radio.core()
+        names = (core.get("power_names") or "").split("/")
+        # Each level's PA drive here (the view's tx_drive, where the board has one): with the readings, the data to
+        # place the levels again (power-calibration.md)
+        drives = (core.get("tx_drive") or "").split("/")
+        plan += [(mhz, lv, names[lv] if lv < len(names) else "?", drives[lv] if lv < len(drives) else "")
+                 for lv in range(n)]
     if not plan:
         skip("opt_in", f"none of the wattmeter frequencies {hil_config.wattmeter_mhz(pytestconfig)} MHz is both "
                        "tuned by the radio and in tx_mhz (--wattmeter-mhz)")
     print("\n>>> A wattmeter (averaging) between the radio and a dummy load rated for its top power. In one batch, "
           "4 s apart, each key-up 2 s:", flush=True)
-    for i, (mhz, lv, name) in enumerate(plan):
+    for i, (mhz, lv, name, _) in enumerate(plan):
         print(f">>>   {i + 1:2}. {mhz:g} MHz, level {lv} ({name})", flush=True)
     # Nothing keys until the person says the meter is on this radio; the readings are asked for after the batch
     input(f"\n>>> Press Enter when the wattmeter is on {radio.version().get('board', 'the radio')} and ready: ")
-    for i, (mhz, lv, name) in enumerate(plan):
+    for i, (mhz, lv, name, _) in enumerate(plan):
         hz = round(mhz * 1e6)
         if radio.core().get("rx_hz") != str(hz):
             radio.link.vfo_set(hz)
@@ -490,7 +497,7 @@ def _power_levels_wattmeter(radio, pytestconfig):
         radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
     print("\n>>> Done keying. The readings, in order:", flush=True)
     rows, bad, prev = [], [], {}
-    for i, (mhz, lv, name) in enumerate(plan):
+    for i, (mhz, lv, name, drive) in enumerate(plan):
         w = _ask_watts(f"{i + 1:2}. {mhz:g} MHz, level {lv} ({name})")
         want = power_name_watts(name)
         d = 10 * math.log10(w / want) if want and w > 0 else None
@@ -499,11 +506,11 @@ def _power_levels_wattmeter(radio, pytestconfig):
         p = prev.get(mhz)
         if p is not None and not (w > 0 and p > 0 and 10 * math.log10(w / p) >= 1.0):
             ok = False
-        rows.append((mhz, lv, name, w, None if d is None else round(d, 1)))
+        rows.append((mhz, lv, name, w, None if d is None else round(d, 1), drive))
         if not ok:
             bad.append(rows[-1])
         prev[mhz] = w
-    print("power levels (MHz, level, name, W, dB from the name):", rows)
+    print("power levels (MHz, level, name, W, dB from the name, drive):", rows)
     assert not bad, f"out of tolerance (within 1 dB of the name, 2 dB under 1 W; 1 dB over the level below): {bad}"
 
 
