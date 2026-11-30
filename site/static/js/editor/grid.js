@@ -2,8 +2,13 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // The codeplug editor's table: one row per record, cells shown as text and edited in place (double-click, Enter or
-// typing on a focused cell), sorting by a column, a filter, row selection for bulk edits, and keyboard movement
+// typing on a focused cell), sorting by a column, filters, row selection for bulk edits, and keyboard movement
 // between cells. Only the cell being edited holds an input, so a table of 1024 channels stays light.
+//
+// Filters: the text (in every column, or in the one `column` names), and named conditions the page sets
+// (setWhere: the channels' Mode and Zone). A row is shown when it passes all of them. The selection never holds a
+// row the filters hide (render drops it), so selection(), select-all and every action see the shown rows only.
+//
 // With onDrop, each row has a handle that drags the row, or the selection it is part of, to a new place (pointer
 // events, so a mouse, a pen and a finger on the handle all work); Alt+Up and Alt+Down call onStep. Neither works while
 // a sort or the filter shows rows in another order than the table's.
@@ -52,10 +57,12 @@ const DRAG_START_PX = 4;
 // undefined, format(value), options(row) -> [[value, label]], width, readOnly}
 export class Grid {
 	// onDrop(items, target, after): move the rows in items next to the row target. onStep(d): move the targets d places
-	// onView(): the sort or the filter changed
+	// onView(): the sort changed (the filter bar refreshes the page itself)
 	constructor({ columns, rows, onChange, onSelect, onOpen, onDrop, onStep, onView, t, empty = "" }) {
 		Object.assign(this, { columns, rows, onChange, onSelect, onOpen, onDrop, onStep, onView, t, empty });
 		this.filter = "";
+		this.column = "";	// the key of the one column the text filter looks in; "" every column
+		this.where = new Map();	// name -> make(): a row test, made once per pass over the rows
 		this.sort = null;	// {key, dir}
 		this.selected = new Set();
 		this.focus = { row: 0, col: 0 };
@@ -80,12 +87,29 @@ export class Grid {
 		this.render();
 	}
 
-	shown() {
+	// Whether any filter is on (the page shows the count and the Clear button then)
+	filtering() {
+		return !!this.filter || !!this.where?.size;
+	}
+
+	// The rows the filters let through, in the table's own order
+	filtered() {
 		let list = this.rows;
 		if (this.filter) {
 			const f = this.filter.toLowerCase();
-			list = list.filter((r) => this.columns.some((c) => this.text(c, r).toLowerCase().includes(f)));
+			const cols = this.column ? this.columns.filter((c) => c.key === this.column) : this.columns;
+			list = list.filter((r) => cols.some((c) => this.text(c, r).toLowerCase().includes(f)));
 		}
+		for (const make of this.where?.values() ?? []) {
+			const test = make();
+			list = list.filter(test);
+		}
+		return list;
+	}
+
+	// The rows as shown: filtered, then sorted
+	shown() {
+		let list = this.filtered();
 		if (this.sort) {
 			const c = this.columns.find((x) => x.key === this.sort.key);
 			const val = (r) => {
@@ -102,11 +126,6 @@ export class Grid {
 
 	// always a string: a column's format may hand back the value itself (a record number), and the filter and sort
 	// compare text
-	// True when the rows shown are not the table's order (a sort or the filter): drag and Alt+arrows are off then
-	reordered() {
-		return !!(this.sort || this.filter);
-	}
-
 	text(c, r) {
 		const v = c.get(r);
 		if (c.format) return String(c.format(v, r) ?? "");
@@ -120,6 +139,10 @@ export class Grid {
 
 	render() {
 		this.view = this.shown();
+		const shown = new Set(this.view);
+		// a hidden row leaves the selection, so an action never reaches a row the user can't see; dropped counts them
+		// until the filter bar reads it (takeDropped) and tells the user
+		for (const r of [...this.selected]) if (!shown.has(r)) { this.selected.delete(r); this.dropped = (this.dropped || 0) + 1; }
 		const all = h("input", {
 			type: "checkbox", "aria-label": this.t("editor.grid.select_all"),
 			onchange: (e) => {
@@ -170,10 +193,44 @@ export class Grid {
 		this.onView?.();
 	}
 
-	setFilter(text) {
+	setFilter(text, column = this.column) {
 		this.filter = text;
+		this.column = this.columns.some((c) => c.key === column) ? column : "";
 		this.render();
-		this.onView?.();
+	}
+
+	// A named condition: make() returns a row test, or null takes the condition away
+	setWhere(name, make) {
+		if (make) this.where.set(name, make);
+		else this.where.delete(name);
+		this.render();
+	}
+
+	clearFilters() {
+		this.filter = "";
+		this.column = "";
+		this.where.clear();
+		this.render();
+	}
+
+	// True when the rows shown are not the stored rows in their stored order: a sort or a filter is on, so moving a
+	// row next to the one shown beside it would not move it next to that row in the table
+	reordered() {
+		return !!this.sort || this.filtering();
+	}
+
+	// Takes the sort and every filter away. The editor's filter bar holds its own state: from app.js call
+	// S.grid.clearView(), which also resets the bar
+	clearView() {
+		this.sort = null;
+		this.clearFilters();
+	}
+
+	// The number of selected rows a filter has hidden (and unchecked) since the last call
+	takeDropped() {
+		const n = this.dropped || 0;
+		this.dropped = 0;
+		return n;
 	}
 
 	selection() {
