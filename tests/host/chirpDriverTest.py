@@ -7,6 +7,7 @@ the edited bytes changed and the P25 channel (a live tag) stayed as it was. Synt
 needed. Run by `make -C tests/host`."""
 import os
 import select
+import shlex
 import struct
 import subprocess
 import sys
@@ -15,7 +16,9 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tools", "chirp"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
 import crucible_chirp as cc  # noqa: E402
+import cps_client  # noqa: E402
 
 SIM = os.path.join(HERE, "cpsSim")
 JOURNAL = (0x019000, 0x01B000)	# cpsSim's sector journal (journal_addr, 2 sectors: settings-store.md 4)
@@ -236,6 +239,18 @@ def main():
         check(bytes(back) == edited, "the read back is the uploaded image")
         check(cc.Codeplug(back).zones()[0][1:] == ("Edited zone", [1, 4, 10, 13, 16, 19, 22, 25, 28, 41]),
               "the zone: renamed, 7 out, 41 in, the order kept")
+
+        # read back with the other client, cps_client.py: the same image
+        link = cps_client.open_cps(exec_cmd="%s --image %s --dump %s --board-name DM-1701"
+                                   % tuple(shlex.quote(x) for x in (SIM, dump, dump)))
+        try:
+            link.opening(False)
+            other = b"".join(link.read(1, a, min(cc.CPS_READ_MAX, hi - a))
+                             for lo, hi in cc.REGIONS for a in range(lo, hi, cc.CPS_READ_MAX))
+            link.control(5)
+        finally:
+            link.close()
+        check(other == edited, "cps_client.py reads back the uploaded image")
 
         # an upload with nothing changed writes nothing
         check(session(dump, "DM-1701", lambda p: cc.upload(p, cc.RADIOS, edited, "DM-1701")) == 0,
