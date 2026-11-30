@@ -31,6 +31,9 @@ export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash'
 const SUM_MAX = 800, READ_PACK = 16, ERASE_TIMEOUT = 6000;
 // Small reads (readMode): bytes per PEEK on macOS, the most one PEEK may ask for, and how long a small reply may take
 export const PEEK_SMALL = 384, PEEK_MAX = BLOCK, SMALL_WAIT = 2000;
+// Blocks per SUMS request there: 5 bytes each, so 64 make 320 bytes, at most 652 tty slots with the header if every
+// byte were 0xFF (the 800 of SUM_MAX make 4,000 bytes, which the tty drops)
+export const SUM_SMALL = 64;
 const be16 = (n) => new Uint8Array([(n >> 8) & 0xFF, n & 0xFF]);
 const u16be = (b, o) => (b[o] << 8) | b[o + 1];
 const u32be = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
@@ -254,8 +257,9 @@ export class F4Stub extends Stub {
 	// [{crc, blank}] per 4 KB block from addr (internal flash, or the SPI flash from 0), computed by the radio
 	async blockSums(addr, count, mem = MEM_INTERNAL) {
 		const out = [];
+		const max = this.read.how === "peek" ? SUM_SMALL : SUM_MAX;	// small replies on a Mac (readMode)
 		while (count > 0) {
-			const k = Math.min(count, SUM_MAX);
+			const k = Math.min(count, max);
 			// internal flash reads at memory speed; the SPI flash at about 0.5 MB/s
 			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * (mem === MEM_INTERNAL ? 10 : 20) });
 			if (r.length !== 5 * k) throw new StubError(`SUMS reply is ${r.length} bytes, wanted ${5 * k}`);

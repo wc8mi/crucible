@@ -294,13 +294,13 @@ So on macOS `f4stub.js` reads the internal flash in small replies (`readMode`, `
 
 | Step | What |
 |---|---|
-| CRC-32 | SUMS for the range first. A blank block is not read |
+| CRC-32 | SUMS for the range first, 64 blocks a request (320 bytes; 800 elsewhere). A blank block is not read |
 | Reads | PEEK, 384 bytes each, one request in flight: at most 780 tty slots with the header, under what the tty holds with no reader |
 | A short reply | the body waits 2 s for a byte (not 12 s), then the PEEK is asked for again |
 | Check | each 4 KB block must match its SUMS CRC-32, or it is read again; after `retries` it fails |
 
 Every internal flash read of an update goes this way: the shared sector copy (`plan`), the codec descriptor
-(`guardCodec`) and a backup. Writes and their checks use SUMS only. The SPI flash still comes in READ records: no stub
+(`guardCodec`) and a backup. Writes and their checks use SUMS only, in the same 64-block requests. The SPI flash still comes in READ records: no stub
 before version 7 has a small read for it. The flash log names the mode first:
 `flash reads: 384-byte PEEKs, one at a time (macOS)` or `flash reads: 4 KB READ records (default)`.
 

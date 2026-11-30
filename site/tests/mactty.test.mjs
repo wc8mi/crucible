@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 import { crc32, equal } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
-import { F4Stub, f4Image, readMode, APP_BASE, BLOCK, PEEK_SMALL, OP } from "../static/js/flasher/f4stub.js";
+import { F4Stub, f4Image, readMode, APP_BASE, BLOCK, PEEK_SMALL, SUM_SMALL, OP } from "../static/js/flasher/f4stub.js";
 import { FRAME, StubError } from "../static/js/flasher/stub.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -189,6 +189,26 @@ test("macOS: small PEEKs, one in flight, read the same flash byte for byte; blan
 	assert.equal(s.s.lost, 0, "nothing dropped");
 	assert.ok(!ops.includes(OP.READ));
 	assert.equal(ops.filter((o) => o === OP.PEEK).length, 4 * Math.ceil(BLOCK / PEEK_SMALL), "4 written blocks, 11 PEEKs each");
+});
+
+test("macOS: a 1 MB read through the Mac tty reads every byte; its CRCs come in SUMS replies of 64 blocks", async () => {
+	const { radio, ops } = await radioWith();
+	const s = await enterMac(radio, readMode("", "MacIntel"));
+	// firmware in every 16th block, the rest erased: 256 CRCs (1,280 bytes in one SUMS before) and few PEEKs. Each
+	// firmware block's CRC-32 holds a 0xFF byte, so a SUMS reply too big for the tty loses bytes
+	const n = 0x100000;
+	radio.flash.fill(0xFF, 0, n);
+	for (let b = 0, seed = 10; b < n / BLOCK; b += 16) {
+		let blk;
+		do blk = firmware(seed++, BLOCK); while (![0, 8, 16, 24].some((sh) => ((crc32(blk) >>> sh) & 0xFF) === 0xFF));
+		radio.flash.set(blk, b * BLOCK);
+	}
+	ops.length = 0;
+	const got = await shortIdle(() => s.readFlash(FLASH_BASE, n));
+	assert.ok(equal(got, radio.flash.subarray(0, n)));
+	assert.equal(s.s.lost, 0, "nothing dropped");
+	assert.equal(ops.filter((o) => o === OP.SUMS).length, n / BLOCK / SUM_SMALL);
+	assert.equal(ops.filter((o) => o === OP.PEEK).length, (n / BLOCK / 16) * Math.ceil(BLOCK / PEEK_SMALL));
 });
 
 test("macOS: a PEEK the tty damages anyway is asked for again, and a block that differs from the radio's CRC is read again", async () => {
