@@ -2688,6 +2688,7 @@ bool ui_svc_position(ui_position_t *out)
 #if CONFIG_SATELLITE_TLE
 static uint8_t sim_satellite_selected;
 static bool sim_satellite_predicting;
+static bool sim_satellite_repredicting;	// predicting again, the last list still shown
 static bool sim_satellite_no_passes;
 static bool sim_satellite_stop_fails;
 static bool sim_satellite_path_pending;
@@ -2855,8 +2856,9 @@ void ui_svc_satellite_scan_state(uint8_t *status, uint8_t *completed, uint8_t *t
 		if (passes != NULL) *passes = 0u;
 		return;
 	}
-	if (status != NULL) *status = sim_satellite_predicting ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
-	if (completed != NULL) *completed = sim_satellite_predicting ? 2u : ui_svc_satellite_count();
+	bool running = sim_satellite_predicting || sim_satellite_repredicting;
+	if (status != NULL) *status = running ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
+	if (completed != NULL) *completed = running ? 2u : ui_svc_satellite_count();
 	if (total != NULL) *total = ui_svc_satellite_count();
 	if (passes != NULL) *passes = sim_satellite_predicting || sim_satellite_no_passes ? 0u : ui_svc_satellite_count();
 }
@@ -3164,6 +3166,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
+	sim_satellite_repredicting = false;
 	sim_satellite_no_passes = false;
 	sim_satellite_stop_fails = false;
 	sim_satellite_path_pending = false;
@@ -4669,8 +4672,13 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_satellite_predicting = true;
 		return true;
 	}
+	if (strcmp(t, "satrepredict") == 0) {
+		sim_satellite_repredicting = true;
+		return true;
+	}
 	if (strcmp(t, "satdone") == 0) {
 		sim_satellite_predicting = false;
+		sim_satellite_repredicting = false;
 		advance(200);
 		return true;
 	}

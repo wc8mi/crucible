@@ -26,7 +26,8 @@ the TLEs are 14 days old.
 ## Track a satellite
 
 1. Push **OK**, then **6**, and select **Satellite**.
-2. Select a pass. The list shows the time to the start of each pass.
+2. Select a pass. The list shows the time to the start of each pass. The radio calculates the passes again each
+   time you open the list. During the calculation, the radio shows the last list below **Predicting passes**.
 3. Push **OK** to track the pass.
 4. Push **OK** again to stop.
 
