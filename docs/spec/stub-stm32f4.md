@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # STM32F4 flash stub
 
@@ -260,6 +261,11 @@ The HR_C7000 stub made the same choice.
 `f4stub.F4Radio` subclasses it. The web flasher splits the same way: `f4stub.js` extends `stub.js`, and the flasher
 updates and backs up a radio running RadioFoundry with stub entry through it ([website.md](../dev/website.md)). It sends the
 records `config_record()` makes, carried in the site's `data/flash-boards.json`, and builds none itself.
+
+Both hosts read a reply's body for as long as its bytes keep coming: they give up after 1.5 s with no byte, or 30 s in
+all (`FRAME` in stub.js, `FRAME_IDLE` and `FRAME_MAX` in stubtool.py). Some hosts carry the stub's replies at 2-3 KB/s;
+a fixed deadline of 0.5 s plus 0.2 ms a byte made every 4 KB read come up short there. A body slower than a tenth of the
+usual rate is noted once in the log (`slow link:`).
 
 ## 6. Safety rules
 

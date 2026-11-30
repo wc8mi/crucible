@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The C7 stub over WebSerial: flash access for the HR_C7000 radios (DM-32UV, DM-1801 Pro, DB25-D) through the RAM
 // monitor stub/stubtool.py loads, ported from that tool (its protocol, its retries, its checks). One image, the universal
 // stub, serves every radio: it copies itself to its run address wherever it was loaded, and the page sends it the
@@ -79,6 +80,12 @@ const BURST_GAP = 15, GROUP_QUIET = 300, GARBLED_MIN = 2, GARBLED_APART = [25, 3
 export const ROM_REPEAT = 30, ROM_REPEAT_AFTER = 150;
 // How long a wait for a quiet line lasts at most, in ms (Stub.drain)
 export const limits = { drain: 8000 };
+// A frame's body (readBody): given up after frameIdle ms with no byte, or frameMax ms in all. It was a fixed deadline of
+// 500 ms + 0.2 ms a byte (1.3 s for a 4 KB sector); some hosts carry the stub's reply at 2-3 KB/s instead of its usual
+// 280 KB/s (stub-stm32f4.md), and every read came up short though the bytes were still coming (2026-11-30)
+export const FRAME = { idle: 1500, max: 30000 };
+// A body slower than this (bytes per second) over at least SLOW_MS is noted once in the log: a tenth of the usual rate
+const SLOW_RATE = 28000, SLOW_MS = 250;
 // memory: SSI base, the GPIO chip select (the data flash's is PTA18), size. A radio's data memory is either the SPI NOR
 // flash (q128) or an SPI NAND on the same bus and chip select (nand): the universal stub reads the NAND's 2 KB pages
 // without their spare bytes, two to a 4 KB sector, when a read or checksum request carries NAND_FLAG and the stub was
@@ -188,12 +195,37 @@ export class Stub {
 		// configure() gets: every erase and program checks them before it is sent
 		this.protect = [];
 		this.noise = null;	// {bytes, ms} once a wait for a quiet line gave up (drain)
+		this.slowNoted = false;	// the slow link note is in the log (readBody)
 	}
 
 	async readExact(n, timeout) {
 		const until = Date.now() + timeout;
 		while (this.s.buf.length < n && Date.now() < until) await sleep(1);
 		return this.s.take(Math.min(n, this.s.buf.length));
+	}
+
+	// A frame's body: n bytes, waiting while they still come (FRAME). Returns what arrived; short when the line went
+	// quiet for FRAME.idle ms or the body took FRAME.max ms
+	async readBody(n) {
+		const start = Date.now();
+		let had = this.s.buf.length, last = start;
+		while (this.s.buf.length < n) {
+			const now = Date.now();
+			if (this.s.buf.length !== had) {
+				had = this.s.buf.length;
+				last = now;
+			} else if (now - last >= FRAME.idle || now - start >= FRAME.max) {
+				break;
+			}
+			await sleep(1);
+		}
+		const body = this.s.take(Math.min(n, this.s.buf.length));
+		const ms = Date.now() - start;
+		if (!this.slowNoted && ms >= SLOW_MS && body.length * 1000 / ms < SLOW_RATE) {
+			this.slowNoted = true;
+			this.log(`slow link: ${body.length} bytes in ${ms} ms (${(body.length / ms).toFixed(1)} KB/s; the stub sends about 280 KB/s). The update goes on, more slowly`);
+		}
+		return body;
 	}
 
 	// ---- boot ROM
@@ -459,7 +491,7 @@ export class Stub {
 			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) why = "no or malformed reply header";
 			else {
 				const n = (hdr[2] << 8) | hdr[3];
-				const body = await this.readExact(n, 500 + n * 0.2);
+				const body = await this.readBody(n);
 				if (body.length !== n) why = `reply short (${body.length} of ${n} bytes)`;
 				else if (sum8(body) !== hdr[4]) why = "reply checksum";
 				else if (hdr[1] === OK) return body;
@@ -623,7 +655,7 @@ export class Stub {
 		const hdr = await this.readExact(6, timeout);
 		if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) throw new FrameError("no or malformed frame header");
 		const n = (hdr[2] << 8) | hdr[3];
-		const body = await this.readExact(n, 500 + n * 0.2);
+		const body = await this.readBody(n);
 		if (body.length !== n) throw new FrameError(`frame short (${body.length} of ${n} bytes)`);
 		if (sum8(body) !== hdr[4]) throw new FrameError("frame checksum");
 		return [hdr[1], body];
