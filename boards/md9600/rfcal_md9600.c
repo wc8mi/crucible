@@ -38,6 +38,10 @@ static const pa_band_t pa_band[2] = {
 // The levels' places in md9600_cal_apc's table
 enum { LV_LOW, LV_1W, LV_5W, LV_10W, LV_25W, LV_TOP };
 
+// The least drive between 1 W or 5 W and the level below it when a radio's low end is crowded (a row 0 close over the
+// zero point): the levels then degrade to small steps instead of refusing transmit
+#define LOW_STEP_MIN	4u
+
 // The calibration points of a band: UHF 9 from 400 MHz in 10 MHz steps, VHF 5 from 136 MHz in 9.5 MHz steps
 static uint32_t point_hz(uint8_t band, uint8_t i)
 {
@@ -128,12 +132,13 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	}
 	lv[LV_LOW] = b->low;
 	lv[LV_10W] = row[0];
-	// A row 0 under the zero point gives no span: the levels then fail the rising check below. So does one so close
-	// over it that 1 W lands on the lowest level (UHF under about 530, VHF about 930; the measured radio's were
-	// 800-816 and 992-1008). A fixed 5 W drive wouldn't rescue either: it would sit over row 0
+	// A row 0 close over the zero point crowds the low end (1 W would land on the lowest level: UHF row 0 under about
+	// 530, VHF under about 930; the measured radio's were 800-816 and 992-1008). 1 W, then 5 W, then sit at least
+	// LOW_STEP_MIN over the level below, which the rising check below accepts while 5 W stays under row 0
 	uint32_t lo_span = row[0] > b->floor ? (uint32_t)(row[0] - b->floor) : 0u;
 	for (uint8_t l = 0; l < 2u; l++) {
-		lv[LV_1W + l] = (uint16_t)(b->floor + (lo_span * b->share_pm[l] + 500u) / 1000u);
+		uint32_t d = b->floor + (lo_span * b->share_pm[l] + 500u) / 1000u, min = lv[LV_LOW + l] + LOW_STEP_MIN;
+		lv[LV_1W + l] = (uint16_t)(d < min ? min : d);
 	}
 	uint8_t r = 0;	// 25 W between the two rows around it (row 0 below it on every radio measured)
 	while (r + 2u < MD9600_FACTORY_PA_ROWS && b->row_dw[r + 1u] < b->mid_dw) {
@@ -145,8 +150,8 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	// PA: the output is flat well before it (2250 gave 47.1 W), so a row past it gets the most and still transmits
 	uint32_t top = (uint32_t)row[MD9600_FACTORY_PA_ROWS - 1u] + b->top_step;
 	lv[LV_TOP] = (uint16_t)(top > MD9600_APC_MAX ? MD9600_APC_MAX : top);
-	// A radio whose rows don't fit the measured shape (a level not over the one below) transmits on no level rather
-	// than on a wrong one
+	// A radio whose rows don't fit the measured shape transmits on no level rather than on a wrong one: 10 W, 25 W and
+	// the top not rising, or no room under row 0 for 1 W and 5 W's small steps
 	for (uint8_t l = 1; l < MD9600_POWER_LEVELS; l++) {
 		if (lv[l] <= lv[l - 1u]) {
 			return false;

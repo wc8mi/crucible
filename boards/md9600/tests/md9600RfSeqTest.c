@@ -1228,6 +1228,37 @@ static void test_power_curves(void)
 	}
 }
 
+// A VHF row 0 close over the zero point (crowded low end; the measured radio's was 992-1008): 1 W and 5 W step up to
+// at least the level below plus the minimum step, and every level still transmits. Row 0 so low that 5 W has no room
+// under it refuses transmit
+static void test_power_crowded(void)
+{
+	const uint16_t pa_v[4] = { 0x29, 0x1A9, 0x199, 0x19 };
+	const uint8_t row_v[4] = { 57, 67, 71, 110 };	// row 0 912: 1 W's share alone (877) lands under the lowest (880)
+	uint16_t d, lv[MD9600_POWER_LEVELS];
+	memset(sec, 0xFF, sizeof(sec));
+	for (uint8_t r = 0; r < MD9600_FACTORY_PA_ROWS; r++) {
+		cal_fill(pa_v[r], row_v[r], 5);
+	}
+	md9600_cal_load();
+	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
+		CHECK(md9600_cal_apc(146000000u, l, &lv[l]));
+		CHECK(l == 0 || lv[l] > lv[l - 1u]);
+	}
+	CHECK(lv[0] == 880 && lv[1] == 880 + 4);		// 1 W clamped to the lowest + the minimum step
+	CHECK(lv[2] == 870 + (42 * 590 + 500) / 1000);	// 5 W's own share still fits over it
+	CHECK(lv[3] == 912);
+	// Row 0 lower still: 5 W clamped too
+	cal_fill(pa_v[0], 56, 5);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(146000000u, 1, &lv[1]) && md9600_cal_apc(146000000u, 2, &lv[2]));
+	CHECK(lv[1] == 884 && lv[2] == 888 && md9600_cal_apc(146000000u, 3, &d) && d == 896);
+	// Row 0 at the lowest level's drive: no room for 1 W and 5 W under it
+	cal_fill(pa_v[0], 55, 5);
+	md9600_cal_load();
+	CHECK(!md9600_cal_apc(146000000u, 0, &d) && !md9600_cal_apc(146000000u, 5, &d));
+}
+
 // --- The diagnostics page's revision lines (rev_md9600.c): every state fits the 128x64 panel's 25 characters ---
 
 static void test_rev_text(void)
@@ -1384,6 +1415,7 @@ int main(void)
 #endif
 	test_cal();
 	test_power_curves();
+	test_power_crowded();
 	test_hwopt();
 	test_rev_text();
 	printf("md9600RfSeqTest (TX %s): %s (%d failures)\n", CONFIG_MD9600_TX ? "built" : "not built",

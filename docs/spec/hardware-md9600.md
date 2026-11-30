@@ -378,9 +378,12 @@ frequency point, labeled 5 W, 10 W, 25 W and 40 W. The labels are wrong: the row
 | 4 | rows 2-3 (UHF) or 1-2 (VHF) at 25 W | 25 W | as UHF | 25 W |
 | 5 | top row + 337 (at most 3500) | 45 W | top row + 45 (at most 3500) | 50 W |
 
-A row 0 at or under the zero point, or so close over it that 1 W lands on the lowest level's drive (UHF row 0 under
-about 530, VHF under about 930), gives levels that don't rise: the radio transmits on no level. The measured rows were
-800-816 (UHF) and 992-1008 (VHF). A fixed 1 W and 5 W fallback would not help there: 5 W's drive would sit over row 0.
+A row 0 close over the zero point crowds the low end: 1 W's share would land on the lowest level's drive (UHF row 0
+under about 530, VHF under about 930; the measured rows were 800-816 and 992-1008, so VHF has about 60 counts of
+room). 1 W, then 5 W, then sit at least 4 counts over the level below, so the levels degrade to small steps and the
+radio still transmits; such a radio's 1 W and 5 W read high, and the wattmeter check shows it. Transmit is refused only
+when the factory rows don't fit: 10 W, 25 W and the top not rising, or no room under row 0 for 1 W and 5 W (VHF row 0
+at 888 or under). A fixed 1 W and 5 W fallback would not help a crowded radio: 5 W's drive would sit over row 0.
 
 The radio stores a channel's power as the portable ten-step byte (0x19 in
 [open-firmware-cps.md](open-firmware-cps.md)). With six levels instead of five, a channel saved at 5 W on an earlier
