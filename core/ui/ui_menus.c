@@ -7676,6 +7676,8 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
 	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message tone"), NULL, UI_SET_MESSAGE_TONE),
+	// Only on a board with the hook (set_hidden)
+	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
@@ -8179,6 +8181,8 @@ static bool set_hidden(const set_item_t *s)
 		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
 		return !(feats() & UI_FEAT_BCAST);
+	if (s->type != ST_ACTION && s->id == UI_SET_CLICK_SUPPRESS)
+		return board.audio == NULL || board.audio->click_suppress == NULL;	// a board whose amplifier doesn't click
 #if CONFIG_RX_EXT
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands

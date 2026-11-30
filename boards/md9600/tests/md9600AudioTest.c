@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 speaker routing (boards/md9600/speaker_md9600.h, docs/spec/hardware-md9600.md 6.1): every combination of
-// the FM squelch, PCM, DMR mode, band and the amplifier held warm
+// the FM squelch, PCM, DMR mode, band and the amplifier held warm; and AF_SW's duty with click suppression on and off
 #include <stdio.h>
 #include "speaker_md9600.h"
 
@@ -38,6 +39,18 @@ int main(void)
 	CHECK(!s.af_mute && !s.fm_pass && !s.codec_out);		// held warm: amplifier on, nothing through
 	s = md9600_speaker_lines(true, false, true, false, true);
 	CHECK(!s.af_mute && !s.fm_pass);					// warm in DMR: still no FM noise
+
+	// AF_SW's duty (click suppression, hardware-md9600.md 6.1): 0 whenever the amplifier plays, whatever the setting;
+	// muted, the partial duty with suppression on and fully off without it
+	for (int i = 0; i < 64; i++) {
+		bool fm = i & 1, pcm = i & 2, dmr = i & 4, vhf = i & 8, warm = i & 16, sup = i & 32;
+		md9600_speaker_t m = md9600_speaker_lines(fm, pcm, dmr, vhf, warm);
+		uint8_t d = md9600_af_mute_duty(m.af_mute, sup);
+		CHECK(m.af_mute ? d == (sup ? MD9600_AF_PARTIAL_PCT : 100u) : d == 0);
+	}
+	CHECK(MD9600_AF_PARTIAL_PCT > 0 && MD9600_AF_PARTIAL_PCT < 100);	// part way: never playing, never fully off
+	CHECK(md9600_af_mute_duty(false, true) == 0 && md9600_af_mute_duty(false, false) == 0);
+	CHECK(md9600_af_mute_duty(true, true) == 30u && md9600_af_mute_duty(true, false) == 100u);
 
 	printf("md9600AudioTest: %s (%d failures)\n", failures ? "FAILED" : "passed", failures);
 	return failures ? 1 : 0;

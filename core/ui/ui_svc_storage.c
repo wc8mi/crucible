@@ -323,6 +323,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
 	case UI_SET_HOLD_UPDOWN:
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
+	case UI_SET_CLICK_SUPPRESS:
+		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -873,6 +875,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
 					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CLICK_SUPPRESS:
+		st = settings_begin();
+		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :
+						      (st->trim_flags | SETTINGS_NO_CLICK_SUPPRESS));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_MIC_GAIN:

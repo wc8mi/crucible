@@ -287,6 +287,7 @@ static uint8_t tx_level_m17;	// M17 TX level, past the table too: a choice + 1, 
 static int32_t sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch, past the table too: the store's default
 static int32_t p25_default[2] = { SETTINGS_P25_NAC, SETTINGS_P25_TG };	// the P25 radio default, past the table too
 static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the table too
+static int32_t click_suppress = 1;	// Click suppress, past the table too
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -326,6 +327,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return p25_default[id - UI_SET_P25_NAC];
 	if (id == UI_SET_HOLD_UPDOWN)
 		return hold_updown;
+	if (id == UI_SET_CLICK_SUPPRESS)
+		return click_suppress;
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return rx_audio_preferences[id - UI_SET_RX_AGC_DMR];
@@ -425,6 +428,10 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value > (int32_t)UI_HOLD_UPDOWN_NOTHING)
 			return false;
 		hold_updown = value;
+		return true;
+	}
+	if (id == UI_SET_CLICK_SUPPRESS) {
+		click_suppress = value != 0;
 		return true;
 	}
 	if (id >= UI_SET_RAM_COUNT)

@@ -414,13 +414,26 @@ always narrow and keeps them.
 ### 6.1 Paths
 
 FM: IF chip discriminator -> U_V_AF_SW (band) -> FM_SW (stages on) -> FM_MUTE (high = to the volume control) -> analog
-volume knob -> amplifier. DMR and beeps: HR_C6000 line out -> volume control. The amplifier mute is AF_SW (PB6) driven
-as PWM from TIM4: 0 % = unmuted, 100 % = muted; a partial duty (30 %) can be used for click suppression. The volume knob is analog only (no ADC input): no software volume.
+volume knob -> amplifier. DMR and beeps: HR_C6000 line out -> volume control. The volume knob is analog only (no ADC
+input): no software volume.
 
-RadioFoundry drives AF_SW as a plain GPIO (high = muted), with no PWM. Another firmware documents a "click
-suppression" option for this radio only, for the loud click some radios make when the amplifier turns on (unmute);
-it says a quiet click stays and only a hardware change removes it. That is the partial-duty mute above. A click when
-the display goes dark is a different edge: see 7.3.
+The amplifier mute is AF_SW (PB6, high = muted). Crucible drives it as TIM4 CH1 PWM (AF2; TIM4 is otherwise unused),
+at the backlight's carrier: 72 MHz / 10 / 256, about 28 kHz (`afmute_md9600.c`). The duty is percent of the period
+high:
+
+| State | Duty |
+|---|---|
+| Playing (FM squelch open, PCM, held warm) | 0 % |
+| Muted, Click suppress on (`radio-features.md` 4.5) | 30 % (`MD9600_AF_PARTIAL_PCT`) |
+| Muted, Click suppress off | 100 % |
+| Before the DMR chip's init, standby, power-off | 100 %, the pin a GPIO driven high |
+
+Transmit has no case of its own: a mute while transmitting is the same mute. The order is kept: mute before the
+routing changes, unmute after (`speaker_apply`). The partial duty is another
+firmware's documented figure for this radio, for the loud click some radios make when the amplifier turns on; that
+firmware says a quiet click stays and only a hardware change removes it. The amplifier also mutes `speaker_hang_s`
+(30 s) after the last sound: with the default backlight time that edge falls near the display going off, so a click
+heard there may be this mute (7.3). RadioFoundry drives AF_SW as a plain GPIO.
 
 ### 6.2 Microphone
 
@@ -458,7 +471,8 @@ timer (CH2, CH3), and nothing else changes at that moment: no LCD sleep command,
 is the LED current stepping in one edge and reaching the amplifier through its supply or ground. The board therefore
 sets `hal_display_t.backlight_ramp_ms` to 300 ms (`radio-features.md` 5.3): a dimmable backlight walks counts 49 down
 to 41 and then 0; a switched one runs its PWM linearly from 256 to 0 counts on the way (`set_backlight_step`) and is
-switched at the end. Whether this removes the click is unconfirmed on the radio.
+switched at the end. Whether this removes the click is unconfirmed on the radio. The click remained in a first
+listening test, so the amplifier mute is now held part way (click suppression, 6.1); the fade stays.
 
 ---
 

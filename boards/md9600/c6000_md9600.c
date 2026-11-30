@@ -34,6 +34,7 @@
 #include "hrc/dmr_glue.h"
 #include "hrc/i2s_pcm.h"
 #include "speaker_md9600.h"
+#include "afmute_md9600.h"
 #if MD9600_TX_SUBTONE
 #include "subtone_chip_md9600.h"
 #endif
@@ -134,6 +135,7 @@ static void dmr_pair(uint32_t hz, uint8_t *mod2, uint8_t *mod1)
 // Two callers: the core's FM squelch (md9600_speaker_fm, radio task) and PCM (speaker_pcm, the audio task or the radio
 // task). The mutex keeps their register and pin writes from interleaving
 static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted;
+static bool click_suppress = true;	// Settings > Sound > Click suppress (the UI sets it at start-up)
 static SemaphoreHandle_t speaker_lock;
 
 // The codec DAC to the line out (4:0xE2 bit 1); in DMR also the codec under MCU control (4:0xE0 = 0xC9) with the I2S
@@ -160,7 +162,7 @@ static void speaker_apply(void)
 	}
 	md9600_speaker_t s = md9600_speaker_lines(fm_wanted, pcm_wanted, diag.dmr, band_vhf, warm_wanted);
 	if (s.af_mute) {
-		PIN_WRITE(PIN_AF_MUTE, true);	// mute first, then switch
+		md9600_af_set(md9600_af_mute_duty(true, click_suppress));	// mute first, then switch
 	}
 	if (s.codec_out && diag.up) {
 		codec_out();
@@ -168,7 +170,7 @@ static void speaker_apply(void)
 	PIN_WRITE(PIN_AF_BAND, s.af_vhf);
 	PIN_WRITE(PIN_FM_MUTE, s.fm_pass);
 	if (!s.af_mute) {
-		PIN_WRITE(PIN_AF_MUTE, false);	// switch first, then unmute
+		md9600_af_set(0);	// switch first, then unmute
 	}
 	diag.speaker = (uint8_t)((s.af_mute ? 0u : 1u) | (s.fm_pass ? 2u : 0u) | (s.codec_out ? 4u : 0u) |
 				 (warm_wanted ? 8u : 0u));
@@ -512,6 +514,7 @@ void md9600_c6000_init(void)
 	count(hrc6000_tones_off(&modem));	// with the init's 0x80 the chip never syncs on DMR (hardware-md9600.md 4.2)
 	diag.up = hrc_read(&modem, 4, 0x10, &diag.r10);
 	stm32_hrc_dmr_init(&modem, &dmr_board);
+	md9600_af_init();	// AF_SW from the GPIO to TIM4, still fully muted
 	speaker_apply();
 }
 
@@ -652,6 +655,14 @@ static void speaker_warm(bool on)
 	speaker_apply();
 }
 
+// Click suppression (hal_audio_t.click_suppress): the next mute, and a mute in force now, at the partial duty or fully
+// off
+static void set_click_suppress(bool on)
+{
+	click_suppress = on;
+	speaker_apply();
+}
+
 // The amplifier takes about 60 ms from unmute to sound (by a microphone at the speaker: with the default 20 ms lead-in
 // a lone 25 or 40 ms beep was lost and longer ones lost their start; with 80 ms every beep plays whole). A mobile on
 // a supply: the amplifier stays up for 30 s after the last key, PTT, reception or beep, so those play at once
@@ -660,7 +671,8 @@ const hal_audio_t md9600_audio = { .start = audio_start, .stop = audio_stop, .sp
 #if CONFIG_P25_PARROT
 				   .spk_pending = stm32_i2s_pcm_spk_pending,
 #endif
-				   .stream_stats = stm32_i2s_pcm_stream_stats };
+				   .stream_stats = stm32_i2s_pcm_stream_stats, .click_suppress = set_click_suppress,
+				   .mute_duty = md9600_af_duty_now };
 #endif
 
 #if CONFIG_DMR && (CONFIG_AUDIO_PROBE || MD9600_FM_RX_TAP)

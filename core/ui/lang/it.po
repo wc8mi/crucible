@@ -4309,6 +4309,11 @@ msgid "Message tone"
 msgstr "Tono messaggio"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLICK_SUPPRESS"
+msgid "Click suppress"
+msgstr "Anti-clic"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Vibrazione"

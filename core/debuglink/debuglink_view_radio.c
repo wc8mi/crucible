@@ -103,6 +103,9 @@ void debuglink_view_audio(dl_text_t *t)
 				(unsigned)s.fifo_chunks, (unsigned)s.fifo_gaps, (unsigned)s.fifo_full, s.fifo_fm ? 1u : 0u);
 		}
 	}
+	if (a != NULL && a->mute_duty != NULL) {	// the amplifier mute's drive (radio-features.md 4.5)
+		dl_text(t, "audio.mute_duty=%u\n", a->mute_duty());
+	}
 	const hal_spk_aux_t *aux = spk_aux_of(a);
 	if (aux != NULL) {	// the speaker's second output (radio-features.md 4.4)
 		dl_text(t, "audio.spk_aux=1\naudio.spk_aux_on=%u\naudio.spk_aux_sounds=%u\n", aux->core->pending() ? 1u : 0u,

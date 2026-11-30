@@ -48,6 +48,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Emergency tone | On, Off | On | The warble when the radio hears someone's emergency. Dimmed in a build without DMR emergency | Works |
 | Voice prompts | On, Off | Off | Spoken prompts. There is no recorded speech yet | Dimmed |
 | Message tone | On, Off | On | A three-note tone when a text message arrives | Works |
+| Click suppress | On, Off | On | Holds the speaker amplifier part way off while it is quiet instead of switching it off, so it does not click each time sound starts. A quiet click can remain. Only on radios that offer it ([feature matrix](../feature-matrix.md)) | Works |
 | Vibrate | On, Off | On | The radio vibrates for a text message, a call alert, a private call to you and an emergency it hears. Only on radios with a vibration motor ([Radio reference](23-radios.md)) | Works |
 
 ### Display (key 2)

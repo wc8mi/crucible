@@ -11875,13 +11875,17 @@ static void test_m17(void)
 	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && sm.view.safe_start);
 	run(200);
 
-	// A board whose air interface can't carry M17: the channel is not taken as M17
+	// The editor's feature list says M17 here, so a connected radio is offered M17 channels
+	CHECK(strstr(build_modes_now(), "M17,") != NULL);
+
+	// A board whose air interface can't carry M17: the channel is not taken as M17, and no M17 in the feature list
 	air_nofit = true;
 	req(RREQ_ZONE_POS, 0);
 	run(200);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(sm.view.ch.mode != RADIO_MODE_M17 && !radio_m17_running());
+	CHECK(strstr(build_modes_now(), "M17,") == NULL && build_features_now()[0] != '\0');
 	air_nofit = false;
 	fake_air1.close();
 	aud.feed = false;
