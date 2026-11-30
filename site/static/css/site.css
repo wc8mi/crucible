@@ -638,7 +638,8 @@ table.grid tr.drop-before td { box-shadow: inset 0 2px 0 var(--focus); }
 table.grid tr.drop-after td { box-shadow: inset 0 -2px 0 var(--focus); }
 .grid-ghost { position: fixed; z-index: 50; pointer-events: none; padding: var(--space-1) var(--space-2); font-size: var(--text-sm); font-weight: 600;
 	background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 6px 18px rgb(0 0 0 / 28%); }
-.ed-reorder-off { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
+.ed-reorder-slot:empty { display: none; }
+.ed-reorder-off { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--muted); }
 .ed-csv-problems { max-height: 50vh; overflow: auto; }
 .rid { display: grid; gap: var(--space-4); max-width: 60rem; }
 .rid-current { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -780,7 +781,7 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .members input[type="search"] { width: 100%; margin-bottom: var(--space-1); }
 .members-list { width: 100%; font: inherit; font-size: var(--text-sm); }
 .members-actions { display: grid; gap: var(--space-2); align-self: center; }
-.order-list { list-style: none; margin: 0; padding: 0; height: 21rem; overflow: auto; font-size: var(--text-sm); border: 1px solid var(--border);
+.order-list { list-style: none; margin: 0; padding: 0; height: min(21rem, 45vh); overflow: auto; font-size: var(--text-sm); border: 1px solid var(--border);
 	border-radius: var(--radius-sm); background: var(--surface); }
 .order-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .order-list li { display: flex; align-items: center; gap: var(--space-1); padding: 0.15rem var(--space-2) 0.15rem 0; cursor: default; user-select: none; }

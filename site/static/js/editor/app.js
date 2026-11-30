@@ -311,7 +311,12 @@ function renderView(p) {
 			g.setFilter(e.target.value);
 		} });
 	const actions = h("div", { class: "ed-actions" });
-	const update = () => actions.replaceChildren(...tableActions(tab, g));
+	// under the bar, so the filter box keeps its place when it shows
+	const note = h("div", { class: "ed-reorder-slot", "aria-live": "polite" });
+	const update = () => {
+		actions.replaceChildren(...tableActions(tab, g));
+		note.replaceChildren(...reorderNote(g));
+	};
 	// the sort and the filter off, the filter box emptied with them (u33 replaces this with its filter bar's)
 	const clearView = () => {
 		S.filter[tab] = "";
@@ -321,7 +326,7 @@ function renderView(p) {
 	};
 	S.grid = { table: tab, g, update, clearView };
 	update();
-	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filter), g.el);
+	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filter), note, g.el);
 }
 
 function tableActions(tab, g) {
@@ -340,11 +345,13 @@ function tableActions(tab, g) {
 	].filter(Boolean);
 	if (numbered) out.push(button(t("editor.renumber"), () => renumber(tab), { quiet: true }));
 	out.push(...extensions.tableActions(tab, api()));
-	// the rows shown in another order than the table's: drag and Move to are off, and one click shows the table's order
-	if (g.reordered()) {
-		out.push(h("p", { class: "ed-reorder-off" }, t("editor.drag.off_note"), button(t("editor.drag.clear"), () => S.grid.clearView(), { quiet: true })));
-	}
 	return out;
+}
+
+// The rows shown in another order than the table's: drag and Move to are off, and one click shows the table's order
+function reorderNote(g) {
+	if (!g.reordered()) return [];
+	return [h("p", { class: "ed-reorder-off" }, t("editor.drag.off_note"), button(t("editor.drag.clear"), () => S.grid.clearView(), { quiet: true }))];
 }
 
 // --- Table actions ---

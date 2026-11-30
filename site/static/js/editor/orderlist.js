@@ -136,7 +136,8 @@ export function orderList({ list, text, onMove, onOpen, label, t }) {
 				el.classList.add("dragging");
 				for (const li of rows()) if (items.includes(li._v)) li.classList.add("drag-src");
 				const ghost = h("div", { class: "grid-ghost", role: "status" }, t("editor.drag.moving", { n: items.length }));
-				document.body.append(ghost);
+				// in the dialog: a modal dialog is drawn above everything in the body
+				(el.closest("dialog") ?? document.body).append(ghost);
 				d = { items, ghost, target: null, after: false, mark: null };
 			}
 			d.ghost.style.left = `${ev.clientX + 14}px`;
