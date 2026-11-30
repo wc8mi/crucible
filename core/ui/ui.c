@@ -15,6 +15,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "ui.h"
+#include "backlight_ramp.h"
 #include "ui_app.h"
 #include "ui_screens.h"
 #include "ui_svc.h"
@@ -54,19 +55,63 @@ static ui_app_status_t status;
 void ui_crit_enter(void) { taskENTER_CRITICAL(); }
 void ui_crit_exit(void) { taskEXIT_CRITICAL(); }
 
+// backlight_now is the level asked for; backlight_level the one on the panel, which trails it while a ramp runs
+// (hal_display_t backlight_ramp_ms)
+static uint8_t backlight_level = 0xFF;
+static bl_ramp_t bl_ramp;
+
+// One step of a ramp that runs: the levels on the way through set_backlight_step when the board has it, the last one
+// through set_backlight
+static void backlight_pump(uint32_t now)
+{
+	if (!bl_ramp.active)
+		return;
+	uint8_t l = bl_ramp_level(&bl_ramp, now);
+	if (!bl_ramp.active)
+		board.display->set_backlight(l);
+	else if (l != backlight_level)
+		(board.display->set_backlight_step != NULL ? board.display->set_backlight_step : board.display->set_backlight)(l);
+	backlight_level = l;
+}
+
 static void set_backlight(uint8_t pct)
 {
+	bool step = false;	// at once, without a ramp
 #if CONFIG_BACKLIGHT_TEST
 	int16_t hold = ui_app_backlight_hold();
-	if (hold >= 0)
-		pct = (uint8_t)hold;	// the backlight tests have it
+	if (hold >= 0) {
+		pct = (uint8_t)hold;	// the backlight tests have it, and see each level as they set it
+		step = true;
+	}
 	if (ui_app_take_backlight_reapply())
 		backlight_now = 0xFF;
 #endif
 	if (pct != backlight_now) {
 		backlight_now = pct;
-		board.display->set_backlight(pct);
+		// the first level after start-up is set at once: there is no level in force to ramp from
+		if (step || board.display->backlight_ramp_ms == 0 || backlight_level > 100u) {
+			bl_ramp.active = false;
+			backlight_level = pct;
+			board.display->set_backlight(pct);
+		} else {
+			uint32_t now = hal_millis();
+			bl_ramp_start(&bl_ramp, backlight_level, pct, now, board.display->backlight_ramp_ms);
+			if (!bl_ramp.active)
+				board.display->set_backlight(pct);	// already there; the board's own state is set_backlight's
+			backlight_level = bl_ramp.level;
+			backlight_pump(now);
+		}
 	}
+}
+
+uint8_t ui_backlight_level(void)
+{
+	return (backlight_level > 100u) ? 100u : backlight_level;
+}
+
+bool ui_backlight_ramping(void)
+{
+	return bl_ramp.active;
 }
 
 static uint8_t backlight_target(uint32_t now)
@@ -134,6 +179,8 @@ static void ui_task(void *arg)
 	for (;;) {
 		uint32_t now = hal_millis();
 		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS, 100);
+		if (bl_ramp.active && wait > BL_RAMP_TICK_MS)
+			wait = BL_RAMP_TICK_MS;	// a backlight ramp steps on time
 		if (now - rested >= BUSY_MAX_MS) {
 			vTaskDelay(1);
 			rested = hal_millis();
@@ -174,6 +221,7 @@ static void ui_task(void *arg)
 		if (ui_app_take_wake())
 			radio_active_ms = now;
 		set_backlight(backlight_target(now));
+		backlight_pump(now);
 
 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&
 		    (!input_pending() || now - last_draw >= FRAME_DEFER_MS)) {
