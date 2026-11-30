@@ -140,7 +140,7 @@ A reply leaves packet by packet (`f4stub_tx.h`, shared with the host simulator):
 
 | Rule | Value | Why |
 |---|---|---|
-| Wait for the host to take a packet | 10 s (`F4STUB_IN_WAIT_MS`); 1 s before version 6 | Chrome on macOS stops taking a reply for more than 1 s after 2-3 KB of a 4 KB record (2026-11-30). pyserial on the same Mac and port reads at full speed, so the pause is the browser's. Every wait feeds the IWDG (at least 22 s) |
+| Wait for the host to take a packet | 10 s (`F4STUB_IN_WAIT_MS`); 1 s before version 6 | Added for Chrome on macOS, which seemed to stop taking a reply after 2-3 KB of a 4 KB record (2026-11-30). It was bytes the Mac's tty dropped, not a pause (section 5, Reads in Chrome on macOS); the wait stays for a host that does pause. Every wait feeds the IWDG (at least 22 s) |
 | A packet not taken in time | the rest of that reply and every later reply are dropped at once, until the host sends again | a gone host costs one wait, not one per packet of every record still to come in a READ |
 
 None of this is a board fact. OTG_FS on PA11 / PA12 is the STM32F405's only full speed port, and RadioFoundry has set its
@@ -280,6 +280,38 @@ to the last byte that came:
 | `stalled after N of M bytes (no byte for T ms)` | a body given up |
 | `the link paused T ms after N of M bytes, then went on` | a body that completed after a pause of at least 0.5 s; once a session |
 | `slow link: …` | a body without such a pause, slower than a tenth of the usual rate; once a session |
+
+#### Reads in Chrome on macOS
+
+Chrome on macOS loses bytes of a READ record; it does not pause. Chrome opens the port with `PARMRK` set and `IGNBRK`
+clear, so the Mac's tty keeps each data `0xFF` twice in its 1,024 slots. Once the doubling pushes the queue past 1,020,
+`IOSerialBSDClient`'s unsigned free-slot count wraps, and the tty drops what the page has not read yet. A READ record is
+up to 4 KB of raw flash with its `0xFF` padding, and it comes in about 4 ms: the page always reads it late. Native
+termios (pyserial, `stubtool.py`), Linux and Windows lose nothing. The mechanism is from lightplayer's defect write-ups
+([CREDITS.md](../../CREDITS.md)). A larger `bufferSize` does not help.
+
+So on macOS `f4stub.js` reads the internal flash in small replies (`readMode`, `readSmall`):
+
+| Step | What |
+|---|---|
+| CRC-32 | SUMS for the range first. A blank block is not read |
+| Reads | PEEK, 384 bytes each, one request in flight: at most 780 tty slots with the header, under what the tty holds with no reader |
+| A short reply | the body waits 2 s for a byte (not 12 s), then the PEEK is asked for again |
+| Check | each 4 KB block must match its SUMS CRC-32, or it is read again; after `retries` it fails |
+
+Every internal flash read of an update goes this way: the shared sector copy (`plan`), the codec descriptor
+(`guardCodec`) and a backup. Writes and their checks use SUMS only. The SPI flash still comes in READ records: no stub
+before version 7 has a small read for it. The flash log names the mode first:
+`flash reads: 384-byte PEEKs, one at a time (macOS)` or `flash reads: 4 KB READ records (default)`.
+
+| Query | Reads |
+|---|---|
+| none | 384-byte PEEKs on macOS, READ records elsewhere |
+| `?serialread=read` | READ records on every platform |
+| `?serialread=peek` or `?serialread=peek:<1-4096>` | PEEKs of that many bytes (384 by default) on every platform |
+
+The site test `mactty.test.mjs` models the Mac's tty: READ records of firmware lose bytes through it, and the small
+reads read every byte, including a whole update.
 
 ## 6. Safety rules
 

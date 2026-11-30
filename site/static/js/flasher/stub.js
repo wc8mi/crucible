@@ -83,7 +83,8 @@ export const limits = { drain: 8000 };
 // A frame's body (readBody): given up after FRAME.idle ms with no byte, or FRAME.max ms in all. It was a fixed deadline
 // of 500 ms + 0.2 ms a byte (1.3 s for a 4 KB sector). Chrome on macOS stops taking the stub's reply for more than a
 // second after 2-3 KB of it (2026-11-30); the STM32F4 stub from version 6 waits 10 s for a packet to be taken
-// (f4stub_tx.h), so the page waits longer than that before it gives up and asks again
+// (f4stub_tx.h), so the page waits longer than that before it gives up and asks again. Those stops were bytes the
+// Mac's tty dropped, not a pause (f4stub.js readMode): the STM32F4 stub's reads there now come in small replies
 export const FRAME = { idle: 12000, max: 30000 };
 // A pause of at least PAUSE_MS inside a body that then completed is noted once in the log; a body without one, slower
 // than SLOW_RATE bytes per second (a tenth of the usual) to its last byte over at least SLOW_MS, too
@@ -208,9 +209,9 @@ export class Stub {
 	}
 
 	// A frame's body: n bytes, waiting while they still come (FRAME). Returns what arrived; short when the line went
-	// quiet for FRAME.idle ms or the body took FRAME.max ms. The log says how a body stalled or paused, measured to its
-	// last byte, so a report shows the host's gap and not the wait for it
-	async readBody(n) {
+	// quiet for idle ms (FRAME.idle unless the caller gives less) or the body took FRAME.max ms. The log says how a body
+	// stalled or paused, measured to its last byte, so a report shows the host's gap and not the wait for it
+	async readBody(n, idle = FRAME.idle) {
 		const start = Date.now();
 		let had = this.s.buf.length, last = start, gap = 0, gapAt = 0;
 		while (this.s.buf.length < n) {
@@ -219,7 +220,7 @@ export class Stub {
 				if (now - last > gap) [gap, gapAt] = [now - last, had];
 				had = this.s.buf.length;
 				last = now;
-			} else if (now - last >= FRAME.idle || now - start >= FRAME.max) {
+			} else if (now - last >= idle || now - start >= FRAME.max) {
 				break;
 			}
 			await sleep(1);
@@ -493,7 +494,8 @@ export class Stub {
 
 	// ---- stub frames: 02 op len(2) chk 03 payload -> 02 status len(2) chk 03 payload
 
-	async request(op, payload = new Uint8Array(0), { retries = this.retries, timeout = 1000 } = {}) {
+	// idle: how long the reply's body may go quiet (readBody); a short reply that can only have lost bytes gives less
+	async request(op, payload = new Uint8Array(0), { retries = this.retries, timeout = 1000, idle = FRAME.idle } = {}) {
 		const frame = concat(new Uint8Array([0x02, op, payload.length >> 8, payload.length & 0xFF, sum8(payload), 0x03]), payload);
 		let why = "";
 		for (let attempt = 0; attempt <= retries; attempt++) {
@@ -503,7 +505,7 @@ export class Stub {
 			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) why = "no or malformed reply header";
 			else {
 				const n = (hdr[2] << 8) | hdr[3];
-				const body = await this.readBody(n);
+				const body = await this.readBody(n, idle);
 				if (body.length !== n) why = `reply short (${body.length} of ${n} bytes)`;
 				else if (sum8(body) !== hdr[4]) why = "reply checksum";
 				else if (hdr[1] === OK) return body;

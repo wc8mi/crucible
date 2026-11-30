@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The STM32F4 stub over WebSerial: updating an STM32F4 radio that already runs RadioFoundry without its
 // bootloader, ported from stub/f4stub.py (its protocol, its write order, its checks; docs/spec/stub-stm32f4.md). A
 // running RadioFoundry built with CONFIG_STUB_ENTRY=y takes the stub over its debug link and jumps to it; the stub then reads
@@ -28,12 +29,42 @@ export const HELLO_CONFIGURED = 0x80, HELLO_LEN = 26, REC_LEN = 24;	// HELLO v4 
 export const CONFIG_VERSION = 4;	// the first protocol with CONFIG (3 added the image header and the watchdog feed)
 export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash's security registers 1-3 (stub-stm32f4.md 6.2)
 const SUM_MAX = 800, READ_PACK = 16, ERASE_TIMEOUT = 6000;
+// Small reads (readMode): bytes per PEEK on macOS, the most one PEEK may ask for, and how long a small reply may take
+export const PEEK_SMALL = 384, PEEK_MAX = BLOCK, SMALL_WAIT = 2000;
 const be16 = (n) => new Uint8Array([(n >> 8) & 0xFF, n & 0xFF]);
 const u16be = (b, o) => (b[o] << 8) | b[o + 1];
 const u32be = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const isBlank = (b) => b.every((x) => x === 0xFF);
 const memByte = (mem) => (mem === MEM_INTERNAL ? new Uint8Array(0) : new Uint8Array([mem]));
 const hex8 = (n) => "0x" + n.toString(16).toUpperCase().padStart(8, "0");
+
+// How the stub's flash reads travel: {how: "read" | "peek", n, why, bad}.
+//
+// Chrome on macOS opens the port with PARMRK set and IGNBRK clear, so the Mac's tty keeps every data 0xFF twice in its
+// 1,024 slots, and IOSerialBSDClient's unsigned count of the free slots then wraps: from there the tty drops whatever
+// the page has not read yet (described in lightplayer's defect write-ups, CREDITS.md). A READ record is up to 4 KB of raw
+// flash, padding 0xFF and all, arriving in about 4 ms: the page always reads it late, and loses a run of bytes from
+// it. A PEEK of 384 bytes is at most 780 slots with its header, under what the tty holds with no reader at all, and
+// the page asks for the next one only once it has this one. Linux and Windows keep the 4 KB records.
+//
+// search: the page's query; ?serialread=read or ?serialread=peek[:<bytes>] overrides the platform's choice for a
+// test. platform: navigator's platform name. bad: an override the page did not understand (the default is used)
+export function readMode(search = "", platform = "") {
+	const q = new URLSearchParams(search).get("serialread");
+	const v = q?.trim().toLowerCase() ?? null;
+	if (v === "read") return { how: "read", n: BLOCK, why: `?serialread=${q}`, bad: null };
+	const m = v && /^peek(?::(\d{1,5}))?$/.exec(v);
+	const n = m ? (m[1] ? Number(m[1]) : PEEK_SMALL) : 0;
+	if (n >= 1 && n <= PEEK_MAX) return { how: "peek", n, why: `?serialread=${q}`, bad: null };
+	const bad = q === null ? null : q;
+	return /mac/i.test(platform) ? { how: "peek", n: PEEK_SMALL, why: "macOS", bad } : { how: "read", n: BLOCK, why: "default", bad };
+}
+
+// The browser's read mode: its query and platform. Outside a page (the host tests) the default
+function pageReadMode() {
+	if (!globalThis.location) return readMode();
+	return readMode(location.search, globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || "");
+}
 
 export function f4Image(json) {
 	return Uint8Array.from(atob(json.data), (c) => c.charCodeAt(0));
@@ -87,10 +118,15 @@ export class F4Stub extends Stub {
 	// reopen: async () => a new stream, for a stub that enumerated again (the old port is gone), or null.
 	// board: the radio's entry of data/flash-boards.json f4stub.boards ({name, stub_id, record, v2_wiring, owned, codec}),
 	// what configure() sends; without one the stub stays unconfigured and only the internal flash can be read
-	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null } = {}) {
+	// read: readMode()'s answer, the page's own by default
+	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null, read = pageReadMode() } = {}) {
 		super(stream, { log, retries });
 		this.reopen = reopen;
 		this.board = board;
+		this.read = read;
+		this.spiNoted = false;	// the note that SPI flash reads still come in 4 KB records is in the log
+		if (read.bad !== null) log(`?serialread=${read.bad} is not read or peek[:1-${PEEK_MAX}]: ignored`);
+		log(`flash reads: ${read.how === "peek" ? `${read.n}-byte PEEKs, one at a time` : "4 KB READ records"} (${read.why})`);
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
 		this.erased = false;		// writeImage erased sector 3: a restart now starts the bootloader
 	}
@@ -246,6 +282,13 @@ export class F4Stub extends Stub {
 	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
 		if (addr % BLOCK || n % BLOCK) throw new StubError("reads are whole 4 KB blocks");
+		if (this.read.how === "peek") {
+			if (mem === MEM_INTERNAL) return this.readSmall(addr, n, { progress, signal });
+			if (!this.spiNoted) {
+				this.spiNoted = true;
+				this.log("SPI flash reads still come in 4 KB READ records: the loader has no small read for the SPI flash");
+			}
+		}
 		const out = new Uint8Array(n);
 		let a = addr, fails = 0;
 		while (a < addr + n) {
@@ -272,6 +315,35 @@ export class F4Stub extends Stub {
 				this.log(`${hex8(a)}: ${e.message}, reading again`);
 				await this.drain(200);
 			}
+		}
+		return out;
+	}
+
+	// readFlash in PEEKs of this.read.n bytes, one in flight (readMode). The radio's CRC-32 of each 4 KB block (SUMS) comes
+	// first: a blank block is not read at all, and every other one must match it, or it is read again
+	async readSmall(addr, n, { progress = () => {}, signal } = {}) {
+		const out = new Uint8Array(n).fill(0xFF);
+		const sums = await this.blockSums(addr, n / BLOCK);
+		for (let b = 0; b < sums.length; b++) {
+			const a = addr + b * BLOCK;
+			for (let fails = 0; !sums[b].blank; ) {
+				const blk = new Uint8Array(BLOCK);
+				for (let o = 0; o < BLOCK; ) {
+					if (signal?.aborted) throw new StubError("stopped");
+					const k = Math.min(this.read.n, BLOCK - o);
+					const r = await this.request(OP.PEEK, concat(be32(a + o), be16(k)), { timeout: SMALL_WAIT, idle: SMALL_WAIT });
+					if (r.length !== k) throw new StubError(`PEEK at ${hex8(a + o)} is ${r.length} bytes, wanted ${k}`);
+					blk.set(r, o);
+					o += k;
+				}
+				if (crc32(blk) === sums[b].crc) {
+					out.set(blk, b * BLOCK);
+					break;
+				}
+				if (++fails > this.retries) throw new StubError(`${hex8(a)}: no clean read after ${fails} tries (the block does not match the radio's CRC)`);
+				this.log(`${hex8(a)}: block does not match the radio's CRC, reading again`);
+			}
+			progress((b + 1) * BLOCK, n);
 		}
 		return out;
 	}
