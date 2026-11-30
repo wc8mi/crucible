@@ -422,6 +422,7 @@
  "screen.volume": "Volumen",
  "screen.dmr_id": "Tu ID DMR, configurado en la radio y guardado en el codeplug",
  "screen.dmr_id_entry": "Escribir un ID DMR nuevo",
+ "screen.settings_keys_hold": "Ajustes, Teclas: qué hace mantener Arriba o Abajo en Inicio",
  "screen.settings_p25": "Valores P25 de la radio: el NAC y el grupo para el VFO",
  "screen.settings_p25_nac": "Edición del NAC dígito a dígito",
  "screen.privacy": "Privacidad: el tipo de clave, la clave y la fila Activada/Desactivada",

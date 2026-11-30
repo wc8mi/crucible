@@ -7560,6 +7560,12 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 static const int16_t v_updown[] = { 0, 1, 2 };
 static const tr_id_t n_updown[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(WORD_ZONE, "Zone"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target") };
+#if CONFIG_SCAN
+// Settings > Keys > Hold Up/Down (Crucible): what a hold of Up / Down does on Home, UI_HOLD_UPDOWN_*
+static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAST, UI_HOLD_UPDOWN_NOTHING };
+static const tr_id_t n_hold_updown[] = { TRN(WORD_SCAN, "Scan"), TRN(SET_VALUE_HOLD_FAST_STEP, "Fast step"),
+	TRN(KEYFN_VALUE_NOTHING, "Nothing") };
+#endif
 #if CONFIG_VFO
 // 1 step = 10 Hz
 static const int16_t v_step[] = { 0, 250, 500, 625,
@@ -7964,6 +7970,10 @@ static const set_item_t s_keys[] = {
 	NUMBER(TRN(SET_LABEL_LONG_PRESS_TIME, "Long press time"), NULL, UI_SET_LONG_PRESS_MS, 400, 1200, 100, " ms"),
 	NUMBER(TRN(SET_LABEL_KEY_REPEAT, "Key repeat"), NULL, UI_SET_REPEAT_MS, 60, 300, 20, " ms"),
 	LIST(TRN(SET_LABEL_UP_DOWN_ON_HOME, "Up/Down on Home"), NULL, UI_SET_UPDOWN_HOME, v_updown, n_updown),
+#if CONFIG_SCAN
+	LIST(TRN(SET_LABEL_HOLD_UP_DOWN, "Hold Up/Down"), "long press arrows scan repeat", UI_SET_HOLD_UPDOWN,
+	     v_hold_updown, n_hold_updown),
+#endif
 #if CONFIG_KEY_ASSIGN
 #define KEY_ROWS(r) \
 	LIST(TR_NONE, "button programmable", UI_SET_KEY_FIRST + 2 * (r), v_keyfn_press, n_keyfn_press), \

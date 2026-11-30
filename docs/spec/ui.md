@@ -470,7 +470,20 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25), USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
+VFO frequency, #25). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+`settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
+
+| Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
+|---|---|---|---|
+| Scan (default) | one step, on the release | SCAN: starts the scan ("Scanning this zone", in the VFO "Scanning the band"), or stops it while one runs | nothing |
+| Fast step | one step, on the release | one step | one step each (the key repeat time) |
+| Nothing | one step, on the release | nothing | nothing |
+
+The hold rule applies on Home only (the bottom of the stack, no frequency being typed) and to the arrows only: the knob
+steps as before, a typed frequency is cancelled and stepped as before, and the menus repeat as before. A tap while
+scanning still skips ahead and Back still stops the scan. With dual watch on, Home's arrows step the selected channel
+on a hold as Fast step does: a scan would end the watch. A home key (`board.home_keys`) with a function set sends that
+function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
 
 A channel switch read as a position (`hal_input_t.position`, `drivers/input/chswitch`) isn't a step: the input task
@@ -593,7 +606,8 @@ Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input en
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
-With dual watch on, Home's arrows pick A or B (a home key left at Default still does).
+With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
+an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 
 Both places edit the same slots, so there is one copy:
 

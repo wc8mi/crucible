@@ -860,6 +860,13 @@
     "DMR"
    ]
   },
+  "settings_keys_hold": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "SCAN"
+   ]
+  },
   "settings_p25": {
    "group": "settings",
    "needs": [

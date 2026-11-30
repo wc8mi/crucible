@@ -261,6 +261,8 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 #if CONFIG_P25
 	// Settings > Talk & listen > P25 (ADR 009 4): the radio default's page, and the NAC edited by its cursor digit
+	// Settings > Keys with Hold Up/Down focused (Crucible): Scan by default
+	{ "settings_keys_hold", "ok 7 8 down down down" },
 	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up ok" },
 	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up ok ok up" },
 #endif

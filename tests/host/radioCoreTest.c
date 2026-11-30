@@ -5508,6 +5508,16 @@ static void test_ui_glue(void)
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, 30000) && ui_svc_setting_get(UI_SET_REF_TRIM) == 10000);
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -30000) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -10000);
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2100) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
+	// Hold Up/Down (Crucible): Scan by default, kept in trim_flags beside the VHF trim's bit; out of range refused
+	CHECK(ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_SCAN);
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_NOTHING) &&
+	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
+	CHECK(!ui_svc_setting_set(UI_SET_HOLD_UPDOWN, 3) && !ui_svc_setting_set(UI_SET_HOLD_UPDOWN, -1));
+	settings_read(&sv);
+	CHECK(settings_hold_updown_of(sv.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING && (sv.trim_flags & SETTINGS_TRIM_VHF) &&
+	      sv.ref_trim_vhf_ppb == -3000);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -2000) && ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
 #if CONFIG_DUAL_WATCH
 	// Dual watch's B, and whether the watch ran and which channel was selected (it comes back at power on)
 	CHECK(ui_svc_setting_set(UI_SET_DUAL_B, 37) && ui_svc_setting_get(UI_SET_DUAL_B) == 37);

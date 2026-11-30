@@ -75,6 +75,18 @@
 #define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
 #define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
+// Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
+// further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home
+#if CONFIG_SCAN
+#define HOLD_ROW	"down "
+#define HOLD_PRESSES	1
+#else
+#define HOLD_ROW	""
+#define HOLD_PRESSES	0
+#endif
+#define HOLD_KEYS	"ok 7 8 down down down"
+#define HOLD_FAST	HOLD_KEYS " ok long:back"
+#define HOLD_NOTHING	HOLD_KEYS " ok ok long:back"
 #define TL_M17_RX	TL_AGC_TX TL_M17
 #define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
@@ -833,6 +845,36 @@ static const flow_t flows[] = {
 	{ "11 scan start (Tools > Scan)", "", "ok 6 1", "scanning=1", 3, false },
 	{ "11 nuisance skip", "ok 6 1", "ctx 1", "pos=4 scanning=1", 2, false },
 	{ "11 scan stop", "ok 6 1", "back", "scanning=0", 1, false },
+#if CONFIG_SCAN
+	// Settings > Keys > Hold Up/Down (Crucible; ui.md 3): Scan by default. A tap steps on its release, a hold starts the
+	// zone scan and its repeats do nothing, a hold while scanning stops it; a tap while scanning still skips ahead
+	{ "11 hold Up/Down: a tap steps", "", "up", "pos=4 scanning=0", 1, false },
+	{ "11 hold Up/Down: a hold scans", "", "long:up rep:up rep:up", "scanning=1 toast=Scanning_this_zone", 1, false },
+	{ "11 hold Up/Down: Down held scans too", "", "long:down", "scanning=1", 1, false },
+	{ "11 hold Up/Down: a hold stops the scan", "long:up", "long:down rep:down", "scanning=0 toast=Scan_stopped", 1,
+	  false },
+	{ "11 hold Up/Down: Back still stops it", "long:up", "back", "scanning=0", 1, false },
+	{ "11 hold Up/Down: Fast step repeats the step", HOLD_FAST, "long:up rep:up rep:up", "pos=6 scanning=0", 1, false },
+	{ "11 hold Up/Down: Fast step taps", HOLD_FAST, "down", "pos=2 scanning=0", 1, false },
+	{ "11 hold Up/Down: Nothing", HOLD_NOTHING, "long:up rep:up", "pos=3 scanning=0", 1, false },
+	{ "11 hold Up/Down: Nothing still taps", HOLD_NOTHING, "up", "pos=4", 1, false },
+	{ "11 hold Up/Down: menus repeat as before", "ok 7 8", "long:down rep:down",
+	  "screen=group focus=Up/Down_on_Home scanning=0", 1, false },
+	{ "11 hold Up/Down: the row", "", HOLD_KEYS, "screen=group focus=Hold_Up/Down shows=Scan", 6, false },
+	{ "11 hold Up/Down: the choice is saved", HOLD_FAST " reboot wait:1000", HOLD_KEYS,
+	  "focus=Hold_Up/Down shows=Fast_step", 6, false },
+	{ "11 hold Up/Down: the zone setting taps, the hold scans", "ok 7 8 down down ok long:back", "long:up",
+	  "scanning=1 zone=0", 1, false },
+#if CONFIG_VFO
+	{ "11 hold Up/Down: a typed frequency steps as before", "vfokey 1 4 6", "long:up", "scanning=0", 1, false },
+	{ "11 hold Up/Down: the VFO scans the band", "vfokey", "long:up", "scanning=1 toast=Scanning_the_band", 1, false },
+#endif
+#if CONFIG_DUAL_WATCH
+	// A steps twice from 3, over B on 4: a scan would end the watch, so the hold keeps stepping
+	{ "11 hold Up/Down: dual watch steps the selected", "quick 7", "long:up rep:up", "dual=1 scanning=0 apos=6", 1,
+	  false },
+#endif
+#endif
 	// Dual watch (docs/ux/dual-watch.md): on in a few presses, PTT on the selected channel, the other one press away
 	{ "11 dual watch: start, B the next channel", "", "quick 7", "dual=1 sel=A pos=3 bpos=4 screen=home", 2, false },
 	{ "11 dual watch: start, then B by number", "", "quick 7 ctx 3 5 ok", "dual=1 sel=A pos=3 bpos=5 screen=home", 6, false },
@@ -2205,15 +2247,15 @@ static const flow_t flows_k[] = {
 	// Side keys (Settings > Keys rows 4-9, core/input/keyassign.h; set42 = side key 1 ... set47 = top key hold)
 	{ "K key rows retain their press and hold labels", "", "ok 7 8",
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },
-	{ "K side key 1: the next choice", "ok 7 8", "down down down ok", "set42=1 shows=Nothing", 4, false },
+	{ "K side key 1: the next choice", "ok 7 8", HOLD_ROW "down down down ok", "set42=1 shows=Nothing", 4 + HOLD_PRESSES, false },
 #if CONFIG_FM_TX_TONES
-	{ "K side key 1: tone burst", "ok 7 8 down down down ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K side key 1: tone burst", "ok 7 8 " HOLD_ROW "down down down ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set42=18 shows=Tone_burst", 1, false },
 #endif
-	{ "K side key 1: monitor", "ok 7 8 down down down ok", "ok", "set42=2", 1, false },
-	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", "down down down down ok", "set43=1", 5, false },
-	{ "K side key 1 hold once it doesn't", "ok 7 8 down down down ok down", "ok", "set43=1", 1, false },
-	{ "K side key 2 hold", "ok 7 8", "down down down down down down ok", "set45=1", 7, false },
+	{ "K side key 1: monitor", "ok 7 8 " HOLD_ROW "down down down ok", "ok", "set42=2", 1, false },
+	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", HOLD_ROW "down down down down ok", "set43=1", 5 + HOLD_PRESSES, false },
+	{ "K side key 1 hold once it doesn't", "ok 7 8 " HOLD_ROW "down down down ok down", "ok", "set43=1", 1, false },
+	{ "K side key 2 hold", "ok 7 8", HOLD_ROW "down down down down down down ok", "set45=1", 7 + HOLD_PRESSES, false },
 	{ "K top key hold: emergency after scan", "ok 7 8 up ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
 	  false },
 	{ "K top key hold: copy to VFO", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
@@ -2384,7 +2426,9 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
-	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
+	// Long press, Key repeat, Up/Down on Home, then Crucible's Hold Up/Down (a build without CONFIG_SCAN wraps to Long)
+	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down",
+	  CONFIG_SCAN ? "focus=Hold_Up/Down hides=Key_1" : "focus=Long hides=Key_1", 3, false },
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
@@ -2396,9 +2440,9 @@ static const flow_t flows_f[] = {
 // CONTEXT and named so in the hints, the encoder, P3 / P4 / the orange key as side keys
 #if CONFIG_KEY_ASSIGN
 static const flow_t flows_mic[] = {
-	{ "Mic A press row follows existing panel roles", "ok 7 8", "down down down down down down down down down",
-	  "focus=Mic_A", 9, false },
-	{ "Mic A hold has its own row", "ok 7 8 down down down down down down down down down", "down",
+	{ "Mic A press row follows existing panel roles", "ok 7 8", HOLD_ROW "down down down down down down down down down",
+	  "focus=Mic_A", 9 + HOLD_PRESSES, false },
+	{ "Mic A hold has its own row", "ok 7 8 " HOLD_ROW "down down down down down down down down down", "down",
 	  "focus=Mic_A_hold", 1, false },
 	{ "Mic D press is exposed", "ok 7 8 up", "up", "focus=Mic_D", 1, false },
 	{ "Mic D hold is exposed last", "ok 7 8", "up", "focus=Mic_D_hold", 1, false },
