@@ -714,6 +714,23 @@ out of the sound. `tests/host/spkAuxTest.c` checks the sequence. There is no bui
 only through the table the board names (`hal_spk_aux_t.core = SPK_AUX_CORE`), so a board without the output links no
 step code.
 
+### 4.5 Click suppression
+
+Some amplifiers click when their mute switches fully off and back on. A board that can hold its amplifier part way
+off instead gives `hal_audio_t.click_suppress(bool)`; it may report its mute's drive as `hal_audio_t.mute_duty()`
+(percent: 0 plays, 100 fully off; debug link `audio.mute_duty`).
+
+| Item | What |
+|---|---|
+| Setting | Settings > Sound > Click suppress, On by default. Shown only on a board with the hook |
+| Stored | `trim_flags` bit 3 (`SETTINGS_NO_CLICK_SUPPRESS`), set = off, so an older record reads On ([settings-store.md](settings-store.md)) |
+| Applied | `ui_svc_apply` calls the hook at start-up and on each change; the board changes the mute in force at once |
+| On | A mute holds the amplifier part way off; playing is unchanged |
+| Off | A mute switches the amplifier fully off |
+
+Standby and power-off always switch the amplifier fully off, whatever the setting. Transmit has no case of its own. Which
+boards have it: [feature-matrix.md](../feature-matrix.md).
+
 ## 5. Power
 
 ### 5.1 Battery

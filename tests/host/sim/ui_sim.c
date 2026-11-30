@@ -67,6 +67,7 @@
 //                       aes_key, not_dmr or data_encrypted
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
+//   clicksup            the board offers click suppression (hal_audio_t.click_suppress), until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
@@ -518,6 +519,11 @@ static bool s_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	snprintf(buf, len, "%s", v[i]);
 	return true;
 }
+
+// A board with click suppression (token clicksup): the Settings > Sound row shows
+static bool sim_click_suppress = true;
+static void s_click_suppress(bool on) { sim_click_suppress = on; }
+static const hal_audio_t sim_click_audio = { .click_suppress = s_click_suppress };
 
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
@@ -3257,6 +3263,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;
+	board.audio = NULL;
+	sim_click_suppress = true;
 	ref_trim = false;
 	knob_radio = false;
 	vol_held = false;
@@ -4518,6 +4526,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "rxonly") == 0) {	// no band may transmit
 		board.bands = rx_only_bands;
 		board.band_count = sizeof rx_only_bands / sizeof rx_only_bands[0];
+		return true;
+	}
+	if (strcmp(t, "clicksup") == 0) {
+		board.audio = &sim_click_audio;
 		return true;
 	}
 	if (strcmp(t, "variant") == 0) {

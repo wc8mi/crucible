@@ -692,6 +692,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (radio_set_ref_trim(value))
 			radio_req_retune();	// a board that applies it when it tunes
 		return;
+	case UI_SET_CLICK_SUPPRESS:	// the board's amplifier mute (hal_audio_t.click_suppress)
+		if (board.audio != NULL && board.audio->click_suppress != NULL)
+			board.audio->click_suppress(value != 0);
+		return;
 	case UI_SET_REF_TRIM_VHF:	// the same below 300 MHz
 		if (radio_set_ref_trim_vhf(value))
 			radio_req_retune();
