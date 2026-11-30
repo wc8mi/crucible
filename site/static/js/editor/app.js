@@ -20,6 +20,8 @@ import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/ou
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
 import { History } from "./undo.js";
+import { zonePick } from "./zonesfield.js";
+import { joinZone, leaveZone } from "../codeplug/zones.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
@@ -455,16 +457,19 @@ function bulkSet(tab, g) {
 function openRecord(tab, r) {
 	if (tab === "channels") {
 		// a channel of a kind keeps its stand-in record (channelmodes.js syncModes), whatever the form's hidden fields hold
-		formDialog(t("editor.channel_title", { name: r.name }), channelForm(S.model, t, { features: features(), power: powerProfile(), targets: madeFor() }), r, t, (work) => change(t("editor.undo.edit"), () => {
+		// the Zones field: the zones ticked join or leave in the same undo step as the channel's other fields
+		const zones = zonePick(S.model.zones, r);
+		formDialog(t("editor.channel_title", { name: r.name }), channelForm(S.model, t, { features: features(), power: powerProfile(), targets: madeFor(), zones }), r, t, (work) => change(t("editor.undo.edit"), () => {
 			Object.assign(r, work);
 			syncModes(S.model);
+			for (const z of S.model.zones) zones.chosen.has(z) ? joinZone(z, r) : leaveZone(z, r);
 		}));
 	} else if (tab === "zones") {
 		membersDialog(t("editor.zone_title", { name: r.name }), r.channels, [...S.model.channels].sort((a, b) => a.number - b.number), LIMITS.zoneChannels, t,
-			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)));
+			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)), { name: r.name });
 	} else if (tab === "rxLists") {
 		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
-			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)));
+			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)), { name: r.name });
 	}
 }
 
