@@ -5536,6 +5536,16 @@ msgid "Beyond forecast"
 msgstr "超出预报"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_HINT_ARM_BACK"
+msgid "{Hold OK arm  Back|Hold OK arm}"
+msgstr "{长按 OK 启动  返回|OK 启动}"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_HINT_TRACK_BACK"
+msgid "{OK track  Back|OK track}"
+msgstr "{OK track  返回|OK track}"
+
+#: core/ui/ui_satellite.c
 msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
 msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
 msgstr "上下选择卫星  OK track  长按 OK 启动  # TLE  返回"

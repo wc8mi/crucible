@@ -193,7 +193,7 @@ static const flow_t flows[] = {
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
 	{ "Satellite pass list selects tracking detail", "", "ok 6 9 ok",
-	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988_MHz shows=435.0036_MHz hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
+	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988 shows=435.0036 hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
 	{ "Pass list shows the oldest TLE age", "", "ok 6 9",
 	  "screen=satellite-passes shows=TLE_age shows=1d", 13, false },
 	{ "Pass list warns once for stale TLEs", "satagestale", "ok 6 9",
@@ -2095,6 +2095,8 @@ static const flow_t flows[] = {
 
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
+	{ "Satellite detail shows frequencies in MHz", "", "ok 6 9 ok",
+	  "screen=satellite shows=144.9988_MHz shows=435.0036_MHz", 13, false },
 	{ "Satellite detail rounds AOS and LOS timers up", "satfuturepass",
 	  "ok 6 9 ok",
 	  "screen=satellite shows=\x87_in shows=0:02 shows=\x88_in shows=0:03", 13, false },
@@ -2107,6 +2109,16 @@ static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
 	  "ok 6 9 ok",
 	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03", 13, false },
+	// The plot beside the text: no "MHz", and a hint short enough for the column
+	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
+	  "screen=satellite shows=RX_144.9988 shows=TX_435.0036 hides=MHz shows=Now shows=1:32 shows=N "
+	  "hides=Up_Down_satellite", 13, false },
+	{ "128x64 satellite detail while the pass is predicted", "satpathpending", "ok 6 9 ok",
+	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N", 13, false },
+	{ "128x64 satellite detail when tracking is off", "", "ok 6 9 ok ok",
+	  "screen=satellite shows=Off shows=Up_Down_satellite hides=N", 14, false },
+	{ "128x64 satellite detail: Back still works under the plot", "", "ok 6 9 ok back",
+	  "screen=satellite-passes", 14, false },
 };
 #endif
 
@@ -3333,6 +3345,19 @@ static int check_name_is_id(void)
 }
 
 #if CONFIG_SATELLITE_TLE
+// The text column's right edge on the satellite screen: the screen's, or beside the plot on a short screen (128x64)
+// the plot's left edge less its gap. from_x: right of the text; rows y0 down to the hint row
+static int satellite_text_right(int from_x, int y0)
+{
+	if (gfx_height() > 64)
+		return gfx_width();
+	for (int x = from_x; x < gfx_width(); x++)
+		for (int y = y0; y < ui_layout.hint_y; y++)
+			if (gfx_get_pixel(x, y) != 0)
+				return x - 3;
+	return -1;
+}
+
 static int check_satellite_countdowns(void)
 {
 	static const char *const geoms[] = { "128x64", "160x120i5", "160x128", "240x320", "240x320i10x5" };
@@ -3349,7 +3374,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("1:32", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != gfx_width() ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
 		    !sim_text_has_color(GLYPH_UP, ui_col.dim) || !sim_text_has_color("Now", ui_col.fg)) {
 			printf("FAIL satellite countdown alignment/colors [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -3384,7 +3409,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("0:03", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != gfx_width() ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
 		    (gfx_bpp() != 1 && sim_text_has_color("0:02", ui_col.rx))) {
 			printf("FAIL satellite future countdowns [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -3397,6 +3422,37 @@ static int check_satellite_countdowns(void)
 				printf("FAIL satellite pending LOS [%s]: %s\n", geoms[i], err);
 				return 1;
 			}
+		}
+	}
+	return 0;
+}
+
+// 128x64: the plot takes the right of the screen down to the bottom edge, over the hint row's right part; the hint
+// keeps the left. With tracking off there is no plot and the hint takes the row
+static int check_satellite_small_plot(void)
+{
+	char err[160] = "";
+	const sim_geom_t *geom = sim_geom_find("128x64");
+	for (int tracking = 1; tracking >= 0; tracking--) {
+		sim_reset(geom, SIM_MAP_M);
+		if (!sim_run(tracking ? "ok 6 9 ok" : "ok 6 9 ok ok", err, sizeof err)) {
+			printf("FAIL satellite 128x64 plot: %s\n", err);
+			return 1;
+		}
+		int ink_right = 0, ink_bottom_right = 0;
+		for (int y = ui_layout.strip_h; y < gfx_height(); y++)
+			for (int x = gfx_width() * 3 / 5; x < gfx_width(); x++)
+				if (gfx_get_pixel(x, y) != 0) {
+					ink_right++;
+					ink_bottom_right += y > ui_layout.hint_y;
+				}
+		int back_x, back_y, back_w, back_h;
+		bool back = sim_text_bounds("Back", &back_x, &back_y, &back_w, &back_h);
+		if (tracking ? ink_right == 0 || ink_bottom_right == 0 || !back || back_x + back_w > gfx_width() * 3 / 5 :
+		    back && back_x + back_w != gfx_width() - 1) {
+			printf("FAIL satellite 128x64 plot (tracking %d): ink %d, below the hint line %d, Back %d at %d\n",
+			       tracking, ink_right, ink_bottom_right, back, back ? back_x + back_w : -1);
+			return 1;
 		}
 	}
 	return 0;
@@ -3552,6 +3608,8 @@ int main(void)
 	if (check_satellite_countdowns() != 0)
 		return 1;
 	if (check_satellite_path_endpoint_colors() != 0)
+		return 1;
+	if (check_satellite_small_plot() != 0)
 		return 1;
 #endif
 	static const struct { sim_map_t map; const char *name, *geom; } runs[] = {
