@@ -5906,6 +5906,11 @@ msgid "Ask to add your ID"
 msgstr "请添加你的 ID"
 
 #: core/ui/ui_screens.c
+msgctxt "P25_VALUE_NAC_ANY"
+msgid "any"
+msgstr "任意"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
 msgid "Phone line"
 msgstr "电话"

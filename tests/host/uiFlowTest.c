@@ -425,6 +425,11 @@ static const flow_t flows[] = {
 	  "screen=home dual=1 hides=A_COUNTY_DMR hides=B_Metro_DMR", 0, false },
 	{ "P25 dual caller uses P25 source", "p25 chkind:3,p25 up down p25names:on callerdb:on quick 7 tune:a", "p25rx:9991234,7",
 	  "screen=home dual=1 shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
+	// Digital monitor sets the receive NAC to F7E, which takes every NAC: Home says "NAC any", not the raw hex (u21)
+	{ "P25 digital monitor: NAC any", "p25 dlmode:p25", "mondown monup",
+	  "screen=home shows=NAC_any hides=F7E", 1, false },
+	{ "P25 digital monitor off: the channel's NAC", "p25 dlmode:p25", "mondown monup mondown monup",
+	  "screen=home shows=NAC_293 hides=NAC_any", 2, false },
 	{ "P25 caller is unknown before link control", "p25 dlmode:p25 p25rx:0,7", "",
 	  "screen=home shows=TG_7 hides=ID_0", 0, false },
 	{ "P25 caller contact name", "p25 dlmode:p25 p25names:on p25rx:9991234,1", "",

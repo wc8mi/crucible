@@ -330,6 +330,7 @@
  "screen.home_gps_fix": "主屏幕，GPS 已定位：带信号波的卫星天线",
  "screen.home_large_text": "主页，大字体",
  "screen.home_monitor": "FM 主页，按住监听：静噪打开，接收中",
+ "screen.home_p25_nac_any": "P25 主页，数字监听开启：NAC 任意，接收所有 NAC",
  "screen.home_plain": "主页，状态栏未填满",
  "screen.in_color": "{screen}，{color}高亮",
  "screen.in_theme": "{screen}，{theme}主题",

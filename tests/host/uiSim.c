@@ -64,6 +64,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_vfo_dmr", "ok 4 up ok quick 4 back" },
 	{ "home_large_text", "ok 7 2 down down down down down ok long:back" },
 	{ "home_monitor", "down mondown" },
+#if CONFIG_P25
+	{ "home_p25_nac_any", "p25 dlmode:p25 mondown monup wait:3000" },	// digital monitor: receive takes every NAC
+#endif
 	{ "home_plain", "strip:off" },	// Settings > Display > Filled status bar off
 	{ "home_locked", "long:quick 5" },
 	{ "home_usb_ip", "usbnet:on" },

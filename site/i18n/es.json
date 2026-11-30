@@ -330,6 +330,7 @@
  "screen.home_gps_fix": "Inicio, GPS con posición: la antena parabólica con ondas",
  "screen.home_large_text": "Inicio, texto grande",
  "screen.home_monitor": "Inicio en FM, Monitor pulsado: squelch abierto, RX",
+ "screen.home_p25_nac_any": "Inicio en P25 con el monitor digital activo: NAC cualquiera, se oye todo NAC",
  "screen.home_plain": "Inicio, barra de estado sin completar",
  "screen.in_color": "{screen}, resaltado {color}",
  "screen.in_theme": "{screen}, tema {theme}",

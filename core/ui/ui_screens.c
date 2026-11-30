@@ -1406,14 +1406,14 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 	}
 	bool pw_temp = v->power != channel_power(v);
 	if (v->ch.mode == RADIO_MODE_P25) {
-		// No sub-audio tone, always 12.5 kHz, no FM squelch: the power, then the NAC heard (F7E: any)
+		// No sub-audio tone, always 12.5 kHz, no FM squelch: the power, then the NAC heard ("NAC any": every NAC)
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "NAC ");
-		sb_hex(&b, v->p25.rx_nac, 3);
+		ui_sb_nac(&b, v->p25.rx_nac);
 		if (x + gfx_text_width(f, buf) <= w)
 			x = gfx_text(f, x, y, buf, ui_col.fg) + f->w;
 		draw_dmon_chip(f, x, y, v->dmr.hear_all_latch);
@@ -1682,6 +1682,16 @@ static bool sending_data(const radio_view_t *v)
 }
 
 // Outside the DMR block: the event banners call it in every build
+#if CONFIG_P25
+void ui_sb_nac(sbuf_t *b, uint16_t nac)
+{
+	if (nac == P25_NAC_ANY)
+		sb_str(b, TR(P25_VALUE_NAC_ANY, "any"));
+	else
+		sb_hex(b, nac, 3);
+}
+#endif
+
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src)
 {
 #if CONFIG_DMR_TRUNK_GW
@@ -3240,7 +3250,7 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 	{
 #if CONFIG_P25
 		sb_str(&b, "  NAC ");	// on the ID line, a row more for the caller
-		sb_hex(&b, v->p25.nac, 3);
+		ui_sb_nac(&b, v->p25.nac);
 		if (c->enc)
 			sb_str(&b, " ENC");
 		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, L->hint_y - 2 * L->small->h, buf, ui_col.fg);
@@ -4924,7 +4934,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 					sb_chr(&b, ']');
 			}
 		} else {
-			sb_hex(&b, v->p25.tx_nac, 3);
+			ui_sb_nac(&b, v->p25.tx_nac);
 		}
 		return ui_p25_on_settings(v);
 #endif

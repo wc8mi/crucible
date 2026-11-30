@@ -1603,6 +1603,11 @@ static void changed(void)
 	view.vfo_step_hz = sim_step == 833 ? 8333u : sim_step > 0 ? (uint32_t)sim_step * 10u :
 			   view.ch.bw == RADIO_BW_25K ? 25000u : 12500u;
 	view.vfo_step_auto = sim_step == 0;
+#if CONFIG_P25
+	// As radio_p25.c's monitored(): digital monitor takes every NAC on receive; what PTT sends stays the channel's
+	if (view.ch.mode == RADIO_MODE_P25)
+		view.p25.rx_nac = view.dmr.hear_all_latch ? P25_NAC_ANY : view.p25.tx_nac;
+#endif
 	serial++;
 }
 
