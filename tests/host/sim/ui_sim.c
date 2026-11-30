@@ -2804,7 +2804,8 @@ bool ui_svc_satellite_view(radio_satellite_view_t *pass)
 	pass->los_in_s = satellite_view.tracking.tracking ? (sim_satellite_future_pass ? 121u :
 			sim_satellite_los_pending ? 0u : 5500u) : 0u;
 	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
-	pass->elevation_tenths = satellite_view.tracking.tracking ? 330 : 0;
+	// Below the horizon before a future pass, as the tracker reports it (signed, service.c)
+	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 : 330;
 	return true;
 }
 

@@ -91,7 +91,8 @@ static void satellite_edit(void)
 }
 
 // On a screen too short for the plot under the text (128x64), the plot takes the right of the screen from the title
-// down to the bottom edge, and the text rows and the key hint keep to the left of it (docs/ux/screens/128x64)
+// down to the bottom edge, and the text rows keep to the left of it, over the current elevation in a large font. No
+// key hint: there is no room for one (docs/ux/screens/128x64)
 static int text_w;	// the text column's width while the plot is beside it, else 0: the screen's
 
 static int text_width(void)
@@ -273,6 +274,36 @@ static void satellite_small_countdown_row(int *y, const radio_satellite_view_t *
 		}
 	}
 	satellite_countdown_pair(y, rise_value, set_value, pass->valid && pass->visible_now, true);
+}
+
+// Beside the plot, under the countdown: the satellite's elevation now, in whole degrees, in the largest font that fits
+// the room left. Up: in the text color. Not up yet (before AOS, below the horizon): the negative number, dimmed, so it
+// is seen to climb. Nothing while the pass is predicted (the countdown reads "--")
+static void satellite_small_elevation(int y, const radio_satellite_view_t *pass)
+{
+	if (!pass->valid || pass->tracking.status == SATELLITE_TRACKING_UNAVAILABLE)
+		return;
+	int tenths = pass->elevation_tenths;
+	int degrees = tenths >= 0 ? (tenths + 5) / 10 : -((5 - tenths) / 10);
+	if (degrees > 90)
+		degrees = 90;
+	if (degrees < -90)
+		degrees = -90;
+	char value[8];
+	sbuf_t b;
+	sb_init(&b, value, sizeof(value));
+	if (degrees < 0)
+		sb_chr(&b, '-');
+	sb_u32(&b, (uint32_t)(degrees < 0 ? -degrees : degrees), 1);
+	sb_str(&b, GLYPH_DEGREE);
+	const font_t *fonts[] = { &font_12x24, ui_layout.large, ui_layout.medium };
+	for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
+		const font_t *font = fonts[i];
+		if (y + font->h > gfx_height() || gfx_text_width(font, "-90" GLYPH_DEGREE) > text_width())
+			continue;
+		gfx_text(font, 0, y + (gfx_height() - y - font->h) / 2, value, pass->visible_now ? ui_col.fg : ui_col.dim);
+		return;
+	}
 }
 
 static void path_line(int x0, int y0, int x1, int y1, color_t color)
@@ -729,8 +760,10 @@ static void satellite_draw(void)
 			satellite_small_frequency_row(&y, view, &satellite.tracking);
 			satellite_small_countdown_row(&y, &satellite);
 		}
-		if (text_w > 0)
+		if (text_w > 0) {
+			satellite_small_elevation(y, &satellite);
 			draw_path_box(gfx_width() - side, top, side, gfx_height(), true, &satellite, &path);
+		}
 	} else {
 		if (!compact) {
 			sb_init(&b, value, sizeof(value));
@@ -780,14 +813,14 @@ static void satellite_draw(void)
 	}
 	bool arm_active = have_record && (pass_record.flags & SATELLITE_RECORD_NEEDS_ARM) && satellite.tracking.tracking &&
 		satellite.tracking.index == selected;
-	if (text_w > 0)	// beside the plot: the keys that fit, Back last (hidden under the plot, it still works)
-		ui_draw_bottom_left(&ui_st, arm_active ? TR(SATELLITE_HINT_ARM_BACK,
-				    TEXT_ALT_OPEN "Hold OK arm  Back" TEXT_ALT_NEXT "Hold OK arm" TEXT_ALT_CLOSE) :
-				    TR(SATELLITE_HINT_TRACK_BACK,
-				    TEXT_ALT_OPEN "OK track  Back" TEXT_ALT_NEXT "OK track" TEXT_ALT_CLOSE), text_w);
-	else
+	if (text_w > 0) {
+		// Beside the plot: no key hint (the keys work as on every size), but a toast still spans the bottom row
+		if (ui_st.toast != NULL)
+			ui_draw_hint(ui_st.toast, true);
+	} else {
 		ui_draw_bottom(&ui_st, arm_active ? TR(UP_DOWN_SATELLITE_OK_TRACK, "Up Down satellite  OK track  Hold OK arm  # TLE  Back") :
 			TR(UP_DOWN_SATELLITE_OK_TRACK_2, "Up Down satellite  OK track  # TLE  Back"));
+	}
 	text_w = 0;
 	ui_draw_banner(&ui_st);
 }
