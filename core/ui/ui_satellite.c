@@ -90,6 +90,15 @@ static void satellite_edit(void)
 	ui_menus_satellite_text(edit_lines.line1, 1u, satellite_line1_kept);
 }
 
+// On a screen too short for the plot under the text (128x64), the plot takes the right of the screen from the title
+// down to the bottom edge, and the text rows and the key hint keep to the left of it (docs/ux/screens/128x64)
+static int text_w;	// the text column's width while the plot is beside it, else 0: the screen's
+
+static int text_width(void)
+{
+	return text_w > 0 ? text_w : gfx_width();
+}
+
 static void row(int *y, const char *label, const char *value, color_t value_color)
 {
 	if (*y + ui_layout.small->h > ui_layout.hint_y)
@@ -123,7 +132,7 @@ static void satellite_countdown_pair(int *y, const char *rise_value, const char 
 	const font_t *font = ui_layout.small;
 	const char *rise_label = visible_now || short_labels ? GLYPH_UP : TR(SATELLITE_LABEL_RISE, GLYPH_UP " in");
 	const char *set_label = short_labels ? GLYPH_DOWN : TR(SATELLITE_LABEL_SET, GLYPH_DOWN " in");
-	int width = gfx_width();
+	int width = text_width();
 	int gap = font->w / 2 + 1;
 	int rise_label_width = gfx_text_width(font, rise_label);
 	int rise_value_width = gfx_text_width(font, rise_value);
@@ -139,6 +148,18 @@ static void satellite_countdown_pair(int *y, const char *rise_value, const char 
 		return;
 	}
 	char rise_fit[40], set_fit[40];
+	if (text_w > 0) {
+		// Beside the plot: a row each, label and value, so a long word ("Now" translated) keeps the column's width
+		gfx_text_fit(font, rise_value, width - rise_label_width - gap, rise_fit, sizeof(rise_fit));
+		gfx_text(font, 0, *y, rise_label, ui_col.dim);
+		gfx_text(font, rise_label_width + gap, *y, rise_fit, ui_col.fg);
+		*y += ui_layout.row_h;
+		gfx_text_fit(font, set_value, width - set_label_width - gap, set_fit, sizeof(set_fit));
+		gfx_text(font, 0, *y, set_label, ui_col.dim);
+		gfx_text(font, set_label_width + gap, *y, set_fit, ui_col.fg);
+		*y += ui_layout.row_h;
+		return;
+	}
 	gfx_text_fit(font, rise_value, width / 2 - gap, rise_fit, sizeof(rise_fit));
 	gfx_text_fit(font, set_value, width / 2 - gap, set_fit, sizeof(set_fit));
 	gfx_text(font, 0, *y, rise_label, ui_col.dim);
@@ -188,7 +209,7 @@ static void satellite_small_status_row(int *y, const radio_satellite_tracking_vi
 		satellite->status == SATELLITE_TRACKING_VISIBLE ? TR(VISIBLE_2, "Visible") :
 		satellite->status == SATELLITE_TRACKING_BELOW_HORIZON ? TR(BELOW_HORIZON_2, "Below horizon") :
 		TR(WAITING_FOR_POSITION_TIME_2, "Waiting for position/time");
-	gfx_text_fit(ui_layout.small, status, gfx_width() - ui_layout.small->w,
+	gfx_text_fit(ui_layout.small, status, text_width() - ui_layout.small->w,
 		     status_fit, sizeof(status_fit));
 	color_t status_color = selected_tracking && satellite->status == SATELLITE_TRACKING_VISIBLE ?
 		ui_col.rx : satellite->tracking ? ui_col.warn : ui_col.dim;
@@ -204,7 +225,8 @@ static void satellite_small_frequency_row(int *y, const radio_view_t *view,
 	sb_init(&b, rx, sizeof(rx));
 	sb_str(&b, "RX ");
 	sb_freq(&b, satellite_target_hz(satellite->nominal_rx_hz, satellite->rx_offset_hz));
-	sb_str(&b, " MHz");
+	if (text_w == 0)
+		sb_str(&b, " MHz");	// beside the radar there is no room: the unit goes
 	uint32_t tx_hz = view->state == RS_TX ? view->ch.tx_hz :
 		satellite_target_hz(satellite->nominal_tx_hz, satellite->tx_offset_hz);
 	sb_init(&b, tx, sizeof(tx));
@@ -213,14 +235,15 @@ static void satellite_small_frequency_row(int *y, const radio_view_t *view,
 		sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
 	} else {
 		sb_freq(&b, tx_hz);
-		sb_str(&b, " MHz");
+		if (text_w == 0)
+			sb_str(&b, " MHz");
 	}
 
 	const font_t *font = ui_layout.tiny;
-	gfx_text_fit(font, rx, gfx_width() - font->w, rx_fit, sizeof(rx_fit));
+	gfx_text_fit(font, rx, text_width() - font->w, rx_fit, sizeof(rx_fit));
 	gfx_text(font, 0, *y, rx_fit, ui_col.fg);
 	*y += font->h;
-	gfx_text_fit(font, tx, gfx_width() - font->w, tx_fit, sizeof(tx_fit));
+	gfx_text_fit(font, tx, text_width() - font->w, tx_fit, sizeof(tx_fit));
 	gfx_text(font, 0, *y, tx_fit, ui_col.fg);
 	*y += font->h;
 }
@@ -364,22 +387,24 @@ static void path_horizon_arc_circle(int cx, int cy, int radius, int mark_x, int 
 	}
 }
 
-static void draw_path(int y, const radio_satellite_view_t *pass, const satellite_path_view_t *path)
+// The radar in the box from x, y, width wide, down to bottom, as large as it fits: at the top of the box, or
+// centered in it (beside the text)
+static void draw_path_box(int x, int y, int width, int bottom, bool center, const radio_satellite_view_t *pass,
+			  const satellite_path_view_t *path)
 {
-	int width = gfx_width() - 16;
 	int plot_y = y;
-	if (!pass->valid) {
-		gfx_text(ui_layout.small, 8, y, TR(PREDICTING_PASSES_2, "Predicting passes"), ui_col.dim);
+	if (!pass->valid && !center) {	// beside the text there is no room: the countdown shows "--" until then
+		gfx_text(ui_layout.small, x, y, TR(PREDICTING_PASSES_2, "Predicting passes"), ui_col.dim);
 		plot_y += ui_layout.small->h + 2;
 	}
-	int available = ui_layout.hint_y - plot_y - 2;
+	int available = bottom - plot_y;
 	int side = width < available ? width : available;
 	int radius_y = side / 2 - 1;
 	int radius_x = radius_y;
 	if (radius_x < 5 || radius_y < 5)
 		return;
-	int cx = gfx_width() / 2;
-	int cy = plot_y + radius_y;
+	int cx = x + width / 2;
+	int cy = plot_y + radius_y + (center ? (available - side) / 2 + 1 : 0);
 	path_circle(cx, cy, radius_y, ui_col.line);
 	path_circle(cx, cy, radius_y / 2, ui_col.line);
 	gfx_hline(cx - radius_x, cy, 2 * radius_x + 1, ui_col.line);
@@ -427,6 +452,11 @@ static void draw_path(int y, const radio_satellite_view_t *pass, const satellite
 		gfx_fill(current_x - 1, current_y - 1, 3, 3, ui_col.warn);
 	}
 	gfx_text(ui_layout.tiny, cx + 2, cy - radius_y, "N", ui_col.dim);
+}
+
+static void draw_path(int y, const radio_satellite_view_t *pass, const satellite_path_view_t *path)
+{
+	draw_path_box(8, y, gfx_width() - 16, ui_layout.hint_y - 2, false, pass, path);
 }
 
 static bool satellite_scan_missing(uint8_t status)
@@ -680,7 +710,8 @@ static void satellite_draw(void)
 	radio_satellite_view_t satellite = {0};
 	ui_svc_satellite_view(&satellite);
 	satellite_path_view_t path = {0};
-	if (satellite.tracking.tracking && satellite.tracking.index == selected && gfx_height() > 64)
+	bool beside = gfx_height() <= 64;	// the plot beside the text
+	if (satellite.tracking.tracking && satellite.tracking.index == selected && (gfx_height() > 64 || beside))
 		ui_svc_satellite_path(&path);
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(view, &ui_st, TR(SATELLITE_2, "Satellite"), have_record ? record_name : "") + 2;
@@ -688,12 +719,18 @@ static void satellite_draw(void)
 		gfx_text(ui_layout.small, 0, y, TR(SATELLITE_NO_TLE_LOAD_SITE, "No TLEs: load from site"), ui_col.warn);
 	} else if (compact && gfx_height() <= 64) {
 		bool selected_tracking = satellite.tracking.tracking && satellite.tracking.index == selected;
+		int top = y - 2;
+		int side = gfx_height() - top;
+		if (beside && selected_tracking)
+			text_w = gfx_width() - side - 2;
 		if (!selected_tracking || satellite.tracking.status == SATELLITE_TRACKING_UNAVAILABLE)
 			satellite_small_status_row(&y, &satellite.tracking, selected_tracking);
 		if (selected_tracking) {
 			satellite_small_frequency_row(&y, view, &satellite.tracking);
 			satellite_small_countdown_row(&y, &satellite);
 		}
+		if (text_w > 0)
+			draw_path_box(gfx_width() - side, top, side, gfx_height(), true, &satellite, &path);
 	} else {
 		if (!compact) {
 			sb_init(&b, value, sizeof(value));
@@ -743,8 +780,15 @@ static void satellite_draw(void)
 	}
 	bool arm_active = have_record && (pass_record.flags & SATELLITE_RECORD_NEEDS_ARM) && satellite.tracking.tracking &&
 		satellite.tracking.index == selected;
-	ui_draw_bottom(&ui_st, arm_active ? TR(UP_DOWN_SATELLITE_OK_TRACK, "Up Down satellite  OK track  Hold OK arm  # TLE  Back") :
-		TR(UP_DOWN_SATELLITE_OK_TRACK_2, "Up Down satellite  OK track  # TLE  Back"));
+	if (text_w > 0)	// beside the plot: the keys that fit, Back last (hidden under the plot, it still works)
+		ui_draw_bottom_left(&ui_st, arm_active ? TR(SATELLITE_HINT_ARM_BACK,
+				    TEXT_ALT_OPEN "Hold OK arm  Back" TEXT_ALT_NEXT "Hold OK arm" TEXT_ALT_CLOSE) :
+				    TR(SATELLITE_HINT_TRACK_BACK,
+				    TEXT_ALT_OPEN "OK track  Back" TEXT_ALT_NEXT "OK track" TEXT_ALT_CLOSE), text_w);
+	else
+		ui_draw_bottom(&ui_st, arm_active ? TR(UP_DOWN_SATELLITE_OK_TRACK, "Up Down satellite  OK track  Hold OK arm  # TLE  Back") :
+			TR(UP_DOWN_SATELLITE_OK_TRACK_2, "Up Down satellite  OK track  # TLE  Back"));
+	text_w = 0;
 	ui_draw_banner(&ui_st);
 }
 

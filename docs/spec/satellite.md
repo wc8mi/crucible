@@ -57,7 +57,9 @@ movement of about 500 m horizontally or 100 m vertically restarts the forecast. 
 observer locations must not be mixed. A pass already in progress is represented as visible now; propagation looks back up to 30 minutes to recover
 its AOS when available. The UI reports countdowns to AOS and LOS and plots the retained pass on a north-up polar sky
 plot, with elevation mapped from the horizon at the rim to the zenith at the center. On 128x64 displays, the plot is
-replaced by a compact row with the AOS and LOS countdowns. AOS and LOS endpoints are interpolated to the horizon, and
+too short under the text, so it takes the right of the screen from the title to the bottom edge. The text rows (RX
+and TX without the unit, the AOS and LOS countdowns) and a shorter key hint keep to its left. While the pass is still
+predicted, the plot is empty and the countdowns read `--`. AOS and LOS endpoints are interpolated to the horizon, and
 adjacent projected samples are smoothly connected across azimuth wrap. The live position is marked separately.
 
 The radio task allocates its satellite service workspace from the RTOS heap at startup and retains it while running.
