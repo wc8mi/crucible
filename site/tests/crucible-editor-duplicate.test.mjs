@@ -30,10 +30,16 @@ test("only the channels up to the first free number move", () => {
 	assert.deepEqual(byNumber(m), ["1:A", "2:A 2", "3:B", "10:C"]);
 });
 
-test("with no free number above, the original and those before it move down", () => {
+test("a gap below the original leaves the original's number alone", () => {
+	const m = model(["A", "B", "C"], [1, 5, 6]);
+	duplicateRecords(m, "channels", [m.channels[1]]);
+	assert.deepEqual(byNumber(m), ["1:A", "5:B", "6:B 2", "7:C"]);
+});
+
+test("with no free number above, the table's numbers are handed out again in the new order", () => {
 	const m = model(["A", "B", "C"], [1021, 1023, 1024]);
 	duplicateRecords(m, "channels", [m.channels[1]]);
-	assert.deepEqual(byNumber(m), ["1021:A", "1022:B", "1023:B 2", "1024:C"]);
+	assert.deepEqual(byNumber(m), ["1:A", "1021:B", "1023:B 2", "1024:C"]);
 });
 
 test("names: the first free number, cut to 16 characters with the number kept", () => {
