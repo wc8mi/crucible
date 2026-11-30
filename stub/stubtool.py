@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """stubtool: flash access for RadioFoundry-supported radios through a RAM monitor (the stub). Today: read the program flash and the data flash of an HR_C7000 radio (DM-32UV, DM-1801 Pro) through the chip's
 serial boot ROM, every reply checked, both memories in one power-on. Protocol, history and the stub's source:
 stub/USER-GUIDE.md in the RadioFoundry repository.
@@ -385,6 +386,11 @@ CHUNK = 1024                        # bytes per read request
 SECTOR = 4096                       # the unit the stub checksums and the host fetches
 WINDOW = 16                         # sectors per checksum request
 PACK = 16                           # sectors per read request; the stub streams one frame per sector
+FRAME_IDLE = 1.5                    # s: a frame's body is given up after this long with no byte (read_body) ...
+FRAME_MAX = 30.0                    # s: ... or this long in all. A fixed 0.5 s + 0.2 ms a byte failed on hosts that carry
+                                    # the reply at 2-3 KB/s, though the bytes were still coming (2026-11-30)
+SLOW_RATE = 28000                   # bytes/s: a body slower than this (a tenth of the usual) over SLOW_MIN is noted once
+SLOW_MIN = 0.25
 BLANK_CRC = zlib.crc32(b"\xff" * SECTOR)
 LOAD_ADDR = 0x10000                 # where the ROM puts the stub and where it starts it
 SSI_PROG = 0x04000000               # the SSI that talks to the program flash (chip select is the SSI's own, SER)
@@ -784,6 +790,7 @@ class Radio:
         self.configured = None          # the board profile the stub confirmed after CONFIG
         self.profile = GENERIC
         self.slow = False               # --slow-cable: the boot ROM's greeting is answered ahead (wait_for_radio)
+        self.slow_noted = False         # the slow link note is in the log (read_body)
 
     def set_timeout(self, t):
         """Only when it changes: on macOS pyserial re-applies the terminal settings on every timeout assignment, which
@@ -801,6 +808,27 @@ class Radio:
                 out += chunk
             elif time.monotonic() >= end:
                 break
+        return out
+
+    def read_body(self, n):
+        """A frame's body: n bytes, waiting while they still come (FRAME_IDLE, FRAME_MAX). Short when the line went quiet."""
+        start = time.monotonic()
+        last = start
+        out = b""
+        self.set_timeout(0.02)
+        while len(out) < n:
+            chunk = self.port.read(n - len(out))
+            now = time.monotonic()
+            if chunk:
+                out += chunk
+                last = now
+            elif now - last >= FRAME_IDLE or now - start >= FRAME_MAX:
+                break
+        took = time.monotonic() - start
+        if not self.slow_noted and took >= SLOW_MIN and len(out) / took < SLOW_RATE:
+            self.slow_noted = True
+            self.log("slow link: %d bytes in %.0f ms (%.1f KB/s; the stub sends about 280 KB/s), going on more slowly"
+                     % (len(out), took * 1000, len(out) / took / 1000))
         return out
 
     # ---- boot ROM: wait for it, load the stub, start it
@@ -982,7 +1010,7 @@ class Radio:
         if len(hdr) != 6 or hdr[0] != 0x02 or hdr[5] != 0x03:
             return None, "no or malformed reply header"
         n = (hdr[2] << 8) | hdr[3]
-        body = self.read_exact(n, 0.5 + n * 0.0002)
+        body = self.read_body(n)
         if len(body) != n:
             return None, "reply short (%d of %d bytes)" % (len(body), n)
         if sum8(body) != hdr[4]:
@@ -1645,7 +1673,7 @@ class Radio:
         if len(hdr) != 6 or hdr[0] != 0x02 or hdr[5] != 0x03:
             raise FrameError("no or malformed frame header")
         n = (hdr[2] << 8) | hdr[3]
-        body = self.read_exact(n, 0.5 + n * 0.0002)
+        body = self.read_body(n)
         if len(body) != n:
             raise FrameError("frame short (%d of %d bytes)" % (len(body), n))
         if sum8(body) != hdr[4]:
