@@ -360,6 +360,11 @@ export function validate(m, { bands = null, features = null } = {}) {
 		if (z.channels.length > LIMITS.zoneChannels) err("zones", z, "channels", "too_many", { max: LIMITS.zoneChannels, count: z.channels.length });
 		if (!z.channels.length) warn("zones", z, "channels", "empty");
 	}
+	// a channel in no zone is in none of the radio's zone lists: a warning, not an error, once the codeplug has zones
+	if (m.zones.length) {
+		const zoned = new Set(m.zones.flatMap((z) => z.channels));
+		for (const c of m.channels) if (!zoned.has(c)) warn("channels", c, null, "no_zone");
+	}
 	for (const c of m.contacts) {
 		if (!c.name) err("contacts", c, "name", "no_name");
 		if (nameBytes(c.name) > LIMITS.name) err("contacts", c, "name", "too_long", { max: LIMITS.name });

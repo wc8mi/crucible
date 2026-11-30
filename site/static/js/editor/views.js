@@ -16,6 +16,7 @@ import { specField } from "./modefields.js";
 import { combo, comboText } from "./combo.js";
 import { radioPowerOptions } from "../codeplug/power.js";
 import { powerAcross } from "../codeplug/targets.js";
+import { zonesField } from "./zonesfield.js";
 
 // --- Parsers shared by the columns and the forms ---
 
@@ -333,7 +334,7 @@ export function powerAcrossField(t, targets) {
 
 // features: the connected radio's (null: none), which says the kinds a channel may be made. power: the power profile
 // the choices name (power.js). targets: the radios the codeplug is made for (targets.js), for the power on each
-export function channelForm(m, t, { features = null, power = null, targets = null } = {}) {
+export function channelForm(m, t, { features = null, power = null, targets = null, zones = null } = {}) {
 	const sel = (key, label, options, extra = {}) => ({ key, label: t(label), type: "select", options, ...extra });
 	const chk = (key, label) => ({ key, label: t(label), type: "bool" });
 	const txt = (key, label, parse, format) => ({ key, label: t(label), type: "text", parse, format });
@@ -394,6 +395,8 @@ export function channelForm(m, t, { features = null, power = null, targets = nul
 		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet },
 		// after RX Only and the frequencies, whose values it reads as they are typed
 		...(targets && targets.length > 1 ? [powerAcrossField(t, targets)] : []),
+		// zones: the pick from zonesfield.js zonePick, which the caller applies on Save
+		...(zones ? [{ group: t("editor.form.zones") }, zonesField(m.zones, t, zones)] : []),
 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
 		...kindFields,
 		fm({ group: t("editor.form.analog") }),
@@ -619,12 +622,14 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 
 // --- Members of a zone or an RX group list ---
 
-export function membersDialog(title, members, pool, max, t, label, onSave) {
+// opts.name: the list's name, which the refusal past max names
+export function membersDialog(title, members, pool, max, t, label, onSave, opts = {}) {
 	let list = members.slice();
 	const filter = h("input", { type: "search", placeholder: t("editor.filter"), "aria-label": t("editor.filter") });
 	const avail = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.available") });
 	const chosen = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.chosen") });
 	const count = h("p", { class: "small muted" });
+	const refused = h("p", { class: "notice bad", role: "status", hidden: true });
 	const fill = () => {
 		const f = filter.value.toLowerCase();
 		const inList = new Set(list);
@@ -634,11 +639,19 @@ export function membersDialog(title, members, pool, max, t, label, onSave) {
 		count.textContent = t("editor.members.count", { n: list.length, max });
 	};
 	const picked = (sel) => [...sel.selectedOptions].map((o) => o._v);
+	// past max nothing is dropped silently: the rest stay in Available and the refusal says how many
 	const add = () => {
-		list = [...list, ...picked(avail)].slice(0, max);
+		const p = picked(avail);
+		const room = Math.max(0, max - list.length);
+		list = [...list, ...p.slice(0, room)];
+		refused.hidden = p.length <= room;
+		refused.textContent = p.length > room ? t("editor.members.full", { name: opts.name ?? title, max, n: p.length - room }) : "";
 		fill();
+		// on a narrow screen the lists stack and the refusal is far below the Add button
+		if (!refused.hidden) refused.scrollIntoView?.({ block: "nearest" });
 	};
 	const del = () => {
+		refused.hidden = true;
 		const p = new Set(picked(chosen));
 		list = list.filter((x) => !p.has(x));
 		fill();
@@ -662,6 +675,7 @@ export function membersDialog(title, members, pool, max, t, label, onSave) {
 			h("div", { class: "members-actions" }, button(t("editor.members.add"), add), button(t("editor.members.remove"), del),
 				button(t("editor.move_up"), () => move(-1)), button(t("editor.move_down"), () => move(1))),
 			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen, count)),
+		refused,
 		h("div", { class: "confirm-actions" }, button(t("editor.cancel"), () => dlg.close()),
 			button(t("editor.save_record"), () => {
 				onSave(list);

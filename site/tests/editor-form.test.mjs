@@ -53,7 +53,11 @@ globalThis.Node = El;
 globalThis.document = { createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t), body: new El("body"),
 	hasFocus: () => false, getElementById: () => null };
 
-const { channelForm, formDialog } = await import("../static/js/editor/views.js");
+const { channelForm, formDialog, membersDialog } = await import("../static/js/editor/views.js");
+const { zonePick } = await import("../static/js/editor/zonesfield.js");
+const { joinZone, leaveZone } = await import("../static/js/codeplug/zones.js");
+const { History } = await import("../static/js/editor/undo.js");
+const { validate } = await import("../static/js/codeplug/model.js");
 const { decode, encode, empty, newChannel, numberAll } = await import("../static/js/codeplug/model.js");
 const { newSystem, syncModes } = await import("../static/js/codeplug/channelmodes.js");
 const { kindName } = await import("../static/js/codeplug/modes.js");
@@ -274,4 +278,106 @@ test("system form: a blocked system saves as listen only, its transmit values ke
 	assert.equal(back.ownId, 1234567);
 	assert.equal(back.entries.find((e) => e.cls === 0).txHz, 806012500, "the stored TX frequency, not the text that didn't parse");
 	assert.equal(back.entries.find((e) => e.cls === 2).txOffsetHz, -45000000);
+});
+
+// ---- the Zones field (u32): the channel joins and leaves zones on Save, in one undo step, and a full zone refuses
+
+function zoned() {
+	const m = empty();
+	for (let i = 1; i <= 82; i++) m.channels.push(newChannel({ name: `C${i}`, rxHz: 446006250, txHz: 446006250 }));
+	numberAll(m);
+	const [c] = m.channels;
+	m.zones.push({ name: "Home", channels: [c, m.channels[1]] }, { name: "Away", channels: [] },
+		{ name: "Full", channels: m.channels.slice(1, 81) });
+	return { m, c };
+}
+
+// what openRecord (app.js) does on Save
+function openZones(m, c, history) {
+	const zones = zonePick(m.zones, c);
+	const form = openForm(channelForm(m, t, { zones }), c, (work) => {
+		history.record(m, "edit");
+		Object.assign(c, work);
+		for (const z of m.zones) zones.chosen.has(z) ? joinZone(z, c) : leaveZone(z, c);
+	});
+	const box = (i) => form.input(`zone-${i}`);
+	const tick = (i, on) => {
+		box(i).checked = on;
+		box(i).dispatch("change");
+	};
+	const refusal = () => form.dlg.find((e) => String(e.className).includes("form-zones-note"));
+	return { ...form, box, tick, refusal };
+}
+
+test("channel form: the Zones boxes show the channel's zones; ticking joins at the end, unticking leaves, one Undo", () => {
+	const { m, c } = zoned();
+	const history = new History();
+	const form = openZones(m, c, history);
+	assert.equal(form.box(0).checked, true, "in Home");
+	assert.equal(form.box(1).checked, false, "not in Away");
+	form.tick(0, false);
+	form.tick(1, true);
+	assert.deepEqual(m.zones[1].channels, [], "nothing changes before Save");
+	form.save();
+	assert.equal(form.dlg.open, false, "saved");
+	assert.deepEqual(m.zones[0].channels.map((x) => x.name), ["C2"], "left Home");
+	assert.deepEqual(m.zones[1].channels, [c], "joined Away");
+
+	history.undo(m);
+	assert.deepEqual(m.zones[0].channels.map((x) => x.name), ["C1", "C2"], "one Undo brings Home back");
+	assert.deepEqual(m.zones[1].channels, [], "and takes it out of Away");
+});
+
+test("channel form: a zone of 80 channels refuses the tick and names the zone; Save is never past the limit", () => {
+	const { m, c } = zoned();
+	const form = openZones(m, c, new History());
+	form.tick(2, true);
+	assert.equal(form.box(2).checked, false, "the tick is refused");
+	assert.ok(form.refusal().textContent.includes('editor.zones.full {"name":"Full","max":80}'), form.refusal().textContent);
+	form.save();
+	assert.equal(m.zones[2].channels.length, 80, "Full keeps 80");
+	assert.ok(!m.zones[2].channels.includes(c));
+});
+
+test("channel form: a channel already in a full zone keeps it ticked, and unticking frees a place", () => {
+	const { m } = zoned();
+	const inFull = m.channels[1];
+	const form = openZones(m, inFull, new History());
+	assert.equal(form.box(2).checked, true);
+	form.tick(2, false);
+	form.save();
+	assert.equal(m.zones[2].channels.length, 79);
+});
+
+test("channel form: without zones the field says where to add one", () => {
+	const m = empty();
+	const c = newChannel({ name: "Solo", rxHz: 446006250, txHz: 446006250 });
+	m.channels.push(c);
+	const form = openZones(m, c, new History());
+	assert.ok(form.dlg.find((e) => e.textContent === "editor.zones.none"));
+});
+
+test("members dialog: past the limit the rest stay in Available and the dialog says how many, naming the list", () => {
+	const { m } = zoned();
+	const z = m.zones[0];
+	let saved = null;
+	membersDialog("Zone Home", z.channels, m.channels, 80, t, (x) => x.name, (list) => (saved = list), { name: "Home" });
+	const dlg = document.body.children.at(-1);
+	const [avail] = [dlg.find((e) => e.tagName === "SELECT")];
+	avail.selectedOptions = avail.children.filter((o) => o._v);
+	dlg.find((e) => e.tagName === "BUTTON" && e.textContent === "editor.members.add").click();
+	const refusal = dlg.find((e) => String(e.className) === "notice bad");
+	assert.ok(refusal.textContent.includes('editor.members.full {"name":"Home","max":80,"n":2}'), refusal.textContent);
+	assert.equal(avail.children.length, 2, "the two not added stay in Available");
+	dlg.find((e) => e.tagName === "BUTTON" && e.textContent === t("editor.save_record")).click();
+	assert.equal(saved.length, 80);
+});
+
+test("problems: a channel in no zone is a warning once the codeplug has zones", () => {
+	const { m } = zoned();
+	const hints = validate(m).filter((p) => p.code === "no_zone");
+	assert.deepEqual(hints.map((p) => p.item.name), ["C82"]);
+	assert.ok(hints.every((p) => p.level === "warning"));
+	m.zones = [];
+	assert.equal(validate(m).filter((p) => p.code === "no_zone").length, 0, "no zones: no hint");
 });

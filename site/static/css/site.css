@@ -772,6 +772,14 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .members input[type="search"] { width: 100%; margin-bottom: var(--space-1); }
 .members-list { width: 100%; font: inherit; font-size: var(--text-sm); }
 .members-actions { display: grid; gap: var(--space-2); align-self: center; }
+/* the channel form's Zones field: every zone as a box with its count, wrapping in columns across the form */
+.form-zones { grid-column: 1 / -1; display: grid; gap: var(--space-2); }
+.form-zone-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.15rem var(--space-3); max-height: 16rem; overflow: auto; }
+.form-zone { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); padding: 0.15rem 0; }
+.form-zone-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.form-zone-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.form-zone.is-full .form-zone-count { color: var(--bad); }
+.form-zones-note { margin: 0; }
 @media (max-width: 640px) { .members { grid-template-columns: 1fr; } .ed-status { text-align: start; } }
 
 /* glossary terms in the docs (site.js turns the title into a popover) */
