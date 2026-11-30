@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C6000 driver: register access, power-on init and FM modes (docs/spec/modem-hrc6000.md 1.1, 3, 8;
 // docs/spec/hardware-dm1701.md 12.4, 12.5). Values marked (trace) in the spec are kept as given.
 #include <stddef.h>
@@ -286,6 +287,53 @@ bool hrc6000_set_mode_fm_tx(hrc_t *dev, const hrc6000_fm_tx_t *cfg)
 	ok &= hrc_write(dev, 1, 0x50, 0x00);
 	ok &= hrc_write(dev, 1, 0x51, 0x00);
 	ok &= hrc_write(dev, 4, 0x60, 0x80);	// analog voice TX on
+	return ok;
+}
+
+// The CTCSS TX tone table (hrc6000-registers.md 7.4), Hz x 10: entry i is index i + 1. Not in ascending order
+static const uint16_t ctcss_table[51] = {
+	670, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188, 1230, 1273, 1318,
+	1365, 1413, 1462, 1514, 1567, 1622, 1679, 1738, 1799, 1862, 1928, 2035, 2107, 2181, 2257, 2336, 2418, 2503, 693,
+	625, 1598, 1655, 1713, 1773, 1835, 1899, 1966, 1995, 2065, 2291, 2541,
+};
+
+uint8_t hrc6000_ctcss_index(uint16_t value)
+{
+	for (uint8_t i = 0; i < sizeof(ctcss_table) / sizeof(ctcss_table[0]); i++) {
+		if (ctcss_table[i] == value) {
+			return (uint8_t)(i + 1u);
+		}
+	}
+	return 0;
+}
+
+#define A1_CTCSS	0x08u	// 4:0xA1 mode bits
+#define A1_CDCSS	0x04u
+// 4:0xA2 bit 3, the CDCSS TX polarity: set for a normal code as the vendor set-up was traced (modem-hrc6000.md 8). The
+// manual says set means inverted (hrc6000-registers.md 9.3); not yet settled on air. Bits 5-4 (reverse burst) and 1
+// (turn-off code) stay 0
+#define A2_CDCSS_TX_NORMAL	0x08u
+
+bool hrc6000_tx_subtone(hrc_t *dev, hrc6000_tone_t kind, uint16_t value, bool invert, uint8_t dev_coef)
+{
+	if (kind == HRC6000_TONE_NONE) {
+		return hrc_write(dev, 4, 0xA1, 0x00);
+	}
+	bool ok;
+	if (kind == HRC6000_TONE_CTCSS) {
+		uint8_t idx = hrc6000_ctcss_index(value);
+		if (idx == 0) {
+			return false;
+		}
+		ok = hrc_write(dev, 4, 0xA2, 0x00);
+		ok &= hrc_write(dev, 4, 0xA8, idx);
+	} else {
+		ok = hrc_write(dev, 4, 0xA2, invert ? 0x00 : A2_CDCSS_TX_NORMAL);
+		ok &= hrc_write(dev, 4, 0xAB, (uint8_t)(value & 0xFFu));
+		ok &= hrc_write(dev, 4, 0xAC, (uint8_t)((value >> 8) & 1u));
+	}
+	ok &= hrc_write(dev, 4, 0xA0, dev_coef);
+	ok &= hrc_write(dev, 4, 0xA1, kind == HRC6000_TONE_CTCSS ? A1_CTCSS : A1_CDCSS);	// the mode last: it starts
 	return ok;
 }
 

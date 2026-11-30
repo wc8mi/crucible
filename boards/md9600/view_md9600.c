@@ -8,6 +8,9 @@
 #include "config.h"
 #if CONFIG_DEBUGLINK	// the whole file
 #include "md9600.h"
+#if MD9600_TX_SUBTONE
+#include "subtone_chip_md9600.h"
+#endif
 #include "spi_flash/spi_flash.h"
 #include "pins.h"
 #include "debuglink/dl_fmt.h"
@@ -73,6 +76,17 @@ static bool audio_line(uint8_t i, char *buf, uint8_t len)
 		md9600_subtone_stats(&s);
 		dl_fmt(buf, len, "subtone=%u/%u rms=%u mean=%u kind=%u match=%u fault=%u", (unsigned)s.samples,
 		       (unsigned)s.fs_hz, (unsigned)s.rms, (unsigned)s.mean, (unsigned)s.kind, s.match ? 1u : 0u, s.fault ? 1u : 0u);
+		return true;
+	}
+#endif
+#if MD9600_TX_SUBTONE
+	case 7: {	// the sub-audio's generator: the debug link's choice (op 47) and the last FM transmission's plan
+		static const char *const paths[] = { "off", "chip", "pwm" };
+		md9600_tone_override_t o;
+		md9600_tone_plan_t p;
+		md9600_c6000_tone_diag(&o, &p);
+		dl_fmt(buf, len, "tone.tx=%s src=%u level=%u flags=%u dev=%u tail_dev=%u inv=%u", paths[p.path],
+		       o.source, o.level, o.flags, p.dev, p.tail_dev, p.invert ? 1u : 0u);
 		return true;
 	}
 #endif

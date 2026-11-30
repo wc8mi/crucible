@@ -166,6 +166,8 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide);
 void md9600_c6000_fm_tx_end(void);
 // The chip's tone generator in FM TX: the 1750 Hz burst, the roger beep, DTMF and APRS
 #define MD9600_TX_SIG	(CONFIG_MD9600_TX && (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_APRS_AFSK))
+// CTCSS and DCS from the chip in FM TX, PWM on PC7 the fallback (subtone_chip_md9600.h)
+#define MD9600_TX_SUBTONE	(CONFIG_MD9600_TX && CONFIG_SUBTONE)
 // During FM TX: the chip's tone generator sends low_hz + high_hz in place of the microphone (0, 0: the microphone
 // again); tx_key keys that tone on and off (CONFIG_FM_TX_TONES, CONFIG_DTMF)
 bool md9600_c6000_tx_pair(uint16_t low_hz, uint16_t high_hz);

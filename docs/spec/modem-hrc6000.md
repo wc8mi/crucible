@@ -781,6 +781,9 @@ the speaker routed during this drain. Playback timing on hardware is untested.
 DTMF 0x02, 2-tone 0x10, 5-tone 0x20. With bit 7 set (the init's 0x80) a board that feeds the chip a 450 kHz IF never
 gets a DMR sync, though the chip's RSSI (0x43 / 0x44) follows the signal; `hrc6000_tones_off()` writes 0x00 after
 the power-on init. The other boards receive with 0x80 and haven't been tried with 0x00.
+- `hrc6000_tx_subtone()` sends CTCSS or DCS in FM TX with bit 7 of 0xA1 clear (0x08, 0x04), the tone index from
+  `hrc6000_ctcss_index()` (`hrc6000-registers.md` 7.4), 0xA2 bits 5-4 and 1 clear (no reverse burst, no turn-off code:
+  a board sends the DCS tail as a single tone), and the mode written last. Not yet measured on the air.
 - CTCSS TX: 0xA1=0x88, 0xA8 = tone index. RX: 0xA1=0x88, 0xA7=0x10 (threshold), 0xD3=0x07 / 0xD2=0xD0 (sampling depth
   2000 = 250 ms at 8 kHz), 0xD4 = tone index. Detected: 0x93 bit 0.
 - DCS TX: 0xA1=0x84, 0xA2 = 0x00 inverted / 0x08 normal, 0xAB = code bits 7-0, 0xAC = code bit 8. RX: 0xA1=0x84, 0xA2 =

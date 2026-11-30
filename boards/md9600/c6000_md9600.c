@@ -34,6 +34,9 @@
 #include "hrc/dmr_glue.h"
 #include "hrc/i2s_pcm.h"
 #include "speaker_md9600.h"
+#if MD9600_TX_SUBTONE
+#include "subtone_chip_md9600.h"
+#endif
 #if MD9600_FM_RX_TAP
 #include <string.h>
 #include "audio/resample/resample.h"
@@ -185,10 +188,17 @@ void md9600_speaker_fm(bool on, bool vhf)
 
 static bool fm_tx;
 
-// The tone generator for the 1750 Hz burst, the roger beep, DTMF and APRS (hrc6000_tx_pair)
-#if MD9600_TX_SIG
+// The tone generator for the 1750 Hz burst, the roger beep, DTMF, APRS and the DCS tail (hrc6000_tx_pair)
+#if MD9600_TX_SIG || MD9600_TX_SUBTONE
 static hrc6000_tx_sig_t tx_sig;
+#endif
+#if MD9600_TX_SIG
 static uint8_t tx_sig_dev;	// 4:0xA0 for the band and bandwidth of the transmission
+#endif
+#if MD9600_TX_SUBTONE
+static bool fm_uhf, fm_wide;			// the transmission's band and bandwidth
+static md9600_tone_override_t tone_override;	// the debug link's (RADIO op 47); any task writes it, tx() reads it
+static md9600_tone_plan_t tone_plan;		// the transmission's sub-audio
 #endif
 
 // The FM receive set-up (power-up and after an FM over): FM audio never passes through this chip, so it stays in DMR
@@ -221,6 +231,11 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide)
 		.mic_gain = FM_MIC_GAIN,
 	};
 	fm_tx = true;
+#if MD9600_TX_SUBTONE
+	fm_uhf = cfg.uhf;
+	fm_wide = wide;
+	tone_plan.path = MD9600_TONE_OFF;
+#endif
 	diag.ref = off;
 	diag.mod2 = cfg.mod2;
 	diag.mod1 = cfg.mod1;
@@ -229,6 +244,47 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide)
 #endif
 	count(hrc6000_set_mode_fm_tx(&modem, &cfg));
 }
+
+#if MD9600_TX_SUBTONE
+md9600_tone_path_t md9600_c6000_tx_subtone(const subtone_t *tone)
+{
+	md9600_tone_override_t o = tone_override;
+	md9600_tone_plan(tone, fm_uhf, fm_wide, &o, &tone_plan);
+	if (tone_plan.path == MD9600_TONE_CHIP) {
+		bool ok = fm_tx && md9600_tone_chip_start(&modem, &tone_plan);
+		if (fm_tx) {
+			count(ok);
+		}
+		if (!ok && fm_tx) {
+			count(hrc6000_tones_off(&modem));	// a half-written generator stays silent
+		}
+		if (!ok) {
+			tone_plan.path = MD9600_TONE_PWM;	// PC7 then: the tone the channel needs beats a clean carrier
+		}
+	}
+	return tone_plan.path;
+}
+
+bool md9600_c6000_tx_subtone_tail(bool on)
+{
+	return fm_tx && md9600_tone_chip_tail(&modem, &tx_sig, &tone_plan, on);
+}
+
+bool md9600_c6000_tone_override(uint8_t source, uint8_t level, uint8_t flags)
+{
+	if (source > MD9600_TONE_SRC_PWM || (flags & ~MD9600_TONE_FLAGS) != 0) {
+		return false;
+	}
+	tone_override = (md9600_tone_override_t){ .source = source, .level = level, .flags = flags };
+	return true;
+}
+
+void md9600_c6000_tone_diag(md9600_tone_override_t *o, md9600_tone_plan_t *p)
+{
+	*o = tone_override;
+	*p = tone_plan;
+}
+#endif
 
 #if MD9600_TX_SIG
 
@@ -327,7 +383,7 @@ void md9600_c6000_fm_tx_end(void)
 		return;
 	}
 	inject_stop();
-#if MD9600_TX_SIG
+#if MD9600_TX_SIG || MD9600_TX_SUBTONE
 	count(hrc6000_tx_pair(&modem, &tx_sig, 0, 0, 0));
 #endif
 	fm_tx = false;
