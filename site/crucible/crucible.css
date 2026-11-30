@@ -247,3 +247,10 @@ h3 { font-weight: 650; }
 .fold { margin-top: 1rem; }
 .fold summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .fold[open] summary { margin-bottom: 0.6rem; }
+
+/* The storage step after an update (storageclaim.js): no one-word last lines in its warning and title, and what changed
+   scrolls into view above the sticky button bar, not under it */
+.storage-claim h3 { text-wrap: balance; }
+.storage-claim p { text-wrap: pretty; }
+.storage-claim [aria-live] { scroll-margin-bottom: 7rem; }
+.storage-claim > * + *, .storage-claim [aria-live] > * + * { margin-top: var(--space-3); }

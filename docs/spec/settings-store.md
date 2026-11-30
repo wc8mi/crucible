@@ -316,6 +316,9 @@ a good CRC) exists anywhere in the region. Then:
 - Every erase and program in the region is refused. `storage_sector_write` and `storage_write` fail
   (`storage.foreign_refusals`), so codeplug edits and CPS commits fail too (the journal is the region). The CPS
   shim refuses `X 1` (`cps-protocol.md` 2.3).
+- An edit on the radio that fails to write the codeplug says why: the toast is "Storage not set up: use the Codeplug
+  Editor" (`STORE_ERR_STORAGE_FOREIGN`) instead of "Couldn't write the codeplug: not saved"
+  (`ui_svc_storage.c` `cp_write_text`).
 - `settings_init()` returns `SETTINGS_FOREIGN` and the radio runs on the defaults in RAM; changes are kept in RAM
   and not saved.
 - The debug link's view shows `settings.load=foreign`, `storage.region=foreign`, `storage.journal=foreign` and
@@ -334,9 +337,12 @@ rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot
 send it:
 
 - The web radio programming utility, right after a full backup (the backup holds the whole SPI flash, the region
-  included), when `STORAGE INFO` reports the region foreign. The Codeplug Editor checks before every write and, on a
-  foreign region, explains and claims only when the user confirms. Both poll INFO until the region is ours (20 s
-  limit).
+  included), when `STORAGE INFO` reports the region foreign. After a firmware update it checks `STORAGE INFO` and, on a
+  foreign region, explains, offers a backup of the whole memory first (the only scope that holds the region) and
+  claims only when the user confirms after it; going on without a backup is a button of its own that says it erases,
+  "Not now" leaves the region as it is, and no claim starts while the backup reads (`storageclaim.js`). The Codeplug Editor
+  checks before every write and, on a foreign region, explains and claims only when the user confirms. All poll INFO
+  until the region is ours (20 s limit).
 - `rfoundry_debug.py storage claim --out DIR`:
 
 

@@ -106,6 +106,27 @@ WORDS = {
     'flash.backup.run': 'Make the backup',
     'flash.backup.saved': 'The backup is saved as “{name}” ({size} KB). Keep it in a safe place.',
     'flash.nav.finish_no_backup': 'Finish without a backup',
+    'flash.storage.preparing': 'The radio prepares its settings area. The backup has the data of the previous firmware.',
+    'flash.storage.done': 'The settings area is ready. The radio keeps its settings and accepts channels.',
+    'flash.storage.failed': 'STOP: The radio did not prepare its settings area. It does not keep settings or accept '
+                            'channels. Open the Codeplug Editor and select Write to Radio. It prepares the radio.',
+    'flash.storage.claim.title': 'Prepare the settings area of the radio',
+    'flash.storage.claim.lead': 'The settings area of the radio has data from the previous firmware. Until you prepare '
+                                'it, the radio does not keep settings. Each channel or zone change on the radio shows '
+                                '"Storage not set up".',
+    'flash.storage.claim.erases': 'CAUTION: The preparation erases that data. To keep a copy, make a backup of all data '
+                                  'first. The backup is the only copy.',
+    'flash.storage.claim.backup_first': 'Make a backup first',
+    'flash.storage.claim.skip_backup': 'Erase without a backup',
+    'flash.storage.claim.not_now': 'Not now',
+    'flash.storage.claim.later': 'The settings area did not change. Changes on the radio fail until you prepare it. '
+                                 'Update the radio again, or write to the radio from the Codeplug Editor.',
+    'flash.storage.claim.backed_up': 'The backup is saved. Prepare the settings area now. This erases the data of the '
+                                     'previous firmware on the radio.',
+    'flash.storage.claim.run': 'Prepare the settings area',
+    'flash.storage.claim.working': 'Wait',
+    'flash.storage.claim.working_text': 'The radio prepares its settings area. This takes some seconds.',
+    'flash.storage.claim.retry': 'Try again',
     'flash.nav.finish_no_channels': 'Finish without channels',
     'report.something_wrong': 'Is there a problem?',
     'flash.channels.reading': 'Reading the channels',

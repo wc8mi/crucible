@@ -6591,6 +6591,11 @@ msgid "* more  Back"
 msgstr "* 更多  返回"
 
 #: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_STORAGE_FOREIGN"
+msgid "Storage not set up: use the Codeplug Editor"
+msgstr "存储未设置：请用电台频率编辑器"
+
+#: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
 msgid "Couldn't write the codeplug: not saved"
 msgstr "电台频率写入失败：未保存"
