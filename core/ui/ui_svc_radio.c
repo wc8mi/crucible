@@ -250,6 +250,12 @@ bool ui_svc_hear_all(bool on)
 	return true;
 }
 
+bool ui_svc_hear_all_side(uint8_t side)
+{
+	radio_req_dual_hear_all(side);
+	return true;
+}
+
 #if CONFIG_DMR_PRIVACY
 // On: the key slot in use (settings_t.privacy_active), else the first slot holding a valid key. False when no slot
 // does (the UI says to add one). Off keeps the key in its slot (settings-store.md 3.1)

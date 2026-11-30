@@ -40,6 +40,7 @@ WEAK bool ui_svc_vfo_sfr(uint8_t a) { (void)a; return false; }
 WEAK bool ui_svc_mode(uint8_t mode) { (void)mode; return false; }
 WEAK uint8_t ui_svc_vfo_copy(const radio_view_t *v) { (void)v; return VFO_COPY_NO_VFO; }
 WEAK bool ui_svc_hear_all(bool on) { (void)on; return false; }
+WEAK bool ui_svc_hear_all_side(uint8_t side) { (void)side; return false; }
 WEAK bool ui_svc_privacy(bool on) { (void)on; return false; }
 WEAK bool ui_svc_monitor(bool on) { (void)on; return false; }
 WEAK bool ui_svc_vox(bool on) { (void)on; return false; }

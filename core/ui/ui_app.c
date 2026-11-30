@@ -94,6 +94,7 @@ static uint32_t batt_warned_ms;
 #if CONFIG_DMR
 static uint64_t hear_all_key;		// the channel hear all by default last latched on (mode, zone, channel)
 static bool hear_all_scanned;		// hear all by default was asked for in this zone scan
+static uint64_t hear_all_dual[2];	// dual watch: the channel each side (A, B) latched on in this watch, as hear_all_key
 #endif
 static char emerg_name[CODEPLUG_NAME_LEN + 1];
 
@@ -2277,6 +2278,7 @@ void ui_app_init(void)
 #if CONFIG_DMR
 	hear_all_key = 0;
 	hear_all_scanned = false;
+	hear_all_dual[0] = hear_all_dual[1] = 0;
 #endif
 	has_quick_key = ui_has_action(ACT_QUICK);
 	has_unlock_key = has_quick_key || ui_has_action(ACT_BACK);
@@ -2337,6 +2339,7 @@ void ui_apply_setting(uint8_t id, int32_t v)
 #if CONFIG_DMR
 		hear_all_key = 0;
 		hear_all_scanned = false;	// turned on during a zone scan: on from now for the rest of it
+		hear_all_dual[0] = hear_all_dual[1] = 0;	// ... or a dual watch: each side at its next look
 #endif
 		break;
 	case UI_SET_MESSAGE_TONE: ui_st.message_tone = v != 0; break;
@@ -2791,8 +2794,15 @@ static void battery_tick(const radio_view_t *v)
 // Hear all by default (Settings > Talk & listen): latched on each time a channel with digital monitor is selected
 // (radio_dmon_mode: DMR, conventional NXDN and P25, M17), and again when a temporary mode change makes it one. A zone
 // scan asks for it once, so every digital stop hears all (the radio core carries it through the scan, #595), from
-// wherever the scan started. BACK on Home still turns it off: until the next channel, or for the rest of the scan.
-// Not in the VFO (dmr-voice.md) or the hotspot, and not by a dual watch or VFO scan passing through
+// wherever the scan started. Dual watch latches each side once per watch, at the receiver's first look at it (the core
+// keeps each side's latch across hops, dual_keep), so BACK on a side keeps that side off for the rest of the watch and
+// a side changed during the watch gets it. BACK on Home still turns it off: until the next channel, or for the rest of
+// the scan. Not in the VFO (dmr-voice.md) or the hotspot, and not by a VFO scan passing through
+static uint64_t hear_all_key_of(const radio_view_t *v)
+{
+	return ((uint64_t)(v->ch.mode + 1u) << 32) | ((uint32_t)v->zone_index << 16) | v->channel_number;
+}
+
 static void hear_all_tick(const radio_view_t *v)
 {
 	if (v->scan != SCAN_ZONE)
@@ -2807,13 +2817,37 @@ static void hear_all_tick(const radio_view_t *v)
 		}
 		return;
 	}
-	if (v->scan != SCAN_OFF)
+	bool here = !v->vfo && !v->hotspot && radio_dmon_mode(&v->ch);
+	uint64_t key = here ? hear_all_key_of(v) : 0;
+	if (v->scan == SCAN_DUAL) {
+		uint8_t i = v->dual_at & 1u;	// the side the view shows now
+		if (!here || key == hear_all_dual[i]) {
+			if (!here)
+				hear_all_dual[i] = 0;	// back on such a channel later in the watch: on again
+			return;
+		}
+		// Latched already (before the watch, or by this side's request once the core took it), or the channel
+		// the watch started on with its latch left as it was (on, or BACK before the watch): done for this watch
+		if (v->dmr.hear_all_latch || key == hear_all_key) {
+			hear_all_dual[i] = key;
+			return;
+		}
+		// The core latches only while the receiver is still on side i, so a hop since this view latches nothing; the
+		// next look at the side asks again. The latch then shows in the view, and the side counts as done
+		ui_svc_hear_all_side(i);
 		return;
-	if (v->vfo || v->hotspot || !radio_dmon_mode(&v->ch)) {
+	}
+	if (v->scan != SCAN_OFF) {
+		hear_all_dual[0] = hear_all_dual[1] = 0;
+		return;
+	}
+	if (key != 0 && (key == hear_all_dual[0] || key == hear_all_dual[1]))
+		hear_all_key = key;	// a dual watch stopped here: its latch, or BACK in it, stands
+	hear_all_dual[0] = hear_all_dual[1] = 0;
+	if (!here) {
 		hear_all_key = 0;	// back on such a channel later: on again
 		return;
 	}
-	uint64_t key = ((uint64_t)(v->ch.mode + 1u) << 32) | ((uint32_t)v->zone_index << 16) | v->channel_number;
 	if (key == hear_all_key)
 		return;
 	hear_all_key = key;

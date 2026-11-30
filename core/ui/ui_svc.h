@@ -173,7 +173,8 @@ static inline const char *ui_mode_name(uint8_t mode)
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
 uint8_t ui_svc_vfo_copy(const radio_view_t *v);
-bool ui_svc_hear_all(bool on);
+bool ui_svc_hear_all(bool on);			// on the selected channel in dual watch
+bool ui_svc_hear_all_side(uint8_t side);	// dual watch: on channel side (0 A, 1 B) if the receiver is still on it
 bool ui_svc_privacy(bool on);			// false also when there is no key: the UI says how to add one
 bool ui_svc_monitor(bool on);			// FM monitor latch
 bool ui_svc_vox(bool on);

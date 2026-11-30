@@ -75,6 +75,8 @@
 #define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
 #define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
+#define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
+#define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
 // Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
 // further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home
 #if CONFIG_SCAN
@@ -1493,6 +1495,41 @@ static const flow_t flows[] = {
 	  "scanning=1 scanhearall=0", 3, false },
 	{ "S hear all by default turned on during a zone scan", "chhz:3,146520000 dlpos:3 ok 6 1", HEAR_ALL_DEFAULT,
 	  "scanning=1 scanhearall=1", 12, false },
+#if CONFIG_DUAL_WATCH
+	// Dual watch latches each side once per watch, at the receiver's look at it; the core keeps each side's latch
+	// across hops, so BACK on one side stays until the watch ends, and a side changed in the watch gets it
+	{ "S hear all by default: dual watch, A", HEAR_ALL_DUAL, "tune:a", "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, B", HEAR_ALL_DUAL, "tune:b", "dual=1 pos=5 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, both after hops", HEAR_ALL_DUAL, "tune:b tune:a tune:b tune:a",
+	  "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, BACK on B stays", HEAR_ALL_DUAL " tune:b long:selectab", "back tune:a tune:b",
+	  "dual=1 sel=B pos=5 hearall=0", 1, false },
+	{ "S hear all by default: dual watch, BACK on B leaves A", HEAR_ALL_DUAL " tune:b long:selectab back",
+	  "tune:a", "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, BACK on A stays", HEAR_ALL_DUAL " tune:b", "back tune:b tune:a",
+	  "dual=1 sel=A pos=3 hearall=0", 1, false },
+	{ "S hear all by default: dual watch, B changed after BACK", HEAR_ALL_DUAL " tune:b long:selectab back",
+	  "up tune:a tune:b", "dual=1 sel=B bpos=6 pos=6 hearall=1", 1, false },
+	{ "S hear all by default: dual watch, B changed, A kept", HEAR_ALL_DUAL " tune:b long:selectab back up",
+	  "tune:a", "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch stopped on B after BACK", HEAR_ALL_DUAL " tune:b long:selectab back",
+	  "quick 7 wait:300", "dual=0 pos=5 hearall=0", 2, false },
+	{ "S hear all by default: BACK before dual watch stays", HEAR_ALL_DEFAULT " back quick 7 ctx 3 5 ok wait:3000",
+	  "tune:b tune:a", "dual=1 pos=3 hearall=0", 0, false },
+	{ "S hear all by default off: dual watch", "quick 7 ctx 3 5 ok wait:3000", "tune:b", "dual=1 pos=5 hearall=0", 0,
+	  false },
+	{ "S hear all by default: dual watch, FM side", HEAR_ALL_DEFAULT " quick 7 ctx 3 1 ok wait:3000", "tune:b",
+	  "dual=1 pos=1 mode=fm hearall=0", 0, false },
+#if CONFIG_NXDN && CONFIG_P25
+	// A NXDN, B P25: stored channels in their own modes
+	{ "S hear all by default: dual watch, NXDN and P25", HEAR_ALL_DUAL_AIR, "tune:a tune:b",
+	  "dual=1 pos=5 mode=p25 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, NXDN and P25, back on A", HEAR_ALL_DUAL_AIR, "tune:b tune:a",
+	  "dual=1 pos=3 mode=nxdn hearall=1", 0, false },
+	{ "S hear all by default: dual watch, BACK on P25 stays", HEAR_ALL_DUAL_AIR " tune:b long:selectab",
+	  "back tune:a tune:b", "dual=1 pos=5 mode=p25 hearall=0", 1, false },
+#endif
+#endif
 	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down ok", "set70=0", 10, false },
 #if CONFIG_TX_MIC_LIMITER
 	// The Digital AGC rows sit near the end of Talk & listen (TL_* above): with a switch On its rows are dimmed and
