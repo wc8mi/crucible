@@ -105,6 +105,18 @@ targets while PTT is held or a transmission is active, but keep the applied tran
 transmission. Apply the newest valid target as soon as the transmitter is off. The radio HAL has no operation for
 changing TX frequency while keyed, so do not call the initial TX setup again mid-call.
 
+Every receive retune restarts the board's receiver (its RF chip goes idle and back to receive, or its synthesizers are
+programmed again) and the core's squelch, which the speaker plays as a click. The transmit frequency costs no retune:
+the board gets it at key-up. So the two sides have separate deadbands (`core/radio/radio_sm.c`):
+
+| Deadband | Value | Why |
+|---|---|---|
+| Receive | 1 kHz | Narrow FM tolerates it: 1 kHz is 40 % of the 2.5 kHz deviation and inside the 12.5 kHz channel filter, about the error of a 2.5 ppm reference at 435 MHz. The fastest Doppler rate, at TCA of a high pass, is about f·v²/(c·d): with v = 7.3 km/s and d = 600 km, about 130 Hz/s at 435 MHz and 45 Hz/s at 145 MHz. That is one retune every 8 s or more on 70 cm (every 20 s or more on 2 m) at the fastest point, and about 20 (70 cm) or 7 (2 m) in a whole pass, against one a second with a 10 Hz deadband |
+| Transmit | 10 Hz | Applied only between transmissions, with no retune: a new uplink frequency alone does not call the receive set-up |
+
+Both values are well above every board's frequency step (tens of Hz at most). The receiver moves to the exact target
+when the difference reaches the deadband, so the offset left stays under 1 kHz.
+
 Every target still passes through the normal radio state machine and board band/range validation. A target rejected by
 those checks is not applied. Tracking must not undo a transmit inhibit or other channel safety rule. When tracking is
 stopped, the selected channel changes, or required inputs become invalid, remove the tracking override and restore the

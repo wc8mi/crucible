@@ -32,6 +32,9 @@ the TLEs are 14 days old.
 
 The radio tracks in FM at 12.5 kHz. For SO-50, hold **OK** to send the 74.4 Hz tone for 2 s.
 
+The receiver changes its frequency in steps of 1 kHz during a pass. Each step can make a short click. Near the middle
+of a high pass, the steps come approximately every 8 s. The radio sets the transmit frequency when you push PTT.
+
 **Settings > Talk & listen > Pass squelch** sets the squelch during a pass. The default is **Open**.
 
 ## Date and time

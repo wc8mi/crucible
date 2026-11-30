@@ -1128,7 +1128,21 @@ static void test_satellite_override(void)
 	CHECK(hw.rx_calls == rx_calls);
 	CHECK(sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 10u);
 	req(RREQ_PTT, 0);
-	CHECK(sm.view.ch.rx_hz == nominal_rx + 20u && sm.view.ch.tx_hz == nominal_tx + 20u);
+	// After the transmission the uplink takes the newest target; 10 Hz is inside the downlink's deadband
+	CHECK(sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 20u);
+	// A new uplink alone never retunes the receiver (a click on the speaker): the board gets it at key-up
+	rx_calls = hw.rx_calls;
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 900u, nominal_tx + 500u, 900, 500, now);
+	CHECK(hw.rx_calls == rx_calls && sm.view.ch.rx_hz == nominal_rx + 10u && sm.view.ch.tx_hz == nominal_tx + 500u);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == nominal_tx + 500u);
+	req(RREQ_PTT, 0);
+	sm.view.state = RS_IDLE;
+	// 1 kHz off: the receiver follows
+	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
+				 true, nominal_rx + 1010u, nominal_tx + 500u, 1010, 500, now);
+	CHECK(hw.rx_calls > rx_calls && hw.rx_hz == nominal_rx + 1010u);
 	radio_sm_satellite_update(&sm, true, 2u, 3u, nominal_rx, nominal_tx, 670u,
 				 true, 100000000u, 100000000u, 0, 0, now + 30u);
 	CHECK(sm.satellite_view.status == 1u);
@@ -1192,6 +1206,64 @@ static void test_satellite_override(void)
 	req(RREQ_PTT, 0);
 	CHECK(sm.view.ch.rx_hz == restore_rx && sm.view.ch.tx_hz == restore_tx);
 	CHECK(sm.view.ch.mode == restore_mode);
+}
+
+static uint64_t isqrt64(uint64_t v)
+{
+	uint64_t r = 0u, bit = 1ull << 62;
+	while (bit > v)
+		bit >>= 2;
+	for (; bit != 0u; bit >>= 2) {
+		if (v >= r + bit) {
+			v -= r + bit;
+			r = (r >> 1) + bit;
+		} else {
+			r >>= 1;
+		}
+	}
+	return r;
+}
+
+// A satellite's Doppler shift on f_hz at t_s from TCA: a straight flyby at 7.3 km/s passing 600 km away, which gives a
+// 70 cm downlink about 130 Hz/s at TCA (a high LEO pass: satellite.md 4). Approaching is positive
+static int32_t flyby_doppler_hz(uint32_t f_hz, int32_t t_s)
+{
+	const int64_t v_ms = 7300, d_m = 600000, c_ms = 299792458;
+	int64_t x = v_ms * t_s;
+	int64_t r = (int64_t)isqrt64((uint64_t)(d_m * d_m + x * x));
+	int64_t range_rate = v_ms * x / r;	// m/s, negative while it approaches
+	return (int32_t)(-(int64_t)f_hz * range_rate / c_ms);
+}
+
+// A whole pass: the receiver retunes about once per kilohertz of Doppler, not once a second (each retune is a click
+// on the speaker), stays within the deadband of the target, and the uplink follows to the hertz with no retune at all
+static void test_satellite_pass_retunes(void)
+{
+	setup_codeplug();
+	start();
+	const uint32_t down = 436795000u, up = 145850000u;
+	int rx_calls = -1, updates = 0;
+	uint32_t worst_rx = 0u, worst_tx = 0u;
+	for (int32_t t = -450; t <= 450; t++, updates++) {
+		uint32_t rx = (uint32_t)((int32_t)down + flyby_doppler_hz(down, t));
+		uint32_t tx = (uint32_t)((int32_t)up - flyby_doppler_hz(up, t));
+		now += 1000u;
+		radio_sm_satellite_update(&sm, true, 2u, 3u, down, up, 670u, true, rx, tx,
+					 (int64_t)rx - down, (int64_t)tx - up, now);
+		if (rx_calls < 0)
+			rx_calls = hw.rx_calls;	// from the first update on: that one sets the channel up
+		uint32_t erx = hw.rx_hz > rx ? hw.rx_hz - rx : rx - hw.rx_hz;
+		uint32_t etx = sm.view.ch.tx_hz > tx ? sm.view.ch.tx_hz - tx : tx - sm.view.ch.tx_hz;
+		worst_rx = erx > worst_rx ? erx : worst_rx;
+		worst_tx = etx > worst_tx ? etx : worst_tx;
+	}
+	int retunes = hw.rx_calls - rx_calls;
+	// About 21 kHz of Doppler over the pass: some 21 retunes against 900 one-second updates
+	CHECK(updates == 901);
+	CHECK(retunes >= 15 && retunes <= 25);
+	CHECK(worst_rx < 1000u);
+	CHECK(worst_tx < 10u);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.satellite_view.tracking);
 }
 
 #if CONFIG_FM_TX_TONES
@@ -14224,6 +14296,7 @@ int main(void)
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
+	test_satellite_pass_retunes();
 	test_satellite_pass_squelch();
 	test_satellite_listen_only_refuses_ptt();
 #if CONFIG_FM_TX_TONES

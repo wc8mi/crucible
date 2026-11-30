@@ -1030,7 +1030,12 @@ static void bcast_status(radio_sm_t *sm, radio_status_t *st)
 #endif
 
 #if CONFIG_SATELLITE_TLE
-#define RADIO_SATELLITE_DEADBAND_HZ 10u
+// Doppler deadbands (satellite.md 4). Receive: a retune restarts the receiver, which the speaker hears as a click, so
+// the downlink follows in steps of RADIO_SATELLITE_RX_DEADBAND_HZ, a fraction of narrow FM's deviation, about every
+// 6 s at the fastest Doppler rate of a 70 cm pass and far less often elsewhere in it. Transmit: the uplink is applied
+// only at the next key-up and costs no retune, so it follows closely
+#define RADIO_SATELLITE_RX_DEADBAND_HZ 1000u
+#define RADIO_SATELLITE_TX_DEADBAND_HZ 10u
 
 static bool satellite_same_channel(const radio_sm_t *sm)
 {
@@ -1222,12 +1227,13 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 		sm->satellite_config_pending = false;
 		sm->satellite_restore_config_pending = false;
 	}
-	bool changed_freq = sm->view.ch.rx_hz != rx_hz || sm->view.ch.tx_hz != tx_hz;
+	// Only a new receive frequency (or set-up) retunes: the transmit one is handed to the board when it keys (key_tx)
+	bool changed_rx = sm->view.ch.rx_hz != rx_hz;
 	sm->view.ch.rx_hz = rx_hz;
 	sm->view.ch.tx_hz = tx_hz;
 	sm->satellite_applied_rx_hz = rx_hz;
 	sm->satellite_applied_tx_hz = tx_hz;
-	if (changed_freq || changed_config)
+	if (changed_rx || changed_config)
 		tune(sm, now_ms);
 	else
 		changed(sm);
@@ -1312,13 +1318,13 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 	if (targets_valid) {
 		if (sm->satellite_view.nominal_rx_hz == 0u)
 			rx_hz = 0u;
-		else if (rx_hz > sm->view.ch.rx_hz ? rx_hz - sm->view.ch.rx_hz < RADIO_SATELLITE_DEADBAND_HZ :
-			 sm->view.ch.rx_hz - rx_hz < RADIO_SATELLITE_DEADBAND_HZ)
+		else if (rx_hz > sm->view.ch.rx_hz ? rx_hz - sm->view.ch.rx_hz < RADIO_SATELLITE_RX_DEADBAND_HZ :
+			 sm->view.ch.rx_hz - rx_hz < RADIO_SATELLITE_RX_DEADBAND_HZ)
 			rx_hz = sm->view.ch.rx_hz;
 		if (sm->satellite_view.nominal_tx_hz == 0u)
 			tx_hz = 0u;
-		else if (tx_hz > sm->view.ch.tx_hz ? tx_hz - sm->view.ch.tx_hz < RADIO_SATELLITE_DEADBAND_HZ :
-			 sm->view.ch.tx_hz - tx_hz < RADIO_SATELLITE_DEADBAND_HZ)
+		else if (tx_hz > sm->view.ch.tx_hz ? tx_hz - sm->view.ch.tx_hz < RADIO_SATELLITE_TX_DEADBAND_HZ :
+			 sm->view.ch.tx_hz - tx_hz < RADIO_SATELLITE_TX_DEADBAND_HZ)
 			tx_hz = sm->view.ch.tx_hz;
 		sm->satellite_view.rx_offset_hz = rx_offset_hz;
 		sm->satellite_view.tx_offset_hz = tx_offset_hz;
