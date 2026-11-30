@@ -236,9 +236,16 @@ static void step_update(radio_sm_t *sm)
 	sm->view.vfo_step_auto = sm->vfo_step_set == 0;
 }
 
+#if CONFIG_SATELLITE_TLE
+static bool satellite_pass_up(const radio_sm_t *sm);
+#endif
+
 static void changed(radio_sm_t *sm)
 {
 	step_update(sm);	// every change that can move the width comes here
+#if CONFIG_SATELLITE_TLE
+	sm->view.sat_pass = satellite_pass_up(sm);	// every satellite update ends here (or in tune, which comes here)
+#endif
 	sm->serial++;
 }
 
@@ -502,6 +509,9 @@ bool radio_view_wakes(const radio_view_t *v)
 {
 	if (v->hotspot) {
 		return false;		// the host's traffic
+	}
+	if (v->sat_pass) {
+		return true;		// a pass: the sky plot and countdown stay readable whatever the squelch does
 	}
 	switch (v->state) {
 	case RS_TX:
@@ -1057,13 +1067,20 @@ static bool satellite_tx_active(const radio_sm_t *sm)
 
 static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
 
+// A tracked satellite is up, AOS to LOS, on the channel tracking set up: the window of the pass squelch and the lit
+// screen (view.sat_pass)
+static bool satellite_pass_up(const radio_sm_t *sm)
+{
+	return sm->satellite_session && sm->satellite_view.tracking &&
+	       sm->satellite_view.status == SATELLITE_TRACKING_VISIBLE && satellite_same_channel(sm);
+}
+
 // The pass squelch (satellite.md, Pass squelch): its level while the tracked satellite is up, AOS to LOS, on the
 // tracked channel, unless the setting is Normal or the user changed the squelch during this pass;
 // RADIO_SAT_SQUELCH_NONE otherwise
 static uint8_t satellite_pass_squelch(const radio_sm_t *sm)
 {
-	if (!sm->satellite_session || sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE ||
-	    sm->satellite_squelch_yield || sm->satellite_squelch > RADIO_SQUELCH_MAX || !satellite_same_channel(sm))
+	if (!satellite_pass_up(sm) || sm->satellite_squelch_yield || sm->satellite_squelch > RADIO_SQUELCH_MAX)
 		return RADIO_SAT_SQUELCH_NONE;
 	return sm->satellite_squelch;
 }

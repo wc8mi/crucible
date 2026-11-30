@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UI task: boot splash, the frame pacing, the backlight, and the glue between the RTOS and the UI's behavior in
 // ui_app.c (which the host simulator runs without an RTOS). Reads the radio view and posts requests; never touches
 // the radio hardware.
 //
 // Backlight: full on any key, a banner or an emergency, and while the radio does something the user would want to see
-// (radio_view_wakes: a call that plays, an open FM squelch, their own transmission; never ARS, ACKs or other data the
-// radio sends or takes on its own); dims to a fifth after the time-out (Settings > Display, default 30 s), off after
-// four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
+// (radio_view_wakes: a call that plays, an open FM squelch, their own transmission, a tracked satellite's pass from AOS
+// to LOS whatever the squelch; never ARS, ACKs or other data the radio sends or takes on its own); dims to a fifth
+// after the time-out (Settings > Display, default 30 s), off after four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
 // sends them to the radio directly).
 #include "board.h"
 #include "hal_time.h"

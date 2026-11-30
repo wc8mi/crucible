@@ -136,6 +136,9 @@ pass without holding Monitor. Settings > Talk & listen > **Pass squelch** choose
 pass ends; the next pass starts on the setting again. Below the horizon and when tracking stops, the radio's own
 squelch is back.
 
+The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the
+countdown stay readable. Before AOS and after LOS, the Display settings' dim and off times apply as usual.
+
 ## Stop tracking
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore

@@ -38,6 +38,9 @@ of a high pass, the steps come about every 8 s. The radio sets the transmit freq
 
 **Settings > Talk & listen > Pass squelch** sets the squelch during a pass. The default is **Open**.
 
+The screen stays on at full brightness from AOS to LOS while the radio tracks the satellite. Before and after the pass,
+the screen dims and goes off at the usual times.
+
 ## Date and time
 <!-- requires: CLOCK -->
 
