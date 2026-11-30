@@ -21,6 +21,7 @@ import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { modeChoices, modeWhere, zoneWhere } from "./filters.js";
+import { aprsForm } from "./aprsform.js";
 import { History } from "./undo.js";
 import { zonePick } from "./zonesfield.js";
 import { joinZone, leaveZone } from "../codeplug/zones.js";
@@ -296,7 +297,7 @@ function renderView(p) {
 			return err;
 		},
 		onSelect: () => S.grid?.update(),
-		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" ? (r) => openRecord(tab, r) : null,
+		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" || tab === "aprs" ? (r) => openRecord(tab, r) : null,
 	});
 	const actions = h("div", { class: "ed-actions" });
 	const update = () => actions.replaceChildren(...tableActions(tab, g));
@@ -545,6 +546,8 @@ function openRecord(tab, r) {
 	} else if (tab === "rxLists") {
 		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
 			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)), { name: r.name });
+	} else if (tab === "aprs") {
+		formDialog(t("editor.aprs.title", { name: r.name }), aprsForm(t), r, t, (work) => change(t("editor.undo.edit"), () => Object.assign(r, work)));
 	}
 }
 
