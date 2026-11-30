@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Radio Reference
 
@@ -69,7 +70,7 @@ On a radio without a key for a job, the menus reach it:
 | Power level | **\***, **1** (quick settings, Power) |
 | Change the zone | **OK**, **4** (Zones), pick a zone |
 | Talk target | **\***, **8** |
-| Monitor | **\***, **5** latches it |
+| Monitor | **\***, **6** latches it |
 | Emergency | No other way on the radio yet |
 
 ## Dual watch on each radio
