@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR engine (drivers/modem/hrc7000/hrc7000_dmr.c) on plain arrays standing in for the modem registers and
 // buffers: RX_TYPE_INFO decode, send types, the receive path (events, slot numbers, voice access flag, CRC policy,
 // late entry), the transmit schedule (one burst every other tick, PA one-shot, RF switch, drain, TX_DONE), polite
@@ -1513,9 +1514,10 @@ static void test_tx_repeater_lock(void)
 {
 	// The repeater's slots: slot n (started at the n-th tick from here) carries TC n & 1. Its burst's deframe comes
 	// late in slot n, or just after the interrupt that starts slot n + 1; the first TX-vector interrupt a slot after
-	// the last receive one, or 5 ms after it in the same slot: every way the same lock and TX slot
-	for (int mode = 0; mode < 4; mode++) {
-		int early = mode & 1, same = mode >> 1;
+	// the last receive one, or 5 ms after it in the same slot: every way the same lock and TX slot. With miss, the
+	// burst read at k == 2 is lost (a weak repeater): the lock comes one burst later, on the same slot
+	for (int run = 0; run < 8; run++) {
+		int early = run & 1, same = (run >> 1) & 1, miss = run >> 2;
 		for (int ts = 1; ts <= 2; ts++) {
 			setup();
 			hrc7000_dmr_run(&eng);
@@ -1528,11 +1530,13 @@ static void test_tx_repeater_lock(void)
 			CHECK(REG(C7_LAYER2_CONTROL) == 0xC4);	// through a repeater: TX slots follow the receiver
 			int n = -1;
 			REG(C7_LAYER2_SLOTON) = 0;
-			for (int k = 0; k < 4; k++) {		// four bursts, TC alternating: locked with the last
+			for (int k = 0; k < 4 + miss; k++) {	// four bursts, TC alternating: locked with the last
 				CHECK(REG(C7_LOCAL_CC) == (LOCAL_CC_ANY | 1u));	// the lock wait hears every code
 				tick(false);
 				n++;
-				if (early) {
+				if (miss && k == 2) {
+					// lost: nothing read this slot
+				} else if (early) {
 					if (k > 0) {
 						deframe_at(rti(0, 9, 1, 1, 0, (uint8_t)((k - 1) & 1)), 2000);
 					}
@@ -1550,7 +1554,7 @@ static void test_tx_repeater_lock(void)
 				CHECK(REG(C7_LOCAL_CC) == (LOCAL_CC_ANY | 1u));
 				tick(false);
 				n++;
-				deframe_at(rti(0, 9, 1, 1, 0, 1), 2000);
+				deframe_at(rti(0, 9, 1, 1, 0, (uint8_t)((3 + miss) & 1)), 2000);	// the last slot's burst
 			}
 			CHECK(eng.st.rx_lc_header == 0 && hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_SLOTON) == 0);
 			tick(false);				// arms: no LAYER2 write but TXRX
@@ -1588,6 +1592,31 @@ static void test_tx_repeater_lock(void)
 		rejected += count_kind(DMR_EV_TX_REJECTED, NULL);
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
+
+	// No lock (a constant TC every other slot, as a direct mode sender with BS sync keys): each gap fits its TC, but
+	// with no slot-apart TC change the TC is never trusted, so a repeater channel refuses rather than guess a slot
+	for (int tc = 0; tc < 2; tc++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		hrc7000_dmr_configure(&eng, &cfg);
+		tick(false);
+		deframe_at(rti(0, 9, 1, 1, 1, (uint8_t)tc), 25000);
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+		rejected = 0;
+		int run = 0;
+		bool seen = false;
+		for (int i = 0; i < 40 && hrc7000_dmr_is_transmitting(&eng); i++) {
+			tick(false);
+			if (i & 1) {
+				deframe_at(rti(0, 9, 1, 1, 1, (uint8_t)tc), 25000);
+				run = eng.tc_agree > run ? eng.tc_agree : run;	// the gaps count; no TC change ever does
+				seen |= eng.cach_seen || eng.tc_flips != 0;
+			}
+			rejected += count_kind(DMR_EV_TX_REJECTED, NULL);
+		}
+		CHECK(run >= 4 && !seen);
+		CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
+	}
 }
 
 // A direct mode station with BS sync (a simplex hotspot) keys every other slot with no CACH, so the TC the chip reports
