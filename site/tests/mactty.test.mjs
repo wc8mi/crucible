@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 import { crc32, equal } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
-import { F4Stub, f4Image, readMode, APP_BASE, BLOCK, PEEK_SMALL, SUM_SMALL, OP } from "../static/js/flasher/f4stub.js";
+import { F4Stub, f4Image, readMode, unescaping, escapeFF, APP_BASE, BLOCK, MEM_SPI, PEEK_SMALL, SUM_SMALL, OP } from "../static/js/flasher/f4stub.js";
 import { FRAME, StubError } from "../static/js/flasher/stub.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -27,6 +27,7 @@ const stubJson = json("f4-stub.json");
 const image = f4Image(stubJson);
 const FLASH_BASE = 0x08000000;
 // a loader board with a codec in the internal flash, so an update reads the codec descriptor
+const V6 = { stubVersion: 6 };	// a loader from before ESCAPE: the page falls back to small PEEKs
 const BOARD = Object.keys(fb.f4stub.boards).find((id) => fb.f4stub.boards[id].codec);
 const at = (radio, addr, n) => radio.flash.subarray(addr - FLASH_BASE, addr - FLASH_BASE + n);
 
@@ -97,9 +98,9 @@ function firmware(seed, size) {
 	return d;
 }
 
-async function radioWith(boardId = BOARD) {
+async function radioWith(boardId = BOARD, opts = {}) {
 	const sim = await simulation(fb, boardId, 7);
-	const radio = new FakeRadio(sim, { state: "rfoundry", spiSize: 0x200000 });
+	const radio = new FakeRadio(sim, { state: "rfoundry", spiSize: 0x200000, ...opts });
 	radio.flash.set(firmware(1, 0x30000), APP_BASE - FLASH_BASE);
 	const ops = [];
 	const op = radio.stubOp.bind(radio);
@@ -107,11 +108,13 @@ async function radioWith(boardId = BOARD) {
 	return { sim, radio, ops };
 }
 
-// The hand-over over the plain stream, then every byte from the radio through the Mac's tty
+// The hand-over over the plain stream, then every byte from the radio through the Mac's tty: the tty goes under the
+// page's decoding, and a HELLO starts the session over it (ESCAPE again from a v7 loader)
 async function enterMac(radio, read, log = () => {}) {
 	const s = new F4Stub(radio.serialStream(), { log, reopen: async () => radio.serialStream(), board: fb.f4stub.boards[radio.board.id], read });
 	await s.enterFromRFoundry(image, () => {}, { entry: stubJson.run });
-	s.s = macTty(s.s);
+	s.s = macTty(s.s.plain ?? s.s);
+	await s.hello();
 	await s.configure();
 	return s;
 }
@@ -122,21 +125,22 @@ async function shortIdle(fn) {
 	try { return await fn(); } finally { FRAME.idle = idle; }
 }
 
-test("read mode: 384-byte PEEKs on macOS, 4 KB records elsewhere", () => {
-	for (const p of ["MacIntel", "macOS", "MacPPC"]) assert.deepEqual(readMode("", p), { how: "peek", n: PEEK_SMALL, why: "macOS", bad: null }, p);
+test("read mode: escaped records (384-byte PEEKs from an older loader) on macOS, 4 KB records elsewhere", () => {
+	for (const p of ["MacIntel", "macOS", "MacPPC"]) assert.deepEqual(readMode("", p), { how: "escape", n: PEEK_SMALL, why: "macOS", bad: null }, p);
 	for (const p of ["Linux x86_64", "Win32", "Windows", "Linux", "", "CrOS"]) assert.deepEqual(readMode("", p), { how: "read", n: BLOCK, why: "default", bad: null }, p);
 	assert.equal(readMode().how, "read");
 });
 
 test("read mode: ?serialread= overrides the platform, and a value it doesn't know is logged and ignored", () => {
 	assert.deepEqual(readMode("?serialread=read", "MacIntel"), { how: "read", n: BLOCK, why: "?serialread=read", bad: null });
+	assert.deepEqual(readMode("?serialread=Escape", "Win32"), { how: "escape", n: PEEK_SMALL, why: "?serialread=Escape", bad: null });
 	assert.deepEqual(readMode("?serialread=peek", "Linux x86_64"), { how: "peek", n: PEEK_SMALL, why: "?serialread=peek", bad: null });
 	assert.deepEqual(readMode("?serialread=peek:256", "Win32"), { how: "peek", n: 256, why: "?serialread=peek:256", bad: null });
 	assert.deepEqual(readMode("?version=v0.4.1&serialread=PEEK:4096", "MacIntel"), { how: "peek", n: 4096, why: "?serialread=PEEK:4096", bad: null });
 	assert.equal(readMode("?serialread=peek:1", "").n, 1);
 	for (const bad of ["peek:0", "peek:4097", "peek:", "peek:abc", "slow", "", "readx"]) {
 		const q = `?serialread=${encodeURIComponent(bad)}`;
-		assert.deepEqual(readMode(q, "MacIntel"), { how: "peek", n: PEEK_SMALL, why: "macOS", bad }, bad);
+		assert.deepEqual(readMode(q, "MacIntel"), { how: "escape", n: PEEK_SMALL, why: "macOS", bad }, bad);
 		assert.deepEqual(readMode(q, "Linux x86_64"), { how: "read", n: BLOCK, why: "default", bad }, bad);
 	}
 });
@@ -144,7 +148,11 @@ test("read mode: ?serialread= overrides the platform, and a value it doesn't kno
 test("the stub's log names the read mode at the start, and a bad override", () => {
 	const lines = [];
 	new F4Stub({}, { log: (l) => lines.push(l), read: readMode("?serialread=nope", "MacIntel") });
-	assert.deepEqual(lines, ["?serialread=nope is not read or peek[:1-4096]: ignored", "flash reads: 384-byte PEEKs, one at a time (macOS)"]);
+	assert.deepEqual(lines, ["?serialread=nope is not read, escape or peek[:1-4096]: ignored",
+		"flash reads: 4 KB READ records with no 0xFF on the wire (ESCAPE); 384-byte PEEKs from a loader older than v7 (macOS)"]);
+	lines.length = 0;
+	new F4Stub({}, { log: (l) => lines.push(l), read: readMode("?serialread=peek", "MacIntel") });
+	assert.deepEqual(lines, ["flash reads: 384-byte PEEKs, one at a time (?serialread=peek)"]);
 	lines.length = 0;
 	new F4Stub({}, { log: (l) => lines.push(l), read: readMode("?serialread=read", "MacIntel") });
 	assert.deepEqual(lines, ["flash reads: 4 KB READ records (?serialread=read)"]);
@@ -178,8 +186,8 @@ test("macOS: 4 KB READ records of firmware lose bytes in the tty and the read gi
 	assert.ok(lines.some((l) => /stalled after \d+ of 4103 bytes/.test(l)), "the log shows the short record");
 });
 
-test("macOS: small PEEKs, one in flight, read the same flash byte for byte; blank blocks are not read", async () => {
-	const { radio, ops } = await radioWith();
+test("macOS, v6 loader: small PEEKs, one in flight, read the same flash byte for byte; blank blocks are not read", async () => {
+	const { radio, ops } = await radioWith(BOARD, V6);
 	const s = await enterMac(radio, readMode("", "MacIntel"));
 	const start = APP_BASE + 0x2C000, n = 0x8000;	// the image's last 16 KB, then 16 KB of erased flash
 	radio.flash.fill(0xFF, start + 0x4000 - FLASH_BASE, start + n - FLASH_BASE);
@@ -191,8 +199,8 @@ test("macOS: small PEEKs, one in flight, read the same flash byte for byte; blan
 	assert.equal(ops.filter((o) => o === OP.PEEK).length, 4 * Math.ceil(BLOCK / PEEK_SMALL), "4 written blocks, 11 PEEKs each");
 });
 
-test("macOS: a 1 MB read through the Mac tty reads every byte; its CRCs come in SUMS replies of 64 blocks", async () => {
-	const { radio, ops } = await radioWith();
+test("macOS, v6 loader: a 1 MB read through the Mac tty reads every byte; its CRCs come in SUMS replies of 64 blocks", async () => {
+	const { radio, ops } = await radioWith(BOARD, V6);
 	const s = await enterMac(radio, readMode("", "MacIntel"));
 	// firmware in every 16th block, the rest erased: 256 CRCs (1,280 bytes in one SUMS before) and few PEEKs. Each
 	// firmware block's CRC-32 holds a 0xFF byte, so a SUMS reply too big for the tty loses bytes
@@ -211,8 +219,8 @@ test("macOS: a 1 MB read through the Mac tty reads every byte; its CRCs come in 
 	assert.equal(ops.filter((o) => o === OP.PEEK).length, (n / BLOCK / 16) * Math.ceil(BLOCK / PEEK_SMALL));
 });
 
-test("macOS: a PEEK the tty damages anyway is asked for again, and a block that differs from the radio's CRC is read again", async () => {
-	const { radio } = await radioWith();
+test("macOS, v6 loader: a PEEK the tty damages anyway is asked for again, and a block that differs from the radio's CRC is read again", async () => {
+	const { radio } = await radioWith(BOARD, V6);
 	const lines = [];
 	const s = await enterMac(radio, readMode("", "MacIntel"), (l) => lines.push(l));
 	// the SUMS reply for two blocks (16 bytes with its header) arrives whole, then the first PEEK reply loses a byte
@@ -232,8 +240,8 @@ test("macOS: a PEEK the tty damages anyway is asked for again, and a block that 
 	assert.ok(lines.some((l) => /block does not match the radio's CRC, reading again/.test(l)), "the damaged block was read again");
 });
 
-test("macOS: a whole update through the Mac tty: the codec guard's read and the shared sector read come in small PEEKs", async () => {
-	const { sim, radio, ops } = await radioWith();
+test("macOS, v6 loader: a whole update through the Mac tty: the codec guard's read and the shared sector read come in small PEEKs", async () => {
+	const { sim, radio, ops } = await radioWith(BOARD, V6);
 	const owned = fb.f4stub.boards[BOARD].owned;
 	const s = await enterMac(radio, readMode("", "MacIntel"));
 	const img = firmware(2, 0x48000);
@@ -249,6 +257,82 @@ test("macOS: a whole update through the Mac tty: the codec guard's read and the 
 	assert.equal(radio.running, "rfoundry");
 });
 
+test("unescaping: an escape split between two reads decodes; clear() drops a half-read one", async () => {
+	const inner = { buf: new Uint8Array(0), take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; }, clear() { this.buf = new Uint8Array(0); }, async write() {}, baud: 7 };
+	const u = unescaping(inner);
+	const data = new Uint8Array([1, 0xFF, 0xFE, 2, 0xFF]);
+	const w = escapeFF(data);
+	assert.deepEqual([...w], [1, 0xFE, 1, 0xFE, 0, 2, 0xFE, 1]);
+	inner.buf = w.slice(0, 2);
+	assert.deepEqual([...u.buf], [1]);
+	inner.buf = w.slice(2);
+	assert.deepEqual([...u.take(9)], [...data], "buf only looks; take has the whole reply");
+	inner.buf = new Uint8Array([0xFE]);
+	assert.equal(u.buf.length, 0);
+	u.clear();
+	inner.buf = new Uint8Array([1]);
+	assert.deepEqual([...u.buf], [1], "the escape before clear() is gone");
+	assert.equal(u.plain, inner);
+	assert.equal(u.baud, 7);
+});
+
+test("macOS, v7 loader: ESCAPE: 1 MB of internal flash and 256 KB of SPI flash in 4 KB READ records, nothing lost", async () => {
+	const { radio, ops } = await radioWith();
+	const lines = [];
+	const s = await enterMac(radio, readMode("", "MacIntel"), (l) => lines.push(l));
+	assert.ok(ops.includes(OP.ESCAPE) && s.s.plain, "the page reads through its decoding");
+	const n = 0x100000;
+	radio.flash.fill(0xFF, 0, n);
+	for (let b = 0; b < n / BLOCK; b += 2) radio.flash.set(firmware(b + 20, BLOCK), b * BLOCK);	// padding 0xFF in every one
+	radio.spi.set(firmware(99, 0x40000), 0);
+	ops.length = 0;
+	const got = await shortIdle(() => s.readFlash(FLASH_BASE, n));
+	assert.ok(equal(got, radio.flash.subarray(0, n)));
+	const spi = await shortIdle(() => s.readFlash(0, 0x40000, { mem: MEM_SPI }));
+	assert.ok(equal(spi, radio.spi.subarray(0, 0x40000)));
+	const tty = s.s.plain;
+	assert.equal(tty.lost, 0, "nothing dropped");
+	assert.equal(tty.wraps, 0, "no 0xFF reached the tty: its count never wrapped");
+	assert.ok(ops.includes(OP.READ) && !ops.includes(OP.PEEK));
+	assert.ok(!lines.some((l) => /reading again|short|stalled/.test(l)), "no retry");
+});
+
+test("macOS, v7 loader: a whole update: READ records and full-size SUMS, escaped, no PEEK", async () => {
+	const { sim, radio, ops } = await radioWith();
+	const owned = fb.f4stub.boards[BOARD].owned;
+	const s = await enterMac(radio, readMode("", "MacIntel"));
+	const img = firmware(2, 0x48000);
+	ops.length = 0;
+	const r = await shortIdle(() => s.writeImage(owned, [[APP_BASE, img]]));
+	assert.ok(r.written > 0);
+	assert.ok(equal(at(radio, APP_BASE, img.length), img));
+	for (const [a, d] of sim.codecSegments) assert.ok(equal(at(radio, a, d.length), d), `codec ${a.toString(16)}`);
+	assert.equal(s.s.plain.lost, 0);
+	assert.ok(!ops.includes(OP.PEEK) && !s.small, "no small reads with ESCAPE");
+	await s.resetChip();
+	assert.equal(radio.running, "rfoundry");
+});
+
+test("macOS, v7 loader: each HELLO reads plain and turns ESCAPE on again", async () => {
+	const { radio, ops } = await radioWith();
+	const s = await enterMac(radio, readMode("", "MacIntel"));
+	const before = ops.filter((o) => o === OP.ESCAPE).length;
+	await s.hello();
+	await s.hello();
+	assert.equal(ops.filter((o) => o === OP.ESCAPE).length, before + 2);
+	assert.ok(s.s.plain && !s.s.plain.plain, "one layer of decoding, not one per HELLO");
+	assert.ok(equal(await shortIdle(() => s.readFlash(APP_BASE, 2 * BLOCK)), at(radio, APP_BASE, 2 * BLOCK)));
+});
+
+test("macOS, v6 loader: no ESCAPE is sent; the log says the internal flash comes in PEEKs", async () => {
+	const { radio, ops } = await radioWith(BOARD, V6);
+	const lines = [];
+	const s = await enterMac(radio, readMode("", "MacIntel"), (l) => lines.push(l));
+	assert.ok(!ops.includes(OP.ESCAPE) && !s.s.plain);
+	assert.equal(lines.filter((l) => l === "loader v6 has no ESCAPE: internal flash reads are 384-byte PEEKs, one at a time").length, 1, "once");
+	assert.ok(s.small);
+});
+
 test("Linux and Windows keep the 4 KB READ records", async () => {
 	const { radio, ops } = await radioWith();
 	const s = new F4Stub(radio.serialStream(), { log: () => {}, reopen: async () => radio.serialStream(), board: fb.f4stub.boards[BOARD], read: readMode("", "Linux x86_64") });
@@ -256,5 +340,5 @@ test("Linux and Windows keep the 4 KB READ records", async () => {
 	await s.configure();
 	ops.length = 0;
 	assert.ok(equal(await s.readFlash(APP_BASE, 2 * BLOCK), at(radio, APP_BASE, 2 * BLOCK)));
-	assert.ok(ops.includes(OP.READ) && !ops.includes(OP.PEEK));
+	assert.ok(ops.includes(OP.READ) && !ops.includes(OP.PEEK) && !ops.includes(OP.ESCAPE), "plain: no ESCAPE either");
 });

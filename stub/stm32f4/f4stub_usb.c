@@ -495,12 +495,12 @@ static bool in_packet(const uint8_t *data, uint32_t n)
 	return true;
 }
 
-bool usb_write(const uint8_t *buf, uint32_t n)
+bool usb_write(const uint8_t *buf, uint32_t n, bool escape)
 {
 	if (!configured) {
 		return false;
 	}
-	return f4stub_tx(&tx_dead, in_packet, buf, n);
+	return f4stub_tx(&tx_dead, in_packet, buf, n, escape);
 }
 
 void usb_flush(uint32_t ms)

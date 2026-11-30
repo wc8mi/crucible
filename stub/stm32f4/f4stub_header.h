@@ -19,8 +19,9 @@
 // The stub's version, in the header and in HELLO. 2: the external SPI flash (memory 1, XERASE, XPROGRAM). 3: the
 // image header, and the stub feeds the IWDG. 4: CONFIG, the board record and HELLO's echo (the shared engine). 5: the
 // SPI flash's security registers (SREAD, SWRITE). 6: a reply packet waits 10 s for the host, not 1 s, and a reply the
-// host stopped taking drops the replies after it until the host sends again (f4stub_tx.h)
-#define F4STUB_VERSION			6u
+// host stopped taking drops the replies after it until the host sends again (f4stub_tx.h). 7: ESCAPE, replies with no
+// 0xFF byte on the wire for the Mac's tty (f4stub_tx.h)
+#define F4STUB_VERSION			7u
 #define F4STUB_VERSION_FEEDS_IWDG	3u	// the first version that feeds the IWDG
 
 #define F4STUB_FLAG_FEEDS_IWDG		0x00000001u	// feeds the IWDG in every loop that can take time

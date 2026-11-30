@@ -109,7 +109,8 @@ flasher (`f4stub.js`) read the same layout, and their self-tests check their num
 | 0x1C | 4 | flags | bit 0: feeds the IWDG (`F4STUB_FLAG_FEEDS_IWDG`) |
 
 Versions: 1 the first stub, 2 the SPI flash, 3 the header and the IWDG feeds (`F4STUB_VERSION_FEEDS_IWDG`), 4 the
-shared engine with CONFIG and the board record (section 5), 5 the SPI flash's security registers (SREAD, SWRITE). Stubs
+shared engine with CONFIG and the board record (section 5), 5 the SPI flash's security registers (SREAD, SWRITE), 6 the
+10 s wait for the host (section 4), 7 ESCAPE (section 5, Reads in Chrome on macOS). Stubs
 before version 3 have no header: those bytes are code. While its IWDG runs, RadioFoundry enters a stub only when all three hold:
 the magic, a version of at least 3 and the feed flag (`f4stub_image_ok`). Otherwise ENTER is refused with reason 1
 ([debuglink.md](debuglink.md) 3.18). With the IWDG not running any stub is entered. `stubtool.py --rfoundry-enter` and the
@@ -142,6 +143,7 @@ A reply leaves packet by packet (`f4stub_tx.h`, shared with the host simulator):
 |---|---|---|
 | Wait for the host to take a packet | 10 s (`F4STUB_IN_WAIT_MS`); 1 s before version 6 | Added for Chrome on macOS, which seemed to stop taking a reply after 2-3 KB of a 4 KB record (2026-11-30). It was bytes the Mac's tty dropped, not a pause (section 5, Reads in Chrome on macOS); the wait stays for a host that does pause. Every wait feeds the IWDG (at least 22 s) |
 | A packet not taken in time | the rest of that reply and every later reply are dropped at once, until the host sends again | a gone host costs one wait, not one per packet of every record still to come in a READ |
+| Escape (version 7, after ESCAPE 1) | `0xFE` and `0xFF` leave as `FE 00` and `FE 01`; an escape may straddle two packets; the zero-length packet follows the escaped length | no `0xFF` reaches a Mac's tty (section 5, Reads in Chrome on macOS) |
 
 None of this is a board fact. OTG_FS on PA11 / PA12 is the STM32F405's only full speed port, and RadioFoundry has set its
 pins up before the jump. Every STM32F4 radio runs it with VBUS sensing off and gives RadioFoundry's serial number from the UID, so the stub carries no USB settings per radio.
@@ -164,7 +166,7 @@ arriving for 200 ms is dropped. The largest payload is 4104 bytes (`STUBENG_MAX_
 
 | Op | Name | Request | Reply |
 |---|---|---|---|
-| `01` | HELLO | none | `F4STUB`, version u8 (5), max payload u16, flash KB u16, RDP byte u8, flags u8 (bit 0: USB adopted, bit 7: configured), application base u32 (from the board record; 0 before one), SPI flash size u32 (0: none configured or no chip answered), its JEDEC ID (3 bytes), board id u8 (0 before a record), record length u8, the record (the echo, section 5.2). Versions 2 and 3 stopped after the JEDEC ID and always reported 0x0800C000; version 1 stopped after the application base |
+| `01` | HELLO | none | `F4STUB`, version u8 (7), max payload u16, flash KB u16, RDP byte u8, flags u8 (bit 0: USB adopted, bit 7: configured), application base u32 (from the board record; 0 before one), SPI flash size u32 (0: none configured or no chip answered), its JEDEC ID (3 bytes), board id u8 (0 before a record), record length u8, the record (the echo, section 5.2). Versions 2 and 3 stopped after the JEDEC ID and always reported 0x0800C000; version 1 stopped after the application base |
 | `02` | PEEK | addr u32, n u16 (1 to max) | n bytes. Allowed: flash, 0x1FFF0000-0x1FFF7A2F (system memory, OTP, UID, flash size), option bytes 0x1FFFC000-0x1FFFC00F, SRAM, CCM. Peripherals are refused |
 | `07` | SUMS | addr u32 (4 KB aligned), count u16 (1 to 820), memory u8 (optional: 0 internal flash, the default; 1 SPI flash, addresses from 0) | count x (CRC-32 u32, blank u8) |
 | `09` | READ | addr u32 (4 KB aligned), count u8 (1 to 255), compress u8, memory u8 (optional, as SUMS) | count frames, one per 4 KB block: CRC-32 u32, method u8 (0 raw, 2 blank), length u16, data. Compression is not offered; a compress request is answered raw |
@@ -176,6 +178,7 @@ arriving for 200 ms is dropped. The largest payload is 4104 bytes (`STUBENG_MAX_
 | `14` | CONFIG | the board record (24 bytes, section 5.2) | OK once checked and applied (SPI bus set up, chip woken). A refused record answers `0D` and leaves the stub unconfigured, even if an earlier record was in force |
 | `15` | SREAD | reg u8: 0 status register 2 only, 1-3 a security register | status register 2 u8; for reg 1-3 then CRC-32 u32 of the register and its 256 bytes (section 6.2). Version 5 |
 | `16` | SWRITE | reg u8 (1-3), magic u32, 256 bytes | OK once the register is erased, programmed and read back equal; `0F` when its lock bit is set; `10` when it reads back different (section 6.2). Version 5 |
+| `17` | ESCAPE | on u8 | OK, sent plain. With on = 1 every later reply leaves escaped (section 4); any other value, and every HELLO, turn it off, so a HELLO reply is always plain. Version 7 |
 
 The magic is `0x46345342` ("F4SB").
 
@@ -290,7 +293,15 @@ up to 4 KB of raw flash with its `0xFF` padding, and it comes in about 4 ms: the
 termios (pyserial, `stubtool.py`), Linux and Windows lose nothing. The mechanism is from lightplayer's defect write-ups
 ([CREDITS.md](../../CREDITS.md)). A larger `bufferSize` does not help.
 
-So on macOS `f4stub.js` reads the internal flash in small replies (`readMode`, `readSmall`):
+Without a `0xFF` on the wire the driver's count stays exact, and it holds the stub back instead of dropping bytes. So
+on macOS `f4stub.js` (`readMode`) asks for escaped replies:
+
+| Stub | Reads on macOS |
+|---|---|
+| Version 7 | After each HELLO the page sends ESCAPE 1 and reads through `unescaping`. Every reply, READ records of both flash chips included, comes at full speed with no `0xFF` on the wire |
+| Versions 5 and 6 (left running) | No ESCAPE: the internal flash comes in small replies (`readSmall`, below); the SPI flash still in READ records |
+
+Small replies:
 
 | Step | What |
 |---|---|
@@ -299,19 +310,23 @@ So on macOS `f4stub.js` reads the internal flash in small replies (`readMode`, `
 | A short reply | the body waits 2 s for a byte (not 12 s), then the PEEK is asked for again |
 | Check | each 4 KB block must match its SUMS CRC-32, or it is read again; after `retries` it fails |
 
-Every internal flash read of an update goes this way: the shared sector copy (`plan`), the codec descriptor
-(`guardCodec`) and a backup. Writes and their checks use SUMS only, in the same 64-block requests. The SPI flash still comes in READ records: no stub
-before version 7 has a small read for it. The flash log names the mode first:
-`flash reads: 384-byte PEEKs, one at a time (macOS)` or `flash reads: 4 KB READ records (default)`.
+They cover every internal flash read of an update: the shared sector copy (`plan`), the codec descriptor (`guardCodec`)
+and a backup. Writes and their checks use SUMS only, in the same 64-block requests. The flash log names the mode
+first, for example `flash reads: 4 KB READ records with no 0xFF on the wire (ESCAPE); 384-byte PEEKs from a loader older
+than v7 (macOS)`, and once `loader v6 has no ESCAPE: …` when the stub is older.
 
 | Query | Reads |
 |---|---|
-| none | 384-byte PEEKs on macOS, READ records elsewhere |
-| `?serialread=read` | READ records on every platform |
+| none | escaped READ records on macOS (small replies from a stub before version 7), READ records elsewhere |
+| `?serialread=read` | plain READ records on every platform |
+| `?serialread=escape` | escaped READ records on every platform |
 | `?serialread=peek` or `?serialread=peek:<1-4096>` | PEEKs of that many bytes (384 by default) on every platform |
 
-The site test `mactty.test.mjs` models the Mac's tty: READ records of firmware lose bytes through it, and the small
-reads read every byte, including a whole update.
+`stubtool.py` never sends ESCAPE: pyserial sets no `PARMRK`.
+
+The site test `mactty.test.mjs` models the Mac's tty: plain READ records of firmware lose bytes through it. Escaped
+records from a version 7 stub, and small reads from a version 6 one, read every byte, including 1 MB of internal flash
+and a whole update. `f4stubTest` checks the stub's escaping (`f4stub_tx`) and ESCAPE.
 
 ## 6. Safety rules
 
@@ -457,7 +472,7 @@ never committed.
 
 | Item | Size |
 |---|---|
-| Stub image | 8,072 bytes (limit 8 KB, RadioFoundry's staging buffer, asserted by `f4stub.ld`). Built with link-time optimization (`-flto`): without it, protocol 5 is about 8,500 bytes |
+| Stub image | 8,176 bytes (limit 8 KB, RadioFoundry's staging buffer, asserted by `f4stub.ld`). Built with link-time optimization (`-flto`): without it, protocol 5 is about 8,500 bytes |
 | Stub RAM after the jump | 28.6 KB of SRAM (image, engine buffers, 8 KB receive ring), then the stack: at least 4 KB is left for it (asserted by `f4stub.ld`); the deepest call chain needs under 1 KB (`-fstack-usage`) |
 | RadioFoundry with `CONFIG_STUB_ENTRY=y`, HR_C6000 board | the STUB state machine, the entry and the banner text, all in sectors 3-9 (720 KB); +8 KB of SRAM (the staging buffer): RAM 95.4 % used, the default build |
 | RadioFoundry with `CONFIG_STUB_ENTRY=y`, HR_C5000 board | the same code, in an application area of 848 KB (the default image is 465,912 bytes). The switch fits with no other switch off |
@@ -521,7 +536,7 @@ same for every target; only the HELLO name, the op magic and the board record's 
 
 | `stubeng_port_t` field | What the target gives | STM32F4 |
 |---|---|---|
-| `name`, `version`, `magic` | HELLO's first 6 bytes, the protocol version, the u32 ERASE / XERASE / SWRITE / RESET carry | `F4STUB`, 5, 0x46345342 |
+| `name`, `version`, `magic` | HELLO's first 6 bytes, the protocol version, the u32 ERASE / XERASE / SWRITE / RESET carry | `F4STUB`, 7, 0x46345342 |
 | `flash` (`stubeng_flash_t`) | internal flash: `base`, `size` (sectors that don't fit wholly don't exist), `runs` (the sector map as runs of equal sectors), `prog_unit` (PROGRAM's alignment and length unit: 4 or 8 bytes), `min_app_base` (no record opens anything below it) | 0x08000000, the flash size register, 4 x 16 KB + 64 KB + 7 x 128 KB, 4, 0x08004000 |
 | `peek`, `npeek` | address ranges PEEK may read besides the internal flash; never peripherals | system memory and OTP, option bytes, SRAM, CCM |
 | `security`, `flags` | HELLO bytes 11 and 12 (the target's bits below 0x80; the engine adds bit 7, configured) | RDP byte; USB adopted |

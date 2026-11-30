@@ -34,6 +34,7 @@ static long pause_offset = -1;	// --host-pause: where in the first big reply, an
 static uint32_t pause_ms;
 static long reply_pos = -1;	// bytes of the current reply sent, while it is the one to pause in
 static bool tx_dead;
+static stubeng_t eng;
 
 static bool sim_packet(const uint8_t *data, uint32_t n)
 {
@@ -58,7 +59,7 @@ static void sim_write(void *ctx, const uint8_t *buf, uint32_t n)
 {
 	(void)ctx;
 	reply_pos = pause_offset >= 0 && n >= 4096u ? 0 : -1;
-	if (!f4stub_tx(&tx_dead, sim_packet, buf, n)) {
+	if (!f4stub_tx(&tx_dead, sim_packet, buf, n, eng.escape)) {
 		fprintf(stderr, "reply dropped %u bytes\n", n);
 	}
 }
@@ -197,7 +198,6 @@ int main(int argc, char **argv)
 	for (uint32_t i = 0; i < sizeof(sreg); i++) {
 		(&sreg[0][0])[i] = (uint8_t)(i * 29u + 7u);
 	}
-	static stubeng_t eng;
 	stubeng_init(&eng, &port);
 	uint8_t buf[4096];
 	ssize_t n;
