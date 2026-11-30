@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The user interface task (docs/ux/, docs/spec/ui.md)
 #ifndef UI_H
 #define UI_H
