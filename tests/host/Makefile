@@ -1923,8 +1923,9 @@ ifneq ($(PYTHON),)
 	$(PYTHON) -B cpsClientTest.py
 	$(PYTHON) -B cpsFastClientTest.py
 	$(PYTHON) -B iddbLookupClientTest.py
+	$(PYTHON) -B chirpDriverTest.py
 else
-	@echo "# cpsClientTest, cpsFastClientTest, iddbLookupClientTest skipped (no python3)"
+	@echo "# cpsClientTest, cpsFastClientTest, iddbLookupClientTest, chirpDriverTest skipped (no python3)"
 endif
 .PHONY: run-cpsclient
 

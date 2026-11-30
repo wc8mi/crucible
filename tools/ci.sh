@@ -171,6 +171,15 @@ if [ -n "$REG_PY" ]; then
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
 	fi
+	# Crucible's CHIRP driver carries a table of its radios (docs/crucible/adr/010-chirp-driver.md 5)
+	if [ -f crucible.toml ]; then
+		if $REG_PY tools/crucible_chirp_radios.py --check > "$OUT/chirp-radios.log" 2>&1; then
+			ok "CHIRP driver radio table"
+		else
+			cat "$OUT/chirp-radios.log"
+			bad "CHIRP driver radio table (run tools/crucible_chirp_radios.py)"
+		fi
+	fi
 fi
 fi
 

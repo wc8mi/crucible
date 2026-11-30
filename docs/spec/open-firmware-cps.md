@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Open-firmware CPS interoperability
 
@@ -448,6 +449,16 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x34 | 2 | VFO offset frequency (vendor; qdmr uses it as the VFO TX offset) |
 | 0x36 | 1 | VFO flags: bits 4-7 step index (2.5, 5, 6.25, 10, 12.5, 25, 30, 50 kHz); bits 2-3 offset mode (qdmr) |
 | 0x37 | 1 | Squelch: 0 = the radio's default, 1-21 = level. Values above 21 are read as 10 |
+
+Power (offset 0x19), exactly, for a radio with `count` levels and a byte `n` of 1 or more (`core/codeplug/codeplug.c`):
+
+| Direction | `count` 9 or more | `count` 2 to 8 |
+|---|---|---|
+| Byte to level | `min(n - 1, count - 1)` | `(min(n - 1, 9) * (count - 1) + 4) / 9` |
+| Level to byte | `level + 1` | `(level * 9 + (count - 1) / 2) / (count - 1) + 1` |
+
+Division is integer division. An editor that writes a level and reads it back gets the same level. With 5 levels the
+bytes are 1, 3, 6, 8 and 10.
 
 Location: each coordinate is 24 bits, assembled from its high, middle and low bytes. Bit 23 is the sign (1 = south or
 west). Bits 22-15 are whole degrees. Bits 14-0 are the fraction in 1/10000 degree (0..9999). The location is used for
