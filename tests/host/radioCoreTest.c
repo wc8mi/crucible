@@ -1242,16 +1242,22 @@ static void test_satellite_pass_retunes(void)
 	setup_codeplug();
 	start();
 	const uint32_t down = 436795000u, up = 145850000u;
-	int rx_calls = -1, updates = 0;
-	uint32_t worst_rx = 0u, worst_tx = 0u;
+	int rx_calls = -1, updates = 0, rx_moves = 0, tx_moves = 0;
+	uint32_t worst_rx = 0u, worst_tx = 0u, last_rx = 0u, last_tx = 0u;
 	for (int32_t t = -450; t <= 450; t++, updates++) {
 		uint32_t rx = (uint32_t)((int32_t)down + flyby_doppler_hz(down, t));
 		uint32_t tx = (uint32_t)((int32_t)up - flyby_doppler_hz(up, t));
 		now += 1000u;
 		radio_sm_satellite_update(&sm, true, 2u, 3u, down, up, 670u, true, rx, tx,
 					 (int64_t)rx - down, (int64_t)tx - up, now);
-		if (rx_calls < 0)
+		if (rx_calls < 0) {
 			rx_calls = hw.rx_calls;	// from the first update on: that one sets the channel up
+		} else {
+			rx_moves += sm.view.ch.rx_hz != last_rx;
+			tx_moves += sm.view.ch.tx_hz != last_tx;
+		}
+		last_rx = sm.view.ch.rx_hz;
+		last_tx = sm.view.ch.tx_hz;
 		uint32_t erx = hw.rx_hz > rx ? hw.rx_hz - rx : rx - hw.rx_hz;
 		uint32_t etx = sm.view.ch.tx_hz > tx ? sm.view.ch.tx_hz - tx : tx - sm.view.ch.tx_hz;
 		worst_rx = erx > worst_rx ? erx : worst_rx;
@@ -1261,6 +1267,9 @@ static void test_satellite_pass_retunes(void)
 	// About 21 kHz of Doppler over the pass: some 21 retunes against 900 one-second updates
 	CHECK(updates == 901);
 	CHECK(retunes >= 15 && retunes <= 25);
+	// One rx() per downlink step and none for the hundreds of uplink steps between them (each was a click)
+	CHECK(retunes == rx_moves);
+	CHECK(tx_moves > 300);
 	CHECK(worst_rx < 1000u);
 	CHECK(worst_tx < 10u);
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.satellite_view.tracking);
