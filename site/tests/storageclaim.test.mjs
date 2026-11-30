@@ -42,12 +42,14 @@ const { FakeRadio, simulation } = await import("../static/js/flasher/fake.js");
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const fb = JSON.parse(readFileSync(join(DIR, "flash-boards.json"), "utf8"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// a radio on the family the fake radio models, whichever it is (the step only talks the debug link)
+const board0 = Object.values(fb.boards).filter((b) => b.family === "usb-dfu" && b.releasable).sort((a, b) => a.id.localeCompare(b.id))[0];
 
 // A radio fresh from an update, its settings area still foreign, and the step on it. bar: the buttons the step put in
 // the button bar last; backups: what the backup panel was asked for
 // backupResult: what the stub backup does when pressed, after a short read: "ok" or "fail"
 async function setup({ backupResult = "ok" } = {}) {
-	const sim = await simulation(fb, "dm1701", 7);
+	const sim = await simulation(fb, board0.id, 7);
 	const radio = new FakeRadio(sim, { state: "rfoundry", spiSize: 0x200000 });
 	const link = new Link(radio.serialStream());
 	const s = { radio, link, bar: [], backups: [], nexts: 0 };
