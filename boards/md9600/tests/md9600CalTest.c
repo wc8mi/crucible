@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // drivers/cal/calblock and the MD-9600's calibration and option block reader (boards/md9600/cal_md9600.c) on
 // synthetic blocks: loading from pieces, read failures, blank blocks and rows, the row layout and interpolation of
 // docs/spec/hardware-md9600.md 11, the band edges and the backlight bit. No real calibration data.
@@ -164,6 +165,22 @@ static void test_md9600_rows(void)
 	CHECK(md9600_cal_ref_tune(false, &ref) && ref == -7);
 	CHECK(md9600_cal_rssi(&lo, &hi) && lo == 40 && hi == 140);
 	CHECK(md9600_cal_byte(0x30) == 100 && md9600_cal_byte(512) == 0xFF);
+	// The factory's calibration points: RX / TX pairs, little-endian BCD in 10 Hz units. UHF at 0x1B0 (the first pair
+	// a factory table holds: 400.025 / 400.145 MHz, 11.1), VHF at 0x100; blank or non-BCD points have none
+	uint32_t hz = 0;
+	static const uint8_t uhf0[8] = { 0x00, 0x25, 0x00, 0x40, 0x00, 0x45, 0x01, 0x40 };
+	static const uint8_t vhf4[8] = { 0x00, 0x50, 0x39, 0x17, 0x00, 0x00, 0x40, 0x17 };
+	memcpy(&cal[0x1B0], uhf0, 8);
+	memcpy(&cal[0x100 + 8 * 4], vhf4, 8);
+	cal[0x1B0 + 8 * 8 + 4] = 0x4A;		// UHF point 8 TX: not BCD
+	md9600_cal_set(cal, opt);
+	CHECK(md9600_cal_point_hz(true, 0, false, &hz) && hz == 400025000u);
+	CHECK(md9600_cal_point_hz(true, 0, true, &hz) && hz == 400145000u);
+	CHECK(md9600_cal_point_hz(false, 4, false, &hz) && hz == 173950000u);
+	CHECK(md9600_cal_point_hz(false, 4, true, &hz) && hz == 174000000u);
+	CHECK(!md9600_cal_point_hz(true, 1, false, &hz));	// blank
+	CHECK(!md9600_cal_point_hz(true, 8, true, &hz));
+	CHECK(!md9600_cal_point_hz(true, 9, false, &hz) && !md9600_cal_point_hz(false, 5, false, &hz));
 	// A row whose points tune to past the DAC's range clamps
 	static const uint8_t steep[9] = { 200, 220, 240, 250, 252, 253, 254, 254, 254 };
 	put_row(0x30, steep, 9);

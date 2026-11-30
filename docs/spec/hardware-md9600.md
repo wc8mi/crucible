@@ -192,7 +192,7 @@ register behavior is the DM-1701's ([modem-hrc6000.md](modem-hrc6000.md)).
 | FM receive audio | **not through the HR_C6000**: 4:0x36 = 0x00 always. FM audio comes from the IF chip's demodulator via U_V_AF_SW, FM_SW, FM_MUTE (6.1). The chip stays in DMR mode in FM receive (4:0x10 bit 7 clear), as the radio's own firmware leaves it: in FM mode its line out plays only its own FM audio, so beeps were silent on FM channels (first radio, 2026-11-03) |
 | FM TX, CTCSS, DCS, DTMF, tones | through the HR_C6000 (TX tone generator, RX CTCSS / DCS detector); RadioFoundry sends CTCSS and DCS as PWM on PC7 instead (19.9) |
 | MOD2 routing | U_V_MOD_SW (PB7) sends the MOD2 output to the active band's VCO; set with every synthesizer write |
-| Reference / MOD2 offset | per band byte t from calibration (11.2); signed c = t - 128; 4:0x47 = c, 4:0x48 = 0x03 if c < 0 else 0x00, 4:0x04 = c. Rewritten at every RX entry (otherwise an RX offset is reported after TX) |
+| Reference / MOD1 offset | per band byte t from calibration (11.2); signed c = t - 128; 4:0x47 = c, 4:0x48 = 0x03 if c < 0 else 0x00, 4:0x04 = c. Rewritten at every RX entry (otherwise an RX offset is reported after TX). The register values match OpenRTX's HR_C6000 drivers (`setModOffset`). Whether MOD1 reaches the 16.8 MHz TCXO on this board is unverified: it has no control line of its own (5.2), and PC7 also drives a modulation input on the reference (19.9) |
 | DMR sync detection | 4:0x5F = 0xF0 (MS, BS, TDMA1, TDMA2) |
 | Tone mode | **4:0xA1 = 0x00** after the power-on init (bit 7 is reserved, must be 0). With the init's 0x80 the chip never syncs on DMR, though its RSSI (4:0x43 / 0x44) follows the signal (first radio, 2026-11-02) |
 
@@ -556,7 +556,7 @@ is only switched on and off (unverified).
 | 0x00 / 0x01 | VOX level 1 / 10 |
 | 0x02 / 0x03 | RX low / high voltage (use unknown) |
 | 0x04 / 0x05 | RSSI at -120 / -70 dBm |
-| 0x09 | UHF reference (MOD2 offset) tune, offset by 128 |
+| 0x09 | UHF reference (MOD1 offset) tune, offset by 128 |
 | 0x0C | VHF reference tune, offset by 128 |
 | 0x10 / 0x19 | High power (40 W) UHF x9 / VHF x5 |
 | 0x20 / 0x29 | Low power (5 W) UHF / VHF |
@@ -565,19 +565,21 @@ is only switched on and off (unverified).
 | 0x90 / 0x9B, 0xA0 / 0xAB, 0xB0 / 0xBB | CTCSS deviation 67 / 151.4 / 254.1 Hz, UHF x9 / VHF x5 |
 | 0xD0 / 0xDB | DCS deviation UHF / VHF |
 | 0xE0-0xF3 | VHF squelch 9 open, 9 close, 1 open, 1 close (x5 each) |
-| 0x100-0x127 | VHF calibration frequencies, 10 x 4 bytes BCD (5 RX / TX pairs) |
+| 0x100-0x127 | VHF calibration frequencies, 10 x 4 bytes BCD (5 RX / TX pairs): each 32-bit little-endian, BCD in 10 Hz units (`00 25 00 40` = 400.025 MHz) |
 | 0x130 / 0x139, 0x140 / 0x149 | DMR I / Q gain UHF / VHF |
 | 0x170 / 0x179, 0x180 / 0x189 | FM I / Q gain UHF / VHF |
 | 0x190 / 0x199 | Mid power (25 W) UHF / VHF |
 | 0x1A0 / 0x1A9 | Mid-low power (10 W) UHF / VHF |
-| 0x1B0-0x1F7 | UHF calibration frequencies, 18 x 4 bytes BCD (9 pairs) |
+| 0x1B0-0x1F7 | UHF calibration frequencies, 18 x 4 bytes BCD (9 pairs), as the VHF ones |
 
 Everything else is unknown. DAC values are byte x 16.
 
 ### 11.3 Interpolation
 
 UHF points every 10 MHz from 400 MHz (index 0-8); VHF every 9.5 MHz from 136 MHz (0-4); linear between neighbors,
-extrapolated with the last slope above the top point, clamped to 0-4095.
+extrapolated with the last slope above the top point, clamped to 0-4095. The factory also stored where it measured
+each point (the frequency tables of 11.2); RadioFoundry uses the fixed spacing above, where OpenRTX's MDx calibration
+reader keeps the stored frequencies. The `cal.*_khz` keys (19.6) show a radio's table, to check the spacing against.
 
 ---
 
@@ -1027,6 +1029,10 @@ voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the div
 | `pin.power`, `pin.c5`, `pin.r5`, `pin.tx` | output levels: Power_Control; C5 UHF and VHF; R5 UHF and VHF; T5 UHF, T5 VHF and the PA loop enable (`000` in this build) |
 | `rev.ak2365` | the start-up AK2365A read test (19.3): `yes` (V1-V4), `no` (V4A / V5), `unknown` |
 | `adc.noise_u`, `adc.noise_v`, `adc.rssi_u`, `adc.rssi_v`, `adc.mic`, `adc.supply`, `adc.mic_row`, `adc.mic_col` | the ADC1 scan, raw 12-bit (10.3) |
+| `cal.ref` | the raw reference tune bytes, UHF / VHF (11.2 offsets 0x09 and 0x0C), as `0xUU/0xVV`; the offset applied is the byte - 128 |
+| `cal.dmr_i`, `cal.dmr_q`, `cal.fm_i`, `cal.fm_q` | the raw DMR and FM modulation rows in hex, UHF's 9 points / VHF's 5 (11.2) |
+| `cal.uhf_rx_khz`, `cal.uhf_tx_khz`, `cal.vhf_rx_khz`, `cal.vhf_tx_khz` | the frequencies the factory stored for its calibration points, in kHz, 0 where blank (11.2) |
+| `c6000.ref`, `c6000.mod` | what the board last wrote to the HR_C6000: the reference offset (4:0x04, 0x47 / 0x48) and the modulation pair (4:0x45 / 0x46: DMR, or FM in FM transmit). Physical layer transmit (P25, NXDN, YSF, M17) scales this DMR pair to its deviation (modem-hrc6000.md 10.3) |
 | `c6000`, `c6000.dmr`, `c6000.errors`, `c6000.tx_refused` | the HR_C6000 answered after set-up (with 4:0x10), in DMR, failed transfers, bursts the RF switch refused |
 | `speaker` | bit 0 amplifier on, bit 1 FM audio through, bit 2 codec line out, bit 3 amplifier held warm (`speaker_hang_s`) |
 | `mic_key` | the hand-mic key decoded on the last scan, 255 for none |

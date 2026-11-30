@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """MD-9600 bring-up checks (docs/spec/hardware-md9600.md 19), radio only, never transmits. They read the debug link's
 `board` view section (19.6), which only this radio has: the board revision record, the clock that started, the data
 flash map and the record sector beside it, the calibration and option blocks, idle keys, the ADC scan, the
@@ -14,7 +15,9 @@ from rfoundry_hil import skip
 KEYS = ["rev", "rev.source", "rev.usable", "rev.confirmed", "rev.stored", "rev.ak2365", "probe", "clock", "sysclk_hz", "flash.id",
         "flash.size", "flash.map", "cal", "opt", "opt.backlight_switched", "opt.vhf_hz", "opt.uhf_hz", "keys", "ptt",
         "lo_hz", "retunes", "refused", "apc", "cal.pa", "pin.power", "pin.c5", "pin.r5", "pin.tx", "adc.noise_u",
-        "adc.noise_v", "adc.rssi_u", "adc.rssi_v", "adc.mic", "adc.supply", "adc.mic_row", "adc.mic_col"]
+        "adc.noise_v", "adc.rssi_u", "adc.rssi_v", "adc.mic", "adc.supply", "adc.mic_row", "adc.mic_col", "cal.ref",
+        "cal.dmr_i", "cal.dmr_q", "cal.fm_i", "cal.fm_q", "cal.uhf_rx_khz", "cal.uhf_tx_khz", "cal.vhf_rx_khz",
+        "cal.vhf_tx_khz", "c6000.ref", "c6000.mod"]
 
 
 @pytest.fixture
@@ -108,6 +111,24 @@ def test_calibration_and_options_read(md9600):
         ulo, uhi = (int(x) for x in b["opt.uhf_hz"].split("-"))
         assert 130e6 <= vlo < vhi <= 180e6, b["opt.vhf_hz"]
         assert 400e6 <= ulo < uhi <= 520e6, b["opt.uhf_hz"]
+
+
+@pytest.mark.feature("fm", optional=True)
+def test_calibration_applied(md9600):
+    """The reference offset the board wrote to the HR_C6000 is one band's calibration byte - 128 (11.2, 4.2), and the
+    factory's calibration points sit in their bands. Prints the transmit calibration for a bring-up record."""
+    b = board_view(md9600)
+    if b["cal"] != "factory":
+        skip("no_hw", f"no factory calibration ({b['cal']})")
+    for k in ("cal.ref", "cal.dmr_i", "cal.dmr_q", "cal.fm_i", "cal.fm_q", "cal.uhf_tx_khz", "cal.vhf_tx_khz",
+              "c6000.ref", "c6000.mod"):
+        print(f"{k}={b[k]}")
+    refs = [int(x, 16) for x in b["cal.ref"].split("/")]
+    offsets = {r - 128 if r not in (0x00, 0xFF) else 0 for r in refs}
+    assert int(b["c6000.ref"]) in offsets, (b["c6000.ref"], b["cal.ref"])
+    for key, lo, hi in (("cal.uhf_rx_khz", 380000, 530000), ("cal.vhf_rx_khz", 130000, 180000)):
+        points = [int(x) for x in b[key].split(",") if x != "0"]
+        assert all(lo <= p <= hi for p in points), (key, b[key])
 
 
 @pytest.mark.feature("radio_controls", optional=True)

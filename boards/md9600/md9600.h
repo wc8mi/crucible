@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Internal interfaces between the MD-9600 board files (docs/spec/hardware-md9600.md)
 #ifndef MD9600_H
 #define MD9600_H
@@ -182,6 +183,8 @@ typedef struct {
 	uint8_t speaker;	// bit 0 amplifier on, bit 1 FM audio through, bit 2 codec line out
 	uint32_t errors;	// bus transfers that failed
 	uint32_t tx_refused;	// bursts the RF switch refused to key
+	int8_t ref;		// the reference offset last written (calibration byte - 128; 4:0x04, 0x47 / 0x48)
+	uint8_t mod2, mod1;	// the modulation pair last written (4:0x45 / 0x46): DMR, or FM in FM transmit
 } md9600_c6000_diag_t;
 void md9600_c6000_diag(md9600_c6000_diag_t *d);
 extern const hal_audio_t md9600_audio;
