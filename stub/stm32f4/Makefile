@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # The STM32F4 flash stub (docs/spec/stub-stm32f4.md): one image for every STM32F405 radio behind the AnyRoad / TYT
 # bootloader. No board code: it keeps the pin levels RadioFoundry left, and the host sends the board
 # facts (SPI flash wiring, crystal, bootloader end) in a CONFIG record. The protocol engine is shared with other stubs
@@ -35,7 +36,7 @@ vpath stubeng.c ../common
 
 all: $(BUILD)/f4stub.bin
 
-$(BUILD)/%.o: %.c ../common/stubeng.h f4stub.h f4stub_usb.h f4stub_flash.h f4stub_spi.h Makefile
+$(BUILD)/%.o: %.c ../common/stubeng.h f4stub.h f4stub_usb.h f4stub_tx.h f4stub_flash.h f4stub_spi.h Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

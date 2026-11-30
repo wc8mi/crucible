@@ -80,12 +80,14 @@ const BURST_GAP = 15, GROUP_QUIET = 300, GARBLED_MIN = 2, GARBLED_APART = [25, 3
 export const ROM_REPEAT = 30, ROM_REPEAT_AFTER = 150;
 // How long a wait for a quiet line lasts at most, in ms (Stub.drain)
 export const limits = { drain: 8000 };
-// A frame's body (readBody): given up after frameIdle ms with no byte, or frameMax ms in all. It was a fixed deadline of
-// 500 ms + 0.2 ms a byte (1.3 s for a 4 KB sector); some hosts carry the stub's reply at 2-3 KB/s instead of its usual
-// 280 KB/s (stub-stm32f4.md), and every read came up short though the bytes were still coming (2026-11-30)
-export const FRAME = { idle: 1500, max: 30000 };
-// A body slower than this (bytes per second) over at least SLOW_MS is noted once in the log: a tenth of the usual rate
-const SLOW_RATE = 28000, SLOW_MS = 250;
+// A frame's body (readBody): given up after FRAME.idle ms with no byte, or FRAME.max ms in all. It was a fixed deadline
+// of 500 ms + 0.2 ms a byte (1.3 s for a 4 KB sector). Chrome on macOS stops taking the stub's reply for more than a
+// second after 2-3 KB of it (2026-11-30); the STM32F4 stub from version 6 waits 10 s for a packet to be taken
+// (f4stub_tx.h), so the page waits longer than that before it gives up and asks again
+export const FRAME = { idle: 12000, max: 30000 };
+// A pause of at least PAUSE_MS inside a body that then completed is noted once in the log; a body without one, slower
+// than SLOW_RATE bytes per second (a tenth of the usual) to its last byte over at least SLOW_MS, too
+const PAUSE_MS = 500, SLOW_RATE = 28000, SLOW_MS = 250;
 // memory: SSI base, the GPIO chip select (the data flash's is PTA18), size. A radio's data memory is either the SPI NOR
 // flash (q128) or an SPI NAND on the same bus and chip select (nand): the universal stub reads the NAND's 2 KB pages
 // without their spare bytes, two to a 4 KB sector, when a read or checksum request carries NAND_FLAG and the stub was
@@ -196,6 +198,7 @@ export class Stub {
 		this.protect = [];
 		this.noise = null;	// {bytes, ms} once a wait for a quiet line gave up (drain)
 		this.slowNoted = false;	// the slow link note is in the log (readBody)
+		this.pauseNoted = false;	// the paused link note is in the log (readBody)
 	}
 
 	async readExact(n, timeout) {
@@ -205,13 +208,15 @@ export class Stub {
 	}
 
 	// A frame's body: n bytes, waiting while they still come (FRAME). Returns what arrived; short when the line went
-	// quiet for FRAME.idle ms or the body took FRAME.max ms
+	// quiet for FRAME.idle ms or the body took FRAME.max ms. The log says how a body stalled or paused, measured to its
+	// last byte, so a report shows the host's gap and not the wait for it
 	async readBody(n) {
 		const start = Date.now();
-		let had = this.s.buf.length, last = start;
+		let had = this.s.buf.length, last = start, gap = 0, gapAt = 0;
 		while (this.s.buf.length < n) {
 			const now = Date.now();
 			if (this.s.buf.length !== had) {
+				if (now - last > gap) [gap, gapAt] = [now - last, had];
 				had = this.s.buf.length;
 				last = now;
 			} else if (now - last >= FRAME.idle || now - start >= FRAME.max) {
@@ -220,8 +225,15 @@ export class Stub {
 			await sleep(1);
 		}
 		const body = this.s.take(Math.min(n, this.s.buf.length));
-		const ms = Date.now() - start;
-		if (!this.slowNoted && ms >= SLOW_MS && body.length * 1000 / ms < SLOW_RATE) {
+		const now = Date.now(), ms = last - start;
+		if (body.length < n) {
+			this.log(`stalled after ${body.length} of ${n} bytes (no byte for ${now - last} ms)`);
+		} else if (gap >= PAUSE_MS) {
+			if (!this.pauseNoted) {
+				this.pauseNoted = true;
+				this.log(`the link paused ${gap} ms after ${gapAt} of ${n} bytes, then went on`);
+			}
+		} else if (!this.slowNoted && ms >= SLOW_MS && body.length * 1000 / ms < SLOW_RATE) {
 			this.slowNoted = true;
 			this.log(`slow link: ${body.length} bytes in ${ms} ms (${(body.length / ms).toFixed(1)} KB/s; the stub sends about 280 KB/s). The update goes on, more slowly`);
 		}
