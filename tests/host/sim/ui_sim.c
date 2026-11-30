@@ -40,6 +40,7 @@
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
 //   chkind:<n>,p25|nxdn|ysf|m17[,<name>]  a stored digital channel, with an optional name (_ = space)
+//   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
 //                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
@@ -2530,6 +2531,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		sim_at = (uint8_t)!sel;
 	else
 		sim_tune(sel);
+	view.dual_at = sim_at;
 	view.scan = 3;	// SCAN_DUAL
 	changed();
 	return true;
@@ -2549,6 +2551,7 @@ static void sim_tune(int pane)
 		sim_keep_ok[sim_at] = true;
 	}
 	sim_at = (uint8_t)pane;
+	view.dual_at = sim_at;
 	if (r->vfo) {
 		sim_vfo_use((uint8_t)r->pos);
 		sim_vfo(true);
@@ -2570,6 +2573,16 @@ static void sim_tune(int pane)
 		default_target();
 		changed();
 	}
+}
+// As the radio core's RREQ_DUAL_HEAR_ALL: on that side only while the receiver is still on it, no retune
+bool ui_svc_hear_all_side(uint8_t side)
+{
+	if (view.scan == 3 && sim_at == side) {
+		view.dmr.hear_all_latch = radio_dmon_mode(&view.ch);
+		view.dmr.hear_all = view.dmr.hear_all_latch || view.monitor;
+		changed();
+	}
+	return true;
 }
 // receivers:2 makes the radio one with a receiver per dual watch channel; rxa: / rxb: then start a call on A's or
 // B's own receiver (the first call is the one heard), rxaend / rxbend end it
@@ -4038,6 +4051,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_sel = 0;
 		sim_at = 0;
 		view.dual_sel = 0;
+		view.dual_at = 0;
 		view.scan = 3;
 		changed();
 		advance(100);
@@ -4134,6 +4148,23 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if UI_AIR_CONV
+	if (strcmp(t, "chmode") == 0) {		// chkind's channel, loaded in its own mode (dual watch hops onto it)
+		unsigned n = 0;
+		char k[8] = "";
+		channel_t c;
+		if (arg == NULL || sscanf(arg, "%u,%7s", &n, k) != 2 || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
+		c.mode = strcmp(k, "nxdn") == 0 ? RADIO_MODE_NXDN : RADIO_MODE_P25;
+		if (sim_write((uint16_t)n, &c) < 0) {
+			snprintf(err, len, "no room for %s", t);
+			return false;
+		}
+		sim_rec.codeplug_writes--;	// the codeplug as found
+		return true;
+	}
 	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25, NXDN, YSF or M17 channel: its tag, over a stand-in record
 		unsigned n = 0;
 		char k[8] = "";

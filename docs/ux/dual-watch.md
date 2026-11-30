@@ -20,6 +20,9 @@ or the VFO: dual watch is two frequencies, not the two timeslots of one DMR freq
   the watch on.
 - Each channel keeps its changes for now (power, squelch, width, tones, timeslot, color code, talk target, hear all)
   while the receiver goes back and forth. A changed channel loses its changes when it is replaced or the watch stops.
+- **Monitor by default** (Settings > Talk & listen) turns hear all on for each channel once per watch, the first time the
+  receiver is on it. **Back** turns it off on the selected channel for the rest of the watch; the other channel keeps
+  it. A channel replaced during the watch gets it again.
 - **Only the user stops it** (section 5).
 - A radio with one receiver (every radio today) alternates between A and B, so a call on one can be missed while it
   is on the other. Home doesn't say so: the mode in the strip implies it, and the user guide has the caveat. A radio

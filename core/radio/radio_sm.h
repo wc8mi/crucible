@@ -209,6 +209,7 @@ typedef enum {
 #endif
 	RREQ_MIC,		// arg RADIO_MIC_INPUT (arg2: hal mic_input steps)
 	RREQ_M17_SET,		// radio_task.c: the same for M17 (radio_m17_set_settings)
+	RREQ_DUAL_HEAR_ALL,	// dual watch: arg = the channel (0 A, 1 B) to latch hear all on, while the receiver is on it
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)

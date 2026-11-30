@@ -4688,6 +4688,7 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_dmr_hear_all(bool on) { req(RREQ_DMR_HEAR_ALL, on); }
+void radio_req_dual_hear_all(uint8_t side) { req(RREQ_DUAL_HEAR_ALL, side); }
 static int focus_posts;
 void radio_req_dmr_focus(uint32_t id, bool p)
 {
@@ -9628,7 +9629,30 @@ static void test_p25_monitor(void)
 		}
 	}
 	CHECK(sm.view.scan == SCAN_DUAL && looks_a > 0 && looks_b > 0 && bad == 0);
+	// Hear all on one side (hear all by default, once per watch): only while the receiver is on it, no retune to the
+	// selected one, so a request the receiver has hopped away from latches nothing
+	for (int i = 0; i < 2000 / RADIO_POLL_MS && sm.view.channel_number != 2; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 2 && sm.view.dual_at == 0 && !sm.view.dmr.hear_all_latch);
+	CHECK(ui_svc_hear_all_side(1));		// B: the receiver is on A
+	CHECK(sm.view.channel_number == 2 && sm.view.scan == SCAN_DUAL && !sm.view.dmr.hear_all_latch);
+	CHECK(ui_svc_hear_all_side(0));		// A, where the receiver is
+	CHECK(sm.view.channel_number == 2 && sm.view.dmr.hear_all_latch && radio_p25_in_force(&s) &&
+	      s.rx_nac == P25_NAC_ANY);
+	looks_a = looks_b = bad = 0;
+	for (int i = 0; i < 4000 / RADIO_POLL_MS; i++) {
+		run(RADIO_POLL_MS);
+		if (!radio_p25_in_force(&s))
+			continue;
+		looks_a += sm.view.channel_number == 2;
+		looks_b += sm.view.channel_number == 3;
+		bad += sm.view.dual_at != (sm.view.channel_number == 3);
+		bad += !sm.view.dmr.hear_all_latch || s.rx_nac != P25_NAC_ANY;	// each side keeps its own latch
+	}
+	CHECK(sm.view.scan == SCAN_DUAL && looks_a > 0 && looks_b > 0 && bad == 0);
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	req(RREQ_DUAL_HEAR_ALL, 0);			// no watch: nothing
+	CHECK(sm.view.scan == SCAN_OFF);
 #endif
 	far_stop();
 	p25_defaults();
