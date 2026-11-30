@@ -18,6 +18,7 @@ import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
+import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { History } from "./undo.js";
 import { zonePick } from "./zonesfield.js";
@@ -357,17 +358,32 @@ function addRecord(tab, g) {
 	if (tab === "zones" || tab === "rxLists") openRecord(tab, r);
 }
 
+// each copy right after its original, and a channel's copy in the original's zones (codeplug/duplicate.js)
 function duplicate(tab, g) {
 	const src = g.targets();
-	const room = TABLE_MAX[tab] - S.model[tab].length;
+	const checked = g.selection().length > 0;
+	let done = null;
 	change(t("editor.undo.duplicate"), () => {
-		for (const r of src.slice(0, room)) {
-			const c = { ...r, number: null, name: (r.name + " +").slice(0, tab === "aprs" ? LIMITS.aprsName : LIMITS.name) };
-			for (const k of Object.keys(c)) if (Array.isArray(c[k])) c[k] = c[k].slice();
-			S.model[tab].push(c);
-		}
+		done = duplicateRecords(S.model, tab, src);
 		if (tab !== "zones") assignNumbers(S.model[tab], TABLE_MAX[tab]);
 	});
+	if (!done) return;
+	// the copies become the rows an action applies to, so a second Duplicate or a Delete acts on what was just made
+	if (checked) {
+		g.selected = new Set(done.copies);
+		g.onSelect?.(g.selection());
+	}
+	g.sort = null;
+	g.render();
+	if (done.copies.length) g.focusRow(done.copies[0]);
+	const notes = [];
+	if (done.copies.length < src.length) notes.push(t("editor.duplicate_table_full", { n: src.length, made: done.copies.length }));
+	if (done.full.length) notes.push(t("editor.duplicate_zones_full", { n: done.full.length, zones: done.full.map((z) => `“${z}”`).join(", ") }));
+	if (notes.length) {
+		say(notes.join(" "), "warn");
+		// on a narrow screen the focused copy scrolls the message out of view
+		messages.scrollIntoView({ block: "nearest" });
+	}
 }
 
 function del(tab, g) {
