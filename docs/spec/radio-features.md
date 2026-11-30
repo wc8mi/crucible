@@ -752,6 +752,14 @@ switch.
 `backlight_dim_s` without input, off after `backlight_off_s`, capped at 30 % while the battery is low or critical.
 The UI owns the backlight and calls it; the radio core doesn't drive the backlight itself.
 
+A board whose display gives `hal_display_t.backlight_ramp_ms` has each change spread over that time instead of one
+step (`core/ui/backlight_ramp.h`): on some radios the backlight current going in or out in one edge is heard as a click
+in the speaker. The ramp is linear in percent and steps every 10 ms; a change in the middle of a ramp starts from the
+level reached, so it never jumps. The levels on the way go to `set_backlight_step` when the board gives it, else to
+`set_backlight`; the last level always goes to `set_backlight`. 0 ms (the default) is one step, as before. The first
+level after start-up and the levels the backlight tests hold are set at once. A board's hardware page says whether it
+ramps and why.
+
 Either time 0 means never: `backlight_dim_s` 0 never dims, `backlight_off_s` 0 never turns the backlight off, so a
 dim time with off 0 dims and stays on. The UI's setting (`UI_SET_BACKLIGHT_S`, Settings > Display > Backlight
 Dim/Off) carries both in one value: a time T > 0 dims after T and goes off after 4T, 0 is always on, and -T dims after

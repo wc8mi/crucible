@@ -417,6 +417,11 @@ FM: IF chip discriminator -> U_V_AF_SW (band) -> FM_SW (stages on) -> FM_MUTE (h
 volume knob -> amplifier. DMR and beeps: HR_C6000 line out -> volume control. The amplifier mute is AF_SW (PB6) driven
 as PWM from TIM4: 0 % = unmuted, 100 % = muted; a partial duty (30 %) can be used for click suppression. The volume knob is analog only (no ADC input): no software volume.
 
+RadioFoundry drives AF_SW as a plain GPIO (high = muted), with no PWM. Another firmware documents a "click
+suppression" option for this radio only, for the loud click some radios make when the amplifier turns on (unmute);
+it says a quiet click stays and only a hardware change removes it. That is the partial-duty mute above. A click when
+the display goes dark is a different edge: see 7.3.
+
 ### 6.2 Microphone
 
 Hand mic on the RJ-45 jack: mic audio to the HR_C6000 line input, PTT on PE10, keypad on PA6 / PA7 (9.3). Mic and GPS
@@ -446,6 +451,14 @@ PC6, TIM8 CH1, period 256 (unverified). **On V2 and later the LEDs are off below
 (11.1) marks radios whose backlight is only switched on and off (unverified). On V1 the duty is proportional; V1 has
 different backlight hardware,. The keys
 share the backlight (?).
+
+Some radios click in the speaker, squelch closed, when the backlight goes off after the idle time (reported 2026-11).
+The backlight write touches only CCR1, which is preloaded, so it does not disturb the tone and beep channels on the same
+timer (CH2, CH3), and nothing else changes at that moment: no LCD sleep command, no supply switched. The likely cause
+is the LED current stepping in one edge and reaching the amplifier through its supply or ground. The board therefore
+sets `hal_display_t.backlight_ramp_ms` to 300 ms (`radio-features.md` 5.3): a dimmable backlight walks counts 49 down
+to 41 and then 0; a switched one runs its PWM linearly from 256 to 0 counts on the way (`set_backlight_step`) and is
+switched at the end. Whether this removes the click is unconfirmed on the radio.
 
 ---
 

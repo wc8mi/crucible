@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Display: the core draws into a frame buffer it owns and hands rows to the board to show
 #ifndef HAL_DISPLAY_H
 #define HAL_DISPLAY_H
@@ -40,6 +41,13 @@ typedef struct {
 	// bpp 4 instead of flush: the same with the palette, 16 RGB565 colors the indexes stand for
 	void (*flush_indexed)(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t y1);
 	void (*set_backlight)(uint8_t percent);
+	// Optional: the time the UI spreads a backlight change over (core/ui/backlight_ramp.h), on a radio whose backlight
+	// current steps are heard in the speaker. 0 = one step, as set_backlight alone. While the ramp runs the UI calls
+	// set_backlight_step with each level on the way when the board gives it (a backlight that is only switched in
+	// set_backlight may still run its PWM through the levels between), else set_backlight; the last level is always
+	// set_backlight's
+	uint16_t backlight_ramp_ms;
+	void (*set_backlight_step)(uint8_t percent);
 	// Optional, for the backlight tests (Settings > Advanced > Backlight tests, CONFIG_BACKLIGHT_TEST): the PWM compare value straight, 0
 	// (off) .. backlight_raw_max (on through the whole period), and the one in force. A board without them has the
 	// brightness page alone
