@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 #include <stdio.h>
 #include <string.h>
 #include "position/position.h"
+#include "satellite/pass.h"
 #include "satellite/service.h"
 #include "clock/clock.h"
 
@@ -16,6 +18,7 @@ static satellite_record_summary_t stored_summary;
 static satellite_record_summary_t second_summary;
 static bool service_locked;
 static satellite_service_t *store_reader;
+static int64_t clock_offset_s;	// how far the clock has run since the start below
 static const satellite_frequency_profile_t stored_profile = {
 	.catalog_id = 5u, .rx_hz = 145800000u, .tx_hz = 437800000u,
 };
@@ -123,6 +126,7 @@ bool clock_now(int64_t *utc_s, uint8_t *src, uint32_t now_ms)
 	if (!time_available)
 		return false;
 	CHECK(satellite_utc_from_fields(270600u, 185019u, utc_s));
+	*utc_s += clock_offset_s;
 	if (src != NULL)
 		*src = CLOCK_SRC_GPS;
 	return true;
@@ -230,7 +234,7 @@ static void test_oldest_tle_epoch(void)
 	CHECK(!satellite_service_oldest_tle_epoch(&service, &epoch));
 }
 
-static void test_scan_cache_and_summary(void)
+static void test_scan_request_and_summary(void)
 {
 	satellite_service_t service;
 	installed_count = 0u;
@@ -265,22 +269,24 @@ static void test_scan_cache_and_summary(void)
 	CHECK(!satellite_service_scan_request(&service, true, 2000u, NULL));
 	satellite_service_scan_state(&service, &status, &completed, &total, &passes, &start_utc_s, &start_ms);
 	CHECK(status == SATELLITE_SERVICE_SCAN_COMPLETE && total == 0u && passes == 0u && start_ms == 2000u);
+	// Each request predicts again: no cached result
 	CHECK(!satellite_service_scan_request(&service, true, 3000u, NULL));
 	satellite_service_scan_state(&service, &status, &completed, &total, &passes, NULL, &start_ms);
-	CHECK(status == SATELLITE_SERVICE_SCAN_COMPLETE && start_ms == 2000u);
+	CHECK(status == SATELLITE_SERVICE_SCAN_COMPLETE && start_ms == 3000u);
 
 	installed_count = 1u;
 	summary_reads = 0u;
 	list_reads = 0u;
-	CHECK(!satellite_service_scan_request(&service, true, 302001u, NULL));
+	CHECK(!satellite_service_scan_request(&service, true, 4000u, NULL));
 	satellite_service_scan_state(&service, &status, &completed, &total, &passes, NULL, NULL);
 	CHECK(status == SATELLITE_SERVICE_SCAN_RUNNING && total == 1u);
 	CHECK(list_reads == 0u && summary_reads == 1u);
-	satellite_service_scan_step(&service, 302001u);
+	satellite_service_scan_step(&service, 4000u);
 	CHECK(service.scan_search_started);
-	CHECK(!satellite_service_scan_request(&service, false, 302002u, NULL));
+	// Stopped before it finishes, the scan leaves the last list (the empty store's, at 3000) as the result
+	CHECK(!satellite_service_scan_request(&service, false, 4001u, NULL));
 	satellite_service_scan_state(&service, &status, NULL, NULL, NULL, NULL, NULL);
-	CHECK(status == SATELLITE_SERVICE_SCAN_IDLE);
+	CHECK(status == SATELLITE_SERVICE_SCAN_COMPLETE && service.list_valid);
 }
 
 static void test_store_generation_invalidates_cached_inventory(void)
@@ -295,7 +301,7 @@ static void test_store_generation_invalidates_cached_inventory(void)
 	summary_reads = 0u;
 	satellite_service_init(&service);
 	CHECK(!satellite_service_scan_request(&service, true, 100u, NULL));
-	CHECK(service.scan_cache_valid && service.scan_total == 0u);
+	CHECK(service.list_valid && service.scan_total == 0u);
 
 	installed_count = 1u;
 	store_generation++;
@@ -361,24 +367,146 @@ static void test_tracking_rejects_bad_record(void)
 	CHECK(service.tracking_requested && update.tracking);
 }
 
-static void test_scan_result_keeps_rank_and_record_index_together(void)
+static void test_list_keeps_rank_and_record_index_together(void)
 {
 	satellite_service_t service = { 0 };
-	service.scan_total = 2u;
-	service.scan_result_count = 2u;
-	service.scan_results[0] = satellite_pass_summary_pack(1u, 34u, 40u, false);
-	service.scan_results[1] = satellite_pass_summary_pack(0u, 17u, 50u, false);
-	uint32_t packed;
-	int64_t aos_s;
-	service.scan_results[0] = satellite_pass_summary_set_aos_remainder(service.scan_results[0], 20u);
-	service.scan_results[1] = satellite_pass_summary_set_aos_remainder(service.scan_results[1], 40u);
-	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s));
-	CHECK(satellite_pass_summary_index(packed) == 1u && aos_s == 2000);
-	CHECK(satellite_service_scan_result(&service, 1u, &packed, &aos_s));
-	CHECK(satellite_pass_summary_index(packed) == 0u && aos_s == 1000);
-	service.scan_results[0] = satellite_pass_summary_set_aos_remainder(
-		satellite_pass_summary_pack(1u, 1440u, 40u, false), 30u);
-	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s) && aos_s == 86370);
+	service.scan_total = 18u;
+	service.list_valid = true;
+	service.list_utc_s = 1000;
+	service.list_ms = 5000u;
+	service.list_count = 3u;
+	service.list_passes[0] = (satellite_service_pass_t){ .aos_offset_s = -60, .duration_s = 600u,
+							     .record_index = 1u, .maximum_elevation_deg = 50u };
+	service.list_passes[1] = (satellite_service_pass_t){ .aos_offset_s = 1000, .duration_s = 300u,
+							     .record_index = 17u, .maximum_elevation_deg = 40u };
+	service.list_passes[2] = (satellite_service_pass_t){ .aos_offset_s = 86370, .duration_s = 300u,
+							     .record_index = 16u, .maximum_elevation_deg = 10u };
+	satellite_service_list_pass_t pass;
+	CHECK(satellite_service_list_count(&service, 5000u) == 3u);
+	CHECK(satellite_service_list_pass(&service, 0u, 5000u, &pass));
+	CHECK(pass.record_index == 1u && pass.visible_now && pass.aos_s == 940 && pass.maximum_elevation_deg == 50u);
+	// Records past 15 keep their index (the old packed summary kept 4 bits: 17 showed as 1)
+	CHECK(satellite_service_list_pass(&service, 1u, 5000u, &pass));
+	CHECK(pass.record_index == 17u && !pass.visible_now && pass.aos_s == 2000);
+	CHECK(satellite_service_list_pass(&service, 2u, 5000u, &pass) && pass.record_index == 16u &&
+	      pass.aos_s == 87370);
+	CHECK(!satellite_service_list_pass(&service, 3u, 5000u, &pass));
+	// 540 s on, the first pass has ended: the list drops it and the ranks move up
+	CHECK(satellite_service_list_count(&service, 5000u + 540000u) == 2u);
+	CHECK(satellite_service_list_pass(&service, 0u, 5000u + 540000u, &pass) && pass.record_index == 17u);
+	// 1000 s on, record 17's pass is visible: Now
+	CHECK(satellite_service_list_pass(&service, 0u, 5000u + 1000000u, &pass) && pass.visible_now);
+	// The tick counter wraps between the snapshot and now
+	service.list_ms = UINT32_MAX - 999u;
+	CHECK(satellite_service_list_count(&service, 539000u) == 2u);
+	// A record the store no longer has is not shown
+	service.list_ms = 5000u;
+	service.scan_total = 17u;
+	CHECK(satellite_service_list_count(&service, 5000u) == 2u);
+	service.list_valid = false;
+	CHECK(satellite_service_list_count(&service, 5000u) == 0u && !satellite_service_list_pass(&service, 0u, 5000u, &pass));
+}
+
+static bool run_scan(satellite_service_t *service, uint32_t *now_ms)
+{
+	for (uint32_t i = 0u; i < 20000u && service->scan_status == SATELLITE_SERVICE_SCAN_RUNNING; i++) {
+		*now_ms += 10u;
+		satellite_service_scan_step(service, *now_ms);
+	}
+	return service->scan_status == SATELLITE_SERVICE_SCAN_COMPLETE;
+}
+
+// Advance the clock and the tick counter together, to elapsed_s past the given start
+static uint32_t clock_at(uint32_t start_ms, int64_t start_offset_s, int64_t elapsed_s)
+{
+	clock_offset_s = start_offset_s + elapsed_s;
+	return start_ms + (uint32_t)(elapsed_s * 1000);
+}
+
+static void test_reopen_predicts_again(void)
+{
+	satellite_service_t service;
+	satellite_service_list_pass_t pass;
+	installed_count = 1u;
+	summary_available = true;
+	record_available = true;
+	fix_available = true;
+	time_available = true;
+	clock_offset_s = 0;
+	satellite_service_init(&service);
+	// First open: nothing to show while it predicts
+	uint32_t now_ms = 1000u;
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, NULL));
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING && satellite_service_list_count(&service, now_ms) == 0u);
+	CHECK(run_scan(&service, &now_ms));
+	CHECK(satellite_service_list_count(&service, now_ms) == 1u);
+	CHECK(satellite_service_list_pass(&service, 0u, now_ms, &pass) && pass.record_index == 0u);
+	uint32_t list_ms = service.list_ms;
+	int64_t list_utc_s = service.list_utc_s;
+	int64_t aos_offset_s = service.list_passes[0].aos_offset_s;
+	int64_t los_offset_s = aos_offset_s + service.list_passes[0].duration_s;
+	CHECK(aos_offset_s > 180);	// this orbit's next pass is upcoming at the start time
+	int64_t first_los_s = list_utc_s + los_offset_s;
+
+	// Back out and reopen two minutes before AOS: a new scan runs, and the last list shows meanwhile, counting down
+	now_ms = clock_at(list_ms, 0, aos_offset_s - 120);
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, NULL));
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING && service.scan_start_ms == now_ms);
+	CHECK(satellite_service_list_count(&service, now_ms) == 1u);
+	CHECK(satellite_service_list_pass(&service, 0u, now_ms, &pass) && !pass.visible_now &&
+	      satellite_pass_eta_minutes(pass.aos_s, list_utc_s + aos_offset_s - 120) == 2u);
+	// Reopened during the scan, the same scan goes on
+	CHECK(!satellite_service_scan_request(&service, true, now_ms + 500u, NULL));
+	CHECK(service.scan_start_ms == now_ms);
+	// The pass rises while it runs: Now
+	uint32_t risen_ms = clock_at(list_ms, 0, aos_offset_s + 30);
+	CHECK(satellite_service_list_pass(&service, 0u, risen_ms, &pass) && pass.visible_now);
+	// and sets: the list drops it, still before the scan is done
+	uint32_t set_ms = clock_at(list_ms, 0, los_offset_s + 1);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING && satellite_service_list_count(&service, set_ms) == 0u);
+	// Back out (the scan stops) and reopen after LOS: the new list has the satellite's next pass
+	CHECK(!satellite_service_scan_request(&service, false, set_ms, NULL));
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE);
+	now_ms = set_ms;
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, NULL));
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING);
+	CHECK(run_scan(&service, &now_ms));
+	CHECK(satellite_service_list_count(&service, now_ms) == 1u);
+	CHECK(satellite_service_list_pass(&service, 0u, now_ms, &pass) && pass.aos_s > first_los_s && !pass.visible_now);
+	clock_offset_s = 0;
+}
+
+static void test_reopen_while_tracking_keeps_session(void)
+{
+	satellite_service_t service;
+	satellite_service_update_t update;
+	satellite_service_channel_t channel = { .channel_number = 1u };
+	installed_count = 1u;
+	summary_available = true;
+	record_available = true;
+	fix_available = true;
+	time_available = true;
+	clock_offset_s = 0;
+	satellite_service_init(&service);
+	uint32_t now_ms = 1000u;
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, NULL));
+	CHECK(run_scan(&service, &now_ms));
+	uint32_t list_ms = service.list_ms;
+	// A second scan runs; selecting a pass from the last list starts tracking, which stops the scan
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, NULL));
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING);
+	satellite_service_tracking_request(&service, true, 0u, now_ms, &channel, &update);
+	CHECK(service.tracking_requested && update.tracking);
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE && satellite_service_list_count(&service, now_ms) == 1u);
+	// An open while it tracks starts no scan, keeps the session, and the list stays shown
+	now_ms += 600000u;
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, &update));
+	CHECK(service.tracking_requested && service.scan_status == SATELLITE_SERVICE_SCAN_COMPLETE);
+	CHECK(service.list_ms == list_ms && satellite_service_list_count(&service, now_ms) == 1u);
+	// After tracking stops, the next open predicts again
+	satellite_service_tracking_request(&service, false, 0u, now_ms, &channel, &update);
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, NULL));
+	CHECK(service.scan_status == SATELLITE_SERVICE_SCAN_RUNNING && service.scan_start_ms == now_ms);
 }
 
 int main(void)
@@ -388,11 +516,13 @@ int main(void)
 	test_service_init_caches_summaries();
 	test_oldest_tle_epoch();
 	test_tracking_request_lifecycle();
-	test_scan_cache_and_summary();
+	test_scan_request_and_summary();
 	test_store_generation_invalidates_cached_inventory();
 	test_inventory_failure_and_generation_race();
 	test_tracking_rejects_bad_record();
-	test_scan_result_keeps_rank_and_record_index_together();
+	test_list_keeps_rank_and_record_index_together();
+	test_reopen_predicts_again();
+	test_reopen_while_tracking_keeps_session();
 	if (failures != 0) {
 		printf("satelliteServiceTest FAILED (%d checks, %d failures)\n", checks, failures);
 		return 1;

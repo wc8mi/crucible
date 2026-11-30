@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Host-testable coordination for satellite pass scans and tracking requests.
 #ifndef SATELLITE_SERVICE_H
 #define SATELLITE_SERVICE_H
@@ -19,6 +20,23 @@ typedef enum {
 	SATELLITE_SERVICE_SCAN_NO_POSITION,	// no GPS fix and no fixed position
 	SATELLITE_SERVICE_SCAN_NO_TIME,		// the clock is not set (docs/spec/clock.md)
 } satellite_service_scan_status_t;
+
+// One predicted pass, timed from its list's UTC snapshot, so the list can say Now and drop the pass when it ends
+// without predicting again
+typedef struct {
+	int32_t aos_offset_s;		// negative for a pass already visible at the snapshot
+	uint16_t duration_s;		// LOS - AOS
+	uint8_t record_index;
+	uint8_t maximum_elevation_deg;
+} satellite_service_pass_t;
+
+// A pass as the list shows it at a given moment
+typedef struct {
+	uint8_t record_index;
+	uint8_t maximum_elevation_deg;
+	bool visible_now;
+	int64_t aos_s;
+} satellite_service_list_pass_t;
 
 typedef struct {
 	bool vfo;
@@ -64,7 +82,14 @@ typedef struct {
 	uint16_t channel_number;
 	uint32_t next_tracking_ms;
 
-	uint32_t scan_results[SATELLITE_SERVICE_SCAN_MAX_RECORDS];
+	// The scan builds scan_passes; when it finishes they become the list. The list stays shown, corrected to the
+	// time, while the next scan runs
+	satellite_service_pass_t scan_passes[SATELLITE_SERVICE_SCAN_MAX_RECORDS];
+	satellite_service_pass_t list_passes[SATELLITE_SERVICE_SCAN_MAX_RECORDS];
+	int64_t list_utc_s;
+	uint32_t list_ms;
+	uint8_t list_count;
+	bool list_valid;
 	char scan_summary_names[SATELLITE_SERVICE_SCAN_MAX_RECORDS][SATELLITE_RECORD_BRIEF_NAME_MAX];
 	uint32_t scan_oldest_tle_epoch;
 	int64_t scan_start_utc_s;
@@ -77,8 +102,6 @@ typedef struct {
 	uint8_t scan_total;
 	uint8_t scan_result_count;
 	bool scan_search_started;
-	bool scan_cache_valid;
-	uint32_t scan_completed_ms;
 	uint32_t next_scan_ms;
 	uint32_t store_generation;
 } satellite_service_t;
@@ -97,8 +120,9 @@ void satellite_service_live_view(const satellite_service_t *service, satellite_s
 void satellite_service_path_view(const satellite_service_t *service, satellite_path_view_t *path);
 void satellite_service_scan_state(const satellite_service_t *service, uint8_t *status, uint8_t *completed,
 				  uint8_t *total, uint8_t *passes, int64_t *start_utc_s, uint32_t *start_ms);
-bool satellite_service_scan_result(const satellite_service_t *service, uint8_t rank, uint32_t *packed,
-				   int64_t *aos_s);
+uint8_t satellite_service_list_count(const satellite_service_t *service, uint32_t now_ms);
+bool satellite_service_list_pass(const satellite_service_t *service, uint8_t rank, uint32_t now_ms,
+				 satellite_service_list_pass_t *pass);
 bool satellite_service_summary(const satellite_service_t *service, uint8_t record_index,
 			       satellite_record_brief_t *summary);
 bool satellite_service_oldest_tle_epoch(const satellite_service_t *service, uint32_t *epoch);

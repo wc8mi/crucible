@@ -89,7 +89,9 @@ without altitude counts as sea level, which is close enough for pass times. When
 fills in once you come back. Installing TLEs from the computer also sets the clock from the computer's time
 (firmware with satellite protocol 9). Computer fixes do not survive a restart. The clock does on radios with a real-time
 clock. The list is ordered by time to AOS and shows each pass's maximum elevation. When prediction finishes, the
-first pass is highlighted. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
+first pass is highlighted. Each time you open Satellite it predicts again, so new passes appear and finished ones
+leave. Until the new prediction finishes, the last list stays, with its countdowns kept current, under a
+**Predicting passes** row. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
 satellite is remembered across power cycles.
 The firmware image contains no TLEs. Load selected records into the radio's flash store from the site's Satellite TLE
 Update page or with `tools/satellite_tle.py sync`. With an empty store, Satellite shows **No TLEs: load from site**.

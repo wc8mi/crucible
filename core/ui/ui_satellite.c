@@ -459,6 +459,20 @@ static void draw_path(int y, const radio_satellite_view_t *pass, const satellite
 	draw_path_box(8, y, gfx_width() - 16, ui_layout.hint_y - 2, false, pass, path);
 }
 
+static bool satellite_scan_missing(uint8_t status)
+{
+	return status == RADIO_SAT_SCAN_NO_POSITION || status == RADIO_SAT_SCAN_NO_TIME;
+}
+
+// The row of the first pass, 0 when no list is shown. The last list stays shown, corrected to now, while a new scan
+// runs, under a row with the scan's progress
+static uint16_t satellite_first_pass_row(uint8_t status, uint8_t total, uint8_t passes)
+{
+	if (total == 0u || passes == 0u || satellite_scan_missing(status))
+		return 0u;
+	return status == RADIO_SAT_SCAN_RUNNING ? 2u : 1u;
+}
+
 static uint16_t satellite_pass_count(void)
 {
 	uint8_t status, completed, total, passes;
@@ -466,10 +480,11 @@ static uint16_t satellite_pass_count(void)
 	(void)completed;
 	if (total == 0u)
 		return 1u;
-	if (status != RADIO_SAT_SCAN_COMPLETE)
-		return 2u;
-	return passes == 0u ? 2u : (uint16_t)passes + 1u;
+	uint16_t first = satellite_first_pass_row(status, total, passes);
+	return first == 0u ? 2u : (uint16_t)(first + passes);
 }
+
+static uint16_t pass_first_row;	// the first pass row at the last tick, 0 when no list was shown
 
 void ui_satellite_passes_tick(void)
 {
@@ -478,7 +493,8 @@ void ui_satellite_passes_tick(void)
 		return;
 	uint8_t status, total, passes;
 	ui_svc_satellite_scan_state(&status, NULL, &total, &passes);
-	bool missing = status == RADIO_SAT_SCAN_NO_POSITION || status == RADIO_SAT_SCAN_NO_TIME;
+	bool missing = satellite_scan_missing(status);
+	uint16_t first = satellite_first_pass_row(status, total, passes);
 	if (missing && total != 0u) {
 		// The row that opens the missing setting is picked. Ask again now and then, so the list fills in once the
 		// position or clock is set (a GPS fix arrives, or the user comes back from setting one)
@@ -492,15 +508,24 @@ void ui_satellite_passes_tick(void)
 			frame->focus = 1u;
 			ui_dirty();
 		}
-	} else if (status == RADIO_SAT_SCAN_COMPLETE && total != 0u && passes != 0u) {
-		if (frame->focus == 0u) {
-			frame->focus = 1u;
+	} else if (first != 0u) {
+		// The progress row comes and goes above the list: keep the same pass focused when it does
+		uint16_t focus = frame->focus;
+		if (pass_first_row != 0u && first != pass_first_row && focus >= pass_first_row)
+			focus = (uint16_t)(focus + first - pass_first_row);
+		if (focus < first)
+			focus = first;
+		if (focus >= first + passes)
+			focus = (uint16_t)(first + passes - 1u);	// passes that ended leave the list
+		if (frame->focus != focus) {
+			frame->focus = focus;
 			ui_dirty();
 		}
 	} else if (frame->focus != 0u) {
 		frame->focus = 0u;
 		ui_dirty();
 	}
+	pass_first_row = first;
 }
 
 static void satellite_update_pass_tle_age(void)
@@ -545,7 +570,8 @@ static void satellite_pass_item(uint16_t row_index, ui_item_t *item)
 		return;
 	}
 	ui_svc_satellite_scan_state(&status, &completed, &total, &passes);
-	if (status != RADIO_SAT_SCAN_COMPLETE) {
+	uint16_t first = satellite_first_pass_row(status, total, passes);
+	if (first == 0u && status != RADIO_SAT_SCAN_COMPLETE) {
 		item->flags = UI_ITEM_INFO;
 		if (status == RADIO_SAT_SCAN_NO_POSITION) {
 			item->flags = 0;	// OK opens Fixed position
@@ -565,12 +591,22 @@ static void satellite_pass_item(uint16_t row_index, ui_item_t *item)
 		}
 		return;
 	}
-	if (passes == 0u) {
+	if (first == 0u) {
 		item->flags = UI_ITEM_INFO;
 		str_copy(item->label, sizeof(item->label), TR(NO_PASSES_IN_NEXT_24H, "No passes in next 24h"));
 		return;
 	}
-	row_index--;
+	if (row_index < first) {	// the progress of the scan that will replace the list
+		item->flags = UI_ITEM_INFO;
+		str_copy(item->label, sizeof(item->label), TR(PREDICTING_PASSES_2, "Predicting passes"));
+		sbuf_t b;
+		sb_init(&b, item->value, sizeof(item->value));
+		sb_u32(&b, completed, 1);
+		sb_chr(&b, '/');
+		sb_u32(&b, total, 1);
+		return;
+	}
+	row_index = (uint16_t)(row_index - first);
 	radio_satellite_pass_t pass;
 	satellite_record_brief_t summary;
 	if (row_index >= passes || !ui_svc_satellite_pass((uint8_t)row_index, &pass) ||
@@ -613,10 +649,11 @@ static void satellite_pass_select(uint16_t row_index, bool hold)
 		return;
 	}
 #endif
-	if (status != RADIO_SAT_SCAN_COMPLETE || passes == 0u || row_index > passes)
+	uint16_t first = satellite_first_pass_row(status, total, passes);
+	if (first == 0u || row_index < first || row_index - first >= passes)
 		return;
 	radio_satellite_pass_t pass;
-	if (!ui_svc_satellite_pass((uint8_t)(row_index - 1u), &pass))
+	if (!ui_svc_satellite_pass((uint8_t)(row_index - first), &pass))
 		return;
 	if (!ui_svc_satellite_track(true, pass.record_index)) {
 		ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
@@ -629,7 +666,8 @@ static void satellite_passes_enter(void)
 {
 	pass_tle_age_available = false;
 	pass_tle_age_days = 0u;
-	ui_svc_satellite_scan(true);
+	pass_first_row = 0u;
+	ui_svc_satellite_scan(true);	// every open predicts again; the last list shows until the new one is done
 }
 
 static bool satellite_passes_key(const input_event_t *ev)
