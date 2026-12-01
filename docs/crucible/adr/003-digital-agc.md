@@ -31,7 +31,7 @@ good levels without setting eight values. Tinkerers still want every value.
    -25, and -30 for TX (DMR, NXDN, YSF) except one at -26. Revision 1: -30 for TX on every radio.
 
    Values are dBFS targets at the encoder input (TX) or the speaker path (RX), as the settings meant before ADR 002.
-   P25 TX is -20 on every radio.
+   P25 TX is -20 on every radio. Revision 2: -26.
 3. **Off: the user's values.** Each mode uses its own row: RX AGC for DMR, P25, NXDN, YSF; TX level for DMR, P25
    (new), NXDN (new, no longer shared with DMR), YSF. Each list keeps **Off** (no leveling for that mode).
 4. **Rows stay visible.** With a switch On, its rows are dimmed and show the value in use. OK on a dimmed row says
@@ -55,7 +55,7 @@ good levels without setting eight values. Tinkerers still want every value.
 ## Consequences
 
 - **Settings record.** Four bytes are appended (settings_t 424 to 428 bytes): a marker (0xA6), the two switches
-  (bit set = manual), the P25 TX level and the NXDN TX level (each a choice + 1; 0 = unset: P25 reads -20, NXDN reads
+  (bit set = manual), the P25 TX level and the NXDN TX level (each a choice + 1; 0 = unset: P25 reads -20, -26 since Revision 2, NXDN reads
   the DMR value). A record shorter than 428 bytes, or with another marker, reads as both switches On.
 - **Upstream collision.** This block is Crucible's own. If RadioFoundry later appends its own field at byte 424, a
   Crucible radio reading such a record sees a wrong marker and uses the defaults. There is a 1 in 256 chance that a
@@ -64,7 +64,7 @@ good levels without setting eight values. Tinkerers still want every value.
   reserved (399), and upstream later took that byte. It moved into the NXDN block
   ([ADR 004, Revision 1](004-nxdn-radio-default.md#revision-1-mic-input-moves-into-the-block)).
 - **Existing radios.** After the update, both switches are On. Saved DMR and YSF values stay as manual values. NXDN
-  starts from the DMR value and P25 from -20.
+  starts from the DMR value and P25 from -20 (-26 since Revision 2).
 - **Debug link.** View keys show both switches and the level in use per mode, so HIL tests can check them.
 
 ## Revision 1: one TX default, and On after every update
@@ -95,6 +95,17 @@ AGC TX On. The user can turn each Off; the next firmware change sets them On aga
 - Fresh settings have no build stored, so the first start sets the three On too: on a new radio Mic AGC starts On.
 - Behind `CONFIG_AUDIO_AGC_ON_UPDATE`: off in RadioFoundry's tree, on in `config/crucible.mk`. With it off, the field
   is kept as read and nothing else changes.
+
+## Revision 2: P25 TX -26
+
+Date 2026-12-01. Approved by KF8S with the IMBE level fix (PR #153). The full-rate codec's gain now matches the other
+full-rate coders ([mbe.md](../../spec/mbe.md) 2.2). Before, other radios decoded our frames about 10 dB under the
+encoder's input, so the -20 target reached them at about -30. With the fix, -20 would reach them at about -20, 10 dB
+over the other modes. `DAGC_P25_TX_DB` is now -26, on every radio. An unset P25 TX level row (0) reads -26 too.
+
+No settings migration. With Digital AGC TX On, P25 uses the constant, not the stored row, and every firmware change
+sets Digital AGC TX On (Revision 1), so each radio transmits at -26 after the update. A stored row is written only when
+the user sets it in the menu, so it is the user's choice and stays: it applies when the user turns Digital AGC TX Off.
 
 ## Plan
 

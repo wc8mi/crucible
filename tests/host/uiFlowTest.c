@@ -1582,7 +1582,7 @@ static const flow_t flows[] = {
 	{ "S Digital AGC TX on: DMR TX level dimmed", "", TL_DMR_TX " ok",
 	  "screen=group focus=DMR_TX_level shows=-30_dBFS toast=Digital_AGC_sets", 16, false },
 #if CONFIG_P25_TX_AGC
-	{ "S Digital AGC TX on: P25 TX level -20", "", TL_P25_TX, "screen=group focus=P25_TX_level shows=-20_dBFS", 16,
+	{ "S Digital AGC TX on: P25 TX level -26", "", TL_P25_TX, "screen=group focus=P25_TX_level shows=-26_dBFS", 16,
 	  false },
 #endif
 	{ "S Digital AGC RX on: DMR RX AGC dimmed", "", TL_DMR_RX " ok",
@@ -1651,7 +1651,7 @@ static const flow_t flows[] = {
 	{ "S mic gain while AGC is on", "ok 7 3 down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
 #if CONFIG_P25
 #if CONFIG_P25_TX_AGC
-	// P25 levels the mic itself while its TX level is in force (Digital AGC TX On: -20 dBFS)
+	// P25 levels the mic itself while its TX level is in force (Digital AGC TX On: -26 dBFS)
 	{ "S P25 mic gain is dimmed by P25 TX level", "dlmode:p25 ok 7 3 down down down down", "ok",
 	  "focus=Mic_gain toast=P25_TX_level_sets set13=5", 1, false },
 #else

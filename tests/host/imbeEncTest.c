@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The full-rate vocoder's encoder (core/mbe): the quantizer against the dequantizer.
 #include <math.h>
 #include <stdio.h>
@@ -236,7 +237,8 @@ static void test_harmonic(void)
 	free(r);
 }
 
-// white noise: no band voiced, and the level out of a decoder is the level in
+// white noise: no band voiced, and the level out of a decoder 2.4 dB under the level in, as through the reference
+// full-rate coder the encoder and decoder were matched to (docs/spec/mbe.md 2.2)
 static void test_noise(void)
 {
 	rig_t *r = malloc(sizeof *r);
@@ -261,7 +263,7 @@ static void test_noise(void)
 	lvl = 20 * log10(rms_of(out + 10 * MBE_FRAME_LEN, 50 * MBE_FRAME_LEN) / rms_of(in + 10 * MBE_FRAME_LEN, 50 * MBE_FRAME_LEN));
 	printf("# noise: %d of %d harmonics voiced; level through encoder and decoder %+.2f dB\n", voiced, total, lvl);
 	CHECK(voiced * 50 < total, "%d of %d harmonics of noise voiced", voiced, total);
-	CHECK(fabs(lvl) < 1.5, "noise level off by %.2f dB", lvl);
+	CHECK(fabs(lvl + 2.4) < 1.0, "noise level %+.2f dB, the reference's -2.4 dB", lvl);
 	free(r);
 }
 

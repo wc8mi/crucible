@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The full-rate codec (core/mbe) sample for sample and bit for bit as upstream RadioFoundry wrote it: a CRC of what the
 // encoder makes of 12 s of test speech and of what the decoder makes of those frames, of random frames (loud ones
 // among them, the oscillators' wide path) and of the same with channel errors (repeats, mutes, concealment), against
-// the CRCs upstream's core/mbe gave (48658c8d).
+// the CRCs upstream's core/mbe gave (48658c8d), until Crucible matched the codec's levels and phases to the other
+// full-rate coders (docs/spec/mbe.md 2.2): the CRCs below are that build's.
 //
 // The Makefile builds this twice: as the host runs core/dsp/fxp.h (64-bit products) and with -DFXP_SPLIT16, the
 // 16-bit halves a C-SKY build without HI/LO runs. Both must give the same CRCs, so neither the products from halves nor
@@ -27,9 +29,11 @@
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-// what upstream's core/mbe gave (the build that printed them: this file against 6c8dd48f's core/mbe)
-#define GOLD_ENC	0x1F8F2166u
-#define GOLD_DEC	0xD68E15CCu
+// what core/mbe gives since its levels and phases were matched to the other full-rate coders: the output gain, the
+// unvoiced noise level in the synthesis and in the encoder, a fixed phase per harmonic (upstream's 6c8dd48f gave
+// 1F8F2166 and D68E15CC)
+#define GOLD_ENC	0xE856AF0Fu
+#define GOLD_DEC	0x67B40A71u
 
 #define NSP	600u	// frames of test speech (12 s)
 #define NRND	600u	// random frames
@@ -95,9 +99,10 @@ static void speech(int16_t *out, uint32_t n)
 }
 
 #if CONFIG_MBE2400
-// what this test's first build with the codec gave (core/mbe at the commit that added these lines)
-#define GOLD24_ENC	0x5173C97Fu
-#define GOLD24_DEC	0xF39DCA6Bu
+// what this test's first build with the codec gave (core/mbe at the commit that added these lines: 5173C97F and
+// F39DCA6B), changed with the full-rate codec's levels and phases, which share the synthesis and the amplitude scale
+#define GOLD24_ENC	0x7777C782u
+#define GOLD24_DEC	0x6480F316u
 
 // The 2400 bit/s codec the same way: the speech through its encoder, those frames and random bytes through its decoder,
 // then again with frames lost one at a time and in a run past the repeats
@@ -210,8 +215,8 @@ int main(void)
 	       "64-bit products"
 #endif
 	);
-	CHECK(enc == GOLD_ENC, "encoder CRC %08X, upstream's %08X", enc, GOLD_ENC);
-	CHECK(dec == GOLD_DEC, "decoder CRC %08X, upstream's %08X", dec, GOLD_DEC);
+	CHECK(enc == GOLD_ENC, "encoder CRC %08X, expected %08X", enc, GOLD_ENC);
+	CHECK(dec == GOLD_DEC, "decoder CRC %08X, expected %08X", dec, GOLD_DEC);
 	// Loud enough for the oscillators' wide path (a harmonic over 4,096): an instrumented build counted 2,161 of
 	// 124,080 pieces there
 	CHECK(peak > 8000, "peak %d: the loud frames should reach the oscillators' wide path", peak);
