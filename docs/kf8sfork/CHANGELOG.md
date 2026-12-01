@@ -5,9 +5,50 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.4.0.
+v0.5.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.5.0, November 30, 2026
+
+A feature release, built from `release/0.5.0` (#143), on RadioFoundry `55bfb9ab` (#135). Settings and channels carry
+over from v0.4.x, except the MD-9600 power levels: a channel saved at 5 W transmits at 10 W (below).
+
+Codeplug editor (site):
+
+- **Bulk edit** (#122). Change any channel field on many channels at once; shift-click selects a range of rows.
+- **Filters** (#121). Filter the channel grid by mode, zone and column.
+- **Drag to reorder** (#125). Channels, zones, contacts and zone members.
+- **Zones from the channel form** (#118), with a warning when a zone reaches 80 members.
+- **Duplicate** (#119) puts the copy right after the original, in the same zones.
+- **APRS form** (#120): position source, symbol, fixed position, QSY, silent mode and position ambiguity.
+- **M17 offered with a radio connected** (#127): the firmware reports M17 in its feature list.
+- **qdmr YAML** import and export documented on the Codeplug page (#117). Dialog accessibility (#126).
+
+Radio:
+
+- **Hold Up/Down to scan** (#123). On Home, a hold starts a zone scan (the band in the VFO); a hold stops it.
+  Settings > Keys > Hold Up/Down: Scan (default), Fast step, Nothing.
+- **Monitor by default in dual watch** (#132). Each side latches once per dual-watch session; Back on one side keeps
+  it off across hops.
+- **HR_C7000 repeater start** (#131). DM-32 and DB25-D: a missed repeater burst no longer gets transmit refused; the
+  TC lock still never accepts a one-slot TC, so the slot stays right.
+- **"Storage not set up"** (#136). Codeplug writes on a radio whose settings area holds the previous firmware's data
+  say why they fail. After an update, the flasher offers a full backup, then prepares the area with your OK.
+
+MD-9600:
+
+- **Power levels follow their labels** (#128, #141). Six levels: 100 mW (UHF) or 250 mW (VHF), 1 W, 5 W, 10 W, 25 W,
+  the top. 5/10/25 W are the radio's factory rows; 1 W is placed from row 0. Checked on a meter on both bands.
+  A channel saved at 5 W on an earlier build (byte 6) reads as 10 W; VFO and APRS power go back to their defaults.
+- **CTCSS and DCS from the HR_C6000** (#130). FM with a tone no longer transmits about 400 Hz off; PC7 PWM stays as
+  a fallback.
+- **No speaker click** when the display turns off (#124), and a partial-duty amplifier mute (#129).
+
+Flasher (shipped to the site before the release): the STM32F4 stub v6 and v7 (#134, #137, #139) and macOS small reads
+(#138, #140), so MD-9600 updates and backups work on hosts and Macs where they failed.
+
+Tools: `kf8s_build.py` reports upstream drift instead of refusing (#133).
 
 ## v0.4.0, November 30, 2026
 
@@ -186,11 +227,11 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.4.0`](https://github.com/wc8mi/crucible/releases/tag/v0.4.0) (full release) |
-| Firmware source | `ecc3fe67` |
-| Upstream main included | `108d464b` |
-| ZIP | `crucible-v0.4.0.zip` |
-| ZIP SHA-256 | `05e7ee31d265f26ae89049d7b266d3e35c16f5f684f04fbb29b2dcc1e679b780` |
+| Version | [`v0.5.0`](https://github.com/wc8mi/crucible/releases/tag/v0.5.0) (full release) |
+| Firmware source | `3e7a09f0` |
+| Upstream main included | `55bfb9ab` |
+| ZIP | `crucible-v0.5.0.zip` |
+| ZIP SHA-256 | `b481f19adedff62edca25dab9716cf75a99182145813c967718a71bd247dbca9` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO |
 | AMBE codec | Not included |
 
