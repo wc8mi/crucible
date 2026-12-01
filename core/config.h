@@ -413,6 +413,13 @@
 #ifndef CONFIG_RX_CARRIER_DIAG
 #define CONFIG_RX_CARRIER_DIAG		0
 #endif
+#ifndef CONFIG_FREQ_CHECK
+#define CONFIG_FREQ_CHECK		0
+#endif
+// RX_CARRIER: the modems' receive carrier sample hook (hal_rx_carrier.h), for the diagnostic or Frequency check
+#ifndef CONFIG_RX_CARRIER
+#define CONFIG_RX_CARRIER		(CONFIG_RX_CARRIER_DIAG || CONFIG_FREQ_CHECK)
+#endif
 // AIR_RX_ADAPT: the soft modem's adaptive receive options a mode's profile may ask for (docs/spec/air-interface.md 6.1)
 #ifndef CONFIG_AIR_RX_ADAPT
 #define CONFIG_AIR_RX_ADAPT		0
@@ -592,6 +599,9 @@
 #endif
 #if CONFIG_RX_CARRIER_DIAG && !CONFIG_DEBUGLINK
 #error "CONFIG_RX_CARRIER_DIAG needs CONFIG_DEBUGLINK"
+#endif
+#if CONFIG_FREQ_CHECK && !CONFIG_REF_TRIM
+#error "CONFIG_FREQ_CHECK needs CONFIG_REF_TRIM"
 #endif
 #if CONFIG_AIR_RX_ADAPT && !CONFIG_AIR
 #error "CONFIG_AIR_RX_ADAPT needs CONFIG_P25, CONFIG_NXDN, CONFIG_YSF or CONFIG_M17 (an air-framed mode)"

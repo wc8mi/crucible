@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The board descriptor: everything the core may know about the radio it runs on.
 // Core code reads this at run time; it never tests a radio define.
 #ifndef HAL_BOARD_H
@@ -166,6 +167,9 @@ typedef struct {
 	// Writes val when write, then sets *val to the register as read back (a write-only register: the value written).
 	// False for a chip, page or register it doesn't offer. NULL: none
 	bool (*chip_reg)(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
+	// Optional: the calibration of the modem's receive carrier samples (hal_rx_carrier.h), [0] UHF and [1] VHF, for
+	// Frequency check (core/radio/freq_check.h). NULL or a band's mhz_per_count 0: not calibrated (the raw midpoint)
+	const struct rx_carrier_cal *rx_carrier_cal;
 
 	// Optional: hardware options a person states because software can't read them (hal_hwopt.h): Settings >
 	// Advanced > Hardware and the debug link's HWOPT. NULL / 0 = none. Only in a build whose board.mk says

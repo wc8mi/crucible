@@ -468,7 +468,7 @@ static void set_burst_f(const uint8_t field[4]) { if (!AIR_ON()) hrc7000_dmr_set
 static void set_cc_filter(int8_t cc) { if (!AIR_ON()) hrc7000_dmr_set_cc_filter(&eng, cc); }
 static bool is_transmitting(void) { return !AIR_ON() && hrc7000_dmr_is_transmitting(&eng); }
 
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 HRC_FLASHFUNC static bool rx_carrier(rx_carrier_sample_t *sample)
 {
 	uint32_t s = hrc_irq_save();
@@ -546,7 +546,7 @@ const hal_dmr_modem_t hrc_dmr = {
 	.is_transmitting = is_transmitting, .tx_fill = tx_fill, .health = health,
 	.tx_rate34_bad = true,	// modem-hrc7000.md 6.4
 	.tx_listen_gaps = true,	// modem-hrc7000.md 5.4
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	.rx_carrier = rx_carrier,
 #endif
 	SPLIT_OPS

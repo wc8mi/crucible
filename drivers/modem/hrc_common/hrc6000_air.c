@@ -482,7 +482,7 @@ static void rx_setup(hrc6000_air_t *a)
 	a->since_sync = (uint8_t)(a->sync_per + 1u);
 	a->rearm_hold = false;
 	a->rec_any = false;
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	if (a->carrier != NULL) {
 		a->carrier->valid = false;
 	}
@@ -675,7 +675,7 @@ static void rx_record(hrc6000_air_t *a, uint32_t t)
 		// The level scale from the sync's own symbols: the counts per kHz are the board's receiver's, and
 		// the sender's deviation is not exact either. At once on a new signal, slowly while in step
 		int16_t *levels16 = NULL;
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 		if (a->carrier != NULL) {
 			levels16 = a->carrier->levels16;
 			a->carrier->valid = false;
@@ -685,7 +685,7 @@ static void rx_record(hrc6000_air_t *a, uint32_t t)
 
 		if (o >= a->outer_nom16 / 2 && o <= a->outer_nom16 * 2) {
 			a->outer16 = (int16_t)(a->since_sync > a->sync_per ? o : a->outer16 + (o - a->outer16) / 4);
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 			if (a->carrier != NULL && have_record) {
 				a->carrier->at = t;
 				a->carrier->valid = true;
@@ -738,7 +738,7 @@ static void rx_record(hrc6000_air_t *a, uint32_t t)
 	}
 }
 
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 // The platform holds the modem lock. Free-running records on noise do not refresh the sample.
 bool hrc6000_air_rx_carrier(hrc6000_air_t *a, rx_carrier_sample_t *sample)
 {

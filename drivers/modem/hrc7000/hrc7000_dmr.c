@@ -824,7 +824,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 	e->rx_tick = e->tick;
 	e->t_rx = now(e);
 	e->rx_any = true;
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	e->rx_phase = e->tx_state == TXS_IDLE ? r(e, C7_PHASE_OUT) : 0;
 #endif
 	e->rx_call_end = false;
@@ -1248,7 +1248,7 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		ok = false;
 	}
 	if (ok) {
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 		e->rx_phase = 0;
 #endif
 		e->tx_timing = (uint8_t)timing;
@@ -1412,7 +1412,7 @@ bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e)
 	return e->tx_state != TXS_IDLE;
 }
 
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 static int16_t phase14(uint32_t field)
 {
 	int32_t value = field & 0x3FFFu;

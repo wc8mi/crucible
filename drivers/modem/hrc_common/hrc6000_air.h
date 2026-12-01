@@ -111,7 +111,7 @@ typedef struct {
 // LAST (the AIR_TX_LAST chunk is on air), TAIL (one idle slot after it), then the PA drop and TX_DONE
 enum { HRC6000_AIR_RX, HRC6000_AIR_START, HRC6000_AIR_RUN, HRC6000_AIR_LAST, HRC6000_AIR_TAIL };
 
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 typedef struct {
 	int16_t levels16[2];
 	uint32_t at;
@@ -126,7 +126,7 @@ typedef struct hrc6000_air {
 	hrc6000_air_buf_t *buf;
 	air_softmodem_t *sm;	// the soft modem's state (memory the board lends), NULL: no FM copy receive
 	const hal_baseband_t *tap_desc;	// the FM copy's band on this board, NULL: none
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	// Optional storage lent by the platform. Only the pointer fits in the DMR queue overlay.
 	hrc6000_air_carrier_t *carrier;
 #endif
@@ -212,7 +212,7 @@ int16_t hrc6000_air_unpack(const uint8_t *raw, bool synced, uint8_t skip, int16_
 // Pure: the outer level x 16 a record with a sync detection shows: half the distance between the means of the
 // pattern's +3 and -3 symbols (syms: the correlator's pattern, outer symbols only). 0 when the pattern has one sign
 int16_t hrc6000_air_sync_outer16(const uint8_t *raw, const uint8_t *syms, int16_t levels16[2]);
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 bool hrc6000_air_rx_carrier(hrc6000_air_t *a, rx_carrier_sample_t *sample);
 #endif
 

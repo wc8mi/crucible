@@ -77,7 +77,7 @@ _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
 static volatile bool air_on;
 static air_event_cb_t air_cb;
 static void *air_ctx;
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 static hrc6000_air_carrier_t air_carrier;
 #endif
 #define AIR_ON()	air_on
@@ -1014,7 +1014,7 @@ static void air_take(void)
 	air_lost.seen = 0;	// the session's stats start at 0
 	hrc6000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM,
 			 air_tap());
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	AIR->carrier = &air_carrier;
 #endif
 }
@@ -1145,7 +1145,7 @@ static bool air_rx_counts(air_rx_counts_t *c)
 	return true;
 }
 
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 static bool air_rx_carrier(rx_carrier_sample_t *sample)
 {
 	lock(NULL);
@@ -1159,7 +1159,7 @@ const hal_air_t stm32_hrc_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
 	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
 	.now_us = air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	.rx_carrier = air_rx_carrier,
 #endif
 	.tx_chunk_syms = HRC6000_AIR_SYMS,

@@ -161,7 +161,7 @@ static void test_pure(void)
 	CHECK(hrc7000_dmr_emb_checksum(lc2) == (9 * 255) % 31);
 }
 
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 static void test_rx_carrier(void)
 {
 	setup();
@@ -2080,7 +2080,7 @@ static void test_bs_mode_cleared(void)
 int main(void)
 {
 	test_pure();
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	test_rx_carrier();
 #endif
 	test_rx();

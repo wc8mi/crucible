@@ -9,7 +9,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 #include "hal_rx_carrier.h"
 #endif
 
@@ -193,7 +193,7 @@ typedef struct {
 	int8_t (*tx_fill)(const dmr_tx_burst_t *b);
 	// Optional (NULL: not kept): lost modem interrupts found and recovered from since start
 	void (*health)(dmr_modem_health_t *h);
-#if CONFIG_RX_CARRIER_DIAG
+#if CONFIG_RX_CARRIER
 	// Optional. A fresh receive sample in the current session; no modem or tuning changes.
 	bool (*rx_carrier)(rx_carrier_sample_t *sample);
 #endif
