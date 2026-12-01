@@ -16,11 +16,14 @@ other ("free edge") still moves with the offset. The test fits, over the steps w
 - the clean midpoint against the offset: the slope as board_t.rx_carrier_cal's mhz_per_count (signed: Hz of offset
   per count, x 1000), its R^2 and largest residual, and the sign
 - the free high and low edges against the offset: the same slope where the midpoint is clipped (the input level is
-  too high for the frequency check; lower the AF level into the modem)
+  too high for the frequency check; lower the AF level into the modem). Each edge is free on one side only (the
+  high extreme is free while the station sits below), so each alone needs only two offsets, and the joint fit
+  (joint_fit) takes both with one shared slope and an intercept each: the slope, R^2 within the edges, the midpoint
+  at 0 Hz and how many dB the AF level must come down for clean bursts (headroom_db)
 - settling: after each trim change, how long until the clean midpoint stays within SETTLE_HZ of the step's median
 - a flat response (is_flat): the receiver absorbs the offset (the FD6818's AFC)
 
-A fit needs at least FIT_MIN_OFFSETS distinct offsets with both signs.
+The midpoint and joint fits need at least FIT_MIN_OFFSETS distinct offsets with both signs.
 
 On a radio whose receiver is an FD6818 (the support info's hw.rf), the test also reads the chip's AFC state through
 the debug link's CHIP_REG at each step: 0x0C bit 8 (afc_rail, set while the AFC sits at the end of its range) and
@@ -29,16 +32,29 @@ afc_rail is the one sign of it: a flat midpoint with afc_rail clear is the AFC a
 RFOUNDRY_FREQ_CHECK_AFC=off the test sets afc_disable for the sweep (a RAM write; the radio writes 0x73 only at
 start-up) and puts the original word back however it ends, as the trims (afc_restored). Receive only either way.
 
+RFOUNDRY_FREQ_CHECK_FD_REG lowers the FD6818's receive AF level for the sweep without a new image, through the same
+CHIP_REG RAM writes: `REG[HI:LO]=VALUE` or `REG=VALUE` items, comma separated, on FD_AF_REGS only (registers the
+radio writes at start-up at most, so a write holds through the sweep). Each register goes back to the word read
+before, however the test ends (fd_regs_restored). The joint slope scales with the level: against a run without the
+write, 20 log10(slope ratio) is the change in dB. For example `RFOUNDRY_FREQ_CHECK_FD_REG='0x23[3:0]=13'`.
+
 Both bands' Freq trims are read before anything changes and put back exactly as they were when the test ends for
 any reason: success, failure, skip or Ctrl-C (trims_restored). The restored values are printed and read back. Run it
 with -s to see the report:
 
     python3 -m pytest tests/hil/test_freq_check_sweep.py --manual -s
+
+The fits of a saved record (RFOUNDRY_HIL_OUT) again, without a radio:
+
+    python3 tests/hil/test_freq_check_sweep.py record.json
 """
 import contextlib
 import json
+import math
 import os
+import re
 import statistics
+import sys
 import time
 
 import pytest
@@ -54,7 +70,8 @@ POLL_S = 0.05
 SETTLE_S = 0.5          # the first half second of a step is the retune: reported as settling, not fitted
 SETTLE_HZ = 50          # settled: within this of the step's final median (through the fitted slope)
 MIN_SAMPLES = 8         # per step and kind (clean midpoints, a free edge), or the step is left out of that fit
-FIT_MIN_OFFSETS = 4     # distinct offsets a fit needs, with both signs
+FIT_MIN_OFFSETS = 4     # distinct offsets the midpoint and joint fits need, with both signs
+EDGE_MIN_OFFSETS = 2    # ... and one free edge alone (it is free on one side of zero only)
 CLIP_MARGIN = 16        # an extreme within this of the limit is at it (core/radio/freq_check.h FREQ_CHECK_CLIP_MARGIN)
 LIMIT_BEFORE_KEY = 1216  # images before rxcarrier.limit: the HR_C7000's PHASE_OUT limit (hrc7000_dmr.c)
 FLAT_COUNTS_PER_KHZ = 2.0
@@ -68,6 +85,12 @@ AFC_RAIL = 1 << 8
 AFC_DISABLE = 1 << 4
 AFC_RANGE_HZ = (2200, 1500, 1100, 750, 550, 375, 275, 188)     # afc_range 0-7, narrowband (x2 wideband)
 AFC_PROBE_S = 1.0       # afc_rail read this often during a step
+# The FD6818's receive AF registers RFOUNDRY_FREQ_CHECK_FD_REG may write: none is rewritten after start-up, so a write
+# holds through the sweep. The FD6818 guide: receive block diagram (18)-(22) and the register summary
+FD_AF_REGS = {
+    0x23: "dac_vgain [3:0], the AF DAC's analog gain, 15 max (power-on 0x8F8F); dB per step not given",
+    0x53: "audio_rx_gain_sh [15:13] 0 to -42 dB in 6 dB steps, audio_rx_gain [9:5] 1 dB steps (digital volume)",
+}
 SETTING_GAP_S = 0.06    # the radio request rate limit
 
 
@@ -233,9 +256,49 @@ def enough_offsets(offsets):
     return len(d) >= FIT_MIN_OFFSETS and any(o > 0 for o in d) and any(o < 0 for o in d)
 
 
+JOINT_EDGES = (("high", ("clean", "low"), 2), ("low", ("clean", "high"), 1))    # edge, classes it is free in, index
+
+
+def joint_fit(steps):
+    """The free high and low edges with one shared slope and an intercept each, y = a_edge + b x, over each step's
+    median free value per edge (MIN_SAMPLES of them; a step with both kinds gives both). Medians, because a step can
+    hold both edge states and a few bursts at the limit's edge. None without a point on each edge, FIT_MIN_OFFSETS
+    offsets of both signs among the points, and two offsets on one edge. Else {'b', 'a_high', 'a_low', 'r2' (within
+    the edges: about each edge's own mean), 'res', 'points' [(edge, offset, median, n)], 'offsets', 'mid' (the
+    midpoint at 0 Hz, counts), 'mid_hz' (mid / b: the offset the estimator would read)}."""
+    pts = []
+    for st in steps:
+        for edge, ok, i in JOINT_EDGES:
+            v = [s[i] for s in st["samples"] if s[0] >= SETTLE_S and classify(s[1], s[2], s[3]) in ok]
+            if len(v) >= MIN_SAMPLES:
+                pts.append((edge, st["offset_hz"], statistics.median(v), len(v)))
+    by = {e: [(x, y) for k, x, y, _ in pts if k == e] for e, _, _ in JOINT_EDGES}
+    if not all(by.values()) or not enough_offsets([p[1] for p in pts]):
+        return None
+    mean = {e: (statistics.fmean(x for x, _ in v), statistics.fmean(y for _, y in v)) for e, v in by.items()}
+    sxx = sum((x - mean[e][0]) ** 2 for e, v in by.items() for x, _ in v)
+    if sxx == 0:
+        return None
+    b = sum((x - mean[e][0]) * (y - mean[e][1]) for e, v in by.items() for x, y in v) / sxx
+    a = {e: my - b * mx for e, (mx, my) in mean.items()}
+    res = [y - (a[e] + b * x) for e, x, y, _ in pts]
+    syy = sum((y - mean[e][1]) ** 2 for e, _, y, _ in pts)
+    mid = (a["high"] + a["low"]) / 2
+    return {"b": b, "a_high": a["high"], "a_low": a["low"], "r2": 1 - sum(r * r for r in res) / syy if syy else 0.0,
+            "res": res, "points": pts, "offsets": sorted({round(p[1]) for p in pts}), "mid": mid,
+            "mid_hz": mid / b if b else float("nan")}
+
+
+def headroom_db(j, limit, offset_hz):
+    """From a joint fit: the dB the AF level must come down for clean bursts out to +-offset_hz (0 or less: clean
+    already). Both edges are taken to scale with the level about zero; a fixed DC part of the midpoint would not."""
+    worst = max(j["a_high"] + abs(j["b"]) * offset_hz, abs(j["b"]) * offset_hz - j["a_low"])
+    return 20 * math.log10(worst / (limit - 1 - CLIP_MARGIN))
+
+
 def analyze(steps):
     """Fits over steps [{offset_hz, samples: [(t, low, high, limit)]}]: {'mid', 'high', 'low'} each None (too few
-    steps) or {offset_hz list per step used, a, b, r2, res, n}; plus 'classes' per step."""
+    steps) or {offset_hz list per step used, a, b, r2, res, n}; 'joint' (joint_fit); 'classes' per step."""
     kinds = {"mid": ("clean", lambda lo, hi: (lo + hi) / 2), "high": (("clean", "low"), lambda lo, hi: hi),
              "low": (("clean", "high"), lambda lo, hi: lo)}
     out = {"classes": []}
@@ -254,13 +317,98 @@ def analyze(steps):
                 xs += [st["offset_hz"]] * len(pts)
                 ys += pts
                 used.append(st["offset_hz"])
-        if not enough_offsets(used) or len(set(ys)) < 2:
+        enough = enough_offsets(used) if name == "mid" else len({round(u) for u in used}) >= EDGE_MIN_OFFSETS
+        if not enough or len(set(ys)) < 2:
             out[name] = None
             continue
         a, b, r2, res = fit(xs, ys)
         out[name] = {"offsets": sorted(set(round(u) for u in used)), "a": a, "b": b, "r2": r2, "res": res,
                      "n": len(ys)}
+    out["joint"] = joint_fit(steps)
     return out
+
+
+def parse_fd_regs(text):
+    """RFOUNDRY_FREQ_CHECK_FD_REG: `REG[HI:LO]=VALUE` or `REG=VALUE` items, comma separated, hex (0x) or decimal:
+    [(reg, mask, bits)]. Only FD_AF_REGS; ValueError otherwise."""
+    out = []
+    for item in filter(None, (x.strip() for x in text.split(","))):
+        m = re.fullmatch(r"(0x[0-9a-fA-F]+|\d+)(?:\[(\d+):(\d+)\])?=(0x[0-9a-fA-F]+|\d+)", item)
+        if not m:
+            raise ValueError(f"{item!r}: write REG=VALUE or REG[HI:LO]=VALUE")
+        reg, val = int(m[1], 0), int(m[4], 0)
+        hi, lo = (int(m[2]), int(m[3])) if m[2] is not None else (15, 0)
+        if reg not in FD_AF_REGS:
+            raise ValueError(f"0x{reg:02X}: only the receive AF registers {', '.join(f'0x{r:02X}' for r in FD_AF_REGS)}")
+        if not 15 >= hi >= lo >= 0 or val >> (hi - lo + 1):
+            raise ValueError(f"{item!r}: bits {hi}:{lo} can't hold {val}")
+        out.append((reg, ((1 << (hi - lo + 1)) - 1) << lo, val << lo))
+    return out
+
+
+@contextlib.contextmanager
+def fd_regs_restored(link, writes, report=print):
+    """Apply [(reg, mask, bits)] to the FD6818 through CHIP_REG for the block. Every register goes back to the word
+    read before, however the block ends; one the radio rewrote meanwhile is reported. Yields {'0xRR': [before,
+    during]}."""
+    done = {}       # reg: [the word before, the word read back after the write]
+    try:
+        for reg, mask, bits in writes:
+            if reg not in done:
+                orig = link.chip_reg(FD_CHIP, reg)
+                done[reg] = [orig, orig]
+            got = link.chip_reg(FD_CHIP, reg, (done[reg][1] & ~mask) | bits)
+            done[reg][1] = got
+            report(f"FD6818 0x{reg:02X} = 0x{done[reg][0]:04X} -> 0x{got:04X} for the sweep: {FD_AF_REGS[reg]}")
+        yield {f"0x{r:02X}": list(v) for r, v in done.items()}
+    finally:
+        for reg, (orig, during) in reversed(list(done.items())):
+            try:
+                now = link.chip_reg(FD_CHIP, reg)
+                if now != during:
+                    report(f"FD6818 0x{reg:02X} read 0x{now:04X} at the end, not 0x{during:04X}: the radio rewrote it "
+                           "during the sweep")
+                back = link.chip_reg(FD_CHIP, reg, orig)
+            except Exception as e:
+                report(f"FD6818 0x{reg:02X} NOT RESTORED ({e}): write 0x{orig:04X}, or restart the radio")
+            else:
+                report(f"FD6818 0x{reg:02X} restored: 0x{back:04X}" if back == orig else
+                       f"FD6818 0x{reg:02X} NOT RESTORED: reads 0x{back:04X}, was 0x{orig:04X}; restart the radio")
+
+
+def report_edges(res, steps, report=print):
+    """Print the clipping verdict and the free-edge fits (per edge, then joint): {'high', 'low', 'joint'} in
+    counts/kHz for the record."""
+    limit = next((s[3] for st in steps for s in st["samples"]), LIMIT_BEFORE_KEY)
+    both = sum(c["both"] for c in res["classes"])
+    total = sum(sum(c.values()) for c in res["classes"])
+    if total and both + sum(c["low"] + c["high"] for c in res["classes"]) > total / 2:
+        report(f"CLIPPED: most bursts have an extreme at the limit (+-{limit}): the AF level into the modem is too high "
+               "for the frequency check. The free-edge fits below still show whether the receiver follows the offset.")
+    edges = {}
+    for name in ("high", "low"):
+        f = res[name]
+        if f is None:
+            report(f"Free {name} edge: too few steps")
+            continue
+        edges[name] = f["b"] * 1000
+        report(f"Free {name} edge: {f['a']:.1f} + {f['b'] * 1000:.3f} counts/kHz x (station - radio), R^2 {f['r2']:.4f}, "
+               f"offsets {f['offsets']}")
+    j = res["joint"]
+    if j is None:
+        report(f"Joint free edges: too few steps (a point on each edge, {FIT_MIN_OFFSETS} offsets of both signs)")
+        return edges
+    edges["joint"] = j["b"] * 1000
+    reach = max(abs(st["offset_hz"]) for st in steps)
+    d0, dr = headroom_db(j, limit, 0), headroom_db(j, limit, reach)
+    report(f"Joint free edges: high {j['a_high']:.1f}, low {j['a_low']:.1f}, + {j['b'] * 1000:.3f} counts/kHz x "
+           f"(station - radio), R^2 within the edges {j['r2']:.4f}, {len(j['points'])} step medians, "
+           f"offsets {j['offsets']}")
+    report(f"  midpoint at 0 Hz {j['mid']:.1f} counts ({j['mid_hz']:+.0f} Hz at this slope), span "
+           f"{j['a_high'] - j['a_low']:.0f} counts")
+    report(f"  AF level for clean bursts: {'clean already' if d0 <= 0 else f'{d0:.1f} dB lower'} at 0 Hz, "
+           f"{'clean already' if dr <= 0 else f'{dr:.1f} dB lower'} out to +-{reach:.0f} Hz")
+    return edges
 
 @pytest.mark.manual
 @pytest.mark.feature("freq_check")
@@ -273,17 +421,23 @@ def test_freq_check_sweep(radio):
     with contextlib.suppress(Exception):
         rf = {k: v for k, v in radio.link.support().items() if k.startswith("hw.rf")}
         print(f"\nRF: {rf or 'not reported'}")      # which FD6818 set-up: A leaves 0x73 at its power-on value
+    try:
+        writes = parse_fd_regs(os.environ.get("RFOUNDRY_FREQ_CHECK_FD_REG", ""))
+    except ValueError as e:
+        pytest.fail(f"RFOUNDRY_FREQ_CHECK_FD_REG: {e}")
     if afc == "off" and not fd:
         skip("no_hw", "RFOUNDRY_FREQ_CHECK_AFC=off needs an FD6818 receiver (support info hw.rf)")
+    if writes and not fd:
+        skip("no_hw", "RFOUNDRY_FREQ_CHECK_FD_REG needs an FD6818 receiver (support info hw.rf)")
     with trims_restored(radio.link) as saved:
         if not fd:
             _sweep(radio.link, saved, False)
             return
-        with afc_restored(radio.link, afc == "off"):
-            _sweep(radio.link, saved, True)
+        with afc_restored(radio.link, afc == "off"), fd_regs_restored(radio.link, writes) as regs:
+            _sweep(radio.link, saved, True, regs)
 
 
-def _sweep(link, saved, fd6818):
+def _sweep(link, saved, fd6818, fd_regs=None):
     core = link.view(["core", "storage", "air"])
     if core.get("rxcarrier.built") != "1":
         skip("not_built", "built without CONFIG_RX_CARRIER_DIAG")
@@ -331,24 +485,12 @@ def _sweep(link, saved, fd6818):
     if short:
         print(f"Short of {STEP_BURSTS} bursts at steps {short} Hz (traffic gaps)")
     limit = next((s[3] for st in steps for s in st["samples"]), LIMIT_BEFORE_KEY)
-    both = sum(c["both"] for c in res["classes"])
-    total = sum(sum(c.values()) for c in res["classes"])
-    if total and both + sum(c["low"] + c["high"] for c in res["classes"]) > total / 2:
-        print(f"CLIPPED: most bursts have an extreme at the limit (+-{limit}): the AF level into the modem is too high "
-              "for the frequency check. The free-edge fits below still show whether the receiver follows the offset.")
-    edges = {}
-    for name in ("high", "low"):
-        f = res[name]
-        if f is None:
-            print(f"Free {name} edge: too few steps")
-            continue
-        edges[name] = f["b"] * 1000
-        print(f"Free {name} edge: {f['a']:.1f} + {f['b'] * 1000:.3f} counts/kHz x (station - radio), R^2 {f['r2']:.4f}, "
-              f"offsets {f['offsets']}")
+    edges = report_edges(res, steps)
     m = res["mid"]
     record = {"hz": hz, "key": key, "trim_before": before, "limit": limit, "short": short,
-              "classes": res["classes"], "edges_counts_per_khz": edges,
-              "afc": os.environ.get("RFOUNDRY_FREQ_CHECK_AFC", "") or None, "steps": steps}
+              "classes": res["classes"], "edges_counts_per_khz": edges, "joint": res["joint"],
+              "afc": os.environ.get("RFOUNDRY_FREQ_CHECK_AFC", "") or None, "fd_regs": fd_regs or None,
+              "steps": steps}
     if m is None:
         print("Clean midpoint: too few steps with clean bursts for a fit")
         _save(record)
@@ -600,8 +742,10 @@ def test_analyze_clipped_bench_gives_edges_not_midpoint():
     r = analyze(steps)
     assert r["mid"] is None
     assert r["classes"][0] == {"clean": 0, "low": 0, "high": 0, "both": 20}
-    assert r["high"] is None                     # only offsets 0 (excluded: both), -250, -500: one sign
-    assert r["low"] is None                      # +1000 and +250: one sign
+    assert r["high"]["offsets"] == [-500, -250]  # 0 left out (both at the limit): one side, two offsets
+    assert r["low"]["offsets"] == [250, 1000]
+    j = r["joint"]
+    assert j["offsets"] == [-500, -250, 250, 1000] and j["b"] > 0
 
 
 def test_analyze_clean_line():
@@ -612,6 +756,160 @@ def test_analyze_clean_line():
     assert m["offsets"] == [-500, -250, 0, 250, 500]
     assert abs(m["b"] - 0.3) < 1e-9 and m["r2"] > 0.999
     assert abs(r["high"]["b"] - 0.3) < 1e-9 and abs(r["low"]["b"] - 0.3) < 1e-9
+
+
+BENCH4 = (     # bench 4 (DM-32, FD6818 set-up A, AFC off, a hotspot, image 29208cb3): each step's offset and its
+               # (low, high) bursts after settling, in order
+    (-0.0, (
+        (-1204, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1215), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1215), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216)
+    )),
+    (-499.8, (
+        (-1213, 1087), (-1213, 1061), (-1213, 1124), (-1213, 1084), (-1213, 1043), (-1213, 1080), (-1213, 984),
+        (-1213, 1083), (-1213, 1042), (-1213, 1070), (-1213, 958), (-1213, 1057), (-1213, 1067), (-1213, 1018),
+        (-1213, 1171), (-1213, 1083), (-1213, 963), (-1213, 1095), (-1213, 1100), (-1213, 1043), (-1213, 1042),
+        (-1213, 1023), (-1213, 1137), (-1213, 999), (-1213, 945), (-1213, 954), (-1213, 995), (-1213, 1147),
+        (-1213, 1020), (-1213, 1000), (-1213, 948), (-1213, 936)
+    )),
+    (499.8, (
+        (-1169, 1216), (-1180, 1216), (-1213, 1216), (-1213, 1216), (-1174, 1216), (-1172, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216), (-1182, 1216), (-1156, 1216), (-1196, 1216), (-1213, 1216), (-1017, 1216),
+        (-1151, 1216), (-1157, 1216), (-1213, 1216), (-1212, 1216), (-1158, 1216), (-1213, 1216), (-1213, 1216),
+        (-1161, 1216), (-1213, 1216), (-1213, 1216), (-1191, 1216), (-1213, 1216), (-1084, 1216), (-1134, 1216),
+        (-1213, 1216), (-999, 1216), (-1091, 1216), (-1202, 1216), (-1213, 1216), (-1149, 1216), (-1213, 1216),
+        (-1213, 1216), (-1206, 1216), (-1206, 1216), (-1172, 1216), (-1212, 1216), (-1100, 1216), (-1213, 1216),
+        (-1212, 1216), (-1054, 1216), (-1207, 1216)
+    )),
+    (-249.9, (
+        (-1213, 1086), (-1213, 1189), (-1213, 1113), (-1213, 1116), (-1213, 1182), (-1213, 1169), (-1213, 1096),
+        (-1213, 1207), (-1213, 1155), (-1213, 1175), (-1213, 1169), (-1213, 1194), (-1213, 1206), (-1213, 1157),
+        (-1213, 1115), (-1213, 1046), (-1213, 1212), (-1213, 1127), (-1213, 1151), (-1213, 1180), (-1213, 1216),
+        (-1213, 1116), (-1213, 1154), (-1213, 1149), (-1213, 1216), (-1213, 1126), (-1213, 1156), (-1213, 1184),
+        (-1213, 1214), (-1213, 1115), (-1213, 1118), (-1213, 1189), (-1213, 1216), (-1213, 1215), (-1213, 1183),
+        (-1213, 1024), (-1213, 1215), (-1213, 1216)
+    )),
+    (249.9, (
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1069, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1212, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1211, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1203, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216)
+    )),
+    (-999.6, (
+        (-1213, 817), (-1213, 865), (-1213, 780), (-1213, 764), (-1213, 779), (-1213, 751), (-1213, 760),
+        (-1213, 762), (-1213, 828), (-1213, 805), (-1213, 810), (-1213, 713), (-1213, 884), (-1213, 896),
+        (-1213, 665), (-1213, 836), (-1213, 803), (-1213, 890), (-1213, 848), (-1213, 786), (-1213, 779),
+        (-1213, 847), (-1213, 904), (-1213, 869), (-1213, 848), (-1213, 799), (-1213, 877), (-1213, 796),
+        (-1213, 863), (-1213, 715)
+    )),
+    (999.6, (
+        (-987, 1216), (-1028, 1216), (-982, 1216), (-1047, 1216), (-988, 1216), (-964, 1216), (-907, 1216),
+        (-1061, 1216), (-1006, 1216), (-1060, 1216), (-933, 1216), (-1047, 1216), (-818, 1216), (-992, 1216),
+        (-1011, 1216), (-881, 1216), (-986, 1216), (-985, 1216), (-987, 1216), (-933, 1216), (-921, 1216),
+        (-991, 1216), (-1002, 1216), (-887, 1216), (-984, 1216), (-964, 1216), (-908, 1216), (-944, 1216),
+        (-922, 1216), (-926, 1216)
+    )),
+    (-0.0, (
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1126), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1215), (-1213, 1216), (-1213, 1132), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1195, 1215), (-1213, 1216), (-1213, 1215),
+        (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
+        (-1213, 1216), (-1213, 1216)
+    )),
+)
+
+
+def _bench4_steps():
+    return [_step(off, pairs) for off, pairs in BENCH4]
+
+
+def test_joint_fit_bench4():
+    """Bench 4: every burst clipped, the high edge free below and the low edge free above. One slope through both
+    edges' step medians: 0.427 counts/Hz, the midpoint 70 counts under zero at 0 Hz."""
+    r = analyze(_bench4_steps())
+    assert r["mid"] is None
+    assert r["high"]["offsets"] == [-1000, -500, -250] and r["low"]["offsets"] == [500, 1000]
+    j = r["joint"]
+    assert j["offsets"] == [-1000, -500, -250, 500, 1000]
+    assert [(e, round(x)) for e, x, _, _ in j["points"]] == [("high", -500), ("low", 500), ("high", -250),
+                                                              ("high", -1000), ("low", 1000)]
+    assert abs(j["b"] - 0.4268) < 0.001 and j["r2"] > 0.98
+    assert abs(j["a_high"] - 1249.9) < 0.5 and abs(j["a_low"] + 1390.7) < 0.5
+    assert abs(j["mid"] + 70.4) < 0.5 and abs(j["mid_hz"] + 165) < 1
+    assert abs(headroom_db(j, 1216, 0) - 1.29) < 0.01 and abs(headroom_db(j, 1216, 1000) - 3.61) < 0.01
+    lines = []
+    report_edges(r, _bench4_steps(), lines.append)
+    assert lines[0].startswith("CLIPPED")
+    assert any(x.startswith("Joint free edges: high 1249.8, low -1390.7, + 426.771 counts/kHz") for x in lines)
+    assert "  AF level for clean bursts: 1.3 dB lower at 0 Hz, 3.6 dB lower out to +-1000 Hz" in lines
+
+
+def test_joint_fit_needs_both_edges_and_signs():
+    hi = [_step(o, [(-1213, 1100 + o * 0.4)] * 10) for o in (-250, -500, -1000)]
+    assert joint_fit(hi) is None                                 # one edge only
+    lo1 = [_step(500, [(-1100 + 200, 1216)] * 10)]
+    assert joint_fit(hi[:2] + lo1) is None                       # three offsets
+    assert joint_fit(hi + [_step(500, [(-1100, 1216)] * 7)]) is None     # too few on the low edge
+    j = joint_fit(hi + [_step(500, [(-1100 + 0.4 * 500, 1216)] * 10)])
+    assert abs(j["b"] - 0.4) < 1e-9 and abs(j["a_high"] - 1100) < 1e-6 and abs(j["a_low"] + 1100) < 1e-6
+    assert j["r2"] == pytest.approx(1.0) and j["mid"] == pytest.approx(0)
+
+
+def test_parse_fd_regs():
+    assert parse_fd_regs("") == []
+    assert parse_fd_regs("0x23[3:0]=13") == [(0x23, 0x000F, 13)]
+    assert parse_fd_regs("0x53[9:5]=27, 0x53[15:13]=0x1") == [(0x53, 0x03E0, 27 << 5), (0x53, 0xE000, 1 << 13)]
+    assert parse_fd_regs("35=0x8F8D") == [(0x23, 0xFFFF, 0x8F8D)]
+    for bad in ("0x73=0x4692", "0x23[3:0]=16", "0x23[0:3]=1", "0x23=0x10000", "0x23 13", "0x23[16:0]=1"):
+        with pytest.raises(ValueError):
+            parse_fd_regs(bad)
+
+
+class FakeAfChip(FakeChip):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.reg.update({0x23: 0x8F8F, 0x53: 0x97DD})
+
+
+def test_fd_regs_restored_on_every_exit():
+    for end in (None, RuntimeError("boom"), KeyboardInterrupt()):
+        chip, lines = FakeAfChip(), []
+        with contextlib.suppress(RuntimeError, KeyboardInterrupt):
+            with fd_regs_restored(chip, parse_fd_regs("0x23[3:0]=13,0x53[9:5]=27"), lines.append) as regs:
+                assert chip.reg[0x23] == 0x8F8D and chip.reg[0x53] == 0x977D
+                assert regs == {"0x23": [0x8F8F, 0x8F8D], "0x53": [0x97DD, 0x977D]}
+                if end is not None:
+                    raise end
+        assert chip.reg[0x23] == 0x8F8F and chip.reg[0x53] == 0x97DD
+        assert "FD6818 0x23 restored: 0x8F8F" in lines and "FD6818 0x53 restored: 0x97DD" in lines
+
+
+def test_fd_regs_restored_two_fields_one_register():
+    chip = FakeAfChip()
+    with fd_regs_restored(chip, parse_fd_regs("0x53[9:5]=27,0x53[15:13]=0"), lambda s: None) as regs:
+        assert chip.reg[0x53] == 0x177D and regs == {"0x53": [0x97DD, 0x177D]}
+    assert chip.reg[0x53] == 0x97DD
+
+
+def test_fd_regs_restored_reports_rewrite_and_failed_restore():
+    chip, lines = FakeAfChip(), []
+    with fd_regs_restored(chip, parse_fd_regs("0x23[3:0]=13"), lines.append):
+        chip.reg[0x23] = 0x8F8F                     # the radio set it again
+    assert any("rewrote it during the sweep" in x for x in lines)
+    chip, lines = FakeAfChip(fail_write_back=True), []
+    with fd_regs_restored(chip, parse_fd_regs("0x23[3:0]=13"), lines.append):
+        pass
+    assert any(x.startswith("FD6818 0x23 NOT RESTORED") and "0x8F8F" in x for x in lines)
+
+
+def test_fd_regs_restored_nothing_to_write():
+    chip, lines = FakeAfChip(), []
+    with fd_regs_restored(chip, [], lines.append) as regs:
+        pass
+    assert regs == {} and chip.writes == [] and lines == []
 
 
 class FakeClock:
@@ -694,6 +992,30 @@ def test_sweep_intermittent_afc_off(monkeypatch, capsys):
     assert radio.trim == {"ref_trim": -120, "ref_trim_vhf": -100} and radio.reg[FD_REG_AFC] == 0x4682
 
 
+def test_sweep_af_write_restored_and_recorded(monkeypatch, tmp_path):
+    clock = FakeClock(monkeypatch)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    monkeypatch.setenv("RFOUNDRY_HIL_OUT", str(tmp_path / "r.json"))
+    radio = FakeRadio(clock, on_s=4.0, off_s=20.0)
+    radio.reg[0x23] = 0x8F8F
+    with trims_restored(radio, lambda s: None) as saved, afc_restored(radio, True, lambda s: None), \
+            fd_regs_restored(radio, parse_fd_regs("0x23[3:0]=13"), lambda s: None) as regs:
+        _sweep(radio, saved, True, regs)
+    rec = json.load(open(tmp_path / "r.json"))
+    assert rec["fd_regs"] == {"0x23": [0x8F8F, 0x8F8D]} and rec["joint"]["b"] == pytest.approx(0.3, abs=0.01)
+    assert radio.reg[0x23] == 0x8F8F and radio.reg[FD_REG_AFC] == 0x4682
+
+
+def test_main_reads_a_record(tmp_path, capsys):
+    path = tmp_path / "b4.json"
+    path.write_text(json.dumps({"limit": 1216, "steps": [{"offset_hz": off, "samples": [[1.0, lo, hi, 1216]
+                                                                                     for lo, hi in pairs]}
+                                                       for off, pairs in BENCH4]}))
+    assert main([str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "Joint free edges: high 1249.8" in out and "Clean midpoint: too few steps" in out
+
+
 def test_sweep_ctrl_c_mid_run_restores(monkeypatch):
     clock = FakeClock(monkeypatch)
     monkeypatch.setattr("builtins.input", lambda prompt="": "")
@@ -713,3 +1035,28 @@ def test_sweep_ctrl_c_mid_run_restores(monkeypatch):
             _sweep(radio, saved, True)
     assert state["mid_trim"]
     assert radio.trim == {"ref_trim": -120, "ref_trim_vhf": -100} and radio.reg[FD_REG_AFC] == 0x4682
+
+
+def main(argv):
+    """The fits of a saved record again: python3 tests/hil/test_freq_check_sweep.py record.json"""
+    if len(argv) != 1:
+        print(__doc__.split("\n\n")[0] + "\n\nusage: test_freq_check_sweep.py record.json", file=sys.stderr)
+        return 2
+    with open(argv[0]) as f:
+        steps = json.load(f)["steps"]
+    res = analyze(steps)
+    for st, c in zip(steps, res["classes"]):
+        print(f"  {st['offset_hz']:+8.1f} Hz: clean {c['clean']}, low at limit {c['low']}, high at limit {c['high']}, "
+              f"both {c['both']}")
+    report_edges(res, steps)
+    m = res["mid"]
+    if m is None:
+        print("Clean midpoint: too few steps with clean bursts for a fit")
+    else:
+        print(f"Fit: clean midpoint = {m['a']:.1f} + {m['b'] * 1000:.3f} counts/kHz x (station - radio), "
+              f"R^2 {m['r2']:.4f}, offsets {m['offsets']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
