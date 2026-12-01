@@ -1116,12 +1116,22 @@ static void zone_step(int dir)
 	if (ui_dual_zone_step(dir))	// dual watch: the selected channel's zone, and the watch goes on
 		return;
 #endif
-	uint16_t n = codeplug_zone_count();
-	if (n < 2) {
+	// The VFO is the first stop, as it is the first row of the Zones list: VFO, zone 1 ... zone n, and around again.
+	// Going into the VFO keeps the zone, so the VFO/Channel key goes back to it
+	const uint16_t vfo = (CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u;
+	uint16_t stops = (uint16_t)(codeplug_zone_count() + vfo);
+	if (stops < 2) {
 		ui_toast(TR(ZONE_TOAST_ONLY_ONE, "Only one zone"));
 		return;
 	}
-	zone_go((uint16_t)((view->zone_index + n + dir) % n), false);
+	uint16_t at = view->vfo ? 0u : (uint16_t)(view->zone_index + vfo);
+	uint16_t to = (uint16_t)((at + stops + dir) % stops);
+	if (to < vfo) {
+		radio_req_vfo(true);
+		ui_toast("VFO");
+		return;
+	}
+	zone_go((uint16_t)(to - vfo), false);
 }
 
 // Copy to VFO (quick tile 4 on a channel, the Copy to VFO key): what is in effect on the channel becomes the VFO's
@@ -1268,7 +1278,8 @@ bool ui_home_key(const input_event_t *ev)
 			entry_cancel();
 		// Settings > Keys > Up/Down on Home: the channel (default), the zone, or the talk target (DMR channels). The
 		// arrow keys only: the channel knob always steps the channel, so the two can do different jobs (#25)
-		if (arrows && !view->vfo && ui_st.updown == 1) {
+		// In the VFO too: the VFO is one of the stops, and the knob still tunes it
+		if (arrows && ui_st.updown == 1) {
 			zone_step(nav_dir(ev));
 			return true;
 		}

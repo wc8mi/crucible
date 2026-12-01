@@ -481,7 +481,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+VFO frequency, #25; set to the zone, they step it in the VFO too). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
 `settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
 
 | Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
@@ -496,6 +496,14 @@ scanning still skips ahead and Back still stops the scan. With dual watch on, Ho
 on a hold as Fast step does: a scan would end the watch. A home key (`board.home_keys`) with a function set sends that
 function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
+
+Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
+Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then
+zone 1 … zone n, and the VFO again. Stepping into the VFO is `radio_req_vfo(true)` ("VFO"): the zone index stays, so
+VFO/Channel goes back to it; stepping out of it is zone 1 (next) or zone n (previous). One zone and the VFO still
+step; "Only one zone" is for fewer than two stops. With dual watch on, the selected pane takes the same stops
+(`ui_dual_zone_step`), and at the VFO stop the VFO the other pane isn't on (`vfo_for`, "A: VFO" / "B: VFO"). A build
+without a VFO steps the zones as before.
 
 A channel switch read as a position (`hal_input_t.position`, `drivers/input/chswitch`) isn't a step: the input task
 selects that position in the zone (`radio_req_zone_pos`), at power-on too, so the channel is always the one the knob

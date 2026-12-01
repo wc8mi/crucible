@@ -31,6 +31,7 @@
 //   dlsel:a|b           the debug link selects A or B of the dual watch (view.dual_sel); no UI tick after it
 //   cpwrite, cpdel:<n>, zonesize:<z>,<n>   the codeplug is written: channel 40 first in zone 0, channel n deleted,
 //                       zone z cut to n channels
+//   zones:<n>           the codeplug keeps its first n zones (1 to 3)
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
@@ -3932,6 +3933,14 @@ static bool run_token(char *t, char *err, size_t len)
 		o->heard = o->active;	// the other call's audio now
 		changed();
 		advance(300);
+		return true;
+	}
+	if (strcmp(t, "zones") == 0 && arg != NULL) {	// the codeplug keeps its first n zones (1 to 3)
+		sim_zones_take();
+		unsigned n = (unsigned)atoi(arg);
+		sim_zn = (uint16_t)(n < 1 ? 1 : n > 3 ? 3 : n);
+		sim_cp_serial++;
+		changed();
 		return true;
 	}
 	if (strcmp(t, "cpwrite") == 0 || (strcmp(t, "cpdel") == 0 && arg != NULL) ||

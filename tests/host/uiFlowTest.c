@@ -1201,12 +1201,23 @@ static const flow_t flows[] = {
 	{ "11 dual watch: A/B with the watch off", "", "abkey", "dual=0 pos=3 toast=Turn_on_dual_watch_first", 1, false },
 	// The zone keys move the selected channel to another zone; the watch goes on
 	{ "11 dual watch: next zone moves A", "quick 7 ctx 3 5 ok", "zone+", "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5 toast=A_zone:_Simplex", 1, false },
-	{ "11 dual watch: previous zone moves B", "quick 7 ctx 3 5 ok ctx 1", "zone-", "dual=1 sel=B bzone=2 bpos=1 azone=0 apos=3", 1, false },
+	// The VFO is the first stop, as in the Zones list (ui.md): from the first zone, previous zone is the VFO
+	{ "11 dual watch: previous zone moves B to the VFO", "quick 7 ctx 3 5 ok ctx 1", "zone-",
+	  "dual=1 sel=B bvfo=1 azone=0 apos=3 toast=B:_VFO", 1, false },
+	{ "11 dual watch: previous zone again, the last zone", "quick 7 ctx 3 5 ok ctx 1 zone-", "zone-",
+	  "dual=1 sel=B bvfo=0 bzone=2 bpos=1 azone=0 apos=3", 1, false },
+	{ "11 dual watch: the VFO stop with A on the VFO takes the other VFO", "quick 7 vfokey ctx 1", "zone-",
+	  "dual=1 sel=B avfo=1 bvfo=1", 1, false },
 	{ "11 dual watch: home zone", "quick 7 ctx 3 5 ok zone+ zone+", "homekey", "dual=1 azone=0 apos=1 bzone=0 bpos=5", 1, false },
 	// The first channel of the zone is the other pane's: the next one
 	{ "11 dual watch: the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+", "homekey",
 	  "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 1, false },
 	{ "11 dual watch: the zone key on the VFO", "quick 7 ctx 1 vfokey ctx 1 ctx 1", "zone+", "dual=1 sel=B bvfo=0 bzone=0 bpos=1", 1, false },
+	// Up/Down on Home set to Zone: the VFO is a stop, and in the VFO the arrows go on stepping the zones
+	{ "11 Up/Down on zone: down from the first zone is the VFO", "ok 7 8 down down ok long:back", "down",
+	  "vfo=1 zone=0 screen=home", 1, false },
+	{ "11 Up/Down on zone: up from the VFO is the first zone", "ok 7 8 down down ok long:back down", "up",
+	  "vfo=0 zone=0", 1, false },
 	{ "11 dual watch: Up/Down on zone moves the selected", "ok 7 8 down down ok long:back quick 7 ctx 3 5 ok", "up",
 	  "dual=1 azone=1 bzone=0", 1, false },
 #if CONFIG_CHANNEL_LIST
@@ -2304,7 +2315,7 @@ static const flow_t flows_k[] = {
 		{ "11 dual watch: SK2 held starts it", "quick 7 ctx 3 5 ok back back", "long:sk2", "dual=1 sel=A bpos=5", 1, false },
 		{ "11 dual watch: SK2 held stops it", "quick 7 ctx 3 5 ok", "long:sk2", "dual=0", 1, false },
 		{ "11 dual watch: P2 moves the selected", "quick 7 ctx 3 5 ok", "user4", "dual=1 azone=1", 1, false },
-		{ "11 dual watch: P1 moves the selected", "quick 7 ctx 3 5 ok", "user1", "dual=1 azone=2", 1, false },
+		{ "11 dual watch: P1 moves the selected", "quick 7 ctx 3 5 ok", "user1", "dual=1 avfo=1", 1, false },
 		{ "11 dual watch: Up/Down on zone, the knob still steps", "ok 7 8 down down ok long:back quick 7 ctx 3 5 ok", "enc+",
 	  "dual=1 azone=0 apos=4", 1, false },
 #if CONFIG_UI_COLOR
@@ -2372,7 +2383,15 @@ static const flow_t flows_k[] = {
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },
 	{ "K a key set to power, long", "", "long:powerkey", "power=5", 1, false },
 	{ "K a key set to the next zone", "", "zone+", "zone=1", 1, false },
-	{ "K a key set to the previous zone", "", "zone-", "zone=2", 1, false },
+	// The VFO is the first stop (ui.md): VFO, zone 1 ... zone n, and around again
+	{ "K a key set to the previous zone: the VFO", "", "zone-", "vfo=1 zone=0 toast=VFO", 1, false },
+	{ "K the previous zone from the VFO: the last zone", "zone-", "zone-", "vfo=0 zone=2", 1, false },
+	{ "K the next zone from the VFO: the first zone", "zone-", "zone+", "vfo=0 zone=0 toast=Zone:_Local_repeaters", 1, false },
+	{ "K the next zone wraps through the VFO", "zone+ zone+", "zone+", "vfo=1", 1, false },
+	{ "K VFO/Channel after a zone step goes back to the zone left", "zone+ zone+ zone+", "vfokey",
+	  "vfo=0 zone=2", 1, false },
+	{ "K one zone still steps, to the VFO and back", "zones:1", "zone+", "vfo=1 zone=0", 1, false },
+	{ "K one zone, back from the VFO", "zones:1 zone+", "zone-", "vfo=0 zone=0", 1, false },
 	{ "K a key set to scan, from a menu", "ok 7", "scankey", "scanning=1", 1, false },
 	// Scan skip (KEYFN_SCAN_SKIP): "Skip channel for now" on a key, a press or a long press, only while scanning
 	{ "K a key set to scan skip, not scanning", "", "skipkey", "scanning=0 toast=Not_scanning", 1, false },
