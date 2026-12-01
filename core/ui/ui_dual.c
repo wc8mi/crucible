@@ -210,9 +210,10 @@ static void pane_fill(uint8_t i)
 		if (!ui_svc_vfo_get((uint8_t)ref[i].pos, &ch) && ui_view()->vfo && ui_view()->vfo_index == ref[i].pos)
 			ch = ui_view()->ch;
 	} else {
-		if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count || !codeplug_channel(z.channels[ref[i].pos], &ch))
+		uint16_t num = codeplug_zone(ref[i].zone, &z) ? codeplug_zone_at(&z, ref[i].pos) : 0;
+		if (num == 0 || !codeplug_channel(num, &ch))
 			return;
-		p->number = z.channels[ref[i].pos];
+		p->number = num;
 		strcpy(p->zone, z.name);
 		strcpy(p->name, ch.name);
 	}
@@ -376,7 +377,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 			return;
 		strcpy(s->zone_name, "VFO");
 	} else {
-		if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count || !codeplug_channel(z.channels[ref[i].pos], &s->ch))
+		if (!codeplug_zone(ref[i].zone, &z) || !codeplug_channel(codeplug_zone_at(&z, ref[i].pos), &s->ch))
 			return;
 		s->zone_index = ref[i].zone;
 		s->zone_pos = ref[i].pos;
@@ -467,6 +468,8 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 	static channel_t ch;
 	uint16_t n = codeplug_zone_count();
 	uint16_t first = a->vfo ? ui_view()->zone_index : a->zone;
+	if (first >= n)
+		first = 0;	// All channels (or a zone gone): from the first zone
 	for (uint16_t k = 0; k < n; k++) {
 		uint16_t zi = (uint16_t)((first + k) % n);
 		if (!codeplug_zone(zi, &z) || z.count == 0)
@@ -492,6 +495,8 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 bool ui_dual_start(const ui_dual_ref_t *b)
 {
 	ui_dual_t *d = dual();
+	if (ui_scan_refused())
+		return false;	// dual watch is a scan to the radio: none in All channels
 	ui_dual_ref_t keep[2] = { ref[0], ref[1] };
 	ref_here(ui_view(), &ref[0]);
 	ref[1] = *b;
@@ -624,7 +629,7 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 		chan_ok[pane] = true;
 #if CONFIG_ZONE_WRITE
 		static zone_t z;	// static: not on the UI task's stack
-		chan_num[pane] = codeplug_zone(old->zone, &z) && old->pos < z.count ? z.channels[old->pos] : 0;
+		chan_num[pane] = codeplug_zone(old->zone, &z) ? codeplug_zone_at(&z, old->pos) : 0;
 		chan_ok[pane] = chan_num[pane] != 0;
 #endif
 	}

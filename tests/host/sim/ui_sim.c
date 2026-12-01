@@ -2176,6 +2176,7 @@ static struct {
 	unsigned sends, imports;
 	bool sent_one;			// the last send: one channel, from this zone and position
 	uint16_t sent_zone, sent_pos;
+	uint16_t import_zone;		// the zone the last import joined (a channel's)
 } zs_sim;
 static const struct { const char *name; uint32_t hz; bool dmr; bool in_band; bool unavailable; } zs_chans[] = {
 	{ "Club rpt", 146760000, false, true, false }, { "Club DMR", 442375000, true, true, false },
@@ -2231,11 +2232,11 @@ void ui_svc_zone_offer_reject(uint32_t which)
 }
 bool ui_svc_zone_offer_import(uint32_t which, uint16_t zone)
 {
-	(void)zone;
 	if (!zs_sim.pending || which != zs_sim.serial)
 		return false;
 	zs_sim.pending = false;
 	zs_sim.imports++;
+	zs_sim.import_zone = zone;
 	ui_event_t ev;
 	memset(&ev, 0, sizeof ev);
 	ev.kind = UI_EV_ZONE_IMPORTED;
@@ -3671,6 +3672,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "hotspot") == 0) snprintf(got, sizeof got, "%u", hotspot_on);
 	else if (strcmp(key, "usbnet") == 0) snprintf(got, sizeof got, "%u", usb_net);
 	else if (strcmp(key, "aprs_sent") == 0) snprintf(got, sizeof got, "%u", (unsigned)aprs_sim.sent);
+	else if (strcmp(key, "zs_imzone") == 0) snprintf(got, sizeof got, "%u", zs_sim.import_zone);
 	else if (strcmp(key, "zs_sends") == 0) snprintf(got, sizeof got, "%u", zs_sim.sends);
 	else if (strcmp(key, "zs_one") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_one);
 	else if (strcmp(key, "zs_zone") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_zone);

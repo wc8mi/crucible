@@ -59,9 +59,9 @@ static const struct { const char *name, *script; } gallery[] = {
 #else
 	{ "home_temporary", "down quick 1 2 up back" },
 #endif
-	{ "home_vfo", "ok 4 up ok" },
-	{ "home_vfo_entry", "ok 4 up ok 4 4 6" },
-	{ "home_vfo_dmr", "ok 4 up ok quick 4 back" },
+	{ "home_vfo", "ok 4 up up ok" },
+	{ "home_vfo_entry", "ok 4 up up ok 4 4 6" },
+	{ "home_vfo_dmr", "ok 4 up up ok quick 4 back" },
 	{ "home_large_text", "ok 7 2 down down down down down ok long:back" },
 	{ "home_monitor", "down mondown" },
 #if CONFIG_P25
@@ -97,14 +97,14 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "quick_fm_squelch", "down quick 2 up" },
 	{ "quick_cc_editor", "quick 3 7" },
-	{ "quick_vfo_fm", "ok 4 up ok quick" },
+	{ "quick_vfo_fm", "ok 4 up up ok quick" },
 	{ "home_copy_to_vfo", "down quick 4" },
-	{ "quick_vfo_split", "ok 4 up ok quick 5 1 4 6 1" },
-	{ "home_vfo_split_dmr", "ok 4 up ok quick 4 5 up ok back wait:5000" },	// the TX frequency in the top row
-	{ "home_vfo_tx", "ok 4 up ok quick 5 up ok back pttdown" },	// FM: the TX frequency large, in red
-	{ "home_vfo_dmr_tx", "ok 4 up ok quick 4 5 up ok back pttdown" },	// the call screen's TX line
-	{ "quick_vfo_dmr", "ok 4 up ok quick 4" },
-	{ "quick_vfo_cc_editor", "ok 4 up ok quick 4 3 7" },
+	{ "quick_vfo_split", "ok 4 up up ok quick 5 1 4 6 1" },
+	{ "home_vfo_split_dmr", "ok 4 up up ok quick 4 5 up ok back wait:5000" },	// the TX frequency in the top row
+	{ "home_vfo_tx", "ok 4 up up ok quick 5 up ok back pttdown" },	// FM: the TX frequency large, in red
+	{ "home_vfo_dmr_tx", "ok 4 up up ok quick 4 5 up ok back pttdown" },	// the call screen's TX line
+	{ "quick_vfo_dmr", "ok 4 up up ok quick 4" },
+	{ "quick_vfo_cc_editor", "ok 4 up up ok quick 4 3 7" },
 	{ "find_name", "5 6 3" },
 	{ "find_number", "3 1 0 0" },
 	{ "find_channel", "1 2" },
@@ -213,7 +213,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "crash_prompt", "crash:ask wait:2500" },
 	{ "crash_send_to", "crash:on ok 7 up ok down down down down ok 2" },
 	{ "talk_target_picker", "call:9991234,91,g tt" },
-	{ "talk_target_picker_vfo", "ok 4 up ok quick 4 tt" },
+	{ "talk_target_picker_vfo", "ok 4 up up ok quick 4 tt" },
 	{ "scan_actions", "ok 6 1 ctx" },
 #if CONFIG_DUAL_WATCH
 	// Dual watch (docs/ux/dual-watch.md): A = channel 3, B = channel 5 of the zone unless the script picks another
@@ -344,8 +344,8 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_quick_cc", "quick 3 1 5" },
 	{ "w_emergency", "emergency:9999999" },
 	{ "w_emergency_unknown", "emergency:9991999" },
-	{ "w_vfo", "ok 4 up ok 4 4 6 0 0 6 2 5 ok" },
-	{ "w_vfo_entry", "ok 4 up ok 4 4 6 0 0 6 2" },
+	{ "w_vfo", "ok 4 up up ok 4 4 6 0 0 6 2 5 ok" },
+	{ "w_vfo_entry", "ok 4 up up ok 4 4 6 0 0 6 2" },
 	{ "w_temporary", "quick 1 2 3 1 5 ok back" },
 	{ "w_scan", "ok 6 1" },
 	{ "w_lock_toast", "long:quick 5" },

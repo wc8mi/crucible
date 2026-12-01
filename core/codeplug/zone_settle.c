@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The saved zone indexes across a power cut (zone_edit.h): a zone add or delete that moves zone indexes is noted in
 // the settings before the codeplug is written, and the saved indexes (the zone in use, the roaming zones) are moved in
 // the same settings record that clears the note. A power cut anywhere in between leaves the note, and the next power

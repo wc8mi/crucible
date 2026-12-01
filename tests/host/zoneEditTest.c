@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone editing (core/codeplug/zone_edit.c) on the real codeplug over a simulated NOR flash: the zone_t helpers, a
 // channel added, removed and moved, a new channel written and added in one step, zones created, copied, renamed and
 // deleted, the virtual "All channels" zone kept when the first zone is made, where an added zone lands, the limits.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The zone index log (zone_edit.h): zone_edit.c notes each zone it adds ahead of others or deletes, and whoever keeps
 // a zone index (the radio core, dual watch, the UI's screens) maps it through the entries since it last looked. Apart
 // from zone_edit.c, so the readers link without the editing code. Entries are written under the storage lock; the

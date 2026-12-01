@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone editing (zone_edit.h): read the zone, change it in RAM, write it back, all under the storage lock (recursive:
 // the codeplug calls take it too). The codeplug format is unchanged: these are codeplug_set_zone / _delete_zone.
 #include <string.h>

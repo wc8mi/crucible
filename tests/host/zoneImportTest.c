@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone sharing's codeplug side (core/codeplug/zone_import.c) on a simulated flash: band limits, receive only, contacts
 // matched by ID with the user's names kept and the record's duplicates folded, an update replacing the earlier import,
 // name collisions, the virtual zone kept, the undo when the codeplug runs out of room, and the export's fit.

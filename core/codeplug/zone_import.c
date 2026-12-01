@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone sharing's codeplug side (zone_import.h, docs/spec/zone-share.md 4 and 5)
 #include "config.h"
 #if CONFIG_ZONE_SHARE	// the whole file

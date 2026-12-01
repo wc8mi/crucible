@@ -16,7 +16,8 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.
 
-A scan needs at least one other channel to go to. It doesn't run in hotspot mode or while you transmit.
+A scan needs at least one other channel to go to. The radio doesn't scan in All channels
+([All channels](07-channels-zones-vfo.md#all-channels)): it shows "No scan in All channels". It doesn't run in hotspot mode or while you transmit.
 
 If dual watch is running, starting a scan stops it. The radio stays on the selected channel and scans from there.
 
