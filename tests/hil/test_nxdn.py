@@ -21,14 +21,16 @@ channel over CPS (nxdn-codeplug.md 2): its record the safe stand-in (DMR, receiv
 STORED_UNIT), a tag of kind 4 with no system and receive only, 4800 bit/s, selective squelch, RX RAN STORED_RAN and TX
 RAN STORED_TX_RAN, and the radio-wide unit ID record RADIO_UNIT (1). A settings area that is erased is made new. The
 radio must read it back as that kind (`ch.kind=4`), run NXDN on it (`mode=nxdn`, `nxdn.on=1`) with the channel's
-parameters, not the settings' (`nxdn.run.*`: the rate, both RANs, the unit ID the channel's own, a group call to group
-1, `rx_gid` 1), and drop it again once the backup is written back. Skipped where the settings area is neither valid
+parameters, not the settings' (`nxdn.run.*`: the rate, both RANs, the unit ID the channel's own, a RAN-only group call
+to the Null Group ID 0 since it has no contact, `rx_gid` 65535: selective plays calls to all, units to it and RAN-only
+calls), and drop it again once the backup is written back. Skipped where the settings area is neither valid
 nor erased.
 
 test_nxdn_stored_channel_tx (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --nxdn-mhz MHz; the radio
 transmits): the same channel made one that transmits, simplex on --nxdn-mhz, keyed once at the lowest power and
 decoded off air as in test_nxdn_tx_off_air: one group call at 4800 bit/s with RAN STORED_TX_RAN from STORED_UNIT to
-group 1, the channel's parameters and not the settings'.
+STORED_TARGET (the Null Group ID: no contact is a RAN-only call, NXDN TS 1-B 8.1.1.1), the channel's parameters and not
+the settings'.
 
 test_nxdn_tx_off_air[9600|4800] (opt-in: --allow-rf --allow-service-stop --nxdn-mhz MHz; the radio transmits, the bench
 only receives): the VFO on --nxdn-mhz in NXDN at the lowest power, at that rate, RAN TEST_RAN, unit TEST_UNIT calling
@@ -69,7 +71,8 @@ speaker plays is not measured. Skipped without a vocoder in the firmware (dmr.co
 test_nxdn_scan_from_bench[zone|dual] (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --nxdn-mhz MHz;
 the bench transmits, the radio only receives): the channel on view made a stored NXDN channel on --nxdn-mhz, a zone
 scan or dual watch with the zone's next channel started (nxdn.md 6.4, radio-features.md 2.1), and the bench's calls
-at 4800 bit/s with RAN STORED_RAN to group 1, up to SCAN_CALLS of them, until the scan holds on that channel
+at 4800 bit/s with RAN STORED_RAN to STORED_TARGET (RAN-only calls, which the channel's selective squelch plays), up to
+SCAN_CALLS of them, until the scan holds on that channel
 (`scan_phase=hold`). Skipped without CONFIG_SCAN, in a zone of one channel, or where the air interface can't receive
 4800 bit/s.
 """
@@ -250,7 +253,9 @@ STORED_RAN = 9
 STORED_TX_RAN = 5
 STORED_UNIT = 2345          # the channel's own
 RADIO_UNIT = 4321           # the radio-wide record's: the channel's own comes first
+STORED_TARGET = 0           # no contact, no RX group list: a RAN-only call to the Null Group ID (nxdn-codeplug.md 2)
 CH_LFLAG1, LFLAG1_ID, CH_DMR_ID, CH_CONTACT = 0x26, 0x80, 0x27, 0x2E    # the channel record (codeplug.md)
+CH_RX_GROUP = 0x2B          # the RX group list: a blank contact takes its first group
 
 
 def new_area(size):
@@ -270,7 +275,8 @@ def make_nxdn(img, number, tx_hz=None):
     img[a + 0x33] |= 0x04               # receive only: the stand-in, whatever the tag allows
     if tx_hz is not None:
         img[a + 0x10:a + 0x14] = img[a + 0x14:a + 0x18] = bcd_hz(tx_hz)
-    img[a + CH_CONTACT:a + CH_CONTACT + 2] = bytes(2)                  # no contact: group 1
+    img[a + CH_CONTACT:a + CH_CONTACT + 2] = bytes(2)                  # no contact and no RX group list: RAN only
+    img[a + CH_RX_GROUP] = 0                                            # (STORED_TARGET)
     img[a + CH_LFLAG1] |= LFLAG1_ID
     img[a + CH_DMR_ID:a + CH_DMR_ID + 3] = STORED_UNIT.to_bytes(3, "big")
     tag = bytes([KIND_NXDN, 0xFF]) + name_check(img[a:a + 16]).to_bytes(2, "little") \
@@ -310,8 +316,8 @@ def test_nxdn_stored_channel(radio, backup_dir):
         assert v.get("nxdn.run.rate") == "4800", v
         assert v.get("nxdn.run.rx_ran") == str(STORED_RAN) and v.get("nxdn.run.tx_ran") == str(STORED_TX_RAN), v
         assert v.get("nxdn.run.unit_id") == str(STORED_UNIT), v
-        assert v.get("nxdn.run.unit_call") == "0" and v.get("nxdn.run.tx_dst") == "1", v
-        assert v.get("nxdn.run.rx_gid") == "1", v
+        assert v.get("nxdn.run.unit_call") == "0" and v.get("nxdn.run.tx_dst") == str(STORED_TARGET), v
+        assert v.get("nxdn.run.rx_gid") == "65535", v
     radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("nxdn.on") != "1", 5.0,
                    sections=("core", "channel", "nxdn"), what="the channel back as it was, NXDN stopped")
 
@@ -448,7 +454,7 @@ def test_nxdn_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
         over = key_over(radio, sdr_bench, mhz, "4800", v)
     radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("nxdn.on") != "1", 5.0,
                    sections=("core", "channel", "nxdn"), what="the channel back as it was, NXDN stopped")
-    check_over(over, "4800", STORED_TX_RAN, STORED_UNIT, 1)
+    check_over(over, "4800", STORED_TX_RAN, STORED_UNIT, STORED_TARGET)
 
 
 def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None):
@@ -741,7 +747,7 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
             with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
                 path, exp = os.path.join(tmp, "call.dibits"), os.path.join(tmp, "call.json")
                 try:
-                    nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", 1, "--src", TEST_UNIT,
+                    nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", STORED_TARGET, "--src", TEST_UNIT,
                                   "--voice-frames", SCAN_VOICE_FRAMES, "--lead", baud // 4])
                 except SystemExit as e:
                     pytest.fail(f"nxdntool: {e}")
@@ -765,4 +771,4 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
     assert held is not None, f"the {kind} scan never held on channel {number} in {SCAN_CALLS} calls"
     print(f"\n{kind} scan held on channel {number}: {held.get('nxdn.src')} -> {held.get('nxdn.dst')}, "
           f"RAN {held.get('nxdn.ran')}")
-    assert held.get("nxdn.dst") in ("1", "0"), held        # 0: held before the call's addresses were read
+    assert held.get("nxdn.dst") == str(STORED_TARGET), held    # 0 too while the call's addresses are not read yet

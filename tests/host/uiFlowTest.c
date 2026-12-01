@@ -359,6 +359,11 @@ static const flow_t flows[] = {
 	  "screen=home shows=TG_1_Dispatch", 0, false },
 	{ "NXDN call on Large text Home: the group's name", "ok 7 2 down down down down down ok long:back dlmode:nxdn",
 	  "nxdnrx:1234,7 airdst:Dispatch", "screen=home shows=TG_7_Dispatch", 0, false },
+	// A RAN-only call heard (the Null Group ID 0, nxdn-codeplug.md 2): "RAN only", not "TG 0"
+	{ "NXDN home: a RAN-only call heard", "dlmode:nxdn", "nxdnrx:1234,0",
+	  "screen=home shows=ID_1234 shows=RAN_only hides=TG_0", 0, false },
+	{ "NXDN call on Large text Home: a RAN-only call", "ok 7 2 down down down down down ok long:back dlmode:nxdn",
+	  "nxdnrx:1234,0", "screen=home shows=RAN_only hides=TG_0", 0, false },
 	// Tile 3 is the radio default's rate (docs/crucible/adr/004-nxdn-radio-default.md, ADR 009 3.4); a stored NXDN
 	// channel has its own, set in the channel
 	{ "NXDN quick: rate to 9600", "dlmode:nxdn", "quick 3", "mode=nxdn toast=NXDN_9600_bit/s", 2, false },
@@ -376,6 +381,9 @@ static const flow_t flows[] = {
 	  "screen=home shows=TG_1 hides=TG_91 toast=Changes_undone", 1, false },
 	{ "NXDN stored channel: talk to refused", "chkind:3,nxdn dlpos:3 dlmode:nxdn", "3 1 0 0 ok",
 	  "toast=NXDN:_set_in_the_channel", 5, false },
+	// A stored channel with no contact sends a RAN-only call (nxdn-codeplug.md 2): Home says so
+	{ "NXDN stored channel, no contact: RAN only", "chkind:3,nxdn dlpos:3 dlmode:nxdn nxdnranonly", "wait:100",
+	  "screen=home shows=RAN_only hides=TG_0 hides=TG_1", 0, false },
 #endif
 	// Tile 8 on NXDN and P25 opens the talk target picker where the radio default runs (ADR 009 3.7)
 #if CONFIG_NXDN
@@ -429,6 +437,8 @@ static const flow_t flows[] = {
 #if CONFIG_NXDN
 	{ "Dual NXDN call: unit ID and TG", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
 	  "screen=home dual=1 shows=A_COUNTY_NXDN shows=ID_1234 shows=TG_7", 0, false },
+	{ "Dual NXDN RAN-only call: the pane says RAN only", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,0",
+	  "screen=home dual=1 shows=ID_1234 shows=RAN_only hides=TG_0", 0, false },
 	{ "Dual NXDN scrambled call: the pane says why", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
 	  "screen=home dual=1 shows=ID_1234 shows=Encrypted:_not_played", 0, false },
 #endif

@@ -432,11 +432,14 @@ An NXDN channel comes from a codeplug written on a computer ([P25 and NXDN in th
 open **Channels**, **New channel from current settings** and save it), or any channel: press **OK** on its Mode until
 it says NXDN, set the RAN and rate, and save. A channel made NXDN starts with the NXDN radio default's rate and RANs
 (on a new radio 4800 bit/s, every RAN in, RAN 1 out). The channel keeps the rate, the RANs, the squelch and the group
-(when a contact has that group; else group 1). The NXDN radio default in Settings doesn't change a saved NXDN channel
+(when a contact has that group; else no contact: RAN only). The NXDN radio default in Settings doesn't change a saved NXDN channel
 (it still stores the change, for the VFO). Talk to and quick tiles 3 and 8 don't change one either: on a saved NXDN channel
 they say "NXDN: set in the channel".
 
 - Home shows it as in the VFO. The channel's settings show "NXDN" as the mode.
+- A channel with no TX contact uses the first group of its RX group list. With neither, it sends a RAN-only call: a group call to no group (the NXDN Null Group ID), which every
+  radio on the RAN can hear. Home shows "RAN only". With selective squelch it also plays the RAN-only calls of other
+  radios. A RAN-only call you hear shows "RAN only" in place of a talk group. To call all, give the channel an all-call contact.
 - **OK** on Mode steps to FM, DMR, P25 (on a radio that runs it), then back to NXDN with its settings as they were.
   Saving the channel as another mode removes its NXDN settings: the radio asks first ("Save as FM?", "Save as
   DMR?", or "Unsaved Changes" for P25).

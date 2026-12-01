@@ -46,9 +46,9 @@ The base record carries:
 | Record field | Use |
 |---|---|
 | Name, RX and TX frequency, power, TX time-out, scan skip | As any channel |
-| Contact | The talk target: a group contact = group (1-65535; 65535 calls all), a private contact = a unit call (1-65519), the all-call contact = group 65535, none or an ID out of range = group 1 |
+| Contact | The talk target: a group contact = group (1-65535; 65535 calls all), a private contact = a unit call (1-65519), the all-call contact = group 65535, an ID out of range = group 1. None: the RX group list's first group (a qdmr codeplug writes one or the other). Neither = a RAN-only call: a group call to the Null Group ID (0), the RAN alone choosing who hears it (NXDN TS 1-B 8.1.1.1). Home shows "RAN only". To call all, pick an all-call contact |
 | Per-channel DMR ID | This radio's unit ID on the channel where 1 to 65519; else the system ID override or radio-wide ID (1) |
-| RX group list | Kept, not read |
+| RX group list | Its first group is the talk target when the contact is blank; otherwise not read |
 | Mode, receive only | DMR, receive only, always (the safe stand-in) |
 
 There is no talkaround setting: NXDN frames are inbound either way ([nxdn.md](nxdn.md) 6.2). The record's direct-mode
@@ -63,10 +63,11 @@ Of the calls on the RX RAN, selective plays:
 | A group call to the channel's group | yes |
 | A call to 65535 (all) | yes |
 | A unit call to this radio's unit ID | yes |
+| A group call to the Null Group ID (0), a RAN-only call | on a channel with neither a contact nor an RX group list |
 | Anything else | no: shown as another group, not played |
 
 On a channel whose contact is a private one or the all-call contact, selective plays calls to all and unit calls to
-this radio. RAN squelch plays every call of the RAN.
+this radio. On one with neither a contact nor an RX group list, it plays those and RAN-only calls. A RAN-only call heard shows "RAN only" where a call shows its group (Home's call line, Large text, dual watch). RAN squelch plays every call of the RAN.
 
 ### 2.2 Writing from the radio
 
@@ -74,7 +75,7 @@ An NXDN channel the radio saves (the VFO in NXDN stored as a channel, a mode cha
 written as [channel-modes.md](channel-modes.md) 2.4 gives: the base record as the safe stand-in, then a new tag of
 kind 4 with no system, transmit allowed from the channel and a full parameter block from the NXDN settings: the rate,
 the RX and TX RAN, and the squelch selective where the settings name a group to hear, else RAN. Its contact is the
-stored contact of the talk target, if any (else none: group 1). The settings' unit ID and emergency bit are not
+stored contact of the talk target, if any (else none: the record's RX group list's first group, else RAN only). The settings' unit ID and emergency bit are not
 stored. Editing a channel that is NXDN already rewrites its record and lets the tag follow, the block kept byte for
 byte; a copy at another number takes the source's tag. When the channel editor changed the RAN or the rate
 ([ui.md](ui.md) 2.1), the record is written as the safe stand-in and the tag follows it, then the edited block (its

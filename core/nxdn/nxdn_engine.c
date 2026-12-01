@@ -31,6 +31,8 @@ static bool wanted(const nxdn_engine_t *e, const nxdn_call_t *c)
 		return true;
 	if (c->vcall.call_type == NXDN_CALL_INDIVIDUAL)
 		return c->vcall.dst == e->cfg.unit_id;
+	if (c->vcall.dst == NXDN_ID_NULL)
+		return e->cfg.ran_only;	// a RAN-only call: played where we make them too (TS 1-B 8.1.1.1)
 	return c->vcall.dst == e->cfg.rx_gid || c->vcall.dst == NXDN_ID_ALL;
 }
 
@@ -124,11 +126,25 @@ static const air_voice_tx_ops_t tx_ops = {
 	offsetof(nxdn_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
 };
 
+// The Null Group ID goes on air only in a RAN-only group call. Any other call to 0 reaches no one, so it calls all
+// (the RAN still decides who hears it); the view reads the cfg back as sent
+static void fix_dst(nxdn_engine_cfg_t *c)
+{
+	if (c->tx_dst != NXDN_ID_NULL)
+		return;
+	if (!c->ran_only || c->tx_call_type != NXDN_CALL_GROUP) {
+		c->tx_dst = NXDN_ID_ALL;
+		c->tx_call_type = NXDN_CALL_GROUP;
+		c->ran_only = false;
+	}
+}
+
 bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine_cfg_t *cfg,
 		       const nxdn_engine_hooks_t *hooks, void *ctx)
 {
 	memset(e, 0, sizeof *e);
 	e->cfg = *cfg;
+	fix_dst(&e->cfg);
 	e->hooks = *hooks;
 	e->ctx = ctx;
 	nxdn_call_rx_init(&e->rx, cfg->rx_ran, &sink, e);
@@ -151,6 +167,7 @@ void nxdn_engine_set(nxdn_engine_t *e, const nxdn_engine_cfg_t *cfg)
 	bool rate = e->cfg.rate9600;
 
 	e->cfg = *cfg;
+	fix_dst(&e->cfg);
 	e->cfg.rate9600 = rate;		// the mode is the session's: a new rate is a new session
 	e->rx.rx.ran = cfg->rx_ran;
 	e->rx.scramble_key = key_for(e, e->rx.call.vcall.cipher, e->rx.call.vcall.key_id);

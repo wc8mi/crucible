@@ -34,11 +34,14 @@ typedef struct {
 	uint8_t rx_ran;		// NXDN_RAN_ANY: every system's calls
 	uint8_t tx_ran;
 	// Which calls of our RAN are played: 0 every one (RAN squelch), or only group calls to this group, calls to all
-	// (NXDN_ID_ALL) and individual calls to unit_id (TS 1-B 4.1.7)
+	// (NXDN_ID_ALL) and individual calls to unit_id (TS 1-B 4.1.7); with ran_only, group calls to the Null Group ID too
 	uint16_t rx_gid;
 	uint16_t unit_id;	// ours: the source of what we send
 	uint8_t tx_call_type;	// NXDN_CALL_GROUP or NXDN_CALL_INDIVIDUAL
-	uint16_t tx_dst;	// the group or unit we call
+	uint16_t tx_dst;	// the group or unit we call; NXDN_ID_NULL only with ran_only
+	// A conventional channel with no contact: what we send is a group call to the Null Group ID, the RAN alone
+	// choosing who hears it, and selective squelch plays such calls (TS 1-B 8.1.1.1)
+	bool ran_only;
 	bool emergency;
 	bool tx_inhibit;
 	uint8_t tx_cipher;

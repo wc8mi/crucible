@@ -156,7 +156,8 @@ static void test_conv_load(void)
 	CHECK(nxdn_conv_load(10, &c, &cfg));
 	CHECK(!cfg.conv.rate9600 && cfg.conv.rx_ran == 9 && cfg.conv.tx_ran == 5 &&
 	      cfg.conv.squelch == NXDN_SQUELCH_SELECTIVE);
-	CHECK(cfg.unit_id == 1000 && cfg.target == NXDN_CP_GROUP_DEFAULT && !cfg.target_unit && nxdn_radio_unit_id() == 1000);
+	// No contact: a RAN-only call, the Null Group ID (TS 1-B 8.1.1.1)
+	CHECK(cfg.unit_id == 1000 && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit && nxdn_radio_unit_id() == 1000);
 	// A DMR ID too long for NXDN: unit 1; the radio-wide unit ID, then the channel's own where it fits
 	CHECK(codeplug_set_dmr_id(3101276));
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 1 && nxdn_radio_unit_id() == 1);
@@ -187,6 +188,20 @@ static void test_conv_load(void)
 		c.contact = want[i].contact;
 		CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == want[i].target && cfg.target_unit == want[i].unit);
 	}
+	// A blank contact with an RX group list (as qdmr writes a channel): the list's first group, heard by selective
+	// squelch as that group (radio_nxdn.c params: rx_gid = the target, not RAN only). Only both blank is RAN only
+	listen_list_t gl;
+	memset(&gl, 0, sizeof gl);
+	strcpy(gl.name, "TGs");
+	gl.count = 1;
+	gl.contacts[0] = 1;
+	CHECK(codeplug_set_listen_list(1, &gl));
+	c.contact = 0;
+	c.listen_list = 1;
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 20 && !cfg.target_unit &&
+	      cfg.conv.squelch == NXDN_SQUELCH_SELECTIVE);
+	c.listen_list = 0;
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit);
 
 	// A tag without a block: the defaults, receive only
 	c = make("Zeroed", 453200000, 453200000);
