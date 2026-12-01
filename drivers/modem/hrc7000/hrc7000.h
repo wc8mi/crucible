@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Copyright (c) 2026 Open25-DM32 Authors
 // HR_C7000 baseband (the modem inside the HR_C7000 SoC): register map, power-on set-up, FM modes, sub-audio, audio
 // paths and the internal audio codec (docs/spec/modem-hrc7000.md 2, 4, 5.1, 8; hardware-dm32.md 9).
@@ -31,6 +32,7 @@
 #define C7_RF_MOD_BIAS		0x114u
 #define C7_DEV_LIMITER		0x118u
 #define C7_THRESHOLD		0x120u
+#define C7_PHASE_OUT		0x128u
 #define C7_SEND_DATA_SYNC_H	0x12Cu
 #define C7_SEND_DATA_SYNC_L	0x130u
 #define C7_SEND_RC_SYNC_H	0x134u
