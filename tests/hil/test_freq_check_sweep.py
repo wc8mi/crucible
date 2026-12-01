@@ -14,6 +14,13 @@ first step's minus the trim's Hz. The test fits midpoint (counts) against that o
 - settling: after each trim change, how long until the midpoint stays within SETTLE_HZ of the step's median
 - a flat response (|slope| under FLAT_COUNTS_PER_KHZ): the receiver absorbs the offset (the FD6818's AFC or DC filter)
 
+On a radio whose receiver is an FD6818 (the support info's hw.rf), the test also reads the chip's AFC state through
+the debug link's CHIP_REG at each step: 0x0C bit 8 (afc_rail, set while the AFC sits at the end of its range) and
+0x73 (bit 4 afc_disable, bits 13:11 the range). The chip has no register holding the AFC's correction itself, so
+afc_rail is the one sign of it: a flat midpoint with afc_rail clear is the AFC absorbing the offset. With
+RFOUNDRY_FREQ_CHECK_AFC=off the test sets afc_disable for the sweep (a RAM write; the radio writes 0x73 only at
+start-up) and puts the original word back however it ends, as the trims (afc_restored). Receive only either way.
+
 Both bands' Freq trims are read before anything changes and put back exactly as they were when the test ends for
 any reason: success, failure, skip or Ctrl-C (trims_restored). The restored values are printed and read back. Run it
 with -s to see the report:
@@ -39,6 +46,13 @@ FLAT_COUNTS_PER_KHZ = 2.0
 FLAT_R2 = 0.8           # under this the points don't follow the offset at all: flat, whatever the fitted slope
 TRIM_LIMIT_PPB = 10000
 TRIM_KEYS = ("ref_trim", "ref_trim_vhf")
+FD_CHIP = 0             # CHIP_REG's chip 0: the board's main RF chip
+FD_REG_STATUS = 0x0C    # bit 8 afc_rail, bit 9 PLL locked (read only)
+FD_REG_AFC = 0x73       # bit 4 afc_disable, bits 13:11 afc_range
+AFC_RAIL = 1 << 8
+AFC_DISABLE = 1 << 4
+AFC_RANGE_HZ = (2200, 1500, 1100, 750, 550, 375, 275, 188)     # afc_range 0-7, narrowband (x2 wideband)
+AFC_PROBE_S = 1.0       # afc_rail read this often during a step
 SETTING_GAP_S = 0.06    # the radio request rate limit
 
 
@@ -91,10 +105,51 @@ def trims_restored(link, report=print):
     assert now == saved, f"Freq trim not restored: read back {now}, saved {saved}"
 
 
-def read_samples(link, seconds):
-    """Fresh phase-extrema samples for `seconds`: (t from the start, midpoint counts, span counts), one per burst."""
+def has_fd6818(link):
+    """The radio's RF chip is an FD6818 (support info hw.rf, hw.rf.2 ...): CHIP_REG chip 0 has the AFC registers."""
+    try:
+        info = link.support()
+    except Exception:
+        return False
+    return any(k.startswith("hw.rf") and "FD6818" in v for k, v in info.items())
+
+
+def afc_word(v):
+    """0x73 in words: 'on, ~550 Hz' or 'off'."""
+    return "off" if v & AFC_DISABLE else f"on, ~{AFC_RANGE_HZ[(v >> 11) & 7]} Hz (narrowband)"
+
+
+@contextlib.contextmanager
+def afc_restored(link, disable, report=print):
+    """Read 0x73; with disable, set afc_disable for the block. The original goes back however the block ends."""
+    orig = link.chip_reg(FD_CHIP, FD_REG_AFC)
+    report(f"FD6818 AFC 0x73 = 0x{orig:04X}: {afc_word(orig)}")
+    if not disable or orig & AFC_DISABLE:
+        yield orig
+        return
+    got = link.chip_reg(FD_CHIP, FD_REG_AFC, orig | AFC_DISABLE)
+    report(f"FD6818 AFC off for the sweep: 0x73 = 0x{got:04X}")
+    try:
+        yield orig
+    finally:
+        try:
+            back = link.chip_reg(FD_CHIP, FD_REG_AFC, orig)
+        except Exception as e:
+            report(f"FD6818 AFC NOT RESTORED ({e}): write 0x73 = 0x{orig:04X}, or restart the radio")
+        else:
+            report(f"FD6818 AFC restored: 0x73 = 0x{back:04X}" if back == orig else
+                   f"FD6818 AFC NOT RESTORED: 0x73 reads 0x{back:04X}, was 0x{orig:04X}; restart the radio")
+
+
+def read_samples(link, seconds, probe=None):
+    """Fresh phase-extrema samples for `seconds`: (t from the start, midpoint counts, span counts), one per burst.
+    probe(), if given, runs every AFC_PROBE_S; its results come back as a second list."""
     out, last, t0 = [], None, time.monotonic()
+    probes, next_probe = [], 0.0
     while time.monotonic() - t0 < seconds:
+        if probe is not None and time.monotonic() - t0 >= next_probe:
+            probes.append(probe())
+            next_probe += AFC_PROBE_S
         v = link.view(["air"])
         now = time.monotonic() - t0
         if v.get("rxcarrier.valid") == "1" and v.get("rxcarrier.source") == "phase-extrema":
@@ -104,7 +159,7 @@ def read_samples(link, seconds):
                 out.append((burst_t, (low + high) / 2, high - low))
                 last = burst_t
         time.sleep(POLL_S)
-    return out
+    return (out, probes) if probe is not None else out
 
 
 def fit(xs, ys):
@@ -147,11 +202,21 @@ def settle_time(samples, final, tol_counts):
 @pytest.mark.feature("freq_check")
 @pytest.mark.needs_switch("RX_CARRIER_DIAG")
 def test_freq_check_sweep(radio):
+    afc = os.environ.get("RFOUNDRY_FREQ_CHECK_AFC", "")
+    if afc not in ("", "off"):
+        pytest.fail(f"RFOUNDRY_FREQ_CHECK_AFC={afc}: only 'off' (or unset)")
+    fd = has_fd6818(radio.link)
+    if afc == "off" and not fd:
+        skip("no_hw", "RFOUNDRY_FREQ_CHECK_AFC=off needs an FD6818 receiver (support info hw.rf)")
     with trims_restored(radio.link) as saved:
-        _sweep(radio.link, saved)
+        if not fd:
+            _sweep(radio.link, saved, False)
+            return
+        with afc_restored(radio.link, afc == "off"):
+            _sweep(radio.link, saved, True)
 
 
-def _sweep(link, saved):
+def _sweep(link, saved, fd6818):
     core = link.view(["core", "storage", "air"])
     if core.get("rxcarrier.built") != "1":
         skip("not_built", "built without CONFIG_RX_CARRIER_DIAG")
@@ -176,12 +241,19 @@ def _sweep(link, saved):
         applied = int(link.view(["storage"])[key])
         # What the trim really moved the radio by (rounded to 10 ppb), and so the station minus the radio
         moved_hz = (applied - before) * hz / 1e9
-        samples = read_samples(link, STEP_S)
-        steps.append({"step_hz": step_hz, "trim_ppb": applied, "offset_hz": -moved_hz, "samples": samples})
+        rails = []
+        if fd6818:
+            samples, rails = read_samples(link, STEP_S,
+                                          lambda: bool(link.chip_reg(FD_CHIP, FD_REG_STATUS) & AFC_RAIL))
+        else:
+            samples = read_samples(link, STEP_S)
+        steps.append({"step_hz": step_hz, "trim_ppb": applied, "offset_hz": -moved_hz, "samples": samples,
+                      "afc_rail": rails})
         mids = [m for _, m, _ in samples]
         print(f"  {step_hz:+6d} Hz (trim {applied:+6d} ppb): {len(samples):3d} bursts, "
               f"midpoint {statistics.median(mids) if mids else float('nan'):8.1f}, "
-              f"span {statistics.median([s for _, _, s in samples]) if samples else float('nan'):7.1f}")
+              f"span {statistics.median([s for _, _, s in samples]) if samples else float('nan'):7.1f}"
+              + (f", afc_rail {sum(rails)}/{len(rails)}" if fd6818 else ""))
     # trims_restored puts the trims back after this returns
 
     # The first half second of a step is the retune: it is reported as settling, not fitted
@@ -208,8 +280,10 @@ def _sweep(link, saved):
     if flat:
         why = (f"R^2 {r2:.4f} under {FLAT_R2}: no line" if r2 < FLAT_R2 else
                f"under {FLAT_COUNTS_PER_KHZ} counts/kHz")
-        print(f"FLAT ({why}). The receiver absorbs the offset (AFC or DC filter): record it on the card; no slope "
-              "goes into the board.")
+        print(f"FLAT ({why}). The receiver absorbs the offset: record it on the card; no slope goes into the board.")
+        if fd6818:
+            print("FD6818: with the AFC on and afc_rail clear, the AFC took the offset; repeat with "
+                  "RFOUNDRY_FREQ_CHECK_AFC=off. Flat with the AFC off: the modem's own tracking or the DC path.")
     else:
         print(f"Slope: {1 / b:.3f} Hz/count -> rx_carrier_cal mhz_per_count = {mhz_per_count} "
               f"({'the midpoint rises' if b > 0 else 'the midpoint falls'} as the station sits higher)")
@@ -225,7 +299,8 @@ def _sweep(link, saved):
         path = json_path(out, time.time())
         with open(path, "w") as f:
             json.dump({"hz": hz, "key": key, "trim_before": before, "counts_per_khz": counts_per_khz, "r2": r2,
-                       "mhz_per_count": mhz_per_count, "flat": flat, "settle": settle, "steps": steps}, f, indent=1)
+                       "mhz_per_count": mhz_per_count, "flat": flat,
+                       "afc": os.environ.get("RFOUNDRY_FREQ_CHECK_AFC", "") or None, "settle": settle, "steps": steps}, f, indent=1)
         print(f"Saved {path}")
 
     # A result either way: the test checks only that the data can say which
@@ -345,3 +420,62 @@ def test_trims_restored_one_band_radio(fast):
         assert saved == {"ref_trim": -2100}
         link.setting("ref_trim", 5000)
     assert link.trim["ref_trim"] == -2100
+
+
+# ── afc_restored without a radio ──
+
+class FakeChip:
+    def __init__(self, r73=0x6681, fail_write_back=False):
+        self.reg = {FD_REG_AFC: r73, FD_REG_STATUS: 0x0200}
+        self.fail_write_back, self.writes = fail_write_back, []
+
+    def chip_reg(self, chip, reg, value=None, page=0):
+        assert chip == FD_CHIP and page == 0
+        if value is not None:
+            if self.fail_write_back and self.writes:
+                raise OSError("no answer")
+            self.writes.append(value)
+            self.reg[reg] = value
+        return self.reg[reg]
+
+    def support(self):
+        return {"source": "release", "hw.rf": "FD6818 set-up B"}
+
+
+def test_afc_restored_off_on_every_exit():
+    for end in (None, RuntimeError("boom"), KeyboardInterrupt()):
+        chip, lines = FakeChip(), []
+        with contextlib.suppress(RuntimeError, KeyboardInterrupt):
+            with afc_restored(chip, True, lines.append):
+                assert chip.reg[FD_REG_AFC] == 0x6691
+                if end is not None:
+                    raise end
+        assert chip.reg[FD_REG_AFC] == 0x6681 and "FD6818 AFC restored: 0x73 = 0x6681" in lines
+
+
+def test_afc_restored_log_only_writes_nothing():
+    chip, lines = FakeChip(), []
+    with afc_restored(chip, False, lines.append):
+        pass
+    assert chip.writes == [] and lines == ["FD6818 AFC 0x73 = 0x6681: on, ~550 Hz (narrowband)"]
+
+
+def test_afc_restored_already_off():
+    chip = FakeChip(r73=0x4E52)
+    with afc_restored(chip, True, lambda s: None):
+        pass
+    assert chip.writes == []
+
+
+def test_afc_restored_write_back_fails():
+    chip, lines = FakeChip(fail_write_back=True), []
+    with afc_restored(chip, True, lines.append):
+        pass
+    assert any(s.startswith("FD6818 AFC NOT RESTORED") and "0x6681" in s for s in lines)
+
+
+def test_has_fd6818():
+    assert has_fd6818(FakeChip())
+    other = FakeChip()
+    other.support = lambda: {"hw.rf": "BK4819"}
+    assert not has_fd6818(other)
