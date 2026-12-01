@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Analog FM transmit checked off air by the SDR bench (opt-in: --allow-rf --allow-service-stop; the radio and the
 bench's receive board only, the bench never transmits here).
 
@@ -17,6 +18,9 @@ Pass criteria:
 - test_fm_tx_dcs: DCS D023N decoded with the right polarity (an inverted code fails); deviation 150-900 Hz at 12.5 kHz;
   the board heard the 134.4 Hz turn-off tail after PTT release (its analysis needs about 125 ms of it, so this no
   longer times the tail).
+- test_fm_tx_tone_carrier: three 12.5 kHz overs, no tone, CTCSS 100.0 Hz and DCS D023N: the carrier with a tone is
+  within --max-tone-shift Hz (default 100) of the carrier without one. A sub-audio generator that moves the reference
+  oscillator (a DC step on its modulation input) moves the whole carrier; the absolute limit above allows 500 Hz.
 - test_fm_tx_bandwidth: the same CTCSS 100.0 Hz tone at 12.5 and at 25 kHz: the tone deviation at 25 kHz is 1.5 to
   2.6 times the one at 12.5 kHz (the radio scales every deviation with the channel bandwidth; nominally 2).
 - test_fm_tx_tone_burst: TONE_BURST on for 2 s (radio-features.md 3.3): one keyed segment holding a 1750 Hz tone
@@ -44,7 +48,8 @@ Pass criteria:
   on each --wattmeter-mhz frequency (default 445 and 146 MHz, the middle of where hams transmit on 70 cm and 2 m)
   that the radio tunes and tx_mhz allows, 4 s apart, in one batch; the person notes each reading and types them all
   afterwards. Each level named in watts must read within 1 dB of its name (2 dB under 1 W), and each level must
-  read at least 1 dB over the one below.
+  read at least 1 dB over the one below. The result lists each level's PA drive (the view's tx_drive) beside its
+  reading.
 The VFO's bandwidth and TX tone are put back afterwards (restore_radio does the rest: channel, power, temporary
 changes).
 """
@@ -153,6 +158,24 @@ def test_fm_tx_dcs(fm_vfo, sdr_bench, pytestconfig):
     # The turn-off tail after PTT release: 134.4 Hz for about 200-300 ms (the core holds the carrier 300 ms). The board
     # says whether it heard the tone (for 125 ms or more), not how long
     assert r["dcs_turnoff"], f"no DCS turn-off tail (134.4 Hz) at the end: {r['sub']}"
+
+
+@pytest.mark.feature("subtone")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO_FM")
+def test_fm_tx_tone_carrier(fm_vfo, sdr_bench, pytestconfig):
+    limit = pytestconfig.getoption("--max-tone-shift")
+    set_fm(fm_vfo, False, "none", 0)
+    base = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5)["carrier_hz"]
+    shifts = {}
+    for kind, value, check in (("ctcss", 1000, {"ctcss": 100.0}), ("dcs", 0o23, {"dcs": "023N"})):
+        set_fm(fm_vfo, False, kind, value)
+        shifts[kind] = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, **check)["carrier_hz"] - base
+    print(f"carrier without a tone {base} Hz; shift with a tone {shifts}")
+    for kind, d in shifts.items():
+        assert abs(d) <= limit, f"{kind} moves the carrier {d:+.0f} Hz from {base} Hz without a tone (limit {limit})"
 
 
 @pytest.mark.feature("fm")
@@ -462,18 +485,23 @@ def _power_levels_wattmeter(radio, pytestconfig):
             continue
         n = int(radio.core().get("power_count") or "0")
         assert n >= 2, f"power_count {n}"
-        names = (radio.core().get("power_names") or "").split("/")
-        plan += [(mhz, lv, names[lv] if lv < len(names) else "?") for lv in range(n)]
+        core = radio.core()
+        names = (core.get("power_names") or "").split("/")
+        # Each level's PA drive here (the view's tx_drive, where the board has one): with the readings, the data to
+        # place the levels again (power-calibration.md)
+        drives = (core.get("tx_drive") or "").split("/")
+        plan += [(mhz, lv, names[lv] if lv < len(names) else "?", drives[lv] if lv < len(drives) else "")
+                 for lv in range(n)]
     if not plan:
         skip("opt_in", f"none of the wattmeter frequencies {hil_config.wattmeter_mhz(pytestconfig)} MHz is both "
                        "tuned by the radio and in tx_mhz (--wattmeter-mhz)")
     print("\n>>> A wattmeter (averaging) between the radio and a dummy load rated for its top power. In one batch, "
           "4 s apart, each key-up 2 s:", flush=True)
-    for i, (mhz, lv, name) in enumerate(plan):
+    for i, (mhz, lv, name, _) in enumerate(plan):
         print(f">>>   {i + 1:2}. {mhz:g} MHz, level {lv} ({name})", flush=True)
     # Nothing keys until the person says the meter is on this radio; the readings are asked for after the batch
     input(f"\n>>> Press Enter when the wattmeter is on {radio.version().get('board', 'the radio')} and ready: ")
-    for i, (mhz, lv, name) in enumerate(plan):
+    for i, (mhz, lv, name, _) in enumerate(plan):
         hz = round(mhz * 1e6)
         if radio.core().get("rx_hz") != str(hz):
             radio.link.vfo_set(hz)
@@ -490,7 +518,7 @@ def _power_levels_wattmeter(radio, pytestconfig):
         radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
     print("\n>>> Done keying. The readings, in order:", flush=True)
     rows, bad, prev = [], [], {}
-    for i, (mhz, lv, name) in enumerate(plan):
+    for i, (mhz, lv, name, drive) in enumerate(plan):
         w = _ask_watts(f"{i + 1:2}. {mhz:g} MHz, level {lv} ({name})")
         want = power_name_watts(name)
         d = 10 * math.log10(w / want) if want and w > 0 else None
@@ -499,11 +527,11 @@ def _power_levels_wattmeter(radio, pytestconfig):
         p = prev.get(mhz)
         if p is not None and not (w > 0 and p > 0 and 10 * math.log10(w / p) >= 1.0):
             ok = False
-        rows.append((mhz, lv, name, w, None if d is None else round(d, 1)))
+        rows.append((mhz, lv, name, w, None if d is None else round(d, 1), drive))
         if not ok:
             bad.append(rows[-1])
         prev[mhz] = w
-    print("power levels (MHz, level, name, W, dB from the name):", rows)
+    print("power levels (MHz, level, name, W, dB from the name, drive):", rows)
     assert not bad, f"out of tolerance (within 1 dB of the name, 2 dB under 1 W; 1 dB over the level below): {bad}"
 
 

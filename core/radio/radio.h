@@ -537,6 +537,7 @@ typedef struct {
 				// at it during the wait after a call on the other (shown, not played)
 	uint8_t dual_sel;	// dual watch: the selected channel as last asked for (0 A, 1 B); the UI follows a change
 				// it didn't ask for (the debug link)
+	uint8_t dual_at;	// dual watch: the channel the receiver is on (0 A, 1 B), whose settings the view shows
 	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle): the UI keeps it off
 	// FM extras
 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
@@ -774,6 +775,10 @@ void radio_req_vfo_sfr(uint8_t a);
 // Hear all latched on (every talkgroup on our slot, as while MONITOR is held) until off or the channel changes. On
 // NXDN and P25 the same latch hears every RAN or NAC and every group (digital monitor, nxdn.md 6.5, p25.md 7.5)
 void radio_req_dmr_hear_all(bool on);
+// Dual watch: hear all latched on channel `side` (0 A, 1 B), only while the receiver is on it (view.dual_at), so a hop
+// between the look and the request latches nothing. radio_req_dmr_hear_all acts on the selected channel instead.
+// Each channel keeps its latch across hops (dual_keep). Hear all by default asks for each channel once per watch
+void radio_req_dual_hear_all(uint8_t side);
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
 // focused transmits to it once (one-shot) and keeps it as the talk target for the reply window, then the channel's
 // (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once

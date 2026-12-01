@@ -4688,6 +4688,7 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_dmr_hear_all(bool on) { req(RREQ_DMR_HEAR_ALL, on); }
+void radio_req_dual_hear_all(uint8_t side) { req(RREQ_DUAL_HEAR_ALL, side); }
 static int focus_posts;
 void radio_req_dmr_focus(uint32_t id, bool p)
 {
@@ -5223,6 +5224,31 @@ static void test_ui_glue(void)
 	storage_job_poll();
 	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && strstr(tr_en(last_ev.why), "not saved") != NULL);
 	CHECK(sm.view.temporary);
+	// The storage area still holding another firmware's data refuses every write: the toast says why
+	{
+		static const hal_flash_map_t fmap = {
+			.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+			.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+			.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+			.native_addr = 0x30000u, .native_size = 0x4000u,
+		};
+		sim_flash_create(0x40000u, &fmap);
+		for (uint32_t k = 0; k < 3000u; k++)
+			sim_flash_data[fmap.settings_addr + 0x2000u + k] = (uint8_t)(k * 7u + 1u);
+		storage_init();
+		CHECK(storage_region() == STORAGE_REGION_FOREIGN);
+		n_ev = 0;
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED &&
+		      strcmp(tr_en(last_ev.why), "Storage not set up: use the Codeplug Editor") == 0);
+		sim_flash.map = NULL;
+		storage_init();		// back to no flash: the generic message again
+		n_ev = 0;
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(n_ev == 1 && strcmp(tr_en(last_ev.why), "Couldn't write the codeplug: not saved") == 0);
+	}
 	cp_write_fails = false;
 	req(RREQ_CLEAR_TEMP, 0);
 	// The permanent talk target: at once for now, then the channel's contact once the job ran
@@ -5508,6 +5534,16 @@ static void test_ui_glue(void)
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, 30000) && ui_svc_setting_get(UI_SET_REF_TRIM) == 10000);
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -30000) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -10000);
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2100) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
+	// Hold Up/Down (Crucible): Scan by default, kept in trim_flags beside the VHF trim's bit; out of range refused
+	CHECK(ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_SCAN);
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_NOTHING) &&
+	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
+	CHECK(!ui_svc_setting_set(UI_SET_HOLD_UPDOWN, 3) && !ui_svc_setting_set(UI_SET_HOLD_UPDOWN, -1));
+	settings_read(&sv);
+	CHECK(settings_hold_updown_of(sv.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING && (sv.trim_flags & SETTINGS_TRIM_VHF) &&
+	      sv.ref_trim_vhf_ppb == -3000);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -2000) && ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
 #if CONFIG_DUAL_WATCH
 	// Dual watch's B, and whether the watch ran and which channel was selected (it comes back at power on)
 	CHECK(ui_svc_setting_set(UI_SET_DUAL_B, 37) && ui_svc_setting_get(UI_SET_DUAL_B) == 37);
@@ -9618,7 +9654,30 @@ static void test_p25_monitor(void)
 		}
 	}
 	CHECK(sm.view.scan == SCAN_DUAL && looks_a > 0 && looks_b > 0 && bad == 0);
+	// Hear all on one side (hear all by default, once per watch): only while the receiver is on it, no retune to the
+	// selected one, so a request the receiver has hopped away from latches nothing
+	for (int i = 0; i < 2000 / RADIO_POLL_MS && sm.view.channel_number != 2; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 2 && sm.view.dual_at == 0 && !sm.view.dmr.hear_all_latch);
+	CHECK(ui_svc_hear_all_side(1));		// B: the receiver is on A
+	CHECK(sm.view.channel_number == 2 && sm.view.scan == SCAN_DUAL && !sm.view.dmr.hear_all_latch);
+	CHECK(ui_svc_hear_all_side(0));		// A, where the receiver is
+	CHECK(sm.view.channel_number == 2 && sm.view.dmr.hear_all_latch && radio_p25_in_force(&s) &&
+	      s.rx_nac == P25_NAC_ANY);
+	looks_a = looks_b = bad = 0;
+	for (int i = 0; i < 4000 / RADIO_POLL_MS; i++) {
+		run(RADIO_POLL_MS);
+		if (!radio_p25_in_force(&s))
+			continue;
+		looks_a += sm.view.channel_number == 2;
+		looks_b += sm.view.channel_number == 3;
+		bad += sm.view.dual_at != (sm.view.channel_number == 3);
+		bad += !sm.view.dmr.hear_all_latch || s.rx_nac != P25_NAC_ANY;	// each side keeps its own latch
+	}
+	CHECK(sm.view.scan == SCAN_DUAL && looks_a > 0 && looks_b > 0 && bad == 0);
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	req(RREQ_DUAL_HEAR_ALL, 0);			// no watch: nothing
+	CHECK(sm.view.scan == SCAN_OFF);
 #endif
 	far_stop();
 	p25_defaults();
@@ -11865,13 +11924,17 @@ static void test_m17(void)
 	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && sm.view.safe_start);
 	run(200);
 
-	// A board whose air interface can't carry M17: the channel is not taken as M17
+	// The editor's feature list says M17 here, so a connected radio is offered M17 channels
+	CHECK(strstr(build_modes_now(), "M17,") != NULL);
+
+	// A board whose air interface can't carry M17: the channel is not taken as M17, and no M17 in the feature list
 	air_nofit = true;
 	req(RREQ_ZONE_POS, 0);
 	run(200);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(sm.view.ch.mode != RADIO_MODE_M17 && !radio_m17_running());
+	CHECK(strstr(build_modes_now(), "M17,") == NULL && build_features_now()[0] != '\0');
 	air_nofit = false;
 	fake_air1.close();
 	aud.feed = false;

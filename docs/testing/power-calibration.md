@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Transmit power calibration with a wattmeter
 
@@ -28,7 +29,7 @@ These facts set the procedure. Check them again only on a new model.
 |---|---|
 | Labels on the factory calibration rows can be wrong by 3 dB or more (a "5 W" row gave 9-10 W) | Measure every factory row once; never trust the label |
 | Power against drive is steep at the bottom and saturates at the top | Bisect at the bottom, use coarse steps at the top |
-| The bottom of the curve follows the **absolute** drive: the drive where output reaches zero (the zero point, Z) moved 0-10 counts between two frequencies 5-6 MHz apart in the same band | The low levels are fixed drives per band, not fractions of a factory row (a fraction put 1 W at 1.9 W). At the very bottom 10 counts is 2-3 dB, so the lowest level's name must fit both frequencies |
+| The bottom of the curve follows the **absolute** drive: the drive where output reaches zero (the zero point, Z) moved 0-10 counts between two frequencies 5-6 MHz apart in the same band | A low level is not a fraction of a factory row's drive (a fraction put 1 W at 1.9 W). It is Z plus a share of the span from Z to the lowest row, which holds across frequencies; record each low level's share. At the very bottom 10 counts is 2-3 dB, so the lowest level stays a fixed drive whose name must fit both frequencies |
 | The top of the curve moves with frequency (the 25 W and top drives differed by up to 50 counts between the same two frequencies) | The upper levels follow the factory rows, which are calibrated at several frequencies |
 | **The cliff:** 5-20 counts below the zero point, the power loop loses control and the PA jumps to about 10 W | A level is never set within the margin below; the lowest level's drive is checked against the cliff, not just the zero point |
 | A drive of 0 is below the cliff | The PA must not be on with the drive at 0: the ramp starts and ends at the zero point (a carrier leak at key-up and a splash at key-down come from this) |

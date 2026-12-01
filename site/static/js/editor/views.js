@@ -6,6 +6,7 @@
 // nothing when the value was taken.
 
 import { h, button } from "../flasher/dom.js";
+import { openModal, firstControl } from "./modal.js";
 import { parseFreq, parseTone, mhz, TONES } from "../codeplug/fields.js";
 import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
 import { refNumber, listenBand, followListen } from "../codeplug/model.js";
@@ -14,8 +15,10 @@ import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
 import { setKind, kindModule } from "../codeplug/channelmodes.js";
 import { specField } from "./modefields.js";
 import { combo, comboText } from "./combo.js";
+import { orderList } from "./orderlist.js";
 import { radioPowerOptions } from "../codeplug/power.js";
 import { powerAcross } from "../codeplug/targets.js";
+import { zonesField } from "./zonesfield.js";
 
 // --- Parsers shared by the columns and the forms ---
 
@@ -333,7 +336,7 @@ export function powerAcrossField(t, targets) {
 
 // features: the connected radio's (null: none), which says the kinds a channel may be made. power: the power profile
 // the choices name (power.js). targets: the radios the codeplug is made for (targets.js), for the power on each
-export function channelForm(m, t, { features = null, power = null, targets = null } = {}) {
+export function channelForm(m, t, { features = null, power = null, targets = null, zones = null } = {}) {
 	const sel = (key, label, options, extra = {}) => ({ key, label: t(label), type: "select", options, ...extra });
 	const chk = (key, label) => ({ key, label: t(label), type: "bool" });
 	const txt = (key, label, parse, format) => ({ key, label: t(label), type: "text", parse, format });
@@ -394,6 +397,8 @@ export function channelForm(m, t, { features = null, power = null, targets = nul
 		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet },
 		// after RX Only and the frequencies, whose values it reads as they are typed
 		...(targets && targets.length > 1 ? [powerAcrossField(t, targets)] : []),
+		// zones: the pick from zonesfield.js zonePick, which the caller applies on Save
+		...(zones ? [{ group: t("editor.form.zones") }, zonesField(m.zones, t, zones)] : []),
 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
 		...kindFields,
 		fm({ group: t("editor.form.analog") }),
@@ -448,7 +453,7 @@ const coord = (t, max) => (r, k, v) => {
 // opts.list: one field per line, for forms whose fields carry help text
 export function formDialog(title, fields, record, t, onSave, opts = {}) {
 	const work = { ...record };
-	const errs = h("p", { class: "notice bad", hidden: true });
+	const errs = h("p", { class: "notice bad", role: "alert", hidden: true });
 	const rows = [];
 	const body = h("div", { class: opts.list ? "form-grid form-list" : "form-grid" });
 	// One field: its label and input, kept in rows for sync() and save()
@@ -469,7 +474,9 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 			input = h("input", { type: "text", id, value: f.format ? f.format(v ?? "") : v ?? "", spellcheck: "false" });
 		}
 		const label = h("label", { for: id }, typeof f.label === "function" ? f.label(work) : f.label);
-		const row = h("div", { class: "form-row" + (f.type === "bool" ? " form-check" : "") }, label, input, f.help ? h("span", { class: "small muted" }, f.help) : null);
+		// the help is read with the field: a screen reader says it when the input takes focus
+		if (f.help) input.setAttribute("aria-describedby", id + "-help");
+		const row = h("div", { class: "form-row" + (f.type === "bool" ? " form-check" : "") }, label, input, f.help ? h("span", { class: "small muted", id: id + "-help" }, f.help) : null);
 		// a long list of usual values (the tones): a searchable list over the input, which keeps the value
 		if (f.combo && input.tagName === "INPUT") combo(input, f.combo(work));
 		rows.push({ f, input, row, label });
@@ -505,7 +512,8 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 			body.append(row);
 		} else if (f.type === "note") {
 			// a line of text from the inputs as they are typed; f.notice (a .notice kind: "bad") draws it as a callout
-			const row = h("p", { class: f.notice ? `form-note notice ${f.notice}` : "form-note small muted", hidden: true });
+			// role=status: a screen reader says the note when it appears or changes, as the user types
+			const row = h("p", { class: f.notice ? `form-note notice ${f.notice}` : "form-note small muted", role: "status", hidden: true });
 			rows.push({ f, input: null, row });
 			body.append(row);
 		} else if (f.type === "pair") {
@@ -610,66 +618,80 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 		onSave(work);
 		dlg.close();
 	};
-	dlg.append(h("h2", {}, title), body, errs, h("div", { class: "confirm-actions" },
+	const heading = h("h2", {}, title);
+	dlg.append(heading, body, errs, h("div", { class: "confirm-actions" },
 		button(t("editor.cancel"), () => dlg.close()), button(t("editor.save_record"), save, { primary: true })));
 	dlg.addEventListener("close", () => dlg.remove());
-	document.body.append(dlg);
-	dlg.showModal();
+	// the first field shown: a plain input, or the first control of a part the caller draws
+	const first = firstControl(rows.filter((r) => r.f.type !== "group" && !r.row.hidden)
+		.map((r) => r.input ?? r.row.querySelector?.("input, select, textarea")));
+	openModal(dlg, heading, first);
 }
 
 // --- Members of a zone or an RX group list ---
 
-export function membersDialog(title, members, pool, max, t, label, onSave) {
+// opts.name: the list's name, which the refusal past max names
+export function membersDialog(title, members, pool, max, t, label, onSave, opts = {}) {
 	let list = members.slice();
 	const filter = h("input", { type: "search", placeholder: t("editor.filter"), "aria-label": t("editor.filter") });
 	const avail = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.available") });
-	const chosen = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.chosen") });
+	// the members in order: a list whose rows drag by their handle and move with Alt+Up and Alt+Down
+	const chosen = orderList({
+		list: () => list, label: t("editor.members.chosen"), t,
+		text: (x) => (typeof x === "number" ? t("editor.missing", { n: x }) : label(x)),
+		onMove: (next) => (list = next),
+		onOpen: (items) => {
+			list = list.filter((x) => !items.includes(x));
+			fill();
+		},
+	});
 	const count = h("p", { class: "small muted" });
+	const refused = h("p", { class: "notice bad", role: "status", hidden: true });
 	const fill = () => {
 		const f = filter.value.toLowerCase();
 		const inList = new Set(list);
 		avail.replaceChildren(...pool.filter((x) => !inList.has(x) && label(x).toLowerCase().includes(f))
 			.map((x) => Object.assign(h("option", {}, label(x)), { _v: x })));
-		chosen.replaceChildren(...list.map((x) => Object.assign(h("option", {}, typeof x === "number" ? t("editor.missing", { n: x }) : label(x)), { _v: x })));
+		chosen.render();
 		count.textContent = t("editor.members.count", { n: list.length, max });
 	};
 	const picked = (sel) => [...sel.selectedOptions].map((o) => o._v);
+	// past max nothing is dropped silently: the rest stay in Available and the refusal says how many
 	const add = () => {
-		list = [...list, ...picked(avail)].slice(0, max);
+		const p = picked(avail);
+		const room = Math.max(0, max - list.length);
+		list = [...list, ...p.slice(0, room)];
+		refused.hidden = p.length <= room;
+		refused.textContent = p.length > room ? t("editor.members.full", { name: opts.name ?? title, max, n: p.length - room }) : "";
 		fill();
+		// on a narrow screen the lists stack and the refusal is far below the Add button
+		if (!refused.hidden) refused.scrollIntoView?.({ block: "nearest" });
 	};
 	const del = () => {
-		const p = new Set(picked(chosen));
+		refused.hidden = true;
+		const p = new Set(chosen.selected());
 		list = list.filter((x) => !p.has(x));
 		fill();
 	};
-	const move = (d) => {
-		const p = new Set(picked(chosen));
-		const idx = list.map((x, i) => (p.has(x) ? i : -1)).filter((i) => i >= 0);
-		if (!idx.length || (d < 0 && idx[0] === 0) || (d > 0 && idx[idx.length - 1] === list.length - 1)) return;
-		for (const i of d < 0 ? idx : idx.reverse()) [list[i], list[i + d]] = [list[i + d], list[i]];
-		fill();
-		for (const o of chosen.options) o.selected = p.has(o._v);
-	};
 	filter.addEventListener("input", fill);
 	avail.addEventListener("dblclick", add);
-	chosen.addEventListener("dblclick", del);
 	fill();
 	const dlg = h("dialog", { class: "confirm editor-dialog" });
-	dlg.append(h("h2", {}, title),
+	const heading = h("h2", {}, title);
+	dlg.append(heading,
 		h("div", { class: "members" },
 			h("div", {}, h("h3", {}, t("editor.members.available")), filter, avail),
 			h("div", { class: "members-actions" }, button(t("editor.members.add"), add), button(t("editor.members.remove"), del),
-				button(t("editor.move_up"), () => move(-1)), button(t("editor.move_down"), () => move(1))),
-			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen, count)),
+				button(t("editor.move_up"), () => chosen.step(-1)), button(t("editor.move_down"), () => chosen.step(1))),
+			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen.el, count, h("p", { class: "small muted" }, t("editor.members.order_hint")))),
+		refused,
 		h("div", { class: "confirm-actions" }, button(t("editor.cancel"), () => dlg.close()),
 			button(t("editor.save_record"), () => {
 				onSave(list);
 				dlg.close();
 			}, { primary: true })));
 	dlg.addEventListener("close", () => dlg.remove());
-	document.body.append(dlg);
-	dlg.showModal();
+	openModal(dlg, heading, filter);
 }
 
 export { refNumber, refLabel };

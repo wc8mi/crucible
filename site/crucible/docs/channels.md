@@ -83,8 +83,93 @@ server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 The page writes only the changed data and examines it after the write. The radio does not start again. Errors in
 **Problems** stop the write. Warnings do not stop the write.
 
+**Duplicate** copies the selected rows. Each copy goes directly after its original. The rows after it go one place
+down the list, with a number one higher. The copy gets the name of the original with the next free number:
+`Repeater` gives `Repeater 2`, then `Repeater 3`. If the name is too long, the page shortens it to 16 characters and
+keeps the number.
+
+A copy of a channel goes into each zone of the original, directly after the original. A zone with 80 channels is
+full: the page does not put the copy in it and shows the names of these zones. After **Duplicate**, the copies are
+selected. **Undo** removes all the copies.
+
 **Made for** examines each channel against each Crucible radio. Select one radio, or **All radios**. **Problems**
 then shows the radios that cannot use a channel. **Mode** shows only the modes that one of the selected radios has.
+
+### Find channels
+
+Use the filters above the table to show only some rows:
+
+| Filter | Shows |
+|---|---|
+| **Mode** (Channels only) | The channels of one mode. |
+| **Zone** (Channels only) | The channels of one zone. **In no zone** shows the channels that are not in a zone. |
+| Column list and text | The rows that contain the text. **All columns** looks in all of the columns. Select a column to look only in that column. |
+
+The filters work together. When a filter is on, the page shows the number of rows, for example "124 of 860 shown".
+Click **Clear filters** to show all rows again. The filters stay when you change tabs. They go away when the page
+starts again.
+
+The check boxes, **Bulk Edit**, **Delete** and the other buttons change only the rows that you can see. A filter
+removes the check from the rows that it hides. **Move Up** and **Move Down** do not
+work while a filter is on.
+
+### The zones of a channel
+
+Open a channel. **Zones** shows a box for each zone, with the number of channels in the zone.
+
+- Select a box to add the channel to the end of that zone.
+- Clear a box to remove the channel from that zone.
+- The page changes the zones when you click **Save**. One **Undo** removes all of the change.
+
+A zone holds 80 channels. If a zone is full, the page does not add the channel and shows the name of the zone. On the
+**Zones** tab, **Add** does not add more channels than the zone holds. The page shows how many channels it did not
+add. These channels stay in **Available**.
+
+If there are zones, **Problems** shows a warning for each channel that is in no zone.
+
+### Change the order of rows
+
+You can move rows in each table of the **Codeplug** page, and the channels of a zone or the contacts of an RX list.
+
+| To do this | Do this |
+|---|---|
+| Move one row | Drag the row by its handle (the six dots at its left side). A line shows where the row goes. |
+| Move many rows | Select the rows, then drag one of them by its handle. The rows move together and keep their order. |
+| Move with the keyboard | Select the rows. Push Alt+Up or Alt+Down. **Move Up** and **Move Down** do the same. |
+| Move to a number | Select the rows and click **Move To**. Type the number of the first row. |
+| Stop a drag | Push Esc before you release the row. |
+
+On a touch screen, put your finger on the handle and move it. Touch the row in a different area to scroll.
+
+The rows keep the numbers of the table. Zones, RX lists and channels that refer to a moved row keep the same row.
+Click **Undo** once to put the rows back.
+
+You cannot drag rows when a sort or a filter is on: the rows do not show in their true order. Click **Clear
+sort and filter** to drag again.
+
+## Change many rows
+
+1. Select the rows. Click the box at the start of a row. To select a range, click the first row, then hold
+   **Shift** and click the last row. To add or remove one row, hold **Ctrl** (**Cmd** on a Mac) and click it. The box
+   at the top selects all of the rows that the filter shows.
+2. Click **Bulk Edit**.
+3. Select the box of each field that you want to change, and set its value. A field without a selected box does not
+   change.
+4. Click **Apply**.
+
+From the keyboard, hold **Shift** and push the up arrow or the down arrow to select rows.
+
+For channels, **Bulk Edit** shows all of the fields of the channel form. Some fields apply only to one mode, or only
+to channels that transmit. Below each selected field, the dialog shows how many channels the field skips. If you also
+change **Mode**, the dialog uses the new mode.
+
+If the selected rows have different values in a field, the field shows **Mixed**. The fields that apply to none of the
+selected rows are in a closed list. Click the list to open it.
+
+**Add to zone** and **Remove from zone** put the selected channels in a zone or remove them from a zone. A zone holds
+80 channels. When a zone is full, the dialog shows how many channels the page does not add.
+
+**Undo** removes all of the change. **Problems** examines the channels again.
 
 ## CSV files
 
@@ -112,7 +197,66 @@ The radio holds 1024 channels and 68 zones. The list also shows the rows that do
 To save the FM channels for CHIRP, click **Save** and then **CHIRP channel list (.csv)**. The file does not contain
 DMR, P25, NXDN, YSF or M17 channels.
 
-## qdmr
+## qdmr YAML files
+<!-- spec: docs/spec/qdmr-yaml.md -->
+
+The **Codeplug** page opens and saves the YAML files of qdmr.
+
+An import replaces all of the channels, zones, contacts, RX group lists and APRS configurations on the page. To keep
+a copy, save a file before you open the qdmr file. **Undo** removes all of the import.
+
+- To open a file, click **Open File** and select a `.yaml` or `.yml` file.
+- To save a file, click **Save** and then **qdmr YAML (.yaml)**.
+
+The page writes the file in the format of qdmr 0.15.1. The page also opens files of other qdmr versions. If the
+file is not a qdmr file, the page shows an error and does not change the data.
+
+The import also sets the DMR ID, the radio name, the boot text and the DMR hang times from the file. The VFOs keep
+their frequencies, but lose their contacts, RX group lists and APRS configurations.
+
+The page saves P25, NXDN, YSF and M17 channels as FM channels. Their mode and their systems go in a
+`radioFoundry` block. Open the file on the page again, and these channels return. If you save the file in qdmr,
+these channels become FM channels, because qdmr does not keep the block.
+
+If the page changes a part of the file or does not use it, a list shows it.
+
+### Open a file
+
+The radio holds 1024 channels, 1024 contacts, 76 RX group lists, 63 DTMF contacts, 68 zones and 8 APRS
+configurations.
+
+| In the file | Result |
+|---|---|
+| A channel that is not FM or DMR, or has no valid frequency | The page does not use the channel. |
+| A sub-tone that is not CTCSS or DCS | The page uses the channel without the tone. |
+| A channel with the TX timeout off | The channel uses the TX timeout of the radio. Set it in **Settings > Talk & listen > TX timeout**. |
+| A name that is too long | The page shortens the name. A channel, zone or contact name has up to 16 characters. The radio name and an APRS name have up to 8 characters. An APRS comment has up to 23 characters. |
+| A radio ID that is not a DMR ID | The page does not use the ID. |
+| A contact that is not a DMR or DTMF contact | The page does not use the contact. |
+| A zone with channels in list A and list B | The page makes two zones: "*name* A" and "*name* B". |
+| A zone with more than 80 channels | The page keeps the first 80 channels. |
+| An RX group list with more than 32 contacts | The page keeps the first 32 contacts. |
+| More rows than the radio holds | The list shows the number of rows that do not fit. |
+| An APRS path with more than two entries | The page keeps the first two entries. |
+| A qdmr APRS icon that the radio does not have | The page uses the car symbol. |
+| APRS beacon periods | The page does not use them. Set the period on the radio. |
+| DMR position reports, scan lists, roaming channels and zones, encryption keys | The page does not use them. The radio scans zones. |
+
+### Save a file
+
+| On the page | Result in the file |
+|---|---|
+| A channel location | A 6-character grid locator. The accuracy is about 5 km. |
+| The 1750 Hz tone burst | The file does not contain it. |
+| A power level that qdmr does not name | The default power of the radio. |
+| The keys of a system | The file does not contain keys. If you open the file on a page that has the same system, the system keeps its keys. If not, add the keys again. |
+| The fixed positions of APRS configurations | Only the first fixed position. When you open the file, all of the APRS configurations use that position. |
+| The APRS call sign | The first 6 letters and digits of the radio name. If the radio name has no letters or digits, the file uses N0CALL. |
+| An APRS frequency with no FM channel on that frequency | No APRS channel for that configuration. |
+| An APRS symbol with no qdmr icon | No icon for that configuration. |
+| The silent beacon and position ambiguity of APRS | The file does not contain them. |
+
+## Write the radio with qdmr
 <!-- requires: CPS_OPENFW -->
 
 qdmr can read and write the channels of a Crucible radio. After a write from qdmr, the radio starts again.

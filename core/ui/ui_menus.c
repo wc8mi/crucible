@@ -7560,6 +7560,12 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 static const int16_t v_updown[] = { 0, 1, 2 };
 static const tr_id_t n_updown[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(WORD_ZONE, "Zone"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target") };
+#if CONFIG_SCAN
+// Settings > Keys > Hold Up/Down (Crucible): what a hold of Up / Down does on Home, UI_HOLD_UPDOWN_*
+static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAST, UI_HOLD_UPDOWN_NOTHING };
+static const tr_id_t n_hold_updown[] = { TRN(WORD_SCAN, "Scan"), TRN(SET_VALUE_HOLD_FAST_STEP, "Fast step"),
+	TRN(KEYFN_VALUE_NOTHING, "Nothing") };
+#endif
 #if CONFIG_VFO
 // 1 step = 10 Hz
 static const int16_t v_step[] = { 0, 250, 500, 625,
@@ -7670,6 +7676,8 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
 	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message tone"), NULL, UI_SET_MESSAGE_TONE),
+	// Only on a board with the hook (set_hidden)
+	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
@@ -7964,6 +7972,10 @@ static const set_item_t s_keys[] = {
 	NUMBER(TRN(SET_LABEL_LONG_PRESS_TIME, "Long press time"), NULL, UI_SET_LONG_PRESS_MS, 400, 1200, 100, " ms"),
 	NUMBER(TRN(SET_LABEL_KEY_REPEAT, "Key repeat"), NULL, UI_SET_REPEAT_MS, 60, 300, 20, " ms"),
 	LIST(TRN(SET_LABEL_UP_DOWN_ON_HOME, "Up/Down on Home"), NULL, UI_SET_UPDOWN_HOME, v_updown, n_updown),
+#if CONFIG_SCAN
+	LIST(TRN(SET_LABEL_HOLD_UP_DOWN, "Hold Up/Down"), "long press arrows scan repeat", UI_SET_HOLD_UPDOWN,
+	     v_hold_updown, n_hold_updown),
+#endif
 #if CONFIG_KEY_ASSIGN
 #define KEY_ROWS(r) \
 	LIST(TR_NONE, "button programmable", UI_SET_KEY_FIRST + 2 * (r), v_keyfn_press, n_keyfn_press), \
@@ -8169,6 +8181,8 @@ static bool set_hidden(const set_item_t *s)
 		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
 		return !(feats() & UI_FEAT_BCAST);
+	if (s->type != ST_ACTION && s->id == UI_SET_CLICK_SUPPRESS)
+		return board.audio == NULL || board.audio->click_suppress == NULL;	// a board whose amplifier doesn't click
 #if CONFIG_RX_EXT
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands

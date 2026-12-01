@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // PCM audio between the MCU and the radio's codec (mic in, speaker out): 8 kHz, 16-bit signed, 20 ms blocks.
 // Used for DMR voice (vocoder in / out), beeps and voice prompts. FM audio does not pass through here on radios
 // whose modem chip routes it (the HR_C6000).
@@ -77,6 +78,14 @@ typedef struct {
 	const hal_spk_aux_t *spk_aux;
 	// Optional: the stream's timing (debug link view audio.*). NULL: not counted
 	void (*stream_stats)(audio_stream_stats_t *out);
+	// Optional: click suppression (Settings > Sound > Click suppress; radio-features.md 4.5), for an amplifier that
+	// clicks when it is switched fully off and on again. On: a mute holds the amplifier part way off; off: a mute
+	// switches it fully off, as without the hook. The UI calls it at start-up and on each change. NULL: the board has
+	// none and the setting isn't shown
+	void (*click_suppress)(bool on);
+	// Optional: the amplifier mute's drive now, percent (0 = playing, 100 = fully off; debug link audio.mute_duty).
+	// NULL: not reported
+	uint8_t (*mute_duty)(void);
 } hal_audio_t;
 
 #endif

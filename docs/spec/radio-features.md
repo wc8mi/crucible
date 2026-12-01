@@ -92,10 +92,11 @@ up to 1.5 s while its squelch waits for a field (a late entry's talk group or gr
 move on from one that doesn't ([p25.md](p25.md) 7.1). Digital monitor on when a zone or VFO scan starts (the hear-all latch, [dmr-voice.md](dmr-voice.md) 1) stays on
 at every stop (`hear_all_latch` in the view), so a call to any talkgroup is played and holds the scan; the channel the
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
-the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell. Settings > Talk & listen >
-Monitor by default asks for it once as a zone scan starts (the UI, `ui_svc_hear_all`), from any channel, and again when
-the setting is turned on during one. Asked for at an FM stop, it is carried for the scan, but the view shows it only at
-the digital stops (`radio_dmon_mode`).
+the scan. Dual watch doesn't carry it: each side keeps its own latch (2.1). Empty channels still move on after the
+dwell. Settings > Talk & listen > Monitor by default asks for it once as a zone scan starts (the UI, `ui_svc_hear_all`),
+from any channel, and again when the setting is turned on during one. Asked for at an FM stop, it is carried for the
+scan, but the view shows it only at the digital stops (`radio_dmon_mode`). In dual watch it asks once per watch for
+each side instead (2.1).
 
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
@@ -126,7 +127,7 @@ watch). A radio with a second receiver (2.2) hears both at once. `radio_req_dual
 channel (zone index and position, any zone) or a VFO with its own settings. `ref[sel]` is the selected channel.
 `NULL` stops the watch on the selected channel. The view shows `scan=dual`, and the tuned channel as usual: its
 `zone_index`, `zone_pos` and zone name, or `vfo=1` and `vfo_index`, so the screens can tell which of the two the
-receiver is on.
+receiver is on. `dual_at` says which in the same view (0 A, 1 B).
 
 There are two VFOs, so each channel can have its own: a VFO ref's `pos` says which (0 or 1). The radio core keeps
 the one in use in `vfo_ch` and the other in `vfo_other`; a hop to a VFO pane swaps them first. Both are saved, with
@@ -147,6 +148,8 @@ A valid swap stops a standalone frequency scan first. Each memory retains its ow
 | PTT | Tunes the selected channel first if the receiver is on the other, and transmits there. The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
 | Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release). The watch pauses there while the key is held |
 | Power, squelch, Clear changes, a talk target or hear all (`RREQ_POWER`, `_SQUELCH`, `_CLEAR_TEMP`, `_DMR_TARGET`, `_DMR_CONTACT`, `_DMR_CALL_BACK`, `_DMR_TARGET_CLEAR`, `_DMR_HEAR_ALL`) | Tunes the selected channel first if the receiver is on the other, then applies the change there. The watch goes on |
+| Hear all on one side (`RREQ_DUAL_HEAR_ALL`, `radio_req_dual_hear_all(side)`) | Latches hear all on that side only while the receiver is on it (`dual_at`), with no retune; otherwise ignored, so a hop between the UI's look and the request latches nothing. The side keeps the latch across hops (next row) |
+| Monitor by default (the UI) | Each side once per watch: at the receiver's first look at a side with digital monitor, the UI asks for that side (`ui_svc_hear_all_side`), and the side counts as done once the view shows it latched. A side latched before the watch, or the channel the watch started on (its latch as it was, BACK included), counts as done. BACK on Home turns off the selected side (row above); it stays off for the rest of the watch. A side changed during the watch is a new channel: it gets the default at its first look. A watch stopped on a side keeps that side's latch, or its BACK, on the channel after. Not on a VFO side |
 | Each hop | The channel the receiver leaves keeps its changes for now (power, squelch, bandwidth, mode, color code, timeslot, tones, the manual talk target, hear all; `dual_keep[]`), and the channel it tunes gets its own back. A pair with a new channel drops that channel's; a stop drops both |
 | A channel, zone, VFO, tone, bandwidth, mode, timeslot or color code change | Ends the watch on the selected channel, then applies the change there. The UI then asks for the watch again with the new channel (dual-watch.md 5) |
 | Hotspot mode | Ends it where the receiver is |
@@ -183,6 +186,7 @@ so (the debug link's `dual.both`).
 | Audio | The selected channel's always wins. The second receiver has the speaker only while the main one plays nothing (FM squelch closed, no DMR call) and the radio isn't transmitting |
 | PTT | On the selected channel, where the main receiver already is. The second receiver keeps listening; its audio is muted while the radio transmits |
 | It doesn't answer, or isn't on its settings 1.5 s after them | The core falls back to alternating the main receiver (2.1) and tries the second receiver again every 10 s |
+| Hear all | Not on the second receiver: `rx2_tune_t` and the link carry the talk group and the RX group list only, so the channel not selected plays only its own groups, latched or not. Its latch (`dual_keep[]`, Monitor by default) applies when the main receiver alternates onto it (the fallback above) |
 | The watch ends | The second receiver stops and its audio goes off |
 
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
@@ -714,6 +718,23 @@ out of the sound. `tests/host/spkAuxTest.c` checks the sequence. There is no bui
 only through the table the board names (`hal_spk_aux_t.core = SPK_AUX_CORE`), so a board without the output links no
 step code.
 
+### 4.5 Click suppression
+
+Some amplifiers click when their mute switches fully off and back on. A board that can hold its amplifier part way
+off instead gives `hal_audio_t.click_suppress(bool)`; it may report its mute's drive as `hal_audio_t.mute_duty()`
+(percent: 0 plays, 100 fully off; debug link `audio.mute_duty`).
+
+| Item | What |
+|---|---|
+| Setting | Settings > Sound > Click suppress, On by default. Shown only on a board with the hook |
+| Stored | `trim_flags` bit 3 (`SETTINGS_NO_CLICK_SUPPRESS`), set = off, so an older record reads On ([settings-store.md](settings-store.md)) |
+| Applied | `ui_svc_apply` calls the hook at start-up and on each change; the board changes the mute in force at once |
+| On | A mute holds the amplifier part way off; playing is unchanged |
+| Off | A mute switches the amplifier fully off |
+
+Standby and power-off always switch the amplifier fully off, whatever the setting. Transmit has no case of its own. Which
+boards have it: [feature-matrix.md](../feature-matrix.md).
+
 ## 5. Power
 
 ### 5.1 Battery
@@ -751,6 +772,14 @@ switch.
 `radio_backlight_pct(brightness, idle_ms)`: the UI's brightness, dimmed to a fifth (at least 5 %) after
 `backlight_dim_s` without input, off after `backlight_off_s`, capped at 30 % while the battery is low or critical.
 The UI owns the backlight and calls it; the radio core doesn't drive the backlight itself.
+
+A board whose display gives `hal_display_t.backlight_ramp_ms` has each change spread over that time instead of one
+step (`core/ui/backlight_ramp.h`): on some radios the backlight current going in or out in one edge is heard as a click
+in the speaker. The ramp is linear in percent and steps every 10 ms; a change in the middle of a ramp starts from the
+level reached, so it never jumps. The levels on the way go to `set_backlight_step` when the board gives it, else to
+`set_backlight`; the last level always goes to `set_backlight`. 0 ms (the default) is one step, as before. The first
+level after start-up and the levels the backlight tests hold are set at once. A board's hardware page says whether it
+ramps and why.
 
 Either time 0 means never: `backlight_dim_s` 0 never dims, `backlight_off_s` 0 never turns the backlight off, so a
 dim time with off 0 dims and stays on. The UI's setting (`UI_SET_BACKLIGHT_S`, Settings > Display > Backlight

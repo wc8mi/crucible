@@ -60,10 +60,10 @@ bool md9600_flash_rev_store(md9600_rev_t rev);
 // Factory calibration and the hardware option block: cal_md9600.h (docs/spec/hardware-md9600.md 11)
 #include "cal_md9600.h"
 // What the RF code takes from it (rfcal_md9600.c): PA drive per power level and the squelch thresholds, each used
-// only when its rows look plausible (md9600_cal_rf_rows). The power levels: UHF 100 mW, 1 W, 5 W, 25 W, 45 W; VHF
-// 250 mW, 1 W, 5 W, 25 W, 50 W (hardware-md9600.md 5.6)
-#define MD9600_POWER_LEVELS	5u
-#define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows (labeled 5, 10, 25, 40 W; they aren't)
+// only when its rows look plausible (md9600_cal_rf_rows). The power levels: UHF 100 mW, 1 W, 5 W, 10 W, 25 W, 45 W;
+// VHF 250 mW, 1 W, 5 W, 10 W, 25 W, 50 W (hardware-md9600.md 5.6)
+#define MD9600_POWER_LEVELS	6u
+#define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows, labeled 5, 10, 25, 40 W (5.6)
 #define MD9600_APC_MAX		3500u		// the most drive a power level gets: the top level stops here (5.6)
 #define MD9600_APC_DAC_MAX	4095u		// the APC DAC's full scale (12 bit): the debug link override's only bound
 enum { MD9600_CALOK_RX = 1u << 0, MD9600_CALOK_PA = 1u << 1, MD9600_CALOK_SQL = 1u << 2 };
@@ -166,6 +166,8 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide);
 void md9600_c6000_fm_tx_end(void);
 // The chip's tone generator in FM TX: the 1750 Hz burst, the roger beep, DTMF and APRS
 #define MD9600_TX_SIG	(CONFIG_MD9600_TX && (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_APRS_AFSK))
+// CTCSS and DCS from the chip in FM TX, PWM on PC7 the fallback (subtone_chip_md9600.h)
+#define MD9600_TX_SUBTONE	(CONFIG_MD9600_TX && CONFIG_SUBTONE)
 // During FM TX: the chip's tone generator sends low_hz + high_hz in place of the microphone (0, 0: the microphone
 // again); tx_key keys that tone on and off (CONFIG_FM_TX_TONES, CONFIG_DTMF)
 bool md9600_c6000_tx_pair(uint16_t low_hz, uint16_t high_hz);

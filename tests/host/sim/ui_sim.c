@@ -9,6 +9,7 @@
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
 //   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   long:<key>          a long press (counted)
+//   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
@@ -39,6 +40,7 @@
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
 //   chkind:<n>,p25|nxdn|ysf|m17[,<name>]  a stored digital channel, with an optional name (_ = space)
+//   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
 //                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
@@ -66,6 +68,7 @@
 //                       aes_key, not_dmr or data_encrypted
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
+//   clicksup            the board offers click suppression (hal_audio_t.click_suppress), until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
@@ -517,6 +520,11 @@ static bool s_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	snprintf(buf, len, "%s", v[i]);
 	return true;
 }
+
+// A board with click suppression (token clicksup): the Settings > Sound row shows
+static bool sim_click_suppress = true;
+static void s_click_suppress(bool on) { sim_click_suppress = on; }
+static const hal_audio_t sim_click_audio = { .click_suppress = s_click_suppress };
 
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
@@ -2523,6 +2531,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		sim_at = (uint8_t)!sel;
 	else
 		sim_tune(sel);
+	view.dual_at = sim_at;
 	view.scan = 3;	// SCAN_DUAL
 	changed();
 	return true;
@@ -2542,6 +2551,7 @@ static void sim_tune(int pane)
 		sim_keep_ok[sim_at] = true;
 	}
 	sim_at = (uint8_t)pane;
+	view.dual_at = sim_at;
 	if (r->vfo) {
 		sim_vfo_use((uint8_t)r->pos);
 		sim_vfo(true);
@@ -2563,6 +2573,16 @@ static void sim_tune(int pane)
 		default_target();
 		changed();
 	}
+}
+// As the radio core's RREQ_DUAL_HEAR_ALL: on that side only while the receiver is still on it, no retune
+bool ui_svc_hear_all_side(uint8_t side)
+{
+	if (view.scan == 3 && sim_at == side) {
+		view.dmr.hear_all_latch = radio_dmon_mode(&view.ch);
+		view.dmr.hear_all = view.dmr.hear_all_latch || view.monitor;
+		changed();
+	}
+	return true;
 }
 // receivers:2 makes the radio one with a receiver per dual watch channel; rxa: / rxb: then start a call on A's or
 // B's own receiver (the first call is the one heard), rxaend / rxbend end it
@@ -3256,6 +3276,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;
+	board.audio = NULL;
+	sim_click_suppress = true;
 	ref_trim = false;
 	knob_radio = false;
 	vol_held = false;
@@ -3288,6 +3310,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_MIC_AGC, 0);
 	ui_svc_setting_set(UI_SET_MIC_GAIN, 5);
 	ui_svc_setting_set(UI_SET_UPDOWN_HOME, 0);
+	ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN);
 	ui_svc_setting_set(UI_SET_VFO_STEP, 0);
 	sim_step = 0;
 	for (uint8_t k = UI_SET_KEY_FIRST; k <= UI_SET_KEY_LAST; k++)
@@ -3686,6 +3709,22 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "long") == 0)
 		return press(arg, true, err, len);
+	if (strcmp(t, "rep") == 0) {
+		for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+			if (arg == NULL || strcmp(arg, keys[i].name) != 0)
+				continue;
+			if (!on_map(keys[i].action, true)) {
+				snprintf(err, len, "no key for long %s on this key map", arg);
+				return false;
+			}
+			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0 };
+			advance(100);
+			ui_app_key(&ev);
+			return true;
+		}
+		snprintf(err, len, "unknown key %s", arg != NULL ? arg : "");
+		return false;
+	}
 	if (strcmp(t, "ptt") == 0) {
 		uint32_t ms = arg != NULL ? (uint32_t)atoi(arg) : 1000u;
 		if (!on_map(ACT_PTT, false)) {
@@ -4012,6 +4051,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_sel = 0;
 		sim_at = 0;
 		view.dual_sel = 0;
+		view.dual_at = 0;
 		view.scan = 3;
 		changed();
 		advance(100);
@@ -4108,6 +4148,23 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if UI_AIR_CONV
+	if (strcmp(t, "chmode") == 0) {		// chkind's channel, loaded in its own mode (dual watch hops onto it)
+		unsigned n = 0;
+		char k[8] = "";
+		channel_t c;
+		if (arg == NULL || sscanf(arg, "%u,%7s", &n, k) != 2 || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
+		c.mode = strcmp(k, "nxdn") == 0 ? RADIO_MODE_NXDN : RADIO_MODE_P25;
+		if (sim_write((uint16_t)n, &c) < 0) {
+			snprintf(err, len, "no room for %s", t);
+			return false;
+		}
+		sim_rec.codeplug_writes--;	// the codeplug as found
+		return true;
+	}
 	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25, NXDN, YSF or M17 channel: its tag, over a stand-in record
 		unsigned n = 0;
 		char k[8] = "";
@@ -4500,6 +4557,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "rxonly") == 0) {	// no band may transmit
 		board.bands = rx_only_bands;
 		board.band_count = sizeof rx_only_bands / sizeof rx_only_bands[0];
+		return true;
+	}
+	if (strcmp(t, "clicksup") == 0) {
+		board.audio = &sim_click_audio;
 		return true;
 	}
 	if (strcmp(t, "variant") == 0) {

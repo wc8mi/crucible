@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C6000 DMR / FM baseband chip driver (docs/spec/radios.md): its power-on set-up and FM modes
 // (docs/spec/modem-hrc6000.md, docs/spec/hardware-dm1701.md 4 and 12). The register access and the DMR slot engine
 // are shared with the HR_C5000 (drivers/modem/hrc_common); the HR_C5000 has its own driver (drivers/modem/hrc5000).
@@ -59,6 +60,15 @@ bool hrc6000_set_mode_fm_rx(hrc_t *dev);
 bool hrc6000_set_mode_fm_tx(hrc_t *dev, const hrc6000_fm_tx_t *cfg);
 // FM receive audio feed-through to the line out (4:0x36): on, or muted
 bool hrc6000_fm_audio(hrc_t *dev, bool on);
+// CTCSS: the chip's TX tone index for value (Hz x 10), 1-51 (hrc6000-registers.md 7.4); 0 when its table lacks the tone
+uint8_t hrc6000_ctcss_index(uint16_t value);
+// During FM TX (after hrc6000_set_mode_fm_tx): CTCSS or DCS from the chip's own sub-audio generator, at deviation
+// dev_coef (4:0xA0). CTCSS: value Hz x 10, false when the chip's table lacks it. DCS: value the code's octal digits as a
+// 9-bit number (023 -> 19), invert for an inverted code: 4:0xA2 bit 3 as traced (set = normal; the manual says the
+// opposite, so a board may flip it). No CTCSS reverse burst and no turn-off code: a board sends the DCS tail as a single
+// tone (hrc6000_tx_pair), which takes 0xA0, 0xA1 and 0xA8-0xAF and gives them back after. HRC6000_TONE_NONE turns the
+// generator off
+bool hrc6000_tx_subtone(hrc_t *dev, hrc6000_tone_t kind, uint16_t value, bool invert, uint8_t dev_coef);
 // Reference oscillator offset (hardware-dm1701.md 12.4). fm_tx: the FM TX form (0x48 = 0)
 bool hrc6000_set_ref_offset(hrc_t *dev, int8_t offset, bool fm_tx);
 // 4:0xA1 = 0x00 (modem-hrc6000.md 8). The power-on init leaves 0x80, whose bit 7 the manual marks reserved, must be 0.

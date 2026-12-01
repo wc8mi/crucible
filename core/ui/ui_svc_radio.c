@@ -250,6 +250,12 @@ bool ui_svc_hear_all(bool on)
 	return true;
 }
 
+bool ui_svc_hear_all_side(uint8_t side)
+{
+	radio_req_dual_hear_all(side);
+	return true;
+}
+
 #if CONFIG_DMR_PRIVACY
 // On: the key slot in use (settings_t.privacy_active), else the first slot holding a valid key. False when no slot
 // does (the UI says to add one). Off keeps the key in its slot (settings-store.md 3.1)
@@ -691,6 +697,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_REF_TRIM:		// the board's reference, receive and transmit (radio/ref_trim.h)
 		if (radio_set_ref_trim(value))
 			radio_req_retune();	// a board that applies it when it tunes
+		return;
+	case UI_SET_CLICK_SUPPRESS:	// the board's amplifier mute (hal_audio_t.click_suppress)
+		if (board.audio != NULL && board.audio->click_suppress != NULL)
+			board.audio->click_suppress(value != 0);
 		return;
 	case UI_SET_REF_TRIM_VHF:	// the same below 300 MHz
 		if (radio_set_ref_trim_vhf(value))

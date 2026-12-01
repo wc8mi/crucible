@@ -18,9 +18,18 @@ import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
+import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
+import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
+import { modeChoices, modeWhere, zoneWhere } from "./filters.js";
+import { aprsForm } from "./aprsform.js";
 import { History } from "./undo.js";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
+import { zonePick } from "./zonesfield.js";
+import { joinZone, leaveZone } from "../codeplug/zones.js";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey, powerOptions } from "./views.js";
+import { openModal } from "./modal.js";
+import { formBulkGroups, columnBulkGroups, runBulk, zoneApply } from "./bulk.js";
+import { bulkDialog } from "./bulkdialog.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js";
@@ -49,7 +58,7 @@ const S = {
 	areaSource: null,	// only a read/write on this connection establishes a settings merge baseline
 	iddbChanged: false,
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
-	filter: {},
+	filter: {},		// per table: {text, column, mode, zone}; kept while the page is open, so a tab switch keeps it
 };
 
 const root = document.getElementById("editor");
@@ -278,7 +287,7 @@ function renderView(p) {
 	// a table: keep the grid (focus, sort, selection) when only its rows changed
 	if (S.grid && S.grid.table === tab) {
 		S.grid.g.setRows(S.model[tab]);
-		S.grid.update();
+		S.grid.refresh();
 		return;
 	}
 	const g = new Grid({
@@ -292,20 +301,89 @@ function renderView(p) {
 			return err;
 		},
 		onSelect: () => S.grid?.update(),
-		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" ? (r) => openRecord(tab, r) : null,
+		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" || tab === "aprs" ? (r) => openRecord(tab, r) : null,
+		onDrop: (items, target, after) => dropRows(tab, g, items, target, after),
+		onStep: (d) => {
+			const items = g.targets(), col = g.focus.col;
+			move(tab, g, d);
+			const i = g.view.indexOf(items[0]);
+			if (i >= 0) g.moveTo(i, col);
+		},
+		onView: () => S.grid?.update(),
 	});
-	g.filter = S.filter[tab] || "";
-	g.render();
-	const filter = h("input", { type: "search", class: "ed-filter", placeholder: t("editor.filter"), "aria-label": t("editor.filter"), value: g.filter,
-		oninput: (e) => {
-			S.filter[tab] = e.target.value;
-			g.setFilter(e.target.value);
-		} });
 	const actions = h("div", { class: "ed-actions" });
-	const update = () => actions.replaceChildren(...tableActions(tab, g));
-	S.grid = { table: tab, g, update };
-	update();
-	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filter), g.el);
+	// under the bar, so the filter bar keeps its place when it shows
+	const note = h("div", { class: "ed-reorder-slot", "aria-live": "polite" });
+	const update = () => {
+		actions.replaceChildren(...tableActions(tab, g));
+		note.replaceChildren(...reorderNote(g));
+	};
+	const { el: filters, apply, refresh, clearView } = filterBar(tab, g, update);
+	S.grid = { table: tab, g, update, refresh, clearView };
+	apply();
+	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filters), note, g.el);
+}
+
+// The table's filters: the text, the column it looks in ("All columns" by default), and on Channels the Mode and
+// Zone. A count of the rows shown and a Clear button while any is on. apply() hands the filters to the grid;
+// refresh() redraws the count and the actions (after an edit, which redraws the grid with the same filters)
+function filterBar(tab, g, update) {
+	const f = (S.filter[tab] ??= { text: "", column: "", mode: "", zone: "" });
+	const modeCol = tab === "channels" ? g.columns.find((c) => c.key === "mode") : null;
+	if (f.zone && f.zone !== "none" && !S.model.zones.includes(f.zone)) f.zone = "";	// the zone was deleted
+	const pick = (label, opts, value, onchange) => {
+		// data-on marks a list set to anything but its first choice, so a chosen filter doesn't look like the default
+		const mark = (v) => { if (v) sel.dataset.on = "1"; else delete sel.dataset.on; };
+		const sel = h("select", { class: "ed-filter-pick", "aria-label": label, title: label, onchange: () => { const v = opts[sel.selectedIndex][0]; mark(v); onchange(v); } },
+			...opts.map(([, text]) => h("option", {}, text)));
+		sel.selectedIndex = Math.max(0, opts.findIndex(([v]) => v === value));
+		mark(opts[sel.selectedIndex]?.[0]);
+		return sel;
+	};
+	const apply = () => {
+		g.filter = f.text;
+		g.column = g.columns.some((c) => c.key === f.column) ? f.column : "";
+		g.where.clear();
+		if (modeCol && f.mode) g.where.set("mode", modeWhere(modeCol, f.mode));
+		if (modeCol && f.zone) g.where.set("zone", zoneWhere(() => S.model.zones, f.zone));
+		g.render();
+		refresh();
+	};
+	const count = h("span", { class: "ed-filter-count small", "aria-live": "polite" });
+	let unchecked = 0;	// selected rows the filters hid since they were last cleared
+	const reset = () => {
+		Object.assign(f, { text: "", column: "", mode: "", zone: "" });
+		unchecked = 0;
+		build();
+	};
+	const clear = button(t("editor.filter.clear"), () => { reset(); apply(); }, { quiet: true });
+	// the sort too: for actions that need the table in its stored order
+	const clearView = () => { reset(); g.sort = null; apply(); };
+	const refresh = () => {
+		const on = g.filtering();
+		unchecked = on ? unchecked + g.takeDropped() : (g.takeDropped(), 0);
+		count.textContent = !on ? "" : t("editor.filter.count", { n: g.view.length, total: g.rows.length })
+			+ (unchecked ? ` · ${t("editor.filter.unchecked", { n: unchecked })}` : "");
+		count.hidden = clear.hidden = !on;
+		update();
+	};
+	const el = h("div", { class: "ed-filters" });
+	const build = () => {
+		const parts = [];
+		if (modeCol) {
+			const modes = [["", t("editor.filter.mode_any")], ...modeChoices(modeCol, g.rows, (c, r) => g.text(c, r))];
+			const zones = [["", t("editor.filter.zone_any")], ["none", t("editor.filter.zone_none")], ...S.model.zones.map((z) => [z, z.name])];
+			parts.push(pick(t("editor.col.mode"), modes, f.mode, (v) => { f.mode = v; apply(); }),
+				pick(t("editor.filter.zone"), zones, f.zone, (v) => { f.zone = v; apply(); }));
+		}
+		const cols = [["", t("editor.filter.column_all")], ...g.columns.map((c) => [c.key, c.label])];
+		const text = h("input", { type: "search", class: "ed-filter", placeholder: t("editor.filter"), "aria-label": t("editor.filter"), value: f.text,
+			oninput: (e) => { f.text = e.target.value; apply(); } });
+		parts.push(h("div", { class: "ed-filter-text" }, pick(t("editor.filter.column"), cols, f.column, (v) => { f.column = v; apply(); }), text), count, clear);
+		el.replaceChildren(...parts);
+	};
+	build();
+	return { el, apply, refresh, clearView };
 }
 
 function tableActions(tab, g) {
@@ -314,16 +392,24 @@ function tableActions(tab, g) {
 	const numbered = tab !== "zones";
 	const out = [
 		// first, so it sits above the row checkboxes it acts on; not on a table with nothing it can set (zones, RX lists)
-		bulkColumns(tab, S.model, t, { features: features(), power: powerProfile() }).length ? button(sel.length ? t("editor.bulk_edit_n", { n: sel.length }) : t("editor.bulk_edit"), () => bulkSet(tab, g), { disabled: sel.length < 2 }) : null,
+		bulkColumns(tab, S.model, t, { features: features(), power: powerProfile() }).length ? button(sel.length ? t("editor.bulk_edit_n", { n: sel.length }) : t("editor.bulk_edit"), () => bulkSet(tab, g), { disabled: !sel.length }) : null,
 		button(t("editor.add"), () => addRecord(tab, g), { disabled: full }),
 		button(t("editor.duplicate"), () => duplicate(tab, g), { disabled: full || !g.targets().length }),
 		button(t("editor.delete"), () => del(tab, g), { disabled: !g.targets().length, danger: true }),
-		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length, quiet: true }),
-		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length, quiet: true }),
+		// not while a filter is on: the row would swap with a neighbor the filter hides
+		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length || g.filtering(), quiet: true }),
+		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length || g.filtering(), quiet: true }),
+		button(t("editor.move_to"), () => moveTo(tab, g), { disabled: !g.targets().length || g.reordered(), quiet: true }),
 	].filter(Boolean);
 	if (numbered) out.push(button(t("editor.renumber"), () => renumber(tab), { quiet: true }));
 	out.push(...extensions.tableActions(tab, api()));
 	return out;
+}
+
+// The rows shown in another order than the table's: drag and Move to are off, and one click shows the table's order
+function reorderNote(g) {
+	if (!g.reordered()) return [];
+	return [h("p", { class: "ed-reorder-off" }, t("editor.drag.off_note"), button(t("editor.drag.clear"), () => S.grid.clearView(), { quiet: true }))];
 }
 
 // --- Table actions ---
@@ -355,17 +441,33 @@ function addRecord(tab, g) {
 	if (tab === "zones" || tab === "rxLists") openRecord(tab, r);
 }
 
+// each copy right after its original, and a channel's copy in the original's zones (codeplug/duplicate.js)
 function duplicate(tab, g) {
 	const src = g.targets();
-	const room = TABLE_MAX[tab] - S.model[tab].length;
+	const checked = g.selection().length > 0;
+	let done = null;
 	change(t("editor.undo.duplicate"), () => {
-		for (const r of src.slice(0, room)) {
-			const c = { ...r, number: null, name: (r.name + " +").slice(0, tab === "aprs" ? LIMITS.aprsName : LIMITS.name) };
-			for (const k of Object.keys(c)) if (Array.isArray(c[k])) c[k] = c[k].slice();
-			S.model[tab].push(c);
-		}
+		done = duplicateRecords(S.model, tab, src);
 		if (tab !== "zones") assignNumbers(S.model[tab], TABLE_MAX[tab]);
 	});
+	if (!done) return;
+	// the copies become the rows an action applies to, so a second Duplicate or a Delete acts on what was just made
+	if (checked) {
+		g.selected = new Set(done.copies);
+		g.onSelect?.(g.selection());
+	}
+	g.sort = null;
+	g.render();
+	S.grid?.refresh();	// a filter may hide a copy: the count and the actions follow
+	if (done.copies.length) g.focusRow(done.copies[0]);
+	const notes = [];
+	if (done.copies.length < src.length) notes.push(t("editor.duplicate_table_full", { n: src.length, made: done.copies.length }));
+	if (done.full.length) notes.push(t("editor.duplicate_zones_full", { n: done.full.length, zones: done.full.map((z) => `“${z}”`).join(", ") }));
+	if (notes.length) {
+		say(notes.join(" "), "warn");
+		// on a narrow screen the focused copy scrolls the message out of view
+		messages.scrollIntoView({ block: "nearest" });
+	}
 }
 
 function del(tab, g) {
@@ -404,6 +506,48 @@ function move(tab, g, d) {
 	g.render();
 }
 
+// A drop from the grid: the rows go before or after the target row as one block, one Undo step
+function dropRows(tab, g, items, target, after) {
+	const numbered = tab !== "zones";
+	const at = dropIndex(S.model[tab], items, target, after, { numbered });
+	if (at == null) return;
+	change(t("editor.undo.move"), () => (moveRecords(S.model[tab], items, at, { numbered }) ? undefined : false));
+	g.focusRow(items[0]);
+}
+
+// Move to: the targets go to a number (numbered tables) or a position (zones), as one block
+function moveTo(tab, g) {
+	const items = g.targets();
+	if (!items.length || g.reordered()) return;
+	const numbered = tab !== "zones";
+	const max = numbered ? TABLE_MAX[tab] : S.model.zones.length;
+	const first = numbered ? Math.min(...items.map((x) => x.number ?? max)) : S.model.zones.indexOf(items[0]) + 1;
+	const input = h("input", { type: "number", min: 1, max, step: 1, value: first, class: "ed-filter", required: true });
+	const err = h("p", { class: "small ed-err", role: "alert" });
+	const go = (close) => {
+		const n = Number(input.value);
+		if (!Number.isInteger(n) || n < 1 || n > max) {
+			err.textContent = t("editor.move_to.range", { max });
+			return input.focus();
+		}
+		close();
+		change(t("editor.undo.move"), () => (moveRecords(S.model[tab], items, positionIndex(S.model[tab], items, n, { numbered }), { numbered }) ? undefined : false));
+		g.focusRow(items[0]);
+	};
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Enter") {
+			e.preventDefault();
+			go(() => input.closest("dialog")?.close());
+		}
+	});
+	const d = dialog(t("editor.move_to_title", { n: items.length }), [
+		h("label", { class: "ed-move-to" }, h("span", {}, t(numbered ? "editor.move_to.number" : "editor.move_to.position")), input),
+		h("p", { class: "small muted" }, t(numbered ? "editor.move_to.number_hint" : "editor.move_to.position_hint")), err,
+	], t("editor.move_to_ok"), go);
+	input.select();
+	return d;
+}
+
 function renumber(tab) {
 	change(t("editor.undo.renumber"), () => {
 		const list = [...S.model[tab]].sort((a, b) => a.number - b.number);
@@ -412,59 +556,51 @@ function renumber(tab) {
 	});
 }
 
+// Bulk Edit: on channels every field of the channel form, elsewhere the table's editable columns, as one Undo
 function bulkSet(tab, g) {
 	const rows = g.selection();
-	const cols = bulkColumns(tab, S.model, t, { features: features(), power: powerProfile() });
-	if (!cols.length) return;
-	const pickCol = h("select", {}, ...cols.map((c, i) => h("option", { value: String(i) }, c.label)));
-	const slot = h("div");
-	const errs = h("p", { class: "notice bad", hidden: true });
-	let input;
-	const fill = () => {
-		const c = cols[pickCol.selectedIndex];
-		if (c.type === "select") {
-			const opts = c.bulkOptions ? c.bulkOptions(rows) : c.options(rows[0]);
-			input = h("select", {}, ...opts.map(([, label], i) => h("option", { value: String(i) }, label)));
-			input._opts = opts;
-		} else if (c.type === "bool") {
-			input = h("select", {}, h("option", { value: "1" }, t("editor.yes")), h("option", { value: "0" }, t("editor.no")));
-		} else input = h("input", { type: "text" });
-		slot.replaceChildren(h("label", {}, t("editor.value"), input));
-	};
-	pickCol.addEventListener("change", fill);
-	fill();
-	dialog(t("editor.bulk_edit_n", { n: rows.length }), [h("label", {}, t("editor.field"), pickCol), slot, errs], t("editor.apply"), (close) => {
-		const c = cols[pickCol.selectedIndex];
-		const v = c.type === "select" ? input._opts[input.selectedIndex][0] : c.type === "bool" ? input.value === "1" : input.value;
-		let err = null;
-		change(t("editor.undo.edit"), () => {
-			for (const r of rows) {
-				err = c.set(r, v);
-				if (err) return false;
-			}
-		});
-		if (err) {
-			errs.hidden = false;
-			errs.textContent = err;
-			return;
-		}
-		close();
+	if (!rows.length) return;
+	const opts = { features: features(), power: powerProfile() };
+	const groups = tab === "channels"
+		? formBulkGroups(channelForm(S.model, t, { ...opts, targets: madeFor() }), rows,
+			{ t, options: (key, list) => (key === "power" ? powerOptions(t, opts.power, {}, list) : null) })
+		: columnBulkGroups(bulkColumns(tab, S.model, t, opts), rows);
+	groups.push(...extensions.bulkGroups(tab, rows, api()));
+	if (!groups.some((x) => x.fields.length)) return;
+	bulkDialog(t("editor.bulk_edit_n", { n: rows.length }), groups, rows, t, {
+		zones: tab === "channels" ? S.model.zones : null,
+		onApply: (picks, zones) => {
+			// a dry run first: a value one record refuses stops the change before any record is touched
+			const { error } = runBulk(rows, picks, { dry: true });
+			if (error) return error;
+			change(t("editor.undo.bulk"), () => {
+				runBulk(rows, picks);
+				zoneApply(rows, zones);
+				if (tab === "channels") syncModes(S.model);
+			});
+			return null;
+		},
 	});
 }
 
 function openRecord(tab, r) {
 	if (tab === "channels") {
 		// a channel of a kind keeps its stand-in record (channelmodes.js syncModes), whatever the form's hidden fields hold
-		formDialog(t("editor.channel_title", { name: r.name }), channelForm(S.model, t, { features: features(), power: powerProfile(), targets: madeFor() }), r, t, (work) => change(t("editor.undo.edit"), () => {
+		// the Zones field: the zones ticked join or leave in the same undo step as the channel's other fields
+		const zones = zonePick(S.model.zones, r);
+		formDialog(t("editor.channel_title", { name: r.name }), channelForm(S.model, t, { features: features(), power: powerProfile(), targets: madeFor(), zones }), r, t, (work) => change(t("editor.undo.edit"), () => {
 			Object.assign(r, work);
 			syncModes(S.model);
+			for (const z of S.model.zones) zones.chosen.has(z) ? joinZone(z, r) : leaveZone(z, r);
 		}));
 	} else if (tab === "zones") {
 		membersDialog(t("editor.zone_title", { name: r.name }), r.channels, [...S.model.channels].sort((a, b) => a.number - b.number), LIMITS.zoneChannels, t,
-			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)));
+			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)), { name: r.name });
 	} else if (tab === "rxLists") {
 		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
-			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)));
+			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)), { name: r.name });
+	} else if (tab === "aprs") {
+		formDialog(t("editor.aprs.title", { name: r.name }), aprsForm(t), r, t, (work) => change(t("editor.undo.edit"), () => Object.assign(r, work)));
 	}
 }
 
@@ -1265,14 +1401,13 @@ function dialog(title, body, okLabel, onOk, onClose = () => {}, { cancel = t("ed
 	const close = () => d.close();
 	const acts = h("div", { class: "confirm-actions" }, button(cancel, close));
 	if (okLabel) acts.append(button(okLabel, () => onOk(close), { primary }));
-	d.append(h("h2", {}, title), ...body, acts);
+	const heading = h("h2", {}, title);
+	d.append(heading, ...body, acts);
 	d.addEventListener("close", () => {
 		d.remove();
 		onClose();
 	});
-	document.body.append(d);
-	d.showModal();
-	return d;
+	return openModal(d, heading);
 }
 
 function confirmDialog(text, okLabel, onOk, { onClose = () => {}, ...opts } = {}) {

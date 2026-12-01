@@ -59,6 +59,7 @@ import * as crumbs from "./trail.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
 import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
+import { storageClaimStep, storageRegion } from "./storageclaim.js";
 import * as rel from "./releases.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
@@ -2019,7 +2020,11 @@ const codecText = (c) => (codecPresent(S.board, c) ? t("flash.now.codec_ok") : !
 
 // The backup panel used on a RadioFoundry radio (before an update, the backup task, after a first install)
 // actions(run): where the "save a backup" button goes (the nav bar); without it, in the panel
-function backupNow({ when = "task", onDone = null, actions = null } = {}) {
+// claim: after a full backup, claim a storage area that holds another firmware's data (prepareStorage); false where the
+// caller asks for the user's OK first (storageclaim.js)
+// only: offer that one choice (the storage step wants the whole memory, the only backup that holds the settings area).
+// onDone(pick) after a saved backup, onFail() after a failed one
+function backupNow({ when = "task", onDone = null, onFail = null, actions = null, claim = true, only = null } = {}) {
 	const box = h("div", { class: "panel" });
 	const prog = progressBar();
 	const status = h("div");	// what the last run said: a new run replaces it
@@ -2032,7 +2037,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 		// the factory calibration is the SPI flash's security registers (readRadio: 3 x 256 bytes, over the debug link or the loader)
 		calibration: { bytes: 768, what: { internal: false, spi: "none" } },
 	};
-	let pick = "all";
+	let pick = only || "all";
 	const times = {};
 	// the loader reads the internal flash at about 500 KB/s and the SPI flash at about 280 KB/s (stub-stm32f4.md 11),
 	// plus the hand-over and the restart; the codeplug alone is no faster that way, so the debug link reads it. The
@@ -2093,8 +2098,8 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 				prog.el.remove();
 			}
 			// the backup holds the whole memory chip now, so the original firmware's data in RadioFoundry's settings area can go
-			if (pick === "all") await prepareStorage(status);
-			onDone?.();
+			if (pick === "all" && claim) await prepareStorage(status);
+			onDone?.(pick);
 		} catch (e) {
 			flashFinished(started, e);
 			if (bulk?.used) await waitForRFoundry();	// readRadio restarted the radio
@@ -2103,6 +2108,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 				{ next: t(`flash.backup.${pick === "calibration" ? "retry_how_small" : "retry_how"}${noScreen() ? "_noscreen" : ""}`), retry: run }));
 			box.querySelectorAll("button, input").forEach((b) => { b.disabled = false; });
 			runBtn.disabled = false;
+			onFail?.();
 		}
 	};
 	const option = (id) => h("label", { class: "toggle" },
@@ -2113,9 +2119,10 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 	box.append(h("h3", {}, t(`flash.backup.title_${when}`)),
 		h("p", {}, t(when === "after" && S.now?.kind !== "rfoundry" ? "flash.backup.after_lead" : "flash.backup.lead")),
 		// what comes after it: the channel step (doneView bringChannels), on the radios migrate.js channelsWanted reads
-		when === "after" && !["rfoundry", "openfw"].includes(nowChoice(S.now)) && S.radio?.backup?.spi_size
-			? h("p", {}, t("flash.backup.after_channels")) : null,
-		option("all"), option("firmware"), option("codeplug"), option("calibration"));
+		// not null: the DOM's append writes a null as "null"
+		...(when === "after" && !["rfoundry", "openfw"].includes(nowChoice(S.now)) && S.radio?.backup?.spi_size
+			? [h("p", {}, t("flash.backup.after_channels"))] : []),
+		...(only ? [option(only)] : [option("all"), option("firmware"), option("codeplug"), option("calibration")]));
 	const runBtn = button(t("flash.backup.run"), run, { primary: true });
 	if (actions) actions(runBtn);
 	else box.append(h("div", { class: "actions" }, runBtn));
@@ -2801,7 +2808,14 @@ function doneView() {
 			const ask = await hwoptPrompt(link);
 			if (ask) status.prepend(ask);
 			const channels = () => bringChannels(status, { finish });
-			if (!S.backupDone) {
+			// a plain update never claims the storage area: a radio still holding another firmware's data there keeps no
+			// settings and refuses every codeplug write. Explained, a backup offered, then claimed with the user's OK
+			if (S.task === "update" && await storageRegion(link) === "foreign") {
+				S.now = { ...S.now, probe: S.now?.kind === "rfoundry" ? p : S.now?.probe, after: p,
+					afterOffer: f4Board() ? await Stub.rfoundryOffer(link) : null };
+				status.append(storageClaimStep({ link: connectSerial, forward: S.forward, next: channels,
+					backup: ({ onDone, onFail, actions }) => backupNow({ when: "after", claim: false, only: "all", onDone, onFail, actions }) }));
+			} else if (!S.backupDone) {
 				S.now = { ...S.now, probe: S.now?.kind === "rfoundry" ? p : S.now?.probe, after: p,
 					afterOffer: f4Board() ? await Stub.rfoundryOffer(link) : null };
 				status.append(backupNow({ when: "after", onDone: channels,

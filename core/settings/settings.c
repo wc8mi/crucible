@@ -273,11 +273,13 @@ static void p25_block_check(settings_t *s, size_t bytes)
 		if (s->p25_tg == 0)
 			s->p25_tg = SETTINGS_P25_TG;
 	}
-	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps
-	s->trim_flags &= SETTINGS_TRIM_VHF;
+	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps.
+	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress its own
+	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS)) |
+				  (settings_hold_updown_of(s->trim_flags) << SETTINGS_HOLD_UPDOWN_SHIFT));
 	if (!(s->trim_flags & SETTINGS_TRIM_VHF)) {
 		s->ref_trim_vhf_ppb = s->ref_trim_ppb;
-		s->trim_flags = SETTINGS_TRIM_VHF;
+		s->trim_flags |= SETTINGS_TRIM_VHF;
 	}
 }
 

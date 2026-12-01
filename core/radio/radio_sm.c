@@ -4981,6 +4981,7 @@ static bool dual_tune(radio_sm_t *sm, uint8_t i, uint32_t now_ms)
 		}
 #endif
 		sm->dual_at = i;
+		sm->view.dual_at = i;
 		return true;
 	}
 	zone_t buf;
@@ -5000,6 +5001,7 @@ static bool dual_tune(radio_sm_t *sm, uint8_t i, uint32_t now_ms)
 #endif
 	tune(sm, now_ms);
 	sm->dual_at = i;
+	sm->view.dual_at = i;
 	return true;
 }
 
@@ -5098,6 +5100,7 @@ static bool rx2_engage(radio_sm_t *sm, uint32_t now_ms)
 		scan_tuned(&sm->scan, now_ms);
 	}
 	sm->dual_at = sm->dual_sel;
+	sm->view.dual_at = sm->dual_sel;
 	sm->rx2_on = true;
 	rx2_publish(sm);
 	return true;
@@ -5432,6 +5435,7 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 	for (uint8_t i = 0; i < 2; i++) {
 		if (dual_here(sm, i)) {
 			sm->dual_at = i;
+			sm->view.dual_at = i;
 			here = true;
 		}
 	}
@@ -10205,6 +10209,13 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 	case RREQ_MODE: mode_request(sm, req, busy, now_ms); break;
 	case RREQ_DMR_HEAR_ALL: set_hear_all_latch(sm, req->arg != 0); break;
+#if CONFIG_SCAN
+	case RREQ_DUAL_HEAR_ALL:
+		if (dual_running(sm) && sm->dual_at == req->arg) {
+			set_hear_all_latch(sm, true);	// the receiver is still on that channel: no retune to the selected one
+		}
+		break;
+#endif
 	case RREQ_DMR_FOCUS: dmr_focus_request(sm, req); break;
 #if CONFIG_DMR_PRIVACY
 	case RREQ_DMR_PRIVACY: dmr_privacy_request(sm, req); break;

@@ -87,6 +87,9 @@ static uint16_t clamp16(int32_t v, int32_t lo, int32_t hi)
 	return (uint16_t)(v < lo ? lo : v > hi ? hi : v);
 }
 
+_Static_assert(UI_HOLD_UPDOWN_SCAN == SETTINGS_HOLD_UPDOWN_SCAN && UI_HOLD_UPDOWN_FAST == SETTINGS_HOLD_UPDOWN_FAST &&
+	       UI_HOLD_UPDOWN_NOTHING == SETTINGS_HOLD_UPDOWN_NOTHING, "Hold Up/Down: the UI's values are the store's");
+
 // The UI's on / off settings kept as settings_t.ui_flags bits (0: not one of them)
 static uint8_t ui_flag(uint8_t id)
 {
@@ -318,6 +321,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_ppb));
 	case UI_SET_REF_TRIM_VHF:
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
+	case UI_SET_HOLD_UPDOWN:
+		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
+	case UI_SET_CLICK_SUPPRESS:
+		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -862,6 +869,20 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->trim_flags |= SETTINGS_TRIM_VHF;
 		settings_end(hal_millis());
 		return true;
+	case UI_SET_HOLD_UPDOWN:
+		if (value < 0 || value > (int32_t)SETTINGS_HOLD_UPDOWN_NOTHING)
+			return false;
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
+					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CLICK_SUPPRESS:
+		st = settings_begin();
+		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :
+						      (st->trim_flags | SETTINGS_NO_CLICK_SUPPRESS));
+		settings_end(hal_millis());
+		return true;
 	case UI_SET_MIC_GAIN:
 	case UI_SET_AUTO_LOCK_S:
 	case UI_SET_LONG_PRESS_MS:
@@ -1178,6 +1199,15 @@ static void save_failed(tr_id_t why)
 	ui_notify(&ev);
 }
 
+// A codeplug write that failed. While the storage area still holds another firmware's data (storage_region, docs/spec/
+// settings-store.md 5) every write is refused: say so, since only a claim fixes it
+static tr_id_t cp_write_text(void)
+{
+	if (storage_region() == STORAGE_REGION_FOREIGN)
+		return TRN(STORE_ERR_STORAGE_FOREIGN, "Storage not set up: use the Codeplug Editor");
+	return TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved");
+}
+
 // What the job writes: a copy of the radio's view taken when the UI asked (the job runs up to 100 ms later), and the
 // talk target for a permanent one. Only the UI task fills it, and only while no job is pending
 static struct {
@@ -1333,7 +1363,7 @@ static void cp_answer_job(void *ctx)
 		fn(NULL);
 	} else {
 		cp_drop();
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 	}
 }
 
@@ -1356,7 +1386,7 @@ static void dmr_id_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_set_dmr_id(job.id))
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 }
 
 static bool dmr_id_post(uint32_t id)
@@ -1384,7 +1414,7 @@ static void data_id_job(void *ctx)
 	was = set;
 	codeplug_keys_set_field(row, &set, job.id);
 	if (!codeplug_keys_store(radio_keys, RADIO_KEYS_N, &was, &set))
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 	else
 		dmr_data_set_settings(&set);
 }
@@ -1414,7 +1444,7 @@ static void tone_job(void *ctx)
 	now = was;
 	codeplug_keys_set_field(codeplug_keys_find(radio_tone_rows, RADIO_TONE_ROWS_N, job.channel), &now, job.temp);
 	if (!codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	// Read again after the write (a flash write can take a while): a setting the UI or the debug link changed
@@ -1492,7 +1522,7 @@ static void sig_job(void *ctx)
 	sig_rec_encode(&was, a);
 	sig_rec_encode(&now, b);
 	if (!codeplug_keys_write_record((uint16_t)(CODEPLUG_KEY_SIG_BEGIN + ev), a, b, SIG_REC_LEN)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	// Read again after the write (a flash write can take a while): only this event's record changes
@@ -1665,7 +1695,7 @@ static void save_channel_job(void *ctx)
 	if (!air_save_now(job.channel, &job_ch, &ok))
 		ok = codeplug_set_channel(job.channel, &job_ch);
 	if (!ok) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	if (job.temp & RADIO_TEMP_SQUELCH) {
@@ -1767,7 +1797,7 @@ static void write_channel_job(void *ctx)
 		      from == 0 || from == job.channel ||
 		      codeplug_tag_copy(from, job.channel, &job.now));
 	if (!ok) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	if (job.temp != 0) {
@@ -1815,7 +1845,7 @@ static void write_contact_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_set_contact(job.channel, &job.contact)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 	}
 }
 
@@ -1850,7 +1880,7 @@ static tr_id_t zone_edit_text(zone_edit_result_t r)
 	case ZONE_EDIT_EDGE: return TRN(STORE_ERR_ALREADY_AT_END, "Already at the end");
 	case ZONE_EDIT_NO_ZONE: return TRN(STORE_ERR_ZONE_GONE, "That zone is gone");
 	case ZONE_EDIT_NO_CHANNEL: return TRN(STORE_ERR_CHANNEL_GONE, "That channel is gone");
-	default: return TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved");
+	default: return cp_write_text();
 	}
 }
 
@@ -2106,7 +2136,7 @@ static void name_job(void *ctx)
 					    job.channel == UI_NAME_BOOT2 ? job.name : l2);
 	}
 	if (!ok)
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 }
 
 bool ui_svc_name_set(uint8_t which, const char *text)
@@ -2139,7 +2169,7 @@ static void nxdn_unit_job(void *ctx)
 		codeplug_kv_remove(key);	// the DMR ID's again
 	}
 	if (!ok)
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 }
 
 bool ui_svc_set_nxdn_unit_id(uint16_t id)
@@ -2171,7 +2201,7 @@ static void p25_unit_job(void *ctx)
 		codeplug_kv_remove(key);	// the DMR ID's again
 	}
 	if (!ok)
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 }
 
 bool ui_svc_set_p25_unit_id(uint32_t id)

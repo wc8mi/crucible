@@ -470,7 +470,20 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25), USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
+VFO frequency, #25). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+`settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
+
+| Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
+|---|---|---|---|
+| Scan (default) | one step, on the release | SCAN: starts the scan ("Scanning this zone", in the VFO "Scanning the band"), or stops it while one runs | nothing |
+| Fast step | one step, on the release | one step | one step each (the key repeat time) |
+| Nothing | one step, on the release | nothing | nothing |
+
+The hold rule applies on Home only (the bottom of the stack, no frequency being typed) and to the arrows only: the knob
+steps as before, a typed frequency is cancelled and stepped as before, and the menus repeat as before. A tap while
+scanning still skips ahead and Back still stops the scan. With dual watch on, Home's arrows step the selected channel
+on a hold as Fast step does: a scan would end the watch. A home key (`board.home_keys`) with a function set sends that
+function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
 
 A channel switch read as a position (`hal_input_t.position`, `drivers/input/chswitch`) isn't a step: the input task
@@ -593,7 +606,8 @@ Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input en
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
-With dual watch on, Home's arrows pick A or B (a home key left at Default still does).
+With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
+an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 
 Both places edit the same slots, so there is one copy:
 
@@ -625,10 +639,11 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `ui_svc_apply` (key tones, tone volume, TX timeout, backlight time, battery saver, talk permit tone, mic gain, reference trim, mic AGC, mic noise reduction) | radio-features | `ui_svc_radio.c`: `radio_set_settings`, at start-up and on each change; the reference trim goes to `radio_set_ref_trim` (radio-features.md 6.1). `radio_set_mic_gain_with_agc` receives the saved 2 dB gain step and the AGC setting. Supported AMBE AGC uses step 5 for FM and AMBE. P25 uses the saved step or its own controller ([p25.md](p25.md) 5.2). Mic AGC and mic noise reduction also go to `ambeVoiceSetEncodeOptions` with tone frames always on (`dmr-voice.md` 6) |
 | `ui_svc_beep` kinds (key, error, message, battery low) | radio-features | `ui_svc_radio.c`: a table from `UI_BEEP_*` to `BEEP_*` (`BEEP_MESSAGE` is the new-message tone) |
 | `UI_FEAT_VOLUME`, `UI_SET_VOLUME` | radio-features | `ui_svc_radio.c`: the feature bit when `radio_volume_soft()` (no knob, a board volume hook); `ui_svc_storage.c`: the step in `settings_t.volume`, and `radio_req_volume` so it is in force at once. The UI side is the volume screen (`SCR_VOLUME`, opened by `ACT_VOLUME`) and Settings > Sound > Volume, both only with the feature (`radio-features.md` 4.2) |
+| `UI_SET_CLICK_SUPPRESS` | radio-features | `ui_svc_storage.c`: `trim_flags` bit 3 inverted (`SETTINGS_NO_CLICK_SUPPRESS`); `ui_svc_radio.c`: `hal_audio_t.click_suppress` at start-up and on each change. Settings > Sound > Click suppress, hidden on a board without the hook (`set_hidden`; `radio-features.md` 4.5) |
 | `UI_SET_DMR_ID` | storage-cps | `ui_svc_storage.c`: the codeplug's own DMR ID (`codeplug_dmr_id`); a set (1..`CODEPLUG_DMR_ID_MAX`) posts a storage job that calls `codeplug_set_dmr_id`, and the radio core takes the new ID when `codeplug_serial()` changes. A CPS read shows it |
 | `ui_svc_vibrate` patterns (message, call, emergency), `UI_FEAT_VIBRATE` | radio-features | `ui_svc_radio.c` (CONFIG_VIBRATE): a table from `UI_VIBE_*` to `VIBE_*` for `radio_req_vibrate`; the feature bit when the board has `hal_power_t.vibrate` (`radio-features.md` 4.1). Weak no-op otherwise |
 | `ui_svc_ptt_block`, `ui_svc_emergency_active` | input / dmr-ext | `ui_svc_radio.c`: `input_set_ptt_block`; `ui_svc_emergency.c`: `dmr_emergency_state` |
-| backlight dim / off | radio-features | `ui.c`: `radio_backlight_pct` (dims on a low battery too); full again on a key, a banner or the emergency screen (`ui_app_take_wake`) and while `radio_view_wakes` (radio-features.md 5.3) |
+| backlight dim / off | radio-features | `ui.c`: `radio_backlight_pct` (dims on a low battery too), each change ramped over `hal_display_t.backlight_ramp_ms` when the board gives it (`backlight_ramp.c`; the UI waits at most 10 ms while one runs); full again on a key, a banner or the emergency screen (`ui_app_take_wake`) and while `radio_view_wakes` (radio-features.md 5.3) |
 | `ui_svc_msg_*`, `ui_svc_radio_check`, `ui_svc_call_alert`, `ui_svc_poll`, `ui_svc_feat_data` | dmr-data | `ui_svc_data.c` on `dmr_data_api.h`; `ui_svc_msg_delete` is `sms_inbox_delete` |
 | `ui_svc_position` | the position service (`ui_svc_position.c`, `position_gps`): the board GPS's last fix and satellite count, false while it is off or silent for a minute | stub (no `CONFIG_GPS`): "No GPS, or it is off"; the GPS settings are dimmed with "No GPS on this radio" on boards without `CAP_GPS` or whose module wasn't heard at start-up |
 | USB mode (Tools > USB network) | hostlink | `hostlink_network_mode`, `hostlink_request_usb_network` (with `CONFIG_USB_NETWORK` and `CONFIG_HOSTLINK`) |

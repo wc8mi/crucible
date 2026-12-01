@@ -4181,6 +4181,11 @@ msgid "Channel"
 msgstr "信道"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_HOLD_FAST_STEP"
+msgid "Fast step"
+msgstr "快速步进"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SCAN_RESUME_CARRIER"
 msgid "Carrier"
 msgstr "载波"
@@ -4304,6 +4309,11 @@ msgstr "语音提示"
 msgctxt "SET_LABEL_MESSAGE_TONE"
 msgid "Message tone"
 msgstr "消息提示音"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLICK_SUPPRESS"
+msgid "Click suppress"
+msgstr "消除开关声"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
@@ -4709,6 +4719,11 @@ msgstr "按键重复"
 msgctxt "SET_LABEL_UP_DOWN_ON_HOME"
 msgid "Up/Down on Home"
 msgstr "主页上下键"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "长按上下键"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -6574,6 +6589,11 @@ msgstr "此固件可能用于本电台的其他版本"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* 更多  返回"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_STORAGE_FOREIGN"
+msgid "Storage not set up: use the Codeplug Editor"
+msgstr "存储未设置：请用电台频率编辑器"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
