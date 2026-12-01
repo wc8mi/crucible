@@ -9,6 +9,13 @@ v0.5.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## Unreleased
+
+- **DB25-D PRO paused** (Regula u53). The radio is experimental, with numerous known issues, and its development is
+  paused. v0.5.1 is its last image: CI and later releases leave it out (crucible.toml `[[paused]]`). The flasher still
+  lists it, offers only v0.5.1 and older, and says it is experimental. The Codeplug Editor still reads and writes it,
+  with a note that some features might be broken. Its board files and release downloads stay.
+
 ## v0.5.1, December 1, 2026
 
 A patch release from `main` (#145, #146), on RadioFoundry `55bfb9ab`. Settings and channels carry over from v0.5.0.

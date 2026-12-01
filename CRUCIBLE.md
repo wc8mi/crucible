@@ -4,7 +4,7 @@
 
 # Crucible maintainer notes
 
-Crucible is a downstream build of [RadioFoundry](https://github.com/radiofoundry/radiofoundry) for five radios.
+Crucible is a downstream build of [RadioFoundry](https://github.com/radiofoundry/radiofoundry) for four radios, plus one whose development is paused.
 [README.md](README.md) is the public face; this page is for whoever builds, releases and merges it, people and coding
 agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds what is different downstream.
 
@@ -20,9 +20,13 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    `CONFIG_*` switches, `RFOUNDRY_*` macros, the debug link and host link protocols, USB vendor and product ids), so
    upstream changes keep applying. Identity comes from [crucible.toml](crucible.toml) and a few build settings, not
    from edits scattered through shared code.
-4. **Five radios.** `crucible.toml [radios]` lists them. Releases, CI, the generated docs and the flasher read that
-   list. Other boards' files stay untouched: deleting them would turn every upstream change to them into a conflict.
-   This list is the one exception to AGENTS.md's "no list of radios" rule.
+4. **Four radios, one paused.** `crucible.toml [radios]` lists the radios we ship. Releases, CI, the generated docs
+   and the flasher read that list. `crucible.toml [[paused]]` lists a radio whose development is paused, with its
+   last version and a note: CI and new releases leave it out, the flasher offers it its releases up to that version
+   with an Experimental notice, the Codeplug Editor keeps it with a note that some
+   features might be broken, and the front page marks it. Its board files stay, and so do its release downloads. To
+   resume it, move it back to `[radios]`. Other boards' files stay untouched: deleting them would turn every upstream
+   change to them into a conflict. These lists are the one exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
    `CONTRIBUTORS`, [CREDITS.md](CREDITS.md) and every SPDX and copyright line stay. A file we change
    gets `Copyright (c) 2026 David Behnke` below the existing lines, never in place of them ([FORKING.md](FORKING.md)).
@@ -83,13 +87,13 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 
 | Part | What |
 |---|---|
-| Boards | Only crucible.toml `[radios]`: `tools/ci.sh` narrows any selection to them |
+| Boards | Only crucible.toml `[radios]`: `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
 | Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
-| Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each of the five radios |
+| Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
-Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the five radios go in the
+Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the radios go in the
 bring-up records (`tools/bringup.py`); recordings are never committed.
 
 ## Build and package
@@ -195,8 +199,9 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
 
 - builds the shared site and keeps only the flash page and the files it loads
 - downloads each `crucible-*.zip` release (with `gh`, so a private repository works), checks it against its `.zip.sha256`
-  and `SHA256SUMS`, and writes the images for the five radios with `releases/index.json` (`--package ZIP` adds a local
-  one, `--no-github` skips the download)
+  and `SHA256SUMS`, and writes the images for the radios in `[radios]` and `[[paused]]` with `releases/index.json`
+  (`--package ZIP` adds a local one, `--no-github` skips the download). Each radio is offered the releases whose ZIP
+  holds its image; a paused radio only those up to its `last`, so a newer release never reads as its update
 - sets `data-reporting="off"`: the page sends nothing to RadioFoundry's services, and a problem report is saved as a
   file for a wc8mi/crucible issue
 - says Crucible wherever the flasher's English says RadioFoundry, and credits RadioFoundry in the footer
@@ -281,7 +286,7 @@ theme switch need it. `tools/crucible_site.py` builds it with the rest of the si
 | `site/crucible/docs/ste.toml` | The STE rules and word lists the lint reads |
 | `site/crucible/docs.css`, `docs.js` | The layout (DESIGN.md's look, set for reading) and the search |
 
-The pages are Crucible's own, written for the five radios and the features Crucible turns on. RadioFoundry's
+The pages are Crucible's own, written for Crucible's radios and the features Crucible turns on. RadioFoundry's
 `docs/user` is a fact source, never copied. Page bodies are English only; the site has no translation of them.
 
 **Switches are the backbone.** The build reads each radio's effective switches (`make print-config`, after
@@ -292,7 +297,7 @@ limited to some radios gets a note that names them. The audit checks coverage bo
 on for at least one radio, and every switch that is on is named by a page or listed in `docs.toml [internal]` with a
 reason. A new upstream switch that Crucible turns on fails the build until a page or the allowlist covers it.
 
-**Placeholders.** `{{boards/<id>}}` is a radio's maker and model, `{{radios}}` all five, `{{latest}}` the newest
+**Placeholders.** `{{boards/<id>}}` is a radio's maker and model, `{{radios}}` all of them, `{{latest}}` the newest
 release, `{{project.<key>}}` a crucible.toml value. Don't type radio names, versions or radio counts: the audit
 refuses them (`check_generic` patterns and `docs.toml [stale]`). `<!-- spec: docs/spec/x.md#anchor -->` records the
 spec a section follows; the audit checks that it exists.
