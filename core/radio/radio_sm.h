@@ -302,7 +302,8 @@ typedef struct {
 	radio_view_t view;
 	uint32_t serial;		// bumped on every visible change
 
-	zone_t zone;			// the current zone's channel list
+	zone_t zone;			// the current zone's channel list (All channels: none, codeplug_zone_at)
+	uint16_t zone_ch;		// the channel number at view.zone_pos, kept in the VFO too (a reload finds it again)
 	channel_t vfo_ch;		// the VFO's settings, kept while on a channel
 	bool vfo_seeded;		// vfo_ch holds a frequency
 	uint32_t vfo_step_set;		// the VFO's step as set, 0 = auto: from the width (view.vfo_step_hz has the one in use)

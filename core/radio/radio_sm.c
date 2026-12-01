@@ -1361,13 +1361,14 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 }
 #endif
 
-// From position start in z, the first readable channel going in dir (wraps once round the zone)
+// From position start in z, the first readable channel going in dir (wraps once round the zone). z may be All
+// channels (codeplug_zone_len / _at)
 static bool find_channel(const zone_t *z, int start, int dir, uint16_t *pos, channel_t *ch)
 {
-	int n = z->count;
+	int n = codeplug_zone_len(z);
 	for (int i = 0; i < n; i++) {
 		int p = ((start + dir * i) % n + n) % n;
-		if (channel_read(z->channels[p], ch)) {
+		if (channel_read(codeplug_zone_at(z, (uint16_t)p), ch)) {
 			*pos = (uint16_t)p;
 			return true;
 		}
@@ -1382,7 +1383,7 @@ static void set_zone(radio_sm_t *sm, uint16_t index, const zone_t *z)
 	}
 	sm->zone.name[CODEPLUG_NAME_LEN] = '\0';
 	sm->view.zone_index = index;
-	sm->view.zone_size = sm->zone.count;
+	sm->view.zone_size = codeplug_zone_len(&sm->zone);
 	memcpy(sm->view.zone_name, sm->zone.name, sizeof(sm->view.zone_name));
 }
 
@@ -1431,13 +1432,13 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 #if CONFIG_DMR_TRUNK
 	// A trunked channel starts its system; any other leaves it. Another channel of the system running keeps the
 	// engine where it is (a payload channel, another TSCC), not on the record's frequencies
-	bool kept = t3_channel(sm, sm->zone.channels[pos], ch);
+	bool kept = t3_channel(sm, codeplug_zone_at(&sm->zone, pos), ch);
 	uint32_t rx_hz = sm->view.ch.rx_hz, tx_hz = sm->view.ch.tx_hz;
 	uint8_t cc = sm->view.ch.color_code, ts = sm->view.ch.timeslot;
 #endif
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
-	sm->view.channel_number = sm->zone.channels[pos];
+	sm->view.channel_number = sm->zone_ch = codeplug_zone_at(&sm->zone, pos);
 	ysf_took(sm, sm->view.channel_number);
 	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
@@ -1464,7 +1465,7 @@ static bool read_zone(uint16_t index, zone_t *z)
 	if (z->count > CODEPLUG_ZONE_MAX) {
 		z->count = CODEPLUG_ZONE_MAX;
 	}
-	return z->count > 0;
+	return codeplug_zone_len(z) > 0;
 }
 
 static uint32_t vfo_default_hz(void)
@@ -1687,7 +1688,7 @@ static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
 	channel_t ch;
 	int start = sm->view.zone_pos + dir;
 	for (int i = 0;; i++) {
-		if (i >= sm->zone.count || !find_channel(&sm->zone, start, dir, &pos, &ch)) {
+		if (i >= sm->view.zone_size || !find_channel(&sm->zone, start, dir, &pos, &ch)) {
 			return;		// nothing else in the zone the radio can use
 		}
 		if (!channel_locked(&ch)) {
@@ -5349,6 +5350,11 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	// No scan in All channels (ui.md): its channels are every channel, so no zone scan or dual watch starts there,
+	// however asked (the UI, a side key, the debug link, a scan resumed at power on). The VFO's band scan still runs
+	if (kind != SCAN_VFO && !sm->view.vfo && sm->view.zone_index == CODEPLUG_ZONE_ALL) {
+		return;
+	}
 	if (scan_on(sc)) {
 		scan_stop(sm, false, now_ms);
 	}
@@ -8370,6 +8376,10 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 // The position of channel number in z, or -1
 static int zone_find(const zone_t *z, uint16_t number)
 {
+	if (z->all) {
+		uint16_t p = codeplug_all_pos(number);
+		return p == CODEPLUG_ALL_NONE ? -1 : p;
+	}
 	for (uint16_t i = 0; number != 0 && i < z->count; i++) {
 		if (z->channels[i] == number) {
 			return i;
@@ -8404,13 +8414,17 @@ static void select_position(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16
 {
 	uint16_t zones = codeplug_zone_count();
 	sm->have_channels = false;
-	if (zi < zones && select_in_zone(sm, zi, number, pos)) {
+	if ((zi < zones || zi == CODEPLUG_ZONE_ALL) && select_in_zone(sm, zi, number, pos)) {
 		return;
 	}
 	for (uint16_t i = 0; i < zones; i++) {
 		if (select_in_zone(sm, i, 0, 0)) {
 			return;
 		}
+	}
+	// No stored zone has a channel (or none is stored): All channels
+	if (select_in_zone(sm, CODEPLUG_ZONE_ALL, number, 0)) {
+		return;
 	}
 	memset(&sm->zone, 0, sizeof(sm->zone));
 }
@@ -8788,7 +8802,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
 #endif
-	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
+	uint16_t number = sm->have_channels ? sm->zone_ch : 0;
 	bool vfo = sm->view.vfo;
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
@@ -9399,11 +9413,11 @@ static void vfo_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	channel_t ch;
-	if (busy || !sm->have_channels || req->arg < 0 || req->arg >= sm->zone.count) {
+	if (busy || !sm->have_channels || req->arg < 0 || req->arg >= sm->view.zone_size) {
 		return;
 	}
 	uint16_t pos = (uint16_t)req->arg;
-	if (channel_read(sm->zone.channels[pos], &ch)) {
+	if (channel_read(codeplug_zone_at(&sm->zone, pos), &ch)) {
 		set_channel(sm, pos, &ch);
 		tune(sm, now_ms);
 	}
@@ -9414,7 +9428,7 @@ static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	zone_t z;
 	uint16_t pos;
 	channel_t ch;
-	if (busy || req->arg < 0 || req->arg >= codeplug_zone_count()) {
+	if (busy || req->arg < 0 || (req->arg >= codeplug_zone_count() && req->arg != CODEPLUG_ZONE_ALL)) {
 		return;
 	}
 	if (read_zone((uint16_t)req->arg, &z) && find_channel(&z, 0, 1, &pos, &ch)) {

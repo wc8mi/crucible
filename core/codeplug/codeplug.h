@@ -76,6 +76,7 @@ typedef struct {
 
 typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];
+	bool all;		// All channels (CODEPLUG_ZONE_ALL): count is 0, codeplug_zone_len / _at give its channels
 	uint16_t count;
 	uint16_t channels[CODEPLUG_ZONE_MAX];	// codeplug channel numbers, 1-based
 } zone_t;
@@ -113,9 +114,28 @@ bool codeplug_channel(uint16_t number, channel_t *out);
 // Reads of a used channel that failed (flash read or record decode), since start-up
 uint32_t codeplug_channel_errors(void);
 
-// Zones 0..count-1. With no zones stored there is one zone "All channels" holding every used channel
+// Zones 0..count-1, the stored ones (0 with none stored)
 uint16_t codeplug_zone_count(void);
+// A stored zone, or with CODEPLUG_ZONE_ALL the virtual zone All channels: every used channel in number order, as many
+// as there are. It is never stored, so its zone_t holds no channels (all set, count 0): codeplug_zone_len and
+// codeplug_zone_at read it from the in-use bitmap
 bool codeplug_zone(uint16_t index, zone_t *out);
+#define CODEPLUG_ZONE_ALL	0xFFFEu		// All channels' zone index: never a stored zone's (CODEPLUG_ZONES_MAX)
+// All channels: how many used channels, the one at position pos (0: none), the position of channel number
+// (CODEPLUG_ALL_NONE: not a used channel)
+uint16_t codeplug_all_count(void);
+uint16_t codeplug_all_channel(uint16_t pos);
+#define CODEPLUG_ALL_NONE	0xFFFFu
+uint16_t codeplug_all_pos(uint16_t number);
+// A zone's size and its channel at pos, a stored zone or All channels alike (0: past the end)
+static inline uint16_t codeplug_zone_len(const zone_t *z)
+{
+	return z->all ? codeplug_all_count() : z->count;
+}
+static inline uint16_t codeplug_zone_at(const zone_t *z, uint16_t pos)
+{
+	return z->all ? codeplug_all_channel(pos) : pos < z->count ? z->channels[pos] : 0;
+}
 // The name alone, false as codeplug_channel / codeplug_zone: a search by name reads 16 bytes a record, not all of it
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1]);
 bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1]);
@@ -130,7 +150,7 @@ bool codeplug_channel_used(uint16_t number);
 // bitmap without a flash read; the name is "" then. False when the codeplug can't be read
 typedef bool (*codeplug_name_fn)(uint16_t number, const char *name, void *ctx);
 bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names);
-// true when the zones are stored ones (false: the virtual "All channels" zone)
+// true when zones are stored (codeplug_zone_count() > 0 in an open-firmware codeplug)
 bool codeplug_zones_stored(void);
 
 // --- Editing. Each returns false if nothing is stored and can't be (no flash), the argument is invalid, or the

@@ -750,13 +750,9 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	if (target < 0 && stored && codeplug_zone_count() >= CODEPLUG_ZONES_MAX) {
 		return ZI_NO_ZONE;
 	}
-	// No zones stored yet: the virtual "All channels" zone (the first CODEPLUG_ZONE_MAX channels, as the user sees it)
-	// is read now, before our channels are written (it would list them too), and stored as zone 0 below
-	if (!stored) {
-		if (!codeplug_zone(0, &old_zone)) {
-			return ZI_NO_ZONE;
-		}
-	} else if (target >= 0 && !codeplug_zone(target, &old_zone)) {
+	// No zones stored yet: the new zone is the first (All channels, never stored, lists every channel anyway)
+	memset(&old_zone, 0, sizeof(old_zone));
+	if (target >= 0 && !codeplug_zone(target, &old_zone)) {
 		return ZI_FLASH;
 	}
 	zone_import_status_t st = map_contacts(res);
@@ -779,13 +775,6 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	} else {
 		unique_name(rec.name, -1, new_zone.name);
 	}
-	if (!stored) {
-		// The first stored zone takes index 0, which the virtual zone had: no index moves
-		if (!codeplug_set_zone(0, &old_zone)) {
-			undo();
-			return ZI_FLASH;
-		}
-	}
 	strcpy(res->name, new_zone.name);
 	uint16_t index = (uint16_t)target;
 
@@ -802,9 +791,6 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 		zone_edit_result_t er = zone_edit_create(&new_zone, &index);
 
 		if (er != ZONE_EDIT_OK) {
-			if (!stored) {
-				codeplug_delete_zone(0);
-			}
 			undo();
 			return (er == ZONE_EDIT_ZONES_FULL) ? ZI_NO_ZONE : (er == ZONE_EDIT_FULL) ? ZI_ZONE_FULL : ZI_FLASH;
 		}
@@ -829,10 +815,11 @@ zone_import_status_t zone_import_channel(const uint8_t *record, int length, uint
 	if (!zsParse(record, length, &rec) || !(rec.flags & ZS_FLAG_CHANNEL) || rec.channels != 1) {
 		return ZI_BAD_RECORD;
 	}
-	bool stored = codeplug_zones_stored();
+	// Into All channels (CODEPLUG_ZONE_ALL): the channel is written and nothing else, the virtual zone lists every
+	// channel by itself
+	bool stored = zone != CODEPLUG_ZONE_ALL;
 
-	// Without stored zones the only zone is the virtual one, which lists every channel by itself
-	if ((!stored && zone != 0) || !codeplug_zone(zone, &old_zone)) {
+	if (!codeplug_zone(zone, &old_zone)) {
 		return ZI_NO_ZONE;
 	}
 	if (stored && old_zone.count >= codeplug_zone_capacity()) {

@@ -40,6 +40,9 @@ zone_map_t zone_edit_map(uint32_t from, uint32_t to, uint16_t index, uint16_t *o
 {
 	zone_map_t m = ZONE_MAP_KEPT;
 	*out = index;
+	if (index == CODEPLUG_ZONE_ALL) {
+		return ZONE_MAP_KEPT;	// All channels is no stored zone: adds and deletes don't move it
+	}
 	if (to - from > ZONE_SHIFT_LOG) {
 		return ZONE_MAP_LOST;
 	}

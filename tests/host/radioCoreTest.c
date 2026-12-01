@@ -588,12 +588,19 @@ bool codeplug_channel(uint16_t n, channel_t *out)
 uint16_t codeplug_zone_count(void) { return nzones; }
 bool codeplug_zone(uint16_t i, zone_t *out)
 {
+	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
+		memset(out, 0, sizeof(*out));
+		strcpy(out->name, "All channels");
+		out->all = true;
+		return true;
+	}
 	if (i >= nzones) {
 		return false;
 	}
 	*out = zones[i];
 	return true;
 }
+#include "sim/codeplug_all_fake.h"
 
 // DMR records: the radio's ID, contacts, RX group lists
 static uint32_t own_dmr_id = 9996543;
