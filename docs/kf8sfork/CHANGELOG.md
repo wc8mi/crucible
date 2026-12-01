@@ -5,9 +5,22 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.5.0.
+v0.5.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.5.1, December 1, 2026
+
+A patch release from `main` (#145, #146), on RadioFoundry `55bfb9ab`. Settings and channels carry over from v0.5.0.
+
+- **Freq trim in 0.01 ppm steps** (#145). Settings > Advanced > Freq trim UHF and VHF step 0.01 ppm; a held Up or
+  Down steps 0.1 ppm. Typed values take hundredths (# 4 5 0 OK is -4.50 ppm). The page shows the Hz where the radio
+  really puts the carrier: 10 Hz steps on the DM32 and DB25-D, 5.3 Hz (VHF) and 16 Hz (UHF) on the MD9600 V1-V4,
+  under 1 Hz on the MD9600 V4A/V5. The DM1701 and MD-UV380 stay at 0.16 ppm, a limit of their AT1846S. Saved values
+  are kept. Checked on a DM32 with an SDR.
+- **Codeplug editor: DM-36** (#146). The editor reads and writes a DM-36 running an experimental build, as a
+  codeplug-only radio (crucible.toml `[[editor.radios]]`): the DM32's profile with the DM-36's codeplug end. No DM-36
+  image or release.
 
 ## v0.5.0, November 30, 2026
 
@@ -227,16 +240,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.5.0`](https://github.com/wc8mi/crucible/releases/tag/v0.5.0) (full release) |
-| Firmware source | `3e7a09f0` |
+| Version | [`v0.5.1`](https://github.com/wc8mi/crucible/releases/tag/v0.5.1) (full release) |
+| Firmware source | `54139b02` |
 | Upstream main included | `55bfb9ab` |
-| ZIP | `crucible-v0.5.0.zip` |
-| ZIP SHA-256 | `b481f19adedff62edca25dab9716cf75a99182145813c967718a71bd247dbca9` |
+| ZIP | `crucible-v0.5.1.zip` |
+| ZIP SHA-256 | `1b19509bc0da3eac1634091279a183ccad6fc0f47689e765056b569ca594abd7` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.4.0).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.1).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026

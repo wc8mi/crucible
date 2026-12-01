@@ -4,7 +4,7 @@
 
 # KF8S Fork Usage and Testing
 
-Updated for v0.5.0 (November 30, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
+Updated for v0.5.1 (December 1, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
 by dbehnke (KF8S). Read the [changelog](CHANGELOG.md) for the history, the
 [Crucible documentation](https://tinker.wc8mi.net/crucible/docs/) for how each feature works, and the
 [RadioFoundry manual](../user/README.md) for inherited features. Menu labels below are the English labels; available
@@ -12,10 +12,16 @@ modes and options depend on the radio and build.
 
 ## Which build to test
 
-Test the newest release, **v0.5.0**: a full release (not a pre-release) with Codeplug editor, scan, dual watch and
-MD9600 changes. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
-`crucible-v0.5.0.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.0), with its
+Test the newest release, **v0.5.1**: a full release (not a pre-release) with finer Freq trim steps, after v0.5.0's
+Codeplug editor, scan, dual watch and MD9600 changes. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
+`crucible-v0.5.1.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.1), with its
 `.zip.sha256` beside it. It has an image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
+
+## New in v0.5.1 to test
+
+- Settings > Advanced > Freq trim UHF and VHF: 0.01 ppm steps, a held key steps 0.1 ppm, and the Hz shown is where
+  the radio puts the carrier. Check the carrier on a counter or SDR on each band you use, on radios other than the
+  DM32 especially.
 
 ## New in v0.5.0 to test
 
