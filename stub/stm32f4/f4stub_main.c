@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The STM32F4 flash stub's entry and main loop (docs/spec/stub-stm32f4.md). RadioFoundry copies the image to 0x20000000 and
 // jumps to f4stub_entry with interrupts masked, every NVIC source off, the DMA controllers reset and r0 = the handoff
 // flags (platform/stm32f4/stub_entry.c). The clocks, the GPIO levels and the USB core are as RadioFoundry left them. The stub
@@ -174,10 +175,12 @@ void stub_delay_ms(uint32_t ms)
 
 // ---- the port the protocol engine drives
 
+static stubeng_t engine;
+
 static void port_write(void *ctx, const uint8_t *buf, uint32_t n)
 {
 	(void)ctx;
-	(void)usb_write(buf, n);
+	(void)usb_write(buf, n, engine.escape);	// a reply the host doesn't take drops the ones after it too (f4stub_tx.h)
 }
 
 static void port_read(void *ctx, uint32_t addr, void *dst, uint32_t n)
@@ -271,18 +274,16 @@ static stubeng_port_t port = {
 	.configure = port_configure,
 	.feed = port_feed,
 };
-static stubeng_t engine;
 static char serial[25];
 
 // RadioFoundry's USB serial number (boards/*/usb_*.c): the 96-bit UID as hex, lowest byte first. The same string keeps the
 // host's port name when the stub has to enumerate again
 static void make_serial(void)
 {
-	static const char hex[] = "0123456789ABCDEF";
 	const uint8_t *uid = (const uint8_t *)UID_BASE;
-	for (unsigned i = 0; i < 12u; i++) {
-		serial[2u * i] = hex[uid[i] >> 4];
-		serial[2u * i + 1u] = hex[uid[i] & 0x0Fu];
+	for (unsigned i = 0; i < 24u; i++) {	// upper-case hex, high nibble first; no table (version 7 needed the room)
+		unsigned v = (uid[i / 2u] >> ((i & 1u) ? 0 : 4)) & 0x0Fu;
+		serial[i] = (char)(v < 10u ? '0' + v : 'A' - 10u + v);
 	}
 	serial[24] = '\0';
 }

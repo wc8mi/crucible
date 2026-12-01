@@ -1366,7 +1366,8 @@ run-debuglinkDmrData: debuglinkDmrDataTest
 # The flash stubs' shared protocol engine (stub/common/stubeng.c) with the STM32F4 target's board record check
 # (stub/stm32f4/f4stub_board.c, docs/spec/stub-stm32f4.md)
 F4STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/stm32f4/f4stub_board.c
-F4STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32f4/f4stub.h $(ROOT)/stub/stm32f4/f4stub_header.h
+F4STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32f4/f4stub.h $(ROOT)/stub/stm32f4/f4stub_header.h \
+	      $(ROOT)/stub/stm32f4/f4stub_tx.h
 F4STUB_INC := -I$(ROOT)/stub/common -I$(ROOT)/stub/stm32f4
 TESTS   += f4stubTest
 f4stubTest: f4stubTest.c $(F4STUB_SRC) $(F4STUB_H)
@@ -1381,6 +1382,12 @@ run-f4stub: f4stubTest f4stubSim
 	./f4stubTest
 	python3 f4stub_wire_check.py ./f4stubSim
 .PHONY: run-f4stub
+
+# stub/stubtool.py's frame body read: a slow link completes, a stalled one fails within the inactivity time
+run: run-stubtool-frame
+run-stubtool-frame:
+	python3 stubtool_frame_check.py
+.PHONY: run-stubtool-frame
 
 # FD6818 frames on a fake three-wire chip, ST7567 and ST7789 init streams and 2x scaling, key matrix decode with the
 # column-to-ground side keys, the HR_C7000 DMR engine on plain register arrays, the Baofeng factory calibration decoder

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The STM32F4 stub route (f4stub.js) against the simulated radio (fake.js): the hand-over from RadioFoundry, the board record
 // (CONFIG, protocol 4) and its echo, an install in the interlock's order, the MD-380's sectors, a board with other SPI wiring (f4stub.py's test profile), a shared
 // sector, a cable pulled halfway, SPI flash writes, and backups through the loader (readers.js). The records and the
@@ -527,6 +528,16 @@ test("a protocol 2 stub left running serves the DM-1701 but not a board with oth
 	const s2 = await reattach(radio, OTHER);
 	await assert.rejects(s2.configure(), /can't serve the SPI2 test board/);
 	assert.ok(!s2.configured);
+});
+
+test("a protocol 5 stub left running (before the 10 s IN wait) still serves the page: configured, read, security registers", async () => {
+	const { radio } = await running("dm1701", { stubVersion: 5 });
+	const s = await enter(radio);
+	assert.ok(s.configured);
+	assert.equal(s.info.version, 5);
+	assert.equal((await s.readFlash(APP_BASE, 0x2000)).length, 0x2000);
+	const sreg = await s.sregReadAll();
+	assert.ok(sreg && sreg.length === 768, "the security registers through SREAD");
 });
 
 test("backup through the loader on a radio whose stub refuses the record: the radio restarts into RadioFoundry and the error goes up", async () => {
