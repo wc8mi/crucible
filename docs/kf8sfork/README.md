@@ -4,7 +4,7 @@
 
 # KF8S Fork Usage and Testing
 
-Updated for v0.4.0 (November 30, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
+Updated for v0.5.0 (November 30, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
 by dbehnke (KF8S). Read the [changelog](CHANGELOG.md) for the history, the
 [Crucible documentation](https://tinker.wc8mi.net/crucible/docs/) for how each feature works, and the
 [RadioFoundry manual](../user/README.md) for inherited features. Menu labels below are the English labels; available
@@ -12,10 +12,20 @@ modes and options depend on the radio and build.
 
 ## Which build to test
 
-Test the newest release, **v0.4.0**: a full release (not a pre-release) with satellite, receive display and
-Codeplug editor features. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
-`crucible-v0.4.0.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.4.0), with its
+Test the newest release, **v0.5.0**: a full release (not a pre-release) with Codeplug editor, scan, dual watch and
+MD9600 changes. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
+`crucible-v0.5.0.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.0), with its
 `.zip.sha256` beside it. It has an image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
+
+## New in v0.5.0 to test
+
+- Codeplug editor: bulk edit (shift-click a range), filters, drag to reorder, zones from the channel form, duplicate,
+  the APRS form. With a radio connected, M17 is offered.
+- Hold Up or Down on Home starts a zone scan; Settings > Keys > Hold Up/Down.
+- Dual watch with Monitor by default on: both sides hear every call; Back on one side keeps it off.
+- DM32 and DB25-D: transmit through a weak DMR repeater.
+- MD9600: power levels on a meter (1, 5, 10, 25 W and the top); check channels you saved at 5 W, which now transmit
+  at 10 W. FM with CTCSS or DCS on frequency; no speaker click when the display turns off.
 
 ## New in v0.4.0 to test
 
