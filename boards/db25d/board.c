@@ -120,7 +120,7 @@ const board_t board = {
 	.power_names = power_names,
 	.power_default = 2,	// "L"
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
-	.rx_agc_default_db = -30,
+	.rx_agc_default_db = -27,	// the owner's choice (2026-12-01; docs/feature-matrix.md)
 	.tx_level_default_db = -30,
 	.display = &db25d_display,
 	.input = &db25d_input,
