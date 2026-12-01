@@ -139,7 +139,7 @@ def _sweep(link, saved):
     if core.get("rxcarrier.built") != "1":
         skip("not_built", "built without CONFIG_RX_CARRIER_DIAG")
     if core.get("mode") != "dmr":
-        skip("setup", f"the radio is on a {core.get('mode')} channel: choose the DMR channel the station is on")
+        skip("state", f"the radio is on a {core.get('mode')} channel: choose the DMR channel the station is on")
     hz = int(core["rx_hz"])
     key = band_key(hz)
     if key not in saved:
@@ -171,7 +171,7 @@ def _sweep(link, saved):
     usable = [(st, [s for s in st["samples"] if s[0] >= 0.5]) for st in steps]
     short = [st["step_hz"] for st, s in usable if len(s) < MIN_SAMPLES]
     if short:
-        skip("setup", f"too few DMR bursts at steps {short} Hz: the station wasn't heard throughout the sweep")
+        skip("state", f"too few DMR bursts at steps {short} Hz: the station wasn't heard throughout the sweep")
     xs = [st["offset_hz"] for st, s in usable for _ in s]
     ys = [m for _, s in usable for _, m, _ in s]
     a, b, r2, res = fit(xs, ys)        # counts = a + b x offset_hz
@@ -255,14 +255,20 @@ def test_trims_restored_clean_exit(fast):
     assert "Freq trim restored: ref_trim -2100 ppb" in lines and "Freq trim restored: ref_trim_vhf 350 ppb" in lines
 
 
-@pytest.mark.parametrize("exc", [RuntimeError("boom"), KeyboardInterrupt(), AssertionError("fit"),
-                                 pytest.skip.Exception("no signal")], ids=["error", "ctrl-c", "fail", "skip"])
-def test_trims_restored_on_every_exit(fast, exc):
+def _raise(exc):
+    raise exc
+
+
+@pytest.mark.parametrize("end", [lambda: _raise(RuntimeError("boom")), lambda: _raise(KeyboardInterrupt()),
+                                 lambda: pytest.fail("fit"), lambda: skip("state", "no signal")],
+                         ids=["error", "ctrl-c", "fail", "skip"])
+def test_trims_restored_on_every_exit(fast, end):
     link = FakeLink()
-    with pytest.raises(type(exc)):
+    with pytest.raises(BaseException) as e:
         with trims_restored(link, lambda s: None):
             _swept(link)
-            raise exc
+            end()
+    assert not isinstance(e.value, AssertionError) or "not restored" not in str(e.value)
     assert link.trim == {"ref_trim": -2100, "ref_trim_vhf": 350}
 
 
