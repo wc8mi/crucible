@@ -3,7 +3,7 @@
 # Copyright (c) 2026 David Behnke
 """The reference trims (radio-features.md 6.1) over the debug link's SETTING ops 35 (UHF) and 38 (VHF), RAM only.
 
-A trim in range (ppb) is taken, rounded to 100 ppb, and shows as `ref_trim` in the storage section; past +-10000 ppb
+A trim in range (ppb) is taken, rounded to 10 ppb, and shows as `ref_trim` in the storage section; past +-10000 ppb
 (10.0 ppm) it is refused (bad argument) and the trim in effect stays. The stored setting (`settings.ref_trim`) isn't changed, and the
 trim in effect before is put back. Skipped on a radio without the trim (`ref_trim=-`). The VHF trim
 (`ref_trim_vhf`, `settings.ref_trim_vhf`) the same, leaving the UHF one; the board has the one for the band it is
@@ -51,12 +51,15 @@ def test_ref_trim_setting(radio):
         skip("not_built", "the reference trim is not written for this radio (no hal_radio_t.ref_trim)")
     before = int(now)
     try:
-        radio.link.setting("ref_trim", -1240)
+        radio.link.setting("ref_trim", -1244)
         time.sleep(0.06)        # the radio request rate limit
-        assert trim_view(radio) == ("-1200", stored), "a trim in range is taken, rounded to 100 ppb, not stored"
+        assert trim_view(radio) == ("-1240", stored), "a trim in range is taken, rounded to 10 ppb, not stored"
         radio.link.setting("ref_trim", 10000)
         time.sleep(0.06)
         assert trim_view(radio)[0] == "10000"
+        hz = radio.link.view(["storage"]).get("ref_trim_hz")
+        if hz is not None:      # what 10.00 ppm moves a 440 MHz carrier by, as the board places it
+            assert abs(int(hz) - 4400) <= 80, f"ref_trim_hz={hz} at 10.00 ppm"
         with pytest.raises(DebugLinkError):
             radio.link.setting("ref_trim", 10100)
         time.sleep(0.06)
@@ -80,16 +83,16 @@ def test_ref_trim_vhf_setting(radio):
     before = int(now)
     uhf = trim_view(radio)
     try:
-        radio.link.setting("ref_trim_vhf", -3040)
+        radio.link.setting("ref_trim_vhf", -3044)
         time.sleep(0.06)
-        assert trim_view(radio, "ref_trim_vhf") == ("-3000", stored), "taken, rounded to 100 ppb, not stored"
+        assert trim_view(radio, "ref_trim_vhf") == ("-3040", stored), "taken, rounded to 10 ppb, not stored"
         assert trim_view(radio) == uhf, "the VHF trim leaves the UHF one"
         board = radio.link.view(["storage"]).get("ref_trim_board")
-        assert board in (uhf[0], "-3000"), f"the board has one of the two trims, not {board}"
+        assert board in (uhf[0], "-3040"), f"the board has one of the two trims, not {board}"
         with pytest.raises(DebugLinkError):
             radio.link.setting("ref_trim_vhf", 10100)
         time.sleep(0.06)
-        assert trim_view(radio, "ref_trim_vhf") == ("-3000", stored), "a refused trim leaves the one in effect"
+        assert trim_view(radio, "ref_trim_vhf") == ("-3040", stored), "a refused trim leaves the one in effect"
     finally:
         radio.link.setting("ref_trim_vhf", before)
         time.sleep(0.06)

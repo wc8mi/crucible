@@ -1544,7 +1544,9 @@ sign-extended to 10 bits, so receive and transmit sit at the same level.
 The user's reference trim ([radio-features.md](radio-features.md) 6.1) adds to this offset at every tune:
 `uvf_ref_trimmed` turns ppb into steps at 160 ppb a step and clamps to -128..127. The scale comes from the direct
 keying measurement in section 6 (41 and 43 steps put the carrier 149 Hz apart near 461 MHz, about 74 Hz a step).
-A step is 0.16 ppm, so the 0.1 ppm trim steps round to it. With a blank band (12.1) the offset is 0 and the trim still
+A step is 0.16 ppm (71 Hz at 445 MHz, 23 Hz at 145 MHz), so the 0.01 ppm trim steps round to it: the carrier moves
+every 16 trim steps, and the trim page's Hz shows the rounded shift (`ref_trim_hz`). There is no finer control: the
+AT1846S word is 62.5 Hz, and a finer offset on MOD1's other bits was not tried. With a blank band (12.1) the offset is 0 and the trim still
 applies.
 
 Checked on the radio (2026-10-30): DMR at 438.5 MHz, lowest power, read by an SDR's AFC once settled. +-5 ppm is 31

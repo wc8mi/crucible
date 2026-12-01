@@ -175,6 +175,12 @@ static bool ref_trim(int16_t ppb)
 	trim_ppb = ppb;
 	return true;
 }
+
+// Transmit is the main chip's (BK4819 or FD6818) word, in 10 Hz steps: the trim moves a carrier 10 Hz at a time
+static int32_t ref_trim_hz(uint32_t hz, int16_t ppb)
+{
+	return ref_trim_grid_hz(hz, ppb, 10u, 1u);
+}
 #endif
 
 // The C7000 modem's DC bias, as the stock firmware writes it at every receive set-up, in FM too (4.6): the TX center byte
@@ -843,6 +849,7 @@ const hal_radio_t db25d_radio = {
 #endif
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
+	.ref_trim_hz = ref_trim_hz,
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,

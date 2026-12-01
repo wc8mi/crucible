@@ -524,7 +524,8 @@ nothing else on the page trims the frequency. RadioFoundry powers the modem
 `make BOARD=db25d DB25D_TX_CENTER=N` replaces c, to sweep it on the radio: a few ppm per step is expected.
 
 The user's reference trim ([radio-features.md](radio-features.md) 6.1) leaves this bias alone: it is the factory's tune
-and the DMR modulation rides on it. RadioFoundry retunes the BK4819s instead. Receive: the LO at f x (1 + trim) + IF,
+and the DMR modulation rides on it. RadioFoundry retunes the BK4819s instead. The main chip's word is in 10 Hz units, so a transmit carrier moves 10 Hz at a time (`ref_trim_hz`); one 0.01 ppm
+trim step can leave it where it was. Receive: the LO at f x (1 + trim) + IF,
 which leaves the signal on the main chip's IF. Transmit: the main chip at f x (1 + trim), FM and every DMR burst. The next
 tune applies a new trim. Measured on the SDR bench (2026-10-30): +5.0 ppm moved the carrier +5.004 Hz per MHz and
 -5.0 ppm -5.008 Hz per MHz (5.000 expected). The trim covers +-10 ppm, less than the 23 ppm this radio read before the bias

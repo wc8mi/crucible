@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Reference oscillator trim (Settings > Advanced > Freq trim UHF / VHF; docs/spec/radio-features.md 6.1): parts per
-// billion of the reference, -10000..+10000 (+-10.0 ppm) in 100 ppb (0.1 ppm) steps, for a radio whose reference is
+// billion of the reference, -10000..+10000 (+-10.00 ppm) in 10 ppb (0.01 ppm) steps, for a radio whose reference is
 // off. A fraction of the reference moves every carrier by the same fraction, but a radio whose synthesizer or factory
 // calibration differs per band can need another value on VHF than on UHF, so there are two: one for the frequencies
 // below REF_TRIM_VHF_TOP_HZ, one for the rest. The radio task hands the board the value for the frequency it tunes
@@ -20,7 +20,7 @@
 #include "config.h"
 
 #define REF_TRIM_MAX_PPB	10000
-#define REF_TRIM_STEP_PPB	100
+#define REF_TRIM_STEP_PPB	10
 // The top of VHF (the ITU's 30-300 MHz): a frequency below it takes the VHF value, the rest the UHF value. Every band
 // in a board's table (board.bands) lies on one side, so a band takes one value over its whole range
 #define REF_TRIM_VHF_TOP_HZ	300000000u
@@ -51,6 +51,38 @@ static inline uint32_t ref_trim_tune_hz(uint32_t hz, int32_t ppb)
 {
 	int32_t n = (int32_t)(hz / 10000u) * ppb;
 	return hz + (uint32_t)((n + (n < 0 ? -50000 : 50000)) / 100000);
+}
+
+// What a synthesizer whose step is num / den Hz puts a carrier at hz under the trim, less hz: hz moved by ppb as
+// ref_trim_tune_hz does, then onto the nearest step, as the board's driver rounds it (hal_radio_t.ref_trim_hz)
+static inline int32_t ref_trim_grid_hz(uint32_t hz, int32_t ppb, uint64_t num, uint64_t den)
+{
+	uint64_t n = ((uint64_t)ref_trim_tune_hz(hz, ppb) * den + num / 2u) / num;
+	return (int32_t)((int64_t)((n * num + den / 2u) / den) - (int64_t)hz);
+}
+
+// What a trim of ppb moves a carrier at hz by, in Hz: the board's own answer (hal_radio_t.ref_trim_hz, its
+// synthesizer's or reference control's step), else the exact share
+static inline int32_t ref_trim_shift_hz(uint32_t hz, int32_t ppb)
+{
+	if (ref_trim_available() && board.radio->ref_trim_hz != NULL) {
+		return board.radio->ref_trim_hz(hz, (int16_t)ppb);
+	}
+	int64_t n = (int64_t)hz * ppb;
+	return (int32_t)((n + (n < 0 ? -500000000 : 500000000)) / 1000000000);
+}
+
+// The least a carrier at hz moves under the trim, in Hz: the first nonzero shift as the trim grows step by step (the
+// board's own step where it is coarser than REF_TRIM_STEP_PPB), 0 when none within 1 ppm
+static inline int32_t ref_trim_step_hz(uint32_t hz)
+{
+	for (int32_t ppb = REF_TRIM_STEP_PPB; ppb <= 1000; ppb += REF_TRIM_STEP_PPB) {
+		int32_t d = ref_trim_shift_hz(hz, ppb);
+		if (d != 0) {
+			return d < 0 ? -d : d;
+		}
+	}
+	return 0;
 }
 
 // Clamp to +-REF_TRIM_MAX_PPB, round to the nearest REF_TRIM_STEP_PPB

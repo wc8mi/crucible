@@ -5806,12 +5806,12 @@ static const ui_scr_def_t ds_screen = {
 // ======================= Freq trim (Settings > Advanced) =======================
 // The reference trim (radio/ref_trim.h; radio-features.md 6.1), one page for each band's value (its push argument: 1
 // VHF, 0 UHF), drawn as a volume-style page: the value in large type over a slider from -10 to +10 ppm, then what it
-// moves a carrier by at the band's calling frequency (440 or 144 MHz). Up / Down step 0.1 ppm (0.5
-// held) and are saved at once (a board that retunes for it does so once the trim holds still), so a counter or a
-// hotspot shows each step; # flips the sign. Digits type the size in tenths as a calculator does (4 5 = 4.5), keeping
-// the sign; OK sets it, OK with nothing typed leaves
+// moves a carrier by at the band's calling frequency (440 or 144 MHz), as the board's synthesizer or reference control
+// can place it (ref_trim_shift_hz). Up / Down step 0.01 ppm (0.1 held) and are saved at once (a board that retunes for
+// it does so once the trim holds still), so a counter or a hotspot shows each step; # flips the sign. Digits type the
+// size in hundredths as a calculator does (4 5 0 = 4.50), keeping the sign; OK sets it, OK with nothing typed leaves
 
-static int32_t trim_typed;		// tenths of a ppm typed so far
+static int32_t trim_typed;		// hundredths of a ppm typed so far
 static bool trim_typing, trim_neg;	// digits typed; the typed value's sign
 static bool trim_vhf;			// the page's band (its push argument)
 
@@ -5822,7 +5822,7 @@ static uint8_t trim_id(void)
 
 static int32_t trim_now(void)
 {
-	return trim_typing ? (trim_neg ? -trim_typed : trim_typed) * 100 : ui_svc_setting_get(trim_id());
+	return trim_typing ? (trim_neg ? -trim_typed : trim_typed) * 10 : ui_svc_setting_get(trim_id());
 }
 
 static void trim_store(int32_t ppb)
@@ -5834,17 +5834,17 @@ static void trim_store(int32_t ppb)
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 }
 
-// "-4.5", "+1.2", "0.0": the sign always shown but on 0 (a typed minus with no digits yet shows "-0.0")
+// "-4.50", "+1.23", "0.00": the sign always shown but on 0 (a typed minus with no digits yet shows "-0.00")
 static void sb_ppm_num(sbuf_t *b, int32_t ppb, bool minus)
 {
-	int32_t t = (ppb < 0 ? -ppb : ppb) / 100;
+	int32_t t = (ppb < 0 ? -ppb : ppb) / 10;
 	if (ppb < 0 || minus)
 		sb_chr(b, '-');
 	else if (ppb > 0)
 		sb_chr(b, '+');
-	sb_u32(b, (uint32_t)t / 10u, 1);
+	sb_u32(b, (uint32_t)t / 100u, 1);
 	sb_chr(b, '.');
-	sb_u32(b, (uint32_t)t % 10u, 1);
+	sb_u32(b, (uint32_t)t % 100u, 2);
 }
 
 #if CONFIG_UI_SETTINGS
@@ -5912,7 +5912,7 @@ static void trim_draw(void)
 	const font_t *f = roomy ? L->medium : L->small;
 	uint16_t mhz = trim_vhf ? 144u : 440u;
 	if (y + f->h <= L->hint_y) {
-		int32_t hz = ref_trim_hz_at(ppb, mhz);
+		int32_t hz = ref_trim_shift_hz(mhz * 1000000u, ppb);
 		sb_init(&b, buf, sizeof buf);
 		if (hz > 0)
 			sb_chr(&b, '+');
@@ -5941,7 +5941,7 @@ static void trim_draw(void)
 static void trim_set_typed(void)
 {
 	trim_typing = false;
-	trim_store((trim_neg ? -trim_typed : trim_typed) * 100);
+	trim_store((trim_neg ? -trim_typed : trim_typed) * 10);
 }
 
 static bool trim_key(const input_event_t *ev)
@@ -5953,9 +5953,9 @@ static bool trim_key(const input_event_t *ev)
 	if (dir != 0 && (press || ev->gesture == GESTURE_REPEAT || ev->action == ACT_ENC_STEP)) {
 		if (trim_typing)
 			trim_set_typed();
-		// A held key steps 0.5 ppm; a knob event carries its detents (up to 8, as the other number editors)
+		// A held key steps 0.1 ppm; a knob event carries its detents (up to 8, as the other number editors)
 		int n = ev->action != ACT_ENC_STEP ? 1 : ev->value < -8 || ev->value > 8 ? 8 : ev->value < 0 ? -ev->value : ev->value;
-		int32_t step = ev->gesture == GESTURE_REPEAT ? 5 * REF_TRIM_STEP_PPB : n * REF_TRIM_STEP_PPB;
+		int32_t step = ev->gesture == GESTURE_REPEAT ? 10 * REF_TRIM_STEP_PPB : n * REF_TRIM_STEP_PPB;
 		trim_store(ui_svc_setting_get(trim_id()) + dir * step);
 		ui_dirty();
 		return true;
@@ -5981,8 +5981,8 @@ static bool trim_key(const input_event_t *ev)
 			trim_neg = ui_svc_setting_get(trim_id()) < 0;
 		}
 		int32_t v = trim_typed * 10 + (ev->action - ACT_DIGIT_0);
-		if (v * 100 > REF_TRIM_MAX_PPB) {
-			ui_toast(TR(TRIM_TOAST_MAX, "Up to 10.0 ppm"));
+		if (v * 10 > REF_TRIM_MAX_PPB) {
+			ui_toast(TR(TRIM_TOAST_MAX, "Up to 10.00 ppm"));
 			return true;
 		}
 		trim_typed = v;
