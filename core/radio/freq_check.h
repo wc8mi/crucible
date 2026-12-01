@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Frequency check (Tools > Frequency check; docs/spec/radio-features.md 6.2): how far a received station's carrier is
+// Frequency check (Tools > Frequency check; docs/spec/radio-features.md 6.3): how far a received station's carrier is
 // from where this radio is tuned, in ppm of the band, from the modem's receive carrier samples (hal_rx_carrier.h).
 // One reading calibrates a band, since a reference error is the same share of every frequency in it.
 //
@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "hal_rx_carrier.h"
 
 #define FREQ_CHECK_WINDOW	16		// samples kept
@@ -28,6 +29,10 @@
 #define FREQ_CHECK_STEADY_MS	2000u		// ... within the last 2 s ...
 #define FREQ_CHECK_STEADY_PPB	100		// ... each within +-0.1 ppm of the result
 #define FREQ_CHECK_STEADY_Q4	(8 * 16)	// uncalibrated: each within +-8 counts of the raw midpoint
+#define FREQ_CHECK_CLIP_MARGIN	16		// phase extrema: within this many counts of the 14-bit limits is clipped
+#define FREQ_CHECK_MIN_SPAN_HZ	1500		// calibrated: a span under this is narrow (DMR and P25 outer symbols are
+						// +-1.8 to +-1.9 kHz, so a burst spans over 3.6 kHz)
+#define FREQ_CHECK_MIN_SPAN_Q4	(64 * 16)	// not calibrated: a span under 64 counts is narrow
 
 // Why freq_check_add dropped a sample (FC_OK: taken)
 typedef enum {
@@ -74,7 +79,7 @@ typedef struct {
 
 typedef struct {
 	freq_check_sample_t s[FREQ_CHECK_WINDOW];
-	uint8_t n, head;
+	uint8_t n;		// oldest first
 	uint8_t source;		// rx_carrier_source_t of the window
 	uint32_t hz;
 	int16_t trim_ppb;
@@ -96,10 +101,14 @@ bool freq_check_result(freq_check_t *fc, uint32_t now_ms, freq_check_result_t *r
 // The trim Apply sets: the band's current trim plus the measured ppb, clamped and rounded to REF_TRIM_STEP_PPB
 int16_t freq_check_apply_ppb(int16_t trim_ppb, int32_t measured_ppb);
 
-// The board offers samples on this radio (board.dmr or board.air has rx_carrier): Tools shows the item. Never without
-// CONFIG_FREQ_CHECK
+#if CONFIG_FREQ_CHECK
+// The board offers samples on this radio (board.dmr or board.air has rx_carrier) and has a trim: Tools shows the item
 bool freq_check_available(void);
 // Read the board's latest sample, if any, and offer it with the radio's state (UI task). True when one was taken
 bool freq_check_poll(freq_check_t *fc, uint32_t now_ms);
+#else
+static inline bool freq_check_available(void) { return false; }
+static inline bool freq_check_poll(freq_check_t *fc, uint32_t now_ms) { (void)fc; (void)now_ms; return false; }
+#endif
 
 #endif
