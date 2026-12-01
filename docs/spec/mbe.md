@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # The MBE voice core
 
@@ -32,7 +33,7 @@ A frame is 20 ms (160 samples at 8 kHz) of parameters (`mbe_params_t`):
 |---|---|
 | `MBE_NO_ENHANCE` | no spectral amplitude enhancement: the front end already enhanced the amplitudes |
 | `MBE_UV_DENSITY` | an unvoiced amplitude is a spectral density over the whole band: the band's noise power is the amplitude's times w0 / 2^32, the harmonic's share of the spectrum. Without the flag an unvoiced amplitude is the band's level, like a voiced one's. The estimator reads the flag too, so an encoder codes what its decoder plays |
-| `MBE_PHASE_REGEN` | voiced phases from the amplitudes (1.2), not random offsets scaled by the frame's unvoiced share |
+| `MBE_PHASE_REGEN` | voiced phases from the amplitudes (1.2), not the fixed offsets of 2 |
 
 The last two are built, and defined, only with a front end that sets them: `CONFIG_MBE_OPTS`, derived in
 `core/config.h`, on with `CONFIG_MBE2400`. A build with the full-rate front end alone leaves their code out. Another
@@ -64,8 +65,8 @@ The phases follow the envelope from frame to frame and do not depend on the nois
 | Step | What |
 |---|---|
 | Enhancement | the amplitudes are weighted by the envelope's shape, the frame's energy kept (TIA-102.BABA) |
-| Voiced part | an oscillator per voiced harmonic, amplitudes and frequency moved linearly across the frame from the last frame's |
-| Unvoiced part | 320 samples of white noise under a Hann window, its spectrum set band by band to the unvoiced harmonics' levels, back to time, overlap-added |
+| Voiced part | an oscillator per voiced harmonic, amplitudes and frequency moved linearly across the frame from the last frame's. Harmonic l's phase is l times the fundamental's plus a fixed offset, scrambled from l and the same in every frame |
+| Unvoiced part | 320 samples of white noise under a Hann window, its spectrum set band by band to the unvoiced harmonics' levels (a band's rms 0.672 times its amplitude), back to time, overlap-added |
 | Output | a DC blocker, clipped to 16 bits |
 
 ### 2.1 Concealment
@@ -77,6 +78,23 @@ before. Both return the count of bad frames in a row; past the repeats the front
 
 A frame with L 0 is a good frame that plays silence: a repeat after such a frame is silent too. A front end that
 conceals another way (a frame of its own making in place of the lost one) passes that frame as a good one.
+
+### 2.2 Levels and phases
+
+The full-rate codec's levels are matched to another full-rate coder, mutara-codecs' imbe-native, so frames from
+either end play at the other decoder's level. They are checked against two more: Pavel Yazev's imbe_vocoder (as in
+OP25) and the float reference decoder of `tests/host/mbeTest.c`, which scales its output by 7 as mbelib does.
+
+| Value | Where | Set to |
+|---|---|---|
+| Output gain, 2.27 | `IMBE_OUT_GAIN`, `imbe_q.h` | the other decoder's voiced level on its own frames, within 0.2 dB; the encoder divides by the same gain, so a voiced frame codes the other encoder's amplitudes |
+| Unvoiced noise, 0.672 times the amplitude | `G_NOISE`, `mbe_synth.c` | the other decoder's noise level on its own frames, within 0.2 dB |
+| Unvoiced amplitude | `C_UNVOICED`, `mbe_est.c` | what the other encoder writes for white noise: through either decoder, noise comes out 2.4 dB under the input level, as through the other coder's own pair |
+| Phase offsets | `set_phases`, `mbe_synth.c` | fixed per harmonic. Zero offsets line the harmonics up into one pulse per period, about 4 dB over speech's crest factor. Offsets drawn anew each frame break each harmonic's phase at every frame boundary: noise 16 dB under a 2 kHz tone, against 43 dB |
+
+`tests/host/mbeTest.c` decodes frames of the other coder's encoder (noise and a buzz) and checks the level against
+its decoder's. The measurements, before and after, are in
+[imbe-reference-match.md](../crucible/imbe-reference-match.md).
 
 ## 3. Analysis (`mbe_est.c`)
 

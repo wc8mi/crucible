@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **P25 and YSF VW voice level and quality.** The full-rate IMBE codec now matches other IMBE coders
+  ([imbe-reference-match.md](../crucible/imbe-reference-match.md)). Before, other radios heard Crucible about 10 dB
+  quiet, and Crucible played other radios about 10 dB hot, so loud speech clipped. Noise sounds (s, sh, f) were
+  rendered at the wrong level, and each harmonic's phase jumped at every 20 ms frame, which gave a rough, gargled
+  voice. Untested on the air.
 - **DB25-D PRO paused** (Regula u53). The radio is experimental, with numerous known issues, and its development is
   paused. v0.5.1 is its last image: CI and later releases leave it out (crucible.toml `[[paused]]`). The flasher still
   lists it, offers only v0.5.1 and older, and says it is experimental. The Codeplug Editor still reads and writes it,
