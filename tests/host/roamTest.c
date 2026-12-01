@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DMR repeater roaming (docs/spec/dmr-roaming.md): the engine (core/radio/roam.c) on its own, then through the radio
 // core (radio_sm.c) against a fake board whose repeaters sit on frequencies: each one, while up, sends idle bursts
 // with base station sync and its color code through the simulated modem, at a signal level the test sets; a sleeping
@@ -601,6 +602,7 @@ static struct {
 } hw;
 
 static uint32_t now;
+uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 
 static rpt_t *rpt_on_rx(void)
 {

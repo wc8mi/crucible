@@ -4559,6 +4559,7 @@ static void test_ui_requests(void)
 // requests go straight into the state machine here instead of through radio_task.c's queue ----
 
 uint32_t hal_millis(void) { return now; }
+uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
 uint32_t radio_view_serial(void) { return sm.serial; }
@@ -4812,6 +4813,18 @@ static void test_ui_dual(void)
 		CHECK(!t.full && strstr(buf, "dual.a=0:0\ndual.b=2:1\n") != NULL && strstr(buf, at) != NULL);
 	}
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF && sm.view.zone_index == 2 && sm.view.zone_pos == 1);
+	{
+		// The scan section: a zone scan's empty stops (u62)
+		req(RREQ_SCAN, RSCAN_ZONE);
+		run(1000);
+		static char buf[DL_REPLY_MAX - 6 - 16];
+		dl_text_t t;
+		dl_text_init(&t, buf, sizeof buf);
+		debuglink_view_scan(&sm.view, &t);
+		CHECK(sm.view.scan == SCAN_ZONE && !t.full && strstr(buf, "scan.t_same=") != NULL &&
+		      strstr(buf, "scan.t_change=") != NULL);
+		req(RREQ_SCAN, RSCAN_STOP);
+	}
 	// The VFO's settings while on a channel, and the VFO as A
 	req(RREQ_VFO, 1);
 	req(RREQ_VFO, 0);

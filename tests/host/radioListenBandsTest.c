@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The receive-only bands in the radio core (docs/spec/airband-and-broadcast.md): air band AM (3, CONFIG_AM_RX) and
 // broadcast FM (4, CONFIG_BCAST_FM). Which channels are received in AM or on the broadcast receiver, both are receive
 // only (PTT, split TX, DMR and the hotspot refused there), the squelch on the signal strength with no sub-audio, the
@@ -21,6 +22,7 @@ static int checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 static uint32_t now;
+uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 
 static struct {
 	uint32_t rx_hz;

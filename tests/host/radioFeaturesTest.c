@@ -42,6 +42,7 @@ typedef struct {
 } sig_t;
 
 static uint32_t now;
+uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 
 static struct {
 	uint32_t rx_hz;
@@ -752,6 +753,42 @@ static void test_scan_engine(void)
 		scan_nuisance_hz(&s, hz);
 	}
 	CHECK(scan_next_hz(&s, 146000000, 25000) == 0);
+
+	// Early exit: quiet polls count only past the settle, any other poll starts the count again, and a carrier heard
+	// once on the stop keeps the full dwell
+	scan_t q;
+	memset(&q, 0, sizeof(q));
+	scan_cfg_t qc = { .dwell_ms = 150, .probe_ms = 300, .delay_ms = 2000, .quiet_polls = 3 };
+	scan_begin(&q, SCAN_ZONE, &qc, 0);
+	scan_tuned(&q, 1000);
+	scan_quiet(&q, 1025, true);	// settling: not counted
+	CHECK(q.quiet == 0 && scan_poll(&q, 1025, false, false, false) == SCAN_ACT_NONE);
+	scan_quiet(&q, 1050, true);
+	CHECK(scan_poll(&q, 1050, false, false, false) == SCAN_ACT_NONE);
+	scan_quiet(&q, 1075, false);	// not quiet: the count starts again
+	CHECK(q.quiet == 0 && scan_poll(&q, 1075, false, false, false) == SCAN_ACT_NONE);
+	scan_quiet(&q, 1100, true);
+	scan_quiet(&q, 1125, true);
+	CHECK(scan_poll(&q, 1125, false, false, false) == SCAN_ACT_NONE);
+	scan_quiet(&q, 1149, true);
+	CHECK(scan_poll(&q, 1149, false, false, false) == SCAN_ACT_NEXT && q.quiet_exits == 1);
+	scan_tuned(&q, 2000);
+	CHECK(q.quiet == 0);
+	scan_quiet(&q, 2050, false);
+	CHECK(scan_poll(&q, 2050, false, true, false) == SCAN_ACT_NONE);	// a carrier: heard on this stop
+	for (uint32_t ms = 2075; ms < 2150; ms += 25) {
+		scan_quiet(&q, ms, true);
+		CHECK(scan_poll(&q, ms, false, false, false) == SCAN_ACT_NONE);
+	}
+	CHECK(q.quiet_exits == 1);
+	qc.quiet_polls = 0;	// off: the full dwell
+	scan_begin(&q, SCAN_ZONE, &qc, 3000);
+	scan_tuned(&q, 3000);
+	for (uint32_t ms = 3050; ms < 3150; ms += 25) {
+		scan_quiet(&q, ms, true);
+		CHECK(scan_poll(&q, ms, false, false, false) == SCAN_ACT_NONE);
+	}
+	CHECK(scan_poll(&q, 3150, false, false, false) == SCAN_ACT_NEXT && q.quiet_exits == 0);
 }
 
 // ---- the battery monitor on its own ----
@@ -1333,6 +1370,10 @@ static void test_zone_scan(void)
 	hw.sig[0].hz = 0;
 
 	// Monitor pauses the stepping
+	// (on an FM stop: on DMR the key toggles digital monitor instead)
+	for (int i = 0; i < 200 && sm.view.ch.mode != RADIO_MODE_FM; i++) {
+		run(5);
+	}
 	req(RREQ_MONITOR, 1);
 	uint16_t at = sm.view.zone_pos;
 	run(2000);
@@ -1347,6 +1388,9 @@ static void test_zone_scan(void)
 	// Stop: stays where it is
 	req(RREQ_SCAN, RSCAN_ZONE);
 	run(400);
+	for (int i = 0; i < 200 && sm.view.zone_pos == 0; i++) {
+		run(5);
+	}
 	at = sm.view.zone_pos;
 	req(RREQ_SCAN, RSCAN_STOP);
 	run(1000);
@@ -1720,6 +1764,145 @@ static void hear_call(uint32_t dst, uint8_t cc, int superframes, bool end)
 	}
 }
 
+// u62: an empty stop costs the dwell from its retune to the next, counted by the mode it came from (the debug link's
+// scan.t_same and scan.t_change). The zone mixes FM and DMR channels, so both kinds are seen; a paused stop, or one
+// with a signal, is not counted
+static void test_scan_stop_times(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(6000);
+	const radio_scan_time_t *same = &sm.view.scan_t[SCAN_T_SAME], *chg = &sm.view.scan_t[SCAN_T_CHANGE];
+	printf("# scan stops: same %u avg %u max %u ms; change %u avg %u max %u ms\n", same->n, same->stop_ms,
+	       same->stop_max_ms, chg->n, chg->stop_ms, chg->stop_max_ms);
+	CHECK(same->n > 0 && chg->n > 0);
+	// Early exit: FM stops leave at 75 ms, DMR ones at 100 once the floor has 4 stops (150 before)
+	CHECK(same->stop_ms < RADIO_SCAN_DWELL_MS && same->stop_max_ms <= RADIO_SCAN_DWELL_MS);
+	CHECK(chg->stop_ms < RADIO_SCAN_DWELL_MS && chg->stop_max_ms <= RADIO_SCAN_DWELL_MS);
+	CHECK(sm.view.scan_quiet > 0 && sm.view.scan_quiet <= same->n + chg->n);
+	CHECK(same->tune_us == 0 && chg->tune_us == 0);	// the sim's retune takes no time on its clock
+	// A new scan starts the count again. A carrier on one channel: that stop is probed, not counted
+	req(RREQ_SCAN, RSCAN_STOP);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan_t[SCAN_T_SAME].n == 0 && sm.view.scan_t[SCAN_T_CHANGE].n == 0);
+	signal_on(0, 438500000, 30, no_tone);
+	run(6000);
+	CHECK(sm.view.scan_t[SCAN_T_SAME].stop_max_ms <= RADIO_SCAN_DWELL_MS &&
+	      sm.view.scan_t[SCAN_T_CHANGE].stop_max_ms <= RADIO_SCAN_DWELL_MS);
+	req(RREQ_SCAN, RSCAN_STOP);
+	hw.sig[0].hz = 0;
+}
+
+// How long the zone scan's next stop at pos lasts, from its retune to the next (ms; 0 if it never got there or never left)
+static uint32_t stop_ms_at(uint16_t pos)
+{
+	for (int i = 0; i < 2000 && sm.view.zone_pos != pos; i++) {
+		run(5);
+	}
+	if (sm.view.zone_pos != pos) {
+		return 0;
+	}
+	uint32_t t0 = sm.scan.tuned_ms;
+	for (int i = 0; i < 2000 && sm.view.zone_pos == pos; i++) {
+		run(5);
+	}
+	return sm.view.zone_pos != pos ? sm.scan.tuned_ms - t0 : 0;
+}
+
+// Early exit (radio-features.md 2, early exit): a clearly empty stop leaves before the dwell, any carrier the usual
+// tests hear keeps its full listen and probe
+static void test_scan_early_exit(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	// FM: two quiet polls past the settle. DMR: the full dwell until 4 stops have a floor, then three quiet polls
+	CHECK(stop_ms_at(4) == 75);
+	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS);
+	run(4000);
+	CHECK(scan_floor_stops(&sm.scan) >= SCAN_QUIET_FLOOR_STOPS);
+	CHECK(stop_ms_at(5) == 100);
+	uint16_t quiet = sm.view.scan_quiet;
+	CHECK(quiet > 0);
+
+	// FM: a weak carrier, its noise under the open line + 6 dB, keeps the full dwell; one above the line holds
+	uint8_t line = radio_sm_squelch_open_below(sm.view.squelch != 0 ? sm.view.squelch : RADIO_SQUELCH_DEFAULT);
+	signal_on(0, 145500000, (uint8_t)(line + RADIO_SCAN_QUIET_NOISE_DB - 1), no_tone);
+	CHECK(stop_ms_at(4) == RADIO_SCAN_DWELL_MS);
+	hw.sig[0].noise = (uint8_t)(line + RADIO_SCAN_QUIET_NOISE_DB);
+	CHECK(stop_ms_at(4) == 75);
+	hw.sig[0].noise = (uint8_t)(line - 1);
+	for (int i = 0; i < 2000 && !(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(5);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);
+	hw.sig[0].hz = 0;
+	for (int i = 0; i < 2000 && sm.view.zone_pos == 4; i++) {
+		run(5);
+	}
+
+	// DMR whose noise reading doesn't follow the signal (gotchas 17.3): a carrier 1 dB over the floor + 6 dB, under
+	// the strength test's line, keeps the full dwell
+	signal_on(0, 438500000, 120, no_tone);
+	hw.sig[0].dbm = (int16_t)(-125 + RADIO_SCAN_QUIET_FLOOR_DB + 1);
+	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS);
+	// ... at the floor + 6 dB: clearly empty
+	hw.sig[0].dbm = (int16_t)(-125 + RADIO_SCAN_QUIET_FLOOR_DB);
+	CHECK(stop_ms_at(5) == 100);
+	// A carrier the strength test hears, there from the retune: the full dwell, then the probe
+	hw.sig[0].dbm = -95;
+	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
+	// Direct mode: bursts 30 ms in every 60 and nothing between them: still heard and probed
+	hw.sig[0].tdma = true;
+	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
+	hw.sig[0].tdma = false;
+	// A carrier that keys up after a quiet poll: heard before the third, so the stop stays
+	hw.sig[0].hz = 0;
+	for (int i = 0; i < 2000 && sm.view.zone_pos != 5; i++) {
+		run(5);
+	}
+	run(SCAN_SETTLE_MS + 5);
+	hw.sig[0].hz = 438500000;
+	uint32_t t0 = sm.scan.tuned_ms;
+	for (int i = 0; i < 2000 && sm.view.zone_pos == 5; i++) {
+		run(5);
+	}
+	CHECK(sm.scan.tuned_ms - t0 == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
+	hw.sig[0].hz = 0;
+	hw.sig[0].dbm = 0;
+
+	// A busy band: the floor learned high (-90 dBm on every stop). The lines move up with it: a carrier the strength
+	// test hears still probes, one under the test's line keeps the full dwell, and only the floor itself leaves early
+	req(RREQ_SCAN, RSCAN_STOP);
+	hw.floor_dbm = -90;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(5000);
+	int16_t fl;
+	CHECK(scan_floor(&sm.scan, &fl) && fl == -90 && scan_floor_stops(&sm.scan) >= SCAN_QUIET_FLOOR_STOPS);
+	CHECK(stop_ms_at(5) == 100);
+	signal_on(0, 438500000, 120, no_tone);
+	hw.sig[0].dbm = -60;
+	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
+	hw.sig[0].dbm = (int16_t)(-90 + RADIO_SCAN_QUIET_FLOOR_DB + 1);
+	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS);
+	hw.sig[0].hz = 0;
+	hw.sig[0].dbm = 0;
+	hw.floor_dbm = 0;
+
+	// Dual watch keeps the full dwell
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan_quiet >= quiet);	// the last scan's count stays after it
+	req(RREQ_ZONE_POS, 0);
+	req2(RREQ_SCAN, RSCAN_DUAL, 4);
+	CHECK(sm.view.scan == SCAN_DUAL);
+	run(2000);
+	CHECK(sm.scan.quiet_exits == 0 && sm.scan.steps > 4);
+	req(RREQ_SCAN, RSCAN_STOP);
+}
+
 static void test_mixed_scan(void)
 {
 	start();
@@ -1730,7 +1913,9 @@ static void test_mixed_scan(void)
 	CHECK(sm.view.zone_pos == 5 && sm.view.ch.mode == RADIO_MODE_DMR && sim.started);
 	run(300);
 	CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_PROBE);
-	run(700);
+	for (int i = 0; i < 160 && sm.view.zone_pos == 5; i++) {
+		run(5);
+	}
 	CHECK(sm.view.zone_pos != 5 && !sim.started);	// back on FM: the stack let go of the modem
 	// Next time round a call is on: the scan holds on it
 	for (int i = 0; i < 200 && sm.view.zone_pos != 5; i++) {
@@ -1743,7 +1928,12 @@ static void test_mixed_scan(void)
 	CHECK(sm.view.zone_pos == 5);
 	run(1000);
 	CHECK(sm.view.scan_phase == SCAN_PH_RESUME);
-	run(RADIO_SCAN_DELAY_MS - 500);
+	run(RADIO_SCAN_DELAY_MS - 1200);
+	CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_RESUME);
+	// The delay ends: on (the carrier stays, so the sweep comes back here soon: look as it leaves)
+	for (int i = 0; i < 160 && sm.view.zone_pos == 5; i++) {
+		run(5);
+	}
 	CHECK(sm.view.zone_pos != 5);
 	req(RREQ_SCAN, RSCAN_STOP);
 	hw.sig[0].hz = 0;
@@ -5236,6 +5426,8 @@ int main(void)
 	test_scan_resume_hold();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
+	test_scan_stop_times();
+	test_scan_early_exit();
 	test_mixed_scan();
 	test_scan_dmr_mid_call();
 	test_scan_dmr_digital_monitor();
