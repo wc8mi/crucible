@@ -46,6 +46,15 @@ gain keeps its counts. The test reports which (level_verdict). `default` takes 0
 
     RFOUNDRY_FREQ_CHECK_LEVELS=default python3 -m pytest tests/hil/test_freq_check_sweep.py --manual -s
 
+RFOUNDRY_FREQ_CHECK_AFC=abba splits the zero (run 8): the AF level at the measuring set-up's (AFC_LEVEL, or
+RFOUNDRY_FREQ_CHECK_FD_REG), held for the whole run. First a precheck with the AFC on: the trim at 0 and +-AFC_PRE_HZ;
+the step medians must be flat (is_flat), so the AFC takes the whole offset. Then, at the trim as it was, blocks of
+LEVEL_S with the AFC on and off, A B B A. With the AFC on, the carrier error is about 0, so that midpoint is the fixed
+part: the zero. Off minus on is the carrier, in Hz through RFOUNDRY_FREQ_CHECK_MHZ_PER_COUNT (default AFC_MHZ_PER_COUNT).
+The A A and B B differences show the drift over the run:
+
+    RFOUNDRY_FREQ_CHECK_AFC=abba python3 -m pytest tests/hil/test_freq_check_sweep.py --manual -s
+
 Both bands' Freq trims are read before anything changes and put back exactly as they were when the test ends for
 any reason: success, failure, skip or Ctrl-C (trims_restored). The restored values are printed and read back. Run it
 with -s to see the report:
@@ -114,6 +123,13 @@ LEVEL_BURSTS = 30       # ... and until this many bursts after settling, up to S
 LEVEL_ORDER = (0, 1, 1, 0)      # A B B A: a steady drift cancels between the two levels
 LEVEL_LOST = 0.25       # a lower-level block short of bursts at under this share of the block before's rate: no sync
 LEVEL_PAIRS = (("0x48[3:0]-=2", "0x48[3:0]-=3"), ("0x48[3:0]-=1", "0x48[3:0]-=2"))   # the default, its fallback
+
+# The AFC run (RFOUNDRY_FREQ_CHECK_AFC=abba): the zero from the AFC-on midpoint, at the measuring set-up's level
+AFC_LEVEL = "0x48[3:0]-=2"      # the FD6818 measuring set-up's AF cut (bench 6a)
+AFC_PRE_HZ = 500        # the precheck's trim steps, inside the AFC's range at any afc_range
+AFC_PRE_STEPS = (0, AFC_PRE_HZ, -AFC_PRE_HZ, 0)
+AFC_ORDER = (True, False, False, True)  # AFC on, off, off, on
+AFC_MHZ_PER_COUNT = 3205        # bench 6a: 312 counts a kHz
 
 
 def band_key(hz):
@@ -572,13 +588,134 @@ def _levels(link, pairs, report=print):
     return record
 
 
+@contextlib.contextmanager
+def afc_kept(link, report=print):
+    """Read 0x73 and put it back however the block ends, whatever the block switched (afc_set)."""
+    orig = link.chip_reg(FD_CHIP, FD_REG_AFC)
+    report(f"FD6818 AFC 0x73 = 0x{orig:04X}: {afc_word(orig)}")
+    try:
+        yield orig
+    finally:
+        try:
+            back = link.chip_reg(FD_CHIP, FD_REG_AFC, orig)
+        except Exception as e:
+            report(f"FD6818 AFC NOT RESTORED ({e}): write 0x73 = 0x{orig:04X}, or restart the radio")
+        else:
+            report(f"FD6818 AFC restored: 0x73 = 0x{back:04X}" if back == orig else
+                   f"FD6818 AFC NOT RESTORED: 0x73 reads 0x{back:04X}, was 0x{orig:04X}; restart the radio")
+
+
+def afc_set(link, orig, on):
+    """The AFC on or off from the original word (its range kept): the word read back."""
+    return link.chip_reg(FD_CHIP, FD_REG_AFC, (orig & ~AFC_DISABLE) if on else (orig | AFC_DISABLE))
+
+
+def afc_verdict(blocks, mhz_per_count):
+    """The A B B A blocks (each {'afc_on', 'samples'}): {'zero' (the AFC-on midpoint, counts), 'zero_q4', 'carrier'
+    (off minus on, counts), 'carrier_hz', 'sd', 'drift_on', 'drift_off' (second block minus first, counts), 'on',
+    'off'}, or None when either has no clean midpoint."""
+    on = level_stats([x for b in blocks if b["afc_on"] for x in b["samples"]])
+    off = level_stats([x for b in blocks if not b["afc_on"] for x in b["samples"]])
+    if on["mid"] is None or off["mid"] is None:
+        return None
+
+    def drift(want):
+        mids = [level_stats(b["samples"])["mid"] for b in blocks if b["afc_on"] == want]
+        return mids[-1] - mids[0] if len(mids) >= 2 and None not in mids else None
+    carrier = off["mid"] - on["mid"]
+    return {"zero": on["mid"], "zero_q4": round(on["mid"] * 16), "carrier": carrier,
+            "carrier_hz": carrier * mhz_per_count / 1000, "sd": math.hypot(on["sem"], off["sem"]),
+            "drift_on": drift(True), "drift_off": drift(False), "on": on, "off": off}
+
+
+def _afc_abba(link, saved, mhz_per_count, report=print):
+    """The AFC run (AF level already set, AFC word kept by the caller): the precheck, then A B B A. The record."""
+    core = link.view(["core", "air"])
+    if core.get("rxcarrier.built") != "1":
+        skip("not_built", "built without CONFIG_RX_CARRIER_DIAG")
+    if core.get("mode") != "dmr":
+        skip("state", f"the radio is on a {core.get('mode')} channel: choose the DMR channel the station is on")
+    hz = int(core["rx_hz"])
+    key = band_key(hz)
+    if key not in saved:
+        skip("not_built", "the radio has no Freq trim")
+    before = saved[key]
+    orig = link.chip_reg(FD_CHIP, FD_REG_AFC)
+    report(f"\nFrequency check AFC run at {hz / 1e6:.5f} MHz ({key} {before} ppb). Keep the station transmitting: "
+           f"a precheck with the AFC on at 0 and +-{AFC_PRE_HZ} Hz, then {len(AFC_ORDER)} blocks of {LEVEL_S:.0f} s.")
+    input("Press Enter when the radio is receiving the station... ")
+    record = {"mode": "afc", "hz": hz, "key": key, "trim_before": before, "afc_word": orig,
+              "mhz_per_count": mhz_per_count, "precheck": [], "blocks": []}
+
+    # Precheck: the AFC must take the whole offset, or its midpoint isn't the zero
+    afc_set(link, orig, True)
+    xs, ys = [], []
+    for step_hz in AFC_PRE_STEPS:
+        link.setting(key, before + round(step_hz * 1e9 / hz))
+        time.sleep(SETTING_GAP_S)
+        applied = int(link.view(["storage"])[key])
+        offset = -(applied - before) * hz / 1e9
+        samples = read_samples(link, report=report)
+        st = level_stats(samples)
+        record["precheck"].append({"step_hz": step_hz, "offset_hz": offset, "samples": samples})
+        report(f"  AFC on, {step_hz:+5d} Hz: {st['n']} bursts, {st['clean']} clean"
+               + (f", midpoint {st['mid']:.1f}" if st["mid"] is not None else ""))
+        if st["clean"] >= MIN_SAMPLES:
+            xs.append(offset / 1000)
+            ys.append(st["mid"])
+    link.setting(key, before)
+    time.sleep(SETTING_GAP_S)
+    if len(set(xs)) < 3:
+        report("Precheck: too few steps with clean bursts to tell whether the AFC is flat")
+        record.update({"flat": None, "verdict": None})
+        return record
+    a, b, r2, res = fit(xs, ys)
+    flat = is_flat(b, r2)
+    record.update({"flat": flat, "precheck_counts_per_khz": b, "precheck_r2": r2})
+    report(f"Precheck: AFC on, {b:+.2f} counts/kHz, R^2 {r2:.3f}: "
+           + ("flat, the AFC takes the offset" if flat else "NOT flat: the AFC leaves part of the offset, so its "
+              "midpoint is not the zero; no verdict"))
+    if not flat:
+        record["verdict"] = None
+        return record
+
+    for on in AFC_ORDER:
+        afc_set(link, orig, on)
+        samples = read_samples(link, min_s=LEVEL_S, bursts=LEVEL_BURSTS, report=report)
+        record["blocks"].append({"afc_on": on, "samples": samples})
+        st = level_stats(samples)
+        report(f"  AFC {'on ' if on else 'off'}: {st['n']} bursts, {st['clean']} clean"
+               + (f", midpoint {st['mid']:.1f} +- {st['sem']:.1f}, span {st['span']:.0f}" if st["mid"] is not None
+                  else ""))
+    v = report_afc(record["blocks"], mhz_per_count, report)
+    record["verdict"] = v
+    return record
+
+
+def report_afc(blocks, mhz_per_count, report=print):
+    """afc_verdict, printed."""
+    v = afc_verdict(blocks, mhz_per_count)
+    if v is None:
+        report("AFC on or off without a clean midpoint: no verdict")
+        return None
+    report(f"AFC on (the zero): {v['zero']:+.1f} +- {v['on']['sem']:.1f} counts -> zero_q4 = {v['zero_q4']}, "
+           f"{v['on']['clean']} of {v['on']['n']} clean")
+    report(f"AFC off: {v['off']['mid']:+.1f} +- {v['off']['sem']:.1f} counts, {v['off']['clean']} of {v['off']['n']} clean")
+    report(f"Carrier (off - on): {v['carrier']:+.1f} +- {v['sd']:.1f} counts = {v['carrier_hz']:+.0f} Hz at "
+           f"{mhz_per_count} mHz/count (the station minus the radio)")
+    for name, d in (("on", v["drift_on"]), ("off", v["drift_off"])):
+        if d is not None:
+            report(f"  drift, AFC {name}, last block minus first: {d:+.1f} counts ({d * mhz_per_count / 1000:+.0f} Hz)")
+    return v
+
+
 @pytest.mark.manual
 @pytest.mark.feature("freq_check")
 @pytest.mark.needs_switch("RX_CARRIER_DIAG")
 def test_freq_check_sweep(radio):
     afc = os.environ.get("RFOUNDRY_FREQ_CHECK_AFC", "")
-    if afc not in ("", "off"):
-        pytest.fail(f"RFOUNDRY_FREQ_CHECK_AFC={afc}: only 'off' (or unset)")
+    if afc not in ("", "off", "abba"):
+        pytest.fail(f"RFOUNDRY_FREQ_CHECK_AFC={afc}: only 'off', 'abba' (or unset)")
     fd = has_fd6818(radio.link)
     with contextlib.suppress(Exception):
         rf = {k: v for k, v in radio.link.support().items() if k.startswith("hw.rf")}
@@ -592,6 +729,22 @@ def test_freq_check_sweep(radio):
     if writes and not fd:
         skip("no_hw", "RFOUNDRY_FREQ_CHECK_FD_REG needs an FD6818 receiver (support info hw.rf)")
     levels = os.environ.get("RFOUNDRY_FREQ_CHECK_LEVELS", "")
+    if afc == "abba":
+        if levels:
+            pytest.fail("RFOUNDRY_FREQ_CHECK_AFC=abba and RFOUNDRY_FREQ_CHECK_LEVELS are separate runs: set one")
+        if not fd:
+            skip("no_hw", "RFOUNDRY_FREQ_CHECK_AFC=abba needs an FD6818 receiver (support info hw.rf)")
+        try:
+            mhz = int(os.environ.get("RFOUNDRY_FREQ_CHECK_MHZ_PER_COUNT", "") or AFC_MHZ_PER_COUNT)
+        except ValueError:
+            pytest.fail("RFOUNDRY_FREQ_CHECK_MHZ_PER_COUNT: an integer, milli-Hz a count")
+        with trims_restored(radio.link) as saved, afc_kept(radio.link), \
+                fd_regs_restored(radio.link, writes or parse_fd_regs(AFC_LEVEL)):
+            record = _afc_abba(radio.link, saved, mhz)
+        _save(record)
+        if record["verdict"] is None:
+            skip("state", "no AFC verdict: the precheck wasn't flat, or too few clean bursts")
+        return
     if levels:
         try:
             pairs = parse_levels(levels)
@@ -814,7 +967,7 @@ def test_trims_restored_unreadable(fast):
 
 def test_is_flat():
     assert is_flat(1.5, 0.99)                   # too little slope
-    assert is_flat(-49.5, 0.0004)               # the 2026-12-01 DM-32 bench: a slope fitted to noise
+    assert is_flat(-49.5, 0.0004)               # the 2026-12-01 bench: a slope fitted to noise
     assert not is_flat(12.0, 0.97)
     assert not is_flat(-12.0, 0.85)
 
@@ -900,7 +1053,7 @@ def test_has_fd6818():
 # ── classification, fits and intermittent traffic without a radio ──
 
 def test_classify_bench_pair():
-    """The DM-32 bench's -1213 / +1216 is both extremes at the limit, whatever the old image's 14-bit test said."""
+    """The bench radio's -1213 / +1216 is both extremes at the limit, whatever the old image's 14-bit test said."""
     assert classify(-1213, 1216, 1216) == "both"
     assert classify(-1213, 1114, 1216) == "low"         # +250 Hz with the AFC off
     assert classify(-966, 1216, 1216) == "high"         # -1000 Hz
@@ -940,7 +1093,7 @@ def test_analyze_clean_line():
     assert abs(r["high"]["b"] - 0.3) < 1e-9 and abs(r["low"]["b"] - 0.3) < 1e-9
 
 
-BENCH4 = (     # bench 4 (DM-32, FD6818 set-up A, AFC off, a hotspot, image 29208cb3): each step's offset and its
+BENCH4 = (     # bench 4 (FD6818 set-up A, AFC off, a hotspot, image 29208cb3): each step's offset and its
                # (low, high) bursts after settling, in order
     (-0.0, (
         (-1204, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216), (-1213, 1216),
@@ -1293,6 +1446,60 @@ def test_levels_every_pair_lost(monkeypatch):
     assert rec["verdict"] is None and "Every pair lost sync at its lower level: no verdict" in lines
 
 
+class AfcRadio(FakeRadio):
+    """FakeRadio with a midpoint of fixed + 0.312 counts/Hz x (station minus radio), the station carrier_hz off at the
+    trim of -120; with the AFC on, only leak of the offset stays."""
+
+    def __init__(self, clock, fixed, carrier_hz, leak=0.0, **kw):
+        super().__init__(clock, on_s=1000.0, off_s=1.0, **kw)
+        self.reg[0x48] = 0xBBBF
+        self.fixed, self.carrier_hz, self.leak = fixed, carrier_hz, leak
+
+    def view(self, sections):
+        v = super().view(sections)
+        if v.get("rxcarrier.valid") == "1":
+            off = self.carrier_hz - (self.trim["ref_trim"] + 120) * 0.4384
+            share = 1.0 if self.reg[FD_REG_AFC] & AFC_DISABLE else self.leak
+            jitter = (-6, 0, 6)[int(self.clock.t / 0.06) % 3]
+            mid = self.fixed + 0.312 * off * share + jitter
+            v["rxcarrier.low"], v["rxcarrier.high"] = str(round(mid - 1000)), str(round(mid + 1000))
+        return v
+
+
+def _afc_run(monkeypatch, radio):
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    lines = []
+    with trims_restored(radio, lambda s: None) as saved, afc_kept(radio, lambda s: None), \
+            fd_regs_restored(radio, parse_fd_regs(AFC_LEVEL), lambda s: None):
+        rec = _afc_abba(radio, saved, AFC_MHZ_PER_COUNT, lines.append)
+    assert radio.reg[0x48] == 0xBBBF and radio.reg[FD_REG_AFC] == 0x4682
+    assert radio.trim == {"ref_trim": -120, "ref_trim_vhf": -100}
+    return rec, lines
+
+
+def test_afc_abba_splits_the_zero(monkeypatch):
+    rec, lines = _afc_run(monkeypatch, AfcRadio(FakeClock(monkeypatch), fixed=-20, carrier_hz=-290))
+    assert rec["flat"] is True and [b["afc_on"] for b in rec["blocks"]] == list(AFC_ORDER)
+    v = rec["verdict"]
+    assert v["zero"] == pytest.approx(-20, abs=1) and v["zero_q4"] == pytest.approx(-320, abs=16)
+    assert v["carrier"] == pytest.approx(-90.5, abs=2) and v["carrier_hz"] == pytest.approx(-290, abs=8)
+    assert any(x.startswith("Carrier (off - on)") for x in lines)
+
+
+def test_afc_abba_stops_when_the_afc_is_not_flat(monkeypatch):
+    rec, lines = _afc_run(monkeypatch, AfcRadio(FakeClock(monkeypatch), fixed=0, carrier_hz=-290, leak=0.5))
+    assert rec["flat"] is False and rec["verdict"] is None and rec["blocks"] == []
+    assert any("NOT flat" in x for x in lines)
+
+
+def test_main_reads_an_afc_record(monkeypatch, tmp_path, capsys):
+    rec, _ = _afc_run(monkeypatch, AfcRadio(FakeClock(monkeypatch), fixed=-20, carrier_hz=-290))
+    path = tmp_path / "afc.json"
+    path.write_text(json.dumps(rec))
+    assert main([str(path)]) == 0
+    assert "AFC on (the zero)" in capsys.readouterr().out
+
+
 def test_level_verdict_cant_tell():
     a = {"mid": -90.0, "span": 2040.0, "sem": 8.0}
     b = {"mid": -88.0, "span": 2000.0, "sem": 8.0}      # 0.2 dB apart: an all-carrier change is 1.8 counts
@@ -1331,6 +1538,12 @@ def main(argv):
         return 2
     with open(argv[0]) as f:
         rec = json.load(f)
+    if rec.get("mode") == "afc":
+        if rec.get("flat") is not True:
+            print(f"Precheck flat: {rec.get('flat')}: no verdict")
+            return 0
+        report_afc(rec["blocks"], rec["mhz_per_count"])
+        return 0
     if rec.get("mode") == "levels":
         if rec.get("pair") is None:
             print("No pair completed (sync lost at every lower level)")
