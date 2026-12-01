@@ -174,6 +174,11 @@ C2      := $(if $(wildcard $(ROOT)/third_party/codec2-fixed-point/src/codec2_fxp
 C2SRC   := $(addprefix $(C2)/src/,analysis.c codec2_fxp.c delta_lsp_cb.c fxp_analysis_tables.c fxp_fft.c \
 	fxp_fft_tables.c fxp_lpc_tables.c fxp_lpcspec.c fxp_math.c fxp_math_tables.c fxp_nlp_tables.c fxp_rdft.c interp.c \
 	lpc.c nlp.c quantise.c synthesis.c)
+# Codec 2 3200 against the reference coder's frames and levels (codec2_ref.h, docs/crucible/codec2-reference-match.md)
+TESTS   += codec2RefTest
+codec2RefTest: codec2RefTest.c codec2_ref.h ../data/voice/test_transmission.pcm ../data/voice/ten_second_countdown.pcm $(C2SRC)
+	$(CC) $(CFLAGS) -O2 -I$(C2)/include -o $@ codec2RefTest.c $(C2SRC) -lm
+
 M17V    := $(CORE)/m17/m17_voice.c $(CORE)/m17/m17_bench.c
 TESTS   += m17VoiceTest
 m17VoiceTest: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(wildcard $(CORE)/m17/*.h) $(C2SRC)
@@ -334,6 +339,7 @@ run: $(TESTS)
 	./m17EngineTest | tail -1
 	./m17TxTest | tail -1
 	./m17VoiceTest | tail -1
+	./codec2RefTest | tail -1
 	./p25TrunkTest
 	./p25VoiceTest
 	./p25VoiceLevelTest
