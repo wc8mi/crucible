@@ -36,7 +36,7 @@ RFOUNDRY_FREQ_CHECK_FD_REG lowers the FD6818's receive AF level for the sweep wi
 CHIP_REG RAM writes: `REG[HI:LO]=VALUE` or `REG=VALUE` items, comma separated, on FD_AF_REGS only (registers the
 radio writes at start-up at most, so a write holds through the sweep). Each register goes back to the word read
 before, however the test ends (fd_regs_restored). The joint slope scales with the level: against a run without the
-write, 20 log10(slope ratio) is the change in dB. For example `RFOUNDRY_FREQ_CHECK_FD_REG='0x23[3:0]=13'`.
+write, 20 log10(slope ratio) is the change in dB. For example `RFOUNDRY_FREQ_CHECK_FD_REG='0x48[3:0]-=2'`.
 
 Both bands' Freq trims are read before anything changes and put back exactly as they were when the test ends for
 any reason: success, failure, skip or Ctrl-C (trims_restored). The restored values are printed and read back. Run it
@@ -87,8 +87,13 @@ AFC_RANGE_HZ = (2200, 1500, 1100, 750, 550, 375, 275, 188)     # afc_range 0-7, 
 AFC_PROBE_S = 1.0       # afc_rail read this often during a step
 # The FD6818's receive AF registers RFOUNDRY_FREQ_CHECK_FD_REG may write: none is rewritten after start-up, so a write
 # holds through the sweep. The FD6818 guide: receive block diagram (18)-(22) and the register summary
+# The guide's power-on words don't match the radio's (0x23 reads 0x8410, the guide says 0x8F8F), so a relative edit
+# (`-=`) is safer than a value. 0x48 is not in the guide: on the BK4819 class of chips it is the AF output gain, and
+# the stock firmware ORs a stored volume (1-15) into its bits 3:0 for air band (hardware-dm32.md 8.7); set-up A writes
+# it only at mode entry (DMR 0xBBBF), never at a retune, so a write holds through a sweep on one channel
 FD_AF_REGS = {
-    0x23: "dac_vgain [3:0], the AF DAC's analog gain, 15 max (power-on 0x8F8F); dB per step not given",
+    0x23: "dac_vgain [3:0] per the guide; bench 5: 0 -> 13 moved the DMR level -0.5 dB, so not in the DMR path",
+    0x48: "AF output gain (BK4819 class: [11:10] gain 1, [9:4] gain 2, [3:0] DAC gain, 15 max); not in the guide",
     0x53: "audio_rx_gain_sh [15:13] 0 to -42 dB in 6 dB steps, audio_rx_gain [9:5] 1 dB steps (digital volume)",
 }
 SETTING_GAP_S = 0.06    # the radio request rate limit
@@ -329,35 +334,41 @@ def analyze(steps):
 
 
 def parse_fd_regs(text):
-    """RFOUNDRY_FREQ_CHECK_FD_REG: `REG[HI:LO]=VALUE` or `REG=VALUE` items, comma separated, hex (0x) or decimal:
-    [(reg, mask, bits)]. Only FD_AF_REGS; ValueError otherwise."""
+    """RFOUNDRY_FREQ_CHECK_FD_REG: `REG[HI:LO]=VALUE`, `REG[HI:LO]-=N` or `+=N` (relative to the field's live value),
+    or `REG=VALUE`; comma separated, hex (0x) or decimal: [(reg, mask, lo, op, value)], op '=', '-' or '+'. Only
+    FD_AF_REGS; ValueError otherwise."""
     out = []
     for item in filter(None, (x.strip() for x in text.split(","))):
-        m = re.fullmatch(r"(0x[0-9a-fA-F]+|\d+)(?:\[(\d+):(\d+)\])?=(0x[0-9a-fA-F]+|\d+)", item)
+        m = re.fullmatch(r"(0x[0-9a-fA-F]+|\d+)(?:\[(\d+):(\d+)\])?([-+]?)=(0x[0-9a-fA-F]+|\d+)", item)
         if not m:
-            raise ValueError(f"{item!r}: write REG=VALUE or REG[HI:LO]=VALUE")
-        reg, val = int(m[1], 0), int(m[4], 0)
+            raise ValueError(f"{item!r}: write REG=VALUE, REG[HI:LO]=VALUE or REG[HI:LO]-=N")
+        reg, op, val = int(m[1], 0), m[4] or "=", int(m[5], 0)
         hi, lo = (int(m[2]), int(m[3])) if m[2] is not None else (15, 0)
         if reg not in FD_AF_REGS:
             raise ValueError(f"0x{reg:02X}: only the receive AF registers {', '.join(f'0x{r:02X}' for r in FD_AF_REGS)}")
         if not 15 >= hi >= lo >= 0 or val >> (hi - lo + 1):
             raise ValueError(f"{item!r}: bits {hi}:{lo} can't hold {val}")
-        out.append((reg, ((1 << (hi - lo + 1)) - 1) << lo, val << lo))
+        out.append((reg, ((1 << (hi - lo + 1)) - 1) << lo, lo, op, val))
     return out
 
 
 @contextlib.contextmanager
 def fd_regs_restored(link, writes, report=print):
-    """Apply [(reg, mask, bits)] to the FD6818 through CHIP_REG for the block. Every register goes back to the word
+    """Apply parse_fd_regs' edits to the FD6818 through CHIP_REG for the block (a relative edit that leaves the
+    field's range raises ValueError, after putting back what was already written). Every register goes back to the word
     read before, however the block ends; one the radio rewrote meanwhile is reported. Yields {'0xRR': [before,
     during]}."""
     done = {}       # reg: [the word before, the word read back after the write]
     try:
-        for reg, mask, bits in writes:
+        for reg, mask, lo, op, val in writes:
             if reg not in done:
                 orig = link.chip_reg(FD_CHIP, reg)
                 done[reg] = [orig, orig]
-            got = link.chip_reg(FD_CHIP, reg, (done[reg][1] & ~mask) | bits)
+            field = (done[reg][1] & mask) >> lo
+            new = val if op == "=" else field - val if op == "-" else field + val
+            if not 0 <= new <= mask >> lo:
+                raise ValueError(f"FD6818 0x{reg:02X}: field {field} {op}= {val} leaves 0..{mask >> lo}")
+            got = link.chip_reg(FD_CHIP, reg, (done[reg][1] & ~mask) | (new << lo))
             done[reg][1] = got
             report(f"FD6818 0x{reg:02X} = 0x{done[reg][0]:04X} -> 0x{got:04X} for the sweep: {FD_AF_REGS[reg]}")
         yield {f"0x{r:02X}": list(v) for r, v in done.items()}
@@ -860,10 +871,11 @@ def test_joint_fit_needs_both_edges_and_signs():
 
 def test_parse_fd_regs():
     assert parse_fd_regs("") == []
-    assert parse_fd_regs("0x23[3:0]=13") == [(0x23, 0x000F, 13)]
-    assert parse_fd_regs("0x53[9:5]=27, 0x53[15:13]=0x1") == [(0x53, 0x03E0, 27 << 5), (0x53, 0xE000, 1 << 13)]
-    assert parse_fd_regs("35=0x8F8D") == [(0x23, 0xFFFF, 0x8F8D)]
-    for bad in ("0x73=0x4692", "0x23[3:0]=16", "0x23[0:3]=1", "0x23=0x10000", "0x23 13", "0x23[16:0]=1"):
+    assert parse_fd_regs("0x23[3:0]=13") == [(0x23, 0x000F, 0, "=", 13)]
+    assert parse_fd_regs("0x53[9:5]=27, 0x53[15:13]=0x1") == [(0x53, 0x03E0, 5, "=", 27), (0x53, 0xE000, 13, "=", 1)]
+    assert parse_fd_regs("35=0x8F8D") == [(0x23, 0xFFFF, 0, "=", 0x8F8D)]
+    assert parse_fd_regs("0x48[3:0]-=2,0x53[9:5]+=1") == [(0x48, 0x000F, 0, "-", 2), (0x53, 0x03E0, 5, "+", 1)]
+    for bad in ("0x73=0x4692", "0x48[3:0]-=16", "0x48[3:0]*=2", "0x23[3:0]=16", "0x23[0:3]=1", "0x23=0x10000", "0x23 13", "0x23[16:0]=1"):
         with pytest.raises(ValueError):
             parse_fd_regs(bad)
 
@@ -903,6 +915,25 @@ def test_fd_regs_restored_reports_rewrite_and_failed_restore():
     with fd_regs_restored(chip, parse_fd_regs("0x23[3:0]=13"), lines.append):
         pass
     assert any(x.startswith("FD6818 0x23 NOT RESTORED") and "0x8F8F" in x for x in lines)
+
+
+def test_fd_regs_restored_relative():
+    """Bench 5 found 0x23 at 0x8410, not the guide's 0x8F8F: relative edits work from the live word."""
+    chip = FakeAfChip()
+    chip.reg[0x48] = 0xBBBF
+    with fd_regs_restored(chip, parse_fd_regs("0x48[3:0]-=2,0x53[9:5]-=5"), lambda s: None) as regs:
+        assert chip.reg[0x48] == 0xBBBD and chip.reg[0x53] == 0x973D
+        assert regs == {"0x48": [0xBBBF, 0xBBBD], "0x53": [0x97DD, 0x973D]}
+    assert chip.reg[0x48] == 0xBBBF and chip.reg[0x53] == 0x97DD
+
+
+def test_fd_regs_restored_relative_out_of_range_restores():
+    chip, lines = FakeAfChip(), []
+    chip.reg[0x23] = 0x8410
+    with pytest.raises(ValueError):
+        with fd_regs_restored(chip, parse_fd_regs("0x53[9:5]-=5,0x23[3:0]-=1"), lines.append):
+            pass
+    assert chip.reg[0x53] == 0x97DD and chip.reg[0x23] == 0x8410 and "FD6818 0x53 restored: 0x97DD" in lines
 
 
 def test_fd_regs_restored_nothing_to_write():
