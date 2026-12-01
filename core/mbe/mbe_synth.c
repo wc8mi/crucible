@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MBE synthesis (mbe.h): concealment, spectral amplitude enhancement, harmonic oscillators and band-shaped noise, in
 // fixed point. Everything the core keeps or uses as scratch is placed by the caller
 // (mbe_mem_t); 32x32 -> 64 bit products go through core/dsp/fxp.h. Reference: TIA-102.BABA.
@@ -14,7 +15,8 @@ _Static_assert(MBE_BUF_WORDS == 2 * MBE_FFT_N, "the noise FFT works in place on 
 _Static_assert(N % SEG == 0, "segments");
 
 // gains, log2 in Q11
-#define G_NOISE		1751		// level of an unvoiced band's noise against the harmonic amplitude it stands for
+#define G_NOISE		(-750)		// level of an unvoiced band's noise against the harmonic amplitude it stands for: a
+				// band rms 0.672 times it, as a reference full-rate decoder makes it (docs/spec/mbe.md 2.2)
 // spectral amplitude enhancement: weights from the envelope's autocorrelation (TIA-102.BABA), limited to 0.5 .. 1.2
 #define ENH_LO		(-2048)
 #define ENH_HI		539
@@ -88,21 +90,21 @@ void mbe_enhance(int16_t *out, const int16_t *a, int L, uint32_t w0)
 	}
 }
 
-// Each harmonic's phase offset from l times the fundamental's phase (TIA-102.BABA's voiced synthesis): none for the
-// lowest quarter of the harmonics; above, a random one, uniform over a turn, scaled by the share of the frame's
-// harmonics that are unvoiced. An all-voiced frame is coherent; the more of it is noise, the more the rest is dispersed.
-static void set_phases(mbe_frame_t *f, uint32_t seed)
+// Each harmonic's phase offset from l times the fundamental's phase: a fixed one per harmonic, scrambled from l
+// (uniform over a turn), the same in every frame. Zero offsets line the harmonics up into one pulse a pitch period, a
+// crest factor about 4 dB over speech's (clipped peaks on loud voices). Offsets drawn anew each frame, scaled by the
+// unvoiced share (TIA-102.BABA's voiced synthesis), break a harmonic's phase at every frame boundary, heard as
+// roughness and as noise around a steady tone (16 dB under a 2 kHz tone, against 43 dB fixed). Fixed offsets keep each
+// harmonic continuous across frames and the crest factor near the input's, as another full-rate decoder's output has
+static void set_phases(mbe_frame_t *f)
 {
-	int L = f->L, uv = 0;
-	uint32_t rng = seed | 1u;
+	for (int l = 1; l <= f->L; l++) {
+		uint32_t x = (uint32_t)l * 0x9E3779B9u;
 
-	for (int l = 0; l < L; l++)
-		uv += f->v[l] != 1;
-	mbe_rand(&rng);
-	for (int l = 1; l <= L; l++) {
-		int32_t r = (int16_t)(mbe_rand(&rng) >> 16);	// a turn is 2^16
-
-		f->th[l - 1] = 4 * l <= L ? 0 : (uint16_t)(r * uv / L);
+		x ^= x >> 15;
+		x *= 0x85EBCA6Bu;
+		x ^= x >> 13;
+		f->th[l - 1] = (uint16_t)(x >> 16);	// a turn is 2^16
 	}
 }
 
@@ -407,7 +409,7 @@ int mbe_synth_conceal(const mbe_mem_t *m, const mbe_conceal_t *c, const mbe_para
 			regen_phases(f);
 		else
 #endif
-			set_phases(f, s->rng ^ 0x5BD1E995u);
+			set_phases(f);
 #if CONFIG_MBE_OPTS
 		// after the enhancement, which works on the envelope as coded: a density to the band level the noise is made at
 		if (src->flags & MBE_UV_DENSITY)

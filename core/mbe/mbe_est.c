@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The MBE core's parameter estimator (mbe_est.h), in integers.
 //
 // A frame: the input is high-passed (a DC blocker) and joins the last 61 samples under a 221-sample Hamming window,
@@ -14,7 +15,8 @@
 // A harmonic at bin c owns the bins half a harmonic spacing to each side. Its energy E is their power; the part a
 // sinusoid at c explains is |sum S W|^2 / sum W^2 over those bins. A band is voiced when its harmonics leave less
 // than a threshold of their energy unexplained. A voiced harmonic's amplitude is that of the sinusoid with energy E
-// in the bins, an unvoiced one's the level the synthesis turns into noise of the band's power.
+// in the bins, an unvoiced one's the level the reference full-rate encoder writes for a band of that power (the
+// synthesis makes noise 2 dB under it, as the reference decoder does).
 #include <string.h>
 #include "mbe_est.h"
 #include "mbe_dsp.h"
@@ -39,7 +41,8 @@ typedef uint32_t __attribute__((may_alias)) u32a;
 
 // constants of the amplitude scale, log2 Q11 (sum w = 118.88, sum w^2 = 87.4344 for the window)
 #define C_VOICED	(-12070)		// 1 - log2(sum w): a peak of the spectrum to the sinusoid's amplitude
-#define C_UNVOICED	(-16289)		// -(log2(256 sum w^2) / 2 + log2 1.657): bin power to the unvoiced level
+#define C_UNVOICED	(-14281)		// -(log2(256 sum w^2) / 2 + log2 0.839): bin power to the unvoiced level, as the
+					// reference full-rate encoder writes it for noise (docs/spec/mbe.md 2.2)
 // voicing thresholds, Q15 (see band_threshold)
 #define TH_SCALE	19661			// 0.6 of what noise would leave unexplained
 #define TH_TILT		9830			// less 0.3 of that at the top band

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // What the full-rate vocoder's dequantizer (imbe_dec.c) and quantizer (imbe_enc.c) share: the bit allocation, the order
 // of the bits in a frame, and the prediction from the last frame. Not for other code.
 #ifndef IMBE_Q_H
@@ -9,7 +10,8 @@
 #include "imbe.h"
 #include "../dsp/fxp.h"
 
-#define IMBE_OUT_GAIN	5751	// log2 7 in Q11: the model amplitude to PCM units
+#define IMBE_OUT_GAIN	2423	// log2 2.27 in Q11: the model amplitude to PCM units, the level of another full-rate
+				// coder (frames from either end decode at the other's level within 0.2 dB; docs/spec/mbe.md 2.2)
 #define IMBE_W0_STEPS	208	// valid pitch codes 0..207
 #define IMBE_Q16_STEP	21475	// 1e-5 / 2 in Q16, as the table steps are in 1e-5 and the levels are odd multiples of half a step
 
