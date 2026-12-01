@@ -58,9 +58,10 @@ void debuglink_view_air(const radio_view_t *view, dl_text_t *t)
 	bool valid = rx_carrier(view, &s);
 	dl_text(t, "rxcarrier.built=1\nrxcarrier.valid=%u\n", (unsigned)valid);
 	if (valid) {
-		dl_text(t, "rxcarrier.source=%s\nrxcarrier.low=%d\nrxcarrier.high=%d\nrxcarrier.age_us=%u\n",
+		dl_text(t, "rxcarrier.source=%s\nrxcarrier.low=%d\nrxcarrier.high=%d\nrxcarrier.age_us=%u\n"
+			"rxcarrier.limit=%d\n",
 			s.source == RX_CARRIER_PHASE_EXTREMA ? "phase-extrema" : "sync-levels-q4",
-			s.low, s.high, (unsigned)s.age_us);
+			s.low, s.high, (unsigned)s.age_us, s.limit);
 	}
 #else
 	(void)view;

@@ -979,7 +979,7 @@ calibrates the band.
 | Part | Rule |
 |---|---|
 | Samples | The modem's receive carrier sample (`hal_rx_carrier.h`): `hal_dmr_modem_t.rx_carrier` in DMR, `hal_air_t.rx_carrier` in an air-framed mode. A sample is the extrema of the discriminator over one burst, or the means of the outer sync symbols. Its midpoint moves with the carrier offset. Reading it changes nothing in the modem or the tuning. |
-| Dropped | A sample read while transmitting, in battery save or as a hotspot; more than 60 ms after its burst (stale); with an extreme within 16 counts of the 14-bit limits (clipped); with a span under 1.5 kHz, or 64 counts without a calibration (narrow); the same burst read twice. |
+| Dropped | A sample read while transmitting, in battery save or as a hotspot; more than 60 ms after its burst (stale); with an extreme within 16 counts of the source's limit, where its input saturates, or else the 14-bit limits (clipped); with a span under 1.5 kHz, or 64 counts without a calibration (narrow); the same burst read twice. |
 | Window | The last 16 samples within 10 s. A change of frequency, band, trim or sample source empties it. |
 | Value | The median of the midpoints, then the mean of those within 4.5 MADs of it (at least 2 counts). |
 | Calibration | `board_t.rx_carrier_cal`, per band (UHF, VHF): `mhz_per_count` (signed) and `zero_q4`. Offset Hz = (midpoint x 16 - `zero_q4`) / 16 x `mhz_per_count` / 1000. NULL, or 0 for a band: not calibrated, and the screen shows the raw midpoint. |

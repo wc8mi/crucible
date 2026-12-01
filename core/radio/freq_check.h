@@ -29,7 +29,7 @@
 #define FREQ_CHECK_STEADY_MS	2000u		// ... within the last 2 s ...
 #define FREQ_CHECK_STEADY_PPB	100		// ... each within +-0.1 ppm of the result
 #define FREQ_CHECK_STEADY_Q4	(8 * 16)	// uncalibrated: each within +-8 counts of the raw midpoint
-#define FREQ_CHECK_CLIP_MARGIN	16		// phase extrema: within this many counts of the 14-bit limits is clipped
+#define FREQ_CHECK_CLIP_MARGIN	16		// phase extrema: within this many counts of the limit is clipped
 #define FREQ_CHECK_MIN_SPAN_HZ	1500		// calibrated: a span under this is narrow (DMR and P25 outer symbols are
 						// +-1.8 to +-1.9 kHz, so a burst spans over 3.6 kHz)
 #define FREQ_CHECK_MIN_SPAN_Q4	(64 * 16)	// not calibrated: a span under 64 counts is narrow
@@ -40,7 +40,7 @@ typedef enum {
 	FC_DUP,		// the same burst as the last sample taken
 	FC_TX,		// the radio was transmitting
 	FC_STALE,	// read more than FREQ_CHECK_STALE_US after its burst
-	FC_CLIPPED,	// an extreme at the reading's limit: the midpoint is not the carrier's
+	FC_CLIPPED,	// an extreme at the source's limit (rx_carrier_sample_t.limit): the midpoint is not the carrier's
 	FC_NARROW,	// a span too small for a DMR or P25 burst: noise or a carrier without modulation
 	FC_INVALID,	// low above high, or an unknown source
 } freq_check_reject_t;

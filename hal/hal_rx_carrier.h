@@ -14,6 +14,9 @@ typedef struct {
 	rx_carrier_source_t source;
 	int16_t low, high;
 	uint32_t age_us;
+	// PHASE_EXTREMA: the magnitude at which the source saturates, so an extreme within a few counts of +-limit is
+	// where the input stopped, not the signal's peak (0: the 14-bit full scale). Unused for SYNC_LEVELS_Q4
+	int16_t limit;
 } rx_carrier_sample_t;
 
 // A band's calibration of the samples (board_t.rx_carrier_cal, [0] UHF and [1] VHF; core/radio/freq_check.h): the

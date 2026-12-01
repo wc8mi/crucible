@@ -46,10 +46,13 @@ static freq_check_reject_t check(const freq_check_t *fc, const rx_carrier_sample
 	if (s->age_us > FREQ_CHECK_STALE_US) {
 		return FC_STALE;
 	}
-	// The PHASE_OUT extrema are signed 14-bit: one at the limit is where the reading stopped, not the signal's peak
-	if (s->source == RX_CARRIER_PHASE_EXTREMA &&
-	    (s->low <= -8192 + FREQ_CHECK_CLIP_MARGIN || s->high >= 8191 - FREQ_CHECK_CLIP_MARGIN)) {
-		return FC_CLIPPED;
+	// An extreme at the source's limit (the 14-bit full scale, or where the board's input saturates) is where the
+	// reading stopped, not the signal's peak: the midpoint then moves by half the offset or not at all
+	if (s->source == RX_CARRIER_PHASE_EXTREMA) {
+		int32_t lim = s->limit > 0 ? s->limit : 8192;
+		if (s->low <= -lim + FREQ_CHECK_CLIP_MARGIN || s->high >= lim - 1 - FREQ_CHECK_CLIP_MARGIN) {
+			return FC_CLIPPED;
+		}
 	}
 	int32_t span_q4 = s->source == RX_CARRIER_PHASE_EXTREMA ? ((int32_t)s->high - s->low) * 16
 								  : (int32_t)s->high - s->low;

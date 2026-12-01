@@ -114,6 +114,17 @@ static void test_rejects(void)
 	CHECK(feed(&fc, burst(0, 2000, FREQ_CHECK_STALE_US), UHF, 0, false) == FC_OK);
 	CHECK(feed(&fc, burst(6200, 2000, 1000), UHF, 0, false) == FC_CLIPPED);	// high 8200: the 14-bit limit
 	CHECK(feed(&fc, burst(-6200, 2000, 1000), UHF, 0, false) == FC_CLIPPED);
+	// A source that saturates sooner (rx_carrier_sample_t.limit): the DM-32 bench's -1213 / +1216 at every step near
+	// the station's frequency, and one extreme held there while the other moved with an offset
+	rx_carrier_sample_t sat = { .source = RX_CARRIER_PHASE_EXTREMA, .low = -1213, .high = 1216, .limit = 1216 };
+	CHECK(feed(&fc, sat, UHF, 0, false) == FC_CLIPPED);
+	sat.high = 1114;	// +250 Hz with the AFC off: low still at the limit
+	CHECK(feed(&fc, sat, UHF, 0, false) == FC_CLIPPED);
+	sat = (rx_carrier_sample_t){ .source = RX_CARRIER_PHASE_EXTREMA, .low = -966, .high = 1216, .limit = 1216 };
+	CHECK(feed(&fc, sat, UHF, 0, false) == FC_CLIPPED);
+	sat = (rx_carrier_sample_t){ .source = RX_CARRIER_PHASE_EXTREMA, .low = -900, .high = 1100, .limit = 1216,
+				     .age_us = 500 };
+	CHECK(feed(&fc, sat, UHF, 0, false) == FC_OK);	// both inside: a reading
 	CHECK(feed(&fc, burst(0, 700, 1000), UHF, 0, false) == FC_NARROW);	// 1400 Hz: no burst's span
 	CHECK(feed(&fc, burst(0, 750, 1000), UHF, 0, false) == FC_OK);
 	rx_carrier_sample_t bad = burst(0, 2000, 1000);
@@ -122,7 +133,7 @@ static void test_rejects(void)
 	bad = burst(0, 2000, 1000);
 	bad.source = (rx_carrier_source_t)7;
 	CHECK(feed(&fc, bad, UHF, 0, false) == FC_INVALID);
-	CHECK(fc.rejects[FC_TX] == 1 && fc.rejects[FC_STALE] == 1 && fc.rejects[FC_CLIPPED] == 2 &&
+	CHECK(fc.rejects[FC_TX] == 1 && fc.rejects[FC_STALE] == 1 && fc.rejects[FC_CLIPPED] == 5 &&
 	      fc.rejects[FC_NARROW] == 1 && fc.rejects[FC_INVALID] == 2);
 
 	// Uncalibrated, narrow is a raw span

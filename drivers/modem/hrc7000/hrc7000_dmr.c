@@ -1413,6 +1413,13 @@ bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e)
 }
 
 #if CONFIG_RX_CARRIER
+// Where PHASE_OUT's extrema saturate on receive: two HR_C7000 boards read exactly +1216 / -1213 on a strong DMR signal
+// (modem-hrc7000.md 2, hardware-dm1801pro.md), and the DM-32 frequency check bench (2026-12-01) held that pair burst
+// after burst, at every trim step where the station sat near the radio's frequency. With the receiver's AFC off, an
+// offset moved one extreme off it while the other stayed: the AF input clips, so a midpoint is a carrier reading only
+// when neither extreme is at the limit
+#define HRC7000_PHASE_LIMIT	1216
+
 static int16_t phase14(uint32_t field)
 {
 	int32_t value = field & 0x3FFFu;
@@ -1434,6 +1441,7 @@ bool hrc7000_dmr_rx_carrier(const hrc7000_dmr_t *e, rx_carrier_sample_t *sample)
 	}
 	*sample = (rx_carrier_sample_t){
 		.source = RX_CARRIER_PHASE_EXTREMA, .low = low, .high = high, .age_us = age,
+		.limit = HRC7000_PHASE_LIMIT,
 	};
 	return true;
 }
