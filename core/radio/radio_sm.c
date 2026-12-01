@@ -6967,6 +6967,46 @@ static bool air_running(void)
 	return on;
 }
 
+#if CONFIG_P25 || CONFIG_NXDN
+// The P25 or NXDN channel's talk target and the heard call's target by their contact names, as DMR names its own
+// (find_name: the codeplug's contacts, a unit also the DMR ID database). Calls to all have no contact
+static void air_names(radio_sm_t *sm)
+{
+	radio_view_t *v = &sm->view;
+	uint32_t talk = 0, dst = 0;
+	bool talk_unit = false, unit = false;
+#if CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN) {
+		talk_unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+		unit = (v->nxdn.flags & RADIO_NXDN_UNIT) != 0;
+		talk = talk_unit || v->nxdn.talk != 0xFFFFu ? v->nxdn.talk : 0u;
+		if ((v->nxdn.flags & RADIO_NXDN_RX) != 0 && (unit || v->nxdn.dst != 0xFFFFu))
+			dst = v->nxdn.dst;
+	}
+#endif
+#if CONFIG_P25
+	if (v->ch.mode == RADIO_MODE_P25) {
+		talk_unit = (v->p25.flags & RADIO_P25_TALK_UNIT) != 0;
+		unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
+		talk = v->p25.talk;
+		if ((v->p25.flags & RADIO_P25_RX) != 0)
+			dst = v->p25.dst;
+	}
+#endif
+#if CONFIG_DMR
+	find_name(sm, talk, !talk_unit, v->air_talk_name);
+	find_name(sm, dst, !unit, v->air_dst_name);
+#else
+	(void)talk;
+	(void)dst;
+	(void)talk_unit;
+	(void)unit;
+	v->air_talk_name[0] = '\0';
+	v->air_dst_name[0] = '\0';
+#endif
+}
+#endif
+
 // The engine's view into the radio view. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
@@ -6982,11 +7022,17 @@ static bool air_poll(radio_sm_t *sm)
 #endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
-		return radio_nxdn_poll(&sm->view.nxdn);
+		bool updated = radio_nxdn_poll(&sm->view.nxdn);
+		if (updated)
+			air_names(sm);
+		return updated;
 	}
 #endif
 #if CONFIG_P25
-	return radio_p25_poll(&sm->view.p25);
+	bool updated = radio_p25_poll(&sm->view.p25);
+	if (updated)
+		air_names(sm);
+	return updated;
 #else
 	return false;
 #endif
@@ -7115,12 +7161,14 @@ static void air_begin(radio_sm_t *sm)
 	if (sm->view.ch.mode == RADIO_MODE_NXDN) {
 		radio_nxdn_begin(&sm->view.ch, air_number(sm));
 		radio_nxdn_poll(&sm->view.nxdn);
+		air_names(sm);
 		return;
 	}
 #endif
 #if CONFIG_P25
 	radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
 	radio_p25_poll(&sm->view.p25);
+	air_names(sm);
 #endif
 }
 
@@ -8922,6 +8970,7 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
 	}
 	radio_nxdn_poll(&sm->view.nxdn);
+	air_names(sm);
 #endif
 	persist(sm, now_ms);
 	settings_stats_t ss;
@@ -9880,6 +9929,7 @@ static void nxdn_set_request(radio_sm_t *sm)
 		air_begin(sm);		// not running at the old rate: perhaps at the new one
 	}
 	radio_nxdn_poll(&sm->view.nxdn);	// the settings in the view now, running or not
+	air_names(sm);
 	changed(sm);
 }
 #endif

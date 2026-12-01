@@ -7846,6 +7846,8 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !aud.started);
 
 	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC)
+	CHECK(sm.view.air_dst_name[0] == '\0');		// no call heard: nothing to name
+	added_contact = (contact_t){ "P25 Ops", 77, CONTACT_GROUP, 0 };	// the talk group's stored contact
 	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
 	far_tx = true;
@@ -7853,6 +7855,8 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_RX && (v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED));
 	CHECK(!(v->flags & (RADIO_P25_ENC | RADIO_P25_UNIT | RADIO_P25_LATE)));
 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
+	CHECK(strcmp(sm.view.air_dst_name, "P25 Ops") == 0);	// the called group by its contact's name, as DMR's
+	added_contact.id = 0;
 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
 	CHECK(aud.started);			// the voice stream plays it
 	p25_view_text(buf, sizeof buf);
@@ -9970,12 +9974,15 @@ static void test_nxdn_rx(void)
 	dec_in_order = 0;
 	v_decode_hook = dec_hook;
 	nfar_next = 0;
+	added_contact = (contact_t){ "NX Ops", 20, CONTACT_GROUP, 0 };	// the group's stored contact
 	nfar_begin(true, 1, 2001, false, 20);
 	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
 	nfar_tx = true;
 	run(1000);
 	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
 	CHECK((v->flags & (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_RX | RADIO_NXDN_PLAYED));
+	CHECK(strcmp(sm.view.air_dst_name, "NX Ops") == 0);
+	added_contact.id = 0;
 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
 	CHECK(dec_in_order >= 30);
 	nxdn_engine_tx_stop(&nfar);

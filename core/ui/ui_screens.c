@@ -1129,6 +1129,10 @@ static void home_entry_text(const ui_state_t *s, char *buf, size_t len)
 static void draw_talk_dmr(const radio_view_t *v, bool label_first);
 static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s);
 #endif
+#if CONFIG_P25 || CONFIG_NXDN
+static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *name, const char *tail, size_t room,
+			 bool label_first);
+#endif
 
 static void draw_place(const radio_view_t *v, const ui_state_t *s)
 {
@@ -1228,11 +1232,16 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 #endif
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->medium;
-	char buf[60];	// a channel's three forms: up to 57 bytes ("1296.94375 MHz +300.125M" ...)
+	char buf[96];	// a channel's three forms: up to 57 bytes ("1296.94375 MHz +300.125M" ...); a named talk group's four
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
 	color_t c = ui_col.fg;
 	bool arrow = true;
+#if CONFIG_P25 || CONFIG_NXDN
+	// the cells after the arrow: where a talk group's name is cut, as on DMR's talk line
+	int cells = (gfx_width() - gfx_text_width(f, GLYPH_ARROW)) / f->w;
+	size_t room = cells > 0 ? (size_t)cells : 0u;
+#endif
 	if (v->ch.mode == RADIO_MODE_DMR) {
 		sb_str(&b, TR(WHY_DMR_NOT_IN_BUILD, "DMR: not in this build"));
 		c = ui_col.warn;
@@ -1288,10 +1297,10 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		c = ui_col.warn;
 #if CONFIG_P25
 	} else if (v->ch.mode == RADIO_MODE_P25) {
-		// What PTT calls, as on DMR's talk line: "TG 1", or the unit's ID
-		if ((v->p25.flags & RADIO_P25_TALK_UNIT) == 0)
-			sb_str(&b, "TG ");
-		sb_u32(&b, v->p25.talk, 1);
+		// What PTT calls, as on DMR's talk line and from the same contacts: "TG 1 Ops" ("Ops TG 1" with the name
+		// first), "Joe 3101234" for a unit, cut to fit; the number alone without a contact
+		sb_talk_alts(&b, v->p25.talk, (v->p25.flags & RADIO_P25_TALK_UNIT) != 0, v->air_talk_name, "", room,
+			     label_first);
 #endif
 #if CONFIG_NXDN
 	} else if (v->ch.mode == RADIO_MODE_NXDN) {
@@ -1299,9 +1308,8 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		if (v->nxdn.talk == UI_NXDN_ID_ALL) {
 			sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
 		} else {
-			if ((v->nxdn.flags & RADIO_NXDN_TALK_UNIT) == 0)
-				sb_str(&b, "TG ");
-			sb_u32(&b, v->nxdn.talk, 1);
+			sb_talk_alts(&b, v->nxdn.talk, (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0, v->air_talk_name, "",
+				     room, label_first);
 		}
 #endif
 #if CONFIG_YSF
@@ -1348,7 +1356,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	}
 	// Too wide: shorter text, never a smaller font
 	int x = arrow ? gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim) : 0;	// no space, on purpose: as on DMR's talk line
-	char fit[40];
+	char fit[48];
 	gfx_text_fit(f, buf, gfx_width() - x, fit, sizeof fit);
 	gfx_text(f, x, L->talk_y, fit, c);
 }
@@ -1708,7 +1716,8 @@ bool ui_sb_gw_caller(sbuf_t *b, uint32_t src)
 }
 
 // --- DMR (docs/ux/wireframes: Home DMR, Receiving, Transmitting) ---
-#if CONFIG_DMR
+// The talk target's forms serve P25 and NXDN as well: their talk groups and units are named from the same contacts
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
 // "TG 123 Main Ops", "Joe 9991234", "All call"; a private call without a name shows the ID only
 // A contact name that only repeats the ID ("TG 123", "TG123", "123" for talkgroup 123; "9996543" for that radio):
 // codeplugs often name talkgroups that way, and Home would read "TG 123 TG 123"
@@ -1849,6 +1858,9 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 	sb_str(b, TEXT_ALT_CLOSE);
 }
 
+#endif
+
+#if CONFIG_DMR
 // The caller as the big line: the contact name, else the ID
 static void sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
 {
@@ -2644,6 +2656,7 @@ typedef struct {
 	bool played, enc, unit;
 	uint32_t src, dst;
 	const char *name;
+	const char *dst_name;	// P25 and NXDN: the target's contact name (radio_view_t air_dst_name); "" for none
 #if CONFIG_M17
 	const char *m17_src, *m17_dst;
 	uint8_t m17_can, m17_deny;	// M17_DENY_*
@@ -2659,6 +2672,7 @@ typedef struct {
 static bool air_call(const radio_view_t *v, air_call_t *c)
 {
 	memset(c, 0, sizeof *c);
+	c->name = c->dst_name = "";
 #if CONFIG_M17
 	if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0) {
 		c->played = (v->m17.flags & RADIO_M17_PLAYED) != 0;
@@ -2692,6 +2706,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->enc = (p->flags & RADIO_P25_ENC) != 0;
 		c->unit = (p->flags & RADIO_P25_UNIT) != 0;
 		c->name = ui_svc_p25_name(p->src);
+		c->dst_name = v->air_dst_name;
 		c->src = p->src;
 		c->dst = p->dst;
 		return true;
@@ -2703,7 +2718,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->played = (n->flags & RADIO_NXDN_PLAYED) != 0;
 		c->enc = (n->flags & RADIO_NXDN_ENC) != 0;
 		c->unit = (n->flags & RADIO_NXDN_UNIT) != 0;
-		c->name = "";
+		c->dst_name = v->air_dst_name;
 		c->src = n->src;
 		c->dst = n->dst;
 		return true;
@@ -2748,7 +2763,37 @@ static const char *air_why(const air_call_t *c)
 #endif
 }
 
-static void air_call_line(const air_call_t *c, const font_t *f, int y)
+// Where a P25 or NXDN call goes: "TG 7", with a stored contact "TG 7 Ops" ("Ops" where Settings > Display puts the
+// talkgroup's name first), "Private to 5678" or "Private to Joe". brief: the short form a talk group takes when the
+// whole leaves the caller no room, its number ("TG 7"), or with the name first the name
+static void sb_air_dst(sbuf_t *b, const air_call_t *c, bool name_first, bool brief)
+{
+#if CONFIG_P25 || CONFIG_NXDN
+	bool named = c->dst_name[0] != '\0' && !ui_name_is_id(c->dst_name, c->dst, c->unit);
+#else
+	bool named = false;	// (YSF and M17 only: no numbered target to name)
+#endif
+	if (c->unit) {
+		sb_str(b, TR(CALL_VALUE_PRIVATE_TO, "Private to "));
+		if (named)
+			sb_str(b, c->dst_name);
+		else
+			sb_u32(b, c->dst, 1);
+		return;
+	}
+	if (named && name_first) {
+		sb_str(b, c->dst_name);
+		return;
+	}
+	sb_str(b, "TG ");
+	sb_u32(b, c->dst, 1);
+	if (named && !brief) {
+		sb_chr(b, ' ');
+		sb_str(b, c->dst_name);
+	}
+}
+
+static void air_call_line(const air_call_t *c, const font_t *f, int y, bool name_first)
 {
 	char buf[64], fit[48];
 	sbuf_t b;
@@ -2807,10 +2852,10 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 	}
 #endif
 	// Fit the caller to the space left by the destination; a long database name must not disappear entirely.
+	// A talk group's name goes before the caller does: the target shortens to its number (or its name, name first)
 	char destination[48], caller[32];
 	sb_init(&b, destination, sizeof destination);
-	sb_str(&b, c->unit ? TR(CALL_VALUE_PRIVATE_TO, "Private to ") : "TG ");
-	sb_u32(&b, c->dst, 1);
+	sb_air_dst(&b, c, name_first, false);
 	sb_init(&b, buf, sizeof buf);
 	if (c->enc)
 		sb_str(&b, "ENC ");
@@ -2823,8 +2868,13 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 			sb_str(&cb, "ID ");
 			sb_u32(&cb, c->src, 1);
 		}
-		int room = gfx_width() - gfx_text_width(f, destination) - gfx_text_width(f, " " GLYPH_ARROW " ") -
-			gfx_text_width(f, buf);
+		int fixed = gfx_text_width(f, " " GLYPH_ARROW " ") + gfx_text_width(f, buf);
+		int room = gfx_width() - gfx_text_width(f, destination) - fixed;
+		if (room < 4 * f->w || (!c->name[0] && gfx_text_width(f, caller) > room)) {
+			sb_init(&cb, destination, sizeof destination);
+			sb_air_dst(&cb, c, name_first, true);
+			room = gfx_width() - gfx_text_width(f, destination) - fixed;
+		}
 		if (room >= 4 * f->w && c->name[0]) {
 			gfx_text_fit(f, caller, room, fit, sizeof fit);
 			sb_str(&b, fit);
@@ -2868,7 +2918,7 @@ static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 		sb_u32(&b, c.src, 1);
 	}
 	y = call_line(L->medium, y, buf, ui_col.fg);
-	air_call_line(&c, L->small, y);
+	air_call_line(&c, L->small, y, s->label_first);
 	y += L->small->h;
 	sb_init(&b, buf, sizeof buf);
 	if (!CONFIG_SIGNAL_METER) {
@@ -2906,14 +2956,14 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 		air_call_t ac;
 		bool air_rx = air_call(v, &ac);
 		if (!two && air_rx) {
-			air_call_line(&ac, sm, y);	// one line: who calls says more than the meter
+			air_call_line(&ac, sm, y, s->label_first);	// one line: who calls says more than the meter
 			break;
 		}
 #endif
 		if (CONFIG_SIGNAL_METER && !s->large_text && meter) {
 #if CONFIG_AIR
 			if (air_rx)
-				air_call_line(&ac, sm, y);
+				air_call_line(&ac, sm, y, s->label_first);
 			else
 #endif
 				gfx_text(sm, 0, y, TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
@@ -2928,7 +2978,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 #if CONFIG_AIR
 		if (air_rx) {
-			air_call_line(&ac, sm, y2);
+			air_call_line(&ac, sm, y2, s->label_first);
 			break;
 		}
 #endif
@@ -3120,6 +3170,29 @@ static const font_t *large_font(const char *text, int room, char *out, size_t ca
 }
 
 // Large-text Home (accessibility): the status strip, the channel and the talk target, each as large as fits
+#if CONFIG_P25 || CONFIG_NXDN
+// Large-text Home's second line during a P25 or NXDN call: where the call goes, in the call line's forms, the whole
+// ("TG 8501 Law 1") and the short form when that doesn't fit even the medium font ("TG 8501"; with the name first,
+// the name)
+static bool large_air_dst(sbuf_t *b, const radio_view_t *v, bool name_first)
+{
+	air_call_t c;
+	if ((v->ch.mode != RADIO_MODE_P25 && v->ch.mode != RADIO_MODE_NXDN) || !air_call(v, &c) || c.dst == 0)
+		return false;
+	bool named = c.dst_name[0] != '\0' && !ui_name_is_id(c.dst_name, c.dst, c.unit);
+	if (named && !c.unit && !name_first) {
+		sb_str(b, TEXT_ALT_OPEN);
+		sb_air_dst(b, &c, false, false);
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_air_dst(b, &c, false, true);
+		sb_str(b, TEXT_ALT_CLOSE);
+	} else {
+		sb_air_dst(b, &c, name_first, false);
+	}
+	return true;
+}
+#endif
+
 static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -3153,6 +3226,11 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 			sb_target_short(&b, v->dmr.target_id, v->dmr.target_private, v->dmr.target_name);
 			sb_str(&b, TEXT_ALT_CLOSE);
 		}
+	} else
+#endif
+#if CONFIG_P25 || CONFIG_NXDN
+	if (large_air_dst(&b, v, s->label_first)) {
+		// (a P25 or NXDN call heard takes the line, as DMR's target does)
 	} else
 #endif
 	{
@@ -3208,7 +3286,7 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #if CONFIG_M17 || CONFIG_YSF
 	int rows = gfx_height() > 64 ? 3 : 2;
 #endif
-	char buf[48], dst[24];
+	char buf[48], dst[CODEPLUG_NAME_LEN + 16];
 	sbuf_t b;
 
 	// Where the call goes, the title; the details line below says it again with what else the call carries
@@ -3225,8 +3303,7 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 	} else
 #endif
 	{
-		sb_str(&b, c->unit ? TR(CALL_VALUE_PRIVATE_TO, "Private to ") : "TG ");
-		sb_u32(&b, c->dst, 1);
+		sb_air_dst(&b, c, s->label_first, false);	// "TG 7 Ops", with a stored contact
 	}
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(v, s, NULL, dst) + 1;
@@ -3723,16 +3800,30 @@ static void dual_large(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, name);
 		} else
 			sb_str(&b, p->name);
-		const font_t *f = large_font(buf, room, form, sizeof form);
-		if (gfx_text_width(f, form) + (d->sel == i ? f->w / 3 + 2 : 0) > w) {
-			const font_t *smaller[] = { L->large, L->medium, L->small };
-			for (unsigned k = 0; k < sizeof smaller / sizeof smaller[0]; k++) {
-				f = smaller[k];
-				if (f->h <= room && gfx_text_width(f, form) + (d->sel == i ? f->w / 3 + 2 : 0) <= w)
-					break;
+		bool tx = v->state == RS_TX && d->sel == i, rx = !tx && p->rx;
+		// A call coming in keeps its caller (the name or ID and the group, as the pane says it on the normal Home)
+		// on a small line under the channel, only where the channel's name keeps its size: large text is for it
+		bool caller = rx && (p->src != 0 || p->src_name[0] != '\0') && p->caller[0] != '\0';
+		const font_t *f = NULL;
+		for (int pass = caller ? 0 : 1; pass < 2; pass++) {
+			int fit_room = room - (pass == 0 ? L->small->h : 0);
+			f = large_font(buf, fit_room, form, sizeof form);
+			if (gfx_text_width(f, form) + (d->sel == i ? f->w / 3 + 2 : 0) > w) {
+				const font_t *smaller[] = { L->large, L->medium, L->small };
+				for (unsigned k = 0; k < sizeof smaller / sizeof smaller[0]; k++) {
+					f = smaller[k];
+					if (f->h <= fit_room &&
+					    gfx_text_width(f, form) + (d->sel == i ? f->w / 3 + 2 : 0) <= w)
+						break;
+				}
+			}
+			if (pass == 0) {
+				const font_t *whole = large_font(buf, room, fit, sizeof fit);
+				if (f->h >= whole->h && f->h <= fit_room)
+					break;	// the caller fits without shrinking the name
+				caller = false;
 			}
 		}
-		bool tx = v->state == RS_TX && d->sel == i, rx = !tx && p->rx;
 		color_t c = s->entry && d->sel == i && p->vfo ? ui_col.warn :
 			    tx ? ui_col.tx : rx ? ui_col.rx : d->sel == i ? ui_col.fg : ui_col.dim;
 		// The arrow in the room a selection bar would take: f->w / 3 wide, half the letter high, a 2 px gap; the
@@ -3748,6 +3839,10 @@ static void dual_large(const radio_view_t *v, const ui_state_t *s)
 			gfx_text(f, aw + f->w, y, fit + 1, c);
 		} else {
 			gfx_text(f, aw, y, fit, c);
+		}
+		if (caller) {	// right under the name it belongs to, not at the foot of the pane's room
+			gfx_text_fit(L->small, p->caller, w - aw, fit, sizeof fit);
+			gfx_text(L->small, aw, y + f->h, fit, ui_col.rx);	// in line with the name, not the arrow
 		}
 		y += room;
 	}
@@ -3903,6 +3998,36 @@ static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t
 // The expanded pane's body, from row to bottom: who or what (large), the rest of the call (medium, or why it isn't
 // played), then a dim small line, in the single-watch call screen's order. own: the radio view is this pane's (one
 // receiver, or the transmission), so the call's own fields are read from it. Static buffers: the UI's deepest path
+// Where pane p's P25 or NXDN call goes, after "TG 7" or "Private to ": the stored contact's name when the radio view
+// reports that call (its air_dst_name is the call the receiver hears), else the number
+static void sb_dual_dst(sbuf_t *b, const radio_view_t *v, const ui_dual_pane_t *p)
+{
+	const char *name = "";
+#if CONFIG_P25
+	if (p->mode == RADIO_MODE_P25 && (v->p25.flags & RADIO_P25_RX) != 0 && v->p25.dst == p->dst)
+		name = v->air_dst_name;
+#endif
+#if CONFIG_NXDN
+	if (p->mode == RADIO_MODE_NXDN && (v->nxdn.flags & RADIO_NXDN_RX) != 0 && v->nxdn.dst == p->dst)
+		name = v->air_dst_name;
+#endif
+#if CONFIG_P25 || CONFIG_NXDN
+	bool named = name[0] != '\0' && !ui_name_is_id(name, p->dst, !p->group);
+#else
+	(void)v;
+	bool named = false;
+#endif
+	if (named && !p->group) {
+		sb_str(b, name);
+		return;
+	}
+	sb_u32(b, p->dst, 1);
+	if (named) {
+		sb_chr(b, ' ');
+		sb_str(b, name);
+	}
+}
+
 static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_dual_pane_t *p, bool tx, bool own,
 	int row, int bottom, color_t color)
 {
@@ -3940,11 +4065,11 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
 		if (!why && p->src && (p->mode == RADIO_MODE_DMR || p->mode == RADIO_MODE_P25)) {
 			// The caller's identity as the call screen draws it (u13); the talkgroup line and the levels stay
-			static char destination[24];
+			static char destination[CODEPLUG_NAME_LEN + 16];
 			int audio_h = audio ? sm->h : 0;
 			sb_init(&mb, destination, sizeof destination);
 			sb_str(&mb, p->group ? "  TG " : "  " GLYPH_ARROW " ");
-			sb_u32(&mb, p->dst, 1);
+			sb_dual_dst(&mb, v, p);
 			row = draw_caller_identity(p->mode, p->src, p->src_name, 0, row, bottom - audio_h - (tiny ? 0 : sm->h),
 				tiny ? destination : NULL, ui_col.fg);
 			if (audio && row + sm->h <= bottom) {
@@ -3955,7 +4080,7 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 			if (!tiny && row + sm->h <= bottom) {
 				sb_init(&lb, low, sizeof low);
 				sb_str(&lb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
-				sb_u32(&lb, p->dst, 1);
+				sb_dual_dst(&lb, v, p);
 				gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
 				gfx_text(sm, 0, row, fit, ui_col.dim);
 			}
@@ -3990,7 +4115,7 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 			sb_str(&bb, "ID ");	// the unit or radio ID: no name lookup here
 			sb_u32(&bb, p->src, 1);
 			sb_str(&mb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
-			sb_u32(&mb, p->dst, 1);
+			sb_dual_dst(&mb, v, p);
 		} else {
 			sb_str(&bb, p->caller);	// "DMR call", "NXDN call": no caller known yet
 		}

@@ -747,6 +747,14 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "ysfrx:N1ABC,12 wait:1000" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
+	// P25 and NXDN talk groups named from the contacts (ui.md 2.1): the talk line, a call, Large text, dual watch
+	{ "home_p25_talk_named", "dlmode:p25 airtalk:Main_Ops" },
+	{ "home_rx_p25_named", "dlmode:p25 p25rx:3101234,8501 airdst:Law_1 wait:1000" },
+	{ "home_rx_nxdn_named", "dlmode:nxdn nxdnrx:1234,8501 airdst:Law_1 wait:1000" },
+	{ "home_large_text_rx_p25_named", "ok 7 2 down down down down down ok long:back dlmode:p25 "
+	  "p25rx:3101234,8501 airdst:Law_1 wait:1000" },
+	{ "home_dual_rx_nxdn_named", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a "
+	  "nxdnrx:1234,8501 airdst:Law_1 wait:1000" },
 };
 
 static int run_air_gallery(const char *dir)
