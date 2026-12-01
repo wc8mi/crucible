@@ -4194,6 +4194,20 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
+#if CONFIG_P25 || CONFIG_NXDN
+	// The contact names the radio finds for the heard call's target (airdst) and the talk target (airtalk), as
+	// radio_sm's air_names does: "_" for a space, nothing for none
+	if (strcmp(t, "airdst") == 0 || strcmp(t, "airtalk") == 0) {
+		char *name = t[3] == 'd' ? view.air_dst_name : view.air_talk_name;
+		snprintf(name, sizeof view.air_dst_name, "%s", arg != NULL ? arg : "");
+		for (char *c = name; *c; c++)
+			if (*c == '_')
+				*c = ' ';
+		changed();
+		advance(200);
+		return true;
+	}
+#endif
 #if CONFIG_NXDN
 	if (strcmp(t, "nxdnranonly") == 0) {
 		view.nxdn.talk = 0;
@@ -4366,6 +4380,7 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "p25rxend") == 0) {
 		view.p25.flags &= (uint8_t)~(RADIO_P25_RX | RADIO_P25_PLAYED | RADIO_P25_ENC);
+		view.air_dst_name[0] = '\0';	// no call heard: the radio has no target to name
 		view.state = RS_IDLE;
 		view.last_rx_ms = now_ms;
 		changed();
