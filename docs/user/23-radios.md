@@ -803,9 +803,9 @@ is unavailable. During frequency entry it remains OK. The keypad's 19 physical k
 
 Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Six power levels: UHF 100 mW, 1 W, 5 W, 10 W,
 25 W and 45 W; VHF 250 mW, 1 W, 5 W, 10 W, 25 W and 50 W. The top level differs by band, and the screen shows the level
-for the channel's band. 1 W and 5 W are placed from the radio's own factory calibration, 10 W is its lowest factory
-row, and 25 W and the top follow its rows too; only the lowest level is a fixed setting. The levels are from one radio
-measured into a dummy load, so check yours with a wattmeter when you can. A channel saved at 5 W on an earlier version
+for the channel's band. 5 W, 10 W and 25 W are the radio's own factory calibration rows with those labels, the top
+level follows its 40 W row, and 1 W is placed from the 5 W row; only the lowest level is a fixed setting. Radios differ
+at the low end: on some, 5 W and 10 W put out about twice their names. Check yours with a wattmeter when you can. A channel saved at 5 W on an earlier version
 shows 10 W after the update: set it to 5 W again. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
 instead of a battery level and never warns about a low battery. The voltage's scale isn't checked on a radio yet.
 
