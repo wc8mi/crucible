@@ -36,6 +36,7 @@ POLL_S = 0.05
 SETTLE_HZ = 50          # settled: within this of the step's final median (through the fitted slope)
 MIN_SAMPLES = 8         # per step, after settling, or the step has no signal
 FLAT_COUNTS_PER_KHZ = 2.0
+FLAT_R2 = 0.8           # under this the points don't follow the offset at all: flat, whatever the fitted slope
 TRIM_LIMIT_PPB = 10000
 TRIM_KEYS = ("ref_trim", "ref_trim_vhf")
 SETTING_GAP_S = 0.06    # the radio request rate limit
@@ -118,6 +119,22 @@ def fit(xs, ys):
     return a, b, r2, res
 
 
+def is_flat(counts_per_khz, r2):
+    """The samples don't measure the offset: too little slope, or no line through them (a slope fitted to noise)."""
+    return abs(counts_per_khz) < FLAT_COUNTS_PER_KHZ or r2 < FLAT_R2
+
+
+def json_path(out, now_s):
+    """Where RFOUNDRY_HIL_OUT puts the sweep's record: a .json name is the file, else a directory (made if missing)."""
+    if out.endswith(".json"):
+        parent = os.path.dirname(out)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        return out
+    os.makedirs(out, exist_ok=True)
+    return os.path.join(out, f"freq_check_sweep_{int(now_s)}.json")
+
+
 def settle_time(samples, final, tol_counts):
     """Seconds from the step's start until every later sample is within tol_counts of final; None if never."""
     for i, (t, _, _) in enumerate(samples):
@@ -176,7 +193,7 @@ def _sweep(link, saved):
     ys = [m for _, s in usable for _, m, _ in s]
     a, b, r2, res = fit(xs, ys)        # counts = a + b x offset_hz
     counts_per_khz = b * 1000
-    flat = abs(counts_per_khz) < FLAT_COUNTS_PER_KHZ
+    flat = is_flat(counts_per_khz, r2)
     mhz_per_count = 0 if flat else round(1000 / b)
     worst_hz = max(abs(r) for r in res) / abs(b) if not flat else float("nan")
     tol = SETTLE_HZ * abs(b) if not flat else 4.0
@@ -189,8 +206,10 @@ def _sweep(link, saved):
 
     print(f"\nFit: midpoint = {a:.1f} + {counts_per_khz:.3f} counts/kHz x (station - radio), R^2 {r2:.4f}")
     if flat:
-        print(f"FLAT: under {FLAT_COUNTS_PER_KHZ} counts/kHz. The receiver absorbs the offset (AFC or DC filter): "
-              "record it on the card; no slope goes into the board.")
+        why = (f"R^2 {r2:.4f} under {FLAT_R2}: no line" if r2 < FLAT_R2 else
+               f"under {FLAT_COUNTS_PER_KHZ} counts/kHz")
+        print(f"FLAT ({why}). The receiver absorbs the offset (AFC or DC filter): record it on the card; no slope "
+              "goes into the board.")
     else:
         print(f"Slope: {1 / b:.3f} Hz/count -> rx_carrier_cal mhz_per_count = {mhz_per_count} "
               f"({'the midpoint rises' if b > 0 else 'the midpoint falls'} as the station sits higher)")
@@ -203,7 +222,7 @@ def _sweep(link, saved):
 
     out = os.environ.get("RFOUNDRY_HIL_OUT")
     if out:
-        path = os.path.join(out, f"freq_check_sweep_{int(time.time())}.json")
+        path = json_path(out, time.time())
         with open(path, "w") as f:
             json.dump({"hz": hz, "key": key, "trim_before": before, "counts_per_khz": counts_per_khz, "r2": r2,
                        "mhz_per_count": mhz_per_count, "flat": flat, "settle": settle, "steps": steps}, f, indent=1)
@@ -300,6 +319,21 @@ def test_trims_restored_unreadable(fast):
             raise KeyboardInterrupt
     assert link.trim == {"ref_trim": -2100, "ref_trim_vhf": 350}
     assert any("restore not checked" in s for s in lines)
+
+
+def test_is_flat():
+    assert is_flat(1.5, 0.99)                   # too little slope
+    assert is_flat(-49.5, 0.0004)               # the 2026-12-01 DM-32 bench: a slope fitted to noise
+    assert not is_flat(12.0, 0.97)
+    assert not is_flat(-12.0, 0.85)
+
+
+def test_json_path(tmp_path):
+    d = tmp_path / "new" / "dir"
+    p = json_path(str(d), 1000)
+    assert p == str(d / "freq_check_sweep_1000.json") and d.is_dir()
+    f = tmp_path / "other" / "sweep.json"
+    assert json_path(str(f), 1000) == str(f) and f.parent.is_dir()
 
 
 def test_trims_restored_one_band_radio(fast):
