@@ -38,6 +38,7 @@ import { errorNotice, reportLine, reportButton } from "../report.js";
 import * as diag from "../diag.js";
 import { fromSerialInfo, isCh340 } from "./adapter.js";
 import * as crumbs from "./trail.js";
+import { hiddenUnder, optionWords } from "./hidden.js";
 
 const CH340 = 0x1A86;
 const ROM_WAIT = 180000;		// how long the page listens for the boot ROM per try
@@ -49,6 +50,13 @@ const S = () => ctx.S;
 const C = () => ctx.fb().c7000;
 const boardId = () => S().radio.flash.board;
 const store = (what) => `c7000-${what}-${boardId()}`;
+// Crucible's hidden radio under the picked one that a check found (hidden.js), and the task's switch to it (app.js
+// useHidden): {stop} or what was chosen. Null when this page has none
+const hiddenSwap = async (found) => {
+	const r = ctx.useHidden ? hiddenUnder(S().data?.hidden, S().radio, ctx.fb(), found) : null;
+	return r ? await ctx.useHidden(r) : null;
+};
+const hiddenStop = (stop) => t(stop === "options" ? "flash.c7.connect.hidden_options" : "flash.c7.connect.hidden_none");
 
 // What a board's radios.json flash data adds (iapui.js): stock_console, the stub started through the stock firmware's
 // debug console (usmart.js); update_mode, the radio's own factory update mode, by protocol: the way in when nothing
@@ -327,8 +335,12 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			const p = await probe(link);
 			if (p) {
 				c.rfoundry = p;
-				if (!S().board.debuglink_names.includes(p.board))
-					return cableStep({ text: t("flash.err.wrong_board", { board: p.board, name: S().board.name }) });
+				if (!S().board.debuglink_names.includes(p.board)) {
+					const sw = await hiddenSwap({ name: p.board });
+					if (!sw) return cableStep({ text: t("flash.err.wrong_board", { board: p.board, name: S().board.name }) });
+					if (sw.stop) return cableStep({ text: hiddenStop(sw.stop) });
+					c.hidden = sw;
+				}
 				const offer = await Stub.rfoundryOffer(link);
 				if (offer) return fromRFoundry(offer);
 				return await restartRFoundry();
@@ -571,6 +583,21 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			// before anything is written (c7000.js loaderCheck)
 			const check = c.rfoundry ? { model: boardId(), stop: null }
 				: c7.loaderCheck(C(), boardId(), c.progmem || (await st.dump("progmem", 0, C().app_start)));
+			// a radio this site installs only through the picked one (hidden.js): the loader is configured again with its
+			// profile and protected regions before anything is written
+			const sw = check.stop === "wrong_radio" ? await hiddenSwap({ board: check.model }) : null;
+			if (sw?.stop) {
+				show({ led: "wait", screen }, notice(hiddenStop(sw.stop), "bad"));
+				return act(restart ? button(t("flash.c7.leave"), restartNow, { primary: true }) : leaveLoaderButton());
+			}
+			if (sw) {
+				c.hidden = sw;
+				check.stop = null;
+				const again = boardLed();
+				await st.configure({ ...C().boards[boardId()].stub_board, protect: C().boards[boardId()].protect || [] }, again);
+				await st.setupLed(again.red, again.green);
+				c.jedec = { progmem: await st.checkId("progmem"), [dataMem()]: await st.checkId(dataMem()) };
+			}
 			c.model = check.model;
 			if (check.stop) {
 				const other = Object.values(S().data.radios).find((r) => r.flash.board === c.model);
@@ -581,7 +608,12 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			}
 			show({ led: "wait", screen }, h("p", { class: "c7-big" }, h("b", {}, how)),
 				h("dl", { class: "kv-list" },
-					h("dt", {}, t("flash.c7.radio")), h("dd", {}, c.model ? S().radio.name : t("flash.c7.radio_unconfirmed"))),
+					h("dt", {}, t("flash.c7.radio")), h("dd", {}, c.model ? S().radio.name : t("flash.c7.radio_unconfirmed")),
+					// after a switch to a hidden radio, the image it gets (read again here: Back may have picked another)
+					c.hidden && S().firmware ? [h("dt", {}, t("flash.c7.hidden.firmware")), h("dd", {}, S().firmware.source
+						+ (optionWords(S().radio, S().buildOptions) ? ` (${optionWords(S().radio, S().buildOptions)})` : ""))] : null),
+				c.hidden?.other && c.hidden.release === S().firmware?.source
+					? h("p", {}, t("flash.c7.hidden.other_release", { release: c.hidden.release })) : null,
 				h("p", {}, t(noScreen() && c.how !== "usmart" ? "flash.c7.connect.led_rom_noscreen" : { rfoundry: "flash.c7.connect.led_rfoundry", usmart: "flash.usmart.led" }[c.how] || "flash.c7.connect.led_rom")));
 			if (restart) {
 				await sleep(S().fakeC7 ? 400 : 1500);

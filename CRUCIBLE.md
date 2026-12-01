@@ -25,7 +25,13 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    last version and a note: CI and new releases leave it out, the flasher offers it its releases up to that version
    with an Experimental notice, the Codeplug Editor keeps it with a note that some
    features might be broken, and the front page marks it. Its board files stay, and so do its release downloads. To
-   resume it, move it back to `[radios]`. Other boards' files stay untouched: deleting them would turn every upstream
+   resume it, move it back to `[radios]`. `crucible.toml [[hidden]]` lists a radio we build and package but never
+   list, with the listed radio it rides on (`under`): CI builds it and the release ZIPs and the flasher's releases
+   index carry its image, but no picker, front page, generated docs block, radio list, release notes or news names
+   it. When the flasher, installing the `under` radio, finds by its loader ID or debug link name that the connected
+   radio is the hidden one, it configures the loader with that radio's profile and protected regions and installs its
+   image from the release picked, else the newest that has one, else stops before writing (`hidden.js`). Quiet, not
+   secret: the JSON, `SHA256SUMS` and file names name it. Other boards' files stay untouched: deleting them would turn every upstream
    change to them into a conflict. These lists are the one exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
    `CONTRIBUTORS`, [CREDITS.md](CREDITS.md) and every SPDX and copyright line stay. A file we change
@@ -87,7 +93,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 
 | Part | What |
 |---|---|
-| Boards | Only crucible.toml `[radios]`: `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
+| Boards | Only crucible.toml `[radios]` and `[[hidden]]`: `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
 | Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
@@ -114,7 +120,7 @@ the wrapper prints how many, the newest one and its date, and how to merge (`too
 building. `build.json` records `upstream`, `upstream_main` and `upstream_behind`, and `crucible_release.py notes` says
 how many newer commits were left out. `--upstream <commit>` pins a different RadioFoundry commit; it must be on
 RadioFoundry's main and in the build. It builds each
-radio in crucible.toml `[radios]` with every band/power option (`--board` narrows that), runs each image's stack
+radio in crucible.toml `[radios]` and `[[hidden]]` with every band/power option (`--board` narrows that), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
 
 Every image, manifest and ZIP in one batch is named by its version (see [Versions](#versions)), for example
@@ -199,7 +205,7 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
 
 - builds the shared site and keeps only the flash page and the files it loads
 - downloads each `crucible-*.zip` release (with `gh`, so a private repository works), checks it against its `.zip.sha256`
-  and `SHA256SUMS`, and writes the images for the radios in `[radios]` and `[[paused]]` with `releases/index.json`
+  and `SHA256SUMS`, and writes the images for the radios in `[radios]`, `[[paused]]` and `[[hidden]]` with `releases/index.json`
   (`--package ZIP` adds a local one, `--no-github` skips the download). Each radio is offered the releases whose ZIP
   holds its image; a paused radio only those up to its `last`, so a newer release never reads as its update
 - sets `data-reporting="off"`: the page sends nothing to RadioFoundry's services, and a problem report is saved as a

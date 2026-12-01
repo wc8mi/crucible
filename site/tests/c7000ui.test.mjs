@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as protect from "../static/js/flasher/protect.js";
 
 // ---- just enough DOM for dom.js h() and the radio picture
 class El {
@@ -727,5 +728,83 @@ test("connect step: a loader ID this page doesn't know stops before anything is 
 	assert.match(box.textContent, /bootloader is not the .*Nothing was written/);
 	await sleep(1700);
 	assert.equal(went, 0, "the install never reaches its next step");
+	assert.ok(r.progmem.every((b, i) => b === before[i]), "the program flash is as it was");
+});
+
+// Crucible's hidden radios (hidden.js): a radio connected for another one picked, found by its loader ID. Two boards
+// with loader IDs whose loaders differ: one with a data flash region to keep where the other has none
+const loaderBoards = Object.keys(fb.c7000.boards).filter((b) => fb.c7000.boards[b].bootloader_id && fb.c7000.boards[b].rom_entry == null);
+const keptOnly = (a, b) => (fb.c7000.boards[a].protect || []).find((p) => p.mem === "data"
+	&& protect.overlapping(fb.c7000.boards[b].protect || [], "data", p.start, p.end).length === 0);
+const [pickedId, hiddenId] = loaderBoards.flatMap((a) => loaderBoards.map((b) => [a, b]))
+	.find(([a, b]) => a !== b && fb.c7000.boards[a].stub_board.id !== fb.c7000.boards[b].stub_board.id && keptOnly(b, a)) || [];
+const hiddenCase = async (t, useHidden) => {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	const all = json("radios.json").radios;
+	const picked = all.find((r) => r.flash.board === pickedId);
+	const under = { ...all.find((r) => r.flash.board === hiddenId), hidden: { under: picked.id } };
+	const forwards = [];
+	const state = { radio: picked, task: "install", forward: (b) => forwards.push(b), board: fb.boards[pickedId],
+		data: { fb, radios: all.filter((r) => r.id !== under.id), hidden: [under] } };
+	let went = 0;
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message, next: () => went++,
+		useHidden: (r) => useHidden(state, r) });
+	const sim = await c7000Simulation(fb.c7000, hiddenId, 7000, under);
+	const before = sim.progmem.slice();
+	const r = new FakeC7000({ progmem: sim.progmem.slice(), dataSize: 0x200000, speed: 200, romWindow: 50, bootTime: 50, board: sim.board, codecId: sim.codecId });
+	t.after(() => r.stop());
+	setTimeout(() => r.powerOn(), 20);
+	const s = new Stub(r.stream, { log() {} });
+	await s.waitForRom(5000);
+	await s.loadThroughRom(stubImage.image, stubImage.load);
+	state.fakeC7 = r;
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: r.stream };
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	return { state, box, r, before, picked, under, forwards, went: () => went };
+};
+
+test("connect step: a hidden radio under the one picked goes on as that radio, its loader configured with its profile and protected regions", async (t) => {
+	assert.ok(hiddenId, "two loader boards with different profiles");
+	const { state, box, r, before, under, forwards, went } = await hiddenCase(t, async (state, radio) => {
+		state.radio = radio;
+		state.board = fb.boards[radio.flash.board];
+		state.firmware = { source: "v9.9.9", image: new Uint8Array(16), tag: "v9.9.9" };
+		return { release: "v9.9.9", options: "", other: true };
+	});
+	// the loader was started before the step, so the step asks before it goes on
+	const go = async () => {
+		for (let i = 0; i < 300; i++) {
+			const b = [forwards.at(-1)].flat().find((x) => x?.textContent === "Continue");
+			if (b) return b.click();
+			await sleep(20);
+		}
+		assert.fail(`no Continue: ${box.textContent.slice(0, 300)}`);
+	};
+	await go();
+	for (let i = 0; i < 100 && !went(); i++) await sleep(20);
+	assert.equal(went(), 1, "the install goes on");
+	assert.equal(state.radio.id, under.id);
+	assert.ok(box.textContent.includes(`Radio${under.name}`));
+	assert.match(box.textContent, /Firmwarev9\.9\.9/);
+	assert.match(box.textContent, /The release you chose has no image for this radio, so v9\.9\.9 is installed instead/);
+	// the loader runs with the hidden radio's profile, and the first write meets its protected regions, not the picked one's
+	const C = fb.c7000.boards, kept = keptOnly(hiddenId, pickedId);
+	assert.equal(r.stubCfg.board, C[hiddenId].stub_board.id);
+	assert.deepEqual(state.c7.stub.protect, C[hiddenId].protect);
+	const a = kept.start + 0x1000 - (kept.start % 0x1000 || 0x1000);	// a sector inside it
+	const erase = Uint8Array.of(0x20, (a >> 16) & 0xFF, (a >> 8) & 0xFF, a & 0xFF);
+	assert.throws(() => state.c7.stub.guard("q128", erase), /protected region/);
+	assert.ok(r.progmem.every((b, i) => b === before[i]), "nothing written on the way");
+});
+
+test("connect step: a hidden radio no release has an image for stops before anything is written, in plain words", async (t) => {
+	const { state, box, r, before, picked, under, went } = await hiddenCase(t, async () => ({ stop: "none" }));
+	for (let i = 0; i < 300 && !/newer release/.test(box.textContent); i++) await sleep(20);
+	assert.match(box.textContent, /This radio needs a newer release; none is available yet\. Nothing was written/);
+	assert.ok(!box.textContent.includes(under.name), "the hidden radio isn't named");
+	await sleep(1700);
+	assert.equal(went(), 0, "the install never reaches its next step");
+	assert.equal(state.radio.id, picked.id);
 	assert.ok(r.progmem.every((b, i) => b === before[i]), "the program flash is as it was");
 });

@@ -634,7 +634,7 @@ def main():
                           ('DMR_IP_GATEWAY', 'USB_NETWORK', 'NET_PPP', 'APRS', 'SFR', 'HOTSPOT', 'SATELLITE_TLE')]
     # Crucible's releases carry only its radios (crucible.toml); the old labels build every board
     product = crucible.config(ROOT)['project'] if prefix == 'crucible' else None
-    shipped = crucible.board_ids(ROOT) if product else sorted(boards.BOARDS)
+    shipped = sorted(crucible.built_ids(ROOT)) if product else sorted(boards.BOARDS)
     if args.board and set(args.board) - set(shipped):
         raise ValueError('not a board this release ships: ' + ', '.join(sorted(set(args.board) - set(shipped))))
     selected = [boards.BOARDS[b] for b in shipped if not args.board or b in args.board]

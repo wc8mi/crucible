@@ -59,8 +59,13 @@ class Package:
             raise ValueError(f'{self.zip.name} does not match {self.sidecar.name}')
 
     def radios(self):
-        ids = sorted({img['board'] for img in self.build.get('images', [])})
-        return [boards.BOARDS[i].name if i in boards.BOARDS else i for i in ids]
+        return radio_names(self.build.get('images', []), {e['id'] for e in crucible.hidden(ROOT)})
+
+
+def radio_names(images, hidden=()):
+    """The radios a package's images are for, by name; a hidden radio (crucible.toml [[hidden]]) is never named."""
+    ids = sorted({img['board'] for img in images} - set(hidden))
+    return [boards.BOARDS[i].name if i in boards.BOARDS else i for i in ids]
 
 
 def sidecar_ok(text, name, digest):
@@ -154,6 +159,9 @@ def self_test():
     assert previous_tag('v0.1.2', tags) == 'v0.1.1'
     assert previous_tag('v0.2.1', tags) == 'v0.2.0'
     assert previous_tag('v0.1.0', tags) is None
+
+    assert radio_names([{'board': 'zz1'}, {'board': 'zz2'}, {'board': 'zz1'}], {'zz2'}) == ['zz1']
+    assert radio_names([{'board': 'zz1'}]) == ['zz1']
 
     class Fake:
         tag, prerelease, commit = 'v0.1.1', True, '0123456789abcdef'

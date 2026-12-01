@@ -48,8 +48,12 @@ test("crucible.toml has codeplug-only radios, each like a shipped radio", () => 
 	}
 });
 
+// crucible.toml [[hidden]]: radios Crucible packages but never lists. One may also be codeplug-only: its image and
+// flasher data then exist, and tools/crucible_site.py keeps them out of radios.json "radios" (its own "hidden" key)
+const HIDDEN = toml.split(/^\[\[hidden\]\]$/m).slice(1).map((s) => s.match(/^id = "([^"]+)"/m)?.[1]);
+
 test("no image, flasher entry or install card for a codeplug-only radio", () => {
-	for (const e of EDITOR) {
+	for (const e of EDITOR.filter((x) => !HIDDEN.includes(x.id))) {
 		assert.equal(e.flash, undefined);
 		assert.equal(e.backup, undefined);
 		assert.equal(e.image, undefined);
