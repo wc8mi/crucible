@@ -193,9 +193,23 @@ function pickTarget(key) {
 function targetOptions() {
 	const by = new Map();
 	for (const x of S.targets) by.set(x.radio, [...(by.get(x.radio) || []), x]);
-	return [...by.values()].map((xs) => xs.length === 1 ? h("option", { value: xs[0].key }, xs[0].name)
-		: h("optgroup", { label: S.radios.find((r) => r.id === xs[0].radio)?.name || xs[0].radio },
+	const named = (x, name) => (pausedRadio(x) ? t("editor.target.paused_name", { name }) : name);
+	return [...by.values()].map((xs) => xs.length === 1 ? h("option", { value: xs[0].key }, named(xs[0], xs[0].name))
+		: h("optgroup", { label: named(xs[0], S.radios.find((r) => r.id === xs[0].radio)?.name || xs[0].radio) },
 			...xs.map((x) => h("option", { value: x.key }, x.name))));
+}
+
+// A radio whose development is paused (radios.json paused: a fork's crucible.toml [[paused]]): the editor still makes
+// codeplugs for it, and says some features might be broken. Its radios.json entry, or null
+const pausedRadio = (x) => S.radios.find((r) => r.id === x?.radio && r.paused) || null;
+
+// The note under the toolbar when the one radio the codeplug is made for (picked, or on the line) is paused; none for
+// "all", where it would stand on every codeplug
+function pausedNote() {
+	const on = madeFor();
+	const r = on.length === 1 || S.conn ? pausedRadio(on[0]) : null;
+	return r ? h("p", { class: "ed-target-note", role: "note" }, h("b", {}, t("editor.target.experimental")), " ",
+		t("editor.target.paused", { radio: r.name })) : null;
 }
 
 // The Made For picker: none, all of them, or one radio. With a radio on the line it shows that radio, fixed
@@ -275,6 +289,7 @@ function renderToolbar(errors) {
 			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
 			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
 		targetPicker(),
+		pausedNote(),
 	);
 }
 

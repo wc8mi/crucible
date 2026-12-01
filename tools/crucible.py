@@ -8,6 +8,7 @@
     tools/crucible.py tag TAG                     exit 0 for a Crucible release tag (v0.1.0), else 1
     tools/crucible.py prerelease                  exit 0 while releases are pre-releases ([release] prerelease)
     tools/crucible.py editor                      the codeplug-only radios' ids ([[editor.radios]]), comma separated
+    tools/crucible.py paused                      the paused radios' ids ([[paused]]), comma separated
     tools/crucible.py --self-test
 
 Tools shared with RadioFoundry call these helpers instead of carrying their own Crucible logic, so each upstream file
@@ -49,6 +50,56 @@ def shown(boards, root=ROOT):
     if missing:
         raise ValueError("crucible.toml names boards not in boards/: %s" % ", ".join(sorted(missing)))
     return {k: v for k, v in boards.items() if k in ids}
+
+
+def paused(root=ROOT, cfg=None):
+    """crucible.toml [[paused]]: radios whose development is paused, as [{id, last, note}], last the version of their
+    last image (MAJOR.MINOR.PATCH). They are not in [radios], so nothing builds them; the site still lists them and
+    offers their releases up to last. [] without crucible.toml or the table."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return []
+    shipped, out = set(c["radios"]["boards"]), []
+    for e in c.get("paused", []):
+        rid, last, note = e.get("id", ""), str(e.get("last", "")), e.get("note", "")
+        if rid in shipped:
+            raise ValueError("crucible.toml [[paused]] %s: also in [radios]" % rid)
+        if VERSION_RE.fullmatch(last) is None:
+            raise ValueError("crucible.toml [[paused]] %s: last must be MAJOR.MINOR.PATCH, not %r" % (rid, last))
+        if not note or rid in (x["id"] for x in out):
+            raise ValueError("crucible.toml [[paused]] %s: needs a note, once per radio" % rid)
+        if cfg is None and not os.path.isfile(os.path.join(root, "boards", rid, "board.toml")):
+            raise ValueError("crucible.toml [[paused]] %s: not in boards/" % rid)
+        out.append({"id": rid, "last": last, "note": note})
+    return out
+
+
+def listed_ids(root=ROOT, cfg=None):
+    """The board ids the site lists: those Crucible ships and the paused ones, or None for every board."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return None
+    return set(c["radios"]["boards"]) | {e["id"] for e in paused(root, c)}
+
+
+def mark_paused(radios, root=ROOT, cfg=None):
+    """radios.json entries (radios: a list), each paused one given paused: {last, note}. The flasher and the editor
+    read it: an Experimental notice, and in the flasher only its releases up to last (offered)."""
+    by_id = {e["id"]: e for e in paused(root, cfg)}
+    for r in radios:
+        e = by_id.get(r.get("id")) or by_id.get((r.get("flash") or {}).get("board"))
+        if e:
+            r["paused"] = {"last": e["last"], "note": e["note"]}
+    return radios
+
+
+def offered(board, version, root=ROOT, cfg=None, pause=None):
+    """Whether the site offers BOARD's image from the release VERSION (MAJOR.MINOR.PATCH, a leading v allowed): yes,
+    unless the board is paused and VERSION is past its last. A name that is no version is one of the dated builds
+    from before v0.1.0 (CRUCIBLE.md "Versions"), so older than any last. pause: paused()'s list."""
+    e = next((x for x in (paused(root, cfg) if pause is None else pause) if x["id"] == board), None)
+    have = parse_tag("v" + str(version).removeprefix("v"))
+    return e is None or have is None or have <= parse_tag("v" + e["last"])
 
 
 def active(root=ROOT):
@@ -149,6 +200,30 @@ def self_test():
             continue
         raise AssertionError("editor radio accepted: %s" % bad)
     assert editor_radios([like], cfg={"radios": {"boards": ["a"]}}) == []
+    if config() is not None:
+        paused()
+        listed_ids()
+    pcfg = {"radios": {"boards": ["a"]}, "paused": [{"id": "p", "last": "0.5.1", "note": "Paused."}]}
+    assert paused(cfg=pcfg) == [{"id": "p", "last": "0.5.1", "note": "Paused."}]
+    assert listed_ids(cfg=pcfg) == {"a", "p"} and listed_ids(cfg={"radios": {"boards": ["a"]}}) == {"a"}
+    rs = mark_paused([{"id": "a"}, {"id": "p"}, {"id": "q", "flash": {"board": "p"}}], cfg=pcfg)
+    assert "paused" not in rs[0] and rs[1]["paused"] == rs[2]["paused"] == {"last": "0.5.1", "note": "Paused."}
+    for v, ok in (("0.5.1", True), ("v0.5.0", True), ("0.4.9", True), ("0.5.2", False), ("v0.6.0", False),
+                  ("1.0.0", False), ("crucible-3ebdbe50-62445a3e-261127-1", True)):
+        assert offered("p", v, cfg=pcfg) is ok, v
+        assert offered("a", v, cfg=pcfg), v
+    for bad in ({"id": "a"}, {"last": "v0.5.1"}, {"last": "0.5"}, {"note": ""}):
+        try:
+            paused(cfg=dict(pcfg, paused=[dict(pcfg["paused"][0], **bad)]))
+        except ValueError:
+            continue
+        raise AssertionError("paused radio accepted: %s" % bad)
+    try:
+        paused(cfg=dict(pcfg, paused=pcfg["paused"] * 2))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a radio paused twice accepted")
     print("crucible: release tag checks passed")
 
 
@@ -177,6 +252,9 @@ def main(argv):
         return 0
     if argv[:1] == ["prerelease"]:
         return 0 if release_prerelease() else 1
+    if argv[:1] == ["paused"]:
+        print(",".join(e["id"] for e in paused()))
+        return 0
     if argv[:1] == ["editor"]:
         print(",".join(e["id"] for e in c.get("editor", {}).get("radios", [])))
         return 0

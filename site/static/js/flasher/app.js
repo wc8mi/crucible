@@ -1257,6 +1257,8 @@ function releasePick(out, status, draw) {
 		h("dl", { class: "kv-list" },
 			h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name + (optionText ? ` (${optionText})` : "")),
 			p ? [h("dt", {}, t("flash.release.running")), h("dd", {}, firmwareName(p.version))] : null),
+		// a radio whose development is paused (radios.json paused): its releases stop at its last (the index has no newer)
+		S.radio.paused ? notice(t("flash.release.paused", { version: `v${S.radio.paused.last}` }), "warn") : null,
 		h("h3", {}, t("flash.release.choose")),
 		none, list.length ? h("div", { class: "release-list", role: "radiogroup" }, rows) : null, tests, notesBox, down,
 		S.releaseError ? notice(S.releaseError, "bad") : null,
@@ -1327,7 +1329,8 @@ function radioView() {
 			onclick: () => { selectRadio(r); next(); } },
 		h("img", { src: ROOT + r.image, alt: "" }), h("strong", {}, r.name),
 		h("span", { class: "small muted" }, r.also.join(", ")),
-		h("span", { class: "small" }, ok ? t(`status.${r.status}`) : t("flash.radio.not_yet")),
+		h("span", { class: r.paused && ok ? "small paused" : "small" },
+			!ok ? t("flash.radio.not_yet") : r.paused ? t("flash.radio.paused") : t(`status.${r.status}`)),
 		...variantLines(r));
 	}));
 	const detect = button(t("flash.radio.detect"), async () => {
@@ -1356,9 +1359,11 @@ function radioView() {
 }
 
 // A radio card's hardware variants (board.toml [hardware] variants): which codes are supported, which in development,
-// which not yet; nothing for a radio that lists none
+// which not yet; nothing for a radio that lists none. A paused radio's variants in development are not: that line
+// would contradict "development paused"
 function variantLines(r) {
 	const g = variantGroups(r);
+	if (r.paused) g.dev = [];
 	const line = (key, vs) => (vs.length ? h("span", { class: "small muted" }, t(key, { codes: vs.map((v) => v.code).join(", ") })) : null);
 	return [line("flash.radio.variants_supported", g.supported), line("flash.radio.variants_dev", g.dev), line("flash.radio.variants_none", g.none)].filter(Boolean);
 }

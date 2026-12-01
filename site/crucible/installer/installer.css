@@ -14,6 +14,7 @@
 	--hot: #ff7738; --hot-lift: #ff8a52; --flame: #ffc45d; --iron: #1a120c;
 	--bg: #14100d; --plate: #1e1915; --plate-2: #2a231d; --line: #3d332b; --line-2: #54473c;
 	--text: #f2ece6; --muted: #b9aca0; --faint: #968a80; --link: #ff9e6a; --focus: var(--flame);
+	--warn: #f2bd57; --warn-soft: #33270f;	/* crucible.css's caution tone */
 	--cast: "Barlow Condensed", "Arial Narrow", sans-serif;
 	--sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	color-scheme: dark;
@@ -21,13 +22,13 @@
 @media (prefers-color-scheme: light) {
 	:root:not([data-theme="dark"]) {
 		--bg: #d8dbd4; --plate: #eff1ec; --plate-2: #c8ccc3; --line: #aeb2a8; --line-2: #8f9489;
-		--text: #1c1612; --muted: #4c4f47; --faint: #595c54; --link: #a33d0b; --focus: #a33d0b;
+		--text: #1c1612; --muted: #4c4f47; --faint: #595c54; --link: #a33d0b; --focus: #a33d0b; --warn: #7c5100; --warn-soft: #f5e7c8;
 		color-scheme: light;
 	}
 }
 :root[data-theme="light"] {
 	--bg: #d8dbd4; --plate: #eff1ec; --plate-2: #c8ccc3; --line: #aeb2a8; --line-2: #8f9489;
-	--text: #1c1612; --muted: #4c4f47; --faint: #595c54; --link: #a33d0b; --focus: #a33d0b;
+	--text: #1c1612; --muted: #4c4f47; --faint: #595c54; --link: #a33d0b; --focus: #a33d0b; --warn: #7c5100; --warn-soft: #f5e7c8;
 	color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -143,6 +144,9 @@ p { margin: .6rem 0 0; text-wrap: pretty; }
 .fits ul { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
 .fits li { font-weight: 600; }
 .fits li small { color: var(--faint); font-weight: 400; font-size: .875rem; }
+/* a paused radio (crucible.toml [[paused]]): the Experimental mark, its note on a line of its own */
+.fits .radio-paused { display: inline-block; white-space: nowrap; margin: 0 .5rem 0 .35rem; padding: .05rem .5rem; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: .75rem; font-weight: 700; letter-spacing: .02em; vertical-align: .1em; }
+.fits .radio-note { display: block; color: var(--muted); font-weight: 400; font-size: .875rem; }
 
 /* News: always shown, under the screen; posts are prose, separated by rules, not plates */
 .btn.quiet { background: transparent; color: var(--text); border-color: var(--line-2); }

@@ -510,8 +510,10 @@ def local_release(zip_path):
     return {'tag': tag, 'name': tag, 'prerelease': prerelease, 'published': '', 'url': '', 'notes': '', 'zip': path}
 
 
-def write_releases(releases, out, boards, repo):
-    """Copy each release's images for Crucible's radios under out/releases/<tag>/ and write the index."""
+def write_releases(releases, out, boards, repo, paused=()):
+    """Copy each release's images for Crucible's radios under out/releases/<tag>/ and write the index. A radio is
+    offered the releases whose package holds its image; a paused one ([[paused]]: {id, last}) only those up to last,
+    so no newer release lists it or reads as its update."""
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
     index = {'format': FORMAT, 'repo': repo, 'releases': []}
@@ -522,6 +524,8 @@ def write_releases(releases, out, boards, repo):
         side = Path(str(rel['zip']) + '.sha256')
         digest = sidecar_digest(side.read_text(), rel['zip'].name)
         build, images = read_package(rel['zip'], digest, boards)
+        version = build.get('version', '') or rel['tag']
+        images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))]
         if not images:
             continue
         folder = rdir / rel['tag']
@@ -886,7 +890,10 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
         maker, model = r.get('maker', ''), r.get('model') or r['name'].removeprefix(r.get('maker', '') + ' ')
         also = ', '.join(a.removeprefix(maker + ' ') for a in r.get('also', []))
         small = html.escape(maker + (f' · also {also}' if also else ''))
-        items.append(f'\t\t\t<li>{html.escape(model)} <small>{small}</small></li>')
+        note = (r.get('paused') or {}).get('note')		# crucible.toml [[paused]]: marked, with its note
+        tag = ' <span class="radio-paused">Experimental</span>' if note else ''
+        line = f'<span class="radio-note">{html.escape(note)}</span>' if note else ''
+        items.append(f'\t\t\t<li>{html.escape(model)}{tag} <small>{small}</small>{line}</li>')
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
     fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav(''), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
@@ -899,7 +906,7 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
 def build(out, packages, github, site_out=None):
     cfg = crucible.config(ROOT)
     project = cfg['project']
-    boards = crucible.board_ids(ROOT)
+    boards = crucible.listed_ids(ROOT)		# the radios Crucible ships and the paused ones ([[paused]])
     repo_slug = project['repo'].removeprefix('https://github.com/')
     with tempfile.TemporaryDirectory() as tmp:
         site = Path(site_out) if site_out else Path(tmp) / 'site'
@@ -916,6 +923,7 @@ def build(out, packages, github, site_out=None):
         radios = json.loads((site / 'data' / 'radios.json').read_text())
         radios['radios'] = [r for r in radios['radios'] if r.get('id') in boards or r.get('flash', {}).get('board') in boards]
         radios['planned'] = []
+        crucible.mark_paused(radios['radios'])
         # radios the editor reads and writes with no image of ours: a key of their own, which the flasher never reads
         radios['editor'] = crucible.editor_radios(radios['radios'])
         modes = update_mode()
@@ -961,7 +969,7 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index, features = write_releases(releases, out, set(boards), repo_slug)
+    index, features = write_releases(releases, out, set(boards), repo_slug, crucible.paused(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     after_update(out)
     local_links(out)
@@ -1014,6 +1022,22 @@ def self_test():
         assert [i['board'] for i in index['releases'][0]['images']] == ['b1'], 'only Crucible boards'
         assert (out / 'releases' / 'crucible-t-1' / 'i.bin').read_bytes() == b'\x01\x02\x03'
         assert index['releases'][0]['images'][0]['options'] == {'POWER': '5w'}
+        # a paused radio ([[paused]] last 0.5.1): offered from v0.5.1, not from v0.5.2 even when its package has it
+        pz = []
+        for v in ('v0.5.1', 'v0.5.2'):
+            pf = {'i.bin': files['i.bin'], 'build.json': json.dumps({'version': v, 'images': [
+                {'board': b, 'options': {}, 'image': 'i.bin', 'manifest': f'{b}.json'} for b in ('b1', 'p1')]}).encode()}
+            pf.update({f'{b}.json': json.dumps(dict(man, board=b)).encode() for b in ('b1', 'p1')})
+            pf['SHA256SUMS'] = ''.join(f'{sha256(pf[n])}  {n}\n' for n in ('i.bin', 'b1.json', 'p1.json')).encode()
+            pzip = d / f'crucible-{v}.zip'
+            with zipfile.ZipFile(pzip, 'w') as z:
+                for n, b in pf.items():
+                    z.writestr(n, b)
+            Path(str(pzip) + '.sha256').write_text(f'{sha256(pzip.read_bytes())}  {pzip.name}\n')
+            pz.append(local_release(pzip))
+        pix, _ = write_releases(pz, d / 'pout', {'b1', 'p1'}, 'o/r', [{'id': 'p1', 'last': '0.5.1', 'note': 'n'}])
+        assert {r['tag']: [i['board'] for i in r['images']] for r in pix['releases']} == {
+            'v0.5.1': ['b1', 'p1'], 'v0.5.2': ['b1']}, 'a paused radio stops at its last release'
         try:
             read_package(zpath, '0' * 64, {'b1'})
         except SiteError:
@@ -1151,7 +1175,7 @@ def self_test():
     banned = BANNED
     def sentences(text):
         return [x for x in re.split(r'(?<=[.?!])\s+', re.sub(r'<[^>]+>|\{\{\w+\}\}', 'X', text)) if x.strip()]
-    offered = crucible.board_ids(ROOT)
+    offered = crucible.listed_ids(ROOT)
     modes = update_mode()
     assert modes, 'no update-mode words'
     for rid, steps in modes.items():
@@ -1229,10 +1253,14 @@ def self_test():
     assert front.startswith(CSP) and '{{' not in front and '<h1>Crucible</h1>' in front and 'v &lt;b&gt;' in front
     assert front.index('Z-1') < front.index('X-2'), 'radios in their order'
     assert '<li>X-2 <small>TYT · also X-3, Other Y</small></li>' in front and '>o/r</a>' in front
+    paused = front_page(tpl, proj, [dict(radios[1], paused={'last': '0.5.1', 'note': 'Paused <now>.'})], '1', 'v')
+    assert ('<li>Z-1 <span class="radio-paused">Experimental</span> <small>B</small>'
+            '<span class="radio-note">Paused &lt;now&gt;.</span></li>') in paused, 'a paused radio is marked'
+    assert 'radio-paused' not in front, 'only a paused radio is marked'
     assert '<a href="https://discord.gg/c">D</a>' in front, 'the front page links the Discord community'
     assert f'<a href="{RF_FLASH}">R</a>' in front and RF_FLASH.startswith('https://radiofoundry.org/'), 'a plain link'
     # news: the repository's posts parse, newest first with unique anchors; a bad file is refused; raw HTML is escaped
-    posts = read_news(ROOT / 'site' / 'crucible' / 'news', {b: b for b in crucible.board_ids(ROOT)})
+    posts = read_news(ROOT / 'site' / 'crucible' / 'news', {b: b for b in crucible.listed_ids(ROOT)})
     assert posts and [(x['date'], x['seq']) for x in posts] == sorted(((x['date'], x['seq']) for x in posts), reverse=True)
     assert len({x['id'] for x in posts}) == len(posts)
     head = '<!-- SPDX-' 'License-Identifier: MIT -->\n<!-- c -->\n'  # split so REUSE doesn't read it as this file's
@@ -1301,7 +1329,7 @@ def main():
         out = Path(args.out)
         shutil.rmtree(out / 'docs', ignore_errors=True)
         cfg = crucible.config(ROOT)
-        docs(out, cfg['project'], crucible.board_ids(ROOT), site_repo.registry('site')['boards'], 'docs', 'docs only')
+        docs(out, cfg['project'], crucible.listed_ids(ROOT), site_repo.registry('site')['boards'], 'docs', 'docs only')
         print(f'crucible site: {out / "docs"} (documentation only)')
         return
     index = build(Path(args.out), args.package, not args.no_github, args.site)
