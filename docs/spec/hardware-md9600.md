@@ -330,9 +330,9 @@ port's.
 ### 5.6 Power levels and control
 
 DAC2 (12 bit) is the APC reference: the PA drive, in DAC counts. The factory calibration (11.2) holds four PA rows per
-frequency point, labeled 5 W, 10 W, 25 W and 40 W. The labels are wrong: the rows put out about 10, 14-21, 24-28 and
-40-50 W. Measured on one radio with a wattmeter into a dummy load (FM carrier, procedure in
-[power-calibration.md](../testing/power-calibration.md)):
+frequency point, labeled 5 W, 10 W, 25 W and 40 W. What they put out differs between radios at the low end. On the
+bench radio below they put out about 10, 14-21, 24-28 and 40-50 W. Measured with a wattmeter into a dummy load (FM
+carrier, procedure in [power-calibration.md](../testing/power-calibration.md)):
 
 | | UHF 446.100 | UHF 440.000 | VHF 151.5125 | VHF 146.535 |
 |---|---|---|---|---|
@@ -349,22 +349,35 @@ frequency point, labeled 5 W, 10 W, 25 W and 40 W. The labels are wrong: the row
 - **The low end** sits on the zero point: it moved 10 counts between the two UHF frequencies and not at all on VHF.
   At the very bottom that spread is 2-3 dB: drive 457 gave 0.18 W at 446.100 and 0.10 W at 440.000, so 50 mW can't
   hold ±2 dB across the band.
-- **1 W and 5 W** lie at a fixed share of the span from the band's zero point (UHF 440, VHF 870) up to the radio's own
-  row 0 at the frequency: drive = zero point + share × (row 0 − zero point). Fixed drives from this radio landed
-  wrong on another radio, whose rows sit elsewhere; the share held within a few hundredths at all four frequencies.
-  Each share is the mean of the two frequencies' measured ones, worked out from the drive that gives exactly 1 W or
-  5 W on the low curve (linear between its points) with the band's zero point:
+- **A second radio** (Dave's, 2026-11-30: a digital meter into an antenna, no dummy load, so only roughly) put out
+  about the rows' labels. With the earlier share placement (below), 2 m read 1 W 0.071, 5 W 1.75, 10 W (row 0) 5.1,
+  25 W 24.1, 50 W 41.4; 70 cm read 5 W 1.23, 10 W (row 0) 3.6, 25 W 17.45, 45 W 30.0, about 1.5 dB low throughout (the
+  meter or the antenna). Its UHF drives at 448.950 MHz were 456 / 527 / 749 / 912 / 1466 / 2273: row 0 912, where the
+  bench radio had 816 at 446.100. With the levels following the labels (test build e812afa5, 1 W shares UHF 0.60,
+  VHF 0.52), the same meter read:
 
-  | Level | UHF 446.100 | UHF 440.000 | Share (UHF) | VHF 151.5125 | VHF 146.535 | Share (VHF) |
-  |---|---|---|---|---|---|---|
-  | 1 W | 0.175 | 0.196 | 0.185 | 0.176 | 0.160 | 0.168 |
-  | 5 W | 0.631 | 0.677 | 0.654 | 0.589 | 0.592 | 0.590 |
+  | Level | UHF 445.000 | VHF 145.000 |
+  |---|---|---|
+  | Lowest | unreadable | unreadable |
+  | 1 W | 1.03 | 1.6 |
+  | 5 W | 3.87 | 5.77 |
+  | 10 W | 8.44 | 11.49 |
+  | 25 W | 17.71 | 28.5 |
+  | Top | 32 (45 W) | 45.2 (50 W) |
 
-  Placed with these shares, every 1 W and 5 W drive reads within 0.5 dB of its name on the measured curves (a host
-  test checks every level from 1 W up to ±1 dB). The zero points are this one radio's; another radio's may differ.
-- **10 W** is row 0 itself, factory-calibrated on each radio (it measured 8.7-10.1 W).
-- **The upper levels** move with frequency and follow the factory rows: 25 W is interpolated in watts between the rows
-  around it, the top level is the top row plus a fixed step.
+  The levels follow the labels within the meter's accuracy: UHF about 1.5 dB low throughout, as before; VHF 1 W was
+  2 dB high, so its share went down to 0.44. 145.000 is under the 146 MHz calibration point, where the VHF low levels
+  read a little higher (below).
+- **The levels follow the labels**, as OpenGD77 does: 5 W is the 5 W row (row 0), 10 W the 10 W row, 25 W the 25 W
+  row. Shares and interpolations fitted to one radio's low curve put another radio's 1 W at 0.07 W; the labels hold on
+  the second radio, and on a radio like the bench one the levels read high (5 W about 10 W), the safe side.
+- **1 W** lies at a share of the span from the band's zero point (UHF 440, VHF 870) up to row 0: drive = zero point +
+  share × (row 0 − zero point). The shares are interim, from the second radio's on-air readings: UHF 0.60
+  (extrapolated from 0.654 at 1.23 W and row 0 at 3.6 W; it read 1.03 W). VHF 0.44: share 0.168 gave 0.071 W and 0.52
+  gave 1.6 W, and between them 1 W lies at 0.38 (linear in watts) to 0.47 (log-linear); at 0.44 both predict
+  0.79-1.25 W, inside ±1 dB. On the bench radio 1 W reads several watts. The zero points are the bench radio's; another
+  radio's may differ.
+- **The top level** is the 40 W row plus a fixed step, so it moves with frequency as the rows do.
 - **Lowest level.** A fixed drive: the margin above the cliff matters more than following row 0, and nothing is
   calibrated that low. The margin is 20 counts (hot shift 5). UHF: 100 mW (456), the lowest name that fits ±2 dB at
   both frequencies. VHF: the curve is steeper, and 250 mW (880) is the lowest level that keeps the margin.
@@ -372,18 +385,16 @@ frequency point, labeled 5 W, 10 W, 25 W and 40 W. The labels are wrong: the row
 | Level | UHF drive | UHF name | VHF drive | VHF name |
 |---|---|---|---|---|
 | 0 | 456 | 100 mW | 880 | 250 mW |
-| 1 | 440 + 0.185 × (row 0 − 440) | 1 W | 870 + 0.168 × (row 0 − 870) | 1 W |
-| 2 | 440 + 0.654 × (row 0 − 440) | 5 W | 870 + 0.590 × (row 0 − 870) | 5 W |
-| 3 | row 0 | 10 W | row 0 | 10 W |
-| 4 | rows 2-3 (UHF) or 1-2 (VHF) at 25 W | 25 W | as UHF | 25 W |
+| 1 | 440 + 0.60 × (row 0 − 440) | 1 W | 870 + 0.44 × (row 0 − 870) | 1 W |
+| 2 | row 0 (5 W row) | 5 W | row 0 | 5 W |
+| 3 | row 1 (10 W row) | 10 W | row 1 | 10 W |
+| 4 | row 2 (25 W row) | 25 W | row 2 | 25 W |
 | 5 | top row + 337 (at most 3500) | 45 W | top row + 45 (at most 3500) | 50 W |
 
 A row 0 close over the zero point crowds the low end: 1 W's share would land on the lowest level's drive (UHF row 0
-under about 530, VHF under about 930; the measured rows were 800-816 and 992-1008, so VHF has about 60 counts of
-room). 1 W, then 5 W, then sit at least 4 counts over the level below, so the levels degrade to small steps and the
-radio still transmits; such a radio's 1 W and 5 W read high, and the wattmeter check shows it. Transmit is refused only
-when the factory rows don't fit: 10 W, 25 W and the top not rising, or no room under row 0 for 1 W and 5 W (VHF row 0
-at 888 or under). A fixed 1 W and 5 W fallback would not help a crowded radio: 5 W's drive would sit over row 0.
+under about 470, VHF under about 900). 1 W then sits at least 4 counts over the lowest level, so the radio still
+transmits. Transmit is refused only when the factory rows don't fit: rows not rising, or no room under row 0 for 1 W
+(UHF row 0 at 456 or under, VHF at 880 or under).
 
 The radio stores a channel's power as the portable ten-step byte (0x19 in
 [open-firmware-cps.md](open-firmware-cps.md)). With six levels instead of five, a channel saved at 5 W on an earlier
