@@ -5646,6 +5646,11 @@ msgid "No TX frequency"
 msgstr "无发射频率"
 
 #: core/ui/ui_screens.c
+msgctxt "VALUE_RAN_ONLY"
+msgid "RAN only"
+msgstr "仅 RAN"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_CALLSIGN"
 msgid "No callsign"
 msgstr "无呼号"

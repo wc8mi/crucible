@@ -9873,11 +9873,12 @@ static void nfar_step(void)
 }
 
 // The far radio on the channel: it sends at the rate on ran, as unit, to a group or a unit (dst); it hears every RAN
+static bool nfar_ran_only;	// the far radio's next call is a RAN-only one (dst NXDN_ID_NULL)
 static void nfar_begin(bool rate9600, uint8_t ran, uint16_t unit, bool unit_call, uint16_t dst)
 {
 	nxdn_engine_cfg_t c = { .rate9600 = rate9600, .rx_ran = NXDN_RAN_ANY, .tx_ran = ran, .unit_id = unit,
 				.tx_call_type = unit_call ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP, .tx_dst = dst,
-				.silence = dmr_ambe_silence };
+				.ran_only = nfar_ran_only, .silence = dmr_ambe_silence };
 	uint8_t zero[VOCODER_BITS] = { 0 };
 
 	ambeFecEncode(zero, zero_frame);
@@ -10651,6 +10652,46 @@ static void test_nxdn_stored(void)
 	req(RREQ_ZONE_POS, 2);
 	nxdn_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "nxdn.run.rx_gid=65535\n") != NULL);
+	// No contact: a RAN-only call to the Null Group ID (TS 1-B 8.1.1.1). Selective plays RAN-only calls, all and unit
+	// calls to us, not a group's; PTT sends one
+	stored_nxdn[3].target = 0;
+	stored_nxdn[3].target_unit = false;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	nxdn_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "nxdn.run.rx_gid=65535\n") != NULL && strstr(buf, "nxdn.run.unit_call=0\nnxdn.run.tx_dst=0\n") != NULL);
+	CHECK(v->talk == 0 && !(v->flags & RADIO_NXDN_TALK_UNIT));
+	nfar_ran_only = true;
+	nfar_begin(false, 7, 2001, false, NXDN_ID_NULL);
+	nfar_ran_only = false;
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	run(800);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_NXDN_PLAYED) && !(v->flags & RADIO_NXDN_UNIT) &&
+	      v->dst == NXDN_ID_NULL && v->src == 2001);
+	nxdn_engine_tx_stop(&nfar);
+	run(500);
+	nfar_begin(false, 7, 2001, false, 20);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	run(800);
+	CHECK((v->flags & RADIO_NXDN_RX) && !(v->flags & RADIO_NXDN_PLAYED) && v->dst == 20);
+	nxdn_engine_tx_stop(&nfar);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE);
+	nfar_begin(false, 8, 2001, false, 1);
+	run(100);
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(nfar_heard.starts == 1 && nfar_heard.call.ran == 8 && nfar_heard.call.vcall.src == 4321 &&
+	      nfar_heard.call.vcall.dst == NXDN_ID_NULL && nfar_heard.call.vcall.call_type == NXDN_CALL_GROUP);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	stored_nxdn[3].target = 2001;
+	stored_nxdn[3].target_unit = true;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
 
 	// No mode change for now on a channel of a kind: its mode is the kind's
 	req(RREQ_MODE, RADIO_MODE_FM);

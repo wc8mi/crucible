@@ -5644,6 +5644,11 @@ msgid "No TX frequency"
 msgstr "Nessuna frequenza TX"
 
 #: core/ui/ui_screens.c
+msgctxt "VALUE_RAN_ONLY"
+msgid "RAN only"
+msgstr "Solo RAN"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_CALLSIGN"
 msgid "No callsign"
 msgstr "Nessun nominativo"

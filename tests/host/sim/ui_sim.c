@@ -36,6 +36,8 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
+//   nxdnranonly                 PTT on NXDN sends a RAN-only call: a stored channel with no contact (talk 0,
+//                               nxdn-codeplug.md 2)
 //   ysfrx:<call>,<dgid>[,o|v|d] a YSF call: o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
@@ -4193,6 +4195,12 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_NXDN
+	if (strcmp(t, "nxdnranonly") == 0) {
+		view.nxdn.talk = 0;
+		view.nxdn.flags &= (uint8_t)~RADIO_NXDN_TALK_UNIT;
+		changed();
+		return true;
+	}
 	if (strcmp(t, "nxdnrx") == 0) {
 		unsigned src = 0, dst = 0;
 		char kind = 'g';

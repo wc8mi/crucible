@@ -1295,8 +1295,10 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 #endif
 #if CONFIG_NXDN
 	} else if (v->ch.mode == RADIO_MODE_NXDN) {
-		// The same for NXDN: the group, or the unit's ID; 0xFFFF calls all of them
-		if (v->nxdn.talk == UI_NXDN_ID_ALL) {
+		// The same for NXDN: the group, or the unit's ID; 0xFFFF calls all of them, 0 is a channel with no contact
+		if (ui_nxdn_ran_only(v)) {
+			sb_str(&b, TR(VALUE_RAN_ONLY, "RAN only"));
+		} else if (v->nxdn.talk == UI_NXDN_ID_ALL) {
 			sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
 		} else {
 			if ((v->nxdn.flags & RADIO_NXDN_TALK_UNIT) == 0)
@@ -4942,9 +4944,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_TALKGROUP: {
 		// Whom PTT calls in NXDN or P25: the radio default's target, or a stored channel's own, dimmed
 		uint32_t talk = 0;
-		bool unit = false, live = false;
+		bool unit = false, live = false, ran_only = false;
 #if CONFIG_NXDN
 		if (v->ch.mode == RADIO_MODE_NXDN) {
+			ran_only = ui_nxdn_ran_only(v);
 			talk = v->nxdn.talk;
 			unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
 			live = ui_nxdn_on_settings(v);
@@ -4957,7 +4960,9 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 			live = ui_p25_on_settings(v);
 		}
 #endif
-		if (!unit && talk == 0xFFFFu)
+		if (ran_only)
+			sb_str(&b, TR(VALUE_RAN_ONLY, "RAN only"));
+		else if (!unit && talk == 0xFFFFu)
 			sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
 		else
 			sb_u32(&b, talk, 1);

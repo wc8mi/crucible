@@ -112,12 +112,13 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 #endif
 	if (number != 0 && nxdn_conv_load(number, ch, &cc)) {
 		// Selective: the channel's group, all and unit calls to us; a channel that calls a unit or all keeps the
-		// last two
+		// last two, and one with no contact (RAN only) adds RAN-only calls
 		c->rate9600 = cc.conv.rate9600;
 		c->rx_ran = cc.conv.rx_ran;
 		c->tx_ran = cc.conv.tx_ran;
+		c->ran_only = !cc.target_unit && cc.target == NXDN_CP_GROUP_NULL;
 		if (cc.conv.squelch == NXDN_SQUELCH_SELECTIVE)
-			c->rx_gid = cc.target_unit ? (uint16_t)NXDN_ID_ALL : cc.target;
+			c->rx_gid = cc.target_unit || c->ran_only ? (uint16_t)NXDN_ID_ALL : cc.target;
 		c->unit_id = cc.unit_id;
 		c->tx_call_type = cc.target_unit ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP;
 		c->tx_dst = cc.target;

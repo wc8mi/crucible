@@ -370,6 +370,9 @@ static const flow_t flows[] = {
 	  "screen=home shows=TG_1 hides=TG_91 toast=Changes_undone", 1, false },
 	{ "NXDN stored channel: talk to refused", "chkind:3,nxdn dlpos:3 dlmode:nxdn", "3 1 0 0 ok",
 	  "toast=NXDN:_set_in_the_channel", 5, false },
+	// A stored channel with no contact sends a RAN-only call (nxdn-codeplug.md 2): Home says so
+	{ "NXDN stored channel, no contact: RAN only", "chkind:3,nxdn dlpos:3 dlmode:nxdn nxdnranonly", "wait:100",
+	  "screen=home shows=RAN_only hides=TG_0 hides=TG_1", 0, false },
 #endif
 	// Tile 8 on NXDN and P25 opens the talk target picker where the radio default runs (ADR 009 3.7)
 #if CONFIG_NXDN

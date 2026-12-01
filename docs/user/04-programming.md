@@ -175,6 +175,7 @@ channel.
 |---|---|
 | Rate | 4800 bit/s (6.25 kHz, the default for a new channel) or 9600 bit/s (12.5 kHz) |
 | Squelch | RAN: every call on the RAN. Selective: the group and calls to this radio |
+| TX contact | The group or unit PTT calls. Blank: a RAN-only call (no group: every radio on the RAN can hear it, NXDN TS 1-B 8.1.1.1). For a call to all, pick an all-call contact |
 | RX RAN | Radio access number heard, 0-63. 0 receives every RAN |
 | TX RAN | RAN sent. Blank: the RX RAN (1 when the RX RAN is 0) |
 

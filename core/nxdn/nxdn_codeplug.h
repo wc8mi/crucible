@@ -13,7 +13,8 @@
 #define NXDN_CP_RAN_MAX		63u
 #define NXDN_CP_TX_RAN_SET	0x80u	// a stored TX RAN holds a value (clear: the default)
 #define NXDN_CP_TX_RAN_DEFAULT	1u	// the TX RAN where the RX RAN is "every RAN"
-#define NXDN_CP_GROUP_DEFAULT	1u	// the group of a channel with no contact
+#define NXDN_CP_GROUP_DEFAULT	1u	// the group of a contact whose ID is out of range
+#define NXDN_CP_GROUP_NULL	0u	// no contact: a RAN-only call to the Null Group ID (TS 1-B 8.1.1.1)
 #define NXDN_CP_ID_ALL		0xFFFFu	// the all-call contact's group (every group, every unit)
 #define NXDN_CP_UNIT_MAX	65519u	// the IDs above are special (TS 1-B)
 
