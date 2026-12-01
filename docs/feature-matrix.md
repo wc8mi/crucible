@@ -419,14 +419,14 @@ The levels each radio uses while **Digital AGC RX** and **Digital AGC TX** are O
 |---|---|---|---|
 | DM-32UV | -30 | -30 | -20 |
 | DM-1701 | -30 | -30 | -20 |
-| DB25-D PRO | -30 | -30 | -20 |
+| DB25-D PRO | -27 | -30 | -20 |
 | MD-UV380 | -30 | -30 | -20 |
 | MD-9600 | -25 | -30 | -20 |
 | Other radios | -30 | -30 | -20 |
 
 The DM-32UV and DM-1701 TX values come from on-air measurements (Yaesu receiver, body mic, one voice): those
 encoder targets gave about -34 dBFS on air, 8 and 4 dB above the setting ([ADR 002](crucible/adr/002-tx-level-on-air.md)).
-The MD-UV380, MD-9600 and DB25-D PRO were not measured.
+The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX is the owner's choice (2026-12-01).
 
 ## DMR data
 

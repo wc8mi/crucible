@@ -602,6 +602,7 @@ static struct {
 } hw;
 
 static uint32_t now;
+uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 
 static rpt_t *rpt_on_rx(void)
 {

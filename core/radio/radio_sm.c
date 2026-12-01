@@ -15,6 +15,7 @@
 #include "audio/rx_agc.h"
 #include "radio/digital_agc.h"
 #include "hal_dtmf.h"
+#include "hal_time.h"	// hal_micros: a scan stop's retune time
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
 #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
 #if CONFIG_ZONE_WRITE
@@ -5145,6 +5146,17 @@ static void rx2_release(radio_sm_t *sm) { (void)sm; }
 static void scan_publish(radio_sm_t *sm)
 {
 	const scan_t *sc = &sm->scan;
+	// The empty stops' times (scan_timed): published with the next change, a retune has one
+	for (uint8_t k = 0; k < SCAN_T_KINDS; k++) {
+		const scan_time_t *t = &sc->times[k];
+		radio_scan_time_t *v = &sm->view.scan_t[k];
+		v->n = (uint16_t)(t->n > 0xFFFFu ? 0xFFFFu : t->n);
+		v->tune_us = t->n != 0 ? t->tune_us_sum / t->n : 0;
+		v->tune_max_us = t->tune_us_max;
+		v->stop_ms = (uint16_t)(t->n != 0 ? t->stop_ms_sum / t->n : 0);
+		v->stop_max_ms = (uint16_t)(t->stop_ms_max > 0xFFFFu ? 0xFFFFu : t->stop_ms_max);
+	}
+	sm->view.scan_quiet = (uint16_t)(sc->quiet_exits > 0xFFFFu ? 0xFFFFu : sc->quiet_exits);
 	if (sm->view.scan != sc->kind || sm->view.scan_phase != sc->phase || sm->view.scan_skipped != sc->skipped) {
 		sm->view.scan = sc->kind;
 		sm->view.scan_phase = sc->phase;
@@ -5204,6 +5216,8 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 // Tune zone position pos as a scan stop, outside the sweep's order (the sweep goes on from where it was)
 static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 {
+	uint8_t was = sm->view.ch.mode;
+	uint32_t t0 = hal_micros();
 	channel_t ch;
 	if (pos >= sm->zone.count || !channel_read(sm->zone.channels[pos], &ch)) {
 		return false;
@@ -5211,6 +5225,7 @@ static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 	set_channel(sm, pos, &ch);
 	tune(sm, now_ms);
 	scan_tuned(&sm->scan, now_ms);
+	scan_timed(&sm->scan, sm->view.ch.mode == was ? SCAN_T_SAME : SCAN_T_CHANGE, hal_micros() - t0);
 	return true;
 }
 
@@ -5301,6 +5316,9 @@ static uint32_t scan_vfo_next(const radio_sm_t *sm, uint32_t hz)
 static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	// A stop's cost: finding and reading the next channel, and the retune (scan_timed)
+	uint8_t was = sm->view.ch.mode;
+	uint32_t t0 = hal_micros();
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;	// a mixed frequency's check ends with its stop (scan_mixed)
 	if (sc->kind == SCAN_DUAL) {
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
@@ -5327,6 +5345,9 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		tune(sm, now_ms);
 	}
 	scan_tuned(sc, now_ms);
+	if (sc->kind != SCAN_DUAL) {
+		scan_timed(sc, sm->view.ch.mode == was ? SCAN_T_SAME : SCAN_T_CHANGE, hal_micros() - t0);
+	}
 	scan_publish(sm);
 	return true;
 }
@@ -5630,6 +5651,34 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 }
 #endif
 
+// The early exit's test, every poll of a zone or VFO scan (radio-features.md 2, early exit): the stop reads clearly empty. Not on
+// a mixed zone's check of a digital twin (scan_mixed), which keeps its full listen. heard: a carrier, sync or a
+// signal of the stop's mode by the usual tests this poll
+static void scan_quiet_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms, bool digital, bool heard)
+{
+	scan_t *sc = &sm->scan;
+	bool on = sc->kind == SCAN_ZONE || sc->kind == SCAN_VFO;
+	if (sc->kind == SCAN_ZONE && sm->scan_twin_fm != SCAN_NO_POS) {
+		on = false;
+	}
+	sc->cfg.quiet_polls = !on ? 0 : digital ? RADIO_SCAN_QUIET_DIGITAL_POLLS : RADIO_SCAN_QUIET_FM_POLLS;
+	if (!on) {
+		return;
+	}
+	bool quiet = !heard;
+	if (quiet && digital) {
+		// The strength near the floor of enough stops: an uncalibrated reading (gotchas 17.4) is judged against
+		// itself, and a floor learned on a busy band still needs the usual tests' no as well
+		int16_t floor_dbm;
+		quiet = scan_floor_stops(sc) >= SCAN_QUIET_FLOOR_STOPS && scan_floor(sc, &floor_dbm) &&
+			st->rssi_dbm <= floor_dbm + RADIO_SCAN_QUIET_FLOOR_DB;
+	} else if (quiet) {
+		uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
+		quiet = (int)st->noise >= (int)radio_sm_squelch_open_below(sq) + RADIO_SCAN_QUIET_NOISE_DB;
+	}
+	scan_quiet(sc, now_ms, quiet);
+}
+
 // Every poll while scanning: pause on the monitor, what the receiver hears, move on
 static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
@@ -5696,6 +5745,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
+	scan_quiet_service(sm, st, now_ms, dmr || air, carrier || sync || digital || active);
 	uint8_t was = sc->phase;
 	scan_act_t act = scan_poll(sc, now_ms, active, carrier, sync);
 	if (scan_mixed(sm, was, act, digital, now_ms)) {
