@@ -105,6 +105,21 @@ frequency in zone order, each as a stop with its usual probe (`scan_mixed` in `r
 A stop that heard its own mode (a call not for us included) ends the check, and the sweep goes on from where it was.
 When none heard its mode, the signal was FM: the scan goes back to the FM stop, which holds this time. Trunked
 channels are not stops (above), so they are never checked.
+
+**Early exit.** A zone or VFO stop that reads clearly empty moves on before the dwell ends. Clearly empty means the
+usual tests hear no carrier, sync or signal of the stop's mode, and also:
+
+| Stop | Reading | Polls in a row past the settle | Leaves at |
+|---|---|---|---|
+| FM | noise at least 6 dB above the squelch level's open line | 2 | 75 ms |
+| DMR, P25, NXDN, YSF | strength at most 6 dB above the floor, from at least 4 stops | 3 | 100 ms |
+
+Readings come every 25 ms, so three digital readings span 50 ms and one falls in a direct mode burst (30 ms on air in
+60). A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
+test's loosest line (level 1, 6 dB above the floor), so a carrier the usual tests would hear is never cut short. A
+floor learned on a busy band only raises both lines together. Until 4 stops have a floor, digital stops take the full
+dwell. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
+section counts the stops left early (`scan.quiet`) and times the empty stops (`scan.t_same`, `scan.t_change`).
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).

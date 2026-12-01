@@ -324,6 +324,50 @@ def test_zone_scan_cancel(radio):
     radio.wait_for(lambda v: v.get("zone_pos") == start, 1.0, what="back on the starting channel")
 
 
+def scan_times(v, kind):
+    """scan.t_<kind> as n, average and longest stop (ms), average and longest retune (us)"""
+    return tuple(as_int(x, 0) for x in v.get(f"scan.t_{kind}", "0/0/0/0/0").split("/"))
+
+
+@pytest.mark.feature("scan")
+def test_zone_scan_stop_times(radio, request):
+    """What an empty scan stop costs on this radio (radio-features.md 2, early exit; the `scan` view section).
+    Receive only: a zone scan for --scan-pass-s seconds, then one read. Prints the numbers for the bring-up record"""
+    seconds = int(rig(request.config, "scan-pass-s", "times a zone scan: needs"))
+    need_scan(radio)
+    try:
+        has = "scan.t_same" in radio.link.view(["scan"])
+    except DebugLinkError:      # older firmware: section 44 is out of range
+        has = False
+    if not has:
+        skip("not_built", "firmware without the scan view section")
+    on_channel(radio, 3)
+    with settings(radio, scan_resume=0):
+        radio.link.scan("zone")
+        try:
+            wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
+            time.sleep(seconds)
+            v = radio.link.view(["scan"])
+        finally:
+            scan_off(radio)
+    same, change = scan_times(v, "same"), scan_times(v, "change")
+    quiet = as_int(v.get("scan.quiet"), 0)
+    for name, t in (("same mode", same), ("mode change", change)):
+        print(f"{name}: {t[0]} empty stops, {t[1]} ms average, {t[2]} ms longest; retune {t[3]} us average, "
+              f"{t[4]} us longest")
+    print(f"left early: {quiet} of {same[0] + change[0]}")
+    if same[0] + change[0] == 0:
+        skip("state", "no empty stop in the scan: every channel had a signal")
+    for n, avg, longest, tune, tune_max in (same, change):
+        if n == 0:
+            continue
+        # A stop is the dwell or less, rounded up to the 25 ms poll, plus the retune; the retune holds the radio
+        # task, so it stays well under a poll period on average
+        assert avg <= 150 + 25 + tune // 1000 + 1, (n, avg, longest, tune)
+        assert tune < 25_000, (n, avg, tune, tune_max)
+    assert quiet <= same[0] + change[0]
+
+
 @pytest.mark.feature("scan")
 def test_zone_scan_nuisance(radio):
     need_scan(radio)

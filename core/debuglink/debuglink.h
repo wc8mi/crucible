@@ -64,6 +64,7 @@ enum {
 	DL_VIEW_YSF,		// YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c)
 	DL_VIEW_M17,		// M17: the Codec 2 benchmark's result (debuglink_view_m17.c)
 	DL_VIEW_TXMIC,		// the raw mic of the latest digital transmission; M17's bench probe (the same file)
+	DL_VIEW_SCAN,		// the scan's empty stops: what a stop costs (debuglink_view_radio.c)
 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
 #if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
@@ -92,6 +93,7 @@ void debuglink_dmr_reset(void);
 // drive, the DMR PA key-up constants, the VFO's SFR role, the P25, NXDN and YSF settings (DL_OP_*;
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_scan(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_audio(dl_text_t *t);
 // Board-provided power labels and the effective configured default (the power section).
 void debuglink_view_power(dl_text_t *t);
