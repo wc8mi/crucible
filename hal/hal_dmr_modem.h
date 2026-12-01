@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR modem contract (docs/spec/dmr-modem.md section 6): the driver owns the chip, its interrupts and the per-slot
 // register work; the DMR stack (core/dmr) owns calls, filters and policy. They meet through a TX queue and RX events,
 // so the stack runs at task level and never inside the slot interrupt.
@@ -8,6 +9,9 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#if CONFIG_RX_CARRIER
+#include "hal_rx_carrier.h"
+#endif
 
 typedef enum { DMR_SYNC_NONE, DMR_SYNC_MS, DMR_SYNC_BS, DMR_SYNC_TS1, DMR_SYNC_TS2 } dmr_sync_family_t;
 
@@ -189,6 +193,10 @@ typedef struct {
 	int8_t (*tx_fill)(const dmr_tx_burst_t *b);
 	// Optional (NULL: not kept): lost modem interrupts found and recovered from since start
 	void (*health)(dmr_modem_health_t *h);
+#if CONFIG_RX_CARRIER
+	// Optional. A fresh receive sample in the current session; no modem or tuning changes.
+	bool (*rx_carrier)(rx_carrier_sample_t *sample);
+#endif
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 	// Split duplex (docs/spec/split-duplex.md), all optional (NULL: the driver can't; the role is not offered).
 	// The modem clock: free-running microseconds (wraps), the clock slot_clock is stamped in. RX half and TIME

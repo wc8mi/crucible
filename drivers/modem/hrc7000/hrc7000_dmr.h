@@ -154,6 +154,9 @@ typedef struct {
 	uint32_t rx_tick;	// tick of the last burst taken
 	uint32_t t_rx;		// wall time of the last burst taken (polite access and receive recovery)
 	bool rx_any;
+#if CONFIG_RX_CARRIER
+	uint32_t rx_phase;	// PHASE_OUT at the last receive deframe
+#endif
 	bool rx_call_end;	// the last burst taken was a call's terminator: polite access sees a free channel
 	uint32_t t_resync;	// wall time of the last receiver restart or post-TX hold
 	bool resync_pending;	// modem activity or a post-TX hold needs quiet-time recovery
@@ -268,6 +271,9 @@ void hrc7000_dmr_set_embedded_lc(hrc7000_dmr_t *e, const uint8_t lc[9]);
 void hrc7000_dmr_set_burst_f(hrc7000_dmr_t *e, const uint8_t field[4]);
 void hrc7000_dmr_set_cc_filter(hrc7000_dmr_t *e, int8_t cc);
 bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e);
+#if CONFIG_RX_CARRIER
+bool hrc7000_dmr_rx_carrier(const hrc7000_dmr_t *e, rx_carrier_sample_t *sample);
+#endif
 // The latest slot boundary (hal_dmr_modem_t.slot_clock): its tick and time; ts the outbound slot that started there
 // while the BS outbound runs, else 0. False while no slot clock runs
 bool hrc7000_dmr_slot_clock(const hrc7000_dmr_t *e, uint32_t *counter, uint32_t *t_us, int8_t *ts);

@@ -2083,6 +2083,73 @@ static const hal_hwopt_t sim_hwopts[] = {
 
 // A reference trim (Settings > Advanced > Freq trim) only with the "trim" token, the same way
 static bool ref_trim;
+#if CONFIG_FREQ_CHECK
+// Receive carrier samples (Tools > Frequency check) only with an "fcheck" token: "fcheck" waits for a signal,
+// "fcheck:<ppb>[u][v]" reads that offset (u unsteady, v on VHF), "fcheck:raw" a board with no slope (raw midpoint).
+// Out of range: l (most bursts low, the station below) or h (above) with a coarse figure of ppb, o (both extremes, no
+// figure). The board has a measuring set-up: the measure check says whether the UI asks for it
+static bool fcheck_radio, fcheck_have, fcheck_measure;
+static freq_check_result_t fcheck_r;
+static bool fcheck_token(const char *arg)
+{
+	fcheck_radio = true;
+	fcheck_have = arg != NULL;
+	if (arg == NULL)
+		return true;
+	memset(&fcheck_r, 0, sizeof fcheck_r);
+	fcheck_r.conf = FC_CONF_STEADY;
+	fcheck_r.count = 8;
+	if (strcmp(arg, "raw") == 0) {
+		fcheck_r.hz = 438800000u;
+		fcheck_r.mid_q4 = 200;	// 12.50 counts
+		fcheck_r.span_q4 = 9600;
+		return true;
+	}
+	char *end;
+	long ppb = strtol(arg, &end, 10);
+	if (end == arg)
+		return false;
+	for (; *end != 0; end++) {
+		if (*end == 'u') {
+			fcheck_r.conf = FC_CONF_UNSTEADY;
+			fcheck_r.count = 3;
+		} else if (*end == 'v') {
+			fcheck_r.vhf = true;
+		} else if (*end == 'l' || *end == 'h') {
+			fcheck_r.range = *end == 'l' ? FC_RANGE_LOW : FC_RANGE_HIGH;
+			fcheck_r.side = *end == 'l' ? -1 : 1;
+			fcheck_r.coarse = true;
+			fcheck_r.conf = FC_CONF_NONE;
+		} else if (*end == 'o') {
+			fcheck_r.range = FC_RANGE_BOTH;
+			fcheck_r.conf = FC_CONF_NONE;
+		} else {
+			return false;
+		}
+	}
+	fcheck_r.hz = fcheck_r.vhf ? 146520000u : 438800000u;
+	fcheck_r.calibrated = true;
+	fcheck_r.ppb = (int32_t)ppb;
+	fcheck_r.offset_hz = (int32_t)((int64_t)ppb * fcheck_r.hz / 1000000000);
+	if (fcheck_r.coarse) {
+		fcheck_r.coarse_ppb = fcheck_r.ppb;
+		fcheck_r.coarse_hz = fcheck_r.offset_hz;
+	}
+	return true;
+}
+void ui_svc_freq_check_start(void) {}
+void ui_svc_freq_check_measure(bool on) { fcheck_measure = on; }
+bool ui_svc_freq_check_measures(void) { return fcheck_radio; }
+bool ui_svc_freq_check(uint32_t at_ms, freq_check_result_t *r)
+{
+	(void)at_ms;
+	if (fcheck_have)
+		*r = fcheck_r;
+	return fcheck_have;
+}
+#else
+static const bool fcheck_radio = false;
+#endif
 // A volume knob the MCU reads (Settings > Key lock > Knob when locked) only with a "knob:<percent>" token
 static bool knob_radio;
 static bool vol_held;		// ui_svc_volume_hold: the radio ignores the volume knob
@@ -2091,7 +2158,8 @@ uint32_t ui_svc_features(void)
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
-	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17);
+	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17) &
+	       ~(fcheck_radio ? 0 : UI_FEAT_FREQ_CHECK);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -3280,6 +3348,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_click_suppress = true;
 	ref_trim = false;
 	knob_radio = false;
+#if CONFIG_FREQ_CHECK
+	fcheck_radio = fcheck_have = false;
+#endif
 	vol_held = false;
 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
 	board.hwopts = NULL;
@@ -3508,6 +3579,9 @@ static bool check(const char *kv, char *err, size_t len)
 								     view.ch.mode == RADIO_MODE_YSF ? "ysf" :
 								     view.ch.mode == RADIO_MODE_M17 ? "m17" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
+#if CONFIG_FREQ_CHECK
+	else if (strcmp(key, "measure") == 0) snprintf(got, sizeof got, "%u", fcheck_measure ? 1u : 0u);
+#endif
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 	else if (strcmp(key, "aes_recover") == 0) snprintf(got, sizeof got, "%u", sim_aes_recover_choice);
 #endif
@@ -4690,6 +4764,15 @@ static bool run_token(char *t, char *err, size_t len)
 		ref_trim = true;
 		return true;
 	}
+#if CONFIG_FREQ_CHECK
+	if (strcmp(t, "fcheck") == 0) {		// receive carrier samples (Tools > Frequency check)
+		if (!fcheck_token(arg)) {
+			snprintf(err, len, "fcheck: bad value %s", arg);
+			return false;
+		}
+		return true;
+	}
+#endif
 	if (strcmp(t, "contacts") == 0 && arg != NULL) {	// contacts:full, contacts:<n>
 		unsigned long n = strcmp(arg, "full") == 0 ? CODEPLUG_CONTACTS_MAX : strtoul(arg, NULL, 10);
 		if (n == 0 || n > CODEPLUG_CONTACTS_MAX) {

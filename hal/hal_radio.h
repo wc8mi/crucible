@@ -138,6 +138,13 @@ typedef struct {
 	// rounding (its synthesizer word's or its reference control's step), for the Freq trim page and the debug link.
 	// Pure: no hardware access, any task. NULL = the exact share (ref_trim_shift_hz)
 	int32_t (*ref_trim_hz)(uint32_t hz, int16_t ppb);
+	// Optional: Frequency check's receive set-up (core/radio/freq_check.h), on while its screen is open on a DMR
+	// channel: whatever lets the modem's receive carrier samples (hal_rx_carrier.h) follow the carrier, such as the
+	// receiver's AFC off and the AF level into the modem lowered so a burst doesn't clip. board_t.rx_carrier_cal holds
+	// for this set-up. It may cost DMR sync margin, so off puts the normal set-up back. The core asks for it off while
+	// the user transmits and off DMR, and on again after; set_mode runs before the core sees the change, so the board
+	// leaves it off itself in another mode. Radio task only. NULL = the samples need no set-up
+	void (*rx_measure)(bool on);
 	// Optional, both or neither: the PA drive, in the board's own units (its power control DAC counts), for transmit
 	// power calibration with a wattmeter (docs/testing/power-calibration.md). tx_drive_level: the drive the board uses
 	// for a power level at a transmit frequency, 0 when it has none (no calibration, out of band). tx_drive: the drive

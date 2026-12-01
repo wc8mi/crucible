@@ -201,7 +201,7 @@ void debuglink_view_net(dl_text_t *t);
 // The net_svc section (debuglink_view_net.c): mDNS and TFTP; "net_svc.built=0" without either
 void debuglink_view_net_svc(dl_text_t *t);
 // The air section (debuglink_view_air.c): "airq.built=0" / "zs.built=0" without the air queue / zone sharing
-void debuglink_view_air(dl_text_t *t);
+void debuglink_view_air(const radio_view_t *v, dl_text_t *t);
 // The SNMP agent (debuglink_snmp.c): the snmp section and the SNMP command; without CONFIG_SNMP "snmp.built=0" /
 // unavailable
 void debuglink_view_snmp(dl_text_t *t);

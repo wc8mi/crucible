@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // FD6818 transceiver driver (docs/spec/hardware-dm32.md 8)
 #include <stddef.h>
 #include "fd6818.h"
@@ -159,6 +160,30 @@ static void write_table(fd6818_t *dev, const regval_t *t, size_t n)
 	for (size_t i = 0; i < n; i++) {
 		fd6818_write(dev, t[i].reg, t[i].val);
 	}
+}
+
+#define AF_DAC_MASK	0x000Fu	// 0x48's DAC gain
+
+void fd6818_rx_measure(fd6818_t *dev, bool on, uint8_t af_cut)
+{
+	if (on == dev->measure) {
+		return;
+	}
+	if (on) {
+		dev->measure_afc = fd6818_read(dev, FD6818_REG_AFC);
+		dev->measure_af = fd6818_read(dev, FD6818_REG_VOLUME);
+		uint16_t dac = dev->measure_af & AF_DAC_MASK;
+		dac = dac > af_cut ? (uint16_t)(dac - af_cut) : 0u;
+		dev->measure_af_cut = (uint16_t)((dev->measure_af & ~AF_DAC_MASK) | dac);
+		fd6818_write(dev, FD6818_REG_AFC, (uint16_t)(dev->measure_afc | FD6818_AFC_DISABLE));
+		fd6818_write(dev, FD6818_REG_VOLUME, dev->measure_af_cut);
+	} else {
+		fd6818_write(dev, FD6818_REG_AFC, dev->measure_afc);
+		if (fd6818_read(dev, FD6818_REG_VOLUME) == dev->measure_af_cut) {
+			fd6818_write(dev, FD6818_REG_VOLUME, dev->measure_af);
+		}
+	}
+	dev->measure = on;
 }
 
 void fd6818_init(fd6818_t *dev)

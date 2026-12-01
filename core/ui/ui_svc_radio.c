@@ -313,6 +313,9 @@ uint32_t ui_svc_feat_radio(void)
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
 	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
+#if CONFIG_FREQ_CHECK
+	       (freq_check_available() ? UI_FEAT_FREQ_CHECK : 0) |
+#endif
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |
 #endif
@@ -327,6 +330,39 @@ uint32_t ui_svc_feat_radio(void)
 #endif
 	       0;
 }
+
+#if CONFIG_FREQ_CHECK
+// Tools > Frequency check: the estimator's window (radio/freq_check.h), the UI task's. Its calibration is the board's
+static freq_check_t freq_check;
+static bool freq_check_ready;
+
+void ui_svc_freq_check_start(void)
+{
+	if (!freq_check_ready) {
+		freq_check_init(&freq_check, board.rx_carrier_cal);
+		freq_check_ready = true;
+	}
+	freq_check_reset(&freq_check);
+}
+
+bool ui_svc_freq_check(uint32_t now_ms, freq_check_result_t *r)
+{
+	if (!freq_check_ready)
+		ui_svc_freq_check_start();
+	freq_check_poll(&freq_check, now_ms);
+	return freq_check_result(&freq_check, now_ms, r);
+}
+
+void ui_svc_freq_check_measure(bool on)
+{
+	freq_check_measure(on);
+}
+
+bool ui_svc_freq_check_measures(void)
+{
+	return board.radio != NULL && board.radio->rx_measure != NULL;
+}
+#endif
 
 #if CONFIG_NXDN
 // The talk target in NXDN on the radio's settings (ui_nxdn_on_settings): the RAM settings' call. TEMPORARY sets it

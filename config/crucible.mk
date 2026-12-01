@@ -39,3 +39,10 @@ endif
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
+
+# Frequency check (Tools > Frequency check, Regula u52): on where the modem reports receive carrier samples in DMR,
+# the HR_C7000 radios. Off elsewhere: on the STM32F4 radios it would cost flash for an item that hides itself. Whether
+# 0.6.0 ships it on or keeps it a test-build switch is Dave's call once the bench run has given the radios a slope
+ifeq ($(PLATFORM),hrc7000)
+CONFIG_FREQ_CHECK ?= y
+endif

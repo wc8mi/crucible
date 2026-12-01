@@ -195,6 +195,13 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "settings_freq_trim", "trim ok 7 up ok up" },	// on a radio with a reference trim (radio-features.md 6.1)
 	{ "freq_trim", "trim ok 7 up ok up ok ctx 2 1 3 ok" },
 	{ "freq_trim_typing", "trim ok 7 up ok up ok 1 2 5" },
+	{ "freq_check", "fcheck:50 ok 6 up ok" },		// Tools > Frequency check (radio-features.md 6.3)
+	{ "freq_check_unsteady", "fcheck:-123uv ok 6 up ok" },
+	{ "freq_check_raw", "fcheck:raw ok 6 up ok" },	// a board with no slope for the band
+	{ "freq_check_apply", "fcheck:50 ok 6 up ok ok" },
+	{ "freq_check_waiting", "fcheck ok 6 up ok" },		// no signal yet, with the measuring set-up's note
+	{ "freq_check_out", "fcheck:-620l ok 6 up ok" },	// out of range: the way and the coarse figure
+	{ "freq_check_strong", "fcheck:0o ok 6 up ok" },	// both extremes clipped: no figure
 	{ "settings_signaling", "ok 7 up up ok" },	// Settings > Signaling tones (radio-features.md 4.3)
 	{ "signaling_steps", "ok 7 up up ok down down down down down down ok" },
 	{ "signaling_step_edit", "ok 7 up up ok down down down down down down ok ok 1 5 7 0" },
@@ -370,6 +377,10 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_codeplug", "ok 7 up ok down ok" },
 	{ "w_settings_number", "ok 7 3 ok up" },
 	{ "w_freq_trim", "trim ok 7 up ok up ok ctx 1 0 0 0 ok" },
+	{ "w_freq_check", "fcheck:-10000 ok 6 up ok" },
+	{ "w_freq_check_apply", "fcheck:-10000v ok 6 up ok ok" },
+	{ "w_freq_check_waiting", "fcheck ok 6 up ok" },
+	{ "w_freq_check_out", "fcheck:-10000h ok 6 up ok" },
 	{ "w_settings_privacy", "ok 7 4 ok ok down ok up" },
 	{ "w_settings_range", "ok 7 7 down down ok 9 9 ok" },
 	{ "w_hotspot", "hotspot:on" },

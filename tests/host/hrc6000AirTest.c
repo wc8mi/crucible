@@ -480,9 +480,39 @@ static void test_golden(void)
 		bool plus = ((P25_SYNC[i / 4] >> (6 - 2 * (i % 4))) & 3) == 1;
 		raw[2 * (22 + i)] = (uint8_t)((plus ? 25 : -21) & 0x3F);
 	}
-	CHECK(hrc6000_air_sync_outer16(raw, P25_SYNC) == 16 * 23);
+	int16_t levels16[2];
+	CHECK(hrc6000_air_sync_outer16(raw, P25_SYNC, levels16) == 16 * 23);
+	CHECK(levels16[0] == -21 * 16 && levels16[1] == 25 * 16);
 	static const uint8_t one_sign[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
-	CHECK(hrc6000_air_sync_outer16(raw, one_sign) == 0);
+	CHECK(hrc6000_air_sync_outer16(raw, one_sign, NULL) == 0);
+}
+
+static void test_rx_carrier(void)
+{
+	fresh();
+	air_profile_t p = p25();
+	hrc6000_air_carrier_t carrier = { 0 };
+	rx_carrier_sample_t sample;
+	hrc6000_air_init(AIR, &dev, &ops, BUF, NULL, NULL);
+	AIR->carrier = &carrier;
+	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL));
+	CHECK(!hrc6000_air_rx_carrier(AIR, &sample));
+	rand_stream(42);
+	deliver(0, false, 0);
+	CHECK(!hrc6000_air_rx_carrier(AIR, &sample));
+	deliver_at(144, true, 30000);
+	t_us += 2420;	// query after the system interrupt
+	CHECK(hrc6000_air_rx_carrier(AIR, &sample));
+	CHECK(sample.source == RX_CARRIER_SYNC_LEVELS_Q4 && sample.low == -23 * 16 && sample.high == 17 * 16);
+	t_us -= 2420;
+	deliver(2, false, 0);
+	t_us += 2420;
+	CHECK(hrc6000_air_rx_carrier(AIR, &sample) && sample.age_us == 30000);
+	t_us += 46000;
+	CHECK(!hrc6000_air_rx_carrier(AIR, &sample));
+	hrc6000_air_rx_restart(AIR);
+	CHECK(!hrc6000_air_rx_carrier(AIR, &sample));
+	hrc6000_air_close(AIR, true);
 }
 
 static void test_receive(void)
@@ -1425,6 +1455,7 @@ int main(void)
 	_Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the session fits the engine's event queue");
 	test_fit();
 	test_golden();
+	test_rx_carrier();
 	test_receive();
 	test_reassembly();
 	test_transmit();

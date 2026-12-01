@@ -243,7 +243,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)) |
 | RX past bands | Only on radios with a range for it: receive above the radio's rated bands, FM only. Off by default. Sensitivity isn't rated there, and the radio never transmits there |
 | P25 calibration | A local microphone and IMBE test in builds with `CONFIG_P25_PARROT`. It recommends a P25 input AGC target for -25 dBFS decoded speech. Press **OK** on **Record speech** and speak normally. The radio compares input targets using the same recording. **Back** exits and restores the channel. Transmission, including Emergency, is suspended while this screen is open |
-| Freq trim UHF, Freq trim VHF | Move the radio's receive and transmit frequency together, for a radio that is off frequency: Freq trim VHF below 300 MHz, Freq trim UHF above. Measure the error on each band you use (a frequency counter, a service monitor, or a hotspot's BER test) and enter it with the sign reversed. The page shows what the trim comes to in Hz at 440 MHz (UHF) or 144 MHz (VHF): a radio 2 kHz high at 440 MHz takes about -4.5 ppm (-1980 Hz) on UHF. After an update from a release with one Freq trim, both start at its value. The page shows the trim in large type over a slider from -10 to +10, with "+ to increase frequency" under it where the display has room. Up and Down (or the knob) step 0.01 ppm, holding them steps 0.1 ppm, # flips the sign, digits type it in hundredths (# 4 5 0 OK is -4.50 ppm). The Hz shown is where the radio can put the carrier: most radios move it in steps of several Hz, so a 0.01 ppm step can show no change ([each radio's step](23-radios.md)). Takes effect once you stop changing it. Only on radios that have it ([which radios](../feature-matrix.md)). Range -10.00 to +10.00 ppm in 0.01 ppm steps, default 0 |
+| Freq trim UHF, Freq trim VHF | Move the radio's receive and transmit frequency together, for a radio that is off frequency: Freq trim VHF below 300 MHz, Freq trim UHF above. Measure the error on each band you use (a frequency counter, a service monitor, or a hotspot's BER test) and enter it with the sign reversed, or measure it against an accurate station with [Frequency check](#frequency-check). The page shows what the trim comes to in Hz at 440 MHz (UHF) or 144 MHz (VHF): a radio 2 kHz high at 440 MHz takes about -4.5 ppm (-1980 Hz) on UHF. After an update from a release with one Freq trim, both start at its value. The page shows the trim in large type over a slider from -10 to +10, with "+ to increase frequency" under it where the display has room. Up and Down (or the knob) step 0.01 ppm, holding them steps 0.1 ppm, # flips the sign, digits type it in hundredths (# 4 5 0 OK is -4.50 ppm). The Hz shown is where the radio can put the carrier: most radios move it in steps of several Hz, so a 0.01 ppm step can show no change ([each radio's step](23-radios.md)). Takes effect once you stop changing it. Only on radios that have it ([which radios](../feature-matrix.md)). Range -10.00 to +10.00 ppm in 0.01 ppm steps, default 0 |
 | Hardware | Only on radios that need it: facts about the radio the firmware can't detect, such as a board revision (one the radio detects isn't listed). **OK** steps through the choices, holding **OK** stores the one shown. "Not set" shows in the warning color until one is stored, and the radio won't transmit until then. A choice other than the one the radio runs applies from the next start-up |
 | AES recovery | Appears in AES builds when the radio cannot verify a legacy transmit counter. Follow [AES recovery](09-dmr.md#aes-recovery) before resuming AES transmission |
 
@@ -455,3 +455,28 @@ Use a known RF input level to choose a correction. If a known −93 dBm input re
 Both numeric dBm and meter segments use the correction. It does not change squelch, scanning, receiver gain or
 factory calibration. A constant correction cannot fix an error that changes with signal strength. Audio dBFS
 measurements cannot calibrate this RF meter.
+
+## Frequency check
+
+**Tools > Frequency check** (the last tool) shows how far a received digital station is from your radio's frequency. Only
+on radios that can measure it ([which radios](../feature-matrix.md)); elsewhere the tool is not in the list. Tune to a
+station that transmits often, such as a repeater or hotspot, and open the tool. The figures come from that station's
+transmissions.
+
+| Shows | Means |
+|---|---|
+| ppm (large) | The station minus your radio, in parts per million to 0.01. + is a station above your radio |
+| Band and channel, Hz | The band (UHF or VHF) and channel, and what the ppm comes to in Hz on it |
+| Reading | **Steady**: the last readings agree. **Unsteady**: wait, or find a stronger station |
+| Signals | How many transmissions the reading uses |
+| Not calibrated | Your radio has no measured scale for this band yet. It shows the raw midpoint for bench tests |
+| Out of range | The station is too far off to measure exactly. **Station below** or **Station above** says which way. Where the radio can estimate it, a rough ppm shows in the warning color, with ~ on the Hz. **Too strong**: no estimate |
+
+On some radios the receiver changes while the tool is open, so that it can measure. It goes back when you leave the
+tool, change mode or transmit. While the tool is open, the radio may not hear distant stations.
+
+On a steady reading, **OK** offers to apply it to that band's **Freq trim**. The radio asks first, with No selected:
+apply it only if the station is accurate. A hotspot or repeater can be off frequency itself, and a repeater may be
+1 ppm off within its standard. The trim becomes its current value plus the reading, in 0.01 ppm steps. The check
+starts again on the new trim: a second reading near 0.00 confirms it. A rough reading out of range can be applied the
+same way, as a first step: check again after it, and apply the exact reading that follows.

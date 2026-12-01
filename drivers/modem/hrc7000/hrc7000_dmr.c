@@ -824,6 +824,9 @@ static void rx_burst(hrc7000_dmr_t *e)
 	e->rx_tick = e->tick;
 	e->t_rx = now(e);
 	e->rx_any = true;
+#if CONFIG_RX_CARRIER
+	e->rx_phase = e->tx_state == TXS_IDLE ? r(e, C7_PHASE_OUT) : 0;
+#endif
 	e->rx_call_end = false;
 	e->st.last_cc = s.cc;
 	e->st.last_ts = ts;
@@ -1245,6 +1248,9 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		ok = false;
 	}
 	if (ok) {
+#if CONFIG_RX_CARRIER
+		e->rx_phase = 0;
+#endif
 		e->tx_timing = (uint8_t)timing;
 		e->tx_ts = ts;
 		e->tx_access = (uint8_t)access;
@@ -1405,6 +1411,41 @@ bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e)
 #endif
 	return e->tx_state != TXS_IDLE;
 }
+
+#if CONFIG_RX_CARRIER
+// Where PHASE_OUT's extrema saturate on receive: two HR_C7000 boards read exactly +1216 / -1213 on a strong DMR signal
+// (modem-hrc7000.md 2, hardware-dm1801pro.md), and a frequency check bench on an FD6818 radio (2026-12-01) held that pair burst
+// after burst, at every trim step where the station sat near the radio's frequency. With the receiver's AFC off, an
+// offset moved one extreme off it while the other stayed: the AF input clips, so a midpoint is a carrier reading only
+// when neither extreme is at the limit
+#define HRC7000_PHASE_LIMIT	1216
+
+static int16_t phase14(uint32_t field)
+{
+	int32_t value = field & 0x3FFFu;
+
+	return (int16_t)(value >= 0x2000 ? value - 0x4000 : value);
+}
+
+// The caller holds the modem lock. A receive restart already clears rx_any.
+bool hrc7000_dmr_rx_carrier(const hrc7000_dmr_t *e, rx_carrier_sample_t *sample)
+{
+	if (!e->running || !e->rx_any || e->tx_state != TXS_IDLE || BS_ACTIVE(e)) {
+		return false;
+	}
+	uint32_t age = e->ops->now_us(e->ops->ctx) - e->t_rx;
+	int16_t low = phase14(e->rx_phase);
+	int16_t high = phase14(e->rx_phase >> 16);
+	if (age > 120000u || high <= low) {	// two periods of a single active slot
+		return false;
+	}
+	*sample = (rx_carrier_sample_t){
+		.source = RX_CARRIER_PHASE_EXTREMA, .low = low, .high = high, .age_us = age,
+		.limit = HRC7000_PHASE_LIMIT,
+	};
+	return true;
+}
+#endif
 
 bool hrc7000_dmr_slot_clock(const hrc7000_dmr_t *e, uint32_t *counter, uint32_t *t_us, int8_t *ts)
 {

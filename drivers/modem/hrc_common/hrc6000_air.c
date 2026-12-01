@@ -270,7 +270,7 @@ int16_t hrc6000_air_unpack(const uint8_t *raw, bool synced, uint8_t skip, int16_
 	return (int16_t)(sum * 16 / HRC6000_AIR_SYMS);
 }
 
-int16_t hrc6000_air_sync_outer16(const uint8_t *raw, const uint8_t *syms)
+int16_t hrc6000_air_sync_outer16(const uint8_t *raw, const uint8_t *syms, int16_t levels16[2])
 {
 	int32_t pos = 0, neg = 0;
 	int32_t npos = 0;
@@ -288,7 +288,13 @@ int16_t hrc6000_air_sync_outer16(const uint8_t *raw, const uint8_t *syms)
 	if (npos == 0 || npos == AIR_SYNC_SYMS_MAX) {
 		return 0;
 	}
-	return (int16_t)((pos * 16 / npos - neg * 16 / (AIR_SYNC_SYMS_MAX - npos)) / 2);
+	int16_t low = (int16_t)(neg * 16 / (AIR_SYNC_SYMS_MAX - npos));
+	int16_t high = (int16_t)(pos * 16 / npos);
+	if (levels16 != NULL) {
+		levels16[0] = low;
+		levels16[1] = high;
+	}
+	return (int16_t)((high - low) / 2);
 }
 
 static const uint8_t ERASED_HARD[HRC6000_AIR_SYMS / 4];
@@ -476,6 +482,11 @@ static void rx_setup(hrc6000_air_t *a)
 	a->since_sync = (uint8_t)(a->sync_per + 1u);
 	a->rearm_hold = false;
 	a->rec_any = false;
+#if CONFIG_RX_CARRIER
+	if (a->carrier != NULL) {
+		a->carrier->valid = false;
+	}
+#endif
 	a->next_any = false;
 	a->gap = true;
 	a->rx_paused = false;
@@ -624,7 +635,8 @@ static void rx_record(hrc6000_air_t *a, uint32_t t)
 
 	(void)hrc_read(a->dev, HRC_PAGE_SYS, R_RX_TYPE, &r51);
 	bool synced = (r51 & 3u) == CLASS_SYNC;
-	(void)hrc_ram(a->dev, HRC_PAGE_DATA, RX_RECORD, a->buf->raw, HRC6000_AIR_RAW_BYTES, false);
+	bool have_record = hrc_ram(a->dev, HRC_PAGE_DATA, RX_RECORD, a->buf->raw, HRC6000_AIR_RAW_BYTES, false);
+	(void)have_record;
 	a->st.records++;
 	// The record is the 144 symbols before the boundary its interrupt follows
 	uint32_t base = a->tick_any && (uint32_t)(t - a->t_tick) < TICK_FRESH_US ? a->t_tick : t - SYS_AFTER_TICK_US;
@@ -662,10 +674,23 @@ static void rx_record(hrc6000_air_t *a, uint32_t t)
 	if (synced) {
 		// The level scale from the sync's own symbols: the counts per kHz are the board's receiver's, and
 		// the sender's deviation is not exact either. At once on a new signal, slowly while in step
-		int16_t o = hrc6000_air_sync_outer16(a->buf->raw, a->p->sync[a->sync_id].syms);
+		int16_t *levels16 = NULL;
+#if CONFIG_RX_CARRIER
+		if (a->carrier != NULL) {
+			levels16 = a->carrier->levels16;
+			a->carrier->valid = false;
+		}
+#endif
+		int16_t o = hrc6000_air_sync_outer16(a->buf->raw, a->p->sync[a->sync_id].syms, levels16);
 
 		if (o >= a->outer_nom16 / 2 && o <= a->outer_nom16 * 2) {
 			a->outer16 = (int16_t)(a->since_sync > a->sync_per ? o : a->outer16 + (o - a->outer16) / 4);
+#if CONFIG_RX_CARRIER
+			if (a->carrier != NULL && have_record) {
+				a->carrier->at = t;
+				a->carrier->valid = true;
+			}
+#endif
 		}
 		a->st.synced++;
 		a->unsynced = 0;
@@ -712,6 +737,26 @@ static void rx_record(hrc6000_air_t *a, uint32_t t)
 		a->st.rearms++;
 	}
 }
+
+#if CONFIG_RX_CARRIER
+// The platform holds the modem lock. Free-running records on noise do not refresh the sample.
+bool hrc6000_air_rx_carrier(hrc6000_air_t *a, rx_carrier_sample_t *sample)
+{
+	const hrc6000_air_carrier_t *c = a->carrier;
+	if (!a->open || !a->rx_on || a->rx_paused || a->tx != HRC6000_AIR_RX || c == NULL || !c->valid ||
+	    a->since_sync > a->sync_per) {
+		return false;
+	}
+	uint32_t t = now(a);
+	uint32_t age = t - c->at;
+	if (t - a->t_rec > GAP_US || age > (uint32_t)a->sync_per * SLOT_US + GAP_US) {
+		return false;
+	}
+	*sample = (rx_carrier_sample_t){ .source = RX_CARRIER_SYNC_LEVELS_Q4, .low = c->levels16[0],
+				       .high = c->levels16[1], .age_us = age };
+	return true;
+}
+#endif
 
 void hrc6000_air_isr_sys(hrc6000_air_t *a)
 {

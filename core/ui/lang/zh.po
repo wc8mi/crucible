@@ -3431,6 +3431,136 @@ msgid "Up to 10.00 ppm"
 msgstr "最大 10.00 ppm"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_TOO_STRONG"
+msgid "Too strong"
+msgstr "信号太大"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_BELOW"
+msgid "Station below"
+msgstr "对方偏低"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_ABOVE"
+msgid "Station above"
+msgstr "对方偏高"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_LOW"
+msgid "Midpoint low"
+msgstr "中点偏低"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_HIGH"
+msgid "Midpoint high"
+msgstr "中点偏高"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TITLE"
+msgid "Frequency check"
+msgstr "频率检查"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_WAITING"
+msgid "Waiting for a signal"
+msgstr "等待信号"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_OUT_OF_RANGE"
+msgid "Out of range"
+msgstr "超出范围"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_NOT_CALIBRATED"
+msgid "Not calibrated"
+msgstr "未校准"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_MAY_MISS"
+msgid "Measuring may miss distant stations"
+msgstr "测量时可能收不到远处电台"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_RAW"
+msgid "Raw midpoint"
+msgstr "原始中点"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_READING"
+msgid "Reading"
+msgstr "读数"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_STEADY"
+msgid "Steady"
+msgstr "已定"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_UNSTEADY"
+msgid "Unsteady"
+msgstr "未定"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_SIGNALS"
+msgid "Signals"
+msgstr "信号数"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_HINT_APPLY"
+msgid "OK apply to trim  Back"
+msgstr "OK 应用  返回"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_NOT_CALIBRATED"
+msgid "Not calibrated: nothing to apply"
+msgstr "未校准：无可应用"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_OUT_OF_RANGE"
+msgid "Out of range: no figure to apply"
+msgstr "超出范围：无可应用的值"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_WAIT_STEADY"
+msgid "Wait for a steady reading"
+msgstr "请等待读数确定"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_KEEP"
+msgid "No, keep the trim"
+msgstr "否，保留微调"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_APPLY"
+msgid "Yes, apply"
+msgstr "是，应用"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_APPLIED"
+msgid "Freq trim "
+msgstr "频率微调 "
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ASK_ACCURATE"
+msgid "Only if this station is accurate."
+msgstr "仅当该电台频率准确时使用。"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ASK_TO"
+msgid " to "
+msgstr " 改为 "
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ASK_COARSE"
+msgid "Coarse: check again after."
+msgstr "暂定值：应用后再测。"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_APPLY_TITLE"
+msgid "Apply to Freq Trim"
+msgstr "应用到频率微调"
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_LABEL_SOURCE"
 msgid "Source: "
 msgstr "来源： "

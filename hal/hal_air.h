@@ -12,6 +12,9 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#if CONFIG_RX_CARRIER
+#include "hal_rx_carrier.h"
+#endif
 
 #define AIR_SYNC_SYMS_MAX	24	// 48 bits: the longest sync of any mode, and the width of a chip's correlator
 #define AIR_SYNCS_MAX		8
@@ -216,6 +219,10 @@ typedef struct {
 	bool (*rx_load)(uint32_t *work_us, uint32_t *span_us);
 	// Optional (NULL: not counted). The receive side's counters (air_rx_counts_t); false while no session is open
 	bool (*rx_counts)(air_rx_counts_t *c);
+#if CONFIG_RX_CARRIER
+	// Optional. A fresh receive sample in the current session; no modem or tuning changes.
+	bool (*rx_carrier)(rx_carrier_sample_t *sample);
+#endif
 	uint16_t tx_chunk_syms;		// symbols per transmit chunk (every chunk but the last is full)
 	uint8_t tx_queue_depth;		// chunks the queue holds
 	uint16_t tx_lead_ms;		// how far ahead of the air the queue must be kept: the framer holds this much queued

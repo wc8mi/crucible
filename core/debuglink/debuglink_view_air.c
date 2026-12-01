@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air section: the air interface provider's receive counters (airp.*), the data service's TX queue
 // (docs/spec/dmr-data.md 12), its post-TX guard, and zone sharing (docs/spec/zone-share.md). "airq.built=0" without
 // the queue; "zs.built=0" without zone sharing
@@ -14,8 +15,10 @@
 #if CONFIG_ZONE_SHARE
 #include "dmr/zone_share_api.h"
 #endif
-#if CONFIG_AIR
+#if CONFIG_AIR || CONFIG_RX_CARRIER_DIAG
 #include "board.h"
+#endif
+#if CONFIG_AIR
 #if CONFIG_AIR_RX_ADAPT
 #include "air/air_softmodem.h"
 
@@ -27,8 +30,42 @@ static unsigned dcs_octal(uint16_t c)
 #endif
 #endif
 
-void debuglink_view_air(dl_text_t *t)
+#if CONFIG_RX_CARRIER_DIAG
+static bool rx_carrier(const radio_view_t *v, rx_carrier_sample_t *s)
 {
+	if (v->state == RS_TX || v->rx_sleeping || v->hotspot) {
+		return false;
+	}
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR) {
+		return board.dmr != NULL && board.dmr->rx_carrier != NULL && board.dmr->rx_carrier(s);
+	}
+#endif
+#if CONFIG_AIR
+	if (v->ch.mode != RADIO_MODE_FM) {
+		return board.air != NULL && board.air->rx_carrier != NULL && board.air->rx_carrier(s);
+	}
+#endif
+	(void)s;
+	return false;
+}
+#endif
+
+void debuglink_view_air(const radio_view_t *view, dl_text_t *t)
+{
+#if CONFIG_RX_CARRIER_DIAG
+	rx_carrier_sample_t s;
+	bool valid = rx_carrier(view, &s);
+	dl_text(t, "rxcarrier.built=1\nrxcarrier.valid=%u\n", (unsigned)valid);
+	if (valid) {
+		dl_text(t, "rxcarrier.source=%s\nrxcarrier.low=%d\nrxcarrier.high=%d\nrxcarrier.age_us=%u\n"
+			"rxcarrier.limit=%d\n",
+			s.source == RX_CARRIER_PHASE_EXTREMA ? "phase-extrema" : "sync-levels-q4",
+			s.low, s.high, (unsigned)s.age_us, s.limit);
+	}
+#else
+	(void)view;
+#endif
 #if CONFIG_AIR
 	air_rx_counts_t rc;
 

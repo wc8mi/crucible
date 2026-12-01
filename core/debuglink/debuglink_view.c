@@ -734,7 +734,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_reset(t);
 		break;
 	case DL_VIEW_AIR:
-		debuglink_view_air(t);
+		debuglink_view_air(v, t);
 		break;
 	case DL_VIEW_NET_SVC:
 		debuglink_view_net_svc(t);

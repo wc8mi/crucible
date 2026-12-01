@@ -1028,6 +1028,49 @@ static const flow_t flows[] = {
 	{ "S freq trim: past 10.00 ppm is refused", "trim ok 7 up ok up up ok 1 0 0", "1", "toast=Up_to_10.00", 1, false },
 	{ "S freq trim: OK leaves", "trim ok 7 up ok up up ok", "ok", "screen=group shows=Freq_trim_UHF", 1, false },
 	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
+#if CONFIG_FREQ_CHECK
+	// Tools > Frequency check, the last tool (Up from the top); the readings are the simulator's (fcheck token)
+	{ "Frequency check opens from Tools", "fcheck:50", "ok 6 up ok",
+	  "screen=freq-check shows=Frequency_check shows=+0.05 shows=ppm shows=UHF_438.800 shows=+21_Hz shows=Steady", 4, false },
+	{ "Frequency check waits for a signal", "fcheck", "ok 6 up ok",
+	  "screen=freq-check shows=Waiting_for_a_signal hides=ppm", 4, false },
+	{ "Frequency check without a slope shows the raw midpoint", "fcheck:raw", "ok 6 up ok",
+	  "screen=freq-check shows=Not_calibrated shows=Raw_midpoint shows=+12.50 hides=ppm", 4, false },
+	{ "Frequency check: not calibrated has nothing to apply", "fcheck:raw ok 6 up ok", "ok",
+	  "screen=freq-check toast=Not_calibrated:_nothing_to_apply set77=0", 1, false },
+	{ "Frequency check: an unsteady reading is not applied", "fcheck:50u ok 6 up ok", "ok",
+	  "screen=freq-check shows=Unsteady toast=Wait_for_a_steady_reading set77=0", 1, false },
+	{ "No frequency check without the sample hook", "", "ok 6 up", "screen=tools hides=Frequency_check", 3, false },
+	{ "Frequency check: Apply asks first", "fcheck:50 ok 6 up ok", "ok",
+	  "screen=freq-apply shows=Only_if_this_station shows=No,_keep_the_trim", 1, false },
+	{ "Frequency check: Apply defaults to No", "fcheck:50 ok 6 up ok", "ok ok", "screen=freq-check set77=0", 2, false },
+	// TODO(u52 bench): the sign. Station minus radio is added to the band's trim: a station read +0.05 ppm raises it
+	{ "Frequency check: Apply adds the reading to the UHF trim", "fcheck:50 ok 6 up ok", "ok down ok",
+	  "screen=freq-check set77=50 set194=0 toast=Freq_trim_+0.05_ppm", 3, false },
+	{ "Frequency check: Apply on VHF rounds to the trim's step", "fcheck:-123v ok 6 up ok", "ok down ok",
+	  "screen=freq-check set194=-120 set77=0", 3, false },
+	{ "Frequency check on VHF names the band", "fcheck:-123v", "ok 6 up ok",
+	  "screen=freq-check shows=VHF_146.520 shows=-0.12 shows=-18_Hz", 4, false },
+	{ "Frequency check: Apply adds to the trim already set", "trim ok 7 up ok up up ok down down long:back fcheck:50 ok 6 up ok",
+	  "ok down ok", "set77=30", 3, false },
+	// The measuring set-up: asked for while the screen or its Apply is open, not after
+	{ "Frequency check asks for the measuring set-up", "fcheck", "ok 6 up ok",
+	  "screen=freq-check measure=1 shows=Measuring_may_miss", 4, false },
+	{ "Frequency check: Apply keeps the measuring set-up", "fcheck:50 ok 6 up ok", "ok", "screen=freq-apply measure=1", 1, false },
+	{ "Frequency check: Back ends the measuring set-up", "fcheck ok 6 up ok", "back", "screen=tools measure=0", 1, false },
+	// Out of range: which way, with the coarse figure, which Apply takes as a first step
+	{ "Frequency check out of range shows the way and a coarse figure", "fcheck:-620l", "ok 6 up ok",
+	  "screen=freq-check shows=-0.62 shows=~-272_Hz shows=Station_below hides=Steady", 4, false },
+	{ "Frequency check out of range above", "fcheck:300h", "ok 6 up ok", "screen=freq-check shows=Station_above", 4, false },
+	{ "Frequency check: coarse Apply says to check again", "fcheck:-620l ok 6 up ok", "ok",
+	  "screen=freq-apply shows=Coarse", 1, false },
+	{ "Frequency check: coarse Apply sets the coarse figure", "fcheck:-620l ok 6 up ok", "ok down ok",
+	  "screen=freq-check set77=-620", 3, false },
+	{ "Frequency check too strong has no figure", "fcheck:0o", "ok 6 up ok",
+	  "screen=freq-check shows=Out_of_range shows=Too_strong hides=ppm", 4, false },
+	{ "Frequency check: too strong has nothing to apply", "fcheck:0o ok 6 up ok", "ok",
+	  "screen=freq-check toast=Out_of_range:_no_figure_to_apply set77=0", 1, false },
+#endif
 #if CONFIG_BACKLIGHT_TEST
 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three
 	// rates, 7324 Hz standard), so the compare value page comes first
