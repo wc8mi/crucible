@@ -14,10 +14,13 @@ first step's minus the trim's Hz. The test fits midpoint (counts) against that o
 - settling: after each trim change, how long until the midpoint stays within SETTLE_HZ of the step's median
 - a flat response (|slope| under FLAT_COUNTS_PER_KHZ): the receiver absorbs the offset (the FD6818's AFC or DC filter)
 
-The trim in effect before is put back. Run it with -s to see the report:
+Both bands' Freq trims are read before anything changes and put back exactly as they were when the test ends for
+any reason: success, failure, skip or Ctrl-C (trims_restored). The restored values are printed and read back. Run it
+with -s to see the report:
 
     python3 -m pytest tests/hil/test_freq_check_sweep.py --manual -s
 """
+import contextlib
 import json
 import os
 import statistics
@@ -34,11 +37,57 @@ SETTLE_HZ = 50          # settled: within this of the step's final median (throu
 MIN_SAMPLES = 8         # per step, after settling, or the step has no signal
 FLAT_COUNTS_PER_KHZ = 2.0
 TRIM_LIMIT_PPB = 10000
+TRIM_KEYS = ("ref_trim", "ref_trim_vhf")
+SETTING_GAP_S = 0.06    # the radio request rate limit
 
 
 def band_key(hz):
     """The setting that trims hz: VHF below 300 MHz (radio/ref_trim.h REF_TRIM_VHF_TOP_HZ)."""
     return "ref_trim_vhf" if hz < 300_000_000 else "ref_trim"
+
+
+def read_trims(link):
+    """Both bands' Freq trims in ppb as the storage view gives them; a band the radio doesn't trim is left out."""
+    v = link.view(["storage"])
+    return {k: int(v[k]) for k in TRIM_KEYS if v.get(k) not in (None, "-")}
+
+
+def _put_back(link, saved, report):
+    """Set every saved trim back and read them again. Never raises: returns the read-back values ({} if unreadable)."""
+    for key, ppb in saved.items():
+        try:
+            link.setting(key, ppb)
+        except Exception as e:      # keep going: the other band still goes back
+            report(f"Freq trim NOT RESTORED: {key} could not be set ({e}). Set it to {ppb} ppb by hand.")
+        time.sleep(SETTING_GAP_S)
+    try:
+        now = read_trims(link)
+    except Exception as e:
+        report(f"Freq trim restore not checked: the radio didn't answer ({e}). It should be {saved}.")
+        return {}
+    for key, ppb in saved.items():
+        if now.get(key) == ppb:
+            report(f"Freq trim restored: {key} {ppb} ppb")
+        else:
+            report(f"Freq trim NOT RESTORED: {key} is {now.get(key)}, was {ppb} ppb. Set it by hand.")
+    return now
+
+
+@contextlib.contextmanager
+def trims_restored(link, report=print):
+    """Save both bands' trims, and put them back however the block ends (an exception, a skip, Ctrl-C).
+
+    On an exception the original goes on up after the restore, which never raises over it. On a clean exit a
+    restore that didn't read back the saved values fails the test."""
+    saved = read_trims(link)
+    report(f"Freq trim saved: {', '.join(f'{k} {v} ppb' for k, v in saved.items()) or 'none'}")
+    try:
+        yield saved
+    except BaseException:
+        _put_back(link, saved, report)
+        raise
+    now = _put_back(link, saved, report)
+    assert now == saved, f"Freq trim not restored: read back {now}, saved {saved}"
 
 
 def read_samples(link, seconds):
@@ -81,7 +130,11 @@ def settle_time(samples, final, tol_counts):
 @pytest.mark.feature("freq_check")
 @pytest.mark.needs_switch("RX_CARRIER_DIAG")
 def test_freq_check_sweep(radio):
-    link = radio.link
+    with trims_restored(radio.link) as saved:
+        _sweep(radio.link, saved)
+
+
+def _sweep(link, saved):
     core = link.view(["core", "storage", "air"])
     if core.get("rxcarrier.built") != "1":
         skip("not_built", "built without CONFIG_RX_CARRIER_DIAG")
@@ -89,33 +142,30 @@ def test_freq_check_sweep(radio):
         skip("setup", f"the radio is on a {core.get('mode')} channel: choose the DMR channel the station is on")
     hz = int(core["rx_hz"])
     key = band_key(hz)
-    if core.get(key) in (None, "-"):
+    if key not in saved:
         skip("not_built", "the radio has no Freq trim")
-    before = int(core[key])
+    before = saved[key]
     print(f"\nFrequency check sweep at {hz / 1e6:.5f} MHz ({key} {before} ppb). Key the DMR station now and keep it "
           "keyed (or stay on a busy repeater) until the sweep ends.")
     input("Press Enter when the radio is receiving the station... ")
 
     steps = []
-    try:
-        for step_hz in STEPS_HZ:
-            ppb = before + round(step_hz * 1e9 / hz)
-            if abs(ppb) > TRIM_LIMIT_PPB:
-                pytest.fail(f"a {step_hz:+} Hz step takes the trim to {ppb} ppb, past +-10 ppm: lower the trim first")
-            link.setting(key, ppb)
-            time.sleep(0.06)    # the radio request rate limit
-            applied = int(link.view(["storage"])[key])
-            # What the trim really moved the radio by (rounded to 10 ppb), and so the station minus the radio
-            moved_hz = (applied - before) * hz / 1e9
-            samples = read_samples(link, STEP_S)
-            steps.append({"step_hz": step_hz, "trim_ppb": applied, "offset_hz": -moved_hz, "samples": samples})
-            mids = [m for _, m, _ in samples]
-            print(f"  {step_hz:+6d} Hz (trim {applied:+6d} ppb): {len(samples):3d} bursts, "
-                  f"midpoint {statistics.median(mids) if mids else float('nan'):8.1f}, "
-                  f"span {statistics.median([s for _, _, s in samples]) if samples else float('nan'):7.1f}")
-    finally:
-        link.setting(key, before)
-        time.sleep(0.06)
+    for step_hz in STEPS_HZ:
+        ppb = before + round(step_hz * 1e9 / hz)
+        if abs(ppb) > TRIM_LIMIT_PPB:
+            pytest.fail(f"a {step_hz:+} Hz step takes the trim to {ppb} ppb, past +-10 ppm: lower the trim first")
+        link.setting(key, ppb)
+        time.sleep(SETTING_GAP_S)
+        applied = int(link.view(["storage"])[key])
+        # What the trim really moved the radio by (rounded to 10 ppb), and so the station minus the radio
+        moved_hz = (applied - before) * hz / 1e9
+        samples = read_samples(link, STEP_S)
+        steps.append({"step_hz": step_hz, "trim_ppb": applied, "offset_hz": -moved_hz, "samples": samples})
+        mids = [m for _, m, _ in samples]
+        print(f"  {step_hz:+6d} Hz (trim {applied:+6d} ppb): {len(samples):3d} bursts, "
+              f"midpoint {statistics.median(mids) if mids else float('nan'):8.1f}, "
+              f"span {statistics.median([s for _, _, s in samples]) if samples else float('nan'):7.1f}")
+    # trims_restored puts the trims back after this returns
 
     # The first half second of a step is the retune: it is reported as settling, not fitted
     usable = [(st, [s for s in st["samples"] if s[0] >= 0.5]) for st in steps]
@@ -162,3 +212,96 @@ def test_freq_check_sweep(radio):
     # A result either way: the test checks only that the data can say which
     if not flat:
         assert r2 > 0.9, f"not a straight line (R^2 {r2:.3f}): repeat at a steadier signal before using the slope"
+
+
+# ── trims_restored without a radio (tools/ci.sh) ──
+
+class FakeLink:
+    """The storage view and the trim settings, with failures on demand."""
+
+    def __init__(self, uhf=-2100, vhf=350, fail_set=(), fail_view=False):
+        self.trim = {"ref_trim": uhf, "ref_trim_vhf": vhf}
+        self.fail_set, self.fail_view = set(fail_set), fail_view
+        self.reads = 0
+
+    def view(self, sections):
+        self.reads += 1
+        if self.fail_view and self.reads > 1:
+            raise OSError("no answer")
+        return {k: str(v) for k, v in self.trim.items()}
+
+    def setting(self, key, ppb):
+        if key in self.fail_set:
+            raise OSError("refused")
+        self.trim[key] = ppb
+
+
+def _swept(link):
+    link.setting("ref_trim", 7000)
+    link.setting("ref_trim_vhf", -7000)
+
+
+@pytest.fixture
+def fast(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+
+
+def test_trims_restored_clean_exit(fast):
+    link, lines = FakeLink(), []
+    with trims_restored(link, lines.append) as saved:
+        assert saved == {"ref_trim": -2100, "ref_trim_vhf": 350}
+        _swept(link)
+    assert link.trim == {"ref_trim": -2100, "ref_trim_vhf": 350}
+    assert "Freq trim restored: ref_trim -2100 ppb" in lines and "Freq trim restored: ref_trim_vhf 350 ppb" in lines
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("boom"), KeyboardInterrupt(), AssertionError("fit"),
+                                 pytest.skip.Exception("no signal")], ids=["error", "ctrl-c", "fail", "skip"])
+def test_trims_restored_on_every_exit(fast, exc):
+    link = FakeLink()
+    with pytest.raises(type(exc)):
+        with trims_restored(link, lambda s: None):
+            _swept(link)
+            raise exc
+    assert link.trim == {"ref_trim": -2100, "ref_trim_vhf": 350}
+
+
+def test_trims_restored_one_band_refused(fast):
+    """A band that won't set doesn't stop the other, is reported, and doesn't hide the test's own error."""
+    link, lines = FakeLink(), []
+    with pytest.raises(RuntimeError, match="boom"):
+        with trims_restored(link, lines.append):
+            _swept(link)
+            link.fail_set = {"ref_trim"}
+            raise RuntimeError("boom")
+    assert link.trim["ref_trim_vhf"] == 350
+    assert any(s.startswith("Freq trim NOT RESTORED: ref_trim could not be set") and "-2100 ppb" in s for s in lines)
+
+
+def test_trims_restored_clean_exit_fails_when_not_restored(fast):
+    link = FakeLink()
+    with pytest.raises(AssertionError, match="not restored"):
+        with trims_restored(link, lambda s: None):
+            _swept(link)
+            link.fail_set = {"ref_trim_vhf"}
+
+
+def test_trims_restored_unreadable(fast):
+    link, lines = FakeLink(fail_view=True), []
+    with pytest.raises(KeyboardInterrupt):
+        with trims_restored(link, lines.append):
+            _swept(link)
+            raise KeyboardInterrupt
+    assert link.trim == {"ref_trim": -2100, "ref_trim_vhf": 350}
+    assert any("restore not checked" in s for s in lines)
+
+
+def test_trims_restored_one_band_radio(fast):
+    """A radio with one trim (the view's other key is "-") saves and restores only that one."""
+    link = FakeLink()
+    view = link.view
+    link.view = lambda s: {**view(s), "ref_trim_vhf": "-"}
+    with trims_restored(link, lambda s: None) as saved:
+        assert saved == {"ref_trim": -2100}
+        link.setting("ref_trim", 5000)
+    assert link.trim["ref_trim"] == -2100
