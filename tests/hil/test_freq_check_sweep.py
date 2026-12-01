@@ -38,6 +38,14 @@ radio writes at start-up at most, so a write holds through the sweep). Each regi
 before, however the test ends (fd_regs_restored). The joint slope scales with the level: against a run without the
 write, 20 log10(slope ratio) is the change in dB. For example `RFOUNDRY_FREQ_CHECK_FD_REG='0x48[3:0]-=2'`.
 
+RFOUNDRY_FREQ_CHECK_LEVELS runs the level test instead of the sweep: the trim stays put, the AFC goes off, and the AF
+level alternates between two settings in blocks of LEVEL_S (A B B A, so a steady drift cancels), each restored after
+its block. A carrier offset scales with the AF level, so its midpoint over span stays put; a fixed offset after the AF
+gain keeps its counts. The test reports which (level_verdict). `default` takes 0x48[3:0] -2 against -3 and, if the
+-3 blocks lose sync (few bursts against the block before), -1 against -2; or give `A;B` (A the higher level):
+
+    RFOUNDRY_FREQ_CHECK_LEVELS=default python3 -m pytest tests/hil/test_freq_check_sweep.py --manual -s
+
 Both bands' Freq trims are read before anything changes and put back exactly as they were when the test ends for
 any reason: success, failure, skip or Ctrl-C (trims_restored). The restored values are printed and read back. Run it
 with -s to see the report:
@@ -75,7 +83,8 @@ EDGE_MIN_OFFSETS = 2    # ... and one free edge alone (it is free on one side of
 CLIP_MARGIN = 16        # an extreme within this of the limit is at it (core/radio/freq_check.h FREQ_CHECK_CLIP_MARGIN)
 LIMIT_BEFORE_KEY = 1216  # images before rxcarrier.limit: the HR_C7000's PHASE_OUT limit (hrc7000_dmr.c)
 FLAT_COUNTS_PER_KHZ = 2.0
-FLAT_R2 = 0.8           # under this the points don't follow the offset at all: flat, whatever the fitted slope
+MEDIAN_R2 = 0.9         # the clean midpoint's step medians: a straight line at least this good
+FLAT_R2 = 0.8           # step medians under this don't follow the offset at all: flat, whatever the fitted slope
 TRIM_LIMIT_PPB = 10000
 TRIM_KEYS = ("ref_trim", "ref_trim_vhf")
 FD_CHIP = 0             # CHIP_REG's chip 0: the board's main RF chip
@@ -97,6 +106,14 @@ FD_AF_REGS = {
     0x53: "audio_rx_gain_sh [15:13] 0 to -42 dB in 6 dB steps, audio_rx_gain [9:5] 1 dB steps (digital volume)",
 }
 SETTING_GAP_S = 0.06    # the radio request rate limit
+
+# The level run (RFOUNDRY_FREQ_CHECK_LEVELS): two AF levels at the one trim, so the midpoint's part that scales with the
+# level (the carrier offset) and the part that doesn't (a fixed offset after the AF gain) separate
+LEVEL_S = 60.0          # each block reads at least this long ...
+LEVEL_BURSTS = 30       # ... and until this many bursts after settling, up to STEP_CAP_S
+LEVEL_ORDER = (0, 1, 1, 0)      # A B B A: a steady drift cancels between the two levels
+LEVEL_LOST = 0.25       # a lower-level block short of bursts at under this share of the block before's rate: no sync
+LEVEL_PAIRS = (("0x48[3:0]-=2", "0x48[3:0]-=3"), ("0x48[3:0]-=1", "0x48[3:0]-=2"))   # the default, its fallback
 
 
 def band_key(hz):
@@ -329,6 +346,13 @@ def analyze(steps):
         a, b, r2, res = fit(xs, ys)
         out[name] = {"offsets": sorted(set(round(u) for u in used)), "a": a, "b": b, "r2": r2, "res": res,
                      "n": len(ys)}
+        if name == "mid":
+            # The same steps by their medians: one burst's midpoint scatters 30-40 counts (6a), which alone holds a
+            # per-burst R^2 near 0.85, so the straight-line test is on the step medians
+            med = [(st["offset_hz"], statistics.median([v for x, v in zip(xs, ys) if x == st["offset_hz"]]))
+                   for st in steps if st["offset_hz"] in used]
+            ma, mb, mr2, mres = fit([x for x, _ in med], [y for _, y in med])
+            out[name]["steps"] = {"a": ma, "b": mb, "r2": mr2, "res": mres, "points": med}
     out["joint"] = joint_fit(steps)
     return out
 
@@ -350,6 +374,20 @@ def parse_fd_regs(text):
             raise ValueError(f"{item!r}: bits {hi}:{lo} can't hold {val}")
         out.append((reg, ((1 << (hi - lo + 1)) - 1) << lo, lo, op, val))
     return out
+
+
+def parse_levels(text):
+    """RFOUNDRY_FREQ_CHECK_LEVELS: 'default' (LEVEL_PAIRS: -2 against -3 on 0x48, -1 against -2 if -3 loses sync), or
+    'A;B' with A and B parse_fd_regs items, A the higher level. A list of pairs to try in order."""
+    if text.strip() == "default":
+        return LEVEL_PAIRS
+    parts = [x.strip() for x in text.split(";")]
+    if len(parts) != 2 or not all(parts):
+        raise ValueError(f"{text!r}: write 'default' or two levels 'A;B', e.g. '0x48[3:0]-=2;0x48[3:0]-=3'")
+    for x in parts:
+        if not parse_fd_regs(x):
+            raise ValueError(f"{x!r}: no register edit")
+    return (tuple(parts),)
 
 
 @contextlib.contextmanager
@@ -421,6 +459,119 @@ def report_edges(res, steps, report=print):
            f"{'clean already' if dr <= 0 else f'{dr:.1f} dB lower'} out to +-{reach:.0f} Hz")
     return edges
 
+def level_stats(samples):
+    """A level block's (or blocks') bursts after settling: {'n', 'clean', 'mid', 'span', 'sem'}; mid, span and sem
+    (the midpoint median's standard error, 1.25 sd / sqrt n) are None without two clean bursts."""
+    pts = [(lo, hi) for t, lo, hi, lim in samples if t >= SETTLE_S and classify(lo, hi, lim) == "clean"]
+    n = sum(1 for s in samples if s[0] >= SETTLE_S)
+    if len(pts) < 2:
+        return {"n": n, "clean": len(pts), "mid": None, "span": None, "sem": None}
+    mids = [(lo + hi) / 2 for lo, hi in pts]
+    return {"n": n, "clean": len(pts), "mid": statistics.median(mids),
+            "span": statistics.median([hi - lo for lo, hi in pts]),
+            "sem": 1.2533 * statistics.stdev(mids) / math.sqrt(len(mids))}
+
+
+def level_verdict(a, b):
+    """Two levels' level_stats, a the higher level. The midpoint is taken as fixed + r x span: a carrier offset
+    scales with the level (midpoint over span stays put), a fixed offset after the AF gain doesn't (the midpoint stays
+    put). {'fixed', 'carrier' (both counts, at level a), 'share' (the carrier's share of a's midpoint change: 1 all
+    carrier, 0 all fixed), 'share_sd', 'verdict'}, or None when a level has no clean midpoint or the spans are equal."""
+    if a["mid"] is None or b["mid"] is None or a["span"] == b["span"]:
+        return None
+    r = (b["mid"] - a["mid"]) / (b["span"] - a["span"])
+    fixed = a["mid"] - r * a["span"]
+    expect = a["mid"] * (b["span"] / a["span"] - 1)     # the change if all of a's midpoint were carrier
+    sd = math.hypot(a["sem"], b["sem"])
+    if expect == 0 or abs(expect) < 3 * sd:
+        verdict = (f"can't tell: an all-carrier midpoint would move {expect:+.1f} counts, under 3 x its "
+                   f"{sd:.1f} count error; read longer or take levels further apart")
+        share, share_sd = None, None
+    else:
+        share, share_sd = (b["mid"] - a["mid"]) / expect, sd / abs(expect)
+        verdict = ("carrier offset: the midpoint scales with the level" if share - 2 * share_sd > 0.5 else
+                   "fixed offset: the midpoint stays put as the level changes" if share + 2 * share_sd < 0.5 else
+                   "mixed, or not enough bursts to say")
+    return {"fixed": fixed, "carrier": a["mid"] - fixed, "share": share, "share_sd": share_sd, "verdict": verdict}
+
+
+def report_levels(blocks, pair, report=print):
+    """Each block, then each level pooled (A B B A) and level_verdict: (stats per level, verdict)."""
+    for blk in blocks:
+        st = level_stats(blk["samples"])
+        report(f"  {blk['writes']:>14}: {st['n']:4d} bursts, {st['clean']:4d} clean"
+               + (f", midpoint {st['mid']:7.1f} +- {st['sem']:.1f}, span {st['span']:6.0f}" if st["mid"] is not None
+                  else ""))
+    lv = [level_stats([s for blk in blocks if blk["writes"] == w for s in blk["samples"]]) for w in pair]
+    for w, st in zip(pair, lv):
+        if st["mid"] is None:
+            report(f"Level {w}: no clean midpoint ({st['n']} bursts)")
+        else:
+            report(f"Level {w}: midpoint {st['mid']:.1f} +- {st['sem']:.1f} counts, span {st['span']:.0f}, "
+                   f"midpoint / span {st['mid'] / st['span']:+.4f}, {st['clean']} of {st['n']} clean")
+    v = level_verdict(*lv)
+    if v is None:
+        report("Midpoint against span: no verdict (a level without a clean midpoint, or the same span at both)")
+        return lv, None
+    report(f"Midpoint = fixed + carrier: at {pair[0]}, fixed {v['fixed']:+.1f} counts, carrier {v['carrier']:+.1f}")
+    if v["share"] is not None:
+        report(f"  carrier share of the change {v['share']:.2f} +- {v['share_sd']:.2f} (1 carrier, 0 fixed)")
+    report(f"  {v['verdict']}")
+    return lv, v
+
+
+def _levels(link, pairs, report=print):
+    """The level run at the radio's trim (AFC already off): each pair's A B B A blocks, each with its own
+    fd_regs_restored. A lower-level block short of bursts at a fraction of the block before's rate is taken as lost
+    sync, and the next pair (the fallback) starts over. Returns the record."""
+    core = link.view(["core", "air"])
+    if core.get("rxcarrier.built") != "1":
+        skip("not_built", "built without CONFIG_RX_CARRIER_DIAG")
+    if core.get("mode") != "dmr":
+        skip("state", f"the radio is on a {core.get('mode')} channel: choose the DMR channel the station is on")
+    hz = int(core["rx_hz"])
+    report(f"\nFrequency check level run at {hz / 1e6:.5f} MHz, trim unchanged, AFC off. Keep the station "
+           f"transmitting: each block reads {LEVEL_S:.0f} s and {LEVEL_BURSTS} bursts, up to {STEP_CAP_S:.0f} s.")
+    input("Press Enter when the radio is receiving the station... ")
+    record = {"mode": "levels", "hz": hz, "pairs_tried": [], "blocks": []}
+    for pair in pairs:
+        record["pairs_tried"].append(list(pair))
+        blocks, lost, prev_rate = [], False, None
+        for i in LEVEL_ORDER:
+            w = pair[i]
+            with fd_regs_restored(link, parse_fd_regs(w), report) as regs:
+                t0 = time.monotonic()
+                samples = read_samples(link, min_s=LEVEL_S, bursts=LEVEL_BURSTS, report=report)
+                dur = time.monotonic() - t0
+            n = sum(1 for s in samples if s[0] >= SETTLE_S)
+            rate = n / max(dur - SETTLE_S, 1e-3)
+            blk = {"writes": w, "level": i, "regs": regs, "duration_s": dur, "samples": samples}
+            blocks.append(blk)
+            record["blocks"].append(blk)
+            st = level_stats(samples)
+            report(f"  {w}: {n} bursts in {dur:.0f} s ({rate:.1f}/s), {st['clean']} clean"
+                   + (f", midpoint {st['mid']:.1f}, span {st['span']:.0f}" if st["mid"] is not None else ""))
+            if prev_rate is None and n < LEVEL_BURSTS:
+                report(f"  {w}: no steady bursts in the first block, the higher level: lost sync there, or the station "
+                       "was quiet (if so, run again)")
+                lost = True
+                break
+            if i == 1 and n < LEVEL_BURSTS and rate < LEVEL_LOST * prev_rate:
+                report(f"  {w} lost sync: {rate:.1f} bursts/s against {prev_rate:.1f}/s at {pair[0]} (if the station "
+                       "went quiet instead, run again)")
+                lost = True
+                break
+            prev_rate = rate
+        if lost:
+            continue
+        lv, v = report_levels(blocks, pair, report)
+        record.update({"pair": list(pair), "levels": lv, "verdict": v})
+        return record
+    report("Every pair lost sync at its lower level: no verdict")
+    record.update({"pair": None, "levels": None, "verdict": None})
+    return record
+
+
 @pytest.mark.manual
 @pytest.mark.feature("freq_check")
 @pytest.mark.needs_switch("RX_CARRIER_DIAG")
@@ -440,6 +591,22 @@ def test_freq_check_sweep(radio):
         skip("no_hw", "RFOUNDRY_FREQ_CHECK_AFC=off needs an FD6818 receiver (support info hw.rf)")
     if writes and not fd:
         skip("no_hw", "RFOUNDRY_FREQ_CHECK_FD_REG needs an FD6818 receiver (support info hw.rf)")
+    levels = os.environ.get("RFOUNDRY_FREQ_CHECK_LEVELS", "")
+    if levels:
+        try:
+            pairs = parse_levels(levels)
+        except ValueError as e:
+            pytest.fail(f"RFOUNDRY_FREQ_CHECK_LEVELS: {e}")
+        if writes:
+            pytest.fail("RFOUNDRY_FREQ_CHECK_LEVELS sets the AF level itself: leave RFOUNDRY_FREQ_CHECK_FD_REG unset")
+        if not fd:
+            skip("no_hw", "RFOUNDRY_FREQ_CHECK_LEVELS needs an FD6818 receiver (support info hw.rf)")
+        with trims_restored(radio.link), afc_restored(radio.link, True):
+            record = _levels(radio.link, pairs)
+        _save(record)
+        if record["verdict"] is None:
+            skip("state", "no level verdict: lost sync at every pair, or no clean midpoint")
+        return
     with trims_restored(radio.link) as saved:
         if not fd:
             _sweep(radio.link, saved, False)
@@ -508,8 +675,9 @@ def _sweep(link, saved, fd6818, fd_regs=None):
         skip("state", f"no midpoint fit: need {MIN_SAMPLES} clean bursts at {FIT_MIN_OFFSETS} offsets of both signs "
              "(traffic gaps, or the input clipped)")
     a, b, r2 = m["a"], m["b"], m["r2"]
+    ms = m["steps"]
     counts_per_khz = b * 1000
-    flat = is_flat(counts_per_khz, r2)
+    flat = is_flat(counts_per_khz, ms["r2"])
     mhz_per_count = 0 if flat else round(1000 / b)
     worst_hz = max(abs(r) for r in m["res"]) / abs(b) if not flat else float("nan")
     tol = SETTLE_HZ * abs(b) if not flat else 4.0
@@ -519,10 +687,12 @@ def _sweep(link, saved, fd6818, fd_regs=None):
         final = statistics.median([v for t, v in pts if t >= SETTLE_S] or [0])
         settle.append((st["step_hz"], settle_time(pts, final, tol)))
 
-    print(f"\nFit: clean midpoint = {a:.1f} + {counts_per_khz:.3f} counts/kHz x (station - radio), R^2 {r2:.4f}, "
-          f"offsets {m['offsets']}")
+    print(f"\nFit: clean midpoint = {a:.1f} + {counts_per_khz:.3f} counts/kHz x (station - radio), R^2 {r2:.4f} per "
+          f"burst, offsets {m['offsets']}")
+    print(f"  step medians: {ms['a']:.1f} + {ms['b'] * 1000:.3f} counts/kHz, R^2 {ms['r2']:.4f} (the test's gate, "
+          f"{MEDIAN_R2})")
     if flat:
-        why = (f"R^2 {r2:.4f} under {FLAT_R2}: no line" if r2 < FLAT_R2 else
+        why = (f"step medians R^2 {ms['r2']:.4f} under {FLAT_R2}: no line" if ms["r2"] < FLAT_R2 else
                f"under {FLAT_COUNTS_PER_KHZ} counts/kHz")
         print(f"FLAT ({why}). The receiver absorbs the offset: record it on the card; no slope goes into the board.")
         if fd6818:
@@ -536,13 +706,14 @@ def _sweep(link, saved, fd6818, fd_regs=None):
               "(a reference-checked source); else leave it 0 and say so")
     print("Settling (s to within %d Hz): %s" % (SETTLE_HZ, ", ".join(
         f"{h:+d}: {'never' if t is None else f'{t:.2f}'}" for h, t in settle)))
-    record.update({"counts_per_khz": counts_per_khz, "r2": r2, "mhz_per_count": mhz_per_count, "flat": flat,
+    record.update({"counts_per_khz": counts_per_khz, "r2": r2, "r2_steps": ms["r2"], "mhz_per_count": mhz_per_count, "flat": flat,
                    "settle": settle})
     _save(record)
 
     # A result either way: the test checks only that the data can say which
     if not flat:
-        assert r2 > 0.9, f"not a straight line (R^2 {r2:.3f}): repeat at a steadier signal before using the slope"
+        assert m["steps"]["r2"] > MEDIAN_R2, (f"not a straight line (step medians R^2 {m['steps']['r2']:.3f}): repeat "
+                                              "at a steadier signal before using the slope")
 
 
 def _save(record):
@@ -1068,13 +1239,105 @@ def test_sweep_ctrl_c_mid_run_restores(monkeypatch):
     assert radio.trim == {"ref_trim": -120, "ref_trim_vhf": -100} and radio.reg[FD_REG_AFC] == 0x4682
 
 
+class LevelRadio(FakeRadio):
+    """FakeRadio at its trim with a level: 0x48 bits 3:0 at 1 dB a step from 15, a midpoint of fixed + gain x carrier
+    counts, and no bursts at or below lost_at."""
+
+    def __init__(self, clock, fixed, carrier, lost_at=None, **kw):
+        super().__init__(clock, on_s=1000.0, off_s=1.0, **kw)
+        self.reg[0x48] = 0xBBBF
+        self.fixed, self.carrier, self.lost_at = fixed, carrier, lost_at
+
+    def view(self, sections):
+        v = super().view(sections)
+        field = self.reg[0x48] & 0xF
+        if self.lost_at is not None and field <= self.lost_at:
+            v["rxcarrier.valid"] = "0"
+        elif v.get("rxcarrier.valid") == "1":
+            g = 10 ** ((field - 15) / 20)
+            jitter = (-6, 0, 6)[int(self.clock.t / 0.06) % 3]
+            mid = self.fixed + g * self.carrier + jitter
+            v["rxcarrier.low"], v["rxcarrier.high"] = str(round(mid - 1050 * g)), str(round(mid + 1050 * g))
+        return v
+
+
+def _level_run(monkeypatch, radio):
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    lines = []
+    with trims_restored(radio, lambda s: None), afc_restored(radio, True, lambda s: None):
+        rec = _levels(radio, LEVEL_PAIRS, lines.append)
+    assert radio.reg[0x48] == 0xBBBF and radio.reg[FD_REG_AFC] == 0x4682
+    return rec, lines
+
+
+def test_levels_carrier_offset(monkeypatch):
+    rec, lines = _level_run(monkeypatch, LevelRadio(FakeClock(monkeypatch), fixed=0, carrier=-120))
+    assert rec["pair"] == list(LEVEL_PAIRS[0]) and [b["writes"] for b in rec["blocks"]] == [
+        "0x48[3:0]-=2", "0x48[3:0]-=3", "0x48[3:0]-=3", "0x48[3:0]-=2"]
+    assert rec["verdict"]["verdict"].startswith("carrier offset") and abs(rec["verdict"]["fixed"]) < 5
+
+
+def test_levels_fixed_offset(monkeypatch):
+    rec, lines = _level_run(monkeypatch, LevelRadio(FakeClock(monkeypatch), fixed=-92, carrier=0))
+    assert rec["verdict"]["verdict"].startswith("fixed offset") and rec["verdict"]["fixed"] == pytest.approx(-92, abs=1)
+
+
+def test_levels_falls_back_when_sync_lost(monkeypatch):
+    rec, lines = _level_run(monkeypatch, LevelRadio(FakeClock(monkeypatch), fixed=-40, carrier=-60, lost_at=12))
+    assert rec["pairs_tried"] == [list(p) for p in LEVEL_PAIRS] and rec["pair"] == list(LEVEL_PAIRS[1])
+    assert any("lost sync" in x for x in lines) and rec["verdict"]["fixed"] == pytest.approx(-40, abs=3)
+
+
+def test_levels_every_pair_lost(monkeypatch):
+    rec, lines = _level_run(monkeypatch, LevelRadio(FakeClock(monkeypatch), fixed=0, carrier=-90, lost_at=13))
+    assert rec["verdict"] is None and "Every pair lost sync at its lower level: no verdict" in lines
+
+
+def test_level_verdict_cant_tell():
+    a = {"mid": -90.0, "span": 2040.0, "sem": 8.0}
+    b = {"mid": -88.0, "span": 2000.0, "sem": 8.0}      # 0.2 dB apart: an all-carrier change is 1.8 counts
+    assert level_verdict(a, b)["verdict"].startswith("can't tell")
+    assert level_verdict({"mid": None}, b) is None
+
+
+def test_parse_levels():
+    assert parse_levels("default") == LEVEL_PAIRS
+    assert parse_levels("0x48[3:0]-=1; 0x48[3:0]-=2") == (("0x48[3:0]-=1", "0x48[3:0]-=2"),)
+    for bad in ("0x48[3:0]-=1", "a;b", "0x73=1;0x48=1", ";0x48[3:0]-=1"):
+        with pytest.raises(ValueError):
+            parse_levels(bad)
+
+
+def test_main_reads_a_level_record(monkeypatch, tmp_path, capsys):
+    rec, _ = _level_run(monkeypatch, LevelRadio(FakeClock(monkeypatch), fixed=-92, carrier=0))
+    path = tmp_path / "r7.json"
+    path.write_text(json.dumps(rec))
+    assert main([str(path)]) == 0
+    assert "fixed offset" in capsys.readouterr().out
+
+
+def test_sweep_gate_on_step_medians():
+    """6a's case: per-burst scatter holds R^2 near 0.8, the step medians lie on the line"""
+    noise = (-50, 45, -10, 40, -45, 25, 0, -25, 50, -30)
+    steps = [_step(o, [(-1000 + o * 0.31 + n, 1000 + o * 0.31 + n) for n in noise]) for o in (-250, 0, 250, 500)]
+    m = analyze(steps)["mid"]
+    assert m["r2"] < 0.9 and m["steps"]["r2"] > 0.99
+
+
 def main(argv):
     """The fits of a saved record again: python3 tests/hil/test_freq_check_sweep.py record.json"""
     if len(argv) != 1:
         print(__doc__.split("\n\n")[0] + "\n\nusage: test_freq_check_sweep.py record.json", file=sys.stderr)
         return 2
     with open(argv[0]) as f:
-        steps = json.load(f)["steps"]
+        rec = json.load(f)
+    if rec.get("mode") == "levels":
+        if rec.get("pair") is None:
+            print("No pair completed (sync lost at every lower level)")
+            return 0
+        report_levels([b for b in rec["blocks"] if b["writes"] in rec["pair"]][-len(LEVEL_ORDER):], rec["pair"])
+        return 0
+    steps = rec["steps"]
     res = analyze(steps)
     for st, c in zip(steps, res["classes"]):
         print(f"  {st['offset_hz']:+8.1f} Hz: clean {c['clean']}, low at limit {c['low']}, high at limit {c['high']}, "
