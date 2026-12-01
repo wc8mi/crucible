@@ -916,6 +916,8 @@ def build(out, packages, github, site_out=None):
         radios = json.loads((site / 'data' / 'radios.json').read_text())
         radios['radios'] = [r for r in radios['radios'] if r.get('id') in boards or r.get('flash', {}).get('board') in boards]
         radios['planned'] = []
+        # radios the editor reads and writes with no image of ours: a key of their own, which the flasher never reads
+        radios['editor'] = crucible.editor_radios(radios['radios'])
         modes = update_mode()
         for r in radios['radios']:		# the update-mode steps in Crucible's words replace the shared ones
             mode = modes.get(r.get('id'))
