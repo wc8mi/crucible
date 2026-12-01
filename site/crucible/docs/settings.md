@@ -75,6 +75,31 @@ frequencies above 300 MHz.
 The range is -10 to +10 ppm. The default is 0. After an update from a release with one Freq trim, the two settings
 start at the old value.
 
+## Frequency check
+<!-- requires: FREQ_CHECK -->
+
+**Tools > Frequency check** measures the frequency error of your radio against a digital station that you receive.
+Use a station that transmits frequently, for example a repeater. The tool is the last item in **Tools**.
+It has no number key.
+
+The screen shows these values:
+
+- The difference in ppm. This is the station frequency minus the radio frequency.
+- The band, the channel and the difference in Hz.
+- **Steady** or **Unsteady**. Use only a **Steady** value.
+- **Signals**. This is the number of transmissions in the value.
+
+If the screen shows **Not calibrated**, the radio cannot measure the error on this band yet.
+
+To apply the value to the Freq trim of that band:
+
+1. Wait for **Steady**.
+2. Push **OK**.
+3. Select **Yes, apply** and push **OK**.
+
+Apply the value only if the station frequency is accurate. A repeater can also have a frequency error.
+After you apply the value, the measurement starts again. A new value near 0.00 ppm shows that the trim is correct.
+
 ## Diagnostics
 <!-- requires: DIAG -->
 

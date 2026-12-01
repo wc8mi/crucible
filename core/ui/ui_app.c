@@ -2962,6 +2962,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_CLOCK
 	ui_clock_tick(now_ms);
 #endif
+#if CONFIG_FREQ_CHECK
+	ui_freq_check_tick(now_ms);
+#endif
 #if CONFIG_CRASH_SCREEN
 	ui_crash_tick(now_ms);
 #endif

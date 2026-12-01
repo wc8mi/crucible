@@ -987,6 +987,7 @@ calibrates the band.
 | Steady | At least 4 samples in the last 2 s, each within 0.1 ppm of the value (without a calibration, 8 counts). Unsteady otherwise; no value under 2 samples. |
 | Apply | After a confirmation, the band's trim becomes its current value plus the measured ppb, clamped and rounded as 6.1. A station 0.5 ppm above the radio raises the trim by 0.5 ppm. Only as good as the station: a hotspot or repeater may be off itself (ETSI allows a base station 1 ppm in 300-600 MHz). |
 | Tools item | Only where the board's modem has the hook and the radio has a Freq trim; hidden elsewhere. |
+| Screen | ppm to 0.01 in large type; the band and channel with Hz on it; Steady or Unsteady; the signal count. A small display drops the last rows. Not calibrated: those words and the raw midpoint (counts, to 0.01). OK applies only a steady, calibrated reading; the confirmation (`freq-apply`) starts on No and shows the trim before and after. After Apply the window empties, since the samples were taken on the old trim. The last tool, with no number key, so the others keep theirs. |
 
 The slope and its sign are measured per radio and band with `tests/hil/test_freq_check_sweep.py` (receive only): it
 moves the trim by 0, +-250, +-500 and +-1000 Hz under a steady DMR station and fits the midpoint. Until a radio's

@@ -3429,6 +3429,91 @@ msgid "Up to 10.00 ppm"
 msgstr "Hasta 10.00 ppm"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_TITLE"
+msgid "Frequency check"
+msgstr "Comprobar frecuencia"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_WAITING"
+msgid "Waiting for a signal"
+msgstr "Esperando señal"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_NOT_CALIBRATED"
+msgid "Not calibrated"
+msgstr "Sin calibrar"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_RAW"
+msgid "Raw midpoint"
+msgstr "Punto medio bruto"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_STEADY"
+msgid "Steady"
+msgstr "Estable"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_UNSTEADY"
+msgid "Unsteady"
+msgstr "Inestable"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_READING"
+msgid "Reading"
+msgstr "Lectura"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_SIGNALS"
+msgid "Signals"
+msgstr "Señales"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_HINT_APPLY"
+msgid "OK apply to trim  Back"
+msgstr "OK aplicar  Atrás"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_NOT_CALIBRATED"
+msgid "Not calibrated: nothing to apply"
+msgstr "Sin calibrar: nada que aplicar"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_WAIT_STEADY"
+msgid "Wait for a steady reading"
+msgstr "Espera una lectura estable"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_KEEP"
+msgid "No, keep the trim"
+msgstr "No, mantener ajuste"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_APPLY"
+msgid "Yes, apply"
+msgstr "Sí, aplicar"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_APPLIED"
+msgid "Freq trim "
+msgstr "Ajuste frec "
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ASK_ACCURATE"
+msgid "Only if this station is accurate."
+msgstr "Solo si esta estación es precisa."
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ASK_TO"
+msgid " to "
+msgstr " a "
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_APPLY_TITLE"
+msgid "Apply to Freq Trim"
+msgstr "Aplicar al ajuste frec"
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_LABEL_SOURCE"
 msgid "Source: "
 msgstr "Origen: "

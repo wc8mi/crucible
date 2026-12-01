@@ -6017,6 +6017,240 @@ static void trim_enter(void)
 static const ui_scr_def_t trim_screen = {
 	.name = "freq-trim", .flags = SF_FIELD, .key = trim_key, .draw = trim_draw, .enter = trim_enter,
 };
+
+#if CONFIG_FREQ_CHECK
+// ======================= Frequency check (Tools) =======================
+// How far the station received is from this radio (radio/freq_check.h; radio-features.md 6.3): station minus radio, in
+// ppm to 0.01 as the main figure, then the band and channel with Hz on it, whether the reading is steady and the signals
+// counted, in that order where a small display cuts the last. A board whose samples have no slope for the band shows Not calibrated and the raw midpoint instead. OK on a
+// steady, calibrated reading offers Apply to Freq trim, which asks first: a station is only as accurate as its own
+// oscillator. The reading is taken by the UI tick (ui_freq_check_tick), never by the drawing
+
+static freq_check_result_t fc_r;	// the latest estimate
+static bool fc_have;			// fc_r holds one
+static freq_check_result_t fc_apply;	// the reading OK took, for the confirmation
+static bool fc_read_now;		// read on the next tick, whenever the last read was
+
+static void fc_restart(void)
+{
+	ui_svc_freq_check_start();
+	fc_have = false;
+	fc_read_now = true;
+}
+
+void ui_freq_check_tick(uint32_t now_ms)
+{
+	static uint32_t read_ms;
+	if (ui_frame()->scr != SCR_FREQ_CHECK || (!fc_read_now && now_ms - read_ms < 250u))
+		return;
+	fc_read_now = false;
+	read_ms = now_ms;
+	freq_check_result_t r;
+	bool have = ui_svc_freq_check(now_ms, &r);
+	if (have != fc_have || (have && memcmp(&r, &fc_r, sizeof r) != 0)) {
+		fc_have = have;
+		if (have)
+			fc_r = r;
+		ui_dirty();
+	}
+}
+
+static bool fc_can_apply(void)
+{
+	return fc_have && fc_r.calibrated && fc_r.conf == FC_CONF_STEADY;
+}
+
+static const char *fc_band(bool vhf)
+{
+	return vhf ? "VHF" : "UHF";
+}
+
+// Hundredths of a raw count from a q4 value ("+12.50"): the midpoint as the debug link's samples carry it
+static void sb_q4(sbuf_t *b, int32_t q4)
+{
+	int32_t c = q4 * 100 / 16;
+	sb_chr(b, c < 0 ? '-' : '+');
+	if (c < 0)
+		c = -c;
+	sb_u32(b, (uint32_t)c / 100u, 1);
+	sb_chr(b, '.');
+	sb_u32(b, (uint32_t)c % 100u, 2);
+}
+
+// A row of the page in f, or the small font where label and value don't fit side by side in it
+static void fc_line(const font_t *f, int y, const char *label, const char *value, color_t col)
+{
+	int w = gfx_width();
+	if (gfx_text_width(f, label) + gfx_text_width(f, value) + 2 * gfx_text_width(f, " ") + 4 > w)
+		f = ui_layout.small;
+	gfx_text(f, 2, y, label, ui_col.dim);
+	gfx_text(f, w - 2 - gfx_text_width(f, value), y, value, col);
+}
+
+static void fc_draw(void)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width();
+	char buf[24];
+	sbuf_t b;
+	gfx_clear(ui_col.bg);
+	int y = ui_draw_top(ui_view(), &ui_st, TR(FCHECK_TITLE, "Frequency check"), NULL) + 2;
+	const font_t *big = L->large, *unit = L->medium;
+	bool roomy = L->hint_y - y >= big->h + 4 * L->medium->h + 8;
+	const font_t *f = roomy ? L->medium : L->small;
+
+	// The main figure: ppm, or why there is none
+	if (!fc_have) {
+		const char *wait = TR(FCHECK_BODY_WAITING, "Waiting for a signal");
+		gfx_text(unit, (w - gfx_text_width(unit, wait)) / 2, y + (big->h - unit->h) / 2, wait, ui_col.dim);
+	} else if (fc_r.calibrated) {
+		sb_init(&b, buf, sizeof buf);
+		sb_ppm_num(&b, fc_r.ppb, false);
+		int nw = gfx_text_width(big, buf), uw = gfx_text_width(unit, " ppm");
+		int x = (w - nw - uw) / 2;
+		gfx_text(big, x, y, buf, ui_col.fg);
+		gfx_text(unit, x + nw, y + big->h - unit->h, " ppm", ui_col.dim);
+	} else {
+		const char *nc = TR(FCHECK_BODY_NOT_CALIBRATED, "Not calibrated");
+		gfx_text(unit, (w - gfx_text_width(unit, nc)) / 2, y + (big->h - unit->h) / 2, nc, ui_col.fg);
+	}
+	y += big->h + (roomy ? 6 : 2);
+	if (!fc_have) {
+		ui_draw_bottom(&ui_st, TR(HINT_BACK, "Back"));
+		return;
+	}
+
+	// The band and this channel ("UHF 438.800"), then Hz on it, or the raw midpoint where there is no slope
+	if (y + f->h <= L->hint_y) {
+		char here[16];
+		sb_init(&b, here, sizeof here);
+		sb_str(&b, fc_band(fc_r.vhf));
+		sb_chr(&b, ' ');
+		sb_u32(&b, fc_r.hz / 1000000u, 1);
+		sb_chr(&b, '.');
+		sb_u32(&b, fc_r.hz / 1000u % 1000u, 3);
+		sb_init(&b, buf, sizeof buf);
+		if (fc_r.calibrated) {
+			if (fc_r.offset_hz > 0)
+				sb_chr(&b, '+');
+			sb_i32(&b, fc_r.offset_hz);
+			sb_str(&b, " Hz");
+			fc_line(f, y, here, buf, ui_col.fg);
+		} else {
+			fc_line(f, y, here, "", ui_col.fg);
+			y += f->h;
+			if (y + f->h <= L->hint_y) {
+				sb_init(&b, buf, sizeof buf);
+				sb_q4(&b, fc_r.mid_q4);
+				fc_line(f, y, TR(FCHECK_ROW_RAW, "Raw midpoint"), buf, ui_col.fg);
+			}
+		}
+		y += f->h;
+	}
+	if (y + f->h <= L->hint_y) {
+		bool steady = fc_r.conf == FC_CONF_STEADY;
+		const char *s = steady ? TR(FCHECK_VALUE_STEADY, "Steady") : TR(FCHECK_VALUE_UNSTEADY, "Unsteady");
+		fc_line(f, y, TR(FCHECK_ROW_READING, "Reading"), s, steady ? ui_col.fg : ui_col.warn);
+		y += f->h;
+	}
+	if (y + f->h <= L->hint_y) {
+		sb_init(&b, buf, sizeof buf);
+		sb_u32(&b, fc_r.count, 1);
+		fc_line(f, y, TR(FCHECK_ROW_SIGNALS, "Signals"), buf, ui_col.fg);
+		y += f->h;
+	}
+	ui_draw_bottom(&ui_st, fc_can_apply() ? TR(FCHECK_HINT_APPLY, "OK apply to trim  Back") : TR(HINT_BACK, "Back"));
+}
+
+static bool fc_key(const input_event_t *ev)
+{
+	if (ev->action != ACT_SELECT || ev->gesture != GESTURE_PRESS)
+		return false;
+	if (fc_can_apply()) {
+		fc_apply = fc_r;
+		ui_push(SCR_FREQ_APPLY, 0);
+	} else if (fc_have && !fc_r.calibrated) {
+		ui_toast(TR(FCHECK_TOAST_NOT_CALIBRATED, "Not calibrated: nothing to apply"));
+	} else {
+		ui_toast(TR(FCHECK_TOAST_WAIT_STEADY, "Wait for a steady reading"));
+	}
+	return true;
+}
+
+static const ui_scr_def_t fcheck_screen = {
+	.name = "freq-check", .flags = SF_FIELD, .key = fc_key, .draw = fc_draw, .enter = fc_restart,
+};
+
+// Apply to Freq trim: No first (P7). Adds the reading to the band's trim, rounded to its step (freq_check_apply_ppb)
+static uint8_t fc_apply_id(void)
+{
+	return fc_apply.vhf ? UI_SET_REF_TRIM_VHF : UI_SET_REF_TRIM;
+}
+
+static int32_t fc_apply_new(void)
+{
+	// TODO(u52 bench): the sign. Station minus radio is added, so a station read +0.50 ppm raises the trim by 0.50;
+	// the bench sweep confirms which way the board's trim moves the receiver (uiFlowTest "fcheck apply sign")
+	return freq_check_apply_ppb((int16_t)ui_svc_setting_get(fc_apply_id()), fc_apply.ppb);
+}
+
+static uint16_t fc_apply_count(void) { return 2; }
+
+static void fc_apply_item(uint16_t i, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, i == 0 ? TR(FCHECK_ROW_KEEP, "No, keep the trim") :
+		TR(FCHECK_ROW_APPLY, "Yes, apply"));
+	if (i == 1)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void fc_apply_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i == 0) {
+		ui_pop();
+		return;
+	}
+	int32_t ppb = fc_apply_new();
+	if (!ui_svc_setting_set(fc_apply_id(), ppb)) {
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		return;
+	}
+	ui_svc_apply(fc_apply_id(), ppb);
+	ui_pop();
+	fc_restart();	// the readings taken before were on the old trim
+	static char msg[40];	// the toast keeps the pointer
+	sbuf_t b;
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, TR(FCHECK_TOAST_APPLIED, "Freq trim "));
+	sb_ppm_num(&b, ppb, false);
+	sb_str(&b, " ppm");
+	ui_toast(msg);
+}
+
+// "Only if this station is accurate. UHF: +0.20 to +0.70 ppm"
+static const char *fc_apply_body(void)
+{
+	static char body[128];
+	sbuf_t b;
+	sb_init(&b, body, sizeof body);
+	sb_str(&b, TR(FCHECK_ASK_ACCURATE, "Only if this station is accurate."));
+	sb_chr(&b, ' ');
+	sb_str(&b, fc_band(fc_apply.vhf));
+	sb_str(&b, ": ");
+	sb_ppm_num(&b, ui_svc_setting_get(fc_apply_id()), false);
+	sb_str(&b, TR(FCHECK_ASK_TO, " to "));
+	sb_ppm_num(&b, fc_apply_new(), false);
+	sb_str(&b, " ppm");
+	return body;
+}
+
+static const ui_scr_def_t fcheck_apply_screen = {
+	.name = "freq-apply", .flags = SF_LIST, .prefix = TRN(FCHECK_APPLY_TITLE, "Apply to Freq Trim"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = fc_apply_count, .item = fc_apply_item, .select = fc_apply_select, .body = fc_apply_body,
+};
+#endif
 #endif
 
 // ======================= About (Settings > Advanced) =======================
@@ -7183,7 +7417,9 @@ static const ui_scr_def_t power_screen = {
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS, T_COUNT };
+// Frequency check is last and has no number (past 10): only a board with receive carrier samples lists it.
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
+	T_FREQ_CHECK, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7193,7 +7429,7 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF);
+	       (i != T_ROOMS || CONFIG_YSF) && (i != T_FREQ_CHECK || (feats() & UI_FEAT_FREQ_CHECK));
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7240,7 +7476,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms") };
+					 TRN(WX_TITLE, "Rooms"), TRN(FCHECK_TITLE, "Frequency check") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7348,6 +7584,9 @@ static void tools_select(uint16_t row, bool hold)
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
 #if CONFIG_YSF
 	case T_ROOMS: ui_rooms_open(); break;
+#endif
+#if CONFIG_FREQ_CHECK
+	case T_FREQ_CHECK: ui_push(SCR_FREQ_CHECK, 0); break;
 #endif
 	default: break;
 	}
@@ -9839,6 +10078,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_REF_TRIM
 	[SCR_REF_TRIM] = &trim_screen,
+#if CONFIG_FREQ_CHECK
+	[SCR_FREQ_CHECK] = &fcheck_screen, [SCR_FREQ_APPLY] = &fcheck_apply_screen,
+#endif
 #endif
 #if CONFIG_UI_SETTINGS && CONFIG_SIG_TONES
 	[SCR_SIG_CHAIN] = &sc_screen,

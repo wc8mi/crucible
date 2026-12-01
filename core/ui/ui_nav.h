@@ -69,6 +69,10 @@ typedef enum {
 #if CONFIG_TX_POWER_MENU
 	SCR_POWER,			// all power levels: arg 0 temporary, 1 radio default
 #endif
+#if CONFIG_FREQ_CHECK
+	SCR_FREQ_CHECK,			// Tools > Frequency check (radio/freq_check.h)
+	SCR_FREQ_APPLY,			// its Apply to Freq trim: the confirmation
+#endif
 #if CONFIG_M17 && CONFIG_UI_SETTINGS
 	SCR_M17_TARGET,			// quick tile 8 on M17: the radio default's destination (ADR 009 3.8)
 #endif
@@ -105,6 +109,9 @@ void ui_satellite_passes_tick(void);
 #endif
 #if CONFIG_CLOCK
 void ui_clock_tick(uint32_t now_ms);
+#endif
+#if CONFIG_FREQ_CHECK
+void ui_freq_check_tick(uint32_t now_ms);	// Tools > Frequency check: reads the estimate while the page is open
 #endif
 #if UI_GRID_ENTRY
 void ui_menus_grid_text(char *target, uint8_t max, void (*done)(void));	// done: kept (target holds it)

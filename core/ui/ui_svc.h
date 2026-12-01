@@ -17,6 +17,9 @@
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
 #include "codeplug/zone_edit.h"
+#if CONFIG_FREQ_CHECK
+#include "radio/freq_check.h"
+#endif
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
 #endif
@@ -68,7 +71,14 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
 #define UI_FEAT_YSF		(1u << 24)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 #define UI_FEAT_M17		(1u << 25)	// M17 on this board (CONFIG_M17, radio_m17_fits): the same
+#define UI_FEAT_FREQ_CHECK	(1u << 26)	// receive carrier samples (CONFIG_FREQ_CHECK, freq_check_available): Tools > Frequency check
 uint32_t ui_svc_features(void);
+#if CONFIG_FREQ_CHECK
+// Tools > Frequency check (radio/freq_check.h): start empties the estimator's window (the screen opens); read offers
+// the board's latest sample and gives the estimate at now_ms, false while the window is empty. The UI task's only
+void ui_svc_freq_check_start(void);
+bool ui_svc_freq_check(uint32_t now_ms, freq_check_result_t *r);
+#endif
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
 uint32_t ui_svc_feat_voice(void);
