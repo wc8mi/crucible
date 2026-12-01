@@ -27,7 +27,7 @@ typedef struct {
 
 static const pa_band_t pa_band[2] = {
 	[MD9600_UHF] = { 456, 600, 337, 440 },
-	[MD9600_VHF] = { 880, 520, 45, 870 },
+	[MD9600_VHF] = { 880, 440, 45, 870 },
 };
 
 // The levels' places in md9600_cal_apc's table

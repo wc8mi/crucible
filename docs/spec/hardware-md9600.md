@@ -353,14 +353,29 @@ carrier, procedure in [power-calibration.md](../testing/power-calibration.md)):
   about the rows' labels. With the earlier share placement (below), 2 m read 1 W 0.071, 5 W 1.75, 10 W (row 0) 5.1,
   25 W 24.1, 50 W 41.4; 70 cm read 5 W 1.23, 10 W (row 0) 3.6, 25 W 17.45, 45 W 30.0, about 1.5 dB low throughout (the
   meter or the antenna). Its UHF drives at 448.950 MHz were 456 / 527 / 749 / 912 / 1466 / 2273: row 0 912, where the
-  bench radio had 816 at 446.100.
+  bench radio had 816 at 446.100. With the levels following the labels (test build e812afa5, 1 W shares UHF 0.60,
+  VHF 0.52), the same meter read:
+
+  | Level | UHF 445.000 | VHF 145.000 |
+  |---|---|---|
+  | Lowest | unreadable | unreadable |
+  | 1 W | 1.03 | 1.6 |
+  | 5 W | 3.87 | 5.77 |
+  | 10 W | 8.44 | 11.49 |
+  | 25 W | 17.71 | 28.5 |
+  | Top | 32 (45 W) | 45.2 (50 W) |
+
+  The levels follow the labels within the meter's accuracy: UHF about 1.5 dB low throughout, as before; VHF 1 W was
+  2 dB high, so its share went down to 0.44. 145.000 is under the 146 MHz calibration point, where the VHF low levels
+  read a little higher (below).
 - **The levels follow the labels**, as OpenGD77 does: 5 W is the 5 W row (row 0), 10 W the 10 W row, 25 W the 25 W
   row. Shares and interpolations fitted to one radio's low curve put another radio's 1 W at 0.07 W; the labels hold on
   the second radio, and on a radio like the bench one the levels read high (5 W about 10 W), the safe side.
 - **1 W** lies at a share of the span from the band's zero point (UHF 440, VHF 870) up to row 0: drive = zero point +
-  share × (row 0 − zero point). The shares are interim, from the second radio's on-air readings: VHF 0.52
-  (log-interpolated between share 0.168 at 0.071 W and 0.590 at 1.75 W), UHF 0.60 (extrapolated from 0.654 at 1.23 W
-  and row 0 at 3.6 W). On the bench radio 1 W reads several watts. The zero points are the bench radio's; another
+  share × (row 0 − zero point). The shares are interim, from the second radio's on-air readings: UHF 0.60
+  (extrapolated from 0.654 at 1.23 W and row 0 at 3.6 W; it read 1.03 W). VHF 0.44: share 0.168 gave 0.071 W and 0.52
+  gave 1.6 W, and between them 1 W lies at 0.38 (linear in watts) to 0.47 (log-linear); at 0.44 both predict
+  0.79-1.25 W, inside ±1 dB. On the bench radio 1 W reads several watts. The zero points are the bench radio's; another
   radio's may differ.
 - **The top level** is the 40 W row plus a fixed step, so it moves with frequency as the rows do.
 - **Lowest level.** A fixed drive: the margin above the cliff matters more than following row 0, and nothing is
@@ -370,7 +385,7 @@ carrier, procedure in [power-calibration.md](../testing/power-calibration.md)):
 | Level | UHF drive | UHF name | VHF drive | VHF name |
 |---|---|---|---|---|
 | 0 | 456 | 100 mW | 880 | 250 mW |
-| 1 | 440 + 0.60 × (row 0 − 440) | 1 W | 870 + 0.52 × (row 0 − 870) | 1 W |
+| 1 | 440 + 0.60 × (row 0 − 440) | 1 W | 870 + 0.44 × (row 0 − 870) | 1 W |
 | 2 | row 0 (5 W row) | 5 W | row 0 | 5 W |
 | 3 | row 1 (10 W row) | 10 W | row 1 | 10 W |
 | 4 | row 2 (25 W row) | 25 W | row 2 | 25 W |

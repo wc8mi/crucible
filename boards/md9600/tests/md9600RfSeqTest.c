@@ -1082,7 +1082,7 @@ static void test_cal(void)
 	// The power levels: the lowest a fixed drive; 1 W a share of the span from the zero point to row 0; 5 W, 10 W and
 	// 25 W the rows with those labels; the top past the top (40 W) row
 	const uint16_t lv_u[6] = { 456, 440 + (376 * 600 + 500) / 1000, 816, 928, 1232, 1760 + 337 };
-	const uint16_t lv_v[6] = { 880, 870 + (122 * 520 + 500) / 1000, 992, 1072, 1136, 1760 + 45 };
+	const uint16_t lv_v[6] = { 880, 870 + (122 * 440 + 500) / 1000, 992, 1072, 1136, 1760 + 45 };
 	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
 		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == lv_u[l]);
 		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == lv_v[l]);
@@ -1245,7 +1245,7 @@ static void test_power_curves(void)
 	static const uint8_t dave_v[4] = { 57, 67, 71, 110 };
 	rows_fill(true, dave_v);
 	uint16_t d;
-	CHECK(md9600_cal_apc(146000000u, 1, &d) && d == 870 + (42 * 520 + 500) / 1000);
+	CHECK(md9600_cal_apc(146000000u, 1, &d) && d == 870 + (42 * 440 + 500) / 1000);
 	CHECK(md9600_cal_apc(146000000u, 2, &d) && d == 912);
 }
 
