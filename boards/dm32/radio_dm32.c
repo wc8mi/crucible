@@ -237,6 +237,12 @@ static bool ref_trim(int16_t ppb)
 	trim_ppb = ppb;
 	return true;
 }
+
+// The FD6818 word is in 10 Hz steps (fd6818_set_freq): the trim moves a carrier 10 Hz at a time
+static int32_t ref_trim_hz(uint32_t hz, int16_t ppb)
+{
+	return ref_trim_grid_hz(hz, ppb, 10u, 1u);
+}
 #endif
 
 // The LNA off and the FD6818 idle then TX, on the TX frequency (a split channel's one synthesizer moves for the burst
@@ -968,6 +974,7 @@ const hal_radio_t dm32_radio = {
 	.volume = NULL,
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
+	.ref_trim_hz = ref_trim_hz,
 #endif
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,

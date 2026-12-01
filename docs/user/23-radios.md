@@ -125,6 +125,19 @@ of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over
 | DM-32UV | No. The knob works on the audio amplifier directly; the radio answers "not supported" |
 | DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 8) |
 
+## Freq trim step on each radio
+
+**Settings > Advanced > Freq trim** steps 0.01 ppm (4.4 Hz at 440 MHz). Each radio moves its carrier in its own
+steps, so some trim steps show no change in Hz. The page shows where the radio puts the carrier.
+
+| Radio | Carrier step at 145 MHz | Carrier step at 445 MHz |
+|---|---|---|
+| Baofeng DM-32UV | 10 Hz | 10 Hz |
+| Radioddity DB25-D PRO | 10 Hz | 10 Hz |
+| TYT MD-9600 V1-V3, V4 | 5.3 Hz | 16 Hz |
+| TYT MD-9600 V4A, V5 | under 1 Hz | under 1 Hz |
+| Baofeng DM-1701, TYT MD-UV380 | 23 Hz (0.16 ppm) | 71 Hz (0.16 ppm) |
+
 ## Programming
 
 The [Codeplug Editor](04-programming.md#the-codeplug-editor) programs every radio below. qdmr needs a radio on the

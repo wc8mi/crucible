@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 frequency plan: band, LO and the synthesizer and IF words per board revision (rfplan_md9600.h;
 // docs/spec/hardware-md9600.md 5.2-5.4). Each revision's synthesizer code is built only with its switch.
 #include <stddef.h>
@@ -105,6 +106,34 @@ static bool plan_lmx2571(md9600_pll_plan_t *p)
 	return p->count != 0;
 }
 #endif
+
+bool md9600_pll_step(md9600_rev_t rev, uint8_t band, uint64_t *den)
+{
+	const md9600_rev_desc_t *d = md9600_rev_desc(rev);
+	if (d == NULL || !md9600_rev_built(rev)) {
+		return false;
+	}
+	uint64_t mult = (band == MD9600_VHF && d->vhf_vco_x2) ? 2u : 1u;
+	switch (d->pll) {
+#if CONFIG_MD9600_V1V3
+	case MD9600_PLL_SKY72310:
+		*den = mult * (band == MD9600_VHF ? SKY_R_VHF : SKY_R_UHF) << SKY72310_FRAC_BITS;
+		return true;
+#endif
+#if CONFIG_MD9600_V4
+	case MD9600_PLL_PLL1590:	// transmit: R 12 on VHF, 4 on UHF (plan_pll1590)
+		*den = mult * (band == MD9600_VHF ? 12u : 4u) << PLL1590_FRAC_BITS;
+		return true;
+#endif
+#if CONFIG_MD9600_V5
+	case MD9600_PLL_LMX2571:
+		*den = mult * (band == MD9600_VHF ? 8u : 4u) << LMX2571_FRAC_BITS;
+		return true;
+#endif
+	default:
+		return false;
+	}
+}
 
 bool md9600_pll_reset_word(md9600_rev_t rev, uint32_t *word)
 {

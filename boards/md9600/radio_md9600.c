@@ -16,6 +16,7 @@
 #include "md9600.h"
 #include "rfseq_md9600.h"
 #include "radio/pa_keyup.h"
+#include "radio/ref_trim.h"
 #include "config.h"
 #include "pins.h"
 #include "periph_md9600.h"
@@ -879,6 +880,17 @@ static bool ref_trim(int16_t ppb)
 	rf.trim_ppb = ppb;
 	return true;
 }
+
+// Where the revision's synthesizer puts a transmit carrier under the trim (hardware-md9600.md 5.2): its fraction's step
+static int32_t ref_trim_hz(uint32_t hz, int16_t ppb)
+{
+	uint8_t band;
+	uint64_t den;
+	if (!md9600_band_of(hz, &band) || !md9600_pll_step(rf.rev, band, &den)) {
+		return ref_trim_grid_hz(hz, ppb, 1u, 1u);
+	}
+	return ref_trim_grid_hz(hz, ppb, MD9600_F_REF_HZ, den);
+}
 #endif
 
 const hal_radio_t md9600_radio = {
@@ -906,6 +918,7 @@ const hal_radio_t md9600_radio = {
 	.rx_sleep = rx_sleep,
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
+	.ref_trim_hz = ref_trim_hz,
 	.mic_input = md9600_c6000_mic_input,
 #endif
 #if CONFIG_MD9600_TX

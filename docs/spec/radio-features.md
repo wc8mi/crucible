@@ -890,7 +890,7 @@ new default setting is omitted. The channel editor always retains its full picke
 
 ### 6.1 Reference trim
 
-Settings > Advanced > Freq trim UHF and Freq trim VHF: a fraction of the reference, -10.0 to +10.0 ppm in 0.1 ppm
+Settings > Advanced > Freq trim UHF and Freq trim VHF: a fraction of the reference, -10.00 to +10.00 ppm in 0.01 ppm
 steps, 0 by default (`core/radio/ref_trim.c`). It is for a radio whose reference oscillator is off even with its
 calibration: it moves receive and transmit together, FM and DMR. A fraction of the reference moves every carrier by
 the same fraction, but a radio whose factory calibration or synthesizers differ per band can need another value on
@@ -900,11 +900,26 @@ value over its whole range. The Hz a trim comes to grows with the frequency.
 
 | Trim | At 440 MHz | At 144 MHz |
 |---|---|---|
-| 0.1 ppm (one step) | 44 Hz | 14.4 Hz |
+| 0.01 ppm (one step) | 4.4 Hz | 1.44 Hz |
+| 0.1 ppm (a held key's step) | 44 Hz | 14.4 Hz |
 | 4.5 ppm | 1980 Hz | 648 Hz |
-| 10.0 ppm (the limit) | 4.4 kHz | 1.44 kHz |
+| 10.00 ppm (the limit) | 4.4 kHz | 1.44 kHz |
 
-Each value is held in parts per billion (ppb, 100 a step), an int16: `hal_radio_t.ref_trim`, `settings_t.ref_trim_ppb`
+A carrier can move no finer than the board's synthesizer or reference control allows, so a step of the setting can
+leave the carrier where it was. The trim page shows the Hz as the board places it (`hal_radio_t.ref_trim_hz`, optional:
+without it, the exact share); each radio's hardware page gives its step. The debug link's storage view has the same
+(`ref_trim_hz`, `ref_trim_step_hz`).
+
+| Board's control | Carrier step | Trim steps it takes at 440 MHz |
+|---|---|---|
+| A synthesizer word in 10 Hz units | 10 Hz | about 2 (0.02 ppm) |
+| A fractional-N synthesizer | the phase detector over the fraction's range, divided by the VCO's multiple of the carrier | 1 or fewer |
+| A reference control in steps of a set ppb | that fraction of the carrier | the control's ppb over 10 |
+
+The page: Up and Down (or the knob) step 0.01 ppm, a held key 0.1 ppm, # flips the sign, digits type the size in
+hundredths (# 4 5 0 OK is -4.50 ppm). Values saved with the earlier 0.1 ppm step keep their value.
+
+Each value is held in parts per billion (ppb, 10 a step), an int16: `hal_radio_t.ref_trim`, `settings_t.ref_trim_ppb`
 (UHF) and `settings_t.ref_trim_vhf_ppb` (VHF), the debug link. The UI stores them and applies them at start-up and on
 each change with `radio_set_ref_trim()` and `radio_set_ref_trim_vhf()`, which clamp and round to the step. The board
 holds one trim at a time: before each `rx()`, `rx_am()` and `tx()` the radio task hands it the value for the

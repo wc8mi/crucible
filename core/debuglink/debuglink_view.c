@@ -527,6 +527,12 @@ static void storage_section(dl_text_t *t)
 	if (ref_trim_available()) {
 		dl_text(t, "ref_trim=%d\nref_trim_vhf=%d\nref_trim_board=%d\n", (int)radio_ref_trim(),
 			(int)radio_ref_trim_vhf(), (int)radio_ref_trim_board());
+		// What each trim moves a carrier at the band's calling frequency (440, 144 MHz) by, and the least the board
+		// can move one there, in Hz (hal_radio_t.ref_trim_hz)
+		dl_text(t, "ref_trim_hz=%d\nref_trim_vhf_hz=%d\nref_trim_step_hz=%d\nref_trim_vhf_step_hz=%d\n",
+			(int)ref_trim_shift_hz(440000000u, radio_ref_trim()),
+			(int)ref_trim_shift_hz(144000000u, radio_ref_trim_vhf()), (int)ref_trim_step_hz(440000000u),
+			(int)ref_trim_step_hz(144000000u));
 	} else {
 		dl_text(t, "ref_trim=-\nref_trim_vhf=-\nref_trim_board=-\n");
 	}

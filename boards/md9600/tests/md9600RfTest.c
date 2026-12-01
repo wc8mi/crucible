@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 RF: the synthesizer and IF receiver drivers (rf/pll1590, rf/lmx2571, rf/ak2365a, the SKY72310 programming
 // sequence) and the board's revision and frequency plan (boards/md9600/rev_md9600.c, rfplan_md9600.c) against the
 // words in docs/spec/hardware-md9600.md 5.3 / 5.4 and the LMX2571 and AK2365 data sheets. Built with every revision
@@ -290,8 +291,37 @@ static void test_probe_pick(void)
 	CHECK(md9600_rev_probe_pick(2000, clear, cand, 0, 200) == MD9600_REV_UNKNOWN);
 }
 
+// The synthesizer's step at a transmit carrier (md9600_pll_step, hardware-md9600.md 16): what the trim page's Hz
+// rounds to. In mHz: 16.8 MHz over the phase detector's divider, the fraction's range and the VCO's multiple
+static uint32_t step_mhz(md9600_rev_t rev, uint8_t band)
+{
+	uint64_t den = 0;
+	if (!md9600_pll_step(rev, band, &den) || den == 0)
+		return 0;
+	return (uint32_t)((uint64_t)MD9600_F_REF_HZ * 1000u / den);
+}
+
+static void test_pll_step(void)
+{
+	uint64_t den;
+	CHECK(!md9600_pll_step(MD9600_REV_UNKNOWN, MD9600_UHF, &den));
+#if CONFIG_MD9600_V1V3
+	CHECK(step_mhz(MD9600_REV_V1V3, MD9600_VHF) == 5340);	// 2.8 MHz / 2^18, the VCO at 2x
+	CHECK(step_mhz(MD9600_REV_V1V3, MD9600_UHF) == 16021);	// 4.2 MHz / 2^18
+#endif
+#if CONFIG_MD9600_V4
+	CHECK(step_mhz(MD9600_REV_V4, MD9600_VHF) == 5340);	// 1.4 MHz / 2^18
+	CHECK(step_mhz(MD9600_REV_V4, MD9600_UHF) == 16021);	// transmit: 4.2 MHz / 2^18
+#endif
+#if CONFIG_MD9600_V5
+	CHECK(step_mhz(MD9600_REV_V5, MD9600_VHF) == 125);	// 2.1 MHz / 2^24
+	CHECK(step_mhz(MD9600_REV_V5, MD9600_UHF) == 250);	// 4.2 MHz / 2^24
+#endif
+}
+
 int main(void)
 {
+	test_pll_step();
 #if CONFIG_MD9600_V4
 	test_pll1590();
 #endif

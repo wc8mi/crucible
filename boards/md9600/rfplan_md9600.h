@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 board revisions and frequency plan (docs/spec/hardware-md9600.md 5, 16). Pure: no pins and no RTOS, so the
 // host tests (tests/host/md9600RfplanTest.c) run it unchanged.
 //
@@ -131,6 +132,9 @@ bool md9600_pll_plan(md9600_rev_t rev, uint32_t hz, bool tx, md9600_pll_plan_t *
 // The synthesizer's power-on reset, written once to each band's chip before its first words (LMX2571); the plans
 // never repeat it. False when the revision has none
 bool md9600_pll_reset_word(md9600_rev_t rev, uint32_t *word);
+// The synthesizer's step at a transmit carrier on band: MD9600_F_REF_HZ / den Hz (the phase detector over the
+// fraction's range, and the VCO's multiple of the carrier). False: the revision isn't built or has no plan
+bool md9600_pll_step(md9600_rev_t rev, uint8_t band, uint64_t *den);
 
 // The AK2365A set-up for a channel width (V1-V4), in write order; returns the count
 #define MD9600_IF_WORDS		6u

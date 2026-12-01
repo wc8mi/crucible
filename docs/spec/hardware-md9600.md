@@ -1300,7 +1300,16 @@ The board's own switches, in `boards/md9600/board.mk` and `config.mk` (the share
 | `CONFIG_MD9600_DMR_TX` | `y` (default) or `n`: DMR transmit, the per-burst RF keying of 19.8 from the HR_C6000 glue. Needs `CONFIG_MD9600_TX`, and keys only where it allows transmit |
 
 The 16.8 MHz TCXO has no control line (5.2), so the reference trim (`REF_TRIM`) programs each synthesizer for
-f x (1 + trim) at every tune and burst, the IF unchanged (`rfseq_md9600.c`; radio-features.md 6.1).
+f x (1 + trim) at every tune and burst, the IF unchanged (`rfseq_md9600.c`; radio-features.md 6.1). The carrier moves
+in the synthesizer's step (`md9600_pll_step`, the trim page's Hz through `ref_trim_hz`):
+
+| Revision | VHF transmit step | UHF transmit step |
+|---|---|---|
+| V1-V3 (SKY72310, 18-bit fraction) | 5.3 Hz (2.8 MHz, VCO at 2x) | 16.0 Hz (4.2 MHz) |
+| V4 (PLL1590, 18-bit fraction) | 5.3 Hz (1.4 MHz) | 16.0 Hz (4.2 MHz) |
+| V4A/V5 (LMX2571, 24-bit fraction) | 0.13 Hz (2.1 MHz) | 0.25 Hz (4.2 MHz) |
+
+On V1-V3 and V4 UHF, one 0.01 ppm step (4.4 Hz at 440 MHz) is under the step and can leave the carrier where it was.
 
 Feature switches that differ from the platform's defaults (`config.mk`; the two lists:
 [build-config.md](../build-config.md#unsupported-not-written-unconfirmed)):

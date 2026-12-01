@@ -5522,10 +5522,10 @@ static void test_ui_glue(void)
 	settings_t sv;
 	settings_read(&sv);
 	CHECK(sv.auto_lock_s == 60 && sv.mic_gain == 8 && sv.long_press_ms == 900 && sv.gps == 1 && sv.pos_send_s == 300);
-	// The reference trims (radio-features.md 6.1): each stored rounded to 0.1 ppm, and applying them gives the board
+	// The reference trims (radio-features.md 6.1): each stored rounded to 0.01 ppm, and applying them gives the board
 	// the one for the band it is tuned on
-	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2140) && ui_svc_setting_get(UI_SET_REF_TRIM) == -2100);
-	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3040) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -3000);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM, -2104) && ui_svc_setting_get(UI_SET_REF_TRIM) == -2100);
+	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3004) && ui_svc_setting_get(UI_SET_REF_TRIM_VHF) == -3000);
 	settings_read(&sv);
 	CHECK(sv.ref_trim_ppb == -2100 && sv.ref_trim_vhf_ppb == -3000 && (sv.trim_flags & SETTINGS_TRIM_VHF));
 	ui_svc_apply(UI_SET_REF_TRIM, ui_svc_setting_get(UI_SET_REF_TRIM));
