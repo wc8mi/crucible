@@ -184,6 +184,8 @@ is `tools/bringup.py list --radio <id>`.
 | `codec_check` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
 | `air_raw` | off | off | off | off | off | off | off | off |
 | `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
+| `rx_carrier_diag` | off | off | off | off | off | off | off | off |
+| `freq_check` | not recorded | off | not recorded | not recorded | off | off | off | not recorded |
 | `debuglink_dmrip` | off | off | off | off | off | off | off | off |
 | `audio_probe` | not written | off | not written | not written | not written | off | off | not written |
 | `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -339,6 +341,8 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `NXDN` | ● | ● | ● | ● | … | ● | ● | ● |
 | `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● |
 | `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `RX_CARRIER_DIAG` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `FREQ_CHECK` | ● | ○ | ● | ● | ○ | ○ | ○ | ● |
 | `AIR_RX_ADAPT` | ● | ● | ● | ● | ○ | ● | ● | ● |
 | `YSF` | ● | ● | ● | ● | … | ● | ● | ● |
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● |
@@ -360,6 +364,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | FM VOX | `VOX` | 352 | 356 |  |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
+| Frequency check, Tools: the received carrier's offset, applied to Freq trim | `FREQ_CHECK` | 3,676* | 3,820* | The estimator, the modems' sample hook and the page. Needs `REF_TRIM`; a board without a calibration shows the raw midpoint ([radio-features.md](spec/radio-features.md) 6.3) |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
 | Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, FM, off by default; ranges from each receiver chip's documents. MD-380: no receiver range in its chip documents |
@@ -528,6 +533,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured.
 | P25 AGC calibration | `P25_PARROT` | — | — | Opt-in temporary test: two seconds of conditioned PCM, repeated input-target sweeps and a verified recommendation for -25 dBFS decoded speech. Requires a compact memory profile; no transmission ([p25.md](spec/p25.md) 5.3) |
 | Audio path probe (debug link 0x10) | `AUDIO_PROBE` | 1,176* | — | Bench only, never in a release |
 | Air interface bench: raw symbols and tap samples (debug link 0x24) | `AIR_RAW` | 3,560* | — | Bench only, never in a release ([debuglink.md](spec/debuglink.md) 3.28) |
+| Receive carrier samples on the debug link (`rxcarrier.*` view keys) | `RX_CARRIER_DIAG` | 460* | 468* | Bench only, read-only ([debuglink.md](spec/debuglink.md) 3.7) |
 | Debug link over the air (UDP 3335 over DMR IP) and the detour (debug link 0x27, 0x28) | `DEBUGLINK_DMRIP` | 6,836* | 6,524* | Bench only, never in a release. About 0.8 KB RAM ([debuglink.md](spec/debuglink.md) 7) |
 | M17 transmit capture: 64 frames of the encoder's PCM, its frames and the frames the engine sent, read with READ_MEM | `M17_TX_CAPTURE` | — | — | Bench only, never in a release. About 21 KB RAM, so only on a chip whose READ_MEM reaches RAM and that has the room: DM-32UV +336 bytes flash ([m17.md](spec/m17.md) 7.4) |
 | Voice capture for receive tests: the next 32 voice frames received, read over the debug link | `VOICE_CAPTURE` | 264* | 284* | Bench only, never in a release ([debuglink](spec/debuglink.md)) |
