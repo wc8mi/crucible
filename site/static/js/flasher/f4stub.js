@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The STM32F4 stub over WebSerial: updating an STM32F4 radio that already runs RadioFoundry without its
 // bootloader, ported from stub/f4stub.py (its protocol, its write order, its checks; docs/spec/stub-stm32f4.md). A
 // running RadioFoundry built with CONFIG_STUB_ENTRY=y takes the stub over its debug link and jumps to it; the stub then reads
@@ -18,22 +19,81 @@
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
 import { FrameError, OK, Stub, StubError, unpack } from "./stub.js";
 import * as protect from "./protect.js";
+import { readMode, pageReadMode, PIECE_SMALL, PIECE_MAX } from "./serialread.js";
 
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
-export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15 };
+export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15, ESCAPE: 0x17 };
 export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
 export const HELLO_CONFIGURED = 0x80, HELLO_LEN = 26, REC_LEN = 24;	// HELLO v4 without the record echo; the board record
 export const CONFIG_VERSION = 4;	// the first protocol with CONFIG (3 added the image header and the watchdog feed)
 export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash's security registers 1-3 (stub-stm32f4.md 6.2)
+export const ESCAPE_VERSION = 7;	// the first protocol with ESCAPE (unescaping, readMode)
 const SUM_MAX = 800, READ_PACK = 16, ERASE_TIMEOUT = 6000;
+// Small reads (readMode): bytes per PEEK on macOS, the most one PEEK may ask for, and how long a small reply may take
+export const PEEK_SMALL = PIECE_SMALL, PEEK_MAX = PIECE_MAX, SMALL_WAIT = 2000;
+// Blocks per SUMS request there: 5 bytes each, so 64 make 320 bytes, at most 652 tty slots with the header if every
+// byte were 0xFF (the 800 of SUM_MAX make 4,000 bytes, which the tty drops)
+export const SUM_SMALL = 64;
 const be16 = (n) => new Uint8Array([(n >> 8) & 0xFF, n & 0xFF]);
 const u16be = (b, o) => (b[o] << 8) | b[o + 1];
 const u32be = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const isBlank = (b) => b.every((x) => x === 0xFF);
 const memByte = (mem) => (mem === MEM_INTERNAL ? new Uint8Array(0) : new Uint8Array([mem]));
 const hex8 = (n) => "0x" + n.toString(16).toUpperCase().padStart(8, "0");
+
+// readMode (serialread.js): how the stub's flash reads travel. escape needs protocol 7; peek and an older stub read
+// the internal flash in PEEKs of n bytes, one in flight
+export { readMode };
+
+// ESCAPE (protocol 7, f4stub_tx.h): the stub sends 0xFE and 0xFF as 0xFE 0x00 and 0xFE 0x01. escapeFF does what the
+// stub does (the simulated radio); unescaping(stream) is the stream the page reads through once the stub said yes:
+// the same buf, take and clear, decoded, with plain the stream under it. clear() also drops a half-read escape
+export function escapeFF(b) {
+	const out = [];
+	for (const x of b) {
+		if (x >= 0xFE) out.push(0xFE, x & 1);
+		else out.push(x);
+	}
+	return Uint8Array.from(out);
+}
+
+export function unescaping(inner) {
+	let out = new Uint8Array(0), esc = false;
+	const pull = () => {
+		if (!inner.buf.length) return;
+		const raw = inner.take(inner.buf.length), d = new Uint8Array(raw.length);
+		let k = 0;
+		for (const x of raw) {
+			if (esc) {
+				d[k++] = 0xFE | (x & 1);	// a damaged escape becomes a wrong byte, which the frame's sum or CRC catches
+				esc = false;
+			} else if (x === 0xFE) esc = true;
+			else d[k++] = x;
+		}
+		out = concat(out, d.subarray(0, k));
+	};
+	const own = {
+		plain: inner,
+		get buf() { pull(); return out; },
+		take(n) {
+			pull();
+			const r = out.slice(0, n);
+			out = out.slice(n);
+			return r;
+		},
+		clear() {
+			inner.clear();
+			out = new Uint8Array(0);
+			esc = false;
+		},
+	};
+	return new Proxy(inner, {
+		get: (t, k) => (k in own ? Reflect.get(own, k) : typeof t[k] === "function" ? t[k].bind(t) : t[k]),
+		set: (t, k, v) => Reflect.set(t, k, v),
+	});
+}
 
 export function f4Image(json) {
 	return Uint8Array.from(atob(json.data), (c) => c.charCodeAt(0));
@@ -87,10 +147,21 @@ export class F4Stub extends Stub {
 	// reopen: async () => a new stream, for a stub that enumerated again (the old port is gone), or null.
 	// board: the radio's entry of data/flash-boards.json f4stub.boards ({name, stub_id, record, v2_wiring, owned, codec}),
 	// what configure() sends; without one the stub stays unconfigured and only the internal flash can be read
-	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null } = {}) {
+	// read: readMode()'s answer, the page's own by default
+	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null, read = pageReadMode() } = {}) {
 		super(stream, { log, retries });
 		this.reopen = reopen;
 		this.board = board;
+		this.read = read;
+		this.spiNoted = false;	// the note that SPI flash reads still come in 4 KB records is in the log
+		this.escNoted = false;	// the note that the loader has no ESCAPE is in the log
+		if (read.bad !== null) log(`?serialread=${read.bad} is not read, escape or peek[:1-${PEEK_MAX}]: ignored`);
+		const how = {
+			read: "4 KB READ records",
+			escape: `4 KB READ records with no 0xFF on the wire (ESCAPE); ${read.n}-byte PEEKs from a loader older than v${ESCAPE_VERSION}`,
+			peek: `${read.n}-byte PEEKs, one at a time`,
+		};
+		log(`flash reads: ${how[read.how]} (${read.why})`);
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
 		this.erased = false;		// writeImage erased sector 3: a restart now starts the bootloader
 	}
@@ -115,6 +186,7 @@ export class F4Stub extends Stub {
 	}
 
 	async hello({ retries = 0 } = {}) {
+		if (this.s.plain) this.s = this.s.plain;	// HELLO turns ESCAPE off in the stub: its reply is plain
 		const r = await this.request(OP.HELLO, new Uint8Array(0), { retries, timeout: 500 });
 		if (String.fromCharCode(...r.subarray(0, 6)) !== "F4STUB" || r.length < 17) throw new StubError("unexpected hello: not the STM32F4 stub");
 		const i = {
@@ -133,7 +205,26 @@ export class F4Stub extends Stub {
 		this.info = i;
 		// a stub left configured by an earlier run keeps its record: the echo alone tells whether it is this radio's
 		this.configured = i.version >= CONFIG_VERSION ? this.echoes() : this.configured;
+		await this.escapeOn(i);
 		return i;
+	}
+
+	// After every HELLO in escape mode (readMode): ESCAPE 1, then the page reads through unescaping. Its OK is plain
+	// (and holds no 0xFE or 0xFF, so a retry the stub answers escaped reads the same)
+	async escapeOn(i) {
+		if (this.read.how !== "escape") return;
+		if (i.version < ESCAPE_VERSION) {
+			if (!this.escNoted) this.log(`loader v${i.version} has no ESCAPE: internal flash reads are ${this.read.n}-byte PEEKs, one at a time`);
+			this.escNoted = true;
+			return;
+		}
+		await this.request(OP.ESCAPE, new Uint8Array([1]), { retries: this.retries, timeout: 500 });
+		this.s = unescaping(this.s);
+	}
+
+	// Small replies only (readMode peek, or escape with a loader older than protocol 7)
+	get small() {
+		return this.read.how === "peek" || (this.read.how === "escape" && !(this.info?.version >= ESCAPE_VERSION));
 	}
 
 	// The last HELLO echoes exactly this radio's record, with the application base the page writes from
@@ -218,8 +309,9 @@ export class F4Stub extends Stub {
 	// [{crc, blank}] per 4 KB block from addr (internal flash, or the SPI flash from 0), computed by the radio
 	async blockSums(addr, count, mem = MEM_INTERNAL) {
 		const out = [];
+		const max = this.small ? SUM_SMALL : SUM_MAX;	// small replies on a Mac (readMode)
 		while (count > 0) {
-			const k = Math.min(count, SUM_MAX);
+			const k = Math.min(count, max);
 			// internal flash reads at memory speed; the SPI flash at about 0.5 MB/s
 			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * (mem === MEM_INTERNAL ? 10 : 20) });
 			if (r.length !== 5 * k) throw new StubError(`SUMS reply is ${r.length} bytes, wanted ${5 * k}`);
@@ -246,6 +338,13 @@ export class F4Stub extends Stub {
 	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
 		if (addr % BLOCK || n % BLOCK) throw new StubError("reads are whole 4 KB blocks");
+		if (this.small) {
+			if (mem === MEM_INTERNAL) return this.readSmall(addr, n, { progress, signal });
+			if (!this.spiNoted) {
+				this.spiNoted = true;
+				this.log("SPI flash reads still come in 4 KB READ records: the loader has no small read for the SPI flash");
+			}
+		}
 		const out = new Uint8Array(n);
 		let a = addr, fails = 0;
 		while (a < addr + n) {
@@ -272,6 +371,35 @@ export class F4Stub extends Stub {
 				this.log(`${hex8(a)}: ${e.message}, reading again`);
 				await this.drain(200);
 			}
+		}
+		return out;
+	}
+
+	// readFlash in PEEKs of this.read.n bytes, one in flight (readMode). The radio's CRC-32 of each 4 KB block (SUMS) comes
+	// first: a blank block is not read at all, and every other one must match it, or it is read again
+	async readSmall(addr, n, { progress = () => {}, signal } = {}) {
+		const out = new Uint8Array(n).fill(0xFF);
+		const sums = await this.blockSums(addr, n / BLOCK);
+		for (let b = 0; b < sums.length; b++) {
+			const a = addr + b * BLOCK;
+			for (let fails = 0; !sums[b].blank; ) {
+				const blk = new Uint8Array(BLOCK);
+				for (let o = 0; o < BLOCK; ) {
+					if (signal?.aborted) throw new StubError("stopped");
+					const k = Math.min(this.read.n, BLOCK - o);
+					const r = await this.request(OP.PEEK, concat(be32(a + o), be16(k)), { timeout: SMALL_WAIT, idle: SMALL_WAIT });
+					if (r.length !== k) throw new StubError(`PEEK at ${hex8(a + o)} is ${r.length} bytes, wanted ${k}`);
+					blk.set(r, o);
+					o += k;
+				}
+				if (crc32(blk) === sums[b].crc) {
+					out.set(blk, b * BLOCK);
+					break;
+				}
+				if (++fails > this.retries) throw new StubError(`${hex8(a)}: no clean read after ${fails} tries (the block does not match the radio's CRC)`);
+				this.log(`${hex8(a)}: block does not match the radio's CRC, reading again`);
+			}
+			progress((b + 1) * BLOCK, n);
 		}
 		return out;
 	}

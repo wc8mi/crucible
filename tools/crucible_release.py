@@ -86,7 +86,14 @@ def changes(since, commit):
 def notes(pkg, project, since, subjects):
     lines = [f'{project["name"]} {pkg.tag}' + (': a test release.' if pkg.prerelease else '.'), '',
              'Radios: ' + ', '.join(pkg.radios()) + '.',
-             f'Based on RadioFoundry {pkg.build.get("upstream", "")[:8]}; Crucible commit {pkg.commit[:8]}.', '']
+             f'Based on RadioFoundry {(pkg.build.get("upstream") or "unknown")[:8]}; Crucible commit {pkg.commit[:8]}.']
+    behind = pkg.build.get('upstream_behind') or 0
+    if behind:	# a release never waits on upstream; the notes say what it left out (CRUCIBLE.md "Build and package")
+        lines.append(f'RadioFoundry main had {behind} newer commit{"s" if behind != 1 else ""} not included '
+                     f'(main {pkg.build.get("upstream_main", "")[:8]} at build time).')
+    elif 'upstream_behind' in pkg.build and pkg.build.get('upstream') is None:
+        lines.append('RadioFoundry drift unknown at build time (no upstream main ref).')
+    lines.append('')
     if subjects:
         lines += [f'Changes since {since}:'] + [f'- {s}' for s in subjects] + ['']
     lines += ['Validation: the builds and host tests passed. Listening tests on each radio are in the bring-up records;',
@@ -161,9 +168,15 @@ def self_test():
     assert '- Merge pull request #1 from o/x' in text and 'Changes since v0.1.0:' in text
     assert 'RadioFoundry fedcba98' in text and 'test release:' in text and 'not affiliated' in text
     assert 'GPL-3.0-or-later' in text and 'LICENSE-MIT' in text
+    assert 'newer commit' not in text
     Fake.tag, Fake.prerelease = 'v0.1.0', False
     text = notes(Fake(), project, None, [])
     assert text.startswith('Crucible v0.1.0.\n') and 'Changes since' not in text and 'test release' not in text
+    Fake.build = {'upstream': 'fedcba9876543210', 'upstream_main': 'aaaabbbbcccc', 'upstream_behind': 3}
+    text = notes(Fake(), project, None, [])
+    assert 'RadioFoundry main had 3 newer commits not included (main aaaabbbb at build time).' in text
+    Fake.build = {'upstream': 'fedcba9876543210', 'upstream_main': 'fedcba9876543210', 'upstream_behind': 0}
+    assert 'newer commit' not in notes(Fake(), project, None, [])
     print('crucible release: package, tag and notes checks passed')
 
 

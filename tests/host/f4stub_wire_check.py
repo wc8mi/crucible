@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The host tool (stub/f4stub.py) against the stub's real protocol engine (f4stubSim, built from stub/common/stubeng.c
 and stub/stm32f4/f4stub_board.c): the board records, installs on a simulated DM-1701 and MD-380 flash and on f4stub's test
 profile (other SPI wiring), a read-back and the refusals, the SPI flash's security registers (one locked), all over the
-stub's wire protocol. The profiles come from the
+stub's wire protocol, and a host that pauses or goes away in the middle of a reply (the USB driver's rule, f4stub_tx.h).
+The profiles come from the
 board registry, whose check holds them to the boards' sources (tools/boards.py). Run by `make -C tests/host`."""
 import os
 import select
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "stub"))
@@ -46,13 +49,13 @@ class PipePort:
         pass
 
 
-def run(sim, flash, job, want_spi=False, board="dm1701"):
+def run(sim, flash, job, want_spi=False, board="dm1701", sim_args=(), log=None):
     with tempfile.TemporaryDirectory(prefix="rfoundry-f4wire-") as d:
         fin, fout = os.path.join(d, "in.bin"), os.path.join(d, "out.bin")
         open(fin, "wb").write(flash)
-        proc = subprocess.Popen([sim, fin, fout], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = subprocess.Popen([sim, fin, fout, *sim_args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
-        radio = f4stub.F4Radio(PipePort(proc), log=lambda *a: None)
+        radio = f4stub.F4Radio(PipePort(proc), log=log or (lambda *a: None))
         # The simulator may still be starting on a loaded machine, and hello() allows 0.5 s once
         for attempt in range(20):
             try:
@@ -217,6 +220,34 @@ def main():
     out, (got, bd, base), log = run(sim, bytes(flash), raw_writes, board=None)
     check(len(got) == 3 and all("status 0x11" in g for g in got), "unconfigured: every write refused %s" % got)
     check(bd is None and base == 0 and out == bytes(flash), "unconfigured: no board, no app base, nothing changed")
+
+    # A host that takes no packet for 3 s in the middle of a 4 KB record (Chrome on macOS, 2026-11-30): the stub waits
+    # (10 s from version 6) and the host too, and the record arrives whole
+    host = []
+    t0 = time.monotonic()
+    out, got, log = run(sim, bytes(flash), lambda r, d: r.read_flash(0x08000000, 0x4000), sim_args=("--host-pause", "2048", "3000"),
+                        log=host.append)
+    took = time.monotonic() - t0
+    check(got == bytes(flash[:0x4000]) and "host paused 3000 ms after 2048 bytes" in log, "a 3 s pause mid-record: read whole")
+    check(took >= 3.0 and not any("reading again" in m or "stalled" in m for m in host), "no retry for a pause: %r" % host)
+    check(sum(m.startswith("the link paused ") for m in host) == 1, "the host notes the pause once: %r" % host)
+
+    # A host gone longer than the stub waits: that record is cut, the rest of the READ is dropped at once (not one wait
+    # per packet of every record), and the host's next request is answered again, so its retry reads everything
+    host = []
+    idle, stubtool.FRAME_IDLE = stubtool.FRAME_IDLE, 1.0    # a short host limit here, so the check stays quick
+    try:
+        t0 = time.monotonic()
+        out, got, log = run(sim, bytes(flash), lambda r, d: r.read_flash(0x08000000, 0x4000),
+                            sim_args=("--host-pause", "2048", "60000"), log=host.append)
+        took = time.monotonic() - t0
+    finally:
+        stubtool.FRAME_IDLE = idle
+    check(log.count("host gone after 2048 bytes") == 1 and log.count("reply dropped") == 4,
+          "gone: that record and the 3 after it dropped: %r" % log.splitlines())
+    check(got == bytes(flash[:0x4000]) and took < 5.0, "gone: the retry reads everything (%.1f s)" % took)
+    check(any(m.startswith("stalled after ") for m in host) and any("reading again" in m for m in host),
+          "gone: the host says it stalled and asks again: %r" % host)
 
     # The registry holds the profiles to the boards' sources (tools/boards.py check); here only the record's id
     for bid, prof in f4stub.BOARDS.items():

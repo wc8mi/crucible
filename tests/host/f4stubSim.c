@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The STM32F4 flash stub's real protocol engine (stub/common/stubeng.c) and board record check
 // (stub/stm32f4/f4stub_board.c) on a simulated 1 MB flash, speaking its wire protocol on stdin / stdout, so the host
 // tool (stub/f4stub.py) can be checked against it end to end (f4stub_wire_check.py). Usage: f4stubSim FLASH_IN
@@ -7,12 +8,18 @@
 // FLASH_OUT.spi. Every accepted board record is logged on stderr ("config BOARD BUS MODE CS"), so the check sees which
 // wiring the stub would have used. The SPI flash's security registers start with a pattern and register 3 locked
 // (status register 2 = 0x22: LB3 and QE); each erase of one is logged ("sreg N"), and they go to FLASH_OUT.sreg.
+// Replies leave as the stub's USB driver sends them (f4stub_tx.h: 64-byte packets, a reply the host stopped taking drops
+// the ones after it until the host sends again). --host-pause OFFSET MS: the host takes no packet for MS ms after OFFSET
+// bytes of the first reply of at least 4 KB (Chrome on macOS); longer than F4STUB_IN_WAIT_MS, it is gone and the packet
+// fails at once (the radio would have waited). Logged: "host paused MS ms after OFFSET bytes", "host gone after OFFSET
+// bytes", and "reply dropped N bytes" for each reply the stub then didn't send.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include "f4stub.h"
 #include "stubeng.h"
+#include "f4stub_tx.h"
 
 #define FLASH_SIZE	0x100000u
 
@@ -23,11 +30,38 @@ static uint8_t spi[SPI_SIZE];
 static uint8_t sreg[STUBENG_SREG_COUNT][STUBENG_SREG_LEN];
 static uint8_t sr2 = 0x22;
 
+static long pause_offset = -1;	// --host-pause: where in the first big reply, and for how long
+static uint32_t pause_ms;
+static long reply_pos = -1;	// bytes of the current reply sent, while it is the one to pause in
+static bool tx_dead;
+static stubeng_t eng;
+
+static bool sim_packet(const uint8_t *data, uint32_t n)
+{
+	if (reply_pos >= pause_offset && pause_offset >= 0) {
+		pause_offset = -1;
+		if (pause_ms > F4STUB_IN_WAIT_MS) {
+			fprintf(stderr, "host gone after %ld bytes\n", reply_pos);
+			return false;
+		}
+		fprintf(stderr, "host paused %u ms after %ld bytes\n", pause_ms, reply_pos);
+		usleep(pause_ms * 1000u);
+	}
+	fwrite(data, 1, n, stdout);
+	fflush(stdout);
+	if (reply_pos >= 0) {
+		reply_pos += (long)n;
+	}
+	return true;
+}
+
 static void sim_write(void *ctx, const uint8_t *buf, uint32_t n)
 {
 	(void)ctx;
-	fwrite(buf, 1, n, stdout);
-	fflush(stdout);
+	reply_pos = pause_offset >= 0 && n >= 4096u ? 0 : -1;
+	if (!f4stub_tx(&tx_dead, sim_packet, buf, n, eng.escape)) {
+		fprintf(stderr, "reply dropped %u bytes\n", n);
+	}
 }
 
 static void sim_read(void *ctx, uint32_t addr, void *dst, uint32_t n)
@@ -125,8 +159,11 @@ static void sim_reset(void *ctx)
 
 int main(int argc, char **argv)
 {
-	if (argc != 3) {
-		fprintf(stderr, "usage: f4stubSim FLASH_IN FLASH_OUT\n");
+	if (argc == 6 && strcmp(argv[3], "--host-pause") == 0) {
+		pause_offset = atol(argv[4]);
+		pause_ms = (uint32_t)atol(argv[5]);
+	} else if (argc != 3) {
+		fprintf(stderr, "usage: f4stubSim FLASH_IN FLASH_OUT [--host-pause OFFSET MS]\n");
 		return 2;
 	}
 	FILE *f = fopen(argv[1], "rb");
@@ -161,11 +198,11 @@ int main(int argc, char **argv)
 	for (uint32_t i = 0; i < sizeof(sreg); i++) {
 		(&sreg[0][0])[i] = (uint8_t)(i * 29u + 7u);
 	}
-	static stubeng_t eng;
 	stubeng_init(&eng, &port);
 	uint8_t buf[4096];
 	ssize_t n;
 	while ((n = read(0, buf, sizeof(buf))) > 0) {
+		tx_dead = false;	// the host sent again: replies go out again (f4stub_usb.c)
 		stubeng_feed(&eng, buf, (uint32_t)n);
 	}
 	f = fopen(argv[2], "wb");
