@@ -2656,6 +2656,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 // by callsign (call, "" until heard) and its target by DG-ID: dgid >= 0. M17 names both by callsign (m17_src)
 typedef struct {
 	bool played, enc, unit;
+	bool ran_only;		// NXDN: a group call to the Null Group ID 0, the RAN alone choosing who hears it
 	uint32_t src, dst;
 	const char *name;
 	const char *dst_name;	// P25 and NXDN: the target's contact name (radio_view_t air_dst_name); "" for none
@@ -2723,6 +2724,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->dst_name = v->air_dst_name;
 		c->src = n->src;
 		c->dst = n->dst;
+		c->ran_only = !c->unit && n->dst == 0u;	// the Null Group ID (TS 1-B 8.1.1.1)
 		return true;
 	}
 #endif
@@ -2781,6 +2783,10 @@ static void sb_air_dst(sbuf_t *b, const air_call_t *c, bool name_first, bool bri
 			sb_str(b, c->dst_name);
 		else
 			sb_u32(b, c->dst, 1);
+		return;
+	}
+	if (c->ran_only) {
+		sb_str(b, TR(VALUE_RAN_ONLY, "RAN only"));
 		return;
 	}
 	if (named && name_first) {
@@ -3179,7 +3185,7 @@ static const font_t *large_font(const char *text, int room, char *out, size_t ca
 static bool large_air_dst(sbuf_t *b, const radio_view_t *v, bool name_first)
 {
 	air_call_t c;
-	if ((v->ch.mode != RADIO_MODE_P25 && v->ch.mode != RADIO_MODE_NXDN) || !air_call(v, &c) || c.dst == 0)
+	if ((v->ch.mode != RADIO_MODE_P25 && v->ch.mode != RADIO_MODE_NXDN) || !air_call(v, &c) || (c.dst == 0 && !c.ran_only))
 		return false;
 	bool named = c.dst_name[0] != '\0' && !ui_name_is_id(c.dst_name, c.dst, c.unit);
 	if (named && !c.unit && !name_first) {
@@ -4116,8 +4122,12 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 		} else if ((p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_DMR) && p->src) {
 			sb_str(&bb, "ID ");	// the unit or radio ID: no name lookup here
 			sb_u32(&bb, p->src, 1);
-			sb_str(&mb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
-			sb_dual_dst(&mb, v, p);
+			if (p->mode == RADIO_MODE_NXDN && p->group && p->dst == 0u) {
+				sb_str(&mb, TR(VALUE_RAN_ONLY, "RAN only"));	// the Null Group ID (TS 1-B 8.1.1.1)
+			} else {
+				sb_str(&mb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
+				sb_dual_dst(&mb, v, p);
+			}
 		} else {
 			sb_str(&bb, p->caller);	// "DMR call", "NXDN call": no caller known yet
 		}

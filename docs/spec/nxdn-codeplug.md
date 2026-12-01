@@ -67,7 +67,7 @@ Of the calls on the RX RAN, selective plays:
 | Anything else | no: shown as another group, not played |
 
 On a channel whose contact is a private one or the all-call contact, selective plays calls to all and unit calls to
-this radio. On one with neither a contact nor an RX group list, it plays those and RAN-only calls. RAN squelch plays every call of the RAN.
+this radio. On one with neither a contact nor an RX group list, it plays those and RAN-only calls. A RAN-only call heard shows "RAN only" where a call shows its group (Home's call line, Large text, dual watch). RAN squelch plays every call of the RAN.
 
 ### 2.2 Writing from the radio
 
