@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The STM32F4 stub's reads on a Mac (f4stub.js readMode): the read mode's query and platform rules, and a model of the
-// macOS serial path Chrome reads through, where a READ record loses bytes and small PEEKs read everything. Run with
+// Reads on a Mac (serialread.js readMode): the read mode's query and platform rules, and a model of the macOS serial
+// path Chrome reads through, where a big reply of raw flash loses bytes and small ones read everything: the STM32F4
+// stub's READ records, and the running firmware's codeplug (CPS R) and memory (READ_MEM) reads (link.js). Run with
 // site/tests/run.sh, or: node --test site/tests/
 //
 // The model follows the mechanism lightplayer's defect write-ups describe (CREDITS.md): Chrome opens the port with
@@ -19,6 +20,8 @@ import { crc32, equal } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
 import { F4Stub, f4Image, readMode, unescaping, escapeFF, APP_BASE, BLOCK, MEM_SPI, PEEK_SMALL, SUM_SMALL, OP } from "../static/js/flasher/f4stub.js";
 import { FRAME, StubError } from "../static/js/flasher/stub.js";
+import { Link, LinkError } from "../static/js/flasher/link.js";
+import { readMode as pageMode, PIECE_SMALL } from "../static/js/flasher/serialread.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -341,4 +344,74 @@ test("Linux and Windows keep the 4 KB READ records", async () => {
 	ops.length = 0;
 	assert.ok(equal(await s.readFlash(APP_BASE, 2 * BLOCK), at(radio, APP_BASE, 2 * BLOCK)));
 	assert.ok(ops.includes(OP.READ) && !ops.includes(OP.PEEK) && !ops.includes(OP.ESCAPE), "plain: no ESCAPE either");
+});
+
+// ---- the running firmware's reads (link.js): codeplug R and debug link READ_MEM
+
+const MAC = pageMode("", "MacIntel"), PLAIN = pageMode("?serialread=read", "MacIntel");
+
+// A RadioFoundry radio behind the Mac's tty, with 32 KB of mostly erased SPI flash and padded code in the MCU flash
+async function firmwareRadio() {
+	const { radio } = await radioWith();
+	const spi = firmware(2, 0x8000);
+	spi.fill(0xFF, 0x2000, 0x6000);
+	radio.spi.set(spi, 0x10000);
+	const sizes = [];
+	const answer = radio.serialAnswer.bind(radio);
+	radio.serialAnswer = (req) => {
+		if (req[0] === 0x52) sizes.push((req[6] << 8) | req[7]);
+		else if (req[0] === 0xA5 && req[2] === 0x0C) sizes.push(req[10] | (req[11] << 8));	// payload from byte 6: addr, then n
+		return answer(req);
+	};
+	const tty = macTty(radio.serialStream());
+	return { radio, spi, sizes, tty };
+}
+
+test("Mac: a 32 KB codeplug read at full size loses bytes in the tty and never completes", async () => {
+	const { tty } = await firmwareRadio();
+	const link = new Link(tty, { timeout: 100, read: PLAIN });
+	assert.equal(link.piece, null);
+	await assert.rejects(link.cpsRead(1, 0x10000, 0x8000, 1), LinkError);
+	assert.ok(tty.lost > 0);
+});
+
+test("Mac: the same 32 KB in 384-byte codeplug reads arrives whole", async () => {
+	const { spi, sizes, tty } = await firmwareRadio();
+	const link = new Link(tty, { read: MAC });
+	assert.equal(link.piece, PIECE_SMALL);
+	const r = await link.cpsDump(1, 0x10000, 0x8000);
+	assert.ok(r.complete);
+	assert.ok(equal(r.data, spi));
+	assert.equal(tty.lost, 0);
+	assert.equal(tty.wraps, 0);
+	assert.equal(sizes.length, Math.ceil(0x8000 / PIECE_SMALL));
+	assert.ok(sizes.every((n) => n <= PIECE_SMALL));
+});
+
+test("Mac: READ_MEM of erased flash at 1,000 bytes loses bytes; in 384-byte pieces 32 KB arrives whole", async () => {
+	const { radio, tty } = await firmwareRadio();
+	const blank = FLASH_BASE + 0xF8000;	// erased internal flash: every byte 0xFF
+	radio.flash.fill(0xFF, blank - FLASH_BASE, blank - FLASH_BASE + 0x8000);
+	await assert.rejects(new Link(tty, { timeout: 100, read: PLAIN }).readMem(blank, 1000), LinkError);
+	assert.ok(tty.lost > 0);
+
+	const next = await firmwareRadio();
+	next.radio.flash.fill(0xFF, blank - FLASH_BASE, blank - FLASH_BASE + 0x4000);
+	const link = new Link(next.tty, { read: MAC });
+	const want = at(next.radio, APP_BASE, 0x4000);
+	assert.ok(equal(await link.readMem(APP_BASE, 0x4000), want));
+	assert.ok(equal(await link.readMem(blank, 0x4000), at(next.radio, blank, 0x4000)));
+	assert.equal(next.tty.lost, 0);
+	assert.equal(next.sizes.length, 2 * Math.ceil(0x4000 / PIECE_SMALL));
+	assert.ok(next.sizes.every((n) => n <= PIECE_SMALL));
+});
+
+test("Linux and Windows read at full size: no cap on the codeplug or memory reads", async () => {
+	for (const p of ["Linux x86_64", "Win32"]) assert.equal(new Link(null, { read: pageMode("", p) }).piece, null, p);
+	assert.equal(new Link(null).piece, null);	// no page: the default
+	assert.equal(new Link(null, { read: pageMode("?serialread=peek:256", "Win32") }).piece, 256);
+	const { radio, sizes } = await firmwareRadio();
+	const r = await new Link(radio.serialStream()).cpsDump(1, 0x10000, 0x8000);
+	assert.ok(r.complete);
+	assert.deepEqual(sizes, [0x8000]);
 });

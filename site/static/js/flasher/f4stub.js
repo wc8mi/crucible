@@ -19,6 +19,7 @@
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
 import { FrameError, OK, Stub, StubError, unpack } from "./stub.js";
 import * as protect from "./protect.js";
+import { readMode, pageReadMode, PIECE_SMALL, PIECE_MAX } from "./serialread.js";
 
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it
@@ -31,7 +32,7 @@ export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash'
 export const ESCAPE_VERSION = 7;	// the first protocol with ESCAPE (unescaping, readMode)
 const SUM_MAX = 800, READ_PACK = 16, ERASE_TIMEOUT = 6000;
 // Small reads (readMode): bytes per PEEK on macOS, the most one PEEK may ask for, and how long a small reply may take
-export const PEEK_SMALL = 384, PEEK_MAX = BLOCK, SMALL_WAIT = 2000;
+export const PEEK_SMALL = PIECE_SMALL, PEEK_MAX = PIECE_MAX, SMALL_WAIT = 2000;
 // Blocks per SUMS request there: 5 bytes each, so 64 make 320 bytes, at most 652 tty slots with the header if every
 // byte were 0xFF (the 800 of SUM_MAX make 4,000 bytes, which the tty drops)
 export const SUM_SMALL = 64;
@@ -42,32 +43,9 @@ const isBlank = (b) => b.every((x) => x === 0xFF);
 const memByte = (mem) => (mem === MEM_INTERNAL ? new Uint8Array(0) : new Uint8Array([mem]));
 const hex8 = (n) => "0x" + n.toString(16).toUpperCase().padStart(8, "0");
 
-// How the stub's flash reads travel: {how: "read" | "escape" | "peek", n, why, bad}.
-//
-// Chrome on macOS opens the port with PARMRK set and IGNBRK clear, so the Mac's tty keeps every data 0xFF twice in its
-// 1,024 slots, and IOSerialBSDClient's unsigned count of the free slots then wraps: from there the tty drops whatever
-// the page has not read yet (described in lightplayer's defect write-ups, CREDITS.md). A READ record is up to 4 KB of raw
-// flash, padding 0xFF and all, arriving in about 4 ms: the page always reads it late, and loses a run of bytes from
-// it. Without a 0xFF on the wire the driver's count stays exact and it holds the stub back instead.
-//
-// escape (macOS): a stub from protocol 7 sends every reply with 0xFE and 0xFF escaped (ESCAPE, unescaping), so the
-// 4 KB records and every other reply come at full speed. An older stub falls back to peek for the internal flash.
-// peek: PEEKs of n bytes, one at a time. 384 bytes are at most 780 slots with the header, under what the tty holds with
-// no reader at all, and the page asks for the next one only once it has this one. Linux and Windows keep plain READ.
-//
-// search: the page's query; ?serialread=read, escape or peek[:<bytes>] overrides the platform's choice for a test.
-// platform: navigator's platform name. bad: an override the page did not understand (the default is used)
-export function readMode(search = "", platform = "") {
-	const q = new URLSearchParams(search).get("serialread");
-	const v = q?.trim().toLowerCase() ?? null;
-	if (v === "read") return { how: "read", n: BLOCK, why: `?serialread=${q}`, bad: null };
-	if (v === "escape") return { how: "escape", n: PEEK_SMALL, why: `?serialread=${q}`, bad: null };
-	const m = v && /^peek(?::(\d{1,5}))?$/.exec(v);
-	const n = m ? (m[1] ? Number(m[1]) : PEEK_SMALL) : 0;
-	if (n >= 1 && n <= PEEK_MAX) return { how: "peek", n, why: `?serialread=${q}`, bad: null };
-	const bad = q === null ? null : q;
-	return /mac/i.test(platform) ? { how: "escape", n: PEEK_SMALL, why: "macOS", bad } : { how: "read", n: BLOCK, why: "default", bad };
-}
+// readMode (serialread.js): how the stub's flash reads travel. escape needs protocol 7; peek and an older stub read
+// the internal flash in PEEKs of n bytes, one in flight
+export { readMode };
 
 // ESCAPE (protocol 7, f4stub_tx.h): the stub sends 0xFE and 0xFF as 0xFE 0x00 and 0xFE 0x01. escapeFF does what the
 // stub does (the simulated radio); unescaping(stream) is the stream the page reads through once the stub said yes:
@@ -115,12 +93,6 @@ export function unescaping(inner) {
 		get: (t, k) => (k in own ? Reflect.get(own, k) : typeof t[k] === "function" ? t[k].bind(t) : t[k]),
 		set: (t, k, v) => Reflect.set(t, k, v),
 	});
-}
-
-// The browser's read mode: its query and platform. Outside a page (the host tests) the default
-function pageReadMode() {
-	if (!globalThis.location) return readMode();
-	return readMode(location.search, globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || "");
 }
 
 export function f4Image(json) {

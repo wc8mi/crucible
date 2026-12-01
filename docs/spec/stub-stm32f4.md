@@ -324,6 +324,10 @@ than v7 (macOS)`, and once `loader v6 has no ESCAPE: …` when the stub is older
 
 `stubtool.py` never sends ESCAPE: pyserial sets no `PARMRK`.
 
+The read mode lives in `serialread.js` and also caps the running firmware's reads on macOS: the codeplug `R` and debug
+link `READ_MEM` (`link.js`) come in 384-byte pieces, one request at a time, since the firmware does not escape. The query
+applies to them too (`escape` caps them like the default; `read` lifts the cap). The report notes the cap once.
+
 The site test `mactty.test.mjs` models the Mac's tty: plain READ records of firmware lose bytes through it. Escaped
 records from a version 7 stub, and small reads from a version 6 one, read every byte, including 1 MB of internal flash
 and a whole update. `f4stubTest` checks the stub's escaping (`f4stub_tx`) and ESCAPE.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Talking to a radio that runs RadioFoundry, over its USB serial port (WebSerial): the debug link (docs/spec/debuglink.md:
 // VERSION, INFO_CHIP, READ_MEM) and the open-firmware CPS reads (docs/spec/open-firmware-cps.md 2.1 and 3: area 1 the
 // SPI flash, 5 the MCU flash, 9 the radio info, 10 the flash security registers). Read only, apart from the CPS
@@ -10,6 +11,7 @@ import { be32, concat, le32, sleep, u16be, u16le, u32le, toHex } from "./bytes.j
 import { wire, note } from "../diag.js";
 import { serialApi, usbSerialNeeded, UsbSerialPort } from "./usbserial.js";
 import { usbSerialChip, CABLE_FILTERS } from "./adapter.js";
+import { pageReadMode, pieceLimit } from "./serialread.js";
 
 export { serialApi };
 
@@ -323,11 +325,26 @@ export async function sendsData(port, baudRate = 115200) {
 // Between the tries of a codeplug read, in ms: about 13 s of silence in all before it gives up
 const CPS_RETRY_WAIT = [300, 1000, 2000, 3000];
 
+// The page notes a capped read mode once (serialread.js), not once per Link
+let pieceNoted = false;
+
 export class Link {
-	constructor(stream, { timeout = 1500 } = {}) {
+	// read: serialread.js readMode()'s answer, the page's own by default. Its pieces cap the codeplug and memory reads
+	// (cpsRead, readMem): on a Mac a reply of raw flash larger than that loses bytes in the tty
+	constructor(stream, { timeout = 1500, read = pageReadMode() } = {}) {
 		this.s = stream;
 		this.timeout = timeout;
 		this.seq = 0x40;
+		this.piece = pieceLimit(read);
+		if (this.piece !== null && !pieceNoted) {
+			pieceNoted = true;
+			note(`serial reads in ${this.piece}-byte pieces (${read.why}); ?serialread=read for full size`);
+		}
+	}
+
+	// At most n bytes, or fewer where the read mode caps a reply
+	capped(n) {
+		return this.piece === null ? n : Math.min(n, this.piece);
 	}
 
 	async waitFor(test, timeout = this.timeout) {
@@ -463,7 +480,7 @@ export class Link {
 	async readMem(addr, size) {
 		const out = new Uint8Array(size);
 		for (let done = 0; done < size;) {
-			const n = Math.min(1000, size - done);
+			const n = this.capped(Math.min(1000, size - done));
 			const r = await this.request(CMD.READ_MEM, concat(le32(addr + done), new Uint8Array([n & 0xFF, n >> 8])));
 			if (r.length !== 4 + n || u32le(r, 0) !== addr + done) throw new LinkError(`READ_MEM answer does not match 0x${(addr + done).toString(16)}`);
 			out.set(r.subarray(4), done);
@@ -477,7 +494,10 @@ export class Link {
 	// R area addr len: the reply is "R" + length (BE) + data, or "-" when refused. A read changes nothing, so one
 	// that went unanswered or came back short is asked again, after the rest of a broken reply has drained. The waits
 	// grow: a radio busy for a few seconds (a memory chip erase) must not end a minute-long backup halfway
+	// The read mode may cap len (Link's read): the reply is then shorter, as from a build with a smaller limit, and the
+	// callers take what comes back.
 	async cpsRead(area, addr, len, tries = 5) {
+		len = this.capped(len);
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();

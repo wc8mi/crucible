@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Open-firmware CPS interoperability
 
@@ -113,6 +114,10 @@ RadioFoundry streams the reply in small pieces instead of building it in a buffe
 large areas (the web flasher's backup) asks for 32 KB at a time and takes what comes back, which is 2045 bytes from
 the original firmware and older RadioFoundry builds. qdmr checks that the returned length equals the requested one, and asks
 for 2045 or less. The radio info area always returns its own structure length, whatever length was asked for.
+
+In Chrome on macOS the web tools ask for 384 bytes per `R` instead (`serialread.js`, `link.js` `cpsRead`), and for
+384 bytes per debug link `READ_MEM`: a reply of raw flash larger than that, `0xFF` padding and all, loses bytes in the
+Mac's tty ([stub-stm32f4.md](stub-stm32f4.md#reads-in-chrome-on-macos)). `?serialread=read` restores the full size.
 
 Send the header and the first data in one USB write. qdmr (0.15) reads a reply as soon as part of it has arrived and
 doesn't wait for the rest. A 32-byte block sent as the header and then the data reached it short. qdmr then read the
