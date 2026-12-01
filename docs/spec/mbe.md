@@ -92,6 +92,10 @@ OP25) and the float reference decoder of `tests/host/mbeTest.c`, which scales it
 | Unvoiced amplitude | `C_UNVOICED`, `mbe_est.c` | what the other encoder writes for white noise: through either decoder, noise comes out 2.4 dB under the input level, as through the other coder's own pair |
 | Phase offsets | `set_phases`, `mbe_synth.c` | fixed per harmonic. Zero offsets line the harmonics up into one pulse per period, about 4 dB over speech's crest factor. Offsets drawn anew each frame break each harmonic's phase at every frame boundary: noise 16 dB under a 2 kHz tone, against 43 dB |
 
+The 2400 bit/s codec (`CONFIG_MBE2400`) shares the analysis and the synthesis, so the unvoiced amplitude, the noise
+level and the phase offsets apply to it too; its own output gain (`OUT_GAIN`, `mbe2400.c`) is unchanged. These values
+were matched with full-rate coders only, not with a 2400 bit/s one.
+
 `tests/host/mbeTest.c` decodes frames of the other coder's encoder (noise and a buzz) and checks the level against
 its decoder's. The measurements, before and after, are in
 [imbe-reference-match.md](../crucible/imbe-reference-match.md).

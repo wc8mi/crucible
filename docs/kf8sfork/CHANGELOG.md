@@ -15,7 +15,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   ([imbe-reference-match.md](../crucible/imbe-reference-match.md)). Before, other radios heard Crucible about 10 dB
   quiet, and Crucible played other radios about 10 dB hot, so loud speech clipped. Noise sounds (s, sh, f) were
   rendered at the wrong level, and each harmonic's phase jumped at every 20 ms frame, which gave a rough, gargled
-  voice. Untested on the air.
+  voice. Other radios now hear Crucible's P25 and YSF VW at a normal level. Untested on the air.
+- **P25 TX default -26 dBFS** (was -20). The -20 target was set against Crucible's own decoder, so other radios heard
+  it at about -30; with the codec fixed, -20 would be 10 dB over the other modes. It applies while Digital AGC TX is
+  On, which every update sets, so each radio moves to -26. A P25 TX level you set yourself stays and applies with
+  Digital AGC TX Off; an unset row reads -26.
+- **Other radios' P25 and YSF VW play about 10 dB quieter with Digital AGC RX Off.** That is the correct level now
+  (they played 10 dB hot and clipped). With Digital AGC RX On, the RX AGC makes up the level. Turn up the volume, or
+  use RX AGC, if they are now too quiet.
 - **DB25-D PRO paused** (Regula u53). The radio is experimental, with numerous known issues, and its development is
   paused. v0.5.1 is its last image: CI and later releases leave it out (crucible.toml `[[paused]]`). The flasher still
   lists it, offers only v0.5.1 and older, and says it is experimental. The Codeplug Editor still reads and writes it,
