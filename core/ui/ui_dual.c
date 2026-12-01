@@ -799,14 +799,25 @@ bool ui_dual_zone_step(int dir)
 	ui_dual_t *d = dual();
 	if (!d->on)
 		return false;
-	uint16_t n = codeplug_zone_count();
-	if (n < 2 && !ref[d->sel].vfo) {
+	// The same stops as the single Home's (ui_app.c zone_step): the VFO first, then the zones. A pane holds the VFO
+	// the other pane isn't on (vfo_for)
+	const uint16_t vfo = (CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u;
+	uint16_t stops = (uint16_t)(codeplug_zone_count() + vfo);
+	if (stops < 2) {
 		ui_toast(TR(ZONE_TOAST_ONLY_ONE, "Only one zone"));
 		return true;
 	}
 	const ui_dual_ref_t *r = &ref[d->sel];
-	uint16_t from = r->vfo ? ui_view()->zone_index : r->zone;
-	zone_to(r->vfo ? from : (uint16_t)((from + n + dir) % n), dir);
+	uint16_t at = r->vfo ? 0u : (uint16_t)(r->zone + vfo);
+	uint16_t to = (uint16_t)((at + stops + dir) % stops);
+	if (to < vfo) {
+		uint8_t sel = d->sel;
+		ui_dual_ref_t v = vfo_for(sel);
+		if (set_pane(sel, &v))
+			ui_toast(sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
+		return true;
+	}
+	zone_to((uint16_t)(to - vfo), dir);
 	return true;
 }
 

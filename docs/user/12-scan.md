@@ -197,7 +197,9 @@ as you type; **Back** deletes a digit. Press **OK** or **#** to tune. Dual watch
 no frequency being typed, **#** opens the dual watch actions. Hotspot mode and a codeplug write don't stop dual watch.
 
 The zone keys (**Previous zone** and **Next zone**) move the selected channel to the
-previous or next zone, on the zone's first channel that isn't the other one ("A zone: Simplex"). Dual watch goes on.
+previous or next zone, on the zone's first channel that isn't the other one ("A zone: Simplex"). The VFO is a stop
+before the first zone, as on Home: the selected channel goes to the VFO the other one isn't on ("B: VFO"). Dual watch
+goes on.
 The **Home zone** key moves it to the first zone. If **Up** / **Down** are set to **Zone** (Settings > Keys), they do
 the same, and the knob still steps the channel.
 

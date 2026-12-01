@@ -22,7 +22,8 @@ Changing the channel ends temporary changes, the reply window, digital monitor a
 ## Changing the zone
 
 - Press **Next zone** or **Previous zone** ([Key roles](23-radios.md#key-roles) shows which keys these are on your
-  radio). The radio shows "Zone:" and the name.
+  radio). The radio shows "Zone:" and the name. The VFO is a stop too, before the first zone, as in the Zones list:
+  VFO, zone 1, zone 2 … the last zone, then the VFO again. With one zone, the keys go between it and the VFO.
 - Or press **OK**, **4** (Zones). The list opens with the current zone focused ("here"). Focus another zone and press
   **OK**. The radio switches to it and returns to Home.
 - Or type the zone's name on Home. Find lists zones too.
@@ -212,6 +213,9 @@ restart.
 
 On a radio with a **VFO/MR** key, press it instead: it goes between the channel and the VFO. **Settings > Keys** can
 give any side key the same job, "VFO/Channel", on a press or a hold.
+
+The zone keys also stop at the VFO, before the first zone ([Changing the zone](#changing-the-zone)). The VFO keeps the
+zone you came from: **VFO/Channel** goes back to it, and **Next zone** goes on to the first zone.
 
 <img src="../ux/screens/160x120i5/home_vfo.png" width="200" alt="Home in the VFO">
 

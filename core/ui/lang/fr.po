@@ -1354,6 +1354,16 @@ msgid "No other zone"
 msgstr "Aucune autre zone"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_B_VFO"
+msgid "B: VFO"
+msgstr "B : VFO"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_A_VFO"
+msgid "A: VFO"
+msgstr "A : VFO"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
 msgstr "{Aucun autre canal|Aucun autre canal}"
@@ -1407,16 +1417,6 @@ msgstr "Dble écoute off: "
 msgctxt "DUAL_TOAST_OFF_SCANNING"
 msgid "Dual watch off: scanning"
 msgstr "Dble écoute off: scan"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_B_VFO"
-msgid "B: VFO"
-msgstr "B : VFO"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_A_VFO"
-msgid "A: VFO"
-msgstr "A : VFO"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_TALK_ON_B"
