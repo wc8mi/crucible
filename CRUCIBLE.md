@@ -216,6 +216,10 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   and systems a Crucible radio runs, so no trunking, even with no radio picked; `data-update="off"` drops the offer
   of RadioFoundry releases after a read; `data-rid="file"` builds the DMR ID database from a `user.csv` file only,
   since the RadioID API needs a proxy the page's policy does not allow. CSV import and export work as upstream's
+- adds the codeplug-only radios of crucible.toml `[[editor.radios]]` to the editor, as radios.json `editor`: radios
+  the editor reads and writes, and offers in **Made for**, that Crucible builds no image for. Each one reuses the
+  codeplug profile of a radio in `[radios]` (`like`), with its own debug link names, codeplug end and switches off.
+  The flasher reads radios.json `radios` only, so it never offers one; no release, CI build or install card has one
 - fails the build if a page links to a local file that is not there
 
 The look lives in `site/crucible/` (`crucible.css`, the self-hosted Barlow Condensed heading face, OFL-1.1). It loads

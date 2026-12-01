@@ -13,7 +13,8 @@ Python it was ported from (site/tests/flasher.test.mjs):
     stockfw.from_flash finds in the read
   - plans for a synthetic image in keep and merge mode, as plan.describe() prints them
   - a release manifest for that image (manifest.generate)
-  - the site's data files (radios, features, variants, flash boards, the C7000 stub), as site/build.py writes them
+  - the site's data files (radios, features, variants, flash boards, the C7000 stub), as site/build.py writes them,
+    with radios.json "editor" as tools/crucible_site.py adds it (crucible.toml [[editor.radios]])
   - for the HR_C7000 radios: an LZ4 block from stubtool's encoder, and a synthetic program flash with a codec at
     made-up addresses, its profile, what hrc7000_codec.locate() finds and the slot hrc7000_codec.merge() builds from it
   - for the Baofeng updater: the bytes tools/serial_loader.py's Flasher sends to its FakeBootloader for a small image
@@ -49,6 +50,9 @@ sys.path.insert(0, os.path.join(ROOT, "site"))
 from rfoundry import boards, codecmap, manifest, plan, stockfw  # noqa: E402
 from rfoundrysite import repo  # noqa: E402
 from rfoundry.fakedfu import synthetic_key  # noqa: E402
+
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from crucible import editor_radios  # noqa: E402  (Crucible's codeplug-only radios, as tools/crucible_site.py adds them)
 
 
 def codec_map_vectors(out):
@@ -267,7 +271,7 @@ def main(out):
 	fb["codec_maps"].update(test_maps)
 	fb["c7000"]["codec_maps"].update(test_maps)
 	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats}),
-			  ("variants.json", {"variants": variants}), ("radios.json", {"radios": radios})):
+			  ("variants.json", {"variants": variants}), ("radios.json", {"radios": radios, "editor": editor_radios(radios)})):
 		with open(os.path.join(out, name), "w") as f:
 			json.dump(obj, f)
 	sim_radios(out, radios)

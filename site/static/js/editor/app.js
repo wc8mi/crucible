@@ -1478,7 +1478,9 @@ async function start() {
 	root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), messages, tabs, view);
 	try {
 		const r = await fetch(`${ROOT}data/radios.json`);
-		S.radios = (await r.json()).radios || [];
+		// and the radios it serves without a flasher entry (radios.json editor: Crucible's codeplug-only radios)
+		const j = await r.json();
+		S.radios = [...(j.radios || []), ...(j.editor || [])];
 	} catch {
 		S.radios = [];
 	}

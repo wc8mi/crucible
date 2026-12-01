@@ -7,6 +7,7 @@
     tools/crucible.py version                     the next release, crucible.toml [release] version (0.1.0)
     tools/crucible.py tag TAG                     exit 0 for a Crucible release tag (v0.1.0), else 1
     tools/crucible.py prerelease                  exit 0 while releases are pre-releases ([release] prerelease)
+    tools/crucible.py editor                      the codeplug-only radios' ids ([[editor.radios]]), comma separated
     tools/crucible.py --self-test
 
 Tools shared with RadioFoundry call these helpers instead of carrying their own Crucible logic, so each upstream file
@@ -81,6 +82,37 @@ def release_prerelease(root=ROOT):
     return value
 
 
+def editor_radios(radios, root=ROOT, cfg=None):
+    """The radios.json entries of crucible.toml [[editor.radios]], radios the codeplug editor reads and writes that
+    Crucible builds no image for. Each copies the codeplug and features of the radios.json entry it is like, with its
+    own names, codeplug end and switches off, and carries editor_only: no flash, backup or release data, so nothing
+    offers an image for it. radios: radios.json's entries. [] without crucible.toml or the table."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return []
+    shipped, by_id, out = set(c["radios"]["boards"]), {r["id"]: r for r in radios}, []
+    for e in c.get("editor", {}).get("radios", []):
+        rid, like = e["id"], by_id.get(e["like"])
+        if rid in shipped:
+            raise ValueError("crucible.toml [[editor.radios]] %s: in [radios], so it has its own entry" % rid)
+        if e["like"] not in shipped or not like or not (like.get("codeplug") or {}).get("profiles"):
+            raise ValueError("crucible.toml [[editor.radios]] %s: like %s is not a shipped radio with a codeplug"
+                             % (rid, e["like"]))
+        names, cp = list(e["names"]), like["codeplug"]
+        end = e.get("end", cp["end"])
+        if not names or not cp["base"] < end <= cp["end"]:
+            raise ValueError("crucible.toml [[editor.radios]] %s: needs names and an end past the base, at most %s's"
+                             % (rid, e["like"]))
+        off = set(e.get("off", []))
+        conf = {k: [f for f in v if f not in off] if isinstance(v, list) else v
+                for k, v in (like.get("config") or {}).items()}
+        # the first profile is the default image's; the one this radio's image reports is its first name
+        profiles = [dict(cp["profiles"][0], board_name=names[0], build="", title="")]
+        out.append({"id": rid, "name": e["name"], "maker": e["maker"], "model": e["model"], "editor_only": True,
+                    "codeplug": dict(cp, end=end, names=sorted(set(names)), profiles=profiles), "config": conf})
+    return out
+
+
 def parse_tag(tag):
     """The sort key of a Crucible release tag (newer is larger), or None when TAG isn't one."""
     m = TAG_RE.fullmatch(tag or "")
@@ -99,6 +131,24 @@ def self_test():
     if config() is not None:
         release_version()
         release_prerelease()
+    like = {"id": "a", "codeplug": {"base": 16, "end": 64, "tftp": False, "names": ["A"],
+                                    "profiles": [{"board_name": "A", "build": "", "title": "", "names": ["L", "H"]}]},
+            "config": {"full": ["DMR", "GPS"], "amateur": ["GPS"]}, "flash": {"board": "a"}}
+    cfg = {"radios": {"boards": ["a"]}, "editor": {"radios": [
+        {"id": "b", "name": "M B", "maker": "M", "model": "B", "like": "a", "names": ["B", "b"], "end": 48, "off": ["GPS"]}]}}
+    (b,) = editor_radios([like], cfg=cfg)
+    assert b["editor_only"] and "flash" not in b and "backup" not in b
+    assert b["codeplug"] == {"base": 16, "end": 48, "tftp": False, "names": ["B", "b"], "profiles": [
+        {"board_name": "B", "build": "", "title": "", "names": ["L", "H"]}]}
+    assert b["config"] == {"full": ["DMR"], "amateur": []} and like["codeplug"]["end"] == 64
+    for bad in ({"like": "x"}, {"end": 80}, {"end": 16}, {"names": []}, {"id": "a", "like": "a"}):
+        e = dict(cfg["editor"]["radios"][0], **bad)
+        try:
+            editor_radios([like], cfg=dict(cfg, editor={"radios": [e]}))
+        except ValueError:
+            continue
+        raise AssertionError("editor radio accepted: %s" % bad)
+    assert editor_radios([like], cfg={"radios": {"boards": ["a"]}}) == []
     print("crucible: release tag checks passed")
 
 
@@ -127,6 +177,9 @@ def main(argv):
         return 0
     if argv[:1] == ["prerelease"]:
         return 0 if release_prerelease() else 1
+    if argv[:1] == ["editor"]:
+        print(",".join(e["id"] for e in c.get("editor", {}).get("radios", [])))
+        return 0
     print(__doc__, file=sys.stderr)
     return 2
 
