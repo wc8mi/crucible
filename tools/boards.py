@@ -401,14 +401,27 @@ def _braced(text, start):
     return text[start:i]
 
 
-def _c_sources(board_dir):
+def _local_headers(path, seen=()):
+    """Expand quoted headers beside a source, including shared board descriptors; leave other includes alone."""
+    path = os.path.realpath(path)
+    if path in seen:
+        return ""
+    with open(path, encoding="utf-8") as f:
+        text = _strip_c_comments(f.read())
+    def include(m):
+        child = os.path.join(os.path.dirname(path), m.group(1))
+        return _local_headers(child, (*seen, path)) if os.path.isfile(child) else m.group(0)
+    return re.sub(r'(?m)^\s*#\s*include\s+"([^"\n]+)"[^\n]*', include, text)
+
+
+def _c_sources(board_dir, headers=False):
     """(name, text) of the *.c in a board directory, or in each of a list of them (the board's own and the board family
     directories its BOARD_DIRS lists, shared_board_dirs)."""
     for d in [board_dir] if isinstance(board_dir, str) else board_dir:
         for f in sorted(os.listdir(d)):
             if f.endswith(".c"):
                 with open(os.path.join(d, f), encoding="utf-8") as fh:
-                    yield f, _strip_c_comments(fh.read())
+                    yield f, _local_headers(os.path.join(d, f)) if headers else _strip_c_comments(fh.read())
 
 
 def shared_board_dirs(root, bid, mk):
@@ -564,7 +577,7 @@ def radio_profile(board_dir, defines=None):
     board_t that names its power levels."""
     defines = defines or {}
     where = os.path.relpath(board_dir if isinstance(board_dir, str) else board_dir[0], ROOT)
-    for _, raw in _c_sources(board_dir):
+    for _, raw in _c_sources(board_dir, headers=True):
         text, wide = preprocess(raw, defines), preprocess(raw, defines, unknown=1)
         bt = re.search(r"\bboard_t\s+\w+\s*=\s*\{", text)
         if not bt:
@@ -1063,14 +1076,14 @@ def load(root=ROOT, only=None):
         if plat is None:
             raise RegistryError("boards/%s: PLATFORM %r has no platform/<p>/platform.toml" % (bid, mk.get("PLATFORM")))
         srcs = [bdir] + shared_board_dirs(root, bid, mk)
-        out[bid] = Board(data, plat, mk, _layout(root, bid, mk), board_t_names(srcs),
+        out[bid] = Board(data, plat, mk, _layout(root, bid, mk), board_t_names(bdir) or board_t_names(srcs),
                          pin_defines(os.path.join(bdir, "pins.h")),
                          # config/features.mk lists the switches a build rules out for every board (FONT_BIG on a
                          # narrow panel); the platform's config.mk adds its own (no USB on a platform without it);
                          # the board's reason wins for a switch both list
                          {**unsupported_reasons(os.path.join(root, "config", "features.mk")),
                           **unsupported_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
-                          **unsupported_reasons(os.path.join(bdir, "config.mk"))}, flash_map(srcs))
+                          **unsupported_reasons(os.path.join(bdir, "config.mk"))}, flash_map(bdir) or flash_map(srcs))
         out[bid].source_dirs = srcs
         out[bid].write_floor = write_floor(srcs)
         out[bid].volts = source_volts(srcs)
@@ -2099,6 +2112,16 @@ def self_test():
         ok(lo["ranges"] == [[136000000, 174000000, True, False], [108000000, 136000000, False, False],
                             [200000000, 260000000, False, True]],
            "radio_profile: ranges keep a switch's receive-only range; receive past the bands is marked extra")
+        with open(os.path.join(tmpv, "levels.h"), "w", encoding="utf-8") as f:
+            f.write('static const char *const levels[] = { "L", "H" };\n')
+        with open(os.path.join(tmpv, "fields.h"), "w", encoding="utf-8") as f:
+            f.write('.power_names = levels, .power_default = 1, .bands = bands,\n')
+        volts_of('#include "levels.h"\nstatic const band_t bands[] = { { 136000000, 174000000, true } };\n'
+                 'const board_t board = {\n#include "fields.h"\n};')
+        shared = radio_profile(tmpv)
+        ok(shared == {"names": ["L", "H"], "default": 1, "bands": [],
+                      "ranges": [[136000000, 174000000, True, False]]},
+           "radio_profile follows local headers for shared descriptor fields and levels")
         ok(preprocess("a\n#if X && !Y\nb\n#elif defined(Z)\nc\n#else\nd\n#endif\ne", {"X": 1, "Z": 1}) == "a\nb\ne"
            and preprocess("#if X\nb\n#elif defined(Z)\nc\n#else\nd\n#endif", {"Z": 1}) == "c"
            and preprocess("#ifndef Z\nb\n#else\n#if 1\nc\n#endif\n#endif", {"Z": 1}) == "c",
