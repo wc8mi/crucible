@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 David Behnke */
+/*
+ * Crucible's documentation (tools/crucible_docs.py), loaded after crucible.css: the same iron and greensand, the same
+ * casting marks, set for reading. Three columns on a wide screen (the page list, the article at a reading measure, the
+ * page's own headings), one below 760px with the article first. The current page takes the flame bottom edge, as the
+ * flasher's current step does (DESIGN.md, The Bottom Edge Rule).
+ */
+
+body.cx-docs { --wrap: 1280px; --measure: 70ch; }
+.dx-layout { display: grid; gap: var(--space-4) var(--space-7); padding-top: var(--space-6); align-items: start;
+	grid-template-columns: minmax(12rem, 15rem) minmax(0, var(--measure)) minmax(10rem, 13rem);
+	grid-template-areas: "nav search toc" "nav body toc"; }
+.dx-search, .dx-noscript { grid-area: search; }
+.dx-body { grid-area: body; min-width: 0; }
+.dx-nav { grid-area: nav; }
+.dx-toc { grid-area: toc; }
+.dx-jump { display: none; }
+
+/* The page list and the page's headings stay in reach while the article scrolls */
+.dx-nav, .dx-toc { position: sticky; top: var(--space-4); max-height: calc(100vh - 2 * var(--space-4)); overflow-y: auto;
+	overscroll-behavior: contain; font-size: var(--text-sm); scrollbar-width: thin; }
+.dx-nav ul, .dx-toc ul { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.dx-nav a, .dx-toc a { display: block; padding: 0.3rem var(--space-2); border-radius: var(--radius-sm); color: var(--muted);
+	text-decoration: none; line-height: 1.35; }
+.dx-nav a:hover, .dx-toc a:hover { color: var(--text); background: var(--surface-2); }
+.dx-nav a[aria-current="page"] { color: var(--text); font-weight: 600; background: var(--surface);
+	box-shadow: inset 0 -2px 0 var(--flame); }
+.dx-label { margin: 0 0 var(--space-1); padding: 0 var(--space-2); font-weight: 650; color: var(--text); }
+.dx-home { margin: 0 0 var(--space-3); }
+.dx-home a { color: var(--text); font-weight: 650; }
+.dx-toc .l3 a { padding-left: var(--space-5); }
+
+/* The article: system sans at a reading measure; h1 and h2 are casting marks */
+.dx-body { line-height: 1.6; font-size: 1.0625rem; }
+.dx-body > h1 { margin: 0 0 var(--space-5); }
+.dx-body h2 { margin: var(--space-7) 0 var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border);
+	scroll-margin-top: var(--space-4); }
+.dx-body h3 { margin: var(--space-6) 0 var(--space-2); font-size: 1.15rem; scroll-margin-top: var(--space-4); }
+.dx-body h1 + h2, .dx-body h1 + .dx-only + h2 { margin-top: var(--space-5); }
+.dx-body p, .dx-body ul, .dx-body ol { margin: 0 0 var(--space-4); }
+.dx-body ul, .dx-body ol { padding-left: 1.4rem; }
+.dx-body li { margin-bottom: var(--space-2); }
+.dx-body li::marker { color: var(--muted); }
+.dx-body ol > li::marker { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+.dx-body a { color: var(--link); }
+.dx-body strong { font-weight: 650; }
+.dx-body code { padding: 0.1em 0.35em; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--code-bg); }
+.dx-body pre { border: 1px solid var(--border); margin: 0 0 var(--space-4); }
+.dx-body pre code { padding: 0; border: 0; background: none; font-size: 0.9rem; }
+
+/* Tables: a plate with full borders; wide ones scroll inside their plate, never the page */
+.table-wrap { overflow-x: auto; margin: 0 0 var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-sm);
+	background: var(--surface); }
+.table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.95rem; line-height: 1.45;
+	font-variant-numeric: tabular-nums; }
+.table-wrap th, .table-wrap td { padding: var(--space-2) var(--space-3); text-align: left; vertical-align: top;
+	border-bottom: 1px solid var(--border); }
+.table-wrap th { background: var(--surface-2); font-weight: 650; white-space: nowrap; }
+.table-wrap tr:last-child td { border-bottom: 0; }
+.table-wrap td code { white-space: nowrap; font-size: 0.8em; }
+
+/* The radios a page or a section is limited to: a quiet plate, full border */
+.dx-only { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm);
+	background: var(--info-soft); font-size: 0.95rem; }
+
+/* The home page's contents: rows, a title and what the page tells */
+.dx-contents { list-style: none; padding: 0 !important; }
+.dx-contents li { display: grid; grid-template-columns: minmax(9rem, 14rem) 1fr; gap: var(--space-1) var(--space-4);
+	margin: 0; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.dx-contents a { font-weight: 650; }
+.dx-contents span { color: var(--muted); }
+
+/* Previous and next: two plates */
+.dx-pager { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-7); }
+.dx-pager a { display: grid; gap: 0.1rem; padding: var(--space-3) var(--space-4); border: 1px solid var(--border);
+	border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-weight: 650; text-decoration: none; }
+.dx-pager a:hover { border-color: var(--hot); }
+.dx-pager .next { grid-column: 2; text-align: right; }
+.dx-pager span { font-size: var(--text-sm); font-weight: 400; color: var(--muted); }
+.dx-source { margin-top: var(--space-4); font-size: var(--text-sm); }
+.dx-source a { color: var(--muted); }
+
+/* Search: a field on the article's column; the results drop over the article as a raised plate */
+.dx-search { position: relative; }
+.dx-search label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dx-field { position: relative; }
+.dx-field input { box-sizing: border-box; width: 100%; padding: 0.6rem 2.6rem 0.6rem var(--space-3); font: inherit;
+	color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.dx-field input::placeholder { color: var(--faint); }
+.dx-field input:focus-visible { outline-offset: 1px; border-color: var(--hot); }
+.dx-field kbd { position: absolute; right: var(--space-2); top: 50%; translate: 0 -50%; padding: 0 0.4rem;
+	border: 1px solid var(--border); border-radius: 2px; font: 0.8rem/1.4 var(--font-mono); color: var(--faint); }
+.dx-field input:focus + kbd, .dx-field input:not(:placeholder-shown) + kbd { display: none; }
+.dx-count { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--muted); }
+.dx-count:empty { display: none; }
+.dx-results { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + var(--space-1)); list-style: none;
+	margin: 0; padding: var(--space-1); max-height: min(28rem, 70vh); overflow-y: auto; background: var(--surface);
+	border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.dx-results a { display: grid; gap: 0.15rem; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm);
+	color: var(--text); text-decoration: none; }
+.dx-results a:hover, .dx-results a:focus-visible { background: var(--surface-2); outline-offset: -2px; }
+.dx-results b { font-weight: 650; }
+.dx-results small { color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
+.dx-results mark { color: inherit; background: var(--accent-soft); border-radius: 2px; padding: 0 0.1em; }
+.dx-noscript { margin: 0; font-size: var(--text-sm); color: var(--muted); }
+
+/* Narrower: the headings column goes; the page list stays on the left */
+@media (max-width: 1100px) {
+	.dx-layout { grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr); grid-template-areas: "nav search" "nav body"; }
+	.dx-toc { display: none; }
+}
+/* A phone: one column, the article first; the page list follows it, and a link at the top leads there */
+@media (max-width: 760px) {
+	.dx-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "jump" "search" "body" "nav"; gap: var(--space-3);
+		padding-top: var(--space-4); }
+	.dx-jump { display: block; grid-area: jump; margin: 0; font-size: var(--text-sm); }
+	.dx-nav { position: static; max-height: none; overflow: visible; padding-top: var(--space-5);
+		border-top: 1px solid var(--border); font-size: 1rem; }
+	.dx-nav a { padding: var(--space-2); }
+	.dx-body { font-size: 1rem; }
+	.dx-contents li { grid-template-columns: 1fr; }
+	.dx-pager { grid-template-columns: 1fr; }
+	.dx-pager .next { grid-column: 1; }
+}
+@media print {
+	.dx-nav, .dx-toc, .dx-search, .dx-jump, .dx-pager, .cx-band .theme-toggle, .cx-nav { display: none; }
+	.dx-layout { display: block; }
+}

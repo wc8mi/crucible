@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
 // Encoder input leveling, independent of the board and codec. One call per PCM block.
 #ifndef RFOUNDRY_TX_LEVEL_H
 #define RFOUNDRY_TX_LEVEL_H

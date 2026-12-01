@@ -3,6 +3,7 @@
 // Copyright (c) 2026 David Behnke
 // P25 conventional on a channel, the radio core's side (radio_p25.h)
 #include "config.h"
+#include "radio/ref_trim.h"
 #if CONFIG_P25	// the whole file
 #include <stddef.h>
 #include <string.h>
@@ -161,6 +162,13 @@ void radio_p25_init(const hal_audio_t *audio)
 #else
 	(void)audio;
 #endif
+}
+
+void radio_p25_seed(uint16_t nac, uint16_t tg)
+{
+	set.rx_nac = set.tx_nac = nac & 0xFFFu;
+	set.tx_dst = tg != 0 ? tg : 1u;
+	set.unit_call = false;
 }
 
 void radio_p25_settings(radio_p25_settings_t *out)
@@ -462,6 +470,7 @@ static void trunk_service(p25_mem_t *m)
 		t->done = want;
 		// A frequency the radio can't receive stays untuned: the follower hears nothing there and moves on
 		if (hz != 0 && board_in_band(hz, false) && !radio_listen_band(hz)) {
+			radio_ref_trim_tune(hz, true);
 			board.radio->rx(hz, RADIO_BW_12K5, &no_tone);
 		} else {
 			stats.trunk_untuned++;
@@ -803,6 +812,7 @@ static void settings_view(radio_p25_view_t *n)
 	if (mem != NULL)
 		cfg_settings(&mem->eng.cfg, &s);
 	n->rx_nac = s.rx_nac;
+	n->tx_nac = s.tx_nac;
 	n->talk = s.tx_dst;
 	if (s.unit_call)
 		n->flags |= RADIO_P25_TALK_UNIT;

@@ -172,7 +172,8 @@ typedef struct {
 	uint32_t voice_slot_tick[2];
 	int8_t tc_slot[2];	// TS (1/2) of each chip slot, learned from BS-sync bursts (TC), 0 unknown
 	bool rx_bs;		// the last burst taken was BS-sourced (a repeater, or a direct mode sender with BS sync)
-	uint8_t tc_agree;	// BS bursts in a row, one per slot, with TC alternating (the lock: TC_LOCK)
+	uint8_t tc_agree;	// BS bursts in a row, gaps of up to 3 slots, each TC fitting its slot (the lock: TC_LOCK)
+	uint8_t tc_flips;	// ... of them an odd gap after the last with the TC changed (the lock: TC_LOCK_FLIPS)
 	uint8_t tc_prev;	// TC of the last BS burst, and its tick
 	bool cach_seen;		// a TC lock since the receiver last synced: a CACH is on air (cach_on_air)
 	uint32_t tc_tick;

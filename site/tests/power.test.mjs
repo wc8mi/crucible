@@ -92,3 +92,13 @@ test("optional power discovery stops after eight appended sections", async () =>
 	for (let section = 39; section <= 47; section++) views[section] = { text: section === 47 ? powerView : "section=other\n", next: section + 1 };
 	assert.equal(await identifyPower(views), null);
 });
+
+test("a sixth level: each level keeps its own byte, and an older five-level byte lands on a sensible level", () => {
+	const six = ["100mW", "1W", "5W", "10W", "25W", "45W"];
+	assert.deepEqual(six.map((_, l) => powerByte(l, 6)), [1, 3, 5, 6, 8, 10]);
+	for (let l = 0; l < 6; l++) assert.equal(powerLevel(powerByte(l, 6), 6), l);
+	// what a five-level build wrote (100mW 1W 5W 25W 45W): only 5 W moves, one step up to 10 W
+	assert.deepEqual([0, 1, 2, 3, 4].map((l) => six[powerLevel(powerByte(l, 5), 6)]), ["100mW", "1W", "10W", "25W", "45W"]);
+	// qdmr's min, low, mid, high, max
+	assert.deepEqual([1, 3, 6, 9, 10].map((b) => six[powerLevel(b, 6)]), ["100mW", "1W", "10W", "25W", "45W"]);
+});

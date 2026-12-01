@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (2026-11-27, KF8S) |
+| Status | Accepted (2026-11-27, KF8S); revision 1 (2026-11-29, KF8S) |
 | Date | 2026-11-26 |
 | Decides | How the digital receive and transmit audio levels are set on each radio |
 | Supersedes | [002](002-tx-level-on-air.md) |
@@ -28,7 +28,7 @@ good levels without setting eight values. Tinkerers still want every value.
    per-mode rows.
 2. **On: the radio's defaults.** Each mode uses the radio's default target, in the feature matrix table
    [Digital AGC defaults](../../feature-matrix.md#digital-agc-defaults). The four radios use -30 for RX except one at
-   -25, and -30 for TX (DMR, NXDN, YSF) except one at -26.
+   -25, and -30 for TX (DMR, NXDN, YSF) except one at -26. Revision 1: -30 for TX on every radio.
 
    Values are dBFS targets at the encoder input (TX) or the speaker path (RX), as the settings meant before ADR 002.
    P25 TX is -20 on every radio.
@@ -36,7 +36,8 @@ good levels without setting eight values. Tinkerers still want every value.
    (new), NXDN (new, no longer shared with DMR), YSF. Each list keeps **Off** (no leveling for that mode).
 4. **Rows stay visible.** With a switch On, its rows are dimmed and show the value in use. OK on a dimmed row says
    "Digital AGC sets the level". The user's manual values are kept and come back when the switch goes Off.
-5. **Both switches start On**, on a new radio, after a factory reset and after an update.
+5. **Both switches start On**, on a new radio, after a factory reset and after an update. Revision 1: every firmware
+   change sets them On again, with Mic AGC.
 6. **The defaults live with the board.** `board_t` holds `rx_agc_default_db` and `tx_level_default_db` (0 = the core
    default, -30). Shared code never tests a radio. P25's -20 is in shared code.
 7. **Mic AGC no longer controls P25 leveling.** The P25 TX level does. Mic AGC stays for a vocoder with its own AGC.
@@ -65,6 +66,35 @@ good levels without setting eight values. Tinkerers still want every value.
 - **Existing radios.** After the update, both switches are On. Saved DMR and YSF values stay as manual values. NXDN
   starts from the DMR value and P25 from -20.
 - **Debug link.** View keys show both switches and the level in use per mode, so HIL tests can check them.
+
+## Revision 1: one TX default, and On after every update
+
+Date 2026-11-29. Asked by KF8S: "dmr dm32 tx is not staying at target of -34 .. so we need it's tx agc default target
+to be -30 for NXDN, DMR, YSF when tx agc is turned on", and "whenever we upgrade firmware we are going to force mic agc
+on. folks can turn it off, but every release we are going to turn it back on ... same with digital rx agc on and
+digital tx agc on."
+
+**TX default -30 on every radio.** The one radio at -26 came from ADR 002's measurement: on a Yaesu receiver it
+needed an encoder target 4 dB above the setting to reach the -34 dBFS on-air reference (-26 = -30 + 4). That radio's
+microphone carries a large DC offset (about 1,180 counts), and at the time the leveler counted the DC as speech level,
+so it held the speech 4 dB low. Since the AMBE path removes the DC before the gain (`CONFIG_TX_DC_BLOCK`, PR #68), the
+leveler sees only the speech, and the +4 makes that radio about 4 dB hotter than the others, above the -34 reference.
+Its default is now -30, the same as the other radios. -34 is ADR 002's on-air reference, not a menu choice (TX choices
+are -30 to -12); no code reads it. P25 stays -20, M17 -30. An on-air check of the new level is part of the next radio
+round.
+
+**On after every firmware change.** The first start after a firmware change sets Mic AGC, Digital AGC RX and Digital
+AGC TX On. The user can turn each Off; the next firmware change sets them On again. No notice is shown.
+
+- The record keeps the build that last started with it: the low 24 bits of the commit (`RFOUNDRY_GIT_ID`) in
+  `fw_build` (offsets 449-451, the record's former tail padding, written 0 by every earlier release). The commit, not
+  the release version: test builds and untagged builds have no release name, and a tester moving between them should
+  get the same defaults as a user moving between releases. 24 bits make a false "same build" a 1 in 16 million chance.
+- `settings_init` compares it with the running build. When they differ, it sets the three switches On, writes the build
+  and saves the record once. The same build changes nothing. A build without git (ID 0) changes nothing.
+- Fresh settings have no build stored, so the first start sets the three On too: on a new radio Mic AGC starts On.
+- Behind `CONFIG_AUDIO_AGC_ON_UPDATE`: off in RadioFoundry's tree, on in `config/crucible.mk`. With it off, the field
+  is kept as read and nothing else changes.
 
 ## Plan
 

@@ -93,6 +93,11 @@ typedef struct {
 	// chip can't), and the core unkeys at once. off: stop it, still keyed. The core keeps the carrier up
 	// RADIO_SUBTONE_TAIL_MS between the two, then calls tx_off(), which also ends a tail still running
 	bool (*tx_tail)(bool on);
+	// Optional: on a radio with two generators for the FM sub-audio (CTCSS, DCS), the one the next transmissions use,
+	// for an A/B check on the air (debug link RADIO op 47). source 0 the board's default, 1 the baseband chip's, 2 the
+	// other; level 0 the board's deviation, else the chip's deviation register (the board's own units); flags bit 0
+	// the other DCS polarity on the chip. RAM only, from the next tx(). False for a source or flag the board doesn't know
+	bool (*tx_subtone_src)(uint8_t source, uint8_t level, uint8_t flags);
 	// Optional: receiver power saving. true = receiver off (no status until woken), false = receive again with the
 	// last rx() settings
 	void (*rx_sleep)(bool sleep);
@@ -125,10 +130,14 @@ typedef struct {
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;
 	// Optional: the reference oscillator trim, parts per billion (the Freq trim setting, -10000..+10000 in steps of
-	// 100; core/radio/ref_trim.h). Positive raises the reference. It moves receive and transmit together, FM and DMR. Any task may call it. The board applies
+	// 10; core/radio/ref_trim.h). Positive raises the reference. It moves receive and transmit together, FM and DMR. Any task may call it. The board applies
 	// it now (false) or at the next tune (true: the caller asks the radio task for one, radio_req_retune). NULL = the
 	// radio has no trim
 	bool (*ref_trim)(int16_t ppb);
+	// Optional, with ref_trim: what a trim of ppb moves a transmit carrier at hz by, in Hz, after the board's own
+	// rounding (its synthesizer word's or its reference control's step), for the Freq trim page and the debug link.
+	// Pure: no hardware access, any task. NULL = the exact share (ref_trim_shift_hz)
+	int32_t (*ref_trim_hz)(uint32_t hz, int16_t ppb);
 	// Optional, both or neither: the PA drive, in the board's own units (its power control DAC counts), for transmit
 	// power calibration with a wattmeter (docs/testing/power-calibration.md). tx_drive_level: the drive the board uses
 	// for a power level at a transmit frequency, 0 when it has none (no calibration, out of band). tx_drive: the drive

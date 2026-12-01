@@ -210,8 +210,8 @@ On a DMR channel, **\*** opens these tiles:
 | **2** | Slot | Switches between timeslot 1 and 2, for now |
 | **3** | Color | Opens the color code editor |
 | **4** | Mode | Shows DMR. Press it to listen and talk in FM on the same frequencies, for now |
-| **5** | DMon | Digital monitor on or off |
-| **6** | Privacy | Privacy on or off. In the VFO this tile is TX freq ([Split](07-channels-zones-vfo.md#split-repeater-offset)) |
+| **5** | TX freq | In the VFO: the TX frequency or offset ([Split](07-channels-zones-vfo.md#split-repeater-offset)). On a channel it shows the channel's, dimmed |
+| **6** | DMon | Digital monitor on or off |
 | **7** | Dual | Dual watch on or off |
 | **8** | Talk to | Opens the talk target picker |
 | **9** | Bright | Opens the brightness editor |
@@ -265,8 +265,8 @@ when it differs from the channel's ("TS2 CC7"). To talk to them, set the channel
 
 - Press **Monitor** on a DMR channel (a short press; it acts when you let go). The radio shows "Digital monitor on" and
   the chips show "DMon". Press it again to turn it off. On an FM channel the same key opens the squelch while you hold it.
-- Or **\***, **5**.
-- Or a key set to **Monitor toggle** in [Settings > Keys](17-settings.md), which does what **\***, **5** does.
+- Or **\***, **6**.
+- Or a key set to **Monitor toggle** in [Settings > Keys](17-settings.md), which does what **\***, **6** does.
 
 Digital monitor stays on until you turn it off, change the channel or the mode, or press **Back** on Home. A
 [scan](12-scan.md) started with it on keeps it on at every channel. While it
@@ -370,7 +370,7 @@ tools/rfoundry_debug.py radio privacy anytone 4660    # 16-bit basic privacy, ke
 tools/rfoundry_debug.py radio privacy off
 ```
 
-Without a key, the Privacy tile shows "No privacy key: set one in Settings > Privacy". The keys are stored without
+Privacy is on or off in **Settings > Privacy > Privacy** (off by default; there is no quick tile). Without a key type it refuses On: "Set a key type and key first". After a firmware update it is off once, the key kept. The keys are stored without
 protection in the radio's flash.
 
 ## Position in calls

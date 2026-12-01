@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Polled CDC-ACM device on the STM32F4 OTG_FS core (f4stub_usb.h). Written from the reference manual's OTG_FS
 // device programming model (slave mode: the CPU moves every packet through the FIFOs), USB 2.0 chapter 9 and the
 // CDC 1.2 / PSTN class documents. The core's status bits are polled; the interrupt line stays off.
@@ -7,6 +8,7 @@
 #include <string.h>
 #include "stm32f4xx.h"
 #include "f4stub_usb.h"
+#include "f4stub_tx.h"
 
 #define BASE		USB_OTG_FS_PERIPH_BASE
 #define OTG		((USB_OTG_GlobalTypeDef *)BASE)
@@ -18,6 +20,7 @@
 
 #define EP0_SIZE	64u
 #define DATA_SIZE	64u
+_Static_assert(DATA_SIZE == F4STUB_IN_PACKET, "f4stub_tx.h's packet is the endpoint's");
 #define NOTIFY_SIZE	8u
 #define EP_DATA		1u	// bulk OUT 0x01, bulk IN 0x81
 #define EP_NOTIFY	2u	// interrupt IN 0x82
@@ -35,7 +38,7 @@
 
 #define RING_SIZE	8192u	// received bytes waiting for the protocol engine (a power of two)
 
-#define WAIT_MS		1000u	// a host that stops reading for this long is gone
+#define WAIT_MS		F4STUB_IN_WAIT_MS	// a host that takes no packet for this long is gone (f4stub_tx.h)
 
 // ---- descriptors (USB 2.0 9.6, CDC 1.2 5, PSTN 5.3)
 
@@ -70,6 +73,7 @@ static const char *const strings[] = { NULL, "RadioFoundry", "RadioFoundry flash
 static const char *serial_str;
 static bool configured;
 static bool ep1_armed;
+static bool tx_dead;	// a reply the host stopped taking: the rest is dropped until it sends again (f4stub_tx.h)
 static uint8_t setup[8];
 static uint8_t ep0_buf[EP0_SIZE];
 static uint32_t ep0_rx_len;
@@ -235,6 +239,7 @@ static void endpoints_on(void)
 	OUTEP(EP_DATA)->DOEPCTL = DATA_SIZE | (2u << USB_OTG_DOEPCTL_EPTYP_Pos) | USB_OTG_DOEPCTL_SD0PID_SEVNFRM |
 				  USB_OTG_DOEPCTL_USBAEP | USB_OTG_DOEPCTL_SNAK;
 	ep1_armed = false;
+	tx_dead = false;
 	configured = true;
 }
 
@@ -391,6 +396,7 @@ static void rx_pop(void)
 			uint32_t take = n < sizeof(tmp) ? n : sizeof(tmp);
 			fifo_read(tmp, take);
 			fifo_read(NULL, n - take);
+			tx_dead = false;	// the host is back: replies go out again
 			for (uint32_t i = 0; i < take && ring_used() < RING_SIZE; i++) {
 				ring[ring_head % RING_SIZE] = tmp[i];
 				ring_head++;
@@ -489,21 +495,12 @@ static bool in_packet(const uint8_t *data, uint32_t n)
 	return true;
 }
 
-bool usb_write(const uint8_t *buf, uint32_t n)
+bool usb_write(const uint8_t *buf, uint32_t n, bool escape)
 {
 	if (!configured) {
 		return false;
 	}
-	for (uint32_t off = 0; off < n; off += DATA_SIZE) {
-		if (!in_packet(buf + off, n - off < DATA_SIZE ? n - off : DATA_SIZE)) {
-			return false;
-		}
-	}
-	// A transfer that ends on a full packet gets a zero-length one, so a host reading bigger blocks sees its end
-	if (n > 0 && n % DATA_SIZE == 0) {
-		return in_packet(NULL, 0);
-	}
-	return true;
+	return f4stub_tx(&tx_dead, in_packet, buf, n, escape);
 }
 
 void usb_flush(uint32_t ms)

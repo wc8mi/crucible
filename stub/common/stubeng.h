@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The flash stubs' shared protocol engine (docs/spec/stub-stm32f4.md 13, "The shared engine"): framing, the
 // operations, the safety rules, CRC-32 SUMS and block READ, for any microcontroller whose stub runs from RAM and talks
 // over a byte stream. No hardware access, so the host tests run it against a simulated flash.
@@ -68,6 +69,8 @@ enum {
 	STUB_OP_CONFIG		= 0x14,	// the target's board record -> ok once applied (HELLO echoes it)
 	STUB_OP_SREAD		= 0x15,	// reg u8 (0-3) -> status register 2 u8; for reg 1-3 then crc32 u32, the 256 bytes
 	STUB_OP_SWRITE		= 0x16,	// reg u8 (1-3), magic u32, 256 bytes -> ok once erased, programmed and read back
+	STUB_OP_ESCAPE		= 0x17,	// on u8 -> ok (sent plain); with on = 1 the target then sends 0xFE and 0xFF in replies
+					//    as 0xFE 0x00 and 0xFE 0x01 (stubeng_t.escape); anything else, and HELLO, turn it off
 };
 
 // Reply status bytes (the HR_C7000 stub's values where they exist)
@@ -159,6 +162,7 @@ typedef struct {
 	uint8_t out[STUBENG_FRAME_HDR + STUBENG_MAX_PAYLOAD];
 	uint32_t words[STUBENG_BLOCK / 4u];	// PROGRAM's words; also the read buffer of SUMS and XPROGRAM
 	uint32_t requests, bad_frames;
+	bool escape;		// STUB_OP_ESCAPE: the target's write escapes 0xFE and 0xFF
 	// The board configuration (CONFIG): the record, and what the target derived from it
 	bool configured;
 	uint8_t rec_len;

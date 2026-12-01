@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A simulated radio for the tests and the flasher's "simulated radio" mode: the AnyRoad bootloader with a model of
 // the STM32F405 flash (a port of tools/rfoundry/rfoundry/fakedfu.py: erase sets a sector to 0xFF, programming only
 // clears bits), and RadioFoundry's USB serial port answering the debug link and the CPS reads from the same flash and an SPI
@@ -11,7 +12,7 @@ import { BLOCK, FIRST_BLOCK } from "./plan.js";
 import { concat, crc32, equal, fromHex, le32, sha256, u16be, u32le } from "./bytes.js";
 import { frame, parseFrames } from "./link.js";
 import { STUB_MAGIC } from "./stub.js";
-import { APP_BASE, F4_MAGIC, f405Sectors } from "./f4stub.js";
+import { APP_BASE, F4_MAGIC, escapeFF, f405Sectors } from "./f4stub.js";
 import { moveCode, moveBranches, putBl, relocate } from "./codecmap.js";
 import { carve, descriptor, forms, place, placedWindows } from "./stockfw.js";
 
@@ -118,7 +119,7 @@ export class FakeRadio {
 	// "rfoundry-former" (RadioFoundry with its codec where an earlier release placed it: sim.formerSegments).
 	// stubEntry: RadioFoundry built with CONFIG_STUB_ENTRY; adopt: the stub keeps RadioFoundry's USB device (else the port goes away
 	// and serialStream() gives the new one); cutAfter: stub programs before the "cable" is pulled. stubVersion: the
-	// STM32F4 stub's protocol (5: SREAD, the security registers; 4: CONFIG and the record echo; 2 and 3: the DM-1701's
+	// STM32F4 stub's protocol (7: ESCAPE, replies with no 0xFF on the wire; 6: the 10 s IN wait, the same ops as 5; 5: SREAD, the security registers; 4: CONFIG and the record echo; 2 and 3: the DM-1701's
 	// wiring built in); stubConfig: what the stub does with a record it would accept ("ok", "refuse": answers bad
 	// argument, "garble": accepts it but HELLO echoes different bytes). cpsSecurity false: a build whose codeplug
 	// protocol doesn't serve the security registers (area 10). noMap: a memory chip smaller than the board's flash map
@@ -129,7 +130,7 @@ export class FakeRadio {
 	// answers while it runs (null: it stalls the read), and hwoptValue, the choice RadioFoundry's board record holds (-1 none).
 	// hwoptRunning: the choice the radio runs with (a restart applies another; null: whatever is stored), hwoptRefuse:
 	// a choice the radio refuses (as one that can't match what it found on its board)
-	constructor(sim, { state = "stock", spiSize = 0x1000000, stubEntry = true, adopt = true, cutAfter = null, stubVersion = 5, stubConfig = "ok", openfw = {}, flashKb = 1024, cpsSecurity = true, noMap = false, radioInfo = noMap,
+	constructor(sim, { state = "stock", spiSize = 0x1000000, stubEntry = true, adopt = true, cutAfter = null, stubVersion = 7, stubConfig = "ok", openfw = {}, flashKb = 1024, cpsSecurity = true, noMap = false, radioInfo = noMap,
 		originalVersion = new Uint8Array([0x56, 0x00, 0x60, 0x09]), hwoptValue = -1, hwoptRunning = null, hwoptRefuse = null, usbCap = 0 } = {}) {
 		this.sim = sim;
 		Object.assign(this, { noMap, radioInfo });
@@ -428,7 +429,10 @@ export class FakeRadio {
 			const op = inb[1], p = inb.slice(6, 6 + n);
 			const bad = sum8(p) !== inb[4];
 			inb = inb.slice(6 + n);
-			const reply = (st, body = new Uint8Array(0)) => send(concat(new Uint8Array([0x02, st, body.length >> 8, body.length & 0xFF, sum8(body), 0x03]), body));
+			const reply = (st, body = new Uint8Array(0)) => {
+				const f = concat(new Uint8Array([0x02, st, body.length >> 8, body.length & 0xFF, sum8(body), 0x03]), body);
+				send(this.stubEscape ? escapeFF(f) : f);	// ESCAPE (protocol 7): f4stub_tx.h
+			};
 			if (bad) reply(0x0A);
 			else this.stubOp(op, p, reply);
 		}
@@ -473,6 +477,7 @@ export class FakeRadio {
 			if (!spiSize) return reply(BADARG);	// no chip answered, or not configured
 		}
 		if (op === 0x01) {
+			this.stubEscape = false;	// HELLO is always plain
 			let body = concat(new TextEncoder().encode("F4STUB"), new Uint8Array([this.stubVersion, 0x10, 0x08, this.flashKb >> 8, this.flashKb & 0xFF, 0x55,
 				(this.adopt ? 1 : 0) | (cfg && rec ? 0x80 : 0)]), be32(cfg ? appBase : APP_BASE), be32(spiSize),
 				new Uint8Array([0xEF, 0x40, 0x18]));
@@ -488,6 +493,12 @@ export class FakeRadio {
 			if (!FakeRadio.recordOk(p) || this.stubConfig === "refuse") return reply(BADARG);
 			this.stubRecord = p.slice();
 			reply(OK);
+		} else if (op === 0x02) {
+			// PEEK, of the internal flash only (the stub's other ranges are RAM and system memory, which this radio lacks)
+			const a = u32be(p, 0), k = p.length === 6 ? (p[4] << 8) | p[5] : 0;
+			if (k === 0 || k > 4104) return reply(BADARG);
+			if (a < FLASH_BASE || a + k > FLASH_BASE + this.flashKb * 1024) return reply(REFUSED);
+			reply(OK, this.flash.slice(a - FLASH_BASE, a - FLASH_BASE + k));
 		} else if (op === 0x07) {
 			const a = u32be(p, 0), k = (p[4] << 8) | p[5];
 			const [m, o] = mem(6, a);
@@ -542,6 +553,9 @@ export class FakeRadio {
 			reply(OK);
 			this.events.push("reset");
 			this.powerOn();
+		} else if (op === 0x17 && this.stubVersion >= 7) {
+			reply(OK);	// plain, then the switch
+			this.stubEscape = p.length === 1 && p[0] === 1;
 		} else reply(0x0B);
 	}
 

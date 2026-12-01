@@ -7,6 +7,7 @@
 // so the host link's MMDVM replies stay fast (docs/testing/mmdvm-audit.md A-15).
 #include <string.h>
 #include "radio/radio.h"
+#include "radio/radio_deadline.h"
 #include "radio/radio_sm.h"
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
@@ -381,13 +382,13 @@ static void radio_task(void *arg)
 			parrot_request_state = P25_PARROT_OFF;
 		}
 #endif
+		// Each deadline is set from the clock after its work, not before: a tick or poll that outlasts its period
+		// (a scan's retune) must not make the next one due at once, or the lower priority tasks never run
 		TickType_t now = xTaskGetTickCount();
 		if (woken || (int32_t)(now - next_tick) >= 0) {
 			radio_sm_tick(&sm, hal_millis());
-			next_tick += tick_period;
-			if (woken || (int32_t)(now - next_tick) >= 0) {
-				next_tick = now + tick_period;	// a wake's tick counts as the next one
-			}
+			now = xTaskGetTickCount();
+			next_tick = radio_deadline_next(woken ? now : next_tick, tick_period, now);	// a wake's tick counts as the next one
 		}
 		#if CONFIG_CLOCK
 		clock_tick(hal_millis());
@@ -400,10 +401,7 @@ static void radio_task(void *arg)
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
 #endif
-			next_poll += period;
-			if ((int32_t)(now - next_poll) >= 0) {	// fell behind: don't try to catch up
-				next_poll = now + period;
-			}
+			next_poll = radio_deadline_next(next_poll, period, xTaskGetTickCount());
 		}
 		publish();
 	}
@@ -573,7 +571,9 @@ void radio_get_satellite_scan(uint8_t *status, uint8_t *completed, uint8_t *tota
 		return;
 	}
 	xSemaphoreTake(satellite_lock, portMAX_DELAY);
-	satellite_service_scan_state(satellite_service, status, completed, total, passes, NULL, NULL);
+	satellite_service_scan_state(satellite_service, status, completed, total, NULL, NULL, NULL);
+	if (passes != NULL)
+		*passes = satellite_service_list_count(satellite_service, hal_millis());	// the list shown, as of now
 	xSemaphoreGive(satellite_lock);
 }
 
@@ -582,22 +582,17 @@ bool radio_get_satellite_pass(uint8_t rank, radio_satellite_pass_t *pass)
 	if (pass == NULL || satellite_lock == NULL)
 		return false;
 	xSemaphoreTake(satellite_lock, portMAX_DELAY);
-	uint32_t packed;
-	int64_t aos_s;
-	int64_t scan_start_utc_s;
-	uint32_t scan_start_ms;
-	satellite_service_scan_state(satellite_service, NULL, NULL, NULL, NULL,
-				    &scan_start_utc_s, &scan_start_ms);
-	if (!satellite_service_scan_result(satellite_service, rank, &packed, &aos_s)) {
+	uint32_t now_ms = hal_millis();
+	satellite_service_list_pass_t shown;
+	if (!satellite_service_list_pass(satellite_service, rank, now_ms, &shown)) {
 		xSemaphoreGive(satellite_lock);
 		return false;
 	}
-	uint32_t now_ms = hal_millis();
-	int64_t now_utc_s = scan_start_utc_s + (uint32_t)(now_ms - scan_start_ms) / 1000u;
-	pass->record_index = satellite_pass_summary_index(packed);
-	pass->aos_minutes = satellite_pass_eta_minutes(aos_s, now_utc_s);
-	pass->maximum_elevation_deg = satellite_pass_summary_maximum_elevation(packed);
-	pass->visible_now = satellite_pass_summary_visible_now(packed);
+	int64_t now_utc_s = satellite_service->list_utc_s + (uint32_t)(now_ms - satellite_service->list_ms) / 1000u;
+	pass->record_index = shown.record_index;
+	pass->aos_minutes = satellite_pass_eta_minutes(shown.aos_s, now_utc_s);
+	pass->maximum_elevation_deg = shown.maximum_elevation_deg;
+	pass->visible_now = shown.visible_now;
 	xSemaphoreGive(satellite_lock);
 	return true;
 }
@@ -759,6 +754,7 @@ void radio_req_dmr_timeslot(uint8_t ts) { post(RREQ_DMR_TS, ts, 0); }
 void radio_req_dmr_color_code(uint8_t cc) { post(RREQ_DMR_CC, cc, 0); }
 void radio_req_vfo_sfr(uint8_t a) { post(RREQ_VFO_SFR, a, 0); }
 void radio_req_dmr_hear_all(bool on) { post(RREQ_DMR_HEAR_ALL, on, 0); }
+void radio_req_dual_hear_all(uint8_t side) { post(RREQ_DUAL_HEAR_ALL, side, 0); }
 // A lost focus change would send the next PTT to the wrong target: wait a little for room in the queue
 void radio_req_dmr_focus(uint32_t id, bool private_call)
 {

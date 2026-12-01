@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D radio: the main transceiver and the LO on one bit-banged 3-wire bus, the superhet's RX paths and analog FM
 // receive (docs/spec/hardware-db25d.md 3.2, 4). The chips are the PRO's two BK4819 or an older batch's FD6818 with its
 // LO (4.8); rfchip_db25d.c drives whichever pair the radio has, the sequences here are the same for all.
@@ -173,6 +174,12 @@ static bool ref_trim(int16_t ppb)
 {
 	trim_ppb = ppb;
 	return true;
+}
+
+// Transmit is the main chip's (BK4819 or FD6818) word, in 10 Hz steps: the trim moves a carrier 10 Hz at a time
+static int32_t ref_trim_hz(uint32_t hz, int16_t ppb)
+{
+	return ref_trim_grid_hz(hz, ppb, 10u, 1u);
 }
 #endif
 
@@ -517,7 +524,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	hrc_pin_write(PIN_UHF_RX, false);
 	hrc_pin_write(PIN_VHF_RX, false);
 	hal_delay_us(TX_RX_OFF_US);
-	db25d_main_tx_tune(synth_hz(hz));
+	// FM: the trim handed over for this frequency (the core gives the transmit band's before tx(), which a split
+	// across VHF and UHF needs), not the one the LO was tuned with
+	db25d_main_tx_tune(ref_trim_tune_hz(hz, trim_ppb));
 	db25d_lo_off();
 	hal_delay_ms(TX_SETTLE_MS);
 	hal_delay_us(plan.on_us);
@@ -840,6 +849,7 @@ const hal_radio_t db25d_radio = {
 #endif
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
+	.ref_trim_hz = ref_trim_hz,
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,

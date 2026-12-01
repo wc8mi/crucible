@@ -161,6 +161,39 @@ static void test_hdlc(void)
 	CHECK(tones[0] == 0x80, "flag tones %02X", tones[0]);	// 0 -> space, six 1s stay space, 0 -> mark
 }
 
+// The longest frame AX.25 allows decodes: the closing flag's first bits fit in the buffer after it and its FCS. One
+// byte more is dropped
+static size_t hdlc_roundtrip(size_t n)
+{
+	static uint8_t frame[AX25_FRAME_MAX + 1u], tones[1024];
+	for (size_t i = 0; i < n; i++) {
+		frame[i] = (uint8_t)(i * 37u + 11u);
+	}
+	hdlc_enc_t e;
+	hdlc_enc_init(&e, tones, sizeof(tones));
+	if (!(hdlc_enc_flags(&e, 4) && hdlc_enc_frame(&e, frame, n) && hdlc_enc_flags(&e, 2))) {
+		return (size_t)-1;
+	}
+	hdlc_dec_t d;
+	hdlc_dec_init(&d);
+	size_t got = 0;
+	for (uint32_t i = 0; i < e.nbits; i++) {
+		size_t k = hdlc_dec_bit(&d, hdlc_tone_bit(tones, i));
+		if (k) {
+			got = k == n && memcmp(d.buf, frame, n) == 0 ? k : (size_t)-2;
+		}
+	}
+	return got;
+}
+
+static void test_hdlc_max_frame(void)
+{
+	size_t got = hdlc_roundtrip(AX25_FRAME_MAX);
+	CHECK(got == AX25_FRAME_MAX, "max frame got %zu", got);
+	got = hdlc_roundtrip(AX25_FRAME_MAX + 1u);
+	CHECK(got == 0, "over-long frame got %zu", got);
+}
+
 // --- AFSK ---
 
 static uint32_t rng = 12345;
@@ -1476,6 +1509,7 @@ int main(int argc, char **argv)
 	test_fcs();
 	test_addresses();
 	test_hdlc();
+	test_hdlc_max_frame();
 	test_afsk();
 	test_position_build();
 	test_position_parse();

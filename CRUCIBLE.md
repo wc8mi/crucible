@@ -68,10 +68,11 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 | Feature | In Crucible |
 |---|---|
 | FM, DMR, P25, NXDN | On |
-| YSF | On; incomplete, so every release is a pre-release until a build is stable |
+| YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
 | MMDVM hotspot with split duplex, single frequency repeater, zone sharing | Off (`config/crucible.mk`), and out of the maximal build: their flash goes to YSF VW and M17 |
+| Audio after an update | The first start after each firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On (`CONFIG_AUDIO_AGC_ON_UPDATE`, [ADR 003](docs/crucible/adr/003-digital-agc.md) revision 1). Users can turn them Off until the next release |
 | Scan delay | 5 s by default (RadioFoundry's is 2 s): the value of `RADIO_SCAN_DELAY_MS` in `core/radio/radio.h`; keep 5000u on a merge conflict |
 | IP services, satellite tracking | On, best effort: upstream maintains them; their host tests run, but a failure alone doesn't block a release |
 
@@ -85,6 +86,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Boards | Only crucible.toml `[radios]`: `tools/ci.sh` narrows any selection to them |
 | Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
+| Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each of the five radios |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
 Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the five radios go in the
@@ -100,8 +102,14 @@ python3 tools/kf8s_build.py --self-test
 python3 tools/kf8s_build.py --jobs 8
 ```
 
-The wrapper refuses other branches and dirty trees. It fetches RadioFoundry's main (the remote whose URL is
-crucible.toml `upstream`, else `origin`) and requires that commit to be an ancestor of the build. It builds each
+The wrapper refuses other branches and dirty trees. A release never waits on upstream: whether to merge RadioFoundry
+first is the maintainer's call. The wrapper fetches RadioFoundry's main (the remote whose URL is crucible.toml
+`upstream`, else `origin`); offline, it warns and uses the ref fetched last. The build's upstream is the newest
+RadioFoundry commit it contains (the merge base with that main). When RadioFoundry's main has commits the build lacks,
+the wrapper prints how many, the newest one and its date, and how to merge (`tools/crucible_sync.sh`), then goes on
+building. `build.json` records `upstream`, `upstream_main` and `upstream_behind`, and `crucible_release.py notes` says
+how many newer commits were left out. `--upstream <commit>` pins a different RadioFoundry commit; it must be on
+RadioFoundry's main and in the build. It builds each
 radio in crucible.toml `[radios]` with every band/power option (`--board` narrows that), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
 
@@ -127,19 +135,24 @@ commit.
 | Key | What |
 |---|---|
 | `version` | The next release. `tools/kf8s_build.py` names the build `v<version>` and refuses a version already tagged here or on origin. |
-| `prerelease` | `true` marks every release a GitHub pre-release, a test release: the flasher lists it under "Show test builds", and anyway while a radio has no full release. Set it `false` once a build is stable (YSF is still incomplete). |
+| `prerelease` | `false` (from 0.3.0) publishes the GitHub release as the latest release: the flasher selects it by default and lists any pre-release only under "Show test releases" (shown only when one exists). `true` marks it a pre-release, a test release, which the flasher lists only under "Show test releases", or when a radio has no full release. |
 
 - After each release, raise the patch in its own commit (0.1.0 to 0.1.1): the resting value assumes fixes only.
 - The pull request that merges the first new feature since the last release raises the minor in the same commit
   (0.1.1 to 0.2.0), so `version` always matches what is queued. An upstream merge that adds features counts. 1.0.0 and
   later majors are for changes that break settings or codeplugs; before 1.0.0 a minor may also change them, so say so
   in the notes.
+- 0.2.0 was never released. It was queued after v0.1.0 (the YSF VW pull request, #37), and KF8S chose 0.3.0 for the
+  next release, the first full release (2026-11-29). There is no v0.2.0 tag or release.
 - A failed build reuses its version: remove `build/kf8s/<version>/` and build again. Once a version is tagged it is
   never rebuilt.
 - Tags are `v` and the version, nothing else: no build metadata (`+...`), because the radio shows the name.
   Upstream's calendar tags (`v26.11`) never look like ours, and `tools/crucible.py tag` checks one.
 - Older names stay as tags only, so a report from one of those builds still finds its source: the dated test releases
-  (`crucible-<hash>-<hash>-<yymmdd>-<n>`) and `v0.1.0-beta.1`, rebuilt as `v0.1.0`.
+  (`crucible-<hash>-<hash>-<yymmdd>-<n>`) and `v0.1.0-beta.1`, rebuilt as `v0.1.0`. `v0.1.0`, a pre-release, follows
+  them when 0.3.0 is published: its GitHub release is deleted and its tag kept, so the flasher offers no test release
+  (KF8S, 2026-11-29, for this release only).
+
 
 ## Publishing a release
 
@@ -159,12 +172,19 @@ pre-release while `[release] prerelease` was true for the build, else the latest
 and the link to the [usage guide](docs/kf8sfork/README.md) in the notes. Then raise `[release] version`. The
 [Crucible flasher](https://tinker.wc8mi.net/crucible/) lists a release once its site is rebuilt.
 
+Then rebuild the site, which rebuilds and audits the [documentation](#documentation) against the new release (the
+version, the switch changes since the release before, each radio's features), and deploy it. Read the
+**Releases and versions** page of the result before you copy it. A page the audit rejects stops the build: correct the
+page, not the audit.
+
 ## Flasher page
 
 The [Crucible flasher](https://tinker.wc8mi.net/crucible/) is one static folder: RadioFoundry's flasher page with
-Crucible's shell and look, offering only the releases above. It only updates: Crucible supports an upgrade from a
-RadioFoundry base, never a first install on the manufacturer's firmware (KF8S, 2026-11-27; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
-revision 1). The front page sends a first install to [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html)
+Crucible's shell and look, offering only the releases above. It installs Crucible on a radio with the manufacturer's
+firmware and updates a radio with RadioFoundry or Crucible (KF8S, 2026-11-28; [ADR 001](docs/crucible/adr/001-installer-two-paths.md),
+revision 2). Each radio in crucible.toml `[radios]` gets an install card from its own words in
+`site/crucible/radios/<id>/` (`install.toml`, `update-mode.toml`); the build fails for a radio without them. The front
+page also names [RadioFoundry's flash page](https://radiofoundry.org/flash/index.html) for a first install
 as a plain link; the site never calls a RadioFoundry service. Build it after publishing a release:
 
 ```
@@ -189,12 +209,17 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   page HTTPS. The page
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
-- builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Channels. The front page links
+- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites and Docs; the mark leads home
+- builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes
   and systems a Crucible radio runs, so no trunking, even with no radio picked; `data-update="off"` drops the offer
   of RadioFoundry releases after a read; `data-rid="file"` builds the DMR ID database from a `user.csv` file only,
   since the RadioID API needs a proxy the page's policy does not allow. CSV import and export work as upstream's
+- adds the codeplug-only radios of crucible.toml `[[editor.radios]]` to the editor, as radios.json `editor`: radios
+  the editor reads and writes, and offers in **Made for**, that Crucible builds no image for. Each one reuses the
+  codeplug profile of a radio in `[radios]` (`like`), with its own debug link names, codeplug end and switches off.
+  The flasher reads radios.json `radios` only, so it never offers one; no release, CI build or install card has one
 - fails the build if a page links to a local file that is not there
 
 The look lives in `site/crucible/` (`crucible.css`, the self-hosted Barlow Condensed heading face, OFL-1.1). It loads
@@ -226,7 +251,7 @@ The post body, in Markdown.
 | `release` | no | The release tag. The post links to that GitHub release. |
 | `seq` | no | The order of posts on the same date. The highest number shows first. |
 
-The body is CommonMark. Raw HTML is shown as text. The ADR 001 word rules apply to the title (no banned word), not to
+The body is CommonMark, plus tables. Raw HTML is shown as text. The ADR 001 word rules apply to the title (no banned word), not to
 the body.
 
 To name a radio, write `{{boards/<id>}}` in the title or the body, with the radio's folder name under `boards/`. The
@@ -241,3 +266,49 @@ an older post loads it. `--self-test` checks the posts. Rebuild and deploy the s
 
 Documentation for testers: the [usage and testing guide](docs/kf8sfork/README.md) and the
 [changelog](docs/kf8sfork/CHANGELOG.md).
+
+## Documentation
+
+The site's `docs/` folder (`/crucible/docs/`) is Crucible's own user documentation and FAQ: static pages, a search over
+a JSON index the build writes, and nothing loaded from another site. Pages read without JavaScript; search and the
+theme switch need it. `tools/crucible_site.py` builds it with the rest of the site (`--docs-only` builds only it, to
+`<out>/docs/`), through `tools/crucible_docs.py`.
+
+| File | What |
+|---|---|
+| `site/crucible/docs/*.md` | One page each. Front matter: `title`, `group` (a `[nav] groups` entry), `order`, `requires`, `summary` |
+| `site/crucible/docs/docs.toml` | The groups, the internal switches with a reason each, short feature names, names of switched-off features, stale-fact patterns |
+| `site/crucible/docs/ste.toml` | The STE rules and word lists the lint reads |
+| `site/crucible/docs.css`, `docs.js` | The layout (DESIGN.md's look, set for reading) and the search |
+
+The pages are Crucible's own, written for the five radios and the features Crucible turns on. RadioFoundry's
+`docs/user` is a fact source, never copied. Page bodies are English only; the site has no translation of them.
+
+**Switches are the backbone.** The build reads each radio's effective switches (`make print-config`, after
+`config/crucible.mk`) and the release manifests. From them it writes the **Features** page, the **Radios** page and
+the switch changes between releases. `requires: X Y` names the switches a page describes (`none` for a page that
+describes none); a `<!-- requires: X -->` line under a heading does the same for that section. A page or section
+limited to some radios gets a note that names them. The audit checks coverage both ways: every switch a page names is
+on for at least one radio, and every switch that is on is named by a page or listed in `docs.toml [internal]` with a
+reason. A new upstream switch that Crucible turns on fails the build until a page or the allowlist covers it.
+
+**Placeholders.** `{{boards/<id>}}` is a radio's maker and model, `{{radios}}` all five, `{{latest}}` the newest
+release, `{{project.<key>}}` a crucible.toml value. Don't type radio names, versions or radio counts: the audit
+refuses them (`check_generic` patterns and `docs.toml [stale]`). `<!-- spec: docs/spec/x.md#anchor -->` records the
+spec a section follows; the audit checks that it exists.
+
+**Unconfirmed facts.** `<!-- unsure: <question> -->` after a statement marks it as not yet confirmed on a radio. The
+build lists each one and does not fail; `python3 tools/crucible_docs.py --unsure` prints them. Remove the comment when
+a person confirms the statement, or correct the statement.
+
+**STE.** Pages follow ASD-STE100 for the forms a program can check (`tools/ste_lint.py`, rules in `ste.toml`):
+sentences of at most 20 words in a numbered step and 25 elsewhere, paragraphs of at most six sentences, active voice,
+no -ing verb forms or contractions, approved words, no phrasal verbs, one name for one thing. The ADR 001 words
+(flash, bootloader, DFU, stock, codeplug, beta, upgrade, OEM) and the names of switched-off features fail the same
+way. Text in `code` and **bold** is a technical name (a key, a menu, a field): the word checks skip it. The lint
+cannot judge meaning: an approved word in an unapproved sense, an unclear sentence or a word missing from the lists
+passes, so a person still reads every page.
+
+The audit also fails on a broken link or anchor, a page that did not build and an unknown placeholder. It runs in
+`tools/ci.sh` (the site step) and in every site build. Rebuild, read and deploy the documentation with each release
+([Publishing a release](#publishing-a-release)).

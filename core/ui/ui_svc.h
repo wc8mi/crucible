@@ -113,6 +113,47 @@ static inline bool ui_nxdn_talk_id(uint32_t id, uint16_t *out)
 	return true;
 }
 #endif
+// A channel's own record for an air mode (P25, NXDN, M17): a stored channel of that kind, which a quick tile or the
+// talk target doesn't change (ADR 009 3.9). Elsewhere in that mode (the VFO, a mode changed for now) the radio
+// default runs and the tiles change it
+static inline bool ui_air_own_record(const radio_view_t *v, uint8_t mode, uint8_t kind)
+{
+	return v->ch.mode == mode && !v->vfo && v->ch.kind == kind;
+}
+#if CONFIG_P25
+// In conventional P25 the talk target is the radio's P25 settings' where they run (as NXDN's, ADR 009 3.7)
+static inline bool ui_p25_on_settings(const radio_view_t *v)
+{
+	return v->ch.mode == RADIO_MODE_P25 && !codeplug_kind_trunked(v->ch.kind) &&
+	       !ui_air_own_record(v, RADIO_MODE_P25, CODEPLUG_KIND_P25);
+}
+static inline bool ui_p25_stored_channel(const radio_view_t *v)
+{
+	return ui_air_own_record(v, RADIO_MODE_P25, CODEPLUG_KIND_P25);
+}
+// A talk target's ID as P25 calls it: DMR's all call is the all talk group (0xFFFF); a group 1 to 65535, a unit 1 to
+// 16777214. False: no P25 call
+#define UI_P25_TG_ALL	0xFFFFu
+#define UI_P25_UNIT_MAX	16777214u
+static inline bool ui_p25_talk_id(uint32_t id, bool unit, uint32_t *out)
+{
+	if (id == 0xFFFFFFu) {
+		*out = UI_P25_TG_ALL;
+		return true;
+	}
+	if (id == 0 || id > (unit ? UI_P25_UNIT_MAX : 0xFFFFu))
+		return false;
+	*out = id;
+	return true;
+}
+#endif
+#if CONFIG_M17
+// In M17 the CAN and destination are the radio default's where it runs (ADR 009 3.9)
+static inline bool ui_m17_on_settings(const radio_view_t *v)
+{
+	return v->ch.mode == RADIO_MODE_M17 && !ui_air_own_record(v, RADIO_MODE_M17, CODEPLUG_KIND_M17);
+}
+#endif
 // The target focused in a list now (0 = none): a PTT press while it is focused transmits to it once (one-shot) and
 // keeps it for the reply window. The radio reads this at PTT down; the UI calls it on every focus change
 void ui_svc_focus_target(uint32_t id, bool private_call);
@@ -132,7 +173,8 @@ static inline const char *ui_mode_name(uint8_t mode)
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
 uint8_t ui_svc_vfo_copy(const radio_view_t *v);
-bool ui_svc_hear_all(bool on);
+bool ui_svc_hear_all(bool on);			// on the selected channel in dual watch
+bool ui_svc_hear_all_side(uint8_t side);	// dual watch: on channel side (0 A, 1 B) if the receiver is still on it
 bool ui_svc_privacy(bool on);			// false also when there is no key: the UI says how to add one
 bool ui_svc_monitor(bool on);			// FM monitor latch
 bool ui_svc_vox(bool on);
@@ -167,9 +209,21 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
 // "" = none (PTT refused)
 void ui_svc_m17_callsign(char out[M17_CP_CALL_LEN + 1]);
 // The VFO's M17 destination (settings_t m17_dest; "" = BROADCAST), and setting it: stored, and to the radio at once.
-// False: more than nine characters, or one out of M17's set (m17_dest_ok); lower case is taken as upper, "ALL" as ""
+// False: not an M17 destination (m17_dest_ok); lower case is taken as upper, "ALL" and "@ALL" as ""
 void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1]);
 bool ui_svc_set_m17_dest(const char *dest);
+#endif
+#if CONFIG_NXDN
+// The radio-wide NXDN unit ID (nxdn-codeplug.md 1) as stored, 0 = none (the DMR ID is used), and setting it: a
+// storage job writes the codeplug's record, 0 removes it. False: above NXDN_CP_UNIT_MAX, or a job is pending
+uint16_t ui_svc_nxdn_unit_id(void);
+bool ui_svc_set_nxdn_unit_id(uint16_t id);
+#endif
+#if CONFIG_P25
+// The radio-wide P25 unit ID (p25-codeplug.md 1; ADR 009 2) as stored, 0 = none (the DMR ID is used), and setting
+// it as the NXDN one: 1 to 16777214, 0 removes it. False: above P25_CP_UNIT_MAX, or a job is pending
+uint32_t ui_svc_p25_unit_id(void);
+bool ui_svc_set_p25_unit_id(uint32_t id);
 #endif
 #if UI_AIR_CONV
 // A P25, NXDN, YSF or M17 channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
@@ -460,6 +514,10 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 // UI_SET_DUAL_B: 0 none, a codeplug channel number 1..CODEPLUG_CHANNELS_MAX, or a VFO (UI_DUAL_B_VFO + 0 or 1); with
 // UI_DUAL_ON when the watch runs (it comes back at power on), and UI_DUAL_B_SEL when B is selected: the code is then
 // A's, the channel the radio isn't on at power on (settings_t.dual_b, dual_state)
+// UI_SET_HOLD_UPDOWN's values (settings.h SETTINGS_HOLD_UPDOWN_*)
+#define UI_HOLD_UPDOWN_SCAN	0
+#define UI_HOLD_UPDOWN_FAST	1
+#define UI_HOLD_UPDOWN_NOTHING	2
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -517,7 +575,7 @@ typedef enum {
 	UI_SET_BCAST_STEP,
 	UI_SET_ZONE_OFFERS,	// accept zone shares from other radios: 1 on (the default), 0 off (settings_t.zs_offers)
 	UI_SET_DMR_ID,		// the radio's own DMR ID in the codeplug, 1..CODEPLUG_DMR_ID_MAX (a set is a codeplug write job)
-	UI_SET_REF_TRIM,	// reference oscillator trim, ppb -10000..+10000 (Settings > Advanced; settings_t.ref_trim_ppb)
+	UI_SET_REF_TRIM,	// reference oscillator trim on UHF, ppb -10000..+10000 (Settings > Advanced; settings_t.ref_trim_ppb)
 	UI_SET_LANGUAGE,	// the UI's language, i18n.h lang_value: "en" English, 0 never picked (Settings > Display; settings_t.lang)
 	UI_SET_RX_EXT,		// receive past the band table (Settings > Advanced; settings_t.cp_flags, CONFIG_RX_EXT)
 	// Knob when locked: 1 the volume knob works while the keys are locked (the default), 0 it does nothing
@@ -589,6 +647,20 @@ typedef enum {
 	// the radio at once (the destination is text: ui_svc_m17_dest); M17's TX level (a tx_level_choice) and RX AGC (an
 	// rx_agc choice, ui_set_rx_agc's id for RX_AGC_M17), 0 Off. Appended like the ones above
 	UI_SET_M17_CAN, UI_SET_M17_HEAR_ANY, UI_SET_TX_LEVEL_M17, UI_SET_RX_AGC_M17,
+	// The P25 radio default (CONFIG_P25; docs/crucible/adr/009-quick-menu-and-identity.md 4): the NAC sent and
+	// received (0 to 0xFFF) and the talk group (1 to 65535, 0xFFFF all) the VFO and a channel in P25 for now run on.
+	// Stored, and to the radio at once. Appended like the ones above
+	UI_SET_P25_NAC, UI_SET_P25_TG,
+	// DMR basic privacy on or off (CONFIG_DMR_PRIVACY; ADR 009 6): settings_t.privacy_active, a setting now and no
+	// longer a "for now" change. On needs a key (false without one); off once after a firmware change
+	UI_SET_PRIVACY_ON,
+	UI_SET_REF_TRIM_VHF,	// the same below 300 MHz (Settings > Advanced; settings_t.ref_trim_vhf_ppb)
+	// What holding Up / Down on Home does (Settings > Keys > Hold Up/Down, CONFIG_SCAN; settings_t.trim_flags bits
+	// 1-2): SETTINGS_HOLD_UPDOWN_SCAN (0, the default), _FAST (1), _NOTHING (2)
+	UI_SET_HOLD_UPDOWN,
+	// Click suppress (Settings > Sound; hal_audio_t.click_suppress, radio-features.md 4.5): 1 on (the default), 0 off.
+	// Shown only on a board with the hook (settings_t.trim_flags SETTINGS_NO_CLICK_SUPPRESS, stored inverted)
+	UI_SET_CLICK_SUPPRESS,
 	UI_SET_COUNT
 } ui_setting_t;
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # This board's host tests, included by tests/host/Makefile and run from there (paths are relative to tests/host)
 
 MD9600   := $(ROOT)/boards/md9600
@@ -23,8 +24,9 @@ md9600RfTestV5: $(MD9600_RF) $(MD9600_RF_H)
 
 # The RF sequencing and the calibration rows against a fake board, with transmit in the build and without it
 MD9600_SEQ := $(MD9600_T)/md9600RfSeqTest.c $(MD9600)/rfseq_md9600.c $(MD9600)/cal_md9600.c $(MD9600)/rfcal_md9600.c \
-	$(MD9600)/hwopt_md9600.c $(ROOT)/drivers/cal/calblock/calblock.c $(filter-out $(MD9600_T)/md9600RfTest.c,$(MD9600_RF))
-MD9600_SEQ_H := $(MD9600_RF_H) $(MD9600)/rfseq_md9600.h $(MD9600)/md9600.h
+	$(MD9600)/hwopt_md9600.c $(ROOT)/drivers/cal/calblock/calblock.c $(filter-out $(MD9600_T)/md9600RfTest.c,$(MD9600_RF)) \
+	$(CORE)/radio/ref_trim.c
+MD9600_SEQ_H := $(MD9600_RF_H) $(MD9600)/rfseq_md9600.h $(MD9600)/md9600.h $(CORE)/radio/ref_trim.h
 TESTS   += md9600RfSeqTest md9600RfSeqTestNoTx md9600RfSeqTestV5
 
 md9600RfSeqTest: $(MD9600_SEQ) $(MD9600_SEQ_H)
@@ -59,8 +61,17 @@ md9600StoreTest: $(MD9600_T)/md9600StoreTest.c spiNorTest.c $(ROOT)/drivers/flas
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -I$(MD9600) -Wshadow $(MD9600_ALL) -o $@ $(MD9600_T)/md9600StoreTest.c \
 		$(ROOT)/drivers/flash/spi_nor/spi_nor.c $(CORE)/storage/storage.c $(CORE)/settings/settings.c $(MD9600_STORE)
 
+# The FM sub-audio from the HR_C6000 (subtone_chip_md9600.c) and its driver calls, against a fake chip
+MD9600_TONE := $(MD9600_T)/md9600SubtoneTest.c $(MD9600)/subtone_chip_md9600.c $(ROOT)/drivers/modem/hrc6000/hrc6000.c \
+	$(ROOT)/drivers/modem/hrc_common/hrc.c $(ROOT)/drivers/modem/hrc_common/hrc6000_dmr.c $(CORE)/dmr/fec/dmrFec.c \
+	$(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/ambe/ambeFec.c
+TESTS   += md9600SubtoneTest
+
+md9600SubtoneTest: $(MD9600_TONE) $(MD9600)/subtone_chip_md9600.h $(ROOT)/drivers/modem/hrc6000/hrc6000.h
+	$(CC) $(CFLAGS) -I$(MD9600) -I$(ROOT)/hal -Wshadow -o $@ $(MD9600_TONE)
+
 run-boards:: md9600RfTest md9600RfTestV5 md9600RfSeqTest md9600RfSeqTestNoTx md9600RfSeqTestV5 md9600CalTest \
-             md9600AudioTest md9600StoreTest
+             md9600AudioTest md9600StoreTest md9600SubtoneTest
 	./md9600RfTest
 	./md9600RfTestV5
 	./md9600CalTest
@@ -69,3 +80,4 @@ run-boards:: md9600RfTest md9600RfTestV5 md9600RfSeqTest md9600RfSeqTestNoTx md9
 	./md9600RfSeqTestV5
 	./md9600AudioTest
 	./md9600StoreTest
+	./md9600SubtoneTest

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C6000 FM TX tone generator (drivers/modem/hrc6000, hrc6000_tx_pair / hrc6000_tx_sig_key; modem-hrc6000.md 8):
 // a single tone goes out from the 2-tone mode with every tone entry rewritten, a DTMF pair as 16 codes of digit "1"
 // with the 697 and 1209 Hz table entries rewritten, the microphone inputs off; keying zeroes the deviation; the service starts the sequence again before it runs out;
@@ -145,6 +146,18 @@ int main(void)
 	}
 	CHECK(entry(0x11A) == 0x0593 && entry(0x122) == 0x09AC);
 	CHECK(hrc6000_tx_sig_key(&dev, &s, true) == false);
+
+	// The reference oscillator offset from a calibration byte b (offset b - 128): 4:0x47 = 4:0x04 = b + 0x80 and
+	// 4:0x48 = 3 below 0x80, the stock firmware's mapping as OpenRTX's HR_C6000 drivers write it (setModOffset), a
+	// 10-bit level sign-extended. The FM TX form leaves 4:0x48 at 0 (hardware-dm1701.md 12.4)
+	for (int b = 1; b < 255; b++) {
+		int8_t off = (int8_t)(b - 128);
+		CHECK(hrc6000_set_ref_offset(&dev, off, false));
+		CHECK(regs[4][0x47] == (uint8_t)(b + 0x80) && regs[4][0x04] == regs[4][0x47]);
+		CHECK(regs[4][0x48] == (b < 0x80 ? 0x03 : 0x00));
+		CHECK(hrc6000_set_ref_offset(&dev, off, true));
+		CHECK(regs[4][0x47] == (uint8_t)(b + 0x80) && regs[4][0x04] == regs[4][0x47] && regs[4][0x48] == 0x00);
+	}
 
 	printf("hrc6000ToneTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

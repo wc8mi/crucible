@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // UV380 family radio: AT1846S (I2C3) + HR_C6000 (bit-banged config SPI, voice SPI2) + RF path GPIOs + APC DAC +
 // calibration. FM receive and transmit (docs/spec/hardware-dm1701.md 4-8, 12; docs/spec/modem-hrc6000.md 3, 8), and the
 // RF side of DMR (modem-hrc6000.md 3.1, 4.3; hardware-dm1701.md 5.3, 6): set_mode(DMR) puts both chips in DMR and starts
@@ -953,6 +954,16 @@ static bool ref_trim(int16_t ppb)
 	trim_ppb = ppb;
 	return true;
 }
+
+// The trim lands in whole MOD1 offset steps of UVF_REF_TRIM_PPB_PER_STEP (uvf_ref_trimmed), within the register's
+// range around the calibrated offset at hz: what those steps move a carrier at hz by
+static int32_t ref_trim_hz(uint32_t hz, int16_t ppb)
+{
+	uvf_cal_point_t cal;
+	uvf_cal_at(hz, &cal);	// on false it fills safe defaults
+	int64_t n = (int64_t)hz * (uvf_ref_trimmed(cal.ref_offset, ppb) - cal.ref_offset) * UVF_REF_TRIM_PPB_PER_STEP;
+	return (int32_t)((n + (n < 0 ? -500000000 : 500000000)) / 1000000000);
+}
 #endif
 
 // Enter RX (hardware-dm1701.md 6): PA off first, RX supply for the band, AT1846S to RX, then the HR_C6000. keep (the
@@ -1397,6 +1408,7 @@ const hal_radio_t uvf_radio = {
 	.rx_sleep = rx_sleep,
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
+	.ref_trim_hz = ref_trim_hz,
 	.mic_input = mic_input,
 #endif
 	.dmr_direct_query = dmr_direct_query,

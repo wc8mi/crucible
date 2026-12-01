@@ -9,6 +9,7 @@
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
 //   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   long:<key>          a long press (counted)
+//   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
@@ -38,7 +39,8 @@
 //   ysfrx:<call>,<dgid>[,o|v|d] a YSF call: o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
-//   chkind:<n>,p25|nxdn[,<name>]  a stored P25 or NXDN channel, with an optional name (_ = space)
+//   chkind:<n>,p25|nxdn|ysf|m17[,<name>]  a stored digital channel, with an optional name (_ = space)
+//   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
 //                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
@@ -66,6 +68,7 @@
 //                       aes_key, not_dmr or data_encrypted
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
+//   clicksup            the board offers click suppression (hal_audio_t.click_suppress), until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
@@ -518,6 +521,11 @@ static bool s_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	return true;
 }
 
+// A board with click suppression (token clicksup): the Settings > Sound row shows
+static bool sim_click_suppress = true;
+static void s_click_suppress(bool on) { sim_click_suppress = on; }
+static const hal_audio_t sim_click_audio = { .click_suppress = s_click_suppress };
+
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
 	.power_default = 4, .display = &disp, .power = &power, .afsk = &afsk, .vocoder = &vocoder,
@@ -813,6 +821,30 @@ static bool sim_nxdn_default(uint8_t id, int32_t value)
 }
 #endif
 
+#if CONFIG_P25
+#if !CONFIG_NXDN
+static radio_view_t view;	// (defined again below: one object)
+static void changed(void);
+#endif
+// The P25 radio default (ui_svc_storage.c's p25_default_set): checked, stored, and in the RAM settings at once
+static bool sim_p25_default(uint8_t id, int32_t value)
+{
+	if (id == UI_SET_P25_NAC ? value < 0 || value > (int32_t)SETTINGS_P25_NAC_MAX : value < 1 || value > 0xFFFF)
+		return false;
+	sim_late[id - UI_SET_RAM_COUNT] = value;
+	if (id == UI_SET_P25_NAC) {
+		view.p25.tx_nac = (uint16_t)value;
+		if (view.p25.rx_nac != P25_NAC_ANY)
+			view.p25.rx_nac = (uint16_t)value;
+	} else {
+		view.p25.talk = (uint32_t)value;
+		view.p25.flags &= (uint8_t)~RADIO_P25_TALK_UNIT;
+	}
+	changed();
+	return true;
+}
+#endif
+
 bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
 	if ((id == UI_SET_RSSI_VHF || id == UI_SET_RSSI_UHF) && (value < -20 || value > 20))
@@ -832,6 +864,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
 		return sim_nxdn_default(id, value);
 #endif
+#if CONFIG_P25
+	if (id == UI_SET_P25_NAC || id == UI_SET_P25_TG)
+		return sim_p25_default(id, value);
+#endif
+	if (id == UI_SET_PRIVACY_ON) {	// as ui_svc_storage.c: on needs a key type; to the radio, then stored
+		if (value != 0 && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
+			return false;
+		(void)ui_svc_privacy(value != 0);
+		value = value != 0;
+	}
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return ui_svc_ram_set(id, value);
@@ -865,7 +907,7 @@ const char *ui_svc_caller_text(uint8_t mode, uint32_t id, bool *database)
 		return "";
 	if (sim_caller_database && id == 9991234) {
 		*database = true;
-		return "Q1ABC Joe Smith";
+		return "Q1ABC Joe Smith Springfield Massachusetts";
 	}
 	if (codeplug_contact_find(id, false, &c))
 		memcpy(name, c.name, sizeof name);
@@ -1140,7 +1182,7 @@ bool ui_svc_set_m17_dest(const char *dest)
 	while (n > 0 && d[n - 1] == ' ')
 		n--;
 	d[n] = '\0';
-	if (strcmp(d, "ALL") == 0)
+	if (strcmp(d, "ALL") == 0 || strcmp(d, "@ALL") == 0)
 		d[0] = '\0';
 	if (!m17_dest_ok(d))
 		return false;
@@ -1569,6 +1611,11 @@ static void changed(void)
 	view.vfo_step_hz = sim_step == 833 ? 8333u : sim_step > 0 ? (uint32_t)sim_step * 10u :
 			   view.ch.bw == RADIO_BW_25K ? 25000u : 12500u;
 	view.vfo_step_auto = sim_step == 0;
+#if CONFIG_P25
+	// As radio_p25.c's monitored(): digital monitor takes every NAC on receive; what PTT sends stays the channel's
+	if (view.ch.mode == RADIO_MODE_P25)
+		view.p25.rx_nac = view.dmr.hear_all_latch ? P25_NAC_ANY : view.p25.tx_nac;
+#endif
 	serial++;
 }
 
@@ -2048,6 +2095,31 @@ uint32_t ui_svc_features(void)
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
+#if CONFIG_NXDN
+// The radio-wide NXDN unit ID (0: the DMR ID's), saved at once as the codeplug's would be
+static uint16_t sim_nxdn_unit;
+uint16_t ui_svc_nxdn_unit_id(void) { return sim_nxdn_unit; }
+bool ui_svc_set_nxdn_unit_id(uint16_t id)
+{
+	if (id > RADIO_NXDN_UNIT_MAX)
+		return false;
+	sim_nxdn_unit = id;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
+#if CONFIG_P25
+static uint32_t sim_p25_unit;	// the same for P25 (0: the DMR ID's)
+uint32_t ui_svc_p25_unit_id(void) { return sim_p25_unit; }
+bool ui_svc_set_p25_unit_id(uint32_t id)
+{
+	if (id > P25_CP_UNIT_MAX)
+		return false;
+	sim_p25_unit = id;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
 static void sim_names_reset(void)
 {
 	strcpy(sim_names[UI_NAME_RADIO], "Q0TEST");
@@ -2057,6 +2129,12 @@ static void sim_names_reset(void)
 	sim_names[UI_NAME_M17_CALL][0] = '\0';
 #if CONFIG_M17
 	sim_m17_dest[0] = '\0';
+#endif
+#if CONFIG_NXDN
+	sim_nxdn_unit = 0;
+#endif
+#if CONFIG_P25
+	sim_p25_unit = 0;
 #endif
 }
 void ui_svc_name_get(uint8_t which, char out[17])
@@ -2177,6 +2255,24 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 		return true;
 	}
 #endif
+#if CONFIG_P25
+	// P25 (ui_svc_radio.c's p25_talk_to), as NXDN's
+	if (ui_p25_stored_channel(&view))
+		return false;
+	if (ui_p25_on_settings(&view)) {
+		uint32_t dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+		if (life != UI_TALK_DEFAULT && !ui_p25_talk_id(id, private_call, &dst))
+			return false;
+		if (dst == UI_P25_TG_ALL || life == UI_TALK_DEFAULT)
+			private_call = false;
+		if (life == UI_TALK_PERMANENT && !private_call)
+			return ui_svc_setting_set(UI_SET_P25_TG, (int32_t)dst);
+		view.p25.talk = dst;
+		view.p25.flags = (uint8_t)((view.p25.flags & ~RADIO_P25_TALK_UNIT) | (private_call ? RADIO_P25_TALK_UNIT : 0));
+		changed();
+		return true;
+	}
+#endif
 	to_selected();
 	if (view.vfo && life != UI_TALK_DEFAULT) {
 		vfo_talk = id;		// the VFO's own target, kept with it: nothing to write
@@ -2271,11 +2367,15 @@ bool ui_svc_mode(uint8_t mode)
 	}
 	return true;
 }
+static bool sim_scan_hear_all;	// digital monitor carried by the scan, as radio_sm's scan_hear_all
 bool ui_svc_hear_all(bool on)
 {
 	to_selected();
-	view.dmr.hear_all_latch = on;
-	view.dmr.hear_all = on || view.monitor;
+	// As the radio core: on here only where the channel has digital monitor; during a scan, for the rest of it
+	view.dmr.hear_all_latch = on && radio_dmon_mode(&view.ch);
+	view.dmr.hear_all = view.dmr.hear_all_latch || view.monitor;
+	if (view.scan != 0)
+		sim_scan_hear_all = on;
 	changed();
 	return true;
 }
@@ -2306,6 +2406,7 @@ bool ui_svc_save_channel(void)
 bool ui_svc_scan(bool on)
 {
 	view.scan = on ? (view.vfo ? 2 : 1) : 0;	// scan_kind_t: zone, VFO
+	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
 	return true;
 }
@@ -2430,6 +2531,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		sim_at = (uint8_t)!sel;
 	else
 		sim_tune(sel);
+	view.dual_at = sim_at;
 	view.scan = 3;	// SCAN_DUAL
 	changed();
 	return true;
@@ -2449,6 +2551,7 @@ static void sim_tune(int pane)
 		sim_keep_ok[sim_at] = true;
 	}
 	sim_at = (uint8_t)pane;
+	view.dual_at = sim_at;
 	if (r->vfo) {
 		sim_vfo_use((uint8_t)r->pos);
 		sim_vfo(true);
@@ -2470,6 +2573,16 @@ static void sim_tune(int pane)
 		default_target();
 		changed();
 	}
+}
+// As the radio core's RREQ_DUAL_HEAR_ALL: on that side only while the receiver is still on it, no retune
+bool ui_svc_hear_all_side(uint8_t side)
+{
+	if (view.scan == 3 && sim_at == side) {
+		view.dmr.hear_all_latch = radio_dmon_mode(&view.ch);
+		view.dmr.hear_all = view.dmr.hear_all_latch || view.monitor;
+		changed();
+	}
+	return true;
 }
 // receivers:2 makes the radio one with a receiver per dual watch channel; rxa: / rxb: then start a call on A's or
 // B's own receiver (the first call is the one heard), rxaend / rxbend end it
@@ -2595,6 +2708,7 @@ bool ui_svc_position(ui_position_t *out)
 #if CONFIG_SATELLITE_TLE
 static uint8_t sim_satellite_selected;
 static bool sim_satellite_predicting;
+static bool sim_satellite_repredicting;	// predicting again, the last list still shown
 static bool sim_satellite_no_passes;
 static bool sim_satellite_stop_fails;
 static bool sim_satellite_path_pending;
@@ -2710,7 +2824,8 @@ bool ui_svc_satellite_view(radio_satellite_view_t *pass)
 	pass->los_in_s = satellite_view.tracking.tracking ? (sim_satellite_future_pass ? 121u :
 			sim_satellite_los_pending ? 0u : 5500u) : 0u;
 	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
-	pass->elevation_tenths = satellite_view.tracking.tracking ? 330 : 0;
+	// Below the horizon before a future pass, as the tracker reports it (signed, service.c)
+	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 : 330;
 	return true;
 }
 
@@ -2762,8 +2877,9 @@ void ui_svc_satellite_scan_state(uint8_t *status, uint8_t *completed, uint8_t *t
 		if (passes != NULL) *passes = 0u;
 		return;
 	}
-	if (status != NULL) *status = sim_satellite_predicting ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
-	if (completed != NULL) *completed = sim_satellite_predicting ? 2u : ui_svc_satellite_count();
+	bool running = sim_satellite_predicting || sim_satellite_repredicting;
+	if (status != NULL) *status = running ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
+	if (completed != NULL) *completed = running ? 2u : ui_svc_satellite_count();
 	if (total != NULL) *total = ui_svc_satellite_count();
 	if (passes != NULL) *passes = sim_satellite_predicting || sim_satellite_no_passes ? 0u : ui_svc_satellite_count();
 }
@@ -3022,6 +3138,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
 	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
+	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
+	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -3069,6 +3187,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
+	sim_satellite_repredicting = false;
 	sim_satellite_no_passes = false;
 	sim_satellite_stop_fails = false;
 	sim_satellite_path_pending = false;
@@ -3153,10 +3272,12 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_P25
 	memset(&view.p25, 0, sizeof view.p25);
-	view.p25.rx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
+	view.p25.rx_nac = view.p25.tx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;
+	board.audio = NULL;
+	sim_click_suppress = true;
 	ref_trim = false;
 	knob_radio = false;
 	vol_held = false;
@@ -3172,6 +3293,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_TOT_S, 180);
 	ui_svc_setting_set(UI_SET_BACKLIGHT_S, 30);
 	ui_svc_setting_set(UI_SET_REF_TRIM, 0);
+	ui_svc_setting_set(UI_SET_REF_TRIM_VHF, 0);
 	ui_svc_setting_set(UI_SET_POS_SOURCE, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
@@ -3188,6 +3310,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_MIC_AGC, 0);
 	ui_svc_setting_set(UI_SET_MIC_GAIN, 5);
 	ui_svc_setting_set(UI_SET_UPDOWN_HOME, 0);
+	ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN);
 	ui_svc_setting_set(UI_SET_VFO_STEP, 0);
 	sim_step = 0;
 	for (uint8_t k = UI_SET_KEY_FIRST; k <= UI_SET_KEY_LAST; k++)
@@ -3215,6 +3338,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_VIBRATE, 1);
 	ui_svc_setting_set(UI_SET_PRIVACY_TYPE, 0);
 	ui_svc_setting_set(UI_SET_PRIVACY_KEY, 0);
+	ui_svc_setting_set(UI_SET_PRIVACY_ON, 0);
 	ui_svc_setting_set(UI_SET_ROAM_SURVEY, 1);
 	ui_svc_setting_set(UI_SET_ROAM_BEACON_S, 60);
 	ui_svc_setting_set(UI_SET_ROAM_BEACON_LEN, 4);
@@ -3447,6 +3571,15 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
+	else if (strcmp(key, "scanhearall") == 0) snprintf(got, sizeof got, "%u", sim_scan_hear_all && view.scan != 0);
+#if CONFIG_M17
+	else if (strcmp(key, "m17can") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_M17_CAN));
+	else if (strcmp(key, "m17dest") == 0) snprintf(got, sizeof got, "%s", sim_m17_dest[0] ? sim_m17_dest : "@ALL");
+#endif
+#if CONFIG_P25
+	else if (strcmp(key, "p25nac") == 0) snprintf(got, sizeof got, "%03X", (unsigned)view.p25.tx_nac);
+	else if (strcmp(key, "p25talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.p25.talk);
+#endif
 	else if (strcmp(key, "vox") == 0) snprintf(got, sizeof got, "%u", view.vox_on);
 	else if (strcmp(key, "focusid") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.focus_id);
 #if CONFIG_DMR_TRUNK
@@ -3576,6 +3709,22 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "long") == 0)
 		return press(arg, true, err, len);
+	if (strcmp(t, "rep") == 0) {
+		for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+			if (arg == NULL || strcmp(arg, keys[i].name) != 0)
+				continue;
+			if (!on_map(keys[i].action, true)) {
+				snprintf(err, len, "no key for long %s on this key map", arg);
+				return false;
+			}
+			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0 };
+			advance(100);
+			ui_app_key(&ev);
+			return true;
+		}
+		snprintf(err, len, "unknown key %s", arg != NULL ? arg : "");
+		return false;
+	}
 	if (strcmp(t, "ptt") == 0) {
 		uint32_t ms = arg != NULL ? (uint32_t)atoi(arg) : 1000u;
 		if (!on_map(ACT_PTT, false)) {
@@ -3902,6 +4051,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_sel = 0;
 		sim_at = 0;
 		view.dual_sel = 0;
+		view.dual_at = 0;
 		view.scan = 3;
 		changed();
 		advance(100);
@@ -3998,7 +4148,24 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if UI_AIR_CONV
-	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25 or NXDN channel: its tag, over a stand-in record
+	if (strcmp(t, "chmode") == 0) {		// chkind's channel, loaded in its own mode (dual watch hops onto it)
+		unsigned n = 0;
+		char k[8] = "";
+		channel_t c;
+		if (arg == NULL || sscanf(arg, "%u,%7s", &n, k) != 2 || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
+		c.mode = strcmp(k, "nxdn") == 0 ? RADIO_MODE_NXDN : RADIO_MODE_P25;
+		if (sim_write((uint16_t)n, &c) < 0) {
+			snprintf(err, len, "no room for %s", t);
+			return false;
+		}
+		sim_rec.codeplug_writes--;	// the codeplug as found
+		return true;
+	}
+	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25, NXDN, YSF or M17 channel: its tag, over a stand-in record
 		unsigned n = 0;
 		char k[8] = "";
 		channel_t c;
@@ -4015,7 +4182,7 @@ static bool run_token(char *t, char *err, size_t len)
 					*ch = ' ';
 		}
 		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
-			 CODEPLUG_KIND_P25;
+			 strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);
@@ -4392,6 +4559,10 @@ static bool run_token(char *t, char *err, size_t len)
 		board.band_count = sizeof rx_only_bands / sizeof rx_only_bands[0];
 		return true;
 	}
+	if (strcmp(t, "clicksup") == 0) {
+		board.audio = &sim_click_audio;
+		return true;
+	}
 	if (strcmp(t, "variant") == 0) {
 		board.variant_mismatch = variant_mismatch_yes;
 		return true;
@@ -4563,8 +4734,13 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_satellite_predicting = true;
 		return true;
 	}
+	if (strcmp(t, "satrepredict") == 0) {
+		sim_satellite_repredicting = true;
+		return true;
+	}
 	if (strcmp(t, "satdone") == 0) {
 		sim_satellite_predicting = false;
+		sim_satellite_repredicting = false;
 		advance(200);
 		return true;
 	}

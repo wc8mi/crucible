@@ -5,9 +5,189 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.1.0 on November 27, 2026.
+v0.5.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.5.1, December 1, 2026
+
+A patch release from `main` (#145, #146), on RadioFoundry `55bfb9ab`. Settings and channels carry over from v0.5.0.
+
+- **Freq trim in 0.01 ppm steps** (#145). Settings > Advanced > Freq trim UHF and VHF step 0.01 ppm; a held Up or
+  Down steps 0.1 ppm. Typed values take hundredths (# 4 5 0 OK is -4.50 ppm). The page shows the Hz where the radio
+  really puts the carrier: 10 Hz steps on the DM32 and DB25-D, 5.3 Hz (VHF) and 16 Hz (UHF) on the MD9600 V1-V4,
+  under 1 Hz on the MD9600 V4A/V5. The DM1701 and MD-UV380 stay at 0.16 ppm, a limit of their AT1846S. Saved values
+  are kept. Checked on a DM32 with an SDR.
+- **Codeplug editor: DM-36** (#146). The editor reads and writes a DM-36 running an experimental build, as a
+  codeplug-only radio (crucible.toml `[[editor.radios]]`): the DM32's profile with the DM-36's codeplug end. No DM-36
+  image or release.
+
+## v0.5.0, November 30, 2026
+
+A feature release, built from `release/0.5.0` (#143), on RadioFoundry `55bfb9ab` (#135). Settings and channels carry
+over from v0.4.x, except the MD-9600 power levels: a channel saved at 5 W transmits at 10 W (below).
+
+Codeplug editor (site):
+
+- **Bulk edit** (#122). Change any channel field on many channels at once; shift-click selects a range of rows.
+- **Filters** (#121). Filter the channel grid by mode, zone and column.
+- **Drag to reorder** (#125). Channels, zones, contacts and zone members.
+- **Zones from the channel form** (#118), with a warning when a zone reaches 80 members.
+- **Duplicate** (#119) puts the copy right after the original, in the same zones.
+- **APRS form** (#120): position source, symbol, fixed position, QSY, silent mode and position ambiguity.
+- **M17 offered with a radio connected** (#127): the firmware reports M17 in its feature list.
+- **qdmr YAML** import and export documented on the Codeplug page (#117). Dialog accessibility (#126).
+
+Radio:
+
+- **Hold Up/Down to scan** (#123). On Home, a hold starts a zone scan (the band in the VFO); a hold stops it.
+  Settings > Keys > Hold Up/Down: Scan (default), Fast step, Nothing.
+- **Monitor by default in dual watch** (#132). Each side latches once per dual-watch session; Back on one side keeps
+  it off across hops.
+- **HR_C7000 repeater start** (#131). DM-32 and DB25-D: a missed repeater burst no longer gets transmit refused; the
+  TC lock still never accepts a one-slot TC, so the slot stays right.
+- **"Storage not set up"** (#136). Codeplug writes on a radio whose settings area holds the previous firmware's data
+  say why they fail. After an update, the flasher offers a full backup, then prepares the area with your OK.
+
+MD-9600:
+
+- **Power levels follow their labels** (#128, #141). Six levels: 100 mW (UHF) or 250 mW (VHF), 1 W, 5 W, 10 W, 25 W,
+  the top. 5/10/25 W are the radio's factory rows; 1 W is placed from row 0. Checked on a meter on both bands.
+  A channel saved at 5 W on an earlier build (byte 6) reads as 10 W; VFO and APRS power go back to their defaults.
+- **CTCSS and DCS from the HR_C6000** (#130). FM with a tone no longer transmits about 400 Hz off; PC7 PWM stays as
+  a fallback.
+- **No speaker click** when the display turns off (#124), and a partial-duty amplifier mute (#129).
+
+Flasher (shipped to the site before the release): the STM32F4 stub v6 and v7 (#134, #137, #139) and macOS small reads
+(#138, #140), so MD-9600 updates and backups work on hosts and Macs where they failed.
+
+Tools: `kf8s_build.py` reports upstream drift instead of refusing (#133).
+
+## v0.4.0, November 30, 2026
+
+A feature release, built from `release/0.4.0` (#114). Settings and channels carry over from v0.3.x: the new Freq trim
+VHF value starts at the old single trim value.
+
+Satellites:
+
+- **No clicks during a pass** (#103). The receive frequency follows Doppler in 1 kHz steps instead of 10 Hz, and a
+  transmit step no longer retunes the receiver.
+- **Passes predicted again on each open** (#102). Tools > Satellite predicts again every time it opens. Until the new
+  prediction is ready, it shows the last list, brought up to date.
+- **Screen stays on during a pass** (#108). While a tracked satellite is up, the backlight stays full on every screen,
+  whatever the squelch does. After LOS, a stop or a channel change, the normal dim and off times apply.
+- **Pass map on 128x64 screens** (#101, #109). The radar sits right of the text, from the title to the bottom edge.
+  Under the AOS/LOS row, the current elevation shows in large digits ("33°", "-12°" before AOS). The key hint row is
+  gone; the keys are the same.
+
+Receive and display:
+
+- **Monitor by default** (#96) now latches on NXDN, conventional P25 and M17 channels, and through every zone scan.
+- **"NAC any"** (#100) instead of "NAC F7E" where receive takes every NAC: the Home chip, the call screen and quick
+  settings.
+- **Whole caller record** (#94). The DMR and P25 call screens and dual watch's heard pane show the ID database record
+  by the room they have: callsign, name, then the rest on up to two rows. The slot or NAC moves after the ID.
+- **Dual watch** (#99). The active pane expands in every mode, as DMR and P25 did before.
+
+Radio:
+
+- **Freq trim per band** (#98). Settings > Advanced has Freq trim UHF and Freq trim VHF, one ppm value each.
+- **MD-9600 calibration** (#97). The factory calibration read was checked against OpenRTX. M17 keeps the two-point
+  modulation ratio when a DMR calibration byte is high. New debug link keys show the calibration values.
+
+Codeplug editor (site):
+
+- **CHIRP CSV append** (#95). Opening a CHIRP file adds its FM channels after the last channel, in a zone named after
+  the file, by default. Replace is the other choice. Rows the editor can't take (DMR, DN, P25, NXDN, or past 1024
+  channels or 68 zones) are listed by row number. A Crucible export now opens in CHIRP's generic CSV without errors.
+
+Tools: `tools/ci.sh` runs `reuse lint` through `uvx` when reuse isn't installed (#112); two false SPDX reports fixed
+(#110).
+
+## v0.3.1, November 29, 2026
+
+A fix release, the same day as v0.3.0. It merges RadioFoundry through `108d464b` (#88); v0.3.0 was cut before that
+merge, against RadioFoundry `5168a55d` (`kf8s_build.py --upstream`, #89).
+
+- **DMR parrot on simplex plays** (RadioFoundry #1275). A hotspot parrot that answered quickly could show as "Other
+  TG: not played" for the whole playback. On simplex, your own ID counts as your own only while you transmit;
+  through a repeater, a parrot that answers right after your echo ends plays.
+- **DMR calls that restart** (RadioFoundry #1235). A call whose sync was lost before any voice continues as one call
+  when its headers come back. The rest of #1235 (MD-380 receive, carrier-gated sync hunt) changes no Crucible radio.
+- **Site.** A menu in every page's band: Codeplug, Satellites, Docs. The channel editor is named Codeplug (ADR 001
+  revision 3). News posts show tables (#91).
+
+Settings and channels are the same as in v0.3.0.
+
+## v0.3.0, November 29, 2026
+
+The first full release: GitHub marks it the latest release, not a pre-release, and the [Crucible
+flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The v0.1.0 GitHub release is removed and its tag
+kept, so the flasher offers no test release. YSF is still incomplete (no Group Monitor, no data); what works is in the
+release. There is no 0.2.0: it was the queued version after v0.1.0 and was never released.
+
+Changes since v0.1.0 (pull request numbers in parentheses):
+
+- **YSF VW and V/D mode 1.** Receive and transmit, beside DN (#37, #42, #44). Voice mode and deviation per channel
+  and for the VFO, and in the Codeplug Editor (#38, #51). Quick setting 6 switches the current call between DN and VW
+  (#62). The MMDVM hotspot, the single frequency repeater and zone sharing are off, to leave flash for YSF VW and
+  M17 (#37).
+- **M17 voice.** Codec 2 3200 voice, receive and transmit, on kind 7 channels as the DM32 fork's codeplugs have them
+  (#48, #54, #56). Channel editor, VFO settings, your callsign, the Codeplug Editor and CSV (#57). On by default
+  (#60), with the STM32F4 radios' soft modem CPU fix (#58). Transmit level -30 dBFS by default (#61).
+- **Callsigns on the screen.** YSF and M17 calls show the caller's callsign, not "ID 0", also with the audio levels
+  on (#69). Dual watch panes do the same, and an M17 channel shows as M17 (#70).
+- **Conventional NXDN.** The unit ID from the codeplug and a 200 ms lead-in for repeater access (#53). Digital
+  monitor on NXDN and P25, and dual watch keeps each channel's monitor latch (#55).
+- **Satellites.** A longer list with six-digit IDs and listen-only satellites (#39); 18 satellites (#45). A position
+  without altitude counts as 0 m (#26). A UTC clock, kept through a restart on the STM32 radios, set from GPS, from
+  the menu or by the Satellite TLE page (#27, #28, #29, #50). A Maidenhead grid position (#31). Pass squelch from AOS
+  to LOS (#40).
+- **First install.** The flasher installs Crucible on a radio that runs the manufacturer's firmware, on every
+  Crucible radio, as well as updating one that runs RadioFoundry or Crucible (#66, ADR 001 revision 2).
+- **Documentation.** Crucible's own docs and FAQ at [/crucible/docs](https://tinker.wc8mi.net/crucible/docs/) (#74).
+- **Backup and restore.** Make a backup and Restore pages on the site, without an update (#77).
+- **Caller at a glance, My radio, one quick menu** (#86, ADR 009):
+  - **One call screen for P25, YSF and M17.** A played YSF or M17 call takes Home as a P25 call does, with the
+    caller's callsign in the large font, then DG-ID and voice mode (YSF) or CAN and destination (M17).
+  - **Settings > My radio lists its rows directly:** DMR ID, NXDN ID, P25 ID, YSF callsign, M17 callsign, YSF radio
+    ID, radio name and the two boot lines. The "DMR ID and name" level is gone. The NXDN and P25 IDs write the same
+    radio-wide records as the Codeplug Editor.
+  - **Quick menu: one layout in every mode.** Tile 3 is the mode's own setting (Tone, CC, Rooms, Rate, NAC or CAN).
+    Tile 5 is TX freq: set in the VFO, shown dimmed on a channel. Tile 6 is the monitor: Monitor on FM (now in the VFO
+    too), DMon on DMR, NXDN, P25 and M17 (a new M17 latch that hears every CAN), Voice mode on YSF. Tile 8 is whom
+    PTT calls: Talk to on DMR, Talkgroup on NXDN and P25 (the talk target picker), Target on M17. **Muscle memory:**
+    DMon on DMR, NXDN and P25 and Monitor on FM move from 5 to 6; NXDN Rate moves from 8 to 3; VOX and Privacy leave
+    the quick menu (VOX stays in Settings).
+  - **P25 radio default stored:** Settings > Talk & listen > P25 sets the NAC (sent and received, 0x293 by default)
+    and the Talkgroup (1 by default, or All), kept across a restart.
+  - **M17 destinations** take a callsign, a "#" address (#ECHO) or @ALL, on the radio and in the Codeplug Editor.
+  - **DMR basic privacy is a switch:** a Privacy On/Off row in Settings > Privacy, off by default. At the first start
+    after a firmware update it turns off; turn it on again in Settings.
+  - **P25 Talk to fix:** a target picked on a P25 channel went down the DMR path; it now sets the P25 talk group or
+    unit call.
+- **Dual watch fixes.** A look hears a digital carrier by its strength too (#76). DMR with no caller is not a call
+  (#81). A DMR call found during a look is muted (#82).
+- **P25 fixes.** Transmit is refused on a channel that the Open25 editor marked encrypted ("Encrypted: receive
+  only"); an AES channel with no key stays ours, and another editor's tag layout reads as unsupported (#67). The
+  256th call starts a stopped stream (#79). The IMBE frame sync bit is set on transmit (#83).
+- **Fixes from the Open25-DM32 and DM32-nxdn-p25 forks** (credited in CREDITS.md and the commits): the radio task
+  sets its next poll after the poll, which stops watchdog resets during scans (#71); a digital VFO scan skips the
+  listen bands instead of turning FM (#72); a scan step reads the start channel only with priority on (#80); and
+  the P25 and dual watch fixes above.
+- **Other fixes.** The microphone's DC is removed before the gain on AMBE transmit (DMR, YSF DN, NXDN) (#68). APRS
+  decodes a maximum-length AX.25 frame (#73). A DMR text message starts with CR LF, as MOTOTRBO sends it (#75). A CSV
+  channel with an unusable Mode is skipped, not made FM (#78). The Codeplug Editor offers only the Crucible radios'
+  modes, so no trunking (#47).
+- **Audio defaults.** Each firmware update turns Mic AGC, Digital AGC RX and Digital AGC TX On; you can turn each
+  Off, and it stays Off until the next firmware change (`CONFIG_AUDIO_AGC_ON_UPDATE`). The DM32's DMR, NXDN and YSF
+  transmit level is -30 dBFS by default, like the other radios: since the microphone's DC is removed (#68), its
+  -26 ran about 4 dB high (#85, ADR 003 revision 1).
+- **Tests and tools.** A codeplug regression check in CI (#67). Host and simulated-radio tests for YSF VW, the
+  satellite store and the gallery colors (#41, #49, #52); HIL tests for YSF VW and V/D mode 1 (#63). The `rfoundry`
+  tool no longer sends a flash log to RadioFoundry's API (#64).
+
+The settings record changed. If you go back to RadioFoundry, reset the settings.
 
 ## v0.1.0, November 27, 2026
 
@@ -60,16 +240,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.1.0`](https://github.com/wc8mi/crucible/releases/tag/v0.1.0) (pre-release) |
-| Firmware source | `e877e643` |
-| Upstream main included | `5168a55d` |
-| ZIP | `crucible-v0.1.0.zip` |
-| ZIP SHA-256 | `4bcfe7cebc2de7497a8b1b42725af822725154383d76ce18a70ace4a440c8894` |
+| Version | [`v0.5.1`](https://github.com/wc8mi/crucible/releases/tag/v0.5.1) (full release) |
+| Firmware source | `54139b02` |
+| Upstream main included | `55bfb9ab` |
+| ZIP | `crucible-v0.5.1.zip` |
+| ZIP SHA-256 | `1b19509bc0da3eac1634091279a183ccad6fc0f47689e765056b569ca594abd7` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.1.0).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.1).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 HR_C6000: power-up, the DMR receive path, the PCM audio stream and the speaker routing
 // (docs/spec/hardware-md9600.md 4, 6). The chip and its glue are the shared STM32 code: the configuration and voice
 // ports (platform/stm32f4/hrc/hrc_bus.c; MOSI is PE5 and MISO PE4 here, the voice port SPI1), the slot engine and its
@@ -33,6 +34,10 @@
 #include "hrc/dmr_glue.h"
 #include "hrc/i2s_pcm.h"
 #include "speaker_md9600.h"
+#include "afmute_md9600.h"
+#if MD9600_TX_SUBTONE
+#include "subtone_chip_md9600.h"
+#endif
 #if MD9600_FM_RX_TAP
 #include <string.h>
 #include "audio/resample/resample.h"
@@ -114,7 +119,15 @@ static void ref_offset(uint32_t hz)
 	if (!md9600_cal_ref_tune(band == MD9600_UHF, &off)) {
 		off = 0;
 	}
+	diag.ref = off;
 	count(hrc6000_set_ref_offset(&modem, off, false));
+}
+
+// The DMR modulation pair at hz, kept for the debug link (c6000.mod)
+static void dmr_pair(uint32_t hz, uint8_t *mod2, uint8_t *mod1)
+{
+	*mod2 = diag.mod2 = cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz);
+	*mod1 = diag.mod1 = cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz);
 }
 
 // --- speaker ---
@@ -122,6 +135,7 @@ static void ref_offset(uint32_t hz)
 // Two callers: the core's FM squelch (md9600_speaker_fm, radio task) and PCM (speaker_pcm, the audio task or the radio
 // task). The mutex keeps their register and pin writes from interleaving
 static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted;
+static bool click_suppress = true;	// Settings > Sound > Click suppress (the UI sets it at start-up)
 static SemaphoreHandle_t speaker_lock;
 
 // The codec DAC to the line out (4:0xE2 bit 1); in DMR also the codec under MCU control (4:0xE0 = 0xC9) with the I2S
@@ -148,7 +162,7 @@ static void speaker_apply(void)
 	}
 	md9600_speaker_t s = md9600_speaker_lines(fm_wanted, pcm_wanted, diag.dmr, band_vhf, warm_wanted);
 	if (s.af_mute) {
-		PIN_WRITE(PIN_AF_MUTE, true);	// mute first, then switch
+		md9600_af_set(md9600_af_mute_duty(true, click_suppress));	// mute first, then switch
 	}
 	if (s.codec_out && diag.up) {
 		codec_out();
@@ -156,7 +170,7 @@ static void speaker_apply(void)
 	PIN_WRITE(PIN_AF_BAND, s.af_vhf);
 	PIN_WRITE(PIN_FM_MUTE, s.fm_pass);
 	if (!s.af_mute) {
-		PIN_WRITE(PIN_AF_MUTE, false);	// switch first, then unmute
+		md9600_af_set(0);	// switch first, then unmute
 	}
 	diag.speaker = (uint8_t)((s.af_mute ? 0u : 1u) | (s.fm_pass ? 2u : 0u) | (s.codec_out ? 4u : 0u) |
 				 (warm_wanted ? 8u : 0u));
@@ -176,10 +190,17 @@ void md9600_speaker_fm(bool on, bool vhf)
 
 static bool fm_tx;
 
-// The tone generator for the 1750 Hz burst, the roger beep, DTMF and APRS (hrc6000_tx_pair)
-#if MD9600_TX_SIG
+// The tone generator for the 1750 Hz burst, the roger beep, DTMF, APRS and the DCS tail (hrc6000_tx_pair)
+#if MD9600_TX_SIG || MD9600_TX_SUBTONE
 static hrc6000_tx_sig_t tx_sig;
+#endif
+#if MD9600_TX_SIG
 static uint8_t tx_sig_dev;	// 4:0xA0 for the band and bandwidth of the transmission
+#endif
+#if MD9600_TX_SUBTONE
+static bool fm_uhf, fm_wide;			// the transmission's band and bandwidth
+static md9600_tone_override_t tone_override;	// the debug link's (RADIO op 47); any task writes it, tx() reads it
+static md9600_tone_plan_t tone_plan;		// the transmission's sub-audio
 #endif
 
 // The FM receive set-up (power-up and after an FM over): FM audio never passes through this chip, so it stays in DMR
@@ -212,11 +233,60 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide)
 		.mic_gain = FM_MIC_GAIN,
 	};
 	fm_tx = true;
+#if MD9600_TX_SUBTONE
+	fm_uhf = cfg.uhf;
+	fm_wide = wide;
+	tone_plan.path = MD9600_TONE_OFF;
+#endif
+	diag.ref = off;
+	diag.mod2 = cfg.mod2;
+	diag.mod1 = cfg.mod1;
 #if MD9600_TX_SIG
 	tx_sig_dev = hrc6000_fm_deviation(cfg.uhf, wide).dtmf;
 #endif
 	count(hrc6000_set_mode_fm_tx(&modem, &cfg));
 }
+
+#if MD9600_TX_SUBTONE
+md9600_tone_path_t md9600_c6000_tx_subtone(const subtone_t *tone)
+{
+	md9600_tone_override_t o = tone_override;
+	md9600_tone_plan(tone, fm_uhf, fm_wide, &o, &tone_plan);
+	if (tone_plan.path == MD9600_TONE_CHIP) {
+		bool ok = fm_tx && md9600_tone_chip_start(&modem, &tone_plan);
+		if (fm_tx) {
+			count(ok);
+		}
+		if (!ok && fm_tx) {
+			count(hrc6000_tones_off(&modem));	// a half-written generator stays silent
+		}
+		if (!ok) {
+			tone_plan.path = MD9600_TONE_PWM;	// PC7 then: the tone the channel needs beats a clean carrier
+		}
+	}
+	return tone_plan.path;
+}
+
+bool md9600_c6000_tx_subtone_tail(bool on)
+{
+	return fm_tx && md9600_tone_chip_tail(&modem, &tx_sig, &tone_plan, on);
+}
+
+bool md9600_c6000_tone_override(uint8_t source, uint8_t level, uint8_t flags)
+{
+	if (source > MD9600_TONE_SRC_PWM || (flags & ~MD9600_TONE_FLAGS) != 0) {
+		return false;
+	}
+	tone_override = (md9600_tone_override_t){ .source = source, .level = level, .flags = flags };
+	return true;
+}
+
+void md9600_c6000_tone_diag(md9600_tone_override_t *o, md9600_tone_plan_t *p)
+{
+	*o = tone_override;
+	*p = tone_plan;
+}
+#endif
 
 #if MD9600_TX_SIG
 
@@ -315,7 +385,7 @@ void md9600_c6000_fm_tx_end(void)
 		return;
 	}
 	inject_stop();
-#if MD9600_TX_SIG
+#if MD9600_TX_SIG || MD9600_TX_SUBTONE
 	count(hrc6000_tx_pair(&modem, &tx_sig, 0, 0, 0));
 #endif
 	fm_tx = false;
@@ -444,6 +514,7 @@ void md9600_c6000_init(void)
 	count(hrc6000_tones_off(&modem));	// with the init's 0x80 the chip never syncs on DMR (hardware-md9600.md 4.2)
 	diag.up = hrc_read(&modem, 4, 0x10, &diag.r10);
 	stm32_hrc_dmr_init(&modem, &dmr_board);
+	md9600_af_init();	// AF_SW from the GPIO to TIM4, still fully muted
 	speaker_apply();
 }
 
@@ -470,9 +541,9 @@ void md9600_c6000_mode(bool dmr, uint32_t hz)
 	if (dmr) {
 #if CONFIG_DMR
 		count(hrc6000_rx_iq_swap(&modem, iq_swap(hz), false));
-		count(hrc6000_dmr_enter(&modem, cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz),
-					cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz),
-					hrc_mic_gain_steps(DMR_MIC_GAIN, mic_input_steps)));
+		uint8_t m2, m1;
+		dmr_pair(hz, &m2, &m1);
+		count(hrc6000_dmr_enter(&modem, m2, m1, hrc_mic_gain_steps(DMR_MIC_GAIN, mic_input_steps)));
 #endif
 		ref_offset(hz);
 		tuned_hz = hz;
@@ -513,8 +584,9 @@ void md9600_c6000_retune(uint32_t hz)
 #endif
 	if (diag.dmr && hz != tuned_hz) {
 		// New channel: its modulation pair, and the receiver searches again
-		count(hrc_set_mod_gain(&modem, cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz),
-				       cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz)));
+		uint8_t m2, m1;
+		dmr_pair(hz, &m2, &m1);
+		count(hrc_set_mod_gain(&modem, m2, m1));
 		stm32_hrc_dmr_rx_restart();
 	}
 	tuned_hz = hz;
@@ -583,6 +655,14 @@ static void speaker_warm(bool on)
 	speaker_apply();
 }
 
+// Click suppression (hal_audio_t.click_suppress): the next mute, and a mute in force now, at the partial duty or fully
+// off
+static void set_click_suppress(bool on)
+{
+	click_suppress = on;
+	speaker_apply();
+}
+
 // The amplifier takes about 60 ms from unmute to sound (by a microphone at the speaker: with the default 20 ms lead-in
 // a lone 25 or 40 ms beep was lost and longer ones lost their start; with 80 ms every beep plays whole). A mobile on
 // a supply: the amplifier stays up for 30 s after the last key, PTT, reception or beep, so those play at once
@@ -591,7 +671,8 @@ const hal_audio_t md9600_audio = { .start = audio_start, .stop = audio_stop, .sp
 #if CONFIG_P25_PARROT
 				   .spk_pending = stm32_i2s_pcm_spk_pending,
 #endif
-				   .stream_stats = stm32_i2s_pcm_stream_stats };
+				   .stream_stats = stm32_i2s_pcm_stream_stats, .click_suppress = set_click_suppress,
+				   .mute_duty = md9600_af_duty_now };
 #endif
 
 #if CONFIG_DMR && (CONFIG_AUDIO_PROBE || MD9600_FM_RX_TAP)

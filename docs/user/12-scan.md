@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Scan and Dual Watch
 
@@ -10,6 +11,7 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 |---|---|
 | **OK**, **6** (Tools), **1** (Scan) | **Back** on Home |
 | A side key set to **Scan** (Settings > Keys) | The same key again |
+| Hold **Up** or **Down** on Home (**Settings > Keys > Hold Up/Down** is **Scan**, the default) | Hold **Up** or **Down** again |
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.
@@ -121,11 +123,19 @@ then the zones. Pick a zone to see its channels, or **VFO** to watch a VFO frequ
 Each channel has a letter, its name, what **PTT** talks to (the talkgroup, or the frequency on FM), its frequency and
 its zone. The selected channel has an arrow under its letter.
 
+While a call comes in or you transmit, that channel takes most of the screen. It shows the caller large (a name and
+location from the ID database, an ID, or a callsign), then the talkgroup, DG-ID or CAN, or why the call isn't played.
+When you transmit, it shows TALKING and the time. The other channel shrinks to its name and one line. When the call
+ends, both channels are the same size again.
+
+<img src="../ux/screens/240x320/home_dual_rx_nxdn.png" width="200" alt="Dual watch Home, an NXDN call on A">
+<img src="../ux/screens/240x320/home_dual_not_played.png" width="200" alt="Dual watch Home, a call that is not played">
+
 | You see | It means |
 |---|---|
 | **PTT**, a filled letter and an arrow | This is the selected channel: **PTT** talks here |
-| **TX** (red) and "TALKING on A" | You are transmitting on A |
-| **RX** (green) and "Receiving on B" | A call is coming in on B. The channel shows who is calling, with RX at the right of that line |
+| **TX** (red) and TALKING | You are transmitting on this channel |
+| **RX** (green) | A call is coming in on this channel. The channel shows who is calling |
 | "B Joe Smith TG 91 10s ago" | The last calls, newest first, with their channel |
 | "Heard 7s ago" (on the channel) | When the last call on this channel ended, where it fits: amber for the newest call, dim for the other channel |
 | **Busy** (green, on the channel) | The radio is waiting for a reply on the other channel and found a signal here. It is not played yet: the radio goes to it when the wait ends |
@@ -147,6 +157,8 @@ Turn on **Settings > Talk > Dual watch talk back** (off by default) and **PTT** 
 the other channel, that channel becomes the selected one ("Talk back on B"), so **PTT** answers there. The 10 s timer
 starts over with each reply and each call there. After it, the selection goes back ("Talking on A"). **#**, **1**, the
 **A/B** key or **Left** / **Right** go back at once. While it is on, the hint row says "# 1 back to A  Back stop".
+DMR that names no caller or talkgroup (a repeater's idle signal) shows "DMR call" while it lasts but is not a call: it
+starts no talk back and is not listed under the panes.
 
 <img src="../ux/screens/240x320/home_dual_talk_back.png" width="200" alt="Talk back on B">
 

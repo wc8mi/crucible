@@ -36,7 +36,6 @@ typedef enum {
 	SCR_ZCHANNEL, SCR_ZPICK, SCR_ZONEEDIT, SCR_ZONEDEL,	// the zone editor (ui.md 2.2): Channel actions, Add
 								// channel, Zone options, Delete zone
 	SCR_CHZONES,			// the channel editor's Zones: in which zones the channel is (arg = its number)
-	SCR_DMR_ID,			// the radio's own DMR ID (Settings > My radio)
 	SCR_REF_TRIM,			// the reference trim (Settings > Advanced > Freq trim)
 	SCR_GPS,			// Tools > Position's pages (CONFIG_GPS_SKY): status, sky, signal, grid
 	SCR_CONTACT_EDIT,		// the contact editor (CONFIG_CONTACT_EDIT): a new contact, from ui_target
@@ -69,6 +68,9 @@ typedef enum {
 #endif
 #if CONFIG_TX_POWER_MENU
 	SCR_POWER,			// all power levels: arg 0 temporary, 1 radio default
+#endif
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+	SCR_M17_TARGET,			// quick tile 8 on M17: the radio default's destination (ADR 009 3.8)
 #endif
 	SCR_COUNT
 } ui_scr_t;

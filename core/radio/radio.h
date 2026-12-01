@@ -78,6 +78,7 @@ typedef enum {
 	TXDENY_AES_WAIT,	// AES: the MI reservation is not saved yet (dmrAesSeq_t)
 	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
 	TXDENY_AES_MIGRATION,	// AES: legacy settings require owner recovery and restart
+	TXDENY_ENCRYPTED,	// a P25 channel marked encrypted, which this firmware can't send (p25-codeplug.md 2.4)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -522,6 +523,8 @@ typedef struct {
 				// back, the VFO in FM instead
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
+	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
+				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot
 	// Scan (CONFIG_SCAN; all 0 otherwise)
 	uint8_t scan;		// scan_kind_t: 0 off, 1 zone, 2 VFO, 3 dual watch
@@ -534,6 +537,7 @@ typedef struct {
 				// at it during the wait after a call on the other (shown, not played)
 	uint8_t dual_sel;	// dual watch: the selected channel as last asked for (0 A, 1 B); the UI follows a change
 				// it didn't ask for (the debug link)
+	uint8_t dual_at;	// dual watch: the channel the receiver is on (0 A, 1 B), whose settings the view shows
 	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle): the UI keeps it off
 	// FM extras
 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
@@ -740,11 +744,13 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void radio_req_m17_settings(const radio_m17_settings_t *s);
 #endif
 // A channel whose monitor key toggles digital monitor (the hear all latch) on its release instead of opening the
-// squelch while held: DMR, and conventional NXDN and P25. The radio core and the UI both ask this
+// squelch while held: DMR, conventional NXDN and P25, and M17 (every CAN; ADR 009 3.3). The radio core and the UI
+// both ask this
 static inline bool radio_dmon_mode(const channel_t *ch)
 {
 	return (CONFIG_DMR && ch->mode == RADIO_MODE_DMR) || (CONFIG_NXDN && ch->mode == RADIO_MODE_NXDN) ||
-	       (CONFIG_P25 && ch->mode == RADIO_MODE_P25 && !codeplug_kind_trunked(ch->kind));
+	       (CONFIG_P25 && ch->mode == RADIO_MODE_P25 && !codeplug_kind_trunked(ch->kind)) ||
+	       (CONFIG_DMR && CONFIG_M17 && ch->mode == RADIO_MODE_M17);
 }
 #if CONFIG_DMR
 void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window
@@ -769,6 +775,10 @@ void radio_req_vfo_sfr(uint8_t a);
 // Hear all latched on (every talkgroup on our slot, as while MONITOR is held) until off or the channel changes. On
 // NXDN and P25 the same latch hears every RAN or NAC and every group (digital monitor, nxdn.md 6.5, p25.md 7.5)
 void radio_req_dmr_hear_all(bool on);
+// Dual watch: hear all latched on channel `side` (0 A, 1 B), only while the receiver is on it (view.dual_at), so a hop
+// between the look and the request latches nothing. radio_req_dmr_hear_all acts on the selected channel instead.
+// Each channel keeps its latch across hops (dual_keep). Hear all by default asks for each channel once per watch
+void radio_req_dual_hear_all(uint8_t side);
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
 // focused transmits to it once (one-shot) and keeps it as the talk target for the reply window, then the channel's
 // (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once

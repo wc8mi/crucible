@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Dual watch (docs/ux/dual-watch.md): two channels on Home, A and B, each a channel of any zone or the VFO. One of
 // them is selected: PTT transmits on it and the watch goes on after, and Home's keys (Up / Down, the knob, digits,
 // quick settings) act on it as they act on the one channel of the single Home. The A/B key, Left / Right or # 1
@@ -178,8 +179,9 @@ static uint8_t shown_mode(const channel_t *c)
 {
 	if (!codeplug_kind_built(c->kind) || c->kind == CODEPLUG_KIND_DMR_TRUNK)
 		return c->mode;
-	// The other kinds a build runs: P25 (trunked too), NXDN and YSF
-	return c->kind == CODEPLUG_KIND_NXDN ? RADIO_MODE_NXDN : c->kind == CODEPLUG_KIND_YSF ? RADIO_MODE_YSF : RADIO_MODE_P25;
+	// The other kinds a build runs: P25 (trunked too), NXDN, YSF and M17
+	return c->kind == CODEPLUG_KIND_NXDN ? RADIO_MODE_NXDN : c->kind == CODEPLUG_KIND_YSF ? RADIO_MODE_YSF :
+	       c->kind == CODEPLUG_KIND_M17 ? RADIO_MODE_M17 : RADIO_MODE_P25;
 }
 
 static void pane_fill(uint8_t i)
@@ -848,17 +850,36 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
 	if (p->mode == RADIO_MODE_YSF)
 		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
+	if (p->mode == RADIO_MODE_M17)
+		return TR(DUAL_VALUE_M17_CALL, "M17 call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
-// "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last. Without a
-// DMR caller: what pane p hears ("FM signal")
+// "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last (NXDN: the
+// unit ID, "1234 TG 5"). YSF and M17 name the caller by callsign (name): "N1ABC DG-ID 12" on YSF, the callsign alone
+// on M17. Without a caller: what pane p hears ("FM signal")
 static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr, uint32_t src, const char *name,
 			uint32_t dst, bool group)
 {
 	sbuf_t b;
 	sb_init(&b, out, len);
-	if ((!dmr && p->mode != RADIO_MODE_P25) || (!src && !dst)) {
+	if (!dmr && (p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17)) {
+		if (!name[0]) {
+			sb_str(&b, signal_word(p, dmr));
+		} else if (p->mode == RADIO_MODE_YSF) {
+			sb_str(&b, TEXT_ALT_OPEN);
+			sb_str(&b, name);
+			sb_str(&b, " DG-ID ");
+			sb_u32(&b, dst, 2);
+			sb_str(&b, TEXT_ALT_NEXT);
+			sb_str(&b, name);
+			sb_str(&b, TEXT_ALT_CLOSE);
+		} else {
+			sb_str(&b, name);
+		}
+		return;
+	}
+	if ((!dmr && p->mode != RADIO_MODE_P25 && p->mode != RADIO_MODE_NXDN) || (!src && !dst)) {
 		sb_str(&b, signal_word(p, dmr));
 		return;
 	}
@@ -1151,10 +1172,13 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 #if CONFIG_DMR
 			if (x->dmr)
 				x->heard = v->dmr.state == RDMR_RX && v->dmr.codec;
-			x->src = v->dmr.call.src;
-			x->dst = v->dmr.call.dst;
-			x->group = v->dmr.call.group;
-			strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
+			// The call fields are the last call's while the engine is idle: a bare signal names no one
+			if (!x->dmr || v->dmr.state != RDMR_IDLE) {
+				x->src = v->dmr.call.src;
+				x->dst = v->dmr.call.dst;
+				x->group = v->dmr.call.group;
+				strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
+			}
 #endif
 #if CONFIG_P25
 			if (shown_mode(&v->ch) == RADIO_MODE_P25) {
@@ -1164,19 +1188,49 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				x->heard = (v->p25.flags & RADIO_P25_PLAYED) != 0;
 			}
 #endif
+#if CONFIG_YSF
+			if (shown_mode(&v->ch) == RADIO_MODE_YSF && (v->ysf.flags & RADIO_YSF_RX) != 0) {
+				x->src = 0;	// the caller is its callsign
+				x->dst = v->ysf.dgid;
+				str_copy(x->src_name, sizeof x->src_name, v->ysf.src);
+				x->heard = (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
+			}
+#endif
+#if CONFIG_M17
+			if (shown_mode(&v->ch) == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0) {
+				x->src = 0;	// the caller is its callsign
+				x->dst = v->m17.can;
+				str_copy(x->src_name, sizeof x->src_name, v->m17.src);
+				x->heard = (v->m17.flags & RADIO_M17_PLAYED) != 0;
+			}
+#endif
+#if CONFIG_NXDN
+			if (shown_mode(&v->ch) == RADIO_MODE_NXDN && (v->nxdn.flags & RADIO_NXDN_RX) != 0) {
+				x->src = v->nxdn.src;
+				x->dst = v->nxdn.dst;
+				x->group = (v->nxdn.flags & RADIO_NXDN_UNIT) == 0;
+				x->heard = (v->nxdn.flags & RADIO_NXDN_PLAYED) != 0;
+			}
+#endif
 		}
 	}
 	uint8_t sel0 = d->sel, back0 = d->back_to;
 	uint8_t heard = UI_DUAL_NONE;
+	// DMR with neither caller nor destination (sync, an idle repeater, a carrier) shows as "DMR call" while it lasts, but
+	// is no call: it isn't listed and starts no talk back
+	static bool anon[2];
 	for (uint8_t i = 0; i < 2; i++) {
 		ui_dual_pane_t *p = &d->pane[i];
 		ui_dual_rx_t *x = &r[i];
-		if (p->rx && !x->active) {
+		if (p->rx && !x->active && !anon[i]) {
 			call_ended(d, i, now);
 			if (d->talk_back && i != d->sel && v->state != RS_TX)
 				talk_back(d, i, now);
 		}
 		if (x->active) {
+			// a caller or destination seen once makes it a call, even if the engine ends a tick before the signal
+			bool none = x->dmr && x->src == 0 && x->dst == 0;
+			anon[i] = p->rx ? anon[i] && none : none;
 			if (p->mode == RADIO_MODE_P25)
 				str_copy(x->src_name, sizeof x->src_name, ui_svc_p25_name(x->src));
 			if (x->heard)

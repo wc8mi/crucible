@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""The reference trim (radio-features.md 6.1) over the debug link's SETTING op 35, RAM only.
+# Copyright (c) 2026 David Behnke
+"""The reference trims (radio-features.md 6.1) over the debug link's SETTING ops 35 (UHF) and 38 (VHF), RAM only.
 
-A trim in range (ppb) is taken, rounded to 100 ppb, and shows as `ref_trim` in the storage section; past +-10000 ppb
+A trim in range (ppb) is taken, rounded to 10 ppb, and shows as `ref_trim` in the storage section; past +-10000 ppb
 (10.0 ppm) it is refused (bad argument) and the trim in effect stays. The stored setting (`settings.ref_trim`) isn't changed, and the
-trim in effect before is put back. Skipped on a radio without the trim (`ref_trim=-`).
+trim in effect before is put back. Skipped on a radio without the trim (`ref_trim=-`). The VHF trim
+(`ref_trim_vhf`, `settings.ref_trim_vhf`) the same, leaving the UHF one; the board has the one for the band it is
+tuned on (`ref_trim_board`).
 
 test_ref_trim_moves_carrier (radio_tx, --allow-rf; the SDR bench): the FM VFO on --fm-mhz, lowest power, no tone,
-keyed at trims 0, +5.0 and -5.0 ppm. Each trim moves the carrier from the one at 0 by trim x f within
+keyed at trims 0, +5.0 and -5.0 ppm (the trim of that frequency's band). Each trim moves the carrier from the one at 0 by trim x f within
 CARRIER_TOL_PPB of the carrier (5.0 ppm of a UHF carrier is about 2.3 kHz): the board's scale, its sign and that the
 trim reaches the transmitter. The trim in effect before is put back.
 """
@@ -29,9 +32,14 @@ TRIM_SETTLE_S = 3.0
 CARRIER_TOL_PPB = 260
 
 
-def trim_view(radio):
+def trim_view(radio, key="ref_trim"):
     v = radio.link.view(["storage"])
-    return v.get("ref_trim"), v.get("settings.ref_trim")
+    return v.get(key), v.get("settings." + key)
+
+
+def band_key(mhz):
+    """The setting that trims mhz: VHF below 300 MHz (radio/ref_trim.h REF_TRIM_VHF_TOP_HZ)."""
+    return "ref_trim_vhf" if mhz < 300 else "ref_trim"
 
 
 @pytest.mark.feature("ref_trim")
@@ -43,12 +51,15 @@ def test_ref_trim_setting(radio):
         skip("not_built", "the reference trim is not written for this radio (no hal_radio_t.ref_trim)")
     before = int(now)
     try:
-        radio.link.setting("ref_trim", -1240)
+        radio.link.setting("ref_trim", -1244)
         time.sleep(0.06)        # the radio request rate limit
-        assert trim_view(radio) == ("-1200", stored), "a trim in range is taken, rounded to 100 ppb, not stored"
+        assert trim_view(radio) == ("-1240", stored), "a trim in range is taken, rounded to 10 ppb, not stored"
         radio.link.setting("ref_trim", 10000)
         time.sleep(0.06)
         assert trim_view(radio)[0] == "10000"
+        hz = radio.link.view(["storage"]).get("ref_trim_hz")
+        if hz is not None:      # what 10.00 ppm moves a 440 MHz carrier by, as the board places it
+            assert abs(int(hz) - 4400) <= 80, f"ref_trim_hz={hz} at 10.00 ppm"
         with pytest.raises(DebugLinkError):
             radio.link.setting("ref_trim", 10100)
         time.sleep(0.06)
@@ -60,6 +71,32 @@ def test_ref_trim_setting(radio):
         radio.link.setting("ref_trim", before)
         time.sleep(0.06)
     assert trim_view(radio) == (str(before), stored)
+
+
+@pytest.mark.feature("ref_trim")
+def test_ref_trim_vhf_setting(radio):
+    now, stored = trim_view(radio, "ref_trim_vhf")
+    if now is None:
+        skip("not_built", "the firmware has no VHF reference trim keys (older firmware)")
+    if now == "-":
+        skip("not_built", "the reference trim is not written for this radio (no hal_radio_t.ref_trim)")
+    before = int(now)
+    uhf = trim_view(radio)
+    try:
+        radio.link.setting("ref_trim_vhf", -3044)
+        time.sleep(0.06)
+        assert trim_view(radio, "ref_trim_vhf") == ("-3040", stored), "taken, rounded to 10 ppb, not stored"
+        assert trim_view(radio) == uhf, "the VHF trim leaves the UHF one"
+        board = radio.link.view(["storage"]).get("ref_trim_board")
+        assert board in (uhf[0], "-3040"), f"the board has one of the two trims, not {board}"
+        with pytest.raises(DebugLinkError):
+            radio.link.setting("ref_trim_vhf", 10100)
+        time.sleep(0.06)
+        assert trim_view(radio, "ref_trim_vhf") == ("-3040", stored), "a refused trim leaves the one in effect"
+    finally:
+        radio.link.setting("ref_trim_vhf", before)
+        time.sleep(0.06)
+    assert trim_view(radio, "ref_trim_vhf") == (str(before), stored)
 
 
 def carrier_hz(radio, sdr_bench, mhz, tag):
@@ -87,15 +124,19 @@ def test_ref_trim_moves_carrier(fm_vfo, sdr_bench, pytestconfig):
     if now == "-":
         skip("not_built", "the reference trim is not written for this radio (no hal_radio_t.ref_trim)")
     mhz = rig(pytestconfig, "fm-mhz")
+    key = band_key(mhz)
+    now, _ = trim_view(radio, key)
+    if now is None:
+        skip("not_built", f"the firmware has no {key} key (older firmware)")
     set_fm(radio, False, "none", 0)
     before = int(now)
     try:
-        radio.link.setting("ref_trim", 0)
+        radio.link.setting(key, 0)
         time.sleep(TRIM_SETTLE_S)
         base = carrier_hz(radio, sdr_bench, mhz, "trim0")
         print(f"trim 0: carrier {base:+d} Hz")
         for ppb in TRIMS_PPB:
-            radio.link.setting("ref_trim", ppb)
+            radio.link.setting(key, ppb)
             time.sleep(TRIM_SETTLE_S)
             hz = carrier_hz(radio, sdr_bench, mhz, f"trim{ppb:+d}")
             want = round(ppb * mhz / 1000)
@@ -104,5 +145,5 @@ def test_ref_trim_moves_carrier(fm_vfo, sdr_bench, pytestconfig):
             assert abs(hz - base - want) <= tol, \
                 f"trim {ppb} ppb moved the carrier {hz - base:+d} Hz, want {want:+d} +-{tol}"
     finally:
-        radio.link.setting("ref_trim", before)
+        radio.link.setting(key, before)
         time.sleep(0.06)

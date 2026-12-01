@@ -3235,7 +3235,8 @@ static int32_t ced_val_or(int32_t stored)
 }
 
 #if UI_AIR_CONV
-// The NAC (hex) or RAN, received then sent where they differ ("F7E/293"); editing, the value on the spinner
+// The NAC (hex) or RAN, received then sent where they differ ("any/293": F7E takes every NAC); editing, the value
+// on the spinner, as typed
 #if CONFIG_YSF
 // A YSF channel's voice mode (ysf_cp_voice_t) as the editor shows it; VW also in a build that sends it as DN
 static const char *ysf_voice_name(uint8_t voice)
@@ -3288,6 +3289,11 @@ static void sb_ced_code(sbuf_t *b, const channel_t *ch, bool editing)
 #endif
 	for (uint8_t k = 0; k < 2; k++) {
 		uint16_t x = k ? tx : rx;
+#if CONFIG_P25
+		if (hex && !editing)
+			ui_sb_nac(b, x);
+		else
+#endif
 		if (hex)
 			sb_hex(b, x, 3);
 		else
@@ -3821,7 +3827,7 @@ static void ced_dest_kept(void)
 	while (n > 0 && ced_dest[n - 1] == ' ')
 		ced_dest[--n] = '\0';
 	if (!m17_dest_ok(ced_dest)) {
-		ui_toast(TR(SET_TOAST_M17_DEST_CHARS, "Letters, digits, - / . and spaces only"));
+		ui_toast(TR(M17_TOAST_DEST_RULES, "A callsign, a # address or @ALL"));
 		return;
 	}
 	str_copy(ced_air.m17.dest, sizeof ced_air.m17.dest, strcmp(ced_dest, "ALL") == 0 ? "" : ced_dest);
@@ -5186,23 +5192,34 @@ static const ui_scr_def_t info_screen = {
 	.select = info_select, .title = info_title, .body = info_body,
 };
 
-// ======================= My radio: DMR ID and names (Settings > My radio) =======================
-// The radio's own DMR ID (CONFIG_DMR) and the codeplug's name fields: the radio name and the two boot screen lines,
-// all saved in the codeplug (a CPS read shows them). On the ID row digits type a new one, OK writes it. Typed as the
-// channel editor's Own ID (ui.md 2.1): a digit past CODEPLUG_DMR_ID_MAX is refused, BACK takes the last digit back and
-// with none typed leaves the ID unchanged. OK on a name row opens the text entry; keeping it writes the name
+// ======================= My radio: IDs and names (Settings > My radio) =======================
+// The radio's own DMR ID (CONFIG_DMR), its NXDN unit ID (CONFIG_NXDN), the YSF and M17 callsigns and the codeplug's
+// name fields: the radio name and the two boot screen lines, all saved in the codeplug (a CPS read shows them). The
+// rows are Settings > My radio's own (s_my_radio, SA_MY_ROW + the row), so Find reaches each. On an ID row digits type
+// a new one, OK writes it. Typed as the channel editor's Own ID (ui.md 2.1): a digit past the ID's top is refused,
+// BACK takes the last digit back and with none typed leaves the ID unchanged. The NXDN ID takes 0: no ID of its own,
+// the DMR ID's ("Same as DMR ID"). OK on a name row opens the text entry; keeping it writes the name
 
 enum {
 #if CONFIG_DMR
 	MY_ID,
 #endif
-	MY_NAME, MY_BOOT1, MY_BOOT2,
+#if CONFIG_NXDN
+	MY_NXDN_ID,		// the radio-wide NXDN unit ID (nxdn-codeplug.md 1)
+#endif
+#if CONFIG_P25
+	MY_P25_ID,		// the radio-wide P25 unit ID (p25-codeplug.md 1; ADR 009 2)
+#endif
 #if CONFIG_YSF
-	MY_YSF_CALL, MY_RID,	// read only: what YSF sends about this radio (docs/spec/ysf.md 6)
+	MY_YSF_CALL,
 #endif
 #if CONFIG_M17
 	MY_M17_CALL,		// what M17 sends as (m17-codeplug.md 3)
 #endif
+#if CONFIG_YSF
+	MY_RID,			// read only: what YSF sends about this radio (docs/spec/ysf.md 6)
+#endif
+	MY_NAME, MY_BOOT1, MY_BOOT2,
 	MY_COUNT };
 static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO, [MY_BOOT1] = UI_NAME_BOOT1, [MY_BOOT2] = UI_NAME_BOOT2,
 #if CONFIG_YSF
@@ -5220,10 +5237,17 @@ static uint32_t my_text_serial;
 static uint32_t dmr_id_value;
 static uint8_t dmr_id_len;		// digits typed
 static bool dmr_id_editing;
+static uint8_t dmr_id_row;		// the ID row being typed: MY_ID, MY_NXDN_ID or MY_P25_ID
 static uint32_t dmr_id_saved, dmr_id_serial;	// the ID just saved, shown until the codeplug's serial moves on
+#if CONFIG_NXDN
+static int32_t nxdn_id_saved = -1;	// the NXDN ID just saved (0: the DMR ID's), -1 none
+static uint32_t nxdn_id_serial;
 #endif
-
-static uint16_t dmr_id_count(void) { return MY_COUNT; }
+#if CONFIG_P25
+static int32_t p25_id_saved = -1;	// the same for P25
+static uint32_t p25_id_serial;
+#endif
+#endif
 #if DATA_IDS
 static void ds_forget(void);	// Data services, below
 #endif
@@ -5237,10 +5261,37 @@ void ui_menus_save_failed(void)
 #if CONFIG_DMR
 	dmr_id_saved = 0;
 #endif
+#if CONFIG_NXDN
+	nxdn_id_saved = -1;
+#endif
+#if CONFIG_P25 && CONFIG_DMR
+	p25_id_saved = -1;
+#endif
 #if DATA_IDS
 	ds_forget();
 #endif
 }
+
+#if CONFIG_DMR
+// The own DMR ID as My radio shows it: the one just saved until the codeplug read catches up, else the codeplug's
+static uint32_t my_dmr_id(void)
+{
+	return dmr_id_saved != 0 && codeplug_serial() == dmr_id_serial ? dmr_id_saved :
+	       (uint32_t)ui_svc_setting_get(UI_SET_DMR_ID);
+}
+#endif
+
+#if CONFIG_NXDN
+// What NXDN sends with no NXDN ID of its own (nxdn_unit_id_decode): the DMR ID where it fits, else unit 1
+static void nxdn_id_fallback(sbuf_t *b)
+{
+	uint32_t dmr = my_dmr_id();
+	if (dmr >= 1u && dmr <= RADIO_NXDN_UNIT_MAX)
+		sb_str(b, TR(MYID_VALUE_SAME_AS_DMR_ID, "Same as DMR ID"));
+	else
+		sb_u32(b, 1u, 1);	// no DMR ID, or one too long for NXDN
+}
+#endif
 
 static void dmr_id_item(uint16_t i, ui_item_t *it)
 {
@@ -5249,9 +5300,9 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 #if CONFIG_DMR
 	if (i == MY_ID) {
 		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DMR_ID, "DMR ID"));
-		uint32_t v = dmr_id_editing ? dmr_id_value : dmr_id_saved != 0 && codeplug_serial() == dmr_id_serial ?
-			     dmr_id_saved : (uint32_t)ui_svc_setting_get(UI_SET_DMR_ID);
-		if (dmr_id_editing) {
+		bool editing = dmr_id_editing && dmr_id_row == MY_ID;
+		uint32_t v = editing ? dmr_id_value : my_dmr_id();
+		if (editing) {
 			if (dmr_id_len > 0)
 				sb_u32(&b, v, 1);
 			sb_chr(&b, '_');		// what is typed so far, as the channel editor: "3101_"
@@ -5261,6 +5312,46 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 		} else {
 			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));	// DMR transmit is refused until there is one
 		}
+		return;
+	}
+#endif
+#if CONFIG_NXDN
+	if (i == MY_NXDN_ID) {
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_NXDN_ID, "NXDN ID"));
+		if (dmr_id_editing && dmr_id_row == MY_NXDN_ID) {
+			if (dmr_id_len > 0)
+				sb_u32(&b, dmr_id_value, 1);
+			sb_chr(&b, '_');
+			it->flags |= UI_ITEM_EDIT;
+			return;
+		}
+		uint32_t v = nxdn_id_saved >= 0 && codeplug_serial() == nxdn_id_serial ? (uint32_t)nxdn_id_saved :
+			     ui_svc_nxdn_unit_id();
+		if (v != 0)
+			sb_u32(&b, v, 1);
+		else
+			nxdn_id_fallback(&b);	// none of its own, or out of range
+		return;
+	}
+#endif
+#if CONFIG_P25 && CONFIG_DMR
+	if (i == MY_P25_ID) {
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_P25_ID, "P25 ID"));
+		if (dmr_id_editing && dmr_id_row == MY_P25_ID) {
+			if (dmr_id_len > 0)
+				sb_u32(&b, dmr_id_value, 1);
+			sb_chr(&b, '_');
+			it->flags |= UI_ITEM_EDIT;
+			return;
+		}
+		uint32_t v = p25_id_saved >= 0 && codeplug_serial() == p25_id_serial ? (uint32_t)p25_id_saved :
+			     ui_svc_p25_unit_id();
+		if (v != 0)
+			sb_u32(&b, v, 1);
+		else if (my_dmr_id() != 0)
+			sb_str(&b, TR(MYID_VALUE_SAME_AS_DMR_ID, "Same as DMR ID"));	// every DMR ID fits P25
+		else
+			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
 		return;
 	}
 #endif
@@ -5315,19 +5406,6 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	sb_str(&b, name[0] != 0 ? name : TR(VALUE_NONE, "None"));
 }
 
-// My Radio's and Data Services' text above the rows, one buffer (the two screens never show together)
-static char id_body[48];
-
-static const char *dmr_id_body(void)
-{
-	sbuf_t b;
-	sb_init(&b, id_body, sizeof id_body);
-	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
-	sb_chr(&b, '\n');
-	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);		// as the info page it replaces
-	return id_body;
-}
 
 #if CONFIG_CHANNEL_EDIT
 static void my_text_kept(void)
@@ -5370,9 +5448,34 @@ static void my_text_kept(void)
 #endif
 
 #if CONFIG_DMR
-static void dmr_id_begin(void)
+// A row digits type: the DMR ID, the NXDN ID
+static bool my_id_row(uint16_t i)
+{
+#if CONFIG_NXDN
+	if (i == MY_NXDN_ID)
+		return true;
+#endif
+#if CONFIG_P25
+	if (i == MY_P25_ID)
+		return true;
+#endif
+	return i == MY_ID;
+}
+
+static bool my_p25_row(uint16_t i)
+{
+#if CONFIG_P25
+	return i == MY_P25_ID;
+#else
+	(void)i;
+	return false;
+#endif
+}
+
+static void dmr_id_begin(uint8_t row)
 {
 	dmr_id_editing = true;
+	dmr_id_row = row;
 	dmr_id_len = 0;
 	dmr_id_value = 0;
 }
@@ -5383,6 +5486,34 @@ static void dmr_id_save(void)
 		dmr_id_editing = false;	// nothing typed: as it was
 		return;
 	}
+#if CONFIG_NXDN
+	if (dmr_id_row == MY_NXDN_ID) {
+		dmr_id_editing = false;
+		uint32_t serial = codeplug_serial();
+		if (!ui_svc_set_nxdn_unit_id((uint16_t)dmr_id_value)) {
+			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			return;
+		}
+		nxdn_id_saved = (int32_t)dmr_id_value;
+		nxdn_id_serial = serial;
+		ui_toast(TR(MYID_TOAST_NXDN_SAVED, "NXDN ID saved"));
+		return;
+	}
+#endif
+#if CONFIG_P25
+	if (dmr_id_row == MY_P25_ID) {
+		dmr_id_editing = false;
+		uint32_t serial = codeplug_serial();
+		if (!ui_svc_set_p25_unit_id(dmr_id_value)) {
+			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			return;
+		}
+		p25_id_saved = (int32_t)dmr_id_value;
+		p25_id_serial = serial;
+		ui_toast(TR(MYID_TOAST_P25_SAVED, "P25 ID saved"));
+		return;
+	}
+#endif
 	if (dmr_id_value == 0) {
 		// 0 would leave the codeplug without one
 		ui_toast(TR(MYID_TOAST_IDS_START_AT_1, "IDs start at 1"));
@@ -5404,11 +5535,11 @@ static void dmr_id_select(uint16_t i, bool hold)
 {
 	(void)hold;
 #if CONFIG_DMR
-	if (i == MY_ID) {
-		if (dmr_id_editing)
+	if (my_id_row(i)) {
+		if (dmr_id_editing && dmr_id_row == i)
 			dmr_id_save();
 		else
-			dmr_id_begin();
+			dmr_id_begin((uint8_t)i);
 		return;
 	}
 #endif
@@ -5438,16 +5569,30 @@ static void dmr_id_select(uint16_t i, bool hold)
 #endif
 }
 
-static bool dmr_id_key(const input_event_t *ev)
+// A key on Settings > My radio, row the focused one's (MY_COUNT: a row of another group): digits type an ID row
+static bool dmr_id_key(const input_event_t *ev, uint16_t row)
 {
 #if CONFIG_DMR
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
-	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && ui_frame()->focus == MY_ID) {
-		if (!dmr_id_editing)
-			dmr_id_begin();
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && my_id_row(row)) {
+		if (!dmr_id_editing || dmr_id_row != row)
+			dmr_id_begin((uint8_t)row);
 		uint32_t v = dmr_id_value * 10u + (uint32_t)(ev->action - ACT_DIGIT_0);
-		if (v > CODEPLUG_DMR_ID_MAX) {
-			// the IDs above are the network's
+#if CONFIG_NXDN
+		if (row == MY_NXDN_ID && v > RADIO_NXDN_UNIT_MAX) {
+			// the IDs above are special (TS 1-B)
+			ui_toast(TR(CHAN_TOAST_NXDN_ID_MAX, "NXDN IDs go up to 65519"));
+			return true;
+		}
+#endif
+#if CONFIG_P25
+		if (row == MY_P25_ID && v > P25_CP_UNIT_MAX) {
+			ui_toast(TR(TALK_TOAST_P25_UNIT_MAX, "P25 unit IDs go up to 16777214"));
+			return true;
+		}
+#endif
+		// the IDs above are the network's (P25 has its own range, checked above)
+		if (v > CODEPLUG_DMR_ID_MAX && !my_p25_row(row)) {
 			ui_toast(TR(TOAST_ID_MAX_PRIVATE, "IDs go up to 16776415"));
 			return true;
 		}
@@ -5473,6 +5618,7 @@ static bool dmr_id_key(const input_event_t *ev)
 		dmr_id_editing = false;
 #else
 	(void)ev;
+	(void)row;
 #endif
 	return false;
 }
@@ -5483,18 +5629,10 @@ static void dmr_id_enter(void)
 	dmr_id_editing = false;
 	dmr_id_saved = 0;
 #endif
-}
-
-static const ui_scr_def_t dmr_id_screen = {
-	.name = "dmr-id", .flags = SF_LIST | SF_FIELD, .prefix = TRN(SET_TITLE_MY_RADIO, "My Radio"),
-#if CONFIG_DMR
-	.hint = TRN(HINT_TYPE_OK_EDIT_SAVE_BACK, "0-9 type  OK edit/save  Back"),
-#else
-	.hint = TRN(HINT_OK_EDIT_BACK, "OK edit  Back"),
+#if CONFIG_NXDN
+	nxdn_id_saved = -1;
 #endif
-	.count = dmr_id_count, .item = dmr_id_item, .select = dmr_id_select, .key = dmr_id_key, .enter = dmr_id_enter,
-	.body = dmr_id_body,
-};
+}
 
 #if DATA_IDS
 // ======================= Data services (Settings > Connections) =======================
@@ -5560,6 +5698,9 @@ static void ds_item(uint16_t i, ui_item_t *it)
 	else
 		sb_str(&b, TR(VALUE_OFF, "Off"));
 }
+
+// Data Services' text above the rows
+static char id_body[48];
 
 static const char *ds_body(void)
 {
@@ -5663,40 +5804,47 @@ static const ui_scr_def_t ds_screen = {
 
 #if CONFIG_REF_TRIM
 // ======================= Freq trim (Settings > Advanced) =======================
-// The reference trim (radio/ref_trim.h; radio-features.md 6.1), drawn as a volume-style page: the value in large type
-// over a slider from -10 to +10 ppm, then what it moves a carrier by at 440 and 144 MHz. Up / Down step 0.1 ppm (0.5
-// held) and are saved at once (a board that retunes for it does so once the trim holds still), so a counter or a
-// hotspot shows each step; # flips the sign. Digits type the size in tenths as a calculator does (4 5 = 4.5), keeping
-// the sign; OK sets it, OK with nothing typed leaves
+// The reference trim (radio/ref_trim.h; radio-features.md 6.1), one page for each band's value (its push argument: 1
+// VHF, 0 UHF), drawn as a volume-style page: the value in large type over a slider from -10 to +10 ppm, then what it
+// moves a carrier by at the band's calling frequency (440 or 144 MHz), as the board's synthesizer or reference control
+// can place it (ref_trim_shift_hz). Up / Down step 0.01 ppm (0.1 held) and are saved at once (a board that retunes for
+// it does so once the trim holds still), so a counter or a hotspot shows each step; # flips the sign. Digits type the
+// size in hundredths as a calculator does (4 5 0 = 4.50), keeping the sign; OK sets it, OK with nothing typed leaves
 
-static int32_t trim_typed;		// tenths of a ppm typed so far
+static int32_t trim_typed;		// hundredths of a ppm typed so far
 static bool trim_typing, trim_neg;	// digits typed; the typed value's sign
+static bool trim_vhf;			// the page's band (its push argument)
+
+static uint8_t trim_id(void)
+{
+	return trim_vhf ? UI_SET_REF_TRIM_VHF : UI_SET_REF_TRIM;
+}
 
 static int32_t trim_now(void)
 {
-	return trim_typing ? (trim_neg ? -trim_typed : trim_typed) * 100 : ui_svc_setting_get(UI_SET_REF_TRIM);
+	return trim_typing ? (trim_neg ? -trim_typed : trim_typed) * 10 : ui_svc_setting_get(trim_id());
 }
 
 static void trim_store(int32_t ppb)
 {
 	ppb = ref_trim_clamp(ppb);
-	if (ui_svc_setting_set(UI_SET_REF_TRIM, ppb))
-		ui_svc_apply(UI_SET_REF_TRIM, ppb);
+	if (ui_svc_setting_set(trim_id(), ppb))
+		ui_svc_apply(trim_id(), ppb);
 	else
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 }
 
-// "-4.5", "+1.2", "0.0": the sign always shown but on 0 (a typed minus with no digits yet shows "-0.0")
+// "-4.50", "+1.23", "0.00": the sign always shown but on 0 (a typed minus with no digits yet shows "-0.00")
 static void sb_ppm_num(sbuf_t *b, int32_t ppb, bool minus)
 {
-	int32_t t = (ppb < 0 ? -ppb : ppb) / 100;
+	int32_t t = (ppb < 0 ? -ppb : ppb) / 10;
 	if (ppb < 0 || minus)
 		sb_chr(b, '-');
 	else if (ppb > 0)
 		sb_chr(b, '+');
-	sb_u32(b, (uint32_t)t / 10u, 1);
+	sb_u32(b, (uint32_t)t / 100u, 1);
 	sb_chr(b, '.');
-	sb_u32(b, (uint32_t)t % 10u, 1);
+	sb_u32(b, (uint32_t)t % 100u, 2);
 }
 
 #if CONFIG_UI_SETTINGS
@@ -5723,7 +5871,8 @@ static void trim_draw(void)
 	char buf[24];
 	sbuf_t b;
 	gfx_clear(ui_col.bg);
-	int y = ui_draw_top(ui_view(), &ui_st, TR(TRIM_TITLE, "Freq Trim"), NULL) + 2;
+	int y = ui_draw_top(ui_view(), &ui_st, trim_vhf ? TR(TRIM_TITLE_VHF, "Freq Trim VHF") :
+			    TR(TRIM_TITLE_UHF, "Freq Trim UHF"), NULL) + 2;
 	bool roomy = L->hint_y - y >= L->large->h + 3 * L->medium->h + 24;	// room for the scale and the hint line
 
 	// The value, centered: the number large, " ppm" smaller on its baseline; typing shows a cursor
@@ -5759,11 +5908,11 @@ static void trim_draw(void)
 		y += t->h + 4;
 	}
 
-	// What it comes to at the two bands' calling frequencies
+	// What it comes to at the band's calling frequency
 	const font_t *f = roomy ? L->medium : L->small;
-	static const uint16_t mhz[2] = { 440, 144 };
-	for (int i = 0; i < 2 && y + f->h <= L->hint_y; i++) {
-		int32_t hz = ref_trim_hz_at(ppb, mhz[i]);
+	uint16_t mhz = trim_vhf ? 144u : 440u;
+	if (y + f->h <= L->hint_y) {
+		int32_t hz = ref_trim_shift_hz(mhz * 1000000u, ppb);
 		sb_init(&b, buf, sizeof buf);
 		if (hz > 0)
 			sb_chr(&b, '+');
@@ -5774,7 +5923,7 @@ static void trim_draw(void)
 		sb_init(&b, label, sizeof label);
 		const char *at = TR(TRIM_BODY_AT, "At ");
 		sb_str(&b, gfx_text_width(f, at) + gfx_text_width(f, "440 MHz -4400 Hz") + 4 <= w ? at : "@ ");
-		sb_u32(&b, mhz[i], 1);
+		sb_u32(&b, mhz, 1);
 		sb_str(&b, " MHz");
 		trim_line(f, y, label, buf);
 		y += f->h;
@@ -5792,7 +5941,7 @@ static void trim_draw(void)
 static void trim_set_typed(void)
 {
 	trim_typing = false;
-	trim_store((trim_neg ? -trim_typed : trim_typed) * 100);
+	trim_store((trim_neg ? -trim_typed : trim_typed) * 10);
 }
 
 static bool trim_key(const input_event_t *ev)
@@ -5804,15 +5953,15 @@ static bool trim_key(const input_event_t *ev)
 	if (dir != 0 && (press || ev->gesture == GESTURE_REPEAT || ev->action == ACT_ENC_STEP)) {
 		if (trim_typing)
 			trim_set_typed();
-		// A held key steps 0.5 ppm; a knob event carries its detents (up to 8, as the other number editors)
+		// A held key steps 0.1 ppm; a knob event carries its detents (up to 8, as the other number editors)
 		int n = ev->action != ACT_ENC_STEP ? 1 : ev->value < -8 || ev->value > 8 ? 8 : ev->value < 0 ? -ev->value : ev->value;
-		int32_t step = ev->gesture == GESTURE_REPEAT ? 5 * REF_TRIM_STEP_PPB : n * REF_TRIM_STEP_PPB;
-		trim_store(ui_svc_setting_get(UI_SET_REF_TRIM) + dir * step);
+		int32_t step = ev->gesture == GESTURE_REPEAT ? 10 * REF_TRIM_STEP_PPB : n * REF_TRIM_STEP_PPB;
+		trim_store(ui_svc_setting_get(trim_id()) + dir * step);
 		ui_dirty();
 		return true;
 	}
 	if (ev->action == ACT_CONTEXT && press) {		// #: the other sign
-		int32_t v = ui_svc_setting_get(UI_SET_REF_TRIM);
+		int32_t v = ui_svc_setting_get(trim_id());
 		if (trim_typing) {
 			trim_neg = !trim_neg;
 		} else if (v == 0) {
@@ -5829,11 +5978,11 @@ static bool trim_key(const input_event_t *ev)
 		if (!trim_typing) {
 			trim_typing = true;
 			trim_typed = 0;
-			trim_neg = ui_svc_setting_get(UI_SET_REF_TRIM) < 0;
+			trim_neg = ui_svc_setting_get(trim_id()) < 0;
 		}
 		int32_t v = trim_typed * 10 + (ev->action - ACT_DIGIT_0);
-		if (v * 100 > REF_TRIM_MAX_PPB) {
-			ui_toast(TR(TRIM_TOAST_MAX, "Up to 10.0 ppm"));
+		if (v * 10 > REF_TRIM_MAX_PPB) {
+			ui_toast(TR(TRIM_TOAST_MAX, "Up to 10.00 ppm"));
 			return true;
 		}
 		trim_typed = v;
@@ -5862,6 +6011,7 @@ static bool trim_key(const input_event_t *ev)
 static void trim_enter(void)
 {
 	trim_typing = false;
+	trim_vhf = ui_frame()->arg != 0;
 }
 
 static const ui_scr_def_t trim_screen = {
@@ -7237,9 +7387,10 @@ bool ui_menus_home_leave(ui_scr_t scr, bool text_open)
 #if CONFIG_UI_SETTINGS
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
-enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
+enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
-	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST };	// signaling tone steps, by sig_event_t
+	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST, SA_P25,
+	SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7409,6 +7560,12 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 static const int16_t v_updown[] = { 0, 1, 2 };
 static const tr_id_t n_updown[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(WORD_ZONE, "Zone"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target") };
+#if CONFIG_SCAN
+// Settings > Keys > Hold Up/Down (Crucible): what a hold of Up / Down does on Home, UI_HOLD_UPDOWN_*
+static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAST, UI_HOLD_UPDOWN_NOTHING };
+static const tr_id_t n_hold_updown[] = { TRN(WORD_SCAN, "Scan"), TRN(SET_VALUE_HOLD_FAST_STEP, "Fast step"),
+	TRN(KEYFN_VALUE_NOTHING, "Nothing") };
+#endif
 #if CONFIG_VFO
 // 1 step = 10 Hz
 static const int16_t v_step[] = { 0, 250, 500, 625,
@@ -7519,6 +7676,8 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
 	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message tone"), NULL, UI_SET_MESSAGE_TONE),
+	// Only on a board with the hook (set_hidden)
+	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
@@ -7640,6 +7799,10 @@ static const set_item_t s_talk[] = {
 	// The NXDN radio default (s_nxdn), a page of its own
 	ACTION(TRX(SET_ROW_NXDN, "NXDN"), "rate 4800 9600 RAN talk group VFO default", SA_NXDN),
 #endif
+#if CONFIG_P25
+	// The P25 radio default (s_p25), a page of its own
+	ACTION(TRX(SET_ROW_P25, "P25"), "NAC talk group VFO default", SA_P25),
+#endif
 #if CONFIG_RX_AGC
 	TOGGLE(TRN(SET_LABEL_DIGITAL_AGC_RX, "Digital AGC RX"), "receive audio level automatic defaults",
 		UI_SET_AGC_RX_AUTO),
@@ -7701,6 +7864,7 @@ static const set_item_t s_talk[] = {
 };
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 static const set_item_t s_privacy[] = {
+	TOGGLE(TRN(SET_LABEL_PRIVACY, "Privacy"), "encryption basic privacy on off", UI_SET_PRIVACY_ON),
 	LIST(TRN(SET_LABEL_PRIVACY_KEY_TYPE, "Key type"), "privacy encryption", UI_SET_PRIVACY_TYPE, v_ptype, n_ptype),
 	// the range follows the type (set_range)
 	NUMBER(TRN(SET_LABEL_PRIVACY_KEY, "Key"), "privacy BP", UI_SET_PRIVACY_KEY, 1, 255, 1, NULL),
@@ -7808,6 +7972,10 @@ static const set_item_t s_keys[] = {
 	NUMBER(TRN(SET_LABEL_LONG_PRESS_TIME, "Long press time"), NULL, UI_SET_LONG_PRESS_MS, 400, 1200, 100, " ms"),
 	NUMBER(TRN(SET_LABEL_KEY_REPEAT, "Key repeat"), NULL, UI_SET_REPEAT_MS, 60, 300, 20, " ms"),
 	LIST(TRN(SET_LABEL_UP_DOWN_ON_HOME, "Up/Down on Home"), NULL, UI_SET_UPDOWN_HOME, v_updown, n_updown),
+#if CONFIG_SCAN
+	LIST(TRN(SET_LABEL_HOLD_UP_DOWN, "Hold Up/Down"), "long press arrows scan repeat", UI_SET_HOLD_UPDOWN,
+	     v_hold_updown, n_hold_updown),
+#endif
 #if CONFIG_KEY_ASSIGN
 #define KEY_ROWS(r) \
 	LIST(TR_NONE, "button programmable", UI_SET_KEY_FIRST + 2 * (r), v_keyfn_press, n_keyfn_press), \
@@ -7817,8 +7985,29 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(8),
 #endif
 };
+// The radio's IDs and names (My radio, above): each row is SA_MY_ROW + its MY_* row, in that order
 static const set_item_t s_my_radio[] = {
-	ACTION(TRN(SET_ROW_DMR_ID_AND_NAME, "DMR ID and name"), "callsign", SA_MY_RADIO),
+#if CONFIG_DMR
+	ACTION(TRN(MYID_LABEL_DMR_ID, "DMR ID"), "radio id own number", SA_MY_ROW + MY_ID),
+#endif
+#if CONFIG_NXDN
+	ACTION(TRN(MYID_LABEL_NXDN_ID, "NXDN ID"), "unit id radio own number", SA_MY_ROW + MY_NXDN_ID),
+#endif
+#if CONFIG_P25
+	ACTION(TRN(MYID_LABEL_P25_ID, "P25 ID"), "unit id radio own number", SA_MY_ROW + MY_P25_ID),
+#endif
+#if CONFIG_YSF
+	ACTION(TRN(MYID_LABEL_YSF_CALLSIGN, "YSF callsign"), "fusion C4FM call sign", SA_MY_ROW + MY_YSF_CALL),
+#endif
+#if CONFIG_M17
+	ACTION(TRN(MYID_LABEL_M17_CALLSIGN, "M17 callsign"), "call sign", SA_MY_ROW + MY_M17_CALL),
+#endif
+#if CONFIG_YSF
+	ACTION(TRN(MYID_LABEL_YSF_RID, "YSF RID"), "fusion radio id", SA_MY_ROW + MY_RID),
+#endif
+	ACTION(TRN(MYID_LABEL_RADIO_NAME, "Radio name"), "callsign alias", SA_MY_ROW + MY_NAME),
+	ACTION(TRN(MYID_LABEL_BOOT_1, "Boot 1"), "boot screen text startup line", SA_MY_ROW + MY_BOOT1),
+	ACTION(TRN(MYID_LABEL_BOOT_2, "Boot 2"), "boot screen text startup line", SA_MY_ROW + MY_BOOT2),
 	// Also in Advanced, where users didn't look for it
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
 };
@@ -7837,6 +8026,18 @@ static const set_item_t s_nxdn[] = {
 	NUMBER(TRN(SET_LABEL_NXDN_TALKGROUP, "Talkgroup"), "NXDN TG group call PTT", UI_SET_NXDN_TG, 1, 1, 1, NULL),
 };
 #define NXDN_TG_ALL	((int32_t)UI_NXDN_ID_ALL)	// the talkgroup row's All
+#endif
+#if CONFIG_P25
+// The P25 radio default (docs/crucible/adr/009-quick-menu-and-identity.md 4): the NAC and talk group the VFO and a
+// channel in P25 for now run on. A stored P25 channel keeps its own. Settings > Talk & listen > P25
+static const set_item_t s_p25[] = {
+	// Three hex digits, edited as quick tile 3's (p25_nac_key)
+	NUMBER(TRX(CHAN_LABEL_NAC, "NAC"), "P25 network access code", UI_SET_P25_NAC, 0, 0xFFF, 1, NULL),
+	// 1 to 65534, and All (65535) past the top, as NXDN's
+	NUMBER(TRN(SET_LABEL_P25_TALKGROUP, "Talkgroup"), "P25 TG group call PTT", UI_SET_P25_TG, 1, 1, 1, NULL),
+};
+#define P25_TG_ALL	((int32_t)SETTINGS_P25_TG_ALL)
+static uint8_t set_nac_pos;	// the NAC editor's cursor: the hex digit Up / Down step and a typed digit replaces
 #endif
 #if CONFIG_YSF
 // The VFO in YSF (docs/crucible/adr/005-ysf-vw-vd1.md 6): what the VFO and a channel in YSF for now send and at what
@@ -7899,9 +8100,11 @@ static const set_item_t s_advanced[] = {
 	ACTION(TRN(P25_PARROT_TITLE, "P25 calibration"), "audio microphone codec levels", SA_P25_PARROT),
 #endif
 #if CONFIG_REF_TRIM
-	NUMBER(TRN(SET_ROW_FREQ_TRIM, "Freq trim"), "frequency offset reference oscillator calibration ppm",
-		UI_SET_REF_TRIM, -REF_TRIM_MAX_PPB,
-	       REF_TRIM_MAX_PPB, REF_TRIM_STEP_PPB, NULL),	// its own page (trim_screen); last: Up from the top
+	// Each on its own page (trim_screen); last: Up from the top
+	NUMBER(TRN(SET_ROW_FREQ_TRIM_UHF, "Freq trim UHF"), "frequency offset reference oscillator calibration ppm uhf",
+	       UI_SET_REF_TRIM, -REF_TRIM_MAX_PPB, REF_TRIM_MAX_PPB, REF_TRIM_STEP_PPB, NULL),
+	NUMBER(TRN(SET_ROW_FREQ_TRIM_VHF, "Freq trim VHF"), "frequency offset reference oscillator calibration ppm vhf",
+	       UI_SET_REF_TRIM_VHF, -REF_TRIM_MAX_PPB, REF_TRIM_MAX_PPB, REF_TRIM_STEP_PPB, NULL),
 #endif
 #if RFOUNDRY_HWOPTS
 	// Only on radios with hardware options (hal_hwopt.h): last, so the rows above keep their places
@@ -7978,11 +8181,13 @@ static bool set_hidden(const set_item_t *s)
 		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
 		return !(feats() & UI_FEAT_BCAST);
+	if (s->type != ST_ACTION && s->id == UI_SET_CLICK_SUPPRESS)
+		return board.audio == NULL || board.audio->click_suppress == NULL;	// a board whose amplifier doesn't click
 #if CONFIG_RX_EXT
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands
 #endif
-	if (s->type != ST_ACTION && s->id == UI_SET_REF_TRIM)
+	if (s->type != ST_ACTION && (s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF))
 		return !(feats() & UI_FEAT_REF_TRIM);	// only a radio whose board has the trim
 	return !board_has_battery() && s->type != ST_ACTION &&
 	       (s->id == UI_SET_BATTERY_SAVER || s->id == UI_SET_LOW_BATTERY);
@@ -7993,7 +8198,8 @@ static bool set_hidden(const set_item_t *s)
 #define GROUP_NXDN	(GROUPS + 1u)
 #define GROUP_YSF	(GROUPS + 2u)
 #define GROUP_M17	(GROUPS + 3u)
-#define GROUP_LAST	GROUP_M17
+#define GROUP_P25	(GROUPS + 4u)
+#define GROUP_LAST	GROUP_P25
 
 // The i-th setting of group g that this radio has, NULL past the end
 static const set_item_t *set_nth(uint8_t g, uint16_t i)
@@ -8013,6 +8219,10 @@ static const set_item_t *set_nth(uint8_t g, uint16_t i)
 #if CONFIG_M17
 	if (g == GROUP_M17)
 		return i < sizeof s_m17 / sizeof s_m17[0] ? &s_m17[i] : NULL;
+#endif
+#if CONFIG_P25
+	if (g == GROUP_P25)
+		return i < sizeof s_p25 / sizeof s_p25[0] ? &s_p25[i] : NULL;
 #endif
 	if (g >= GROUPS)
 		return NULL;
@@ -8377,7 +8587,7 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 		break;
 	case ST_NUMBER:
 #if CONFIG_REF_TRIM
-		if (s->id == UI_SET_REF_TRIM) {
+		if (s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF) {
 			sb_ppm(&b, v);
 			break;
 		}
@@ -8393,6 +8603,16 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 #if CONFIG_NXDN
 		if ((s->id == UI_SET_NXDN_RX_RAN && v == 0) || (s->id == UI_SET_NXDN_TG && v == NXDN_TG_ALL)) {
 			sb_str(&b, s->id == UI_SET_NXDN_RX_RAN ? TR(NXDN_VALUE_ANY_RAN, "Any") : TR(QUICK_VALUE_ALL, "All"));
+			break;
+		}
+#endif
+#if CONFIG_P25
+		if (s->id == UI_SET_P25_TG && v == P25_TG_ALL) {
+			sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
+			break;
+		}
+		if (s->id == UI_SET_P25_NAC) {
+			ui_sb_nac(&b, (uint16_t)v);
 			break;
 		}
 #endif
@@ -8458,6 +8678,8 @@ static const char *set_why_not(const set_item_t *s)
 {
 	if (s->type == ST_ACTION && s->id == SA_NXDN)
 		return feats() & UI_FEAT_NXDN ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+	if (s->type == ST_ACTION && s->id == SA_P25)
+		return feats() & UI_FEAT_P25 ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	if (s->type == ST_ACTION && s->id == SA_YSF)
 		return feats() & UI_FEAT_YSF ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	if (s->type == ST_ACTION && (s->id == SA_M17 || s->id == SA_M17_DEST))
@@ -8468,6 +8690,9 @@ static const char *set_why_not(const set_item_t *s)
 	switch (s->id) {
 	case UI_SET_NXDN_RATE ... UI_SET_NXDN_TG:
 		return feats() & UI_FEAT_NXDN ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+	case UI_SET_P25_NAC:
+	case UI_SET_P25_TG:
+		return feats() & UI_FEAT_P25 ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	case UI_SET_YSF_VOICE:
 	case UI_SET_YSF_NARROW:
 		return feats() & UI_FEAT_YSF ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
@@ -8549,8 +8774,13 @@ static const char *set_why_not(const set_item_t *s)
 			TR(WHY_TALKER_ALIAS_NOT_IN_BUILD, "Talker alias: not in this build");
 	case UI_SET_PRIVACY_TYPE:
 	case UI_SET_PRIVACY_KEY:
+	case UI_SET_PRIVACY_ON:
 		if (!(feats() & UI_FEAT_PRIVACY))
 			return TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build");
+		// On needs a key (ADR 009 6): the row says so; Off stays reachable
+		if (s->id == UI_SET_PRIVACY_ON && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0 &&
+		    ui_svc_setting_get(UI_SET_PRIVACY_ON) == 0)
+			return TR(SET_WHY_PRIVACY_KEY_FIRST, "Set a key type and key first");
 		return s->id == UI_SET_PRIVACY_KEY && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0 ?
 			TR(SET_WHY_PICK_KEY_TYPE_FIRST, "Pick a key type first") : NULL;
 	case UI_SET_GPS:
@@ -8587,6 +8817,10 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 	if (s->id == UI_SET_NXDN_TG)
 		*hi = RADIO_NXDN_UNIT_MAX;	// and All past it (group_key)
 #endif
+#if CONFIG_P25
+	if (s->id == UI_SET_P25_TG)
+		*hi = P25_TG_ALL - 1;		// and All past it (group_key)
+#endif
 
 }
 
@@ -8612,12 +8846,28 @@ static void group_item(uint16_t i, ui_item_t *it)
 	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
 		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
 #endif
+	else if (s->id >= SA_MY_ROW && s->id < SA_MY_ROW + MY_COUNT)
+		dmr_id_item((uint16_t)(s->id - SA_MY_ROW), it);
 	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
 		strcpy(it->value, "-");
 	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_agc_on())
 		strcpy(it->value, "AGC");
 	if (s->type == ST_LIST && !edit && agc_auto_row(s->id))	// the radio's default, while Digital AGC is On
 		set_value_text(s, agc_in_force(s->id), it->value, sizeof it->value);
+#if CONFIG_P25
+	if (edit && s->id == UI_SET_P25_NAC) {	// the cursor's digit in [ ], as quick tile 3's
+		sbuf_t b;
+		sb_init(&b, it->value, sizeof it->value);
+		for (unsigned k = 0; k < 3u; k++) {
+			char h = "0123456789ABCDEF"[((unsigned)set_value >> (8u - 4u * k)) & 0xFu];
+			if (k == set_nac_pos)
+				sb_chr(&b, '[');
+			sb_chr(&b, h);
+			if (k == set_nac_pos)
+				sb_chr(&b, ']');
+		}
+	}
+#endif
 	if (edit)
 		it->flags |= UI_ITEM_EDIT;
 	if (set_why_not(s) != NULL)
@@ -8644,7 +8894,7 @@ static void m17_dest_kept(void)
 	for (char *p = m17_dest_text; *p; p++)
 		*p = *p >= 'a' && *p <= 'z' ? (char)(*p - 'a' + 'A') : *p;
 	if (!m17_dest_ok(m17_dest_text)) {
-		ui_toast(TR(SET_TOAST_M17_DEST_CHARS, "Letters, digits, - / . and spaces only"));
+		ui_toast(TR(M17_TOAST_DEST_RULES, "A callsign, a # address or @ALL"));
 		return;
 	}
 	ui_toast(ui_svc_set_m17_dest(m17_dest_text) ? TR(TOAST_SAVED, "Saved") :
@@ -8662,6 +8912,36 @@ static void m17_dest_open(void)
 	ui_toast(TR(WHY_TYPING_NOT_IN_BUILD, "Typing: not in this build"));
 #endif
 }
+
+// Quick tile 8 on M17 (ADR 009 3.8): broadcast, or a destination typed; either is kept as the radio default's
+static uint16_t m17_target_count(void) { return 2; }
+
+static void m17_target_item(uint16_t i, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, i == 0 ? TR(M17_ROW_ALL_BROADCAST, "@ALL (broadcast)") :
+		 TR(M17_ROW_TYPE_DEST, "Type a destination..."));
+}
+
+static void m17_target_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i != 0) {
+		m17_dest_open();
+		return;
+	}
+	if (ui_svc_set_m17_dest("")) {
+		ui_go_home();
+		ui_toast(TR(M17_TOAST_BROADCAST, "Target: @ALL"));
+	} else {
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+	}
+}
+
+static const ui_scr_def_t m17_target_screen = {
+	.name = "m17-target", .flags = SF_LIST, .prefix = TRN(QUICK_LABEL_TARGET, "Target"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = m17_target_count, .item = m17_target_item, .select = m17_target_select,
+};
 #endif
 
 static void group_select(uint16_t i, bool hold)
@@ -8676,8 +8956,8 @@ static void group_select(uint16_t i, bool hold)
 		return;
 	}
 #if CONFIG_REF_TRIM
-	if (s->id == UI_SET_REF_TRIM && s->type == ST_NUMBER) {
-		ui_push(SCR_REF_TRIM, 0);
+	if ((s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF) && s->type == ST_NUMBER) {
+		ui_push(SCR_REF_TRIM, s->id == UI_SET_REF_TRIM_VHF);
 		return;
 	}
 #endif
@@ -8714,6 +8994,9 @@ static void group_select(uint16_t i, bool hold)
 		} else {
 			set_editing = true;
 			set_typed = false;
+#if CONFIG_P25
+			set_nac_pos = 0;
+#endif
 			set_value = v;
 		}
 		break;
@@ -8728,6 +9011,9 @@ static void group_select(uint16_t i, bool hold)
 #endif
 #if CONFIG_NXDN
 		case SA_NXDN: ui_push(SCR_GROUP, GROUP_NXDN); break;
+#endif
+#if CONFIG_P25
+		case SA_P25: ui_push(SCR_GROUP, GROUP_P25); break;
 #endif
 #if CONFIG_YSF
 		case SA_YSF: ui_push(SCR_GROUP, GROUP_YSF); break;
@@ -8744,7 +9030,7 @@ static void group_select(uint16_t i, bool hold)
 			break;
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
-		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+		case SA_MY_ROW ... SA_MY_ROW + MY_COUNT - 1: dmr_id_select((uint16_t)(s->id - SA_MY_ROW), hold); break;
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 #if CONFIG_DMR_AES
 		case SA_AES_RECOVERY: ui_push(SCR_AES_RECOVERY, 0); break;
@@ -8796,8 +9082,11 @@ static void group_select(uint16_t i, bool hold)
 
 static bool group_key(const input_event_t *ev)
 {
-	if (!set_editing)
-		return false;
+	if (!set_editing) {
+		const set_item_t *m = set_item_at(ui_frame()->focus);
+		bool my = m != NULL && m->type == ST_ACTION && m->id >= SA_MY_ROW && m->id < SA_MY_ROW + MY_COUNT;
+		return dmr_id_key(ev, my ? (uint16_t)(m->id - SA_MY_ROW) : (uint16_t)MY_COUNT);
+	}
 	const set_item_t *s = set_item_at(ui_frame()->focus);
 	if (s == NULL) {
 		set_editing = false;
@@ -8816,6 +9105,20 @@ static bool group_key(const input_event_t *ev)
 			return true;
 		}
 #endif
+#if CONFIG_P25
+		if (s->id == UI_SET_P25_TG && (set_value == P25_TG_ALL || v > hi)) {
+			set_value = dir > 0 ? P25_TG_ALL : hi;
+			ui_dirty();
+			return true;
+		}
+		if (s->id == UI_SET_P25_NAC) {	// the hex digit under the cursor, 0 to F, wrapping
+			unsigned sh = 8u - 4u * set_nac_pos;
+			unsigned d = (((unsigned)set_value >> sh) + 16u + (unsigned)dir) & 0xFu;
+			set_value = (int32_t)(((unsigned)set_value & ~(0xFu << sh)) | d << sh);
+			ui_dirty();
+			return true;
+		}
+#endif
 		set_value = v < lo ? lo : v > hi ? hi : v;
 		ui_dirty();
 		return true;
@@ -8824,6 +9127,15 @@ static bool group_key(const input_event_t *ev)
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 &&
 			(ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
 		int32_t d = ev->action - ACT_DIGIT_0;
+#if CONFIG_P25
+		if (s->id == UI_SET_P25_NAC) {	// replaces the digit under the cursor and moves it on, wrapping
+			unsigned sh = 8u - 4u * set_nac_pos;
+			set_value = (int32_t)(((unsigned)set_value & ~(0xFu << sh)) | (unsigned)d << sh);
+			set_nac_pos = (uint8_t)((set_nac_pos + 1u) % 3u);
+			ui_dirty();
+			return true;
+		}
+#endif
 		int32_t v = set_typed ? set_value * 10 + d : d;
 		set_value = v > hi ? d : v;
 		set_typed = true;
@@ -8840,7 +9152,8 @@ static bool group_key(const input_event_t *ev)
 	if (ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
 		set_editing = false;
 		// The talkgroup's All, reached with Up past the top (typed digits start over past 65519, so never reach it)
-		bool all = CONFIG_NXDN && s->id == UI_SET_NXDN_TG && set_value == 0xFFFF;
+		bool all = (CONFIG_NXDN && s->id == UI_SET_NXDN_TG && set_value == 0xFFFF) ||
+			   (CONFIG_P25 && s->id == UI_SET_P25_TG && set_value == 0xFFFF);
 		if (!all && (set_value < lo || set_value > hi || (s->step > 1 && (set_value - lo) % s->step != 0))) {
 			// A typed value outside the range or between the steps: say what fits instead of guessing
 			static char msg[40];
@@ -8864,7 +9177,11 @@ static bool group_key(const input_event_t *ev)
 	return false;
 }
 
-static void group_enter(void) { set_editing = false; }
+static void group_enter(void)
+{
+	set_editing = false;
+	dmr_id_enter();
+}
 
 static const char *group_title(void)
 {
@@ -8885,6 +9202,10 @@ static const char *group_title(void)
 	if (g == GROUP_M17)
 		return "M17";
 #endif
+#if CONFIG_P25
+	if (g == GROUP_P25)
+		return "P25";
+#endif
 	return g < GROUPS ? tr(groups[g].title) : "";
 }
 
@@ -8903,6 +9224,11 @@ static const char *group_body(void)
 #if CONFIG_M17
 	if (ui_frame()->arg == GROUP_M17)
 		return TR(SET_BODY_M17_VFO, "For the VFO and channels in M17 for now. Stored M17 channels keep their own.");
+#endif
+#if CONFIG_P25
+	if (ui_frame()->arg == GROUP_P25)
+		return TR(SET_BODY_P25_DEFAULT, "For the VFO and channels in P25 for now. Stored P25 channels keep their "
+			"own.");
 #endif
 	return NULL;
 }
@@ -9140,6 +9466,57 @@ static void pick_add(const ui_target_t *t, tr_id_t tag)
 }
 #endif
 
+#if CONFIG_DMR && (CONFIG_NXDN || CONFIG_P25)
+// NXDN and P25 on the radio default (ADR 009 3.7): what PTT calls now, the stored talkgroup, the reply to the last
+// call heard; the recent talkgroups and the shared rows follow. False: not one of those modes
+static bool picker_air(const radio_view_t *v, uint8_t *reply)
+{
+	uint32_t talk = 0, def = 0, src = 0, dst = 0;
+	bool talk_unit = false, heard_unit = false;
+#if CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN) {
+		talk = v->nxdn.talk;
+		talk_unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+		def = (uint32_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+		src = v->nxdn.src;
+		dst = v->nxdn.dst;
+		heard_unit = (v->nxdn.flags & RADIO_NXDN_UNIT) != 0;
+	}
+#endif
+#if CONFIG_P25
+	if (v->ch.mode == RADIO_MODE_P25) {
+		talk = v->p25.talk;
+		talk_unit = (v->p25.flags & RADIO_P25_TALK_UNIT) != 0;
+		def = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+		src = v->p25.src;
+		dst = v->p25.dst;
+		heard_unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
+	}
+#endif
+	if (v->ch.mode != RADIO_MODE_NXDN && v->ch.mode != RADIO_MODE_P25)
+		return false;
+	ui_target_t t;
+	memset(&t, 0, sizeof t);
+	t.id = talk == 0xFFFFu && !talk_unit ? 0xFFFFFFu : talk;	// All as DMR's all call names it
+	t.group = !talk_unit;
+	pick_add(&t, TRN(PICKER_CHIP_CURRENT, "Current"));
+	memset(&t, 0, sizeof t);
+	t.id = def == 0xFFFFu ? 0xFFFFFFu : def;
+	t.group = true;
+	pick_add(&t, TRN(VALUE_DEFAULT, "Default"));
+	if (src != 0) {
+		memset(&t, 0, sizeof t);
+		t.id = heard_unit ? src : dst == 0xFFFFu ? 0xFFFFFFu : dst;
+		t.group = !heard_unit;
+		*reply = n_picks;
+		pick_add(&t, TRN(PICKER_CHIP_REPLY, "Reply"));
+		if (*reply >= n_picks)
+			*reply = PICK_MAX;
+	}
+	return true;
+}
+#endif
+
 static void picker_enter(void)
 {
 	n_picks = 0;
@@ -9148,6 +9525,10 @@ static void picker_enter(void)
 	ui_target_t t;
 	contact_t c;
 	uint8_t reply = PICK_MAX;	// the reply target's row
+#if CONFIG_NXDN || CONFIG_P25
+	if (picker_air(v, &reply))
+		goto recent;
+#endif
 	// The VFO's own target (it has no channel to take one from)
 	if (v->vfo && v->dmr.target_id != 0) {
 		memset(&t, 0, sizeof t);
@@ -9195,6 +9576,9 @@ static void picker_enter(void)
 		}
 	}
 	// Recent talkgroups
+#if CONFIG_NXDN || CONFIG_P25
+recent:
+#endif
 	for (uint8_t i = 0; i < ui_recent_count(); i++) {
 		const ui_recent_t *r = ui_recent_get(i);
 		if (r->group) {
@@ -9440,10 +9824,12 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
 #endif
 	[SCR_VOLUME] = &volume_screen, [SCR_LANGUAGE] = &lang_screen,
-	[SCR_DMR_ID] = &dmr_id_screen,
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if CONFIG_YSF
 	[SCR_ROOMS] = &ui_rooms_screen, [SCR_ROOM_LIST] = &ui_room_list_screen,
+#endif
+#if CONFIG_M17 && CONFIG_UI_SETTINGS
+	[SCR_M17_TARGET] = &m17_target_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

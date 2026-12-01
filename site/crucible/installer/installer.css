@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 David Behnke */
 /*
- * Crucible's installer front page (ADR 001, docs/crucible/adr/): the browser gate, the terms, the Update door and the
- * way to a first install (RadioFoundry first). The
- * foundry world of DESIGN.md: hot-core band, iron or greensand ground, Barlow Condensed for h1, h2 and the wordmark
+ * Crucible's installer front page (ADR 001, docs/crucible/adr/): the browser gate, the terms, the Install and Update
+ * doors. The foundry world of DESIGN.md: hot-core band, iron or greensand ground, Barlow Condensed for h1, h2 and the wordmark
  * only. Dark is the default; light with the system setting unless the visitor picked dark, always with
  * data-theme="light".
  */
@@ -52,6 +51,20 @@ a { color: var(--link); text-underline-offset: .2em; text-decoration-thickness: 
 .band .theme-toggle:hover { background: rgb(26 18 12 / 10%); }
 .band .theme-toggle svg { width: 20px; height: 20px; }
 .band :focus-visible { outline-color: var(--iron); }
+
+/* The menu: the tools beside the update flow. The current page takes the bottom edge, in iron: flame does not read
+   on hot-core. Below 34rem the menu takes its own row under the mark. */
+.cx-nav { display: flex; gap: .25rem; margin-left: auto; }
+.cx-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 .7rem; border-radius: 4px; color: var(--iron);
+	font-size: .95rem; font-weight: 650; text-decoration: none; }
+.cx-nav a:hover { background: rgb(26 18 12 / 10%); }
+.cx-nav a[aria-current="page"] { border-radius: 4px 4px 0 0; box-shadow: inset 0 -2px 0 var(--iron); }
+.band .cx-nav + .theme-toggle { margin-left: 0; }
+@media (max-width: 34rem) {
+	.band .in { flex-wrap: wrap; row-gap: 0; }
+	.cx-nav { order: 3; flex-basis: 100%; margin: 0 -.7rem; padding-bottom: .3rem; }
+	.band .cx-nav + .theme-toggle { margin-left: auto; }
+}
 main { flex: 1; padding-block: 2.75rem 4rem; }
 .foot { border-top: 1px solid var(--line); color: var(--faint); font-size: .875rem; }
 .foot .in { display: grid; gap: .35rem; padding-block: 1rem 1.4rem; }
@@ -100,7 +113,8 @@ p { margin: .6rem 0 0; text-wrap: pretty; }
 .accept { display: flex; gap: .8rem; align-items: center; margin-top: 1.4rem; font-weight: 600; cursor: pointer; }
 .accept input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; }
 
-/* Home: the Update door beside the first-install steps, the Satellites door, then the policy */
+/* Home: two equal doors (Install, Update), the backup and restore row, the Channels and Satellites doors, then the
+   policy */
 .doors { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 2.2rem; }
 .door { display: flex; flex-direction: column; min-height: 17rem; padding: 1.5rem; background: var(--plate);
 	border: 1px solid var(--line); border-radius: 4px; color: var(--text); text-decoration: none; }
@@ -117,11 +131,10 @@ p { margin: .6rem 0 0; text-wrap: pretty; }
 .door.wide .text { flex: 1; max-width: 62ch; }
 .door.wide h2 { margin: 0; padding: 0; font-size: 1.6rem; }
 .door.wide .btn { flex: none; margin: 0; align-self: center; }
-.first { padding: 1.5rem; border: 1px solid var(--line); border-radius: 4px; }
-.first h2 { font-size: 1.6rem; line-height: 1.05; }
-.first > p { color: var(--muted); }
-.steps { margin: .9rem 0 0; padding-left: 1.3rem; display: grid; gap: .45rem; }
-.steps li::marker { color: var(--hot); font-weight: 700; }
+/* Backup and restore: secondary (PRODUCT.md), so a plain row under the two doors, no plate, quiet buttons */
+.door-more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
+	padding: .2rem 0 .6rem; }
+.door-more p { flex: 1 1 22rem; margin: 0; color: var(--muted); }
 .policy { margin-top: 2rem; max-width: 40rem; }
 .policy p:first-child { margin-top: 0; font-weight: 600; }
 .policy p + p { color: var(--muted); }
@@ -149,6 +162,10 @@ p { margin: .6rem 0 0; text-wrap: pretty; }
 .news-body p, .news-body li { text-wrap: pretty; }
 .news-body p, .news-body ul { margin: .7rem 0 0; }
 .news-body ul { padding-left: 1.2rem; display: grid; gap: .45rem; }
+/* A table in a post: full borders, square shoulders; wide ones scroll inside the post, not the page */
+.news-body table { display: block; max-width: 100%; overflow-x: auto; margin: .9rem 0 0; border-collapse: collapse; font-size: .9375rem; }
+.news-body th, .news-body td { padding: .45rem .7rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.news-body th { font-weight: 650; background: var(--plate); }
 .news-body li::marker { color: var(--faint); }
 .news-body code, .news-rel code { font: .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .news-rel { margin-top: .8rem; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }

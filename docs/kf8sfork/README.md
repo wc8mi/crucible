@@ -4,36 +4,71 @@
 
 # KF8S Fork Usage and Testing
 
-Updated November 24, 2026. This is the private KF8S test fork of RadioFoundry, maintained by dbehnke (KF8S).
-Read the [changelog](CHANGELOG.md) for the history and the [RadioFoundry manual](../user/README.md) for inherited
-features. Menu labels below are the English labels; available modes and options depend on the radio and build.
+Updated for v0.5.1 (December 1, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
+by dbehnke (KF8S). Read the [changelog](CHANGELOG.md) for the history, the
+[Crucible documentation](https://tinker.wc8mi.net/crucible/docs/) for how each feature works, and the
+[RadioFoundry manual](../user/README.md) for inherited features. Menu labels below are the English labels; available
+modes and options depend on the radio and build.
 
 ## Which build to test
 
-The current four-radio package is **`radiofoundry-kf8s-5172c91a-65621980-261124-11.zip`**.
-Its [Git tag](https://github.com/dbehnke/RadioFoundry/tree/kf8s-5172c91a-65621980-261124-11) points to firmware
-commit `65621980`, including upstream main `5172c91a`.
+Test the newest release, **v0.5.1**: a full release (not a pre-release) with finer Freq trim steps, after v0.5.0's
+Codeplug editor, scan, dual watch and MD9600 changes. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
+`crucible-v0.5.1.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.1), with its
+`.zip.sha256` beside it. It has an image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
 
-| Radio | Image prefix | Notes |
+## New in v0.5.1 to test
+
+- Settings > Advanced > Freq trim UHF and VHF: 0.01 ppm steps, a held key steps 0.1 ppm, and the Hz shown is where
+  the radio puts the carrier. Check the carrier on a counter or SDR on each band you use, on radios other than the
+  DM32 especially.
+
+## New in v0.5.0 to test
+
+- Codeplug editor: bulk edit (shift-click a range), filters, drag to reorder, zones from the channel form, duplicate,
+  the APRS form. With a radio connected, M17 is offered.
+- Hold Up or Down on Home starts a zone scan; Settings > Keys > Hold Up/Down.
+- Dual watch with Monitor by default on: both sides hear every call; Back on one side keeps it off.
+- DM32 and DB25-D: transmit through a weak DMR repeater.
+- MD9600: power levels on a meter (1, 5, 10, 25 W and the top); check channels you saved at 5 W, which now transmit
+  at 10 W. FM with CTCSS or DCS on frequency; no speaker click when the display turns off.
+
+## New in v0.4.0 to test
+
+- Tools > Satellite: no clicks while tracking an FM satellite; passes predicted again on each open; the screen stays on
+  while a tracked satellite is up (try Pass squelch Normal). On the MD9600, the radar beside the text and the large
+  elevation.
+- Monitor by default on NXDN, conventional P25 and M17 channels, and during a zone scan. P25 shows "NAC any".
+- The DMR and P25 call screens show more of the caller's ID database record. Dual watch expands the active pane in
+  every mode.
+- Settings > Advanced > Freq trim UHF and Freq trim VHF.
+- Codeplug editor: open a CHIRP CSV file. Append (the default) adds its FM channels in a new zone and lists the rows
+  it left out.
+
+## New in v0.3.0 to test
+
+| What | Where to look | Docs page |
 |---|---|---|
-| Retevis RT3S / TYT MD-UV380 | `rfoundry-mduv380-` | Standard 5 W image; not the MD-UV390 Plus 10 W variant |
-| TYT MD9600 | `rfoundry-md9600-` | One image covers the supported hardware revisions; retain the correct radio hardware setting |
-| Baofeng DM1701 | `rfoundry-dm1701-` | Uses this radio's own image and manifest |
-| Baofeng DM32 | `rfoundry-dm32-` | Uses this radio's own image and manifest |
+| YSF VW and V/D mode 1 | Channel **Voice mode** (DN, VW, V/D 1) and **Deviation**; quick setting 6 switches DN and VW | YSF |
+| M17 voice | An M17 channel (kind 7) from the Codeplug page or CSV; **Settings > My radio > M17 callsign** | M17 |
+| Call screen | A YSF or M17 call shows the caller's callsign in the large font, as P25 does; dual watch panes show it too | YSF, M17 |
+| My radio | **Settings > My radio**: DMR ID, NXDN ID, P25 ID, YSF and M17 callsigns, YSF radio ID, radio name, boot lines | Settings |
+| Quick menu | 3 = mode setting, 5 = TX freq (VFO), 6 = Monitor or DMon (YSF: Voice mode), 8 = Talk to, Talkgroup or Target; VOX and Privacy tiles gone | each mode's page |
+| P25 radio default | **Settings > Talk & listen > P25**: NAC and Talkgroup, kept after a restart; P25 Talkgroup picker | P25 |
+| M17 destinations | A "#" address (#ECHO) and @ALL in the destination | M17 |
+| Privacy | **Settings > Privacy > Privacy** On/Off: Off after the update | DMR |
+| Conventional NXDN | Repeater access with the channel's unit ID; digital monitor on NXDN and P25 | NXDN, P25 |
+| Satellites | **Settings > Location > Date & time** on a radio without GPS; the pass list; pass squelch | Satellites |
+| Dual watch | A digital call during a look is muted; DMR with no caller does not stop the look | Scan |
+| P25 | A channel marked encrypted by the Open25 editor refuses PTT ("Encrypted: receive only") | P25 |
+| First install | The flasher's Install on a radio with the manufacturer's firmware | Install and update |
+| Backup and restore | Make a backup and Restore on the site | Install and update |
+| Audio defaults | After the update, **Mic AGC**, **Digital AGC RX** and **Digital AGC TX** are On; DM32 DMR, NXDN and YSF transmit at -30 dBFS | Audio |
 
-This package includes AES, TX/RX AGC, power controls, microphone-key changes, the new receive S meter,
-dual power metadata and Advanced RSSI correction. The temporary P25 calibration/parrot is **off**.
-Download the ZIP and checksum from the
-[GitHub release](https://github.com/dbehnke/RadioFoundry/releases/tag/kf8s-5172c91a-65621980-261124-11). Its SHA-256 is:
-
-```text
-934c2cc8a286f3c8ce38b820963e73c89e4587779c6d3bb8e80ca177c6082c07
-```
-
-Crucible updates only a radio that already runs RadioFoundry or Crucible. On a radio with the manufacturer's
-firmware, first install RadioFoundry from [radiofoundry.org](https://radiofoundry.org/flash/index.html) and get the
-radio working with it; then update with the [Crucible flasher](https://tinker.wc8mi.net/crucible/). Use Crucible
-only if you accept opinionated features that are sometimes not tested. Back up your current settings/codeplug first.
+The [Crucible flasher](https://tinker.wc8mi.net/crucible/) installs Crucible on a radio with the manufacturer's
+firmware (Install) and updates a radio that runs RadioFoundry or Crucible (Update). Each radio's install card lists
+what you need, what to do if a problem occurs, and its update-mode keys. Use Crucible only if you accept opinionated
+features that are sometimes not tested. Back up your current settings/codeplug first.
 These images do not embed a stock AMBE codec; the manifests preserve the installed codec regions.
 
 ## New display features to test
@@ -207,8 +242,9 @@ unchanged panel keys. The new behavior needs real microphone testing; host tests
 
 ## Legacy settings and AES recovery
 
-Older settings layouts can reset RX AGC preferences to Off and hide RX audio levels. Recheck those settings after
-upgrading. AES transmit-counter state is preserved separately; factory reset does not clear it.
+Each firmware update turns Mic AGC, Digital AGC RX and Digital AGC TX On ([ADR 003, revision
+1](../crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update)); you can turn each Off
+until the next update. Older settings layouts can hide RX audio levels: recheck that setting after upgrading. AES transmit-counter state is preserved separately; factory reset does not clear it.
 
 If **AES recovery required** appears, follow the [AES recovery instructions](../user/09-dmr.md#aes-recovery).
 **Keep AES counter** is only for a verified latest valid counter for that radio. **Use new AES keys** requires

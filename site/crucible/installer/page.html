@@ -1,13 +1,13 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 David Behnke -->
-<!-- Crucible's front page (ADR 001; updates only, revision 2026-11-27): tools/crucible_site.py fills {{...}} and writes it as index.html -->
+<!-- Crucible's front page (ADR 001, revision 2: install and update): tools/crucible_site.py fills {{...}} and writes it as index.html -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 {{csp}}
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{name}} · Update</title>
+<title>{{name}} · Install and update</title>
 <meta name="description" content="{{tagline}}">
 <meta name="theme-color" content="#ff7738">
 <meta name="robots" content="noindex">
@@ -36,6 +36,7 @@
 
 <header class="band"><div class="in">
 	<a class="brand" href="./"><svg class="mark" viewBox="0 0 70 80" aria-hidden="true"><use href="#mark"/></svg><span class="word">{{name}}</span></a>
+	{{nav}}
 	<button class="theme-toggle" type="button" aria-label="Change light and dark" title="Change light and dark"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
 </div></header>
 
@@ -51,7 +52,7 @@
 			<a href="https://www.google.com/chrome/"><b>Chrome</b><span>Windows, Mac or Linux computer</span></a>
 			<a href="https://www.microsoft.com/edge"><b>Edge</b><span>Windows, Mac or Linux computer</span></a>
 		</div>
-		<p class="note">Safari, Firefox and phone browsers cannot update a radio. Opera on a computer can also connect.</p>
+		<p class="note">Safari, Firefox and phone browsers cannot install or update {{name}}. Opera on a computer can also connect.</p>
 	</div>
 </section>
 
@@ -62,7 +63,7 @@
 		<ol class="terms">
 			<li>{{name}} is experimental firmware. It is for tinkerers.</li>
 			<li>{{name}} has no warranty. You accept all risk.</li>
-			<li>An update can cause damage to your radio. Keep your backup files.</li>
+			<li>An install or an update can cause damage to your radio. Keep your backup files.</li>
 			<li>You are responsible for your radio and for its transmissions.</li>
 		</ol>
 		<label class="accept"><input type="checkbox" id="terms-ok"> I understand these items and I accept the risk.</label>
@@ -72,26 +73,28 @@
 </section>
 
 <section data-screen="home" class="home">
-	<h1>Update {{name}}</h1>
+	<h1>What do you want to do?</h1>
 	<div class="doors">
+		<a class="door" href="update.html#install">
+			<span class="art"><svg viewBox="0 0 60 120" aria-hidden="true"><use href="#handheld"/></svg><svg class="lit" viewBox="0 0 70 80" aria-hidden="true"><use href="#mark"/></svg></span>
+			<h2>Install {{name}}</h2>
+			<p>My radio has the manufacturer's firmware.</p>
+			<span class="btn hot">Install</span>
+		</a>
 		<a class="door" href="update.html">
 			<span class="art"><svg viewBox="0 0 60 120" aria-hidden="true"><use href="#handheld"/></svg><svg class="arrow" viewBox="0 0 40 40" aria-hidden="true"><use href="#arrow"/></svg></span>
 			<h2>Update to {{name}}</h2>
 			<p>My radio has RadioFoundry or {{name}}.</p>
 			<span class="btn hot">Update</span>
 		</a>
-		<div class="first">
-			<h2>Start with RadioFoundry</h2>
-			<p>{{name}} does not install on a radio with the manufacturer's firmware.</p>
-			<ol class="steps">
-				<li>Install RadioFoundry from <a href="{{rf_flash}}">radiofoundry.org</a>.</li>
-				<li>Make sure that the radio operates correctly with RadioFoundry.</li>
-				<li>Update the radio to {{name}} on this page.</li>
-			</ol>
+		<div class="door-more">
+			<p>Save the firmware, channels and calibration of a radio in a file. Put the file back on the radio.</p>
+			<a class="btn quiet" href="update.html#backup">Make a backup</a>
+			<a class="btn quiet" href="update.html#restore">Restore</a>
 		</div>
 		<a class="door wide" href="channels/index.html">
 			<span class="text">
-				<h2>Channels</h2>
+				<h2>Codeplug</h2>
 				<p>Edit channels, zones and contacts. One file works on every {{name}} radio. Import and export CSV lists.</p>
 			</span>
 			<span class="btn quiet">Edit channels</span>
@@ -107,7 +110,8 @@
 	<div class="policy">
 		<p><b>Use {{name}} only if you accept opinionated features. Some features are not tested.</b></p>
 		<p>{{name}} adds the changes from RadioFoundry. If a {{name}} feature conflicts with RadioFoundry, or RadioFoundry does it better, {{name}} removes its feature.</p>
-		<p>{{name}} updates only radios with RadioFoundry or {{name}}. To return to RadioFoundry, install RadioFoundry again. Then reset the settings of the radio.</p>
+		<p>The installer keeps the update mode of the radio. If an install stops, put the radio in update mode and do the install again. Each install step tells you how.</p>
+		<p>You can also install <a href="{{rf_flash}}">RadioFoundry</a> first and then update to {{name}}. To return to RadioFoundry, install RadioFoundry again. Then reset the settings of the radio.</p>
 	</div>
 	<div class="home-links"><a href="{{community}}">Discord community</a><a href="{{repo}}">GitHub</a><a href="{{issues}}">Report a problem</a></div>
 	<div class="fits">

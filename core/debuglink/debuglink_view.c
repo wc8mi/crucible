@@ -12,6 +12,7 @@
 #include "ui/ui.h"
 #include "ui/i18n.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_tag.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
@@ -399,7 +400,8 @@ static void link_section(dl_text_t *t)
 		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
 		(unsigned)u.draws, u.dual);
-	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
+	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\nui.backlight_level=%u\nui.backlight_ramp=%u\n", (unsigned)input_idle_ms(),
+		ui_backlight(), ui_backlight_level(), ui_backlight_ramping() ? 1u : 0u);
 	if (board.display != NULL && board.display->panel != NULL) {
 		// A board's hook fills only what it knows: the rest must read as not known, never as stack contents
 		hal_display_panel_t pi = { .factory = -1 };
@@ -501,7 +503,7 @@ static void storage_section(dl_text_t *t)
 	const settings_t *sv = settings_begin();
 	unsigned auto_lock_s = sv->auto_lock_s, long_press_ms = sv->long_press_ms, repeat_ms = sv->repeat_ms;
 	unsigned mic_gain = sv->mic_gain, theme = settings_theme(sv), ui_flags = sv->ui_flags;
-	int ref_trim = sv->ref_trim_ppb;
+	int ref_trim = sv->ref_trim_ppb, ref_trim_vhf = sv->ref_trim_vhf_ppb;
 	unsigned updown_home = settings_updown_home(sv), low_batt_pct = sv->low_batt_pct, auto_off_min = sv->auto_off_min;
 	unsigned privacy_type = sv->privacy_type[0], privacy_active = sv->privacy_active;
 	// bit 0 noise reduction off, bit 1 AGC on (settings_t.accent bits 6-7)
@@ -519,12 +521,20 @@ static void storage_section(dl_text_t *t)
 	// the stored language, or for an empty one (never picked) the build's default
 	dl_text(t, "settings.audio_flags=%u\nsettings.lang=%s\n", audio_flags,
 		lang[0] ? lang : lang_code(lang_find(0)));
-	// The reference trim: stored, and in effect (the SETTING op's, or - on a radio without one)
-	dl_text(t, "settings.ref_trim=%d\n", ref_trim);
+	// The reference trims (UHF, VHF): stored, and in effect (the SETTING op's, or - on a radio without one), and the
+	// one the board has now (the band tuned last)
+	dl_text(t, "settings.ref_trim=%d\nsettings.ref_trim_vhf=%d\n", ref_trim, ref_trim_vhf);
 	if (ref_trim_available()) {
-		dl_text(t, "ref_trim=%d\n", (int)radio_ref_trim());
+		dl_text(t, "ref_trim=%d\nref_trim_vhf=%d\nref_trim_board=%d\n", (int)radio_ref_trim(),
+			(int)radio_ref_trim_vhf(), (int)radio_ref_trim_board());
+		// What each trim moves a carrier at the band's calling frequency (440, 144 MHz) by, and the least the board
+		// can move one there, in Hz (hal_radio_t.ref_trim_hz)
+		dl_text(t, "ref_trim_hz=%d\nref_trim_vhf_hz=%d\nref_trim_step_hz=%d\nref_trim_vhf_step_hz=%d\n",
+			(int)ref_trim_shift_hz(440000000u, radio_ref_trim()),
+			(int)ref_trim_shift_hz(144000000u, radio_ref_trim_vhf()), (int)ref_trim_step_hz(440000000u),
+			(int)ref_trim_step_hz(144000000u));
 	} else {
-		dl_text(t, "ref_trim=-\n");
+		dl_text(t, "ref_trim=-\nref_trim_vhf=-\nref_trim_board=-\n");
 	}
 	dl_text(t, "storage.job_busy=%u\n", storage_job_busy());
 	dl_text(t, "storage.sector_writes=%u\nstorage.sector_skips=%u\n", (unsigned)st.sector_writes,
@@ -541,6 +551,9 @@ static void storage_section(dl_text_t *t)
 	codeplug_evidence(&ev_good, &ev_bad);
 	dl_text(t, "codeplug.foreign=%u\ncodeplug.accepted=%u\ncodeplug.evidence=%u,%u\n", codeplug_foreign(),
 		codeplug_acceptance() == CODEPLUG_ACCEPT_YES, ev_good, ev_bad);
+	uint16_t other_tags;
+	bool other = codeplug_tag_other_layout(&other_tags);
+	dl_text(t, "codeplug.other_layout=%u\ncodeplug.other_tags=%u\n", other, other_tags);
 	uint32_t zone_edits;
 	uint8_t zone_last;
 	zone_edit_stats(&zone_edits, &zone_last);

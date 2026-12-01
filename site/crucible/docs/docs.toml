@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The documentation site's settings (tools/crucible_docs.py; CRUCIBLE.md, "Documentation").
+
+[nav]
+# the groups of the page list, in reading order; each page's front matter names one
+groups = ["Start", "Modes", "Operate", "Data and tools", "Help"]
+
+[internal]
+# switches that are on in a Crucible radio and that no page describes, each with the reason: the user does not see
+# them, or they only serve another feature. The audit fails a switch that is on, not here and not on a page
+AIR_RX_ADAPT = "receive filters a mode turns on by itself; no setting"
+DEBUGLINK = "the link the Crucible site and the tools use; the user does not operate it"
+DMR_UDP_COMPRESS = "a header format of DMR data; no setting"
+FAULT_TRACE = "a developer trace on the serial port"
+HOSTLINK = "the protocol switch of the cable port; the user does not see it"
+NAND_STORAGE = "where one radio keeps its settings; no setting"
+NET_HTTP_GZIP = "how the radio stores its web page files; no setting"
+NET_TCP = "the transport of the network services; no setting"
+STUB_ENTRY = "the update path of the Crucible site; the update page describes the update, not the path"
+TASK_STACKS = "a developer view on the debug link"
+USB = "the USB port itself; the update, channels and network pages describe what goes through it"
+WATCHDOG = "restarts a radio that stops; the Problems page describes the restart (CRASH_LOG)"
+
+[titles]
+# short names for the features table, where the name in config/features.mk is long
+M17 = "M17 voice (Codec 2 3200)"
+YSF = "YSF DN voice"
+YSF_VW = "YSF VW and V/D mode 1"
+NXDN = "NXDN voice, 4800 and 9600 bit/s"
+P25 = "P25 Phase 1 conventional voice"
+DMR = "DMR Tier II voice"
+CLOCK = "UTC clock"
+CHANNEL_LIST = "Channels list"
+CHANNEL_EDIT = "Channel editor"
+CONTACT_EDIT = "Contact editor"
+ZONE_EDIT = "Zone editor"
+DUAL_WATCH = "Dual watch"
+SCAN = "Scan, band scan, nuisance delete"
+NET_WEBCTL = "Web control page"
+GPS = "GPS receiver"
+GPS_SKY = "GPS screen"
+SATELLITE_TLE = "Satellite passes and Doppler"
+NXDN_SCRAMBLER = "NXDN scrambler"
+CALLER_DETAILS = "Caller details on Home"
+TX_MIC_LIMITER = "Microphone limiter and TX levels"
+TX_DC_BLOCK = "Microphone DC removal"
+RX_AGC = "Digital receive AGC"
+APRS = "APRS"
+APRS_RX = "APRS receive and station list"
+APRS_IGATE = "APRS iGate"
+APRS_AFSK = "APRS on FM"
+APRS_DMR = "APRS over DMR"
+SUPPORT_INFO = "Support info on About"
+SIG_TONES = "Signaling tones"
+VOLUME_BAR = "Volume bar"
+P25_ID_LOOKUP = "P25 caller names"
+
+[off_names]
+# words that name a feature Crucible turns off (config/crucible.mk): a page that uses one fails while the switch is
+# off on every Crucible radio
+DMR_TRUNK = ["trunking", "trunked", "Tier III"]
+P25_TRUNK = ["trunking", "trunked"]
+HOTSPOT = ["hotspot", "MMDVM"]
+SFR = ["single frequency repeater", "SFR"]
+ZONE_SHARE = ["zone sharing", "share a zone", "share a channel"]
+NET_USRP = ["AllStarLink", "DVSwitch", "USRP"]
+
+[stale]
+# text that goes out of date: a version (use {{latest}} or the releases page) and a count of radios (use {{radios}}
+# or a generated table). Code spans and link targets are not checked
+patterns = ['(?<![\d.])v?\d+\.\d+\.\d+(?![\d.])', '\b(?:four|five|six|seven|[4-7])\s+(?:Crucible\s+)?radios\b']

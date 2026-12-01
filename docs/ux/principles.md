@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 # UI design principles
 
 Goal: some of the best usability of any radio firmware. These ten principles decide every UI question. Each has rules that are concrete enough to check, and a **Test** line that `usability-tests.md` turns into a measurement or an automated check in the SDL simulator.
@@ -76,7 +77,7 @@ The top 20 tasks (`task-flows.md`) each show their first useful result within tw
 
 ## 7. Temporary first, save on purpose, confirm only what can't be undone
 
-- Changes made while operating (TG, TS, CC, power, squelch, tone, privacy on/off) apply immediately and are **temporary**: they last until the channel changes or the user returns to the channel's default. Home marks a changed channel ("edited" dot and the changed field highlighted).
+- Changes made while operating (TG, TS, CC, power, squelch, tone) apply immediately and are **temporary**: they last until the channel changes or the user returns to the channel's default. Home marks a changed channel ("edited" dot and the changed field highlighted).
 - Making a change permanent is a deliberate act: long `SELECT` on the changed field, or "Save to channel" in `CONTEXT`. The codeplug is never written silently.
 - Defaults are safe: low power on first boot, no auto-transmit features (VOX, GPS reports, ARS) enabled until the user enables them (the radio-check reply is on: it answers a check another station asked for), privacy off, promiscuous on for RX only.
 - Reversible actions don't ask; they offer **Undo** for 5 s (delete message, remove contact from a list, clear last heard).

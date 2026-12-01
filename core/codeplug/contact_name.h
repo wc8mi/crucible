@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Shared display-name policy. Call from a task allowed to read the codeplug flash, never a drawing callback.
 #ifndef RFOUNDRY_CONTACT_NAME_H
 #define RFOUNDRY_CONTACT_NAME_H

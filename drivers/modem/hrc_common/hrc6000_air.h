@@ -202,7 +202,8 @@ uint32_t hrc6000_air_fit(const air_profile_t *p);
 // gives none. A chip without physical layer receive (air_tx_only) has the copy's receive only; chip NULL: the
 // HR_C6000's. tap NULL: the board has no copy
 uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, const hal_baseband_t *tap);
-// Pure: the two-point pair for a transmit deviation, from the pair calibrated for DMR (1944 Hz outer)
+// Pure: the two-point pair for a transmit deviation, from the pair calibrated for DMR (1944 Hz outer). Where the
+// larger byte would pass 255, both scale together so their ratio holds
 void hrc6000_air_mod_pair(const air_profile_t *p, uint8_t cal2, uint8_t cal1, uint8_t *mod2, uint8_t *mod1);
 // Pure: one record (2 bytes per symbol, chip order) to air order without its first skip symbols, soft scaled to
 // AIR_SOFT_OUTER and sliced again. Returns the whole record's mean level x 16 (the offset tracker's input)

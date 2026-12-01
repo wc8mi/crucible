@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Everyday radio features
 
@@ -63,7 +64,10 @@ tuned channel or frequency is the core view's as usual.
   channel as a channel change would (P25, NXDN: the engine starts there). Left out: parked channels, P25 trunked
   channels, and NXDN channels at a rate the board can't receive ([p25.md](p25.md) 7.1, [nxdn.md](nxdn.md) 6.4).
 - **VFO scan** steps the VFO frequency by its step from `lo` to `hi` and wraps. Without a range it sweeps the board
-  band the VFO frequency is in. Both ends must be in one band, at least one step apart.
+  band the VFO frequency is in. Both ends must be in one band, at least one step apart. A VFO in a digital mode
+  skips the listen bands inside the range (the AM air band and broadcast FM, [airband-and-broadcast.md](airband-and-broadcast.md)):
+  tuning there would turn the VFO to FM for good. With no other frequency left, the scan ends where it started. An FM
+  VFO scan stops there as usual.
 - **Dual watch** alternates between two channels, skip flags ignored (2.1). `radio_req_scan_dual(pos)` (the debug
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
@@ -88,7 +92,11 @@ up to 1.5 s while its squelch waits for a field (a late entry's talk group or gr
 move on from one that doesn't ([p25.md](p25.md) 7.1). Digital monitor on when a zone or VFO scan starts (the hear-all latch, [dmr-voice.md](dmr-voice.md) 1) stays on
 at every stop (`hear_all_latch` in the view), so a call to any talkgroup is played and holds the scan; the channel the
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
-the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell.
+the scan. Dual watch doesn't carry it: each side keeps its own latch (2.1). Empty channels still move on after the
+dwell. Settings > Talk & listen > Monitor by default asks for it once as a zone scan starts (the UI, `ui_svc_hear_all`),
+from any channel, and again when the setting is turned on during one. Asked for at an FM stop, it is carried for the
+scan, but the view shows it only at the digital stops (`radio_dmon_mode`). In dual watch it asks once per watch for
+each side instead (2.1).
 
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
@@ -100,6 +108,11 @@ channels are not stops (above), so they are never checked.
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
+
+The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
+work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while
+scanning, makes the next poll a whole period after it finished. Back-to-back polls would leave the UI and the idle
+task (the watchdog) no time.
 
 Stopping: STOP stays where the scan is. CANCEL goes back to the starting channel or frequency. PTT on a held signal
 stops there and talks back on it; PTT while still searching goes back to the start channel and transmits there. A
@@ -114,7 +127,7 @@ watch). A radio with a second receiver (2.2) hears both at once. `radio_req_dual
 channel (zone index and position, any zone) or a VFO with its own settings. `ref[sel]` is the selected channel.
 `NULL` stops the watch on the selected channel. The view shows `scan=dual`, and the tuned channel as usual: its
 `zone_index`, `zone_pos` and zone name, or `vfo=1` and `vfo_index`, so the screens can tell which of the two the
-receiver is on.
+receiver is on. `dual_at` says which in the same view (0 A, 1 B).
 
 There are two VFOs, so each channel can have its own: a VFO ref's `pos` says which (0 or 1). The radio core keeps
 the one in use in `vfo_ch` and the other in `vfo_other`; a hop to a VFO pane swaps them first. Both are saved, with
@@ -130,11 +143,13 @@ A valid swap stops a standalone frequency scan first. Each memory retains its ow
 | The same pair again | Only the selection changes: no retune, the stop goes on (cheap; the UI asks again on every change) |
 | A new pair | The receiver stays where it is when that channel is still one of the two (a call it holds too), else it tunes the selected one |
 | A signal | Holds the receiver as in a scan, then the wait (`dual_delay_ms`, below). Resume mode stop counts as carrier: a signal never ends the watch |
-| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
+| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A look hears a carrier as a scan stop does: on a digital channel by its noise or its strength, once the settle has passed (a look doesn't move the scan's strength floor). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A DMR call that starts during the look is muted: the DMR stack has no voice sink while a look runs (`dmr_look_mute`, followed every poll, so a look ended by a tune, a stop or PTT gives it back), and the view shows no reception. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
 | DMR reply window | Holds the selected channel while it runs (PTT talks there). On the other channel it doesn't |
 | PTT | Tunes the selected channel first if the receiver is on the other, and transmits there. The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
 | Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release). The watch pauses there while the key is held |
 | Power, squelch, Clear changes, a talk target or hear all (`RREQ_POWER`, `_SQUELCH`, `_CLEAR_TEMP`, `_DMR_TARGET`, `_DMR_CONTACT`, `_DMR_CALL_BACK`, `_DMR_TARGET_CLEAR`, `_DMR_HEAR_ALL`) | Tunes the selected channel first if the receiver is on the other, then applies the change there. The watch goes on |
+| Hear all on one side (`RREQ_DUAL_HEAR_ALL`, `radio_req_dual_hear_all(side)`) | Latches hear all on that side only while the receiver is on it (`dual_at`), with no retune; otherwise ignored, so a hop between the UI's look and the request latches nothing. The side keeps the latch across hops (next row) |
+| Monitor by default (the UI) | Each side once per watch: at the receiver's first look at a side with digital monitor, the UI asks for that side (`ui_svc_hear_all_side`), and the side counts as done once the view shows it latched. A side latched before the watch, or the channel the watch started on (its latch as it was, BACK included), counts as done. BACK on Home turns off the selected side (row above); it stays off for the rest of the watch. A side changed during the watch is a new channel: it gets the default at its first look. A watch stopped on a side keeps that side's latch, or its BACK, on the channel after. Not on a VFO side |
 | Each hop | The channel the receiver leaves keeps its changes for now (power, squelch, bandwidth, mode, color code, timeslot, tones, the manual talk target, hear all; `dual_keep[]`), and the channel it tunes gets its own back. A pair with a new channel drops that channel's; a stop drops both |
 | A channel, zone, VFO, tone, bandwidth, mode, timeslot or color code change | Ends the watch on the selected channel, then applies the change there. The UI then asks for the watch again with the new channel (dual-watch.md 5) |
 | Hotspot mode | Ends it where the receiver is |
@@ -171,6 +186,7 @@ so (the debug link's `dual.both`).
 | Audio | The selected channel's always wins. The second receiver has the speaker only while the main one plays nothing (FM squelch closed, no DMR call) and the radio isn't transmitting |
 | PTT | On the selected channel, where the main receiver already is. The second receiver keeps listening; its audio is muted while the radio transmits |
 | It doesn't answer, or isn't on its settings 1.5 s after them | The core falls back to alternating the main receiver (2.1) and tries the second receiver again every 10 s |
+| Hear all | Not on the second receiver: `rx2_tune_t` and the link carry the talk group and the RX group list only, so the channel not selected plays only its own groups, latched or not. Its latch (`dual_keep[]`, Monitor by default) applies when the main receiver alternates onto it (the fallback above) |
 | The watch ends | The second receiver stops and its audio goes off |
 
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
@@ -290,9 +306,9 @@ the top of the scale: about 6 dB at sensitivity 1, 29 dB at 5, 58 dB at 10.
 The debug link's `vox.level` (features section) calls the hook on FM channels outside hotspot mode, so the level can
 be read with VOX off.
 
-The Quick VOX tile (FM) turns the `vox` setting to all or off; `vox_on` in the view says whether VOX is armed on
-the current channel. On a board without the hook the tile refuses to turn it on ("VOX: not on this radio yet")
-rather than show "VOX on" for a VOX that never keys.
+VOX is set in Settings (the `vox` setting); Crucible's quick menu has no VOX tile
+([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3). `vox_on` in the view says whether VOX is armed on the
+current channel; it stays off on a board without the hook.
 
 ### 3.5 Squelch tail elimination
 
@@ -702,6 +718,23 @@ out of the sound. `tests/host/spkAuxTest.c` checks the sequence. There is no bui
 only through the table the board names (`hal_spk_aux_t.core = SPK_AUX_CORE`), so a board without the output links no
 step code.
 
+### 4.5 Click suppression
+
+Some amplifiers click when their mute switches fully off and back on. A board that can hold its amplifier part way
+off instead gives `hal_audio_t.click_suppress(bool)`; it may report its mute's drive as `hal_audio_t.mute_duty()`
+(percent: 0 plays, 100 fully off; debug link `audio.mute_duty`).
+
+| Item | What |
+|---|---|
+| Setting | Settings > Sound > Click suppress, On by default. Shown only on a board with the hook |
+| Stored | `trim_flags` bit 3 (`SETTINGS_NO_CLICK_SUPPRESS`), set = off, so an older record reads On ([settings-store.md](settings-store.md)) |
+| Applied | `ui_svc_apply` calls the hook at start-up and on each change; the board changes the mute in force at once |
+| On | A mute holds the amplifier part way off; playing is unchanged |
+| Off | A mute switches the amplifier fully off |
+
+Standby and power-off always switch the amplifier fully off, whatever the setting. Transmit has no case of its own. Which
+boards have it: [feature-matrix.md](../feature-matrix.md).
+
 ## 5. Power
 
 ### 5.1 Battery
@@ -739,6 +772,14 @@ switch.
 `radio_backlight_pct(brightness, idle_ms)`: the UI's brightness, dimmed to a fifth (at least 5 %) after
 `backlight_dim_s` without input, off after `backlight_off_s`, capped at 30 % while the battery is low or critical.
 The UI owns the backlight and calls it; the radio core doesn't drive the backlight itself.
+
+A board whose display gives `hal_display_t.backlight_ramp_ms` has each change spread over that time instead of one
+step (`core/ui/backlight_ramp.h`): on some radios the backlight current going in or out in one edge is heard as a click
+in the speaker. The ramp is linear in percent and steps every 10 ms; a change in the middle of a ramp starts from the
+level reached, so it never jumps. The levels on the way go to `set_backlight_step` when the board gives it, else to
+`set_backlight`; the last level always goes to `set_backlight`. 0 ms (the default) is one step, as before. The first
+level after start-up and the levels the backlight tests hold are set at once. A board's hardware page says whether it
+ramps and why.
 
 Either time 0 means never: `backlight_dim_s` 0 never dims, `backlight_off_s` 0 never turns the backlight off, so a
 dim time with off 0 dims and stays on. The UI's setting (`UI_SET_BACKLIGHT_S`, Settings > Display > Backlight
@@ -849,21 +890,49 @@ new default setting is omitted. The channel editor always retains its full picke
 
 ### 6.1 Reference trim
 
-Settings > Advanced > Freq trim: a fraction of the reference, -10.0 to +10.0 ppm in 0.1 ppm steps, 0 by default
-(`core/radio/ref_trim.c`). It is for a radio whose reference oscillator is off even with its calibration: it moves
-receive and transmit together, FM and DMR. A fraction of the reference moves every carrier by the same fraction, so
-one value holds on every band; the Hz it comes to grows with the frequency.
+Settings > Advanced > Freq trim UHF and Freq trim VHF: a fraction of the reference, -10.00 to +10.00 ppm in 0.01 ppm
+steps, 0 by default (`core/radio/ref_trim.c`). It is for a radio whose reference oscillator is off even with its
+calibration: it moves receive and transmit together, FM and DMR. A fraction of the reference moves every carrier by
+the same fraction, but a radio whose factory calibration or synthesizers differ per band can need another value on
+each band, so there are two: Freq trim VHF for frequencies below 300 MHz (`REF_TRIM_VHF_TOP_HZ`, the top of VHF),
+Freq trim UHF for the rest. Every band in a board's table (`board_t.bands`) lies on one side, so a band takes one
+value over its whole range. The Hz a trim comes to grows with the frequency.
 
 | Trim | At 440 MHz | At 144 MHz |
 |---|---|---|
-| 0.1 ppm (one step) | 44 Hz | 14.4 Hz |
+| 0.01 ppm (one step) | 4.4 Hz | 1.44 Hz |
+| 0.1 ppm (a held key's step) | 44 Hz | 14.4 Hz |
 | 4.5 ppm | 1980 Hz | 648 Hz |
-| 10.0 ppm (the limit) | 4.4 kHz | 1.44 kHz |
+| 10.00 ppm (the limit) | 4.4 kHz | 1.44 kHz |
 
-The value is held in parts per billion (ppb, 100 a step), an int16: `hal_radio_t.ref_trim`, `settings_t.ref_trim_ppb`,
-the debug link. The UI stores it and applies it at start-up and on each change with `radio_set_ref_trim()`, which
-clamps, rounds to the step and calls `hal_radio_t.ref_trim` when the value differs from the one the board has (the
-board starts at 0, so a start-up with no trim calls nothing). The debug link's SETTING op 35 sets it in RAM only.
+A carrier can move no finer than the board's synthesizer or reference control allows, so a step of the setting can
+leave the carrier where it was. The trim page shows the Hz as the board places it (`hal_radio_t.ref_trim_hz`, optional:
+without it, the exact share); each radio's hardware page gives its step. The debug link's storage view has the same
+(`ref_trim_hz`, `ref_trim_step_hz`).
+
+| Board's control | Carrier step | Trim steps it takes at 440 MHz |
+|---|---|---|
+| A synthesizer word in 10 Hz units | 10 Hz | about 2 (0.02 ppm) |
+| A fractional-N synthesizer | the phase detector over the fraction's range, divided by the VCO's multiple of the carrier | 1 or fewer |
+| A reference control in steps of a set ppb | that fraction of the carrier | the control's ppb over 10 |
+
+The page: Up and Down (or the knob) step 0.01 ppm, a held key 0.1 ppm, # flips the sign, digits type the size in
+hundredths (# 4 5 0 OK is -4.50 ppm). Values saved with the earlier 0.1 ppm step keep their value.
+
+Each value is held in parts per billion (ppb, 10 a step), an int16: `hal_radio_t.ref_trim`, `settings_t.ref_trim_ppb`
+(UHF) and `settings_t.ref_trim_vhf_ppb` (VHF), the debug link. The UI stores them and applies them at start-up and on
+each change with `radio_set_ref_trim()` and `radio_set_ref_trim_vhf()`, which clamp and round to the step. The board
+holds one trim at a time: before each `rx()`, `rx_am()` and `tx()` the radio task hands it the value for the
+frequency it tunes (`radio_ref_trim_tune`), and before `tx_off()` and `dmr_tx_end()` the receive band's again
+(`radio_ref_trim_rx`), so a split across the boundary (a satellite pass, a cross-band link) transmits with the
+transmit band's value and receives with the receive band's. `hal_radio_t.ref_trim` is called only when the value
+differs from the one the board has (the board starts at 0, so a start-up with no trim calls nothing). Setting the
+value of the band not tuned keeps it for that band's next tune: the board is not called and nothing retunes. The
+debug link's SETTING ops 35 (UHF) and 38 (VHF) set them in RAM only.
+
+The VHF value came after the single one. A settings record from before it reads the VHF value as the single trim it
+had (`settings_t.trim_flags`, [settings-store.md](settings-store.md)), so an update moves no radio until its owner sets
+Freq trim VHF.
 
 | Board | Trim |
 |---|---|
@@ -876,11 +945,13 @@ one that applies it when it tunes returns true, and the caller (the UI, the debu
 tune again (`radio_req_retune`, the `RREQ_RETUNE` request). A tune ends a reception in progress, so the radio task tunes
 once the trim has held still `RADIO_RETUNE_SETTLE_MS` (400 ms), not at each step: when idle, after an APRS
 transmission, or at the end of a transmission or the hotspot. Until then the hotspot or a transmission in progress
-keeps the trim it started with on receive. The RF chips' bus stays the radio task's.
+keeps the trim it started with on receive. The RF chips' bus stays the radio task's. A board that latches the trim at
+its receive tune for DMR bursts keeps the receive band's value for a DMR split across the boundary; FM takes the
+transmit band's.
 
 The value is a correction to enter by hand: measure the carrier against a reference (a frequency counter, a service
 monitor, or a hotspot's MMDVMCal BER test) and enter the error with its sign reversed. A radio 2 kHz high at 448.7 MHz
-is 4.5 ppm high and takes -4.5 ppm. [feature-matrix.md](../feature-matrix.md) lists which radios have the hook.
+is 4.5 ppm high and takes -4.5 ppm on UHF. Measure each band the radio uses. [feature-matrix.md](../feature-matrix.md) lists which radios have the hook.
 
 ### 6.2 Receive past the band table (CONFIG_RX_EXT)
 

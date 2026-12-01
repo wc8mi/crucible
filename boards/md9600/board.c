@@ -31,8 +31,11 @@ static const band_t bands[] = {
 
 // The power levels, per band (hardware-md9600.md 5.6: measured with a wattmeter). The same steps on both bands, the
 // lowest and the top differ
-static const char *const power_names[] = { "100mW", "1W", "5W", "25W", "45W" };
-static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "25W", "50W" };
+static const char *const power_names[] = { "100mW", "1W", "5W", "10W", "25W", "45W" };
+static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "10W", "25W", "50W" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS &&
+	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == MD9600_POWER_LEVELS,
+	       "a name for each level md9600_cal_apc places");
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },

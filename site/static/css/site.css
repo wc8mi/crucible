@@ -600,6 +600,18 @@ dialog.beta-notice .confirm-actions { position: sticky; bottom: calc(-1 * var(--
 .ed-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ed-filter { font: inherit; padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm);
 	background: var(--surface); color: var(--text); width: min(100%, 18rem); }
+.ed-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+/* the column picker and the text read as one control: "in Name: [text]" */
+.ed-filter-text { display: flex; min-width: 0; }
+.ed-filter-text .ed-filter-pick { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 0; max-width: 9rem; }
+.ed-filter-text .ed-filter { border-top-left-radius: 0; border-bottom-left-radius: 0; width: min(100%, 14rem); }
+/* a chosen filter takes the chosen-item edge, so it doesn't read as a default; the joined pair's focus ring stays inside
+   it, off the column list */
+.ed-filter-pick[data-on], .ed-filter-text .ed-filter:not(:placeholder-shown) { box-shadow: inset 0 -2px 0 var(--flame, var(--accent)); }
+.ed-filter-text > :focus-visible { outline-offset: -3px; }
+.ed-filter-pick { font: inherit; padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+	background: var(--surface); color: var(--text); max-width: 12rem; }
+.ed-filter-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed-err { color: var(--bad); }
 .grid-wrap { overflow: auto; max-height: calc(100vh - 16rem); min-height: 12rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 table.grid { font-size: var(--text-sm); }
@@ -622,6 +634,24 @@ table.grid tr.selected td { background: var(--accent-soft); }
 .grid-check { width: 2rem; text-align: center; }
 .grid-open { width: 2rem; }
 .grid-open .pencil { display: inline-block; width: 0.95rem; height: 0.95rem; max-width: none; vertical-align: -0.1rem; }
+.grid-drag { width: 1.75rem; padding-left: var(--space-1) !important; padding-right: 0 !important; }
+/* touch-action: a finger on the handle drags the row; anywhere else it still scrolls the table */
+.grid-handle { display: inline-grid; place-items: center; width: 1.5rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-sm);
+	background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.grid-handle:hover { color: var(--text); background: var(--accent-soft); }
+.grid-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.grid-handle[aria-disabled="true"] { cursor: not-allowed; opacity: 0.35; }
+.grid-handle[aria-disabled="true"]:hover { background: none; color: var(--muted); }
+.grid-handle .grip { width: 0.6rem; height: 1rem; max-width: none; }
+table.grid.dragging, table.grid.dragging * { cursor: grabbing; user-select: none; }
+table.grid tr.drag-src td { opacity: 0.4; }
+/* where the block lands: a 2px line on the edge of the row it goes before or after */
+table.grid tr.drop-before td { box-shadow: inset 0 2px 0 var(--focus); }
+table.grid tr.drop-after td { box-shadow: inset 0 -2px 0 var(--focus); }
+.grid-ghost { position: fixed; z-index: 50; pointer-events: none; padding: var(--space-1) var(--space-2); font-size: var(--text-sm); font-weight: 600;
+	background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 6px 18px rgb(0 0 0 / 28%); }
+.ed-reorder-slot:empty { display: none; }
+.ed-reorder-off { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--muted); }
 .ed-csv-problems { max-height: 50vh; overflow: auto; }
 .rid { display: grid; gap: var(--space-4); max-width: 60rem; }
 .rid-current { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -649,7 +679,8 @@ table.grid tr.selected td { background: var(--accent-soft); }
 .rid-summary { margin: 0; }
 .rid-help { margin: 0; }
 .rid-summary.bad { color: var(--bad); }
-.grid-empty { text-align: center; padding: var(--space-5); }
+/* left and sticky: centered across a wide table, the message lands off screen on a phone */
+.grid-empty { text-align: start; position: sticky; left: 0; padding: var(--space-5); }
 .badge-bad { background: var(--bad-soft); color: var(--bad); }
 dialog.editor-dialog { max-width: 52rem; max-height: calc(100vh - 4rem); overflow: auto; padding: var(--space-4); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-2) var(--space-4); align-items: start; }
@@ -676,6 +707,28 @@ dialog.editor-dialog { max-width: 52rem; max-height: calc(100vh - 4rem); overflo
 .form-toggle[aria-expanded="true"]::before { content: "▾ "; }
 .form-toggle:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 .form-row input:disabled, .form-row select:disabled { opacity: 0.5; }
+/* Bulk Edit: a box before each field's name; a ticked field's row is tinted, its skip count under the input. The
+   inputs keep to their column (a select is as wide as its longest choice otherwise), and Apply stays in view */
+.bulk-grid > *, .bulk-row { min-width: 0; }
+.bulk-row select, .bulk-row input[type="text"], .bulk-row .ts-wrapper { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.bulk-pick { display: flex; align-items: center; gap: var(--space-2); min-height: 1.75rem; }
+.bulk-pick input { margin: 0; width: 1.05rem; height: 1.05rem; flex: none; cursor: pointer; }
+.bulk-pick label { cursor: pointer; }
+.bulk-row { padding: var(--space-1) var(--space-2); margin: 0 calc(-1 * var(--space-2)); border-radius: var(--radius-sm); }
+.bulk-row.bulk-on { background: var(--accent-soft); }
+.bulk-row input::placeholder { color: var(--muted); opacity: 1; }
+.bulk-status.bad { color: var(--bad); }
+.bulk-more { grid-column: 1 / -1; }
+.bulk-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--muted); padding: var(--space-1) 0; }
+.bulk-more > summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.bulk-more[open] > summary { margin-bottom: var(--space-2); }
+.bulk-zone-note { grid-column: 1 / -1; margin: 0; }
+.bulk-zone-note.notice { margin: var(--space-1) 0; }
+dialog.bulk-dialog { padding-bottom: 0; }
+dialog.bulk-dialog .bulk-actions { position: sticky; bottom: 0; z-index: 1; align-items: center; margin: var(--space-3) calc(-1 * var(--space-4)) 0;
+	padding: var(--space-3) var(--space-4); background: var(--surface); border-top: 1px solid var(--border); }
+.bulk-summary { margin: 0 auto 0 0; flex: 1 1 14rem; min-width: 0; }
+@media (max-width: 640px) { .bulk-summary { flex-basis: 100%; } }
 /* a channel's power on each radio: the form's full width, one small cell per radio */
 .power-across { grid-column: 1 / -1; }
 .power-across-head { font-size: var(--text-sm); font-weight: 600; }
@@ -683,6 +736,15 @@ dialog.editor-dialog { max-width: 52rem; max-height: calc(100vh - 4rem); overflo
 /* read-only: a filled cell without an input's border */
 .power-list li { display: grid; gap: 0 var(--space-2); grid-template-columns: auto 1fr; align-items: baseline; padding: var(--space-1) var(--space-2);
 	border-radius: var(--radius-sm); background: var(--surface-2); }
+/* an APRS configuration's position (degrees and locator) and symbol: the form's full width */
+.aprs-position, .aprs-symbol { grid-column: 1 / -1; display: grid; gap: var(--space-2) var(--space-4); align-items: start; }
+.aprs-position { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.aprs-symbol { grid-template-columns: minmax(0, 18rem) auto; }
+.aprs-symbol select { width: 100%; min-width: 0; }
+.aprs-symbol > .small { grid-column: 1 / -1; }
+.aprs-chars { display: flex; gap: var(--space-2); }
+.aprs-chars input.aprs-char { width: 4ch; text-align: center; font-family: var(--font-mono, monospace); }
+@media (max-width: 640px) { .aprs-position, .aprs-symbol { grid-template-columns: minmax(0, 1fr); } }
 .power-radio { grid-column: 1 / -1; font-size: var(--text-xs); color: var(--muted); }
 .power-list strong { font-variant-numeric: tabular-nums; }
 .power-note { font-size: var(--text-xs); color: var(--muted); }
@@ -763,6 +825,29 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .members input[type="search"] { width: 100%; margin-bottom: var(--space-1); }
 .members-list { width: 100%; font: inherit; font-size: var(--text-sm); }
 .members-actions { display: grid; gap: var(--space-2); align-self: center; }
+/* the channel form's Zones field: every zone as a box with its count, wrapping in columns across the form */
+.form-zones { grid-column: 1 / -1; display: grid; gap: var(--space-2); }
+.form-zone-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.15rem var(--space-3); max-height: 16rem; overflow: auto; }
+.form-zone { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); padding: 0.15rem 0; }
+.form-zone-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.form-zone-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.form-zone.is-full .form-zone-count { color: var(--bad); }
+.form-zones-note { margin: 0; }
+.order-list { list-style: none; margin: 0; padding: 0; height: min(21rem, 45vh); overflow: auto; font-size: var(--text-sm); border: 1px solid var(--border);
+	border-radius: var(--radius-sm); background: var(--surface); }
+.order-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.order-list li { display: flex; align-items: center; gap: var(--space-1); padding: 0.15rem var(--space-2) 0.15rem 0; cursor: default; user-select: none; }
+.order-list li.picked { background: var(--accent-soft); }
+.order-list:focus-visible li.focus { box-shadow: inset 0 0 0 1px var(--focus); }
+.order-list li.drag-src { opacity: 0.4; }
+.order-list li.drop-before { box-shadow: inset 0 2px 0 var(--focus); }
+.order-list li.drop-after { box-shadow: inset 0 -2px 0 var(--focus); }
+.order-list.dragging, .order-list.dragging * { cursor: grabbing; }
+.order-handle { display: inline-grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; color: var(--muted); cursor: grab; touch-action: none; }
+.order-handle:hover { color: var(--text); }
+.order-handle .grip { width: 0.6rem; height: 1rem; max-width: none; }
+.order-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-move-to { display: grid; gap: var(--space-1); margin-bottom: var(--space-2); }
 @media (max-width: 640px) { .members { grid-template-columns: 1fr; } .ed-status { text-align: start; } }
 
 /* glossary terms in the docs (site.js turns the title into a popover) */

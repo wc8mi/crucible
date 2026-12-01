@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 radio: the hal_radio_t on top of the RF sequencer (rfseq_md9600.c), for every board revision
 // (docs/spec/hardware-md9600.md 5, 6, 16, 19).
 //
@@ -15,6 +16,7 @@
 #include "md9600.h"
 #include "rfseq_md9600.h"
 #include "radio/pa_keyup.h"
+#include "radio/ref_trim.h"
 #include "config.h"
 #include "pins.h"
 #include "periph_md9600.h"
@@ -24,6 +26,9 @@
 #endif
 #if CONFIG_DTMF
 #include "hal_dtmf.h"
+#endif
+#if MD9600_TX_SUBTONE
+#include "subtone_chip_md9600.h"
 #endif
 
 // The revision driven when none is stored and the probe has no verdict: one constant, set by the build
@@ -712,8 +717,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		md9600_c6000_fm_tx_end();
 		return false;
 	}
-#if CONFIG_SUBTONE && CONFIG_MD9600_TX
-	if (tx_tone != NULL) {
+#if MD9600_TX_SUBTONE
+	// The chip's generator, PC7 released; PWM on PC7 when the chip can't or the debug link asks (hardware-md9600.md 19.9)
+	if (tx_tone != NULL && md9600_c6000_tx_subtone(tx_tone) == MD9600_TONE_PWM) {
 		uint8_t band = MD9600_UHF;
 		(void)md9600_band_of(hz, &band);
 		md9600_subtone_tx_start(tx_tone, bw == RADIO_BW_25K, band == MD9600_VHF);
@@ -724,11 +730,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	return true;
 }
 
-#if CONFIG_SUBTONE && CONFIG_MD9600_TX
-// The DCS turn-off tail from the PWM generator; the core holds the carrier for it
+#if MD9600_TX_SUBTONE
+// The DCS turn-off tail from whichever generator sends the DCS; the core holds the carrier for it
 static bool tx_tail(bool on)
 {
-	return !dmr_mode && rf.state == MD9600_RF_TX && md9600_subtone_tx_tail(on);
+	return !dmr_mode && rf.state == MD9600_RF_TX && (md9600_c6000_tx_subtone_tail(on) || md9600_subtone_tx_tail(on));
 }
 #endif
 
@@ -874,6 +880,17 @@ static bool ref_trim(int16_t ppb)
 	rf.trim_ppb = ppb;
 	return true;
 }
+
+// Where the revision's synthesizer puts a transmit carrier under the trim (hardware-md9600.md 5.2): its fraction's step
+static int32_t ref_trim_hz(uint32_t hz, int16_t ppb)
+{
+	uint8_t band;
+	uint64_t den;
+	if (!md9600_band_of(hz, &band) || !md9600_pll_step(rf.rev, band, &den)) {
+		return ref_trim_grid_hz(hz, ppb, 1u, 1u);
+	}
+	return ref_trim_grid_hz(hz, ppb, MD9600_F_REF_HZ, den);
+}
 #endif
 
 const hal_radio_t md9600_radio = {
@@ -885,8 +902,9 @@ const hal_radio_t md9600_radio = {
 #if CONFIG_MD9600_DMR_TX
 	.dmr_tx_end = stm32_hrc_dmr_tx_end,
 #endif
-#if CONFIG_SUBTONE && CONFIG_MD9600_TX
+#if MD9600_TX_SUBTONE
 	.tx_tail = tx_tail,
+	.tx_subtone_src = md9600_c6000_tone_override,
 #endif
 #if CONFIG_MD9600_TX && CONFIG_FM_TX_TONES
 	.tx_tone = tx_tone,
@@ -900,6 +918,7 @@ const hal_radio_t md9600_radio = {
 	.rx_sleep = rx_sleep,
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
+	.ref_trim_hz = ref_trim_hz,
 	.mic_input = md9600_c6000_mic_input,
 #endif
 #if CONFIG_MD9600_TX

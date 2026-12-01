@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Radio Reference
 
@@ -69,7 +70,7 @@ On a radio without a key for a job, the menus reach it:
 | Power level | **\***, **1** (quick settings, Power) |
 | Change the zone | **OK**, **4** (Zones), pick a zone |
 | Talk target | **\***, **8** |
-| Monitor | **\***, **5** latches it |
+| Monitor | **\***, **6** latches it |
 | Emergency | No other way on the radio yet |
 
 ## Dual watch on each radio
@@ -123,6 +124,19 @@ of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over
 | MD-UV380 | Yes, as on the DM-1701 (the same audio path). Not checked on a radio |
 | DM-32UV | No. The knob works on the audio amplifier directly; the radio answers "not supported" |
 | DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 8) |
+
+## Freq trim step on each radio
+
+**Settings > Advanced > Freq trim** steps 0.01 ppm (4.4 Hz at 440 MHz). Each radio moves its carrier in its own
+steps, so some trim steps show no change in Hz. The page shows where the radio puts the carrier.
+
+| Radio | Carrier step at 145 MHz | Carrier step at 445 MHz |
+|---|---|---|
+| Baofeng DM-32UV | 10 Hz | 10 Hz |
+| Radioddity DB25-D PRO | 10 Hz | 10 Hz |
+| TYT MD-9600 V1-V3, V4 | 5.3 Hz | 16 Hz |
+| TYT MD-9600 V4A, V5 | under 1 Hz | under 1 Hz |
+| Baofeng DM-1701, TYT MD-UV380 | 23 Hz (0.16 ppm) | 71 Hz (0.16 ppm) |
 
 ## Programming
 
@@ -273,7 +287,7 @@ repeater or duplex hotspot, and programming. The VHF image is untested. Installi
 
 > **Check your frequency.** Two MD-380s measured 2 to 2.5 kHz high on receive and transmit, enough that an MMDVM
 > hotspot never decoded them. Confirm yours against an external reference (a frequency counter, a service monitor, or a
-> hotspot's MMDVMCal BER test), then correct it with **Settings > Advanced > Freq trim**: enter the error with the
+> hotspot's MMDVMCal BER test), then correct it with **Settings > Advanced > Freq trim UHF**: enter the error with the
 > sign reversed (2 kHz high at 448.7 MHz: -4.5 ppm). With that the first radio decodes on the hotspot at BER under 0.1 %.
 
 ### Installing on the MD-380
@@ -800,9 +814,12 @@ is unavailable. During frequency entry it remains OK. The keypad's 19 physical k
 
 ### MD-9600 bands and power levels
 
-Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Five power levels, measured into a dummy load: UHF
-100 mW, 1 W, 5 W, 25 W and 45 W; VHF 250 mW, 1 W, 5 W, 25 W and 50 W. The top level differs by band, and the screen
-shows the level for the channel's band. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
+Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Six power levels: UHF 100 mW, 1 W, 5 W, 10 W,
+25 W and 45 W; VHF 250 mW, 1 W, 5 W, 10 W, 25 W and 50 W. The top level differs by band, and the screen shows the level
+for the channel's band. 5 W, 10 W and 25 W are the radio's own factory calibration rows with those labels, the top
+level follows its 40 W row, and 1 W is placed from the 5 W row; only the lowest level is a fixed setting. Radios differ
+at the low end: on some, 5 W and 10 W put out about twice their names. Check yours with a wattmeter when you can. A channel saved at 5 W on an earlier version
+shows 10 W after the update: set it to 5 W again. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
 instead of a battery level and never warns about a low battery. The voltage's scale isn't checked on a radio yet.
 
 ### MD-9600 display

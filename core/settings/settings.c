@@ -36,11 +36,14 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+_Static_assert(offsetof(settings_t, ref_trim_vhf_ppb) == 458, "ref_trim_vhf_ppb: the P25 block's reserved bytes");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
 _Static_assert(offsetof(settings_t, nxdn_marker) == 428, "NXDN radio default block offset (Crucible)");
 _Static_assert(offsetof(settings_t, nxdn_tg) == 432, "NXDN talk group offset (Crucible)");
+_Static_assert(offsetof(settings_t, p25_marker) == 452, "P25 radio default block offset (Crucible)");
+_Static_assert(offsetof(settings_t, p25_nac) == 454 && offsetof(settings_t, p25_tg) == 456, "P25 block fields");
 _Static_assert(offsetof(settings_t, mic_input) == 434, "Mic input offset (Crucible)");
 _Static_assert(offsetof(settings_t, ysf_vfo) == 435, "YSF VFO offset (Crucible)");
 _Static_assert(offsetof(settings_t, sat_squelch) == 436, "Pass squelch offset (Crucible)");
@@ -49,7 +52,7 @@ _Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (
 _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 452, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(sizeof(settings_t) == 460, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -96,6 +99,10 @@ void settings_defaults(settings_t *s)
 	s->nxdn_marker = SETTINGS_NXDN_MARKER;	// 4800 bit/s, RX any RAN, TX RAN 1, group 1
 	s->nxdn_tx_ran = SETTINGS_NXDN_TX_RAN;
 	s->nxdn_tg = SETTINGS_NXDN_TG;
+	s->p25_marker = SETTINGS_P25_MARKER;	// NAC 0x293, talk group 1
+	s->p25_nac = SETTINGS_P25_NAC;
+	s->p25_tg = SETTINGS_P25_TG;
+	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
 }
 
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a
@@ -216,6 +223,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 		s->ysf_vfo = 0;
 		s->sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;
 		m17_vfo_default(s);
+		memset(s->fw_build, 0, sizeof s->fw_build);	// another firmware's bytes: no build seen
 		return;
 	}
 	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
@@ -242,10 +250,36 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	for (unsigned i = 0; i < sizeof s->m17_dest; i++) {
 		char c = s->m17_dest[i];
 		if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '-' || c == '/' || c == '.' || c == ' ' ||
-		      c == '\0')) {
+		      c == '#' || c == '@' || c == '\0')) {
 			memset(s->m17_dest, 0, sizeof s->m17_dest);	// a character out of the set: BROADCAST
 			break;
 		}
+	}
+}
+
+// The P25 radio default block (settings.h, ADR 009 4): a record without this firmware's marker reads the defaults,
+// marked in RAM as the NXDN block; a marked one has each value out of range read as its default
+static void p25_block_check(settings_t *s, size_t bytes)
+{
+	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
+	    s->p25_marker != SETTINGS_P25_MARKER) {
+		s->p25_marker = SETTINGS_P25_MARKER;
+		s->trim_flags = 0;
+		s->p25_nac = SETTINGS_P25_NAC;
+		s->p25_tg = SETTINGS_P25_TG;
+	} else {
+		if (s->p25_nac > SETTINGS_P25_NAC_MAX)
+			s->p25_nac = SETTINGS_P25_NAC;
+		if (s->p25_tg == 0)
+			s->p25_tg = SETTINGS_P25_TG;
+	}
+	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps.
+	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress its own
+	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS)) |
+				  (settings_hold_updown_of(s->trim_flags) << SETTINGS_HOLD_UPDOWN_SHIFT));
+	if (!(s->trim_flags & SETTINGS_TRIM_VHF)) {
+		s->ref_trim_vhf_ppb = s->ref_trim_ppb;
+		s->trim_flags |= SETTINGS_TRIM_VHF;
 	}
 }
 
@@ -270,6 +304,21 @@ static void aes_migration_check(settings_t *s, size_t bytes)
 	}
 }
 
+// The commit this firmware was built from (the Makefile passes it to the files that name it; 0 in a build without git)
+#ifndef RFOUNDRY_GIT_ID
+#define RFOUNDRY_GIT_ID 0u
+#endif
+
+// Crucible: a firmware change sets the three audio switches On (settings_fw_build_check). Whether live changed
+static bool fw_update_defaults(void)
+{
+#if CONFIG_AUDIO_AGC_ON_UPDATE
+	return settings_fw_build_check(&live, RFOUNDRY_GIT_ID);
+#else
+	return false;
+#endif
+}
+
 settings_load_t settings_init(void)
 {
 	const hal_flash_map_t *m = storage_map();
@@ -282,6 +331,7 @@ settings_load_t settings_init(void)
 	valid_mask = 0;
 	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
 	if (!have_flash) {
+		fw_update_defaults();
 		saved = live;
 		stats.load = storage_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN : SETTINGS_RAM;
 		return (settings_load_t)stats.load;
@@ -369,11 +419,27 @@ settings_load_t settings_init(void)
 		aes_migration_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
+		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 	}
 	storage_unlock();
 	saved = live;
-	dirty = false;
+	dirty = fw_update_defaults();	// saved once, so the store holds what the radio runs
 	return (settings_load_t)stats.load;
+}
+
+bool settings_fw_build_check(settings_t *s, uint32_t build)
+{
+	build = settings_fw_build(build);
+	uint32_t seen = (uint32_t)s->fw_build[0] | (uint32_t)s->fw_build[1] << 8 | (uint32_t)s->fw_build[2] << 16;
+	if (build == 0 || build == seen)
+		return false;
+	s->accent |= SETTINGS_AUDIO_AGC;
+	s->agc_manual &= (uint8_t)~(SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL);
+	s->privacy_active = 0;	// DMR basic privacy off once, the key kept (ADR 009 6)
+	s->fw_build[0] = (uint8_t)build;
+	s->fw_build[1] = (uint8_t)(build >> 8);
+	s->fw_build[2] = (uint8_t)(build >> 16);
+	return true;
 }
 
 // Before settings_init: the defaults

@@ -265,7 +265,7 @@ is always the FM broadcast step, whatever the VFO step. The step is in the statu
 
 ### Split (repeater offset)
 
-In the VFO, **\***, **5** (**\***, **6** in the DMR VFO) is **TX freq** (the split): TX against RX, "Off" or the offset ("+600k",
+In the VFO, **\***, **5** is **TX freq** (the split): TX against RX, "Off" or the offset ("+600k",
 "-5M").
 
 <img src="../ux/screens/160x120i5/quick_vfo_split.png" width="200" alt="Typing a TX frequency in TX freq">
@@ -322,11 +322,19 @@ On a radio that runs P25 ([feature matrix](../feature-matrix.md)), P25 is one of
 
 - It hears clear P25 voice calls on network access code 293, to every talkgroup. Encrypted calls stay silent.
 - PTT sends a P25 voice call to talkgroup 1 from your P25 unit ID, or your DMR ID when the codeplug has none.
-- Home shows "P25", what PTT calls ("TG 1") and the network access code ("NAC 293"). During a call it shows who calls
+- Home shows "P25", what PTT calls ("TG 1") and the network access code heard ("NAC 293"). With digital monitor on,
+  or on a channel set to hear every NAC (F7E), it says "NAC any". During a call it shows who calls
   and where ("ID 3101234 > TG 7"), or why the call isn't played ("Encrypted: not played", "Other TG: not played").
   FM's tone and width tiles say "FM only: this is a P25 channel".
-- The code, talkgroup and talkaround can be changed only from a computer for now (`rfoundry_debug.py radio p25`), and the
-  change lasts until the radio is switched off.
+- **Settings > Talk & listen > P25** sets the radio default: the NAC (sent and heard) and the talkgroup. The radio
+  keeps them when switched off ([Settings](17-settings.md#p25-radio-default)). Quick settings tile **3** is the NAC:
+  digits type it, Up/Down step the digit under the cursor through 0 to F.
+- Quick settings tile **8**, the long CONTEXT press or the Talk target key open the talk target picker: Default,
+  Reply, Recent, "Type a number..." and "Select contact...". A group (1 to 65535) is for now, or kept as the talkgroup
+  with a long **OK**; a unit (up to 16777214) is always for now. **Back** on Home goes back to the talkgroup.
+- Quick settings tile **6** is the digital monitor: every NAC and talkgroup, until you change channel.
+- Your unit ID is **Settings > My radio > P25 ID**, else your DMR ID. Talkaround can be changed only from a computer
+  (`rfoundry_debug.py radio p25`).
 
 ### P25 channels
 
@@ -342,12 +350,14 @@ silent.
 - The channel's settings show "P25" as the mode and only the settings P25 uses. Talkaround is On or Auto (on
   when RX and TX are the same frequency).
 - **NAC** sets the network access code both ways. Type its hex digits; **Up** and **Down** step the last digit
-  through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC. The talk group is **TX contact**, your
-  unit ID **Own ID**.
+  through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC; the row then shows "any". The talk
+  group is **TX contact**, your unit ID **Own ID**.
 - **OK** on Mode steps to NXDN (on a radio that runs it), FM, DMR, then back to P25 with its settings as they were, so
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
+- A P25 channel another editor marked as encrypted receives normally, but PTT is refused with "Encrypted: receive
+  only". This firmware has no P25 encryption and never sends such a channel in clear.
 
 ### P25 trunked channels
 
@@ -404,7 +414,8 @@ is NXDN conventional voice at 9600 bit/s (12.5 kHz) or 4800 bit/s (6.25 kHz), th
   RAN 1, 4800 bit/s. Its unit ID is the codeplug's NXDN ID, else your DMR ID when it is 65519 or lower, else 1.
 - Home shows "NXDN", what PTT calls ("TG 1", or "All"), the RAN sent and the rate ("RAN 1 4800"). During a call it
   shows who calls and where, or why the call isn't played. FM's tone tile says "FM only: this is NXDN".
-- Quick settings tile **8** is the rate: **OK** changes it between 4800 and 9600 bit/s and keeps it.
+- Quick settings tile **3** is the rate: **OK** changes it between 4800 and 9600 bit/s and keeps it. Tile **6** is the
+  digital monitor. Tile **8** opens the talk target picker, as P25's does (groups and units 1 to 65519).
 - **Settings > Talk & listen > NXDN** sets the radio default: the rate, the RX RAN (0 receives every RAN), the TX RAN
   and the talkgroup (1 to 65519; **Up** past 65519 is All). The radio keeps them when switched off
   ([Settings](17-settings.md#nxdn-radio-default)).
@@ -422,7 +433,7 @@ open **Channels**, **New channel from current settings** and save it), or any ch
 it says NXDN, set the RAN and rate, and save. A channel made NXDN starts with the NXDN radio default's rate and RANs
 (on a new radio 4800 bit/s, every RAN in, RAN 1 out). The channel keeps the rate, the RANs, the squelch and the group
 (when a contact has that group; else group 1). The NXDN radio default in Settings doesn't change a saved NXDN channel
-(it still stores the change, for the VFO). Talk to and quick tile 8 don't change one either: on a saved NXDN channel
+(it still stores the change, for the VFO). Talk to and quick tiles 3 and 8 don't change one either: on a saved NXDN channel
 they say "NXDN: set in the channel".
 
 - Home shows it as in the VFO. The channel's settings show "NXDN" as the mode.
@@ -450,7 +461,8 @@ and room nodes hear it as they hear a commercial portable.
   word of the radio name when it reads as a callsign. Set it in **Settings > My radio > YSF callsign**. Without one,
   Home says "No callsign" and PTT is refused.
 - Home shows "YSF", the DG-ID PTT sends ("DG-ID 00") and the DG-ID heard ("RX DG-ID 00"). During a
-  call it shows the caller's callsign and the call's DG-ID, or why the call isn't played. Calls heard go into
+  call it shows the caller's callsign large, with the call's DG-ID and voice mode below it, or why the call isn't
+  played. Calls heard go into
   **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
   own callsign coming back from a hotspot is left out.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
@@ -487,7 +499,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID, and save. A 
   mode removes its YSF settings: the radio asks first.
 - Scan stops on YSF channels and holds on a call you would hear there. Dual watch takes one as A or B, with a channel
   of any other mode as the other one (FM, DMR, P25, NXDN or another YSF channel): the radio listens to each in turn
-  and stays on the one where a call you would hear comes in.
+  and stays on the one where a call you would hear comes in. The pane shows the caller's callsign and DG-ID.
 
 ### Rooms
 
@@ -512,18 +524,24 @@ Each command is a short transmission (about half a second) with your callsign an
 ### M17 in the VFO
 
 In builds with M17, M17 is the VFO's last mode, after YSF ("VFO: M17"). It is M17 digital voice (4FSK, 9.6 kHz
-channels, Codec 2). This version receives only: PTT on M17 is refused.
+channels, Codec 2).
 
 - It plays voice calls on the VFO's CAN, or on every CAN with **Hear every CAN** on. Encrypted calls, voice with
   data (Codec 2 1600) and data-only streams show on Home but stay silent.
 - Home shows "M17", the destination ("ALL" for BROADCAST) and a CAN chip. During a call it shows "SRC > DST CAN n",
-  the caller's text message when it sends one, or why the call isn't played.
+  the caller's text message when it sends one, or why the call isn't played. In dual watch, an M17 channel's pane
+  shows the caller's callsign.
 - **CAN**, **Hear every CAN** and **Destination**: **Settings > Talk & listen > M17**. Type the CAN (0-15) or step
-  it with Up/Down; **OK** on Destination opens text entry: up to 9 letters, digits, `-`, `/`, `.` and spaces, blank
-  for BROADCAST. They are kept when the radio is switched off, and apply to the VFO and to channels in M17 for now.
+  it with Up/Down; **OK** on Destination opens text entry: up to 9 letters, digits, `-`, `/`, `.` and spaces, a `#`
+  and up to 8 more, or blank, `ALL` or `@ALL` for BROADCAST. Anything else is refused. They are kept when the radio is switched off, and apply to the VFO and to channels in M17 for now.
   A stored M17 channel keeps its own.
+- Quick settings: tile **3** is the CAN, tile **6** the digital monitor (every CAN, until you change channel), tile
+  **8** the destination ("@ALL (broadcast)" or "Type a destination..."). On a stored M17 channel tiles 3 and 8 show
+  its values dimmed: "M17: set in the channel".
 - The callsign M17 will send is in **Settings > My radio > M17 callsign**: the codeplug's, else the YSF callsign,
   else the first word of the radio name when it reads as a callsign. Without one, Home says "No callsign".
+- During a call Home shows the caller's callsign large, with the CAN and destination below it ("CAN 5 > @ALL") and
+  the call's text, or why the call isn't played.
 - **M17 RX AGC** and **M17 TX level** are in **Settings > Talk & listen** with the other modes'
   ([Digital receive audio levels](17-settings.md#digital-receive-audio-levels)).
 
@@ -534,7 +552,8 @@ M17, open **Channels**, **New channel from current settings** and save it), or a
 until it says M17 and save. A channel made M17 starts with the VFO's M17 settings.
 
 - **CAN** (0-15): type it or step it with Up/Down. The radio sends it and hears only calls with it.
-- **Destination**: **OK** opens text entry. Blank, or `ALL`, is BROADCAST.
+- **Destination**: **OK** opens text entry. Blank, `ALL` or `@ALL` is BROADCAST; `#` and up to 8 characters is a
+  hash address.
 - **Hear every CAN**: **OK** turns it on or off.
 - An M17 channel has no TX contact and no Own ID: M17 names you by your callsign.
 - Saving the channel as another mode removes its M17 settings: the radio asks first.

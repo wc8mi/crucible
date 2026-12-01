@@ -21,8 +21,8 @@ Tracking needs three independent inputs:
 Satellite calculations are pure, bounded work: they take a TLE, observer state and UTC instant, then return a result.
 They do not read board registers, access settings storage, wait, or tune hardware. Position remains owned by
 `core/position`; the radio state machine remains the only owner of an applied channel tune. Satellite tracking supplies
-frequency targets to that state machine. `core/satellite/service.c` coordinates tracking requests, pass scans and their
-cache without RTOS or radio-state-machine dependencies. The radio task supplies current radio context and applies the
+frequency targets to that state machine. `core/satellite/service.c` coordinates tracking requests, pass scans and the
+pass list without RTOS or radio-state-machine dependencies. The radio task supplies current radio context and applies the
 service's updates. `core/satellite/store.c` owns persistent TLE storage; debug-link commands adapt its transfer API.
 
 Use the lightweight Keplerian model implemented by `core/satellite/orbit.c`: interpret the TLE mean elements as an
@@ -57,7 +57,11 @@ movement of about 500 m horizontally or 100 m vertically restarts the forecast. 
 observer locations must not be mixed. A pass already in progress is represented as visible now; propagation looks back up to 30 minutes to recover
 its AOS when available. The UI reports countdowns to AOS and LOS and plots the retained pass on a north-up polar sky
 plot, with elevation mapped from the horizon at the rim to the zenith at the center. On 128x64 displays, the plot is
-replaced by a compact row with the AOS and LOS countdowns. AOS and LOS endpoints are interpolated to the horizon, and
+too short under the text, so it takes the right of the screen from the title to the bottom edge. The text rows (RX
+and TX without the unit, the AOS and LOS countdowns) keep to its left, over the current elevation in whole degrees
+in a large font. The elevation is in the text color while the satellite is up, and dimmed and negative before AOS.
+There is no key hint; the keys are the same as on other displays. While the pass is still predicted, the plot is
+empty, the countdowns read `--` and no elevation shows. AOS and LOS endpoints are interpolated to the horizon, and
 adjacent projected samples are smoothly connected across azimuth wrap. The live position is marked separately.
 
 The radio task allocates its satellite service workspace from the RTOS heap at startup and retains it while running.
@@ -68,8 +72,22 @@ Once the pass path is predicted, retain that arc for the pass. While the satelli
 position marker; do not restart the path for observer-position drift. Resume prediction after the pass ends so the next
 upcoming arc can be shown.
 
-The completed pass list is cached for five minutes. Returning from a satellite details screen reuses the same results
-while that cache is fresh; an expired or absent cache starts a new scan.
+Each opening of the pass list starts a new scan, unless one is running or a satellite is tracked (the scan would take
+the tracking session's record workspace; the open then starts none). Returning from a satellite details screen does
+not open the list again, so it keeps its results. The list is what the last completed scan found: each pass is kept as
+its AOS offset from that scan's UTC snapshot and its duration to LOS (`satellite_service_pass_t`, 8 bytes, one per
+installed record). It is read as of now (`satellite_service_list_count`, `satellite_service_list_pass`): a pass shows
+as visible from its AOS and leaves the list at its LOS. A scan builds its own results and replaces the list only when
+it completes, so the last list stays shown, corrected to now, while the next scan runs; a scan stopped before it
+completes (tracking starts, or the request is withdrawn) leaves the last list as the result. A change of the TLE store
+drops the list, since its record indexes refer to the old store. A satellite's pass after the one listed is found only
+by a new scan.
+
+The scan takes one propagation sample per service tick (10 ms after the previous step), one satellite at a time,
+until it finds the satellite's next pass within the 24-hour horizon. Host counts over 96 start times for three
+amateur orbits gave a mean of 120 to 270 samples per satellite and a maximum near 800 (1440 for a satellite without a
+pass in the horizon): about 1 to 3 s per satellite plus the propagation time, so a full store of 18 takes tens of
+seconds.
 
 ## 3. Doppler compensation
 
@@ -104,6 +122,18 @@ deadband must not be smaller than the board's effective frequency step. Continue
 targets while PTT is held or a transmission is active, but keep the applied transmit frequency fixed for that
 transmission. Apply the newest valid target as soon as the transmitter is off. The radio HAL has no operation for
 changing TX frequency while keyed, so do not call the initial TX setup again mid-call.
+
+Every receive retune restarts the board's receiver (its RF chip goes idle and back to receive, or its synthesizers are
+programmed again) and the core's squelch, which the speaker plays as a click. The transmit frequency costs no retune:
+the board gets it at key-up. So the two sides have separate deadbands (`core/radio/radio_sm.c`):
+
+| Deadband | Value | Why |
+|---|---|---|
+| Receive | 1 kHz | Narrow FM tolerates it: 1 kHz is 40 % of the 2.5 kHz deviation and inside the 12.5 kHz channel filter, about the error of a 2.5 ppm reference at 435 MHz. The fastest Doppler rate, at TCA of a high pass, is about f·v²/(c·d): with v = 7.3 km/s and d = 600 km, about 130 Hz/s at 435 MHz and 45 Hz/s at 145 MHz. That is one retune every 8 s or more on 70 cm (every 20 s or more on 2 m) at the fastest point, and about 20 (70 cm) or 7 (2 m) in a whole pass, against one a second with a 10 Hz deadband |
+| Transmit | 10 Hz | Applied only between transmissions, with no retune: a new uplink frequency alone does not call the receive set-up |
+
+Both values are well above every board's frequency step (tens of Hz at most). The receiver moves to the exact target
+when the difference reaches the deadband, so the offset left stays under 1 kHz.
 
 Every target still passes through the normal radio state machine and board band/range validation. A target rejected by
 those checks is not applied. Tracking must not undo a transmit inhibit or other channel safety rule. When tracking is
@@ -148,6 +178,18 @@ the radio's own level.
 - Debug link view key `satellite.squelch`: the level in force (0 open to 9), or `none` when the radio's own squelch
   applies.
 
+### Screen during a pass
+
+While a tracked satellite is up (tracking status `VISIBLE`, AOS to LOS) on the tracked channel, the backlight stays at
+full brightness, whatever the squelch does. The radio core sets `radio_view_t.sat_pass` in that window, the same one
+the pass squelch uses, and `radio_view_wakes()` returns true while it is set, so the UI keeps the light up through its
+usual wake path on any screen. Before AOS, after LOS and once the session ends (stop, another channel or VFO), the
+Display settings' dim and off time-outs run again from the last wake.
+
+There is no setting. The window is bounded (a pass lasts minutes, and only while the user tracks a satellite), the
+backlight costs little against the receiver and the speaker that run through it, and a dark screen mid-pass loses the
+sky plot and the LOS countdown, which are what tracking is for.
+
 ## 5. User-facing behavior
 
 Tools > Satellite first predicts passes for every locally installed TLE using one current GPS position and UTC
@@ -158,7 +200,9 @@ position or Date & time ([clock.md](clock.md#user-interface)). While in either s
 2 s, so it fills in once the input appears; a position without altitude counts as 0 m ([position.md](position.md)). Its AOS countdown updates as time passes from the scan's UTC snapshot. The pass list shows the age of the oldest
 stored TLE when UTC is available, updates it as time passes, and warns once per inventory generation when it reaches
 14 days. TLEs fetched together can have different epochs. When prediction completes with passes, the first pass is
-focused; returning from details preserves the selected row while the results remain available. Selecting a pass persists its record,
+focused; returning from details preserves the selected row while the results remain available. While a new prediction
+runs over an earlier list, a Predicting passes row with its progress sits above that list, which stays selectable;
+the focused pass keeps the focus when the row appears and when the new list replaces it. Selecting a pass persists its record,
 starts tracking, and opens that satellite's detail screen with Doppler offsets, pass countdowns (`↑ in` to
 AOS and `↓ in` to LOS) and the sky path. Countdown minutes round up while time remains. The detail screen's pass data
 continues updating in bounded service steps. The rise countdown is left-aligned and the set countdown is right-aligned.

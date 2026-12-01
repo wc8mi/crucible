@@ -1018,8 +1018,14 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, m17_dest), 438 },
 		{ offsetof(settings_t, tx_level_m17), 447 },
 		{ offsetof(settings_t, rx_agc_m17), 448 },
+		{ offsetof(settings_t, fw_build), 449 },
+		{ offsetof(settings_t, p25_marker), 452 },
+		{ offsetof(settings_t, p25_nac), 454 },
+		{ offsetof(settings_t, p25_tg), 456 },
+		{ offsetof(settings_t, trim_flags), 453 },
+		{ offsetof(settings_t, ref_trim_vhf_ppb), 458 },
 	};
-	CHECK(sizeof(settings_t) == 452);
+	CHECK(sizeof(settings_t) == 460);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1347,7 +1353,8 @@ enum {
 	PRE_NXDN_SETTINGS_BYTES = 428,
 	PRE_SAT_SQUELCH_SETTINGS_BYTES = 436,
 	PRE_M17_SETTINGS_BYTES = 440,
-	CURRENT_SETTINGS_BYTES = 452,
+	PRE_P25_SETTINGS_BYTES = 452,
+	CURRENT_SETTINGS_BYTES = 460,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1463,6 +1470,204 @@ static void test_settings_digital_agc(void)
 	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.agc_marker == SETTINGS_AGC_MARKER && s.agc_manual == 0 && s.tx_level_p25 == 0 && s.tx_level_nxdn == 0);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// Crucible's audio defaults after a firmware change (settings_fw_build_check; boot-level cases in settingsFwTest.c):
+// another build sets Mic AGC, Digital AGC RX and TX On and records the build, the same build changes nothing, an
+// unknown build (0) changes nothing. Only the low 24 bits of the commit count
+static void test_settings_fw_build(void)
+{
+	const uint8_t both = SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL;
+	settings_t s;
+	settings_defaults(&s);
+	CHECK(s.fw_build[0] == 0 && s.fw_build[1] == 0 && s.fw_build[2] == 0 && !(s.accent & SETTINGS_AUDIO_AGC));
+	s.agc_manual = both | 0x40u;	// a bit the check leaves alone
+	s.accent = SETTINGS_AUDIO_NO_NOISE_REDUCTION;
+	CHECK(!settings_fw_build_check(&s, 0));
+	CHECK(s.agc_manual == (both | 0x40u) && !(s.accent & SETTINGS_AUDIO_AGC));
+	CHECK(settings_fw_build_check(&s, 0x12abcdefu));
+	CHECK((s.accent & SETTINGS_AUDIO_AGC) && (s.accent & SETTINGS_AUDIO_NO_NOISE_REDUCTION) && s.agc_manual == 0x40u);
+	CHECK(s.fw_build[0] == 0xef && s.fw_build[1] == 0xcd && s.fw_build[2] == 0xab);
+	s.accent &= (uint8_t)~SETTINGS_AUDIO_AGC;	// the user turns them Off
+	s.agc_manual |= both;
+	CHECK(!settings_fw_build_check(&s, 0x12abcdefu) && !settings_fw_build_check(&s, 0x99abcdefu));
+	CHECK(!(s.accent & SETTINGS_AUDIO_AGC) && (s.agc_manual & both) == both);
+	CHECK(settings_fw_build_check(&s, 0x12abcdeeu));
+	CHECK((s.accent & SETTINGS_AUDIO_AGC) && (s.agc_manual & both) == 0 && s.fw_build[0] == 0xee);
+
+	// DMR basic privacy (ADR 009 6): kept by the same build, off once at a firmware change, its key kept
+	s.privacy_active = 1;
+	s.privacy_type[0] = 1;
+	s.privacy_key[0] = 0x1234;
+	CHECK(!settings_fw_build_check(&s, 0x12abcdeeu) && s.privacy_active == 1);
+	CHECK(settings_fw_build_check(&s, 0x12abcdedu));
+	CHECK(s.privacy_active == 0 && s.privacy_type[0] == 1 && s.privacy_key[0] == 0x1234);
+}
+
+// The P25 radio default (ADR 009 4): kept across a save; a record without the block (an older Crucible record, or
+// another firmware's bytes at 452) reads the defaults; a NAC past 0xFFF or talk group 0 reads its default
+static void p25_block_is_default(const settings_t *s)
+{
+	CHECK(s->p25_marker == SETTINGS_P25_MARKER && s->p25_nac == SETTINGS_P25_NAC && s->p25_tg == SETTINGS_P25_TG);
+}
+
+static void test_settings_p25_default(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	p25_block_is_default(&d);
+
+	settings_t set = d;
+	set.squelch = 3;
+	set.p25_nac = 0x123;
+	set.p25_tg = SETTINGS_P25_TG_ALL;
+	set.nxdn_tg = 4000;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.p25_nac == 0x123 && s.p25_tg == SETTINGS_P25_TG_ALL);
+	settings_begin()->squelch = 6;	// saved again: the block goes with it
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.p25_nac == 0x123 && s.p25_tg == SETTINGS_P25_TG_ALL);
+
+	// A record from before the block (fw_build its end): the defaults, the NXDN block kept
+	boot_audio_record(&set, PRE_P25_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.nxdn_tg == 4000);
+	p25_block_is_default(&s);
+
+	// A full-length record whose byte 452 is not the marker: the defaults
+	settings_t foreign = set;
+	foreign.p25_marker = 0x11;
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	p25_block_is_default(&s);
+
+	// Marked, out of range: each value its default
+	settings_t wild = set;
+	wild.p25_nac = 0x1000;
+	wild.p25_tg = 0;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	p25_block_is_default(&s);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// The VHF reference trim (radio-features.md 6.1): an update from the single trim gives VHF the value it had, from a
+// record of this firmware with the P25 block (whose two reserved bytes it takes) or one from before the block; a
+// record that has its own VHF value keeps it, a value of 0 too
+static void test_settings_ref_trim_vhf(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.ref_trim_ppb == 0 && d.ref_trim_vhf_ppb == 0 && d.trim_flags == SETTINGS_TRIM_VHF);
+
+	// The release before: the block's bytes 453 and 458-459 written 0, one trim
+	settings_t old = d;
+	old.ref_trim_ppb = -2100;
+	old.trim_flags = 0;
+	old.ref_trim_vhf_ppb = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
+	settings_begin()->squelch = 6;	// saved: marked, so the VHF value is its own from now on
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
+
+	// Older still: no P25 block at all
+	boot_audio_record(&old, PRE_P25_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
+	p25_block_is_default(&s);
+
+	// Set apart: kept, 0 on VHF too, and unknown flag bits dropped
+	settings_t own = d;
+	own.ref_trim_ppb = -2100;
+	own.ref_trim_vhf_ppb = 0;
+	own.trim_flags = SETTINGS_TRIM_VHF | 0x80u;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == 0 && s.trim_flags == SETTINGS_TRIM_VHF);
+	own.ref_trim_vhf_ppb = -3000;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.ref_trim_vhf_ppb == -3000);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// Hold Up/Down (Crucible; trim_flags bits 1-2): Scan in a new or older record, a choice kept with the VHF trim's bit
+// and the trim kept with it, 3 read as Scan
+static void test_settings_hold_updown(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(settings_hold_updown_of(d.trim_flags) == SETTINGS_HOLD_UPDOWN_SCAN);
+
+	settings_t old = d;	// the release before: trim_flags 0
+	old.trim_flags = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_SCAN && s.trim_flags == SETTINGS_TRIM_VHF);
+
+	settings_t own = d;
+	own.ref_trim_vhf_ppb = -3000;
+	own.trim_flags = SETTINGS_TRIM_VHF | (SETTINGS_HOLD_UPDOWN_NOTHING << SETTINGS_HOLD_UPDOWN_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING && s.ref_trim_vhf_ppb == -3000 &&
+	      (s.trim_flags & SETTINGS_TRIM_VHF));
+
+	// Without the VHF bit: the trim taken from UHF's, the choice kept
+	own.trim_flags = SETTINGS_HOLD_UPDOWN_FAST << SETTINGS_HOLD_UPDOWN_SHIFT;
+	own.ref_trim_ppb = -2100;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_FAST && s.ref_trim_vhf_ppb == -2100 &&
+	      (s.trim_flags & SETTINGS_TRIM_VHF));
+
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_HOLD_UPDOWN_MASK;	// 3: not a choice
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.trim_flags == SETTINGS_TRIM_VHF);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// Click suppress (Crucible; trim_flags bit 3, stored inverted): on in a new or older record, off kept across a load
+// beside Hold Up/Down and the VHF trim's bit
+static void test_settings_click_suppress(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(!(d.trim_flags & SETTINGS_NO_CLICK_SUPPRESS));
+
+	settings_t old = d;	// the release before: trim_flags 0
+	old.trim_flags = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(!(s.trim_flags & SETTINGS_NO_CLICK_SUPPRESS));
+
+	settings_t own = d;
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | (SETTINGS_HOLD_UPDOWN_FAST << SETTINGS_HOLD_UPDOWN_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_NO_CLICK_SUPPRESS) && settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_FAST &&
+	      (s.trim_flags & SETTINGS_TRIM_VHF));
+
+	// An invalid Hold Up/Down choice reads Scan without touching the switch
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | SETTINGS_HOLD_UPDOWN_MASK;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.trim_flags == (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS));
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -1871,7 +2076,12 @@ int main(void)
 	test_settings_basic();
 	test_settings_receive_agc();
 	test_settings_digital_agc();
+	test_settings_fw_build();
 	test_settings_nxdn_default();
+	test_settings_p25_default();
+	test_settings_ref_trim_vhf();
+	test_settings_hold_updown();
+	test_settings_click_suppress();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();

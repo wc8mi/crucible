@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 #
 # The release gate: everything CI runs, in one script (docs/testing/README.md).
 #
@@ -12,8 +13,8 @@
 #   tools/ci.sh --platform stm32f4   every board on that platform (or a comma separated list); with --toolchain,
 #                               the boards both select
 #   tools/ci.sh --matrix        only the feature matrix (no default builds; what the nightly CI adds per push)
-#   tools/ci.sh --steps host,python   only these steps (registry, host, bench, python, firmware, licenses,
-#                                     similarity; default all)
+#   tools/ci.sh --steps host,python   only these steps (registry, host, bench, codeplug, python, firmware,
+#                                     licenses, similarity; default all)
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
@@ -32,6 +33,9 @@
 #      under ASan and UBSan
 #   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25 and NXDN
 #      tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
+#   1c. codeplug: the codeplug regression check (site/tests/cpcheck.sh, docs/dev/cps-and-codeplug.md): golden
+#      codeplugs read by the radio's codeplug code under ASan and UBSan, with each channel kind's switch off, as each
+#      radio, and by the Codeplug Editor (needs Node 20+ and Python 3.11)
 #   2. Python: every tool and HIL test parses; pytest collects tests/hil (when pytest is installed); rfoundry's tests
 #      (tools/rfoundry/tests) and every tool's --self-test (the tools under tools/ and stub/ that have one); the stack
 #      check's self-test
@@ -40,7 +44,8 @@
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
 #      (tools/check_modes.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
-#      pass against rfoundry (site/tests/run.sh, needs Node 20+)
+#      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
+#      documentation build and audit (tools/crucible_site.py --docs-only)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -62,7 +67,8 @@
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
-#   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
+#   4. tools/license_grep.sh, and `reuse lint` (reuse on PATH, else a pinned reuse through uvx; skipped with a notice
+#      when neither is there, or when uvx can't fetch reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
 #
@@ -77,7 +83,7 @@ MATRIX=0
 ONLY=""
 PLATFORMS=""
 TOOLCHAINS=""
-STEPS="registry,host,bench,python,firmware,licenses,similarity"
+STEPS="registry,host,bench,codeplug,python,firmware,licenses,similarity"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--quick) QUICK=1 ;;
@@ -86,13 +92,13 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,69p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
 done
 for s in $(echo "$STEPS" | tr ',' ' '); do
-	case "$s" in registry|host|bench|python|firmware|licenses|similarity) ;; *) echo "ci: unknown step $s" >&2; exit 2 ;; esac
+	case "$s" in registry|host|bench|codeplug|python|firmware|licenses|similarity) ;; *) echo "ci: unknown step $s" >&2; exit 2 ;; esac
 done
 [ "$QUICK" = 1 ] && [ "$MATRIX" = 1 ] && { echo "ci: --quick and --matrix exclude each other" >&2; exit 2; }
 [ -n "$ONLY" ] && [ -n "$PLATFORMS$TOOLCHAINS" ] && { echo "ci: --board excludes --platform and --toolchain" >&2; exit 2; }
@@ -222,6 +228,24 @@ for mk in tools/bench/*/Makefile; do
 	fi
 	rm -rf "$OUT/bench-$name"
 done
+fi
+
+# ── 1c. codeplug regression check ───────────────────────────────────────────
+# The golden codeplugs read by the radio's codeplug code (sanitized, with each kind switch off, as each radio) and by
+# the Codeplug Editor (site/tests/cpcheck.sh). The site tests in the python step run it too; this step names it
+if step codeplug; then
+echo "== codeplug regression check"
+if ! command -v node > /dev/null; then
+	skip "codeplug regression check: node not installed"
+elif [ -z "$REG_PY" ]; then
+	skip "codeplug regression check: no Python 3.11 or later (set RFOUNDRY_PYTHON)"
+elif RFOUNDRY_SITE_FIXTURES="$OUT/cpcheck" PYTHON="$REG_PY" site/tests/cpcheck.sh > "$OUT/cpcheck.log" 2>&1; then
+	ok "codeplug regression check: $(grep -E '^. pass' "$OUT/cpcheck.log" | sed 's/^. //')"
+else
+	tail -30 "$OUT/cpcheck.log"
+	bad "codeplug regression check (see $OUT/cpcheck.log)"
+fi
+rm -rf "$OUT/cpcheck"
 fi
 
 # ── 2. Python ────────────────────────────────────────────────────────────────
@@ -407,6 +431,19 @@ for f in sys.argv[1:]:
 		else
 			tail -20 "$OUT/i18n-site.log"
 			bad "site catalogs and second language (see $OUT/i18n-site.log)"
+		fi
+		# Crucible's site and documentation (CRUCIBLE.md, "Documentation"): the tools' self-tests, then the docs build
+		# and its audit (switch coverage both ways, STE, links, stale facts)
+		if [ -f crucible.toml ]; then
+			if { $SITE_PY tools/ste_lint.py --self-test && $SITE_PY tools/crucible_docs.py --self-test \
+				&& $SITE_PY tools/crucible_site.py --self-test \
+				&& $SITE_PY tools/crucible_site.py --docs-only --out "$OUT/crucible-docs"; } > "$OUT/crucible-docs.log" 2>&1
+			then
+				ok "Crucible site and documentation: $(ls "$OUT/crucible-docs/docs" | grep -c '\.html$') pages, audit passed"
+			else
+				tail -30 "$OUT/crucible-docs.log"
+				bad "Crucible site and documentation (see $OUT/crucible-docs.log)"
+			fi
 		fi
 	else
 		skip "web site build: site/requirements.txt not installed (pip install -r site/requirements.txt, or install uv)"
@@ -661,10 +698,18 @@ if tools/license_grep.sh; then ok "license_grep"; else bad "license_grep: marker
 # symlinks (a merge would then replace the submodules in every checkout)
 if git ls-tree HEAD third_party/ | awk '$1 != "160000" {bad=1} END {exit bad}'; then ok "third_party: submodule links"
 else bad "third_party: entries in HEAD are not submodule links (git ls-tree HEAD third_party/)"; fi
-if command -v reuse > /dev/null; then
-	if reuse lint > "$OUT/reuse.log" 2>&1; then ok "reuse lint"; else tail -30 "$OUT/reuse.log"; bad "reuse lint (see $OUT/reuse.log)"; fi
+# Without reuse, uvx runs a pinned one. Fetching it (`reuse --version`) is done first, so an offline uvx is a skip
+# with its reason and only the lint itself can fail the step.
+REUSE_UVX="uvx --with charset-normalizer reuse@6.3.0"
+if command -v reuse > /dev/null; then REUSE=reuse
+elif command -v uvx > /dev/null; then
+	if $REUSE_UVX --version > "$OUT/reuse.log" 2>&1; then REUSE=$REUSE_UVX
+	else REUSE=; skip "reuse lint: uvx could not fetch reuse: $(tr -s '\n ' '  ' < "$OUT/reuse.log" | cut -c1-240)"; fi
 else
-	skip "reuse lint: reuse not installed (pipx install reuse, or pip install --user reuse)"
+	REUSE=; skip "reuse lint: neither reuse nor uvx installed (pipx install reuse, or install uv)"
+fi
+if [ -n "$REUSE" ]; then
+	if $REUSE lint > "$OUT/reuse.log" 2>&1; then ok "reuse lint ($REUSE)"; else tail -30 "$OUT/reuse.log"; bad "reuse lint (see $OUT/reuse.log)"; fi
 fi
 fi
 

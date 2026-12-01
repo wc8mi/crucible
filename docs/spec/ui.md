@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # The user interface
 
@@ -134,7 +135,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 
 | Screen | Name | Reached by |
 |---|---|---|
-| Home | `home` | start, long BACK from anywhere |
+| Home | `home` | start, long BACK from anywhere. With `CONFIG_CALLER_DETAILS`, a played P25, YSF or M17 call takes Home below the status strip, one screen for the three (`draw_air_call`): the caller large (P25 by ID with its database label, YSF and M17 by callsign, "?" until it is heard), then a details line ("DG-ID 12 DN"; "CAN 5 > @ALL"; P25's NAC goes on its ID line, "ID 9991234  NAC 293 ENC", 8 caller identity), M17's META text, the RX AGC line and the signal meter. The title is the call's destination (talkgroup, DG-ID, M17 destination). It comes before the RX audio levels screen, whose line it carries. Large text and dual watch keep their own layouts; a YSF room data transmission and a call not played keep Home's call line. |
 | Quick settings | `quick` | QUICK (`*`), or long SELECT on a radio without a QUICK key |
 | Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings (0 Last caller on a radio without CONTEXT) |
 | Find | `find` | a digit on Home |
@@ -153,7 +154,8 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Unsaved Changes | `discard` | BACK in the channel editor with unsaved changes (2.1), or in the contact editor (2.4); titled "Save as FM?" or "Save as DMR?" before a save that would remove a channel's own mode (2.1) |
 | New Contact | `contactedit` | New contact in Contacts, Find's "Create contact 3100", or Save as contact in a station's or talkgroup's actions (`CONFIG_CONTACT_EDIT`): the contact editor (2.4) |
 | List picker | `chpick` | OK on a channel's TX contact or RX group list row: "None", then every stored contact or list, T9 filtered |
-| Talk target picker | `picker` | long CONTEXT on a DMR channel (else "Talk target: DMR channels only"), TALK_TARGET (a side key set to it), Quick 8. Its last rows: "Type a number..." (Find) and "Select contact..." (Contacts, whose keys are the picker's) |
+| Talk target picker | `picker` | long CONTEXT on a DMR, NXDN or conventional P25 channel (else "Talk target: DMR, NXDN and P25 only"), TALK_TARGET (a side key set to it), Quick 8 (Talk to, Talkgroup). In NXDN and P25 its rows are Current, Default (the radio default's talkgroup), Reply and Recent, with no DMR listen list. Its last rows: "Type a number..." (Find) and "Select contact..." (Contacts, whose keys are the picker's) |
+| M17 Target | `m17target` | Quick 8 on M17 where the radio default runs (`CONFIG_M17` and `CONFIG_UI_SETTINGS`): "@ALL (broadcast)" (stores a blank destination, "Target: @ALL") and "Type a destination..." (the Settings destination's text entry). The destination is what `m17_addr_encode` takes: a callsign, a "#" address, or "@ALL"; another is refused ("A callsign, a # address or @ALL") |
 | Diagnostics | `diag` | Tools 7, Settings > Advanced |
 | Share | `zone_share` | without `CONFIG_ZONE_EDIT`: CONTEXT in a zone's channels (`zone`): Share zone to..., Share channel to... ([zone-share.md](zone-share.md) 7). With the zone editor these are rows of Zone options and Channel actions (2.2) |
 | Share To | `zone_share_to` | a pick in Share, Channel actions, Zone options or the channel editor: the contacts, T9 filtered. Digits that make an ID add "Private ID 9991234" and "TG 9991234" after the contacts ("Not saved"), so a station that isn't a contact can be sent to. OK sends and returns to the zone's list (to the channel editor from there) |
@@ -162,9 +164,9 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
 | Roaming | `roaming` | Tools 8 (7 without diagnostics): roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
-| Freq Trim | `freq-trim` | Settings > Advanced > Freq trim (radio-features.md 6.1): the trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at 440 MHz and at 144 MHz, in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
+| Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
 (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
-| My Radio | `dmr-id` | Settings > My radio > DMR ID and name: the radio model above the rows DMR ID (`CONFIG_DMR`), Radio name, Boot 1 and Boot 2, from the codeplug. On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
+| My Radio | `group` | Settings > My radio lists the radio's IDs and names as its own rows, each a Settings row Find reaches by name or search words: DMR ID (`CONFIG_DMR`), NXDN ID (`CONFIG_NXDN`), P25 ID (`CONFIG_P25`), YSF callsign and M17 callsign (`CONFIG_YSF`, `CONFIG_M17`), YSF RID (`CONFIG_YSF`), Radio name, Boot 1, Boot 2, then About. NXDN ID is the radio-wide unit ID ([nxdn-codeplug.md](nxdn-codeplug.md)), typed as DMR ID up to 65519 ("NXDN IDs go up to 65519"); unset, or a stored one out of range, it shows what NXDN sends then (`nxdn_unit_id_decode`): "Same as DMR ID" while the DMR ID is 1 to 65519, else "1"; 0 typed removes the record (`ui_svc_set_nxdn_unit_id`), "NXDN ID saved". P25 ID is the radio-wide P25 unit ID ([p25-codeplug.md](p25-codeplug.md) 1), typed the same way up to 16777214 ("P25 unit IDs go up to 16777214", past the DMR network's top); unset it shows "Same as DMR ID" (every DMR ID fits P25), or "Not set" without a DMR ID; 0 removes the record (`ui_svc_set_p25_unit_id`), "P25 ID saved". On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
 | Signaling Tone Steps | `sig-chain` | Settings > Signaling tones > Start / End / Idle steps (the title is Start Tone, End Tone or Idle Tone): the event's ten steps, a row each ("Step 1", value "1570 Hz  40 ms", or "-" when its length is 0), above them "Length: n / 900 ms" or "Standard sound" with no step. OK on a step opens its frequency (digits type it, Up / Down / the knob step it by 10, 0 to 3400), OK takes it and opens the length (0 to 900 ms in steps of 10), OK saves both; a value off the steps or out of the range is refused with what fits, BACK leaves the step as it was. A step that was off starts at 40 ms. A length of 0 ends the chain ([radio-features.md](radio-features.md) 4.3) |
 | Data Services | `data-services` | Settings > Connections > Data services (`CONFIG_DMR_ARS` or `CONFIG_DMR_IP_GATEWAY`): the rows ARS server and IP gateway, each a DMR ID or Off, and above them "Saved in the codeplug" and the ARS state (Off, Registering, Registered, Refused, No answer). Digits type an ID as My Radio's DMR ID; 0 is Off. OK sets it as a storage job, "Saved": the key goes into the codeplug's settings area when the area can be written, and the setting is saved as the radio's own ([codeplug-settings.md](codeplug-settings.md) 5.2). It isn't a codeplug write that asks about another firmware's codeplug. Only a key that is present and can't be updated refuses it: "Couldn't write the codeplug: not saved" |
 | Language | `language` | Settings > Display > Language (the last row; its value is the language in use): every language the firmware has a catalog for, each in its own name ("English", "Español"), the one in use marked "In use". OK switches at once and goes back; a language this image was built without is dimmed and OK says "Not in this build" (2.5) |
@@ -238,7 +240,15 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - A YSF channel: Mode "YSF", then DG-ID in place of NAC; no TX contact, Own ID or Talkaround (YSF names the
   radio by callsign and radio ID). DG-ID shows the sent DG-ID, then the heard one where they differ ("12/00"); OK opens
   it, digits type 0-99, Up and Down step through 0-99, and OK sets both to the value (00 hears every DG-ID).
-- In NXDN quick settings tile 8 is the rate (`QT_NXDN_RATE`, no width): "4800" or "9600", what runs now. OK flips the
+- Quick settings keep one layout across modes ([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3,
+  `ui_quick_kind`): tile 3 the mode's code, 5 TX freq, 6 the monitor, 8 who PTT calls
+  ([information-architecture.md](../ux/information-architecture.md) 5). On a stored NXDN, P25 or M17 channel the
+  Rate, NAC, CAN, Talkgroup and Target tiles show the channel's value dimmed and OK says "NXDN: set in the channel",
+  "P25: set in the channel" or "M17: set in the channel"; on any channel tile 5 says "TX freq: set in the channel".
+  The P25 NAC tile (`QT_P25_NAC`) shows three hex digits, the cursor's in [ ] while it edits; the M17 CAN tile
+  (`QT_M17_CAN`) edits 0-15 as the color code; both store on close. The M17 digital monitor tile is `QT_HEAR_ALL`
+  (`radio_dmon_mode`). There is no VOX or privacy tile.
+- In NXDN quick settings tile 3 is the rate (`QT_NXDN_RATE`, no width): "4800" or "9600", what runs now. OK flips the
   NXDN radio default's rate (stored, `UI_SET_NXDN_RATE`) where the radio runs on the settings (the VFO, a channel in
   NXDN for now); a rate the board's provider can't run says "This rate: not on this radio". On a stored NXDN channel
   the tile is dimmed and OK says "NXDN: set in the channel".
@@ -246,13 +256,19 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   Rate, RX RAN ("Any" at 0), TX RAN and Talkgroup (1-65519; Up past 65519 is "All", 0xFFFF, which OK stores; Down from
   All is 65519; a digit that would type past 65519 starts the number over, so typed digits never reach All and a
   typed value out of range is refused with the range), under a line saying stored NXDN channels keep their own. Dimmed without `UI_FEAT_NXDN`.
+- Settings > Talk & listen > P25 opens the P25 radio default's page ([ADR 009](../crucible/adr/009-quick-menu-and-identity.md)
+  4): NAC (three hex digits, edited as the quick NAC tile: digits replace the digit under the cursor, Up / Down step it
+  through 0-F; 293 by default) and Talkgroup (1-65534, Up past the top is "All", 65535; 1 by default). Dimmed without
+  `UI_FEAT_P25`.
 - Talk to in NXDN ([nxdn.md](nxdn.md) 6.2): on the settings a target for now shows the VFO's talk target hint and
   Back undoes it; hold OK keeps a group as the talkgroup; IDs above 65519 say "NXDN IDs go up to 65519"; a stored
   NXDN channel says "NXDN: set in the channel".
+- Talk to in P25 the same way (`ui_svc_talk_to`'s P25 path, `radio_req_p25_settings`): a group 1-65535 ("P25
+  talkgroups go up to 65535"), a unit 1-16777214 ("P25 unit IDs go up to 16777214") and always for now; DMR's all call
+  is the all talk group; a stored P25 channel says "P25: set in the channel".
 - On a YSF channel quick settings tile 3 opens Rooms (no tones) and tile 8 is the DG-ID (no width): Up/Down step
   0-99, digits type two, OK sets it both ways (`ui_svc_ysf_dgid`). In the VFO it stays; on a stored channel it lasts
-  until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`,
-  no VOX): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in
+  until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in
   the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens Rooms (a YSF call has no
   caller's actions). Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
@@ -261,7 +277,8 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   `/` with a toast; saved empty, the radio name's callsign is used again. YSF RID: read only, OK says it is made from
   the MCU's unique ID and can't be edited ([ysf.md](ysf.md) 6); a radio ID from the fallback ends in "?". About shows
   it too ("YSF RID: ").
-- NAC shows the received NAC in hex, then the sent one where they differ ("F7E/293"); RAN the same in decimal. OK opens
+- NAC shows the received NAC in hex, then the sent one where they differ ("any/293": F7E shows as "any", while the
+  editor keeps the hex digits); RAN the same in decimal. OK opens
   it. NAC: digits type hex digits (up to 3; a fourth starts over), Up and Down step the last one through 0-F (so A-F
   are reached), with none typed they step the whole NAC; BACK takes a digit back. RAN: a spinner 0-63 that also takes
   digits, as Color code. OK sets both ways, except F7E (every NAC) and RAN 0 (every RAN), which set the received one
@@ -453,7 +470,20 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25), USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
+VFO frequency, #25). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+`settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
+
+| Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
+|---|---|---|---|
+| Scan (default) | one step, on the release | SCAN: starts the scan ("Scanning this zone", in the VFO "Scanning the band"), or stops it while one runs | nothing |
+| Fast step | one step, on the release | one step | one step each (the key repeat time) |
+| Nothing | one step, on the release | nothing | nothing |
+
+The hold rule applies on Home only (the bottom of the stack, no frequency being typed) and to the arrows only: the knob
+steps as before, a typed frequency is cancelled and stepped as before, and the menus repeat as before. A tap while
+scanning still skips ahead and Back still stops the scan. With dual watch on, Home's arrows step the selected channel
+on a hold as Fast step does: a scan would end the watch. A home key (`board.home_keys`) with a function set sends that
+function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
 
 A channel switch read as a position (`hal_input_t.position`, `drivers/input/chswitch`) isn't a step: the input task
@@ -544,7 +574,7 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Tone burst (18) | TONE_BURST raw edges: FM repeater access, at least 1 s; offered with `CONFIG_FM_TX_TONES` | yes | no |
 | TG name / number (19) | TALK_LABEL: Home's talk line puts the talkgroup's name first, or back to its number first; the same as Settings > Display > Talkgroup name first, and saved. Toast "Talkgroup name first" / "Talkgroup number first". Offered in builds with DMR | yes | yes |
 | Scan skip (20) | SCAN_SKIP: what the scan action's "Skip channel for now" does, without the menu: the nuisance delete of the channel that stopped the scan, until the scan stops. Toast "Skipped until the scan stops", "Nothing to skip yet" when the radio has no channel to skip, "Not scanning" (and nothing else) when no scan is running. Allowed on a home key like Scan: it is a plain press or long press function | yes | yes |
-| Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 5 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
+| Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 6 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR, NXDN, conventional P25 or M17 channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
 | Back (22) | BACK: the normal Back event, including unsaved-edit confirmation. A long press follows normal Home navigation; it never bypasses a screen's navigation checks | yes | yes |
 
 POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE and TALK_LABEL do the same on a press and a long
@@ -576,7 +606,8 @@ Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input en
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
-With dual watch on, Home's arrows pick A or B (a home key left at Default still does).
+With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
+an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 
 Both places edit the same slots, so there is one copy:
 
@@ -608,10 +639,11 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `ui_svc_apply` (key tones, tone volume, TX timeout, backlight time, battery saver, talk permit tone, mic gain, reference trim, mic AGC, mic noise reduction) | radio-features | `ui_svc_radio.c`: `radio_set_settings`, at start-up and on each change; the reference trim goes to `radio_set_ref_trim` (radio-features.md 6.1). `radio_set_mic_gain_with_agc` receives the saved 2 dB gain step and the AGC setting. Supported AMBE AGC uses step 5 for FM and AMBE. P25 uses the saved step or its own controller ([p25.md](p25.md) 5.2). Mic AGC and mic noise reduction also go to `ambeVoiceSetEncodeOptions` with tone frames always on (`dmr-voice.md` 6) |
 | `ui_svc_beep` kinds (key, error, message, battery low) | radio-features | `ui_svc_radio.c`: a table from `UI_BEEP_*` to `BEEP_*` (`BEEP_MESSAGE` is the new-message tone) |
 | `UI_FEAT_VOLUME`, `UI_SET_VOLUME` | radio-features | `ui_svc_radio.c`: the feature bit when `radio_volume_soft()` (no knob, a board volume hook); `ui_svc_storage.c`: the step in `settings_t.volume`, and `radio_req_volume` so it is in force at once. The UI side is the volume screen (`SCR_VOLUME`, opened by `ACT_VOLUME`) and Settings > Sound > Volume, both only with the feature (`radio-features.md` 4.2) |
+| `UI_SET_CLICK_SUPPRESS` | radio-features | `ui_svc_storage.c`: `trim_flags` bit 3 inverted (`SETTINGS_NO_CLICK_SUPPRESS`); `ui_svc_radio.c`: `hal_audio_t.click_suppress` at start-up and on each change. Settings > Sound > Click suppress, hidden on a board without the hook (`set_hidden`; `radio-features.md` 4.5) |
 | `UI_SET_DMR_ID` | storage-cps | `ui_svc_storage.c`: the codeplug's own DMR ID (`codeplug_dmr_id`); a set (1..`CODEPLUG_DMR_ID_MAX`) posts a storage job that calls `codeplug_set_dmr_id`, and the radio core takes the new ID when `codeplug_serial()` changes. A CPS read shows it |
 | `ui_svc_vibrate` patterns (message, call, emergency), `UI_FEAT_VIBRATE` | radio-features | `ui_svc_radio.c` (CONFIG_VIBRATE): a table from `UI_VIBE_*` to `VIBE_*` for `radio_req_vibrate`; the feature bit when the board has `hal_power_t.vibrate` (`radio-features.md` 4.1). Weak no-op otherwise |
 | `ui_svc_ptt_block`, `ui_svc_emergency_active` | input / dmr-ext | `ui_svc_radio.c`: `input_set_ptt_block`; `ui_svc_emergency.c`: `dmr_emergency_state` |
-| backlight dim / off | radio-features | `ui.c`: `radio_backlight_pct` (dims on a low battery too); full again on a key, a banner or the emergency screen (`ui_app_take_wake`) and while `radio_view_wakes` (radio-features.md 5.3) |
+| backlight dim / off | radio-features | `ui.c`: `radio_backlight_pct` (dims on a low battery too), each change ramped over `hal_display_t.backlight_ramp_ms` when the board gives it (`backlight_ramp.c`; the UI waits at most 10 ms while one runs); full again on a key, a banner or the emergency screen (`ui_app_take_wake`) and while `radio_view_wakes` (radio-features.md 5.3) |
 | `ui_svc_msg_*`, `ui_svc_radio_check`, `ui_svc_call_alert`, `ui_svc_poll`, `ui_svc_feat_data` | dmr-data | `ui_svc_data.c` on `dmr_data_api.h`; `ui_svc_msg_delete` is `sms_inbox_delete` |
 | `ui_svc_position` | the position service (`ui_svc_position.c`, `position_gps`): the board GPS's last fix and satellite count, false while it is off or silent for a minute | stub (no `CONFIG_GPS`): "No GPS, or it is off"; the GPS settings are dimmed with "No GPS on this radio" on boards without `CAP_GPS` or whose module wasn't heard at start-up |
 | USB mode (Tools > USB network) | hostlink | `hostlink_network_mode`, `hostlink_request_usb_network` (with `CONFIG_USB_NETWORK` and `CONFIG_HOSTLINK`) |
@@ -761,8 +793,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - The board sets FM gain when it supplies `hal_radio_t.mic_gain`. AMBE and P25 apply gain before encoding, using
   hardware where the board provides it and software elsewhere ([radio-features.md](radio-features.md) 3.6).
   The GPS options are stored but act on nothing (no GPS owner); they are dimmed on boards without `CAP_GPS`.
-- Freq trim (Advanced, the last row: Up from the top) is shown only on a radio whose board has `hal_radio_t.ref_trim`
-  (`UI_FEAT_REF_TRIM`). The row shows the trim in ppm and opens the Freq Trim page (`freq-trim`, section 2).
+- Freq trim UHF and Freq trim VHF (Advanced, the last two rows: Up from the top is VHF) are shown only on a radio whose
+  board has `hal_radio_t.ref_trim` (`UI_FEAT_REF_TRIM`). Each row shows its band's trim in ppm and opens the Freq Trim
+  page for that band (`freq-trim`, section 2).
 - Voice prompts are dimmed ("Voice prompts aren't built yet: no recorded speech").
 - Theme switches the color palette (dark, light, high contrast, night). Night is four shades of pure red on black
   (red 255, 176, 112, 56; green and blue 0), for eyes adapted to the dark: the meanings other themes give hues take
@@ -836,3 +869,27 @@ before power when space is tight; the talk target shortens before the receive fr
 retain two-row panes and show selected power in the idle hint footer. Arbitrary contact names and aliases remain
 opaque. Structured database identities prefer callsign and first name on a compact row; taller layouts may show
 additional names on their own row, with numeric IDs retained.
+
+A call or a transmission on either pane expands that pane, in every mode, and collapses the other to its name and
+one row (`dual_expanded`, [dual-watch.md](../ux/dual-watch.md) 3). The expanded pane follows the call screen's order:
+who or what large (the caller's identity below, "ID 1234", a YSF or M17 callsign, "FM signal", TALKING), then the
+target or why the call isn't played, then a dim small row (details, audio levels, or the time on air). The reasons
+are the call screen's own (`dmr_why`, `air_why`), read from the radio view only while one receiver hears the pane;
+otherwise "Not played". Without a call, or in large text, the panes are equal as above.
+
+#### Caller identity (`CONFIG_CALLER_DETAILS`)
+
+The DMR call screen, the P25 call screen and dual watch's expanded pane draw the caller with one routine
+(`draw_caller_identity`). A record from the DMR ID database ("callsign name [city state ...]", up to 48 characters,
+cached by the UI) shows by the room below the status strip, keeping the lines under it:
+
+| Room | Layout |
+|---|---|
+| A large row, a medium row and a small row | The callsign large (medium when it is too wide), the second word medium, then the rest word-wrapped on up to two small rows; the last row is cut at the end of a word with an ellipsis |
+| Less | "callsign second" on one small row, the rest on the next where it fits, both cut at the end |
+
+Then one small row: "ID 9991234" with the slot ("TS1 late ENC", DMR) or the NAC ("NAC 293 ENC", P25) after it, which
+frees a row for the caller. A contact name is free text: one row, large where it fits. Until the cache holds the
+record, the radio's 16-character name is shown cut to its last whole word. Home's last heard line shows the cached
+record too, cut at its end. Without the switch, the call screen keeps the contact name large and the slot on its own
+row.

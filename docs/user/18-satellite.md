@@ -89,7 +89,9 @@ without altitude counts as sea level, which is close enough for pass times. When
 fills in once you come back. Installing TLEs from the computer also sets the clock from the computer's time
 (firmware with satellite protocol 9). Computer fixes do not survive a restart. The clock does on radios with a real-time
 clock. The list is ordered by time to AOS and shows each pass's maximum elevation. When prediction finishes, the
-first pass is highlighted. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
+first pass is highlighted. Each time you open Satellite it predicts again, so new passes appear and finished ones
+leave. Until the new prediction finishes, the last list stays, with its countdowns kept current, under a
+**Predicting passes** row. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
 satellite is remembered across power cycles.
 The firmware image contains no TLEs. Load selected records into the radio's flash store from the site's Satellite TLE
 Update page or with `tools/satellite_tle.py sync`. With an empty store, Satellite shows **No TLEs: load from site**.
@@ -110,9 +112,14 @@ While you track a listen-only satellite, the TX row shows "RX only" and the radi
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to
-zenith and marks the satellite's current position while it is visible. On 128x64 displays, the detail screen shows the
-AOS and LOS countdowns instead of the plot. Rise is left-aligned and set is right-aligned. While the satellite is up,
+zenith and marks the satellite's current position while it is visible. On 128x64 displays, the plot is on the right of the
+screen, beside the text. The frequencies leave out "MHz". Under the countdowns, a large number shows the
+satellite's elevation now, for example `33°`. Before the satellite rises, the number is negative (below the horizon).
+The screen has no key hint, but the keys work as usual: **Up** and **Down** pick the satellite, **OK** starts or
+stops tracking, hold **OK** to arm SO-50, and **Back** goes back. Rise is left-aligned and set is right-aligned. While the satellite is up,
 the rise countdown shows `Now`.
+The receiver follows the Doppler shift in steps of 1 kHz, so it retunes only every few seconds at the fastest part of a
+pass; a retune can make a short click. The transmit frequency follows closely and is set when you key.
 During an active transmission, the TX row shows the frequency in use;
 tracking continues calculating the latest target in the background and applies it as soon as transmission ends.
 While SO-50 is actively tracked, long-press **OK** on its detail screen to send the 74.4 Hz CTCSS arm signal for two
@@ -129,7 +136,11 @@ While the satellite you track is up, from AOS to LOS, the radio's FM squelch is 
 pass without holding Monitor. Settings > Talk & listen > **Pass squelch** chooses: **Open**, a level from 1 to 9, or
 **Normal** (the radio's own squelch). If you change the squelch during a pass, your own level applies until that
 pass ends; the next pass starts on the setting again. Below the horizon and when tracking stops, the radio's own
-squelch is back.
+squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
+any FM channel ([Monitor](08-fm.md#monitor)); **\***, **6** again closes it.
+
+The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the
+countdown stay readable. Before AOS and after LOS, the Display settings' dim and off times apply as usual.
 
 ## Stop tracking
 

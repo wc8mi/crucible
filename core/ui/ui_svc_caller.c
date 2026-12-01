@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
 // Caller labels share DMR's contact/database policy. Cold reads run as UI-posted housekeeping jobs so a
 // contact scan never holds up P25 decoding or screen drawing. The UI owns the cache, including negative answers.
 #include "config.h"
@@ -88,6 +88,8 @@ bool ui_svc_caller_poll(const radio_view_t *v)
 #if CONFIG_CALLER_DETAILS
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.state == RDMR_RX)
 		id = v->dmr.call.src;
+	else if (v->ch.mode == RADIO_MODE_DMR && v->dmr.state == RDMR_IDLE && v->dmr.last_ms != 0)
+		id = v->dmr.last.src;	// Home's last heard (after a settings or codeplug change emptied the cache)
 #endif
 	ui_svc_caller_request(v->ch.mode, id);
 	return changed;

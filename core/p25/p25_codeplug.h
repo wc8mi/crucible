@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // P25 channels and systems in the codeplug (docs/spec/p25-codeplug.md): the codec from the stored bytes to plain structs
 // a P25 engine is configured from. Bytes in, values out: no engine here. The conventional part is built with
 // CONFIG_P25, the trunked part with CONFIG_P25_TRUNK
@@ -42,6 +43,11 @@ void p25_conv_encode(const p25_conv_t *c, uint8_t out[P25_CP_CONV_LEN]);
 uint32_t p25_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id);
 // The radio-wide unit ID as stored (1): the kind's record, else dmr_id
 uint32_t p25_radio_unit_id(uint32_t dmr_id);
+// The radio-wide record (1) for unit ID id, as My radio writes it (ADR 009 2)
+#define P25_CP_RADIO_LEN	4u
+void p25_unit_id_encode(uint32_t id, uint8_t out[P25_CP_RADIO_LEN]);
+// The record's own unit ID, 0 when there is none or it is out of range (the DMR ID is used)
+uint32_t p25_radio_unit_id_stored(void);
 
 // What a conventional call is set up from: the channel's NACs and squelch, our unit ID and the talk target
 typedef struct {
@@ -56,6 +62,11 @@ typedef struct {
 bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out);
 // The parameter block alone, without the contact and the unit ID (a list row, channel info): false as p25_conv_load
 bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out);
+// Whether channel number's block marks it encrypted (2.4): octet 5 bit 0, as another editor writes it. This firmware
+// has no P25 encryption, so the radio refuses to transmit on it; receive works. False when it isn't a live P25
+// conventional channel
+#define P25_CP_ENCRYPT_AT	5u
+bool p25_conv_encrypted(uint16_t number, const channel_t *ch);
 // Write ch at number as a P25 conventional channel (channel-modes.md 2.4): the base record in its safe stand-in shape,
 // then the tag with conv's block, transmit allowed unless ch->rx_only. A channel that is P25 already keeps its tag's
 // system, fallback, other flags and what its block holds after conv's (codeplug_tag_rewrite), and under a base-own

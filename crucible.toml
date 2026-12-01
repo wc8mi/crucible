@@ -16,16 +16,31 @@ upstream = "https://github.com/radiofoundry/radiofoundry"
 
 # The next release, a semantic version (semver.org; CRUCIBLE.md "Versions"). tools/kf8s_build.py names the build
 # v<version> and refuses a version already tagged. After each release, raise it: the patch for fixes only, the minor
-# for new features, the major (from 1.0.0) for a change that breaks settings or codeplugs. prerelease marks every
-# release a GitHub pre-release (a test release); set it false once a build is stable.
+# for new features, the major (from 1.0.0) for a change that breaks settings or codeplugs. prerelease true marks every
+# release a GitHub pre-release (a test release); false, from 0.3.0, makes it a full release, the flasher's default.
 [release]
-version = "0.2.0"
-prerelease = true
+version = "0.5.2"
+prerelease = false
 
 # The radios Crucible builds, releases, tests and documents: board ids (boards/<id>/). The other boards stay in the tree
 # untouched, so upstream changes to them merge without conflicts; they are just never built or listed here.
 [radios]
 boards = ["db25d", "dm1701", "dm32", "md9600", "mduv380"]
+
+# Radios the Codeplug Editor reads and writes that Crucible does not build: no image, no release, no flasher entry, no
+# CI. Each reuses the codeplug profile (power levels, frequency ranges, channel modes) of a radio in [radios] (like),
+# with its own debug link names (board= values, the first the one its image reports), the end of its codeplug room
+# when that differs (end) and the switches its build turns off (off). tools/crucible_site.py writes them to
+# radios.json "editor", which only the editor reads.
+[[editor.radios]]
+id = "dm36"
+name = "Baofeng DM-36"	# experimental: Dave's own build, not public
+maker = "Baofeng"
+model = "DM-36"
+like = "dm32"
+names = ["Baofeng DM-36", "dm36"]
+end = 0xE00000		# its flash map reserves 0xE00000..0xEFFFFF, where the DM-32 keeps codeplug room
+off = ["GPS", "GPS_SKY", "DMR_CONTROL_STATION"]	# no GPS receiver, no USB data port (its config.mk)
 
 # What Crucible's CI (tools/ci.sh, .github/workflows/crucible-*.yml) builds beyond each board's default and maximal
 # configurations: each switch here built off, so a release can drop it cleanly. Every other switch keeps its default and

@@ -250,6 +250,12 @@ bool ui_svc_hear_all(bool on)
 	return true;
 }
 
+bool ui_svc_hear_all_side(uint8_t side)
+{
+	radio_req_dual_hear_all(side);
+	return true;
+}
+
 #if CONFIG_DMR_PRIVACY
 // On: the key slot in use (settings_t.privacy_active), else the first slot holding a valid key. False when no slot
 // does (the UI says to add one). Off keeps the key in its slot (settings-store.md 3.1)
@@ -349,15 +355,52 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 }
 #endif
 
+#if CONFIG_P25
+// The talk target in conventional P25 on the radio's settings (ui_p25_on_settings), as nxdn_talk_to: TEMPORARY sets
+// the RAM settings' call, PERMANENT makes a group the stored talk group (a unit stays a call for now), DEFAULT goes
+// back to the stored talk group (ADR 009 3.7, 7)
+static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
+{
+	radio_p25_settings_t p;
+	uint32_t dst;
+
+	radio_p25_settings(&p);
+	if (life == UI_TALK_DEFAULT) {
+		p.tx_dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+		p.unit_call = false;
+		radio_req_p25_settings(&p);
+		return true;
+	}
+	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_p25_talk_id(id, private_call, &dst))
+		return false;
+	if (dst == UI_P25_TG_ALL)
+		private_call = false;	// everyone is a group call
+	if (life == UI_TALK_PERMANENT && !private_call)
+		return ui_svc_setting_set(UI_SET_P25_TG, (int32_t)dst);	// stored, and in force at once
+	p.tx_dst = dst;
+	p.unit_call = private_call;
+	radio_req_p25_settings(&p);
+	return true;
+}
+#endif
+
 #if CONFIG_DMR
 bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
-#if CONFIG_NXDN
+#if CONFIG_NXDN || CONFIG_P25
 	radio_get_view(&ui_svc_view);
+#endif
+#if CONFIG_NXDN
 	if (ui_nxdn_on_settings(&ui_svc_view))
 		return nxdn_talk_to(id, private_call, life);
 	if (ui_nxdn_stored_channel(&ui_svc_view))
 		return false;	// its own record's target (the UI says so)
+#endif
+#if CONFIG_P25
+	if (ui_p25_on_settings(&ui_svc_view))
+		return p25_talk_to(id, private_call, life);
+	if (ui_p25_stored_channel(&ui_svc_view))
+		return false;	// as NXDN's
 #endif
 	switch (life) {
 	case UI_TALK_TEMPORARY:
@@ -654,6 +697,14 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_REF_TRIM:		// the board's reference, receive and transmit (radio/ref_trim.h)
 		if (radio_set_ref_trim(value))
 			radio_req_retune();	// a board that applies it when it tunes
+		return;
+	case UI_SET_CLICK_SUPPRESS:	// the board's amplifier mute (hal_audio_t.click_suppress)
+		if (board.audio != NULL && board.audio->click_suppress != NULL)
+			board.audio->click_suppress(value != 0);
+		return;
+	case UI_SET_REF_TRIM_VHF:	// the same below 300 MHz
+		if (radio_set_ref_trim_vhf(value))
+			radio_req_retune();
 		return;
 #if CONFIG_DMR
 	case UI_SET_MIC_AGC:

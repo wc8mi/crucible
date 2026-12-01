@@ -23,6 +23,7 @@
 #include "fmt.h"
 #include "i18n.h"
 #include "input/input.h"
+#include "radio/scan.h"
 #include "radio/tones.h"
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
@@ -91,7 +92,9 @@ static bool power_off_due;		// auto power off: the housekeeping task switches of
 static bool batt_warned;		// the low battery banner was shown at this level (cleared 3 % above it)
 static uint32_t batt_warned_ms;
 #if CONFIG_DMR
-static uint32_t hear_all_key;		// the channel hear all by default last latched on (vfo, zone, position, mode)
+static uint64_t hear_all_key;		// the channel hear all by default last latched on (mode, zone, channel)
+static bool hear_all_scanned;		// hear all by default was asked for in this zone scan
+static uint64_t hear_all_dual[2];	// dual watch: the channel each side (A, B) latched on in this watch, as hear_all_key
 #endif
 static char emerg_name[CODEPLUG_NAME_LEN + 1];
 
@@ -544,6 +547,19 @@ static const char *nxdn_talk_refused(const ui_target_t *t)
 	return NULL;
 }
 #endif
+#if CONFIG_P25
+// The same for P25 (ADR 009 3.7): a talk group 1 to 65535, a unit 1 to 16777214
+static const char *p25_talk_refused(const ui_target_t *t)
+{
+	uint32_t dst;
+	if (ui_p25_stored_channel(view))
+		return TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel");
+	if (ui_p25_on_settings(view) && !ui_p25_talk_id(t->id, !t->group, &dst))
+		return t->group ? TR(TALK_TOAST_P25_TG_MAX, "P25 talkgroups go up to 65535") :
+			TR(TALK_TOAST_P25_UNIT_MAX, "P25 unit IDs go up to 16777214");
+	return NULL;
+}
+#endif
 
 void ui_talk(const ui_target_t *t, bool permanent)
 {
@@ -557,6 +573,15 @@ void ui_talk(const ui_target_t *t, bool permanent)
 	}
 	if (ui_nxdn_on_settings(view) && !t->group)
 		permanent = false;	// the NXDN radio default holds a talk group: a unit is a call for now
+#endif
+#if CONFIG_P25
+	const char *why25 = p25_talk_refused(t);
+	if (why25 != NULL) {
+		ui_toast(why25);
+		return;
+	}
+	if (ui_p25_on_settings(view) && !t->group)
+		permanent = false;	// as NXDN: a unit is a call for now
 #endif
 	ui_sb_target(name, sizeof name, t);
 	if (permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_PERMANENT)) {
@@ -1039,7 +1064,7 @@ bool ui_try_save_channel(void)
 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
 	} else if (view->hotspot) {
 		ui_toast(TR(CHAN_TOAST_STOP_HOTSPOT_TO_SAVE, "Stop hotspot to save"));
-	} else if (!view->temporary && !ui_st.privacy) {
+	} else if (!view->temporary) {
 		ui_toast(TR(CHAN_TOAST_NOTHING_TO_SAVE, "Nothing to save"));
 	} else if (view->channel_number == 0) {
 		ui_toast(TR(CHAN_TOAST_PICK_SAVED_CHANNEL, "Pick a saved channel"));
@@ -1226,11 +1251,23 @@ bool ui_home_key(const input_event_t *ev)
 	bool press = ev->gesture == GESTURE_PRESS;
 	int d = digit_of(ev);
 	if (is_nav(ev)) {
+		bool arrows = ev->action != ACT_ENC_STEP;
+#if CONFIG_SCAN
+		// Settings > Keys > Hold Up/Down (Crucible): with Scan a tap steps (on its release, as always) and a hold
+		// starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step repeats the step.
+		// Home only (the bottom of the stack, no frequency being typed), the arrows only: the knob always steps.
+		// Dual watch took its arrows above (ui_dual_home_key) and keeps stepping: a scan would end the watch
+		if (arrows && sp == 0 && !ui_st.entry && ui_st.hold_updown != UI_HOLD_UPDOWN_FAST &&
+		    (ev->gesture == GESTURE_LONG || ev->gesture == GESTURE_REPEAT)) {
+			if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
+				ui_scan_toggle();
+			return true;
+		}
+#endif
 		if (ui_st.entry)
 			entry_cancel();
 		// Settings > Keys > Up/Down on Home: the channel (default), the zone, or the talk target (DMR channels). The
 		// arrow keys only: the channel knob always steps the channel, so the two can do different jobs (#25)
-		bool arrows = ev->action != ACT_ENC_STEP;
 		if (arrows && !view->vfo && ui_st.updown == 1) {
 			zone_step(nav_dir(ev));
 			return true;
@@ -1310,11 +1347,10 @@ bool ui_home_key(const input_event_t *ev)
 			ui_st.hear_all = false;
 			ui_toast(dmon_text(false));
 #endif
-		} else if (view->temporary || ui_st.privacy || (CONFIG_DMR && target_manual())) {
+		} else if (view->temporary || (CONFIG_DMR && target_manual())) {
+			// Privacy is a setting (ADR 009 6): Back leaves it as it is
 			radio_req_clear_temporary();
 			ui_svc_talk_to(0, false, UI_TALK_DEFAULT);
-			if (ui_st.privacy && ui_svc_privacy(false))
-				ui_st.privacy = false;
 			ui_toast(TR(HOME_TOAST_CHANGES_UNDONE, "Changes undone"));
 #if CONFIG_DUAL_WATCH
 		} else if (ui_st.dual.on) {
@@ -1431,6 +1467,46 @@ static bool split_commit(void)
 	return true;
 }
 
+// The NAC editor (quick tile 3 on P25, ADR 009 3.5): three hex digits in Home's entry digits, the cursor in
+// entry_len (both free while quick settings are open). Up / Down step the digit under the cursor through 0 to F; a
+// typed digit 0 to 9 takes its place and moves the cursor on, wrapping
+static const char hexd[] = "0123456789ABCDEF";
+
+#if CONFIG_P25
+static void nac_open(uint16_t nac)
+{
+	for (int i = 0; i < 3; i++)
+		ui_st.entry_digits[i] = hexd[(nac >> (8 - 4 * i)) & 0xFu];
+	ui_st.entry_digits[3] = 0;
+	ui_st.entry_len = 0;
+}
+#endif
+
+static uint8_t nac_digit(char c)
+{
+	return (uint8_t)(c >= 'A' ? c - 'A' + 10 : c - '0');
+}
+
+static void nac_step(int8_t dir)
+{
+	char *d = &ui_st.entry_digits[ui_st.entry_len % 3u];
+	*d = hexd[(nac_digit(*d) + 16 + dir) & 0xFu];
+}
+
+static void nac_type(int digit)
+{
+	ui_st.entry_digits[ui_st.entry_len % 3u] = (char)('0' + digit);
+	ui_st.entry_len = (uint8_t)((ui_st.entry_len + 1u) % 3u);
+}
+
+#if CONFIG_P25
+static uint16_t nac_value(void)
+{
+	return (uint16_t)(nac_digit(ui_st.entry_digits[0]) << 8 | nac_digit(ui_st.entry_digits[1]) << 4 |
+		nac_digit(ui_st.entry_digits[2]));
+}
+#endif
+
 static void quick_change(uint8_t kind, int8_t dir)
 {
 	switch (kind) {
@@ -1448,11 +1524,15 @@ static void quick_change(uint8_t kind, int8_t dir)
 	case QT_SPLIT:
 		split_step(dir);
 		break;
-	case QT_CC: {
+	case QT_CC:
+	case QT_M17_CAN: {	// both 0 to 15
 		int c = ui_st.cc_edit + dir;
 		ui_st.cc_edit = (uint8_t)(c < 0 ? 15 : c > 15 ? 0 : c);
 		break;
 	}
+	case QT_P25_NAC:
+		nac_step(dir);
+		break;
 #if CONFIG_YSF
 	case QT_DGID: {
 		int g = ui_st.dgid_edit + dir;
@@ -1484,6 +1564,16 @@ static void quick_close_editor(void)
 	if (kind == QT_DGID && ui_st.quick_edit)
 		(void)ui_svc_ysf_dgid(ui_st.dgid_edit, view->vfo ? 0 : view->channel_number);
 #endif
+#if CONFIG_P25
+	if (kind == QT_P25_NAC && ui_st.quick_edit) {
+		(void)ui_svc_setting_set(UI_SET_P25_NAC, nac_value());
+		entry_cancel();
+	}
+#endif
+#if CONFIG_M17
+	if (kind == QT_M17_CAN && ui_st.quick_edit)
+		(void)ui_svc_setting_set(UI_SET_M17_CAN, ui_st.cc_edit);
+#endif
 	ui_st.quick_edit = false;
 }
 
@@ -1514,6 +1604,17 @@ static void quick_unavailable(uint8_t kind)
 			 TR(QUICK_WHY_NXDN_RATE_NOT_ON_RADIO, "This rate: not on this radio"));
 		break;
 #endif
+	case QT_SPLIT:
+		ui_toast(view->vfo ? TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build") :
+			TR(QUICK_TOAST_TX_FREQ_IN_CHANNEL, "TX freq: set in the channel"));
+		break;
+	case QT_TALKGROUP:	// a stored channel's own target (the picker needs DMR's contacts: always so in Crucible)
+		ui_toast(view->ch.mode == RADIO_MODE_P25 ? TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel") :
+			TR(TALK_TOAST_NXDN_SET_IN_CHANNEL, "NXDN: set in the channel"));
+		break;
+	case QT_P25_NAC: ui_toast(TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel")); break;
+	case QT_M17_CAN:
+	case QT_M17_TARGET: ui_toast(TR(QUICK_TOAST_M17_SET_IN_CHANNEL, "M17: set in the channel")); break;
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
 }
@@ -1682,6 +1783,30 @@ static void quick_activate(int tile)
 	case QT_HEAR_ALL:
 		quick_monitor(kind);
 		break;
+#if CONFIG_P25
+	case QT_P25_NAC:
+		nac_open(view->p25.tx_nac);
+		ui_st.quick_edit = true;
+		break;
+#endif
+#if CONFIG_NXDN || CONFIG_P25
+	case QT_TALKGROUP:
+		ui_push(SCR_PICKER, 0);
+		break;
+#endif
+#if CONFIG_M17
+	case QT_M17_CAN:
+		ui_st.cc_edit = (uint8_t)ui_svc_setting_get(UI_SET_M17_CAN);
+		ui_st.quick_edit = true;
+		break;
+	case QT_M17_TARGET:
+#if CONFIG_UI_SETTINGS
+		ui_push(SCR_M17_TARGET, 0);
+#else
+		ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));	// no Settings, no typing
+#endif
+		break;
+#endif
 	case QT_PRIVACY:
 		if (ui_svc_privacy(!ui_st.privacy)) {
 			ui_st.privacy = !ui_st.privacy;
@@ -1748,7 +1873,9 @@ bool ui_quick_key(const input_event_t *ev)
 				ui_toast(TR(QUICK_TOAST_ALL_DIGITS_TYPED, "All digits typed: OK sets TX"));
 			else
 				(void)ui_freq_entry_digit(ui_st.entry_digits, &ui_st.entry_len, (char)('0' + d));
-		} else if (ui_st.quick_edit && kind == QT_CC) {
+		} else if (ui_st.quick_edit && kind == QT_P25_NAC) {
+			nac_type(d);
+		} else if (ui_st.quick_edit && (kind == QT_CC || kind == QT_M17_CAN)) {
 			int c = ui_st.cc_edit * 10 + d;
 			ui_st.cc_edit = (uint8_t)(ui_st.cc_edit < 2 && c <= 15 && ui_st.cc_edit != 0 ? c : d);
 #if CONFIG_YSF
@@ -2135,7 +2262,7 @@ void ui_app_init(void)
 		ui_svc_apply(id, ui_svc_setting_get(id));
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
-					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
+					  UI_SET_UPDOWN_HOME, UI_SET_HOLD_UPDOWN, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
 					  UI_SET_KNOB_WHEN_LOCKED,
 #if CONFIG_DUAL_WATCH
@@ -2150,6 +2277,8 @@ void ui_app_init(void)
 	off_warned = power_off_due = batt_warned = false;
 #if CONFIG_DMR
 	hear_all_key = 0;
+	hear_all_scanned = false;
+	hear_all_dual[0] = hear_all_dual[1] = 0;
 #endif
 	has_quick_key = ui_has_action(ACT_QUICK);
 	has_unlock_key = has_quick_key || ui_has_action(ACT_BACK);
@@ -2209,6 +2338,8 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_st.hear_all_default = v != 0;
 #if CONFIG_DMR
 		hear_all_key = 0;
+		hear_all_scanned = false;	// turned on during a zone scan: on from now for the rest of it
+		hear_all_dual[0] = hear_all_dual[1] = 0;	// ... or a dual watch: each side at its next look
 #endif
 		break;
 	case UI_SET_MESSAGE_TONE: ui_st.message_tone = v != 0; break;
@@ -2222,6 +2353,9 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_svc_volume_hold(ui_st.locked && ui_st.knob_lock);
 		break;
 	case UI_SET_UPDOWN_HOME: ui_st.updown = (uint8_t)(v >= 0 && v <= 2 ? v : 0); break;
+	case UI_SET_HOLD_UPDOWN:
+		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= (int32_t)UI_HOLD_UPDOWN_NOTHING ? v : UI_HOLD_UPDOWN_SCAN);
+		break;
 	case UI_SET_LABEL_FIRST: ui_st.label_first = v != 0; break;
 	case UI_SET_LOW_BATTERY: ui_st.low_batt_pct = (uint8_t)(v >= 0 && v <= 50 ? v : 15); batt_warned = false; break;
 	case UI_SET_AUTO_OFF_MIN: ui_st.auto_off_min = clamp_u16(v); off_warned = false; break;
@@ -2296,6 +2430,33 @@ static void call_back_key(void)
 		return;
 	}
 	ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
+}
+
+// The talk target picker opens on DMR, and on NXDN and P25 where the radio default runs (ADR 009 3.7); else a toast
+// says why
+static bool talk_picker_ok(void)
+{
+	uint8_t m = view->ch.mode;
+	if (CONFIG_DMR && m == RADIO_MODE_DMR)
+		return true;
+#if CONFIG_DMR && CONFIG_NXDN
+	if (m == RADIO_MODE_NXDN) {
+		if (ui_nxdn_on_settings(view))
+			return true;
+		ui_toast(TR(TALK_TOAST_NXDN_SET_IN_CHANNEL, "NXDN: set in the channel"));
+		return false;
+	}
+#endif
+#if CONFIG_DMR && CONFIG_P25
+	if (m == RADIO_MODE_P25) {
+		if (ui_p25_on_settings(view))
+			return true;
+		ui_toast(TR(TALK_TOAST_P25_SET_IN_CHANNEL, "P25: set in the channel"));
+		return false;
+	}
+#endif
+	ui_toast(TR(TALK_WHY_DMR_NXDN_P25_ONLY, "Talk target: DMR, NXDN and P25 only"));
+	return false;
 }
 
 void ui_app_key(const input_event_t *ev)
@@ -2444,17 +2605,13 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_LONG) {
-		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR)
-			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
-		else if (stack[sp].scr != SCR_PICKER)
+		if (talk_picker_ok() && stack[sp].scr != SCR_PICKER)
 			ui_push(SCR_PICKER, 0);
 		return;
 	}
 	if (ev->action == ACT_TALK_TARGET && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
-		if (CONFIG_DMR && view->ch.mode == RADIO_MODE_DMR)
+		if (talk_picker_ok())
 			ui_push(SCR_PICKER, 0);
-		else
-			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
 		return;
 	}
 	// A reassigned side key (core/input/keyassign.h): the same on a press and a long press, on any screen
@@ -2634,17 +2791,63 @@ static void battery_tick(const radio_view_t *v)
 }
 
 #if CONFIG_DMR
-// Hear all by default (Settings > Talk & listen): latched on each time a DMR channel is selected (not by a scan
-// passing through); BACK on Home still turns it off until the next channel
+// Hear all by default (Settings > Talk & listen): latched on each time a channel with digital monitor is selected
+// (radio_dmon_mode: DMR, conventional NXDN and P25, M17), and again when a temporary mode change makes it one. A zone
+// scan asks for it once, so every digital stop hears all (the radio core carries it through the scan, #595), from
+// wherever the scan started. Dual watch latches each side once per watch, at the receiver's first look at it (the core
+// keeps each side's latch across hops, dual_keep), so BACK on a side keeps that side off for the rest of the watch and
+// a side changed during the watch gets it. BACK on Home still turns it off: until the next channel, or for the rest of
+// the scan. Not in the VFO (dmr-voice.md) or the hotspot, and not by a VFO scan passing through
+static uint64_t hear_all_key_of(const radio_view_t *v)
+{
+	return ((uint64_t)(v->ch.mode + 1u) << 32) | ((uint32_t)v->zone_index << 16) | v->channel_number;
+}
+
 static void hear_all_tick(const radio_view_t *v)
 {
-	if (!ui_st.hear_all_default || !(ui_svc_features() & UI_FEAT_HEAR_ALL) || v->scan != 0)
+	if (v->scan != SCAN_ZONE)
+		hear_all_scanned = false;
+	if (!ui_st.hear_all_default || !(ui_svc_features() & UI_FEAT_HEAR_ALL))
 		return;
-	if (v->vfo || v->hotspot || v->ch.mode != RADIO_MODE_DMR) {
-		hear_all_key = 0;	// back on a DMR channel later: on again
+	if (v->scan == SCAN_ZONE) {
+		if (!hear_all_scanned) {
+			hear_all_scanned = true;
+			if (!v->dmr.hear_all_latch)
+				ui_svc_hear_all(true);	// the view's latch follows at the next digital stop
+		}
 		return;
 	}
-	uint32_t key = 0x80000000u | ((uint32_t)v->zone_index << 16) | v->channel_number;
+	bool here = !v->vfo && !v->hotspot && radio_dmon_mode(&v->ch);
+	uint64_t key = here ? hear_all_key_of(v) : 0;
+	if (v->scan == SCAN_DUAL) {
+		uint8_t i = v->dual_at & 1u;	// the side the view shows now
+		if (!here || key == hear_all_dual[i]) {
+			if (!here)
+				hear_all_dual[i] = 0;	// back on such a channel later in the watch: on again
+			return;
+		}
+		// Latched already (before the watch, or by this side's request once the core took it), or the channel
+		// the watch started on with its latch left as it was (on, or BACK before the watch): done for this watch
+		if (v->dmr.hear_all_latch || key == hear_all_key) {
+			hear_all_dual[i] = key;
+			return;
+		}
+		// The core latches only while the receiver is still on side i, so a hop since this view latches nothing; the
+		// next look at the side asks again. The latch then shows in the view, and the side counts as done
+		ui_svc_hear_all_side(i);
+		return;
+	}
+	if (v->scan != SCAN_OFF) {
+		hear_all_dual[0] = hear_all_dual[1] = 0;
+		return;
+	}
+	if (key != 0 && (key == hear_all_dual[0] || key == hear_all_dual[1]))
+		hear_all_key = key;	// a dual watch stopped here: its latch, or BACK in it, stands
+	hear_all_dual[0] = hear_all_dual[1] = 0;
+	if (!here) {
+		hear_all_key = 0;	// back on such a channel later: on again
+		return;
+	}
 	if (key == hear_all_key)
 		return;
 	hear_all_key = key;

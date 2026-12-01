@@ -87,6 +87,9 @@ static uint16_t clamp16(int32_t v, int32_t lo, int32_t hi)
 	return (uint16_t)(v < lo ? lo : v > hi ? hi : v);
 }
 
+_Static_assert(UI_HOLD_UPDOWN_SCAN == SETTINGS_HOLD_UPDOWN_SCAN && UI_HOLD_UPDOWN_FAST == SETTINGS_HOLD_UPDOWN_FAST &&
+	       UI_HOLD_UPDOWN_NOTHING == SETTINGS_HOLD_UPDOWN_NOTHING, "Hold Up/Down: the UI's values are the store's");
+
 // The UI's on / off settings kept as settings_t.ui_flags bits (0: not one of them)
 static uint8_t ui_flag(uint8_t id)
 {
@@ -316,6 +319,12 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_REF_TRIM:
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_ppb));
+	case UI_SET_REF_TRIM_VHF:
+		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
+	case UI_SET_HOLD_UPDOWN:
+		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
+	case UI_SET_CLICK_SUPPRESS:
+		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -419,6 +428,12 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_TX_LEVEL_M17:
 		return dagc_tx_m17_stored(SETTINGS_FIELD(tx_level_m17));
 #endif
+#if CONFIG_P25
+	case UI_SET_P25_NAC:
+		return SETTINGS_FIELD(p25_nac);
+	case UI_SET_P25_TG:
+		return SETTINGS_FIELD(p25_tg);
+#endif
 #if CONFIG_NXDN
 	case UI_SET_NXDN_RATE:
 		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_NXDN_9600) != 0;
@@ -447,6 +462,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_PRIVACY_KEY:
 		return (int32_t)(SETTINGS_FIELD(privacy_key[0]) & 0xFFFFu);
+	case UI_SET_PRIVACY_ON:
+		return SETTINGS_FIELD(privacy_active) != 0;
 #endif
 #if CONFIG_DMR_DATA_CORE
 	case UI_SET_CHECK_REPLY:
@@ -558,6 +575,30 @@ static bool nxdn_default_set(uint8_t id, int32_t value)
 }
 #endif
 
+#if CONFIG_P25
+// The P25 radio default (settings.h, ADR 009 4): stored, and into the radio's RAM settings at once, as NXDN's. The NAC
+// is sent and received; the talk group replaces a temporary target or unit call
+static bool p25_default_set(uint8_t id, int32_t value)
+{
+	if (id == UI_SET_P25_NAC ? value < 0 || value > (int32_t)SETTINGS_P25_NAC_MAX : value < 1 || value > 0xFFFF)
+		return false;
+	radio_p25_settings_t p;
+	radio_p25_settings(&p);
+	settings_t *st = settings_begin();
+	if (id == UI_SET_P25_NAC) {
+		st->p25_nac = (uint16_t)value;
+		p.rx_nac = p.tx_nac = (uint16_t)value;
+	} else {
+		st->p25_tg = (uint16_t)value;
+		p.tx_dst = (uint32_t)value;
+		p.unit_call = false;
+	}
+	settings_end(hal_millis());
+	radio_req_p25_settings(&p);
+	return true;
+}
+#endif
+
 #if CONFIG_YSF
 // The VFO in YSF (settings_t ysf_vfo): stored, and into the radio's RAM settings at once (DG-IDs kept). VW is stored
 // in a build without it too, so a codeplug-wide choice survives; the radio sends DN there (radio_ysf params)
@@ -625,7 +666,7 @@ bool ui_svc_set_m17_dest(const char *dest)
 		d[i] = dest[i] >= 'a' && dest[i] <= 'z' ? (char)(dest[i] - 'a' + 'A') : dest[i];
 	while (n > 0 && d[n - 1] == ' ')
 		d[--n] = '\0';
-	if (strcmp(d, "ALL") == 0)
+	if (strcmp(d, "ALL") == 0 || strcmp(d, "@ALL") == 0)
 		d[n = 0] = '\0';
 	if (!m17_dest_ok(d))
 		return false;
@@ -777,6 +818,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_PRIVACY_KEY:
 		privacy_store((uint8_t)ui_svc_setting_get(UI_SET_PRIVACY_TYPE), (uint32_t)clamp16(value, 0, 0xFFFF));
 		return true;
+	case UI_SET_PRIVACY_ON: {
+		// To the radio (which finds the key, and writes privacy_active itself when it next saves), and stored now
+		// so the row reads back at once
+		if (!ui_svc_privacy(value != 0))
+			return false;
+		st = settings_begin();
+		st->privacy_active = value != 0 ? 1 : 0;
+		settings_end(hal_millis());
+		return true;
+	}
 #endif
 #if CONFIG_CRASH_REPORT
 	case UI_SET_CRASH_MODE:
@@ -810,6 +861,26 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_REF_TRIM:
 		st = settings_begin();
 		st->ref_trim_ppb = ref_trim_clamp(value);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_REF_TRIM_VHF:
+		st = settings_begin();
+		st->ref_trim_vhf_ppb = ref_trim_clamp(value);
+		st->trim_flags |= SETTINGS_TRIM_VHF;
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_HOLD_UPDOWN:
+		if (value < 0 || value > (int32_t)SETTINGS_HOLD_UPDOWN_NOTHING)
+			return false;
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
+					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_CLICK_SUPPRESS:
+		st = settings_begin();
+		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :
+						      (st->trim_flags | SETTINGS_NO_CLICK_SUPPRESS));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_MIC_GAIN:
@@ -963,6 +1034,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_NXDN_TX_RAN:
 	case UI_SET_NXDN_TG:
 		return nxdn_default_set(id, value);
+#endif
+#if CONFIG_P25
+	case UI_SET_P25_NAC:
+	case UI_SET_P25_TG:
+		return p25_default_set(id, value);
 #endif
 #if CONFIG_YSF
 	case UI_SET_YSF_VOICE:
@@ -1123,6 +1199,15 @@ static void save_failed(tr_id_t why)
 	ui_notify(&ev);
 }
 
+// A codeplug write that failed. While the storage area still holds another firmware's data (storage_region, docs/spec/
+// settings-store.md 5) every write is refused: say so, since only a claim fixes it
+static tr_id_t cp_write_text(void)
+{
+	if (storage_region() == STORAGE_REGION_FOREIGN)
+		return TRN(STORE_ERR_STORAGE_FOREIGN, "Storage not set up: use the Codeplug Editor");
+	return TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved");
+}
+
 // What the job writes: a copy of the radio's view taken when the UI asked (the job runs up to 100 ms later), and the
 // talk target for a permanent one. Only the UI task fills it, and only while no job is pending
 static struct {
@@ -1278,7 +1363,7 @@ static void cp_answer_job(void *ctx)
 		fn(NULL);
 	} else {
 		cp_drop();
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 	}
 }
 
@@ -1301,7 +1386,7 @@ static void dmr_id_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_set_dmr_id(job.id))
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 }
 
 static bool dmr_id_post(uint32_t id)
@@ -1329,7 +1414,7 @@ static void data_id_job(void *ctx)
 	was = set;
 	codeplug_keys_set_field(row, &set, job.id);
 	if (!codeplug_keys_store(radio_keys, RADIO_KEYS_N, &was, &set))
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 	else
 		dmr_data_set_settings(&set);
 }
@@ -1359,7 +1444,7 @@ static void tone_job(void *ctx)
 	now = was;
 	codeplug_keys_set_field(codeplug_keys_find(radio_tone_rows, RADIO_TONE_ROWS_N, job.channel), &now, job.temp);
 	if (!codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	// Read again after the write (a flash write can take a while): a setting the UI or the debug link changed
@@ -1437,7 +1522,7 @@ static void sig_job(void *ctx)
 	sig_rec_encode(&was, a);
 	sig_rec_encode(&now, b);
 	if (!codeplug_keys_write_record((uint16_t)(CODEPLUG_KEY_SIG_BEGIN + ev), a, b, SIG_REC_LEN)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	// Read again after the write (a flash write can take a while): only this event's record changes
@@ -1610,7 +1695,7 @@ static void save_channel_job(void *ctx)
 	if (!air_save_now(job.channel, &job_ch, &ok))
 		ok = codeplug_set_channel(job.channel, &job_ch);
 	if (!ok) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	if (job.temp & RADIO_TEMP_SQUELCH) {
@@ -1712,7 +1797,7 @@ static void write_channel_job(void *ctx)
 		      from == 0 || from == job.channel ||
 		      codeplug_tag_copy(from, job.channel, &job.now));
 	if (!ok) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 		return;
 	}
 	if (job.temp != 0) {
@@ -1760,7 +1845,7 @@ static void write_contact_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_set_contact(job.channel, &job.contact)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 	}
 }
 
@@ -1795,7 +1880,7 @@ static tr_id_t zone_edit_text(zone_edit_result_t r)
 	case ZONE_EDIT_EDGE: return TRN(STORE_ERR_ALREADY_AT_END, "Already at the end");
 	case ZONE_EDIT_NO_ZONE: return TRN(STORE_ERR_ZONE_GONE, "That zone is gone");
 	case ZONE_EDIT_NO_CHANNEL: return TRN(STORE_ERR_CHANNEL_GONE, "That channel is gone");
-	default: return TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved");
+	default: return cp_write_text();
 	}
 }
 
@@ -2051,7 +2136,7 @@ static void name_job(void *ctx)
 					    job.channel == UI_NAME_BOOT2 ? job.name : l2);
 	}
 	if (!ok)
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		save_failed(cp_write_text());
 }
 
 bool ui_svc_name_set(uint8_t which, const char *text)
@@ -2063,6 +2148,70 @@ bool ui_svc_name_set(uint8_t which, const char *text)
 	job.name[CODEPLUG_NAME_LEN] = '\0';
 	return cp_post(name_job);
 }
+
+#if CONFIG_NXDN
+uint16_t ui_svc_nxdn_unit_id(void)
+{
+	return nxdn_radio_unit_id_stored();
+}
+
+static void nxdn_unit_job(void *ctx)
+{
+	(void)ctx;
+	uint8_t rec[NXDN_CP_RADIO_LEN];
+	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN);
+	bool ok = true;
+
+	if (job.id != 0u) {
+		nxdn_unit_id_encode((uint16_t)job.id, rec);
+		ok = codeplug_kv_set(key, rec, sizeof rec);
+	} else {
+		codeplug_kv_remove(key);	// the DMR ID's again
+	}
+	if (!ok)
+		save_failed(cp_write_text());
+}
+
+bool ui_svc_set_nxdn_unit_id(uint16_t id)
+{
+	if (id > NXDN_CP_UNIT_MAX || job_busy())
+		return false;
+	job.id = id;
+	return cp_post(nxdn_unit_job);
+}
+#endif
+
+#if CONFIG_P25
+uint32_t ui_svc_p25_unit_id(void)
+{
+	return p25_radio_unit_id_stored();
+}
+
+static void p25_unit_job(void *ctx)
+{
+	(void)ctx;
+	uint8_t rec[P25_CP_RADIO_LEN];
+	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_P25);
+	bool ok = true;
+
+	if (job.id != 0u) {
+		p25_unit_id_encode(job.id, rec);
+		ok = codeplug_kv_set(key, rec, sizeof rec);
+	} else {
+		codeplug_kv_remove(key);	// the DMR ID's again
+	}
+	if (!ok)
+		save_failed(cp_write_text());
+}
+
+bool ui_svc_set_p25_unit_id(uint32_t id)
+{
+	if (id > P25_CP_UNIT_MAX || job_busy())
+		return false;
+	job.id = id;
+	return cp_post(p25_unit_job);
+}
+#endif
 
 #if CONFIG_KEY_ASSIGN
 // --- Side keys (core/input/keyassign.h): the codeplug's quick-key slots, a copy here (UI task only), the key map

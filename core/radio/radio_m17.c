@@ -140,10 +140,18 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 	tx_id.can = p->can;
 }
 
+// Digital monitor (radio_m17_monitor): every CAN heard, as the settings' Hear every CAN, without changing them
+static bool monitor;
+
+void radio_m17_monitor(bool on)
+{
+	monitor = on;
+}
+
 static void engine_cfg(const radio_m17_settings_t *p, m17_engine_cfg_t *c)
 {
 	c->can = p->can;
-	c->hear_any = p->hear_any;
+	c->hear_any = p->hear_any || monitor;
 	c->tx = tx_id;
 	c->tx_inhibit = no_call;
 	c->silence = m17_voice_silence;
@@ -397,7 +405,7 @@ bool radio_m17_poll(radio_m17_view_t *v)
 		n.text[RADIO_M17_TEXT_MAX] = '\0';
 	}
 	n.flags &= (uint8_t)~RADIO_M17_ANY;
-	if (p->hear_any)
+	if (p->hear_any || monitor)
 		n.flags |= RADIO_M17_ANY;
 	n.run_can = p->can;
 	memcpy(n.run_dst, p->dest, sizeof n.run_dst);

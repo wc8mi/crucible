@@ -142,6 +142,7 @@ typedef struct {
 	bool message_tone;	// a tone when a message arrives (Settings > Sound)
 	bool vibrate;		// vibrate for messages, calls to us, emergencies (Settings > Sound, CONFIG_VIBRATE)
 	uint8_t updown;		// what Up / Down change on Home: 0 channel, 1 zone, 2 talk target (Settings > Keys)
+	uint8_t hold_updown;	// what holding them does there: SETTINGS_HOLD_UPDOWN_* (Settings > Keys > Hold Up/Down)
 	uint8_t low_batt_pct;	// warn at this battery percent, 0 = never (Settings > Power saving)
 	uint8_t volume;		// speaker volume step 0..RADIO_VOLUME_MAX of a radio without a knob (the volume screen, Settings > Sound)
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
@@ -155,17 +156,22 @@ typedef struct {
 #endif
 } ui_state_t;
 
-// Quick settings tiles. The position of each depends on the mode (information-architecture.md 5): ui_quick_kind()
+// Quick settings tiles. The position of each depends on the mode (information-architecture.md 5; Crucible's table:
+// docs/crucible/adr/009-quick-menu-and-identity.md 3): ui_quick_kind(). QT_VOX and QT_PRIVACY are in no table now;
+// they keep their numbers and names so upstream's changes keep applying
 enum {
 	QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,
 	QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_PRIVACY, QT_TALK_TO,
 	QT_TO_VFO,		// on a channel, in place of QT_MODE: copy the channel to the VFO
-	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
-	QT_YSF_ROOMS,		// YSF, in place of FM's Tone: the Rooms page
-	QT_DGID,		// YSF, in place of FM's Width: the DG-ID, both ways
-	QT_NXDN_RATE,		// NXDN, in place of FM's Width: the radio default's rate, 4800 or 9600 bit/s
-	QT_YSF_VOICE,		// YSF, in place of FM's VOX: what PTT sends, DN or VW
-
+	QT_SPLIT,		// tile 5: the TX frequency or offset; set in the VFO, shown dimmed on a channel
+	QT_YSF_ROOMS,		// YSF tile 3: the Rooms page
+	QT_DGID,		// YSF tile 8: the DG-ID, both ways
+	QT_NXDN_RATE,		// NXDN tile 3: the radio default's rate, 4800 or 9600 bit/s
+	QT_YSF_VOICE,		// YSF tile 6: what PTT sends, DN or VW
+	QT_P25_NAC,		// P25 tile 3: the radio default's NAC, sent and received
+	QT_M17_CAN,		// M17 tile 3: the radio default's CAN
+	QT_TALKGROUP,		// NXDN and P25 tile 8: the talk target picker on the radio default
+	QT_M17_TARGET,		// M17 tile 8: the radio default's destination
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
@@ -326,5 +332,9 @@ uint8_t ui_default_power(void);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+#if CONFIG_P25
+// A P25 NAC as the user reads it: three hex digits ("293"), or "any" for F7E, which takes every NAC (p25.md 7.5)
+void ui_sb_nac(sbuf_t *b, uint16_t nac);
+#endif
 
 #endif

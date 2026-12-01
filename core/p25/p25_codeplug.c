@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // P25 channels and systems in the codeplug (p25_codeplug.h, docs/spec/p25-codeplug.md)
 #include <string.h>
 #include "config.h"
@@ -64,6 +65,17 @@ uint32_t p25_radio_unit_id(uint32_t dmr_id)
 	return p25_unit_id_decode(b, codeplug_mode_settings(CODEPLUG_KIND_P25, b, sizeof b), dmr_id);
 }
 
+void p25_unit_id_encode(uint32_t id, uint8_t out[P25_CP_RADIO_LEN])
+{
+	wr16(out, (uint16_t)id);
+	wr16(out + 2, (uint16_t)(id >> 16));
+}
+
+uint32_t p25_radio_unit_id_stored(void)
+{
+	return p25_radio_unit_id(0);
+}
+
 // Our unit ID: the channel's (the record's own ID), else own (a system's, 0 = none), else the radio-wide P25 one, else the
 // DMR ID
 static uint32_t unit_id(const channel_t *ch, uint32_t own)
@@ -114,6 +126,17 @@ bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out)
 	}
 	p25_conv_decode(b, len < cap ? len : cap, out);
 	return true;
+}
+
+bool p25_conv_encrypted(uint16_t number, const channel_t *ch)
+{
+	uint8_t b[P25_CP_ENCRYPT_AT + 1u + CODEPLUG_TAG_HEAD_MAX];
+	const int cap = (int)(sizeof b - CODEPLUG_TAG_HEAD_MAX);
+	if (ch->kind != CODEPLUG_KIND_P25) {
+		return false;
+	}
+	int len = codeplug_tag_params(number, ch, b, (uint16_t)cap);
+	return len > (int)P25_CP_ENCRYPT_AT && (b[P25_CP_ENCRYPT_AT] & 1u) != 0;
 }
 
 bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out)

@@ -62,12 +62,33 @@
 #else
 #define TL_M17 ""
 #endif
+// The P25 radio default's page row sits between NXDN's and Digital AGC RX
+#if CONFIG_P25
+#define TL_P25_PAGE " up"
+#else
+#define TL_P25_PAGE ""
+#endif
 #define TL_MIC		"ok 7 3 up up up"
 #define TL_M17_TX	TL_MIC TL_M17
 #define TL_YSF_TX	TL_MIC TL_M17 TL_YSF
 #define TL_P25_TX	TL_MIC TL_M17 TL_YSF TL_NXDN " up"
 #define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
+#define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
+#define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
+#define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
+// Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
+// further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home
+#if CONFIG_SCAN
+#define HOLD_ROW	"down "
+#define HOLD_PRESSES	1
+#else
+#define HOLD_ROW	""
+#define HOLD_PRESSES	0
+#endif
+#define HOLD_KEYS	"ok 7 8 down down down"
+#define HOLD_FAST	HOLD_KEYS " ok long:back"
+#define HOLD_NOTHING	HOLD_KEYS " ok ok long:back"
 #define TL_M17_RX	TL_AGC_TX TL_M17
 #define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
@@ -99,6 +120,29 @@ typedef struct {
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+
+// Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
+#if CONFIG_NXDN
+#define MYR_NXDN	"down "
+#else
+#define MYR_NXDN	""
+#endif
+#if CONFIG_M17
+#define MYR_M17		"down "
+#else
+#define MYR_M17		""
+#endif
+#if CONFIG_YSF
+#define MYR_YSF		"down "
+#else
+#define MYR_YSF		""
+#endif
+#if CONFIG_P25
+#define MYR_P25		"down "
+#else
+#define MYR_P25		""
+#endif
+#define MYR_IDS		MYR_NXDN MYR_P25 MYR_YSF MYR_M17 MYR_YSF
 
 static const flow_t flows[] = {
 	{ "Context Select opens Home menu", "", "selectab", "screen=hub", 1, false },
@@ -163,7 +207,7 @@ static const flow_t flows[] = {
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
 	{ "Satellite pass list selects tracking detail", "", "ok 6 9 ok",
-	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988_MHz shows=435.0036_MHz hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
+	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988 shows=435.0036 hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
 	{ "Pass list shows the oldest TLE age", "", "ok 6 9",
 	  "screen=satellite-passes shows=TLE_age shows=1d", 13, false },
 	{ "Pass list warns once for stale TLEs", "satagestale", "ok 6 9",
@@ -208,6 +252,13 @@ static const flow_t flows[] = {
 	  "screen=satellite-passes focus=NOAA_19", 1, false },
 	{ "A new prediction focuses the first pass", "ok 6 9 down satpredict wait:200", "satdone",
 	  "screen=satellite-passes focus=ISS", 0, false },
+	{ "A new prediction shows its progress above the last list", "ok 6 9", "satrepredict wait:200",
+	  "screen=satellite-passes shows=Predicting_passes shows=2/5 shows=ISS shows=NOAA_19 focus=ISS", 0, false },
+	{ "The focused pass stays focused while the progress row comes and goes",
+	  "ok 6 9 down satrepredict wait:200", "satdone",
+	  "screen=satellite-passes focus=NOAA_19", 0, false },
+	{ "A pass from the last list opens while the new one is predicted", "ok 6 9 satrepredict wait:200", "down ok",
+	  "screen=satellite shows=NOAA_19", 2, false },
 	{ "Completed prediction with no passes stays on the list", "satpredict satnopasses ok 6 9", "satdone ok",
 	  "screen=satellite-passes shows=No_passes_in_next_24h", 1, false },
 	{ "Satellite pass list opens from Tools", "", "ok 6 9",
@@ -278,7 +329,7 @@ static const flow_t flows[] = {
 	  1, false },
 	{ "P25 monitor key, again: off", "dlmode:p25 mon", "mon", "hearall=0 toast=Digital_monitor_off", 1,
 	  false },
-	{ "P25 quick 5: digital monitor", "dlmode:p25", "quick 5", "hearall=1 monitor=0", 2, false },
+	{ "P25 quick 6: digital monitor", "dlmode:p25", "quick 6", "hearall=1 monitor=0", 2, false },
 	{ "P25 monitor toggle key: digital monitor", "dlmode:p25", "monkey", "hearall=1 monitor=0", 1, false },
 	{ "P25 digital monitor: DMon on Home", "dlmode:p25 mon", "wait:100", "screen=home shows=DMon", 0, false },
 	{ "P25 digital monitor off: no DMon", "dlmode:p25 mon mon", "wait:100", "screen=home hides=DMon", 0, false },
@@ -289,7 +340,7 @@ static const flow_t flows[] = {
 	  1, false },
 	{ "NXDN monitor key, again: off", "dlmode:nxdn mon", "mon", "hearall=0 toast=Digital_monitor_off", 1,
 	  false },
-	{ "NXDN quick 5: digital monitor", "dlmode:nxdn", "quick 5", "hearall=1 monitor=0", 2, false },
+	{ "NXDN quick 6: digital monitor", "dlmode:nxdn", "quick 6", "hearall=1 monitor=0", 2, false },
 	{ "NXDN monitor toggle key: digital monitor", "dlmode:nxdn", "monkey", "hearall=1 monitor=0", 1, false },
 	{ "NXDN digital monitor: DMon on Home", "dlmode:nxdn mon", "wait:100", "screen=home shows=DMon", 0, false },
 	{ "NXDN digital monitor off: no DMon", "dlmode:nxdn mon mon", "wait:100", "screen=home hides=DMon", 0, false },
@@ -302,11 +353,11 @@ static const flow_t flows[] = {
 	  "screen=home shows=COUNTY_NXDN shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },
 	{ "NXDN home: scrambled call without a matching key", "dlmode:nxdn", "nxdnrx:1234,7,e",
 	  "screen=home shows=Encrypted:_not_played hides=ID_1234", 0, false },
-	// Tile 8 is the radio default's rate (docs/crucible/adr/004-nxdn-radio-default.md); a stored NXDN channel has its
-	// own, set in the channel
-	{ "NXDN quick: rate to 9600", "dlmode:nxdn", "quick 8", "mode=nxdn toast=NXDN_9600_bit/s", 2, false },
-	{ "NXDN quick: rate back to 4800", "dlmode:nxdn quick 8", "8", "toast=NXDN_4800_bit/s", 1, false },
-	{ "NXDN quick: a stored channel's rate", "chkind:3,nxdn dlpos:3 dlmode:nxdn", "quick 8",
+	// Tile 3 is the radio default's rate (docs/crucible/adr/004-nxdn-radio-default.md, ADR 009 3.4); a stored NXDN
+	// channel has its own, set in the channel
+	{ "NXDN quick: rate to 9600", "dlmode:nxdn", "quick 3", "mode=nxdn toast=NXDN_9600_bit/s", 2, false },
+	{ "NXDN quick: rate back to 4800", "dlmode:nxdn quick 3", "3", "toast=NXDN_4800_bit/s", 1, false },
+	{ "NXDN quick: a stored channel's rate", "chkind:3,nxdn dlpos:3 dlmode:nxdn", "quick 3",
 	  "toast=NXDN:_set_in_the_channel", 2, false },
 	// Talk to on the radio default: for now (Back undoes it); not past 65519; a stored channel keeps its record's
 	{ "NXDN channel: talk to a typed TG", "dlmode:nxdn", "3 1 0 0 ok",
@@ -320,8 +371,30 @@ static const flow_t flows[] = {
 	{ "NXDN stored channel: talk to refused", "chkind:3,nxdn dlpos:3 dlmode:nxdn", "3 1 0 0 ok",
 	  "toast=NXDN:_set_in_the_channel", 5, false },
 #endif
-	{ "P25 channel: bandwidth is FM only", "dlmode:p25", "quick 8", "mode=p25 toast=FM_only:_this_is_a_P25_channel",
-	  2, false },
+	// Tile 8 on NXDN and P25 opens the talk target picker where the radio default runs (ADR 009 3.7)
+#if CONFIG_NXDN
+	{ "NXDN quick 8: the talkgroup picker", "dlmode:nxdn", "quick 8", "screen=picker shows=Current shows=TG_1", 2, false },
+	{ "NXDN quick 8: a stored channel's talkgroup", "chkind:3,nxdn dlpos:3 dlmode:nxdn", "quick 8",
+	  "screen=quick toast=NXDN:_set_in_the_channel", 2, false },
+	{ "NXDN long CONTEXT: the picker", "dlmode:nxdn", "long:ctx", "screen=picker", 1, false },
+#endif
+#if CONFIG_P25
+	{ "P25 quick 8: the talkgroup picker", "dlmode:p25", "quick 8", "screen=picker shows=Current", 2, false },
+	{ "P25 channel: talk to a typed TG for now", "dlmode:p25", "3 1 0 0 ok",
+	  "screen=home p25talk=3100 toast=Talking_to", 5, false },
+	{ "P25 channel: a group past 65535 refused", "dlmode:p25", "7 0 0 0 0 ok",
+	  "toast=P25_talkgroups_go_up_to_65535", 6, false },
+	{ "P25 talk target key: the picker", "dlmode:p25", "tt", "screen=picker", 1, false },
+	{ "P25 stored channel: talk target refused", "chkind:3,p25 dlpos:3 dlmode:p25", "tt",
+	  "toast=P25:_set_in_the_channel", 1, false },
+	// Tile 3 is the NAC sent and received (ADR 009 3.5): digits 0-9, Up/Down step the digit under the cursor 0-F
+	{ "P25 quick 3: the NAC", "dlmode:p25", "quick", "shows=293 shows=NAC", 1, false },
+	{ "P25 quick 3: typed digits", "dlmode:p25", "quick 3 1 2 3 ok", "p25nac=123 shows=123", 6, false },
+	{ "P25 quick 3: Down steps the digit through F", "dlmode:p25", "quick 3 down down down ok", "p25nac=F93", 6,
+	  false },
+	{ "P25 quick 3: a stored channel's NAC", "chkind:3,p25 dlpos:3 dlmode:p25", "quick 3",
+	  "toast=P25:_set_in_the_channel", 2, false },
+#endif
 #if CONFIG_P25_ID_LOOKUP
 	{ "P25 lookup setting is opt in", "", CONFIG_TX_POWER_MENU ? "ok 7 3 up up" : "ok 7 3 up",
 	  "screen=group focus=P25_contact_lookup shows=Off", 4 + CONFIG_TX_POWER_MENU, false },
@@ -332,14 +405,52 @@ static const flow_t flows[] = {
 	  "screen=home shows=ID_9991234 hides=Q1ABC", 0, false },
 	{ "P25 full database caller and numeric ID", "p25 dlmode:p25 p25names:on callerdb:on p25rx:9991234,1", "",
 	  "screen=home shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
-	{ "Dual DMR without codec does not expand as heard", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "rxcodec:off",
-	  "screen=home dual=1 hides=ID_9991234", 0, false },
-	{ "Dual filtered DMR does not expand as heard", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "rxfiltered",
-	  "screen=home dual=1 hides=ID_9991234", 0, false },
+	{ "Dual DMR without codec: the pane says why, no name", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g",
+	  "rxcodec:off", "screen=home dual=1 shows=No_codec hides=Q1ABC", 0, false },
+	{ "Dual filtered DMR: the pane says why, no name", "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g",
+	  "rxfiltered", "screen=home dual=1 shows=Other_TG:_not_played hides=Q1ABC", 0, false },
 	{ "DMR full database caller and numeric ID", "callerdb:on rx:9991234,91,g", "",
 	  "screen=home shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
+	{ "DMR database record shows where the caller is, the slot on the ID line", "callerdb:on rx:9991234,91,g", "",
+	  "screen=home shows=Springfield shows=TS1", 0, false },
+	{ "Home last heard shows the database record", "callerdb:on " CALLER, "",
+	  "screen=home shows=Q1ABC_Joe", 0, false },
+	{ "P25 database record shows where the caller is, the NAC on the ID line",
+	  "p25 dlmode:p25 p25names:on callerdb:on p25rx:9991234,1", "",
+	  "screen=home shows=Springfield shows=NAC_293", 0, false },
+	// Dual watch with a call (docs/ux/dual-watch.md 3): the active pane takes the screen in every mode, then both panes
+	// come back equal
+#if CONFIG_NXDN
+	{ "Dual NXDN call: unit ID and TG", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
+	  "screen=home dual=1 shows=A_COUNTY_NXDN shows=ID_1234 shows=TG_7", 0, false },
+	{ "Dual NXDN scrambled call: the pane says why", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
+	  "screen=home dual=1 shows=ID_1234 shows=Encrypted:_not_played", 0, false },
+#endif
+#if CONFIG_YSF
+	{ "Dual YSF call: callsign and DG-ID", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12",
+	  "screen=home dual=1 shows=N1ABC shows=DG-ID_12", 0, false },
+	{ "Dual YSF call on another DG-ID: the pane says why", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12,o",
+	  "screen=home dual=1 shows=N1ABC shows=Other_DG-ID:_not_played", 0, false },
+#endif
+#if CONFIG_M17
+	{ "Dual M17 call: callsign, CAN and destination", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
+	  "screen=home dual=1 shows=N1ABC shows=CAN_0 shows=M17-M17", 0, false },
+#endif
+	{ "Dual FM signal on B", "quick 7 ctx 3 2 ok wait:3000 tune:b", "fmrx",
+	  "screen=home dual=1 shows=B_Base_repeater shows=FM_signal", 0, false },
+	{ "Dual transmit: TALKING and the time", "quick 7 ctx 3 5 ok wait:3000", "pttdown wait:2000",
+	  "screen=home dual=1 shows=TALKING shows=0:0", 1, false },
+	{ "Dual call on A, then B, then equal panes", "quick 7 ctx 3 5 ok wait:3000 tune:a",
+	  "rx:9991234,91,g wait:500 expect:shows=A_COUNTY_DMR rxend wait:500 tune:b rx:9997777,3100,g wait:500 "
+	  "expect:shows=B_Metro_DMR expect:shows=ID_9997777 expect:hides=ID_9991234 rxend wait:1000",
+	  "screen=home dual=1 hides=A_COUNTY_DMR hides=B_Metro_DMR", 0, false },
 	{ "P25 dual caller uses P25 source", "p25 chkind:3,p25 up down p25names:on callerdb:on quick 7 tune:a", "p25rx:9991234,7",
 	  "screen=home dual=1 shows=Q1ABC shows=Joe shows=ID_9991234", 0, false },
+	// Digital monitor sets the receive NAC to F7E, which takes every NAC: Home says "NAC any", not the raw hex (u21)
+	{ "P25 digital monitor: NAC any", "p25 dlmode:p25", "mondown monup",
+	  "screen=home shows=NAC_any hides=F7E", 1, false },
+	{ "P25 digital monitor off: the channel's NAC", "p25 dlmode:p25", "mondown monup mondown monup",
+	  "screen=home shows=NAC_293 hides=NAC_any", 2, false },
 	{ "P25 caller is unknown before link control", "p25 dlmode:p25 p25rx:0,7", "",
 	  "screen=home shows=TG_7 hides=ID_0", 0, false },
 	{ "P25 caller contact name", "p25 dlmode:p25 p25names:on p25rx:9991234,1", "",
@@ -362,9 +473,31 @@ static const flow_t flows[] = {
 	{ "M17 home: encrypted", "dlmode:m17", "m17rx:N1ABC,@ALL,0,2", "screen=home shows=Encrypted:_not_played", 0, false },
 	{ "M17 home: voice and data", "dlmode:m17", "m17rx:N1ABC,@ALL,0,3", "screen=home shows=Voice+data:_not_played", 0, false },
 	{ "M17 home: after the call", "dlmode:m17 m17rx:N1ABC,@ALL,0", "m17end", "screen=home hides=N1ABC", 0, false },
+	// The quick menu on M17 (ADR 009 3): tile 3 the CAN, 6 digital monitor (a latch: every CAN), 8 the destination
+	{ "M17 quick 6: digital monitor", "dlmode:m17", "quick 6", "hearall=1 monitor=0", 2, false },
+	{ "M17 monitor key: digital monitor", "dlmode:m17", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
+	{ "M17 quick 3: the CAN typed", "dlmode:m17", "quick 3 7 ok", "m17can=7", 4, false },
+	{ "M17 quick 3: the CAN wraps down", "dlmode:m17", "quick 3 down ok", "m17can=15", 4, false },
+	{ "M17 quick 8: the target list", "dlmode:m17", "quick 8", "screen=m17-target shows=@ALL_(broadcast)", 2, false },
+	{ "M17 quick 8: broadcast", "dlmode:m17 quick 8", "ok", "screen=home m17dest=@ALL toast=Target:_@ALL", 1,
+	  false },
+	{ "M17 quick 8: Type a destination", "dlmode:m17 quick 8", "down ok", "screen=text", 2, false },
+	{ "M17 quick: a stored channel's CAN", "chkind:3,m17 dlpos:3 dlmode:m17", "quick 3",
+	  "screen=quick toast=M17:_set_in_the_channel", 2, false },
+	{ "M17 quick: a stored channel's target", "chkind:3,m17 dlpos:3 dlmode:m17", "quick 8",
+	  "screen=quick toast=M17:_set_in_the_channel", 2, false },
 #endif
 	{ "YSF channel shows its mode", "dlmode:ysf", "", "mode=ysf screen=home shows=YSF shows=DG-ID_00 hides=K7Q2Z hides=No_tone hides=SQ5", 0, false },
 	{ "YSF home: a call", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
+#if CONFIG_CALLER_DETAILS
+	// A YSF or M17 call played takes Home as P25's does (ui.md 2.1): the callsign large, then the DG-ID and voice mode,
+	// or the CAN and destination
+	{ "YSF call screen", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
+	{ "YSF call screen: not for room data", "dlmode:ysf", "ysfrx:N0RPT,0,d", "screen=home shows=N0RPT hides=DG-ID_00_DN", 0,
+	  false },
+	{ "M17 call screen", "dlmode:m17", "m17rx:N1ABC,@ALL,5", "screen=home shows=N1ABC shows=CAN_5", 0, false },
+	{ "M17 call screen: not when not played", "dlmode:m17", "m17rx:N1ABC,@ALL,7,1", "screen=home hides=CAN_7", 0, false },
+#endif
 	{ "YSF home: another DG-ID", "dlmode:ysf", "ysfrx:N1ABC,12,o", "screen=home shows=Other_DG-ID:_not_played hides=N1ABC", 0, false },
 	{ "YSF home: not DN voice", "dlmode:ysf", "ysfrx:N1ABC,0,v", "screen=home shows=Not_DN_voice:_not_played", 0, false },
 	// The channel editor: Mode steps on from NXDN to YSF (DG-ID 00), then FM; a YSF channel has a DG-ID row and no
@@ -461,6 +594,15 @@ static const flow_t flows[] = {
 #if CONFIG_NXDN
 	{ "NXDN receive AGC levels", "dlmode:nxdn nxdnrx:1234,7 agc:2,5,464", "",
 	  "screen=home shows=AGC_-37_>_-25_dBFS shows=ID_1234 shows=TG_7", 0, false },
+#endif
+	// YSF and M17 name the caller by callsign and carry no numeric ID: the top line is the callsign, not "ID 0"
+#if CONFIG_YSF
+	{ "YSF receive AGC levels", "dlmode:ysf ysfrx:N1ABC,12 agc:3,5,464", "",
+	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
+#endif
+#if CONFIG_M17
+	{ "M17 receive AGC levels", "dlmode:m17 m17rx:N1ABC,@ALL,0 agc:4,5,464", "",
+	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
 #endif
 #endif
 	{ "P25 home: the caller", "dlmode:p25", "p25rx:3101234,7", "screen=home shows=ID_3101234 shows=TG_7", 0, false },
@@ -700,11 +842,41 @@ static const flow_t flows[] = {
 #endif
 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
-	{ "10 privacy", "", "quick 6 back", "privacy=1 screen=home", 3, false },
+	{ "10 no privacy tile", "", "quick", "hides=Privacy hides=Priv", 1, false },
 #endif
 	{ "11 scan start (Tools > Scan)", "", "ok 6 1", "scanning=1", 3, false },
 	{ "11 nuisance skip", "ok 6 1", "ctx 1", "pos=4 scanning=1", 2, false },
 	{ "11 scan stop", "ok 6 1", "back", "scanning=0", 1, false },
+#if CONFIG_SCAN
+	// Settings > Keys > Hold Up/Down (Crucible; ui.md 3): Scan by default. A tap steps on its release, a hold starts the
+	// zone scan and its repeats do nothing, a hold while scanning stops it; a tap while scanning still skips ahead
+	{ "11 hold Up/Down: a tap steps", "", "up", "pos=4 scanning=0", 1, false },
+	{ "11 hold Up/Down: a hold scans", "", "long:up rep:up rep:up", "scanning=1 toast=Scanning_this_zone", 1, false },
+	{ "11 hold Up/Down: Down held scans too", "", "long:down", "scanning=1", 1, false },
+	{ "11 hold Up/Down: a hold stops the scan", "long:up", "long:down rep:down", "scanning=0 toast=Scan_stopped", 1,
+	  false },
+	{ "11 hold Up/Down: Back still stops it", "long:up", "back", "scanning=0", 1, false },
+	{ "11 hold Up/Down: Fast step repeats the step", HOLD_FAST, "long:up rep:up rep:up", "pos=6 scanning=0", 1, false },
+	{ "11 hold Up/Down: Fast step taps", HOLD_FAST, "down", "pos=2 scanning=0", 1, false },
+	{ "11 hold Up/Down: Nothing", HOLD_NOTHING, "long:up rep:up", "pos=3 scanning=0", 1, false },
+	{ "11 hold Up/Down: Nothing still taps", HOLD_NOTHING, "up", "pos=4", 1, false },
+	{ "11 hold Up/Down: menus repeat as before", "ok 7 8", "long:down rep:down",
+	  "screen=group focus=Up/Down_on_Home scanning=0", 1, false },
+	{ "11 hold Up/Down: the row", "", HOLD_KEYS, "screen=group focus=Hold_Up/Down shows=Scan", 6, false },
+	{ "11 hold Up/Down: the choice is saved", HOLD_FAST " reboot wait:1000", HOLD_KEYS,
+	  "focus=Hold_Up/Down shows=Fast_step", 6, false },
+	{ "11 hold Up/Down: the zone setting taps, the hold scans", "ok 7 8 down down ok long:back", "long:up",
+	  "scanning=1 zone=0", 1, false },
+#if CONFIG_VFO
+	{ "11 hold Up/Down: a typed frequency steps as before", "vfokey 1 4 6", "long:up", "scanning=0", 1, false },
+	{ "11 hold Up/Down: the VFO scans the band", "vfokey", "long:up", "scanning=1 toast=Scanning_the_band", 1, false },
+#endif
+#if CONFIG_DUAL_WATCH
+	// A steps twice from 3, over B on 4: a scan would end the watch, so the hold keeps stepping
+	{ "11 hold Up/Down: dual watch steps the selected", "quick 7", "long:up rep:up", "dual=1 scanning=0 apos=6", 1,
+	  false },
+#endif
+#endif
 	// Dual watch (docs/ux/dual-watch.md): on in a few presses, PTT on the selected channel, the other one press away
 	{ "11 dual watch: start, B the next channel", "", "quick 7", "dual=1 sel=A pos=3 bpos=4 screen=home", 2, false },
 	{ "11 dual watch: start, then B by number", "", "quick 7 ctx 3 5 ok", "dual=1 sel=A pos=3 bpos=5 screen=home", 6, false },
@@ -776,6 +948,19 @@ static const flow_t flows[] = {
 	{ "11 dual watch modes: NXDN call", "nxdn chkind:3,nxdn up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=NXDN_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
+	// YSF and M17 name the caller by callsign: the pane shows it, the mode's word only until it is heard
+#if CONFIG_YSF
+	{ "11 dual watch modes: YSF caller", "ysf chkind:3,ysf up down quick 7 tune:a", "ysfrx:N1ABC,12",
+	  "dual=1 shows=N1ABC hides=YSF_call", 0, false },
+	{ "11 dual watch modes: YSF call", "ysf chkind:3,ysf up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=YSF_call hides=FM_signal hides=P25_call", 0, false },
+#endif
+#if CONFIG_M17
+	{ "11 dual watch modes: M17 caller", "m17 chkind:3,m17 up down quick 7 tune:a", "m17rx:N1ABC,@ALL,0",
+	  "dual=1 shows=N1ABC hides=M17_call hides=P25_call", 0, false },
+	{ "11 dual watch modes: M17 call", "m17 chkind:3,m17 up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=M17_call hides=FM_signal hides=P25_call", 0, false },
+#endif
 #if CONFIG_P25_PARROT
 	{ "S P25 calibration opens", "", "ok 7 up ok up ok",
 	  "screen=p25parrot shows=P25_calibration shows=Record_speech shows=Ready:_no_RF shows=Decode_goal_dBFS", 6, false },
@@ -821,15 +1006,27 @@ static const flow_t flows[] = {
 	{ "S unset hardware option on the home screen", "hwopt", "wait:1000", "screen=home shows=Set:_Board_revision", 0, false },
 	{ "S stored hardware option leaves the home screen", "hwopt ok 7 up ok up ok ok long:ok", "long:back",
 	  "screen=home hides=Set:_Board_revision", 1, false },
-	{ "S freq trim opens its page", "trim", "ok 7 up ok up ok", "screen=freq-trim shows=440_MHz shows=144_MHz", 9, false },
-	{ "S freq trim: Down steps 0.1 ppm at once", "trim ok 7 up ok up ok", "down down",
-	  "set77=-200 shows=-0.2 shows=-88_Hz", 2, false },
-	{ "S freq trim: # 4 5 OK types -4.5 ppm", "trim ok 7 up ok up ok", "ctx 4 5 ok",
-	  "set77=-4500 shows=-1980_Hz screen=freq-trim", 4, false },
-	{ "S freq trim: # flips the sign", "trim ok 7 up ok up ok up up", "ctx", "set77=-200", 1, false },
-	{ "S freq trim: BACK takes a digit back", "trim ok 7 up ok up ok 1 2", "back ok", "set77=100", 2, false },
-	{ "S freq trim: past 10.0 ppm is refused", "trim ok 7 up ok up ok 1 0", "1", "toast=Up_to_10.0", 1, false },
-	{ "S freq trim: OK leaves", "trim ok 7 up ok up ok", "ok", "screen=group shows=Freq_trim", 1, false },
+	// Two rows, the last two of Advanced: Freq trim UHF, then VHF (Up from the top)
+	{ "S freq trim opens its page", "trim", "ok 7 up ok up up ok",
+	  "screen=freq-trim shows=Freq_Trim_UHF shows=440_MHz hides=144_MHz", 10, false },
+	{ "S freq trim VHF opens its page", "trim", "ok 7 up ok up ok",
+	  "screen=freq-trim shows=Freq_Trim_VHF shows=144_MHz hides=440_MHz", 9, false },
+	{ "S freq trim: Down steps 0.01 ppm at once", "trim ok 7 up ok up up ok", "down down",
+	  "set77=-20 shows=-0.02 shows=-9_Hz", 2, false },
+	{ "S freq trim: a held key steps 0.1 ppm", "trim ok 7 up ok up up ok", "long:down rep:down wait:100",
+	  "set77=-110 shows=-0.11", 1, false },
+	{ "S freq trim VHF: Down steps its own value", "trim ok 7 up ok up ok", "down down down",
+	  "set194=-30 set77=0 shows=-0.03 shows=-4_Hz", 3, false },
+	{ "S freq trim: # 4 5 0 OK types -4.50 ppm", "trim ok 7 up ok up up ok", "ctx 4 5 0 ok",
+	  "set77=-4500 shows=-1980_Hz screen=freq-trim", 5, false },
+	{ "S freq trim: # 2 1 3 OK types -2.13 ppm", "trim ok 7 up ok up up ok", "ctx 2 1 3 ok",
+	  "set77=-2130 shows=-937_Hz", 5, false },
+	{ "S freq trim: the widest value fits with its unit", "trim ok 7 up ok up up ok", "ctx 1 0 0 0",
+	  "shows=-10.00 shows=ppm", 5, false },
+	{ "S freq trim: # flips the sign", "trim ok 7 up ok up up ok up up", "ctx", "set77=-20", 1, false },
+	{ "S freq trim: BACK takes a digit back", "trim ok 7 up ok up up ok 1 2", "back ok", "set77=10", 2, false },
+	{ "S freq trim: past 10.00 ppm is refused", "trim ok 7 up ok up up ok 1 0 0", "1", "toast=Up_to_10.00", 1, false },
+	{ "S freq trim: OK leaves", "trim ok 7 up ok up up ok", "ok", "screen=group shows=Freq_trim_UHF", 1, false },
 	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
 #if CONFIG_BACKLIGHT_TEST
 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three
@@ -859,6 +1056,8 @@ static const flow_t flows[] = {
 	  7, false },
 	{ "11 dual watch talk back on", "", "ok 7 3 down down down down down down down down down down down down ok",
 	  "shows=Dual_watch_talk_back", 16, false },
+	{ "11 dual watch: anonymous DMR sync does not become a call", TALK_BACK, "tune:b rx:0,0,g rxend wait:300",
+	  "dual=1 sel=A calls=0 hides=DMR_call", 0, false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
 	  false },
 	{ "11 dual watch talk back: then back on A", TALK_BACK, "tune:b call:9991234,91,g wait:4000 wait:11000",
@@ -1164,10 +1363,11 @@ static const flow_t flows[] = {
 	  "freq=446000000 txfreq=446000000", 8, false },
 	{ "18 VFO split: Home digits start fresh after Split", "ok 4 up ok quick 5 1 4 7 long:back", "1 4 6 0 0 0 ok",
 	  "freq=146000000", 7, false },
-	{ "18 VFO split on DMR: tile 6", "ok 4 up ok quick 4", "6 up ok", "mode=dmr txfreq=147120000", 3, false },
+	{ "18 VFO split on DMR: tile 5", "ok 4 up ok quick 4", "5 up ok", "mode=dmr txfreq=147120000", 3, false },
 	{ "18 VFO split: transmitting shows the TX frequency", "ok 4 up ok quick 5 up ok back", "pttdown",
 	  "shows=147.120", 1, false },
-	{ "18 a channel keeps Monitor", "down", "quick 5", "hides=TX_freq hides=TXFreq txfreq=147660000", 2, false },
+	{ "18 a channel shows its TX freq dimmed", "down", "quick 5", "screen=quick toast=TX_freq:_set_in_the_channel txfreq=147660000", 2,
+	  false },
 	{ "18 Copy to VFO from a DMR channel", "", "quick 4", "vfo=1 mode=dmr screen=home toast=Copied_to_VFO temporary=0",
 	  2, false },
 	{ "18 Copy to VFO from an FM channel", "down", "quick 4", "vfo=1 mode=fm freq=147060000 toast=Copied_to_VFO", 2,
@@ -1179,12 +1379,12 @@ static const flow_t flows[] = {
 	{ "18 Copy to VFO: the channel is unchanged", "quick 3 7 ok back quick 4", "ok 4 ok", "vfo=0 cc=1 temporary=0",
 	  3, false },
 	{ "18 Copy to VFO writes no codeplug", "quick 3 7 ok back", "quick 4", "writes=0", 2, false },
-	{ "19 hear all latched", "", "quick 5", "hearall=1", 2, false },
-	{ "19 hear all off on BACK", "quick 5 back", "back", "hearall=0", 1, false },
-	{ "19 hear all ends with the channel", "quick 5 back", "up", "hearall=0", 1, false },
-	{ "21 VOX on (FM)", "down", "quick 6", "vox=1", 2, false },
-	{ "21 VOX off again", "down quick 6", "6", "vox=0", 1, false },
-	{ "21 monitor latch (FM)", "down", "quick 5", "monitor=1", 2, false },
+	{ "19 hear all latched", "", "quick 6", "hearall=1", 2, false },
+	{ "19 hear all off on BACK", "quick 6 back", "back", "hearall=0", 1, false },
+	{ "19 hear all ends with the channel", "quick 6 back", "up", "hearall=0", 1, false },
+	{ "21 no VOX tile (FM)", "down", "quick", "hides=VOX", 1, false },
+	{ "21 monitor latch (FM)", "down", "quick 6", "monitor=1", 2, false },
+	{ "21 monitor latch in the FM VFO", "ok 4 up ok", "quick 6", "monitor=1 vfo=1", 2, false },
 	{ "3 focus follows the row", "", "tt down", "focusid=91", 2, false },
 	{ "3 focus cleared on Home", "tt down", "long:back", "focusid=0", 1, false },
 	{ "20 timeslot", "", "quick 2 back", "ts=2 screen=home", 3, false },
@@ -1278,8 +1478,64 @@ static const flow_t flows[] = {
 	{ "S Up/Down on Home: talk target", "ok 7 8 down down ok ok long:back", "up", "talk=91 toast=Talking_to", 1,
 	  false },
 	{ "S Up/Down: back to the default", "ok 7 8 down down ok ok long:back up", "down", "talk=3100", 1, false },
-	{ "S hear all by default", "ok 7 3 down down down down down down down ok long:back", "up up", "hearall=1 pos=5", 2, false },
-	{ "S hear all by default: BACK", "ok 7 3 down down down down down down down ok long:back up up", "back", "hearall=0", 1, false },
+	{ "S hear all by default", HEAR_ALL_DEFAULT, "up up", "hearall=1 pos=5", 2, false },
+	{ "S hear all by default: BACK", HEAR_ALL_DEFAULT " up up", "back", "hearall=0", 1, false },
+	// Every channel with digital monitor (radio_dmon_mode), not only DMR; and a zone scan carries it from wherever it
+	// started, an FM channel too, so every digital stop hears all
+#if CONFIG_NXDN
+	{ "S hear all by default: an NXDN channel", HEAR_ALL_DEFAULT " chkind:3,nxdn", "dlpos:3 dlmode:nxdn",
+	  "mode=nxdn hearall=1", 0, false },
+	{ "S hear all by default: DMR to NXDN for now", HEAR_ALL_DEFAULT, "dlmode:nxdn", "mode=nxdn hearall=1", 0, false },
+#endif
+#if CONFIG_P25
+	{ "S hear all by default: a P25 channel", HEAR_ALL_DEFAULT " chkind:3,p25", "dlpos:3 dlmode:p25",
+	  "mode=p25 hearall=1", 0, false },
+#endif
+	{ "S hear all by default: not on FM", HEAR_ALL_DEFAULT " chhz:3,146520000", "dlpos:3", "mode=fm hearall=0", 0,
+	  false },
+	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12,
+	  false },
+	{ "S hear all by default: a zone scan from FM", HEAR_ALL_DEFAULT " chhz:3,146520000 dlpos:3", "ok 6 1",
+	  "scanning=1 hearall=0 scanhearall=1", 3, false },
+	{ "S hear all by default off: a zone scan from FM", "chhz:3,146520000 dlpos:3", "ok 6 1",
+	  "scanning=1 scanhearall=0", 3, false },
+	{ "S hear all by default turned on during a zone scan", "chhz:3,146520000 dlpos:3 ok 6 1", HEAR_ALL_DEFAULT,
+	  "scanning=1 scanhearall=1", 12, false },
+#if CONFIG_DUAL_WATCH
+	// Dual watch latches each side once per watch, at the receiver's look at it; the core keeps each side's latch
+	// across hops, so BACK on one side stays until the watch ends, and a side changed in the watch gets it
+	{ "S hear all by default: dual watch, A", HEAR_ALL_DUAL, "tune:a", "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, B", HEAR_ALL_DUAL, "tune:b", "dual=1 pos=5 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, both after hops", HEAR_ALL_DUAL, "tune:b tune:a tune:b tune:a",
+	  "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, BACK on B stays", HEAR_ALL_DUAL " tune:b long:selectab", "back tune:a tune:b",
+	  "dual=1 sel=B pos=5 hearall=0", 1, false },
+	{ "S hear all by default: dual watch, BACK on B leaves A", HEAR_ALL_DUAL " tune:b long:selectab back",
+	  "tune:a", "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, BACK on A stays", HEAR_ALL_DUAL " tune:b", "back tune:b tune:a",
+	  "dual=1 sel=A pos=3 hearall=0", 1, false },
+	{ "S hear all by default: dual watch, B changed after BACK", HEAR_ALL_DUAL " tune:b long:selectab back",
+	  "up tune:a tune:b", "dual=1 sel=B bpos=6 pos=6 hearall=1", 1, false },
+	{ "S hear all by default: dual watch, B changed, A kept", HEAR_ALL_DUAL " tune:b long:selectab back up",
+	  "tune:a", "dual=1 pos=3 hearall=1", 0, false },
+	{ "S hear all by default: dual watch stopped on B after BACK", HEAR_ALL_DUAL " tune:b long:selectab back",
+	  "quick 7 wait:300", "dual=0 pos=5 hearall=0", 2, false },
+	{ "S hear all by default: BACK before dual watch stays", HEAR_ALL_DEFAULT " back quick 7 ctx 3 5 ok wait:3000",
+	  "tune:b tune:a", "dual=1 pos=3 hearall=0", 0, false },
+	{ "S hear all by default off: dual watch", "quick 7 ctx 3 5 ok wait:3000", "tune:b", "dual=1 pos=5 hearall=0", 0,
+	  false },
+	{ "S hear all by default: dual watch, FM side", HEAR_ALL_DEFAULT " quick 7 ctx 3 1 ok wait:3000", "tune:b",
+	  "dual=1 pos=1 mode=fm hearall=0", 0, false },
+#if CONFIG_NXDN && CONFIG_P25
+	// A NXDN, B P25: stored channels in their own modes
+	{ "S hear all by default: dual watch, NXDN and P25", HEAR_ALL_DUAL_AIR, "tune:a tune:b",
+	  "dual=1 pos=5 mode=p25 hearall=1", 0, false },
+	{ "S hear all by default: dual watch, NXDN and P25, back on A", HEAR_ALL_DUAL_AIR, "tune:b tune:a",
+	  "dual=1 pos=3 mode=nxdn hearall=1", 0, false },
+	{ "S hear all by default: dual watch, BACK on P25 stays", HEAR_ALL_DUAL_AIR " tune:b long:selectab",
+	  "back tune:a tune:b", "dual=1 pos=5 mode=p25 hearall=0", 1, false },
+#endif
+#endif
 	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down ok", "set70=0", 10, false },
 #if CONFIG_TX_MIC_LIMITER
 	// The Digital AGC rows sit near the end of Talk & listen (TL_* above): with a switch On its rows are dimmed and
@@ -1302,32 +1558,47 @@ static const flow_t flows[] = {
 	  "screen=group focus=DMR_RX_AGC shows=Off", 1, false },
 #if CONFIG_NXDN
 	// The NXDN radio default, a page under the row above Digital AGC RX: 4800, any RAN in, RAN 1 out, group 1
-	{ "S NXDN radio default page", "nxdn " TL_AGC_RX " up", "ok",
+	{ "S NXDN radio default page", "nxdn " TL_AGC_RX TL_P25_PAGE " up", "ok",
 	  "screen=group focus=Rate shows=For_the_VFO", 1, false },
-	{ "S NXDN default rate: 9600, the quick tile's", "nxdn dlmode:nxdn " TL_AGC_RX " up ok ok long:back",
-	  "quick 8", "toast=NXDN_4800_bit/s", 2, false },
-	{ "S NXDN default talkgroup: All past the top", "nxdn dlmode:nxdn " TL_AGC_RX " up ok up ok 6 5 5 1 9",
+	{ "S NXDN default rate: 9600, the quick tile's", "nxdn dlmode:nxdn " TL_AGC_RX TL_P25_PAGE " up ok ok long:back",
+	  "quick 3", "toast=NXDN_4800_bit/s", 2, false },
+	{ "S NXDN default talkgroup: All past the top", "nxdn dlmode:nxdn " TL_AGC_RX TL_P25_PAGE " up ok up ok 6 5 5 1 9",
 	  "up ok long:back", "screen=home shows=All hides=TG_65519", 3, false },
-	{ "S NXDN default talkgroup: past 65519 refused", "nxdn " TL_AGC_RX " up ok up ok", "6 5 5 2 0 ok",
+	{ "S NXDN default talkgroup: past 65519 refused", "nxdn " TL_AGC_RX TL_P25_PAGE " up ok up ok", "6 5 5 2 0 ok",
 	  "toast=Not_changed:_1_to_65519", 6, false },
-	{ "S NXDN default without NXDN on the radio", TL_AGC_RX " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S NXDN default without NXDN on the radio", TL_AGC_RX TL_P25_PAGE " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	  false },
+#endif
+#if CONFIG_P25
+	// The P25 radio default (ADR 009 4), a page under the row above Digital AGC RX: NAC 293, talkgroup 1
+	{ "S P25 radio default page", "p25 " TL_AGC_RX " up", "ok",
+	  "screen=group focus=NAC shows=For_the_VFO shows=293", 1, false },
+	{ "S P25 default NAC: hex digits by cursor", "p25 dlmode:p25 " TL_AGC_RX " up ok", "ok 1 2 3 ok",
+	  "screen=group shows=123 p25nac=123", 5, false },
+	{ "S P25 default NAC: Up steps the digit", "p25 dlmode:p25 " TL_AGC_RX " up ok", "ok down down down ok",
+	  "shows=F93 p25nac=F93", 5, false },
+	{ "S P25 default talkgroup typed", "p25 dlmode:p25 " TL_AGC_RX " up ok down ok", "3 1 0 0 ok",
+	  "shows=3100 p25talk=3100", 5, false },
+	{ "S P25 default talkgroup: All past the top", "p25 dlmode:p25 " TL_AGC_RX " up ok down ok 6 5 5 3 4",
+	  "up ok", "shows=All", 2, false },
+	{ "S P25 default without P25 on the radio", TL_AGC_RX " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
 #endif
 #if CONFIG_YSF
 	// The VFO in YSF, a page under the row above NXDN's (or Digital AGC RX's): DN, Wide (ADR 005 6)
-	{ "S YSF VFO page", "ysf " TL_AGC_RX TL_NXDN " up", "ok",
+	{ "S YSF VFO page", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up", "ok",
 	  "screen=group focus=Voice_mode shows=For_the_VFO shows=DN shows=Wide", 1, false },
-	{ "S YSF VFO voice mode: VW", "ysf " TL_AGC_RX TL_NXDN " up ok", "ok", "focus=Voice_mode shows=VW", 1, false },
-	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_NXDN " up ok ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
+	{ "S YSF VFO voice mode: VW", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok", "ok", "focus=Voice_mode shows=VW", 1, false },
+	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
 	  1, false },
-	{ "S YSF VFO deviation: Narrow", "ysf " TL_AGC_RX TL_NXDN " up ok down", "ok", "focus=Deviation shows=Narrow", 1,
+	{ "S YSF VFO deviation: Narrow", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok down", "ok", "focus=Deviation shows=Narrow", 1,
 	  false },
-	{ "S YSF VFO without YSF on the radio", TL_AGC_RX TL_NXDN " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S YSF VFO without YSF on the radio", TL_AGC_RX TL_P25_PAGE TL_NXDN " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
 #endif
 #if CONFIG_M17
 	// The VFO in M17, a page under the row above YSF's: CAN 0, only its own, BROADCAST (ADR 006 7); and its levels
-#define TL_M17_PAGE	TL_AGC_RX TL_NXDN TL_YSF " up"
+#define TL_M17_PAGE	TL_AGC_RX TL_P25_PAGE TL_NXDN TL_YSF " up"
 	{ "S M17 VFO page", "m17 " TL_M17_PAGE, "ok",
 	  "screen=group focus=CAN shows=For_the_VFO", 1, false },
 	{ "S M17 VFO destination: BROADCAST", "m17 " TL_M17_PAGE " ok down", "down", "focus=Destination shows=ALL", 1,
@@ -1378,39 +1649,73 @@ static const flow_t flows[] = {
 	  "ok 4 5 ok", "set103=0 toast=Not_changed screen=sig-chain", 4, false },
 	{ "S signaling tones: Up and Down step the value", "ok 7 up up ok down down down down down down ok down down down down",
 	  "ok 5 0 0 up up ok 6 0 down ok", "set104=520 set134=50", 12, false },
-	// The own DMR ID (Settings > My radio, set76, the codeplug's): digits type it, OK saves, BACK takes the last digit
-	// back and with none typed leaves it; 0 is refused
-	{ "S DMR ID opens", "", "ok 7 0 ok", "screen=dmr-id shows=DMR_ID", 4, false },
+	// Settings > My radio lists the radio's IDs and names itself (no level between): DMR ID, NXDN ID, YSF callsign,
+	// M17 callsign, YSF RID, Radio name, Boot 1, Boot 2, About. MYR_* are the Downs past the rows a build has
+	// The own DMR ID (set76, the codeplug's): digits type it, OK saves, BACK takes the last digit back and with none
+	// typed leaves it; 0 is refused
+	{ "S My radio lists the DMR ID", "", "ok 7 0", "screen=group focus=DMR_ID shows=DMR_ID", 3, false },
+#if CONFIG_NXDN
+	// The radio-wide NXDN unit ID (nxdn-codeplug.md 1): the DMR ID's until one is typed; 1 to 65519; 0 is the DMR
+	// ID's again (the DMR ID set to one that fits first: the sim keeps it from flow to flow)
+	{ "S My radio shows the NXDN ID", "ok 7 0 3 1 ok", "down", "screen=group focus=NXDN_ID shows=Same_as_DMR_ID", 1, false },
+	{ "S NXDN ID typed and saved", "ok 7 0 3 1 ok down", "4 3 2 1 ok", "toast=NXDN_ID_saved writes=1 shows=4321", 5, true },
+	{ "S NXDN ID: past 65519 is refused", "ok 7 0 3 1 ok down", "6 5 5 2 0", "toast=NXDN_IDs_go_up shows=6552 hides=65520", 5, false },
+	{ "S NXDN ID: 0 is the DMR ID's", "ok 7 0 3 1 ok down 4 3 ok", "0 ok", "toast=NXDN_ID_saved writes=2 shows=Same_as_DMR_ID", 2,
+	  true },
+	{ "S NXDN ID: BACK with none typed leaves it", "ok 7 0 3 1 ok down", "3 back back", "screen=group shows=Same_as_DMR_ID", 3,
+	  false },
+	// A DMR ID too long for NXDN (or none): NXDN sends unit 1, and the row says so (nxdn_unit_id_decode)
+	// (a P25 ID typed first, so no row says "Same as DMR ID")
+	{ "S NXDN ID: a long DMR ID gives unit 1",
+	  CONFIG_P25 ? "ok 7 0 3 1 0 1 2 7 6 ok down down 5 ok up up" : "ok 7 0 3 1 0 1 2 7 6 ok", "down",
+	  "set76=3101276 focus=NXDN_ID hides=Same_as_DMR_ID", 1, false },
+#endif
+#if CONFIG_P25
+	// The radio-wide P25 unit ID (p25-codeplug.md 1; ADR 009 2): the DMR ID's until one is typed; 1 to 16777214,
+	// past the DMR network's top; 0 is the DMR ID's again
+	{ "S My radio shows the P25 ID", "ok 7 0 3 1 ok " MYR_NXDN, "down", "screen=group focus=P25_ID shows=Same_as_DMR_ID",
+	  1, false },
+	{ "S P25 ID typed past the DMR top", "ok 7 0 3 1 ok " MYR_NXDN "down", "1 6 7 7 7 2 1 4 ok",
+	  "toast=P25_ID_saved writes=1 shows=16777214", 9, true },
+	{ "S P25 ID: past 16777214 is refused", "ok 7 0 3 1 ok " MYR_NXDN "down", "1 6 7 7 7 2 1 5",
+	  "toast=P25_unit_IDs_go_up_to_16777214 hides=16777215", 8, false },
+	{ "S P25 ID: 0 is the DMR ID's", "ok 7 0 3 1 ok " MYR_NXDN "down 4 3 ok", "0 ok",
+	  "toast=P25_ID_saved writes=2 shows=Same_as_DMR_ID", 2, true },
+#endif
 #if CONFIG_YSF
 	// The YSF callsign: the radio name's until one is typed; the radio ID: shown, never edited (the chip's,
 	// docs/spec/ysf.md 6), and on About
-	{ "S My radio shows the YSF callsign", "ok 7 0 ok", "down down down down", "screen=dmr-id focus=YSF_callsign shows=N0CALL", 4, false },
-	{ "S YSF callsign opens text entry", "ok 7 0 ok down down down down", "ok", "screen=text", 1, false },
-	{ "S YSF callsign typed and saved", "ok 7 0 ok down down down down ok", "2 ok",
-	  "screen=dmr-id toast=Saved writes=1 focus=YSF_callsign hides=N0CALL", 2, true },
-	{ "S My radio shows the YSF radio ID", "ok 7 0 ok", "down down down down down", "screen=dmr-id focus=YSF_RID shows=K7Q2Z", 5, false },
-	{ "S About shows the YSF radio ID", "ok 7 0 down ok", "down", "screen=about shows=K7Q2Z", 1, false },
-	{ "S the radio ID is not editable", "ok 7 0 ok down down down down down", "ok", "screen=dmr-id toast=Read_only", 1, false },
+	{ "S My radio shows the YSF callsign", "ok 7 0", MYR_NXDN MYR_P25 "down", "screen=group focus=YSF_callsign shows=N0CALL",
+	  1 + CONFIG_NXDN + CONFIG_P25, false },
+	{ "S YSF callsign opens text entry", "ok 7 0 " MYR_NXDN MYR_P25 "down", "ok", "screen=text", 1, false },
+	{ "S YSF callsign typed and saved", "ok 7 0 " MYR_NXDN MYR_P25 "down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 focus=YSF_callsign hides=N0CALL", 2, true },
+	{ "S My radio shows the YSF radio ID", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17, "down", "screen=group focus=YSF_RID shows=K7Q2Z",
+	  1, false },
+	{ "S About shows the YSF radio ID", "ok 7 0 " MYR_IDS "down down down down ok", "down", "screen=about shows=K7Q2Z", 1,
+	  false },
+	{ "S the radio ID is not editable", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17 "down", "ok", "screen=group toast=Read_only", 1,
+	  false },
 #endif
 #if CONFIG_M17 && CONFIG_YSF
 	// The M17 callsign: the YSF callsign's (here the radio name's) until one is typed (m17-codeplug.md 3)
-	{ "S My radio shows the M17 callsign", "ok 7 0 ok", "down down down down down down",
-	  "screen=dmr-id focus=M17_callsign shows=N0CALL", 6, false },
-	{ "S M17 callsign typed and saved", "ok 7 0 ok down down down down down down ok", "2 ok",
-	  "screen=dmr-id toast=Saved writes=1 focus=M17_callsign", 2, true },
+	{ "S My radio shows the M17 callsign", "ok 7 0 " MYR_NXDN MYR_P25 "down", "down",
+	  "screen=group focus=M17_callsign shows=N0CALL", 1, false },
+	{ "S M17 callsign typed and saved", "ok 7 0 " MYR_NXDN MYR_P25 "down down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 focus=M17_callsign", 2, true },
 #endif
-	{ "S About from My radio", "", "ok 7 0 down ok", "screen=about shows=Build:", 5, false },
-	{ "S DMR ID typed and saved", "ok 7 0 ok", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
-	{ "S DMR ID: BACK takes a digit back", "ok 7 0 ok", "3 1 back ok", "set76=3 toast=DMR_ID_saved", 4, false },
-	{ "S DMR ID: BACK with none typed leaves it", "ok 7 0 ok 9 9 9 9 9 9 9 ok", "3 1 back back back",
-	  "set76=9999999 screen=dmr-id shows=9999999", 5, false },
-	{ "S DMR ID: OK with none typed leaves it", "ok 7 0 ok 9 9 9 9 9 9 9 ok", "ok ok", "set76=9999999 shows=9999999", 2,
+	{ "S About from My radio", "ok 7 0 " MYR_IDS "down down down", "down ok", "screen=about shows=Build:", 2, false },
+	{ "S DMR ID typed and saved", "ok 7 0", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
+	{ "S DMR ID: BACK takes a digit back", "ok 7 0", "3 1 back ok", "set76=3 toast=DMR_ID_saved", 4, false },
+	{ "S DMR ID: BACK with none typed leaves it", "ok 7 0 9 9 9 9 9 9 9 ok", "3 1 back back back",
+	  "set76=9999999 screen=group shows=9999999", 5, false },
+	{ "S DMR ID: OK with none typed leaves it", "ok 7 0 9 9 9 9 9 9 9 ok", "ok ok", "set76=9999999 shows=9999999", 2,
 	  false },
-	{ "S DMR ID: the last own ID", "ok 7 0 ok", "1 6 7 7 6 4 1 5 ok", "set76=16776415 toast=DMR_ID_saved", 9, false },
+	{ "S DMR ID: the last own ID", "ok 7 0", "1 6 7 7 6 4 1 5 ok", "set76=16776415 toast=DMR_ID_saved", 9, false },
 	// Above 16776415 are the network's IDs: the digit that would go past it is refused, as the channel editor's Own ID
-	{ "S DMR ID: past the last is refused", "ok 7 0 ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
-	{ "S DMR ID: the refused digit isn't kept", "ok 7 0 ok", "1 6 7 7 6 4 1 6 ok", "set76=1677641", 9, false },
-	{ "S DMR ID 0 is refused", "ok 7 0 ok 3 1 ok", "0 ok", "set76=31 toast=IDs_start screen=dmr-id", 2, false },
+	{ "S DMR ID: past the last is refused", "ok 7 0", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
+	{ "S DMR ID: the refused digit isn't kept", "ok 7 0", "1 6 7 7 6 4 1 6 ok", "set76=1677641", 9, false },
+	{ "S DMR ID 0 is refused", "ok 7 0 3 1 ok", "0 ok", "set76=31 toast=IDs_start screen=group", 2, false },
 	// Data services (Settings > Connections, the last row; set86 ARS server, set87 IP gateway, the codeplug's settings
 	// area): typed as the DMR ID, 0 turns the service off
 	{ "S data services opens", "", "ok 7 6 up ok", "screen=data-services shows=ARS_server shows=IP_gateway shows=Off", 5,
@@ -1424,12 +1729,13 @@ static const flow_t flows[] = {
 	  3, false },
 	{ "S ARS server: past the last ID is refused", "ok 7 6 up ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
 	// My radio's names (the codeplug's radio name and boot lines): OK types the row's text, OK saves it
-	{ "S radio name opens text entry", "ok 7 0 ok", "down ok", "screen=text", 2, false },
-	{ "S radio name typed and saved", "ok 7 0 ok down ok", "2 ok", "screen=dmr-id toast=Saved writes=1 shows=Q0TESTA", 2, true },
-	{ "S boot line 2 typed and saved", "ok 7 0 ok down down down ok", "2 ok", "screen=dmr-id toast=Saved writes=1 shows=Jamie_ThompsonA", 2,
+	{ "S radio name opens text entry", "ok 7 0 " MYR_IDS, "down ok", "screen=text", 2, false },
+	{ "S radio name typed and saved", "ok 7 0 " MYR_IDS "down ok", "2 ok", "screen=group toast=Saved writes=1 shows=Q0TESTA", 2,
 	  true },
-	{ "S digits on a name row type no ID", "ok 7 0 ok down", "3 1",
-	  "screen=dmr-id focus=Radio_name toast=No_item_with_that_number", 2, false },
+	{ "S boot line 2 typed and saved", "ok 7 0 " MYR_IDS "down down down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 shows=Jamie_ThompsonA", 2, true },
+	{ "S digits on a name row type no ID", "ok 7 0 " MYR_IDS "down", "3 1",
+	  "screen=group focus=Radio_name toast=No_item_with_that_number", 2, false },
 	// Vibrate (Settings > Sound, radio-features.md 4.1): ui_vibe_t 0 message, 1 call, 2 emergency
 	{ "S vibrate on a message", "", "msg:9991234,Hi", "vibes=1 vibe=0", 0, false },
 	{ "S vibrate on a call alert", "", "alert:91", "vibes=1 vibe=1", 0, false },
@@ -1448,9 +1754,15 @@ static const flow_t flows[] = {
 	{ "S an emergency lights the screen", "", "emergency:91", "wake=1", 0, false },
 	{ "S nothing new, no wake", "", "wait:1000", "wake=0", 0, false },
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
+	// The Privacy row comes first (ADR 009 6): on needs a key, Back on Home leaves it on
 	{ "S privacy key typed", "", "ok 7 4 ok down ok 1 2 3 ok", "set31=1 set32=123", 10, false },
 	{ "S privacy key out of range", "ok 7 4 ok down", "ok 3 0 0 ok", "toast=Not_changed set32=0", 5, false },
 	{ "S privacy key needs a type", "ok 7 4 down", "ok", "toast=Pick_a_key", 1, false },
+	{ "S privacy on needs a key", "ok 7 4 up", "ok", "toast=Set_a_key_type_and_key_first privacy=0", 1, false },
+	{ "S privacy on with a key", "ok 7 4 ok down ok 1 2 3 ok", "up up ok", "privacy=1 focus=Privacy shows=On", 3,
+	  false },
+	{ "S privacy stays on after Back on Home", "ok 7 4 ok down ok 1 2 3 ok up up ok long:back", "back",
+	  "screen=home privacy=1", 1, false },
 #endif
 	{ "S number typed", "", "ok 7 3 down down ok 3 ok", "sq=5 set12=3", 8, false },
 	{ "S voice prompts not built", "ok 7 1 down down down down down down down down down", "ok", "toast=Voice_prompts", 1, false },
@@ -1875,6 +2187,8 @@ static const flow_t flows[] = {
 
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
+	{ "Satellite detail shows frequencies in MHz", "", "ok 6 9 ok",
+	  "screen=satellite shows=144.9988_MHz shows=435.0036_MHz", 13, false },
 	{ "Satellite detail rounds AOS and LOS timers up", "satfuturepass",
 	  "ok 6 9 ok",
 	  "screen=satellite shows=\x87_in shows=0:02 shows=\x88_in shows=0:03", 13, false },
@@ -1886,7 +2200,24 @@ static const flow_t satellite_detail_flows[] = {
 static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
 	  "ok 6 9 ok",
-	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03", 13, false },
+	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=-12\x83", 13, false },
+	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint
+	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
+	  "screen=satellite shows=RX_144.9988 shows=TX_435.0036 hides=MHz shows=Now shows=1:32 shows=N "
+	  "shows=33\x83 hides=Up_Down_satellite hides=OK_track hides=Back", 13, false },
+	{ "128x64 satellite detail while the pass is predicted", "satpathpending", "ok 6 9 ok",
+	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N hides=33\x83", 13, false },
+	{ "128x64 satellite detail when tracking is off", "", "ok 6 9 ok ok",
+	  "screen=satellite shows=Off shows=Up_Down_satellite hides=N hides=33\x83", 14, false },
+	// No hint, the same keys: Back, Up/Down pick, OK track, hold OK arms SO-50 with its toast
+	{ "128x64 satellite detail: Back works without the hint", "", "ok 6 9 ok back",
+	  "screen=satellite-passes", 14, false },
+	{ "128x64 satellite detail: Down picks the next satellite", "", "ok 6 9 ok down",
+	  "screen=satellite hides=ISS", 14, false },
+	{ "128x64 satellite detail: OK stops tracking", "", "ok 6 9 ok ok",
+	  "screen=satellite sattracking=0", 14, false },
+	{ "128x64 satellite detail: hold OK arms SO-50, the toast shows", "", "ok 6 9 down down ok long:ok",
+	  "screen=satellite shows=SO-50 toast=SO-50_arm_requested", 16, false },
 };
 #endif
 
@@ -1959,15 +2290,15 @@ static const flow_t flows_k[] = {
 	// Side keys (Settings > Keys rows 4-9, core/input/keyassign.h; set42 = side key 1 ... set47 = top key hold)
 	{ "K key rows retain their press and hold labels", "", "ok 7 8",
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },
-	{ "K side key 1: the next choice", "ok 7 8", "down down down ok", "set42=1 shows=Nothing", 4, false },
+	{ "K side key 1: the next choice", "ok 7 8", HOLD_ROW "down down down ok", "set42=1 shows=Nothing", 4 + HOLD_PRESSES, false },
 #if CONFIG_FM_TX_TONES
-	{ "K side key 1: tone burst", "ok 7 8 down down down ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K side key 1: tone burst", "ok 7 8 " HOLD_ROW "down down down ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set42=18 shows=Tone_burst", 1, false },
 #endif
-	{ "K side key 1: monitor", "ok 7 8 down down down ok", "ok", "set42=2", 1, false },
-	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", "down down down down ok", "set43=1", 5, false },
-	{ "K side key 1 hold once it doesn't", "ok 7 8 down down down ok down", "ok", "set43=1", 1, false },
-	{ "K side key 2 hold", "ok 7 8", "down down down down down down ok", "set45=1", 7, false },
+	{ "K side key 1: monitor", "ok 7 8 " HOLD_ROW "down down down ok", "ok", "set42=2", 1, false },
+	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", HOLD_ROW "down down down down ok", "set43=1", 5 + HOLD_PRESSES, false },
+	{ "K side key 1 hold once it doesn't", "ok 7 8 " HOLD_ROW "down down down ok down", "ok", "set43=1", 1, false },
+	{ "K side key 2 hold", "ok 7 8", HOLD_ROW "down down down down down down ok", "set45=1", 7 + HOLD_PRESSES, false },
 	{ "K top key hold: emergency after scan", "ok 7 8 up ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
 	  false },
 	{ "K top key hold: copy to VFO", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
@@ -2138,7 +2469,9 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
-	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
+	// Long press, Key repeat, Up/Down on Home, then Crucible's Hold Up/Down (a build without CONFIG_SCAN wraps to Long)
+	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down",
+	  CONFIG_SCAN ? "focus=Hold_Up/Down hides=Key_1" : "focus=Long hides=Key_1", 3, false },
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
@@ -2150,9 +2483,9 @@ static const flow_t flows_f[] = {
 // CONTEXT and named so in the hints, the encoder, P3 / P4 / the orange key as side keys
 #if CONFIG_KEY_ASSIGN
 static const flow_t flows_mic[] = {
-	{ "Mic A press row follows existing panel roles", "ok 7 8", "down down down down down down down down down",
-	  "focus=Mic_A", 9, false },
-	{ "Mic A hold has its own row", "ok 7 8 down down down down down down down down down", "down",
+	{ "Mic A press row follows existing panel roles", "ok 7 8", HOLD_ROW "down down down down down down down down down",
+	  "focus=Mic_A", 9 + HOLD_PRESSES, false },
+	{ "Mic A hold has its own row", "ok 7 8 " HOLD_ROW "down down down down down down down down down", "down",
 	  "focus=Mic_A_hold", 1, false },
 	{ "Mic D press is exposed", "ok 7 8 up", "up", "focus=Mic_D", 1, false },
 	{ "Mic D hold is exposed last", "ok 7 8", "up", "focus=Mic_D_hold", 1, false },
@@ -2604,6 +2937,64 @@ static void signal_display_checks(void)
 }
 #endif
 
+// A YSF or M17 call played: the callsign in the large font where the screen has room for three rows (as P25's
+// caller); a short one always fits
+static void air_call_size_checks(void)
+{
+#if CONFIG_CALLER_DETAILS && (CONFIG_YSF || CONFIG_M17)
+	static const char *const scripts[] = {
+#if CONFIG_YSF
+		"dlmode:ysf ysfrx:N1ABC,12",
+#endif
+#if CONFIG_M17
+		"dlmode:m17 m17rx:N1ABC,@ALL,0",
+#endif
+	};
+	char err[200], buf[64];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (size_t i = 0; i < sizeof scripts / sizeof scripts[0]; i++) {
+			int x, y, w, h;
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			snprintf(buf, sizeof buf, "%s", scripts[i]);
+			if (!sim_run(buf, err, sizeof err) || gfx_height() <= 64)
+				continue;
+			ui_draw_home(sim_view(), &ui_st);
+			if (!sim_text_bounds("N1ABC", &x, &y, &w, &h) || h < ui_layout.large->h) {
+				printf("FAIL air call callsign size [%s] %s\n", sim_geoms[g].name, scripts[i]); fails++;
+			}
+		}
+#endif
+}
+
+// Settings > My radio: each row is a Settings row of its own, so Find lists it and opens My radio on it (ui_find.c)
+static void my_radio_search_checks(void)
+{
+	static const char *const rows[] = { "DMR ID", "NXDN ID", "YSF callsign", "M17 callsign", "Radio name", "About" };
+	char err[200];
+	for (size_t r = 0; r < sizeof rows / sizeof rows[0]; r++) {
+		bool found = false;
+		for (uint8_t g = 0; g < ui_set_group_count() && !found; g++)
+			for (uint8_t i = 0; i < ui_set_item_count(g) && !found; i++) {
+				const char *syn;
+				if (strcmp(ui_set_item_name(g, i, true, &syn), rows[r]) != 0)
+					continue;
+				found = true;
+				sim_reset(&sim_geoms[0], SIM_MAP_K);
+				if (!sim_run("wait:200", err, sizeof err)) {
+					printf("FAIL My radio search %s: %s\n", rows[r], err); fails++;
+					continue;
+				}
+				ui_open_setting(g, i);
+				if (ui_frame()->scr != SCR_GROUP || ui_frame()->focus != i) {
+					printf("FAIL My radio search %s: not opened on its row\n", rows[r]); fails++;
+				}
+			}
+		if (!found && (r != 1 || CONFIG_NXDN) && (r != 2 || CONFIG_YSF) && (r != 3 || CONFIG_M17)) {
+			printf("FAIL My radio search: no Settings row %s\n", rows[r]); fails++;
+		}
+	}
+}
+
 static void call_screen_checks(void)
 {
 	static const struct { const char *name, *script, *expect; } cases[] = {
@@ -2775,7 +3166,7 @@ static void vfo_split_dmr_checks(void)
 	char err[300];
 	for (int g = 0; g < sim_geom_count; g++) {
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
-		bool ok = sim_run("ok 4 up ok quick 4 6 1 4 7 0 1 2 5 0 ok back", err, sizeof err);
+		bool ok = sim_run("ok 4 up ok quick 4 5 1 4 7 0 1 2 5 0 ok back", err, sizeof err);
 		if (ok)
 			ok = sim_run(ui_layout.zone_y >= 0 ? "expect:txfreq=147012500 expect:shows=VFO__TX_147.0125" :
 				     "expect:txfreq=147012500 expect:shows=+492.5k", err, sizeof err);
@@ -2824,6 +3215,9 @@ static void no_battery_checks(void)
 		{ "Power settings", "nobattery ok 7 7", "hides=Battery_saver hides=Low_battery shows=Auto_power_off" },
 		{ "Supply: no warning", "supply:9000 battery:14", "banner=none hides=%" },
 		{ "Supply: no battery settings", "supply:13800 ok 7 7", "hides=Battery_saver hides=Low_battery" },
+		// Settings > Sound > Click suppress (radio-features.md 4.5): only on a board with the hook, on by default
+		{ "Sound: no Click suppress row", "ok 7 1 up up", "screen=group hides=Click_suppress" },
+		{ "Sound: Click suppress row", "clicksup ok 7 1 up up", "screen=group shows=Click_suppress" },
 	};
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {
@@ -3055,6 +3449,19 @@ static int check_name_is_id(void)
 }
 
 #if CONFIG_SATELLITE_TLE
+// The text column's right edge on the satellite screen: the screen's, or beside the plot on a short screen (128x64)
+// the plot's left edge less its gap. from_x: right of the text; rows y0 down to the hint row
+static int satellite_text_right(int from_x, int y0)
+{
+	if (gfx_height() > 64)
+		return gfx_width();
+	for (int x = from_x; x < gfx_width(); x++)
+		for (int y = y0; y < ui_layout.hint_y; y++)
+			if (gfx_get_pixel(x, y) != 0)
+				return x - 3;
+	return -1;
+}
+
 static int check_satellite_countdowns(void)
 {
 	static const char *const geoms[] = { "128x64", "160x120i5", "160x128", "240x320", "240x320i10x5" };
@@ -3071,7 +3478,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("1:32", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != gfx_width() ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
 		    !sim_text_has_color(GLYPH_UP, ui_col.dim) || !sim_text_has_color("Now", ui_col.fg)) {
 			printf("FAIL satellite countdown alignment/colors [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -3106,7 +3513,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("0:03", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != gfx_width() ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
 		    (gfx_bpp() != 1 && sim_text_has_color("0:02", ui_col.rx))) {
 			printf("FAIL satellite future countdowns [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -3119,6 +3526,47 @@ static int check_satellite_countdowns(void)
 				printf("FAIL satellite pending LOS [%s]: %s\n", geoms[i], err);
 				return 1;
 			}
+		}
+	}
+	return 0;
+}
+
+// 128x64: the plot takes the right of the screen down to the bottom edge; the elevation now, in a font larger than
+// the rows', sits under the countdown, left of the plot; no key hint. With tracking off there is no plot and the hint
+// takes the row
+static int check_satellite_small_plot(void)
+{
+	char err[160] = "";
+	const sim_geom_t *geom = sim_geom_find("128x64");
+	for (int tracking = 1; tracking >= 0; tracking--) {
+		sim_reset(geom, SIM_MAP_M);
+		if (!sim_run(tracking ? "ok 6 9 ok" : "ok 6 9 ok ok", err, sizeof err)) {
+			printf("FAIL satellite 128x64 plot: %s\n", err);
+			return 1;
+		}
+		int ink_right = 0, ink_bottom_right = 0;
+		for (int y = ui_layout.strip_h; y < gfx_height(); y++)
+			for (int x = gfx_width() * 3 / 5; x < gfx_width(); x++)
+				if (gfx_get_pixel(x, y) != 0) {
+					ink_right++;
+					ink_bottom_right += y > ui_layout.hint_y;
+				}
+		int x, y, w, h, set_x, set_y, set_w, set_h;
+		bool back = sim_text_bounds("Back", &x, &y, &w, &h);
+		if (!tracking) {
+			if (!back || x + w != gfx_width() - 1) {
+				printf("FAIL satellite 128x64 tracking off: Back %d at %d\n", back, back ? x + w : -1);
+				return 1;
+			}
+			continue;
+		}
+		bool elevation = sim_text_bounds("33" GLYPH_DEGREE, &x, &y, &w, &h);
+		bool set = sim_text_bounds("1:32", &set_x, &set_y, &set_w, &set_h);
+		if (ink_right == 0 || ink_bottom_right == 0 || back || !elevation || !set || h <= set_h ||
+		    y < set_y + set_h || y + h > gfx_height() || x != 0 || x + w > gfx_width() * 3 / 5) {
+			printf("FAIL satellite 128x64 plot: ink %d, below the hint line %d, Back %d, elevation %d at %d,%d "
+			       "%dx%d\n", ink_right, ink_bottom_right, back, elevation, x, y, w, h);
+			return 1;
 		}
 	}
 	return 0;
@@ -3275,6 +3723,8 @@ int main(void)
 		return 1;
 	if (check_satellite_path_endpoint_colors() != 0)
 		return 1;
+	if (check_satellite_small_plot() != 0)
+		return 1;
 #endif
 	static const struct { sim_map_t map; const char *name, *geom; } runs[] = {
 		{ SIM_MAP_K, "K DM-1701", "160x120i5" },
@@ -3319,6 +3769,8 @@ int main(void)
 	m17_level_checks();
 #endif
 	call_screen_checks();
+	my_radio_search_checks();
+	air_call_size_checks();
 #if CONFIG_SIGNAL_METER
 	signal_display_checks();
 #endif

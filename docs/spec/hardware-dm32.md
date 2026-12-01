@@ -761,7 +761,9 @@ Below 16 MHz nothing is written.
 
 Reference trim ([radio-features.md](radio-features.md) 6.1): the modem's DC bias stays the factory's tune. RadioFoundry
 programs the FD6818 at f x (1 + trim), in receive, FM transmit and every DMR burst; the next tune applies a new trim.
-Checked on the radio by hand (2026-10-30): 10 ppm moved the carrier 4400 Hz, as expected at 440 MHz.
+Checked on the radio by hand (2026-10-30): 10 ppm moved the carrier 4400 Hz, as expected at 440 MHz. The FD6818 word
+is in 10 Hz units (`fd6818_set_freq` rounds to the nearest), so the carrier moves 10 Hz at a time: one 0.01 ppm trim
+step (4.4 Hz at 440 MHz, 1.4 Hz at 144 MHz) can leave it where it was. `ref_trim_hz` gives the page the rounded shift.
 
 ### 8.4 RSSI, noise, sub-audio
 

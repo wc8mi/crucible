@@ -12,6 +12,7 @@
 #include "board.h"
 #undef board
 #include "radio/radio_sm.h"
+#include "radio/radio_deadline.h"
 #include "radio/scan.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
@@ -546,6 +547,71 @@ static void set_tot(radio_settings_t *s);
 // ---- the scan engine on its own ----
 
 static bool all_usable(uint16_t pos, void *ctx) { (void)ctx; return pos != 3; }
+
+// Each call is a channel read from the codeplug on the radio: count them, and the positions read
+static unsigned usable_reads, usable_origin_reads;
+static bool counted_usable(uint16_t pos, void *ctx)
+{
+	usable_reads++;
+	if (pos == *(const uint16_t *)ctx)
+		usable_origin_reads++;
+	return pos != 3;
+}
+
+// Without priority, a step reads only the channels it passes, not the start channel too
+static void test_scan_step_reads(void)
+{
+	scan_t s;
+	memset(&s, 0, sizeof(s));
+	scan_cfg_t cfg = { .dwell_ms = 150, .probe_ms = 300, .hold_ms = 5000, .delay_ms = 2000,
+			   .resume = SCAN_RESUME_CARRIER };
+	s.origin_pos = 1;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	uint16_t origin = 1;
+	usable_reads = usable_origin_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 2);
+	CHECK(usable_reads == 1 && usable_origin_reads == 0);
+	usable_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 4);	// 3 is unusable: two reads
+	CHECK(usable_reads == 2 && usable_origin_reads == 0);
+	// the sweep still reaches the start channel in its turn
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 5);
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 0);
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 1 && usable_origin_reads == 1);
+	// with priority on, the start channel is checked for its revisit
+	cfg.priority = true;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	usable_reads = usable_origin_reads = 0;
+	CHECK(scan_next_pos(&s, 6, counted_usable, &origin) == 2);
+	CHECK(usable_origin_reads == 1);
+}
+
+// The radio task's deadlines (radio_deadline.h): on time, the polls keep their cadence; a run of polls that each
+// outlast the period (a scan's slow retunes) still leaves a whole period idle after each one for the lower priority
+// tasks, instead of polling back to back; tick counts wrap
+static void test_radio_deadlines(void)
+{
+	const uint32_t P = RADIO_POLL_MS;
+	CHECK(radio_deadline_next(100, P, 104) == 100 + P);	// on time: the cadence holds
+	CHECK(radio_deadline_next(100, P, 100 + P) == 100 + 2 * P);	// finished just as the next was due
+	// the task loop with every poll taking 35 ms: time other tasks get between polls
+	uint32_t t = 1000, due = t, idle_min = UINT32_MAX;
+	for (int i = 0; i < 100; i++) {
+		if ((int32_t)(t - due) < 0) {
+			uint32_t idle = due - t;	// the task waits: the others run
+			if (idle < idle_min) {
+				idle_min = idle;
+			}
+			t = due;
+		}
+		t += 35;	// the poll
+		due = radio_deadline_next(due, P, t);
+	}
+	CHECK(idle_min == P);
+	// across the wrap
+	CHECK(radio_deadline_next(UINT32_MAX - 19, P, UINT32_MAX - 3) == (uint32_t)(UINT32_MAX - 19 + P));
+	CHECK(radio_deadline_next(UINT32_MAX - 19, P, 9) == 9 + P);
+}
 
 static void test_scan_engine(void)
 {
@@ -1834,13 +1900,16 @@ static void test_scan_dmr_mid_call(void)
 
 // #595: digital monitor on when the scan starts stays on at every stop. A call to a talkgroup we don't listen to then
 // holds the scan, the channel the scan ends on keeps digital monitor, and turning it off mid-scan ends it for the scan.
-// Turned on mid-scan with the monitor key (a short press on a DMR stop), it holds for the rest of the scan the same way
+// Turned on mid-scan with the monitor key (a short press on a DMR stop), it holds for the rest of the scan the same way.
+// Asked for on an FM channel (the UI's Monitor by default, as a zone scan starts), it waits for the digital stops:
+// the view shows it only there
 static void test_scan_dmr_digital_monitor(void)
 {
-	enum { LATCHED, OFF_MID_SCAN, KEY_MID_SCAN };
-	for (int how = LATCHED; how <= KEY_MID_SCAN; how++) {
+	enum { LATCHED, OFF_MID_SCAN, KEY_MID_SCAN, FROM_FM };
+	for (int how = LATCHED; how <= FROM_FM; how++) {
 		start();
-		all_dmr();
+		if (how != FROM_FM)
+			all_dmr();
 		signal_on(0, 438500000, 30, no_tone);
 		hw.sig[0].tdma = true;
 		air.on = true;
@@ -1851,7 +1920,8 @@ static void test_scan_dmr_digital_monitor(void)
 		req(RREQ_ZONE_POS, 6);
 		if (how != KEY_MID_SCAN) {
 			req(RREQ_DMR_HEAR_ALL, 1);
-			CHECK(sm.view.dmr.hear_all_latch);
+			CHECK(sm.hear_all_latch && sm.view.dmr.hear_all_latch == (how != FROM_FM));
+			CHECK(sm.view.ch.mode == (how == FROM_FM ? RADIO_MODE_FM : RADIO_MODE_DMR));
 		}
 		req(RREQ_SCAN, RSCAN_ZONE);
 		run(100);
@@ -2583,8 +2653,71 @@ static void test_dual_wait(void)
 	CHECK(sm.set.dual_delay_ms == RADIO_DUAL_DELAY_MS);
 }
 
+// A look at a DMR channel in the wait after a call: a receiver whose noise reading stays up on a DMR signal shows it
+// by its strength only. The look counts the strength too, as a scan stop does, so the channel shows Busy
+static void test_dual_digital_busy(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 500));
+	signal_on(0, 146520000, 30, no_tone);
+	run(300);
+	CHECK(on_ref(home) && sm.view.scan_phase == SCAN_PH_HOLD);
+	signal_on(1, 438500000, 120, no_tone);	// the noise reading doesn't drop; the strength (-80 dBm) rises
+	hw.sig[1].tdma = true;
+	hw.sig[0].hz = 0;
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(sm.view.dual_busy == 2);
+	// Gone: the next look clears the mark
+	hw.sig[1].hz = 0;
+	CHECK(wait_on(dmr, 300) && sm.dual_peek);
+	CHECK(wait_on(home, 300) && sm.view.dual_busy == 0);
+	dual_stop();
+}
+
 // What the debug link sends during the watch (radio-features.md 2.1): a position, a zone or a frequency acts on the
 // selected channel; a scan stop ends the watch and says so (view.dual_stops), so the UI doesn't start it again
+// One receiver: a DMR call that starts during a look at the other channel is not played (no voice, no RX) and the
+// look ends on time. A watch stopped during a look leaves DMR voice playing again
+static void test_dual_look_mutes_dmr(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	uint8_t lc[9];
+	mk_lc(lc, 9, 9995555);
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 500));
+	signal_on(0, 146520000, 30, no_tone);
+	run(300);
+	hw.sig[0].hz = 0;
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	run(25);
+	burst_lc(lc, 1, false);
+	burst_voice(0, 1, NULL);
+	run(25);
+	bool pcm = aud.pcm, rx = sm.view.state == RS_RX;
+	for (uint8_t b = 1; b < 6 && on_ref(dmr); b++) {
+		burst_voice(b, 1, b == 5 ? lc : NULL);
+		run(20);
+		pcm |= aud.pcm;
+		rx |= sm.view.state == RS_RX && on_ref(dmr);
+	}
+	CHECK(!pcm);	// no voice from a call during a look
+	CHECK(!rx);	// nor a reception
+	CHECK(wait_on(home, 500) && !sm.dual_peek && sm.view.scan == SCAN_DUAL);
+	// stopped during the next look: the watch is over, and a DMR call plays
+	CHECK(wait_on(dmr, 500) && sm.dual_peek);
+	dual_stop();
+	req(RREQ_ZONE_POS, 5);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.scan == SCAN_OFF);
+	signal_on(0, 438500000, 30, no_tone);
+	hear_call(9, 1, 1, false);
+	CHECK(aud.pcm && sm.view.state == RS_RX);	// DMR voice is not left muted
+	hw.sig[0].hz = 0;
+}
+
 static void test_dual_requests(void)
 {
 	start();
@@ -5090,7 +5223,9 @@ static void test_host_audio(void)
 
 int main(void)
 {
+	test_radio_deadlines();
 	test_scan_engine();
+	test_scan_step_reads();
 	test_battery_module();
 	test_beep_module();
 	test_beep_sweep();
@@ -5112,7 +5247,9 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_standalone_vfo_swap();
 	test_dual_wait();
+	test_dual_digital_busy();
 	test_dual_resume_time();
+	test_dual_look_mutes_dmr();
 	test_dual_requests();
 	test_dual_rx2();
 #endif

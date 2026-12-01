@@ -313,7 +313,27 @@ typedef struct {
 	char m17_dest[9];
 	uint8_t tx_level_m17;
 	uint8_t rx_agc_m17;
-	uint8_t crucible_reserved[3];	// the tail padding, named so the record has none; 0 = unused
+	// The firmware that last started with this record (Crucible, CONFIG_AUDIO_AGC_ON_UPDATE; docs/crucible/adr/003-
+	// digital-agc.md, revision 1): the low 24 bits of its commit (RFOUNDRY_GIT_ID), little-endian; 0 = none (a record
+	// from before, or one without the NXDN block's marker). Was the tail padding, which every release wrote 0
+	uint8_t fw_build[3];
+	// P25 radio default (Crucible, docs/crucible/adr/009-quick-menu-and-identity.md 4): what the VFO and a channel in
+	// P25 for now run on (radio_p25_seed at start-up). A third block of Crucible's own, after the NXDN one at 452:
+	// p25_marker is SETTINGS_P25_MARKER when this firmware wrote the eight bytes. A record without it (shorter, or
+	// another firmware's bytes) reads the defaults at load: NAC 0x293 sent and received, talk group 1. A NAC past
+	// 0xFFF or a talk group of 0 reads its default
+	uint8_t p25_marker;
+	// SETTINGS_TRIM_VHF when ref_trim_vhf_ppb holds the VHF trim (was p25_reserved0, which every release wrote 0). A
+	// record without the bit (an older one, or one without the block's marker) reads the VHF trim as ref_trim_ppb, the
+	// single trim it had, and is marked: no radio moves until its owner sets Freq trim VHF. Bits 1-2: Settings > Keys >
+	// Hold Up/Down (SETTINGS_HOLD_UPDOWN_*; docs/spec/ui.md 3), 0 in an older record: Scan. Bit 3:
+	// SETTINGS_NO_CLICK_SUPPRESS, 0 in an older record: Click suppress on
+	uint8_t trim_flags;
+	uint16_t p25_nac;		// sent and received, 0 to 0xFFF
+	uint16_t p25_tg;		// the group PTT calls: 1 to 65535 (0xFFFF: all)
+	// The reference trim below 300 MHz, ppb, -10000..+10000 (radio/ref_trim.h; ref_trim_ppb is UHF's). Was
+	// p25_reserved[0..1]
+	int16_t ref_trim_vhf_ppb;
 } settings_t;
 #define SETTINGS_AGC_MARKER	0xA6u
 #define SETTINGS_AGC_RX_MANUAL	0x01u	// Digital AGC RX is Off: each mode's RX AGC row is in force
@@ -327,6 +347,25 @@ typedef struct {
 #define SETTINGS_NXDN_TG	1u
 #define SETTINGS_NXDN_TG_MAX	65519u	// a group ID; the IDs above are special (NXDN TS 1-B) ...
 #define SETTINGS_NXDN_TG_ALL	0xFFFFu	// ... but all groups (NXDN_ID_ALL)
+#define SETTINGS_P25_MARKER	0xA9u
+#define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
+#define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
+// trim_flags bits 1-2: what holding Up / Down on Home does (Crucible). 0 Scan: a tap steps, a hold starts or stops
+// the scan; 1 Fast step: the step repeats while held (RadioFoundry's); 2 Nothing: a hold does nothing. 3 reads as 0
+#define SETTINGS_HOLD_UPDOWN_SHIFT	1
+#define SETTINGS_HOLD_UPDOWN_MASK	0x06u
+#define SETTINGS_HOLD_UPDOWN_SCAN	0u
+#define SETTINGS_HOLD_UPDOWN_FAST	1u
+#define SETTINGS_HOLD_UPDOWN_NOTHING	2u
+static inline uint8_t settings_hold_updown_of(uint8_t trim_flags)
+{
+	uint8_t v = (uint8_t)((trim_flags & SETTINGS_HOLD_UPDOWN_MASK) >> SETTINGS_HOLD_UPDOWN_SHIFT);
+	return v <= SETTINGS_HOLD_UPDOWN_NOTHING ? v : SETTINGS_HOLD_UPDOWN_SCAN;
+}
+#define SETTINGS_P25_NAC	0x293u	// the defaults: NAC 0x293, talk group 1 (P25_NAC_DEFAULT)
+#define SETTINGS_P25_NAC_MAX	0xFFFu
+#define SETTINGS_P25_TG		1u
+#define SETTINGS_P25_TG_ALL	0xFFFFu
 #define SETTINGS_YSF_VOICE	0x03u	// ysf_vfo: the voice mode, a ysf_cp_voice_t (0 DN, 1 VW, 2 V/D mode 1; 3 reads DN)
 #define SETTINGS_YSF_NARROW	0x04u	// ysf_vfo: half deviation
 #define SETTINGS_M17_CAN	0x0Fu	// m17_vfo: the channel access number, 0-15
@@ -513,7 +552,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_UI_MESSAGE_TONE	0x04u
 #define SETTINGS_UI_ALIAS		0x08u	// show received talker aliases
 #define SETTINGS_UI_PTT_LOCKED		0x10u	// PTT works while the keys are locked
-#define SETTINGS_UI_HEAR_ALL		0x20u	// hear all on whenever a DMR channel is selected
+#define SETTINGS_UI_HEAR_ALL		0x20u	// hear all on whenever a channel with digital monitor is selected, and in a zone scan
 #define SETTINGS_UI_NO_VIBRATE		0x40u	// vibrate for alerts off (0 = on: older records keep it on)
 #define SETTINGS_UI_DUAL_TALK_BACK	0x80u	// dual watch: after a call on the other channel, PTT talks there a while
 
@@ -608,6 +647,14 @@ void settings_defaults(settings_t *s);
 
 // Load the newest valid record (after storage_init). Call once, before anything reads the settings
 settings_load_t settings_init(void);
+
+// Crucible's audio defaults after a firmware change (CONFIG_AUDIO_AGC_ON_UPDATE; ADR 003, revision 1): when the record
+// was last started by another build than build (a commit, RFOUNDRY_GIT_ID; 0 = unknown, which changes nothing), Mic
+// AGC, Digital AGC RX and Digital AGC TX are set On, DMR basic privacy is turned off (ADR 009 6; the key stays) and
+// the record takes build. Returns whether it changed s. The user can change each again; the next firmware change
+// sets them again. settings_init applies it to the record
+static inline uint32_t settings_fw_build(uint32_t build) { return build & 0xFFFFFFu; }
+bool settings_fw_build_check(settings_t *s, uint32_t build);
 
 // A consistent copy
 void settings_read(settings_t *out);

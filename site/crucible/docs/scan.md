@@ -1,0 +1,54 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+---
+title: Scan and dual watch
+group: Operate
+order: 20
+requires: SCAN
+summary: Scan a zone or a band, and watch two channels.
+---
+## Scan
+
+To start a scan, push **OK**, **6** and **1**. You can also hold **Up** or **Down** on the Home screen, or set a
+side key to **Scan**. On a channel, the radio scans the zone. In the VFO, it scans the band. To stop, push **Back**
+on the Home screen, or hold **Up** or **Down** again.
+
+During a scan:
+
+- **PTT** transmits on the channel that stopped the scan.
+- **#** opens the actions: **Skip for now** or **Stay here**.
+- A side key set to **Scan skip** skips the channel until the scan stops.
+
+## Scan settings
+
+These settings are in **Settings > Talk & listen**.
+
+| Setting | Values | Default |
+|---|---|---|
+| **Scan delay** | 1, 2, 3, 5, 10 or 15 s | 5 s |
+| **Scan resume** | **Carrier**, **Time** or **Stop** | **Carrier** |
+| **Scan hold** | 3, 5, 10, 15 or 30 s | 5 s |
+
+Crucible uses a scan delay of 5 s. A radio with saved settings keeps its value. **Scan hold** applies only when
+**Scan resume** is **Time**.
+<!-- spec: docs/spec/radio-features.md -->
+
+**Settings > Sound > Scan stop tone** plays a tone when the scan stops. It is off by default.
+
+**Scan resume** and **Scan hold** are Crucible settings. RadioFoundry does not have them.
+
+## Dual watch
+<!-- requires: DUAL_WATCH -->
+
+Dual watch listens to two channels, A and B. Each channel can be in a different zone or in the VFO.
+
+- To start or stop dual watch, push **\***, then **7**.
+- To change between A and B, push **#**, then **1**.
+- **#** also opens **Change A**, **Change B**, **Caller** and **Stop**.
+
+During a call or a transmission, the channel with the call shows on most of the screen. It shows the caller, or why
+the radio does not play the call. The other channel shows only its name and one line.
+
+**PTT** transmits on the selected channel. **Settings > Talk & listen > Dual watch delay** sets the time on each
+channel. The default is 1 s. All Crucible radios have one receiver. Thus the radio can miss a call on the other
+channel.
