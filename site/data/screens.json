@@ -958,6 +958,24 @@
     "FREQ_CHECK"
    ]
   },
+  "freq_check_waiting": {
+   "group": "tools",
+   "needs": [
+    "FREQ_CHECK"
+   ]
+  },
+  "freq_check_out": {
+   "group": "tools",
+   "needs": [
+    "FREQ_CHECK"
+   ]
+  },
+  "freq_check_strong": {
+   "group": "tools",
+   "needs": [
+    "FREQ_CHECK"
+   ]
+  },
   "crash_log": {
    "group": "settings",
    "needs": [

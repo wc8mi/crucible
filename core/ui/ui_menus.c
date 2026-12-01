@@ -6145,6 +6145,20 @@ static int fc_wrap(const font_t *f, int y, const char *text, color_t col)
 	return y;
 }
 
+// A word in place of the main figure, centered in its slot (h tall): the medium font if it fits, else the small one
+// wrapped (a long translation, a narrow screen). The y below what it drew
+static int fc_label(int y, int h, const char *text, color_t col)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *f = L->medium;
+	if (gfx_text_width(f, text) <= gfx_width() - 4) {
+		gfx_text(f, (gfx_width() - gfx_text_width(f, text)) / 2, y + (h - f->h) / 2, text, col);
+		return y + h;
+	}
+	int end = fc_wrap(L->small, y, text, col);
+	return end > y + h ? end : y + h;
+}
+
 static void fc_draw(void)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -6159,12 +6173,11 @@ static void fc_draw(void)
 
 	// The main figure: ppm (coarse in the warning color), or why there is none
 	bool out = fc_out();
+	int below = y + big->h;
 	if (!fc_have) {
-		const char *wait = TR(FCHECK_BODY_WAITING, "Waiting for a signal");
-		gfx_text(unit, (w - gfx_text_width(unit, wait)) / 2, y + (big->h - unit->h) / 2, wait, ui_col.dim);
+		below = fc_label(y, big->h, TR(FCHECK_BODY_WAITING, "Waiting for a signal"), ui_col.dim);
 	} else if (out && !fc_r.coarse) {
-		const char *o = TR(FCHECK_BODY_OUT_OF_RANGE, "Out of range");
-		gfx_text(unit, (w - gfx_text_width(unit, o)) / 2, y + (big->h - unit->h) / 2, o, ui_col.warn);
+		below = fc_label(y, big->h, TR(FCHECK_BODY_OUT_OF_RANGE, "Out of range"), ui_col.warn);
 	} else if (fc_r.calibrated) {
 		sb_init(&b, buf, sizeof buf);
 		sb_ppm_num(&b, out ? fc_r.coarse_ppb : fc_r.ppb, false);
@@ -6173,10 +6186,9 @@ static void fc_draw(void)
 		gfx_text(big, x, y, buf, out ? ui_col.warn : ui_col.fg);
 		gfx_text(unit, x + nw, y + big->h - unit->h, " ppm", ui_col.dim);
 	} else {
-		const char *nc = TR(FCHECK_BODY_NOT_CALIBRATED, "Not calibrated");
-		gfx_text(unit, (w - gfx_text_width(unit, nc)) / 2, y + (big->h - unit->h) / 2, nc, ui_col.fg);
+		below = fc_label(y, big->h, TR(FCHECK_BODY_NOT_CALIBRATED, "Not calibrated"), ui_col.fg);
 	}
-	y += big->h + (roomy ? 6 : 2);
+	y = below + (roomy ? 6 : 2);
 	if (!fc_have) {
 		// The measuring set-up gives up some sensitivity for range
 		if (ui_svc_freq_check_measures()) {
