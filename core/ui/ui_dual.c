@@ -857,9 +857,10 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 
 // "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last (NXDN: the
 // unit ID, "1234 TG 5"). YSF and M17 name the caller by callsign (name): "N1ABC DG-ID 12" on YSF, the callsign alone
-// on M17. Without a caller: what pane p hears ("FM signal")
+// on M17. P25 and NXDN with the called group's stored contact: "Joe / Law 1", the group's name cut to fit out, with
+// "Joe" the shorter alternate. Without a caller: what pane p hears ("FM signal")
 static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr, uint32_t src, const char *name,
-			uint32_t dst, bool group)
+			uint32_t dst, bool group, const char *dst_name)
 {
 	sbuf_t b;
 	sb_init(&b, out, len);
@@ -883,6 +884,31 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 		sb_str(&b, signal_word(p, dmr));
 		return;
 	}
+#if CONFIG_P25 || CONFIG_NXDN
+	if (!dmr && group && dst != 0 && dst_name[0] != '\0' && !ui_name_is_id(dst_name, dst, false)) {
+		// The caller twice (both forms) and the markers, then what is left for the group's name
+		char who[CODEPLUG_NAME_LEN + 4];
+		sbuf_t wb;
+		sb_init(&wb, who, sizeof who);
+		if (name[0])
+			sb_str(&wb, name);
+		else
+			sb_u32(&wb, src, 1);
+		size_t used = 2u * strlen(who) + strlen(TEXT_ALT_OPEN TEXT_ALT_NEXT TEXT_ALT_CLOSE " / ") + 1u;
+		if (len > used + 3u) {
+			sb_str(&b, TEXT_ALT_OPEN);
+			sb_str(&b, who);
+			sb_str(&b, " / ");
+			sb_cut_text(&b, dst_name, len - used);
+			sb_str(&b, TEXT_ALT_NEXT);
+			sb_str(&b, who);
+			sb_str(&b, TEXT_ALT_CLOSE);
+			return;
+		}
+	}
+#else
+	(void)dst_name;
+#endif
 	sb_str(&b, TEXT_ALT_OPEN);
 	for (int alt = 0; alt < 2; alt++) {
 		if (name[0])
@@ -1156,9 +1182,11 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 	static ui_dual_rx_t r[2];	// static: not on the UI task's stack
 	memset(r, 0, sizeof r);
 	bool own = d->both && ui_svc_dual_rx(0, &r[0]) && ui_svc_dual_rx(1, &r[1]);
+	uint8_t viewed = UI_DUAL_NONE;	// the pane whose call the radio view reports (its contact names are that call's)
 	if (!own) {
 		memset(r, 0, sizeof r);
 		uint8_t t = v->state == RS_RX ? tuned_pane(v) : UI_DUAL_NONE;
+		viewed = t;
 		if (t != UI_DUAL_NONE) {
 			ui_dual_rx_t *x = &r[t];
 			x->active = x->heard = true;
@@ -1239,7 +1267,14 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			p->dst = x->dst;
 			p->group = x->group;
 			str_copy(p->src_name, sizeof p->src_name, x->src_name);
-			caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group);
+			const char *dst_name = "";
+#if CONFIG_P25 || CONFIG_NXDN
+			if (i == viewed && !x->dmr)
+				dst_name = v->air_dst_name;
+#else
+			(void)viewed;
+#endif
+			caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group, dst_name);
 			if (strcmp(caller_buf, p->caller) != 0) {
 				strcpy(p->caller, caller_buf);
 				dirty = true;

@@ -94,6 +94,17 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   "Private to Joe Smith" while receiving. The TX screen's target line follows the short form rule above, and its
   detail line ends in "Private" or "Group". The word is the cue, not a color: the privacy (encryption) marker is
   "Priv" in blue, and a private call is not encrypted.
+- P25 and NXDN name the talk target and a heard call's target from the contacts, as DMR does: the radio core looks
+  them up the same way (`find_name`: the channel's names, then the codeplug's contacts) and puts them in the view
+  (`air_talk_name`, `air_dst_name`; empty without a contact or a call). Home's talk line reads "TG 8501 Law 1", the
+  call line "ID 3101234 > TG 8501 Law 1" (a unit call "Private to Joe"); with Talkgroup name first, "Law 1 TG 8501"
+  on the talk line and "Law 1" on the call line. The talk line cuts a long name, then drops it (the short form
+  above). The call line drops the name before the caller: the target becomes "TG 8501" (with the name first, the
+  name). A contact named as its own number adds nothing. Large text Home's second line shows the call's target with
+  its name during a call ("TG 8501 Law 1", "TG 8501" where that doesn't fit), mode and power otherwise; P25's call
+  screen title and an expanded dual watch pane carry the name too. A dual watch pane's caller text is "Joe / Law 1",
+  "Joe" where that doesn't fit, and Large text dual watch keeps the caller under the receiving channel where a small
+  line fits. The NXDN all-units group (65535) stays "All".
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when
   the radio receives an encrypted call and holds its audio.
 - YSF Home names the caller by callsign: "N1ABC > DG-ID 12", the DG-ID dropped first when the line is short (the callsign is kept longest). A call of

@@ -353,6 +353,12 @@ static const flow_t flows[] = {
 	  "screen=home shows=COUNTY_NXDN shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },
 	{ "NXDN home: scrambled call without a matching key", "dlmode:nxdn", "nxdnrx:1234,7,e",
 	  "screen=home shows=Encrypted:_not_played hides=ID_1234", 0, false },
+	{ "NXDN home: the called group's name", "dlmode:nxdn", "nxdnrx:1234,7 airdst:Dispatch",
+	  "screen=home shows=TG_7_Dispatch shows=ID_1234", 0, false },
+	{ "NXDN home: the talk line names the talk group", "dlmode:nxdn", "airtalk:Dispatch",
+	  "screen=home shows=TG_1_Dispatch", 0, false },
+	{ "NXDN call on Large text Home: the group's name", "ok 7 2 down down down down down ok long:back dlmode:nxdn",
+	  "nxdnrx:1234,7 airdst:Dispatch", "screen=home shows=TG_7_Dispatch", 0, false },
 	// Tile 3 is the radio default's rate (docs/crucible/adr/004-nxdn-radio-default.md, ADR 009 3.4); a stored NXDN
 	// channel has its own, set in the channel
 	{ "NXDN quick: rate to 9600", "dlmode:nxdn", "quick 3", "mode=nxdn toast=NXDN_9600_bit/s", 2, false },
@@ -611,6 +617,23 @@ static const flow_t flows[] = {
 	  false },
 	{ "P25 home: another talk group", "dlmode:p25", "p25rx:3101234,7,o", "shows=Other_TG:_not_played", 0, false },
 	{ "P25 home: the call ends", "dlmode:p25 p25rx:3101234,7", "p25rxend", "screen=home hides=ID_3101234", 0, false },
+	// The called group or unit named from the contacts, as DMR names its own (ui.md 2.1): the number alone without one
+	{ "P25 home: the called group's name", "dlmode:p25", "p25rx:3101234,7 airdst:Ops",
+	  "screen=home shows=TG_7_Ops shows=ID_3101234", 0, false },
+	{ "P25 home: a contact named as its number adds nothing", "dlmode:p25", "p25rx:3101234,7 airdst:7",
+	  "screen=home shows=TG_7 hides=TG_7_7", 0, false },
+	{ "P25 home: a unit call names the unit", "dlmode:p25", "p25rx:3101234,3105555,u airdst:Joe",
+	  "screen=home shows=Private_to_Joe hides=Private_to_3105555", 0, false },
+	{ "P25 home: the talk line names the talk group", "dlmode:p25", "airtalk:Ops", "screen=home shows=TG_1_Ops", 0,
+	  false },
+	{ "P25 home: a long group name is cut, the caller kept", "dlmode:p25",
+	  "p25rx:3101234,7 airdst:Countywide_Mutual_Aid_Law", "screen=home shows=ID_3101234 shows=TG_7", 0, false },
+	{ "P25 call on Large text Home: the group's name", "ok 7 2 down down down down down ok long:back dlmode:p25", "p25rx:3101234,7 airdst:Ops",
+	  "screen=home shows=TG_7_Ops", 0, false },
+	{ "P25 Large text Home: no call, mode and power", "ok 7 2 down down down down down ok long:back dlmode:p25", "", "screen=home shows=P25 hides=TG_7", 0,
+	  false },
+	{ "P25 Dual Watch: the caller and the group's name", "p25 chkind:3,p25 up down quick 7 tune:a",
+	  "p25rx:3101234,7 airdst:Ops", "screen=home dual=1 shows=ID_3101234 shows=TG_7_Ops", 0, false },
 	// Dual watch with A on P25: the pane names the mode, no tone or bandwidth for it
 	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 hides=No_tone hides=12.5k", 2, false },
 #if CONFIG_P25_TRUNK
@@ -2235,6 +2258,14 @@ static const flow_t flows_mono[] = {
 	  "shows=Main_Ops hides=TG_201_Main toast=Talkgroup_name_first", 1, false },
 	{ "4 kept, and pressed again: the number first", "call:3101234,201,g", "labelkey",
 	  "shows=TG_201_Main toast=Talkgroup_number_first", 1, false },
+#if CONFIG_P25
+	// P25 follows the same setting: the talk line and a call's target, the name before the number
+	{ "4 P25: the TG name first", "dlmode:p25 airtalk:Ops", "labelkey",
+	  "shows=Ops_TG_1 toast=Talkgroup_name_first", 1, false },
+	{ "4 P25 call, the TG name first", "dlmode:p25", "p25rx:3101234,7 airdst:Ops", "shows=Ops hides=TG_7", 0, false },
+	{ "4 P25: pressed again, the number first", "dlmode:p25 airtalk:Ops", "labelkey",
+	  "shows=TG_1_Ops toast=Talkgroup_number_first", 1, false },
+#endif
 #if CONFIG_UI_COLOR
 	{ "S theme on a monochrome screen: dimmed", "", "ok 7 2 down down ok", "toast=Colors_are_for set7=0", 6, false },
 	{ "S highlight color on a monochrome screen: dimmed", "", "ok 7 2 down down down ok",
@@ -2249,6 +2280,13 @@ static const flow_t flows_mono[] = {
 // DM-1701 key map only: the top side key, long waits
 static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
+#if CONFIG_P25
+	// Large text dual watch keeps the caller under the receiving channel where the name keeps its size (not on a
+	// 128x64 panel, which has room for the names alone)
+	{ "K P25 Large text Dual Watch keeps the caller",
+	  "ok 7 2 down down down down down ok long:back p25 chkind:3,p25 up down quick 7 tune:a", "p25rx:3101234,7",
+	  "screen=home dual=1 shows=3101234", 0, false },
+#endif
 	// Dual watch on the side keys: SK2 is A/B pressed, Dual watch held; P1 / P2 (zones) and the knob act on the
 	// selected channel
 	{ "11 dual watch: SK2 pressed is A/B", "quick 7 ctx 3 5 ok", "sk2", "dual=1 sel=B", 1, false },

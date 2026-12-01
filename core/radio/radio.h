@@ -584,6 +584,12 @@ typedef struct {
 #if CONFIG_NXDN
 	radio_nxdn_view_t nxdn;	// NXDN conventional (docs/spec/nxdn.md 6): the same
 #endif
+#if CONFIG_P25 || CONFIG_NXDN
+	// The P25 or NXDN talk target's and heard call's target's contact names, found as DMR finds its own (find_name);
+	// "" for none stored, no call heard, or a build without contacts (CONFIG_DMR off)
+	char air_talk_name[CODEPLUG_NAME_LEN + 1];
+	char air_dst_name[CODEPLUG_NAME_LEN + 1];
+#endif
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
 #endif
