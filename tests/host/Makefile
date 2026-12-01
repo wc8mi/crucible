@@ -1051,6 +1051,15 @@ TESTS   += refTrimTest
 refTrimTest: refTrimTest.c $(CORE)/radio/ref_trim.c $(CORE)/radio/ref_trim.h $(ROOT)/hal/hal_radio.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ refTrimTest.c $(CORE)/radio/ref_trim.c
 
+# Frequency check's estimator (core/radio/freq_check.c) on simulated receive carrier samples
+TESTS   += freqCheckTest
+freqCheckTest: freqCheckTest.c $(CORE)/radio/freq_check.c $(CORE)/radio/freq_check.h $(ROOT)/hal/hal_rx_carrier.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_FREQ_CHECK=1 -o $@ freqCheckTest.c $(CORE)/radio/freq_check.c
+run: run-freq-check
+run-freq-check: freqCheckTest
+	./freqCheckTest
+.PHONY: run-freq-check
+
 # The crash log's record, its start-up side on a fake store, the packed report (core/crash/crash.c), and the UI's side
 # of it with the report (core/ui/ui_svc_crash.c), the debug link's (core/debuglink/debuglink_crash.c)
 TESTS   += crashTest

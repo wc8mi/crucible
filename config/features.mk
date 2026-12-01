@@ -380,9 +380,9 @@ CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
 CONFIG_AIR_RAW ?= n
 # read-only carrier diagnostics on receivers that expose phase or sync levels (needs DEBUGLINK)
 CONFIG_RX_CARRIER_DIAG ?= n
-# Tools > Frequency check (core/radio/freq_check.h, docs/spec/radio-features.md 6.2): the received carrier's offset in
+# Tools > Frequency check (core/radio/freq_check.h, docs/spec/radio-features.md 6.3): the received carrier's offset in
 # ppm per band, and Apply to Freq trim, on radios whose modem reports receive carrier samples (needs REF_TRIM)
-CONFIG_FREQ_CHECK ?= $(CONFIG_REF_TRIM)
+CONFIG_FREQ_CHECK ?= n
 # the soft modem's adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.1): an equalizer and
 # a CTCSS / DCS remover a mode's profile may ask for, in memory the mode's engine lends. On with YSF, the mode that
 # asks for them (needs an air-framed mode, and SUBTONE for the tone and code lists: without it YSF runs without them)
