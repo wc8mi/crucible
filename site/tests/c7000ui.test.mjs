@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The cable radio pages (c7000ui.js) against a small stand-in for the DOM: a check the user left (Start over, Back)
 // draws nothing into the step that replaced it. Run with site/tests/run.sh.
 
@@ -695,4 +696,36 @@ test("connect step: the radio's greeting read at the wrong rate is said as a cab
 	assert.match(box.textContent, /FTDI chip/);
 	assert.equal(state.c7.stream, null, "the session forgot the cable");
 	assert.equal([forwards.at(-1)].flat().filter(Boolean).at(-1).textContent, "Try Again");
+});
+
+test("connect step: a loader ID this page doesn't know stops before anything is written, and never goes on", async (t) => {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	const board = Object.keys(fb.c7000.boards).find((b) => fb.c7000.boards[b].bootloader_id && fb.c7000.boards[b].rom_entry == null);
+	const picked = json("radios.json").radios.find((r) => r.flash.board === board);
+	const forwards = [];
+	const state = { radio: picked, task: "install", forward: (b) => forwards.push(b), data: { fb, radios: json("radios.json").radios },
+		board: fb.boards[board] };
+	let went = 0;
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message, next: () => went++ });
+	const sim = await c7000Simulation(fb.c7000, board, 7000, picked);
+	const progmem = sim.progmem.slice();
+	const at = new TextDecoder("latin1").decode(progmem.subarray(0, fb.c7000.app_start)).indexOf(fb.c7000.boards[board].bootloader_id);
+	assert.ok(at >= 0);
+	progmem.set(new TextEncoder().encode("BFUV99-Z9"), at);	// another radio's loader, one no profile names
+	const before = progmem.slice();
+	const r = new FakeC7000({ progmem, dataSize: 0x200000, speed: 200, romWindow: 50, bootTime: 50, board: sim.board, codecId: sim.codecId });
+	t.after(() => r.stop());
+	setTimeout(() => r.powerOn(), 20);
+	const s = new Stub(r.stream, { log() {} });
+	await s.waitForRom(5000);
+	await s.loadThroughRom(stubImage.image, stubImage.load);
+	state.fakeC7 = r;
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: r.stream };
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	for (let i = 0; i < 300 && !/bootloader is not/.test(box.textContent); i++) await sleep(20);
+	assert.match(box.textContent, /bootloader is not the .*Nothing was written/);
+	await sleep(1700);
+	assert.equal(went, 0, "the install never reaches its next step");
+	assert.ok(r.progmem.every((b, i) => b === before[i]), "the program flash is as it was");
 });

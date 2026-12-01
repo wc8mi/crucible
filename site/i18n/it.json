@@ -1283,6 +1283,7 @@
  "flash.c7.connect.led_rom_noscreen": "Il LED sulla parte superiore della radio lampeggia lentamente in giallo. Si continua…",
  "flash.c7.connect.led_rfoundry": "Lo schermo della radio mostra \"PC Loader Connected\" e il LED in alto lampeggia lentamente di giallo. Si continua…",
  "flash.c7.connect.wrong_radio": "Questo firmware è per {name}, ma la radio collegata è {other}. Nulla è stato scritto. Ricomincia e scegli {other}.",
+ "flash.c7.connect.unknown_loader": "Questo firmware è per {name}, ma il bootloader della radio collegata non è quello di {name}. Nulla è stato scritto. Controlla quale radio è collegata, poi ricomincia e sceglila.",
  "flash.c7.check.title": "Backup e verifica della radio",
  "flash.c7.check.lead_first": "Prima dell'installazione, l'utility di programmazione fa il backup della memoria del programma della radio. Questo backup serve per ripristinare il firmware originale e contiene il codec vocale usato da RadioFoundry. Viene scaricato e conservato anche in questo browser.",
  "flash.c7.check.lead_update": "La radio esegue RadioFoundry, quindi l'utility di programmazione verifica solo il codec, e richiede pochi secondi. Un backup completo è facoltativo.",

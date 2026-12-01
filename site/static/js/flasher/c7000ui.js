@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The flasher's steps for the HR_C7000 radios, which install through the C7 stub over the
 // programming cable instead of a bootloader (stub.js, c7000.js):
 //
@@ -566,12 +567,16 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			await st.setupLed(led.red, led.green);
 			c.jedec = { progmem: await st.checkId("progmem"), [dataMem()]: await st.checkId(dataMem()) };
 			// RadioFoundry named the radio already; otherwise the bootloader's ID string does (48 KB, a few seconds). A radio
-			// whose loader has no ID string is the one the page was told
-			c.model = c.rfoundry || !C().boards[boardId()].bootloader_id ? boardId()
-				: c7.bootloaderModel(C(), c.progmem || (await st.dump("progmem", 0, C().app_start)));
-			if (c.model && c.model !== boardId()) {
+			// whose loader has no ID string is the one the page was told; one with an ID this page doesn't know stops here,
+			// before anything is written (c7000.js loaderCheck)
+			const check = c.rfoundry ? { model: boardId(), stop: null }
+				: c7.loaderCheck(C(), boardId(), c.progmem || (await st.dump("progmem", 0, C().app_start)));
+			c.model = check.model;
+			if (check.stop) {
 				const other = Object.values(S().data.radios).find((r) => r.flash.board === c.model);
-				show({ led: "wait", screen }, notice(t("flash.c7.connect.wrong_radio", { name: S().radio.name, other: other?.name || c.model }), "bad"));
+				show({ led: "wait", screen }, notice(check.stop === "wrong_radio"
+					? t("flash.c7.connect.wrong_radio", { name: S().radio.name, other: other?.name || c.model })
+					: t("flash.c7.connect.unknown_loader", { name: S().radio.name }), "bad"));
 				return act(restart ? button(t("flash.c7.leave"), restartNow, { primary: true }) : leaveLoaderButton());
 			}
 			show({ led: "wait", screen }, h("p", { class: "c7-big" }, h("b", {}, how)),

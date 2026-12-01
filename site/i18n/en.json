@@ -1283,6 +1283,7 @@
  "flash.c7.connect.led_rom_noscreen": "The LED on top of the radio blinks yellow slowly. Continuing…",
  "flash.c7.connect.led_rfoundry": "The radio's screen shows \"PC Loader Connected\" and the LED on top blinks yellow slowly. Continuing…",
  "flash.c7.connect.wrong_radio": "This firmware is for the {name}, but the connected radio is a {other}. Nothing was written. Start over and select the {other}.",
+ "flash.c7.connect.unknown_loader": "This firmware is for the {name}, but the connected radio's bootloader is not the {name}'s. Nothing was written. Check which radio is connected, then start over and select it.",
  "flash.c7.check.title": "Back Up and Verify the Radio",
  "flash.c7.check.lead_first": "Before the installation, the radio programming utility backs up the radio's program memory. This backup is required to restore the original firmware, and it contains the voice codec that RadioFoundry uses. It is downloaded and also kept in this browser.",
  "flash.c7.check.lead_update": "The radio runs RadioFoundry, so the radio programming utility only verifies the codec, which takes a few seconds. A full backup is optional.",

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The HR_C7000 radios' program flash, seen from the web flasher: what a read of it holds (RadioFoundry, stock firmware, the
 // codec and where), the codec slot RadioFoundry boots from, and the bytes an install writes. A port of tools/hrc7000_codec.py
 // (locate, slot_bytes, parse_slot, the stock-file windows); the layout and the codec profiles come from that file and
@@ -303,6 +304,16 @@ export function bootloaderModel(c, head) {
 	const text = new TextDecoder("latin1").decode(head.subarray(0, Math.min(head.length, c.app_start)));
 	for (const [id, b] of Object.entries(c.boards)) if (b.bootloader_id && text.includes(b.bootloader_id)) return id;
 	return null;
+}
+
+// Which radio the bootloader in a program flash read (its first app_start bytes) says this is, against the one picked:
+// {model, stop}. A board whose loader has no ID string is taken as picked. With an ID, another known board's ID stops
+// with "wrong_radio" (model names it), and no known ID stops with "unknown_loader": a loader this page doesn't know is
+// not the picked radio, so nothing may be written to it with the picked radio's image and protected regions
+export function loaderCheck(c, boardId, head) {
+	if (!c.boards[boardId]?.bootloader_id) return { model: boardId, stop: null };
+	const model = bootloaderModel(c, head);
+	return { model, stop: model === boardId ? null : model ? "wrong_radio" : "unknown_loader" };
 }
 
 // The factory calibration in a data flash's stock codeplug area, by the board profile's rule (calibration: {area,
