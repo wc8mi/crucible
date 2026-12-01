@@ -83,13 +83,18 @@ static uint16_t unit_id(const channel_t *ch)
 	return unit_ok(ch->dmr_id) ? (uint16_t)ch->dmr_id : nxdn_radio_unit_id();
 }
 
-// The talk target from the record's own contact (2): a group, a unit, all call; an ID out of range = group 1. No
-// contact is a RAN-only call: a group call to the Null Group ID, the RAN alone choosing who hears it (NXDN TS 1-B
-// 8.1.1.1). The RX group list is not read, so a blank contact stays blank
+// The talk target from the record's contact (2): a group, a unit, all call; an ID out of range = group 1. A blank
+// contact takes the RX group list's first group, since a qdmr codeplug writes one or the other (codeplug_talk.c).
+// Neither is a RAN-only call: a group call to the Null Group ID, the RAN alone choosing who hears it (NXDN TS 1-B
+// 8.1.1.1)
 static void talk_target(const channel_t *ch, uint16_t *target, bool *unit)
 {
 	contact_t c;
+#if CONFIG_DMR
+	uint16_t idx = codeplug_channel_talk_contact(ch);	// the contact, else the RX group list's first group
+#else
 	uint16_t idx = ch->contact;
+#endif
 
 	*target = NXDN_CP_GROUP_DEFAULT;
 	*unit = false;

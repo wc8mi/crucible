@@ -437,7 +437,7 @@ it says NXDN, set the RAN and rate, and save. A channel made NXDN starts with th
 they say "NXDN: set in the channel".
 
 - Home shows it as in the VFO. The channel's settings show "NXDN" as the mode.
-- A channel with no TX contact sends a RAN-only call: a group call to no group (the NXDN Null Group ID), which every
+- A channel with no TX contact uses the first group of its RX group list. With neither, it sends a RAN-only call: a group call to no group (the NXDN Null Group ID), which every
   radio on the RAN can hear. Home shows "RAN only". With selective squelch it also plays the RAN-only calls of other
   radios. To call all, give the channel an all-call contact.
 - **OK** on Mode steps to FM, DMR, P25 (on a radio that runs it), then back to NXDN with its settings as they were.

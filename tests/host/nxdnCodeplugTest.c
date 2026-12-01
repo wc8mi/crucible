@@ -188,7 +188,8 @@ static void test_conv_load(void)
 		c.contact = want[i].contact;
 		CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == want[i].target && cfg.target_unit == want[i].unit);
 	}
-	// A blank contact stays RAN only with an RX group list: the list is not read
+	// A blank contact with an RX group list (as qdmr writes a channel): the list's first group, heard by selective
+	// squelch as that group (radio_nxdn.c params: rx_gid = the target, not RAN only). Only both blank is RAN only
 	listen_list_t gl;
 	memset(&gl, 0, sizeof gl);
 	strcpy(gl.name, "TGs");
@@ -197,8 +198,10 @@ static void test_conv_load(void)
 	CHECK(codeplug_set_listen_list(1, &gl));
 	c.contact = 0;
 	c.listen_list = 1;
-	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit);
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 20 && !cfg.target_unit &&
+	      cfg.conv.squelch == NXDN_SQUELCH_SELECTIVE);
 	c.listen_list = 0;
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit);
 
 	// A tag without a block: the defaults, receive only
 	c = make("Zeroed", 453200000, 453200000);

@@ -253,8 +253,9 @@ STORED_RAN = 9
 STORED_TX_RAN = 5
 STORED_UNIT = 2345          # the channel's own
 RADIO_UNIT = 4321           # the radio-wide record's: the channel's own comes first
-STORED_TARGET = 0           # no contact: a RAN-only call to the Null Group ID (nxdn-codeplug.md 2)
+STORED_TARGET = 0           # no contact, no RX group list: a RAN-only call to the Null Group ID (nxdn-codeplug.md 2)
 CH_LFLAG1, LFLAG1_ID, CH_DMR_ID, CH_CONTACT = 0x26, 0x80, 0x27, 0x2E    # the channel record (codeplug.md)
+CH_RX_GROUP = 0x2B          # the RX group list: a blank contact takes its first group
 
 
 def new_area(size):
@@ -274,7 +275,8 @@ def make_nxdn(img, number, tx_hz=None):
     img[a + 0x33] |= 0x04               # receive only: the stand-in, whatever the tag allows
     if tx_hz is not None:
         img[a + 0x10:a + 0x14] = img[a + 0x14:a + 0x18] = bcd_hz(tx_hz)
-    img[a + CH_CONTACT:a + CH_CONTACT + 2] = bytes(2)                  # no contact: RAN only (STORED_TARGET)
+    img[a + CH_CONTACT:a + CH_CONTACT + 2] = bytes(2)                  # no contact and no RX group list: RAN only
+    img[a + CH_RX_GROUP] = 0                                            # (STORED_TARGET)
     img[a + CH_LFLAG1] |= LFLAG1_ID
     img[a + CH_DMR_ID:a + CH_DMR_ID + 3] = STORED_UNIT.to_bytes(3, "big")
     tag = bytes([KIND_NXDN, 0xFF]) + name_check(img[a:a + 16]).to_bytes(2, "little") \
