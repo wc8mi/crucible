@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // FD6818 single-chip VHF/UHF transceiver: chip driver, independent of the board
 // (docs/spec/hardware-dm32.md 8). No datasheet exists; register values are the ones the working firmware uses.
 //
@@ -79,6 +80,9 @@ typedef struct {
 	uint16_t r13, r4a;	// 0x13 and 0x4A as they were before AM, written back when AM ends
 	fd6818_agc_t agc;
 #endif
+	bool measure;		// fd6818_rx_measure's set-up is on
+	uint16_t measure_afc;	// 0x73 and 0x48 as they were before it, and 0x48 as it wrote it
+	uint16_t measure_af, measure_af_cut;
 } fd6818_t;
 
 // Registers with a known meaning
@@ -106,6 +110,8 @@ typedef struct {
 #define FD6818_REG_RSSI		0x67
 #define FD6818_REG_GLITCH	0x6A	// glitch count, low byte (fd6818_sql_carrier)
 #define FD6818_REG_TONE1	0x71
+#define FD6818_REG_AFC		0x73	// b4 afc_disable, b13:11 afc_range (fd6818_rx_measure)
+#define FD6818_AFC_DISABLE	0x0010u
 
 // 0x30 states: always through idle between RX and TX (8.3). RX and TX are requests to fd6818_set_state: the variant's
 // sequence ends in these words but may write more before them. dev->state holds the last word written
@@ -181,6 +187,13 @@ void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val);
 uint16_t fd6818_read(fd6818_t *dev, uint8_t reg);
 
 // --- Sequences ---
+
+// Frequency check's receive set-up (hal_radio_t.rx_measure): the AFC off (0x73 bit 4), so the discriminator keeps the
+// carrier's offset, and the AF output gain (0x48 bits 3:0, about 1 dB a step on set-up A) af_cut steps lower, so a DMR
+// burst's swing fits the modem's AF input instead of clipping it. Off puts both words back; 0x48 only if it still
+// holds the word written, since a mode set-up rewrites it with its own. A set-up whose receive or burst tables write
+// 0x48 or 0x73 undoes it at each burst. Task level, the radio task's
+void fd6818_rx_measure(fd6818_t *dev, bool on, uint8_t af_cut);
 
 // Power-on table, then the post-init writes (receiver at 144.000 MHz, AF muted). Task level
 void fd6818_init(fd6818_t *dev);

@@ -352,6 +352,16 @@ bool ui_svc_freq_check(uint32_t now_ms, freq_check_result_t *r)
 	freq_check_poll(&freq_check, now_ms);
 	return freq_check_result(&freq_check, now_ms, r);
 }
+
+void ui_svc_freq_check_measure(bool on)
+{
+	freq_check_measure(on);
+}
+
+bool ui_svc_freq_check_measures(void)
+{
+	return board.radio != NULL && board.radio->rx_measure != NULL;
+}
 #endif
 
 #if CONFIG_NXDN

@@ -78,6 +78,10 @@ uint32_t ui_svc_features(void);
 // the board's latest sample and gives the estimate at now_ms, false while the window is empty. The UI task's only
 void ui_svc_freq_check_start(void);
 bool ui_svc_freq_check(uint32_t now_ms, freq_check_result_t *r);
+// The screen is open (or no longer): the board's measuring set-up on while it is (freq_check_measure)
+void ui_svc_freq_check_measure(bool on);
+// The board changes its receiver to measure (hal_radio_t.rx_measure), which may cost weak stations
+bool ui_svc_freq_check_measures(void);
 #endif
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features

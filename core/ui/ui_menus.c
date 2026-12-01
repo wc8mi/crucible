@@ -6024,7 +6024,9 @@ static const ui_scr_def_t trim_screen = {
 // ppm to 0.01 as the main figure, then the band and channel with Hz on it, whether the reading is steady and the signals
 // counted, in that order where a small display cuts the last. A board whose samples have no slope for the band shows Not calibrated and the raw midpoint instead. OK on a
 // steady, calibrated reading offers Apply to Freq trim, which asks first: a station is only as accurate as its own
-// oscillator. The reading is taken by the UI tick (ui_freq_check_tick), never by the drawing
+// oscillator. Out of range (most bursts clipped) shows which way the station is, and a coarse figure where the board
+// gives one, which Apply takes too: the clean reading after it confirms. While this screen or its Apply is open the
+// board's measuring set-up is on. The reading is taken by the UI tick (ui_freq_check_tick), never by the drawing
 
 static freq_check_result_t fc_r;	// the latest estimate
 static bool fc_have;			// fc_r holds one
@@ -6041,7 +6043,14 @@ static void fc_restart(void)
 void ui_freq_check_tick(uint32_t now_ms)
 {
 	static uint32_t read_ms;
-	if (ui_frame()->scr != SCR_FREQ_CHECK || (!fc_read_now && now_ms - read_ms < 250u))
+	static bool measuring;
+	uint8_t scr = ui_frame()->scr;
+	bool open = scr == SCR_FREQ_CHECK || scr == SCR_FREQ_APPLY;
+	if (open != measuring) {
+		measuring = open;
+		ui_svc_freq_check_measure(open);
+	}
+	if (scr != SCR_FREQ_CHECK || (!fc_read_now && now_ms - read_ms < 250u))
 		return;
 	fc_read_now = false;
 	read_ms = now_ms;
@@ -6055,9 +6064,24 @@ void ui_freq_check_tick(uint32_t now_ms)
 	}
 }
 
+static bool fc_out(void)
+{
+	return fc_have && fc_r.range != FC_RANGE_IN;
+}
+
 static bool fc_can_apply(void)
 {
-	return fc_have && fc_r.calibrated && fc_r.conf == FC_CONF_STEADY;
+	return fc_have && fc_r.calibrated && (fc_out() ? fc_r.coarse : fc_r.conf == FC_CONF_STEADY);
+}
+
+// Out of range: which way the station is, or which extreme clips where the board has no slope
+static const char *fc_range_text(void)
+{
+	if (fc_r.range == FC_RANGE_BOTH)
+		return TR(FCHECK_VALUE_TOO_STRONG, "Too strong");
+	if (fc_r.side != 0)
+		return fc_r.side < 0 ? TR(FCHECK_VALUE_BELOW, "Station below") : TR(FCHECK_VALUE_ABOVE, "Station above");
+	return fc_r.range == FC_RANGE_LOW ? TR(FCHECK_VALUE_LOW, "Midpoint low") : TR(FCHECK_VALUE_HIGH, "Midpoint high");
 }
 
 static const char *fc_band(bool vhf)
@@ -6087,6 +6111,40 @@ static void fc_line(const font_t *f, int y, const char *label, const char *value
 	gfx_text(f, w - 2 - gfx_text_width(f, value), y, value, col);
 }
 
+// Centered lines of text in f from y, broken at spaces where a line would pass the width (inside a word with none,
+// as in Chinese, at a character), while they fit above the hint. Returns the y below the last
+static int fc_wrap(const font_t *f, int y, const char *text, color_t col)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width() - 4;
+	char line[64];
+	while (*text != 0 && y + f->h <= L->hint_y) {
+		size_t n = 0, cut = 0;
+		while (text[n] != 0 && n + 4 < sizeof line) {
+			size_t next = n + 1;
+			while ((text[next] & 0xC0) == 0x80)
+				next++;
+			memcpy(line, text, next);
+			line[next] = 0;
+			if (gfx_text_width(f, line) > w && n > 0)
+				break;
+			n = next;
+			if (text[n] == ' ' || text[n] == 0)
+				cut = n;
+		}
+		if (text[n] != 0 && cut > 0)
+			n = cut;
+		memcpy(line, text, n);
+		line[n] = 0;
+		gfx_text(f, (gfx_width() - gfx_text_width(f, line)) / 2, y, line, col);
+		y += f->h;
+		text += n;
+		while (*text == ' ')
+			text++;
+	}
+	return y;
+}
+
 static void fc_draw(void)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -6099,16 +6157,20 @@ static void fc_draw(void)
 	bool roomy = L->hint_y - y >= big->h + 4 * L->medium->h + 8;
 	const font_t *f = roomy ? L->medium : L->small;
 
-	// The main figure: ppm, or why there is none
+	// The main figure: ppm (coarse in the warning color), or why there is none
+	bool out = fc_out();
 	if (!fc_have) {
 		const char *wait = TR(FCHECK_BODY_WAITING, "Waiting for a signal");
 		gfx_text(unit, (w - gfx_text_width(unit, wait)) / 2, y + (big->h - unit->h) / 2, wait, ui_col.dim);
+	} else if (out && !fc_r.coarse) {
+		const char *o = TR(FCHECK_BODY_OUT_OF_RANGE, "Out of range");
+		gfx_text(unit, (w - gfx_text_width(unit, o)) / 2, y + (big->h - unit->h) / 2, o, ui_col.warn);
 	} else if (fc_r.calibrated) {
 		sb_init(&b, buf, sizeof buf);
-		sb_ppm_num(&b, fc_r.ppb, false);
+		sb_ppm_num(&b, out ? fc_r.coarse_ppb : fc_r.ppb, false);
 		int nw = gfx_text_width(big, buf), uw = gfx_text_width(unit, " ppm");
 		int x = (w - nw - uw) / 2;
-		gfx_text(big, x, y, buf, ui_col.fg);
+		gfx_text(big, x, y, buf, out ? ui_col.warn : ui_col.fg);
 		gfx_text(unit, x + nw, y + big->h - unit->h, " ppm", ui_col.dim);
 	} else {
 		const char *nc = TR(FCHECK_BODY_NOT_CALIBRATED, "Not calibrated");
@@ -6116,6 +6178,10 @@ static void fc_draw(void)
 	}
 	y += big->h + (roomy ? 6 : 2);
 	if (!fc_have) {
+		// The measuring set-up gives up some sensitivity for range
+		if (ui_svc_freq_check_measures()) {
+			fc_wrap(L->small, y, TR(FCHECK_BODY_MAY_MISS, "Measuring may miss distant stations"), ui_col.dim);
+		}
 		ui_draw_bottom(&ui_st, TR(HINT_BACK, "Back"));
 		return;
 	}
@@ -6130,7 +6196,16 @@ static void fc_draw(void)
 		sb_chr(&b, '.');
 		sb_u32(&b, fc_r.hz / 1000u % 1000u, 3);
 		sb_init(&b, buf, sizeof buf);
-		if (fc_r.calibrated) {
+		if (out) {
+			if (fc_r.coarse) {
+				sb_chr(&b, '~');
+				if (fc_r.coarse_hz > 0)
+					sb_chr(&b, '+');
+				sb_i32(&b, fc_r.coarse_hz);
+				sb_str(&b, " Hz");
+			}
+			fc_line(f, y, here, buf, ui_col.warn);
+		} else if (fc_r.calibrated) {
 			if (fc_r.offset_hz > 0)
 				sb_chr(&b, '+');
 			sb_i32(&b, fc_r.offset_hz);
@@ -6147,7 +6222,10 @@ static void fc_draw(void)
 		}
 		y += f->h;
 	}
-	if (y + f->h <= L->hint_y) {
+	if (out && y + f->h <= L->hint_y) {
+		fc_line(f, y, TR(FCHECK_ROW_READING, "Reading"), fc_range_text(), ui_col.warn);
+		y += f->h;
+	} else if (y + f->h <= L->hint_y) {
 		bool steady = fc_r.conf == FC_CONF_STEADY;
 		const char *s = steady ? TR(FCHECK_VALUE_STEADY, "Steady") : TR(FCHECK_VALUE_UNSTEADY, "Unsteady");
 		fc_line(f, y, TR(FCHECK_ROW_READING, "Reading"), s, steady ? ui_col.fg : ui_col.warn);
@@ -6168,9 +6246,13 @@ static bool fc_key(const input_event_t *ev)
 		return false;
 	if (fc_can_apply()) {
 		fc_apply = fc_r;
+		if (fc_out())
+			fc_apply.ppb = fc_r.coarse_ppb;	// a first step: the clean reading after it confirms
 		ui_push(SCR_FREQ_APPLY, 0);
 	} else if (fc_have && !fc_r.calibrated) {
 		ui_toast(TR(FCHECK_TOAST_NOT_CALIBRATED, "Not calibrated: nothing to apply"));
+	} else if (fc_out()) {
+		ui_toast(TR(FCHECK_TOAST_OUT_OF_RANGE, "Out of range: no figure to apply"));
 	} else {
 		ui_toast(TR(FCHECK_TOAST_WAIT_STEADY, "Wait for a steady reading"));
 	}
@@ -6242,6 +6324,10 @@ static const char *fc_apply_body(void)
 	sb_str(&b, TR(FCHECK_ASK_TO, " to "));
 	sb_ppm_num(&b, fc_apply_new(), false);
 	sb_str(&b, " ppm");
+	if (fc_apply.range != FC_RANGE_IN) {
+		sb_chr(&b, ' ');
+		sb_str(&b, TR(FCHECK_ASK_COARSE, "Coarse: check again after."));
+	}
 	return body;
 }
 

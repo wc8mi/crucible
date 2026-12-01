@@ -10,6 +10,7 @@
 #include "radio/radio_sm.h"
 #include "radio/tones.h"
 #include "radio/ref_trim.h"
+#include "radio/freq_check.h"	// the measuring set-up (freq_check_measure_poll)
 #include "settings/settings.h"
 #include "config.h"
 #include "audio/rx_agc.h"
@@ -10716,6 +10717,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 	follow_volume(sm);
 	battery_poll(sm, now_ms);
+	// Frequency check's measuring set-up: on a received DMR channel only, never through the user's transmission
+	freq_check_measure_poll(sm->view.ch.mode == RADIO_MODE_DMR && !sm->ptt && sm->view.state != RS_TX && !sm->hotspot,
+				now_ms);
 #if CONFIG_RADIO_DETOUR
 	detour_poll(sm, now_ms);
 #endif

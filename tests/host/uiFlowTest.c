@@ -1053,6 +1053,23 @@ static const flow_t flows[] = {
 	  "screen=freq-check shows=VHF_146.520 shows=-0.12 shows=-18_Hz", 4, false },
 	{ "Frequency check: Apply adds to the trim already set", "trim ok 7 up ok up up ok down down long:back fcheck:50 ok 6 up ok",
 	  "ok down ok", "set77=30", 3, false },
+	// The measuring set-up: asked for while the screen or its Apply is open, not after
+	{ "Frequency check asks for the measuring set-up", "fcheck", "ok 6 up ok",
+	  "screen=freq-check measure=1 shows=Measuring_may_miss", 4, false },
+	{ "Frequency check: Apply keeps the measuring set-up", "fcheck:50 ok 6 up ok", "ok", "screen=freq-apply measure=1", 1, false },
+	{ "Frequency check: Back ends the measuring set-up", "fcheck ok 6 up ok", "back", "screen=tools measure=0", 1, false },
+	// Out of range: which way, with the coarse figure, which Apply takes as a first step
+	{ "Frequency check out of range shows the way and a coarse figure", "fcheck:-620l", "ok 6 up ok",
+	  "screen=freq-check shows=-0.62 shows=~-272_Hz shows=Station_below hides=Steady", 4, false },
+	{ "Frequency check out of range above", "fcheck:300h", "ok 6 up ok", "screen=freq-check shows=Station_above", 4, false },
+	{ "Frequency check: coarse Apply says to check again", "fcheck:-620l ok 6 up ok", "ok",
+	  "screen=freq-apply shows=Coarse", 1, false },
+	{ "Frequency check: coarse Apply sets the coarse figure", "fcheck:-620l ok 6 up ok", "ok down ok",
+	  "screen=freq-check set77=-620", 3, false },
+	{ "Frequency check too strong has no figure", "fcheck:0o", "ok 6 up ok",
+	  "screen=freq-check shows=Out_of_range shows=Too_strong hides=ppm", 4, false },
+	{ "Frequency check: too strong has nothing to apply", "fcheck:0o ok 6 up ok", "ok",
+	  "screen=freq-check toast=Out_of_range:_no_figure_to_apply set77=0", 1, false },
 #endif
 #if CONFIG_BACKLIGHT_TEST
 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three

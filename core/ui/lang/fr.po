@@ -3429,6 +3429,31 @@ msgid "Up to 10.00 ppm"
 msgstr "Max 10,00 ppm"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_TOO_STRONG"
+msgid "Too strong"
+msgstr "Trop fort"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_BELOW"
+msgid "Station below"
+msgstr "Station en dessous"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_ABOVE"
+msgid "Station above"
+msgstr "Station au-dessus"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_LOW"
+msgid "Midpoint low"
+msgstr "Milieu bas"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_HIGH"
+msgid "Midpoint high"
+msgstr "Milieu haut"
+
+#: core/ui/ui_menus.c
 msgctxt "FCHECK_TITLE"
 msgid "Frequency check"
 msgstr "Contrôle fréquence"
@@ -3439,14 +3464,29 @@ msgid "Waiting for a signal"
 msgstr "Attente d'un signal"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_OUT_OF_RANGE"
+msgid "Out of range"
+msgstr "Hors plage"
+
+#: core/ui/ui_menus.c
 msgctxt "FCHECK_BODY_NOT_CALIBRATED"
 msgid "Not calibrated"
 msgstr "Non calibré"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_MAY_MISS"
+msgid "Measuring may miss distant stations"
+msgstr "La mesure peut manquer les stations lointaines"
+
+#: core/ui/ui_menus.c
 msgctxt "FCHECK_ROW_RAW"
 msgid "Raw midpoint"
 msgstr "Milieu brut"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_READING"
+msgid "Reading"
+msgstr "Mesure"
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_VALUE_STEADY"
@@ -3457,11 +3497,6 @@ msgstr "Stable"
 msgctxt "FCHECK_VALUE_UNSTEADY"
 msgid "Unsteady"
 msgstr "Instable"
-
-#: core/ui/ui_menus.c
-msgctxt "FCHECK_ROW_READING"
-msgid "Reading"
-msgstr "Mesure"
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_ROW_SIGNALS"
@@ -3477,6 +3512,11 @@ msgstr "OK appliquer  Retour"
 msgctxt "FCHECK_TOAST_NOT_CALIBRATED"
 msgid "Not calibrated: nothing to apply"
 msgstr "Non calibré: rien à appliquer"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_OUT_OF_RANGE"
+msgid "Out of range: no figure to apply"
+msgstr "Hors plage : rien à appliquer"
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_TOAST_WAIT_STEADY"
@@ -3507,6 +3547,11 @@ msgstr "Seulement si cette station est précise."
 msgctxt "FCHECK_ASK_TO"
 msgid " to "
 msgstr " à "
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ASK_COARSE"
+msgid "Coarse: check again after."
+msgstr "Approché : revérifiez ensuite."
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_APPLY_TITLE"

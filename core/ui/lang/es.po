@@ -3429,6 +3429,31 @@ msgid "Up to 10.00 ppm"
 msgstr "Hasta 10.00 ppm"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_TOO_STRONG"
+msgid "Too strong"
+msgstr "Demasiado fuerte"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_BELOW"
+msgid "Station below"
+msgstr "Estación por debajo"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_ABOVE"
+msgid "Station above"
+msgstr "Estación por encima"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_LOW"
+msgid "Midpoint low"
+msgstr "Punto medio bajo"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_VALUE_HIGH"
+msgid "Midpoint high"
+msgstr "Punto medio alto"
+
+#: core/ui/ui_menus.c
 msgctxt "FCHECK_TITLE"
 msgid "Frequency check"
 msgstr "Comprobar frecuencia"
@@ -3439,14 +3464,29 @@ msgid "Waiting for a signal"
 msgstr "Esperando señal"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_OUT_OF_RANGE"
+msgid "Out of range"
+msgstr "Fuera de rango"
+
+#: core/ui/ui_menus.c
 msgctxt "FCHECK_BODY_NOT_CALIBRATED"
 msgid "Not calibrated"
 msgstr "Sin calibrar"
 
 #: core/ui/ui_menus.c
+msgctxt "FCHECK_BODY_MAY_MISS"
+msgid "Measuring may miss distant stations"
+msgstr "La medida puede perder estaciones lejanas"
+
+#: core/ui/ui_menus.c
 msgctxt "FCHECK_ROW_RAW"
 msgid "Raw midpoint"
 msgstr "Punto medio bruto"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ROW_READING"
+msgid "Reading"
+msgstr "Lectura"
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_VALUE_STEADY"
@@ -3457,11 +3497,6 @@ msgstr "Estable"
 msgctxt "FCHECK_VALUE_UNSTEADY"
 msgid "Unsteady"
 msgstr "Inestable"
-
-#: core/ui/ui_menus.c
-msgctxt "FCHECK_ROW_READING"
-msgid "Reading"
-msgstr "Lectura"
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_ROW_SIGNALS"
@@ -3477,6 +3512,11 @@ msgstr "OK aplicar  Atrás"
 msgctxt "FCHECK_TOAST_NOT_CALIBRATED"
 msgid "Not calibrated: nothing to apply"
 msgstr "Sin calibrar: nada que aplicar"
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_TOAST_OUT_OF_RANGE"
+msgid "Out of range: no figure to apply"
+msgstr "Fuera de rango: nada que aplicar"
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_TOAST_WAIT_STEADY"
@@ -3507,6 +3547,11 @@ msgstr "Solo si esta estación es precisa."
 msgctxt "FCHECK_ASK_TO"
 msgid " to "
 msgstr " a "
+
+#: core/ui/ui_menus.c
+msgctxt "FCHECK_ASK_COARSE"
+msgid "Coarse: check again after."
+msgstr "Aproximado: compruebe después."
 
 #: core/ui/ui_menus.c
 msgctxt "FCHECK_APPLY_TITLE"

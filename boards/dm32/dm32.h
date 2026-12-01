@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Internal interfaces between the DM-32UV board files
 #ifndef DM32_H
 #define DM32_H
@@ -7,6 +8,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "board.h"
+#include "config.h"
+#include "hal_rx_carrier.h"
 #include "cal/baofeng/baofeng_cal.h"
 #include "hal_flash.h"
 #include "dmr_glue.h"
@@ -24,6 +27,8 @@ extern const hal_input_t dm32_input;
 uint32_t dm32_input_ptt_ignored(void);
 bool dm32_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
 extern const hal_radio_t dm32_radio;
+// Frequency check's calibration, [0] UHF and [1] VHF (board_t.rx_carrier_cal): set-up B's is cleared at init
+extern rx_carrier_cal_t dm32_rx_carrier_cal[2];
 // The debug link's CHIP_REG for the FD6818 (board.chip_reg)
 bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 extern const hal_power_t dm32_power;

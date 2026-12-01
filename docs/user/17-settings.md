@@ -470,8 +470,13 @@ transmissions.
 | Reading | **Steady**: the last readings agree. **Unsteady**: wait, or find a stronger station |
 | Signals | How many transmissions the reading uses |
 | Not calibrated | Your radio has no measured scale for this band yet. It shows the raw midpoint for bench tests |
+| Out of range | The station is too far off to measure exactly. **Station below** or **Station above** says which way. Where the radio can estimate it, a rough ppm shows in the warning color, with ~ on the Hz. **Too strong**: no estimate |
+
+On some radios the receiver changes while the tool is open, so that it can measure. It goes back when you leave the
+tool, change mode or transmit. While the tool is open, the radio may not hear distant stations.
 
 On a steady reading, **OK** offers to apply it to that band's **Freq trim**. The radio asks first, with No selected:
 apply it only if the station is accurate. A hotspot or repeater can be off frequency itself, and a repeater may be
 1 ppm off within its standard. The trim becomes its current value plus the reading, in 0.01 ppm steps. The check
-starts again on the new trim: a second reading near 0.00 confirms it.
+starts again on the new trim: a second reading near 0.00 confirms it. A rough reading out of range can be applied the
+same way, as a first step: check again after it, and apply the exact reading that follows.

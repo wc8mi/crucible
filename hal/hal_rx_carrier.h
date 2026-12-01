@@ -22,10 +22,15 @@ typedef struct {
 // A band's calibration of the samples (board_t.rx_carrier_cal, [0] UHF and [1] VHF; core/radio/freq_check.h): the
 // station's carrier minus where the radio listens, in Hz, is (midpoint_q4 - zero_q4) / 16 x mhz_per_count / 1000.
 // The midpoint is (low + high) / 2 in counts x 16. mhz_per_count is signed (a high-side mixer turns the slope over);
-// 0 = not calibrated, and the screen shows the raw midpoint
+// 0 = not calibrated, and the screen shows the raw midpoint. With hal_radio_t.rx_measure, all of it holds for the
+// measuring set-up
 typedef struct rx_carrier_cal {
 	int32_t mhz_per_count;	// milli-Hz of carrier offset per count of midpoint
 	int32_t zero_q4;	// the midpoint of a carrier on frequency, counts x 16
+	// A DMR burst's typical span (high - low), counts x 16: with one extreme at the limit, the other one less half
+	// this gives a coarse midpoint (freq_check_result_t.coarse_hz). It varies with the station's deviation, so the
+	// coarse reading is good to some 150 Hz. 0 = none
+	int32_t span_q4;
 } rx_carrier_cal_t;
 
 #endif

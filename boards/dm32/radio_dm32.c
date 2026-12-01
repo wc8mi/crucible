@@ -363,6 +363,11 @@ static void rf_detect(void)
 	uint8_t i = fd6818_detect(&fd, &fd_bus.bus, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
 	rf_b = i == 1;
 	rf_unlocked = i == 2;
+#if CONFIG_FREQ_CHECK
+	if (rf_b) {
+		dm32_rx_carrier_cal[0] = (rx_carrier_cal_t){ 0 };	// measured on set-up A only
+	}
+#endif
 	fd6818_set_state(&fd, FD6818_STATE_IDLE);
 	if (rf_b) {
 		fd6818_write(&fd, FD_REG_7D, FD_7D_B);
@@ -411,6 +416,36 @@ static void wake(void)
 	}
 }
 
+#if CONFIG_FREQ_CHECK
+// ---- Frequency check's measuring set-up (hal_radio_t.rx_measure) ----
+
+// The AF output gain cut: 2 steps (about 2 dB) puts a DMR burst's swing inside the HR_C7000's AF input, so the carrier
+// samples stop clipping, and keeps decode; 4 lost sync (u52 bench 6a/6b, set-up A)
+#define MEASURE_AF_CUT	2u
+
+// The carrier samples' calibration under that set-up, set-up A (u52 bench 6a: 312 counts a kHz over the step medians,
+// R^2 0.99; span 2042 counts). UHF only, as measured; VHF and set-up B are not calibrated. The midpoint of a carrier on
+// frequency is not known yet (u52 run 7: a fixed offset or the bench's own), so zero is 0
+rx_carrier_cal_t dm32_rx_carrier_cal[2] = {
+	{ .mhz_per_count = 3205, .zero_q4 = 0, .span_q4 = 2042 * 16 },
+	{ 0 },
+};
+
+static bool measure_want;	// the core asks for the set-up (radio task)
+
+// On while asked for in DMR. Set-up B writes its own 0x48 on each burst and isn't measured: nothing changes there
+static void measure_apply(void)
+{
+	fd6818_rx_measure(&fd, measure_want && mode == RADIO_MODE_DMR && !rf_b, MEASURE_AF_CUT);
+}
+
+static void rx_measure(bool on)
+{
+	measure_want = on;
+	measure_apply();
+}
+#endif
+
 // Set-up B's two receive sub-audio words: DCS one pair, CTCSS and no tone the other
 static void css_words(bool dcs)
 {
@@ -428,6 +463,9 @@ static void set_mode(radio_mode_t m)
 	if (m == mode) {
 		return;
 	}
+#if CONFIG_FREQ_CHECK
+	fd6818_rx_measure(&fd, false, 0);	// the mode's table rewrites 0x48; 0x73 back first
+#endif
 	if (m == RADIO_MODE_DMR && CONFIG_DMR) {
 		fd6818_set_mode(&fd, FD6818_MODE_DMR);	// the FM channel's receive tone off (0x51 would key it on the 4FSK)
 		css_words(false);
@@ -446,6 +484,9 @@ static void set_mode(radio_mode_t m)
 		mode = RADIO_MODE_FM;
 	}
 	have_rx = false;	// the next rx() retunes everything
+#if CONFIG_FREQ_CHECK
+	measure_apply();	// back on in DMR if the core still asks: it saw no change when the mode came straight back
+#endif
 }
 
 // FM (or DMR) receive, or AM in FM mode: the same set-up, only the FD6818's AF output differs. keep (the end of a DMR
@@ -978,6 +1019,9 @@ const hal_radio_t dm32_radio = {
 #endif
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,
+#if CONFIG_FREQ_CHECK
+	.rx_measure = rx_measure,
+#endif
 };
 
 // The shared PTT line's gate trusts no new press while this is set (drivers/input/sharedptt)

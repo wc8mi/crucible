@@ -148,6 +148,9 @@ const board_t board = {
 #endif
 	.system = &hrc_system,
 	.chip_reg = dm32_chip_reg,
+#if CONFIG_FREQ_CHECK
+	.rx_carrier_cal = dm32_rx_carrier_cal,
+#endif
 	.hw_line = hw_line,
 #if CONFIG_BCAST_FM
 	.bcast = &rda5807m_hal,

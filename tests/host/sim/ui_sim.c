@@ -2085,8 +2085,10 @@ static const hal_hwopt_t sim_hwopts[] = {
 static bool ref_trim;
 #if CONFIG_FREQ_CHECK
 // Receive carrier samples (Tools > Frequency check) only with an "fcheck" token: "fcheck" waits for a signal,
-// "fcheck:<ppb>[u][v]" reads that offset (u unsteady, v on VHF), "fcheck:raw" a board with no slope (raw midpoint)
-static bool fcheck_radio, fcheck_have;
+// "fcheck:<ppb>[u][v]" reads that offset (u unsteady, v on VHF), "fcheck:raw" a board with no slope (raw midpoint).
+// Out of range: l (most bursts low, the station below) or h (above) with a coarse figure of ppb, o (both extremes, no
+// figure). The board has a measuring set-up: the measure check says whether the UI asks for it
+static bool fcheck_radio, fcheck_have, fcheck_measure;
 static freq_check_result_t fcheck_r;
 static bool fcheck_token(const char *arg)
 {
@@ -2113,6 +2115,14 @@ static bool fcheck_token(const char *arg)
 			fcheck_r.count = 3;
 		} else if (*end == 'v') {
 			fcheck_r.vhf = true;
+		} else if (*end == 'l' || *end == 'h') {
+			fcheck_r.range = *end == 'l' ? FC_RANGE_LOW : FC_RANGE_HIGH;
+			fcheck_r.side = *end == 'l' ? -1 : 1;
+			fcheck_r.coarse = true;
+			fcheck_r.conf = FC_CONF_NONE;
+		} else if (*end == 'o') {
+			fcheck_r.range = FC_RANGE_BOTH;
+			fcheck_r.conf = FC_CONF_NONE;
 		} else {
 			return false;
 		}
@@ -2121,9 +2131,15 @@ static bool fcheck_token(const char *arg)
 	fcheck_r.calibrated = true;
 	fcheck_r.ppb = (int32_t)ppb;
 	fcheck_r.offset_hz = (int32_t)((int64_t)ppb * fcheck_r.hz / 1000000000);
+	if (fcheck_r.coarse) {
+		fcheck_r.coarse_ppb = fcheck_r.ppb;
+		fcheck_r.coarse_hz = fcheck_r.offset_hz;
+	}
 	return true;
 }
 void ui_svc_freq_check_start(void) {}
+void ui_svc_freq_check_measure(bool on) { fcheck_measure = on; }
+bool ui_svc_freq_check_measures(void) { return fcheck_radio; }
 bool ui_svc_freq_check(uint32_t at_ms, freq_check_result_t *r)
 {
 	(void)at_ms;
@@ -3563,6 +3579,9 @@ static bool check(const char *kv, char *err, size_t len)
 								     view.ch.mode == RADIO_MODE_YSF ? "ysf" :
 								     view.ch.mode == RADIO_MODE_M17 ? "m17" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
+#if CONFIG_FREQ_CHECK
+	else if (strcmp(key, "measure") == 0) snprintf(got, sizeof got, "%u", fcheck_measure ? 1u : 0u);
+#endif
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 	else if (strcmp(key, "aes_recover") == 0) snprintf(got, sizeof got, "%u", sim_aes_recover_choice);
 #endif

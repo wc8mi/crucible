@@ -1414,7 +1414,7 @@ bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e)
 
 #if CONFIG_RX_CARRIER
 // Where PHASE_OUT's extrema saturate on receive: two HR_C7000 boards read exactly +1216 / -1213 on a strong DMR signal
-// (modem-hrc7000.md 2, hardware-dm1801pro.md), and the DM-32 frequency check bench (2026-12-01) held that pair burst
+// (modem-hrc7000.md 2, hardware-dm1801pro.md), and a frequency check bench on an FD6818 radio (2026-12-01) held that pair burst
 // after burst, at every trim step where the station sat near the radio's frequency. With the receiver's AFC off, an
 // offset moved one extreme off it while the other stayed: the AF input clips, so a midpoint is a carrier reading only
 // when neither extreme is at the limit

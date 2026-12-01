@@ -2,7 +2,8 @@
 // Copyright (c) 2026 David Behnke
 // Frequency check's estimator (core/radio/freq_check.c, docs/spec/radio-features.md 6.3) on simulated receive
 // carrier samples: what it drops (transmit, stale, clipped, narrow, the same burst twice), the robust average, the
-// window, the confidence, the ppm through a band's slope, and the trim Apply sets.
+// window, the confidence, the ppm through a band's slope, the out-of-range gate and its coarse figure, and the trim
+// Apply sets.
 #include <stdio.h>
 #include "radio/freq_check.h"
 
@@ -18,7 +19,7 @@ static const rx_carrier_cal_t cal[2] = {
 	{ .mhz_per_count = 1000, .zero_q4 = 0 },
 	{ .mhz_per_count = -2000, .zero_q4 = 3 * 16 },
 };
-static const rx_carrier_cal_t uncal[2] = { { 0, 0 }, { 0, 0 } };
+static const rx_carrier_cal_t uncal[2] = { { 0 }, { 0 } };
 
 static uint32_t now;
 
@@ -99,7 +100,7 @@ static void test_vhf_slope(void)
 	CHECK(freq_check_result(&fc, now, &r));
 	CHECK(r.calibrated && r.vhf && r.offset_hz == -200 && r.ppb == -1379);
 	// The UHF calibration alone leaves VHF uncalibrated
-	const rx_carrier_cal_t uhf_only[2] = { { 1000, 0 }, { 0, 0 } };
+	const rx_carrier_cal_t uhf_only[2] = { { .mhz_per_count = 1000 }, { 0 } };
 	freq_check_init(&fc, uhf_only);
 	feed(&fc, burst(103, 1500, 1000), VHF, 0, false);
 	CHECK(freq_check_result(&fc, now, &r) && !r.calibrated && r.vhf && r.ppb == 0);
@@ -114,7 +115,7 @@ static void test_rejects(void)
 	CHECK(feed(&fc, burst(0, 2000, FREQ_CHECK_STALE_US), UHF, 0, false) == FC_OK);
 	CHECK(feed(&fc, burst(6200, 2000, 1000), UHF, 0, false) == FC_CLIPPED);	// high 8200: the 14-bit limit
 	CHECK(feed(&fc, burst(-6200, 2000, 1000), UHF, 0, false) == FC_CLIPPED);
-	// A source that saturates sooner (rx_carrier_sample_t.limit): the DM-32 bench's -1213 / +1216 at every step near
+	// A source that saturates sooner (rx_carrier_sample_t.limit): the bench radio's -1213 / +1216 at every step near
 	// the station's frequency, and one extreme held there while the other moved with an offset
 	rx_carrier_sample_t sat = { .source = RX_CARRIER_PHASE_EXTREMA, .low = -1213, .high = 1216, .limit = 1216 };
 	CHECK(feed(&fc, sat, UHF, 0, false) == FC_CLIPPED);
@@ -259,6 +260,92 @@ static void test_apply(void)
 	CHECK(freq_check_apply_ppb(-2130, 4) == -2130);	// under half a step: no change
 }
 
+// A source saturating at +-1216 (an FD6818 measuring set-up): low and high as given
+static rx_carrier_sample_t sat(int low, int high)
+{
+	return (rx_carrier_sample_t){ .source = RX_CARRIER_PHASE_EXTREMA, .low = (int16_t)low, .high = (int16_t)high,
+				      .limit = 1216, .age_us = 500 };
+}
+
+// Out of range: over half the bursts clipped gives the way and a coarse figure from the free extreme, not a reading
+// from the clean few
+static void test_out_of_range(void)
+{
+	// 3205 mHz a count (u52 bench 6a), a typical span of 2042 counts; VHF a negative slope
+	static const rx_carrier_cal_t dm[2] = {
+		{ .mhz_per_count = 3205, .zero_q4 = 0, .span_q4 = 2042 * 16 },
+		{ .mhz_per_count = -3205, .zero_q4 = 0, .span_q4 = 2042 * 16 },
+	};
+	freq_check_t fc;
+	freq_check_result_t r;
+	freq_check_init(&fc, dm);
+
+	// The station 700 Hz below: the midpoint -218, the low extreme past the limit, the high one free at 803. Two clean
+	// bursts that happened to swing less on the low side read biased high (-150): they don't count
+	feed(&fc, sat(-900, 600), UHF, 0, false);
+	feed(&fc, sat(-900, 600), UHF, 0, false);
+	for (int i = 0; i < 6; i++) {
+		CHECK(feed(&fc, sat(-1216, 803), UHF, 0, false) == FC_CLIPPED);
+	}
+	CHECK(freq_check_result(&fc, now, &r));
+	CHECK(r.range == FC_RANGE_LOW && r.side == -1 && r.calibrated && r.conf == FC_CONF_NONE);
+	CHECK(r.coarse && r.coarse_hz == -699 && r.coarse_ppb == -1588);	// -218 x 3.205 Hz; / 440 MHz
+
+	// The same burst polled twice is one, clipped too
+	freq_check_ctx_t ctx = { .now_ms = now, .hz = UHF, .trim_ppb = 0 };
+	rx_carrier_sample_t s = sat(-1216, 803);
+	CHECK(freq_check_add(&fc, &s, &ctx) == FC_CLIPPED);
+	CHECK(freq_check_add(&fc, &s, &ctx) == FC_DUP);
+	now += 60;
+
+	// Half clipped is still in range: the clean ones make the reading
+	freq_check_reset(&fc);
+	for (int i = 0; i < 4; i++) {
+		feed(&fc, sat(-1000, 1000), UHF, 0, false);
+		feed(&fc, sat(-1216, 803), UHF, 0, false);
+	}
+	CHECK(freq_check_result(&fc, now, &r) && r.range == FC_RANGE_IN && r.mid_q4 == 0 && !r.coarse);
+
+	// Too few bursts to call: nothing yet
+	freq_check_reset(&fc);
+	for (int i = 0; i < FREQ_CHECK_RANGE_MIN - 1; i++) {
+		feed(&fc, sat(-1216, 803), UHF, 0, false);
+	}
+	CHECK(!freq_check_result(&fc, now, &r));
+
+	// The high extreme on a negative slope: the midpoint high, the carrier low, the station below
+	freq_check_reset(&fc);
+	for (int i = 0; i < 5; i++) {
+		feed(&fc, sat(-803, 1216), VHF, 0, false);
+	}
+	CHECK(freq_check_result(&fc, now, &r) && r.range == FC_RANGE_HIGH && r.side == -1 && r.coarse);
+	CHECK(r.coarse_hz == -699);	// +218 counts at -3.205 Hz
+
+	// Both extremes: too strong, no figure
+	freq_check_reset(&fc);
+	for (int i = 0; i < 5; i++) {
+		feed(&fc, sat(-1216, 1216), UHF, 0, false);
+	}
+	CHECK(freq_check_result(&fc, now, &r) && r.range == FC_RANGE_BOTH && r.side == 0 && !r.coarse);
+
+	// No typical span: the way, but no coarse figure; uncalibrated: neither
+	static const rx_carrier_cal_t nospan[2] = { { .mhz_per_count = 3205 }, { 0 } };
+	freq_check_init(&fc, nospan);
+	for (int i = 0; i < 5; i++) {
+		feed(&fc, sat(-1216, 803), UHF, 0, false);
+	}
+	CHECK(freq_check_result(&fc, now, &r) && r.range == FC_RANGE_LOW && r.side == -1 && !r.coarse);
+	freq_check_init(&fc, uncal);
+	for (int i = 0; i < 5; i++) {
+		feed(&fc, sat(-1216, 803), UHF, 0, false);
+	}
+	CHECK(freq_check_result(&fc, now, &r) && r.range == FC_RANGE_LOW && r.side == 0 && !r.calibrated && !r.coarse);
+
+	// Bursts leave the range test with the window
+	now += FREQ_CHECK_WINDOW_MS + 1;
+	CHECK(!freq_check_result(&fc, now, &r));
+}
+
 int main(void)
 {
 	now = 1000;
@@ -270,6 +357,7 @@ int main(void)
 	test_unsteady();
 	test_window_and_context();
 	test_apply();
+	test_out_of_range();
 	printf("freqCheckTest: %s (%d failures)\n", failures ? "FAILED" : "passed", failures);
 	return failures != 0;
 }
