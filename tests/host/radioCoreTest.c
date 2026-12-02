@@ -28,6 +28,8 @@
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
 #include "radio/mic_gain.h"
+#include "radio/digital_agc.h"
+#include "dsp/tx_level.h"
 #include "dsp/mic_gain.h"
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
@@ -9589,6 +9591,50 @@ static bool r_p25_keying_block(uint32_t hz, radio_bw_t bw, uint8_t power, const 
 	return r_tx(hz, bw, power, subtone);
 }
 
+// Digital AGC TX Off takes each TX level row's own value (u66): the setting stored and applied as the menu does
+// (set, then apply) reaches each profile's leveling target, and the switch On brings back the defaults
+static void tx_level_set(uint8_t id, int32_t v)
+{
+	CHECK(ui_svc_setting_set(id, v));
+	ui_svc_apply(id, v);
+}
+
+static void test_tx_level_manual(void)
+{
+	start();
+	tx_level_set(UI_SET_AGC_TX_AUTO, 0);
+	CHECK(ui_svc_setting_get(UI_SET_AGC_TX_AUTO) == 0);
+	static const struct { uint8_t id; int db; } rows[] = {
+		{ UI_SET_TX_LEVEL_P25, -36 }, { UI_SET_TX_LEVEL_DMR, -33 }, { UI_SET_TX_LEVEL_NXDN, -22 },
+		{ UI_SET_TX_LEVEL_YSF, -17 }, { UI_SET_TX_LEVEL_M17, -40 },
+	};
+	for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		tx_level_set(rows[i].id, TX_LEVEL_CHOICE_OF_DBFS(rows[i].db));
+		CHECK(ui_svc_setting_get(rows[i].id) == TX_LEVEL_CHOICE_OF_DBFS(rows[i].db));
+	}
+	uint16_t want_p25 = tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-36));
+#if CONFIG_P25_TX_AGC
+	CHECK(p25VoiceTxTarget() == want_p25);
+#endif
+#if CONFIG_TX_MIC_LIMITER
+	CHECK(ambeVoiceTxTarget(AMBE_TX_DMR) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-33)));
+	CHECK(ambeVoiceTxTarget(AMBE_TX_NXDN) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-22)));
+	CHECK(ambeVoiceTxTarget(AMBE_TX_YSF) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-17)));
+#endif
+	// Every setting applied again, as at start-up (ui_app's reset)
+	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
+		ui_svc_apply(id, ui_svc_setting_get(id));
+#if CONFIG_P25_TX_AGC
+	CHECK(p25VoiceTxTarget() == want_p25);
+#endif
+	tx_level_set(UI_SET_AGC_TX_AUTO, 1);
+#if CONFIG_P25_TX_AGC
+	CHECK(p25VoiceTxTarget() == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(DAGC_P25_TX_DB)));
+#endif
+	CHECK(ui_svc_setting_get(UI_SET_TX_LEVEL_P25) == TX_LEVEL_CHOICE_OF_DBFS(-36));	// the row keeps its value
+	(void)want_p25;
+}
+
 static void test_p25_mic_gain(void)
 {
 	radio_p25_end();	// Release the previous case's PCM callback before the fixture resets it.
@@ -9840,6 +9886,7 @@ static void test_p25(void)
 #endif
 	test_p25_tx();
 	test_p25_mic_gain();
+	test_tx_level_manual();
 	test_p25_denied();
 	test_p25_leave();
 	test_p25_vfo();

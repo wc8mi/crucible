@@ -119,6 +119,10 @@ block's marker is now 0xAA. A record marked 0xA6 has each TX level byte (`tx_lev
 RAM; the next save keeps it. A record without the block moves `tx_level_dmr` and `tx_level_ysf`. A byte past the old
 list reads Off (or unset). Older firmware reading a 0xAA record sees another marker and loads the block's defaults.
 
+The menu edits a TX level row with Up and Down; each step is stored and applied at once. First the step was only
+stored on OK, and a PTT press during the edit sent the level stored before, not the one shown (u66, found on a radio
+during a test). OK now closes the edit, and Back stores the level the edit opened with again.
+
 ## Plan
 
 | Step | Work | Needs a radio |

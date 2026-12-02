@@ -75,6 +75,22 @@
 #define TL_P25_TX	TL_MIC TL_M17 TL_YSF TL_NXDN " up"
 #define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
+// The TX level rows under the Digital AGC TX switch, going down: DMR, P25, NXDN, YSF, M17 (the ones this build has)
+#if CONFIG_P25_TX_AGC
+#define TLD_P25TX " down"
+#else
+#define TLD_P25TX ""
+#endif
+#if CONFIG_NXDN
+#define TLD_NXDN " down"
+#else
+#define TLD_NXDN ""
+#endif
+#if CONFIG_YSF
+#define TLD_YSF " down"
+#else
+#define TLD_YSF ""
+#endif
 #define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
 #define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
 #define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
@@ -1605,6 +1621,34 @@ static const flow_t flows[] = {
 	  "screen=group focus=DMR_TX_level shows=Off", 4, false },
 	{ "S DMR TX level: Up stops at -10", TL_AGC_TX " ok down", "ok up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up ok",
 	  "screen=group focus=DMR_TX_level shows=-10_dBFS", 35, false },
+	// Each Up/Down step is stored and applied at once (u66): PTT during the edit sends what the row shows, OK only
+	// closes the edit and Back applies the value it opened with again. txapply_*: the choice the radio core got
+	{ "S DMR TX level: a step applies without OK", TL_AGC_TX " ok down", "ok up up",
+	  "screen=group focus=DMR_TX_level shows=-39_dBFS txapply_dmr=2", 3, false },
+	{ "S DMR TX level: Back applies the opening value", TL_AGC_TX " ok down ok up up ok", "ok up up back",
+	  "screen=group focus=DMR_TX_level shows=-39_dBFS txapply_dmr=2", 4, false },
+	{ "S DMR TX level: PTT mid-edit sends the shown value", TL_AGC_TX " ok down", "ok up up up ptt",
+	  "txapply_dmr=3 tx=1", 5, false },
+#if CONFIG_P25_TX_AGC
+	{ "S P25 TX level: a step applies without OK", TL_AGC_TX " ok down down", "ok up up",
+	  "screen=group focus=P25_TX_level shows=-24_dBFS txapply_p25=17", 3, false },
+	{ "S P25 TX level: Back applies the opening value", TL_AGC_TX " ok down down", "ok down down back",
+	  "screen=group focus=P25_TX_level shows=-26_dBFS txapply_p25=15", 4, false },
+	{ "S P25 TX level: PTT mid-edit sends the shown value", TL_AGC_TX " ok down down", "ok down ptt",
+	  "txapply_p25=14 tx=1", 3, false },
+#endif
+#if CONFIG_NXDN
+	{ "S NXDN TX level: a step applies without OK", TL_AGC_TX " ok down" TLD_P25TX " down", "ok up",
+	  "screen=group focus=NXDN_TX_level shows=-40_dBFS txapply_nxdn=1", 2, false },
+#endif
+#if CONFIG_YSF
+	{ "S YSF TX level: a step applies without OK", TL_AGC_TX " ok down" TLD_P25TX TLD_NXDN " down", "ok up",
+	  "screen=group focus=YSF_TX_level shows=-40_dBFS txapply_ysf=1", 2, false },
+#endif
+#if CONFIG_M17
+	{ "S M17 TX level: a step applies without OK", TL_AGC_TX " ok down" TLD_P25TX TLD_NXDN TLD_YSF " down", "ok up",
+	  "screen=group focus=M17_TX_level shows=-29_dBFS txapply_m17=12", 2, false },
+#endif
 #if CONFIG_YSF
 	{ "S YSF TX level row", "", TL_YSF_TX, "screen=group focus=YSF_TX_level", 14, false },
 #endif

@@ -8559,6 +8559,7 @@ static void sc_summary(char *out, size_t len, uint8_t ev)
 static bool set_editing;
 static bool set_typed;		// digits typed into the editor since it opened
 static int32_t set_value;
+static int32_t set_list_was;	// set_list_edits: the row's value when its edit opened, which Back puts back
 
 static const set_item_t *set_item_at(uint16_t i)
 {
@@ -8878,8 +8879,9 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 
 }
 
-// A long list (the TX levels' 32) is edited as a number is: OK opens it, Up and Down step through its values without
-// wrapping, OK stores and Back leaves it unchanged. A short list steps on with each OK
+// A long list (the TX levels' 32) is edited with Up and Down: OK opens it, each step through its values (no wrapping)
+// is stored and applied at once, so PTT during the edit sends what the row shows (u66); OK closes, Back puts back the
+// value it opened with. Leaving any other way keeps the shown value. A short list steps on with each OK
 static bool set_list_edits(const set_item_t *s)
 {
 #if CONFIG_TX_MIC_LIMITER || CONFIG_P25_TX_AGC
@@ -9050,11 +9052,10 @@ static void group_select(uint16_t i, bool hold)
 	case ST_LIST: {
 		if (set_list_edits(s)) {
 			if (set_editing) {
-				set_editing = false;
-				set_store(s, set_value);
+				set_editing = false;	// each step is stored already
 			} else {
 				set_editing = true;
-				set_value = s->values[set_list_index(s, v)];
+				set_value = set_list_was = s->values[set_list_index(s, v)];
 			}
 			break;
 		}
@@ -9182,18 +9183,23 @@ static bool group_key(const input_event_t *ev)
 	if (set_list_edits(s)) {
 		if (dir != 0 && ev->gesture != GESTURE_UP) {
 			int k = set_list_index(s, set_value) + dir;
-			set_value = s->values[k < 0 ? 0 : k >= s->n ? s->n - 1 : k];
+			int32_t v = s->values[k < 0 ? 0 : k >= s->n ? s->n - 1 : k];
+			if (v != set_value) {
+				set_value = v;
+				set_store(s, v);
+			}
 			ui_dirty();
 			return true;
 		}
 		if (ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
 			set_editing = false;
-			set_store(s, set_value);
 			ui_dirty();
 			return true;
 		}
 		if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 			set_editing = false;
+			if (set_value != set_list_was)
+				set_store(s, set_list_was);
 			ui_dirty();
 			return true;
 		}
