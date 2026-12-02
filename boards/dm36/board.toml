@@ -72,15 +72,16 @@ end = 0x6E8000
 what = "sparse radio-owned sectors (hardware-dm36.md 10)"
 
 [flash.bootloader]
-keys = "PTT and SK1"	# confirmed on the owner's radio (2026-12-01)
+keys = "PTT and SK1 (the bottom side key)"	# confirmed on the owner's radio (2026-12-01)
 hold = ["ptt", "sk1"]
 steps = [
 	"Turn the radio off and connect the programming cable.",
 	"Hold PTT and SK1.",
-	"Turn the radio on while you hold both keys.",
+	"Turn the radio on while you hold both keys. The green LED lights.",
 	"Release the keys.",
 ]
 id = "BFUV36-V1"
+sign = "The green LED lights"
 
 # The universal HR_C7000 stub's board profile: the radio's backup was read through it (hardware-dm36.md 2); no
 # data flash write test region until a writable area is established (hardware-dm36.md 10)
