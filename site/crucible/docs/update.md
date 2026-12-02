@@ -53,7 +53,8 @@ Without the codec, FM operates but DMR voice does not. Do the install again with
 
 ### If the install stops
 
-Click **Troubleshooting** under the error. Put the radio in update mode, then do the install again. The installer
+Click **Troubleshooting** under the error. Put the radio in update mode, then do the install again. On Windows, if
+the error has `Access denied`, refer to [Windows: the update mode driver](#windows-the-update-mode-driver). The installer
 does not change the update mode of the radio, so an install that stopped can start again. The steps for update mode
 are on the [Radios](radios.md) page.
 
@@ -109,6 +110,34 @@ The site shows a message that starts with **STOP**. Read the message and do the 
 
 Each screen of the site has **Is there a problem?** and a **Report** button. The button saves a file on your
 computer. The site sends nothing. Give the file in a Crucible issue. Refer to [Support](support.md).
+
+## Windows: the update mode driver
+
+{{boards/dm1701}}, {{boards/mduv380}} and {{boards/md9600}} connect through USB in update mode. On Windows, update
+mode must have the WinUSB driver. Without it, the Crucible site shows `Access denied`. Do these steps one time on
+each computer.
+
+Remove the driver of the manufacturer first. Zadig alone cannot always replace it.
+
+1. Put the radio in update mode. The steps for your radio are on the [Radios](radios.md) page.
+2. Connect the programming cable to the radio and to the computer.
+3. Open **Device Manager** and find **Digital Radio in USB mode**.
+4. Right-click the device and click **Uninstall device**.
+5. Select **Delete the driver software for this device**. Then click **Uninstall**.
+6. Disconnect the cable.
+7. Download Zadig from [zadig.akeo.ie](https://zadig.akeo.ie) and start it. Zadig does not install on the computer.
+8. Put the radio in update mode again and connect the cable.
+9. In Zadig, click **Options > List All Devices**.
+10. In the list, select **Digital Radio in USB mode**. The **USB ID** fields show `0483` and `DF11`.
+11. To the right of the green arrow, select **WinUSB**. Click **Install Driver** or **Replace Driver**.
+12. Wait until Zadig shows that the driver is installed.
+13. Disconnect the cable. Put the radio in update mode again and connect the cable.
+14. Do the install or the update again.
+
+Only update mode uses this driver. When Crucible operates, the radio connects without it.
+
+The CPS and the update tool of the manufacturer use a different driver. Before you use them, remove WinUSB: do steps
+3 to 5 again, then connect the radio again.
 
 ## Backup and restore
 
