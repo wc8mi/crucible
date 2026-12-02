@@ -241,11 +241,11 @@ sub-audio status. For bench work on the audio path it also reaches:
 |---|---|---|
 | 2 | offset >> 8, offset & 0xFF | An HR_C7000 register at byte offset 0x060-0x5FC, a multiple of 4 (`modem-hrc7000.md`). The interrupt list, mask and clear words (0x398-0x3B3) are refused. No write while the radio transmits (`hrc7000_bench_reg`) |
 | 3 | 0, 0x00-0x3F | An HR_C7000 codec byte register: CR_DAC 0x0D, GCR_DACL 0x1F (the line out gain) |
-| 4 | 0, pin 0-95 | A SoC pin's level, 0 or 1 (PTA15 = 0x0F, PTB14 = 0x2E, PTC18 = 0x52). Only an output can be written (`hrc_bench_pin`) |
-| 4 | 1, bit 0-95 | IO mux bit n x 32 + b of IO_DIPLEX0..2, 1 = GPIO (PTA15's pad: 17) (`hrc_bench_mux`) |
+| 4 | 0, pin 0-95 | A SoC pin's level, 0 or 1 (PTA15 = 0x0F, PTB14 = 0x2E, PTC18 = 0x52). Only an output can be written (`hrc_bench_pin`). Never written: the TX supplies (PTA27, PTB2), the TX switches (PTA26, PTB3), the RX supply (PTA23), the RF bus (PTB16, PTB24, PTB25, PTC20) and the power latch (PTB13) |
+| 4 | 1, bit 0-95 | IO mux bit n x 32 + b of IO_DIPLEX0..2, 1 = GPIO (`hrc_bench_mux`). Any bit reads; only bits 17 and 18 (the pads of PTA15 and PTA16) can be written |
 
 Chip 4 changes a pin under the same interrupt lock as the radio's own pin changes. A word write through the SoC form
-could undo a bit-banged RF bus edge in the same bank. No driver follows a poke: the radio's next set-up of the
+could undo a bit-banged RF bus edge in the same bank. No chip 4 write is taken while the radio transmits. No driver follows a poke: the radio's next set-up of the
 register or pin puts its own value back.
 
 ### 4.3 BK4819 registers (address: value, in order)

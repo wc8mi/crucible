@@ -260,13 +260,41 @@ bool db25d_main_is_fd6818(void)
 // Page 0 only: an FD6818-family page select and the access would be two frames, and the radio task's frames could
 // fall between them. Each frame is atomic (rfbus.h), so a single read or write is safe next to the radio task. Straight
 // on the bus: no driver follows a write, and its next set-up overwrites it
+// IO mux bits a bench poke may write: IO_DIPLEX0 bits 17 and 18, the pads of PTA15 (the mic speaker) and PTA16 (the
+// backlight), PWM0's and PWM1's. Any other bit could hand a TX or RF bus pad to a peripheral
+#define BENCH_MUX_PTA15	17u
+#define BENCH_MUX_PTA16	18u
+
+// Pins a bench poke (CHIP_REG chip 4) never writes: the TX supplies and TX switches, the RX supply (low in TX), the
+// bit-banged RF bus and the power latch. One of these moved by hand could key the PA or corrupt a chip write; only the
+// radio's own transmit path (and a HIL test with --allow-rf, through it) drives them
+static const uint8_t bench_pin_deny[] = {
+	PIN_TX_SUPPLY_A, PIN_TX_SUPPLY_B, PIN_UHF_TX, PIN_VHF_TX, PIN_RX_SUPPLY,
+	PIN_RF_CLK, PIN_RF_DATA, PIN_RF_SEN_MAIN, PIN_RF_SEN_LO, PIN_POWER_LATCH,
+};
+
+static bool bench_soc(uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (write) {
+		if (db25d_radio_transmitting()) return false;
+		if (page == 0) {
+			for (unsigned i = 0; i < sizeof bench_pin_deny; i++) {
+				if (bench_pin_deny[i] == reg) return false;
+			}
+		} else if (reg != BENCH_MUX_PTA15 && reg != BENCH_MUX_PTA16) {
+			return false;
+		}
+	}
+	return page == 0 ? hrc_bench_pin(reg, val, write) : hrc_bench_mux(reg, val, write);	// the SoC's pins, IO mux
+}
+
 bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
 	if (chip == 2 || chip == 3) {
 		return db25d_modem_reg(chip, page, reg, val, write);	// the HR_C7000 and its codec
 	}
 	if (chip == 4 && page <= 1) {
-		return page == 0 ? hrc_bench_pin(reg, val, write) : hrc_bench_mux(reg, val, write);	// the SoC's pins, IO mux
+		return bench_soc(page, reg, val, write);
 	}
 	chip_t k = chip == 0 ? main_chip : chip == 1 ? lo_chip : CHIP_NONE;
 	if (k == CHIP_NONE || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu)) {
