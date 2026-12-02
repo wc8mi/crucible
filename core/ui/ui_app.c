@@ -1106,7 +1106,7 @@ static void zone_go(uint16_t zi, bool home)
 	sb_init(&b, msg, sizeof msg);
 	sb_str(&b, home ? TR(ZONE_TOAST_HOME_ZONE, "Home zone: ") : TR(ZONE_TOAST_ZONE, "Zone: "));
 	if (codeplug_zone(zi, &z))
-		sb_str(&b, z.name);
+		sb_str(&b, z.all ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : z.name);
 	ui_toast(msg);
 }
 
@@ -1116,22 +1116,24 @@ static void zone_step(int dir)
 	if (ui_dual_zone_step(dir))	// dual watch: the selected channel's zone, and the watch goes on
 		return;
 #endif
-	// The VFO is the first stop, as it is the first row of the Zones list: VFO, zone 1 ... zone n, and around again.
-	// Going into the VFO keeps the zone, so the VFO/Channel key goes back to it
+	// The stops are the rows of the Zones list: VFO, All channels (when there is a channel), zone 1 ... zone n, and
+	// around again. Going into the VFO keeps the zone, so the VFO/Channel key goes back to it
 	const uint16_t vfo = (CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u;
-	uint16_t stops = (uint16_t)(codeplug_zone_count() + vfo);
+	const uint16_t all = codeplug_all_count() > 0 ? 1u : 0u;
+	uint16_t stops = (uint16_t)(vfo + all + codeplug_zone_count());
 	if (stops < 2) {
 		ui_toast(TR(ZONE_TOAST_ONLY_ONE, "Only one zone"));
 		return;
 	}
-	uint16_t at = view->vfo ? 0u : (uint16_t)(view->zone_index + vfo);
+	uint16_t at = view->vfo ? 0u : view->zone_index == CODEPLUG_ZONE_ALL ? vfo :
+		(uint16_t)(vfo + all + view->zone_index);
 	uint16_t to = (uint16_t)((at + stops + dir) % stops);
 	if (to < vfo) {
 		radio_req_vfo(true);
 		ui_toast("VFO");
 		return;
 	}
-	zone_go((uint16_t)(to - vfo), false);
+	zone_go(to < vfo + all ? CODEPLUG_ZONE_ALL : (uint16_t)(to - vfo - all), false);
 }
 
 // Copy to VFO (quick tile 4 on a channel, the Copy to VFO key): what is in effect on the channel becomes the VFO's
@@ -1175,8 +1177,19 @@ static void vfo_key(void)
 	ui_toast(was ? TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels") : "VFO");
 }
 
+bool ui_scan_refused(void)
+{
+	if (view->vfo || view->zone_index != CODEPLUG_ZONE_ALL)
+		return false;
+	// Every channel is no list to scan (ui.md): a zone holds the channels worth a scan
+	ui_toast(TR(SCAN_TOAST_NOT_IN_ALL_CHANNELS, "No scan in All channels"));
+	return true;
+}
+
 void ui_scan_toggle(void)
 {
+	if (!ui_st.scanning && ui_scan_refused())
+		return;
 #if CONFIG_DUAL_WATCH
 	if (ui_st.dual.on)	// dual watch is a kind of scan to the radio: a zone scan takes its place
 		ui_dual_stop();
@@ -2681,12 +2694,13 @@ void ui_app_key(const input_event_t *ev)
 			copy_to_vfo();
 			return;
 		case ACT_HOME_ZONE:
-			// The codeplug's first zone: the CPS's zone order picks it (no setting; the settings record is full)
+			// The codeplug's first zone: the CPS's zone order picks it (no setting; the settings record is full).
+			// With no zone stored, All channels
 #if CONFIG_DUAL_WATCH
 			if (ui_dual_zone_home())
 				return;
 #endif
-			zone_go(0, true);
+			zone_go(codeplug_zone_count() > 0 ? 0u : CODEPLUG_ZONE_ALL, true);
 			return;
 		default:
 			break;

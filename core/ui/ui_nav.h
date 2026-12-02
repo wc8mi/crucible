@@ -201,6 +201,8 @@ const char *ui_set_item_name(uint8_t g, uint8_t i, bool english, const char **sy
 void ui_open_setting(uint8_t g, uint8_t i);
 // Scan on / off (quick 7, Tools 1, long SK2), with a toast that says what scans: the zone, or the band in the VFO
 void ui_scan_toggle(void);
+// True (and a toast says so) when the radio is in All channels, where no zone scan or dual watch starts
+bool ui_scan_refused(void);
 void ui_monitor_toggle(void);	// a side key set to Monitor toggle: what quick tile 5 does
 void ui_scan_skip(void);	// a side key set to Scan skip: skip the channel that stopped the scan
 // Actions for the last caller (CONTEXT on Home), or a toast when there is none

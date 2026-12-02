@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
+//
+// All channels (codeplug.h CODEPLUG_ZONE_ALL) for a test's fake codeplug: a used channel is one codeplug_channel
+// reads. Include it once, after the test's codeplug_channel_count and codeplug_channel
+#pragma once
+#include "codeplug/codeplug.h"
+
+uint16_t codeplug_all_count(void)
+{
+	channel_t ch;
+	uint16_t n = 0;
+	for (uint16_t k = 1; k <= codeplug_channel_count(); k++) {
+		n = (uint16_t)(n + (codeplug_channel(k, &ch) ? 1u : 0u));
+	}
+	return n;
+}
+
+uint16_t codeplug_all_channel(uint16_t pos)
+{
+	channel_t ch;
+	for (uint16_t k = 1; k <= codeplug_channel_count(); k++) {
+		if (codeplug_channel(k, &ch) && pos-- == 0) {
+			return k;
+		}
+	}
+	return 0;
+}
+
+uint16_t codeplug_all_pos(uint16_t number)
+{
+	channel_t ch;
+	uint16_t pos = 0;
+	if (number < 1 || number > codeplug_channel_count() || !codeplug_channel(number, &ch)) {
+		return CODEPLUG_ALL_NONE;
+	}
+	for (uint16_t k = 1; k < number; k++) {
+		pos = (uint16_t)(pos + (codeplug_channel(k, &ch) ? 1u : 0u));
+	}
+	return pos;
+}

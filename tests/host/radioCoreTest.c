@@ -588,12 +588,19 @@ bool codeplug_channel(uint16_t n, channel_t *out)
 uint16_t codeplug_zone_count(void) { return nzones; }
 bool codeplug_zone(uint16_t i, zone_t *out)
 {
+	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
+		memset(out, 0, sizeof(*out));
+		strcpy(out->name, "All channels");
+		out->all = true;
+		return true;
+	}
 	if (i >= nzones) {
 		return false;
 	}
 	*out = zones[i];
 	return true;
 }
+#include "sim/codeplug_all_fake.h"
 
 // DMR records: the radio's ID, contacts, RX group lists
 static uint32_t own_dmr_id = 9996543;
@@ -1934,6 +1941,50 @@ static void test_no_codeplug(void)
 	// Zones that exist but have no readable channel
 	setup_codeplug();
 	memset(used, 0, sizeof(used));
+	start();
+	CHECK(sm.view.vfo);
+}
+
+// All channels (CODEPLUG_ZONE_ALL): every channel in use, no stored zone needed, never scanned
+static void test_all_channels(void)
+{
+	setup_codeplug();
+	nzones = 0;				// channels, no zone
+	start();
+	CHECK(!sm.view.vfo && sm.view.zone_index == CODEPLUG_ZONE_ALL);
+	CHECK(sm.view.channel_number == 1 && sm.view.zone_size == 7);	// 1 2 4 5 6 7 8: 3 is empty
+	req(RREQ_CH_STEP, 2);
+	CHECK(sm.view.channel_number == 4 && sm.view.zone_pos == 2);
+	req(RREQ_CH_STEP, -3);			// wraps
+	CHECK(sm.view.channel_number == 8);
+	req(RREQ_SCAN, RSCAN_ZONE);		// every channel is no scan list
+	CHECK(sm.view.scan == SCAN_OFF && sm.scan.kind == SCAN_OFF);
+	req(RREQ_SCAN, RSCAN_TOGGLE);
+	CHECK(sm.view.scan == SCAN_OFF);
+	req(RREQ_VFO, 1);			// the VFO still scans the band
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(sm.view.scan == SCAN_VFO);
+	req(RREQ_SCAN, RSCAN_STOP);
+	req(RREQ_VFO, 0);			// back to the channel left
+	CHECK(!sm.view.vfo && sm.view.zone_index == CODEPLUG_ZONE_ALL && sm.view.channel_number == 8);
+
+	// With zones: All channels is a zone to go to, and holds the channel in no zone
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, CODEPLUG_ZONE_ALL);
+	CHECK(!sm.view.vfo && sm.view.zone_index == CODEPLUG_ZONE_ALL && sm.view.zone_size == 7);
+	req(RREQ_ZONE_POS, 4);
+	CHECK(sm.view.channel_number == 6);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_OFF);
+	req(RREQ_ZONE, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);		// a stored zone scans
+	CHECK(sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+
+	// No channel at all: the VFO
+	memset(used, 0, sizeof(used));
+	nzones = 0;
 	start();
 	CHECK(sm.view.vfo);
 }
@@ -14497,6 +14548,7 @@ int main(void)
 	test_vfo();
 	test_vfo_quick_settings_kept();
 	test_no_codeplug();
+	test_all_channels();
 	test_codeplug_tones();
 	test_tone_squelch();
 	test_temp_bw_tone();

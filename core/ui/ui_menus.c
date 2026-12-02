@@ -1209,9 +1209,14 @@ static const ui_scr_def_t recent_screen = {
 #define CH_VFO	((CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u)	// raw row 0 is the VFO when it is built
 
 static bool chans_is_vfo(uint16_t raw) { return (CONFIG_VFO_FM || CONFIG_VFO_DMR) && raw == 0; }
+// After the VFO, All channels (CODEPLUG_ZONE_ALL), always there; then the stored zones
+static bool chans_is_all(uint16_t raw) { return raw == CH_VFO; }
 // With the zone editor the last row makes a new zone (named first, then empty: its list adds channels)
-static bool chans_is_new(uint16_t raw) { return CONFIG_ZONE_EDIT && raw == CH_VFO + codeplug_zone_count(); }
-static uint16_t chans_raw_count(void) { return (uint16_t)(CH_VFO + codeplug_zone_count() + (CONFIG_ZONE_EDIT ? 1u : 0u)); }
+static bool chans_is_new(uint16_t raw) { return CONFIG_ZONE_EDIT && raw == CH_VFO + 1u + codeplug_zone_count(); }
+static uint16_t chans_raw_count(void) { return (uint16_t)(CH_VFO + 1u + codeplug_zone_count() + (CONFIG_ZONE_EDIT ? 1u : 0u)); }
+// A zone row's zone index (All channels': CODEPLUG_ZONE_ALL), and a zone index's row
+static uint16_t chans_zone(uint16_t raw) { return chans_is_all(raw) ? CODEPLUG_ZONE_ALL : (uint16_t)(raw - CH_VFO - 1u); }
+static uint16_t chans_row(uint16_t zi) { return zi == CODEPLUG_ZONE_ALL ? CH_VFO : (uint16_t)(CH_VFO + 1u + zi); }
 #if CONFIG_ZONE_EDIT
 static void zones_new(void);
 #endif
@@ -1227,7 +1232,11 @@ static bool chans_raw_label(uint16_t raw, char *buf, uint8_t len)
 		str_copy(buf, len, TR(ZONE_ROW_CREATE, "Create New Zone"));
 		return true;
 	}
-	if (!codeplug_zone_name((uint16_t)(raw - CH_VFO), name))
+	if (chans_is_all(raw)) {
+		str_copy(buf, len, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+		return true;
+	}
+	if (!codeplug_zone_name(chans_zone(raw), name))
 		return false;
 	str_copy(buf, len, name);
 	return true;
@@ -1237,7 +1246,7 @@ static void chans_enter(void)
 {
 	// Focus the current zone (task-flows.md 2)
 	const radio_view_t *v = ui_view();
-	uint16_t want = v->vfo ? 0 : (uint16_t)(CH_VFO + v->zone_index);
+	uint16_t want = v->vfo ? 0 : chans_row(v->zone_index);
 	for (uint16_t i = 0; i < ui_filter_count(); i++)
 		if (ui_filter_raw(i) == want)
 			ui_frame()->focus = i;
@@ -1260,10 +1269,14 @@ static void chans_item(uint16_t i, ui_item_t *it)
 		str_copy(it->label, sizeof it->label, TR(ZONE_ROW_CREATE, "Create New Zone"));
 		return;
 	}
-	uint16_t zi = (uint16_t)(raw - CH_VFO);
+	uint16_t zi = chans_zone(raw);
 	if (!codeplug_zone(zi, &z))
 		return;
-	str_copy(it->label, sizeof it->label, z.name);
+	if (z.all)
+		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+	else
+		str_copy(it->label, sizeof it->label, z.name);
+	uint16_t count = codeplug_zone_len(&z);
 	// The zone's name whole; beside it "Here" for the zone in use and the channel count, as much as fits:
 	// "Here, 16 channels", "Here, 16 ch", "Here" (or "16 channels", "16 ch", nothing)
 	bool here = !v->vfo && zi == v->zone_index;
@@ -1274,8 +1287,8 @@ static void chans_item(uint16_t i, ui_item_t *it)
 		if (here)
 			sb_str(&vb, form < 2 ? TR(ZONE_VALUE_HERE_AND, "Here, ") : TR(ZONE_VALUE_HERE, "Here"));
 		if (form < 2) {
-			sb_u32(&vb, z.count, 1);
-			sb_str(&vb, form == 0 ? (z.count == 1 ? TR(UNIT_CHANNEL, " channel") :
+			sb_u32(&vb, count, 1);
+			sb_str(&vb, form == 0 ? (count == 1 ? TR(UNIT_CHANNEL, " channel") :
 				TR(UNIT_CHANNELS, " channels")) : TR(UNIT_CH, " ch"));
 		}
 	}
@@ -1308,7 +1321,11 @@ static void chans_select(uint16_t i, bool hold)
 			TR(ZONE_TOAST_VFO_TYPE_FREQUENCY, "VFO: type a frequency"));
 		return;
 	}
-	uint16_t zi = (uint16_t)(raw - CH_VFO);
+	uint16_t zi = chans_zone(raw);
+	if (zi == CODEPLUG_ZONE_ALL && codeplug_all_count() == 0) {
+		ui_toast(TR(CHAN_EMPTY_NO_CHANNELS, "No channels"));
+		return;
+	}
 	if (v->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
@@ -1317,7 +1334,7 @@ static void chans_select(uint16_t i, bool hold)
 		sbuf_t b;
 		sb_init(&b, msg, sizeof msg);
 		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
-		sb_str(&b, z.name);
+		sb_str(&b, z.all ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : z.name);
 		ui_toast(msg);
 	}
 }
@@ -1335,7 +1352,16 @@ static void chans_context(uint16_t i)
 		return;
 	}
 #endif
-	ui_push(SCR_ZONE, (uint16_t)(raw - CH_VFO));
+	if (chans_is_all(raw)) {
+		// All channels' list is the Channels list: every channel by number
+#if CONFIG_CHANNEL_LIST
+		ui_push(SCR_CHANNELS, 0);
+#else
+		chans_select(i, false);
+#endif
+		return;
+	}
+	ui_push(SCR_ZONE, chans_zone(raw));
 }
 
 static const ui_scr_def_t channels_screen = {
@@ -2065,13 +2091,18 @@ static const ui_scr_def_t preview_screen = {
 	.count = preview_count, .item = preview_item, .select = preview_select, .title = preview_title,
 };
 
-// A channel offer joins a zone the user picks
-static uint16_t offer_zone_count(void) { return codeplug_zone_count(); }
+// A channel offer joins a zone the user picks, or All channels (row 0: the channel in no zone)
+static uint16_t offer_zone_count(void) { return (uint16_t)(1u + codeplug_zone_count()); }
+static uint16_t offer_zone_of(uint16_t i) { return i == 0 ? CODEPLUG_ZONE_ALL : (uint16_t)(i - 1u); }
 
 static void offer_zone_item(uint16_t i, ui_item_t *it)
 {
 	static zone_t z;
-	if (!codeplug_zone(i, &z))
+	if (i == 0) {
+		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+		return;
+	}
+	if (!codeplug_zone(offer_zone_of(i), &z))
 		return;
 	str_copy(it->label, sizeof it->label, z.name);
 	sbuf_t b;
@@ -2082,18 +2113,24 @@ static void offer_zone_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 }
 
+// The first zone focused, as before All channels joined the list: a shared channel still lands in a zone by default
+static void offer_zone_enter(void)
+{
+	ui_frame()->focus = codeplug_zone_count() > 0 ? 1u : 0u;
+}
+
 static void offer_zone_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	if (offer_get())
-		offer_import(i);
+		offer_import(offer_zone_of(i));
 }
 
 static const ui_scr_def_t offer_zone_screen = {
 	.name = "zone_offer_zone", .flags = SF_LIST, .prefix = TRN(SHARE_TITLE_ADD_TO_ZONE, "Add to Zone"),
 	.hint = TRN(SHARE_HINT_ADD_TO_ZONE, "OK add  Back"),
 	.empty = TRN(ZONE_EMPTY_NO_ZONES, "No zones"),
-	.count = offer_zone_count, .item = offer_zone_item, .select = offer_zone_select,
+	.count = offer_zone_count, .item = offer_zone_item, .select = offer_zone_select, .enter = offer_zone_enter,
 };
 
 // Tools: the offer waiting, while it lasts (the banner may have gone unseen)
@@ -2514,9 +2551,9 @@ static uint16_t chlist_current(void)
 {
 	static zone_t z;
 	const radio_view_t *v = ui_view();
-	if (v->vfo || !codeplug_zone(v->zone_index, &z) || v->zone_pos >= z.count)
+	if (v->vfo || !codeplug_zone(v->zone_index, &z))
 		return 0;
-	return z.channels[v->zone_pos];
+	return codeplug_zone_at(&z, v->zone_pos);
 }
 
 static uint16_t chlist_raw_count(void)
@@ -2615,7 +2652,8 @@ static void chlist_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_TEMP;	// the channel we are on
 }
 
-// Go to channel num: in the zone in use if it holds it, else the first zone that does. false: no zone holds it
+// Go to channel num: in the zone in use if it holds it (All channels holds every one), else the first zone that does,
+// else All channels. false: not a channel to go to
 static bool chlist_tune(uint16_t num)
 {
 	static zone_t z;
@@ -2623,24 +2661,23 @@ static bool chlist_tune(uint16_t num)
 	uint16_t zones = codeplug_zone_count();
 	if (ch_locked(num))
 		return false;
-	for (uint16_t k = 0; k <= zones; k++) {
-		// k == 0 tries the zone in use first, then every zone in order
-		uint16_t zi = k == 0 ? v->zone_index : (uint16_t)(k - 1u);
+	for (uint16_t k = 0; k <= zones + 1u; k++) {
+		// k == 0 tries the zone in use first, then every zone in order, then All channels
+		uint16_t zi = k == 0 ? v->zone_index : k <= zones ? (uint16_t)(k - 1u) : CODEPLUG_ZONE_ALL;
 		if ((k == 0 && v->vfo) || (k > 0 && zi == v->zone_index && !v->vfo) || !codeplug_zone(zi, &z))
 			continue;
-		for (uint16_t pos = 0; pos < z.count; pos++) {
-			if (z.channels[pos] != num)
-				continue;
-			if (v->vfo)
-				radio_req_vfo(false);
-			if (v->zone_index != zi)
-				radio_req_zone(zi);
-			radio_req_zone_pos(pos);
-			ui_go_home();
-			return true;
-		}
+		int at = z.all ? (codeplug_all_pos(num) == CODEPLUG_ALL_NONE ? -1 : (int)codeplug_all_pos(num)) :
+			zone_list_find(&z, num);
+		if (at < 0)
+			continue;
+		if (v->vfo)
+			radio_req_vfo(false);
+		if (v->zone_index != zi)
+			radio_req_zone(zi);
+		radio_req_zone_pos((uint16_t)at);
+		ui_go_home();
+		return true;
 	}
-	ui_toast(TR(CHAN_TOAST_NOT_IN_ANY_ZONE, "Not in any zone: add it to one to use it"));
 	return false;
 }
 

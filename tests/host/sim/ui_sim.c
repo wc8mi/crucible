@@ -31,7 +31,7 @@
 //   dlsel:a|b           the debug link selects A or B of the dual watch (view.dual_sel); no UI tick after it
 //   cpwrite, cpdel:<n>, zonesize:<z>,<n>   the codeplug is written: channel 40 first in zone 0, channel n deleted,
 //                       zone z cut to n channels
-//   zones:<n>           the codeplug keeps its first n zones (1 to 3)
+//   zones:<n>           the codeplug keeps its first n zones (0 to 3; a zone gone: All channels)
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
@@ -1268,6 +1268,12 @@ uint32_t codeplug_serial(void) { return sim_cp_serial; }
 
 bool codeplug_zone(uint16_t index, zone_t *out)
 {
+	if (index == CODEPLUG_ZONE_ALL) {	// All channels: every channel codeplug_channel reads (codeplug_all_fake.h)
+		memset(out, 0, sizeof *out);
+		strcpy(out->name, "All channels");
+		out->all = true;
+		return true;
+	}
 	if (sim_zones_edited) {
 		if (index >= sim_zn)
 			return false;
@@ -1276,6 +1282,8 @@ bool codeplug_zone(uint16_t index, zone_t *out)
 	}
 	return sim_zone_builtin(index, out);
 }
+
+#include "sim/codeplug_all_fake.h"
 
 static bool sim_zone_builtin(uint16_t index, zone_t *out)
 {
@@ -1309,7 +1317,7 @@ static void sim_zones_take(void)
 	sim_zones_edited = true;
 }
 
-bool codeplug_zones_stored(void) { return true; }
+bool codeplug_zones_stored(void) { return codeplug_zone_count() > 0; }
 uint16_t codeplug_zone_capacity(void) { return CODEPLUG_ZONE_MAX; }
 uint16_t codeplug_zone_written(void) { return sim_zone_written; }
 uint16_t codeplug_zone_add_index(void) { return codeplug_zone_count(); }
@@ -1388,7 +1396,9 @@ bool ui_svc_zone_edit(const zone_op_t *op)
 	zone_t z;
 	if (zone_edit_map(from, zone_edit_shifts(), view.zone_index, &to) == ZONE_MAP_GONE)
 		view.zone_pos = 0;
-	view.zone_index = to < codeplug_zone_count() ? to : (uint16_t)(codeplug_zone_count() - 1u);
+	// As the radio core: past the last zone, the last; no zone left, All channels (which never moves)
+	uint16_t zn = codeplug_zone_count();
+	view.zone_index = to == CODEPLUG_ZONE_ALL || to < zn ? to : zn > 0 ? (uint16_t)(zn - 1u) : CODEPLUG_ZONE_ALL;
 	if (codeplug_zone(view.zone_index, &z) && zone_list_find(&z, view.channel_number) >= 0)
 		view.zone_pos = (uint16_t)zone_list_find(&z, view.channel_number);
 	uint16_t pos = view.zone_pos;
@@ -1709,11 +1719,11 @@ static void load_channel(void)
 {
 	zone_t z;
 	codeplug_zone(view.zone_index, &z);
-	view.zone_size = z.count;
-	if (view.zone_pos >= z.count)
+	view.zone_size = codeplug_zone_len(&z);
+	if (view.zone_pos >= view.zone_size)
 		view.zone_pos = 0;
 	strcpy(view.zone_name, z.name);
-	view.channel_number = z.channels[view.zone_pos];
+	view.channel_number = codeplug_zone_at(&z, view.zone_pos);
 	codeplug_channel(view.channel_number, &ch_saved);
 	view.ch = ch_saved;
 	view.power = ui_default_power();
@@ -2166,6 +2176,7 @@ static struct {
 	unsigned sends, imports;
 	bool sent_one;			// the last send: one channel, from this zone and position
 	uint16_t sent_zone, sent_pos;
+	uint16_t import_zone;		// the zone the last import joined (a channel's)
 } zs_sim;
 static const struct { const char *name; uint32_t hz; bool dmr; bool in_band; bool unavailable; } zs_chans[] = {
 	{ "Club rpt", 146760000, false, true, false }, { "Club DMR", 442375000, true, true, false },
@@ -2221,11 +2232,11 @@ void ui_svc_zone_offer_reject(uint32_t which)
 }
 bool ui_svc_zone_offer_import(uint32_t which, uint16_t zone)
 {
-	(void)zone;
 	if (!zs_sim.pending || which != zs_sim.serial)
 		return false;
 	zs_sim.pending = false;
 	zs_sim.imports++;
+	zs_sim.import_zone = zone;
 	ui_event_t ev;
 	memset(&ev, 0, sizeof ev);
 	ev.kind = UI_EV_ZONE_IMPORTED;
@@ -2408,6 +2419,8 @@ bool ui_svc_save_channel(void)
 }
 bool ui_svc_scan(bool on)
 {
+	if (on && !view.vfo && view.zone_index == CODEPLUG_ZONE_ALL)
+		return true;	// as the radio core (scan_start): no zone scan in All channels, the request is dropped
 	view.scan = on ? (view.vfo ? 2 : 1) : 0;	// scan_kind_t: zone, VFO
 	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
@@ -2515,7 +2528,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 	for (int i = 0; i < 2; i++) {
 		if (!ref[i].vfo) {
 			zone_t z;
-			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count)
+			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= codeplug_zone_len(&z))
 				return false;
 		}
 		if (!sim_same(&sim_dual[i], &ref[i]))
@@ -3659,6 +3672,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "hotspot") == 0) snprintf(got, sizeof got, "%u", hotspot_on);
 	else if (strcmp(key, "usbnet") == 0) snprintf(got, sizeof got, "%u", usb_net);
 	else if (strcmp(key, "aprs_sent") == 0) snprintf(got, sizeof got, "%u", (unsigned)aprs_sim.sent);
+	else if (strcmp(key, "zs_imzone") == 0) snprintf(got, sizeof got, "%u", zs_sim.import_zone);
 	else if (strcmp(key, "zs_sends") == 0) snprintf(got, sizeof got, "%u", zs_sim.sends);
 	else if (strcmp(key, "zs_one") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_one);
 	else if (strcmp(key, "zs_zone") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_zone);
@@ -3935,10 +3949,17 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
-	if (strcmp(t, "zones") == 0 && arg != NULL) {	// the codeplug keeps its first n zones (1 to 3)
+	if (strcmp(t, "zones") == 0 && arg != NULL) {	// the codeplug keeps its first n zones (0 to 3)
 		sim_zones_take();
 		unsigned n = (unsigned)atoi(arg);
-		sim_zn = (uint16_t)(n < 1 ? 1 : n > 3 ? 3 : n);
+		sim_zn = (uint16_t)(n > 3 ? 3 : n);
+		if (!view.vfo && view.zone_index != CODEPLUG_ZONE_ALL && view.zone_index >= sim_zn) {
+			// As the radio core's reload: the zone is gone, All channels on the same channel
+			uint16_t p = codeplug_all_pos(view.channel_number);
+			view.zone_index = CODEPLUG_ZONE_ALL;
+			view.zone_pos = p == CODEPLUG_ALL_NONE ? 0 : p;
+			load_channel();
+		}
 		sim_cp_serial++;
 		changed();
 		return true;

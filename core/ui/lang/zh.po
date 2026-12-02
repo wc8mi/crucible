@@ -395,6 +395,11 @@ msgctxt "ZONE_TOAST_ZONE"
 msgid "Zone: "
 msgstr "区域： "
 
+#: core/ui/ui_app.c core/ui/ui_find.c core/ui/ui_menus.c
+msgctxt "ZONE_NAME_ALL_CHANNELS"
+msgid "All channels"
+msgstr "全部信道"
+
 #: core/ui/ui_app.c core/ui/ui_dual.c
 msgctxt "ZONE_TOAST_ONLY_ONE"
 msgid "Only one zone"
@@ -434,6 +439,11 @@ msgstr "VFO：本版本无"
 msgctxt "VFO_TOAST_BACK_TO_CHANNELS"
 msgid "Back to channels"
 msgstr "返回信道"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_NOT_IN_ALL_CHANNELS"
+msgid "No scan in All channels"
+msgstr "全部信道中不扫描"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
@@ -2071,6 +2081,11 @@ msgid "VFO: type a frequency"
 msgstr "VFO：请输入频率"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_EMPTY_NO_CHANNELS"
+msgid "No channels"
+msgstr "无信道"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_VFO_NO_CHANNEL_LIST"
 msgid "The VFO has no channel list"
 msgstr "VFO 无信道列表"
@@ -2365,11 +2380,6 @@ msgctxt "CHAN_ROW_NEW_FROM_CURRENT"
 msgid "New from current"
 msgstr "用当前新建"
 
-#: core/ui/ui_menus.c
-msgctxt "CHAN_TOAST_NOT_IN_ANY_ZONE"
-msgid "Not in any zone: add it to one to use it"
-msgstr "不在任何区域：请先加入区域"
-
 #: core/ui/ui_menus.c core/ui/ui_svc_storage.c
 msgctxt "TOAST_NO_FREE_CHANNEL"
 msgid "No free channel"
@@ -2379,11 +2389,6 @@ msgstr "无空闲信道"
 msgctxt "CHAN_HINT_LIST"
 msgid "{OK details  # go  0-9 find|OK details  # go}"
 msgstr "{OK 详情  # 进入  0-9 查找|OK 详情  # 进入}"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_EMPTY_NO_CHANNELS"
-msgid "No channels"
-msgstr "无信道"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_NEW"

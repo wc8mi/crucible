@@ -923,7 +923,7 @@ uint16_t codeplug_zone_count(void)
 	if (source == CODEPLUG_NONE) {
 		return 0;
 	}
-	return zone_count > 0 ? zone_count : 1;
+	return zone_count;
 }
 
 bool codeplug_zones_stored(void)
@@ -931,32 +931,76 @@ bool codeplug_zones_stored(void)
 	return source == CODEPLUG_OPENFW && zone_count > 0;
 }
 
-// The virtual zone: every used channel, as many as a zone_t holds
-#define ALL_CHANNELS	"All channels"	// the zone there is without stored ones
+// The virtual zone All channels: every used channel in number order, from the in-use bitmap
+#define ALL_CHANNELS	"All channels"
 
-static void all_channels(zone_t *out)
+static bool all_used(uint16_t number)
 {
-	strncpy(out->name, ALL_CHANNELS, CODEPLUG_NAME_LEN);
+	return source == CODEPLUG_BUILTIN || is_used(number);
+}
+
+uint16_t codeplug_all_count(void)
+{
+	uint16_t n = 0;
+	if (source == CODEPLUG_NONE) {
+		return 0;
+	}
+	storage_lock();
+	for (uint16_t k = codeplug_channel_count(); k >= 1; k--) {
+		n = (uint16_t)(n + (all_used(k) ? 1u : 0u));
+	}
+	storage_unlock();
+	return n;
+}
+
+uint16_t codeplug_all_channel(uint16_t pos)
+{
+	uint16_t got = 0;
+	if (source == CODEPLUG_NONE) {
+		return 0;
+	}
+	storage_lock();
 	uint16_t top = codeplug_channel_count();
-	for (uint16_t n = 1; n <= top && out->count < CODEPLUG_ZONE_MAX; n++) {
-		if (source == CODEPLUG_BUILTIN || is_used(n)) {
-			out->channels[out->count++] = n;
+	for (uint16_t k = 1; k <= top && got == 0; k++) {
+		if (all_used(k) && pos-- == 0) {
+			got = k;
 		}
 	}
+	storage_unlock();
+	return got;
+}
+
+uint16_t codeplug_all_pos(uint16_t number)
+{
+	uint16_t pos = 0;
+	if (source == CODEPLUG_NONE || number < 1 || number > codeplug_channel_count()) {
+		return CODEPLUG_ALL_NONE;
+	}
+	storage_lock();
+	bool in = all_used(number);
+	for (uint16_t k = 1; in && k < number; k++) {
+		pos = (uint16_t)(pos + (all_used(k) ? 1u : 0u));
+	}
+	storage_unlock();
+	return in ? pos : CODEPLUG_ALL_NONE;
 }
 
 bool codeplug_zone(uint16_t index, zone_t *out)
 {
 	bool ok = true;
+	if (index == CODEPLUG_ZONE_ALL && source != CODEPLUG_NONE) {
+		memset(out, 0, sizeof(*out));
+		strncpy(out->name, ALL_CHANNELS, CODEPLUG_NAME_LEN);
+		out->all = true;
+		return true;
+	}
 	storage_lock();
 	if (index >= codeplug_zone_count()) {
 		storage_unlock();
 		return false;
 	}
 	memset(out, 0, sizeof(*out));
-	if (zone_count == 0) {
-		all_channels(out);
-	} else {
+	{
 		uint8_t r[ZONE_RECORD_80];
 		ok = flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, zone_record);
 		if (ok) {
@@ -981,11 +1025,11 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 	uint8_t r[ZONE_NAME_LEN];
 	bool ok;
 	storage_lock();
-	if (index >= codeplug_zone_count()) {
-		ok = false;
-	} else if (zone_count == 0) {
+	if (index == CODEPLUG_ZONE_ALL && source != CODEPLUG_NONE) {
 		strncpy(out, ALL_CHANNELS, CODEPLUG_NAME_LEN + 1);
 		ok = true;
+	} else if (index >= codeplug_zone_count()) {
+		ok = false;
 	} else {
 		ok = flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, sizeof(r));
 		if (ok) {

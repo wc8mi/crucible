@@ -742,12 +742,19 @@ uint16_t codeplug_zone_count(void) { return 1; }
 bool codeplug_zones_stored(void) { return true; }
 bool codeplug_zone(uint16_t i, zone_t *out)
 {
+	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
+		memset(out, 0, sizeof(*out));
+		strcpy(out->name, "All channels");
+		out->all = true;
+		return true;
+	}
 	if (i != 0) {
 		return false;
 	}
 	*out = zone;
 	return true;
 }
+#include "sim/codeplug_all_fake.h"
 static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "World", 91, CONTACT_GROUP, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return -1; }	// no settings area

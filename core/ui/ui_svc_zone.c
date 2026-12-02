@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The ui_svc.h calls for zone sharing (docs/spec/zone-share.md): the record is made from the codeplug on the UI task
 // (reads only) and handed to zone_share_send, which queues its fragments; the offer is read in place
 // (zone_share_offer) and imported by a storage job on the housekeeping task, like every codeplug write of the UI.
@@ -44,12 +45,13 @@ uint8_t ui_svc_zone_send(uint16_t zone, uint16_t pos, bool one, uint32_t dst, bo
 		if (!one || num == 0)
 			return 0;
 	} else {
-		if (!codeplug_zone(zone, &z))
-			return 0;
-		if (one && pos >= z.count)
+		// All channels is never sent as a zone: one of its channels is
+		if (!codeplug_zone(zone, &z) || (z.all && !one))
 			return 0;
 		if (one)
-			num = z.channels[pos];
+			num = codeplug_zone_at(&z, pos);
+		if (one && num == 0)
+			return 0;
 	}
 	if (total != NULL)
 		*total = one ? 1 : (uint8_t)z.count;

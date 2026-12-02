@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Native codeplug (draft)
 
@@ -53,8 +54,8 @@ Rules:
   every slot); the next save in its bank clears its bit in flash. A read that fails, of a bitmap or a record, hides
   what it covers and leaves the bank unknown until the next index. In an unknown bank `codeplug_free_channel` offers
   no slot, `codeplug_set_channel` rewrites only a channel shown, `codeplug_delete_channel` fails, and the built-in
-  set isn't materialized. A zone save fails if it would store the virtual zone, or if the stored zone lists a channel
-  of such a bank: both were read without the hidden channels. So no save writes a bitmap or a zone that drops
+  set isn't materialized. A zone save fails if the stored zone lists a channel
+  of such a bank: it was read without the hidden channels. So no save writes a bitmap or a zone that drops
   channels it couldn't see. Start new (the answer to another firmware's codeplug, below) writes every bitmap anyway.
 - **Another firmware's codeplug.** A radio that ran another firmware may hold that firmware's own codeplug where the
   open-firmware one goes. Its bytes can pass the per-record checks by chance (an in-use bit set, frequencies that are
@@ -87,8 +88,15 @@ Rules:
   `codeplug.evidence=good,bad` (the counts of the last index, with bad set to 0 by Start new).
 - **A free channel slot.** `codeplug_set_channel` on a channel number that isn't in use starts from a blank record,
   not from the bytes in the slot. Only an existing channel keeps the bytes the model doesn't own.
-- **Zones.** With no zone stored there is one virtual zone, "All channels". The first `codeplug_set_zone(0, ...)`
-  replaces it with a stored zone table, using the 80-channel zone layout.
+- **Zones.** `codeplug_zone_count()` counts the stored zones only (0 with none). `CODEPLUG_ZONE_ALL` (0xFFFE) is a
+  virtual zone, "All channels", read with `codeplug_zone` like any zone: `zone_t.all` set, `count` 0. Its channels are
+  every channel in use, in number order, with no 80-channel limit: `codeplug_all_count()`, `codeplug_all_channel(pos)`
+  and `codeplug_all_pos(number)` read them from the in-use bitmap. Code that walks any zone uses
+  `codeplug_zone_len()` and `codeplug_zone_at()`. It is never stored, exported or written: zone edits refuse it, a
+  channel imported into it is written only, and its copy makes a stored zone. The radio is in it when no zone is
+  stored, and when the zone in use is deleted with none left. It is never scanned (`scan_start` refuses any scan but
+  the VFO's there). The first `codeplug_set_zone(0, ...)` makes a stored zone table, using the 80-channel zone
+  layout.
 - **Validation.** A channel number out of range or a malformed frequency (0, 1 GHz or more), a zone naming a
   channel that isn't stored, or a list naming a contact index out of range is refused. The caller gets `false` and
   nothing is written. Band limits are checked when the radio tunes, not at storage.
