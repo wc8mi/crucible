@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // The debug link's PATUNE command (core/debuglink/debuglink_patune.c, docs/spec/debuglink.md 3.31) against a fake
-// board with two bands of two rows: the description text, a band's values, a stored table, the board's refusals passed
-// on (range, order, store), no write while transmitting, back to factory; built again with PATUNE_NONE_BOARD for a
-// board without tuning (paTuneDlTestNone).
+// board with two bands of two rows: the description text, a band's values, a stored table sent a row at a time and
+// committed (every request within DL_REQ_MAX, a row missing refused), the board's refusals passed on (range, order,
+// store), no write while transmitting, back to factory; built again with PATUNE_NONE_BOARD for a board without tuning
+// (paTuneDlTestNone).
 #include <stdio.h>
 #include <string.h>
 #include "board.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
+#include "debuglink/dl_frame.h"
 #include "radio/radio.h"
 
 static int failures;
@@ -100,15 +102,34 @@ static uint16_t at(size_t i)
 	return (uint16_t)(out[1 + 2 * i] | (out[2 + 2 * i] << 8));
 }
 
-// SET band b with values (count of them), u16 LE
-static size_t set_req(uint8_t b, const uint16_t *v, size_t count)
+// ROW: band b, row r, n values u16 LE
+static size_t row_req(uint8_t b, uint8_t r, const uint16_t *v, size_t n)
 {
-	uint8_t req[2 + 2 * 16] = { DL_PATUNE_OP_SET, b };
-	for (size_t i = 0; i < count; i++) {
-		req[2 + 2 * i] = (uint8_t)v[i];
-		req[3 + 2 * i] = (uint8_t)(v[i] >> 8);
+	uint8_t req[3 + 2 * PA_TUNE_POINTS_MAX] = { DL_PATUNE_OP_ROW, b, r };
+	for (size_t i = 0; i < n; i++) {
+		req[3 + 2 * i] = (uint8_t)v[i];
+		req[4 + 2 * i] = (uint8_t)(v[i] >> 8);
 	}
-	return cmd(req, (uint16_t)(2 + 2 * count));
+	CHECK(3 + 2 * n <= DL_REQ_MAX);		// what the host tool can send
+	return cmd(req, (uint16_t)(3 + 2 * n));
+}
+
+static size_t commit_req(uint8_t b)
+{
+	const uint8_t req[2] = { DL_PATUNE_OP_COMMIT, b };
+	return cmd(req, 2);
+}
+
+// A SET as the host tool sends it: each row of band b (points values each, from v row-major), then COMMIT. The
+// COMMIT's reply
+static size_t set_req(uint8_t b, const uint16_t *v, uint8_t points)
+{
+	for (uint8_t r = 0; r < ROWS; r++) {
+		if (row_req(b, r, v + r * points, points) != 1 || out[0] != DL_ST_OK) {
+			return 1;
+		}
+	}
+	return commit_req(b);
 }
 #endif
 
@@ -144,28 +165,40 @@ int main(void)
 
 	// Store a table: own values where given, the factory's elsewhere
 	const uint16_t good[6] = { 50, PA_TUNE_NONE, 70, 150, 160, PA_TUNE_NONE };
-	CHECK(set_req(0, good, 6) == 1 && out[0] == DL_ST_OK);
+	CHECK(set_req(0, good, 3) == 1 && out[0] == DL_ST_OK);
 	CHECK(own_tab[0][0][0] == 50 && own_tab[0][0][1] == PA_TUNE_NONE && own_tab[0][1][1] == 160);
 	CHECK(cmd(get0, 2) > 1 && at(6) == 50 && at(7) == PA_TUNE_NONE && at(10) == 160);
 
 	// The board's refusals: nothing stored
 	const uint16_t range[6] = { 20, 60, 70, 150, 160, 170 };
-	CHECK(set_req(0, range, 6) == 1 && out[0] == DL_ST_BAD_ARG && own_tab[0][0][0] == 50);
+	CHECK(set_req(0, range, 3) == 1 && out[0] == DL_ST_BAD_ARG && own_tab[0][0][0] == 50);
 	const uint16_t order[6] = { 200, 60, 70, 150, 160, 170 };
-	CHECK(set_req(0, order, 6) == 1 && out[0] == DL_ST_BAD_ARG && own_tab[0][0][0] == 50);
+	CHECK(set_req(0, order, 3) == 1 && out[0] == DL_ST_BAD_ARG && own_tab[0][0][0] == 50);
 	store_fails = true;
-	CHECK(set_req(0, good, 6) == 1 && out[0] == DL_ST_REFUSED);
+	CHECK(set_req(0, good, 3) == 1 && out[0] == DL_ST_REFUSED);
 	store_fails = false;
 
-	// A wrong length or band
-	CHECK(set_req(0, good, 5) == 1 && out[0] == DL_ST_BAD_ARG);
-	CHECK(set_req(1, good, 6) == 1 && out[0] == DL_ST_BAD_ARG);
-	CHECK(set_req(2, good, 6) == 1 && out[0] == DL_ST_BAD_ARG);
+	// A wrong length, band or row
+	CHECK(row_req(0, 0, good, 2) == 1 && out[0] == DL_ST_BAD_ARG);
+	CHECK(row_req(1, 0, good, 3) == 1 && out[0] == DL_ST_BAD_ARG);
+	CHECK(row_req(2, 0, good, 3) == 1 && out[0] == DL_ST_BAD_ARG);
+	CHECK(row_req(0, ROWS, good, 3) == 1 && out[0] == DL_ST_BAD_ARG);
+	CHECK(commit_req(2) == 1 && out[0] == DL_ST_BAD_ARG);
+
+	// A row missing: nothing stored. Another band's row starts over; a COMMIT uses the held rows once
+	const uint16_t other0[6] = { 45, 61, 71, 151, 161, 171 };
+	CHECK(row_req(0, 0, other0, 3) == 1 && out[0] == DL_ST_OK);
+	CHECK(commit_req(0) == 1 && out[0] == DL_ST_BAD_ARG && own_tab[0][0][0] == 50);
+	CHECK(row_req(0, 0, other0, 3) == 1 && row_req(1, 1, other0, 2) == 1 && row_req(0, 1, other0 + 3, 3) == 1);
+	CHECK(commit_req(0) == 1 && out[0] == DL_ST_BAD_ARG && own_tab[0][0][0] == 50);
+	CHECK(set_req(0, other0, 3) == 1 && out[0] == DL_ST_OK && own_tab[0][0][0] == 45);
+	CHECK(commit_req(0) == 1 && out[0] == DL_ST_BAD_ARG);	// the held rows went with the first COMMIT
+	CHECK(set_req(0, good, 3) == 1 && out[0] == DL_ST_OK && own_tab[0][0][0] == 50);
 
 	// Never while transmitting
 	radio_state = RS_TX;
 	const uint16_t other[6] = { 40, 60, 70, 150, 160, 170 };
-	CHECK(set_req(0, other, 6) == 1 && out[0] == DL_ST_REFUSED && own_tab[0][0][0] == 50);
+	CHECK(set_req(0, other, 3) == 1 && out[0] == DL_ST_REFUSED && own_tab[0][0][0] == 50);
 	CHECK(cmd(op_clear, 1) == 1 && out[0] == DL_ST_REFUSED && clears == 0);
 	CHECK(cmd(get0, 2) > 1 && out[0] == DL_ST_OK);	// reading is fine
 	radio_state = RS_IDLE;

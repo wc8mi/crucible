@@ -2,8 +2,9 @@
 // Copyright (c) 2026 David Behnke
 // Transmit power tuning on the debug link (DL_CMD_PATUNE, docs/spec/debuglink.md 3.31, hal/hal_pa_tune.h): the
 // tuning's description, a band's factory, own and level drive values, a band's own values stored, or all of them
-// removed. Only carries values: the board checks them (range, rising rows) and stores them. A radio without tuning
-// answers status 4.
+// removed. A band's table is bigger than a request (DL_REQ_MAX), so it comes a row at a time (ROW) and is stored by
+// COMMIT once every row is here. Only carries values: the board checks them (range, rising rows) and stores them. A
+// radio without tuning answers status 4.
 #include "config.h"
 #include "board.h"
 #include "debuglink/debuglink.h"
@@ -72,18 +73,41 @@ static size_t get(const hal_pa_tune_t *pt, uint8_t b, uint8_t *out, size_t cap)
 	return n;
 }
 
-static size_t set(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, uint8_t *out)
+// The rows of one band's SET as they arrive: row-major, rows x the band's points. Another band's ROW, a COMMIT or a
+// CLEAR starts over
+static struct {
+	uint8_t band;		// 0xFF: none held
+	uint8_t have;		// bit r: row r is here
+	uint16_t values[PA_TUNE_ROWS_MAX * PA_TUNE_POINTS_MAX];
+} held = { .band = 0xFFu };
+
+static size_t row(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, uint8_t *out)
 {
-	const pa_tune_band_t *band = &pt->bands[req[1]];
-	size_t count = (size_t)pt->rows * band->points;
-	if (count > PA_TUNE_ROWS_MAX * PA_TUNE_POINTS_MAX || len != 2u + 2u * count) {
+	uint8_t b = req[1], r = req[2];
+	const pa_tune_band_t *band = &pt->bands[b];
+	if (r >= pt->rows || pt->rows > PA_TUNE_ROWS_MAX || band->points > PA_TUNE_POINTS_MAX ||
+	    len != 3u + 2u * band->points) {
 		return status(out, DL_ST_BAD_ARG);
 	}
-	uint16_t values[PA_TUNE_ROWS_MAX * PA_TUNE_POINTS_MAX];
-	for (size_t i = 0; i < count; i++) {
-		values[i] = (uint16_t)(req[2u + 2u * i] | (req[3u + 2u * i] << 8));
+	if (held.band != b) {
+		held.band = b;
+		held.have = 0;
 	}
-	switch (pt->set(req[1], values)) {
+	for (uint8_t i = 0; i < band->points; i++) {
+		held.values[r * band->points + i] = (uint16_t)(req[3u + 2u * i] | (req[4u + 2u * i] << 8));
+	}
+	held.have |= (uint8_t)(1u << r);
+	return status(out, DL_ST_OK);
+}
+
+static size_t commit(const hal_pa_tune_t *pt, uint8_t b, uint8_t *out)
+{
+	bool whole = held.band == b && held.have == (uint8_t)((1u << pt->rows) - 1u);
+	held.band = 0xFFu;
+	if (!whole) {
+		return status(out, DL_ST_BAD_ARG);	// a row missing: never a table half old, half new
+	}
+	switch (pt->set(b, held.values)) {
 	case PA_TUNE_OK:
 		return status(out, DL_ST_OK);
 	case PA_TUNE_RANGE:
@@ -111,19 +135,25 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		return req[1] < pt->band_count ? get(pt, req[1], out, cap) : status(out, DL_ST_BAD_ARG);
 	}
 	if (len == 1 && req[0] == DL_PATUNE_OP_CLEAR) {
+		held.band = 0xFFu;
 		if (radio_get_state() == RS_TX) {	// never change the drive under a transmission
 			return status(out, DL_ST_REFUSED);
 		}
 		return status(out, pt->clear() ? DL_ST_OK : DL_ST_REFUSED);
 	}
-	if (len >= 2 && req[0] == DL_PATUNE_OP_SET) {
+	if (len >= 3 && req[0] == DL_PATUNE_OP_ROW) {
+		return req[1] < pt->band_count ? row(pt, req, len, out) : status(out, DL_ST_BAD_ARG);
+	}
+	if (len == 2 && req[0] == DL_PATUNE_OP_COMMIT) {
 		if (req[1] >= pt->band_count) {
+			held.band = 0xFFu;
 			return status(out, DL_ST_BAD_ARG);
 		}
 		if (radio_get_state() == RS_TX) {
+			held.band = 0xFFu;
 			return status(out, DL_ST_REFUSED);
 		}
-		return set(pt, req, len, out);
+		return commit(pt, req[1], out);
 	}
 	return status(out, DL_ST_BAD_ARG);
 }

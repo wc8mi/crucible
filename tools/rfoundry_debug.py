@@ -114,7 +114,7 @@ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, 
     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 PATUNE = 0x29                       # transmit power tuning (CONFIG_PA_TUNE; docs/spec/debuglink.md 3.31)
-PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_SET, PATUNE_OP_CLEAR = range(4)
+PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_ROW, PATUNE_OP_CLEAR, PATUNE_OP_COMMIT = range(5)
 PATUNE_NONE = 0xFFFF
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 AIR_OPEN_SOFT = 0x01
@@ -804,11 +804,15 @@ class DebugLink:
         data = self.request(PATUNE, bytes([PATUNE_OP_GET, band]))[1]
         return patune_get_parse(data, len(info["rows"]), info["levels"], len(info["bands"][band]["hz"]))
 
-    def patune_set(self, band, values):
-        """Store a band's own values, row by row (None: the factory value). Raises DebugLinkError (status 5) for a
-        value out of range or rows that don't rise, (status 7) while transmitting or when it can't be stored."""
-        self.request(PATUNE, bytes([PATUNE_OP_SET, band]) +
-                     b"".join(struct.pack("<H", PATUNE_NONE if v is None else v) for v in values))
+    def patune_set(self, band, values, rows):
+        """Store a band's own values, row-major (rows x points; None: the factory value). A band is bigger than a
+        request, so each row goes on its own and COMMIT stores them all at once. Raises DebugLinkError (status 2) for
+        a value out of range or rows that don't rise, (status 7) while transmitting or when it can't be stored."""
+        points = len(values) // rows
+        for r in range(rows):
+            self.request(PATUNE, bytes([PATUNE_OP_ROW, band, r]) + b"".join(
+                struct.pack("<H", PATUNE_NONE if v is None else v) for v in values[r * points:(r + 1) * points]))
+        self.request(PATUNE, bytes([PATUNE_OP_COMMIT, band]))
 
     def patune_clear(self):
         """Remove every own value: back to the factory values"""
@@ -3031,7 +3035,7 @@ def cmd_patune(link, a):
         for i in range(1, len(a.args), 3):
             r, p, v = int(a.args[i]), int(a.args[i + 1]), a.args[i + 2]
             own[r][p] = None if v == "factory" else int(v)
-        link.patune_set(b, [v for row in own for v in row])
+        link.patune_set(b, [v for row in own for v in row], len(own))
         print(f"{info['bands'][b]['name']}: stored")
         return 0
     out = {"info": info, "bands": [link.patune_get(b, info) for b in range(len(info["bands"]))]}
@@ -3328,6 +3332,28 @@ def self_test():
               info["bands"][0]["ignored"] and patune_band(info, "uhf") == 0 and
               vals == {"factory": [[65, 66], [119, 120]], "own": [[70, None], [None, None]], "levels": [[1040, None]]},
               "power tuning description and values parsed")
+
+        class PatuneFake:
+            """Takes requests as the radio does: none over REQ_MAX"""
+            def __init__(self):
+                self.sent = []
+
+            def request(self, cmd, payload=b""):
+                if len(payload) > REQ_MAX:
+                    raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
+                self.sent.append((cmd, bytes(payload)))
+                return 0, b""
+        fake = PatuneFake()
+        uhf = [None] * 36
+        uhf[2 * 9 + 4], uhf[2 * 9 + 5] = 84, 92
+        DebugLink.patune_set(fake, 0, uhf, 4)
+        rows = [p for c, p in fake.sent if p[0] == PATUNE_OP_ROW]
+        check(len(fake.sent) == 5 and all(c == PATUNE for c, _ in fake.sent) and len(rows) == 4 and
+              all(len(p) == 3 + 2 * 9 for p in rows) and rows[2][:3] == bytes([PATUNE_OP_ROW, 0, 2]) and
+              struct.unpack_from("<9H", rows[2], 3)[4:6] == (84, 92) and
+              struct.unpack_from("<H", rows[0], 3)[0] == PATUNE_NONE and
+              fake.sent[-1][1] == bytes([PATUNE_OP_COMMIT, 0]),
+              "power tuning SET goes a row a request (within the request limit), then COMMIT")
         try:
             pick_port(None, True)
             refused = False

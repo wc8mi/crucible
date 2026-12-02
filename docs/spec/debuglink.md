@@ -1133,11 +1133,18 @@ tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, li
 |---|---|---|---|
 | 0 | INFO | none | key=value text: `patune.unit`, `patune.rows`, `patune.levels`, `patune.bands`, per row r `patune.row.<r>.name`, per band b `patune.<b>.name`, `patune.<b>.points`, `patune.<b>.hz` (the points' frequencies in Hz separated by `\|`), `patune.<b>.min`, `patune.<b>.max`, `patune.<b>.ignored` (1: the stored values failed the check at use and the factory values apply) |
 | 1 | GET | band u8 | rows x points factory values, then rows x points own values (0xFFFF: none set), both row-major, then levels x points level drives (DAC counts in force now; 0xFFFF: the level can't transmit there) |
-| 2 | SET | band u8, rows x points values, row-major | none. 0xFFFF at a place leaves the factory value in force there. The whole band or nothing |
-| 3 | CLEAR | none | none. Every own value on every band is removed: the factory values apply |
+| 2 | ROW | band u8, row u8, points values | none. One row of a band's new table, held until COMMIT. 0xFFFF at a point leaves the factory value in force there |
+| 3 | CLEAR | none | none. Every own value on every band is removed: the factory values apply. Drops held rows |
+| 4 | COMMIT | band u8 | none. Stores the band's held rows as its own values: the whole band or nothing. Drops the held rows |
 
-- SET and CLEAR are refused (7) while transmitting, and when the board can't store them.
-- SET answers bad argument (2) for an unknown band, a wrong length, a value outside the band's range, or rows that
+A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
+is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band
+drops the rows held before it. COMMIT without every row of the band held answers bad argument (2) and stores nothing.
+
+- COMMIT and CLEAR are refused (7) while transmitting, and when the board can't store them. ROW only holds values, so
+  it is taken at any time.
+- ROW answers bad argument (2) for an unknown band or row, or a wrong length.
+- COMMIT answers bad argument (2) for an unknown band, a row missing, a value outside the band's range, or rows that
   don't rise at a point (a board may ask more, such as every power level still transmitting). The board then
   stores nothing. It never adjusts a value to fit.
 - The board checks the stored values again when it uses them. A band that fails is ignored, and its factory values
@@ -1163,8 +1170,8 @@ all. The Codeplug Editor's Power tuning dialog does the same.
 - RX2 BRIDGE and RESTART need their token and are refused while transmitting. The bridge keeps the transmitter off
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
-- PATUNE writes only the board's own tuning record, never the factory calibration. SET and CLEAR are refused while
-  transmitting, and SET stores only values in the board's range with rising rows (3.31).
+- PATUNE writes only the board's own tuning record, never the factory calibration. COMMIT and CLEAR are refused while
+  transmitting, and COMMIT stores only a whole band of values in the board's range with rising rows (3.31).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).

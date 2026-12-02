@@ -130,8 +130,10 @@ enum {
 enum {
 	DL_PATUNE_OP_INFO	= 0,	// none -> key=value text: unit, rows, levels, bands and each band's points and range
 	DL_PATUNE_OP_GET	= 1,	// band u8 -> factory, own and level drive values, u16 LE (0xFFFF: none)
-	DL_PATUNE_OP_SET	= 2,	// band u8, rows x points u16 -> none (bad argument: range or order; refused: on air)
+	DL_PATUNE_OP_ROW	= 2,	// band u8, row u8, points u16 -> none: one row of a SET, held until COMMIT
 	DL_PATUNE_OP_CLEAR	= 3,	// none -> none: back to the factory values
+	DL_PATUNE_OP_COMMIT	= 4,	// band u8 -> none: store the band's held rows, all of them (bad argument: range,
+					// order or a row missing; refused: on air or not stored)
 };
 
 // DL_CMD_SUPPORT operations (the only payload byte; docs/spec/debuglink.md 3.29)

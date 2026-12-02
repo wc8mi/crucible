@@ -54,22 +54,22 @@ def test_pa_tune_set_and_back(radio):
     trial = list(flat)
     trial[top * points] = cur - 1
     try:
-        radio.link.patune_set(0, trial)
+        radio.link.patune_set(0, trial, len(d["rows"]))
         after = radio.link.patune_get(0, d)
         assert after["own"][top][0] == cur - 1 and after["factory"] == before["factory"]
         assert after["levels"][-1][0] <= before["levels"][-1][0]
         bad = list(flat)
         bad[0] = d["bands"][0]["max"] + 1
         with pytest.raises(DebugLinkError) as e:
-            radio.link.patune_set(0, bad)
+            radio.link.patune_set(0, bad, len(d["rows"]))
         assert e.value.status == 2
         assert radio.link.patune_get(0, d)["own"][top][0] == cur - 1     # nothing stored
     finally:
         if any(o is not None for o in flat):
-            radio.link.patune_set(0, flat)
+            radio.link.patune_set(0, flat, len(d["rows"]))
         elif not any(o is not None for b in range(1, len(d["bands"])) for row in radio.link.patune_get(b, d)["own"]
                      for o in row):
             radio.link.patune_clear()
         else:
-            radio.link.patune_set(0, flat)
+            radio.link.patune_set(0, flat, len(d["rows"]))
     assert radio.link.patune_get(0, d)["own"] == before["own"]
