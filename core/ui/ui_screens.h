@@ -328,6 +328,8 @@ void ui_bands_text(char *out, size_t len, bool tx);
 const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t len);
 // The board's power level name
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
+// The power level is a temporary change, not the channel's own (shown in the warning color)
+bool ui_power_temporary(const radio_view_t *v);
 uint8_t ui_default_power(void);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source

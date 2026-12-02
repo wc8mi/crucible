@@ -368,6 +368,11 @@ static uint8_t channel_power(const radio_view_t *v)
 	return v->ch.power >= board.power_count ? ui_default_power() : v->ch.power;
 }
 
+bool ui_power_temporary(const radio_view_t *v)
+{
+	return v->power != channel_power(v);
+}
+
 void ui_bands_text(char *out, size_t len, bool tx)
 {
 	sbuf_t b;

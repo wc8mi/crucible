@@ -109,6 +109,10 @@ The radio accepts frequency profiles only when both frequencies are within its s
 the connected radio's bands and report when a single-band radio cannot use the selected profiles. To install TLEs
 without frequency profiles for pass prediction, use `tools/satellite_tle.py sync`.
 While you track a listen-only satellite, the TX row shows "RX only" and the radio refuses PTT.
+The TX row ends with the power level the radio transmits at, for example `1W`. A temporary level, not the channel's
+own, is shown in the warning color. A key set to **Power level** (Settings > Keys) steps the power on this screen too:
+each press shows "Power" and the new level, and the TX row changes with it. On 128x64 displays the TX row leaves out
+"TX" to make room for the level; it is the row under RX.
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to

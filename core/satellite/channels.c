@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 #include <string.h>
 #include "codeplug/codeplug.h"
 #include "codeplug/zone_edit.h"
@@ -110,6 +111,8 @@ bool satellite_channels_sync(void)
 		strcpy(channel.name, name);
 		channel.mode = RADIO_MODE_FM;
 		channel.bw = RADIO_BW_12K5;
+		// the radio's default level, as a new VFO; not the current channel's (Dave, 2026-12-02, Regula u68)
+		channel.power = CODEPLUG_POWER_DEFAULT;
 		channel.rx_tone = (subtone_t){ 0 };
 		channel.tx_tone = (subtone_t){ 0 };
 		channel.rx_only = false;

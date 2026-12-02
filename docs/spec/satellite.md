@@ -346,11 +346,12 @@ The separate `SYNC_CHANNELS` operation, when explicitly requested, queues work o
 `BUSY` if another storage job is active. Poll `SYNC_CHANNELS_STATUS` for `IDLE=0`, `RUNNING=1`, `COMPLETE=2`, or
 `FAILED=3`. It ensures a `Satellites` codeplug zone contains one channel for each installed TLE, reusing an existing
 same-name channel when possible. A missing channel is created from the current channel profile with its name set to the
-TLE name (truncated to the codeplug's 16-character limit), FM mode, and transmit enabled. For satellites in the
+TLE name (truncated to the codeplug's 16-character limit), FM mode, transmit enabled, and the radio's default power level
+(`CODEPLUG_POWER_DEFAULT`, as a new VFO gets), not the current channel's. For satellites in the
 radio's built-in frequency table, the new channel uses the listed downlink for receive, uplink for transmit, and
 listed uplink CTCSS tone; a listen-only profile makes a receive-only channel with TX set to the downlink. Other new
-channels copy the current channel's frequencies. Existing channel frequencies, tones and other settings are not
-overwritten. PC installs do not request this operation. The frequency table (`core/satellite/frequency.c`) is a
+channels copy the current channel's frequencies. Existing channel frequencies, tones, power and other settings are
+not overwritten. PC installs do not request this operation. The frequency table (`core/satellite/frequency.c`) is a
 snapshot updated November 27, 2026: FM voice satellites from AMSAT's status page, plus listen-only SSTV and telemetry
 downlinks. Operating status can change, so check AMSAT's live page before transmitting. SO-50 requires a 2-second 74.4 Hz CTCSS transmission to arm its timer before use; its normal uplink tone
 is 67.0 Hz.
