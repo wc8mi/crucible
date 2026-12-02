@@ -305,7 +305,7 @@ int32_t ui_svc_ram_get(uint8_t id)
 	if (id == UI_SET_AGC_RX_AUTO || id == UI_SET_AGC_TX_AUTO)
 		return (agc_manual & (id == UI_SET_AGC_RX_AUTO ? SETTINGS_AGC_RX_MANUAL : SETTINGS_AGC_TX_MANUAL)) == 0;
 	if (id == UI_SET_TX_LEVEL_P25)
-		return dagc_tx_p25_stored(agc_tx_p25);
+		return dagc_tx_p25_stored(agc_tx_p25, board.tx_level_default_db);
 	if (id == UI_SET_TX_LEVEL_NXDN)
 		return dagc_tx_nxdn_stored(agc_tx_nxdn, (uint8_t)tx_audio_preferences[0]);
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)

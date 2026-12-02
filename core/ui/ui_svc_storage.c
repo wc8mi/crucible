@@ -411,7 +411,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_AGC_TX_AUTO:
 		return (SETTINGS_FIELD(agc_manual) & SETTINGS_AGC_TX_MANUAL) == 0;
 	case UI_SET_TX_LEVEL_P25:
-		return dagc_tx_p25_stored(SETTINGS_FIELD(tx_level_p25));
+		return dagc_tx_p25_stored(SETTINGS_FIELD(tx_level_p25), board.tx_level_default_db);
 	case UI_SET_TX_LEVEL_NXDN:
 		return dagc_tx_nxdn_stored(SETTINGS_FIELD(tx_level_nxdn), SETTINGS_FIELD(tx_level_dmr));
 #if CONFIG_YSF

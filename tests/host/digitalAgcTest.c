@@ -14,8 +14,7 @@ static unsigned checks, failures;
 
 static void test_policy(void)
 {
-	// The defaults: -30 is RX choice 3, -25 RX 5. TX choices are dB + 41 (-40..-10): -30 is 11, -26 (P25's on every
-	// radio) 15, -20 21
+	// The defaults: -30 is RX choice 3, -25 RX 5. TX choices are dB + 41 (-40..-10): -30 is 11, -26 15, -20 21
 	CHECK(dagc_rx(false, 9, 0) == 3);
 	CHECK(dagc_rx(false, 9, -30) == 3);
 	CHECK(dagc_rx(false, 9, -25) == 5);
@@ -29,14 +28,16 @@ static void test_policy(void)
 	CHECK(dagc_tx(DAGC_TX_NXDN, false, 0, -26) == 15 && dagc_tx(DAGC_TX_YSF, false, 0, -26) == 15);
 	CHECK(dagc_tx(DAGC_TX_DMR, false, 0, -27) == 14 && dagc_tx(DAGC_TX_DMR, false, 0, -40) == 1 &&
 	      dagc_tx(DAGC_TX_DMR, false, 0, -10) == 31);	// every dB -40..-10 is in the list
-	CHECK(dagc_tx(DAGC_TX_P25, false, 0, -30) == 15 && dagc_tx(DAGC_TX_P25, false, 0, 0) == 15);	// P25 is -26 on every radio
+	CHECK(dagc_tx(DAGC_TX_P25, false, 0, -30) == 11 && dagc_tx(DAGC_TX_P25, false, 0, 0) == 11);	// P25: the radio's, as DMR
+	CHECK(dagc_tx(DAGC_TX_P25, false, 0, -26) == 15);
 	CHECK(dagc_tx(DAGC_TX_M17, false, 0, -26) == 11 && dagc_tx(DAGC_TX_M17, false, 7, 0) == 11);	// M17: -30, every radio
 	CHECK(dagc_tx(DAGC_TX_M17, true, 0, -26) == 0 && dagc_tx(DAGC_TX_M17, true, 5, -26) == 5);	// manual: the row
 	CHECK(dagc_tx(DAGC_TX_DMR, false, 0, -41) == 11 && dagc_tx(DAGC_TX_DMR, false, 0, -9) == 11);	// not in the list
 	CHECK(dagc_tx(DAGC_TX_P25, true, 0, -26) == 0 && dagc_tx(DAGC_TX_YSF, true, 4, -26) == 4);
 	// Stored bytes: a choice + 1, 0 = unset; past the list, unset
-	CHECK(dagc_tx_p25_stored(0) == 15 && dagc_tx_p25_stored(1) == 0 && dagc_tx_p25_stored(4) == 3);
-	CHECK(dagc_tx_p25_stored(32) == 31 && dagc_tx_p25_stored(33) == 15 && dagc_tx_p25_stored(200) == 15);
+	CHECK(dagc_tx_p25_stored(0, -30) == 11 && dagc_tx_p25_stored(1, -30) == 0 && dagc_tx_p25_stored(4, -30) == 3);
+	CHECK(dagc_tx_p25_stored(32, -30) == 31 && dagc_tx_p25_stored(33, -30) == 11 && dagc_tx_p25_stored(200, -30) == 11);
+	CHECK(dagc_tx_p25_stored(0, 0) == 11 && dagc_tx_p25_stored(0, -26) == 15);
 	CHECK(dagc_tx_m17_stored(0) == 11 && dagc_tx_m17_stored(1) == 0 && dagc_tx_m17_stored(6) == 5 &&
 	      dagc_tx_m17_stored(33) == 11 && dagc_tx_m17_stored(200) == 11);
 	CHECK(dagc_tx_nxdn_stored(0, 5) == 5 && dagc_tx_nxdn_stored(3, 5) == 2 && dagc_tx_nxdn_stored(0, 99) == 0 &&
