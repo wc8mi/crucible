@@ -921,13 +921,21 @@ def build(out, packages, github, site_out=None):
         for name in ('features.json', 'variants.json', 'flash-boards.json', 'f4-stub.json', 'c7000-stub.json', 'releases.json'):
             shutil.copy2(site / 'data' / name, out / 'data' / name)
         radios = json.loads((site / 'data' / 'radios.json').read_text())
+        everything = radios['radios']
         radios['radios'] = [r for r in radios['radios'] if r.get('id') in boards or r.get('flash', {}).get('board') in boards]
         radios['planned'] = []
+        # radios Crucible packages but never lists ([[hidden]]): a key of their own, which only the flasher reads, to
+        # install one when the radio connected for its under radio turns out to be it. Its board's bring-up notice
+        # is for an owner's supervised first write, not this path, so it is left out
+        under = {e['id']: e['under'] for e in crucible.hidden(ROOT)}
+        radios['hidden'] = [dict(r, hidden={'under': under[r['id']]},
+                                 flash={k: v for k, v in r['flash'].items() if k != 'notice'})
+                            for r in everything if r.get('id') in under]
         crucible.mark_paused(radios['radios'])
         # radios the editor reads and writes with no image of ours: a key of their own, which the flasher never reads
         radios['editor'] = crucible.editor_radios(radios['radios'])
         modes = update_mode()
-        for r in radios['radios']:		# the update-mode steps in Crucible's words replace the shared ones
+        for r in radios['radios'] + radios['hidden']:		# the update-mode steps in Crucible's words replace the shared ones
             mode = modes.get(r.get('id'))
             if mode:
                 r['flash']['bootloader'] = mode
@@ -969,7 +977,7 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index, features = write_releases(releases, out, set(boards), repo_slug, crucible.paused(ROOT))
+    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     after_update(out)
     local_links(out)

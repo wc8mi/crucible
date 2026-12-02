@@ -21,6 +21,10 @@ wrote it, and this page names each project Crucible builds on or takes code from
 | [lightplayer](https://github.com/PhotomancerArt/lightplayer) | PhotomancerArt and contributors | AGPL-3.0 | No code: the cause of the byte loss in Chrome on macOS (`PARMRK`, the tty's doubled `0xFF`, `IOSerialBSDClient`'s wrapping count), from its defect write-ups `docs/defects/2026-09-26-web-serial-on-macos-drops-bytes-of-packed-frames.ai.md` and `2026-10-02-studio-reading-a-boards-files-stalls-on-a-mac.ai.md`. The small reads in `site/static/js/flasher/f4stub.js` and the tty model in `site/tests/mactty.test.mjs` are written here from that description ([stub-stm32f4.md](docs/spec/stub-stm32f4.md) section 5) |
 | [m17-cxx-demod](https://github.com/mobilinkd/m17-cxx-demod) | Rob Riggs, Mobilinkd LLC, and contributors | GPL-3.0 | No code: its `m17-mod` and `m17-demod` are the independent implementation the M17 cross-check runs against (`tools/bench/m17tool.py crosscheck`, docs/spec/m17.md 7.5). `tools/docker/m17-cxx-demod` clones and builds them in an image, outside the tree. Neither linked nor shipped |
 
+The local DM-36 testing target imports the board support, shared driver hooks, host tests, hardware references and
+codec placement metadata from [RadioFoundry PR #607](https://github.com/RadioFoundry/RadioFoundry/pull/607),
+revision `4a85cf8a2f0d1bfa1884163a17853e8d80708083` (The RadioFoundry Authors, MIT). No codec or stock image is included.
+
 Third-party libraries and fonts (FreeRTOS, TinyUSB, the STM32 HAL and CMSIS, the fonts) keep their own licenses, in
 [LICENSES/](LICENSES/), in each submodule and in `platform/<platform>/THIRD_PARTY`.
 

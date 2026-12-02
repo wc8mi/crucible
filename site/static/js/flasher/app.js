@@ -58,6 +58,7 @@ import * as adapter from "./adapter.js";
 import * as crumbs from "./trail.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
+import { hiddenRelease, optionWords } from "./hidden.js";
 import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
 import { storageClaimStep, storageRegion } from "./storageclaim.js";
 import * as rel from "./releases.js";
@@ -407,7 +408,7 @@ const backend = () => backendOf(S.radio);
 // picked; none for a radio the card leaves out (the stepper then), a help task's install or any other task
 const cardFor = () => {
 	const c = S.task === "install" && !S.recovering ? S.data?.card : null;
-	return !c ? null : S.radio ? c.radios?.[S.radio.id] || null : c.start || null;
+	return !c ? null : S.radio ? c.radios?.[S.radio.id] || c.radios?.[S.radio.hidden?.under] || null : c.start || null;
 };
 const cardStep = (id) => cardFor()?.steps.find((x) => x.id === id) || null;
 
@@ -460,7 +461,8 @@ async function loadData() {
 	// the prebuilt releases this page offers (releases.js), their paths relative to the index
 	const index = RELEASES ? { ...rel.parseIndex(await (await fetch(new URL(RELEASES, location.href))).json()), base: new URL(RELEASES, location.href) } : null;
 	const card = CARD ? await (await fetch(new URL(CARD, location.href))).json() : null;
-	return { radios: radios.radios, features: feats, groups: features.groups, reported: features.reported || [],
+	// hidden: radios a Crucible site packages but never lists (hidden.js), never offered in the picker
+	return { radios: radios.radios, hidden: radios.hidden || [], features: feats, groups: features.groups, reported: features.reported || [],
 		variants: vars, fb, releases: releases.releases, site, index, card };
 }
 
@@ -1025,7 +1027,7 @@ async function connectForUpdate(status) {
 	try {
 		p = await probe(link);
 		if (!p) throw await noAnswer(link);
-		r = S.data.radios.find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
+		r = [...S.data.radios, ...(S.data.hidden || [])].find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
 		if (!r) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 	} catch (e) {
 		// the port isn't S.link's or the cable session's yet, so dropSerial and dropC7 can't close it: the next Connect
@@ -1339,7 +1341,7 @@ function radioView() {
 			const link = await connectSerial();
 			const p = await probe(link);
 			if (!p) throw await noAnswer(link);
-			const r = S.data.radios.find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
+			const r = [...S.data.radios, ...(S.data.hidden || [])].find((x) => S.data.fb.boards[x.flash.board]?.debuglink_names.includes(p.board));
 			if (!r) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 			selectRadio(r);
 			optionsFromProbe(p);
@@ -1388,6 +1390,36 @@ function selectRadio(r) {
 	// a card for radios with the manufacturer's firmware answers the current-firmware question itself (no "now" step)
 	const c = cardFor();
 	if (c?.now) S.now = nowFor(c.now);
+}
+
+// A radio of Crucible's [[hidden]] (hidden.js) under the picked one, found by c7000ui.js before anything is written:
+// the rest of the task is that radio's, on the same session. An image already chosen becomes that radio's, from the
+// release picked or the newest that has one. {stop} when none has one, and nothing changes; else {release, options,
+// other} (other: not the release picked). A failed download leaves the picked radio and throws
+async function useHidden(r) {
+	const old = { radio: S.radio, board: S.board, selection: S.selection, pick: S.pick, firmware: S.firmware, buildOptions: S.buildOptions };
+	let entry = null;
+	if (S.firmware || S.pick) {
+		entry = S.data.index ? hiddenRelease(S.data.index, r, { tag: S.firmware?.tag || S.pick?.release.tag, options: S.buildOptions })
+			: { stop: "none" };
+		if (entry.stop) return entry;
+	}
+	S.radio = r;
+	S.board = fb().boards[r.flash.board];
+	S.selection = new Selection(r, S.data.features, S.data.variants);
+	S.selection.useVariant("full");
+	diag.note("hidden radio", { picked: old.radio.id, radio: r.id, release: entry?.release.tag || null, options: entry ? JSON.stringify(entry.image.options) : null });
+	if (!entry) return {};
+	S.pick = entry;
+	S.firmware = null;
+	S.buildOptions = { ...entry.image.options };
+	await loadRelease(entry, () => {});
+	if (!S.firmware) {
+		const why = S.releaseError;
+		Object.assign(S, old, { releaseError: null });
+		throw new Error(why || t("flash.release.missing", { status: "?" }));
+	}
+	return { release: entry.release.name, options: optionWords(r, entry.image.options), other: !entry.same };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3520,7 +3552,7 @@ async function main() {
 		app.replaceChildren(notice(t("flash.err.load"), "bad"), reportLine());
 		return;
 	}
-	c7ui.init({ S, next, render, reset, helpLink, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
+	c7ui.init({ S, next, render, reset, helpLink, useHidden, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
 		stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) });
 	// #sim=<board>[-stock|-romfail|-slowcable|-deafcable|-openfw|-openfw-nocodec]: that board, running RadioFoundry, its stock firmware or another
 	// open firmware (a board the page backs up from one: openfw.js; -nocodec: one without the codec, for the stock-file

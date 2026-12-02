@@ -37,6 +37,15 @@ id = "db25d"
 last = "0.5.1"		# its last image: v0.5.1
 note = "Numerous known issues. Development is paused; v0.5.1 is its last image."
 
+# Radios Crucible builds and packages but never lists: in the release ZIPs, the releases index and CI, but in no
+# picker, front page, docs, radio list or news. under is the listed radio whose install it rides on: when the flasher,
+# installing that radio, finds the connected radio is this one (its loader ID or its debug link board=), it installs
+# this one's image from the same release, else the newest that has one, else stops before writing. Quiet, not
+# secret: the JSON, SHA256SUMS and file names name it.
+[[hidden]]
+id = "dm36"
+under = "dm32"		# it shares the DM-32's cable, keys and boot ROM stub; a DM-36 owner picks the DM-32
+
 # Radios the Codeplug Editor reads and writes that Crucible does not build: no image, no release, no flasher entry, no
 # CI. Each reuses the codeplug profile (power levels, frequency ranges, channel modes) of a radio in [radios] (like),
 # with its own debug link names (board= values, the first the one its image reports), the end of its codeplug room
