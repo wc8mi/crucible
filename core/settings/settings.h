@@ -274,9 +274,9 @@ typedef struct {
 	uint8_t tx_level_ysf;		// was reserved_rssi[0]: YSF TX leveling, a tx_level_choice (0 Off)
 	// Digital AGC (Crucible, docs/crucible/adr/003-digital-agc.md; radio/digital_agc.h). A block of its own:
 	// agc_marker is SETTINGS_AGC_MARKER when this firmware wrote the four bytes. A record without it (shorter, or
-	// written by firmware that puts another field here) reads them as 0 at load: both switches On, P25 TX -20,
-	// NXDN TX following DMR. agc_manual: SETTINGS_AGC_*_MANUAL bits, set = the switch is Off. tx_level_p25 and
-	// tx_level_nxdn: a tx_level_choice + 1, 0 = unset (P25: the -20 choice, NXDN: tx_level_dmr's)
+	// written by firmware that puts another field here) reads them as 0 at load: both switches On, P25 TX unset
+	// (DAGC_P25_TX_DB), NXDN TX following DMR. agc_manual: SETTINGS_AGC_*_MANUAL bits, set = the switch is Off. tx_level_p25 and
+	// tx_level_nxdn: a tx_level_choice + 1, 0 = unset (P25: the DAGC_P25_TX_DB choice, NXDN: tx_level_dmr's)
 	uint8_t agc_marker;
 	uint8_t agc_manual;
 	uint8_t tx_level_p25;
@@ -335,7 +335,10 @@ typedef struct {
 	// p25_reserved[0..1]
 	int16_t ref_trim_vhf_ppb;
 } settings_t;
-#define SETTINGS_AGC_MARKER	0xA6u
+// The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
+// TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
+#define SETTINGS_AGC_MARKER	0xAAu
+#define SETTINGS_AGC_MARKER_2DB	0xA6u
 #define SETTINGS_AGC_RX_MANUAL	0x01u	// Digital AGC RX is Off: each mode's RX AGC row is in force
 #define SETTINGS_AGC_TX_MANUAL	0x02u	// Digital AGC TX is Off: each mode's TX level row is in force
 #define SETTINGS_NXDN_MARKER	0xA8u	// 0xA8 since mic_input moved into the block (ADR 004)

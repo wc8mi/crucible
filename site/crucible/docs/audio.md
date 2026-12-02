@@ -41,7 +41,8 @@ levels operate best on all the radios. You can set each switch to off. The next 
 | M17 | -30 dBFS. |
 
 With **Digital AGC TX** off, set each level yourself. The rows are **DMR TX level**, **NXDN TX level**, **YSF TX
-level**, **P25 TX level** and **M17 TX level**.
+level**, **P25 TX level** and **M17 TX level**. Each row is off or -40 to -10 dBFS, in 1 dB steps. Push **OK** to
+open a row. Push **Up** or **Down** to change the level. Push **OK** to save it, or **Back** to cancel.
 
 - **Mic input** sets the input level, from -7 to +8. The default is 0.
 - **Mic gain** sets the gain, from 0 to 10. The default is 5. Each step is 2 dB.

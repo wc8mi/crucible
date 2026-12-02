@@ -11,6 +11,7 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "audio/rx_agc.h"
+#include "dsp/tx_level.h"
 #include "sim/sim_flash.h"
 
 static int failures;
@@ -1473,6 +1474,56 @@ static void test_settings_digital_agc(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// The TX levels' 1 dB list (tx_level.h): a record marked for the 2 dB list (-32 + 2c dBFS) has every TX level byte
+// moved to the same dB (choice dB + 41), once; Off and unset stay, a byte past the old list reads Off or unset
+static void test_settings_tx_level_1db(void)
+{
+	settings_t old;
+	settings_defaults(&old);
+	old.agc_marker = SETTINGS_AGC_MARKER_2DB;
+	old.agc_manual = SETTINGS_AGC_TX_MANUAL;
+	old.tx_level_dmr = 1;		// -30 dBFS
+	old.tx_level_ysf = 10;		// -12
+	old.tx_level_p25 = 4;		// a choice + 1: 3, -26
+	old.tx_level_nxdn = 1;		// Off
+	old.tx_level_m17 = 2;		// 1, -30
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.agc_marker == SETTINGS_AGC_MARKER && s.agc_manual == SETTINGS_AGC_TX_MANUAL);
+	CHECK(s.tx_level_dmr == 11 && s.tx_level_ysf == 29 && s.tx_level_p25 == 16 && s.tx_level_nxdn == 1 &&
+	      s.tx_level_m17 == 12);
+	CHECK(TX_LEVEL_CHOICE_DBFS(s.tx_level_dmr) == -30 && TX_LEVEL_CHOICE_DBFS(s.tx_level_ysf) == -12 &&
+	      TX_LEVEL_CHOICE_DBFS(s.tx_level_p25 - 1) == -26 && TX_LEVEL_CHOICE_DBFS(s.tx_level_m17 - 1) == -30);
+	settings_begin()->squelch = 4;	// saved with the new marker: the next start moves nothing again
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 4 && s.agc_marker == SETTINGS_AGC_MARKER && s.tx_level_dmr == 11 && s.tx_level_ysf == 29 &&
+	      s.tx_level_p25 == 16 && s.tx_level_nxdn == 1 && s.tx_level_m17 == 12);
+
+	// Unset and out of range
+	old.tx_level_dmr = 11;
+	old.tx_level_ysf = 0;
+	old.tx_level_p25 = 0;
+	old.tx_level_nxdn = 12;
+	old.tx_level_m17 = 200;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.tx_level_dmr == 0 && s.tx_level_ysf == 0 && s.tx_level_p25 == 0 && s.tx_level_nxdn == 0 &&
+	      s.tx_level_m17 == 0);
+
+	// A record from before the Digital AGC block: DMR and YSF move too, the block reads its defaults
+	old.tx_level_dmr = 3;		// -26
+	old.tx_level_ysf = 6;		// -20
+	boot_audio_record(&old, PRE_DAGC_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.agc_marker == SETTINGS_AGC_MARKER && s.agc_manual == 0 && s.tx_level_dmr == 15 && s.tx_level_ysf == 21 &&
+	      s.tx_level_p25 == 0 && s.tx_level_nxdn == 0);
+	CHECK(sim_flash_violations() == 0);
+}
+
 // Crucible's audio defaults after a firmware change (settings_fw_build_check; boot-level cases in settingsFwTest.c):
 // another build sets Mic AGC, Digital AGC RX and TX On and records the build, the same build changes nothing, an
 // unknown build (0) changes nothing. Only the low 24 bits of the commit count
@@ -2076,6 +2127,7 @@ int main(void)
 	test_settings_basic();
 	test_settings_receive_agc();
 	test_settings_digital_agc();
+	test_settings_tx_level_1db();
 	test_settings_fw_build();
 	test_settings_nxdn_default();
 	test_settings_p25_default();

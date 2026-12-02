@@ -391,7 +391,7 @@ static void testLevel(void)
 		hot_blocks += peak >= (int)M17_VOICE_CLIP;
 	}
 	uint32_t h_hot;
-	tx_rms(pcm, blocks, tx_level_choice_rms(1), 256, &h_hot);
+	tx_rms(pcm, blocks, tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-30)), 256, &h_hot);
 	m17_voice_stats(&s1);
 	printf("clipped: %u of %zu blocks, mic peak %u, gain %u, limited %u\n", s1.tx_clipped - s0.tx_clipped, blocks,
 	       s1.tx_mic_peak, s1.tx_gain_q16, s1.tx_limited - s0.tx_limited);
@@ -432,7 +432,7 @@ static void testDcOffset(void)
 {
 	size_t blocks;
 	int16_t *pcm = load_pcm("../data/voice/test_transmission.pcm", &blocks);
-	uint16_t target = tx_level_choice_rms(1);	// -30 dBFS, DAGC_M17_TX_DB
+	uint16_t target = tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-30));	// -30 dBFS, DAGC_M17_TX_DB
 	uint32_t h;
 
 	if (!pcm)
@@ -617,7 +617,7 @@ static void testLevelCost(void)
 		for (size_t b = 0; b < blocks; b++) {
 			tx_level_meter_t in;
 			sink += tx_level_process(&lv, &pcm[b * M17_VOICE_SAMPLES], out, M17_VOICE_SAMPLES, 0,
-						 tx_level_choice_rms(1), &in);
+						 tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-30)), &in);
 			sink += in.peak >= M17_VOICE_CLIP;
 		}
 	}

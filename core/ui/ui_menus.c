@@ -7776,14 +7776,31 @@ static const tr_id_t n_rx_agc[] = {
 };
 #endif
 #if CONFIG_TX_MIC_LIMITER || CONFIG_P25_TX_AGC
-static const int16_t v_tx_level[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-static const tr_id_t n_tx_level[] = {
-	TRN(VALUE_OFF, "Off"), TRX(AGC_VALUE_MINUS_30, "-30 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_28, "-28 dBFS"),
-	TRX(TX_LEVEL_VALUE_MINUS_26, "-26 dBFS"), TRX(AGC_VALUE_MINUS_24, "-24 dBFS"),
-	TRX(TX_LEVEL_VALUE_MINUS_22, "-22 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_20, "-20 dBFS"),
-	TRX(AGC_VALUE_MINUS_18, "-18 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_16, "-16 dBFS"),
-	TRX(TX_LEVEL_VALUE_MINUS_14, "-14 dBFS"), TRX(AGC_VALUE_MINUS_12, "-12 dBFS"),
+// TX_LEVEL_CHOICES (dsp/tx_level.h): Off, then -40..-10 dBFS in 1 dB steps. Edited with Up/Down (set_list_edits)
+static const int16_t v_tx_level[] = {
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+	30, 31
 };
+static const tr_id_t n_tx_level[] = {
+	TRN(VALUE_OFF, "Off"), TRX(TX_LEVEL_VALUE_MINUS_40, "-40 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_39, "-39 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_38, "-38 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_37, "-37 dBFS"),
+	TRX(AGC_VALUE_MINUS_36, "-36 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_35, "-35 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_34, "-34 dBFS"), TRX(AGC_VALUE_MINUS_33, "-33 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_32, "-32 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_31, "-31 dBFS"),
+	TRX(AGC_VALUE_MINUS_30, "-30 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_29, "-29 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_28, "-28 dBFS"), TRX(AGC_VALUE_MINUS_27, "-27 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_26, "-26 dBFS"), TRX(AGC_VALUE_MINUS_25, "-25 dBFS"),
+	TRX(AGC_VALUE_MINUS_24, "-24 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_23, "-23 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_22, "-22 dBFS"), TRX(AGC_VALUE_MINUS_21, "-21 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_20, "-20 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_19, "-19 dBFS"),
+	TRX(AGC_VALUE_MINUS_18, "-18 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_17, "-17 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_16, "-16 dBFS"), TRX(AGC_VALUE_MINUS_15, "-15 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_14, "-14 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_13, "-13 dBFS"),
+	TRX(AGC_VALUE_MINUS_12, "-12 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_11, "-11 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_10, "-10 dBFS"),
+};
+_Static_assert(sizeof v_tx_level / sizeof v_tx_level[0] == TX_LEVEL_CHOICES &&
+	       sizeof n_tx_level / sizeof n_tx_level[0] == TX_LEVEL_CHOICES, "a name and a value for each TX level");
 #endif
 static const set_item_t s_talk[] = {
 	NUMBER(TRN(SET_LABEL_REPLY_WINDOW, "Reply window"), NULL, UI_SET_REPLY_S, 0, 30, 1, " s"),
@@ -8861,6 +8878,27 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 
 }
 
+// A long list (the TX levels' 32) is edited as a number is: OK opens it, Up and Down step through its values without
+// wrapping, OK stores and Back leaves it unchanged. A short list steps on with each OK
+static bool set_list_edits(const set_item_t *s)
+{
+#if CONFIG_TX_MIC_LIMITER || CONFIG_P25_TX_AGC
+	return s->type == ST_LIST && s->values == v_tx_level;
+#else
+	(void)s;
+	return false;
+#endif
+}
+
+// The place of v in a list's values, or 0 (its first) when it has none
+static uint8_t set_list_index(const set_item_t *s, int32_t v)
+{
+	for (uint8_t k = 0; k < s->n; k++)
+		if (s->values[k] == v)
+			return k;
+	return 0;
+}
+
 static void group_item(uint16_t i, ui_item_t *it)
 {
 	const set_item_t *s = set_item_at(i);
@@ -9010,6 +9048,16 @@ static void group_select(uint16_t i, bool hold)
 		set_store(s, !v);
 		break;
 	case ST_LIST: {
+		if (set_list_edits(s)) {
+			if (set_editing) {
+				set_editing = false;
+				set_store(s, set_value);
+			} else {
+				set_editing = true;
+				set_value = s->values[set_list_index(s, v)];
+			}
+			break;
+		}
 		uint8_t k = 0;
 		while (k < s->n && s->values[k] != v)
 			k++;
@@ -9129,10 +9177,30 @@ static bool group_key(const input_event_t *ev)
 		set_editing = false;
 		return false;
 	}
-	int32_t lo, hi;
-	set_range(s, &lo, &hi);
 	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+	if (set_list_edits(s)) {
+		if (dir != 0 && ev->gesture != GESTURE_UP) {
+			int k = set_list_index(s, set_value) + dir;
+			set_value = s->values[k < 0 ? 0 : k >= s->n ? s->n - 1 : k];
+			ui_dirty();
+			return true;
+		}
+		if (ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+			set_editing = false;
+			set_store(s, set_value);
+			ui_dirty();
+			return true;
+		}
+		if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+			set_editing = false;
+			ui_dirty();
+			return true;
+		}
+		return ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9;	// no typing into a list
+	}
+	int32_t lo, hi;
+	set_range(s, &lo, &hi);
 	if (dir != 0 && ev->gesture != GESTURE_UP) {
 		int32_t v = set_value + dir * s->step;
 #if CONFIG_NXDN

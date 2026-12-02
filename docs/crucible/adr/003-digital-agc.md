@@ -54,7 +54,7 @@ good levels without setting eight values. Tinkerers still want every value.
 
 ## Consequences
 
-- **Settings record.** Four bytes are appended (settings_t 424 to 428 bytes): a marker (0xA6), the two switches
+- **Settings record.** Four bytes are appended (settings_t 424 to 428 bytes): a marker (0xA6; 0xAA since Revision 3), the two switches
   (bit set = manual), the P25 TX level and the NXDN TX level (each a choice + 1; 0 = unset: P25 reads -20, -26 since Revision 2, NXDN reads
   the DMR value). A record shorter than 428 bytes, or with another marker, reads as both switches On.
 - **Upstream collision.** This block is Crucible's own. If RadioFoundry later appends its own field at byte 424, a
@@ -106,6 +106,18 @@ over the other modes. `DAGC_P25_TX_DB` is now -26, on every radio. An unset P25 
 No settings migration. With Digital AGC TX On, P25 uses the constant, not the stored row, and every firmware change
 sets Digital AGC TX On (Revision 1), so each radio transmits at -26 after the update. A stored row is written only when
 the user sets it in the menu, so it is the user's choice and stays: it applies when the user turns Digital AGC TX Off.
+
+## Revision 3: TX levels in 1 dB steps
+
+Date 2026-12-01. Asked by KF8S, to give room to experiment. The TX level list is now Off and -40 to -10 dBFS in 1 dB
+steps (`TX_LEVEL_CHOICES` 32; choice c is c - 41 dBFS), for every mode's row. The defaults stay: -30 for DMR, NXDN and
+YSF (the board's), -26 for P25, -30 for M17.
+
+The stored TX level bytes hold a choice, so a choice of the old list (c, -32 + 2c dBFS) would change meaning. The
+block's marker is now 0xAA. A record marked 0xA6 has each TX level byte (`tx_level_dmr`, `tx_level_ysf`, the block's
+`tx_level_p25` and `tx_level_nxdn`, and `tx_level_m17`) moved to the same dB at load (2c + 9), and is marked 0xAA in
+RAM; the next save keeps it. A record without the block moves `tx_level_dmr` and `tx_level_ysf`. A byte past the old
+list reads Off (or unset). Older firmware reading a 0xAA record sees another marker and loads the block's defaults.
 
 ## Plan
 
