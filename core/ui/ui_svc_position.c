@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UI's Position screen over core/position (ui_svc.h): the board GPS, whatever else is built. Without CONFIG_GPS
 // the weak stand-ins answer "no GPS" (ui_svc_stub.c)
 // The UTC clock's shims (CONFIG_CLOCK) are at the end: the clock needs no GPS
@@ -65,6 +66,8 @@ bool ui_svc_gps_sat(uint8_t i, ui_gps_sat_t *out)
 
 #if CONFIG_CLOCK
 // The UTC clock (ui_svc.h) for the Date & time screen and the pass list: core/clock takes its own lock
+#include <stddef.h>
+#include "ui_svc.h"
 #include "clock/clock.h"
 #include "hal_time.h"
 

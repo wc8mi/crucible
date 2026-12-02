@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The scan engine (scan.h)
 #include <string.h>
 #include "radio/scan.h"
@@ -41,8 +42,37 @@ void scan_end(scan_t *s)
 	memset(s->skip_hz, 0, sizeof(s->skip_hz));
 }
 
+// The stop that ends now: an empty one goes in its kind's times
+static void time_close(scan_t *s, uint32_t now_ms)
+{
+	if (s->t_open && s->phase == SCAN_PH_LISTEN && !s->heard) {
+		scan_time_t *t = &s->times[s->t_kind];
+		uint32_t stop = now_ms - s->tuned_ms;
+		t->n++;
+		t->tune_us_sum += s->t_tune_us;
+		t->stop_ms_sum += stop;
+		if (s->t_tune_us > t->tune_us_max) {
+			t->tune_us_max = s->t_tune_us;
+		}
+		if (stop > t->stop_ms_max) {
+			t->stop_ms_max = stop;
+		}
+	}
+	s->t_open = false;
+}
+
+void scan_timed(scan_t *s, uint8_t kind, uint32_t tune_us)
+{
+	if (kind < SCAN_T_KINDS) {
+		s->t_open = true;
+		s->t_kind = kind;
+		s->t_tune_us = tune_us;
+	}
+}
+
 void scan_tuned(scan_t *s, uint32_t now_ms)
 {
+	time_close(s, now_ms);
 	if (s->stop_min_ok) {
 		s->floor_dbm[s->floor_at] = s->stop_min_dbm;
 		s->floor_at = (uint8_t)((s->floor_at + 1u) % SCAN_FLOOR_STOPS);
@@ -54,8 +84,21 @@ void scan_tuned(scan_t *s, uint32_t now_ms)
 	s->tuned_ms = now_ms;
 	s->heard = false;
 	s->synced = false;
+	s->quiet = 0;
 	s->steps++;
 	phase(s, SCAN_PH_LISTEN, now_ms);
+}
+
+void scan_quiet(scan_t *s, uint32_t now_ms, bool quiet)
+{
+	if (now_ms - s->tuned_ms < SCAN_SETTLE_MS) {
+		return;
+	}
+	if (!quiet) {
+		s->quiet = 0;
+	} else if (s->quiet < UINT8_MAX) {
+		s->quiet++;
+	}
 }
 
 void scan_level(scan_t *s, uint32_t now_ms, int16_t dbm)
@@ -87,20 +130,24 @@ bool scan_floor(const scan_t *s, int16_t *dbm)
 void scan_pause(scan_t *s, bool paused, uint32_t now_ms)
 {
 	if (paused && s->phase != SCAN_PH_PAUSED) {
+		s->t_open = false;	// not a stop's own time
 		phase(s, SCAN_PH_PAUSED, now_ms);
 	} else if (!paused && s->phase == SCAN_PH_PAUSED) {
 		s->tuned_ms = now_ms;
 		s->heard = false;
 		s->synced = false;
+		s->quiet = 0;
 		phase(s, SCAN_PH_LISTEN, now_ms);
 	}
 }
 
 void scan_talked(scan_t *s, uint32_t now_ms)
 {
+	s->t_open = false;
 	s->tuned_ms = now_ms;	// the settle again: the receiver comes back from transmitting
 	s->heard = false;
 	s->synced = false;
+	s->quiet = 0;
 	phase(s, SCAN_PH_RESUME, now_ms);
 }
 
@@ -135,6 +182,11 @@ scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool
 	case SCAN_PH_LISTEN:
 		if (active) {
 			return hold(s, now_ms);
+		}
+		// Clearly empty: nothing heard on this stop since the settle, and the last polls all well below the lines
+		if (!s->heard && s->cfg.quiet_polls != 0 && s->quiet >= s->cfg.quiet_polls && since_tune < s->cfg.dwell_ms) {
+			s->quiet_exits++;
+			return SCAN_ACT_NEXT;
 		}
 		if (since_tune >= s->cfg.dwell_ms) {
 			if (heard && s->cfg.probe_ms != 0) {

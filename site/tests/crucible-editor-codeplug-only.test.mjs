@@ -30,8 +30,8 @@ const like = (e) => data.radios.find((r) => shipped.includes(r.id) && r.codeplug
 	&& JSON.stringify(strip(r.codeplug.profiles[0])) === JSON.stringify(strip(e.codeplug.profiles[0])));
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 
-test("crucible.toml has codeplug-only radios, each like a shipped radio", () => {
-	assert.ok(EDITOR.length, "radios.json editor is empty");
+// none while every radio the editor offers is one Crucible ships (0.6.0: the last one became a listed radio)
+test("crucible.toml's codeplug-only radios, if any, are each like a shipped radio", () => {
 	assert.deepEqual(EDITOR.map((e) => e.id), tables.map((x) => x.id));
 	for (const e of EDITOR) {
 		const l = like(e);
@@ -48,8 +48,12 @@ test("crucible.toml has codeplug-only radios, each like a shipped radio", () => 
 	}
 });
 
+// crucible.toml [[hidden]]: radios Crucible packages but never lists. One may also be codeplug-only: its image and
+// flasher data then exist, and tools/crucible_site.py keeps them out of radios.json "radios" (its own "hidden" key)
+const HIDDEN = toml.split(/^\[\[hidden\]\]$/m).slice(1).map((s) => s.match(/^id = "([^"]+)"/m)?.[1]);
+
 test("no image, flasher entry or install card for a codeplug-only radio", () => {
-	for (const e of EDITOR) {
+	for (const e of EDITOR.filter((x) => !HIDDEN.includes(x.id))) {
 		assert.equal(e.flash, undefined);
 		assert.equal(e.backup, undefined);
 		assert.equal(e.image, undefined);

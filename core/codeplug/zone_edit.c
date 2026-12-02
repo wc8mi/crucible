@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone editing (zone_edit.h): read the zone, change it in RAM, write it back, all under the storage lock (recursive:
 // the codeplug calls take it too). The codeplug format is unchanged: these are codeplug_set_zone / _delete_zone.
 #include <string.h>
@@ -89,21 +90,13 @@ static zone_edit_result_t load(uint16_t zone)
 	return ZONE_EDIT_OK;
 }
 
-// Room for one more zone. Without stored zones the radio shows one virtual zone ("All channels"): it is stored first,
-// so the user keeps the zone they saw and the new one comes after it. Refused while a detour holds the settings (before
-// anything is written): the saved indexes couldn't move with the zones
+// Room for one more zone. Without stored zones the new one is the first: All channels is virtual and stays as it is.
+// Refused while a detour holds the settings (before anything is written): the saved indexes couldn't move with the
+// zones
 static zone_edit_result_t make_room(void)
 {
 	if (settings_held()) {
 		return ZONE_EDIT_FAILED;
-	}
-	if (!codeplug_zones_stored()) {
-		if (load(0) != ZONE_EDIT_OK || work.count == 0) {
-			return ZONE_EDIT_OK;	// nothing to keep (no channels): the new zone is the first
-		}
-		if (write_back(0) != ZONE_EDIT_OK) {
-			return ZONE_EDIT_FAILED;
-		}
 	}
 	return codeplug_zone_count() >= CODEPLUG_ZONES_MAX ? ZONE_EDIT_ZONES_FULL : ZONE_EDIT_OK;
 }
@@ -223,6 +216,13 @@ zone_edit_result_t zone_edit_move(uint16_t zone, uint16_t pos, int dir)
 zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch)
 {
 	storage_lock();
+	if (zone == CODEPLUG_ZONE_ALL) {
+		// All channels lists every channel by itself: the channel is written and nothing else (pos is its number's)
+		zone_edit_result_t r = number == 0 || codeplug_channel(number, &probe) ? ZONE_EDIT_NO_FREE :
+			codeplug_set_channel(number, ch) ? ZONE_EDIT_OK : ZONE_EDIT_FAILED;
+		storage_unlock();
+		return r;
+	}
 	zone_edit_result_t r = load(zone);
 	if (r == ZONE_EDIT_OK && (number == 0 || codeplug_channel(number, &probe))) {
 		r = ZONE_EDIT_NO_FREE;		// not a free number: never overwrite a channel
@@ -264,7 +264,18 @@ zone_edit_result_t zone_edit_copy(uint16_t zone, uint16_t *index)
 	storage_lock();
 	zone_shift_busy(true);
 	zone_edit_result_t r = make_room();	// first: it can use work
-	if (r == ZONE_EDIT_OK) {
+	if (r == ZONE_EDIT_OK && zone == CODEPLUG_ZONE_ALL) {
+		// All channels as a stored zone, when it fits in one (else ZONE_EDIT_FULL: no cut-short copy)
+		r = codeplug_zone(zone, &work) ? ZONE_EDIT_OK : ZONE_EDIT_NO_ZONE;
+		uint16_t n = codeplug_all_count();
+		if (r == ZONE_EDIT_OK && (n > codeplug_zone_capacity() || n > CODEPLUG_ZONE_MAX)) {
+			r = ZONE_EDIT_FULL;
+		}
+		for (uint16_t i = 0; r == ZONE_EDIT_OK && i < n; i++) {
+			work.channels[work.count++] = codeplug_all_channel(i);
+		}
+		work.all = false;
+	} else if (r == ZONE_EDIT_OK) {
 		r = load(zone);
 	}
 	if (r == ZONE_EDIT_OK) {

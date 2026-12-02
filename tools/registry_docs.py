@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The docs blocks generated from the board registry (tools/boards.py docs), and the radio survey's rows.
 
 A generated block sits between two markers and is rewritten whole:
@@ -409,6 +410,7 @@ def survey_text(text, boards):
 
 def generate(root, boards):
     """{path: new text} of every file with a generated part, and the survey's problems."""
+    boards = crucible.unhidden(boards, root)	# Crucible's [[hidden]] radios are built, never listed
     rows, problems = survey(root, boards)
     out = {}
     for rel, block, source, gen, *style in BLOCKS:

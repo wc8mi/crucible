@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // core/codeplug against synthetic flash images: an open-firmware codeplug, an erased flash, no flash at all, another
 // firmware's codeplug in the open-firmware area (foreign: shown as none)
 #include <stdio.h>
@@ -217,13 +218,21 @@ static void test_openfw(void)
 	CHECK(z.count == 2 && z.channels[0] == 1 && z.channels[1] == 200);
 	CHECK(!codeplug_zone(1, &z));
 
-	// No zones stored: one virtual zone with every used channel
+	// All channels is there beside stored zones: every used channel, in number order
+	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &z) && z.all && z.count == 0 && strcmp(z.name, "All channels") == 0);
+	CHECK(codeplug_zone_len(&z) == 3 && codeplug_zone_at(&z, 0) == 1 && codeplug_zone_at(&z, 2) == 200);
+	CHECK(codeplug_zone_at(&z, 3) == 0);
+	CHECK(codeplug_all_pos(200) == 2 && codeplug_all_pos(1) == 0 && codeplug_all_pos(3) == CODEPLUG_ALL_NONE);
+	CHECK(codeplug_all_pos(0) == CODEPLUG_ALL_NONE && codeplug_all_pos(1025) == CODEPLUG_ALL_NONE);
+
+	// No zones stored: no stored zone (count 0), All channels alone
 	memset(&image[EE + 0x8010], 0, 0x20);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	CHECK(codeplug_zone_count() == 1);
-	CHECK(codeplug_zone(0, &z));
-	CHECK(strcmp(z.name, "All channels") == 0);
-	CHECK(z.count == 3 && z.channels[0] == 1 && z.channels[1] == 2 && z.channels[2] == 200);
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored());
+	CHECK(!codeplug_zone(0, &z));
+	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &z) && z.all && strcmp(z.name, "All channels") == 0);
+	CHECK(codeplug_zone_len(&z) == 3 && codeplug_zone_at(&z, 0) == 1 && codeplug_zone_at(&z, 1) == 2 &&
+	      codeplug_zone_at(&z, 2) == 200);
 }
 
 static void test_erased(void)
@@ -240,8 +249,8 @@ static void test_erased(void)
 	CHECK(ch.power == CODEPLUG_POWER_DEFAULT);
 	CHECK(!codeplug_channel(7, &ch));
 	zone_t z;
-	CHECK(codeplug_zone_count() == 1);
-	CHECK(codeplug_zone(0, &z) && z.count == 6 && z.channels[5] == 6);
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zone(0, &z));
+	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &z) && codeplug_zone_len(&z) == 6 && codeplug_zone_at(&z, 5) == 6);
 }
 
 // 8 BCD digits, bytes in reading order (DMR IDs and contact numbers)
@@ -293,7 +302,8 @@ static void check_empty(void)
 	channel_t ch;
 	CHECK(codeplug_channel(1, &ch) && strcmp(ch.name, "Simplex 145.500") == 0);
 	zone_t z;
-	CHECK(codeplug_zone_count() == 1 && !codeplug_zones_stored() && codeplug_zone(0, &z) && z.count == 6);
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored() && codeplug_zone(CODEPLUG_ZONE_ALL, &z) &&
+	      codeplug_zone_len(&z) == 6);
 	char name[CODEPLUG_NAME_LEN + 1];
 	codeplug_radio_name(name);
 	CHECK(name[0] == '\0');
@@ -1018,9 +1028,11 @@ static void test_channel_names(void)
 	CHECK(!codeplug_channel_name(3, name) && !codeplug_channel_name(0, name) && !codeplug_channel_name(1025, name));
 	CHECK(codeplug_zone_name(0, name) && strcmp(name, "Zone A") == 0);
 	CHECK(!codeplug_zone_name(1, name));
-	memset(&image[EE + 0x8010], 0, 0x20);	// no zones stored: the virtual one
+	CHECK(codeplug_zone_name(CODEPLUG_ZONE_ALL, name) && strcmp(name, "All channels") == 0);
+	memset(&image[EE + 0x8010], 0, 0x20);	// no zones stored: All channels only
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	CHECK(codeplug_zone_name(0, name) && strcmp(name, "All channels") == 0 && !codeplug_zone_name(1, name));
+	CHECK(!codeplug_zone_name(0, name));
+	CHECK(codeplug_zone_name(CODEPLUG_ZONE_ALL, name) && strcmp(name, "All channels") == 0);
 }
 
 // name_field_ok: Latin-1 and 3-byte UTF-8 mix freely (a Chinese name a CPS wrote). A 3-byte lead without its two

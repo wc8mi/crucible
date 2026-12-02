@@ -110,14 +110,22 @@ static inline uint16_t tx_level_process(tx_level_t *s, const int16_t *in, int16_
 	}
 	return peak;
 }
-// The TX level settings' choices (Settings > Talk & listen, DMR, P25, NXDN and YSF TX level): 0 Off, the manual gain with the
-// peak limiter; 1..10 an RMS target of -30..-12 dBFS in 2 dB steps, relative to 32768
-#define TX_LEVEL_CHOICES	11u
-#define TX_LEVEL_CHOICE_DBFS(c)	(-32 + 2 * (int)(c))	// c 1..10
+// The TX level settings' choices (Settings > Talk & listen, the DMR, P25, NXDN, YSF and M17 TX level): 0 Off, the
+// manual gain with the peak limiter; 1..31 an RMS target of -40..-10 dBFS in 1 dB steps, relative to 32768. Stored
+// settings hold the choice; records from before the 1 dB list are moved over at load (settings.c)
+#define TX_LEVEL_CHOICES	32u
+#define TX_LEVEL_CHOICE_DBFS(c)	(-41 + (int)(c))	// c 1..31
+#define TX_LEVEL_CHOICE_OF_DBFS(db)	((uint8_t)((db) + 41))	// db -40..-10
+#define TX_LEVEL_DB_STEP_Q32	3827893632u	// 10^(-1/20), one dB down, Q32
+// The RMS of a choice: round(32768 * 10^(dB/20)), 328 at -40 to 10362 at -10, 0 for Off or out of range. Integer
+// steps of one dB down from full scale in Q16; the host test checks every choice against the exact value
 static inline uint16_t tx_level_choice_rms(uint8_t choice)
 {
-	static const uint16_t rms[TX_LEVEL_CHOICES] = { 0, 1036, 1305, 1642, 2068, 2603, 3277, 4125, 5193, 6538, 8231 };
-	return choice < TX_LEVEL_CHOICES ? rms[choice] : 0u;
+	if (choice == 0 || choice >= TX_LEVEL_CHOICES)
+		return 0u;
+	uint32_t v = 32768u << 16;
+	for (int db = TX_LEVEL_CHOICE_DBFS(choice); db < 0; db++)
+		v = (uint32_t)(((uint64_t)v * TX_LEVEL_DB_STEP_Q32) >> 32);
+	return (uint16_t)((v + 32768u) >> 16);
 }
-
 #endif

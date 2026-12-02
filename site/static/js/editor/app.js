@@ -5,7 +5,7 @@
 // written back to the radio. Everything runs in the page; the codeplug never leaves it unless the user puts it in a
 // bug report (report.js). The working codeplug is kept in this browser (IndexedDB) so a reload doesn't lose edits.
 
-import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
+import { h, t, tOr, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
@@ -199,17 +199,19 @@ function targetOptions() {
 			...xs.map((x) => h("option", { value: x.key }, x.name))));
 }
 
-// A radio whose development is paused (radios.json paused: a fork's crucible.toml [[paused]]): the editor still makes
-// codeplugs for it, and says some features might be broken. Its radios.json entry, or null
-const pausedRadio = (x) => S.radios.find((r) => r.id === x?.radio && r.paused) || null;
+// A radio whose development is paused (radios.json paused: a fork's crucible.toml [[paused]]) or that is experimental
+// (radios.json experimental: [[experimental]]): the editor still makes codeplugs for it, and says what is known to be
+// wrong. Its radios.json entry, or null
+const pausedRadio = (x) => S.radios.find((r) => r.id === x?.radio && (r.paused || r.experimental)) || null;
 
-// The note under the toolbar when the one radio the codeplug is made for (picked, or on the line) is paused; none for
-// "all", where it would stand on every codeplug
+// The note under the toolbar when the one radio the codeplug is made for (picked, or on the line) is paused or
+// experimental; none for "all", where it would stand on every codeplug
 function pausedNote() {
 	const on = madeFor();
 	const r = on.length === 1 || S.conn ? pausedRadio(on[0]) : null;
-	return r ? h("p", { class: "ed-target-note", role: "note" }, h("b", {}, t("editor.target.experimental")), " ",
-		t("editor.target.paused", { radio: r.name })) : null;
+	return r ? h("p", { class: "ed-target-note", role: "note" }, h("b", { class: "ed-flag" }, t("editor.target.flag")), " ",
+		r.experimental ? t("editor.target.experimental_note", { radio: r.name, note: tOr(`flash.experimental.note.${r.id}`, r.experimental.note) })
+			: t("editor.target.paused", { radio: r.name })) : null;
 }
 
 // The Made For picker: none, all of them, or one radio. With a radio on the line it shows that radio, fixed

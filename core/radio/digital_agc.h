@@ -14,8 +14,8 @@
 #include "dsp/tx_level.h"
 
 #define DAGC_DEFAULT_DB		(-30)	// a board that gives no default
-// M17 transmit, every radio: the switch On, and the row until the user sets it. The lowest choice: Codec 2's pitch
-// estimate fails on clipped speech (a warble on close talk), so M17 keeps the most headroom the list gives
+// M17 transmit, every radio: the switch On, and the row until the user sets it. The lowest of the other modes'
+// defaults: Codec 2's pitch estimate fails on clipped speech (a warble on close talk), so M17 keeps the headroom
 #define DAGC_M17_TX_DB		(-30)
 
 // The transmit modes, in the order of the TX level rows

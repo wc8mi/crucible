@@ -595,7 +595,9 @@ def catalog_words(page, project, extra=None):
     """The page's string catalog with Crucible's name, plus extra (each key checked against the catalog)."""
     i18n = one(r'(<script type="application/json" id="i18n">)(.*?)(</script>)', page, 'string catalog')
     strings = json.loads(i18n.group(2))
-    strings = {k: v.replace('RadioFoundry', project['name']) for k, v in strings.items()}
+    # an experimental radio's note names RadioFoundry as the project it waits on (crucible.toml [[experimental]])
+    strings = {k: v if k.startswith(EXPERIMENTAL_KEY) else v.replace('RadioFoundry', project['name'])
+               for k, v in strings.items()}
     if extra is not None:
         strings.update(extra(strings))
     catalog = json.dumps(strings, ensure_ascii=False).replace('</', '<\\/')
@@ -882,6 +884,25 @@ def news_atom(posts, items, project):
             f'<author><name>{esc(project["maintainer"])}</name></author>\n{entries}</feed>\n')
 
 
+EXPERIMENTAL_KEY = 'flash.experimental.note.'
+
+
+def experimental_notes(radios, catalogs=None):
+    """Each experimental radio's note has its site/i18n key (EXPERIMENTAL_KEY + id), the English the same as
+    crucible.toml's, so the flasher and the editor show it in every language; a stale or missing key fails the build."""
+    catalogs = catalogs or {p.stem: json.loads(p.read_text()) for p in (ROOT / 'site' / 'i18n').glob('[a-z][a-z].json')}
+    for r in radios:
+        note = (r.get('experimental') or {}).get('note')
+        if not note:
+            continue
+        key = EXPERIMENTAL_KEY + r['id']
+        if catalogs.get('en', {}).get(key) != note:
+            raise SiteError(f'site/i18n/en.json {key}: must be crucible.toml [[experimental]] {r["id"]}\'s note')
+        missing = sorted(lang for lang, cat in catalogs.items() if not cat.get(key))
+        if missing:
+            raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
+
+
 def front_page(template, project, radios, assets, built, news='', news_more=''):
     """Crucible's front page (site/crucible/installer/page.html): the browser gate, the terms, the Install and Update
     doors and the news (the newest posts as HTML; news_more the More button's markup, or empty when every post is shown)."""
@@ -890,10 +911,12 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
         maker, model = r.get('maker', ''), r.get('model') or r['name'].removeprefix(r.get('maker', '') + ' ')
         also = ', '.join(a.removeprefix(maker + ' ') for a in r.get('also', []))
         small = html.escape(maker + (f' · also {also}' if also else ''))
-        note = (r.get('paused') or {}).get('note')		# crucible.toml [[paused]]: marked, with its note
-        tag = ' <span class="radio-paused">Experimental</span>' if note else ''
+        # crucible.toml [[experimental]] and [[paused]]: the Experimental mark, with the note on the line under it
+        note = (r.get('experimental') or r.get('paused') or {}).get('note')
+        tag = ' <span class="radio-flag">Experimental</span>' if note else ''
         line = f'<span class="radio-note">{html.escape(note)}</span>' if note else ''
-        items.append(f'\t\t\t<li>{html.escape(model)}{tag} <small>{small}</small>{line}</li>')
+        cls = ' class="radio-experimental"' if note else ''
+        items.append(f'\t\t\t<li{cls}>{html.escape(model)}{tag} <small>{small}</small>{line}</li>')
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
     fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav(''), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
@@ -921,13 +944,28 @@ def build(out, packages, github, site_out=None):
         for name in ('features.json', 'variants.json', 'flash-boards.json', 'f4-stub.json', 'c7000-stub.json', 'releases.json'):
             shutil.copy2(site / 'data' / name, out / 'data' / name)
         radios = json.loads((site / 'data' / 'radios.json').read_text())
+        everything = radios['radios']
         radios['radios'] = [r for r in radios['radios'] if r.get('id') in boards or r.get('flash', {}).get('board') in boards]
         radios['planned'] = []
+        # radios Crucible packages but never lists ([[hidden]]): a key of their own, which only the flasher reads, to
+        # install one when the radio connected for its under radio turns out to be it. Its board's bring-up notice
+        # is for an owner's supervised first write, not this path, so it is left out
+        under = {e['id']: e['under'] for e in crucible.hidden(ROOT)}
+        radios['hidden'] = [dict(r, hidden={'under': under[r['id']]},
+                                 flash={k: v for k, v in r['flash'].items() if k != 'notice'})
+                            for r in everything if r.get('id') in under]
         crucible.mark_paused(radios['radios'])
+        # experimental radios ([[experimental]]): the mark and the note; the note replaces the board's bring-up notice,
+        # which is for an owner's supervised first write, not a release
+        crucible.mark_experimental(radios['radios'])
+        experimental_notes(radios['radios'])
+        for r in radios['radios']:
+            if r.get('experimental'):
+                r['flash'].pop('notice', None)
         # radios the editor reads and writes with no image of ours: a key of their own, which the flasher never reads
         radios['editor'] = crucible.editor_radios(radios['radios'])
         modes = update_mode()
-        for r in radios['radios']:		# the update-mode steps in Crucible's words replace the shared ones
+        for r in radios['radios'] + radios['hidden']:		# the update-mode steps in Crucible's words replace the shared ones
             mode = modes.get(r.get('id'))
             if mode:
                 r['flash']['bootloader'] = mode
@@ -969,7 +1007,7 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index, features = write_releases(releases, out, set(boards), repo_slug, crucible.paused(ROOT))
+    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     after_update(out)
     local_links(out)
@@ -1254,9 +1292,21 @@ def self_test():
     assert front.index('Z-1') < front.index('X-2'), 'radios in their order'
     assert '<li>X-2 <small>TYT · also X-3, Other Y</small></li>' in front and '>o/r</a>' in front
     paused = front_page(tpl, proj, [dict(radios[1], paused={'last': '0.5.1', 'note': 'Paused <now>.'})], '1', 'v')
-    assert ('<li>Z-1 <span class="radio-paused">Experimental</span> <small>B</small>'
+    assert ('<li class="radio-experimental">Z-1 <span class="radio-flag">Experimental</span> <small>B</small>'
             '<span class="radio-note">Paused &lt;now&gt;.</span></li>') in paused, 'a paused radio is marked'
-    assert 'radio-paused' not in front, 'only a paused radio is marked'
+    exp = front_page(tpl, proj, [dict(radios[1], experimental={'note': 'Hiss <now>.'})], '1', 'v')
+    assert ('<li class="radio-experimental">Z-1 <span class="radio-flag">Experimental</span> <small>B</small>'
+            '<span class="radio-note">Hiss &lt;now&gt;.</span></li>') in exp, 'an experimental radio is marked'
+    assert 'radio-flag' not in front, 'only a paused or experimental radio is marked'
+    cats = {'en': {EXPERIMENTAL_KEY + 'e': 'Hiss.'}, 'es': {EXPERIMENTAL_KEY + 'e': 'Siseo.'}}
+    experimental_notes([{'id': 'e', 'experimental': {'note': 'Hiss.'}}, {'id': 'a'}], cats)
+    for bad in ({'en': {}, 'es': cats['es']}, {'en': {EXPERIMENTAL_KEY + 'e': 'Old.'}, 'es': cats['es']},
+                {'en': cats['en'], 'es': {}}):
+        try:
+            experimental_notes([{'id': 'e', 'experimental': {'note': 'Hiss.'}}], bad)
+        except SiteError:
+            continue
+        raise AssertionError('a stale or missing experimental note accepted: %s' % bad)
     assert '<a href="https://discord.gg/c">D</a>' in front, 'the front page links the Discord community'
     assert f'<a href="{RF_FLASH}">R</a>' in front and RF_FLASH.startswith('https://radiofoundry.org/'), 'a plain link'
     # news: the repository's posts parse, newest first with unique anchors; a bad file is refused; raw HTML is escaped

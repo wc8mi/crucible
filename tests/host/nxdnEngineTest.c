@@ -515,6 +515,52 @@ static void send_encrypted(void)
 	steps(20);
 }
 
+// A RAN-only call (TS 1-B 8.1.1.1): a group call to the Null Group ID. Selective squelch on a channel that makes such
+// calls plays it, one on a group does not, RAN squelch does. A call to 0 that isn't one calls all instead
+static void testRanOnly(bool rate9600)
+{
+	nxdn_engine_cfg_t tx = base_cfg(rate9600), rx = base_cfg(rate9600);
+
+	tx.tx_dst = NXDN_ID_NULL;
+	tx.ran_only = true;
+	rx.unit_id = 2002;
+	rx.rx_gid = NXDN_ID_ALL;
+	rx.ran_only = true;
+	begin(0, &tx, &hooks);
+	begin(1, &rx, &hooks);
+	CHECK(r[0].e.cfg.tx_dst == NXDN_ID_NULL && r[0].e.cfg.ran_only, "a RAN-only call kept as set");
+	CHECK(over(20, 0, 0) > 20 && r[1].starts == 1 && r[1].call.vcall.call_type == NXDN_CALL_GROUP &&
+	      r[1].call.vcall.dst == NXDN_ID_NULL && r[1].call.vcall.src == 1001 && r[1].nvoice >= 8,
+	      "RAN only, %u bit/s: starts %u dst %u heard %u", rate9600 ? 9600 : 4800, r[1].starts,
+	      r[1].call.vcall.dst, r[1].nvoice);
+	// Selective on a group: seen, not played
+	r[1].starts = 0;
+	rx.rx_gid = 77;
+	rx.ran_only = false;
+	nxdn_engine_set(&r[1].e, &rx);
+	over(20, 0, 0);
+	CHECK(r[1].starts == 0, "a group's selective squelch plays no RAN-only call: starts %u", r[1].starts);
+	// RAN squelch: every call of the RAN
+	rx.rx_gid = 0;
+	nxdn_engine_set(&r[1].e, &rx);
+	over(20, 0, 0);
+	CHECK(r[1].starts == 1 && r[1].call.vcall.dst == NXDN_ID_NULL, "RAN squelch: starts %u", r[1].starts);
+	// A call to 0 without ran_only, or an individual one, goes to all
+	tx.ran_only = false;
+	nxdn_engine_set(&r[0].e, &tx);
+	CHECK(r[0].e.cfg.tx_dst == NXDN_ID_ALL && r[0].e.cfg.tx_call_type == NXDN_CALL_GROUP, "0 without RAN only: all");
+	tx.ran_only = true;
+	tx.tx_call_type = NXDN_CALL_INDIVIDUAL;
+	nxdn_engine_set(&r[0].e, &tx);
+	CHECK(r[0].e.cfg.tx_dst == NXDN_ID_ALL && r[0].e.cfg.tx_call_type == NXDN_CALL_GROUP && !r[0].e.cfg.ran_only,
+	      "an individual call to unit 0: all");
+	r[1].starts = 0;
+	over(20, 0, 0);
+	CHECK(r[1].starts == 1 && r[1].call.vcall.dst == NXDN_ID_ALL, "sent to all: starts %u", r[1].starts);
+	nxdn_engine_end(&r[0].e);
+	nxdn_engine_end(&r[1].e);
+}
+
 static void testSquelch(void)
 {
 	nxdn_engine_cfg_t cfg = base_cfg(false);
@@ -812,6 +858,8 @@ int main(void)
 	testLeadIn(false);
 	testLeadIn(true);
 	testSquelch();
+	testRanOnly(false);
+	testRanOnly(true);
 	testSoftModem();
 	printf("nxdnEngineTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

@@ -55,7 +55,8 @@ typedef struct {
 	uint16_t fit;		// what the board's provider gives this rate (AIR_FIT_*), 0: nothing
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called
-	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT
+	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT; 0 a
+				// RAN-only call (the Null Group ID: a stored channel with no contact)
 } radio_nxdn_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)

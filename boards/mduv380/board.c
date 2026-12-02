@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // TYT MD-UV380 / MD-UV390 / Retevis RT3S, and the MD-UV390 Plus 10 W (POWER=10w): board descriptor, key map and what sets
 // the radio apart in the UV380 family (boards/uv380_family/uvf.h, docs/spec/hardware-mduv380.md 1)
 #include "board.h"
@@ -99,6 +100,8 @@ const uvf_variant_t uvf_variant = {
 	.bat_mul = 1000, .bat_div = 403,
 #if RFOUNDRY_POWER_10W
 	.vol_min = 26, .vol_break = 308, .vol_max = 2054,
+	// One step under the family's DMR mic gain: KF8S's Plus 10 W needed Mic input -1 (2026-12-01), so that is its 0
+	.dmr_mic_steps = -1,
 	.frac = { { 580, 830, 210, 450 }, { 550, 750, 170, 430 } },
 	.cal_k = { { 350, 650, 1250, 1400 }, { 400, 700, 1200, 1350 } },
 #else

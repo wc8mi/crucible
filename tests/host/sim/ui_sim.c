@@ -31,11 +31,14 @@
 //   dlsel:a|b           the debug link selects A or B of the dual watch (view.dual_sel); no UI tick after it
 //   cpwrite, cpdel:<n>, zonesize:<z>,<n>   the codeplug is written: channel 40 first in zone 0, channel n deleted,
 //                       zone z cut to n channels
+//   zones:<n>           the codeplug keeps its first n zones (0 to 3; a zone gone: All channels)
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
+//   nxdnranonly                 PTT on NXDN sends a RAN-only call: a stored channel with no contact (talk 0,
+//                               nxdn-codeplug.md 2)
 //   ysfrx:<call>,<dgid>[,o|v|d] a YSF call: o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
@@ -1265,6 +1268,12 @@ uint32_t codeplug_serial(void) { return sim_cp_serial; }
 
 bool codeplug_zone(uint16_t index, zone_t *out)
 {
+	if (index == CODEPLUG_ZONE_ALL) {	// All channels: every channel codeplug_channel reads (codeplug_all_fake.h)
+		memset(out, 0, sizeof *out);
+		strcpy(out->name, "All channels");
+		out->all = true;
+		return true;
+	}
 	if (sim_zones_edited) {
 		if (index >= sim_zn)
 			return false;
@@ -1273,6 +1282,8 @@ bool codeplug_zone(uint16_t index, zone_t *out)
 	}
 	return sim_zone_builtin(index, out);
 }
+
+#include "sim/codeplug_all_fake.h"
 
 static bool sim_zone_builtin(uint16_t index, zone_t *out)
 {
@@ -1306,7 +1317,7 @@ static void sim_zones_take(void)
 	sim_zones_edited = true;
 }
 
-bool codeplug_zones_stored(void) { return true; }
+bool codeplug_zones_stored(void) { return codeplug_zone_count() > 0; }
 uint16_t codeplug_zone_capacity(void) { return CODEPLUG_ZONE_MAX; }
 uint16_t codeplug_zone_written(void) { return sim_zone_written; }
 uint16_t codeplug_zone_add_index(void) { return codeplug_zone_count(); }
@@ -1385,7 +1396,9 @@ bool ui_svc_zone_edit(const zone_op_t *op)
 	zone_t z;
 	if (zone_edit_map(from, zone_edit_shifts(), view.zone_index, &to) == ZONE_MAP_GONE)
 		view.zone_pos = 0;
-	view.zone_index = to < codeplug_zone_count() ? to : (uint16_t)(codeplug_zone_count() - 1u);
+	// As the radio core: past the last zone, the last; no zone left, All channels (which never moves)
+	uint16_t zn = codeplug_zone_count();
+	view.zone_index = to == CODEPLUG_ZONE_ALL || to < zn ? to : zn > 0 ? (uint16_t)(zn - 1u) : CODEPLUG_ZONE_ALL;
 	if (codeplug_zone(view.zone_index, &z) && zone_list_find(&z, view.channel_number) >= 0)
 		view.zone_pos = (uint16_t)zone_list_find(&z, view.channel_number);
 	uint16_t pos = view.zone_pos;
@@ -1706,11 +1719,11 @@ static void load_channel(void)
 {
 	zone_t z;
 	codeplug_zone(view.zone_index, &z);
-	view.zone_size = z.count;
-	if (view.zone_pos >= z.count)
+	view.zone_size = codeplug_zone_len(&z);
+	if (view.zone_pos >= view.zone_size)
 		view.zone_pos = 0;
 	strcpy(view.zone_name, z.name);
-	view.channel_number = z.channels[view.zone_pos];
+	view.channel_number = codeplug_zone_at(&z, view.zone_pos);
 	codeplug_channel(view.channel_number, &ch_saved);
 	view.ch = ch_saved;
 	view.power = ui_default_power();
@@ -2163,6 +2176,7 @@ static struct {
 	unsigned sends, imports;
 	bool sent_one;			// the last send: one channel, from this zone and position
 	uint16_t sent_zone, sent_pos;
+	uint16_t import_zone;		// the zone the last import joined (a channel's)
 } zs_sim;
 static const struct { const char *name; uint32_t hz; bool dmr; bool in_band; bool unavailable; } zs_chans[] = {
 	{ "Club rpt", 146760000, false, true, false }, { "Club DMR", 442375000, true, true, false },
@@ -2218,11 +2232,11 @@ void ui_svc_zone_offer_reject(uint32_t which)
 }
 bool ui_svc_zone_offer_import(uint32_t which, uint16_t zone)
 {
-	(void)zone;
 	if (!zs_sim.pending || which != zs_sim.serial)
 		return false;
 	zs_sim.pending = false;
 	zs_sim.imports++;
+	zs_sim.import_zone = zone;
 	ui_event_t ev;
 	memset(&ev, 0, sizeof ev);
 	ev.kind = UI_EV_ZONE_IMPORTED;
@@ -2405,6 +2419,8 @@ bool ui_svc_save_channel(void)
 }
 bool ui_svc_scan(bool on)
 {
+	if (on && !view.vfo && view.zone_index == CODEPLUG_ZONE_ALL)
+		return true;	// as the radio core (scan_start): no zone scan in All channels, the request is dropped
 	view.scan = on ? (view.vfo ? 2 : 1) : 0;	// scan_kind_t: zone, VFO
 	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
@@ -2457,8 +2473,17 @@ void ui_svc_vibrate(uint8_t vibe) { sim_rec.vibes++; sim_rec.last_vibe = vibe; }
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
 void ui_svc_volume_hold(bool hold) { vol_held = hold; }
+// txapply_<mode>: the last TX level the UI applied for that row (ui_svc_apply), -1 none: what the radio core levels to
+static const struct { const char *key; uint8_t id; } sim_tx_rows[] = {
+	{ "txapply_dmr", UI_SET_TX_LEVEL_DMR }, { "txapply_ysf", UI_SET_TX_LEVEL_YSF }, { "txapply_nxdn", UI_SET_TX_LEVEL_NXDN },
+	{ "txapply_p25", UI_SET_TX_LEVEL_P25 }, { "txapply_m17", UI_SET_TX_LEVEL_M17 },
+};
+static int32_t sim_tx_applied[sizeof sim_tx_rows / sizeof sim_tx_rows[0]] = { -1, -1, -1, -1, -1 };
 void ui_svc_apply(uint8_t id, int32_t value)
 {
+	for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
+		if (id == sim_tx_rows[i].id)
+			sim_tx_applied[i] = value;
 	if (id == UI_SET_LONG_PRESS_MS)
 		sim_rec.long_press_ms = (uint32_t)value;
 	else if (id == UI_SET_TOT_S)
@@ -2512,7 +2537,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 	for (int i = 0; i < 2; i++) {
 		if (!ref[i].vfo) {
 			zone_t z;
-			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count)
+			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= codeplug_zone_len(&z))
 				return false;
 		}
 		if (!sim_same(&sim_dual[i], &ref[i]))
@@ -3123,6 +3148,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
+	ui_svc_ram_set(UI_SET_TX_LEVEL_P25, dagc_tx_choice_of_db(board.tx_level_default_db));	// the radio's, NXDN DMR's
+	ui_svc_ram_set(UI_SET_TX_LEVEL_NXDN, 0);
 #if CONFIG_NXDN
 	// The NXDN radio default as a new radio starts (settings_defaults): 4800 bit/s, any RAN in, RAN 1 out, group 1
 	sim_late[UI_SET_NXDN_RATE - UI_SET_RAM_COUNT] = sim_late[UI_SET_NXDN_RX_RAN - UI_SET_RAM_COUNT] = 0;
@@ -3178,6 +3205,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_layout_init();
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
+	for (unsigned i = 0; i < sizeof sim_tx_applied / sizeof sim_tx_applied[0]; i++)
+		sim_tx_applied[i] = -1;
 #if CONFIG_DMR_AES
 	sim_aes_keys = false;
 #endif
@@ -3644,6 +3673,11 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "pttblock") == 0) snprintf(got, sizeof got, "%u", ptt_blocked);
 	else if (strcmp(key, "poweroff") == 0) snprintf(got, sizeof got, "%u", ui_app_power_off_due());
 	else if (strcmp(key, "wake") == 0) snprintf(got, sizeof got, "%u", ui_app_take_wake());	// the backlight asked for
+	else if (strncmp(key, "txapply_", 8) == 0) {
+		for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
+			if (strcmp(key, sim_tx_rows[i].key) == 0)
+				snprintf(got, sizeof got, "%d", (int)sim_tx_applied[i]);
+	}
 	else if (strncmp(key, "set", 3) == 0 && key[3] >= '0' && key[3] <= '9')	// set<N>: ui_setting_t N's value
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)atoi(key + 3)));
 	else if (strcmp(key, "scan_delay") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DELAY_MS));
@@ -3656,6 +3690,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "hotspot") == 0) snprintf(got, sizeof got, "%u", hotspot_on);
 	else if (strcmp(key, "usbnet") == 0) snprintf(got, sizeof got, "%u", usb_net);
 	else if (strcmp(key, "aprs_sent") == 0) snprintf(got, sizeof got, "%u", (unsigned)aprs_sim.sent);
+	else if (strcmp(key, "zs_imzone") == 0) snprintf(got, sizeof got, "%u", zs_sim.import_zone);
 	else if (strcmp(key, "zs_sends") == 0) snprintf(got, sizeof got, "%u", zs_sim.sends);
 	else if (strcmp(key, "zs_one") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_one);
 	else if (strcmp(key, "zs_zone") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_zone);
@@ -3932,6 +3967,21 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+	if (strcmp(t, "zones") == 0 && arg != NULL) {	// the codeplug keeps its first n zones (0 to 3)
+		sim_zones_take();
+		unsigned n = (unsigned)atoi(arg);
+		sim_zn = (uint16_t)(n > 3 ? 3 : n);
+		if (!view.vfo && view.zone_index != CODEPLUG_ZONE_ALL && view.zone_index >= sim_zn) {
+			// As the radio core's reload: the zone is gone, All channels on the same channel
+			uint16_t p = codeplug_all_pos(view.channel_number);
+			view.zone_index = CODEPLUG_ZONE_ALL;
+			view.zone_pos = p == CODEPLUG_ALL_NONE ? 0 : p;
+			load_channel();
+		}
+		sim_cp_serial++;
+		changed();
+		return true;
+	}
 	if (strcmp(t, "cpwrite") == 0 || (strcmp(t, "cpdel") == 0 && arg != NULL) ||
 			(strcmp(t, "zonesize") == 0 && arg != NULL)) {	// the codeplug changes under the radio
 		if (t[2] == 'w') {
@@ -4192,7 +4242,27 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
+#if CONFIG_P25 || CONFIG_NXDN
+	// The contact names the radio finds for the heard call's target (airdst) and the talk target (airtalk), as
+	// radio_sm's air_names does: "_" for a space, nothing for none
+	if (strcmp(t, "airdst") == 0 || strcmp(t, "airtalk") == 0) {
+		char *name = t[3] == 'd' ? view.air_dst_name : view.air_talk_name;
+		snprintf(name, sizeof view.air_dst_name, "%s", arg != NULL ? arg : "");
+		for (char *c = name; *c; c++)
+			if (*c == '_')
+				*c = ' ';
+		changed();
+		advance(200);
+		return true;
+	}
+#endif
 #if CONFIG_NXDN
+	if (strcmp(t, "nxdnranonly") == 0) {
+		view.nxdn.talk = 0;
+		view.nxdn.flags &= (uint8_t)~RADIO_NXDN_TALK_UNIT;
+		changed();
+		return true;
+	}
 	if (strcmp(t, "nxdnrx") == 0) {
 		unsigned src = 0, dst = 0;
 		char kind = 'g';
@@ -4358,6 +4428,7 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "p25rxend") == 0) {
 		view.p25.flags &= (uint8_t)~(RADIO_P25_RX | RADIO_P25_PLAYED | RADIO_P25_ENC);
+		view.air_dst_name[0] = '\0';	// no call heard: the radio has no target to name
 		view.state = RS_IDLE;
 		view.last_rx_ms = now_ms;
 		changed();

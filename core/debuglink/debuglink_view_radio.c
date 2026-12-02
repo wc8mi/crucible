@@ -862,3 +862,18 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		return DL_ST_BAD_ARG;
 	}
 }
+
+// The "scan" section: the scan's empty stops by the mode of the stop before (the same or another): n, the average and
+// longest stop (ms, retune to retune), the average and longest retune itself (us). A section of its own: features is
+// near a reply's size
+void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
+{
+	static const char *const kinds[] = { "same", "change" };
+	dl_text(t, "scan.built=%u\n", CONFIG_SCAN);
+	for (uint8_t k = 0; k < 2; k++) {
+		const radio_scan_time_t *st = &v->scan_t[k];
+		dl_text(t, "scan.t_%s=%u/%u/%u/%lu/%lu\n", kinds[k], st->n, st->stop_ms, st->stop_max_ms,
+			(unsigned long)st->tune_us, (unsigned long)st->tune_max_us);
+	}
+	dl_text(t, "scan.quiet=%u\n", v->scan_quiet);
+}

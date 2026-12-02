@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Codeplug editing on a simulated NOR flash with the DM-1701 map: the open-firmware record encoder against the decoder,
 // bytes the model doesn't own kept, the built-in set turned into a stored codeplug by the first edit, zones,
 // contacts and RX group lists, and the round trip read -> write -> read (model and image), with power cuts. Another
@@ -188,7 +189,7 @@ static void test_materialize(void)
 	// The same after a reboot
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	CHECK(codeplug_channel_count() == 10 && codeplug_channel(10, &back) && same_channel(&c, &back));
-	CHECK(codeplug_zone_count() == 1 && !codeplug_zones_stored());
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored());
 	// Delete the top one: the count follows
 	CHECK(codeplug_delete_channel(10));
 	CHECK(codeplug_channel_count() == 6 && !codeplug_channel(10, &back));
@@ -245,8 +246,8 @@ static void test_unread(void)
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	sim_flash_bad_read(0, 0);
-	CHECK(codeplug_zone(0, &zb) && zb.count >= 2);		// the virtual zone, read without 129
-	CHECK(!codeplug_set_zone(0, &zb));			// storing it would drop 129
+	CHECK(!codeplug_zone(0, &zb));				// no zone stored: All channels only, never stored
+	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &zb) && codeplug_all_pos(129) == CODEPLUG_ALL_NONE);	// bank 1 unknown
 	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_set_zone(0, &z));
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
@@ -314,7 +315,7 @@ static void test_zones(void)
 	CHECK(codeplug_set_zone(1, &z));
 	CHECK(sim_flash_data[EE + 0x8010] == 0x03);
 	CHECK(codeplug_delete_zone(0) && codeplug_delete_zone(0));
-	CHECK(codeplug_zone_count() == 1 && !codeplug_zones_stored());
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored());
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -789,7 +790,7 @@ static void test_foreign(void)
 	codeplug_evidence(&good, &bad);
 	CHECK(good == 7 && bad == 0);
 	CHECK(codeplug_channel(10, &back) && same_channel(&c, &back) && !back.roam && back.sfr_flag1 == 0);
-	CHECK(codeplug_zone_count() == 1 && !codeplug_zones_stored() && codeplug_zone(0, &z));
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored() && codeplug_zone(CODEPLUG_ZONE_ALL, &z));
 	char name[CODEPLUG_NAME_LEN + 1], l2[CODEPLUG_NAME_LEN + 1];
 	codeplug_radio_name(name);
 	CHECK(name[0] == '\0');

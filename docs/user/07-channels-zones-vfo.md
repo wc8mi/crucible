@@ -22,14 +22,29 @@ Changing the channel ends temporary changes, the reply window, digital monitor a
 ## Changing the zone
 
 - Press **Next zone** or **Previous zone** ([Key roles](23-radios.md#key-roles) shows which keys these are on your
-  radio). The radio shows "Zone:" and the name.
+  radio). The radio shows "Zone:" and the name. The VFO and All channels are stops too, before the first zone, as in
+  the Zones list: VFO, All channels, zone 1, zone 2 … the last zone, then the VFO again.
 - Or press **OK**, **4** (Zones). The list opens with the current zone focused ("here"). Focus another zone and press
   **OK**. The radio switches to it and returns to Home.
 - Or type the zone's name on Home. Find lists zones too.
 
 <img src="../ux/screens/160x120i5/zones.png" width="200" alt="Zones: the VFO and the zones">
 
-The Zones list shows the VFO first, then every zone with its number of channels. Type letters to filter it.
+The Zones list shows the VFO first, then All channels, then every zone with its number of channels. Type letters to
+filter it.
+
+## All channels
+
+**All channels** is a zone that is always there. It holds every channel in the codeplug, in channel number order,
+also the channels that are in no zone. Up and Down step through all of them.
+
+- On the All channels row of the Zones list, **OK** goes to it and **#** opens the Channels list.
+- It is read-only. You can't rename it, delete it or add channels to it. **Copy** makes a stored zone of its channels,
+  if they fit in one zone.
+- The radio doesn't scan in All channels. A scan or dual watch started there shows "No scan in All channels". Scan a
+  zone instead ([Scan](12-scan.md)).
+- A codeplug with no zones opens in All channels. When you delete the last zone, the radio goes to All channels.
+- It is not stored in the codeplug and not exported. **Home zone** stays zone 1.
 
 ## Making a zone
 
@@ -129,7 +144,7 @@ row ends with the RX frequency and the talkgroup (DMR) or FM. A long name stays 
 
 - **OK** on a channel opens its settings, where you can change them (below).
 - **#** in the list goes to the channel: in the current zone if it holds it, otherwise in the first zone that does.
-  A channel in no zone says "Not in any zone".
+  A channel in no zone opens in All channels.
 - The first row, **New from current**, starts a new channel from what the radio uses now (below).
 
 ## Editing a channel
@@ -212,6 +227,9 @@ restart.
 
 On a radio with a **VFO/MR** key, press it instead: it goes between the channel and the VFO. **Settings > Keys** can
 give any side key the same job, "VFO/Channel", on a press or a hold.
+
+The zone keys also stop at the VFO, before the first zone ([Changing the zone](#changing-the-zone)). The VFO keeps the
+zone you came from: **VFO/Channel** goes back to it, and **Next zone** goes on to the first zone.
 
 <img src="../ux/screens/160x120i5/home_vfo.png" width="200" alt="Home in the VFO">
 
@@ -432,11 +450,14 @@ An NXDN channel comes from a codeplug written on a computer ([P25 and NXDN in th
 open **Channels**, **New channel from current settings** and save it), or any channel: press **OK** on its Mode until
 it says NXDN, set the RAN and rate, and save. A channel made NXDN starts with the NXDN radio default's rate and RANs
 (on a new radio 4800 bit/s, every RAN in, RAN 1 out). The channel keeps the rate, the RANs, the squelch and the group
-(when a contact has that group; else group 1). The NXDN radio default in Settings doesn't change a saved NXDN channel
+(when a contact has that group; else no contact: RAN only). The NXDN radio default in Settings doesn't change a saved NXDN channel
 (it still stores the change, for the VFO). Talk to and quick tiles 3 and 8 don't change one either: on a saved NXDN channel
 they say "NXDN: set in the channel".
 
 - Home shows it as in the VFO. The channel's settings show "NXDN" as the mode.
+- A channel with no TX contact uses the first group of its RX group list. With neither, it sends a RAN-only call: a group call to no group (the NXDN Null Group ID), which every
+  radio on the RAN can hear. Home shows "RAN only". With selective squelch it also plays the RAN-only calls of other
+  radios. A RAN-only call you hear shows "RAN only" in place of a talk group. To call all, give the channel an all-call contact.
 - **OK** on Mode steps to FM, DMR, P25 (on a radio that runs it), then back to NXDN with its settings as they were.
   Saving the channel as another mode removes its NXDN settings: the radio asks first ("Save as FM?", "Save as
   DMR?", or "Unsaved Changes" for P25).

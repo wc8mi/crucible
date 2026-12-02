@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The HR_C7000 flasher modules: LZ4 and the codec slot against stubtool.py and hrc7000_codec.py (fixtures from
 // site/tests/fixtures.py), and the stub protocol end to end against the simulated radio (fakec7000.js): the boot-ROM
 // load, entry from RadioFoundry, reads with damaged frames, writes of changed sectors only, the reset back into the firmware.
@@ -936,4 +937,21 @@ test("a whole data memory read is the board's own chip, not the usual 16 MB", ()
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0x200000 } }, "q128", usual), 0x200000);
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0 } }, "q128", usual), usual, "no SPI NOR listed");
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0x200000 } }, "nand", 0x10000000), 0x10000000, "a NAND has its own size");
+});
+
+test("loaderCheck: a known loader ID names its radio; an unknown one on a board with an ID stops before any write", () => {
+	const id = Object.keys(C.boards).find((b) => C.boards[b].bootloader_id && C.boards[b].rom_entry == null);
+	const other = Object.keys(C.boards).find((b) => b !== id && C.boards[b].bootloader_id);
+	const none = Object.keys(C.boards).find((b) => !C.boards[b].bootloader_id);
+	const head = (text) => {
+		const h = new Uint8Array(C.app_start).fill(0xFF);
+		h.set(new TextEncoder().encode(text), 0x5000);
+		return h;
+	};
+	assert.deepEqual(c7.loaderCheck(C, id, head(C.boards[id].bootloader_id)), { model: id, stop: null });
+	assert.deepEqual(c7.loaderCheck(C, id, head(C.boards[other].bootloader_id)), { model: other, stop: "wrong_radio" });
+	assert.deepEqual(c7.loaderCheck(C, id, head("BFUV99-Z9")), { model: null, stop: "unknown_loader" });
+	assert.deepEqual(c7.loaderCheck(C, id, head("")), { model: null, stop: "unknown_loader" });
+	// a board whose loader has no ID string is taken as picked, whatever the read holds
+	assert.deepEqual(c7.loaderCheck(C, none, head("BFUV99-Z9")), { model: none, stop: null });
 });

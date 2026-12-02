@@ -105,6 +105,21 @@ frequency in zone order, each as a stop with its usual probe (`scan_mixed` in `r
 A stop that heard its own mode (a call not for us included) ends the check, and the sweep goes on from where it was.
 When none heard its mode, the signal was FM: the scan goes back to the FM stop, which holds this time. Trunked
 channels are not stops (above), so they are never checked.
+
+**Early exit.** A zone or VFO stop that reads clearly empty moves on before the dwell ends. Clearly empty means the
+usual tests hear no carrier, sync or signal of the stop's mode, and also:
+
+| Stop | Reading | Polls in a row past the settle | Leaves at |
+|---|---|---|---|
+| FM | noise at least 6 dB above the squelch level's open line | 2 | 75 ms |
+| DMR, P25, NXDN, YSF | strength at most 6 dB above the floor, from at least 4 stops | 3 | 100 ms |
+
+Readings come every 25 ms, so three digital readings span 50 ms and one falls in a direct mode burst (30 ms on air in
+60). A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
+test's loosest line (level 1, 6 dB above the floor), so a carrier the usual tests would hear is never cut short. A
+floor learned on a busy band only raises both lines together. Until 4 stops have a floor, digital stops take the full
+dwell. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
+section counts the stops left early (`scan.quiet`) and times the empty stops (`scan.t_same`, `scan.t_change`).
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
@@ -387,8 +402,12 @@ software PCM calibration does not change the VOX measurement. Without `CONFIG_DM
 hook the Mic gain row is dimmed.
 
 **TX level (`CONFIG_TX_MIC_LIMITER`).** Settings > Talk & listen > DMR TX level and YSF TX level choose the AMBE
-leveling target of each profile: Off, or an RMS target of -30 to -12 dBFS in 2 dB steps
-(`tx_level_choice_rms()`, `core/dsp/tx_level.h`). Off keeps the manual gain with the peak limiter, as above. A
+leveling target of each profile: Off, or an RMS target of -40 to -10 dBFS in 1 dB steps
+(`tx_level_choice_rms()`, `core/dsp/tx_level.h`: choice c is c - 41 dBFS, its RMS round(32768 * 10^(dB/20)), 328 to
+10362). Every TX level row (DMR, P25, NXDN, YSF, M17) has the same list. In the menu, OK opens the row, Up and Down
+step 1 dB and stop at Off and -10. Each step is stored and applied at once, so PTT during the edit sends the level the
+row shows; OK closes the edit and Back puts back the level it opened with. Leaving the screen any other way keeps
+the shown level. Off keeps the manual gain with the peak limiter, as above. A
 target runs the same controller as P25 AGC (`tx_level_process`) and clears the codec's internal AGC option
 (`VOCODER_OPT_AGC`) for that transmission, so the two don't fight. The YSF engine selects its profile before it
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched

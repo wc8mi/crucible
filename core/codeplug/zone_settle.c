@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The saved zone indexes across a power cut (zone_edit.h): a zone add or delete that moves zone indexes is noted in
 // the settings before the codeplug is written, and the saved indexes (the zone in use, the roaming zones) are moved in
 // the same settings record that clears the note. A power cut anywhere in between leaves the note, and the next power
@@ -56,10 +57,14 @@ static bool settle(settings_t *s)
 		return true;
 	}
 	uint16_t out, n = codeplug_zone_count();
-	if (map_one(deleted, at, s->zone_index, &out) == ZONE_MAP_GONE) {
+	if (s->zone_index == CODEPLUG_ZONE_ALL) {
+		;	// All channels is no stored zone: nothing moves it
+	} else if (map_one(deleted, at, s->zone_index, &out) == ZONE_MAP_GONE) {
 		s->zone_pos = 0;	// the zone that took its place: on the same channel if it holds it, else its first
+		s->zone_index = n > 0 && out >= n ? (uint16_t)(n - 1u) : n == 0 ? CODEPLUG_ZONE_ALL : out;
+	} else {
+		s->zone_index = n > 0 && out >= n ? (uint16_t)(n - 1u) : out;
 	}
-	s->zone_index = n > 0 && out >= n ? (uint16_t)(n - 1u) : out;
 	uint8_t bits[SETTINGS_ROAM_ZONE_BYTES] = { 0 };
 	for (uint16_t z = 0; z < SETTINGS_ROAM_ZONE_BYTES * 8u; z++) {
 		if ((s->roam_zones[z / 8u] & (1u << (z % 8u))) != 0 && map_one(deleted, at, z, &out) == ZONE_MAP_KEPT &&

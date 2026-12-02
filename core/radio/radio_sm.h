@@ -99,6 +99,16 @@
 					// within a superframe of the modem's lock)
 #define RADIO_SCAN_DMR_SYNC_MS	1500	// DMR: such bursts heard, waiting for the call to play (a late entry takes its
 					// LC from the second complete superframe at worst: about 1.1 s from the retune)
+// Early exit (radio-features.md 2, early exit): a stop clearly empty for this many polls in a row past the settle moves on before
+// the dwell. FM: 75 ms from the retune. Digital: 100 ms, three readings 25 ms apart, so one falls in a direct mode
+// burst (30 ms on air in 60)
+#define RADIO_SCAN_QUIET_FM_POLLS	2
+#define RADIO_SCAN_QUIET_DIGITAL_POLLS	3
+// ... clearly empty: FM, the noise reading this far above the squelch level's open line; digital, the strength at most
+// this far above the scan's floor (scan_floor, from SCAN_QUIET_FLOOR_STOPS stops or more), under the strength test's
+// loosest line (RADIO_DMR_SQL_L1_FLOOR_DB). And on both, no carrier by the usual tests
+#define RADIO_SCAN_QUIET_NOISE_DB	6
+#define RADIO_SCAN_QUIET_FLOOR_DB	6
 #define RADIO_SCAN_DMR_CARRIER_MS 150	// DMR: a carrier this recent still counts (direct mode: 30 ms on air in 60)
 #define RADIO_SCAN_DMR_SYNC_AGE_MS 400	// DMR: bursts this recent are sync (a superframe and a slot)
 #define RADIO_SCAN_AIR_PROBE_MS	700	// P25, NXDN: a carrier, waiting for a call of the channel's NAC or RAN (the engine
@@ -302,7 +312,8 @@ typedef struct {
 	radio_view_t view;
 	uint32_t serial;		// bumped on every visible change
 
-	zone_t zone;			// the current zone's channel list
+	zone_t zone;			// the current zone's channel list (All channels: none, codeplug_zone_at)
+	uint16_t zone_ch;		// the channel number at view.zone_pos, kept in the VFO too (a reload finds it again)
 	channel_t vfo_ch;		// the VFO's settings, kept while on a channel
 	bool vfo_seeded;		// vfo_ch holds a frequency
 	uint32_t vfo_step_set;		// the VFO's step as set, 0 = auto: from the width (view.vfo_step_hz has the one in use)

@@ -254,3 +254,16 @@ h3 { font-weight: 650; }
 .storage-claim p { text-wrap: pretty; }
 .storage-claim [aria-live] { scroll-margin-bottom: 7rem; }
 .storage-claim > * + *, .storage-claim [aria-live] > * + * { margin-top: var(--space-3); }
+
+/* An experimental radio (crucible.toml [[experimental]]): a solid Experimental flag, never a quiet tag, and its note in
+   full beside it: in the flasher's radio picker, on every step after a radio is picked, and in the editor's toolbar */
+.flag { display: inline-block; padding: 0.15rem 0.55rem; border-radius: var(--radius-sm); background: var(--warn); color: var(--bg);
+	font-size: 0.8rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.4; }
+.choice .flag { justify-self: start; align-self: start; }
+.choice .choice-note { color: var(--text); text-wrap: pretty; }
+.notice.experimental { border-left-width: 6px; }
+.notice.experimental .experimental-head { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.notice.experimental .experimental-note { font-size: 1.05rem; font-weight: 600; color: var(--text); text-wrap: pretty; }
+.ed-target-note .ed-flag { display: inline-block; margin-right: 0.25rem; padding: 0.05rem 0.45rem; border-radius: var(--radius-sm);
+	background: var(--warn); color: var(--bg); font-size: 0.75rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.ed-target-note { color: var(--text); }

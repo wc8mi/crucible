@@ -18,5 +18,4 @@ channel 6 "Our Scr" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone
 mode 6 kind 254 runs 0 sys 255 rxonly 1 block -
 channel 7 "Plain" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 1 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
 modes other 1 tags 3 p25unit 3100001 nxdnunit 1 m17call ""
-zone 0 "All channels": 1 2 3 4 5 6 7
 iddb count 0

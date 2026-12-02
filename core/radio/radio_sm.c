@@ -15,6 +15,7 @@
 #include "audio/rx_agc.h"
 #include "radio/digital_agc.h"
 #include "hal_dtmf.h"
+#include "hal_time.h"	// hal_micros: a scan stop's retune time
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
 #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
 #if CONFIG_ZONE_WRITE
@@ -1361,13 +1362,14 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 }
 #endif
 
-// From position start in z, the first readable channel going in dir (wraps once round the zone)
+// From position start in z, the first readable channel going in dir (wraps once round the zone). z may be All
+// channels (codeplug_zone_len / _at)
 static bool find_channel(const zone_t *z, int start, int dir, uint16_t *pos, channel_t *ch)
 {
-	int n = z->count;
+	int n = codeplug_zone_len(z);
 	for (int i = 0; i < n; i++) {
 		int p = ((start + dir * i) % n + n) % n;
-		if (channel_read(z->channels[p], ch)) {
+		if (channel_read(codeplug_zone_at(z, (uint16_t)p), ch)) {
 			*pos = (uint16_t)p;
 			return true;
 		}
@@ -1382,7 +1384,7 @@ static void set_zone(radio_sm_t *sm, uint16_t index, const zone_t *z)
 	}
 	sm->zone.name[CODEPLUG_NAME_LEN] = '\0';
 	sm->view.zone_index = index;
-	sm->view.zone_size = sm->zone.count;
+	sm->view.zone_size = codeplug_zone_len(&sm->zone);
 	memcpy(sm->view.zone_name, sm->zone.name, sizeof(sm->view.zone_name));
 }
 
@@ -1431,13 +1433,13 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 #if CONFIG_DMR_TRUNK
 	// A trunked channel starts its system; any other leaves it. Another channel of the system running keeps the
 	// engine where it is (a payload channel, another TSCC), not on the record's frequencies
-	bool kept = t3_channel(sm, sm->zone.channels[pos], ch);
+	bool kept = t3_channel(sm, codeplug_zone_at(&sm->zone, pos), ch);
 	uint32_t rx_hz = sm->view.ch.rx_hz, tx_hz = sm->view.ch.tx_hz;
 	uint8_t cc = sm->view.ch.color_code, ts = sm->view.ch.timeslot;
 #endif
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
-	sm->view.channel_number = sm->zone.channels[pos];
+	sm->view.channel_number = sm->zone_ch = codeplug_zone_at(&sm->zone, pos);
 	ysf_took(sm, sm->view.channel_number);
 	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
@@ -1464,7 +1466,7 @@ static bool read_zone(uint16_t index, zone_t *z)
 	if (z->count > CODEPLUG_ZONE_MAX) {
 		z->count = CODEPLUG_ZONE_MAX;
 	}
-	return z->count > 0;
+	return codeplug_zone_len(z) > 0;
 }
 
 static uint32_t vfo_default_hz(void)
@@ -1687,7 +1689,7 @@ static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
 	channel_t ch;
 	int start = sm->view.zone_pos + dir;
 	for (int i = 0;; i++) {
-		if (i >= sm->zone.count || !find_channel(&sm->zone, start, dir, &pos, &ch)) {
+		if (i >= sm->view.zone_size || !find_channel(&sm->zone, start, dir, &pos, &ch)) {
 			return;		// nothing else in the zone the radio can use
 		}
 		if (!channel_locked(&ch)) {
@@ -5144,6 +5146,17 @@ static void rx2_release(radio_sm_t *sm) { (void)sm; }
 static void scan_publish(radio_sm_t *sm)
 {
 	const scan_t *sc = &sm->scan;
+	// The empty stops' times (scan_timed): published with the next change, a retune has one
+	for (uint8_t k = 0; k < SCAN_T_KINDS; k++) {
+		const scan_time_t *t = &sc->times[k];
+		radio_scan_time_t *v = &sm->view.scan_t[k];
+		v->n = (uint16_t)(t->n > 0xFFFFu ? 0xFFFFu : t->n);
+		v->tune_us = t->n != 0 ? t->tune_us_sum / t->n : 0;
+		v->tune_max_us = t->tune_us_max;
+		v->stop_ms = (uint16_t)(t->n != 0 ? t->stop_ms_sum / t->n : 0);
+		v->stop_max_ms = (uint16_t)(t->stop_ms_max > 0xFFFFu ? 0xFFFFu : t->stop_ms_max);
+	}
+	sm->view.scan_quiet = (uint16_t)(sc->quiet_exits > 0xFFFFu ? 0xFFFFu : sc->quiet_exits);
 	if (sm->view.scan != sc->kind || sm->view.scan_phase != sc->phase || sm->view.scan_skipped != sc->skipped) {
 		sm->view.scan = sc->kind;
 		sm->view.scan_phase = sc->phase;
@@ -5203,6 +5216,8 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 // Tune zone position pos as a scan stop, outside the sweep's order (the sweep goes on from where it was)
 static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 {
+	uint8_t was = sm->view.ch.mode;
+	uint32_t t0 = hal_micros();
 	channel_t ch;
 	if (pos >= sm->zone.count || !channel_read(sm->zone.channels[pos], &ch)) {
 		return false;
@@ -5210,6 +5225,7 @@ static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 	set_channel(sm, pos, &ch);
 	tune(sm, now_ms);
 	scan_tuned(&sm->scan, now_ms);
+	scan_timed(&sm->scan, sm->view.ch.mode == was ? SCAN_T_SAME : SCAN_T_CHANGE, hal_micros() - t0);
 	return true;
 }
 
@@ -5300,6 +5316,9 @@ static uint32_t scan_vfo_next(const radio_sm_t *sm, uint32_t hz)
 static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	// A stop's cost: finding and reading the next channel, and the retune (scan_timed)
+	uint8_t was = sm->view.ch.mode;
+	uint32_t t0 = hal_micros();
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;	// a mixed frequency's check ends with its stop (scan_mixed)
 	if (sc->kind == SCAN_DUAL) {
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
@@ -5326,6 +5345,9 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		tune(sm, now_ms);
 	}
 	scan_tuned(sc, now_ms);
+	if (sc->kind != SCAN_DUAL) {
+		scan_timed(sc, sm->view.ch.mode == was ? SCAN_T_SAME : SCAN_T_CHANGE, hal_micros() - t0);
+	}
 	scan_publish(sm);
 	return true;
 }
@@ -5349,6 +5371,11 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	// No scan in All channels (ui.md): its channels are every channel, so no zone scan or dual watch starts there,
+	// however asked (the UI, a side key, the debug link, a scan resumed at power on). The VFO's band scan still runs
+	if (kind != SCAN_VFO && !sm->view.vfo && sm->view.zone_index == CODEPLUG_ZONE_ALL) {
+		return;
+	}
 	if (scan_on(sc)) {
 		scan_stop(sm, false, now_ms);
 	}
@@ -5624,6 +5651,34 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 }
 #endif
 
+// The early exit's test, every poll of a zone or VFO scan (radio-features.md 2, early exit): the stop reads clearly empty. Not on
+// a mixed zone's check of a digital twin (scan_mixed), which keeps its full listen. heard: a carrier, sync or a
+// signal of the stop's mode by the usual tests this poll
+static void scan_quiet_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms, bool digital, bool heard)
+{
+	scan_t *sc = &sm->scan;
+	bool on = sc->kind == SCAN_ZONE || sc->kind == SCAN_VFO;
+	if (sc->kind == SCAN_ZONE && sm->scan_twin_fm != SCAN_NO_POS) {
+		on = false;
+	}
+	sc->cfg.quiet_polls = !on ? 0 : digital ? RADIO_SCAN_QUIET_DIGITAL_POLLS : RADIO_SCAN_QUIET_FM_POLLS;
+	if (!on) {
+		return;
+	}
+	bool quiet = !heard;
+	if (quiet && digital) {
+		// The strength near the floor of enough stops: an uncalibrated reading (gotchas 17.4) is judged against
+		// itself, and a floor learned on a busy band still needs the usual tests' no as well
+		int16_t floor_dbm;
+		quiet = scan_floor_stops(sc) >= SCAN_QUIET_FLOOR_STOPS && scan_floor(sc, &floor_dbm) &&
+			st->rssi_dbm <= floor_dbm + RADIO_SCAN_QUIET_FLOOR_DB;
+	} else if (quiet) {
+		uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
+		quiet = (int)st->noise >= (int)radio_sm_squelch_open_below(sq) + RADIO_SCAN_QUIET_NOISE_DB;
+	}
+	scan_quiet(sc, now_ms, quiet);
+}
+
 // Every poll while scanning: pause on the monitor, what the receiver hears, move on
 static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
@@ -5690,6 +5745,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
+	scan_quiet_service(sm, st, now_ms, dmr || air, carrier || sync || digital || active);
 	uint8_t was = sc->phase;
 	scan_act_t act = scan_poll(sc, now_ms, active, carrier, sync);
 	if (scan_mixed(sm, was, act, digital, now_ms)) {
@@ -6967,6 +7023,46 @@ static bool air_running(void)
 	return on;
 }
 
+#if CONFIG_P25 || CONFIG_NXDN
+// The P25 or NXDN channel's talk target and the heard call's target by their contact names, as DMR names its own
+// (find_name: the codeplug's contacts, a unit also the DMR ID database). Calls to all have no contact
+static void air_names(radio_sm_t *sm)
+{
+	radio_view_t *v = &sm->view;
+	uint32_t talk = 0, dst = 0;
+	bool talk_unit = false, unit = false;
+#if CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN) {
+		talk_unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+		unit = (v->nxdn.flags & RADIO_NXDN_UNIT) != 0;
+		talk = talk_unit || v->nxdn.talk != 0xFFFFu ? v->nxdn.talk : 0u;
+		if ((v->nxdn.flags & RADIO_NXDN_RX) != 0 && (unit || v->nxdn.dst != 0xFFFFu))
+			dst = v->nxdn.dst;
+	}
+#endif
+#if CONFIG_P25
+	if (v->ch.mode == RADIO_MODE_P25) {
+		talk_unit = (v->p25.flags & RADIO_P25_TALK_UNIT) != 0;
+		unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
+		talk = v->p25.talk;
+		if ((v->p25.flags & RADIO_P25_RX) != 0)
+			dst = v->p25.dst;
+	}
+#endif
+#if CONFIG_DMR
+	find_name(sm, talk, !talk_unit, v->air_talk_name);
+	find_name(sm, dst, !unit, v->air_dst_name);
+#else
+	(void)talk;
+	(void)dst;
+	(void)talk_unit;
+	(void)unit;
+	v->air_talk_name[0] = '\0';
+	v->air_dst_name[0] = '\0';
+#endif
+}
+#endif
+
 // The engine's view into the radio view. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
@@ -6982,11 +7078,17 @@ static bool air_poll(radio_sm_t *sm)
 #endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
-		return radio_nxdn_poll(&sm->view.nxdn);
+		bool updated = radio_nxdn_poll(&sm->view.nxdn);
+		if (updated)
+			air_names(sm);
+		return updated;
 	}
 #endif
 #if CONFIG_P25
-	return radio_p25_poll(&sm->view.p25);
+	bool updated = radio_p25_poll(&sm->view.p25);
+	if (updated)
+		air_names(sm);
+	return updated;
 #else
 	return false;
 #endif
@@ -7115,12 +7217,14 @@ static void air_begin(radio_sm_t *sm)
 	if (sm->view.ch.mode == RADIO_MODE_NXDN) {
 		radio_nxdn_begin(&sm->view.ch, air_number(sm));
 		radio_nxdn_poll(&sm->view.nxdn);
+		air_names(sm);
 		return;
 	}
 #endif
 #if CONFIG_P25
 	radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
 	radio_p25_poll(&sm->view.p25);
+	air_names(sm);
 #endif
 }
 
@@ -8322,6 +8426,10 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 // The position of channel number in z, or -1
 static int zone_find(const zone_t *z, uint16_t number)
 {
+	if (z->all) {
+		uint16_t p = codeplug_all_pos(number);
+		return p == CODEPLUG_ALL_NONE ? -1 : p;
+	}
 	for (uint16_t i = 0; number != 0 && i < z->count; i++) {
 		if (z->channels[i] == number) {
 			return i;
@@ -8356,13 +8464,17 @@ static void select_position(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16
 {
 	uint16_t zones = codeplug_zone_count();
 	sm->have_channels = false;
-	if (zi < zones && select_in_zone(sm, zi, number, pos)) {
+	if ((zi < zones || zi == CODEPLUG_ZONE_ALL) && select_in_zone(sm, zi, number, pos)) {
 		return;
 	}
 	for (uint16_t i = 0; i < zones; i++) {
 		if (select_in_zone(sm, i, 0, 0)) {
 			return;
 		}
+	}
+	// No stored zone has a channel (or none is stored): All channels
+	if (select_in_zone(sm, CODEPLUG_ZONE_ALL, number, 0)) {
+		return;
 	}
 	memset(&sm->zone, 0, sizeof(sm->zone));
 }
@@ -8740,7 +8852,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
 #endif
-	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
+	uint16_t number = sm->have_channels ? sm->zone_ch : 0;
 	bool vfo = sm->view.vfo;
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
@@ -8922,6 +9034,7 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
 	}
 	radio_nxdn_poll(&sm->view.nxdn);
+	air_names(sm);
 #endif
 	persist(sm, now_ms);
 	settings_stats_t ss;
@@ -9350,11 +9463,11 @@ static void vfo_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	channel_t ch;
-	if (busy || !sm->have_channels || req->arg < 0 || req->arg >= sm->zone.count) {
+	if (busy || !sm->have_channels || req->arg < 0 || req->arg >= sm->view.zone_size) {
 		return;
 	}
 	uint16_t pos = (uint16_t)req->arg;
-	if (channel_read(sm->zone.channels[pos], &ch)) {
+	if (channel_read(codeplug_zone_at(&sm->zone, pos), &ch)) {
 		set_channel(sm, pos, &ch);
 		tune(sm, now_ms);
 	}
@@ -9365,7 +9478,7 @@ static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	zone_t z;
 	uint16_t pos;
 	channel_t ch;
-	if (busy || req->arg < 0 || req->arg >= codeplug_zone_count()) {
+	if (busy || req->arg < 0 || (req->arg >= codeplug_zone_count() && req->arg != CODEPLUG_ZONE_ALL)) {
 		return;
 	}
 	if (read_zone((uint16_t)req->arg, &z) && find_channel(&z, 0, 1, &pos, &ch)) {
@@ -9880,6 +9993,7 @@ static void nxdn_set_request(radio_sm_t *sm)
 		air_begin(sm);		// not running at the old rate: perhaps at the new one
 	}
 	radio_nxdn_poll(&sm->view.nxdn);	// the settings in the view now, running or not
+	air_names(sm);
 	changed(sm);
 }
 #endif

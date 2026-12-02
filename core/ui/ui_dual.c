@@ -210,9 +210,10 @@ static void pane_fill(uint8_t i)
 		if (!ui_svc_vfo_get((uint8_t)ref[i].pos, &ch) && ui_view()->vfo && ui_view()->vfo_index == ref[i].pos)
 			ch = ui_view()->ch;
 	} else {
-		if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count || !codeplug_channel(z.channels[ref[i].pos], &ch))
+		uint16_t num = codeplug_zone(ref[i].zone, &z) ? codeplug_zone_at(&z, ref[i].pos) : 0;
+		if (num == 0 || !codeplug_channel(num, &ch))
 			return;
-		p->number = z.channels[ref[i].pos];
+		p->number = num;
 		strcpy(p->zone, z.name);
 		strcpy(p->name, ch.name);
 	}
@@ -376,7 +377,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 			return;
 		strcpy(s->zone_name, "VFO");
 	} else {
-		if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count || !codeplug_channel(z.channels[ref[i].pos], &s->ch))
+		if (!codeplug_zone(ref[i].zone, &z) || !codeplug_channel(codeplug_zone_at(&z, ref[i].pos), &s->ch))
 			return;
 		s->zone_index = ref[i].zone;
 		s->zone_pos = ref[i].pos;
@@ -467,6 +468,8 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 	static channel_t ch;
 	uint16_t n = codeplug_zone_count();
 	uint16_t first = a->vfo ? ui_view()->zone_index : a->zone;
+	if (first >= n)
+		first = 0;	// All channels (or a zone gone): from the first zone
 	for (uint16_t k = 0; k < n; k++) {
 		uint16_t zi = (uint16_t)((first + k) % n);
 		if (!codeplug_zone(zi, &z) || z.count == 0)
@@ -492,6 +495,8 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 bool ui_dual_start(const ui_dual_ref_t *b)
 {
 	ui_dual_t *d = dual();
+	if (ui_scan_refused())
+		return false;	// dual watch is a scan to the radio: none in All channels
 	ui_dual_ref_t keep[2] = { ref[0], ref[1] };
 	ref_here(ui_view(), &ref[0]);
 	ref[1] = *b;
@@ -624,7 +629,7 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 		chan_ok[pane] = true;
 #if CONFIG_ZONE_WRITE
 		static zone_t z;	// static: not on the UI task's stack
-		chan_num[pane] = codeplug_zone(old->zone, &z) && old->pos < z.count ? z.channels[old->pos] : 0;
+		chan_num[pane] = codeplug_zone(old->zone, &z) ? codeplug_zone_at(&z, old->pos) : 0;
 		chan_ok[pane] = chan_num[pane] != 0;
 #endif
 	}
@@ -799,14 +804,25 @@ bool ui_dual_zone_step(int dir)
 	ui_dual_t *d = dual();
 	if (!d->on)
 		return false;
-	uint16_t n = codeplug_zone_count();
-	if (n < 2 && !ref[d->sel].vfo) {
+	// The same stops as the single Home's (ui_app.c zone_step): the VFO first, then the zones. A pane holds the VFO
+	// the other pane isn't on (vfo_for)
+	const uint16_t vfo = (CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u;
+	uint16_t stops = (uint16_t)(codeplug_zone_count() + vfo);
+	if (stops < 2) {
 		ui_toast(TR(ZONE_TOAST_ONLY_ONE, "Only one zone"));
 		return true;
 	}
 	const ui_dual_ref_t *r = &ref[d->sel];
-	uint16_t from = r->vfo ? ui_view()->zone_index : r->zone;
-	zone_to(r->vfo ? from : (uint16_t)((from + n + dir) % n), dir);
+	uint16_t at = r->vfo ? 0u : (uint16_t)(r->zone + vfo);
+	uint16_t to = (uint16_t)((at + stops + dir) % stops);
+	if (to < vfo) {
+		uint8_t sel = d->sel;
+		ui_dual_ref_t v = vfo_for(sel);
+		if (set_pane(sel, &v))
+			ui_toast(sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
+		return true;
+	}
+	zone_to((uint16_t)(to - vfo), dir);
 	return true;
 }
 
@@ -857,9 +873,10 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 
 // "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last (NXDN: the
 // unit ID, "1234 TG 5"). YSF and M17 name the caller by callsign (name): "N1ABC DG-ID 12" on YSF, the callsign alone
-// on M17. Without a caller: what pane p hears ("FM signal")
+// on M17. P25 and NXDN with the called group's stored contact: "Joe / Law 1", the group's name cut to fit out, with
+// "Joe" the shorter alternate. Without a caller: what pane p hears ("FM signal")
 static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr, uint32_t src, const char *name,
-			uint32_t dst, bool group)
+			uint32_t dst, bool group, const char *dst_name)
 {
 	sbuf_t b;
 	sb_init(&b, out, len);
@@ -883,6 +900,31 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 		sb_str(&b, signal_word(p, dmr));
 		return;
 	}
+#if CONFIG_P25 || CONFIG_NXDN
+	if (!dmr && group && dst != 0 && dst_name[0] != '\0' && !ui_name_is_id(dst_name, dst, false)) {
+		// The caller twice (both forms) and the markers, then what is left for the group's name
+		char who[CODEPLUG_NAME_LEN + 4];
+		sbuf_t wb;
+		sb_init(&wb, who, sizeof who);
+		if (name[0])
+			sb_str(&wb, name);
+		else
+			sb_u32(&wb, src, 1);
+		size_t used = 2u * strlen(who) + strlen(TEXT_ALT_OPEN TEXT_ALT_NEXT TEXT_ALT_CLOSE " / ") + 1u;
+		if (len > used + 3u) {
+			sb_str(&b, TEXT_ALT_OPEN);
+			sb_str(&b, who);
+			sb_str(&b, " / ");
+			sb_cut_text(&b, dst_name, len - used);
+			sb_str(&b, TEXT_ALT_NEXT);
+			sb_str(&b, who);
+			sb_str(&b, TEXT_ALT_CLOSE);
+			return;
+		}
+	}
+#else
+	(void)dst_name;
+#endif
 	sb_str(&b, TEXT_ALT_OPEN);
 	for (int alt = 0; alt < 2; alt++) {
 		if (name[0])
@@ -1156,9 +1198,11 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 	static ui_dual_rx_t r[2];	// static: not on the UI task's stack
 	memset(r, 0, sizeof r);
 	bool own = d->both && ui_svc_dual_rx(0, &r[0]) && ui_svc_dual_rx(1, &r[1]);
+	uint8_t viewed = UI_DUAL_NONE;	// the pane whose call the radio view reports (its contact names are that call's)
 	if (!own) {
 		memset(r, 0, sizeof r);
 		uint8_t t = v->state == RS_RX ? tuned_pane(v) : UI_DUAL_NONE;
+		viewed = t;
 		if (t != UI_DUAL_NONE) {
 			ui_dual_rx_t *x = &r[t];
 			x->active = x->heard = true;
@@ -1239,7 +1283,14 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			p->dst = x->dst;
 			p->group = x->group;
 			str_copy(p->src_name, sizeof p->src_name, x->src_name);
-			caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group);
+			const char *dst_name = "";
+#if CONFIG_P25 || CONFIG_NXDN
+			if (i == viewed && !x->dmr)
+				dst_name = v->air_dst_name;
+#else
+			(void)viewed;
+#endif
+			caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group, dst_name);
 			if (strcmp(caller_buf, p->caller) != 0) {
 				strcpy(p->caller, caller_buf);
 				dirty = true;

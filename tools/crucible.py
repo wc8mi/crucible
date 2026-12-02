@@ -2,13 +2,16 @@
 # Copyright (c) 2026 David Behnke
 """Crucible's scope, read from crucible.toml at the top of the tree (CRUCIBLE.md).
 
-    tools/crucible.py boards [--within a,b,...]   the boards Crucible ships, comma separated (those of the list given)
+    tools/crucible.py boards [--within a,b,...]   the boards Crucible builds ([radios] and [[hidden]]), comma separated
+                                                  (those of the list given)
     tools/crucible.py matrix                      the switches CI builds off, space separated
     tools/crucible.py version                     the next release, crucible.toml [release] version (0.1.0)
     tools/crucible.py tag TAG                     exit 0 for a Crucible release tag (v0.1.0), else 1
     tools/crucible.py prerelease                  exit 0 while releases are pre-releases ([release] prerelease)
     tools/crucible.py editor                      the codeplug-only radios' ids ([[editor.radios]]), comma separated
+    tools/crucible.py experimental                the experimental radios' ids ([[experimental]]), comma separated
     tools/crucible.py paused                      the paused radios' ids ([[paused]]), comma separated
+    tools/crucible.py hidden                      the hidden radios' ids ([[hidden]]), comma separated
     tools/crucible.py --self-test
 
 Tools shared with RadioFoundry call these helpers instead of carrying their own Crucible logic, so each upstream file
@@ -72,6 +75,71 @@ def paused(root=ROOT, cfg=None):
             raise ValueError("crucible.toml [[paused]] %s: not in boards/" % rid)
         out.append({"id": rid, "last": last, "note": note})
     return out
+
+
+def experimental(root=ROOT, cfg=None):
+    """crucible.toml [[experimental]]: radios in [radios] marked Experimental, as [{id, note}]. They are built and
+    released as the others; everything that lists a radio shows the mark and the note. [] without crucible.toml or
+    the table."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return []
+    shipped, out = set(c["radios"]["boards"]), []
+    for e in c.get("experimental", []):
+        rid, note = e.get("id", ""), e.get("note", "")
+        if rid not in shipped:
+            raise ValueError("crucible.toml [[experimental]] %s: not in [radios]" % rid)
+        if not note or rid in (x["id"] for x in out):
+            raise ValueError("crucible.toml [[experimental]] %s: needs a note, once per radio" % rid)
+        out.append({"id": rid, "note": note})
+    return out
+
+
+def mark_experimental(radios, root=ROOT, cfg=None):
+    """radios.json entries (radios: a list), each experimental one given experimental: {note}, which the flasher and
+    the editor show."""
+    by_id = {e["id"]: e for e in experimental(root, cfg)}
+    for r in radios:
+        e = by_id.get(r.get("id")) or by_id.get((r.get("flash") or {}).get("board"))
+        if e:
+            r["experimental"] = {"note": e["note"]}
+    return radios
+
+
+def hidden(root=ROOT, cfg=None):
+    """crucible.toml [[hidden]]: radios Crucible builds and packages but never lists, as [{id, under}]. Each one's
+    images go in the release ZIPs and the releases index, and the flasher installs one when the radio connected for
+    the listed radio under turns out to be it; no picker, front page, docs block or news names it. [] without
+    crucible.toml or the table."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return []
+    shipped, out = set(c["radios"]["boards"]), []
+    pause = {e.get("id") for e in c.get("paused", [])}
+    for e in c.get("hidden", []):
+        rid, under = e.get("id", ""), e.get("under", "")
+        if rid in shipped or rid in pause or rid in (x["id"] for x in out):
+            raise ValueError("crucible.toml [[hidden]] %s: once, and not in [radios] or [[paused]]" % rid)
+        if under not in shipped:
+            raise ValueError("crucible.toml [[hidden]] %s: under %r is not in [radios]" % (rid, under))
+        if cfg is None and not os.path.isfile(os.path.join(root, "boards", rid, "board.toml")):
+            raise ValueError("crucible.toml [[hidden]] %s: not in boards/" % rid)
+        out.append({"id": rid, "under": under})
+    return out
+
+
+def built_ids(root=ROOT, cfg=None):
+    """The board ids Crucible builds and packages: [radios] and [[hidden]], or None for every board."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return None
+    return set(c["radios"]["boards"]) | {e["id"] for e in hidden(root, c)}
+
+
+def unhidden(boards, root=ROOT, cfg=None):
+    """boards ({id: board}) without the hidden ones, for anything that lists radios."""
+    ids = {e["id"] for e in hidden(root, cfg)}
+    return {k: v for k, v in boards.items() if k not in ids}
 
 
 def listed_ids(root=ROOT, cfg=None):
@@ -224,6 +292,43 @@ def self_test():
         pass
     else:
         raise AssertionError("a radio paused twice accepted")
+    hcfg = {"radios": {"boards": ["a"]}, "paused": [{"id": "p"}], "hidden": [{"id": "h", "under": "a"}]}
+    assert hidden(cfg=hcfg) == [{"id": "h", "under": "a"}]
+    assert built_ids(cfg=hcfg) == {"a", "h"} and built_ids(cfg={"radios": {"boards": ["a"]}}) == {"a"}
+    assert unhidden({"a": 1, "h": 2, "z": 3}, cfg=hcfg) == {"a": 1, "z": 3}
+    assert "h" not in listed_ids(cfg=dict(hcfg, paused=[]))
+    for bad in ({"id": "a"}, {"id": "p"}, {"under": "p"}, {"under": ""}):
+        try:
+            hidden(cfg=dict(hcfg, hidden=[dict(hcfg["hidden"][0], **bad)]))
+        except ValueError:
+            continue
+        raise AssertionError("hidden radio accepted: %s" % bad)
+    try:
+        hidden(cfg=dict(hcfg, hidden=hcfg["hidden"] * 2))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a radio hidden twice accepted")
+    if config() is not None:
+        hidden()
+        experimental()
+    ecfg = {"radios": {"boards": ["a", "e"]}, "experimental": [{"id": "e", "note": "Known issues."}]}
+    assert experimental(cfg=ecfg) == [{"id": "e", "note": "Known issues."}]
+    assert experimental(cfg={"radios": {"boards": ["a"]}}) == []
+    rs = mark_experimental([{"id": "a"}, {"id": "e"}, {"id": "f", "flash": {"board": "e"}}], cfg=ecfg)
+    assert "experimental" not in rs[0] and rs[1]["experimental"] == rs[2]["experimental"] == {"note": "Known issues."}
+    for bad in ({"id": "x"}, {"note": ""}):
+        try:
+            experimental(cfg=dict(ecfg, experimental=[dict(ecfg["experimental"][0], **bad)]))
+        except ValueError:
+            continue
+        raise AssertionError("experimental radio accepted: %s" % bad)
+    try:
+        experimental(cfg=dict(ecfg, experimental=ecfg["experimental"] * 2))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a radio marked experimental twice accepted")
     print("crucible: release tag checks passed")
 
 
@@ -238,7 +343,7 @@ def main(argv):
         print("crucible: no crucible.toml", file=sys.stderr)
         return 2
     if argv[:1] == ["boards"]:
-        ids = sorted(c["radios"]["boards"])
+        ids = sorted(built_ids())
         if argv[1:2] == ["--within"]:
             within = set(filter(None, argv[2].split(","))) if len(argv) > 2 else set()
             ids = [b for b in ids if b in within]
@@ -252,8 +357,14 @@ def main(argv):
         return 0
     if argv[:1] == ["prerelease"]:
         return 0 if release_prerelease() else 1
+    if argv[:1] == ["experimental"]:
+        print(",".join(e["id"] for e in experimental()))
+        return 0
     if argv[:1] == ["paused"]:
         print(",".join(e["id"] for e in paused()))
+        return 0
+    if argv[:1] == ["hidden"]:
+        print(",".join(e["id"] for e in hidden()))
         return 0
     if argv[:1] == ["editor"]:
         print(",".join(e["id"] for e in c.get("editor", {}).get("radios", [])))

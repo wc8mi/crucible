@@ -23,7 +23,7 @@ const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const catalogs = ["en", "es", "it", "zh"].map((l) => [l, JSON.parse(src(`../i18n/${l}.json`))]);
 
 test("crucible.toml pauses radios that radios.json still lists, each with its last version and note", () => {
-	assert.ok(tables.length, "crucible.toml has no [[paused]] table");
+	// none while every radio Crucible lists is in [radios] (0.6.0: the last paused one, experimental again)
 	assert.deepEqual(PAUSED.map((r) => r.id).sort(), tables.map((x) => x.id).sort());
 	for (const x of tables) {
 		const r = PAUSED.find((y) => y.id === x.id);
@@ -68,7 +68,7 @@ test("the flasher marks a paused radio experimental and names its last release",
 
 test("the Codeplug Editor keeps a paused radio, with a note that some features might be broken", () => {
 	const ed = src("../static/js/editor/app.js");
-	assert.match(ed, /const pausedRadio = \(x\) => S\.radios\.find\(\(r\) => r\.id === x\?\.radio && r\.paused\)/);
+	assert.match(ed, /const pausedRadio = \(x\) => S\.radios\.find\(\(r\) => r\.id === x\?\.radio && \(r\.paused \|\| r\.experimental\)\)/);
 	assert.match(ed, /targetPicker\(\),\n\t\tpausedNote\(\),/, "the note under the toolbar");
 	assert.match(ed, /t\("editor\.target\.paused", \{ radio: r\.name \}\)/);
 	for (const [lang, cat] of catalogs) {

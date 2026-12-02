@@ -19,38 +19,34 @@ upstream = "https://github.com/radiofoundry/radiofoundry"
 # for new features, the major (from 1.0.0) for a change that breaks settings or codeplugs. prerelease true marks every
 # release a GitHub pre-release (a test release); false, from 0.3.0, makes it a full release, the flasher's default.
 [release]
-version = "0.5.2"
+version = "0.6.0"
 prerelease = false
 
 # The radios Crucible builds, releases, tests and documents: board ids (boards/<id>/). The other boards stay in the tree
 # untouched, so upstream changes to them merge without conflicts; they are just never built or listed here.
 [radios]
-boards = ["dm1701", "dm32", "md9600", "mduv380"]
+boards = ["db25d", "dm1701", "dm32", "dm36", "md9600", "mduv380"]
 
-# Radios whose development is paused: left out of [radios], so CI and new releases don't build them, but the site
-# still lists them. The flasher offers a paused radio only its releases up to last (each release offers the radios
-# whose images its ZIP holds), with an Experimental notice; the Codeplug Editor keeps it, saying some features might be
-# broken; the front page marks it Experimental. note is the English the front page and the docs show; the flasher and the editor
-# show their translated words with last. To resume one, move it back to [radios] and delete its table.
-[[paused]]
+# Radios in [radios] that are experimental: built, released and listed with every release, each with a note of what is
+# known to be wrong. The front page, the flasher (the radio picker and a notice on every step after it, before the
+# write), the Codeplug Editor, the docs and the release notes show the Experimental mark and the note. note is the
+# English; the flasher and the editor show site/i18n's flash.experimental.note.<id> (en.json must match note). To
+# drop the mark, delete the table.
+[[experimental]]
 id = "db25d"
-last = "0.5.1"		# its last image: v0.5.1
-note = "Numerous known issues. Development is paused; v0.5.1 is its last image."
+note = "FM receive volume is low. Only the radio's own speaker works for now; the speaker of the hand microphone does not."
 
-# Radios the Codeplug Editor reads and writes that Crucible does not build: no image, no release, no flasher entry, no
-# CI. Each reuses the codeplug profile (power levels, frequency ranges, channel modes) of a radio in [radios] (like),
-# with its own debug link names (board= values, the first the one its image reports), the end of its codeplug room
-# when that differs (end) and the switches its build turns off (off). tools/crucible_site.py writes them to
-# radios.json "editor", which only the editor reads.
-[[editor.radios]]
+[[experimental]]
 id = "dm36"
-name = "Baofeng DM-36"	# experimental: Dave's own build, not public
-maker = "Baofeng"
-model = "DM-36"
-like = "dm32"
-names = ["Baofeng DM-36", "dm36"]
-end = 0xE00000		# its flash map reserves 0xE00000..0xEFFFFF, where the DM-32 keeps codeplug room
-off = ["GPS", "GPS_SKY", "DMR_CONTROL_STATION"]	# no GPS receiver, no USB data port (its config.mk)
+note = "Still needs work in RadioFoundry. The speaker has a noticeable hiss."
+
+# Other tables the tools read, none in use now (tools/crucible.py has the rules):
+# [[paused]] {id, last, note}: a radio left out of [radios] whose development is paused; the site still lists it and
+#   offers its releases up to last, marked Experimental.
+# [[hidden]] {id, under}: a radio built and packaged but never listed; the flasher installs it when the radio connected
+#   for under turns out to be it.
+# [[editor.radios]] {id, name, maker, model, like, names, end, off}: a radio the Codeplug Editor reads and writes with
+#   no image of ours, on the codeplug profile of the [radios] radio it is like.
 
 # What Crucible's CI (tools/ci.sh, .github/workflows/crucible-*.yml) builds beyond each board's default and maximal
 # configurations: each switch here built off, so a release can drop it cleanly. Every other switch keeps its default and

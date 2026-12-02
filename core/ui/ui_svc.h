@@ -98,6 +98,12 @@ static inline bool ui_nxdn_stored_channel(const radio_view_t *v)
 {
 	return v->ch.mode == RADIO_MODE_NXDN && !ui_nxdn_on_settings(v);
 }
+// PTT on this NXDN channel sends a RAN-only call: a stored channel with no contact calls the Null Group ID (talk 0,
+// docs/spec/nxdn-codeplug.md 2); the radio default never calls 0
+static inline bool ui_nxdn_ran_only(const radio_view_t *v)
+{
+	return v->ch.mode == RADIO_MODE_NXDN && v->nxdn.talk == 0 && (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) == 0;
+}
 // A talk target's ID as NXDN calls it: DMR's all call is all groups or units (0xFFFF); 0 and the IDs past 65519 have
 // no NXDN call (false)
 #define UI_NXDN_ID_ALL	0xFFFFu

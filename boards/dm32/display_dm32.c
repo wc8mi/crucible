@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DM-32UV display: 240x320 ST7789-class TFT on the SoC's i8080 LCD controller, backlight on GPIO 0x0F / PWM0
 // (docs/spec/hardware-dm32.md 3.6, 3.10, 7). Full resolution in 16 colors: the core's frame buffer holds a palette
 // index per pixel, and each row goes out as RGB565 through the palette. With GFX_FB_SAFE_AREA (board.mk) the frame
@@ -11,7 +12,7 @@
 // pins to the controller itself, so the key scan may leave them as GPIOs when it unlocks.
 #include "dm32.h"
 #include "config.h"
-#include "pins.h"
+#include <pins.h>
 #include "platform.h"
 #include "hal_time.h"
 #include "display/st7789/st7789.h"

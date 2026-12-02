@@ -1209,9 +1209,14 @@ static const ui_scr_def_t recent_screen = {
 #define CH_VFO	((CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u)	// raw row 0 is the VFO when it is built
 
 static bool chans_is_vfo(uint16_t raw) { return (CONFIG_VFO_FM || CONFIG_VFO_DMR) && raw == 0; }
+// After the VFO, All channels (CODEPLUG_ZONE_ALL), always there; then the stored zones
+static bool chans_is_all(uint16_t raw) { return raw == CH_VFO; }
 // With the zone editor the last row makes a new zone (named first, then empty: its list adds channels)
-static bool chans_is_new(uint16_t raw) { return CONFIG_ZONE_EDIT && raw == CH_VFO + codeplug_zone_count(); }
-static uint16_t chans_raw_count(void) { return (uint16_t)(CH_VFO + codeplug_zone_count() + (CONFIG_ZONE_EDIT ? 1u : 0u)); }
+static bool chans_is_new(uint16_t raw) { return CONFIG_ZONE_EDIT && raw == CH_VFO + 1u + codeplug_zone_count(); }
+static uint16_t chans_raw_count(void) { return (uint16_t)(CH_VFO + 1u + codeplug_zone_count() + (CONFIG_ZONE_EDIT ? 1u : 0u)); }
+// A zone row's zone index (All channels': CODEPLUG_ZONE_ALL), and a zone index's row
+static uint16_t chans_zone(uint16_t raw) { return chans_is_all(raw) ? CODEPLUG_ZONE_ALL : (uint16_t)(raw - CH_VFO - 1u); }
+static uint16_t chans_row(uint16_t zi) { return zi == CODEPLUG_ZONE_ALL ? CH_VFO : (uint16_t)(CH_VFO + 1u + zi); }
 #if CONFIG_ZONE_EDIT
 static void zones_new(void);
 #endif
@@ -1227,7 +1232,11 @@ static bool chans_raw_label(uint16_t raw, char *buf, uint8_t len)
 		str_copy(buf, len, TR(ZONE_ROW_CREATE, "Create New Zone"));
 		return true;
 	}
-	if (!codeplug_zone_name((uint16_t)(raw - CH_VFO), name))
+	if (chans_is_all(raw)) {
+		str_copy(buf, len, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+		return true;
+	}
+	if (!codeplug_zone_name(chans_zone(raw), name))
 		return false;
 	str_copy(buf, len, name);
 	return true;
@@ -1237,7 +1246,7 @@ static void chans_enter(void)
 {
 	// Focus the current zone (task-flows.md 2)
 	const radio_view_t *v = ui_view();
-	uint16_t want = v->vfo ? 0 : (uint16_t)(CH_VFO + v->zone_index);
+	uint16_t want = v->vfo ? 0 : chans_row(v->zone_index);
 	for (uint16_t i = 0; i < ui_filter_count(); i++)
 		if (ui_filter_raw(i) == want)
 			ui_frame()->focus = i;
@@ -1260,10 +1269,14 @@ static void chans_item(uint16_t i, ui_item_t *it)
 		str_copy(it->label, sizeof it->label, TR(ZONE_ROW_CREATE, "Create New Zone"));
 		return;
 	}
-	uint16_t zi = (uint16_t)(raw - CH_VFO);
+	uint16_t zi = chans_zone(raw);
 	if (!codeplug_zone(zi, &z))
 		return;
-	str_copy(it->label, sizeof it->label, z.name);
+	if (z.all)
+		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+	else
+		str_copy(it->label, sizeof it->label, z.name);
+	uint16_t count = codeplug_zone_len(&z);
 	// The zone's name whole; beside it "Here" for the zone in use and the channel count, as much as fits:
 	// "Here, 16 channels", "Here, 16 ch", "Here" (or "16 channels", "16 ch", nothing)
 	bool here = !v->vfo && zi == v->zone_index;
@@ -1274,8 +1287,8 @@ static void chans_item(uint16_t i, ui_item_t *it)
 		if (here)
 			sb_str(&vb, form < 2 ? TR(ZONE_VALUE_HERE_AND, "Here, ") : TR(ZONE_VALUE_HERE, "Here"));
 		if (form < 2) {
-			sb_u32(&vb, z.count, 1);
-			sb_str(&vb, form == 0 ? (z.count == 1 ? TR(UNIT_CHANNEL, " channel") :
+			sb_u32(&vb, count, 1);
+			sb_str(&vb, form == 0 ? (count == 1 ? TR(UNIT_CHANNEL, " channel") :
 				TR(UNIT_CHANNELS, " channels")) : TR(UNIT_CH, " ch"));
 		}
 	}
@@ -1308,7 +1321,11 @@ static void chans_select(uint16_t i, bool hold)
 			TR(ZONE_TOAST_VFO_TYPE_FREQUENCY, "VFO: type a frequency"));
 		return;
 	}
-	uint16_t zi = (uint16_t)(raw - CH_VFO);
+	uint16_t zi = chans_zone(raw);
+	if (zi == CODEPLUG_ZONE_ALL && codeplug_all_count() == 0) {
+		ui_toast(TR(CHAN_EMPTY_NO_CHANNELS, "No channels"));
+		return;
+	}
 	if (v->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
@@ -1317,7 +1334,7 @@ static void chans_select(uint16_t i, bool hold)
 		sbuf_t b;
 		sb_init(&b, msg, sizeof msg);
 		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
-		sb_str(&b, z.name);
+		sb_str(&b, z.all ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : z.name);
 		ui_toast(msg);
 	}
 }
@@ -1335,7 +1352,16 @@ static void chans_context(uint16_t i)
 		return;
 	}
 #endif
-	ui_push(SCR_ZONE, (uint16_t)(raw - CH_VFO));
+	if (chans_is_all(raw)) {
+		// All channels' list is the Channels list: every channel by number
+#if CONFIG_CHANNEL_LIST
+		ui_push(SCR_CHANNELS, 0);
+#else
+		chans_select(i, false);
+#endif
+		return;
+	}
+	ui_push(SCR_ZONE, chans_zone(raw));
 }
 
 static const ui_scr_def_t channels_screen = {
@@ -2065,13 +2091,18 @@ static const ui_scr_def_t preview_screen = {
 	.count = preview_count, .item = preview_item, .select = preview_select, .title = preview_title,
 };
 
-// A channel offer joins a zone the user picks
-static uint16_t offer_zone_count(void) { return codeplug_zone_count(); }
+// A channel offer joins a zone the user picks, or All channels (row 0: the channel in no zone)
+static uint16_t offer_zone_count(void) { return (uint16_t)(1u + codeplug_zone_count()); }
+static uint16_t offer_zone_of(uint16_t i) { return i == 0 ? CODEPLUG_ZONE_ALL : (uint16_t)(i - 1u); }
 
 static void offer_zone_item(uint16_t i, ui_item_t *it)
 {
 	static zone_t z;
-	if (!codeplug_zone(i, &z))
+	if (i == 0) {
+		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+		return;
+	}
+	if (!codeplug_zone(offer_zone_of(i), &z))
 		return;
 	str_copy(it->label, sizeof it->label, z.name);
 	sbuf_t b;
@@ -2082,18 +2113,24 @@ static void offer_zone_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 }
 
+// The first zone focused, as before All channels joined the list: a shared channel still lands in a zone by default
+static void offer_zone_enter(void)
+{
+	ui_frame()->focus = codeplug_zone_count() > 0 ? 1u : 0u;
+}
+
 static void offer_zone_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	if (offer_get())
-		offer_import(i);
+		offer_import(offer_zone_of(i));
 }
 
 static const ui_scr_def_t offer_zone_screen = {
 	.name = "zone_offer_zone", .flags = SF_LIST, .prefix = TRN(SHARE_TITLE_ADD_TO_ZONE, "Add to Zone"),
 	.hint = TRN(SHARE_HINT_ADD_TO_ZONE, "OK add  Back"),
 	.empty = TRN(ZONE_EMPTY_NO_ZONES, "No zones"),
-	.count = offer_zone_count, .item = offer_zone_item, .select = offer_zone_select,
+	.count = offer_zone_count, .item = offer_zone_item, .select = offer_zone_select, .enter = offer_zone_enter,
 };
 
 // Tools: the offer waiting, while it lasts (the banner may have gone unseen)
@@ -2514,9 +2551,9 @@ static uint16_t chlist_current(void)
 {
 	static zone_t z;
 	const radio_view_t *v = ui_view();
-	if (v->vfo || !codeplug_zone(v->zone_index, &z) || v->zone_pos >= z.count)
+	if (v->vfo || !codeplug_zone(v->zone_index, &z))
 		return 0;
-	return z.channels[v->zone_pos];
+	return codeplug_zone_at(&z, v->zone_pos);
 }
 
 static uint16_t chlist_raw_count(void)
@@ -2615,7 +2652,8 @@ static void chlist_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_TEMP;	// the channel we are on
 }
 
-// Go to channel num: in the zone in use if it holds it, else the first zone that does. false: no zone holds it
+// Go to channel num: in the zone in use if it holds it (All channels holds every one), else the first zone that does,
+// else All channels. false: not a channel to go to
 static bool chlist_tune(uint16_t num)
 {
 	static zone_t z;
@@ -2623,24 +2661,23 @@ static bool chlist_tune(uint16_t num)
 	uint16_t zones = codeplug_zone_count();
 	if (ch_locked(num))
 		return false;
-	for (uint16_t k = 0; k <= zones; k++) {
-		// k == 0 tries the zone in use first, then every zone in order
-		uint16_t zi = k == 0 ? v->zone_index : (uint16_t)(k - 1u);
+	for (uint16_t k = 0; k <= zones + 1u; k++) {
+		// k == 0 tries the zone in use first, then every zone in order, then All channels
+		uint16_t zi = k == 0 ? v->zone_index : k <= zones ? (uint16_t)(k - 1u) : CODEPLUG_ZONE_ALL;
 		if ((k == 0 && v->vfo) || (k > 0 && zi == v->zone_index && !v->vfo) || !codeplug_zone(zi, &z))
 			continue;
-		for (uint16_t pos = 0; pos < z.count; pos++) {
-			if (z.channels[pos] != num)
-				continue;
-			if (v->vfo)
-				radio_req_vfo(false);
-			if (v->zone_index != zi)
-				radio_req_zone(zi);
-			radio_req_zone_pos(pos);
-			ui_go_home();
-			return true;
-		}
+		int at = z.all ? (codeplug_all_pos(num) == CODEPLUG_ALL_NONE ? -1 : (int)codeplug_all_pos(num)) :
+			zone_list_find(&z, num);
+		if (at < 0)
+			continue;
+		if (v->vfo)
+			radio_req_vfo(false);
+		if (v->zone_index != zi)
+			radio_req_zone(zi);
+		radio_req_zone_pos((uint16_t)at);
+		ui_go_home();
+		return true;
 	}
-	ui_toast(TR(CHAN_TOAST_NOT_IN_ANY_ZONE, "Not in any zone: add it to one to use it"));
 	return false;
 }
 
@@ -7739,14 +7776,31 @@ static const tr_id_t n_rx_agc[] = {
 };
 #endif
 #if CONFIG_TX_MIC_LIMITER || CONFIG_P25_TX_AGC
-static const int16_t v_tx_level[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-static const tr_id_t n_tx_level[] = {
-	TRN(VALUE_OFF, "Off"), TRX(AGC_VALUE_MINUS_30, "-30 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_28, "-28 dBFS"),
-	TRX(TX_LEVEL_VALUE_MINUS_26, "-26 dBFS"), TRX(AGC_VALUE_MINUS_24, "-24 dBFS"),
-	TRX(TX_LEVEL_VALUE_MINUS_22, "-22 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_20, "-20 dBFS"),
-	TRX(AGC_VALUE_MINUS_18, "-18 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_16, "-16 dBFS"),
-	TRX(TX_LEVEL_VALUE_MINUS_14, "-14 dBFS"), TRX(AGC_VALUE_MINUS_12, "-12 dBFS"),
+// TX_LEVEL_CHOICES (dsp/tx_level.h): Off, then -40..-10 dBFS in 1 dB steps. Edited with Up/Down (set_list_edits)
+static const int16_t v_tx_level[] = {
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+	30, 31
 };
+static const tr_id_t n_tx_level[] = {
+	TRN(VALUE_OFF, "Off"), TRX(TX_LEVEL_VALUE_MINUS_40, "-40 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_39, "-39 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_38, "-38 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_37, "-37 dBFS"),
+	TRX(AGC_VALUE_MINUS_36, "-36 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_35, "-35 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_34, "-34 dBFS"), TRX(AGC_VALUE_MINUS_33, "-33 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_32, "-32 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_31, "-31 dBFS"),
+	TRX(AGC_VALUE_MINUS_30, "-30 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_29, "-29 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_28, "-28 dBFS"), TRX(AGC_VALUE_MINUS_27, "-27 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_26, "-26 dBFS"), TRX(AGC_VALUE_MINUS_25, "-25 dBFS"),
+	TRX(AGC_VALUE_MINUS_24, "-24 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_23, "-23 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_22, "-22 dBFS"), TRX(AGC_VALUE_MINUS_21, "-21 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_20, "-20 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_19, "-19 dBFS"),
+	TRX(AGC_VALUE_MINUS_18, "-18 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_17, "-17 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_16, "-16 dBFS"), TRX(AGC_VALUE_MINUS_15, "-15 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_14, "-14 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_13, "-13 dBFS"),
+	TRX(AGC_VALUE_MINUS_12, "-12 dBFS"), TRX(TX_LEVEL_VALUE_MINUS_11, "-11 dBFS"),
+	TRX(TX_LEVEL_VALUE_MINUS_10, "-10 dBFS"),
+};
+_Static_assert(sizeof v_tx_level / sizeof v_tx_level[0] == TX_LEVEL_CHOICES &&
+	       sizeof n_tx_level / sizeof n_tx_level[0] == TX_LEVEL_CHOICES, "a name and a value for each TX level");
 #endif
 static const set_item_t s_talk[] = {
 	NUMBER(TRN(SET_LABEL_REPLY_WINDOW, "Reply window"), NULL, UI_SET_REPLY_S, 0, 30, 1, " s"),
@@ -8505,6 +8559,7 @@ static void sc_summary(char *out, size_t len, uint8_t ev)
 static bool set_editing;
 static bool set_typed;		// digits typed into the editor since it opened
 static int32_t set_value;
+static int32_t set_list_was;	// set_list_edits: the row's value when its edit opened, which Back puts back
 
 static const set_item_t *set_item_at(uint16_t i)
 {
@@ -8824,6 +8879,28 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 
 }
 
+// A long list (the TX levels' 32) is edited with Up and Down: OK opens it, each step through its values (no wrapping)
+// is stored and applied at once, so PTT during the edit sends what the row shows (u66); OK closes, Back puts back the
+// value it opened with. Leaving any other way keeps the shown value. A short list steps on with each OK
+static bool set_list_edits(const set_item_t *s)
+{
+#if CONFIG_TX_MIC_LIMITER || CONFIG_P25_TX_AGC
+	return s->type == ST_LIST && s->values == v_tx_level;
+#else
+	(void)s;
+	return false;
+#endif
+}
+
+// The place of v in a list's values, or 0 (its first) when it has none
+static uint8_t set_list_index(const set_item_t *s, int32_t v)
+{
+	for (uint8_t k = 0; k < s->n; k++)
+		if (s->values[k] == v)
+			return k;
+	return 0;
+}
+
 static void group_item(uint16_t i, ui_item_t *it)
 {
 	const set_item_t *s = set_item_at(i);
@@ -8973,6 +9050,15 @@ static void group_select(uint16_t i, bool hold)
 		set_store(s, !v);
 		break;
 	case ST_LIST: {
+		if (set_list_edits(s)) {
+			if (set_editing) {
+				set_editing = false;	// each step is stored already
+			} else {
+				set_editing = true;
+				set_value = set_list_was = s->values[set_list_index(s, v)];
+			}
+			break;
+		}
 		uint8_t k = 0;
 		while (k < s->n && s->values[k] != v)
 			k++;
@@ -9092,10 +9178,35 @@ static bool group_key(const input_event_t *ev)
 		set_editing = false;
 		return false;
 	}
-	int32_t lo, hi;
-	set_range(s, &lo, &hi);
 	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+	if (set_list_edits(s)) {
+		if (dir != 0 && ev->gesture != GESTURE_UP) {
+			int k = set_list_index(s, set_value) + dir;
+			int32_t v = s->values[k < 0 ? 0 : k >= s->n ? s->n - 1 : k];
+			if (v != set_value) {
+				set_value = v;
+				set_store(s, v);
+			}
+			ui_dirty();
+			return true;
+		}
+		if (ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+			set_editing = false;
+			ui_dirty();
+			return true;
+		}
+		if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+			set_editing = false;
+			if (set_value != set_list_was)
+				set_store(s, set_list_was);
+			ui_dirty();
+			return true;
+		}
+		return ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9;	// no typing into a list
+	}
+	int32_t lo, hi;
+	set_range(s, &lo, &hi);
 	if (dir != 0 && ev->gesture != GESTURE_UP) {
 		int32_t v = set_value + dir * s->step;
 #if CONFIG_NXDN

@@ -476,6 +476,15 @@ typedef struct {
 #define RADIO_LED_GREEN		0x01u	// radio_view_t.leds
 #define RADIO_LED_RED		0x02u
 
+// A scan's empty stops of one kind (scan.h scan_time_t): the averages and the longest
+typedef struct {
+	uint16_t n;		// stops counted
+	uint16_t stop_ms;	// from a stop's retune to the next one's
+	uint16_t stop_max_ms;
+	uint32_t tune_us;	// the retune itself (the next channel read and the board set up): the radio task held
+	uint32_t tune_max_us;
+} radio_scan_time_t;
+
 typedef struct {
 	radio_state_t state;
 	uint8_t tx_deny;	// tx_deny_t, while RS_TX_DENIED
@@ -532,6 +541,8 @@ typedef struct {
 	uint8_t scan_skipped;	// nuisance-deleted stops
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
+	radio_scan_time_t scan_t[2];	// this scan's empty stops: [0] the same mode as the stop before, [1] another
+	uint16_t scan_quiet;	// ... of them, left early: clearly empty before the dwell (radio-features.md 2, early exit)
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
@@ -583,6 +594,12 @@ typedef struct {
 #endif
 #if CONFIG_NXDN
 	radio_nxdn_view_t nxdn;	// NXDN conventional (docs/spec/nxdn.md 6): the same
+#endif
+#if CONFIG_P25 || CONFIG_NXDN
+	// The P25 or NXDN talk target's and heard call's target's contact names, found as DMR finds its own (find_name);
+	// "" for none stored, no call heard, or a build without contacts (CONFIG_DMR off)
+	char air_talk_name[CODEPLUG_NAME_LEN + 1];
+	char air_dst_name[CODEPLUG_NAME_LEN + 1];
 #endif
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same

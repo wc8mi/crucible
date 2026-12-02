@@ -28,6 +28,8 @@
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
 #include "radio/mic_gain.h"
+#include "radio/digital_agc.h"
+#include "dsp/tx_level.h"
 #include "dsp/mic_gain.h"
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
@@ -588,12 +590,19 @@ bool codeplug_channel(uint16_t n, channel_t *out)
 uint16_t codeplug_zone_count(void) { return nzones; }
 bool codeplug_zone(uint16_t i, zone_t *out)
 {
+	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
+		memset(out, 0, sizeof(*out));
+		strcpy(out->name, "All channels");
+		out->all = true;
+		return true;
+	}
 	if (i >= nzones) {
 		return false;
 	}
 	*out = zones[i];
 	return true;
 }
+#include "sim/codeplug_all_fake.h"
 
 // DMR records: the radio's ID, contacts, RX group lists
 static uint32_t own_dmr_id = 9996543;
@@ -1934,6 +1943,50 @@ static void test_no_codeplug(void)
 	// Zones that exist but have no readable channel
 	setup_codeplug();
 	memset(used, 0, sizeof(used));
+	start();
+	CHECK(sm.view.vfo);
+}
+
+// All channels (CODEPLUG_ZONE_ALL): every channel in use, no stored zone needed, never scanned
+static void test_all_channels(void)
+{
+	setup_codeplug();
+	nzones = 0;				// channels, no zone
+	start();
+	CHECK(!sm.view.vfo && sm.view.zone_index == CODEPLUG_ZONE_ALL);
+	CHECK(sm.view.channel_number == 1 && sm.view.zone_size == 7);	// 1 2 4 5 6 7 8: 3 is empty
+	req(RREQ_CH_STEP, 2);
+	CHECK(sm.view.channel_number == 4 && sm.view.zone_pos == 2);
+	req(RREQ_CH_STEP, -3);			// wraps
+	CHECK(sm.view.channel_number == 8);
+	req(RREQ_SCAN, RSCAN_ZONE);		// every channel is no scan list
+	CHECK(sm.view.scan == SCAN_OFF && sm.scan.kind == SCAN_OFF);
+	req(RREQ_SCAN, RSCAN_TOGGLE);
+	CHECK(sm.view.scan == SCAN_OFF);
+	req(RREQ_VFO, 1);			// the VFO still scans the band
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(sm.view.scan == SCAN_VFO);
+	req(RREQ_SCAN, RSCAN_STOP);
+	req(RREQ_VFO, 0);			// back to the channel left
+	CHECK(!sm.view.vfo && sm.view.zone_index == CODEPLUG_ZONE_ALL && sm.view.channel_number == 8);
+
+	// With zones: All channels is a zone to go to, and holds the channel in no zone
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, CODEPLUG_ZONE_ALL);
+	CHECK(!sm.view.vfo && sm.view.zone_index == CODEPLUG_ZONE_ALL && sm.view.zone_size == 7);
+	req(RREQ_ZONE_POS, 4);
+	CHECK(sm.view.channel_number == 6);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_OFF);
+	req(RREQ_ZONE, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);		// a stored zone scans
+	CHECK(sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+
+	// No channel at all: the VFO
+	memset(used, 0, sizeof(used));
+	nzones = 0;
 	start();
 	CHECK(sm.view.vfo);
 }
@@ -4559,6 +4612,7 @@ static void test_ui_requests(void)
 // requests go straight into the state machine here instead of through radio_task.c's queue ----
 
 uint32_t hal_millis(void) { return now; }
+uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
 uint32_t radio_view_serial(void) { return sm.serial; }
@@ -4812,6 +4866,18 @@ static void test_ui_dual(void)
 		CHECK(!t.full && strstr(buf, "dual.a=0:0\ndual.b=2:1\n") != NULL && strstr(buf, at) != NULL);
 	}
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF && sm.view.zone_index == 2 && sm.view.zone_pos == 1);
+	{
+		// The scan section: a zone scan's empty stops (u62)
+		req(RREQ_SCAN, RSCAN_ZONE);
+		run(1000);
+		static char buf[DL_REPLY_MAX - 6 - 16];
+		dl_text_t t;
+		dl_text_init(&t, buf, sizeof buf);
+		debuglink_view_scan(&sm.view, &t);
+		CHECK(sm.view.scan == SCAN_ZONE && !t.full && strstr(buf, "scan.t_same=") != NULL &&
+		      strstr(buf, "scan.t_change=") != NULL);
+		req(RREQ_SCAN, RSCAN_STOP);
+	}
 	// The VFO's settings while on a channel, and the VFO as A
 	req(RREQ_VFO, 1);
 	req(RREQ_VFO, 0);
@@ -7846,6 +7912,8 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !aud.started);
 
 	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC)
+	CHECK(sm.view.air_dst_name[0] == '\0');		// no call heard: nothing to name
+	added_contact = (contact_t){ "P25 Ops", 77, CONTACT_GROUP, 0 };	// the talk group's stored contact
 	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
 	far_tx = true;
@@ -7853,6 +7921,8 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_RX && (v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED));
 	CHECK(!(v->flags & (RADIO_P25_ENC | RADIO_P25_UNIT | RADIO_P25_LATE)));
 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
+	CHECK(strcmp(sm.view.air_dst_name, "P25 Ops") == 0);	// the called group by its contact's name, as DMR's
+	added_contact.id = 0;
 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
 	CHECK(aud.started);			// the voice stream plays it
 	p25_view_text(buf, sizeof buf);
@@ -9521,6 +9591,50 @@ static bool r_p25_keying_block(uint32_t hz, radio_bw_t bw, uint8_t power, const 
 	return r_tx(hz, bw, power, subtone);
 }
 
+// Digital AGC TX Off takes each TX level row's own value (u66): the setting stored and applied as the menu does
+// (set, then apply) reaches each profile's leveling target, and the switch On brings back the defaults
+static void tx_level_set(uint8_t id, int32_t v)
+{
+	CHECK(ui_svc_setting_set(id, v));
+	ui_svc_apply(id, v);
+}
+
+static void test_tx_level_manual(void)
+{
+	start();
+	tx_level_set(UI_SET_AGC_TX_AUTO, 0);
+	CHECK(ui_svc_setting_get(UI_SET_AGC_TX_AUTO) == 0);
+	static const struct { uint8_t id; int db; } rows[] = {
+		{ UI_SET_TX_LEVEL_P25, -36 }, { UI_SET_TX_LEVEL_DMR, -33 }, { UI_SET_TX_LEVEL_NXDN, -22 },
+		{ UI_SET_TX_LEVEL_YSF, -17 }, { UI_SET_TX_LEVEL_M17, -40 },
+	};
+	for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		tx_level_set(rows[i].id, TX_LEVEL_CHOICE_OF_DBFS(rows[i].db));
+		CHECK(ui_svc_setting_get(rows[i].id) == TX_LEVEL_CHOICE_OF_DBFS(rows[i].db));
+	}
+	uint16_t want_p25 = tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-36));
+#if CONFIG_P25_TX_AGC
+	CHECK(p25VoiceTxTarget() == want_p25);
+#endif
+#if CONFIG_TX_MIC_LIMITER
+	CHECK(ambeVoiceTxTarget(AMBE_TX_DMR) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-33)));
+	CHECK(ambeVoiceTxTarget(AMBE_TX_NXDN) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-22)));
+	CHECK(ambeVoiceTxTarget(AMBE_TX_YSF) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-17)));
+#endif
+	// Every setting applied again, as at start-up (ui_app's reset)
+	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
+		ui_svc_apply(id, ui_svc_setting_get(id));
+#if CONFIG_P25_TX_AGC
+	CHECK(p25VoiceTxTarget() == want_p25);
+#endif
+	tx_level_set(UI_SET_AGC_TX_AUTO, 1);
+#if CONFIG_P25_TX_AGC
+	CHECK(p25VoiceTxTarget() == tx_level_choice_rms(dagc_tx(DAGC_TX_P25, false, 0, board.tx_level_default_db)));
+#endif
+	CHECK(ui_svc_setting_get(UI_SET_TX_LEVEL_P25) == TX_LEVEL_CHOICE_OF_DBFS(-36));	// the row keeps its value
+	(void)want_p25;
+}
+
 static void test_p25_mic_gain(void)
 {
 	radio_p25_end();	// Release the previous case's PCM callback before the fixture resets it.
@@ -9772,6 +9886,7 @@ static void test_p25(void)
 #endif
 	test_p25_tx();
 	test_p25_mic_gain();
+	test_tx_level_manual();
 	test_p25_denied();
 	test_p25_leave();
 	test_p25_vfo();
@@ -9873,11 +9988,12 @@ static void nfar_step(void)
 }
 
 // The far radio on the channel: it sends at the rate on ran, as unit, to a group or a unit (dst); it hears every RAN
+static bool nfar_ran_only;	// the far radio's next call is a RAN-only one (dst NXDN_ID_NULL)
 static void nfar_begin(bool rate9600, uint8_t ran, uint16_t unit, bool unit_call, uint16_t dst)
 {
 	nxdn_engine_cfg_t c = { .rate9600 = rate9600, .rx_ran = NXDN_RAN_ANY, .tx_ran = ran, .unit_id = unit,
 				.tx_call_type = unit_call ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP, .tx_dst = dst,
-				.silence = dmr_ambe_silence };
+				.ran_only = nfar_ran_only, .silence = dmr_ambe_silence };
 	uint8_t zero[VOCODER_BITS] = { 0 };
 
 	ambeFecEncode(zero, zero_frame);
@@ -9970,12 +10086,15 @@ static void test_nxdn_rx(void)
 	dec_in_order = 0;
 	v_decode_hook = dec_hook;
 	nfar_next = 0;
+	added_contact = (contact_t){ "NX Ops", 20, CONTACT_GROUP, 0 };	// the group's stored contact
 	nfar_begin(true, 1, 2001, false, 20);
 	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
 	nfar_tx = true;
 	run(1000);
 	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
 	CHECK((v->flags & (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_RX | RADIO_NXDN_PLAYED));
+	CHECK(strcmp(sm.view.air_dst_name, "NX Ops") == 0);
+	added_contact.id = 0;
 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
 	CHECK(dec_in_order >= 30);
 	nxdn_engine_tx_stop(&nfar);
@@ -10651,6 +10770,46 @@ static void test_nxdn_stored(void)
 	req(RREQ_ZONE_POS, 2);
 	nxdn_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "nxdn.run.rx_gid=65535\n") != NULL);
+	// No contact: a RAN-only call to the Null Group ID (TS 1-B 8.1.1.1). Selective plays RAN-only calls, all and unit
+	// calls to us, not a group's; PTT sends one
+	stored_nxdn[3].target = 0;
+	stored_nxdn[3].target_unit = false;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	nxdn_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "nxdn.run.rx_gid=65535\n") != NULL && strstr(buf, "nxdn.run.unit_call=0\nnxdn.run.tx_dst=0\n") != NULL);
+	CHECK(v->talk == 0 && !(v->flags & RADIO_NXDN_TALK_UNIT));
+	nfar_ran_only = true;
+	nfar_begin(false, 7, 2001, false, NXDN_ID_NULL);
+	nfar_ran_only = false;
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	run(800);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_NXDN_PLAYED) && !(v->flags & RADIO_NXDN_UNIT) &&
+	      v->dst == NXDN_ID_NULL && v->src == 2001);
+	nxdn_engine_tx_stop(&nfar);
+	run(500);
+	nfar_begin(false, 7, 2001, false, 20);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	run(800);
+	CHECK((v->flags & RADIO_NXDN_RX) && !(v->flags & RADIO_NXDN_PLAYED) && v->dst == 20);
+	nxdn_engine_tx_stop(&nfar);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE);
+	nfar_begin(false, 8, 2001, false, 1);
+	run(100);
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(nfar_heard.starts == 1 && nfar_heard.call.ran == 8 && nfar_heard.call.vcall.src == 4321 &&
+	      nfar_heard.call.vcall.dst == NXDN_ID_NULL && nfar_heard.call.vcall.call_type == NXDN_CALL_GROUP);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	stored_nxdn[3].target = 2001;
+	stored_nxdn[3].target_unit = true;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
 
 	// No mode change for now on a channel of a kind: its mode is the kind's
 	req(RREQ_MODE, RADIO_MODE_FM);
@@ -14436,6 +14595,7 @@ int main(void)
 	test_vfo();
 	test_vfo_quick_settings_kept();
 	test_no_codeplug();
+	test_all_channels();
 	test_codeplug_tones();
 	test_tone_squelch();
 	test_temp_bw_tone();

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Write the web control page's per-radio files (CONFIG_NET_WEBCTL, docs/spec/tcp-services.md 5.1; run by make).
 
     gen_webctl_assets.py BOARD OUT_DIR
@@ -49,6 +50,8 @@ def key_header(board):
             mk = f.read().replace("\\\n", " ")
         for m in re.finditer(r"(?m)^\s*BOARD_DIRS\s*[:+]?=(.*)$", mk):
             dirs += [d.strip("/") for d in m.group(1).split() if re.fullmatch(r"boards/[\w-]+/?", d)]
+        # a board built on another board's sources (include boards/<other>/board.mk) shares its headers
+        dirs += re.findall(r"(?m)^\s*include\s+(boards/[\w-]+)/board\.mk\s*$", mk)
     except OSError:
         pass
     for d in dirs:

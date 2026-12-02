@@ -5,8 +5,9 @@
 the dmr_tx_audio and audio views show them. Read only: nothing keys, nothing is written."""
 import pytest
 
-# core/dsp/tx_level.h tx_level_choice_rms(): Off (the manual gain) and -30..-12 dBFS in 2 dB steps
-TX_LEVEL_RMS = {0, 1036, 1305, 1642, 2068, 2603, 3277, 4125, 5193, 6538, 8231}
+# core/dsp/tx_level.h tx_level_choice_rms(): Off (the manual gain) and -40..-10 dBFS in 1 dB steps, each
+# round(32768 * 10^(dB/20))
+TX_LEVEL_RMS = {0} | {round(32768 * 10 ** (db / 20)) for db in range(-40, -9)}
 
 
 @pytest.mark.feature("tx_mic_limiter")
