@@ -8568,8 +8568,9 @@ static const set_item_t *set_item_at(uint16_t i)
 }
 
 #if CONFIG_KEY_ASSIGN
-// A home key left at Default (P1, P2: board.home_keys) does on Home what its arrow does there: the zone. Say that
-// instead of "Default". NULL for any other key or value
+// A home key left at Default (P1, P2: board.home_keys) does on Home what its own key does there: an arrow the zone,
+// QUICK quick settings (held: key lock), CONTEXT the context actions (held: the talk target). Say that instead of
+// "Default". NULL for any other key or value
 static const char *home_key_default(uint8_t id, int32_t v)
 {
 	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);
@@ -8585,6 +8586,10 @@ static const char *home_key_default(uint8_t id, int32_t v)
 			return TR(KEYFN_VALUE_PREV_ZONE, "Prev zone");
 		if (a == ACT_NAV_RIGHT || a == ACT_USER_4 || a == ACT_ZONE_UP)
 			return TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
+		if (a == ACT_QUICK)	// ui_home_key; held, the lock key (ui_app_key)
+			return (k & 1u) ? TR(WORD_KEY_LOCK, "Key lock") : TR(KEYFN_VALUE_QUICK, "Quick");
+		if (a == ACT_CONTEXT)
+			return (k & 1u) ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") : TR(KEYFN_VALUE_CONTEXT, "Context");
 	}
 	return NULL;
 }

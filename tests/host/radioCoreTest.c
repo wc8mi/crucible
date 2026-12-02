@@ -6562,8 +6562,12 @@ static void test_side_keys(void)
 	CHECK(ui_svc_home_key(ACT_HOME_KEY_1, GESTURE_PRESS, true) == ACT_POWER);
 	CHECK(ui_svc_home_key(ACT_HOME_KEY_1, GESTURE_PRESS, false) == ACT_NAV_LEFT);
 	CHECK(ui_svc_home_key(ACT_HOME_KEY_1, GESTURE_LONG, true) == ACT_USER_1);
+	// The press moved off the arrow on Home, the long press not (keyassign_home_moves)
+	CHECK(ui_svc_home_key_moves(ACT_NAV_LEFT, false) && !ui_svc_home_key_moves(ACT_USER_1, true));
+	CHECK(!ui_svc_home_key_moves(ACT_QUICK, false));
 	CHECK(ui_svc_setting_set(UI_SET_KEY_FIRST + 4, KEYFN_DEFAULT));
 	CHECK(got_keymap[3].short_action == ACT_NAV_LEFT);
+	CHECK(!ui_svc_home_key_moves(ACT_NAV_LEFT, false));
 	CHECK(!ui_svc_setting_set(UI_SET_KEY_FIRST + 2, KEYFN_COUNT));
 	uint32_t ser = cp_serial;
 	ui_svc_keys_poll();

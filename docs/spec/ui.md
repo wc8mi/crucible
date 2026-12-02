@@ -621,16 +621,23 @@ marker. A value that isn't a `keyfn_t`, or isn't allowed in its
 slot (monitor on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
 
 **Home keys.** A board may also list keys the menus need but that are printed as programmable keys (arrows printed P1,
-P2): `board.home_keys`, `home_key_names`, `home_key_count`, up to `KEYASSIGN_HOME_KEYS` (4). Their roles follow the
+P2, or QUICK and CONTEXT printed P1, P2 on a panel without * and #): `board.home_keys`, `home_key_names`, `home_key_count`, up to `KEYASSIGN_HOME_KEYS` (4). Their roles follow the
 side keys (`side_key_count + i`), in the same slots and Settings > Keys rows. A home key with a function in either slot
 sends `ACT_HOME_KEY_1 + i` on a press and a long press (`keyassign_build_home`, repeat kept). The UI turns that back
-first thing (`ui_svc_home_key`, `keyassign_home_event`): on Home (the bottom of the stack, no frequency being typed)
-the slot's function, or the key map's own action for Default, nothing for Nothing, and a long press's repeats send
+first thing (`ui_svc_home_key`, `keyassign_home_event`): on Home (the bottom of the stack, no frequency being typed,
+the keys not locked) the slot's function, or the key map's own action for Default, nothing for Nothing, and a long press's repeats send
 nothing once it has a function; on any other screen the key map's own action, so the arrows keep working in the menus.
 Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input engine gives only a key whose long action
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
-Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
+Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone"; on QUICK "Quick" and, held,
+"Key lock"; on CONTEXT "Context" and, held, "Talk target").
+While the keys are locked a home key sends its own action on Home too, so a long QUICK still unlocks whatever its long
+press is set to. A home key whose QUICK press has a function on Home (`keyassign_home_moves`) leaves Home without a
+quick settings key: a long OK on Home then opens quick settings, as on a radio without a QUICK key, and Home's hint
+says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
+settings (a long OK there). A moved CONTEXT press needs no such fallback: its Home actions (call back, the talk target)
+are functions a key can have, and lists keep CONTEXT.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 

@@ -123,6 +123,7 @@ WEAK const char *ui_svc_caller_text(uint8_t mode, uint32_t id, bool *database)
 WEAK const char *ui_svc_p25_name(uint32_t id) { (void)id; return ""; }
 // Without key assignment no home key sends ACT_HOME_KEY_n: every action is the key map's
 WEAK uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home) { (void)gesture; (void)home; return action; }
+WEAK bool ui_svc_home_key_moves(uint8_t action, bool hold) { (void)action; (void)hold; return false; }
 WEAK bool ui_svc_key_offered(uint8_t id, int32_t value) { (void)id; (void)value; return false; }
 WEAK void ui_svc_apply(uint8_t id, int32_t value) { (void)id; (void)value; }
 

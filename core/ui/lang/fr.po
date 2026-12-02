@@ -4944,6 +4944,16 @@ msgid " steps"
 msgstr " étapes"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUICK"
+msgid "Quick"
+msgstr "Rapide"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_CONTEXT"
+msgid "Context"
+msgstr "Contexte"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SQUELCH_OPEN"
 msgid "Open"
 msgstr "Ouvert"

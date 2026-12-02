@@ -774,6 +774,9 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len);
 // A home key's event (ACT_HOME_KEY_n, board.home_keys): the action it does now, its function on Home (home true) or
 // the key's own action elsewhere; ACT_NONE for nothing. Any other action comes back as it is (CONFIG_KEY_ASSIGN)
 uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
+// A home key whose own action is action (its press, or its long press with hold) does the user's function on Home
+// instead, so no home key sends action there (keyassign_home_moves; CONFIG_KEY_ASSIGN)
+bool ui_svc_home_key_moves(uint8_t action, bool hold);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
 
