@@ -38,6 +38,7 @@ void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
 }
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t m) {}
 void hrc7000_fm_idle(hrc7000_t *d) {}
+void hrc7000_set_mic_gain(hrc7000_t *d, uint8_t db) {}	// Crucible: radio_dm32.c sets the FM and DMR mic levels
 void hrc7000_dmr_enter(hrc7000_t *d, uint32_t bias, uint8_t gain) {}
 void hrc7000_audio_bits(hrc7000_t *d, uint32_t set, uint32_t clear) {}
 void hrc_audio_pcm_ring(hrc7000_t *d, bool on) {}
