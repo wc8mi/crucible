@@ -43,6 +43,8 @@
 #define UHF_MIN_HZ		300000000u
 #define FM_MIC_GAIN		7	// 0..31, as the init value 0xE4 = 0x27
 #define DMR_MIC_GAIN		7
+// The radio's DMR mic level: the family's moved by its own baseline (uvf_variant.dmr_mic_steps), Mic input 0
+#define DMR_MIC_LEVEL		hrc_mic_gain_steps(DMR_MIC_GAIN, uvf_variant.dmr_mic_steps)
 static int8_t mic_input_steps;	// hal mic_input: the radio task's
 #define I2C_TRIES		3
 #define I2C_TIMEOUT_MS		5
@@ -692,7 +694,7 @@ static void dmr_enter(void)
 	uvf_cal_point_t cal;
 	uvf_cal_at(r.rx_valid ? r.rx_hz : board.bands[0].lo_hz, &cal);	// on false it fills safe defaults
 #if CONFIG_DMR
-	count(hrc6000_dmr_enter(&r.modem, cal.dmr_i, cal.dmr_q, hrc_mic_gain_steps(DMR_MIC_GAIN, mic_input_steps)));
+	count(hrc6000_dmr_enter(&r.modem, cal.dmr_i, cal.dmr_q, hrc_mic_gain_steps(DMR_MIC_LEVEL, mic_input_steps)));
 #endif
 	stm32_hrc_dmr_enter();
 }
@@ -807,7 +809,7 @@ static void init(void)
 		hal_delay_ms(1);
 	}
 	hrc6000_attach(&r.modem, &modem_bus);
-	count(hrc6000_power_on_init(&r.modem, DMR_MIC_GAIN));
+	count(hrc6000_power_on_init(&r.modem, DMR_MIC_LEVEL));
 	count(at1846s_init_finish(&r.rf));
 
 	r.mode = RADIO_MODE_FM;
@@ -944,7 +946,7 @@ static void mic_input(int8_t steps)
 	mic_input_steps = steps;
 #if CONFIG_DMR
 	if (r.mode == RADIO_MODE_DMR) {
-		count(hrc_set_mic_gain(&r.modem, hrc_mic_gain_steps(DMR_MIC_GAIN, steps)));
+		count(hrc_set_mic_gain(&r.modem, hrc_mic_gain_steps(DMR_MIC_LEVEL, steps)));
 	}
 #endif
 }

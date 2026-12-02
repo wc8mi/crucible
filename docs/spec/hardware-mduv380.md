@@ -42,6 +42,7 @@ DM-1701 spec ([hardware-dm1701.md](hardware-dm1701.md)) and the codec spec ([cod
 | Power levels | 5 W | 5 W | 10 W (2, 3, 5, 10 W at the top four levels) | 7 |
 | Power fractions | DM-1701 rows | 5 W rows | 10 W rows | 7 |
 | Working-copy power conversion | DM-1701 row | 5 W row | 10 W row | 8 |
+| DMR mic gain at Mic input 0 (HR_C6000 4:0xE4, `uvf_variant.dmr_mic_steps`) | 7 | 7 | 6: one step lower, from one radio's listening test (KF8S, 2026-12-01). The mic path is not known to differ from the 5 W | 1 |
 | AT1846S DMR AF gain | 0x44 = 0x07EF | the same driver value, untested ([hardware-dm1701.md](hardware-dm1701.md) 5.5) | | 2 |
 | GPS | not fitted | G models: USART1 RX PA10, power PA9 | G models | 9 |
 | DFU key | DM-1701 key | MD-UV380 key | same | 11 |

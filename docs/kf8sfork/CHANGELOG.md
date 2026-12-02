@@ -11,6 +11,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **MD-UV390 Plus 10 W: Mic input 0 is one step lower.** KF8S's radio needed **Mic input** -1, so the 10 W image now
+  uses that level as 0. Only the 10 W image changes. **Set Mic input back to 0 after updating** if you had lowered it.
 - **TX levels in 1 dB steps, -40 to -10 dBFS** (were 2 dB steps, -30 to -12). Each TX level row (DMR, P25, NXDN, YSF,
   M17) now has 31 levels and Off, for finer tests. OK opens a row, and each Up or Down press changes the level at once (PTT
   sends what the row shows). OK closes the row, Back puts the old level back. The defaults stay
