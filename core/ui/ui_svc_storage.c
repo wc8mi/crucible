@@ -2302,6 +2302,19 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home)
 				    board.side_key_count, key_slots);
 }
 
+bool ui_svc_home_key_moves(uint8_t action, bool hold)
+{
+	if (board.home_key_count == 0) {
+		return false;
+	}
+	if (!key_loaded) {
+		key_load();
+	}
+	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	return keyassign_home_moves(board.keymap, n, board.home_keys, board.home_key_count, board.side_key_count,
+				    key_slots, action, hold);
+}
+
 bool ui_svc_key_offered(uint8_t id, int32_t value)
 {
 	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);

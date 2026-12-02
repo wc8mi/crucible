@@ -810,7 +810,12 @@ codec in an emulator on a computer.
 
 P3, P4 and the orange key are programmable. Settings > Keys has a press row and a hold row for each
 ([Keys](17-settings.md#keys-key-8)); **Default** keeps the role in this table. The choice is kept in the codeplug's
-key slots and stays after a power-off. P1 and P2 are not programmable.
+key slots and stays after a power-off.
+
+P1 and P2 are programmable on Home only. Their rows come after Mic D, and **Default** reads as what they do on Home:
+P1 **Quick** (held: **Key lock**), P2 **Context** (held: **Talk target**). In menus and lists they stay **Quick** and
+**Context**. If P1's press does something else, hold **OK** on Home to open Quick; Home's hint says so. While the keys
+are locked, holding P1 unlocks them, whatever its hold is set to.
 
 The hand microphone's keypad gives digits, **\*** (**Quick**) and **#** (**Context**). A and B default to previous
 and next zone, C to Monitor, and D to Talk target. Settings > Keys exposes Mic A-D and their hold actions after P3,

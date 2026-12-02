@@ -166,6 +166,23 @@ void keyassign_build_home(keymap_entry_t *out, uint8_t base_len, const uint8_t *
 	}
 }
 
+bool keyassign_home_moves(const keymap_entry_t *base, uint8_t base_len, const uint8_t *home_keys, uint8_t home_count,
+			  uint8_t first_role, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action, bool hold)
+{
+	for (uint8_t i = 0; i < home_count && i < KEYASSIGN_HOME_KEYS && first_role + i < KEYASSIGN_ROLES; i++) {
+		if (home_get(slots, (uint8_t)(first_role + i), hold) == KEYFN_DEFAULT) {
+			continue;
+		}
+		for (uint8_t k = 0; k < base_len; k++) {
+			if (base[k].bit == home_keys[i] && !base[k].raw_edges &&
+			    (hold ? base[k].long_action : base[k].short_action) == action) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 uint8_t keyassign_home_event(uint8_t action, uint8_t gesture, bool home, const keymap_entry_t *base, uint8_t base_len,
 			     const uint8_t *home_keys, uint8_t home_count, uint8_t first_role,
 			     const uint16_t slots[KEYASSIGN_SLOTS])

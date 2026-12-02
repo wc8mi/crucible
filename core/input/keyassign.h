@@ -73,6 +73,11 @@ void keyassign_build_home(keymap_entry_t *out, uint8_t base_len, const uint8_t *
 // What a home key's event (ACT_HOME_KEY_1 + i) does: on Home its role's function (Default: the key's own action,
 // Nothing: none; a long press's repeats send nothing when it has a function), elsewhere the key's own action in base.
 // The action, ACT_NONE for nothing
+// Whether a home key whose own action is action (its press, or its long press with hold) does a function of its own
+// there on Home, so the key no longer sends action on Home: the UI then offers that action another way (a moved QUICK
+// press opens quick settings on a long OK, docs/spec/ui.md 3.1)
+bool keyassign_home_moves(const keymap_entry_t *base, uint8_t base_len, const uint8_t *home_keys, uint8_t home_count,
+			  uint8_t first_role, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action, bool hold);
 uint8_t keyassign_home_event(uint8_t action, uint8_t gesture, bool home, const keymap_entry_t *base, uint8_t base_len,
 			     const uint8_t *home_keys, uint8_t home_count, uint8_t first_role,
 			     const uint16_t slots[KEYASSIGN_SLOTS]);

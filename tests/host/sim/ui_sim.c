@@ -8,6 +8,7 @@
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
 //   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
+//   p1 p2               the MD-9600 map's P1 / P2 themselves, through their home key functions (board.home_keys)
 //   long:<key>          a long press (counted)
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
@@ -106,6 +107,7 @@
 #include "ui/ui_svc.h"
 #include "ui/ui_nav.h"
 #include "input/input.h"
+#include "input/keyassign.h"
 #include "hostlink/hostlink.h"
 #include "hotspot/hotspot.h"
 #include "stubentry/stub_entry.h"
@@ -434,6 +436,8 @@ static const uint8_t side_k[] = { K_SK1, K_SK2, K_SK3 }, side_m[] = { K_SK1, K_S
 static const char *const side_names[] = { "SK1", "SK2", "SK3" };
 static const uint8_t side_p[] = { K_SK1, K_SK2, K_SK3, K_MIC_A, K_MIC_B, K_MIC_C, K_MIC_D };
 static const char *const side_names_p[] = { "P3", "P4", "Orange", "Mic A", "Mic B", "Mic C", "Mic D" };	// the MD-9600 (boards/md9600/board.c)
+static const uint8_t home_p[] = { K_P1, K_P2 };	// the MD-9600's P1 / P2: QUICK / CONTEXT, programmable on Home
+static const char *const home_names_p[] = { "P1", "P2" };
 static const struct {
 	const keymap_entry_t *m;
 	uint8_t n;
@@ -3189,6 +3193,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.side_keys = maps[map].side;
 	board.side_key_names = maps[map].names;
 	board.side_key_count = maps[map].side_n;
+	board.home_keys = map == SIM_MAP_P ? home_p : NULL;
+	board.home_key_names = map == SIM_MAP_P ? home_names_p : NULL;
+	board.home_key_count = map == SIM_MAP_P ? (uint8_t)sizeof home_p : 0;
 	board.caps = maps[map].caps;
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
@@ -3412,6 +3419,61 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
 
+#if CONFIG_KEY_ASSIGN
+// The codeplug's quick-key slots as the settings here hold them (Settings > Keys, keyassign.h layout 2)
+static void sim_key_slots(uint16_t slots[KEYASSIGN_SLOTS])
+{
+	memset(slots, 0, KEYASSIGN_SLOTS * sizeof slots[0]);
+	slots[0] = KEYASSIGN_MARKER;
+	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++)
+		slots[1 + r] = (uint16_t)((ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2 * r)) & 0xFF) |
+					  (ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2 * r + 1)) & 0xFF) << 8);
+}
+
+// The home keys as ui_svc_storage.c has them (keyassign_home_event, keyassign_home_moves)
+uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home)
+{
+	uint16_t slots[KEYASSIGN_SLOTS];
+	sim_key_slots(slots);
+	return keyassign_home_event(action, gesture, home, board.keymap, board.keymap_len, board.home_keys,
+				    board.home_key_count, board.side_key_count, slots);
+}
+
+bool ui_svc_home_key_moves(uint8_t action, bool hold)
+{
+	uint16_t slots[KEYASSIGN_SLOTS];
+	sim_key_slots(slots);
+	return keyassign_home_moves(board.keymap, board.keymap_len, board.home_keys, board.home_key_count,
+				    board.side_key_count, slots, action, hold);
+}
+
+// "p1", "p2": home key i itself, with what the key map built from the slots sends (keyassign_build_home)
+static bool press_home_key(uint8_t i, bool lng, char *err, size_t len)
+{
+	keymap_entry_t m[64];
+	uint16_t slots[KEYASSIGN_SLOTS];
+	if (i >= board.home_key_count || board.keymap_len > 64) {
+		snprintf(err, len, "no P%u home key on this key map", i + 1u);
+		return false;
+	}
+	sim_key_slots(slots);
+	memcpy(m, board.keymap, board.keymap_len * sizeof m[0]);
+	keyassign_build_home(m, board.keymap_len, board.home_keys, board.home_key_count, board.side_key_count, slots);
+	for (uint8_t k = 0; k < board.keymap_len; k++) {
+		if (m[k].bit != board.home_keys[i])
+			continue;
+		input_event_t ev = { lng ? m[k].long_action : m[k].short_action, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		presses++;
+		advance(lng ? LONG_MS : PRESS_MS / 2);
+		ui_app_key(&ev);
+		advance(PRESS_MS / 2);
+		return true;
+	}
+	snprintf(err, len, "home key P%u not in the key map", i + 1u);
+	return false;
+}
+#endif
+
 static bool on_map(uint8_t action, bool lng)
 {
 	if (action == ACT_SELECT_AB)
@@ -3444,6 +3506,10 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		advance(PRESS_MS);
 		return true;
 	}
+#if CONFIG_KEY_ASSIGN
+	if (strcmp(name, "p1") == 0 || strcmp(name, "p2") == 0)
+		return press_home_key((uint8_t)(name[1] - '1'), lng, err, len);
+#endif
 	// "sk2": the key itself, whatever the key map gives it (keys[] are actions, which any side key can send)
 	if (strcmp(name, "sk2") == 0) {
 		for (int i = 0; i < board.keymap_len; i++) {

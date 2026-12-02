@@ -2665,6 +2665,24 @@ static const flow_t flows_p[] = {
 	{ "P Keys: Orange after P4", "ok down down down down down down ok down down down down down down down ok down down down down down down down", "down", "focus=Orange shows=Default", 1, false },
 	{ "P Orange set to Nothing", "ok down down down down down down ok down down down down down down down ok down down down down down down down down", "ok", "set46=1 shows=Nothing", 1, false },
 	{ "P Orange kept over a power-off", "ok down down down down down down ok down down down down down down down ok down down down down down down down down ok ok ok ok", "reboot", "screen=home set46=4", 0, false },
+	// P1 and P2 are QUICK and CONTEXT, programmable on Home only (board.home_keys, roles 7 and 8: set56 = P1 ...
+	// set59 = P2 hold). Default reads as what they do there; a P1 press set to something else moves quick settings
+	// to a long OK on Home; while locked, a long P1 still unlocks; menus keep QUICK and CONTEXT
+	{ "P Keys: P1 after Mic D, Default reads Quick", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down", "", "focus=P1 shows=Quick set56=0", 0, false },
+	{ "P Keys: P1 hold reads Key lock", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down", "down", "focus=P1_hold shows=Key_lock", 1, false },
+	{ "P Keys: P2 reads Context", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down", "down down", "focus=P2 shows=Context", 2, false },
+	{ "P Keys: P2 hold reads Talk target", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down", "down down down", "focus=P2_hold shows=Talk_target", 3, false },
+	{ "P P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
+	{ "P long OK on Home with P1 at Default", "", "long:ok", "screen=home", 1, false },
+	{ "P P1 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "p1",
+	  "set56=4 screen=home power=5", 1, false },
+	{ "P P1 press moved: long OK on Home opens Quick", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "long:ok", "screen=quick", 1, false },
+	{ "P P1 press moved: the hint says hold OK", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "", "screen=home shows=Hold_OK_Quick", 0, false },
+	{ "P P1 press moved: P1 is still Quick in a menu", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back ok", "p1", "screen=quick", 1, false },
+	{ "P P1 hold set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back", "long:p1", "set57=4 power=5 locked=0", 1, false },
+	{ "P P1 hold moved: auto lock still locks", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back autolock:30", "wait:31000", "locked=1", 0, false },
+	{ "P P1 hold moved: a long P1 unlocks", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back autolock:30 wait:31000", "long:p1", "locked=0 power=4", 1, false },
+	{ "P P2 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
 };
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks

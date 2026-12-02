@@ -81,6 +81,9 @@ static const keymap_entry_t keymap[] = {
 // Keep the existing role indices: microphone roles follow the panel keys.
 static const uint8_t side_keys[] = { KEY_P3, KEY_P4, KEY_ALARM, KEY_MIC_A, KEY_MIC_B, KEY_MIC_C, KEY_MIC_D };
 static const char *const side_key_names[] = { "P3", "P4", "Orange", "Mic A", "Mic B", "Mic C", "Mic D" };
+// P1 and P2 are QUICK and CONTEXT, which the menus need: programmable on Home only (board.home_keys), roles 7 and 8
+static const uint8_t home_keys[] = { KEY_P1, KEY_P2 };
+static const char *const home_key_names[] = { "P1", "P2" };
 
 #if CONFIG_CPS_OPENFW
 // open-firmware-cps.md 4: type 5 is the MD-9600
@@ -138,6 +141,9 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
+	.home_keys = home_keys,
+	.home_key_names = home_key_names,
+	.home_key_count = sizeof(home_keys),
 	// No * or # on the front panel: the hints name P1 and P2 instead (docs/spec/ui.md 1)
 	.quick_label = "P1",
 	.context_label = "P2",
