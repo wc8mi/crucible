@@ -160,7 +160,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Zone options | `zoneedit` | "Zone options" in a zone's list: Rename, Copy as new zone, Share zone to... (with `CONFIG_ZONE_SHARE`), Delete zone (2.2) |
 | Delete Zone | `zonedel` | Delete zone in Zone options: the confirmation, "No, keep it" first (P7) |
 | Channels | `channels` | Hub 5: every codeplug channel as number and name, in number order, filtered by T9. The value (also in a zone's list): RX frequency and talkgroup, "438.250 TG3100", or FM; beside a long name "438.250 3100", then "TG3100" (the name is never cut for it). The first row is "New from current", New channel from current settings (2.1). OK opens the channel (`channel`), CONTEXT goes to it |
-| Channel | `channel` | OK in Channels: the channel's settings, editable (2.1). The last rows go to it (in the zone in use if it holds the channel, else the first zone that does; in none, "Not in any zone"), share it (with `CONFIG_ZONE_SHARE`), save, and save as a new channel |
+| Channel | `channel` | OK in Channels: the channel's settings, editable (2.1). The last rows go to it (in the zone in use if it holds the channel, else the first zone that does, else All channels), share it (with `CONFIG_ZONE_SHARE`), save, and save as a new channel |
 | Text entry | `text` | OK on a text row (a channel's name): keypad letters, 2.1 |
 | Unsaved Changes | `discard` | BACK in the channel editor with unsaved changes (2.1), or in the contact editor (2.4); titled "Save as FM?" or "Save as DMR?" before a save that would remove a channel's own mode (2.1) |
 | New Contact | `contactedit` | New contact in Contacts, Find's "Create contact 3100", or Save as contact in a station's or talkgroup's actions (`CONFIG_CONTACT_EDIT`): the contact editor (2.4) |
@@ -481,7 +481,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+VFO frequency, #25; set to the zone, they step it in the VFO too). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
 `settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
 
 | Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
@@ -496,6 +496,20 @@ scanning still skips ahead and Back still stops the scan. With dual watch on, Ho
 on a hold as Fast step does: a scan would end the watch. A home key (`board.home_keys`) with a function set sends that
 function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
+
+Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
+Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then
+All channels (`CODEPLUG_ZONE_ALL`, when a channel is in use), zone 1 … zone n, and the VFO again. Stepping into the
+VFO is `radio_req_vfo(true)` ("VFO"): the zone index stays, so VFO/Channel goes back to it; stepping out of it is All
+channels (next) or zone n (previous). "Only one zone" is for fewer than two stops. With dual watch on, the selected
+pane takes the same stops but All channels (`ui_dual_zone_step`), and at the VFO stop the VFO the other pane isn't on (`vfo_for`, "A: VFO" / "B: VFO"). A build
+without a VFO steps the zones as before.
+
+All channels is never scanned: `ui_scan_refused()` answers every start there (hold Up/Down, Tools > Scan, a scan key,
+dual watch) with "No scan in All channels", and the radio core's `scan_start` refuses any scan but the VFO's, so a
+scan resumed at power on doesn't start either. In the Zones list its row is second, after the VFO: OK goes to it, #
+opens the Channels list (OK without `CONFIG_CHANNEL_LIST`). The Channels list's OK goes to a channel in the zone in
+use, else the first zone holding it, else All channels. Home zone is zone 1, or All channels with no zone stored.
 
 A channel switch read as a position (`hal_input_t.position`, `drivers/input/chswitch`) isn't a step: the input task
 selects that position in the zone (`radio_req_zone_pos`), at power-on too, so the channel is always the one the knob

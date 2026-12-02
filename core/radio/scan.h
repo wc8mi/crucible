@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The scan engine (docs/spec/radio-features.md 2): when to move on, where to go next, nuisance delete. No hardware and
 // no channel reading here: the radio core (radio_sm.c) tunes, reads the codeplug and tells the engine what it hears.
 //
@@ -24,6 +25,7 @@ typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 #define SCAN_PRIORITY_EVERY	2	// with priority on: the start channel again after this many others
 #define SCAN_VFO_NUISANCE_MAX	8	// frequencies a VFO scan can skip
 #define SCAN_FLOOR_STOPS	8	// the signal strength floor: the lowest reading of the last this many stops
+#define SCAN_QUIET_FLOOR_STOPS	4	// the early exit on strength needs a floor from at least this many stops
 
 typedef struct {
 	uint16_t dwell_ms;	// listen time per stop with nothing heard (from the retune)
@@ -35,7 +37,18 @@ typedef struct {
 	uint16_t delay_ms;	// after the signal ends, move on after this long
 	uint8_t resume;		// scan_resume_t
 	bool priority;		// revisit the start channel (zone scans)
+	uint8_t quiet_polls;	// early exit: leave an empty stop after this many quiet polls in a row past the settle
+				// (scan_quiet), before the dwell; 0 = the full dwell
 } scan_cfg_t;
+
+// What empty stops cost (scan_timed): a stop left from LISTEN with nothing heard. tune: how long the retune held the
+// radio task; stop: from this stop's retune to the next one's, the retune included
+enum { SCAN_T_SAME, SCAN_T_CHANGE, SCAN_T_KINDS };	// the channel's mode as the stop before's, or another
+typedef struct {
+	uint32_t n;
+	uint32_t tune_us_sum, tune_us_max;
+	uint32_t stop_ms_sum, stop_ms_max;
+} scan_time_t;
 
 typedef struct {
 	uint8_t kind;		// scan_kind_t
@@ -45,6 +58,8 @@ typedef struct {
 	uint32_t heard_ms;	// this stop: the last poll with a carrier or sync (heard: one since the settle)
 	bool heard;
 	bool synced;		// this stop: sync heard
+	uint8_t quiet;		// this stop: quiet polls in a row since the settle (scan_quiet)
+	uint32_t quiet_exits;	// stops left early (debug link)
 	scan_cfg_t cfg;
 	// Where the scan started (CANCEL goes back there; priority revisits it). Dual watch keeps its two channels
 	// in the radio core, which alternates between them on SCAN_ACT_NEXT
@@ -69,6 +84,10 @@ typedef struct {
 	uint32_t holds;
 	uint32_t probes;	// stops probed
 	uint32_t stats_synced;	// stops with sync heard
+	scan_time_t times[SCAN_T_KINDS];
+	bool t_open;		// this stop's retune was timed (scan_timed)
+	uint8_t t_kind;
+	uint32_t t_tune_us;
 } scan_t;
 
 // Whether a zone position can be scanned (readable, not scan_skip); supplied by the radio core
@@ -78,17 +97,25 @@ void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 void scan_end(scan_t *s);
 static inline bool scan_on(const scan_t *s) { return s->kind != SCAN_OFF; }
 
-// The radio core tuned a new stop
+// The radio core tuned a new stop. now_ms: the time read before the retune
 void scan_tuned(scan_t *s, uint32_t now_ms);
+// ... and that retune took tune_us, to the channel's mode as before (SCAN_T_SAME) or another: counted in times[] when
+// the stop turns out empty, closed by the next scan_tuned
+void scan_timed(scan_t *s, uint8_t kind, uint32_t tune_us);
 // Every poll while scanning (not while paused). active: a signal worth stopping for (FM: the squelch is open with
 // the right tone; DMR: a call that passes the filters is playing). carrier: something on the frequency. sync: a
 // signal of the channel's own kind (DMR: bursts with its color code; it counts as a carrier too)
 scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool sync);
+// Every poll before scan_poll: whether the stop reads clearly empty (well past the carrier tests' lines). Past the
+// settle, cfg.quiet_polls quiet polls in a row with no carrier heard on the stop end its listen early
+void scan_quiet(scan_t *s, uint32_t now_ms, bool quiet);
 // A signal strength reading on this stop (every poll): past the settle, it counts toward the floor
 void scan_level(scan_t *s, uint32_t now_ms, int16_t dbm);
 // The lowest reading of the last SCAN_FLOOR_STOPS stops before this one (what the receiver reads on an empty
 // channel, give or take a signal on every one of them). False before a stop has been read
 bool scan_floor(const scan_t *s, int16_t *dbm);
+// The number of stops scan_floor is taken from
+static inline uint8_t scan_floor_stops(const scan_t *s) { return s->floor_n; }
 // Monitor held, or anything else that stops the stepping for a while; resume restarts the current stop's listen
 void scan_pause(scan_t *s, bool paused, uint32_t now_ms);
 // Our own transmission on this stop (dual watch keeps going through PTT): every poll while it lasts. After it, the

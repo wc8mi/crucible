@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone editing (core/codeplug/zone_edit.c) on the real codeplug over a simulated NOR flash: the zone_t helpers, a
 // channel added, removed and moved, a new channel written and added in one step, zones created, copied, renamed and
 // deleted, the virtual "All channels" zone kept when the first zone is made, where an added zone lands, the limits.
@@ -141,23 +142,30 @@ static void test_codeplug(void)
 	CHECK(codeplug_set_channel(20, &c));
 	c = make("Twenty-one", 146500000);
 	CHECK(codeplug_set_channel(21, &c));
-	CHECK(!codeplug_zones_stored() && codeplug_zone_count() == 1);
+	CHECK(!codeplug_zones_stored() && codeplug_zone_count() == 0);
 
-	// A detour holds the settings: refused before the virtual zone is stored (the codeplug stays as it was)
+	// A detour holds the settings: refused before anything is written (the codeplug stays as it was)
 	zone_t z = zone_of("Local", (const uint16_t[]){ 20, 1, 3 }, 3);
 	uint16_t at = 99;
 #if CONFIG_RADIO_DETOUR
 	CHECK(settings_hold());
 	CHECK(zone_edit_create(&z, &at) == ZONE_EDIT_FAILED && zone_edit_new("Held", NULL) == ZONE_EDIT_FAILED &&
 	      zone_edit_copy(0, NULL) == ZONE_EDIT_FAILED);
-	CHECK(!codeplug_zones_stored() && codeplug_zone_count() == 1 && at == 99);
+	CHECK(!codeplug_zones_stored() && codeplug_zone_count() == 0 && at == 99);
 	settings_release(true);
 #endif
 
-	// The first zone made keeps the virtual one: "All channels" is stored first, the new one after it
+	// All channels is read-only: no edit but a copy (a stored zone) and a new channel (written, in no zone)
+	CHECK(zone_edit_rename(CODEPLUG_ZONE_ALL, "Mine") == ZONE_EDIT_NO_ZONE);
+	CHECK(zone_edit_insert(CODEPLUG_ZONE_ALL, 0, 1) == ZONE_EDIT_NO_ZONE);
+	CHECK(zone_edit_delete(CODEPLUG_ZONE_ALL) == ZONE_EDIT_NO_ZONE);
+	CHECK(zone_edit_create(&z, &at) == ZONE_EDIT_OK && at == 0);	// the first stored zone: nothing moves
+	CHECK(zone_edit_delete(0) == ZONE_EDIT_OK && !codeplug_zones_stored());
+	// Its copy is the first stored zone, then the new one after it
+	CHECK(zone_edit_copy(CODEPLUG_ZONE_ALL, &at) == ZONE_EDIT_OK && at == 0);
 	CHECK(zone_edit_create(&z, &at) == ZONE_EDIT_OK && at == 1);
 	CHECK(codeplug_zones_stored() && codeplug_zone_count() == 2);
-	CHECK(named(0, "All channels") && holds(0, (const uint16_t[]){ 1, 2, 3, 4, 5, 6, 20, 21 }, 8));
+	CHECK(named(0, "All channels 2") && holds(0, (const uint16_t[]){ 1, 2, 3, 4, 5, 6, 20, 21 }, 8));
 	CHECK(named(1, "Local") && holds(1, (const uint16_t[]){ 20, 1, 3 }, 3));
 
 	// Add, move, remove
@@ -259,21 +267,29 @@ static void test_builtin(void)
 {
 	fresh();
 	CHECK(codeplug_source() == CODEPLUG_BUILTIN);
-	CHECK(zone_edit_delete(0) == ZONE_EDIT_NO_ZONE);	// the virtual zone can't be deleted
+	CHECK(zone_edit_delete(0) == ZONE_EDIT_NO_ZONE);	// no zone stored
 	channel_t c = make("Copy", 146000000);
 	uint16_t n = codeplug_free_channel();
-	CHECK(zone_edit_add_new(0, 0, n, &c) == ZONE_EDIT_OK);
-	CHECK(codeplug_source() == CODEPLUG_OPENFW && codeplug_zones_stored() && codeplug_zone_count() == 1);
-	zone_t z;
-	CHECK(codeplug_zone(0, &z) && z.channels[0] == n && z.count == 7);	// first, not twice
-	CHECK(zone_edit_rename(0, "Mine") == ZONE_EDIT_OK && named(0, "Mine"));
+	CHECK(zone_edit_add_new(0, 0, n, &c) == ZONE_EDIT_NO_ZONE);
+	// A new channel in All channels: written (the built-in set stored first), no zone made
+	CHECK(zone_edit_add_new(CODEPLUG_ZONE_ALL, 0, n, &c) == ZONE_EDIT_OK);
+	CHECK(codeplug_source() == CODEPLUG_OPENFW && !codeplug_zones_stored() && codeplug_zone_count() == 0);
+	CHECK(codeplug_all_count() == 7 && codeplug_all_pos(n) == 6);
+	CHECK(zone_edit_add_new(CODEPLUG_ZONE_ALL, 0, n, &c) == ZONE_EDIT_NO_FREE);	// never over a channel
+	CHECK(zone_edit_rename(CODEPLUG_ZONE_ALL, "Mine") == ZONE_EDIT_NO_ZONE);
 
-	// Copy the virtual zone of a stored codeplug without zones
+	// Copy All channels of a stored codeplug without zones
 	fresh();
 	CHECK(codeplug_set_channel(9, &c));
 	uint16_t at = 99;
-	CHECK(zone_edit_copy(0, &at) == ZONE_EDIT_OK && at == 1);
-	CHECK(named(0, "All channels") && named(1, "All channels 2") && holds(1, (const uint16_t[]){ 1, 2, 3, 4, 5, 6, 9 }, 7));
+	CHECK(zone_edit_copy(CODEPLUG_ZONE_ALL, &at) == ZONE_EDIT_OK && at == 0 && codeplug_zone_count() == 1);
+	CHECK(named(0, "All channels 2") && holds(0, (const uint16_t[]){ 1, 2, 3, 4, 5, 6, 9 }, 7));
+	// More channels than a zone holds: no copy cut short
+	for (uint16_t k = 100; k < 100u + CODEPLUG_ZONE_MAX; k++) {
+		CHECK(codeplug_set_channel(k, &c));
+	}
+	CHECK(codeplug_all_count() == 7u + CODEPLUG_ZONE_MAX);
+	CHECK(zone_edit_copy(CODEPLUG_ZONE_ALL, &at) == ZONE_EDIT_FULL && codeplug_zone_count() == 1);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -285,10 +301,16 @@ static void test_apply_follow(void)
 	zone_op_t op;
 	memset(&op, 0, sizeof(op));
 	op.kind = ZONE_OP_COPY;
+	op.zone = CODEPLUG_ZONE_ALL;
+	uint16_t at = 99, out;
+	uint32_t s = zone_edit_shifts();
+	CHECK(zone_edit_apply(&op, &at) == ZONE_EDIT_OK && at == 0 && codeplug_zone_count() == 1);
+	CHECK(zone_edit_shifts() == s);		// the first stored zone moves nothing
 	op.zone = 0;
-	uint16_t at = 0, out;
 	uint32_t s0 = zone_edit_shifts();
 	CHECK(zone_edit_apply(&op, &at) == ZONE_EDIT_OK && at == 1 && codeplug_zone_count() == 2);
+	// All channels never moves
+	CHECK(zone_edit_map(s0, zone_edit_shifts(), CODEPLUG_ZONE_ALL, &out) == ZONE_MAP_KEPT && out == CODEPLUG_ZONE_ALL);
 	// A zone at or after the new one moves on; one before stays
 	uint32_t s1 = zone_edit_shifts();
 	CHECK(s1 == s0 + 1u && !zone_edit_busy());
@@ -302,7 +324,7 @@ static void test_apply_follow(void)
 	op.zone = 1;
 	op.pos = 0;
 	op.channel = 10;
-	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_IN_ZONE);	// the copy of All channels has it
+	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_IN_ZONE);	// the copy of a copy of All channels has it
 	op.kind = ZONE_OP_REMOVE;
 	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_OK);
 	op.kind = ZONE_OP_MOVE;
@@ -324,11 +346,13 @@ static void test_apply_follow(void)
 	CHECK(zone_edit_map(s1, s2, 3, &out) == ZONE_MAP_KEPT && out == 2);
 	// Both entries at once: the copy (index 1) is index 0 now; the original zone 0 is gone
 	CHECK(zone_edit_map(s0, s2, 0, &out) == ZONE_MAP_GONE && out == 0);
-	// The last stored zone deleted: the radio shows the virtual one again, at the same index
+	// The last stored zone deleted: no stored zone, All channels is left
 	op.kind = ZONE_OP_DELETE;
-	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_OK && !codeplug_zones_stored() && named(0, "All channels"));
+	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_OK && !codeplug_zones_stored() && codeplug_zone_count() == 0);
 	CHECK(zone_edit_map(s2, zone_edit_shifts(), 0, &out) == ZONE_MAP_GONE && out == 0);
-	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_NO_ZONE);	// and that one can't be deleted
+	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_NO_ZONE);
+	op.zone = CODEPLUG_ZONE_ALL;
+	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_NO_ZONE);	// All channels can't be deleted
 	op.kind = 0xEE;
 	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_FAILED);
 	CHECK(sim_flash_violations() == 0);
@@ -341,8 +365,10 @@ static void test_log(void)
 	fresh();
 	channel_t c = make("A", 145000000);
 	CHECK(codeplug_set_channel(10, &c));
-	zone_t z = zone_of("One", (const uint16_t[]){ 10 }, 1);
-	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);	// 0 All channels, 1 One
+	zone_t z = zone_of("Zero", (const uint16_t[]){ 10 }, 1);
+	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);	// 0 Zero
+	z = zone_of("One", (const uint16_t[]){ 10 }, 1);
+	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);	// 1 One
 	z = zone_of("Two", (const uint16_t[]){ 10 }, 1);
 	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);	// 2 Two
 	z = zone_of("Three", (const uint16_t[]){ 10 }, 1);
@@ -381,7 +407,9 @@ static void test_refusals(void)
 	channel_t c = make("A", 145000000);
 	CHECK(codeplug_set_channel(10, &c));
 	CHECK(codeplug_set_channel(11, &c));
-	zone_t z = zone_of("One", (const uint16_t[]){ 10 }, 1);
+	zone_t z = zone_of("Zero", (const uint16_t[]){ 11 }, 1);
+	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);
+	z = zone_of("One", (const uint16_t[]){ 10 }, 1);
 	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);
 	uint16_t count = codeplug_zone_count();
 	uint32_t s0 = zone_edit_shifts(), serial = codeplug_serial();
@@ -419,10 +447,10 @@ static void cut_setup(int kind)
 	fresh();
 	channel_t c = make("A", 145000000);
 	CHECK(codeplug_set_channel(10, &c));
-	static const char *const names[] = { "One", "Two", "Three", "Four" };
-	for (unsigned i = 0; i < 4; i++) {
+	static const char *const names[] = { "Zero", "One", "Two", "Three", "Four" };
+	for (unsigned i = 0; i < 5; i++) {
 		zone_t z = zone_of(names[i], (const uint16_t[]){ 10 }, 1);
-		CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);	// 0 All channels, 1 One .. 4 Four
+		CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);	// 0 Zero, 1 One .. 4 Four
 	}
 	if (kind == CUT_ADD_AHEAD) {
 		CHECK(zone_edit_delete(1) == ZONE_EDIT_OK);	// slot 1 free: a new zone lands ahead of Two
@@ -432,7 +460,7 @@ static void cut_setup(int kind)
 	st->zone_pos = 0;
 	st->channel = 10;
 	memset(st->roam_zones, 0, sizeof(st->roam_zones));
-	for (unsigned i = 1; i < 4; i++) {
+	for (unsigned i = 2; i < 5; i++) {
 		int zi = find_named(names[i]);
 		st->roam_zones[zi / 8] |= (uint8_t)(1u << (zi % 8));
 	}

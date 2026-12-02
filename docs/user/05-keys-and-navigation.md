@@ -33,11 +33,11 @@ a key the radio doesn't have.
 |---|---|---|
 | **OK** | Home: open the hub. Lists: open or choose | Save or make permanent |
 | **Back** | Back one level. Home: undo one temporary change | Home |
-| **Up**, **Down** | Move the focus. Home: next or previous channel (VFO: frequency step), or zone or talk target with **Settings > Keys > Up/Down on Home** (the channel knob stays on the channel). Editors: change the value | Repeats. Home: starts or stops a [scan](12-scan.md), or repeats or does nothing with **Settings > Keys > Hold Up/Down** |
+| **Up**, **Down** | Move the focus. Home: next or previous channel (VFO: frequency step), or zone or talk target with **Settings > Keys > Up/Down on Home** (the channel knob stays on the channel or the VFO frequency). Zone steps through the VFO too, as the next zone keys do. Editors: change the value | Repeats. Home: starts or stops a [scan](12-scan.md), or repeats or does nothing with **Settings > Keys > Hold Up/Down** |
 | **\*** | Quick settings. While you transmit on FM with **PTT**: its [touch tone](08-fm.md#touch-tones-dtmf) | Lock or unlock the keys |
 | **#** | While you transmit on FM with **PTT**: its [touch tone](08-fm.md#touch-tones-dtmf). Otherwise: actions for the focused item. Home: actions for the last caller. VFO: tunes a frequency being typed, as **OK** | DMR channels: the talk target picker (pick a talkgroup, or type an ID). Recent is **OK**, **3** |
 | **0** to **9** | Home: start Find. Lists: pick a numbered row, or type to filter. VFO: type a frequency. While you transmit with **PTT**: FM sends the key's [touch tone](08-fm.md#touch-tones-dtmf), DMR nothing | Home: speed dial (not built yet). While you transmit with **PTT**: as a press |
-| **Previous zone**, **Next zone** | Home: previous or next zone | |
+| **Previous zone**, **Next zone** | Home: previous or next zone. The VFO is a stop before the first zone, as in the Zones list | |
 | **Monitor** | FM: opens the squelch while held. DMR, NXDN, P25: digital monitor (every talkgroup) on or off | |
 | **Talk target** | Talk target picker (DMR channels) | Dual watch on or off |
 | **Power level** | Home: next power level | Hold 1.5 s: emergency ([Emergency](11-emergency.md)) |

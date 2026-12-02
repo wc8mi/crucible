@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The receive-only bands in the radio core (docs/spec/airband-and-broadcast.md): air band AM (3, CONFIG_AM_RX) and
 // broadcast FM (4, CONFIG_BCAST_FM). Which channels are received in AM or on the broadcast receiver, both are receive
 // only (PTT, split TX, DMR and the hotspot refused there), the squelch on the signal strength with no sub-audio, the
@@ -21,6 +22,7 @@ static int checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 static uint32_t now;
+uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 
 static struct {
 	uint32_t rx_hz;
@@ -199,12 +201,19 @@ uint16_t codeplug_zone_count(void) { return 1; }
 bool codeplug_zones_stored(void) { return true; }
 bool codeplug_zone(uint16_t i, zone_t *out)
 {
+	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
+		memset(out, 0, sizeof(*out));
+		strcpy(out->name, "All channels");
+		out->all = true;
+		return true;
+	}
 	if (i != 0) {
 		return false;
 	}
 	*out = zone;
 	return true;
 }
+#include "sim/codeplug_all_fake.h"
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return -1; }	// no settings area
 bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return false; }

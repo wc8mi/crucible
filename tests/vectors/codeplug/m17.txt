@@ -11,5 +11,4 @@ mode 2 kind 7 runs 1 sys 255 rxonly 0 block 0f4d31372d4d31372043 can 15 hearany 
 channel 3 "M17 Any" rx 145825000 tx 145825000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
 mode 3 kind 7 runs 1 sys 255 rxonly 0 block 13513041424320202020 can 3 hearany 1 dest "Q0ABC"
 modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call "Q0TST/P"
-zone 0 "All channels": 1 2 3
 iddb count 0

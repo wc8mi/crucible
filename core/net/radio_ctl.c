@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone and channel control (docs/spec/tcp-services.md 8): the requests "select?zone=Z[&pos=P]" and "step?channel=N" /
 // "step?zone=N" as /ws (webctl.c) receives them, apart from the WebSocket so a carrier is easy to add. They become
 // the radio core's own requests (radio_req_zone, radio_req_zone_pos, radio_req_channel_step), so the UI's refusals
@@ -118,7 +119,9 @@ static bool step(bool zones, int32_t n, uint32_t now, const radio_view_t *v)
 		}
 		// from the zone last asked for while the view may not show it yet, so quick turns add up
 		uint16_t base = (pend.zone_asked && (now - pend.zone_asked_ms) < ZONE_HOLD_MS) ? pend.zone_to : v->zone_index;
-		int32_t to = ((int32_t)base + n) % (int32_t)count;
+		// from All channels (no stored zone's index) the first zone on, the last back
+		int32_t from = base == CODEPLUG_ZONE_ALL ? (n > 0 ? -1 : 0) : (int32_t)base;
+		int32_t to = (from + n) % (int32_t)count;
 		pend.zone_due = true;
 		pend.zone_to = (uint16_t)((to < 0) ? to + count : to);
 		pend.pos_due = false;

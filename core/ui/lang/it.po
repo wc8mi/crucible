@@ -393,6 +393,11 @@ msgctxt "ZONE_TOAST_ZONE"
 msgid "Zone: "
 msgstr "Zona: "
 
+#: core/ui/ui_app.c core/ui/ui_find.c core/ui/ui_menus.c
+msgctxt "ZONE_NAME_ALL_CHANNELS"
+msgid "All channels"
+msgstr "Tutti i canali"
+
 #: core/ui/ui_app.c core/ui/ui_dual.c
 msgctxt "ZONE_TOAST_ONLY_ONE"
 msgid "Only one zone"
@@ -432,6 +437,11 @@ msgstr "VFO: non in questa build"
 msgctxt "VFO_TOAST_BACK_TO_CHANNELS"
 msgid "Back to channels"
 msgstr "Torna ai canali"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_NOT_IN_ALL_CHANNELS"
+msgid "No scan in All channels"
+msgstr "Nessuna scansione in Tutti i canali"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
@@ -1354,6 +1364,16 @@ msgid "No other zone"
 msgstr "Nessun'altra zona"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_B_VFO"
+msgid "B: VFO"
+msgstr "B: VFO"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_A_VFO"
+msgid "A: VFO"
+msgstr "A: VFO"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
 msgstr "{Nessun altro canale da ascoltare|Nessun altro canale}"
@@ -1407,16 +1427,6 @@ msgstr "Doppio ascolto off: su "
 msgctxt "DUAL_TOAST_OFF_SCANNING"
 msgid "Dual watch off: scanning"
 msgstr "Doppio ascolto off: scansione"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_B_VFO"
-msgid "B: VFO"
-msgstr "B: VFO"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_A_VFO"
-msgid "A: VFO"
-msgstr "A: VFO"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_TALK_ON_B"
@@ -2069,6 +2079,11 @@ msgid "VFO: type a frequency"
 msgstr "VFO: digita una frequenza"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_EMPTY_NO_CHANNELS"
+msgid "No channels"
+msgstr "Nessun canale"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_VFO_NO_CHANNEL_LIST"
 msgid "The VFO has no channel list"
 msgstr "Il VFO non ha elenco canali"
@@ -2363,11 +2378,6 @@ msgctxt "CHAN_ROW_NEW_FROM_CURRENT"
 msgid "New from current"
 msgstr "Nuova da attuale"
 
-#: core/ui/ui_menus.c
-msgctxt "CHAN_TOAST_NOT_IN_ANY_ZONE"
-msgid "Not in any zone: add it to one to use it"
-msgstr "In nessuna zona: aggiungilo a una per usarlo"
-
 #: core/ui/ui_menus.c core/ui/ui_svc_storage.c
 msgctxt "TOAST_NO_FREE_CHANNEL"
 msgid "No free channel"
@@ -2377,11 +2387,6 @@ msgstr "Nessun canale libero"
 msgctxt "CHAN_HINT_LIST"
 msgid "{OK details  # go  0-9 find|OK details  # go}"
 msgstr "{OK dettagli  # vai  0-9 cerca|OK dettagli  # vai}"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_EMPTY_NO_CHANNELS"
-msgid "No channels"
-msgstr "Nessun canale"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_NEW"

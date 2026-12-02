@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone sharing's codeplug side (core/codeplug/zone_import.c) on a simulated flash: band limits, receive only, contacts
 // matched by ID with the user's names kept and the record's duplicates folded, an update replacing the earlier import,
 // name collisions, the virtual zone kept, the undo when the codeplug runs out of room, and the export's fit.
@@ -536,18 +537,28 @@ static void test_virtual_zone(void)
 
 	fresh();
 	CHECK(codeplug_set_channel(1, &ch));// the first edit stores the built-in channels too
-	CHECK(!codeplug_zones_stored() && codeplug_zone_count() == 1);
+	CHECK(!codeplug_zones_stored() && codeplug_zone_count() == 0);
 	zone_t all;
 
-	CHECK(codeplug_zone(0, &all) && all.count > 1);
+	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &all) && codeplug_zone_len(&all) > 1);
+	uint16_t before = codeplug_zone_len(&all);
 	int len = build_record(0x55, "Club", recbuf);
 
+	// The first stored zone is ours, at 0: All channels stays virtual, never stored, and now lists our channels too
 	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK);
-	CHECK(codeplug_zones_stored() && codeplug_zone_count() == 2);
-	// "All channels" as the user saw it, then ours
-	CHECK(codeplug_zone(0, &z) && strcmp(z.name, "All channels") == 0 && z.count == all.count);
-	CHECK(memcmp(z.channels, all.channels, sizeof(z.channels[0]) * all.count) == 0);
-	CHECK(codeplug_zone(1, &z) && z.count == 4 && r.zone == 1);
+	CHECK(codeplug_zones_stored() && codeplug_zone_count() == 1);
+	CHECK(codeplug_zone(0, &z) && strcmp(z.name, "All channels") != 0 && z.count == 4 && r.zone == 0);
+	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &all) && codeplug_zone_len(&all) == before + 4u);
+	CHECK(!codeplug_zone(1, &z));
+
+	// A channel into All channels: written, no zone changes
+	fresh();
+	len = zone_export_channel(1, recbuf, sizeof(recbuf));
+	CHECK(len > 0);
+	CHECK(zone_import_channel(recbuf, len, CODEPLUG_ZONE_ALL, &r) == ZI_OK);
+	CHECK(r.zone == CODEPLUG_ZONE_ALL && strcmp(r.name, "All channels") == 0);
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored());
+	CHECK(zone_import_channel(recbuf, len, 0, &r) == ZI_NO_ZONE);	// no stored zone 0
 }
 
 // A new zone goes through the zone write layer: it takes a deleted zone's free slot, ahead of the zones after it, the

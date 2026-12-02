@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Find (information-architecture.md 6, task-flows.md 1, 3, 5): digits typed on Home search everything at once.
 // The keys are read both as a number and as T9 letters (2 = abc ... 9 = wxyz), matched against the start of each
 // word. Order of the results:
@@ -180,6 +181,27 @@ static bool contact_match(uint16_t index, const contact_t *c, void *ctx)
 }
 #endif
 
+// Channel names in All channels: one pass of block reads (codeplug_channel_names_each), as many as a zone's, the
+// position counted over the used channels
+typedef struct {
+	uint16_t pos;
+	uint8_t found;
+} all_scan_t;
+
+static bool all_match(uint16_t number, const char *name, void *ctx)
+{
+	all_scan_t *as = ctx;
+	(void)number;
+	if (name == NULL)
+		return true;
+	if (ui_t9_match(name, query)) {
+		add(FR_CHANNEL, as->pos);
+		as->found++;
+	}
+	as->pos++;
+	return as->found < 4;
+}
+
 void ui_find_run(void)
 {
 	char rec_name[CODEPLUG_NAME_LEN + 1];
@@ -192,7 +214,7 @@ void ui_find_run(void)
 
 	bool have_zone = codeplug_zone(v->zone_index, &zone);
 	// 1. Channel by position in the zone
-	if (have_zone && len <= 3 && num >= 1 && num <= zone.count)
+	if (have_zone && len <= 4 && num >= 1 && num <= codeplug_zone_len(&zone))
 		add(FR_CHANNEL, num - 1u);
 	// The digits as a frequency
 	if (CONFIG_VFO_FM || CONFIG_VFO_DMR) {
@@ -202,6 +224,10 @@ void ui_find_run(void)
 	}
 	// 2. Names: channels in this zone
 	uint8_t found = 0;
+	if (have_zone && zone.all) {
+		all_scan_t as = { 0, 0 };
+		codeplug_channel_names_each(all_match, &as, true);
+	}
 	for (uint16_t i = 0; have_zone && i < zone.count && found < 4; i++) {
 		if (codeplug_channel_name(zone.channels[i], rec_name) && ui_t9_match(rec_name, query)) {
 			add(FR_CHANNEL, i);
@@ -219,6 +245,10 @@ void ui_find_run(void)
 	// Zones by name
 	uint16_t zn = codeplug_zone_count();
 	found = 0;
+	if (ui_t9_match(TR(ZONE_NAME_ALL_CHANNELS, "All channels"), query) && codeplug_all_count() > 0) {
+		add(FR_ZONE, CODEPLUG_ZONE_ALL);
+		found++;
+	}
 	for (uint16_t i = 0; i < zn && found < 2; i++) {
 		if (codeplug_zone_name(i, rec_name) && ui_t9_match(rec_name, query)) {
 			add(FR_ZONE, i);
@@ -344,8 +374,8 @@ static void find_item(uint16_t i, ui_item_t *it)
 		const radio_view_t *v = ui_view();
 		sb_str(&b, TR(FIND_ROW_CH, "Ch "));
 		sb_u32(&b, r->ref + 1u, 1);
-		if (codeplug_zone(v->zone_index, &zone) && r->ref < zone.count &&
-		    codeplug_channel_name(zone.channels[r->ref], rec_name)) {
+		if (codeplug_zone(v->zone_index, &zone) &&
+		    codeplug_channel_name(codeplug_zone_at(&zone, (uint16_t)r->ref), rec_name)) {
 			sb_chr(&b, ' ');
 			sb_str(&b, rec_name);
 		}
@@ -353,7 +383,9 @@ static void find_item(uint16_t i, ui_item_t *it)
 		break;
 	}
 	case FR_ZONE:
-		if (codeplug_zone_name((uint16_t)r->ref, rec_name))
+		if (r->ref == CODEPLUG_ZONE_ALL)
+			sb_str(&b, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+		else if (codeplug_zone_name((uint16_t)r->ref, rec_name))
 			sb_str(&b, rec_name);
 		sb_str(&vb, TR(FIND_CHIP_ZONE, TEXT_ALT_OPEN "Zone" TEXT_ALT_NEXT TEXT_ALT_CLOSE));
 		break;
