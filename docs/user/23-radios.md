@@ -808,6 +808,10 @@ codec in an emulator on a computer.
 | Channel knob | Channel knob |
 | **PTT** | **PTT** (on the hand microphone) |
 
+P3, P4 and the orange key are programmable. Settings > Keys has a press row and a hold row for each
+([Keys](17-settings.md#keys-key-8)); **Default** keeps the role in this table. The choice is kept in the codeplug's
+key slots and stays after a power-off. P1 and P2 are not programmable.
+
 The hand microphone's keypad gives digits, **\*** (**Quick**) and **#** (**Context**). A and B default to previous
 and next zone, C to Monitor, and D to Talk target. Settings > Keys exposes Mic A-D and their hold actions after P3,
 P4 and Orange; existing assignments keep their positions. You can assign Back, Scan skip, Talk target or VFO/Channel.

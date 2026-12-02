@@ -2657,6 +2657,14 @@ static const flow_t flows_p[] = {
 	{ "P call back on P2", CALLER, "ctx ptt", "txid=91", 2, false },
 	{ "P radio check last caller", CALLER, "ctx down down down ok", "checks=1", 5, false },
 	{ "P one-shot talk group on P4", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
+	// P3, P4 and the orange key are side keys (Settings > Keys, keyassign.h; set42 = P3 ... set47 = Orange hold):
+	// each with a press and a hold row, Default the key map's role, a change kept over a power-off
+	{ "P Keys lists P3, P4 and Orange", "ok down down down down down down ok down down down down down down down ok down down down down", "",
+	  "screen=group focus=P3 set42=0 set43=0 set44=0 set45=0 set46=0 set47=0", 0, false },
+	{ "P Keys: P4 hold after P3 hold", "ok down down down down down down ok down down down down down down down ok down down down down down", "down down", "focus=P4_hold", 2, false },
+	{ "P Keys: Orange after P4", "ok down down down down down down ok down down down down down down down ok down down down down down down down", "down", "focus=Orange shows=Default", 1, false },
+	{ "P Orange set to Nothing", "ok down down down down down down ok down down down down down down down ok down down down down down down down down", "ok", "set46=1 shows=Nothing", 1, false },
+	{ "P Orange kept over a power-off", "ok down down down down down down ok down down down down down down down ok down down down down down down down down ok ok ok ok", "reboot", "screen=home set46=4", 0, false },
 };
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks

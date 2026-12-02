@@ -30,5 +30,9 @@ the front panel. On these radios, use these keys:
 | **0** to **9** | The hand microphone | The hand microphone |
 | DTMF **A** to **D** | **A** to **D** on the hand microphone | **P4** to **P7** on the hand microphone |
 
+On {{boards/md9600}}, you can change what **P3**, **P4** and the orange key do. Go to Settings > Keys. Each key
+has one row for a push and one row for a hold. **Default** keeps the usual function. The radio keeps your choice
+after you turn it off.
+
 On {{boards/db25d}}, the **\*** and **#** keys of the hand microphone move down and up. Without the hand
 microphone, select an item with the knob, then push **OK**.
