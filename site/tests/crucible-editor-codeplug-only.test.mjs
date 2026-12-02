@@ -30,8 +30,8 @@ const like = (e) => data.radios.find((r) => shipped.includes(r.id) && r.codeplug
 	&& JSON.stringify(strip(r.codeplug.profiles[0])) === JSON.stringify(strip(e.codeplug.profiles[0])));
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 
-test("crucible.toml has codeplug-only radios, each like a shipped radio", () => {
-	assert.ok(EDITOR.length, "radios.json editor is empty");
+// none while every radio the editor offers is one Crucible ships (0.6.0: the last one became a listed radio)
+test("crucible.toml's codeplug-only radios, if any, are each like a shipped radio", () => {
 	assert.deepEqual(EDITOR.map((e) => e.id), tables.map((x) => x.id));
 	for (const e of EDITOR) {
 		const l = like(e);

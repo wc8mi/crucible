@@ -61,11 +61,21 @@ class Package:
     def radios(self):
         return radio_names(self.build.get('images', []), {e['id'] for e in crucible.hidden(ROOT)})
 
+    def experimental(self):
+        return experimental_lines(self.build.get('images', []), crucible.experimental(ROOT))
+
 
 def radio_names(images, hidden=()):
     """The radios a package's images are for, by name; a hidden radio (crucible.toml [[hidden]]) is never named."""
     ids = sorted({img['board'] for img in images} - set(hidden))
     return [boards.BOARDS[i].name if i in boards.BOARDS else i for i in ids]
+
+
+def experimental_lines(images, marked):
+    """The experimental radios ([[experimental]], marked: [{id, note}]) a package has images for: [(name, note)]."""
+    have = {img['board'] for img in images}
+    return [(boards.BOARDS[e['id']].name if e['id'] in boards.BOARDS else e['id'], e['note'])
+            for e in marked if e['id'] in have]
 
 
 def sidecar_ok(text, name, digest):
@@ -99,6 +109,10 @@ def notes(pkg, project, since, subjects):
     elif 'upstream_behind' in pkg.build and pkg.build.get('upstream') is None:
         lines.append('RadioFoundry drift unknown at build time (no upstream main ref).')
     lines.append('')
+    exp = getattr(pkg, 'experimental', lambda: [])()
+    if exp:	# crucible.toml [[experimental]]: the mark and the note, before anything else a reader decides on
+        lines += ['EXPERIMENTAL radios: they have known problems. Install one only if you accept them.']
+        lines += [f'- {name} (EXPERIMENTAL): {note}' for name, note in exp] + ['']
     if subjects:
         lines += [f'Changes since {since}:'] + [f'- {s}' for s in subjects] + ['']
     lines += ['Validation: the builds and host tests passed. Listening tests on each radio are in the bring-up records;',
@@ -162,6 +176,7 @@ def self_test():
 
     assert radio_names([{'board': 'zz1'}, {'board': 'zz2'}, {'board': 'zz1'}], {'zz2'}) == ['zz1']
     assert radio_names([{'board': 'zz1'}]) == ['zz1']
+    assert experimental_lines([{'board': 'zz1'}], [{'id': 'zz1', 'note': 'Hiss.'}, {'id': 'zz2', 'note': 'X.'}]) == [('zz1', 'Hiss.')]
 
     class Fake:
         tag, prerelease, commit = 'v0.1.1', True, '0123456789abcdef'
@@ -185,6 +200,10 @@ def self_test():
     assert 'RadioFoundry main had 3 newer commits not included (main aaaabbbb at build time).' in text
     Fake.build = {'upstream': 'fedcba9876543210', 'upstream_main': 'fedcba9876543210', 'upstream_behind': 0}
     assert 'newer commit' not in notes(Fake(), project, None, [])
+    assert 'EXPERIMENTAL' not in notes(Fake(), project, None, [])
+    Fake.experimental = lambda self: [('B', 'Hiss.')]
+    text = notes(Fake(), project, None, [])
+    assert 'EXPERIMENTAL radios: they have known problems.' in text and '- B (EXPERIMENTAL): Hiss.' in text
     print('crucible release: package, tag and notes checks passed')
 
 

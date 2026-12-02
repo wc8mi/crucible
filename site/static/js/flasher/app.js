@@ -895,7 +895,9 @@ function render() {
 	if (S.sim) host.append(h("p", { class: "small muted sim-line" }, t("flash.sim.banner")));
 	if (VERSION_REF && S.task === "install") host.append(versionBanner());
 	else if (S.task === "install" && S.step === 0) host.append(...[betaNotice()].filter(Boolean));
-	if (S.radio && S.radio.status !== "supported" && S.step > 0) host.append(prereleaseNotice());
+	// an experimental radio (radios.json experimental) says so on every step after it is picked, the write's too
+	if (S.radio && S.radio.experimental && S.step > 0) host.append(experimentalNotice());
+	else if (S.radio && S.radio.status !== "supported" && S.step > 0) host.append(prereleaseNotice());
 	// a hardware variant in development, once the page read it or the user picked it (board.toml [hardware] variants)
 	if (S.radio && S.variant && S.step > 0) host.append(...[variantWarning(variantVerdict(S, S.radio.flash.board))].filter(Boolean));
 	// One bar of buttons under every step: back, start over, and the step's own next action, which the view sets (and
@@ -940,6 +942,21 @@ function betaNotice() {
 	return h("div", { class: "notice info beta-notice", role: "note" },
 		h("p", {}, h("strong", {}, t("flash.testbuild.title", { ref: beta })), " ", t("flash.testbuild.text")),
 		h("p", {}, h("a", { href }, t("flash.testbuild.link", { ref: beta }))));
+}
+
+// A Crucible radio marked experimental (crucible.toml [[experimental]], radios.json experimental): what is known to be
+// wrong with it, in the page's language
+const experimentalNote = (r) => (r?.experimental ? tOr(`flash.experimental.note.${r.id}`, r.experimental.note) : "");
+
+// An experimental radio: its mark and note on every step after it is picked, in place of the pre-release notice
+function experimentalNotice() {
+	const repo = S.data.site.repo;
+	return h("div", { class: "notice experimental", role: "note" },
+		h("p", { class: "experimental-head" }, h("span", { class: "flag" }, t("flash.radio.experimental")), " ",
+			h("strong", {}, t("flash.experimental.title", { radio: S.radio.name }))),
+		h("p", { class: "experimental-note" }, experimentalNote(S.radio)),
+		h("p", {}, t("flash.experimental.accept")),
+		repo ? h("p", {}, h("a", { href: `${repo}/issues/new/choose`, target: "_blank", rel: "noopener" }, t("flash.prerelease.link"))) : null);
 }
 
 // A radio still in development (board.toml [status] below supported): on every step after it is picked
@@ -1331,8 +1348,10 @@ function radioView() {
 			onclick: () => { selectRadio(r); next(); } },
 		h("img", { src: ROOT + r.image, alt: "" }), h("strong", {}, r.name),
 		h("span", { class: "small muted" }, r.also.join(", ")),
-		h("span", { class: r.paused && ok ? "small paused" : "small" },
-			!ok ? t("flash.radio.not_yet") : r.paused ? t("flash.radio.paused") : t(`status.${r.status}`)),
+		r.experimental && ok ? h("span", { class: "flag" }, t("flash.radio.experimental"))
+			: h("span", { class: r.paused && ok ? "small paused" : "small" },
+				!ok ? t("flash.radio.not_yet") : r.paused ? t("flash.radio.paused") : t(`status.${r.status}`)),
+		r.experimental && ok ? h("span", { class: "small choice-note" }, experimentalNote(r)) : null,
 		...variantLines(r));
 	}));
 	const detect = button(t("flash.radio.detect"), async () => {

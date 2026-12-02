@@ -9,6 +9,7 @@
     tools/crucible.py tag TAG                     exit 0 for a Crucible release tag (v0.1.0), else 1
     tools/crucible.py prerelease                  exit 0 while releases are pre-releases ([release] prerelease)
     tools/crucible.py editor                      the codeplug-only radios' ids ([[editor.radios]]), comma separated
+    tools/crucible.py experimental                the experimental radios' ids ([[experimental]]), comma separated
     tools/crucible.py paused                      the paused radios' ids ([[paused]]), comma separated
     tools/crucible.py hidden                      the hidden radios' ids ([[hidden]]), comma separated
     tools/crucible.py --self-test
@@ -74,6 +75,35 @@ def paused(root=ROOT, cfg=None):
             raise ValueError("crucible.toml [[paused]] %s: not in boards/" % rid)
         out.append({"id": rid, "last": last, "note": note})
     return out
+
+
+def experimental(root=ROOT, cfg=None):
+    """crucible.toml [[experimental]]: radios in [radios] marked Experimental, as [{id, note}]. They are built and
+    released as the others; everything that lists a radio shows the mark and the note. [] without crucible.toml or
+    the table."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return []
+    shipped, out = set(c["radios"]["boards"]), []
+    for e in c.get("experimental", []):
+        rid, note = e.get("id", ""), e.get("note", "")
+        if rid not in shipped:
+            raise ValueError("crucible.toml [[experimental]] %s: not in [radios]" % rid)
+        if not note or rid in (x["id"] for x in out):
+            raise ValueError("crucible.toml [[experimental]] %s: needs a note, once per radio" % rid)
+        out.append({"id": rid, "note": note})
+    return out
+
+
+def mark_experimental(radios, root=ROOT, cfg=None):
+    """radios.json entries (radios: a list), each experimental one given experimental: {note}, which the flasher and
+    the editor show."""
+    by_id = {e["id"]: e for e in experimental(root, cfg)}
+    for r in radios:
+        e = by_id.get(r.get("id")) or by_id.get((r.get("flash") or {}).get("board"))
+        if e:
+            r["experimental"] = {"note": e["note"]}
+    return radios
 
 
 def hidden(root=ROOT, cfg=None):
@@ -281,6 +311,24 @@ def self_test():
         raise AssertionError("a radio hidden twice accepted")
     if config() is not None:
         hidden()
+        experimental()
+    ecfg = {"radios": {"boards": ["a", "e"]}, "experimental": [{"id": "e", "note": "Known issues."}]}
+    assert experimental(cfg=ecfg) == [{"id": "e", "note": "Known issues."}]
+    assert experimental(cfg={"radios": {"boards": ["a"]}}) == []
+    rs = mark_experimental([{"id": "a"}, {"id": "e"}, {"id": "f", "flash": {"board": "e"}}], cfg=ecfg)
+    assert "experimental" not in rs[0] and rs[1]["experimental"] == rs[2]["experimental"] == {"note": "Known issues."}
+    for bad in ({"id": "x"}, {"note": ""}):
+        try:
+            experimental(cfg=dict(ecfg, experimental=[dict(ecfg["experimental"][0], **bad)]))
+        except ValueError:
+            continue
+        raise AssertionError("experimental radio accepted: %s" % bad)
+    try:
+        experimental(cfg=dict(ecfg, experimental=ecfg["experimental"] * 2))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a radio marked experimental twice accepted")
     print("crucible: release tag checks passed")
 
 
@@ -309,6 +357,9 @@ def main(argv):
         return 0
     if argv[:1] == ["prerelease"]:
         return 0 if release_prerelease() else 1
+    if argv[:1] == ["experimental"]:
+        print(",".join(e["id"] for e in experimental()))
+        return 0
     if argv[:1] == ["paused"]:
         print(",".join(e["id"] for e in paused()))
         return 0
