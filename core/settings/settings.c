@@ -177,12 +177,35 @@ static uint8_t slot_buf[SLOT_SIZE];
 static uint16_t rec_page(const uint8_t *r) { return (uint16_t)((r[8] | (r[9] << 8)) >> SETTINGS_PAGE_SHIFT); }
 static uint16_t rec_layout(const uint8_t *r) { return (uint16_t)((r[8] | (r[9] << 8)) & 0x0FFFu); }
 
+// A TX level choice of the 2 dB list (-32 + 2c dBFS, c 1..10) as the same dB in the 1 dB list (tx_level.h: dB + 41).
+// Off stays Off; a byte past the old list reads Off, as the range check would have read it
+static uint8_t tx_level_from_2db(uint8_t c)
+{
+	return c == 0 || c > 10u ? 0u : (uint8_t)(2u * c + 9u);	// (-32 + 2c) + 41
+}
+// The same for a byte holding a choice + 1 (tx_level_p25, _nxdn, _m17): 0 (unset) stays, past the old list unset
+static uint8_t tx_level_raw_from_2db(uint8_t r)
+{
+	return r == 0 || r > 11u ? 0u : (uint8_t)(tx_level_from_2db((uint8_t)(r - 1u)) + 1u);
+}
+
 // The Digital AGC block (settings.h) of a record without this firmware's marker: the defaults, marked in RAM so the
-// next ordinary save carries it (no save is forced)
+// next ordinary save carries it (no save is forced). Every record from before holds its TX levels as choices of the
+// 2 dB list: each is moved to the same dB in the 1 dB list, the block's own too when it carries the 2 dB marker
 static void agc_block_check(settings_t *s, size_t bytes)
 {
-	if (bytes >= offsetof(settings_t, agc_marker) + 4u && s->agc_marker == SETTINGS_AGC_MARKER)
+	bool block = bytes >= offsetof(settings_t, agc_marker) + 4u;
+	if (block && s->agc_marker == SETTINGS_AGC_MARKER)
 		return;
+	s->tx_level_dmr = tx_level_from_2db(s->tx_level_dmr);
+	s->tx_level_ysf = tx_level_from_2db(s->tx_level_ysf);
+	s->tx_level_m17 = tx_level_raw_from_2db(s->tx_level_m17);	// read only with the NXDN block's marker
+	if (block && s->agc_marker == SETTINGS_AGC_MARKER_2DB) {
+		s->agc_marker = SETTINGS_AGC_MARKER;
+		s->tx_level_p25 = tx_level_raw_from_2db(s->tx_level_p25);
+		s->tx_level_nxdn = tx_level_raw_from_2db(s->tx_level_nxdn);
+		return;
+	}
 	s->agc_marker = SETTINGS_AGC_MARKER;
 	s->agc_manual = 0;
 	s->tx_level_p25 = 0;

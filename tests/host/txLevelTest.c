@@ -256,8 +256,25 @@ static void test_meter(void)
 	}
 }
 
+// The TX level list: Off, then -40..-10 dBFS in 1 dB steps, each RMS round(32768 * 10^(dB/20)) exactly
+static void test_choices(void)
+{
+	CHECK(TX_LEVEL_CHOICES == 32u && tx_level_choice_rms(0) == 0 && tx_level_choice_rms(TX_LEVEL_CHOICES) == 0 &&
+	      tx_level_choice_rms(255) == 0);
+	CHECK(TX_LEVEL_CHOICE_DBFS(1) == -40 && TX_LEVEL_CHOICE_DBFS(TX_LEVEL_CHOICES - 1u) == -10);
+	for (uint8_t c = 1; c < TX_LEVEL_CHOICES; c++) {
+		long want = lround(32768.0 * pow(10.0, TX_LEVEL_CHOICE_DBFS(c) / 20.0));
+		CHECK(tx_level_choice_rms(c) == want);
+		CHECK(c == 1 || tx_level_choice_rms(c) > tx_level_choice_rms((uint8_t)(c - 1u)));
+	}
+	// The values of the former 2 dB list stay where their dB went
+	CHECK(tx_level_choice_rms(1) == 328 && tx_level_choice_rms(11) == 1036 && tx_level_choice_rms(13) == 1305 &&
+	      tx_level_choice_rms(15) == 1642 && tx_level_choice_rms(29) == 8231 && tx_level_choice_rms(31) == 10362);
+}
+
 int main(void)
 {
+	test_choices();
 	test_dc();
 	test_target();
 	test_manual();

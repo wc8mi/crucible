@@ -142,7 +142,7 @@ Test DMR separately; it does not use the P25 PCM target. Software cannot repair 
 
 | Setting | Values | What it does |
 |---|---|---|
-| DMR TX level | Off, -30 to -12 dBFS (2 dB steps) | The level the leveler holds your voice at before the AMBE encoder, for DMR and NXDN. A level replaces the codec's own AGC. Off keeps Mic gain and Mic AGC |
+| DMR TX level | Off, -40 to -10 dBFS (1 dB steps) | The level the leveler holds your voice at before the AMBE encoder, for DMR and NXDN. A level replaces the codec's own AGC. Off keeps Mic gain and Mic AGC |
 | YSF TX level | the same | The same for YSF |
 | Mic input | -7 to +8 | The microphone's analog level into digital audio. Lower it if your audio sounds distorted at every TX level |
 
