@@ -5,11 +5,11 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.5.1.
+v0.6.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## Unreleased
+## v0.6.0, December 1, 2026
 
 - **DB25-D PRO back, experimental** (Regula u63 for the DM-36 part). Each release builds the DB25-D PRO again, marked
   **EXPERIMENTAL**: FM receive volume is low, and only the radio's own speaker works for now, not the hand
@@ -39,10 +39,25 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Other radios' P25 and YSF VW play about 10 dB quieter with Digital AGC RX Off.** That is the correct level now
   (they played 10 dB hot and clipped). With Digital AGC RX On, the RX AGC makes up the level. Turn up the volume, or
   use RX AGC, if they are now too quiet.
-- **DB25-D PRO paused** (Regula u53). The radio is experimental, with numerous known issues, and its development is
-  paused. v0.5.1 is its last image: CI and later releases leave it out (crucible.toml `[[paused]]`). The flasher still
-  lists it, offers only v0.5.1 and older, and says it is experimental. The Codeplug Editor still reads and writes it,
-  with a note that some features might be broken. Its board files and release downloads stay.
+- **DM-36 update mode.** The flasher's update-mode steps for the DM-36 are user steps: hold PTT and SK1 (the bottom
+  side key, not the key next to PTT) and turn the radio on; the green LED lights. Confirmed on a radio.
+- **Why P25 changed.** The [P25 page](https://tinker.wc8mi.net/crucible/docs/p25.html) explains the codec errors for
+  users, in Simplified Technical English. The release notes have the same text.
+- **All channels** (#159, u61). A virtual zone after the VFO in the Zones list: every channel in use, in number order,
+  with no 80-channel limit. Read-only, never stored and never scanned.
+- **Zone steps stop at the VFO first** (#158, u60), as the Zones list does: VFO, All channels, zone 1 to zone n, and
+  around. VFO/Channel goes back to the zone you left.
+- **Faster scan** (#157, u62). A zone or VFO stop that reads clearly empty moves on before the dwell: FM at 75 ms,
+  digital at 100 ms. A carrier heard once on the stop keeps the full dwell. The debug link has a `scan` view section
+  with the stop times.
+- **P25 and NXDN talk group names** (#152, u54). Home, Large text, Dual Watch and the P25 call screen name the called
+  talk group or unit from Contacts, as DMR does.
+- **NXDN RAN-only calls** (#151, u55). A conventional NXDN channel with no TX contact and no RX group list sends a
+  RAN-only call (Null Group ID 0) instead of a call to group 1, and shows **RAN only**. Ported from DM32-nxdn-p25
+  (GPL-3.0-or-later; CREDITS.md).
+- **DB25-D PRO: Digital AGC RX default -27 dBFS** (#155), the owner's choice for that radio.
+- **M17 Codec 2 reference check** (#154). Host tests hold the Codec 2 frames and levels to a reference coder. No
+  firmware change.
 
 ## v0.5.1, December 1, 2026
 
@@ -275,16 +290,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.5.1`](https://github.com/wc8mi/crucible/releases/tag/v0.5.1) (full release) |
-| Firmware source | `54139b02` |
+| Version | [`v0.6.0`](https://github.com/wc8mi/crucible/releases/tag/v0.6.0) (full release) |
+| Firmware source | `c74d2ed4` |
 | Upstream main included | `55bfb9ab` |
-| ZIP | `crucible-v0.5.1.zip` |
-| ZIP SHA-256 | `1b19509bc0da3eac1634091279a183ccad6fc0f47689e765056b569ca594abd7` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO |
+| ZIP | `crucible-v0.6.0.zip` |
+| ZIP SHA-256 | `7bdf197d60a3dbb9b0fe9d208bf1b5c075e43c19685195a2bce1f59d7ea89e4c` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO (experimental), DM-36 (experimental) |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.1).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.6.0).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026
