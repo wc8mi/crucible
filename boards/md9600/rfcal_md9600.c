@@ -48,13 +48,26 @@ static uint8_t points(uint8_t band)
 	return band == MD9600_VHF ? 5u : 9u;
 }
 
-static bool pa_ok(uint8_t band)
+// A PA row's byte at point i: a person's own value where own has one (power tuning, pa_tune_md9600.c; 0 = none),
+// else the factory's. own: MD9600_FACTORY_PA_ROWS x MD9600_PA_POINTS_MAX, or NULL for the factory rows alone. An own
+// value only stands in for a factory one: a radio without its factory rows transmits on none, own values or not
+static bool pa_point(uint8_t band, const uint8_t *own, uint8_t row, uint8_t i, int32_t *v)
+{
+	uint8_t b;
+	if (!md9600_cal_row_point(pa_row[row], band == MD9600_VHF, i, &b)) {
+		return false;
+	}
+	*v = own != NULL && own[row * MD9600_PA_POINTS_MAX + i] != 0u ? own[row * MD9600_PA_POINTS_MAX + i] : b;
+	return true;
+}
+
+static bool pa_ok(uint8_t band, const uint8_t *own)
 {
 	for (uint8_t i = 0; i < points(band); i++) {
 		int32_t prev = 0;
 		for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
 			int32_t v;
-			if (!md9600_cal_row(pa_row[l], point_hz(band, i), &v) || v <= prev) {
+			if (!pa_point(band, own, l, i, &v) || v <= prev) {
 				return false;
 			}
 			prev = v;
@@ -82,7 +95,7 @@ uint8_t md9600_cal_rf_rows(uint8_t band)
 	if (md9600_cal_row(MD9600_CAL_RX_TUNE, point_hz(band, 0), &v)) {
 		r |= MD9600_CALOK_RX;
 	}
-	if (pa_ok(band)) {
+	if (pa_ok(band, md9600_pa_tune_own(band))) {
 		r |= MD9600_CALOK_PA;
 	}
 	if (sql_ok(band)) {
@@ -102,17 +115,27 @@ static uint16_t x16(int32_t v)
 	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
 }
 
-bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac)
+// A PA row at hz from its points (own values in place of the factory's where own has them), on the factory curve
+static bool pa_row_at(uint32_t hz, const uint8_t *own, uint8_t row, uint16_t *dac)
 {
-	int32_t v;
-	if (row >= MD9600_FACTORY_PA_ROWS || !pa_ok(band_of_hz(hz)) || !md9600_cal_row(pa_row[row], hz, &v)) {
+	uint8_t band = band_of_hz(hz);
+	int32_t v[9];
+	if (row >= MD9600_FACTORY_PA_ROWS || !pa_ok(band, own)) {
 		return false;
 	}
-	*dac = x16(v);
+	for (uint8_t i = 0; i < points(band); i++) {
+		(void)pa_point(band, own, row, i, &v[i]);	// pa_ok read every point
+	}
+	*dac = x16(md9600_cal_curve(band == MD9600_VHF, v, hz));
 	return *dac != 0;
 }
 
-bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
+bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac)
+{
+	return pa_row_at(hz, md9600_pa_tune_own(band_of_hz(hz)), row, dac);
+}
+
+static bool apc(uint32_t hz, const uint8_t *own, uint8_t power, uint16_t *dac)
 {
 	uint8_t band = band_of_hz(hz);
 	const pa_band_t *b = &pa_band[band];
@@ -121,7 +144,7 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 		return false;
 	}
 	for (uint8_t r = 0; r < MD9600_FACTORY_PA_ROWS; r++) {
-		if (!md9600_cal_pa_row(hz, r, &row[r])) {
+		if (!pa_row_at(hz, own, r, &row[r])) {
 			return false;
 		}
 	}
@@ -147,6 +170,65 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	}
 	*dac = lv[power];
 	return true;
+}
+
+bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
+{
+	return apc(hz, md9600_pa_tune_own(band_of_hz(hz)), power, dac);
+}
+
+void md9600_cal_pa_range(uint8_t band, uint8_t *min, uint8_t *max)
+{
+	// From one step over the band's zero point (no row may sit where the PA gives nothing) to the most drive a level
+	// gets. md9600_cal_pa_check then asks for every level to transmit, which a low row 0 can still fail
+	*min = band < 2u ? (uint8_t)(pa_band[band].floor / 16u + 1u) : 0xFFu;
+	*max = (uint8_t)(MD9600_APC_MAX / 16u);
+}
+
+bool md9600_cal_pa_check(uint8_t band, const uint8_t *own)
+{
+	uint8_t min, max;
+	if (band >= 2u) {
+		return false;
+	}
+	md9600_cal_pa_range(band, &min, &max);
+	for (uint8_t r = 0; r < MD9600_FACTORY_PA_ROWS; r++) {
+		for (uint8_t i = 0; i < points(band); i++) {
+			uint8_t v = own[r * MD9600_PA_POINTS_MAX + i];
+			if (v != 0u && (v < min || v > max)) {
+				return false;
+			}
+		}
+	}
+	// Every level transmits at every point with these rows: the rows rise, and the levels they give rise too
+	for (uint8_t i = 0; i < points(band); i++) {
+		for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
+			uint16_t d;
+			if (!apc(point_hz(band, i), own, l, &d)) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+bool md9600_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v)
+{
+	int32_t x;
+	if (band >= 2u || row >= MD9600_FACTORY_PA_ROWS || point >= points(band) || !pa_point(band, NULL, row, point, &x)) {
+		return false;
+	}
+	*v = (uint8_t)x;
+	return true;
+}
+
+uint16_t md9600_cal_apc_level(uint8_t band, uint8_t point, uint8_t power)
+{
+	uint16_t d;
+	if (band >= 2u || point >= points(band) || !md9600_cal_apc(point_hz(band, point), power, &d)) {
+		return 0xFFFFu;
+	}
+	return d;
 }
 
 uint16_t md9600_cal_apc_floor(uint8_t band)

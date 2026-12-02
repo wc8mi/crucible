@@ -1138,11 +1138,14 @@ tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, li
 
 - SET and CLEAR are refused (7) while transmitting, and when the board can't store them.
 - SET answers bad argument (2) for an unknown band, a wrong length, a value outside the band's range, or rows that
-  don't rise at a point. The board then stores nothing. It never adjusts a value to fit.
+  don't rise at a point (a board may ask more, such as every power level still transmitting). The board then
+  stores nothing. It never adjusts a value to fit.
 - The board checks the stored values again when it uses them. A band that fails is ignored, and its factory values
   apply.
 
-`rfoundry_debug.py patune` prints the description and each band's values.
+`rfoundry_debug.py patune` prints the description and each band's values (`--json` as JSON). `patune set BAND ROW POINT
+VALUE ...` changes own values and keeps the band's others (`factory` for VALUE removes one); `patune clear` removes them
+all. The Codeplug Editor's Power tuning dialog does the same.
 
 ## 4. Safety
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # TYT MD-9600 / Retevis RT90 (mobile): STM32F405VG + HR_C6000 + two RF chains (VHF, UHF), each with its own synthesizer
 # (SKY72310 on V1-V3, "PLL1590" on V4, LMX2571 on V4A / V5) and IF receiver (AK2365A on V1-V4) + ST7567 128x64 LCD and
 # 25Q128 flash on SPI2 (docs/spec/hardware-md9600.md). One image for every board revision: the revision is chosen at
@@ -20,6 +21,8 @@ MD9600_REV_PROBE ?= 0
 MCU_DEFS   += -DMD9600_REV_PROBE=$(MD9600_REV_PROBE)
 # The board revision is a hardware option (hwopt_md9600.c, hal/hal_hwopt.h)
 BOARD_HWOPTS := y
+# Transmit power tuning from the factory PA rows (pa_tune_md9600.c, hal/hal_pa_tune.h)
+BOARD_PA_TUNE := y
 BOARD_DIRS := boards/md9600 drivers/display/st7567 drivers/flash/spi_nor drivers/input/keymatrix drivers/input/quadrature \
 	drivers/cal/calblock drivers/input/adckeys platform/stm32f4/hrc platform/stm32f4/spi_flash drivers/modem/hrc6000 drivers/modem/hrc_common \
 	drivers/gps/nmea_line drivers/gps/gps_rx platform/stm32f4/gps_uart drivers/rf/subaudio

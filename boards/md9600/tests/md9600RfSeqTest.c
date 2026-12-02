@@ -1039,6 +1039,19 @@ bool md9600_flash_read_security(uint8_t reg, uint32_t offset, void *buf, uint32_
 	return true;
 }
 
+// No stored power tuning (md9600PaTuneTest tests it): the factory rows alone
+bool md9600_flash_pa_load(uint8_t own[56])
+{
+	memset(own, 0, 56);
+	return false;
+}
+
+bool md9600_flash_pa_store(const uint8_t own[56])
+{
+	(void)own;
+	return false;
+}
+
 static void cal_put(uint32_t off, uint8_t v, uint32_t n)
 {
 	for (uint32_t i = 0; i < n; i++) {

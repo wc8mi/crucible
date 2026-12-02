@@ -113,6 +113,9 @@ AIR = 0x24                          # the air interface on the bench (CONFIG_AIR
 AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
+PATUNE = 0x29                       # transmit power tuning (CONFIG_PA_TUNE; docs/spec/debuglink.md 3.31)
+PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_SET, PATUNE_OP_CLEAR = range(4)
+PATUNE_NONE = 0xFFFF
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
@@ -370,7 +373,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "patune": ("show",), "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -787,6 +790,29 @@ class DebugLink:
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
         self.request(HWOPT, bytes([HWOPT_OP_SET, option, choice]))
+
+    # ── transmit power tuning (CONFIG_PA_TUNE, docs/spec/debuglink.md 3.31) ──
+    def patune_info(self):
+        """The tuning's description: {unit, rows: [names], levels, bands: [{name, hz: [...], min, max, ignored}]}.
+        Raises DebugLinkError (status 4) on a radio without tuning."""
+        kv = parse_kv(self.request(PATUNE, bytes([PATUNE_OP_INFO]))[1].decode("ascii", "replace"))
+        return patune_info_parse(kv)
+
+    def patune_get(self, band, info):
+        """A band's values: {factory, own, levels}, each a list of rows (levels: of power levels) of one value per
+        point; None where there is none (no own value: the factory's applies; a level that can't transmit there)"""
+        data = self.request(PATUNE, bytes([PATUNE_OP_GET, band]))[1]
+        return patune_get_parse(data, len(info["rows"]), info["levels"], len(info["bands"][band]["hz"]))
+
+    def patune_set(self, band, values):
+        """Store a band's own values, row by row (None: the factory value). Raises DebugLinkError (status 5) for a
+        value out of range or rows that don't rise, (status 7) while transmitting or when it can't be stored."""
+        self.request(PATUNE, bytes([PATUNE_OP_SET, band]) +
+                     b"".join(struct.pack("<H", PATUNE_NONE if v is None else v) for v in values))
+
+    def patune_clear(self):
+        """Remove every own value: back to the factory values"""
+        self.request(PATUNE, bytes([PATUNE_OP_CLEAR]))
 
     # ── the air interface (CONFIG_AIR_RAW, docs/spec/debuglink.md 3.28) ──
     def air_status(self):
@@ -2959,6 +2985,73 @@ def cmd_watchdog(link, a):
                 print(f"{k}={v}")
 
 
+def patune_info_parse(kv):
+    rows = int(kv.get("patune.rows", "0"))
+    bands = []
+    for b in range(int(kv.get("patune.bands", "0"))):
+        hz = kv.get(f"patune.{b}.hz", "")
+        bands.append({"name": kv.get(f"patune.{b}.name", ""), "hz": [int(x) for x in hz.split("|") if x],
+                      "min": int(kv.get(f"patune.{b}.min", "0")), "max": int(kv.get(f"patune.{b}.max", "0")),
+                      "ignored": kv.get(f"patune.{b}.ignored") == "1"})
+    return {"unit": kv.get("patune.unit", ""), "rows": [kv.get(f"patune.row.{r}.name", "") for r in range(rows)],
+            "levels": int(kv.get("patune.levels", "0")), "bands": bands}
+
+
+def patune_get_parse(data, rows, levels, points):
+    v = [None if x == PATUNE_NONE else x for x in struct.unpack(f"<{len(data) // 2}H", data[:len(data) // 2 * 2])]
+    if len(v) != (2 * rows + levels) * points:
+        raise DebugLinkError(f"patune: {len(v)} values, expected {(2 * rows + levels) * points}")
+    table = [v[i:i + points] for i in range(0, len(v), points)]
+    return {"factory": table[:rows], "own": table[rows:2 * rows], "levels": table[2 * rows:]}
+
+
+def patune_band(info, name):
+    names = [b["name"].lower() for b in info["bands"]]
+    if name.isdigit() and int(name) < len(names):
+        return int(name)
+    if name.lower() in names:
+        return names.index(name.lower())
+    raise DebugLinkError(f"patune: no band {name!r}; the bands are {', '.join(b['name'] for b in info['bands'])}")
+
+
+def cmd_patune(link, a):
+    info = link.patune_info()
+    if a.op == "clear":
+        link.patune_clear()
+        print("power tuning removed: the factory values apply")
+        return 0
+    if a.op == "set":
+        # BAND, then ROW POINT VALUE triples; VALUE "factory" removes an own value. The band's other own values stay
+        if len(a.args) < 4 or (len(a.args) - 1) % 3:
+            print("patune set: BAND then ROW POINT VALUE ... (VALUE a number or 'factory')", file=sys.stderr)
+            return 2
+        b = patune_band(info, a.args[0])
+        cur = link.patune_get(b, info)
+        own = [list(r) for r in cur["own"]]
+        for i in range(1, len(a.args), 3):
+            r, p, v = int(a.args[i]), int(a.args[i + 1]), a.args[i + 2]
+            own[r][p] = None if v == "factory" else int(v)
+        link.patune_set(b, [v for row in own for v in row])
+        print(f"{info['bands'][b]['name']}: stored")
+        return 0
+    out = {"info": info, "bands": [link.patune_get(b, info) for b in range(len(info["bands"]))]}
+    if a.json:
+        print(json.dumps(out, indent=1))
+        return 0
+    print(f"unit: {info['unit']}; rows: {', '.join(info['rows'])} (the factory's names, not measured power)")
+    for b, band in enumerate(info["bands"]):
+        v = out["bands"][b]
+        print(f"\n{band['name']} ({band['min']}-{band['max']})" + ("  IGNORED: the factory values apply" if band["ignored"] else ""))
+        print("MHz      " + "".join(f"{r:>12}" for r in info["rows"]))
+        for p, hz in enumerate(band["hz"]):
+            cells = []
+            for r in range(len(info["rows"])):
+                f, o = v["factory"][r][p], v["own"][r][p]
+                cells.append(f"{'-' if f is None else f:>5}" + (f" > {o:<4}" if o is not None else "       "))
+            print(f"{hz / 1e6:<9.3f}" + "".join(cells))
+    return 0
+
+
 def cmd_hwopt(link, a):
     opts = link.hwopts()
     if a.option is not None:
@@ -3221,8 +3314,20 @@ def self_test():
         check(changes_radio(reboot) and not changes_radio(view) and changes_radio(ap_(cmd="ptt")) and
               changes_radio(ap_(cmd="crash", op="test")) and not changes_radio(ap_(cmd="crash", op="show")) and
               changes_radio(ap_(cmd="hwopt", option="x", choice="V4")) and not changes_radio(ap_(cmd="hwopt", option=None, choice=None)) and
-              changes_radio(ap_(cmd="reg", chip=1, reg=2, value=3)) and not changes_radio(ap_(cmd="reg", chip=1, reg=2, value=None)),
+              changes_radio(ap_(cmd="reg", chip=1, reg=2, value=3)) and not changes_radio(ap_(cmd="reg", chip=1, reg=2, value=None)) and
+              changes_radio(ap_(cmd="patune", op="set")) and changes_radio(ap_(cmd="patune", op="clear")) and
+              not changes_radio(ap_(cmd="patune", op="show")),
               "restart and write commands told from reads")
+        info = patune_info_parse(parse_kv("patune.unit=drive step\npatune.rows=2\npatune.levels=1\npatune.bands=1\n"
+                                          "patune.row.0.name=5 W\npatune.row.1.name=40 W\npatune.0.name=UHF\n"
+                                          "patune.0.points=2\npatune.0.hz=400000000|410000000\npatune.0.min=28\n"
+                                          "patune.0.max=218\npatune.0.ignored=1\n"))
+        vals = patune_get_parse(struct.pack("<10H", 65, 66, 119, 120, 70, PATUNE_NONE, PATUNE_NONE, PATUNE_NONE, 1040,
+                                            PATUNE_NONE), 2, 1, 2)
+        check(info["rows"] == ["5 W", "40 W"] and info["bands"][0]["hz"] == [400000000, 410000000] and
+              info["bands"][0]["ignored"] and patune_band(info, "uhf") == 0 and
+              vals == {"factory": [[65, 66], [119, 120]], "own": [[70, None], [None, None]], "levels": [[1040, None]]},
+              "power tuning description and values parsed")
         try:
             pick_port(None, True)
             refused = False
@@ -3366,6 +3471,11 @@ def main(argv=None):
     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
+    p = sub.add_parser("patune", help="transmit power tuning: show, set BAND ROW POINT VALUE ..., clear "
+                       "(docs/spec/debuglink.md 3.31). A wrong value can damage the PA: read docs first")
+    p.add_argument("op", nargs="?", default="show", choices=["show", "set", "clear"])
+    p.add_argument("args", nargs="*")
+    p.add_argument("--json", action="store_true", help="show: the description and values as JSON")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
@@ -3499,6 +3609,8 @@ def main(argv=None):
                 return cmd_watchdog(link, a)
             elif a.cmd == "hwopt":
                 return cmd_hwopt(link, a)
+            elif a.cmd == "patune":
+                return cmd_patune(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
             elif a.cmd == "air":

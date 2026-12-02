@@ -184,6 +184,9 @@ const board_t board = {
 #endif
 	.hwopts = md9600_hwopts,
 	.hwopt_count = MD9600_HWOPT_COUNT,
+#if CONFIG_PA_TUNE
+	.pa_tune = &md9600_pa_tune,
+#endif
 };
 
 // hardware-md9600.md 1.2: an 8 MHz HSE; SYSCLK 72 MHz from a 2 MHz PLL input (M 4, N 72, P 2), USB 48 MHz (Q 3),
@@ -326,6 +329,7 @@ void board_init(void)
 	md9600_power.init();
 	md9600_flash_init();
 	md9600_cal_load();
+	md9600_pa_tune_load();	// after the calibration: a stored tuning is checked against the factory rows
 #if CONFIG_NET_PPP && CONFIG_USB_NETWORK
 	hostlink_ppp_set_usb(&usb_ncm_netif);
 #endif

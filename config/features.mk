@@ -299,8 +299,9 @@ CONFIG_WATCHDOG ?= y
 CONFIG_SUPPORT_INFO ?= y
 # transmit power tuning: a person's own power amplifier drive values, used in place of the factory calibration and
 # stored apart from it (hal/hal_pa_tune.h); the debug link's PATUNE command reads and writes them for the Codeplug
-# Editor (docs/spec/debuglink.md 3.31). Only where the board offers it (board.pa_tune). Needs nothing else
-CONFIG_PA_TUNE ?= y
+# Editor (docs/spec/debuglink.md 3.31). Only where the board offers it (BOARD_PA_TUNE := y in its board.mk, board.pa_tune);
+# on the others it isn't written (below). Needs nothing else
+CONFIG_PA_TUNE ?= $(if $(filter y,$(BOARD_PA_TUNE)),y,n)
 # the fault trace: a CPU fault prints its registers on the host UART, three framed lines a second apart, before the
 # restart (core/crash/crash_trace.c, tools/rfoundry_fault_trace.py; docs/spec/crash-log.md 2.3). Only where the host port is
 # a UART the fault handler can drive polled: the HR_C7000 radios (the STM32 radios' config.mk turn it off: USB only).
@@ -415,6 +416,11 @@ PANEL_W := $(shell sed -n 's/^gallery = "\([0-9][0-9]*\)x.*/\1/p' boards/$(BOARD
 # the board's config.mk (tools/boards.py reads this reason too)
 ifneq ($(shell test "0$(PANEL_W)" -ge 220 && echo y),y)
 BOARD_UNSUPPORTED += FONT_BIG	# the 9x18 font is drawn only on panels 220 px and wider
+endif
+# Transmit power tuning needs the board's own tuning (BOARD_PA_TUNE := y in its board.mk); with no line in the other
+# boards' config.mk (tools/boards.py reads this reason too)
+ifneq ($(BOARD_PA_TUNE),y)
+BOARD_NOT_WRITTEN += PA_TUNE	# no power tuning for this radio's amplifier yet
 endif
 
 # Dependencies

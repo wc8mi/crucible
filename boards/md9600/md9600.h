@@ -72,6 +72,19 @@ bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac);	// a factory PA
 uint16_t md9600_cal_apc_floor(uint8_t band);	// the drive where the PA's output reaches zero (the ramp's ends)
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open);	// 12-bit noise readings
 uint8_t md9600_cal_rf_rows(uint8_t band);	// MD9600_CALOK_* bits for a band (md9600_band_t)
+// Power tuning (pa_tune_md9600.c, hal_pa_tune.h): a person's own PA row bytes in place of the factory's. own tables
+// are MD9600_FACTORY_PA_ROWS x MD9600_PA_POINTS_MAX bytes, row by row, 0 where the factory value applies
+#define MD9600_PA_POINTS_MAX	9u
+void md9600_cal_pa_range(uint8_t band, uint8_t *min, uint8_t *max);	// an own value's range, in row bytes
+bool md9600_cal_pa_check(uint8_t band, const uint8_t *own);	// in range, and every level transmits at every point
+uint16_t md9600_cal_apc_level(uint8_t band, uint8_t point, uint8_t power);	// drive in force; 0xFFFF: none
+bool md9600_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v);	// a factory PA row's byte
+const uint8_t *md9600_pa_tune_own(uint8_t band);	// the own table in force; NULL: the factory rows alone
+void md9600_pa_tune_load(void);		// board_init, after md9600_cal_load: the stored tuning, checked
+extern const hal_pa_tune_t md9600_pa_tune;
+// The power tuning record (store_md9600.h) on the data flash; false when there is none or no flash
+bool md9600_flash_pa_load(uint8_t own[56]);
+bool md9600_flash_pa_store(const uint8_t own[56]);
 
 // Board revision in use and the RF state (radio_md9600.c, rfseq_md9600.c)
 md9600_rev_state_t md9600_rev_state(void);
