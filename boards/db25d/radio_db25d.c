@@ -834,6 +834,17 @@ static void volume(uint8_t percent)
 	volume_apply();
 }
 
+// CHIP_REG on the HR_C7000 (hardware-db25d.md 4.2): chip 2 its registers at byte offset page << 8 | reg, chip 3 its
+// codec's byte registers (page 0). For bench pokes of the audio path (the FM line out route, the line out gain); the
+// driver's next set-up of a register puts its own value back. No write while the radio transmits
+bool db25d_modem_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (modem.buf == NULL || (write && transmitting) || (chip == 3 && page != 0)) {
+		return false;	// modem.buf: not attached yet (init())
+	}
+	return hrc7000_bench_reg(&modem, chip == 3, chip == 3 ? reg : (uint16_t)(page << 8 | reg), val, write);
+}
+
 void db25d_radio_diag(db25d_radio_diag_t *d)
 {
 	d->main_id = db25d_rf_main_id();

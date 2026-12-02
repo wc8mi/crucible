@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D RF chips (rfchip_db25d.h; docs/spec/hardware-db25d.md 4.2, 4.8). Both chips sit on one bit-banged 3-wire bus
 // with an enable each; every part answers the same frame, so each chip gets an rfbus_3w_t and its driver.
 #include "rfchip_db25d.h"
@@ -261,6 +262,12 @@ bool db25d_main_is_fd6818(void)
 // on the bus: no driver follows a write, and its next set-up overwrites it
 bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
+	if (chip == 2 || chip == 3) {
+		return db25d_modem_reg(chip, page, reg, val, write);	// the HR_C7000 and its codec
+	}
+	if (chip == 4 && page <= 1) {
+		return page == 0 ? hrc_bench_pin(reg, val, write) : hrc_bench_mux(reg, val, write);	// the SoC's pins, IO mux
+	}
 	chip_t k = chip == 0 ? main_chip : chip == 1 ? lo_chip : CHIP_NONE;
 	if (k == CHIP_NONE || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu)) {
 		return false;	// CHIP_NONE also before db25d_rf_init identified the chips

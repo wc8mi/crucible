@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // GPIO by pin index 0-95 (docs/spec/hardware-dm32.md 3.9). DesignWare APB GPIO: DR / DDR are whole-bank registers, so
 // every change is a read-modify-write with interrupts off (the modem interrupts switch PA and LNA pins).
 #include "platform.h"
@@ -15,6 +16,36 @@ static void bank_rmw(uint32_t reg, uint32_t bit, bool set)
 void hrc_pin_write(uint8_t pin, bool level)
 {
 	bank_rmw(hrc_gpio_bank(pin) + GPIO_DR, hrc_gpio_bit(pin), level);
+}
+
+bool hrc_bench_pin(uint8_t pin, uint32_t *val, bool write)
+{
+	if (pin >= 96u || (write && *val > 1u)) {
+		return false;
+	}
+	uint32_t bank = hrc_gpio_bank(pin), bit = hrc_gpio_bit(pin);
+	bool out = (REG32(bank + GPIO_DDR) & bit) != 0;
+	if (write) {
+		if (!out) {
+			return false;
+		}
+		bank_rmw(bank + GPIO_DR, bit, *val != 0);
+	}
+	*val = (REG32(bank + (out ? GPIO_DR : GPIO_EXT)) & bit) != 0;
+	return true;
+}
+
+bool hrc_bench_mux(uint8_t bit, uint32_t *val, bool write)
+{
+	if (bit >= 96u || (write && *val > 1u)) {
+		return false;
+	}
+	uint32_t reg = SYS_BASE + 0x034u + (uint32_t)(bit / 32u) * 4u, mask = 1u << (bit % 32u);
+	if (write) {
+		bank_rmw(reg, mask, *val != 0);
+	}
+	*val = (REG32(reg) & mask) != 0;
+	return true;
 }
 
 void hrc_pin_out(uint8_t pin, bool level)
