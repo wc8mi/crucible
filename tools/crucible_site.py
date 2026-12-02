@@ -249,6 +249,13 @@ WORDS = {
                                            'open the backup file in Channels.',
     'flash.restore.codeplug_lead': 'When the radio starts again, connect it. The installer compares the channels and '
                                    'settings with the backup. Then it writes the differences.',
+    # Windows "Access denied": Zadig alone may not replace the manufacturer's driver (field report, 2026-12-02). The
+    # docs section has the full steps (site/crucible/docs/update.md, "Windows: the update mode driver")
+    'flash.win.step2': 'Put the radio in update mode and connect it. In Device Manager, uninstall Digital Radio in USB '
+                       'mode. Select "Delete the driver software for this device". Then connect the radio again.',
+    'flash.err.usb_busy': "The radio's USB connection is in use or not permitted. Close other programs that use the "
+                          'radio, then try again. On Windows, update mode must have the WinUSB driver. Refer to Docs, '
+                          '"Windows: the update mode driver". On Linux, your user must have access to the USB device.',
 }
 
 # Each radio's own words (site/crucible/radios/<id>/, the radio's place: check_generic): update-mode.toml, the steps

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Installing
 
@@ -202,11 +203,14 @@ can open it until you install one. Do this once per computer, with Zadig:
 1. Download Zadig from [zadig.akeo.ie](https://zadig.akeo.ie) and run it. It needs no install.
 2. Put the radio in its bootloader (your radio's keys are in its [Radio reference](23-radios.md) section) and plug it
    in.
-3. In Zadig's list, pick **Digital Radio in USB mode**. The USB ID boxes show `0483` `DF11`. If it isn't listed,
+3. If the manufacturer's driver is installed, remove it first: in Device Manager, uninstall **Digital Radio in USB
+   mode** with **Delete the driver software for this device** checked, then replug the radio in its bootloader.
+   Zadig alone may not replace it, and the installer then fails with "Access denied".
+4. In Zadig's list, pick **Digital Radio in USB mode**. The USB ID boxes show `0483` `DF11`. If it isn't listed,
    choose **Options > List All Devices**.
-4. Choose **WinUSB** as the driver (to the right of the green arrow) and click **Install Driver** (or **Replace
+5. Choose **WinUSB** as the driver (to the right of the green arrow) and click **Install Driver** (or **Replace
    Driver**). Wait until Zadig says it succeeded.
-5. Unplug the radio, put it back in its bootloader and connect again.
+6. Unplug the radio, put it back in its bootloader and connect again.
 
 Only the bootloader needs this. The radio's serial port, once it runs RadioFoundry, works without a driver.
 
