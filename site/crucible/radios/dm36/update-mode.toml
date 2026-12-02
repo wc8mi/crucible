@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 David Behnke
 # The steps that put the radio in update mode, in the words of ADR 001 (tools/crucible_site.py update_mode): the keys of
-# board.toml [flash.bootloader] (PTT and SK1, reported), the rest as on the radio whose boot ROM stub it shares; the way
+# board.toml [flash.bootloader] (PTT and SK1, confirmed on a radio), the rest as on the radio whose boot ROM stub it shares; the way
 # in when the install through the cable fails
 steps = [
 	"Set the radio to OFF.",
