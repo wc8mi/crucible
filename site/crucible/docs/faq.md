@@ -64,6 +64,9 @@ to [DMR ID database](channels.md#dmr-id-database).
 Use Google Chrome or Microsoft Edge on a computer with Windows, macOS or Linux. A phone, Safari and Firefox cannot
 connect to the radio.
 
+On Windows, update mode must have the WinUSB driver. Refer to
+[Windows: the update mode driver](update.md#windows-the-update-mode-driver).
+
 ## Why does the scan stay on a channel for 5 s?
 
 Crucible uses a scan delay of 5 s. RadioFoundry uses 2 s. Change it in **Settings > Talk & listen > Scan delay**.
