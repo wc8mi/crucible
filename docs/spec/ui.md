@@ -621,16 +621,23 @@ marker. A value that isn't a `keyfn_t`, or isn't allowed in its
 slot (monitor on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
 
 **Home keys.** A board may also list keys the menus need but that are printed as programmable keys (arrows printed P1,
-P2): `board.home_keys`, `home_key_names`, `home_key_count`, up to `KEYASSIGN_HOME_KEYS` (4). Their roles follow the
+P2, or QUICK and CONTEXT printed P1, P2 on a panel without * and #): `board.home_keys`, `home_key_names`, `home_key_count`, up to `KEYASSIGN_HOME_KEYS` (4). Their roles follow the
 side keys (`side_key_count + i`), in the same slots and Settings > Keys rows. A home key with a function in either slot
 sends `ACT_HOME_KEY_1 + i` on a press and a long press (`keyassign_build_home`, repeat kept). The UI turns that back
-first thing (`ui_svc_home_key`, `keyassign_home_event`): on Home (the bottom of the stack, no frequency being typed)
-the slot's function, or the key map's own action for Default, nothing for Nothing, and a long press's repeats send
+first thing (`ui_svc_home_key`, `keyassign_home_event`): on Home (the bottom of the stack, no frequency being typed,
+the keys not locked) the slot's function, or the key map's own action for Default, nothing for Nothing, and a long press's repeats send
 nothing once it has a function; on any other screen the key map's own action, so the arrows keep working in the menus.
 Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input engine gives only a key whose long action
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
-Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
+Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone"; on QUICK "Quick" and, held,
+"Key lock"; on CONTEXT "Context" and, held, "Talk target").
+While the keys are locked a home key sends its own action on Home too, so a long QUICK still unlocks whatever its long
+press is set to. A home key whose QUICK press has a function on Home (`keyassign_home_moves`) leaves Home without a
+quick settings key: a long OK on Home then opens quick settings, as on a radio without a QUICK key, and Home's hint
+says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
+settings (a long OK there). A moved CONTEXT press needs no such fallback: its Home actions (call back, the talk target)
+are functions a key can have, and lists keep CONTEXT.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 
@@ -665,6 +672,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `ui_svc_beep` kinds (key, error, message, battery low) | radio-features | `ui_svc_radio.c`: a table from `UI_BEEP_*` to `BEEP_*` (`BEEP_MESSAGE` is the new-message tone) |
 | `UI_FEAT_VOLUME`, `UI_SET_VOLUME` | radio-features | `ui_svc_radio.c`: the feature bit when `radio_volume_soft()` (no knob, a board volume hook); `ui_svc_storage.c`: the step in `settings_t.volume`, and `radio_req_volume` so it is in force at once. The UI side is the volume screen (`SCR_VOLUME`, opened by `ACT_VOLUME`) and Settings > Sound > Volume, both only with the feature (`radio-features.md` 4.2) |
 | `UI_SET_CLICK_SUPPRESS` | radio-features | `ui_svc_storage.c`: `trim_flags` bit 3 inverted (`SETTINGS_NO_CLICK_SUPPRESS`); `ui_svc_radio.c`: `hal_audio_t.click_suppress` at start-up and on each change. Settings > Sound > Click suppress, hidden on a board without the hook (`set_hidden`; `radio-features.md` 4.5) |
+| `UI_SET_SPEAKER` | radio-features | `ui_svc_storage.c`: `trim_flags` bits 4-5 (`SETTINGS_SPEAKER_*`), read through `hal_speaker_set()`; `ui_svc_radio.c`: `hal_audio_t.speaker_route` at start-up and on each change. Settings > Sound > Speaker (Radio, Mic speaker, Both), hidden unless the board has both speakers and the hook (`set_hidden`; `radio-features.md` 4.6) |
 | `UI_SET_DMR_ID` | storage-cps | `ui_svc_storage.c`: the codeplug's own DMR ID (`codeplug_dmr_id`); a set (1..`CODEPLUG_DMR_ID_MAX`) posts a storage job that calls `codeplug_set_dmr_id`, and the radio core takes the new ID when `codeplug_serial()` changes. A CPS read shows it |
 | `ui_svc_vibrate` patterns (message, call, emergency), `UI_FEAT_VIBRATE` | radio-features | `ui_svc_radio.c` (CONFIG_VIBRATE): a table from `UI_VIBE_*` to `VIBE_*` for `radio_req_vibrate`; the feature bit when the board has `hal_power_t.vibrate` (`radio-features.md` 4.1). Weak no-op otherwise |
 | `ui_svc_ptt_block`, `ui_svc_emergency_active` | input / dmr-ext | `ui_svc_radio.c`: `input_set_ptt_block`; `ui_svc_emergency.c`: `dmr_emergency_state` |

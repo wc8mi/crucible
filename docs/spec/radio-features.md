@@ -754,6 +754,23 @@ off instead gives `hal_audio_t.click_suppress(bool)`; it may report its mute's d
 Standby and power-off always switch the amplifier fully off, whatever the setting. Transmit has no case of its own. Which
 boards have it: [feature-matrix.md](../feature-matrix.md).
 
+### 4.6 Speaker route
+
+Some radios can play on more than one speaker: their own and a speaker microphone's. Such a board lists them in
+`hal_audio_t.speakers` (`SPEAKER_RADIO`, `SPEAKER_MIC`), names the set it plays on before a person chooses
+(`speaker_default`, 0 = `SPEAKER_RADIO`) and gives `speaker_route(set)`.
+
+| Item | What |
+|---|---|
+| Setting | Settings > Sound > Speaker: Radio, Mic speaker, Both. Shown only on a board with both speakers and the hook |
+| Default | The board's `speaker_default` |
+| Stored | `trim_flags` bits 4-5 (`SETTINGS_SPEAKER_*`), a `SPEAKER_*` set; 0, as in an older record, reads as the board's default ([settings-store.md](settings-store.md)) |
+| Applied | `ui_svc_apply` calls the hook at start-up and on each change, with `hal_speaker_set()`: only the board's speakers, never empty |
+| Board | Drives the enables of the set in force whenever its amplifier is on, the amplifier hang (`speaker_warm`, 4) included. A change while the amplifier is on moves the enables at once; a speaker left out goes off |
+
+The setting chooses where sound plays, not its level: volume, beeps and voice prompts are the same on every set. Which
+boards have it: [feature-matrix.md](../feature-matrix.md).
+
 ## 5. Power
 
 ### 5.1 Battery

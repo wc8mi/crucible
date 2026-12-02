@@ -123,6 +123,7 @@ WEAK const char *ui_svc_caller_text(uint8_t mode, uint32_t id, bool *database)
 WEAK const char *ui_svc_p25_name(uint32_t id) { (void)id; return ""; }
 // Without key assignment no home key sends ACT_HOME_KEY_n: every action is the key map's
 WEAK uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home) { (void)gesture; (void)home; return action; }
+WEAK bool ui_svc_home_key_moves(uint8_t action, bool hold) { (void)action; (void)hold; return false; }
 WEAK bool ui_svc_key_offered(uint8_t id, int32_t value) { (void)id; (void)value; return false; }
 WEAK void ui_svc_apply(uint8_t id, int32_t value) { (void)id; (void)value; }
 
@@ -289,6 +290,7 @@ static int32_t sat_squelch = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch, past th
 static int32_t p25_default[2] = { SETTINGS_P25_NAC, SETTINGS_P25_TG };	// the P25 radio default, past the table too
 static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the table too
 static int32_t click_suppress = 1;	// Click suppress, past the table too
+static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -330,6 +332,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return hold_updown;
 	if (id == UI_SET_CLICK_SUPPRESS)
 		return click_suppress;
+	if (id == UI_SET_SPEAKER)
+		return hal_speaker_set(board.audio, speaker_chosen);
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return rx_audio_preferences[id - UI_SET_RX_AGC_DMR];
@@ -433,6 +437,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 	}
 	if (id == UI_SET_CLICK_SUPPRESS) {
 		click_suppress = value != 0;
+		return true;
+	}
+	if (id == UI_SET_SPEAKER) {
+		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
+			return false;
+		speaker_chosen = (uint8_t)value;
 		return true;
 	}
 	if (id >= UI_SET_RAM_COUNT)

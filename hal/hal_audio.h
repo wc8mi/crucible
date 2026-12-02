@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #define AUDIO_RATE_HZ		8000
 #define AUDIO_BLOCK_SAMPLES	160	// 20 ms
@@ -86,6 +87,30 @@ typedef struct {
 	// Optional: the amplifier mute's drive now, percent (0 = playing, 100 = fully off; debug link audio.mute_duty).
 	// NULL: not reported
 	uint8_t (*mute_duty)(void);
+	// Optional: the speakers the amplifier can feed, as SPEAKER_* bits. With more than one, Settings > Sound >
+	// Speaker picks a non-empty set of them (radio-features.md 4.6): the UI calls speaker_route(set) at start-up and
+	// on each change, set only bits of speakers. speaker_default: the set before a person chose one (0 = SPEAKER_RADIO).
+	// A board keeps the amplifier hang (speaker_warm) on the set in force. 0 / NULL: one speaker, no setting
+	uint8_t speakers;
+	uint8_t speaker_default;
+	void (*speaker_route)(uint8_t set);
 } hal_audio_t;
+
+// hal_audio_t.speakers bits
+enum {
+	SPEAKER_RADIO = 1u << 0,	// the radio's own speaker
+	SPEAKER_MIC = 1u << 1,		// a speaker microphone's speaker
+	SPEAKER_ALL = SPEAKER_RADIO | SPEAKER_MIC,
+};
+
+// The speaker set in force for a stored choice (0: none chosen yet): only the board's speakers, never empty
+static inline uint8_t hal_speaker_set(const hal_audio_t *a, uint8_t chosen)
+{
+	uint8_t have = a != NULL ? (uint8_t)(a->speakers & SPEAKER_ALL) : 0u;
+	uint8_t s = (uint8_t)(chosen & have);
+	if (s == 0)
+		s = (uint8_t)(a != NULL && a->speaker_default != 0 ? a->speaker_default & SPEAKER_ALL : SPEAKER_RADIO);
+	return s;
+}
 
 #endif

@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include "storage/storage.h"
 #include "settings/settings.h"
+#include "hal_audio.h"
 #include "audio/rx_agc.h"
 #include "dsp/tx_level.h"
 #include "sim/sim_flash.h"
@@ -1722,6 +1723,36 @@ static void test_settings_click_suppress(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Speaker (Crucible; trim_flags bits 4-5, radio-features.md 4.6): none chosen in a new or older record, a set kept
+// across a load beside the other bits; hal_speaker_set gives the set in force
+static void test_settings_speaker(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK((d.trim_flags & SETTINGS_SPEAKER_MASK) == 0);
+
+	settings_t own = d, s;
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | (SPEAKER_ALL << SETTINGS_SPEAKER_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_ALL &&
+	      (s.trim_flags & SETTINGS_NO_CLICK_SUPPRESS));
+	own.trim_flags = SETTINGS_TRIM_VHF | (SPEAKER_MIC << SETTINGS_SPEAKER_SHIFT) | (SETTINGS_HOLD_UPDOWN_NOTHING << SETTINGS_HOLD_UPDOWN_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_MIC &&
+	      settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING);
+
+	static const hal_audio_t one = { .speakers = 0 }, two = { .speakers = SPEAKER_ALL },
+				 mic_first = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_MIC };
+	CHECK(hal_speaker_set(NULL, SPEAKER_MIC) == SPEAKER_RADIO);	// no audio: the radio's own
+	CHECK(hal_speaker_set(&one, SPEAKER_ALL) == SPEAKER_RADIO);	// one speaker: nothing to pick
+	CHECK(hal_speaker_set(&two, 0) == SPEAKER_RADIO && hal_speaker_set(&two, SPEAKER_MIC) == SPEAKER_MIC);
+	CHECK(hal_speaker_set(&two, SPEAKER_ALL) == SPEAKER_ALL);
+	CHECK(hal_speaker_set(&mic_first, 0) == SPEAKER_MIC && hal_speaker_set(&mic_first, SPEAKER_RADIO) == SPEAKER_RADIO);
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -2134,6 +2165,7 @@ int main(void)
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
 	test_settings_click_suppress();
+	test_settings_speaker();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();

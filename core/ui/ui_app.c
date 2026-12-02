@@ -73,10 +73,17 @@ static bool has_unlock_key;
 static int16_t knob_last = -1;	// the volume knob's position last seen, -1 = none since start-up
 static char home_hint[32];
 
-// The hint's keys part, in the language in use: the quick settings key, or holding OK on a radio without it
+// Quick settings on Home from a long OK: a radio without a QUICK key, or one whose QUICK press is a home key the user
+// gave another function there (Settings > Keys, board.home_keys; ui.md 3.1)
+static bool quick_on_long_ok(void)
+{
+	return !has_quick_key || ui_svc_home_key_moves(ACT_QUICK, false);
+}
+
+// The hint's keys part, in the language in use: the quick settings key, or holding OK when no key opens them on Home
 static const char *home_hint_keys(void)
 {
-	return has_quick_key ? TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick") :
+	return !quick_on_long_ok() ? TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick") :
 		TR(HOME_HINT_MENU_HOLD_QUICK, "OK Menu  Hold OK Quick");
 }
 #if CONFIG_HOTSPOT
@@ -1331,8 +1338,8 @@ bool ui_home_key(const input_event_t *ev)
 	}
 	if (ev->gesture == GESTURE_LONG) {
 		if (ev->action == ACT_SELECT) {
-			if (!has_quick_key)
-				ui_push(SCR_QUICK, 0);	// few-key boards: long SELECT is QUICK
+			if (quick_on_long_ok())
+				ui_push(SCR_QUICK, 0);	// few-key boards, or QUICK moved off Home: long SELECT is QUICK
 			else
 				ui_try_save_channel();
 			return true;
@@ -2517,12 +2524,13 @@ void ui_app_key(const input_event_t *ev)
 	if (radio_view != NULL)
 		view = ui_dual_view(radio_view);
 #endif
-	// A programmed home key (P1, P2: board.home_keys): its function on Home, its arrow everywhere else. Home is the
-	// bottom of the stack, not while a frequency is typed there
+	// A programmed home key (P1, P2: board.home_keys): its function on Home, its own action everywhere else. Home is
+	// the bottom of the stack, not while a frequency is typed there, and not while the keys are locked: the key's own
+	// long press still unlocks (a long QUICK), whatever its long press does on Home
 	input_event_t home_ev;
 	if (ev->action >= ACT_HOME_KEY_1 && ev->action <= ACT_HOME_KEY_4) {
 		home_ev = *ev;
-		home_ev.action = ui_svc_home_key(ev->action, ev->gesture, sp == 0 && !ui_st.entry);
+		home_ev.action = ui_svc_home_key(ev->action, ev->gesture, sp == 0 && !ui_st.entry && !ui_st.locked);
 		if (home_ev.action == ACT_NONE)
 			return;
 		ev = &home_ev;

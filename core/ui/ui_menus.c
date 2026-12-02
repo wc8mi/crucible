@@ -7700,6 +7700,11 @@ static const tr_id_t n_sigout_local[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VAL
 #define LIST(nm, syn_, sid, v, nms) { nm, syn_, ST_LIST, sid, sizeof v / sizeof v[0], { .values = v, .names = nms } }
 #define ACTION(nm, syn_, a) { nm, syn_, ST_ACTION, a, 0, { { 0, 0, 0, NULL } } }
 
+// Settings > Sound > Speaker: the hal_audio_t SPEAKER_* sets
+static const int16_t v_speaker[] = { SPEAKER_RADIO, SPEAKER_MIC, SPEAKER_ALL };
+static const tr_id_t n_speaker[] = { TRN(SPEAKER_VALUE_RADIO, "Radio"), TRN(SPEAKER_VALUE_MIC, "Mic speaker"),
+				     TRN(SPEAKER_VALUE_BOTH, "Both") };
+
 static const set_item_t s_sound[] = {
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
@@ -7715,6 +7720,8 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message tone"), NULL, UI_SET_MESSAGE_TONE),
 	// Only on a board with the hook (set_hidden)
 	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
+	// Only on a board with more than one speaker (set_hidden)
+	LIST(TRN(SET_LABEL_SPEAKER, "Speaker"), "speaker microphone route", UI_SET_SPEAKER, v_speaker, n_speaker),
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
@@ -8237,6 +8244,9 @@ static bool set_hidden(const set_item_t *s)
 		return !(feats() & UI_FEAT_BCAST);
 	if (s->type != ST_ACTION && s->id == UI_SET_CLICK_SUPPRESS)
 		return board.audio == NULL || board.audio->click_suppress == NULL;	// a board whose amplifier doesn't click
+	if (s->type != ST_ACTION && s->id == UI_SET_SPEAKER)	// one speaker: nothing to pick
+		return board.audio == NULL || board.audio->speaker_route == NULL ||
+		       (board.audio->speakers & SPEAKER_ALL) != SPEAKER_ALL;
 #if CONFIG_RX_EXT
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands
@@ -8568,8 +8578,9 @@ static const set_item_t *set_item_at(uint16_t i)
 }
 
 #if CONFIG_KEY_ASSIGN
-// A home key left at Default (P1, P2: board.home_keys) does on Home what its arrow does there: the zone. Say that
-// instead of "Default". NULL for any other key or value
+// A home key left at Default (P1, P2: board.home_keys) does on Home what its own key does there: an arrow the zone,
+// QUICK quick settings (held: key lock), CONTEXT the context actions (held: the talk target). Say that instead of
+// "Default". NULL for any other key or value
 static const char *home_key_default(uint8_t id, int32_t v)
 {
 	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);
@@ -8585,6 +8596,10 @@ static const char *home_key_default(uint8_t id, int32_t v)
 			return TR(KEYFN_VALUE_PREV_ZONE, "Prev zone");
 		if (a == ACT_NAV_RIGHT || a == ACT_USER_4 || a == ACT_ZONE_UP)
 			return TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
+		if (a == ACT_QUICK)	// ui_home_key; held, the lock key (ui_app_key)
+			return (k & 1u) ? TR(WORD_KEY_LOCK, "Key lock") : TR(KEYFN_VALUE_QUICK, "Quick");
+		if (a == ACT_CONTEXT)
+			return (k & 1u) ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") : TR(KEYFN_VALUE_CONTEXT, "Context");
 	}
 	return NULL;
 }

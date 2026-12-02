@@ -4253,6 +4253,21 @@ msgctxt "SIG_VALUE_SPEAKER_AIR"
 msgid "Speaker + air"
 msgstr "Altoparlante + onda"
 
+#: core/ui/ui_menus.c
+msgctxt "SPEAKER_VALUE_RADIO"
+msgid "Radio"
+msgstr "Radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SPEAKER_VALUE_MIC"
+msgid "Mic speaker"
+msgstr "Altop. mic"
+
+#: core/ui/ui_menus.c
+msgctxt "SPEAKER_VALUE_BOTH"
+msgid "Both"
+msgstr "Entrambi"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_VOLUME"
 msgid "Volume"
@@ -4317,6 +4332,11 @@ msgstr "Tono messaggio"
 msgctxt "SET_LABEL_CLICK_SUPPRESS"
 msgid "Click suppress"
 msgstr "Anti-clic"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SPEAKER"
+msgid "Speaker"
+msgstr "Altoparlante"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
@@ -4942,6 +4962,16 @@ msgstr " passo"
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
 msgstr " passi"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUICK"
+msgid "Quick"
+msgstr "Rapido"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_CONTEXT"
+msgid "Context"
+msgstr "Contesto"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SQUELCH_OPEN"

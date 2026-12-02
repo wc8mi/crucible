@@ -232,6 +232,17 @@ static void volume_apply(void);
 
 static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): db25d_speaker_pcm()
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
+// Settings > Sound > Speaker (hal_audio_t.speaker_route): the enables the amplifier drives, PTA24 the body speaker,
+// PTA15 the mic speaker. The body speaker only until a person picks another set: PTA15 low darkens the backlight on
+// the owner's radio, cause not found yet (hardware-db25d.md 3.3)
+static volatile uint8_t spk_set = SPEAKER_RADIO;
+
+// The enables on (low) for the set in force, or both off (high)
+static void speaker_enables(bool on)
+{
+	hrc_pin_write(PIN_SPK_BODY, !(on && (spk_set & SPEAKER_RADIO)));
+	hrc_pin_write(PIN_SPK_MIC, !(on && (spk_set & SPEAKER_MIC)));
+}
 
 // PTC18 picks what the speaker amplifier hears (3.3): high for the main chip's AF (FM), low for the modem's line out
 // (DMR voice and beeps, as the stock firmware's call start and beeps do)
@@ -252,13 +263,13 @@ static void speaker_pins(void)
 	bool amp = (on || warm_on) && allowed;
 	uint32_t s = hrc_irq_save();	// also called from the audio task (db25d_speaker_pcm): the pin writes are read-modify-write
 	if (!amp) {
-		hrc_pin_write(PIN_SPK_BODY, true);
+		speaker_enables(false);
 	}
 	speaker_source();
 	hrc_pin_write(PIN_SPK_SOURCE, !on);
 	hrc_pin_write(PIN_MIC_PATH, on);
 	if (amp) {
-		hrc_pin_write(PIN_SPK_BODY, false);
+		speaker_enables(true);	// the hang (warm) follows the set too
 	}
 	hrc_irq_restore(s);
 }
@@ -285,7 +296,19 @@ static void speaker_warm(bool on)
 #ifndef DB25D_SPEAKER_HANG_S
 #define DB25D_SPEAKER_HANG_S	5
 #endif
-const hal_audio_t db25d_audio = { HRC_AUDIO_PCM_OPS, .speaker_warm = speaker_warm, .speaker_hang_s = DB25D_SPEAKER_HANG_S };
+// A set change moves the enables at once if the amplifier is on (a call, the hang); a speaker left out goes off
+static void speaker_route(uint8_t set)
+{
+	set &= SPEAKER_ALL;
+	if (set == 0 || set == spk_set) {
+		return;
+	}
+	spk_set = set;
+	speaker_pins();
+}
+
+const hal_audio_t db25d_audio = { HRC_AUDIO_PCM_OPS, .speaker_warm = speaker_warm, .speaker_hang_s = DB25D_SPEAKER_HANG_S,
+				  .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_RADIO, .speaker_route = speaker_route };
 #endif
 
 static void set_mode(radio_mode_t m)
@@ -517,7 +540,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	// PTB14 raised here instead, the speaker popped at every key-up. That the microphone still reaches the chip is unchecked
 	db25d_main_af(DB25D_AF_MUTE);
 	hrc_pin_write(PIN_SPK_SOURCE, true);
-	hrc_pin_write(PIN_SPK_BODY, true);
+	speaker_enables(false);
 	hrc_pin_write(PIN_MIC_PATH, false);
 	// RX paths off (PTA23 stays high until the PA is selected)
 	hrc_pin_write(PIN_RX_FRONT_END, false);
@@ -809,6 +832,17 @@ static void volume(uint8_t percent)
 		speaker_pins();		// step 0 and back: the amplifier
 	}
 	volume_apply();
+}
+
+// CHIP_REG on the HR_C7000 (hardware-db25d.md 4.2): chip 2 its registers at byte offset page << 8 | reg, chip 3 its
+// codec's byte registers (page 0). For bench pokes of the audio path (the FM line out route, the line out gain); the
+// driver's next set-up of a register puts its own value back. No write while the radio transmits
+bool db25d_modem_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (modem.buf == NULL || (write && transmitting) || (chip == 3 && page != 0)) {
+		return false;	// modem.buf: not attached yet (init())
+	}
+	return hrc7000_bench_reg(&modem, chip == 3, chip == 3 ? reg : (uint16_t)(page << 8 | reg), val, write);
 }
 
 void db25d_radio_diag(db25d_radio_diag_t *d)

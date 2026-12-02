@@ -450,6 +450,35 @@ static void test_home_keys(void)
 #undef HE
 }
 
+// QUICK and CONTEXT as home keys (P1 / P2 on a panel without * and #): keyassign_home_moves says when one no longer
+// sends its own action on Home, so the UI offers quick settings on a long OK (ui.md 3.1)
+static void test_home_moves(void)
+{
+	enum { K_P1 = 5, K_P2 = 6 };
+	static const keymap_entry_t qb[] = {
+		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+		{ K_SK1, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+		{ K_P1, ACT_QUICK, ACT_QUICK, false, false, 0 },
+		{ K_P2, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },
+	};
+	enum { QN = sizeof(qb) / sizeof(qb[0]) };
+	static const uint8_t home[] = { K_P1, K_P2 };
+	uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+#define HM(a, h) keyassign_home_moves(qb, QN, home, 2, 1, s, a, h)
+	CHECK(!HM(ACT_QUICK, false) && !HM(ACT_QUICK, true) && !HM(ACT_CONTEXT, false));	// no marker: the key map's
+	keyassign_set(s, 1, true, KEYFN_POWER);		// P1 hold: power level. Its press is still QUICK
+	CHECK(!HM(ACT_QUICK, false) && HM(ACT_QUICK, true));
+	keyassign_set(s, 1, false, KEYFN_NONE);		// Nothing counts: the press no longer opens quick settings
+	CHECK(HM(ACT_QUICK, false) && !HM(ACT_CONTEXT, false));
+	keyassign_set(s, 1, false, KEYFN_MONITOR);	// not allowed on a home key: read as Default
+	CHECK(!HM(ACT_QUICK, false));
+	keyassign_set(s, 2, false, KEYFN_SCAN);
+	CHECK(HM(ACT_CONTEXT, false) && !HM(ACT_CONTEXT, true));
+	CHECK(!HM(ACT_SELECT, false));			// OK is no home key
+	CHECK(!keyassign_home_moves(qb, QN, home, 0, 1, s, ACT_CONTEXT, false));	// a board without home keys
+#undef HM
+}
+
 int main(void)
 {
 	test_marker();
@@ -463,6 +492,7 @@ int main(void)
 	test_microphone_roles();
 	test_board_defaults();
 	test_home_keys();
+	test_home_moves();
 	printf("# keyassignTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

@@ -588,6 +588,12 @@ The microphone's PTT works with the microphone plugged in before or after the ra
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
 unplugging the microphone, since the plug's contacts can key the radio as they slide in or out.
 
+### DB25-D PRO speakers
+
+Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker, the default), **Mic speaker**
+(the speaker in a speaker microphone) or **Both** ([Settings](17-settings.md)). Mic speaker and Both are untested on a
+radio, and on the radio checked so far they darken the display's light. Choose **Radio** to get the light back.
+
 ### DB25-D PRO power and supply
 
 Five levels: L--, L-, L, M, H. L and H (nominal 20 W) are the factory calibration's; the others are set from them and
@@ -807,6 +813,15 @@ codec in an emulator on a computer.
 | Orange key | User key 3 |
 | Channel knob | Channel knob |
 | **PTT** | **PTT** (on the hand microphone) |
+
+P3, P4 and the orange key are programmable. Settings > Keys has a press row and a hold row for each
+([Keys](17-settings.md#keys-key-8)); **Default** keeps the role in this table. The choice is kept in the codeplug's
+key slots and stays after a power-off.
+
+P1 and P2 are programmable on Home only. Their rows come after Mic D, and **Default** reads as what they do on Home:
+P1 **Quick** (held: **Key lock**), P2 **Context** (held: **Talk target**). In menus and lists they stay **Quick** and
+**Context**. If P1's press does something else, hold **OK** on Home to open Quick; Home's hint says so. While the keys
+are locked, holding P1 unlocks them, whatever its hold is set to.
 
 The hand microphone's keypad gives digits, **\*** (**Quick**) and **#** (**Context**). A and B default to previous
 and next zone, C to Monitor, and D to Talk target. Settings > Keys exposes Mic A-D and their hold actions after P3,

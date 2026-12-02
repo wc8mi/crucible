@@ -667,6 +667,9 @@ typedef enum {
 	// Click suppress (Settings > Sound; hal_audio_t.click_suppress, radio-features.md 4.5): 1 on (the default), 0 off.
 	// Shown only on a board with the hook (settings_t.trim_flags SETTINGS_NO_CLICK_SUPPRESS, stored inverted)
 	UI_SET_CLICK_SUPPRESS,
+	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
+	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
+	UI_SET_SPEAKER,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -774,6 +777,9 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len);
 // A home key's event (ACT_HOME_KEY_n, board.home_keys): the action it does now, its function on Home (home true) or
 // the key's own action elsewhere; ACT_NONE for nothing. Any other action comes back as it is (CONFIG_KEY_ASSIGN)
 uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
+// A home key whose own action is action (its press, or its long press with hold) does the user's function on Home
+// instead, so no home key sends action there (keyassign_home_moves; CONFIG_KEY_ASSIGN)
+bool ui_svc_home_key_moves(uint8_t action, bool hold);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
 
