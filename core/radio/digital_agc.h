@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Digital AGC (docs/crucible/adr/003-digital-agc.md): which level each digital mode uses. With a switch On, the
-// radio's defaults (board_t.rx_agc_default_db, tx_level_default_db; P25 transmit -26 on every radio); with it Off,
+// radio's defaults (board_t.rx_agc_default_db, tx_level_default_db; P25 transmit -28 on every radio); with it Off,
 // the user's row for the mode. The results are choices of the existing lists: rx_agc's targets (audio/rx_agc.h) and
 // tx_level_choice (dsp/tx_level.h), 0 = Off. Pure functions: the callers read the settings and apply the choice
 #ifndef RFOUNDRY_DIGITAL_AGC_H
@@ -14,8 +14,9 @@
 #include "dsp/tx_level.h"
 
 #define DAGC_DEFAULT_DB		(-30)	// a board that gives no default
-#define DAGC_P25_TX_DB		(-26)	// P25 transmit with the switch On, every radio: -26 since the IMBE gain matches the
-					// other full-rate coders (docs/spec/p25.md 5.2); -20 was set against our own decoder's level
+#define DAGC_P25_TX_DB		(-28)	// P25 transmit with the switch On, every radio (docs/spec/p25.md 5.2): -28 matched a
+					// Motorola P25 radio on air; -26 came first, once the IMBE gain matched the other
+					// full-rate coders; -20 was set against our own decoder's level
 // M17 transmit, every radio: the switch On, and the row until the user sets it. The lowest choice: Codec 2's pitch
 // estimate fails on clipped speech (a warble on close talk), so M17 keeps the most headroom the list gives
 #define DAGC_M17_TX_DB		(-30)
