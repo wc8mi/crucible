@@ -121,6 +121,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x26` | SATELLITE | operation u8 + arguments (3.30); `CONFIG_SATELLITE_TLE` builds only | capability, inventory, or transaction result (3.30) |
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
+| `0x29` | PATUNE | operation u8 + arguments (3.31); `CONFIG_PA_TUNE` builds, else unknown command | the tuning's description, a band's values, or none (3.31) |
 
 ### 3.1 VERSION
 
@@ -1121,6 +1122,28 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 `DL_ST_UNAVAILABLE` when the feature or usable area is absent. Operation `CLOCK_SET` (protocol v9) sets the UTC clock
 ([clock.md](clock.md)) and works without the satellite area.
 
+### 3.31 PATUNE
+
+Transmit power tuning (`hal/hal_pa_tune.h`): a person's own values for the power amplifier's drive, used in place of
+the factory calibration. The board stores them apart from the factory values, which nothing writes. A radio without
+tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, little endian, in the board's unit;
+0xFFFF is no value.
+
+| Op | Name | Arguments | Reply after the status |
+|---|---|---|---|
+| 0 | INFO | none | key=value text: `patune.unit`, `patune.rows`, `patune.levels`, `patune.bands`, per row r `patune.row.<r>.name`, per band b `patune.<b>.name`, `patune.<b>.points`, `patune.<b>.hz` (the points' frequencies in Hz separated by `\|`), `patune.<b>.min`, `patune.<b>.max`, `patune.<b>.ignored` (1: the stored values failed the check at use and the factory values apply) |
+| 1 | GET | band u8 | rows x points factory values, then rows x points own values (0xFFFF: none set), both row-major, then levels x points level drives (DAC counts in force now; 0xFFFF: the level can't transmit there) |
+| 2 | SET | band u8, rows x points values, row-major | none. 0xFFFF at a place leaves the factory value in force there. The whole band or nothing |
+| 3 | CLEAR | none | none. Every own value on every band is removed: the factory values apply |
+
+- SET and CLEAR are refused (7) while transmitting, and when the board can't store them.
+- SET answers bad argument (2) for an unknown band, a wrong length, a value outside the band's range, or rows that
+  don't rise at a point. The board then stores nothing. It never adjusts a value to fit.
+- The board checks the stored values again when it uses them. A band that fails is ignored, and its factory values
+  apply.
+
+`rfoundry_debug.py patune` prints the description and each band's values.
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1137,6 +1160,8 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 - RX2 BRIDGE and RESTART need their token and are refused while transmitting. The bridge keeps the transmitter off
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
+- PATUNE writes only the board's own tuning record, never the factory calibration. SET and CLEAR are refused while
+  transmitting, and SET stores only values in the board's range with rising rows (3.31).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
