@@ -679,12 +679,12 @@
     402669172
    ],
    "loader_id": "BFUV36-V1",
-   "loader_keys": "PTT and SK1",
-   "loader_sign": "",
+   "loader_keys": "PTT and SK1 (the bottom side key)",
+   "loader_sign": "The green LED lights",
    "bootloader_steps": [
     "Turn the radio off and connect the programming cable.",
     "Hold PTT and SK1.",
-    "Turn the radio on while you hold both keys.",
+    "Turn the radio on while you hold both keys. The green LED lights.",
     "Release the keys."
    ],
    "stock_download": null,
