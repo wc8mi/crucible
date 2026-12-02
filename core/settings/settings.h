@@ -274,7 +274,7 @@ typedef struct {
 	uint8_t tx_level_ysf;		// was reserved_rssi[0]: YSF TX leveling, a tx_level_choice (0 Off)
 	// Digital AGC (Crucible, docs/crucible/adr/003-digital-agc.md; radio/digital_agc.h). A block of its own:
 	// agc_marker is SETTINGS_AGC_MARKER when this firmware wrote the four bytes. A record without it (shorter, or
-	// written by firmware that puts another field here) reads them as 0 at load: both switches On, P25 TX -20,
+	// written by firmware that puts another field here) reads them as 0 at load: both switches On, P25 TX unset,
 	// NXDN TX following DMR. agc_manual: SETTINGS_AGC_*_MANUAL bits, set = the switch is Off. tx_level_p25 and
 	// tx_level_nxdn: a tx_level_choice + 1, 0 = unset (P25: the radio's tx_level_default_db choice, NXDN: tx_level_dmr's)
 	uint8_t agc_marker;
