@@ -4,7 +4,7 @@
 
 # KF8S Fork Usage and Testing
 
-Updated for v0.5.1 (December 1, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
+Updated for v0.6.0 (December 1, 2026). This is Crucible, KF8S's downstream build of RadioFoundry, maintained
 by dbehnke (KF8S). Read the [changelog](CHANGELOG.md) for the history, the
 [Crucible documentation](https://tinker.wc8mi.net/crucible/docs/) for how each feature works, and the
 [RadioFoundry manual](../user/README.md) for inherited features. Menu labels below are the English labels; available
@@ -12,10 +12,11 @@ modes and options depend on the radio and build.
 
 ## Which build to test
 
-Test the newest release, **v0.5.1**: a full release (not a pre-release) with finer Freq trim steps, after v0.5.0's
-Codeplug editor, scan, dual watch and MD9600 changes. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
-`crucible-v0.5.1.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.1), with its
-`.zip.sha256` beside it. It has an image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
+Test the newest release, **v0.6.0**: a full release (not a pre-release) with 1 dB TX level steps, corrected P25 and
+YSF VW voice, All channels, faster scan, and two experimental radios. The
+[Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is `crucible-v0.6.0.zip` on the
+[GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.6.0), with its `.zip.sha256` beside it. It has an
+image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO and DM-36.
 
 ## Radios
 
@@ -32,6 +33,18 @@ Crucible on one only if you accept them.
 | DM-36 | **EXPERIMENTAL** | Still needs work in RadioFoundry. The speaker has a noticeable hiss. |
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
+
+## New in v0.6.0 to test
+
+- TX level rows (DMR, P25, NXDN, YSF, M17): -40 to -10 dBFS in 1 dB steps. Each Up or Down press applies at once;
+  Back restores the old level. Check the level on the meter line while you talk.
+- P25 and YSF VW with a radio of another make: the level both ways, and the voice quality. P25 TX default is -30 dBFS.
+- MD-UV380 10 W image: Mic input 0 is the old -1. Check for mic clipping.
+- Zones list: All channels after the VFO; zone steps go VFO, All channels, zone 1 and on. A scan in All channels is
+  refused.
+- Zone and VFO scan: empty stops are left early. Check that a weak signal still stops the scan.
+- P25 and NXDN: the talk group name from Contacts on Home. NXDN with no TX contact and no group list: RAN only.
+- DB25-D PRO and DM-36 (experimental): install, receive and transmit in each mode you use.
 
 ## New in v0.5.1 to test
 
