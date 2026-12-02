@@ -2473,8 +2473,17 @@ void ui_svc_vibrate(uint8_t vibe) { sim_rec.vibes++; sim_rec.last_vibe = vibe; }
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
 void ui_svc_volume_hold(bool hold) { vol_held = hold; }
+// txapply_<mode>: the last TX level the UI applied for that row (ui_svc_apply), -1 none: what the radio core levels to
+static const struct { const char *key; uint8_t id; } sim_tx_rows[] = {
+	{ "txapply_dmr", UI_SET_TX_LEVEL_DMR }, { "txapply_ysf", UI_SET_TX_LEVEL_YSF }, { "txapply_nxdn", UI_SET_TX_LEVEL_NXDN },
+	{ "txapply_p25", UI_SET_TX_LEVEL_P25 }, { "txapply_m17", UI_SET_TX_LEVEL_M17 },
+};
+static int32_t sim_tx_applied[sizeof sim_tx_rows / sizeof sim_tx_rows[0]] = { -1, -1, -1, -1, -1 };
 void ui_svc_apply(uint8_t id, int32_t value)
 {
+	for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
+		if (id == sim_tx_rows[i].id)
+			sim_tx_applied[i] = value;
 	if (id == UI_SET_LONG_PRESS_MS)
 		sim_rec.long_press_ms = (uint32_t)value;
 	else if (id == UI_SET_TOT_S)
@@ -3139,6 +3148,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
+	ui_svc_ram_set(UI_SET_TX_LEVEL_P25, dagc_tx_choice_of_db(DAGC_P25_TX_DB));	// P25's default, NXDN DMR's
+	ui_svc_ram_set(UI_SET_TX_LEVEL_NXDN, 0);
 #if CONFIG_NXDN
 	// The NXDN radio default as a new radio starts (settings_defaults): 4800 bit/s, any RAN in, RAN 1 out, group 1
 	sim_late[UI_SET_NXDN_RATE - UI_SET_RAM_COUNT] = sim_late[UI_SET_NXDN_RX_RAN - UI_SET_RAM_COUNT] = 0;
@@ -3194,6 +3205,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_layout_init();
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
+	for (unsigned i = 0; i < sizeof sim_tx_applied / sizeof sim_tx_applied[0]; i++)
+		sim_tx_applied[i] = -1;
 #if CONFIG_DMR_AES
 	sim_aes_keys = false;
 #endif
@@ -3660,6 +3673,11 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "pttblock") == 0) snprintf(got, sizeof got, "%u", ptt_blocked);
 	else if (strcmp(key, "poweroff") == 0) snprintf(got, sizeof got, "%u", ui_app_power_off_due());
 	else if (strcmp(key, "wake") == 0) snprintf(got, sizeof got, "%u", ui_app_take_wake());	// the backlight asked for
+	else if (strncmp(key, "txapply_", 8) == 0) {
+		for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
+			if (strcmp(key, sim_tx_rows[i].key) == 0)
+				snprintf(got, sizeof got, "%d", (int)sim_tx_applied[i]);
+	}
 	else if (strncmp(key, "set", 3) == 0 && key[3] >= '0' && key[3] <= '9')	// set<N>: ui_setting_t N's value
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)atoi(key + 3)));
 	else if (strcmp(key, "scan_delay") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DELAY_MS));

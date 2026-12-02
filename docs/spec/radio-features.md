@@ -405,7 +405,9 @@ hook the Mic gain row is dimmed.
 leveling target of each profile: Off, or an RMS target of -40 to -10 dBFS in 1 dB steps
 (`tx_level_choice_rms()`, `core/dsp/tx_level.h`: choice c is c - 41 dBFS, its RMS round(32768 * 10^(dB/20)), 328 to
 10362). Every TX level row (DMR, P25, NXDN, YSF, M17) has the same list. In the menu, OK opens the row, Up and Down
-step 1 dB and stop at Off and -10, OK stores and Back leaves it unchanged. Off keeps the manual gain with the peak limiter, as above. A
+step 1 dB and stop at Off and -10. Each step is stored and applied at once, so PTT during the edit sends the level the
+row shows; OK closes the edit and Back puts back the level it opened with. Leaving the screen any other way keeps
+the shown level. Off keeps the manual gain with the peak limiter, as above. A
 target runs the same controller as P25 AGC (`tx_level_process`) and clears the codec's internal AGC option
 (`VOCODER_OPT_AGC`) for that transmission, so the two don't fight. The YSF engine selects its profile before it
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched

@@ -12,7 +12,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 ## Unreleased
 
 - **TX levels in 1 dB steps, -40 to -10 dBFS** (were 2 dB steps, -30 to -12). Each TX level row (DMR, P25, NXDN, YSF,
-  M17) now has 31 levels and Off, for finer tests. OK opens a row, Up and Down change it, OK saves. The defaults stay
+  M17) now has 31 levels and Off, for finer tests. OK opens a row, and each Up or Down press changes the level at once (PTT
+  sends what the row shows). OK closes the row, Back puts the old level back. The defaults stay
   the same. A level you set before the update keeps its dBFS value.
 - **P25 and YSF VW voice level and quality.** The full-rate IMBE codec now matches other IMBE coders
   ([imbe-reference-match.md](../crucible/imbe-reference-match.md)). Before, other radios heard Crucible about 10 dB
