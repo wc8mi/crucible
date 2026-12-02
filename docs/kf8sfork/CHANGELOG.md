@@ -20,10 +20,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   quiet, and Crucible played other radios about 10 dB hot, so loud speech clipped. Noise sounds (s, sh, f) were
   rendered at the wrong level, and each harmonic's phase jumped at every 20 ms frame, which gave a rough, gargled
   voice. Other radios now hear Crucible's P25 and YSF VW at a normal level. Untested on the air.
-- **P25 TX default -26 dBFS** (was -20). The -20 target was set against Crucible's own decoder, so other radios heard
-  it at about -30; with the codec fixed, -20 would be 10 dB over the other modes. It applies while Digital AGC TX is
-  On, which every update sets, so each radio moves to -26. A P25 TX level you set yourself stays and applies with
-  Digital AGC TX Off; an unset row reads -26.
+- **P25 TX default -30 dBFS, as the other modes** (was -20). The -20 target was set against Crucible's own decoder,
+  so other radios heard it at about -30; with the codec fixed, -20 would be 10 dB over the other modes. After field
+  tests with -26, P25 now uses the radio's TX default, as DMR does. It applies while Digital
+  AGC TX is On, which every update sets. A P25 TX level you set yourself stays and applies with Digital AGC TX Off;
+  an unset row reads -30.
 - **Other radios' P25 and YSF VW play about 10 dB quieter with Digital AGC RX Off.** That is the correct level now
   (they played 10 dB hot and clipped). With Digital AGC RX On, the RX AGC makes up the level. Turn up the volume, or
   use RX AGC, if they are now too quiet.

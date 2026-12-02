@@ -3148,7 +3148,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
-	ui_svc_ram_set(UI_SET_TX_LEVEL_P25, dagc_tx_choice_of_db(DAGC_P25_TX_DB));	// P25's default, NXDN DMR's
+	ui_svc_ram_set(UI_SET_TX_LEVEL_P25, dagc_tx_choice_of_db(board.tx_level_default_db));	// the radio's, NXDN DMR's
 	ui_svc_ram_set(UI_SET_TX_LEVEL_NXDN, 0);
 #if CONFIG_NXDN
 	// The NXDN radio default as a new radio starts (settings_defaults): 4800 bit/s, any RAN in, RAN 1 out, group 1

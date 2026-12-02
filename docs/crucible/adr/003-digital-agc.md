@@ -31,7 +31,7 @@ good levels without setting eight values. Tinkerers still want every value.
    -25, and -30 for TX (DMR, NXDN, YSF) except one at -26. Revision 1: -30 for TX on every radio.
 
    Values are dBFS targets at the encoder input (TX) or the speaker path (RX), as the settings meant before ADR 002.
-   P25 TX is -20 on every radio. Revision 2: -26.
+   P25 TX is -20 on every radio. Revision 2: -26. Revision 4: the radio's, as DMR (-30).
 3. **Off: the user's values.** Each mode uses its own row: RX AGC for DMR, P25, NXDN, YSF; TX level for DMR, P25
    (new), NXDN (new, no longer shared with DMR), YSF. Each list keeps **Off** (no leveling for that mode).
 4. **Rows stay visible.** With a switch On, its rows are dimmed and show the value in use. OK on a dimmed row says
@@ -55,7 +55,7 @@ good levels without setting eight values. Tinkerers still want every value.
 ## Consequences
 
 - **Settings record.** Four bytes are appended (settings_t 424 to 428 bytes): a marker (0xA6; 0xAA since Revision 3), the two switches
-  (bit set = manual), the P25 TX level and the NXDN TX level (each a choice + 1; 0 = unset: P25 reads -20, -26 since Revision 2, NXDN reads
+  (bit set = manual), the P25 TX level and the NXDN TX level (each a choice + 1; 0 = unset: P25 reads -20, -26 since Revision 2, the radio's TX default since Revision 4, NXDN reads
   the DMR value). A record shorter than 428 bytes, or with another marker, reads as both switches On.
 - **Upstream collision.** This block is Crucible's own. If RadioFoundry later appends its own field at byte 424, a
   Crucible radio reading such a record sees a wrong marker and uses the defaults. There is a 1 in 256 chance that a
@@ -64,7 +64,7 @@ good levels without setting eight values. Tinkerers still want every value.
   reserved (399), and upstream later took that byte. It moved into the NXDN block
   ([ADR 004, Revision 1](004-nxdn-radio-default.md#revision-1-mic-input-moves-into-the-block)).
 - **Existing radios.** After the update, both switches are On. Saved DMR and YSF values stay as manual values. NXDN
-  starts from the DMR value and P25 from -20 (-26 since Revision 2).
+  starts from the DMR value and P25 from -20 (-26 since Revision 2, the radio's default since Revision 4).
 - **Debug link.** View keys show both switches and the level in use per mode, so HIL tests can check them.
 
 ## Revision 1: one TX default, and On after every update
@@ -122,6 +122,15 @@ list reads Off (or unset). Older firmware reading a 0xAA record sees another mar
 The menu edits a TX level row with Up and Down; each step is stored and applied at once. First the step was only
 stored on OK, and a PTT press during the edit sent the level stored before, not the one shown (u66, found on a radio
 during a test). OK now closes the edit, and Back stores the level the edit opened with again.
+
+## Revision 4: P25 TX follows the radio's default
+
+Date 2026-12-01. Asked by KF8S after his field tests on 2026-12-01: P25 at -30, the same as the other modes. P25 now has no special case: with Digital AGC TX On it uses the radio's
+`tx_level_default_db`, as DMR, NXDN and YSF do (0 = -30, `DAGC_DEFAULT_DB`); `DAGC_P25_TX_DB` is gone. Every radio's
+default is -30. An unset P25 TX level row reads the same. M17 keeps its own -30 (`DAGC_M17_TX_DB`).
+
+No settings migration, for the reason in Revision 2: with the switch On, P25 uses the default, and every update sets
+the switch On.
 
 ## Plan
 

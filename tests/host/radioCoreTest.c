@@ -9629,7 +9629,7 @@ static void test_tx_level_manual(void)
 #endif
 	tx_level_set(UI_SET_AGC_TX_AUTO, 1);
 #if CONFIG_P25_TX_AGC
-	CHECK(p25VoiceTxTarget() == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(DAGC_P25_TX_DB)));
+	CHECK(p25VoiceTxTarget() == tx_level_choice_rms(dagc_tx(DAGC_TX_P25, false, 0, board.tx_level_default_db)));
 #endif
 	CHECK(ui_svc_setting_get(UI_SET_TX_LEVEL_P25) == TX_LEVEL_CHOICE_OF_DBFS(-36));	// the row keeps its value
 	(void)want_p25;
@@ -9652,7 +9652,7 @@ static void test_p25_mic_gain(void)
 			fake_radio.tx = r_p25_keying_block;
 		}
 		ui_svc_apply(UI_SET_MIC_AGC, 1);
-		ui_svc_apply(UI_SET_AGC_TX_AUTO, 1);	// Digital AGC TX On: P25 levels to its -26 dBFS (Mic AGC no longer does)
+		ui_svc_apply(UI_SET_AGC_TX_AUTO, 1);	// Digital AGC TX On: P25 levels to the radio's -30 dBFS (Mic AGC no longer does)
 		CHECK(radio_mic_gain() == MIC_GAIN_UNITY && radio_mic_pcm_db() == 12);
 		p25_voice_stats_t before, after;
 		p25VoiceGetStats(&before);

@@ -1631,11 +1631,11 @@ static const flow_t flows[] = {
 	  "txapply_dmr=3 tx=1", 5, false },
 #if CONFIG_P25_TX_AGC
 	{ "S P25 TX level: a step applies without OK", TL_AGC_TX " ok down down", "ok up up",
-	  "screen=group focus=P25_TX_level shows=-24_dBFS txapply_p25=17", 3, false },
+	  "screen=group focus=P25_TX_level shows=-28_dBFS txapply_p25=13", 3, false },
 	{ "S P25 TX level: Back applies the opening value", TL_AGC_TX " ok down down", "ok down down back",
-	  "screen=group focus=P25_TX_level shows=-26_dBFS txapply_p25=15", 4, false },
+	  "screen=group focus=P25_TX_level shows=-30_dBFS txapply_p25=11", 4, false },
 	{ "S P25 TX level: PTT mid-edit sends the shown value", TL_AGC_TX " ok down down", "ok down ptt",
-	  "txapply_p25=14 tx=1", 3, false },
+	  "txapply_p25=10 tx=1", 3, false },
 #endif
 #if CONFIG_NXDN
 	{ "S NXDN TX level: a step applies without OK", TL_AGC_TX " ok down" TLD_P25TX " down", "ok up",
@@ -1656,7 +1656,7 @@ static const flow_t flows[] = {
 	{ "S Digital AGC TX on: DMR TX level dimmed", "", TL_DMR_TX " ok",
 	  "screen=group focus=DMR_TX_level shows=-30_dBFS toast=Digital_AGC_sets", 16, false },
 #if CONFIG_P25_TX_AGC
-	{ "S Digital AGC TX on: P25 TX level -26", "", TL_P25_TX, "screen=group focus=P25_TX_level shows=-26_dBFS", 16,
+	{ "S Digital AGC TX on: P25 TX level -30", "", TL_P25_TX, "screen=group focus=P25_TX_level shows=-30_dBFS", 16,
 	  false },
 #endif
 	{ "S Digital AGC RX on: DMR RX AGC dimmed", "", TL_DMR_RX " ok",
@@ -1725,7 +1725,7 @@ static const flow_t flows[] = {
 	{ "S mic gain while AGC is on", "ok 7 3 down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
 #if CONFIG_P25
 #if CONFIG_P25_TX_AGC
-	// P25 levels the mic itself while its TX level is in force (Digital AGC TX On: -26 dBFS)
+	// P25 levels the mic itself while its TX level is in force (Digital AGC TX On: the radio's -30 dBFS)
 	{ "S P25 mic gain is dimmed by P25 TX level", "dlmode:p25 ok 7 3 down down down down", "ok",
 	  "focus=Mic_gain toast=P25_TX_level_sets set13=5", 1, false },
 #else
