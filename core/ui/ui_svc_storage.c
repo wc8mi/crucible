@@ -325,6 +325,9 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 	case UI_SET_CLICK_SUPPRESS:
 		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
+	case UI_SET_SPEAKER:
+		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
+								SETTINGS_SPEAKER_SHIFT));
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -881,6 +884,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :
 						      (st->trim_flags | SETTINGS_NO_CLICK_SUPPRESS));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_SPEAKER:
+		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
+			return false;	// empty, or a speaker this radio doesn't have
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_SPEAKER_MASK) | ((uint8_t)value << SETTINGS_SPEAKER_SHIFT));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_MIC_GAIN:

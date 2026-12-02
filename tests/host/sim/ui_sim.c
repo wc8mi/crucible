@@ -73,6 +73,8 @@
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
 //   clicksup            the board offers click suppression (hal_audio_t.click_suppress), until the next reset
+//   speakers            the board has a radio and a mic speaker (hal_audio_t.speakers), until the next reset; the
+//                       expect key speakers= is the set it was last given (0: none yet)
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
@@ -532,6 +534,11 @@ static bool s_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 static bool sim_click_suppress = true;
 static void s_click_suppress(bool on) { sim_click_suppress = on; }
 static const hal_audio_t sim_click_audio = { .click_suppress = s_click_suppress };
+// A board with two speakers (token speakers): the Settings > Sound > Speaker row shows; sim_speakers is the set routed
+static uint8_t sim_speakers;
+static void s_speaker_route(uint8_t set) { sim_speakers = set; }
+static const hal_audio_t sim_speaker_audio = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_RADIO,
+					       .speaker_route = s_speaker_route };
 
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
@@ -2504,6 +2511,8 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		sim_step = value;
 		changed();
 	}
+	else if (id == UI_SET_SPEAKER && board.audio != NULL && board.audio->speaker_route != NULL)
+		board.audio->speaker_route(hal_speaker_set(board.audio, (uint8_t)value));	// as ui_svc_radio.c
 }
 bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 // Dual watch as the radio core does it with a receiver per channel: the view stays on the selected channel (the
@@ -3312,8 +3321,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;
+	board.audio = &sim_speaker_audio;	// the store's Speaker back to the default, which only a two-speaker board takes
+	ui_svc_setting_set(UI_SET_SPEAKER, SPEAKER_RADIO);
 	board.audio = NULL;
 	sim_click_suppress = true;
+	sim_speakers = 0;
 	ref_trim = false;
 	knob_radio = false;
 	vol_held = false;
@@ -3620,6 +3632,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
+	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon
 	else if (strcmp(key, "volhold") == 0) snprintf(got, sizeof got, "%u", vol_held);
 	else if (strcmp(key, "query") == 0) snprintf(got, sizeof got, "%s", s.query);
@@ -4698,6 +4711,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "clicksup") == 0) {
 		board.audio = &sim_click_audio;
+		return true;
+	}
+	if (strcmp(t, "speakers") == 0) {
+		board.audio = &sim_speaker_audio;
+		ui_svc_apply(UI_SET_SPEAKER, ui_svc_setting_get(UI_SET_SPEAKER));	// as at start-up
 		return true;
 	}
 	if (strcmp(t, "variant") == 0) {

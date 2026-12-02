@@ -667,6 +667,9 @@ typedef enum {
 	// Click suppress (Settings > Sound; hal_audio_t.click_suppress, radio-features.md 4.5): 1 on (the default), 0 off.
 	// Shown only on a board with the hook (settings_t.trim_flags SETTINGS_NO_CLICK_SUPPRESS, stored inverted)
 	UI_SET_CLICK_SUPPRESS,
+	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
+	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
+	UI_SET_SPEAKER,
 	UI_SET_COUNT
 } ui_setting_t;
 

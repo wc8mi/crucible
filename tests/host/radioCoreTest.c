@@ -208,7 +208,10 @@ static bool a_start(audio_block_cb_t cb, void *ctx)
 }
 static void a_stop(void) { aud.started = false; aud.stops++; }
 static void a_pcm(bool on) { aud.pcm = on; }
-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm };
+static uint8_t spk_routed;	// the last set hal_audio_t.speaker_route was given
+static void a_speaker_route(uint8_t set) { spk_routed = set; }
+static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm,
+					.speakers = SPEAKER_ALL, .speaker_route = a_speaker_route };
 
 static bool codec_present;
 static bool v_present(void) { return codec_present; }
@@ -5610,6 +5613,19 @@ static void test_ui_glue(void)
 	      sv.ref_trim_vhf_ppb == -3000);
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -2000) && ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
 	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
+	// Speaker (Crucible, radio-features.md 4.6): the radio's own until chosen, a set kept in trim_flags beside the
+	// other bits, an empty or unknown set refused; applying it hands the board the set
+	CHECK(ui_svc_setting_get(UI_SET_SPEAKER) == SPEAKER_RADIO);
+	CHECK(!ui_svc_setting_set(UI_SET_SPEAKER, 0) && !ui_svc_setting_set(UI_SET_SPEAKER, 4) && !ui_svc_setting_set(UI_SET_SPEAKER, -1));
+	CHECK(ui_svc_setting_set(UI_SET_SPEAKER, SPEAKER_ALL) && ui_svc_setting_get(UI_SET_SPEAKER) == SPEAKER_ALL);
+	settings_read(&sv);
+	CHECK(((sv.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_ALL && (sv.trim_flags & SETTINGS_TRIM_VHF));
+	CHECK(ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_SCAN);
+	ui_svc_apply(UI_SET_SPEAKER, ui_svc_setting_get(UI_SET_SPEAKER));
+	CHECK(spk_routed == SPEAKER_ALL);
+	CHECK(ui_svc_setting_set(UI_SET_SPEAKER, SPEAKER_RADIO));
+	ui_svc_apply(UI_SET_SPEAKER, ui_svc_setting_get(UI_SET_SPEAKER));
+	CHECK(spk_routed == SPEAKER_RADIO);
 #if CONFIG_DUAL_WATCH
 	// Dual watch's B, and whether the watch ran and which channel was selected (it comes back at power on)
 	CHECK(ui_svc_setting_set(UI_SET_DUAL_B, 37) && ui_svc_setting_get(UI_SET_DUAL_B) == 37);
