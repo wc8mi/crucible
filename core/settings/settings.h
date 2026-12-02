@@ -276,7 +276,7 @@ typedef struct {
 	// agc_marker is SETTINGS_AGC_MARKER when this firmware wrote the four bytes. A record without it (shorter, or
 	// written by firmware that puts another field here) reads them as 0 at load: both switches On, P25 TX -20,
 	// NXDN TX following DMR. agc_manual: SETTINGS_AGC_*_MANUAL bits, set = the switch is Off. tx_level_p25 and
-	// tx_level_nxdn: a tx_level_choice + 1, 0 = unset (P25: the -20 choice, NXDN: tx_level_dmr's)
+	// tx_level_nxdn: a tx_level_choice + 1, 0 = unset (P25: the radio's tx_level_default_db choice, NXDN: tx_level_dmr's)
 	uint8_t agc_marker;
 	uint8_t agc_manual;
 	uint8_t tx_level_p25;

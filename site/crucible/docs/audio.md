@@ -36,8 +36,7 @@ levels operate best on all the radios. You can set each switch to off. The next 
 
 | Mode | Level with Digital AGC TX on |
 |---|---|
-| DMR, NXDN, YSF | -30 dBFS. |
-| P25 | -26 dBFS. |
+| DMR, NXDN, YSF, P25 | -30 dBFS. |
 | M17 | -30 dBFS. |
 
 With **Digital AGC TX** off, set each level yourself. The rows are **DMR TX level**, **NXDN TX level**, **YSF TX

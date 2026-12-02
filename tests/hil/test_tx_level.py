@@ -7,7 +7,6 @@ import pytest
 
 # core/dsp/tx_level.h tx_level_choice_rms(): Off (the manual gain) and -30..-12 dBFS in 2 dB steps
 TX_LEVEL_RMS = {0, 1036, 1305, 1642, 2068, 2603, 3277, 4125, 5193, 6538, 8231}
-P25_DEFAULT_RMS = 1642	# -26 dBFS, every radio
 
 
 @pytest.mark.feature("tx_mic_limiter")
@@ -24,7 +23,7 @@ def test_tx_level_targets(radio):
 
 @pytest.mark.feature("digital_agc")
 def test_digital_agc_levels(radio):
-    """With Digital AGC TX On, DMR, NXDN and YSF share the radio's default and P25 is -26 dBFS; with RX On, every mode
+    """With Digital AGC TX On, DMR, NXDN, YSF and P25 share the radio's default; with RX On, every mode
     uses one RX choice."""
     a = radio.view(["audio"])
     t = radio.view(["dmr_tx_audio"])
@@ -33,7 +32,7 @@ def test_digital_agc_levels(radio):
         ambe = {int(t["voice.tx_target_" + p]) for p in ("dmr", "ysf", "nxdn")}
         assert len(ambe) == 1 and ambe <= TX_LEVEL_RMS - {0}, ambe
         if "voice.tx_target_p25" in a:
-            assert int(a["voice.tx_target_p25"]) == P25_DEFAULT_RMS, a["voice.tx_target_p25"]
+            assert {int(a["voice.tx_target_p25"])} == ambe, (a["voice.tx_target_p25"], ambe)
     if a["agc.rx_auto"] == "1" and a.get("agc.built") == "1":
         choices = {a["agc.%d.choice" % m] for m in range(4)}
         assert len(choices) == 1 and choices != {"0"}, choices
