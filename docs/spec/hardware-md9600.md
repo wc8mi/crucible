@@ -427,6 +427,23 @@ rise transmits on no level. RadioFoundry refuses TX without an accepted table. T
 shows each level's drive. RADIO op 36 sets one transmission's drive ([debuglink.md](debuglink.md)) to any value the DAC
 can give, up to its full scale (4095), past the top level's bound.
 
+**Power tuning** (`CONFIG_PA_TUNE`, `pa_tune_md9600.c`, [debuglink.md](debuglink.md) 3.31). A person can set their own
+byte for any of the four factory rows at any calibration point: 56 values, UHF 4 × 9 and VHF 4 × 5. The levels above
+are then derived from the rows in force, the same way. The factory rows in the security registers are never written.
+
+| What | Value |
+|---|---|
+| Unit | the row byte, a "drive step": the DAC drive is the byte × 16 |
+| Range | UHF 28-218, VHF 55-218: one step over the band's zero point (440, 870) to the top level's bound (3500 / 16) |
+| Check at set | every value in range, and with them every level transmits at every point (the rows rise; 1 W fits under row 0). Else the radio stores nothing |
+| Storage | the power tuning sector at 0x01E000 (19.5): 64-byte records, `M9P1`, the 56 bytes (0 = the factory value), CRC-32. Appended; the newest valid one counts |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and its factory rows apply. The view key `patune` says `ignored` |
+| Without factory rows | no level transmits, own values or not: an own value only stands in for a factory one |
+| Back to factory | an all-zero record. A power cut while a full sector is erased loses the tuning: the factory rows apply |
+
+The rows' labels (5, 10, 25, 40 W) are the factory's names. What a row puts out differs between radios (the table
+above), so nothing shows a tuned value in watts. Only a wattmeter into a dummy load says what a value does.
+
 ### 5.7 RSSI, noise, squelch
 
 Analog per band: VHF RSSI PA0, UHF RSSI PB0, VHF noise PC5, UHF noise PB1. A fit, not a measurement (?): V1/V2/V4
@@ -1042,6 +1059,7 @@ board.
 | Free | 0x010000-0x010FFF | kept free (no calibration copy: the calibration stays in the security registers) |
 | Settings ring | 0x011000-0x018FFF | 8 sectors ([settings-store.md](settings-store.md)) |
 | Sector journal | 0x019000-0x01AFFF | 2 sectors |
+| Power tuning | 0x01E000-0x01EFFF | a person's own PA rows (5.6), never the factory ones |
 | Board record | 0x01F000-0x01FFFF | the stored board revision (19.3) |
 | Open-firmware flash image | 0x020000-0xDFFFFF | codeplug part 2; the CPS may write up to 0xE00000 |
 | Native codeplug | 0xE00000-0xEFFFFF | reserved |
@@ -1092,7 +1110,8 @@ voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the div
 | `keys` | the matrix, one hex digit per row K0-K3, bits 0-2 = columns K4-K6, 1 = pressed |
 | `ptt` | 1 while the hand-mic PTT is down |
 | `lo_hz`, `retunes`, `refused` | the synthesizer's last frequency, retunes and refused retunes |
-| `apc`, `cal.pa` | the APC DAC value of the last transmission; the calibrated PA drive per power level (5, 10, 25, 40 W labels) at the receive frequency as `a/b/c/d`, 0 where the calibration refuses it (19.8) |
+| `apc`, `cal.pa` | the APC DAC value of the last transmission; the PA rows in force (5, 10, 25, 40 W labels: the factory's, or own values from power tuning) at the receive frequency as `a/b/c/d`, 0 where the calibration refuses it (19.8) |
+| `patune` | power tuning per band, `UHF/VHF`: `factory`, `own` (own values in force) or `ignored` (stored, but they fail the check: the factory rows apply) (5.6) |
 | `pin.power`, `pin.c5`, `pin.r5`, `pin.tx` | output levels: Power_Control; C5 UHF and VHF; R5 UHF and VHF; T5 UHF, T5 VHF and the PA loop enable (`000` in this build) |
 | `rev.ak2365` | the start-up AK2365A read test (19.3): `yes` (V1-V4), `no` (V4A / V5), `unknown` |
 | `adc.noise_u`, `adc.noise_v`, `adc.rssi_u`, `adc.rssi_v`, `adc.mic`, `adc.supply`, `adc.mic_row`, `adc.mic_col` | the ADC1 scan, raw 12-bit (10.3) |

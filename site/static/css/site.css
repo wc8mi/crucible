@@ -732,6 +732,46 @@ dialog.bulk-dialog .bulk-actions { position: sticky; bottom: 0; z-index: 1; alig
 	padding: var(--space-3) var(--space-4); background: var(--surface); border-top: 1px solid var(--border); }
 .bulk-summary { margin: 0 auto 0 0; flex: 1 1 14rem; min-width: 0; }
 @media (max-width: 640px) { .bulk-summary { flex-basis: 100%; } }
+/* Power tuning (patune.js): one band's table, a column per frequency point, the factory value under each box. An own
+   value tints its cell; a refused one is outlined. The table scrolls on its own on a narrow screen, the actions stay in
+   view */
+dialog.patune-dialog { width: min(56rem, calc(100vw - 2rem)); max-width: none; padding-bottom: 0; }
+.patune-warn ul { margin: var(--space-2) 0 0; padding-left: 1.2rem; display: grid; gap: var(--space-1); }
+.patune-warn-head { font-weight: 600; }
+.patune-ack { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
+.patune-ack input { margin: 0; width: 1.1rem; height: 1.1rem; flex: none; cursor: pointer; }
+.patune-ack label { cursor: pointer; }
+.patune-bands { margin-bottom: var(--space-3); }
+.patune-state { font-size: var(--text-xs); font-weight: 500; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--border); color: var(--muted); }
+.patune-state.patune-own { background: var(--accent-soft); color: var(--text); }
+.patune-state.patune-ignored { background: var(--warn-soft); color: var(--warn); }
+.patune-scroll { overflow-x: auto; margin: var(--space-2) 0; }
+.patune-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.patune-table th, .patune-table td { padding: var(--space-1); text-align: center; white-space: nowrap; }
+.patune-table thead th { font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
+.patune-table tbody th { text-align: start; padding-right: var(--space-3); font-weight: 600; }
+/* the row names stay in view while a narrow screen scrolls the points */
+.patune-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.patune-table thead th:first-child { background: var(--surface-2); }
+.patune-cell { border-radius: var(--radius-sm); }
+.patune-cell.patune-mine { background: var(--accent-soft); }
+.patune-cell.patune-bad { background: var(--bad-soft); }
+.editor-dialog .patune-cell input.patune-in { width: 3.6ch; box-sizing: content-box; text-align: center; padding: var(--space-1); }
+.patune-cell.patune-bad input.patune-in { border-color: var(--bad); }
+.patune-f { display: block; font-size: var(--text-xs); color: var(--muted); }
+.patune-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0; }
+.patune-tools label { font-size: var(--text-sm); font-weight: 600; }
+.editor-dialog input.patune-pct { width: 3.6ch; box-sizing: content-box; text-align: center; }
+.patune-levels { margin: var(--space-2) 0; }
+.patune-levels > summary { cursor: pointer; font-size: var(--text-sm); color: var(--muted); padding: var(--space-1) 0; }
+.patune-levels > summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.patune-ro td { color: var(--muted); }
+.patune-changes { display: grid; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.patune-live:empty { display: none; }
+.patune-live { margin: var(--space-2) 0 0; }
+dialog.patune-dialog .patune-actions { position: sticky; bottom: 0; z-index: 1; align-items: center; margin: var(--space-3) calc(-1 * var(--space-4)) 0;
+	padding: var(--space-3) var(--space-4); background: var(--surface); border-top: 1px solid var(--border); }
+.patune-gap { flex: 1 1 auto; }
 /* a channel's power on each radio: the form's full width, one small cell per radio */
 .power-across { grid-column: 1 / -1; }
 .power-across-head { font-size: var(--text-sm); font-weight: 600; }

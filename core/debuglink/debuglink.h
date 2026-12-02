@@ -283,6 +283,8 @@ size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, si
 void debuglink_watchdog_service(void);
 // The board's hardware options (debuglink_hwopt.c, docs/spec/debuglink.md 3.25, hal_hwopt.h): DL_CMD_HWOPT
 size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// PATUNE (debuglink_patune.c, 3.31): transmit power tuning through board.pa_tune
+size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
 size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 

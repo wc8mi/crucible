@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The MD-9600's data flash map under core/storage and core/settings, and its board record sector
 // (boards/md9600/store_md9600.c), on the SPI NOR chip model of tests/host/spiNorTest.c: the areas don't overlap, the
 // record survives a power cut at every operation of a change, and no test sends a command that could touch the
@@ -22,7 +23,7 @@ static void test_md9600_map(void)
 		{ m->settings_addr, m->settings_size }, { m->journal_addr, 2 * STORAGE_SECTOR },
 		{ m->openfw_eeprom, openfw_eeprom_len }, { m->openfw_flash, m->openfw_end - m->openfw_flash },
 		{ m->native_addr, m->native_size }, { m->staging_addr, m->staging_size },
-		{ MD9600_STORE_REV_SECTOR, MD9600_STORE_SECTOR_SIZE },
+		{ MD9600_STORE_REV_SECTOR, MD9600_STORE_SECTOR_SIZE }, { MD9600_STORE_PA_SECTOR, MD9600_STORE_SECTOR_SIZE },
 	};
 	const unsigned n = sizeof(area) / sizeof(area[0]);
 	for (unsigned i = 0; i < n; i++) {
@@ -142,12 +143,99 @@ static void test_md9600_rev_cuts(void)
 	CHECK(chip.violations == 0 && chip.page_overruns == 0);
 }
 
+// The power tuning record: appended beside the revision, read back, back to factory, the sector full; a power cut at
+// every operation of a change leaves the old table, the new one or (a cut erase of a full sector) none, never another
+static void test_md9600_pa(void)
+{
+	uint8_t a[MD9600_PA_TUNE_BYTES], b[MD9600_PA_TUNE_BYTES], got[MD9600_PA_TUNE_BYTES], zero[MD9600_PA_TUNE_BYTES] = { 0 };
+	uint8_t sec_before[3][256];
+	for (uint32_t i = 0; i < sizeof a; i++) {
+		a[i] = (uint8_t)(60 + i);
+		b[i] = (uint8_t)(i % 3 ? 0 : 100);
+	}
+	md9600_create();
+	boot();
+	memcpy(sec_before, chip.security, sizeof sec_before);
+	CHECK(!md9600_store_pa_load(&flash, got) && memcmp(got, zero, sizeof got) == 0);
+	uint32_t ops = chip.programs + chip.erases;
+	CHECK(md9600_store_pa_save(&flash, zero) && chip.programs + chip.erases == ops);	// nothing stored: no write
+	CHECK(md9600_store_rev_save(&flash, MD9600_REV_V4));
+	CHECK(md9600_store_pa_save(&flash, a) && md9600_store_pa_load(&flash, got) && memcmp(got, a, sizeof a) == 0);
+	ops = chip.programs + chip.erases;
+	CHECK(md9600_store_pa_save(&flash, a) && chip.programs + chip.erases == ops);	// the same: no write
+	CHECK(md9600_store_pa_save(&flash, b) && md9600_store_pa_load(&flash, got) && memcmp(got, b, sizeof b) == 0);
+	CHECK(md9600_store_rev_load(&flash) == MD9600_REV_V4);
+	CHECK(md9600_store_pa_save(&flash, zero) && md9600_store_pa_load(&flash, got) && memcmp(got, zero, sizeof got) == 0);
+	// A torn record (its CRC wrong) is passed over
+	chip.mem[MD9600_STORE_PA_SECTOR + 2 * MD9600_PA_RECORD_SIZE + 10] ^= 1u;	// the third record: back to b
+	CHECK(md9600_store_pa_load(&flash, got) && memcmp(got, b, sizeof b) == 0);
+	// Fill the sector: the next change starts it over
+	for (int n = 0; n < 70; n++) {
+		CHECK(md9600_store_pa_save(&flash, n & 1 ? a : b));
+	}
+	CHECK(md9600_store_pa_load(&flash, got) && memcmp(got, a, sizeof a) == 0);
+	CHECK(md9600_store_rev_load(&flash) == MD9600_REV_V4);
+	CHECK(memcmp(sec_before, chip.security, sizeof sec_before) == 0);
+
+	uint8_t *snap = malloc(16u << 20);
+	for (int full = 0; full < 2; full++) {
+		uint32_t n_ops = 0;
+		int old_seen = 0, new_seen = 0, lost = 0;
+		for (uint32_t cut = 0; cut == 0 || cut <= n_ops + 1; cut++) {
+			md9600_create();
+			boot();
+			CHECK(md9600_store_pa_save(&flash, a));
+			for (int n = 0; full && n < 63; n++) {
+				CHECK(md9600_store_pa_save(&flash, n & 1 ? a : b));
+			}
+			if (full) {
+				CHECK(md9600_store_pa_load(&flash, got) && memcmp(got, b, sizeof b) == 0);
+				memcpy(a, got, sizeof a);	// the old table is b here
+			}
+			memcpy(snap, chip.mem, 16u << 20);
+			uint32_t ops0 = chip.programs + chip.erases;
+			chip.ops_left = cut;
+			md9600_store_pa_save(&flash, full ? zero : b);
+			if (cut == 0) {
+				n_ops = chip.programs + chip.erases - ops0;
+			}
+			boot();
+			bool f = md9600_store_pa_load(&flash, got);
+			if (f && memcmp(got, full ? zero : b, sizeof got) == 0) {
+				new_seen++;
+			} else if (f && memcmp(got, a, sizeof got) == 0) {
+				old_seen++;
+			} else if (!f && full) {
+				lost++;
+			} else {
+				printf("FAIL md9600 pa record: cut %u (%s sector)\n", cut, full ? "full" : "part used");
+				failures++;
+			}
+			CHECK(memcmp(snap, chip.mem, MD9600_STORE_PA_SECTOR) == 0);
+			CHECK(memcmp(snap + MD9600_STORE_PA_SECTOR + MD9600_STORE_SECTOR_SIZE,
+				     chip.mem + MD9600_STORE_PA_SECTOR + MD9600_STORE_SECTOR_SIZE,
+				     (16u << 20) - MD9600_STORE_PA_SECTOR - MD9600_STORE_SECTOR_SIZE) == 0);
+			if (full) {
+				for (uint32_t i = 0; i < sizeof a; i++) {
+					a[i] = (uint8_t)(60 + i);
+				}
+			}
+		}
+		CHECK(new_seen > 0 && (old_seen > 0 || lost > 0));
+		CHECK(full || lost == 0);
+	}
+	free(snap);
+	flash.map = &map16;
+	CHECK(chip.violations == 0 && chip.page_overruns == 0);
+}
+
 int main(void)
 {
 	test_probe();
 	test_md9600_map();
 	test_md9600_store();
 	test_md9600_rev_cuts();
+	test_md9600_pa();
 	test_commands_sent();
 	free(chip.mem);
 	printf("# md9600StoreTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);

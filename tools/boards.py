@@ -1088,7 +1088,8 @@ def load(root=ROOT, only=None):
         out[bid].write_floor = write_floor(srcs)
         out[bid].volts = source_volts(srcs)
         out[bid].nand_geo = nand_geometry(srcs) if out[bid].nand else None
-        nw = {**not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
+        nw = {**not_written_reasons(os.path.join(root, "config", "features.mk")),
+              **not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
               **not_written_reasons(os.path.join(bdir, "config.mk"))}
         out[bid].not_written = {s: nw.get(s, "") for s in mk.get("BOARD_NOT_WRITTEN", "").split()}
         off = {**default_off_reasons(os.path.join(root, "platform", plat.id, "config.mk")),

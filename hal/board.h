@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The board descriptor: everything the core may know about the radio it runs on.
 // Core code reads this at run time; it never tests a radio define.
 #ifndef HAL_BOARD_H
@@ -27,6 +28,7 @@
 #include "hal_baseband.h"
 #include "hal_rx2.h"
 #include "hal_hwopt.h"
+#include "hal_pa_tune.h"
 
 typedef struct {
 	uint32_t lo_hz;
@@ -174,6 +176,9 @@ typedef struct {
 	const hal_hwopt_t *hwopts;
 	uint8_t hwopt_count;
 #endif
+	// Optional: transmit power tuning, a person's own drive values in place of the factory calibration
+	// (hal_pa_tune.h; the debug link's PATUNE). NULL = none
+	const hal_pa_tune_t *pa_tune;
 } board_t;
 
 extern const board_t board;

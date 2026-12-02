@@ -1040,6 +1040,21 @@ run-hwopt: hwoptTest hwoptTestNone
 	./hwoptTest
 	./hwoptTestNone
 .PHONY: run-hwopt
+
+# The debug link's PATUNE (transmit power tuning) against a fake board, and against a board without tuning
+TESTS   += paTuneDlTest paTuneDlTestNone
+PATUNET  := paTuneDlTest.c $(CORE)/debuglink/debuglink_patune.c $(CORE)/debuglink/dl_fmt.c
+PATUNET_H := $(ROOT)/hal/hal_pa_tune.h $(ROOT)/hal/board.h $(CORE)/debuglink/debuglink.h $(CORE)/debuglink/debuglink_proto.h
+paTuneDlTest: $(PATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(PATUNET)
+paTuneDlTestNone: $(PATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DPATUNE_NONE_BOARD -o $@ $(PATUNET)
+
+run: run-patune
+run-patune: paTuneDlTest paTuneDlTestNone
+	./paTuneDlTest
+	./paTuneDlTestNone
+.PHONY: run-patune
 # The support info (core/support, docs/spec/support-info.md): SHA-256, the image hash, the hardware lines and the debug
 # link's SUPPORT command, English only (no catalogs linked)
 TESTS   += supportInfoTest

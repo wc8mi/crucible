@@ -480,6 +480,10 @@ spec = "docs/spec/watchdog.md"
 switch = "SUPPORT_INFO"
 spec = "docs/spec/support-info.md"
 
+[feature.pa_tune]
+switch = "PA_TUNE"
+spec = "docs/spec/debuglink.md"
+
 [feature.fault_trace]
 switch = "FAULT_TRACE"
 spec = "docs/spec/crash-log.md"

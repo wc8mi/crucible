@@ -171,6 +171,54 @@ selected rows are in a closed list. Click the list to open it.
 
 **Undo** removes all of the change. **Problems** examines the channels again.
 
+## Set the transmit power
+<!-- requires: PA_TUNE -->
+
+On some radios, you can set the transmit power values yourself. The radio keeps its factory values and does not
+change them. It uses your values in their place. The radios with this feature are in the features table.
+
+**WARNING:** An incorrect value can make the power amplifier too hot. This can cause permanent damage to the radio.
+
+**WARNING:** Too much power can be more than your license permits. You are responsible for the power and the
+frequencies that you transmit on.
+
+**CAUTION:** A change to the transmit power can cancel the warranty of the radio. Measure the power with a wattmeter
+and a dummy load after each change, before you use the radio on the air.
+
+Only one program at a time can use the port of the radio. Close all other programs that use the radio before you
+start, for example the manufacturer's CPS or a debug tool.
+
+1. Click **Read from Radio**.
+2. Open the **Radio** tab. Below **Connected Radio**, click **Power tuning…**.
+3. Read the warnings. Select **I understand these risks**, then click **Continue**.
+4. Select the band. Write your values in the boxes.
+5. Click **Review changes**. Read the list of changes.
+6. Click **Store in radio**.
+7. Measure the power on each level that you changed.
+
+The table has a row for each factory power row and a column for each frequency. Each box shows your value. The
+factory value is below the box. An empty box uses the factory value. The names of the rows are the factory names,
+not measured power.
+
+The values are drive steps, not watts. One step does not give the same change in power on each band or on each row.
+For example, a row with the name 25 W can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
+decrease the power by 20 % on one band and by 33 % on the other band. Measure the power after each change.
+
+| Rule | Result |
+|---|---|
+| A value outside the range of the band | The page does not let you store it. The range is above the table. |
+| At a frequency, a row that is not higher than the row above it | The page does not let you store it. |
+| The radio finds a problem with your values when it starts | The radio uses the factory values for that band. The band shows **Ignored**. |
+
+**Set row** sets one row to a percentage of its factory steps, not of the power. For example, 90 % gives a lower power on that row at
+each frequency. **Use factory values for this band** empties all of the boxes of the band.
+
+The radio calculates the drive of each power level from the rows. **Drive of each power level now** shows these
+values. They show the values in use now, not the values in the table.
+
+To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
+factory values on all bands. The radio does not store a change while it transmits.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
