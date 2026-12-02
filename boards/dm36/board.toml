@@ -72,13 +72,13 @@ end = 0x6E8000
 what = "sparse radio-owned sectors (hardware-dm36.md 10)"
 
 [flash.bootloader]
-keys = "PTT + SK1 (reported)"
+keys = "PTT and SK1"	# confirmed on the owner's radio (2026-12-01)
 hold = ["ptt", "sk1"]
 steps = [
-    "With the owner supervising, verify complete program- and data-flash backups and the recovery procedure before any write.",
-    "Enter the SoC boot ROM and load the universal stub with this board profile; do not use the stock updater.",
-    "Confirm the target, image bounds and readback plan; write only the reviewed application at program offset 0xC000, preserving 0x0000-0xBFFF.",
-    "Keep data flash read-only. Read back and compare the application before attempting a supervised first boot.",
+	"Turn the radio off and connect the programming cable.",
+	"Hold PTT and SK1.",
+	"Turn the radio on while you hold both keys.",
+	"Release the keys.",
 ]
 id = "BFUV36-V1"
 
@@ -88,7 +88,7 @@ id = "BFUV36-V1"
 id = 5
 hold_power = false
 progmem = 0x100000
-tested = false
+tested = true		# flashed through the stub on the owner's radio (2026-12-01)
 # Read-only page-pool scan; the physical page can move (hardware-dm36.md 10.1).
 calibration = { area = 0xC9000, page_id = 2 }
 

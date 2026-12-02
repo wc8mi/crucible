@@ -679,13 +679,13 @@
     402669172
    ],
    "loader_id": "BFUV36-V1",
-   "loader_keys": "PTT + SK1 (reported)",
+   "loader_keys": "PTT and SK1",
    "loader_sign": "",
    "bootloader_steps": [
-    "With the owner supervising, verify complete program- and data-flash backups and the recovery procedure before any write.",
-    "Enter the SoC boot ROM and load the universal stub with this board profile; do not use the stock updater.",
-    "Confirm the target, image bounds and readback plan; write only the reviewed application at program offset 0xC000, preserving 0x0000-0xBFFF.",
-    "Keep data flash read-only. Read back and compare the application before attempting a supervised first boot."
+    "Turn the radio off and connect the programming cable.",
+    "Hold PTT and SK1.",
+    "Turn the radio on while you hold both keys.",
+    "Release the keys."
    ],
    "stock_download": null,
    "key_sha256": null,
@@ -699,7 +699,7 @@
    "stub": {
     "tool": "stubtool",
     "id": 5,
-    "tested": false,
+    "tested": true,
     "latch": 255,
     "key": 255,
     "nand": false,
