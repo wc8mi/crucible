@@ -121,14 +121,14 @@ A pause eventually changes the audio-level readings to dashes. See [RX AGC speci
 
 Use **Settings > Talk & listen > Mic AGC**:
 
-- **On:** P25 removes incoming microphone DC bias and uses shared PCM AGC with a **-26 dBFS input target** before
+- **On:** P25 removes incoming microphone DC bias and uses shared PCM AGC with a **-30 dBFS input target** before
   IMBE encoding. DMR uses the AMBE codec's own AGC, retaining its existing board calibration.
 - **Off:** **Mic gain** is the manual control. It has steps 0-10, with 5 as the normal baseline and 2 dB per step.
   P25 still removes DC bias before manual gain. Applicable digital peak protection remains active.
 
-While AGC applies, the manual gain row shows AGC and is dimmed. P25's -26 dBFS is an encoder-input target, not a
+While AGC applies, the manual gain row shows AGC and is dimmed. P25's -30 dBFS is an encoder-input target, not a
 fixed decoded speech level and not an RF power value. It was -20 until the IMBE level fix, which made other radios
-hear the encoder's input at about its own level.
+hear the encoder's input at about its own level; it is now the radio's TX default, as for DMR.
 The previous DM32 AMBE-specific correction is not applied to the P25 path.
 
 Compare the same normally spoken phrase with Mic AGC Off at gain 5, then On. Ask a receiving operator to compare
