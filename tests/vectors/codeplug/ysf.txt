@@ -14,5 +14,4 @@ channel 3 "YSF VD1" rx 438600000 tx 431200000 mode 1 bw 0 power 255 tot 0 rxtone
 ysf 3 txdgid 40 rxdgid 40 voice 2 narrow 0
 mode 3 kind 103 runs 1 sys 255 rxonly 0 block 282800
 modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call ""
-zone 0 "All channels": 1 2 3
 iddb count 0

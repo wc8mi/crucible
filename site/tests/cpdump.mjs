@@ -88,8 +88,6 @@ export function detail(m, ids = [], db = [], { powerLevels = 9, built = null } =
 		const chs = z.channels.map(refNumber).filter((n) => used.has(n));
 		out.push(`zone ${i} "${z.name}":` + chs.map((n) => " " + n).join(""));
 	});
-	// no zone stored: the radio's one virtual zone of every channel (codeplug.h codeplug_zone_count)
-	if (!m.zones.length && used.size) out.push(`zone 0 "All channels":` + [...used].sort((a, b) => a - b).map((n) => " " + n).join(""));
 	const types = { group: 0, private: 1, all: 2 };
 	for (const c of [...m.contacts].sort((a, b) => a.number - b.number)) {
 		out.push(`contact ${c.number} "${c.name}" id ${c.type === "all" ? 0xFFFFFF : c.id} type ${types[c.type]} ts ${c.timeslot}`);

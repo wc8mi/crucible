@@ -9,6 +9,5 @@ mode 1 kind 5 runs 1 sys 0 rxonly 0 block 2507 ref 8
 channel 2 "AES No Key" rx 446200000 tx 446200000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 1 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
 mode 2 kind 5 runs 1 sys 0 rxonly 0 block 0000 ref 0
 modes other 0 tags 0 p25unit 3100001 nxdnunit 1 m17call ""
-zone 0 "All channels": 1 2
 contact 1 "TG 9" id 9 type 0 ts 0
 iddb count 0
