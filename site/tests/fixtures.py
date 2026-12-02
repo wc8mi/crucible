@@ -14,8 +14,8 @@ Python it was ported from (site/tests/flasher.test.mjs):
   - plans for a synthetic image in keep and merge mode, as plan.describe() prints them
   - a release manifest for that image (manifest.generate)
   - the site's data files (radios, features, variants, flash boards, the C7000 stub), as site/build.py writes them,
-    with radios.json "editor" and each paused radio's "paused" as tools/crucible_site.py adds them (crucible.toml
-    [[editor.radios]], [[paused]])
+    with radios.json "editor", each paused radio's "paused" and each experimental one's "experimental" as tools/crucible_site.py adds them (crucible.toml
+    [[editor.radios]], [[paused]], [[experimental]])
   - for the HR_C7000 radios: an LZ4 block from stubtool's encoder, and a synthetic program flash with a codec at
     made-up addresses, its profile, what hrc7000_codec.locate() finds and the slot hrc7000_codec.merge() builds from it
   - for the Baofeng updater: the bytes tools/serial_loader.py's Flasher sends to its FakeBootloader for a small image
@@ -53,7 +53,7 @@ from rfoundrysite import repo  # noqa: E402
 from rfoundry.fakedfu import synthetic_key  # noqa: E402
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from crucible import editor_radios, mark_paused  # noqa: E402  (Crucible's codeplug-only and paused radios, as tools/crucible_site.py adds them)
+from crucible import editor_radios, mark_experimental, mark_paused  # noqa: E402  (Crucible's codeplug-only and paused radios, as tools/crucible_site.py adds them)
 
 
 def codec_map_vectors(out):
@@ -272,7 +272,7 @@ def main(out):
 	fb["codec_maps"].update(test_maps)
 	fb["c7000"]["codec_maps"].update(test_maps)
 	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats}),
-			  ("variants.json", {"variants": variants}), ("radios.json", {"radios": mark_paused(radios), "editor": editor_radios(radios)})):
+			  ("variants.json", {"variants": variants}), ("radios.json", {"radios": mark_experimental(mark_paused(radios)), "editor": editor_radios(radios)})):
 		with open(os.path.join(out, name), "w") as f:
 			json.dump(obj, f)
 	sim_radios(out, radios)

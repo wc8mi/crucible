@@ -11,6 +11,15 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **DB25-D PRO back, experimental** (Regula u63 for the DM-36 part). Each release builds the DB25-D PRO again, marked
+  **EXPERIMENTAL**: FM receive volume is low, and only the radio's own speaker works for now, not the hand
+  microphone's. crucible.toml `[[experimental]]` replaces its `[[paused]]` entry.
+- **DM-36, experimental.** The Baofeng DM-36 is a listed radio, marked **EXPERIMENTAL**: it still needs work in
+  RadioFoundry, and the speaker has a noticeable hiss. The flasher offers it by name; when a DM-36 is connected while
+  the DM-32UV is picked (or the reverse), the flasher stops before writing and names the radio to pick. The Codeplug
+  Editor keeps it as before, now as a listed radio instead of a codeplug-only one.
+- **The Experimental mark.** The front page's radio list, the flasher's radio picker and every flasher step after it,
+  the Codeplug Editor, the README, this guide and the release notes mark both radios **Experimental** with their note.
 - **MD-UV390 Plus 10 W: Mic input 0 is one step lower.** KF8S's radio needed **Mic input** -1, so the 10 W image now
   uses that level as 0. Only the 10 W image changes. **Set Mic input back to 0 after updating** if you had lowered it.
 - **TX levels in 1 dB steps, -40 to -10 dBFS** (were 2 dB steps, -30 to -12). Each TX level row (DMR, P25, NXDN, YSF,

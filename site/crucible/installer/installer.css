@@ -144,9 +144,11 @@ p { margin: .6rem 0 0; text-wrap: pretty; }
 .fits ul { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
 .fits li { font-weight: 600; }
 .fits li small { color: var(--faint); font-weight: 400; font-size: .875rem; }
-/* a paused radio (crucible.toml [[paused]]): the Experimental mark, its note on a line of its own */
-.fits .radio-paused { display: inline-block; white-space: nowrap; margin: 0 .5rem 0 .35rem; padding: .05rem .5rem; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: .75rem; font-weight: 700; letter-spacing: .02em; vertical-align: .1em; }
-.fits .radio-note { display: block; color: var(--muted); font-weight: 400; font-size: .875rem; }
+/* an experimental or paused radio (crucible.toml [[experimental]], [[paused]]): a solid Experimental flag and its note in
+   full, in a warning band of its own, so nobody picks it without reading what is known to be wrong */
+.fits li.radio-experimental { padding: .55rem .75rem; border-left: 4px solid var(--warn); background: var(--warn-soft); border-radius: var(--radius-sm); }
+.fits .radio-flag { display: inline-block; white-space: nowrap; margin: 0 .5rem 0 .35rem; padding: .1rem .5rem; border-radius: var(--radius-sm); background: var(--warn); color: var(--bg); font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; vertical-align: .1em; }
+.fits .radio-note { display: block; margin-top: .2rem; color: var(--text); font-weight: 500; font-size: .9rem; text-wrap: pretty; }
 
 /* News: always shown, under the screen; posts are prose, separated by rules, not plates */
 .btn.quiet { background: transparent; color: var(--text); border-color: var(--line-2); }

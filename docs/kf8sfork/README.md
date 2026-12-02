@@ -16,7 +16,22 @@ Test the newest release, **v0.5.1**: a full release (not a pre-release) with fin
 Codeplug editor, scan, dual watch and MD9600 changes. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
 `crucible-v0.5.1.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.5.1), with its
 `.zip.sha256` beside it. It has an image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32 and DB25-D PRO.
-The DB25-D PRO is paused: v0.5.1 is its last image, and later releases leave it out ([changelog](CHANGELOG.md)).
+
+## Radios
+
+From v0.6.0, each release has an image for six radios. Two are **EXPERIMENTAL**: they have known problems. Install
+Crucible on one only if you accept them.
+
+| Radio | Mark | Known problems |
+|---|---|---|
+| RT3S / MD-UV380 (5 W and 10 W) | | |
+| MD9600 | | |
+| DM1701 | | |
+| DM32 | | |
+| DB25-D PRO | **EXPERIMENTAL** | FM receive volume is low. Only the radio's own speaker works for now; the speaker of the hand microphone does not. |
+| DM-36 | **EXPERIMENTAL** | Still needs work in RadioFoundry. The speaker has a noticeable hiss. |
+
+The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
 
 ## New in v0.5.1 to test
 
