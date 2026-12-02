@@ -2433,6 +2433,23 @@ static bool emergency_key(const input_event_t *ev)
 
 // A side key set to call back (keyassign.h): talk for now to the last call heard, its talkgroup for a group call and
 // its caller for a private one (dmr-voice.md 2, "call back")
+// A key mapped to the power level (Settings > Keys): the next level, wrapping, and a toast with it on any screen, so a
+// screen without a power chip (the satellite screen) still says what the radio now transmits at (Regula u68)
+static void power_key(void)
+{
+	if (board.power_count == 0u)
+		return;
+	const radio_view_t *rv = ui_view();
+	uint8_t next = (uint8_t)((rv->power + 1u) % board.power_count);
+	radio_req_power(1);
+	static char msg[24];
+	sbuf_t b;
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, TR(QUICK_TOAST_POWER, "Power "));
+	sb_str(&b, ui_power_name(next, rv->ch.tx_hz));
+	ui_toast(msg);
+}
+
 static void call_back_key(void)
 {
 	for (uint8_t i = 0; i < ui_recent_count(); i++) {
@@ -2642,7 +2659,7 @@ void ui_app_key(const input_event_t *ev)
 	if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) {
 		switch (ev->action) {
 		case ACT_POWER:
-			radio_req_power(1);
+			power_key();
 			return;
 		case ACT_ZONE_UP:
 		case ACT_ZONE_DOWN:

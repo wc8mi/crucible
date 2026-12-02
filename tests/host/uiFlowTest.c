@@ -224,7 +224,12 @@ static const flow_t flows[] = {
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
 	{ "Satellite pass list selects tracking detail", "", "ok 6 9 ok",
-	  "screen=satellite shows=ISS shows=RX shows=TX shows=144.9988 shows=435.0036 hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
+	  "screen=satellite shows=ISS shows=RX shows=144.9988 shows=435.0036 shows=1W hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
+	// The TX row carries the power level, and a key set to power (Settings > Keys) steps it here too with a toast of the
+	// new level (Regula u68)
+	{ "Satellite detail shows the TX power level", "", "ok 6 9 ok", "screen=satellite shows=1W", 13, false },
+	{ "A power key on the satellite screen: the next level and a toast", "ok 6 9 ok", "powerkey",
+	  "screen=satellite toast=Power_2W shows=2W", 1, false },
 	{ "Pass list shows the oldest TLE age", "", "ok 6 9",
 	  "screen=satellite-passes shows=TLE_age shows=1d", 13, false },
 	{ "Pass list warns once for stale TLEs", "satagestale", "ok 6 9",
@@ -2308,9 +2313,10 @@ static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
 	  "ok 6 9 ok",
 	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=-12\x83", 13, false },
-	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint
+	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint; the TX row gives its "TX" to
+	// the power level (Regula u68)
 	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
-	  "screen=satellite shows=RX_144.9988 shows=TX_435.0036 hides=MHz shows=Now shows=1:32 shows=N "
+	  "screen=satellite shows=RX_144.9988 shows=435.0036_1W hides=MHz shows=Now shows=1:32 shows=N "
 	  "shows=33\x83 hides=Up_Down_satellite hides=OK_track hides=Back", 13, false },
 	{ "128x64 satellite detail while the pass is predicted", "satpathpending", "ok 6 9 ok",
 	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N hides=33\x83", 13, false },

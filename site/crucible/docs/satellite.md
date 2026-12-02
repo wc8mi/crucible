@@ -33,6 +33,13 @@ the TLEs are 14 days old.
 
 The radio tracks in FM at 12.5 kHz. For SO-50, hold **OK** to send the 74.4 Hz tone for 2 s.
 
+The TX row shows the transmit power level at the end, for example **1W**. A temporary level shows in the warning
+color.
+
+To change the power, set a key to **Power level** in **Settings > Keys**. Push that key on the Satellite screen.
+The radio shows **Power** and the new level, and the TX row changes. On a small screen, the TX row does not show
+**TX**. It is the row below **RX**.
+
 The receiver changes its frequency in steps of 1 kHz during a pass. Each step can make a short click. Near the middle
 of a high pass, the steps come about every 8 s. The radio sets the transmit frequency when you push PTT.
 
