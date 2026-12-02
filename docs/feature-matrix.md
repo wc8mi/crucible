@@ -360,6 +360,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
+| Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | — | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); neither radio here has it, so not measured. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |

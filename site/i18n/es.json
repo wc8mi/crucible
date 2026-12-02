@@ -2724,7 +2724,7 @@
  "editor.patune.state_own": "Tus valores",
  "editor.patune.state_ignored": "Ignorados",
  "editor.patune.ignored_help": "La radio encontró un problema en tus valores de esta banda y usa los valores de fábrica. Guarda valores nuevos o vuelve a fábrica.",
- "editor.patune.how": "Cada valor va de {min} a {max} ({unit}). Una casilla vacía usa el valor de fábrica. En cada frecuencia, cada fila debe ser mayor que la fila de arriba.",
+ "editor.patune.how": "Cada valor va de {min} a {max} ({unit}). Una casilla vacía usa el valor de fábrica. En cada frecuencia, cada fila debe ser mayor que la fila de arriba. Un paso no da el mismo cambio en vatios en cada banda o fila: mida la potencia.",
  "editor.patune.caption": "{band}: tu valor en cada casilla y el valor de fábrica debajo. Los nombres de las filas son los de fábrica, no la potencia medida.",
  "editor.patune.row": "Fila",
  "editor.patune.mhz": "{mhz} MHz",

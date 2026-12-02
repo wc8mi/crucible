@@ -2724,7 +2724,7 @@
  "editor.patune.state_own": "Your values",
  "editor.patune.state_ignored": "Ignored",
  "editor.patune.ignored_help": "The radio found a problem with your values for this band and uses the factory values. Store new values or go back to factory.",
- "editor.patune.how": "Each value is from {min} to {max} ({unit}). An empty box uses the factory value. At each frequency, each row must be higher than the row above it.",
+ "editor.patune.how": "Each value is from {min} to {max} ({unit}). An empty box uses the factory value. At each frequency, each row must be higher than the row above it. A step does not give the same change in watts on each band or row: measure the power.",
  "editor.patune.caption": "{band}: your value in each box, the factory value below it. The row names are the factory names, not measured power.",
  "editor.patune.row": "Row",
  "editor.patune.mhz": "{mhz} MHz",

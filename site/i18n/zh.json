@@ -2724,7 +2724,7 @@
  "editor.patune.state_own": "你的值",
  "editor.patune.state_ignored": "已忽略",
  "editor.patune.ignored_help": "电台发现你在此频段的值有问题，正在使用出厂值。请保存新的值或恢复出厂值。",
- "editor.patune.how": "每个值的范围是 {min} 到 {max}（{unit}）。空白的格子使用出厂值。在每个频率上，每一行必须高于上一行。",
+ "editor.patune.how": "每个值的范围为 {min} 到 {max}（{unit}）。空框使用出厂值。在每个频率上，每一行必须高于上一行。每一步在不同波段或不同行上带来的瓦数变化并不相同：请测量功率。",
  "editor.patune.caption": "{band}：每个格子中是你的值，下面是出厂值。行名称是出厂名称，不是实测功率。",
  "editor.patune.row": "行",
  "editor.patune.mhz": "{mhz} MHz",

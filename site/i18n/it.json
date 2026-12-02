@@ -2724,7 +2724,7 @@
  "editor.patune.state_own": "Tuoi valori",
  "editor.patune.state_ignored": "Ignorati",
  "editor.patune.ignored_help": "La radio ha trovato un problema nei tuoi valori per questa banda e usa i valori di fabbrica. Salva valori nuovi o torna ai valori di fabbrica.",
- "editor.patune.how": "Ogni valore va da {min} a {max} ({unit}). Una casella vuota usa il valore di fabbrica. A ogni frequenza, ogni riga deve essere più alta della riga sopra.",
+ "editor.patune.how": "Ogni valore va da {min} a {max} ({unit}). Una casella vuota usa il valore di fabbrica. A ogni frequenza, ogni riga deve essere più alta della riga sopra. Un passo non dà la stessa variazione in watt su ogni banda o riga: misura la potenza.",
  "editor.patune.caption": "{band}: il tuo valore in ogni casella, il valore di fabbrica sotto. I nomi delle righe sono quelli di fabbrica, non la potenza misurata.",
  "editor.patune.row": "Riga",
  "editor.patune.mhz": "{mhz} MHz",

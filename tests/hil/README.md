@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Hardware-in-the-loop tests
 
@@ -27,6 +28,11 @@ Without a radio every test is skipped with the reason (no failure). The radio is
 as the one radio in USB network mode that answers the debug link over UDP (`docs/spec/usb-network.md` 1);
 `--radio-port` or `$RFOUNDRY_PORT` picks one when there are several. The port can also be a pyserial URL, such as
 `rfc2217://host:7001` for a radio on another machine's RFC 2217 server.
+
+One program at a time owns the radio's port. Stop anything else that talks to it first: a `rfoundry_debug.py`
+command left polling the view, the Codeplug Editor or the flasher in a browser tab, the manufacturer's CPS. A second
+program on the port takes some of the replies, so a command fails with "no answer" and a test fails for no fault of the
+radio.
 
 ### Default bench pass
 
