@@ -186,6 +186,13 @@ static inline uint32_t hrc_gpio_bit(uint8_t pin)
 void hrc_pin_out(uint8_t pin, bool level);
 void hrc_pin_in(uint8_t pin);
 void hrc_pin_write(uint8_t pin, bool level);	// read-modify-write of the bank's DR with interrupts off
+// Bench access for a board's CHIP_REG hook (debuglink.md 3.24), with the same interrupt lock as every pin change, so a
+// poke never undoes another pin's change in the same bank (a word write through the SoC form could, mid-way through a
+// bit-banged frame). hrc_bench_pin: pin 0-95; read gives an output's set level or an input's level, write sets an
+// output to 0 or 1 (an input is refused). hrc_bench_mux: IO mux bit n * 32 + b of IO_DIPLEX0..2 (1 = GPIO), 0 or 1.
+// False: refused
+bool hrc_bench_pin(uint8_t pin, uint32_t *val, bool write);
+bool hrc_bench_mux(uint8_t bit, uint32_t *val, bool write);
 
 static inline bool hrc_pin_read(uint8_t pin)
 {

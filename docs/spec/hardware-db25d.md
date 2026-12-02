@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 # Radioddity DB25-D PRO hardware
 
 This page holds the facts a firmware needs to bring up the DB25-D PRO mobile: SoC, memory, pins,
@@ -128,6 +129,7 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | PTA19 (19) | FM broadcast audio enable |
 | ADC 2 | Board ID: display bus mode |
 | ADC 6 | RSSI (squelch and channel busy) |
+| ADC 0, ADC 7 | Neither is shown to be the supply, and no supply-voltage read is known. ADC 7 is a hysteresis input that drives an output of the LO chip (register 0x33, 4.3): below 465 the output goes high, above 527 low, in between it stays. The pin is 2 on a BK4819 LO, 4 on the FD6818 and AT1141. What ADC 7 measures and what the output drives are unknown (unverified). At a 13.5 V supply: ADC 0 reads 0, ADC 2 about 0, ADC 6 594 (no signal), ADC 7 742 (measured). ADC 7 follows the transmitter's load, not a slow temperature curve: keyed into a dummy load at the lowest power it fell from 726 to 559 in 1 s, below 465 in 3 s and to 425 by 10 s, and was back at 670 about 1 s after the transmission ended (measured). RadioFoundry reads it at every status poll, transmitting too (`radio_db25d.c`, `db25d_lo_aux`) |
 
 **Speaker route.** `radio_db25d.c` drives the enables of the chosen set (`speaker_enables`) wherever it drove PTA24
 alone before: an open squelch, the PCM stream (DMR voice, beeps), the amplifier hang (`speaker_warm`) and, off, at
@@ -149,7 +151,11 @@ measured), in the order to check on the radio:
 3. The board. PTA15 may also drive the backlight's driver, or the mic speaker's amplifier may pull down a rail the
    light shares. Check: with and without a speaker microphone plugged in; with the stock firmware, play audio on a
    speaker microphone and watch the light.
-| ADC 0, ADC 7 | Neither is shown to be the supply, and no supply-voltage read is known. ADC 7 is a hysteresis input that drives an output of the LO chip (register 0x33, 4.3): below 465 the output goes high, above 527 low, in between it stays. The pin is 2 on a BK4819 LO, 4 on the FD6818 and AT1141. What ADC 7 measures and what the output drives are unknown (unverified). At a 13.5 V supply: ADC 0 reads 0, ADC 2 about 0, ADC 6 594 (no signal), ADC 7 742 (measured). ADC 7 follows the transmitter's load, not a slow temperature curve: keyed into a dummy load at the lowest power it fell from 726 to 559 in 1 s, below 465 in 3 s and to 425 by 10 s, and was back at 670 about 1 s after the transmission ended (measured). RadioFoundry reads it at every status poll, transmitting too (`radio_db25d.c`, `db25d_lo_aux`) |
+
+**Audio bench session.** `boards/db25d/hil/test_db25d_audio_session.py` (`--manual -s`, receive only) runs the checks
+above and those of the quiet FM receive: the main chip's AF RX gain 2 at 63, FM through the HR_C7000's line out, and
+the four levels of PTB14 / PTB15. It reads each register and pin first, prints the path as found, and puts each one
+back. The levels come from the bench microphone (`--microphone`) or from the person's ear.
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than
@@ -229,7 +235,18 @@ The firmware reads register 0 of each chip at boot and writes the letters into i
 
 The debug link's CHIP_REG ([debuglink.md 3.24](debuglink.md#324-chip_reg)) reaches the main transceiver as chip 0 and
 the LO as chip 1, page 0, registers 0x00-0x7F: `rfoundry_debug.py reg 0 0x0C` reads the main chip's squelch and
-sub-audio status.
+sub-audio status. For bench work on the audio path it also reaches:
+
+| Chip | Page, register | What |
+|---|---|---|
+| 2 | offset >> 8, offset & 0xFF | An HR_C7000 register at byte offset 0x060-0x5FC, a multiple of 4 (`modem-hrc7000.md`). The interrupt list, mask and clear words (0x398-0x3B3) are refused. No write while the radio transmits (`hrc7000_bench_reg`) |
+| 3 | 0, 0x00-0x3F | An HR_C7000 codec byte register: CR_DAC 0x0D, GCR_DACL 0x1F (the line out gain) |
+| 4 | 0, pin 0-95 | A SoC pin's level, 0 or 1 (PTA15 = 0x0F, PTB14 = 0x2E, PTC18 = 0x52). Only an output can be written (`hrc_bench_pin`) |
+| 4 | 1, bit 0-95 | IO mux bit n x 32 + b of IO_DIPLEX0..2, 1 = GPIO (PTA15's pad: 17) (`hrc_bench_mux`) |
+
+Chip 4 changes a pin under the same interrupt lock as the radio's own pin changes. A word write through the SoC form
+could undo a bit-banged RF bus edge in the same bank. No driver follows a poke: the radio's next set-up of the
+register or pin puts its own value back.
 
 ### 4.3 BK4819 registers (address: value, in order)
 

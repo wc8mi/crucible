@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 baseband: power-on set-up, FM, sub-audio, audio paths (docs/spec/modem-hrc7000.md 4, 5.1, 8)
 #include <stddef.h>
 #include "hrc7000.h"
@@ -250,6 +251,29 @@ void hrc7000_codec_dac_to_tx(hrc7000_t *d, bool on)
 		mix_wr(d, 3, 0, false);
 		hrc7000_codec_wr(d, C7_CODEC_CR_MIX, 0);
 	}
+}
+
+bool hrc7000_bench_reg(hrc7000_t *d, bool codec, uint16_t off, uint32_t *val, bool write)
+{
+	if (codec) {
+		if (off > 0x3Fu || (write && *val > 0xFFu)) {
+			return false;
+		}
+		if (write) {
+			hrc7000_codec_wr(d, (uint8_t)off, (uint8_t)*val);
+		}
+		*val = hrc7000_codec_rd(d, (uint8_t)off);
+		return true;
+	}
+	if (off < 0x060u || off > HRC7000_BENCH_REG_END || (off & 3u) != 0 ||
+	    (off >= C7_SYS_INTERP_LIST && off <= C7_INTERP_CLEAR + 3u)) {
+		return false;
+	}
+	if (write) {
+		hrc7000_wr(d, off, *val);
+	}
+	*val = hrc7000_rd(d, off);
+	return true;
 }
 
 void hrc7000_fm_rx(hrc7000_t *d, bool wide)
