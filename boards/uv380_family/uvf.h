@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UV380 board family's shared code: STM32F405 + HR_C6000 + one AT1846S for both bands, 160x128 color LCD on the
 // FSMC, keypad on the LCD data lines, 16 MB SPI NOR. The DM-1701 / RT84 (boards/dm1701) and the MD-UV380 / MD-UV390 /
 // RT3S (boards/mduv380) are this board with different data: those differences are uvf_variant_t below, and everything
@@ -50,6 +51,9 @@ typedef struct {
 	uint8_t rf_spurs_n;
 	// The channel knob counts the other way: the same pins, the A and B phases swapped on the board (10.3)
 	bool enc_reverse;
+	// The DMR mic gain where the user's Mic input 0 sits (hal_radio_t.mic_input), in chip steps from the family's own
+	// level (radio_uvf.c DMR_MIC_GAIN): 0, or the radio's measured offset
+	int8_t dmr_mic_steps;
 	// Board start-up after the shared one (board_init), or NULL: GPS and the radio's own checks
 	void (*init)(void);
 	// The radio's own hardware identity lines after the family's (board_t.hw_line), or NULL: cached values only

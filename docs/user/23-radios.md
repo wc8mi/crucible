@@ -397,6 +397,12 @@ Follow [Installing](02-installing.md) with these values.
 No **P1**, **P2**, **SK3** or top key, so no **Power level** or zone keys and no emergency key. Change the zone with
 **OK**, **4**, the power with **\***, **1**.
 
+### MD-UV390 Plus 10 W microphone
+
+On the 10 W image, **Mic input** 0 is one step lower than on the 5 W image: a Plus 10 W needed -1 for a clean voice
+(KF8S, 2026-12-01). The 5 W radios are unchanged. If you set **Mic input** to -1 on an older image, set it back to 0
+after the update.
+
 ### MD-UV380 power levels
 
 Nine levels: 50 mW, 250 mW, 500 mW, 750 mW, 1 W, 2 W, 3 W, 4 W, 5 W. On the MD-UV390 Plus 10 W image the top four are
