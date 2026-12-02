@@ -52,5 +52,8 @@ Refer to [The voice codec](update.md#the-voice-codec). After an update, report t
 
 ## The install or the update stops
 
-Refer to [If the install stops](update.md#if-the-install-stops) or
+On Windows, the Crucible site can show `Failed to execute 'open' on 'USBDevice': Access denied`. Update mode does not
+have the WinUSB driver. Refer to [Windows: the update mode driver](update.md#windows-the-update-mode-driver).
+
+For other errors, refer to [If the install stops](update.md#if-the-install-stops) or
 [If the update stops](update.md#if-the-update-stops).
