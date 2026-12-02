@@ -38,5 +38,9 @@ A change to **P1** or **P2** applies only on the Home screen. In menus, **P1** i
 always **#**. If you change the push of **P1**, hold **OK** on the Home screen to open Quick. When the keys are
 locked, hold **P1** to unlock them.
 
+On {{boards/db25d}}, you can select which speaker gives the sound. Go to Settings > Sound > Speaker. Select
+**Radio**, **Mic speaker** or **Both**. **Radio** is the default. On one radio, **Mic speaker** and **Both** make
+the display darker. If this occurs, select **Radio** again.
+
 On {{boards/db25d}}, the **\*** and **#** keys of the hand microphone move down and up. Without the hand
 microphone, select an item with the knob, then push **OK**.

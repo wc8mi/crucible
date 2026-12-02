@@ -123,11 +123,32 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | PTA17 (17) | Unused, set high at init |
 | PTB0, PTB1 (32, 33) | Status LEDs, high = on: PTB0 green, PTB1 red (measured) |
 | PTB14, PTB15 (46, 47) | Audio path selects: audio on = PTB14 high, PTB15 low; off = PTB14 low, PTB15 high |
-| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the mic speaker. Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO). **PTA15 low also darkens the LCD backlight** on the owner's radio, so RadioFoundry keeps it high and drives the body speaker only (measured) |
+| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the mic speaker. Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO). **PTA15 low also darkens the LCD backlight** on the owner's radio (measured), so the body speaker alone is the default. Settings > Sound > Speaker picks Radio (PTA24), Mic speaker (PTA15) or Both (`hal_audio_t.speaker_route`, [radio-features.md](radio-features.md) 4.6; the speaker route below) |
 | PTC18 (82) | Speaker source: high next to every main-chip AF on and side tone (analog squelch open, tone burst), low for the modem's audio (DMR call start, beeps, call end). Taken to select the main chip's AF (high) or the modem's line out (low) for the amplifier. RadioFoundry drives it low in DMR, high otherwise |
 | PTA19 (19) | FM broadcast audio enable |
 | ADC 2 | Board ID: display bus mode |
 | ADC 6 | RSSI (squelch and channel busy) |
+
+**Speaker route.** `radio_db25d.c` drives the enables of the chosen set (`speaker_enables`) wherever it drove PTA24
+alone before: an open squelch, the PCM stream (DMR voice, beeps), the amplifier hang (`speaker_warm`) and, off, at
+transmit and when audio stops. A change while the amplifier is on moves the enables at once. The default is the body
+speaker only, and `io_init` still starts PTA15 high. The Mic speaker and Both choices are host-tested, untested on a
+radio, and darken the backlight until its cause is found.
+
+**PTA15 and the backlight (open).** Why PTA15 low darkens the light is not found. From the code (2026-12-02, not
+measured), in the order to check on the radio:
+
+1. Pad mux. On the HR_C7000, PTA15 is also PWM0's pad: IO_DIPLEX0 bit 17, 1 = GPIO, 0 = PWM0
+   (`DIPLEX0_PWM_GPIO(0)` in `platform/hrc7000/backlight.c`). `io_init` never sets that bit; the IO_DIPLEX1 bits 11-12
+   it sets for "the speaker GPIOs" lie in the PTA23-PTA27 range (PTA24's), not PTA15's. So PTA15 is in whatever mode
+   the IAP loader left. Check: read IO_DIPLEX0 on the radio; set bit 17 before PTA15 moves, and see whether the light
+   still darkens.
+2. The PWM block. PWM1 (the light, PTA16) runs only at levels 1-99 %; at 100 % and 0 the pin is a plain GPIO
+   (`hrc_backlight_pwm`). Check: pick Mic speaker at full brightness, then at a dimmed level. Dark only when dimmed
+   points at PWM0 / PWM1 or their mux (re-apply the PWM1 set-up after PTA15 moves); dark in both points at the board.
+3. The board. PTA15 may also drive the backlight's driver, or the mic speaker's amplifier may pull down a rail the
+   light shares. Check: with and without a speaker microphone plugged in; with the stock firmware, play audio on a
+   speaker microphone and watch the light.
 | ADC 0, ADC 7 | Neither is shown to be the supply, and no supply-voltage read is known. ADC 7 is a hysteresis input that drives an output of the LO chip (register 0x33, 4.3): below 465 the output goes high, above 527 low, in between it stays. The pin is 2 on a BK4819 LO, 4 on the FD6818 and AT1141. What ADC 7 measures and what the output drives are unknown (unverified). At a 13.5 V supply: ADC 0 reads 0, ADC 2 about 0, ADC 6 594 (no signal), ADC 7 742 (measured). ADC 7 follows the transmitter's load, not a slow temperature curve: keyed into a dummy load at the lowest power it fell from 726 to 559 in 1 s, below 465 in 3 s and to 425 by 10 s, and was back at 670 about 1 s after the transmission ended (measured). RadioFoundry reads it at every status poll, transmitting too (`radio_db25d.c`, `db25d_lo_aux`) |
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF

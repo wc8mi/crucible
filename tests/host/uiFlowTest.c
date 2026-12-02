@@ -3405,6 +3405,14 @@ static void no_battery_checks(void)
 		// Settings > Sound > Click suppress (radio-features.md 4.5): only on a board with the hook, on by default
 		{ "Sound: no Click suppress row", "ok 7 1 up up", "screen=group hides=Click_suppress" },
 		{ "Sound: Click suppress row", "clicksup ok 7 1 up up", "screen=group shows=Click_suppress" },
+		// Settings > Sound > Speaker (radio-features.md 4.6): only on a board with two speakers; the board's default,
+		// then each set in turn, kept over a power-off
+		{ "Sound: no Speaker row", "ok 7 1 up up", "screen=group hides=Speaker" },
+		{ "Sound: Speaker row reads Radio", "speakers ok 7 1 up up", "screen=group focus=Speaker shows=Radio speakers=1" },
+		{ "Sound: Speaker to Mic speaker", "speakers ok 7 1 up up ok", "focus=Speaker shows=Mic_speaker speakers=2" },
+		{ "Sound: Speaker to Both", "speakers ok 7 1 up up ok ok", "shows=Both speakers=3" },
+		{ "Sound: Speaker back to Radio", "speakers ok 7 1 up up ok ok ok", "shows=Radio speakers=1" },
+		{ "Sound: Speaker kept over a power-off", "speakers ok 7 1 up up ok reboot", "screen=home speakers=2" },
 	};
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {

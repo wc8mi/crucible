@@ -588,6 +588,12 @@ The microphone's PTT works with the microphone plugged in before or after the ra
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
 unplugging the microphone, since the plug's contacts can key the radio as they slide in or out.
 
+### DB25-D PRO speakers
+
+Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker, the default), **Mic speaker**
+(the speaker in a speaker microphone) or **Both** ([Settings](17-settings.md)). Mic speaker and Both are untested on a
+radio, and on the radio checked so far they darken the display's light. Choose **Radio** to get the light back.
+
 ### DB25-D PRO power and supply
 
 Five levels: L--, L-, L, M, H. L and H (nominal 20 W) are the factory calibration's; the others are set from them and

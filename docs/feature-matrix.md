@@ -407,6 +407,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Click suppression (Settings > Sound > Click suppress) | none | — | — | A board hook (`hal_audio_t.click_suppress`), no switch: the MD-9600 only, its amplifier mute as PWM. See [Click suppression](spec/radio-features.md#45-click-suppression). |
+| Speaker route (Settings > Sound > Speaker) | none | — | — | A board hook (`hal_audio_t.speakers`, `speaker_route`), no switch: the DB25-D only, its body and mic speaker enables; Radio by default, untested on a radio. See [Speaker route](spec/radio-features.md#46-speaker-route). |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | 9,568 | 9,556 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). The DM-1701 has none from the factory but listens for an owner-fitted one |
 

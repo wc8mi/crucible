@@ -702,6 +702,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (board.audio != NULL && board.audio->click_suppress != NULL)
 			board.audio->click_suppress(value != 0);
 		return;
+	case UI_SET_SPEAKER:		// the board's speaker enables (hal_audio_t.speaker_route)
+		if (board.audio != NULL && board.audio->speaker_route != NULL)
+			board.audio->speaker_route(hal_speaker_set(board.audio, (uint8_t)value));
+		return;
 	case UI_SET_REF_TRIM_VHF:	// the same below 300 MHz
 		if (radio_set_ref_trim_vhf(value))
 			radio_req_retune();

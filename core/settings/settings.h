@@ -327,7 +327,7 @@ typedef struct {
 	// record without the bit (an older one, or one without the block's marker) reads the VHF trim as ref_trim_ppb, the
 	// single trim it had, and is marked: no radio moves until its owner sets Freq trim VHF. Bits 1-2: Settings > Keys >
 	// Hold Up/Down (SETTINGS_HOLD_UPDOWN_*; docs/spec/ui.md 3), 0 in an older record: Scan. Bit 3:
-	// SETTINGS_NO_CLICK_SUPPRESS, 0 in an older record: Click suppress on
+	// SETTINGS_NO_CLICK_SUPPRESS, 0 in an older record: Click suppress on. Bits 4-5: SETTINGS_SPEAKER_*
 	uint8_t trim_flags;
 	uint16_t p25_nac;		// sent and received, 0 to 0xFFF
 	uint16_t p25_tg;		// the group PTT calls: 1 to 65535 (0xFFFF: all)
@@ -353,6 +353,10 @@ typedef struct {
 #define SETTINGS_P25_MARKER	0xA9u
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
+// trim_flags bits 4-5: Settings > Sound > Speaker (Crucible), a hal_audio_t SPEAKER_* set; 0 (an older record): the
+// board's default (hal_speaker_set)
+#define SETTINGS_SPEAKER_SHIFT		4
+#define SETTINGS_SPEAKER_MASK		0x30u
 // trim_flags bits 1-2: what holding Up / Down on Home does (Crucible). 0 Scan: a tap steps, a hold starts or stops
 // the scan; 1 Fast step: the step repeats while held (RadioFoundry's); 2 Nothing: a hold does nothing. 3 reads as 0
 #define SETTINGS_HOLD_UPDOWN_SHIFT	1
