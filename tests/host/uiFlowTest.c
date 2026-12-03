@@ -2598,8 +2598,10 @@ static const flow_t flows_k[] = {
 	{ "K key rows retain their press and hold labels", "", "ok 7 8",
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },
 	{ "K side key 1: the next choice", "ok 7 8", HOLD_ROW "down down down ok", "set42=1 shows=Nothing", 4 + HOLD_PRESSES, false },
+	{ "K side key 1: Monitor (hold)", "ok 7 8 " HOLD_ROW "down down down ok ok", "ok",
+	  "set42=28 shows=Monitor_(hold)", 1, false },
 #if CONFIG_FM_TX_TONES
-	{ "K side key 1: tone burst", "ok 7 8 " HOLD_ROW "down down down ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K side key 1: tone burst", "ok 7 8 " HOLD_ROW "down down down ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set42=18 shows=Tone_burst", 1, false },
 #endif
 	{ "K side key 1: monitor", "ok 7 8 " HOLD_ROW "down down down ok", "ok", "set42=2", 1, false },
@@ -2726,6 +2728,27 @@ static const flow_t flows_k[] = {
 	{ "K a key set to monitor toggle, DMR: digital monitor", "", "monkey", "hearall=1 toast=Digital_monitor_on", 1, false },
 	{ "K a key set to monitor toggle, DMR: again off", "monkey", "monkey", "hearall=0 toast=Digital_monitor_off", 1, false },
 	{ "K a key set to monitor toggle, DMR, long press", "", "long:monkey", "hearall=1", 1, false },
+	// Monitor (hold) (KEYFN_MONITOR_HOLD): FM opens the squelch while held, a digital channel turns digital monitor
+	// on while held; latched on already, the key does nothing; a call heard at the release plays to its end
+	{ "K Monitor (hold), DMR: digital monitor while held", "", "monholddown",
+	  "hearall=1 monitor=0 shows=Digital_monitor", 1, false },
+	{ "K Monitor (hold), DMR: off at the release", "", "monholddown monholdup", "hearall=0 monitor=0", 1, false },
+	{ "K Monitor (hold), DMR: latched already, it stays on", "monkey", "monholddown monholdup", "hearall=1", 1,
+	  false },
+	{ "K Monitor (hold), DMR: a call at the release plays to its end", "",
+	  "monholddown rx:9995678,310,g monholdup expect:hearall=1 wait:2000 expect:hearall=1 rxend", "hearall=0", 1,
+	  false },
+	{ "K Monitor (hold), DMR: off on a channel change, not again after it", "",
+	  "monholddown up monholdup", "hearall=0", 2, false },
+#if CONFIG_NXDN	// digital monitor needs the NXDN engine (radio_dmon_mode)
+	{ "K Monitor (hold), NXDN: digital monitor while held", "dlmode:nxdn", "monholddown", "hearall=1 monitor=0", 1,
+	  false },
+	{ "K Monitor (hold), NXDN: off at the release", "dlmode:nxdn", "monholddown monholdup", "hearall=0", 1, false },
+#endif
+	{ "K Monitor (hold), FM: the squelch open while held", "down", "monholddown", "monitor=1 hearall=0", 1, false },
+	{ "K Monitor (hold), FM: closed at the release", "down", "monholddown monholdup", "monitor=0 hearall=0", 1,
+	  false },
+	{ "K Monitor (hold), with the keys locked", "lockkey", "monholddown", "hearall=1", 1, false },
 	{ "K a key set to key lock", "", "lockkey", "locked=1", 1, false },
 	{ "K key lock unlocks too", "lockkey", "lockkey", "locked=0", 1, false },
 	{ "K call back: the last talkgroup", CALLER, "cbkey ptt", "txid=91 txpriv=0", 2, false },
@@ -2958,7 +2981,7 @@ static const flow_t flows_mic[] = {
 #endif
 
 // Knob: zones in a side key's press list (v_keyfn_press): its place after the functions this build has
-#define KZ_OKS_BASE	"ok ok ok ok ok ok ok ok ok ok ok"
+#define KZ_OKS_BASE	"ok ok ok ok ok ok ok ok ok ok ok ok"
 #if CONFIG_FM_TX_TONES
 #define KZ_OKS_TONES	" ok"
 #else
@@ -3015,7 +3038,7 @@ static const flow_t flows_p[] = {
 	{ "P Keys: P4 hold after P3 hold", "ok down down down down down down ok down down down down down down down ok down down down down down", "down down", "focus=P4_hold", 2, false },
 	{ "P Keys: Orange after P4", "ok down down down down down down ok down down down down down down down ok down down down down down down down", "down", "focus=Orange shows=Default", 1, false },
 	{ "P Orange set to Nothing", "ok down down down down down down ok down down down down down down down ok down down down down down down down down", "ok", "set46=1 shows=Nothing", 1, false },
-	{ "P Orange kept over a power-off", "ok down down down down down down ok down down down down down down down ok down down down down down down down down ok ok ok ok", "reboot", "screen=home set46=4", 0, false },
+	{ "P Orange kept over a power-off", "ok down down down down down down ok down down down down down down down ok down down down down down down down down ok ok ok ok ok", "reboot", "screen=home set46=4", 0, false },
 	// P1 and P2 are QUICK and CONTEXT, programmable on Home only (board.home_keys, roles 7 and 8: set56 = P1 ...
 	// set59 = P2 hold). Default reads as what they do there; a P1 press set to something else moves quick settings
 	// to a long OK on Home; while locked, a long P1 still unlocks; menus keep QUICK and CONTEXT
@@ -3025,9 +3048,9 @@ static const flow_t flows_p[] = {
 	{ "P Keys: P2 hold reads Talk target", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down", "down down down", "focus=P2_hold shows=Talk_target", 3, false },
 	{ "P P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
 	{ "P long OK on Home with P1 at Default", "", "long:ok", "screen=home", 1, false },
-	{ "P P1 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "p1",
+	{ "P P1 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok ok long:back long:back long:back", "p1",
 	  "set56=4 screen=home power=5", 1, false },
-	{ "P P1 press moved: long OK on Home opens Quick", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "long:ok", "screen=quick", 1, false },
+	{ "P P1 press moved: long OK on Home opens Quick", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok ok long:back long:back long:back", "long:ok", "screen=quick", 1, false },
 	{ "P P1 press moved: the hint says hold OK", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "", "screen=home shows=Hold_OK_Quick", 0, false },
 	{ "P P1 press moved: P1 is still Quick in a menu", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back ok", "p1", "screen=quick", 1, false },
 	{ "P P1 hold set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back", "long:p1", "set57=4 power=5 locked=0", 1, false },
@@ -3044,7 +3067,7 @@ static const flow_t flows_p[] = {
 	{ "P P2 left at Default: Keys shows its hold as Talk target", "ok down down down down down down ok down down down down down down down ok",
 	  "up up", "focus=P2_hold shows=Talk_target", 2, false },
 	{ "P P2 left at Default: a hold on Home is the talk target", "call:9995678,3100,g wait:11000", "long:p2", "screen=picker", 1, false },
-	{ "P P2 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
+	{ "P P2 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down down ok ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
 };
 // The DB25-D (u99): VOL is a side key whose own default is Selector toggle, held Volume. With no key set in Settings >
 // Keys, Knob sticky shows; a press is the knob's next job with a toast, a long press the volume screen, or the knob

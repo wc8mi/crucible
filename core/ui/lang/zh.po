@@ -4301,6 +4301,11 @@ msgid "Monitor"
 msgstr "监听"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR_HOLD"
+msgid "Monitor (hold)"
+msgstr "按下监听"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_TALK_TARGET"
 msgid "Talk target"
 msgstr "通话目标"

@@ -18,6 +18,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   A database stored past 0xE00000 is not used on a build with voice prompts: the radio shows no names from it, and
   the debug link's `iddb.too_big=1` says why. Load a smaller database. Channels, zones, contacts and settings do not
   move.
+- **Monitor (hold) key function** (Regula u104). A side key set to **Monitor (hold)** keeps digital monitor on only
+  while it is held, on DMR, NXDN, conventional P25 and M17 channels; on FM it opens the squelch while held, as
+  **Monitor**. A call heard at the release plays to its end. With digital monitor already on, the key does nothing.
+  Press only, side keys only; no key's default changes.
 ## v0.9.0, not released yet
 
 - **DMR talkgroups on a channel** (ADR 010, Regula u78). **Next talkgroup** and **Prev talkgroup** key functions,

@@ -50,13 +50,14 @@ typedef enum {
 	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone, Talkgroup (a radio with an encoder)
 	KEYFN_TG_NEXT,		// DMR: the next talkgroup of the channel's list, a talk target for now (ADR 010 D1)
 	KEYFN_TG_PREV,		// DMR: the previous one
+	KEYFN_MONITOR_HOLD,	// the squelch (FM) or digital monitor on while held, raw edges (press only)
 	KEYFN_COUNT
 } keyfn_t;
 
 // fn may go in a press (hold false) or long press slot
 bool keyassign_allowed(uint8_t fn, bool hold);
 // The same for a home key (board.home_keys): its arrow sends a press and a long press, never raw edges, so the
-// functions held for as long as the key is (Monitor, Tone burst) can't go there
+// functions held for as long as the key is (Monitor, Monitor (hold), Tone burst) can't go there
 bool keyassign_home_allowed(uint8_t fn, bool hold);
 // The input action a function sends (ACT_NONE for Default and Nothing)
 uint8_t keyassign_action(uint8_t fn);
