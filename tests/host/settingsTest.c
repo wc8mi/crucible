@@ -1655,6 +1655,45 @@ static void test_settings_p25_default(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// The FM flags (byte 463; the Experimental squelch, SETTINGS_FM_TONE_HOLD): kept across a save; Off in a record
+// from before the P25 block or one whose marker is another firmware's; bits this firmware doesn't know read 0
+static void test_settings_fm_flags(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.fm_flags == 0);
+
+	settings_t set = d;
+	set.fm_flags = SETTINGS_FM_TONE_HOLD;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.fm_flags == SETTINGS_FM_TONE_HOLD);
+	settings_begin()->squelch = 6;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.fm_flags == SETTINGS_FM_TONE_HOLD);
+
+	boot_audio_record(&set, PRE_P25_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == 0);
+
+	settings_t foreign = set;
+	foreign.p25_marker = 0x11;
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == 0);
+
+	settings_t wild = set;
+	wild.fm_flags = 0xFF;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == SETTINGS_FM_TONE_HOLD);
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The VHF reference trim (radio-features.md 6.1): an update from the single trim gives VHF the value it had, from a
 // record of this firmware with the P25 block (whose two reserved bytes it takes) or one from before the block; a
 // record that has its own VHF value keeps it, a value of 0 too
@@ -2281,6 +2320,7 @@ int main(void)
 	test_settings_fw_build();
 	test_settings_nxdn_default();
 	test_settings_p25_default();
+	test_settings_fm_flags();
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
 	test_settings_click_suppress();

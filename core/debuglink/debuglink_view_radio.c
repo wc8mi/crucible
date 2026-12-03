@@ -330,6 +330,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case 30: if (v > RADIO_DUAL_DELAY_MAX_MS) return false; s->dual_delay_ms = v; break;
 	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR_CWID) return false; s->sfr_cwid = (uint8_t)v; break;
 	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR_DUALPATH_RX)) return false; s->sfr_rx = (uint8_t)v; break;
+	case DL_SETTING_TONE_HOLD: if (v > 1) return false; s->tone_hold = v != 0; break;
 	default: return false;
 	}
 	return true;
@@ -854,6 +855,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			position_gps_enable(v != 0);
 #endif
 			return DL_ST_OK;
+		}
+		if (a[0] == DL_SETTING_TONE_HOLD && !CONFIG_SQL_TONE_HOLD) {
+			return DL_ST_UNAVAILABLE;
 		}
 		radio_settings_t s;
 		radio_get_settings(&s);

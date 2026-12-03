@@ -367,6 +367,9 @@
 #ifndef CONFIG_AUDIO_AGC_ON_UPDATE
 #define CONFIG_AUDIO_AGC_ON_UPDATE 0
 #endif
+#ifndef CONFIG_SQL_TONE_HOLD
+#define CONFIG_SQL_TONE_HOLD 0
+#endif
 #ifndef CONFIG_P25_TX_AGC
 #define CONFIG_P25_TX_AGC 0
 #endif

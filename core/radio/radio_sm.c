@@ -8753,6 +8753,9 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 
 static void clamp_settings(radio_settings_t *s)
 {
+	if (!CONFIG_SQL_TONE_HOLD) {
+		s->tone_hold = false;	// a build without the Experimental squelch
+	}
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		s->sig_dmr[i] = sig_out_clean(s->sig_dmr[i], (sig_event_t)i);
@@ -8861,6 +8864,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 		clamp_settings(s);
 	}
 	s->tones_off = settings_tones_off(st) & RADIO_TONES_MASK;	// 0, all on, in a record from before it
+	s->tone_hold = CONFIG_SQL_TONE_HOLD && (st->fm_flags & SETTINGS_FM_TONE_HOLD) != 0;	// Off in a record before it
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		s->sig_dmr[i] = st->sig_dmr[i];	// 0 = default, in a record from before them; clamp_settings checks
@@ -8923,6 +8927,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_dual_delay = (uint8_t)(s->dual_delay_ms / 100u + 1u);
 	st->rs_bcast_step = (uint8_t)(s->bcast_step + 1u);
 	settings_set_tones_off(st, s->tones_off);
+	st->fm_flags = (uint8_t)((st->fm_flags & ~SETTINGS_FM_TONE_HOLD) | (s->tone_hold ? SETTINGS_FM_TONE_HOLD : 0));
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		st->sig_dmr[i] = s->sig_dmr[i];
@@ -11013,6 +11018,55 @@ static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_
 	return polls;
 }
 
+#if CONFIG_SQL_TONE_HOLD
+// The Experimental squelch's close reasons (radio_tsq_view_t)
+enum { TSQ_HOLD = 0, TSQ_LOST, TSQ_GONE, TSQ_TAIL };
+
+// In force: the setting on, an FM channel with an RX tone (tone_needed), a squelch level over 0, not a broadcast listen
+static bool tsq_on(const radio_sm_t *sm, uint8_t sq, bool listening)
+{
+	return sm->set.tone_hold && sq != 0 && !listening && tone_needed(sm);
+}
+
+// Why it doesn't hold on this poll (TSQ_HOLD: it holds). The tail flag and a carrier gone close at once, a tone lost
+// with the carrier there after the grace (radio_sm.h RADIO_TSQ_GRACE_POLLS)
+static uint8_t tsq_reason(const radio_sm_t *sm, const radio_status_t *st, uint8_t open_below)
+{
+	if (board.radio->rx_tone_tail != NULL && board.radio->rx_tone_tail()) {
+		return TSQ_TAIL;
+	}
+	// The carrier gone: the noise past the fast close line, and the strength down near the floor. A fade's noise reads
+	// as high and its tone drops out with it, its strength doesn't fall that far. Before an idle poll measured the
+	// floor, the tone lost (debounced) stands in for the strength
+	if (st->noise >= open_below + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB &&
+	    (sm->sql_floor == INT16_MAX ? !sm->view.tone_ok :
+					  (int32_t)st->rssi_dbm < (int32_t)sm->sql_floor + RADIO_TSQ_GONE_DB)) {
+		return TSQ_GONE;
+	}
+	return sm->view.tone_ok ? TSQ_HOLD : TSQ_LOST;
+}
+
+// Polls into the grace now (0: none), and the longest yet
+static void tsq_grace(radio_tsq_view_t *tsq, uint8_t polls)
+{
+	tsq->grace = polls;
+	if (polls > tsq->grace_max) {
+		tsq->grace_max = polls;
+	}
+}
+
+static void tsq_closed(radio_tsq_view_t *tsq, uint8_t why, uint8_t noise, uint8_t polls)
+{
+	if (why == TSQ_LOST) {
+		tsq_grace(tsq, polls);	// a grace run out: as long as it gets
+	}
+	tsq->last_noise = noise;
+	tsq->close_lost += why == TSQ_LOST;
+	tsq->close_gone += why == TSQ_GONE;
+	tsq->close_tail += why == TSQ_TAIL;
+}
+#endif
+
 #if CONFIG_VOX
 static bool vox_enabled(const radio_sm_t *sm)
 {
@@ -11371,24 +11425,51 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		     !parked(&sm->view.ch);
 	bool holds = listening || (sm->view.tone_ok && (sq == 0 || st.noise < open_below + RADIO_SQL_HYST_DB));
 	uint8_t need = close_need(sm, &st, sq);		// for the close below
+	bool fast = sq != 0 && need == RADIO_SQL_CLOSE_POLLS &&
+		    st.noise >= open_below + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB;
+#if CONFIG_SQL_TONE_HOLD
+	// The Experimental squelch: the tone holds; its close reasons replace the noise's (radio_sm.h RADIO_TSQ_*)
+	radio_tsq_view_t *tsq = &sm->view.tsq;
+	uint8_t why = TSQ_HOLD;
+	tsq->active = tsq_on(sm, sq, listening);
+	if (tsq->active) {
+		why = tsq_reason(sm, &st, open_below);
+		opens = why == TSQ_HOLD && st.noise < RADIO_SQL_OPEN_L1 && !dual_peeking(sm) && !parked(&sm->view.ch);
+		holds = why == TSQ_HOLD;
+		need = why == TSQ_LOST ? RADIO_TSQ_GRACE_POLLS : 1;
+		fast = false;
+	}
+#endif
 
 	if (sm->view.state == RS_IDLE) {
 		if (opens) {
 			sm->view.state = RS_RX;
 			sm->close_count = 0;
 			sm->sql_rssi = held_rssi(&st, sq, open_below);
+#if CONFIG_SQL_TONE_HOLD
+			tsq->opens += tsq->active;
+#endif
 			changed(sm);
 		} else {
 			track_floor(sm, &st, now_ms);
 		}
 	} else if (holds) {
 		activity(sm, now_ms);
+#if CONFIG_SQL_TONE_HOLD
+		if (tsq->grace != 0) {
+			tsq->rides++;	// the tone came back within the grace
+			tsq->grace = 0;
+		}
+#endif
 		sm->close_count = 0;
 		sm->sql_rssi = held_rssi(&st, sq, open_below);
-	} else if (++sm->close_count >= need ||
-		   (sq != 0 && need == RADIO_SQL_CLOSE_POLLS &&
-		    st.noise >= open_below + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB)) {
+	} else if (++sm->close_count >= need || fast) {
 		bool was_rx = sm->view.state == RS_RX;
+#if CONFIG_SQL_TONE_HOLD
+		if (tsq->active) {
+			tsq_closed(tsq, why, st.noise, sm->close_count);
+		}
+#endif
 		sm->view.sql_close = sm->close_count;
 		if (sm->view.state == RS_TX_DENIED) {
 			// A busy refusal over a reception (deny_rx): its audio stops where the squelch closes; the refusal
@@ -11406,6 +11487,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			sig_local(sm, SIG_EV_IDLE);
 		}
 	}
+#if CONFIG_SQL_TONE_HOLD
+	tsq_grace(tsq, sm->view.state != RS_IDLE && why == TSQ_LOST ? sm->close_count : 0);
+#endif
 #if CONFIG_SATELLITE_TLE
 	satellite_apply_pending(sm, now_ms);
 #endif

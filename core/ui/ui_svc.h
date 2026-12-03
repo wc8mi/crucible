@@ -686,6 +686,9 @@ typedef enum {
 	// FM receive level (Settings > Sound; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB, one the
 	// board offers (hal_fm_rx_level). Shown only on a board with the hook (settings_t.fm_rx_level)
 	UI_SET_FM_RX_LEVEL,
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 1 on, 0 off
+	// (the default)
+	UI_SET_TONE_HOLD,
 	UI_SET_COUNT
 } ui_setting_t;
 

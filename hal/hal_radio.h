@@ -53,6 +53,11 @@ typedef struct {
 	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
 	void (*status)(radio_status_t *st);
+	// Optional (CONFIG_SQL_TONE_HOLD): true when the receiver flagged, since the last call, the end of the RX tone a
+	// sender sends as it unkeys: a 55 Hz tail tone, a CTCSS phase reversal (reverse burst) or the DCS turn-off code.
+	// The read clears it. The Experimental squelch closes at once on it. NULL: it closes on the carrier and the tone
+	// alone (radio-features.md 3.5)
+	bool (*rx_tone_tail)(void);
 	// Speaker path (amp and mute) for received audio
 	void (*audio)(bool on);
 	// Optional: keep the speaker silent while audio() stays on, for a mute that must not stop the FM receive audio
