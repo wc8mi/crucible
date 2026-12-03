@@ -1,0 +1,124 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+
+# Voice prompts
+
+The radio speaks key presses, menu items, values and callsigns from a voice pack: clips of recorded or synthesized
+speech in one language, stored in the radio's data flash. The design record is ADR 011 (Crucible pull request #190).
+
+## 1. Status
+
+| Part | State |
+|---|---|
+| Pack format, reader, IMA ADPCM decoder (`core/voice`) | Written, host tested |
+| Pack tool (`tools/voice_pack.py`): `build --tts wav:<folder>`, `check`, `say`, `decode` | Written, self-tested |
+| The pack's flash area per board, playback on the beep path | Not written |
+| Phrase list, voice catalogs, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
+| Settings, key actions, the flasher's Voice prompts page | Not written |
+
+`CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)). With it on, the firmware builds the
+reader and the decoder; nothing speaks yet.
+
+## 2. Keys
+
+A prompt is named by a key, as translated text is: capital letters, digits and underscores, starting with a letter.
+A prompt for text the screen shows uses that text's `TR` key (`SET_SOUND_TITLE`). Speech with no screen text uses a
+`VOICE_` key:
+
+| Key | Speech |
+|---|---|
+| `VOICE_LETTER_<A-Z>_<POS>` | One letter. `<POS>` is `INITIAL`, `MEDIAL` or `FINAL`: its place in a spelled word |
+| `VOICE_DIGIT_<0-9>_<POS>` | One digit, in the same three places |
+| `VOICE_POINT` | The decimal point in a frequency |
+
+The firmware and the pack name a clip by the 32-bit FNV-1a hash of its key's ASCII (offset basis 0x811C9DC5, prime
+0x01000193). The tool refuses two keys with one hash. A key the pack lacks is skipped, so a pack from a newer phrase
+list plays on older firmware, and the reverse.
+
+## 3. Codec
+
+IMA ADPCM, 4 bits a sample, 8 kHz mono: 4,000 bytes a second. The step and index tables are the IMA/DVI ones
+(IMA Digital Audio Focus and Technical Working Groups, 1992). Each clip begins with a 4-byte header:
+
+| Byte | Field |
+|---|---|
+| 0-1 | Predictor, signed 16-bit: the sample before the first code |
+| 2 | Step index, 0 to 88. A larger value is held at 88 |
+| 3 | Reserved, 0 |
+
+The codes follow, two to a byte, the low nibble first. Each clip starts from its own state, so clips decode alone and
+join with no state carried over. A code `c` with step `s` changes the predictor by `(s >> 3) + (c&4 ? s : 0) +
+(c&2 ? s >> 1 : 0) + (c&1 ? s >> 2 : 0)`, negated when `c&8`, clamped to 16 bits. The decoder holds 3 bytes of state.
+
+The tool encodes with a trellis: it keeps the best few paths by squared error and tries each path's plain code and
+its neighbors. The output is a normal IMA stream. On the self-test's synthesized vowel the trellis gains about 2 dB SNR
+over the plain encoder.
+
+## 4. Pack format
+
+One file, `.cvp`, little-endian. Its size is at most 768 KB (786,432 bytes), the smallest area a board gives a pack.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `CVP1` |
+| 4 | 1 | Format version: 1 |
+| 5 | 1 | Codec: 1 (IMA ADPCM 4-bit) |
+| 6 | 2 | Sample rate: 8000 |
+| 8 | 8 | Language tag (BCP 47), NUL padded |
+| 16 | 4 | Pack version, `YYYYMMDDn` |
+| 20 | 4 | Clip count |
+| 24 | 4 | Index offset: 96 |
+| 28 | 4 | Index size: 12 x clip count |
+| 32 | 4 | Data offset: index offset + index size |
+| 36 | 4 | Data size |
+| 40 | 4 | Total size: data offset + data size |
+| 44 | 2 | Gap between spelled symbols, ms (70 by default) |
+| 46 | 2 | Reserved, 0 |
+| 48 | 4 | CRC-32 of bytes 64 to the total size |
+| 52 | 8 | Reserved, 0 |
+| 60 | 4 | CRC-32 of bytes 0 to 59 |
+| 64 | 32 | Name: the voice and its source, UTF-8, NUL padded |
+| 96 | 12 x n | Index |
+| | | Data: the clips, back to back |
+
+An index entry is the key hash (u32), the clip's offset in the data (u32), its length with its header (u24) and flags
+(u8, 0). Entries are sorted by hash, with no two alike. The CRC is CRC-32 (IEEE 802.3, reflected), as
+`storage_crc32` and Python's `zlib.crc32`.
+
+## 5. Reader
+
+`core/voice/voice_pack.c` reads a pack in place through a read callback: no table in RAM.
+
+| Call | Does |
+|---|---|
+| `voice_pack_open` | Checks the magic, the header CRC, the format, codec and rate, and the layout: the index at 96, its size 12 per clip, the data right after it, the total at most the area's size. Overflow-safe |
+| `voice_pack_verify` | The body CRC, read 40 bytes at a time. A load checks it once; a start needs only the header |
+| `voice_pack_find` | Binary search of the index read from the pack: at most `ceil(log2(n + 1))` reads of 12 bytes. An entry pointing outside the data is not found |
+| `voice_clip_begin`, `voice_clip_read` | Decode a clip in blocks of up to 80 samples a read. A read error ends the clip, so the player plays silence, never old samples |
+
+| Result | Meaning |
+|---|---|
+| `VOICE_PACK_NONE` | No magic: the area is erased or holds no pack |
+| `VOICE_PACK_BAD_HEADER` | The header CRC fails |
+| `VOICE_PACK_BAD_FORMAT` | A format, codec or rate this firmware does not know |
+| `VOICE_PACK_BAD_LAYOUT` | The index or data out of place, or the pack larger than its area |
+| `VOICE_PACK_BAD_BODY` | The body CRC fails |
+| `VOICE_PACK_READ` | The read callback failed |
+
+A pack that fails to open or verify is not used: prompts are off and beeps play as before.
+
+## 6. Tool
+
+`tools/voice_pack.py`, standard library only (NumPy speeds up resampling when installed).
+
+| Command | Does |
+|---|---|
+| `build --tts wav:<folder> --lang <tag> --name <text> --out <file>` | One WAV per key, named `<KEY>.wav` (16-bit PCM, any rate, stereo mixed to mono). Each clip: resampled to 8 kHz behind a 3.4 kHz low-pass, trimmed to 5 ms past its first and last sample above -45 dBFS, faded over 5 ms at each end, set to -20 dBFS RMS over its voiced part with peaks at most 29,000, trellis-encoded. Fails above 768 KB, on a key that is not a key, or on two keys with one hash. `--trellis 0` is the plain encoder; `--gap-ms` sets the header's gap |
+| `check <file>` | Every check the firmware makes, plus a sorted index and clips inside the data; prints the fields |
+| `say <file> "<text>"` | A sentence as the radio plays it: a token with an underscore is a key; any other token is spelled, each letter or digit in its place, `.` as `VOICE_POINT`, the pack's gap between clips. Writes a WAV; names a missing clip |
+| `decode <file> <KEY>` | One clip to a WAV |
+| `--self-test` | The decoder's edges, both encoders, the low-pass, trimming, a pack round trip, `say`, damage and refusals |
+
+The encoder's arithmetic is the firmware decoder's. `tests/host/voicePackTest.c` decodes the pack the tool builds from
+synthesized WAVs (`voice_pack.py fixture`) with `core/voice` and compares each clip with the tool's decode, sample for
+sample. No recording is committed (AGENTS.md rule 2): the fixture's WAVs are made at test time.
