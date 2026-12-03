@@ -819,6 +819,12 @@
     "DIAG"
    ]
   },
+  "rssi_graph": {
+   "group": "tools",
+   "needs": [
+    "RSSI_GRAPH"
+   ]
+  },
   "settings": {
    "group": "settings",
    "needs": [

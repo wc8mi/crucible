@@ -309,6 +309,7 @@
  "screen.contacts_find": "查找联系人",
  "screen.contacts": "联系人",
  "screen.diagnostics": "诊断",
+ "screen.rssi_graph": "RSSI 曲线图",
  "screen.emergency": "紧急呼叫",
  "screen.factory_reset": "恢复出厂设置",
  "screen.settings_freq_trim": "高级设置中的频率微调",

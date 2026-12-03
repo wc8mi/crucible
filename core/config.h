@@ -407,6 +407,10 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
+#ifndef CONFIG_RSSI_GRAPH
+#define CONFIG_RSSI_GRAPH		0
+#endif
 #ifndef CONFIG_CALLER_DETAILS
 #define CONFIG_CALLER_DETAILS		CONFIG_DMR
 #endif
@@ -546,6 +550,9 @@
 
 #if CONFIG_SUBTONE && !CONFIG_FM
 #error "CONFIG_SUBTONE needs CONFIG_FM"
+#endif
+#if CONFIG_RSSI_GRAPH && !CONFIG_SIGNAL_METER
+#error "CONFIG_RSSI_GRAPH needs CONFIG_SIGNAL_METER"
 #endif
 #if CONFIG_ZONE_PRIORITY && !CONFIG_SCAN
 #error "CONFIG_ZONE_PRIORITY needs CONFIG_SCAN"

@@ -80,6 +80,7 @@
 //   fmrxlevel           the board has an FM receive level, 0 or +12 dB (hal_radio_t.fm_rx_level), until the next
 //                       reset; the expect key fmrx= is the level it was last given (-1: none yet)
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
+//   rssi:<dbm>          the receiver reads dbm (0: no reading), 100 ms on: the signal meter's sample
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
@@ -4917,6 +4918,11 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "nobattery") == 0) {
 		board.caps |= CAP_NO_BATTERY;
 		advance(1100);
+		return true;
+	}
+	if (strcmp(t, "rssi") == 0 && arg != NULL) {
+		view.rssi_dbm = (int16_t)atoi(arg);
+		advance(100);
 		return true;
 	}
 	if (strcmp(t, "supply") == 0 && arg != NULL) {
