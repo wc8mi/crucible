@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
@@ -13,6 +14,7 @@
 #include <string.h>
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
+#include "ui/ui_svc.h"
 #include "ui/ui_svc.h"
 #include "ui/ui_screens.h"
 #include "ui/gfx.h"
@@ -63,6 +65,12 @@
 #else
 #define TL_M17 ""
 #endif
+// The radio-wide MDC-1200 ID's page row sits between P25's and Digital AGC RX
+#if CONFIG_MDC1200
+#define TL_MDC_PAGE " up"
+#else
+#define TL_MDC_PAGE ""
+#endif
 // The P25 radio default's page row sits between NXDN's and Digital AGC RX
 #if CONFIG_P25
 #define TL_P25_PAGE " up"
@@ -95,7 +103,8 @@
 #define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
 #define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
 // Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
-// further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home
+// further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home. Knob and Knob sticky are the
+// last rows (Knob sticky only with a key set to Selector toggle): KNOB_KEYS opens Knob with no such key
 #if CONFIG_SCAN
 #define HOLD_ROW	"down "
 #define HOLD_PRESSES	1
@@ -104,6 +113,7 @@
 #define HOLD_PRESSES	0
 #endif
 #define HOLD_KEYS	"ok 7 8 down down down"
+#define KNOB_KEYS	"ok 7 8 up"
 #define HOLD_FAST	HOLD_KEYS " ok long:back"
 #define HOLD_NOTHING	HOLD_KEYS " ok ok long:back"
 #define TL_M17_RX	TL_AGC_TX TL_M17
@@ -111,7 +121,10 @@
 #define TL_AGC_RX	TL_DMR_RX " up"
 
 // Settings > Keys > Knob (UI_SET_KNOB_HOME): set to Volume on a radio with no volume knob ("softvol"), back on Home
-#define KNOB_VOLUME	"ok 7 8 down down down ok long:back"
+#define KNOB_VOLUME	KNOB_KEYS " ok long:back"
+// Side key 1's press set to Selector toggle (KEYFN_SELECTOR_TOGGLE, 25), as a CPS would; Knob sticky set on, from Home
+#define SEL_KEY		"keyfn:0,25"
+#define STICKY_ON	"ok 7 8 up ok long:back"
 
 static int fails, flows_run;
 
@@ -582,20 +595,30 @@ static const flow_t flows[] = {
 #endif
 #if CONFIG_TONE_SEARCH
 	// Tone search (radio-features.md 2.3): Tools > Tone search on FM; a search, its result used and saved, BACK ends it
-	{ "T Tone search: the last Tools row", "dlmode:fm", "ok 6 up ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 4, false },
-	{ "T Tone search: not on DMR", "dlmode:dmr", "ok 6 up ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 4, false },
-	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", "ok 6 up", "screen=tools hides=Tone_search", 3, false },
-	{ "W Tone search: waits for a signal", "dlmode:fm ok 6 up ok", "ok", "screen=tonesearch tsearch=1 shows=Waiting_for_a_signal", 1, false },
-	{ "W Tone search: searching", "dlmode:fm ok 6 up ok ok", "tsearch:check", "screen=tonesearch tsearch=2 shows=Searching", 0, false },
-	{ "W Tone search: found", "dlmode:fm ok 6 up ok ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=Tone_found shows=100.0", 0, false },
-	{ "W Tone search: DCS found", "dlmode:fm ok 6 up ok down ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=D023N", 0, false },
-	{ "W Tone search: nothing", "dlmode:fm ok 6 up ok ok", "tsearch:none", "screen=tonesearch tsearch=4 shows=No_tone_found", 0, false },
-	{ "W Tone search: Use for RX", "dlmode:fm ok 6 up ok ok tsearch:found", "down down ok",
+#if CONFIG_RSSI_GRAPH
+	// Tools > RSSI graph, the last row (u89): the level now, the window (Up/Down) and the scale (OK); a gap is "--"
+	{ "T RSSI graph from Tools", "", "ok 6 up ok rssi:-113 expect:screen=rssi-graph expect:shows=-113_dBm up ok rssi:-72",
+	  "screen=rssi-graph shows=-72_dBm shows=10_s shows=Auto", 7, false },
+	{ "T RSSI graph: no reading is a gap", "ok 6 up ok rssi:-113", "rssi:0", "screen=rssi-graph shows=--_dBm", 0, false },
+	{ "T RSSI graph: Down to 2 s, Back to Tools", "ok 6 up ok", "down expect:shows=2_s back", "screen=tools", 2, false },
+#define TOOLS_TSEARCH "ok 6 up up"
+#else
+#define TOOLS_TSEARCH "ok 6 up"
+#endif
+	{ "T Tone search: the last Tools row", "dlmode:fm", TOOLS_TSEARCH " ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 5, false },
+	{ "T Tone search: not on DMR", "dlmode:dmr", TOOLS_TSEARCH " ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 5, false },
+	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", TOOLS_TSEARCH, "screen=tools hides=Tone_search", 4, false },
+	{ "W Tone search: waits for a signal", "dlmode:fm " TOOLS_TSEARCH " ok", "ok", "screen=tonesearch tsearch=1 shows=Waiting_for_a_signal", 1, false },
+	{ "W Tone search: searching", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:check", "screen=tonesearch tsearch=2 shows=Searching", 0, false },
+	{ "W Tone search: found", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=Tone_found shows=100.0", 0, false },
+	{ "W Tone search: DCS found", "dlmode:fm " TOOLS_TSEARCH " ok down ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=D023N", 0, false },
+	{ "W Tone search: nothing", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:none", "screen=tonesearch tsearch=4 shows=No_tone_found", 0, false },
+	{ "W Tone search: Use for RX", "dlmode:fm " TOOLS_TSEARCH " ok ok tsearch:found", "down down ok",
 	  "screen=tonesearch tsearch=0 rxtone=1:1000 toast=RX_tone_set uitemp=1", 3, false },
-	{ "W Tone search: Save to channel", "dlmode:fm ok 6 up ok ok tsearch:found down down ok", "down ok",
+	{ "W Tone search: Save to channel", "dlmode:fm " TOOLS_TSEARCH " ok ok tsearch:found down down ok", "down ok",
 	  "screen=tools writes=1 rxtone=1:1000", 2, true },
-	{ "W Tone search: BACK ends it", "dlmode:fm ok 6 up ok ok", "back", "screen=tools tsearch=0 tscancel=1", 1, false },
-	{ "W Tone search: Home ends it", "dlmode:fm ok 6 up ok ok", "long:back", "screen=home tsearch=0 tscancel=1", 1, false },
+	{ "W Tone search: BACK ends it", "dlmode:fm " TOOLS_TSEARCH " ok ok", "back", "screen=tools tsearch=0 tscancel=1", 1, false },
+	{ "W Tone search: Home ends it", "dlmode:fm " TOOLS_TSEARCH " ok ok", "long:back", "screen=home tsearch=0 tscancel=1", 1, false },
 #endif
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Node shows=Room_ID", 2, false },
@@ -1385,6 +1408,33 @@ static const flow_t flows[] = {
 	  "ok 5 5 5 1 back ok", "shows=555 hides=5551", 7, false },
 	{ "E own ID: at most 8 digits", "ok 5 ok down down down down down down down down down down down",
 	  "ok 0 0 0 0 0 0 0 0 0 0", "shows=00000000 hides=000000000", 11, false },
+#if CONFIG_MDC1200
+	// An FM channel's signaling ID (radio-features.md 3.8): channel 1, the ID type on row 13. MDC-1200 brings the rows
+	// for when it is sent and the ID, typed in hex as a P25 NAC (the knob steps the last digit through 0-F)
+#define CE_FM_ID	"ok 5 up up ok down down down down down down down down down down down down"
+	{ "E FM ID type: off, no rows for it", CE_FM_ID, "", "shows=ID_type hides=Send_ID hides=Own_ID hides=MDC-1200", 0, false },
+	{ "E FM ID type MDC-1200: its rows appear", CE_FM_ID, "ok down down",
+	  "shows=MDC-1200 shows=Send_ID shows=Own_ID shows=None", 3, false },
+	{ "E FM ID type off again: the rows go", CE_FM_ID, "ok ok", "hides=MDC-1200 hides=Send_ID", 2, false },
+	{ "E FM send ID: at start", CE_FM_ID " ok down", "ok", "shows=At_start", 1, false },
+	{ "E FM send ID: at end", CE_FM_ID " ok down", "ok ok", "shows=At_end", 2, false },
+	{ "E FM send ID: both, then off", CE_FM_ID " ok down", "ok ok ok", "shows=Start_and_end", 3, false },
+	{ "E MDC ID typed, the knob steps a letter", CE_FM_ID " ok down down", "ok 1 0 down 2 3 ok", "shows=1F23", 7, false },
+	{ "E MDC ID: Back takes back a hex digit", CE_FM_ID " ok down down", "ok 1 0 down back 2 ok", "shows=0012", 7, false },
+	{ "E MDC ID: at most 4 digits", CE_FM_ID " ok down down", "ok 1 2 3 4 5", "shows=1234 hides=12345", 6, false },
+	{ "E MDC ID, sent at start and end, saved", CE_FM_ID " ok down ok ok ok down", "ok 1 2 3 4 ok long:ok",
+	  "toast=Saved_channel shows=1234 shows=Start_and_end writes=1", 7, true },
+	{ "E a DMR channel has no FM ID rows", "ok 5 ok", "", "hides=ID_type hides=Send_ID", 0, false },
+#if CONFIG_MDC1200_RX
+	{ "E FM decode IDs: off, then on", CE_FM_ID " ok down down down", "ok", "shows=Decode_IDs shows=On", 1, false },
+	// The ID heard on an FM channel that decodes MDC-1200, as a P25 channel's last caller
+	{ "1 MDC-1200: the last ID heard and how long ago", "mdc:idle", "", "shows=Last_ID_0644 shows=s_ago", 0, false },
+	// Receiving: the caller's ID in place of "Receiving" where the activity area has room for a line (the smallest
+	// layouts show the meter alone, as for any reception); the last ID line gives way
+	{ "1 MDC-1200: receiving, the last ID line gives way", "mdc:rx", "", "hides=Last_ID hides=Receiving", 0, false },
+	{ "1 MDC-1200: nothing heard yet", "mdc:quiet", "", "hides=Last_ID hides=0644", 0, false },
+#endif
+#endif
 	{ "E time-out in steps of 15", "ok 5 ok down down down down down down down down down down down down down down down "
 	  "down", "ok 7 ok", "toast=Not_changed", 3, false },
 	{ "E time-out spinner", "ok 5 ok down down down down down down down down down down down down down down down down",
@@ -1721,47 +1771,58 @@ static const flow_t flows[] = {
 	  "screen=group focus=DMR_RX_AGC shows=Off", 1, false },
 #if CONFIG_NXDN
 	// The NXDN radio default, a page under the row above Digital AGC RX: 4800, any RAN in, RAN 1 out, group 1
-	{ "S NXDN radio default page", "nxdn " TL_AGC_RX TL_P25_PAGE " up", "ok",
+	{ "S NXDN radio default page", "nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up", "ok",
 	  "screen=group focus=Rate shows=For_the_VFO", 1, false },
-	{ "S NXDN default rate: 9600, the quick tile's", "nxdn dlmode:nxdn " TL_AGC_RX TL_P25_PAGE " up ok ok long:back",
+	{ "S NXDN default rate: 9600, the quick tile's", "nxdn dlmode:nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up ok ok long:back",
 	  "quick 3", "toast=NXDN_4800_bit/s", 2, false },
-	{ "S NXDN default talkgroup: All past the top", "nxdn dlmode:nxdn " TL_AGC_RX TL_P25_PAGE " up ok up ok 6 5 5 1 9",
+	{ "S NXDN default talkgroup: All past the top", "nxdn dlmode:nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up ok up ok 6 5 5 1 9",
 	  "up ok long:back", "screen=home shows=All hides=TG_65519", 3, false },
-	{ "S NXDN default talkgroup: past 65519 refused", "nxdn " TL_AGC_RX TL_P25_PAGE " up ok up ok", "6 5 5 2 0 ok",
+	{ "S NXDN default talkgroup: past 65519 refused", "nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up ok up ok", "6 5 5 2 0 ok",
 	  "toast=Not_changed:_1_to_65519", 6, false },
-	{ "S NXDN default without NXDN on the radio", TL_AGC_RX TL_P25_PAGE " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S NXDN default without NXDN on the radio", TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
+#endif
+#if CONFIG_MDC1200
+	// The radio-wide MDC-1200 ID (radio-features.md 3.8), a page under the row above Digital AGC RX: off, no ID
+	{ "S MDC-1200 page", TL_AGC_RX " up", "ok", "screen=group focus=Send_ID shows=Off shows=None shows=For_the_FM_VFO", 1,
+	  false },
+	{ "S MDC-1200 send: at start", TL_AGC_RX " up ok", "ok", "focus=Send_ID shows=At_start", 1, false },
+	{ "S MDC-1200 ID: hex digits by cursor", TL_AGC_RX " up ok down", "ok 1 2 3 4 ok", "focus=Own_ID shows=1234", 6,
+	  false },
+	// After four digits the cursor is on the first again; Down steps it, F past 0
+	{ "S MDC-1200 ID: the cursor wraps, Down steps its digit", TL_AGC_RX " up ok down ok 0 2 3 9", "down ok",
+	  "focus=Own_ID shows=F239", 2, false },
 #endif
 #if CONFIG_P25
 	// The P25 radio default (ADR 009 4), a page under the row above Digital AGC RX: NAC 293, talkgroup 1
-	{ "S P25 radio default page", "p25 " TL_AGC_RX " up", "ok",
+	{ "S P25 radio default page", "p25 " TL_AGC_RX TL_MDC_PAGE " up", "ok",
 	  "screen=group focus=NAC shows=For_the_VFO shows=293", 1, false },
-	{ "S P25 default NAC: hex digits by cursor", "p25 dlmode:p25 " TL_AGC_RX " up ok", "ok 1 2 3 ok",
+	{ "S P25 default NAC: hex digits by cursor", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok", "ok 1 2 3 ok",
 	  "screen=group shows=123 p25nac=123", 5, false },
-	{ "S P25 default NAC: Up steps the digit", "p25 dlmode:p25 " TL_AGC_RX " up ok", "ok down down down ok",
+	{ "S P25 default NAC: Up steps the digit", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok", "ok down down down ok",
 	  "shows=F93 p25nac=F93", 5, false },
-	{ "S P25 default talkgroup typed", "p25 dlmode:p25 " TL_AGC_RX " up ok down ok", "3 1 0 0 ok",
+	{ "S P25 default talkgroup typed", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok down ok", "3 1 0 0 ok",
 	  "shows=3100 p25talk=3100", 5, false },
-	{ "S P25 default talkgroup: All past the top", "p25 dlmode:p25 " TL_AGC_RX " up ok down ok 6 5 5 3 4",
+	{ "S P25 default talkgroup: All past the top", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok down ok 6 5 5 3 4",
 	  "up ok", "shows=All", 2, false },
-	{ "S P25 default without P25 on the radio", TL_AGC_RX " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S P25 default without P25 on the radio", TL_AGC_RX TL_MDC_PAGE " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
 #endif
 #if CONFIG_YSF
 	// The VFO in YSF, a page under the row above NXDN's (or Digital AGC RX's): DN, Wide (ADR 005 6)
-	{ "S YSF VFO page", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up", "ok",
+	{ "S YSF VFO page", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up", "ok",
 	  "screen=group focus=Voice_mode shows=For_the_VFO shows=DN shows=Wide", 1, false },
-	{ "S YSF VFO voice mode: VW", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok", "ok", "focus=Voice_mode shows=VW", 1, false },
-	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
+	{ "S YSF VFO voice mode: VW", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up ok", "ok", "focus=Voice_mode shows=VW", 1, false },
+	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up ok ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
 	  1, false },
-	{ "S YSF VFO deviation: Narrow", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok down", "ok", "focus=Deviation shows=Narrow", 1,
+	{ "S YSF VFO deviation: Narrow", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up ok down", "ok", "focus=Deviation shows=Narrow", 1,
 	  false },
-	{ "S YSF VFO without YSF on the radio", TL_AGC_RX TL_P25_PAGE TL_NXDN " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S YSF VFO without YSF on the radio", TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
 #endif
 #if CONFIG_M17
 	// The VFO in M17, a page under the row above YSF's: CAN 0, only its own, BROADCAST (ADR 006 7); and its levels
-#define TL_M17_PAGE	TL_AGC_RX TL_P25_PAGE TL_NXDN TL_YSF " up"
+#define TL_M17_PAGE	TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN TL_YSF " up"
 	{ "S M17 VFO page", "m17 " TL_M17_PAGE, "ok",
 	  "screen=group focus=CAN shows=For_the_VFO", 1, false },
 	{ "S M17 VFO destination: BROADCAST", "m17 " TL_M17_PAGE " ok down", "down", "focus=Destination shows=ALL", 1,
@@ -2225,7 +2286,8 @@ static const flow_t flows[] = {
 	// With zone sharing, Channel actions has Share channel to... before Remove and Zone options Share zone to... before
 	// Delete zone (zone-share.md 7)
 #if CONFIG_ZONE_SHARE
-#define ZC_REMOVE_KEY	"6"
+#define ZC_PRIORITY_KEY	"6"
+#define ZC_REMOVE_KEY	(CONFIG_ZONE_PRIORITY ? "7" : "6")
 #define ZO_DELETE_KEY	"4"
 	{ "Z share channel to... from Channel actions", "ok 4 ctx ctx", "5", "shows=Share_To zs_sends=0", 1, false },
 	{ "Z the channel goes, back on the zone's list", "ok 4 ctx ctx 5", "ok",
@@ -2233,7 +2295,8 @@ static const flow_t flows[] = {
 	{ "Z share zone to... from Zone options", "ok 4 ctx up up up up ok", "3 ok",
 	  "screen=zone zs_sends=1 zs_one=0 zs_zone=0", 2, false },
 #else
-#define ZC_REMOVE_KEY	"5"
+#define ZC_PRIORITY_KEY	"5"
+#define ZC_REMOVE_KEY	(CONFIG_ZONE_PRIORITY ? "6" : "5")
 #define ZO_DELETE_KEY	"3"
 #endif
 	{ "23 move the channel in use down", "", "ok 4 ctx ctx 2", "pos=4 writes=1 toast=Position_4_of_16 screen=zchannel",
@@ -2255,6 +2318,14 @@ static const flow_t flows[] = {
 	  "screen=zone writes=1 toast=Added_to focus=04_", 8, true },
 	{ "25 add channel offers only what the zone doesn't hold", "ok 4 ctx 2", "ok", "screen=zpick count=24", 1, false },
 	{ "25 remove from zone", "ok 4 ctx ctx", ZC_REMOVE_KEY, "screen=zone writes=1 toast=Removed_from_Local", 1, true },
+#if CONFIG_ZONE_PRIORITY
+	{ "25 set as priority: marked on the zone's list", "ok 4 ctx ctx", ZC_PRIORITY_KEY,
+	  "screen=zone writes=1 toast=Priority_in_Local focus=03_COUNTY_DMR_*", 1, true },
+	{ "25 the priority channel's menu offers to clear it", "ok 4 ctx ctx " ZC_PRIORITY_KEY, "ctx up up",
+	  "screen=zchannel focus=Clear_priority", 3, true },
+	{ "25 clear priority", "ok 4 ctx ctx " ZC_PRIORITY_KEY " ctx", ZC_PRIORITY_KEY,
+	  "screen=zone writes=2 toast=Priority_cleared focus=03_COUNTY_DMR", 1, true },
+#endif
 	{ "26 copy the zone in use", "", "ok 4 ctx up up up up ok 2",
 	  "screen=zones count=7 writes=1 toast=Copied_as_Local_repeater_2", 9, true },
 	{ "26 rename a zone", "ok 4 ctx up up up up ok 1", "back 2 ok", "screen=zoneedit writes=1 toast=Renamed shows=repeaterA",
@@ -2389,6 +2460,15 @@ static const flow_t satellite_small_detail_flows[] = {
 static const flow_t flows_mono[] = {
 	// Knob: zones on a radio without an encoder: a toast, nothing else (u74)
 	{ "M Knob: zones without a knob", "", "knobkey", "knobzone=0 toast=No_knob_on_this_radio hides=ZONE", 1, false },
+	// Selector toggle without a knob (u92): Up/Down on Home carry the selector, once a key is set to it
+	{ "M Selector toggle without a knob or key: a toast", "", "selkey", "knobjob=0 toast=No_knob_on_this_radio", 1,
+	  false },
+	{ "M Keys: no Knob row without a Selector toggle key", "ok 7 8", "up", "screen=group hides=Knob", 1, false },
+	{ "M Keys: Knob and Knob sticky with a Selector toggle key", SEL_KEY " ok 7 8", "up up", "focus=Knob", 2, false },
+	{ "M Selector toggle: Zone, no Volume", SEL_KEY, "selkey", "knobjob=2 toast=Knob:_Zones", 1, false },
+	{ "M Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
+	{ "M Selector toggle Channel: Up/Down step the channel", SEL_KEY " selkey selkey", "up", "zone=0 pos=4", 1, false },
+	{ "M no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
@@ -2481,31 +2561,35 @@ static const flow_t flows_k[] = {
 	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", HOLD_ROW "down down down down ok", "set43=1", 5 + HOLD_PRESSES, false },
 	{ "K side key 1 hold once it doesn't", "ok 7 8 " HOLD_ROW "down down down ok down", "ok", "set43=1", 1, false },
 	{ "K side key 2 hold", "ok 7 8", HOLD_ROW "down down down down down down ok", "set45=1", 7 + HOLD_PRESSES, false },
-	{ "K top key hold: emergency after scan", "ok 7 8 up ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
+	{ "K top key hold: emergency after scan", "ok 7 8 up up ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
 	  false },
-	{ "K top key hold: copy to VFO", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
+	{ "K top key hold: copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
 	  false },
-	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=17 shows=VFO/Channel", 1, false },
-	{ "K top key hold: call back last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
+	{ "K top key hold: call back last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
 	  1, false },
 #if CONFIG_YSF
 	// (Rooms is the last function in a build with YSF)
-	{ "K top key hold: Rooms last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
+	{ "K top key hold: Rooms last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
 	  1, false },
-	{ "K top key hold: Knob: zones last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=25 shows=Selector_toggle", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=0", 1, false },
 #else
-	{ "K top key hold: Knob: zones last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=25 shows=Selector_toggle", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=0", 1, false },
 #endif
-	{ "K top key hold: TG name / number after call back", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
-	{ "K top key hold offers Back before wrapping", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold offers Back before wrapping", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "shows=Back", 1, false },
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },
 	{ "K a key set to power, long", "", "long:powerkey", "power=5", 1, false },
@@ -2602,12 +2686,13 @@ static const flow_t flows_k[] = {
 	{ "V volume up and down", "softvol volkey", "up up down", "vol=17 screen=volume", 3, false },
 	{ "V volume stops at the top", "softvol volkey", "up up up up up up up up up up up up up up up up up up up up", "vol=32", 20, false },
 	{ "V volume down to mute", "softvol volkey", "down down down down down down down down down down down down down down down down", "vol=0", 16, false },
-	// Settings > Keys > Knob (u71): on a radio with an encoder and no volume knob, the knob on Home sets the volume and
-	// VOL gives it the channels until a pause or Back. Only there: a volume knob hides the row
-	{ "K Keys: Knob hidden with a volume knob", "ok 7 8", "", "screen=group hides=Knob", 0, false },
-	{ "K Keys: Knob after Up/Down on Home", "softvol ok 7 8", "down down down", "focus=Knob shows=Channel knob=0",
-	  3, false },
-	{ "K Knob set to Volume", "softvol ok 7 8 down down down", "ok", "knob=1 shows=Volume", 1, false },
+	// Settings > Keys > Knob (u71, u92): the knob's default job on Home, Channel, Volume (a radio that sets its own
+	// volume, "softvol") or Zone, the last row. Knob Volume: VOL gives the knob the channels until a pause or Back
+	{ "K Keys: Knob last", "softvol ok 7 8", "up", "focus=Knob shows=Channel knob=0", 1, false },
+	{ "K Knob set to Volume", "softvol " KNOB_KEYS, "ok", "knob=1 shows=Volume", 1, false },
+	{ "K Knob set to Zone after Volume", "softvol " KNOB_KEYS " ok", "ok", "knob=2 shows=Zone", 1, false },
+	{ "K Knob with a volume knob: no Volume, Channel then Zone", KNOB_KEYS, "ok", "knob=2 shows=Zone", 1, false },
+	{ "K Knob with a volume knob: Zone then Channel", KNOB_KEYS " ok", "ok", "knob=0 shows=Channel", 1, false },
 	{ "K Knob Volume: a turn on Home sets the volume", "softvol " KNOB_VOLUME, "enc+", "screen=volume vol=17 pos=3", 1,
 	  false },
 	{ "K Knob Volume: the arrows still step the channel", "softvol " KNOB_VOLUME, "up", "screen=home vol=16 pos=4", 1,
@@ -2618,10 +2703,54 @@ static const flow_t flows_k[] = {
 	  "screen=volume vol=17", 1, false },
 	{ "K Knob Volume: the channels end on Back", "softvol " KNOB_VOLUME " volkey", "back enc+",
 	  "screen=volume vol=17", 2, false },
-	{ "K Knob Volume: kept over a power-off", "softvol " KNOB_VOLUME, "reboot", "knob=1", 0, false },
+	{ "K Knob Volume: kept over a power-off", "softvol " KNOB_VOLUME, "reboot", "knob=1 knobjob=1", 0, false },
+	{ "K Knob Zone: the knob steps the zone, ZONE shows", KNOB_KEYS " ok long:back", "enc+",
+	  "screen=home zone=1 shows=ZONE", 1, false },
+	// Knob: zones (u74) is a jump to Zone: again stays there, Back goes back to the default (Knob sticky off)
 	{ "K Knob: zones wins over Volume", "softvol " KNOB_VOLUME " knobkey", "enc+", "screen=home zone=1 vol=16", 1, false },
-	{ "K Knob: zones off goes back to Volume", "softvol " KNOB_VOLUME " knobkey", "knobkey",
-	  "knobzone=0 toast=Knob:_Volume", 1, false },
+	{ "K Knob: zones again stays on zones", "softvol " KNOB_VOLUME " knobkey", "knobkey",
+	  "knobzone=1 toast=Knob:_Zones", 1, false },
+	{ "K Knob: zones, Back goes back to Volume", "softvol " KNOB_VOLUME " knobkey", "back",
+	  "knobzone=0 knobjob=1 toast=Knob:_Volume", 1, false },
+	// Selector toggle (u92; SEL_KEY sets side key 1 to it): each press the knob's next job this radio has, a toast
+	// each. Knob sticky shows only with a key set; off, the job goes back to Knob on Back and at power on; on, it stays
+	// and is saved, and Knob is left as it was
+	{ "K Knob sticky hidden with no Selector toggle key", "ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
+	{ "K Knob sticky shown with a Selector toggle key", SEL_KEY " ok 7 8", "up",
+	  "focus=Knob_sticky knobsticky=0", 1, false },
+	// A key left on Default whose board default is Selector toggle counts as one set to it (u99)
+	{ "K Knob sticky shown with a board default Selector toggle key", "defsel ok 7 8", "up",
+	  "focus=Knob_sticky knobsticky=0", 1, false },
+	{ "K board default Selector toggle: Up/Down step the zone", "defsel selkey", "up", "zone=1", 1, false },
+	{ "K Selector toggle: Volume", "softvol " SEL_KEY, "selkey", "knobjob=1 toast=Knob:_Volume", 1, false },
+	{ "K Selector toggle: Zone", "softvol " SEL_KEY " selkey", "selkey", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1,
+	  false },
+	{ "K Selector toggle: round to Channel", "softvol " SEL_KEY " selkey selkey", "selkey",
+	  "knobjob=0 toast=Knob:_Channels hides=ZONE", 1, false },
+	{ "K Selector toggle with a volume knob: Zone, no Volume", SEL_KEY, "selkey", "knobjob=2 toast=Knob:_Zones", 1,
+	  false },
+	{ "K Selector toggle with a volume knob: then Channel", SEL_KEY " selkey", "selkey",
+	  "knobjob=0 toast=Knob:_Channels", 1, false },
+	{ "K Selector toggle Zone: the knob steps the zone", SEL_KEY " selkey", "enc+", "zone=1", 1, false },
+	{ "K Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
+	{ "K Selector toggle Volume: Up sets the volume", "softvol " SEL_KEY " selkey", "up", "screen=volume vol=17 pos=3", 1,
+	  false },
+	{ "K no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
+	{ "K Knob Zone, no Selector toggle key: Up/Down step the channel", KNOB_KEYS " ok long:back", "up",
+	  "zone=0 pos=4", 1, false },
+	{ "K Selector toggle Zone, Up/Down on Home Talk target: theirs", SEL_KEY " selkey ok 7 8 down down ok ok long:back",
+	  "up", "zone=0", 1, false },
+	{ "K Knob sticky off: Back goes back to Channel", SEL_KEY " selkey", "back", "knobjob=0 toast=Knob:_Channels", 1,
+	  false },
+	{ "K Knob sticky off: power on goes back to Channel", SEL_KEY " selkey", "reboot", "knobjob=0 knob=0", 0, false },
+	{ "K Knob sticky on: set", SEL_KEY, STICKY_ON, "knobsticky=1", 6, false },
+	{ "K Knob sticky on: kept over Back", SEL_KEY " " STICKY_ON " selkey", "back", "knobjob=2 knob=0", 1, false },
+	{ "K Knob sticky on: kept over a power-off, Knob left as it was", SEL_KEY " " STICKY_ON " selkey", "reboot",
+	  "knobjob=2 knobsaved=2 knob=0 knobsticky=1", 0, false },
+	{ "K Knob sticky on: the job then is the one kept", SEL_KEY " ok 7 8 up up ok long:back " STICKY_ON, "reboot",
+	  "knobjob=2 knob=2", 0, false },
+	{ "K Knob sticky on, the key unset: not in force", SEL_KEY " " STICKY_ON " selkey keyfn:0,0", "reboot",
+	  "knobjob=0 knobsticky=1", 0, false },
 	{ "V volume stops at mute", "softvol volkey", "down down down down down down down down down down down down down down down down down down down down", "vol=0", 20, false },
 	{ "V volume OK closes it", "softvol volkey up", "ok", "screen=home vol=17", 1, false },
 	{ "V volume BACK closes it", "softvol volkey up", "back", "screen=home vol=17", 1, false },
@@ -2726,8 +2855,8 @@ static const flow_t flows_mic[] = {
 	  "focus=Mic_A", 9 + HOLD_PRESSES, false },
 	{ "Mic A hold has its own row", "ok 7 8 " HOLD_ROW "down down down down down down down down down", "down",
 	  "focus=Mic_A_hold", 1, false },
-	{ "Mic D press is exposed", "ok 7 8 up", "up", "focus=Mic_D", 1, false },
-	{ "Mic D hold is exposed last", "ok 7 8", "up", "focus=Mic_D_hold", 1, false },
+	{ "Mic D press is exposed", "ok 7 8 up up", "up", "focus=Mic_D", 1, false },
+	{ "Mic D hold is exposed last of the keys, Knob after it", "ok 7 8", "up up", "focus=Mic_D_hold", 2, false },
 };
 #endif
 
@@ -2764,14 +2893,14 @@ static const flow_t flows_mic[] = {
 	KZ_OKS " long:back long:back long:back"
 
 static const flow_t flows_p[] = {
-	// The Knob: zones key function (u74): each press toggles what the knob does on Home, zones or channels. A toast on
-	// each press, the ZONE word in the status strip while on zones; not saved
+	// The Knob: zones key function (u74, a jump to Zone since u92): the knob steps zones on Home, a toast, the ZONE word
+	// in the status strip; Back and a power-off go back to Knob (Knob sticky off)
 	{ "P Orange set to Knob: zones", KZ_ORANGE, "", "set46=24 screen=home knobzone=0", 0, false },
 	{ "P Knob: zones on, a toast and ZONE", KZ_ORANGE, "knobkey", "knobzone=1 toast=Knob:_Zones shows=ZONE", 1, false },
 	{ "P Knob: zones, the knob steps the zone", KZ_ORANGE " knobkey", "enc+", "zone=1 screen=home", 1, false },
 	{ "P Knob: zones, the arrows still step the channel", KZ_ORANGE " knobkey", "up", "zone=0 pos=4", 1, false },
-	{ "P Knob: zones off, the knob steps the channel", KZ_ORANGE " knobkey enc+ knobkey", "enc+",
-	  "knobzone=0 toast=Knob:_Channels hides=ZONE", 1, false },
+	{ "P Knob: zones, Back goes back to the channel", KZ_ORANGE " knobkey", "back enc+",
+	  "knobzone=0 pos=4 hides=ZONE", 2, false },
 	{ "P Knob: zones is not saved", KZ_ORANGE " knobkey", "reboot", "knobzone=0 set46=24", 0, false },
 	{ "P next channel", "", "up", "pos=4", 1, false },
 	{ "P next channel by the knob", "", "enc+", "pos=4", 1, false },
@@ -2807,8 +2936,47 @@ static const flow_t flows_p[] = {
 	{ "P P1 hold set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back", "long:p1", "set57=4 power=5 locked=0", 1, false },
 	{ "P P1 hold moved: auto lock still locks", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back autolock:30", "wait:31000", "locked=1", 0, false },
 	{ "P P1 hold moved: a long P1 unlocks", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back autolock:30 wait:31000", "long:p1", "locked=0 power=4", 1, false },
+	// A moved CONTEXT press with its hold left at Default: the hold opens the Context actions on Home (u99); set too,
+	// it does its own function
+	{ "P P2 press moved, hold Default: a hold on Home opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:16,4", "long:p2",
+	  "screen=actions", 1, false },
+	{ "P P2 press moved: Keys shows its hold as Context", "keyfn:16,4 ok down down down down down down ok down down down down down down down ok",
+	  "up up", "focus=P2_hold shows=Context", 2, false },
+	{ "P P2 press and hold moved: the hold does its own function", "call:9995678,3100,g wait:11000 keyfn:16,4 keyfn:17,5", "long:p2",
+	  "screen=home zone=1", 1, false },
+	{ "P P2 left at Default: Keys shows its hold as Talk target", "ok down down down down down down ok down down down down down down down ok",
+	  "up up", "focus=P2_hold shows=Talk_target", 2, false },
+	{ "P P2 left at Default: a hold on Home is the talk target", "call:9995678,3100,g wait:11000", "long:p2", "screen=picker", 1, false },
 	{ "P P2 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
 };
+// The DB25-D (u99): VOL is a side key whose own default is Selector toggle, held Volume. With no key set in Settings >
+// Keys, Knob sticky shows; a press is the knob's next job with a toast, a long press the volume screen, or the knob
+// lent back to Channels while it is on Volume. Set to another function, VOL keeps it and Knob sticky goes
+#if CONFIG_KEY_ASSIGN
+static const flow_t flows_d[] = {
+	{ "D Knob sticky shown with VOL on its default", "ok 7 8", "up", "focus=Knob_sticky knobsticky=0", 1, false },
+	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up", "focus=VOL_hold", 7, false },
+	{ "D VOL press: Volume", "softvol", "vol", "knobjob=1 toast=Knob:_Volume", 1, false },
+	{ "D VOL press: then Zone", "softvol vol", "vol", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1, false },
+	{ "D VOL press: round to Channel", "softvol vol vol", "vol", "knobjob=0 toast=Knob:_Channels hides=ZONE", 1,
+	  false },
+	{ "D VOL long press: the volume screen", "softvol", "long:vol", "screen=volume", 1, false },
+	{ "D VOL long press with the knob on Volume: lent to Channels", "softvol vol", "long:vol",
+	  "screen=home toast=Knob:_Channels", 1, false },
+	{ "D VOL set to Power: its press is Power", "softvol keyfn:8,4", "vol", "power=5 knobjob=0", 1, false },
+	{ "D VOL set to Power: Knob sticky hidden", "keyfn:8,4 ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
+	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
+	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99)
+	{ "D Keys lists P2 and P1 last of the keys", "ok 7 8", "up up up", "focus=P1_hold", 3, false },
+	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
+	{ "D P1 press set to Power", "keyfn:12,4", "p1", "power=5", 1, false },
+	{ "D P1 press moved: long OK on Home opens Quick", "keyfn:12,4", "long:ok", "screen=quick", 1, false },
+	{ "D P1 press moved: P1 is still Quick in a menu", "keyfn:12,4 ok", "p1", "screen=quick", 1, false },
+	{ "D P2 press set to Power", "keyfn:10,4", "p2", "power=5", 1, false },
+	{ "D P2 press moved, hold Default: a hold on Home opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:10,4", "long:p2",
+	  "screen=actions", 1, false },
+};
+#endif
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks
 static const flow_t flows_s[] = {
@@ -3239,6 +3407,15 @@ static void signal_display_checks(void)
 		if (!sim_run("down down ok", err, sizeof err) || ui_svc_setting_get(UI_SET_RSSI_VHF) != 0 || ui_svc_setting_get(UI_SET_RSSI_UHF) != 0) {
 			printf("FAIL RSSI correction reset [%s]: %s\n", sim_geoms[g].name, err); fails++;
 		}
+#if CONFIG_RSSI_GRAPH
+		// The RSSI graph shows the meter's corrected dBm: UHF +5 on the UHF channel, -100 raw reads -95
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		ui_svc_setting_set(UI_SET_RSSI_UHF, 5);
+		if (!sim_run("ok 6 up ok rssi:-100 expect:screen=rssi-graph expect:shows=-95_dBm", err, sizeof err)) {
+			printf("FAIL RSSI graph correction [%s]: %s\n", sim_geoms[g].name, err); fails++;
+		}
+		ui_svc_setting_set(UI_SET_RSSI_UHF, 0);
+#endif
 	}
 }
 #endif
@@ -3506,6 +3683,33 @@ static void fm_duplex_home_checks(void)
 	}
 }
 
+#if CONFIG_GPS_SKY
+static void gps_format_checks(void)
+{
+	static const struct { uint8_t format; const char *expect; } cases[] = {
+		{ UI_POS_DEGREES, "expect:shows=42.360100_N" },
+		{ UI_POS_DMS, "expect:shows=42_21'36.3\"N expect:hides=42.360100_N" },
+		{ UI_POS_GRID, "expect:shows=FN42li expect:hides=42.360100_N" },
+#if CONFIG_GPS_UTM
+		// Boston (42.3601 N, 71.0589 W), independently projected with PROJ EPSG:32619.
+		{ UI_POS_UTM, "expect:shows=19N_330448E expect:shows=4691812N expect:hides=42.360100_N" },
+#endif
+	};
+	char err[300];
+	for (int g = 0; g < sim_geom_count; g++) {
+		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			ui_svc_setting_set(UI_SET_POS_FORMAT, cases[i].format);
+			if (!sim_run("ok 6 2 expect:screen=gps expect:shows=4_km/h", err, sizeof err) ||
+			    !sim_run(cases[i].expect, err, sizeof err)) {
+				printf("FAIL GPS format %u [%s]: %s\n", cases[i].format, sim_geoms[g].name, err);
+				fails++;
+			}
+		}
+	}
+}
+#endif
+
 static void no_battery_checks(void)
 {
 	static const struct { const char *name, *script, *expect; } cases[] = {
@@ -3532,6 +3736,17 @@ static void no_battery_checks(void)
 		{ "Sound: Speaker to Both", "speakers ok 7 1 up up ok ok", "shows=Both speakers=3" },
 		{ "Sound: Speaker back to Radio", "speakers ok 7 1 up up ok ok ok", "shows=Radio speakers=1" },
 		{ "Sound: Speaker kept over a power-off", "speakers ok 7 1 up up ok reboot", "screen=home speakers=2" },
+		// Settings > Sound > FM receive level (radio-features.md 4.7): only on a board with the hook; the top first,
+		// then only the levels the board offers (0 and +12 here), kept over a power-off
+		{ "Sound: no FM receive level row", "ok 7 1 up up", "screen=group hides=FM_receive_level" },
+		{ "Sound: FM receive level reads +12 dB", "fmrxlevel ok 7 1 up up",
+		  "screen=group focus=FM_receive_level shows=+12_dB fmrx=12" },
+		{ "Sound: FM receive level to 0 dB", "fmrxlevel ok 7 1 up up ok",
+		  "focus=FM_receive_level shows=0_dB fmrx=0" },
+		{ "Sound: FM receive level back to +12 dB", "fmrxlevel ok 7 1 up up ok ok",
+		  "focus=FM_receive_level shows=+12_dB fmrx=12" },
+		{ "Sound: FM receive level kept over a power-off", "fmrxlevel ok 7 1 up up ok reboot",
+		  "screen=home fmrx=0" },
 	};
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {
@@ -4074,6 +4289,10 @@ int main(void)
 		run_flow(&flows_f[i], gf, SIM_MAP_F, "F few keys");
 	for (size_t i = 0; i < sizeof flows_s / sizeof flows_s[0]; i++)
 		run_flow(&flows_s[i], sim_geom_find("128x64"), SIM_MAP_S, "S side keys");
+#if CONFIG_KEY_ASSIGN
+	for (size_t i = 0; i < sizeof flows_d / sizeof flows_d[0]; i++)
+		run_flow(&flows_d[i], sim_geom_find("160x128"), SIM_MAP_D, "D DB25-D");
+#endif
 	printf("# %d flows run\n", flows_run);
 #if CONFIG_RX_AGC
 	audio_annotation_checks();
@@ -4096,6 +4315,9 @@ int main(void)
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();
+#if CONFIG_GPS_SKY
+	gps_format_checks();
+#endif
 	dark_key_checks();
 #if CONFIG_VOLUME_BAR
 	volume_bar_checks();

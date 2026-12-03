@@ -49,7 +49,8 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Voice prompts | On, Off | Off | Spoken prompts. There is no recorded speech yet | Dimmed |
 | Message tone | On, Off | On | A three-note tone when a text message arrives | Works |
 | Click suppress | On, Off | On | Holds the speaker amplifier part way off while it is quiet instead of switching it off, so it does not click each time sound starts. A quiet click can remain. Only on radios that offer it ([feature matrix](../feature-matrix.md)) | Works |
-| Speaker | Radio, Mic speaker, Both | Radio | Where sound plays: the radio's own speaker, the speaker in a speaker microphone, or both. Volume and tones are the same on each. Only on radios that offer it ([feature matrix](../feature-matrix.md)) | Host tested |
+| Speaker | Radio, Mic speaker, Both | The radio's choice | Where sound plays: the radio's own speaker, the speaker in a speaker microphone, or both. Volume and tones are the same on each. Crucible sets the radio's choice again after each firmware update. Only on radios that offer it ([feature matrix](../feature-matrix.md)) | Host tested |
+| FM receive level | 0 dB to +12 dB (the levels the radio offers) | The radio's default | The gain of FM receive audio, on radios with an output stage after the receiver: how loud FM is next to digital voice at the same volume. Only on radios that offer it ([feature matrix](../feature-matrix.md)) | Host tested |
 | Vibrate | On, Off | On | The radio vibrates for a text message, a call alert, a private call to you and an emergency it hears. Only on radios with a vibration motor ([Radio reference](23-radios.md)) | Works |
 
 ### Display (key 2)
@@ -88,6 +89,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Mic input | -7 to +8 | 0 | The microphone's analog level into the radio's digital audio, before any of the above. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed on radios without it ([which radios](../feature-matrix.md)). `CLIP` on the transmit screen tells you to lower it | Host tested; on-air checks pending |
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
 | P25 | | | Opens the [P25 radio default](#p25-radio-default). On radios with P25 | Host tested |
+| MDC-1200 | | | Opens the [MDC-1200 radio-wide ID](#mdc-1200-radio-wide-id). Only in builds with MDC-1200 | Host tested |
 | M17 | | | Opens the VFO's M17 settings: **CAN**, **Hear every CAN** and **Destination** ([M17 in the VFO](07-channels-zones-vfo.md#m17-in-the-vfo)). Only in builds with M17 | Host tested |
 | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
 | Monitor by default | On, Off | Off | Digital monitor (DMR: every talkgroup, promiscuous; NXDN: every RAN and group; P25: every NAC and talkgroup; M17: every CAN; Tier III: every talkgroup's call on the system) goes on each time you select a DMR, NXDN, conventional P25 or M17 channel. A zone scan keeps it on at every digital channel, from whatever channel you start it, FM too. Turned on during a zone scan, it applies for the rest of the scan. In dual watch, each channel gets it the first time the radio listens there. **Back** on Home turns it off until the next channel; in dual watch, on the selected channel until the watch ends. Not in the VFO | Works |
@@ -119,7 +121,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
 | GPS | On, Off | On | The GPS receiver, on radios that have one ([Radio reference](23-radios.md)). Off powers the module down and the radio has no fix (APRS and DMR use the computer's or the fixed position); the change takes effect at once. Without GPS the row is dimmed and says "No GPS on this radio" | Dimmed without GPS |
-| Position format | Degrees, Deg min sec, Grid | Degrees | How positions are shown | Dimmed without GPS |
+| Position format | Degrees, Deg min sec, Grid, UTM | Degrees | Coordinate format on Tools > Position > Status. UTM shows WGS 84 zone, hemisphere, easting and northing in meters when included in the build | Dimmed without GPS |
 | Send position | Off, 1 min, 5 min, 15 min | Off | Send your position at this interval | Dimmed without GPS |
 | Answer GPS requests | On, Off | On | Answer LRRP location requests (Find also finds it as "position"). With no position the answer is "no fix" | Works |
 | Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR calls, location requests and APRS. See Position below | Works |
@@ -201,14 +203,26 @@ For a repeater that always needs the tone, turn on **Tone burst** in the channel
 | Key repeat | 60 to 300 ms, steps of 20 | 120 ms | The repeat rate of **Up** and **Down** while held | Works |
 | Up/Down on Home | Channel, Zone, Talk target | Channel | What **Up** and **Down** change on Home. Talk target steps through the channel's contact and its listen list on DMR channels. On FM channels they change the channel | Works |
 | Hold Up/Down | Scan, Fast step, Nothing | Scan | What holding **Up** or **Down** does on Home. Scan: a tap steps once, a hold starts a [scan](12-scan.md) of the zone (in the VFO, the band), and a hold while scanning stops it. Fast step: the step repeats while you hold the key. Nothing: a hold does nothing. The channel knob, the menus and dual watch are not affected. A programmable arrow key with its own function keeps that function | Works |
-| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR, NXDN and P25. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **6** does: on FM it latches the squelch open or closes it again, on DMR, NXDN and P25 it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Back follows the normal Back navigation, including any unsaved-edit confirmation. Holding a key assigned Back follows normal Home navigation. Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO | Works |
-| The key's name and "hold" (SK1 hold, ...) | Default, Nothing, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Emergency, Key lock, Home zone, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What holding the key does. Emergency needs a 1.5 s hold. With Monitor as the press, the hold works on DMR channels; on FM holding the key keeps the squelch open (for an open squelch that stays, use **\***, **6**) | Works |
+| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Knob: zones, Selector toggle, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR, NXDN and P25. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **6** does: on FM it latches the squelch open or closes it again, on DMR, NXDN and P25 it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Back follows the normal Back navigation, including any unsaved-edit confirmation. Holding a key assigned Back follows normal Home navigation. Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO | Works |
+| The key's name and "hold" (SK1 hold, ...) | Default, Nothing, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Back, Emergency, Key lock, Home zone, Copy to VFO, VFO/Channel, Call back, TG name / number, Knob: zones, Selector toggle, Rooms | Default | What holding the key does. Emergency needs a 1.5 s hold. With Monitor as the press, the hold works on DMR channels; on FM holding the key keeps the squelch open (for an open squelch that stays, use **\***, **6**) | Works |
+| Knob | Channel, Volume, Zone | Channel | What the knob changes on Home. Shown on a radio with a channel knob, or with a key that does Selector toggle (set here, or its [default](23-radios.md#key-roles)). Volume only on a radio without a volume knob: the Volume key (on some radios, holding it) then lends the knob to the channels for 3 s. Zone shows ZONE in the status line | Works |
+| Knob sticky | Off, On | Off | Shown only with a key that does Selector toggle. Off: Back on Home and power-on go back to the Knob job. On: the job the key picked stays, also over a power-off | Works |
 
 The list has a row pair for each key the menus don't need; [the radio's list](23-radios.md#key-roles) says which. On a
-radio whose arrows are printed P1 and P2, they have rows too: what you set works on Home, and in the menus they stay
-arrows. They can't take Monitor or Tone burst, which need the key held, or Emergency, which needs a 1.5 s hold. Left at
-Default they show what they do on Home (Prev zone, Next zone). The key settings are also in the codeplug, so a codeplug
+radio whose arrows, or whose **\*** and **#** keys, are printed P1 and P2, they have rows too: what you set works on
+Home, and in the menus they stay arrows, or **\*** and **#**. They can't take Monitor or Tone burst, which need the key
+held, or Emergency, which needs a 1.5 s hold. Left at Default they show what they do on Home (Prev zone, Next zone;
+Quick and, held, Key lock; Context and, held, Talk target). When the **\*** key's press does something else on Home,
+holding OK on Home opens quick settings. When the **#** key's press does something else on Home and its hold is left at
+Default, holding the key on Home opens the actions **#** opens there, and its hold row shows Context. With both its
+press and its hold set, Home has no **#** key: call back, the talk target, scan skip and Rooms are functions a key can
+have. The key settings are also in the codeplug, so a codeplug
 written to the radio can set them, and a change here is written to the codeplug.
+
+**Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone; Volume only
+where the Knob row offers it) and shows "Knob: Channels", "Knob: Volume" or "Knob: Zones". While a key is set to it
+and Up/Down on Home is Channel, **Up** and **Down** do the knob's job too, one step a press, so a radio without a knob
+gets the selector on its arrows. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
 
 ### Key lock (key 9)
 
@@ -278,6 +292,18 @@ The radio keeps these when switched off; a change applies at once.
 | Talkgroup | 1 to 65534, All | 1 | The group **PTT** calls. **Up** past 65534 is All. Talk to a group (hold **OK**) sets it too |
 
 <img src="../ux/screens/160x120i5/settings_p25.png" width="200" alt="Settings, P25"> <img src="../ux/screens/160x120i5/settings_p25_nac.png" width="200" alt="Editing the NAC">
+
+#### MDC-1200 radio-wide ID
+
+**Settings > Talk & listen > MDC-1200.** The MDC-1200 ID that the FM VFO and FM channels without their own ID send.
+A channel with its own MDC-1200 ID (the channel's **ID type**, [FM](08-fm.md#mdc-1200-ptt-id)) uses its own ID and
+timing. The radio keeps these when switched off; a change applies at once.
+
+| Setting | Values | Default | What it does |
+|---|---|---|---|
+| Send ID | Off, At start, At end, Start and end | Off | When the ID is sent: when you press **PTT**, when you let go, or both |
+| Own ID | None, 0001 to FFFF | None | The ID, four hex digits. **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. 0000 is None: nothing is sent |
+| XTS 3000 roger | On, Off | Off | When you let go of **PTT** on FM, the radio sends the ID in place of the roger beep, as Motorola radios do: the channel's own ID, else this one, even when Send ID doesn't say At end. With no ID, the roger beep plays as before |
 
 #### Setting a TX level
 

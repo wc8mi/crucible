@@ -486,9 +486,24 @@ msgid "Default: "
 msgstr "默认： "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "旋钮：区域"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
 msgid "Knob: Volume"
 msgstr "旋钮：音量"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "旋钮：信道"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "本机无旋钮"
 
 #: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
@@ -805,21 +820,6 @@ msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B：使用VFO或双守候"
 
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_NONE"
-msgid "No knob on this radio"
-msgstr "本机无旋钮"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_ZONES"
-msgid "Knob: Zones"
-msgstr "旋钮：区域"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_CHANNELS"
-msgid "Knob: Channels"
-msgstr "旋钮：信道"
-
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
 msgid "Talkgroup name first"
@@ -925,7 +925,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "两者"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "自动"
@@ -935,7 +935,7 @@ msgctxt "POS_VALUE_COMPUTER"
 msgid "Computer"
 msgstr "电脑"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "POS_VALUE_FIXED"
 msgid "Fixed"
 msgstr "固定"
@@ -1681,6 +1681,16 @@ msgid "No signal"
 msgstr "无信号"
 
 #: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LAT"
+msgid "Lat"
+msgstr "纬度"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LON"
+msgid "Lon"
+msgstr "经度"
+
+#: core/ui/ui_gps.c
 msgctxt "GPS_BODY_USED"
 msgid " used, "
 msgstr " 已用， "
@@ -1694,16 +1704,6 @@ msgstr " 可见"
 msgctxt "GPS_LABEL_SATS"
 msgid "Sats"
 msgstr "卫星"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LAT"
-msgid "Lat"
-msgstr "纬度"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LON"
-msgid "Lon"
-msgstr "经度"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_LABEL_ALT"
@@ -2476,6 +2476,26 @@ msgid "Tone burst"
 msgstr "突发音"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ID_TYPE"
+msgid "ID type"
+msgstr "ID 类型"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_SEND_ID"
+msgid "Send ID"
+msgstr "发送 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_OWN_ID"
+msgid "Own ID"
+msgstr "自身 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DECODE_IDS"
+msgid "Decode IDs"
+msgstr "解码 ID"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_AES_KEY"
 msgid "AES key"
 msgstr "AES 密钥"
@@ -2499,11 +2519,6 @@ msgstr "发射联系人"
 msgctxt "CHAN_LABEL_RX_GROUP_LIST"
 msgid "RX group list"
 msgstr "接收组列表"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_OWN_ID"
-msgid "Own ID"
-msgstr "自身 ID"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2609,6 +2624,21 @@ msgstr "是"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "否"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "开始时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "结束时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "开始和结束"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_RAN_ONLY"
@@ -2876,9 +2906,19 @@ msgid "Edit channel"
 msgstr "编辑信道"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_SET_PRIORITY"
+msgid "Set as priority"
+msgstr "设为主信道"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
 msgstr "从区域移除"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_CLEAR_PRIORITY"
+msgid "Clear priority"
+msgstr "清除主信道"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -2901,9 +2941,24 @@ msgid "Zone full"
 msgstr "区域已满"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_IN"
+msgid "Priority in "
+msgstr "主信道于 "
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_CLEARED"
+msgid "Priority cleared"
+msgstr "已清除主信道"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "已移出 "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_7_PICK_BACK"
+msgid "1-7 pick  Back"
+msgstr "1-7 选  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_6_PICK_BACK"
@@ -3851,11 +3906,6 @@ msgid "Roaming again"
 msgstr "恢复漫游"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_1_7_PICK_BACK"
-msgid "1-7 pick  Back"
-msgstr "1-7 选  返回"
-
-#: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"
 msgid "Ask"
 msgstr "询问"
@@ -4080,6 +4130,11 @@ msgctxt "WX_TITLE"
 msgid "Rooms"
 msgstr "房间"
 
+#: core/ui/ui_menus.c core/ui/ui_rssi.c
+msgctxt "RSSI_GRAPH_TITLE"
+msgid "RSSI graph"
+msgstr "RSSI 曲线"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -4290,6 +4345,11 @@ msgctxt "KEYFN_VALUE_KNOB_ZONES"
 msgid "Knob: zones"
 msgstr "旋钮：区域"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
+msgid "Selector toggle"
+msgstr "切换选择"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4444,6 +4504,11 @@ msgstr "消除开关声"
 msgctxt "SET_LABEL_SPEAKER"
 msgid "Speaker"
 msgstr "扬声器"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FM_RX_LEVEL"
+msgid "FM receive level"
+msgstr "FM接收电平"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
@@ -4851,14 +4916,19 @@ msgid "Up/Down on Home"
 msgstr "主页上下键"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "长按上下键"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "旋钮"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_HOLD_UP_DOWN"
-msgid "Hold Up/Down"
-msgstr "长按上下键"
+msgctxt "SET_LABEL_KNOB_STICKY"
+msgid "Knob sticky"
+msgstr "旋钮保持"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -4879,6 +4949,11 @@ msgstr "通话组"
 msgctxt "SET_LABEL_P25_TALKGROUP"
 msgid "Talkgroup"
 msgstr "通话组"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_XTS_ROGER"
+msgid "XTS 3000 roger"
+msgstr "XTS 3000 结束 ID"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"
@@ -5271,6 +5346,11 @@ msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their o
 msgstr "用于 VFO 和临时切换到 P25 的信道。已保存的 P25 信道保留其设置。"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_BODY_MDC_DEFAULT"
+msgid "For the FM VFO and FM channels without their own ID."
+msgstr "用于 FM VFO 和无自身 ID 的 FM 信道。"
+
+#: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
 msgid "No, keep settings"
 msgstr "否，保留设置"
@@ -5564,6 +5644,11 @@ msgstr "房间列表"
 msgctxt "HINT_OK_CONNECT_BACK"
 msgid "OK connect  Back"
 msgstr "OK 连接  返回"
+
+#: core/ui/ui_rssi.c
+msgctxt "RSSI_GRAPH_HINT"
+msgid "Up/Down Time  OK Scale"
+msgstr "上下 时间  OK 范围"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
@@ -6409,6 +6494,11 @@ msgstr "不能发射"
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
 msgstr "设置前不能发射"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_BODY_LAST_ID"
+msgid "Last ID "
+msgstr "最近 ID "
 
 #: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"

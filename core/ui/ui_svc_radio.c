@@ -706,6 +706,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (board.audio != NULL && board.audio->speaker_route != NULL)
 			board.audio->speaker_route(hal_speaker_set(board.audio, (uint8_t)value));
 		return;
+	case UI_SET_FM_RX_LEVEL:	// the board's FM output stage (hal_radio_t.fm_rx_level)
+		if (hal_fm_rx_level_offered(board.radio))
+			board.radio->fm_rx_level(hal_fm_rx_level(board.radio, value));
+		return;
 	case UI_SET_REF_TRIM_VHF:	// the same below 300 MHz
 		if (radio_set_ref_trim_vhf(value))
 			radio_req_retune();
@@ -729,6 +733,17 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_TOT_S:
 		rs.tot_s = v16;
 		break;
+#if CONFIG_MDC1200
+	case UI_SET_MDC_ID:		// in range: ui_svc_setting_set
+		rs.fm_mdc_id = v16;
+		break;
+	case UI_SET_MDC_WHEN:
+		rs.fm_mdc_when = (uint8_t)(v16 & SETTINGS_MDC_WHEN_MASK);
+		break;
+	case UI_SET_MDC_ROGER:
+		rs.fm_mdc_roger = value != 0;
+		break;
+#endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
 		rs.bcast_step = value == 100 ? RADIO_BCAST_STEP_100 : RADIO_BCAST_STEP_200_ODD;

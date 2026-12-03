@@ -173,6 +173,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Zone Share Received | `zone_offer` | CONTEXT on the offer's banner, or Tools > Zones/Chs Received while one waits; titled Channel Share Received (shorter where it doesn't fit) for one channel: the offer's text, then Import, Preview, Reject ([zone-share.md](zone-share.md) 5.2) |
 | Offer preview | `zone_offer_preview` | Preview in Zone Share Received: the offered channels, "Not in band" dimmed |
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
+| RSSI graph | `rssi-graph` | Tools > RSSI graph, the last row (`CONFIG_RSSI_GRAPH`): the receive level over time (Receive signal display) |
 | Roaming | `roaming` | Tools 8 (7 without diagnostics): roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
@@ -389,11 +390,11 @@ they show the change within a fraction of a second.
 
 With `CONFIG_GPS_SKY`, Tools > Position (`gps`, `ui_gps.c`) has four pages, three on a panel at least `UI_TALL_PX` tall
 (Status takes in Grid there). Up and Down (the knob) turn them and wrap; the digits go to one. It opens on Status. Every draw reads `ui_svc_position` and the satellites one at a time
-(`ui_svc_gps_sat`), so the screen keeps one byte, its page.
+(`ui_svc_gps_sat`), so the screen keeps only its page and the last UTM projection, where built.
 
 | Page | Shows |
 |---|---|
-| Status | the fix in large type (3D Fix, 2D Fix, or Fix when no GSA gave the mode, in the RX color; Searching, No signal in the warning color), then as many rows as fit: satellites used and seen, latitude and longitude (6 decimals, `sb_coord`), altitude, speed with a compass point, HDOP with good / fair / poor, UTC (with a fix only: it is the fix's time). On a tall panel, with a fix, also the locator right of the fix and each coordinate in degrees, minutes, seconds under it, dim |
+| Status | fix type, speed in km/h with course when known, and the coordinates in the format selected under Settings > Location > Position format (decimal degrees, DMS, Maidenhead, or WGS 84 UTM). Additional rows show satellites, altitude, HDOP and UTC when they fit. Tall panels also show the locator beside the fix type. UTM (`CONFIG_GPS_UTM`, `core/position/utm.c`) shows the zone and hemisphere with the easting, then the northing, in meters, for 80°S through 84°N, else a dim dash. The projection is single-precision float plus a 64-bit meridian term, within a few cm of PROJ, with no double math library. Before 0.8.0, Status showed decimal degrees whatever the format, and the degrees, minutes, seconds under them on a tall panel |
 | Sky | a polar plot, north up: the horizon and 45 degree rings, each satellite with a known position as a dot, filled when the fix uses it, hollow when not, gray when it has no signal. Labeled (G12, C23) where the plot is 80 px or wider: right of the dot, else left, and left out where it would touch another dot or label. A legend names each system heard with used / seen: full names where they fit, else GPS, GLO, GAL, BDS, QZS. Beside the plot, or under it in two columns on a tall panel |
 | Signal | satellites in the fix of those seen, then one bar per satellite with a signal (SNR above 0), its height the SNR (50 dB-Hz full), filled when used. The satellite numbers under the bars: one row where two digits fit a bar, else two rows taking turns |
 | Grid | the Maidenhead locator (6 characters) large, then the position in degrees, minutes, seconds and in decimal degrees (6 decimals). "No fix yet" without a fix. Not on a tall panel |
@@ -484,7 +485,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25; set to the zone, they step it in the VFO too). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
 `settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
 
 | Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
@@ -500,20 +501,49 @@ on a hold as Fast step does: a scan would end the watch. A home key (`board.home
 function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
 
-What the knob (ENC_STEP) does on Home is one job, in this order (Crucible; Home is the bottom of the stack with no
+The knob (ENC_STEP) on Home does one job at a time, the selector (Crucible; Home is the bottom of the stack with no
 frequency being typed; every other screen keeps its own knob):
 
-| Job | Set by | A turn on Home |
+| Job | A turn on Home | Offered |
 |---|---|---|
-| Zone | the Knob: zones key function, until pressed again or power-off | `zone_step` once per detent, dual watch included |
-| Volume | Settings > Keys > Knob: Volume (`UI_SET_KNOB_HOME`, `settings_t.trim_flags` bit 6) | opens the volume screen (`SCR_VOLUME`) and steps the volume, as the VOL key does |
-| Channel (default) | Settings > Keys > Knob: Channel, or a record without the bit | the channel or VFO step as before |
+| Channel (default) | the channel or VFO step as before | always |
+| Volume | opens the volume screen (`SCR_VOLUME`) and steps the volume, as the VOL key does | only with `UI_FEAT_VOLUME` (the radio sets its own volume; a radio with an analog volume knob has no Volume) |
+| Zone | `zone_step` once per detent, dual watch included; ZONE in the status strip | always |
 
-The Knob row is shown only on a radio with `CAP_ENCODER` and `UI_FEAT_VOLUME` (no volume knob, a board volume
-hook); elsewhere the setting is ignored. With Knob: Volume, the VOL key on Home gives the knob the channels for a
-while: toast "Knob: Channels", and the volume job comes back after 3 s without a key (the volume screen's time) or on
-Back (toast "Knob: Volume"). With Knob: zones on, VOL opens the volume screen as before. The arrows keep Settings >
-Keys > Up/Down on Home in every job.
+The values are `UI_KNOB_*`, in cycle order; `UI_KNOB_JOBS` counts them. A fourth job (Talkgroup) is the next value: it
+joins the cycle, the Knob list and the stored field's free value 3 with an offered rule of its own.
+
+| Setting | Values | Stored |
+|---|---|---|
+| Settings > Keys > Knob (`UI_SET_KNOB_HOME`): the default job | Channel (default), Volume, Zone | `settings_t.trim_flags` bits 6-7 (`SETTINGS_KNOB_*`): 0 Channel, 1 Volume (the bit a release before Zone set), 2 Zone, 3 reads Channel |
+| Settings > Keys > Knob sticky (`UI_SET_KNOB_STICKY`) | Off (default), On | `settings_t.nxdn_flags` `SETTINGS_KNOB_STICKY` |
+| the job Selector toggle chose, while sticky (`UI_SET_KNOB_JOB`) | as Knob | `nxdn_flags` bits 2-3 (`SETTINGS_KNOB_JOB_*`); 0 in a record without the block |
+
+Both rows are the last two of Settings > Keys, so Knob sticky can come and go without moving the focus. Knob is shown on
+a radio with `CAP_ENCODER`, or on any radio while a key is set to Selector toggle; Knob sticky only while a key is set
+to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`. "Set to Selector toggle"
+is the key map in use (`ui_knob_key_set`, `keyassign_sends`): a side key whose slot sets it, or one left at Default
+whose board key map sends `ACT_SELECTOR_TOGGLE` on a press or long press.
+
+| Event | Job after it |
+|---|---|
+| Selector toggle (key function 25) | the next offered job in `UI_KNOB_*` order, round again; toast "Knob: Channels" / "Knob: Volume" / "Knob: Zones". Saved in `UI_SET_KNOB_JOB` while sticky is in force |
+| Knob: zones (key function 24) | Zone, with its toast (a Selector toggle press straight to Zone); again stays on Zone |
+| Back on Home, sticky not in force | the default job, with its toast; Back then does its own Home job too. VOL's lend (below) ends first, and that Back does only that |
+| Power on | the saved job while sticky is in force, else the default |
+| Settings > Keys > Knob changed | the new default, unless sticky is in force (the chosen job stays) |
+| Knob sticky turned on | the job now, which it saves |
+
+Sticky is in force only while it is on and a key is set to Selector toggle. The default is never written by a key.
+With the job Volume, the VOL key (`ACT_VOLUME`, a press or a long press) on Home gives the knob the channels for a while: toast "Knob: Channels", and the
+volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
+another job, VOL opens the volume screen as before.
+
+Up / Down on Home follow the selector too while a key is set to Selector toggle and Settings > Keys > Up/Down on Home
+is Channel (its default): on Zone or Volume a press is one knob detent, a repeat steps again only with Hold Up/Down Fast
+step, and a hold does nothing else (no scan). On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
+their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
+zones there without such a key toasts "No knob on this radio".
 
 Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
 Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then
@@ -619,7 +649,8 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Scan skip (20) | SCAN_SKIP: what the scan action's "Skip channel for now" does, without the menu: the nuisance delete of the channel that stopped the scan, until the scan stops. Toast "Skipped until the scan stops", "Nothing to skip yet" when the radio has no channel to skip, "Not scanning" (and nothing else) when no scan is running. Allowed on a home key like Scan: it is a plain press or long press function | yes | yes |
 | Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 6 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR, NXDN, conventional P25 or M17 channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
 | Back (22) | BACK: the normal Back event, including unsaved-edit confirmation. A long press follows normal Home navigation; it never bypasses a screen's navigation checks | yes | yes |
-| Knob: zones (24) | KNOB_ZONE: on Home the knob steps the zone (`zone_step`, as ZONE_UP / ZONE_DOWN), press again for its Settings > Keys > Knob job. Toast "Knob: Zones", then "Knob: Channels" or "Knob: Volume"; ZONE in the status strip while on. Not saved: every power-on starts with the Knob setting. A radio without `CAP_ENCODER`: toast "No knob on this radio". Offered on every radio, last in the list (a list row has no per-radio values) | yes | yes |
+| Knob: zones (24) | KNOB_ZONE: the selector's job becomes Zone (the knob, and Up / Down as the selector table says), toast "Knob: Zones"; again stays on Zone. Back on Home and power-on go back to Settings > Keys > Knob unless Knob sticky is in force. Without `CAP_ENCODER` and with no key set to Selector toggle: toast "No knob on this radio". Offered on every radio (a list row has no per-radio values) | yes | yes |
+| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio, last in the list | yes | yes |
 
 POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE and TALK_LABEL do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
@@ -655,8 +686,12 @@ While the keys are locked a home key sends its own action on Home too, so a long
 press is set to. A home key whose QUICK press has a function on Home (`keyassign_home_moves`) leaves Home without a
 quick settings key: a long OK on Home then opens quick settings, as on a radio without a QUICK key, and Home's hint
 says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
-settings (a long OK there). A moved CONTEXT press needs no such fallback: its Home actions (call back, the talk target)
-are functions a key can have, and lists keep CONTEXT.
+settings (a long OK there). A home key whose CONTEXT press has a function on Home and whose hold is still Default
+(`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold) opens the Context actions with that
+hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
+scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
+target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
+there (call back, the talk target, scan skip, Rooms) are functions a key can have. Lists keep CONTEXT either way.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 
@@ -692,6 +727,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `UI_FEAT_VOLUME`, `UI_SET_VOLUME` | radio-features | `ui_svc_radio.c`: the feature bit when `radio_volume_soft()` (no knob, a board volume hook); `ui_svc_storage.c`: the step in `settings_t.volume`, and `radio_req_volume` so it is in force at once. The UI side is the volume screen (`SCR_VOLUME`, opened by `ACT_VOLUME`) and Settings > Sound > Volume, both only with the feature (`radio-features.md` 4.2) |
 | `UI_SET_CLICK_SUPPRESS` | radio-features | `ui_svc_storage.c`: `trim_flags` bit 3 inverted (`SETTINGS_NO_CLICK_SUPPRESS`); `ui_svc_radio.c`: `hal_audio_t.click_suppress` at start-up and on each change. Settings > Sound > Click suppress, hidden on a board without the hook (`set_hidden`; `radio-features.md` 4.5) |
 | `UI_SET_SPEAKER` | radio-features | `ui_svc_storage.c`: `trim_flags` bits 4-5 (`SETTINGS_SPEAKER_*`), read through `hal_speaker_set()`; `ui_svc_radio.c`: `hal_audio_t.speaker_route` at start-up and on each change. Settings > Sound > Speaker (Radio, Mic speaker, Both), hidden unless the board has both speakers and the hook (`set_hidden`; `radio-features.md` 4.6) |
+| `UI_SET_FM_RX_LEVEL` | radio-features | `ui_svc_storage.c`: `settings_t.fm_rx_level`, dB + 1 (0 = none chosen), read through `hal_fm_rx_level()`; a level the board doesn't offer is refused; `ui_svc_radio.c`: `hal_radio_t.fm_rx_level` at start-up and on each change. Settings > Sound > FM receive level (0 to +12 dB in 1 dB values, OK steps to the next level the board offers), hidden on a board without the hook (`set_hidden`; `radio-features.md` 4.7) |
 | `UI_SET_DMR_ID` | storage-cps | `ui_svc_storage.c`: the codeplug's own DMR ID (`codeplug_dmr_id`); a set (1..`CODEPLUG_DMR_ID_MAX`) posts a storage job that calls `codeplug_set_dmr_id`, and the radio core takes the new ID when `codeplug_serial()` changes. A CPS read shows it |
 | `ui_svc_vibrate` patterns (message, call, emergency), `UI_FEAT_VIBRATE` | radio-features | `ui_svc_radio.c` (CONFIG_VIBRATE): a table from `UI_VIBE_*` to `VIBE_*` for `radio_req_vibrate`; the feature bit when the board has `hal_power_t.vibrate` (`radio-features.md` 4.1). Weak no-op otherwise |
 | `ui_svc_ptt_block`, `ui_svc_emergency_active` | input / dmr-ext | `ui_svc_radio.c`: `input_set_ptt_block`; `ui_svc_emergency.c`: `dmr_emergency_state` |
@@ -730,6 +766,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
+| `CONFIG_RSSI_GRAPH` | n (needs `SIGNAL_METER`) | Tools has no RSSI graph row (about 1.7 KB, 304 B of RAM) |
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
@@ -914,6 +951,16 @@ Settings > Advanced > RSSI correction has separate persistent VHF and UHF correc
 steps, both defaulting to 0. Positive increases the displayed strength. Reset to default clears both. Choose by
 the measured receive frequency (below 300 MHz is VHF), not PTT selection or transmit frequency. Apply once before
 formatting numeric dBm, S label and cells. Receiver gain, squelch, scanning and factory data are unchanged.
+
+With `CONFIG_RSSI_GRAPH`, Tools > RSSI graph (`ui_rssi.c`) plots the same sample, with the same correction, every
+100 ms while the screen is open: 301 samples, so the longest window (30 s) fills the plot. The title shows the window
+and the scale; the line under it, the receive frequency and the latest dBm. Up and Down step the window through 2, 5,
+10, 20 and 30 s (5 s after power-on); OK switches the scale between Fixed (-150 to -30 dBm) and Auto (the visible
+samples, in 10 dB steps). Both are kept until power-off. A sample is missing (a gap, and `--` as the latest value)
+when the reading is unknown or older than 250 ms, during transmit, receive sleep or scan, or on another frequency.
+Opening the screen, a retune or a gap of 30 s clears the history. The screen keeps the backlight on and reads the
+view on each pass, as the radio core publishes the sample without a view change. A hotspot session stops the
+sampling.
 
 Normal dual panes show effective board power labels in their detail row when that row fits, using each pane's TX
 frequency and effective temporary/default/channel setting. DMR details retain the timeslot and omit color code

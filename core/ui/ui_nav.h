@@ -75,6 +75,9 @@ typedef enum {
 #if CONFIG_TONE_SEARCH
 	SCR_TONE_SEARCH,		// Tools > Tone search (radio/tone_search.h)
 #endif
+#if CONFIG_RSSI_GRAPH
+	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -198,6 +201,8 @@ void ui_talk(const ui_target_t *t, bool permanent);
 bool ui_has_action(uint8_t action);
 // A setting the UI acts on itself changed (brightness, hints, large text, theme, lock, Home keys, ...)
 void ui_apply_setting(uint8_t id, int32_t v);
+bool ui_knob_key_set(void);	// a key is set to Selector toggle (Knob sticky's row)
+bool ui_context_on_hold(void);	// a CONTEXT home key's hold opens the Context actions on Home (its press moved)
 // Settings navigation shared with Find and host UI flows.
 uint8_t ui_set_group_count(void);
 uint8_t ui_set_item_count(uint8_t g);
@@ -318,5 +323,12 @@ void ui_crash_tick(uint32_t now_ms);
 // Text helpers
 void ui_sb_target(char *buf, size_t len, const ui_target_t *t);	// "TG 91 World", "Joe 9991234"
 void ui_sb_age(char *buf, size_t len, uint32_t ms);
+
+#if CONFIG_RSSI_GRAPH
+// Tools > RSSI graph (ui_rssi.c): its screen, its state cleared at start, and one sample each 100 ms while it is open
+extern const ui_scr_def_t ui_rssi_graph_screen;
+void ui_rssi_reset(void);
+void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
+#endif
 
 #endif

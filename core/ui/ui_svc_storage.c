@@ -140,6 +140,12 @@ static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
 #endif
 
+// A stored knob job (settings.h SETTINGS_KNOB_*): 3, kept for a fourth job, reads Channel until it has one
+static int32_t knob_job_of(unsigned v)
+{
+	return v < UI_KNOB_JOBS ? (int32_t)v : UI_KNOB_CHANNEL;
+}
+
 #if CONFIG_DMR
 static bool dmr_id_post(uint32_t id);	// a job: the codeplug write is the housekeeping task's
 #endif
@@ -188,6 +194,13 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_REPLY_S:
 		radio_get_settings(&rs);
 		return ui_svc_reply_shown(&rs);
+#if CONFIG_MDC1200
+	case UI_SET_MDC_ID:
+	case UI_SET_MDC_WHEN:
+	case UI_SET_MDC_ROGER:
+		radio_get_settings(&rs);
+		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : id == UI_SET_MDC_WHEN ? rs.fm_mdc_when : rs.fm_mdc_roger;
+#endif
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
 		radio_get_settings(&rs);
@@ -326,10 +339,16 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_CLICK_SUPPRESS:
 		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
 	case UI_SET_KNOB_HOME:
-		return (SETTINGS_FIELD(trim_flags) & SETTINGS_KNOB_VOLUME) ? UI_KNOB_VOLUME : UI_KNOB_CHANNEL;
+		return knob_job_of((SETTINGS_FIELD(trim_flags) & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT);
+	case UI_SET_KNOB_STICKY:
+		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_STICKY) != 0;
+	case UI_SET_KNOB_JOB:
+		return knob_job_of((SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_JOB_MASK) >> SETTINGS_KNOB_JOB_SHIFT);
 	case UI_SET_SPEAKER:
 		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
 								SETTINGS_SPEAKER_SHIFT));
+	case UI_SET_FM_RX_LEVEL:
+		return hal_fm_rx_level(board.radio, (int)SETTINGS_FIELD(fm_rx_level) - 1);
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -358,7 +377,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(gps) != 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
-		return format <= 2 ? format : 0;
+		return format <= UI_POS_FORMAT_MAX ? format : UI_POS_DEGREES;
 	}
 	case UI_SET_POS_SEND_S:
 		return SETTINGS_FIELD(pos_send_s);
@@ -759,6 +778,14 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_ROAM_PROBE:
 #endif
 		return true;	// ui_svc_apply hands it to the radio core, which saves it
+#if CONFIG_MDC1200
+	case UI_SET_MDC_ID:	// as those, in range only
+		return value >= 0 && value <= 0xFFFF;
+	case UI_SET_MDC_WHEN:
+		return value >= 0 && value <= (int32_t)SETTINGS_MDC_WHEN_MASK;
+	case UI_SET_MDC_ROGER:
+		return value == 0 || value == 1;
+#endif
 #if CONFIG_SCAN
 	case UI_SET_SCAN_DELAY_MS:	// as those, in range only: the menu offers 1 to 15 s, a value past the most is refused
 		return value >= 0 && value <= (int32_t)RADIO_SCAN_DELAY_MAX_MS;
@@ -889,11 +916,23 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_KNOB_HOME:
-		if (value != UI_KNOB_CHANNEL && value != UI_KNOB_VOLUME)
+		if (value < 0 || value >= UI_KNOB_JOBS)
 			return false;
 		st = settings_begin();
-		st->trim_flags = (uint8_t)(value == UI_KNOB_VOLUME ? (st->trim_flags | SETTINGS_KNOB_VOLUME) :
-						     (st->trim_flags & ~SETTINGS_KNOB_VOLUME));
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_KNOB_MASK) | ((unsigned)value << SETTINGS_KNOB_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_STICKY:
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_KNOB_STICKY : st->nxdn_flags & ~SETTINGS_KNOB_STICKY);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_JOB:
+		if (value < 0 || value >= UI_KNOB_JOBS)
+			return false;
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)((st->nxdn_flags & ~SETTINGS_KNOB_JOB_MASK) |
+					   ((unsigned)value << SETTINGS_KNOB_JOB_SHIFT));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_SPEAKER:
@@ -901,6 +940,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			return false;	// empty, or a speaker this radio doesn't have
 		st = settings_begin();
 		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_SPEAKER_MASK) | ((uint8_t)value << SETTINGS_SPEAKER_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_FM_RX_LEVEL:
+		if (!hal_fm_rx_level_ok(board.radio, value))
+			return false;	// no such level on this radio
+		st = settings_begin();
+		st->fm_rx_level = (uint8_t)(value + 1);
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_MIC_GAIN:
@@ -922,7 +968,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		} else if (id == UI_SET_GPS) {
 			st->gps = value != 0;
 		} else if (id == UI_SET_POS_FORMAT) {
-			st->pos_format = (uint8_t)clamp16(value, 0, 2);
+			st->pos_format = (uint8_t)clamp16(value, UI_POS_DEGREES, UI_POS_FORMAT_MAX);
 		} else {
 			st->pos_send_s = clamp16(value, 0, 0xFFFF);
 		}

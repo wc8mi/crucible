@@ -176,10 +176,14 @@ static void r_dmr_direct_query(bool (*q)(void)) { direct_q = q; }
 static int direct_now(void) { return direct_q != NULL ? direct_q() : -1; }	// the board's answer at a burst now
 static int8_t mic_input_steps = 99;	// mic_input: the last steps (99: never called)
 static void r_mic_input(int8_t steps) { mic_input_steps = steps; }
+static int fm_rx_given = -1;	// fm_rx_level: the last level (-1: never called)
+static void r_fm_rx_level(int8_t db) { fm_rx_given = db; }
 static hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
 					.status = r_status, .audio = r_audio, .tx_tone = r_tx_tone,
 					.tx_tone_key = r_tx_tone_key, .tx_dtmf = r_tx_dtmf, .ref_trim = r_ref_trim,
-					.dmr_direct_query = r_dmr_direct_query, .mic_input = r_mic_input };
+					.dmr_direct_query = r_dmr_direct_query, .mic_input = r_mic_input,
+					.fm_rx_level_max_db = 12, .fm_rx_level_step_db = 6,
+					.fm_rx_level_default_db = 12, .fm_rx_level = r_fm_rx_level };
 
 // (fake_radio.volume is set by test_soft_volume only)
 static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
@@ -5925,6 +5929,19 @@ static void test_ui_glue(void)
 	CHECK(ui_svc_setting_set(UI_SET_SPEAKER, SPEAKER_RADIO));
 	ui_svc_apply(UI_SET_SPEAKER, ui_svc_setting_get(UI_SET_SPEAKER));
 	CHECK(spk_routed == SPEAKER_RADIO);
+	// FM receive level (Crucible, radio-features.md 4.7): the board's top until chosen, a level it offers kept as dB + 1
+	// in its own byte, one it doesn't refused; applying it hands the board the level
+	CHECK(ui_svc_setting_get(UI_SET_FM_RX_LEVEL) == 12);
+	CHECK(!ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 3) && !ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 18) &&
+	      !ui_svc_setting_set(UI_SET_FM_RX_LEVEL, -6));
+	CHECK(ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 6) && ui_svc_setting_get(UI_SET_FM_RX_LEVEL) == 6);
+	settings_read(&sv);
+	CHECK(sv.fm_rx_level == 7 && ((sv.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_RADIO);
+	ui_svc_apply(UI_SET_FM_RX_LEVEL, ui_svc_setting_get(UI_SET_FM_RX_LEVEL));
+	CHECK(fm_rx_given == 6);
+	CHECK(ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 0) && ui_svc_setting_get(UI_SET_FM_RX_LEVEL) == 0);
+	ui_svc_apply(UI_SET_FM_RX_LEVEL, ui_svc_setting_get(UI_SET_FM_RX_LEVEL));
+	CHECK(fm_rx_given == 0);
 #if CONFIG_DUAL_WATCH
 	// Dual watch's B, and whether the watch ran and which channel was selected (it comes back at power on)
 	CHECK(ui_svc_setting_set(UI_SET_DUAL_B, 37) && ui_svc_setting_get(UI_SET_DUAL_B) == 37);
@@ -6435,7 +6452,7 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 99999) && ui_svc_setting_get(UI_SET_AUTO_LOCK_S) == 3600);
 	CHECK(ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 10) && ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 200);
 	CHECK(ui_svc_setting_set(UI_SET_REPEAT_MS, 5000) && ui_svc_setting_get(UI_SET_REPEAT_MS) == 1000);
-	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == 2);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == UI_POS_FORMAT_MAX);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
@@ -8936,8 +8953,11 @@ static void test_p25_scan(void)
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(!far_tx && sm.view.channel_number == 3 && sm.view.scan_phase == SCAN_PH_RESUME);
+	uint32_t steps0 = sm.scan.steps;
 	run(RADIO_SCAN_DELAY_MS + 600);
-	CHECK(sm.view.channel_number != 3 && sm.view.scan == SCAN_ZONE);
+	// Moved on: a zone scan's quick steps may have come round to the channel again, listening, not held
+	CHECK(sm.scan.steps > steps0 && sm.view.scan == SCAN_ZONE &&
+	      !(sm.view.channel_number == 3 && sm.view.scan_phase != SCAN_PH_LISTEN));
 	// Another talk group of the NAC (the channel's selective squelch): heard, not played, and the scan goes on
 	far_begin(0x2A0, 1002, false, 7);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
@@ -15360,19 +15380,53 @@ static void test_detour(void)
 	CHECK(!sm.view.detour.armed && !sm.ptt && sm.view.state != RS_TX && sm.view.channel_number == 4);
 	CHECK(sm.view.detour.why == RADIO_DETOUR_WHY_BACKSTOP);
 
-	// A zone scan running at the mark: stopped for the detour, running again from home after the return
+	// A zone scan running at the mark: stopped for the detour, running again from home after the return. Marked
+	// before its first step: a zone scan's stops come every 25 ms, and the stored position follows them only later
 	req(RREQ_SCAN, RSCAN_ZONE);
-	run(50);
 	CHECK(sm.scan.kind == SCAN_ZONE);
-	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// (a mark waits for pending saves)
-	detour_req(RADIO_DETOUR_MARK, 3000);
-	CHECK(sm.view.detour.armed);
+	uint16_t origin = sm.scan.origin_pos;
+	detour_req(RADIO_DETOUR_MARK, 3000);		// the first mark stops the scan, as Cancel does (u98) ...
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF && sm.view.zone_pos == origin);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// (a mark waits for pending saves: the runner flushes)
+	detour_req(RADIO_DETOUR_MARK, 3000);		// ... the runner's next one arms
+	CHECK(sm.view.detour.armed && sm.detour.pos == origin && sm.detour.scan_kind == SCAN_ZONE);
 	req(RREQ_ZONE, 1);
 	run(50);
 	CHECK(sm.scan.kind != SCAN_ZONE);
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	CHECK(!sm.view.detour.armed && sm.view.detour.restored && sm.view.zone_index == 0);
 	CHECK(sm.scan.kind == SCAN_ZONE && sm.scan.origin_pos == sm.detour.pos);	// from where the mark found it
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+
+	// ... and once the sweep has moved on (u98): the mark stops it as Cancel does, back on the channel it started
+	// from, so home is the stored position and the return finds it
+	req(RREQ_SCAN, RSCAN_ZONE);
+	origin = sm.scan.origin_pos;
+	for (int i = 0; i < 400 && sm.view.zone_pos == origin; i++) {
+		run(10);
+	}
+	CHECK(sm.scan.kind == SCAN_ZONE && sm.view.zone_pos != origin);	// on a stop the sweep reached
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF && sm.view.zone_pos == origin);
+	run(500);					// long past a scan step: nothing moves home
+	CHECK(sm.view.zone_pos == origin);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(sm.view.detour.armed && sm.detour.pos == origin && sm.detour.scan_kind == SCAN_ZONE);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && sm.view.detour.restored);
+	CHECK(sm.scan.kind == SCAN_ZONE && sm.scan.origin_pos == origin);	// running again, from home
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+
+	// A mark that stopped a scan and never armed (the runner gave up): its return starts the scan again
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(50);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_ZONE);
 	req(RREQ_SCAN, RSCAN_STOP);
 	run(50);
 

@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The list screens and the screen table (information-architecture.md 4, 6, 8): the Hub with its six destinations,
 // actions on a station, Contacts, Messages, Recent, Channels, Tools, Settings grouped by intent, the talk target
@@ -1652,6 +1653,10 @@ static void zone_item(uint16_t i, ui_item_t *it)
 	sb_u32(&b, raw + 1u, 2);
 	sb_chr(&b, ' ');
 	sb_str(&b, ch.name);
+#if CONFIG_ZONE_PRIORITY
+	if (z->priority != 0 && z->channels[raw] == z->priority)
+		sb_str(&b, " *");	// the zone scan's priority channel
+#endif
 	sb_init(&b, it->value, sizeof it->value);
 	if (!sb_channel_row(&b, z->channels[raw], &ch))
 		it->flags |= UI_ITEM_DIM;	// a trunked channel whose system isn't set up: locked out
@@ -2723,7 +2728,9 @@ static const ui_scr_def_t chlist_screen = {
 // Without CONFIG_CHANNEL_EDIT the rows are read only and OK goes to the channel
 
 enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RATE, CE_VOICE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
-       CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
+       CE_BURST,
+       CE_ANI, CE_ANI_SEND, CE_ANI_ID, CE_ANI_DECODE,	// an FM channel's signaling ID (MDC-1200): type, when sent, ID, decode
+       CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
        CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
 
 static channel_t ced_ch;		// what the screen shows (the working copy when editing)
@@ -2810,6 +2817,9 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
 	[CE_POWER] = CE_FIELD(power), [CE_RX_ONLY] = CE_FIELD(rx_only), [CE_BW] = CE_FIELD(bw),
 	[CE_RX_TONE] = CE_FIELD(rx_tone), [CE_TX_TONE] = CE_FIELD(tx_tone), [CE_VOX] = CE_FIELD(vox),
 	[CE_BURST] = CE_FIELD(tone_burst),
+	[CE_ANI] = CE_FIELD(ani_type), [CE_ANI_ID] = CE_FIELD(ani_id),
+	[CE_ANI_SEND] = { offsetof(channel_t, ani_opts), 1, CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST },
+	[CE_ANI_DECODE] = { offsetof(channel_t, ani_opts), 1, CODEPLUG_ANI_DECODE },
 	[CE_CC] = CE_FIELD(color_code), [CE_TS] = CE_FIELD(timeslot), [CE_CONTACT] = CE_FIELD(contact),
 	[CE_LIST] = CE_FIELD(listen_list), [CE_ID] = CE_FIELD(dmr_id), [CE_DMO] = CE_FIELD(dmo),
 	[CE_BEEP] = CE_FIELD(no_beep), [CE_ALIAS1] = { offsetof(channel_t, alias_tx), 1, CODEPLUG_ALIAS_TS1_TEXT },
@@ -3106,6 +3116,10 @@ static void ced_build(void)
 #endif
 	ced_n = 0;
 	for (uint8_t r = 0; r < CE_COUNT; r++) {
+		if (r >= CE_ANI && r <= CE_ANI_DECODE &&
+		    (!CONFIG_MDC1200 || (r == CE_ANI_DECODE && !CONFIG_MDC1200_RX) || ced_ch.mode != RADIO_MODE_FM || ced_ch.kind != CODEPLUG_KIND_NONE || listen ||
+		     (r != CE_ANI && ced_ch.ani_type == CODEPLUG_ANI_NONE)))
+			continue;
 		if (r == CE_AES && (!CONFIG_DMR_AES || (!ced_keys_available && ced_ch.kind != CODEPLUG_KIND_DMR_AES) || !dmr || into || (ced_ch.kind && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
 			continue;
 		bool fm_only = r == CE_BW || r == CE_RX_TONE || r == CE_TX_TONE || r == CE_VOX || r == CE_BURST;
@@ -3352,7 +3366,10 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		TRN(CHAN_LABEL_VOICE_MODE, "Voice mode"), TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
 		TRN(WORD_RX_ONLY, "RX only"), TRN(CHAN_LABEL_BANDWIDTH, "Bandwidth"),
 		TRN(CHAN_LABEL_RX_TONE, "RX CTCSS/DCS"), TRN(CHAN_LABEL_TX_TONE, "TX CTCSS/DCS"), TRX(WORD_VOX, "VOX"),
-		TRN(WORD_TONE_BURST, "Tone burst"), TRN(CHAN_AES_KEY, "AES key"), TRN(CHAN_LABEL_COLOR_CODE, "Color code"),
+		TRN(WORD_TONE_BURST, "Tone burst"),
+		TRN(CHAN_LABEL_ID_TYPE, "ID type"), TRN(CHAN_LABEL_SEND_ID, "Send ID"), TRN(CHAN_LABEL_OWN_ID, "Own ID"),
+		TRN(CHAN_LABEL_DECODE_IDS, "Decode IDs"),
+		TRN(CHAN_AES_KEY, "AES key"), TRN(CHAN_LABEL_COLOR_CODE, "Color code"),
 		TRN(LABEL_TIMESLOT, "Timeslot"), TRN(CHAN_LABEL_TX_CONTACT, "TX contact"),
 		TRN(CHAN_LABEL_RX_GROUP_LIST, "RX group list"), TRN(CHAN_LABEL_OWN_ID, "Own ID"),
 		TRN(CHAN_LABEL_DIRECT_MODE, "Direct mode"), TRN(CHAN_LABEL_TALK_PERMIT_BEEPS, "Talk permit beeps"),
@@ -3391,7 +3408,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 #if CONFIG_CHANNEL_EDIT
-	if (editing && (r == CE_RX || r == CE_TX || r == CE_ID || (r == CE_CODE && ced_is_p25(ch) && ced_len > 0))) {
+	if (editing && (r == CE_RX || r == CE_TX || r == CE_ID || (r == CE_ANI_ID && ced_len > 0) ||
+			(r == CE_CODE && ced_is_p25(ch) && ced_len > 0))) {
 		// What has been typed so far: "446.07_", "3101_"
 		for (uint8_t k = 0; k < ced_len; k++) {
 			if ((r == CE_RX || r == CE_TX) && k == UI_ENTRY_MHZ)
@@ -3514,6 +3532,29 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_BURST:
 		sb_onoff(&b, ch->tone_burst);
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI:
+		sb_str(&b, ch->ani_type == CODEPLUG_ANI_MDC1200 ? "MDC-1200" : TR(VALUE_OFF, "Off"));
+		break;
+	case CE_ANI_SEND: {
+		static const tr_id_t when[4] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_AT_START, "At start"), TRN(VALUE_AT_END, "At end"),
+						 TRN(VALUE_START_AND_END, "Start and end") };
+		sb_str(&b, tr(when[ch->ani_opts & (CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST)]));
+		break;
+	}
+	case CE_ANI_ID:
+		// An MDC-1200 unit ID: 4 hex digits, typed as a P25 NAC is
+		if (ch->ani_id == 0) {
+			sb_str(&b, TR(VALUE_NONE, "None"));
+			break;
+		}
+		for (int s = 12; s >= 0; s -= 4)
+			sb_chr(&b, "0123456789ABCDEF"[(ch->ani_id >> s) & 0xFu]);
+		break;
+	case CE_ANI_DECODE:
+		sb_onoff(&b, (ch->ani_opts & CODEPLUG_ANI_DECODE) != 0);
+		break;
+#endif
 	case CE_CC:
 		sb_u32(&b, editing ? (uint32_t)ced_val_or(ch->color_code) : ch->color_code, 1);
 		break;
@@ -3779,6 +3820,18 @@ static void ced_spin(int dir)
 			ced_val = (ced_val + dir) & 0xFFF;
 		}
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI_ID:
+		if (ced_len == 0) {
+			ced_digits[ced_len++] = '0';
+			ced_digits[ced_len] = 0;
+		} else {
+			char *d = &ced_digits[ced_len - 1];
+			int n = (hex_value(*d) + dir + 16) % 16;
+			*d = (char)(n < 10 ? '0' + n : 'A' + n - 10);
+		}
+		break;
+#endif
 	case CE_TOT:
 		ced_val += dir * CE_TOT_STEP;
 		ced_val = ced_val < 0 ? 0 : ced_val > CE_TOT_MAX ? CE_TOT_MAX : ced_val;
@@ -3817,6 +3870,14 @@ static void ced_digit(char d)
 		ced_digits[ced_len++] = d;
 		ced_digits[ced_len] = 0;
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI_ID:		// an MDC-1200 unit ID: 4 hex digits
+		if (ced_len >= 4)
+			break;
+		ced_digits[ced_len++] = d;
+		ced_digits[ced_len] = 0;
+		break;
+#endif
 	case CE_RX_TONE:
 	case CE_TX_TONE:
 		if (ced_len >= 4)
@@ -3960,6 +4021,16 @@ static void ced_commit(void)
 		if (ced_len > 0)
 			c->dmr_id = (uint32_t)ced_val;	// 0 = the radio's
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI_ID:
+		if (ced_len > 0) {
+			uint16_t id = 0;
+			for (uint8_t k = 0; k < ced_len; k++)
+				id = (uint16_t)(id * 16u + (uint16_t)hex_value(ced_digits[k]));
+			c->ani_id = id;
+		}
+		break;
+#endif
 #if UI_AIR_CONV
 	case CE_CODE:
 		if (!ced_commit_code())
@@ -4026,9 +4097,9 @@ static bool chinfo_key(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 		if ((ced_edit == CE_RX || ced_edit == CE_TX || ced_edit == CE_ID || ced_edit == CE_RX_TONE ||
-		     ced_edit == CE_TX_TONE || (ced_edit == CE_CODE && ced_is_p25(&ced_ch))) && ced_len > 0) {
+		     ced_edit == CE_TX_TONE || ced_edit == CE_ANI_ID || (ced_edit == CE_CODE && ced_is_p25(&ced_ch))) && ced_len > 0) {
 			ced_digits[--ced_len] = 0;	// takes the last digit back
-			if (ced_edit != CE_CODE)
+			if (ced_edit != CE_CODE && ced_edit != CE_ANI_ID)
 				ced_val /= 10;
 		} else {
 			ced_edit = CE_NONE;		// leaves the editor, the row unchanged
@@ -4089,6 +4160,7 @@ static void chinfo_select(uint16_t i, bool hold)
 	case CE_RX:
 	case CE_TX:
 	case CE_ID:
+	case CE_ANI_ID:
 		ced_edit = r;
 		ced_len = 0;
 		ced_val = 0;
@@ -4113,6 +4185,18 @@ static void chinfo_select(uint16_t i, bool hold)
 		break;
 	case CE_VOX: c->vox = !c->vox; break;
 	case CE_BURST: c->tone_burst = !c->tone_burst; break;
+#if CONFIG_MDC1200
+	case CE_ANI:		// none, or MDC-1200: the rows for when and which ID come and go with it
+		c->ani_type = c->ani_type == CODEPLUG_ANI_NONE ? CODEPLUG_ANI_MDC1200 : CODEPLUG_ANI_NONE;
+		ced_build();
+		break;
+	case CE_ANI_DECODE: c->ani_opts ^= CODEPLUG_ANI_DECODE; break;
+	case CE_ANI_SEND: {	// off, at the start, at the end, both; the decode option stays
+		uint8_t when = (uint8_t)((c->ani_opts + 1u) & (CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST));
+		c->ani_opts = (uint8_t)((c->ani_opts & ~(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST)) | when);
+		break;
+	}
+#endif
 	case CE_CC:
 	case CE_TOT:
 		ced_edit = r;
@@ -4550,6 +4634,9 @@ enum { ZC_UP, ZC_DOWN, ZC_COPY, ZC_EDIT,
 #if CONFIG_ZONE_SHARE
 	ZC_SEND,	// zone sharing (zone-share.md 7)
 #endif
+#if CONFIG_ZONE_PRIORITY
+	ZC_PRIORITY,	// the zone scan's priority channel (radio-features.md 2)
+#endif
 	ZC_REMOVE, ZC_COUNT };
 static char zc_name[CODEPLUG_NAME_LEN + 1];
 
@@ -4574,8 +4661,17 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #if CONFIG_ZONE_SHARE
 		[ZC_SEND] = TRN(SHARE_ROW_CHANNEL_TO, GLYPH_SHARE " Share channel to..."),
 #endif
+#if CONFIG_ZONE_PRIORITY
+		[ZC_PRIORITY] = TRN(ZONE_ROW_SET_PRIORITY, "Set as priority"),
+#endif
 		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
+#if CONFIG_ZONE_PRIORITY
+	uint16_t pos = ui_frame()->arg;
+	if (i == ZC_PRIORITY && pos < ze_z.count && ze_z.priority != 0 && ze_z.channels[pos] == ze_z.priority) {
+		str_copy(it->label, sizeof it->label, TR(ZONE_ROW_CLEAR_PRIORITY, "Clear priority"));
+	}
+#endif
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == ZC_REMOVE)
 		it->flags |= UI_ITEM_WARN;
@@ -4633,6 +4729,21 @@ static void zchan_select(uint16_t i, bool hold)
 	} else if (i == ZC_SEND) {
 		share_send_to(ze_zone, pos, true, ze_z.name);
 #endif
+#if CONFIG_ZONE_PRIORITY
+	} else if (i == ZC_PRIORITY) {
+		bool on = ze_z.priority != num;
+		zone_op_t *op = ze_op_new(ZONE_OP_PRIORITY, pos);
+		op->channel = num;
+		op->dir = on ? 1 : 0;
+		if (ze_post()) {
+			ze_z.priority = on ? num : 0;
+			ui_pop();
+			if (on)
+				ze_toast(TR(ZONE_TOAST_PRIORITY_IN, "Priority in "), ze_z.name);
+			else
+				ui_toast(TR(ZONE_TOAST_PRIORITY_CLEARED, "Priority cleared"));
+		}
+#endif
 	} else if (i == ZC_REMOVE) {
 		ze_op_new(ZONE_OP_REMOVE, pos);
 		if (ze_post()) {
@@ -4645,8 +4756,11 @@ static void zchan_select(uint16_t i, bool hold)
 static const char *zchan_title(void) { return zc_name; }
 
 static const ui_scr_def_t zchan_screen = {
-	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED, .hint = CONFIG_ZONE_SHARE ?
-		TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") : TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
+	// five rows, plus Share channel to... and Set as priority when built
+	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED,
+	.hint = CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 2 ? TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back") :
+		CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 1 ? TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") :
+		TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
 	.count = zchan_count, .item = zchan_item, .select = zchan_select, .title = zchan_title, .enter = zchan_enter,
 };
 
@@ -7396,7 +7510,7 @@ static const ui_scr_def_t tsearch_screen = {
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
-       T_TONE_SEARCH, T_COUNT };
+       T_TONE_SEARCH, T_RSSI_GRAPH, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7406,7 +7520,9 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF) && (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH)));
+	       (i != T_ROOMS || CONFIG_YSF) &&
+	       (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH))) &&
+	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7453,7 +7569,8 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search") };
+					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
+					 TRN(RSSI_GRAPH_TITLE, "RSSI graph") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7576,6 +7693,9 @@ static void tools_select(uint16_t row, bool hold)
 			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
 		break;
 #endif
+#if CONFIG_RSSI_GRAPH
+	case T_RSSI_GRAPH: ui_push(SCR_RSSI_GRAPH, 0); break;
+#endif
 	default: break;
 	}
 }
@@ -7617,7 +7737,7 @@ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
 	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST, SA_P25,
-	SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
+	SA_MDC, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7671,9 +7791,17 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
 static const int16_t v_lock[] = { 0, 30, 60, 300 };
 static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
 	TRN(VALUE_5_MIN, "5 min") };
-static const int16_t v_posfmt[] = { 0, 1, 2 };
+static const int16_t v_posfmt[] = { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID,
+#if CONFIG_GPS_UTM
+	UI_POS_UTM,
+#endif
+};
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid"),
+#if CONFIG_GPS_UTM
+	TRX(SET_VALUE_POSFMT_UTM, "UTM"),
+#endif
+};
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
 #if CONFIG_POSITION
 // position_pref_t: where our position comes from. A computer's NMEA only where something takes it in
@@ -7689,8 +7817,9 @@ static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"
 static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
 	TRN(VALUE_15_MIN, "15 min") };
 // What the encoder does on Home (Settings > Keys > Knob, UI_SET_KNOB_HOME)
-static const int16_t v_knob_home[] = { UI_KNOB_CHANNEL, UI_KNOB_VOLUME };
-static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(TITLE_VOLUME, "Volume") };
+static const int16_t v_knob_home[] = { UI_KNOB_CHANNEL, UI_KNOB_VOLUME, UI_KNOB_ZONE };
+static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(TITLE_VOLUME, "Volume"),
+	TRN(WORD_ZONE, "Zone") };
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
 // emergency is hold to activate, so a long press only
@@ -7714,7 +7843,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_YSF
 					 KEYFN_YSF_ROOMS,
 #endif
-	KEYFN_KNOB_ZONE,
+	KEYFN_KNOB_ZONE, KEYFN_SELECTOR_TOGGLE,
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -7741,7 +7870,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_YSF
 					     TRN(WX_TITLE, "Rooms"),
 #endif
-	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"),
+	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -7762,7 +7891,7 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #if CONFIG_YSF
 					KEYFN_YSF_ROOMS,
 #endif
-	KEYFN_KNOB_ZONE,
+	KEYFN_KNOB_ZONE, KEYFN_SELECTOR_TOGGLE,
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -7788,7 +7917,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #if CONFIG_YSF
 					    TRN(WX_TITLE, "Rooms"),
 #endif
-	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"),
+	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -7902,6 +8031,17 @@ static const int16_t v_speaker[] = { SPEAKER_RADIO, SPEAKER_MIC, SPEAKER_ALL };
 static const tr_id_t n_speaker[] = { TRN(SPEAKER_VALUE_RADIO, "Radio"), TRN(SPEAKER_VALUE_MIC, "Mic speaker"),
 				     TRN(SPEAKER_VALUE_BOTH, "Both") };
 
+// Settings > Sound > FM receive level: dB on the board's FM output stage (hal_radio_t.fm_rx_level). The board offers
+// some of these (its top and step); OK skips the others
+static const int16_t v_fm_rx_level[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+static const tr_id_t n_fm_rx_level[] = {
+	TRX(FM_RX_LEVEL_VALUE_0, "0 dB"), TRX(FM_RX_LEVEL_VALUE_1, "+1 dB"), TRX(FM_RX_LEVEL_VALUE_2, "+2 dB"),
+	TRX(FM_RX_LEVEL_VALUE_3, "+3 dB"), TRX(FM_RX_LEVEL_VALUE_4, "+4 dB"), TRX(FM_RX_LEVEL_VALUE_5, "+5 dB"),
+	TRX(FM_RX_LEVEL_VALUE_6, "+6 dB"), TRX(FM_RX_LEVEL_VALUE_7, "+7 dB"), TRX(FM_RX_LEVEL_VALUE_8, "+8 dB"),
+	TRX(FM_RX_LEVEL_VALUE_9, "+9 dB"), TRX(FM_RX_LEVEL_VALUE_10, "+10 dB"), TRX(FM_RX_LEVEL_VALUE_11, "+11 dB"),
+	TRX(FM_RX_LEVEL_VALUE_12, "+12 dB"),
+};
+
 static const set_item_t s_sound[] = {
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
@@ -7919,6 +8059,9 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
 	// Only on a board with more than one speaker (set_hidden)
 	LIST(TRN(SET_LABEL_SPEAKER, "Speaker"), "speaker microphone route", UI_SET_SPEAKER, v_speaker, n_speaker),
+	// Only on a board with an FM output stage of its own (set_hidden)
+	LIST(TRN(SET_LABEL_FM_RX_LEVEL, "FM receive level"), "loudness gain quiet", UI_SET_FM_RX_LEVEL, v_fm_rx_level,
+	     n_fm_rx_level),
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
@@ -8060,6 +8203,10 @@ static const set_item_t s_talk[] = {
 #if CONFIG_P25
 	// The P25 radio default (s_p25), a page of its own
 	ACTION(TRX(SET_ROW_P25, "P25"), "NAC talk group VFO default", SA_P25),
+#endif
+#if CONFIG_MDC1200
+	// The radio-wide MDC-1200 PTT ID (s_mdc), a page of its own
+	ACTION(TRX(SET_ROW_MDC1200, "MDC-1200"), "PTT ID ANI signaling unit FM VFO default", SA_MDC),
 #endif
 #if CONFIG_RX_AGC
 	TOGGLE(TRN(SET_LABEL_DIGITAL_AGC_RX, "Digital AGC RX"), "receive audio level automatic defaults",
@@ -8230,7 +8377,6 @@ static const set_item_t s_keys[] = {
 	NUMBER(TRN(SET_LABEL_LONG_PRESS_TIME, "Long press time"), NULL, UI_SET_LONG_PRESS_MS, 400, 1200, 100, " ms"),
 	NUMBER(TRN(SET_LABEL_KEY_REPEAT, "Key repeat"), NULL, UI_SET_REPEAT_MS, 60, 300, 20, " ms"),
 	LIST(TRN(SET_LABEL_UP_DOWN_ON_HOME, "Up/Down on Home"), NULL, UI_SET_UPDOWN_HOME, v_updown, n_updown),
-	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel swap", UI_SET_KNOB_HOME, v_knob_home, n_knob_home),
 #if CONFIG_SCAN
 	LIST(TRN(SET_LABEL_HOLD_UP_DOWN, "Hold Up/Down"), "long press arrows scan repeat", UI_SET_HOLD_UPDOWN,
 	     v_hold_updown, n_hold_updown),
@@ -8243,6 +8389,10 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(0), KEY_ROWS(1), KEY_ROWS(2), KEY_ROWS(3), KEY_ROWS(4), KEY_ROWS(5), KEY_ROWS(6), KEY_ROWS(7),
 	KEY_ROWS(8),
 #endif
+	// Last: Knob sticky comes and goes with a Selector toggle key, and a row that appears above the focus would move it
+	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel zone default swap", UI_SET_KNOB_HOME, v_knob_home,
+	     n_knob_home),
+	TOGGLE(TRN(SET_LABEL_KNOB_STICKY, "Knob sticky"), "encoder dial job keep remember", UI_SET_KNOB_STICKY),
 };
 // The radio's IDs and names (My radio, above): each row is SA_MY_ROW + its MY_* row, in that order
 static const set_item_t s_my_radio[] = {
@@ -8296,7 +8446,37 @@ static const set_item_t s_p25[] = {
 	NUMBER(TRN(SET_LABEL_P25_TALKGROUP, "Talkgroup"), "P25 TG group call PTT", UI_SET_P25_TG, 1, 1, 1, NULL),
 };
 #define P25_TG_ALL	((int32_t)SETTINGS_P25_TG_ALL)
-static uint8_t set_nac_pos;	// the NAC editor's cursor: the hex digit Up / Down step and a typed digit replaces
+#endif
+#if CONFIG_MDC1200
+// The radio-wide MDC-1200 PTT ID (radio-features.md 3.8): when the FM VFO and FM channels without an ID of their own
+// send it, and the ID. Settings > Talk & listen > MDC-1200
+static const int16_t v_mdc_when[] = { 0, CODEPLUG_ANI_PRE, CODEPLUG_ANI_POST, CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST };
+static const tr_id_t n_mdc_when[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_AT_START, "At start"), TRN(VALUE_AT_END, "At end"),
+	TRN(VALUE_START_AND_END, "Start and end") };
+static const set_item_t s_mdc[] = {
+	LIST(TRN(CHAN_LABEL_SEND_ID, "Send ID"), "PTT ID start end ANI", UI_SET_MDC_WHEN, v_mdc_when, n_mdc_when),
+	// Four hex digits, edited as the NAC
+	NUMBER(TRN(CHAN_LABEL_OWN_ID, "Own ID"), "MDC unit ID hex", UI_SET_MDC_ID, 0, 0, 1, NULL),	// to 0xFFFF: set_range
+	// The ID at the end when PTT is let go, in place of the roger beep: the channel's own ID, else this one
+	TOGGLE(TRN(SET_LABEL_XTS_ROGER, "XTS 3000 roger"), "roger beep end ID Motorola", UI_SET_MDC_ROGER),
+};
+#endif
+#if CONFIG_P25 || CONFIG_MDC1200
+static uint8_t set_hex_pos;	// a hex row's cursor: the digit Up / Down step and a typed digit replaces
+// A row edited as hex digits, one at a time (the NAC, an MDC-1200 ID): how many, 0 for a decimal row
+static unsigned set_hex_digits(uint8_t id)
+{
+#if CONFIG_P25
+	if (id == UI_SET_P25_NAC)
+		return 3u;
+#endif
+#if CONFIG_MDC1200
+	if (id == UI_SET_MDC_ID)
+		return 4u;
+#endif
+	(void)id;
+	return 0u;
+}
 #endif
 #if CONFIG_YSF
 // The VFO in YSF (docs/crucible/adr/005-ysf-vw-vd1.md 6): what the VFO and a channel in YSF for now send and at what
@@ -8436,8 +8616,12 @@ static bool set_hidden(const set_item_t *s)
 #endif
 	if (s->type != ST_ACTION && s->id == UI_SET_VOLUME)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
-	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_HOME)	// an encoder, and the volume the radio's to set
-		return !(board.caps & CAP_ENCODER) || !(feats() & UI_FEAT_VOLUME);
+	// Knob: a radio with a knob, or Up/Down that follow a Selector toggle key (its Volume: set_value_offered). Knob
+	// sticky: only while a key is set to Selector toggle, whose choice it keeps
+	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_HOME)
+		return !(board.caps & CAP_ENCODER) && !ui_knob_key_set();
+	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_STICKY)
+		return !ui_knob_key_set();
 	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_WHEN_LOCKED)
 		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
@@ -8447,6 +8631,8 @@ static bool set_hidden(const set_item_t *s)
 	if (s->type != ST_ACTION && s->id == UI_SET_SPEAKER)	// one speaker: nothing to pick
 		return board.audio == NULL || board.audio->speaker_route == NULL ||
 		       (board.audio->speakers & SPEAKER_ALL) != SPEAKER_ALL;
+	if (s->type != ST_ACTION && s->id == UI_SET_FM_RX_LEVEL)	// no FM output stage of the board's own
+		return !hal_fm_rx_level_offered(board.radio);
 #if CONFIG_RX_EXT
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands
@@ -8463,7 +8649,8 @@ static bool set_hidden(const set_item_t *s)
 #define GROUP_YSF	(GROUPS + 2u)
 #define GROUP_M17	(GROUPS + 3u)
 #define GROUP_P25	(GROUPS + 4u)
-#define GROUP_LAST	GROUP_P25
+#define GROUP_MDC	(GROUPS + 5u)
+#define GROUP_LAST	GROUP_MDC
 
 // The i-th setting of group g that this radio has, NULL past the end
 static const set_item_t *set_nth(uint8_t g, uint16_t i)
@@ -8487,6 +8674,10 @@ static const set_item_t *set_nth(uint8_t g, uint16_t i)
 #if CONFIG_P25
 	if (g == GROUP_P25)
 		return i < sizeof s_p25 / sizeof s_p25[0] ? &s_p25[i] : NULL;
+#endif
+#if CONFIG_MDC1200
+	if (g == GROUP_MDC)
+		return i < sizeof s_mdc / sizeof s_mdc[0] ? &s_mdc[i] : NULL;
 #endif
 	if (g >= GROUPS)
 		return NULL;
@@ -8798,8 +8989,9 @@ static const char *home_key_default(uint8_t id, int32_t v)
 			return TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
 		if (a == ACT_QUICK)	// ui_home_key; held, the lock key (ui_app_key)
 			return (k & 1u) ? TR(WORD_KEY_LOCK, "Key lock") : TR(KEYFN_VALUE_QUICK, "Quick");
-		if (a == ACT_CONTEXT)
-			return (k & 1u) ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") : TR(KEYFN_VALUE_CONTEXT, "Context");
+		if (a == ACT_CONTEXT)	// held: Context itself once the press has a function there (ui_context_on_hold)
+			return (k & 1u) && !ui_context_on_hold() ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") :
+				TR(KEYFN_VALUE_CONTEXT, "Context");
 	}
 	return NULL;
 }
@@ -8883,6 +9075,15 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 		}
 		if (s->id == UI_SET_P25_NAC) {
 			ui_sb_nac(&b, (uint16_t)v);
+			break;
+		}
+#endif
+#if CONFIG_MDC1200
+		if (s->id == UI_SET_MDC_ID) {
+			if (v == 0)
+				sb_str(&b, TR(VALUE_NONE, "None"));
+			else
+				sb_hex(&b, (uint32_t)v, 4);
 			break;
 		}
 #endif
@@ -9093,6 +9294,10 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 	if (s->id == UI_SET_P25_TG)
 		*hi = P25_TG_ALL - 1;		// and All past it (group_key)
 #endif
+#if CONFIG_MDC1200
+	if (s->id == UI_SET_MDC_ID)
+		*hi = 0xFFFF;			// past a row's int16_t
+#endif
 }
 
 // A long list (the TX levels' 32) is edited with Up and Down: OK opens it, each step through its values (no wrapping)
@@ -9106,6 +9311,22 @@ static bool set_list_edits(const set_item_t *s)
 	(void)s;
 	return false;
 #endif
+}
+
+// Whether a list row offers value v on this radio: a key's slot skips what it can't hold (a home key: Monitor, Tone
+// burst); Knob skips Volume where a volume knob sets the volume; the FM receive level skips the levels this radio
+// doesn't offer
+static bool set_value_offered(const set_item_t *s, int32_t v)
+{
+	if (s->id == UI_SET_FM_RX_LEVEL)
+		return hal_fm_rx_level_ok(board.radio, (int)v);
+#if CONFIG_KEY_ASSIGN
+	if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST)
+		return ui_svc_key_offered(s->id, v);
+#endif
+	if (s->id == UI_SET_KNOB_HOME && v == UI_KNOB_VOLUME)
+		return (feats() & UI_FEAT_VOLUME) != 0;
+	return true;
 }
 
 // The place of v in a list's values, or 0 (its first) when it has none
@@ -9147,16 +9368,17 @@ static void group_item(uint16_t i, ui_item_t *it)
 		strcpy(it->value, "AGC");
 	if (s->type == ST_LIST && !edit && agc_auto_row(s->id))	// the radio's default, while Digital AGC is On
 		set_value_text(s, agc_in_force(s->id), it->value, sizeof it->value);
-#if CONFIG_P25
-	if (edit && s->id == UI_SET_P25_NAC) {	// the cursor's digit in [ ], as quick tile 3's
+#if CONFIG_P25 || CONFIG_MDC1200
+	unsigned hex = set_hex_digits(s->id);
+	if (edit && hex != 0) {	// the cursor's digit in [ ], as quick tile 3's
 		sbuf_t b;
 		sb_init(&b, it->value, sizeof it->value);
-		for (unsigned k = 0; k < 3u; k++) {
-			char h = "0123456789ABCDEF"[((unsigned)set_value >> (8u - 4u * k)) & 0xFu];
-			if (k == set_nac_pos)
+		for (unsigned k = 0; k < hex; k++) {
+			char h = "0123456789ABCDEF"[((unsigned)set_value >> (4u * (hex - 1u - k))) & 0xFu];
+			if (k == set_hex_pos)
 				sb_chr(&b, '[');
 			sb_chr(&b, h);
-			if (k == set_nac_pos)
+			if (k == set_hex_pos)
 				sb_chr(&b, ']');
 		}
 	}
@@ -9279,13 +9501,8 @@ static void group_select(uint16_t i, bool hold)
 		while (k < s->n && s->values[k] != v)
 			k++;
 		uint8_t next = (uint8_t)((k + 1u) % s->n);
-#if CONFIG_KEY_ASSIGN
-		// A key's slot skips what it can't hold (a home key: Monitor, Tone burst)
-		if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST) {
-			for (uint8_t t = 0; t < s->n && !ui_svc_key_offered(s->id, s->values[next]); t++)
-				next = (uint8_t)((next + 1u) % s->n);
-		}
-#endif
+		for (uint8_t t = 0; t < s->n && !set_value_offered(s, s->values[next]); t++)
+			next = (uint8_t)((next + 1u) % s->n);
 		set_store(s, s->values[next]);
 		break;
 	}
@@ -9296,8 +9513,8 @@ static void group_select(uint16_t i, bool hold)
 		} else {
 			set_editing = true;
 			set_typed = false;
-#if CONFIG_P25
-			set_nac_pos = 0;
+#if CONFIG_P25 || CONFIG_MDC1200
+			set_hex_pos = 0;
 #endif
 			set_value = v;
 		}
@@ -9316,6 +9533,7 @@ static void group_select(uint16_t i, bool hold)
 #endif
 #if CONFIG_P25
 		case SA_P25: ui_push(SCR_GROUP, GROUP_P25); break;
+		case SA_MDC: ui_push(SCR_GROUP, GROUP_MDC); break;
 #endif
 #if CONFIG_YSF
 		case SA_YSF: ui_push(SCR_GROUP, GROUP_YSF); break;
@@ -9438,8 +9656,10 @@ static bool group_key(const input_event_t *ev)
 			ui_dirty();
 			return true;
 		}
-		if (s->id == UI_SET_P25_NAC) {	// the hex digit under the cursor, 0 to F, wrapping
-			unsigned sh = 8u - 4u * set_nac_pos;
+#endif
+#if CONFIG_P25 || CONFIG_MDC1200
+		if (set_hex_digits(s->id) != 0) {	// the hex digit under the cursor, 0 to F, wrapping
+			unsigned sh = 4u * (set_hex_digits(s->id) - 1u - set_hex_pos);
 			unsigned d = (((unsigned)set_value >> sh) + 16u + (unsigned)dir) & 0xFu;
 			set_value = (int32_t)(((unsigned)set_value & ~(0xFu << sh)) | d << sh);
 			ui_dirty();
@@ -9454,11 +9674,11 @@ static bool group_key(const input_event_t *ev)
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 &&
 			(ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
 		int32_t d = ev->action - ACT_DIGIT_0;
-#if CONFIG_P25
-		if (s->id == UI_SET_P25_NAC) {	// replaces the digit under the cursor and moves it on, wrapping
-			unsigned sh = 8u - 4u * set_nac_pos;
+#if CONFIG_P25 || CONFIG_MDC1200
+		if (set_hex_digits(s->id) != 0) {	// replaces the digit under the cursor and moves it on, wrapping
+			unsigned sh = 4u * (set_hex_digits(s->id) - 1u - set_hex_pos);
 			set_value = (int32_t)(((unsigned)set_value & ~(0xFu << sh)) | (unsigned)d << sh);
-			set_nac_pos = (uint8_t)((set_nac_pos + 1u) % 3u);
+			set_hex_pos = (uint8_t)((set_hex_pos + 1u) % set_hex_digits(s->id));
 			ui_dirty();
 			return true;
 		}
@@ -9533,6 +9753,10 @@ static const char *group_title(void)
 	if (g == GROUP_P25)
 		return "P25";
 #endif
+#if CONFIG_MDC1200
+	if (g == GROUP_MDC)
+		return "MDC-1200";
+#endif
 	return g < GROUPS ? tr(groups[g].title) : "";
 }
 
@@ -9556,6 +9780,10 @@ static const char *group_body(void)
 	if (ui_frame()->arg == GROUP_P25)
 		return TR(SET_BODY_P25_DEFAULT, "For the VFO and channels in P25 for now. Stored P25 channels keep their "
 			"own.");
+#endif
+#if CONFIG_MDC1200
+	if (ui_frame()->arg == GROUP_MDC)
+		return TR(SET_BODY_MDC_DEFAULT, "For the FM VFO and FM channels without their own ID.");
 #endif
 	return NULL;
 }
@@ -10160,6 +10388,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_TONE_SEARCH
 	[SCR_TONE_SEARCH] = &tsearch_screen,
+#endif
+#if CONFIG_RSSI_GRAPH
+	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

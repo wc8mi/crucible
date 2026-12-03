@@ -17,16 +17,23 @@ CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
 MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
+MAXIMAL_SKIP += BACKLIGHT_TEST
 
 # M17 voice (docs/crucible/adr/006-m17.md 9): on in every Crucible build since its gate passed, a clean two-way call
 # between an STM32F4 radio and a C-SKY one (7f5b1f5a, 2026-11-28). CONFIG_M17=n on the command line builds without
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
+# MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
+# a variant without it has none). Receive follows APRS receive, so a radio without that only sends
+CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)
+
 # The STM32F4 radios run M17 at the edge of their RAM: these network services, little used on a handheld, are off there
 # to give M17 room (measured with CONFIG_M17=y: main RAM -8 KB and flash -31 KB on each; on one, the radio task's free
-# stack 112 -> 512 B). The web control page, HTTP API, APRS-IS, KISS and the DMR IP gateway stay. The maximal build
-# still turns them on
+# stack 112 -> 512 B). The web control page, HTTP API, APRS-IS, KISS and the DMR IP gateway stay. They are out of the
+# maximal build here too: no release turns them on, and with them that build no longer fits the smallest app region
+# (0.8.0's tools). The C-SKY radios' maximal builds still compile them
 ifeq ($(PLATFORM),stm32f4)
 CONFIG_SNMP ?= n
 CONFIG_DMR_CONTROL_STATION ?= n
@@ -34,8 +41,13 @@ CONFIG_NET_USRP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_MDNS ?= n
 CONFIG_TFTP ?= n
+MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
 endif
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
+
+# Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
+# signal meter it reads; built off in CI (crucible.toml [ci] matrix)
+CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
