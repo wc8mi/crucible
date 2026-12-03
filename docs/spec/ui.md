@@ -247,7 +247,10 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   Talkaround (On or Auto, the record's direct-mode bit), the TX time-out, Scan, Battery saver. Saving a plain channel in
   P25 writes a stored P25 channel from the radio's P25 settings ([p25-codeplug.md](p25-codeplug.md) 2.3).
 - An NXDN channel the same way: Mode "NXDN", then RAN and Rate in place of NAC, no Talkaround. Own ID over 65519 is
-  refused ("NXDN IDs go up to 65519").
+  refused ("NXDN IDs go up to 65519"). The TX contact row is Group / unit: the talk target as "TG 3100 USA" or
+  "ID 1234 Joe", "All" for all call, "RAN only" with no contact and no RX group list, what
+  [nxdn-codeplug.md](nxdn-codeplug.md) 2 makes of the contact. Its picker refuses a contact whose ID is past 65519 (a
+  DMR unit ID too), "NXDN IDs go up to 65519"; the all-call contact and a group of 65535 call all.
 - A YSF channel: Mode "YSF", then DG-ID in place of NAC; no TX contact, Own ID or Talkaround (YSF names the
   radio by callsign and radio ID). DG-ID shows the sent DG-ID, then the heard one where they differ ("12/00"); OK opens
   it, digits type 0-99, Up and Down step through 0-99, and OK sets both to the value (00 hears every DG-ID).

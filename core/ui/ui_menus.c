@@ -20,6 +20,7 @@
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
+#include "nxdn/nxdn_codeplug.h"
 #if CONFIG_P25_PARROT
 #include "dsp/speech_meter.h"
 #endif
@@ -3373,6 +3374,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 #endif
 	str_copy(it->label, sizeof it->label, r == CE_DMO && ced_is_p25(ch) ? TR(CHAN_LABEL_TALKAROUND, "Talkaround") :
 		r == CE_CONTACT && ced_is_p25(ch) ? TR(CHAN_LABEL_P25_TARGET, "Talkgroup / unit") :
+		r == CE_CONTACT && ced_is_nxdn(ch) ? TR(CHAN_LABEL_NXDN_TARGET, "Group / unit") :
 		r == CE_CODE && ced_is_nxdn(ch) ? "RAN" : r == CE_CODE && ced_is_ysf(ch) ? "DG-ID" :
 		r == CE_RATE && ced_is_ysf(ch) ? TR(CHAN_LABEL_DEVIATION, "Deviation") :
 #if CONFIG_M17
@@ -3535,6 +3537,31 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			if (have && (unit || c.type == CONTACT_ALL_CALL || c.id == dst)) {
 				sb_chr(&b, ' ');
 				sb_str(&b, c.name);
+			}
+			break;
+		}
+#endif
+#if CONFIG_NXDN
+		// NXDN: the number the channel calls, as the radio core reads the contact (nxdn-codeplug.md 2) and as Home
+		// shows it: a contact past 65519 shows the group 1 it gives, no contact and no list "RAN only"
+		if (ced_is_nxdn(ch)) {
+			uint16_t dst = NXDN_CP_GROUP_NULL;
+			bool unit = false;
+			uint16_t idx = codeplug_channel_talk_contact(ch);	// as the radio core: else the list's first group
+			bool have = idx != 0 && codeplug_contact(idx, &c);
+			if (have)
+				nxdn_cp_contact_target(&c, &dst, &unit);
+			if (!have) {
+				sb_str(&b, TR(VALUE_RAN_ONLY, "RAN only"));
+			} else if (dst == NXDN_CP_ID_ALL) {
+				sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
+			} else {
+				sb_str(&b, unit ? "ID " : "TG ");
+				sb_u32(&b, dst, 1);
+				if (nxdn_cp_contact_fits(&c)) {
+					sb_chr(&b, ' ');
+					sb_str(&b, c.name);
+				}
 			}
 			break;
 		}
@@ -4992,6 +5019,14 @@ static void chpick_select(uint16_t i, bool hold)
 			ui_toast(TR(TALK_TOAST_P25_TG_MAX, "P25 talkgroups go up to 65535"));
 			return;
 		}
+	}
+#endif
+#if CONFIG_NXDN
+	// An NXDN channel calls a contact by its ID, 1 to 65519 (65535 for all): past that it would call group 1
+	if (ui_frame()->arg == 0 && raw != 0 && ced_is_nxdn(&ced_ch) && codeplug_contact(raw, &chpick_c) &&
+	    !nxdn_cp_contact_fits(&chpick_c)) {
+		ui_toast(TR(CHAN_TOAST_NXDN_ID_MAX, "NXDN IDs go up to 65519"));
+		return;
 	}
 #endif
 	if (ui_frame()->arg == 0)

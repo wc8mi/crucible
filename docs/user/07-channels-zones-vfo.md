@@ -167,6 +167,7 @@ Focus a row and press **OK**:
 | RX, TX, own ID | type the digits, **OK** keeps them, **Back** takes the last digit back. Digits outside the radio's bands are refused as you type. A new RX moves TX with it, so a repeater keeps its offset. If the new RX is in another band (UHF to VHF), or TX would land outside the band, TX is set to the new RX |
 | Name | opens text entry (below) |
 | TX contact, RX group list | opens the list of contacts or group lists; type letters to find one |
+| Group / unit (an NXDN channel's TX contact) | the same list. The row shows the number the channel calls: "TG 3100 USA" for a group, "ID 1234 Joe" for a unit, "All" for all call, "RAN only" with no contact. An ID past 65519 is refused ("NXDN IDs go up to 65519"), so a DMR unit ID is too |
 | Talkgroup / unit (a P25 channel's TX contact) | the same list. The row shows the number the channel calls: "TG 3100 USA" for a talkgroup, "ID 1234567 Joe" for a unit. A talkgroup past 65535 is refused ("P25 talkgroups go up to 65535") |
 
 <img src="../ux/screens/160x120i5/channel_power.png" width="200" alt="Picking the power level with the knob">
