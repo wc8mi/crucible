@@ -2476,6 +2476,26 @@ msgid "Tone burst"
 msgstr "突发音"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ID_TYPE"
+msgid "ID type"
+msgstr "ID 类型"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_SEND_ID"
+msgid "Send ID"
+msgstr "发送 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_OWN_ID"
+msgid "Own ID"
+msgstr "自身 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DECODE_IDS"
+msgid "Decode IDs"
+msgstr "解码 ID"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_AES_KEY"
 msgid "AES key"
 msgstr "AES 密钥"
@@ -2499,11 +2519,6 @@ msgstr "发射联系人"
 msgctxt "CHAN_LABEL_RX_GROUP_LIST"
 msgid "RX group list"
 msgstr "接收组列表"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_OWN_ID"
-msgid "Own ID"
-msgstr "自身 ID"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2604,6 +2619,21 @@ msgstr "是"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "否"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "开始时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "结束时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "开始和结束"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
@@ -5196,6 +5226,11 @@ msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their o
 msgstr "用于 VFO 和临时切换到 P25 的信道。已保存的 P25 信道保留其设置。"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_BODY_MDC_DEFAULT"
+msgid "For the FM VFO and FM channels without their own ID."
+msgstr "用于 FM VFO 和无自身 ID 的 FM 信道。"
+
+#: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
 msgid "No, keep settings"
 msgstr "否，保留设置"
@@ -6339,6 +6374,11 @@ msgstr "不能发射"
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
 msgstr "设置前不能发射"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_BODY_LAST_ID"
+msgid "Last ID "
+msgstr "最近 ID "
 
 #: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"

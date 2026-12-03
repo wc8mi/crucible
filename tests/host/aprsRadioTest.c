@@ -19,6 +19,9 @@
 #include "aprs/hdlc.h"
 #include "aprs/kiss.h"
 #include "aprs/afsk.h"
+#if CONFIG_MDC1200
+#include "mdc/mdc1200.h"
+#endif
 #include "radio/tx_limit.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
 #include "fuzz.h"
@@ -43,9 +46,12 @@ static struct {
 	bool keyed;
 	uint16_t tone_hz;	// the TX tone in force (0 = the microphone)
 	uint8_t noise_on_aprs;	// noise reading on 144.390 (low = a carrier)
+	uint8_t noise_on_ch;	// ... and on the channel (0: none there, the squelch stays closed)
 	// AFSK
 	uint8_t tones[600];
 	uint16_t nbits;
+	uint16_t space;		// the space tone of the last transmission
+	radio_bw_t tx_bw;
 	int starts, stops;
 	uint32_t afsk_end_ms;
 	bool afsk_busy;
@@ -85,8 +91,8 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 }
 static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 {
-	(void)bw;
 	(void)t;
+	hw.tx_bw = bw;
 	if (hw.tx_fail) {
 		return false;
 	}
@@ -103,7 +109,7 @@ static void r_tx_off(void)
 }
 static void r_status(radio_status_t *st)
 {
-	st->noise = hw.rx_hz == APRS_HZ ? hw.noise_on_aprs : 120;
+	st->noise = hw.rx_hz == APRS_HZ ? hw.noise_on_aprs : hw.noise_on_ch != 0 ? hw.noise_on_ch : 120;
 	st->rssi_dbm = st->noise < 64 ? -80 : -120;	// a signal reads above the floor (a voice peak's noise doesn't drop it)
 	st->carrier = false;
 	st->tone_ok = true;
@@ -154,16 +160,21 @@ static void decode_tones(void)
 
 static bool a_tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
 {
-	if (hw.afsk_fail || !hw.keyed || baud != 1200 || mark != 1200 || space != 2200 || (n + 7u) / 8u > sizeof(hw.tones)) {
+	// Bell 202 for APRS, or MDC-1200's tones
+	if (hw.afsk_fail || !hw.keyed || baud != 1200 || mark != 1200 || (space != 2200 && space != 1800) ||
+	    (n + 7u) / 8u > sizeof(hw.tones)) {
 		return false;
 	}
 	memcpy(hw.tones, t, (n + 7u) / 8u);
 	hw.nbits = n;
+	hw.space = space;
 	hw.level = level;
 	hw.starts++;
 	hw.afsk_busy = true;
 	hw.afsk_end_ms = now + (uint32_t)n * 1000u / 1200u;
-	decode_tones();
+	if (space == 2200) {
+		decode_tones();
+	}
 	return true;
 }
 static bool a_tx_busy(void)
@@ -2269,8 +2280,380 @@ static void test_msg_poll(void)
 }
 #endif
 
+#if CONFIG_MDC1200
+// ---- MDC-1200 PTT ID (radio-features.md 3.8) ----
+
+// The channel with an MDC-1200 ID, sent when opts says
+static void mdc_channel(uint8_t opts, uint16_t id)
+{
+	reset();
+	chan.ani_type = CODEPLUG_ANI_MDC1200;
+	chan.ani_opts = opts;
+	chan.ani_id = id;
+	radio_sm_init(&sm, now);
+}
+
+// The last transmission of the AFSK sender was this MDC-1200 burst
+static bool mdc_sent(uint8_t arg, uint16_t id)
+{
+	uint8_t want[MDC1200_BURST_BYTES];
+	uint16_t n = mdc1200_tones(MDC1200_OP_PTT_ID, arg, id, want);
+	return hw.space == 1800 && hw.nbits == n && memcmp(hw.tones, want, sizeof(want)) == 0;
+}
+
+static void set_roger(radio_settings_t *s) { s->roger_beep = true; }
+
+// The radio-wide ID: FM channels without one of their own send it when the setting says; a channel with its own ID
+// keeps its own timing; no ID, nothing
+static void test_mdc_radio_wide(void)
+{
+	reset();
+	radio_settings_t s = sm.set;
+	s.fm_mdc_when = CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST;
+	s.fm_mdc_id = 0xBEEF;
+	radio_sm_set_settings(&sm, &s, now);
+	radio_sm_init(&sm, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_PRE, 0xBEEF));
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 2 && mdc_sent(MDC1200_ARG_PTT_POST, 0xBEEF) && hw.keyed);
+	run(300);
+	CHECK(!hw.keyed && sm.view.state == RS_IDLE && hw.starts == 2);
+
+	// The channel's own ID and timing win: only at the end, its own ID
+	mdc_channel(CODEPLUG_ANI_POST, 0x1A2B);
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(hw.starts == 0);
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_POST, 0x1A2B));
+	run(300);
+
+	// Only at the start; then no ID at all: nothing
+	reset();
+	s.fm_mdc_when = CODEPLUG_ANI_PRE;
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	req(RREQ_PTT, 0);
+	run(300);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_PRE, 0xBEEF));
+	reset();
+	s.fm_mdc_id = 0;
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	req(RREQ_PTT, 0);
+	run(300);
+	CHECK(hw.starts == 0);
+
+	// A DMR channel never sends it
+	reset();
+	s.fm_mdc_id = 0xBEEF;
+	s.fm_mdc_when = CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST;
+	chan.mode = RADIO_MODE_DMR;
+	radio_sm_set_settings(&sm, &s, now);
+	radio_sm_init(&sm, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	req(RREQ_PTT, 0);
+	run(300);
+	CHECK(hw.starts == 0);
+	s.fm_mdc_id = 0;
+	s.fm_mdc_when = 0;
+	radio_sm_set_settings(&sm, &s, now);
+}
+
+static void test_mdc_ptt_id(void)
+{
+	// A channel without an ID type: PTT sends nothing
+	reset();
+	req(RREQ_PTT, 1);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.starts == 0 && hw.tx_calls == 1);
+
+	// At the start: the carrier first, the burst 100 ms later at the 25 kHz level, then the microphone
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.starts == 0);
+	run(75);
+	CHECK(hw.starts == 0);
+	run(25);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_PRE, 0x1A2B) && hw.level == 50 && hw.stops == 0);
+	run(150);
+	CHECK(hw.stops == 0);		// 173 ms on the air
+	run(50);
+	CHECK(hw.stops == 1 && sm.view.state == RS_TX && hw.keyed);
+	run(2000);
+	req(RREQ_PTT, 0);
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.starts == 1);	// nothing at the end
+
+	// A 12.5 kHz channel: half the level. With a TX tone the far squelch needs longer
+	mdc_channel(CODEPLUG_ANI_PRE, 0x0001);
+	chan.bw = RADIO_BW_12K5;
+	chan.tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
+	radio_sm_init(&sm, now);
+	req(RREQ_PTT, 1);
+	run(275);
+	CHECK(hw.starts == 0);
+	run(25);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_PRE, 0x0001) && hw.level == 25);
+	req(RREQ_PTT, 0);		// let go during the burst: it is cut, the transmission ends
+	CHECK(hw.stops == 1 && sm.view.state == RS_IDLE);
+
+	// PTT let go before the burst started: none
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(50);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.starts == 0);
+
+	// At the end: nothing at the start; on release the burst, then the carrier off
+	mdc_channel(CODEPLUG_ANI_POST, 0xBEEF);
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(hw.starts == 0);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_POST, 0xBEEF));
+	run(150);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	run(50);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.stops == 1 && hw.tx_off_calls == 1);
+
+	// Both, and PTT again during the burst at the end: the transmission goes on, with no second start burst
+	mdc_channel(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(hw.starts == 1 && hw.stops == 1);
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 2 && mdc_sent(MDC1200_ARG_PTT_POST, 0x1A2B));
+	run(50);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.stops == 2 && hw.tx_calls == 1);
+	run(1000);
+	CHECK(hw.starts == 2);
+	req(RREQ_PTT, 0);
+	run(250);
+	CHECK(sm.view.state == RS_IDLE && hw.starts == 3 && hw.stops == 3);
+
+	// Let go during the burst at the start: it is cut and the one at the end goes out
+	mdc_channel(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(150);
+	CHECK(hw.starts == 1 && hw.stops == 0);
+	req(RREQ_PTT, 0);
+	CHECK(hw.stops == 1 && hw.starts == 2 && mdc_sent(MDC1200_ARG_PTT_POST, 0x1A2B) && sm.view.state == RS_TX);
+	run(250);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// The roger beep follows the burst at the end
+	mdc_channel(CODEPLUG_ANI_POST, 0x1A2B);
+	radio_settings_t s = sm.set;
+	set_roger(&s);
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 1 && !sm.view.roger && hw.tone_hz == 0);
+	run(200);
+	CHECK(sm.view.state == RS_TX && sm.view.roger && hw.tone_hz == RADIO_ROGER_HZ1 && hw.stops == 1);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tone_hz == 0);
+
+	// No ID on the channel: nothing to send
+	mdc_channel(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.starts == 0);
+
+	// Decode alone sends nothing
+	mdc_channel(CODEPLUG_ANI_DECODE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.starts == 0);
+
+	// The sender refuses: the transmission is an ordinary one
+	mdc_channel(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0x1A2B);
+	hw.afsk_fail = true;
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.starts == 0);
+	req(RREQ_PTT, 0);
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// The sender never finishes: stopped after 600 ms, at the start and at the end
+	mdc_channel(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0x1A2B);
+	hw.afsk_stuck = true;
+	req(RREQ_PTT, 1);
+	run(100 + 575);
+	CHECK(hw.starts == 1 && hw.stops == 0);
+	run(50);
+	CHECK(hw.stops == 1 && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(575);
+	CHECK(hw.starts == 2 && hw.stops == 1 && sm.view.state == RS_TX);
+	run(50);
+	CHECK(hw.stops == 2 && sm.view.state == RS_IDLE && !hw.keyed);
+
+	// The burst's tones are in the APRS transmit buffer: a beacon afterwards is whole
+	mdc_channel(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0x1A2B);
+	aprs_set_test_call("N0TST");
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.starts == 2 && nframes == 0);
+	configure(60, false);
+	run(60u * 1000u);
+	CHECK(wait_start(3, 20000) && hw.space == 2200 && nframes == 1 && strncmp(frames[0], "N0TST-7>", 8) == 0);
+	wait_idle();
+}
+
+#if CONFIG_APRS_RX
+// An MDC-1200 burst as the board's receive audio, after what is queued: silence, the burst, silence
+static int16_t mdc_audio[8000];
+static void mdc_hear(uint8_t arg, uint16_t id)
+{
+	uint8_t tones[MDC1200_BURST_BYTES];
+	uint16_t nbits = mdc1200_tones(MDC1200_OP_PTT_ID, arg, id, tones);
+	afsk_mod_t m;
+	afsk_mod_init(&m, 8000);
+	memset(mdc_audio, 0, sizeof(mdc_audio));
+	size_t k = afsk_mod_fsk(&m, tones, nbits, 6000, MDC1200_MARK_HZ, MDC1200_SPACE_HZ, mdc_audio + 400, 4000);
+	brx.s = mdc_audio;
+	brx.pos = 0;
+	brx.n = k + 800;
+}
+
+static void test_mdc_decode(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk.rx_rate_hz = 8000;
+	fake_afsk.rx_start = b_rx_start;
+	fake_afsk.rx_read = b_rx_read;
+	fake_afsk.rx_stop = b_rx_stop;
+
+	// A channel that doesn't decode: the receive audio path is left alone
+	memset(&brx, 0, sizeof(brx));
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	run(200);
+	CHECK(brx.starts == 0 && !sm.mdc_rx);
+
+	// Set to decode: the path runs while the channel is received, the squelch closed. A burst heard is the last ID
+	mdc_channel(CODEPLUG_ANI_DECODE, 0);
+	run(100);
+	CHECK(brx.starts == 1 && sm.mdc_rx && !aprs_rx_listening() && sm.view.mdc.last_ms == 0);
+	mdc_hear(MDC1200_ARG_PTT_POST, 0x0644);
+	run(400);
+	CHECK(sm.view.mdc.last_source == 0x0644 && sm.view.mdc.last_ms != 0 && sm.view.state == RS_IDLE);
+	uint32_t heard = sm.view.mdc.last_ms;
+	run(3000);
+	CHECK(sm.view.mdc.last_source == 0x0644 && sm.view.mdc.last_ms == heard);	// it stays, with its time
+
+	// A reception: the squelch opens, the ID at its start is this caller's; when it ends, only the last ID stays
+	hw.noise_on_ch = 10;
+	run(100);
+	CHECK(sm.view.state == RS_RX && sm.view.mdc.source == 0);	// the ID of 3 s ago is not this one's
+	mdc_hear(MDC1200_ARG_PTT_PRE, 0xBEEF);
+	run(400);
+	CHECK(sm.view.state == RS_RX && sm.view.mdc.source == 0xBEEF && sm.view.mdc.last_source == 0xBEEF);
+	hw.noise_on_ch = 0;
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE && sm.view.mdc.source == 0 && sm.view.mdc.last_source == 0xBEEF);
+	// A burst just before the squelch opens (a slow tone squelch) still names the reception
+	mdc_hear(MDC1200_ARG_PTT_PRE, 0x0001);
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && sm.view.mdc.source == 0x0001);
+	hw.noise_on_ch = 10;
+	run(100);
+	CHECK(sm.view.state == RS_RX && sm.view.mdc.source == 0x0001);
+	hw.noise_on_ch = 0;
+	run(1000);
+
+	// Transmitting: the path is given back before keying, and taken again after
+	int stops = brx.stops, starts = brx.starts;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && brx.stops == stops + 1 && !sm.mdc_rx);
+	run(500);
+	CHECK(brx.starts == starts);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && brx.starts == starts + 1 && sm.mdc_rx);
+	CHECK(sm.view.mdc.last_source == 0x0001);	// the same channel: the last ID is still there
+
+	// Our own ID on a channel that sends and decodes: both work in turn
+	mdc_channel(CODEPLUG_ANI_PRE | CODEPLUG_ANI_DECODE, 0x1A2B);
+	run(100);
+	CHECK(sm.mdc_rx && sm.view.mdc.last_ms == 0);	// another channel load: no last ID
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_PRE, 0x1A2B) && !sm.mdc_rx);
+	req(RREQ_PTT, 0);
+	run(100);
+	mdc_hear(MDC1200_ARG_PTT_PRE, 0x7777);
+	run(400);
+	CHECK(sm.mdc_rx && sm.view.mdc.last_source == 0x7777);
+
+	// The board can't start the path now (no memory for the audio): tried again every poll
+	mdc_channel(CODEPLUG_ANI_DECODE, 0);
+	fake_afsk.rx_start = NULL;
+	run(100);
+	CHECK(!sm.mdc_rx);
+
+	// APRS listens on this frequency: the audio is APRS's, the decoder stays out
+	fake_afsk.rx_start = b_rx_start;
+	memset(&brx, 0, sizeof(brx));
+	mdc_channel(CODEPLUG_ANI_DECODE, 0);
+	run(100);
+	CHECK(sm.mdc_rx && brx.starts == 1);
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	radio_sm_init(&sm, now);
+	strcpy(cp_name, "N0TST");
+	configure(60, false);
+	run(200);
+	CHECK(aprs_rx_listening() && !sm.mdc_rx);
+	// APRS receive off: the decoder takes the path
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.rx_on = false;
+	c.tx_on = false;
+	aprs_set_cfg(&c, now);
+	run(200);
+	CHECK(!aprs_rx_listening() && sm.mdc_rx);
+	mdc_hear(MDC1200_ARG_PTT_PRE, 0x0644);
+	run(400);
+	CHECK(sm.view.mdc.last_source == 0x0644);
+	// ... and gives it back the moment APRS receive is on again, before APRS starts
+	int before = brx.stops;
+	c.rx_on = true;
+	aprs_set_cfg(&c, now);
+	run(RADIO_POLL_MS);
+	CHECK(!sm.mdc_rx && brx.stops == before + 1 && aprs_rx_listening());
+	fake_afsk = saved;
+}
+#endif
+#endif
+
 int main(void)
 {
+#if CONFIG_MDC1200
+	test_mdc_ptt_id();
+	test_mdc_radio_wide();
+#if CONFIG_APRS_RX
+	test_mdc_decode();
+#endif
+#endif
 	test_defaults();
 	test_beacon_on_air();
 	test_tx_limit();

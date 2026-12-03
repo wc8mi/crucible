@@ -58,12 +58,24 @@ export function blankChannel() {
 	return r;
 }
 
+// An FM channel's signaling ID (open-firmware-cps.md 7.3.3.2), in the per-channel DMR ID bytes: byte 0x27 has bit 7
+// set (a kind's unit ID can too: channelmodes.js gives it back), whether received IDs are decoded in bit 6, when the
+// ID is sent in bits 5-4, the type in bits 3-0
+export const ANI_NONE = 0, ANI_MDC1200 = 1;
+export const ANI_SEND_OFF = 0, ANI_SEND_START = 1, ANI_SEND_END = 2, ANI_SEND_BOTH = 3;
+const ANI_TYPES = 2;
+// The byte 0x27 as the signaling ID of a channel (and its first two bytes with the ID, back to the number they were)
+export const aniByte = (c) => 0x80 | (c.aniDecode ? 0x40 : 0) | ((c.aniSend & 0x03) << 4) | (c.aniType & 0x0F);
+
 // A record, or null if its frequencies don't decode (an erased or broken record)
 export function decodeChannel(r) {
 	const rxHz = getFreq(r, 0x10), txHz = getFreq(r, 0x14);
 	if (rxHz === null || txHz === null) return null;
 	const l1 = r[0x26], f1 = r[0x30], f4 = r[0x33];
 	const hasLoc = (l1 & 0x08) !== 0;
+	// FM: the ID bytes may hold the signaling ID; a type this version doesn't know reads as none, the bytes unchanged
+	const ani = r[0x18] !== 1 && (l1 & 0x80) && (r[0x27] & 0x80) && (r[0x27] & 0x0F) !== ANI_NONE && (r[0x27] & 0x0F) < ANI_TYPES ? r[0x27] : 0;
+	const aniType = ani & 0x0F;
 	return {
 		name: getName(r, 0, 16),
 		rxHz, txHz,
@@ -83,7 +95,11 @@ export function decodeChannel(r) {
 		contact: u16(r, 0x2E),
 		rxList: r[0x2B],
 		aprs: r[0x2D],
-		dmrId: l1 & 0x80 ? (r[0x27] << 16) | (r[0x28] << 8) | r[0x29] : 0,
+		dmrId: (l1 & 0x80) && !ani ? (r[0x27] << 16) | (r[0x28] << 8) | r[0x29] : 0,
+		aniType,
+		aniSend: aniType ? (ani >> 4) & 0x03 : ANI_SEND_OFF,
+		aniDecode: aniType ? (ani & 0x40) !== 0 : false,
+		aniId: aniType ? (r[0x28] << 8) | r[0x29] : 0,
 		noBeep: (l1 & 0x40) !== 0,
 		noEco: (l1 & 0x20) !== 0,
 		dmo: (l1 & 0x04) !== 0,
@@ -130,6 +146,12 @@ export function encodeChannel(c, r) {
 		r[0x27] = 0x00;
 		r[0x28] = 0x16;
 		r[0x29] = 0x00;
+	}
+	if (c.mode === "fm" && !c.kind && c.aniType) {
+		r[0x26] |= 0x80;
+		r[0x27] = aniByte(c);
+		r[0x28] = (c.aniId >> 8) & 0xFF;
+		r[0x29] = c.aniId & 0xFF;
 	}
 	r[0x30] = (r[0x30] & ~0x0F) | (c.aliasTs1 & 3) | ((c.aliasTs2 & 3) << 2);
 	// Location bytes only when they change, so a record whose location bytes hold something else keeps them

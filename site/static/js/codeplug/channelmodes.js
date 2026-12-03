@@ -21,6 +21,7 @@
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
+import { aniByte } from "./records.js";
 import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
 import { detectLayout, otherChannel } from "./foreign.js";
@@ -163,6 +164,11 @@ export function decodeModes(m, b) {
 			baseOwn: (t.flags & TAG.baseOwn) !== 0, fallback: null, params: mod ? mod.decode(t.params) : null, tagRaw: raw,
 		});
 		for (const [k, bit] of Object.entries(mod?.flags ?? {})) c[k] = (t.flags & bit) !== 0;
+		if (c.aniType) {
+			// not a signaling ID: this kind's unit ID, which reads as one
+			c.dmrId = ((aniByte(c) << 16) | c.aniId) >>> 0;
+			Object.assign(c, { aniType: 0, aniSend: 0, aniDecode: false, aniId: 0 });
+		}
 	}
 	// fallbacks name channels: resolved once every channel has its kind
 	for (const c of m.channels) {

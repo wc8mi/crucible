@@ -283,7 +283,7 @@ for f in sys.argv[1:]:
 	# parsed, the ID database encoders against iddb_read.py (no radio, needs numpy)
 	if python3 -c 'import pytest, numpy' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_audio_check.py tests/hil/test_sdrmon_floor.py \
-			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py \
+			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py tests/hil/test_mdc1200_signal.py \
 			> "$OUT/hil-audio-check.log" 2>&1; then
 			ok "HIL speaker, SDR floor, APRS, FM record and ID database tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-audio-check.log"))"
 		else

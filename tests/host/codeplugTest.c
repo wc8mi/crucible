@@ -1121,6 +1121,66 @@ static void test_name_field_ok(void)
 	CHECK(name_field_ok(buf, sizeof buf, &empty) && empty);
 }
 
+// An FM channel's signaling ID in the per-channel DMR ID bytes (open-firmware-cps.md 7.3.3.2)
+static void test_fm_signaling_id(void)
+{
+	uint8_t rec[CODEPLUG_OPENFW_CHANNEL_SIZE];
+	channel_t ch, back;
+	memset(rec, 0xFF, sizeof(rec));
+	memset(&ch, 0, sizeof(ch));
+	strcpy(ch.name, "Dispatch");
+	ch.rx_hz = ch.tx_hz = 155475000;
+	ch.mode = RADIO_MODE_FM;
+	ch.timeslot = 1;
+	ch.power = CODEPLUG_POWER_DEFAULT;
+
+	// None: the bytes a CPS writes for a channel without its own ID
+	codeplug_openfw_encode(&ch, rec);
+	CHECK(!(rec[0x26] & 0x80) && rec[0x27] == 0x00 && rec[0x28] == 0x16 && rec[0x29] == 0x00);
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.ani_id == 0);
+
+	// MDC-1200, ID 0x1A2B, sent at the start and the end
+	ch.ani_type = CODEPLUG_ANI_MDC1200;
+	ch.ani_opts = CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST;
+	ch.ani_id = 0x1A2B;
+	codeplug_openfw_encode(&ch, rec);
+	CHECK((rec[0x26] & 0x80) && rec[0x27] == 0xB1 && rec[0x28] == 0x1A && rec[0x29] == 0x2B);
+	CHECK(codeplug_openfw_decode(rec, &back));
+	CHECK(back.ani_type == CODEPLUG_ANI_MDC1200 && back.ani_opts == (CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST));
+	CHECK(back.ani_id == 0x1A2B && back.dmr_id == 0);
+
+	// The decode option alone, and no ID: stored as it is
+	ch.ani_opts = CODEPLUG_ANI_DECODE;
+	ch.ani_id = 0;
+	codeplug_openfw_encode(&ch, rec);
+	CHECK(rec[0x27] == 0xC1 && rec[0x28] == 0 && rec[0x29] == 0);
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_opts == CODEPLUG_ANI_DECODE && back.ani_id == 0);
+
+	// A type this firmware doesn't know reads as none, and the bytes stay as they are (written back when saved)
+	rec[0x27] = 0x97;
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.ani_opts == 0);
+	CHECK(back.ani_id == 0 && back.dmr_id == 0x970000);
+	codeplug_openfw_encode(&back, rec);
+	CHECK(rec[0x27] == 0x97 && rec[0x28] == 0 && rec[0x29] == 0);
+
+	// A DMR ID left on an FM channel is not a signaling ID (no DMR ID has bit 23), and stays
+	rec[0x27] = 0x2F;
+	rec[0x28] = 0x7D;
+	rec[0x29] = 0x99;
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.dmr_id == 0x2F7D99);
+	codeplug_openfw_encode(&back, rec);
+	CHECK((rec[0x26] & 0x80) && rec[0x27] == 0x2F && rec[0x28] == 0x7D && rec[0x29] == 0x99);
+
+	// The other modes keep their own ID there: the signaling fields are FM's only
+	ch.mode = RADIO_MODE_DMR;
+	ch.dmr_id = 3112345;
+	ch.ani_opts = CODEPLUG_ANI_PRE;
+	ch.ani_id = 0x1A2B;
+	codeplug_openfw_encode(&ch, rec);
+	CHECK(rec[0x27] == 0x2F && rec[0x28] == 0x7D && rec[0x29] == 0x99);
+	CHECK(codeplug_openfw_decode(rec, &back) && back.dmr_id == 3112345 && back.ani_type == CODEPLUG_ANI_NONE);
+}
+
 int main(void)
 {
 	image = malloc(IMAGE_SIZE);
@@ -1128,6 +1188,7 @@ int main(void)
 		return 1;
 	}
 	test_openfw();
+	test_fm_signaling_id();
 #if CONFIG_APRS
 	test_aprs_records();
 #endif

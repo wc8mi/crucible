@@ -700,6 +700,11 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		// it before keying)
 		dl_text(t, "aprs.tx_power=%u\n", aprs_tx_power(v->power));
 #endif
+		{
+			radio_settings_t rs;
+			radio_get_settings(&rs);
+			debuglink_view_mdc(v, &rs, hal_millis(), t);
+		}
 		debuglink_view_position(0, t);
 		break;
 	case DL_VIEW_APRS_SET:

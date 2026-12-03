@@ -448,6 +448,12 @@
 #ifndef CONFIG_NET_APRSIS
 #define CONFIG_NET_APRSIS		(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
+#ifndef CONFIG_MDC1200
+#define CONFIG_MDC1200			0
+#endif
+#ifndef CONFIG_MDC1200_RX
+#define CONFIG_MDC1200_RX		(CONFIG_MDC1200 && CONFIG_APRS_RX)
+#endif
 
 // Large state that only the CPU touches (never a DMA buffer) can go in RAM the board keeps for that, the STM32F4's
 // CCM: faster, and off the bus the DMA uses. RFOUNDRY_CPU_RAM is zeroed at start-up like .bss; RFOUNDRY_CPU_RAM_NOINIT isn't

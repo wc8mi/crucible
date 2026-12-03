@@ -335,6 +335,12 @@ typedef struct {
 	// The reference trim below 300 MHz, ppb, -10000..+10000 (radio/ref_trim.h; ref_trim_ppb is UHF's). Was
 	// p25_reserved[0..1]
 	int16_t ref_trim_vhf_ppb;
+	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
+	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
+	// record shorter than 464 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load
+	uint16_t mdc_id;
+	uint8_t mdc_when;
+	uint8_t mdc_reserved;		// written 0
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -355,6 +361,7 @@ typedef struct {
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 #define SETTINGS_KNOB_VOLUME	0x40u	// trim_flags: Settings > Keys > Knob is Volume (Crucible; 0, an older record: Channel)
+#define SETTINGS_MDC_WHEN_MASK	0x03u	// mdc_when: CODEPLUG_ANI_PRE (at start) | CODEPLUG_ANI_POST (at end)
 // trim_flags bits 4-5: Settings > Sound > Speaker (Crucible), a hal_audio_t SPEAKER_* set; 0 (an older record): the
 // board's default (hal_speaker_set)
 #define SETTINGS_SPEAKER_SHIFT		4

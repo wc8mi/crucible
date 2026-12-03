@@ -87,6 +87,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Mic input | -7 to +8 | 0 | The microphone's analog level into the radio's digital audio, before any of the above. Lower it if your voice sounds harsh or distorted at every TX level: a TX level can't repair a clipped input. Applies at once. Dimmed on radios without it ([which radios](../feature-matrix.md)). `CLIP` on the transmit screen tells you to lower it | Host tested; on-air checks pending |
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
 | P25 | | | Opens the [P25 radio default](#p25-radio-default). On radios with P25 | Host tested |
+| MDC-1200 | | | Opens the [MDC-1200 radio-wide ID](#mdc-1200-radio-wide-id). Only in builds with MDC-1200 | Host tested |
 | M17 | | | Opens the VFO's M17 settings: **CAN**, **Hear every CAN** and **Destination** ([M17 in the VFO](07-channels-zones-vfo.md#m17-in-the-vfo)). Only in builds with M17 | Host tested |
 | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
 | Monitor by default | On, Off | Off | Digital monitor (DMR: every talkgroup, promiscuous; NXDN: every RAN and group; P25: every NAC and talkgroup; M17: every CAN; Tier III: every talkgroup's call on the system) goes on each time you select a DMR, NXDN, conventional P25 or M17 channel. A zone scan keeps it on at every digital channel, from whatever channel you start it, FM too. Turned on during a zone scan, it applies for the rest of the scan. In dual watch, each channel gets it the first time the radio listens there. **Back** on Home turns it off until the next channel; in dual watch, on the selected channel until the watch ends. Not in the VFO | Works |
@@ -277,6 +278,17 @@ The radio keeps these when switched off; a change applies at once.
 | Talkgroup | 1 to 65534, All | 1 | The group **PTT** calls. **Up** past 65534 is All. Talk to a group (hold **OK**) sets it too |
 
 <img src="../ux/screens/160x120i5/settings_p25.png" width="200" alt="Settings, P25"> <img src="../ux/screens/160x120i5/settings_p25_nac.png" width="200" alt="Editing the NAC">
+
+#### MDC-1200 radio-wide ID
+
+**Settings > Talk & listen > MDC-1200.** The MDC-1200 ID that the FM VFO and FM channels without their own ID send.
+A channel with its own MDC-1200 ID (the channel's **ID type**, [FM](08-fm.md#mdc-1200-ptt-id)) uses its own ID and
+timing. The radio keeps these when switched off; a change applies at once.
+
+| Setting | Values | Default | What it does |
+|---|---|---|---|
+| Send ID | Off, At start, At end, Start and end | Off | When the ID is sent: when you press **PTT**, when you let go, or both |
+| Own ID | None, 0001 to FFFF | None | The ID, four hex digits. **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. 0000 is None: nothing is sent |
 
 #### Setting a TX level
 

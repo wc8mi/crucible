@@ -95,6 +95,25 @@ const asBool = (s) => {
 	throw new Bad("bad_bool");
 };
 const yesNo = (v) => (v ? "Yes" : "No");
+// An FM channel's signaling ID (open-firmware-cps.md 7.3.3.2): its type, when it is sent, and the MDC-1200 unit ID in hex
+const hasAni = (r) => r.mode === "fm" && !r.kind && !!r.aniType;
+const ANI_TYPE_WORDS = { none: 0, off: 0, "mdc-1200": 1, mdc1200: 1, mdc: 1 };
+const ANI_SEND_WORDS = { off: 0, none: 0, start: 1, pre: 1, end: 2, post: 2, both: 3 };
+const ANI_SEND_TEXT = ["Off", "Start", "End", "Both"];
+const asWordOf = (words) => (s) => {
+	if (s.trim() === "") return 0;	// a channel without the ID: its cells are blank
+	const n = words[s.trim().toLowerCase()];
+	if (n === undefined) throw new Bad("bad_value", { value: s.trim(), allowed: Object.keys(words).join(", ") });
+	return n;
+};
+const asMdcId = (s) => {
+	s = s.trim();
+	if (s === "") return 0;
+	if (!/^(0x)?[0-9a-f]+$/i.test(s)) throw new Bad("bad_value", { value: s, allowed: "0001-FFFF" });
+	const n = parseInt(s.replace(/^0x/i, ""), 16);
+	if (n > 0xFFFF) throw new Bad("range", { min: 0, max: "FFFF" });
+	return n;
+};
 
 const asInt = (lo, hi, blank) => (s) => {
 	s = s.trim();
@@ -426,6 +445,10 @@ export const TABLES = {
 			c("SFR", "sfr", asBool, (r) => yesNo(r.sfr)),
 			c("SFR A", "sfrA", asInt(0, 255, 0)),
 			c("SFR B", "sfrB", asInt(0, 255, 0)),
+			c("ID Type", "aniType", asWordOf(ANI_TYPE_WORDS), (r) => (hasAni(r) ? "MDC-1200" : ""), ["Signaling", "PTT ID Type"]),
+			c("Send ID", "aniSend", asWordOf(ANI_SEND_WORDS), (r) => (hasAni(r) ? ANI_SEND_TEXT[r.aniSend & 3] : ""), ["PTT ID"]),
+			c("MDC ID", "aniId", asMdcId, (r) => (hasAni(r) ? r.aniId.toString(16).toUpperCase().padStart(4, "0") : ""), ["MDC-1200 ID", "MDC1200 ID"]),
+			c("Decode ID", "aniDecode", asBool, (r) => (hasAni(r) ? yesNo(r.aniDecode) : ""), ["Decode IDs", "MDC Decode"]),
 			ysfCol("YSF TX DG-ID", ["TX DG-ID", "DG-ID", "DGID"], (p) => p.txDgid, (p, s) => { p.txDgid = asDgid(s); }),
 			ysfCol("YSF RX DG-ID", ["RX DG-ID"], (p) => p.rxDgid, (p, s) => { p.rxDgid = asDgid(s); }),
 			ysfCol("YSF Voice Mode", ["YSF DT", "Data Type", "YSF Data Type", "Voice Mode"], (p) => YSF_VOICE[p.voice] ?? "DN",

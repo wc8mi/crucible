@@ -291,6 +291,7 @@ static int32_t p25_default[2] = { SETTINGS_P25_NAC, SETTINGS_P25_TG };	// the P2
 static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the table too
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
+static int32_t mdc_default[2];	// the radio-wide MDC-1200 ID and when it is sent: none, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
@@ -335,6 +336,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return click_suppress;
 	if (id == UI_SET_KNOB_HOME)
 		return knob_home;
+	if (id == UI_SET_MDC_ID || id == UI_SET_MDC_WHEN)
+		return mdc_default[id - UI_SET_MDC_ID];
 	if (id == UI_SET_SPEAKER)
 		return hal_speaker_set(board.audio, speaker_chosen);
 #if CONFIG_RX_AGC
@@ -446,6 +449,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value != UI_KNOB_CHANNEL && value != UI_KNOB_VOLUME)
 			return false;
 		knob_home = value;
+		return true;
+	}
+	if (id == UI_SET_MDC_ID || id == UI_SET_MDC_WHEN) {
+		if (value < 0 || value > (id == UI_SET_MDC_ID ? 0xFFFF : 3))
+			return false;
+		mdc_default[id - UI_SET_MDC_ID] = value;
 		return true;
 	}
 	if (id == UI_SET_SPEAKER) {
