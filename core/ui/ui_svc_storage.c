@@ -200,8 +200,9 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 #if CONFIG_MDC1200
 	case UI_SET_MDC_ID:
 	case UI_SET_MDC_WHEN:
+	case UI_SET_MDC_ROGER:
 		radio_get_settings(&rs);
-		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : rs.fm_mdc_when;
+		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : id == UI_SET_MDC_WHEN ? rs.fm_mdc_when : rs.fm_mdc_roger;
 #endif
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
@@ -785,6 +786,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return value >= 0 && value <= 0xFFFF;
 	case UI_SET_MDC_WHEN:
 		return value >= 0 && value <= (int32_t)SETTINGS_MDC_WHEN_MASK;
+	case UI_SET_MDC_ROGER:
+		return value == 0 || value == 1;
 #endif
 #if CONFIG_SCAN
 	case UI_SET_SCAN_DELAY_MS:	// as those, in range only: the menu offers 1 to 15 s, a value past the most is refused

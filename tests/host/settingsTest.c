@@ -1614,19 +1614,20 @@ static void p25_block_is_default(const settings_t *s)
 }
 
 // The radio-wide MDC-1200 ID (radio-features.md 3.8): kept across a save; a record from before it reads none, off;
-// bits of mdc_when past start and end are dropped
+// bits of mdc_when past start and end are dropped; the XTS 3000 roger is kept, and a value other than 1 reads off
 static void test_settings_mdc(void)
 {
 	settings_t set;
 	settings_defaults(&set);
-	CHECK(set.mdc_id == 0 && set.mdc_when == 0);
+	CHECK(set.mdc_id == 0 && set.mdc_when == 0 && set.mdc_roger == 0);
 	set.squelch = 3;
 	set.mdc_id = 0xBEEF;
 	set.mdc_when = SETTINGS_MDC_WHEN_MASK;
+	set.mdc_roger = 1;
 	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
 	settings_t s;
 	settings_read(&s);
-	CHECK(s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK);
+	CHECK(s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK && s.mdc_roger == 1);
 	settings_begin()->squelch = 6;
 	settings_end(1);
 	CHECK(settings_flush());
@@ -1636,13 +1637,13 @@ static void test_settings_mdc(void)
 
 	boot_audio_record(&set, PRE_MDC_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.squelch == 3 && s.mdc_id == 0 && s.mdc_when == 0);
+	CHECK(s.squelch == 3 && s.mdc_id == 0 && s.mdc_when == 0 && s.mdc_roger == 0);
 
 	set.mdc_when = 0xFE;
-	set.mdc_reserved = 0x55;
+	set.mdc_roger = 0x55;
 	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mdc_when == 0x02 && s.mdc_reserved == 0);
+	CHECK(s.mdc_when == 0x02 && s.mdc_roger == 0);
 }
 
 static void test_settings_p25_default(void)
