@@ -207,6 +207,35 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
+
+Tools > Tone search finds the CTCSS tone or DCS code of the FM signal being heard. There is no frequency counter: the
+core puts one standard tone or code at a time on the receiver's own tone detector and keeps the first that matches.
+The method is that of a GPL fork's tone search ([CREDITS.md](../../CREDITS.md), `issue50-tone-search`). The logic is
+`core/radio/tone_search.c`; the core glue is in `radio_sm.c`.
+
+A board with `CAP_TONE_SEARCH` gives `hal_radio_t.rx_tone_test(tone)`: it points the receive tone detector at `tone`
+without a retune and returns its settle time in ms, or 0 when it can't test now (not FM, asleep, transmitting).
+Search start (`radio_req_tone_search`, `RADIO_TONE_SEARCH_CTCSS` or `_DCS`) is refused while the radio transmits or
+monitors, on a mode other than FM, in AM or broadcast receive, on a parked channel or while a scan or dual watch runs.
+
+| Step | What happens |
+|---|---|
+| Start | `tone_search` = `wait`. Candidates in `tones_picker()` order: the 50 CTCSS tones, or each DCS code normal, then inverted |
+| No carrier | `wait`. The candidate in test starts again when the carrier is back |
+| Carrier | The candidate goes on the detector (`check`). After the board's settle time, the detector must match on `TONE_SEARCH_MATCHES` (3) polls in a row; otherwise the next candidate goes on after the settle time plus `TONE_SEARCH_MARGIN_MS` (100) |
+| A match | `found`; `tone_search_found` holds the tone or code |
+| The last candidate, or `TONE_SEARCH_LIMIT_MS` (180 s) | `none` |
+| The end (found, none, cancel) | The detector gets the channel's own RX tone back |
+
+While a search runs the speaker stays closed, and VOX, the scan, APRS transmit and receiver battery save wait. A PTT
+press ends the search and doesn't key up; a monitor press, a retune and `RADIO_TONE_SEARCH_CANCEL` (the screen's leave
+hook) end it too. `RADIO_TONE_SEARCH_USE` sets the found tone as the channel's RX tone, a temporary change as from the
+Tones editor; Save to channel on the screen keeps it in a memory channel.
+
+A detector with a wide match window can match a nearby lower CTCSS tone first. The settle times are each board's own
+(`rx_tone_test` in its radio driver).
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit
@@ -363,8 +392,8 @@ the debug link's SETTING op 29 sets it in RAM only.
 
 | Board audio gain hook | FM | AMBE microphone PCM |
 |---|---|---|
-| With `hal_radio_t.mic_gain` | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB | the board applies the user step in hardware; software applies only its `mic_pcm_db` calibration |
-| Without it | not changed | software combines the manual step with the board's `mic_pcm_db` calibration |
+| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level (moved by Mic input, below) plus the same offset, at each DMR entry and DMR transmit start; the board applies the user step in hardware and the PCM gain is the board's `mic_pcm_db` alone |
+| without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM calibration and protection.** `hal_radio_t.mic_pcm_db` is an optional fixed AMBE calibration offset.
 It retains each board's measured correction without applying that offset to other boards or codecs. The board's
@@ -431,6 +460,17 @@ input after it, and `CLIP` once a mic block reached 32000 (`TX_METER_CLIP`) in t
 speech levels averaged as the receive row's are ([rx-agc.md](rx-agc.md)); pauses don't lower them. Each voice path
 feeds `core/audio/tx_meter.h` one block at a time. With the receiving radio's row this closes the loop: step the TX
 level until the receiver's input figure reads the level wanted, and lower Mic input while CLIP shows.
+
+The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the
+next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). On an HR_C6000 radio the
+register (4:0xE4 bits 3-0) moves in 3 dB steps, so `hrc6000_mic_gain` rounds the offset to the nearest step and clamps
+the result to 0-15. On an HR_C6000 radio Mic input moves the same register first, one register step a step, and Mic
+gain's offset goes on top of it, both held in 0-15. Steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 register steps around the board's level
+(-9 to +9 dB). Host audio injected into the microphone input for FM transmit (`fm_tx_inject`) keeps the board's level,
+so the setting doesn't move a host's audio. On an HR_C7000 radio the VOX meter reads the same codec ADC, so the
+board's mic gain also moves the VOX level; the PCM gain doesn't. The HR_C6000 boards read VOX from an MCU ADC level tap
+ahead of the codec, so the setting leaves VOX alone. Without
+`CONFIG_DMR` and without the hook the row is dimmed.
 
 ### 3.7 DTMF transmit (CONFIG_DTMF)
 

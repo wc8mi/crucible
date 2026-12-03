@@ -6386,6 +6386,14 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_BRIGHTNESS, 250) && ui_svc_setting_get(UI_SET_BRIGHTNESS) == 100);
 	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, -4) && ui_svc_setting_get(UI_SET_SQUELCH) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, 12) && ui_svc_setting_get(UI_SET_SQUELCH) == 9);
+	// Default TX power: -1 (the factory default) until set, then one of the board's levels; others are refused
+	CHECK(ui_svc_setting_get(UI_SET_MASTER_POWER) == -1);
+	CHECK(!ui_svc_setting_set(UI_SET_MASTER_POWER, board.power_count) &&
+	      ui_svc_setting_get(UI_SET_MASTER_POWER) == -1);
+	CHECK(ui_svc_setting_set(UI_SET_MASTER_POWER, 0) && ui_svc_setting_get(UI_SET_MASTER_POWER) == 0);
+	settings_read(&sv);
+	CHECK(sv.master_power == 0);
+	CHECK(ui_svc_setting_set(UI_SET_MASTER_POWER, -1) && ui_svc_setting_get(UI_SET_MASTER_POWER) == -1);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 0) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 5) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 1);
 	CHECK(ui_svc_setting_set(UI_SET_MIC_GAIN, 40) && ui_svc_setting_get(UI_SET_MIC_GAIN) == 10);
