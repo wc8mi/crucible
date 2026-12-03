@@ -90,6 +90,11 @@ test("the link reads the description and a band's factory, own and level values"
 	assert.ok(uhf.levels.every((r) => r.length === 9 && r.every((v) => v > 0)));
 });
 
+test("the link reads which levels have a fixed drive; none when the radio lists none", async () => {
+	assert.deepEqual((await radio({ fixed: [0, 1] }).link.patuneInfo()).fixed, [0, 1]);
+	assert.deepEqual((await radio().link.patuneInfo()).fixed, []);
+});
+
 test("a radio without power tuning answers none, not an error", async () => {
 	const link = new Link(new FakeCpsRadio({ board: "Test" }).stream(), { timeout: 200 });
 	assert.equal(await link.patuneInfo(), null);
@@ -149,8 +154,8 @@ const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) =>
 // The dialog on a simulated radio; before(link) runs first (own values already stored)
 const RADIO = { board: "RADIO-A", name: "Test Radio A", firmware: "v0.7.0" };
 
-async function open(before = async () => {}, { radio: who = RADIO } = {}) {
-	const { pt, link } = radio();
+async function open(before = async () => {}, { radio: who = RADIO, fake = {} } = {}) {
+	const { pt, link } = radio(fake);
 	await before(link);
 	const info = await link.patuneInfo();
 	const data = await readAll(link, info);
@@ -458,4 +463,17 @@ test("after a load the band with a problem shows first; from another band, the e
 	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
 	assert.ok(dlg.textContent.includes('editor.patune.bad_other {"bands":"VHF"}'));
 	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
+});
+
+test("levels with a fixed drive are marked in the level table and named under the range; none without them", async () => {
+	const { dlg } = await open(async () => {}, { fake: { fixed: [0, 1] } });
+	accept(dlg);
+	assert.ok(dlg.textContent.includes('editor.patune.fixed_note {"levels":"1, 2"}'));
+	const rows = [];
+	dlg.find((e) => { if (e.tagName === "TR" && e.className === "patune-fixed") rows.push(e); return false; });
+	assert.equal(rows.length, 2);
+	assert.ok(rows.every((r) => r.textContent.includes("editor.patune.fixed")));
+	const plain = await open();
+	accept(plain.dlg);
+	assert.ok(!plain.dlg.textContent.includes("editor.patune.fixed"));
 });

@@ -216,6 +216,9 @@ each frequency. **Use factory values for this band** empties all of the boxes of
 The radio calculates the drive of each power level from the rows. **Drive of each power level now** shows these
 values. They show the values in use now, not the values in the table.
 
+On some radios, the lowest power levels have a fixed drive. Your values do not change these levels. The page shows
+these levels as **Fixed**, and gives their numbers above the table.
+
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 

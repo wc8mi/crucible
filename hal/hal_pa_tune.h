@@ -56,6 +56,9 @@ typedef struct {
 	uint16_t (*level_drive)(uint8_t band, uint8_t point, uint8_t level);
 	// True when the stored own values of a band failed the check at use and the factory values apply
 	bool (*ignored)(uint8_t band);
+	// True when level l's drive is a fixed value of the board, not made from the rows: tuning doesn't change it.
+	// NULL: every level comes from the rows
+	bool (*level_fixed)(uint8_t level);
 } hal_pa_tune_t;
 
 #endif

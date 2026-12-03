@@ -224,17 +224,22 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			for (const c of cells) if (c.r === r) c.input.value = own[r][c.i] == null ? "" : String(own[r][c.i]);
 			update();
 		});
+		const fixed = new Set(info.fixed || []);
 		const levels = h("details", { class: "patune-levels" }, h("summary", {}, t("editor.patune.levels")),
 			h("p", { class: "small muted" }, t("editor.patune.levels_help")),
 			h("div", { class: "patune-scroll" }, h("table", { class: "patune-table patune-ro" },
 				h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("editor.patune.level")),
 					...b.hz.map((hz) => h("th", { scope: "col" }, mhz(hz))))),
-				h("tbody", {}, ...d.levels.map((row, l) => h("tr", {}, h("th", { scope: "row" }, String(l + 1)),
+				h("tbody", {}, ...d.levels.map((row, l) => h("tr", fixed.has(l) ? { class: "patune-fixed" } : {},
+					h("th", { scope: "row" }, String(l + 1),
+						fixed.has(l) ? h("span", { class: "patune-fixed-tag" }, t("editor.patune.fixed")) : null),
 					...row.map((v) => h("td", {}, v == null ? "–" : String(v)))))))));
 		body.replaceChildren(...[
 			tabs,
 			info.bands[band].ignored ? h("p", { class: "notice warn" }, t("editor.patune.ignored_help")) : null,
 			h("p", { class: "small" }, t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit })),
+			fixed.size ? h("p", { class: "small muted patune-fixed-note" }, t("editor.patune.fixed_note",
+				{ levels: [...fixed].sort((x, y) => x - y).map((l) => String(l + 1)).join(", ") })) : null,
 			h("p", { class: "small muted" }, t("editor.patune.caption", { band: b.name })),
 			h("div", { class: "patune-scroll" }, grid),
 			errBox,
