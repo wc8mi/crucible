@@ -403,7 +403,8 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
-	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, bands: [{name, hz: [point Hz], min, max, ignored}]};
+	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, fixed: [level], bands: [{name, hz: [point Hz], min,
+	// max, ignored}]}; fixed: the levels whose drive the rows don't make;
 	// null from firmware without power tuning (status 1 unknown, 4 not built in)
 	async patuneInfo() {
 		let kv;
@@ -418,6 +419,7 @@ export class Link {
 			unit: kv["patune.unit"] || "",
 			rows: Array.from({ length: n("patune.rows") }, (_, r) => kv[`patune.row.${r}.name`] || ""),
 			levels: n("patune.levels"),
+			fixed: (kv["patune.fixed"] || "").split("|").filter(Boolean).map(Number),
 			bands: Array.from({ length: n("patune.bands") }, (_, b) => ({
 				name: kv[`patune.${b}.name`] || "", hz: (kv[`patune.${b}.hz`] || "").split("|").filter(Boolean).map(Number),
 				min: n(`patune.${b}.min`), max: n(`patune.${b}.max`), ignored: kv[`patune.${b}.ignored`] === "1",

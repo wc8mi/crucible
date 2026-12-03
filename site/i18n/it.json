@@ -2756,6 +2756,8 @@
  "editor.patune.band_factory": "Usa i valori di fabbrica per questa banda",
  "editor.patune.levels": "Pilotaggio di ogni livello di potenza ora",
  "editor.patune.levels_help": "La radio li calcola dalle righe. Mostrano i valori in uso ora, non quelli della tabella sopra. Un trattino: il livello non può trasmettere a quella frequenza.",
+ "editor.patune.fixed": "Fisso",
+ "editor.patune.fixed_note": "I livelli di potenza {levels} hanno un pilotaggio fisso. Le righe non li cambiano.",
  "editor.patune.level": "Livello",
  "editor.patune.review": "Rivedi le modifiche ({n})",
  "editor.patune.all_factory": "Torna ai valori di fabbrica",

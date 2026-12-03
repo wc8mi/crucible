@@ -29,6 +29,13 @@ static void info(const hal_pa_tune_t *pt, dl_text_t *t)
 	char key[24];
 	dl_text_kv_str(t, "patune.unit", pt->unit);
 	dl_text(t, "patune.rows=%u\npatune.levels=%u\npatune.bands=%u\n", pt->rows, pt->levels, pt->band_count);
+	dl_text(t, "patune.fixed=");
+	for (uint8_t l = 0, n = 0; pt->level_fixed != NULL && l < pt->levels; l++) {
+		if (pt->level_fixed(l)) {
+			dl_text(t, n++ ? "|%u" : "%u", l);
+		}
+	}
+	dl_text(t, "\n");
 	for (uint8_t r = 0; r < pt->rows; r++) {
 		(void)dl_fmt(key, sizeof(key), "patune.row.%u.name", r);
 		dl_text_kv_str(t, key, pt->row_names[r]);

@@ -19,7 +19,8 @@ const ROWS = ["5 W", "10 W", "25 W", "40 W"];
 const LEVELS = 6;
 
 export class FakePaTune {
-	constructor({ ignored = [] } = {}) {
+	constructor({ ignored = [], fixed = [] } = {}) {
+		this.fixed = fixed;	// the levels whose drive the rows don't make
 		this.bands = BANDS.map((b, i) => ({ ...b, own: b.factory.map((r) => r.map(() => NONE)), ignored: ignored.includes(i) }));
 		this.held = null;	// {band, rows: [row values or undefined]}
 		this.transmitting = false;
@@ -48,7 +49,8 @@ export class FakePaTune {
 	}
 
 	info() {
-		let s = `patune.unit=drive step\npatune.rows=${ROWS.length}\npatune.levels=${LEVELS}\npatune.bands=${this.bands.length}\n`;
+		let s = `patune.unit=drive step\npatune.rows=${ROWS.length}\npatune.levels=${LEVELS}\npatune.bands=${this.bands.length}\n` +
+			`patune.fixed=${this.fixed.join("|")}\n`;
 		ROWS.forEach((n, r) => { s += `patune.row.${r}.name=${n}\n`; });
 		this.bands.forEach((b, i) => {
 			s += `patune.${i}.name=${b.name}\npatune.${i}.points=${b.hz.length}\npatune.${i}.hz=${b.hz.join("|")}\n` +

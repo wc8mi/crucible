@@ -250,4 +250,7 @@ const board_t board = {
 #if CONFIG_APRS_AFSK
 	.afsk = &uvf_afsk,
 #endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &uvf_pa_tune,
+#endif
 };

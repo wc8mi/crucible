@@ -2,7 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // The debug link's PATUNE command (core/debuglink/debuglink_patune.c, docs/spec/debuglink.md 3.31) against a fake
 // board with two bands of two rows: the description text, a band's values, a stored table sent a row at a time and
-// committed (every request within DL_REQ_MAX, a row missing refused), the board's refusals passed on (range, order,
+// committed (every request within DL_REQ_MAX, a row missing refused), the levels the rows don't make, the board's refusals passed on (range, order,
 // store), no write while transmitting, back to factory; built again with PATUNE_NONE_BOARD for a board without tuning
 // (paTuneDlTestNone).
 #include <stdio.h>
@@ -42,6 +42,8 @@ static uint16_t factory(uint8_t b, uint8_t r, uint8_t i) { return (uint16_t)(60u
 static uint16_t own(uint8_t b, uint8_t r, uint8_t i) { return own_tab[b][r][i]; }
 static uint16_t level_drive(uint8_t b, uint8_t i, uint8_t l) { return (uint16_t)(1000u * (l + 1u) + 10u * i + b); }
 static bool ignored(uint8_t b) { return b == 1 && ignored_b; }
+static bool fixed_on;
+static bool level_fixed(uint8_t l) { return fixed_on && l != 1u; }
 
 static pa_tune_result_t set(uint8_t b, const uint16_t *v)
 {
@@ -76,6 +78,7 @@ static bool clear(void)
 static const hal_pa_tune_t tune = {
 	.rows = ROWS, .row_names = rows, .band_count = 2, .bands = bands, .levels = 3, .unit = "drive step",
 	.factory = factory, .own = own, .set = set, .clear = clear, .level_drive = level_drive, .ignored = ignored,
+	.level_fixed = level_fixed,
 };
 
 const board_t board = { .name = "test", .pa_tune = &tune };
@@ -152,7 +155,12 @@ int main(void)
 	CHECK(has("patune.0.name=UHF\npatune.0.points=3\npatune.0.hz=400000000|410000000|420000000\n"));
 	CHECK(has("patune.0.min=28\npatune.0.max=218\npatune.0.ignored=0\n"));
 	CHECK(has("patune.1.hz=136000000|145500000\n") && has("patune.1.min=55\n") && has("patune.1.ignored=1\n"));
+	CHECK(has("patune.fixed=\n"));
 	ignored_b = false;
+	// The levels the rows don't make: listed by number
+	fixed_on = true;
+	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
+	fixed_on = false;
 
 	// A band's values: factory, own (none yet), level drives
 	const uint8_t get0[] = { DL_PATUNE_OP_GET, 0 }, get1[] = { DL_PATUNE_OP_GET, 1 }, get2[] = { DL_PATUNE_OP_GET, 2 };

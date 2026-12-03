@@ -2756,6 +2756,8 @@
  "editor.patune.band_factory": "Use factory values for this band",
  "editor.patune.levels": "Drive of each power level now",
  "editor.patune.levels_help": "The radio calculates these from the rows. They show the values in use now, not the values in the table above. A dash: the level cannot transmit at that frequency.",
+ "editor.patune.fixed": "Fixed",
+ "editor.patune.fixed_note": "Power levels {levels} have a fixed drive. The rows do not change them.",
  "editor.patune.level": "Level",
  "editor.patune.review": "Review changes ({n})",
  "editor.patune.all_factory": "Back to factory",

@@ -2756,6 +2756,8 @@
  "editor.patune.band_factory": "此频段使用出厂值",
  "editor.patune.levels": "当前各功率档的驱动值",
  "editor.patune.levels_help": "电台根据各行计算这些值。显示的是当前使用的值，不是上表中的值。短横线：该档位在此频率无法发射。",
+ "editor.patune.fixed": "固定",
+ "editor.patune.fixed_note": "功率档 {levels} 的驱动值是固定的，各行不会改变它们。",
  "editor.patune.level": "档位",
  "editor.patune.review": "检查更改（{n}）",
  "editor.patune.all_factory": "恢复出厂值",
