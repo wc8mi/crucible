@@ -76,6 +76,15 @@
 // for a poll or two, and on a radio whose modem gates it, a closed squelch zeroes the receive audio, so a packet came apart (on air,
 // 2026-10-13). On the APRS frequency the squelch holds this many polls (300 ms) instead
 #define RADIO_SQL_CLOSE_POLLS_APRS	12
+// Experimental squelch (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD; radio-features.md 3.5), on an FM channel with
+// an RX tone and a squelch level over 0. It opens on the tone and any carrier (level 1's line, whatever the level) and
+// holds while the tone is heard, whatever the noise. With the tone lost (after the RADIO_TONE_OFF_POLLS debounce) and
+// the carrier still there it closes after RADIO_TSQ_GRACE_POLLS (250 ms): a moving radio loses the tone for 250-500 ms
+// in a fade (a field log, 2026-12-03). The carrier gone closes at once: the noise past the level's fast close line with
+// the strength within RADIO_TSQ_GONE_DB of the receiver's floor (sql_floor; the tone lost while no floor is known). A
+// fade's noise can read as high as an empty channel's, its strength doesn't fall to the floor (-90 against -100 dBm)
+#define RADIO_TSQ_GRACE_POLLS	10
+#define RADIO_TSQ_GONE_DB	6
 
 // RX tone debounce: the AT1846S tone flag can drop out for a poll or two on a weak or fluttering signal. The tone
 // counts as heard after RADIO_TONE_ON_POLLS matching polls in a row and as gone after RADIO_TONE_OFF_POLLS missing

@@ -98,6 +98,22 @@ typedef enum { RADIO_VOX_OFF, RADIO_VOX_CHANNEL, RADIO_VOX_ALL } radio_vox_t;
 
 // The radio core's settings (docs/spec/radio-features.md). The radio core loads them from the settings store at
 // start-up (docs/spec/settings-store.md 3) and saves every change made with radio_set_settings
+#if CONFIG_SQL_TONE_HOLD
+// The Experimental squelch (radio_settings_t.tone_hold; radio-features.md 3.5): whether it is in force, and counts since
+// boot kept in RAM, for a test away from the computer read once the radio is back on the debug link (tsq.* keys)
+typedef struct {
+	bool active;		// in force on this channel now
+	uint8_t grace;		// polls into a grace now (the tone lost, the carrier there), 0 none
+	uint8_t grace_max;	// the longest grace a reception went into, polls (ridden through or not)
+	uint8_t last_noise;	// the noise reading at its last close
+	uint16_t opens;		// receptions it opened
+	uint16_t rides;		// graces the tone came back within
+	uint16_t close_gone;	// closes on the carrier gone, at once
+	uint16_t close_lost;	// closes on the tone lost past the grace, the carrier still there
+	uint16_t close_tail;	// closes on the board's tail flag (hal_radio_t.rx_tone_tail), at once
+} radio_tsq_view_t;
+#endif
+
 typedef struct {
 	uint16_t tot_s;		// the radio's TX time-out, for channels whose own is 0; 0 = none
 	uint8_t tot_warn_s;	// warning beep this long before the time-out, 0 = none
@@ -154,6 +170,8 @@ typedef struct {
 	uint8_t sfr_cwid;	// our SFR repeater's CW ID interval: 0 off, 1 5 min, 2 10, 3 15, 4 30 (CONFIG_SFR_CWID)
 	// Broadcast FM (CONFIG_BCAST_FM)
 	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD): a matching RX tone holds the FM squelch
+	bool tone_hold;
 } radio_settings_t;
 
 // radio_settings_t.bcast_step: 200 kHz between the odd tenths (88.1, 88.3 MHz: the broadcast channels of the
@@ -530,6 +548,9 @@ typedef struct {
 	uint8_t noise;
 	uint8_t sql_close;	// polls over the close line the squelch's last close took (1 or 2 as a carrier goes, more
 				// after a voice peak hold); 0 none yet
+#if CONFIG_SQL_TONE_HOLD
+	radio_tsq_view_t tsq;	// the Experimental squelch: in force now, and counts since boot
+#endif
 	uint32_t tx_elapsed_ms;	// time in TX, while RS_TX
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)

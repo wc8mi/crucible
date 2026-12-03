@@ -101,6 +101,9 @@ typedef struct {
 	// transmit is the core's on every radio
 	int8_t rx_agc_default_db;
 	int8_t tx_level_default_db;
+	// Optional: the Experimental squelch (CONFIG_SQL_TONE_HOLD, radio-features.md 3.5) On until the user chooses, and
+	// once on a record from before the setting. false (the default): Off
+	bool sql_tone_hold_default;
 	const hal_display_t *display;
 	const hal_input_t *input;
 	const keymap_entry_t *keymap;

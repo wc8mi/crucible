@@ -38,8 +38,15 @@ CONFIG_TFTP ?= n
 # every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
 # compile it
 MAXIMAL_SKIP += VOICE_CAPTURE
+# The Backlight tests too, a bench tool off in every release: with the Experimental squelch (about 810 B, on in their
+# default builds) the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
+MAXIMAL_SKIP += BACKLIGHT_TEST
 endif
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
+
+# Experimental squelch (Regula u111): a setting, On by default on the boards that set board_t.sql_tone_hold_default
+# (KF8S, 2026-12-03, after a walk-around), Off on the others. FM only: off with FM
+CONFIG_SQL_TONE_HOLD ?= $(CONFIG_FM)

@@ -339,7 +339,10 @@ typedef struct {
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
 	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
 	uint8_t fm_rx_level;
-	uint8_t sound_reserved[3];
+	uint8_t sound_reserved[2];
+	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD. A record shorter
+	// than 464 bytes, or one without the P25 block's marker, reads 0
+	uint8_t fm_flags;
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -363,6 +366,11 @@ typedef struct {
 #define SETTINGS_NXDN_TG_ALL	0xFFFFu	// ... but all groups (NXDN_ID_ALL)
 #define SETTINGS_P25_MARKER	0xA9u
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
+// fm_flags: Settings > Talk & listen > Experimental squelch On (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD)
+#define SETTINGS_FM_TONE_HOLD	0x01u
+// fm_flags: bit 0 is this firmware's (a default or the user's choice); a record without it takes the board's default
+// (board_t.sql_tone_hold_default) once
+#define SETTINGS_FM_SET		0x80u
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 // trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
 // 1 Volume (the bit a release before Zone set), 2 Zone; 3 is kept for a fourth job and reads Channel until then.

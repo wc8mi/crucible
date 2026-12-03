@@ -225,6 +225,11 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.bcast_step == RADIO_BCAST_STEP_100 ? 100 : 200;
 #endif
+#if CONFIG_SQL_TONE_HOLD
+	case UI_SET_TONE_HOLD:
+		radio_get_settings(&rs);
+		return rs.tone_hold;
+#endif
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
 		radio_get_settings(&rs);
@@ -763,6 +768,9 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
+#endif
+#if CONFIG_SQL_TONE_HOLD
+	case UI_SET_TONE_HOLD:
 #endif
 #if CONFIG_DMR_ROAMING
 	case UI_SET_ROAM_SURVEY:
