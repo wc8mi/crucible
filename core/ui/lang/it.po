@@ -923,7 +923,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Entrambi"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -933,7 +933,7 @@ msgctxt "POS_VALUE_COMPUTER"
 msgid "Computer"
 msgstr "Computer"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "POS_VALUE_FIXED"
 msgid "Fixed"
 msgstr "Fisso"
@@ -4078,6 +4078,11 @@ msgctxt "WX_TITLE"
 msgid "Rooms"
 msgstr "Stanze"
 
+#: core/ui/ui_menus.c core/ui/ui_rssi.c
+msgctxt "RSSI_GRAPH_TITLE"
+msgid "RSSI graph"
+msgstr "Grafico RSSI"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -5562,6 +5567,11 @@ msgstr "Stanze"
 msgctxt "HINT_OK_CONNECT_BACK"
 msgid "OK connect  Back"
 msgstr "OK connetti  Indietro"
+
+#: core/ui/ui_rssi.c
+msgctxt "RSSI_GRAPH_HINT"
+msgid "Up/Down Time  OK Scale"
+msgstr "Su/Giù Tempo  OK Scala"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"

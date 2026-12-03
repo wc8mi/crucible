@@ -7396,7 +7396,7 @@ static const ui_scr_def_t tsearch_screen = {
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
-       T_TONE_SEARCH, T_COUNT };
+       T_TONE_SEARCH, T_RSSI_GRAPH, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7406,7 +7406,9 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF) && (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH)));
+	       (i != T_ROOMS || CONFIG_YSF) &&
+	       (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH))) &&
+	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7453,7 +7455,8 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search") };
+					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
+					 TRN(RSSI_GRAPH_TITLE, "RSSI graph") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7575,6 +7578,9 @@ static void tools_select(uint16_t row, bool hold)
 		else
 			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
 		break;
+#endif
+#if CONFIG_RSSI_GRAPH
+	case T_RSSI_GRAPH: ui_push(SCR_RSSI_GRAPH, 0); break;
 #endif
 	default: break;
 	}
@@ -10160,6 +10166,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_TONE_SEARCH
 	[SCR_TONE_SEARCH] = &tsearch_screen,
+#endif
+#if CONFIG_RSSI_GRAPH
+	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

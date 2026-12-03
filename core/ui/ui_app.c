@@ -2324,6 +2324,9 @@ void ui_app_init(void)
 	ev_head = ev_tail = 0;
 	sp = 0;
 	stack[0].scr = SCR_HOME;
+#if CONFIG_RSSI_GRAPH
+	ui_rssi_reset();
+#endif
 	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
 		ui_svc_apply(id, ui_svc_setting_get(id));
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
@@ -2382,6 +2385,13 @@ bool ui_app_take_backlight_reapply(void)
 }
 #endif
 bool ui_app_power_off_due(void) { return power_off_due; }
+
+#if CONFIG_RSSI_GRAPH
+bool ui_app_rssi_graph_open(void)
+{
+	return stack[sp].scr == SCR_RSSI_GRAPH && !view->hotspot;
+}
+#endif
 
 static uint16_t clamp_u16(int32_t v) { return (uint16_t)(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
 
@@ -3037,6 +3047,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		signal_valid_seen = signal_valid;
 		dirty = true;
 	}
+#endif
+#if CONFIG_RSSI_GRAPH
+	if (ui_app_rssi_graph_open())
+		ui_rssi_tick(v, now_ms);	// the receiver's own view: in dual watch, the side it is on
 #endif
 #if CONFIG_P25_PARROT
 	static uint32_t parrot_draw_ms;

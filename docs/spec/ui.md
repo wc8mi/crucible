@@ -173,6 +173,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Zone Share Received | `zone_offer` | CONTEXT on the offer's banner, or Tools > Zones/Chs Received while one waits; titled Channel Share Received (shorter where it doesn't fit) for one channel: the offer's text, then Import, Preview, Reject ([zone-share.md](zone-share.md) 5.2) |
 | Offer preview | `zone_offer_preview` | Preview in Zone Share Received: the offered channels, "Not in band" dimmed |
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
+| RSSI graph | `rssi-graph` | Tools > RSSI graph, the last row (`CONFIG_RSSI_GRAPH`): the receive level over time (Receive signal display) |
 | Roaming | `roaming` | Tools 8 (7 without diagnostics): roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
@@ -730,6 +731,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
+| `CONFIG_RSSI_GRAPH` | n (needs `SIGNAL_METER`) | Tools has no RSSI graph row (about 1.7 KB, 304 B of RAM) |
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
@@ -914,6 +916,16 @@ Settings > Advanced > RSSI correction has separate persistent VHF and UHF correc
 steps, both defaulting to 0. Positive increases the displayed strength. Reset to default clears both. Choose by
 the measured receive frequency (below 300 MHz is VHF), not PTT selection or transmit frequency. Apply once before
 formatting numeric dBm, S label and cells. Receiver gain, squelch, scanning and factory data are unchanged.
+
+With `CONFIG_RSSI_GRAPH`, Tools > RSSI graph (`ui_rssi.c`) plots the same sample, with the same correction, every
+100 ms while the screen is open: 301 samples, so the longest window (30 s) fills the plot. The title shows the window
+and the scale; the line under it, the receive frequency and the latest dBm. Up and Down step the window through 2, 5,
+10, 20 and 30 s (5 s after power-on); OK switches the scale between Fixed (-150 to -30 dBm) and Auto (the visible
+samples, in 10 dB steps). Both are kept until power-off. A sample is missing (a gap, and `--` as the latest value)
+when the reading is unknown or older than 250 ms, during transmit, receive sleep or scan, or on another frequency.
+Opening the screen, a retune or a gap of 30 s clears the history. The screen keeps the backlight on and reads the
+view on each pass, as the radio core publishes the sample without a view change. A hotspot session stops the
+sampling.
 
 Normal dual panes show effective board power labels in their detail row when that row fits, using each pane's TX
 frequency and effective temporary/default/channel setting. DMR details retain the timeslot and omit color code
