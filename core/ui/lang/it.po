@@ -484,9 +484,24 @@ msgid "Default: "
 msgstr "Predef.: "
 
 #: core/ui/ui_app.c
+msgctxt "TALK_WHY_TG_DMR_ONLY"
+msgid "Talkgroups: DMR only"
+msgstr "Gruppi: solo DMR"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_NO_TG_LIST"
+msgid "No talkgroup list"
+msgstr "Nessuna lista gruppi"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_ZONES"
 msgid "Knob: Zones"
 msgstr "Manopola: zone"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_TALKGROUPS"
+msgid "Knob: Talkgroups"
+msgstr "Manopola: gruppi"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
@@ -4269,6 +4284,11 @@ msgid "Volume"
 msgstr "Volume"
 
 #: core/ui/ui_menus.c
+msgctxt "WORD_TALKGROUP"
+msgid "Talkgroup"
+msgstr "Gruppo"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "Niente"
@@ -4337,6 +4357,16 @@ msgstr "Richiama"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "Nome / numero TG"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NEXT_TG"
+msgid "Next talkgroup"
+msgstr "Gruppo succ."
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_PREV_TG"
+msgid "Prev talkgroup"
+msgstr "Gruppo prec."
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_BACK"
@@ -6454,6 +6484,21 @@ msgid "Other TG: not played"
 msgstr "Altro TG: non riprodotto"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_HINT_MON_DMON"
+msgid "MON: digital monitor"
+msgstr "MON: monitor digitale"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_CALL_BACK_THIS_TG"
+msgid "Call back: this TG"
+msgstr "Richiama: questo TG"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_PTT_TO"
+msgid "PTT: "
+msgstr "PTT: "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "Privata "
@@ -6512,11 +6557,6 @@ msgstr " tardi"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " EMERGENZA"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_HINT_MON_DMON"
-msgid "MON: digital monitor"
-msgstr "MON: monitor digitale"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_M17_1600"

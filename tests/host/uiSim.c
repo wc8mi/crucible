@@ -53,6 +53,12 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
 	{ "home_reply", "call:9991234,91,g" },
+	// ADR 010: a talkgroup chosen for now (D2, the arrow inverted); a call PTT does not answer (D3, its talkgroup
+	// inverted) with each hint: Call back on a key, Reply time 0, and a call on the talk target (not inverted)
+	{ "home_talkgroup_for_now", "hints:on tgnext wait:3000" },
+	{ "rx_group_elsewhere", "hints:on keyfn:0,12 rx:9995678,91,g" },
+	{ "rx_group_elsewhere_reply0", "hints:on reply:0 rx:9995678,91,g" },
+	{ "rx_group_talk_target", "hints:on rx:9995678,3100,g" },
 	{ "home_fm", "down" },
 #if CONFIG_TX_POWER_MENU
 	{ "home_temporary", "down quick 1 down ok 2 up back" },

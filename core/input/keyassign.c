@@ -21,7 +21,7 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_VFO_TOGGLE] = ACT_VFO_TOGGLE,
 	[KEYFN_TALK_LABEL] = ACT_TALK_LABEL, [KEYFN_SCAN_SKIP] = ACT_SCAN_SKIP,
 	[KEYFN_MONITOR_TOGGLE] = ACT_MONITOR_TOGGLE, [KEYFN_BACK] = ACT_BACK, [KEYFN_KNOB_ZONE] = ACT_KNOB_ZONE,
-	[KEYFN_SELECTOR_TOGGLE] = ACT_SELECTOR_TOGGLE,
+	[KEYFN_SELECTOR_TOGGLE] = ACT_SELECTOR_TOGGLE, [KEYFN_TG_NEXT] = ACT_TG_NEXT, [KEYFN_TG_PREV] = ACT_TG_PREV,
 #if CONFIG_YSF
 	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
 #endif
@@ -42,6 +42,11 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 #endif
 #if !CONFIG_YSF
 	if (fn == KEYFN_YSF_ROOMS) {
+		return false;
+	}
+#endif
+#if !CONFIG_DMR
+	if (fn == KEYFN_TG_NEXT || fn == KEYFN_TG_PREV) {
 		return false;
 	}
 #endif
