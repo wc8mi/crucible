@@ -124,10 +124,10 @@ test("another editor's layout: its channels unsupported, the signs counted, our 
 	const text = dump(full.program, images.other.bytes);
 	const m = lines(text, "modes")[0];
 	assert.equal(field(m, "other"), "1");
-	assert.equal(field(m, "tags"), "3", "AM, YSF (6), D-STAR (9)");
+	assert.equal(field(m, "tags"), "3", "AM, YSF (6), its kind 8");
 	const byName = new Map(lines(text, "channel").map((l) => [l.match(/"([^"]*)"/)[1], Number(l.split(" ")[1])]));
 	const mode = (n) => lines(text, "mode").find((l) => Number(l.split(" ")[1]) === byName.get(n));
-	for (const n of ["AM", "YSF6", "DSTAR", "NXDN AES"]) assert.equal(field(mode(n), "kind"), "254", n);
+	for (const n of ["AM", "YSF6", "Kind8", "NXDN AES"]) assert.equal(field(mode(n), "kind"), "254", n);
 	assert.equal(field(mode("Our NoKey"), "kind"), "5");
 	assert.equal(field(mode("Our NoKey"), "ref"), "0");
 	// the residual risk (channel-modes.md 2.5): with the signs found, our scrambled NXDN reads as theirs
