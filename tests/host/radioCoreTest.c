@@ -22,6 +22,7 @@
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/ambe/ambeVoice.h"
+#include "p25/p25Voice.h"
 #include "sim/dmr_sim_modem.h"
 #include "radio/radio_hotspot.h"
 #include "hotspot/hotspot.h"
@@ -981,6 +982,11 @@ static void start(void)
 {
 	settings_init();	// nothing saved: the defaults
 	ambeVoiceStop();	// a stream left from the last test
+#if CONFIG_P25 && CONFIG_IMBE
+	// And P25's (YSF VW's too): radio_sm_init below forgets the channel without ending it, which a radio never does.
+	// A stream left marked running makes the next test's beeps wait for a mixer that isn't there (u108)
+	p25VoiceEnd();
+#endif
 	memset(&aud, 0, sizeof(aud));
 	sim_reset();
 	memset(&hw, 0, sizeof(hw));
@@ -13034,7 +13040,6 @@ static void air_tones_one(const air_tones_mode_t *m)
 	CHECK(m->muted() == 0);
 	CHECK(air_tones_rx(m, true) == 0);
 	air_tones_set(true, true);
-	air_tones_sig(m);	// before the reload below: a transmission after it leaves the next mode's first permit unmuted
 
 	// A no-beep channel: none
 	chans[3].no_beep = true;
@@ -13046,6 +13051,9 @@ static void air_tones_one(const air_tones_mode_t *m)
 	chans[3].no_beep = false;
 	req(RREQ_RELOAD, 0);
 	run(200);
+	// Last, after the reload: its transmissions leave this mode's voice stream running into the next mode's test,
+	// whose first permit must still mute the mic (start() ends the stream)
+	air_tones_sig(m);
 
 	m->done();
 }
