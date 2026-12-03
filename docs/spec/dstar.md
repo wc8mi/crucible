@@ -16,7 +16,8 @@ D-STAR is a registered trademark of Icom Incorporated. Crucible is not affiliate
 | Header code (K=3) | written, host tested (`fecTest`) |
 | Header, voice frame, slow data, a call's stream, D-PRS | written, host tested (`dstarTest`) |
 | Voice codec | `MBE2400` ([mbe-2400.md](mbe-2400.md)): its frame is the voice field as sent (4) |
-| Receive engine, radio, UI | not written |
+| Receive engine (7) | written, host tested (`dstarEngineTest`) |
+| Radio, UI | not written |
 
 ## 1. The air profile (`core/dstar/dstar_air.h`)
 
@@ -25,7 +26,7 @@ D-STAR is a registered trademark of Icom Incorporated. Crucible is not affiliate
 | Modulation | binary GMSK, BT 0.5, 4800 bit/s, +-1200 Hz: a 1 on the +3 level, a 0 on -3 |
 | Transmission | a 64-bit preamble (1010...), a 15-bit frame sync, the 660-bit coded header, 96-bit voice frames, a 48-bit end pattern |
 | Voice frame | 72 bits of voice, 24 of slow data. Frame 0 of each 21 carries the data sync in its slow data: 2016 bits apart |
-| Header pattern | the preamble's last 9 bits and the frame sync (24 symbols), 1 error taken, start only; the coded header follows |
+| Header pattern | the preamble's last 9 bits and the frame sync (24 symbols), 1 error taken, start only. It opens its unit (`frame_at` 0); the coded header follows |
 | Data sync | 24 symbols, 1 error taken, periodic; it sits at symbol 72 of its frame. A late receiver joins on it |
 | Sense | each pattern in both senses: a received copy may be inverted. The pattern seen gives the sense |
 
@@ -86,7 +87,7 @@ Five-byte blocks in two fields, the odd frame's then the even one's; the block's
 
 ## 5. A call's stream (`dstar_stream_*`)
 
-The air framer finds the syncs and cuts the frames; the stream follows the superframe.
+The air framer finds the syncs and cuts the frames (7); the stream follows the superframe.
 
 | Event | What the stream does |
 |---|---|
@@ -109,3 +110,25 @@ A copy of the header spans 18 frames, so bit errors in the slow data delay it: a
 | NMEA (RMC, GGA) | its checksum matches. A checked loss-of-fix report gives `DSTAR_POS_NO_FIX` |
 
 Built only with `APRS` and `POSITION`.
+
+## 7. The receive engine (`dstar_engine_*`)
+
+The engine runs the stream (5) on an air interface session through the shared voice engine
+([air-interface.md](air-interface.md) 7.1). Receive only: the session's transmit side refuses.
+
+| Item | Value |
+|---|---|
+| Units | the header unit (the pattern and the coded header, 684 symbols) and the superframe (frame 0 to frame 20, 2016 symbols). The framer hands them over one voice frame at a time; its buffer is one frame |
+| Why superframes | the framer counts a unit without its sync as a miss and, after a miss, searches every pattern at every symbol. Per-frame units would search all the time, and random voice bits match a 24-bit pattern with one error about once a minute |
+| Header | its soft values (from the hard symbols when the provider gives none, in the sense the pattern gave) go to `dstar_header_decode`. A failed FCS is counted; the next data sync still finds the call |
+| Late join | two data syncs a superframe apart. The first unit is not passed to the stream; the second starts the call. A false match in noise holds the framer for that one superframe; a header inside it is missed and the call joins late, its header from the slow data |
+| Signal lost | 2 superframes in a row without the data sync (`lost_frames`): at most 840 ms after the signal stops without the end pattern |
+| Retune | the framer starts over and the call in hand ends at once, from the retuning task |
+| Sense | the pattern seen sets it for the unit; a late join needs both syncs in the same sense |
+
+A 2-level profile's soft sync fit in the framer takes 3 times the 4-level residual limit, as the soft modem's does (2):
+at the 4-level limit a sync with soft noise of a quarter of the level was refused.
+
+Host test (`dstarEngineTest`): a call from its header in both senses; the message; late joins at six offsets; a header
+that fails its FCS; a DD header; the signal lost; a retune; 10 s of noise; soft noise of 0.38 of the level (about 0.4 %
+bit errors) with all 105 frames from the header; a provider without soft values.

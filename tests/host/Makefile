@@ -175,6 +175,12 @@ TESTS   += dstarTest
 dstarTest: dstarTest.c $(DSTAR) $(wildcard $(CORE)/dstar/*.h) $(FEC) $(APRSLIB) $(NMEALIB) $(CORE)/mbe/mbe2400_frame.c
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_APRS=1 -DCONFIG_POSITION=1 -o $@ dstarTest.c $(DSTAR) $(FEC) $(APRSLIB) $(NMEALIB) \
 		$(CORE)/mbe/mbe2400_frame.c -lm
+# D-STAR receive: the engine through the framer and the session, whole transmissions on a made-up provider
+TESTS   += dstarEngineTest
+DSTARRX := $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_engine.c $(CORE)/air/air_voice.c \
+	$(CORE)/air/air_session.c $(CORE)/air/air_framer.c
+dstarEngineTest: dstarEngineTest.c $(DSTARRX) $(wildcard $(CORE)/dstar/*.h) $(FEC)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dstarEngineTest.c $(DSTARRX) $(FEC) -lm
 
 # M17 voice and the Codec 2 benchmark (core/m17), on codec2-fixed-point: this tree's submodule, else
 # RFOUNDRY_THIRD_PARTY's (docs/dev/building.md "Worktrees")
@@ -359,6 +365,7 @@ run: $(TESTS)
 	./nxdnEngineTest | tail -1
 	./ysfTest | tail -1
 	./dstarTest | tail -1
+	./dstarEngineTest | tail -1
 	./m17Test | tail -1
 	./m17EngineTest | tail -1
 	./m17TxTest | tail -1

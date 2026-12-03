@@ -27,6 +27,7 @@
 #define DSTAR_SUPERFRAME	21u	// frames from one data sync to the next
 #define DSTAR_SYNC_EVERY	(DSTAR_FRAME_BITS * DSTAR_SUPERFRAME)	// 2016
 #define DSTAR_END_BITS		48u
+#define DSTAR_HDR_PATTERN_SYMS	24u	// the header pattern: the preamble's last 9 bits and the frame sync
 
 // air_sync_t.id: the pattern, and the sense it was seen in
 enum {
@@ -38,8 +39,8 @@ enum {
 #define DSTAR_SID_INVERTED(id)	(((id) & 1u) != 0)
 
 // The profile. Gaussian, BT 0.5, +-1200 Hz is the standard's; a chip that transmits its own pulse says so with
-// AIR_FIT_SHAPE_APPROX. The header pattern's frame (the coded header) starts after the pattern; the data sync sits at
-// bit 72 of its frame
+// AIR_FIT_SHAPE_APPROX. The header pattern opens its frame (the framer needs a pattern's last symbol inside the frame
+// it starts), the coded header follows it; the data sync sits at bit 72 of its frame
 #define DSTAR_AIR_PROFILE { \
 	.sym_rate = DSTAR_SYM_RATE, \
 	.levels = 2, \
@@ -55,9 +56,9 @@ enum {
 	.nsyncs = 4, \
 	.sync = { \
 		/* 0101 0101 0 + 111 0110 0101 0000 */ \
-		{ .id = DSTAR_SID_HDR, .nsyms = 24, .max_errs = 1, .flags = AIR_SYNC_START_ONLY, .frame_at = 24, \
+		{ .id = DSTAR_SID_HDR, .nsyms = 24, .max_errs = 1, .flags = AIR_SYNC_START_ONLY, .frame_at = 0, \
 		  .syms = { 0xDD, 0xDD, 0xD5, 0xD7, 0xDD, 0xFF } }, \
-		{ .id = DSTAR_SID_HDR_INV, .nsyms = 24, .max_errs = 1, .flags = AIR_SYNC_START_ONLY, .frame_at = 24, \
+		{ .id = DSTAR_SID_HDR_INV, .nsyms = 24, .max_errs = 1, .flags = AIR_SYNC_START_ONLY, .frame_at = 0, \
 		  .syms = { 0x77, 0x77, 0x7F, 0x7D, 0x77, 0x55 } }, \
 		/* 1010 1010 1011 0100 0110 1000 */ \
 		{ .id = DSTAR_SID_DATA, .nsyms = 24, .max_errs = 1, .flags = AIR_SYNC_PERIODIC, \
