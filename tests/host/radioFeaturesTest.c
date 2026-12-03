@@ -1155,6 +1155,17 @@ static void test_beep_module(void)
 		CHECK(!beep_mix(blk));
 	}
 	CHECK(!beep_mic_echo());
+	// The call end: 100+50 ms = 1200 samples, so the eighth block is half the second note (and its fade); the ninth is
+	// quiet
+	beep_play(BEEP_CALL_END, 50, true);
+	for (int i = 0; i < 8; i++) {
+		CHECK(beep_mix(blk));
+	}
+	CHECK(!beep_mix(blk));
+	for (int i = 1; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(!beep_mix(blk));
+	}
+	CHECK(!beep_mic_echo());
 	// Saturation
 	beep_play(BEEP_ERROR, 100, true);
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
@@ -1172,7 +1183,7 @@ static void test_beep_module(void)
 	beep_play(BEEP_KEY, 50, false);
 	beep_stats_t st;
 	beep_get_stats(&st);
-	CHECK(st.no_stream == 2 && st.played == 5);
+	CHECK(st.no_stream == 2 && st.played == 6);	// the call end check above is the sixth
 	beep_init(&fake_audio);
 
 	// A beep inside the hold: no second lead-in, the tone starts in the first block
