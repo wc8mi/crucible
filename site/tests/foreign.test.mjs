@@ -33,15 +33,15 @@ test("keyring header: magic, slot count 4, entry size 96 and its CRC-32", () => 
 	assert.equal(keyringFound(img.bytes), false, "a bad CRC");
 });
 
-test("tag signs: kind 5 short or without 0x25 or 00, kinds 6, 8 and 9; our tags are none", () => {
+test("tag signs: kind 5 short or without 0x25 or 00, kinds 6 and 8; our tags (9 D-STAR among them) are none", () => {
 	const tag = (kind, ...p) => ({ kind, params: Uint8Array.from(p) });
 	assert.equal(otherTag(tag(5)), true, "AM: no block");
 	assert.equal(otherTag(tag(5, 0x25)), true, "a block of one octet");
 	assert.equal(otherTag(tag(5, 0x11, 0x01)), true, "another algorithm");
 	assert.equal(otherTag(tag(5, 0x00, 0x00)), false, "our AES with no key");
 	assert.equal(otherTag(tag(5, 0x25, 0x01)), false, "our AES");
-	for (const k of [6, 8, 9]) assert.equal(otherTag(tag(k, 1, 2)), true, `kind ${k}`);
-	for (const k of [1, 2, 3, 4, 7, 103, 0x80]) assert.equal(otherTag(tag(k, 0, 0, 0, 1)), false, `kind ${k}`);
+	for (const k of [6, 8]) assert.equal(otherTag(tag(k, 1, 2)), true, `kind ${k}`);
+	for (const k of [1, 2, 3, 4, 7, 9, 103, 0x80]) assert.equal(otherTag(tag(k, 0, 0, 0, 1)), false, `kind ${k}`);
 	// an NXDN AES channel only with the layout's signs: byte 3 = 1 is our scrambler too
 	assert.equal(otherChannel(tag(4, 0, 1, 0, 1, 2), false), false);
 	assert.equal(otherChannel(tag(4, 0, 1, 0, 1, 2), true), true);
@@ -49,14 +49,14 @@ test("tag signs: kind 5 short or without 0x25 or 00, kinds 6, 8 and 9; our tags 
 	assert.equal(otherChannel(tag(4, 0, 1, 0, 2, 2), true), false, "bit 0 clear");
 	const blank = CodeplugImage.blank().bytes;
 	assert.deepEqual(detectLayout(blank, [tag(5, 0x25, 1), tag(4, 0, 1, 0, 1, 2)]), { layout: false, tags: 0, keyring: false });
-	assert.deepEqual(detectLayout(blank, [tag(6), tag(9), tag(5, 0x25, 1)]), { layout: true, tags: 2, keyring: false });
+	assert.deepEqual(detectLayout(blank, [tag(6), tag(8), tag(9), tag(5, 0x25, 1)]), { layout: true, tags: 2, keyring: false });
 });
 
 // An image of our editor's with channels A-F, then that editor's tags written over the settings area. Channels are the
 // safe stand-in (DMR, receive only), as a tagged channel's record is
 function otherImage({ withKeyring = false, signs = true } = {}) {
 	const m = decode(CodeplugImage.blank());
-	const names = ["AM", "YSF", "NXDN AES", "Scrambled", "OurAES", "Plain", "DSTAR", "NXDN Scr"];
+	const names = ["AM", "YSF", "NXDN AES", "Scrambled", "OurAES", "Plain", "Kind8", "NXDN Scr", "DSTAR"];
 	for (const name of names) m.channels.push(newChannel({ name, mode: "dmr", rxOnly: true, rxHz: 145500000, txHz: 145500000 }));
 	numberAll(m);
 	const img = encode(m);
@@ -66,11 +66,12 @@ function otherImage({ withKeyring = false, signs = true } = {}) {
 		"NXDN AES": { kind: 4, params: [0x04, 1, 0, 0x01, 7] },
 		"Scrambled": { kind: 4, params: [0x04, 1, 0, 0x00] },
 		"OurAES": { kind: 5, params: [0x25, 3] },
-		"DSTAR": { kind: 9, params: [0xAA] },
+		"Kind8": { kind: 8, params: [0xAA] },
 		"NXDN Scr": { kind: 4, params: [0x04, 1, 0, 0x01, 9] },
+		"DSTAR": { kind: 9, params: [...Buffer.from("CQCQCQ  N0ABC  BN0ABC  G")] },
 	};
 	if (!signs) {
-		for (const k of ["AM", "YSF", "DSTAR"]) delete tags[k];
+		for (const k of ["AM", "YSF", "Kind8"]) delete tags[k];
 	}
 	let e = area(img);
 	const raw = {};
@@ -88,9 +89,9 @@ test("a codeplug of that editor's: its channels unsupported, one count for the w
 	const { img } = otherImage();
 	const m = decode(img);
 	const by = (n) => m.channels.find((c) => c.name === n);
-	// AM (5 no 0x25), YSF (6), D-STAR (9), and with the signs found both NXDN channels with byte 3 bit 0
+	// AM (5 no 0x25), YSF (6), its kind 8, and with the signs found both NXDN channels with byte 3 bit 0
 	assert.equal(m.otherLayout.channels, 5);
-	for (const n of ["AM", "YSF", "DSTAR", "NXDN AES", "NXDN Scr"]) {
+	for (const n of ["AM", "YSF", "Kind8", "NXDN AES", "NXDN Scr"]) {
 		assert.equal(by(n).opaque, true, n);
 		assert.equal(by(n).params, null, `${n}: never decoded`);
 	}
@@ -99,9 +100,11 @@ test("a codeplug of that editor's: its channels unsupported, one count for the w
 	assert.equal(by("Scrambled").opaque, undefined, "byte 3 bit 0 clear: our NXDN");
 	assert.equal(by("Scrambled").params.rxRan, 1);
 	assert.equal(by("Plain").kind, 0);
+	assert.equal(by("DSTAR").opaque, undefined, "kind 9 is our D-STAR, the same block");
+	assert.deepEqual(by("DSTAR").params, { ur: "CQCQCQ", rpt1: "N0ABC  B", rpt2: "N0ABC  G" });
 	// each shows as a mode this editor doesn't know, and no mode's own warning (AES key, amateur encryption)
 	const p = validate(m);
-	for (const n of ["AM", "YSF", "DSTAR", "NXDN AES", "NXDN Scr"]) {
+	for (const n of ["AM", "YSF", "Kind8", "NXDN AES", "NXDN Scr"]) {
 		const mine = p.filter((x) => x.item === by(n));
 		assert.deepEqual(mine.map((x) => x.code), ["mode_kind_unknown"], n);
 	}
@@ -124,15 +127,15 @@ test("their tags are kept byte for byte on save, through edits of the channel re
 	by("YSF").power = 2;
 	by("NXDN AES").rxHz = 145600000;
 	const out = encode(m);
-	for (const n of ["AM", "YSF", "DSTAR", "NXDN AES", "NXDN Scr"]) {
+	for (const n of ["AM", "YSF", "Kind8", "NXDN AES", "NXDN Scr"]) {
 		assert.deepEqual(getValue(area(out), MODE_KEY.tag + names.indexOf(n)), raw[n], n);
 	}
 	assert.ok(keyringFound(out.bytes), "the keyring is kept");
 	// a rename moves the check only: kind, flags and block stay
-	by("DSTAR").name = "DSTAR 2";
-	const t2 = getValue(area(encode(m)), MODE_KEY.tag + names.indexOf("DSTAR"));
-	assert.deepEqual([t2[0], ...t2.subarray(4)], [raw.DSTAR[0], ...raw.DSTAR.subarray(4)]);
-	assert.equal(t2[2] | (t2[3] << 8), nameCheck("DSTAR 2"));
+	by("Kind8").name = "Kind8 2";
+	const t2 = getValue(area(encode(m)), MODE_KEY.tag + names.indexOf("Kind8"));
+	assert.deepEqual([t2[0], ...t2.subarray(4)], [raw.Kind8[0], ...raw.Kind8.subarray(4)]);
+	assert.equal(t2[2] | (t2[3] << 8), nameCheck("Kind8 2"));
 	// read again, they are still that editor's
 	assert.equal(decode(out).otherLayout.channels, 5);
 });

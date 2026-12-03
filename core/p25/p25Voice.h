@@ -31,6 +31,9 @@
 #include "hal_vocoder.h"
 #include "../mbe/imbe.h"
 #include "../mbe/mbe_est.h"
+#if CONFIG_MBE2400
+#include "../mbe/mbe2400.h"
+#endif
 #include "p25_engine.h"
 #include "config.h"
 #include "p25_parrot.h"
@@ -62,7 +65,14 @@ typedef struct {
 	p25_voice_entry_t q[P25_VOICE_QUEUE];
 	p25_voice_tx_entry_t tq[P25_VOICE_TX_QUEUE];
 	mbe_est_state_t est;
+#if CONFIG_MBE2400
+	union {
+		imbe_dec_state_t st;
+		mbe2400_state_t st2400;	// p25VoiceBegin2400: D-STAR's decoder, receive only
+	};
+#else
 	imbe_dec_state_t st;
+#endif
 	mbe_params_t pr;
 	mbe_state_t ms;
 	mbe_frame_t prev, cur;
@@ -97,6 +107,11 @@ void p25VoiceInit(const hal_audio_t *audio);
 // frames a burst brings at once, queued before playback starts (P25_VOICE_PRIME, one LDU; YSF VW 5, one frame's);
 // agc: the receive AGC's mode, whose settings apply (RX_AGC_P25, or RX_AGC_YSF for YSF VW)
 void p25VoiceBegin(p25_voice_mem_t *mem, uint8_t prime, rx_agc_mode_t agc);
+#if CONFIG_MBE2400
+// The same for 2400 bit/s MBE frames (mbe2400.h; D-STAR's voice field), receive only: rx_voice takes a frame in the
+// first MBE2400_BYTES of its buffer, errs 0 (the decoder runs the frame's FEC), and p25VoiceTx is never called
+void p25VoiceBegin2400(p25_voice_mem_t *mem, uint8_t prime, rx_agc_mode_t agc);
+#endif
 // The caller and its scope for the receive AGC's memory, for a mode whose calls are not P25's (YSF VW): after the
 // rx_start hook, which clears them, and again as the fields fill in. Provider's task, as the hooks
 void p25VoiceRxIdentity(uint32_t source, uint16_t scope);

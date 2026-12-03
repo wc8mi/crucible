@@ -792,6 +792,16 @@ static uint16_t msgs_count(void)
 	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
 }
 
+// When APRS message i came. The message's copy sits in this frame, not in msg_row's
+static __attribute__((noinline)) bool msgs_aprs_ms(uint8_t i, uint32_t *ms)
+{
+	aprs_msg_t am;
+	if (!ui_svc_aprs_msg(i, &am, false))
+		return false;
+	*ms = am.ms;
+	return true;
+}
+
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
 static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 {
@@ -802,18 +812,11 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 	for (uint16_t n = 0; n <= row; n++) {
 		bool take_aprs = d == nd;
 		if (!take_aprs && a < na) {
-			// One message at a time: both copies at once put this list on the UI task's deepest chain
-			uint32_t dmr_age;
-			{
-				ui_msg_t dm;
-				if (!ui_svc_msg_get(d, &dm))
-					return false;
-				dmr_age = dm.age_ms;
-			}
-			aprs_msg_t am;
-			if (!ui_svc_aprs_msg((uint8_t)a, &am, false))
+			// Ages only: a copy of each message here put this list on the UI task's deepest chain
+			uint32_t dmr_age, aprs_ms;
+			if (!ui_svc_msg_age(d, &dmr_age) || !msgs_aprs_ms((uint8_t)a, &aprs_ms))
 				return false;
-			take_aprs = ui_st.now_ms - am.ms < dmr_age;
+			take_aprs = ui_st.now_ms - aprs_ms < dmr_age;
 		}
 		*aprs = take_aprs;
 		*index = take_aprs ? a++ : d++;
@@ -821,33 +824,25 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 	return true;
 }
 
-static void msgs_item(uint16_t i, ui_item_t *it)
+// The two kinds of row, each with its message's copy in a frame of its own: msgs_item calls msg_row without either
+static __attribute__((noinline)) void msgs_item_aprs(uint16_t index, ui_item_t *it)
 {
-	uint16_t dmr_count = ui_svc_msg_count();
-	uint16_t aprs_count = ui_svc_aprs_msg_count();
-	if (aprs_new_available() && i == dmr_count + aprs_count) {
-		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
+	aprs_msg_t m;
+	if (!ui_svc_aprs_msg((uint8_t)index, &m, false))
 		return;
-	}
-	bool aprs;
-	uint16_t index;
-	if (!msg_row(i, &aprs, &index))
-		return;
-	if (aprs) {
-		aprs_msg_t m;
-		if (!ui_svc_aprs_msg((uint8_t)index, &m, false))
-			return;
-		sbuf_t b;
-		sb_init(&b, it->label, sizeof it->label);
-		sb_str(&b, m.from);
-		sb_str(&b, ": ");
-		sb_str(&b, m.text);
-		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
-		it->flags |= UI_ITEM_PREVIEW;
-		if (!m.read)
-			it->flags |= UI_ITEM_WARN;
-		return;
-	}
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_str(&b, m.from);
+	sb_str(&b, ": ");
+	sb_str(&b, m.text);
+	ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
+	it->flags |= UI_ITEM_PREVIEW;
+	if (!m.read)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static __attribute__((noinline)) void msgs_item_dmr(uint16_t index, ui_item_t *it)
+{
 	ui_msg_t m;
 	if (!ui_svc_msg_get(index, &m))
 		return;
@@ -865,6 +860,24 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 	it->flags |= UI_ITEM_PREVIEW;	// the start of the message: cut at its end
 	if (m.unread)
 		it->flags |= UI_ITEM_WARN;
+}
+
+static void msgs_item(uint16_t i, ui_item_t *it)
+{
+	uint16_t dmr_count = ui_svc_msg_count();
+	uint16_t aprs_count = ui_svc_aprs_msg_count();
+	if (aprs_new_available() && i == dmr_count + aprs_count) {
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
+		return;
+	}
+	bool aprs;
+	uint16_t index;
+	if (!msg_row(i, &aprs, &index))
+		return;
+	if (aprs)
+		msgs_item_aprs(index, it);
+	else
+		msgs_item_dmr(index, it);
 }
 
 static void msgs_select(uint16_t i, bool hold)
@@ -5440,6 +5453,16 @@ enum {
 #if CONFIG_M17
 	MY_M17_CALL,		// what M17 sends as (m17-codeplug.md 3)
 #endif
+#if CONFIG_DSTAR
+	MY_DSTAR_CALL,		// the radio record's MY and suffix (dstar.md 8.2)
+	MY_DSTAR_SUFFIX,
+#if CONFIG_APRS && CONFIG_POSITION
+	MY_DSTAR_DPRS,		// ... and its D-PRS setting: show a caller's position (On / Off on OK)
+	MY_DSTAR_LAST = MY_DSTAR_DPRS,	// an alias: the next row follows it, no gap
+#else
+	MY_DSTAR_LAST = MY_DSTAR_SUFFIX,
+#endif
+#endif
 #if CONFIG_YSF
 	MY_RID,			// read only: what YSF sends about this radio (docs/spec/ysf.md 6)
 #endif
@@ -5451,6 +5474,9 @@ static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO, [MY_BOOT1] = UI_N
 #endif
 #if CONFIG_M17
 	[MY_M17_CALL] = UI_NAME_M17_CALL,
+#endif
+#if CONFIG_DSTAR
+	[MY_DSTAR_CALL] = UI_NAME_DSTAR_CALL, [MY_DSTAR_SUFFIX] = UI_NAME_DSTAR_SUFFIX,
 #endif
 };
 static char my_text[CODEPLUG_NAME_LEN + 1];	// the name being typed, then shown until the codeplug's serial moves on
@@ -5619,6 +5645,30 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 #endif
+#if CONFIG_DSTAR
+	if (i == MY_DSTAR_CALL || i == MY_DSTAR_SUFFIX) {
+		char call[17];	// ui_svc_name_get's size
+
+		// MY: the one typed here, else the YSF callsign's when it fits (dstar_callsign); the suffix as typed
+		str_copy(it->label, sizeof it->label, i == MY_DSTAR_CALL ? TR(MYID_LABEL_DSTAR_CALLSIGN, "D-STAR callsign") :
+			 TR(MYID_LABEL_DSTAR_SUFFIX, "D-STAR suffix"));
+		if (my_text_row == i && codeplug_serial() == my_text_serial)
+			str_copy(call, sizeof call, my_text);
+		else if (i == MY_DSTAR_CALL)
+			ui_svc_dstar_callsign(call);
+		else
+			ui_svc_name_get(UI_NAME_DSTAR_SUFFIX, call);
+		sb_str(&b, call[0] != 0 ? call : TR(VALUE_NONE, "None"));
+		return;
+	}
+#if CONFIG_APRS && CONFIG_POSITION
+	if (i == MY_DSTAR_DPRS) {
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS, "D-PRS position"));
+		sb_str(&b, ui_svc_dstar_dprs() ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		return;
+	}
+#endif
+#endif
 	static const tr_id_t labels[] = { [MY_NAME] = TRN(MYID_LABEL_RADIO_NAME, "Radio name"),
 		[MY_BOOT1] = TRN(MYID_LABEL_BOOT_1, "Boot 1"), [MY_BOOT2] = TRN(MYID_LABEL_BOOT_2, "Boot 2") };
 	str_copy(it->label, sizeof it->label, tr(labels[i]));
@@ -5657,6 +5707,20 @@ static void my_text_kept(void)
 		if (!m17_callsign_ok(my_text)) {
 			my_text_row = MY_COUNT;
 			ui_toast(TR(MYID_TOAST_YSF_CALL_CHARS, "Letters, digits, - and / only"));
+			return;
+		}
+	}
+#endif
+#if CONFIG_DSTAR
+	if (my_names[my_text_row] == UI_NAME_DSTAR_CALL || my_names[my_text_row] == UI_NAME_DSTAR_SUFFIX) {
+		// MY: A-Z, 0-9 and /; the suffix also space (dstar.md 8.2). Empty: the YSF callsign again, or no suffix
+		bool call = my_names[my_text_row] == UI_NAME_DSTAR_CALL;
+		for (char *p = my_text; *p; p++)
+			*p = *p >= 'a' && *p <= 'z' ? (char)(*p - 'a' + 'A') : *p;
+		if (call ? !dstar_my_ok(my_text) : !dstar_suffix_ok(my_text)) {
+			my_text_row = MY_COUNT;
+			ui_toast(call ? TR(MYID_TOAST_DSTAR_CALL_CHARS, "Letters, digits and / only") :
+				 TR(MYID_TOAST_DSTAR_SUFFIX_CHARS, "Letters, digits and space only"));
 			return;
 		}
 	}
@@ -5769,6 +5833,13 @@ static void dmr_id_select(uint16_t i, bool hold)
 #endif
 	if (i >= MY_COUNT)
 		return;
+#if CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
+	if (i == MY_DSTAR_DPRS) {
+		if (!ui_svc_set_dstar_dprs(!ui_svc_dstar_dprs()))
+			ui_toast(TR(TOAST_BUSY_SAVING, "Busy saving: try again"));
+		return;
+	}
+#endif
 #if CONFIG_YSF
 	if (i == MY_RID) {
 		ui_toast(TR(VALUE_READ_ONLY, "Read only"));
@@ -5785,6 +5856,10 @@ static void dmr_id_select(uint16_t i, bool hold)
 #endif
 #if CONFIG_M17
 		     my_names[i] == UI_NAME_M17_CALL ? M17_CP_CALL_LEN :
+#endif
+#if CONFIG_DSTAR
+		     my_names[i] == UI_NAME_DSTAR_CALL ? DSTAR_CALL_CHARS :
+		     my_names[i] == UI_NAME_DSTAR_SUFFIX ? DSTAR_SUFFIX_CHARS :
 #endif
 		     CODEPLUG_NAME_LEN);
 	text_done = my_text_kept;
@@ -7312,7 +7387,8 @@ void ui_crash_reset(void)
 	crash_watch = false;
 }
 
-void ui_crash_tick(uint32_t now_ms)
+// Out of line: under LTO its locals joined ui_app_tick's frame, below every screen the tick pushes
+__attribute__((noinline)) void ui_crash_tick(uint32_t now_ms)
 {
 	if (!crash_checked) {
 		if (crash_since == 0)
@@ -8430,6 +8506,13 @@ static const set_item_t s_my_radio[] = {
 #if CONFIG_M17
 	ACTION(TRN(MYID_LABEL_M17_CALLSIGN, "M17 callsign"), "call sign", SA_MY_ROW + MY_M17_CALL),
 #endif
+#if CONFIG_DSTAR
+	ACTION(TRN(MYID_LABEL_DSTAR_CALLSIGN, "D-STAR callsign"), "dstar call sign MY", SA_MY_ROW + MY_DSTAR_CALL),
+	ACTION(TRN(MYID_LABEL_DSTAR_SUFFIX, "D-STAR suffix"), "dstar call sign suffix", SA_MY_ROW + MY_DSTAR_SUFFIX),
+#if CONFIG_APRS && CONFIG_POSITION
+	ACTION(TRN(MYID_LABEL_DSTAR_DPRS, "D-PRS position"), "dstar dprs gps position map", SA_MY_ROW + MY_DSTAR_DPRS),
+#endif
+#endif
 #if CONFIG_YSF
 	ACTION(TRN(MYID_LABEL_YSF_RID, "YSF RID"), "fusion radio id", SA_MY_ROW + MY_RID),
 #endif
@@ -9414,6 +9497,11 @@ static const char *set_why_not(const set_item_t *s)
 		return feats() & UI_FEAT_YSF ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	if (s->type == ST_ACTION && (s->id == SA_M17 || s->id == SA_M17_DEST))
 		return feats() & UI_FEAT_M17 ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+#if CONFIG_DSTAR
+	// My radio's D-STAR rows
+	if (s->type == ST_ACTION && s->id >= SA_MY_ROW + MY_DSTAR_CALL && s->id <= SA_MY_ROW + MY_DSTAR_LAST)
+		return feats() & UI_FEAT_DSTAR ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+#endif
 	if (s->type == ST_ACTION)
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;

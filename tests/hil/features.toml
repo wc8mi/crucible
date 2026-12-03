@@ -185,8 +185,10 @@ manual = """A bench build only, never a release (m17.md 7.4): transmit M17 for t
 [feature.dstar]
 switch = "DSTAR"
 spec = "docs/spec/dstar.md"
-source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h"]
+source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h", "core/radio/radio_dstar.c",
+          "core/radio/radio_dstar.h", "core/radio/radio_dstar_mem.c", "core/debuglink/debuglink_view_dstar.c"]
 planned_tests = ["tests/hil/test_dstar.py::test_dstar_rx"]
+manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. PTT on the channel is refused."""
 
 [feature.mbe2400]
 switch = "MBE2400"

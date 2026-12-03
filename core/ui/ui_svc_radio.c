@@ -44,6 +44,9 @@
 #if CONFIG_M17
 #include "radio/radio_m17.h"
 #endif
+#if CONFIG_DSTAR
+#include "radio/radio_dstar.h"
+#endif
 
 
 uint32_t ui_svc_feat_voice(void)
@@ -95,7 +98,7 @@ bool ui_svc_monitor(bool on)
 #if CONFIG_VOX
 // VOX on every FM channel, or off (radio_settings_t.vox; saved by the radio core). view.vox_on says whether it listens.
 // False on a radio that can't measure the mic (no mic_level): the radio core would never key, so "VOX on" would be wrong
-bool ui_svc_vox(bool on)
+__attribute__((noinline)) bool ui_svc_vox(bool on)	// its copy of the settings stays off the Quick key's frame
 {
 	if (on && (board.power == NULL || board.power->mic_level == NULL)) {
 		return false;
@@ -207,7 +210,7 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 	return true;
 }
 
-bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
+__attribute__((noinline)) bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)	// the same
 {
 	radio_ysf_settings_t s;
 
@@ -236,7 +239,7 @@ bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
 	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF) &&
-	    !(mode == RADIO_MODE_M17 && CONFIG_M17)) {
+	    !(mode == RADIO_MODE_M17 && CONFIG_M17) && !(mode == RADIO_MODE_DSTAR && CONFIG_DSTAR)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -324,6 +327,9 @@ uint32_t ui_svc_feat_radio(void)
 #endif
 #if CONFIG_M17
 	       (radio_m17_fits() ? UI_FEAT_M17 : 0) |
+#endif
+#if CONFIG_DSTAR
+	       (radio_dstar_fits() ? UI_FEAT_DSTAR : 0) |
 #endif
 	       0;
 }

@@ -152,21 +152,26 @@ void ui_get_status(ui_app_status_t *st)
 		st->row = "";
 }
 
+// The splash, out of line: its text stays off ui_task's frame, which is under every chain the task runs
+__attribute__((noinline)) static void splash(void)
+{
+	ui_layout_init();
+	char line1[17], line2[17];
+	ui_svc_boot_text(line1, line2);
+	// the release name when this is one (v26.11), else the commit
+	gfx_frame_begin();
+	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+	gfx_flush();
+}
+
 static void ui_task(void *arg)
 {
 	(void)arg;
 	bool have_fb = gfx_init(board.display);
 	input_event_t ev;
 
-	if (have_fb) {
-		ui_layout_init();
-		char line1[17], line2[17];
-		ui_svc_boot_text(line1, line2);
-		// the release name when this is one (v26.11), else the commit
-		gfx_frame_begin();
-		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
-		gfx_flush();
-	}
+	if (have_fb)
+		splash();
 	ui_app_init();
 	set_backlight(ui_app_brightness());
 	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
