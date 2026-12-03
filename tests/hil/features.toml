@@ -784,5 +784,6 @@ manual = ["Open Tools > RSSI graph, key a nearby radio on the channel, and check
 [feature.sql_tone_hold]
 switch = "SQL_TONE_HOLD"
 spec = "docs/spec/radio-features.md"
-source = ["core/radio/radio_sm.c", "core/radio/radio_sm.h", "core/debuglink/debuglink_view.c"]
-manual = ["Turn on Experimental squelch, walk with a toned repeater in a fade: audio holds through tone dropouts, no squelch burst at the unkey; read tsq.* afterwards."]
+source = ["core/radio/radio_sm.c", "core/radio/radio_sm.h", "core/radio/noise_floor.h", "core/debuglink/debuglink_view.c"]
+manual = ["Turn on Experimental squelch, walk with a toned repeater in a fade: audio holds through tone dropouts, no squelch burst at the unkey; read tsq.* afterwards.",
+          "Experimental squelch On-Auto on a noisy VHF and UHF channel without a tone, untethered, at squelch 1, 5 and 9: no opens on the noise, a nearby radio opens it; read floor.* (the learned floor per band, its refused opens) afterwards. Then On-Manual with the floors set a few dB over the learned ones."]

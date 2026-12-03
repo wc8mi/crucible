@@ -11,6 +11,7 @@
 //   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   p1 p2               the MD-9600 and DB25-D maps' P1 / P2 themselves, through their home key functions (board.home_keys)
 //   vol                 the DB25-D map's VOL key itself, through the key map Settings > Keys builds (keyassign_build)
+//   mp5 mp6 mp7         the DB25-D map's mic P5-P7 themselves, the same way (P6 and P7 are home keys)
 //   long:<key>          a long press (counted)
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
@@ -464,8 +465,8 @@ static const keymap_entry_t map_d[] = {
 };
 static const uint8_t side_d[] = { K_SK1, K_TONE, K_MIC_A, K_MIC_B, K_VOL };
 static const char *const side_names_d[] = { "P3", "TONE", "Mic P4", "Mic P5", "VOL" };
-static const uint8_t home_d[] = { K_P2, K_P1 };	// P2 first, roles 5 and 6
-static const char *const home_names_d[] = { "P2", "P1" };
+static const uint8_t home_d[] = { K_P2, K_P1, K_MIC_D, K_MIC_C };	// P2 first, roles 5-8
+static const char *const home_names_d[] = { "P2", "P1", "Mic P7", "Mic P6" };
 static const uint8_t side_k[] = { K_SK1, K_SK2, K_SK3 }, side_m[] = { K_SK1, K_SK2 };	// board.side_keys
 static const char *const side_names[] = { "SK1", "SK2", "SK3" };
 static const uint8_t side_p[] = { K_SK1, K_SK2, K_SK3, K_MIC_A, K_MIC_B, K_MIC_C, K_MIC_D };
@@ -3364,7 +3365,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
 	sim_late[UI_SET_MDC_ID - UI_SET_RAM_COUNT] = sim_late[UI_SET_MDC_WHEN - UI_SET_RAM_COUNT] = 0;	// none, off
-	sim_late[UI_SET_MDC_ROGER - UI_SET_RAM_COUNT] = 0;	// XTS 3000 roger off
+	sim_late[UI_SET_MDC_ROGER - UI_SET_RAM_COUNT] = 0;	// MDC roger off
+	// The Experimental squelch Off, its On-Manual floors as the radio core fills them before a floor was learned
+	sim_late[UI_SET_TONE_HOLD - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_SQL_FLOOR_VHF - UI_SET_RAM_COUNT] = sim_late[UI_SET_SQL_FLOOR_UHF - UI_SET_RAM_COUNT] = RADIO_FLOOR_SEED_DBM;
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -3630,6 +3634,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "volkey", ACT_VOLUME },
 	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
 	{ "selkey", ACT_SELECTOR_TOGGLE },		// a side key set to Selector toggle
+	{ "satkey", ACT_SATELLITE },		// a side key set to Satellite
 	{ "tgnext", ACT_TG_NEXT }, { "tgprev", ACT_TG_PREV },	// side keys set to Next / Previous talkgroup
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
@@ -3661,6 +3666,41 @@ bool ui_svc_home_key_moves(uint8_t action, bool hold)
 	sim_key_slots(slots);
 	return keyassign_home_moves(board.keymap, board.keymap_len, board.home_keys, board.home_key_count,
 				    board.side_key_count, slots, action, hold);
+}
+
+bool ui_svc_key_press_sends(uint8_t action)
+{
+	uint16_t slots[KEYASSIGN_SLOTS];
+	sim_key_slots(slots);
+	return keyassign_press_sends(board.keymap, board.keymap_len, board.side_keys, board.side_key_count,
+				     board.home_keys, board.home_key_count, slots, action);
+}
+
+// A key itself (bit), with what the key map built from the slots sends (keyassign_build, keyassign_build_home)
+static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size_t len)
+{
+	keymap_entry_t m[64];
+	uint16_t slots[KEYASSIGN_SLOTS];
+	if (board.keymap_len > 64) {
+		snprintf(err, len, "key map too long");
+		return false;
+	}
+	sim_key_slots(slots);
+	keyassign_build(board.keymap, board.keymap_len, board.side_keys, board.side_key_count, slots, m);
+	keyassign_build_home(m, board.keymap_len, board.home_keys, board.home_key_count, board.side_key_count, slots);
+	for (uint8_t k = 0; k < board.keymap_len; k++) {
+		if (m[k].bit != bit)
+			continue;
+		input_event_t ev = { lng ? m[k].long_action : m[k].short_action,
+				     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		presses++;
+		advance(lng ? LONG_MS : PRESS_MS / 2);
+		ui_app_key(&ev);
+		advance(PRESS_MS / 2);
+		return true;
+	}
+	snprintf(err, len, "no %s on this key map", name);
+	return false;
 }
 
 // "p1", "p2": the home key named P1 / P2 itself, with what the key map built from the slots sends
@@ -3702,7 +3742,7 @@ static bool on_map(uint8_t action, bool lng)
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
 	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
-	    action == ACT_SELECTOR_TOGGLE || action == ACT_TG_NEXT || action == ACT_TG_PREV)
+	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3733,30 +3773,12 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		return press_home_key((uint8_t)(name[1] - '1'), lng, err, len);
 #endif
 #if CONFIG_KEY_ASSIGN
-	// "vol": the VOL key itself, with what the key map built from the slots sends (keyassign_build)
-	if (strcmp(name, "vol") == 0) {
-		keymap_entry_t m[64];
-		uint16_t slots[KEYASSIGN_SLOTS];
-		sim_key_slots(slots);
-		if (board.keymap_len > 64) {
-			snprintf(err, len, "key map too long");
-			return false;
-		}
-		keyassign_build(board.keymap, board.keymap_len, board.side_keys, board.side_key_count, slots, m);
-		for (uint8_t k = 0; k < board.keymap_len; k++) {
-			if (m[k].bit != K_VOL)
-				continue;
-			input_event_t ev = { lng ? m[k].long_action : m[k].short_action,
-					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
-			presses++;
-			advance(lng ? LONG_MS : PRESS_MS / 2);
-			ui_app_key(&ev);
-			advance(PRESS_MS / 2);
-			return true;
-		}
-		snprintf(err, len, "no VOL on this key map");
-		return false;
-	}
+	// "vol", "mp5"-"mp7": the VOL key or the DB25-D map's mic P5-P7 itself, with what the key map built from the
+	// slots sends
+	if (strcmp(name, "vol") == 0)
+		return press_built(K_VOL, lng, "VOL", err, len);
+	if (strcmp(name, "mp5") == 0 || strcmp(name, "mp6") == 0 || strcmp(name, "mp7") == 0)
+		return press_built((uint8_t)(K_MIC_B + (name[2] - '5')), lng, name, err, len);
 #endif
 	// "sk2": the key itself, whatever the key map gives it (keys[] are actions, which any side key can send)
 	if (strcmp(name, "sk2") == 0) {
@@ -3896,6 +3918,9 @@ static bool check(const char *kv, char *err, size_t len)
 	}
 	else if (strcmp(key, "masterpower") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_MASTER_POWER));
 	else if (strcmp(key, "satsquelch") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SAT_SQUELCH));
+	else if (strcmp(key, "tonehold") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_TONE_HOLD));
+	else if (strcmp(key, "floorvhf") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SQL_FLOOR_VHF));
+	else if (strcmp(key, "flooruhf") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SQL_FLOOR_UHF));
 	else if (strcmp(key, "power") == 0) snprintf(got, sizeof got, "%u", view.power);
 	else if (strcmp(key, "sq") == 0) snprintf(got, sizeof got, "%u", view.squelch);
 	else if (strcmp(key, "ts") == 0) snprintf(got, sizeof got, "%u", view.dmr.ts);

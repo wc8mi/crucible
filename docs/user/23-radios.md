@@ -55,7 +55,7 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | MD-380 | SK1, SK2 |
 | MD-UV380 | SK1, SK2 |
 | DM-32UV | SK1, SK2, and P1, P2 on Home |
-| DB25-D PRO | P3, TONE/T.SEL, the microphone's P4 and P5 |
+| DB25-D PRO | P3, TONE/T.SEL, VOL, the microphone's P4 and P5, and P1, P2 and the microphone's P6 and P7 on Home |
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
 
 OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are. Where the arrows are

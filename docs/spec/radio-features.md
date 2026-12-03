@@ -396,10 +396,11 @@ No reverse burst or tone-loss signal from the other station is acted on yet, exc
 below; closing early on CTCSS loss conflicts with the tone debounce (8 polls) that keeps fades from chopping audio.
 
 **Experimental squelch** (internal; `CONFIG_SQL_TONE_HOLD`, `radio_settings_t.tone_hold`; not in the user docs while it
-is tested). Off by default; On on a board that sets `board_t.sql_tone_hold_default` ([feature-matrix.md](../feature-matrix.md)
-names them), also once on an update from a release before the setting (`settings-store.md`, byte 463). A user's
-choice is kept. Only with the setting on, a squelch level other than 0, and an FM channel with an RX
-tone (not AM, not a broadcast or scan listen):
+is tested). Off, On-Auto or On-Manual. Off by default; On-Auto on a board that sets `board_t.sql_tone_hold_default`
+([feature-matrix.md](../feature-matrix.md) names them), also once on an update from a release before the setting
+(`settings-store.md`, byte 463). An earlier release's On reads On-Auto. A user's choice is kept. On either, the tone
+hold below and the floor line after it apply. The tone hold rules only with a squelch level other than 0 and an FM
+channel with an RX tone (not AM, not a broadcast or scan listen):
 
 | Case | Rule |
 |---|---|
@@ -412,6 +413,33 @@ tone (not AM, not a broadcast or scan listen):
 A fade's noise can read as high as an empty channel's while its strength stays well over the floor, so noise alone
 can't tell a fade from an unkey. With the floor unknown or raised by local noise, an unkey can take the tone debounce
 (200 ms) to close. The debug link's core view counts opens, rides and closes by reason (`tsq.*`, `debuglink.md`).
+
+**The floor line.** At a site with local noise the signal strength of an empty channel can read S8 (about -80 dBm),
+where a quiet site reads -120. With the Experimental squelch On, every FM channel with a squelch level other than 0
+(not a broadcast listen) opens only on a signal this far over the band's noise floor, besides the noise or tone open:
+
+| Level | Over the floor |
+|---|---|
+| 1 | `RADIO_FLOOR_L1_DB`, 6 dB |
+| n | 6 dB + (n - 1) x `RADIO_SQL_DB_PER_STEP` (3 dB): 18 dB at 5, 30 dB at 9 |
+| Any, where the tone hold rules | 6 dB, as its tone open at level 1's line |
+
+The line applies to the open only. The close stays the noise's or the tone hold's, so a reception that sinks under the
+line holds, and nothing chatters at it. With no floor known yet there is no line. A refused open is counted once per
+signal (`floor.*_refused`). The S-meter stays absolute.
+
+The floor is per band: VHF (under 300 MHz) and UHF, `core/radio/noise_floor.h`. On-Auto learns it in RAM from idle
+polls with the noise over the level 1 close line, on the channel itself (not a dual watch peek, not a parked
+channel), and starts again at power on. Each floor is a running 20th percentile: a reading under it moves it down
+4/32 dB, one over it up 1/32 dB. At the 25 ms poll it rises at most 1.25 dB/s, so a neighbor's 1 s burst moves it
+about 1 dB, and falls 5 dB/s. The first reading seeds it. An average would climb with a carrier too weak to open the
+squelch (it passes the learn gate); a minimum would sit on the lowest outlier. On-Manual takes the VHF and UHF floors
+from the settings (-130 to -60 dBm, `radio_settings_t.sql_floor_dbm`, bytes 468-469). A floor not set yet is set when
+On-Manual is chosen: to the band's learned floor, or -110 dBm. Off and On-Auto keep the stored floors. The tone
+hold's carrier-gone test and the voice peak hold below use the floor in force too.
+
+A radio whose squelch reads only signal strength against fixed thresholds (`core/radio/sql_rssi.c`) learns the floor
+only below its level 1 threshold. At a site noisier than that, use On-Manual.
 
 The noise squelch shortens the tail itself. It closes after `RADIO_SQL_CLOSE_POLLS` (2) polls over the close line
 (open threshold + `RADIO_SQL_HYST_DB`), 50 ms, but after one poll when the noise is `RADIO_SQL_FAST_CLOSE_DB` (12 dB)
@@ -426,9 +454,9 @@ reading lags the noise reading by a poll, the second poll sees the drop and clos
 as before. Wider channels never hold.
 
 The hold needs a carrier `RADIO_SQL_PEAK_FLOOR_DB` (10 dB) over the receiver's floor, so that a weak carrier's drop
-always moves the strength by more than 3 dB. The core learns the floor from idle polls with the noise over the level
-1 close line: the floor follows a lower reading at once and rises 1 dB every `RADIO_SQL_FLOOR_RISE_POLLS` (4) polls.
-Until the first idle poll there is no floor and no hold. A weaker carrier closes on voice peaks as before.
+always moves the strength by more than 3 dB. The floor is the band's, learned as the floor line's (above), whatever
+the Experimental squelch setting. Until the first idle poll there is no floor and no hold. A weaker carrier closes on
+voice peaks as before.
 
 The core view's `sql_close` gives the number of polls over the line at the last close: 1 or 2 for a carrier that went,
 16 for a hold that ran out. Widening the receive filter also lowered the reading on voice, but raised the reading on
@@ -668,8 +696,8 @@ The radio-wide ID (Settings > Talk & listen > MDC-1200: Send ID and Own ID, `set
 and FM channels without an ID of their own. A channel with an MDC-1200 ID uses its own ID and its own timing, also
 when that timing is Off. With no ID anywhere, nothing is sent. Decoding is a channel's choice only.
 
-The XTS 3000 roger (Settings > Talk & listen > MDC-1200 > XTS 3000 roger, off by default) sends the ID at PTT release
-in place of the roger beep, as Motorola radios do: the channel's own ID if it has one, else the radio-wide ID, whatever
+The MDC roger (Settings > Talk & listen > MDC-1200 > MDC roger, off by default) sends the ID at PTT release in place
+of the roger beep, the classic two-way radio chirp at the end of a transmission: the channel's own ID if it has one, else the radio-wide ID, whatever
 their timing says. The start burst still follows the timing. The roger beep does not sound after it; with no ID to
 send, the roger beep plays as before. Only the default end tone gives way: a signaling-tones chain set for FM still
 plays. Its origin is in [CREDITS.md](../../CREDITS.md).
@@ -697,7 +725,7 @@ the switch needs `CONFIG_APRS_AFSK`. The microphone is muted while a burst plays
 | Rule | Value |
 | --- | --- |
 | Start burst | after the carrier has been up 100 ms, 300 ms on a channel with a TX tone (the far squelch opens first) |
-| End burst | at PTT release, before the roger beep and the sub-audio tail (with the XTS 3000 roger, in place of the roger beep). Only when the user lets go: not at the time-out or after a 1750 Hz burst |
+| End burst | at PTT release, before the roger beep and the sub-audio tail (with the MDC roger, in place of the roger beep). Only when the user lets go: not at the time-out or after a 1750 Hz burst |
 | Level | `hal_afsk_t` level 50 on a 25 kHz channel (the board's nominal, about 3 kHz peak), 25 on 12.5 kHz |
 | PTT released during the start burst | the burst is cut; the end burst (if set) follows |
 | PTT pressed again during the end burst | the burst is cut and the transmission goes on, with no second start burst |

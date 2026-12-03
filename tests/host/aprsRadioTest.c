@@ -2516,7 +2516,7 @@ static void test_mdc_radio_wide(void)
 	radio_sm_set_settings(&sm, &s, now);
 }
 
-// The XTS 3000 roger: on release the ID goes out at the end even where nothing says to, and the roger beep does not
+// The MDC roger: on release the ID goes out at the end even where nothing says to, and the roger beep does not
 // sound. The channel's own ID wins over the radio-wide one; no ID at all, the roger beep as before
 static void test_mdc_roger(void)
 {

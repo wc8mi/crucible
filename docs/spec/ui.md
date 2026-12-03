@@ -543,8 +543,10 @@ volume job comes back after 3 s without a key (the volume screen's time) or on B
 another job, VOL opens the volume screen as before.
 
 Up / Down on Home follow the selector too while a key is set to Selector toggle and Settings > Keys > Up/Down on Home
-is Channel (its default): on Zone or Volume a press is one knob detent, a repeat steps again only with Hold Up/Down Fast
-step, and a hold does nothing else (no scan). On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
+is Channel (its default): on Zone or Volume a press is one knob detent and a repeat steps again only with Hold Up/Down
+Fast step. A hold keeps its Hold Up/Down job on every knob job (Scan starts or stops the scan, Nothing does nothing),
+except with dual watch on, where it does nothing: a radio whose only arrows are a hand mic's has no other hold for a
+scan. On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
 their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
 zones there without such a key toasts "No knob on this radio".
 
@@ -653,8 +655,11 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 6 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR, NXDN, conventional P25 or M17 channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
 | Back (22) | BACK: the normal Back event, including unsaved-edit confirmation. A long press follows normal Home navigation; it never bypasses a screen's navigation checks | yes | yes |
 | Knob: zones (24) | KNOB_ZONE: the selector's job becomes Zone (the knob, and Up / Down as the selector table says), toast "Knob: Zones"; again stays on Zone. Back on Home and power-on go back to Settings > Keys > Knob unless Knob sticky is in force. Without `CAP_ENCODER` and with no key set to Selector toggle: toast "No knob on this radio". Offered on every radio (a list row has no per-radio values) | yes | yes |
-| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone, Talkgroup; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio, last in the list | yes | yes |
-| Next talkgroup (26), Prev talkgroup (27) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
+| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone, Talkgroup; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio | yes | yes |
+| Satellite (26) | SATELLITE: Tools > Satellite's pass list (`SCR_SATELLITE_PASSES`), pushed on any screen, so Back returns there. While the live screen (`SCR_SATELLITE`) is on the stack (a tracking session lives only there, `satellite.md` 5), the screens above it are popped instead of a second one pushed. On either satellite screen, Home (the live screen's leave stops tracking, as long Back). Offered with `CONFIG_SATELLITE_TLE`; in a build without it, not listed and a stored value reads as Default | yes | yes |
+| Quick menu (27) | QUICK: what the QUICK key's press does (quick settings on Home; in a list, what QUICK does there). A key with it counts as a Quick key for the long OK fallback below. Not on a long press: a long QUICK is the key lock, which is Key lock (11). Offered on every radio | yes | no |
+| OK (28) | SELECT: the OK key, on a press and, held, a long OK (save on Home, as a long OK does). Offered on every radio | yes | yes |
+| Next talkgroup (29), Prev talkgroup (30) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
 
 POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT and TG_PREV do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
@@ -688,10 +693,12 @@ Default. Settings shows Default as what the key does on Home ("Prev zone", "Next
 "Key lock"; on CONTEXT "Context" and, held, "Talk target").
 While the keys are locked a home key sends its own action on Home too, so a long QUICK still unlocks whatever its long
 press is set to. A home key whose QUICK press has a function on Home (`keyassign_home_moves`) leaves Home without a
-quick settings key: a long OK on Home then opens quick settings, as on a radio without a QUICK key, and Home's hint
-says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
+quick settings key once no other key's press opens them there (`ui_svc_key_press_sends`, `keyassign_press_sends`: a
+second QUICK key such as a microphone's, or a key set to Quick menu, still does): a long OK on Home then opens quick
+settings, as on a radio without a QUICK key, and Home's hint says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
 settings (a long OK there). A home key whose CONTEXT press has a function on Home and whose hold is still Default
-(`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold) opens the Context actions with that
+(`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold, and no other key's press still
+sends CONTEXT on Home) opens the Context actions with that
 hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
 scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
 target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
