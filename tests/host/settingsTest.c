@@ -1784,6 +1784,27 @@ static void test_settings_speaker(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Settings > Keys > Knob (Crucible; trim_flags bit 6): Channel in a new or older record, Volume kept across a load
+// beside the other bits
+static void test_settings_knob(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(!(d.trim_flags & SETTINGS_KNOB_VOLUME));
+
+	settings_t own = d, s;
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_KNOB_VOLUME | (SPEAKER_ALL << SETTINGS_SPEAKER_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_KNOB_VOLUME) && (s.trim_flags & SETTINGS_TRIM_VHF) &&
+	      ((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_ALL);
+	own.trim_flags = SETTINGS_TRIM_VHF;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(!(s.trim_flags & SETTINGS_KNOB_VOLUME));
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -2197,6 +2218,7 @@ int main(void)
 	test_settings_hold_updown();
 	test_settings_click_suppress();
 	test_settings_speaker();
+	test_settings_knob();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();
