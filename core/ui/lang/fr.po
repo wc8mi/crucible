@@ -1679,6 +1679,16 @@ msgid "No signal"
 msgstr "Aucun signal"
 
 #: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LAT"
+msgid "Lat"
+msgstr "Lat"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LON"
+msgid "Lon"
+msgstr "Lon"
+
+#: core/ui/ui_gps.c
 msgctxt "GPS_BODY_USED"
 msgid " used, "
 msgstr " utilis., "
@@ -1692,16 +1702,6 @@ msgstr " vus"
 msgctxt "GPS_LABEL_SATS"
 msgid "Sats"
 msgstr "Sats"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LAT"
-msgid "Lat"
-msgstr "Lat"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LON"
-msgid "Lon"
-msgstr "Lon"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_LABEL_ALT"

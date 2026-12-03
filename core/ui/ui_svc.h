@@ -37,6 +37,10 @@
 // The channel editor writes a channel's own block for these modes (ui_air_conv_t)
 #define UI_AIR_CONV	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 
+// Position format values stored in settings_t.pos_format
+enum { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID, UI_POS_UTM };
+#define UI_POS_FORMAT_MAX (CONFIG_GPS_UTM ? UI_POS_UTM : UI_POS_GRID)
+
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
 extern radio_view_t ui_svc_view;

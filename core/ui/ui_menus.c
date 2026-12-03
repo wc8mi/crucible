@@ -7671,9 +7671,17 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
 static const int16_t v_lock[] = { 0, 30, 60, 300 };
 static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
 	TRN(VALUE_5_MIN, "5 min") };
-static const int16_t v_posfmt[] = { 0, 1, 2 };
+static const int16_t v_posfmt[] = { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID,
+#if CONFIG_GPS_UTM
+	UI_POS_UTM,
+#endif
+};
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid"),
+#if CONFIG_GPS_UTM
+	TRX(SET_VALUE_POSFMT_UTM, "UTM"),
+#endif
+};
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
 #if CONFIG_POSITION
 // position_pref_t: where our position comes from. A computer's NMEA only where something takes it in

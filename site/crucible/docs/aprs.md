@@ -121,3 +121,12 @@ GPS position into the fixed position.
 
 **Tools > Position** has 4 pages: **Status**, **Sky**, **Signal** and **Grid**. Push **Up** or **Down**, or **1**
 to **4**, to change the page.
+
+The **Status** page shows the speed first. Then it shows your position in the format that you set in
+**Settings > Location > Position format**:
+
+- **Degrees**: latitude and longitude in decimal degrees.
+- **Deg min sec**: degrees, minutes and seconds.
+- **Grid**: the Maidenhead grid locator.
+- **UTM**: the UTM zone and hemisphere, the distance east, and on the next line the distance north, in meters. Example:
+  **19N 330448E** and **4691812N**. UTM shows a dash north of 84 N and south of 80 S.
