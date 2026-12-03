@@ -234,7 +234,7 @@ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard 
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -o $@ p25TrunkTest.c $(P25TRUNK) -lm
 
 # The P25 voice path: engine frames through the full-rate decoder to PCM blocks (core/p25/p25Voice.c)
-TESTS   += p25VoiceTest p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest
+TESTS   += p25VoiceTest p25Voice2400Test p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest
 p25VoiceLevelTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/dsp/tx_level.h $(MBE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 # Diagnostic leveling remains available with transmit AGC and DC removal compiled out.
@@ -244,6 +244,10 @@ digitalAgcTest: digitalAgcTest.c $(CORE)/radio/digital_agc.h $(CORE)/audio/rx_ag
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_RX_AGC=1 '-DBOARDS_DIR="$(ROOT)/boards"' -o $@ digitalAgcTest.c $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c -lm
 txLevelTest: txLevelTest.c $(CORE)/dsp/dc_block.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/mic_gain.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ txLevelTest.c -lm
+# The same with the 2400 bit/s decoder D-STAR's voice takes (p25VoiceBegin2400)
+p25Voice2400Test: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(MBE2400) $(FEC) $(wildcard $(CORE)/mbe/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_MBE2400=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) $(MBE2400) $(FEC) -lm
+
 p25VoiceTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(wildcard $(CORE)/mbe/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 P25VIEW := p25ViewTest.c $(CORE)/debuglink/debuglink_view_p25.c $(CORE)/debuglink/dl_fmt.c
@@ -373,6 +377,7 @@ run: $(TESTS)
 	./codec2RefTest | tail -1
 	./p25TrunkTest
 	./p25VoiceTest
+	./p25Voice2400Test
 	./p25VoiceLevelTest
 	./p25VoiceCodecTest
 	./p25VoiceParrotTest
