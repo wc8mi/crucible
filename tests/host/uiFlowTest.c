@@ -770,6 +770,14 @@ static const flow_t flows[] = {
 	{ "P25 channel's mode: back to P25", "dlmode:p25 ok 5 up up up ok down down", "ok ok ok",
 	  "focus=Mode shows=P25 shows=NAC shows=293", 3, false },
 	// A stored P25 channel: the same steps leave nothing to save
+	// The contact row on a P25 channel is the number it calls (u85): TG or ID with the contact's name
+	{ "P25 edit: the talkgroup row", "chkind:3,p25 ok 5 ok", "down down down down down down down down",
+	  "screen=channel focus=Talkgroup_/_unit shows=TG_3100_USA", 8, false },
+	{ "P25 edit: pick another talkgroup and save", "chkind:3,p25 ok 5 ok down down down down down down down down", "ok down ok long:ok",
+	  "screen=channel shows=TG_91_World writes=1", 4, true },
+	// A group contact past 65535 would call talk group 1: refused in the picker
+	{ "P25 edit: a group past 65535 refused", "contacts:full chkind:3,p25 ok 5 ok down down down down down down down down ok", "5 6 6 4 ok",
+	  "screen=chpick toast=P25_talkgroups_go_up_to_65535", 5, false },
 	{ "stored P25 channel: Mode steps back to P25", "chkind:3,p25 ok 5 ok down down", "ok ok ok long:ok",
 	  "focus=Mode shows=P25 shows=NAC toast=No_changes_to_save", 4, false },
 	{ "stored P25 channel made DMR: a change", "chkind:3,p25 ok 5 ok down down ok ok", "back",

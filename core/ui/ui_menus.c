@@ -3372,6 +3372,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_TEMP;
 #endif
 	str_copy(it->label, sizeof it->label, r == CE_DMO && ced_is_p25(ch) ? TR(CHAN_LABEL_TALKAROUND, "Talkaround") :
+		r == CE_CONTACT && ced_is_p25(ch) ? TR(CHAN_LABEL_P25_TARGET, "Talkgroup / unit") :
 		r == CE_CODE && ced_is_nxdn(ch) ? "RAN" : r == CE_CODE && ced_is_ysf(ch) ? "DG-ID" :
 		r == CE_RATE && ced_is_ysf(ch) ? TR(CHAN_LABEL_DEVIATION, "Deviation") :
 #if CONFIG_M17
@@ -3519,6 +3520,25 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 #if CONFIG_DMR
 	case CE_CONTACT: {
 		static contact_t c;
+#if CONFIG_P25
+		// P25: the number the channel calls, as the radio core reads the contact (p25-codeplug.md 2), so a group
+		// contact past 65535 shows the talk group 1 it gives
+		if (ced_is_p25(ch)) {
+			uint32_t dst = P25_CP_TG_DEFAULT;
+			bool unit = false;
+			uint16_t idx = codeplug_channel_talk_contact(ch);	// as the radio core: else the list's first group
+			bool have = idx != 0 && codeplug_contact(idx, &c);
+			if (have)
+				p25_cp_contact_target(&c, &dst, &unit);
+			sb_str(&b, unit ? "ID " : "TG ");
+			sb_u32(&b, dst, 1);
+			if (have && (unit || c.type == CONTACT_ALL_CALL || c.id == dst)) {
+				sb_chr(&b, ' ');
+				sb_str(&b, c.name);
+			}
+			break;
+		}
+#endif
 		if (ch->contact != 0 && codeplug_contact(ch->contact, &c))
 			sb_str(&b, c.name);
 		else
@@ -4961,6 +4981,19 @@ static void chpick_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	uint16_t raw = ui_filter_raw(i);
+#if CONFIG_P25
+	// A P25 channel calls a group contact as its talk group, 1 to 65535: past that it would call talk group 1
+	if (ui_frame()->arg == 0 && raw != 0 && ced_is_p25(&ced_ch) && codeplug_contact(raw, &chpick_c) &&
+	    chpick_c.type == CONTACT_GROUP) {
+		uint32_t dst;
+		bool unit;
+		p25_cp_contact_target(&chpick_c, &dst, &unit);
+		if (dst != chpick_c.id) {
+			ui_toast(TR(TALK_TOAST_P25_TG_MAX, "P25 talkgroups go up to 65535"));
+			return;
+		}
+	}
+#endif
 	if (ui_frame()->arg == 0)
 		ced_ch.contact = raw;
 	else
