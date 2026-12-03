@@ -81,6 +81,13 @@ static bool quick_on_long_ok(void)
 	return !has_quick_key || ui_svc_home_key_moves(ACT_QUICK, false);
 }
 
+// The Context actions on Home from a CONTEXT home key's hold: its press has a function there (Settings > Keys,
+// board.home_keys; ui.md 3.1) and its hold is still Default. With the hold set too, Home has no Context key
+bool ui_context_on_hold(void)
+{
+	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true);
+}
+
 // The hint's keys part, in the language in use: the quick settings key, or holding OK when no key opens them on Home
 static const char *home_hint_keys(void)
 {
@@ -1278,16 +1285,21 @@ bool ui_talk_step(int dir)
 // zones) chose another. With Knob sticky off that choice lasts until Back on Home or a power-off; on, it stays and is
 // saved. Before dual watch takes the event, so the job is the same on both Homes
 
-// Whether a key of this radio is set to Selector toggle: Knob sticky is for its choice, so it shows and works only then
+// Whether a key of this radio sends Selector toggle, set so in Settings > Keys or left on a board default that is:
+// Knob sticky is for its choice, so it shows and works only then. The key map in use, as keyassign_build makes it
 bool ui_knob_key_set(void)
 {
 #if CONFIG_KEY_ASSIGN
-	uint8_t n = (uint8_t)(2u * (board.side_key_count + board.home_key_count));
-	for (uint8_t k = 0; k < n && k <= UI_SET_KEY_LAST - UI_SET_KEY_FIRST; k++)
-		if (ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + k)) == KEYFN_SELECTOR_TOGGLE)
-			return true;
+	uint16_t slots[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER };
+	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {
+		keyassign_set(slots, r, false, (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2u * r)));
+		keyassign_set(slots, r, true, (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2u * r + 1u)));
+	}
+	return keyassign_sends(board.keymap, board.keymap_len, board.side_keys, board.side_key_count, board.home_keys,
+			       board.home_key_count, slots, ACT_SELECTOR_TOGGLE);
+#else
+	return ui_has_action(ACT_SELECTOR_TOGGLE);
 #endif
-	return false;
 }
 
 // Whether the selector has something to step: the knob, or Up/Down while a key is set to Selector toggle
@@ -2685,8 +2697,16 @@ void ui_app_key(const input_event_t *ev)
 	// long press still unlocks (a long QUICK), whatever its long press does on Home
 	input_event_t home_ev;
 	if (ev->action >= ACT_HOME_KEY_1 && ev->action <= ACT_HOME_KEY_4) {
+		bool home = sp == 0 && !ui_st.entry && !ui_st.locked;
 		home_ev = *ev;
-		home_ev.action = ui_svc_home_key(ev->action, ev->gesture, sp == 0 && !ui_st.entry && !ui_st.locked);
+		home_ev.action = ui_svc_home_key(ev->action, ev->gesture, home);
+		if (home && home_ev.action == ACT_CONTEXT && ev->gesture != GESTURE_PRESS && ui_context_on_hold()) {
+			// The CONTEXT key's press does another function on Home and its hold is left at Default: the hold is
+			// the Context actions there, so Home keeps them (the talk target is a key function of its own)
+			if (ev->gesture == GESTURE_REPEAT)
+				return;
+			home_ev.gesture = GESTURE_PRESS;
+		}
 		if (home_ev.action == ACT_NONE)
 			return;
 		ev = &home_ev;

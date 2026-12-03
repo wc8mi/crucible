@@ -96,6 +96,39 @@ void keyassign_set(uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold, uin
 				  (uint16_t)((slots[1u + role] & 0xFF00u) | v);
 }
 
+// One side key's entry as its role's press and hold functions make it (keyassign_build)
+static void build_entry(keymap_entry_t *m, uint8_t press, uint8_t hold)
+{
+#if CONFIG_FM_TX_TONES
+	if (press == KEYFN_TONE_BURST) {
+		m->short_action = m->long_action = ACT_TONE_BURST;
+		m->raw_edges = true;
+		m->repeat = false;
+		return;
+	}
+#endif
+	if (press == KEYFN_MONITOR || (press == KEYFN_DEFAULT && m->raw_edges)) {
+		m->short_action = press == KEYFN_MONITOR ? ACT_MONITOR : m->short_action;
+		// Held for as long as the key is. A hold function of its own also runs (DMR channels: on FM the key is the
+		// squelch break and the UI drops it, #19); none: no long press
+		m->long_action = hold != KEYFN_DEFAULT ? fn_action[hold] : m->short_action;
+		m->raw_edges = true;
+		return;
+	}
+	if (m->raw_edges) {
+		// A hold key (monitor) gets a press of its own: its long press is nothing unless set
+		m->long_action = ACT_NONE;
+		m->raw_edges = false;
+	}
+	if (press != KEYFN_DEFAULT) {
+		m->short_action = fn_action[press];
+	}
+	if (hold != KEYFN_DEFAULT) {
+		m->long_action = fn_action[hold];
+	}
+	m->repeat = false;
+}
+
 void keyassign_build(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
 		     const uint16_t slots[KEYASSIGN_SLOTS], keymap_entry_t *out)
 {
@@ -106,39 +139,10 @@ void keyassign_build(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 			continue;
 		}
 		for (uint8_t i = 0; i < base_len; i++) {
-			keymap_entry_t *m = &out[i];
-			if (m->bit != side_keys[role]) {
-				continue;
-			}
-#if CONFIG_FM_TX_TONES
-			if (press == KEYFN_TONE_BURST) {
-				m->short_action = m->long_action = ACT_TONE_BURST;
-				m->raw_edges = true;
-				m->repeat = false;
+			if (out[i].bit == side_keys[role]) {
+				build_entry(&out[i], press, hold);
 				break;
 			}
-#endif
-			if (press == KEYFN_MONITOR || (press == KEYFN_DEFAULT && m->raw_edges)) {
-				m->short_action = press == KEYFN_MONITOR ? ACT_MONITOR : m->short_action;
-				// Held for as long as the key is. A hold function of its own also runs (DMR channels: on FM the
-				// key is the squelch break and the UI drops it, #19); none: no long press
-				m->long_action = hold != KEYFN_DEFAULT ? fn_action[hold] : m->short_action;
-				m->raw_edges = true;
-				break;
-			}
-			if (m->raw_edges) {
-				// A hold key (monitor) gets a press of its own: its long press is nothing unless set
-				m->long_action = ACT_NONE;
-				m->raw_edges = false;
-			}
-			if (press != KEYFN_DEFAULT) {
-				m->short_action = fn_action[press];
-			}
-			if (hold != KEYFN_DEFAULT) {
-				m->long_action = fn_action[hold];
-			}
-			m->repeat = false;
-			break;
 		}
 	}
 }
@@ -149,6 +153,43 @@ static uint8_t home_get(const uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, boo
 	uint8_t fn = keyassign_get(slots, role, hold);
 	return keyassign_home_allowed(fn, hold) ? fn : (uint8_t)KEYFN_DEFAULT;
 }
+
+bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
+		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action)
+{
+	for (uint8_t i = 0; i < base_len; i++) {
+		keymap_entry_t m = base[i];
+		uint8_t role = KEYASSIGN_ROLES;
+		for (uint8_t r = 0; r < side_key_count && r < KEYASSIGN_ROLES; r++) {
+			if (side_keys[r] == m.bit) {
+				role = r;
+				break;
+			}
+		}
+		for (uint8_t h = 0; role == KEYASSIGN_ROLES && h < home_count; h++) {
+			if (home_keys[h] == m.bit && side_key_count + h < KEYASSIGN_ROLES) {
+				role = (uint8_t)(side_key_count + h);
+			}
+		}
+		if (role < side_key_count) {
+			uint8_t press = keyassign_get(slots, role, false), hold = keyassign_get(slots, role, true);
+			if (press != KEYFN_DEFAULT || hold != KEYFN_DEFAULT) {
+				build_entry(&m, press, hold);	// both Default: the board's entry, as keyassign_build
+			}
+		} else if (role < KEYASSIGN_ROLES) {
+			// A home key: on Home a slot's function, or the key's own action where the slot is Default
+			// (keyassign_home_event)
+			uint8_t press = home_get(slots, role, false), hold = home_get(slots, role, true);
+			m.short_action = press != KEYFN_DEFAULT ? fn_action[press] : m.short_action;
+			m.long_action = hold != KEYFN_DEFAULT ? fn_action[hold] : m.long_action;
+		}
+		if (m.short_action == action || m.long_action == action) {
+			return true;
+		}
+	}
+	return false;
+}
+
 
 void keyassign_build_home(keymap_entry_t *out, uint8_t base_len, const uint8_t *home_keys, uint8_t home_count,
 			  uint8_t first_role, const uint16_t slots[KEYASSIGN_SLOTS])

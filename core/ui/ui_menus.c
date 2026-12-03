@@ -8754,8 +8754,9 @@ static const char *home_key_default(uint8_t id, int32_t v)
 			return TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
 		if (a == ACT_QUICK)	// ui_home_key; held, the lock key (ui_app_key)
 			return (k & 1u) ? TR(WORD_KEY_LOCK, "Key lock") : TR(KEYFN_VALUE_QUICK, "Quick");
-		if (a == ACT_CONTEXT)
-			return (k & 1u) ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") : TR(KEYFN_VALUE_CONTEXT, "Context");
+		if (a == ACT_CONTEXT)	// held: Context itself once the press has a function there (ui_context_on_hold)
+			return (k & 1u) && !ui_context_on_hold() ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") :
+				TR(KEYFN_VALUE_CONTEXT, "Context");
 	}
 	return NULL;
 }

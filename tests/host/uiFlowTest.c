@@ -2633,6 +2633,10 @@ static const flow_t flows_k[] = {
 	{ "K Knob sticky hidden with no Selector toggle key", "ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
 	{ "K Knob sticky shown with a Selector toggle key", SEL_KEY " ok 7 8", "up",
 	  "focus=Knob_sticky knobsticky=0", 1, false },
+	// A key left on Default whose board default is Selector toggle counts as one set to it (u99)
+	{ "K Knob sticky shown with a board default Selector toggle key", "defsel ok 7 8", "up",
+	  "focus=Knob_sticky knobsticky=0", 1, false },
+	{ "K board default Selector toggle: Up/Down step the zone", "defsel selkey", "up", "zone=1", 1, false },
 	{ "K Selector toggle: Volume", "softvol " SEL_KEY, "selkey", "knobjob=1 toast=Knob:_Volume", 1, false },
 	{ "K Selector toggle: Zone", "softvol " SEL_KEY " selkey", "selkey", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1,
 	  false },
@@ -2847,8 +2851,47 @@ static const flow_t flows_p[] = {
 	{ "P P1 hold set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back", "long:p1", "set57=4 power=5 locked=0", 1, false },
 	{ "P P1 hold moved: auto lock still locks", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back autolock:30", "wait:31000", "locked=1", 0, false },
 	{ "P P1 hold moved: a long P1 unlocks", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down ok ok ok long:back long:back long:back autolock:30 wait:31000", "long:p1", "locked=0 power=4", 1, false },
+	// A moved CONTEXT press with its hold left at Default: the hold opens the Context actions on Home (u99); set too,
+	// it does its own function
+	{ "P P2 press moved, hold Default: a hold on Home opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:16,4", "long:p2",
+	  "screen=actions", 1, false },
+	{ "P P2 press moved: Keys shows its hold as Context", "keyfn:16,4 ok down down down down down down ok down down down down down down down ok",
+	  "up up", "focus=P2_hold shows=Context", 2, false },
+	{ "P P2 press and hold moved: the hold does its own function", "call:9995678,3100,g wait:11000 keyfn:16,4 keyfn:17,5", "long:p2",
+	  "screen=home zone=1", 1, false },
+	{ "P P2 left at Default: Keys shows its hold as Talk target", "ok down down down down down down ok down down down down down down down ok",
+	  "up up", "focus=P2_hold shows=Talk_target", 2, false },
+	{ "P P2 left at Default: a hold on Home is the talk target", "call:9995678,3100,g wait:11000", "long:p2", "screen=picker", 1, false },
 	{ "P P2 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down down ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
 };
+// The DB25-D (u99): VOL is a side key whose own default is Selector toggle, held Volume. With no key set in Settings >
+// Keys, Knob sticky shows; a press is the knob's next job with a toast, a long press the volume screen, or the knob
+// lent back to Channels while it is on Volume. Set to another function, VOL keeps it and Knob sticky goes
+#if CONFIG_KEY_ASSIGN
+static const flow_t flows_d[] = {
+	{ "D Knob sticky shown with VOL on its default", "ok 7 8", "up", "focus=Knob_sticky knobsticky=0", 1, false },
+	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up", "focus=VOL_hold", 7, false },
+	{ "D VOL press: Volume", "softvol", "vol", "knobjob=1 toast=Knob:_Volume", 1, false },
+	{ "D VOL press: then Zone", "softvol vol", "vol", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1, false },
+	{ "D VOL press: round to Channel", "softvol vol vol", "vol", "knobjob=0 toast=Knob:_Channels hides=ZONE", 1,
+	  false },
+	{ "D VOL long press: the volume screen", "softvol", "long:vol", "screen=volume", 1, false },
+	{ "D VOL long press with the knob on Volume: lent to Channels", "softvol vol", "long:vol",
+	  "screen=home toast=Knob:_Channels", 1, false },
+	{ "D VOL set to Power: its press is Power", "softvol keyfn:8,4", "vol", "power=5 knobjob=0", 1, false },
+	{ "D VOL set to Power: Knob sticky hidden", "keyfn:8,4 ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
+	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
+	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99)
+	{ "D Keys lists P2 and P1 last of the keys", "ok 7 8", "up up up", "focus=P1_hold", 3, false },
+	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
+	{ "D P1 press set to Power", "keyfn:12,4", "p1", "power=5", 1, false },
+	{ "D P1 press moved: long OK on Home opens Quick", "keyfn:12,4", "long:ok", "screen=quick", 1, false },
+	{ "D P1 press moved: P1 is still Quick in a menu", "keyfn:12,4 ok", "p1", "screen=quick", 1, false },
+	{ "D P2 press set to Power", "keyfn:10,4", "p2", "power=5", 1, false },
+	{ "D P2 press moved, hold Default: a hold on Home opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:10,4", "long:p2",
+	  "screen=actions", 1, false },
+};
+#endif
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks
 static const flow_t flows_s[] = {
@@ -4125,6 +4168,10 @@ int main(void)
 		run_flow(&flows_f[i], gf, SIM_MAP_F, "F few keys");
 	for (size_t i = 0; i < sizeof flows_s / sizeof flows_s[0]; i++)
 		run_flow(&flows_s[i], sim_geom_find("128x64"), SIM_MAP_S, "S side keys");
+#if CONFIG_KEY_ASSIGN
+	for (size_t i = 0; i < sizeof flows_d / sizeof flows_d[0]; i++)
+		run_flow(&flows_d[i], sim_geom_find("160x128"), SIM_MAP_D, "D DB25-D");
+#endif
 	printf("# %d flows run\n", flows_run);
 #if CONFIG_RX_AGC
 	audio_annotation_checks();
