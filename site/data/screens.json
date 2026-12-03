@@ -908,6 +908,20 @@
     "DMR"
    ]
   },
+  "mic_level": {
+   "group": "settings",
+   "needs": [
+    "DMR",
+    "MIC_AUTO"
+   ]
+  },
+  "mic_reset": {
+   "group": "settings",
+   "needs": [
+    "DMR",
+    "MIC_AUTO"
+   ]
+  },
   "settings_keys_hold": {
    "group": "settings",
    "needs": [

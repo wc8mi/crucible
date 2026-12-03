@@ -118,6 +118,12 @@ spec = "docs/spec/radio-features.md"
 source = ["core/audio/mic_test.c", "core/audio/mic_test.h", "core/dsp/mic_meter.h", "core/radio/radio_sm.c"]
 manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for normal speech; Too loud or Clipping when shouting close; the reading follows Up and Down"
 
+[feature.mic_auto]
+switch = "MIC_AUTO"
+spec = "docs/spec/radio-features.md"
+source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/audio/tx_meter.c", "core/ui/ui_svc_radio.c"]
+manual = "Mic input auto On, Reset mic level. DMR: talk normally for 10 s, then the Mic level row reads about -25 dBFS and stays after power-off; shout close, the step goes down at once. FM: the next transmission starts at the learned step and sounds like DMR's level."
+
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
 spec = "docs/spec/settings-store.md"

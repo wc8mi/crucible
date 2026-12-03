@@ -60,6 +60,7 @@ is `tools/bringup.py list --radio <id>`.
 | `digital_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `tx_dc_block` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mic_test` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mic_auto` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `audio_agc_on_update` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `p25_tx_agc` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `p25_parrot` | off | off | off | off | off | off | off | off | off |
@@ -350,6 +351,8 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MIC_AUTO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -367,7 +370,6 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
 | `VOICE_PROMPTS` | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ |
-| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
@@ -393,6 +395,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 24,640* | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Off on the MD-380 until receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). Receive and transmit checked on air against the SDR bench on the DM-32UV and the DM-1701, receive, zone scan and dual watch on the MD-9600; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701, 424 B on the MD-380 |
 | Computed microphone DC removal before digital TX gain | `TX_DC_BLOCK` | — | — | Shared streaming blocker, reset per transmission, before P25 and AMBE (DMR, NXDN, YSF V/D) gain; enabled before the temporary P25 calibration capture. FM/RX unchanged. See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
 | Mic test: Settings > Talk & listen > Mic test meters speech after Mic gain, with the transmitter off, and gives a verdict | `MIC_TEST` | 4,340 | 5,100 | Digital voice only; FM isn't measured. Receive is paused while it is open. About 96 B of RAM ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
+| Mic input auto: learns the analog Mic input step while you talk, kept across power-off; My radio shows it and resets it | `MIC_AUTO` | 1,940 | — | Steps down on a clip, toward -25 dBFS on speech; digital voice paths feed it, FM transmits at the learned step unmetered. Needs `TX_MIC_LIMITER` and `RX_AGC`; does something only on a board with `hal_radio_t.mic_input` ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
 | Mic AGC and both Digital AGC switches set On after each firmware change | `AUDIO_AGC_ON_UPDATE` | 92 | — | A downstream opinion: off in this tree's defaults, on in Crucible (`config/crucible.mk`). The settings record keeps the last build that started (`fw_build`); the user's Off stays until the next firmware change. The same start turns DMR privacy off and sets Speaker back to the board's default. See [ADR 003, revision 1](crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update) |
 | P25 transmit microphone AGC | `P25_TX_AGC` | — | — | The P25 TX level enables automatic PCM gain and peak protection before IMBE encoding: the radio's TX default (-30 dBFS) while Digital AGC TX is On (the default). See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
 | Rich DMR and P25 caller identity in single and dual Home | `CALLER_DETAILS` | — | — | Needs `DMR`; preserves the numeric ID with database callsign and name. P25 labels require its opt-in lookup setting. Shares the deferred cache with `P25_ID_LOOKUP` ([p25.md](spec/p25.md) 7.3.1) |

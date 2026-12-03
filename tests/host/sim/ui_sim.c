@@ -544,6 +544,11 @@ static int sim_fm_rx = -1;
 static void r_fm_rx_level(int8_t db) { sim_fm_rx = db; }
 static const hal_radio_t fm_rx_radio = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level_default_db = 12,
 					 .fm_rx_level = r_fm_rx_level };
+// A board with a mic input step (the "micin" token), for Mic input auto's rows; "miclearn" gives it a learned step of
+// +2 and a speech level of -27 dBFS (ui_svc_stub.c's stand-in), "micfixed" turns Mic input auto off
+static void r_mic_input(int8_t steps) { (void)steps; }
+static const hal_radio_t mic_in_radio = { .mic_input = r_mic_input, .mic_input_db = 1 };
+void ui_svc_mic_auto_learn(int8_t step, int8_t avg_db);
 
 // The support info on About (docs/spec/support-info.md): an STM32F4, a small image to hash, a DMR and an RF chip
 static bool s_chip(hal_chip_t *c)
@@ -3333,6 +3338,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_MIC_AUTO - UI_SET_RAM_COUNT] = 1;	// Mic input auto on, as a new radio starts
 	ui_svc_ram_set(UI_SET_TX_LEVEL_P25, dagc_tx_choice_of_db(board.tx_level_default_db));	// the radio's, NXDN DMR's
 	ui_svc_ram_set(UI_SET_TX_LEVEL_NXDN, 0);
 #if CONFIG_NXDN
@@ -3507,6 +3513,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.p25.rx_nac = view.p25.tx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
 	view.p25.talk = 1;
 #endif
+	ui_svc_mic_auto_learn(0, -96);	// Mic input auto: nothing learned yet
 	board.radio = &fm_rx_radio;	// the store's FM receive level back to the top, as Speaker below
 	ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 12);
 	sim_fm_rx = -1;
@@ -5232,6 +5239,18 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "softvol") == 0) {	// this radio has no volume knob: the board sets the speaker volume
 		soft_volume = true;
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "micin") == 0) {		// this radio has a mic input step (hal_radio_t.mic_input)
+		board.radio = &mic_in_radio;
+		return true;
+	}
+	if (strcmp(t, "miclearn") == 0) {
+		ui_svc_mic_auto_learn(2, -27);
+		return true;
+	}
+	if (strcmp(t, "micfixed") == 0) {	// Mic input auto off: Mic input sets the step
+		ui_svc_setting_set(UI_SET_MIC_AUTO, 0);
 		return true;
 	}
 	if (strcmp(t, "am") == 0) {		// this radio receives air band AM (CAP_AM_RX), until the next reset

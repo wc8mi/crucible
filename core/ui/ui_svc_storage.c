@@ -488,6 +488,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : 0;
 	}
 #endif
+#if CONFIG_MIC_AUTO
+	case UI_SET_MIC_AUTO:
+		return (SETTINGS_FIELD(mic_auto) & SETTINGS_MIC_AUTO_ON) != 0;
+#endif
 #if CONFIG_DMR_PRIVACY
 	case UI_SET_PRIVACY_TYPE: {
 		uint8_t type = SETTINGS_FIELD(privacy_type[0]);
@@ -1089,6 +1093,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			st->tx_level_dmr = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value : 0);
 		else
 			st->tx_level_ysf = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value : 0);
+		settings_end(hal_millis());
+		return true;
+#endif
+#if CONFIG_MIC_AUTO
+	case UI_SET_MIC_AUTO:		// ui_svc_apply hands it on; the learned step stays
+		st = settings_begin();
+		st->mic_auto = settings_mic_auto_byte(value != 0, settings_mic_auto_step(st->mic_auto));
 		settings_end(hal_millis());
 		return true;
 #endif
