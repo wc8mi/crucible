@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.10.0, not released yet
 
+- **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
+  prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.
+  Settings > Sound > Voice prompts sets how much it says.
+
 - **Voice prompts: settings and two key functions** (Regula u80, builds with voice prompts). Settings > Sound >
   Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic). Say again and Say status are key functions; hold
   SK3 for Say status. Both speak at every level, Off included. About shows the voice pack's language and version.
