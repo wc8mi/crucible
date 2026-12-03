@@ -478,6 +478,13 @@ typedef struct {
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
 #endif
+#if CONFIG_VOICE_PROMPTS
+	// A prompt the radio starts by itself (voice-prompts.md 10): it waits for the speaker (say_due_poll)
+	uint8_t say_due;		// SAY_DUE_*, SAY_DUE_NONE = none
+	uint32_t say_due_ms;		// when it was set: dropped after RADIO_SAY_DUE_MS
+	uint32_t say_id;		// SAY_DUE_CALLER: the caller's number when there is no text
+	char say_text[CODEPLUG_NAME_LEN + 1];	// SAY_DUE_CALLER: the callsign or name, "" none
+#endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;
 	bool burst_key_owned;		// side-key release owns the burst or its TX denial

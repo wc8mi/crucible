@@ -5733,6 +5733,174 @@ static void test_voice_requests(void)
 	run(500);
 	voice_stop();
 }
+
+static void set_voice_1(radio_settings_t *s) { s->voice_level = 1; }
+static void set_voice_2(radio_settings_t *s) { s->voice_level = 2; }
+static void set_voice_3(radio_settings_t *s) { s->voice_level = 3; }
+static uint32_t vp_sentences(void)
+{
+	voice_stats_t v;
+	voice_get_stats(&v);
+	return v.sentences;
+}
+
+// Runs until a new sentence starts (true) or ms pass
+static bool vp_wait(uint32_t from, uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms && vp_sentences() == from; t += 25) {
+		run(25);
+	}
+	return vp_sentences() != from;
+}
+
+static unsigned vp_zero_calls;
+static bool vp_zero(int16_t *pcm, unsigned count)
+{
+	memset(pcm, 0, count * sizeof(pcm[0]));
+	return ++vp_zero_calls < 3u;
+}
+
+// The prompts the radio starts by itself, by level (voice-prompts.md 10): a channel's number at 1, its name or the
+// VFO frequency at 2, the mode on a mode change, the scan's channel once the call is over, the caller at 3; and the
+// DMR voice stream ducked 12 dB under a prompt
+static void test_voice_levels(void)
+{
+	static const char *const keys[] = {
+		"VOICE_DIGIT_1", "VOICE_DIGIT_2", "VOICE_DIGIT_5", "VOICE_DIGIT_9", "VOICE_WORD_TONE", "VOICE_WORD_OTHER",
+		"VOICE_LETTER_D", "VOICE_LETTER_M", "VOICE_LETTER_R", "VOICE_POINT", "VOICE_MEGAHERTZ",
+	};
+	audio_mux_reset();
+	start();
+	vp_size = voice_test_pack(vp_pack, keys, 11);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	const voice_clip_t *q;
+
+	// Off: a channel step says nothing
+	settings(set_voice_off);
+	uint32_t n0 = vp_sentences();
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.zone_pos == 1 && !voice_busy() && vp_sentences() == n0);
+	// Level 1: the channel's number in its zone ("Home" is 1, "Tone" 2), not its name
+	req(RREQ_ZONE_POS, 0);
+	settings(set_voice_1);
+	req(RREQ_CH_STEP, 1);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_DIGIT_2") && voice_say_queue(&q) == 1);
+	run(1000);
+	// A mode change on the same channel: the mode's letters
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_LETTER_D") && voice_say_queue(&q) == 3);
+	run(1000);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(1000);
+	// Level 2: the name; the zone's name only when the zone changed
+	settings(set_voice_2);
+	req(RREQ_ZONE_POS, 4);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_WORD_OTHER") && voice_say_queue(&q) == 1);
+	run(1000);
+	// The VFO: its frequency, with the point and the unit
+	n0 = vp_sentences();
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.vfo && vp_sentences() == n0 + 1u && voice_say_queue(&q) >= 2);
+	run(3000);
+	req(RREQ_VFO, 0);
+	run(3000);
+	// A request that moves nothing (the same position): nothing
+	n0 = vp_sentences();
+	req(RREQ_ZONE_POS, sm.view.zone_pos);
+	CHECK(vp_sentences() == n0);
+	// Transmitting: nothing
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_CH_STEP, 1);
+	CHECK(!voice_busy());
+	req(RREQ_PTT, 0);
+	run(1000);
+
+	// Level 2, the scan: it holds on "Other"; nothing while the call is heard, the name once it ended
+	req(RREQ_ZONE_POS, 0);
+	run(1000);
+	signal_on(0, 145500000, 30, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 200 && !(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);
+	n0 = vp_sentences();
+	run(2000);
+	CHECK(vp_sentences() == n0 && !voice_busy());
+	hw.sig[0].hz = 0;
+	CHECK(vp_wait(n0, 2000) && voice_say_first() == voice_key_hash("VOICE_WORD_OTHER"));
+	CHECK(sm.view.scan_phase == SCAN_PH_RESUME);
+	run(RADIO_SCAN_DELAY_MS + 500);
+	// ... and dropped when the scan was stopped before the call ended
+	hw.sig[0].hz = 145500000;
+	for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_SCAN, RSCAN_STOP);
+	n0 = vp_sentences();
+	hw.sig[0].hz = 0;
+	CHECK(!vp_wait(n0, 3000));
+
+	// Level 3: the DMR caller once the call is over; no ID database here, so its number (9995555)
+	start();
+	CHECK(voice_play_status() == VOICE_PACK_OK);
+	settings(set_voice_3);
+	req(RREQ_ZONE_POS, 5);
+	run(2000);
+	signal_on(0, 438500000, 30, no_tone);
+	hw.sig[0].tdma = true;
+	air.on = true;
+	air.hz = 438500000;
+	air.t0 = now + 300;
+	air.dst = 9;
+	air.lc_at = 1;
+	for (int i = 0; i < 200 && sm.view.dmr.state != RDMR_RX; i++) {
+		run(25);
+	}
+	CHECK(sm.view.dmr.state == RDMR_RX);
+	n0 = vp_sentences();
+	run(1000);
+	CHECK(vp_sentences() == n0);
+	air.on = false;
+	hw.sig[0].hz = 0;
+	CHECK(vp_wait(n0, 4000) && voice_say_first() == voice_key_hash("VOICE_DIGIT_9") && voice_say_queue(&q) == 7);
+	run(4000);
+
+	// Ducking: a prompt mixed into the voice stream leaves the stream at a quarter (-12 dB)
+	int16_t blk[AUDIO_BLOCK_SAMPLES];
+	vp_zero_calls = 0;
+	beep_play_pcm(vp_zero, 100, true);
+	bool mixed = false;
+	for (int k = 0; k < 20 && !mixed; k++) {
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			blk[i] = 4000;
+		}
+		beep_mix(blk);
+		mixed = blk[0] != 4000;
+	}
+	bool quarter = mixed;
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		quarter &= blk[i] == 1000;
+	}
+	CHECK(quarter);
+	for (int k = 0; k < 20; k++) {
+		beep_mix(blk);
+	}
+	// A tone beep is not ducked
+	beep_play(BEEP_KEY, 50, true);
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 4000;
+	}
+	beep_mix(blk);
+	CHECK(blk[0] == 4000 || blk[0] > 2000);
+	for (int k = 0; k < 20; k++) {
+		beep_mix(blk);
+	}
+	voice_stop();
+}
 #endif
 
 int main(void)
@@ -5742,6 +5910,7 @@ int main(void)
 #endif
 #if CONFIG_VOICE_PROMPTS
 	test_voice_requests();
+	test_voice_levels();
 #endif
 	test_radio_deadlines();
 	test_scan_engine();

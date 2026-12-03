@@ -4159,6 +4159,29 @@ static void night_checks(void)
 #endif
 
 // Home's talk target line drops a contact name that only repeats the ID ("TG 201 TG 201" on the DB25-D, 2026-10-17)
+#if CONFIG_VOICE_PROMPTS
+// A new key stops the prompt playing (voice-prompts.md 10): every key press, not PTT
+static int say_stops;
+void ui_svc_say_stop(void) { say_stops++; }
+
+static int check_key_stops_prompt(void)
+{
+	char err[160];
+	sim_reset(sim_geom_find("160x120i5"), SIM_MAP_K);
+	say_stops = 0;
+	if (!sim_run("ok back", err, sizeof err) || say_stops != 2) {
+		printf("FAIL key stops prompt: %d stops after two keys %s\n", say_stops, err);
+		return 1;
+	}
+	say_stops = 0;
+	if (!sim_run("ptt", err, sizeof err) || say_stops != 0) {
+		printf("FAIL key stops prompt: PTT made %d stops %s\n", say_stops, err);
+		return 1;
+	}
+	return 0;
+}
+#endif
+
 static int check_name_is_id(void)
 {
 	int bad = 0;
@@ -4447,6 +4470,10 @@ int main(void)
 #endif
 	if (check_name_is_id() != 0)
 		return 1;
+#if CONFIG_VOICE_PROMPTS
+	if (check_key_stops_prompt() != 0)
+		return 1;
+#endif
 #if CONFIG_SATELLITE_TLE
 	if (check_satellite_countdowns() != 0)
 		return 1;

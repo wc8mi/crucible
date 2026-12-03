@@ -343,6 +343,15 @@ static inline bool voice_streaming(void)
 
 #if CONFIG_BEEP
 // The level a beep plays at, and whether it is mixed into the voice stream (running) or has its own stream
+#if CONFIG_VOICE_PROMPTS
+// Prompts the radio starts by itself wait for the speaker (say_due_poll), and are dropped after this long
+#define RADIO_SAY_DUE_MS	30000u
+#define SAY_DUE_NONE		0x00u
+#define SAY_DUE_SCAN		0x01u	// level 2: the channel a scan stopped on
+#define SAY_DUE_CALLER		0x02u	// level 3: the caller of the call that ended
+static void say_caller_take(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 static uint8_t beep_level_now(const radio_sm_t *sm)
 {
 	uint8_t level = sm->set.beep_level;
@@ -2906,6 +2915,11 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 	}
 	uint8_t st = sm->view.dmr.state;
 	if (st != sm->dmr_prev_state) {
+#if CONFIG_VOICE_PROMPTS
+		if (sm->dmr_prev_state == RDMR_RX && (st == RDMR_IDLE || st == RDMR_RX_OTHER)) {
+			say_caller_take(sm, now_ms);
+		}
+#endif
 		if (!sm->view.ch.no_beep) {
 			if (st == RDMR_TX && !early) {
 				permit_play(sm, BEEP_TX_PERMIT);
@@ -6013,6 +6027,12 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	if (sc->phase == SCAN_PH_HOLD && was != SCAN_PH_HOLD && was != SCAN_PH_RESUME && sm->set.scan_beep) {
 		beep(sm, BEEP_SCAN_HOLD);
 	}
+#if CONFIG_VOICE_PROMPTS
+	if (sc->phase == SCAN_PH_HOLD && was != SCAN_PH_HOLD && was != SCAN_PH_RESUME && sm->set.voice_level >= 2u) {
+		sm->say_due |= SAY_DUE_SCAN;	// said once the call is over (say_due_poll)
+		sm->say_due_ms = now_ms;
+	}
+#endif
 	scan_publish(sm);
 }
 
@@ -8124,6 +8144,11 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		if (sm->air_played && !sm->view.ch.no_beep) {
 			beep(sm, BEEP_CALL_END);	// a call we played ended (its switch is in beep())
 		}
+#if CONFIG_VOICE_PROMPTS
+		if (sm->air_played) {
+			say_caller_take(sm, now_ms);
+		}
+#endif
 		sm->air_played = false;
 		changed(sm);
 	}
@@ -10734,6 +10759,184 @@ static void beep_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 }
 
 #if CONFIG_VOICE_PROMPTS
+// The mode's letters, as ui_mode_name shows them; spelled, never phonetic ("D M R")
+static const char *say_mode_name(uint8_t m)
+{
+	return m == RADIO_MODE_DMR ? "DMR" : m == RADIO_MODE_P25 ? "P25" : m == RADIO_MODE_NXDN ? "NXDN" :
+	       m == RADIO_MODE_YSF ? "YSF" : m == RADIO_MODE_M17 ? "M17" : "FM";
+}
+
+// Where the radio is, so a request that moved it can say where it went (say_change)
+typedef struct {
+	uint16_t zone, pos;
+	uint32_t hz;
+	bool vfo;
+	uint8_t mode;
+} say_where_t;
+
+static void say_where(const radio_sm_t *sm, say_where_t *w)
+{
+	const radio_view_t *v = &sm->view;
+	w->zone = v->zone_index;
+	w->pos = v->zone_pos;
+	w->hz = v->ch.rx_hz;
+	w->vfo = v->vfo;
+	w->mode = v->ch.mode;
+}
+
+// A word of letters and digits, both, 3 to 8 long: spelled as a callsign
+static bool say_callsign_like(const char *w)
+{
+	bool letter = false, digit = false;
+	size_t n = 0;
+	for (; w[n] != '\0'; n++) {
+		char c = w[n];
+		if (c >= '0' && c <= '9') {
+			digit = true;
+		} else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+			letter = true;
+		} else {
+			return false;
+		}
+	}
+	return letter && digit && n >= 3u && n <= 8u;
+}
+
+// A caller: the first word spelled when it is a callsign ("KF8S Dave"), else the text as a name, else the number
+static void say_who(const char *text, uint32_t id, bool phonetic)
+{
+	char w[CODEPLUG_NAME_LEN + 1];
+	size_t n = 0;
+	while (text[n] != '\0' && text[n] != ' ' && n < sizeof w - 1u) {
+		w[n] = text[n];
+		n++;
+	}
+	w[n] = '\0';
+	if (n != 0u && say_callsign_like(w)) {
+		voice_say_spell(w, phonetic);
+	} else if (text[0] != '\0') {
+		voice_say_name(text, phonetic);
+	} else if (id != 0u) {
+		voice_say_number((int32_t)id);
+	}
+}
+
+// A request moved the radio (a channel, the zone, the VFO, the mode): level 1 says the channel's number in its zone
+// or the mode, level 2 the zone and channel names or the VFO frequency (voice-prompts.md 10). A miss is silent.
+// noinline: its frame stays off radio_sm_request's other paths (the static stack check)
+static __attribute__((noinline)) void say_change(radio_sm_t *sm, const say_where_t *was)
+{
+	const radio_view_t *v = &sm->view;
+	uint8_t lv = sm->set.voice_level;
+	bool ph = sm->set.voice_phonetic;
+	bool moved = v->vfo != was->vfo ||
+		     (v->vfo ? v->ch.rx_hz != was->hz : v->zone_index != was->zone || v->zone_pos != was->pos);
+	if (lv == 0u || sm->ptt || v->state == RS_TX || (!moved && v->ch.mode == was->mode)) {
+		return;
+	}
+	if (moved) {
+		sm->say_due &= (uint8_t)~SAY_DUE_SCAN;	// that stop is left behind
+	}
+	voice_say_begin();
+	if (!moved) {
+		voice_say_spell(say_mode_name(v->ch.mode), false);
+	} else if (v->vfo) {
+		if (lv >= 2u) {
+			voice_say_freq(v->ch.rx_hz, true);
+		}
+	} else if (lv >= 2u) {
+		if (!was->vfo && v->zone_index != was->zone) {
+			voice_say_name(v->zone_name, ph);
+		}
+		voice_say_name(v->ch.name, ph);
+	} else {
+		voice_say_number((int32_t)v->zone_pos + 1);
+	}
+	(void)voice_say_start(beep_level_now(sm), beep_shared_now());
+}
+
+// A received call ended: at level 3 its caller is said once the speaker is free (say_due_poll)
+static void say_caller_take(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->set.voice_level < 3u) {
+		return;
+	}
+	const radio_view_t *v = &sm->view;
+	const char *t = "";
+	uint32_t id = 0;
+	switch (v->ch.mode) {
+#if CONFIG_DMR
+	case RADIO_MODE_DMR: {
+		const radio_dmr_call_t *c = v->dmr.last.src != 0u ? &v->dmr.last : &v->dmr.call;
+		t = v->dmr.alias[0] != '\0' ? v->dmr.alias : c->src_name;
+		id = c->src;
+		break;
+	}
+#endif
+#if CONFIG_P25
+	case RADIO_MODE_P25: id = v->p25.src; break;
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN: id = v->nxdn.src; break;
+#endif
+#if CONFIG_YSF
+	case RADIO_MODE_YSF: t = v->ysf.src; break;
+#endif
+#if CONFIG_M17
+	case RADIO_MODE_M17: t = v->m17.src; break;
+#endif
+	default: break;
+	}
+	if (t[0] == '\0' && id == 0u) {
+		return;
+	}
+	size_t n = 0;
+	while (t[n] != '\0' && n < sizeof sm->say_text - 1u) {
+		sm->say_text[n] = t[n];
+		n++;
+	}
+	sm->say_text[n] = '\0';
+	sm->say_id = id;
+	sm->say_due |= SAY_DUE_CALLER;
+	sm->say_due_ms = now_ms;
+}
+
+// The prompts the radio started, once nothing is heard, sent or played: the scan's channel, then the caller.
+// noinline: off radio_sm_poll's frame
+static __attribute__((noinline)) void say_due_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->say_due == SAY_DUE_NONE) {
+		return;
+	}
+#if CONFIG_SCAN
+	if (sm->scan.phase != SCAN_PH_HOLD && sm->scan.phase != SCAN_PH_RESUME) {
+		sm->say_due &= (uint8_t)~SAY_DUE_SCAN;	// the scan went on, or stopped elsewhere
+	}
+#endif
+	if (sm->say_due == SAY_DUE_NONE || sm->set.voice_level == 0u || now_ms - sm->say_due_ms > RADIO_SAY_DUE_MS) {
+		sm->say_due = SAY_DUE_NONE;
+		return;
+	}
+	if (sm->ptt || sm->view.state != RS_IDLE || beep_busy() || voice_busy()) {
+		return;
+	}
+	const radio_view_t *v = &sm->view;
+	bool ph = sm->set.voice_phonetic;
+	voice_say_begin();
+	if ((sm->say_due & SAY_DUE_SCAN) != 0u) {
+		if (v->vfo) {
+			voice_say_freq(v->ch.rx_hz, true);
+		} else {
+			voice_say_name(v->ch.name, ph);
+		}
+	}
+	if ((sm->say_due & SAY_DUE_CALLER) != 0u) {
+		say_who(sm->say_text, sm->say_id, ph);
+	}
+	sm->say_due = SAY_DUE_NONE;
+	(void)voice_say_start(beep_level_now(sm), beep_shared_now());
+}
+
 // A prompt the user asked for (radio_req_say), built here so the UI only posts. Explicit requests speak at every
 // Voice prompts level, Off too: the level chooses the prompts the radio starts by itself (voice-prompts.md 10).
 // noinline: its frame stays off radio_sm_request's other paths (the static stack check)
@@ -10748,11 +10951,8 @@ static __attribute__((noinline)) void say_request(radio_sm_t *sm, const radio_re
 	}
 	if (req->arg == RADIO_SAY_STATUS) {
 		const radio_view_t *v = &sm->view;
-		uint8_t m = v->ch.mode;
-		const char *mode = m == RADIO_MODE_DMR ? "DMR" : m == RADIO_MODE_P25 ? "P25" : m == RADIO_MODE_NXDN ? "NXDN" :
-				   m == RADIO_MODE_YSF ? "YSF" : m == RADIO_MODE_M17 ? "M17" : "FM";	// as ui_mode_name
 		voice_say_begin();
-		voice_say_status(v->vfo ? NULL : v->ch.name, v->vfo ? v->ch.rx_hz : 0u, mode,
+		voice_say_status(v->vfo ? NULL : v->ch.name, v->vfo ? v->ch.rx_hz : 0u, say_mode_name(v->ch.mode),
 				 board_has_battery() && v->battery_pct != 0u ? (int16_t)v->battery_pct : -1, sm->set.voice_phonetic);
 	} else if (req->arg == RADIO_SAY_KEY) {
 		voice_say_begin();
@@ -11212,6 +11412,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		vfo_pick = o->vfo && o->pos == sm->vfo_idx ? !sm->vfo_idx : sm->vfo_idx;
 	}
 #endif
+#if CONFIG_VOICE_PROMPTS
+	// A request that moves the radio says where it went (say_change)
+	say_where_t say_was;
+	bool say_watch = (flags & RQ_RETUNES) != 0;
+	if (say_watch) {
+		say_where(sm, &say_was);
+	}
+#endif
 	if ((flags & RQ_RETUNES) != 0) {
 		scan_stop(sm, dual_running(sm), now_ms);	// dual watch: the change starts from the selected one
 	}
@@ -11385,6 +11593,11 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	default:
 		break;
 	}
+#if CONFIG_VOICE_PROMPTS
+	if (say_watch) {
+		say_change(sm, &say_was);
+	}
+#endif
 	persist(sm, now_ms);
 }
 
@@ -11850,6 +12063,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// Never on the air (docs/spec/voice-prompts.md 8): PTT stops a prompt
 	if (voice_busy() && (sm->ptt || sm->view.state == RS_TX))
 		voice_stop();
+	say_due_poll(sm, now_ms);
 	voice_service();
 #endif
 #if CONFIG_VIBRATE
