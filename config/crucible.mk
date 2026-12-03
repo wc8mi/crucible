@@ -17,6 +17,8 @@ CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
 MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
+MAXIMAL_SKIP += BACKLIGHT_TEST
 
 # M17 voice (docs/crucible/adr/006-m17.md 9): on in every Crucible build since its gate passed, a clean two-way call
 # between an STM32F4 radio and a C-SKY one (7f5b1f5a, 2026-11-28). CONFIG_M17=n on the command line builds without

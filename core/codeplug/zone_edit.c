@@ -305,6 +305,24 @@ zone_edit_result_t zone_edit_rename(uint16_t zone, const char *name)
 	return r;
 }
 
+#if CONFIG_ZONE_PRIORITY
+zone_edit_result_t zone_edit_priority(uint16_t zone, uint16_t channel, bool on)
+{
+	storage_lock();
+	zone_edit_result_t r = load(zone);
+	if (r == ZONE_EDIT_OK && zone_list_find(&work, channel) < 0) {
+		r = ZONE_EDIT_NO_CHANNEL;
+	}
+	// Clear only the channel's own mark: a clear queued behind another channel's set leaves that one
+	if (r == ZONE_EDIT_OK && (on || work.priority == channel)) {
+		work.priority = on ? channel : 0;
+		r = write_back(zone);
+	}
+	storage_unlock();
+	return r;
+}
+#endif
+
 zone_edit_result_t zone_edit_delete(uint16_t zone)
 {
 	storage_lock();
@@ -352,6 +370,9 @@ static zone_edit_result_t run(const zone_op_t *op, uint16_t *index)
 	case ZONE_OP_RENAME: return zone_edit_rename(op->zone, op->name);
 	case ZONE_OP_DELETE: return zone_edit_delete(op->zone);
 	case ZONE_OP_NEW: return zone_edit_new(op->name, index);
+#if CONFIG_ZONE_PRIORITY
+	case ZONE_OP_PRIORITY: return zone_edit_priority(op->zone, op->channel, op->dir != 0);
+#endif
 	default: return ZONE_EDIT_FAILED;
 	}
 }

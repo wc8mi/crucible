@@ -563,6 +563,8 @@ typedef struct {
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
 	radio_scan_time_t scan_t[2];	// this scan's empty stops: [0] the same mode as the stop before, [1] another
 	uint16_t scan_quiet;	// ... of them, left early: clearly empty before the dwell (radio-features.md 2, early exit)
+	uint16_t scan_prio_pos;	// the zone's priority channel being watched: its position, 0xFFFF none (radio-features.md 2)
+	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
