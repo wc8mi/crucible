@@ -56,6 +56,8 @@ static const uint8_t fac_u[4] = { 65, 69, 79, 119 }, fac_v[4] = { 62, 67, 71, 11
 static void factory_fill(void)
 {
 	memset(sec, 0xFF, sizeof sec);
+	memset(&sec[0][0x30], 100, 9);	// the front-end tuning rows (UHF 0x30, VHF 0x39): a level needs its band's
+	memset(&sec[0][0x39], 50, 5);
 	for (uint8_t r = 0; r < 4; r++) {
 		for (uint8_t i = 0; i < 9; i++) {
 			sec[(pa_off_u[r] + i) / 256][(pa_off_u[r] + i) % 256] = (uint8_t)(fac_u[r] + i);	// rising with frequency
