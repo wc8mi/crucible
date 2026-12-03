@@ -142,6 +142,15 @@
 #define SEL_KEY		"keyfn:0,25"
 #define STICKY_ON	"ok 7 8 up ok long:back"
 
+// Settings > Keys: Satellite is the last value, in a build with satellite tracking (KEYFN_SATELLITE, Regula u112)
+#if CONFIG_SATELLITE_TLE
+#define K_HOLD_SATELLITE(setup)	{ "K top key hold: Satellite last", setup, "ok", "set47=26 shows=Satellite", 1, false },
+#define K_HOLD_SAT_OK		" ok"
+#else
+#define K_HOLD_SATELLITE(setup)
+#define K_HOLD_SAT_OK		""
+#endif
+
 static int fails, flows_run;
 
 typedef struct {
@@ -311,6 +320,17 @@ static const flow_t flows[] = {
 	  "screen=home sattracking=0", 1, false },
 	{ "Satellite tracking survives quick settings", "ok 6 9 ok", "quick back",
 	  "screen=satellite sattracking=1", 2, false },
+	// A key set to Satellite (KEYFN_SATELLITE, Regula u112): the pass list, Back where the user was; while tracking,
+	// back down to the live screen; on a satellite screen, Home
+	{ "A Satellite key mapped as a CPS would", "keyfn:0,26", "", "screen=home", 0, false },
+	{ "A Satellite key on Home opens the pass list", "", "satkey", "screen=satellite-passes shows=Next_passes", 1, false },
+	{ "Back from the Satellite key's pass list returns Home", "satkey", "back", "screen=home", 1, false },
+	{ "Back from the Satellite key's pass list returns to the menu", "ok", "satkey back", "screen=hub", 2, false },
+	{ "A Satellite key on the pass list goes Home", "satkey", "satkey", "screen=home", 1, false },
+	{ "A Satellite key while tracking returns to the live screen", "ok 6 9 ok quick", "satkey",
+	  "screen=satellite sattracking=1", 1, false },
+	{ "A Satellite key on the live screen goes Home and stops tracking", "ok 6 9 ok", "satkey",
+	  "screen=home sattracking=0 toast=Tracking_stopped", 1, false },
 	{ "Satellite tracking stops after it was already stopped", "ok 6 9 ok ok", "back",
 	  "screen=satellite-passes sattracking=0 toast=none", 1, false },
 	{ "Satellite stop failure is reported", "ok 6 9 ok satstopfail", "back",
@@ -2718,17 +2738,19 @@ static const flow_t flows_k[] = {
 	  1, false },
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=0", 1, false },
+	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+	  "ok", "set47=0", 1, false },
 #else
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=0", 1, false },
+	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+	  "ok", "set47=0", 1, false },
 #endif
 	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },

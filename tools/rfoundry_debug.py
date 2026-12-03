@@ -217,7 +217,7 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "red": 6, "quick": 7, "star": 7, "context": 8, "hash": 8, "ptt": 19, "monitor": 20, "tt": 21,
            "talk_target": 21, "emergency": 22, "enc": 23, "user1": 24, "user2": 25, "user3": 26, "user4": 27,
            "volume": 36, "vfo_toggle": 37, "select_ab": 49, "knob_zone": 50,
-           "selector_toggle": 51}
+           "selector_toggle": 51, "satellite": 52}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
