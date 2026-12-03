@@ -15245,15 +15245,49 @@ static void test_detour(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	run(50);
 	CHECK(sm.scan.kind == SCAN_ZONE);
-	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// (a mark waits for pending saves)
-	detour_req(RADIO_DETOUR_MARK, 3000);
-	CHECK(sm.view.detour.armed);
+	uint16_t origin = sm.scan.origin_pos;
+	detour_req(RADIO_DETOUR_MARK, 3000);		// the first mark stops the scan, as Cancel does (u98) ...
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF && sm.view.zone_pos == origin);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// (a mark waits for pending saves: the runner flushes)
+	detour_req(RADIO_DETOUR_MARK, 3000);		// ... the runner's next one arms
+	CHECK(sm.view.detour.armed && sm.detour.pos == origin && sm.detour.scan_kind == SCAN_ZONE);
 	req(RREQ_ZONE, 1);
 	run(50);
 	CHECK(sm.scan.kind != SCAN_ZONE);
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	CHECK(!sm.view.detour.armed && sm.view.detour.restored && sm.view.zone_index == 0);
 	CHECK(sm.scan.kind == SCAN_ZONE && sm.scan.origin_pos == sm.detour.pos);	// from where the mark found it
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+
+	// ... and once the sweep has moved on (u98): the mark stops it as Cancel does, back on the channel it started
+	// from, so home is the stored position and the return finds it
+	req(RREQ_SCAN, RSCAN_ZONE);
+	origin = sm.scan.origin_pos;
+	for (int i = 0; i < 400 && sm.view.zone_pos == origin; i++) {
+		run(10);
+	}
+	CHECK(sm.scan.kind == SCAN_ZONE && sm.view.zone_pos != origin);	// on a stop the sweep reached
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF && sm.view.zone_pos == origin);
+	run(500);					// long past a scan step: nothing moves home
+	CHECK(sm.view.zone_pos == origin);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(sm.view.detour.armed && sm.detour.pos == origin && sm.detour.scan_kind == SCAN_ZONE);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && sm.view.detour.restored);
+	CHECK(sm.scan.kind == SCAN_ZONE && sm.scan.origin_pos == origin);	// running again, from home
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+
+	// A mark that stopped a scan and never armed (the runner gave up): its return starts the scan again
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(50);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_ZONE);
 	req(RREQ_SCAN, RSCAN_STOP);
 	run(50);
 

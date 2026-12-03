@@ -406,6 +406,7 @@ size_t dl_detour_request(dl_detour_t *d, const dl_detour_ops_t *o, const uint8_t
 		d->deadline_ms = deadline(s, now_ms);
 		d->runs++;
 		o->mark(s * 1000u + DL_DETOUR_BACKSTOP_MS);	// armed already: only the core's backstop moves
+		d->mark_ms = now_ms;
 		if (!active) {
 			d->result = DL_ST_OK;
 			d->asked = false;
@@ -513,6 +514,10 @@ void dl_detour_poll(dl_detour_t *d, const dl_detour_ops_t *o, uint32_t now_ms)
 			d->n = d->at = 0;
 			o->ret();		// in case the mark landed after all
 			set_phase(d, DL_DETOUR_IDLE, now_ms);
+		} else if ((now_ms - d->mark_ms) >= DL_DETOUR_REMARK_MS) {
+			// Again: the last one may only have prepared (a scan cancelled) or met a save still waiting
+			o->mark((uint32_t)(d->deadline_ms - now_ms) + DL_DETOUR_BACKSTOP_MS);
+			d->mark_ms = now_ms;
 		}
 		break;
 	case DL_DETOUR_CLEAR:
