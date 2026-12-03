@@ -67,9 +67,11 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 		(unsigned)c.c2_frames, (unsigned)c.c2_concealed, (unsigned)c.c2_underruns, (unsigned)c.c2_overflows,
 		(unsigned)c.tx_encoded);
 	// Transmit levels: blocks the peak limit cut, blocks clipped before the leveler (lower Mic input, not the TX
-	// level), the latest transmission's loudest mic sample and the leveler's gain (65536 = unity)
-	dl_text(t, "m17.tx_limited=%u\nm17.tx_clipped=%u\nm17.tx_mic_peak=%u\nm17.tx_gain_q16=%u\n",
-		(unsigned)c.tx_limited, (unsigned)c.tx_clipped, (unsigned)c.tx_mic_peak, (unsigned)c.tx_gain_q16);
+	// level), the latest transmission's loudest mic sample and the leveler's gain (65536 = unity), and its mic blocks
+	// the mic gate sent as silence (a beep the mic heard)
+	dl_text(t, "m17.tx_limited=%u\nm17.tx_clipped=%u\nm17.tx_mic_peak=%u\nm17.tx_gain_q16=%u\nm17.tx_mic_muted=%u\n",
+		(unsigned)c.tx_limited, (unsigned)c.tx_clipped, (unsigned)c.tx_mic_peak, (unsigned)c.tx_gain_q16,
+		(unsigned)c.tx_mic_muted);
 	// The latest transmission's mic pace: blocks, their time and its gaps. 20000 us a block is 8 kHz;
 	// tx_mic_us_per_block above it is a mic sampled slower (a voice sent high, the engine short of frames: tx_filler)
 	dl_text(t, "m17.tx_mic_blocks=%u\nm17.tx_mic_span_us=%u\nm17.tx_mic_us_per_block=%u\n",

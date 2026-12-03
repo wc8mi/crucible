@@ -9850,30 +9850,49 @@ static const hal_audio_t *pcm_audio(void)
 }
 #endif
 
-#if CONFIG_DMR && CONFIG_BEEP
-// The mic gate of the AMBE voice path (ambeVoiceSetMicGate, DMR and NXDN): a beep's echo, or a sound on the speaker's
-// second output (it plays later than the stream's), unless a host audio session's samples replace the mic (they never
-// hear the speaker), or a board whose audio path drops the speaker audio while DMR is on air
-// (hal_audio_t.speaker_blocked) transmits DMR: its speaker sounds nothing the mic could hear. NXDN has no such hold.
-// Audio task
-static bool dmr_mic_gate(void)
+#if CONFIG_BEEP && (CONFIG_DMR || CONFIG_M17 || (CONFIG_P25 && CONFIG_IMBE))
+// The mic gate of every voice path that transmits (docs/spec/radio-features.md 4): the AMBE one (DMR, NXDN, YSF DN and
+// VD), M17's and P25's. Closed while a beep's sound can reach the mic (beep_mic_echo: from the block after it first
+// sounded until its audio has left the board and a tail has passed), or while a sound is on the speaker's second output (it plays later than the
+// stream's), so a talk permit or any other beep never goes on air with the voice. Open when a host audio session's
+// samples replace the mic (they never hear the speaker), or when DMR itself transmits on a board whose audio path drops
+// the speaker audio for the whole of a DMR transmission (hal_audio_t.speaker_blocked): its speaker sounds nothing the
+// mic could hear. NXDN and YSF on the same voice path have no such hold. Audio task
+static bool tx_mic_gate_for(bool dmr)
 {
 #if CONFIG_NET_USRP
 	if (audio_mux_host_mic()) {
 		return false;
 	}
 #endif
-	if (board.audio != NULL && board.audio->speaker_blocked != NULL) {
-#if CONFIG_NXDN
-		if (!radio_nxdn_running()) {
-			return false;
-		}
-#else
+	if (dmr && board.audio != NULL && board.audio->speaker_blocked != NULL) {
 		return false;
-#endif
 	}
 	return beep_mic_echo() || spk_aux_busy(board.audio);
 }
+
+#if CONFIG_DMR
+// The AMBE voice path's: DMR unless NXDN or YSF runs it
+static bool dmr_mic_gate(void)
+{
+	bool dmr = true;
+#if CONFIG_NXDN
+	dmr = dmr && !radio_nxdn_running();
+#endif
+#if CONFIG_YSF
+	dmr = dmr && !radio_ysf_running();
+#endif
+	return tx_mic_gate_for(dmr);
+}
+#endif
+
+#if CONFIG_M17 || (CONFIG_P25 && CONFIG_IMBE)
+// The air modes' own voice paths (M17, P25)
+static bool air_mic_gate(void)
+{
+	return tx_mic_gate_for(false);
+}
+#endif
 #endif
 
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
@@ -9996,7 +10015,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	radio_m17_seed(st.m17_vfo, st.m17_dest);
 #if CONFIG_BEEP
 	radio_m17_set_mixer(beep_mix);	// beeps while the M17 voice stream owns the PCM audio
-	radio_m17_set_mic_gate(beep_mic_echo);	// and none of them on air
+	radio_m17_set_mic_gate(air_mic_gate);	// and none of them on air
 #endif
 #endif
 #if CONFIG_DSTAR
@@ -10007,7 +10026,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	radio_p25_seed(st.p25_nac, st.p25_tg);	// the stored radio default, here only as NXDN's
 #if CONFIG_IMBE && CONFIG_BEEP
 	p25VoiceSetMixer(beep_mix);
-	p25VoiceSetMicGate(beep_mic_echo);
+	p25VoiceSetMicGate(air_mic_gate);	// ... and kept off the air (tx_mic_gate_for)
 #endif
 #endif
 
