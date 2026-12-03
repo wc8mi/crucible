@@ -748,3 +748,9 @@ switch = "SIGNAL_METER"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_signal.h", "core/ui/ui_screens.c", "core/ui/ui_dual.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/radio/radio_sm.c"]
 manual = ["Check the receive meter and source letter in analog and digital reception, correction in both bands, and return of ordinary controls after reception."]
+
+[feature.rssi_graph]
+switch = "RSSI_GRAPH"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_rssi.c", "core/ui/ui_menus.c"]
+manual = ["Open Tools > RSSI graph, key a nearby radio on the channel, and check the graph follows the signal meter's dBm; change the window and the scale."]
