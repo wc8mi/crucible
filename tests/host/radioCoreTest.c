@@ -2399,7 +2399,7 @@ static void test_tone_hold(void)
 	CHECK(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) == 52);
 	fake_radio.rx_tone_tail = r_tone_tail;
 	tail_flag = false;
-	// Set as the debug link's SETTING 39 and the menu do: stored, and kept across a squelch level change
+	// Set as the debug link's SETTING 125 and the menu do: stored, and kept across a squelch level change
 	radio_settings_t rs = sm.set;
 	rs.tone_hold = true;
 	radio_sm_set_settings(&sm, &rs, now);

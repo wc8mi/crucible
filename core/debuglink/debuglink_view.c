@@ -162,7 +162,7 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 #endif
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
 #if CONFIG_SQL_TONE_HOLD
-	// The Experimental squelch: the setting (SETTING 39), then radio_tsq_view_t's counts since boot, for a test away
+	// The Experimental squelch: the setting (SETTING 125), then radio_tsq_view_t's counts since boot, for a test away
 	// from the computer
 	radio_settings_t rs;
 	radio_get_settings(&rs);
