@@ -1822,20 +1822,21 @@ static void test_settings_fm_rx_level(void)
 	CHECK(s.fm_rx_level == 0);
 
 	static const hal_radio_t none = { .fm_rx_level_max_db = 12 },
-				 twelve = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level = fm_rx_set },
+				 twelve = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level_default_db = 12,
+					    .fm_rx_level = fm_rx_set },
 				 fine = { .fm_rx_level_max_db = 9, .fm_rx_level = fm_rx_set };
 	CHECK(!hal_fm_rx_level_offered(NULL) && !hal_fm_rx_level_offered(&none) && hal_fm_rx_level_offered(&twelve));
 	CHECK(hal_fm_rx_level(NULL, 6) == 0 && hal_fm_rx_level(&none, 6) == 0);	// no setting: 0 dB
 	CHECK(hal_fm_rx_level(&twelve, -1) == 12 && hal_fm_rx_level(&twelve, 0) == 0 && hal_fm_rx_level(&twelve, 12) == 12);
-	CHECK(hal_fm_rx_level(&twelve, 6) == 12 && hal_fm_rx_level(&twelve, 13) == 12);	// not offered: the top
+	CHECK(hal_fm_rx_level(&twelve, 6) == 12 && hal_fm_rx_level(&twelve, 13) == 12);	// not offered: its default
 	CHECK(hal_fm_rx_level_ok(&twelve, 0) && !hal_fm_rx_level_ok(&twelve, 6) && !hal_fm_rx_level_ok(&twelve, -1));
-	CHECK(hal_fm_rx_level_ok(&fine, 3) && !hal_fm_rx_level_ok(&fine, 12) && hal_fm_rx_level(&fine, -1) == 9);
+	CHECK(hal_fm_rx_level_ok(&fine, 3) && !hal_fm_rx_level_ok(&fine, 12) && hal_fm_rx_level(&fine, -1) == 0);	// no default: 0 dB
 	static const hal_radio_t def6 = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 2, .fm_rx_level_default_db = 6,
 					  .fm_rx_level = fm_rx_set },
 				 def_odd = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 2, .fm_rx_level_default_db = 5,
 					     .fm_rx_level = fm_rx_set };
 	CHECK(hal_fm_rx_level(&def6, -1) == 6 && hal_fm_rx_level(&def6, 0) == 0 && hal_fm_rx_level(&def6, 7) == 6);
-	CHECK(hal_fm_rx_level(&def_odd, -1) == 12);	// a default it doesn't offer: the top
+	CHECK(hal_fm_rx_level(&def_odd, -1) == 0);	// a default it doesn't offer: 0 dB
 	CHECK(sim_flash_violations() == 0);
 }
 

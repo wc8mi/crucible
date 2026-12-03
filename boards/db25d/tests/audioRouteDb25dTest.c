@@ -55,14 +55,14 @@ int main(void)
 		}
 	}
 	// The numbers the docs give (hardware-db25d.md 3.3): PCM at 32 steps, 0 dB at step 16 as before u57, +12 at 32,
-	// 2.07 dB a step below; FM at the +6 default
+	// 2.07 dB a step below; FM at +6
 	const int boost = DB25D_VOL_BOOST_DB * 10;	// 120 as shipped: 7.5 tenths a step at 32 steps, 15 at 16
 	CHECK(db25d_line_out_db10(16, 32, 0) == 0 && db25d_line_out_db10(32, 32, 0) == boost);
 	CHECK(db25d_line_out_db10(15, 32, 0) == -21 && db25d_line_out_db10(17, 32, 0) == (boost + 8) / 16);
 	CHECK(db25d_line_out_db10(8, 16, 0) == 0 && db25d_line_out_db10(7, 16, 0) == -44 &&
 	      db25d_line_out_db10(9, 16, 0) == (boost + 4) / 8);
 	CHECK(db25d_line_out_db10(16, 32, 6) == 60 && db25d_line_out_db10(32, 32, 6) == 60 + boost);
-	CHECK(db25d_line_out_db10(32, 32, 24) == DB25D_LINE_OUT_TOP_DB10);	// +36 clamped at +32
+	CHECK(db25d_line_out_db10(32, 32, 24) == DB25D_LINE_OUT_TOP_DB10);	// a level of +24 would clamp at +32
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# audioRouteDb25dTest PASSED\n", failures);
 	return failures != 0;

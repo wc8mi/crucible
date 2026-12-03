@@ -44,7 +44,7 @@ On {{boards/db25d}}, you can select which speaker gives the sound. Go to Setting
 On one radio, **Mic speaker** and **Both** make the display darker. If this occurs, select **Radio** again.
 
 On {{boards/db25d}}, you can set the FM receive level. Go to Settings > Sound > FM receive level. Select a level from
-**0 dB** to **+24 dB**. **+6 dB** is the default. A higher level makes FM louder. Use it to make FM as loud as DMR.
+**0 dB** to **+12 dB**. **0 dB** is the default. A higher level makes FM louder. Use it to make FM as loud as DMR.
 
 On {{boards/db25d}}, the **\*** and **#** keys of the hand microphone move down and up. Without the hand
 microphone, select an item with the knob, then push **OK**.

@@ -182,7 +182,8 @@ static hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = 
 					.status = r_status, .audio = r_audio, .tx_tone = r_tx_tone,
 					.tx_tone_key = r_tx_tone_key, .tx_dtmf = r_tx_dtmf, .ref_trim = r_ref_trim,
 					.dmr_direct_query = r_dmr_direct_query, .mic_input = r_mic_input,
-					.fm_rx_level_max_db = 12, .fm_rx_level_step_db = 6, .fm_rx_level = r_fm_rx_level };
+					.fm_rx_level_max_db = 12, .fm_rx_level_step_db = 6,
+					.fm_rx_level_default_db = 12, .fm_rx_level = r_fm_rx_level };
 
 // (fake_radio.volume is set by test_soft_volume only)
 static void p_led(uint8_t which, bool on) { hw.led[which] = on; }

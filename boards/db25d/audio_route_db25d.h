@@ -48,17 +48,17 @@ static inline db25d_audio_route_t db25d_audio_route(db25d_audio_state_t s, bool 
 #define DB25D_VOL_BOOST_DB	12
 #endif
 // Settings > Sound > FM receive level (hal_radio_t.fm_rx_level): FM's line out gain at the default volume step, 0 up to
-// the top in 2 dB steps (Regula u57: the owner found +12 too quiet at 32 steps and asked for up to +24). The default is
-// a starting point: the level that makes FM as loud as digital voice at the same step is picked by ear, not measured
+// the top in 2 dB steps. 0 dB by default, as the PCM path: the owner's choice by ear after three listening rounds with
+// the anchored curve (Regula u57, 2026-12-02), with a boost of up to +12 in the menu. Not measured at the codec
 // (hardware-db25d.md 3.3)
 #ifndef DB25D_FM_RX_LEVEL_TOP_DB
-#define DB25D_FM_RX_LEVEL_TOP_DB	24
+#define DB25D_FM_RX_LEVEL_TOP_DB	12
 #endif
 #ifndef DB25D_FM_RX_LEVEL_STEP_DB
 #define DB25D_FM_RX_LEVEL_STEP_DB	2
 #endif
 #ifndef DB25D_FM_RX_LEVEL_DEFAULT_DB
-#define DB25D_FM_RX_LEVEL_DEFAULT_DB	6
+#define DB25D_FM_RX_LEVEL_DEFAULT_DB	0
 #endif
 
 // The line out's volume curve (hardware-db25d.md 3.3), one shape for FM and the PCM path, in two even pieces: from the

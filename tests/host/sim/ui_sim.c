@@ -511,7 +511,8 @@ static const hal_radio_t am_radio = { .rx_am = r_rx_am };
 // A board with an FM receive level (the "fmrxlevel" token): sim_fm_rx is the level it was last given
 static int sim_fm_rx = -1;
 static void r_fm_rx_level(int8_t db) { sim_fm_rx = db; }
-static const hal_radio_t fm_rx_radio = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level = r_fm_rx_level };
+static const hal_radio_t fm_rx_radio = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level_default_db = 12,
+					 .fm_rx_level = r_fm_rx_level };
 
 // The support info on About (docs/spec/support-info.md): an STM32F4, a small image to hash, a DMR and an RF chip
 static bool s_chip(hal_chip_t *c)
