@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted (2026-12-03) |
 | Date | 2026-12-03 |
 | Target | 0.10.0 (was 0.9.0 until the releases moved up one for D-STAR, 2026-12-03) |
 | Decides | What the radio speaks, the phrase list and its keys, the pack format, where a pack is stored on each radio, how it is loaded, the codec, how callsigns are spoken, how prompts share the speaker with receive and stay off the air, the switch, and the text-to-speech source and its license |
@@ -249,6 +249,21 @@ valid pack; Crucible publishes only its own.
 - **Voice:** af_heart (graded A in VOICES.md) rather than the server's default af_sarah (C+), after a listening test
   by the owner. Speed 1.0, not the server's 0.8: prompts must be short.
 
+### 12. The owner's answers (2026-12-03)
+
+The owner took every recommended answer ("all recommended for the adrs").
+
+| Question | Decided |
+|---|---|
+| 1. Voice | **af_heart** (graded A). Before the pack is final, the owner listens to the sample files through IMA at 8 kHz |
+| 2. Codec | **IMA ADPCM 4-bit with a trellis encoder.** Before the pack is final, the owner listens to the sample files. If the hiss is too much, G.726 32k is the next step at the same size |
+| 3. DM-32 space | Lower `openfw_end` to **0xE00000**, as the DM-36 |
+| 4. DB25-D | **`BOARD_NOT_WRITTEN` in 0.10.0**, and a card to read the NAND's block use on the owner's radio (read only) |
+| 5. Callsign default | **Letters**, with Phonetic as a setting |
+| 6. Level 3's caller callsign | **In 0.10.0** |
+| 7. Pack license | **CC0-1.0**, with credit (section 11). We ask the Mutara side to record the Kokoro model and voice in its THIRD_PARTY.md as checked for redistribution of output. If it cannot, this record says so |
+| 8. Turn-on key at power-on | **Decided in the plan:** the same key on every radio the keypads allow, tested blind |
+
 ### Size of the English pack
 
 Estimated with trimmed TTS at speed 1.0:
@@ -292,22 +307,6 @@ adds a denser codec.
 - Translators get a small second catalog. Screen translations become speech text without new work.
 - CPS-fast gets an area byte; tools that speak it today are unchanged (area 0).
 - The DB25-D waits for a NAND check on the owner's radio.
-
-## Open questions and recommended answers
-
-1. **Voice:** af_heart or af_sarah? Recommended: **af_heart** (graded A), after the owner listens to both through
-   IMA at 8 kHz.
-2. **Codec:** IMA ADPCM 4-bit with a trellis encoder? Recommended: **yes**. The owner listens to the files in the card
-   note first; if the hiss is too much, G.726 32k is the next step at the same size.
-3. **DM-32 space:** lower `openfw_end` to 0xE00000, as the DM-36? Recommended: **yes**.
-4. **DB25-D:** wait for a NAND block check, or skip it? Recommended: **`BOARD_NOT_WRITTEN` in 0.10.0**, and a card to
-   read the NAND's block use on the owner's radio (read only).
-5. **Callsign default:** letters or phonetic? Recommended: **letters**, with Phonetic as the setting.
-6. **Level 3's caller callsign** in 0.10.0, or later? Recommended: **in 0.10.0**: it is the reason for natural callsigns.
-7. **Pack license:** CC0-1.0? Recommended: **yes**, with credit. Ask the Mutara side to note the Kokoro model and
-   voice in its THIRD_PARTY.md as verified for redistribution of output, or record here that it is not verified.
-8. **Turn-on key at power-on:** which key? Recommended: decided in the plan, the same key on every radio the keypads
-   allow, and tested blind.
 
 ## Plan
 
