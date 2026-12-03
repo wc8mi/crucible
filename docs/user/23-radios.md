@@ -41,7 +41,8 @@ The manual names keys by the job they do. Each radio puts those jobs on its own 
 | **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | None | None | None |
 | **Previous zone**, **Next zone** | Step the zone on Home | P1, P2 | None | None | P1, P2 | None | Left, Right |
 | **VFO** | Between the channel and the VFO / copy the channel to the VFO | None | None | None | None | None | VFO/MR key |
-| **Volume** | Open the volume editor. Radios without a volume knob only | None: the knob | None: the knob | None: the knob | None: the knob | VOL/SQL | None: the knob |
+| **Volume** | Open the volume editor. Radios without a volume knob only | None: the knob | None: the knob | None: the knob | None: the knob | Hold VOL/SQL | None: the knob |
+| **Selector toggle** | The knob's next job on Home: Channel, Volume, Zone ([Settings](17-settings.md#keys-key-8)) | None | None | None | None | VOL/SQL | None |
 | **PTT** | Transmit | PTT | PTT | PTT | PTT | PTT on the microphone | PTT |
 | Channel knob | One step per click | Channel knob | Channel switch (16 positions) | Channel knob | Channel knob | Front knob | None: Up and Down |
 
@@ -589,7 +590,7 @@ aren't decoded yet, so there are no number keys.
 | P2 | **#** |
 | P3 | **Monitor** |
 | TONE/T.SEL | **A/B** |
-| VOL/SQL | **Volume** |
+| VOL/SQL | **Selector toggle**: the knob's next job on Home (Channel, Volume, Zone). Hold: **Volume** |
 | **PTT** on the microphone | **PTT** |
 | Front knob | Channel knob, and **Up** / **Down** in lists |
 | Power key | Press to switch on. Hold 2 s to switch off. Hold P1 while you press it to start the bootloader (the red LED lights and the screen stays blank) |
@@ -597,6 +598,18 @@ aren't decoded yet, so there are no number keys.
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
 unplugging the microphone, since the plug's contacts can key the radio as they slide in or out.
+
+A press of **VOL/SQL** changes the front knob's job on Home: Channel, then Volume, then Zone, with "Knob: Channels",
+"Knob: Volume" or "Knob: Zones" on the screen. Settings > Keys > Knob sticky sets whether the job stays
+([Settings](17-settings.md#keys-key-8)). Holding **VOL/SQL** opens the volume editor. While the knob is on Volume,
+holding **VOL/SQL** gives the knob back to the channels for 3 seconds instead. Settings > Keys has rows for **VOL**
+and **VOL hold**, so the key can do another job. A radio that never changed the key gets this default after the
+update; one that did keeps its setting.
+
+Settings > Keys also has rows for **P2** and **P1**. What you set there works on Home only: in the menus, P1 stays
+**\*** and P2 stays **#**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
+something else and its hold is left at Default, hold P2 on Home for the actions **#** opens there
+([Settings](17-settings.md#keys-key-8)).
 
 ### DB25-D PRO speakers
 
@@ -624,7 +637,7 @@ voltage, so nothing warns about it.
 
 A 1.77" color screen, 160 x 128.
 
-There is no volume knob. Press **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
+There is no volume knob. Hold **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
 to 32, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
 32 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
 keeps it. A value saved by an earlier build is carried over: from 16 steps, step 8 becomes 16; from 10 steps, step 5 becomes 16.
