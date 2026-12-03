@@ -352,7 +352,7 @@ typedef struct {
 	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
 	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
 	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
-	// 1 = the XTS 3000 roger (the ID at the end in place of the roger beep), 0 off; written 0 before it, other values
+	// 1 = the MDC roger (the ID at the end in place of the roger beep), 0 off; written 0 before it, other values
 	// read 0
 	uint16_t mdc_id;
 	uint8_t mdc_when;

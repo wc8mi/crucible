@@ -5016,9 +5016,9 @@ msgid "Talkgroup"
 msgstr "通话组"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_XTS_ROGER"
-msgid "XTS 3000 roger"
-msgstr "XTS 3000 结束 ID"
+msgctxt "SET_LABEL_MDC_ROGER"
+msgid "MDC roger"
+msgstr "MDC 结束 ID"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"
