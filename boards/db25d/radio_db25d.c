@@ -261,8 +261,8 @@ static void volume_apply(void);
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
 // Settings > Sound > Speaker (hal_audio_t.speaker_route): the enables the amplifier drives, PTA24 the body speaker,
 // PTA15 the mic speaker. Both until a person picks another set, and again after each firmware change (the owner's
-// decision, 2026-12-03; settings_fw_build_check), though PTA15 low darkens the backlight on the owner's radio, cause
-// not found yet (hardware-db25d.md 3.3)
+// decision, 2026-12-03; settings_fw_build_check). PTA15 low was once seen to darken the backlight; u58's check on the
+// owner's radio, at full and half brightness, didn't reproduce it (hardware-db25d.md 3.3)
 static volatile uint8_t spk_set = SPEAKER_ALL;
 
 // The enables on (low) for the set in force, or both off (high)

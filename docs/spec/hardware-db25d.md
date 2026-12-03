@@ -135,8 +135,9 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 alone before: an open squelch, the PCM stream (DMR voice, beeps), the amplifier hang (`speaker_warm`) and, off, at
 transmit and when audio stops. A change while the amplifier is on moves the enables at once. Crucible's default is Both
 (`speaker_default`, the owner's decision of 2026-12-03), and the first start after a firmware change sets it again
-(`radio-features.md` 4.6); `io_init` still starts PTA15 high. The Mic speaker and Both choices are host-tested,
-untested on a radio, and darken the backlight until its cause is found: pick Radio to keep the light.
+(`radio-features.md` 4.6); `io_init` still starts PTA15 high. The Mic speaker and Both choices are host-tested.
+u58 checked them on the owner's radio: all three worked after a power cycle, and PTA15 low at full and 50 %
+brightness left the light unchanged, so the darkening seen once was not reproduced.
 
 **PTA15 and the backlight (open).** Why PTA15 low darkens the light is not found. From the code (2026-12-02, not
 measured), in the order to check on the radio:
