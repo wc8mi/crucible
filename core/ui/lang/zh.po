@@ -3408,7 +3408,7 @@ msgstr "D-STAR 呼号"
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DSTAR_SUFFIX"
 msgid "D-STAR suffix"
-msgstr "D-STAR 后缀"
+msgstr "D-STAR 尾码"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DSTAR_DPRS"
