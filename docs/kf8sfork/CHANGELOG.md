@@ -48,6 +48,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   field; a CSV without the Squelch column leaves each channel's squelch as it was.
 - **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
   with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
+- **Hold Up/Down scans with the knob on Volume or Zone** (Regula u118). While a key set to **Selector toggle** has put
+  the knob on Volume or Zone, **Up** and **Down** on Home follow the knob, and a hold did nothing. A hold now does
+  what **Settings > Keys > Hold Up/Down** says, as with the knob on Channel: with **Scan**, it starts or stops a scan.
+  This matters most on a radio whose only Up and Down are the hand mic's keys. Dual watch is unchanged.
 
 ## v0.7.0, not released yet
 

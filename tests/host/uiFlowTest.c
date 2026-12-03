@@ -2626,6 +2626,10 @@ static const flow_t flows_mono[] = {
 	{ "M Keys: Knob and Knob sticky with a Selector toggle key", SEL_KEY " ok 7 8", "up up", "focus=Knob", 2, false },
 	{ "M Selector toggle: Zone, no Volume", SEL_KEY, "selkey", "knobjob=2 toast=Knob:_Zones", 1, false },
 	{ "M Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
+#if CONFIG_SCAN
+	{ "M Selector toggle Zone: a hold of Up still scans (u118)", SEL_KEY " selkey", "long:up rep:up", "scanning=1 zone=0",
+	  1, false },
+#endif
 	{ "M Selector toggle Channel: Up/Down step the channel", SEL_KEY " selkey selkey", "up", "zone=0 pos=4", 1, false },
 	{ "M no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
 	LONG_MESSAGE_FLOWS
@@ -3138,6 +3142,23 @@ static const flow_t flows_d[] = {
 	{ "D VOL set to Power: its press is Power", "softvol keyfn:8,4", "vol", "power=5 knobjob=0", 1, false },
 	{ "D VOL set to Power: Knob sticky hidden", "keyfn:8,4 ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
 	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
+#if CONFIG_SCAN
+	// Hold Up/Down keeps its job on every knob job (u118): the mic's * and # are this radio's only Up and Down, so
+	// with VOL's Selector toggle on Volume or Zone a tap follows the knob and a hold still scans
+	{ "D Knob Volume: a tap of Up turns the volume", "softvol vol", "up", "vol=17 scanning=0", 1, false },
+	{ "D Knob Volume: a hold of Up scans", "softvol vol", "long:up rep:up rep:up", "scanning=1 vol=16 knobjob=1", 1,
+	  false },
+	{ "D Knob Volume: a second hold stops the scan", "softvol vol long:up", "long:down", "scanning=0", 1, false },
+	{ "D Knob Zones: a hold of Down scans", "softvol vol vol", "long:down", "scanning=1 knobjob=2", 1, false },
+	{ "D Knob Volume, Hold Up/Down Nothing: a hold does nothing", HOLD_NOTHING " softvol vol", "long:up rep:up",
+	  "scanning=0 vol=16", 1, false },
+	{ "D Knob Volume, Hold Up/Down Fast step: the repeats turn the volume", HOLD_FAST " softvol vol",
+	  "long:up rep:up rep:up", "scanning=0 vol=18", 1, false },
+#if CONFIG_DUAL_WATCH
+	{ "D Knob Volume in dual watch: a hold doesn't scan", "softvol quick 7 ctx 3 5 ok wait:3000 vol", "long:up",
+	  "dual=1 scanning=0", 1, false },
+#endif
+#endif
 	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99). The
 	// mic's P7 and P6, also Context and Quick, are home keys after them (roles 7 and 8, u116)
 	{ "D Keys lists mic P7 and P6 last of the keys", "ok 7 8", "up up up", "focus=Mic_P6_hold", 3, false },
@@ -4433,8 +4454,41 @@ static void audio_annotation_checks(void)
 }
 #endif
 
+#if CONFIG_SQL_TONE_HOLD
+// Settings > Talk & listen > Experimental squelch (radio-features.md 3.5), under Default squelch: Off, On-Auto,
+// On-Manual; only On-Manual shows the VHF floor and UHF floor rows under it. Run by uiFlowTestTsq, the build with the
+// switch on (the other builds' Talk & listen flows count rows without it)
+#define TSQ_ROW	"ok 7 3 down down down"
+static const flow_t flows_tsq[] = {
+	{ "Q experimental squelch row: Off", "", TSQ_ROW, "screen=group focus=Experimental_squelch tonehold=0", 6, false },
+	{ "Q On-Auto: no floor rows", TSQ_ROW, "ok down", "tonehold=1 hides=VHF_floor hides=UHF_floor", 2, false },
+	{ "Q On-Manual shows the floors", TSQ_ROW, "ok ok down", "tonehold=2 focus=VHF_floor floorvhf=-110", 3, false },
+	{ "Q a VHF floor a dB up", TSQ_ROW " ok ok down", "ok up ok", "focus=VHF_floor floorvhf=-109", 3, false },
+	{ "Q the UHF floor under it", TSQ_ROW " ok ok down", "down ok down down ok", "focus=UHF_floor flooruhf=-112", 5,
+	  false },
+	{ "Q back to Off hides them", TSQ_ROW " ok ok", "ok down", "tonehold=0 hides=VHF_floor hides=UHF_floor", 2, false },
+};
+#endif
+
 int main(void)
 {
+#if CONFIG_SQL_TONE_HOLD
+	// uiFlowTestTsq: its own flows only, on each screen
+	{
+		static const struct { sim_map_t map; const char *name, *geom; } tsq_runs[] = {
+			{ SIM_MAP_K, "K DM-1701", "160x120i5" },
+			{ SIM_MAP_M, "M GD-77", "128x64" },
+			{ SIM_MAP_K, "K 240x320", "240x320" },
+		};
+		for (size_t r = 0; r < sizeof tsq_runs / sizeof tsq_runs[0]; r++)
+			for (size_t i = 0; i < sizeof flows_tsq / sizeof flows_tsq[0]; i++)
+				run_flow(&flows_tsq[i], sim_geom_find(tsq_runs[r].geom), tsq_runs[r].map, tsq_runs[r].name);
+		printf("# %d flows run\n", flows_run);
+		if (fails == 0)
+			printf("# PASSED uiFlowTestTsq\n");
+		return fails != 0;
+	}
+#endif
 #if !CONFIG_RX_AGC
 	char annotation[8] = "stale";
 	if (ui_svc_rx_audio_text(RADIO_MODE_P25, annotation, sizeof annotation) || annotation[0]) {

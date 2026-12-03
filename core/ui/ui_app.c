@@ -1384,6 +1384,20 @@ static void knob_power_on(void)
 	ui_st.knob_channels = false;
 }
 
+#if CONFIG_SCAN
+// Settings > Keys > Hold Up/Down (Crucible), for Up and Down on Home: with Scan a tap steps (on its release, as
+// always) and a hold starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step leaves
+// the repeats to the step. True: the hold and its repeats are used up
+static bool hold_updown_key(const input_event_t *ev)
+{
+	if (ui_st.hold_updown == UI_HOLD_UPDOWN_FAST || (ev->gesture != GESTURE_LONG && ev->gesture != GESTURE_REPEAT))
+		return false;
+	if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
+		ui_scan_toggle();
+	return true;
+}
+#endif
+
 static bool knob_home_key(const input_event_t *ev)
 {
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && sp == 0) {
@@ -1405,10 +1419,19 @@ static bool knob_home_key(const input_event_t *ev)
 	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
 		// Up/Down on Home follow the selector while a key is set to Selector toggle and Settings > Keys > Up/Down on
 		// Home is Channel (its other values keep their own job): one knob detent a press, and a repeat with Hold
-		// Up/Down Fast step; a hold does nothing else. On the channel they are the arrows as ever (a hold scans)
+		// Up/Down Fast step. On the channel they are the arrows as ever. A hold keeps its own job on every knob
+		// job: a radio whose only arrows are a hand mic's (u118) has no other key to hold for a scan
 		bool zones = knob_job() == UI_KNOB_ZONE;
 		if (ui_st.updown != 0 || (!zones && !knob_volume()) || !ui_knob_key_set())
 			return false;
+#if CONFIG_SCAN
+#if CONFIG_DUAL_WATCH
+		if (!ui_st.dual.on && hold_updown_key(ev))
+#else
+		if (hold_updown_key(ev))
+#endif
+			return true;
+#endif
 		if (ev->gesture == GESTURE_PRESS ||
 		    (ev->gesture == GESTURE_REPEAT && ui_st.hold_updown == UI_HOLD_UPDOWN_FAST)) {
 			if (zones)
@@ -1463,16 +1486,10 @@ bool ui_home_key(const input_event_t *ev)
 	if (is_nav(ev)) {
 		bool arrows = ev->action != ACT_ENC_STEP;
 #if CONFIG_SCAN
-		// Settings > Keys > Hold Up/Down (Crucible): with Scan a tap steps (on its release, as always) and a hold
-		// starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step repeats the step.
 		// Home only (the bottom of the stack, no frequency being typed), the arrows only: the knob always steps.
 		// Dual watch took its arrows above (ui_dual_home_key) and keeps stepping: a scan would end the watch
-		if (arrows && sp == 0 && !ui_st.entry && ui_st.hold_updown != UI_HOLD_UPDOWN_FAST &&
-		    (ev->gesture == GESTURE_LONG || ev->gesture == GESTURE_REPEAT)) {
-			if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
-				ui_scan_toggle();
+		if (arrows && sp == 0 && !ui_st.entry && hold_updown_key(ev))
 			return true;
-		}
 #endif
 		if (ui_st.entry)
 			entry_cancel();

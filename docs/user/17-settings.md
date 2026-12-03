@@ -224,7 +224,8 @@ written to the radio can set them, and a change here is written to the codeplug.
 **Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone; Volume only
 where the Knob row offers it) and shows "Knob: Channels", "Knob: Volume" or "Knob: Zones". While a key is set to it
 and Up/Down on Home is Channel, **Up** and **Down** do the knob's job too, one step a press, so a radio without a knob
-gets the selector on its arrows. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
+gets the selector on its arrows. Holding them still does what **Hold Up/Down** says: with **Scan**, a hold starts or
+stops a scan whatever the knob's job. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
 
 **Satellite** opens Tools > Satellite, the pass list, from any screen; **Back** goes back to where you were. While
 a satellite is tracked, the key goes back to its tracking screen. On a satellite screen, the key goes to Home, which
@@ -315,7 +316,7 @@ timing. The radio keeps these when switched off; a change applies at once.
 |---|---|---|---|
 | Send ID | Off, At start, At end, Start and end | Off | When the ID is sent: when you press **PTT**, when you let go, or both |
 | Own ID | None, 0001 to FFFF | None | The ID, four hex digits. **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. 0000 is None: nothing is sent |
-| XTS 3000 roger | On, Off | Off | When you let go of **PTT** on FM, the radio sends the ID in place of the roger beep, as Motorola radios do: the channel's own ID, else this one, even when Send ID doesn't say At end. With no ID, the roger beep plays as before |
+| MDC roger | On, Off | Off | When you let go of **PTT** on FM, the radio sends the ID in place of the roger beep, the classic two-way radio chirp: the channel's own ID, else this one, even when Send ID doesn't say At end. With no ID, the roger beep plays as before |
 
 #### Setting a TX level
 

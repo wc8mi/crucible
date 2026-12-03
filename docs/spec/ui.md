@@ -540,8 +540,10 @@ volume job comes back after 3 s without a key (the volume screen's time) or on B
 another job, VOL opens the volume screen as before.
 
 Up / Down on Home follow the selector too while a key is set to Selector toggle and Settings > Keys > Up/Down on Home
-is Channel (its default): on Zone or Volume a press is one knob detent, a repeat steps again only with Hold Up/Down Fast
-step, and a hold does nothing else (no scan). On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
+is Channel (its default): on Zone or Volume a press is one knob detent and a repeat steps again only with Hold Up/Down
+Fast step. A hold keeps its Hold Up/Down job on every knob job (Scan starts or stops the scan, Nothing does nothing),
+except with dual watch on, where it does nothing: a radio whose only arrows are a hand mic's has no other hold for a
+scan. On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
 their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
 zones there without such a key toasts "No knob on this radio".
 

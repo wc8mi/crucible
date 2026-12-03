@@ -4654,6 +4654,16 @@ msgid "Language"
 msgstr "Langue / Language"
 
 #: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_AUTO"
+msgid "On-Auto"
+msgstr "Activé-Auto"
+
+#: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_MANUAL"
+msgid "On-Manual"
+msgstr "Activé-Manuel"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
 msgid "Reply window"
 msgstr "Fenêtre de réponse"
@@ -4672,6 +4682,16 @@ msgstr "Squelch par défaut"
 msgctxt "SET_LABEL_EXPERIMENTAL_SQUELCH"
 msgid "Experimental squelch"
 msgstr "Squelch expérim."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VHF_FLOOR"
+msgid "VHF floor"
+msgstr "Plancher VHF"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_UHF_FLOOR"
+msgid "UHF floor"
+msgstr "Plancher UHF"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
@@ -5024,9 +5044,9 @@ msgid "Talkgroup"
 msgstr "Groupe (TG)"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_XTS_ROGER"
-msgid "XTS 3000 roger"
-msgstr "Roger XTS 3000"
+msgctxt "SET_LABEL_MDC_ROGER"
+msgid "MDC roger"
+msgstr "Roger MDC"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"

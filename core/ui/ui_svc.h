@@ -705,15 +705,17 @@ typedef enum {
 	UI_SET_FM_RX_LEVEL,
 	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200; Settings > Talk & listen > MDC-1200, radio-features.md 3.8), for
 	// the FM VFO and FM channels without an ID of their own: the unit ID (0 none, 1 to 0xFFFF, shown in hex) and when
-	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the XTS 3000 roger (1 on: the ID at the end in place of the
+	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the MDC roger (1 on: the ID at the end in place of the
 	// roger beep). The radio core holds them (radio_settings_t) and saves them
 	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
 	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
 	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
 	UI_SET_MIC_AUTO,
-	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 1 on, 0 off
-	// (the default)
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 0 Off (the
+	// default), 1 On-Auto (the learned noise floors), 2 On-Manual (the two below)
 	UI_SET_TONE_HOLD,
+	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
+	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
 	UI_SET_COUNT
 } ui_setting_t;
 
