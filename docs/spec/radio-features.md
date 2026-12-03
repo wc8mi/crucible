@@ -359,8 +359,10 @@ current channel; it stays off on a board without the hook.
 No reverse burst or tone-loss signal from the other station is acted on yet, except by the Experimental squelch
 below; closing early on CTCSS loss conflicts with the tone debounce (8 polls) that keeps fades from chopping audio.
 
-**Experimental squelch** (internal; `CONFIG_SQL_TONE_HOLD`, `radio_settings_t.tone_hold`, Off by default; not in the
-user docs while it is tested). Only with the setting on, a squelch level other than 0, and an FM channel with an RX
+**Experimental squelch** (internal; `CONFIG_SQL_TONE_HOLD`, `radio_settings_t.tone_hold`; not in the user docs while it
+is tested). Off by default; On on a board that sets `board_t.sql_tone_hold_default` ([feature-matrix.md](../feature-matrix.md)
+names them), also once on an update from a release before the setting (`settings-store.md`, byte 463). A user's
+choice is kept. Only with the setting on, a squelch level other than 0, and an FM channel with an RX
 tone (not AM, not a broadcast or scan listen):
 
 | Case | Rule |

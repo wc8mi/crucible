@@ -368,6 +368,9 @@ typedef struct {
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 // fm_flags: Settings > Talk & listen > Experimental squelch On (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD)
 #define SETTINGS_FM_TONE_HOLD	0x01u
+// fm_flags: bit 0 is this firmware's (a default or the user's choice); a record without it takes the board's default
+// (board_t.sql_tone_hold_default) once
+#define SETTINGS_FM_SET		0x80u
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 // trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
 // 1 Volume (the bit a release before Zone set), 2 Zone; 3 is kept for a fourth job and reads Channel until then.

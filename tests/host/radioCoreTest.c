@@ -2389,7 +2389,17 @@ static void test_tone_hold(void)
 	CHECK(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) == 52);
 	fake_radio.rx_tone_tail = r_tone_tail;
 	tail_flag = false;
-	sm.set.tone_hold = true;
+	// Set as the debug link's SETTING 39 and the menu do: stored, and kept across a squelch level change
+	radio_settings_t rs = sm.set;
+	rs.tone_hold = true;
+	radio_sm_set_settings(&sm, &rs, now);
+	settings_t st;
+	settings_read(&st);
+	CHECK(sm.set.tone_hold && st.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD));
+	req(RREQ_SQUELCH, -2);
+	req(RREQ_SQUELCH, 2);
+	settings_read(&st);
+	CHECK(sm.set.tone_hold && sm.view.squelch == RADIO_SQUELCH_DEFAULT && (st.fm_flags & SETTINGS_FM_TONE_HOLD));
 	tsq_signal(76, false, -100);		// the empty channel: the floor
 	poll_for(500);
 	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active && sm.sql_floor == -100);

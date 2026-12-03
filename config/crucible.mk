@@ -47,6 +47,6 @@ endif
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 
-# Experimental squelch (Regula u111): an opt-in setting, Off by default, so it ships without radio testing holding a
-# release. FM only: off with FM
+# Experimental squelch (Regula u111): a setting, On by default on the boards that set board_t.sql_tone_hold_default
+# (KF8S, 2026-12-03, after a walk-around), Off on the others. FM only: off with FM
 CONFIG_SQL_TONE_HOLD ?= $(CONFIG_FM)

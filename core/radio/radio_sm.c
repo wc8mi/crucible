@@ -8927,7 +8927,8 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_dual_delay = (uint8_t)(s->dual_delay_ms / 100u + 1u);
 	st->rs_bcast_step = (uint8_t)(s->bcast_step + 1u);
 	settings_set_tones_off(st, s->tones_off);
-	st->fm_flags = (uint8_t)((st->fm_flags & ~SETTINGS_FM_TONE_HOLD) | (s->tone_hold ? SETTINGS_FM_TONE_HOLD : 0));
+	st->fm_flags = (uint8_t)((st->fm_flags & ~SETTINGS_FM_TONE_HOLD) | SETTINGS_FM_SET |
+				 (s->tone_hold ? SETTINGS_FM_TONE_HOLD : 0));
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		st->sig_dmr[i] = s->sig_dmr[i];
