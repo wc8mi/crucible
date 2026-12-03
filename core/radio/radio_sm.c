@@ -1120,8 +1120,43 @@ static uint8_t effective_squelch(const radio_sm_t *sm)
 	return sm->view.squelch;
 }
 
+#if CONFIG_TONE_SEARCH
+// The tone search's phase and result into the view
+static void tone_search_show(radio_sm_t *sm)
+{
+	const tone_search_t *s = &sm->tone_search;
+	subtone_t found = s->phase == TONE_SEARCH_FOUND ? s->found : (subtone_t){ TONE_NONE, 0 };
+	if (sm->view.tone_search != s->phase || !same_tone(&found, &sm->view.tone_search_found)) {
+		sm->view.tone_search = s->phase;
+		sm->view.tone_search_found = found;
+		changed(sm);
+	}
+}
+
+// A search that ran (or just ended) gives the detector back to the channel's own RX tone
+static void tone_search_restore(radio_sm_t *sm)
+{
+	board.radio->rx_tone_test(&sm->view.ch.rx_tone);
+	reset_tone(sm);
+}
+
+// End a search, and forget its result. Returns whether one was running
+static bool tone_search_stop(radio_sm_t *sm)
+{
+	bool running = tone_search_cancel(&sm->tone_search);
+	if (running) {
+		tone_search_restore(sm);
+	}
+	tone_search_show(sm);
+	return running;
+}
+#endif
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_TONE_SEARCH
+	tone_search_stop(sm);	// the receiver goes elsewhere (or gets another RX tone): the search and its result end
+#endif
 #if CONFIG_SIGNAL_METER
 	sm->view.display_rssi_hz = 0;
 #endif
@@ -1733,6 +1768,23 @@ static bool carrier_heard(const radio_sm_t *sm, uint8_t noise)
 	uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
 	return noise < radio_sm_squelch_open_below(sq);
 }
+
+#if CONFIG_TONE_SEARCH
+// While a search runs it has the receiver: the speaker stays closed and nothing else listens (radio_sm_poll)
+static void tone_search_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+{
+	tone_search_t *s = &sm->tone_search;
+	tone_search_step_t step = tone_search_poll(s, now_ms, carrier_heard(sm, st->noise), st->tone_ok);
+	if (step == TONE_SEARCH_TEST) {
+		subtone_t c = tone_search_candidate(s);
+		step = tone_search_tested(s, now_ms, board.radio->rx_tone_test(&c));
+	}
+	if (step == TONE_SEARCH_DONE) {
+		tone_search_restore(sm);
+	}
+	tone_search_show(sm);
+}
+#endif
 
 // Busy channel lockout (FM): refuse while the channel is in use (by anyone, or by a group with another tone)
 static bool bcl_busy(const radio_sm_t *sm)
@@ -6351,6 +6403,11 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v) { (void)sm; (voi
 
 static bool aprs_can_start(const radio_sm_t *sm)
 {
+#if CONFIG_TONE_SEARCH
+	if (tone_search_running(&sm->tone_search)) {
+		return false;	// the search has the receiver
+	}
+#endif
 	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
 	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL) {
@@ -9895,6 +9952,42 @@ static void tone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	}
 }
 
+#if CONFIG_TONE_SEARCH
+static void tone_search_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+{
+	if (req->arg == RADIO_TONE_SEARCH_CANCEL) {
+		tone_search_stop(sm);
+		return;
+	}
+	if (req->arg == RADIO_TONE_SEARCH_USE) {
+		if (sm->tone_search.phase == TONE_SEARCH_FOUND) {
+			subtone_t t = sm->tone_search.found;
+			tone_search_stop(sm);
+			radio_req_t use = { .type = RREQ_TONE, .arg = radio_tone_arg(RADIO_TONE_RX, t) };
+			tone_request(sm, &use, busy, now_ms);	// a temporary change, as on the Tones screen
+		}
+		return;
+	}
+	if (req->arg != RADIO_TONE_SEARCH_CTCSS && req->arg != RADIO_TONE_SEARCH_DCS) {
+		return;
+	}
+	if (busy || sm->ptt || sm->view.monitor || sm->view.ch.mode != RADIO_MODE_FM || sm->view.am || sm->view.bcast ||
+	    parked(&sm->view.ch) || !(board.caps & CAP_TONE_SEARCH) || board.radio->rx_tone_test == NULL) {
+		return;
+	}
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan)) {
+		return;	// scan and dual watch move the receiver
+	}
+#endif
+	tone_search_stop(sm);
+	end_reception(sm, now_ms);
+	tone_search_start(&sm->tone_search, req->arg == RADIO_TONE_SEARCH_DCS, now_ms);
+	tone_search_show(sm);
+	outputs(sm);	// the speaker closes
+}
+#endif
+
 #if CONFIG_DMR
 static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 {
@@ -10385,6 +10478,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		}
 	}
 #endif
+#if CONFIG_TONE_SEARCH
+	// PTT or the monitor ends a search; the first PTT press does nothing else, so a press to stop it doesn't transmit
+	if ((req->type == RREQ_PTT && req->arg != 0) || (req->type == RREQ_MONITOR && req->arg != 0)) {
+		if (tone_search_stop(sm) && req->type == RREQ_PTT) {
+			return;
+		}
+	}
+#endif
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
@@ -10459,6 +10560,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 	case RREQ_BANDWIDTH: bandwidth_request(sm, req, busy, now_ms); break;
 	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
+#if CONFIG_TONE_SEARCH
+	case RREQ_TONE_SEARCH: tone_search_request(sm, req, busy, now_ms); break;
+#endif
 #if CONFIG_DMR
 	case RREQ_REPLY_CANCEL:
 		dmr_call_reply_cancel();
@@ -10767,6 +10871,11 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BATTERY_SAVE
 static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_TONE_SEARCH
+	if (tone_search_running(&sm->tone_search)) {
+		return false;
+	}
+#endif
 	if (sm->set.rx_save == 0 || board.radio->rx_sleep == NULL || sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot ||
 			sm->view.state != RS_IDLE || sm->view.monitor || sm->ptt || sm->view.ch.no_eco || sm->view.bcast) {
 		return false;
@@ -11084,6 +11193,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 #endif
 	sm->view.noise = st.noise;
+#if CONFIG_TONE_SEARCH
+	if (tone_search_running(&sm->tone_search)) {
+		activity(sm, now_ms);	// no battery saving, no time-outs
+		tone_search_service(sm, &st, now_ms);
+		return;		// the speaker stays closed; VOX, scan and the rest wait for the search
+	}
+#endif
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).

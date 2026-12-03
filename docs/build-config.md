@@ -94,6 +94,7 @@ below are for an STM32F4 radio.
 |---|---|---|
 | `CONFIG_FM` | y | analog FM receive and transmit |
 | `CONFIG_SUBTONE` | = FM | CTCSS / DCS encode and decode (in software from the ADC and PWM on a board without a tone chip) |
+| `CONFIG_TONE_SEARCH` | = SUBTONE | Tools > Tone search: finds the CTCSS tone or DCS code of the FM signal being heard, one candidate at a time on the receiver's tone detector (`docs/spec/radio-features.md` 2.3). Shown on a board with `CAP_TONE_SEARCH`. Needs `SUBTONE` |
 | `CONFIG_FM_TX_TONES` | = FM (n where the tone path isn't written) | roger beep and 1750 Hz burst sent over the air (`docs/spec/radio-features.md` 3) |
 | `CONFIG_DTMF` | = FM (n where the tone path isn't written) | DTMF digits sent from the keys while PTT is held on FM (`docs/spec/radio-features.md` 3.7) |
 | `CONFIG_VOX` | = FM (n where the mic level hook isn't written) | voice-operated transmit on FM, from the microphone level (`hal_power_t.mic_level`; `docs/spec/radio-features.md` 3.4) |

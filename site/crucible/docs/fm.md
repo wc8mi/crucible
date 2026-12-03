@@ -54,6 +54,22 @@ The Home screen shows the tone, for example **T100.0**. With DCS, the radio tran
 release **PTT**. This sends the DCS turn-off tail.
 <!-- spec: docs/spec/radio-features.md -->
 
+## Tone search
+<!-- requires: TONE_SEARCH -->
+
+The radio can find the tone of a station that you hear.
+
+1. Select an FM channel. Stop the scan.
+2. Push **OK**, then select **Tools > Tone search**.
+3. Select **Search CTCSS** or **Search DCS**.
+4. Wait for the station to transmit. The screen shows **Searching**. The search stops after 3 minutes.
+5. When the screen shows **Tone found**, select **Use for RX**. The radio uses this receive tone.
+6. To keep the tone, select **Save to channel**.
+
+The speaker is silent during the search. **PTT** and **BACK** stop the search. The radio can find a tone that is
+near the correct tone. Listen to the station before you save the tone.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## Tone burst and roger beep
 <!-- requires: FM_TX_TONES -->
 

@@ -1159,7 +1159,26 @@ static void mic_input(int8_t steps)
 // 18 since DMR mode's analogue gain went from 11 to 5 dB (MIC_GAIN_DIGITAL_DB): the same level into the encoder
 #define MIC_PCM_DB		18
 
+#if CONFIG_TONE_SEARCH
+// hal_radio_t.rx_tone_test (after the DM32-nxdn-p25 fork's tone search): the FD6818 takes a new tone or code in 0x51
+// and its neighbors, no retune. Its settle times are the fork's, measured on the radio
+static uint16_t rx_tone_test(const subtone_t *tone)
+{
+	if (mode != RADIO_MODE_FM || !have_rx || asleep || transmitting) {
+		return 0;
+	}
+	fd6818_write(&fd, FD6818_REG_SUBAUDIO, 0);	// the old detector off before it gets another candidate
+	fd6818_set_rx_tone(&fd, fd_tone(tone->type), tone->value);
+	css_words(tone->type == TONE_DCS || tone->type == TONE_DCS_INV);
+	rx_tone = *tone;
+	return tone->type == TONE_CTCSS ? 150u : 250u;
+}
+#endif
+
 const hal_radio_t dm32_radio = {
+#if CONFIG_TONE_SEARCH
+	.rx_tone_test = rx_tone_test,
+#endif
 	.mic_pcm_db = MIC_PCM_DB,
 	.mic_input = mic_input,
 	.init = init,

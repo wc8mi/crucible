@@ -350,6 +350,18 @@
     "ZONE_SHARE"
    ]
   },
+  "tone_search": {
+   "group": "tools",
+   "needs": [
+    "TONE_SEARCH"
+   ]
+  },
+  "tone_search_found": {
+   "group": "tools",
+   "needs": [
+    "TONE_SEARCH"
+   ]
+  },
   "tools_zone_offer": {
    "group": "messages",
    "needs": [
