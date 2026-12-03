@@ -26,6 +26,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   channels now apply it; before, the radio ignored it. A channel at 0 (Radio Default) behaves as before. A squelch
   change saved with a long **OK** goes into the channel when the channel has its own level. CSV and qdmr carry the
   field; a CSV without the Squelch column leaves each channel's squelch as it was.
+- **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
+  with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
 
 ## v0.7.0, not released yet
 
