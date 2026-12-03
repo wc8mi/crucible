@@ -2751,6 +2751,13 @@ bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 	out->age_ms = now_ms - inbox[i].at;
 	return true;
 }
+bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms)
+{
+	if (i >= n_inbox)
+		return false;
+	*age_ms = now_ms - inbox[i].at;
+	return true;
+}
 void ui_svc_msg_read(uint16_t i) { if (i < n_inbox) inbox[i].m.unread = false; }
 bool ui_svc_msg_delete(uint16_t i)
 {

@@ -733,7 +733,17 @@ static void vibrate(uint8_t vibe)
 		ui_svc_vibrate(vibe);
 }
 
-static void handle_event(const ui_event_t *ev)
+// The banner shows two lines of the message: more than the event carries, from the inbox. The message's copy sits
+// in a frame of its own, off handle_event's, which is under the screens an event pushes
+__attribute__((noinline)) static void banner_message(const ui_event_t *ev, const char *title)
+{
+	ui_msg_t m;
+	bool got = ui_svc_msg_get(ev->index, &m);
+	banner(UI_BANNER_MESSAGE, false, ev->id, title, got ? m.text : ev->text);
+}
+
+// Out of line, so its locals stay off ui_app_tick's frame and the screens it pushes
+__attribute__((noinline)) static void handle_event(const ui_event_t *ev)
 {
 	char title[UI_BANNER_TEXT];
 	sbuf_t b;
@@ -743,12 +753,7 @@ static void handle_event(const ui_event_t *ev)
 	case UI_EV_MESSAGE:
 		sb_str(&b, TR(MSG_BANNER_FROM, "Message from "));
 		station(&b, ev);
-		{
-			// The banner shows two lines of the message: more than the event carries, from the inbox
-			ui_msg_t m;
-			bool got = ui_svc_msg_get(ev->index, &m);
-			banner(UI_BANNER_MESSAGE, false, ev->id, title, got ? m.text : ev->text);
-		}
+		banner_message(ev, title);
 		ui_st.banner.msg = ev->index;
 		if (ui_st.message_tone)
 			ui_svc_beep(UI_BEEP_MESSAGE);
@@ -907,7 +912,7 @@ static void handle_event(const ui_event_t *ev)
 	dirty = true;
 }
 
-static void banner_open(void)
+__attribute__((noinline)) static void banner_open(void)	// its target stays off ui_app_key's frame
 {
 	ui_banner_t *b = &ui_st.banner;
 	ui_target_t t;
@@ -2407,7 +2412,8 @@ static const char *list_title_name(const ui_scr_def_t *d)
 	return d->title != NULL ? d->title() : NULL;
 }
 
-static void list_draw(const ui_scr_def_t *d)
+// Out of line, as ui_app_key below: inlined into the UI task, their locals sat under every chain the task runs
+__attribute__((noinline)) static void list_draw(const ui_scr_def_t *d)
 {
 	ui_frame_t *f = &stack[sp];
 	static char header[24];
@@ -2671,7 +2677,7 @@ static void power_key(void)
 #if CONFIG_DMR
 // Back to the channel's own talkgroup (Back on Home's talk target part) with a toast naming it, "Default: TG 51 ..."
 // as a talkgroup step to it says: its TX contact, else its RX group list's first talkgroup, else TG 9 (dmr-voice.md 2)
-static void talk_default(void)
+__attribute__((noinline)) static void talk_default(void)	// its target stays off ui_app_key's frame
 {
 	static char msg[48];
 	char name[32];
@@ -2701,7 +2707,7 @@ static void talk_default(void)
 // A side key set to call back (keyassign.h): talk for now to the last call heard, its talkgroup for a group call and
 // its caller for a private one; during a call, the call playing (dmr-voice.md 2, "call back"). Pressed again while
 // the talk target is that call's, it goes back to the channel's own talkgroup (ADR 010 D4)
-static void call_back_key(void)
+__attribute__((noinline)) static void call_back_key(void)	// its target stays off ui_app_key's frame
 {
 	ui_target_t t;
 	memset(&t, 0, sizeof t);
@@ -2771,7 +2777,7 @@ static bool talk_picker_ok(void)
 	return false;
 }
 
-void ui_app_key(const input_event_t *ev)
+__attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 {
 	// A contextual Select key keeps every screen's normal OK behavior. Only an idle Home hold selects A/B.
 	bool select_ab = ev->action == ACT_SELECT_AB;
@@ -3260,6 +3266,52 @@ __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 }
 #endif
 
+// ui_app_tick's helpers below hold their locals in frames of their own: inlined, they all sat on the tick's frame,
+// under every screen the tick pushes (the UI task's deepest chains)
+__attribute__((noinline)) static void drain_events(void)
+{
+	while (ev_tail != ev_head) {
+		ui_event_t ev = events[ev_tail];
+		ev_tail = (uint8_t)((ev_tail + 1u) % UI_EVENTS);
+		handle_event(&ev);
+	}
+}
+
+__attribute__((noinline)) static void unread_tick(void)
+{
+	uint16_t unread = ui_svc_msg_unread();
+	aprs_view_t aprs_view;
+	if (ui_svc_aprs_view(&aprs_view))
+		unread += aprs_view.unread;
+	if (unread != ui_st.unread) {
+		ui_st.unread = unread;
+		dirty = true;
+	}
+}
+
+// The hint names the last caller: "OK Menu  * Quick  # Joe"
+__attribute__((noinline)) static void home_hint_tick(void)
+{
+	ui_target_t t;
+	char name[12];
+	sbuf_t b;
+	sb_init(&b, home_hint, sizeof home_hint);
+	sb_str(&b, home_hint_keys());
+	if (has_context_key && recent_n && caller_target(&t)) {
+		sb_str(&b, "  # ");
+		if (t.name[0]) {
+			memcpy(name, t.name, sizeof name - 1);
+			name[sizeof name - 1] = 0;
+			char *sp_ = strchr(name, ' ');
+			if (sp_ != NULL)
+				*sp_ = 0;	// first word of the name
+			sb_str(&b, name);
+		} else {
+			sb_u32(&b, t.id, 1);
+		}
+	}
+}
+
 // Keep tick-only dual-pane scratch frames off the key-handling call chain under LTO.
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 {
@@ -3373,11 +3425,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	}
 #endif
 
-	while (ev_tail != ev_head) {
-		ui_event_t ev = events[ev_tail];
-		ev_tail = (uint8_t)((ev_tail + 1u) % UI_EVENTS);
-		handle_event(&ev);
-	}
+	drain_events();
 #if CONFIG_ZONE_WRITE
 	// The codeplug changed (a zone edit's job, an import, a CPS write): the screens holding a zone index follow it when
 	// zones moved (zone_edit.h), a filtered list reads its rows again, so the zone editor's lists show the change, and
@@ -3469,14 +3517,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 	if (ui_st.entry && (now - entry_last >= ENTRY_TIMEOUT_MS || !view->vfo))
 		entry_cancel();
-	uint16_t unread = ui_svc_msg_unread();
-	aprs_view_t aprs_view;
-	if (ui_svc_aprs_view(&aprs_view))
-		unread += aprs_view.unread;
-	if (unread != ui_st.unread) {
-		ui_st.unread = unread;
-		dirty = true;
-	}
+	unread_tick();
 #if CONFIG_GPS
 	// The GPS icon, once a second: fitted (a module is detected after start-up), off or on as the position service
 	// was last told (the menu, the debug link), then a fix or not (a fix counts for a minute: position.md)
@@ -3540,25 +3581,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_DMR
 	hear_all_tick(v);
 #endif
-	// The hint names the last caller: "OK Menu  * Quick  # Joe"
-	ui_target_t t;
-	char name[12];
-	sbuf_t b;
-	sb_init(&b, home_hint, sizeof home_hint);
-	sb_str(&b, home_hint_keys());
-	if (has_context_key && recent_n && caller_target(&t)) {
-		sb_str(&b, "  # ");
-		if (t.name[0]) {
-			memcpy(name, t.name, sizeof name - 1);
-			name[sizeof name - 1] = 0;
-			char *sp_ = strchr(name, ' ');
-			if (sp_ != NULL)
-				*sp_ = 0;	// first word of the name
-			sb_str(&b, name);
-		} else {
-			sb_u32(&b, t.id, 1);
-		}
-	}
+	home_hint_tick();
 	uint32_t serial = radio_view_serial();
 	if (serial != serial_seen) {
 		serial_seen = serial;

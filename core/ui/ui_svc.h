@@ -355,6 +355,8 @@ typedef struct {
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
 bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
+// Only how long ago message i came: no copy of the message and no contact lookup (the Messages list sorts by it)
+bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms);
 void ui_svc_msg_read(uint16_t i);		// mark read
 bool ui_svc_msg_delete(uint16_t i);
 // Queue a text message; the result comes back as a ui_notify() event
