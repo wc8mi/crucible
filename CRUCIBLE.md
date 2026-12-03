@@ -136,6 +136,9 @@ how many newer commits were left out. `--upstream <commit>` pins a different Rad
 RadioFoundry's main and in the build. It builds each
 radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
+`--voice-pack <file.cvp>` (repeat it for more languages) adds a voice pack under `voice/` in the ZIP, in `SHA256SUMS`,
+in `build.json` `voice` and in the README. Each pack is checked as the radio checks it before anything is built; two
+packs with the same language and name are refused. A release with no pack is as before: the radio stays silent.
 
 Every image, manifest and ZIP in one batch is named by its version (see [Versions](#versions)), for example
 `v0.1.0`. The ZIP is `crucible-<version>.zip`; its README says the build
@@ -238,8 +241,11 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
 - builds the shared Voice prompts page at `tools/voice/index.html` in the same shell. The front page links it. A
-  user picks a `.cvp` file; the page checks it and loads it over USB (voice-prompts.md 7.1). No release pack list yet:
-  the page's `data-packs` stays unset until releases carry packs
+  user picks a `.cvp` file, or a pack from the releases; the page checks it and loads it over USB (voice-prompts.md
+  7.1). The tool copies each release's `voice/*.cvp` (checked against `SHA256SUMS`, `build.json` and the pack's own
+  CRCs) to `releases/<tag>/voice/` and lists them in `releases/voice.json` (`voice-packs/1`): one entry per language
+  and pack name, the newest version, a full release's copy before a test release's. With no release pack, the
+  page's `data-packs` stays unset and it offers the file picker alone
 - puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice and Docs; the mark leads home
 - builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio

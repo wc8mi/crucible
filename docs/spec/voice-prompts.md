@@ -221,7 +221,7 @@ The site's Voice prompts page (`site/templates/voice_pack.html`, `static/js/voic
 
 | Part | What |
 |---|---|
-| Source | A `.cvp` file the user picks, or a pack from the site's list when the page's root has `data-packs` (a JSON file `{packs: [{file, lang, name, version, size, sha256}]}`; the page checks each download's SHA-256). No list: the file picker alone |
+| Source | A `.cvp` file the user picks, or a pack from the site's list when the page's root has `data-packs` (a JSON file `{packs: [{file, lang, name, version, size, sha256}]}`, files relative to it; a site build may add more keys, such as the release; the page checks each download's SHA-256). No list: the file picker alone |
 | Check | `voice-pack.js` `checkPack`: the magic, both CRCs, the format and codec, and the index's place and size, as the radio checks them. The page shows the language, version, clip count and size |
 | Radio | Web Serial; the VERSION reply must list `VOICE_PACK`, then CPS-fast INFO gives the area's size |
 | Load | `loadPack`: steps 1 to 3 and 7 above, the header block compared by its bytes and sent last. A failed write sends ABORT. Nothing differs: nothing is written, and the page says the radio has that pack |
