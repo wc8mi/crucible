@@ -1411,7 +1411,24 @@ static void dmr_keying(hal_dmr_keying_t *k)
 	k->idle = r.keyed_n[0];
 }
 
+#if CONFIG_TONE_SEARCH
+// hal_radio_t.rx_tone_test: the AT1846S's detector takes a new tone or code in its registers, no retune. The settle
+// times are the chip's detection time with a margin (untested on the radio)
+static uint16_t rx_tone_test(const subtone_t *tone)
+{
+	if (r.mode != RADIO_MODE_FM || r.tx_on || r.asleep || !r.rx_valid) {
+		return 0;
+	}
+	r.rx_tone = *tone;
+	apply_rx_tone();
+	return tone->type == TONE_CTCSS ? 200u : 300u;
+}
+#endif
+
 const hal_radio_t uvf_radio = {
+#if CONFIG_TONE_SEARCH
+	.rx_tone_test = rx_tone_test,
+#endif
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

@@ -282,6 +282,8 @@
  "screen.zone_offer_preview": "The channels of an offered zone",
  "screen.zone_offer_ch": "One channel shared by another radio",
  "screen.tools_zone_offer": "Tools with a shared zone waiting",
+ "screen.tone_search": "Tone search while it searches",
+ "screen.tone_search_found": "Tone search with a tone found",
  "screen.zone_offer_channel": "An offered channel",
  "screen.banner_radio_check": "Radio check",
  "screen.boot": "Boot screen",

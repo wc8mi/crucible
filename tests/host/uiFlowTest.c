@@ -580,6 +580,23 @@ static const flow_t flows[] = {
 	{ "E Mode: the saved M17 channel keeps its CAN", E_M17 " down ok 1 2 ok long:ok back back back", "ok 5 ok down down down",
 	  "screen=channel focus=CAN shows=12 hides=Color_code", 6, false },
 #endif
+#if CONFIG_TONE_SEARCH
+	// Tone search (radio-features.md 2.3): Tools > Tone search on FM; a search, its result used and saved, BACK ends it
+	{ "T Tone search: the last Tools row", "dlmode:fm", "ok 6 up ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 4, false },
+	{ "T Tone search: not on DMR", "dlmode:dmr", "ok 6 up ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 4, false },
+	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", "ok 6 up", "screen=tools hides=Tone_search", 3, false },
+	{ "W Tone search: waits for a signal", "dlmode:fm ok 6 up ok", "ok", "screen=tonesearch tsearch=1 shows=Waiting_for_a_signal", 1, false },
+	{ "W Tone search: searching", "dlmode:fm ok 6 up ok ok", "tsearch:check", "screen=tonesearch tsearch=2 shows=Searching", 0, false },
+	{ "W Tone search: found", "dlmode:fm ok 6 up ok ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=Tone_found shows=100.0", 0, false },
+	{ "W Tone search: DCS found", "dlmode:fm ok 6 up ok down ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=D023N", 0, false },
+	{ "W Tone search: nothing", "dlmode:fm ok 6 up ok ok", "tsearch:none", "screen=tonesearch tsearch=4 shows=No_tone_found", 0, false },
+	{ "W Tone search: Use for RX", "dlmode:fm ok 6 up ok ok tsearch:found", "down down ok",
+	  "screen=tonesearch tsearch=0 rxtone=1:1000 toast=RX_tone_set uitemp=1", 3, false },
+	{ "W Tone search: Save to channel", "dlmode:fm ok 6 up ok ok tsearch:found down down ok", "down ok",
+	  "screen=tools writes=1 rxtone=1:1000", 2, true },
+	{ "W Tone search: BACK ends it", "dlmode:fm ok 6 up ok ok", "back", "screen=tools tsearch=0 tscancel=1", 1, false },
+	{ "W Tone search: Home ends it", "dlmode:fm ok 6 up ok ok", "long:back", "screen=home tsearch=0 tscancel=1", 1, false },
+#endif
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Node shows=Room_ID", 2, false },
 	{ "T YSF: 0 in Tools is Rooms", "dlmode:ysf", "ok 6 0", "screen=rooms shows=Node", 3, false },

@@ -3976,6 +3976,66 @@ msgid "TX Power"
 msgstr "发射功率"
 
 #: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_CTCSS"
+msgid "Search CTCSS"
+msgstr "搜索CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_DCS"
+msgid "Search DCS"
+msgstr "搜索DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_USE"
+msgid "Use for RX"
+msgstr "用于接收"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_WAIT"
+msgid "Waiting for a signal"
+msgstr "等待信号"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_CHECK"
+msgid "Searching"
+msgstr "搜索中"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_FOUND"
+msgid "Tone found"
+msgstr "找到亚音"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_NONE"
+msgid "No tone found"
+msgstr "未找到亚音"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_IDLE"
+msgid "Listen to a station, then search"
+msgstr "收听电台后再搜索"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_WHY_FM"
+msgid "Needs an FM channel, scan off"
+msgstr "仅限FM信道，扫描关闭"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_USED"
+msgid "RX tone set"
+msgstr "已设接收亚音"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_NOTHING"
+msgid "Search first"
+msgstr "请先搜索"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TITLE"
+msgid "Tone search"
+msgstr "亚音搜索"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " 打开  返回"

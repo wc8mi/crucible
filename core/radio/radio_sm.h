@@ -15,6 +15,7 @@
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
+#include "radio/tone_search.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -159,6 +160,7 @@ typedef enum {
 	RREQ_CLEAR_TEMP,
 	RREQ_BANDWIDTH,		// arg: radio_bw_t
 	RREQ_TONE,		// arg: radio_tone_arg()
+	RREQ_TONE_SEARCH,	// arg: radio_tone_search_t (CONFIG_TONE_SEARCH)
 	RREQ_REPLY_CANCEL,	// DMR: end the reply window
 	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24)
 	RREQ_DMR_CONTACT,	// DMR: arg = contact index
@@ -354,6 +356,9 @@ typedef struct {
 	uint32_t tx_start_ms;
 	uint8_t close_count;		// polls in a row above the close threshold
 	uint8_t tone_count;		// polls in a row disagreeing with view.tone_ok (debounce)
+#if CONFIG_TONE_SEARCH
+	tone_search_t tone_search;	// Tools > Tone search (radio/tone_search.h)
+#endif
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
 	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
