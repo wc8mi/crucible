@@ -55,6 +55,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   Press only, side keys only; no key's default changes.
 ## v0.9.0, not released yet
 
+- **Mic input auto learns on FM too** (Regula u109). On the DM-32UV, FM transmit now feeds Mic input auto
+  the same way digital voice does: a clipped microphone steps **Mic input** down at once, and quiet or loud speech
+  moves it a step a second toward about -25 dBFS. A radio used only on FM now finds its level. Other radios still
+  learn on digital calls only and transmit FM at that level. Untested on the radio.
+
 - **DMR talkgroups on a channel** (ADR 010, Regula u78). **Next talkgroup** and **Prev talkgroup** key functions,
   and a fourth knob job, **Talkgroup** (also in **Selector toggle**'s cycle): each step talks for now to the next
   talkgroup of the channel's list, the channel's talkgroup then its RX group list, round again. "No talkgroup list"

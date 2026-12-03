@@ -64,7 +64,8 @@ level while you talk in a digital mode:
 | You speak loudly for 1 s. | The level goes down one step. |
 | You do not talk. | The level stays the same. |
 
-The radio keeps the level after power-off. FM uses the same level. The radio does not measure the level in FM.
+The radio keeps the level after power-off. FM uses the same level. Some radios also measure the level in FM and
+change it the same way. Other radios do not measure the level in FM.
 When **Mic input auto** is on, the radio dims the **Mic input** row.
 
 **Settings > My radio > Mic level** shows the level and your speech level in the last transmission. To start again,

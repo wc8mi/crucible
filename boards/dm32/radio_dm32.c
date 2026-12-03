@@ -1182,6 +1182,8 @@ const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,
 	.mic_input = mic_input,
 	.mic_input_db = 1,
+	// FM transmit takes the codec ADC as its input, so the mic PCM meter sees what goes on air (untested on the radio)
+	.fm_mic_level = HRC_FM_MIC_LEVEL,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,
