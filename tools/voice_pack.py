@@ -6,9 +6,15 @@ way the radio plays it.
 
   voice_pack.py build --tts wav:<folder> --lang en --name "My voice" --out en.cvp
   voice_pack.py check en.cvp
-  voice_pack.py say en.cvp "K F 8 S" --out kf8s.wav
+  voice_pack.py say en.cvp "KF8S" --spell --out kf8s.wav
+  voice_pack.py say en.cvp "Local RPT 2" --out name.wav
+  voice_pack.py phrases
   voice_pack.py decode en.cvp VOICE_POINT --out point.wav
   voice_pack.py --self-test
+
+The phrase list (core/ui/voice/phrases.txt) names every key a pack holds and the English each one says; build warns
+about a key it lists that the folder lacks, and adds each word's aliases. say spells text exactly as the firmware's
+sentence builder does (core/voice/voice_say.c); tests/host/voicePackTest.c checks the two against each other.
 
 wav:<folder> takes one WAV per key, named <KEY>.wav (16-bit PCM, mono or stereo, any sample rate). Each clip is
 resampled to 8 kHz behind a 3.4 kHz low-pass, trimmed to a 5 ms margin, faded in and out over 5 ms, set to the same
@@ -49,6 +55,8 @@ FADE_MS = 5
 TARGET_DBFS = -20.0			# each clip's RMS over its voiced part
 PEAK = 29000				# the loudness match never lifts a peak above this
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+PHRASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "ui", "voice", "phrases.txt")
+WORD_MAX = 24				# a longer word in a name is spelled (VOICE_SAY_WORD_MAX)
 
 STEP = (
 	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
@@ -304,13 +312,17 @@ def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS):
 		if h in seen:
 			raise PackError("keys %s and %s have the same hash %08x" % (seen[h], key, h))
 		seen[h] = key
-	index, data = [], bytearray()
+	# A clip given under two keys (a word and its aliases) is stored once; both index entries point at it
+	index, data, stored = [], bytearray(), {}
 	for h in sorted(seen):
-		clip = clips[seen[h]]
+		clip = bytes(clips[seen[h]])
 		if len(clip) >= 1 << 24:
 			raise PackError("clip %s too long" % seen[h])
-		index.append(struct.pack("<II", h, len(data)) + struct.pack("<I", len(clip))[:3] + b"\0")
-		data += clip
+		off = stored.get(clip)
+		if off is None:
+			off = stored[clip] = len(data)
+			data += clip
+		index.append(struct.pack("<II", h, off) + struct.pack("<I", len(clip))[:3] + b"\0")
 	idx = b"".join(index)
 	data_at = INDEX_AT + len(idx)
 	total = data_at + len(data)
@@ -366,7 +378,55 @@ def parse(pack):
 	return info, out
 
 
-def build_from_wavs(folder, lang, name, version, width=4, gap_ms=GAP_MS, log=None):
+def read_phrases(path=PHRASES):
+	"""The phrase list: [{level, key, say, alias}] in file order, or PackError naming the line"""
+	out, keys = [], {}
+	with open(path, encoding="utf-8") as f:
+		for n, line in enumerate(f, 1):
+			line = line.strip()
+			if not line or line.startswith("#"):
+				continue
+			where = "%s:%d" % (os.path.basename(path), n)
+			m = re.match(r'^([1-3])\s+([A-Z][A-Z0-9_]*)((?:\s+[a-z]+="[^"]*")*)$', line)
+			if not m:
+				raise PackError('%s: want <level 1-3> <KEY> [say="..."] [alias="..."]' % where)
+			attrs = dict(re.findall(r'([a-z]+)="([^"]*)"', m.group(3)))
+			bad = set(attrs) - {"say", "alias"}
+			if bad:
+				raise PackError("%s: unknown field %s" % (where, ", ".join(sorted(bad))))
+			key = m.group(2)
+			if key.startswith("VOICE_") and not attrs.get("say"):
+				raise PackError("%s: %s needs say=" % (where, key))
+			alias = attrs.get("alias", "").split()
+			if alias and not key.startswith("VOICE_WORD_"):
+				raise PackError("%s: alias= is for VOICE_WORD_ keys" % where)
+			for a in alias:
+				if not re.match(r"^[A-Z]{1,%d}$" % WORD_MAX, a):
+					raise PackError("%s: alias %r: capital letters only, as a name's word is looked up" % (where, a))
+			for k in [key] + ["VOICE_WORD_" + a for a in alias]:
+				if k in keys:
+					raise PackError("%s: %s is also on line %d" % (where, k, keys[k]))
+				keys[k] = n
+			out.append({"level": int(m.group(1)), "key": key, "say": attrs.get("say"), "alias": alias})
+	hashes = {}
+	for k in keys:
+		h = key_hash(k)
+		if h in hashes:
+			raise PackError("%s and %s have the same hash %08x: rename one" % (hashes[h], k, h))
+		hashes[h] = k
+	return out
+
+
+def add_aliases(clips, phrases):
+	"""Each listed word's aliases, as keys for the word's clip"""
+	for ph in phrases:
+		if ph["key"] in clips:
+			for a in ph["alias"]:
+				clips.setdefault("VOICE_WORD_" + a, clips[ph["key"]])
+	return clips
+
+
+def build_from_wavs(folder, lang, name, version, width=4, gap_ms=GAP_MS, log=None, phrases=None):
 	clips = {}
 	files = sorted(f for f in os.listdir(folder) if f.lower().endswith(".wav"))
 	if not files:
@@ -383,48 +443,91 @@ def build_from_wavs(folder, lang, name, version, width=4, gap_ms=GAP_MS, log=Non
 		clips[key] = ima_encode(pcm, width)
 		if log:
 			log("%-32s %5d ms %6d B" % (key, 1000 * len(pcm) // RATE, len(clips[key])))
+	if phrases is not None:
+		listed = {ph["key"] for ph in phrases}
+		lacking = [ph["key"] for ph in phrases if ph["key"] not in clips]
+		if log and lacking:
+			log("warning: %d listed keys have no WAV (the radio skips them): %s%s" % (
+				len(lacking), " ".join(lacking[:8]), " ..." if len(lacking) > 8 else ""))
+		for key in sorted(set(clips) - listed):
+			if log:
+				log("warning: %s is not in the phrase list" % key)
+		add_aliases(clips, phrases)
 	return pack_bytes(clips, lang, name, version, gap_ms)
 
 
 # --- Sentences ---
 
-def symbol_keys(token):
-	"""A token to the keys the radio would try, best first: a key as is; a run of letters, digits and points spelled,
-	each symbol in its position (initial, medial, final)"""
-	if KEY_RE.match(token) and "_" in token:
-		return [[token]]
-	syms = [c for c in token.upper() if c.isalnum() or c == "."]
+def _ascii_upper(c):
+	return chr(ord(c) - 32) if "a" <= c <= "z" else c
+
+
+def spell_tries(token, phonetic=False):
+	"""A token spelled as core/voice/voice_say.c spells it: each letter, digit and point, in its place (initial,
+	medial, final; a lone symbol is final). Each symbol is a list of keys, best first: its place's clip, the medial
+	clip, the plain key; a phonetic letter falls back to the letter"""
+	syms = [u for u in map(_ascii_upper, token) if "A" <= u <= "Z" or "0" <= u <= "9" or u == "."]
 	out = []
 	for k, c in enumerate(syms):
 		if c == ".":
 			out.append(["VOICE_POINT"])
 			continue
-		kind = "LETTER" if c.isalpha() else "DIGIT"
-		pos = "INITIAL" if k == 0 else "FINAL" if k == len(syms) - 1 else "MEDIAL"
-		if len(syms) == 1:
-			pos = "FINAL"
-		base = "VOICE_%s_%s" % (kind, c)
-		out.append(["%s_%s" % (base, pos), base + "_MEDIAL", base])
+		pos = "FINAL" if k == len(syms) - 1 else "INITIAL" if k == 0 else "MEDIAL"
+		bases = ["VOICE_DIGIT_" + c] if c.isdigit() else ["VOICE_LETTER_" + c]
+		if phonetic and not c.isdigit():
+			bases.insert(0, "VOICE_NATO_" + c)
+		tries = []
+		for b in bases:
+			tries += [b + "_" + pos, b + "_MEDIAL", b]
+		out.append(tries)
 	return out
 
 
-def say(pack, text):
-	"""A sentence as the radio would play it: each symbol's clip, the pack's gap between symbols. Returns (samples,
-	missing keys)"""
-	info, clips = parse(pack)
-	gap = [0] * (RATE * info["gap_ms"] // 1000)
-	out, missing = array.array("h"), []
+def name_word(token):
+	"""The VOICE_WORD_ key a name's token may be said as (its letters, punctuation dropped), or None: a token with a
+	digit, or longer than WORD_MAX letters, is spelled"""
+	chars = [u for u in map(_ascii_upper, token) if "A" <= u <= "Z" or "0" <= u <= "9"]
+	if not chars or len(chars) > WORD_MAX or any(c.isdigit() for c in chars):
+		return None
+	return "VOICE_WORD_" + "".join(chars)
+
+
+def sentence(hashes, text, mode="name", phonetic=False):
+	"""The keys the radio plays for text: (keys, missing). hashes: the pack's key hashes. mode "spell" spells every
+	token (callsigns, typed digits); "name" says a listed word and spells the rest (channel and zone names), its
+	words broken at spaces and - / _. A token
+	with an underscore that is a key is that key (a tool convenience: the radio asks for keys by name)"""
+	keys, missing = [], []
 	for token in text.split():
-		for tries in symbol_keys(token):
-			for key in tries:
-				clip = clips.get(key_hash(key))
-				if clip is not None:
-					if out:
-						out.extend(gap)
-					out.extend(ima_decode(clip))
-					break
-			else:
-				missing.append(tries[0])
+		if KEY_RE.match(token) and "_" in token:
+			(keys if key_hash(token) in hashes else missing).append(token)
+			continue
+		# A name's words also break at - / _ ("Wx-Net"); a callsign stays whole ("W1AW/P")
+		for part in (re.split(r"[-/_]+", token) if mode == "name" else [token]):
+			word = name_word(part) if mode == "name" else None
+			if word and key_hash(word) in hashes:
+				keys.append(word)
+				continue
+			for tries in spell_tries(part, phonetic):
+				for key in tries:
+					if key_hash(key) in hashes:
+						keys.append(key)
+						break
+				else:
+					missing.append(tries[0])
+	return keys, missing
+
+
+def say(pack, text, mode="name", phonetic=False):
+	"""A sentence as the radio would play it: each clip, the pack's gap between clips. Returns (samples, missing)"""
+	info, clips = parse(pack)
+	keys, missing = sentence(clips, text, mode, phonetic)
+	gap = [0] * (RATE * info["gap_ms"] // 1000)
+	out = array.array("h")
+	for key in keys:
+		if out:
+			out.extend(gap)
+		out.extend(ima_decode(clips[key_hash(key)]))
 	return out, missing
 
 
@@ -477,6 +580,45 @@ def fixture(out_dir):
 			with open(os.path.join(out_dir, key + ".pcm"), "wb") as p:
 				p.write(pcm.tobytes())
 			f.write(key + "\n")
+
+
+# The sentence builder's cross test (tests/host/voicePackTest.c): a pack with some clips left out on purpose, so the
+# fallbacks run, and the keys this tool picks for each case
+SAY_CASES = (
+	("spell", 0, "KF8S"), ("spell", 0, "kf8s"), ("spell", 1, "KF8S"), ("spell", 0, "W1AW/P"), ("spell", 0, "A"),
+	("spell", 0, "146.940"), ("spell", 1, "QZX ab"), ("spell", 0, "e\u00e9e"), ("spell", 0, "--"),
+	("name", 0, "Local RPT 2"), ("name", 0, "rpt. Simplex"), ("name", 1, "Net KF8S"), ("name", 0, "Wx-Net"),
+	("name", 0, "REPEATERREPEATERREPEATERX"), ("name", 0, "tac3 Hotspot"),
+	("name", 0, "KF8S/Rpt_net"), ("name", 0, "  "),
+)
+
+
+def say_fixture_clips():
+	"""Every letter and digit in all three places except: Q none, X the medial clip only, Z the plain key only. The
+	phonetic words for A, B and K. A few words, with aliases"""
+	keys = []
+	for c in "ABCDEFGHIJKLMNOPRSTUVWY0123456789":
+		kind = "DIGIT" if c.isdigit() else "LETTER"
+		keys += ["VOICE_%s_%s_%s" % (kind, c, p) for p in ("INITIAL", "MEDIAL", "FINAL")]
+	keys += ["VOICE_LETTER_X_MEDIAL", "VOICE_LETTER_Z", "VOICE_POINT", "VOICE_MINUS"]
+	keys += ["VOICE_NATO_%s_%s" % (c, p) for c in "ABK" for p in ("INITIAL", "MEDIAL", "FINAL")]
+	keys += ["VOICE_WORD_LOCAL", "VOICE_WORD_REPEATER", "VOICE_WORD_SIMPLEX", "VOICE_WORD_NET", "VOICE_WORD_HOTSPOT"]
+	# Short, distinct clips: the test compares which clip plays, not how it sounds
+	clips = {k: ima_encode([((n * 37 + j * 11) % 200 - 100) * 50 for j in range(40 + n % 7)], 0)
+		 for n, k in enumerate(keys)}
+	return add_aliases(clips, [{"key": "VOICE_WORD_REPEATER", "alias": ["RPT", "RPTR"]}])
+
+
+def say_fixture(out_dir):
+	pack = pack_bytes(say_fixture_clips(), "en", "say fixture", 202612031)
+	os.makedirs(out_dir, exist_ok=True)
+	with open(os.path.join(out_dir, "say.cvp"), "wb") as f:
+		f.write(pack)
+	_, clips = parse(pack)
+	with open(os.path.join(out_dir, "say.txt"), "w", encoding="utf-8") as f:
+		for mode, phon, text in SAY_CASES:
+			keys, missing = sentence(clips, text, mode, bool(phon))
+			f.write("%s\t%d\t%s\t%d\t%s\n" % (mode, phon, text, len(missing), " ".join(keys)))
 
 
 # --- Self-test ---
@@ -539,13 +681,47 @@ def self_test():
 	info, got = parse(pack)
 	check(info["clips"] == len(FIXTURE_KEYS) and info["lang"] == "en" and info["name"] == "self-test", "header fields")
 	check(all(got[key_hash(k)] == v for k, v in clips.items()), "clips round trip")
-	pcm, missing = say(pack, "KF8S SET_SOUND_TITLE")
+	pcm, missing = say(pack, "KF8S SET_SOUND_TITLE", "spell")
 	check(missing == [], "say missing %r" % missing)
 	gap = RATE * GAP_MS // 1000
 	want = sum(len(ima_decode(clips[k])) for k in FIXTURE_KEYS if k != "VOICE_POINT") + 4 * gap
 	check(len(pcm) == want, "say length %d, want %d" % (len(pcm), want))
 	_, missing = say(pack, "Q")
 	check(missing == ["VOICE_LETTER_Q_FINAL"], "say reports a missing symbol")
+	# Spelling: places, fallbacks, phonetic, names
+	sc = {key_hash(k) for k in say_fixture_clips()}
+	keys, _ = sentence(sc, "KF8S", "spell")
+	check(keys == ["VOICE_LETTER_K_INITIAL", "VOICE_LETTER_F_MEDIAL", "VOICE_DIGIT_8_MEDIAL", "VOICE_LETTER_S_FINAL"],
+	      "spell places %r" % keys)
+	keys, missing = sentence(sc, "QZX", "spell")
+	check(keys == ["VOICE_LETTER_Z", "VOICE_LETTER_X_MEDIAL"] and missing == ["VOICE_LETTER_Q_INITIAL"],
+	      "spell fallbacks %r %r" % (keys, missing))
+	keys, _ = sentence(sc, "KF", "spell", True)
+	check(keys == ["VOICE_NATO_K_INITIAL", "VOICE_LETTER_F_FINAL"], "phonetic falls back to the letter %r" % keys)
+	keys, _ = sentence(sc, "Local rpt. 2", "name")
+	check(keys == ["VOICE_WORD_LOCAL", "VOICE_WORD_RPT", "VOICE_DIGIT_2_FINAL"], "name words %r" % keys)
+	keys, _ = sentence(sc, "Net-Local", "name")
+	check(keys == ["VOICE_WORD_NET", "VOICE_WORD_LOCAL"], "name breaks at a hyphen %r" % keys)
+	_, got = parse(pack_bytes(say_fixture_clips(), "en", "x", 1))
+	check(got[key_hash("VOICE_WORD_RPT")] == got[key_hash("VOICE_WORD_REPEATER")], "alias clip")
+	# The tree's phrase list reads, and a bad one is refused by line
+	try:
+		ph = read_phrases()
+		check(len(ph) > 200 and all(p["say"] for p in ph if p["key"].startswith("VOICE_")), "phrase list")
+	except PackError as e:
+		check(False, "phrase list: %s" % e)
+	import tempfile
+	for bad in ('1 VOICE_X\n', '4 A_B\n', '1 A_B alias="X"\n', '2 VOICE_WORD_A say="a" alias="b"\n',
+		    '1 A_B\n1 A_B\n', '1 A_B foo="x"\n'):
+		with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+			f.write(bad)
+		try:
+			read_phrases(f.name)
+			check(False, "bad phrase list accepted: %r" % bad)
+		except PackError:
+			pass
+		finally:
+			os.remove(f.name)
 	# Damage: each check names its failure
 	for at, what in ((0, "magic"), (20, "header CRC"), (HEADER + NAME + 2, "body CRC")):
 		bad = bytearray(pack)
@@ -603,19 +779,27 @@ def main(argv=None):
 	b.add_argument("--version", type=int, default=None, help="pack version, YYYYMMDDn (default today's, n = 1)")
 	b.add_argument("--gap-ms", type=int, default=GAP_MS, help="silence between spelled symbols (default %(default)s)")
 	b.add_argument("--trellis", type=int, default=4, help="encoder paths kept; 0 for the plain encoder (default 4)")
+	b.add_argument("--phrases", default=PHRASES, help="the phrase list (default: the tree's)")
 	b.add_argument("--out", required=True)
 	c = sub.add_parser("check", help="check a pack and list its fields")
 	c.add_argument("pack")
+	c.add_argument("--phrases", default=PHRASES, help="the phrase list to count missing keys against")
 	s = sub.add_parser("say", help="decode a sentence the way the radio plays it, to a WAV")
 	s.add_argument("pack")
 	s.add_argument("text")
+	s.add_argument("--spell", action="store_true", help="spell every word, as a callsign (default: a name)")
+	s.add_argument("--phonetic", action="store_true", help="letters as the phonetic alphabet")
 	s.add_argument("--out", required=True)
+	ph = sub.add_parser("phrases", help="list the phrase list's keys and their English")
+	ph.add_argument("--phrases", default=PHRASES)
 	d = sub.add_parser("decode", help="decode one clip to a WAV")
 	d.add_argument("pack")
 	d.add_argument("key")
 	d.add_argument("--out", required=True)
 	fx = sub.add_parser("fixture", help=argparse.SUPPRESS)
 	fx.add_argument("dir")
+	fs = sub.add_parser("say-fixture", help=argparse.SUPPRESS)
+	fs.add_argument("dir")
 	a = ap.parse_args(argv)
 	if a.self_test:
 		return self_test()
@@ -626,7 +810,7 @@ def main(argv=None):
 			if not 0 <= a.gap_ms <= 1000:
 				raise PackError("--gap-ms: 0 to 1000")
 			pack = build_from_wavs(a.tts[4:], a.lang, a.name, a.version or today_version(), a.trellis, a.gap_ms,
-					       log=lambda m: print(m, file=sys.stderr))
+					       log=lambda m: print(m, file=sys.stderr), phrases=read_phrases(a.phrases))
 			with open(a.out, "wb") as f:
 				f.write(pack)
 			print("%s: %d bytes" % (a.out, len(pack)))
@@ -637,12 +821,15 @@ def main(argv=None):
 				print("%-8s %s" % (k, info[k]))
 			secs = sum(2 * (len(v) - CLIP_HEADER) for v in clips.values()) / RATE
 			print("%-8s %.1f s" % ("audio", secs))
+			lacking = [p["key"] for p in read_phrases(a.phrases) if key_hash(p["key"]) not in clips]
+			print("%-8s %d of the phrase list's keys%s" % ("missing", len(lacking),
+				(": " + " ".join(lacking[:8]) + (" ..." if len(lacking) > 8 else "")) if lacking else ""))
 			print("ok")
 		elif a.cmd in ("say", "decode"):
 			with open(a.pack, "rb") as f:
 				pack = f.read()
 			if a.cmd == "say":
-				pcm, missing = say(pack, a.text)
+				pcm, missing = say(pack, a.text, "spell" if a.spell else "name", a.phonetic)
 				for m in missing:
 					print("missing: %s" % m, file=sys.stderr)
 			else:
@@ -653,8 +840,14 @@ def main(argv=None):
 				pcm = ima_decode(clip)
 			write_wav(a.out, pcm)
 			print("%s: %.2f s" % (a.out, len(pcm) / RATE))
+		elif a.cmd == "phrases":
+			for p in read_phrases(a.phrases):
+				print("%d %-28s %s%s" % (p["level"], p["key"], p["say"] or "(the screen text)",
+					"  [also %s]" % " ".join(p["alias"]) if p["alias"] else ""))
 		elif a.cmd == "fixture":
 			fixture(a.dir)
+		elif a.cmd == "say-fixture":
+			say_fixture(a.dir)
 		else:
 			ap.print_help()
 			return 2

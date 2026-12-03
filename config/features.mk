@@ -387,8 +387,8 @@ CONFIG_M17 ?= n
 # A bench probe for M17 transmit (docs/spec/m17.md 7.4): the PCM and Codec 2 frames of 64 frames of each transmission
 # (the encoder's input and output, and the frames the engine took) kept in RAM (21 KB) for the debug link's dump, to run the host encoder on the same input. Never in a release
 CONFIG_M17_TX_CAPTURE ?= n
-# Voice prompts (core/voice, docs/spec/voice-prompts.md, ADR 011): the pack reader and the IMA ADPCM decoder for a
-# language pack in data flash. Off until the pack's flash area and playback land (ADR 011 step 1 is the foundation)
+# Voice prompts (core/voice, docs/spec/voice-prompts.md, ADR 011): the pack reader, the IMA ADPCM decoder, the player
+# and the sentence builder for a language pack in data flash. Off until the settings and pack loading land
 CONFIG_VOICE_PROMPTS ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
 # interface, on with any air-framed mode (P25, NXDN, YSF, M17, D-STAR); IMBE the full-rate voice decoder, with P25; MBE the MBE

@@ -14,11 +14,12 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Pack tool (`tools/voice_pack.py`): `build --tts wav:<folder>`, `check`, `say`, `decode` | Written, self-tested |
 | The pack's flash area per board (7), the player on the beep path (8) | Written, host tested |
 | Loading a pack (CPS-fast, the flasher) | Not written |
-| Phrase list, voice catalogs, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
+| Phrase list (`core/ui/voice/phrases.txt`, 2.1), the sentence builder (9), the tool's `say` with the same rules | Written, host tested against each other |
+| Voice catalogs for other languages, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
 | Settings, key actions, the flasher's Voice prompts page | Not written |
 
 `CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
-the firmware builds the reader, the decoder and the player; nothing asks for a prompt yet.
+the firmware builds the reader, the decoder, the player and the sentence builder; nothing asks for a prompt yet.
 
 ## 2. Keys
 
@@ -30,11 +31,33 @@ A prompt for text the screen shows uses that text's `TR` key (`SET_SOUND_TITLE`)
 |---|---|
 | `VOICE_LETTER_<A-Z>_<POS>` | One letter. `<POS>` is `INITIAL`, `MEDIAL` or `FINAL`: its place in a spelled word |
 | `VOICE_DIGIT_<0-9>_<POS>` | One digit, in the same three places |
-| `VOICE_POINT` | The decimal point in a frequency |
+| `VOICE_NATO_<A-Z>_<POS>` | One letter as the phonetic alphabet ("Kilo"), in the same three places |
+| `VOICE_POINT`, `VOICE_MINUS` | The decimal point in a frequency; a negative number |
+| `VOICE_MEGAHERTZ` | The unit after a typed frequency |
+| `VOICE_WORD_<WORD>` | A word said as a word in a name ("REPEATER"). Aliases are more keys for the same clip ("RPT") |
 
 The firmware and the pack name a clip by the 32-bit FNV-1a hash of its key's ASCII (offset basis 0x811C9DC5, prime
 0x01000193). The tool refuses two keys with one hash. A key the pack lacks is skipped, so a pack from a newer phrase
 list plays on older firmware, and the reverse.
+
+### 2.1 Phrase list
+
+`core/ui/voice/phrases.txt` names every key a pack holds. One line per key; a line starting with `#` is a comment.
+
+```
+<level> <KEY> [say="<speech>"] [alias="<WORD> ..."]
+```
+
+| Field | Meaning |
+|---|---|
+| level | The Voice prompts level, 1 to 3, that first speaks the key |
+| `KEY` | A `TR` key (the speech is its English) or a `VOICE_` key |
+| `say` | The English speech. Required on a `VOICE_` key; on a `TR` key, where it must be said differently ("C T C S S") |
+| `alias` | On a `VOICE_WORD_` key only: other spellings of the word, capital letters only. The tool stores the clip once and adds an index entry `VOICE_WORD_<ALIAS>` for each |
+
+The tool refuses a malformed line, a key or alias listed twice, and two keys with one hash, naming the line. The
+0.10.0 list has the letters, digits and phonetic words in three places, the point, minus, megahertz and 29 name
+words. It has no whole numbers 10 to 100: numbers are read digit by digit (ADR 011, "Size of the English pack").
 
 ## 3. Codec
 
@@ -114,15 +137,17 @@ A pack that fails to open or verify is not used: prompts are off and beeps play 
 
 | Command | Does |
 |---|---|
-| `build --tts wav:<folder> --lang <tag> --name <text> --out <file>` | One WAV per key, named `<KEY>.wav` (16-bit PCM, any rate, stereo mixed to mono). Each clip: resampled to 8 kHz behind a 3.4 kHz low-pass, trimmed to 5 ms past its first and last sample above -45 dBFS, faded over 5 ms at each end, set to -20 dBFS RMS over its voiced part with peaks at most 29,000, trellis-encoded. Fails above 768 KB, on a key that is not a key, or on two keys with one hash. `--trellis 0` is the plain encoder; `--gap-ms` sets the header's gap |
-| `check <file>` | Every check the firmware makes, plus a sorted index and clips inside the data; prints the fields |
-| `say <file> "<text>"` | A sentence as the radio plays it: a token with an underscore is a key; any other token is spelled, each letter or digit in its place, `.` as `VOICE_POINT`, the pack's gap between clips. Writes a WAV; names a missing clip |
+| `build --tts wav:<folder> --lang <tag> --name <text> --out <file>` | One WAV per key, named `<KEY>.wav` (16-bit PCM, any rate, stereo mixed to mono). Each clip: resampled to 8 kHz behind a 3.4 kHz low-pass, trimmed to 5 ms past its first and last sample above -45 dBFS, faded over 5 ms at each end, set to -20 dBFS RMS over its voiced part with peaks at most 29,000, trellis-encoded. Fails above 768 KB, on a key that is not a key, or on two keys with one hash. Warns about a listed key with no WAV and a WAV not in the phrase list (2.1), and adds each word's aliases; identical clips are stored once. `--trellis 0` is the plain encoder; `--gap-ms` sets the header's gap; `--phrases` takes another list |
+| `check <file>` | Every check the firmware makes, plus a sorted index and clips inside the data; prints the fields and the phrase list's keys the pack lacks |
+| `say <file> "<text>"` | A sentence as the radio plays it (9): a name by default, every token spelled with `--spell`, letters as the phonetic alphabet with `--phonetic`. A token with an underscore is that key. Writes a WAV; names a missing clip |
+| `phrases` | The phrase list: each key's level, its English and its aliases |
 | `decode <file> <KEY>` | One clip to a WAV |
-| `--self-test` | The decoder's edges, both encoders, the low-pass, trimming, a pack round trip, `say`, damage and refusals |
+| `--self-test` | The decoder's edges, both encoders, the low-pass, trimming, a pack round trip, `say` and spelling, aliases, the tree's phrase list, damage and refusals |
 
 The encoder's arithmetic is the firmware decoder's. `tests/host/voicePackTest.c` decodes the pack the tool builds from
 synthesized WAVs (`voice_pack.py fixture`) with `core/voice` and compares each clip with the tool's decode, sample for
-sample. No recording is committed (AGENTS.md rule 2): the fixture's WAVs are made at test time.
+sample. It also runs the sentence builder on each case of `voice_pack.py say-fixture` (a pack with some clips left out,
+so the fallbacks run) and checks it queues the clips the tool picks. No recording is committed (AGENTS.md rule 2): the fixture's WAVs are made at test time.
 
 ## 7. Flash area
 
@@ -154,7 +179,8 @@ Which radio has which row is on its hardware page and in [the feature matrix](..
 | Call | Does |
 |---|---|
 | `voice_play_load` | Opens the pack in the board's area (header only; `verify` adds the body CRC, after a pack is written) |
-| `voice_say_begin`, `voice_say_key`, `voice_say_start` | A sentence of up to 32 clips. A key the pack lacks is skipped and counted. Start plays at a beep level 1 to 100 |
+| `voice_say_begin`, `voice_say_key`, `voice_say_start` | A sentence of up to 32 clips. A key the pack lacks is skipped and counted (`voice_say_missed`, for one beep). A clip past 32 is dropped. Start plays at a beep level 1 to 100 |
+| `voice_say_try` | Adds a clip only if the pack has it, without counting a miss: for a caller with a fallback |
 | `voice_service` | Every radio poll: decodes into a ring of two 20 ms blocks (640 bytes), one clip header and 80-byte reads at a time |
 | `voice_stop` | Stops at the next block. The radio task calls it while PTT is pressed or the radio transmits |
 
@@ -163,3 +189,23 @@ mixed into the DMR voice stream), lead-in, speaker route and microphone echo rul
 source at about half of full scale, as a tone of that level. A block the radio task has not filled plays as silence
 and is counted (`underruns`). The pack's gap separates clips.
 
+## 9. Sentences
+
+`core/voice/voice_say.c` turns text and numbers into keys and adds them to the player's queue, between
+`voice_say_begin` and `voice_say_start`. It builds each key's hash byte by byte, so it holds no key strings. The
+tool's `say` follows the same rules.
+
+| Call | Says |
+|---|---|
+| `voice_say_spell(text, phonetic)` | Each space-separated token spelled: callsigns, typed text |
+| `voice_say_name(text, phonetic)` | A channel, zone or talkgroup name. Its words break at spaces and `-` `/` `_`. A word of letters only, at most 24, that the pack has as `VOICE_WORD_<WORD>` is said as a word; any other is spelled |
+| `voice_say_number(n)` | Digit by digit, `VOICE_MINUS` first when negative |
+| `voice_say_freq(hz, unit)` | Megahertz digit by digit with `VOICE_POINT`, the fraction's trailing zeros dropped with one digit kept (146.940 MHz is "1 4 6 point 9 4"), `VOICE_MEGAHERTZ` after when `unit` |
+
+Spelling takes the ASCII letters, digits and points of a token, case ignored; other characters are skipped. Each
+symbol takes the clip for its place among the token's symbols: the first initial, the last final, the rest medial, a
+lone symbol final. A point counts as a place.
+
+A symbol tries, in order: its place's clip, the medial clip, the plain key (`VOICE_LETTER_K`). With `phonetic`, a
+letter tries the three `VOICE_NATO_` keys first, then the letter's. A symbol with none of them is skipped and counted
+once. A pack made for an older phrase list therefore still speaks what it can.

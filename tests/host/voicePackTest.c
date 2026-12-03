@@ -11,6 +11,7 @@
 #include "voice/ima_adpcm.h"
 #include "voice/voice_pack.h"
 #include "voice/voice_play.h"
+#include "voice/voice_say.h"
 #include "radio/beep.h"
 #include "storage/storage.h"
 
@@ -507,6 +508,124 @@ static void test_player(void)
 	m.fail_at = UINT32_MAX;
 }
 
+// The sentence builder against tools/voice_pack.py say-fixture: the same clips for every case the tool lists (say.txt:
+// mode, phonetic, text, missing count, the keys), then numbers, frequencies and a full queue
+static uint8_t *say_pack;
+static uint32_t say_size;
+static mem_t say_mem;
+
+static bool say_open(const char *dir)
+{
+	char path[1024];
+	snprintf(path, sizeof path, "%s/say.cvp", dir);
+	say_pack = slurp(path, &say_size);
+	if (say_pack == NULL) {
+		return false;
+	}
+	say_mem = (mem_t){ say_pack, say_size, 0, UINT32_MAX };
+	return voice_play_open(mem_read, &say_mem, say_size, true) == VOICE_PACK_OK;
+}
+
+// The queue holds exactly these keys' clips, in order
+static bool queue_is(const char *keys)
+{
+	const voice_clip_t *q;
+	uint8_t n = voice_say_queue(&q), k = 0;
+	char key[64];
+	const char *s = keys;
+	int used;
+	while (sscanf(s, "%63s%n", key, &used) == 1) {
+		voice_clip_t c;
+		if (k >= n || !voice_pack_find(voice_play_pack(), voice_key_hash(key), &c) ||
+		    c.at != q[k].at || c.len != q[k].len) {
+			printf("# clip %u: want %s\n", k, key);
+			return false;
+		}
+		k++;
+		s += used;
+	}
+	if (k != n) {
+		printf("# %u clips queued, want %u\n", n, k);
+	}
+	return k == n;
+}
+
+static void test_say(const char *dir)
+{
+	char path[1024], line[4096];
+	CHECK(say_open(dir));
+	if (voice_play_pack() == NULL) {
+		return;
+	}
+	snprintf(path, sizeof path, "%s/say.txt", dir);
+	FILE *f = fopen(path, "r");
+	CHECK(f != NULL);
+	unsigned cases = 0;
+	while (f != NULL && fgets(line, sizeof line, f) != NULL) {
+		char *mode = strtok(line, "\t"), *phon = strtok(NULL, "\t"), *text = strtok(NULL, "\t");
+		char *missing = strtok(NULL, "\t"), *keys = strtok(NULL, "\n");
+		if (mode == NULL || phon == NULL || text == NULL || missing == NULL) {
+			CHECK(false);
+			continue;
+		}
+		voice_say_begin();
+		if (strcmp(mode, "spell") == 0) {
+			voice_say_spell(text, *phon == '1');
+		} else {
+			voice_say_name(text, *phon == '1');
+		}
+		bool ok = queue_is(keys != NULL ? keys : "") && voice_say_missed() == (uint8_t)atoi(missing);
+		if (!ok) {
+			printf("# say case %s %s \"%s\"\n", mode, phon, text);
+		}
+		CHECK(ok);
+		cases++;
+	}
+	if (f != NULL) {
+		fclose(f);
+	}
+	CHECK(cases >= 15u);
+
+	voice_say_begin();
+	voice_say_number(-42);
+	CHECK(queue_is("VOICE_MINUS VOICE_DIGIT_4_INITIAL VOICE_DIGIT_2_FINAL"));
+	voice_say_begin();
+	voice_say_number(0);
+	CHECK(queue_is("VOICE_DIGIT_0_FINAL"));
+	voice_say_begin();
+	voice_say_number(INT32_MIN);			// 2147483648, no overflow
+	CHECK(queue_is("VOICE_MINUS VOICE_DIGIT_2_INITIAL VOICE_DIGIT_1_MEDIAL VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_7_MEDIAL "
+		       "VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_8_MEDIAL VOICE_DIGIT_3_MEDIAL VOICE_DIGIT_6_MEDIAL "
+		       "VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_8_FINAL"));
+	voice_say_begin();
+	voice_say_freq(146940000u, false);
+	CHECK(queue_is("VOICE_DIGIT_1_INITIAL VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_6_MEDIAL VOICE_POINT VOICE_DIGIT_9_MEDIAL "
+		       "VOICE_DIGIT_4_FINAL"));
+	voice_say_begin();
+	voice_say_freq(446006250u, false);		// a 6.25 kHz step keeps every digit it needs
+	CHECK(queue_is("VOICE_DIGIT_4_INITIAL VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_6_MEDIAL VOICE_POINT VOICE_DIGIT_0_MEDIAL "
+		       "VOICE_DIGIT_0_MEDIAL VOICE_DIGIT_6_MEDIAL VOICE_DIGIT_2_MEDIAL VOICE_DIGIT_5_FINAL"));
+	voice_say_begin();
+	voice_say_freq(144000000u, true);		// one fraction digit kept; the fixture has no "megahertz"
+	CHECK(queue_is("VOICE_DIGIT_1_INITIAL VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_4_MEDIAL VOICE_POINT VOICE_DIGIT_0_FINAL"));
+	CHECK(voice_say_missed() == 1u);
+
+	// A sentence longer than the queue is cut at VOICE_QUEUE_MAX, counted as dropped, not missing
+	voice_stats_t st;
+	voice_reset_stats();
+	voice_say_begin();
+	voice_say_spell("ABCDEFGHIJKLMNOPRSTUVWYABCDEFGHIJKLMNOP", false);	// 39 symbols the pack has
+	const voice_clip_t *q;
+	CHECK(voice_say_queue(&q) == VOICE_QUEUE_MAX && voice_say_missed() == 0u);
+	voice_get_stats(&st);
+	CHECK(st.dropped == 39u - VOICE_QUEUE_MAX && st.missing == 0u);
+	voice_say_begin();
+	CHECK(voice_say_queue(&q) == 0u && voice_say_missed() == 0u);
+	free(say_pack);
+	say_pack = NULL;
+	voice_play_open(mem_read, &say_mem, 0, false);	// leave no pack open on freed memory
+}
+
 int main(int argc, char **argv)
 {
 	test_hash();
@@ -516,6 +635,7 @@ int main(int argc, char **argv)
 	test_player();
 	if (argc > 1) {
 		test_fixture(argv[1]);
+		test_say(argv[1]);
 	}
 	printf("# voicePackTest: %d checks, %d failures%s\n", checks, failures, argc > 1 ? " (with the tool's fixture)" : "");
 	return failures ? 1 : 0;
