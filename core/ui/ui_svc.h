@@ -601,7 +601,7 @@ typedef enum {
 	UI_SET_IP_GATEWAY,
 	// Settings > Sound, 1 on (the default), 0 off. Tones kept as keys of the settings area over the radio core's
 	// radio_settings_t.tones_off (radio_keys.h radio_tone_rows), set as above
-	UI_SET_CALL_END_TONE,	// DMR: a call heard has ended
+	UI_SET_CALL_END_TONE,	// digital modes: a call heard has ended
 	UI_SET_TOT_WARN_TONE,	// the TX time-out is near
 	UI_SET_BATTERY_TONE,	// low and critical battery
 	UI_SET_TX_DENY_TONE,	// PTT refused, or a transmission cut by the time-out
