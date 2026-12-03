@@ -354,6 +354,10 @@ CONFIG_TX_DC_BLOCK ?= $(CONFIG_DMR)
 # The mic level tester (Settings > Talk & listen > Mic test): the PCM stream with the transmitter off, a meter of what
 # digital voice would send (docs/spec/radio-features.md 3.6). Needs DMR (the PCM stream)
 CONFIG_MIC_TEST ?= $(CONFIG_DMR)
+# Mic input Auto (Settings > Talk & listen > Mic input auto): a loop on the board's analog mic input step that stops
+# clipping and learns the talker's level, saved for the next transmission, FM too (docs/spec/radio-features.md 3.6).
+# Needs the transmit mic limiter and the RX AGC (core/audio)
+CONFIG_MIC_AUTO ?= $(if $(and $(filter y,$(CONFIG_TX_MIC_LIMITER)),$(filter y,$(CONFIG_RX_AGC))),y,n)
 # A firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On at its first start (settings_fw_build_check); the
 # user can turn them Off until the next change. A downstream build's opinion (config/crucible.mk), off here
 CONFIG_AUDIO_AGC_ON_UPDATE ?= n
@@ -432,7 +436,7 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH TX_DC_BLOCK MIC_TEST AUDIO_AGC_ON_UPDATE P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 M17 M17_TX_CAPTURE MDC1200 MDC1200_RX
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH TX_DC_BLOCK MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 M17 M17_TX_CAPTURE MDC1200 MDC1200_RX
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -530,6 +534,7 @@ $(if $(and $(call feature_on,TX_MIC_LIMITER),$(if $(call feature_on,DMR),,x)),$(
 $(if $(and $(call feature_on,M17_TX_CAPTURE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_TX_CAPTURE=y needs CONFIG_M17=y))
 $(if $(and $(call feature_on,TX_DC_BLOCK),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_DC_BLOCK=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,MIC_TEST),$(if $(call feature_on,DMR),,x)),$(error CONFIG_MIC_TEST=y needs CONFIG_DMR=y))
+$(if $(and $(call feature_on,MIC_AUTO),$(if $(and $(call feature_on,TX_MIC_LIMITER),$(call feature_on,RX_AGC)),,x)),$(error CONFIG_MIC_AUTO=y needs CONFIG_TX_MIC_LIMITER=y and CONFIG_RX_AGC=y))
 $(foreach f,P25_TX_AGC P25_PARROT,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,P25),,x)),$(error CONFIG_$(f)=y needs CONFIG_P25=y)))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,DSTAR),$(if $(and $(call feature_on,P25),$(call feature_on,MBE2400)),,x)),$(error CONFIG_DSTAR=y needs CONFIG_P25=y and CONFIG_MBE2400=y))

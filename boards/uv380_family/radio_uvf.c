@@ -126,6 +126,12 @@ static uint8_t dmr_mic_gain(void)
 	return hrc6000_mic_gain(hrc_mic_gain_steps(DMR_MIC_LEVEL, mic_input_steps), r.mic_offset_db);
 }
 
+// FM's: the same, on FM_MIC_GAIN
+static uint8_t fm_mic_gain(void)
+{
+	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), r.mic_offset_db);
+}
+
 static I2C_HandleTypeDef i2c3;
 static DAC_HandleTypeDef dac;
 
@@ -956,13 +962,16 @@ static volatile int16_t trim_ppb;
 
 #if CONFIG_REF_TRIM
 // Taken at the next tune, so the RF chips' bus stays the radio task's: true asks the core for one
-// The mic ADC gain for DMR and the air interface's voice (4:0xE4): now in DMR mode, else at dmr_enter. FM TX keeps
-// its own FM_MIC_GAIN and leaving it always passes through dmr_enter
+// The mic ADC gain (4:0xE4) on the mode's level: now in DMR mode or during an FM transmission, else at dmr_enter or
+// the next FM transmission (leaving FM TX always passes through dmr_enter)
 static void mic_input(int8_t steps)
 {
 	mic_input_steps = steps;
+	if (r.tx_on && r.mode == RADIO_MODE_FM) {
+		count(hrc_set_mic_gain(&r.modem, fm_mic_gain()));
+	}
 #if CONFIG_DMR
-	if (r.mode == RADIO_MODE_DMR) {
+	else if (r.mode == RADIO_MODE_DMR) {
 		count(hrc_set_mic_gain(&r.modem, dmr_mic_gain()));
 	}
 #endif
@@ -1117,7 +1126,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		.mod2 = cal.fm_i,
 		.mod1 = cal.fm_q,
 		.ref_offset = uvf_ref_trimmed(cal.ref_offset, trim_ppb),
-		.mic_gain = hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db),
+		.mic_gain = fm_mic_gain(),
 	};
 	count(hrc6000_set_mode_fm_tx(&r.modem, &fm));
 
@@ -1454,6 +1463,7 @@ const hal_radio_t uvf_radio = {
 	.ref_trim = ref_trim,
 	.ref_trim_hz = ref_trim_hz,
 	.mic_input = mic_input,
+	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
 #endif
 	.dmr_direct_query = dmr_direct_query,
 	.dmr_keying = dmr_keying,

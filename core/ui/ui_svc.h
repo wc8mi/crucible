@@ -712,6 +712,9 @@ typedef enum {
 	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the XTS 3000 roger (1 on: the ID at the end in place of the
 	// roger beep). The radio core holds them (radio_settings_t) and saves them
 	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
+	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
+	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
+	UI_SET_MIC_AUTO,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -826,6 +829,14 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 bool ui_svc_home_key_moves(uint8_t action, bool hold);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
+
+// Mic input Auto (core/audio/mic_auto.h; CONFIG_MIC_AUTO): the step in force (learned while Auto is on, else Mic
+// input's), and the latest transmission's speech level at the mic input, dBFS (false: none measured since start-up).
+// After a transmission, poll saves a learned step that changed (UI task, not while transmitting). reset puts the
+// learned step back to the board's level and saves it
+int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg);
+void ui_svc_mic_auto_poll(bool transmitting);
+void ui_svc_mic_auto_reset(void);
 
 #if CONFIG_MIC_TEST
 // The mic level tester (radio.h RADIO_MIC_TEST_*): a command, its request state (MIC_TEST_*) and its meter

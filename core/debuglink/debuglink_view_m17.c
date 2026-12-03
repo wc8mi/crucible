@@ -3,11 +3,12 @@
 // The m17 section: M17 on the channel (docs/spec/m17.md 6, core/radio/radio_m17.h): the call heard, the settings in
 // force, what the board's provider gives M17, the engine's and the voice path's counters; then the Codec 2 benchmark's
 // keys (debuglink_m17_bench.c). "m17.built=0" without CONFIG_M17. And the txmic section: the raw mic of the latest
-// digital transmission, the mic level tester's meter, and where M17's bench probe lies
+// digital transmission, the mic level tester's meter, Mic input auto's loop, and where M17's bench probe lies
 #include "config.h"
 #include "debuglink/debuglink.h"
 #include "audio/tx_meter.h"
 #include "audio/mic_test.h"
+#include "audio/mic_auto.h"
 #if CONFIG_MIC_TEST
 #include "radio/radio.h"
 #endif
@@ -108,6 +109,15 @@ void debuglink_view_txmic(dl_text_t *t)
 		"mictest.speech_db=%d\nmictest.gain_db=%d\nmictest.clips=%u\nmictest.blocks=%u\n",
 		radio_mic_test_state(), mv.running ? 1u : 0u, mv.verdict, mv.level_db, mv.peak_db, mv.speech_db,
 		mv.gain_db, (unsigned)mv.clips, (unsigned)mv.blocks);
+#endif
+	// Mic input auto (audio/mic_auto.h): in force or not, the step in force, the latest speech average (dBFS, -96
+	// before any), and the clipped blocks and step changes since start-up
+	dl_text(t, "micauto.built=%u\n", CONFIG_MIC_AUTO != 0);
+#if CONFIG_MIC_AUTO
+	mic_auto_view_t av;
+	mic_auto_view(&av);
+	dl_text(t, "micauto.on=%u\nmicauto.step=%d\nmicauto.avg_db=%d\nmicauto.clips=%u\nmicauto.changes=%u\n",
+		av.on ? 1u : 0u, av.step, av.have_avg ? av.avg_db : -96, (unsigned)av.clips, (unsigned)av.changes);
 #endif
 #if CONFIG_M17_TX_CAPTURE
 	// The bench probe (m17_voice.h): where to dump it from and how much

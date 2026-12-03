@@ -433,6 +433,8 @@
  "screen.volume": "音量",
  "screen.dmr_id": "您的 DMR ID，在电台上设置并保存到电台频率",
  "screen.dmr_id_entry": "输入新的 DMR ID",
+ "screen.mic_level": "麦克风输入自动学习的麦克风电平和您上次的语音电平",
+ "screen.mic_reset": "重置已学习的麦克风电平前的确认",
  "screen.settings_keys_hold": "设置，按键：在主页长按上下键的作用",
  "screen.settings_p25": "P25 电台默认值：VFO 的 NAC 和通话组",
  "screen.settings_p25_nac": "逐位编辑 NAC",

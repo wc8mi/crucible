@@ -19,6 +19,7 @@
 #include "input/input.h"
 #include "settings/settings.h"
 #include "radio/digital_agc.h"
+#include "audio/mic_auto.h"
 #include <string.h>
 #include "config.h"
 #if CONFIG_POSITION
@@ -634,6 +635,66 @@ static void apply_mic_gain(int32_t step, bool agc)
 	m17_tx_level_apply();
 }
 
+// The board's mic input step (hal_radio_t.mic_input): the one Mic input Auto learned while it is on, else Mic input's,
+// once at start-up and after either row changes. The loop starts from it and asks the radio task for each step it moves
+#if CONFIG_TX_MIC_LIMITER
+static void mic_input_apply(void)
+{
+	if (board.radio == NULL || board.radio->mic_input == NULL)
+		return;
+	bool on = CONFIG_MIC_AUTO && ui_svc_setting_get(UI_SET_MIC_AUTO) != 0;
+	int8_t step = (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+#if CONFIG_MIC_AUTO
+	if (on)
+		step = settings_mic_auto_step(SETTINGS_FIELD(mic_auto));
+	mic_auto_set_apply(radio_req_mic_input);
+	mic_auto_config(on, step, board.radio->mic_input_db);
+#endif
+	(void)on;
+	radio_req_mic_input(step);
+}
+#endif
+
+int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg)
+{
+	mic_auto_view_t v;
+	mic_auto_view(&v);
+	*avg_db = v.avg_db;
+	*have_avg = v.have_avg;
+	return v.on ? v.step : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+}
+
+#if CONFIG_MIC_AUTO
+static void mic_auto_store(int8_t step)
+{
+	settings_t *st = settings_begin();
+	st->mic_auto = settings_mic_auto_byte((st->mic_auto & SETTINGS_MIC_AUTO_ON) != 0, step);
+	settings_end(hal_millis());
+}
+#endif
+
+void ui_svc_mic_auto_poll(bool transmitting)
+{
+#if CONFIG_MIC_AUTO
+	// The loop moves the step in RAM during the transmission; the store sees it once, after the transmission
+	if (transmitting || !mic_auto_on())
+		return;
+	int8_t step = mic_auto_step();
+	if (step != settings_mic_auto_step(SETTINGS_FIELD(mic_auto)))
+		mic_auto_store(step);
+#else
+	(void)transmitting;
+#endif
+}
+
+void ui_svc_mic_auto_reset(void)
+{
+#if CONFIG_MIC_AUTO
+	mic_auto_store(0);
+	mic_input_apply();
+#endif
+}
+
 // Digital AGC (radio/digital_agc.h): each transmit profile's target in force, after the switch or a TX level row
 // changed and once at start-up. The rows keep the user's values; with the switch On the radio's defaults apply
 static void agc_apply_tx(void)
@@ -700,8 +761,8 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		return;
 #if CONFIG_TX_MIC_LIMITER
 	case UI_SET_MIC_INPUT:		// the board's analog input gain (hal_radio_t.mic_input), in the radio task
-		if (board.radio->mic_input != NULL)
-			radio_req_mic_input((int8_t)value);
+	case UI_SET_MIC_AUTO:		// ... or the step Mic input Auto learned
+		mic_input_apply();
 		return;
 #endif
 	case UI_SET_REF_TRIM:		// the board's reference, receive and transmit (radio/ref_trim.h)

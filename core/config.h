@@ -371,6 +371,9 @@
 #ifndef CONFIG_MIC_TEST
 #define CONFIG_MIC_TEST 0
 #endif
+#ifndef CONFIG_MIC_AUTO
+#define CONFIG_MIC_AUTO 0
+#endif
 #ifndef CONFIG_AUDIO_AGC_ON_UPDATE
 #define CONFIG_AUDIO_AGC_ON_UPDATE 0
 #endif
@@ -709,6 +712,9 @@
 #endif
 #if CONFIG_MIC_TEST && !CONFIG_DMR
 #error "CONFIG_MIC_TEST needs CONFIG_DMR"
+#endif
+#if CONFIG_MIC_AUTO && !(CONFIG_TX_MIC_LIMITER && CONFIG_RX_AGC)
+#error "CONFIG_MIC_AUTO needs CONFIG_TX_MIC_LIMITER and CONFIG_RX_AGC"
 #endif
 #if (CONFIG_P25_TX_AGC || CONFIG_P25_PARROT) && !CONFIG_P25
 #error "P25 input leveling and parrot need CONFIG_P25"

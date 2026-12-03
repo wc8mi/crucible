@@ -4826,6 +4826,11 @@ msgid "M17 TX level"
 msgstr "M17 发射电平"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_INPUT_AUTO"
+msgid "Mic input auto"
+msgstr "麦克风输入自动"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT"
 msgid "Mic input"
 msgstr "麦克风输入"
@@ -5004,6 +5009,16 @@ msgstr "旋钮"
 msgctxt "SET_LABEL_KNOB_STICKY"
 msgid "Knob sticky"
 msgstr "旋钮保持"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_MIC_LEVEL"
+msgid "Mic level"
+msgstr "麦克风电平"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_MIC_RESET"
+msgid "Reset mic level"
+msgstr "重置麦克风电平"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5396,6 +5411,11 @@ msgid "TX level: not in this build"
 msgstr "发射电平：本版本无"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_MIC_AUTO_SETS_LEVEL"
+msgid "Mic input auto sets the level"
+msgstr "麦克风输入自动设定电平"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "麦克风 AGC：本版本无"
@@ -5439,6 +5459,16 @@ msgstr "仅在扫描恢复为定时时可用"
 msgctxt "SET_WHY_SCAN_DELAY_NOT_STOP"
 msgid "Not used with Scan resume Stop"
 msgstr "扫描恢复为停止时不用"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_LEVEL_AUTO"
+msgid "Auto"
+msgstr "自动"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_LEVEL_FIXED"
+msgid "Fixed"
+msgstr "固定"
 
 #: core/ui/ui_menus.c
 msgctxt "M17_ROW_ALL_BROADCAST"
@@ -5504,6 +5534,31 @@ msgstr "用于 VFO 和临时切换到 P25 的信道。已保存的 P25 信道保
 msgctxt "SET_BODY_MDC_DEFAULT"
 msgid "For the FM VFO and FM channels without their own ID."
 msgstr "用于 FM VFO 和无自身 ID 的 FM 信道。"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ROW_KEEP"
+msgid "No, keep it"
+msgstr "否，保留"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ROW_CONFIRM"
+msgid "Yes, reset"
+msgstr "是，重置"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_TOAST_DONE"
+msgid "Mic level reset"
+msgstr "麦克风电平已重置"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ASK"
+msgid "Forget the learned mic level? Auto learns it again."
+msgstr "清除已学习的麦克风电平？自动重新学习。"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_TITLE"
+msgid "Reset Mic Level"
+msgstr "重置麦克风电平"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
