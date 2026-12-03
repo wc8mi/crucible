@@ -164,6 +164,18 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	tone(t, "tsearch.found", &v->tone_search_found);
 #endif
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+#if CONFIG_SQL_TONE_HOLD
+	// The Experimental squelch: the setting (SETTING 125), then radio_tsq_view_t's counts since boot, for a test away
+	// from the computer
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	dl_text(t, "set.tone_hold=%u\n", rs.tone_hold);
+	const radio_tsq_view_t *q = &v->tsq;
+	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
+		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
+	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
+		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+#endif
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
 		(unsigned)v->last_tx_ms, v->tx_auto, radio_view_wakes(v));

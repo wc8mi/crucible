@@ -337,7 +337,7 @@ typedef struct {
 	int16_t ref_trim_vhf_ppb;
 	// Settings > Sound > FM receive level (Crucible; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
-	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
+	// marker (another firmware's bytes), reads 0
 	uint8_t fm_rx_level;
 	// Mic input Auto (Crucible, radio-features.md 3.6; core/audio/mic_auto.h), was sound_reserved[0] (written 0):
 	// SETTINGS_MIC_AUTO_MARK when this firmware wrote it, SETTINGS_MIC_AUTO_ON, and the step the loop learned + 7
@@ -348,7 +348,10 @@ typedef struct {
 	// the level (0 off .. 3), bit 2 SETTINGS_VOICE_PHONETIC. Byte 462, was sound_reserved[1] (written 0), so an older
 	// record, or one without the P25 block's marker, reads 0: Off, Letters. Other bits are dropped at load
 	uint8_t voice_flags;
-	uint8_t sound_reserved[1];
+	// FM receive flags (Crucible), byte 463, was sound_reserved (written 0): SETTINGS_FM_TONE_HOLD, and SETTINGS_FM_SET
+	// when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind another
+	// firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
+	uint8_t fm_flags;
 	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
 	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
 	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
@@ -395,6 +398,11 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 #define SETTINGS_NXDN_TG_ALL	0xFFFFu	// ... but all groups (NXDN_ID_ALL)
 #define SETTINGS_P25_MARKER	0xA9u
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
+// fm_flags: Settings > Talk & listen > Experimental squelch On (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD)
+#define SETTINGS_FM_TONE_HOLD	0x01u
+// fm_flags: bit 0 is this firmware's (a default or the user's choice); a record without it takes the board's default
+// (board_t.sql_tone_hold_default) once
+#define SETTINGS_FM_SET		0x80u
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 // trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
 // 1 Volume (the bit a release before Zone set), 2 Zone, 3 Talkgroup (DMR; ADR 010 D1).

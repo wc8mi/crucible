@@ -54,6 +54,13 @@ CONFIG_NET_RIGCTL ?= n
 CONFIG_MDNS ?= n
 CONFIG_TFTP ?= n
 MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
+# Voice capture, a receive-test diagnostic no release ships (about 270 B), stays out of their maximal build: with
+# every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
+# compile it
+MAXIMAL_SKIP += VOICE_CAPTURE
+# The Backlight tests too, a bench tool off in every release: with the Experimental squelch (about 810 B, on in their
+# default builds) the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
+MAXIMAL_SKIP += BACKLIGHT_TEST
 endif
 
 # Out of the maximal build as well: switches no Crucible build ships (off in config/features.mk). Italian with the
@@ -69,3 +76,6 @@ CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
 # signal meter it reads; built off in CI (crucible.toml [ci] matrix)
 CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
+# Experimental squelch (Regula u111): a setting, On by default on the boards that set board_t.sql_tone_hold_default
+# (KF8S, 2026-12-03, after a walk-around), Off on the others. FM only: off with FM
+CONFIG_SQL_TONE_HOLD ?= $(CONFIG_FM)

@@ -2364,6 +2364,139 @@ static void test_tone_squelch(void)
 	CHECK(sm.view.state == RS_RX);
 }
 
+#if CONFIG_SQL_TONE_HOLD
+// The board's tail flag (hal_radio_t.rx_tone_tail): one read takes it
+static bool tail_flag;
+static bool r_tone_tail(void)
+{
+	bool was = tail_flag;
+	tail_flag = false;
+	return was;
+}
+
+// The Experimental squelch (radio_settings_t.tone_hold; radio_sm.h RADIO_TSQ_*), from a field log: a repeater at
+// -90 dBm whose noise reads 56-75 and whose tone drops out for a few hundred ms, an empty channel at -100 dBm, 67-76
+static void tsq_signal(uint8_t noise, bool tone_on, int16_t rssi)
+{
+	hw.st.noise = noise;
+	hw.st.tone_ok = tone_on;
+	hw.st.rssi_dbm = rssi;
+}
+
+static void tsq_open(void)
+{
+	tsq_signal(60, true, -90);	// over level 5's line (52), under level 1's (64)
+	poll_for(RADIO_POLL_MS * RADIO_TONE_ON_POLLS);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+}
+
+static void test_tone_hold(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+	req(RREQ_CH_STEP, 1);			// RX DCS 754
+	CHECK(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) == 52);
+	fake_radio.rx_tone_tail = r_tone_tail;
+	tail_flag = false;
+	// Set as the debug link's SETTING 125 and the menu do: stored, and kept across a squelch level change
+	radio_settings_t rs = sm.set;
+	rs.tone_hold = true;
+	radio_sm_set_settings(&sm, &rs, now);
+	settings_t st;
+	settings_read(&st);
+	CHECK(sm.set.tone_hold && st.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD));
+	req(RREQ_SQUELCH, -2);
+	req(RREQ_SQUELCH, 2);
+	settings_read(&st);
+	CHECK(sm.set.tone_hold && sm.view.squelch == RADIO_SQUELCH_DEFAULT && (st.fm_flags & SETTINGS_FM_TONE_HOLD));
+	tsq_signal(76, false, -100);		// the empty channel: the floor
+	poll_for(500);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active && sm.sql_floor == -100);
+	radio_tsq_view_t before = sm.view.tsq;
+
+	// Opens on the tone and any carrier: level 1's line, not the level's
+	tsq_open();
+	CHECK(sm.view.tsq.opens == before.opens + 1);
+
+	// A fade while moving: the noise as high as the empty channel's, the tone dropping out for 300 ms at a time. Holds
+	for (int i = 0; i < 4; i++) {
+		tsq_signal(75, false, -91);
+		for (int p = 0; p < 12; p++) {
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX && hw.audio);
+		}
+		tsq_signal(75, true, -89);
+		poll_for(RADIO_POLL_MS * 6);
+		CHECK(sm.view.state == RS_RX && hw.audio);
+	}
+	CHECK(sm.view.tsq.rides >= before.rides + 4 && sm.view.tsq.grace_max >= 4 && sm.view.tsq.grace == 0);
+
+	// The sender unkeys: noise to the empty level, the strength to the floor, the chip's tone flag a poll behind.
+	// Closes on that poll, the speaker muted with it: no squelch burst
+	tsq_signal(76, true, -100);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && sm.view.sql_close == 1);
+	CHECK(sm.view.tsq.close_gone == before.close_gone + 1 && sm.view.tsq.last_noise == 76);
+
+	// The tone goes, the carrier stays: closes after the debounce and the grace, not before
+	tsq_open();
+	tsq_signal(60, false, -90);
+	// (the debounce's last poll is the grace's first)
+	poll_for(RADIO_POLL_MS * (RADIO_TONE_OFF_POLLS - 1 + RADIO_TSQ_GRACE_POLLS - 1));
+	CHECK(sm.view.state == RS_RX && sm.view.tsq.grace == RADIO_TSQ_GRACE_POLLS - 1);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && sm.view.tsq.close_lost == before.close_lost + 1);
+	CHECK(sm.view.tsq.grace_max == RADIO_TSQ_GRACE_POLLS && sm.view.tsq.last_noise == 60 && sm.view.tsq.grace == 0);
+
+	// The tone goes with the carrier and no floor reading: the noise at the fast close line closes once the tone is lost
+	tsq_open();
+	int16_t floor_was = sm.sql_floor;
+	sm.sql_floor = INT16_MAX;
+	tsq_signal(76, false, -90);
+	poll_for(RADIO_POLL_MS * (RADIO_TONE_OFF_POLLS - 1));
+	CHECK(sm.view.state == RS_RX);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.close_gone == before.close_gone + 2);
+	sm.sql_floor = floor_was;
+
+	// The board flags a tail tone or a reverse burst: closes at once, tone and carrier or not
+	tsq_open();
+	tail_flag = true;
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && sm.view.tsq.close_tail == before.close_tail + 1 && !tail_flag);
+	poll_for(RADIO_POLL_MS * 2);
+	CHECK(sm.view.state == RS_RX);		// the flag read: the tone and carrier open it again
+
+	// Without the board's hook: the same rule on carrier and tone
+	fake_radio.rx_tone_tail = NULL;
+	tsq_signal(76, true, -100);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// Off: today's squelch. The level's line, and the fade closes it
+	sm.set.tone_hold = false;
+	tsq_signal(60, true, -90);
+	poll_for(500);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.tsq.active);
+	tsq_signal(40, true, -90);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	tsq_signal(75, true, -91);		// a fade: closes after the voice peak hold, tone or not
+	poll_for(RADIO_POLL_MS * RADIO_SQL_PEAK_POLLS);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// On, a channel without an RX tone: today's squelch too
+	sm.set.tone_hold = true;
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.channel_number == 7 && sm.view.tone_ok);
+	tsq_signal(60, true, -90);
+	poll_for(500);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.tsq.active);
+	sm.set.tone_hold = false;
+}
+#endif
+
 static void test_temp_bw_tone(void)
 {
 	setup_codeplug();
@@ -15985,6 +16118,9 @@ int main(void)
 	test_all_channels();
 	test_codeplug_tones();
 	test_tone_squelch();
+#if CONFIG_SQL_TONE_HOLD
+	test_tone_hold();
+#endif
 	test_temp_bw_tone();
 	test_tone_lists();
 	test_dmr_rx();
