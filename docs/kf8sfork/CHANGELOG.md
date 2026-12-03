@@ -5,12 +5,19 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.6.0.
+v0.6.0, and what is queued for v0.7.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.7.0, not yet released
+## v0.7.0, not released yet
 
+- **MD-9600: five power levels, -L, L, M, H, H+** (Regula u73). The 1 W level is gone. -L is the hotspot minimum
+  (about 100 mW UHF, 250 mW VHF); L, M and H are the factory 5, 10 and 25 W rows; H+ is the most, 40 W and more. The
+  names carry no watts, since what a factory row puts out differs between radios and bands. The default is L (was
+  5 W). **Channels and settings on 1 W move down to -L**: set them to L if you want more. Every other channel keeps
+  its level, with no codeplug rewrite. The Power tuning rows read L (5 W), M (10 W), H (25 W) and H+ (40 W).
+- **The default power key shows the new level.** The orange key (MD-9600), SK3 (DM-1701) and the P4 mic key (DB25-D)
+  now show "Power" and the new level, as a key set to Power level already did.
 - **Talk permit and call end tones in every digital mode** (Regula u76). P25, NXDN, YSF and M17 now play the talk
   permit tone when your voice goes on air and the call end tone when a call you heard ends, as DMR does. They play on
   the speaker only, never on air: M17 mutes the microphone while the permit plays, as the other modes already did.

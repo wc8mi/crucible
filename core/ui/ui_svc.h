@@ -524,6 +524,9 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_HOLD_UPDOWN_SCAN	0
 #define UI_HOLD_UPDOWN_FAST	1
 #define UI_HOLD_UPDOWN_NOTHING	2
+// UI_SET_KNOB_HOME's values
+#define UI_KNOB_CHANNEL		0
+#define UI_KNOB_VOLUME		1
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -670,6 +673,10 @@ typedef enum {
 	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
 	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
 	UI_SET_SPEAKER,
+	// What the encoder does on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default) or UI_KNOB_VOLUME.
+	// Shown only on a board with an encoder and no volume knob (CAP_ENCODER, UI_FEAT_VOLUME; settings_t.trim_flags
+	// SETTINGS_KNOB_VOLUME)
+	UI_SET_KNOB_HOME,
 	UI_SET_COUNT
 } ui_setting_t;
 

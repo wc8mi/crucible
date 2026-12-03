@@ -7498,6 +7498,9 @@ static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"
 #endif
 static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
 	TRN(VALUE_15_MIN, "15 min") };
+// What the encoder does on Home (Settings > Keys > Knob, UI_SET_KNOB_HOME)
+static const int16_t v_knob_home[] = { UI_KNOB_CHANNEL, UI_KNOB_VOLUME };
+static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(TITLE_VOLUME, "Volume") };
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
 // emergency is hold to activate, so a long press only
@@ -7521,6 +7524,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_YSF
 					 KEYFN_YSF_ROOMS,
 #endif
+	KEYFN_KNOB_ZONE,
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -7547,6 +7551,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_YSF
 					     TRN(WX_TITLE, "Rooms"),
 #endif
+	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"),
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -7567,6 +7572,7 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #if CONFIG_YSF
 					KEYFN_YSF_ROOMS,
 #endif
+	KEYFN_KNOB_ZONE,
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -7592,6 +7598,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #if CONFIG_YSF
 					    TRN(WX_TITLE, "Rooms"),
 #endif
+	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"),
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -8033,6 +8040,7 @@ static const set_item_t s_keys[] = {
 	NUMBER(TRN(SET_LABEL_LONG_PRESS_TIME, "Long press time"), NULL, UI_SET_LONG_PRESS_MS, 400, 1200, 100, " ms"),
 	NUMBER(TRN(SET_LABEL_KEY_REPEAT, "Key repeat"), NULL, UI_SET_REPEAT_MS, 60, 300, 20, " ms"),
 	LIST(TRN(SET_LABEL_UP_DOWN_ON_HOME, "Up/Down on Home"), NULL, UI_SET_UPDOWN_HOME, v_updown, n_updown),
+	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel swap", UI_SET_KNOB_HOME, v_knob_home, n_knob_home),
 #if CONFIG_SCAN
 	LIST(TRN(SET_LABEL_HOLD_UP_DOWN, "Hold Up/Down"), "long press arrows scan repeat", UI_SET_HOLD_UPDOWN,
 	     v_hold_updown, n_hold_updown),
@@ -8238,6 +8246,8 @@ static bool set_hidden(const set_item_t *s)
 #endif
 	if (s->type != ST_ACTION && s->id == UI_SET_VOLUME)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
+	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_HOME)	// an encoder, and the volume the radio's to set
+		return !(board.caps & CAP_ENCODER) || !(feats() & UI_FEAT_VOLUME);
 	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_WHEN_LOCKED)
 		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)

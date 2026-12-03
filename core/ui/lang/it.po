@@ -484,6 +484,11 @@ msgid "Default: "
 msgstr "Predef.: "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_VOLUME"
+msgid "Knob: Volume"
+msgstr "Manopola: volume"
+
+#: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
 msgid "Speed dial "
 msgstr "Chiam. rapida "
@@ -797,6 +802,21 @@ msgstr "Tasti sbloccati"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B: usa VFO o doppio ascolto"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "Nessuna manopola su questa radio"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "Manopola: zone"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "Manopola: canali"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -4099,6 +4119,16 @@ msgid "15 min"
 msgstr "15 min"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_UPDOWN_CHANNEL"
+msgid "Channel"
+msgstr "Canale"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "TITLE_VOLUME"
+msgid "Volume"
+msgstr "Volume"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "Niente"
@@ -4173,15 +4203,15 @@ msgctxt "KEYFN_VALUE_BACK"
 msgid "Back"
 msgstr "Indietro"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_KNOB_ZONES"
+msgid "Knob: zones"
+msgstr "Manopola: zone"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
 msgstr "Emergenza"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_UPDOWN_CHANNEL"
-msgid "Channel"
-msgstr "Canale"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_HOLD_FAST_STEP"
@@ -4267,11 +4297,6 @@ msgstr "Altop. mic"
 msgctxt "SPEAKER_VALUE_BOTH"
 msgid "Both"
 msgstr "Entrambi"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "TITLE_VOLUME"
-msgid "Volume"
-msgstr "Volume"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
@@ -4742,6 +4767,11 @@ msgstr "Ripetiz. tasto"
 msgctxt "SET_LABEL_UP_DOWN_ON_HOME"
 msgid "Up/Down on Home"
 msgstr "Su/Giù in Home"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KNOB"
+msgid "Knob"
+msgstr "Manopola"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOLD_UP_DOWN"
@@ -5544,6 +5574,16 @@ msgid "No passes in next 24h"
 msgstr "Nessun passaggio nelle prossime 24 h"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_SCAN_STOPPED"
+msgid "Scan stopped for tracking"
+msgstr "Scansione ferma per tracciamento"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_DUAL_PAUSED"
+msgid "Dual watch paused"
+msgstr "Doppio ascolto in pausa"
+
+#: core/ui/ui_satellite.c
 msgctxt "NEXT_PASSES"
 msgid "Next passes"
 msgstr "Prossimi passaggi"
@@ -5617,6 +5657,11 @@ msgstr "IDLE"
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_ZONE"
+msgid "ZONE"
+msgstr "ZONA"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_DUAL"

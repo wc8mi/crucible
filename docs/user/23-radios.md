@@ -836,12 +836,20 @@ is unavailable. During frequency entry it remains OK. The keypad's 19 physical k
 
 ### MD-9600 bands and power levels
 
-Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Six power levels: UHF 100 mW, 1 W, 5 W, 10 W,
-25 W and 45 W; VHF 250 mW, 1 W, 5 W, 10 W, 25 W and 50 W. The top level differs by band, and the screen shows the level
-for the channel's band. 5 W, 10 W and 25 W are the radio's own factory calibration rows with those labels, the top
-level follows its 40 W row, and 1 W is placed from the 5 W row; only the lowest level is a fixed setting. Radios differ
-at the low end: on some, 5 W and 10 W put out about twice their names. Check yours with a wattmeter when you can. A channel saved at 5 W on an earlier version
-shows 10 W after the update: set it to 5 W again. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
+Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Five power levels, the same names on both bands:
+
+| Level | What it is |
+|---|---|
+| -L | The minimum, for a hotspot: about 100 mW on UHF, 250 mW on VHF. A fixed setting |
+| L | The factory calibration's 5 W row |
+| M | The factory 10 W row |
+| H | The factory 25 W row |
+| H+ | The most: the factory 40 W row and a step over it, 40 W and more |
+
+The default is L. The levels carry no watts: what a factory row puts out differs between radios and bands (on one
+radio the 25 W row gave 20 W on UHF and 15 W on VHF). Check yours with a wattmeter when you can. Earlier versions had
+six levels named in watts. After the update a channel keeps its level, and a channel or setting on 1 W moves down to
+-L: set it to L if you want more. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
 instead of a battery level and never warns about a low battery. The voltage's scale isn't checked on a radio yet.
 
 ### MD-9600 display

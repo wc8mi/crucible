@@ -88,6 +88,11 @@ typedef struct {
 	const board_power_band_t *power_bands;
 	uint8_t power_band_count;
 	uint8_t power_default;
+	// Optional: each level's byte on the codeplug's ten-step power scale (1 min ... 10 max; open-firmware-cps.md
+	// 7.3.3), power_count entries, rising. NULL spreads the scale over the levels (board_power_byte). A board whose
+	// levels change sets the bytes its old levels were stored with, so stored channels keep their power: a byte reads as
+	// the highest level whose byte is not above it, never a higher one
+	const uint8_t *power_bytes;
 	// Optional: the radio's Digital AGC defaults (radio/digital_agc.h), in force while the switch is On: the receive
 	// target of every digital mode and the transmit target of DMR, NXDN and YSF, in dBFS. 0 = the core's (-30). P25
 	// transmit is the core's on every radio
@@ -299,6 +304,48 @@ static inline const char *board_power_name(uint8_t level, uint32_t tx_hz)
 		}
 	}
 	return board.power_names != NULL ? board.power_names[level] : "?";
+}
+
+// A level's byte on the codeplug's ten-step power scale when the levels are spread over it: count levels, as a board
+// without power_bytes stores them. Nine or more levels store level + 1
+static inline uint8_t board_power_spread_byte(uint8_t level, uint8_t count)
+{
+	if (count < 2u || count >= 9u) {
+		return (uint8_t)(level + 1u);
+	}
+	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
+}
+
+// A level's byte on the codeplug's ten-step power scale (board_t.power_bytes, else spread over the levels)
+static inline uint8_t board_power_byte(uint8_t level)
+{
+	if (board.power_bytes != NULL && level < board.power_count) {
+		return board.power_bytes[level];
+	}
+	return board_power_spread_byte(level, board.power_count);
+}
+
+// The level a byte of the codeplug's ten-step power scale (1..10) names on this radio. power_bytes: the highest level
+// whose byte is not above it. Else the scale spread over the levels, so a 2-level radio runs Min and Low at its low
+// level and Mid and above at its high one; radios with 9 or more levels read level n - 1, clamped to the top level
+static inline uint8_t board_power_level(uint8_t n)
+{
+	uint8_t count = board.power_count;
+	if (board.power_bytes != NULL && count != 0u) {
+		uint8_t l = 0;
+		while (l + 1u < count && board.power_bytes[l + 1u] <= n) {
+			l++;
+		}
+		return l;
+	}
+	uint8_t step = (uint8_t)(n - 1u);
+	if (count == 0 || count >= 9u) {
+		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
+	}
+	if (step > 9u) {
+		step = 9u;
+	}
+	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
 }
 
 static inline bool board_offset_carries(uint32_t old_rx, uint32_t new_rx, uint32_t new_tx)

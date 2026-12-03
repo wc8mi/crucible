@@ -675,6 +675,37 @@ static void satellite_pass_item(uint16_t row_index, ui_item_t *item)
 	sb_str(&b, GLYPH_DEGREE);
 }
 
+// The radio's reply to a Track request (radio_sat_notice_t), shown once wherever the user is: a scan stopped, dual watch
+// paused for the session, or no session at all
+void ui_satellite_notice_tick(void)
+{
+	static bool seen;
+	static uint8_t last_seq;
+	radio_satellite_view_t satellite = {0};
+	if (!ui_svc_satellite_view(&satellite))
+		return;
+	uint8_t seq = satellite.tracking.notice_seq;
+	if (!seen || seq == last_seq) {
+		seen = true;
+		last_seq = seq;
+		return;
+	}
+	last_seq = seq;
+	switch (satellite.tracking.notice) {
+	case RADIO_SAT_NOTICE_SCAN_STOPPED:
+		ui_toast(TR(SATELLITE_TOAST_SCAN_STOPPED, "Scan stopped for tracking"));
+		break;
+	case RADIO_SAT_NOTICE_DUAL_PAUSED:
+		ui_toast(TR(SATELLITE_TOAST_DUAL_PAUSED, "Dual watch paused"));
+		break;
+	case RADIO_SAT_NOTICE_UNAVAILABLE:
+		ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+		break;
+	default:
+		break;
+	}
+}
+
 static void satellite_pass_select(uint16_t row_index, bool hold)
 {
 	(void)hold;

@@ -105,11 +105,32 @@ void settings_defaults(settings_t *s)
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
 }
 
+// A stored level of a record with old_count levels, on a board with power_bytes (board.h): through the byte it had on
+// the ten-step scale, spread over the old levels, to the highest new level not above it. SETTINGS_UNSET8 stays
+static uint8_t power_remap(uint8_t level, uint8_t old_count)
+{
+	if (level == SETTINGS_UNSET8 || level >= old_count) {
+		return SETTINGS_UNSET8;
+	}
+	return board_power_level(board_power_spread_byte(level, old_count));
+}
+
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a
-// higher power now than the one chosen: back to the defaults, which the radio shows, instead of a guess
+// higher power now than the one chosen. A board that set power_bytes for its old levels keeps each choice at the
+// same power or the next lower one; any other goes back to the defaults, which the radio shows, instead of a guess
 static void power_levels_check(settings_t *s)
 {
 	if (s->power_levels == board.power_count) {
+		return;
+	}
+	uint8_t old = s->power_levels;
+	if (board.power_bytes != NULL && old != 0u && old <= 10u) {
+		s->vfo_power = power_remap(s->vfo_power, old);
+		s->vfo2_power = power_remap(s->vfo2_power, old);
+		s->master_power = power_remap(s->master_power, old);
+		uint8_t a = s->aprs_power == 0u ? SETTINGS_UNSET8 : power_remap((uint8_t)(s->aprs_power - 1u), old);
+		s->aprs_power = a == SETTINGS_UNSET8 ? 0u : (uint8_t)(a + 1u);
+		s->power_levels = board.power_count;
 		return;
 	}
 	s->vfo_power = SETTINGS_UNSET8;
@@ -297,8 +318,9 @@ static void p25_block_check(settings_t *s, size_t bytes)
 			s->p25_tg = SETTINGS_P25_TG;
 	}
 	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps.
-	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress and Speaker their own
-	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | SETTINGS_SPEAKER_MASK)) |
+	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress, Speaker and Knob their own
+	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | SETTINGS_SPEAKER_MASK |
+						  SETTINGS_KNOB_VOLUME)) |
 				  (settings_hold_updown_of(s->trim_flags) << SETTINGS_HOLD_UPDOWN_SHIFT));
 	if (!(s->trim_flags & SETTINGS_TRIM_VHF)) {
 		s->ref_trim_vhf_ppb = s->ref_trim_ppb;

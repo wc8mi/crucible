@@ -197,11 +197,11 @@ start, for example the manufacturer's CPS or a debug tool.
 7. Measure the power on each level that you changed.
 
 The table has a row for each factory power row and a column for each frequency. Each box shows your value. The
-factory value is below the box. An empty box uses the factory value. The names of the rows are the factory names,
-not measured power.
+factory value is below the box. An empty box uses the factory value. Each row has the name of its power level and
+the factory name, for example **L (5 W)**. A factory name does not tell you the power of the row.
 
 The values are drive steps, not watts. One step does not give the same change in power on each band or on each row.
-For example, a row with the name 25 W can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
+For example, the row with the name H (25 W) can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
 decrease the power by 20 % on one band and by 33 % on the other band. Measure the power after each change.
 
 | Rule | Result |
@@ -218,6 +218,35 @@ values. They show the values in use now, not the values in the table.
 
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
+
+### Keep your values in a file
+
+You can keep a copy of your values in a file on your computer. Then you can put them back after a firmware update or
+after **Back to factory**.
+
+1. Open **Power tuning…** and accept the warnings.
+2. Below the table, click **Save to file**. The file has the values that are in the radio now, and the factory values
+   of the radio. It does not have changes that you did not store.
+
+To put the values back:
+
+1. Open **Power tuning…** and accept the warnings.
+2. Click **Load from file…** and select the file. The values go into the boxes only. The radio does not get them yet.
+3. Click **Review changes**, then **Store in radio**.
+4. Measure the power on each level that changed.
+
+| The file | Result |
+|---|---|
+| Is for a different type of radio | The page does not load it. |
+| Has a different number of rows, or bands or frequencies that are not the same as the radio | The page does not load it. |
+| Has factory values that are not the factory values of this radio | The page shows a warning first. Click **Cancel**, or **Load anyway** to put the values in the boxes. |
+| Has a value outside the range | The page shows the value and an error. You cannot store it. |
+
+**WARNING:** Each radio has its own factory values. Values from a different radio can give too much power and cause
+damage. If you load them, measure each level with a wattmeter and a dummy load. Do this before you use the radio on the
+air.
+
+The page does not write the factory values from a file to the radio. Only your own values go to the radio.
 
 ## CSV files
 

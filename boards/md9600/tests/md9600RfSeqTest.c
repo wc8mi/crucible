@@ -1092,18 +1092,16 @@ static void test_cal(void)
 	CHECK(md9600_cal_pa_row(400000000u, 0, &dac) && dac == 51 * 16);
 	CHECK(md9600_cal_pa_row(410000000u, 3, &dac) && dac == (110 + 1) * 16);
 	CHECK(md9600_cal_pa_row(136000000u, 1, &dac) && dac == 67 * 16 && !md9600_cal_pa_row(136000000u, 4, &dac));
-	// The power levels: the lowest a fixed drive; 1 W a share of the span from the zero point to row 0; 5 W, 10 W and
-	// 25 W the rows with those labels; the top past the top (40 W) row
-	const uint16_t lv_u[6] = { 456, 440 + (376 * 600 + 500) / 1000, 816, 928, 1232, 1760 + 337 };
-	const uint16_t lv_v[6] = { 880, 870 + (122 * 440 + 500) / 1000, 992, 1072, 1136, 1760 + 45 };
+	// The power levels: -L a fixed drive; L, M and H the factory 5, 10 and 25 W rows; H+ past the top (40 W) row
+	const uint16_t lv_u[MD9600_POWER_LEVELS] = { 456, 816, 928, 1232, 1760 + 337 };
+	const uint16_t lv_v[MD9600_POWER_LEVELS] = { 880, 992, 1072, 1136, 1760 + 45 };
 	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
 		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == lv_u[l]);
 		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == lv_v[l]);
 	}
-	CHECK(md9600_cal_apc(410000000u, 5, &dac) && dac == (110 + 1) * 16 + 337);	// the top follows the rows
-	CHECK(md9600_cal_apc(410000000u, 2, &dac) && dac == 52 * 16);			// so do 5 W,
-	CHECK(md9600_cal_apc(410000000u, 1, &dac) && dac == 440 + (392 * 600 + 500) / 1000);	// 1 W
-	CHECK(md9600_cal_apc(410000000u, 0, &dac) && dac == 456);			// the lowest doesn't
+	CHECK(md9600_cal_apc(410000000u, 4, &dac) && dac == (110 + 1) * 16 + 337);	// H+ follows the rows
+	CHECK(md9600_cal_apc(410000000u, 1, &dac) && dac == 52 * 16);			// so does L
+	CHECK(md9600_cal_apc(410000000u, 0, &dac) && dac == 456);			// -L doesn't
 	CHECK(!md9600_cal_apc(446000000u, MD9600_POWER_LEVELS, &dac));
 	CHECK(md9600_cal_apc_floor(MD9600_UHF) == 440 && md9600_cal_apc_floor(MD9600_VHF) == 870);
 	CHECK(md9600_cal_apc_floor(2) == 0);
@@ -1118,25 +1116,25 @@ static void test_cal(void)
 		CHECK(md9600_cal_apc(434050000u, l, &dac));
 	}
 	uint16_t top_row;
-	CHECK(md9600_cal_pa_row(434050000u, 3, &top_row) && md9600_cal_apc(434050000u, 5, &dac) && dac == top_row + 337);
+	CHECK(md9600_cal_pa_row(434050000u, 3, &top_row) && md9600_cal_apc(434050000u, 4, &dac) && dac == top_row + 337);
 	CHECK(md9600_cal_pa_row(440000000u, 3, &dac) && dac == 126 * 16);
-	CHECK(md9600_cal_apc(440000000u, 5, &dac) && dac == 126 * 16 + 337);
-	// A top row near the DAC's full scale: the top level clamps at the most drive and still transmits, 25 W still its
-	// own row. Just under the bound: the full step
+	CHECK(md9600_cal_apc(440000000u, 4, &dac) && dac == 126 * 16 + 337);
+	// A top row near the DAC's full scale: H+ clamps at the most drive and still transmits, H still its own row. Just
+	// under the bound: the full step
 	cal_put(0x10, 197, 3);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, 5, &dac) && dac == 197 * 16 + 337 && dac < MD9600_APC_MAX);
+	CHECK(md9600_cal_apc(400000000u, 4, &dac) && dac == 197 * 16 + 337 && dac < MD9600_APC_MAX);
 	cal_put(0x10, 250, 3);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, 5, &dac) && dac == MD9600_APC_MAX);
-	CHECK(md9600_cal_apc(400000000u, 4, &dac) && dac == 1232);
+	CHECK(md9600_cal_apc(400000000u, 4, &dac) && dac == MD9600_APC_MAX);
+	CHECK(md9600_cal_apc(400000000u, 3, &dac) && dac == 1232);
 	// An erased top row (0xFF) is no value: no level transmits
 	cal_put(0x10, 0xFF, 3);
 	md9600_cal_load();
 	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 0, &dac));
 
-	// A PA row that doesn't rise with the level, or rows so low that 5 W (row 0, here under the zero point) falls
-	// under 1 W: no level transmits
+	// A PA row that doesn't rise with the level, or rows so low that L (row 0, here under the zero point) falls
+	// under -L: no level transmits
 	cal_put(0x10, 30, 9);
 	md9600_cal_load();
 	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 0, &dac));
@@ -1146,12 +1144,12 @@ static void test_cal(void)
 	cal_put(0x10, 40, 9);
 	cal_put(0x20, 25, 9);
 	md9600_cal_load();
-	CHECK((md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 2, &dac));
+	CHECK((md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 1, &dac));
 	for (int l = 0; l < 4; l++) {
 		cal_put(pa_u[l], row_u[l], 9);
 	}
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, 5, &dac));
+	CHECK(md9600_cal_apc(400000000u, 4, &dac));
 	sec[1][0xA0 + 4] = (uint8_t)(51 + 4);	// the second row at 440 MHz down to the first row's value
 	md9600_cal_load();
 	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(446000000u, 0, &dac));
@@ -1167,8 +1165,8 @@ static void test_cal(void)
 
 // --- The power levels on two radios' factory rows (hardware-md9600.md 5.6). The bench radio: its rows at each of the
 // four frequencies measured, and each level's drive read off that frequency's wattmeter curve. Its low rows put out
-// about twice their labels, so levels from 1 W up read at or over their names (the safe side), never more than 1 dB
-// under. Dave's radio, whose rows put out about their labels: the levels are its rows, and 1 W the share ---
+// about twice their labels, so L to H+ read at or over the factory row they sit on (the safe side), never more than
+// 1 dB under. Dave's radio: the levels are its rows ---
 
 typedef struct {
 	uint32_t hz;
@@ -1223,7 +1221,8 @@ static void rows_fill(bool vhf, const uint8_t row[MD9600_FACTORY_PA_ROWS])
 
 static void test_power_curves(void)
 {
-	static const float named_w[2][MD9600_POWER_LEVELS] = { { 0.1f, 1, 5, 10, 25, 45 }, { 0.25f, 1, 5, 10, 25, 50 } };
+	// The watts each level's factory row is labeled with (H+: the factory 40 W row and a step over it, 45 / 50 W)
+	static const float named_w[2][MD9600_POWER_LEVELS] = { { 0.1f, 5, 10, 25, 45 }, { 0.25f, 5, 10, 25, 50 } };
 	for (size_t f = 0; f < sizeof(measured) / sizeof(measured[0]); f++) {
 		const measured_t *m = &measured[f];
 		bool vhf = m->hz < MD9600_BAND_SPLIT_HZ;
@@ -1242,46 +1241,43 @@ static void test_power_curves(void)
 			}
 			CHECK(ratio >= 0.794f);
 		}
-		CHECK(md9600_cal_apc(m->hz, 2, &d) && d == m->row[0] * 16u);	// 5 W is the 5 W row
+		CHECK(md9600_cal_apc(m->hz, 1, &d) && d == m->row[0] * 16u);	// L is the 5 W row
 	}
 	// Dave's radio at 448.950 MHz (u43, 2026-11-30): row 0 912, row 2 1440 and row 3 1936 from its tx_drive readout;
-	// row 1 wasn't read, so 1120 stands in. 1 W at UHF's share, then the rows
+	// row 1 wasn't read, so 1120 stands in. -L, then the rows
 	static const uint8_t dave_u[4] = { 57, 70, 90, 121 };
 	rows_fill(false, dave_u);
-	const uint16_t want_u[6] = { 456, 440 + (472 * 600 + 500) / 1000, 912, 1120, 1440, 1936 + 337 };
+	const uint16_t want_u[MD9600_POWER_LEVELS] = { 456, 912, 1120, 1440, 1936 + 337 };
 	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
 		uint16_t d;
 		CHECK(md9600_cal_apc(448950000u, l, &d) && d == want_u[l]);
 	}
-	CHECK(want_u[1] == 723);
-	// VHF with the same row 0 as UHF's drive the low end on 2 m: 1 W at VHF's share
 	static const uint8_t dave_v[4] = { 57, 67, 71, 110 };
 	rows_fill(true, dave_v);
 	uint16_t d;
-	CHECK(md9600_cal_apc(146000000u, 1, &d) && d == 870 + (42 * 440 + 500) / 1000);
-	CHECK(md9600_cal_apc(146000000u, 2, &d) && d == 912);
+	CHECK(md9600_cal_apc(146000000u, 0, &d) && d == 880);
+	CHECK(md9600_cal_apc(146000000u, 1, &d) && d == 912);
 }
 
-// A row 0 close over the zero point (crowded low end): 1 W steps up to the lowest level plus the minimum step, and
-// every level still transmits. Row 0 so low that 1 W has no room under it refuses transmit
+// A row 0 just over -L (crowded low end): every level still transmits. Row 0 at or under -L's drive refuses transmit
 static void test_power_crowded(void)
 {
-	uint8_t row_u[4] = { 29, 58, 77, 110 };	// row 0 464: 1 W's share alone (454) lands under the lowest (456)
+	uint8_t row_u[4] = { 29, 58, 77, 110 };	// row 0 464, 8 over -L (456)
 	uint16_t d, lv[MD9600_POWER_LEVELS];
 	rows_fill(false, row_u);
 	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
 		CHECK(md9600_cal_apc(446000000u, l, &lv[l]));
 		CHECK(l == 0 || lv[l] > lv[l - 1u]);
 	}
-	CHECK(lv[0] == 456 && lv[1] == 456 + 4 && lv[2] == 464);	// 1 W clamped to the lowest + the minimum step
-	// Row 0 at 448: no room for 1 W under it
+	CHECK(lv[0] == 456 && lv[1] == 464);
+	// Row 0 at 448: under -L
 	row_u[0] = 28;
 	rows_fill(false, row_u);
-	CHECK(!md9600_cal_apc(446000000u, 0, &d) && !md9600_cal_apc(446000000u, 5, &d));
-	// VHF: row 0 896 puts 1 W exactly on the minimum step; 880 refuses
+	CHECK(!md9600_cal_apc(446000000u, 0, &d) && !md9600_cal_apc(446000000u, MD9600_POWER_LEVELS - 1u, &d));
+	// VHF: row 0 896 over -L (880) transmits; 880 itself refuses
 	uint8_t row_v[4] = { 56, 67, 71, 110 };
 	rows_fill(true, row_v);
-	CHECK(md9600_cal_apc(146000000u, 1, &d) && d == 884 && md9600_cal_apc(146000000u, 2, &d) && d == 896);
+	CHECK(md9600_cal_apc(146000000u, 0, &d) && d == 880 && md9600_cal_apc(146000000u, 1, &d) && d == 896);
 	row_v[0] = 55;
 	rows_fill(true, row_v);
 	CHECK(!md9600_cal_apc(146000000u, 0, &d));

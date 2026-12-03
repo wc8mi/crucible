@@ -650,6 +650,14 @@ typedef struct {
 	uint16_t satellite_saved_zone, satellite_saved_pos, satellite_saved_channel;
 	uint8_t satellite_saved_mode, satellite_saved_bw;
 	subtone_t satellite_saved_rx_tone, satellite_saved_tx_tone;
+	// The power before the session (satellite.md, Mode and power): view.power, whether it was temporary, and the
+	// VFO's own level, which the power key changes in the VFO; all three come back when the session ends
+	uint8_t satellite_saved_power, satellite_saved_vfo_power;
+	bool satellite_saved_temp_power;
+	// Dual watch paused for the session (radio_sm_satellite_prepare): its pair and selected channel, resumed on leave
+	bool satellite_dual_paused;
+	uint8_t satellite_saved_dual_sel;
+	radio_dual_ref_t satellite_saved_dual[2];
 	uint16_t satellite_profile_tx_tone_tenths;
 	uint32_t satellite_restore_rx_hz, satellite_restore_tx_hz;
 	radio_satellite_tracking_view_t satellite_view;
@@ -693,6 +701,11 @@ uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own);
 // Settings in effect from now on (radio_task.c calls it for RREQ_SETTINGS; the tests call it directly)
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms);
 #if CONFIG_SATELLITE_TLE
+// Before a Track request: a running zone or VFO scan stops (it isn't started again), dual watch pauses until the
+// session ends. Returns the radio_sat_notice_t for the UI, RADIO_SAT_NOTICE_NONE when nothing was running
+uint8_t radio_sm_satellite_prepare(radio_sm_t *sm, uint32_t now_ms);
+// Publishes a Track request's notice (radio_satellite_tracking_view_t.notice) for the UI
+void radio_sm_satellite_notice(radio_sm_t *sm, uint8_t notice);
 void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_index, uint8_t status,
 			       uint32_t nominal_rx_hz, uint32_t nominal_tx_hz, uint16_t tx_tone_tenths,
 			       bool targets_valid, uint32_t rx_hz, uint32_t tx_hz,
