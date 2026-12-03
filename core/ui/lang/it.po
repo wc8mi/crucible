@@ -5044,6 +5044,11 @@ msgid "DMR: not in this build"
 msgstr "DMR: non in questa build"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "Un solo livello di potenza"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
 msgid "This radio has no vibration motor"
 msgstr "Questa radio non ha motore vibrazione"
