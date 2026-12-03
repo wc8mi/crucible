@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// D-STAR DV receive (core/dstar): the FCS against the X.25 check value, the coded header against DM32-nxdn-p25's
-// encoder bit for bit and decoded through bit errors and erasures, the voice frame's slow data, and a call's stream:
-// from its header, joined late with the header read from the slow data, the message, D-PRS lines, the end pattern;
-// and the voice: the mbe2400 frame read in D-STAR's channel order gives mbelib's 49 bits.
+// D-STAR DV receive (core/dstar): the FCS against the X.25 check value, the coded header against the source fork's
+// encoder (CREDITS.md) bit for bit and decoded through bit errors and erasures, the voice frame's slow data, and a
+// call's stream: from its header, joined late with the header read from the slow data, the message, D-PRS lines, the
+// end pattern; and the voice: the mbe2400 frame read in D-STAR's channel order gives mbelib's 49 bits.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +44,7 @@ static dstar_header_t header(const char *my, const char *ur, bool repeater)
 	return h;
 }
 
-// DM32-nxdn-p25's dstar_header_encode (src/dstar/dv_frame.c at f72c12b, its own hard-decision code, used on air
+// The source fork's dstar_header_encode (src/dstar/dv_frame.c at f72c12b, its own hard-decision code, used on air
 // against MMDVM) for header("N0CALL", "CQCQCQ", true)
 static const uint8_t FORK_AIR[DSTAR_HDR_AIR_BYTES] = {
 	0xFC, 0xCB, 0xDB, 0x81, 0x2C, 0xFC, 0x7B, 0x10, 0xB2, 0x50, 0xE1, 0xD7,
@@ -80,7 +80,7 @@ static void test_header(void)
 	const int trials = 200;
 
 	dstar_header_encode(&h, air);
-	CHECK(!memcmp(air, FORK_AIR, sizeof air), "the coded header as DM32-nxdn-p25 sends it");
+	CHECK(!memcmp(air, FORK_AIR, sizeof air), "the coded header as the source fork sends it");
 	memset(&o, 0, sizeof o);
 	CHECK(dstar_header_decode_bits(air, &w, &o) == 0 && !memcmp(&h, &o, sizeof h), "decoded clean");
 
@@ -151,7 +151,7 @@ static void test_frame(void)
 // --- The voice ---
 
 // D-STAR's channel order for the four AMBE words, each from its most significant bit, as positions in octets numbered
-// most significant bit first (DM32-nxdn-p25 src/dstar/ambe_wire.c at f72c12b, Copyright (c) 2026 lyra XE1POC,
+// most significant bit first (the source fork's src/dstar/ambe_wire.c at f72c12b, Copyright (c) 2026 lyra XE1POC,
 // GPL-3.0-or-later), which that file verified against DSD's interleaver (include/dstar_const.h, 59423fa):
 //
 // Copyright (C) 2010 DSD Author

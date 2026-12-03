@@ -3,8 +3,9 @@
 // Copyright (c) 2026 David Behnke
 // D-STAR DV receive (docs/spec/dstar.md): the radio header, the voice frame and its slow data, a call's stream of
 // frames, and the positions D-PRS carries. JARL D-STAR specification sections 4.1, 6 and appendices 1 and 2. Ported
-// from DM32-nxdn-p25 (src/dstar/dv_frame.c, dv_stream.c, dv_data.c); the stream takes the frames the air framer cuts
-// (dstar_air.h) instead of searching a bit stream itself, and the header decoder is core/fec's soft Viterbi.
+// from lyra XE1POC's GPL-3.0 fork (CREDITS.md; src/dstar/dv_frame.c, dv_stream.c, dv_data.c); the stream takes the
+// frames the air framer cuts (dstar_air.h) instead of searching a bit stream itself, and the header decoder is
+// core/fec's soft Viterbi.
 //
 // Bytes carry air bits earliest first in bit 0, as D-STAR sends them.
 //
