@@ -3356,6 +3356,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
 	sim_late[UI_SET_MDC_ID - UI_SET_RAM_COUNT] = sim_late[UI_SET_MDC_WHEN - UI_SET_RAM_COUNT] = 0;	// none, off
 	sim_late[UI_SET_MDC_ROGER - UI_SET_RAM_COUNT] = 0;	// MDC roger off
+	// The Experimental squelch Off, its On-Manual floors as the radio core fills them before a floor was learned
+	sim_late[UI_SET_TONE_HOLD - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_SQL_FLOOR_VHF - UI_SET_RAM_COUNT] = sim_late[UI_SET_SQL_FLOOR_UHF - UI_SET_RAM_COUNT] = RADIO_FLOOR_SEED_DBM;
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -3884,6 +3887,9 @@ static bool check(const char *kv, char *err, size_t len)
 	}
 	else if (strcmp(key, "masterpower") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_MASTER_POWER));
 	else if (strcmp(key, "satsquelch") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SAT_SQUELCH));
+	else if (strcmp(key, "tonehold") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_TONE_HOLD));
+	else if (strcmp(key, "floorvhf") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SQL_FLOOR_VHF));
+	else if (strcmp(key, "flooruhf") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SQL_FLOOR_UHF));
 	else if (strcmp(key, "power") == 0) snprintf(got, sizeof got, "%u", view.power);
 	else if (strcmp(key, "sq") == 0) snprintf(got, sizeof got, "%u", view.squelch);
 	else if (strcmp(key, "ts") == 0) snprintf(got, sizeof got, "%u", view.dmr.ts);

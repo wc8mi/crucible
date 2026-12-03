@@ -4646,6 +4646,16 @@ msgid "Language"
 msgstr "语言"
 
 #: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_AUTO"
+msgid "On-Auto"
+msgstr "开-自动"
+
+#: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_MANUAL"
+msgid "On-Manual"
+msgstr "开-固定"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
 msgid "Reply window"
 msgstr "回复窗口"
@@ -4664,6 +4674,16 @@ msgstr "默认静噪"
 msgctxt "SET_LABEL_EXPERIMENTAL_SQUELCH"
 msgid "Experimental squelch"
 msgstr "测试静噪"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VHF_FLOOR"
+msgid "VHF floor"
+msgstr "VHF底噪"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_UHF_FLOOR"
+msgid "UHF floor"
+msgstr "UHF底噪"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"

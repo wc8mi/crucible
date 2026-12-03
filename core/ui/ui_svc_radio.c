@@ -825,8 +825,13 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		break;
 #endif
 #if CONFIG_SQL_TONE_HOLD
-	case UI_SET_TONE_HOLD:
-		rs.tone_hold = value != 0;
+	case UI_SET_TONE_HOLD:	// the radio core clamps, and fills an On-Manual floor not set yet
+		rs.tone_hold = (uint8_t)value;
+		break;
+	case UI_SET_SQL_FLOOR_VHF:
+	case UI_SET_SQL_FLOOR_UHF:
+		rs.sql_floor_dbm[id - UI_SET_SQL_FLOOR_VHF] = (int16_t)(value < RADIO_FLOOR_MIN_DBM ? RADIO_FLOOR_MIN_DBM :
+								      value > RADIO_FLOOR_MAX_DBM ? RADIO_FLOOR_MAX_DBM : value);
 		break;
 #endif
 #if CONFIG_DUAL_WATCH

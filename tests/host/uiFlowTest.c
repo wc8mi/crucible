@@ -4411,8 +4411,41 @@ static void audio_annotation_checks(void)
 }
 #endif
 
+#if CONFIG_SQL_TONE_HOLD
+// Settings > Talk & listen > Experimental squelch (radio-features.md 3.5), under Default squelch: Off, On-Auto,
+// On-Manual; only On-Manual shows the VHF floor and UHF floor rows under it. Run by uiFlowTestTsq, the build with the
+// switch on (the other builds' Talk & listen flows count rows without it)
+#define TSQ_ROW	"ok 7 3 down down down"
+static const flow_t flows_tsq[] = {
+	{ "Q experimental squelch row: Off", "", TSQ_ROW, "screen=group focus=Experimental_squelch tonehold=0", 6, false },
+	{ "Q On-Auto: no floor rows", TSQ_ROW, "ok down", "tonehold=1 hides=VHF_floor hides=UHF_floor", 2, false },
+	{ "Q On-Manual shows the floors", TSQ_ROW, "ok ok down", "tonehold=2 focus=VHF_floor floorvhf=-110", 3, false },
+	{ "Q a VHF floor a dB up", TSQ_ROW " ok ok down", "ok up ok", "focus=VHF_floor floorvhf=-109", 3, false },
+	{ "Q the UHF floor under it", TSQ_ROW " ok ok down", "down ok down down ok", "focus=UHF_floor flooruhf=-112", 5,
+	  false },
+	{ "Q back to Off hides them", TSQ_ROW " ok ok", "ok down", "tonehold=0 hides=VHF_floor hides=UHF_floor", 2, false },
+};
+#endif
+
 int main(void)
 {
+#if CONFIG_SQL_TONE_HOLD
+	// uiFlowTestTsq: its own flows only, on each screen
+	{
+		static const struct { sim_map_t map; const char *name, *geom; } tsq_runs[] = {
+			{ SIM_MAP_K, "K DM-1701", "160x120i5" },
+			{ SIM_MAP_M, "M GD-77", "128x64" },
+			{ SIM_MAP_K, "K 240x320", "240x320" },
+		};
+		for (size_t r = 0; r < sizeof tsq_runs / sizeof tsq_runs[0]; r++)
+			for (size_t i = 0; i < sizeof flows_tsq / sizeof flows_tsq[0]; i++)
+				run_flow(&flows_tsq[i], sim_geom_find(tsq_runs[r].geom), tsq_runs[r].map, tsq_runs[r].name);
+		printf("# %d flows run\n", flows_run);
+		if (fails == 0)
+			printf("# PASSED uiFlowTestTsq\n");
+		return fails != 0;
+	}
+#endif
 #if !CONFIG_RX_AGC
 	char annotation[8] = "stale";
 	if (ui_svc_rx_audio_text(RADIO_MODE_P25, annotation, sizeof annotation) || annotation[0]) {

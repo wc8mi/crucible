@@ -17,6 +17,7 @@
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
 #include "radio/tone_search.h"
+#include "radio/noise_floor.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -61,13 +62,12 @@
 // line for 100-300 ms, past the fast close line when the sender deviates wide, while the carrier stays as strong as it
 // was (#906). Noise over the line with the signal strength within RADIO_SQL_PEAK_RSSI_DB of the last poll the squelch
 // held closes only after RADIO_SQL_PEAK_POLLS polls (400 ms: the longest sibilant plus 100 ms; radio-features.md 3.5).
-// Only for a carrier RADIO_SQL_PEAK_FLOOR_DB or more over the receiver's floor (sql_floor, learned on idle polls,
-// rising RADIO_SQL_FLOOR_RISE_POLLS polls a dB): when that carrier goes or fades, its strength falls by more than
+// Only for a carrier RADIO_SQL_PEAK_FLOOR_DB or more over the receiver's floor (floor_now: the band's, learned on idle
+// polls, radio/noise_floor.h): when that carrier goes or fades, its strength falls by more than
 // RADIO_SQL_PEAK_RSSI_DB in the same poll or the next, and the squelch closes as before
 #define RADIO_SQL_PEAK_RSSI_DB	3
 #define RADIO_SQL_PEAK_POLLS	16
 #define RADIO_SQL_PEAK_FLOOR_DB	10
-#define RADIO_SQL_FLOOR_RISE_POLLS	4
 // DMR scan: a stop also hears a carrier by its signal strength, as the squelch levels do on noise: level 1 above
 // RADIO_DMR_SQL_L1_DBM, RADIO_SQL_DB_PER_STEP more a level (5, the default, above -100 dBm). Some receivers' noise
 // reading doesn't follow a DMR signal (gotchas 17.3)
@@ -84,10 +84,17 @@
 // holds while the tone is heard, whatever the noise. With the tone lost (after the RADIO_TONE_OFF_POLLS debounce) and
 // the carrier still there it closes after RADIO_TSQ_GRACE_POLLS (250 ms): a moving radio loses the tone for 250-500 ms
 // in a fade (a field log, 2026-12-03). The carrier gone closes at once: the noise past the level's fast close line with
-// the strength within RADIO_TSQ_GONE_DB of the receiver's floor (sql_floor; the tone lost while no floor is known). A
+// the strength within RADIO_TSQ_GONE_DB of the receiver's floor (floor_now; the tone lost while no floor is known). A
 // fade's noise can read as high as an empty channel's, its strength doesn't fall to the floor (-90 against -100 dBm)
 #define RADIO_TSQ_GRACE_POLLS	10
 #define RADIO_TSQ_GONE_DB	6
+// The floor line (radio-features.md 3.5): with the Experimental squelch On, an FM channel at level n opens only on a
+// signal RADIO_FLOOR_L1_DB + (n - 1) * RADIO_SQL_DB_PER_STEP or more over the band's floor (6 dB at level 1, 30 at 9),
+// besides the noise or tone open. Where the tone hold rules, level 1's at every level, as its tone open (a field log's
+// repeater: -90 dBm over a -100 floor, noise near level 3's line). Only the open: the close stays the noise's or the tone hold's, so a reception that
+// sinks under the line isn't cut, and nothing chatters at it. No floor known (the first idle poll after power on):
+// no line. A noisy site (a floor of S8) then needs as much signal over its floor as a quiet one
+#define RADIO_FLOOR_L1_DB	6
 
 // RX tone debounce: the AT1846S tone flag can drop out for a poll or two on a weak or fluttering signal. The tone
 // counts as heard after RADIO_TONE_ON_POLLS matching polls in a row and as gone after RADIO_TONE_OFF_POLLS missing
@@ -385,7 +392,10 @@ typedef struct {
 #endif
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
-	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
+	noise_floor_t floor;		// the receiver's floor per band, from idle polls (track_floor)
+#if CONFIG_SQL_TONE_HOLD
+	bool floor_refusing;		// the floor line refused the last poll's open (counted once while it does)
+#endif
 #if CONFIG_DMR
 	int16_t rssi_ring[RADIO_RSSI_HOLD_POLLS];	// the last polls' readings while the DMR path runs (peak hold)
 	uint8_t rssi_ring_n;		// readings in the ring (0 outside DMR)

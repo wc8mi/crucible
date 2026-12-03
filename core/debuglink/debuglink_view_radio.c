@@ -339,7 +339,15 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case DL_SETTING_MDC_WHEN: if (v > SETTINGS_MDC_WHEN_MASK) return false; s->fm_mdc_when = (uint8_t)v; break;
 	case DL_SETTING_MDC_ROGER: if (v > 1) return false; s->fm_mdc_roger = v != 0; break;
 #endif
-	case DL_SETTING_TONE_HOLD: if (v > 1) return false; s->tone_hold = v != 0; break;
+#if CONFIG_SQL_TONE_HOLD
+	case DL_SETTING_TONE_HOLD: if (v > RADIO_TSQ_MANUAL) return false; s->tone_hold = (uint8_t)v; break;
+	// The manual floors: dBm as two's complement, or 0 = not set
+	case DL_SETTING_SQL_FLOOR_VHF:
+	case DL_SETTING_SQL_FLOOR_UHF:
+		if (v != 0 && ((int16_t)v < RADIO_FLOOR_MIN_DBM || (int16_t)v > RADIO_FLOOR_MAX_DBM)) return false;
+		s->sql_floor_dbm[id - DL_SETTING_SQL_FLOOR_VHF] = (int16_t)v;
+		break;
+#endif
 	default: return false;
 	}
 	return true;
@@ -865,7 +873,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #endif
 			return DL_ST_OK;
 		}
-		if (a[0] == DL_SETTING_TONE_HOLD && !CONFIG_SQL_TONE_HOLD) {
+		if ((a[0] == DL_SETTING_TONE_HOLD || a[0] == DL_SETTING_SQL_FLOOR_VHF || a[0] == DL_SETTING_SQL_FLOOR_UHF) &&
+		    !CONFIG_SQL_TONE_HOLD) {
 			return DL_ST_UNAVAILABLE;
 		}
 		radio_settings_t s;
