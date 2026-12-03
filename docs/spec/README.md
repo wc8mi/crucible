@@ -20,6 +20,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [position.md](position.md) | The radio's position: sources, settings, who reads it |
 | [satellite.md](satellite.md) | PC-managed orbital data, satellite passes and Doppler frequency compensation |
 | [clock.md](clock.md) | UTC clock for satellite prediction: sources, real-time clock writes |
+| [voice-prompts.md](voice-prompts.md) | Voice prompts: keys, the IMA ADPCM codec, the voice pack format, its reader and tool |
 | [ui.md](ui.md) | The user interface as built: screens, keys, the drawing layer ([docs/ux](../ux/) has the design) |
 
 ## DMR
