@@ -9207,11 +9207,48 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 		sm->detour_backstop_ms = now_ms + backstop_ms;	// a second mark only moves the deadline
 		return;
 	}
-	if (sm->hotspot || sm->view.state == RS_TX || !settings_hold()) {
+	if (sm->hotspot || sm->view.state == RS_TX) {
 		return;		// view.detour.armed stays false: the debug link answers BUSY and the host tries again
 	}
 	radio_detour_home_t *h = &sm->detour;
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan)) {
+		// A scan or dual watch stops first, as Cancel does (u98): back on the channel or frequency it started from,
+		// or dual watch's selected channel. Home is then a real channel, the one the stored settings hold once
+		// saved, so the return's check finds it; a stop the sweep had reached is never stored. This mark only
+		// stops: the position waits for its save, and the runner's next mark arms. The return starts the scan again
+		memset(h, 0, sizeof(*h));
+		h->scan_kind = (uint8_t)sm->scan.kind;
+		h->scan_lo_hz = sm->scan.lo_hz;
+		h->scan_hi_hz = sm->scan.hi_hz;
+		h->dual[0] = sm->dual[0];
+		h->dual[1] = sm->dual[1];
+		h->dual_sel = sm->dual_sel;
+		sm->detour_scan = true;
+		scan_stop(sm, true, now_ms);
+		return;
+	}
+#endif
+	if (!settings_hold()) {
+		return;
+	}
+#if CONFIG_SCAN
+	// The scan the last mark stopped is kept for the return (its fields only: the rest is this mark's)
+	uint8_t kind = sm->detour_scan ? h->scan_kind : (uint8_t)SCAN_OFF;
+	uint32_t lo_hz = h->scan_lo_hz, hi_hz = h->scan_hi_hz;
+	radio_dual_ref_t dual[2] = { h->dual[0], h->dual[1] };
+	uint8_t dual_sel = h->dual_sel;
 	memset(h, 0, sizeof(*h));
+	h->scan_kind = kind;
+	h->scan_lo_hz = lo_hz;
+	h->scan_hi_hz = hi_hz;
+	h->dual[0] = dual[0];
+	h->dual[1] = dual[1];
+	h->dual_sel = dual_sel;
+#else
+	memset(h, 0, sizeof(*h));
+#endif
+	sm->detour_scan = false;
 	keep_save(sm, &h->keep);
 	h->monitor = sm->view.monitor;
 	h->vfo = sm->view.vfo;
@@ -9219,16 +9256,6 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	h->pos = sm->view.zone_pos;
 	h->rx_hz = sm->view.ch.rx_hz;
 	h->tx_hz = sm->view.ch.tx_hz;
-#if CONFIG_SCAN
-	if (scan_on(&sm->scan)) {
-		h->scan_kind = (uint8_t)sm->scan.kind;
-		h->scan_lo_hz = sm->scan.lo_hz;
-		h->scan_hi_hz = sm->scan.hi_hz;
-		h->dual[0] = sm->dual[0];
-		h->dual[1] = sm->dual[1];
-		h->dual_sel = sm->dual_sel;
-	}
-#endif
 #if CONFIG_P25
 	radio_p25_settings(&h->p25);
 #endif
@@ -9259,11 +9286,28 @@ static void detour_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	restore_vfo(sm, st, idx);
 }
 
+// The scan or dual watch a mark stopped (detour_scan), started again where the radio is
+static void detour_rescan(radio_sm_t *sm, uint32_t now_ms)
+{
+#if CONFIG_SCAN
+	const radio_detour_home_t *h = &sm->detour;
+	if (sm->detour_scan && h->scan_kind == SCAN_DUAL) {
+		dual_start(sm, h->dual, h->dual_sel, now_ms);
+	} else if (sm->detour_scan && h->scan_kind != SCAN_OFF) {
+		scan_start(sm, h->scan_kind, h->scan_lo_hz, h->scan_hi_hz, now_ms);
+	}
+#else
+	(void)now_ms;
+#endif
+	sm->detour_scan = false;
+}
+
 // The return: false while a transmission goes on (tried again at each poll; the PTT was released)
 static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 {
 	radio_detour_view_t *d = &sm->view.detour;
 	if (!d->armed) {
+		detour_rescan(sm, now_ms);	// a mark that stopped a scan and never armed: the runner gave up
 		return true;
 	}
 	if (sm->detour_why == 0 || why == RADIO_DETOUR_WHY_BACKSTOP) {	// the first reason, or the backstop's
@@ -9333,14 +9377,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	d->restored = !ss.dirty && sm->view.vfo == h->vfo && sm->view.ch.rx_hz == h->rx_hz &&
 		      sm->view.ch.tx_hz == h->tx_hz && (h->vfo || (sm->view.zone_index == h->zone &&
 							     sm->view.zone_pos == h->pos));
-#if CONFIG_SCAN
 	// The scan or dual watch the detour stopped, started again from home once the check above saw home
-	if (h->scan_kind == SCAN_DUAL) {
-		dual_start(sm, h->dual, h->dual_sel, now_ms);
-	} else if (h->scan_kind != SCAN_OFF) {
-		scan_start(sm, h->scan_kind, h->scan_lo_hz, h->scan_hi_hz, now_ms);
-	}
-#endif
+	sm->detour_scan = true;
+	detour_rescan(sm, now_ms);
 	d->armed = false;
 	d->returning = false;
 	d->why = sm->detour_why;

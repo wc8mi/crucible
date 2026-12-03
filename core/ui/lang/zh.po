@@ -486,9 +486,24 @@ msgid "Default: "
 msgstr "默认： "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "旋钮：区域"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
 msgid "Knob: Volume"
 msgstr "旋钮：音量"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "旋钮：信道"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "本机无旋钮"
 
 #: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
@@ -804,21 +819,6 @@ msgstr "按键已解锁"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B：使用VFO或双守候"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_NONE"
-msgid "No knob on this radio"
-msgstr "本机无旋钮"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_ZONES"
-msgid "Knob: Zones"
-msgstr "旋钮：区域"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_CHANNELS"
-msgid "Knob: Channels"
-msgstr "旋钮：信道"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -2566,6 +2566,11 @@ msgid "Talkgroup / unit"
 msgstr "通话组 / 单元"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_NXDN_TARGET"
+msgid "Group / unit"
+msgstr "通话组 / 单元"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DEVIATION"
 msgid "Deviation"
 msgstr "频偏"
@@ -2604,6 +2609,16 @@ msgstr "是"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "否"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_RAN_ONLY"
+msgid "RAN only"
+msgstr "仅 RAN"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "全部"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
@@ -4295,6 +4310,11 @@ msgctxt "KEYFN_VALUE_KNOB_ZONES"
 msgid "Knob: zones"
 msgstr "旋钮：区域"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
+msgid "Selector toggle"
+msgstr "切换选择"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4449,6 +4469,11 @@ msgstr "消除开关声"
 msgctxt "SET_LABEL_SPEAKER"
 msgid "Speaker"
 msgstr "扬声器"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FM_RX_LEVEL"
+msgid "FM receive level"
+msgstr "FM接收电平"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
@@ -4856,14 +4881,19 @@ msgid "Up/Down on Home"
 msgstr "主页上下键"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "长按上下键"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "旋钮"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_HOLD_UP_DOWN"
-msgid "Hold Up/Down"
-msgstr "长按上下键"
+msgctxt "SET_LABEL_KNOB_STICKY"
+msgid "Knob sticky"
+msgstr "旋钮保持"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5104,11 +5134,6 @@ msgstr "正常"
 msgctxt "NXDN_VALUE_ANY_RAN"
 msgid "Any"
 msgstr "任意"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "全部"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_NOT_ON_THIS_RADIO"
@@ -5814,11 +5839,6 @@ msgstr "监听"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "无发射频率"
-
-#: core/ui/ui_screens.c
-msgctxt "VALUE_RAN_ONLY"
-msgid "RAN only"
-msgstr "仅 RAN"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_CALLSIGN"

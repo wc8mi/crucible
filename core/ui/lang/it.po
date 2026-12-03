@@ -484,9 +484,24 @@ msgid "Default: "
 msgstr "Predef.: "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "Manopola: zone"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
 msgid "Knob: Volume"
 msgstr "Manopola: volume"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "Manopola: canali"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "Nessuna manopola su questa radio"
 
 #: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
@@ -802,21 +817,6 @@ msgstr "Tasti sbloccati"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B: usa VFO o doppio ascolto"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_NONE"
-msgid "No knob on this radio"
-msgstr "Nessuna manopola su questa radio"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_ZONES"
-msgid "Knob: Zones"
-msgstr "Manopola: zone"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_CHANNELS"
-msgid "Knob: Channels"
-msgstr "Manopola: canali"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -2564,6 +2564,11 @@ msgid "Talkgroup / unit"
 msgstr "Gruppo / unità"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_NXDN_TARGET"
+msgid "Group / unit"
+msgstr "Gruppo / unità"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DEVIATION"
 msgid "Deviation"
 msgstr "Deviazione"
@@ -2602,6 +2607,16 @@ msgstr "Sì"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "No"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_RAN_ONLY"
+msgid "RAN only"
+msgstr "Solo RAN"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "Tutti"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
@@ -4293,6 +4308,11 @@ msgctxt "KEYFN_VALUE_KNOB_ZONES"
 msgid "Knob: zones"
 msgstr "Manopola: zone"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
+msgid "Selector toggle"
+msgstr "Cambia selettore"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4447,6 +4467,11 @@ msgstr "Anti-clic"
 msgctxt "SET_LABEL_SPEAKER"
 msgid "Speaker"
 msgstr "Altoparlante"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FM_RX_LEVEL"
+msgid "FM receive level"
+msgstr "Livello RX FM"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
@@ -4854,14 +4879,19 @@ msgid "Up/Down on Home"
 msgstr "Su/Giù in Home"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "Tieni Su/Giù"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "Manopola"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_HOLD_UP_DOWN"
-msgid "Hold Up/Down"
-msgstr "Tieni Su/Giù"
+msgctxt "SET_LABEL_KNOB_STICKY"
+msgid "Knob sticky"
+msgstr "Manopola fissa"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5102,11 +5132,6 @@ msgstr "Normale"
 msgctxt "NXDN_VALUE_ANY_RAN"
 msgid "Any"
 msgstr "Qualsiasi"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "Tutti"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_NOT_ON_THIS_RADIO"
@@ -5812,11 +5837,6 @@ msgstr "Ascolto"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "Nessuna frequenza TX"
-
-#: core/ui/ui_screens.c
-msgctxt "VALUE_RAN_ONLY"
-msgid "RAN only"
-msgstr "Solo RAN"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_CALLSIGN"

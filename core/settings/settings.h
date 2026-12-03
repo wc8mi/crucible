@@ -327,14 +327,19 @@ typedef struct {
 	// record without the bit (an older one, or one without the block's marker) reads the VHF trim as ref_trim_ppb, the
 	// single trim it had, and is marked: no radio moves until its owner sets Freq trim VHF. Bits 1-2: Settings > Keys >
 	// Hold Up/Down (SETTINGS_HOLD_UPDOWN_*; docs/spec/ui.md 3), 0 in an older record: Scan. Bit 3:
-	// SETTINGS_NO_CLICK_SUPPRESS, 0 in an older record: Click suppress on. Bits 4-5: SETTINGS_SPEAKER_*. Bit 6:
-	// SETTINGS_KNOB_VOLUME, 0 in an older record: the knob steps the channel on Home
+	// SETTINGS_NO_CLICK_SUPPRESS, 0 in an older record: Click suppress on. Bits 4-5: SETTINGS_SPEAKER_*. Bits 6-7:
+	// Settings > Keys > Knob, the knob's default job on Home (SETTINGS_KNOB_*), 0 in an older record: Channel
 	uint8_t trim_flags;
 	uint16_t p25_nac;		// sent and received, 0 to 0xFFF
 	uint16_t p25_tg;		// the group PTT calls: 1 to 65535 (0xFFFF: all)
 	// The reference trim below 300 MHz, ppb, -10000..+10000 (radio/ref_trim.h; ref_trim_ppb is UHF's). Was
 	// p25_reserved[0..1]
 	int16_t ref_trim_vhf_ppb;
+	// Settings > Sound > FM receive level (Crucible; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB
+	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
+	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
+	uint8_t fm_rx_level;
+	uint8_t sound_reserved[3];
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -346,6 +351,11 @@ typedef struct {
 #define SETTINGS_SAT_SQUELCH_OPEN	0u	// sat_squelch: open for the pass
 #define SETTINGS_SAT_SQUELCH_NORMAL	10u	// sat_squelch: the radio's own squelch (1 to 9: that level)
 #define SETTINGS_NXDN_9600	0x01u	// nxdn_flags: 9600 bit/s, else 4800
+// nxdn_flags' free bits (Crucible's block, 0 in a record without it): Settings > Keys > Knob sticky on, and the job
+// the Selector toggle key chose, kept over a power-off while sticky is on (the trim_flags SETTINGS_KNOB_* values)
+#define SETTINGS_KNOB_STICKY	0x02u
+#define SETTINGS_KNOB_JOB_SHIFT	2
+#define SETTINGS_KNOB_JOB_MASK	0x0Cu
 #define SETTINGS_NXDN_RAN_MAX	63u
 #define SETTINGS_NXDN_TX_RAN	1u	// the defaults: TX RAN 1, group 1 (RX RAN 0, 4800 bit/s)
 #define SETTINGS_NXDN_TG	1u
@@ -354,7 +364,11 @@ typedef struct {
 #define SETTINGS_P25_MARKER	0xA9u
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
-#define SETTINGS_KNOB_VOLUME	0x40u	// trim_flags: Settings > Keys > Knob is Volume (Crucible; 0, an older record: Channel)
+// trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
+// 1 Volume (the bit a release before Zone set), 2 Zone; 3 is kept for a fourth job and reads Channel until then.
+// nxdn_flags SETTINGS_KNOB_JOB_* holds the job the Selector toggle key chose while Knob sticky is on, in the same values
+#define SETTINGS_KNOB_SHIFT	6
+#define SETTINGS_KNOB_MASK	0xC0u
 // trim_flags bits 4-5: Settings > Sound > Speaker (Crucible), a hal_audio_t SPEAKER_* set; 0 (an older record): the
 // board's default (hal_speaker_set)
 #define SETTINGS_SPEAKER_SHIFT		4
