@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The radio core's state machine: channel / zone / VFO selection, software squelch, PTT checks and the TX timer,
 // and the everyday features around them (docs/spec/radio-features.md): scan, busy channel lockout, roger beep and
@@ -103,11 +104,15 @@ static void cw_cancel(radio_sm_t *sm);
 #if CONFIG_APRS_AFSK
 #include "aprs/afsk.h"			// AFSK_BAUD, the tones
 #endif
+#if CONFIG_MDC1200
+#include "mdc/mdc1200.h"		// the MDC-1200 ID burst (docs/spec/radio-features.md 3.8)
+#endif
 #if CONFIG_POSITION
 #include "position/position.h"		// our position for DMR GPS Info and LRRP (docs/spec/position.md)
 #endif
 
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
+static void fm_released(radio_sm_t *sm, bool roger, bool keyed, uint32_t now_ms);
 
 // The board's receive, its return to it and its DMR transmit end, each with the band's reference trim handed over
 // first (radio/ref_trim.h): the value for the frequency tuned, and back to the receive band's after a transmission
@@ -973,6 +978,11 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->view.state == RS_RX) {
 		sm->view.state = RS_IDLE;
 		sm->view.last_rx_ms = now_ms != 0 ? now_ms : 1;
+#if CONFIG_MDC1200_RX
+		if (sm->view.ch.mode == RADIO_MODE_FM) {
+			sm->view.mdc.source = 0;	// the MDC-1200 ID was this reception's; last_source keeps it
+		}
+#endif
 	}
 	sm->close_count = 0;
 }
@@ -1501,6 +1511,11 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone_ch = codeplug_zone_at(&sm->zone, pos);
+#if CONFIG_MDC1200_RX
+	// Another channel: the MDC-1200 IDs heard were the last one's
+	sm->view.mdc.source = sm->view.mdc.last_source = 0;
+	sm->view.mdc.last_ms = 0;
+#endif
 	ysf_took(sm, sm->view.channel_number);
 	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
@@ -1574,6 +1589,10 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
+#if CONFIG_MDC1200_RX
+	sm->view.mdc.source = sm->view.mdc.last_source = 0;	// as set_channel
+	sm->view.mdc.last_ms = 0;
+#endif
 	ysf_took(sm, 0);
 	sm->view.channel_number = 0;
 	clear_temporary(sm);
@@ -5399,6 +5418,11 @@ static uint32_t scan_vfo_next(const radio_sm_t *sm, uint32_t hz)
 // Move to the next stop. False (and the scan ends) when there is none
 static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_MDC1200
+	if (sm->mdc_phase != 0) {
+		return false;	// the ID first: the board sends one or the other
+	}
+#endif
 	scan_t *sc = &sm->scan;
 	// A stop's cost: finding and reading the next channel, and the retune (scan_timed)
 	uint8_t was = sm->view.ch.mode;
@@ -6832,10 +6856,186 @@ static inline void dtmf_cancel(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (voi
 
 // --- FM transmit tones and the end of an FM transmission ---
 
+#if CONFIG_MDC1200
+// --- MDC-1200 PTT ID (radio-features.md 3.8): the channel's ID as a data burst at the start of a transmission, at
+// its end, or both. The board's AFSK sender plays the tones in place of the microphone (hal_afsk.h) ---
+
+enum { MDC_OFF = 0, MDC_PRE_WAIT, MDC_PRE, MDC_POST };	// radio_sm_t.mdc_phase
+
+// Carrier up this long before the first burst, so the far receiver's squelch is open for it; longer when it also
+// has to detect our sub-audio tone
+#define RADIO_MDC_PRETIME_MS		100u
+#define RADIO_MDC_PRETIME_TONE_MS	300u
+#define RADIO_MDC_SEND_MAX_MS		600u	// a burst is 173 ms: a sender still busy by now is stuck
+// hal_afsk_t level: about 3 kHz peak on a 25 kHz channel, half that on 12.5 kHz
+#define RADIO_MDC_LEVEL_25K		50u
+#define RADIO_MDC_LEVEL_12K5		25u
+
+// The burst's tones, valid while it is sent. With APRS on FM built that is its transmit buffer: PTT ended any APRS
+// transmission (ptt_down), and none starts while this one lasts (aprs_can_start)
+static uint8_t *mdc_tone_buf(void)
+{
+#if CONFIG_APRS_AFSK
+	return aprs_rf_scratch();
+#else
+	static uint8_t buf[MDC1200_BURST_BYTES];
+	return buf;
+#endif
+}
+
+// The ID sent at this point (CODEPLUG_ANI_PRE or _POST), 0 none. A channel with an ID of its own sends it when the
+// channel says; the FM VFO and FM channels without one send the radio-wide ID when the setting says. The XTS 3000
+// roger sends the ID at the end whatever they say
+static uint16_t mdc_tx_id(const radio_sm_t *sm, uint8_t when)
+{
+	const channel_t *ch = &sm->view.ch;
+	if (ch->mode != RADIO_MODE_FM || ch->kind != CODEPLUG_KIND_NONE)
+		return 0;
+	bool roger = when == CODEPLUG_ANI_POST && sm->set.fm_mdc_roger;
+	if (ch->ani_type == CODEPLUG_ANI_MDC1200 && ch->ani_id != 0)
+		return (ch->ani_opts & when) != 0 || roger ? ch->ani_id : 0;
+	return (sm->set.fm_mdc_when & when) != 0 || roger ? sm->set.fm_mdc_id : 0;
+}
+
+// An ID is sent at this point and the board can
+static bool mdc_wanted(const radio_sm_t *sm, uint8_t when)
+{
+	return mdc_tx_id(sm, when) != 0 && !sm->host_audio && !sm->hotspot && board.afsk != NULL &&
+	       board.afsk->tx_start != NULL;
+}
+
+// The XTS 3000 roger is on and an ID goes out at the end: it takes the roger beep's place
+static inline bool roger_by_mdc(const radio_sm_t *sm)
+{
+	return sm->set.fm_mdc_roger && mdc_wanted(sm, CODEPLUG_ANI_POST);
+}
+
+static bool mdc_send(radio_sm_t *sm, uint8_t arg, uint8_t phase, uint32_t now_ms)
+{
+	uint8_t *tones = mdc_tone_buf();
+	uint16_t id = mdc_tx_id(sm, arg == MDC1200_ARG_PTT_PRE ? CODEPLUG_ANI_PRE : CODEPLUG_ANI_POST);
+	uint16_t n = mdc1200_tones(MDC1200_OP_PTT_ID, arg, id, tones);
+	uint8_t level = sm->view.ch.bw == RADIO_BW_25K ? RADIO_MDC_LEVEL_25K : RADIO_MDC_LEVEL_12K5;
+	if (!board.afsk->tx_start(tones, n, MDC1200_BAUD, MDC1200_MARK_HZ, MDC1200_SPACE_HZ, level)) {
+		sm->mdc_phase = MDC_OFF;
+		return false;
+	}
+	sm->mdc_phase = phase;
+	sm->mdc_ms = now_ms;
+	return true;
+}
+
+// Whatever is on its way ends here: the microphone has the transmitter again
+static void mdc_cancel(radio_sm_t *sm)
+{
+	if (sm->mdc_phase == MDC_PRE || sm->mdc_phase == MDC_POST) {
+		board.afsk->tx_stop();
+	}
+	sm->mdc_phase = MDC_OFF;
+}
+
+// Every poll while transmitting with an ID on its way
+static void mdc_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->mdc_phase == MDC_PRE_WAIT) {
+		uint32_t wait = sm->view.ch.tx_tone.type != TONE_NONE ? RADIO_MDC_PRETIME_TONE_MS : RADIO_MDC_PRETIME_MS;
+		if (now_ms - sm->tx_start_ms >= wait) {
+			mdc_send(sm, MDC1200_ARG_PTT_PRE, MDC_PRE, now_ms);
+		}
+		return;
+	}
+	if (board.afsk->tx_busy() && now_ms - sm->mdc_ms < RADIO_MDC_SEND_MAX_MS) {
+		return;
+	}
+	bool post = sm->mdc_phase == MDC_POST;
+	mdc_cancel(sm);
+	if (post) {
+		fm_released(sm, true, false, now_ms);	// the roger beep and the tail, as if PTT were let go now
+	}
+}
+#else
+static inline bool roger_by_mdc(const radio_sm_t *sm)
+{
+	(void)sm;
+	return false;
+}
+#endif
+
+#if CONFIG_MDC1200_RX
+// --- MDC-1200 IDs received (radio-features.md 3.8): on an FM channel set to decode them, the receive audio APRS
+// listens to (the board's AFSK receive path, else FM receive audio on the PCM stream: aprs_rx_lend_start) runs through
+// the decoder all the time the channel is received, squelch open or not, and an ID heard shows as the last caller.
+// The decoder's state and the sample buffer are the idle APRS demodulator's: APRS has the audio on its own
+// frequency, and this gives way to it (aprs_rx_claims) ---
+
+_Static_assert(sizeof(mdc1200_dec_t) <= sizeof(afsk_demod_t), "the decoder fits the APRS demodulator's memory");
+_Static_assert(_Alignof(mdc1200_dec_t) <= _Alignof(afsk_demod_t), "the decoder is aligned as the APRS demodulator's memory");
+
+static bool mdc_rx_wanted(const radio_sm_t *sm)
+{
+	const channel_t *ch = &sm->view.ch;
+	if (ch->mode != RADIO_MODE_FM || ch->kind != CODEPLUG_KIND_NONE || ch->ani_type != CODEPLUG_ANI_MDC1200 ||
+	    !(ch->ani_opts & CODEPLUG_ANI_DECODE) || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED || sm->ptt ||
+	    sm->hotspot || sm->host_audio || sm->view.am || sm->view.bcast || sm->aprs_phase != APRS_RF_OFF ||
+	    !aprs_can_receive()) {
+		return false;
+	}
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan)) {
+		return false;	// the receiver hops (a scan or dual watch): no burst would be whole
+	}
+#endif
+	return !aprs_rx_claims(ch->rx_hz);
+}
+
+static void mdc_rx_stop(radio_sm_t *sm)
+{
+	if (sm->mdc_rx) {
+		aprs_rx_lend_stop();
+		sm->mdc_rx = false;
+	}
+}
+
+// Every poll, before APRS: it starts and stops with the channel, and what was heard goes through the decoder
+static void mdc_rx_service(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!mdc_rx_wanted(sm)) {
+		mdc_rx_stop(sm);
+		return;
+	}
+	size_t size;
+	mdc1200_dec_t *dec = aprs_rx_scratch(&size);
+	if (!sm->mdc_rx) {
+		uint32_t rate = 0;
+		if (!aprs_rx_lend_start(&rate)) {
+			return;		// no memory for the audio now: the next poll tries again
+		}
+		sm->mdc_rx = true;
+		if (!mdc1200_dec_init(dec, rate)) {
+			return;		// a rate the decoder can't take: the audio is read and dropped
+		}
+	}
+	int16_t buf[64];	// 8 ms at 8 kHz, as APRS reads it
+	uint16_t n;
+	while ((n = aprs_rx_lend_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+		mdc1200_packet_t p;
+		if (mdc1200_dec(dec, buf, n, &p) != 0) {
+			// Any burst names its sender: a PTT ID at either end of a transmission, or another message
+			sm->view.mdc.source = sm->view.mdc.last_source = p.unit;
+			sm->view.mdc.last_ms = now_ms != 0 ? now_ms : 1;
+			changed(sm);
+		}
+	}
+}
+#endif
+
 // Back to receive after an FM transmission (PTT released, roger beep done, burst released)
 // keyed: DMR per-burst keying is still armed (dmr_follow releases it), so no tx_off here
 static void fm_tx_end(radio_sm_t *sm, bool keyed, uint32_t now_ms)
 {
+#if CONFIG_MDC1200
+	mdc_cancel(sm);
+#endif
 #if CONFIG_FM_TX_TONES
 	sm->burst_timed = sm->burst_held = sm->burst_key_owned = false;
 	sm->burst_ms = sm->burst_end_ms = 0;
@@ -6971,7 +7171,7 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 	beep_seg_t *g = sm->roger_seg;
 	uint8_t n;
 	if (out == SIG_OUT_DEFAULT) {
-		if (!sm->set.roger_beep) {
+		if (!sm->set.roger_beep || roger_by_mdc(sm)) {
 			return false;
 		}
 		g[0] = (beep_seg_t){ RADIO_ROGER_HZ1, RADIO_ROGER_STEP_MS };
@@ -7030,7 +7230,7 @@ static void roger_cancel(radio_sm_t *sm)
 // Without the chains: the roger beep alone, two fixed steps timed from roger_ms (no steps to keep in RAM)
 static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!sm->set.roger_beep || !tx_tone(RADIO_ROGER_HZ1)) {
+	if (!sm->set.roger_beep || roger_by_mdc(sm) || !tx_tone(RADIO_ROGER_HZ1)) {
 		return false;
 	}
 	sm->roger_ms = now_ms != 0 ? now_ms : 1;
@@ -7819,6 +8019,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_MDC1200
+	if (sm->mdc_phase == MDC_POST && sm->view.state == RS_TX) {
+		mdc_cancel(sm);		// pressed again during the ID at the end: the transmission goes on
+		sm->ptt = true;
+		return;
+	}
+#endif
 #if CONFIG_SUBTONE
 	if (sm->tail_ms != 0 && sm->view.state == RS_TX) {
 		tail_cancel(sm);	// pressed again during the tail: the transmission goes on
@@ -7925,6 +8132,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_MDC1200_RX
+	mdc_rx_stop(sm);		// the receive audio path goes back before the transmitter takes the modem
+#endif
 	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
 	sm->view.tx_auto = false;
 	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
@@ -7956,6 +8166,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
 	fm_lead_start(sm, now_ms);	// and on air
+#endif
+#if CONFIG_MDC1200
+	sm->mdc_phase = mdc_wanted(sm, CODEPLUG_ANI_PRE) ? MDC_PRE_WAIT : MDC_OFF;	// mdc_poll sends it
 #endif
 	changed(sm);
 }
@@ -8043,6 +8256,25 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 		sm->view.tone_burst = false;
 	}
 	sm->burst_keyed = false;
+#endif
+#if CONFIG_MDC1200
+	// The user let go (not a time-out or a tone burst's end): the ID at the end goes out before the roger beep. An
+	// ID at the start that hadn't finished is dropped
+	mdc_cancel(sm);
+	if (roger && !keyed && sm->view.state == RS_TX && mdc_wanted(sm, CODEPLUG_ANI_POST) &&
+			mdc_send(sm, MDC1200_ARG_PTT_POST, MDC_POST, now_ms)) {
+		changed(sm);
+		return;		// mdc_poll goes on from here
+	}
+#endif
+	fm_released(sm, roger, keyed, now_ms);
+}
+
+// PTT is up and nothing else is on the air: the roger beep (roger, and the setting), then the tail and the carrier
+// off
+static void fm_released(radio_sm_t *sm, bool roger, bool keyed, uint32_t now_ms)
+{
+#if CONFIG_FM_TX_TONES
 	if (roger && !keyed && sm->view.state == RS_TX && sm->view.ch.mode == RADIO_MODE_FM && roger_start(sm, now_ms)) {
 		sm->view.roger = true;
 		changed(sm);
@@ -8954,6 +9186,9 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->tot_s = st->rs_tot_s;
 	s->tot_warn_s = st->rs_tot_warn_s;
 	s->bcl = st->rs_bcl;
+	s->fm_mdc_id = st->mdc_id;
+	s->fm_mdc_when = st->mdc_when & SETTINGS_MDC_WHEN_MASK;
+	s->fm_mdc_roger = st->mdc_roger == 1u;
 	s->roger_beep = (st->rs_flags & SETTINGS_RS_ROGER_BEEP) != 0;
 	s->tx_inhibit = (st->rs_flags & SETTINGS_RS_TX_INHIBIT) != 0;
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
@@ -8983,6 +9218,9 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_tot_s = s->tot_s;
 	st->rs_tot_warn_s = s->tot_warn_s;
 	st->rs_bcl = s->bcl;
+	st->mdc_id = s->fm_mdc_id;
+	st->mdc_when = s->fm_mdc_when & SETTINGS_MDC_WHEN_MASK;
+	st->mdc_roger = s->fm_mdc_roger ? 1u : 0u;
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
@@ -9667,6 +9905,9 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 		}
 		roger_cancel(sm);
 		dtmf_cancel(sm, now_ms);
+#if CONFIG_MDC1200
+		mdc_cancel(sm);		// the burst has the transmitter: no ID before or over it
+#endif
 		if (tx_tone(RADIO_BURST_HZ)) {
 			sm->view.tone_burst = true;
 			sm->burst_end_ms = max_ms != 0 ? (now_ms + max_ms) | 1u : 0;	// | 1: never 0, "no limit"
@@ -11005,6 +11246,11 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 		return false;	// a sleeping receiver misses packets
 	}
 #endif
+#if CONFIG_MDC1200_RX
+	if (sm->mdc_rx) {
+		return false;	// ... and the ID at the start of a transmission
+	}
+#endif
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan)) {
 		return false;
@@ -11246,6 +11492,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_VIBRATE
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
 #endif
+#if CONFIG_MDC1200_RX
+	mdc_rx_service(sm, now_ms);	// before APRS and the stream: it lets go of the receive audio first where APRS listens
+#endif
 #if CONFIG_NET_USRP || CONFIG_APRS_RX
 	audio_mux_service(now_ms);	// the stream for a host audio session or APRS (after the beep: it may have stopped it)
 #endif
@@ -11420,6 +11669,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			}
 		}
 #endif
+#if CONFIG_MDC1200
+		if (sm->mdc_phase != MDC_OFF) {
+			mdc_poll(sm, now_ms);
+			if (sm->view.state != RS_TX) {
+				return;
+			}
+		}
+#endif
 #if CONFIG_SUBTONE
 		if (sm->tail_ms != 0) {
 			tail_poll(sm, now_ms);
@@ -11451,6 +11708,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SUBTONE
 			tail_cancel(sm);
 #endif
+#if CONFIG_MDC1200
+			mdc_cancel(sm);
+#endif
 			hw_tx_off();
 			deny(sm, TXDENY_TIMEOUT);	// until PTT is released
 			if (!sm->ptt) {
@@ -11478,6 +11738,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			sm->view.state = RS_RX;
 			sm->close_count = 0;
 			sm->sql_rssi = held_rssi(&st, sq, open_below);
+#if CONFIG_MDC1200_RX
+			// A new reception: an MDC-1200 ID heard a moment before the squelch opened is its start burst, an older
+			// one (heard with the squelch closed) is not this caller's
+			if (sm->view.ch.mode == RADIO_MODE_FM && now_ms - sm->view.mdc.last_ms > RADIO_MDC_RX_LEAD_MS) {
+				sm->view.mdc.source = 0;
+			}
+#endif
 			changed(sm);
 		} else {
 			track_floor(sm, &st, now_ms);

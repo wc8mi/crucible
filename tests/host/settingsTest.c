@@ -1059,8 +1059,10 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, trim_flags), 453 },
 		{ offsetof(settings_t, ref_trim_vhf_ppb), 458 },
 		{ offsetof(settings_t, fm_rx_level), 460 },
+		{ offsetof(settings_t, mdc_id), 464 },
+		{ offsetof(settings_t, mdc_when), 466 },
 	};
-	CHECK(sizeof(settings_t) == 464);
+	CHECK(sizeof(settings_t) == 468);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1390,7 +1392,8 @@ enum {
 	PRE_M17_SETTINGS_BYTES = 440,
 	PRE_P25_SETTINGS_BYTES = 452,
 	PRE_FM_RX_LEVEL_SETTINGS_BYTES = 460,
-	CURRENT_SETTINGS_BYTES = 464,
+	PRE_MDC_SETTINGS_BYTES = 464,
+	CURRENT_SETTINGS_BYTES = 468,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1608,6 +1611,39 @@ static void test_settings_fw_build(void)
 static void p25_block_is_default(const settings_t *s)
 {
 	CHECK(s->p25_marker == SETTINGS_P25_MARKER && s->p25_nac == SETTINGS_P25_NAC && s->p25_tg == SETTINGS_P25_TG);
+}
+
+// The radio-wide MDC-1200 ID (radio-features.md 3.8): kept across a save; a record from before it reads none, off;
+// bits of mdc_when past start and end are dropped; the XTS 3000 roger is kept, and a value other than 1 reads off
+static void test_settings_mdc(void)
+{
+	settings_t set;
+	settings_defaults(&set);
+	CHECK(set.mdc_id == 0 && set.mdc_when == 0 && set.mdc_roger == 0);
+	set.squelch = 3;
+	set.mdc_id = 0xBEEF;
+	set.mdc_when = SETTINGS_MDC_WHEN_MASK;
+	set.mdc_roger = 1;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK && s.mdc_roger == 1);
+	settings_begin()->squelch = 6;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK);
+
+	boot_audio_record(&set, PRE_MDC_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.mdc_id == 0 && s.mdc_when == 0 && s.mdc_roger == 0);
+
+	set.mdc_when = 0xFE;
+	set.mdc_roger = 0x55;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mdc_when == 0x02 && s.mdc_roger == 0);
 }
 
 static void test_settings_p25_default(void)
@@ -2286,6 +2322,7 @@ int main(void)
 	test_settings_fw_build();
 	test_settings_nxdn_default();
 	test_settings_p25_default();
+	test_settings_mdc();
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
 	test_settings_click_suppress();

@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
 // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
@@ -3014,6 +3015,36 @@ static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 }
 #endif
 
+#if CONFIG_MDC1200_RX
+// An FM channel that decodes MDC-1200 IDs (radio-features.md 3.8): the view's mdc fields hold the IDs heard
+static bool mdc_channel(const radio_view_t *v)
+{
+	return v->ch.mode == RADIO_MODE_FM && v->ch.ani_type == CODEPLUG_ANI_MDC1200 &&
+	       (v->ch.ani_opts & CODEPLUG_ANI_DECODE) != 0;
+}
+
+// An MDC-1200 unit ID as it is written: 4 hex digits
+static void sb_mdc_id(sbuf_t *b, uint32_t id)
+{
+	for (int sh = 12; sh >= 0; sh -= 4)
+		sb_chr(b, "0123456789ABCDEF"[(id >> sh) & 0xFu]);
+}
+
+// The receive line with the caller's MDC-1200 ID once its burst is heard: "ID 0644" in place of "Receiving"
+static bool mdc_rx_line(const radio_view_t *v, const font_t *f, int y)
+{
+	if (!mdc_channel(v) || v->mdc.source == 0)
+		return false;
+	char buf[12];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_str(&b, "ID ");
+	sb_mdc_id(&b, v->mdc.source);
+	gfx_text(f, 0, y, buf, ui_col.rx);
+	return true;
+}
+#endif
+
 static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -3046,6 +3077,9 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 				air_call_line(&ac, sm, y, s->label_first);
 			else
 #endif
+#if CONFIG_MDC1200_RX
+			if (!mdc_rx_line(v, sm, y))
+#endif
 				gfx_text(sm, 0, y, TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
 			break;
 		}
@@ -3061,6 +3095,10 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			air_call_line(&ac, sm, y2, s->label_first);
 			break;
 		}
+#endif
+#if CONFIG_MDC1200_RX
+		if (mdc_rx_line(v, sm, y2))
+			break;
 #endif
 		gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
 			TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
@@ -3144,6 +3182,18 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_YSF
 		if (v->ch.mode == RADIO_MODE_YSF) {
 			draw_last_heard_ysf(s, y);
+			break;
+		}
+#endif
+#if CONFIG_MDC1200_RX
+		if (mdc_channel(v) && v->mdc.last_ms != 0) {
+			sb_str(&b, TR(ACTIVITY_BODY_LAST_ID, "Last ID "));
+			sb_mdc_id(&b, v->mdc.last_source);	// "Last ID 0644 2s ago"
+			sb_chr(&b, ' ');
+			sb_age(&b, s->now_ms - v->mdc.last_ms);
+			y += (L->activity_h - sm->h) / 2;
+			gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
+			gfx_text(sm, 0, y, fit, ui_col.dim);
 			break;
 		}
 #endif
