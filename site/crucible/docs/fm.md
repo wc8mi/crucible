@@ -150,15 +150,23 @@ VOX. VOX is off by default.
 ## Signaling tones
 <!-- requires: SIG_TONES -->
 
-**Settings > Signaling tones** sets the tones at the start of a call, at the end of a call and at idle. You can set
-the tones for DMR and for FM.
+**Settings > Signaling tones** sets the tones at the start of a call, at the end of a call and at idle. One setting
+is for all digital modes: DMR, P25, NXDN, YSF and M17. One setting is for FM.
 
 | Row | Values |
 |---|---|
-| Output | **Default**, **Off**, **Speaker**, **On air** or **Speaker + air** |
+| Digital output | **Default**, **Off** or **Speaker** |
+| FM output | **Default**, **Off**, **Speaker**, **On air** or **Speaker + air** |
 | Steps | Up to 10 tones. Each tone has a frequency of 0 to 3400 Hz and a length of 0 to 900 ms. |
 
-The full chain of tones is 900 ms or less. A frequency of 0 Hz gives a pause. An end tone on air is part of the
+Digital tones play only on your speaker. The radio does not transmit them. If a channel file sets a digital tone to
+**On air**, the radio plays it on the speaker.
+
+A chain with no tones plays the standard sound, and the steps screen shows its tones. Change one tone and push
+**OK**. The radio keeps the other tones of the standard sound. The [**Codeplug** page](../channels/index.html)
+shows the same standard sound: push **Play** to hear it, or **Customize** to change it.
+
+The full chain of tones is 900 ms or less. A frequency of 0 Hz gives a pause. An FM end tone on air is part of the
 transmit time limit.
 
 ## Receive past the bands

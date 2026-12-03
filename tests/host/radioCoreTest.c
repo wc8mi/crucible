@@ -6121,7 +6121,8 @@ static void test_ui_glue(void)
 	      sm.set.sig_hz[SIG_EV_END][1] == 1570 && sm.set.sig_ms[SIG_EV_END][1] == 4 &&
 	      sm.set.sig_hz[SIG_EV_END][2] == SIG_HZ_MAX && sm.set.sig_ms[SIG_EV_END][2] == SIG_MAX_MS / SIG_MS_UNIT &&
 	      sm.set.sig_ms[SIG_EV_IDLE][0] == 0);
-	CHECK(ui_svc_setting_get(UI_SET_SIG_DMR + SIG_EV_BEGIN) == SIG_OUT_BOTH &&
+	// (digital tones are local only: the menu shows a stored speaker + air as what plays, the speaker)
+	CHECK(ui_svc_setting_get(UI_SET_SIG_DMR + SIG_EV_BEGIN) == SIG_OUT_LOCAL &&
 	      ui_svc_setting_get(UI_SET_SIG_HZ + 10 * SIG_EV_END + 1) == 1570 &&
 	      ui_svc_setting_get(UI_SET_SIG_MS + 10 * SIG_EV_END + 1) == 40 &&
 	      ui_svc_setting_get(UI_SET_SIG_MS + 10 * SIG_EV_END + 2) == (int32_t)SIG_MAX_MS);
@@ -6146,6 +6147,25 @@ static void test_ui_glue(void)
 	CHECK(kv_sig_len[SIG_EV_BEGIN] < 0 && sm.set.sig_hz[SIG_EV_END][1] == 1570 && sm.set.sig_ms[SIG_EV_END][1] == 4 &&
 	      ui_svc_setting_get(UI_SET_SIG_HZ + 10 * SIG_EV_END + 1) == 1570 &&
 	      ui_svc_setting_get(UI_SET_SIG_MS + 10 * SIG_EV_END + 1) == 40);
+	// The first step edited on an empty chain (the sig-chain screen shows the standard sound): the standard chain with
+	// that step changed, in one record write
+	CHECK(sm.set.sig_ms[SIG_EV_BEGIN][0] == 0);
+	CHECK(ui_svc_setting_set(UI_SET_SIG_STEP, UI_SIG_STEP(SIG_EV_BEGIN, 2, 900, 60) | UI_SIG_STEP_FILL) && storage_job_busy());
+	storage_job_poll();
+	run(20);
+	{
+		uint16_t shz[SIG_STEPS];
+		uint8_t sms[SIG_STEPS];
+		sig_standard(SIG_EV_BEGIN, shz, sms);
+		CHECK(kv_sig_len[SIG_EV_BEGIN] == SIG_REC_LEN && sm.set.sig_hz[SIG_EV_BEGIN][2] == 900 &&
+		      sm.set.sig_ms[SIG_EV_BEGIN][2] == 6);
+		for (unsigned k = 0; k < SIG_STEPS; k++) {
+			if (k != 2) {
+				CHECK(sm.set.sig_hz[SIG_EV_BEGIN][k] == shz[k] && sm.set.sig_ms[SIG_EV_BEGIN][k] == sms[k]);
+			}
+		}
+		CHECK(sm.set.sig_ms[SIG_EV_BEGIN][4] != 0 && sm.set.sig_ms[SIG_EV_BEGIN][5] == 0);
+	}
 	CHECK(ui_svc_setting_set(UI_SET_SIG_DMR + SIG_EV_END, SIG_OUT_BOTH));
 	storage_job_poll();
 	run(20);
@@ -12922,6 +12942,48 @@ static uint32_t air_tones_rx(const air_tones_mode_t *m, bool played)
 
 static void air_tones_hold(void);
 
+// The digital signaling tones (sig_dmr, every digital mode's; docs/crucible/signaling-tones-digital.md): set to
+// Speaker, the event's chain in the radio's own beep's place; Off, nothing; a stored on air, the speaker too (local
+// only). Default again after
+static void air_sig_set(uint8_t begin, uint8_t idle, uint8_t end)
+{
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	rs.sig_dmr[SIG_EV_BEGIN] = begin;
+	rs.sig_dmr[SIG_EV_IDLE] = idle;
+	rs.sig_dmr[SIG_EV_END] = end;
+	memset(rs.sig_hz, 0, sizeof rs.sig_hz);
+	memset(rs.sig_ms, 0, sizeof rs.sig_ms);
+	rs.sig_hz[SIG_EV_BEGIN][0] = 1000;
+	rs.sig_ms[SIG_EV_BEGIN][0] = 5;
+	radio_set_settings(&rs);
+	run(20);
+	CHECK(sm.set.sig_dmr[SIG_EV_BEGIN] == begin && sm.set.sig_dmr[SIG_EV_IDLE] == idle);
+}
+
+static void air_tones_sig(const air_tones_mode_t *m)
+{
+#if CONFIG_SIG_TONES
+	// Speaker: the start chain at PTT (or before keying), the idle chain (the standard sound) when a call heard ends
+	air_sig_set(SIG_OUT_LOCAL, SIG_OUT_LOCAL, SIG_OUT_DEFAULT);
+	CHECK(air_tones_tx() == 1 && beep_last() == BEEP_CUSTOM);
+	CHECK(air_tones_rx(m, true) == 1 && beep_last() == BEEP_CUSTOM);
+	// Off: none, though the talk permit and the call end tone are on
+	air_sig_set(SIG_OUT_OFF, SIG_OUT_OFF, SIG_OUT_DEFAULT);
+	CHECK(air_tones_tx() == 0);
+	CHECK(air_tones_rx(m, true) == 0);
+	// The end tone on the speaker: the permit, then the end chain once the transmission is over
+	air_sig_set(SIG_OUT_DEFAULT, SIG_OUT_DEFAULT, SIG_OUT_LOCAL);
+	CHECK(air_tones_tx() == 2 && beep_last() == BEEP_CUSTOM);
+	// A stored on air and speaker + air: on the speaker, as Speaker
+	air_sig_set(SIG_OUT_AIR, SIG_OUT_DEFAULT, SIG_OUT_BOTH);
+	CHECK(air_tones_tx() == 2 && beep_last() == BEEP_CUSTOM);
+	air_sig_set(SIG_OUT_DEFAULT, SIG_OUT_DEFAULT, SIG_OUT_DEFAULT);
+#else
+	(void)m;
+#endif
+}
+
 static void air_tones_one(const air_tones_mode_t *m)
 {
 	bool early = (board.caps & CAP_BEEP_NOT_ON_AIR) != 0;
@@ -12955,6 +13017,7 @@ static void air_tones_one(const air_tones_mode_t *m)
 	req(RREQ_RELOAD, 0);
 	run(200);
 
+	air_tones_sig(m);
 	m->done();
 }
 

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug settings area (docs/spec/codeplug-settings.md): keyed values in one 4 KB sector of the EEPROM image,
 // for settings the open-firmware layout has no field for. Entries are {key, value: Uint8Array}, in the area's order.
 // A writer keeps the keys it doesn't know byte for byte and never writes over an area of a version it doesn't know.
 
 import { EE } from "./image.js";
 import { crc32 } from "../flasher/bytes.js";
+import { SIG_STANDARD } from "./sigdefaults.js";
 
 export const KV_ADDR = EE + 0x0E000;
 export const KV_SIZE = 0x1000;
@@ -33,7 +35,10 @@ export const KEY = Object.fromEntries(KEYS.map((k) => [k.name, k.key]));
 // outputs for DMR and FM (0 the radio's own sound, 1 off, 2 speaker, 3 on air, 4 both), then ten frequencies (u16) and ten
 // lengths in 10 ms units; the first five of each come first, as the first version's 17 byte record had them, and the
 // other five follow. In the model a record is {dmr, fm, hz: [10], ms: [10]}, the lengths in ms (0 ends the chain);
-// null is an absent key. air: the event has an on-air copy (the end of a reception has none); fmAir: and FM sends it
+// null is an absent key. air: the event has an on-air copy (the end of a reception has none); fmAir: and FM sends it.
+// The digital output (dmr) is local only in Crucible (docs/crucible/signaling-tones-digital.md 3.2): air is false on
+// every row, and airRead marks the events whose stored on air (3) or speaker + air (4) reads as speaker (2), as the
+// firmware reads it
 export const SIG_STEPS = 10;
 export const SIG_BASE = 5;	// the steps laid out as the first version's record had them
 export const SIG_HZ_MAX = 3400;
@@ -44,8 +49,8 @@ export const SIG_REC_LEN = 2 + 3 * SIG_STEPS;
 const recHz = (i) => i < SIG_BASE ? 2 + 2 * i : 2 + 3 * SIG_BASE + 2 * (i - SIG_BASE);
 const recMs = (i) => i < SIG_BASE ? 2 + 2 * SIG_BASE + i : 2 + 3 * SIG_BASE + 2 * (SIG_STEPS - SIG_BASE) + (i - SIG_BASE);
 export const RECORD_KEYS = [
-	{ name: "sigBegin", key: 0x0007, type: "record", air: true, fmAir: true },
-	{ name: "sigEnd", key: 0x0008, type: "record", air: true, fmAir: true },
+	{ name: "sigBegin", key: 0x0007, type: "record", air: false, airRead: true, fmAir: true },
+	{ name: "sigEnd", key: 0x0008, type: "record", air: false, airRead: true, fmAir: true },
 	{ name: "sigIdle", key: 0x0009, type: "record", air: false, fmAir: false },
 ];
 const SCALAR_MAX = 8;	// a scalar's widest value
@@ -157,7 +162,7 @@ export function getRecord(entries, row) {
 	if (!v || v.length === 0) return null;
 	const b = new Uint8Array(SIG_REC_LEN);
 	b.set(v.subarray(0, SIG_REC_LEN));
-	const rec = { dmr: b[0], fm: b[1], hz: [], ms: [] };
+	const rec = { dmr: row.airRead && (b[0] === 3 || b[0] === 4) ? 2 : b[0], fm: b[1], hz: [], ms: [] };
 	for (let i = 0; i < SIG_STEPS; i++) {
 		rec.hz.push(u16(b, recHz(i)));
 		rec.ms.push(b[recMs(i)] * 10);
@@ -177,6 +182,17 @@ export function recordValue(rec, old = null) {
 		b[recMs(i)] = rec.ms[i] / 10;
 	}
 	return b;
+}
+
+// The record Customize starts from (docs/crucible/signaling-tones-digital.md 3.4): the event's standard sound, the
+// firmware's table (sigdefaults.js), with outputs that play what the radio plays with no record. Digital is Speaker
+// where the radio sounds the standard sound by default (the talk permit at the start, the call end beep when a
+// reception ends), so a step edited is heard at once; the radio's own sound elsewhere
+export function sigStandard(row) {
+	const steps = SIG_STANDARD[RECORD_KEYS.indexOf(row)] || [];
+	const hz = Array(SIG_STEPS).fill(0), ms = Array(SIG_STEPS).fill(0);
+	steps.forEach((x, i) => { hz[i] = x.hz; ms[i] = x.ms; });
+	return { dmr: row.name === "sigEnd" ? 0 : 2, fm: 0, hz, ms };
 }
 
 export const sameRecord = (a, b) => a === b || (a != null && b != null && a.dmr === b.dmr && a.fm === b.fm
