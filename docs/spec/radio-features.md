@@ -72,6 +72,21 @@ tuned channel or frequency is the core view's as usual.
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
 - **Priority** (zone scan): the start channel again after every 2 others.
+- **Zone priority channel** (zone scan, `CONFIG_ZONE_PRIORITY`): a zone can name one of its channels its priority channel (codeplug key
+  0x1E00, [codeplug-settings.md](codeplug-settings.md)). A zone scan of that zone then watches it, whatever
+  `scan_priority` is: the priority channel is the first stop and comes again after every 2 others, in place of the
+  start channel. While the scan holds on a signal elsewhere (`hold`, not the `resume` wait), it looks at the
+  priority channel every 2 s from the held channel's retune (`SCAN_PEEK_MS`). A look is one stop with the usual
+  settle, early exit and probe. Empty, the scan goes back to the held channel: each look takes the held channel off
+  the air for 35-60 ms (two retunes and a 25 ms stop, 50 ms on DMR). An FM or continuous digital signal plays on at
+  once; a DMR call is joined again by late entry, about 360 ms (the next superframe's embedded LC), so a DMR hold
+  loses about 0.4 s every 2 s. A call heard on the priority channel holds there instead, and then follows
+  `scan_resume` as any stop does. Going back keeps the hold's timing: time mode's `scan_hold_s` counts from the
+  first stop on the held channel, not from the last look, and the user's resume setting is never changed. No looks
+  while paused (MONITOR) or after talking back. CANCEL still returns to the start channel. A priority channel the
+  scan can't stop on (zone skip, a nuisance delete, a channel left out above) is not watched. A zone of one channel
+  has no watch. The debug link's `scan` section shows the watched position (`scan.prio`) and counts the looks
+  (`scan.peeks`).
 
 Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening. A signal
 is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).

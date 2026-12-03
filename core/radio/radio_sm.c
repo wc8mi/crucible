@@ -5239,6 +5239,8 @@ static void scan_publish(radio_sm_t *sm)
 		v->stop_max_ms = (uint16_t)(t->stop_ms_max > 0xFFFFu ? 0xFFFFu : t->stop_ms_max);
 	}
 	sm->view.scan_quiet = (uint16_t)(sc->quiet_exits > 0xFFFFu ? 0xFFFFu : sc->quiet_exits);
+	sm->view.scan_prio_pos = sc->watch && sc->kind == SCAN_ZONE ? sc->priority_pos : 0xFFFFu;
+	sm->view.scan_peeks = (uint16_t)(sc->peeks > 0xFFFFu ? 0xFFFFu : sc->peeks);
 	if (sm->view.scan != sc->kind || sm->view.scan_phase != sc->phase || sm->view.scan_skipped != sc->skipped) {
 		sm->view.scan = sc->kind;
 		sm->view.scan_phase = sc->phase;
@@ -5401,6 +5403,9 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 	// A stop's cost: finding and reading the next channel, and the retune (scan_timed)
 	uint8_t was = sm->view.ch.mode;
 	uint32_t t0 = hal_micros();
+#if CONFIG_ZONE_PRIORITY
+	bool back = false;	// a peek ends: back to the held channel
+#endif
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;	// a mixed frequency's check ends with its stop (scan_mixed)
 	if (sc->kind == SCAN_DUAL) {
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
@@ -5417,7 +5422,19 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		vfo_set_hz(sm, hz);
 		tune(sm, now_ms);
 	} else {
-		int pos = scan_next_pos(sc, sm->zone.count, scan_usable, sm);
+		// A peek at the priority channel ends here: back to the held channel, unless it was left out meanwhile
+		int pos = -1;
+#if CONFIG_ZONE_PRIORITY
+		uint16_t from = sc->peek_from;
+		sc->peek_from = SCAN_NO_PEEK;
+		if (from != SCAN_NO_PEEK && from < sm->zone.count && !scan_pos_skipped(sc, from) && scan_usable(from, sm)) {
+			pos = from;
+			back = true;
+		}
+#endif
+		if (pos < 0) {
+			pos = scan_next_pos(sc, sm->zone.count, scan_usable, sm);
+		}
 		channel_t ch;
 		if (pos < 0 || !channel_read(sm->zone.channels[pos], &ch)) {
 			scan_stop(sm, false, now_ms);
@@ -5427,6 +5444,11 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		tune(sm, now_ms);
 	}
 	scan_tuned(sc, now_ms);
+#if CONFIG_ZONE_PRIORITY
+	if (back) {
+		scan_peek_back(sc);
+	}
+#endif
 	if (sc->kind != SCAN_DUAL) {
 		scan_timed(sc, sm->view.ch.mode == was ? SCAN_T_SAME : SCAN_T_CHANGE, hal_micros() - t0);
 	}
@@ -5503,6 +5525,19 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
 	scan_begin(sc, kind, &cfg, now_ms);
+	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
+	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
+#if CONFIG_ZONE_PRIORITY
+	for (uint16_t i = 0; kind == SCAN_ZONE && sm->zone.priority != 0 && sm->zone.count > 1 && i < sm->zone.count; i++) {
+		if (sm->zone.channels[i] == sm->zone.priority && scan_usable(i, sm)) {
+			scan_watch(sc, i);
+			if (i == sm->view.zone_pos) {
+				sc->since_priority = 0;
+			}
+			break;
+		}
+	}
+#endif
 	if (kind != SCAN_VFO) {
 		// Nothing to scan when no other channel qualifies
 		scan_t probe = *sc;
@@ -5860,6 +5895,19 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
+	// Held on another channel of a zone with a priority channel: a quick look at it every SCAN_PEEK_MS. A quiet one
+	// comes back here (scan_step), a call there holds it (docs/spec/radio-features.md 2)
+#if CONFIG_ZONE_PRIORITY
+	if (active && scan_peek_due(sc, sm->view.zone_pos, now_ms) && scan_usable(sc->priority_pos, sm)) {
+		scan_peek_begin(sc, sm->view.zone_pos);
+		sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
+		if (!scan_tune_pos(sm, sc->priority_pos, now_ms)) {
+			sc->peek_from = SCAN_NO_PEEK;
+		}
+		scan_publish(sm);
+		return;
+	}
+#endif
 	scan_quiet_service(sm, st, now_ms, dmr || air, carrier || sync || digital || active);
 	uint8_t was = sc->phase;
 	scan_act_t act = scan_poll(sc, now_ms, active, carrier, sync);
@@ -9166,6 +9214,11 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	memset(h, 0, sizeof(*h));
 	keep_save(sm, &h->keep);
 	h->monitor = sm->view.monitor;
+	h->vfo = sm->view.vfo;
+	h->zone = sm->view.zone_index;
+	h->pos = sm->view.zone_pos;
+	h->rx_hz = sm->view.ch.rx_hz;
+	h->tx_hz = sm->view.ch.tx_hz;
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan)) {
 		h->scan_kind = (uint8_t)sm->scan.kind;
@@ -9176,11 +9229,6 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 		h->dual_sel = sm->dual_sel;
 	}
 #endif
-	h->vfo = sm->view.vfo;
-	h->zone = sm->view.zone_index;
-	h->pos = sm->view.zone_pos;
-	h->rx_hz = sm->view.ch.rx_hz;
-	h->tx_hz = sm->view.ch.tx_hz;
 #if CONFIG_P25
 	radio_p25_settings(&h->p25);
 #endif

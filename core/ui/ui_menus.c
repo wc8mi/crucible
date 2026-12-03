@@ -1651,6 +1651,10 @@ static void zone_item(uint16_t i, ui_item_t *it)
 	sb_u32(&b, raw + 1u, 2);
 	sb_chr(&b, ' ');
 	sb_str(&b, ch.name);
+#if CONFIG_ZONE_PRIORITY
+	if (z->priority != 0 && z->channels[raw] == z->priority)
+		sb_str(&b, " *");	// the zone scan's priority channel
+#endif
 	sb_init(&b, it->value, sizeof it->value);
 	if (!sb_channel_row(&b, z->channels[raw], &ch))
 		it->flags |= UI_ITEM_DIM;	// a trunked channel whose system isn't set up: locked out
@@ -4523,6 +4527,9 @@ enum { ZC_UP, ZC_DOWN, ZC_COPY, ZC_EDIT,
 #if CONFIG_ZONE_SHARE
 	ZC_SEND,	// zone sharing (zone-share.md 7)
 #endif
+#if CONFIG_ZONE_PRIORITY
+	ZC_PRIORITY,	// the zone scan's priority channel (radio-features.md 2)
+#endif
 	ZC_REMOVE, ZC_COUNT };
 static char zc_name[CODEPLUG_NAME_LEN + 1];
 
@@ -4547,8 +4554,17 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #if CONFIG_ZONE_SHARE
 		[ZC_SEND] = TRN(SHARE_ROW_CHANNEL_TO, GLYPH_SHARE " Share channel to..."),
 #endif
+#if CONFIG_ZONE_PRIORITY
+		[ZC_PRIORITY] = TRN(ZONE_ROW_SET_PRIORITY, "Set as priority"),
+#endif
 		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
+#if CONFIG_ZONE_PRIORITY
+	uint16_t pos = ui_frame()->arg;
+	if (i == ZC_PRIORITY && pos < ze_z.count && ze_z.priority != 0 && ze_z.channels[pos] == ze_z.priority) {
+		str_copy(it->label, sizeof it->label, TR(ZONE_ROW_CLEAR_PRIORITY, "Clear priority"));
+	}
+#endif
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == ZC_REMOVE)
 		it->flags |= UI_ITEM_WARN;
@@ -4606,6 +4622,21 @@ static void zchan_select(uint16_t i, bool hold)
 	} else if (i == ZC_SEND) {
 		share_send_to(ze_zone, pos, true, ze_z.name);
 #endif
+#if CONFIG_ZONE_PRIORITY
+	} else if (i == ZC_PRIORITY) {
+		bool on = ze_z.priority != num;
+		zone_op_t *op = ze_op_new(ZONE_OP_PRIORITY, pos);
+		op->channel = num;
+		op->dir = on ? 1 : 0;
+		if (ze_post()) {
+			ze_z.priority = on ? num : 0;
+			ui_pop();
+			if (on)
+				ze_toast(TR(ZONE_TOAST_PRIORITY_IN, "Priority in "), ze_z.name);
+			else
+				ui_toast(TR(ZONE_TOAST_PRIORITY_CLEARED, "Priority cleared"));
+		}
+#endif
 	} else if (i == ZC_REMOVE) {
 		ze_op_new(ZONE_OP_REMOVE, pos);
 		if (ze_post()) {
@@ -4618,8 +4649,11 @@ static void zchan_select(uint16_t i, bool hold)
 static const char *zchan_title(void) { return zc_name; }
 
 static const ui_scr_def_t zchan_screen = {
-	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED, .hint = CONFIG_ZONE_SHARE ?
-		TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") : TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
+	// five rows, plus Share channel to... and Set as priority when built
+	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED,
+	.hint = CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 2 ? TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back") :
+		CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 1 ? TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") :
+		TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
 	.count = zchan_count, .item = zchan_item, .select = zchan_select, .title = zchan_title, .enter = zchan_enter,
 };
 

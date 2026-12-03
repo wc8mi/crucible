@@ -412,6 +412,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
+| Zone priority channel: a zone scan comes back to it and looks at it every 2 s during a hold elsewhere; Set as priority in the zone editor | `ZONE_PRIORITY` | 1,224 | — | Needs `SCAN`. About 136 B of RAM. Off: the codeplug's priority keys are kept but not read ([radio-features.md](spec/radio-features.md) 2). Measured 2026-12-03 |
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Click suppression (Settings > Sound > Click suppress) | none | — | — | A board hook (`hal_audio_t.click_suppress`), no switch: the MD-9600 only, its amplifier mute as PWM. See [Click suppression](spec/radio-features.md#45-click-suppression). |

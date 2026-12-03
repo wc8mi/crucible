@@ -615,7 +615,10 @@ function openRecord(tab, r) {
 		}));
 	} else if (tab === "zones") {
 		membersDialog(t("editor.zone_title", { name: r.name }), r.channels, [...S.model.channels].sort((a, b) => a.number - b.number), LIMITS.zoneChannels, t,
-			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)), { name: r.name });
+			(c) => `${c.number} · ${c.name}`, (list, prio) => change(t("editor.undo.edit"), () => {
+				r.channels = list;
+				r.priority = prio && list.includes(prio) ? prio : null;
+			}), { name: r.name, pick: { label: t("editor.zone_priority"), none: t("editor.none"), value: r.priority ?? null } });
 	} else if (tab === "rxLists") {
 		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
 			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)), { name: r.name });

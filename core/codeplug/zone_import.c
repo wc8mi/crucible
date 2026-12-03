@@ -771,6 +771,7 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 
 	if (target >= 0) {
 		strncpy(new_zone.name, old_zone.name, CODEPLUG_NAME_LEN);
+		new_zone.priority = old_zone.priority;	// kept if its channel is still in the zone (codeplug_set_zone)
 		mark_replaced(&imports[earlier]);
 		keep_users();
 	} else {

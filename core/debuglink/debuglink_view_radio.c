@@ -877,4 +877,9 @@ void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 			(unsigned long)st->tune_us, (unsigned long)st->tune_max_us);
 	}
 	dl_text(t, "scan.quiet=%u\n", v->scan_quiet);
+	if (v->scan_prio_pos != 0xFFFFu) {
+		dl_text(t, "scan.prio=%u scan.peeks=%u\n", v->scan_prio_pos, v->scan_peeks);
+	} else {
+		dl_text(t, "scan.prio=- scan.peeks=%u\n", v->scan_peeks);
+	}
 }

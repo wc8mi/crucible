@@ -594,6 +594,62 @@ static void test_scan_step_reads(void)
 	CHECK(usable_origin_reads == 1);
 }
 
+// A zone's priority channel (scan_watch): revisits go to it, not the start channel, first of all and after every
+// SCAN_PRIORITY_EVERY others; a hold elsewhere is due a look every SCAN_PEEK_MS, and the hold's time carries on after
+static void test_scan_watch_engine(void)
+{
+	scan_t s;
+	memset(&s, 0, sizeof(s));
+	scan_cfg_t cfg = { .dwell_ms = 150, .probe_ms = 300, .hold_ms = 5000, .delay_ms = 2000,
+			   .resume = SCAN_RESUME_TIME };
+	s.origin_pos = 0;
+	scan_begin(&s, SCAN_ZONE, &cfg, 0);
+	CHECK(!s.watch && s.priority_pos == 0 && s.peek_from == SCAN_NO_PEEK);
+	scan_watch(&s, 4);
+	CHECK(s.watch && s.cfg.priority);
+	static const int order[] = { 4, 1, 2, 4, 5, 0, 4, 1 };	// 3 is unusable
+	for (unsigned i = 0; i < sizeof(order) / sizeof(order[0]); i++) {
+		CHECK(scan_next_pos(&s, 6, all_usable, NULL) == order[i]);
+	}
+
+	// Held on position 1: no look until SCAN_PEEK_MS after its retune, none on the priority channel itself
+	scan_tuned(&s, 1000);
+	CHECK(scan_poll(&s, 1100, true, true, false) == SCAN_ACT_NONE && s.phase == SCAN_PH_HOLD);
+	uint32_t held = s.phase_ms;
+	CHECK(!scan_peek_due(&s, 1, 1000 + SCAN_PEEK_MS - 1) && scan_peek_due(&s, 1, 1000 + SCAN_PEEK_MS));
+	CHECK(!scan_peek_due(&s, 4, 1000 + SCAN_PEEK_MS));
+	scan_peek_begin(&s, 1);
+	CHECK(s.peek_from == 1 && s.since_priority == 0 && s.peeks == 1 && !scan_peek_due(&s, 1, 9000));
+	scan_tuned(&s, 3000);		// on the priority channel
+	CHECK(s.phase == SCAN_PH_LISTEN);
+	scan_tuned(&s, 3060);		// quiet: back on 1
+	scan_peek_back(&s);
+	CHECK(s.peek_from == SCAN_NO_PEEK && s.phase == SCAN_PH_HOLD && s.phase_ms == held);
+	// The signal back after a gap (a DMR late entry): held with the first hold's time, which runs out on time
+	CHECK(scan_poll(&s, 3120, false, false, false) == SCAN_ACT_NONE && s.phase == SCAN_PH_RESUME);
+	CHECK(scan_poll(&s, 3400, true, true, false) == SCAN_ACT_NONE && s.phase == SCAN_PH_HOLD && s.phase_ms == held);
+	CHECK(scan_poll(&s, held + 5000, true, true, false) == SCAN_ACT_NEXT);
+	// A call found by the look holds there: the look is over
+	scan_tuned(&s, 7000);
+	CHECK(scan_poll(&s, 7100, true, true, false) == SCAN_ACT_NONE);
+	scan_peek_begin(&s, 1);
+	scan_tuned(&s, 9100);
+	CHECK(scan_poll(&s, 9200, true, true, false) == SCAN_ACT_NONE && s.phase == SCAN_PH_HOLD &&
+	      s.peek_from == SCAN_NO_PEEK);
+	// Monitor or a transmission during a look: the scan stays where the user is
+	scan_peek_begin(&s, 1);
+	scan_pause(&s, true, 9300);
+	CHECK(s.peek_from == SCAN_NO_PEEK);
+	scan_pause(&s, false, 9400);
+	scan_peek_begin(&s, 1);
+	scan_talked(&s, 9500);
+	CHECK(s.peek_from == SCAN_NO_PEEK);
+	// A nuisance-deleted priority channel is never looked at
+	scan_tuned(&s, 10000);
+	CHECK(scan_poll(&s, 10100, true, true, false) == SCAN_ACT_NONE && s.phase == SCAN_PH_HOLD);
+	CHECK(scan_nuisance_pos(&s, 4) && !scan_peek_due(&s, 1, 10000 + SCAN_PEEK_MS));
+}
+
 // The radio task's deadlines (radio_deadline.h): on time, the polls keep their cadence; a run of polls that each
 // outlast the period (a scan's slow retunes) still leaves a whole period idle after each one for the lower priority
 // tasks, instead of polling back to back; tick counts wrap
@@ -1411,6 +1467,97 @@ static void test_zone_scan(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	req(RREQ_CH_STEP, 1);
 	CHECK(sm.view.scan == SCAN_OFF);
+}
+
+static void set_resume_time5(radio_settings_t *s) { s->scan_resume = SCAN_RESUME_TIME; s->scan_hold_s = 5; }
+
+// A zone's priority channel (zone_t.priority, set on the radio or in the editor): the scan visits it first and after
+// every 2 others whatever the Priority setting, and looks at it every 2 s while another channel holds. A quiet look
+// comes back within about 50 ms, a call there holds it, and Cancel still goes back to the start
+static void test_zone_priority_watch(void)
+{
+	start();
+	zone.priority = sm.zone.priority = 2;	// "Tone", position 1; the scan starts on Home (0)
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.scan.watch && sm.scan.priority_pos == 1 && sm.view.zone_pos == 1);
+	uint16_t seen[8];
+	int n = 0;
+	seen[n++] = sm.view.zone_pos;
+	for (int i = 0; i < 400 && n < 8; i++) {
+		run(5);
+		if (sm.view.zone_pos != seen[n - 1]) {
+			seen[n++] = sm.view.zone_pos;
+		}
+	}
+	// 1 4 5 | 1 6 0 | 1 4: the priority channel, then two others (the sweep leaves it out)
+	CHECK(n == 8 && seen[1] == 4 && seen[2] == 5 && seen[3] == 1 && seen[4] == 6 && seen[5] == 0 && seen[6] == 1);
+
+	// Held on "Other": a look at "Tone" every 2 s, away from the call for at most 60 ms each time
+	signal_on(0, 145500000, 30, no_tone);
+	for (int i = 0; i < 400 && !(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(5);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);
+	uint32_t peeks0 = sm.scan.peeks, away = 0, longest = 0;
+	for (int i = 0; i < 1300; i++) {	// 6.5 s
+		run(5);
+		away = sm.view.zone_pos == 4 ? 0 : away + 5;
+		longest = away > longest ? away : longest;
+	}
+	CHECK(sm.scan.peeks - peeks0 == 3 && longest > 0 && longest <= 60);
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+
+	// A call on the priority channel: the next look finds it and holds there
+	signal_on(1, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
+	for (int i = 0; i < 600 && sm.view.zone_pos != 1; i++) {
+		run(5);
+	}
+	run(500);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.scan.peek_from == SCAN_NO_PEEK);
+	uint32_t peeks1 = sm.scan.peeks;
+	run(5000);
+	CHECK(sm.view.zone_pos == 1 && sm.scan.peeks == peeks1);	// no look away from the priority channel
+	// It ends: the resume delay there, then the sweep on (Other still on air holds again)
+	hw.sig[1].hz = 0;
+	run(RADIO_SCAN_DELAY_MS - 500);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_RESUME);
+	for (int i = 0; i < 400 && sm.view.zone_pos != 4; i++) {
+		run(5);
+	}
+	CHECK(sm.view.zone_pos == 4);
+	// Cancel: back to where the scan started, not the priority channel
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 0);
+
+	// The user's resume setting stays: with a 5 s hold the looks don't restart it
+	settings(set_resume_time5);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && !(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(5);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);
+	uint32_t t = 0;
+	peeks0 = sm.scan.peeks;
+	for (; t < 8000 && (sm.view.zone_pos == 4 || sm.scan.peek_from != SCAN_NO_PEEK); t += 5) {
+		run(5);
+	}
+	CHECK(sm.scan.peeks - peeks0 == 2 && t >= 4900 && t <= 5100);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	hw.sig[0].hz = 0;
+
+	// Started on the priority channel: the others first, and the scan doesn't end there
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.zone_pos == 1);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.watch && sm.view.zone_pos == 4);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+
+	// A priority channel the scan can't stop on (scan skip): no watch, the scan as without one
+	zone.priority = sm.zone.priority = 3;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && !sm.scan.watch && !sm.scan.cfg.priority);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	zone.priority = sm.zone.priority = 0;
 }
 
 static uint16_t scan_delay_set;
@@ -5520,12 +5667,14 @@ int main(void)
 	test_radio_deadlines();
 	test_scan_engine();
 	test_scan_step_reads();
+	test_scan_watch_engine();
 	test_battery_module();
 	test_beep_module();
 	test_beep_sweep();
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_zone_priority_watch();
 	test_scan_delay();
 	test_scan_resume_hold();
 	test_scan_ptt_and_modes();

@@ -48,6 +48,12 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 
   A change takes effect at once, in a scan already running too. Dual watch always waits for the signal to end.
 - Holding **Monitor** pauses the scan.
+- A zone can have a **priority channel** (**Set as priority** in the channel's actions, [Editing a
+  zone](07-channels-zones-vfo.md#editing-a-zone), or the Codeplug Editor's Zones view). A scan of that zone starts
+  on it and checks it after every 2 other channels. While the scan holds on another channel, it checks the priority
+  channel every 2 s. Each check takes the held channel off for less than 0.1 s; on a DMR call you lose about 0.4 s,
+  because the radio must join the call again. A call on the priority channel moves the scan there. Scan resume
+  stays as you set it.
 
 ## While scanning
 

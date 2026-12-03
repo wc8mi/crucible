@@ -9,6 +9,7 @@
 #include <string.h>
 #include "codeplug/codeplug.h"
 #include "codeplug/zone_edit.h"
+#include "codeplug/codeplug_kv.h"
 #include "codeplug/codeplug_tag.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
@@ -229,6 +230,71 @@ static void test_codeplug(void)
 	CHECK(codeplug_zone_count() == 4 && holds(1, (const uint16_t[]){ 21, 7, 20, 2, 3 }, 5));
 	CHECK(named(3, "Empty") && holds(3, (const uint16_t[]){ 6 }, 1));
 	CHECK(codeplug_zone_capacity() == CODEPLUG_ZONE_MAX);
+	CHECK(sim_flash_violations() == 0);
+}
+
+static uint16_t prio(uint16_t index)
+{
+	zone_t z;
+	return codeplug_zone(index, &z) ? z.priority : 0xFFFFu;
+}
+
+static int prio_key(uint16_t slot)
+{
+	uint8_t v[4];
+	int n = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_ZONE_PRIO + slot), v, sizeof(v));
+	return n == 2 ? v[0] | v[1] << 8 : n < 0 ? -1 : -2;
+}
+
+// The zone scan's priority channel (zone_edit_priority): a key beside the zone record (CODEPLUG_KEY_ZONE_PRIO + the
+// record's slot), so the record's format stays as it is
+static void test_priority(void)
+{
+	fresh();
+	channel_t c = make("Twenty", 145500000);
+	CHECK(codeplug_set_channel(20, &c));
+	zone_t z = zone_of("A", (const uint16_t[]){ 1, 2, 3 }, 3);
+	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);
+	z = zone_of("B", (const uint16_t[]){ 20, 1, 3 }, 3);
+	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);
+	CHECK(prio(0) == 0 && prio(1) == 0 && prio_key(0) == -1 && prio_key(1) == -1);
+
+	uint32_t s0 = codeplug_serial();
+	CHECK(zone_edit_priority(1, 3, true) == ZONE_EDIT_OK && prio(1) == 3 && prio(0) == 0);
+	CHECK(prio_key(1) == 3 && codeplug_serial() != s0);	// the radio reads the zone again
+	CHECK(zone_edit_priority(1, 2, true) == ZONE_EDIT_NO_CHANNEL && prio(1) == 3);	// not in the zone
+	CHECK(zone_edit_priority(1, 20, false) == ZONE_EDIT_OK && prio(1) == 3);	// clears only its own mark
+	CHECK(zone_edit_priority(1, 20, true) == ZONE_EDIT_OK && prio(1) == 20);	// one per zone: replaced
+	CHECK(zone_edit_priority(9, 20, true) == ZONE_EDIT_NO_ZONE);
+	CHECK(zone_edit_priority(CODEPLUG_ZONE_ALL, 1, true) == ZONE_EDIT_NO_ZONE);
+	zone_op_t op;
+	memset(&op, 0, sizeof op);
+	op.kind = ZONE_OP_PRIORITY;
+	op.channel = 2;
+	op.dir = 1;
+	CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_OK && prio(0) == 2);
+
+	// Kept through a restart, a rename, a move and a copy
+	boot_again();
+	CHECK(prio(0) == 2 && prio(1) == 20);
+	CHECK(zone_edit_rename(1, "B2") == ZONE_EDIT_OK && zone_edit_move(1, 0, 1) == ZONE_EDIT_OK && prio(1) == 20);
+	uint16_t at = 99;
+	CHECK(zone_edit_copy(1, &at) == ZONE_EDIT_OK && at == 2 && prio(2) == 20 && prio_key(2) == 20);
+
+	// Gone with its channel, and cleared
+	CHECK(holds(1, (const uint16_t[]){ 1, 20, 3 }, 3));
+	CHECK(zone_edit_remove(1, 1) == ZONE_EDIT_OK && prio(1) == 0 && prio_key(1) == -1);
+	CHECK(zone_edit_priority(0, 2, false) == ZONE_EDIT_OK && prio(0) == 0 && prio_key(0) == -1);
+
+	// A deleted zone's key goes too: a zone added in its record later starts with none
+	CHECK(zone_edit_delete(2) == ZONE_EDIT_OK && prio_key(2) == -1);
+	z = zone_of("C", (const uint16_t[]){ 20, 1 }, 2);
+	CHECK(zone_edit_create(&z, &at) == ZONE_EDIT_OK && at == 2 && prio(2) == 0);
+
+	// A key written by another editor: read at once (the key area's serial moves), and none while its channel isn't
+	// in the zone
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_ZONE_PRIO + 2, (const uint8_t[]){ 6, 0 }, 2) && prio(2) == 0);
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_ZONE_PRIO + 2, (const uint8_t[]){ 1, 0 }, 2) && prio(2) == 1);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -575,6 +641,7 @@ int main(void)
 {
 	test_list();
 	test_codeplug();
+	test_priority();
 	test_full();
 	test_builtin();
 	test_apply_follow();
