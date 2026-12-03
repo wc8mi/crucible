@@ -8,7 +8,7 @@
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
 //   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
-//   p1 p2               the MD-9600 map's P1 / P2 themselves, through their home key functions (board.home_keys)
+//   p1 p2               the MD-9600 and DB25-D maps' P1 / P2 themselves, through their home key functions (board.home_keys)
 //   vol                 the DB25-D map's VOL key itself, through the key map Settings > Keys builds (keyassign_build)
 //   long:<key>          a long press (counted)
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
@@ -455,6 +455,8 @@ static const keymap_entry_t map_d[] = {
 };
 static const uint8_t side_d[] = { K_SK1, K_TONE, K_MIC_A, K_MIC_B, K_VOL };
 static const char *const side_names_d[] = { "P3", "TONE", "Mic P4", "Mic P5", "VOL" };
+static const uint8_t home_d[] = { K_P2, K_P1 };	// P2 first, roles 5 and 6
+static const char *const home_names_d[] = { "P2", "P1" };
 static const uint8_t side_k[] = { K_SK1, K_SK2, K_SK3 }, side_m[] = { K_SK1, K_SK2 };	// board.side_keys
 static const char *const side_names[] = { "SK1", "SK2", "SK3" };
 static const uint8_t side_p[] = { K_SK1, K_SK2, K_SK3, K_MIC_A, K_MIC_B, K_MIC_C, K_MIC_D };
@@ -3287,9 +3289,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.side_keys = maps[map].side;
 	board.side_key_names = maps[map].names;
 	board.side_key_count = maps[map].side_n;
-	board.home_keys = map == SIM_MAP_P ? home_p : NULL;
-	board.home_key_names = map == SIM_MAP_P ? home_names_p : NULL;
-	board.home_key_count = map == SIM_MAP_P ? (uint8_t)sizeof home_p : 0;
+	board.home_keys = map == SIM_MAP_P ? home_p : map == SIM_MAP_D ? home_d : NULL;
+	board.home_key_names = map == SIM_MAP_P ? home_names_p : map == SIM_MAP_D ? home_names_d : NULL;
+	board.home_key_count = map == SIM_MAP_P ? (uint8_t)sizeof home_p : map == SIM_MAP_D ? (uint8_t)sizeof home_d : 0;
 	board.caps = maps[map].caps | (CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0);	// every Crucible radio has it
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
@@ -3552,13 +3554,18 @@ bool ui_svc_home_key_moves(uint8_t action, bool hold)
 				    board.side_key_count, slots, action, hold);
 }
 
-// "p1", "p2": home key i itself, with what the key map built from the slots sends (keyassign_build_home)
-static bool press_home_key(uint8_t i, bool lng, char *err, size_t len)
+// "p1", "p2": the home key named P1 / P2 itself, with what the key map built from the slots sends
+// (keyassign_build_home)
+static bool press_home_key(uint8_t n, bool lng, char *err, size_t len)
 {
 	keymap_entry_t m[64];
 	uint16_t slots[KEYASSIGN_SLOTS];
+	char want[4] = { 'P', (char)('1' + n), 0, 0 };
+	uint8_t i = 0;
+	while (i < board.home_key_count && strcmp(board.home_key_names[i], want) != 0)
+		i++;
 	if (i >= board.home_key_count || board.keymap_len > 64) {
-		snprintf(err, len, "no P%u home key on this key map", i + 1u);
+		snprintf(err, len, "no P%u home key on this key map", n + 1u);
 		return false;
 	}
 	sim_key_slots(slots);
@@ -3574,7 +3581,7 @@ static bool press_home_key(uint8_t i, bool lng, char *err, size_t len)
 		advance(PRESS_MS / 2);
 		return true;
 	}
-	snprintf(err, len, "home key P%u not in the key map", i + 1u);
+	snprintf(err, len, "home key P%u not in the key map", n + 1u);
 	return false;
 }
 #endif

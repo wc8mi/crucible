@@ -147,6 +147,13 @@ void keyassign_build(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 	}
 }
 
+// A home key's role's function in a slot: Default for one not allowed on a home key
+static uint8_t home_get(const uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold)
+{
+	uint8_t fn = keyassign_get(slots, role, hold);
+	return keyassign_home_allowed(fn, hold) ? fn : (uint8_t)KEYFN_DEFAULT;
+}
+
 bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
 		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action)
 {
@@ -172,7 +179,7 @@ bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 		} else if (role < KEYASSIGN_ROLES) {
 			// A home key: on Home a slot's function, or the key's own action where the slot is Default
 			// (keyassign_home_event)
-			uint8_t press = keyassign_get(slots, role, false), hold = keyassign_get(slots, role, true);
+			uint8_t press = home_get(slots, role, false), hold = home_get(slots, role, true);
 			m.short_action = press != KEYFN_DEFAULT ? fn_action[press] : m.short_action;
 			m.long_action = hold != KEYFN_DEFAULT ? fn_action[hold] : m.long_action;
 		}
@@ -183,12 +190,6 @@ bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 	return false;
 }
 
-// A home key's role's function in a slot: Default for one not allowed on a home key
-static uint8_t home_get(const uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold)
-{
-	uint8_t fn = keyassign_get(slots, role, hold);
-	return keyassign_home_allowed(fn, hold) ? fn : (uint8_t)KEYFN_DEFAULT;
-}
 
 void keyassign_build_home(keymap_entry_t *out, uint8_t base_len, const uint8_t *home_keys, uint8_t home_count,
 			  uint8_t first_role, const uint16_t slots[KEYASSIGN_SLOTS])

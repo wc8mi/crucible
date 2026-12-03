@@ -81,6 +81,13 @@ static bool quick_on_long_ok(void)
 	return !has_quick_key || ui_svc_home_key_moves(ACT_QUICK, false);
 }
 
+// The Context actions on Home from a CONTEXT home key's hold: its press has a function there (Settings > Keys,
+// board.home_keys; ui.md 3.1) and its hold is still Default. With the hold set too, Home has no Context key
+bool ui_context_on_hold(void)
+{
+	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true);
+}
+
 // The hint's keys part, in the language in use: the quick settings key, or holding OK when no key opens them on Home
 static const char *home_hint_keys(void)
 {
@@ -2690,8 +2697,16 @@ void ui_app_key(const input_event_t *ev)
 	// long press still unlocks (a long QUICK), whatever its long press does on Home
 	input_event_t home_ev;
 	if (ev->action >= ACT_HOME_KEY_1 && ev->action <= ACT_HOME_KEY_4) {
+		bool home = sp == 0 && !ui_st.entry && !ui_st.locked;
 		home_ev = *ev;
-		home_ev.action = ui_svc_home_key(ev->action, ev->gesture, sp == 0 && !ui_st.entry && !ui_st.locked);
+		home_ev.action = ui_svc_home_key(ev->action, ev->gesture, home);
+		if (home && home_ev.action == ACT_CONTEXT && ev->gesture != GESTURE_PRESS && ui_context_on_hold()) {
+			// The CONTEXT key's press does another function on Home and its hold is left at Default: the hold is
+			// the Context actions there, so Home keeps them (the talk target is a key function of its own)
+			if (ev->gesture == GESTURE_REPEAT)
+				return;
+			home_ev.gesture = GESTURE_PRESS;
+		}
 		if (home_ev.action == ACT_NONE)
 			return;
 		ev = &home_ev;

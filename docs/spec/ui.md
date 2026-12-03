@@ -682,8 +682,12 @@ While the keys are locked a home key sends its own action on Home too, so a long
 press is set to. A home key whose QUICK press has a function on Home (`keyassign_home_moves`) leaves Home without a
 quick settings key: a long OK on Home then opens quick settings, as on a radio without a QUICK key, and Home's hint
 says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
-settings (a long OK there). A moved CONTEXT press needs no such fallback: its Home actions (call back, the talk target)
-are functions a key can have, and lists keep CONTEXT.
+settings (a long OK there). A home key whose CONTEXT press has a function on Home and whose hold is still Default
+(`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold) opens the Context actions with that
+hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
+scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
+target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
+there (call back, the talk target, scan skip, Rooms) are functions a key can have. Lists keep CONTEXT either way.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 

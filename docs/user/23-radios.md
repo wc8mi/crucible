@@ -606,6 +606,11 @@ holding **VOL/SQL** gives the knob back to the channels for 3 seconds instead. S
 and **VOL hold**, so the key can do another job. A radio that never changed the key gets this default after the
 update; one that did keeps its setting.
 
+Settings > Keys also has rows for **P2** and **P1**. What you set there works on Home only: in the menus, P1 stays
+**\*** and P2 stays **#**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
+something else and its hold is left at Default, hold P2 on Home for the actions **#** opens there
+([Settings](17-settings.md#keys-key-8)).
+
 ### DB25-D PRO speakers
 
 Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker, the default), **Mic speaker**

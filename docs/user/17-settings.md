@@ -207,9 +207,14 @@ For a repeater that always needs the tone, turn on **Tone burst** in the channel
 | Knob sticky | Off, On | Off | Shown only with a key that does Selector toggle. Off: Back on Home and power-on go back to the Knob job. On: the job the key picked stays, also over a power-off | Works |
 
 The list has a row pair for each key the menus don't need; [the radio's list](23-radios.md#key-roles) says which. On a
-radio whose arrows are printed P1 and P2, they have rows too: what you set works on Home, and in the menus they stay
-arrows. They can't take Monitor or Tone burst, which need the key held, or Emergency, which needs a 1.5 s hold. Left at
-Default they show what they do on Home (Prev zone, Next zone). The key settings are also in the codeplug, so a codeplug
+radio whose arrows, or whose **\*** and **#** keys, are printed P1 and P2, they have rows too: what you set works on
+Home, and in the menus they stay arrows, or **\*** and **#**. They can't take Monitor or Tone burst, which need the key
+held, or Emergency, which needs a 1.5 s hold. Left at Default they show what they do on Home (Prev zone, Next zone;
+Quick and, held, Key lock; Context and, held, Talk target). When the **\*** key's press does something else on Home,
+holding OK on Home opens quick settings. When the **#** key's press does something else on Home and its hold is left at
+Default, holding the key on Home opens the actions **#** opens there, and its hold row shows Context. With both its
+press and its hold set, Home has no **#** key: call back, the talk target, scan skip and Rooms are functions a key can
+have. The key settings are also in the codeplug, so a codeplug
 written to the radio can set them, and a change here is written to the codeplug.
 
 **Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone; Volume only

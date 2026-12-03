@@ -522,6 +522,35 @@ static void test_appended_default(void)
 	// Another key set to Selector toggle counts as the board default does
 	keyassign_set(s, 0, false, KEYFN_SELECTOR_TOGGLE);
 	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// Then P2 and P1 as home keys (roles 5 and 6, after VOL): the same old record leaves them at Default, so they keep
+	// CONTEXT and QUICK everywhere and nothing moves off Home
+	{
+		static const keymap_entry_t b7[] = {
+			{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+			{ K_SK1, ACT_QUICK, ACT_QUICK, false, false, 0 },	// P1
+			{ K_SK2, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },	// P2
+		};
+		static const uint8_t home[] = { K_SK2, K_SK1 };
+		uint16_t o[KEYASSIGN_SLOTS] = { 0 };
+		keymap_entry_t h[3];
+		keyassign_set(o, 0, false, KEYFN_POWER);	// an old record: P3 set, nothing past P5
+		memcpy(h, b7, sizeof h);
+		keyassign_build_home(h, 3, home, 2, 5, o);
+		CHECK(memcmp(h, b7, sizeof h) == 0);
+		CHECK(!keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_QUICK, false));
+		CHECK(!keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_CONTEXT, false));
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_PRESS, true, b7, 3, home, 2, 5, o) == ACT_CONTEXT);
+		// P2's press set: it moves on Home, its hold stays Default
+		keyassign_set(o, 5, false, KEYFN_SCAN);
+		keyassign_build_home(h, 3, home, 2, 5, o);
+		CHECK(h[2].short_action == ACT_HOME_KEY_1 && h[1].short_action == ACT_QUICK);
+		CHECK(keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_CONTEXT, false));
+		CHECK(!keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_CONTEXT, true));
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_PRESS, true, b7, 3, home, 2, 5, o) == ACT_SCAN);
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_LONG, true, b7, 3, home, 2, 5, o) == ACT_CONTEXT);
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_PRESS, false, b7, 3, home, 2, 5, o) == ACT_CONTEXT);
+		CHECK(keyassign_get(o, 0, false) == KEYFN_POWER);
+	}
 	// No slots of ours (another firmware's): the board's key map, VOL's default with it
 	uint16_t none[KEYASSIGN_SLOTS] = { 0 };
 	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, none, ACT_SELECTOR_TOGGLE));
