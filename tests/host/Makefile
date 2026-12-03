@@ -609,10 +609,10 @@ radioFeaturesTest: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dm
 # The same with voice prompts: their requests through the radio core (voice-prompts.md 10)
 TESTS   += radioFeaturesTestVoice
 RFVOICE := $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_play.c $(CORE)/voice/voice_say.c \
-           $(CORE)/voice/voice_text.c
+           $(CORE)/voice/voice_text.c $(CORE)/voice/voice_area.c
 radioFeaturesTestVoice: $(RFTEST) $(RFVOICE) voice_test_pack.h $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/voice/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
-		-DCONFIG_NET_USRP=1 -DCONFIG_VOICE_PROMPTS=1 -o $@ $(RFTEST) $(RFVOICE) -lm
+		-DCONFIG_NET_USRP=1 -DCONFIG_VOICE_PROMPTS=1 -DRADIO_VOICE_AREA_TEST -o $@ $(RFTEST) $(RFVOICE) -lm
 
 # The same without CONFIG_DUAL_WATCH: only the debug link's dual watch, two channels of one zone, ended by PTT
 TESTS   += radioFeaturesTestNoDual
@@ -2083,8 +2083,14 @@ cpsFastTest: cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(wildcard
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP_IDDB=0 -o $@ cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c
 
 run: run-cpsfast
-run-cpsfast: cpsFastTest
+run-cpsfast: cpsFastTest cpsFastTestVoice
 	./cpsFastTest
+	./cpsFastTestVoice
+
+# The same with voice prompts: the voice area (area 1, voice-prompts.md 7.1)
+TESTS   += cpsFastTestVoice
+cpsFastTestVoice: cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(CORE)/voice/voice_area.c $(wildcard $(CORE)/cps/*.h $(CORE)/net/tftp*.h $(CORE)/storage/*.h $(CORE)/voice/voice_area.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP_IDDB=0 -DCONFIG_VOICE_PROMPTS=1 -o $@ cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(CORE)/voice/voice_area.c
 .PHONY: run-cpsfast
 
 # tools/cps_client.py against the shim on stdin / stdout (cpsSim), when python3 is there; the sim also answers the
@@ -2094,13 +2100,13 @@ TESTS   += cpsSim
 SIMDL   := $(CPSF) $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/debuglink_iddb.c $(CORE)/debuglink/dl_fmt.c \
 	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/codeplug/codeplug_records.c \
 	   $(CORE)/codeplug/codeplug_talk.c $(CORE)/p25/p25_codeplug.c $(CORE)/nxdn/nxdn_codeplug.c $(CORE)/m17/m17_codeplug.c \
-	   $(CORE)/m17/m17_addr.c $(CORE)/dstar/dstar_codeplug.c
+	   $(CORE)/m17/m17_addr.c $(CORE)/dstar/dstar_codeplug.c $(CORE)/voice/voice_area.c
 # --detail prints each mode's channels as the radio reads them (the codeplug regression check's dump)
 SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_M17=1 \
            -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1
 
 cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h $(CORE)/ysf/*.h $(CORE)/m17/*.h $(CORE)/dstar/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) -DCONFIG_VOICE_PROMPTS=1 -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
 
 # The codeplug regression check's dump (site/tests/cpcheck.test.mjs) under the address and undefined-behavior
 # sanitizers: cpsSim-san with every mode, cpsSim-no-<SWITCH> with that CONFIG_ switch off (site/tests/fixtures.py

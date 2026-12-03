@@ -29,6 +29,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   text in it when it opens. At levels 2 and 3, a new talk target is said ("Talking to TG 3100"). A row such as "Talk
   to TG 91" says "Talk to", then the target.
 
+- **Voice prompts: loading a pack** (Regula u80, builds with voice prompts). `tools/cps_fast.py voice <file.cvp>`
+  loads a voice pack over USB while the radio runs; no restart. Only the changed 4 KB blocks move. A cut load leaves
+  no pack, never half of one: the radio plays beeps until a pack loads whole. With Voice prompts Off, a loaded pack
+  turns them to 1. VERSION lists `VOICE_PACK`. The flasher's Voice prompts page comes next.
+
 - **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
   the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
   (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug

@@ -13,7 +13,8 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Pack format, reader, IMA ADPCM decoder (`core/voice`) | Written, host tested |
 | Pack tool (`tools/voice_pack.py`): `build --tts wav:<folder>`, `check`, `say`, `decode` | Written, self-tested |
 | The pack's flash area per board (7), the player on the beep path (8) | Written, host tested |
-| Loading a pack (CPS-fast, the flasher) | Not written |
+| Loading a pack over CPS-fast (area 1), `tools/cps_fast.py voice`, the radio's reload (7.1) | Written, host tested |
+| The flasher's Voice prompts page | Not written |
 | Phrase list (`core/ui/voice/phrases.txt`, 2.1), the sentence builder (9), the tool's `say` with the same rules | Written, host tested against each other |
 | Voice catalogs for other languages, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
 | Settings, Say again and Say status, the debug link's `vprompt` view and RADIO op, About (10) | Written, host tested |
@@ -194,6 +195,32 @@ Which radio has which row is on its hardware page and in [the feature matrix](..
   past the new `openfw_end` is not used. `dmr_iddb_too_big` reports it, and the debug link's `iddb.too_big=1`
   ([debuglink.md](debuglink.md) section 9) names the cause. The radio then has no database, as with none stored. The
   board registry gives the Codeplug Editor the smaller end for every build of such a board.
+
+### 7.1 Loading a pack
+
+A pack loads over the debug link's CODEPLUG command, area 1 ([cps-fast.md](cps-fast.md) 3.7), while the radio runs.
+No restart. A build with `CONFIG_CPS_FAST` and the switch lists `VOICE_PACK` in VERSION's `features=`
+([debuglink.md](debuglink.md) 3.1); INFO gives the area's size.
+
+| Step | Who | What |
+|---|---|---|
+| 1 | Host | Checks the file as `voice_pack.py check` does and its size against INFO's area size |
+| 2 | Host | SUMS over the pack's blocks, the last one padded with 0xFF; READ of the header block, compared by its bytes (cps-fast.md 3.7 says why) |
+| 3 | Host | A direct session of area 1: the blocks that differ, then the header block. Nothing differs: no session |
+| 4 | Radio | At the first write, erases the header block, then closes the pack (`voice_area.h`: the count goes odd) |
+| 5 | Radio | At the session's end (COMMIT, ABORT, the 10 s time-out): the count goes even; the radio task opens the pack and checks its body CRC (`voice_play_load(true)`) |
+| 6 | Radio | A good pack with Voice prompts Off turns them on at 1 and saves it: whoever loads a pack wants to hear it. A level already set stays |
+| 7 | Host | SUMS and the header block again, against the file |
+
+- Blocks past the pack's end are left as they are: the header's total size bounds what the radio reads.
+- A cut load, a damaged pack or an abort leaves no pack: prompts are off and beeps play, as with none.
+- The body check reads the whole pack once, in the radio task, after the session. It runs while the user is at the
+  computer, not during a call.
+- `tools/cps_fast.py voice <file>` does steps 1 to 3 and 7. The flasher's page does the same in the browser.
+- Tests: `cpsFastTestVoice` (the area, the header first, an abort, a power cut, a radio without an area),
+  `cpsFastClientTest.py` (a tool-made pack against `cpsSim`: the first load, nothing to do the second time, a new
+  version moves the header block only), `radioFeaturesTestVoice` `test_voice_area_load` (closed while written,
+  opened after, Off to 1 and saved, a set level kept, a damaged pack left off).
 
 ## 8. Player
 

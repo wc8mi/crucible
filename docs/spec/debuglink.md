@@ -176,6 +176,9 @@ too long for the reply drops only itself. Older builds send neither. All three c
 does `features=`, and a build without the debug link sends them too, from the stub entry's listener
 ([stub-entry.md](stub-entry.md) 2).
 
+`VOICE_PACK` is in `features=` in a build with `CONFIG_CPS_FAST` and `CONFIG_VOICE_PROMPTS`: a voice pack loads over
+CODEPLUG's area 1 (3.20, [voice-prompts.md](voice-prompts.md) 7.1). The radio's INFO says whether its board has an area.
+
 When enabled, `SATELLITE_TLE` is included in `features=`. The web flasher also probes the satellite `INFO` operation
 so it can recognize older builds that do not report this feature.
 
@@ -813,10 +816,10 @@ has a staging area ([cps-fast.md](cps-fast.md)). `CONFIG_CPS_FAST` builds only, 
 
 | Op | Request | Reply after the status |
 |---|---|---|
-| 0 INFO | none | version, flags, limits and the image layout (27 bytes, [cps-fast.md](cps-fast.md) 3.1) |
-| 1 SUMS | addr u32, count u8 (1-16) | addr u32, count u8, blank mask u16, CRC-32 u32 per block |
-| 2 READ | addr u32, offset u16 | addr u32, format u8, length u16, CRC-32 u32, offset u16, up to 1000 stream bytes |
-| 3 BEGIN | mode u8 (0 direct, 1 staged) | stage_max u16 |
+| 0 INFO | none | version, flags, limits, the image layout and the voice area's size (31 bytes, [cps-fast.md](cps-fast.md) 3.1) |
+| 1 SUMS | addr u32, count u8 (1-16), [area u8] | addr u32, count u8, blank mask u16, CRC-32 u32 per block |
+| 2 READ | addr u32, offset u16, [area u8] | addr u32, format u8, length u16, CRC-32 u32, offset u16, up to 1000 stream bytes |
+| 3 BEGIN | mode u8 (0 direct, 1 staged), [area u8] | stage_max u16 |
 | 4 BLOCK | addr u32, format u8, length u16, CRC-32 u32 | none |
 | 5 DATA | offset u16, 1-61 stream bytes | received u16 |
 | 6 END | none | none |
@@ -826,7 +829,8 @@ has a staging area ([cps-fast.md](cps-fast.md)). `CONFIG_CPS_FAST` builds only, 
 
 A refusal (`DL_ST_REFUSED`) carries a reason byte: 1 outside the image or a protected area, 2 the flash can't be
 written, 3 no staging area, 4 staging full, 5 staging busy, 6 out of order, 7 CRC, 8 bad stream, 9 flash failure.
-`tools/cps_fast.py info | read | write | verify` drives it.
+The area byte is 0 (the codeplug image) when left out, 1 for the voice prompt area ([cps-fast.md](cps-fast.md) 3.7).
+`tools/cps_fast.py info | read | write | verify | voice` drives it.
 
 ### 3.21 WATCHDOG
 
