@@ -156,7 +156,7 @@ typedef struct {
 					// bits 0-2 the path into aprs_path, aprs_path_t + 1, bits 3-7 the SSID into
 					// aprs_ssid, + 1; 0 = none yet. A different one in the codeplug replaces ours.
 					// Through settings_aprs_cp_path / _ssid
-	uint8_t volume;			// speaker volume on radios without a knob: 0 = the default, else 0x80 | (step + 1)
+	uint8_t volume;			// speaker volume on radios without a knob: 0 = the default, else 0xC0 | (step + 1)
 					// (step 0..RADIO_VOLUME_MAX, 0 = mute); 1..11 = a step 0..10 of the first version
 					// (was reserved6, radio.h RADIO_VOLUME_*, radio_volume_step)
 	// APRS (core/aprs/aprs.h aprs_cfg_t, docs/spec/aprs.md 11); taken only when aprs_stored is 1, else the defaults

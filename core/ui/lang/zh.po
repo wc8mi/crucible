@@ -140,7 +140,7 @@ msgctxt "TALK_TOAST_P25_SET_IN_CHANNEL"
 msgid "P25: set in the channel"
 msgstr "P25：在信道中设置"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TALK_TOAST_P25_TG_MAX"
 msgid "P25 talkgroups go up to 65535"
 msgstr "P25 通话组最大 65535"
@@ -2559,6 +2559,11 @@ msgstr "存为新信道"
 msgctxt "CHAN_LABEL_TALKAROUND"
 msgid "Talkaround"
 msgstr "直通"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_P25_TARGET"
+msgid "Talkgroup / unit"
+msgstr "通话组 / 单元"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DEVIATION"

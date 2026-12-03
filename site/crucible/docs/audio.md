@@ -72,6 +72,11 @@ When you turn the volume knob, the screen shows a volume bar for 3 s. Only {{boa
 show the bar. On {{boards/dm32}} and {{boards/md9600}}, the knob controls the amplifier directly. The firmware does
 not read it. {{boards/db25d}} has no volume knob: use **Settings > Sound > Volume**.
 
+The volume has 32 steps. Step 0 is mute. On a radio with no volume knob, the default is step 16. When you install
+this firmware over an older Crucible build, the radio keeps your volume: step 8 of 16 becomes step 16 of 32. On
+{{boards/dm32}} and {{boards/md9600}}, the volume steps do not change the sound, because the knob controls the
+amplifier.
+
 ## Signal meter
 <!-- requires: SIGNAL_METER -->
 

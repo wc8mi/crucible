@@ -138,7 +138,7 @@ msgctxt "TALK_TOAST_P25_SET_IN_CHANNEL"
 msgid "P25: set in the channel"
 msgstr "P25 : réglé dans le canal"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TALK_TOAST_P25_TG_MAX"
 msgid "P25 talkgroups go up to 65535"
 msgstr "Groupes P25 : 65535 max"
@@ -2557,6 +2557,11 @@ msgstr "Sauver comme nouveau"
 msgctxt "CHAN_LABEL_TALKAROUND"
 msgid "Talkaround"
 msgstr "Direct"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_P25_TARGET"
+msgid "Talkgroup / unit"
+msgstr "Groupe / unité"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DEVIATION"
