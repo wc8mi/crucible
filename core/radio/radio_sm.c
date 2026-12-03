@@ -1908,6 +1908,23 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
+#if CONFIG_DMR || CONFIG_AIR
+// The talk permit before keying (CAP_BEEP_NOT_ON_AIR), in DMR and the air modes: the hold's minimum covers the beep's
+// start (beep_busy is true from beep_play on); the hold lasts while the beep plays or its audio is still in the board's
+// buffers, so none of it is left to reach the modulator
+#define PERMIT_HOLD_MIN_MS	40u
+
+static bool permit_busy(void)
+{
+#if CONFIG_BEEP
+	const hal_audio_t *a = board.audio;
+	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+#else
+	return false;
+#endif
+}
+#endif
+
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
 #if CONFIG_DMR
 static void add_name(radio_sm_t *sm, const contact_t *c)
@@ -2013,22 +2030,9 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 	return (uint8_t)(s > 30u ? 30u : s);
 }
 
-// The talk permit before keying (CAP_BEEP_NOT_ON_AIR): the hold's minimum covers the beep's start (beep_busy is true
-// from beep_play on); the hold lasts while the beep plays or its audio is still in the board's buffers, so none of it
-// is left to reach the modulator
-#define PERMIT_HOLD_MIN_MS	40u
 // Longest our DMR end tone waits for the audio path to open after the transmission (the engine's last burst)
 #define DMR_END_WAIT_MS		400u
 
-static bool permit_busy(void)
-{
-#if CONFIG_BEEP
-	const hal_audio_t *a = board.audio;
-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
-#else
-	return false;
-#endif
-}
 
 // Whether the DMR talk permit sounds on the speaker: the radio's own tone when the setting is the default (and the
 // talk permit is on), else the start of transmission tone's sequence when it is set to sound there
@@ -7189,6 +7193,53 @@ static bool air_rx(const radio_sm_t *sm)
 #endif
 }
 
+// The call on the channel plays: it passed the squelch (its talk group, unit or CAN)
+static bool air_played_now(const radio_sm_t *sm)
+{
+#if CONFIG_M17
+	if (m17_now(sm)) {
+		return (sm->view.m17.flags & RADIO_M17_PLAYED) != 0;
+	}
+#endif
+#if CONFIG_YSF
+	if (ysf_now(sm)) {
+		return (sm->view.ysf.flags & RADIO_YSF_PLAYED) != 0;
+	}
+#endif
+#if CONFIG_NXDN
+	if (nxdn_now(sm)) {
+		return (sm->view.nxdn.flags & RADIO_NXDN_PLAYED) != 0;
+	}
+#endif
+#if CONFIG_P25
+	return (sm->view.p25.flags & RADIO_P25_PLAYED) != 0;
+#else
+	return false;
+#endif
+}
+
+// The talk permit and call end tones of the air modes (docs/spec/radio-features.md 4): the radio's own beeps on the
+// speaker, never on air, under the same switches as DMR's (Settings > Sound) and the channel's no_beep. The signaling
+// tone chains stay DMR's and FM's: these modes never used them
+#define AIR_PERMIT_MAX_MS	400u	// the hold before keying keys after this long, whatever permit_busy says
+
+static bool air_permit_on(const radio_sm_t *sm)
+{
+	return CONFIG_BEEP && sm->set.talk_permit && !sm->view.ch.no_beep;
+}
+
+// PTT on a board whose beeps can't sound on air (CAP_BEEP_NOT_ON_AIR): the short permit now, and air_tick keys once
+// it has played (as DMR's permit_hold_ms). False: key now
+static bool air_hold(radio_sm_t *sm, uint32_t now_ms)
+{
+	if ((board.caps & CAP_BEEP_NOT_ON_AIR) == 0 || !air_permit_on(sm)) {
+		return false;
+	}
+	beep(sm, BEEP_TX_PERMIT_SHORT);
+	sm->air_hold_ms = now_ms != 0 ? now_ms : 1;
+	return true;
+}
+
 #if CONFIG_SCAN
 // What a scan stop hears of the engine's call (AIR_HEARD_*): a call of the channel's NAC or RAN is pending while its
 // squelch waits for a field, a late entry's talk group (P25) or a call's VCALL (NXDN); played; or decided against
@@ -7319,6 +7370,8 @@ static void air_stop(radio_sm_t *sm)
 		hw_tx_off();
 	}
 	sm->air_tx = false;
+	sm->air_permit_due = sm->air_played = false;
+	sm->air_hold_ms = 0;
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
 #endif
@@ -7359,6 +7412,8 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	}
 	bool primed = o->tx_prepare();
 	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
+	// Not a WIRES-X command (no PTT), nor where the permit played before keying
+	sm->air_permit_due = sm->ptt && (board.caps & CAP_BEEP_NOT_ON_AIR) == 0;
 	if (!primed) {
 		o->tx_abort();
 		deny(sm, TXDENY_REFUSED);
@@ -7518,7 +7573,14 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (air_poll(sm)) {
 		changed(sm);
 	}
+	if (sm->air_permit_due && sm->air_tx && o->tx_state() == AIR_TX_ON) {
+		sm->air_permit_due = false;	// the voice goes on air
+		if (air_permit_on(sm)) {
+			beep(sm, BEEP_TX_PERMIT);
+		}
+	}
 	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
+		sm->air_permit_due = false;
 		if (sm->air_keyed) {
 			sm->air_keyed = false;
 			hw_tx_off();
@@ -7546,6 +7608,14 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		p25t_tick(sm, now_ms);
 	}
 #endif
+	if (sm->air_hold_ms != 0 && !sm->air_tx) {
+		uint32_t held = now_ms - sm->air_hold_ms;
+		if ((held >= PERMIT_HOLD_MIN_MS && !permit_busy()) || held >= AIR_PERMIT_MAX_MS) {
+			sm->air_hold_ms = 0;	// the permit has played: key (PTT let go meanwhile ended the hold)
+			air_key(sm, now_ms, sm->view.ch.tx_hz);
+			changed(sm);
+		}
+	}
 	if (sm->air_tx || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED) {
 		return;
 	}
@@ -7553,11 +7623,19 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 	bool rx = air_rx(sm);
 	if (rx && sm->view.state == RS_IDLE) {
 		sm->view.state = RS_RX;
+		sm->air_played = false;
 		activity(sm, now_ms);
 		changed(sm);
 	} else if (!rx && sm->view.state == RS_RX) {
 		end_reception(sm, now_ms);
+		if (sm->air_played && !sm->view.ch.no_beep) {
+			beep(sm, BEEP_CALL_END);	// a call we played ended (its switch is in beep())
+		}
+		sm->air_played = false;
 		changed(sm);
+	}
+	if (rx && sm->view.state == RS_RX && air_played_now(sm)) {
+		sm->air_played = true;
 	}
 	outputs(sm);
 }
@@ -7691,9 +7769,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 			return;
 		}
 #endif
-		if (!sm->air_tx) {
+		if (!sm->air_tx && !air_hold(sm, now_ms)) {
 			air_key(sm, now_ms, sm->view.ch.tx_hz);
-		}		// else the last transmission is still ending: air_tick keys again once it is done
+		}		// else the last transmission is still ending, or the permit plays: air_tick keys
 		return;
 	}
 #endif
@@ -7785,6 +7863,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_AIR
+	sm->air_hold_ms = 0;
 	if (sm->air_tx && sm->view.state == RS_TX) {
 		const radio_air_ops_t *o = air_ops(sm);
 		o->tx_stop();	// the frame on air is finished and the end sent; air_tick ends it at done
@@ -9342,6 +9421,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	radio_m17_seed(st.m17_vfo, st.m17_dest);
 #if CONFIG_BEEP
 	radio_m17_set_mixer(beep_mix);	// beeps while the M17 voice stream owns the PCM audio
+	radio_m17_set_mic_gate(beep_mic_echo);	// and none of them on air
 #endif
 #endif
 #if CONFIG_P25
