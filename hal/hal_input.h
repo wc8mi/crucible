@@ -36,6 +36,7 @@ typedef enum {
 	ACT_SELECT_AB,		// Select normally; Home hold selects the other A/B memory or pane
 	ACT_KNOB_ZONE,		// the encoder on Home steps zones / back to its own job (a side key function, not saved)
 	ACT_SELECTOR_TOGGLE,	// the encoder's next job on Home: Channel, Volume, Zone (a side key function, Knob sticky)
+	ACT_SATELLITE,		// Tools > Satellite, or the live screen while tracking (a side key function)
 	ACT_COUNT
 } input_action_t;
 

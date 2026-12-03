@@ -3355,7 +3355,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
 	sim_late[UI_SET_MDC_ID - UI_SET_RAM_COUNT] = sim_late[UI_SET_MDC_WHEN - UI_SET_RAM_COUNT] = 0;	// none, off
-	sim_late[UI_SET_MDC_ROGER - UI_SET_RAM_COUNT] = 0;	// XTS 3000 roger off
+	sim_late[UI_SET_MDC_ROGER - UI_SET_RAM_COUNT] = 0;	// MDC roger off
 	// The Experimental squelch Off, its On-Manual floors as the radio core fills them before a floor was learned
 	sim_late[UI_SET_TONE_HOLD - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_SQL_FLOOR_VHF - UI_SET_RAM_COUNT] = sim_late[UI_SET_SQL_FLOOR_UHF - UI_SET_RAM_COUNT] = RADIO_FLOOR_SEED_DBM;
@@ -3622,6 +3622,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "volkey", ACT_VOLUME },
 	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
 	{ "selkey", ACT_SELECTOR_TOGGLE },		// a side key set to Selector toggle
+	{ "satkey", ACT_SATELLITE },		// a side key set to Satellite
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -3693,7 +3694,7 @@ static bool on_map(uint8_t action, bool lng)
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
 	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
-	    action == ACT_SELECTOR_TOGGLE)
+	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;

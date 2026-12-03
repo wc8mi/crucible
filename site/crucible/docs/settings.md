@@ -57,6 +57,8 @@ On some radios, a side key does **Selector toggle** by default. On these radios,
 
 Set a side key to **Knob: zones** to go directly to the **Zone** job.
 
+Set a side key to **Satellite** to open the list of satellite passes. Refer to [Satellite](satellite.md).
+
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
 

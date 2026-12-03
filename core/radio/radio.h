@@ -135,7 +135,7 @@ typedef struct {
 	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200): for the FM VFO and FM channels without an ID of their own
 	uint16_t fm_mdc_id;	// 0 none
 	uint8_t fm_mdc_when;	// CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0 off
-	// The XTS 3000 roger: when the user lets go on FM, the ID goes out at the end (the channel's own, else the
+	// The MDC roger: when the user lets go on FM, the ID goes out at the end (the channel's own, else the
 	// radio-wide one) even where it is not set to, in place of the roger beep (radio-features.md 3.8)
 	bool fm_mdc_roger;
 	// Scan (CONFIG_SCAN)

@@ -151,7 +151,7 @@ enum {
 // radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's (123-124 are taken in later releases)
 #define DL_SETTING_MDC_ID	120u	// the radio-wide MDC-1200 ID (radio_settings_t.fm_mdc_id)
 #define DL_SETTING_MDC_WHEN	121u	// when it is sent (fm_mdc_when: 1 start, 2 end)
-#define DL_SETTING_MDC_ROGER	122u	// the XTS 3000 roger (fm_mdc_roger: 0 off, 1 on)
+#define DL_SETTING_MDC_ROGER	122u	// the ID at the end in place of the roger beep (fm_mdc_roger: 0 off, 1 on)
 #define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
 #define DL_SETTING_SQL_FLOOR_VHF	126u	// its On-Manual VHF floor (radio_settings_t.sql_floor_dbm[0])
 #define DL_SETTING_SQL_FLOOR_UHF	127u	// ... and UHF floor

@@ -7910,6 +7910,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 					 KEYFN_YSF_ROOMS,
 #endif
 	KEYFN_KNOB_ZONE, KEYFN_SELECTOR_TOGGLE,
+#if CONFIG_SATELLITE_TLE
+	KEYFN_SATELLITE,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -7937,6 +7940,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 					     TRN(WX_TITLE, "Rooms"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
+#if CONFIG_SATELLITE_TLE
+	TRN(SATELLITE_2, "Satellite"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -7958,6 +7964,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 					KEYFN_YSF_ROOMS,
 #endif
 	KEYFN_KNOB_ZONE, KEYFN_SELECTOR_TOGGLE,
+#if CONFIG_SATELLITE_TLE
+	KEYFN_SATELLITE,
+#endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -7984,6 +7993,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 					    TRN(WX_TITLE, "Rooms"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
+#if CONFIG_SATELLITE_TLE
+	TRN(SATELLITE_2, "Satellite"),
+#endif
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -8560,7 +8572,7 @@ static const set_item_t s_mdc[] = {
 	// Four hex digits, edited as the NAC
 	NUMBER(TRN(CHAN_LABEL_OWN_ID, "Own ID"), "MDC unit ID hex", UI_SET_MDC_ID, 0, 0, 1, NULL),	// to 0xFFFF: set_range
 	// The ID at the end when PTT is let go, in place of the roger beep: the channel's own ID, else this one
-	TOGGLE(TRN(SET_LABEL_XTS_ROGER, "XTS 3000 roger"), "roger beep end ID Motorola", UI_SET_MDC_ROGER),
+	TOGGLE(TRN(SET_LABEL_MDC_ROGER, "MDC roger"), "MDC roger beep end ID", UI_SET_MDC_ROGER),
 };
 #endif
 #if CONFIG_P25 || CONFIG_MDC1200

@@ -6927,7 +6927,7 @@ static uint8_t *mdc_tone_buf(void)
 }
 
 // The ID sent at this point (CODEPLUG_ANI_PRE or _POST), 0 none. A channel with an ID of its own sends it when the
-// channel says; the FM VFO and FM channels without one send the radio-wide ID when the setting says. The XTS 3000
+// channel says; the FM VFO and FM channels without one send the radio-wide ID when the setting says. The MDC
 // roger sends the ID at the end whatever they say
 static uint16_t mdc_tx_id(const radio_sm_t *sm, uint8_t when)
 {
@@ -6947,7 +6947,7 @@ static bool mdc_wanted(const radio_sm_t *sm, uint8_t when)
 	       board.afsk->tx_start != NULL;
 }
 
-// The XTS 3000 roger is on and an ID goes out at the end: it takes the roger beep's place
+// The MDC roger is on and an ID goes out at the end: it takes the roger beep's place
 static inline bool roger_by_mdc(const radio_sm_t *sm)
 {
 	return sm->set.fm_mdc_roger && mdc_wanted(sm, CODEPLUG_ANI_POST);
