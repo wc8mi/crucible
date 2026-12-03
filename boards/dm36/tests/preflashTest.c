@@ -65,7 +65,12 @@ int main(void)
 	for (unsigned step = 2; step <= RADIO_VOLUME_MAX; step++) {
 		assert((board_volume_fm(step, false) & 0xFC0Fu) == 0xB001u);
 		assert(board_volume_fm(step, false) > board_volume_fm(step - 1u, false));
+		// An even rise: two codes a step (about 1 dB), three at most where the rounding catches up
+		unsigned rise = (unsigned)((board_volume_fm(step, false) - board_volume_fm(step - 1u, false)) >> 4);
+		assert(rise >= 2u && rise <= 3u);
 	}
+	// The floor Dave picked by ear (fine gain code 0, DAC 1) and the unchanged top (code 63)
+	assert(board_volume_fm(1, false) == 0xB001u && board_volume_fm(RADIO_VOLUME_MAX, false) == 0xB3F1u);
 	assert(board_volume_fm(255, false) == board_volume_fm(RADIO_VOLUME_MAX, false));
 	assert(board_volume_fm(0, true) == 0xB281);
 	assert(board_volume_fm(1, true) == 0xB281);
