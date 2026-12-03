@@ -3483,15 +3483,11 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 }
 #endif
 
-#if CONFIG_DUAL_WATCH
-static inline __attribute__((always_inline)) void home_dual(const radio_view_t *v, const ui_state_t *s);
-#endif
-
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on) {
-		home_dual(v, s);
+		ui_draw_home_dual(v, s);
 		return;
 	}
 #endif
@@ -4358,9 +4354,7 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 	return true;
 }
 
-// Inlined into ui_draw_home: as a call of its own, its frame stacks on the Home draw's, and that dual-watch path was
-// the UI task's deepest (the stack check)
-static inline __attribute__((always_inline)) void home_dual(const radio_view_t *v, const ui_state_t *s)
+void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
@@ -4408,11 +4402,6 @@ static inline __attribute__((always_inline)) void home_dual(const radio_view_t *
 	ui_draw_banner(s);
 	ui_draw_bottom(s, dual_hint(v, s, power_fallback));
 	draw_receive_signal(v, s);
-}
-
-void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
-{
-	home_dual(v, s);
 }
 #endif
 
