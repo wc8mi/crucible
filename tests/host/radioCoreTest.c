@@ -12502,6 +12502,224 @@ static void test_m17(void)
 }
 #endif	// CONFIG_M17
 
+#if CONFIG_DSTAR
+// ---- D-STAR in the radio core (docs/spec/dstar.md 9): receive only. The far radio is a bit source on the other fake
+// provider: the preamble, the frame sync, the coded header, voice frames and the end pattern, a 1 on +3, a 0 on -3 ----
+#include "dstar/dstar.h"
+#include "dstar/dstar_air.h"
+#include "dstar/dstar_codeplug.h"
+
+#define DFAR_FRAMES	120
+static uint8_t dfar_syms[(DSTAR_PREAMBLE_BITS + 16u + DSTAR_HDR_CODED + DFAR_FRAMES * DSTAR_FRAME_BITS + 96u) / 4u + 1u];
+static uint32_t dfar_n, dfar_at;
+
+static void dfar_bit(unsigned b)
+{
+	air_sym_put(dfar_syms, (uint16_t)dfar_n++, (b & 1u) ? 1u : 3u);
+}
+static void dfar_bytes(const uint8_t *b, unsigned nbits)
+{
+	for (unsigned i = 0; i < nbits; i++)
+		dfar_bit(b[i >> 3] >> (i & 7u));
+}
+static void dfar_call_field(uint8_t *out, const char *s, unsigned n)
+{
+	memset(out, ' ', n);
+	for (unsigned i = 0; s && s[i] && i < n; i++)
+		out[i] = (uint8_t)s[i];
+}
+
+// A voice call from my to ur through rpt1 (NULL: direct), frames voice frames; the message in the first superframe's
+// slow data, else the header repeats there
+static void dfar_build(const char *my, const char *ur, const char *rpt1, const char *msg, uint16_t frames)
+{
+	dstar_header_t h;
+	uint8_t raw[DSTAR_HDR_FCS_BYTES], coded[DSTAR_HDR_AIR_BYTES];
+
+	memset(&h, 0, sizeof h);
+	h.flags[0] = rpt1 ? 0x40u : 0;
+	dfar_call_field(h.my, my, DSTAR_CALL_CHARS);
+	dfar_call_field(h.ur, ur, DSTAR_CALL_CHARS);
+	dfar_call_field(h.rpt1, rpt1 ? rpt1 : "DIRECT", DSTAR_CALL_CHARS);
+	dfar_call_field(h.rpt2, rpt1 ? rpt1 : "DIRECT", DSTAR_CALL_CHARS);
+	if (rpt1)
+		h.rpt2[DSTAR_CALL_CHARS - 1] = 'G';
+	dfar_call_field(h.suffix, "", DSTAR_SUFFIX_CHARS);
+	dstar_header_pack(&h, raw);
+	dfar_n = dfar_at = 0;
+	for (unsigned k = 0; k < DSTAR_PREAMBLE_BITS; k++)
+		dfar_bit((k & 1u) ? 0 : 1);
+	for (unsigned k = 0; k < DSTAR_HDR_SYNC_BITS; k++)
+		dfar_bit(0x7650u >> (14 - k));
+	dstar_header_encode(&h, coded);
+	dfar_bytes(coded, DSTAR_HDR_CODED);
+	for (uint16_t n = 0; n < frames && n < DFAR_FRAMES; n++) {
+		uint8_t voice[DSTAR_VOICE_BYTES], slow[DSTAR_SLOW_BYTES], fr[DSTAR_FRAME_BYTES];
+		unsigned seq = n % DSTAR_FRAMES;
+
+		for (int i = 0; i < DSTAR_VOICE_BYTES; i++) {
+			uint32_t x = n * 0x9E3779B1u + (uint32_t)i * 0x85EBCA77u + 1u;
+			x ^= x >> 15;
+			x *= 0x2C1B3C6Du;
+			voice[i] = (uint8_t)(x >> 24);
+		}
+		if (msg && n < DSTAR_FRAMES && seq >= 1 && (seq - 1u) / 2u < 4u) {
+			char m[DSTAR_MSG_CHARS];
+			unsigned blk = (seq - 1u) / 2u;
+
+			memset(m, ' ', sizeof m);
+			memcpy(m, msg, strlen(msg) < sizeof m ? strlen(msg) : sizeof m);
+			memset(slow, 0x66, sizeof slow);
+			if (seq & 1u) {
+				slow[0] = (uint8_t)(0x40u + blk);
+				memcpy(slow + 1, m + blk * 5u, 2);
+			} else {
+				memcpy(slow, m + blk * 5u + 2u, 3);
+			}
+		} else {
+			dstar_slow_header(raw, seq, slow);
+		}
+		dstar_frame_encode(fr, voice, slow, seq);
+		dfar_bytes(fr, DSTAR_FRAME_BITS);
+	}
+	dfar_bytes(dstar_end_pattern, DSTAR_END_BITS);
+	for (unsigned k = 0; k < 48; k++)
+		dfar_bit(k & 1u);
+	fake_air1.open(NULL, NULL, NULL);
+}
+
+static void dfar_step(void)
+{
+	while (dfar_at < dfar_n && fair[1].open && fair[1].qn < AIR_DEPTH) {
+		air_tx_chunk_t c = { 0 };
+		uint32_t n = dfar_n - dfar_at < AIR_CHUNK ? dfar_n - dfar_at : AIR_CHUNK;
+
+		c.nsyms = (uint16_t)n;
+		for (uint32_t i = 0; i < n; i++)
+			air_sym_put(c.syms, (uint16_t)i, air_sym_get(dfar_syms, (uint16_t)(dfar_at + i)));
+		dfar_at += n;
+		if (dfar_at == dfar_n)
+			c.flags = AIR_TX_LAST;
+		fake_air1.tx_queue(&c);
+		if (!fair[1].on)
+			fake_air1.tx_begin();
+	}
+}
+
+static bool dfar_done(void) { return dfar_at == dfar_n && !fair[1].on; }
+
+// The codec side (core/dstar/dstar_codeplug.c, tested in dstarCodeplugTest): the radio record's D-PRS setting
+void dstar_radio_load(dstar_radio_t *out) { memset(out, 0, sizeof *out); }
+
+// The UI's side (ui_svc_storage.c), not driven here
+bool dstar_radio_save(const dstar_radio_t *r) { (void)r; return true; }
+void dstar_callsign(char out[DSTAR_CALL_CHARS + 1]) { strcpy(out, "N0CALL"); }
+
+static void dstar_view_text(char *buf, size_t cap)
+{
+	dl_text_t t;
+	dl_text_init(&t, buf, cap);
+	debuglink_view_dstar(&sm.view, &t);
+}
+
+static void test_dstar(void)
+{
+	radio_dstar_stats_t s0, s1;
+	char buf[4096];
+	int keyed0;
+
+	setup_codeplug();
+	add(3, "DS simp", 145670000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_DSTAR;
+	chans[3].system = 0xFF;
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running());
+	CHECK((sm.view.dstar.flags & RADIO_DSTAR_ON) && sm.view.dstar.fit != 0);
+	// Memory: the engine and the voice path each have an 8-byte aligned block, not the same one
+	size_t elen = 0, vlen = 0;
+	void *em = radio_dstar_engine_mem(&elen), *vm = radio_dstar_voice_mem(&vlen);
+	CHECK(em != NULL && vm != NULL && ((uintptr_t)em & 7u) == 0 && ((uintptr_t)vm & 7u) == 0);
+	CHECK((uint8_t *)vm + vlen <= (uint8_t *)em || (uint8_t *)em + elen <= (uint8_t *)vm);
+
+	// A call through a repeater: the header names it, the voice plays through the 2400 bit/s decoder, the message
+	// shows, the end pattern ends it
+	radio_dstar_stats(&s0);
+	dfar_build("N1ABC", "CQCQCQ", "W1AW   B", "Net tonight", 63);
+	bool played = false, pcm = false, rx = false;
+	for (int i = 0; i < 400 && !dfar_done(); i++) {
+		run(30);
+		played |= (sm.view.dstar.flags & RADIO_DSTAR_PLAYED) != 0;
+		rx |= (sm.view.dstar.flags & RADIO_DSTAR_RX) != 0;
+		pcm |= aud.pcm;
+	}
+	CHECK(rx && played && pcm && aud.started);
+	CHECK(strcmp(sm.view.dstar.my, "N1ABC") == 0 && strcmp(sm.view.dstar.ur, "CQCQCQ") == 0 &&
+	      strcmp(sm.view.dstar.rpt1, "W1AW   B") == 0 && (sm.view.dstar.flags & RADIO_DSTAR_RPT) &&
+	      !(sm.view.dstar.flags & RADIO_DSTAR_LATE));
+	CHECK(strcmp(sm.view.dstar.msg, "Net tonight") == 0);
+	run(400);
+	radio_dstar_stats(&s1);
+	CHECK(s1.air.rx_calls == s0.air.rx_calls + 1 && s1.headers == s0.headers + 1 && s1.ends == s0.ends + 1);
+	// Every frame reaches the voice path; random voice bytes fail the codec's Golay check now and then (v_bad, concealed)
+	CHECK(s1.frames >= s0.frames + 60 && (s1.v_frames - s0.v_frames) + (s1.v_bad - s0.v_bad) >= 60 &&
+	      s1.v_frames > s0.v_frames && s1.v_overflows == s0.v_overflows && s1.v_underruns == s0.v_underruns);
+	CHECK(!(sm.view.dstar.flags & RADIO_DSTAR_RX) && !aud.pcm);
+	CHECK(strcmp(sm.view.dstar.my, "N1ABC") == 0);	// the last call stays in the view
+	dstar_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "dstar.built=1\n") && strstr(buf, "dstar.on=1\n") && strstr(buf, "dstar.rx.my=N1ABC\n") &&
+	      strstr(buf, "dstar.rx.ur=CQCQCQ\n") && strstr(buf, "dstar.rx.msg=Net tonight\n") &&
+	      strstr(buf, "dstar.rx=0\n"));
+
+	// A direct call: no repeater flag
+	dfar_build("N2DEF", "W1AW", NULL, NULL, 42);
+	for (int i = 0; i < 400 && !dfar_done(); i++)
+		run(30);
+	run(400);
+	CHECK(strcmp(sm.view.dstar.my, "N2DEF") == 0 && strcmp(sm.view.dstar.ur, "W1AW") == 0 &&
+	      !(sm.view.dstar.flags & RADIO_DSTAR_RPT));
+
+	// Receive only: PTT is refused, nothing keys
+	keyed0 = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed && sm.view.state == RS_TX_DENIED);
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(fair[0].keyed_violations == 0);
+
+	// Off the channel D-STAR stops; back on it runs again
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	CHECK(!radio_dstar_running() && !aud.started);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(radio_dstar_running());
+
+	// The editor's feature list says D-STAR here
+	CHECK(strstr(build_modes_now(), "DSTAR,") != NULL);
+
+	// A board whose air interface can't carry D-STAR: the channel is not taken as D-STAR, and none in the list
+	air_nofit = true;
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode != RADIO_MODE_DSTAR && !radio_dstar_running());
+	CHECK(strstr(build_modes_now(), "DSTAR,") == NULL);
+	air_nofit = false;
+	fake_air1.close();
+	aud.feed = false;
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif	// CONFIG_DSTAR
+
 #if CONFIG_AIR && CONFIG_BEEP
 // The talk permit and call end tones in the air modes (radio-features.md 4), each built mode the same way: the permit
 // when our voice goes on air, the call end tone when a call we played ends; neither with its switch off (Settings >
@@ -12885,6 +13103,9 @@ static void air_step(void)
 #endif
 #if CONFIG_M17
 	mfar_step();
+#endif
+#if CONFIG_DSTAR
+	dfar_step();
 #endif
 }
 #endif
@@ -15485,6 +15706,9 @@ int main(void)
 #endif
 #if CONFIG_M17
 	test_m17();
+#endif
+#if CONFIG_DSTAR
+	test_dstar();
 #endif
 #if CONFIG_AIR && CONFIG_BEEP
 	test_air_tones();

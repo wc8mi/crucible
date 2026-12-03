@@ -174,7 +174,14 @@ typedef struct {
 #else
 #define MYR_P25		""
 #endif
-#define MYR_IDS		MYR_NXDN MYR_P25 MYR_YSF MYR_M17 MYR_YSF
+#if CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
+#define MYR_DSTAR	"down down down "	// D-STAR callsign, suffix, D-PRS position
+#elif CONFIG_DSTAR
+#define MYR_DSTAR	"down down "
+#else
+#define MYR_DSTAR	""
+#endif
+#define MYR_IDS		MYR_NXDN MYR_P25 MYR_YSF MYR_M17 MYR_DSTAR MYR_YSF
 
 static const flow_t flows[] = {
 	{ "Context Select opens Home menu", "", "selectab", "screen=hub", 1, false },
@@ -501,6 +508,10 @@ static const flow_t flows[] = {
 	{ "Dual M17 call: callsign, CAN and destination", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
 	  "screen=home dual=1 shows=N1ABC shows=CAN_0 shows=M17-M17", 0, false },
 #endif
+#if CONFIG_DSTAR
+	{ "Dual D-STAR call: callsign", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar quick 7 ctx 3 5 ok wait:3000 tune:a",
+	  "dstarrx:N1ABC,CQCQCQ", "screen=home dual=1 shows=N1ABC hides=No_tone hides=FM_signal", 0, false },
+#endif
 	{ "Dual FM signal on B", "quick 7 ctx 3 2 ok wait:3000 tune:b", "fmrx",
 	  "screen=home dual=1 shows=B_Base_repeater shows=FM_signal", 0, false },
 	{ "Dual transmit: TALKING and the time", "quick 7 ctx 3 5 ok wait:3000", "pttdown wait:2000",
@@ -538,6 +549,20 @@ static const flow_t flows[] = {
 	{ "M17 home: encrypted", "dlmode:m17", "m17rx:N1ABC,@ALL,0,2", "screen=home shows=Encrypted:_not_played", 0, false },
 	{ "M17 home: voice and data", "dlmode:m17", "m17rx:N1ABC,@ALL,0,3", "screen=home shows=Voice+data:_not_played", 0, false },
 	{ "M17 home: after the call", "dlmode:m17 m17rx:N1ABC,@ALL,0", "m17end", "screen=home hides=N1ABC", 0, false },
+#if CONFIG_DSTAR
+	// D-STAR (dstar.md 9): receive only. The chips say so; a call names its caller and UR, the slow-data message takes
+	// the talk line while heard; FM's quick tiles say FM only
+	{ "D-STAR channel shows its mode", "dstar dlmode:dstar", "", "mode=dstar screen=home shows=D-STAR shows=RX_only hides=No_tone",
+	  0, false },
+	{ "D-STAR home: a call", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ", "screen=home shows=N1ABC", 0, false },
+	{ "D-STAR home: the message", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ,-,-,Hello_D-STAR",
+	  "screen=home shows=N1ABC shows=Hello_D-STAR", 0, false },
+	{ "D-STAR home: after the call", "dstar dlmode:dstar dstarrx:N1ABC,CQCQCQ", "dstarend", "screen=home hides=N1ABC", 0,
+	  false },
+	{ "D-STAR quick 3: FM only", "dstar dlmode:dstar", "quick 3", "toast=FM_only:_this_is_D-STAR", 2, false },
+	{ "Stored D-STAR channel shows its mode", "dstar chkind:3,dstar,DSTAR_REF dlpos:3 dlmode:dstar", "",
+	  "screen=home shows=D-STAR", 0, false },
+#endif
 	// The quick menu on M17 (ADR 009 3): tile 3 the CAN, 6 digital monitor (a latch: every CAN), 8 the destination
 	{ "M17 quick 6: digital monitor", "dlmode:m17", "quick 6", "hearall=1 monitor=0", 2, false },
 	{ "M17 monitor key: digital monitor", "dlmode:m17", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
@@ -562,6 +587,16 @@ static const flow_t flows[] = {
 	  false },
 	{ "M17 call screen", "dlmode:m17", "m17rx:N1ABC,@ALL,5", "screen=home shows=N1ABC shows=CAN_5", 0, false },
 	{ "M17 call screen: not when not played", "dlmode:m17", "m17rx:N1ABC,@ALL,7,1", "screen=home hides=CAN_7", 0, false },
+#if CONFIG_DSTAR
+	{ "D-STAR call screen: a repeater", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,Net_tonight",
+	  "screen=home shows=N1ABC shows=CQCQCQ shows=via_W1AW_B shows=Net_tonight", 0, false },
+	{ "D-STAR call screen: direct", "dstar dlmode:dstar", "dstarrx:N1ABC,W1AW,-,-",
+	  "screen=home shows=N1ABC shows=W1AW shows=Direct", 0, false },
+#if CONFIG_APRS && CONFIG_POSITION
+	{ "D-STAR call screen: D-PRS grid", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ,-,-,-,422500000,-835000000",
+	  "screen=home shows=EN82", 0, false },
+#endif
+#endif
 #endif
 	{ "YSF home: another DG-ID", "dlmode:ysf", "ysfrx:N1ABC,12,o", "screen=home shows=Other_DG-ID:_not_played hides=N1ABC", 0, false },
 	{ "YSF home: not DN voice", "dlmode:ysf", "ysfrx:N1ABC,0,v", "screen=home shows=Not_DN_voice:_not_played", 0, false },
@@ -1082,6 +1117,12 @@ static const flow_t flows[] = {
 	  "dual=1 shows=N1ABC hides=M17_call hides=P25_call", 0, false },
 	{ "11 dual watch modes: M17 call", "m17 chkind:3,m17 up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=M17_call hides=FM_signal hides=P25_call", 0, false },
+#endif
+#if CONFIG_DSTAR
+	{ "11 dual watch modes: D-STAR caller", "dstar chkind:3,dstar up down quick 7 tune:a", "dstarrx:N1ABC,CQCQCQ",
+	  "dual=1 shows=N1ABC hides=D-STAR_call hides=P25_call", 0, false },
+	{ "11 dual watch modes: D-STAR call", "dstar chkind:3,dstar up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=D-STAR_call hides=FM_signal hides=P25_call", 0, false },
 #endif
 #if CONFIG_P25_PARROT
 	{ "S P25 calibration opens", "", "ok 7 up ok up ok",
@@ -1903,11 +1944,11 @@ static const flow_t flows[] = {
 	{ "S YSF callsign opens text entry", "ok 7 0 " MYR_NXDN MYR_P25 "down", "ok", "screen=text", 1, false },
 	{ "S YSF callsign typed and saved", "ok 7 0 " MYR_NXDN MYR_P25 "down ok", "2 ok",
 	  "screen=group toast=Saved writes=1 focus=YSF_callsign hides=N0CALL", 2, true },
-	{ "S My radio shows the YSF radio ID", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17, "down", "screen=group focus=YSF_RID shows=K7Q2Z",
+	{ "S My radio shows the YSF radio ID", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17 MYR_DSTAR, "down", "screen=group focus=YSF_RID shows=K7Q2Z",
 	  1, false },
 	{ "S About shows the YSF radio ID", "ok 7 0 " MYR_IDS "down down down down ok", "down", "screen=about shows=K7Q2Z", 1,
 	  false },
-	{ "S the radio ID is not editable", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17 "down", "ok", "screen=group toast=Read_only", 1,
+	{ "S the radio ID is not editable", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17 MYR_DSTAR "down", "ok", "screen=group toast=Read_only", 1,
 	  false },
 #endif
 #if CONFIG_M17 && CONFIG_YSF
@@ -1916,6 +1957,24 @@ static const flow_t flows[] = {
 	  "screen=group focus=M17_callsign shows=N0CALL", 1, false },
 	{ "S M17 callsign typed and saved", "ok 7 0 " MYR_NXDN MYR_P25 "down down ok", "2 ok",
 	  "screen=group toast=Saved writes=1 focus=M17_callsign", 2, true },
+#endif
+#if CONFIG_DSTAR && CONFIG_M17 && CONFIG_YSF
+	// D-STAR's radio record (dstar.md 8.2): MY the YSF callsign's (here the radio name's) until one is typed, the
+	// suffix, and D-PRS. Dimmed where the radio doesn't receive D-STAR
+	{ "S My radio shows the D-STAR callsign", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down", "down",
+	  "screen=group focus=D-STAR_callsign shows=N0CALL", 1, false },
+	{ "S D-STAR callsign typed and saved", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 focus=D-STAR_callsign", 2, true },
+	{ "S D-STAR suffix shows None", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down", "down",
+	  "screen=group focus=D-STAR_suffix shows=None", 1, false },
+	{ "S D-STAR suffix typed and saved", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down ok", "2 ok",
+	  "screen=group toast=Saved writes=1 focus=D-STAR_suffix", 2, true },
+	{ "S D-STAR rows dimmed without D-STAR", "ok 7 0 " MYR_NXDN MYR_P25 "down down down", "ok",
+	  "screen=group toast=Not_on_this_radio", 1, false },
+#if CONFIG_APRS && CONFIG_POSITION
+	{ "S D-PRS position toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down", "ok",
+	  "screen=group focus=D-PRS_position shows=On writes=1", 1, true },
+#endif
 #endif
 	{ "S About from My radio", "ok 7 0 " MYR_IDS "down down down", "down ok", "screen=about shows=Build:", 2, false },
 	{ "S DMR ID typed and saved", "ok 7 0", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
@@ -2043,6 +2102,14 @@ static const flow_t flows[] = {
 	{ "S VFO mode: DMR to M17", "m17 ok 4 up up ok quick 4 back", "quick 4", "toast=VFO:_M17 mode=m17", 2, false },
 	{ "S VFO mode: M17 back to FM", "m17 ok 4 up up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm", 2,
 	  false },
+#endif
+#if CONFIG_DSTAR
+	// D-STAR after M17 where the radio receives it (dstar.md 9), else after the last air mode; then FM
+	{ "S VFO mode: M17 to D-STAR", "m17 dstar ok 4 up up ok quick 4 back quick 4 back", "quick 4",
+	  "toast=VFO:_D-STAR mode=dstar vfo=1", 2, false },
+	{ "S VFO mode: DMR to D-STAR", "dstar ok 4 up up ok quick 4 back", "quick 4", "toast=VFO:_D-STAR mode=dstar", 2, false },
+	{ "S VFO mode: D-STAR back to FM", "dstar ok 4 up up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm",
+	  2, false },
 #endif
 	{ "S VFO mode: P25 shows on the strip", "p25 ok 4 up up ok quick 4 back quick 4 back", "", "mode=p25 screen=home shows=P25",
 	  0, false },

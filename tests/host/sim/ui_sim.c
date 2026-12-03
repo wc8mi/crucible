@@ -45,7 +45,9 @@
 //   ysfrx:<call>,<dgid>[,o|v|d] a YSF call: o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
-//   chkind:<n>,p25|nxdn|ysf|m17[,<name>]  a stored digital channel, with an optional name (_ = space)
+//   dstarrx:<my>,<ur>[,<suffix>[,<rpt1>[,<msg>[,<lat_e7>,<lon_e7>]]]]  a D-STAR call (CONFIG_DSTAR builds; _ = space):
+//                       rpt1 "-" for a direct call; dstarend ends it
+//   chkind:<n>,p25|nxdn|ysf|m17|dstar[,<name>]  a stored digital channel, with an optional name (_ = space)
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
@@ -1184,6 +1186,23 @@ bool m17_callsign_ok(const char *s) { return sim_m17_text(s, false); }
 bool m17_dest_ok(const char *s) { return sim_m17_text(s, true); }
 #endif
 
+#if CONFIG_DSTAR
+// dstar_codeplug.c's checks: MY at most 8 of A-Z, 0-9 and '/'; the suffix at most 4 of A-Z, 0-9 and space
+static bool sim_dstar_text(const char *s, size_t max, char extra)
+{
+	size_t n = strlen(s);
+
+	if (n > max)
+		return false;
+	for (size_t i = 0; i < n; i++)
+		if (!((s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == extra))
+			return false;
+	return true;
+}
+bool dstar_my_ok(const char *s) { return sim_dstar_text(s, DSTAR_CALL_CHARS, '/'); }
+bool dstar_suffix_ok(const char *s) { return sim_dstar_text(s, DSTAR_SUFFIX_CHARS, ' '); }
+#endif
+
 #if CONFIG_YSF
 static bool ysf_radio;		// below: the "ysf" token
 bool radio_ysf_fits(void) { return ysf_radio; }
@@ -2158,6 +2177,10 @@ static bool m17_radio;
 #if CONFIG_M17
 bool radio_m17_fits(void) { return m17_radio; }
 #endif
+static bool dstar_radio;	// the "dstar" token
+#if CONFIG_DSTAR
+bool radio_dstar_fits(void) { return dstar_radio; }
+#endif
 // Hardware options (Settings > Advanced > Hardware, hal_hwopt.h) only with the "hwopt" token: a revision that starts
 // unset and a plain option
 static int8_t hwopt_val[2];
@@ -2182,7 +2205,8 @@ uint32_t ui_svc_features(void)
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
-	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17);
+	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17) &
+	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -2195,6 +2219,23 @@ bool ui_svc_set_nxdn_unit_id(uint16_t id)
 	if (id > RADIO_NXDN_UNIT_MAX)
 		return false;
 	sim_nxdn_unit = id;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
+#if CONFIG_DSTAR
+// The D-STAR radio record: MY typed, else the YSF callsign's when it fits; D-PRS, saved at once
+static bool sim_dstar_dprs;
+void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
+{
+	const char *y = sim_names[UI_NAME_YSF_CALL];
+	str_copy(out, DSTAR_CALL_CHARS + 1, sim_names[UI_NAME_DSTAR_CALL][0] ? sim_names[UI_NAME_DSTAR_CALL] :
+		 strlen(y) <= DSTAR_CALL_CHARS ? y : "");
+}
+bool ui_svc_dstar_dprs(void) { return sim_dstar_dprs; }
+bool ui_svc_set_dstar_dprs(bool on)
+{
+	sim_dstar_dprs = on;
 	sim_rec.codeplug_writes++;
 	return true;
 }
@@ -2218,6 +2259,10 @@ static void sim_names_reset(void)
 	strcpy(sim_names[UI_NAME_BOOT2], "Jamie Thompson");
 	sim_names[UI_NAME_YSF_CALL][0] = '\0';
 	sim_names[UI_NAME_M17_CALL][0] = '\0';
+	sim_names[UI_NAME_DSTAR_CALL][0] = sim_names[UI_NAME_DSTAR_SUFFIX][0] = '\0';
+#if CONFIG_DSTAR
+	sim_dstar_dprs = false;
+#endif
 #if CONFIG_M17
 	sim_m17_dest[0] = '\0';
 #endif
@@ -3402,6 +3447,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_M17
 	memset(&view.m17, 0, sizeof view.m17);
 #endif
+	dstar_radio = false;
+#if CONFIG_DSTAR
+	memset(&view.dstar, 0, sizeof view.dstar);
+#endif
 #if CONFIG_YSF
 	memset(&sim_wx, 0, sizeof sim_wx);
 	sim_wx.asked_cmd = YSF_WX_NONE;
@@ -3754,7 +3803,8 @@ static bool check(const char *kv, char *err, size_t len)
 								     view.ch.mode == RADIO_MODE_P25 ? "p25" :
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
 								     view.ch.mode == RADIO_MODE_YSF ? "ysf" :
-								     view.ch.mode == RADIO_MODE_M17 ? "m17" : "fm");
+								     view.ch.mode == RADIO_MODE_M17 ? "m17" :
+								     view.ch.mode == RADIO_MODE_DSTAR ? "dstar" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 	else if (strcmp(key, "aes_recover") == 0) snprintf(got, sizeof got, "%u", sim_aes_recover_choice);
@@ -4430,7 +4480,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// the debug link sets the mode (DMR_FIELDS): fm, dmr, p25 or nxdn
 		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
 			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF : strcmp(arg, "m17") == 0 ? RADIO_MODE_M17 :
-			    strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
+			    strcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR : strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
 		advance(100);
 		return true;
 	}
@@ -4497,7 +4547,8 @@ static bool run_token(char *t, char *err, size_t len)
 					*ch = ' ';
 		}
 		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
-			 strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 : CODEPLUG_KIND_P25;
+			 strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 : strcmp(k, "dstar") == 0 ? CODEPLUG_KIND_DSTAR :
+			 CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);
@@ -4602,6 +4653,48 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'd' ? RADIO_YSF_DATA : 0) | (kind == 'o' || kind == 'v' || kind == 'd' ? 0 : RADIO_YSF_PLAYED));
 		strcpy(view.ysf.src, call);
 		view.ysf.dgid = (uint8_t)dgid;
+		view.state = RS_RX;
+		view.rssi_dbm = -84;
+		changed();
+		advance(300);
+		return true;
+	}
+#endif
+#if CONFIG_DSTAR
+	if (strcmp(t, "dstarend") == 0) {	// the D-STAR call heard ends
+		view.dstar.flags = RADIO_DSTAR_ON;
+		view.state = RS_IDLE;
+		view.last_rx_ms = now_ms;
+		changed();
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "dstarrx") == 0) {	// a D-STAR call: my,ur[,suffix[,rpt1[,msg[,lat,lon]]]]
+		char my[9] = "", ur[9] = "", sfx[5] = "", rpt1[9] = "", msg[21] = "";
+		long lat = 0, lon = 0;
+		int n = arg != NULL ? sscanf(arg, "%8[^,],%8[^,],%4[^,],%8[^,],%20[^,],%ld,%ld", my, ur, sfx, rpt1, msg,
+					     &lat, &lon) : 0;
+		if (n < 2) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		for (char *p = msg; *p; p++)
+			*p = *p == '_' ? ' ' : *p;
+		for (char *p = rpt1; *p; p++)
+			*p = *p == '_' ? ' ' : *p;
+		memset(&view.dstar, 0, sizeof view.dstar);
+		view.dstar.flags = (uint8_t)(RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
+					     (n >= 4 && strcmp(rpt1, "-") != 0 ? RADIO_DSTAR_RPT : 0) |
+					     (n >= 7 ? RADIO_DSTAR_POS : 0));
+		strcpy(view.dstar.my, my);
+		strcpy(view.dstar.ur, ur);
+		if (n >= 3 && strcmp(sfx, "-") != 0)
+			strcpy(view.dstar.suffix, sfx);
+		if ((view.dstar.flags & RADIO_DSTAR_RPT) != 0)
+			strcpy(view.dstar.rpt1, rpt1);
+		strcpy(view.dstar.msg, msg);
+		view.dstar.lat_e7 = (int32_t)lat;
+		view.dstar.lon_e7 = (int32_t)lon;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -5060,6 +5153,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "m17") == 0) {		// this radio runs M17
 		m17_radio = true;
+		return true;
+	}
+	if (strcmp(t, "dstar") == 0) {		// this radio receives D-STAR
+		dstar_radio = true;
 		return true;
 	}
 

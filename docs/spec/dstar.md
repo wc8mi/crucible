@@ -18,7 +18,8 @@ D-STAR is a registered trademark of Icom Incorporated. Crucible is not affiliate
 | Voice codec | `MBE2400` ([mbe-2400.md](mbe-2400.md)): its frame is the voice field as sent (4) |
 | Receive engine (7) | written, host tested (`dstarEngineTest`) |
 | Codeplug: kind 9 and the radio record (8) | written, host tested (`dstarCodeplugTest`; the editor's `modes.test.mjs`) |
-| Radio, UI | not written |
+| Radio (9) | written, host tested (`radioCoreTestDstar`) |
+| UI (10) | written, host tested (`uiFlowTest`) |
 
 ## 1. The air profile (`core/dstar/dstar_air.h`)
 
@@ -162,3 +163,35 @@ RPT: A-Z, 0-9 and space) reads blank. Receive does not use the route; transmit (
 
 A record of 20 bytes or fewer is the source fork's: its message alone. A record without byte 32 has D-PRS off. With
 MY blank the callsign is the YSF record's when it fits 8 characters, else none.
+
+## 9. The radio (`core/radio/radio_dstar.h`)
+
+D-STAR is an air mode of the radio core (`RADIO_MODE_DSTAR`), receive only.
+
+| Item | Value |
+|---|---|
+| A channel | kind 9 runs as D-STAR where the board's provider receives the profile (`radio_dstar_fits`) and the frequency allows a digital mode; else it is parked. Bandwidth 12.5 kHz |
+| VFO | D-STAR follows M17 in the VFO's mode cycle where the board receives it |
+| Memory | the engine's block beside the voice path's: what the board's vocoder lends, else P25's or the other air modes' memory while they idle (`radio_dstar_mem.c`) |
+| Voice | P25's voice path with the 2400 bit/s decoder (`p25VoiceBegin2400`), primed with 4 frames, P25's receive AGC. A frame that fails the codec's checks is concealed |
+| Transmit | none: PTT is refused (`radio_air_ops_t.no_tx`), the provider opens for receive only |
+| D-PRS | a caller's position is taken only with the radio record's D-PRS setting on and `APRS` and `POSITION` built; the source must be the header's MY |
+| The view (`radio_view_t.dstar`) | the engine runs, a call heard and played, joined late, the header known, through a repeater; MY, suffix, UR, RPT1, RPT2, the message, the position. The last call stays after it ends |
+| Debug link | the `dstar` view section ([debuglink.md](debuglink.md)); `DSTAR` in `features=` and the build's modes where the board receives it |
+| Scan, dual watch | visit a D-STAR channel where the board receives D-STAR (`radio_dstar_receives`) |
+
+Host test (`radioCoreTestDstar`): a far radio on the fake provider sends a call through a repeater with a message and
+a direct call; the view, the counters and the debug link text; PTT refused; the channel left and taken again; a board
+that can't carry the profile parks the channel.
+
+## 10. The UI
+
+| Where | What |
+|---|---|
+| Home | the mode is D-STAR; the chips show the power and RX only. While a call is heard: MY > UR, the message on the talk line |
+| Call screen | UR as the title, MY large, `/SUFFIX via RPT1` or Direct, the message, and the caller's grid (6 characters) with a D-PRS position |
+| Quick tiles | FM's: squelch and monitor work; tone and bandwidth toast "FM only: this is D-STAR" |
+| My radio | D-STAR callsign (blank shows the YSF callsign's fallback, 8.2), D-STAR suffix, D-PRS position (On/Off, with `APRS` and `POSITION`). Dimmed "Not on this radio" where the board doesn't receive D-STAR |
+
+The callsign takes A-Z, 0-9 and `/`; the suffix A-Z, 0-9 and space. Saving keeps the record's message and its other
+flag bits; a record left all blank with no flag is removed.

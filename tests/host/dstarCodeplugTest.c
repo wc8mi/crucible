@@ -214,11 +214,46 @@ static void test_record(void)
 	      !dstar_suffix_ok("id"));
 }
 
+// The radio's own writes (My radio): the other flag bits kept, all blank removes the record
+static void test_record_save(void)
+{
+	uint8_t raw[DSTAR_REC_BYTES + 8];
+	dstar_radio_t r;
+
+	fresh();
+	memset(&r, 0, sizeof r);
+	strcpy(r.my, "KF8S");
+	CHECK(dstar_radio_save(&r));
+	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES);
+	CHECK(memcmp(raw, "KF8S    ", 8) == 0 && raw[DSTAR_REC_FLAGS] == 0u);
+	// A flag bit this firmware doesn't know, set by another writer, survives a D-PRS change
+	raw[DSTAR_REC_FLAGS] = 0x82u;
+	set_rec(CODEPLUG_KIND_DSTAR, raw, DSTAR_REC_BYTES);
+	dstar_radio_load(&r);
+	r.dprs = true;
+	CHECK(dstar_radio_save(&r));
+	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	      raw[DSTAR_REC_FLAGS] == 0x83u);
+	r.dprs = false;
+	CHECK(dstar_radio_save(&r));
+	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	      raw[DSTAR_REC_FLAGS] == 0x82u);
+	// Blank text with a flag kept: still a record; blank and no flag: none
+	r.my[0] = '\0';
+	CHECK(dstar_radio_save(&r));
+	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES);
+	raw[DSTAR_REC_FLAGS] = 0u;
+	set_rec(CODEPLUG_KIND_DSTAR, raw, DSTAR_REC_BYTES);
+	CHECK(dstar_radio_save(&r));
+	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) <= 0);
+}
+
 int main(void)
 {
 	test_block();
 	test_load_and_save();
 	test_record();
+	test_record_save();
 	printf("# dstarCodeplugTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;
 }

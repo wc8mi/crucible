@@ -9,6 +9,7 @@
 #include "codeplug/codeplug_modes.h"
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
+#include "codeplug/codeplug_kv.h"
 
 #if CONFIG_DSTAR
 
@@ -202,6 +203,26 @@ void dstar_radio_load(dstar_radio_t *out)
 	uint8_t b[DSTAR_REC_BYTES + 8];
 
 	dstar_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_DSTAR, b, sizeof b), out);
+}
+
+// The flags byte's other bits are kept as stored: a later firmware or the editor may set them
+bool dstar_radio_save(const dstar_radio_t *r)
+{
+	uint8_t old[DSTAR_REC_BYTES + 8], rec[DSTAR_REC_BYTES];
+	int len = codeplug_mode_settings(CODEPLUG_KIND_DSTAR, old, sizeof old);
+	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_DSTAR);
+
+	dstar_radio_encode(r, rec);
+	if (len > (int)DSTAR_REC_FLAGS)
+		rec[DSTAR_REC_FLAGS] |= (uint8_t)(old[DSTAR_REC_FLAGS] & ~DSTAR_REC_DPRS);
+	bool blank = rec[DSTAR_REC_FLAGS] == 0u;
+	for (unsigned i = 0; i < DSTAR_REC_FLAGS && blank; i++)
+		blank = rec[i] == ' ';
+	if (blank) {
+		codeplug_kv_remove(key);	// nothing set: no record, as a new codeplug has
+		return true;
+	}
+	return codeplug_kv_set(key, rec, sizeof rec);
 }
 
 static bool text_ok(const char *s, size_t max, bool (*ok_char)(uint8_t))
