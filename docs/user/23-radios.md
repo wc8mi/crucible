@@ -103,11 +103,12 @@ The Anytone AT-D578UV is the radio the two-receiver case is for: its hardware ha
 ## The volume bar
 
 On a radio whose volume knob RadioFoundry reads, turning the knob shows the volume at the bottom of the screen (at the
-top on a screen that uses its bottom row, such as Quick settings): a bar of 16 steps and the step number. It goes away 3 s after you stop turning, and the screen under it carries on (a call,
+top on a screen that uses its bottom row, such as Quick settings): a bar of 32 steps and the step number. It goes away 3 s after you stop turning, and the screen under it carries on (a call,
 a menu). It also turns the backlight on. On a radio without a knob, the **Volume** key opens the volume screen
 instead. A radio whose volume control works after the radio chip (`volume.src` none) shows the bar only where
 RadioFoundry can read the knob's position. The knob alone sets the loudness there, so **Knob when locked** is not shown
-and a PC can't set the volume. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
+and a PC can't set the volume. On the DM-32UV and the MD-9600 the knob is analog, so the 32 volume steps
+change nothing there: the knob alone sets how loud it is. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
 otherwise its lowest step is 1.
 
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
@@ -115,7 +116,7 @@ otherwise its lowest step is 1.
 ## Setting the volume from a PC
 
 `rfoundry_debug.py volume` prints the volume the radio uses and where it comes from. `rfoundry_debug.py volume 12` sets step 12
-of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over the serial cable of the DM-32UV, add
+of 32 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over the serial cable of the DM-32UV, add
 `--port /dev/ttyUSB1` or the port of your cable). What this does depends on the radio:
 
 | Radio | Volume from a PC |
@@ -124,7 +125,7 @@ of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over
 | MD-380 | No. The knob works on the audio path directly; the radio answers "not supported" |
 | MD-UV380 | Yes, as on the DM-1701 (the same audio path). Not checked on a radio |
 | DM-32UV | No. The knob works on the audio amplifier directly; the radio answers "not supported" |
-| DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 8) |
+| DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 16) |
 
 ## Freq trim step on each radio
 
@@ -609,9 +610,9 @@ voltage, so nothing warns about it.
 A 1.77" color screen, 160 x 128.
 
 There is no volume knob. Press **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
-to 16, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
-16 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
-keeps it. A value saved by an earlier build that had 10 steps is carried over (step 5 becomes 8, step 10 becomes 16).
+to 32, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
+32 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
+keeps it. A value saved by an earlier build is carried over: from 16 steps, step 8 becomes 16; from 10 steps, step 5 becomes 16.
 The steps are not calibrated yet: how loud each one is has not been measured, so expect to tune it.
 
 ### Programming the DB25-D PRO over the cable

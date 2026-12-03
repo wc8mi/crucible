@@ -10594,19 +10594,33 @@ uint8_t radio_volume_percent(uint8_t step)
 	return (uint8_t)((step * 100u + RADIO_VOLUME_MAX / 2u) / RADIO_VOLUME_MAX);
 }
 
-// The stored byte: 0 = the default; bit 7 set = step + 1 on this scale; 1..11 = a step 0..10 stored by the first
-// version, scaled to this range (docs/spec/settings-store.md 3)
+// The stored byte (docs/spec/settings-store.md 3): 0 = the default; bits 7:6 set = 0xC0 | (step + 1) on this scale;
+// bit 7 alone = 0x80 | (step + 1) of the 16-step version (0x81..0x91, so bit 6 was never set); 1..11 = a step 0..10 of
+// the first version. The older forms are scaled to this range by their fraction of their top, so a radio keeps its
+// loudness over the update (16-step 8 is 16 here). A byte out of its form's range reads as the top
+#define VOLUME_FORM_MASK	0xC0u
+#define VOLUME_FORM_32		0xC0u
+#define VOLUME_FORM_16		0x80u
+#define VOLUME_STEPS_16		16u
 uint8_t radio_volume_step(uint8_t stored)
 {
 	if (stored == 0) {
 		return RADIO_VOLUME_DEFAULT;
 	}
-	if (stored & 0x80u) {
-		unsigned n = stored & 0x7Fu;
+	if ((stored & VOLUME_FORM_MASK) == VOLUME_FORM_32) {
+		unsigned n = stored & 0x3Fu;
 		return (uint8_t)(n == 0 || n - 1u > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : n - 1u);
 	}
-	unsigned old = stored > 11 ? 10u : stored - 1u;
-	return (uint8_t)((old * RADIO_VOLUME_MAX + 5u) / 10u);
+	unsigned old, top;
+	if (stored & VOLUME_FORM_16) {
+		unsigned n = stored & 0x7Fu;
+		old = n == 0 || n - 1u > VOLUME_STEPS_16 ? VOLUME_STEPS_16 : n - 1u;
+		top = VOLUME_STEPS_16;
+	} else {
+		old = stored > 11 ? 10u : stored - 1u;
+		top = 10u;
+	}
+	return (uint8_t)((old * RADIO_VOLUME_MAX + top / 2u) / top);
 }
 
 uint8_t radio_beep_level(uint8_t cap, int16_t volume_percent)
@@ -10646,7 +10660,7 @@ uint8_t radio_beep_pcm_level(uint8_t level, int db10_now, int db10_cap)
 
 uint8_t radio_volume_stored(uint8_t step)
 {
-	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
+	return (uint8_t)(VOLUME_FORM_32 | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
 // Follow a volume knob the MCU reads (soft volume): pass changes of 2 % or more, and the ends exactly. A radio with
