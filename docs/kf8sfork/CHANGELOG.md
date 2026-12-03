@@ -5,9 +5,16 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.6.0, and what is queued for v0.7.0.
+v0.6.0, and what is queued for v0.7.0 and v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.8.0, not released yet
+
+- **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last
+  2, 5, 10, 20 or 30 seconds (Up/Down), on a fixed -150 to -30 dBm scale or one that fits the signal (OK). It uses
+  the signal meter's reading and RSSI correction, and keeps the backlight on while it is open. Use it to aim an
+  antenna or compare two.
 
 ## v0.7.0, not released yet
 
