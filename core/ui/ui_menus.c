@@ -7689,8 +7689,9 @@ static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"
 static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
 	TRN(VALUE_15_MIN, "15 min") };
 // What the encoder does on Home (Settings > Keys > Knob, UI_SET_KNOB_HOME)
-static const int16_t v_knob_home[] = { UI_KNOB_CHANNEL, UI_KNOB_VOLUME };
-static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(TITLE_VOLUME, "Volume") };
+static const int16_t v_knob_home[] = { UI_KNOB_CHANNEL, UI_KNOB_VOLUME, UI_KNOB_ZONE };
+static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(TITLE_VOLUME, "Volume"),
+	TRN(WORD_ZONE, "Zone") };
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
 // emergency is hold to activate, so a long press only
@@ -7714,7 +7715,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_YSF
 					 KEYFN_YSF_ROOMS,
 #endif
-	KEYFN_KNOB_ZONE,
+	KEYFN_KNOB_ZONE, KEYFN_SELECTOR_TOGGLE,
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -7741,7 +7742,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_YSF
 					     TRN(WX_TITLE, "Rooms"),
 #endif
-	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"),
+	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -7762,7 +7763,7 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #if CONFIG_YSF
 					KEYFN_YSF_ROOMS,
 #endif
-	KEYFN_KNOB_ZONE,
+	KEYFN_KNOB_ZONE, KEYFN_SELECTOR_TOGGLE,
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -7788,7 +7789,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #if CONFIG_YSF
 					    TRN(WX_TITLE, "Rooms"),
 #endif
-	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"),
+	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -8230,7 +8231,6 @@ static const set_item_t s_keys[] = {
 	NUMBER(TRN(SET_LABEL_LONG_PRESS_TIME, "Long press time"), NULL, UI_SET_LONG_PRESS_MS, 400, 1200, 100, " ms"),
 	NUMBER(TRN(SET_LABEL_KEY_REPEAT, "Key repeat"), NULL, UI_SET_REPEAT_MS, 60, 300, 20, " ms"),
 	LIST(TRN(SET_LABEL_UP_DOWN_ON_HOME, "Up/Down on Home"), NULL, UI_SET_UPDOWN_HOME, v_updown, n_updown),
-	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel swap", UI_SET_KNOB_HOME, v_knob_home, n_knob_home),
 #if CONFIG_SCAN
 	LIST(TRN(SET_LABEL_HOLD_UP_DOWN, "Hold Up/Down"), "long press arrows scan repeat", UI_SET_HOLD_UPDOWN,
 	     v_hold_updown, n_hold_updown),
@@ -8243,6 +8243,10 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(0), KEY_ROWS(1), KEY_ROWS(2), KEY_ROWS(3), KEY_ROWS(4), KEY_ROWS(5), KEY_ROWS(6), KEY_ROWS(7),
 	KEY_ROWS(8),
 #endif
+	// Last: Knob sticky comes and goes with a Selector toggle key, and a row that appears above the focus would move it
+	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel zone default swap", UI_SET_KNOB_HOME, v_knob_home,
+	     n_knob_home),
+	TOGGLE(TRN(SET_LABEL_KNOB_STICKY, "Knob sticky"), "encoder dial job keep remember", UI_SET_KNOB_STICKY),
 };
 // The radio's IDs and names (My radio, above): each row is SA_MY_ROW + its MY_* row, in that order
 static const set_item_t s_my_radio[] = {
@@ -8436,8 +8440,12 @@ static bool set_hidden(const set_item_t *s)
 #endif
 	if (s->type != ST_ACTION && s->id == UI_SET_VOLUME)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
-	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_HOME)	// an encoder, and the volume the radio's to set
-		return !(board.caps & CAP_ENCODER) || !(feats() & UI_FEAT_VOLUME);
+	// Knob: a radio with a knob, or Up/Down that follow a Selector toggle key (its Volume: set_value_offered). Knob
+	// sticky: only while a key is set to Selector toggle, whose choice it keeps
+	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_HOME)
+		return !(board.caps & CAP_ENCODER) && !ui_knob_key_set();
+	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_STICKY)
+		return !ui_knob_key_set();
 	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_WHEN_LOCKED)
 		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
@@ -9108,6 +9116,19 @@ static bool set_list_edits(const set_item_t *s)
 #endif
 }
 
+// Whether a list row offers value v on this radio: a key's slot skips what it can't hold (a home key: Monitor, Tone
+// burst); Knob skips Volume where a volume knob sets the volume
+static bool set_value_offered(const set_item_t *s, int32_t v)
+{
+#if CONFIG_KEY_ASSIGN
+	if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST)
+		return ui_svc_key_offered(s->id, v);
+#endif
+	if (s->id == UI_SET_KNOB_HOME && v == UI_KNOB_VOLUME)
+		return (feats() & UI_FEAT_VOLUME) != 0;
+	return true;
+}
+
 // The place of v in a list's values, or 0 (its first) when it has none
 static uint8_t set_list_index(const set_item_t *s, int32_t v)
 {
@@ -9279,13 +9300,8 @@ static void group_select(uint16_t i, bool hold)
 		while (k < s->n && s->values[k] != v)
 			k++;
 		uint8_t next = (uint8_t)((k + 1u) % s->n);
-#if CONFIG_KEY_ASSIGN
-		// A key's slot skips what it can't hold (a home key: Monitor, Tone burst)
-		if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST) {
-			for (uint8_t t = 0; t < s->n && !ui_svc_key_offered(s->id, s->values[next]); t++)
-				next = (uint8_t)((next + 1u) % s->n);
-		}
-#endif
+		for (uint8_t t = 0; t < s->n && !set_value_offered(s, s->values[next]); t++)
+			next = (uint8_t)((next + 1u) % s->n);
 		set_store(s, s->values[next]);
 		break;
 	}
