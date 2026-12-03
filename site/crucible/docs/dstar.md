@@ -24,7 +24,8 @@ On the [**Codeplug** page](../channels/index.html), set the channel **Mode** to 
 Set RPT1 and RPT2 together, or keep the two empty. The radio does not use these fields to receive. They are for
 transmit in a later release.
 
-The **Radio** tab has **D-STAR callsign**, **D-STAR suffix** and **D-PRS position**.
+The **Radio** tab has **MY callsign**, **Suffix**, **TX message** and **Show D-PRS position**. The radio does not
+send the TX message, because it does not transmit D-STAR.
 
 ## On the radio
 
