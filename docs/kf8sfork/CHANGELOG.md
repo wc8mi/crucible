@@ -24,9 +24,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
   permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
 - **New talk permit and call end tones** (Regula u108). The talk permit is now a classic two-way radio chirp: four quick
-  notes, 1570, 1050, 1570 and 1320 Hz, after a short pause (200 ms in all), on every radio. Radios that play it before keying play the same tones,
-  so they key about 120 ms later than with the old short tone. The call end tone is a low note and a higher one (640 Hz
-  100 ms, then 950 Hz 50 ms). They are the same in every digital mode.
+  notes, 1570, 1050, 1570 and 1320 Hz, after a short pause (200 ms in all), on every radio. Radios that play it before
+  keying play the same tones, so they key about 120 ms later than with the old short tone. The call end tone is a low
+  note and a higher one (640 Hz 100 ms, then 950 Hz 50 ms). They are the same in every digital mode.
 - **No talk permit tone on air in any digital mode** (Regula u108). A faint permit tone could be heard on M17 at the
   start of a transmission. The microphone now stays muted until the tone has finished playing on the speaker and
   100 ms more have passed, in DMR, NXDN, YSF, P25 and M17 alike. On radios that play the short permit before keying,
