@@ -69,7 +69,7 @@ During a group call that PTT doesn't answer (not an all call, and not the talk t
 talkgroup, one heard with digital monitor, or one not played, whose "Other TG: not played" line takes the talkgroup
 line's place), the call screen draws that line inverted. A private call or an
 all call is never inverted. The hint names what PTT does instead: "Call back: this TG" when a key is set to Call back,
-else "PTT replies" (the reply window will answer it); a call not
+else "PTT replies" (the reply window will answer it), or "PTT: <talk target>" with the reply time 0; a call not
 played keeps "MON: digital monitor" (turn digital monitor on to hear it). The hint takes the free row above the receive meter; without
 one, the meter keeps its row and the hint is not drawn (ADR 010 D3).
 

@@ -2670,6 +2670,9 @@ static const flow_t flows_k[] = {
 	  "shows=PTT_replies hides=Call_back", 0, false },
 	{ "K an all call: PTT replies", "hints:on keyfn:0,12 rx:9995678,16777215,g", "", "shows=PTT_replies hides=Call_back", 0,
 	  false },
+	{ "K Reply time 0: PTT goes to the talk target", "hints:on reply:0 rx:9995678,91,g", "", "shows=PTT:_TG_3100", 0, false },
+	{ "K Reply time 0, a talkgroup for now: PTT goes there", "hints:on reply:0 tgnext tgnext wait:3000 rx:9995678,91,g", "",
+	  "shows=PTT:_TG_93", 0, false },
 	{ "K digital monitor: its hint", "hints:on keyfn:0,12 rx:9995678,91,g rxfiltered", "",
 	  "shows=MON:_digital_monitor hides=Call_back", 0, false },
 	// The volume key of a radio without a knob (UI_FEAT_VOLUME, "softvol"): the editor, the encoder / Up / Down, the ends

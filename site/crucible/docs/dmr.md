@@ -32,6 +32,7 @@ This does not occur for an all call or a private call. Above the signal meter, t
 |---|---|
 | **Call back: this TG** | Push the **Call back** key to talk to this talkgroup. |
 | **PTT replies** | After the call, **PTT** sends to this talkgroup for a short time. |
+| **PTT:** and a talkgroup | **PTT** sends to the talkgroup that the radio shows. |
 | **MON: digital monitor** | The radio does not play the call. To hear it, set the digital monitor to on. |
 
 On a small display, the radio shows this text only when there is space above the signal meter.

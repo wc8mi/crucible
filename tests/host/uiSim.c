@@ -57,6 +57,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	// inverted) with each hint: Call back on a key, Reply time 0, and a call on the talk target (not inverted)
 	{ "home_talkgroup_for_now", "hints:on tgnext wait:3000" },
 	{ "rx_group_elsewhere", "hints:on keyfn:0,12 rx:9995678,91,g" },
+	{ "rx_group_elsewhere_reply0", "hints:on reply:0 rx:9995678,91,g" },
 	{ "rx_group_talk_target", "hints:on rx:9995678,3100,g" },
 	{ "home_fm", "down" },
 #if CONFIG_TX_POWER_MENU

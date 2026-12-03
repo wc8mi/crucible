@@ -143,6 +143,7 @@ never inverted. The hint above the signal meter says what to do:
 |---|---|
 | Call back: this TG | A key is set to **Call back**. Press it to talk to this talkgroup for now |
 | PTT replies | After the call, the reply window answers it |
+| PTT: TG 3100 | The reply window is 0 s: **PTT** goes to the talk target shown |
 | MON: digital monitor | The call is not played: turn digital monitor on to hear it |
 
 <img src="../ux/screens/160x120i5/rx_group_elsewhere.png" width="200" alt="A call on another talkgroup, with Call back">

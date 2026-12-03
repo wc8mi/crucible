@@ -6354,6 +6354,11 @@ msgid "Call back: this TG"
 msgstr "Rappel : ce TG"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_HINT_PTT_TO"
+msgid "PTT: "
+msgstr "PTT : "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "Privé "

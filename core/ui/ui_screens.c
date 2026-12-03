@@ -2463,7 +2463,8 @@ static bool dmr_call_elsewhere(const radio_view_t *v)
 }
 
 // The call screen's hint (ADR 010 D3): digital monitor's found call says so; a call PTT does not answer offers Call
-// back when a key has it; else "PTT replies"
+// back when a key has it; with no reply window, where PTT goes ("PTT: TG 51 ...", shorter forms as alternates), since
+// PTT does not reply then; else "PTT replies"
 static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, char *buf, size_t n)
 {
 	const radio_dmr_view_t *d = &v->dmr;
@@ -2471,9 +2472,13 @@ static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, cha
 		return TR(CALL_HINT_MON_DMON, "MON: digital monitor");
 	if (s->call_back_key && dmr_call_elsewhere(v))
 		return TR(CALL_HINT_CALL_BACK_THIS_TG, "Call back: this TG");
-	(void)buf;
-	(void)n;
-	return TR(HINT_PTT_REPLIES, "PTT replies");
+	if (ui_svc_setting_get(UI_SET_REPLY_S) != 0)
+		return TR(HINT_PTT_REPLIES, "PTT replies");
+	sbuf_t b;
+	sb_init(&b, buf, n);
+	sb_str(&b, TR(CALL_HINT_PTT_TO, "PTT: "));
+	sb_target_alts(&b, d->target_id, d->target_private, d->target_name, "");
+	return buf;
 }
 
 static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)

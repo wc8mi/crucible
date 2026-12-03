@@ -24,6 +24,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **The call screen's hint is shown again.** Since the receive meter took the hint row, "PTT replies" and "MON:
   digital monitor" were hidden during a call. The hint now takes the free row above the meter; on a small screen
   without one, the meter keeps its row.
+- **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
+  goes, "PTT: TG 3100".
+
 ## v0.7.0, not released yet
 
 - **MD-9600: five power levels, -L, L, M, H, H+** (#185, Regula u73). The 1 W level is gone. -L is the hotspot minimum
