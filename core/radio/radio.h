@@ -875,8 +875,8 @@ bool radio_dtmf_ready(void);
 // the debug link and the boards' tables follow it. A radio without a volume knob (radio_volume_soft(): the board has
 // the hook and hal_power_t.volume() reports -1) is set by the stored step; a radio whose MCU reads the knob follows
 // the knob unless the debug link overrides it (radio_req_volume_override)
-#define RADIO_VOLUME_MAX	16
-#define RADIO_VOLUME_DEFAULT	8
+#define RADIO_VOLUME_MAX	32
+#define RADIO_VOLUME_DEFAULT	16	// half way: the loudness of step 8 of the 16-step version
 #define RADIO_VOLUME_KNOB	0xFF	// the debug link's "back to the knob" (and, with no knob, back to the default)
 typedef enum {
 	RVOL_NONE,		// no hook: an analog volume the MCU can't set (it may still read the knob)
@@ -904,8 +904,9 @@ static inline uint8_t radio_volume_step_of(uint8_t percent)
 	unsigned s = (percent * RADIO_VOLUME_MAX + 50u) / 100u;
 	return (uint8_t)(percent == 0 ? 0 : s < 1 ? 1 : s > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : s);
 }
-// settings_t.volume (0 = default, else a stored step) to a step, and back. A byte written by the 0..10 version (1..11)
-// is scaled to the new range; the new form has bit 7 set
+// settings_t.volume (0 = default, else a stored step) to a step, and back. The current form is 0xC0 | (step + 1). The
+// older forms read scaled to this range: 0x80 | (step + 1) of the 16-step version, and 1..11 of the 0..10 version. The
+// next save writes the current form
 uint8_t radio_volume_step(uint8_t stored);
 uint8_t radio_volume_stored(uint8_t step);
 // A beep's level when the MCU sets the speaker volume (the board has hal_radio_t.volume) and that volume doesn't
@@ -915,7 +916,7 @@ uint8_t radio_beep_level(uint8_t cap, int16_t volume_percent);
 // The volume step above which beeps stop getting louder on a radio whose volume scales the PCM path (volume_pcm with
 // hal_radio_t.volume_db10): higher steps make the voice louder, not the beeps. The speaker's volume itself never
 // changes for a beep
-#define RADIO_BEEP_VOLUME_STEP	7
+#define RADIO_BEEP_VOLUME_STEP	14	// 44 %: step 7 of the 16-step version
 // A beep's level on such a radio: level softened by the gain the volume gives over the cap step's (db10_now - db10_cap,
 // in tenths of a dB), so the beep sounds as loud as at the cap step. At or below the cap: level. At least 1 while level
 // isn't 0
