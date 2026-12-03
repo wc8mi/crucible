@@ -132,6 +132,9 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_MDC1200),y)
+CORE_DIRS += core/mdc
+endif
 ifeq ($(CONFIG_YSF),y)
 CORE_DIRS += core/ysf
 endif
