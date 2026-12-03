@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // A board's appended records in a sector of its own (record_sector.h). Pure: it works through the hal_flash_t
-// operations, so the host tests run it on the SPI NOR model with power cuts (md9600StoreTest).
+// operations, so the host tests run it on the SPI NOR model with power cuts (a board store test).
 #include <string.h>
 #include "record_sector.h"
 #include "storage.h"
