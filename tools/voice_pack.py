@@ -15,9 +15,10 @@ way the radio plays it.
 
 The phrase list (core/ui/voice/phrases.txt) names every key a pack holds and the English each one says; build warns
 about a key it lists that the folder lacks, and adds each word's aliases. A VOICE_ key is stored under the hash of its
-name; a TR key under the hash of its English (tr_en(), voice-prompts.md 2), so keys with the same English share a
-clip. build warns when two such keys translate differently in the pack's language, naming both; collisions lists
-that for every catalog. say spells text exactly as the firmware's
+name; a TR key under the hash of its English as the screen shows it (text_hash, voice-prompts.md 2), so keys with the
+same English share a clip, and in a translated pack also under the hash of its translation, which is what the radio
+hashes when it shows that language. build notes two keys translated the same with different English (one clip says
+both); collisions lists that for every catalog. say spells text exactly as the firmware's
 sentence builder does (core/voice/voice_say.c); tests/host/voicePackTest.c checks the two against each other.
 
 wav:<folder> takes one WAV per key, named <KEY>.wav (16-bit PCM, mono or stereo, any sample rate). Each clip is
@@ -301,8 +302,9 @@ def prepare(x):
 
 # --- The pack ---
 
-def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS, english=None):
-	"""clips: {key: encoded clip}. The whole pack, or PackError. TR keys with one English share an entry"""
+def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS, english=None, aliases=None):
+	"""clips: {key: encoded clip}; aliases: {hash: key}, more entries for a key's clip (translation_aliases). The
+	whole pack, or PackError. TR keys with one English share an entry"""
 	if not re.match(r"^[A-Za-z0-9-]{2,8}$", lang):
 		raise PackError("language tag %r: 2 to 8 letters, digits or hyphens (BCP 47)" % lang)
 	nb = name.encode("utf-8")
@@ -315,9 +317,13 @@ def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS, english=None):
 		h = clip_hash(key, english)
 		if h in seen:
 			if not key.startswith("VOICE_") and not seen[h].startswith("VOICE_"):
-				continue	# the same English: one clip (collisions() warns where a translation differs)
+				continue	# the same English: one clip; each translation has its own alias
 			raise PackError("keys %s and %s have the same hash %08x" % (seen[h], key, h))
 		seen[h] = key
+	for h, key in sorted((aliases or {}).items()):
+		if key not in clips:
+			raise PackError("alias %08x: no clip %s" % (h, key))
+		seen.setdefault(h, key)
 	# A clip given under two keys (a word and its aliases) is stored once; both index entries point at it
 	index, data, stored = [], bytearray(), {}
 	for h in sorted(seen):
@@ -438,42 +444,106 @@ def tr_english():
 	return _english
 
 
+def said_bytes(b):
+	"""The bytes of a stored text as it is said, as core/voice/voice_text.c: the first of each group of text
+	alternates (TEXT_ALT_OPEN 0x1d, _NEXT 0x1f, _CLOSE 0x1e), without the spaces and font.h glyphs (0x80-0x88) at its
+	ends; at the end, a byte that closes a three-byte UTF-8 character is a letter"""
+	out, alt, skip = bytearray(), False, False
+	for c in b:
+		if c == 0x1D:
+			alt, skip = True, False
+		elif c == 0x1F:
+			skip = alt
+		elif c == 0x1E:
+			alt = skip = False
+		elif not skip:
+			out.append(c)
+	edge = lambda c: c == 0x20 or 0x80 <= c <= 0x88
+	first = next((i for i, c in enumerate(out) if not edge(c)), len(out))
+	last = 0
+	for i in range(first, len(out)):
+		utf8_end = i >= 2 and 0xE0 <= out[i - 2] <= 0xEF and 0x80 <= out[i - 1] <= 0xBF
+		if not edge(out[i]) or (out[i] >= 0x80 and utf8_end):
+			last = i + 1
+	return bytes(out[first:last])
+
+
+def stored(text, lang="en"):
+	"""A text in the catalogs' notation (UTF-8, {longest|shorter} alternates, font.h glyphs as their characters) as
+	the radio stores it: one byte a character, or UTF-8 in a CJK catalog (tools/i18n.py)"""
+	sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+	import i18n
+	if lang.split("-")[0].lower() in i18n.CJK_LANGS:
+		return i18n.text_to_bytes_wide(text, lang)
+	return i18n.text_to_bytes(text, lang)
+
+
+def text_hash(text, lang="en"):
+	"""The hash of a text the screen shows, as core/voice/voice_text.c voice_text_hash: FNV-1a over its bytes as the
+	radio stores and says them (said_bytes), ASCII letters in lower case. text is in the catalogs' notation"""
+	h = 0x811C9DC5
+	for c in said_bytes(stored(text, lang)):
+		if 0x41 <= c <= 0x5A:
+			c += 0x20
+		h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF
+	return h
+
+
 def clip_hash(key, english=None):
-	"""The hash a key's clip is stored under: a VOICE_ key's name, a TR key's English (the firmware's
-	voice_key_hash(tr_en(id)): an English-only build has no key to hash). PackError for a TR key the source lacks"""
+	"""The hash a key's clip is stored under: a VOICE_ key's name, a TR key's English as the screen shows it (the
+	firmware's voice_text_hash of the item's text: an English-only build has no key to hash). A translated pack also
+	stores each TR key under its translation (translation_aliases). PackError for a TR key the source lacks"""
 	if key.startswith("VOICE_"):
 		return key_hash(key)
 	english = tr_english() if english is None else english
 	if key not in english:
 		raise PackError("%s: not a VOICE_ key and not a TR key in the source" % key)
-	return key_hash(english[key])
+	return text_hash(english[key])
 
 
-def collisions(lang, keys, english=None, po_dir=None):
-	"""Warnings for a language: a TR key in keys whose English another catalog key shares, the two translated
-	differently in <lang>.po. The pack holds one clip for that English, so one of them is said wrong. [] for English
-	or a language without a catalog"""
+def translations(lang, po_dir=None):
+	"""{TR key: its text in <lang>.po}; {} for English or a language without a catalog"""
 	base = lang.split("-")[0].lower()
 	po_dir = po_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "ui", "lang")
 	path = os.path.join(po_dir, base + ".po")
 	if base == "en" or not os.path.exists(path):
-		return []
+		return {}
 	sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 	import i18n
-	english = tr_english() if english is None else english
 	_, entries = i18n.read_po(path)
-	said = {k: s for k, _, s, _ in entries if k and s}
-	by_en = {}
-	for k, e in english.items():
-		by_en.setdefault(e, []).append(k)
-	out = []
-	for key in sorted(k for k in keys if not k.startswith("VOICE_") and k in english):
-		for other in sorted(by_en[english[key]]):
-			if other != key and other in said and key in said and said[other] != said[key] and \
-					not (other in keys and other < key):
-				out.append("%s: %s and %s are both %r in English but %r and %r here: the pack holds one clip "
-					   "for both" % (base, key, other, english[key], said[key], said[other]))
-	return out
+	return {k: s for k, _, s, _ in entries if k and s}
+
+
+def translation_aliases(lang, keys, english=None, po_dir=None):
+	"""A translated pack's second index entry for each TR key: the hash of its translation, which the radio hashes
+	when it shows that language (voice-prompts.md 2). Returns ({hash: key}, info lines). Two keys with one translation
+	but different English share the alias: the first key's clip is said for both (an info line names them). An alias
+	equal to a pack's own English hash, or to a key that is not TR, is left out: the English entry wins"""
+	said = translations(lang, po_dir)
+	if not said:
+		return {}, []
+	english = tr_english() if english is None else english
+	base = lang.split("-")[0].lower()
+	own = {clip_hash(k, english) for k in keys if k.startswith("VOICE_") or k in english}
+	alias, info = {}, []
+	for key in sorted(k for k in keys if not k.startswith("VOICE_") and k in english and k in said):
+		h = text_hash(said[key], lang)
+		first = alias.get(h)
+		if first is not None:
+			if text_hash(english[first]) != text_hash(english[key]):
+				info.append("%s: %s and %s are both %r here but %r and %r in English: one clip says both" % (
+					base, first, key, said[key], english[first], english[key]))
+			continue
+		if h in own and h != clip_hash(key, english):
+			continue
+		alias[h] = key
+	return alias, info
+
+
+def collisions(lang, keys, english=None, po_dir=None):
+	"""Info lines for a language: TR keys in keys translated the same in <lang>.po but with different English. Both
+	English texts keep their clips; the translation's alias says the first key's. [] for English or no catalog"""
+	return translation_aliases(lang, keys, english, po_dir)[1]
 
 
 def add_aliases(clips, phrases):
@@ -512,10 +582,12 @@ def build_from_wavs(folder, lang, name, version, width=4, gap_ms=GAP_MS, log=Non
 			if log:
 				log("warning: %s is not in the phrase list" % key)
 		add_aliases(clips, phrases)
+	aliases, info = translation_aliases(lang, set(clips)) if any(not k.startswith("VOICE_") for k in clips) \
+		else ({}, [])
 	if log:
-		for w in collisions(lang, set(clips)) if any(not k.startswith("VOICE_") for k in clips) else []:
-			log("warning: " + w)
-	return pack_bytes(clips, lang, name, version, gap_ms)
+		for w in info:
+			log("info: " + w)
+	return pack_bytes(clips, lang, name, version, gap_ms, aliases=aliases)
 
 
 # --- Sentences ---
@@ -754,23 +826,42 @@ def self_test():
 	check(len(pcm) == want, "say length %d, want %d" % (len(pcm), want))
 	_, missing = say(pack, "Q")
 	check(missing == ["VOICE_LETTER_Q_FINAL"], "say reports a missing symbol")
-	# Option A (voice-prompts.md 2): a TR key's clip under its English's hash; two keys with one English share an entry,
-	# and the language whose catalog translates them two ways gets a warning naming both
-	en = {"SET_A_OFF": "Off", "SET_B_OFF": "Off", "SET_C_ON": "On"}
-	check(clip_hash("SET_A_OFF", en) == key_hash("Off") and clip_hash("VOICE_POINT", en) == key_hash("VOICE_POINT"),
+	# The shown text's hash (voice_text_hash): case, edge spaces and a draw's trailing markers don't count
+	check(text_hash("Off") == key_hash("off") and text_hash("  OFF \u2192") == key_hash("off") and
+	      text_hash("\u2913 Scan\u2026") == key_hash("scan") and text_hash("") == key_hash("") and
+	      text_hash("{Distance|Dist|}") == key_hash("distance") and text_hash("{Position age|Pos age} ") ==
+	      key_hash("position age"), "text hash normalizes")
+	check(text_hash("Apagado") != text_hash("Apagada") and text_hash("Ñ") != text_hash("ñ") and
+	      text_hash("a\u2026b") != key_hash("ab"), "text hash keeps the rest (no fold past ASCII, a glyph inside)")
+	check(said_bytes("\u4e00".encode("utf-8")) == "\u4e00".encode("utf-8") and said_bytes(b"\x80\x80") == b"",
+	      "a CJK character ending in 0x80 is kept, glyphs alone are not")
+	# A TR key's clip under its English's hash; two keys with one English share an entry
+	en = {"SET_A_OFF": "Off", "SET_B_OFF": "Off", "SET_C_ON": "On", "SET_D_DISABLED": "Disabled"}
+	check(clip_hash("SET_A_OFF", en) == text_hash("Off") and clip_hash("VOICE_POINT", en) == key_hash("VOICE_POINT"),
 	      "TR keys hash their English")
-	shared = pack_bytes({"SET_A_OFF": b"\0\0\0\0\x11", "SET_B_OFF": b"\0\0\0\0\x11", "SET_C_ON": b"\0\0\0\0\x22"},
-			    "en", "t", 1, english=en)
+	clips = {"SET_A_OFF": b"\0\0\0\0\x11", "SET_B_OFF": b"\0\0\0\0\x12", "SET_C_ON": b"\0\0\0\0\x22",
+		 "SET_D_DISABLED": b"\0\0\0\0\x33"}
+	shared = pack_bytes({k: clips[k] for k in ("SET_A_OFF", "SET_B_OFF", "SET_C_ON")}, "en", "t", 1, english=en)
 	check(parse(shared)[0]["clips"] == 2, "one English, one entry")
+	# A translated pack: each key also under its translation. Two keys with one English but two Spanish words each
+	# keep their own clip; two with one Spanish word but different English share the alias (an info line, no warning)
 	import tempfile
 	with tempfile.TemporaryDirectory() as d:
 		with open(os.path.join(d, "es.po"), "w", encoding="utf-8") as f:
-			for k, s in (("SET_A_OFF", "Apagado"), ("SET_B_OFF", "Desactivado"), ("SET_C_ON", "Encendido")):
+			for k, s in (("SET_A_OFF", "Apagado"), ("SET_B_OFF", "Desactivado"), ("SET_C_ON", "Encendido"),
+				     ("SET_D_DISABLED", "Desactivado")):
 				f.write('msgctxt "%s"\nmsgid "%s"\nmsgstr "%s"\n\n' % (k, en[k], s))
-		w = collisions("es", {"SET_A_OFF", "SET_C_ON"}, en, d)
-		check(len(w) == 1 and "SET_A_OFF" in w[0] and "SET_B_OFF" in w[0], "collision names both keys: %r" % w)
-		check(collisions("es", {"SET_C_ON"}, en, d) == [] and collisions("en", {"SET_A_OFF"}, en, d) == [],
-		      "no collision warning without one")
+		alias, info = translation_aliases("es", set(clips), en, d)
+		check(alias.get(text_hash("Apagado")) == "SET_A_OFF" and alias.get(text_hash("Desactivado")) == "SET_B_OFF"
+		      and alias.get(text_hash("Encendido")) == "SET_C_ON", "an alias per translation %r" % alias)
+		check(len(info) == 1 and "SET_B_OFF" in info[0] and "SET_D_DISABLED" in info[0],
+		      "same translation, different English is noted: %r" % info)
+		_, got = parse(pack_bytes(clips, "es", "t", 1, english=en, aliases=alias))
+		check(got[text_hash("Apagado")] == clips["SET_A_OFF"] and got[text_hash("Desactivado")] == clips["SET_B_OFF"]
+		      and got[text_hash("Off")] == clips["SET_A_OFF"] and got[text_hash("Disabled")] == clips["SET_D_DISABLED"],
+		      "the Spanish words say their own clips, the English the first")
+		check(collisions("es", {"SET_A_OFF", "SET_B_OFF", "SET_C_ON"}, en, d) == [] and
+		      collisions("en", set(clips), en, d) == [], "nothing noted without a shared translation")
 	# Spelling: places, fallbacks, phonetic, names
 	sc = {key_hash(k) for k in say_fixture_clips()}
 	keys, _ = sentence(sc, "KF8S", "spell")
@@ -875,11 +966,11 @@ def main(argv=None):
 	s.add_argument("--out", required=True)
 	ph = sub.add_parser("phrases", help="list the phrase list's keys and their English")
 	ph.add_argument("--phrases", default=PHRASES)
-	co = sub.add_parser("collisions", help="list TR keys of the phrase list whose shared English translates two ways")
+	co = sub.add_parser("collisions", help="list TR keys of the phrase list translated the same with different English")
 	co.add_argument("--phrases", default=PHRASES)
 	tf = sub.add_parser("tr-fixture", help=argparse.SUPPRESS)
 	tf.add_argument("out")
-	tf.add_argument("keys", nargs="+")
+	tf.add_argument("keys", nargs="+", help="TR keys, or ALL for every one in the source")
 	d = sub.add_parser("decode", help="decode one clip to a WAV")
 	d.add_argument("pack")
 	d.add_argument("key")
@@ -942,10 +1033,13 @@ def main(argv=None):
 					n += 1
 			print("%d collisions" % n)
 		elif a.cmd == "tr-fixture":
-			# KEY HASH per line: what the tool stores each TR key's clip under, for the host test to match
+			# KEY HASH ES_HASH per line: what the tool stores each TR key's clip under, its English and its Spanish
+			# alias (0 without a translation), for the host test to match
+			es = translations("es")
+			keys = sorted(tr_english()) if a.keys == ["ALL"] else a.keys
 			with open(a.out, "w") as f:
-				for k in a.keys:
-					f.write("%s %08x\n" % (k, clip_hash(k)))
+				for k in keys:
+					f.write("%s %08x %08x\n" % (k, clip_hash(k), text_hash(es[k], "es") if k in es else 0))
 		elif a.cmd == "fixture":
 			fixture(a.dir)
 		elif a.cmd == "say-fixture":

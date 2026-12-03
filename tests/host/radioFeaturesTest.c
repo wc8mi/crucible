@@ -29,6 +29,7 @@
 #if CONFIG_VOICE_PROMPTS
 #include "voice/voice_play.h"
 #include "voice_test_pack.h"
+#include "voice/voice_text.h"
 #endif
 
 static int failures;
@@ -5901,6 +5902,86 @@ static void test_voice_levels(void)
 	}
 	voice_stop();
 }
+
+// A sentence the UI wrote in the text slot (RADIO_SAY_TEXT, voice-prompts.md 10.2): only at a level; a text by its
+// clip, a value as a number and its unit, a name in words and letters; a miss silent but counted; an old seq dropped
+static void say_text_post(const char *const *text, const uint8_t *kind, unsigned n)
+{
+	voice_text_t *t = voice_text_begin();
+	for (unsigned p = 0; p < n; p++) {
+		t->kind[p] = kind[p];
+		snprintf(t->text[p], VOICE_TEXT_LEN, "%s", text[p]);
+	}
+	req2(RREQ_SAY, RADIO_SAY_TEXT, voice_text_commit());
+}
+
+// The queued clip i is the one stored under hash
+static bool vp_is(const voice_clip_t *q, unsigned i, uint32_t hash)
+{
+	voice_clip_t c;
+	return voice_pack_find(voice_play_pack(), hash, &c) && q[i].at == c.at;
+}
+
+static void test_voice_text(void)
+{
+	// Text clips are stored under their lower-case text's hash (voice_text_hash folds case)
+	static const char *const keys[] = { "settings", "voice prompts", "VOICE_DIGIT_5", "VOICE_DIGIT_0",
+					     "VOICE_WATTS", "VOICE_LETTER_K", "s" };
+	// The radio as test_voice_levels left it, idle
+	vp_size = voice_test_pack(vp_pack, keys, 7);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	const voice_clip_t *q = NULL;
+	static const char *const row[] = { "Settings", "Voice prompts", "50 s" };
+	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_PHRASE, VOICE_PART_VALUE };
+
+	// Off: nothing, though the UI asked
+	settings(set_voice_off);
+	uint32_t n0 = vp_sentences();
+	say_text_post(row, row_kind, 3);
+	CHECK(!voice_busy() && vp_sentences() == n0);
+	// Level 1: the title, the row, then "5 0" and the unit
+	settings(set_voice_1);
+	say_text_post(row, row_kind, 3);
+	CHECK(voice_busy() && voice_say_queue(&q) == 5 && voice_say_first() == voice_text_hash("Settings"));
+	CHECK(vp_is(q, 1, voice_text_hash("voice prompts")) && vp_is(q, 2, voice_key_hash("VOICE_DIGIT_5")) &&
+	      vp_is(q, 4, voice_text_hash("s")));
+	run(3000);
+	// A label that is a value: the number and a unit with a VOICE_ key ("5W")
+	static const char *const pw[] = { "5W" };
+	static const uint8_t pw_kind[] = { VOICE_PART_PHRASE };
+	say_text_post(pw, pw_kind, 1);
+	CHECK(voice_busy() && voice_say_queue(&q) == 2 && vp_is(q, 1, voice_key_hash("VOICE_WATTS")));
+	run(2000);
+	// A miss: silent, no error beep, counted in vprompt.missing; a name is spelled
+	static const char *const miss[] = { "Not in the pack", "K" };
+	static const uint8_t miss_kind[] = { VOICE_PART_PHRASE, VOICE_PART_NAME };
+	voice_stats_t v0, v1;
+	beep_stats_t b0, b1;
+	voice_get_stats(&v0);
+	beep_get_stats(&b0);
+	say_text_post(miss, miss_kind, 1);
+	voice_get_stats(&v1);
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && b1.played == b0.played && v1.missing == v0.missing + 1u);
+	say_text_post(miss, miss_kind, 2);
+	CHECK(voice_busy() && voice_say_queue(&q) == 1 && voice_say_first() == voice_key_hash("VOICE_LETTER_K"));
+	run(2000);
+	// An old seq (the UI wrote a newer sentence before the radio task took this one): dropped
+	voice_text_t *t = voice_text_begin();
+	t->kind[0] = VOICE_PART_PHRASE;
+	snprintf(t->text[0], VOICE_TEXT_LEN, "Settings");
+	uint32_t old = voice_text_commit();
+	(void)voice_text_begin();
+	(void)voice_text_commit();
+	n0 = vp_sentences();
+	req2(RREQ_SAY, RADIO_SAY_TEXT, old);
+	CHECK(!voice_busy() && vp_sentences() == n0);
+	// The radio mirrors its level for the UI
+	CHECK(voice_text_level() == 1u);
+	settings(set_voice_off);
+	CHECK(voice_text_level() == 0u);
+	voice_stop();
+}
 #endif
 
 int main(void)
@@ -5911,6 +5992,7 @@ int main(void)
 #if CONFIG_VOICE_PROMPTS
 	test_voice_requests();
 	test_voice_levels();
+	test_voice_text();
 #endif
 	test_radio_deadlines();
 	test_scan_engine();

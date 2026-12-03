@@ -915,7 +915,8 @@ void radio_req_t3_dial(const char *digits);
 // A voice prompt (CONFIG_VOICE_PROMPTS, docs/spec/voice-prompts.md 10), built and played in the radio task: Say again
 // (repeats the last sentence; stops one that plays), Say status (channel, mode, battery), or one clip by its key hash
 // (the debug link). Never while transmitting. No pack, or nothing to say: an error beep. Ignored in other builds
-typedef enum { RADIO_SAY_AGAIN, RADIO_SAY_STATUS, RADIO_SAY_KEY } radio_say_t;
+// RADIO_SAY_TEXT: the sentence the UI wrote in voice_text.h's slot, arg2 its seq
+typedef enum { RADIO_SAY_AGAIN, RADIO_SAY_STATUS, RADIO_SAY_KEY, RADIO_SAY_TEXT } radio_say_t;
 void radio_req_say(uint8_t what, uint32_t hash);
 // A beep (radio/beep.h beep_t) at the settings' level: key beeps only when key_beep is set (CONFIG_BEEP)
 void radio_req_beep(uint8_t beep);

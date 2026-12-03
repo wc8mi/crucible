@@ -608,7 +608,8 @@ radioFeaturesTest: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dm
 
 # The same with voice prompts: their requests through the radio core (voice-prompts.md 10)
 TESTS   += radioFeaturesTestVoice
-RFVOICE := $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_play.c $(CORE)/voice/voice_say.c
+RFVOICE := $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_play.c $(CORE)/voice/voice_say.c \
+           $(CORE)/voice/voice_text.c
 radioFeaturesTestVoice: $(RFTEST) $(RFVOICE) voice_test_pack.h $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/voice/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
 		-DCONFIG_NET_USRP=1 -DCONFIG_VOICE_PROMPTS=1 -o $@ $(RFTEST) $(RFVOICE) -lm
@@ -959,7 +960,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/position/utm.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
-           $(CORE)/support/support_info.c $(CORE)/input/keyassign.c sim/ui_sim.c sim/ui_png.c
+           $(CORE)/support/support_info.c $(CORE)/input/keyassign.c $(CORE)/voice/voice_text.c sim/ui_sim.c sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(firstword $(wildcard $(ROOT)/MAINTAINERS) $(ROOT)/AUTHORS) $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
@@ -984,7 +985,8 @@ TESTS   += uiFlowTestMdc
 uiFlowTestMdc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
-# ... and with voice prompts: Settings > Sound's Voice prompts level and Callsigns rows
+# ... and with voice prompts: Settings > Sound's Voice prompts level and Callsigns rows, and given the English pack's
+# hashes (voice_pack.py tr-fixture ALL), every screen title, row and value a crawl of the menus says has its clip
 TESTS   += uiFlowTestVoice
 uiFlowTestVoice: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_VOICE_PROMPTS=1 -o $@ uiFlowTest.c $(UIAPP) -lz
@@ -1076,7 +1078,9 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 	./uiFlowTestP25NoAgc
 	./uiFlowTestNoColor
 	./uiFlowTestMdc
-	./uiFlowTestVoice
+	@# with the English pack's hashes, the menus' sentences (voice-prompts.md 10.2)
+	@if command -v python3 > /dev/null; then python3 $(ROOT)/tools/voice_pack.py tr-fixture out/voice-tr-all.txt ALL && \
+		./uiFlowTestVoice out/voice-tr-all.txt; else ./uiFlowTestVoice; echo "# menu sentences: skipped (no python3)"; fi
 	./uiFlowTestNoPowerMenu
 	./uiFlowTestNoSignalMeter
 	./uiFlowTestSatellite
@@ -1213,23 +1217,24 @@ VOICEP  := voicePackTest.c $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c 
 voicePackTest: $(VOICEP) $(wildcard $(CORE)/voice/*.h) $(CORE)/storage/storage.h $(CORE)/radio/beep.h
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_VOICE_PROMPTS=1 -o $@ $(VOICEP)
 
-# A screen text's clip hash (voice_tr.h, option A) against the tool's, translated and English only
-VOICETR := voiceTrTest.c $(I18N) $(CORE)/voice/voice_pack.c $(CORE)/voice/ima_adpcm.c
-voiceTrTest: $(VOICETR) $(LANG_H) $(CORE)/voice/voice_tr.h
-	$(CC) $(CFLAGS) $(CORE_HAL) -Iout/gen -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_VOICE_PROMPTS=1 -o $@ $(VOICETR)
-voiceTrTestNoLang: $(VOICETR) $(LANG_H) $(CORE)/voice/voice_tr.h
-	$(CC) $(CFLAGS) $(CORE_HAL) -Iout/gen -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_VOICE_PROMPTS=1 -DCONFIG_LANG_ES=0 -o $@ $(VOICETR)
-TESTS   += voiceTrTest voiceTrTestNoLang
+# Screen text for voice prompts (voice_text.c): the shown text's hash against the tool's, translated and English
+# only, and the slot's torn read
+VOICETX := voiceTextTest.c $(I18N) $(CORE)/voice/voice_pack.c $(CORE)/voice/ima_adpcm.c
+voiceTextTest: $(VOICETX) $(LANG_H) $(CORE)/voice/voice_text.c $(CORE)/voice/voice_text.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -Iout/gen -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_VOICE_PROMPTS=1 -o $@ $(VOICETX)
+voiceTextTestNoLang: $(VOICETX) $(LANG_H) $(CORE)/voice/voice_text.c $(CORE)/voice/voice_text.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -Iout/gen -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_VOICE_PROMPTS=1 -DCONFIG_LANG_ES=0 -o $@ $(VOICETX)
+TESTS   += voiceTextTest voiceTextTestNoLang
 
 run: run-voice
-run-voice: voicePackTest voiceTrTest voiceTrTestNoLang
+run-voice: voicePackTest voiceTextTest voiceTextTestNoLang
 	@if command -v python3 > /dev/null; then rm -rf voice_fixture && python3 $(ROOT)/tools/voice_pack.py fixture voice_fixture && \
 		python3 $(ROOT)/tools/voice_pack.py say-fixture voice_fixture && \
 		python3 $(ROOT)/tools/voice_pack.py tr-fixture voice_fixture/tr.txt SET_LABEL_VOICE_PROMPTS VALUE_OFF \
-			SET_LABEL_CALLSIGNS KEYFN_VALUE_SAY_STATUS && \
-		./voicePackTest voice_fixture && ./voiceTrTest voice_fixture/tr.txt && \
-		./voiceTrTestNoLang voice_fixture/tr.txt && rm -rf voice_fixture; \
-	else ./voicePackTest; ./voiceTrTest; ./voiceTrTestNoLang; echo "# voice_pack fixture: skipped (no python3)"; fi
+			SET_LABEL_CALLSIGNS KEYFN_VALUE_SAY_STATUS APRS_LABEL_DISTANCE SHARE_BANNER_CHANNEL_FROM && \
+		./voicePackTest voice_fixture && ./voiceTextTest voice_fixture/tr.txt && \
+		./voiceTextTestNoLang voice_fixture/tr.txt && rm -rf voice_fixture; \
+	else ./voicePackTest; ./voiceTextTest; ./voiceTextTestNoLang; echo "# voice_pack fixture: skipped (no python3)"; fi
 .PHONY: run-voice
 
 # The crash capture (core/crash/crash_capture.c) on a stand-in RTOS (stubs/crash_rtos/): the transmitter off first, with

@@ -47,6 +47,7 @@
 #if CONFIG_VOICE_PROMPTS
 #include "voice/voice_play.h"
 #include "voice/voice_say.h"
+#include "voice/voice_text.h"
 #endif
 #include "radio/spk_aux.h"
 #include "radio/sigtone.h"
@@ -9464,6 +9465,9 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 	sm->set = *s;
 	clamp_settings(&sm->set);
 	apply_tot(sm);
+#if CONFIG_VOICE_PROMPTS
+	voice_text_set_level(sm->set.voice_level);	// for the UI's prompts (voice_text.h)
+#endif
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan) && sm->scan.kind != SCAN_DUAL) {
 		// A scan running now takes the new delay, hold and resume mode (dual watch is always carrier with its own
@@ -10937,6 +10941,61 @@ static __attribute__((noinline)) void say_due_poll(radio_sm_t *sm, uint32_t now_
 	(void)voice_say_start(beep_level_now(sm), beep_shared_now());
 }
 
+// A value: its clip; else a number at its start said as digits ("-30", "12.5"), then its unit's clip ("dBFS"); else
+// nothing (counted as missing, never spelled)
+static void say_value(const char *t)
+{
+	uint32_t h = voice_text_hash(t);
+	if (voice_say_try(h)) {
+		return;
+	}
+	const char *unit;
+	size_t n = voice_text_number(t, &unit);
+	if (n == 0u) {
+		voice_say_hash(h);
+		return;
+	}
+	static char num[VOICE_TEXT_LEN];	// radio task only: off its stack
+	memcpy(num, t, n);
+	num[n] = '\0';
+	voice_say_spell(num, false);
+	if (unit[0] != '\0') {
+		const char *key = voice_text_unit_key(unit);
+		if (key != NULL) {
+			voice_say_key(key);
+		} else {
+			voice_say_hash(voice_text_hash(unit));
+		}
+	}
+}
+
+// A sentence the UI wrote in the slot (voice_text.h): only at a Voice prompts level, since the UI moved, not the
+// user asking. A miss is silent: no error beep. The copy is static: off the radio task's stack.
+// noinline: its frame stays off radio_sm_request's other paths (the static stack check)
+static __attribute__((noinline)) void say_text(radio_sm_t *sm, uint32_t seq)
+{
+	static voice_text_t t;
+	if (sm->set.voice_level == 0u || !voice_text_take(seq, &t)) {
+		return;
+	}
+	bool ph = sm->set.voice_phonetic;
+	voice_say_begin();
+	for (unsigned p = 0; p < VOICE_TEXT_PARTS; p++) {
+		const char *s = t.text[p];
+		if (s[0] == '\0') {
+			continue;
+		}
+		switch (t.kind[p]) {
+		case VOICE_PART_PHRASE:	// a row's label may be a value too ("5W" in a list of powers)
+		case VOICE_PART_VALUE: say_value(s); break;
+		case VOICE_PART_NAME: voice_say_name(s, ph); break;
+		case VOICE_PART_SPELL: voice_say_spell(s, ph); break;
+		default: break;
+		}
+	}
+	(void)voice_say_start(beep_level_now(sm), beep_shared_now());
+}
+
 // A prompt the user asked for (radio_req_say), built here so the UI only posts. Explicit requests speak at every
 // Voice prompts level, Off too: the level chooses the prompts the radio starts by itself (voice-prompts.md 10).
 // noinline: its frame stays off radio_sm_request's other paths (the static stack check)
@@ -10944,6 +11003,10 @@ static __attribute__((noinline)) void say_request(radio_sm_t *sm, const radio_re
 {
 	if (sm->ptt || sm->view.state == RS_TX) {
 		return;		// never on the air
+	}
+	if (req->arg == RADIO_SAY_TEXT) {
+		say_text(sm, req->arg2);
+		return;
 	}
 	if (req->arg == RADIO_SAY_AGAIN && voice_busy()) {
 		voice_stop();
