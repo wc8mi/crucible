@@ -33,9 +33,10 @@ CONFIG_DSTAR ?= $(CONFIG_P25)
 # Voice prompts from a voice pack (u80, ADR 011, docs/spec/voice-prompts.md): on in every Crucible build of a radio
 # with a voice area; it speaks only once a pack is loaded. About 8.4 KB on the STM32F4 radios and 9 KB on the C-SKY one
 # (2026-12-03). A board that lists it as not written (no voice area yet) keeps it off: this file is read before that
-# list's defaults. CONFIG_VOICE_PROMPTS=n on the command line builds without it; CI builds that too
+# list's defaults. CONFIG_VOICE_PROMPTS=n on the command line builds without it; CI builds that too. It plays through
+# the beeper, so it follows CONFIG_BEEP (recursive: features.mk's default is read at use), as SIG_TONES does
 ifeq ($(filter VOICE_PROMPTS,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
-CONFIG_VOICE_PROMPTS ?= y
+CONFIG_VOICE_PROMPTS ?= $(CONFIG_BEEP)
 endif
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
