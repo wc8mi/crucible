@@ -1310,7 +1310,8 @@ item that fails ends the detour at once.
 
 | Event | What happens |
 |---|---|
-| RUN with no detour | the radio core keeps its home state and holds the settings saves (marks). The runner saves changed settings first; the mark is refused, and the run ends BUSY, while a save still waits, while transmitting, or in hotspot mode |
+| RUN with no detour | the radio core keeps its home state and holds the settings saves (marks). The runner saves changed settings first; the mark is refused, and the run ends BUSY, while a save still waits, while transmitting, or in hotspot mode. The runner marks again every 100 ms until the core arms, for 2 s at most |
+| RUN during a scan or dual watch | the first mark stops it as Cancel does (RADIO op 20, 4): back on the channel or frequency the scan started from, or dual watch's selected channel. That mark arms nothing; the next one, after the position's save, arms with that channel as home. The return starts the scan or dual watch again from home, after its `restored` check. A run that never arms (BUSY) starts it again too |
 | RUN while one runs | the new items run and the deadline moves to now + seconds; the home state stays the first one |
 | RETURN | back now (the deadline's own path); RETURN with no detour does nothing |
 | The deadline | PTT released, then back. During a reception: back at once. During a transmission: the PTT is released and the radio comes back when the transmission ends |
@@ -1320,8 +1321,9 @@ item that fails ends the detour at once.
 
 Back means, as marked: the zone and channel position, or the VFO with both VFOs as stored; the channel's changes for
 now (power, squelch, bandwidth, mode, color code, timeslot, sub-audio tones); the talk target and hear all; monitor;
-the radio settings (`radio_settings_t`, TX inhibit among them); the P25 and NXDN settings; and so the receive and
-transmit frequencies, the mode, the DMR ID and IP address the channel gives. The settings store saves nothing from mark
+the radio settings (`radio_settings_t`, TX inhibit among them); the P25 and NXDN settings; a scan or dual watch that
+ran at the mark; and so the receive and transmit frequencies, the mode, the DMR ID and IP address the channel gives.
+Home is never a stop a scan had reached: such a stop is not stored, so `restored` could not find it. The settings store saves nothing from mark
 to return (`settings_hold`), and the return drops what changed in RAM (`settings_release`), so a change can't outlive
 the detour through a save. `restored` says the position, frequencies and settings came back. A save that must reach
 the flash fails while held (`settings_flush` answers false): a factory reset reports that the settings couldn't be

@@ -500,6 +500,7 @@ typedef struct {
 	uint32_t detour_poll_ms;	// the last poll's time, for the summary's durations
 	uint8_t detour_state;		// view.state at that poll
 	uint8_t detour_why;		// the return asked: RADIO_DETOUR_WHY_*
+	bool detour_scan;		// a mark stopped a scan (detour.scan_*, dual*): the next mark arms and keeps it
 #endif
 	bool power_off_req;		// RREQ_POWER_OFF seen
 	bool power_off_busy;		// still sending what has to go out before the supply drops
