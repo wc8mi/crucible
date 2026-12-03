@@ -1,0 +1,83 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+
+# v0.8.0 radio test sheet
+
+The owner's checks still open on the 0.8.0 cards, one sitting per radio. Install the release/0.8.0 build on each
+radio first. Each step can be done away from the computer. After the sitting, plug the radio in and read the counters
+in the last column: `tools/rfoundry_debug.py view` prints every section; filter it, for example
+`tools/rfoundry_debug.py view | grep -E '^(floor|tsq)\.'`. A key written `.x` takes the first word of the full key
+before it: after `dstar.rx.played`, `.rx.late` is `dstar.rx.late` and `.v_bad` is `dstar.v_bad`. They are RAM counters, so read them before you power the radio
+off. Results go in the card (Regula) and the bring-up records
+(`tools/bringup.py`).
+
+| Mark | Needs |
+|---|---|
+| RX | Receive only. Nothing transmits |
+| TX-load | Transmits into a dummy load, with a wattmeter |
+| TX-2 | Transmits to a second radio, which listens |
+
+Nothing on this sheet transmits until you run it. Cards marked *pending* are not merged yet: test them only on a build
+that has them.
+
+## Every radio
+
+Do these on each of the six radios, in the same sitting as the radio's own section.
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u101 | A D-STAR channel (kind 9, made in the Codeplug Editor); Settings > My radio > D-PRS position On. The ID-52 and the TH-D75 each send voice with a slow-data message and D-PRS. Key one up after this radio is already on the channel, and once with the call already running (late entry) | Clean voice, as ID-52 to TH-D75 sounds; the caller's callsigns, the message and the grid square show; a late entry still plays | `dstar.rx.played`, `.rx.late`, `.rx.my`, `.rx.ur`, `.rx.msg`, `.rx.pos`; `dstar.headers`, `.hdr_fail`, `.frames`, `.lost`, `.v_bad`, `.v_concealed`, `.v_underruns` | RX (the Icom and Kenwood transmit) |
+| 2 | u106 | Settings > Talk & listen > Mic input auto On (the default). Talk on FM and on one digital mode, once loud and once quiet | The TX audio levels line stops showing CLIP after the first words. My radio > Mic level reads about -25 dBFS; it stays after a power cycle. My radio > Reset mic level asks first (starts on "No, keep it") | `micauto.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load (TX-2 to listen) |
+| 3 | u96 | On a digital channel, Settings > Talk & listen > Mic test; talk at your normal level and note the verdict. Then call a second radio with the same voice | The verdict (Too quiet / Good / Too loud / Clipping) matches what the listener hears. On FM it says "FM isn't measured" | `mictest.verdict`, `.level_db`, `.peak_db`, `.speech_db`, `.gain_db`, `.clips` | RX for the test; TX-2 to compare |
+
+u106 on FM starts from the learned step and does not meter FM; FM learning is a later card (u109). The DM-36 has
+not run the Mic test on a radio yet.
+
+## DB25-D
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u107 | Mic input auto Off; Settings > Talk & listen > Mic input, step it down and up while you talk on a digital channel, then FM | Each step changes the level; CLIP goes away at the lower steps | `micauto.step`, `.avg_db`, `.clips`; `txmic.blocks` | TX-load (TX-2 to listen) |
+| 2 | u107 | Mic input auto On, then Every radio 2 | As Every radio 2 | As Every radio 2 | TX-load |
+| 3 | u118 *pending* | Settings > Keys > Hold Up/Down: Scan (the default). On Home, hold the mic's * (or #), then hold it again | A scan starts, then stops. The knob still steps channels | `scan`, `scan_phase` | RX |
+| 4 | u116 *pending* | Hand mic only: Settings > Keys > Mic P6 and Mic P7 (new rows), set one to Quick menu and one to OK | The mic key opens Quick; the mapped OK picks in Quick and in a menu; no front-panel key needed | `ui.screen` | RX |
+
+u107 asks one more question: note whether the FM level line moves on this radio. The u118 card also asks whether the
+original report came from holding the mic keys or turning the knob.
+
+## MD-9600
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u97 | A zone with FM channels you know are empty, squelch 5; start a zone scan and let it run a minute | A reading, not a pass: does the noise on an empty FM stop clear the squelch line plus 6 dB? The level 5 open line is 52 (64 minus 3 per level over 1) | `noise`, `rssi_dbm`, `squelch`, `sql_close`; `scan.t_same`, `scan.t_change`, `scan_phase`. The one tethered item: read `view` while the scan sits on an empty stop | RX |
+
+## Any one radio: FM and squelch
+
+Not a DB25-D for rows 4 and 5: it doesn't decode MDC-1200 IDs yet.
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u114 | Settings > Talk & listen > Experimental squelch: On-Auto. Leave the radio idle a few minutes on a noisy VHF channel without a tone, then a noisy UHF one. Try squelch 1, 5 and 9 | Quiet with no signal at each level; a real signal opens it; a higher level needs a stronger signal | `floor.vhf`, `.uhf`, `.vhf_n`, `.uhf_n`, `.vhf_refused`, `.uhf_refused`, `floor.src` | RX |
+| 2 | u114 | Experimental squelch: On-Manual; set VHF floor and UHF floor a few dB over the learned ones (row 1's `floor.*`) | Quieter than On-Auto; real signals still open | `set.sql_floor_vhf`, `set.sql_floor_uhf`, `floor.src=set`, `floor.*_refused` | RX |
+| 3 | u114 | On-Auto, a toned repeater while you walk into a fade | The audio holds through the fade, as in 0.7.0 | `tsq.opens`, `.rides`, `.close_gone`, `.close_lost`, `.close_tail` | RX |
+| 4 | u87 | Radio A: Settings > Talk & listen > MDC-1200, an ID and Send ID Start and end. Radio B, an FM channel: Decode IDs On. Key A on the same FM frequency | B shows "ID xxxx" in the call and "Last ID xxxx" after | B: `mdc.last`, `.last_age_ms`, `.src`, `.decode`. A: `mdc.id`, `.when` | TX-2 |
+| 5 | u94 | Radio A: MDC-1200 > MDC roger On; key up and let go | B decodes the end ID; no roger beep after it | A: `mdc.roger`. B: `mdc.last` | TX-2 |
+
+## Any one radio: scan, keys and menus
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u88 | In a zone, a channel's actions > Set as priority (the list marks it `*`); start a zone scan | Every 2 other channels the scan checks the priority channel; a call on it moves the scan there; empty stops are short | `scan.prio`, `.peeks`, `.t_same`, `.t_change`, `.quiet`; `set.scan_priority` | RX |
+| 2 | u112 | Settings > Keys, a key's press or hold: Satellite. On Home, press it; Back. Start a pass's Track, press it; on a satellite screen press it | Home: the pass list. While tracking: the live screen. From a satellite screen: Home, tracking stops | `ui.screen`, `satellite.tracking` | RX |
+| 3 | u85 | A P25 channel's settings > Talkgroup / unit. Pick a contact past 65535 if the codeplug has one, then a normal group, and save | Past 65535: "P25 talkgroups go up to 65535". Home shows the saved TG | `ui.screen` | RX |
+| 4 | u93 | An NXDN channel's settings > Group / unit. As row 3 with a group past 65519 | Past 65519 is refused; Home shows the saved group | `ui.screen` | RX |
+| 5 | u110 | Codeplug Editor > Signaling tones > Start > Customize (it starts from the radio's own sound); change it, write. Key up on DMR, then M17 or P25 | The changed Start tone plays on the speaker in each mode; a tone left Not set keeps the radio's own sound | `beep.played` | TX-load (the tone is not sent on air) |
+
+## Off the radio
+
+| Card | Do |
+|---|---|
+| u100 | Blind listening: the D-STAR codec WAVs in `~/ci-logs/dstar-bakeoff/listening` (the key is in `key.txt`); say which codec sounds better |
+| u96 | Decide whether the Mic test's band ticks need labels on the small screens (critique P2) |
+
+u86 (M17 hi-fi decoder) has no radio build yet: it is not on this sheet until you adopt it.
