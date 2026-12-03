@@ -224,7 +224,8 @@ written to the radio can set them, and a change here is written to the codeplug.
 **Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone; Volume only
 where the Knob row offers it) and shows "Knob: Channels", "Knob: Volume" or "Knob: Zones". While a key is set to it
 and Up/Down on Home is Channel, **Up** and **Down** do the knob's job too, one step a press, so a radio without a knob
-gets the selector on its arrows. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
+gets the selector on its arrows. Holding them still does what **Hold Up/Down** says: with **Scan**, a hold starts or
+stops a scan whatever the knob's job. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
 
 **Satellite** opens Tools > Satellite, the pass list, from any screen; **Back** goes back to where you were. While
 a satellite is tracked, the key goes back to its tracking screen. On a satellite screen, the key goes to Home, which

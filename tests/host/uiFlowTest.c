@@ -2626,6 +2626,10 @@ static const flow_t flows_mono[] = {
 	{ "M Keys: Knob and Knob sticky with a Selector toggle key", SEL_KEY " ok 7 8", "up up", "focus=Knob", 2, false },
 	{ "M Selector toggle: Zone, no Volume", SEL_KEY, "selkey", "knobjob=2 toast=Knob:_Zones", 1, false },
 	{ "M Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
+#if CONFIG_SCAN
+	{ "M Selector toggle Zone: a hold of Up still scans (u118)", SEL_KEY " selkey", "long:up rep:up", "scanning=1 zone=0",
+	  1, false },
+#endif
 	{ "M Selector toggle Channel: Up/Down step the channel", SEL_KEY " selkey selkey", "up", "zone=0 pos=4", 1, false },
 	{ "M no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
 	LONG_MESSAGE_FLOWS
@@ -3136,6 +3140,23 @@ static const flow_t flows_d[] = {
 	{ "D VOL set to Power: its press is Power", "softvol keyfn:8,4", "vol", "power=5 knobjob=0", 1, false },
 	{ "D VOL set to Power: Knob sticky hidden", "keyfn:8,4 ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
 	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
+#if CONFIG_SCAN
+	// Hold Up/Down keeps its job on every knob job (u118): the mic's * and # are this radio's only Up and Down, so
+	// with VOL's Selector toggle on Volume or Zone a tap follows the knob and a hold still scans
+	{ "D Knob Volume: a tap of Up turns the volume", "softvol vol", "up", "vol=17 scanning=0", 1, false },
+	{ "D Knob Volume: a hold of Up scans", "softvol vol", "long:up rep:up rep:up", "scanning=1 vol=16 knobjob=1", 1,
+	  false },
+	{ "D Knob Volume: a second hold stops the scan", "softvol vol long:up", "long:down", "scanning=0", 1, false },
+	{ "D Knob Zones: a hold of Down scans", "softvol vol vol", "long:down", "scanning=1 knobjob=2", 1, false },
+	{ "D Knob Volume, Hold Up/Down Nothing: a hold does nothing", HOLD_NOTHING " softvol vol", "long:up rep:up",
+	  "scanning=0 vol=16", 1, false },
+	{ "D Knob Volume, Hold Up/Down Fast step: the repeats turn the volume", HOLD_FAST " softvol vol",
+	  "long:up rep:up rep:up", "scanning=0 vol=18", 1, false },
+#if CONFIG_DUAL_WATCH
+	{ "D Knob Volume in dual watch: a hold doesn't scan", "softvol quick 7 ctx 3 5 ok wait:3000 vol", "long:up",
+	  "dual=1 scanning=0", 1, false },
+#endif
+#endif
 	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99)
 	{ "D Keys lists P2 and P1 last of the keys", "ok 7 8", "up up up", "focus=P1_hold", 3, false },
 	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
