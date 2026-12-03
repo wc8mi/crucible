@@ -516,8 +516,9 @@ the radio task: at once when that mode's mic path is live, else at the next mode
 [feature-matrix.md](../feature-matrix.md) lists them.
 
 **Mic input auto** (`CONFIG_MIC_AUTO`, on with `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
-Mic input auto, On by default, learns the Mic input step while a digital voice path transmits (`core/audio/mic_auto.h`).
-Each path feeds it the raw mic block through `tx_meter_block`, before any software gain:
+Mic input auto, On by default, learns the Mic input step while the radio transmits (`core/audio/mic_auto.h`). Each
+digital voice path feeds it the raw mic block through `tx_meter_block`, before any software gain. FM sends no voice
+stream, so in FM transmit the radio task feeds it the board's measurement instead (`hal_radio_t.fm_mic_level`, below):
 
 | Event | Action |
 |---|---|
@@ -531,7 +532,17 @@ so one step can't cross it. The speech average is in the log domain, weight 1/16
 once. Digital AGC TX then levels to each mode's target as before. The loop asks the radio task for each step
 (`radio_req_mic_input`); it calls no RTOS and touches no settings. The UI saves the learned step after the transmission,
 only when it changed (`settings_t.mic_auto`, [settings-store.md](settings-store.md)). FM transmit starts at the learned
-step; the MCU gets no FM mic samples on these boards, so FM is not metered and the loop holds during an FM call. With
+step.
+
+*FM transmit.* A board whose FM microphone reaches a meter after the Mic input gain gives `hal_radio_t.fm_mic_level`:
+the samples measured since the call before, their mean square from each block's mean (`speech_power`) and their
+largest magnitude, on the scale of the digital paths' PCM. The radio task reads it each `RADIO_FM_MIC_MS` (20 ms, one
+PCM path block) while an FM channel transmits and feeds `mic_auto_level`: the same loop, constants and time base as
+the PCM. The first reading of a transmission only starts the board's meter. Readings taken while a tone is on the air
+(the 1750 Hz burst, the roger beep, DTMF, AFSK) are dropped, since a tone can reach the same input. A board without the
+hook holds the loop in FM; the TX audio levels line stays digital only. Which boards give it: the hardware pages.
+
+With
 Auto on, Mic input is dimmed ("Mic input auto sets the level"). Settings > My radio shows the step in force and the
 latest speech average (Mic level, read only) and offers Reset mic level, behind a confirmation that starts on No: the
 step goes back to 0 and Auto learns again from the next transmission. A record from before the setting reads Auto on
