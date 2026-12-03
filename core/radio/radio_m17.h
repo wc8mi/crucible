@@ -60,6 +60,7 @@ typedef struct {
 	uint32_t tx_limited, tx_clipped;	// mic blocks peak limited, and clipped before the leveler
 	uint32_t tx_gain_q16;		// the leveler's latest gain
 	uint16_t tx_mic_peak;		// the latest transmission's loudest mic sample
+	uint32_t tx_mic_muted;		// the latest transmission's mic blocks the mic gate sent as silence
 	uint32_t tx_mic_blocks, tx_mic_span_us;	// the latest transmission's mic blocks and their time (m17_voice.h)
 	uint32_t tx_mic_gap_min_us, tx_mic_gap_max_us;
 	uint32_t begins, begin_fails;	// engine starts, and the ones refused (no provider, no fit, no memory)
