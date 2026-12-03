@@ -273,7 +273,7 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "set.rx_save=%u\nset.rx_save_idle_s=%u\nset.battery_off_s=%u\n", s.rx_save, s.rx_save_idle_s,
 		s.battery_off_s);
 #if CONFIG_MDC1200
-	dl_text(t, "set.mdc_id=%u\nset.mdc_when=%u\n", s.fm_mdc_id, s.fm_mdc_when);
+	dl_text(t, "set.mdc_id=%u\nset.mdc_when=%u\nset.mdc_roger=%u\n", s.fm_mdc_id, s.fm_mdc_when, s.fm_mdc_roger);
 #endif
 	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
 	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
@@ -337,6 +337,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	// Crucible's ids start at 120, clear of upstream's (radio-features.md 3.8: the radio-wide MDC-1200 ID)
 	case DL_SETTING_MDC_ID: s->fm_mdc_id = v; break;
 	case DL_SETTING_MDC_WHEN: if (v > SETTINGS_MDC_WHEN_MASK) return false; s->fm_mdc_when = (uint8_t)v; break;
+	case DL_SETTING_MDC_ROGER: if (v > 1) return false; s->fm_mdc_roger = v != 0; break;
 #endif
 	default: return false;
 	}

@@ -10,7 +10,8 @@
 void debuglink_view_mdc(const radio_view_t *v, const radio_settings_t *rs, uint32_t now_ms, dl_text_t *t)
 {
 #if CONFIG_MDC1200
-	dl_text(t, "mdc.built=1\nmdc.id=%04X\nmdc.when=%u\n", (unsigned)rs->fm_mdc_id, (unsigned)rs->fm_mdc_when);
+	dl_text(t, "mdc.built=1\nmdc.id=%04X\nmdc.when=%u\nmdc.roger=%u\n", (unsigned)rs->fm_mdc_id, (unsigned)rs->fm_mdc_when,
+		(unsigned)rs->fm_mdc_roger);
 #if CONFIG_MDC1200_RX
 	char src[5] = "", last[5] = "";
 	if (v->mdc.source != 0) {
