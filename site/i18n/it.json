@@ -370,6 +370,7 @@
  "screen.gps_sky": "Grafico del cielo GPS",
  "screen.gps_signal": "Barre del segnale GPS",
  "screen.gps_grid": "Localizzatore a griglia",
+ "screen.gps_utm": "Posizione in UTM",
  "screen.quick_cc_editor": "Color code",
  "screen.quick_vfo_cc_editor": "Color code del VFO",
  "screen.quick_vfo_dmr": "Impostazioni rapide, VFO DMR",

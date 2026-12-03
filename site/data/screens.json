@@ -807,6 +807,12 @@
     "GPS_SKY"
    ]
   },
+  "gps_utm": {
+   "group": "tools",
+   "needs": [
+    "GPS_UTM"
+   ]
+  },
   "diagnostics": {
    "group": "tools",
    "needs": [

@@ -370,6 +370,7 @@
  "screen.gps_sky": "GPS 天空图",
  "screen.gps_signal": "GPS 信号格",
  "screen.gps_grid": "网格定位符",
+ "screen.gps_utm": "UTM 坐标位置",
  "screen.quick_cc_editor": "色码",
  "screen.quick_vfo_cc_editor": "VFO 色码",
  "screen.quick_vfo_dmr": "快捷设置，DMR VFO",
