@@ -162,7 +162,7 @@ void bk4819_gpio(bk4819_t *dev, uint8_t pin, bool high);
 // AF DAC gain field 0..15 (0x48 bits 3:0), the code as written
 void bk4819_set_af_gain(bk4819_t *dev, uint8_t gain);
 // The AF DAC gain code for a loudness 0..15 (0 the quietest, 15 the loudest). The field reads as signed, -8..+7: on a
-// radio codes 8-15 played quieter than 0-7, each run rising (by ear, 2026-12-03), so the order from quiet to
+// radio codes 8-15 played quieter than 0-7, each run rising (by ear), so the order from quiet to
 // loud is 8, 9, ... 15, 0, 1, ... 7 (hardware-db25d.md 3.3). The stock firmware's code 3 is loudness 11
 static inline uint8_t bk4819_af_gain_code(uint8_t loudness)
 {

@@ -71,13 +71,13 @@
 #ifndef DB25D_FM_LINE_OUT
 #define DB25D_FM_LINE_OUT	1
 #endif
-// Settings > Sound > FM receive level (hal_radio_t.fm_rx_level): 0 dB up to the top in these steps, the top by
-// default. By ear on the owner's radio (2026-12-03), the line out at its nominal +6 dB sounded like 0 dB and +12 dB was
-// clearly louder, so the steps are 12 dB: only levels that sound different. GCR_DACL's nominal 1 dB steps are not
-// measured at the speaker (unverified)
 #ifndef DB25D_DMR_SPK_SWITCH
 #define DB25D_DMR_SPK_SWITCH	0	// 1: PTC18 stays high in DMR (the build before the stock trace)
 #endif
+// Settings > Sound > FM receive level (hal_radio_t.fm_rx_level): 0 dB up to the top in these steps, the top by
+// default. By ear on the owner's radio, the line out at its nominal +6 dB sounded like 0 dB and +12 dB was
+// clearly louder, so the steps are 12 dB: only levels that sound different. GCR_DACL's nominal 1 dB steps are not
+// measured at the speaker (unverified)
 #define DB25D_FM_RX_LEVEL_TOP_DB	12
 #ifndef DB25D_FM_RX_LEVEL_STEP_DB
 #define DB25D_FM_RX_LEVEL_STEP_DB	12
@@ -257,7 +257,6 @@ static void init(void)
 }
 
 static void volume_apply(void);
-
 
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
 // Settings > Sound > Speaker (hal_audio_t.speaker_route): the enables the amplifier drives, PTA24 the body speaker,
