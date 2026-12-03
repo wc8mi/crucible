@@ -68,6 +68,7 @@
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
+//   battery-mv:<mv>     the battery reads mv (Tools > Diagnostics shows it)
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
@@ -4946,8 +4947,15 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "battery-mv") == 0 && arg != NULL) {	// the battery reads mv (radio_view_t.battery_mv)
+		view.battery_mv = (uint16_t)atoi(arg);
+		view.battery_pct = battery;	// published with it, as the radio core's battery_poll does
+		advance(1100);
+		return true;
+	}
 	if (strcmp(t, "battery") == 0 && arg != NULL) {
 		battery = (uint8_t)atoi(arg);
+		view.battery_pct = battery;
 		advance(1100);
 		return true;
 	}

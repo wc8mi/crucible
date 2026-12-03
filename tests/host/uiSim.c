@@ -194,7 +194,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "gps_utm", "posfmt:3 ok 6 2" },	// Status with the Position format UTM (UI_POS_UTM)
 #endif
 	{ "hotspot_info", "ok 6 3" },
-	{ "diagnostics", "ok 6 7" },
+	{ "diagnostics", "battery-mv:7640 ok 6 7" },	// with the battery voltage line
 	{ "roaming", "ok 6 6 1 wait:4000" },
 	{ "settings", "ok 7" },
 	{ "settings_sound", "ok 7 1" },
