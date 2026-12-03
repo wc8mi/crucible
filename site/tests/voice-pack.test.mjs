@@ -58,7 +58,7 @@ async function fastOn(s) {
 	return fast;
 }
 
-const VOICE_AT = 0xF40000;	// cpsSim's voice area (tests/host/cpsSim.c), as on the DM-1701
+const VOICE_AT = 0xF40000;	// cpsSim's voice area (tests/host/cpsSim.c)
 
 test("a pack the tool built passes the page's check; damage and other files don't", () => {
 	const info = checkPack(packA);

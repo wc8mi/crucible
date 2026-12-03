@@ -9,7 +9,7 @@ import { crc32, equal } from "./flasher/bytes.js";
 const MAGIC = [0x43, 0x56, 0x50, 0x31];	// "CVP1"
 const HEADER = 64, NAME = 32, INDEX_AT = HEADER + NAME, ENTRY = 12;
 const FORMAT = 1, CODEC_IMA4 = 1, RATE = 8000;
-export const MAX_FILE = 1024 * 1024;	// the largest voice area a radio gives (DM-32, DM-36); read no more
+export const MAX_FILE = 1024 * 1024;	// the largest voice area any board gives; read no more
 
 export class VoicePackError extends Error {
 	constructor(translationKey, translationParams = {}, message = translationKey) {
