@@ -795,6 +795,17 @@ static const flow_t flows[] = {
 	// A group contact past 65535 would call talk group 1: refused in the picker
 	{ "P25 edit: a group past 65535 refused", "contacts:full chkind:3,p25 ok 5 ok down down down down down down down down ok", "5 6 6 4 ok",
 	  "screen=chpick toast=P25_talkgroups_go_up_to_65535", 5, false },
+	// The contact row on an NXDN channel is the number it calls (u93): TG or ID with the contact's name
+	{ "NXDN edit: the group / unit row", "chkind:3,nxdn ok 5 ok", "down down down down down down down down down",
+	  "screen=channel focus=Group_/_unit shows=TG_3100_USA", 9, false },
+	{ "NXDN edit: pick another group and save", "chkind:3,nxdn ok 5 ok down down down down down down down down down", "ok down ok long:ok",
+	  "screen=channel shows=TG_91_World writes=1", 4, true },
+	// A DMR private contact's 7-digit ID is no NXDN unit: refused, as a group past 65519
+	{ "NXDN edit: a DMR unit ID refused", "chkind:3,nxdn ok 5 ok down down down down down down down down down ok", "5 6 3 ok",
+	  "screen=chpick toast=NXDN_IDs_go_up_to_65519", 4, false },
+	// A contact past 65519 would call group 1: refused in the picker
+	{ "NXDN edit: a group past 65519 refused", "contacts:full chkind:3,nxdn ok 5 ok down down down down down down down down down ok", "5 6 6 4 ok",
+	  "screen=chpick toast=NXDN_IDs_go_up_to_65519", 5, false },
 	{ "stored P25 channel: Mode steps back to P25", "chkind:3,p25 ok 5 ok down down", "ok ok ok long:ok",
 	  "focus=Mode shows=P25 shows=NAC toast=No_changes_to_save", 4, false },
 	{ "stored P25 channel made DMR: a change", "chkind:3,p25 ok 5 ok down down ok ok", "back",
