@@ -806,11 +806,30 @@ Some radios can play on more than one speaker: their own and a speaker microphon
 | Setting | Settings > Sound > Speaker: Radio, Mic speaker, Both. Shown only on a board with both speakers and the hook |
 | Default | The board's `speaker_default` |
 | Stored | `trim_flags` bits 4-5 (`SETTINGS_SPEAKER_*`), a `SPEAKER_*` set; 0, as in an older record, reads as the board's default ([settings-store.md](settings-store.md)) |
+| Firmware change | Crucible (`CONFIG_AUDIO_AGC_ON_UPDATE`): the first start after a firmware change clears the bits, so the board's default is in force again (`settings_fw_build_check`, with the AGC switches) |
 | Applied | `ui_svc_apply` calls the hook at start-up and on each change, with `hal_speaker_set()`: only the board's speakers, never empty |
 | Board | Drives the enables of the set in force whenever its amplifier is on, the amplifier hang (`speaker_warm`, 4) included. A change while the amplifier is on moves the enables at once; a speaker left out goes off |
 
 The setting chooses where sound plays, not its level: volume, beeps and voice prompts are the same on every set. Which
 boards have it: [feature-matrix.md](../feature-matrix.md).
+
+### 4.7 FM receive level
+
+Some boards send FM receive audio through an output stage of their own, after the receiver chip, with a gain the MCU
+sets (a codec's line out). Such a board gives that gain as a setting: `hal_radio_t.fm_rx_level_max_db` (the top),
+`fm_rx_level_step_db` (the step; 0 = 1 dB), `fm_rx_level_default_db` (0 dB unless it sets a level it offers) and
+`fm_rx_level(db)`.
+
+| Item | What |
+|---|---|
+| Setting | Settings > Sound > FM receive level: 0 to +12 dB, only the levels the board offers (0 to its top in its steps); OK steps to the next one offered. Shown only on a board with the hook |
+| Default | The board's default level (0 dB unless it sets one it offers) |
+| Stored | `fm_rx_level`, the gain in dB + 1; 0 = none chosen, as in an older record ([settings-store.md](settings-store.md)) |
+| Applied | `ui_svc_apply` calls the hook at start-up and on each change, with `hal_fm_rx_level()`: a level the board offers, else its top |
+| Board | Applies the gain to FM receive audio only, with the volume on top of it or as the curve's level at the default step (a board whose volume is a curve on the same stage). Beeps and digital voice keep their own level |
+| Debug link | `audio.fm_rx_db`: the level in force (`fm_rx_level_now`) |
+
+Which boards have it: [feature-matrix.md](../feature-matrix.md).
 
 ## 5. Power
 

@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 // RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF and RADIO_MODE_M17 are a channel's modes only (the radio core runs
 // them with the board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6,
@@ -73,6 +74,16 @@ typedef struct {
 	// volume step RADIO_BEEP_VOLUME_STEP by the gain added over that step's, so beeps stop getting louder there while
 	// voice still does (radio_beep_pcm_level). NULL: beeps follow the volume to the top
 	int16_t (*volume_db10)(uint8_t percent);
+	// Optional: a gain the board adds to FM receive audio in an output stage of its own, on top of the volume (Settings >
+	// Sound > FM receive level, radio-features.md 4.7). The board offers 0 dB up to fm_rx_level_max_db in steps of
+	// fm_rx_level_step_db (0 = 1 dB), fm_rx_level_default_db before a person chose one (0 dB unless the board sets a
+	// level it offers). The UI calls fm_rx_level(db) at start-up and on each change (hal_fm_rx_level). 0 / NULL: no setting
+	int8_t fm_rx_level_max_db;
+	uint8_t fm_rx_level_step_db;
+	int8_t fm_rx_level_default_db;
+	void (*fm_rx_level)(int8_t db);
+	// Optional, with fm_rx_level: the level in force, dB (debug link audio.fm_rx_db)
+	int8_t (*fm_rx_level_now)(void);
 	// Optional: during FM TX, send a single audio tone of hz instead of the microphone (1750 Hz burst, roger beep);
 	// 0 = the microphone again. False when the board can't (not in FM TX)
 	bool (*tx_tone)(uint16_t hz);
@@ -171,5 +182,29 @@ typedef struct {
 	// own RX tone when the search ends. Radio task
 	uint16_t (*rx_tone_test)(const subtone_t *tone);
 } hal_radio_t;
+
+// Whether the board has an FM receive level (hal_radio_t.fm_rx_level)
+static inline bool hal_fm_rx_level_offered(const hal_radio_t *r)
+{
+	return r != NULL && r->fm_rx_level != NULL && r->fm_rx_level_max_db > 0;
+}
+
+// Whether db is one of the board's FM receive levels: 0 to the top, in its steps
+static inline bool hal_fm_rx_level_ok(const hal_radio_t *r, int db)
+{
+	int step = r != NULL && r->fm_rx_level_step_db != 0 ? r->fm_rx_level_step_db : 1;
+	return hal_fm_rx_level_offered(r) && db >= 0 && db <= r->fm_rx_level_max_db && db % step == 0;
+}
+
+// The FM receive level in force for a stored choice in dB (-1: none chosen yet): that level if the board offers it,
+// else its default (0 dB when the default isn't one it offers); 0 on a board without the setting
+static inline int8_t hal_fm_rx_level(const hal_radio_t *r, int chosen)
+{
+	if (!hal_fm_rx_level_offered(r))
+		return 0;
+	if (hal_fm_rx_level_ok(r, chosen))
+		return (int8_t)chosen;
+	return (int8_t)(hal_fm_rx_level_ok(r, r->fm_rx_level_default_db) ? r->fm_rx_level_default_db : 0);
+}
 
 #endif

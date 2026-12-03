@@ -47,6 +47,7 @@ typedef enum {
 	KEYFN_BACK,		// ordinary Back; long press follows the normal Home navigation
 	KEYFN_YSF_ROOMS,	// the Rooms page (CONFIG_YSF; on a YSF channel)
 	KEYFN_KNOB_ZONE,	// the encoder on Home steps zones, and back (a radio with an encoder; not saved)
+	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone (a radio with an encoder)
 	KEYFN_COUNT
 } keyfn_t;
 
@@ -66,6 +67,11 @@ void keyassign_set(uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold, uin
 // holds base_len entries
 void keyassign_build(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
 		     const uint16_t slots[KEYASSIGN_SLOTS], keymap_entry_t *out);
+// Whether a key of the key map in use sends action on a press or long press: keyassign_build's side keys, and on Home
+// the home keys (roles after the side keys) with their functions. A key left on Default counts with what the board
+// gives it (a board whose key defaults to Selector toggle shows Knob sticky, docs/spec/ui.md)
+bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
+		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
 // Then the home keys (home_keys, home_count of them, roles from first_role): one with a function in either slot sends
 // ACT_HOME_KEY_1 + i on a press and a long press (repeat kept), for the UI to turn into the function on Home or the
 // key's own action elsewhere (keyassign_home_event). out holds base_len entries

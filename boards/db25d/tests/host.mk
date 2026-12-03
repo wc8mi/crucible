@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # This board's host tests, included by tests/host/Makefile and run from there. HERE is this directory, read while the
 # file is included; recipes use $< (the test, first) and $^ instead, which keep the paths they were given
 HERE := $(dir $(lastword $(MAKEFILE_LIST)))
@@ -16,6 +17,12 @@ TESTS   += bootDb25dTest
 bootDb25dTest: $(HERE)bootDb25dTest.c $(ROOT)/boot/db25d/boot.c
 	$(CC) $(CFLAGS) -Wshadow -o $@ $<
 
-run-boards:: db25dCalTest bootDb25dTest
+# The speaker source and the line out gain in each state (audio_route_db25d.h)
+TESTS   += audioRouteDb25dTest
+audioRouteDb25dTest: $(HERE)audioRouteDb25dTest.c $(HERE)../audio_route_db25d.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $<
+
+run-boards:: db25dCalTest bootDb25dTest audioRouteDb25dTest
 	./db25dCalTest
 	./bootDb25dTest
+	./audioRouteDb25dTest
