@@ -84,6 +84,11 @@ D-STAR voice is first-generation AMBE at 2400 bit/s, 3600 with FEC, not DMR's AM
   interleave), host tested, untested on air. Switch `CONFIG_MBE2400`, off; no mode uses it; about 6 KB on the MBE
   core P25 already builds. MIT, with mbelib's codebooks under ISC (`core/mbe/THIRD_PARTY`).
 - So D-STAR needs **no user-supplied file** and runs on every radio, as YSF VW does on P25's IMBE (ADR 005).
+- **mutara-codecs** (the owner's private codec library, GPL-3.0-or-later) has a D-STAR AMBE encoder and decoder,
+  `codecs/ambe_dstar`, that the owner rates highly. The owner confirms it "was written from the spec, clean room", so
+  its code may come into Crucible (GPL-3.0-or-later, its SPDX lines kept, credited in CREDITS.md in the same commit).
+  As it is, it does not fit the radios: about 13.7k lines and at least 128 KB of stack per stream. On the host it is
+  the quality reference and the source of test vectors (Decision 3, 8).
 
 ### 4. Flash and RAM
 
@@ -118,8 +123,18 @@ is off in Crucible.
 ### 1. Scope for 0.8.0
 
 D-STAR DV voice, simplex and through a repeater or an outside hotspot, on all six radios: the header, voice with its
-FEC, late entry, the slow-data text message both ways, and D-PRS position both ways. Not in 0.8.0: DD mode, fast
-data, squelch codes, link and unlink as a menu, the radio as a D-STAR hotspot.
+FEC, late entry, the slow-data text message, and D-PRS position. Not in 0.8.0: DD mode, fast data, squelch codes,
+link and unlink as a menu, the radio as a D-STAR hotspot.
+
+**Staging (decided by the owner, 2026-12-03): receive first.**
+
+| Stage | What | Ships |
+|---|---|---|
+| 1 | Receive on every radio: voice, the header's callsigns, slow-data text, D-PRS shown | 0.8.0 |
+| 2 | Transmit: voice, header, slow-data text, D-PRS | After the owner checks receive against the owner's own D-STAR radio and that radio decodes our voice cleanly. In 0.8.0 only if it passes in time |
+
+Stage 1 is the lowest risk and settles RAM early. It needs only the decoder, so the codec choice (Decision 3, A or B)
+waits for the encoder until stage 2.
 
 ### 2. A new air mode on core/air
 
@@ -135,8 +150,19 @@ data, squelch codes, link and unlink as a menu, the radio as a D-STAR hotspot.
   (the HR_C7000's vocoder lend; P25's block on the STM32F4 radios). Only one voice mode runs at a time.
 - The fork's `ambe2400.c` is not taken: upstream's codec is the same frame, MIT, maintained upstream, and already
   in our tree. Before the code lands, a host check decodes the same frames with both and with mbelib's reference
-  (the fork's cross-check method). If upstream's encoder is clearly worse on the fork's test voices, the fork's encoder
-  (ISC) comes in instead, credited.
+  (the fork's cross-check method), and with mutara-codecs' `ambe_dstar` as the quality reference: the difference
+  measured on the same speech and the same frames, and a listening test. If upstream's encoder is clearly worse on the
+  fork's test voices, the fork's encoder (ISC) comes in instead, credited.
+- **The radio codec is decided with numbers**, after the host cross-check. Stage 1 needs only the decoder; the
+  encoder's choice is made for stage 2:
+
+  | Option | What | When |
+  |---|---|---|
+  | A (default) | Upstream's `mbe2400`, its encoder improved with `ambe_dstar`'s analysis (pitch, voiced/unvoiced), one change at a time, each measured on the host | Unless B measures clearly better and fits |
+  | B | A slimmed `ambe_dstar`: its state cut to a few KB, with no 128 KB stack | If the numbers say so and it fits each radio's RAM beside the MBE core's lend |
+
+  Code taken from `ambe_dstar` keeps its GPL-3.0-or-later SPDX and copyright lines and is credited in CREDITS.md in
+  the same commit ([AGENTS.md](../../../AGENTS.md) rule 1).
 
 ### 4. What comes from the fork, and what we write
 
@@ -186,6 +212,9 @@ the engine must fit what M17 left, measured with the first build.
 - **Host (SIL):** the fork's frame, stream, slow-data and D-PRS tests; the K=3 code; a full call through the soft
   modem on a modeled GMSK and on an RRC 0.2 signal, with noise at 1 % and 3 % BER; the radio core test (memory,
   routed header, audio, deadlines); a `uiFlowTest` flow per new screen; the editor's mode tests.
+- **Test vectors:** mutara-codecs' encoder makes real D-STAR voice frames for the SIL receive and late-entry tests.
+  They are made on the host. They are committed as data only when the speech is synthesized, as `tests/data/voice`
+  is; never from recordings (AGENTS.md rule 2).
 - **Interop on the host:** the fork's replay through MMDVM's D-STAR receiver and decode by DSD-FME, run by
   `tools/ci.sh` when those tools are installed, skipped otherwise. They are test tools, never shipped; their
   licenses are checked before they are scripted.
@@ -193,8 +222,9 @@ the engine must fit what M17 left, measured with the first build.
   recorded D-STAR signal (no RF from the radio); with `--allow-rf`, a call from one Crucible radio to another, one
   HR_C6000 and one HR_C7000 each way; deviation and occupied bandwidth on the bench. The debug link gets a `dstar`
   view: header fields, sync count, frame errors, slow-data text.
-- **The owner, at the end:** a call to an Icom radio both ways, a repeater or hotspot with a reflector link, D-PRS
-  seen on APRS.
+- **The owner, stage 1:** receive from Dave's D-STAR radio (model to fill in): voice, callsigns, text, D-PRS.
+- **The owner, stage 2:** Dave's D-STAR radio (model to fill in) decodes our voice cleanly; then a repeater or hotspot
+  with a reflector link, and D-PRS seen on APRS.
 
 ## Options considered
 
@@ -219,10 +249,13 @@ the engine must fit what M17 left, measured with the first build.
 
 ## Open questions and recommended answers
 
-1. **Codec:** upstream's `mbe2400`, or the fork's `ambe2400`? Recommended: **upstream's**, after the host
-   cross-check; the fork's if its encoder is clearly better.
+1. **Codec:** stage 1 needs only the decoder. The encoder is decided for stage 2 with the host cross-check's numbers: the fork's codec, mbelib and mutara-codecs' `ambe_dstar`
+   (the quality reference), measured on the same speech and frames, and listened to. Recommended: **A**, upstream's
+   `mbe2400` improved with `ambe_dstar`'s pitch and voiced/unvoiced analysis; **B**, a slimmed `ambe_dstar` (a few KB
+   of state, no 128 KB stack), if the numbers say so (Decision 3). The fork's `ambe2400` stays the fallback.
 2. **Radios:** all six in 0.8.0, or the DM-32 first? Recommended: **all six**, with the HR_C6000 radios marked
-   untested in the bring-up records until a call works on air.
+   untested in the bring-up records until a call works on air. **Staging: decided** (2026-12-03): receive first on
+   every radio in 0.8.0, transmit after the owner's check (Decision 1).
 3. **Kind 9** to match the fork? Recommended: **yes**.
 4. **MY callsign:** its own field, or the radio name as the fork? Recommended: **its own field** in My radio, filled
    from the YSF callsign on first use.
@@ -231,16 +264,16 @@ the engine must fit what M17 left, measured with the first build.
 7. **Our hotspot:** leave D-STAR out? Recommended: **yes**.
 8. **AMBE patents:** the first-generation AMBE codec is in RadioFoundry's tree under MIT, and IMBE is already in every
    Crucible image. Recommended: the owner confirms that shipping it for D-STAR is acceptable, as for IMBE.
-9. **An Icom radio for the end test:** does the owner have one, or a D-STAR repeater in range? Recommended: the
-   owner says which, so the HIL plan names it.
+9. **A D-STAR radio for the end test: decided** (2026-12-03). The owner has one; its model goes in the HIL plan
+   (Decision 8).
 
 ## Plan
 
-1. Host cross-check of `mbe2400` against the fork's codec and mbelib (open question 1).
+1. Host cross-check against the fork's codec, mbelib and mutara-codecs (question 1). Test vectors from mutara-codecs.
 2. `core/fec` K=3 code; the air profile and fit; the soft modem's 2-level path at 4800 with host tests.
 3. Port the frame, stream, data and codeplug files with their tests; CREDITS.md.
 4. The engine and radio core glue; Home, the quick menu, My radio; the debug link view.
 5. Kind 9 in the three registries; the editor module; CSV.
 6. `CONFIG_DSTAR`, crucible.mk, `[ci] matrix`; sizes measured per radio.
 7. Docs: `docs/spec/dstar.md`, channel-modes.md 2.5 and 4, the feature matrix, the user guide, STE pages.
-8. HIL tests and the bench; the owner's Icom test at the end.
+8. Stage 1: receive HIL tests and the bench; the owner's receive check. Stage 2: the encoder, transmit, its tests.
