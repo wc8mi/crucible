@@ -83,6 +83,8 @@ void radio_m17_init(const hal_audio_t *audio);
 void radio_m17_seed(uint8_t vfo, const char dest[RADIO_M17_DEST_LEN]);
 // Beeps mixed into the stream while it runs (beep_mix): true when it added sound to the block. Audio task
 void radio_m17_set_mixer(bool (*mix)(int16_t *spk));
+// The mic is muted while gate() is true (beep_mic_echo): what it hears of a beep is encoded as silence. Audio task
+void radio_m17_set_mic_gate(bool (*gate)(void));
 // The mic leveling for M17 transmit (m17_voice_set_tx_level): an RMS target, or 0 for the manual gain (Q8) with only
 // the peak limit. Any task; a transmission takes it when it starts
 void radio_m17_set_tx_level(uint16_t rms, uint16_t manual_q8);

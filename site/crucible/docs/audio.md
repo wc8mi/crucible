@@ -57,6 +57,14 @@ The radio removes the DC part of the microphone signal before the digital gain. 
 **Settings > Sound** sets the key tones, the tone volume and each alert tone. The tone volume is 0 to 10. The default
 is 5.
 
+The talk permit tone tells you to speak. It plays in DMR, P25, NXDN, YSF and M17 when your voice starts to go on
+air. The radio does not transmit the tone. Some radios play one short beep immediately before they transmit. The call end
+tone plays when a digital call that you hear stops. A call that the radio only shows gives no call end tone.
+
+- **Settings > Sound > Talk permit tone** turns the talk permit tone on or off.
+- **Settings > Sound > Call end tone** turns the call end tone on or off.
+- On a DMR channel, set **Talk permit beeps** to off in the channel editor to stop both tones on that channel.
+
 ## Volume bar
 <!-- requires: VOLUME_BAR -->
 

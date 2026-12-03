@@ -36,6 +36,7 @@
 #include "ui/ui_svc.h"
 #include "storage/storage.h"
 #include "codeplug/codeplug_kv.h"
+#include "radio/radio_keys.h"	// the Settings > Sound tones' rows (the air tones test)
 #include "dmr/dmrPrivacy.h"
 #include "dmr/dmrAes.h"
 #include "dmr/dmrData.h"
@@ -523,11 +524,15 @@ static bool aes_test_reboot(uint8_t mode);
 static const hal_system_t fake_system = { .reboot = aes_test_reboot };
 #endif
 
+// RCT_EXTRA_CAPS: a build whose board has more (radioCoreTestAirHold: beeps that can't sound on air)
+#ifndef RCT_EXTRA_CAPS
+#define RCT_EXTRA_CAPS	0
+#endif
 const board_t board = {
 	.name = "fake",
 	.hwopts = fake_hwopts,
 	.hwopt_count = 1,
-	.caps = CAP_GPS,
+	.caps = CAP_GPS | RCT_EXTRA_CAPS,
 	.gps = &fake_gps,
 	.bands = bands,
 	.band_count = 4,
@@ -12382,6 +12387,324 @@ static void test_m17(void)
 }
 #endif	// CONFIG_M17
 
+#if CONFIG_AIR && CONFIG_BEEP
+// The talk permit and call end tones in the air modes (radio-features.md 4), each built mode the same way: the permit
+// when our voice goes on air, the call end tone when a call we played ends; neither with its switch off (Settings >
+// Sound) nor on a no-beep channel; none for a call only shown. A board whose beeps can't sound on air
+// (CAP_BEEP_NOT_ON_AIR, the radioCoreTestAirHold build) plays the short permit in a hold before keying, as DMR does
+typedef struct {
+	const char *name;
+	void (*setup)(void);		// the mode's channel at zone position 2, its engine running
+	void (*heard)(bool played);	// a far radio's call to its end: one we play, or one shown only
+	void (*done)(void);
+} air_tones_mode_t;
+
+static uint32_t beeps_asked(void)
+{
+	beep_stats_t b;
+	beep_get_stats(&b);
+	return b.played + b.no_stream;
+}
+
+static uint8_t beep_last(void)
+{
+	beep_stats_t b;
+	beep_get_stats(&b);
+	return b.last;
+}
+
+static void air_tones_set(bool permit, bool call_end)
+{
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	rs.talk_permit = permit;
+	int row = radio_tone_row(CODEPLUG_KEY_CALL_END_TONE);
+	CHECK(row >= 0);
+	if (call_end) {
+		rs.tones_off &= (uint8_t)~(1u << row);
+	} else {
+		rs.tones_off |= (uint8_t)(1u << row);
+	}
+	radio_set_settings(&rs);
+	run(20);
+	CHECK(sm.set.talk_permit == permit && radio_tone_off(sm.set.tones_off, BEEP_CALL_END) == !call_end);
+}
+
+// PTT held until the transmission is on air, then let go until it ends: the beeps asked for meanwhile
+static uint32_t air_tones_tx(void)
+{
+	uint32_t b0 = beeps_asked();
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++) {
+		run(10);
+	}
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	run(200);
+	return beeps_asked() - b0;
+}
+
+static uint32_t air_tones_rx(const air_tones_mode_t *m, bool played)
+{
+	uint32_t b0 = beeps_asked();
+	m->heard(played);
+	run(300);
+	CHECK(sm.view.state == RS_IDLE);
+	return beeps_asked() - b0;
+}
+
+static void air_tones_hold(void);
+
+static void air_tones_one(const air_tones_mode_t *m)
+{
+	bool early = (board.caps & CAP_BEEP_NOT_ON_AIR) != 0;
+	printf("# air tones: %s%s\n", m->name, early ? ", the permit before keying" : "");
+	m->setup();
+	air_tones_set(true, true);
+
+	// On air (or before keying): the permit, once
+	CHECK(air_tones_tx() == 1 && beep_last() == (early ? BEEP_TX_PERMIT_SHORT : BEEP_TX_PERMIT));
+	if (early) {
+		air_tones_hold();
+	}
+	// A call heard and played: the call end tone when it ends. One shown only: none
+	CHECK(air_tones_rx(m, true) == 1 && beep_last() == BEEP_CALL_END);
+	CHECK(air_tones_rx(m, false) == 0);
+
+	// Their switches off: none
+	air_tones_set(false, false);
+	CHECK(air_tones_tx() == 0);
+	CHECK(air_tones_rx(m, true) == 0);
+	air_tones_set(true, true);
+
+	// A no-beep channel: none
+	chans[3].no_beep = true;
+	req(RREQ_RELOAD, 0);
+	run(200);
+	CHECK(sm.view.ch.no_beep);
+	CHECK(air_tones_tx() == 0);
+	CHECK(air_tones_rx(m, true) == 0);
+	chans[3].no_beep = false;
+	req(RREQ_RELOAD, 0);
+	run(200);
+
+	m->done();
+}
+
+// The hold before keying: the short permit at PTT, keyed after it and after the hold's minimum, none on air; PTT let
+// go in the hold keys nothing; with the permit off it keys at once
+static void air_tones_hold(void)
+{
+	int keyed0 = hw.tx_calls;
+	uint32_t b0 = beeps_asked();
+	req(RREQ_PTT, 1);
+	CHECK(beeps_asked() == b0 + 1 && beep_last() == BEEP_TX_PERMIT_SHORT && hw.tx_calls == keyed0 && !hw.keyed);
+	run(20);
+	CHECK(hw.tx_calls == keyed0 && sm.view.state != RS_TX);	// the hold's minimum
+	run(600);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == keyed0 + 1 && beeps_asked() == b0 + 1);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++) {
+		run(10);
+	}
+	CHECK(sm.view.state == RS_IDLE && beeps_asked() == b0 + 1);
+	run(200);
+	// PTT let go during the hold: nothing keys
+	req(RREQ_PTT, 1);
+	run(10);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && sm.view.state == RS_IDLE);
+	// With the permit off it keys at once
+	air_tones_set(false, true);
+	b0 = beeps_asked();
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_calls == keyed0 + 2 && beeps_asked() == b0);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++) {
+		run(10);
+	}
+	CHECK(sm.view.state == RS_IDLE);
+	run(200);
+	air_tones_set(true, true);
+}
+
+#if CONFIG_P25
+static void at_p25_setup(void)
+{
+	setup_codeplug_p25();
+	codec_present = true;
+	start();
+	p25_defaults();
+	radio_p25_settings_t s;
+	radio_p25_settings(&s);
+	s.rx_tgid = 5;		// the selective squelch: talk group 5 plays, others show
+	radio_req_p25_settings(&s);
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	far_begin(P25_NAC_DEFAULT, 1001, false, 1);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running());
+}
+static void at_p25_heard(bool played)
+{
+	// Talk group 5 is played; 77 is shown only
+	far_begin(P25_NAC_DEFAULT, 1002, false, played ? 5 : 77);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(sm.view.state == RS_RX && ((sm.view.p25.flags & RADIO_P25_PLAYED) != 0) == played);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	far_begin(P25_NAC_DEFAULT, 1001, false, 1);	// back to listening
+}
+static void at_p25_done(void)
+{
+	far_stop();
+	p25_defaults();
+	aud.feed = false;
+}
+#endif
+
+#if CONFIG_NXDN
+static void at_nxdn_setup(void)
+{
+	setup_codeplug_nxdn();
+	codec_present = true;
+	start();
+	radio_nxdn_settings_t s = nxdn_default_set;
+	s.rx_ran = 1;
+	s.rx_gid = 30;		// the selective squelch: group 30 plays, others show
+	radio_req_nxdn_settings(&s);
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	nfar_begin(true, 1, 2001, false, 1);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running());
+}
+static void at_nxdn_heard(bool played)
+{
+	// Group 30 is played; 20 is shown only
+	nfar_begin(true, 1, 2002, false, played ? 30 : 20);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+	run(600);
+	CHECK(sm.view.state == RS_RX && ((sm.view.nxdn.flags & RADIO_NXDN_PLAYED) != 0) == played);
+	nxdn_engine_tx_stop(&nfar);
+	run(600);
+	nfar_begin(true, 1, 2001, false, 1);
+}
+static void at_nxdn_done(void)
+{
+	nfar_stop();
+	nxdn_defaults();
+	aud.feed = false;
+}
+#endif
+
+#if CONFIG_YSF
+static void at_ysf_setup(void)
+{
+	setup_codeplug();
+	add(3, "YSF", 446100000, RADIO_MODE_DMR, false, 2);	// zone Local, position 2
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 12, .rx_dgid = 12 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	codec_present = true;
+	start();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	yfar_begin(12);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+}
+static void at_ysf_heard(bool played)
+{
+	// Our DG-ID is played; another is shown only
+	yfar_begin(played ? 12 : 44);
+	CHECK(ysf_engine_tx_prepare(&yfar) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(800);
+	CHECK(sm.view.state == RS_RX && ((sm.view.ysf.flags & RADIO_YSF_PLAYED) != 0) == played);
+	ysf_engine_tx_stop(&yfar);
+	run(600);
+	yfar_begin(12);
+}
+static void at_ysf_done(void)
+{
+	yfar_stop();
+	aud.feed = false;
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
+#if CONFIG_M17
+static void at_m17_setup(void)
+{
+	setup_codeplug();
+	add(3, "M17 simp", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_M17;
+	chans[3].system = 0xFF;
+	stored_m17[3] = (m17_chan_t){ .can = 5, .hear_any = false, .dest = "" };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	codec_present = true;
+	start();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running() && !(sm.view.m17.flags & RADIO_M17_NO_CALL));
+}
+static void at_m17_heard(bool played)
+{
+	// Our CAN is played; another is shown only
+	bool rx = false, heard_played = false;
+	mfar_build("N1ABC", "ALL", played ? 5 : 7, 0, 30);
+	for (int i = 0; i < 400 && !mfar_done(); i++) {
+		run(30);
+		rx |= sm.view.state == RS_RX;
+		heard_played |= (sm.view.m17.flags & RADIO_M17_PLAYED) != 0;
+	}
+	run(300);
+	CHECK(rx && heard_played == played);
+}
+static void at_m17_done(void)
+{
+	aud.feed = false;
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
+static void test_air_tones(void)
+{
+	static const air_tones_mode_t modes[] = {
+#if CONFIG_P25
+		{ "P25", at_p25_setup, at_p25_heard, at_p25_done },
+#endif
+#if CONFIG_NXDN
+		{ "NXDN", at_nxdn_setup, at_nxdn_heard, at_nxdn_done },
+#endif
+#if CONFIG_YSF
+		{ "YSF", at_ysf_setup, at_ysf_heard, at_ysf_done },
+#endif
+#if CONFIG_M17
+		{ "M17", at_m17_setup, at_m17_heard, at_m17_done },
+#endif
+	};
+	for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+		air_tones_one(&modes[i]);
+	}
+}
+#endif
+
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)
 // The air modes with DMR in a watch, without YSF in it: P25 + DMR and NXDN + DMR take turns the same way
 static void test_air_dmr_dual(void)
@@ -14848,6 +15171,13 @@ static void test_detour(void)
 
 int main(void)
 {
+#if RCT_AIR_HOLD_ONLY
+	// The board's beeps can't sound on air (RCT_EXTRA_CAPS): only the air modes' tones, which keep apart for it
+	test_air_tones();
+	CHECK(rekeys == 0);
+	printf("# radioCoreTestAirHold: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
 	test_tx_limit_op();
 	test_startup();
 #if CONFIG_SATELLITE_TLE
@@ -15006,6 +15336,9 @@ int main(void)
 #endif
 #if CONFIG_M17
 	test_m17();
+#endif
+#if CONFIG_AIR && CONFIG_BEEP
+	test_air_tones();
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)
 	test_air_dmr_dual();

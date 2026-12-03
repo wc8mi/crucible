@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Beeps and alert tones (docs/spec/radio-features.md 4): short tone patterns synthesized as 8 kHz PCM and played
 // through the board's PCM audio (hal_audio_t), so they follow the volume knob like received audio does.
 //
@@ -21,16 +22,16 @@ typedef enum {
 	BEEP_NONE,
 	BEEP_KEY,		// a key press
 	BEEP_ERROR,		// a key that does nothing here, a refused request
-	BEEP_TX_PERMIT,		// DMR: on air, talk now
+	BEEP_TX_PERMIT,		// digital modes: on air, talk now
 	BEEP_TX_DENY,		// PTT refused, or the transmission was cut (time-out)
-	BEEP_CALL_END,		// DMR: the call heard has ended
+	BEEP_CALL_END,		// digital modes: the call heard has ended
 	BEEP_TOT_WARN,		// the TX time-out is near
 	BEEP_BATTERY_LOW,
 	BEEP_BATTERY_CRIT,
 	BEEP_SCAN_HOLD,		// the scan stopped on a signal (unused by default)
 	BEEP_EMERGENCY,		// DMR: someone's emergency heard (alarm or emergency call; core/dmr/dmr_emergency.h)
 	BEEP_MESSAGE,		// a text message arrived (the UI, if Settings > Sound > Message tone)
-	BEEP_TX_PERMIT_SHORT,	// DMR: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
+	BEEP_TX_PERMIT_SHORT,	// digital modes: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
