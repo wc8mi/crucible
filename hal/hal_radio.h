@@ -134,12 +134,15 @@ typedef struct {
 	void (*pcm_mic_gain)(int8_t db);
 	// Optional: route the transmit microphone to the PCM ADC without arming RF. Restore receive routing on false.
 	void (*pcm_mic_route)(bool on);
-	// Optional: the microphone ADC's analog gain for digital voice (DMR, and the voice the air interface frames),
-	// in the chip's own steps relative to the board's level (the Mic input setting, HAL_MIC_INPUT_MIN..MAX). It sets
-	// how hot the samples reach the shared chain (mic_pcm_db, gain, leveler), so a mic that clips before it can be
-	// turned down. Applied now in DMR mode and at every entry to it. Radio task only. NULL = no such gain
+	// Optional: the microphone's analog input gain, in the chip's own steps either side of the board's level for the
+	// mode in force (the Mic input setting or the step Mic input Auto learned, HAL_MIC_INPUT_MIN..MAX): FM's level
+	// plus steps in FM, the digital level plus steps in DMR and the voice the air interface frames. It sets how hot
+	// the samples reach the shared chain (mic_pcm_db, gain, leveler), so a mic that clips before it can be turned
+	// down. Applied now when that mode's mic path is live, a transmission included, else at the next mode entry or
+	// transmit start. Radio task only. NULL = no such gain
 	void (*mic_input)(int8_t steps);
-	// Optional: mic_input's size of step in dB, the coarser where its chips differ. 0 is read as 1
+	// Optional, with mic_input: dB one step moves, for Mic input Auto's dead band (core/audio/mic_auto.h). 0 reads
+	// as 1
 	uint8_t mic_input_db;
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.

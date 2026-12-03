@@ -280,6 +280,7 @@ static uint8_t rx_audio_preferences[UI_SET_RX_AUDIO_LEVELS - UI_SET_RX_AGC_DMR +
 static uint8_t rx_agc_m17;	// M17's choice: its id came later, past the range
 #endif
 static int8_t tx_audio_preferences[UI_SET_MIC_INPUT - UI_SET_TX_LEVEL_DMR + 1];	// past the table: kept here
+static int32_t mic_auto_chosen = 1;	// Mic input Auto: on, as a new radio starts
 // Digital AGC (radio/digital_agc.h), past the table too, held as settings_t holds them: the switches as manual bits
 // (0 = both On, as the store starts), P25 and NXDN as a choice + 1 (0 = unset)
 static uint8_t agc_manual, agc_tx_p25, agc_tx_nxdn;
@@ -352,6 +353,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return mdc_default[id - UI_SET_MDC_ID];
 	if (id == UI_SET_CALLSIGNS)
 		return callsigns_phonetic;
+	if (id == UI_SET_MIC_AUTO)
+		return mic_auto_chosen;
 	if (id == UI_SET_SPEAKER)
 		return hal_speaker_set(board.audio, speaker_chosen);
 	if (id == UI_SET_FM_RX_LEVEL)
@@ -489,6 +492,10 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		callsigns_phonetic = value;
 		return true;
 	}
+	if (id == UI_SET_MIC_AUTO) {
+		mic_auto_chosen = value != 0;
+		return true;
+	}
 	if (id == UI_SET_SPEAKER) {
 		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
 			return false;
@@ -516,6 +523,26 @@ WEAK bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return true;
 	}
 	return ui_svc_ram_set(id, value);
+}
+
+// Mic input Auto's stand-in: a learned step the UI can show and reset (ui_svc_mic_auto_learn sets one in a test)
+static int8_t mic_auto_learned;
+static int8_t mic_auto_avg = -96;
+void ui_svc_mic_auto_learn(int8_t step, int8_t avg_db)
+{
+	mic_auto_learned = step;
+	mic_auto_avg = avg_db;
+}
+WEAK int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg)
+{
+	*avg_db = mic_auto_avg;
+	*have_avg = mic_auto_avg > -96;
+	return mic_auto_chosen ? mic_auto_learned : tx_audio_preferences[UI_SET_MIC_INPUT - UI_SET_TX_LEVEL_DMR];
+}
+WEAK void ui_svc_mic_auto_poll(bool transmitting) { (void)transmitting; }
+WEAK void ui_svc_mic_auto_reset(void)
+{
+	mic_auto_learned = 0;
 }
 
 #if CONFIG_MIC_TEST
