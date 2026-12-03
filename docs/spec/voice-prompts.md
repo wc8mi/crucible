@@ -17,12 +17,13 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Phrase list (`core/ui/voice/phrases.txt`, 2.1), the sentence builder (9), the tool's `say` with the same rules | Written, host tested against each other |
 | Voice catalogs for other languages, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
 | Settings, Say again and Say status, the debug link's `vprompt` view and RADIO op, About (10) | Written, host tested |
-| Prompts as the UI moves (levels 1 to 3), DMR ducking | Not written |
+| Prompts the radio starts: channel, zone, mode and VFO changes, the scan stop, the caller; a key stops a prompt; DMR ducking (10.1) | Written, host tested |
+| Prompts for menu rows, values and typed text (levels 1 to 3) | Not written |
 | The flasher's Voice prompts page | Not written |
 
 `CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
 the firmware builds the reader, the decoder, the player, the sentence builder, the settings and the two key actions
-(10). The UI does not speak on its own yet.
+(10), and the prompts the radio starts by itself (10.1). Menus and typed text do not speak yet.
 
 ## 2. Keys
 
@@ -194,7 +195,8 @@ Which radio has which row is on its hardware page and in [the feature matrix](..
 
 The audio side plays the ring through `beep_play_pcm`, a PCM source on the beep path: the same streams (its own, or
 mixed into the DMR voice stream), lead-in, speaker route and microphone echo rules as a tone. Level 100 plays the
-source at about half of full scale, as a tone of that level. A block the radio task has not filled plays as silence
+source at about half of full scale, as a tone of that level. Mixed into the DMR voice stream, the stream under it plays
+at a quarter (-12 dB) while the prompt plays; a tone beep leaves it as it is. A block the radio task has not filled plays as silence
 and is counted (`underruns`). The pack's gap separates clips.
 
 ## 9. Sentences
@@ -249,4 +251,32 @@ in Settings or with a key function set in the codeplug.
 The pack loads, header only, when the radio task starts. About shows its language and version ("Voice pack: en
 202612031", or none). The debug link's `vprompt` view, its RADIO op 120 and the support info's `voice.*` keys show the
 rest ([debuglink.md](debuglink.md)).
+
+### 10.1 Prompts the radio starts
+
+The radio task speaks these by itself, at the Voice prompts level set. Off speaks none.
+
+| Event | Level 1 | Level 2 | Level 3 |
+|---|---|---|---|
+| A request moves the radio to another channel (step, position, zone) | The channel's number in its zone | The zone's name if the zone changed, then the channel's name | As level 2 |
+| A request moves the VFO or turns it on or off | Nothing in the VFO; the channel's number when leaving it | The VFO frequency, or the channel's name when leaving it | As level 2 |
+| A mode change on the same channel | The mode's letters ("D M R") | As level 1 | As level 1 |
+| A scan stops on a channel | Nothing | The channel's name, or the VFO frequency | As level 2 |
+| A received call ends (DMR, P25, NXDN, YSF, M17) | Nothing | Nothing | The caller |
+
+A "request that moves the radio" is one that retunes (`RQ_RETUNES`): the same requests that end a scan. The radio
+compares the zone, the position, the VFO and its frequency and the mode before and after it; a request that changes
+none says nothing. A name speaks as words the pack has and the rest spelled (9).
+
+The caller is, in order: the DMR talker alias, the contact's name or the DMR ID database's text, YSF's or M17's
+callsign; else the caller's ID as digits. A first word of 3 to 8 letters and digits, with both, is a callsign and is
+spelled ("KF8S Dave" says "K F 8 S"); other text speaks as a name.
+
+The scan stop and the caller wait until nothing is heard or sent, no beep plays and no prompt plays. The scan stop is
+dropped when the scan leaves the channel first, or the user moves the radio. Either is dropped 30 s after its event
+(`RADIO_SAY_DUE_MS`). When both wait, the channel speaks first.
+
+A new key stops the prompt playing: every key press, long press or encoder step except PTT, Monitor, Monitor (hold), Say
+again and Say status. The UI sets the player's stop flag (`ui_svc_say_stop`), with no request. A key that moves the
+radio then starts its own prompt.
 

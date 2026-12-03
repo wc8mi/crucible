@@ -375,7 +375,10 @@ bool beep_gen_block(beep_gen_t *g, int16_t *pcm, unsigned count)
 }
 
 #if CONFIG_VOICE_PROMPTS
-// A BEEP_PCM block into spk, scaled as a tone of the same level (cb_gen.amp, Q15)
+// The voice stream under a prompt: a quarter, -12 dB (voice-prompts.md 10), so the words stay clear over a call
+#define PCM_DUCK_SHIFT	2
+
+// A BEEP_PCM block into spk, scaled as a tone of the same level (cb_gen.amp, Q15), over the voice stream ducked
 static bool pcm_mix(int16_t *spk)
 {
 	static int16_t pcm[AUDIO_BLOCK_SAMPLES];	// audio side only; off the callback's stack
@@ -385,7 +388,7 @@ static bool pcm_mix(int16_t *spk)
 		cb_active = false;	// this block is its last
 	}
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-		int32_t out = spk[i] + (((int32_t)pcm[i] * cb_gen.amp) >> 15);
+		int32_t out = (spk[i] >> PCM_DUCK_SHIFT) + (((int32_t)pcm[i] * cb_gen.amp) >> 15);
 		spk[i] = (int16_t)(out > 32767 ? 32767 : out < -32768 ? -32768 : out);
 	}
 	return true;

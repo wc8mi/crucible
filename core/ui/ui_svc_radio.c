@@ -568,6 +568,13 @@ void ui_svc_say(uint8_t what)
 #endif
 
 #if CONFIG_VOICE_PROMPTS
+void ui_svc_say_stop(void)
+{
+	if (voice_busy()) {
+		voice_stop();
+	}
+}
+
 bool ui_svc_voice_pack(char *out, size_t len)
 {
 	const voice_pack_t *p = voice_play_pack();
