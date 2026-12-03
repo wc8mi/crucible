@@ -48,6 +48,7 @@ typedef struct {
 	const char *banner;	// banner title, "" = none
 	const char *toast;	// "" = none
 	const char *query;	// Find text so far, "" = none
+	const char *row;	// the focused row's label as shown, "" off a list (the debug link's ui.row: a test finds a row)
 	uint32_t draws;		// frames drawn so far
 	bool strip_drawn;	// the last frame drew the status strip with the state pill or a merged title (P2)
 	bool dual;		// the UI runs dual watch: it has taken over a watch the debug link started

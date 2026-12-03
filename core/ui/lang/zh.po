@@ -866,6 +866,11 @@ msgid "%: charge soon"
 msgstr "%：请尽快充电"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MIC_TEST_UNAVAILABLE"
+msgid "Not now: the radio is busy"
+msgstr "现在不行：电台忙"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "P25_PARROT_UNAVAILABLE"
 msgid "Unavailable"
 msgstr "不可用"
@@ -4581,6 +4586,11 @@ msgid "Mic gain"
 msgstr "麦克风增益"
 
 #: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TITLE"
+msgid "Mic test"
+msgstr "麦克风测试"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_AGC"
 msgid "Mic AGC"
 msgstr "麦克风 AGC"
@@ -5116,6 +5126,81 @@ msgid "Any"
 msgstr "任意"
 
 #: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TOO_QUIET"
+msgid "Too quiet"
+msgstr "太小"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_GOOD"
+msgid "Good"
+msgstr "良好"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TOO_LOUD"
+msgid "Too loud"
+msgstr "太大"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_CLIPPING"
+msgid "Clipping"
+msgstr "过载"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TALK"
+msgid "Talk now"
+msgstr "请说话"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_NO_AUDIO"
+msgid "No mic audio"
+msgstr "无麦克风音频"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_STARTING"
+msgid "Starting"
+msgstr "正在启动"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_FM_NOT_MEASURED"
+msgid "FM isn't measured"
+msgstr "不测量 FM"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_LEVEL"
+msgid "Speech"
+msgstr "语音"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_PEAK"
+msgid "Peak"
+msgstr "峰值"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_CLIPS"
+msgid "Clipped samples"
+msgstr "过载次数"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_RX_PAUSED"
+msgid "Receive paused, no RF"
+msgstr "接收暂停，无射频"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_AGC_LIFTS"
+msgid "AGC on: lifts quiet speech"
+msgstr "AGC：增大小声"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_HINT"
+msgid "Up Down: gain  Back: exit"
+msgstr "上下：增益  返回：退出"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
+msgid "Mic AGC sets the level"
+msgstr "麦克风 AGC 设定电平"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_NOT_ON_THIS_RADIO"
 msgid "Not on this radio"
 msgstr "本机不支持"
@@ -5159,11 +5244,6 @@ msgstr "麦克风增益：本版本无"
 msgctxt "SET_WHY_P25_TX_LEVEL_SETS_LEVEL"
 msgid "P25 TX level sets the level"
 msgstr "P25 发射电平设定电平"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
-msgid "Mic AGC sets the level"
-msgstr "麦克风 AGC 设定电平"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"

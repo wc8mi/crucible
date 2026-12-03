@@ -679,6 +679,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		return;
 	case UI_SET_MIC_GAIN:		// the board's gain (FM and DMR) or DMR's sample scaling (radio/mic_gain.h)
 		apply_mic_gain(value, ui_svc_setting_get(UI_SET_MIC_AGC) != 0);
+#if CONFIG_MIC_TEST
+		if (radio_mic_test_state() == MIC_TEST_ON)
+			(void)radio_req_mic_test(RADIO_MIC_TEST_GAIN);	// the tester's reading follows the new gain
+#endif
 		return;
 	case UI_SET_AGC_TX_AUTO:	// the leveling targets of the profiles (ambeVoice.h, p25Voice.h); 0 = the manual gain
 	case UI_SET_TX_LEVEL_DMR:
@@ -723,6 +727,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 					  (agc ? VOCODER_OPT_AGC : 0u));
 		if (id == UI_SET_MIC_AGC) {
 			apply_mic_gain(ui_svc_setting_get(UI_SET_MIC_GAIN), agc);
+#if CONFIG_MIC_TEST
+			if (radio_mic_test_state() == MIC_TEST_ON)
+				(void)radio_req_mic_test(RADIO_MIC_TEST_GAIN);
+#endif
 		}
 		return;
 	}
@@ -817,6 +825,12 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	}
 	rs_send(&was);
 }
+
+#if CONFIG_MIC_TEST
+bool ui_svc_mic_test(uint8_t command) { return radio_req_mic_test(command); }
+uint8_t ui_svc_mic_test_state(void) { return radio_mic_test_state(); }
+void ui_svc_mic_test_view(mic_test_view_t *out) { mic_test_view(out); }
+#endif
 
 #if CONFIG_P25_PARROT
 bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target)

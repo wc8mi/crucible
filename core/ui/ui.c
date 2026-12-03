@@ -146,6 +146,8 @@ void ui_get_status(ui_app_status_t *st)
 		st->toast = "";
 	if (st->query == NULL)
 		st->query = "";
+	if (st->row == NULL)
+		st->row = "";
 }
 
 static void ui_task(void *arg)
