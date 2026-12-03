@@ -62,10 +62,10 @@ level while you talk in a digital mode:
 | The microphone signal touches the limit. | The level goes down one step at once. |
 | You speak quietly for 1 s. | The level goes up one step. The target is -25 dBFS. |
 | You speak loudly for 1 s. | The level goes down one step. |
-| You stop speaking. | The level stays the same. |
+| You do not talk. | The level stays the same. |
 
 The radio keeps the level after power-off. FM uses the same level. The radio does not measure the level in FM.
-When **Mic input auto** is on, the **Mic input** row is dimmed.
+When **Mic input auto** is on, the radio dims the **Mic input** row.
 
 **Settings > My radio > Mic level** shows the level and your speech level in the last transmission. To start again,
 select **Settings > My radio > Reset mic level**, then select **Yes, reset**. The level goes back to 0.

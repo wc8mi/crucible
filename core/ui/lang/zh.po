@@ -5523,7 +5523,7 @@ msgstr "麦克风电平已重置"
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_ASK"
 msgid "Forget the learned mic level? Auto learns it again."
-msgstr "清除已学习的麦克风电平？自动将重新学习。"
+msgstr "清除已学习的麦克风电平？自动重新学习。"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_TITLE"
