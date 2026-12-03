@@ -38,6 +38,16 @@
 #define ADV_BELOW_DIAG_N	0
 #endif
 
+// Talk & listen: Mic test (CONFIG_MIC_TEST) sits under Mic gain and moves the rows below it down one, as ADV_BELOW_DIAG
+#if CONFIG_MIC_TEST
+#define TL_BELOW_MIC		"down "
+#define TL_BELOW_MIC_N		1
+#define TL_ABOVE_MIC		"up "	// from below Mic test, Mic gain is one row further up
+#else
+#define TL_BELOW_MIC		""
+#define TL_BELOW_MIC_N		0
+#define TL_ABOVE_MIC		""
+#endif
 // Talk & listen's Digital AGC rows, reached with up from its first row (the list wraps to its end). The rows a build
 // lacks are not there. Mic input is three up; below it the rows after the TX levels
 #if CONFIG_YSF
@@ -99,7 +109,7 @@
 #else
 #define TLD_YSF ""
 #endif
-#define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
+#define HEAR_ALL_DEFAULT	"ok 7 3 " TL_BELOW_MIC "down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
 #define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
 #define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
 // Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
@@ -152,7 +162,7 @@ typedef struct {
 	  "screen=message focus=Full_message", 1, false }, \
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
-#define TALK_BACK	"ok 7 3 down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+#define TALK_BACK	"ok 7 3 " TL_BELOW_MIC "down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 // Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
 #if CONFIG_NXDN
@@ -1187,8 +1197,8 @@ static const flow_t flows[] = {
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", "ok 7 3 down down down down", "shows=FM_broadcast_step",
 	  7, false },
-	{ "11 dual watch talk back on", "", "ok 7 3 down down down down down down down down down down down down ok",
-	  "shows=Dual_watch_talk_back", 16, false },
+	{ "11 dual watch talk back on", "", "ok 7 3 " TL_BELOW_MIC "down down down down down down down down down down down down ok",
+	  "shows=Dual_watch_talk_back", 16 + TL_BELOW_MIC_N, false },
 	{ "11 dual watch: anonymous DMR sync does not become a call", TALK_BACK, "tune:b rx:0,0,g rxend wait:300",
 	  "dual=1 sel=A calls=0 hides=DMR_call", 0, false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
@@ -1587,8 +1597,8 @@ static const flow_t flows[] = {
 	{ "S TX timeout to the radio", "", "ok 7 3 down ok", "radio_tot=300", 5, false },
 #if CONFIG_SCAN
 	// Settings > Talk & listen > Scan resume, Scan delay, Scan hold. Scan resume: Carrier on a new radio, then Time, Stop
-#define SCAN_RESUME_ROW	"ok 7 3 down down down down down down down down down"
-	{ "S scan resume row", "", SCAN_RESUME_ROW, "screen=group focus=Scan_resume shows=Carrier scan_resume=1", 12,
+#define SCAN_RESUME_ROW	"ok 7 3 " TL_BELOW_MIC "down down down down down down down down down"
+	{ "S scan resume row", "", SCAN_RESUME_ROW, "screen=group focus=Scan_resume shows=Carrier scan_resume=1", 12 + TL_BELOW_MIC_N,
 	  false },
 	{ "S scan resume: Time, then Stop", SCAN_RESUME_ROW, "ok ok", "focus=Scan_resume shows=Stop scan_resume=2", 2,
 	  false },
@@ -1597,12 +1607,12 @@ static const flow_t flows[] = {
 	// Scan delay: 5 s on a new radio; OK steps through the choices; a wait no choice has (the debug link's) is shown in
 	// seconds and kept until a choice is made. Stop doesn't wait after a signal: dimmed, and OK says why
 #define SCAN_DELAY_ROW	SCAN_RESUME_ROW " down"
-	{ "S scan delay row", "", SCAN_DELAY_ROW, "screen=group focus=Scan_delay shows=5_s scan_delay=5000", 13, false },
+	{ "S scan delay row", "", SCAN_DELAY_ROW, "screen=group focus=Scan_delay shows=5_s scan_delay=5000", 13 + TL_BELOW_MIC_N, false },
 	{ "S scan delay: 10 s, then 15 s", SCAN_DELAY_ROW, "ok ok", "focus=Scan_delay shows=15_s scan_delay=15000", 2,
 	  false },
 	{ "S scan delay: past 15 s back to 1 s", SCAN_DELAY_ROW " ok ok", "ok", "shows=1_s scan_delay=1000", 1, false },
 	{ "S scan delay set elsewhere: shown in seconds", "scandelay:2500", SCAN_DELAY_ROW,
-	  "focus=Scan_delay shows=2.5_s scan_delay=2500", 13, false },
+	  "focus=Scan_delay shows=2.5_s scan_delay=2500", 13 + TL_BELOW_MIC_N, false },
 	{ "S scan delay in Stop: dimmed", SCAN_RESUME_ROW " ok ok down", "ok",
 	  "focus=Scan_delay scan_delay=5000 toast=Not_used_with_Scan_resume_Stop", 1, false },
 	{ "S scan delay in Time: editable", SCAN_RESUME_ROW " ok down", "ok", "focus=Scan_delay scan_delay=10000 toast=none",
@@ -1610,7 +1620,7 @@ static const flow_t flows[] = {
 	// Scan hold: 5 s on a new radio, time mode's only: dimmed in Carrier (and Stop), and OK says why; in Time it steps
 	// through the choices; a hold no choice has is shown in seconds
 #define SCAN_HOLD_ROW	SCAN_DELAY_ROW " down"
-	{ "S scan hold row", "", SCAN_HOLD_ROW, "screen=group focus=Scan_hold shows=5_s scan_hold=5", 14, false },
+	{ "S scan hold row", "", SCAN_HOLD_ROW, "screen=group focus=Scan_hold shows=5_s scan_hold=5", 14 + TL_BELOW_MIC_N, false },
 	{ "S scan hold: dimmed in Carrier", SCAN_HOLD_ROW, "ok",
 	  "focus=Scan_hold scan_hold=5 toast=Only_with_Scan_resume_Time", 1, false },
 	{ "S scan hold: Time, then 10 s", SCAN_RESUME_ROW " ok down down", "ok",
@@ -1668,14 +1678,14 @@ static const flow_t flows[] = {
 #endif
 	{ "S hear all by default: not on FM", HEAR_ALL_DEFAULT " chhz:3,146520000", "dlpos:3", "mode=fm hearall=0", 0,
 	  false },
-	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12,
+	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12 + TL_BELOW_MIC_N,
 	  false },
 	{ "S hear all by default: a zone scan from FM", HEAR_ALL_DEFAULT " chhz:3,146520000 dlpos:3", "ok 6 1",
 	  "scanning=1 hearall=0 scanhearall=1", 3, false },
 	{ "S hear all by default off: a zone scan from FM", "chhz:3,146520000 dlpos:3", "ok 6 1",
 	  "scanning=1 scanhearall=0", 3, false },
 	{ "S hear all by default turned on during a zone scan", "chhz:3,146520000 dlpos:3 ok 6 1", HEAR_ALL_DEFAULT,
-	  "scanning=1 scanhearall=1", 12, false },
+	  "scanning=1 scanhearall=1", 12 + TL_BELOW_MIC_N, false },
 #if CONFIG_DUAL_WATCH
 	// Dual watch latches each side once per watch, at the receiver's look at it; the core keeps each side's latch
 	// across hops, so BACK on one side stays until the watch ends, and a side changed in the watch gets it
@@ -1711,7 +1721,7 @@ static const flow_t flows[] = {
 	  "back tune:a tune:b", "dual=1 pos=5 mode=p25 hearall=0", 1, false },
 #endif
 #endif
-	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down ok", "set70=0", 10, false },
+	{ "S mic noise reduction off", "", "ok 7 3 " TL_BELOW_MIC "down down down down down down ok", "set70=0", 10 + TL_BELOW_MIC_N, false },
 #if CONFIG_TX_MIC_LIMITER
 	// The Digital AGC rows sit near the end of Talk & listen (TL_* above): with a switch On its rows are dimmed and
 	// show the radio's default; Off, the user's value. Set on one radio, read on another's RX audio levels
@@ -1838,16 +1848,39 @@ static const flow_t flows[] = {
 #endif
 #endif
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
-	{ "S mic AGC on", "", "ok 7 3 down down down down down ok", "set71=1 shows=AGC", 9, false },
-	{ "S mic gain while AGC is on", "ok 7 3 down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
+	{ "S mic AGC on", "", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "set71=1 shows=AGC", 9 + TL_BELOW_MIC_N, false },
+	{ "S mic gain while AGC is on", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "up " TL_ABOVE_MIC "ok",
+	  "toast=Mic_AGC_sets set13=5", 2 + TL_BELOW_MIC_N, false },
+#if CONFIG_MIC_TEST
+	// Settings > Talk & listen > Mic test, under Mic gain: the verdict, Up and Down change Mic gain, Back gives the
+	// receiver back. The figures and notes a small display has no room for are checked on the DM-1701 (flows_k)
+#define MIC_TEST_OPEN	"ok 7 3 down down down down down ok"
+	{ "S mic test opens", "dlmode:dmr", MIC_TEST_OPEN, "screen=mictest shows=Mic_test shows=Talk_now shows=Mic_gain", 9,
+	  false },
+	{ "S mic test: a good level", "dlmode:dmr " MIC_TEST_OPEN, "mictest:good", "screen=mictest shows=Good", 0, false },
+	{ "S mic test: too quiet", "dlmode:dmr " MIC_TEST_OPEN, "mictest:quiet", "shows=Too_quiet shows=Raise_Mic_gain", 0, false },
+	{ "S mic test: too loud", "dlmode:dmr " MIC_TEST_OPEN, "mictest:loud", "shows=Too_loud shows=Lower_Mic_gain", 0, false },
+	{ "S mic test: clipping", "dlmode:dmr " MIC_TEST_OPEN, "mictest:clip", "shows=Clipping shows=Lower_Mic_gain", 0, false },
+	{ "S mic test: the stream stopped", "dlmode:dmr " MIC_TEST_OPEN, "mictest:none", "shows=No_mic_audio", 0, false },
+	{ "S mic test: Up raises Mic gain", "dlmode:dmr " MIC_TEST_OPEN, "up up", "screen=mictest set13=7 shows=7", 2,
+	  false },
+	{ "S mic test: Down lowers Mic gain, stops at 0", "dlmode:dmr " MIC_TEST_OPEN,
+	  "down down down down down down", "screen=mictest set13=0", 6, false },
+	{ "S mic test: Mic AGC holds the gain", "dlmode:dmr ok 7 3 " TL_BELOW_MIC "down down down down down ok long:back "
+	  MIC_TEST_OPEN, "up", "screen=mictest toast=Mic_AGC_sets set13=5", 1, false },
+	{ "S mic test: refused while the radio is busy", "mictest:busy", MIC_TEST_OPEN,
+	  "screen=group focus=Mic_test toast=Not_now", 9, false },
+	{ "S mic test: Back returns to its row", "dlmode:dmr " MIC_TEST_OPEN, "back", "screen=group focus=Mic_test", 1,
+	  false },
+#endif
 #if CONFIG_P25
 #if CONFIG_P25_TX_AGC
 	// P25 levels the mic itself while its TX level is in force (Digital AGC TX On: the radio's -30 dBFS)
 	{ "S P25 mic gain is dimmed by P25 TX level", "dlmode:p25 ok 7 3 down down down down", "ok",
 	  "focus=Mic_gain toast=P25_TX_level_sets set13=5", 1, false },
 #else
-	{ "S P25 mic gain is editable with AMBE AGC on", "dlmode:p25 ok 7 3 down down down down down ok",
-	  "up ok up up up ok", "set71=1 set13=8", 6, false },
+	{ "S P25 mic gain is editable with AMBE AGC on", "dlmode:p25 ok 7 3 down down down down down " TL_BELOW_MIC "ok",
+	  "up " TL_ABOVE_MIC "ok up up up ok", "set71=1 set13=8", 6 + TL_BELOW_MIC_N, false },
 #endif
 #endif
 	{ "S message tone", "", "msg:9991234,Hi", "beep=2", 0, false },
@@ -1857,7 +1890,7 @@ static const flow_t flows[] = {
 	{ "S signaling tones group opens", "", "ok 7 up up ok down down down down down down",
 	  "screen=group shows=Start_steps", 11, false },
 	// An action row's id is a number of its own: with Mic AGC on, "Idle steps" (id 13) must not show Mic gain's "AGC"
-	{ "S signaling tones with Mic AGC on: no AGC on the steps rows", "ok 7 3 down down down down down ok back back back back",
+	{ "S signaling tones with Mic AGC on: no AGC on the steps rows", "ok 7 3 " TL_BELOW_MIC "down down down down down ok back back back back",
 	  "ok 7 up up ok down down down down down down down down", "screen=group shows=Idle_steps hides=AGC", 14, false },
 	{ "S signaling tones: a chain's steps open", "ok 7 up up ok down down down down down down", "ok",
 	  "screen=sig-chain shows=Step_1", 1, false },
@@ -2503,6 +2536,15 @@ static const flow_t flows_mono[] = {
 // DM-1701 key map only: the top side key, long waits
 static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
+#if CONFIG_MIC_TEST
+	// The mic tester's figures and notes, on a display with room for them
+	{ "K mic test: figures and the paused receiver", "dlmode:dmr " MIC_TEST_OPEN, "mictest:good",
+	  "shows=Good shows=Speech shows=-31_dBFS shows=Mic_gain shows=Receive_paused hides=FM_isn't", 0, false },
+	{ "K mic test: clipped samples counted", "dlmode:dmr " MIC_TEST_OPEN, "mictest:clip", "shows=Clipping shows=37", 0,
+	  false },
+	{ "K mic test on FM: says FM isn't measured", "dlmode:fm", MIC_TEST_OPEN, "screen=mictest shows=FM_isn't_measured",
+	  9, false },
+#endif
 #if CONFIG_P25
 	// Large text dual watch keeps the caller under the receiving channel where the name keeps its size (not on a
 	// 128x64 panel, which has room for the names alone)

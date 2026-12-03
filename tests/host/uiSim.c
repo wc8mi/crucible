@@ -156,6 +156,13 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "zone_offer", "zoneoffer:9991234 ctx" },
 	{ "zone_offer_preview", "zoneoffer:9991234 ctx 2" },
 	{ "zone_offer_ch", "zoneoffer:9991234,c ctx" },
+#if CONFIG_MIC_TEST
+	{ "mic_test", "dlmode:dmr ok 7 3 down down down down down ok" },	// Settings > Talk & listen > Mic test
+	{ "mic_test_good", "dlmode:dmr ok 7 3 down down down down down ok mictest:good" },
+	{ "mic_test_quiet", "dlmode:dmr ok 7 3 down down down down down ok mictest:quiet" },
+	{ "mic_test_clip", "dlmode:dmr ok 7 3 down down down down down ok mictest:clip" },
+	{ "mic_test_fm", "dlmode:fm ok 7 3 down down down down down ok mictest:good" },
+#endif
 #if CONFIG_TONE_SEARCH
 	{ "tone_search", "dlmode:fm ok 6 up up ok ok tsearch:check" },	// Tools > Tone search, a search running
 	{ "tone_search_found", "dlmode:fm ok 6 up up ok ok tsearch:found" },

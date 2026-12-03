@@ -367,6 +367,10 @@
 #ifndef CONFIG_TX_DC_BLOCK
 #define CONFIG_TX_DC_BLOCK 0
 #endif
+// The mic level tester (core/audio/mic_test.h): needs DMR's PCM stream
+#ifndef CONFIG_MIC_TEST
+#define CONFIG_MIC_TEST 0
+#endif
 #ifndef CONFIG_AUDIO_AGC_ON_UPDATE
 #define CONFIG_AUDIO_AGC_ON_UPDATE 0
 #endif
@@ -698,6 +702,9 @@
 #endif
 #if CONFIG_TX_DC_BLOCK && !CONFIG_DMR
 #error "CONFIG_TX_DC_BLOCK needs CONFIG_DMR"
+#endif
+#if CONFIG_MIC_TEST && !CONFIG_DMR
+#error "CONFIG_MIC_TEST needs CONFIG_DMR"
 #endif
 #if (CONFIG_P25_TX_AGC || CONFIG_P25_PARROT) && !CONFIG_P25
 #error "P25 input leveling and parrot need CONFIG_P25"

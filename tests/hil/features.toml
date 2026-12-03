@@ -112,6 +112,12 @@ switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
+[feature.mic_test]
+switch = "MIC_TEST"
+spec = "docs/spec/radio-features.md"
+source = ["core/audio/mic_test.c", "core/audio/mic_test.h", "core/dsp/mic_meter.h", "core/radio/radio_sm.c"]
+manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for normal speech; Too loud or Clipping when shouting close; the reading follows Up and Down"
+
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
 spec = "docs/spec/settings-store.md"
