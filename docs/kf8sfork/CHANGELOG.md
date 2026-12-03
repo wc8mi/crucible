@@ -9,6 +9,14 @@ v0.6.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.7.0, not yet released
+
+- **Talk permit and call end tones in every digital mode** (Regula u76). P25, NXDN, YSF and M17 now play the talk
+  permit tone when your voice goes on air and the call end tone when a call you heard ends, as DMR does. They play on
+  the speaker only, never on air: M17 mutes the microphone while the permit plays, as the other modes already did.
+  Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
+  permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
+
 ## v0.6.0, December 1, 2026
 
 - **DB25-D PRO back, experimental** (Regula u63 for the DM-36 part). Each release builds the DB25-D PRO again, marked
