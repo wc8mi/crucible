@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # Radioddity DB25-D (mobile): HR_C7000 SoC (C-SKY CK803S + DMR modem) + the superhet's main transceiver and LO (the PRO's
 # two BK4819, or an older batch's FD6818 with an FD6818, 0x7813 or AT1141 LO; one image detects which) + ST7735S 160x128
 # on a bit-banged serial bus (docs/spec/hardware-db25d.md). The PC link is UART1
@@ -33,3 +34,5 @@ BOOT_SIGNATURE := 2c1101c0
 # The 160x128 panel in 16 colors (display_db25d.c): the 4 bpp frame buffer is 10240 B and 128 rows, not the 40 KB / 160 row
 # RGB565 default. A screen has at most 16 colors (core/ui/gfx.h); with CONFIG_FONT_AA the edge grays compete for them
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
+# Transmit power tuning (pa_tune_db25d.c): own values for the calibration page's two PA tables, stored on the NAND
+BOARD_PA_TUNE := y
