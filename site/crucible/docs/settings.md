@@ -118,3 +118,7 @@ start at the old value.
 <!-- requires: DIAG -->
 
 Push **OK**, **6** and **7** to open **Diagnostics**. Push **\*** for the next page. Push **Back** to close.
+
+The third line shows the battery voltage and the battery level, for example **batt 7.6 V 84%**. On a radio that
+gets its power from a DC supply, the line shows the supply voltage, for example **supply 13.8 V**. If the radio
+cannot measure a voltage, this line is not there.

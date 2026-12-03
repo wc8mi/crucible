@@ -189,7 +189,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "gps_signal", "ok 6 2 3" },
 	{ "gps_grid", "ok 6 2 4" },
 	{ "hotspot_info", "ok 6 3" },
-	{ "diagnostics", "ok 6 7" },
+	{ "diagnostics", "battery-mv:7640 ok 6 7" },	// with the battery voltage line
 	{ "roaming", "ok 6 6 1 wait:4000" },
 	{ "settings", "ok 7" },
 	{ "settings_sound", "ok 7 1" },

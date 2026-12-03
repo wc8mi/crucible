@@ -10849,8 +10849,10 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	uint16_t mv = board.power->battery_mv();
 	uint8_t pct = board.power->battery_pct != NULL ? board.power->battery_pct() : 0;
 	batt_event_t ev = batt_update(&sm->batt, mv, board.battery_low_mv, board.battery_critical_mv, now_ms);
+	// a change of a tenth of a volt is published, so Tools > Diagnostics follows (lyra XE1POC's fork, CREDITS.md)
+	bool volts_changed = (sm->view.battery_mv + 50u) / 100u != (mv + 50u) / 100u;
 	sm->view.battery_mv = mv;
-	if (sm->view.battery != sm->batt.level || sm->view.battery_pct != pct) {
+	if (volts_changed || sm->view.battery != sm->batt.level || sm->view.battery_pct != pct) {
 		sm->view.battery = sm->batt.level;
 		sm->view.battery_pct = pct;
 		changed(sm);

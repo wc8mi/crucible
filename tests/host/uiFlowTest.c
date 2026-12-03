@@ -3575,6 +3575,11 @@ static void no_battery_checks(void)
 		// The board's hardware version warning: shown on the diagnostics page, and only when the board raises it
 		{ "Diagnostics: no version warning", "ok 6 7", "screen=diag hides=This_firmware" },
 		{ "Diagnostics: version warning", "variant ok 6 7", "screen=diag shows=This_firmware" },
+		// The measured voltage on Diagnostics, to a tenth of a volt: the battery with its percentage, or the supply
+		{ "Diagnostics: battery volts", "battery-mv:7640 ok 6 7", "screen=diag shows=batt_7.6_V_84%" },
+		{ "Diagnostics: volts rounded", "battery-mv:8351 battery:51 ok 6 7", "screen=diag shows=batt_8.4_V_51%" },
+		{ "Diagnostics: supply volts", "supply:13800 ok 6 7", "screen=diag shows=supply_13.8_V hides=batt" },
+		{ "Diagnostics: no volts measured", "nobattery ok 6 7", "screen=diag hides=batt hides=supply" },
 		{ "Tools: Roaming is 6", "nobattery ok 6 6", "screen=roaming" },
 		{ "Power settings with a battery", "ok 7 7", "shows=Battery_saver shows=Low_battery" },
 		{ "Power settings", "nobattery ok 7 7", "hides=Battery_saver hides=Low_battery shows=Auto_power_off" },

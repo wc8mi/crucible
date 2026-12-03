@@ -5,9 +5,14 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.6.0, and what is queued for v0.7.0.
+v0.6.0, and what is queued for v0.7.0 and v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.8.0, not released yet
+
+- **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
+  with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
 
 ## v0.7.0, not released yet
 
