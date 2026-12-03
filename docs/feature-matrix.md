@@ -470,7 +470,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |
 | MDC-1200 PTT ID on FM: send at start and end, per channel and radio-wide ID | `MDC1200` | 1,268 | — | Needs APRS_AFSK (its AFSK sender plays the burst) |
 | MDC-1200 decode: received ID on Home | `MDC1200_RX` | 1,992 | — | Needs MDC1200 and APRS_RX; borrows the idle APRS demodulator's memory |
-| Voice prompts: pack reader and IMA ADPCM decoder (no playback yet) | `VOICE_PROMPTS` | — | — | Off by default; the pack's flash area and playback come later ([voice-prompts.md](spec/voice-prompts.md)) |
+| Voice prompts: pack reader, IMA ADPCM decoder and player (nothing asks for a prompt yet) | `VOICE_PROMPTS` | — | — | Off by default; a flash area on each radio but the DB25-D; the settings and key actions come later ([voice-prompts.md](spec/voice-prompts.md)) |
 | GPS screen: sky plot, signal bars, grid locator (Tools > Position) | `GPS_SKY` | 6,200 | 5,332 | Needs GPS. 176 B of RAM |
 | APRS iGate rules (with tools/aprs_gate.py) | `APRS_IGATE` | 1,420* | — | Needs APRS receive. DM-1701: off by default |
 

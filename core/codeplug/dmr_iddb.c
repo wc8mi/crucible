@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DMR ID database lookup (see dmr_iddb.h). Layout from docs/spec/open-firmware-cps.md 7.5: a 12-byte header
 // ("Id", format, record size + 0x4A, version, LE record count) at the start of area 1, records sorted by ID, area 1
 // holding as many whole records as fit in 256 KB with the header, the rest from the start of area 2. With
@@ -41,6 +42,7 @@ static struct {
 	bool checked;
 	uint32_t serial;	// codeplug_serial() when checked: a codeplug write (CPS, TFTP) re-reads the header
 	bool valid;
+	bool too_big;		// a database's header, but its records run past the room (dmr_iddb_too_big)
 	char format;		// header byte 2
 	bool packed;		// formats 'N' / 'n': 3-byte LE IDs, 6-bit text
 	uint8_t rec;		// record size
@@ -153,6 +155,10 @@ static bool compact_init(void)
 	uint32_t count = le(h + 8, 4), size = le(h + 12, 4), index = le(h + 16, 4), table = le(h + 24, 4);
 	uint32_t strings = le(h + 28, 4), pages = le(h + 20, 2), dict = le(h + 22, 2);
 	// each section's length against the room after its offset, so no sum can wrap
+	if (count != 0u && pages != 0u && size % C_PAGE == 0u && size > space) {
+		db.too_big = true;	// whole, but longer than the room left (a voice pack area moved openfw_end down)
+		return false;
+	}
 	if (count == 0u || count > 0x400000u || pages == 0u || dict > C_DICT_MAX || size > space || size % C_PAGE != 0u ||
 		index < C_PAGE || index > size || 5u * pages > size - index || table < C_PAGE || table > size ||
 		3u * dict > size - table || strings < C_PAGE || strings > size) {
@@ -389,6 +395,7 @@ bool dmr_iddb_init(void)
 		    space > IDDB_AREA1_SIZE && (db.count - db.per_area1) * db.rec <= space - IDDB_AREA1_SIZE;
 	if (!fits) {
 		db.count = 0;
+		db.too_big = true;
 		return false;
 	}
 	db.valid = true;
@@ -401,6 +408,12 @@ uint32_t dmr_iddb_count(void)
 		dmr_iddb_init();
 	}
 	return db.valid ? db.count : 0;
+}
+
+bool dmr_iddb_too_big(void)
+{
+	dmr_iddb_count();
+	return db.too_big;
 }
 
 char dmr_iddb_format(void)

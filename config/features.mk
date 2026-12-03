@@ -631,6 +631,11 @@ ifneq ($(call feature_on,SIG_TONES),)
     $(error CONFIG_SIG_TONES=y needs CONFIG_BEEP=y)
   endif
 endif
+ifneq ($(call feature_on,VOICE_PROMPTS),)
+  ifeq ($(call feature_on,BEEP),)
+    $(error CONFIG_VOICE_PROMPTS=y needs CONFIG_BEEP=y)
+  endif
+endif
 $(foreach f,FM_TX_TONES DTMF VOX BATTERY_SAVE AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))
 ifneq ($(call feature_on,AUDIO_PROBE),)
   ifeq ($(call feature_on,DEBUGLINK)$(call feature_on,DMR),yy)

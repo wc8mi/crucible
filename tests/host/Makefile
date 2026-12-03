@@ -1137,11 +1137,13 @@ crashTest: $(CRASHT) $(CORE)/crash/crash.h $(ROOT)/hal/hal_crash.h $(CORE)/ui/ui
 	   $(CORE)/debuglink/debuglink_proto.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(CRASHT)
 
-# Voice prompt packs (core/voice, docs/spec/voice-prompts.md): the IMA ADPCM decoder and the pack reader, then, when
+# Voice prompt packs (core/voice, docs/spec/voice-prompts.md): the IMA ADPCM decoder, the pack reader, the voice area
+# check and the player on the beep path, then, when
 # python3 is there, tools/voice_pack.py's fixture (synthesized WAVs, a pack, its decode) against the C decoder
 TESTS   += voicePackTest
-VOICEP  := voicePackTest.c $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c $(CORE)/storage/storage.c
-voicePackTest: $(VOICEP) $(wildcard $(CORE)/voice/*.h) $(CORE)/storage/storage.h
+VOICEP  := voicePackTest.c $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_play.c \
+	   $(CORE)/storage/storage.c $(CORE)/radio/beep.c
+voicePackTest: $(VOICEP) $(wildcard $(CORE)/voice/*.h) $(CORE)/storage/storage.h $(CORE)/radio/beep.h
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_VOICE_PROMPTS=1 -o $@ $(VOICEP)
 
 run: run-voice

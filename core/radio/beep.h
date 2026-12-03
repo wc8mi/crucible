@@ -41,6 +41,8 @@ typedef enum {
 // A signaling tone (sigtone.h): steps handed to beep_play_custom, not a fixed pattern. Not in the enum: it has no entry
 // in the pattern table, and the beep reel and the debug link go through that
 #define BEEP_CUSTOM	((beep_t)BEEP_COUNT)
+// A PCM source handed to beep_play_pcm (the voice prompts), as BEEP_CUSTOM is: no pattern table entry
+#define BEEP_PCM	((beep_t)(BEEP_COUNT + 1))
 
 typedef struct {
 	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep
@@ -90,6 +92,14 @@ void beep_play(beep_t b, uint8_t level, bool shared);
 // so the caller's array may go. Two copies alternate: a pattern still playing is not rewritten under the audio side.
 // Built with CONFIG_SIG_TONES only
 void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool shared);
+// A PCM source for beep_play_pcm: fill count samples (8 kHz mono, full scale), true while it has more after this call.
+// Called from the audio side (the audio block callback), so it must not block, lock or read flash: the voice player
+// fills a ring in the radio task and this takes from it (core/voice/voice_play.c)
+typedef bool (*beep_pcm_fn)(int16_t *pcm, unsigned count);
+// Play a PCM source on the beep path, as beep_play plays a pattern (the same streams, lead-in, route and mic echo
+// rules), scaled by level 1..100: level 100 plays the source at about half of full scale, as the tones. Replaces a
+// pattern still playing. Built with CONFIG_VOICE_PROMPTS only
+void beep_play_pcm(beep_pcm_fn fn, uint8_t level, bool shared);
 // Every radio poll: stop the beep's own stream once the pattern is over (shared: the voice stream took over), and
 // let the amplifier go once its hang has run out
 void beep_service(bool shared, uint32_t now_ms);

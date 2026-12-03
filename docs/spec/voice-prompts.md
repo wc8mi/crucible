@@ -12,12 +12,13 @@ speech in one language, stored in the radio's data flash. The design record is A
 |---|---|
 | Pack format, reader, IMA ADPCM decoder (`core/voice`) | Written, host tested |
 | Pack tool (`tools/voice_pack.py`): `build --tts wav:<folder>`, `check`, `say`, `decode` | Written, self-tested |
-| The pack's flash area per board, playback on the beep path | Not written |
+| The pack's flash area per board (7), the player on the beep path (8) | Written, host tested |
+| Loading a pack (CPS-fast, the flasher) | Not written |
 | Phrase list, voice catalogs, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
 | Settings, key actions, the flasher's Voice prompts page | Not written |
 
-`CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)). With it on, the firmware builds the
-reader and the decoder; nothing speaks yet.
+`CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
+the firmware builds the reader, the decoder and the player; nothing asks for a prompt yet.
 
 ## 2. Keys
 
@@ -122,3 +123,43 @@ A pack that fails to open or verify is not used: prompts are off and beeps play 
 The encoder's arithmetic is the firmware decoder's. `tests/host/voicePackTest.c` decodes the pack the tool builds from
 synthesized WAVs (`voice_pack.py fixture`) with `core/voice` and compares each clip with the tool's decode, sample for
 sample. No recording is committed (AGENTS.md rule 2): the fixture's WAVs are made at test time.
+
+## 7. Flash area
+
+A board gives the pack an area in its data flash: `hal_flash_map_t` `voice_addr` and `voice_size`, both 0 (no area)
+by default and with the switch off. The pack is read in place from there.
+
+| Board's data flash | Area | Size |
+|---|---|---|
+| 16 MB SPI NOR, the top 768 KB unused before | 0xF40000-0xFFFFFF | 768 KB |
+| 16 MB SPI NOR, the megabyte below the native codeplug reserved | 0xE00000-0xEFFFFF | 1 MB |
+| 16 MB SPI NOR, that megabyte in the open-firmware room | 0xE00000-0xEFFFFF; `openfw_end` lowered from 0xF00000 to 0xE00000 | 1 MB |
+| SPI NAND | None yet: `BOARD_NOT_WRITTEN` until a block range is checked unused | |
+
+Which radio has which row is on its hardware page and in [the feature matrix](../feature-matrix.md).
+
+- **Checks.** `storage_voice_size` gives the area's size only when it is whole sectors, inside the detected chip and
+  clear of every other area; else 0, and no pack is read. `hal_flash_map_end` counts the area, so a chip too small for
+  the map gets none. `storage_staging_size` refuses a staging area over it. `tools/boards.py check` refuses an area
+  past the board's `[flash] backup spi_size` and two areas that overlap.
+- **A smaller ID database room.** Where the area takes the top of the open-firmware room, a DMR ID database stored
+  past the new `openfw_end` is not used. `dmr_iddb_too_big` reports it, and the debug link's `iddb.too_big=1`
+  ([debuglink.md](debuglink.md) section 9) names the cause. The radio then has no database, as with none stored. The
+  board registry gives the Codeplug Editor the smaller end for every build of such a board.
+
+## 8. Player
+
+`core/voice/voice_play.c`, in the radio task, as `beep_service`.
+
+| Call | Does |
+|---|---|
+| `voice_play_load` | Opens the pack in the board's area (header only; `verify` adds the body CRC, after a pack is written) |
+| `voice_say_begin`, `voice_say_key`, `voice_say_start` | A sentence of up to 32 clips. A key the pack lacks is skipped and counted. Start plays at a beep level 1 to 100 |
+| `voice_service` | Every radio poll: decodes into a ring of two 20 ms blocks (640 bytes), one clip header and 80-byte reads at a time |
+| `voice_stop` | Stops at the next block. The radio task calls it while PTT is pressed or the radio transmits |
+
+The audio side plays the ring through `beep_play_pcm`, a PCM source on the beep path: the same streams (its own, or
+mixed into the DMR voice stream), lead-in, speaker route and microphone echo rules as a tone. Level 100 plays the
+source at about half of full scale, as a tone of that level. A block the radio task has not filled plays as silence
+and is counted (`underruns`). The pack's gap separates clips.
+
