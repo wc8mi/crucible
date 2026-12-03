@@ -457,6 +457,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | APRS over DMR: LRRP or UDT positions to a gateway ID | `APRS_DMR` | 728 | 104 | Needs APRS and DMR. Off, APRS is FM only |
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |
 | GPS screen: sky plot, signal bars, grid locator (Tools > Position) | `GPS_SKY` | 6,200 | 5,332 | Needs GPS. 176 B of RAM |
+| UTM position format (Settings > Location > Position format; the GPS Status page) | `GPS_UTM` | 1,340 | — | Follows `GPS_SKY`. 32 B of RAM; single-precision float, no double math library |
 | APRS iGate rules (with tools/aprs_gate.py) | `APRS_IGATE` | 1,420* | — | Needs APRS receive. DM-1701: off by default |
 
 ## Host link and USB
