@@ -51,6 +51,9 @@ bool dstar_chan_save(uint16_t number, const channel_t *ch, const dstar_route_t *
 void dstar_radio_decode(const uint8_t *b, int len, dstar_radio_t *out);
 void dstar_radio_encode(const dstar_radio_t *r, uint8_t out[DSTAR_REC_BYTES]);
 void dstar_radio_load(dstar_radio_t *out);
+// Write the record (a storage job): the flags byte's other bits kept; all blank with no flag set removes it. False: the
+// write failed
+bool dstar_radio_save(const dstar_radio_t *r);
 // MY as typed, checked: upper case, at most 8 of A-Z, 0-9 and '/'; the suffix at most 4 of A-Z, 0-9 and space
 bool dstar_my_ok(const char *s);
 bool dstar_suffix_ok(const char *s);

@@ -27,8 +27,9 @@ int main(void)
 #if CONFIG_MDC1200
 	rs.fm_mdc_id = 0x0A2B;
 	rs.fm_mdc_when = 3;
+	rs.fm_mdc_roger = true;
 	const char *text = render(&v, &rs, 5000);
-	CHECK(strstr(text, "mdc.built=1\nmdc.id=0A2B\nmdc.when=3\n") != NULL);
+	CHECK(strstr(text, "mdc.built=1\nmdc.id=0A2B\nmdc.when=3\nmdc.roger=1\n") != NULL);
 #if CONFIG_MDC1200_RX
 	// Nothing heard yet: both IDs empty, no age
 	CHECK(strstr(text, "mdc.rx_built=1\nmdc.decode=0\nmdc.src=\nmdc.last=\nmdc.last_age_ms=-1\n") != NULL);

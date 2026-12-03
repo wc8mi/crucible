@@ -25,6 +25,11 @@ MAXIMAL_SKIP += BACKLIGHT_TEST
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
+# D-STAR DV receive (u101, docs/spec/dstar.md): on in every Crucible build where P25 is, since it plays its voice
+# through P25's voice path (the 2400 bit/s decoder follows it). Receive only. CONFIG_DSTAR=n on the command line builds
+# without it; CI builds that too (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
+CONFIG_DSTAR ?= $(CONFIG_P25)
+
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
 CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)

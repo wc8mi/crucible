@@ -2516,6 +2516,65 @@ static void test_mdc_radio_wide(void)
 	radio_sm_set_settings(&sm, &s, now);
 }
 
+// The XTS 3000 roger: on release the ID goes out at the end even where nothing says to, and the roger beep does not
+// sound. The channel's own ID wins over the radio-wide one; no ID at all, the roger beep as before
+static void test_mdc_roger(void)
+{
+	reset();
+	radio_settings_t s = sm.set;
+	set_roger(&s);
+	s.fm_mdc_roger = true;
+	s.fm_mdc_id = 0xBEEF;
+	s.fm_mdc_when = 0;
+	radio_sm_set_settings(&sm, &s, now);
+	radio_sm_init(&sm, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(hw.starts == 0);
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_POST, 0xBEEF) && hw.keyed);
+	run(200);
+	CHECK(!sm.view.roger && hw.tone_hz == 0);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.starts == 1 && hw.tone_hz == 0);
+
+	// A channel with its own ID, set to send only at the start: its ID at the end too
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_PRE, 0x1A2B));
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 2 && mdc_sent(MDC1200_ARG_PTT_POST, 0x1A2B));
+	run(1200);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.roger && hw.tone_hz == 0);
+
+	// No ID anywhere: nothing keyed, the roger beep sounds as before
+	reset();
+	s.fm_mdc_id = 0;
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 0 && sm.view.roger && hw.tone_hz == RADIO_ROGER_HZ1);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// Off: the ID only when the settings say, the roger beep as before
+	reset();
+	s.fm_mdc_roger = false;
+	s.fm_mdc_id = 0xBEEF;
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_PTT, 1);
+	run(400);
+	req(RREQ_PTT, 0);
+	CHECK(hw.starts == 0 && sm.view.roger);
+	run(1000);
+	s.roger_beep = false;
+	s.fm_mdc_id = 0;
+	radio_sm_set_settings(&sm, &s, now);
+}
+
 static void test_mdc_ptt_id(void)
 {
 	// A channel without an ID type: PTT sends nothing
@@ -2840,6 +2899,7 @@ int main(void)
 #if CONFIG_MDC1200
 	test_mdc_ptt_id();
 	test_mdc_radio_wide();
+	test_mdc_roger();
 #if CONFIG_APRS_RX
 	test_mdc_decode();
 #endif

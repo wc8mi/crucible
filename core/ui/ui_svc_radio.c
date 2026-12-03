@@ -44,6 +44,9 @@
 #if CONFIG_M17
 #include "radio/radio_m17.h"
 #endif
+#if CONFIG_DSTAR
+#include "radio/radio_dstar.h"
+#endif
 
 
 uint32_t ui_svc_feat_voice(void)
@@ -236,7 +239,7 @@ bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
 	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF) &&
-	    !(mode == RADIO_MODE_M17 && CONFIG_M17)) {
+	    !(mode == RADIO_MODE_M17 && CONFIG_M17) && !(mode == RADIO_MODE_DSTAR && CONFIG_DSTAR)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -324,6 +327,9 @@ uint32_t ui_svc_feat_radio(void)
 #endif
 #if CONFIG_M17
 	       (radio_m17_fits() ? UI_FEAT_M17 : 0) |
+#endif
+#if CONFIG_DSTAR
+	       (radio_dstar_fits() ? UI_FEAT_DSTAR : 0) |
 #endif
 	       0;
 }
@@ -739,6 +745,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		break;
 	case UI_SET_MDC_WHEN:
 		rs.fm_mdc_when = (uint8_t)(v16 & SETTINGS_MDC_WHEN_MASK);
+		break;
+	case UI_SET_MDC_ROGER:
+		rs.fm_mdc_roger = value != 0;
 		break;
 #endif
 #if CONFIG_BCAST_FM

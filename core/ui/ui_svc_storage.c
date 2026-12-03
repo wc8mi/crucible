@@ -66,6 +66,9 @@
 #include "ysf/ysf_codeplug.h"
 #include "radio/radio_ysf.h"
 #endif
+#if CONFIG_DSTAR
+#include "dstar/dstar_codeplug.h"
+#endif
 #if CONFIG_KEY_ASSIGN
 #include "input/input.h"
 #include "input/input_engine.h"
@@ -197,8 +200,9 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 #if CONFIG_MDC1200
 	case UI_SET_MDC_ID:
 	case UI_SET_MDC_WHEN:
+	case UI_SET_MDC_ROGER:
 		radio_get_settings(&rs);
-		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : rs.fm_mdc_when;
+		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : id == UI_SET_MDC_WHEN ? rs.fm_mdc_when : rs.fm_mdc_roger;
 #endif
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
@@ -782,6 +786,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return value >= 0 && value <= 0xFFFF;
 	case UI_SET_MDC_WHEN:
 		return value >= 0 && value <= (int32_t)SETTINGS_MDC_WHEN_MASK;
+	case UI_SET_MDC_ROGER:
+		return value == 0 || value == 1;
 #endif
 #if CONFIG_SCAN
 	case UI_SET_SCAN_DELAY_MS:	// as those, in range only: the menu offers 1 to 15 s, a value past the most is refused
@@ -2155,6 +2161,14 @@ void ui_svc_name_get(uint8_t which, char out[17])
 		memcpy(out, r.callsign, sizeof r.callsign);
 	}
 #endif
+#if CONFIG_DSTAR
+	else if (which == UI_NAME_DSTAR_CALL || which == UI_NAME_DSTAR_SUFFIX) {
+		dstar_radio_t r;
+
+		dstar_radio_load(&r);	// as stored; MY "" when the YSF record gives it
+		strcpy(out, which == UI_NAME_DSTAR_CALL ? r.my : r.suffix);	// 8 or 4 characters
+	}
+#endif
 	else
 		out[0] = '\0';
 }
@@ -2193,6 +2207,19 @@ static void name_job(void *ctx)
 		m17_radio_encode(&r, rec);
 		ok = r.callsign[0] ? codeplug_kv_set(key, rec, sizeof rec) : (codeplug_kv_remove(key), true);
 #endif
+#if CONFIG_DSTAR
+	} else if (job.channel == UI_NAME_DSTAR_CALL || job.channel == UI_NAME_DSTAR_SUFFIX) {
+		dstar_radio_t r;
+
+		dstar_radio_load(&r);	// the rest of the record kept: the message and D-PRS
+		char *f = job.channel == UI_NAME_DSTAR_CALL ? r.my : r.suffix;
+		size_t max = job.channel == UI_NAME_DSTAR_CALL ? DSTAR_CALL_CHARS : DSTAR_SUFFIX_CHARS;
+		size_t i = 0;
+		for (; i < max && job.name[i]; i++)
+			f[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
+		f[i] = '\0';
+		ok = dstar_radio_save(&r);
+#endif
 	} else {
 		codeplug_boot_text(l1, l2);
 		ok = codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
@@ -2201,6 +2228,40 @@ static void name_job(void *ctx)
 	if (!ok)
 		save_failed(cp_write_text());
 }
+
+#if CONFIG_DSTAR
+void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
+{
+	dstar_callsign(out);
+}
+
+bool ui_svc_dstar_dprs(void)
+{
+	dstar_radio_t r;
+
+	dstar_radio_load(&r);
+	return r.dprs;
+}
+
+static void dstar_dprs_job(void *ctx)
+{
+	(void)ctx;
+	dstar_radio_t r;
+
+	dstar_radio_load(&r);
+	r.dprs = job.id != 0u;
+	if (!dstar_radio_save(&r))
+		save_failed(cp_write_text());
+}
+
+bool ui_svc_set_dstar_dprs(bool on)
+{
+	if (job_busy())
+		return false;
+	job.id = on ? 1u : 0u;
+	return cp_post(dstar_dprs_job);
+}
+#endif
 
 bool ui_svc_name_set(uint8_t which, const char *text)
 {

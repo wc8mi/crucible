@@ -34,6 +34,9 @@
 #if CONFIG_M17
 #include "m17/m17_codeplug.h"
 #endif
+#if CONFIG_DSTAR
+#include "dstar/dstar_codeplug.h"
+#endif
 // The channel editor writes a channel's own block for these modes (ui_air_conv_t)
 #define UI_AIR_CONV	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 
@@ -68,6 +71,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
 #define UI_FEAT_YSF		(1u << 24)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 #define UI_FEAT_M17		(1u << 25)	// M17 on this board (CONFIG_M17, radio_m17_fits): the same
+#define UI_FEAT_DSTAR		(1u << 26)	// D-STAR receive on this board (CONFIG_DSTAR, radio_dstar_fits): the same
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -174,7 +178,7 @@ bool ui_svc_mode(uint8_t mode);			// radio_mode_t: the VFO's mode (a channel's g
 static inline const char *ui_mode_name(uint8_t mode)
 {
 	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" :
-	       mode == RADIO_MODE_YSF ? "YSF" : mode == RADIO_MODE_M17 ? "M17" : "FM";
+	       mode == RADIO_MODE_YSF ? "YSF" : mode == RADIO_MODE_M17 ? "M17" : mode == RADIO_MODE_DSTAR ? "D-STAR" : "FM";
 }
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
@@ -218,6 +222,14 @@ void ui_svc_m17_callsign(char out[M17_CP_CALL_LEN + 1]);
 // False: not an M17 destination (m17_dest_ok); lower case is taken as upper, "ALL" and "@ALL" as ""
 void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1]);
 bool ui_svc_set_m17_dest(const char *dest);
+#endif
+#if CONFIG_DSTAR
+// The callsign D-STAR names us by (dstar_callsign): the radio record's MY, else the YSF callsign when it fits; "" none
+void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1]);
+// The radio record's D-PRS setting (dstar.md 8.2: show a caller's position), and setting it: a storage job writes the
+// record. False: a job is pending
+bool ui_svc_dstar_dprs(void);
+bool ui_svc_set_dstar_dprs(bool on);
 #endif
 #if CONFIG_NXDN
 // The radio-wide NXDN unit ID (nxdn-codeplug.md 1) as stored, 0 = none (the DMR ID is used), and setting it: a
@@ -688,8 +700,9 @@ typedef enum {
 	UI_SET_FM_RX_LEVEL,
 	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200; Settings > Talk & listen > MDC-1200, radio-features.md 3.8), for
 	// the FM VFO and FM channels without an ID of their own: the unit ID (0 none, 1 to 0xFFFF, shown in hex) and when
-	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off). The radio core holds them (radio_settings_t) and saves them
-	UI_SET_MDC_ID, UI_SET_MDC_WHEN,
+	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the XTS 3000 roger (1 on: the ID at the end in place of the
+	// roger beep). The radio core holds them (radio_settings_t) and saves them
+	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -771,7 +784,9 @@ typedef struct {
 void ui_svc_boot_text(char line1[17], char line2[17]);
 // The codeplug's name fields (Settings > My radio): the radio name (8 characters; APRS takes its first word as the
 // callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending
-enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_M17_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_YSF, M17_CALL: CONFIG_M17
+// YSF_CALL: CONFIG_YSF, M17_CALL: CONFIG_M17, DSTAR_*: CONFIG_DSTAR (the radio record's MY and its suffix)
+enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_M17_CALL, UI_NAME_DSTAR_CALL,
+       UI_NAME_DSTAR_SUFFIX, UI_NAME_COUNT };
 void ui_svc_name_get(uint8_t which, char out[17]);
 bool ui_svc_name_set(uint8_t which, const char *text);
 
