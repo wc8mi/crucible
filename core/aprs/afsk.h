@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // Bell 202 AFSK, 1200 baud, mark 1200 Hz / space 2200 Hz (docs/spec/aprs.md 4), on PCM samples:
 //   - the modulator turns a tone sequence (hdlc.h) into phase continuous audio at any sample rate; boards that send
 //     PCM to their modulator use it, and the host tests use it to make test signals and WAV files
@@ -38,6 +40,9 @@ void afsk_mod_init(afsk_mod_t *m, uint32_t rate);
 // Audio for bits [m->bit, nbits) of tones, up to max samples at amplitude amp. Returns the samples written; call
 // again until it returns 0
 size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, int16_t *out, size_t max);
+// The same with other tones at 1200 baud (MDC-1200: mark 1200 Hz, space 1800 Hz). afsk_mod is this with Bell 202's
+size_t afsk_mod_fsk(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, uint16_t mark_hz,
+		    uint16_t space_hz, int16_t *out, size_t max);
 
 // A frame the demodulator found (FCS good): bytes without the FCS
 typedef void (*afsk_frame_fn)(const uint8_t *frame, size_t n, void *ctx);

@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // Bell 202 AFSK on PCM (afsk.h)
 #include <string.h>
 #include "aprs/afsk.h"
@@ -37,7 +39,13 @@ void afsk_mod_init(afsk_mod_t *m, uint32_t rate)
 
 size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, int16_t *out, size_t max)
 {
-	uint32_t inc_mark = phase_inc(AFSK_MARK_HZ, m->rate), inc_space = phase_inc(AFSK_SPACE_HZ, m->rate);
+	return afsk_mod_fsk(m, tones, nbits, amp, AFSK_MARK_HZ, AFSK_SPACE_HZ, out, max);
+}
+
+size_t afsk_mod_fsk(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, uint16_t mark_hz,
+		    uint16_t space_hz, int16_t *out, size_t max)
+{
+	uint32_t inc_mark = phase_inc(mark_hz, m->rate), inc_space = phase_inc(space_hz, m->rate);
 	size_t n = 0;
 	while (n < max) {
 		uint32_t bit = (uint32_t)(((uint64_t)m->sample * AFSK_BAUD) / m->rate);

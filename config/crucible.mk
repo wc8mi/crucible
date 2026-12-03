@@ -25,6 +25,10 @@ MAXIMAL_SKIP += BACKLIGHT_TEST
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
+# MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
+# a variant without it has none). Receive follows APRS receive, so a radio without that only sends
+CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)
+
 # The STM32F4 radios run M17 at the edge of their RAM: these network services, little used on a handheld, are off there
 # to give M17 room (measured with CONFIG_M17=y: main RAM -8 KB and flash -31 KB on each; on one, the radio task's free
 # stack 112 -> 512 B). The web control page, HTTP API, APRS-IS, KISS and the DMR IP gateway stay. They are out of the

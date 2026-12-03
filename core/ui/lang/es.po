@@ -2479,6 +2479,26 @@ msgid "Tone burst"
 msgstr "Ráfaga de tono"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ID_TYPE"
+msgid "ID type"
+msgstr "Tipo de ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_SEND_ID"
+msgid "Send ID"
+msgstr "Enviar ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_OWN_ID"
+msgid "Own ID"
+msgstr "ID propio"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DECODE_IDS"
+msgid "Decode IDs"
+msgstr "Decodificar ID"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_AES_KEY"
 msgid "AES key"
 msgstr "Clave AES"
@@ -2502,11 +2522,6 @@ msgstr "Contacto TX"
 msgctxt "CHAN_LABEL_RX_GROUP_LIST"
 msgid "RX group list"
 msgstr "Lista grupos RX"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_OWN_ID"
-msgid "Own ID"
-msgstr "ID propio"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2612,6 +2627,21 @@ msgstr "Sí"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "No"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "Al inicio"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "Al final"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "Inicio y final"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_RAN_ONLY"
@@ -4924,6 +4954,11 @@ msgid "Talkgroup"
 msgstr "Grupo"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_XTS_ROGER"
+msgid "XTS 3000 roger"
+msgstr "Roger XTS 3000"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"
 msgid "VHF correction"
 msgstr "Corrección VHF"
@@ -5392,6 +5427,11 @@ msgstr "Para el VFO y canales en M17 por ahora. Los canales M17 guardados usan l
 msgctxt "SET_BODY_P25_DEFAULT"
 msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their own."
 msgstr "Para el VFO y canales en P25 por ahora. Los canales P25 guardados usan los suyos."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_MDC_DEFAULT"
+msgid "For the FM VFO and FM channels without their own ID."
+msgstr "Para el VFO de FM y los canales FM sin ID propio."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -6532,6 +6572,11 @@ msgstr "No se puede transmitir"
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
 msgstr "Sin TX hasta entonces"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_BODY_LAST_ID"
+msgid "Last ID "
+msgstr "Último ID "
 
 #: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"
