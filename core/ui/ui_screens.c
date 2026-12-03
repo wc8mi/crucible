@@ -3520,14 +3520,10 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 }
 #endif
 
-void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+// One channel's Home. noinline: inlined, its frame (the call screens' buffers) sits under dual watch's in ui_task's
+// deepest path, which then runs over its stack
+static __attribute__((noinline)) void draw_home_one(const radio_view_t *v, const ui_state_t *s)
 {
-#if CONFIG_DUAL_WATCH
-	if (s->dual.on) {
-		ui_draw_home_dual(v, s);
-		return;
-	}
-#endif
 #ifdef AIR_CALL_SCREEN
 	air_call_t ac;
 	if (air_call_screen(v, s, &ac)) {
@@ -3571,6 +3567,17 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	ui_draw_banner(s);
 	ui_draw_bottom(s, home_hint(v, s));
 	draw_receive_signal(v, s);
+}
+
+void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+{
+#if CONFIG_DUAL_WATCH
+	if (s->dual.on) {
+		ui_draw_home_dual(v, s);
+		return;
+	}
+#endif
+	draw_home_one(v, s);
 }
 
 #if CONFIG_DUAL_WATCH
@@ -4391,7 +4398,8 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 	return true;
 }
 
-void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
+// noinline: as draw_home_one, so the two Homes' frames are side by side in ui_task's deepest path, not stacked
+__attribute__((noinline)) void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
