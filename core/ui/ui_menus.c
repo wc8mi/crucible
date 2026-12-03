@@ -2251,6 +2251,17 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
 #endif
 	TEXT_PREFIXES };
 static uint8_t text_prefix;
+// The field's name: the editor's title, and what a voice prompt says first (ui_menus_typed)
+static const tr_id_t text_prefixes[TEXT_PREFIXES] = {
+	[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
+	[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
+#if CONFIG_SATELLITE_TLE
+	[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
+#endif
+#if UI_GRID_ENTRY
+	[TEXT_GRID] = TRN(WORD_GRID, "Grid"),
+#endif
+};
 
 static void text_open(char *target, uint8_t max, uint8_t screen)
 {
@@ -2367,16 +2378,6 @@ static void text_append(char c)
 
 static void text_draw(void)
 {
-	static const tr_id_t prefixes[TEXT_PREFIXES] = {
-		[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
-		[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
-#if CONFIG_SATELLITE_TLE
-		[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
-#endif
-#if UI_GRID_ENTRY
-		[TEXT_GRID] = TRN(WORD_GRID, "Grid"),
-#endif
-	};
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
@@ -2400,7 +2401,7 @@ static void text_draw(void)
 
 	gfx_clear(ui_col.bg);
 
-	int y = ui_draw_top(ui_view(), &ui_st, tr(prefixes[text_prefix]), title) + 2;
+	int y = ui_draw_top(ui_view(), &ui_st, tr(text_prefixes[text_prefix]), title) + 2;
 	// The count sits bottom right of the entry area, on a line of its own so the text never runs under it
 	int bottom = L->hint_y - L->small->h;
 	sb_init(&b, linebuf, sizeof linebuf);
@@ -2441,6 +2442,16 @@ static void text_draw(void)
 	else
 		ui_draw_hint(tr(TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
 }
+
+#if CONFIG_VOICE_PROMPTS
+const char *ui_menus_typed(uint8_t scr, const char **title)
+{
+	if (ui_scr[scr]->draw != text_draw)
+		return NULL;
+	*title = tr(text_prefixes[text_prefix]);
+	return text_buf;
+}
+#endif
 
 static bool text_key_fn(const input_event_t *ev)
 {
@@ -2553,6 +2564,13 @@ static const ui_scr_def_t message_text_screen = {
 };
 #endif
 
+#elif CONFIG_VOICE_PROMPTS
+const char *ui_menus_typed(uint8_t scr, const char **title)
+{
+	(void)scr;
+	(void)title;
+	return NULL;
+}
 #endif
 
 #if CONFIG_CHANNEL_LIST

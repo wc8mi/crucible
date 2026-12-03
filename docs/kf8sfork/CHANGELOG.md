@@ -21,9 +21,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   call plays 12 dB quieter while a prompt plays.
 - **Voice prompts: menus speak** (Regula u80, builds with voice prompts). At every level but Off, a key in a menu says
   the new screen's title, the row you move to and its value, or a changed value. A list of channels, contacts, zones,
-  messages or calls says the name only. A text the pack has no clip for is silent, never spelled. Typed text and the
-  talk target do not speak yet. Voice packs now hold each clip under its translation too, so a translated radio finds
-  it.
+  messages or calls says the name only. A text the pack has no clip for is silent, never spelled. Voice packs now hold
+  each clip under its translation too, so a translated radio finds it.
+
+- **Voice prompts: typed text and the talk target** (Regula u80, builds with voice prompts). Each letter or digit you
+  type in a name, a message, Find or the VFO entry is said, and a deleted one; the text editor says its field and the
+  text in it when it opens. At levels 2 and 3, a new talk target is said ("Talking to TG 3100"). A row such as "Talk
+  to TG 91" says "Talk to", then the target.
 
 - **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
   the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room

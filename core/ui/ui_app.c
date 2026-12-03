@@ -105,6 +105,7 @@ static uint32_t last_key_ms;		// the last key press (auto lock)
 #if CONFIG_VOICE_PROMPTS
 static bool say_moved;			// a key since the last tick: say_screen looks at what it changed
 static void say_screen(void);
+static void say_target(const char *words, const char *name);
 #endif
 static bool lock_armed;			// last_key_ms holds a time (from the first tick)
 static uint32_t last_use_ms;		// the last key press or call (auto power off)
@@ -612,6 +613,9 @@ void ui_talk(const ui_target_t *t, bool permanent)
 		if (ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY)) {
 			ui_go_home();
 			ui_toast(TR(TALK_TOAST_FOR_NOW_ONLY, "For now only: save it in qdmr"));
+#if CONFIG_VOICE_PROMPTS
+			say_target(TR(TALK_TOAST_TALKING_TO, "Talking to "), name);
+#endif
 		} else {
 			ui_toast(TR(WHY_TALK_TARGET_NOT_IN_BUILD, "Talk target: not in this build"));
 		}
@@ -624,9 +628,13 @@ void ui_talk(const ui_target_t *t, bool permanent)
 	ui_go_home();
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
-	sb_str(&b, permanent ? TR(TALK_TOAST_DEFAULT_NOW, "Default now: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
+	const char *words = permanent ? TR(TALK_TOAST_DEFAULT_NOW, "Default now: ") : TR(TALK_TOAST_TALKING_TO, "Talking to ");
+	sb_str(&b, words);
 	sb_str(&b, name);
 	ui_toast(msg);
+#if CONFIG_VOICE_PROMPTS
+	say_target(words, name);
+#endif
 }
 
 void ui_open_actions(const ui_target_t *t)
@@ -1339,9 +1347,13 @@ bool ui_talk_step(int dir)
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
 	// the channel's own talkgroup again, or a listen list one
-	sb_str(&b, next == 0 ? TR(TALK_TOAST_DEFAULT, "Default: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
+	const char *words = next == 0 ? TR(TALK_TOAST_DEFAULT, "Default: ") : TR(TALK_TOAST_TALKING_TO, "Talking to ");
+	sb_str(&b, words);
 	sb_str(&b, name);
 	ui_toast(msg);
+#if CONFIG_VOICE_PROMPTS
+	say_target(words, name);
+#endif
 	return true;
 }
 
@@ -2759,9 +2771,13 @@ __attribute__((noinline)) static void talk_default(void)	// its target stays off
 	ui_sb_target(name, sizeof name, &t);
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
-	sb_str(&b, TR(TALK_TOAST_DEFAULT, "Default: "));
+	const char *words = TR(TALK_TOAST_DEFAULT, "Default: ");
+	sb_str(&b, words);
 	sb_str(&b, name);
 	ui_toast(msg);
+#if CONFIG_VOICE_PROMPTS
+	say_target(words, name);
+#endif
 }
 
 #endif
@@ -3768,13 +3784,52 @@ static void say_put(voice_text_t *t, unsigned *p, voice_part_t kind, const char 
 	(*p)++;
 }
 
-// After a key, what it changed on a list screen (voice-prompts.md 10.2): a new screen's title and its focused row, a
-// new row's label and value, or a changed value. The text is the item's as stored, hashed by the radio task
-// (voice_text_hash); a data list's rows (one with a filter or a talk target) are names. Static item and slot: off
-// the UI task's stack. noinline: its frame stays off ui_app_tick's deepest path
+// The text the key typed into, on the screen shown: the text editor's, Find's or a filter's keys, the VFO entry's
+// digits. NULL: none. title: the text editor's field name, else left as it was
+static const char *say_typed_text(const ui_frame_t *f, const ui_scr_def_t *d, const char **title)
+{
+	const char *q = ui_menus_typed(f->scr, title);
+	if (q == NULL && (d->flags & (SF_FILTER | SF_FIND)))
+		q = f->scr == SCR_FIND ? ui_find_query() : filter_keys;
+	if (q == NULL && sp == 0 && ui_st.entry)
+		q = ui_st.entry_digits;
+	return q;
+}
+
+// What a key typed (voice-prompts.md 10.3): one more character, or the last one changed (the keypad's next letter,
+// Up / Down), says it; one fewer says the one deleted. Into echo, "" when nothing is said. A character with no clip
+// (a space, a sign, a Chinese one) says nothing
+static bool say_typed(const ui_frame_t *f, const char *q, char *echo)
+{
+	static struct { uint8_t scr, sp, last; uint16_t len; } typed = { 0xFFu, 0, 0, 0 };
+	bool same = f->scr == typed.scr && sp == typed.sp;
+	uint16_t n = q != NULL ? (uint16_t)strlen(q) : 0u;
+	uint8_t last = n != 0u ? (uint8_t)q[n - 1u] : 0u;
+	uint8_t c = 0;
+	if (same && n == typed.len + 1u)
+		c = last;
+	else if (same && n == typed.len && n != 0u && last != typed.last)
+		c = last;
+	else if (same && n + 1u == typed.len)
+		c = typed.last;
+	typed.scr = f->scr;
+	typed.sp = (uint8_t)sp;
+	typed.len = n;
+	typed.last = last;
+	echo[0] = c > ' ' && c < 0x80u ? (char)c : '\0';
+	echo[1] = '\0';
+	return same;
+}
+
+// After a key, what it changed (voice-prompts.md 10.2, 10.3): the character typed; a new screen's title and its
+// focused row, a new row's label and value, or a changed value; the text editor's field name and text on opening.
+// The text is the item's as stored, hashed by the radio task (voice_text_hash); a data list's rows (one with a filter
+// or a talk target) are names. Static item, echo and slot: off the UI task's stack. noinline: its frame stays off
+// ui_app_tick's deepest path
 static __attribute__((noinline)) void say_screen(void)
 {
 	static ui_item_t it;
+	static char echo[2];
 	static struct { uint8_t scr, sp; uint16_t focus; uint32_t label, value; } said = { 0xFFu, 0, 0, 0, 0 };
 	if (!say_moved)
 		return;
@@ -3783,43 +3838,68 @@ static __attribute__((noinline)) void say_screen(void)
 		return;
 	const ui_frame_t *f = &stack[sp];
 	const ui_scr_def_t *d = ui_scr[f->scr];
-	if (!(d->flags & SF_LIST) || d->draw != NULL || d->count == NULL || d->item == NULL) {
-		said.scr = 0xFFu;	// off a list: the next list is new
-		return;
-	}
-	bool new_scr = f->scr != said.scr || sp != said.sp;
-	bool have = f->focus < d->count();
-	uint32_t lh = 0, vh = 0;
-	if (have) {
-		list_item(d, f->focus, &it);
-		lh = voice_text_hash(it.label);
-		vh = voice_text_hash(it.value);
-	}
-	bool new_row = new_scr || f->focus != said.focus || lh != said.label;
-	if (!new_row && vh == said.value)
-		return;
-	said.scr = f->scr;
-	said.sp = sp;
-	said.focus = f->focus;
-	said.label = lh;
-	said.value = vh;
+	const char *title = NULL;
+	const char *q = say_typed_text(f, d, &title);
+	bool stayed = say_typed(f, q, echo);
 	voice_text_t *t = voice_text_begin();
 	unsigned p = 0;
-	if (new_scr) {
-		if (d->prefix != TR_NONE)
-			say_put(t, &p, VOICE_PART_PHRASE, tr(d->prefix));
-		if (d->title != NULL)
-			say_put(t, &p, VOICE_PART_NAME, d->title());
+	say_put(t, &p, VOICE_PART_SPELL, echo);
+	if (title != NULL && !stayed) {
+		say_put(t, &p, VOICE_PART_PHRASE, title);	// the text editor opened: its field, then the text in it
+		say_put(t, &p, VOICE_PART_NAME, q);
 	}
-	if (have) {
-		// A data list's row is a name (a channel, a contact, a zone, a message, a call): said alone, its details on
-		// the screen. Such a list filters or finds by name, or has a talk target and no numbered rows (a menu does)
-		bool data = (d->flags & (SF_FILTER | SF_FIND)) != 0 || (d->target != NULL && !(d->flags & SF_NUMBERED));
-		if (new_row)
-			say_put(t, &p, data ? VOICE_PART_NAME : VOICE_PART_PHRASE, it.label);
-		if (!data)
-			say_put(t, &p, VOICE_PART_VALUE, it.value);
+	if (!(d->flags & SF_LIST) || d->draw != NULL || d->count == NULL || d->item == NULL) {
+		said.scr = 0xFFu;	// off a list: the next list is new
+	} else {
+		bool new_scr = f->scr != said.scr || sp != said.sp;
+		bool have = f->focus < d->count();
+		uint32_t lh = 0, vh = 0;
+		if (have) {
+			list_item(d, f->focus, &it);
+			lh = voice_text_hash(it.label);
+			vh = voice_text_hash(it.value);
+		}
+		bool new_row = new_scr || f->focus != said.focus || lh != said.label;
+		if (new_row || vh != said.value) {
+			said.scr = f->scr;
+			said.sp = sp;
+			said.focus = f->focus;
+			said.label = lh;
+			said.value = vh;
+			if (new_scr) {
+				if (d->prefix != TR_NONE)
+					say_put(t, &p, VOICE_PART_PHRASE, tr(d->prefix));
+				if (d->title != NULL)
+					say_put(t, &p, VOICE_PART_NAME, d->title());
+			}
+			if (have) {
+				// A data list's row is a name (a channel, a contact, a zone, a message, a call): said alone, its
+				// details on the screen. Such a list filters or finds by name, or has a talk target and no numbered
+				// rows (a menu does)
+				bool data = (d->flags & (SF_FILTER | SF_FIND)) != 0 ||
+					    (d->target != NULL && !(d->flags & SF_NUMBERED));
+				if (new_row)
+					say_put(t, &p, data ? VOICE_PART_NAME : VOICE_PART_PHRASE, it.label);
+				if (!data)
+					say_put(t, &p, VOICE_PART_VALUE, it.value);
+			}
+		}
 	}
+	uint32_t seq = voice_text_commit();	// even again, said or not
+	if (p != 0u)
+		ui_svc_say_text(seq);
+}
+
+// The talk target set (voice-prompts.md 10.3), at level 2 and up: the toast's words ("Talking to "), then the
+// target as a name
+static __attribute__((noinline)) void say_target(const char *words, const char *name)
+{
+	if (voice_text_level() < 2u)
+		return;
+	voice_text_t *t = voice_text_begin();
+	unsigned p = 0;
+	say_put(t, &p, VOICE_PART_PHRASE, words);
+	say_put(t, &p, VOICE_PART_NAME, name);
 	ui_svc_say_text(voice_text_commit());
 }
 #endif
