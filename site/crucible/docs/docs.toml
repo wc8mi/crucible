@@ -14,6 +14,7 @@ DEBUGLINK = "the link the Crucible site and the tools use; the user does not ope
 DMR_UDP_COMPRESS = "a header format of DMR data; no setting"
 FAULT_TRACE = "a developer trace on the serial port"
 HOSTLINK = "the protocol switch of the cable port; the user does not see it"
+MBE2400 = "the voice codec of D-STAR; the D-STAR page describes D-STAR"
 NAND_STORAGE = "where one radio keeps its settings; no setting"
 NET_HTTP_GZIP = "how the radio stores its web page files; no setting"
 NET_TCP = "the transport of the network services; no setting"
@@ -25,6 +26,7 @@ WATCHDOG = "restarts a radio that stops; the Problems page describes the restart
 [titles]
 # short names for the features table, where the name in config/features.mk is long
 M17 = "M17 voice (Codec 2 3200)"
+DSTAR = "D-STAR DV receive"
 YSF = "YSF DN voice"
 YSF_VW = "YSF VW and V/D mode 1"
 NXDN = "NXDN voice, 4800 and 9600 bit/s"
