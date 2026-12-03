@@ -1,99 +1,43 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AMBE+2 3600x2450 air frame FEC and interleaving (see ambeFec.h for the definition)
 #include "ambeFec.h"
+#include "fec/golay_fix.h"
 
 #include <stddef.h>
 #include <string.h>
 
-#define GOLAY_POLY	0xC75u	// x^11 + x^10 + x^6 + x^5 + x^4 + x^2 + 1
-
 static const uint8_t cw_len[4] = { 24, 23, 11, 14 };
 
-static int popcount32(uint32_t v)
-{
-	int n = 0;
-	while (v) {
-		v &= v - 1;
-		n++;
-	}
-	return n;
-}
-
-static uint32_t golay23Parity(uint16_t data)
-{
-	uint32_t r = (uint32_t)(data & 0xFFFu) << 11;
-	for (int bit = 22; bit >= 11; bit--) {
-		if (r & (1u << bit))
-			r ^= GOLAY_POLY << (bit - 11);
-	}
-	return r & 0x7FFu;
-}
-
+// The Golay codes are the (24,12,8) and (23,12,7) codes of core/fec (golay_fix.h, the same generator polynomial,
+// x^11 + x^10 + x^6 + x^5 + x^4 + x^2 + 1): one encoder and decoder in the image. A word past correction keeps its data
+// bits as received, as this file's own search did (sharedCodeTest checks every word against it)
 uint32_t ambeGolay23Encode(uint16_t data)
 {
-	return ((uint32_t)(data & 0xFFFu) << 11) | golay23Parity(data);
+	return ambeGolay24Encode(data) >> 1;
 }
 
 uint32_t ambeGolay24Encode(uint16_t data)
 {
-	uint32_t cw = ambeGolay23Encode(data);
-	return (cw << 1) | (uint32_t)(popcount32(cw) & 1);
-}
-
-// Systematic search: an error pattern of weight <= 3 has at most 3 errors in the data part. For every data error
-// pattern ed of weight w <= 3, the parity syndrome left over must have weight <= 3 - w. The codes' minimum distance (7
-// and 8) makes the match unique.
-static int golaySearch(uint16_t data, uint32_t syndrome, bool extended, uint16_t *fixed)
-{
-	uint32_t rows[12];
-	for (int i = 0; i < 12; i++) {
-		rows[i] = extended ? (ambeGolay24Encode((uint16_t)(1u << i)) & 0xFFFu) : golay23Parity((uint16_t)(1u << i));
-	}
-	if (popcount32(syndrome) <= 3) {
-		*fixed = data;
-		return popcount32(syndrome);
-	}
-	for (int i = 0; i < 12; i++) {
-		uint32_t s1 = syndrome ^ rows[i];
-		if (popcount32(s1) <= 2) {
-			*fixed = data ^ (uint16_t)(1u << i);
-			return 1 + popcount32(s1);
-		}
-	}
-	for (int i = 0; i < 12; i++) {
-		for (int j = i + 1; j < 12; j++) {
-			uint32_t s2 = syndrome ^ rows[i] ^ rows[j];
-			if (popcount32(s2) <= 1) {
-				*fixed = data ^ (uint16_t)((1u << i) | (1u << j));
-				return 2 + popcount32(s2);
-			}
-		}
-	}
-	for (int i = 0; i < 12; i++) {
-		for (int j = i + 1; j < 12; j++) {
-			for (int k = j + 1; k < 12; k++) {
-				if ((syndrome ^ rows[i] ^ rows[j] ^ rows[k]) == 0) {
-					*fixed = data ^ (uint16_t)((1u << i) | (1u << j) | (1u << k));
-					return 3;
-				}
-			}
-		}
-	}
-	*fixed = data;
-	return -1;
+	data &= 0xFFFu;
+	return ((uint32_t)data << 12) | golay_parity12(data);
 }
 
 int ambeGolay23Decode(uint32_t cw, uint16_t *data)
 {
-	uint16_t d = (uint16_t)((cw >> 11) & 0xFFFu);
-	return golaySearch(d, (cw & 0x7FFu) ^ golay23Parity(d), false, data);
+	uint32_t fixed;
+	int n = golay23_fix(cw, &fixed);
+	*data = (uint16_t)(((n < 0 ? cw : fixed) >> 11) & 0xFFFu);
+	return n;
 }
 
 int ambeGolay24Decode(uint32_t cw, uint16_t *data)
 {
-	uint16_t d = (uint16_t)((cw >> 12) & 0xFFFu);
-	return golaySearch(d, (cw & 0xFFFu) ^ (ambeGolay24Encode(d) & 0xFFFu), true, data);
+	uint32_t fixed;
+	int n = golay24_fix(cw & 0xFFFFFFu, &fixed);
+	*data = (uint16_t)(((n < 0 ? cw : fixed) >> 12) & 0xFFFu);
+	return n;
 }
 
 uint32_t ambeC1Mask(uint16_t c0_data)

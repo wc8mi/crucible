@@ -49,6 +49,12 @@ CONFIG_TFTP ?= n
 MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
 endif
 
+# Out of the maximal build as well: switches no Crucible build ships (off in config/features.mk). Italian with the
+# default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice capture tool cost the maximal build
+# 29.5 KB that no user gets, the room a new mode needs (u101: D-STAR overflowed one C-SKY radio's maximal build by 6 KB).
+# A radio whose own config.mk turns one on keeps it in its maximal build
+MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
+
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
