@@ -76,8 +76,8 @@ void keyassign_build(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
 		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
 // The same for a press only: whether a key still sends action on a press on Home (a radio whose QUICK key was given
-// another function there still reaches quick settings through another key, as the DB25-D's mic P6 or a side key set
-// to Quick menu)
+// another function there still reaches quick settings through another key, as a microphone's second QUICK key or a
+// side key set to Quick menu)
 bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
 			   uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
 			   const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);

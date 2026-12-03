@@ -15,7 +15,7 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
   or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
   **P2**, what you set works on Home only, and in menus they stay **\*** and **#**. Hold **OK** on Home opens quick
-  settings only once no key's press does: on the DB25-D, move both **P1** and **P6**. No flash cost to speak of.
+  settings only once no key's press does: on the DB25-D, move both **P1** and **P6**. About 340 bytes of flash.
 - **Signaling tones in every digital mode** (Regula u110). The digital start, end and idle tones (**Settings >
   Signaling tones**, the Codeplug Editor's **Radio > Signaling tones**) now play in DMR, P25, NXDN, YSF and M17, not
   only DMR: the rows are **Digital start tone**, **Digital end tone** and **Digital idle tone**. Digital tones sound on
