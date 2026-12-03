@@ -296,6 +296,7 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 		tx_level_reset(&level, level_target != 0 ? TX_LEVEL_UNITY : level_manual);
 		dc_block_reset(&mic_dc);
 		stats.tx_mic_peak = 0;
+		stats.tx_mic_muted = 0;
 		stats.tx_mic_blocks = 0;
 		stats.tx_mic_span_us = 0;
 		stats.tx_mic_gap_min_us = UINT32_MAX;
@@ -335,6 +336,8 @@ static void tx_block(m17_voice_mem_t *m, const int16_t *mic)
 			stats.tx_mic_peak = in.peak;
 		stats.tx_gain_q16 = level.gain_q16;
 		tx_meter_block(mic, pcm, M17_VOICE_SAMPLES);
+	} else {
+		stats.tx_mic_muted++;	// the mic gate (radio_m17_set_mic_gate): encoded as silence
 	}
 	c2fxp_encode(&m->c.enc, bits, mic ? pcm : silence);
 	stats.tx_encoded++;
