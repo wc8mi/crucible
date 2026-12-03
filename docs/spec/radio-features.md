@@ -571,6 +571,12 @@ The radio-wide ID (Settings > Talk & listen > MDC-1200: Send ID and Own ID, `set
 and FM channels without an ID of their own. A channel with an MDC-1200 ID uses its own ID and its own timing, also
 when that timing is Off. With no ID anywhere, nothing is sent. Decoding is a channel's choice only.
 
+The XTS 3000 roger (Settings > Talk & listen > MDC-1200 > XTS 3000 roger, off by default) sends the ID at PTT release
+in place of the roger beep, as Motorola radios do: the channel's own ID if it has one, else the radio-wide ID, whatever
+their timing says. The start burst still follows the timing. The roger beep does not sound after it; with no ID to
+send, the roger beep plays as before. Only the default end tone gives way: a signaling-tones chain set for FM still
+plays. Its origin is in [CREDITS.md](../../CREDITS.md).
+
 | Switch | What | Default |
 | --- | --- | --- |
 | `CONFIG_MDC1200` | Sending, the channel fields and the radio-wide ID. Needs `CONFIG_APRS_AFSK` | On in Crucible where APRS on FM is built |
@@ -594,7 +600,7 @@ the switch needs `CONFIG_APRS_AFSK`. The microphone is muted while a burst plays
 | Rule | Value |
 | --- | --- |
 | Start burst | after the carrier has been up 100 ms, 300 ms on a channel with a TX tone (the far squelch opens first) |
-| End burst | at PTT release, before the roger beep and the sub-audio tail. Only when the user lets go: not at the time-out or after a 1750 Hz burst |
+| End burst | at PTT release, before the roger beep and the sub-audio tail (with the XTS 3000 roger, in place of the roger beep). Only when the user lets go: not at the time-out or after a 1750 Hz burst |
 | Level | `hal_afsk_t` level 50 on a 25 kHz channel (the board's nominal, about 3 kHz peak), 25 on 12.5 kHz |
 | PTT released during the start burst | the burst is cut; the end burst (if set) follows |
 | PTT pressed again during the end burst | the burst is cut and the transmission goes on, with no second start burst |

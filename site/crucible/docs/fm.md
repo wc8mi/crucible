@@ -116,6 +116,10 @@ radio sends the ID after you release **PTT**. The [**Codeplug** page](../channel
 **Settings > Talk & listen > MDC-1200** sets the ID for the FM VFO and for FM channels that have no ID. **Own ID**
 **None** sends no ID. The default is **Off**.
 
+**XTS 3000 roger** sends the ID when you release **PTT**, in place of the roger beep. This is how Motorola radios
+do it. The radio sends the ID of the channel. If the channel has no ID, the radio sends **Own ID**. When there is no
+ID, the radio plays the roger beep. The default is **Off**.
+
 The radio does not send an ID during a scan.
 <!-- spec: docs/spec/radio-features.md -->
 
