@@ -24,6 +24,7 @@ static voice_stats_t stats;
 // Radio task: the sentence and where the decoder is in it
 static voice_clip_t queue[VOICE_QUEUE_MAX];
 static uint8_t qn, qi;
+static uint8_t missed;		// keys the pack lacked since voice_say_begin
 static voice_clip_reader_t reader;
 static bool in_clip;
 static uint32_t gap_left;	// silent samples before the next clip
@@ -79,22 +80,42 @@ void voice_say_begin(void)
 {
 	voice_stop();
 	qn = 0;
+	missed = 0;
+}
+
+bool voice_say_try(uint32_t hash)
+{
+	voice_clip_t c;
+	if (status != VOICE_PACK_OK || !voice_pack_find(&pack, hash, &c)) {
+		return false;
+	}
+	if (qn >= VOICE_QUEUE_MAX) {
+		stats.dropped++;	// found, but no room: the sentence is cut, not missing a clip
+		return true;
+	}
+	queue[qn++] = c;
+	return true;
 }
 
 void voice_say_hash(uint32_t hash)
 {
-	if (status != VOICE_PACK_OK) {
-		return;
-	}
-	if (qn >= VOICE_QUEUE_MAX) {
-		stats.dropped++;
-		return;
-	}
-	if (!voice_pack_find(&pack, hash, &queue[qn])) {
+	if (status == VOICE_PACK_OK && !voice_say_try(hash)) {
 		stats.missing++;
-		return;
+		if (missed < UINT8_MAX) {
+			missed++;
+		}
 	}
-	qn++;
+}
+
+uint8_t voice_say_missed(void)
+{
+	return missed;
+}
+
+uint8_t voice_say_queue(const voice_clip_t **out)
+{
+	*out = queue;
+	return qn;
 }
 
 void voice_say_key(const char *key)

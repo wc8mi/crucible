@@ -1150,16 +1150,18 @@ crashTest: $(CRASHT) $(CORE)/crash/crash.h $(ROOT)/hal/hal_crash.h $(CORE)/ui/ui
 
 # Voice prompt packs (core/voice, docs/spec/voice-prompts.md): the IMA ADPCM decoder, the pack reader, the voice area
 # check and the player on the beep path, then, when
-# python3 is there, tools/voice_pack.py's fixture (synthesized WAVs, a pack, its decode) against the C decoder
+# python3 is there, tools/voice_pack.py's fixture (synthesized WAVs, a pack, its decode) against the C decoder, and its
+# say fixture (the clips the tool picks for each sentence) against the C sentence builder
 TESTS   += voicePackTest
 VOICEP  := voicePackTest.c $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_play.c \
-	   $(CORE)/storage/storage.c $(CORE)/radio/beep.c
+	   $(CORE)/voice/voice_say.c $(CORE)/storage/storage.c $(CORE)/radio/beep.c
 voicePackTest: $(VOICEP) $(wildcard $(CORE)/voice/*.h) $(CORE)/storage/storage.h $(CORE)/radio/beep.h
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_VOICE_PROMPTS=1 -o $@ $(VOICEP)
 
 run: run-voice
 run-voice: voicePackTest
 	@if command -v python3 > /dev/null; then rm -rf voice_fixture && python3 $(ROOT)/tools/voice_pack.py fixture voice_fixture && \
+		python3 $(ROOT)/tools/voice_pack.py say-fixture voice_fixture && \
 		./voicePackTest voice_fixture && rm -rf voice_fixture; \
 	else ./voicePackTest; echo "# voice_pack fixture: skipped (no python3)"; fi
 .PHONY: run-voice

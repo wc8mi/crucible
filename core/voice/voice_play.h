@@ -35,6 +35,13 @@ const voice_pack_t *voice_play_pack(void);	// NULL without an open pack
 void voice_say_begin(void);
 void voice_say_key(const char *key);
 void voice_say_hash(uint32_t hash);
+// Add a clip only if the pack has it, without counting a miss: a caller with a fallback (voice_say.c) tries the best
+// key first
+bool voice_say_try(uint32_t hash);
+// Keys missed since voice_say_begin (the caller beeps once for a sentence that lost some)
+uint8_t voice_say_missed(void);
+// The queue so far (host tests: which clips a sentence holds)
+uint8_t voice_say_queue(const voice_clip_t **out);
 bool voice_say_start(uint8_t level, bool shared);
 // Stop at the next block (PTT, a new sentence)
 void voice_stop(void);
