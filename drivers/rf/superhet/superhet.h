@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The two RF chips of a superheterodyne radio, whichever parts a board has: the main transceiver (receives at the IF,
 // transmits on the channel) and the local oscillator. A chip driver that can fill a role provides the ops for it
 // (bk4819_superhet_main, fd6818sh_superhet_lo, at1141_superhet_lo, ...); the board detects its chips, binds each to
@@ -13,7 +14,7 @@
 typedef enum { SUPERHET_TONE_NONE, SUPERHET_TONE_CTCSS, SUPERHET_TONE_DCS, SUPERHET_TONE_DCS_INV } superhet_tone_t;
 typedef enum { SUPERHET_AF_MUTE, SUPERHET_AF_FM, SUPERHET_AF_DMR } superhet_af_t;
 
-// The main transceiver. Every op is required. States: idle, receive, transmit; the driver goes through idle between
+// The main transceiver. Every op is required except gpio and mic_gain. States: idle, receive, transmit; the driver goes through idle between
 // them as its chip needs
 typedef struct {
 	void (*idle)(void *chip);
@@ -39,6 +40,10 @@ typedef struct {
 	void (*dmr_tx_prepare)(void *chip, uint8_t pa_gain);
 	void (*burst)(void *chip, uint32_t hz, bool tx);
 	void (*gpio)(void *chip, uint8_t pin, bool high);	// NULL: the chip's GPIOs aren't driven
+	// The microphone gain FM transmit modulates: the driver's analog level moved by steps of about 1 dB (the Mic
+	// input setting, hal_radio_t.mic_input), held in the chip's range. Kept across mode changes and applied now.
+	// NULL: no such gain
+	void (*mic_gain)(void *chip, int8_t steps);
 } superhet_main_ops_t;
 
 // The local oscillator
