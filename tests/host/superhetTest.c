@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Copyright (c) 2026 David Behnke
 // Superhet chip ops (drivers/rf/superhet): every required op is filled in, and each driver's ops write what the
 // driver's own calls write, with the tone and AF kinds mapped. The AT1141's LO retunes only on a change. The chips are
 // register files with a write log
@@ -124,7 +123,7 @@ static void test_fd6818_dmr_volume(void)
 	reset();
 	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
 	superhet_main_t m = { &fd6818sh_superhet_main, &c };
-	m.ops->af_gain(m.chip, 8);	// the FD6818's own table: a loudness indexes it as before
+	m.ops->af_gain(m.chip, 8);
 	m.ops->dmr_enter(m.chip, 4);
 	CHECK(regs[0x53] == 0x957D);
 	m.ops->dmr_leave(m.chip);
@@ -143,7 +142,6 @@ static void test_bk4819_main(void)
 	bk4819_set_bandwidth(&a, BK4819_BW_12K5);
 	bk4819_tx_prepare(&a, BK4819_TONE_CTCSS, 885);
 	bk4819_burst_tune(&a, 446000000u, BK4819_STATE_TX_MAIN);
-	bk4819_set_af_gain(&a, 0);	// the volume's loudness 8 is the field's code 0 (bk4819_af_gain_code)
 	direct = cur;
 
 	reset();
@@ -154,7 +152,6 @@ static void test_bk4819_main(void)
 	m.ops->bandwidth(m.chip, false);
 	m.ops->tx_prepare(m.chip, SUPERHET_TONE_CTCSS, 885, 446000000u, 9);	// the PA gain is not the BK4819's
 	m.ops->burst(m.chip, 446000000u, true);
-	m.ops->af_gain(m.chip, 8);
 	CHECK(same(&direct, &cur));
 }
 

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Copyright (c) 2026 David Behnke
 // The BK4819 as a superhet's main transceiver or LO (rf/superhet/superhet.h): chip = a bk4819_t
 #include "bk4819.h"
 #include "bk4819_superhet.h"
@@ -26,8 +25,7 @@ static void af(void *c, superhet_af_t a)
 	bk4819_set_af(c, a == SUPERHET_AF_FM ? BK4819_AF_FM : a == SUPERHET_AF_DMR ? BK4819_AF_DMR : BK4819_AF_MUTE);
 }
 
-// superhet's gain is a loudness, quiet to loud; the field's codes aren't in that order (bk4819_af_gain_code)
-static void af_gain(void *c, uint8_t g) { bk4819_set_af_gain(c, bk4819_af_gain_code(g)); }
+static void af_gain(void *c, uint8_t g) { bk4819_set_af_gain(c, g); }
 
 // The stock deviation and sub-audio words; the PA gain register stays at the value set at start-up
 static void tx_prepare(void *c, superhet_tone_t t, uint16_t v, uint32_t hz, uint8_t pa_gain)

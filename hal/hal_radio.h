@@ -76,10 +76,11 @@ typedef struct {
 	int16_t (*volume_db10)(uint8_t percent);
 	// Optional: a gain the board adds to FM receive audio in an output stage of its own, on top of the volume (Settings >
 	// Sound > FM receive level, radio-features.md 4.7). The board offers 0 dB up to fm_rx_level_max_db in steps of
-	// fm_rx_level_step_db (a step the ear tells apart; 0 = 1 dB), the top before a person chose one. The UI calls
-	// fm_rx_level(db) at start-up and on each change (hal_fm_rx_level). 0 / NULL: no setting
+	// fm_rx_level_step_db (0 = 1 dB), fm_rx_level_default_db before a person chose one (0 or not a level it offers: the
+	// top). The UI calls fm_rx_level(db) at start-up and on each change (hal_fm_rx_level). 0 / NULL: no setting
 	int8_t fm_rx_level_max_db;
 	uint8_t fm_rx_level_step_db;
+	int8_t fm_rx_level_default_db;
 	void (*fm_rx_level)(int8_t db);
 	// Optional, with fm_rx_level: the level in force, dB (debug link audio.fm_rx_db)
 	int8_t (*fm_rx_level_now)(void);
@@ -190,12 +191,15 @@ static inline bool hal_fm_rx_level_ok(const hal_radio_t *r, int db)
 }
 
 // The FM receive level in force for a stored choice in dB (-1: none chosen yet): that level if the board offers it,
-// else its top; 0 on a board without the setting
+// else its default (or its top); 0 on a board without the setting
 static inline int8_t hal_fm_rx_level(const hal_radio_t *r, int chosen)
 {
 	if (!hal_fm_rx_level_offered(r))
 		return 0;
-	return (int8_t)(hal_fm_rx_level_ok(r, chosen) ? chosen : r->fm_rx_level_max_db);
+	if (hal_fm_rx_level_ok(r, chosen))
+		return (int8_t)chosen;
+	int def = r->fm_rx_level_default_db;
+	return (int8_t)(def > 0 && hal_fm_rx_level_ok(r, def) ? def : r->fm_rx_level_max_db);
 }
 
 #endif

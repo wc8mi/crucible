@@ -161,14 +161,15 @@ back. The levels come from the bench microphone (`--microphone`) or from the per
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than
-volume (unverified). RadioFoundry gives the radio a volume of its own: 16 steps (`RADIO_VOLUME_MAX`) on the AF DAC gain nibble (bits 3:0), with the other fields of 0x48 left as the radio set them (0x6C4C was read in FM; the field model of the bits above 3:0 is not known). Step 0 is mute (register 0x47 to its mute word, and the chip's output off). Steps 1..16 give a loudness 0..15 (`(step - 1) * DB25D_VOL_GAIN_TOP / 15` in `radio_db25d.c`; `DB25D_VOL_GAIN_TOP` is 15, lower it if the top steps distort), and the BK4819 driver writes loudness L as code (L + 8) mod 16 (`bk4819_af_gain_code`). The nibble reads as signed, -8..+7: with the codes in order (step = code + 1, RadioFoundry's table) steps 1-8 played louder than steps 9-16 and each run rose (by ear). So step 1 is code 8, step 8 code 15, step 9 code 0 and step 16 code 7, the loudest; the stock's code 3 is step 12. The FD6818 maps the loudness through its own 0x53 table (4.8). The dB per step, and whether the top steps distort the speaker, are not measured (unverified). The debug link can set a step (`radio-features.md` 4.2). In DMR the chip's
+volume (unverified). RadioFoundry gives the radio a volume of its own: 16 steps (`RADIO_VOLUME_MAX`) on the AF DAC gain nibble (bits 3:0), step 1 = nibble 0 up to `DB25D_VOL_GAIN_TOP` (15) at the top, with the other fields of 0x48 left as the radio set them; Crucible keeps that only with `DB25D_FM_LINE_OUT=0`. With the line out route (below) the nibble stays at `DB25D_FM_AF_GAIN` (3, the stock init's) and the volume is the line out's curve. Step 0 is mute (register 0x47 to its mute word, and the chip's output off). By ear on the owner's radio, with the nibble as the volume, steps 1-8 played louder than steps 9-16; an earlier bench measurement on another radio found the nibble rising from 0 to 15 (RadioFoundry's `audio-cal-md9600-db25d` branch). Not resolved; the line out route no longer moves the nibble. The debug link can set a step (`radio-features.md` 4.2). In DMR the chip's
 output is the modem's input (4.5): it gets the digital gain word 0xB174 (nibble 4) and the volume step comes back when the radio
 returns to FM. DMR voice and beeps leave the modem's codec line out instead (4.5), so the same step also sets the HR_C7000 line out
-gain (GCR_DACL, `hrc7000_volume_db`): 0 dB at the default step 8, 3 dB less a step below it (step 1 is -21 dB) and up to
-`DB25D_PCM_VOL_TOP_DB` (12 dB) at step 16; step 0 keeps the amplifier off. The radio sets `volume_pcm`, so beeps play at
-`beep_level` and the volume scales them on the way out. The board also gives the radio core the line out gain as its curve
-(`volume_db10`), so above step 7 each beep is played softer by the gain added over step 7's (`radio-features.md` 4):
-at step 16 the beep is 15 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
+gain (GCR_DACL). With `DB25D_FM_LINE_OUT=0` that is RadioFoundry's `hrc7000_volume_db`: 0 dB at the default step 8, 3 dB
+less a step below it and up to `DB25D_PCM_VOL_TOP_DB` (12 dB) at step 16. With the line out route it is the volume curve
+below. Step 0 keeps the amplifier off. The radio sets `volume_pcm`, so beeps play at `beep_level` and the volume scales
+them on the way out. The board also gives the radio core the line out gain as its curve (`volume_db10`, in tenths of a
+dB), so above step 7 each beep is played softer by the gain added over step 7's (`radio-features.md` 4): on the curve at
+step 16 the beep is 25.8 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
 register's nominal dB, not measured at the speaker (unverified): if the line out gains less than that, beeps at the top
 steps sound softer than at step 7, never louder.
 
@@ -183,11 +184,13 @@ FM gets its own gain back; FM_PLAY stays set beside the beep. DMR entry and the 
 
 | Item | What |
 |---|---|
-| Line out gain in FM | The FM receive level (`radio-features.md` 4.7), Settings > Sound > FM receive level: 0 or +12 dB, +12 by default (`DB25D_FM_RX_LEVEL_TOP_DB`, `_STEP_DB`). GCR_DACL 0x80 and 0xB4 (`hrc7000_dac_code`) |
-| Why two levels | By ear on the owner's radio, 0x80 (0 dB) and 0xBA (nominal +6 dB) sounded alike and 0xB4 (+12 dB) clearly louder. The codec's boost steps are nominal, not measured at the speaker (unverified) |
-| Volume | Works on top: the main chip's AF gain (above) sets the level into the modem |
+| Volume curve | One curve for FM and the PCM path, on the line out (`db25d_line_out_db10`, `audio_route_db25d.h`): the path's top at the top step, 46.5 dB lower at step 1 (1.5 dB a step at 32 steps, 3.1 at 16), even in dB. The line out stops at -31 dB, so a span that would pass it ends there: at least 1 dB (one register code) a step at up to 32 steps. Step 0 mutes |
+| FM top | The FM receive level (`radio-features.md` 4.7), Settings > Sound > FM receive level: 0 to +12 dB in 2 dB steps, +6 by default (`DB25D_FM_RX_LEVEL_*`). At +6, step 1 is -31 dB, 37 dB under the top |
+| PCM top | `DB25D_PCM_VOL_TOP_DB`, +12 dB, as before the curve. Step 1 is -31 dB, 43 dB under the top; the default step 8 is -10.9 dB (RadioFoundry's curve gave 0 dB there) |
+| FM against digital voice | Digital voice reaches the codec at the RX AGC's -27 dBFS (`rx_agc_default_db`). FM's level at the codec is not measured, so neither is the match: the +6 default is the owner's ear (+12 was a little loud). The FM receive level is the trim that matches them (unverified) |
+| Main chip | The AF DAC gain nibble stays at `DB25D_FM_AF_GAIN` (3), the rest of 0x48 as the radio set it: it only feeds the modem |
 | Debug link | `audio.fm_rx_db`, the level in force |
-| To listen for | Squelch tail and clicks at open and close, CTCSS or DCS leaking at +12 dB, a second de-emphasis (main chip and modem both), FM to DMR and back, the amplifier hang, each speaker route |
+| To listen for | Steps rising evenly from a quiet step 1, FM and DMR as loud at the same step, squelch tail and clicks at open and close, CTCSS or DCS leaking at +12 dB, a second de-emphasis (main chip and modem both), FM to DMR and back, the amplifier hang, each speaker route |
 
 Switching the amplifier on (PTA24 low) pops, whatever the order of the other speaker pins (measured). So the board
 gives the radio core an amplifier hang (`hal_audio_t.speaker_warm`, `speaker_hang_s` 5 s, `radio-features.md` 4):
