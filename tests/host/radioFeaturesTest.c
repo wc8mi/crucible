@@ -29,6 +29,7 @@
 #if CONFIG_VOICE_PROMPTS
 #include "voice/voice_play.h"
 #include "voice_test_pack.h"
+#include "voice/voice_area.h"
 #include "voice/voice_text.h"
 #endif
 
@@ -5691,6 +5692,14 @@ static bool vp_read(void *ctx, uint32_t off, void *out, uint32_t n)
 }
 static void set_voice_off(radio_settings_t *s) { s->voice_level = 0; }
 
+// The radio task's load (VOICE_AREA_LOAD): the RAM pack, counted
+static unsigned vp_loads;
+voice_pack_err_t radio_voice_area_test_load(void)
+{
+	vp_loads++;
+	return voice_play_open(vp_read, NULL, sizeof vp_pack, true);
+}
+
 static void test_voice_requests(void)
 {
 	static const char *const keys[] = { "VOICE_LETTER_F", "VOICE_LETTER_M", "VOICE_BATTERY", "VOICE_NATO_A" };
@@ -5992,6 +6001,48 @@ static void test_voice_text(void)
 	CHECK(voice_text_level() == 0u);
 	voice_stop();
 }
+
+// A pack loaded over CPS-fast (voice-prompts.md 7.1): the pack closed while its area is written, opened and checked
+// after, Voice prompts turned on at 1 from Off and saved, a level already set kept, a damaged pack leaving them Off
+static void test_voice_area_load(void)
+{
+	static const char *const keys[] = { "VOICE_DIGIT_1", "VOICE_DIGIT_2" };
+	start();
+	settings(set_voice_off);
+	vp_size = voice_test_pack(vp_pack, keys, 2);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	unsigned loads = vp_loads;
+	voice_area_writing();
+	run(50);
+	CHECK(voice_play_pack() == NULL && voice_play_status() == VOICE_PACK_NONE && vp_loads == loads);
+	CHECK(sm.set.voice_level == 0u);
+	voice_area_written();
+	run(50);
+	CHECK(vp_loads == loads + 1u && voice_play_pack() != NULL);
+	CHECK(sm.set.voice_level == 1u && voice_text_level() == 1u);
+	settings_t st;
+	settings_read(&st);
+	CHECK((st.voice_flags & SETTINGS_VOICE_LEVEL) == 1u);	// saved
+	run(50);
+	CHECK(vp_loads == loads + 1u);	// once per load
+
+	// A level already chosen stays
+	settings(set_voice_2);
+	voice_area_writing();
+	voice_area_written();
+	run(50);
+	CHECK(vp_loads == loads + 2u && sm.set.voice_level == 2u);
+
+	// A pack whose body fails its check: no pack, Voice prompts stay Off
+	settings(set_voice_off);
+	vp_pack[vp_size - 1u] ^= 0x55u;
+	voice_area_writing();
+	voice_area_written();
+	run(50);
+	CHECK(vp_loads == loads + 3u && voice_play_pack() == NULL && sm.set.voice_level == 0u);
+	vp_pack[vp_size - 1u] ^= 0x55u;
+	settings_init();	// the saved level gone: later tests start from the defaults
+}
 #endif
 
 int main(void)
@@ -6003,6 +6054,7 @@ int main(void)
 	test_voice_requests();
 	test_voice_levels();
 	test_voice_text();
+	test_voice_area_load();
 #endif
 	test_radio_deadlines();
 	test_scan_engine();

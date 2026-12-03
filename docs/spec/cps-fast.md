@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Fast codeplug protocol
 
@@ -77,15 +78,17 @@ the bytes after it.
 | Op | Name | Request after the op byte | Reply after the status |
 |---|---|---|---|
 | 0 | INFO | none | the layout and limits (3.1) |
-| 1 | SUMS | addr u32, count u8 (1 to 16) | addr u32, count u8, blank mask u16, CRC-32 u32 x count |
-| 2 | READ | addr u32, offset u16 | addr u32, format u8, length u16, CRC-32 u32, offset u16, a reserved byte (0), up to 1000 stream bytes |
-| 3 | BEGIN | mode u8: 0 direct, 1 staged | stage_max u16 (0 for direct) |
+| 1 | SUMS | addr u32, count u8 (1 to 16), [area u8] | addr u32, count u8, blank mask u16, CRC-32 u32 x count |
+| 2 | READ | addr u32, offset u16, [area u8] | addr u32, format u8, length u16, CRC-32 u32, offset u16, a reserved byte (0), up to 1000 stream bytes |
+| 3 | BEGIN | mode u8: 0 direct, 1 staged; [area u8] | stage_max u16 (0 for direct) |
 | 4 | BLOCK | addr u32, format u8, length u16, CRC-32 u32 | none |
 | 5 | DATA | offset u16, 1 to 61 stream bytes | received u16 |
 | 6 | END | none | none |
 | 7 | COMMIT | none | none |
 | 8 | STATUS | none | state u8, mode u8, blocks u16, copied u16, reason u8 |
 | 9 | ABORT | none | none |
+
+An area byte in brackets is optional: left out, it is 0, the codeplug image. Area 1 is the voice prompt area (3.7).
 
 Formats: 1 an LZ4 stream (section 5), 2 a blank block (no stream: length 0). Format 0 is kept for raw blocks and not
 offered: an LZ4 stream of incompressible data is 0.4 % longer than the data, and one format keeps the radio smaller.
@@ -105,6 +108,7 @@ offered: an LZ4 stream of incompressible data is 0.4 % longer than the data, and
 | 16 | 4 | image end (image offset) |
 | 20 | 4 | `openfw_eeprom`, for information |
 | 24 | 2 | stage_max: blocks one staged session holds (0: no staging area) |
+| 26 | 4 | the voice area's size in bytes (3.7); 0 without one. Firmware from before areas sends 26 bytes |
 
 A host takes the limits from INFO rather than from this page. A radio without the protocol answers status 1 (firmware
 older than the command) or 4 (built without `CONFIG_CPS_FAST`): the host falls back to the CPS.
@@ -186,6 +190,26 @@ until there is room), so nothing is lost on either. BLOCK and END are still sent
 A window that goes wrong (an answer missing, a refusal: a frame lost to an overrun leaves a gap, and the requests
 after it are refused with reason 8) is not repaired piece by piece: the host sends the block again from BLOCK, one
 DATA at a time. Every operation is safe to repeat (3.4), so this needs no state on the host beyond the block.
+
+### 3.7 The voice area (area 1)
+
+A build with `CONFIG_VOICE_PROMPTS` serves the voice prompt area as area 1 ([voice-prompts.md](voice-prompts.md) 7.1):
+addresses from the area's start (`hal_flash_map_t.voice_addr`), blocks up to its size (INFO's last field,
+`storage_voice_size`). A radio without the area, or a build without the switch, refuses area 1 (RANGE).
+
+- SUMS and READ take the area byte; the VFO A record is the image's only.
+- BEGIN with area 1 opens a session whose BLOCKs are voice blocks. Direct only: staged is refused (NO_STAGING), since
+  a pack is larger than any staging area.
+- Each block is erased, programmed and read back in place at END, without the journal.
+- The first block of a pack holds its header. The radio erases it before the first other block of a session changes,
+  so a cut load leaves no valid pack, never a mix of two. The host sends the header block last, and whenever any
+  other block changes.
+- From a session's first write to its end the radio closes the pack; at the end (COMMIT, ABORT or the time-out) it
+  opens the area again and checks the whole pack (voice-prompts.md 7.1). The codeplug is not re-read.
+
+The pack's header ends with the CRC-32 of the bytes before it. CRC-32 over a message and its own CRC is the same
+constant for every message, so a header block whose rest is unchanged has the same block CRC for any header. The
+host compares the header block by its bytes (one READ), not by SUMS.
 
 ## 4. The hash: CRC-32
 
@@ -329,6 +353,7 @@ Both run in the host link task, so the checks don't race.
 | Item | Value |
 |---|---|
 | block | 4096 bytes, aligned |
+| areas | 0 the codeplug image, 1 the voice area (3.7) |
 | request payload | at most 64 bytes (the debug link's) |
 | reply payload | at most 1024 bytes |
 | SUMS | 16 blocks: request 6 bytes, reply 72 |

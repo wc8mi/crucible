@@ -485,6 +485,7 @@ typedef struct {
 	uint32_t say_due_ms;		// when it was set: dropped after RADIO_SAY_DUE_MS
 	uint32_t say_id;		// SAY_DUE_CALLER: the caller's number when there is no text
 	char say_text[CODEPLUG_NAME_LEN + 1];	// SAY_DUE_CALLER: the callsign or name, "" none
+	uint32_t voice_area_seen;	// voice_area_serial() when the pack was last opened or closed (voice_area_poll)
 #endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;

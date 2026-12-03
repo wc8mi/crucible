@@ -59,12 +59,17 @@ voice_pack_err_t voice_play_load(bool verify)
 {
 	uint32_t size = storage_voice_size();
 	if (size == 0u) {
-		voice_stop();
-		playing = false;
-		status = VOICE_PACK_NONE;
+		voice_play_unload();
 		return status;
 	}
 	return voice_play_open(flash_read, NULL, size, verify);
+}
+
+void voice_play_unload(void)
+{
+	voice_stop();
+	playing = false;
+	status = VOICE_PACK_NONE;
 }
 
 voice_pack_err_t voice_play_status(void)

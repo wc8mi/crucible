@@ -48,6 +48,7 @@
 #include "voice/voice_play.h"
 #include "voice/voice_say.h"
 #include "voice/voice_text.h"
+#include "voice/voice_area.h"
 #endif
 #include "radio/spk_aux.h"
 #include "radio/sigtone.h"
@@ -9939,6 +9940,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->rx_open_out = -1;
 	sm->sql_floor = INT16_MAX;	// not known yet: no voice peak hold before an idle poll measured it
+#if CONFIG_VOICE_PROMPTS
+	sm->voice_area_seen = voice_area_serial();	// the pack radio_task opens after this is the area as it is now
+#endif
 #if CONFIG_SATELLITE_TLE
 	sm->satellite_view.squelch = RADIO_SAT_SQUELCH_NONE;	// 0 would read as an open pass squelch
 #endif
@@ -10857,6 +10861,35 @@ static __attribute__((noinline)) void say_change(radio_sm_t *sm, const say_where
 		voice_say_number((int32_t)v->zone_pos + 1);
 	}
 	(void)voice_say_start(beep_level_now(sm), beep_shared_now());
+}
+
+// A voice pack being loaded (voice-prompts.md 7.1): the pack is closed while the host link task writes its area, then
+// opened with its body checked. A good pack turns Voice prompts on at 1 when they were Off: whoever loads a pack wants
+// to hear it (ADR 011 6). noinline: off the tick's frame
+#ifdef RADIO_VOICE_AREA_TEST
+voice_pack_err_t radio_voice_area_test_load(void);	// the host test's pack in RAM (radioFeaturesTestVoice)
+#define VOICE_AREA_LOAD()	radio_voice_area_test_load()
+#else
+#define VOICE_AREA_LOAD()	voice_play_load(true)
+#endif
+static void voice_area_poll(radio_sm_t *sm, uint32_t now_ms) __attribute__((noinline));
+static void voice_area_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint32_t v = voice_area_serial();
+	if (v == sm->voice_area_seen) {
+		return;
+	}
+	sm->voice_area_seen = v;
+	if ((v & 1u) != 0u) {
+		voice_play_unload();
+		return;
+	}
+	if (VOICE_AREA_LOAD() == VOICE_PACK_OK && sm->set.voice_level == 0u) {
+		sm->set.voice_level = 1u;
+		voice_text_set_level(1u);
+		changed(sm);	// published with the settings (radio_get_settings): the menu shows it
+		radio_to_settings(&sm->set, now_ms);
+	}
 }
 
 // A received call ended: at level 3 its caller is said once the speaker is free (say_due_poll)
@@ -12146,6 +12179,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// Never on the air (docs/spec/voice-prompts.md 8): PTT stops a prompt
 	if (voice_busy() && (sm->ptt || sm->view.state == RS_TX))
 		voice_stop();
+	voice_area_poll(sm, now_ms);
 	say_due_poll(sm, now_ms);
 	voice_service();
 #endif
