@@ -2,13 +2,13 @@
 # Copyright (c) 2026 David Behnke
 # The codeplug regression check's golden "other" (site/tests/cpgoldens.mjs): what the radio reads of it
 # (tests/host/cpsSim --detail). Written by RFOUNDRY_CP_GOLDEN=update site/tests/run.sh; review every change.
-# image sha256 13e8c8c8aee2b66478ad6302aed65fa37e1860a7999aabc7611fcdfd63461002
+# image sha256 e71821e7413f641d1e2af94f19f180376e8e6a06198ec7a674cf8027472ec65f
 general name "Q0TST" id 3100001 boot "" ""
 channel 1 "AM" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
 mode 1 kind 254 runs 0 sys 255 rxonly 0 block -
 channel 2 "YSF6" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
 mode 2 kind 254 runs 0 sys 255 rxonly 0 block -
-channel 3 "DSTAR" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
+channel 3 "Kind8" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
 mode 3 kind 254 runs 0 sys 255 rxonly 0 block -
 channel 4 "NXDN AES" rx 145500000 tx 145500000 mode 1 bw 0 power 255 tot 0 rxtone - txtone - cc 1 ts 1 contact 0 list 0 id 0 dmo 0 rxonly 0 skip 0 vox 0 nobeep 0 noeco 0 roam 0 burst 0 alias 0 badcrc 0
 mode 4 kind 254 runs 0 sys 255 rxonly 0 block -

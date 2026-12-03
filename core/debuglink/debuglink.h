@@ -67,6 +67,7 @@ enum {
 	DL_VIEW_M17,		// M17: the Codec 2 benchmark's result (debuglink_view_m17.c)
 	DL_VIEW_TXMIC,		// the raw mic of the latest digital transmission; M17's bench probe (the same file)
 	DL_VIEW_SCAN,		// the scan's empty stops: what a stop costs (debuglink_view_radio.c)
+	DL_VIEW_DSTAR,		// D-STAR on the channel: the call heard, engine and voice counters (debuglink_view_dstar.c)
 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
 #if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
@@ -116,6 +117,9 @@ void debuglink_view_mdc(const radio_view_t *v, const radio_settings_t *rs, uint3
 // benchmark's keys in it (debuglink_m17_bench.c)
 void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
 void debuglink_m17_reset(void);
+// The dstar section (debuglink_view_dstar.c; "dstar.built=0" without CONFIG_DSTAR) and its counter reset
+void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t);
+void debuglink_dstar_reset(void);
 void debuglink_view_m17_bench(dl_text_t *t);
 // The txmic section: the raw mic of the latest digital transmission, any mode (audio/tx_meter.h), and with
 // CONFIG_M17_TX_CAPTURE where M17's bench probe lies. Its own section: in m17 they outgrew a reply (truncated=1 before

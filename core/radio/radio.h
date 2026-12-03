@@ -59,6 +59,7 @@ typedef struct {
 #include "radio/radio_nxdn.h"
 #include "radio/radio_ysf.h"
 #include "radio/radio_m17.h"
+#include "radio/radio_dstar.h"
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -644,6 +645,9 @@ typedef struct {
 #endif
 #if CONFIG_M17
 	radio_m17_view_t m17;	// M17 (docs/spec/m17.md 6): the same
+#endif
+#if CONFIG_DSTAR
+	radio_dstar_view_t dstar;	// D-STAR receive (docs/spec/dstar.md 9): the same
 #endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
