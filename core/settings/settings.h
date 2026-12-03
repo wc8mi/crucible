@@ -344,7 +344,11 @@ typedef struct {
 	// (SETTINGS_MIC_AUTO_STEP_MASK). A record without the mark (older, or behind another firmware's P25 block) reads
 	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
 	uint8_t mic_auto;
-	uint8_t sound_reserved[2];
+	uint8_t sound_reserved[1];
+	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD, and
+	// SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
+	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
+	uint8_t fm_flags;
 	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
 	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
 	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
@@ -391,6 +395,11 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 #define SETTINGS_NXDN_TG_ALL	0xFFFFu	// ... but all groups (NXDN_ID_ALL)
 #define SETTINGS_P25_MARKER	0xA9u
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
+// fm_flags: Settings > Talk & listen > Experimental squelch On (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD)
+#define SETTINGS_FM_TONE_HOLD	0x01u
+// fm_flags: bit 0 is this firmware's (a default or the user's choice); a record without it takes the board's default
+// (board_t.sql_tone_hold_default) once
+#define SETTINGS_FM_SET		0x80u
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 // trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
 // 1 Volume (the bit a release before Zone set), 2 Zone; 3 is kept for a fourth job and reads Channel until then.

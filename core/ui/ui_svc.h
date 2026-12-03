@@ -711,6 +711,9 @@ typedef enum {
 	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
 	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
 	UI_SET_MIC_AUTO,
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 1 on, 0 off
+	// (the default)
+	UI_SET_TONE_HOLD,
 	UI_SET_COUNT
 } ui_setting_t;
 

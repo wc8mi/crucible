@@ -296,6 +296,7 @@ static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its j
 static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the XTS 3000 roger: none, off, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
+static int32_t tone_hold;		// Experimental squelch, past the table too: Off
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -337,6 +338,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return hold_updown;
 	if (id == UI_SET_CLICK_SUPPRESS)
 		return click_suppress;
+	if (id == UI_SET_TONE_HOLD)
+		return tone_hold;
 	if (id == UI_SET_KNOB_HOME)
 		return knob_home;
 	if (id == UI_SET_KNOB_STICKY)
@@ -454,6 +457,10 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 	}
 	if (id == UI_SET_CLICK_SUPPRESS) {
 		click_suppress = value != 0;
+		return true;
+	}
+	if (id == UI_SET_TONE_HOLD) {
+		tone_hold = value != 0;
 		return true;
 	}
 	if (id == UI_SET_KNOB_HOME) {
