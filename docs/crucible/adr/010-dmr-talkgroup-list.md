@@ -93,15 +93,23 @@ DMR first. The parts below change the UI only. They use the existing talk target
   reply icon is. The name stays in the normal color. This shows on a monochrome display too.
 - The hint line stays: "Back: channel's talkgroup".
 
-### D3. Home marks a call that PTT does not answer
+### D3. The call screen marks a call that PTT does not answer
 
-- While a group call plays whose talkgroup is not the talk target, Home's talk line shows the talk target **inverted**
-  (the text in the background color on the foreground color).
-- It ends when the call ends. Then one of two things follows, as now:
+During a DMR call the call screen takes over, so Home's talk line is not drawn (changed 2026-12-03, found while u78
+was written; the first draft is in Options considered).
+
+- While a group call plays that is not an all call and whose talkgroup is not the talk target, the call screen draws
+  its own talkgroup line ("TG 3100 …") **inverted** (the text in the background color on the foreground color). This
+  works on a monochrome display and on 128x64, and costs no row, as in OpenGD77.
+- Calls heard with digital monitor are included (D7, 2).
+- The hint line says what PTT does:
+  - "Call back: this TG" when a key is mapped to Call back.
+  - "PTT: <talk target>" with Reply time 0.
+- A private call to us and an all call are not inverted: the reply window covers them.
+- After the call, Home's talk line works as now:
   - With a reply window (Reply time above 0), PTT sends to the call's talkgroup: the reply icon and the warn color
-    show it. No inverted text.
-  - With Reply time 0, the talk line goes back to normal: PTT sends to the talk target.
-- A private call to us and an all call do not invert the line: the reply window covers them.
+    show it.
+  - With Reply time 0, the talk line is normal: PTT sends to the talk target.
 - During the inverted call, the **Call back** key takes the call's talkgroup at once (D4), as OpenGD77's Function key
   does.
 
@@ -133,7 +141,7 @@ The owner took every recommended answer ("all recommended for the adrs").
 | Question | Decided |
 |---|---|
 | 1. Keep the talkgroup chosen on each channel after a channel change, until power off? | No, not in the first step. A talkgroup chosen for now ends with a channel change (D6) |
-| 2. D3 with digital monitor on: invert for every call not on the talk target? | Yes. Every call not on the talk target inverts the talk line, on a busy hotspot too |
+| 2. D3 with digital monitor on: invert for every call not on the talk target? | Yes. Every call not on the talk target is marked inverted (on the call screen, D3), on a busy hotspot too |
 | 3. Which "check" rows of the general table become cards? | Voice prompts get their own record (ADR 011: flash and data cost). The other "check" rows become small cards after a check |
 
 ## Options considered
@@ -142,7 +150,8 @@ The owner took every recommended answer ("all recommended for the adrs").
 |---|---|
 | Keep the talkgroup chosen on each channel after a channel change (in RAM until power off) | Useful on a repeater channel that the user visits often. It needs a table of 1 talk target per channel in RAM and rules for a codeplug change. Decided: not in the first step (D7, 1) |
 | A separate talkgroup list per channel (not the RX group list) | Codeplugs already use the RX group list for this. A second list needs the Codeplug Editor, the CPS import and the storage, for little gain |
-| Invert the whole talk line for D2 (a talkgroup chosen for now) | Then D3's inverted text would mean two things. The arrow alone keeps them apart |
+| D3 as first drafted: Home's talk line shows the talk target inverted during the call | Home's talk line is not drawn during a DMR call: the call screen takes over. Showing it there needs an extra row, which a 128x64 display does not have |
+| Invert the whole talk line for D2 (a talkgroup chosen for now) | An inverted line would then mean two things: D3 inverts the call screen's talkgroup line. The arrow alone keeps them apart |
 | Hear only the selected talkgroup (OpenGD77's TG filter) | The RX group list is what the repeater carries; the user wants to hear it. Digital monitor already covers the other way |
 | Use Left/Right, as OpenGD77 does | Most Crucible radios have no Left/Right on Home. Key actions and the knob reach every radio |
 
@@ -153,7 +162,7 @@ The owner took every recommended answer ("all recommended for the adrs").
 - Translations: the new strings in every catalog.
 - Tests: `uiFlowTest` flows for D1 (keys and knob, wrap, no list, VFO), D2 (the arrow), D3 (a call on an RX group
   list talkgroup with Reply time 0 and 10 s, digital monitor), D4 (press, press again, during a call). The UI gallery
-  gets the two new Home states.
+  gets the new Home state (D2) and call screen state (D3).
 - Docs: [dmr-voice.md](../../spec/dmr-voice.md) 2, [ui.md](../../spec/ui.md) (key actions, Home), the user guide's
   DMR page and the STE pages.
 - The owner checks on a radio at the end: a repeater channel with an RX group list, and a hotspot.
