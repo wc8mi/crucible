@@ -511,7 +511,8 @@ stream, so on an FM channel the screen says FM isn't measured. The debug link's 
 `HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) around its default. It sets the level the codec ADC sees
 before any software gain, so it is the control for clipping at the ADC: a target can't undo a clipped input. The
 board applies it through `hal_radio_t.mic_input` in the radio task, at once when in digital mode and again on each
-digital mode entry. Boards without the hook dim the row; [feature-matrix.md](../feature-matrix.md) lists them.
+digital mode entry. A board whose FM microphone has its own gain applies the step there too (hardware pages), and
+`hal_radio_t.mic_input_db` gives the dB in a step (0 read as 1). Boards without the hook dim the row; [feature-matrix.md](../feature-matrix.md) lists them.
 
 **Setting a target.** Two radios: one transmits, the other's receive audio levels row
 ([rx-agc.md](rx-agc.md)) shows the decoded level of each call before its receive AGC (the `in` figure). Step the
