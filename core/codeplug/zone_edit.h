@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone editing on top of the codeplug calls (codeplug.h): add, remove and move a channel in a zone, a new channel
 // written and added in one step, a new zone, a zone copied, renamed or deleted. The radio's zone editor (ui.md 2.2)
 // runs these from a storage job; anything else that writes zones (an import) calls the same ones.
@@ -53,19 +54,24 @@ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t numbe
 zone_edit_result_t zone_edit_copy(uint16_t zone, uint16_t *index);
 zone_edit_result_t zone_edit_rename(uint16_t zone, const char *name);
 zone_edit_result_t zone_edit_delete(uint16_t zone);
+// Make channel the zone scan's priority channel (on), or clear it if it is (off). One per zone: setting one replaces the
+// last. Stored beside the zone record (CODEPLUG_KEY_ZONE_PRIO), so the record's format doesn't change
+#if CONFIG_ZONE_PRIORITY
+zone_edit_result_t zone_edit_priority(uint16_t zone, uint16_t channel, bool on);
+#endif
 
 // One of the calls above as data, for a caller that hands the work to another task (the storage job)
 typedef enum {
 	ZONE_OP_INSERT, ZONE_OP_REMOVE, ZONE_OP_MOVE, ZONE_OP_ADD_NEW, ZONE_OP_COPY, ZONE_OP_RENAME, ZONE_OP_DELETE,
-	ZONE_OP_NEW,
+	ZONE_OP_NEW, ZONE_OP_PRIORITY,
 } zone_op_kind_t;
 
 typedef struct {
 	uint8_t kind;		// zone_op_kind_t
-	int8_t dir;		// MOVE
+	int8_t dir;		// MOVE; PRIORITY: 1 set, 0 clear
 	uint16_t zone;		// the zone's index
 	uint16_t pos;		// INSERT, REMOVE, MOVE, ADD_NEW: the position
-	uint16_t channel;	// INSERT: the channel; ADD_NEW: the new channel's number
+	uint16_t channel;	// INSERT, PRIORITY: the channel; ADD_NEW: the new channel's number
 	char name[CODEPLUG_NAME_LEN + 1];	// RENAME, NEW
 	uint16_t from;		// ADD_NEW: the channel ch is a copy of (a channel of a kind takes its tag), 0 = none
 	channel_t ch;		// ADD_NEW
