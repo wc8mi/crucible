@@ -643,6 +643,8 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	// beside any other word
 	if (s->knob == UI_KNOB_ZONE && strip_fits(f, lx, rx, TR(TOP_CHIP_ZONE, "ZONE")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ZONE, "ZONE"), swarn);
+	else if (CONFIG_DMR && s->knob == UI_KNOB_TALKGROUP && strip_fits(f, lx, rx, "TG"))
+		lx = gfx_text(f, lx + f->w, ty, "TG", swarn);
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
@@ -1909,7 +1911,8 @@ static bool dmr_call_screen(const radio_view_t *v)
 }
 
 // Talk target line on Home: an arrow and "TG 201 Main Ops", or an inverted return arrow and "TG 9 (8s)" in warn color
-// during the reply window. Icons, not words, so a small display keeps room for the label (#336)
+// during the reply window. A talk target chosen for now (target_manual: a talkgroup step, a contact, call back) has the
+// arrow inverted and the name as ever (ADR 010 D2). Icons, not words, so a small display keeps room for the label (#336)
 static bool ui_st_dmr_off;		// ui_state_t.dmr_off of the frame being drawn
 
 static void draw_talk_dmr(const radio_view_t *v, bool label_first)
@@ -1926,6 +1929,7 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 	// on purpose: the glyph's own blank column (or the inverted cell) sets it apart, and the space is one more
 	// character of the label on a small display
 	int x = d->reply_active ? gfx_text_bg(f, 0, L->talk_y, GLYPH_REPLY, ui_col.bg, ui_col.warn)
+		: d->target_manual ? gfx_text_bg(f, 0, L->talk_y, GLYPH_ARROW, ui_col.bg, ui_col.fg)
 		: gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim);
 	size_t room = x < w ? (size_t)((w - x) / f->w) : 0;
 	sb_init(&b, buf, sizeof buf);
@@ -2450,6 +2454,28 @@ static const char *dmr_why(const radio_dmr_view_t *d)
 }
 
 // Receiving and Transmitting: the call takes the screen below the status strip
+// A DMR group call playing that PTT does not send to (ADR 010 D3): not an all call, and not to the talk target. Its
+// talkgroup line is drawn inverted, and Call back takes it
+static bool dmr_call_elsewhere(const radio_view_t *v)
+{
+	const radio_dmr_view_t *d = &v->dmr;
+	return d->call.group && d->call.dst != 0xFFFFFFu && (d->target_private || d->target_id != d->call.dst);
+}
+
+// The call screen's hint (ADR 010 D3): digital monitor's found call says so; a call PTT does not answer offers Call
+// back when a key has it; else "PTT replies"
+static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, char *buf, size_t n)
+{
+	const radio_dmr_view_t *d = &v->dmr;
+	if (d->state == RDMR_RX_OTHER)
+		return TR(CALL_HINT_MON_DMON, "MON: digital monitor");
+	if (s->call_back_key && dmr_call_elsewhere(v))
+		return TR(CALL_HINT_CALL_BACK_THIS_TG, "Call back: this TG");
+	(void)buf;
+	(void)n;
+	return TR(HINT_PTT_REPLIES, "PTT replies");
+}
+
 static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -2623,12 +2649,26 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	}
 	// Then why it isn't heard, or where the call goes ("TG 91 World")
 	const char *why = dmr_why(d);
-	if (why != NULL) {
+	if (why != NULL && d->state == RDMR_RX_OTHER && dmr_call_elsewhere(v) && y + L->small->h <= L->hint_y) {
+		// a call on another talkgroup, not played: its line stands for the talkgroup line, inverted too (ADR 010 D3)
+		char fit[48];
+		gfx_text_fit(L->small, why, w, fit, sizeof fit);
+		gfx_text_bg(L->small, 0, y, fit, ui_col.bg, ui_col.warn);
+		y += L->small->h;
+	} else if (why != NULL) {
 		y = call_line(L->small, y, why, ui_col.warn);
 	} else {
 		sb_init(&b, buf, sizeof buf);
 		sb_call_dst(&b, &d->call);
-		y = call_line(L->small, y, buf, ui_col.fg);
+		if (dmr_call_elsewhere(v) && y + L->small->h <= L->hint_y) {
+			// a talkgroup PTT does not send to: inverted, so it shows on a monochrome display too (ADR 010 D3)
+			char fit[48];
+			gfx_text_fit(L->small, buf, w, fit, sizeof fit);
+			gfx_text_bg(L->small, 0, y, fit, ui_col.bg, ui_col.fg);
+			y += L->small->h;
+		} else {
+			y = call_line(L->small, y, buf, ui_col.fg);
+		}
 	}
 #if CONFIG_CALLER_DETAILS
 	if (caller_levels && ui_svc_rx_audio_text(RADIO_MODE_DMR, buf, sizeof buf))
@@ -2652,11 +2692,25 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_RX_AGC && !CONFIG_CALLER_DETAILS
 	if (levels) {
 		rx_audio_text(RX_AGC_DMR, buf, sizeof buf);
-		call_line(L->small, y + L->small->h, buf, ui_col.dim);
+		y = call_line(L->small, y + L->small->h, buf, ui_col.dim);
 	}
 #endif
-	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
-		TR(HINT_PTT_REPLIES, "PTT replies"), false);
+	const char *hint = dmr_call_hint(v, s, buf, sizeof buf);
+	int hy = L->hint_y - L->small->h;
+	if (CONFIG_SIGNAL_METER && !s->large_text && s->hints && y <= hy) {
+		// The receive meter takes the hint row during a call (draw_receive_signal), so the hint goes in the row above
+		// it when that row is free; with none free, the meter wins (ADR 010 D3)
+		char form[64], fit[64];
+		bool more = true;
+		for (int level = 0; more; level++) {
+			gfx_text_alt(hint, level, form, sizeof form, &more);
+			if (gfx_text_width(L->small, key_names(form, fit, sizeof fit, true)) <= w)
+				break;
+		}
+		call_line(L->small, hy, key_names(form, fit, sizeof fit, true), gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
+	} else {
+		ui_draw_hint(hint, false);
+	}
 }
 #endif
 

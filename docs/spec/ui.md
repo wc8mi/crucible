@@ -78,7 +78,10 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
 - Home's talk target line (DMR target or FM frequency) drops to the small font as a whole, then takes the target's
   short form; a frequency is never shortened. An FM channel's line is its RX frequency and a repeater's offset
   ("147.060 MHz +600k", no arrow), which drops " MHz", then the offset. While PTT is held (transmitting or refused),
-  and in the VFO, the line is the arrow and the TX frequency. A trunked P25 channel's line is the follower's state
+  and in the VFO, the line is the arrow and the TX frequency. On a DMR channel with a talk target chosen for now (`dmr.target_manual`: a
+  typed or picked target, a talkgroup step, Call back), the arrow is drawn inverted (background on foreground) and the
+  name stays normal, so the line shows it isn't the channel's own target (ADR 010 D2). During the reply window the reply mark
+  takes the arrow's place, as before. A trunked P25 channel's line is the follower's state
   ([p25-trunking.md](p25-trunking.md) 7); idle on the control channel of a system that can't transmit (listen only,
   or blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. Large-text Home picks the
   largest font each line fits in, and takes the short form before it would go below the medium font. The short form
@@ -508,13 +511,13 @@ frequency being typed; every other screen keeps its own knob):
 | Channel (default) | the channel or VFO step as before | always |
 | Volume | opens the volume screen (`SCR_VOLUME`) and steps the volume, as the VOL key does | only with `UI_FEAT_VOLUME` (the radio sets its own volume; a radio with an analog volume knob has no Volume) |
 | Zone | `zone_step` once per detent, dual watch included; ZONE in the status strip | always |
+| Talkgroup | the talkgroup list one step a detent (Next / Previous talkgroup, below); TG in the status strip | builds with DMR |
 
-The values are `UI_KNOB_*`, in cycle order; `UI_KNOB_JOBS` counts them. A fourth job (Talkgroup) is the next value: it
-joins the cycle, the Knob list and the stored field's free value 3 with an offered rule of its own.
+The values are `UI_KNOB_*`, in cycle order; `UI_KNOB_JOBS` counts them.
 
 | Setting | Values | Stored |
 |---|---|---|
-| Settings > Keys > Knob (`UI_SET_KNOB_HOME`): the default job | Channel (default), Volume, Zone | `settings_t.trim_flags` bits 6-7 (`SETTINGS_KNOB_*`): 0 Channel, 1 Volume (the bit a release before Zone set), 2 Zone, 3 reads Channel |
+| Settings > Keys > Knob (`UI_SET_KNOB_HOME`): the default job | Channel (default), Volume, Zone, Talkgroup | `settings_t.trim_flags` bits 6-7 (`SETTINGS_KNOB_*`): 0 Channel, 1 Volume (the bit a release before Zone set), 2 Zone, 3 Talkgroup (Channel in a build without DMR) |
 | Settings > Keys > Knob sticky (`UI_SET_KNOB_STICKY`) | Off (default), On | `settings_t.nxdn_flags` `SETTINGS_KNOB_STICKY` |
 | the job Selector toggle chose, while sticky (`UI_SET_KNOB_JOB`) | as Knob | `nxdn_flags` bits 2-3 (`SETTINGS_KNOB_JOB_*`); 0 in a record without the block |
 
@@ -526,7 +529,7 @@ whose board key map sends `ACT_SELECTOR_TOGGLE` on a press or long press.
 
 | Event | Job after it |
 |---|---|
-| Selector toggle (key function 25) | the next offered job in `UI_KNOB_*` order, round again; toast "Knob: Channels" / "Knob: Volume" / "Knob: Zones". Saved in `UI_SET_KNOB_JOB` while sticky is in force |
+| Selector toggle (key function 25) | the next offered job in `UI_KNOB_*` order, round again; toast "Knob: Channels" / "Knob: Volume" / "Knob: Zones" / "Knob: Talkgroups". Saved in `UI_SET_KNOB_JOB` while sticky is in force |
 | Knob: zones (key function 24) | Zone, with its toast (a Selector toggle press straight to Zone); again stays on Zone |
 | Back on Home, sticky not in force | the default job, with its toast; Back then does its own Home job too. VOL's lend (below) ends first, and that Back does only that |
 | Power on | the saved job while sticky is in force, else the default |
@@ -639,7 +642,7 @@ position in the list is its role. Each role has a press and a long press, and ea
 | (9) | retired (was Hear all / Digital monitor): reads as Default. The Monitor function toggles digital monitor on DMR (#19) | no | no |
 | (10) | retired (was Monitor on/off): reads as Default. The Monitor function does both jobs (#19) | no | no |
 | Key lock (11) | LOCK: lock, and unlock while locked (as long QUICK) | yes | yes |
-| Call back (12) | CALL_BACK: talk for now to the last call heard, its talkgroup or, for a private call, its caller (`dmr-voice.md` 2) | yes | yes |
+| Call back (12) | CALL_BACK: talk for now to the last call heard (the call playing, during a call), its talkgroup or, for a private call, its caller (`dmr-voice.md` 2). Press again to go back: when the target is already that call's, it goes back to the channel's target, toast "Default: TG ...". Settings > Keys has no help text, so the user guide says so | yes | yes |
 | Home zone (13) | HOME_ZONE: the codeplug's first zone (the CPS's zone order picks it; no setting, the settings record has no byte to spare). Leaves the VFO; "Home zone: <name>" | yes | yes |
 | Copy to VFO (14) | COPY_VFO: copy the channel in effect to the VFO and open it (`dmr-voice.md` 2.2). In the VFO: "Already in VFO". A channel the VFO can't hold gets a "VFO: ..." toast and nothing changes. Offered in builds with a VFO (`CONFIG_VFO_FM` or `CONFIG_VFO_DMR`) | yes | yes |
 | VFO/Channel (17) | VFO_TOGGLE: between the channel and the VFO, as a VFO / MR key does ("VFO", "Back to channels"; in dual watch, the selected side). Offered in builds with a VFO | yes | yes |
@@ -649,9 +652,10 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 6 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR, NXDN, conventional P25 or M17 channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
 | Back (22) | BACK: the normal Back event, including unsaved-edit confirmation. A long press follows normal Home navigation; it never bypasses a screen's navigation checks | yes | yes |
 | Knob: zones (24) | KNOB_ZONE: the selector's job becomes Zone (the knob, and Up / Down as the selector table says), toast "Knob: Zones"; again stays on Zone. Back on Home and power-on go back to Settings > Keys > Knob unless Knob sticky is in force. Without `CAP_ENCODER` and with no key set to Selector toggle: toast "No knob on this radio". Offered on every radio (a list row has no per-radio values) | yes | yes |
-| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio, last in the list | yes | yes |
+| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone, Talkgroup; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio, last in the list | yes | yes |
+| Next talkgroup (26), Prev talkgroup (27) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
 
-POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE and TALK_LABEL do the same on a press and a long
+POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT and TG_PREV do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
 are locked, to unlock them. TALK_TARGET opens the picker on
 a long press too. A monitor key given a press of its own loses its hold: its long press is nothing until set. A Monitor press with a hold

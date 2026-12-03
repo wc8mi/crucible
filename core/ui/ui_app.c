@@ -1279,15 +1279,25 @@ bool ui_talk_step(int dir)
 	ui_toast(msg);
 	return true;
 }
+
+// Next / Previous talkgroup keys and the knob on Talkgroup (ADR 010 D1): ui_talk_step's list, wrapping. A channel
+// without a list (no RX group list, or only its own talkgroup) and the VFO, which has none, say so
+static void talkgroup_step(int dir)
+{
+	if (view->ch.mode != RADIO_MODE_DMR)
+		ui_toast(TR(TALK_WHY_TG_DMR_ONLY, "Talkgroups: DMR only"));
+	else if (view->vfo || !ui_talk_step(dir))
+		ui_toast(TR(TALK_TOAST_NO_TG_LIST, "No talkgroup list"));
+}
 #endif
 
 // The encoder's job on Home (docs/spec/ui.md, Knob): ui_st.knob, Settings > Keys > Knob until Selector toggle (or Knob
 // zones) chose another. With Knob sticky off that choice lasts until Back on Home or a power-off; on, it stays and is
 // saved. Before dual watch takes the event, so the job is the same on both Homes
 
-// Whether a key of this radio sends Selector toggle, set so in Settings > Keys or left on a board default that is:
-// Knob sticky is for its choice, so it shows and works only then. The key map in use, as keyassign_build makes it
-bool ui_knob_key_set(void)
+// Whether a key of this radio sends action, set so in Settings > Keys or left on a board default that is: the key
+// map in use, as keyassign_build makes it
+bool ui_key_sends(uint8_t action)
 {
 #if CONFIG_KEY_ASSIGN
 	uint16_t slots[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER };
@@ -1296,10 +1306,16 @@ bool ui_knob_key_set(void)
 		keyassign_set(slots, r, true, (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2u * r + 1u)));
 	}
 	return keyassign_sends(board.keymap, board.keymap_len, board.side_keys, board.side_key_count, board.home_keys,
-			       board.home_key_count, slots, ACT_SELECTOR_TOGGLE);
+			       board.home_key_count, slots, action);
 #else
-	return ui_has_action(ACT_SELECTOR_TOGGLE);
+	return ui_has_action(action);
 #endif
+}
+
+// Whether a key sends Selector toggle: Knob sticky is for its choice, so it shows and works only then
+bool ui_knob_key_set(void)
+{
+	return ui_key_sends(ACT_SELECTOR_TOGGLE);
 }
 
 // Whether the selector has something to step: the knob, or Up/Down while a key is set to Selector toggle
@@ -1314,9 +1330,12 @@ static bool knob_sticky(void)
 	return ui_st.knob_sticky && ui_knob_key_set();
 }
 
-// Whether this radio's knob can do a job: Volume only where the radio sets its volume (no volume knob)
+// Whether this radio's knob can do a job: Volume only where the radio sets its volume (no volume knob), Talkgroup
+// only with DMR
 static bool knob_offered(uint8_t job)
 {
+	if (job == UI_KNOB_TALKGROUP)
+		return CONFIG_DMR != 0;
 	return job != UI_KNOB_VOLUME || (ui_svc_features() & UI_FEAT_VOLUME);
 }
 
@@ -1335,6 +1354,7 @@ static bool knob_volume(void)
 static const char *knob_toast(uint8_t job)
 {
 	return job == UI_KNOB_ZONE ? TR(HOME_TOAST_KNOB_ZONES, "Knob: Zones") :
+	       job == UI_KNOB_TALKGROUP ? TR(HOME_TOAST_KNOB_TALKGROUPS, "Knob: Talkgroups") :
 	       job == UI_KNOB_VOLUME ? TR(HOME_TOAST_KNOB_VOLUME, "Knob: Volume") :
 	       TR(HOME_TOAST_KNOB_CHANNELS, "Knob: Channels");
 }
@@ -1381,13 +1401,17 @@ static bool knob_home_key(const input_event_t *ev)
 		// Up/Down on Home follow the selector while a key is set to Selector toggle and Settings > Keys > Up/Down on
 		// Home is Channel (its other values keep their own job): one knob detent a press, and a repeat with Hold
 		// Up/Down Fast step; a hold does nothing else. On the channel they are the arrows as ever (a hold scans)
-		bool zones = knob_job() == UI_KNOB_ZONE;
-		if (ui_st.updown != 0 || (!zones && !knob_volume()) || !ui_knob_key_set())
+		bool zones = knob_job() == UI_KNOB_ZONE, tgs = knob_job() == UI_KNOB_TALKGROUP;
+		if (ui_st.updown != 0 || (!zones && !tgs && !knob_volume()) || !ui_knob_key_set())
 			return false;
 		if (ev->gesture == GESTURE_PRESS ||
 		    (ev->gesture == GESTURE_REPEAT && ui_st.hold_updown == UI_HOLD_UPDOWN_FAST)) {
 			if (zones)
 				zone_step(nav_dir(ev));
+#if CONFIG_DMR
+			else if (tgs)
+				talkgroup_step(nav_dir(ev));
+#endif
 			else {
 				ui_push(SCR_VOLUME, 0);
 				ui_volume_key(ev);
@@ -1402,6 +1426,16 @@ static bool knob_home_key(const input_event_t *ev)
 			zone_step(nav_dir(ev));
 		return true;
 	}
+#if CONFIG_DMR
+	if (knob_job() == UI_KNOB_TALKGROUP) {
+		// one step a detent; the first says why when there is no list, and the rest of the turn stops there
+		talkgroup_step(nav_dir(ev));
+		for (int i = steps(ev) - 1; i > 0 && view->ch.mode == RADIO_MODE_DMR && !view->vfo; i--)
+			if (!ui_talk_step(nav_dir(ev)))
+				break;
+		return true;
+	}
+#endif
 	if (knob_volume()) {
 		ui_push(SCR_VOLUME, 0);
 		ui_volume_key(ev);
@@ -1411,7 +1445,7 @@ static bool knob_home_key(const input_event_t *ev)
 }
 
 // Selector toggle: the knob's next job this radio offers, in UI_KNOB_* order and round again (Channel, Volume,
-// Zone). A fourth job joins by its value and knob_offered
+// Zone, Talkgroup)
 static void selector_toggle_key(void)
 {
 	if (!knob_selector()) {
@@ -1578,6 +1612,7 @@ bool ui_home_key(const input_event_t *ev)
 
 void ui_home_draw(void)
 {
+	ui_st.call_back_key = CONFIG_DMR && ui_key_sends(ACT_CALL_BACK);	// the call screen's hint offers it (ADR 010 D3)
 	ui_draw_home(view, &ui_st);
 }
 
@@ -2606,8 +2641,6 @@ static bool emergency_key(const input_event_t *ev)
 	return true;
 }
 
-// A side key set to call back (keyassign.h): talk for now to the last call heard, its talkgroup for a group call and
-// its caller for a private one (dmr-voice.md 2, "call back")
 // A key mapped to the power level (Settings > Keys): the next level, wrapping, and a toast with it on any screen, so a
 // screen without a power chip (the satellite screen) still says what the radio now transmits at (Regula u68)
 static void power_key(void)
@@ -2625,9 +2658,55 @@ static void power_key(void)
 	ui_toast(msg);
 }
 
+#if CONFIG_DMR
+// Back to the channel's own talkgroup (Back on Home's talk target part) with a toast naming it, "Default: TG 51 ..."
+// as a talkgroup step to it says: its TX contact, else its RX group list's first talkgroup, else TG 9 (dmr-voice.md 2)
+static void talk_default(void)
+{
+	static char msg[48];
+	char name[32];
+	contact_t c;
+	ui_target_t t;
+	memset(&t, 0, sizeof t);
+	t.id = 9u;
+	t.group = true;
+	uint16_t def = codeplug_channel_talk_contact(&view->ch);
+	if (def && codeplug_contact(def, &c)) {
+		t.id = c.id;
+		t.group = c.type != CONTACT_PRIVATE;
+		strcpy(t.name, c.name);
+	}
+	ui_svc_talk_to(0, false, UI_TALK_DEFAULT);
+	ui_sb_target(name, sizeof name, &t);
+	sbuf_t b;
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, TR(TALK_TOAST_DEFAULT, "Default: "));
+	sb_str(&b, name);
+	ui_toast(msg);
+}
+
+#endif
+
+
+// A side key set to call back (keyassign.h): talk for now to the last call heard, its talkgroup for a group call and
+// its caller for a private one; during a call, the call playing (dmr-voice.md 2, "call back"). Pressed again while
+// the talk target is that call's, it goes back to the channel's own talkgroup (ADR 010 D4)
 static void call_back_key(void)
 {
-	for (uint8_t i = 0; i < ui_recent_count(); i++) {
+	ui_target_t t;
+	memset(&t, 0, sizeof t);
+	bool found = false;
+#if CONFIG_DMR
+	const radio_dmr_view_t *d = &view->dmr;
+	if (view->ch.mode == RADIO_MODE_DMR && view->state == RS_RX && (d->state == RDMR_RX || d->state == RDMR_RX_OTHER)) {
+		t.group = d->call.group;
+		t.id = t.group ? d->call.dst : d->call.src;
+		if (!ui_contact_name(t.id, t.group, t.name) && !t.group)
+			strcpy(t.name, d->call.src_name);
+		found = true;
+	}
+#endif
+	for (uint8_t i = 0; !found && i < ui_recent_count(); i++) {
 		const ui_recent_t *r = ui_recent_get(i);
 		if (r->out || ui_recent_ysf(r))
 			continue;
@@ -2635,17 +2714,24 @@ static void call_back_key(void)
 			ui_toast(TR(HOME_WHY_CALL_BACK_DMR_ONLY, "Call back: DMR only"));
 			return;
 		}
-		ui_target_t t;
-		memset(&t, 0, sizeof t);
 		t.group = r->group;
 		t.id = r->group ? r->dst : r->src;
 		if (!ui_contact_name(t.id, t.group, t.name) && !r->group)
 			strcpy(t.name, r->name);
-		t.saved = t.name[0] != 0;
-		ui_talk(&t, false);
+		found = true;
+	}
+	if (!found) {
+		ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
 		return;
 	}
-	ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
+	t.saved = t.name[0] != 0;
+#if CONFIG_DMR
+	if (target_manual() && d->target_id == t.id && d->target_private == !t.group) {
+		talk_default();
+		return;
+	}
+#endif
+	ui_talk(&t, false);
 }
 
 // The talk target picker opens on DMR, and on NXDN and P25 where the radio default runs (ADR 009 3.7); else a toast
@@ -2880,6 +2966,12 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_SELECTOR_TOGGLE:
 			selector_toggle_key();
 			return;
+#if CONFIG_DMR
+		case ACT_TG_NEXT:
+		case ACT_TG_PREV:
+			talkgroup_step(ev->action == ACT_TG_NEXT ? 1 : -1);
+			return;
+#endif
 #if CONFIG_YSF
 		case ACT_YSF_ROOMS:
 			ui_rooms_open();
@@ -3559,5 +3651,6 @@ void ui_app_status(ui_app_status_t *s)
 #endif
 	s->volbar = ui_st.volbar;
 	s->volbar_top = volbar_top;
-	s->knob = knob_job() == UI_KNOB_ZONE ? "zone" : knob_volume() ? "volume" : "channel";
+	s->knob = knob_job() == UI_KNOB_ZONE ? "zone" : knob_job() == UI_KNOB_TALKGROUP ? "talkgroup" :
+		  knob_volume() ? "volume" : "channel";
 }

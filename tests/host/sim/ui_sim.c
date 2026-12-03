@@ -1566,10 +1566,12 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 	return true;
 }
 
+static bool no_listen_list;	// "nolist": the channels' RX group list is not there (only their own talkgroup)
+
 bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
 	static const uint16_t l1[] = { 1, 2, 3, 4, 5 };	// USA, World, N.Amer, Mass, TAC 310
-	if (index != 1)
+	if (index != 1 || no_listen_list)
 		return false;
 	memset(out, 0, sizeof *out);
 	strcpy(out->name, "County");
@@ -3390,6 +3392,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_MASTER_POWER, -1);
 	load_channel();
 	soft_volume = false;
+	no_listen_list = false;
+	ui_svc_setting_set(UI_SET_REPLY_S, 10);	// "reply:N" ends with the script (the stub's default)
 	view.volume = -1;	// no level passed on yet (power-up)
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
@@ -3534,6 +3538,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "volkey", ACT_VOLUME },
 	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
 	{ "selkey", ACT_SELECTOR_TOGGLE },		// a side key set to Selector toggle
+	{ "tgnext", ACT_TG_NEXT }, { "tgprev", ACT_TG_PREV },	// side keys set to Next / Previous talkgroup
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -3605,7 +3610,7 @@ static bool on_map(uint8_t action, bool lng)
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
 	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
-	    action == ACT_SELECTOR_TOGGLE)
+	    action == ACT_SELECTOR_TOGGLE || action == ACT_TG_NEXT || action == ACT_TG_PREV)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3769,6 +3774,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
 	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
+	else if (strcmp(key, "tgmanual") == 0) snprintf(got, sizeof got, "%u", view.dmr.target_manual);	// for now (D2)
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
 	else if (strcmp(key, "knob") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_HOME));
@@ -4088,6 +4094,17 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "nolist") == 0) {
+		no_listen_list = true;
+		return true;
+	}
+	if (strcmp(t, "reply") == 0 && arg != NULL) {	// Settings > Talk & listen > Reply window, in seconds
+		if (!ui_svc_setting_set(UI_SET_REPLY_S, atoi(arg))) {
+			snprintf(err, len, "reply: bad %s", arg);
+			return false;
+		}
 		return true;
 	}
 	if (strcmp(t, "hints") == 0 && arg != NULL) {	// Settings > Display > Hint row
