@@ -701,8 +701,21 @@ dialog.editor-dialog { max-width: 52rem; max-height: calc(100vh - 4rem); overflo
 	font: inherit; padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .form-pair { grid-column: span 2; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--space-2); align-items: end; }
 .pair-tools { display: flex; gap: 2px; padding-bottom: 3px; }
+/* the two fields shrink to share the row: a grid item does not go below its content width otherwise, and the
+   inputs' own width ran TX past a 390 px dialog */
+.form-pair > .form-row { min-width: 0; }
+.form-pair > .form-row input { width: 100%; min-width: 0; }
 .pair-btn { padding: 0 0.45em; min-width: 1.9rem; font-size: 0.95rem; line-height: 1.8; }
-@media (max-width: 640px) { .form-pair { grid-column: auto; } }
+/* below 640 px the form has one or two columns: the pair takes the whole row either way (span 2 would add a column
+   to a one-column form, one column alone clipped the digits with two) */
+@media (max-width: 640px) { .form-pair { grid-column: 1 / -1; } }
+/* a phone: RX and TX share the row, the buttons go under them. RX stays left and TX right, so the arrows still
+   point from one to the other */
+@media (max-width: 480px) {
+	.form-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: var(--space-1); }
+	.form-pair > .form-row:last-child { grid-column: 2; grid-row: 1; }
+	.pair-tools { grid-column: 1 / -1; grid-row: 2; justify-content: center; padding-bottom: 0; }
+}
 .form-check { grid-template-columns: auto 1fr; align-items: center; }
 .form-check label { order: 2; font-weight: 500; }
 .form-toggle { all: unset; cursor: pointer; }
