@@ -141,6 +141,13 @@ static uint8_t zone_count;
 static uint8_t zone_channels;		// 80 or 16
 static uint16_t zone_written;		// the index codeplug_set_zone wrote last
 static uint16_t zone_record;		// 0xB0 or 0x30
+#if CONFIG_ZONE_PRIORITY
+// Each zone record slot's priority channel (CODEPLUG_KEY_ZONE_PRIO + slot), read again when codeplug_kv_serial() moves:
+// a key the editor writes moves only that serial. Without the switch the keys are neither read nor changed
+static uint16_t zone_prio[ZONE_SLOTS];
+static uint8_t zone_prio_serial;
+static bool zone_prio_read;
+#endif
 
 // Built-in channels: common simplex calling and working frequencies, kept if they fall in one of the board's bands
 typedef struct {
@@ -1005,6 +1012,31 @@ uint16_t codeplug_all_pos(uint16_t number)
 	return in ? pos : CODEPLUG_ALL_NONE;
 }
 
+#if CONFIG_ZONE_PRIORITY
+// Under storage_lock
+static uint16_t slot_priority(uint8_t slot)
+{
+	uint8_t kv = codeplug_kv_serial();
+	if (!zone_prio_read || kv != zone_prio_serial) {
+		memset(zone_prio, 0, sizeof(zone_prio));
+		codeplug_kv_cursor_t c;
+		uint16_t key;
+		uint8_t v[CODEPLUG_KV_SCALAR];
+		int n;
+		uint32_t x;
+		codeplug_kv_begin(&c, CODEPLUG_KEY_ZONE_PRIO, (uint16_t)(CODEPLUG_KEY_ZONE_PRIO + ZONE_SLOTS - 1u));
+		while ((n = codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
+			if (codeplug_kv_uint(v, n, &x) && x <= 0xFFFFu) {
+				zone_prio[key - CODEPLUG_KEY_ZONE_PRIO] = (uint16_t)x;
+			}
+		}
+		zone_prio_serial = kv;
+		zone_prio_read = true;
+	}
+	return zone_prio[slot];
+}
+#endif
+
 bool codeplug_zone(uint16_t index, zone_t *out)
 {
 	bool ok = true;
@@ -1034,6 +1066,16 @@ bool codeplug_zone(uint16_t index, zone_t *out)
 					out->channels[out->count++] = n;	// skip references to empty or broken records
 				}
 			}
+#if CONFIG_ZONE_PRIORITY
+			// Kept only while it is a member: a channel removed by another editor leaves no priority behind
+			uint16_t p = slot_priority(zone_slot[index]);
+			for (uint16_t i = 0; p != 0 && i < out->count; i++) {
+				if (out->channels[i] == p) {
+					out->priority = p;
+					break;
+				}
+			}
+#endif
 		}
 	}
 	storage_unlock();
@@ -1305,6 +1347,24 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 		}
 		ok = flash_write(ZONE_DATA + slot * zone_record, r, zone_record) && write_zone_bitmap(slot, true);
 	}
+	bool prio_ok = true;
+#if CONFIG_ZONE_PRIORITY
+	if (ok) {
+		// The priority key goes with the record (a new zone in a freed slot must not take the old one's), and only
+		// when it changes: most zone writes leave the key area alone. A failed key write still re-indexes below
+		uint16_t p = 0;
+		for (uint16_t i = 0; z->priority != 0 && i < z->count; i++) {
+			if (z->channels[i] == z->priority) {
+				p = z->priority;
+			}
+		}
+		if (slot_priority(slot) != p) {
+			uint8_t v[2] = { (uint8_t)p, (uint8_t)(p >> 8) };
+			uint16_t key = (uint16_t)(CODEPLUG_KEY_ZONE_PRIO + slot);
+			prio_ok = p != 0 ? codeplug_kv_set(key, v, sizeof(v)) : codeplug_kv_remove(key);
+		}
+	}
+#endif
 	if (ok) {
 		index_zones();
 		for (uint16_t i = 0; i < zone_count; i++) {
@@ -1315,7 +1375,7 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 		serial++;
 	}
 	storage_unlock();
-	return ok;
+	return ok && prio_ok;
 }
 
 uint16_t codeplug_zone_written(void)
@@ -1351,6 +1411,11 @@ bool codeplug_delete_zone(uint16_t index)
 {
 	storage_lock();
 	bool ok = source == CODEPLUG_OPENFW && index < zone_count && write_zone_bitmap(zone_slot[index], false);
+#if CONFIG_ZONE_PRIORITY
+	if (ok && slot_priority(zone_slot[index]) != 0) {
+		codeplug_kv_remove((uint16_t)(CODEPLUG_KEY_ZONE_PRIO + zone_slot[index]));	// a zone added there later starts with none
+	}
+#endif
 	if (ok) {
 		index_zones();
 		serial++;

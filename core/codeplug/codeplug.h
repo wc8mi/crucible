@@ -94,6 +94,7 @@ typedef struct {
 	bool all;		// All channels (CODEPLUG_ZONE_ALL): count is 0, codeplug_zone_len / _at give its channels
 	uint16_t count;
 	uint16_t channels[CODEPLUG_ZONE_MAX];	// codeplug channel numbers, 1-based
+	uint16_t priority;	// the zone scan's priority channel (a number in channels), 0 for none
 } zone_t;
 
 typedef enum { CODEPLUG_NONE, CODEPLUG_BUILTIN, CODEPLUG_OPENFW } codeplug_source_t;

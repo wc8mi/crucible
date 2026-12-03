@@ -72,6 +72,21 @@ tuned channel or frequency is the core view's as usual.
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
 - **Priority** (zone scan): the start channel again after every 2 others.
+- **Zone priority channel** (zone scan, `CONFIG_ZONE_PRIORITY`): a zone can name one of its channels its priority channel (codeplug key
+  0x1E00, [codeplug-settings.md](codeplug-settings.md)). A zone scan of that zone then watches it, whatever
+  `scan_priority` is: the priority channel is the first stop and comes again after every 2 others, in place of the
+  start channel. While the scan holds on a signal elsewhere (`hold`, not the `resume` wait), it looks at the
+  priority channel every 2 s from the held channel's retune (`SCAN_PEEK_MS`). A look is one stop with the usual
+  settle, early exit and probe. Empty, the scan goes back to the held channel: each look takes the held channel off
+  the air for 35-60 ms (two retunes and a 25 ms stop, 50 ms on DMR). An FM or continuous digital signal plays on at
+  once; a DMR call is joined again by late entry, about 360 ms (the next superframe's embedded LC), so a DMR hold
+  loses about 0.4 s every 2 s. A call heard on the priority channel holds there instead, and then follows
+  `scan_resume` as any stop does. Going back keeps the hold's timing: time mode's `scan_hold_s` counts from the
+  first stop on the held channel, not from the last look, and the user's resume setting is never changed. No looks
+  while paused (MONITOR) or after talking back. CANCEL still returns to the start channel. A priority channel the
+  scan can't stop on (zone skip, a nuisance delete, a channel left out above) is not watched. A zone of one channel
+  has no watch. The debug link's `scan` section shows the watched position (`scan.prio`) and counts the looks
+  (`scan.peeks`).
 
 Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening. A signal
 is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
@@ -109,16 +124,23 @@ channels are not stops (above), so they are never checked.
 **Early exit.** A zone or VFO stop that reads clearly empty moves on before the dwell ends. Clearly empty means the
 usual tests hear no carrier, sync or signal of the stop's mode, and also:
 
-| Stop | Reading | Polls in a row past the settle | Leaves at |
+| Stop | Reading | Zone scan: polls past its 25 ms settle, leaves at | VFO scan: polls past the 50 ms settle, leaves at |
 |---|---|---|---|
-| FM | noise at least 6 dB above the squelch level's open line | 2 | 75 ms |
-| DMR, P25, NXDN, YSF | strength at most 6 dB above the floor, from at least 4 stops | 3 | 100 ms |
+| FM | noise at least 6 dB above the squelch level's open line | 1, 25 ms | 2, 75 ms |
+| DMR | strength at most 6 dB above the floor, from at least 4 stops | 2 and the extra reading, 50 ms; else 3, 75 ms | 3, 100 ms |
+| P25, NXDN, YSF, M17 | as DMR | 1, 25 ms | 3, 100 ms |
 
-Readings come every 25 ms, so three digital readings span 50 ms and one falls in a direct mode burst (30 ms on air in
-60). A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
+Readings come every 25 ms from the retune. A zone scan steps faster (`RADIO_SCAN_ZONE_*` in `radio_sm.h`): its settle
+is one poll, and a stop of a continuous mode leaves after one quiet reading. DMR's direct mode is on air 30 ms in
+every 60, so a DMR stop also takes one extra reading on the 10 ms modem tick, 5-20 ms after the retune
+(`scan_early_service`). That reading and the polls at 25 and 50 ms leave no gap of 30 ms, so one falls in a burst: with
+all three quiet the stop leaves at 50 ms. When the extra reading is missing or heard something, the stop takes a third
+poll, 75 ms. The extra reading uses the polls' test, never opens the squelch, starts a probe or joins the floor. The VFO
+scan keeps three readings over 50 ms. A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
 test's loosest line (level 1, 6 dB above the floor), so a carrier the usual tests would hear is never cut short. A
 floor learned on a busy band only raises both lines together. Until 4 stops have a floor, digital stops take the full
-dwell. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
+dwell. A zone scan's empty stop costs its retune plus 25 ms (DMR 50 ms), against about 113 ms per empty stop measured
+with the 50 ms settle. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
 section counts the stops left early (`scan.quiet`) and times the empty stops (`scan.t_same`, `scan.t_change`).
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks

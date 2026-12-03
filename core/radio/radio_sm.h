@@ -108,6 +108,17 @@
 // burst (30 ms on air in 60)
 #define RADIO_SCAN_QUIET_FM_POLLS	2
 #define RADIO_SCAN_QUIET_DIGITAL_POLLS	3
+// A zone scan steps faster (radio-features.md 2, early exit): a 25 ms settle, one poll, and an empty stop leaves after
+// one quiet poll past it, 25 ms from the retune. DMR's direct mode is on air 30 ms in every 60: an extra reading on the
+// modem tick RADIO_SCAN_ZONE_EARLY_MIN_MS..MAX after the retune and the polls at 25 and 50 ms leave no gap of 30 ms, so
+// a DMR stop with all three quiet leaves at 50 ms, and at 75 (three polls) when that reading is missing or heard
+// something. VFO scan and dual watch keep the 50 ms settle and the counts above. Design from the GPL fork credited in
+// CREDITS.md (its zone-scan-25ms and dmr-fast-empty-scan patches)
+#define RADIO_SCAN_ZONE_SETTLE_MS	25
+#define RADIO_SCAN_ZONE_QUIET_POLLS	1
+#define RADIO_SCAN_ZONE_DMR_QUIET_POLLS	2	// with the extra reading quiet; else RADIO_SCAN_QUIET_DIGITAL_POLLS
+#define RADIO_SCAN_ZONE_EARLY_MIN_MS	5
+#define RADIO_SCAN_ZONE_EARLY_MAX_MS	20
 // ... clearly empty: FM, the noise reading this far above the squelch level's open line; digital, the strength at most
 // this far above the scan's floor (scan_floor, from SCAN_QUIET_FLOOR_STOPS stops or more), under the strength test's
 // loosest line (RADIO_DMR_SQL_L1_FLOOR_DB). And on both, no carrier by the usual tests

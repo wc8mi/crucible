@@ -26,6 +26,7 @@ import { aniByte } from "./records.js";
 import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
 import { detectLayout, otherChannel } from "./foreign.js";
+import { writeZonePriority } from "./zones.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00, traffic: 0x1900 };
 export const MODE_LIMITS = { systems: 255, entries: 256, tags: 1024, traffic: 1024, name: 16 };
@@ -415,6 +416,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 		const sys = c.system == null ? 0xFF : (typeof c.system === "number" ? c.system : c.system.number) - 1;
 		set(key, encodeTag({ kind: c.kind, system: sys & 0xFF, check: nameCheck(c.name), flags, fbChan: fb.chan, fbCheck: fb.check, params }));
 	}
+
+	// Each zone's priority channel (codeplug-settings.md, 0x1E00)
+	writeZonePriority(m.zones ?? [], [...out], set, del);
 
 	// The kinds' radio-wide records: written when a field changed; none when the module says so
 	for (const k of KINDS) {
