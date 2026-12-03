@@ -152,8 +152,8 @@ Per system:
 When the codeplug holds keys, **Save** as a codeplug file asks whether to include them;
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
-hold no systems or keys. A channel's **Mode** and its mode's own columns go into one (the YSF, NXDN and M17 columns
-below), but not which system it uses. Keep a codeplug file for them.
+hold no systems or keys. A channel's **Mode** and its mode's own columns go into one (the YSF, NXDN, M17 and D-STAR
+columns below), but not which system it uses. Keep a codeplug file for them.
 
 ### P25 and NXDN
 
@@ -311,10 +311,34 @@ CSV files carry them as **M17 CAN**, **M17 Destination** (`ALL` for BROADCAST) a
 |---|---|
 | M17 callsign | The callsign M17 sends, up to 9 letters, digits, - and /. Blank: the YSF callsign, else the radio name's first word |
 
+### D-STAR
+
+Pick **D-STAR** in the channel form's **Mode** when the radio has D-STAR (the editor offers it only then). The block
+is the one the other D-STAR firmware for these radios writes, so a channel made in either editor reads in the other.
+
+**D-STAR channel:**
+
+| Field | Meaning |
+|---|---|
+| UR | Whom the call is for. Blank is everyone (CQCQCQ). The list offers E (echo test), I (repeater info) and U (unlink); type a reflector link such as `REF001CL` |
+| RPT1 | The repeater or hotspot and its module, such as `N0ABC B`. Blank for simplex |
+| RPT2 | Its gateway, such as `N0ABC G`. Set both RPT fields or neither |
+
+CSV files carry them as **D-STAR UR**, **D-STAR RPT1** and **D-STAR RPT2**. A file from the other editor
+(**D-STAR URCALL**, **RPT1**, **RPT2**) imports too.
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| MY callsign | Up to 8 letters, digits and /. Blank: the YSF callsign, when it fits in 8 characters |
+| Suffix | Up to 4 letters, digits and spaces sent after MY. Optional |
+| TX message | Up to 20 characters other radios show during your call. Sent once D-STAR transmit is in the firmware |
+| Show D-PRS position | Shows the position a caller sends. Off by default |
+
 ### A codeplug from another editor
 
-Another editor based on this one writes some channel modes this firmware doesn't run (AM, its own YSF and D-STAR, NXDN
-with AES). When the editor opens such a codeplug it says how many channels use them. Those channels show the mode
+Another editor based on this one writes some channel modes this firmware doesn't run (AM, its own YSF, NXDN with AES). When the editor opens such a codeplug it says how many channels use them. Those channels show the mode
 **?** and load as unsupported, on the radio too. Saving keeps their mode settings byte for byte. Pick another mode to
 make a channel usable here ([the rules](../spec/channel-modes.md#25-another-editors-layout)).
 
