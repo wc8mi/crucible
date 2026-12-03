@@ -34,6 +34,7 @@
 #define RADIO_POLL_MS		25	// status poll and squelch period
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
+#define RADIO_FM_MIC_MS		20	// Mic input auto's FM mic reading: one PCM path block (mic_auto.h)
 // The LEDs on a repeater wake-up and a TX deny (docs/spec/radio-features.md 5.7): while the radio waits for a
 // repeater to wake, red blinks once per wake-up burst sent, not solid (a burst is 30 ms: stretched to be seen); a
 // deny flashes red, green, red, green, red, green, RADIO_LED_DENY_STEP_MS each
@@ -426,6 +427,10 @@ typedef struct {
 	uint32_t mic_test_blocks;	// the stream's block count at the last poll
 #endif
 	int8_t mic_input_steps;		// the last RREQ_MIC input (hal mic_input), applied again by the mic tester
+#if CONFIG_MIC_AUTO
+	bool fm_mic_on;			// Mic input auto reads the board's FM mic in this transmission (fm_mic_auto)
+	uint32_t fm_mic_ms;		// ... its latest reading
+#endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
 	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant

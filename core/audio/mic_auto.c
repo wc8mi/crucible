@@ -26,7 +26,7 @@ static uint32_t low_ms, high_ms;	// speech time under / over the dead band since
 // The view
 static int8_t view_avg;
 static bool view_have_avg;
-static uint16_t clips, changes;
+static uint16_t clips, changes, fm_reads;
 
 void mic_auto_set_apply(void (*apply)(int8_t step))
 {
@@ -68,17 +68,9 @@ static void move(int d)
 		apply_fn(n);
 }
 
-void mic_auto_block(const int16_t *mic, unsigned n)
+// The loop on one measurement: ms of audio, its largest raw sample and its speech power (speech_power)
+static void feed(uint32_t ms, uint16_t peak, uint32_t power)
 {
-	if (!LOAD(on) || mic == NULL || n == 0)
-		return;
-	uint32_t ms = n / 8u;	// 8 kHz
-	uint16_t peak = 0;
-	for (unsigned i = 0; i < n; i++) {
-		uint16_t a = (uint16_t)(mic[i] < 0 ? -(int32_t)mic[i] : mic[i]);
-		if (a > peak)
-			peak = a;
-	}
 	if (since_clip_ms < MIC_AUTO_CLIP_HOLD_MS)
 		since_clip_ms += ms;
 	if (since_down_ms < MIC_AUTO_CLIP_GAP_MS)
@@ -94,7 +86,7 @@ void mic_auto_block(const int16_t *mic, unsigned n)
 		since_clip_ms = 0;
 		return;
 	}
-	int16_t lvl = speech_level_q8(speech_power(mic, n, NULL));
+	int16_t lvl = speech_level_q8(power);
 	if (lvl < MIC_AUTO_SPEECH_DB * 256)
 		return;		// a pause moves nothing
 	if (!seeded) {
@@ -122,6 +114,27 @@ void mic_auto_block(const int16_t *mic, unsigned n)
 	}
 }
 
+void mic_auto_block(const int16_t *mic, unsigned n)
+{
+	if (!LOAD(on) || mic == NULL || n == 0)
+		return;
+	uint16_t peak = 0;
+	for (unsigned i = 0; i < n; i++) {
+		uint16_t a = (uint16_t)(mic[i] < 0 ? -(int32_t)mic[i] : mic[i]);
+		if (a > peak)
+			peak = a;
+	}
+	feed(n / 8u, peak, speech_power(mic, n, NULL));	// 8 kHz
+}
+
+void mic_auto_level(uint32_t power, uint16_t peak, unsigned samples)
+{
+	if (!LOAD(on) || samples == 0)
+		return;
+	STORE(fm_reads, (uint16_t)(LOAD(fm_reads) + 1u));
+	feed(samples / 8u, peak, power);
+}
+
 int8_t mic_auto_step(void)
 {
 	return LOAD(step);
@@ -140,5 +153,6 @@ void mic_auto_view(mic_auto_view_t *out)
 	out->have_avg = LOAD(view_have_avg);
 	out->clips = LOAD(clips);
 	out->changes = LOAD(changes);
+	out->fm_reads = LOAD(fm_reads);
 }
 #endif

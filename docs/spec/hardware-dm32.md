@@ -262,6 +262,9 @@ CTRL_STOP 0x20, CH_VLD 0x24, PD_SEOC_TIME 0x28, P2S_EN 0x2C, DATA_AB 0x30 (A in 
 | Volume knob | **Not read at all** (the variable for it is never written) | — |
 
 RadioFoundry’s [microphone level meter](platform-hrc7000.md#microphone-level) uses codec PCM. This board has no VOX hook.
+It gives Mic input auto's FM reading (`hal_radio_t.fm_mic_level`) from that meter: FM transmit modulates the codec ADC's
+input (section 8.4), after `GCR_ADCL`, which the Mic input step moves in FM too. Untested on the radio: whether the PCM
+interrupt runs in FM transmit, and whether audio path 0x2E = 1 still brings the microphone to that ADC.
 
 IO_DIPLEX2 = 0x0FC80100 at boot leaves ADC1_IN and ADC2_IN analog (bits 20, 21 clear) and ADC0, ADC3..7 as GPIO (datasheet bit map). So the analog inputs available are channels B and C. Which one is the volume pot is unknown.
 
