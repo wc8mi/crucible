@@ -16,6 +16,7 @@ import { setKind } from "./channelmodes.js";
 import { VOICES as YSF_VOICES } from "./mode_ysf.js";
 import { RAN_MAX } from "./mode_nxdn.js";
 import { CAN_MAX as M17_CAN_MAX, destOk as m17DestOk } from "./mode_m17.js";
+import { packField as dstarPack } from "./mode_dstar.js";
 
 // --- RFC 4180 ---
 
@@ -172,7 +173,7 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
-const YSF = 103, M17 = 7;
+const YSF = 103, M17 = 7, DSTAR = 9;
 // A file's other words for a mode (the fork and other tools write C4FM for YSF)
 const MODE_WORDS = { c4fm: YSF, fusion: YSF, analog: "fm", digital: "dmr" };
 
@@ -220,6 +221,14 @@ const kindCol = (kind, notCode) => (header, aliases, get, put, { blank = null, l
 });
 const NXDN = 4;
 const ysfCol = kindCol(YSF, "not_ysf"), m17Col = kindCol(M17, "not_m17"), nxdnCol = kindCol(NXDN, "not_mode");
+const dstarCol = kindCol(DSTAR, "not_dstar");
+// A D-STAR route field as typed (mode_dstar.js packField): UR up to 8 of A-Z 0-9 / and space (CQCQCQ, E, U, REF001CL);
+// RPT a callsign and its module (N0ABC B). Stored as typed; the editor packs it as the radio does on save
+const asDstar = (ur) => (s) => {
+	const v = s.trim().toUpperCase();
+	if (dstarPack(v, ur) === null) throw new Bad(ur ? "dstar_ur" : "dstar_rpt");
+	return ur && v === "CQCQCQ" ? "" : v;
+};
 // The TX RAN an NXDN channel sends when it leaves it unset: the RX RAN, RAN 1 when that is every RAN (mode_nxdn.js)
 const nxdnTxDefault = (rx) => (rx !== 0 ? rx : 1);
 const asRan = asInt(0, RAN_MAX);
@@ -492,6 +501,11 @@ export const TABLES = {
 			m17Col("M17 CAN", ["CAN"], (p) => p.can, (p, s) => { p.can = asCan(s); }),
 			m17Col("M17 Destination", ["Destination", "M17 Dest"], (p) => p.dest || "ALL", (p, s) => { p.dest = asM17Dest(s); }),
 			m17Col("M17 Hear Every CAN", ["Hear Every CAN"], (p) => yesNo(p.hearAny), (p, s) => { p.hearAny = asBool(s); }),
+			// blank UR is CQCQCQ, blank RPT1 and RPT2 simplex: a blank cell sets that (the source fork's editor names
+			// them URCALL, RPT1, RPT2)
+			dstarCol("D-STAR UR", ["D-STAR URCALL", "URCALL", "UR"], (p) => p.ur, (p, s) => { p.ur = asDstar(true)(s); }, { blank: (p) => { p.ur = ""; } }),
+			dstarCol("D-STAR RPT1", ["RPT1"], (p) => p.rpt1, (p, s) => { p.rpt1 = asDstar(false)(s); }, { blank: (p) => { p.rpt1 = ""; } }),
+			dstarCol("D-STAR RPT2", ["RPT2"], (p) => p.rpt2, (p, s) => { p.rpt2 = asDstar(false)(s); }, { blank: (p) => { p.rpt2 = ""; } }),
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
