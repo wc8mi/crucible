@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 baseband (the modem inside the HR_C7000 SoC): register map, power-on set-up, FM modes, sub-audio, audio
 // paths and the internal audio codec (docs/spec/modem-hrc7000.md 2, 4, 5.1, 8; hardware-dm32.md 9).
 //
@@ -260,6 +261,14 @@ void hrc7000_codec_mute(hrc7000_t *d, bool mic_muted, bool lineout_muted);
 // zeroed in the mix (MIX_2 mix_rec, MIX_3 mixadc_sel = 3). Off clears both and disables the mixer. The FM transmit
 // source for audio the CPU makes (APRS AFSK) where ring play doesn't reach the modulator by itself (8.4)
 void hrc7000_codec_dac_to_tx(hrc7000_t *d, bool on);
+
+// Bench access for the debug link's CHIP_REG (debuglink.md 3.24), for a board's chip_reg hook. codec false: a modem
+// register, its byte offset 0x060..HRC7000_BENCH_REG_END in steps of 4 (0x000-0x05F is the SoC's system block, reached
+// as the SoC; the interrupt list, mask and clear words 0x398-0x3B3 belong to the interrupt handler and are refused).
+// codec true: a codec byte register 0x00..0x3F, value 0..0xFF. A write is read back. No driver shadow follows a
+// write (AUDIO_CONTROL's, the line out gain's): the driver's next set-up puts its own value back. False: refused
+#define HRC7000_BENCH_REG_END	0x5FCu
+bool hrc7000_bench_reg(hrc7000_t *d, bool codec, uint16_t off, uint32_t *val, bool write);
 
 // --- Sub-audio by the modem's own engine (8.1, 8.2) ---
 

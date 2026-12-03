@@ -7,7 +7,7 @@
 
 import { h, t, tOr, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
+import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort, LinkError } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
@@ -18,6 +18,8 @@ import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
+import { FakePaTune } from "../codeplug/fakepatune.js";
+import { patuneDialog } from "./patune.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
@@ -290,8 +292,9 @@ function renderToolbar(errors) {
 		h("div", { class: "ed-group" },
 			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
 			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
-		targetPicker(),
-		pausedNote(),
+		// replaceChildren, unlike h(), writes a null child as the text "null"
+		targetPicker() ?? "",
+		pausedNote() ?? "",
 	);
 }
 
@@ -740,8 +743,48 @@ function radioTab() {
 		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
 			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
 			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
+		// transmit power tuning, only where the radio reports it has it
+		if (String(p?.features || "").split(",").includes("PA_TUNE")) {
+			parts.push(h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
+				h("p", {}, button(t("editor.patune.open"), openPowerTuning)));
+		}
 	}
 	return h("div", {}, ...parts);
+}
+
+// --- Transmit power tuning (patune.js) ---
+
+function openPowerTuning() {
+	return exclusive(async () => {
+		let c;
+		try {
+			c = await connect();
+			if (!c) return;
+			const link = c.transport.link;
+			const info = await link.patuneInfo();
+			if (!info) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");
+			const read = async () => {
+				const out = [];
+				for (let b = 0; b < info.bands.length; b++) out.push(await link.patuneGet(b, info.rows.length, info.bands[b].hz.length, info.levels));
+				return out;
+			};
+			const data = await read();
+			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
+			const probe = c.probe || S.conn?.probe;
+			patuneDialog({ info, data, t, reload: read,
+				radio: { board: probe?.board || c.radio.id, name: c.radio.name, firmware: probe?.version?.release || probe?.git || "" },
+				store: (b, own) => link.patuneSet(b, own).then(() => diag.note("power tuning stored", { band: info.bands[b].name })),
+				clear: () => link.patuneClear().then(() => diag.note("power tuning cleared")),
+				error: (e) => {
+					diag.note("power tuning refused", { status: e?.status, error: e?.message });
+					if (e instanceof LinkError && e.status === 2) return t("editor.patune.err_values");
+					if (e instanceof LinkError && e.status === 7) return t("editor.patune.err_refused");
+					return radioError(e) || String(e?.message || e);
+				} });
+		} catch (e) {
+			await fail("power tuning", e);
+		}
+	});
 }
 
 // --- Signaling tone roll and preview ---
@@ -898,9 +941,12 @@ async function connect() {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
-		S.fake = S.fake || new FakeCpsRadio({ board: "DM-1701", image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign",
+		// #sim-patune: a radio with transmit power tuning (fakepatune.js)
+		const patune = hash.startsWith("#sim-patune");
+		S.fake = S.fake || new FakeCpsRadio({ board: patune ? "MD-9600" : "DM-1701", image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign",
+			patune: patune ? new FakePaTune() : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
-			features: hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
+			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();
 	} else {

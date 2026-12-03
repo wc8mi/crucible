@@ -702,6 +702,14 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (board.audio != NULL && board.audio->click_suppress != NULL)
 			board.audio->click_suppress(value != 0);
 		return;
+	case UI_SET_SPEAKER:		// the board's speaker enables (hal_audio_t.speaker_route)
+		if (board.audio != NULL && board.audio->speaker_route != NULL)
+			board.audio->speaker_route(hal_speaker_set(board.audio, (uint8_t)value));
+		return;
+	case UI_SET_FM_RX_LEVEL:	// the board's FM output stage (hal_radio_t.fm_rx_level)
+		if (hal_fm_rx_level_offered(board.radio))
+			board.radio->fm_rx_level(hal_fm_rx_level(board.radio, value));
+		return;
 	case UI_SET_REF_TRIM_VHF:	// the same below 300 MHz
 		if (radio_set_ref_trim_vhf(value))
 			radio_req_retune();
@@ -728,6 +736,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
 		rs.bcast_step = value == 100 ? RADIO_BCAST_STEP_100 : RADIO_BCAST_STEP_200_ODD;
+		break;
+#endif
+#if CONFIG_SQL_TONE_HOLD
+	case UI_SET_TONE_HOLD:
+		rs.tone_hold = value != 0;
 		break;
 #endif
 #if CONFIG_DUAL_WATCH

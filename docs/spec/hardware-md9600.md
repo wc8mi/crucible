@@ -371,36 +371,35 @@ carrier, procedure in [power-calibration.md](../testing/power-calibration.md)):
 - **The levels follow the labels**, as OpenGD77 does: 5 W is the 5 W row (row 0), 10 W the 10 W row, 25 W the 25 W
   row. Shares and interpolations fitted to one radio's low curve put another radio's 1 W at 0.07 W; the labels hold on
   the second radio, and on a radio like the bench one the levels read high (5 W about 10 W), the safe side.
-- **1 W** lies at a share of the span from the band's zero point (UHF 440, VHF 870) up to row 0: drive = zero point +
-  share × (row 0 − zero point). The shares are interim, from the second radio's on-air readings: UHF 0.60
-  (extrapolated from 0.654 at 1.23 W and row 0 at 3.6 W; it read 1.03 W). VHF 0.44: share 0.168 gave 0.071 W and 0.52
-  gave 1.6 W, and between them 1 W lies at 0.38 (linear in watts) to 0.47 (log-linear); at 0.44 both predict
-  0.79-1.25 W, inside ±1 dB. On the bench radio 1 W reads several watts. The zero points are the bench radio's; another
-  radio's may differ.
-- **The top level** is the 40 W row plus a fixed step, so it moves with frequency as the rows do.
-- **Lowest level.** A fixed drive: the margin above the cliff matters more than following row 0, and nothing is
-  calibrated that low. The margin is 20 counts (hot shift 5). UHF: 100 mW (456), the lowest name that fits ±2 dB at
-  both frequencies. VHF: the curve is steeper, and 250 mW (880) is the lowest level that keeps the margin.
+- **No 1 W level.** Earlier builds had a 1 W level at a share of the span from the zero point up to row 0. The share
+  had to be fitted to each radio's low curve, and fell between radios by up to 12 dB. It is dropped: a channel on 1 W
+  moves down to -L (below).
+- **H+** is the 40 W row plus a fixed step, so it moves with frequency as the rows do.
+- **-L.** The hotspot minimum. A fixed drive: the margin above the cliff matters more than following row 0, and
+  nothing is calibrated that low. The margin is 20 counts (hot shift 5). UHF: about 100 mW (456), the lowest power that
+  fits ±2 dB at both frequencies. VHF: the curve is steeper, and about 250 mW (880) is the lowest that keeps the margin.
 
-| Level | UHF drive | UHF name | VHF drive | VHF name |
+The levels are named by step, not watts: the factory rows' output differs between radios and bands (on Dave's radio
+the 25 W row gave 20 W on UHF and 15 W on VHF). The names are the same on both bands.
+
+| Level | Name | UHF drive | VHF drive | Target |
 |---|---|---|---|---|
-| 0 | 456 | 100 mW | 880 | 250 mW |
-| 1 | 440 + 0.60 × (row 0 − 440) | 1 W | 870 + 0.44 × (row 0 − 870) | 1 W |
-| 2 | row 0 (5 W row) | 5 W | row 0 | 5 W |
-| 3 | row 1 (10 W row) | 10 W | row 1 | 10 W |
-| 4 | row 2 (25 W row) | 25 W | row 2 | 25 W |
-| 5 | top row + 337 (at most 3500) | 45 W | top row + 45 (at most 3500) | 50 W |
+| 0 | -L | 456 | 880 | hotspot minimum: about 100 mW UHF, 250 mW VHF |
+| 1 | L | row 0 (5 W row) | row 0 | the factory's 5 W |
+| 2 | M | row 1 (10 W row) | row 1 | the factory's 10 W |
+| 3 | H | row 2 (25 W row) | row 2 | the factory's 25 W |
+| 4 | H+ | top row + 337 (at most 3500) | top row + 45 (at most 3500) | the most: 40 W and over |
 
-A row 0 close over the zero point crowds the low end: 1 W's share would land on the lowest level's drive (UHF row 0
-under about 470, VHF under about 900). 1 W then sits at least 4 counts over the lowest level, so the radio still
-transmits. Transmit is refused only when the factory rows don't fit: rows not rising, or no room under row 0 for 1 W
-(UHF row 0 at 456 or under, VHF at 880 or under).
+The default level is L. A level is refused where its rows don't fit at the frequency (below): rows not rising, or
+row 0 not over -L's drive (UHF row 0 at 456 or under, VHF at 880 or under).
 
 The radio stores a channel's power as the portable ten-step byte (0x19 in
-[open-firmware-cps.md](open-firmware-cps.md)). With six levels instead of five, a channel saved at 5 W on an earlier
-build (byte 6) reads as 10 W; the lowest, 1 W, 25 W and the top keep their level. qdmr's steps now land on min 100 mW
-or 250 mW, low 1 W, mid 10 W, high 25 W, max the top (before: mid 5 W, high the top). Settings that hold a level (VFO,
-APRS) go back to their defaults when the count changes.
+[open-firmware-cps.md](open-firmware-cps.md)). The board sets `board_t.power_bytes` to {1, 5, 6, 8, 10}: the bytes
+the earlier six levels were stored with (100/250 mW 1, 1 W 3, 5 W 5, 10 W 6, 25 W 8, 45/50 W 10). A byte reads as
+the highest level whose byte is not above it. So a stored channel keeps its level, a channel on 1 W (byte 3) moves
+down to -L, and a byte from another radio rounds down, never up. qdmr's steps land on min -L, low -L, mid M, high H,
+max H+. Settings that hold a level (VFO, master power, APRS) are remapped the same way when the count changes
+([settings-store.md](settings-store.md)): 100/250 mW and 1 W to -L, 5 W to L, 10 W to M, 25 W to H, the top to H+.
 
 The short check with the earlier fixed drives (1 W 509 / 892, 5 W 680 / 947; section 4 of the procedure, FM carrier,
 watts):
@@ -422,10 +421,40 @@ for that reason.
 
 The top level follows each radio's own top row. The factory rows differ between radios, so its bound sits well past any
 row seen: the top level stops at 3500 counts. The output is flat long before that (2250 gave 47.1 W), so a radio clamped
-there still makes its top level. A row byte of 0xFF or 0x00 is no value, and a radio whose rows give levels that don't
-rise transmits on no level. RadioFoundry refuses TX without an accepted table. The debug link's `tx_drive` view key
-shows each level's drive. RADIO op 36 sets one transmission's drive ([debuglink.md](debuglink.md)) to any value the DAC
-can give, up to its full scale (4095), past the top level's bound.
+there still makes its top level. A row byte of 0xFF or 0x00 is no value.
+
+The rows in force (the factory's, or own values from power tuning) are judged where they are used, level by level
+(`rfcal_md9600.c`):
+
+| Level | Refused when |
+|---|---|
+| -L (fixed drive) | the band has no front-end tuning row, or row 0 (5 W) has no value at the points the frequency is read from (the factory set up no transmit there) |
+| L, M, H (rows 0-2) | -L is refused, the level's row has no value at the points the frequency is read from, it is not above the row below it (where that row has a value), or it comes out at or under the highest level below it that transmits |
+| H+ (row 3 + step) | the same, on the top row with its step added and held at 3500 |
+
+A refused level leaves the levels above it to their own rows: on a radio whose 10 W row is missing at a frequency, M
+is refused there and H still transmits.
+
+A bad point elsewhere in the band refuses nothing. On a calibration point, only that point counts. When the top level is refused, DMR key-up uses the stepped ramp without the key-up plan (the plan needs the top drive). The debug
+link's `tx_drive` view key shows each level's drive (0 where refused). RADIO op 36 sets one transmission's drive
+([debuglink.md](debuglink.md)) to any value the DAC can give, up to its full scale (4095), past the top level's bound.
+
+**Power tuning** (`CONFIG_PA_TUNE`, `pa_tune_md9600.c`, [debuglink.md](debuglink.md) 3.31). A person can set their own
+byte for any of the four factory rows at any calibration point: 56 values, UHF 4 × 9 and VHF 4 × 5. The levels above
+are then derived from the rows in force, the same way. The factory rows in the security registers are never written.
+
+| What | Value |
+|---|---|
+| Unit | the row byte, a "drive step": the DAC drive is the byte × 16 |
+| Range | UHF 28-218, VHF 55-218: one step over the band's zero point (440, 870) to the top level's bound (3500 / 16) |
+| Check at set | every value in range, and with them every level transmits at every point (the rows rise; row 0 over -L). Else the radio stores nothing |
+| Storage | the power tuning sector at 0x01E000 (19.5): 64-byte records, `M9P1`, the 56 bytes (0 = the factory value), CRC-32. Appended; the newest valid one counts |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and its factory rows apply. The view key `patune` says `ignored` |
+| Without factory rows | no level transmits, own values or not: an own value only stands in for a factory one |
+| Back to factory | an all-zero record. A power cut while a full sector is erased loses the tuning: the factory rows apply |
+
+The rows' labels (5, 10, 25, 40 W) are the factory's names. What a row puts out differs between radios (the table
+above), so nothing shows a tuned value in watts. Only a wattmeter into a dummy load says what a value does.
 
 ### 5.7 RSSI, noise, squelch
 
@@ -924,7 +953,7 @@ the original firmware sounds the same on this radio is not checked); UHF receive
 |---|---|
 | Clocks | 19.2 |
 | Display | ST7567 on SPI2 (mode 3, 18 MHz) with the flash under one lock; TIM8 CH1 backlight, fully on when the option block says it can't be dimmed. The 128x64 layouts; hints name P1 and P2 ([ui.md](ui.md) 1) |
-| Keys | the 4 x 3 matrix (rows open drain, driven low one at a time), the encoder on EXTI10 / EXTI11 into the shared quadrature decoder, PTT on PE10. The power key goes to the power code, not the key map |
+| Keys | the 4 x 3 matrix (rows open drain, driven low one at a time), the encoder on EXTI10 / EXTI11 into the shared quadrature decoder, PTT on PE10. The power key goes to the power code, not the key map. P3, P4 and the orange (alarm) key are side keys (`side_keys`); P1 / P2 (QUICK / CONTEXT) are home keys (`home_keys`, `docs/spec/ui.md` 3.1), programmable on Home only. Host-tested, untested on a radio |
 | Power | no battery (`CAP_NO_BATTERY`). "Off" saves, sets a flag in RTC backup register 18 and resets; at start-up the flag holds the radio until the power key is pressed and released. Supply voltage from ADC1 IN1 |
 | Flash | SPI NOR with the DM-1701's map (settings 0x011000, journal 0x019000, open-firmware codeplug at 0 and 0x020000); the board revision record at 0x01F000, appended. Security registers read only: calibration and option block (19.5) |
 | Receive | FM on both bands, every revision (19.3). Front-end tuning from calibration rows 0x30 / 0x39 (11.2) when they aren't blank, else mid scale |
@@ -932,7 +961,7 @@ the original firmware sounds the same on this radio is not checked); UHF receive
 | Audio | FM from the IF chip (FM_MUTE high), PCM (DMR voice, beeps) from the HR_C6000 line out with FM held back, AF_SW muting otherwise (`boards/md9600/speaker_md9600.h`). A host audio session (`NET_USRP`) hears FM from PC3 and DMR from the stream, and transmits FM as PWM on PC8 into the HR_C6000's microphone input (19.9) |
 | GPS | USART1 RX (PA10), receive interrupt; 9600 baud first, then 4800, 19200, 38400, 57600, 115200, 3 s each. A silent line ends the search after the first window; a module once heard feeds APRS positions. Settings > Location > GPS off stops USART1; PA9 stays on (it also powers the mic) |
 | Hand mic | the keypad of 9.3 through `drivers/input/adckeys`, three equal scans per key. A-D are assignable roles after P3/P4/Alarm, retaining their defaults; A/B uses contextual Select (short OK, Home hold A/B). The new behavior is host-tested and untested on a radio. No `CAP_KEYPAD`: a mic may have no keypad |
-| Transmit | FM and DMR on UHF and VHF, checked off air into a dummy load (19.8, 19.9; VHF 19.9.1). On in the build (`CONFIG_MD9600_TX`, `CONFIG_MD9600_DMR_TX`); it still needs a confirmed revision (19.3) and plausible PA rows. Sub-audio: CTCSS and DCS from the HR_C6000's generator with PC7 released, PWM on PC7 as the fallback, and the DCS turn-off tail from either (19.9.2; the chip path is untested on the radio) |
+| Transmit | FM and DMR on UHF and VHF, checked off air into a dummy load (19.8, 19.9; VHF 19.9.1). On in the build (`CONFIG_MD9600_TX`, `CONFIG_MD9600_DMR_TX`); it still needs a confirmed revision (19.3) and PA rows for the level at the frequency (5.6). Sub-audio: CTCSS and DCS from the HR_C6000's generator with PC7 released, PWM on PC7 as the fallback, and the DCS turn-off tail from either (19.9.2; the chip path is untested on the radio) |
 | Not yet | Transmit power per level (a power meter), split duplex and the two-PLL burst switching (17 #17), the CPS's own command set, update packaging |
 
 ### 19.2 Clock plan and memory map
@@ -1042,6 +1071,7 @@ board.
 | Free | 0x010000-0x010FFF | kept free (no calibration copy: the calibration stays in the security registers) |
 | Settings ring | 0x011000-0x018FFF | 8 sectors ([settings-store.md](settings-store.md)) |
 | Sector journal | 0x019000-0x01AFFF | 2 sectors |
+| Power tuning | 0x01E000-0x01EFFF | a person's own PA rows (5.6), never the factory ones |
 | Board record | 0x01F000-0x01FFFF | the stored board revision (19.3) |
 | Open-firmware flash image | 0x020000-0xDFFFFF | codeplug part 2; the CPS may write up to 0xE00000 |
 | Native codeplug | 0xE00000-0xEFFFFF | reserved |
@@ -1092,7 +1122,8 @@ voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the div
 | `keys` | the matrix, one hex digit per row K0-K3, bits 0-2 = columns K4-K6, 1 = pressed |
 | `ptt` | 1 while the hand-mic PTT is down |
 | `lo_hz`, `retunes`, `refused` | the synthesizer's last frequency, retunes and refused retunes |
-| `apc`, `cal.pa` | the APC DAC value of the last transmission; the calibrated PA drive per power level (5, 10, 25, 40 W labels) at the receive frequency as `a/b/c/d`, 0 where the calibration refuses it (19.8) |
+| `apc`, `cal.pa` | the APC DAC value of the last transmission; the PA rows in force (5, 10, 25, 40 W labels: the factory's, or own values from power tuning) at the receive frequency as `a/b/c/d`, each the row byte x 16, 0 where the row has no value at the two points around it (5.6, 19.8) |
+| `patune` | power tuning per band, `UHF/VHF`: `factory`, `own` (own values in force) or `ignored` (stored, but they fail the check: the factory rows apply) (5.6) |
 | `pin.power`, `pin.c5`, `pin.r5`, `pin.tx` | output levels: Power_Control; C5 UHF and VHF; R5 UHF and VHF; T5 UHF, T5 VHF and the PA loop enable (`000` in this build) |
 | `rev.ak2365` | the start-up AK2365A read test (19.3): `yes` (V1-V4), `no` (V4A / V5), `unknown` |
 | `adc.noise_u`, `adc.noise_v`, `adc.rssi_u`, `adc.rssi_v`, `adc.mic`, `adc.supply`, `adc.mic_row`, `adc.mic_col` | the ADC1 scan, raw 12-bit (10.3) |
@@ -1233,8 +1264,9 @@ Calibration as the RF code uses it (11.2, all unverified): front-end tuning, PA 
 0x1A0, 25 W 0x190, 40 W 0x10, VHF 9 bytes later), squelch level 1 and level 9 opening thresholds. DAC values and noise
 thresholds are the byte x 16. The noise reading maps linearly onto the core's squelch scale through the two
 thresholds: level 1's maps to 64, level 9's to 40. Without them it is the 12-bit reading / 16. RSSI uses the curves of
-5.7. The diagnostics page shows which row groups each band accepts ("calrf V RPS U RPS"), the sequencer state and
-the last refusal.
+5.7. The diagnostics page shows which row groups look plausible across each whole band ("calrf V RPS U RPS"), the
+sequencer state and the last refusal. A missing `P` means a PA row is blank or doesn't rise at some point of the
+band; the levels near a frequency still transmit unless 5.6 refuses them.
 
 ### 19.9 Other RF-side lines
 
@@ -1243,7 +1275,7 @@ the last refusal.
 | PA2, ADC IN2 (QT_DQT_IN, the sub-audio low-pass output) | the CTCSS / DCS decoder (`subtone_md9600.c`, `CONFIG_SUBTONE`): ADC2 converts it continuously (480 cycles, 18.3 kHz) into DMA2 stream 3, and each half-transfer interrupt feeds sums of 8 to `drivers/rf/subaudio` at 2287 Hz. Mid-supply (about 1950 counts). A 100.0 Hz tone on a narrow channel holds it at about 320 counts of amplitude, talking or not; an empty channel gives 300-600 counts rms of noise. The line is AC coupled: a DCS stream on it is high-passed with a corner near 18 Hz, so a run of equal bits sags to under half within a bit (the decoder slices with hysteresis for this). The diagnostics page's "qt" is one ADC3 conversion of it |
 | PC3, ADC IN13 (RX_2T_5T) | The MCU's only copy of FM receive audio (`disc_md9600.c`). One capture, two readers with their own place on its ring: APRS receive (`afsk_md9600.c`, `CONFIG_APRS_RX`, while the core listens) and FM receive audio on the PCM stream's input (`c6000_md9600.c`, `NET_USRP`, while the stream runs in FM: taken to 8 kHz by `drivers/audio/resample`, gated by the core's squelch, silent in transmit, level `MD9600_FM_RX_GAIN_Q8`, set to the DM-1701 FM tap's level for the same signal (1.5 kHz peak deviation at 1 kHz: about 3500 rms, UHF, 2026-11-06)). While either runs, ADC3 converts it continuously (480 cycles, 18.3 kHz) into DMA2 stream 1, and each half-transfer interrupt queues sums of 2 (9146 Hz) with the DC taken away; the diagnostics page's ADC3 reading of PA2 holds its last value meanwhile. Voice-band audio with sub-audio removed: under a carrier with a 100.0 Hz tone it drops to about 16 counts rms and rises to about 400 with speech; 450 counts of noise on an empty channel |
 | PC7, TIM8 CH2 | the fallback sub-audio generator (19.9.2): tone PWM (`md9600_pwm_out`), on the backlight's 28 kHz timebase, into the reference oscillator's modulation input. Without a tone the pin is released (open drain high), as at start-up: driven low it pulls the reference and DMR never syncs. In FM transmit TIM8's update interrupt (priority 6) feeds `drivers/rf/subaudio`'s generator a new duty every 8 periods (about 3.6 kHz). The tone's share of the swing is set per band for about 375 Hz deviation at 12.5 kHz and doubled at 25 kHz (`MD9600_SUBTONE_PERCENT_UHF` 17, `_VHF` 24; at 30 % UHF gave 665 Hz and VHF 478 Hz). Measured off air (2026-11-04): CTCSS 100.0 Hz at 368 / 754 Hz (UHF, 12.5 / 25 kHz) and 380 / 758 Hz (VHF); DCS D023N at +-385 Hz (UHF) and +-399 Hz (VHF), with a 0.30 s 134.4 Hz tail. The path inverts: DCS goes out with the generator's polarity flipped (`MD9600_SUBTONE_TX_INVERT`) (first radio, 2026-11-03) |
-| PC8, TIM8 CH3 | The beep PWM net reaches the HR_C6000's MIC_P / MIC_N and LINEIN1: a 1 kHz square wave on it while keyed goes on air as a 1 kHz tone (784 Hz rms deviation with MIC_P / MIC_N on, 442 Hz with LINEIN1, 8 Hz with neither; UHF, 2026-11-05). FM transmit audio from a host (`NET_USRP`, `fm_tx_inject` in `c6000_md9600.c`) is PWM on it (`md9600_pwm_audio` in `pwm_md9600.c`): TIM8's 28125 Hz timebase stays the backlight's, DMA2 stream 2 rewrites CCR3 every period, and 225 periods take 64 samples (8 ms) linearly interpolated with the rounding error carried. MIC_P / MIC_N on and LINEIN1 off for the over; the mic gain stays (4:0xE4 is not monotonic: gain 19 gave a quarter of gain 7). Full scale is the whole range. Off air at 1 kHz: half scale 675 Hz rms, quarter 337, eighth 173 (linear), full scale 989 Hz rms (the limiter); 400 Hz and 2.5 kHz follow the pre-emphasis; 15-16 dB SINAD, as on other HR_C6000 radios' PWM path. `fm_tx_nominal_peak` 26000 (about 1.5 kHz peak). The audio probe's `pin_pwm` runs a sine through the same path |
+| PC8, TIM8 CH3 | The beep PWM net reaches the HR_C6000's MIC_P / MIC_N and LINEIN1: a 1 kHz square wave on it while keyed goes on air as a 1 kHz tone (784 Hz rms deviation with MIC_P / MIC_N on, 442 Hz with LINEIN1, 8 Hz with neither; UHF, 2026-11-05). FM transmit audio from a host (`NET_USRP`, `fm_tx_inject` in `c6000_md9600.c`) is PWM on it (`md9600_pwm_audio` in `pwm_md9600.c`): TIM8's 28125 Hz timebase stays the backlight's, DMA2 stream 2 rewrites CCR3 every period, and 225 periods take 64 samples (8 ms) linearly interpolated with the rounding error carried. MIC_P / MIC_N on and LINEIN1 off for the over, at the board's FM mic gain whatever the user's Mic gain (gain 19 gave a quarter of gain 7: 0x33 is gain 3 with bit 4 set, 12 dB below 7, as modem-hrc6000.md 2 explains). Full scale is the whole range. Off air at 1 kHz: half scale 675 Hz rms, quarter 337, eighth 173 (linear), full scale 989 Hz rms (the limiter); 400 Hz and 2.5 kHz follow the pre-emphasis; 15-16 dB SINAD, as on other HR_C6000 radios' PWM path. `fm_tx_nominal_peak` 26000 (about 1.5 kHz peak). The audio probe's `pin_pwm` runs a sine through the same path |
 | PA temperature, fan | no sensor or fan line is known on any revision (?) |
 
 #### 19.9.1 VHF transmit

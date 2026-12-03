@@ -220,6 +220,9 @@ static const char features[] =
 #if CONFIG_CPS_FAST
 	"CPS_FAST,"
 #endif
+#if CONFIG_PA_TUNE
+	"PA_TUNE,"	// the Codeplug Editor offers power tuning (debuglink.md 3.31)
+#endif
 #if CONFIG_USB
 	"USB,"
 #endif

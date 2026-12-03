@@ -43,6 +43,12 @@ test("a power byte is the same relative level on every radio, in the channel's T
 	const top = powerAcross(targets, 10, 145000000).map((x) => x.label);
 	assert.deepEqual(top, ["5W", "50W", "5W", "10W"]);
 	assert.deepEqual(powerAcross(targets, 1, 435000000).map((x) => x.label), ["100mW", "100mW", "50mW", "50mW"]);
+	// a radio with its own scale (power_bytes) reads a byte through it: byte 3 (another radio's 1 W) is its -L
+	const [steps] = radioTargets([{ id: "steps", name: "Steps", codeplug: { profiles: [
+		{ board_name: "STEPS", build: "", title: "", names: ["-L", "L", "M", "H", "H+"], bands: [], default: 1, ranges: RATED, bytes: [1, 5, 6, 8, 10] },
+	] } }]);
+	assert.deepEqual(steps.power.bytes, [1, 5, 6, 8, 10]);
+	assert.deepEqual([1, 3, 5, 6, 8, 10].map((b) => powerOn(steps, b, 435000000).label), ["-L", "-L", "L", "M", "H", "H+"]);
 	// a five-level radio's levels land on the nine-level radio's scale in order, and back
 	const five = targets[0], nine = targets[2];
 	const there = [0, 1, 2, 3, 4].map((level) => powerOn(nine, powerByte(level, 5), 435000000).level);

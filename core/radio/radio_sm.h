@@ -15,6 +15,7 @@
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
+#include "radio/tone_search.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -75,6 +76,15 @@
 // for a poll or two, and on a radio whose modem gates it, a closed squelch zeroes the receive audio, so a packet came apart (on air,
 // 2026-10-13). On the APRS frequency the squelch holds this many polls (300 ms) instead
 #define RADIO_SQL_CLOSE_POLLS_APRS	12
+// Experimental squelch (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD; radio-features.md 3.5), on an FM channel with
+// an RX tone and a squelch level over 0. It opens on the tone and any carrier (level 1's line, whatever the level) and
+// holds while the tone is heard, whatever the noise. With the tone lost (after the RADIO_TONE_OFF_POLLS debounce) and
+// the carrier still there it closes after RADIO_TSQ_GRACE_POLLS (250 ms): a moving radio loses the tone for 250-500 ms
+// in a fade (a field log, 2026-12-03). The carrier gone closes at once: the noise past the level's fast close line with
+// the strength within RADIO_TSQ_GONE_DB of the receiver's floor (sql_floor; the tone lost while no floor is known). A
+// fade's noise can read as high as an empty channel's, its strength doesn't fall to the floor (-90 against -100 dBm)
+#define RADIO_TSQ_GRACE_POLLS	10
+#define RADIO_TSQ_GONE_DB	6
 
 // RX tone debounce: the AT1846S tone flag can drop out for a poll or two on a weak or fluttering signal. The tone
 // counts as heard after RADIO_TONE_ON_POLLS matching polls in a row and as gone after RADIO_TONE_OFF_POLLS missing
@@ -159,6 +169,7 @@ typedef enum {
 	RREQ_CLEAR_TEMP,
 	RREQ_BANDWIDTH,		// arg: radio_bw_t
 	RREQ_TONE,		// arg: radio_tone_arg()
+	RREQ_TONE_SEARCH,	// arg: radio_tone_search_t (CONFIG_TONE_SEARCH)
 	RREQ_REPLY_CANCEL,	// DMR: end the reply window
 	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24)
 	RREQ_DMR_CONTACT,	// DMR: arg = contact index
@@ -354,6 +365,9 @@ typedef struct {
 	uint32_t tx_start_ms;
 	uint8_t close_count;		// polls in a row above the close threshold
 	uint8_t tone_count;		// polls in a row disagreeing with view.tone_ok (debounce)
+#if CONFIG_TONE_SEARCH
+	tone_search_t tone_search;	// Tools > Tone search (radio/tone_search.h)
+#endif
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
 	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
@@ -389,6 +403,9 @@ typedef struct {
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
+	bool air_permit_due;		// a PTT transmission: the talk permit plays when its voice goes on air
+	bool air_played;		// the reception showing played: the call end tone when it ends
+	uint32_t air_hold_ms;		// when the talk permit hold before keying began (CAP_BEEP_NOT_ON_AIR); 0: none
 #endif
 #if CONFIG_P25_PARROT
 	uint16_t p25_parrot_progress;
@@ -647,6 +664,14 @@ typedef struct {
 	uint16_t satellite_saved_zone, satellite_saved_pos, satellite_saved_channel;
 	uint8_t satellite_saved_mode, satellite_saved_bw;
 	subtone_t satellite_saved_rx_tone, satellite_saved_tx_tone;
+	// The power before the session (satellite.md, Mode and power): view.power, whether it was temporary, and the
+	// VFO's own level, which the power key changes in the VFO; all three come back when the session ends
+	uint8_t satellite_saved_power, satellite_saved_vfo_power;
+	bool satellite_saved_temp_power;
+	// Dual watch paused for the session (radio_sm_satellite_prepare): its pair and selected channel, resumed on leave
+	bool satellite_dual_paused;
+	uint8_t satellite_saved_dual_sel;
+	radio_dual_ref_t satellite_saved_dual[2];
 	uint16_t satellite_profile_tx_tone_tenths;
 	uint32_t satellite_restore_rx_hz, satellite_restore_tx_hz;
 	radio_satellite_tracking_view_t satellite_view;
@@ -671,6 +696,9 @@ typedef struct {
 extern radio_t3_view_t radio_t3v;
 void radio_sm_t3_brief(radio_sm_t *sm);
 #endif
+#if CONFIG_DMR_ROAMING
+extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
+#endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
@@ -690,6 +718,11 @@ uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own);
 // Settings in effect from now on (radio_task.c calls it for RREQ_SETTINGS; the tests call it directly)
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms);
 #if CONFIG_SATELLITE_TLE
+// Before a Track request: a running zone or VFO scan stops (it isn't started again), dual watch pauses until the
+// session ends. Returns the radio_sat_notice_t for the UI, RADIO_SAT_NOTICE_NONE when nothing was running
+uint8_t radio_sm_satellite_prepare(radio_sm_t *sm, uint32_t now_ms);
+// Publishes a Track request's notice (radio_satellite_tracking_view_t.notice) for the UI
+void radio_sm_satellite_notice(radio_sm_t *sm, uint8_t notice);
 void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_index, uint8_t status,
 			       uint32_t nominal_rx_hz, uint32_t nominal_tx_hz, uint16_t tx_tone_tenths,
 			       bool targets_valid, uint32_t rx_hz, uint32_t tx_hz,

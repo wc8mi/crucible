@@ -24,7 +24,7 @@ export const CABLES = CABLE_FILTERS;
 // it for the serial port (netmode.js)
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
-export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26, PATUNE: 0x29 };
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -401,6 +401,60 @@ export class Link {
 	// HWOPT SET: store a choice (LinkError status 7 when the radio refuses: transmitting, or the board can't store it)
 	async hwoptSet(option, choice) {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
+	}
+
+	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, bands: [{name, hz: [point Hz], min, max, ignored}]};
+	// null from firmware without power tuning (status 1 unknown, 4 not built in)
+	async patuneInfo() {
+		let kv;
+		try {
+			kv = parseKv(new TextDecoder().decode(await this.request(CMD.PATUNE, new Uint8Array([0]))));
+		} catch (e) {
+			if (e instanceof LinkError && (e.status === 1 || e.status === 4)) return null;
+			throw e;
+		}
+		const n = (k) => Number(kv[k] || 0);
+		return {
+			unit: kv["patune.unit"] || "",
+			rows: Array.from({ length: n("patune.rows") }, (_, r) => kv[`patune.row.${r}.name`] || ""),
+			levels: n("patune.levels"),
+			bands: Array.from({ length: n("patune.bands") }, (_, b) => ({
+				name: kv[`patune.${b}.name`] || "", hz: (kv[`patune.${b}.hz`] || "").split("|").filter(Boolean).map(Number),
+				min: n(`patune.${b}.min`), max: n(`patune.${b}.max`), ignored: kv[`patune.${b}.ignored`] === "1",
+			})),
+		};
+	}
+
+	// PATUNE GET: a band's {factory, own, levels}, each an array of rows (or levels) of point values; null where there
+	// is none (0xFFFF: no own value, no factory value, a level that can't transmit there)
+	async patuneGet(band, rows, points, levels) {
+		const d = await this.request(CMD.PATUNE, new Uint8Array([1, band]));
+		const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+		let at = 0;
+		const table = (count) => Array.from({ length: count }, () => Array.from({ length: points }, () => {
+			const x = at + 2 <= d.length ? v.getUint16(at, true) : 0xFFFF;
+			at += 2;
+			return x === 0xFFFF ? null : x;
+		}));
+		return { factory: table(rows), own: table(rows), levels: table(levels) };
+	}
+
+	// PATUNE ROW x rows, then COMMIT: store a band's own values (own: rows of point values, null where the factory value
+	// applies). A band is bigger than a request, so each row goes on its own and COMMIT stores them all or none.
+	// LinkError status 2: a value out of range or rows that don't rise; 7: transmitting, or not stored
+	async patuneSet(band, own) {
+		for (let r = 0; r < own.length; r++) {
+			const p = new Uint8Array(3 + 2 * own[r].length);
+			p.set([2, band, r]);
+			own[r].forEach((x, i) => new DataView(p.buffer).setUint16(3 + 2 * i, x == null ? 0xFFFF : x, true));
+			await this.request(CMD.PATUNE, p);
+		}
+		await this.request(CMD.PATUNE, new Uint8Array([4, band]));
+	}
+
+	// PATUNE CLEAR: every own value removed, the factory values apply (status 7: transmitting, or not stored)
+	async patuneClear() {
+		await this.request(CMD.PATUNE, new Uint8Array([3]));
 	}
 
 	// SUPPORT INFO (debuglink.md 3.29): {source, repo, hw.<part>, image.addr, image.size}; null from firmware without

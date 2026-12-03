@@ -484,6 +484,26 @@ msgid "Default: "
 msgstr "Par défaut : "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "Bouton : zones"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_VOLUME"
+msgid "Knob: Volume"
+msgstr "Bouton : volume"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "Bouton : canaux"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "Pas de bouton sur cette radio"
+
+#: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
 msgid "Speed dial "
 msgstr "Appel abrégé "
@@ -3949,6 +3969,66 @@ msgid "TX Power"
 msgstr "Puissance TX"
 
 #: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_CTCSS"
+msgid "Search CTCSS"
+msgstr "Chercher CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_DCS"
+msgid "Search DCS"
+msgstr "Chercher DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_USE"
+msgid "Use for RX"
+msgstr "Utiliser en RX"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_WAIT"
+msgid "Waiting for a signal"
+msgstr "Attente d'un signal"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_CHECK"
+msgid "Searching"
+msgstr "Recherche"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_FOUND"
+msgid "Tone found"
+msgstr "Tonalité trouvée"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_NONE"
+msgid "No tone found"
+msgstr "Aucune tonalité trouvée"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_IDLE"
+msgid "Listen to a station, then search"
+msgstr "Écoutez une station, puis cherchez"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_WHY_FM"
+msgid "Needs an FM channel, scan off"
+msgstr "Canal FM requis, scan arrêté"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_USED"
+msgid "RX tone set"
+msgstr "Tonalité RX réglée"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_NOTHING"
+msgid "Search first"
+msgstr "Cherchez d'abord"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TITLE"
+msgid "Tone search"
+msgstr "Recherche tonalité"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " ouvrir  Retour"
@@ -4099,6 +4179,16 @@ msgid "15 min"
 msgstr "15 min"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_UPDOWN_CHANNEL"
+msgid "Channel"
+msgstr "Canal"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "TITLE_VOLUME"
+msgid "Volume"
+msgstr "Volume"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "Rien"
@@ -4173,15 +4263,20 @@ msgctxt "KEYFN_VALUE_BACK"
 msgid "Back"
 msgstr "Retour"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_KNOB_ZONES"
+msgid "Knob: zones"
+msgstr "Bouton : zones"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
+msgid "Selector toggle"
+msgstr "Bascule sélecteur"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
 msgstr "Urgence"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_UPDOWN_CHANNEL"
-msgid "Channel"
-msgstr "Canal"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_HOLD_FAST_STEP"
@@ -4253,10 +4348,20 @@ msgctxt "SIG_VALUE_SPEAKER_AIR"
 msgid "Speaker + air"
 msgstr "HP + émission"
 
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "TITLE_VOLUME"
-msgid "Volume"
-msgstr "Volume"
+#: core/ui/ui_menus.c
+msgctxt "SPEAKER_VALUE_RADIO"
+msgid "Radio"
+msgstr "Radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SPEAKER_VALUE_MIC"
+msgid "Mic speaker"
+msgstr "HP micro"
+
+#: core/ui/ui_menus.c
+msgctxt "SPEAKER_VALUE_BOTH"
+msgid "Both"
+msgstr "Les deux"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
@@ -4317,6 +4422,16 @@ msgstr "Bip de message"
 msgctxt "SET_LABEL_CLICK_SUPPRESS"
 msgid "Click suppress"
 msgstr "Anti-clic"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SPEAKER"
+msgid "Speaker"
+msgstr "Haut-parleur"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FM_RX_LEVEL"
+msgid "FM receive level"
+msgstr "Niveau RX FM"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
@@ -4427,6 +4542,11 @@ msgstr "Délai max TX"
 msgctxt "SET_LABEL_DEFAULT_SQUELCH"
 msgid "Default squelch"
 msgstr "Squelch par défaut"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_EXPERIMENTAL_SQUELCH"
+msgid "Experimental squelch"
+msgstr "Squelch expérim."
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
@@ -4729,6 +4849,16 @@ msgid "Hold Up/Down"
 msgstr "Maintien Haut/Bas"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KNOB"
+msgid "Knob"
+msgstr "Bouton"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KNOB_STICKY"
+msgid "Knob sticky"
+msgstr "Bouton fixe"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
 msgid "RX RAN"
 msgstr "RAN RX"
@@ -4944,6 +5074,16 @@ msgid " steps"
 msgstr " étapes"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUICK"
+msgid "Quick"
+msgstr "Rapide"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_CONTEXT"
+msgid "Context"
+msgstr "Contexte"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SQUELCH_OPEN"
 msgid "Open"
 msgstr "Ouvert"
@@ -4977,6 +5117,11 @@ msgstr "Bip TX non supporté"
 msgctxt "WHY_DMR_NOT_IN_BUILD"
 msgid "DMR: not in this build"
 msgstr "DMR non supporté"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "Un seul niveau de puissance"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
@@ -5514,6 +5659,16 @@ msgid "No passes in next 24h"
 msgstr "Aucun passage dans les 24 h"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_SCAN_STOPPED"
+msgid "Scan stopped for tracking"
+msgstr "Balayage arrêté pour le suivi"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_DUAL_PAUSED"
+msgid "Dual watch paused"
+msgstr "Double écoute en pause"
+
+#: core/ui/ui_satellite.c
 msgctxt "NEXT_PASSES"
 msgid "Next passes"
 msgstr "Prochains passages"
@@ -5587,6 +5742,11 @@ msgstr "IDLE"
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_ZONE"
+msgid "ZONE"
+msgstr "ZONE"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_DUAL"

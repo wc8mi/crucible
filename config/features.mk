@@ -21,6 +21,9 @@ CONFIG_RX_AGC ?= $(CONFIG_DMR)
 CONFIG_FM ?= y
 # CTCSS / DCS encode and decode (needs FM)
 CONFIG_SUBTONE ?= $(CONFIG_FM)
+# Tools > Tone search: finds the CTCSS tone or DCS code of an FM signal on the receiver's tone detector (needs SUBTONE;
+# shown where the board gives hal_radio_t.rx_tone_test)
+CONFIG_TONE_SEARCH ?= $(CONFIG_SUBTONE)
 # DMR Tier II voice: modem driver, call stack, AMBE FEC, vocoder hosting
 CONFIG_DMR ?= y
 # basic privacy, 8-bit and 16-bit keys, on the voice path (needs DMR)
@@ -166,8 +169,8 @@ CONFIG_CPS_OPENFW ?= $(CONFIG_HOSTLINK)
 CONFIG_CPS_FAST ?= $(if $(filter y,$(CONFIG_CPS_OPENFW)),$(if $(filter y,$(CONFIG_DEBUGLINK) $(CONFIG_STUB_ENTRY)),y,n),n)
 # the diagnostics page
 CONFIG_DIAG ?= y
-# Settings > Advanced > Backlight tests: a bench tool that sets the backlight's PWM compare value, brightness and rate
-# by hand, to measure a radio's backlight drive (docs/testing/backlight-curve.md). Untranslated; off in every release
+# Settings > Advanced > Backlight tests: a bench tool that sets the backlight's raw PWM duty, brightness and rate by
+# hand, to measure a radio's backlight drive (docs/testing/backlight-curve.md). Untranslated; off in every release
 CONFIG_BACKLIGHT_TEST ?= n
 # 16x32 font, only useful on 240 px and wider displays
 CONFIG_FONT_XL ?= n
@@ -297,6 +300,11 @@ CONFIG_WATCHDOG ?= y
 # debug link's SUPPORT command gives the same to the web site's support download (core/support,
 # docs/spec/support-info.md). Read only when asked, never at start-up. Needs nothing else
 CONFIG_SUPPORT_INFO ?= y
+# transmit power tuning: a person's own power amplifier drive values, used in place of the factory calibration and
+# stored apart from it (hal/hal_pa_tune.h); the debug link's PATUNE command reads and writes them for the Codeplug
+# Editor (docs/spec/debuglink.md 3.31). Only where the board offers it (BOARD_PA_TUNE := y in its board.mk, board.pa_tune);
+# on the others it isn't written (below). Needs nothing else
+CONFIG_PA_TUNE ?= $(if $(filter y,$(BOARD_PA_TUNE)),y,n)
 # the fault trace: a CPU fault prints its registers on the host UART, three framed lines a second apart, before the
 # restart (core/crash/crash_trace.c, tools/rfoundry_fault_trace.py; docs/spec/crash-log.md 2.3). Only where the host port is
 # a UART the fault handler can drive polled: the HR_C7000 radios (the STM32 radios' config.mk turn it off: USB only).
@@ -341,6 +349,10 @@ CONFIG_TX_DC_BLOCK ?= $(CONFIG_DMR)
 # A firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On at its first start (settings_fw_build_check); the
 # user can turn them Off until the next change. A downstream build's opinion (config/crucible.mk), off here
 CONFIG_AUDIO_AGC_ON_UPDATE ?= n
+# Settings > Talk & listen > Experimental squelch: on an FM channel with an RX tone, the tone holds the squelch through
+# fades, a short grace rides out a tone drop-out, and a carrier that goes closes at once (radio-features.md 3.5). A
+# downstream build's opinion (config/crucible.mk), off here
+CONFIG_SQL_TONE_HOLD ?= n
 # P25 microphone leveling and temporary local AGC calibration (32 KB PCM plus encoded frames).
 CONFIG_P25_TX_AGC ?= $(CONFIG_P25)
 CONFIG_P25_PARROT ?= n
@@ -399,9 +411,9 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONFIG_POSITION))),y,n)
 
 
-FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER TX_DC_BLOCK AUDIO_AGC_ON_UPDATE P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW MBE2400 M17 M17_TX_CAPTURE
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER TX_DC_BLOCK AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW MBE2400 M17 M17_TX_CAPTURE
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -412,6 +424,11 @@ PANEL_W := $(shell sed -n 's/^gallery = "\([0-9][0-9]*\)x.*/\1/p' boards/$(BOARD
 ifneq ($(shell test "0$(PANEL_W)" -ge 220 && echo y),y)
 BOARD_UNSUPPORTED += FONT_BIG	# the 9x18 font is drawn only on panels 220 px and wider
 endif
+# Transmit power tuning needs the board's own tuning (BOARD_PA_TUNE := y in its board.mk); with no line in the other
+# boards' config.mk (tools/boards.py reads this reason too)
+ifneq ($(BOARD_PA_TUNE),y)
+BOARD_NOT_WRITTEN += PA_TUNE	# no power tuning for this radio's amplifier yet
+endif
 
 # Dependencies
 feature_on = $(filter y,$(CONFIG_$(1)))
@@ -420,6 +437,7 @@ ifneq ($(call feature_on,SUBTONE),)
     $(error CONFIG_SUBTONE=y needs CONFIG_FM=y)
   endif
 endif
+$(if $(and $(call feature_on,TONE_SEARCH),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_TONE_SEARCH=y needs CONFIG_SUBTONE=y))
 $(foreach f,RX_AGC IDDB_COMPACT VOICE_CAPTURE DMR_PRIVACY DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP SFR HOTSPOT APRS_DMR,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR=y)))
 $(if $(and $(call feature_on,LANG_DEFAULT_ES),$(if $(call feature_on,LANG_ES),,x)),$(error CONFIG_LANG_DEFAULT_ES=y needs CONFIG_LANG_ES=y))
 $(if $(and $(call feature_on,LANG_DEFAULT_IT),$(if $(call feature_on,LANG_IT),,x)),$(error CONFIG_LANG_DEFAULT_IT=y needs CONFIG_LANG_IT=y))

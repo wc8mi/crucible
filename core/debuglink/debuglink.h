@@ -60,7 +60,9 @@ enum {
 	DL_VIEW_P25_TRUNK,	// a trunked P25 channel's follower: system, channels, call followed, counters (the same file)
 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
 	DL_VIEW_DMR_TX_AUDIO,	// the AMBE input gain and peak limiter (debuglink_view_dmr.c)
-	DL_VIEW_POWER,		// complete supported power labels and the configured default
+	// The power levels: their names, bytes and the configured default (debuglink_view_power.c), then their drives
+	// and the DMR PA key-up (debuglink_view.c; in DL_VIEW_CORE until view version 6)
+	DL_VIEW_POWER,
 	DL_VIEW_YSF,		// YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c)
 	DL_VIEW_M17,		// M17: the Codec 2 benchmark's result (debuglink_view_m17.c)
 	DL_VIEW_TXMIC,		// the raw mic of the latest digital transmission; M17's bench probe (the same file)
@@ -71,7 +73,7 @@ enum {
 #endif
 	DL_VIEW_COUNT
 };
-#define DL_VIEW_VERSION		5	// bumped when a key changes meaning or goes away (new keys don't bump it)
+#define DL_VIEW_VERSION		6	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
@@ -139,6 +141,8 @@ enum {
 #define DL_SETTING_TONES_OFF	36u	// Settings > Sound tones (radio_settings_t.tones_off)
 #define DL_SETTING_GPS		37u	// Settings > Location > GPS (settings_t.gps, board_t.gps)
 #define DL_SETTING_REF_TRIM_VHF	38u	// the VHF reference trim, as DL_SETTING_REF_TRIM
+// radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's (120-124 are taken in later releases)
+#define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,
@@ -283,6 +287,8 @@ size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, si
 void debuglink_watchdog_service(void);
 // The board's hardware options (debuglink_hwopt.c, docs/spec/debuglink.md 3.25, hal_hwopt.h): DL_CMD_HWOPT
 size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// PATUNE (debuglink_patune.c, 3.31): transmit power tuning through board.pa_tune
+size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
 size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 

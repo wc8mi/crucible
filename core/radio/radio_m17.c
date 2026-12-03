@@ -34,6 +34,7 @@ static radio_air_counts_t air_base;
 static bool streaming;
 static uint8_t calls;			// bumped by the provider's task at each call played: the stream starts at the first
 static bool (*mixer)(int16_t *spk);
+static bool (*mic_gate)(void);
 static bool cb_speaker, cb_speaker_unsent;
 
 void radio_m17_init(const hal_audio_t *audio)
@@ -65,6 +66,11 @@ void radio_m17_set_tx_level(uint16_t rms, uint16_t manual_q8)
 void radio_m17_set_mixer(bool (*mix)(int16_t *spk))
 {
 	STORE(mixer, mix);
+}
+
+void radio_m17_set_mic_gate(bool (*gate)(void))
+{
+	STORE(mic_gate, gate);
 }
 
 uint32_t radio_m17_fit(void)
@@ -200,10 +206,12 @@ static void speaker(bool on)
 static void block(const int16_t *mic, int16_t *spk, void *ctx)
 {
 	bool (*mix)(int16_t *) = LOAD(mixer);
+	bool (*gate)(void) = LOAD(mic_gate);
 	bool on;
 
 	(void)ctx;
-	on = m17_voice_block(mic, spk);
+	// A beep the mic hears (the talk permit at the start of a transmission) is encoded as silence, never sent
+	on = m17_voice_block(gate != NULL && gate() ? NULL : mic, spk);
 	if (mix != NULL && mix(spk))
 		on = true;
 	speaker(on);
@@ -359,6 +367,7 @@ static void count(const m17_engine_view_t *ev)
 	stats.tx_limited += v.tx_limited - voice_base.tx_limited;
 	stats.tx_clipped += v.tx_clipped - voice_base.tx_clipped;
 	stats.tx_mic_peak = v.tx_mic_peak;
+	stats.tx_mic_muted = v.tx_mic_muted;
 	stats.tx_gain_q16 = v.tx_gain_q16;
 	stats.tx_mic_blocks = v.tx_mic_blocks;
 	stats.tx_mic_span_us = v.tx_mic_span_us;

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Capabilities
 
@@ -44,6 +45,7 @@ areas and says nothing about menus, screens or keys: the UI is designed in `docs
 |---|---|---|
 | Zones and channels, VFO, scan, dual watch, channel, zone and contact editors, key assignment | `VFO`, `SCAN`, `DUAL_WATCH`, `CHANNEL_LIST`, `CHANNEL_EDIT`, `ZONE_EDIT`, `CONTACT_EDIT`, `KEY_ASSIGN` | [ui.md](ui.md) |
 | Power levels, TX time-out, battery saver, battery display, calibration | `BATTERY_SAVE` | [radio-features.md](radio-features.md) |
+| Transmit power tuning: own values in place of the factory calibration, from the Codeplug Editor | `PA_TUNE` | [debuglink.md](debuglink.md) 3.31 |
 | GPS receiver, fixed position | `GPS` | [radio-features.md](radio-features.md) |
 | Settings menu, color themes, fonts | `UI_SETTINGS`, `UI_COLOR`, `FONT_*` | [ui.md](ui.md) |
 

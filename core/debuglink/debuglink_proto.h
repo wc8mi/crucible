@@ -43,6 +43,7 @@ enum {
 	DL_CMD_SATELLITE	= 0x26,	// selected satellite TLE records (debuglink_satellite.c; CONFIG_SATELLITE_TLE, 3.30)
 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
+	DL_CMD_PATUNE		= 0x29,	// transmit power tuning (CONFIG_PA_TUNE; debuglink_patune.c, 3.31)
 };
 
 // DL_CMD_DMRIP operations (first payload byte; docs/spec/debuglink.md 7.5)
@@ -123,6 +124,16 @@ enum {
 enum {
 	DL_HWOPT_OP_LIST	= 0,	// none -> key=value text: hwopt.count, hwopt.<i>.name / value / restart / choices
 	DL_HWOPT_OP_SET		= 1,	// option u8, choice u8 -> none (refused: the board didn't store it, or on air)
+};
+
+// DL_CMD_PATUNE operations (first payload byte; docs/spec/debuglink.md 3.31)
+enum {
+	DL_PATUNE_OP_INFO	= 0,	// none -> key=value text: unit, rows, levels, bands and each band's points and range
+	DL_PATUNE_OP_GET	= 1,	// band u8 -> factory, own and level drive values, u16 LE (0xFFFF: none)
+	DL_PATUNE_OP_ROW	= 2,	// band u8, row u8, points u16 -> none: one row of a SET, held until COMMIT
+	DL_PATUNE_OP_CLEAR	= 3,	// none -> none: back to the factory values
+	DL_PATUNE_OP_COMMIT	= 4,	// band u8 -> none: store the band's held rows, all of them (bad argument: range,
+					// order or a row missing; refused: on air or not stored)
 };
 
 // DL_CMD_SUPPORT operations (the only payload byte; docs/spec/debuglink.md 3.29)

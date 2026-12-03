@@ -140,6 +140,12 @@ static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
 #endif
 
+// A stored knob job (settings.h SETTINGS_KNOB_*): 3, kept for a fourth job, reads Channel until it has one
+static int32_t knob_job_of(unsigned v)
+{
+	return v < UI_KNOB_JOBS ? (int32_t)v : UI_KNOB_CHANNEL;
+}
+
 #if CONFIG_DMR
 static bool dmr_id_post(uint32_t id);	// a job: the codeplug write is the housekeeping task's
 #endif
@@ -218,6 +224,11 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_BCAST_STEP:
 		radio_get_settings(&rs);
 		return rs.bcast_step == RADIO_BCAST_STEP_100 ? 100 : 200;
+#endif
+#if CONFIG_SQL_TONE_HOLD
+	case UI_SET_TONE_HOLD:
+		radio_get_settings(&rs);
+		return rs.tone_hold;
 #endif
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
@@ -325,6 +336,17 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 	case UI_SET_CLICK_SUPPRESS:
 		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
+	case UI_SET_KNOB_HOME:
+		return knob_job_of((SETTINGS_FIELD(trim_flags) & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT);
+	case UI_SET_KNOB_STICKY:
+		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_STICKY) != 0;
+	case UI_SET_KNOB_JOB:
+		return knob_job_of((SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_JOB_MASK) >> SETTINGS_KNOB_JOB_SHIFT);
+	case UI_SET_SPEAKER:
+		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
+								SETTINGS_SPEAKER_SHIFT));
+	case UI_SET_FM_RX_LEVEL:
+		return hal_fm_rx_level(board.radio, (int)SETTINGS_FIELD(fm_rx_level) - 1);
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -747,6 +769,9 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
 #endif
+#if CONFIG_SQL_TONE_HOLD
+	case UI_SET_TONE_HOLD:
+#endif
 #if CONFIG_DMR_ROAMING
 	case UI_SET_ROAM_SURVEY:
 	case UI_SET_ROAM_BEACON_S:
@@ -881,6 +906,40 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :
 						      (st->trim_flags | SETTINGS_NO_CLICK_SUPPRESS));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_HOME:
+		if (value < 0 || value >= UI_KNOB_JOBS)
+			return false;
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_KNOB_MASK) | ((unsigned)value << SETTINGS_KNOB_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_STICKY:
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_KNOB_STICKY : st->nxdn_flags & ~SETTINGS_KNOB_STICKY);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_JOB:
+		if (value < 0 || value >= UI_KNOB_JOBS)
+			return false;
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)((st->nxdn_flags & ~SETTINGS_KNOB_JOB_MASK) |
+					   ((unsigned)value << SETTINGS_KNOB_JOB_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_SPEAKER:
+		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
+			return false;	// empty, or a speaker this radio doesn't have
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_SPEAKER_MASK) | ((uint8_t)value << SETTINGS_SPEAKER_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_FM_RX_LEVEL:
+		if (!hal_fm_rx_level_ok(board.radio, value))
+			return false;	// no such level on this radio
+		st = settings_begin();
+		st->fm_rx_level = (uint8_t)(value + 1);
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_MIC_GAIN:
@@ -2300,6 +2359,19 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home)
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	return keyassign_home_event(action, gesture, home, board.keymap, n, board.home_keys, board.home_key_count,
 				    board.side_key_count, key_slots);
+}
+
+bool ui_svc_home_key_moves(uint8_t action, bool hold)
+{
+	if (board.home_key_count == 0) {
+		return false;
+	}
+	if (!key_loaded) {
+		key_load();
+	}
+	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	return keyassign_home_moves(board.keymap, n, board.home_keys, board.home_key_count, board.side_key_count,
+				    key_slots, action, hold);
 }
 
 bool ui_svc_key_offered(uint8_t id, int32_t value)

@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
+// Transmit power tuning in the Codeplug Editor: the link's PATUNE calls (flasher/link.js) against a simulated radio
+// (codeplug/fakepatune.js) that refuses any request over 64 bytes, the dialog's checks (editor/patune.js), and the
+// dialog itself: nothing before the warnings are accepted, a review of every change before a store, its own
+// confirmation for back to factory; a radio's values saved to a file and loaded back (only into the boxes), a file for
+// another kind of radio refused, another radio's factory values asked about first. Run with site/tests/run.sh.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+// ---- just enough DOM for dom.js h() and the dialog
+class El {
+	constructor(tag) {
+		this.tagName = tag.toUpperCase();
+		this.children = [];
+		this.attrs = {};
+		this.listeners = {};
+		this.className = "";
+		this.hidden = false;
+		this.disabled = false;
+		this.checked = false;
+		this.value = "";
+		this.dataset = {};
+		this.classList = { add() {}, remove() {}, contains: () => false, toggle() {} };
+	}
+	append(...cs) { for (const c of cs) this.children.push(c instanceof El ? c : { text: String(c) }); }
+	prepend(...cs) { this.children.unshift(...cs); }
+	replaceChildren(...cs) { this.children = []; this.append(...cs.filter((c) => c != null)); }
+	setAttribute(k, v) {
+		this.attrs[k] = v;
+		if (k === "value") this.value = v;
+		if (k === "id") this.id = v;
+		if (k === "disabled") this.disabled = true;
+	}
+	getAttribute(k) { return this.attrs[k] ?? null; }
+	addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
+	dispatch(ev) { for (const f of this.listeners[ev] || []) f({ target: this, preventDefault() {} }); }
+	click() { if (!this.disabled) this.dispatch("click"); }
+	focus() {}
+	showModal() { this.open = true; }
+	close() { this.open = false; this.dispatch("close"); }
+	remove() { document.body.children = document.body.children.filter((c) => c !== this); }
+	get textContent() { return this.children.map((c) => (c instanceof El ? c.textContent : c.text)).join(""); }
+	set textContent(v) { this.children = [{ text: String(v) }]; }
+	all(pick, out = []) {
+		for (const c of this.children) {
+			if (!(c instanceof El)) continue;
+			if (pick(c)) out.push(c);
+			c.all(pick, out);
+		}
+		return out;
+	}
+	find(pick) { return this.all(pick)[0] ?? null; }
+}
+globalThis.Node = El;
+globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, t) => new El(t), body: new El("body"),
+	hasFocus: () => false, getElementById: () => null };
+
+const { Link, LinkError } = await import("../static/js/flasher/link.js");
+const { FakeCpsRadio } = await import("../static/js/codeplug/fakecps.js");
+const { FakePaTune, REQ_MAX } = await import("../static/js/codeplug/fakepatune.js");
+const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT } = await import("../static/js/editor/patune.js");
+
+const t = (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k);
+
+function radio(opts = {}) {
+	const pt = new FakePaTune(opts);
+	const link = new Link(new FakeCpsRadio({ board: "Test", patune: pt }).stream(), { timeout: 200 });
+	return { pt, link };
+}
+
+async function readAll(link, info) {
+	const out = [];
+	for (let b = 0; b < info.bands.length; b++) out.push(await link.patuneGet(b, info.rows.length, info.bands[b].hz.length, info.levels));
+	return out;
+}
+
+test("the link reads the description and a band's factory, own and level values", async () => {
+	const { link } = radio({ ignored: [0] });
+	const info = await link.patuneInfo();
+	assert.deepEqual(info.rows, ["5 W", "10 W", "25 W", "40 W"]);
+	assert.equal(info.levels, 6);
+	assert.equal(info.unit, "drive step");
+	assert.deepEqual(info.bands.map((b) => [b.name, b.hz.length, b.min, b.max, b.ignored]), [["VHF", 5, 55, 218, true], ["UHF", 9, 28, 218, false]]);
+	const uhf = await link.patuneGet(1, 4, 9, 6);
+	assert.deepEqual(uhf.factory[2].slice(4, 6), [93, 101]);
+	assert.ok(uhf.own.every((r) => r.every((v) => v === null)), "no own values yet");
+	assert.equal(uhf.levels.length, 6);
+	assert.ok(uhf.levels.every((r) => r.length === 9 && r.every((v) => v > 0)));
+});
+
+test("a radio without power tuning answers none, not an error", async () => {
+	const link = new Link(new FakeCpsRadio({ board: "Test" }).stream(), { timeout: 200 });
+	assert.equal(await link.patuneInfo(), null);
+});
+
+test("a band is stored a row at a time, every request within the 64-byte limit, then read back", async () => {
+	const { pt, link } = radio();
+	const own = [Array(9).fill(null), Array(9).fill(null), Array(9).fill(null), Array(9).fill(null)];
+	own[2][4] = 84;
+	own[2][5] = 92;
+	await link.patuneSet(1, own);
+	assert.ok(pt.requests.every((n) => n <= REQ_MAX), `request lengths ${pt.requests}`);
+	assert.equal(pt.commits, 1);
+	const uhf = await link.patuneGet(1, 4, 9, 6);
+	assert.deepEqual(uhf.own[2].slice(3, 7), [null, 84, 92, null]);
+	assert.equal(uhf.factory[2][4], 93, "the factory value stays");
+	await link.patuneClear();
+	assert.ok((await link.patuneGet(1, 4, 9, 6)).own.every((r) => r.every((v) => v === null)));
+});
+
+test("the radio's refusals come back as LinkError status 2 (values) and 7 (transmitting); nothing stored", async () => {
+	const { pt, link } = radio();
+	const own = Array.from({ length: 4 }, () => Array(9).fill(null));
+	own[0][0] = 300;
+	await assert.rejects(link.patuneSet(1, own), (e) => e instanceof LinkError && e.status === 2);
+	own[0][0] = null;
+	own[1][0] = 30;	// under the 5 W row's factory 42: rows no longer rise
+	await assert.rejects(link.patuneSet(1, own), (e) => e instanceof LinkError && e.status === 2);
+	own[1][0] = null;
+	own[3][0] = 100;
+	pt.transmitting = true;
+	await assert.rejects(link.patuneSet(1, own), (e) => e instanceof LinkError && e.status === 7);
+	await assert.rejects(link.patuneClear(), (e) => e instanceof LinkError && e.status === 7);
+	assert.equal(pt.commits, 0);
+	// a request over the limit is refused by the radio, as the real one refuses it
+	await assert.rejects(link.request(0x29, new Uint8Array(REQ_MAX + 1)), (e) => e instanceof LinkError && e.status === 6);
+});
+
+test("the dialog's checks: range, rising rows with factory values where none is given, a scaled row", () => {
+	const band = { hz: [1, 2], min: 28, max: 218 };
+	const factory = [[40, 50], [60, 70]];
+	assert.equal(checkBand(band, factory, [[null, null], [null, null]]).size, 0);
+	assert.deepEqual([...checkBand(band, factory, [[20, null], [null, null]])], [["0,0", "range"]]);
+	assert.deepEqual([...checkBand(band, factory, [[null, 80], [null, null]])], [["1,1", "order"]]);
+	assert.deepEqual([...checkBand(band, factory, [[NaN, null], [null, null]])], [["0,0", "range"]]);
+	assert.deepEqual(scaleRow(band, [40, 50, 200], 90), [36, 45, 180]);
+	assert.deepEqual(scaleRow(band, [40, 50, 200], 100), [null, null, null], "100 % is the factory value");
+	assert.deepEqual(scaleRow(band, [30, 200], 50), [28, 100], "kept in range");
+	assert.deepEqual(scaleRow(band, [40, 200], 150), [60, 218]);
+	assert.deepEqual(changes([[[null, 1]]], [[[5, 1]]]), [{ band: 0, row: 0, point: 0, from: null, to: 5 }]);
+});
+
+const find = (dlg, pick) => dlg.find(pick);
+const buttonNamed = (dlg, key) => dlg.find((e) => e.tagName === "BUTTON" && e.textContent.startsWith(key));
+const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+// The dialog on a simulated radio; before(link) runs first (own values already stored)
+const RADIO = { board: "RADIO-A", name: "Test Radio A", firmware: "v0.7.0" };
+
+async function open(before = async () => {}, { radio: who = RADIO } = {}) {
+	const { pt, link } = radio();
+	await before(link);
+	const info = await link.patuneInfo();
+	const data = await readAll(link, info);
+	const calls = [], files = [];
+	const dlg = patuneDialog({ info, data, t, reload: () => readAll(link, info), radio: who,
+		download: (name, bytes, type) => files.push({ name, type, text: new TextDecoder().decode(bytes) }),
+		store: (b, own) => (calls.push(["store", b, own.map((r) => [...r])]), link.patuneSet(b, own)),
+		clear: () => (calls.push(["clear"]), link.patuneClear()),
+		error: (e) => `refused ${e.status}` });
+	return { pt, link, info, data, dlg, calls, files };
+}
+
+test("the dialog shows the warnings first: nothing to edit until they are accepted", async () => {
+	const { dlg } = await open();
+	assert.ok(dlg.open);
+	for (const k of ["warn_damage", "warn_license", "warn_warranty", "warn_meter"]) assert.ok(dlg.textContent.includes(`editor.patune.${k}`), k);
+	assert.equal(find(dlg, (e) => e.className === "patune-in"), null, "no table yet");
+	const go = buttonNamed(dlg, "editor.patune.continue");
+	assert.ok(go.disabled);
+	const ok = find(dlg, (e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
+	ok.checked = true;
+	ok.dispatch("change");
+	assert.ok(!go.disabled);
+	go.click();
+	assert.ok(find(dlg, (e) => e.className === "patune-in"), "the table");
+});
+
+function accept(dlg) {
+	const ok = find(dlg, (e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
+	ok.checked = true;
+	ok.dispatch("change");
+	buttonNamed(dlg, "editor.patune.continue").click();
+}
+
+const cell = (dlg, band, r, i) => find(dlg, (e) => e.id === `patune-${band}-${r}-${i}`);
+
+test("a changed value is reviewed, then the whole band is stored; the table shows the radio's values after", async () => {
+	const { pt, dlg, calls } = await open();
+	accept(dlg);
+	// the first band shown is VHF (no own values anywhere): go to UHF
+	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
+	const c = cell(dlg, 1, 2, 4);
+	assert.equal(c.attrs.placeholder, undefined, "an empty box is empty: no factory value that looks typed in");
+	assert.ok(dlg.textContent.includes('editor.patune.factory_n {"n":93}'), "and is shown under the box");
+	c.value = "84";
+	c.dispatch("input");
+	const review = buttonNamed(dlg, "editor.patune.review");
+	assert.ok(review.textContent.includes('"n":1'));
+	assert.ok(!review.disabled);
+	review.click();
+	assert.ok(dlg.textContent.includes("editor.patune.review_warn"));
+	assert.match(dlg.textContent, /editor\.patune\.change \{"band":"UHF","mhz":"440\.0","row":"25 W","from":"editor\.patune\.factory_v \{\\"n\\":93\}","to":"84"\}/);
+	assert.equal(calls.length, 0, "nothing stored before Store");
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0][1], 1);
+	assert.equal(calls[0][2][2][4], 84);
+	assert.equal(calls[0][2][0][0], null, "the factory value elsewhere");
+	assert.equal(pt.bands[1].own[2][4], 84);
+	assert.ok(dlg.textContent.includes("editor.patune.stored"));
+	assert.equal(cell(dlg, 1, 2, 4).value, "84", "read back from the radio");
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled, "nothing left to store");
+});
+
+test("a value out of range or rows that don't rise can't be reviewed", async () => {
+	const { dlg } = await open();
+	accept(dlg);
+	const c = cell(dlg, 0, 0, 0);
+	c.value = "300";
+	c.dispatch("input");
+	assert.ok(dlg.textContent.includes("editor.patune.bad_range"));
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled);
+	const c2 = cell(dlg, 0, 0, 0);
+	c2.value = "70";	// above the 10 W row's 64
+	c2.dispatch("input");
+	assert.ok(dlg.textContent.includes("editor.patune.bad_order"));
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled);
+	const c3 = cell(dlg, 0, 0, 0);
+	c3.value = "";
+	c3.dispatch("input");
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled, "back to factory: no change");
+});
+
+test("the radio's refusal is shown and the table keeps the person's edits", async () => {
+	const { pt, dlg } = await open();
+	accept(dlg);
+	const c = cell(dlg, 0, 3, 0);
+	c.value = "100";
+	c.dispatch("input");
+	pt.transmitting = true;
+	buttonNamed(dlg, "editor.patune.review").click();
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.ok(dlg.textContent.includes("refused 7"));
+	assert.equal(cell(dlg, 0, 3, 0).value, "100");
+	assert.equal(pt.commits, 0);
+});
+
+test("the scale helper sets a row to a percentage of its factory values", async () => {
+	const { dlg } = await open();
+	accept(dlg);
+	const row = find(dlg, (e) => e.id === "patune-scale-row");
+	row.value = "3";
+	find(dlg, (e) => e.id === "patune-scale-pct").value = "90";
+	buttonNamed(dlg, "editor.apply").click();
+	assert.equal(cell(dlg, 0, 3, 0).value, "81", "90 % of the 40 W row's 90");
+	assert.equal(cell(dlg, 0, 2, 0).value, "", "other rows stay");
+});
+
+test("back to factory has its own confirmation and removes every own value", async () => {
+	const own = Array.from({ length: 4 }, () => Array(9).fill(null));
+	own[3][8] = 140;
+	const { pt, dlg, calls } = await open((link) => link.patuneSet(1, own));
+	accept(dlg);
+	assert.ok(dlg.textContent.includes("editor.patune.state_own"));
+	assert.equal(cell(dlg, 1, 3, 8).value, "140", "the band with own values is shown first");
+	buttonNamed(dlg, "editor.patune.all_factory").click();
+	assert.ok(dlg.textContent.includes("editor.patune.clear_text"));
+	assert.equal(pt.clears, 0, "nothing removed before the confirmation");
+	buttonNamed(dlg, "editor.patune.all_factory").click();
+	await tick();
+	assert.deepEqual(calls, [["clear"]]);
+	assert.equal(pt.clears, 1);
+	assert.ok(dlg.textContent.includes("editor.patune.cleared"));
+	assert.equal(cell(dlg, 1, 3, 8).value, "");
+	assert.ok(buttonNamed(dlg, "editor.patune.all_factory").disabled, "nothing left to remove");
+});
+
+test("without own values, back to factory is not offered", async () => {
+	const { dlg } = await open();
+	accept(dlg);
+	assert.ok(buttonNamed(dlg, "editor.patune.all_factory").disabled);
+});
+
+// ---- Save and load a file
+
+// Pick a file in the dialog's file input, as a person does
+async function pick(dlg, text) {
+	const input = find(dlg, (e) => e.id === "patune-file");
+	input.files = [{ text: async () => text }];
+	input.dispatch("change");
+	await tick();
+}
+
+const uhfOwn = (pt) => pt.bands[1].own.map((r) => r.map((v) => (v === 0xFFFF ? null : v)));
+
+test("a file keeps the radio's own and factory values, the board, firmware and date; read back it gives the own values", async () => {
+	const { info, data, link } = await open(async (l) => {
+		const own = Array.from({ length: 4 }, () => Array(9).fill(null));
+		own[2][4] = 84;
+		await l.patuneSet(1, own);
+	});
+	const now = new Date("2026-12-03T00:30:00.123Z");
+	const f = toFile({ info, data, radio: RADIO, now });
+	assert.equal(f.format, FILE_FORMAT);
+	assert.equal(f.version, 1);
+	assert.equal(f.saved, "2026-12-03T00:30:00Z");
+	assert.deepEqual([f.board, f.radio, f.firmware, f.unit], ["RADIO-A", "Test Radio A", "v0.7.0", "drive step"]);
+	assert.deepEqual(f.rows, info.rows);
+	assert.equal(f.bands[1].name, "UHF");
+	assert.equal(f.bands[1].own[2][4], 84);
+	assert.equal(f.bands[1].factory[2][4], 93);
+	assert.equal(fileName(RADIO, now), "crucible-power-radio-a-2026-12-03.json");
+	const got = fromFile(JSON.stringify(f), { info, data, board: "RADIO-A" });
+	assert.deepEqual(got.differ, []);
+	assert.equal(got.own[1][2][4], 84);
+	assert.equal(got.own[0][0][0], null);
+	void link;
+});
+
+test("a file that can't be used is refused with the reason", async () => {
+	const { info, data } = await open();
+	const good = toFile({ info, data, radio: RADIO });
+	const load = (f) => fromFile(typeof f === "string" ? f : JSON.stringify(f), { info, data, board: "RADIO-A" });
+	assert.equal(load("{not json").error, "file_bad");
+	assert.equal(load({ ...good, format: "other" }).error, "file_bad");
+	assert.deepEqual(load({ ...good, version: 2 }), { error: "file_version", params: { v: "2" } });
+	assert.deepEqual(load({ ...good, board: "RADIO-B", radio: "Test Radio B" }),
+		{ error: "file_board", params: { file: "Test Radio B", board: "RADIO-A" } });
+	assert.equal(load({ ...good, rows: good.rows.slice(1) }).error, "file_shape", "a row fewer");
+	assert.equal(load({ ...good, rows: ["L (5 W)", "M (10 W)", "H (25 W)", "H+ (40 W)"] }).error, undefined,
+		"renamed rows load by position");
+	assert.equal(load({ ...good, unit: "DAC count" }).error, "file_shape");
+	const hz = structuredClone(good);
+	hz.bands[1].hz[0] = 401000000;
+	assert.equal(load(hz).error, "file_shape");
+	const frac = structuredClone(good);
+	frac.bands[0].own[0][0] = 60.5;
+	assert.equal(load(frac).error, "file_shape");
+	const short = structuredClone(good);
+	short.bands[0].own.pop();
+	assert.equal(load(short).error, "file_shape");
+});
+
+test("an own value equal to this radio's factory value loads as the factory value; other factory values are counted", async () => {
+	const { info, data } = await open();
+	const f = toFile({ info, data, radio: RADIO });
+	f.bands[1].own[2][4] = 93;	// this radio's factory value
+	f.bands[1].own[2][5] = 92;
+	f.bands[1].factory[0][0] = 41;
+	f.bands[1].factory[3][8] = 140;
+	const got = fromFile(JSON.stringify(f), { info, data, board: "RADIO-A" });
+	assert.equal(got.own[1][2][4], null);
+	assert.equal(got.own[1][2][5], 92);
+	assert.deepEqual(got.differ, [{ band: 1, n: 2 }]);
+});
+
+test("Save to file saves what the radio has, not the unsaved edits, and says so", async () => {
+	const { dlg, files, pt } = await open(async (l) => {
+		const own = Array.from({ length: 4 }, () => Array(9).fill(null));
+		own[2][4] = 84;
+		await l.patuneSet(1, own);
+	});
+	accept(dlg);
+	buttonNamed(dlg, "editor.patune.save").click();
+	assert.equal(files.length, 1);
+	assert.match(files[0].name, /^crucible-power-radio-a-\d{4}-\d\d-\d\d\.json$/);
+	assert.equal(files[0].type, "application/json");
+	assert.deepEqual(JSON.parse(files[0].text).bands[1].own, uhfOwn(pt));
+	assert.ok(dlg.textContent.includes("editor.patune.saved {"));
+	const c = cell(dlg, 1, 2, 5);
+	c.value = "92";
+	c.dispatch("input");
+	buttonNamed(dlg, "editor.patune.save").click();
+	assert.equal(JSON.parse(files[1].text).bands[1].own[2][5], null, "the radio's value, not the edit");
+	assert.ok(dlg.textContent.includes("editor.patune.saved_pending"));
+});
+
+test("Load from file only fills the boxes; Review changes and Store in radio write it", async () => {
+	const saved = await open(async (l) => {
+		const own = Array.from({ length: 4 }, () => Array(9).fill(null));
+		own[2][4] = 84;
+		own[2][5] = 92;
+		await l.patuneSet(1, own);
+	});
+	accept(saved.dlg);
+	buttonNamed(saved.dlg, "editor.patune.save").click();
+	const text = saved.files[0].text;
+
+	const { dlg, calls, pt } = await open();	// a radio at factory
+	accept(dlg);
+	await pick(dlg, text);
+	assert.deepEqual(calls, [], "nothing sent");
+	assert.equal(pt.commits, 0);
+	assert.ok(dlg.textContent.includes('editor.patune.loaded {"n":2}'));
+	assert.equal(cell(dlg, 1, 2, 4).value, "84", "the band with the values is shown");
+	buttonNamed(dlg, "editor.patune.review").click();
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal(pt.bands[1].own[2][4], 84);
+	assert.equal(pt.bands[1].own[2][5], 92);
+});
+
+test("a file for another kind of radio is refused and changes nothing", async () => {
+	const other = await open(undefined, { radio: { board: "RADIO-B", name: "Test Radio B", firmware: "x" } });
+	accept(other.dlg);
+	buttonNamed(other.dlg, "editor.patune.save").click();
+	const { dlg, calls } = await open();
+	accept(dlg);
+	await pick(dlg, other.files[0].text);
+	assert.ok(dlg.textContent.includes("editor.patune.file_board"));
+	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
+	assert.deepEqual(calls, []);
+});
+
+test("another radio's factory values: a warning first, Cancel loads nothing, Load anyway fills the boxes", async () => {
+	const { dlg, info, data, calls } = await open();
+	const f = toFile({ info, data, radio: RADIO });
+	f.bands[1].factory[2][4] = 90;
+	f.bands[1].own[2][4] = 84;
+	accept(dlg);
+	await pick(dlg, JSON.stringify(f));
+	assert.ok(dlg.textContent.includes("editor.patune.differ_head"));
+	assert.ok(dlg.textContent.includes('editor.patune.differ_band {"band":"UHF","n":1}'));
+	assert.equal(find(dlg, (e) => e.className === "patune-in"), null, "no table behind the warning");
+	buttonNamed(dlg, "editor.cancel").click();
+	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
+	assert.equal(cell(dlg, 1, 2, 4).value, "", "nothing filled");
+	await pick(dlg, JSON.stringify(f));
+	buttonNamed(dlg, "editor.patune.differ_load").click();
+	assert.equal(cell(dlg, 1, 2, 4).value, "84");
+	assert.deepEqual(calls, [], "still nothing sent");
+});
+
+test("a loaded value outside the range shows the usual error and blocks Review", async () => {
+	const { dlg, info, data } = await open();
+	const f = toFile({ info, data, radio: RADIO });
+	f.bands[1].own[0][0] = 300;
+	accept(dlg);
+	await pick(dlg, JSON.stringify(f));
+	assert.ok(dlg.textContent.includes("editor.patune.bad_range"));
+	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
+});
+
+test("after a load the band with a problem shows first; from another band, the error says where it is", async () => {
+	const { dlg, info, data } = await open();
+	const f = toFile({ info, data, radio: RADIO });
+	f.bands[1].own[2][4] = 84;	// a fine change on UHF
+	f.bands[0].own[0][0] = 20;	// below the VHF range
+	accept(dlg);
+	await pick(dlg, JSON.stringify(f));
+	assert.ok(cell(dlg, 0, 0, 0), "VHF, the band with the problem, is shown");
+	assert.ok(dlg.textContent.includes("editor.patune.bad_range"));
+	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
+	assert.ok(dlg.textContent.includes('editor.patune.bad_other {"bands":"VHF"}'));
+	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
+});

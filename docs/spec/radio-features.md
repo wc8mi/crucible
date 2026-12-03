@@ -38,7 +38,7 @@ quick changes therefore never reads back a value from before its own last change
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
 | `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds |
-| `talk_permit` | on | DMR: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
+| `talk_permit` | on | DMR, P25, NXDN, YSF and M17: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
 | `sig_dmr[3]`, `sig_fm[3]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound, in DMR and in FM: default, off, speaker, on air, speaker + air |
 | `sig_hz[3][10]`, `sig_ms[3][10]` | none | signaling tones: each event's chain of ten steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends the chain; no step = the event's standard sound) |
 | `vox` | off | off, on channels whose codeplug entry allows it, on every FM channel (CONFIG_VOX) |
@@ -207,6 +207,35 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
+
+Tools > Tone search finds the CTCSS tone or DCS code of the FM signal being heard. There is no frequency counter: the
+core puts one standard tone or code at a time on the receiver's own tone detector and keeps the first that matches.
+The method is that of a GPL fork's tone search ([CREDITS.md](../../CREDITS.md), `issue50-tone-search`). The logic is
+`core/radio/tone_search.c`; the core glue is in `radio_sm.c`.
+
+A board with `CAP_TONE_SEARCH` gives `hal_radio_t.rx_tone_test(tone)`: it points the receive tone detector at `tone`
+without a retune and returns its settle time in ms, or 0 when it can't test now (not FM, asleep, transmitting).
+Search start (`radio_req_tone_search`, `RADIO_TONE_SEARCH_CTCSS` or `_DCS`) is refused while the radio transmits or
+monitors, on a mode other than FM, in AM or broadcast receive, on a parked channel or while a scan or dual watch runs.
+
+| Step | What happens |
+|---|---|
+| Start | `tone_search` = `wait`. Candidates in `tones_picker()` order: the 50 CTCSS tones, or each DCS code normal, then inverted |
+| No carrier | `wait`. The candidate in test starts again when the carrier is back |
+| Carrier | The candidate goes on the detector (`check`). After the board's settle time, the detector must match on `TONE_SEARCH_MATCHES` (3) polls in a row; otherwise the next candidate goes on after the settle time plus `TONE_SEARCH_MARGIN_MS` (100) |
+| A match | `found`; `tone_search_found` holds the tone or code |
+| The last candidate, or `TONE_SEARCH_LIMIT_MS` (180 s) | `none` |
+| The end (found, none, cancel) | The detector gets the channel's own RX tone back |
+
+While a search runs the speaker stays closed, and VOX, the scan, APRS transmit and receiver battery save wait. A PTT
+press ends the search and doesn't key up; a monitor press, a retune and `RADIO_TONE_SEARCH_CANCEL` (the screen's leave
+hook) end it too. `RADIO_TONE_SEARCH_USE` sets the found tone as the channel's RX tone, a temporary change as from the
+Tones editor; Save to channel on the screen keeps it in a memory channel.
+
+A detector with a wide match window can match a nearby lower CTCSS tone first. The settle times are each board's own
+(`rx_tone_test` in its radio driver).
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit
@@ -327,8 +356,26 @@ current channel; it stays off on a board without the hook.
 
 ### 3.5 Squelch tail elimination
 
-No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
-with the tone debounce (8 polls) that keeps fades from chopping audio.
+No reverse burst or tone-loss signal from the other station is acted on yet, except by the Experimental squelch
+below; closing early on CTCSS loss conflicts with the tone debounce (8 polls) that keeps fades from chopping audio.
+
+**Experimental squelch** (internal; `CONFIG_SQL_TONE_HOLD`, `radio_settings_t.tone_hold`; not in the user docs while it
+is tested). Off by default; On on a board that sets `board_t.sql_tone_hold_default` ([feature-matrix.md](../feature-matrix.md)
+names them), also once on an update from a release before the setting (`settings-store.md`, byte 463). A user's
+choice is kept. Only with the setting on, a squelch level other than 0, and an FM channel with an RX
+tone (not AM, not a broadcast or scan listen):
+
+| Case | Rule |
+|---|---|
+| Open | The tone (debounced) with the noise under level 1's open line, whatever the level |
+| Hold | While the tone is heard, at any noise |
+| Tone lost, carrier there | Closes after `RADIO_TSQ_GRACE_POLLS` (10, 250 ms) more polls; the tone back within them holds on |
+| Carrier gone | Closes on that poll, the speaker muted with it: the noise past the level's fast close line and the strength within `RADIO_TSQ_GONE_DB` (6 dB) of the floor; with no floor yet, the tone lost instead |
+| Tail flag | Closes at once when the board's `hal_radio_t.rx_tone_tail` reports a tail tone, a reverse burst or a DCS turn-off; no board reports one yet |
+
+A fade's noise can read as high as an empty channel's while its strength stays well over the floor, so noise alone
+can't tell a fade from an unkey. With the floor unknown or raised by local noise, an unkey can take the tone debounce
+(200 ms) to close. The debug link's core view counts opens, rides and closes by reason (`tsq.*`, `debuglink.md`).
 
 The noise squelch shortens the tail itself. It closes after `RADIO_SQL_CLOSE_POLLS` (2) polls over the close line
 (open threshold + `RADIO_SQL_HYST_DB`), 50 ms, but after one poll when the noise is `RADIO_SQL_FAST_CLOSE_DB` (12 dB)
@@ -363,8 +410,8 @@ the debug link's SETTING op 29 sets it in RAM only.
 
 | Board audio gain hook | FM | AMBE microphone PCM |
 |---|---|---|
-| With `hal_radio_t.mic_gain` | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB | the board applies the user step in hardware; software applies only its `mic_pcm_db` calibration |
-| Without it | not changed | software combines the manual step with the board's `mic_pcm_db` calibration |
+| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level (moved by Mic input, below) plus the same offset, at each DMR entry and DMR transmit start; the board applies the user step in hardware and the PCM gain is the board's `mic_pcm_db` alone |
+| without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM calibration and protection.** `hal_radio_t.mic_pcm_db` is an optional fixed AMBE calibration offset.
 It retains each board's measured correction without applying that offset to other boards or codecs. The board's
@@ -431,6 +478,17 @@ input after it, and `CLIP` once a mic block reached 32000 (`TX_METER_CLIP`) in t
 speech levels averaged as the receive row's are ([rx-agc.md](rx-agc.md)); pauses don't lower them. Each voice path
 feeds `core/audio/tx_meter.h` one block at a time. With the receiving radio's row this closes the loop: step the TX
 level until the receiver's input figure reads the level wanted, and lower Mic input while CLIP shows.
+
+The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the
+next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). On an HR_C6000 radio the
+register (4:0xE4 bits 3-0) moves in 3 dB steps, so `hrc6000_mic_gain` rounds the offset to the nearest step and clamps
+the result to 0-15. On an HR_C6000 radio Mic input moves the same register first, one register step a step, and Mic
+gain's offset goes on top of it, both held in 0-15. Steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 register steps around the board's level
+(-9 to +9 dB). Host audio injected into the microphone input for FM transmit (`fm_tx_inject`) keeps the board's level,
+so the setting doesn't move a host's audio. On an HR_C7000 radio the VOX meter reads the same codec ADC, so the
+board's mic gain also moves the VOX level; the PCM gain doesn't. The HR_C6000 boards read VOX from an MCU ADC level tap
+ahead of the codec, so the setting leaves VOX alone. Without
+`CONFIG_DMR` and without the hook the row is dimmed.
 
 ### 3.7 DTMF transmit (CONFIG_DTMF)
 
@@ -504,10 +562,10 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 |---|---|---|
 | key | 1000 Hz 25 ms | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
-| TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
-| TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while DMR transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). The same conditions as the TX permit |
+| TX permit | 40 ms silence, then 1570, 1050, 1570 and 1320 Hz, 40 ms each (200 ms) | DMR: the channel is granted. P25, NXDN, YSF and M17: a PTT transmission's engine reports its voice on air (`AIR_TX_ON`); M17's encoder hears silence while it plays (`radio_m17_set_mic_gate`). Not for a channel with "no beep", or with `talk_permit` off (Settings > Sound > Talk permit tone) |
+| TX permit, before keying | The TX permit's tones (200 ms) | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while the radio transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). P25, NXDN, YSF and M17 hold the same way at PTT (`air_hold_ms`, the same limits); PTT released in the hold keys nothing. The same conditions as the TX permit |
 | TX deny | 300 Hz 400 ms | any TX refusal but a busy channel (3.1), unless Settings > Sound > TX denied tone is off (settings area key 0x0006) |
-| call end | 1200 Hz 50 ms, 900 Hz 70 ms | DMR: a played call ended (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
+| call end | 640 Hz 100 ms, then 950 Hz 50 ms (150 ms) | DMR, P25, NXDN, YSF and M17: a played call ended (a reception only shown gives none) (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
 | TOT warning | 1000 Hz 100 ms twice | 3.2, unless Settings > Sound > TOT warning tone is off (settings area key 0x0004) |
 | battery low | 800 Hz, 600 Hz | entering low, then every 2 min, unless Settings > Sound > Battery tone is off (settings area key 0x0005) |
 | battery critical | 600 Hz three times | entering critical, then every 30 s; the same setting as battery low |
@@ -530,32 +588,39 @@ Synthesis: a 64-entry sine table with linear interpolation, 2 ms fades (no click
 scale so a beep mixed over voice doesn't clip. Beeps follow the radio's volume up to `beep_level`. A radio with an analog
 knob (no `hal_radio_t.volume`) and one whose volume hook also scales the PCM path (`volume_pcm`: an HR_C6000
 board's RX gain, an HR_C7000 board's line out gain) play the beep at `beep_level`, and the volume acts on it in the
-speaker path. Beeps stop getting louder above volume step 7 (`RADIO_BEEP_VOLUME_STEP`) on a `volume_pcm` board that
+speaker path. Beeps stop getting louder above volume step 14 (`RADIO_BEEP_VOLUME_STEP`, 44 %) on a `volume_pcm` board that
 gives the gain its volume adds to the PCM path at the speaker (`hal_radio_t.volume_db10`, tenths of a dB): above that
-step, each beep's samples are played softer by the gain over step 7's (`radio_beep_pcm_level`, rounded to a whole
-level, never below 1), so the beep sounds as at step 7. The speaker volume itself never changes for a beep, so voice
-playing at the same time (a DMR call with a beep mixed in) keeps its level. Steps 1-7 play `beep_level` unchanged. The
+step, each beep's samples are played softer by the gain over step 14's (`radio_beep_pcm_level`, rounded to a whole
+level, never below 1), so the beep sounds as at step 14. The speaker volume itself never changes for a beep, so voice
+playing at the same time (a DMR call with a beep mixed in) keeps its level. Steps 1-14 play `beep_level` unchanged. The
 curve comes from the board: on an HR_C6000 board the curve is measured at the speaker (about 0.77 dB per RX gain step, 26.9 dB
-from step 7 to the top). A radio with an analog knob the MCU only reads (`hal_power_t.volume`, no
+from step 14 to the top). A radio with an analog knob the MCU only reads (`hal_power_t.volume`, no
 `hal_radio_t.volume`) gives the knob's gain at each position the same way, and the core softens each beep by the gain the
-knob adds over 44 % (step 7's percent). A `volume_pcm` board without the hook has beeps follow the volume to the top. This holds for
+knob adds over 44 % (step 14's percent). A `volume_pcm` board without the hook has beeps follow the volume to the top. This holds for
 FM and DMR beeps alike. On a radio where the MCU sets the volume somewhere the PCM path doesn't pass, the core plays each beep at the
 volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When the DMR voice stream runs, the beep is mixed into it (`ambeVoiceSetMixer`). A DMR call
 leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A mixed beep the
 amplifier isn't ready for (more than one lead-in block, below) gets the same lead-in as silence mixed in with the speaker
 routed; otherwise its tone starts in the first block. A beep mixed while the radio transmits (the talk permit, which
-sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
-voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
-the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
-the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
-two blocks. A muted block skips the encoder input leveling (the software mic gain, its peak limiter, P25's AGC and
-DC blocker): their gain and state carry over to the speech after the beep. `voice.tx_mic_muted` (DMR, `dmr_tx_audio` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
-transmission. Signaling tones sent on air and the test signal replace the mic and are not muted, nor is a host audio
-session's DMR audio ([usb-audio.md](usb-audio.md)), which never hears the speaker. DMR on a board whose
-audio path drops the speaker's audio while DMR is on air (`hal_audio_t.speaker_blocked`) has no gate: its speaker
-sounds nothing while DMR transmits. A board with a second speaker output (4.4) keeps the gate, held also while that
-output is powered (`spk_aux_pending`): its sound reaches the speaker later than the stream's would. NXDN, which shares
-the DMR voice path, has the gate on every board. A mixed beep's silent lead-in (a cold amplifier) mutes the mic too, which keeps the
+sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic.
+One mic gate in the core (`tx_mic_gate_for` in `radio_sm.c`) serves every voice path that transmits: the AMBE one
+(DMR, NXDN, YSF; `ambeVoiceSetMicGate`), M17's (`radio_m17_set_mic_gate`) and P25's (`p25VoiceSetMicGate`). While it
+is closed the encoder gets silence, so the beep never goes on air with the voice. It closes on `beep_mic_echo`: from
+the block after a beep first sounds, on the voice stream (mixed) or on the beep's own stream, until the board holds
+none of its audio any more (`hal_audio_t.spk_pending`) and `BEEP_ECHO_BLOCKS` (5, 100 ms) have passed. The stream's
+delay from a speaker block to the mic block that hears it is two blocks; the rest of the tail is the speaker's and
+the room's ring. On a board whose talk permit plays before keying (`CAP_BEEP_NOT_ON_AIR`), keying waits for the beep
+and its buffered audio (`permit_busy`), not for the tail: the tail left when the beep's own stream stops runs on in the
+voice stream's first blocks, which go out as silence. A key-up held for the tail would delay every transmission;
+those blocks fall in the time the user takes to start talking after the permit. A muted block skips the encoder
+input leveling (the software mic gain, its peak limiter, AGC and DC blocker): their gain and state carry over to the
+speech after the beep. `voice.tx_mic_muted` (DMR, NXDN and YSF, `dmr_tx_audio` section), `p25v.tx_mic_muted` and
+`m17.tx_mic_muted` count the muted blocks of the latest transmission. Signaling tones sent on air and the test signal
+replace the mic and are not muted, nor is a host audio session's audio ([usb-audio.md](usb-audio.md)), which never
+hears the speaker. DMR on a board whose audio path drops the speaker's audio while DMR is on air
+(`hal_audio_t.speaker_blocked`) has no gate: its speaker sounds nothing while DMR transmits. A board with a second
+speaker output (4.4) keeps the gate, held also while that output is powered (`spk_aux_pending`): its sound reaches the
+speaker later than the stream's would. NXDN, YSF, M17 and P25 have the gate on every board. A mixed beep's silent lead-in (a cold amplifier) mutes the mic too, which keeps the
 amplifier's turn-on click off the air. Without the voice stream the beep
 starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
 block, or `hal_audio_t.speaker_lead_ms` rounded up to blocks, at most 200 ms, for an amplifier that unmutes slowly), holds
@@ -622,9 +687,9 @@ hook; `hal_power_t.volume()` says where the level comes from (`radio_volume_src_
 
 | Item | Value |
 |---|---|
-| Steps | 0 (mute) to `RADIO_VOLUME_MAX` (16), default `RADIO_VOLUME_DEFAULT` (8). The step count is that one constant: the stored form, the screen bar, Settings, the debug link, and the boards' maps follow it |
-| Percent | The hook gets round(step * 100 / `RADIO_VOLUME_MAX`) (`radio_volume_percent`): step 1 is 6 %, step 8 is 50 %, step 16 is 100 %. The board decides what a percent means; step 0 must be silent |
-| Stored | `settings_t.volume` (`settings-store.md` 3): 0 = the default, else `0x80 \| (step + 1)`; a byte 1..11 from the first version (steps 0..10) reads as round(step * 16 / 10). Settings > Sound > Volume (`UI_SET_VOLUME`) and the volume screen write it, `soft` radios only |
+| Steps | 0 (mute) to `RADIO_VOLUME_MAX` (32), default `RADIO_VOLUME_DEFAULT` (16). The step count is that one constant: the stored form, the screen bar, Settings, the debug link, and the boards' maps follow it |
+| Percent | The hook gets round(step * 100 / `RADIO_VOLUME_MAX`) (`radio_volume_percent`): step 1 is 3 %, step 16 is 50 %, step 32 is 100 %. The board decides what a percent means; step 0 must be silent. A board whose level has steps of its own maps the percent back to a step at `RADIO_VOLUME_MAX` and keeps its curve in one place, with its top as a constant, so a top that distorts is lowered in one line |
+| Stored | `settings_t.volume` (`settings-store.md` 3): 0 = the default, else `0xC0 \| (step + 1)`. Older forms read as the nearest step of 32: `0x80 \| (step + 1)` with bit 6 clear (the 16-step version, steps 0..16) as step * 2, and a byte 1..11 from the first version (steps 0..10) as round(step * 32 / 10). A byte out of range reads as the top. The next save writes the new form. Settings > Sound > Volume (`UI_SET_VOLUME`) and the volume screen write it, `soft` radios only |
 | To the board | `follow_volume` (radio poll) calls `hal_radio_t.volume(percent)` at start-up and after each change (the knob's changes of 2 % or more, and its ends); the same level twice calls nothing |
 | A change | `ui_svc_setting_set(UI_SET_VOLUME)` saves the step and posts `RREQ_VOLUME` (`radio_req_volume`), so it is in force at once. The request counts as neither user activity nor an interruption: a transmission or a roaming search goes on |
 | Override | `radio_req_volume_override(step)` (`RREQ_VOLUME_OVERRIDE`) holds a level over the knob until `-1`; RAM only, so a restart gives the knob back. Without a knob there is nothing to override, and the request changes nothing |
@@ -633,7 +698,7 @@ hook; `hal_power_t.volume()` says where the level comes from (`radio_volume_src_
 | Potentiometer mapping | `core/radio/volume_pot.c` for a board that reads the volume potentiometer on an ADC: two linear segments (min..mid is 0..50 %, mid..max 50..100 %, where mid is the reading at mid-rotation), an optional mute zone at the bottom with 5 counts of hysteresis; without it the position never reads 0. Test: `volumePotTest` |
 | Beeps | Key and status tones keep their own level (Tone volume, 4) and are mixed at the board's speaker path as before |
 
-**Debug link.** RADIO op 30 (`debuglink.md` 3.8) sets a step 0..16, or `0xFF` for "back to the knob". On a `soft` radio
+**Debug link.** RADIO op 30 (`debuglink.md` 3.8) sets a step 0..32, or `0xFF` for "back to the knob". On a `soft` radio
 it stores the step as the UI does (`0xFF` stores the default); on a `knob` radio it sets the override; on a radio with
 `volume.src=none` it answers unavailable. The `features` view shows `volume.src`, `volume.max`, `volume.step` (the
 stored step), `volume.override` (-1 = none), `volume.sent` (the percent last given to the board, -1 = none yet),
@@ -641,15 +706,16 @@ stored step), `volume.override` (-1 = none), `volume.sent` (the percent last giv
 
 The volume screen (`SCR_VOLUME`) opens on `ACT_VOLUME`, a board key map entry (a radio with a knob answers with a
 toast). Up, Down and the encoder change the step by one and save it on each step; OK, Back or the same key close it,
-and so does 3 s without a key. The screen shows the step as a large number over a bar of 16 segments (7 px pitch at
-the smallest display, 5 px filled). On the radio without the feature the setting is left out of Settings.
+and so does 3 s without a key. The screen shows the step as a large number over a bar of 32 segments. Where a segment's pitch would be under 4 px (the
+128x64 display, and the knob's bar in the hint row at 160 px wide), the bar is one outlined bar filled to the step's share
+of it: a hollow segment narrower than that can't be told from a filled one. On the radio without the feature the setting is left out of Settings.
 
 **The knob's bar** (#354). On a `knob` radio, when the level the radio core passed on changes (`radio_view_t.volume`,
 with `volume_src` `knob` before and after), or on a `none` radio when the position it reads changes
-(`radio_view_t.volume_knob`), the UI shows the same 16-segment bar, the label and the step over whatever
+(`radio_view_t.volume_knob`), the UI shows the same bar, the label and the step over whatever
 screen is open, for 3 s after the last change (`VOLUME_MS`); no screen is pushed, so a call or a menu goes on. It
 takes a row no screen puts its content in: the hint row's place when the frame drew a hint row (`ui_hint_draws`),
-else the status strip's (Quick's tiles at 160x128, a list with the hint row off), so nothing is cut. The step is `radio_volume_step_of(percent)`: 0 only at 0 %, at least 1 above it, 100 % is 16. The
+else the status strip's (Quick's tiles at 160x128, a list with the hint row off), so nothing is cut. The step is `radio_volume_step_of(percent)`: 0 only at 0 %, at least 1 above it, 100 % is 32. The
 first level after start-up and a change of source (the override set or given back) show nothing, and a bar that is
 showing goes when the override takes over; nor does a `soft`
 radio, whose volume screen does the job. The bar asks for the backlight (`ui_app_take_wake`): turning the knob is using
@@ -753,6 +819,42 @@ off instead gives `hal_audio_t.click_suppress(bool)`; it may report its mute's d
 
 Standby and power-off always switch the amplifier fully off, whatever the setting. Transmit has no case of its own. Which
 boards have it: [feature-matrix.md](../feature-matrix.md).
+
+### 4.6 Speaker route
+
+Some radios can play on more than one speaker: their own and a speaker microphone's. Such a board lists them in
+`hal_audio_t.speakers` (`SPEAKER_RADIO`, `SPEAKER_MIC`), names the set it plays on before a person chooses
+(`speaker_default`, 0 = `SPEAKER_RADIO`) and gives `speaker_route(set)`.
+
+| Item | What |
+|---|---|
+| Setting | Settings > Sound > Speaker: Radio, Mic speaker, Both. Shown only on a board with both speakers and the hook |
+| Default | The board's `speaker_default` |
+| Stored | `trim_flags` bits 4-5 (`SETTINGS_SPEAKER_*`), a `SPEAKER_*` set; 0, as in an older record, reads as the board's default ([settings-store.md](settings-store.md)) |
+| Firmware change | Crucible (`CONFIG_AUDIO_AGC_ON_UPDATE`): the first start after a firmware change clears the bits, so the board's default is in force again (`settings_fw_build_check`, with the AGC switches) |
+| Applied | `ui_svc_apply` calls the hook at start-up and on each change, with `hal_speaker_set()`: only the board's speakers, never empty |
+| Board | Drives the enables of the set in force whenever its amplifier is on, the amplifier hang (`speaker_warm`, 4) included. A change while the amplifier is on moves the enables at once; a speaker left out goes off |
+
+The setting chooses where sound plays, not its level: volume, beeps and voice prompts are the same on every set. Which
+boards have it: [feature-matrix.md](../feature-matrix.md).
+
+### 4.7 FM receive level
+
+Some boards send FM receive audio through an output stage of their own, after the receiver chip, with a gain the MCU
+sets (a codec's line out). Such a board gives that gain as a setting: `hal_radio_t.fm_rx_level_max_db` (the top),
+`fm_rx_level_step_db` (the step; 0 = 1 dB), `fm_rx_level_default_db` (0 dB unless it sets a level it offers) and
+`fm_rx_level(db)`.
+
+| Item | What |
+|---|---|
+| Setting | Settings > Sound > FM receive level: 0 to +12 dB, only the levels the board offers (0 to its top in its steps); OK steps to the next one offered. Shown only on a board with the hook |
+| Default | The board's default level (0 dB unless it sets one it offers) |
+| Stored | `fm_rx_level`, the gain in dB + 1; 0 = none chosen, as in an older record ([settings-store.md](settings-store.md)) |
+| Applied | `ui_svc_apply` calls the hook at start-up and on each change, with `hal_fm_rx_level()`: a level the board offers, else its top |
+| Board | Applies the gain to FM receive audio only, with the volume on top of it or as the curve's level at the default step (a board whose volume is a curve on the same stage). Beeps and digital voice keep their own level |
+| Debug link | `audio.fm_rx_db`: the level in force (`fm_rx_level_now`) |
+
+Which boards have it: [feature-matrix.md](../feature-matrix.md).
 
 ## 5. Power
 

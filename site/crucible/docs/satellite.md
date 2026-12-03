@@ -31,7 +31,22 @@ the TLEs are 14 days old.
 3. Push **OK** to track the pass.
 4. Push **OK** again to stop.
 
-The radio tracks in FM at 12.5 kHz. For SO-50, hold **OK** to send the 74.4 Hz tone for 2 s.
+The radio tracks in FM at 12.5 kHz. This is also true on a DMR, P25, NXDN, YSF or M17 channel. When you stop,
+the radio sets the channel again as it was before. For SO-50, hold **OK** to send the 74.4 Hz tone for 2 s.
+
+If a scan operates when you start, the scan stops. The radio shows **Scan stopped for tracking**. If dual watch
+operates, dual watch stops until you stop the satellite. The radio shows **Dual watch paused**. If the radio cannot
+track the satellite, it shows **Satellite unavailable**.
+
+The radio transmits at its highest power level. The TX row shows the power level at the end, for example **5W**. A
+temporary level shows in the warning color.
+
+To change the power, set a key to **Power level** in **Settings > Keys**. Push that key on the Satellite screen.
+The radio shows **Power** and the new level, and the TX row changes. The new level stays until you stop the
+satellite. Then the radio uses the power level from before.
+
+On a small screen, the TX row does not show
+**TX**. It is the row below **RX**.
 
 The receiver changes its frequency in steps of 1 kHz during a pass. Each step can make a short click. Near the middle
 of a high pass, the steps come about every 8 s. The radio sets the transmit frequency when you push PTT.

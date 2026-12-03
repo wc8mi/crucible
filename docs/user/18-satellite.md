@@ -102,13 +102,21 @@ Pass and Doppler values use an approximate Keplerian orbit model, not SGP4. They
 especially as the TLE ages, so keep the installed elements current.
 Tracking gets its nominal RX/TX frequencies and optional transmit CTCSS tone from the persisted catalog-ID profile,
 not from the selected VFO or codeplug channel. A satellite without a stored profile cannot start tracking. While
-tracking, the radio uses FM and 12.5 kHz bandwidth; stopping restores the prior radio settings. TLE providers supply
+tracking, the radio uses FM and 12.5 kHz bandwidth, also from a DMR, P25, NXDN, YSF or M17 channel, and transmits at its
+highest power level. Stopping restores the prior radio settings, the power included. If a scan runs when you start
+tracking, it stops ("Scan stopped for tracking"). Dual watch pauses ("Dual watch paused") and comes back when tracking
+stops. If tracking can't start, the radio shows "Satellite unavailable". TLE providers supply
 orbital elements, not communication frequencies. PC synchronization does not touch the codeplug; editing an existing
 channel does not change the runtime profile used for tracking.
 The radio accepts frequency profiles only when both frequencies are within its supported bands. The TLE tools check
 the connected radio's bands and report when a single-band radio cannot use the selected profiles. To install TLEs
 without frequency profiles for pass prediction, use `tools/satellite_tle.py sync`.
 While you track a listen-only satellite, the TX row shows "RX only" and the radio refuses PTT.
+The TX row ends with the power level the radio transmits at, for example `5W`: the highest level, unless you change it.
+A temporary level, not the channel's own, is shown in the warning color. A key set to **Power level** (Settings > Keys)
+steps the power on this screen too, for the rest of the session:
+each press shows "Power" and the new level, and the TX row changes with it. On 128x64 displays the TX row leaves out
+"TX" to make room for the level; it is the row under RX.
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to

@@ -146,6 +146,53 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 		dl_text(t, l ? "/%s" : "%s", board_power_name(l, v->ch.tx_hz));
 	}
 	dl_text(t, "\n");
+	// The board's bands in Hz, so a HIL test skips a frequency the radio can't tune instead of failing on it
+	dl_text(t, "bands=");
+	for (uint8_t i = 0; i < board_band_count(); i++) {
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
+	}
+	dl_text(t, "\n");
+	dl_text(t, "temporary=%u\ntemp=0x%02x\n", v->temporary, v->temp);
+	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
+#if CONFIG_TONE_SEARCH
+	// Tools > Tone search (radio/tone_search.h): what it does now, and the tone it found
+	static const char *const tsearch[] = { "idle", "wait", "check", "found", "none" };
+	dl_text(t, "tsearch=%s\n", v->tone_search < 5 ? tsearch[v->tone_search] : "?");
+	tone(t, "tsearch.found", &v->tone_search_found);
+#endif
+	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+#if CONFIG_SQL_TONE_HOLD
+	// The Experimental squelch: the setting (SETTING 125), then radio_tsq_view_t's counts since boot, for a test away
+	// from the computer
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	dl_text(t, "set.tone_hold=%u\n", rs.tone_hold);
+	const radio_tsq_view_t *q = &v->tsq;
+	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
+		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
+	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
+		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+#endif
+	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
+	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
+		(unsigned)v->last_tx_ms, v->tx_auto, radio_view_wakes(v));
+	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nsafe_start=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop, v->safe_start);
+	dl_text(t, "codeplug=%s\n", v->source < 3 ? sources[v->source] : "?");
+	dl_text(t, "hotspot=%u\n", v->hotspot);
+	if (v->hotspot) {
+		dl_text(t, "hs_power=%u\n", v->hs_power);	// the power level the hotspot keys (the host's RF level)
+	}
+	uint32_t handled, dropped;
+	radio_req_stats(&handled, &dropped);
+	dl_text(t, "req_handled=%u\nreq_dropped=%u\nch_read_errors=%u\n", (unsigned)handled, (unsigned)dropped,
+		(unsigned)codeplug_channel_errors());
+	dl_text(t, "serial=%u\n", (unsigned)radio_view_serial());
+}
+
+// The transmit power's keys (power calibration, the DMR PA key-up), empty on a radio without either: in the core
+// section until view version 6, where they made it outgrow a reply (truncated=1 before hs_power)
+static void power_section(const radio_view_t *v, dl_text_t *t)
+{
 	if (board.radio != NULL && board.radio->tx_drive_level != NULL) {
 		// The PA drive of each level at the channel's transmit frequency (power calibration)
 		dl_text(t, "tx_drive=");
@@ -162,37 +209,14 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 		uint16_t top, ref, ahead, max;
 		pa_keyup_t k = pa_keyup_last(&top, &ref);
 		pa_keyup_limits(&ahead, &max);
-		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
+		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
 			(unsigned)ku->slope_us, (unsigned)ku->window_us, (unsigned)ku->settle_us, (unsigned)ku->pa_us,
-			(unsigned)ku->ease_pm);
+			(unsigned)ku->ease_pm, (unsigned)ku->lift_pm);
 		dl_text(t, "pa_keyup.limits=%u/%u\n", (unsigned)ahead, (unsigned)max);
 		dl_text(t, "pa_keyup.last=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)k.boost, (unsigned)k.drive, (unsigned)k.boost_us,
 			(unsigned)k.pa_us, (unsigned)k.drive_us, (unsigned)top, (unsigned)ref);
 	}
 #endif
-	// The board's bands in Hz, so a HIL test skips a frequency the radio can't tune instead of failing on it
-	dl_text(t, "bands=");
-	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
-	}
-	dl_text(t, "\n");
-	dl_text(t, "temporary=%u\ntemp=0x%02x\n", v->temporary, v->temp);
-	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
-	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
-	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
-	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
-		(unsigned)v->last_tx_ms, v->tx_auto, radio_view_wakes(v));
-	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nsafe_start=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop, v->safe_start);
-	dl_text(t, "codeplug=%s\n", v->source < 3 ? sources[v->source] : "?");
-	dl_text(t, "hotspot=%u\n", v->hotspot);
-	if (v->hotspot) {
-		dl_text(t, "hs_power=%u\n", v->hs_power);	// the power level the hotspot keys (the host's RF level)
-	}
-	uint32_t handled, dropped;
-	radio_req_stats(&handled, &dropped);
-	dl_text(t, "req_handled=%u\nreq_dropped=%u\nch_read_errors=%u\n", (unsigned)handled, (unsigned)dropped,
-		(unsigned)codeplug_channel_errors());
-	dl_text(t, "serial=%u\n", (unsigned)radio_view_serial());
 }
 
 static void channel_section(const radio_view_t *v, dl_text_t *t)
@@ -398,8 +422,8 @@ static void link_section(dl_text_t *t)
 	ui_get_status(&u);
 	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.gps=%u\n", (unsigned)u.depth,
 		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
-	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
-		(unsigned)u.draws, u.dual);
+	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\nui.knob=%s\n", u.banner, u.toast,
+		u.query, (unsigned)u.draws, u.dual, u.knob);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\nui.backlight_level=%u\nui.backlight_ramp=%u\n", (unsigned)input_idle_ms(),
 		ui_backlight(), ui_backlight_level(), ui_backlight_ramping() ? 1u : 0u);
 	if (board.display != NULL && board.display->panel != NULL) {
@@ -783,6 +807,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_POWER:
 		debuglink_view_power(t);
+		power_section(v, t);
 		break;
 	case DL_VIEW_YSF:
 		debuglink_view_ysf(v, t);

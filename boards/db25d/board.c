@@ -43,7 +43,9 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_P2, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },
 	{ KEY_P3, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
 	{ KEY_TONE, ACT_AB, ACT_USER_2, false, false, 0 },
-	{ KEY_VOL, ACT_VOLUME, ACT_VOLUME, false, false, 0 },
+	// VOL: the knob's next job (Channel, Volume, Zone; docs/spec/ui.md, Knob); held, the volume screen, or the knob
+	// lent back to Channels while it is on Volume
+	{ KEY_VOL, ACT_SELECTOR_TOGGLE, ACT_VOLUME, false, false, 0 },
 	{ KEY_MIC_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
 	{ KEY_MIC_1, ACT_DIGIT_1, ACT_DIGIT_1, false, false, 0 },
 	{ KEY_MIC_2, ACT_DIGIT_2, ACT_DIGIT_2, false, false, 0 },
@@ -78,9 +80,14 @@ static const hal_cps_t cps = {
 };
 #endif
 
-// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own. P1, P2 and the mic's P6, P7 are QUICK and CONTEXT, which the menus need
-static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5 };
-static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5" };
+// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the side keys with a function of their own.
+// VOL is last, so the stored functions of the keys before it keep their slots. P1 and P2 are QUICK and CONTEXT, which
+// the menus need: home keys after them (board.home_keys, roles 5 and 6, P2 first), programmable on Home only. The mic's
+// P6 and P7 stay QUICK and CONTEXT
+static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_VOL };
+static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "VOL" };
+static const uint8_t home_keys[] = { KEY_P2, KEY_P1 };
+static const char *const home_key_names[] = { "P2", "P1" };
 
 // The support info (docs/spec/support-info.md 2): each RF chain's part and ID register as detection read them, then the
 // batch code the pair gives (hardware-db25d.md 4.8); the HR_C7000 is the MCU line
@@ -109,7 +116,8 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 
 const board_t board = {
 	.name = "DB25-D",
-	.caps = CAP_ENCODER | CAP_NO_BATTERY | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0),
+	.caps = CAP_ENCODER | CAP_NO_BATTERY | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
+		(CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
@@ -120,6 +128,9 @@ const board_t board = {
 	.power_names = power_names,
 	.power_default = 2,	// "L"
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
+#if CONFIG_DEBUGLINK
+	.view_line = db25d_view_line,	// line_out_db, vol_step (hardware-db25d.md 3.3)
+#endif
 	.rx_agc_default_db = -27,	// the owner's choice (2026-12-01; docs/feature-matrix.md)
 	.tx_level_default_db = -30,
 	.display = &db25d_display,
@@ -129,6 +140,9 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
+	.home_keys = home_keys,
+	.home_key_names = home_key_names,
+	.home_key_count = sizeof(home_keys),
 	.radio = &db25d_radio,
 	.chip_reg = db25d_chip_reg,
 	.power = &db25d_power,

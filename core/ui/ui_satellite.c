@@ -197,8 +197,10 @@ static void satellite_frequency_rows(int *y, char *value, size_t value_len, cons
 	uint32_t tx_hz = view->state == RS_TX ? view->ch.tx_hz :
 		satellite_target_hz(satellite->nominal_tx_hz, satellite->tx_offset_hz);
 	sb_freq(&b, tx_hz);
-	sb_str(&b, " MHz");
-	row(y, "TX", value, ui_col.fg);
+	sb_str(&b, " MHz  ");
+	// the power level beside it: a mapped power key changes it here too (Regula u68); a temporary level in warn
+	sb_str(&b, ui_power_name(view->power, tx_hz));
+	row(y, "TX", value, ui_power_temporary(view) ? ui_col.warn : ui_col.fg);
 }
 
 static void satellite_small_status_row(int *y, const radio_satellite_tracking_view_t *satellite,
@@ -221,7 +223,7 @@ static void satellite_small_status_row(int *y, const radio_satellite_tracking_vi
 static void satellite_small_frequency_row(int *y, const radio_view_t *view,
 					  const radio_satellite_tracking_view_t *satellite)
 {
-	char rx[32], tx[32], rx_fit[32], tx_fit[32];
+	char rx[32], tx[72], rx_fit[32], tx_fit[32], freq[16];
 	sbuf_t b;
 	sb_init(&b, rx, sizeof(rx));
 	sb_str(&b, "RX ");
@@ -231,13 +233,27 @@ static void satellite_small_frequency_row(int *y, const radio_view_t *view,
 	uint32_t tx_hz = view->state == RS_TX ? view->ch.tx_hz :
 		satellite_target_hz(satellite->nominal_tx_hz, satellite->tx_offset_hz);
 	sb_init(&b, tx, sizeof(tx));
-	sb_str(&b, "TX ");
 	if (satellite->nominal_tx_hz == 0u) {
+		sb_str(&b, "TX ");
 		sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
 	} else {
-		sb_freq(&b, tx_hz);
-		if (text_w == 0)
-			sb_str(&b, " MHz");
+		// The power level in place of the unit (Regula u68). Where that is too wide (beside the radar), the "TX"
+		// goes before the level does: the row under RX is the transmit one. The frequency is never cut
+		sbuf_t fb;
+		sb_init(&fb, freq, sizeof(freq));
+		sb_freq(&fb, tx_hz);
+		const char *pw = ui_power_name(view->power, tx_hz);
+		sb_str(&b, TEXT_ALT_OPEN "TX ");
+		sb_str(&b, freq);
+		sb_str(&b, " ");
+		sb_str(&b, pw);
+		sb_str(&b, TEXT_ALT_NEXT);
+		sb_str(&b, freq);
+		sb_str(&b, " ");
+		sb_str(&b, pw);
+		sb_str(&b, TEXT_ALT_NEXT "TX ");
+		sb_str(&b, freq);
+		sb_str(&b, TEXT_ALT_CLOSE);
 	}
 
 	const font_t *font = ui_layout.tiny;
@@ -245,7 +261,7 @@ static void satellite_small_frequency_row(int *y, const radio_view_t *view,
 	gfx_text(font, 0, *y, rx_fit, ui_col.fg);
 	*y += font->h;
 	gfx_text_fit(font, tx, text_width() - font->w, tx_fit, sizeof(tx_fit));
-	gfx_text(font, 0, *y, tx_fit, ui_col.fg);
+	gfx_text(font, 0, *y, tx_fit, satellite->nominal_tx_hz != 0u && ui_power_temporary(view) ? ui_col.warn : ui_col.fg);
 	*y += font->h;
 }
 
@@ -657,6 +673,37 @@ static void satellite_pass_item(uint16_t row_index, ui_item_t *item)
 	sb_chr(&b, ' ');
 	sb_u32(&b, pass.maximum_elevation_deg, 1);
 	sb_str(&b, GLYPH_DEGREE);
+}
+
+// The radio's reply to a Track request (radio_sat_notice_t), shown once wherever the user is: a scan stopped, dual watch
+// paused for the session, or no session at all
+void ui_satellite_notice_tick(void)
+{
+	static bool seen;
+	static uint8_t last_seq;
+	radio_satellite_view_t satellite = {0};
+	if (!ui_svc_satellite_view(&satellite))
+		return;
+	uint8_t seq = satellite.tracking.notice_seq;
+	if (!seen || seq == last_seq) {
+		seen = true;
+		last_seq = seq;
+		return;
+	}
+	last_seq = seq;
+	switch (satellite.tracking.notice) {
+	case RADIO_SAT_NOTICE_SCAN_STOPPED:
+		ui_toast(TR(SATELLITE_TOAST_SCAN_STOPPED, "Scan stopped for tracking"));
+		break;
+	case RADIO_SAT_NOTICE_DUAL_PAUSED:
+		ui_toast(TR(SATELLITE_TOAST_DUAL_PAUSED, "Dual watch paused"));
+		break;
+	case RADIO_SAT_NOTICE_UNAVAILABLE:
+		ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+		break;
+	default:
+		break;
+	}
 }
 
 static void satellite_pass_select(uint16_t row_index, bool hold)

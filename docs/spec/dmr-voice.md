@@ -249,7 +249,7 @@ Measured on air with the SDR bench and checked against a reference decoder used 
 | Part | Layout |
 |---|---|
 | Voice LC | FID 0x10, service options 0x40 (privacy) |
-| PI header | octet 0 algorithm ID (0x25), 1 not interpreted (0x10 sent), 2 key ID, 3-6 MI (most significant octet first), 7-9 not interpreted on RX (`00 00 01` seen on a call to TG 1; we send the destination ID there, which gives the same bytes for TG 1, unconfirmed for other targets), then the CRC. One per over |
+| PI header | octet 0 algorithm ID (0x25), 1 not interpreted (0x10 sent), 2 key ID, 3-6 MI (most significant octet first), 7-9 not interpreted on RX (`00 00 01` seen on a call to TG 1; we send the destination ID there, which gives the same bytes for TG 1, unconfirmed for other targets), then the CRC. Two identical copies per over (`DMR_CALL_TX_PI_HEADERS`) |
 | MI words | w0 = the PI header's MI; each next word is 32 steps of the LFSR x^32 + x^22 + x^2 + x + 1 (shift left, new bit 0 = bits 31, 21, 1 and 0 XORed). Its period is 2^32 - 1 (`dmrAesTest` checks it from the step matrix) |
 | IV | superframe s (0 = the one after the PI header): w(s) w(s+1) w(s+2) w(s+3), 128 bits |
 | Keystream | AES-256 in OFB mode from the IV; the first 16 octets are not used |
@@ -273,8 +273,9 @@ header was missed has no MI and is not played until the next over (reading the M
 A conventional AES channel selects its own persistent system and PI key ID
 ([channel-modes.md](channel-modes.md) section 4). A missing or invalid traffic key inhibits transmit (`aes_key`).
 
-TX: on an AES channel whose key is present, our overs carry FID 0x10 and the privacy option in the voice LC, one PI
-header after the voice LC headers, and every voice burst encrypted from burst A of superframe 0
+TX: on an AES channel whose key is present, our overs carry FID 0x10 and the privacy option in the voice LC, two
+identical PI headers after the voice LC headers (a receiver that loses the first still gets the MI before burst A), and
+every voice burst encrypted from burst A of superframe 0
 (`dmr_call_config_t.tx_crypt_alg`, `tx_crypt_key_id`, `crypt_mi`). The PI header goes to the modem with its CRC
 (masked 0x6969) as a host CRC burst; a modem that makes its own CRC must use the PI mask. On an AES channel
 `tx_crypt_required` is set whether the key loaded or not: the call stack itself refuses an over it can't encrypt (no

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Beeps and alert tones (docs/spec/radio-features.md 4): short tone patterns synthesized as 8 kHz PCM and played
 // through the board's PCM audio (hal_audio_t), so they follow the volume knob like received audio does.
 //
@@ -21,16 +22,16 @@ typedef enum {
 	BEEP_NONE,
 	BEEP_KEY,		// a key press
 	BEEP_ERROR,		// a key that does nothing here, a refused request
-	BEEP_TX_PERMIT,		// DMR: on air, talk now
+	BEEP_TX_PERMIT,		// digital modes: on air, talk now
 	BEEP_TX_DENY,		// PTT refused, or the transmission was cut (time-out)
-	BEEP_CALL_END,		// DMR: the call heard has ended
+	BEEP_CALL_END,		// digital modes: the call heard has ended
 	BEEP_TOT_WARN,		// the TX time-out is near
 	BEEP_BATTERY_LOW,
 	BEEP_BATTERY_CRIT,
 	BEEP_SCAN_HOLD,		// the scan stopped on a signal (unused by default)
 	BEEP_EMERGENCY,		// DMR: someone's emergency heard (alarm or emergency call; core/dmr/dmr_emergency.h)
 	BEEP_MESSAGE,		// a text message arrived (the UI, if Settings > Sound > Message tone)
-	BEEP_TX_PERMIT_SHORT,	// DMR: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
+	BEEP_TX_PERMIT_SHORT,	// digital modes: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): the same tones as BEEP_TX_PERMIT
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
@@ -100,13 +101,15 @@ void beep_warm(uint32_t now_ms);
 bool beep_warm_on(void);
 // From an audio block callback: add the beep to the block (saturating). True while the beep sounds
 bool beep_mix(int16_t *spk);
-// The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after
-// beep_mix first returned true until BEEP_ECHO_BLOCKS after it last did, the stream's delay from the speaker block to
-// the mic block that hears it, plus one. A voice layer that transmits while beeps mix into its stream mutes the mic
-// for these blocks (its mic gate, ambeVoiceSetMicGate), so a beep never goes on air with the voice. The same audio
-// task as beep_mix, before it in the block
+// The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after a beep
+// first sounded (beep_mix, or the beep's own stream) until its audio has left the board (hal_audio_t.spk_pending) and
+// BEEP_ECHO_BLOCKS more have passed: the stream's delay from the speaker block to the mic block that hears it, and the
+// speaker's and the room's ring. The radio's mic gate (radio_sm.c tx_mic_gate: ambeVoiceSetMicGate, the M17 and P25
+// voice layers) mutes the mic while this is true, so a beep never goes on air with the voice; a talk
+// permit played before keying (CAP_BEEP_NOT_ON_AIR) mutes the transmission's first blocks for the rest of its tail.
+// The same audio task as beep_mix, before it in the block
 bool beep_mic_echo(void);
-#define BEEP_ECHO_BLOCKS	3	// 60 ms: the speaker's block is heard in the mic's two blocks later (I2S, on the radio)
+#define BEEP_ECHO_BLOCKS	5	// 100 ms after the speaker played its last (60 ms let a talk permit's tail go on air)
 // Whether a pattern is still playing (as last seen by the audio side)
 bool beep_busy(void);
 // The pattern's segments (for tests and docs); count returned

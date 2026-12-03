@@ -675,29 +675,16 @@ static bool builtin_channel(uint16_t number, channel_t *out)
 	return true;
 }
 
-// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer levels gets the scale spread over
-// them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one. Radios with 9 or more
-// levels read it as level n - 1, clamped to the top level
+// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x), read and written through the board's mapping
+// (board_power_level, board_power_byte: board_t.power_bytes, else the scale spread over its levels)
 static uint8_t power_from_byte(uint8_t n)
 {
-	uint8_t count = board.power_count;
-	uint8_t step = (uint8_t)(n - 1u);
-	if (count == 0 || count >= 9u) {
-		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
-	}
-	if (step > 9u) {
-		step = 9u;
-	}
-	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
+	return board_power_level(n);
 }
 
 static uint8_t power_to_byte(uint8_t level)
 {
-	uint8_t count = board.power_count;
-	if (count < 2u || count >= 9u) {
-		return (uint8_t)(level + 1u);
-	}
-	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
+	return board_power_byte(level);
 }
 
 bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
@@ -1609,11 +1596,19 @@ static bool contact_decode(const uint8_t *r, contact_t *out)
 	return true;
 }
 
+// The contacts are read on the built-in set too: the first contact saved from the keypad (a new or a sanitized radio)
+// needs its free slot and duplicate check, and a contact the CPS stored beside no channels is still there. Not
+// another firmware's: codeplug_start_new clears them before the first edit
+static bool contacts_shown(void)
+{
+	return source == CODEPLUG_OPENFW || (source == CODEPLUG_BUILTIN && !codeplug_foreign());
+}
+
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
 	uint8_t r[CONTACT_SIZE];
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
+	bool ok = contacts_shown() && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
 		  flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
 	storage_unlock();
 	return ok && contact_decode(r, out);
@@ -1622,7 +1617,13 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
-	if (source != CODEPLUG_OPENFW) {
+	if (source == CODEPLUG_BUILTIN && codeplug_foreign()) {
+		// Another firmware's contacts: none shown, every slot free (the first edit clears them)
+		for (uint16_t index = 1; index <= CODEPLUG_CONTACTS_MAX && fn(index, NULL, ctx); index++) {
+		}
+		return true;
+	}
+	if (!contacts_shown()) {
 		return false;
 	}
 	contact_t c;
