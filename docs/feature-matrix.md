@@ -124,6 +124,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
+| `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | off | off | off | off | off | off | off | off | off |
@@ -323,6 +324,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `APRS_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
 | `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ✕ | ✕ |
+| `GPS_UTM` | ● | ● | ○ | ● | ● | ● | ● | ○ | ○ |
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
