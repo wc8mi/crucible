@@ -4796,7 +4796,7 @@ msgstr "Nivel TX M17"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT_AUTO"
 msgid "Mic input auto"
-msgstr ""
+msgstr "Entrada mic auto"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT"
@@ -4981,12 +4981,12 @@ msgstr "Perilla fija"
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_LEVEL"
 msgid "Mic level"
-msgstr ""
+msgstr "Nivel mic"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_RESET"
 msgid "Reset mic level"
-msgstr ""
+msgstr "Restablecer nivel mic"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5381,7 +5381,7 @@ msgstr "Nivel TX: no incluido"
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_MIC_AUTO_SETS_LEVEL"
 msgid "Mic input auto sets the level"
-msgstr ""
+msgstr "Entrada mic auto fija el nivel"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
@@ -5431,12 +5431,12 @@ msgstr "Sin uso si reanudar es Parar"
 #: core/ui/ui_menus.c
 msgctxt "MIC_LEVEL_AUTO"
 msgid "Auto"
-msgstr ""
+msgstr "Auto"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_LEVEL_FIXED"
 msgid "Fixed"
-msgstr ""
+msgstr "Fijo"
 
 #: core/ui/ui_menus.c
 msgctxt "M17_ROW_ALL_BROADCAST"
@@ -5506,27 +5506,27 @@ msgstr "Para el VFO de FM y los canales FM sin ID propio."
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_ROW_KEEP"
 msgid "No, keep it"
-msgstr ""
+msgstr "No, conservar"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_ROW_CONFIRM"
 msgid "Yes, reset"
-msgstr ""
+msgstr "Sí, restablecer"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_TOAST_DONE"
 msgid "Mic level reset"
-msgstr ""
+msgstr "Nivel mic restablecido"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_ASK"
-msgid "Forget the learned mic level? Auto learns it again from the next transmission."
-msgstr ""
+msgid "Forget the learned mic level? Auto learns it again."
+msgstr "¿Olvidar el nivel mic aprendido? Auto lo aprende de nuevo."
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_TITLE"
 msgid "Reset Mic Level"
-msgstr ""
+msgstr "Restablecer nivel mic"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"

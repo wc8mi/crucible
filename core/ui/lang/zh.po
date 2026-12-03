@@ -4798,7 +4798,7 @@ msgstr "M17 发射电平"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT_AUTO"
 msgid "Mic input auto"
-msgstr ""
+msgstr "麦克风输入自动"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT"
@@ -4983,12 +4983,12 @@ msgstr "旋钮保持"
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_LEVEL"
 msgid "Mic level"
-msgstr ""
+msgstr "麦克风电平"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_RESET"
 msgid "Reset mic level"
-msgstr ""
+msgstr "重置麦克风电平"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5383,7 +5383,7 @@ msgstr "发射电平：本版本无"
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_MIC_AUTO_SETS_LEVEL"
 msgid "Mic input auto sets the level"
-msgstr ""
+msgstr "麦克风输入自动设定电平"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
@@ -5433,12 +5433,12 @@ msgstr "扫描恢复为停止时不用"
 #: core/ui/ui_menus.c
 msgctxt "MIC_LEVEL_AUTO"
 msgid "Auto"
-msgstr ""
+msgstr "自动"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_LEVEL_FIXED"
 msgid "Fixed"
-msgstr ""
+msgstr "固定"
 
 #: core/ui/ui_menus.c
 msgctxt "M17_ROW_ALL_BROADCAST"
@@ -5508,27 +5508,27 @@ msgstr "用于 FM VFO 和无自身 ID 的 FM 信道。"
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_ROW_KEEP"
 msgid "No, keep it"
-msgstr ""
+msgstr "否，保留"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_ROW_CONFIRM"
 msgid "Yes, reset"
-msgstr ""
+msgstr "是，重置"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_TOAST_DONE"
 msgid "Mic level reset"
-msgstr ""
+msgstr "麦克风电平已重置"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_ASK"
-msgid "Forget the learned mic level? Auto learns it again from the next transmission."
-msgstr ""
+msgid "Forget the learned mic level? Auto learns it again."
+msgstr "清除已学习的麦克风电平？自动将重新学习。"
 
 #: core/ui/ui_menus.c
 msgctxt "MIC_RESET_TITLE"
 msgid "Reset Mic Level"
-msgstr ""
+msgstr "重置麦克风电平"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"

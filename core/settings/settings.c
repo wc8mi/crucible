@@ -313,9 +313,10 @@ static void p25_block_check(settings_t *s, size_t bytes)
 {
 	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
-		s->mic_auto = 0;
 		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
 	}
+	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
+		s->mic_auto = 0;
 	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
 	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
 	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))

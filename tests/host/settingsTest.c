@@ -1877,6 +1877,9 @@ static void test_settings_mic_auto(void)
 	settings_read(&s);
 	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
 	own.mic_auto = settings_mic_auto_byte(true, 4);
+	boot_audio_record(&own, offsetof(settings_t, mic_auto));	// the FM receive level there, this byte not
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
 	own.p25_marker = 0x55;	// another firmware's bytes: unmarked, so the rule above
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);

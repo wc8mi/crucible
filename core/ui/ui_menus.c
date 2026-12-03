@@ -9717,8 +9717,8 @@ static void group_item(uint16_t i, ui_item_t *it)
 	else if (s->id == SA_LANGUAGE)
 		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
 #if CONFIG_MIC_AUTO
-	else if (s->id == SA_MIC_LEVEL)
-		mic_level_text(it->value, sizeof it->value);
+	else if (s->id == SA_MIC_LEVEL && board.radio != NULL && board.radio->mic_input != NULL)
+		mic_level_text(it->value, sizeof it->value);	// none without a mic input step: nothing learned to show
 #endif
 #if CONFIG_M17
 	else if (s->id == SA_M17_DEST) {
@@ -10282,7 +10282,7 @@ static void mic_reset_select(uint16_t i, bool hold)
 
 static const char *mic_reset_body(void)
 {
-	return TR(MIC_RESET_ASK, "Forget the learned mic level? Auto learns it again from the next transmission.");
+	return TR(MIC_RESET_ASK, "Forget the learned mic level? Auto learns it again.");
 }
 
 static const ui_scr_def_t mic_reset_screen = {

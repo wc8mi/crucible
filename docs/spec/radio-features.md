@@ -428,7 +428,7 @@ the debug link's SETTING op 29 sets it in RAM only.
 
 | Board audio gain hook | FM | AMBE microphone PCM |
 |---|---|---|
-| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level (moved by Mic input, below) plus the same offset, at each DMR entry and DMR transmit start; the board applies the user step in hardware and the PCM gain is the board's `mic_pcm_db` alone |
+| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level for the channel bandwidth (moved by Mic input, below) plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level (moved by Mic input, below) plus the same offset, at each DMR entry and DMR transmit start; the board applies the user step in hardware and the PCM gain is the board's `mic_pcm_db` alone |
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM calibration and protection.** `hal_radio_t.mic_pcm_db` is an optional fixed AMBE calibration offset.
@@ -508,10 +508,35 @@ stream, so on an FM channel the screen says FM isn't measured. The debug link's 
 `mictest.*` keys (debuglink.md 3.7).
 
 **Mic input.** Settings > Talk & listen > Mic input is a step of the board's analog microphone input gain,
-`HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) around its default. It sets the level the codec ADC sees
-before any software gain, so it is the control for clipping at the ADC: a target can't undo a clipped input. The
-board applies it through `hal_radio_t.mic_input` in the radio task, at once when in digital mode and again on each
-digital mode entry. Boards without the hook dim the row; [feature-matrix.md](../feature-matrix.md) lists them.
+`HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) either side of the mode's own level: the digital level in a
+digital mode, the FM level in FM. It sets the level the codec ADC sees before any software gain, so it is the control
+for clipping at the ADC: a target can't undo a clipped input. The board applies it through `hal_radio_t.mic_input` in
+the radio task: at once when that mode's mic path is live, else at the next mode entry or transmit start.
+`hal_radio_t.mic_input_db` is the dB one step moves (0 reads as 1). Boards without the hook dim the row;
+[feature-matrix.md](../feature-matrix.md) lists them.
+
+**Mic input auto** (`CONFIG_MIC_AUTO`, on with `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
+Mic input auto, On by default, learns the Mic input step while a digital voice path transmits (`core/audio/mic_auto.h`).
+Each path feeds it the raw mic block through `tx_meter_block`, before any software gain:
+
+| Event | Action |
+|---|---|
+| A block reaches 32000 (`MIC_AUTO_CLIP`) | One step down at once, then one each 60 ms while it still clips; no step up for 1.5 s after the last clip |
+| Speech (block RMS at or above -48 dBFS) averaged for 1 s below the dead band | One step up |
+| Speech averaged for 1 s above the dead band | One step down |
+| A pause (quieter blocks) | Nothing: the average holds |
+
+The target is -25 dBFS RMS at the mic input (`MIC_AUTO_TARGET_DB`); the dead band is half a step plus 2 dB either side,
+so one step can't cross it. The speech average is in the log domain, weight 1/16 a block, and moves with each step at
+once. Digital AGC TX then levels to each mode's target as before. The loop asks the radio task for each step
+(`radio_req_mic_input`); it calls no RTOS and touches no settings. The UI saves the learned step after the transmission,
+only when it changed (`settings_t.mic_auto`, [settings-store.md](settings-store.md)). FM transmit starts at the learned
+step; the MCU gets no FM mic samples on these boards, so FM is not metered and the loop holds during an FM call. With
+Auto on, Mic input is dimmed ("Mic input auto sets the level"). Settings > My radio shows the step in force and the
+latest speech average (Mic level, read only) and offers Reset mic level, behind a confirmation that starts on No: the
+step goes back to 0 and Auto learns again from the next transmission. A record from before the setting reads Auto on
+when Mic input was 0, else off with Mic input kept. The debug link's `txmic` section carries the `micauto.*` keys
+(debuglink.md 3.7).
 
 **Setting a target.** Two radios: one transmits, the other's receive audio levels row
 ([rx-agc.md](rx-agc.md)) shows the decoded level of each call before its receive AGC (the `in` figure). Step the
@@ -529,8 +554,8 @@ level until the receiver's input figure reads the level wanted, and lower Mic in
 The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the
 next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). On an HR_C6000 radio the
 register (4:0xE4 bits 3-0) moves in 3 dB steps, so `hrc6000_mic_gain` rounds the offset to the nearest step and clamps
-the result to 0-15. On an HR_C6000 radio Mic input moves the same register first, one register step a step, and Mic
-gain's offset goes on top of it, both held in 0-15. Steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 register steps around the board's level
+the result to 0-15. On an HR_C6000 radio Mic input moves the same register first (in DMR and in FM), one register
+step a step, and Mic gain's offset goes on top of it, both held in 0-15. Steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 register steps around the board's level
 (-9 to +9 dB). Host audio injected into the microphone input for FM transmit (`fm_tx_inject`) keeps the board's level,
 so the setting doesn't move a host's audio. On an HR_C7000 radio the VOX meter reads the same codec ADC, so the
 board's mic gain also moves the VOX level; the PCM gain doesn't. The HR_C6000 boards read VOX from an MCU ADC level tap

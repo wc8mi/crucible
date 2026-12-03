@@ -37,6 +37,12 @@
 	"Time_zone:_UTC_Units:_metric_Echo:_off_Thanks."
 
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
+// Talk & listen counted from its end: Mic input auto (CONFIG_MIC_AUTO) is one more row above the TX levels
+#if CONFIG_MIC_AUTO
+#define TL_MAUTO_UP " up"
+#else
+#define TL_MAUTO_UP ""
+#endif
 static const struct { const char *name, *script; } gallery[] = {
 	{ "boot", "splash" },
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
@@ -274,13 +280,15 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
 	{ "dmr_id_entry", "ok 7 0 ok 3 1 0 9" },
+	{ "mic_level", "micin miclearn ok 7 0 up up up" },	// My radio > Mic level (Mic input auto)
+	{ "mic_reset", "micin miclearn ok 7 0 up up ok" },	// ... Reset mic level's confirmation
 #endif
 #if CONFIG_P25
 	// Settings > Talk & listen > P25 (ADR 009 4): the radio default's page, and the NAC edited by its cursor digit
 	// Settings > Keys with Hold Up/Down focused (Crucible): Scan by default
 	{ "settings_keys_hold", "ok 7 8 down down down" },
-	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up ok" },
-	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up ok ok up" },
+	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok" },
+	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok ok up" },
 #endif
 #if CONFIG_DMR_PRIVACY
 	{ "privacy", "ok 7 4" },	// the Privacy row, Off by default (ADR 009 6)
