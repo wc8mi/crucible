@@ -265,6 +265,18 @@ function findRef(text, list) {
 }
 
 const SEP = "|";
+const PRIO = Symbol("priorityZones");	// a channel row's Priority Zones, until the zones are read
+
+// Apply the Priority Zones read so far (pending: channel -> zone names) to the model's zones
+function applyPriority(m, pending) {
+	for (const [ch, names] of pending) {
+		for (const z of m.zones) {
+			const want = names.includes(z.name) && z.channels.includes(ch);
+			if (want) z.priority = ch;
+			else if (z.priority === ch) z.priority = null;
+		}
+	}
+}
 
 function refsText(list, pool) {
 	return list.map((x) => refText(x, pool)).join(SEP);
@@ -411,6 +423,13 @@ export const TABLES = {
 			} },
 			c("All Skip", "allSkip", asBool, (r) => yesNo(r.allSkip), ["Scan Skip"]),
 			c("Zone Skip", "zoneSkip", asBool, (r) => yesNo(r.zoneSkip)),
+			// the zones whose scan watches this channel (radio-features.md 2). Read once the zones are in: a name of a
+			// zone the channel is not in is ignored; without the column, no zone's priority changes
+			{ header: "Priority Zones", aliases: ["Priority Zone"], key: "priorityZones",
+				get: (r, m) => (m.zones ?? []).filter((z) => z.priority === r).map((z) => z.name).join(SEP),
+				set: (r, s) => {
+					r[PRIO] = s.split(SEP).map((x) => x.trim()).filter(Boolean);
+				} },
 			c("VOX", "vox", asBool, (r) => yesNo(r.vox)),
 			c("Tone Burst", "toneBurst", asBool, (r) => yesNo(r.toneBurst), ["1750 Hz"]),
 			c("No Beep", "noBeep", asBool, (r) => yesNo(r.noBeep)),
@@ -460,9 +479,10 @@ export const TABLES = {
 			{ header: "Channels", aliases: ["Members", "Channel Members"], key: "channels", get: (r, m) => refsText(r.channels, m.channels),
 				set: (r, s, m, bad) => {
 					r.channels = findRefs(s, m.channels, LIMITS.zoneChannels, bad);
+					if (r.priority && !r.channels.includes(r.priority)) r.priority = null;
 				} },
 		],
-		create: () => ({ name: "", channels: [], slot: null }),
+		create: () => ({ name: "", channels: [], slot: null, priority: null }),
 		required: ["name", "channels"],
 	},
 };
@@ -532,6 +552,13 @@ export function detect(text) {
 // Import one table's CSV into m (changed in place). Returns {table, added, updated, removed, problems, unknown}
 // or throws Bad("not_a_table") when no table's columns match.
 export function importTable(m, text, table = detect(text)) {
+	const pending = new Map();
+	const out = importOne(m, text, table, pending);
+	applyPriority(m, pending);
+	return out;
+}
+
+function importOne(m, text, table, pending) {
 	if (!table) throw new Bad("not_a_table");
 	const spec = TABLES[table];
 	const rows = parse(text);
@@ -584,6 +611,10 @@ export function importTable(m, text, table = detect(text)) {
 		}
 		if (skip) continue;
 		Object.assign(rec, work);
+		if (PRIO in rec) {
+			pending.set(rec, rec[PRIO]);
+			delete rec[PRIO];
+		}
 		if (fresh) added++;
 		else updated++;
 		out.push(rec);
@@ -601,7 +632,11 @@ export function importTable(m, text, table = detect(text)) {
 export function importAll(m, files) {
 	const results = [], skipped = [];
 	const tagged = files.map((f) => ({ ...f, table: detect(f.text) }));
-	for (const table of ORDER) for (const f of tagged.filter((x) => x.table === table)) results.push({ name: f.name, ...importTable(m, f.text, table) });
+	const pending = new Map();	// channels' Priority Zones, applied again once zones.csv made its zones
+	for (const table of ORDER) for (const f of tagged.filter((x) => x.table === table)) {
+		results.push({ name: f.name, ...importOne(m, f.text, table, pending) });
+		applyPriority(m, pending);
+	}
 	for (const f of tagged) if (!f.table) skipped.push(f.name);
 	return { results, skipped };
 }

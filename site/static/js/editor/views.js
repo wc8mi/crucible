@@ -168,7 +168,8 @@ const refLabel = (v, t) => (v == null ? "" : typeof v === "number" ? t("editor.m
 
 // The columns Bulk Edit can set: every editable one but the name and number, which must differ per record. None on a
 // table whose members are edited in its own dialog (zones, RX lists): Bulk Edit isn't offered there
-export const bulkColumns = (table, m, t, opts) => columns(table, m, t, opts).filter((c) => c.readOnly !== true && c.key !== "name" && c.key !== "number");
+// (bulk: false: a value that only means something on its own row, as a zone's priority channel)
+export const bulkColumns = (table, m, t, opts) => columns(table, m, t, opts).filter((c) => c.readOnly !== true && c.bulk !== false && c.key !== "name" && c.key !== "number");
 
 export function columns(table, m, t, { features = null, power = null } = {}) {
 	const col = (key, label, type, parse, extra = {}) => ({
@@ -227,6 +228,13 @@ export function columns(table, m, t, { features = null, power = null } = {}) {
 		return [
 			col("name", "editor.col.name", "text", name(LIMITS.name)(t)),
 			{ key: "count", label: t("editor.col.channels"), type: "number", readOnly: true, get: (r) => r.channels.length, width: "7rem" },
+			// the channel a scan of the zone watches (radio-features.md 2): one of the zone's own, or none
+			{ key: "priority", label: t("editor.col.priority"), type: "select", width: "12rem", bulk: false,
+				get: (r) => (r.priority && r.channels.includes(r.priority) ? r.priority : null),
+				options: (r) => [[null, t("editor.none")], ...r.channels.filter((c) => c && typeof c === "object").map((c) => [c, refLabel(c, t)])],
+				set: (r, v) => {
+					r.priority = v && r.channels.includes(v) ? v : null;
+				} },
 			{ key: "list", label: t("editor.col.members"), type: "text", readOnly: true, get: (r) => r.channels.map((c) => refLabel(c, t)).join(", ") },
 		];
 	case "contacts":
@@ -647,6 +655,18 @@ export function membersDialog(title, members, pool, max, t, label, onSave, opts 
 	});
 	const count = h("p", { class: "small muted" });
 	const refused = h("p", { class: "notice bad", role: "status", hidden: true });
+	// opts.pick: one of the chosen members to mark ({label, value, none}): a zone's priority channel. It follows the list
+	let picked1 = opts.pick?.value ?? null;
+	const pickSel = opts.pick ? h("select", { id: "members-pick" }) : null;
+	const fillPick = () => {
+		if (!pickSel) return;
+		if (!list.includes(picked1)) picked1 = null;
+		const opts1 = [[null, opts.pick.none], ...list.filter((x) => typeof x !== "number").map((x) => [x, label(x)])];
+		pickSel.replaceChildren(...opts1.map(([, l], k) => h("option", { value: String(k) }, l)));
+		pickSel.selectedIndex = Math.max(0, opts1.findIndex(([v]) => v === picked1));
+		pickSel._opts = opts1;
+	};
+	pickSel?.addEventListener("change", () => (picked1 = pickSel._opts[pickSel.selectedIndex]?.[0] ?? null));
 	const fill = () => {
 		const f = filter.value.toLowerCase();
 		const inList = new Set(list);
@@ -654,6 +674,7 @@ export function membersDialog(title, members, pool, max, t, label, onSave, opts 
 			.map((x) => Object.assign(h("option", {}, label(x)), { _v: x })));
 		chosen.render();
 		count.textContent = t("editor.members.count", { n: list.length, max });
+		fillPick();
 	};
 	const picked = (sel) => [...sel.selectedOptions].map((o) => o._v);
 	// past max nothing is dropped silently: the rest stay in Available and the refusal says how many
@@ -683,11 +704,12 @@ export function membersDialog(title, members, pool, max, t, label, onSave, opts 
 			h("div", {}, h("h3", {}, t("editor.members.available")), filter, avail),
 			h("div", { class: "members-actions" }, button(t("editor.members.add"), add), button(t("editor.members.remove"), del),
 				button(t("editor.move_up"), () => chosen.step(-1)), button(t("editor.move_down"), () => chosen.step(1))),
-			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen.el, count, h("p", { class: "small muted" }, t("editor.members.order_hint")))),
+			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen.el, count, h("p", { class: "small muted" }, t("editor.members.order_hint")),
+				pickSel ? h("p", { class: "members-pick" }, h("label", { for: "members-pick" }, opts.pick.label), " ", pickSel) : null)),
 		refused,
 		h("div", { class: "confirm-actions" }, button(t("editor.cancel"), () => dlg.close()),
 			button(t("editor.save_record"), () => {
-				onSave(list);
+				onSave(list, picked1);
 				dlg.close();
 			}, { primary: true })));
 	dlg.addEventListener("close", () => dlg.remove());

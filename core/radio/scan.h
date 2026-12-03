@@ -22,12 +22,15 @@ typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_re
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 
 #define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop
-#define SCAN_PRIORITY_EVERY	2	// with priority on: the start channel again after this many others
+#define SCAN_PRIORITY_EVERY	2	// with priority on: the priority channel again after this many others
+#define SCAN_PEEK_MS		2000	// a zone's priority channel: checked this often while another channel holds
+#define SCAN_NO_PEEK		0xFFFFu	// scan_t.peek_from: no peek under way
 #define SCAN_VFO_NUISANCE_MAX	8	// frequencies a VFO scan can skip
 #define SCAN_FLOOR_STOPS	8	// the signal strength floor: the lowest reading of the last this many stops
 #define SCAN_QUIET_FLOOR_STOPS	4	// the early exit on strength needs a floor from at least this many stops
 
 typedef struct {
+	uint16_t settle_ms;	// readings this soon after a retune belong to the last stop (0 = SCAN_SETTLE_MS)
 	uint16_t dwell_ms;	// listen time per stop with nothing heard (from the retune)
 	uint16_t probe_ms;	// a carrier without a tone match (FM) or a call (DMR): wait this long for one
 	uint16_t sync_ms;	// ... and this long (from the probe's start) once sync was heard on this stop (0 = probe_ms)
@@ -36,7 +39,7 @@ typedef struct {
 	uint16_t hold_ms;	// TIME: move on after this long on a signal, 0 = never
 	uint16_t delay_ms;	// after the signal ends, move on after this long
 	uint8_t resume;		// scan_resume_t
-	bool priority;		// revisit the start channel (zone scans)
+	bool priority;		// revisit the priority channel (zone scans): the start channel unless scan_watch
 	uint8_t quiet_polls;	// early exit: leave an empty stop after this many quiet polls in a row past the settle
 				// (scan_quiet), before the dwell; 0 = the full dwell
 } scan_cfg_t;
@@ -59,6 +62,7 @@ typedef struct {
 	bool heard;
 	bool synced;		// this stop: sync heard
 	uint8_t quiet;		// this stop: quiet polls in a row since the settle (scan_quiet)
+	int8_t early;		// this stop: the extra reading between polls (scan_early): 0 none, 1 quiet, -1 heard
 	uint32_t quiet_exits;	// stops left early (debug link)
 	scan_cfg_t cfg;
 	// Where the scan started (CANCEL goes back there; priority revisits it). Dual watch keeps its two channels
@@ -67,7 +71,15 @@ typedef struct {
 	uint32_t origin_hz;
 	bool origin_vfo;
 	uint16_t sweep_pos;	// the zone sweep's last position (priority revisits don't move it)
-	uint8_t since_priority;	// stops since the start channel
+	uint8_t since_priority;	// stops since the priority channel
+	// The channel priority revisits: the start channel, or the zone's own priority channel (watch). With watch, a
+	// hold elsewhere is left for a quick look at it every SCAN_PEEK_MS (scan_peek_due)
+	uint16_t priority_pos;
+	bool watch;
+	uint16_t peek_from;	// a peek under way: the held position to go back to (SCAN_NO_PEEK: none)
+	uint32_t peek_hold_ms;	// ... and when its hold began, kept through the peek (the hold time counts on)
+	bool peek_back;		// this stop is the one a peek came back to: a pause in its signal keeps that time too
+	uint32_t peeks;		// peeks made (debug link)
 	// Nuisance delete: zone positions, or VFO frequencies, left out until the scan stops
 	uint8_t skip[(CODEPLUG_ZONE_MAX + 7) / 8];
 	uint32_t skip_hz[SCAN_VFO_NUISANCE_MAX];
@@ -109,6 +121,9 @@ scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool
 // Every poll before scan_poll: whether the stop reads clearly empty (well past the carrier tests' lines). Past the
 // settle, cfg.quiet_polls quiet polls in a row with no carrier heard on the stop end its listen early
 void scan_quiet(scan_t *s, uint32_t now_ms, bool quiet);
+// An extra reading between two polls, before the settle (a zone scan's DMR stop, radio-features.md 2): it only
+// records whether it heard something. The first one of a stop counts
+void scan_early(scan_t *s, bool quiet);
 // A signal strength reading on this stop (every poll): past the settle, it counts toward the floor
 void scan_level(scan_t *s, uint32_t now_ms, int16_t dbm);
 // The lowest reading of the last SCAN_FLOOR_STOPS stops before this one (what the receiver reads on an empty
@@ -121,6 +136,17 @@ void scan_pause(scan_t *s, bool paused, uint32_t now_ms);
 // Our own transmission on this stop (dual watch keeps going through PTT): every poll while it lasts. After it, the
 // stop waits as after a signal (RESUME: the delay, or a reply holds it)
 void scan_talked(scan_t *s, uint32_t now_ms);
+
+// The zone's priority channel at pos watched (after scan_begin): priority revisits go there, not to the start channel,
+// and a hold elsewhere looks at it every SCAN_PEEK_MS
+void scan_watch(scan_t *s, uint16_t pos);
+// A look at the priority channel is due: watching, held on another position at for SCAN_PEEK_MS, no peek under way
+bool scan_peek_due(const scan_t *s, uint16_t at, uint32_t now_ms);
+// The look begins (before the retune to the priority channel): from is the held position to come back to
+void scan_peek_begin(scan_t *s, uint16_t from);
+// Back on the held position (after its retune, scan_tuned): it holds again with its hold's time as it was. A signal
+// gone by now ends the hold as usual (RESUME), and one back after a gap (a DMR late entry) holds with that time too
+void scan_peek_back(scan_t *s);
 
 // The next zone position of count, skipping nuisance-deleted and unusable ones, with priority revisits (SCAN_ZONE).
 // -1 when nothing can be scanned

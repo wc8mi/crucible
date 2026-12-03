@@ -2263,7 +2263,8 @@ static const flow_t flows[] = {
 	// With zone sharing, Channel actions has Share channel to... before Remove and Zone options Share zone to... before
 	// Delete zone (zone-share.md 7)
 #if CONFIG_ZONE_SHARE
-#define ZC_REMOVE_KEY	"6"
+#define ZC_PRIORITY_KEY	"6"
+#define ZC_REMOVE_KEY	(CONFIG_ZONE_PRIORITY ? "7" : "6")
 #define ZO_DELETE_KEY	"4"
 	{ "Z share channel to... from Channel actions", "ok 4 ctx ctx", "5", "shows=Share_To zs_sends=0", 1, false },
 	{ "Z the channel goes, back on the zone's list", "ok 4 ctx ctx 5", "ok",
@@ -2271,7 +2272,8 @@ static const flow_t flows[] = {
 	{ "Z share zone to... from Zone options", "ok 4 ctx up up up up ok", "3 ok",
 	  "screen=zone zs_sends=1 zs_one=0 zs_zone=0", 2, false },
 #else
-#define ZC_REMOVE_KEY	"5"
+#define ZC_PRIORITY_KEY	"5"
+#define ZC_REMOVE_KEY	(CONFIG_ZONE_PRIORITY ? "6" : "5")
 #define ZO_DELETE_KEY	"3"
 #endif
 	{ "23 move the channel in use down", "", "ok 4 ctx ctx 2", "pos=4 writes=1 toast=Position_4_of_16 screen=zchannel",
@@ -2293,6 +2295,14 @@ static const flow_t flows[] = {
 	  "screen=zone writes=1 toast=Added_to focus=04_", 8, true },
 	{ "25 add channel offers only what the zone doesn't hold", "ok 4 ctx 2", "ok", "screen=zpick count=24", 1, false },
 	{ "25 remove from zone", "ok 4 ctx ctx", ZC_REMOVE_KEY, "screen=zone writes=1 toast=Removed_from_Local", 1, true },
+#if CONFIG_ZONE_PRIORITY
+	{ "25 set as priority: marked on the zone's list", "ok 4 ctx ctx", ZC_PRIORITY_KEY,
+	  "screen=zone writes=1 toast=Priority_in_Local focus=03_COUNTY_DMR_*", 1, true },
+	{ "25 the priority channel's menu offers to clear it", "ok 4 ctx ctx " ZC_PRIORITY_KEY, "ctx up up",
+	  "screen=zchannel focus=Clear_priority", 3, true },
+	{ "25 clear priority", "ok 4 ctx ctx " ZC_PRIORITY_KEY " ctx", ZC_PRIORITY_KEY,
+	  "screen=zone writes=2 toast=Priority_cleared focus=03_COUNTY_DMR", 1, true },
+#endif
 	{ "26 copy the zone in use", "", "ok 4 ctx up up up up ok 2",
 	  "screen=zones count=7 writes=1 toast=Copied_as_Local_repeater_2", 9, true },
 	{ "26 rename a zone", "ok 4 ctx up up up up ok 1", "back 2 ok", "screen=zoneedit writes=1 toast=Renamed shows=repeaterA",
