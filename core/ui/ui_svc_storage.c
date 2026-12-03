@@ -377,7 +377,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(gps) != 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
-		return format <= 2 ? format : 0;
+		return format <= UI_POS_FORMAT_MAX ? format : UI_POS_DEGREES;
 	}
 	case UI_SET_POS_SEND_S:
 		return SETTINGS_FIELD(pos_send_s);
@@ -968,7 +968,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		} else if (id == UI_SET_GPS) {
 			st->gps = value != 0;
 		} else if (id == UI_SET_POS_FORMAT) {
-			st->pos_format = (uint8_t)clamp16(value, 0, 2);
+			st->pos_format = (uint8_t)clamp16(value, UI_POS_DEGREES, UI_POS_FORMAT_MAX);
 		} else {
 			st->pos_send_s = clamp16(value, 0, 0xFFFF);
 		}
@@ -1734,7 +1734,8 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 }
 
 // Power, bandwidth, tones, mode, color code and timeslot go into the channel; the squelch is radio-wide (the default
-// squelch preference). The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
+// squelch preference), unless the FM channel has its own (codeplug byte 0x37), which it then replaces: else the clear
+// below would put the channel's back. The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
 // flags follow the new values
 static void save_channel_job(void *ctx)
 {
@@ -1757,6 +1758,10 @@ static void save_channel_job(void *ctx)
 		job_ch.color_code = job.now.color_code;
 	if (job.temp & RADIO_TEMP_TS)
 		job_ch.timeslot = job.now.timeslot;
+	bool own_squelch = job_ch.mode == RADIO_MODE_FM && job_ch.squelch != CODEPLUG_SQUELCH_DEFAULT &&
+			   job_ch.squelch <= CODEPLUG_SQUELCH_OPEN;
+	if ((job.temp & RADIO_TEMP_SQUELCH) && own_squelch)	// the radio's 0-9 on the codeplug's scale: n back to n
+		job_ch.squelch = job.squelch == 0 ? CODEPLUG_SQUELCH_OPEN : (uint8_t)(job.squelch * 2u);
 	bool ok;
 	if (!air_save_now(job.channel, &job_ch, &ok))
 		ok = codeplug_set_channel(job.channel, &job_ch);
@@ -1764,7 +1769,7 @@ static void save_channel_job(void *ctx)
 		save_failed(cp_write_text());
 		return;
 	}
-	if (job.temp & RADIO_TEMP_SQUELCH) {
+	if ((job.temp & RADIO_TEMP_SQUELCH) && !own_squelch) {
 		settings_t *st = settings_begin();
 		st->squelch = job.squelch;
 		settings_end(hal_millis());

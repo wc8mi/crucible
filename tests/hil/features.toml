@@ -441,6 +441,12 @@ hardware = "a GPS receiver"
 spec = "docs/spec/position.md"
 source = ["core/position/nmea_sky.c", "core/ui/ui_gps.c"]
 
+[feature.gps_utm]
+switch = "GPS_UTM"
+spec = "docs/spec/position.md"
+source = ["core/position/utm.c", "core/ui/ui_gps.c"]
+manual = ["Set Settings > Location > Position format to UTM and check the GPS Status page against a map or PROJ for the fix."]
+
 # ── Host link and USB ──
 
 [feature.usb]

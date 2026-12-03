@@ -5075,6 +5075,10 @@ static bool run_token(char *t, char *err, size_t len)
 		board.hwopt_count = 2;
 		return true;
 	}
+	if (strcmp(t, "posfmt") == 0 && arg != NULL) {	// posfmt:<n>, Settings > Location > Position format (UI_POS_*)
+		ui_svc_setting_set(UI_SET_POS_FORMAT, (int32_t)strtol(arg, NULL, 10));
+		return true;
+	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)
 		ref_trim = true;
 		return true;

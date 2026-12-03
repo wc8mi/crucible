@@ -496,6 +496,23 @@ static uint8_t default_power(void)
 	return board.power_default < board.power_count ? board.power_default : board.power_count - 1;
 }
 
+// The channel's stored FM squelch (codeplug.h CODEPLUG_SQUELCH_*), or the radio default where it has none: a digital
+// channel, the VFO, or 0. The codeplug's 1-21 is qdmr's 1-10 doubled; the radio's control stops at RADIO_SQUELCH_MAX.
+// Always open is level 0. From lyra XE1POC's channel-squelch patch (74f8f0f3, CREDITS.md)
+static uint8_t channel_squelch(const radio_sm_t *sm)
+{
+	const channel_t *ch = &sm->view.ch;
+	if (sm->view.vfo || ch->mode != RADIO_MODE_FM || ch->squelch == CODEPLUG_SQUELCH_DEFAULT ||
+	    ch->squelch > CODEPLUG_SQUELCH_OPEN) {
+		return sm->base_squelch;
+	}
+	if (ch->squelch == CODEPLUG_SQUELCH_OPEN) {
+		return 0;
+	}
+	uint8_t level = (uint8_t)((ch->squelch + 1u) / 2u);
+	return level > RADIO_SQUELCH_MAX ? RADIO_SQUELCH_MAX : level;
+}
+
 static uint8_t channel_power(const channel_t *ch)
 {
 	if (ch->power == CODEPLUG_POWER_DEFAULT || ch->power >= board.power_count) {
@@ -616,7 +633,6 @@ static bool clear_temporary(radio_sm_t *sm)
 	sm->temp_ts = 0;
 	sm->ts_pending = 0;
 	sm->view.power = channel_power(&sm->view.ch);
-	sm->view.squelch = sm->base_squelch;
 	if (!sm->view.vfo) {
 		sm->view.ch.bw = sm->base_bw;
 		sm->view.ch.rx_tone = sm->base_rx_tone;
@@ -625,6 +641,7 @@ static bool clear_temporary(radio_sm_t *sm)
 		sm->view.ch.color_code = sm->base_cc;
 		sm->view.ch.timeslot = sm->base_ts;
 	}
+	sm->view.squelch = channel_squelch(sm);	// with the channel's own mode back
 	set_temporary(sm);
 	return retune;
 }
@@ -8785,7 +8802,7 @@ static void apply_prefs(radio_sm_t *sm, const settings_t *st)
 #endif
 		sm->base_squelch = st->squelch;
 		if (!sm->temp_squelch) {
-			sm->view.squelch = st->squelch;
+			sm->view.squelch = channel_squelch(sm);	// a channel with its own squelch keeps it
 		}
 	}
 	if (!sm->temp_power) {
@@ -10249,7 +10266,7 @@ static void squelch_request(radio_sm_t *sm, const radio_req_t *req)
 		sm->base_squelch = sm->view.squelch;
 		sm->squelch_save = true;
 	}
-	sm->temp_squelch = sm->view.squelch != sm->base_squelch;
+	sm->temp_squelch = sm->view.squelch != channel_squelch(sm);
 	set_temporary(sm);
 	changed(sm);
 }

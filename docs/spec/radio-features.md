@@ -376,7 +376,21 @@ VOX is set in Settings (the `vox` setting); Crucible's quick menu has no VOX til
 ([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3). `vox_on` in the view says whether VOX is armed on the
 current channel; it stays off on a board without the hook.
 
-### 3.5 Squelch tail elimination
+### 3.5 Channel squelch and tail elimination
+
+An FM channel's byte 0x37 ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3) sets its own squelch: 0 follows the
+radio default, 1-21 is the radio's 1-9 as (n+1)/2 (the codeplug's scale is qdmr's 1-10 doubled), and 22 is level 0,
+always open. Any value above 22 reads as 0, so a stray byte never opens or tightens the squelch. A channel load, Clear
+changes and a restart give the stored level; a temporary change that returns to it is no longer temporary. Saving a
+temporary squelch (hold OK) writes it into the channel when the channel has its own level (the radio's n as 2n, 0 as
+22), else into the radio default as before. Digital channels and the VFO use the radio default. An always-open
+channel does not stop a scan on noise: the scan's carrier check uses the default level when the squelch is 0
+(`channel_squelch` in `radio_sm.c`, from lyra XE1POC's fork).
+
+Codeplugs from other tools that set byte 0x37 on FM channels apply it from this change on; before, the radio ignored
+the byte. A codeplug with 0 there behaves as before.
+
+#### Tail elimination
 
 No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
 with the tone debounce (8 polls) that keeps fades from chopping audio.

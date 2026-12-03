@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tools > Position with CONFIG_GPS_SKY (docs/spec/ui.md 2.3): the board GPS on four pages, Up / Down (the knob, the
 // digits 1-4) to turn them. Status: the fix, satellites, position, altitude, speed, dilution, time. Sky: where each
 // satellite is (a polar plot, north up), filled when the fix uses it. Signal: each satellite with a signal as a bar. Grid:
@@ -12,6 +13,7 @@
 #include "fmt.h"
 #include "i18n.h"
 #include "position/maidenhead.h"
+#include "position/utm.h"
 
 enum { PG_STATUS, PG_SKY, PG_SIGNAL, PG_GRID, PG_COUNT };
 static const tr_id_t page_names[PG_COUNT] = { TRN(GPS_TITLE_STATUS, "Status"), TRN(GPS_TITLE_SKY, "Sky"),
@@ -155,12 +157,70 @@ static bool row(int *y, const char *label, const char *value, color_t vc)
 	return true;
 }
 
+#if CONFIG_GPS_UTM
+// Projected again only when the position moves: the page redraws several times a second
+static bool draw_utm(const ui_position_t *p, int *y)
+{
+	static int32_t lat, lon;
+	static bool valid, cached;
+	static utm_t u;
+	if (!cached || lat != p->lat_e7 || lon != p->lon_e7) {
+		lat = p->lat_e7;
+		lon = p->lon_e7;
+		valid = utm_from_e7(lat, lon, &u);
+		cached = true;
+	}
+	if (!valid)
+		return row(y, "UTM", "-", ui_col.dim);
+
+	char buf[24];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_u32(&b, u.zone, 1);
+	sb_chr(&b, u.south ? 'S' : 'N');
+	sb_chr(&b, ' ');
+	sb_u32(&b, u.east, 1);
+	sb_chr(&b, 'E');
+	if (!row(y, "UTM", buf, ui_col.fg))
+		return false;
+	sb_init(&b, buf, sizeof buf);
+	sb_u32(&b, u.north, 1);
+	sb_chr(&b, 'N');
+	return row(y, "", buf, ui_col.fg);
+}
+#endif
+
+static bool draw_coordinates(const ui_position_t *p, int *y, int32_t format, bool grid_in_heading)
+{
+#if CONFIG_GPS_UTM
+	if (format == UI_POS_UTM)
+		return draw_utm(p, y);
+#endif
+	if (format == UI_POS_GRID) {
+		if (grid_in_heading)
+			return true;
+		char loc[7];
+		locator(loc, p->lat_e7, p->lon_e7);
+		return row(y, TR(WORD_GRID, "Grid"), loc, ui_col.fg);
+	}
+	void (*coord)(sbuf_t *, int32_t, char, char) = format == UI_POS_DMS ? sb_dms : sb_coord;
+	char buf[24];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	coord(&b, p->lat_e7, 'N', 'S');
+	if (!row(y, TR(GPS_LABEL_LAT, "Lat"), buf, ui_col.fg))
+		return false;
+	sb_init(&b, buf, sizeof buf);
+	coord(&b, p->lon_e7, 'E', 'W');
+	return row(y, TR(GPS_LABEL_LON, "Lon"), buf, ui_col.fg);
+}
+
 static void draw_status(const ui_position_t *p, int y)
 {
 	char buf[32];
 	sbuf_t b;
 	const font_t *big = gfx_width() >= 200 ? ui_layout.large : ui_layout.medium;
-	bool grid = page_count() == PG_GRID && p->fix;	// the Grid page's facts here too
+	bool grid = page_count() == PG_GRID && p->fix;	// tall panels have no separate Grid page
 	gfx_text(big, 0, y, fix_word(p), p->fix ? ui_col.rx : ui_col.warn);
 	if (grid) {
 		char loc[7];
@@ -168,6 +228,20 @@ static void draw_status(const ui_position_t *p, int y)
 		gfx_text(big, gfx_width() - gfx_text_width(big, loc) - 2, y, loc, ui_col.fg);
 	}
 	y += big->h + 1;
+	// Keep the speed and coordinates above secondary data on displays with few rows.
+	if (p->fix && p->speed_kmh != 0xFFFFu) {
+		sb_init(&b, buf, sizeof buf);
+		sb_u32(&b, p->speed_kmh, 1);
+		sb_str(&b, " km/h");
+		if (p->course != 0xFFFFu) {
+			sb_chr(&b, ' ');
+			sb_compass(&b, p->course);
+		}
+		if (!row(&y, TR(LABEL_SPEED, "Speed"), buf, ui_col.fg))
+			return;
+	}
+	if (p->fix && !draw_coordinates(p, &y, ui_svc_setting_get(UI_SET_POS_FORMAT), grid))
+		return;
 	sb_init(&b, buf, sizeof buf);
 	sb_u32(&b, p->sats, 1);
 	sb_str(&b, TR(GPS_BODY_USED, " used, "));
@@ -175,45 +249,12 @@ static void draw_status(const ui_position_t *p, int y)
 	sb_str(&b, TR(GPS_BODY_SEEN, " seen"));
 	if (!row(&y, TR(GPS_LABEL_SATS, "Sats"), buf, ui_col.fg))
 		return;
-	if (p->fix) {
+	if (p->fix && p->alt_ok) {
 		sb_init(&b, buf, sizeof buf);
-		sb_coord(&b, p->lat_e7, 'N', 'S');
-		if (!row(&y, TR(GPS_LABEL_LAT, "Lat"), buf, ui_col.fg))
+		sb_i32(&b, p->alt_m);
+		sb_str(&b, " m");
+		if (!row(&y, TR(GPS_LABEL_ALT, "Alt"), buf, ui_col.fg))
 			return;
-		if (grid) {
-			sb_init(&b, buf, sizeof buf);
-			sb_dms(&b, p->lat_e7, 'N', 'S');
-			if (!row(&y, "   ", buf, ui_col.dim))
-				return;
-		}
-		sb_init(&b, buf, sizeof buf);
-		sb_coord(&b, p->lon_e7, 'E', 'W');
-		if (!row(&y, TR(GPS_LABEL_LON, "Lon"), buf, ui_col.fg))
-			return;
-		if (grid) {
-			sb_init(&b, buf, sizeof buf);
-			sb_dms(&b, p->lon_e7, 'E', 'W');
-			if (!row(&y, "   ", buf, ui_col.dim))
-				return;
-		}
-		if (p->alt_ok) {
-			sb_init(&b, buf, sizeof buf);
-			sb_i32(&b, p->alt_m);
-			sb_str(&b, " m");
-			if (!row(&y, TR(GPS_LABEL_ALT, "Alt"), buf, ui_col.fg))
-				return;
-		}
-		if (p->speed_kmh != 0xFFFFu) {
-			sb_init(&b, buf, sizeof buf);
-			sb_u32(&b, p->speed_kmh, 1);
-			sb_str(&b, " km/h");
-			if (p->course != 0xFFFFu) {
-				sb_chr(&b, ' ');
-				sb_compass(&b, p->course);
-			}
-			if (!row(&y, TR(LABEL_SPEED, "Speed"), buf, ui_col.fg))
-				return;
-		}
 	}
 	if (p->hdop10 != 0xFFFFu && p->fix) {
 		sb_init(&b, buf, sizeof buf);
