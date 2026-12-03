@@ -27,7 +27,7 @@
                                                 the YSF DG-IDs (CONFIG_YSF; RAM only, view section ysf)
     rfoundry_debug.py radio m17 [can=N] [any=0|1] [dst=CALL|ALL]
                                                 the M17 settings (CONFIG_M17; RAM only, view section m17)
-    rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
+    rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..volume.max) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
     rfoundry_debug.py chip                           chip ID, flash size, UID, option bytes (RDP, write protection)
     rfoundry_debug.py dump --addr A --len N -o F     read flash or another readable window to a file (debuglink.md 3.10)

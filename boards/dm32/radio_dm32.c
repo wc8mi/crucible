@@ -945,7 +945,7 @@ static void volume(uint8_t percent)
 	}
 	vol_muted = step == 0;
 	vol_step = (uint8_t)step;
-	uint8_t code = hrc7000_dac_code(hrc7000_volume_db(step, RADIO_VOLUME_DEFAULT, RADIO_VOLUME_MAX, 12));
+	uint8_t code = hrc7000_dac_code(board_volume_db(step));
 	if (fd.bus != NULL) {
 		hrc7000_set_dac_gain(&modem, code);
 	} else {

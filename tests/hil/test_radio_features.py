@@ -26,9 +26,10 @@ Pass criteria:
   vibe.played grows by 1 within 1 s and vibe.busy falls back to 0 within 3 s; without one vibe.played stays put.
 - test_volume_op: RADIO op 30 (the speaker volume). volume.src none (no software volume): the op answers
   unavailable (and volume.knob, where the radio reads its knob, is 0..100). knob: step 3 gives volume.src=override,
-  volume.override=3 and volume.sent=19 (round(3 * 100 / volume.max)) within 1 s, then "knob" gives volume.src=knob and
+  volume.override=3 and volume.sent=round(3 * 100 / volume.max) (9 at 32 steps) within 1 s, then "knob" gives volume.src=knob and
   override -1. soft: step 3 gives volume.step=3 and
-  volume.sent=19, and the old step is put back (the op stores it like the UI).
+  the same volume.sent, and the old step is put back (the op stores it like the UI). A step over volume.max answers bad
+  argument.
 - test_zone_scan_cancel: (zone of 2+ channels) scan=zone within 1 s; at least 2 different zone positions within 4 s
   unless the scan stopped on a busy channel (scan_phase probe / hold / resume); CANCEL: scan=off and back on the
   starting position within 1 s.
@@ -287,6 +288,9 @@ def test_volume_op(radio):
         return
     vmax = as_int(f0["volume.max"], 16)
     want = (3 * 100 + vmax // 2) // vmax
+    with pytest.raises(DebugLinkError) as e:
+        radio.link.volume(vmax + 1)
+    assert e.value.status == 2, e.value     # bad argument: over volume.max
     if src == "knob":
         radio.link.volume(3)
         try:
