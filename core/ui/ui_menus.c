@@ -7903,6 +7903,17 @@ static const int16_t v_speaker[] = { SPEAKER_RADIO, SPEAKER_MIC, SPEAKER_ALL };
 static const tr_id_t n_speaker[] = { TRN(SPEAKER_VALUE_RADIO, "Radio"), TRN(SPEAKER_VALUE_MIC, "Mic speaker"),
 				     TRN(SPEAKER_VALUE_BOTH, "Both") };
 
+// Settings > Sound > FM receive level: dB on the board's FM output stage (hal_radio_t.fm_rx_level). The board offers
+// some of these (its top and step); OK skips the others
+static const int16_t v_fm_rx_level[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+static const tr_id_t n_fm_rx_level[] = {
+	TRX(FM_RX_LEVEL_VALUE_0, "0 dB"), TRX(FM_RX_LEVEL_VALUE_1, "+1 dB"), TRX(FM_RX_LEVEL_VALUE_2, "+2 dB"),
+	TRX(FM_RX_LEVEL_VALUE_3, "+3 dB"), TRX(FM_RX_LEVEL_VALUE_4, "+4 dB"), TRX(FM_RX_LEVEL_VALUE_5, "+5 dB"),
+	TRX(FM_RX_LEVEL_VALUE_6, "+6 dB"), TRX(FM_RX_LEVEL_VALUE_7, "+7 dB"), TRX(FM_RX_LEVEL_VALUE_8, "+8 dB"),
+	TRX(FM_RX_LEVEL_VALUE_9, "+9 dB"), TRX(FM_RX_LEVEL_VALUE_10, "+10 dB"), TRX(FM_RX_LEVEL_VALUE_11, "+11 dB"),
+	TRX(FM_RX_LEVEL_VALUE_12, "+12 dB"),
+};
+
 static const set_item_t s_sound[] = {
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
@@ -7920,6 +7931,9 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
 	// Only on a board with more than one speaker (set_hidden)
 	LIST(TRN(SET_LABEL_SPEAKER, "Speaker"), "speaker microphone route", UI_SET_SPEAKER, v_speaker, n_speaker),
+	// Only on a board with an FM output stage of its own (set_hidden)
+	LIST(TRN(SET_LABEL_FM_RX_LEVEL, "FM receive level"), "loudness gain quiet", UI_SET_FM_RX_LEVEL, v_fm_rx_level,
+	     n_fm_rx_level),
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
@@ -8455,6 +8469,8 @@ static bool set_hidden(const set_item_t *s)
 	if (s->type != ST_ACTION && s->id == UI_SET_SPEAKER)	// one speaker: nothing to pick
 		return board.audio == NULL || board.audio->speaker_route == NULL ||
 		       (board.audio->speakers & SPEAKER_ALL) != SPEAKER_ALL;
+	if (s->type != ST_ACTION && s->id == UI_SET_FM_RX_LEVEL)	// no FM output stage of the board's own
+		return !hal_fm_rx_level_offered(board.radio);
 #if CONFIG_RX_EXT
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands
@@ -9117,9 +9133,12 @@ static bool set_list_edits(const set_item_t *s)
 }
 
 // Whether a list row offers value v on this radio: a key's slot skips what it can't hold (a home key: Monitor, Tone
-// burst); Knob skips Volume where a volume knob sets the volume
+// burst); Knob skips Volume where a volume knob sets the volume; the FM receive level skips the levels this radio
+// doesn't offer
 static bool set_value_offered(const set_item_t *s, int32_t v)
 {
+	if (s->id == UI_SET_FM_RX_LEVEL)
+		return hal_fm_rx_level_ok(board.radio, (int)v);
 #if CONFIG_KEY_ASSIGN
 	if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST)
 		return ui_svc_key_offered(s->id, v);
