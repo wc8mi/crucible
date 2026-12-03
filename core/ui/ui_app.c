@@ -273,6 +273,28 @@ void ui_go_home(void)
 	dirty = true;
 }
 
+#if CONFIG_SATELLITE_TLE
+// A key set to Satellite (KEYFN_SATELLITE, docs/spec/ui.md 3.1). Tracking runs only while the live screen is on the
+// stack (satellite.md 5), so while it is there the key goes back down to it instead of opening a second one, whose Back
+// would stop the session. Else Tools > Satellite's pass list. On a satellite screen the key goes Home, as Back would
+// end there
+static void satellite_key(void)
+{
+	if (stack[sp].scr == SCR_SATELLITE || stack[sp].scr == SCR_SATELLITE_PASSES) {
+		ui_go_home();
+		return;
+	}
+	for (uint8_t i = sp; i > 0; i--) {
+		if (stack[i].scr == SCR_SATELLITE) {
+			while (sp > i)
+				ui_pop();
+			return;
+		}
+	}
+	ui_push(SCR_SATELLITE_PASSES, 0);
+}
+#endif
+
 // --- filtered lists (SF_FILTER): the rows whose label matches the T9 keys typed ---
 
 // With keys typed the list is the first UI_FILTER_MAX matches. With none it is every row, so a long list (1024
@@ -2902,6 +2924,11 @@ void ui_app_key(const input_event_t *ev)
 #if CONFIG_YSF
 		case ACT_YSF_ROOMS:
 			ui_rooms_open();
+			return;
+#endif
+#if CONFIG_SATELLITE_TLE
+		case ACT_SATELLITE:
+			satellite_key();
 			return;
 #endif
 #if CONFIG_DMR

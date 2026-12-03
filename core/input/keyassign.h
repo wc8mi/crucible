@@ -48,6 +48,7 @@ typedef enum {
 	KEYFN_YSF_ROOMS,	// the Rooms page (CONFIG_YSF; on a YSF channel)
 	KEYFN_KNOB_ZONE,	// the encoder on Home steps zones, and back (a radio with an encoder; not saved)
 	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone (a radio with an encoder)
+	KEYFN_SATELLITE,	// Tools > Satellite, or the live screen while tracking (CONFIG_SATELLITE_TLE)
 	KEYFN_COUNT
 } keyfn_t;
 
