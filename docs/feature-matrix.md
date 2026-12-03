@@ -202,6 +202,7 @@ is `tools/bringup.py list --radio <id>`.
 | `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_meter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `rssi_graph` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `sql_tone_hold` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
@@ -354,6 +355,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MIC_AUTO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SQL_TONE_HOLD` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `P25_TRUNK` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ |
@@ -397,6 +399,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Mic test: Settings > Talk & listen > Mic test meters speech after Mic gain, with the transmitter off, and gives a verdict | `MIC_TEST` | 4,340 | 5,100 | Digital voice only; FM isn't measured. Receive is paused while it is open. About 96 B of RAM ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
 | Mic input auto: learns the analog Mic input step while you talk, kept across power-off; My radio shows it and resets it | `MIC_AUTO` | 1,940 | — | Steps down on a clip, toward -25 dBFS on speech; digital voice paths feed it; FM transmit feeds it on a board with `hal_radio_t.fm_mic_level` (DM-32UV), else transmits at the learned step unmetered. Needs `TX_MIC_LIMITER` and `RX_AGC`; does something only on a board with `hal_radio_t.mic_input` ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
 | Mic AGC and both Digital AGC switches set On after each firmware change | `AUDIO_AGC_ON_UPDATE` | 92 | — | A downstream opinion: off in this tree's defaults, on in Crucible (`config/crucible.mk`). The settings record keeps the last build that started (`fw_build`); the user's Off stays until the next firmware change. The same start turns DMR privacy off and sets Speaker back to the board's default. See [ADR 003, revision 1](crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update) |
+| Experimental squelch: the RX tone holds an FM squelch through fades | `SQL_TONE_HOLD` | 808 | 808 | Off in this tree's defaults, on in Crucible (`config/crucible.mk`). The setting is On by default on the DM-32 and DM-36 (`board_t.sql_tone_hold_default`, the update included), Off on the others. See [radio-features.md](spec/radio-features.md) 3.5 |
 | P25 transmit microphone AGC | `P25_TX_AGC` | — | — | The P25 TX level enables automatic PCM gain and peak protection before IMBE encoding: the radio's TX default (-30 dBFS) while Digital AGC TX is On (the default). See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
 | Rich DMR and P25 caller identity in single and dual Home | `CALLER_DETAILS` | — | — | Needs `DMR`; preserves the numeric ID with database callsign and name. P25 labels require its opt-in lookup setting. Shares the deferred cache with `P25_ID_LOOKUP` ([p25.md](spec/p25.md) 7.3.1) |
 | Optional P25 caller names from private contacts and the DMR ID database | `P25_ID_LOOKUP` | — | — | Needs `P25`; shares the deferred label cache with `CALLER_DETAILS`. The Talk & listen option is off by default. Host tested; radio listening check pending ([p25.md](spec/p25.md) 7.3.1) |

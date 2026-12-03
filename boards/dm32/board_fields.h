@@ -18,6 +18,7 @@
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
 	.rx_agc_default_db = -30,
 	.tx_level_default_db = -30,	// -26 before the AMBE path removed the mic's DC (ADR 003, revision 1)
+	.sql_tone_hold_default = true,	// Experimental squelch On: a repeater's tone holds through fades (u111, 2026-12-03)
 	.display = &dm32_display,
 	.input = &dm32_input,
 	.keymap = keymap,

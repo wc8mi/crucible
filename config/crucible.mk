@@ -33,9 +33,10 @@ CONFIG_DSTAR ?= $(CONFIG_P25)
 # Voice prompts from a voice pack (u80, ADR 011, docs/spec/voice-prompts.md): on in every Crucible build of a radio
 # with a voice area; it speaks only once a pack is loaded. About 8.4 KB on the STM32F4 radios and 9 KB on the C-SKY one
 # (2026-12-03). A board that lists it as not written (no voice area yet) keeps it off: this file is read before that
-# list's defaults. CONFIG_VOICE_PROMPTS=n on the command line builds without it; CI builds that too
+# list's defaults. CONFIG_VOICE_PROMPTS=n on the command line builds without it; CI builds that too. It plays through
+# the beeper, so it follows CONFIG_BEEP (recursive: features.mk's default is read at use), as SIG_TONES does
 ifeq ($(filter VOICE_PROMPTS,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
-CONFIG_VOICE_PROMPTS ?= y
+CONFIG_VOICE_PROMPTS ?= $(CONFIG_BEEP)
 endif
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
@@ -54,6 +55,13 @@ CONFIG_NET_RIGCTL ?= n
 CONFIG_MDNS ?= n
 CONFIG_TFTP ?= n
 MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
+# Voice capture, a receive-test diagnostic no release ships (about 270 B), stays out of their maximal build: with
+# every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
+# compile it
+MAXIMAL_SKIP += VOICE_CAPTURE
+# The Backlight tests too, a bench tool off in every release: with the Experimental squelch (about 810 B, on in their
+# default builds) the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
+MAXIMAL_SKIP += BACKLIGHT_TEST
 endif
 
 # Out of the maximal build as well: switches no Crucible build ships (off in config/features.mk). Italian with the
@@ -69,3 +77,6 @@ CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
 # signal meter it reads; built off in CI (crucible.toml [ci] matrix)
 CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
+# Experimental squelch (Regula u111): a setting, On by default on the boards that set board_t.sql_tone_hold_default
+# (KF8S, 2026-12-03, after a walk-around), Off on the others. FM only: off with FM
+CONFIG_SQL_TONE_HOLD ?= $(CONFIG_FM)

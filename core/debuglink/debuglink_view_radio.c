@@ -346,6 +346,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case DL_SETTING_VOICE_LEVEL: if (v > SETTINGS_VOICE_LEVEL) return false; s->voice_level = (uint8_t)v; break;
 	case DL_SETTING_VOICE_PHONETIC: if (v > 1) return false; s->voice_phonetic = v != 0; break;
 #endif
+	case DL_SETTING_TONE_HOLD: if (v > 1) return false; s->tone_hold = v != 0; break;
 	default: return false;
 	}
 	return true;
@@ -883,6 +884,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			position_gps_enable(v != 0);
 #endif
 			return DL_ST_OK;
+		}
+		if (a[0] == DL_SETTING_TONE_HOLD && !CONFIG_SQL_TONE_HOLD) {
+			return DL_ST_UNAVAILABLE;
 		}
 		radio_settings_t s;
 		radio_get_settings(&s);

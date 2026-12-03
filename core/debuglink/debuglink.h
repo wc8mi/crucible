@@ -150,12 +150,13 @@ enum {
 #define DL_SETTING_TONES_OFF	36u	// Settings > Sound tones (radio_settings_t.tones_off)
 #define DL_SETTING_GPS		37u	// Settings > Location > GPS (settings_t.gps, board_t.gps)
 #define DL_SETTING_REF_TRIM_VHF	38u	// the VHF reference trim, as DL_SETTING_REF_TRIM
-// radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's
+// radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's (123-124 are taken in later releases)
 #define DL_SETTING_MDC_ID	120u	// the radio-wide MDC-1200 ID (radio_settings_t.fm_mdc_id)
 #define DL_SETTING_MDC_WHEN	121u	// when it is sent (fm_mdc_when: 1 start, 2 end)
-#define DL_SETTING_MDC_ROGER	122u	// the XTS 3000 roger (fm_mdc_roger: 0 off, 1 on)
+#define DL_SETTING_MDC_ROGER	122u	// the ID at the end in place of the roger beep (fm_mdc_roger: 0 off, 1 on)
 #define DL_SETTING_VOICE_LEVEL	123u	// Voice prompts (voice_level: 0 off .. 3)
 #define DL_SETTING_VOICE_PHONETIC 124u	// Callsigns (voice_phonetic: 0 letters, 1 phonetic)
+#define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,

@@ -34,11 +34,15 @@ static const hal_flash_map_t map = {
 };
 
 #ifdef POWER_BYTES
-// A board whose levels changed and that set power_bytes for its old ones (board.h): stored levels are remapped, not reset
+// A board whose levels changed and that set power_bytes for its old ones (board.h): stored levels are remapped, not reset.
+// It also has the Experimental squelch On by default (board_t.sql_tone_hold_default)
 static const uint8_t power_bytes[] = { 1, 5, 6, 8, 10 };
-const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5, .power_bytes = power_bytes };
+const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5, .power_bytes = power_bytes,
+			.sql_tone_hold_default = true };
+#define FM_DEFAULT	(SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD)
 #else
 const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
+#define FM_DEFAULT	SETTINGS_FM_SET
 #endif
 
 static void boot(void)
@@ -1744,6 +1748,69 @@ static void test_settings_p25_default(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// The FM flags (byte 463; the Experimental squelch, SETTINGS_FM_TONE_HOLD): the board's default until the user chooses
+// (FM_DEFAULT: On on a board with sql_tone_hold_default); a record from before the setting (no SETTINGS_FM_SET: older
+// releases wrote 463 as 0), before the P25 block or with another firmware's marker takes the default once; a choice
+// is kept across a save, Off too; bits this firmware doesn't know read 0
+static void test_settings_fm_flags(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.fm_flags == FM_DEFAULT);
+
+	settings_t set = d;
+	set.fm_flags = SETTINGS_FM_SET;		// the user's Off
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.fm_flags == SETTINGS_FM_SET);
+	settings_begin()->squelch = 6;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.fm_flags == SETTINGS_FM_SET);
+
+	set.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;	// the user's On
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD));
+
+	// An upgrade: byte 463 written 0 by the release before. The board's default, kept once saved; then the user's Off
+	settings_t old = d;
+	old.fm_flags = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+	settings_begin()->fm_flags = SETTINGS_FM_SET;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.fm_flags == SETTINGS_FM_SET);
+	old.fm_flags = SETTINGS_FM_TONE_HOLD;	// a test build that wrote the bit without the mark: the default too
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+
+	boot_audio_record(&set, PRE_P25_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+
+	settings_t foreign = set;
+	foreign.p25_marker = 0x11;
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+
+	settings_t wild = set;
+	wild.fm_flags = 0xFF;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD));
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The VHF reference trim (radio-features.md 6.1): an update from the single trim gives VHF the value it had, from a
 // record of this firmware with the P25 block (whose two reserved bytes it takes) or one from before the block; a
 // record that has its own VHF value keeps it, a value of 0 too
@@ -2426,6 +2493,7 @@ int main(void)
 	test_settings_nxdn_default();
 	test_settings_p25_default();
 	test_settings_mdc();
+	test_settings_fm_flags();
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
 	test_settings_click_suppress();
