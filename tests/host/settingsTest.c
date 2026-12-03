@@ -1619,7 +1619,7 @@ static void p25_block_is_default(const settings_t *s)
 }
 
 // The radio-wide MDC-1200 ID (radio-features.md 3.8): kept across a save; a record from before it reads none, off;
-// bits of mdc_when past start and end are dropped; the XTS 3000 roger is kept, and a value other than 1 reads off
+// bits of mdc_when past start and end are dropped; the MDC roger is kept, and a value other than 1 reads off
 static void test_settings_mdc(void)
 {
 	settings_t set;

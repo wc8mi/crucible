@@ -5014,9 +5014,9 @@ msgid "Talkgroup"
 msgstr "Grupo"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_XTS_ROGER"
-msgid "XTS 3000 roger"
-msgstr "Roger XTS 3000"
+msgctxt "SET_LABEL_MDC_ROGER"
+msgid "MDC roger"
+msgstr "Roger MDC"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"
