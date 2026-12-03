@@ -452,6 +452,8 @@ spec = "docs/spec/radio-features.md"
 [feature.voice_prompts]
 switch = "VOICE_PROMPTS"
 spec = "docs/spec/voice-prompts.md"
+source = ["core/voice", "core/debuglink/debuglink_view_vprompt.c"]
+manual = ["With a voice pack loaded, hold SK3 on Home: the radio speaks the channel, the mode and the battery. Listen for clipped or skipped clips."]
 
 [feature.gps_sky]
 switch = "GPS_SKY"

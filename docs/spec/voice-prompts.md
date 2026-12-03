@@ -16,16 +16,19 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Loading a pack (CPS-fast, the flasher) | Not written |
 | Phrase list (`core/ui/voice/phrases.txt`, 2.1), the sentence builder (9), the tool's `say` with the same rules | Written, host tested against each other |
 | Voice catalogs for other languages, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
-| Settings, key actions, the flasher's Voice prompts page | Not written |
+| Settings, Say again and Say status, the debug link's `vprompt` view and RADIO op, About (10) | Written, host tested |
+| Prompts as the UI moves (levels 1 to 3), DMR ducking | Not written |
+| The flasher's Voice prompts page | Not written |
 
 `CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
-the firmware builds the reader, the decoder, the player and the sentence builder; nothing asks for a prompt yet.
+the firmware builds the reader, the decoder, the player, the sentence builder, the settings and the two key actions
+(10). The UI does not speak on its own yet.
 
 ## 2. Keys
 
 A prompt is named by a key, as translated text is: capital letters, digits and underscores, starting with a letter.
-A prompt for text the screen shows uses that text's `TR` key (`SET_SOUND_TITLE`). Speech with no screen text uses a
-`VOICE_` key:
+A prompt for text the screen shows uses that text's `TR` key (`SET_LABEL_VOICE_PROMPTS`). Speech with no screen text
+uses a `VOICE_` key:
 
 | Key | Speech |
 |---|---|
@@ -36,8 +39,13 @@ A prompt for text the screen shows uses that text's `TR` key (`SET_SOUND_TITLE`)
 | `VOICE_MEGAHERTZ` | The unit after a typed frequency |
 | `VOICE_WORD_<WORD>` | A word said as a word in a name ("REPEATER"). Aliases are more keys for the same clip ("RPT") |
 
-The firmware and the pack name a clip by the 32-bit FNV-1a hash of its key's ASCII (offset basis 0x811C9DC5, prime
-0x01000193). The tool refuses two keys with one hash. A key the pack lacks is skipped, so a pack from a newer phrase
+The firmware and the pack name a clip by a 32-bit FNV-1a hash (offset basis 0x811C9DC5, prime 0x01000193). A `VOICE_`
+key's clip is the hash of the key's ASCII. A `TR` key's clip is the hash of its English text, as `tr_en(id)` returns
+it (`voice_tr_hash`, `core/voice/voice_tr.h`): an English-only build has no key to hash, and a table of key hashes
+would cost flash in every build. Keys with the same English share one clip. In another language that is wrong where
+the two keys translate differently, so `voice_pack.py build` warns for the pack's language and `voice_pack.py
+collisions` for every catalog, naming both keys. A translated build could move to a table of the phrase list's keys
+later if the warnings show up in practice. The tool refuses two keys with one hash. A key the pack lacks is skipped, so a pack from a newer phrase
 list plays on older firmware, and the reverse.
 
 ### 2.1 Phrase list
@@ -201,6 +209,7 @@ tool's `say` follows the same rules.
 | `voice_say_name(text, phonetic)` | A channel, zone or talkgroup name. Its words break at spaces and `-` `/` `_`. A word of letters only, at most 24, that the pack has as `VOICE_WORD_<WORD>` is said as a word; any other is spelled |
 | `voice_say_number(n)` | Digit by digit, `VOICE_MINUS` first when negative |
 | `voice_say_freq(hz, unit)` | Megahertz digit by digit with `VOICE_POINT`, the fraction's trailing zeros dropped with one digit kept (146.940 MHz is "1 4 6 point 9 4"), `VOICE_MEGAHERTZ` after when `unit` |
+| `voice_say_status(name, hz, mode, battery, phonetic)` | Say status (10): the channel name, or the VFO frequency with the unit; the mode spelled, never phonetic ("D M R"); then `VOICE_BATTERY`, the percentage and `VOICE_PERCENT` when the radio has a battery |
 
 Spelling takes the ASCII letters, digits and points of a token, case ignored; other characters are skipped. Each
 symbol takes the clip for its place among the token's symbols: the first initial, the last final, the rest medial, a
@@ -209,3 +218,35 @@ lone symbol final. A point counts as a place.
 A symbol tries, in order: its place's clip, the medial clip, the plain key (`VOICE_LETTER_K`). With `phonetic`, a
 letter tries the three `VOICE_NATO_` keys first, then the letter's. A symbol with none of them is skipped and counted
 once. A pack made for an older phrase list therefore still speaks what it can.
+
+## 10. Settings and requests
+
+| Setting | Values | Store |
+|---|---|---|
+| Settings > Sound > Voice prompts | Off, 1, 2, 3: how much the UI speaks (2.1's levels) | `settings_t.voice_flags` bits 0-1 |
+| Settings > Sound > Callsigns | Letters, Phonetic: how a callsign or name is spelled | `voice_flags` bit 2 |
+
+`voice_flags` is byte 461 of page 1, formerly reserved. A record from before reads 0: Off, Letters
+([settings-store.md](settings-store.md)). A build without the switch keeps the old Voice prompts row, which says the
+build lacks them.
+
+The radio task does all the work. The UI and the debug link post `RREQ_SAY` (`radio_req_say`) and return:
+
+| Request | Does |
+|---|---|
+| Say again | Plays the last sentence again. While a sentence plays, stops it |
+| Say status | `voice_say_status` for the channel or VFO shown |
+| A key (debug link only) | One clip by its hash |
+
+An explicit request speaks at every Voice prompts level, Off included: the user asked. Nothing speaks while PTT is
+pressed or the radio transmits. A sentence the pack has none of, or no pack, sounds the error beep.
+
+Say again and Say status are key functions 28 and 29 (`KEYFN_SAY_AGAIN`, `KEYFN_SAY_STATUS`) for a press or a long
+press of any assignable key, and a long press of SK3 is Say status. A build without the switch refuses both functions.
+There is no power-on key for voice prompts: no key is free at power-on on every radio, so a blind user turns them on
+in Settings or with a key function set in the codeplug.
+
+The pack loads, header only, when the radio task starts. About shows its language and version ("Voice pack: en
+202612031", or none). The debug link's `vprompt` view, its RADIO op 120 and the support info's `voice.*` keys show the
+rest ([debuglink.md](debuglink.md)).
+

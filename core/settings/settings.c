@@ -38,6 +38,7 @@ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 star
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
 _Static_assert(offsetof(settings_t, ref_trim_vhf_ppb) == 458, "ref_trim_vhf_ppb: the P25 block's reserved bytes");
 _Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offset (Crucible)");
+_Static_assert(offsetof(settings_t, voice_flags) == 461, "Voice prompts offset (Crucible)");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
@@ -309,6 +310,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 {
 	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
+		s->voice_flags = 0;	// Voice prompts Off, Callsigns Letters
 		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
 	}
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
@@ -473,6 +475,7 @@ settings_load_t settings_init(void)
 		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		live.mdc_when &= SETTINGS_MDC_WHEN_MASK;	// a shorter record left the defaults: none, off
 		live.mdc_roger = live.mdc_roger == 1u;	// 0 before it: off
+		live.voice_flags &= SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC;	// 0 before it: Off, Letters
 	}
 	storage_unlock();
 	saved = live;

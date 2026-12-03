@@ -12,6 +12,7 @@
 #include "voice/voice_pack.h"
 #include "voice/voice_play.h"
 #include "voice/voice_say.h"
+#include "voice_test_pack.h"
 #include "radio/beep.h"
 #include "storage/storage.h"
 
@@ -59,59 +60,16 @@ static bool mem_read(void *ctx, uint32_t off, void *out, uint32_t n)
 static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *p, uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
 
-// A pack of n clips, clip k named "K<k>" and holding k + 1 code bytes (all 0x77: the largest positive step) after a
-// header of predictor -1000 + k, index k. Returns its size
+// A pack of n clips, clip k named "K<k>" (voice_test_pack.h)
 static uint32_t make_pack(uint8_t *p, unsigned n)
 {
-	uint32_t hashes[16], sorted[16];
-	char key[8];
-	memset(p, 0, 4096);
+	static char names[16][8];
+	const char *keys[16];
 	for (unsigned k = 0; k < n; k++) {
-		snprintf(key, sizeof key, "K%u", k);
-		hashes[k] = sorted[k] = voice_key_hash(key);
+		snprintf(names[k], sizeof names[k], "K%u", k);
+		keys[k] = names[k];
 	}
-	for (unsigned a = 0; a < n; a++) {		// sort the hashes
-		for (unsigned b = a + 1; b < n; b++) {
-			if (sorted[b] < sorted[a]) {
-				uint32_t t = sorted[a]; sorted[a] = sorted[b]; sorted[b] = t;
-			}
-		}
-	}
-	uint32_t data_at = VOICE_PACK_INDEX_AT + n * VOICE_PACK_ENTRY, off = 0;
-	for (unsigned s = 0; s < n; s++) {
-		unsigned k = 0;
-		while (hashes[k] != sorted[s]) {
-			k++;
-		}
-		uint32_t len = VOICE_CLIP_HEADER + k + 1u;
-		uint8_t *e = p + VOICE_PACK_INDEX_AT + s * VOICE_PACK_ENTRY;
-		put32(e, sorted[s]);
-		put32(e + 4, off);
-		put32(e + 8, len);		// u24 and flags 0
-		uint8_t *c = p + data_at + off;
-		put16(c, (uint16_t)(int16_t)(-1000 + (int)k));
-		c[2] = (uint8_t)k;
-		memset(c + VOICE_CLIP_HEADER, 0x77, k + 1u);
-		off += len;
-	}
-	uint32_t total = data_at + off;
-	memcpy(p, "CVP1", 4);
-	p[4] = 1;
-	p[5] = 1;
-	put16(p + 6, 8000);
-	memcpy(p + 8, "en", 2);
-	put32(p + 16, 202612031u);
-	put32(p + 20, n);
-	put32(p + 24, VOICE_PACK_INDEX_AT);
-	put32(p + 28, n * VOICE_PACK_ENTRY);
-	put32(p + 32, data_at);
-	put32(p + 36, off);
-	put32(p + 40, total);
-	put16(p + 44, 70);
-	memcpy(p + VOICE_PACK_HEADER, "test voice", 10);
-	put32(p + 48, storage_crc32(0, p + VOICE_PACK_HEADER, total - VOICE_PACK_HEADER));
-	put32(p + 60, storage_crc32(0, p, 60));
-	return total;
+	return voice_test_pack(p, keys, n);
 }
 
 static void reseal(uint8_t *p)
@@ -609,6 +567,22 @@ static void test_say(const char *dir)
 	voice_say_freq(144000000u, true);		// one fraction digit kept; the fixture has no "megahertz"
 	CHECK(queue_is("VOICE_DIGIT_1_INITIAL VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_4_MEDIAL VOICE_POINT VOICE_DIGIT_0_FINAL"));
 	CHECK(voice_say_missed() == 1u);
+
+	// Say status: the channel's name (its words as words), the mode spelled, the battery
+	voice_say_begin();
+	voice_say_status("RPT 2", 0u, "M17", 80, false);
+	CHECK(queue_is("VOICE_WORD_REPEATER VOICE_DIGIT_2_FINAL VOICE_LETTER_M_INITIAL VOICE_DIGIT_1_MEDIAL "
+		       "VOICE_DIGIT_7_FINAL VOICE_BATTERY VOICE_DIGIT_8_INITIAL VOICE_DIGIT_0_FINAL VOICE_PERCENT"));
+	CHECK(voice_say_missed() == 0u);
+	voice_say_begin();				// the VFO: its frequency; no battery; Phonetic names, never the mode
+	voice_say_status("", 446006250u, "DMR", -1, true);
+	CHECK(queue_is("VOICE_DIGIT_4_INITIAL VOICE_DIGIT_4_MEDIAL VOICE_DIGIT_6_MEDIAL VOICE_POINT VOICE_DIGIT_0_MEDIAL "
+		       "VOICE_DIGIT_0_MEDIAL VOICE_DIGIT_6_MEDIAL VOICE_DIGIT_2_MEDIAL VOICE_DIGIT_5_FINAL "
+		       "VOICE_LETTER_D_INITIAL VOICE_LETTER_M_MEDIAL VOICE_LETTER_R_FINAL"));
+	CHECK(voice_say_missed() == 1u);		// "megahertz"
+	voice_say_begin();
+	voice_say_status("AB", 0u, NULL, -1, true);	// a name spelled phonetic where the pack has the words
+	CHECK(queue_is("VOICE_NATO_A_INITIAL VOICE_NATO_B_FINAL"));
 
 	// A sentence longer than the queue is cut at VOICE_QUEUE_MAX, counted as dropped, not missing
 	voice_stats_t st;

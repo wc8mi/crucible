@@ -81,6 +81,12 @@
 #else
 #define TL_MDC_PAGE ""
 #endif
+// Voice prompts add a Callsigns row under their own in Settings > Sound
+#if CONFIG_VOICE_PROMPTS
+#define SND_CS " down"
+#else
+#define SND_CS ""
+#endif
 // The P25 radio default's page row sits between NXDN's and Digital AGC RX
 #if CONFIG_P25
 #define TL_P25_PAGE " up"
@@ -2057,11 +2063,11 @@ static const flow_t flows[] = {
 	{ "S vibrate on a call alert", "", "alert:91", "vibes=1 vibe=1", 0, false },
 	// A call alert rings (ui_beep_t 4), with no setting of its own: Message tone off doesn't silence it
 	{ "S call alert tone", "", "alert:91", "beeps=1 beep=4", 0, false },
-	{ "S call alert tone, message tone off", "ok 7 1 down down down down down down down down down down ok long:back",
+	{ "S call alert tone, message tone off", "ok 7 1 down down down down down down down down down down" SND_CS " ok long:back",
 	  "alert:91", "set4=0 beep=4", 0, false },
 	{ "S vibrate on a private call", "", "privcall:91", "vibes=1 vibe=1", 0, false },
 	{ "S vibrate on an emergency", "", "emergency:91", "vibes=1 vibe=2", 0, false },
-	{ "S vibrate off", "ok 7 1 down down down down down down down down down down down ok long:back", "msg:9991234,Hi", "vibes=0 beep=2", 0,
+	{ "S vibrate off", "ok 7 1 down down down down down down down down down down down" SND_CS " ok long:back", "msg:9991234,Hi", "vibes=0 beep=2", 0,
 	  false },
 	{ "S low battery warning", "", "battery:14", "banner=Battery_14%", 0, false },
 	// What reaches the user lights the screen; the radio's own traffic doesn't (radio_view_wakes covers the radio side)
@@ -2081,7 +2087,20 @@ static const flow_t flows[] = {
 	  "screen=home privacy=1", 1, false },
 #endif
 	{ "S number typed", "", "ok 7 3 down down ok 3 ok", "sq=5 set12=3", 8, false },
-	{ "S voice prompts not built", "ok 7 1 down down down down down down down down down", "ok", "toast=Voice_prompts", 1, false },
+#define SND_VP	"ok 7 1 down down down down down down down down down"
+#if CONFIG_VOICE_PROMPTS
+	// Settings > Sound > Voice prompts and Callsigns (voice-prompts.md 10): a level Off to 3, letters or phonetic, kept
+	// over a power off
+	{ "S Voice prompts: Off", SND_VP, "", "focus=Voice_prompts shows=Off hides=Voice_prompts_are", 0, false },
+	{ "S Voice prompts: Off to 1", SND_VP, "ok", "focus=Voice_prompts set3=1", 1, false },
+	{ "S Voice prompts: 3 kept over a power off", SND_VP " ok ok ok reboot " SND_VP, "", "focus=Voice_prompts set3=3",
+	  0, false },
+	{ "S Callsigns: Letters, then Phonetic", SND_VP " down", "ok", "focus=Callsigns shows=Phonetic set205=1", 1, false },
+	{ "S Callsigns: Phonetic kept over a power off", SND_VP " down ok reboot " SND_VP " down", "",
+	  "focus=Callsigns shows=Phonetic", 0, false },
+#else
+	{ "S voice prompts not built", SND_VP, "ok", "toast=Voice_prompts", 1, false },
+#endif
 	{ "S mode tile in the VFO", "ok 4 up up ok", "quick 4", "toast=VFO:_DMR mode=dmr temporary=0 vfo=1", 2, false },
 	{ "S Copy to VFO key", "", "copykey", "vfo=1 screen=home toast=Copied_to_VFO", 1, false },
 	{ "S Copy to VFO key, long press", "", "long:copykey", "vfo=1 toast=Copied_to_VFO", 1, false },
@@ -2689,8 +2708,18 @@ static const flow_t flows_k[] = {
 	  "set47=24 shows=Knob:_zones", 1, false },
 	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
+#if CONFIG_VOICE_PROMPTS
+	// (Say again and Say status come after it in a build with voice prompts)
+	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=28 shows=Say_again", 1, false },
+	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	  "ok", "set47=29 shows=Say_status", 1, false },
+	{ "K top key hold wraps to default",
+	  "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=0", 1, false },
+#else
 	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=0", 1, false },
+#endif
 #else
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },

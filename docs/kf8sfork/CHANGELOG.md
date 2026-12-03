@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.10.0, not released yet
 
+- **Voice prompts: settings and two key functions** (Regula u80, builds with voice prompts). Settings > Sound >
+  Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic). Say again and Say status are key functions; hold
+  SK3 for Say status. Both speak at every level, Off included. About shows the voice pack's language and version.
+  The radio speaks only with a voice pack loaded, and the UI does not speak on its own yet.
+
 - **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
   the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
   (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug

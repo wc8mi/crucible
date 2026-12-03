@@ -217,7 +217,7 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "red": 6, "quick": 7, "star": 7, "context": 8, "hash": 8, "ptt": 19, "monitor": 20, "tt": 21,
            "talk_target": 21, "emergency": 22, "enc": 23, "user1": 24, "user2": 25, "user3": 26, "user4": 27,
            "volume": 36, "vfo_toggle": 37, "select_ab": 49, "knob_zone": 50,
-           "selector_toggle": 51, "tg_next": 52, "tg_prev": 53}
+           "selector_toggle": 51, "tg_next": 52, "tg_prev": 53, "say_again": 54, "say_status": 55}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
@@ -225,7 +225,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf",
-                 "m17", "txmic", "scan", "dstar", "dmrip"]
+                 "m17", "txmic", "scan", "dstar", "vprompt", "dmrip"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -254,6 +254,7 @@ OP_YSF = 44
 OP_M17_BENCH = 45
 OP_M17 = 46
 OP_SUBTONE_TX = 47
+OP_VOICE_SAY = 120                  # Crucible's ops start at 120
 SUBTONE_SOURCES = {"default": 0, "chip": 1, "pwm": 2}  # hal_radio_t.tx_subtone_src, RADIO op 47
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5, "dstar": 6}
@@ -280,7 +281,8 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "mdc_id": 120, "mdc_when": 121, "mdc_roger": 122}
+            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "mdc_id": 120, "mdc_when": 121, "mdc_roger": 122,
+            "voice_level": 123, "voice_phonetic": 124}
 
 
 class DebugLinkError(Exception):
@@ -1669,6 +1671,19 @@ class DebugLink:
         src = SUBTONE_SOURCES[source] if isinstance(source, str) else int(source)
         self.radio(OP_SUBTONE_TX, struct.pack("<BBB", src, int(level), 1 if flip_dcs else 0))
 
+    def voice_say(self, what):
+        """A voice prompt (RADIO op 120; docs/spec/voice-prompts.md 10): "again", "status", or a key, played as from
+        the key actions at any Voice prompts level. A VOICE_ key is hashed as its name; anything else is taken as the
+        English of a screen text (the clip of a TR key). The vprompt view shows the result. Raises DebugLinkError
+        without CONFIG_VOICE_PROMPTS."""
+        if what in ("again", "status"):
+            self.radio(OP_VOICE_SAY, struct.pack("<B", 0 if what == "again" else 1))
+            return
+        h = 0x811C9DC5
+        for b in what.encode("utf-8"):
+            h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+        self.radio(OP_VOICE_SAY, struct.pack("<BI", 2, h))
+
     def pa_keyup(self, dead_pm=None, knee_us=None, slope_us=None, window_us=None, settle_us=None, pa_us=None,
                  ease_pm=0, lift_pm=0):
         """The DMR PA key-up constants (RADIO op 37; docs/spec/pa-keyup.md), RAM only, from the next key-up: the dead
@@ -2439,6 +2454,10 @@ def cmd_radio(link, a):
         flip = "flip" in rest
         nums = [a for a in rest if a != "flip"]
         link.subtone_tx(args[0], int(nums[0], 0) if nums else 0, flip)
+    elif op == "say":                 # say again|status|KEY (a voice prompt, as from the key actions)
+        if not args:
+            raise SystemExit("say again|status|KEY")
+        link.voice_say(" ".join(args))
     elif op == "pa-keyrun":           # pa-keyrun KEY_MS GAP_MS DRIVE... (keys DMR itself, the board's constants)
         if len(args) < 3:
             raise SystemExit("pa-keyrun KEY_MS GAP_MS DRIVE...")
@@ -3467,7 +3486,7 @@ def main(argv=None):
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
-                                  "m17", "m17-bench", "roam", "subtone-tx"])
+                                  "m17", "m17-bench", "roam", "subtone-tx", "say"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",
