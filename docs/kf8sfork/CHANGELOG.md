@@ -9,6 +9,16 @@ v0.6.0, and what is queued for v0.7.0 and v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.10.0, not released yet
+
+- **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
+  the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
+  (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug
+  Editor offers that room on every DM-32 build, voice prompts on or off, since it can't tell which build a radio runs.
+  A database stored past 0xE00000 is not used on a build with voice prompts: the radio shows no names from it, and
+  the debug link's `iddb.too_big=1` says why. Load a smaller database. Channels, zones, contacts and settings do not
+  move.
+
 ## v0.8.0, not released yet
 
 - **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last

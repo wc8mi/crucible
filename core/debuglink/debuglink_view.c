@@ -19,6 +19,9 @@
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
+#if CONFIG_DMR
+#include "codeplug/dmr_iddb.h"
+#endif
 #if CONFIG_CLOCK
 #include "clock/clock.h"
 #endif
@@ -495,6 +498,15 @@ static void __attribute__((noinline)) cpkv_section(dl_text_t *t)
 }
 #endif
 
+#if CONFIG_DMR
+// 1: a DMR ID database is stored but runs past its room, so none is used: load it again, smaller (voice-prompts.md 7).
+// noinline: its header read stays off storage_section's frame
+static void __attribute__((noinline)) iddb_section(dl_text_t *t)
+{
+	dl_text(t, "iddb.too_big=%u\n", (unsigned)dmr_iddb_too_big());
+}
+#endif
+
 static void storage_section(dl_text_t *t)
 {
 	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign" };
@@ -506,6 +518,9 @@ static void storage_section(dl_text_t *t)
 
 	settings_get_stats(&ss);
 	storage_get_stats(&st);
+#if CONFIG_DMR
+	iddb_section(t);
+#endif
 	dl_text(t, "settings.load=%s\nsettings.dirty=%u\nsettings.seq=%u\n", ss.load < 5 ? loads[ss.load] : "?", ss.dirty,
 		(unsigned)ss.seq);
 	dl_text(t, "settings.saves=%u\nsettings.erases=%u\nsettings.failures=%u\n", (unsigned)ss.saves,
