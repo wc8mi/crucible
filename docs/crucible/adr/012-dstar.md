@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted (2026-12-03) |
 | Date | 2026-12-03 |
 | Target | 0.8.0 |
 | Decides | Which radios run D-STAR DV and how, the voice codec, what comes from DM32-nxdn-p25 and what we write, the channel kind and codeplug fields, the Codeplug Editor, the switch and its flash, routing without our hotspot, and the tests |
@@ -230,6 +230,22 @@ the engine must fit what M17 left, measured with the first build.
   | Stage 1 | Each of them sends voice, callsigns, a slow-data message and D-PRS to a Crucible radio |
   | Stage 2 | A Crucible radio sends to both: clean voice (against the reference), callsigns, late entry. Then a repeater or hotspot with a reflector link, and D-PRS seen on APRS |
 
+### 9. The owner's answers (2026-12-03)
+
+The owner took every recommended answer ("all recommended for the adrs, ok on ambe").
+
+| Question | Decided |
+|---|---|
+| 1. Codec | **A** by default: upstream's `mbe2400` improved with `ambe_dstar`'s pitch and voiced/unvoiced analysis. **B**, a slimmed `ambe_dstar`, if the host cross-check's numbers say so. Decided in stage 2, when the encoder is needed; the fork's `ambe2400` stays the fallback (Decision 3) |
+| 2. Radios | **All six**, receive first (Decision 1). The HR_C6000 radios stay untested in the bring-up records until a call works on air |
+| 3. Channel kind | **9**, as the fork |
+| 4. MY callsign | **Its own field** in My radio, filled from the YSF callsign on first use |
+| 5. D-PRS | **In 0.8.0, off by default** |
+| 6. Link and unlink | **UR values in channels only** in 0.8.0 |
+| 7. Our hotspot | **No D-STAR** in the hotspot |
+| 8. AMBE | **Confirmed by the owner:** shipping the first-generation AMBE codec for D-STAR is acceptable, as for IMBE |
+| 9. D-STAR radios for the end test | An Icom ID-52 and a Kenwood TH-D75 (Decision 8) |
+
 ## Options considered
 
 | Option | Why not |
@@ -251,28 +267,9 @@ the engine must fit what M17 left, measured with the first build.
 - A new FEC code in `core/fec` that other modes may use.
 - Transmit is binary FM with an RRC pulse, not true GMSK: interop rests on tests with Icom and Kenwood radios.
 
-## Open questions and recommended answers
-
-1. **Codec:** stage 1 needs only the decoder. The encoder is decided for stage 2 with the host cross-check's numbers: the fork's codec, mbelib and mutara-codecs' `ambe_dstar`
-   (the quality reference), measured on the same speech and frames, and listened to. Recommended: **A**, upstream's
-   `mbe2400` improved with `ambe_dstar`'s pitch and voiced/unvoiced analysis; **B**, a slimmed `ambe_dstar` (a few KB
-   of state, no 128 KB stack), if the numbers say so (Decision 3). The fork's `ambe2400` stays the fallback.
-2. **Radios:** all six in 0.8.0, or the DM-32 first? Recommended: **all six**, with the HR_C6000 radios marked
-   untested in the bring-up records until a call works on air. **Staging: decided** (2026-12-03): receive first on
-   every radio in 0.8.0, transmit after the owner's check (Decision 1).
-3. **Kind 9** to match the fork? Recommended: **yes**.
-4. **MY callsign:** its own field, or the radio name as the fork? Recommended: **its own field** in My radio, filled
-   from the YSF callsign on first use.
-5. **D-PRS** in 0.8.0? Recommended: **yes, off by default**; the fork has it written.
-6. **Link and unlink:** UR values in channels only, or a menu? Recommended: **channels only** in 0.8.0.
-7. **Our hotspot:** leave D-STAR out? Recommended: **yes**.
-8. **AMBE patents:** the first-generation AMBE codec is in RadioFoundry's tree under MIT, and IMBE is already in every
-   Crucible image. Recommended: the owner confirms that shipping it for D-STAR is acceptable, as for IMBE.
-9. **D-STAR radios for the end test: decided** (2026-12-03). An Icom ID-52 and a Kenwood TH-D75 (Decision 8).
-
 ## Plan
 
-1. Host cross-check against the fork's codec, mbelib and mutara-codecs (question 1). Test vectors from mutara-codecs.
+1. Host cross-check against the fork's codec, mbelib and mutara-codecs (Decision 9, 1). Test vectors from mutara-codecs.
 2. `core/fec` K=3 code; the air profile and fit; the soft modem's 2-level path at 4800 with host tests.
 3. Port the frame, stream, data and codeplug files with their tests; CREDITS.md.
 4. The engine and radio core glue; Home, the quick menu, My radio; the debug link view.
