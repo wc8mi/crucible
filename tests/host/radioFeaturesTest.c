@@ -1046,7 +1046,7 @@ static void test_beep_module(void)
 	CHECK(beep_pattern(BEEP_NONE, &segs) == 0 && beep_pattern(BEEP_COUNT, &segs) == 0);
 	for (int b = BEEP_KEY; b < BEEP_COUNT; b++) {
 		uint8_t n = beep_pattern((beep_t)b, &segs);
-		CHECK(n >= 1 && n <= BEEP_SEGS_MAX && (segs[0].hz != 0 || b == BEEP_SWEEP));	// the sweep starts silent
+		CHECK(n >= 1 && n <= BEEP_SEGS_MAX && (segs[0].hz != 0 || b == BEEP_SWEEP || b == BEEP_CALL_END));	// the sweep and the call end start silent
 	}
 
 	// Level 0 or BEEP_NONE: nothing
@@ -1140,12 +1140,12 @@ static void test_beep_module(void)
 	}
 	CHECK(beep_mix(blk));
 	CHECK(blk[0] == 1000 && blk[20] != 1000);
-	// 50+40+50 ms = 1120 samples = 7 blocks; the eighth is quiet
-	for (int i = 0; i < 6; i++) {
+	// 70+20+30+20+60 ms = 1600 samples = 10 blocks; the eleventh is quiet
+	for (int i = 0; i < 9; i++) {
 		CHECK(beep_mix(blk));
 	}
 	CHECK(!beep_mix(blk));
-	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last (the eighth was the first
+	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last (the eleventh was the first
 	// of them)
 	for (int i = 1; i < BEEP_ECHO_BLOCKS; i++) {
 		CHECK(beep_mic_echo());
@@ -4466,9 +4466,9 @@ static void test_dmr_beeps(void)
 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && aud.starts == starts);
 	ambe_voice_stats_t vs;
 	ambeVoiceGetStats(&vs);
-	// The permit is 7 blocks (BEEP_TX_PERMIT, 140 ms): muted from the block after the first to BEEP_ECHO_BLOCKS
+	// The permit is 10 blocks (BEEP_TX_PERMIT, 200 ms): muted from the block after the first to BEEP_ECHO_BLOCKS
 	// after the last
-	CHECK(vs.tx_mic_muted == 6 + BEEP_ECHO_BLOCKS);
+	CHECK(vs.tx_mic_muted == 9 + BEEP_ECHO_BLOCKS);
 	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted && v_enc_blocks > vs.tx_mic_muted + 10);
 	CHECK(v_enc_first == 1 && v_enc_last == v_enc_blocks);
 	req(RREQ_PTT, 0);

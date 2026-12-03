@@ -24,10 +24,12 @@
 // Distinct sounds (radio users tell them apart without looking, docs/ux/survey.md)
 static const beep_seg_t p_key[] = { { 1000, 25 } };
 static const beep_seg_t p_error[] = { { 400, 150 } };
-static const beep_seg_t p_permit[] = { { 1600, 50 }, { 0, 40 }, { 1600, 50 } };
-static const beep_seg_t p_permit_short[] = { { 1600, 80 } };	// the same pitch, once: it delays keying
+// The talk permit and call end tones are Dave's pick from a commercial radio's settings (2026-12-03): the permit three
+// 910 Hz tones (200 ms), the same before keying (BEEP_TX_PERMIT_SHORT: the key-up waits for all of it)
+static const beep_seg_t p_permit[] = { { 910, 70 }, { 0, 20 }, { 910, 30 }, { 0, 20 }, { 910, 60 } };
 static const beep_seg_t p_deny[] = { { 300, 400 } };
-static const beep_seg_t p_call_end[] = { { 1200, 50 }, { 0, 30 }, { 900, 70 } };
+// Four quick notes after a pause (200 ms): the far radio's audio stops before them
+static const beep_seg_t p_call_end[] = { { 0, 40 }, { 1570, 40 }, { 1050, 40 }, { 1570, 40 }, { 1317, 40 } };
 static const beep_seg_t p_tot[] = { { 1000, 100 }, { 0, 100 }, { 1000, 100 } };
 static const beep_seg_t p_batt_low[] = { { 800, 150 }, { 0, 100 }, { 600, 200 } };
 static const beep_seg_t p_batt_crit[] = { { 600, 150 }, { 0, 80 }, { 600, 150 }, { 0, 80 }, { 600, 150 } };
@@ -64,7 +66,7 @@ static const struct {
 	[BEEP_SCAN_HOLD] = PAT(p_scan_hold),
 	[BEEP_EMERGENCY] = PAT(p_emergency),
 	[BEEP_MESSAGE] = PAT(p_message),
-	[BEEP_TX_PERMIT_SHORT] = PAT(p_permit_short),
+	[BEEP_TX_PERMIT_SHORT] = PAT(p_permit),
 	[BEEP_SWEEP] = PAT(p_sweep),
 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
 	[BEEP_CALL_ALERT] = PAT(p_call_alert),
