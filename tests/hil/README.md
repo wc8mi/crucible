@@ -34,6 +34,31 @@ command left polling the view, the Codeplug Editor or the flasher in a browser t
 program on the port takes some of the replies, so a command fails with "no answer" and a test fails for no fault of the
 radio.
 
+### Fail fast and resume
+
+A run stops at the first rig error, and `--resume` carries on from there once the rig is fixed (`hil_run.py`). Use
+both in every run, not only long ones: a set-up problem costs one test, not dozens.
+
+| Stops the run | Why |
+|---|---|
+| A rig error (`RigError`): the bench board gone, busy past `--bench-wait-max`, refusing a job, or not answering when `--bench-api` named it; a missing `--allow-rf`, lease or `tx_mhz` frequency; a key-up longer than the bench's `max_key_s` | every bench test after it would fail or skip the same way |
+| The radio no longer answers a ping after a debug link error (mid-run; with no radio at all every test skips at once) | nothing after it can run |
+| `--same-failure N` tests in a row (default 3) fail with the same error, numbers aside | one set-up problem nobody named yet |
+
+A bench board that heard nothing (`no_signal`) is the test's failure, not the rig's: the radio may not have sent.
+`--rig-errors continue` reports a rig error as the test's failure and goes on; `--same-failure 0` turns that check off.
+
+Each run keeps its progress in `.pytest_cache`: the tests that ended (passed, failed or skipped) and the radio's
+firmware. `--resume` leaves those out and runs the rest; a test that failed on a rig error, or one of the tests a
+`--same-failure` stop counted, counts as not run. A resume on other firmware (the radio reflashed since) stops at
+once: run without `--resume`. A run without it starts over.
+
+```
+python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ             # stops: "the rig ... fix it, then --resume"
+python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ --resume    # the same command, plus --resume
+python3 -m pytest tests/hil -v -rs --lf                                     # pytest's own: only the last failures
+```
+
 ### Default bench pass
 
 Run this on every radio with DMR before a release, after a modem, vocoder, audio or board change, and after bringing
