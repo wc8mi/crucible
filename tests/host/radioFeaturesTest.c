@@ -1696,6 +1696,7 @@ static void test_vfo_scan(void)
 	// The whole band by default; a range across bands or out of band is refused; a zone scan in the VFO is refused
 	req(RREQ_SCAN, RSCAN_VFO);
 	CHECK(sm.view.scan == SCAN_VFO && sm.scan.lo_hz == 136000000 && sm.scan.hi_hz == 174000000);
+	CHECK(sm.scan.cfg.settle_ms == SCAN_SETTLE_MS);	// the zone scan's faster step is not the VFO's
 	req(RREQ_SCAN, RSCAN_STOP);
 	req2(RREQ_SCAN_VFO, 170000000, 410000000);
 	CHECK(sm.view.scan == SCAN_OFF);
@@ -1784,7 +1785,7 @@ static void test_scan_stop_times(void)
 	printf("# scan stops: same %u avg %u max %u ms; change %u avg %u max %u ms\n", same->n, same->stop_ms,
 	       same->stop_max_ms, chg->n, chg->stop_ms, chg->stop_max_ms);
 	CHECK(same->n > 0 && chg->n > 0);
-	// Early exit: FM stops leave at 75 ms, DMR ones at 100 once the floor has 4 stops (150 before)
+	// Early exit: a zone scan's FM stops leave at 25 ms, DMR ones at 50 once the floor has 4 stops (150 before)
 	CHECK(same->stop_ms < RADIO_SCAN_DWELL_MS && same->stop_max_ms <= RADIO_SCAN_DWELL_MS);
 	CHECK(chg->stop_ms < RADIO_SCAN_DWELL_MS && chg->stop_max_ms <= RADIO_SCAN_DWELL_MS);
 	CHECK(sm.view.scan_quiet > 0 && sm.view.scan_quiet <= same->n + chg->n);
@@ -1825,12 +1826,13 @@ static void test_scan_early_exit(void)
 	start();
 	req(RREQ_ZONE_POS, 0);
 	req(RREQ_SCAN, RSCAN_ZONE);
-	// FM: two quiet polls past the settle. DMR: the full dwell until 4 stops have a floor, then three quiet polls
-	CHECK(stop_ms_at(4) == 75);
+	// A zone scan: FM leaves after one quiet poll past its 25 ms settle. DMR: the full dwell until 4 stops have a floor,
+	// then the extra reading on the modem tick and two quiet polls (50 ms)
+	CHECK(stop_ms_at(4) == RADIO_SCAN_ZONE_SETTLE_MS);
 	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS);
 	run(4000);
 	CHECK(scan_floor_stops(&sm.scan) >= SCAN_QUIET_FLOOR_STOPS);
-	CHECK(stop_ms_at(5) == 100);
+	CHECK(stop_ms_at(5) == 50);
 	uint16_t quiet = sm.view.scan_quiet;
 	CHECK(quiet > 0);
 
@@ -1839,7 +1841,7 @@ static void test_scan_early_exit(void)
 	signal_on(0, 145500000, (uint8_t)(line + RADIO_SCAN_QUIET_NOISE_DB - 1), no_tone);
 	CHECK(stop_ms_at(4) == RADIO_SCAN_DWELL_MS);
 	hw.sig[0].noise = (uint8_t)(line + RADIO_SCAN_QUIET_NOISE_DB);
-	CHECK(stop_ms_at(4) == 75);
+	CHECK(stop_ms_at(4) == RADIO_SCAN_ZONE_SETTLE_MS);
 	hw.sig[0].noise = (uint8_t)(line - 1);
 	for (int i = 0; i < 2000 && !(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
 		run(5);
@@ -1857,20 +1859,43 @@ static void test_scan_early_exit(void)
 	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS);
 	// ... at the floor + 6 dB: clearly empty
 	hw.sig[0].dbm = (int16_t)(-125 + RADIO_SCAN_QUIET_FLOOR_DB);
-	CHECK(stop_ms_at(5) == 100);
+	CHECK(stop_ms_at(5) == 50);
 	// A carrier the strength test hears, there from the retune: the full dwell, then the probe
 	hw.sig[0].dbm = -95;
 	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
 	// Direct mode: bursts 30 ms in every 60 and nothing between them: still heard and probed
+	// Several visits, so the bursts fall at other offsets from the retune: the extra reading and the polls at 25
+	// and 50 ms leave no 30 ms gap, so each one is heard
 	hw.sig[0].tdma = true;
-	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
+	for (int v = 0; v < 6; v++) {
+		CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
+	}
 	hw.sig[0].tdma = false;
+	// Something heard by the extra reading only (gone by the first poll): the stop takes the third poll, 75 ms
+	hw.sig[0].dbm = (int16_t)(-125 + RADIO_SCAN_QUIET_FLOOR_DB + 1);
+	for (int i = 0; i < 2000 && sm.view.zone_pos != 5; i++) {
+		run(5);
+	}
+	{
+		uint32_t t5 = sm.scan.tuned_ms;
+		while (now - t5 < RADIO_SCAN_ZONE_EARLY_MAX_MS) {
+			run(5);
+		}
+		CHECK(sm.scan.early == -1);
+		hw.sig[0].hz = 0;
+		for (int i = 0; i < 2000 && sm.view.zone_pos == 5; i++) {
+			run(5);
+		}
+		CHECK(sm.scan.tuned_ms - t5 == 75);
+	}
+	hw.sig[0].hz = 438500000;
+	hw.sig[0].dbm = -95;
 	// A carrier that keys up after a quiet poll: heard before the third, so the stop stays
 	hw.sig[0].hz = 0;
 	for (int i = 0; i < 2000 && sm.view.zone_pos != 5; i++) {
 		run(5);
 	}
-	run(SCAN_SETTLE_MS + 5);
+	run(RADIO_SCAN_ZONE_SETTLE_MS + 5);
 	hw.sig[0].hz = 438500000;
 	uint32_t t0 = sm.scan.tuned_ms;
 	for (int i = 0; i < 2000 && sm.view.zone_pos == 5; i++) {
@@ -1889,7 +1914,7 @@ static void test_scan_early_exit(void)
 	run(5000);
 	int16_t fl;
 	CHECK(scan_floor(&sm.scan, &fl) && fl == -90 && scan_floor_stops(&sm.scan) >= SCAN_QUIET_FLOOR_STOPS);
-	CHECK(stop_ms_at(5) == 100);
+	CHECK(stop_ms_at(5) == 50);
 	signal_on(0, 438500000, 120, no_tone);
 	hw.sig[0].dbm = -60;
 	CHECK(stop_ms_at(5) == RADIO_SCAN_DWELL_MS + RADIO_SCAN_DMR_PROBE_MS);
@@ -1904,7 +1929,7 @@ static void test_scan_early_exit(void)
 	CHECK(sm.view.scan_quiet >= quiet);	// the last scan's count stays after it
 	req(RREQ_ZONE_POS, 0);
 	req2(RREQ_SCAN, RSCAN_DUAL, 4);
-	CHECK(sm.view.scan == SCAN_DUAL);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.scan.cfg.settle_ms == SCAN_SETTLE_MS);
 	run(2000);
 	CHECK(sm.scan.quiet_exits == 0 && sm.scan.steps > 4);
 	req(RREQ_SCAN, RSCAN_STOP);

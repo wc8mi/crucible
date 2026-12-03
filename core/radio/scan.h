@@ -28,6 +28,7 @@ typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 #define SCAN_QUIET_FLOOR_STOPS	4	// the early exit on strength needs a floor from at least this many stops
 
 typedef struct {
+	uint16_t settle_ms;	// readings this soon after a retune belong to the last stop (0 = SCAN_SETTLE_MS)
 	uint16_t dwell_ms;	// listen time per stop with nothing heard (from the retune)
 	uint16_t probe_ms;	// a carrier without a tone match (FM) or a call (DMR): wait this long for one
 	uint16_t sync_ms;	// ... and this long (from the probe's start) once sync was heard on this stop (0 = probe_ms)
@@ -59,6 +60,7 @@ typedef struct {
 	bool heard;
 	bool synced;		// this stop: sync heard
 	uint8_t quiet;		// this stop: quiet polls in a row since the settle (scan_quiet)
+	int8_t early;		// this stop: the extra reading between polls (scan_early): 0 none, 1 quiet, -1 heard
 	uint32_t quiet_exits;	// stops left early (debug link)
 	scan_cfg_t cfg;
 	// Where the scan started (CANCEL goes back there; priority revisits it). Dual watch keeps its two channels
@@ -109,6 +111,9 @@ scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool
 // Every poll before scan_poll: whether the stop reads clearly empty (well past the carrier tests' lines). Past the
 // settle, cfg.quiet_polls quiet polls in a row with no carrier heard on the stop end its listen early
 void scan_quiet(scan_t *s, uint32_t now_ms, bool quiet);
+// An extra reading between two polls, before the settle (a zone scan's DMR stop, radio-features.md 2): it only
+// records whether it heard something. The first one of a stop counts
+void scan_early(scan_t *s, bool quiet);
 // A signal strength reading on this stop (every poll): past the settle, it counts toward the floor
 void scan_level(scan_t *s, uint32_t now_ms, int16_t dbm);
 // The lowest reading of the last SCAN_FLOOR_STOPS stops before this one (what the receiver reads on an empty

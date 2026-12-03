@@ -5437,7 +5437,8 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 {
 	memset(cfg, 0, sizeof(*cfg));
-	cfg->dwell_ms = sm->set.scan_dwell_ms < SCAN_SETTLE_MS ? SCAN_SETTLE_MS : sm->set.scan_dwell_ms;
+	cfg->settle_ms = kind == SCAN_ZONE ? RADIO_SCAN_ZONE_SETTLE_MS : SCAN_SETTLE_MS;
+	cfg->dwell_ms = sm->set.scan_dwell_ms < cfg->settle_ms ? cfg->settle_ms : sm->set.scan_dwell_ms;
 	cfg->hold_ms = (uint16_t)(sm->set.scan_hold_s * 1000u);
 	cfg->delay_ms = sm->set.scan_delay_ms;
 	cfg->resume = sm->set.scan_resume;
@@ -5743,7 +5744,15 @@ static void scan_quiet_service(radio_sm_t *sm, const radio_status_t *st, uint32_
 	if (sc->kind == SCAN_ZONE && sm->scan_twin_fm != SCAN_NO_POS) {
 		on = false;
 	}
-	sc->cfg.quiet_polls = !on ? 0 : digital ? RADIO_SCAN_QUIET_DIGITAL_POLLS : RADIO_SCAN_QUIET_FM_POLLS;
+	if (!on) {
+		sc->cfg.quiet_polls = 0;
+	} else if (sc->kind != SCAN_ZONE) {
+		sc->cfg.quiet_polls = digital ? RADIO_SCAN_QUIET_DIGITAL_POLLS : RADIO_SCAN_QUIET_FM_POLLS;
+	} else if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		sc->cfg.quiet_polls = sc->early > 0 ? RADIO_SCAN_ZONE_DMR_QUIET_POLLS : RADIO_SCAN_QUIET_DIGITAL_POLLS;
+	} else {
+		sc->cfg.quiet_polls = RADIO_SCAN_ZONE_QUIET_POLLS;
+	}
 	if (!on) {
 		return;
 	}
@@ -5760,6 +5769,30 @@ static void scan_quiet_service(radio_sm_t *sm, const radio_status_t *st, uint32_
 	}
 	scan_quiet(sc, now_ms, quiet);
 }
+
+#if CONFIG_SCAN && CONFIG_DMR
+// A zone scan's DMR stop: one extra reading on the modem tick between the retune and the first poll
+// (RADIO_SCAN_ZONE_DMR_QUIET_POLLS). Quiet by the polls' own test: no carrier by the noise or the strength, and the
+// strength near the floor. It never opens the squelch, starts a probe or joins the floor: it only lets the stop leave
+// at its second quiet poll instead of the third
+static void scan_early_service(radio_sm_t *sm, uint32_t now_ms)
+{
+	scan_t *sc = &sm->scan;
+	uint32_t age = now_ms - sc->tuned_ms;
+	if (sc->kind != SCAN_ZONE || sc->phase != SCAN_PH_LISTEN || sc->early != 0 || sm->view.monitor ||
+	    sm->view.ch.mode != RADIO_MODE_DMR || sm->scan_twin_fm != SCAN_NO_POS ||
+	    age < RADIO_SCAN_ZONE_EARLY_MIN_MS || age > RADIO_SCAN_ZONE_EARLY_MAX_MS) {
+		return;
+	}
+	radio_status_t st;
+	board.radio->status(&st);
+	int16_t floor_dbm;
+	bool quiet = !carrier_heard(sm, st.noise) && !dmr_strength_heard(sm, st.rssi_dbm) &&
+		     scan_floor_stops(sc) >= SCAN_QUIET_FLOOR_STOPS && scan_floor(sc, &floor_dbm) &&
+		     st.rssi_dbm <= floor_dbm + RADIO_SCAN_QUIET_FLOOR_DB;
+	scan_early(sc, quiet);
+}
+#endif
 
 // Every poll while scanning: pause on the monitor, what the receiver hears, move on
 static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
@@ -5788,11 +5821,11 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// The strength scale also sits above the floor read on the stops before: some receivers' strength
 		// reading isn't calibrated, and reads far up the scale on an empty channel (gotchas 17.4)
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = carrier || (now_ms - sc->tuned_ms >= sc->cfg.settle_ms && dmr_strength_heard(sm, st->rssi_dbm));
 		// Sync: bursts with the channel's color code since this stop's settle, a call or a late entry still
 		// waiting for its LC. A call known not to be for us (another group, a private call) holds nothing
 		uint32_t heard_ms;
-		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= SCAN_SETTLE_MS &&
+		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= (int32_t)sc->cfg.settle_ms &&
 		       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
@@ -5811,7 +5844,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// plays. A call decided against (another talk group, encrypted) holds nothing
 		uint8_t h = air_heard(sm);
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = carrier || (now_ms - sc->tuned_ms >= sc->cfg.settle_ms && dmr_strength_heard(sm, st->rssi_dbm));
 		active = h == AIR_HEARD_PLAYED;
 		sync = h == AIR_HEARD_PENDING;
 		digital = h != AIR_HEARD_NONE;
@@ -9133,11 +9166,6 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	memset(h, 0, sizeof(*h));
 	keep_save(sm, &h->keep);
 	h->monitor = sm->view.monitor;
-	h->vfo = sm->view.vfo;
-	h->zone = sm->view.zone_index;
-	h->pos = sm->view.zone_pos;
-	h->rx_hz = sm->view.ch.rx_hz;
-	h->tx_hz = sm->view.ch.tx_hz;
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan)) {
 		h->scan_kind = (uint8_t)sm->scan.kind;
@@ -9148,6 +9176,11 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 		h->dual_sel = sm->dual_sel;
 	}
 #endif
+	h->vfo = sm->view.vfo;
+	h->zone = sm->view.zone_index;
+	h->pos = sm->view.zone_pos;
+	h->rx_hz = sm->view.ch.rx_hz;
+	h->tx_hz = sm->view.ch.tx_hz;
 #if CONFIG_P25
 	radio_p25_settings(&h->p25);
 #endif
@@ -11475,6 +11508,9 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 		dmr_call_poll(now_ms);
 		dmr_follow(sm, now_ms);
 		one_shot_follow(sm, now_ms);
+#if CONFIG_SCAN
+		scan_early_service(sm, now_ms);
+#endif
 	}
 #if CONFIG_SFR
 	if (sm->sfr_rpt) {
