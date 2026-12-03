@@ -6765,6 +6765,43 @@ static void test_soft_volume(void)
 	run(100);
 	settings_read(&st);
 	CHECK(st.volume == 0xCC && ui_svc_setting_get(UI_SET_VOLUME) == 11);
+	// The same from flash, in the order a radio without a knob boots after an update: a record the 16-step build saved
+	// (its step 8, 0x89) with another build's mark, then settings_init (the load and settings_fw_build_check), then the
+	// radio core's start (apply_prefs) and its first volume. It boots at step 16, the same 50 %
+	static const hal_flash_map_t vol_map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &vol_map);
+	CHECK(storage_init());
+	settings_init();
+	{
+		settings_t *w = settings_begin();
+		w->volume = 0x89;
+		w->fw_build[0] = 0x5A;
+		w->fw_build[1] = 0xA5;
+		w->fw_build[2] = 0x3C;
+		settings_end(now);
+	}
+	CHECK(settings_flush());
+	settings_init();
+	vol_calls = 0;
+	boot();
+	run(100);
+	settings_read(&st);
+	CHECK(st.volume == 0x89 || st.volume == 0xD1);	// the load keeps the byte; a save writes the new form
+	CHECK(sm.vol_step == 16 && vol_calls == 1 && vol_last == 50 && ui_svc_setting_get(UI_SET_VOLUME) == 16);
+	CHECK(sm.view.volume_src == RVOL_SOFT && sm.view.volume == 50);
+	// Step 8 of 32 (25 %, what one 16-step radio read back) comes only from the 16-step step 4 or this form's step 8
+	CHECK(radio_volume_step(0x85) == 8 && radio_volume_step(0xC9) == 8);
+	sim_flash.map = NULL;
+	storage_init();			// back to no flash for anything after
+	settings_init();
+	sim_flash_free();
+	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 11));
+	run(100);
 	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 8));
 	run(100);
 	// A knob that reads (0..100) wins: the stored step is not used
