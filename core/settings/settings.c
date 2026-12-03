@@ -41,6 +41,7 @@ _Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offse
 _Static_assert(offsetof(settings_t, mic_auto) == 461, "Mic input Auto offset (Crucible)");
 _Static_assert(SETTINGS_MIC_AUTO_STEP_BIAS == -HAL_MIC_INPUT_MIN && HAL_MIC_INPUT_MAX + SETTINGS_MIC_AUTO_STEP_BIAS <=
 	       (int)SETTINGS_MIC_AUTO_STEP_MASK, "Mic input Auto step range");
+_Static_assert(offsetof(settings_t, fm_flags) == 463, "FM flags offset (Crucible): byte 463 is free in 0.10.0 too");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
@@ -74,6 +75,12 @@ static bool held;			// settings_hold: nothing is saved until settings_release
 #define held	false
 #endif
 
+// The FM flags before the user chooses (byte 463): the board's Experimental squelch default, marked as set
+static uint8_t fm_flags_default(void)
+{
+	return (uint8_t)(SETTINGS_FM_SET | (board.sql_tone_hold_default ? SETTINGS_FM_TONE_HOLD : 0u));
+}
+
 void settings_defaults(settings_t *s)
 {
 	memset(s, 0, sizeof(*s));
@@ -100,6 +107,7 @@ void settings_defaults(settings_t *s)
 	s->satellite_index = SETTINGS_UNSET8;
 	s->power_levels = board.power_count;
 	s->aes_migration = SETTINGS_AES_READY;
+	s->fm_flags = fm_flags_default();
 	s->agc_marker = SETTINGS_AGC_MARKER;	// both switches On; marked, so a manual value saved later is kept
 	s->nxdn_marker = SETTINGS_NXDN_MARKER;	// 4800 bit/s, RX any RAN, TX RAN 1, group 1
 	s->nxdn_tx_ran = SETTINGS_NXDN_TX_RAN;
@@ -324,6 +332,13 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	else
 		s->mic_auto = settings_mic_auto_byte((s->mic_auto & SETTINGS_MIC_AUTO_ON) != 0,
 						     settings_mic_auto_step(s->mic_auto));
+	if (bytes < offsetof(settings_t, fm_flags) + sizeof s->fm_flags || s->p25_marker != SETTINGS_P25_MARKER) {
+		s->fm_flags = 0;	// before it, or another firmware's byte
+	}
+	if (!(s->fm_flags & SETTINGS_FM_SET)) {
+		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
+	}
+	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
