@@ -11,6 +11,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **Signaling tones in every digital mode** (Regula u110). The digital start, end and idle tones (**Settings >
+  Signaling tones**, the Codeplug Editor's **Radio > Signaling tones**) now play in DMR, P25, NXDN, YSF and M17, not
+  only DMR: the rows are **Digital start tone**, **Digital end tone** and **Digital idle tone**. Digital tones sound on
+  the speaker only. **Behavior change:** a digital tone stored as **On air** or **Speaker + air** now plays on the
+  speaker, and DMR no longer sends a tone in the voice (that code is removed); FM is unchanged. The standard sounds are a classic chirp at the start
+  (a pause, then 1570, 1050, 1570 and 1320 Hz, 40 ms each) and 640 Hz then 950 Hz at a call's end. In the editor,
+  **Not set** has a **Play** button for the radio's own sound and **Customize** starts from it; on the radio, an
+  empty chain's steps screen shows the standard steps and the first edit keeps the others.
 - **Mic input auto** (Regula u106). **Settings > Talk & listen > Mic input auto**, On by default, sets **Mic input**
   for you while you talk in a digital mode: a clipped microphone steps it down at once, and quiet or loud speech moves
   it a step a second toward about -25 dBFS. The level is kept across power-off and FM transmits at it too (FM itself

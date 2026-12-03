@@ -43,7 +43,7 @@
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
-#      (tools/check_modes.py);
+#      (tools/check_modes.py); the editor's standard signaling tones match the firmware's (tools/sig_defaults.py --check);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
 #      documentation build and audit (tools/crucible_site.py --docs-only)
@@ -387,6 +387,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/keys.log"
 		bad "settings area keys (see $OUT/keys.log)"
+	fi
+	if python3 tools/sig_defaults.py --check > "$OUT/sig-defaults.log" 2>&1; then
+		ok "signaling tone defaults: $(tail -1 "$OUT/sig-defaults.log" | sed 's/^sig_defaults: //')"
+	else
+		cat "$OUT/sig-defaults.log"
+		bad "signaling tone defaults (see $OUT/sig-defaults.log)"
 	fi
 	if python3 tools/check_modes.py > "$OUT/modes.log" 2>&1; then
 		ok "channel-mode registry: $(tail -1 "$OUT/modes.log" | sed 's/^check_modes: //')"

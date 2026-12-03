@@ -1,9 +1,11 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Signaling tones (sigtone.h)
 #include <string.h>
 #include "radio/sigtone.h"
 #include "radio/beep.h"
+#include "radio/sig_defaults.h"
 #include "hal_audio.h"
 #include "config.h"
 
@@ -11,9 +13,11 @@
 
 #define RAMP_SAMPLES	16	// 2 ms, as beep.c: no clicks
 
-// Pitches follow the beeps' (beep.c): a sequence reads as the same family of sounds
-static const beep_seg_t s_permit[] = { { 1600, 50 }, { 0, 40 }, { 1600, 50 } };
-static const beep_seg_t s_end[] = { { 1200, 50 }, { 0, 30 }, { 900, 70 } };
+// The standard sounds: the fixed beeps' own steps (sig_defaults.h, the one table)
+static const beep_seg_t s_permit[] = { SIG_DEFAULT_PERMIT };
+static const beep_seg_t s_end[] = { SIG_DEFAULT_CALL_END };
+_Static_assert(sizeof(s_permit) / sizeof(s_permit[0]) <= SIG_STEPS && sizeof(s_end) / sizeof(s_end[0]) <= SIG_STEPS,
+	       "a standard sound fits a chain");
 
 // The outputs a record may hold: what the menu offers (an end of reception has no air copy), so a value the radio
 // would change reads as absent instead
