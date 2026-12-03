@@ -7,7 +7,7 @@
 |---|---|
 | Status | Proposed |
 | Date | 2026-12-03 |
-| Milestone | 0.8.0 |
+| Milestone | 0.9.0 |
 | Decides | How a user steps through a DMR channel's talkgroups, how Home shows a call on a talkgroup that PTT does not send to, and what the call back key does on a second press. Other digital modes follow in a later record |
 
 ## Context
@@ -142,7 +142,7 @@ each mode, with the same key actions, once DMR has had a release.
    the first step.
 2. D3 with digital monitor on: invert for every call not on the talk target (many calls on a busy hotspot)?
    Recommended: yes; the mark is the point of the feature.
-3. Which of the "check" rows in the general table become cards for 0.8.0? Recommended: voice prompts as a separate
+3. Which of the "check" rows in the general table become cards for 0.9.0? Recommended: voice prompts as a separate
    record (flash and data cost), the others as small cards after a check.
 
 ## Consequences
@@ -162,5 +162,5 @@ each mode, with the same key actions, once DMR has had a release.
 | Part | State |
 |---|---|
 | This record | Proposed, for review |
-| D1 to D4 | Not started. Regula card for 0.8.0 |
+| D1 to D4 | Not started. Regula card u78, 0.9.0 |
 | D5 | A later record |
