@@ -140,6 +140,12 @@ static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
 #endif
 
+// A stored knob job (settings.h SETTINGS_KNOB_*): 3, kept for a fourth job, reads Channel until it has one
+static int32_t knob_job_of(unsigned v)
+{
+	return v < UI_KNOB_JOBS ? (int32_t)v : UI_KNOB_CHANNEL;
+}
+
 #if CONFIG_DMR
 static bool dmr_id_post(uint32_t id);	// a job: the codeplug write is the housekeeping task's
 #endif
@@ -326,7 +332,11 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_CLICK_SUPPRESS:
 		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
 	case UI_SET_KNOB_HOME:
-		return (SETTINGS_FIELD(trim_flags) & SETTINGS_KNOB_VOLUME) ? UI_KNOB_VOLUME : UI_KNOB_CHANNEL;
+		return knob_job_of((SETTINGS_FIELD(trim_flags) & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT);
+	case UI_SET_KNOB_STICKY:
+		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_STICKY) != 0;
+	case UI_SET_KNOB_JOB:
+		return knob_job_of((SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_JOB_MASK) >> SETTINGS_KNOB_JOB_SHIFT);
 	case UI_SET_SPEAKER:
 		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
 								SETTINGS_SPEAKER_SHIFT));
@@ -889,11 +899,23 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_KNOB_HOME:
-		if (value != UI_KNOB_CHANNEL && value != UI_KNOB_VOLUME)
+		if (value < 0 || value >= UI_KNOB_JOBS)
 			return false;
 		st = settings_begin();
-		st->trim_flags = (uint8_t)(value == UI_KNOB_VOLUME ? (st->trim_flags | SETTINGS_KNOB_VOLUME) :
-						     (st->trim_flags & ~SETTINGS_KNOB_VOLUME));
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_KNOB_MASK) | ((unsigned)value << SETTINGS_KNOB_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_STICKY:
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_KNOB_STICKY : st->nxdn_flags & ~SETTINGS_KNOB_STICKY);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_JOB:
+		if (value < 0 || value >= UI_KNOB_JOBS)
+			return false;
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)((st->nxdn_flags & ~SETTINGS_KNOB_JOB_MASK) |
+					   ((unsigned)value << SETTINGS_KNOB_JOB_SHIFT));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_SPEAKER:
