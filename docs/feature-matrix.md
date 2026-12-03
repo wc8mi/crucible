@@ -349,7 +349,6 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -366,6 +365,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
 | `VOICE_PROMPTS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
