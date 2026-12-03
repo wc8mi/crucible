@@ -28,12 +28,6 @@ CONFIG_M17 ?= y
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
 CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)
-# The maximal configuration of the 1 MB STM32F4 radios has no room left for it (one overflowed by 120 bytes): CI builds
-# it there in each default configuration instead (crucible-27's decision on u87, open for KF8S to change)
-ifeq ($(PLATFORM),stm32f4)
-MAXIMAL_SKIP += MDC1200 MDC1200_RX
-MAXIMAL_VARS += CONFIG_MDC1200=n
-endif
 
 # The STM32F4 radios run M17 at the edge of their RAM: these network services, little used on a handheld, are off there
 # to give M17 room (measured with CONFIG_M17=y: main RAM -8 KB and flash -31 KB on each; on one, the radio task's free

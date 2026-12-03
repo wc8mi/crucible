@@ -3532,6 +3532,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_BURST:
 		sb_onoff(&b, ch->tone_burst);
 		break;
+#if CONFIG_MDC1200
 	case CE_ANI:
 		sb_str(&b, ch->ani_type == CODEPLUG_ANI_MDC1200 ? "MDC-1200" : TR(VALUE_OFF, "Off"));
 		break;
@@ -3553,6 +3554,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_ANI_DECODE:
 		sb_onoff(&b, (ch->ani_opts & CODEPLUG_ANI_DECODE) != 0);
 		break;
+#endif
 	case CE_CC:
 		sb_u32(&b, editing ? (uint32_t)ced_val_or(ch->color_code) : ch->color_code, 1);
 		break;
@@ -3818,6 +3820,7 @@ static void ced_spin(int dir)
 			ced_val = (ced_val + dir) & 0xFFF;
 		}
 		break;
+#if CONFIG_MDC1200
 	case CE_ANI_ID:
 		if (ced_len == 0) {
 			ced_digits[ced_len++] = '0';
@@ -3828,6 +3831,7 @@ static void ced_spin(int dir)
 			*d = (char)(n < 10 ? '0' + n : 'A' + n - 10);
 		}
 		break;
+#endif
 	case CE_TOT:
 		ced_val += dir * CE_TOT_STEP;
 		ced_val = ced_val < 0 ? 0 : ced_val > CE_TOT_MAX ? CE_TOT_MAX : ced_val;
@@ -3866,12 +3870,14 @@ static void ced_digit(char d)
 		ced_digits[ced_len++] = d;
 		ced_digits[ced_len] = 0;
 		break;
+#if CONFIG_MDC1200
 	case CE_ANI_ID:		// an MDC-1200 unit ID: 4 hex digits
 		if (ced_len >= 4)
 			break;
 		ced_digits[ced_len++] = d;
 		ced_digits[ced_len] = 0;
 		break;
+#endif
 	case CE_RX_TONE:
 	case CE_TX_TONE:
 		if (ced_len >= 4)
@@ -4015,6 +4021,7 @@ static void ced_commit(void)
 		if (ced_len > 0)
 			c->dmr_id = (uint32_t)ced_val;	// 0 = the radio's
 		break;
+#if CONFIG_MDC1200
 	case CE_ANI_ID:
 		if (ced_len > 0) {
 			uint16_t id = 0;
@@ -4023,6 +4030,7 @@ static void ced_commit(void)
 			c->ani_id = id;
 		}
 		break;
+#endif
 #if UI_AIR_CONV
 	case CE_CODE:
 		if (!ced_commit_code())
@@ -4177,6 +4185,7 @@ static void chinfo_select(uint16_t i, bool hold)
 		break;
 	case CE_VOX: c->vox = !c->vox; break;
 	case CE_BURST: c->tone_burst = !c->tone_burst; break;
+#if CONFIG_MDC1200
 	case CE_ANI:		// none, or MDC-1200: the rows for when and which ID come and go with it
 		c->ani_type = c->ani_type == CODEPLUG_ANI_NONE ? CODEPLUG_ANI_MDC1200 : CODEPLUG_ANI_NONE;
 		ced_build();
@@ -4187,6 +4196,7 @@ static void chinfo_select(uint16_t i, bool hold)
 		c->ani_opts = (uint8_t)((c->ani_opts & ~(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST)) | when);
 		break;
 	}
+#endif
 	case CE_CC:
 	case CE_TOT:
 		ced_edit = r;

@@ -739,6 +739,7 @@ bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 				  ((r[CH_FLAG1] & 0x08u) ? CODEPLUG_ALIAS_TS2_TEXT : 0u) |
 				  ((r[CH_FLAG1] & 0x01u) ? CODEPLUG_ALIAS_TS1_GPS : 0u) |
 				  ((r[CH_FLAG1] & 0x04u) ? CODEPLUG_ALIAS_TS2_GPS : 0u));
+#if CONFIG_MDC1200
 	// An FM channel's signaling ID where the other modes keep their own ID. A type this firmware doesn't know
 	// reads as none, and the bytes stay as they are (a DMR ID left on the channel too)
 	uint8_t ani = r[CH_DMR_ID];
@@ -750,6 +751,7 @@ bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 			out->ani_id = (uint16_t)((r[CH_DMR_ID + 1] << 8) | r[CH_DMR_ID + 2]);
 		}
 	}
+#endif
 	return true;
 }
 
@@ -806,6 +808,7 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 		r[CH_DMR_ID + 1] = 0x16;
 		r[CH_DMR_ID + 2] = 0x00;
 	}
+#if CONFIG_MDC1200
 	// An FM channel's signaling ID takes the DMR ID's bytes (open-firmware-cps.md 7.3.3.2)
 	if (ch->mode == RADIO_MODE_FM && ch->ani_type != CODEPLUG_ANI_NONE) {
 		r[CH_LFLAG1] |= LFLAG1_ID;
@@ -814,6 +817,7 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 		r[CH_DMR_ID + 1] = (uint8_t)(ch->ani_id >> 8);
 		r[CH_DMR_ID + 2] = (uint8_t)ch->ani_id;
 	}
+#endif
 }
 
 static uint32_t ch_errors;	// a used channel that couldn't be read or decoded (codeplug_channel_errors)
@@ -845,6 +849,7 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 		ok = openfw_channel(number, out);
 		if (ok) {
 			codeplug_tag_apply(number, out);	// so no caller takes a tagged channel for a plain one
+#if CONFIG_MDC1200
 			if (out->kind != CODEPLUG_KIND_NONE && out->ani_type != CODEPLUG_ANI_NONE) {
 				// not a signaling ID: this kind's unit ID, which reads as one (the bytes as they were)
 				out->dmr_id = ((uint32_t)(ANI_MARK | ((out->ani_opts & ANI_OPT_MASK) << ANI_OPT_SHIFT) |
@@ -852,6 +857,7 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 				out->ani_type = out->ani_opts = CODEPLUG_ANI_NONE;
 				out->ani_id = 0;
 			}
+#endif
 		}
 		break;
 	case CODEPLUG_BUILTIN:

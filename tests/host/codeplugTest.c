@@ -1122,6 +1122,7 @@ static void test_name_field_ok(void)
 	CHECK(name_field_ok(buf, sizeof buf, &empty) && empty);
 }
 
+#if CONFIG_MDC1200
 // An FM channel's signaling ID in the per-channel DMR ID bytes (open-firmware-cps.md 7.3.3.2)
 static void test_fm_signaling_id(void)
 {
@@ -1181,6 +1182,32 @@ static void test_fm_signaling_id(void)
 	CHECK(rec[0x27] == 0x2F && rec[0x28] == 0x7D && rec[0x29] == 0x99);
 	CHECK(codeplug_openfw_decode(rec, &back) && back.dmr_id == 3112345 && back.ani_type == CODEPLUG_ANI_NONE);
 }
+#else
+// Without CONFIG_MDC1200 an FM channel's signaling ID is not read, and its bytes stay as they are: a firmware that
+// leaves MDC-1200 out writes back the ID another one set (codeplugTestNoMdc)
+static void test_fm_signaling_id(void)
+{
+	uint8_t rec[CODEPLUG_OPENFW_CHANNEL_SIZE];
+	channel_t ch, back;
+	memset(rec, 0xFF, sizeof(rec));
+	memset(&ch, 0, sizeof(ch));
+	strcpy(ch.name, "Dispatch");
+	ch.rx_hz = ch.tx_hz = 155475000;
+	ch.mode = RADIO_MODE_FM;
+	ch.timeslot = 1;
+	ch.power = CODEPLUG_POWER_DEFAULT;
+	codeplug_openfw_encode(&ch, rec);
+	// MDC-1200, ID 0x1A2B, sent at the start and the end, as a firmware with the switch on writes it
+	rec[0x26] |= 0x80;
+	rec[0x27] = 0xB1;
+	rec[0x28] = 0x1A;
+	rec[0x29] = 0x2B;
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.dmr_id == 0xB11A2B);
+	memset(rec, 0xFF, sizeof(rec));
+	codeplug_openfw_encode(&back, rec);
+	CHECK((rec[0x26] & 0x80) && rec[0x27] == 0xB1 && rec[0x28] == 0x1A && rec[0x29] == 0x2B);
+}
+#endif
 
 int main(void)
 {
