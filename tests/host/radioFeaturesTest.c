@@ -1046,7 +1046,7 @@ static void test_beep_module(void)
 	CHECK(beep_pattern(BEEP_NONE, &segs) == 0 && beep_pattern(BEEP_COUNT, &segs) == 0);
 	for (int b = BEEP_KEY; b < BEEP_COUNT; b++) {
 		uint8_t n = beep_pattern((beep_t)b, &segs);
-		CHECK(n >= 1 && n <= BEEP_SEGS_MAX && (segs[0].hz != 0 || b == BEEP_SWEEP || b == BEEP_CALL_END));	// the sweep and the call end start silent
+		CHECK(n >= 1 && n <= BEEP_SEGS_MAX && (segs[0].hz != 0 || b == BEEP_SWEEP || b == BEEP_TX_PERMIT || b == BEEP_TX_PERMIT_SHORT));	// the sweep and the permit start silent
 	}
 
 	// Level 0 or BEEP_NONE: nothing
@@ -1138,10 +1138,13 @@ static void test_beep_module(void)
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
+	// 40 ms of silence first (two blocks: still the beep's), then the notes: 200 ms = 1600 samples = 10 blocks; the
+	// eleventh is quiet
+	CHECK(beep_mix(blk) && blk[0] == 1000 && blk[20] == 1000 && blk[159] == 1000);
+	CHECK(beep_mix(blk) && blk[20] == 1000);
 	CHECK(beep_mix(blk));
 	CHECK(blk[0] == 1000 && blk[20] != 1000);
-	// 70+20+30+20+60 ms = 1600 samples = 10 blocks; the eleventh is quiet
-	for (int i = 0; i < 9; i++) {
+	for (int i = 0; i < 7; i++) {
 		CHECK(beep_mix(blk));
 	}
 	CHECK(!beep_mix(blk));
