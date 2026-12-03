@@ -68,6 +68,7 @@ typedef struct {
 	uint32_t tx_limited;	// mic blocks the leveler's peak limit cut
 	uint32_t tx_clipped;	// mic blocks whose input reached M17_VOICE_CLIP: clipped before the leveler (analog)
 	uint16_t tx_mic_peak;	// the latest transmission's loudest mic sample, before the leveler (0..32768)
+	uint32_t tx_mic_muted;	// the latest transmission's mic blocks the mic gate sent as silence (a beep the mic heard)
 	uint32_t tx_gain_q16;	// the leveler's latest gain (TX_LEVEL_UNITY = 65536 is unity)
 	// The latest transmission's mic blocks as they came, on the m17_voice_clock: how many, and the time from the
 	// first to the last over the gaps between (20000 us each at 8 kHz), the shortest and the longest gap. A mic

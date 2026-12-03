@@ -367,6 +367,7 @@ static void count(const m17_engine_view_t *ev)
 	stats.tx_limited += v.tx_limited - voice_base.tx_limited;
 	stats.tx_clipped += v.tx_clipped - voice_base.tx_clipped;
 	stats.tx_mic_peak = v.tx_mic_peak;
+	stats.tx_mic_muted = v.tx_mic_muted;
 	stats.tx_gain_q16 = v.tx_gain_q16;
 	stats.tx_mic_blocks = v.tx_mic_blocks;
 	stats.tx_mic_span_us = v.tx_mic_span_us;
