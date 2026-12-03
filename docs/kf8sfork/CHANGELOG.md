@@ -11,6 +11,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last
+  2, 5, 10, 20 or 30 seconds (Up/Down), on a fixed -150 to -30 dBm scale or one that fits the signal (OK). It uses
+  the signal meter's reading and RSSI correction, and keeps the backlight on while it is open. Use it to aim an
+  antenna or compare two.
+- **UTM position** (Regula u89, from DM32-nxdn-p25). **Settings > Location > Position format** gains **UTM**
+  (WGS 84 zone, easting and northing in meters). The GPS **Status** page now shows the position in the chosen format,
+  with the speed first; before, it always showed decimal degrees (and degrees, minutes, seconds on a tall screen).
+  The projection is within a few cm of PROJ and adds about 1.3 KB of flash.
 - **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
   with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
 

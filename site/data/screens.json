@@ -807,10 +807,22 @@
     "GPS_SKY"
    ]
   },
+  "gps_utm": {
+   "group": "tools",
+   "needs": [
+    "GPS_UTM"
+   ]
+  },
   "diagnostics": {
    "group": "tools",
    "needs": [
     "DIAG"
+   ]
+  },
+  "rssi_graph": {
+   "group": "tools",
+   "needs": [
+    "RSSI_GRAPH"
    ]
   },
   "settings": {

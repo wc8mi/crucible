@@ -407,6 +407,10 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
+#ifndef CONFIG_RSSI_GRAPH
+#define CONFIG_RSSI_GRAPH		0
+#endif
 #ifndef CONFIG_CALLER_DETAILS
 #define CONFIG_CALLER_DETAILS		CONFIG_DMR
 #endif
@@ -447,6 +451,9 @@
 // locator (core/position/nmea_sky.c, core/ui/ui_gps.c). Needs GPS
 #ifndef CONFIG_GPS_SKY
 #define CONFIG_GPS_SKY			CONFIG_GPS
+#endif
+#ifndef CONFIG_GPS_UTM
+#define CONFIG_GPS_UTM			CONFIG_GPS_SKY
 #endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
@@ -543,6 +550,9 @@
 
 #if CONFIG_SUBTONE && !CONFIG_FM
 #error "CONFIG_SUBTONE needs CONFIG_FM"
+#endif
+#if CONFIG_RSSI_GRAPH && !CONFIG_SIGNAL_METER
+#error "CONFIG_RSSI_GRAPH needs CONFIG_SIGNAL_METER"
 #endif
 #if CONFIG_ZONE_PRIORITY && !CONFIG_SCAN
 #error "CONFIG_ZONE_PRIORITY needs CONFIG_SCAN"
@@ -676,6 +686,9 @@
 #endif
 #if CONFIG_GPS_SKY && !CONFIG_GPS
 #error "CONFIG_GPS_SKY needs CONFIG_GPS"
+#endif
+#if CONFIG_GPS_UTM && !CONFIG_GPS_SKY
+#error "CONFIG_GPS_UTM needs CONFIG_GPS_SKY"
 #endif
 #if CONFIG_CALLER_DETAILS && !CONFIG_DMR
 #error "CONFIG_CALLER_DETAILS needs CONFIG_DMR"
