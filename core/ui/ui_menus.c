@@ -14,6 +14,7 @@
 #include "aprs/aprs_fmt.h"
 #include "font.h"
 #include "fmt.h"
+#include "radio/tone_search.h"
 #include "text_edit.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
@@ -7216,11 +7217,115 @@ static const ui_scr_def_t power_screen = {
 
 #endif
 
+#if CONFIG_TONE_SEARCH
+// ======================= Tone search (radio/tone_search.h) =======================
+
+// The radio core starts a search only on FM receive, with nothing else moving the receiver (radio_req_tone_search)
+static bool tsearch_can(void)
+{
+	const radio_view_t *v = ui_view();
+	return v->ch.mode == RADIO_MODE_FM && !v->am && !v->bcast && !v->hotspot && !v->monitor && v->state != RS_TX &&
+	       !ui_st.scanning
+#if CONFIG_DUAL_WATCH
+	       && !ui_st.dual.on
+#endif
+	       ;
+}
+
+enum { TS_CTCSS, TS_DCS, TS_USE, TS_SAVE, TS_COUNT };
+
+// Save to channel only on a saved channel: the VFO keeps its tone itself
+static uint16_t tsearch_count(void)
+{
+	const radio_view_t *v = ui_view();
+	return v->vfo || v->channel_number == 0 ? TS_SAVE : TS_COUNT;
+}
+
+static void tsearch_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[TS_COUNT] = { TRN(TSEARCH_ROW_CTCSS, "Search CTCSS"), TRN(TSEARCH_ROW_DCS, "Search DCS"),
+						 TRN(TSEARCH_ROW_USE, "Use for RX"), TRN(ACT_ROW_SAVE_TO_CHANNEL, "Save to channel") };
+	const radio_view_t *v = ui_view();
+	if (i >= TS_COUNT)
+		return;
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (i) {
+	case TS_USE:
+		if (v->tone_search == TONE_SEARCH_FOUND)
+			sb_tone(&b, &v->tone_search_found);
+		else
+			it->flags |= UI_ITEM_DIM;
+		break;
+	case TS_SAVE:
+		sb_tone(&b, &v->ch.rx_tone);	// what a save keeps: the RX tone in use now
+		if (!v->temporary)
+			it->flags |= UI_ITEM_DIM;
+		break;
+	default:
+		break;
+	}
+}
+
+static const char *tsearch_body(void)
+{
+	switch (ui_view()->tone_search) {
+	case TONE_SEARCH_WAIT: return TR(TSEARCH_BODY_WAIT, "Waiting for a signal");
+	case TONE_SEARCH_CHECK: return TR(TSEARCH_BODY_CHECK, "Searching");
+	case TONE_SEARCH_FOUND: return TR(TSEARCH_BODY_FOUND, "Tone found");
+	case TONE_SEARCH_NONE: return TR(TSEARCH_BODY_NONE, "No tone found");
+	default: return TR(TSEARCH_BODY_IDLE, "Listen to a station, then search");
+	}
+}
+
+static void tsearch_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	switch (i) {
+	case TS_CTCSS:
+	case TS_DCS:
+		if (tsearch_can())
+			radio_req_tone_search(i == TS_CTCSS ? RADIO_TONE_SEARCH_CTCSS : RADIO_TONE_SEARCH_DCS);
+		else
+			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
+		break;
+	case TS_USE:
+		if (ui_view()->tone_search == TONE_SEARCH_FOUND) {
+			radio_req_tone_search(RADIO_TONE_SEARCH_USE);	// a temporary change: Save to channel keeps it
+			ui_toast(TR(TSEARCH_TOAST_USED, "RX tone set"));
+		} else {
+			ui_toast(TR(TSEARCH_TOAST_NOTHING, "Search first"));
+		}
+		break;
+	case TS_SAVE:
+		if (ui_try_save_channel())
+			ui_pop();
+		break;
+	default:
+		break;
+	}
+}
+
+static void tsearch_leave(void)
+{
+	radio_req_tone_search(RADIO_TONE_SEARCH_CANCEL);	// a search ends with the screen; the detector gets its tone back
+}
+
+static const ui_scr_def_t tsearch_screen = {
+	.name = "tonesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TSEARCH_TITLE, "Tone search"),
+	.hint = TRN(HINT_BACK, "Back"),
+	.count = tsearch_count, .item = tsearch_item, .body = tsearch_body, .select = tsearch_select,
+	.leave = tsearch_leave,
+};
+#endif
+
 // ======================= Tools =======================
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS, T_COUNT };
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
+       T_TONE_SEARCH, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7230,7 +7335,7 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF);
+	       (i != T_ROOMS || CONFIG_YSF) && (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH)));
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7277,7 +7382,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms") };
+					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7346,6 +7451,12 @@ static void tools_item(uint16_t row, ui_item_t *it)
 		if (ui_view()->ch.mode != RADIO_MODE_YSF)
 			it->flags |= UI_ITEM_DIM;	// a YSF channel's: OK says so
 		break;
+#if CONFIG_TONE_SEARCH
+	case T_TONE_SEARCH:
+		if (!tsearch_can())
+			it->flags |= UI_ITEM_DIM;	// OK says why
+		break;
+#endif
 #if CONFIG_ZONE_SHARE
 	case T_ZONE_OFFER: {
 		ui_zone_offer_t o;
@@ -7385,6 +7496,14 @@ static void tools_select(uint16_t row, bool hold)
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
 #if CONFIG_YSF
 	case T_ROOMS: ui_rooms_open(); break;
+#endif
+#if CONFIG_TONE_SEARCH
+	case T_TONE_SEARCH:
+		if (tsearch_can())
+			ui_push(SCR_TONE_SEARCH, 0);
+		else
+			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
+		break;
 #endif
 	default: break;
 	}
@@ -9966,6 +10085,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_M17 && CONFIG_UI_SETTINGS
 	[SCR_M17_TARGET] = &m17_target_screen,
+#endif
+#if CONFIG_TONE_SEARCH
+	[SCR_TONE_SEARCH] = &tsearch_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

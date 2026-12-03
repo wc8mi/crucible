@@ -178,6 +178,12 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "\n");
 	dl_text(t, "temporary=%u\ntemp=0x%02x\n", v->temporary, v->temp);
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
+#if CONFIG_TONE_SEARCH
+	// Tools > Tone search (radio/tone_search.h): what it does now, and the tone it found
+	static const char *const tsearch[] = { "idle", "wait", "check", "found", "none" };
+	dl_text(t, "tsearch=%s\n", v->tone_search < 5 ? tsearch[v->tone_search] : "?");
+	tone(t, "tsearch.found", &v->tone_search_found);
+#endif
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,

@@ -747,6 +747,9 @@ void radio_req_retune(void) { post(RREQ_RETUNE, 0, pdMS_TO_TICKS(50)); }
 void radio_req_reload(void) { post(RREQ_RELOAD, 0, pdMS_TO_TICKS(50)); }
 void radio_req_bandwidth(radio_bw_t bw) { post(RREQ_BANDWIDTH, bw, 0); }
 void radio_req_tone(uint8_t which, subtone_t tone) { post(RREQ_TONE, radio_tone_arg(which, tone), 0); }
+#if CONFIG_TONE_SEARCH
+void radio_req_tone_search(radio_tone_search_t cmd) { post(RREQ_TONE_SEARCH, cmd, 0); }
+#endif
 #if CONFIG_DMR
 void radio_req_reply_cancel(void) { post(RREQ_REPLY_CANCEL, 0, 0); }
 void radio_req_dmr_target(uint32_t id, bool private_call)

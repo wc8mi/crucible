@@ -156,6 +156,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "zone_offer", "zoneoffer:9991234 ctx" },
 	{ "zone_offer_preview", "zoneoffer:9991234 ctx 2" },
 	{ "zone_offer_ch", "zoneoffer:9991234,c ctx" },
+#if CONFIG_TONE_SEARCH
+	{ "tone_search", "dlmode:fm ok 6 up ok ok tsearch:check" },	// Tools > Tone search, a search running
+	{ "tone_search_found", "dlmode:fm ok 6 up ok ok tsearch:found" },
+#endif
 	{ "tools_zone_offer", "zoneoffer:9991234 back ok 6 down down down down down down down down down" },	// Tools > Zones/Chs Received
 	{ "zone_offer_channel", "zoneoffer:9991234,c ctx 1" },
 	{ "zone_imported", "zoneoffer:9991234 ctx 1 wait:300" },

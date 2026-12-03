@@ -541,6 +541,10 @@ typedef struct {
 				// back, the VFO in FM instead
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
+#if CONFIG_TONE_SEARCH
+	uint8_t tone_search;		// tone_search_phase_t (radio/tone_search.h): Tools > Tone search
+	subtone_t tone_search_found;	// TONE_SEARCH_FOUND: the tone or code heard
+#endif
 	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
 				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
 	bool sat_dual_paused;	// a satellite session paused dual watch (radio_sm_satellite_prepare): the UI leaves the
@@ -740,6 +744,15 @@ void radio_req_reload(void);			// the settings' preferences changed (squelch, ma
 // Refused on DMR channels, while transmitting, and for tones tones_valid() rejects
 void radio_req_bandwidth(radio_bw_t bw);
 void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RADIO_TONE_RX or RADIO_TONE_BOTH
+#if CONFIG_TONE_SEARCH
+// Tools > Tone search (radio/tone_search.h). Start a search on the current FM receive frequency (refused while
+// transmitting, scanning, monitoring, on a hotspot, in AM or broadcast FM, or on a board without CAP_TONE_SEARCH), end
+// it, or use the tone found as the channel's RX tone (a temporary change, as radio_req_tone)
+typedef enum {
+	RADIO_TONE_SEARCH_CANCEL, RADIO_TONE_SEARCH_CTCSS, RADIO_TONE_SEARCH_DCS, RADIO_TONE_SEARCH_USE
+} radio_tone_search_t;
+void radio_req_tone_search(radio_tone_search_t cmd);
+#endif
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF
 // (CONFIG_YSF). On a channel a temporary change; in the VFO its own, kept with it (a saved P25, NXDN or YSF VFO comes back in its default

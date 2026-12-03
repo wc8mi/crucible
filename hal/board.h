@@ -54,6 +54,9 @@ enum {
 	// talk permit then plays before the first burst: DMR voice keys after a short hold in which the radio still
 	// receives and the tone sounds (dmr_call_config_t.permit_hold_ms)
 	CAP_BEEP_NOT_ON_AIR = 1u << 8,
+	// The FM receiver's tone detector can test one CTCSS tone or DCS code at a time without a retune
+	// (hal_radio_t.rx_tone_test): Tools > Tone search is offered (CONFIG_TONE_SEARCH)
+	CAP_TONE_SEARCH	= 1u << 9,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)

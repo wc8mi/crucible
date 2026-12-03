@@ -3969,6 +3969,66 @@ msgid "TX Power"
 msgstr "Puissance TX"
 
 #: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_CTCSS"
+msgid "Search CTCSS"
+msgstr "Chercher CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_DCS"
+msgid "Search DCS"
+msgstr "Chercher DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_USE"
+msgid "Use for RX"
+msgstr "Utiliser en RX"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_WAIT"
+msgid "Waiting for a signal"
+msgstr "Attente d'un signal"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_CHECK"
+msgid "Searching"
+msgstr "Recherche"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_FOUND"
+msgid "Tone found"
+msgstr "Tonalité trouvée"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_NONE"
+msgid "No tone found"
+msgstr "Aucune tonalité trouvée"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_IDLE"
+msgid "Listen to a station, then search"
+msgstr "Écoutez une station, puis cherchez"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_WHY_FM"
+msgid "Needs an FM channel, scan off"
+msgstr "Canal FM requis, scan arrêté"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_USED"
+msgid "RX tone set"
+msgstr "Tonalité RX réglée"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_NOTHING"
+msgid "Search first"
+msgstr "Cherchez d'abord"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TITLE"
+msgid "Tone search"
+msgstr "Recherche tonalité"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " ouvrir  Retour"

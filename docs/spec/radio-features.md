@@ -207,6 +207,35 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
+
+Tools > Tone search finds the CTCSS tone or DCS code of the FM signal being heard. There is no frequency counter: the
+core puts one standard tone or code at a time on the receiver's own tone detector and keeps the first that matches.
+The method is that of a GPL fork's tone search ([CREDITS.md](../../CREDITS.md), `issue50-tone-search`). The logic is
+`core/radio/tone_search.c`; the core glue is in `radio_sm.c`.
+
+A board with `CAP_TONE_SEARCH` gives `hal_radio_t.rx_tone_test(tone)`: it points the receive tone detector at `tone`
+without a retune and returns its settle time in ms, or 0 when it can't test now (not FM, asleep, transmitting).
+Search start (`radio_req_tone_search`, `RADIO_TONE_SEARCH_CTCSS` or `_DCS`) is refused while the radio transmits or
+monitors, on a mode other than FM, in AM or broadcast receive, on a parked channel or while a scan or dual watch runs.
+
+| Step | What happens |
+|---|---|
+| Start | `tone_search` = `wait`. Candidates in `tones_picker()` order: the 50 CTCSS tones, or each DCS code normal, then inverted |
+| No carrier | `wait`. The candidate in test starts again when the carrier is back |
+| Carrier | The candidate goes on the detector (`check`). After the board's settle time, the detector must match on `TONE_SEARCH_MATCHES` (3) polls in a row; otherwise the next candidate goes on after the settle time plus `TONE_SEARCH_MARGIN_MS` (100) |
+| A match | `found`; `tone_search_found` holds the tone or code |
+| The last candidate, or `TONE_SEARCH_LIMIT_MS` (180 s) | `none` |
+| The end (found, none, cancel) | The detector gets the channel's own RX tone back |
+
+While a search runs the speaker stays closed, and VOX, the scan, APRS transmit and receiver battery save wait. A PTT
+press ends the search and doesn't key up; a monitor press, a retune and `RADIO_TONE_SEARCH_CANCEL` (the screen's leave
+hook) end it too. `RADIO_TONE_SEARCH_USE` sets the found tone as the channel's RX tone, a temporary change as from the
+Tones editor; Save to channel on the screen keeps it in a memory channel.
+
+A detector with a wide match window can match a nearby lower CTCSS tone first. The settle times are each board's own
+(`rx_tone_test` in its radio driver).
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit

@@ -3791,6 +3791,75 @@ static void test_roger_burst(void)
 	}
 }
 
+#if CONFIG_TONE_SEARCH
+// Receive tone search (radio-features.md 2.3): the core steps the board's detector (rx_tone_test) through the tones
+// while a carrier is heard, shows the result, and puts the channel's own RX tone back; PTT and a retune end it
+static uint16_t r_rx_tone_test(const subtone_t *t)
+{
+	hw.rx_tone = *t;
+	return 100;
+}
+
+static void test_tone_search(void)
+{
+	hal_radio_t ts_radio = fake_radio;
+	ts_radio.rx_tone_test = r_rx_tone_test;
+	start();
+	// Without the board's flag: refused
+	req(RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_CTCSS);
+	CHECK(sm.view.tone_search == TONE_SEARCH_IDLE);
+	board.radio = &ts_radio;
+	board.caps |= CAP_TONE_SEARCH;
+
+	// Found: 123.0 Hz on the Home channel (no RX tone), then the detector is the channel's again
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_CTCSS);
+	CHECK(sm.view.tone_search == TONE_SEARCH_WAIT);
+	run(500);
+	CHECK(sm.view.tone_search == TONE_SEARCH_WAIT);		// nothing heard: nothing tried
+	signal_on(0, 146520000, 30, (subtone_t){ TONE_CTCSS, 1230 });
+	for (int i = 0; i < 2000 && sm.view.tone_search != TONE_SEARCH_FOUND; i++)
+		run(25);
+	CHECK(sm.view.tone_search == TONE_SEARCH_FOUND);
+	CHECK(sm.view.tone_search_found.type == TONE_CTCSS && sm.view.tone_search_found.value == 1230);
+	CHECK(hw.rx_tone.type == TONE_NONE);
+	CHECK(!hw.audio);					// the speaker stayed closed while searching
+	// Use for RX: a temporary RX tone
+	req(RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_USE);
+	run(50);
+	CHECK(sm.view.tone_search == TONE_SEARCH_IDLE);
+	CHECK(sm.view.ch.rx_tone.type == TONE_CTCSS && sm.view.ch.rx_tone.value == 1230 && sm.view.temporary);
+
+	// PTT ends a running search without keying up; the channel's tone goes back on the detector
+	req(RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_DCS);
+	run(300);
+	CHECK(sm.view.tone_search == TONE_SEARCH_CHECK);
+	int tx = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tone_search == TONE_SEARCH_IDLE && hw.tx_calls == tx && sm.view.state != RS_TX);
+	CHECK(hw.rx_tone.type == TONE_CTCSS && hw.rx_tone.value == 1230);
+	req(RREQ_PTT, 0);
+
+	// A retune ends it too
+	req(RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_CTCSS);
+	run(100);
+	CHECK(sm.view.tone_search != TONE_SEARCH_IDLE);
+	req(RREQ_ZONE_POS, 4);
+	run(50);
+	CHECK(sm.view.tone_search == TONE_SEARCH_IDLE);
+	// Not on DMR
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	req(RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_CTCSS);
+	CHECK(sm.view.tone_search == TONE_SEARCH_IDLE);
+
+	hw.sig[0].hz = 0;
+	board.caps &= ~(uint32_t)CAP_TONE_SEARCH;
+	board.radio = &fake_radio;
+}
+#endif
+
 // A channel with its tone burst on: each PTT key-up opens with one timed burst, then the microphone (channel_t.tone_burst)
 static void test_channel_burst(void)
 {
@@ -5420,6 +5489,9 @@ static void test_host_audio(void)
 
 int main(void)
 {
+#if CONFIG_TONE_SEARCH
+	test_tone_search();
+#endif
 	test_radio_deadlines();
 	test_scan_engine();
 	test_scan_step_reads();

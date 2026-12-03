@@ -893,7 +893,24 @@ static int32_t ref_trim_hz(uint32_t hz, int16_t ppb)
 }
 #endif
 
+#if CONFIG_TONE_SEARCH
+// hal_radio_t.rx_tone_test: the software detector (subaudio_rx.h) restarts on the new tone or code. CTCSS takes two
+// good 0.1 s results over a 0.2 s window, DCS two code words (23 bits at 134.4 baud each) after the clock locks
+static uint16_t rx_tone_test(const subtone_t *tone)
+{
+	if (dmr_mode || !rf.rx_valid || rf.state != MD9600_RF_RX) {
+		return 0;
+	}
+	rx_tone_now = *tone;
+	md9600_subtone_rx_set(&rx_tone_now);
+	return tone->type == TONE_CTCSS ? 350u : 450u;
+}
+#endif
+
 const hal_radio_t md9600_radio = {
+#if CONFIG_TONE_SEARCH
+	.rx_tone_test = rx_tone_test,
+#endif
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,
