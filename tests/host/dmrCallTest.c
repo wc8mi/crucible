@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR voice call stack (core/dmr/call) against a simulated modem (sim/dmr_sim_modem.c), plus its link control
 // coding checked against references written here from the ETSI TS 102 361-1 definitions and against the older
 // clean-tree checkers (sfr.c's RS(12,9) / CRC check, dmrData.c's CSBK builder)
@@ -2951,6 +2952,42 @@ static void test_crypt_hook(void)
 	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
 	run_ms(500);
 
+	// Our overs send two PI headers (DMR_CALL_TX_PI_HEADERS): the first lost, the second gives the MI and superframe 0
+	// still starts at burst A. With one copy only, the call gets no MI (no late-entry MI, #863)
+	crypt_n = 0;
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	rx_pi_header_burst(info, 1, false);
+	run_ms(60);
+	CHECK(!V()->caller.pi_header);
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->caller.pi_header && V()->caller.pi_mi == 0xCD6554E0 && crypt_n == 6);
+	for (unsigned n = 0; n < crypt_n && n < 6; n++)
+		CHECK(crypt_log[n].superframe == 0 && crypt_log[n].voice_index == n && crypt_log[n].mi == 0xCD6554E0);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// Both copies heard: the second changes nothing
+	crypt_n = 0;
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(crypt_n == 6);
+	for (unsigned n = 0; n < crypt_n && n < 6; n++)
+		CHECK(crypt_log[n].superframe == 0 && crypt_log[n].voice_index == n);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
 	// Voice LC header missed: the late entry takes the PI header heard before it
 	crypt_n = 0;
 	rx_pi_header_burst(info, 1, true);
@@ -3057,10 +3094,13 @@ static void test_crypt_tx(void)
 	w[9] = (uint8_t)TG_TALK;
 	uint16_t crc = (uint16_t)(dmr_crc_ccitt(w, 10) ^ DMR_CRC_MASK_PI);
 
-	CHECK(sim.air[i].kind == DMR_BURST_PI_HEADER && sim.air[i].len == 12 && sim.air[i].host_crc);
-	CHECK(memcmp(sim.air[i].payload, w, 10) == 0 && sim.air[i].payload[10] == (uint8_t)(crc >> 8) &&
-	      sim.air[i].payload[11] == (uint8_t)crc);
-	i++;
+	// DMR_CALL_TX_PI_HEADERS identical copies, the last right before burst A: a receiver that loses one still joins
+	for (unsigned k = 0; k < DMR_CALL_TX_PI_HEADERS; k++, i++) {
+		CHECK(sim.air[i].kind == DMR_BURST_PI_HEADER && sim.air[i].len == 12 && sim.air[i].host_crc);
+		CHECK(memcmp(sim.air[i].payload, w, 10) == 0 && sim.air[i].payload[10] == (uint8_t)(crc >> 8) &&
+		      sim.air[i].payload[11] == (uint8_t)crc);
+	}
+	CHECK(DMR_CALL_TX_PI_HEADERS == 2 && sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 0);
 
 	unsigned v = 0;
 
@@ -3075,7 +3115,7 @@ static void test_crypt_tx(void)
 		      p->voice_index == n % 6);
 	}
 	dmr_call_get_stats(&st);
-	CHECK(st.tx_pi_headers == 1);
+	CHECK(st.tx_pi_headers == DMR_CALL_TX_PI_HEADERS);
 
 	// The key gone: the over goes out as silence, never in the clear
 	crypt_key_id = 6;
@@ -3101,7 +3141,7 @@ static void test_crypt_tx(void)
 	dmr_call_ptt(false);
 	run_ms(700);
 	dmr_call_get_stats(&st);
-	CHECK(st.tx_pi_headers == 1 && st.tx_gps_lcs == 0);
+	CHECK(st.tx_pi_headers == DMR_CALL_TX_PI_HEADERS && st.tx_gps_lcs == 0);
 	dmr_call_set_tx_gps(NULL);
 
 	// Encryption required and no hook (or no MI): the over is refused, nothing goes on air

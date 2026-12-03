@@ -47,12 +47,17 @@ typedef enum {
 
 // The row's value at hz; false when there is no calibration or the row is blank
 bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value);
+// The same, only when the points it is read from hold a value: neither 0xFF nor 0x00 (calblock_row_near)
+bool md9600_cal_row_near(md9600_cal_row_t row, uint32_t hz, int32_t *value);
 // The row's stored byte at calibration point i of a band (UHF 0-8, VHF 0-4); false when there is no calibration, the
 // row is blank or i is past the band's points (power tuning, pa_tune_md9600.c)
 bool md9600_cal_row_point(md9600_cal_row_t row, bool vhf, uint8_t i, uint8_t *value);
 // A row's value at hz from its points' values v (UHF 9, VHF 5), on the same curve md9600_cal_row uses: what a row
 // with other values at its points would read
 int32_t md9600_cal_curve(bool vhf, const int32_t *v, uint32_t hz);
+// The calibration points a value at hz is read from, as md9600_cal_row_near judges them: the first in *lo, the count
+// returned (1 on or past a point, else 2)
+uint8_t md9600_cal_curve_points(bool vhf, uint32_t hz, uint8_t *lo);
 // Front-end tuning as a 12-bit DAC value: the row x 16, clamped; mid scale (2048) without calibration
 uint16_t md9600_cal_rx_tune(uint32_t hz);
 // The reference oscillator tune of a band (the HR_C6000's MOD1 offset, modem-hrc6000.md: 4:0x04 in transmit, 4:0x47 /

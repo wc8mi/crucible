@@ -103,11 +103,12 @@ The Anytone AT-D578UV is the radio the two-receiver case is for: its hardware ha
 ## The volume bar
 
 On a radio whose volume knob RadioFoundry reads, turning the knob shows the volume at the bottom of the screen (at the
-top on a screen that uses its bottom row, such as Quick settings): a bar of 16 steps and the step number. It goes away 3 s after you stop turning, and the screen under it carries on (a call,
+top on a screen that uses its bottom row, such as Quick settings): a bar of 32 steps and the step number. It goes away 3 s after you stop turning, and the screen under it carries on (a call,
 a menu). It also turns the backlight on. On a radio without a knob, the **Volume** key opens the volume screen
 instead. A radio whose volume control works after the radio chip (`volume.src` none) shows the bar only where
 RadioFoundry can read the knob's position. The knob alone sets the loudness there, so **Knob when locked** is not shown
-and a PC can't set the volume. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
+and a PC can't set the volume. On the DM-32UV and the MD-9600 the knob is analog, so the 32 volume steps
+change nothing there: the knob alone sets how loud it is. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
 otherwise its lowest step is 1.
 
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
@@ -115,7 +116,7 @@ otherwise its lowest step is 1.
 ## Setting the volume from a PC
 
 `rfoundry_debug.py volume` prints the volume the radio uses and where it comes from. `rfoundry_debug.py volume 12` sets step 12
-of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over the serial cable of the DM-32UV, add
+of 32 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over the serial cable of the DM-32UV, add
 `--port /dev/ttyUSB1` or the port of your cable). What this does depends on the radio:
 
 | Radio | Volume from a PC |
@@ -124,7 +125,7 @@ of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over
 | MD-380 | No. The knob works on the audio path directly; the radio answers "not supported" |
 | MD-UV380 | Yes, as on the DM-1701 (the same audio path). Not checked on a radio |
 | DM-32UV | No. The knob works on the audio amplifier directly; the radio answers "not supported" |
-| DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 8) |
+| DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 16) |
 
 ## Freq trim step on each radio
 
@@ -166,6 +167,8 @@ The Codeplug Editor converts these when you open them ([Files](04-programming.md
 
 Also sold as the Retevis RT84. A handheld for 136-174 and 400-480 MHz with a keypad, a channel knob, a volume knob
 with the power switch, three side keys and a color screen.
+
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
 
 ### Installing on the DM-1701
 
@@ -371,6 +374,8 @@ Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S and the MD-UV390 Plus 10
 bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+
 ### Installing on the MD-UV380
 
 Follow [Installing](02-installing.md) with these values.
@@ -468,9 +473,14 @@ hold), or change the power with **\***, **1**.
 
 ### DM-32UV power levels
 
-Five levels, L-, L, M, M+, H, from the radio's factory calibration. The radio is rated 5 W (VHF) and
-4 W (UHF) at high power. The levels haven't been measured. A channel without a power in the codeplug uses L unless Default TX power is changed.
-**\***, **1** opens all five levels in a picker.
+Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
+VHF. Over each band the levels read within about 1 dB of their names (500 mW reads 0.43-0.67 W), and the top level
+falls to about 6.3 W at the top of the UHF band. The top level differs by band, and the screen shows the level for the
+channel's band. The upper four are set from the radio's own factory calibration, so a radio whose amplifier needs more
+drive gets more. A radio without a valid factory calibration keeps 500 mW and about 1 W, and its upper three
+levels give about 2 W. The lowest level is a fixed drive just over the point where the amplifier turns on: under about
+0.5 W the amplifier's output is not stable ([how](../spec/hardware-dm32.md#114-power-levels)). A channel without a
+power in the codeplug uses 1 W unless Default TX power is changed. **\***, **1** opens all five levels in a picker.
 
 ### DM-32UV battery
 
@@ -609,9 +619,9 @@ voltage, so nothing warns about it.
 A 1.77" color screen, 160 x 128.
 
 There is no volume knob. Press **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
-to 16, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
-16 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
-keeps it. A value saved by an earlier build that had 10 steps is carried over (step 5 becomes 8, step 10 becomes 16).
+to 32, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
+32 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
+keeps it. A value saved by an earlier build is carried over: from 16 steps, step 8 becomes 16; from 10 steps, step 5 becomes 16.
 The steps are not calibrated yet: how loud each one is has not been measured, so expect to tune it.
 
 ### Programming the DB25-D PRO over the cable
@@ -782,6 +792,8 @@ version (V06.xx is V1-V3, V16.xx is V4), and otherwise ask for it right after th
 if the radio then hears nothing on a channel it should hear, pick V4. A revision other than the one the radio runs
 applies from the next start ("Restart to apply"). Only install this if you can go back to the original firmware. The hardware facts are in [hardware-md9600.md](../spec/hardware-md9600.md).
 
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+
 ### MD-9600 voice codec
 
 DMR voice needs the radio's own codec, which neither the repository nor the release images contain. The installer
@@ -880,6 +892,9 @@ and GT36D. Boot and the debug link run over the programming cable; two-way FM an
 
 The DM-36 and the DM-32UV share the cable and the loader. The installer checks the connected radio and stops before
 writing when it is not the one picked.
+
+The DM-36 builds the DM-32UV's five power levels and names: 500 mW, 1 W, 2.5 W, 5 W, and 8 W (UHF) or 9 W (VHF) at the
+top ([DM-32UV](#baofeng-dm-32uv)). They were set on a DM-32UV and are not yet measured on a DM-36.
 
 ## Planned radios
 

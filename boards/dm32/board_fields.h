@@ -12,7 +12,9 @@
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_default = 1,	// low
+	.power_bands = power_bands,
+	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
+	.power_default = 1,	// 1 W
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
 	.rx_agc_default_db = -30,
 	.tx_level_default_db = -30,	// -26 before the AMBE path removed the mic's DC (ADR 003, revision 1)

@@ -1844,6 +1844,33 @@ static uint8_t voice_lc(uint8_t cs)
 	return b.lc_valid ? b.lc[0] : 0;
 }
 
+// A late-entry LC goes only with a voice burst of its slot soon after it (EMB_FRESH_TICKS): one left from a call that
+// stopped before any voice was taken on that slot, so no fade dropped it, must not name the next caller
+static void test_rx_late_entry_stale(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 3, .access = DMR_ACCESS_POLITE_CC, .repeater = false };
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	count_kind(0xFF, NULL);
+
+	late_report(0, 0xA0, false);
+	for (int i = 0; i < 4; i++) {
+		tick(false);
+	}
+	count_kind(0xFF, NULL);
+	CHECK(voice_lc(0) == 0xA0);	// 4 ticks: still the same call
+
+	late_report(1, 0xB0, false);
+	for (int i = 0; i < 5; i++) {
+		tick(false);
+	}
+	count_kind(0xFF, NULL);
+	CHECK(voice_lc(1) == 0);	// 5 ticks: stale, dropped
+	CHECK(voice_lc(1) == 0);	// and not kept for a later burst
+}
+
 // A pending late-entry LC belongs to its chip slot until a voice burst there takes it: everything that says the call
 // it came from is over discards it, on that slot only (issue 495)
 static void test_rx_late_entry_slots(void)
@@ -2086,6 +2113,7 @@ int main(void)
 	test_rx_slot_arg();
 	test_rx_voice_ram_call();
 	test_rx_late_entry_slots();
+	test_rx_late_entry_stale();
 	test_bs_mode_cleared();
 	test_rx_resync();
 	test_cc_any();

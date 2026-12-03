@@ -4772,10 +4772,22 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(EMERG_HINT, "OK acknowledge  Back hide"), s->toast != NULL);
 }
 
-// The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar
+// Under this pitch a segment is 2 px or less, too narrow for an outline to show hollow (on a one-color display a
+// filled and an empty segment look the same): a solid bar instead
+#define VOLUME_PITCH_MIN	4
+
+// The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar. Where
+// the segments would be too thin (a narrow screen), an outlined bar filled to step's share of it
 static void volume_segments(int x, int y, int w, int h, int step)
 {
 	int pitch = w / RADIO_VOLUME_MAX, gap = pitch >= 6 ? 2 : 1;
+	if (pitch < VOLUME_PITCH_MIN) {
+		int fill = step <= 0 ? 0 : step >= RADIO_VOLUME_MAX ? w - 2 : (w - 2) * step / RADIO_VOLUME_MAX;
+		gfx_rect(x, y, w, h, ui_col.line);
+		if (fill > 0)
+			gfx_fill(x + 1, y + 1, fill < 1 ? 1 : fill, h - 2, ui_col.fg);
+		return;
+	}
 	x += (w - pitch * RADIO_VOLUME_MAX) / 2;
 	for (int i = 0; i < RADIO_VOLUME_MAX; i++) {
 		if (i < step)
