@@ -176,10 +176,14 @@ static void r_dmr_direct_query(bool (*q)(void)) { direct_q = q; }
 static int direct_now(void) { return direct_q != NULL ? direct_q() : -1; }	// the board's answer at a burst now
 static int8_t mic_input_steps = 99;	// mic_input: the last steps (99: never called)
 static void r_mic_input(int8_t steps) { mic_input_steps = steps; }
+static int fm_rx_given = -1;	// fm_rx_level: the last level (-1: never called)
+static void r_fm_rx_level(int8_t db) { fm_rx_given = db; }
 static hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
 					.status = r_status, .audio = r_audio, .tx_tone = r_tx_tone,
 					.tx_tone_key = r_tx_tone_key, .tx_dtmf = r_tx_dtmf, .ref_trim = r_ref_trim,
-					.dmr_direct_query = r_dmr_direct_query, .mic_input = r_mic_input };
+					.dmr_direct_query = r_dmr_direct_query, .mic_input = r_mic_input,
+					.fm_rx_level_max_db = 12, .fm_rx_level_step_db = 6,
+					.fm_rx_level_default_db = 12, .fm_rx_level = r_fm_rx_level };
 
 // (fake_radio.volume is set by test_soft_volume only)
 static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
@@ -5890,6 +5894,19 @@ static void test_ui_glue(void)
 	CHECK(ui_svc_setting_set(UI_SET_SPEAKER, SPEAKER_RADIO));
 	ui_svc_apply(UI_SET_SPEAKER, ui_svc_setting_get(UI_SET_SPEAKER));
 	CHECK(spk_routed == SPEAKER_RADIO);
+	// FM receive level (Crucible, radio-features.md 4.7): the board's top until chosen, a level it offers kept as dB + 1
+	// in its own byte, one it doesn't refused; applying it hands the board the level
+	CHECK(ui_svc_setting_get(UI_SET_FM_RX_LEVEL) == 12);
+	CHECK(!ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 3) && !ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 18) &&
+	      !ui_svc_setting_set(UI_SET_FM_RX_LEVEL, -6));
+	CHECK(ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 6) && ui_svc_setting_get(UI_SET_FM_RX_LEVEL) == 6);
+	settings_read(&sv);
+	CHECK(sv.fm_rx_level == 7 && ((sv.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_RADIO);
+	ui_svc_apply(UI_SET_FM_RX_LEVEL, ui_svc_setting_get(UI_SET_FM_RX_LEVEL));
+	CHECK(fm_rx_given == 6);
+	CHECK(ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 0) && ui_svc_setting_get(UI_SET_FM_RX_LEVEL) == 0);
+	ui_svc_apply(UI_SET_FM_RX_LEVEL, ui_svc_setting_get(UI_SET_FM_RX_LEVEL));
+	CHECK(fm_rx_given == 0);
 #if CONFIG_DUAL_WATCH
 	// Dual watch's B, and whether the watch ran and which channel was selected (it comes back at power on)
 	CHECK(ui_svc_setting_set(UI_SET_DUAL_B, 37) && ui_svc_setting_get(UI_SET_DUAL_B) == 37);

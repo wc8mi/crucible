@@ -39,8 +39,12 @@ always **#**. If you change the push of **P1**, hold **OK** on the Home screen t
 locked, hold **P1** to unlock them.
 
 On {{boards/db25d}}, you can select which speaker gives the sound. Go to Settings > Sound > Speaker. Select
-**Radio**, **Mic speaker** or **Both**. **Radio** is the default. On one radio, **Mic speaker** and **Both** make
-the display darker. If this occurs, select **Radio** again.
+**Radio**, **Mic speaker** or **Both**. **Both** is the default. Each firmware update sets **Both** again.
+
+On one radio, **Mic speaker** and **Both** make the display darker. If this occurs, select **Radio** again.
+
+On {{boards/db25d}}, you can set the FM receive level. Go to Settings > Sound > FM receive level. Select a level from
+**0 dB** to **+12 dB**. **0 dB** is the default. A higher level makes FM louder. Use it to make FM as loud as DMR.
 
 On {{boards/db25d}}, the **\*** and **#** keys of the hand microphone move down and up. Without the hand
 microphone, select an item with the knob, then push **OK**.

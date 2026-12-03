@@ -17,6 +17,11 @@ TESTS   += bootDb25dTest
 bootDb25dTest: $(HERE)bootDb25dTest.c $(ROOT)/boot/db25d/boot.c
 	$(CC) $(CFLAGS) -Wshadow -o $@ $<
 
+# The speaker source and the line out gain in each state (audio_route_db25d.h)
+TESTS   += audioRouteDb25dTest
+audioRouteDb25dTest: $(HERE)audioRouteDb25dTest.c $(HERE)../audio_route_db25d.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $<
+
 # Transmit power tuning (pa_tune_db25d.c) over the page reader: no cap of its own, with one, and the switch off
 DB25D_PAT = $(HERE)paTuneTest.c $(HERE)../pa_tune_db25d.c $(HERE)../calibration_db25d.c $(CORE)/radio/sql_rssi.c \
 	$(HERE)../db25d.h $(CORE)/radio/cal_curve.h $(ROOT)/hal/hal_pa_tune.h
@@ -29,9 +34,10 @@ db25dPaTuneTestCap: $(DB25D_PAT)
 db25dPaTuneTestOff: $(DB25D_PAT)
 	$(CC) $(CFLAGS) -DCONFIG_PA_TUNE=0 $(DB25D_PAT_FLAGS) -o $@ $(filter %.c,$^)
 
-run-boards:: db25dCalTest bootDb25dTest db25dPaTuneTest db25dPaTuneTestCap db25dPaTuneTestOff
+run-boards:: db25dCalTest bootDb25dTest audioRouteDb25dTest db25dPaTuneTest db25dPaTuneTestCap db25dPaTuneTestOff
 	./db25dCalTest
 	./bootDb25dTest
+	./audioRouteDb25dTest
 	./db25dPaTuneTest
 	./db25dPaTuneTestCap
 	./db25dPaTuneTestOff
