@@ -612,7 +612,8 @@ def catalog_words(page, project, extra=None):
 
 
 # The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
-NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('docs/index.html', 'Docs'))
+NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
+       ('docs/index.html', 'Docs'))
 
 
 def nav(root, here=None):
@@ -710,6 +711,28 @@ def satellite_page(tle, project, assets, built):
             + m.group(6) + page[m.end():])
     m = one(r'<section class="wrap section satellite-tle" id="satellite-tle"', page, 'satellite form')
     page = page[:m.end()] + f' data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' + page[m.end():]
+    return page
+
+
+# The Voice prompts page: the shared page (site/templates/voice_pack.html) in Crucible's shell. A pack comes from a
+# file; the page reads it in the browser and sends it to the radio over USB, nothing else
+VOICE_PAGE = 'tools/voice/index.html'
+VOICE_LEAD = ('Load a voice pack into a {name} radio over USB. The radio keeps running and only the changed parts are '
+              'written. The radio needs a {name} build with voice prompts.')
+
+
+def voice_page(voice, project, assets, built):
+    """The shared Voice prompts page in Crucible's shell."""
+    page = catalog_words(voice, project)
+    name = html.escape(project['name'])
+    page = shell(page, project, assets, built, '../../', f'{name} · Voice prompts',
+                 '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
+                 'The pack you choose stays on your computer and goes to the radio only. ', here=VOICE_PAGE)
+    m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
+            page, 'voice page head')
+    page = (page[:m.start()] + m.group(1) + m.group(2) + 'Voice prompts' + m.group(4) + VOICE_LEAD.format(name=name)
+            + m.group(6) + page[m.end():])
+    one(r'<section class="wrap section voice-pack" id="voice-pack"', page, 'voice form')
     return page
 
 
@@ -996,6 +1019,8 @@ def build(out, packages, github, site_out=None):
         (out / 'update.html').write_text(crucible_page(flash, project, assets, built))
         (out / SAT_PAGE).parent.mkdir(parents=True)
         (out / SAT_PAGE).write_text(satellite_page((site / SAT_PAGE).read_text(), project, assets, built))
+        (out / VOICE_PAGE).parent.mkdir(parents=True)
+        (out / VOICE_PAGE).write_text(voice_page((site / VOICE_PAGE).read_text(), project, assets, built))
         (out / EDITOR_PAGE).parent.mkdir(parents=True)
         (out / EDITOR_PAGE).write_text(editor_page((site / 'codeplug' / 'index.html').read_text(), project, assets, built))
         no_upstream_api(out)
@@ -1140,6 +1165,16 @@ def self_test():
     assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat and 'site-header' not in sat
     assert f'id="satellite-tle" data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' in sat
     assert not any(a.startswith(('/', 'http')) for a in (SAT_API, SAT_PE0SAT_API))
+    # the voice page: the shared template in Crucible's shell, with Crucible's head
+    vp = ('<html><head><title>x</title></head><body class="page-tools" data-root="../../" data-home="../../">'
+          '<header class="site-header">nav</header><main><section class="wrap section page-head">\n'
+          '<p class="eyebrow"><a href="../../tools/index.html">Tools</a></p>\n<h1>Voice Prompts</h1>\n<p class="lead">l</p>'
+          '</section><section class="wrap section voice-pack" id="voice-pack"></section>'
+          '</main><footer class="site-footer">f</footer><script type="application/json" id="i18n">{"b": "RadioFoundry"}</script>'
+          '<script type="module" src="../../static/js/voicetool.js?v=1"></script></body></html>')
+    vpage = voice_page(vp, proj, '1', 'v')
+    assert '<h1>Voice prompts</h1>' in vpage and 'eyebrow' not in vpage and 'site-header' not in vpage and CSP in vpage
+    assert f'href="../../{VOICE_PAGE}" aria-current="page"' in vpage and '"Crucible"' in vpage
     # the channel editor: the shared page in Crucible's shell, set for every Crucible radio, with no update offer and
     # no RadioID API; tom-select's stylesheet survives the new head
     ed = ('<html><head><title>x</title><link rel="stylesheet" href="../static/vendor/tom-select/tom-select.default.css"></head>'
@@ -1285,9 +1320,11 @@ def self_test():
             assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'front page: {x}'
     assert f'href="{SAT_PAGE}"' in home, 'the front page links the satellite page'
     assert f'href="{EDITOR_PAGE}"' in home, 'the front page links the channel editor'
+    assert f'href="{VOICE_PAGE}"' in home, 'the front page links the voice page'
     assert 'href="update.html#backup"' in home and 'href="update.html#restore"' in home, 'the front page links backup and restore'
     assert not re.search(banned, EDITOR_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(EDITOR_LEAD))
     assert not re.search(banned, SAT_LEAD, re.I)
+    assert not re.search(banned, VOICE_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(VOICE_LEAD))
     for v in [*WORDS.values(), *(w for p in CARD_PAGE.values() for w in p.values())]:
         assert not re.search(banned, v, re.I), v
         assert all(len(x.split()) <= 25 for x in sentences(v)), f'too long: {v}'

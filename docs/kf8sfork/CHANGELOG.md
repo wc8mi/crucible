@@ -32,7 +32,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Voice prompts: loading a pack** (Regula u80, builds with voice prompts). `tools/cps_fast.py voice <file.cvp>`
   loads a voice pack over USB while the radio runs; no restart. Only the changed 4 KB blocks move. A cut load leaves
   no pack, never half of one: the radio plays beeps until a pack loads whole. With Voice prompts Off, a loaded pack
-  turns them to 1. VERSION lists `VOICE_PACK`. The flasher's Voice prompts page comes next.
+  turns them to 1. VERSION lists `VOICE_PACK`.
+
+- **Voice prompts page on the site** (Regula u80). The site's Voice prompts page (in the menu as Voice) loads a
+  `.cvp` file into a radio over USB from the browser. It checks the pack first and shows its language, version and
+  size. Only the changed parts are written; the same pack again writes nothing.
 
 - **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
   the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
