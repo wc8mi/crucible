@@ -1209,6 +1209,25 @@
     "DUAL_WATCH",
     "M17"
    ]
+  },
+  "home_dstar": {
+   "group": "home",
+   "needs": [
+    "DSTAR"
+   ]
+  },
+  "home_rx_dstar": {
+   "group": "calls",
+   "needs": [
+    "DSTAR"
+   ]
+  },
+  "home_dual_rx_dstar": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DSTAR"
+   ]
   }
  }
 }

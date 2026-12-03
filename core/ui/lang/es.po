@@ -573,6 +573,11 @@ msgctxt "QUICK_WHY_FM_ONLY_M17_CHANNEL"
 msgid "FM only: this is M17"
 msgstr "Solo FM: es M17"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_DSTAR_CHANNEL"
+msgid "FM only: this is D-STAR"
+msgstr "Solo FM: es D-STAR"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -1442,6 +1447,11 @@ msgstr "Llamada YSF"
 msgctxt "DUAL_VALUE_M17_CALL"
 msgid "M17 call"
 msgstr "Llamada M17"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_DSTAR_CALL"
+msgid "D-STAR call"
+msgstr "Llamada D-STAR"
 
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -3404,6 +3414,21 @@ msgid "M17 callsign"
 msgstr "Indicativo M17"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_CALLSIGN"
+msgid "D-STAR callsign"
+msgstr "Indicativo D-STAR"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_SUFFIX"
+msgid "D-STAR suffix"
+msgstr "Sufijo D-STAR"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_DPRS"
+msgid "D-PRS position"
+msgstr "Posición D-PRS"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "Nombre de radio"
@@ -3422,6 +3447,16 @@ msgstr "Inicio 2"
 msgctxt "MYID_TOAST_YSF_CALL_CHARS"
 msgid "Letters, digits, - and / only"
 msgstr "Solo letras, dígitos, - y /"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_DSTAR_CALL_CHARS"
+msgid "Letters, digits and / only"
+msgstr "Solo letras, dígitos y /"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_DSTAR_SUFFIX_CHARS"
+msgid "Letters, digits and space only"
+msgstr "Solo letras, dígitos y espacio"
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_SAVED"
@@ -6682,6 +6717,16 @@ msgstr "{Atrás: grupo del canal|Atrás destino predet.}"
 msgctxt "HOME_HINT_VFO"
 msgid "0-9 freq  * Quick  Up/Dn"
 msgstr "0-9 frec  * Rápido  Arr/Ab"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_DSTAR_VIA"
+msgid "via"
+msgstr "vía"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_DSTAR_DIRECT"
+msgid "Direct"
+msgstr "Directo"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"

@@ -202,6 +202,7 @@ static size_t cmd_reset(uint8_t *out)
 	debuglink_nxdn_reset();
 	debuglink_ysf_reset();
 	debuglink_m17_reset();
+	debuglink_dstar_reset();
 	uint32_t now = hal_millis();
 	dlog("debuglink: counters reset");
 	out[0] = DL_ST_OK;

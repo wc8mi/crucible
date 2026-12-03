@@ -1009,6 +1009,63 @@ static void testMicGateHoldsLeveling(void)
 }
 #endif
 
+#if CONFIG_MBE2400
+// D-STAR's voice (p25VoiceBegin2400): 2400 bit/s frames in the queue's buffers, played the same way; a frame whose first
+// Golay word fails counts bad, a corrected bit counts as a bit error, and P25 after it decodes full rate again
+static void test2400(void)
+{
+	static const uint16_t fields[MBE2400_FIELDS] = { 40, 9, 30, 200, 60, 8, 7, 9, 6 };
+	p25_voice_stats_t s;
+	uint8_t f[P25_IMBE_BYTES];
+	bool heard = false;
+
+	p25VoiceEnd();
+	p25VoiceResetStats();
+	running = spk_on = false;
+	p25VoiceBegin2400(&vmem, 5, RX_AGC_P25);
+	hk->rx_start(NULL, NULL);
+	p25VoicePoll();
+	memset(f, 0, sizeof f);
+	mbe2400_frame_pack(fields, f);
+	for (int i = 0; i < 5; i++)
+		hk->rx_voice(f, 0, NULL);
+	for (int i = 0; i < P25_VOICE_LEAD; i++)
+		CHECK(!block(), "2400 lead-in block %d not silent", i);
+	for (int i = 0; i < 5; i++)
+		heard |= block();
+	p25VoiceGetStats(&s);
+	CHECK(heard && s.rx_frames == 5 && s.rx_bad == 0 && s.rx_bit_errors == 0,
+	      "2400 frames: heard %d frames %u bad %u bit errors %u", heard, (unsigned)s.rx_frames, (unsigned)s.rx_bad,
+	      (unsigned)s.rx_bit_errors);
+	f[0] ^= 0x01u;		// one bit of the first Golay word
+	hk->rx_voice(f, 0, NULL);
+	memset(f, 0x5A, MBE2400_BYTES);	// a frame the first word can't correct
+	f[0] ^= 0xFFu;
+	f[1] ^= 0x0Fu;
+	hk->rx_voice(f, 0, NULL);
+	block();
+	block();
+	p25VoiceGetStats(&s);
+	CHECK(s.rx_bit_errors >= 1 && s.rx_bad == 1, "2400 FEC: bit errors %u bad %u", (unsigned)s.rx_bit_errors,
+	      (unsigned)s.rx_bad);
+	hk->rx_end(NULL);
+	for (int i = 0; i < 20; i++)
+		block();
+	// P25 again: full-rate frames decode with no bad count
+	begin();
+	p25VoiceResetStats();
+	hk->rx_start(NULL, NULL);
+	p25VoicePoll();
+	ldu(0);
+	for (int i = 0; i < P25_VOICE_LEAD + P25_VOICE_FRAMES; i++)
+		block();
+	p25VoiceGetStats(&s);
+	CHECK(s.rx_frames == P25_VOICE_FRAMES && s.rx_bad == 0, "P25 after 2400: frames %u bad %u",
+	      (unsigned)s.rx_frames, (unsigned)s.rx_bad);
+	p25VoiceEnd();
+}
+#endif
+
 int main(void)
 {
 	p25VoiceInit(&audio);
@@ -1021,6 +1078,9 @@ int main(void)
 	testTransmit();
 	testRouteTakeover();
 	testFiveFramePriming();
+#if CONFIG_MBE2400
+	test2400();
+#endif
 #if CONFIG_RX_AGC
 	testReceiveAgc();
 	testReceiveAgcYsf();
