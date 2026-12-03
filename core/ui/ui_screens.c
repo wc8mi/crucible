@@ -2481,6 +2481,27 @@ static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, cha
 	return buf;
 }
 
+// The receive meter takes the hint row during a call (draw_receive_signal), so the hint goes in the row above it
+// when that row is free; with none free, the meter wins (ADR 010 D3). Not inlined: its buffers would sit in the Home
+// draw's frame, under the deepest UI path (the stack check)
+static void __attribute__((noinline)) draw_call_hint(const char *hint, const ui_state_t *s, int y)
+{
+	const ui_layout_t *L = &ui_layout;
+	int hy = L->hint_y - L->small->h;
+	if (!CONFIG_SIGNAL_METER || s->large_text || !s->hints || y > hy) {
+		ui_draw_hint(hint, false);
+		return;
+	}
+	char form[64], fit[64];
+	bool more = true;
+	for (int level = 0; more; level++) {
+		gfx_text_alt(hint, level, form, sizeof form, &more);
+		if (gfx_text_width(L->small, key_names(form, fit, sizeof fit, true)) <= gfx_width())
+			break;
+	}
+	call_line(L->small, hy, key_names(form, fit, sizeof fit, true), gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
+}
+
 static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -2656,9 +2677,8 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	const char *why = dmr_why(d);
 	if (why != NULL && d->state == RDMR_RX_OTHER && dmr_call_elsewhere(v) && y + L->small->h <= L->hint_y) {
 		// a call on another talkgroup, not played: its line stands for the talkgroup line, inverted too (ADR 010 D3)
-		char fit[48];
-		gfx_text_fit(L->small, why, w, fit, sizeof fit);
-		gfx_text_bg(L->small, 0, y, fit, ui_col.bg, ui_col.warn);
+		gfx_text_fit(L->small, why, w, title, sizeof title);
+		gfx_text_bg(L->small, 0, y, title, ui_col.bg, ui_col.warn);
 		y += L->small->h;
 	} else if (why != NULL) {
 		y = call_line(L->small, y, why, ui_col.warn);
@@ -2667,9 +2687,8 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		sb_call_dst(&b, &d->call);
 		if (dmr_call_elsewhere(v) && y + L->small->h <= L->hint_y) {
 			// a talkgroup PTT does not send to: inverted, so it shows on a monochrome display too (ADR 010 D3)
-			char fit[48];
-			gfx_text_fit(L->small, buf, w, fit, sizeof fit);
-			gfx_text_bg(L->small, 0, y, fit, ui_col.bg, ui_col.fg);
+			gfx_text_fit(L->small, buf, w, title, sizeof title);
+			gfx_text_bg(L->small, 0, y, title, ui_col.bg, ui_col.fg);
 			y += L->small->h;
 		} else {
 			y = call_line(L->small, y, buf, ui_col.fg);
@@ -2700,22 +2719,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		y = call_line(L->small, y + L->small->h, buf, ui_col.dim);
 	}
 #endif
-	const char *hint = dmr_call_hint(v, s, buf, sizeof buf);
-	int hy = L->hint_y - L->small->h;
-	if (CONFIG_SIGNAL_METER && !s->large_text && s->hints && y <= hy) {
-		// The receive meter takes the hint row during a call (draw_receive_signal), so the hint goes in the row above
-		// it when that row is free; with none free, the meter wins (ADR 010 D3)
-		char form[64], fit[64];
-		bool more = true;
-		for (int level = 0; more; level++) {
-			gfx_text_alt(hint, level, form, sizeof form, &more);
-			if (gfx_text_width(L->small, key_names(form, fit, sizeof fit, true)) <= w)
-				break;
-		}
-		call_line(L->small, hy, key_names(form, fit, sizeof fit, true), gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
-	} else {
-		ui_draw_hint(hint, false);
-	}
+	draw_call_hint(dmr_call_hint(v, s, buf, sizeof buf), s, y);
 }
 #endif
 
