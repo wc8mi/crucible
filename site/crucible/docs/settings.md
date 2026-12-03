@@ -45,6 +45,8 @@ Set a side key to **Selector toggle** to change the job of the knob quickly. Pus
 the job is **Volume** or **Zone**, **Up** and **Down** on the Home screen do the same job as the knob. This occurs only
 when **Up/Down on Home** is **Channel**. A radio without a knob uses **Up** and **Down** only.
 
+When you hold **Up** or **Down**, the radio does the **Hold Up/Down** job. Thus with **Scan**, a hold starts or stops a scan for all knob jobs.
+
 **Knob sticky** sets what occurs after you push **Selector toggle**. The radio shows this setting only when a side key
 does **Selector toggle**.
 
