@@ -1134,6 +1134,265 @@ static void test_satellite_pass_backlight(void)
 	sat_squelch_setting(SETTINGS_SAT_SQUELCH_OPEN);
 }
 
+// A pass started on a digital channel (u75): no satellite is digital, so the session is FM on the satellite's
+// frequencies whatever the channel's mode, with the digital engine stopped, and PTT keys FM there. Leaving restores
+// the channel as it was
+static bool sat_digital_running(void)
+{
+	bool on = sm.dmr_running;
+#if CONFIG_P25
+	on = on || radio_p25_running();
+#endif
+#if CONFIG_NXDN
+	on = on || radio_nxdn_running();
+#endif
+#if CONFIG_YSF
+	on = on || radio_ysf_running();
+#endif
+#if CONFIG_M17
+	on = on || radio_m17_running();
+#endif
+	return on;
+}
+
+static void sat_from_mode(uint8_t mode)
+{
+	setup_codeplug();
+	add(3, "Digital", 438500000, mode, false, 2);	// zone Local, position 2
+	start();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == mode && sm.view.channel_number == 3);
+	CHECK(sat_digital_running());
+	channel_t before = sm.view.ch;
+	uint8_t power = sm.view.power;
+
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.satellite_view.tracking && sm.view.channel_number == 3);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.bw == RADIO_BW_12K5);
+	CHECK(hw_mode == RADIO_MODE_FM && !sat_digital_running());
+	CHECK(hw.rx_hz == 437800000u && hw.rx_bw == RADIO_BW_12K5);
+	int tx_calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx_calls + 1);
+	CHECK(hw.tx_hz == 145990000u && hw.tx_bw == RADIO_BW_12K5 && hw_mode == RADIO_MODE_FM);
+	CHECK(hw.tx_tone.type == TONE_CTCSS && hw.tx_tone.value == 670u);
+	req(RREQ_PTT, 0);
+	poll_for(4 * RADIO_POLL_MS);
+
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(!sm.satellite_view.tracking && sm.view.channel_number == 3);
+	CHECK(sm.view.ch.mode == before.mode && sm.view.ch.bw == before.bw);
+	CHECK(sm.view.ch.rx_hz == before.rx_hz && sm.view.ch.tx_hz == before.tx_hz);
+	CHECK(memcmp(&sm.view.ch.rx_tone, &before.rx_tone, sizeof before.rx_tone) == 0);
+	CHECK(memcmp(&sm.view.ch.tx_tone, &before.tx_tone, sizeof before.tx_tone) == 0);
+	CHECK(sm.view.power == power && !sm.view.temporary);
+	CHECK(hw.rx_hz == 438500000u && sat_digital_running());
+}
+
+// Power for a session (u75): the board's top level from the start, a power key press changes it for the session,
+// and leaving brings back the power from before, the channel's or the VFO's own and whether it was temporary
+static void test_satellite_power(void)
+{
+	if (board.power_count < 2u)
+		return;
+	uint8_t top = (uint8_t)(board.power_count - 1u);
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE_POS, 3);				// the DMR repeater, level 2
+	uint8_t own = sm.view.power;
+	CHECK(own != top || board.power_count > 2u);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.power == top && (sm.view.temp & RADIO_TEMP_POWER) == (own != top ? RADIO_TEMP_POWER : 0));
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_power == top);
+	req(RREQ_PTT, 0);
+	poll_for(4 * RADIO_POLL_MS);
+	req(RREQ_POWER, 1);				// the user's choice: kept through the session's updates
+	uint8_t chosen = (uint8_t)((top + 1u) % board.power_count);
+	CHECK(sm.view.power == chosen);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS is not the end of the session
+	CHECK(sm.view.power == chosen);
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_power == chosen);
+	req(RREQ_PTT, 0);
+	poll_for(4 * RADIO_POLL_MS);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(sm.view.power == own && !(sm.view.temp & RADIO_TEMP_POWER) && !sm.view.temporary);
+
+	// A temporary level from before the session comes back as it was
+	req(RREQ_POWER, 1);
+	uint8_t temp = sm.view.power;
+	CHECK(sm.view.temp & RADIO_TEMP_POWER);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.power == top);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(sm.view.power == temp && (sm.view.temp & RADIO_TEMP_POWER));
+
+	// The VFO: its own level comes back, not the one pressed during the session
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	uint8_t vfo_power = sm.view.power;
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.power == top);
+	req(RREQ_POWER, 1);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(sm.view.power == vfo_power && sm.vfo_ch.power == sm.view.ch.power);
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_power == vfo_power);
+	req(RREQ_PTT, 0);
+	poll_for(4 * RADIO_POLL_MS);
+	setup_codeplug();
+}
+
+// Track with a scan running (Dave, 2026-12-03): a zone or VFO scan stops for good, dual watch pauses for the session
+// and comes back when it ends; each with its notice for the UI's toast. The service refuses a channel a scan moves, so
+// the request in radio_task.c prepares first
+static void test_satellite_scan_and_dual(void)
+{
+#if CONFIG_SCAN
+	setup_codeplug();
+	start();
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	uint8_t seq = sm.satellite_view.notice_seq;
+	uint8_t n = radio_sm_satellite_prepare(&sm, now);
+	CHECK(n == RADIO_SAT_NOTICE_SCAN_STOPPED && sm.view.scan == SCAN_OFF);
+	radio_sm_satellite_notice(&sm, n);
+	CHECK(sm.satellite_view.notice == n && sm.satellite_view.notice_seq == (uint8_t)(seq + 1u));
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(10 * RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_OFF);		// not started again
+	CHECK(radio_sm_satellite_prepare(&sm, now) == RADIO_SAT_NOTICE_NONE);
+
+	req(RREQ_VFO, 1);
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(sm.view.scan == SCAN_VFO);
+	CHECK(radio_sm_satellite_prepare(&sm, now) == RADIO_SAT_NOTICE_SCAN_STOPPED && sm.view.scan == SCAN_OFF);
+	req(RREQ_VFO, 0);
+
+#if CONFIG_DUAL_WATCH
+	// Dual watch: paused on its selected channel, the same pair and selection again after the session
+	setup_codeplug();
+	start();
+	radio_dual_ref_t ref[2] = { { false, sm.view.zone_index, sm.view.zone_pos },
+				    { false, sm.view.zone_index, (uint16_t)(sm.view.zone_pos + 1u) } };
+	radio_req_dual(ref, 0);
+	poll_for(10 * RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_DUAL);
+	uint16_t sel_pos = sm.dual[0].pos;
+	n = radio_sm_satellite_prepare(&sm, now);
+	CHECK(n == RADIO_SAT_NOTICE_DUAL_PAUSED && sm.view.scan == SCAN_OFF && sm.view.zone_pos == sel_pos);
+	CHECK(sm.view.sat_dual_paused);			// the UI's dual watch waits (ui_dual_tick)
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.mode == RADIO_MODE_FM);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	CHECK(sm.view.scan == SCAN_OFF);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 0u && !sm.view.sat_dual_paused);
+	CHECK(sm.dual[0].pos == ref[0].pos && sm.dual[1].pos == ref[1].pos);
+	req(RREQ_DUAL, 0);
+	poll_for(10 * RADIO_POLL_MS);
+
+	// A refused request (nothing tracked): dual watch comes back at once
+	radio_req_dual(ref, 0);
+	poll_for(10 * RADIO_POLL_MS);
+	CHECK(radio_sm_satellite_prepare(&sm, now) == RADIO_SAT_NOTICE_DUAL_PAUSED);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(sm.view.scan == SCAN_DUAL);
+	req(RREQ_DUAL, 0);
+	poll_for(10 * RADIO_POLL_MS);
+
+	// The user goes to another channel during the session: it ends there, dual watch stays off
+	radio_req_dual(ref, 0);
+	poll_for(10 * RADIO_POLL_MS);
+	CHECK(radio_sm_satellite_prepare(&sm, now) == RADIO_SAT_NOTICE_DUAL_PAUSED);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	req(RREQ_ZONE_POS, 3);				// the DMR repeater
+	CHECK(sm.view.zone_pos == 3u);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(10 * RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_OFF);
+#endif
+	setup_codeplug();
+#endif
+}
+
+static void test_satellite_from_digital(void)
+{
+	if (!board_in_band(437800000u, false) || !board_in_band(145990000u, true))
+		return;
+	sat_from_mode(RADIO_MODE_DMR);
+	// The VFO in a digital mode
+	for (int i = 0; i < 2; i++) {
+		uint8_t m = i == 0 ? RADIO_MODE_DMR : RADIO_MODE_M17;
+		setup_codeplug();
+		start();
+		req(RREQ_VFO, 1);
+		req(RREQ_VFO_SET, 438500000);
+		req(RREQ_MODE, m);
+		if (sm.view.ch.mode != m)
+			continue;	// a build without the mode
+		radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_VISIBLE, 437800000u, 145990000u, 670u, true,
+					  437800000u, 145990000u, 0, 0, now);
+		poll_for(4 * RADIO_POLL_MS);
+		CHECK(sm.satellite_view.tracking && sm.view.vfo);
+		CHECK(sm.view.ch.mode == RADIO_MODE_FM && hw_mode == RADIO_MODE_FM && !sat_digital_running());
+		CHECK(hw.rx_hz == 437800000u);
+		req(RREQ_PTT, 1);
+		CHECK(sm.view.state == RS_TX && hw.tx_hz == 145990000u && hw_mode == RADIO_MODE_FM);
+		req(RREQ_PTT, 0);
+		poll_for(4 * RADIO_POLL_MS);
+		radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+		poll_for(4 * RADIO_POLL_MS);
+		CHECK(sm.view.ch.mode == m && hw.rx_hz == 438500000u && sat_digital_running());
+	}
+	// The service's own order on the DMR repeater channel: the request (no position or time yet: nominal, not
+	// visible), below the horizon, then AOS with Doppler targets
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.dmr_running);
+	radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_UNAVAILABLE, 437800000u, 145990000u, 670u, false,
+				  0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && hw_mode == RADIO_MODE_FM && !sm.dmr_running);
+	radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_BELOW_HORIZON, 437800000u, 145990000u, 670u, true,
+				  437809000u, 145988000u, 9000, -2000, now);
+	poll_for(4 * RADIO_POLL_MS);
+	radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_VISIBLE, 437800000u, 145990000u, 670u, true,
+				  437809000u, 145988000u, 9000, -2000, now);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.satellite_view.tracking && sm.view.ch.mode == RADIO_MODE_FM && hw_mode == RADIO_MODE_FM);
+	CHECK(hw.rx_hz == 437809000u && !sm.dmr_running);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 145988000u && hw_mode == RADIO_MODE_FM);
+	req(RREQ_PTT, 0);
+	poll_for(4 * RADIO_POLL_MS);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.dmr_running && hw.rx_hz == 438500000u);
+#if CONFIG_P25
+	sat_from_mode(RADIO_MODE_P25);
+#endif
+#if CONFIG_NXDN
+	sat_from_mode(RADIO_MODE_NXDN);
+#endif
+#if CONFIG_YSF
+	sat_from_mode(RADIO_MODE_YSF);
+#endif
+#if CONFIG_M17
+	sat_from_mode(RADIO_MODE_M17);
+#endif
+	setup_codeplug();
+}
+
 static void test_satellite_listen_only_refuses_ptt(void)
 {
 	setup_codeplug();
@@ -14597,6 +14856,9 @@ int main(void)
 	test_satellite_pass_squelch();
 	test_satellite_pass_backlight();
 	test_satellite_listen_only_refuses_ptt();
+	test_satellite_from_digital();
+	test_satellite_power();
+	test_satellite_scan_and_dual();
 #if CONFIG_FM_TX_TONES
 	test_so50_arm();
 #endif

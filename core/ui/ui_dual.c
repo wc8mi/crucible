@@ -1159,8 +1159,8 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 #endif
 	if (!d->on)
 		return resume_poll(d, v) || adopt_poll(d, v);
-	if (v->hotspot)
-		return false;	// the host has the radio; the watch comes back after
+	if (v->hotspot || v->sat_dual_paused)
+		return false;	// the host or a satellite pass has the radio; the watch comes back after
 	if (stop_asked && v->scan != 3 /* SCAN_DUAL */) {
 		stop(false);
 		return true;

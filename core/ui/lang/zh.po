@@ -5546,6 +5546,16 @@ msgid "No passes in next 24h"
 msgstr "未来 24 小时无过境"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_SCAN_STOPPED"
+msgid "Scan stopped for tracking"
+msgstr "跟踪中，扫描已停止"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_DUAL_PAUSED"
+msgid "Dual watch paused"
+msgstr "双守候已暂停"
+
+#: core/ui/ui_satellite.c
 msgctxt "NEXT_PASSES"
 msgid "Next passes"
 msgstr "后续过境"

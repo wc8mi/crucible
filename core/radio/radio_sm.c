@@ -246,6 +246,7 @@ static void changed(radio_sm_t *sm)
 	step_update(sm);	// every change that can move the width comes here
 #if CONFIG_SATELLITE_TLE
 	sm->view.sat_pass = satellite_pass_up(sm);	// every satellite update ends here (or in tune, which comes here)
+	sm->view.sat_dual_paused = sm->satellite_dual_paused;
 #endif
 	sm->serial++;
 }
@@ -1126,6 +1127,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	    !satellite_same_channel(sm)) {
 		sm->satellite_session = false;
 		sm->satellite_pending = false;
+		sm->satellite_dual_paused = false;	// the user went to another channel: the UI's dual watch takes it from there
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
@@ -1219,6 +1221,8 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 }
 
 #if CONFIG_SATELLITE_TLE
+static void satellite_dual_resume(radio_sm_t *sm, uint32_t now_ms);
+
 static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->satellite_pending || satellite_tx_active(sm))
@@ -1233,7 +1237,18 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 			sm->view.ch.bw = sm->satellite_saved_bw;
 			sm->view.ch.rx_tone = sm->satellite_saved_rx_tone;
 			sm->view.ch.tx_tone = sm->satellite_saved_tx_tone;
+			// the power as it was, a level the user chose during the session included
+			sm->view.power = sm->satellite_saved_power;
+			sm->temp_power = sm->satellite_saved_temp_power;
+			if (sm->view.vfo)
+				sm->view.ch.power = sm->vfo_ch.power = sm->satellite_saved_vfo_power;
 		} else {
+			// No satellite is digital: FM, fixed, at the board's top level for the session; the power key still
+			// changes it (power_request)
+			if (board.power_count > 0u) {
+				sm->view.power = (uint8_t)(board.power_count - 1u);
+				sm->temp_power = sm->view.power != channel_power(&sm->view.ch);
+			}
 			sm->view.ch.mode = RADIO_MODE_FM;
 			sm->view.ch.bw = RADIO_BW_12K5;
 			sm->view.ch.rx_tone = (subtone_t){ TONE_NONE, 0u };
@@ -1255,6 +1270,8 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 		tune(sm, now_ms);
 	else
 		changed(sm);
+	if (!sm->satellite_session)
+		satellite_dual_resume(sm, now_ms);	// the channel as it was: dual watch goes on from it
 }
 
 void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_index, uint8_t status,
@@ -1284,12 +1301,15 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
 		satellite_squelch_reset(sm);
 		satellite_apply_pending(sm, now_ms);
+		if (!sm->satellite_pending)
+			satellite_dual_resume(sm, now_ms);	// no session to undo (a refused request)
 		return;
 	}
 	if (sm->satellite_session && (!satellite_same_channel(sm) ||
 	    sm->view.ch.rx_hz != sm->satellite_applied_rx_hz || sm->view.ch.tx_hz != sm->satellite_applied_tx_hz)) {
 		sm->satellite_session = false;
 		sm->satellite_pending = false;
+		sm->satellite_dual_paused = false;	// the user went to another channel: the UI's dual watch takes it from there
 		sm->satellite_view.tracking = false;
 		sm->satellite_view.status = 0;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
@@ -1311,6 +1331,9 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_saved_bw = sm->view.ch.bw;
 			sm->satellite_saved_rx_tone = sm->view.ch.rx_tone;
 			sm->satellite_saved_tx_tone = sm->view.ch.tx_tone;
+			sm->satellite_saved_power = sm->view.power;
+			sm->satellite_saved_temp_power = sm->temp_power;
+			sm->satellite_saved_vfo_power = sm->vfo_ch.power;
 			sm->satellite_restore_rx_hz = sm->view.ch.rx_hz;
 			sm->satellite_restore_tx_hz = sm->view.ch.tx_hz;
 		}
@@ -5834,6 +5857,53 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
 static bool dual_running(const radio_sm_t *sm) { (void)sm; return false; }
 static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
+#endif
+
+#if CONFIG_SATELLITE_TLE
+// A scan moves the receiver, so a pass can't be tracked while one runs (satellite.md, Scan and dual watch)
+uint8_t radio_sm_satellite_prepare(radio_sm_t *sm, uint32_t now_ms)
+{
+#if CONFIG_SCAN
+	if (!scan_on(&sm->scan) || sm->view.state == RS_TX || sm->ptt)
+		return RADIO_SAT_NOTICE_NONE;
+	if (dual_running(sm)) {
+		// Paused, not ended: on the selected channel, the pair and each channel's changes kept for after
+		sm->satellite_dual_paused = true;
+		sm->satellite_saved_dual[0] = sm->dual[0];
+		sm->satellite_saved_dual[1] = sm->dual[1];
+		sm->satellite_saved_dual_sel = sm->dual_sel;
+		scan_stop(sm, true, now_ms);
+		return RADIO_SAT_NOTICE_DUAL_PAUSED;
+	}
+	scan_stop(sm, false, now_ms);	// as the scan key stops it: on the channel it was on
+	return RADIO_SAT_NOTICE_SCAN_STOPPED;
+#else
+	(void)sm;
+	(void)now_ms;
+	return RADIO_SAT_NOTICE_NONE;
+#endif
+}
+
+void radio_sm_satellite_notice(radio_sm_t *sm, uint8_t notice)
+{
+	sm->satellite_view.notice = notice;
+	sm->satellite_view.notice_seq++;
+	changed(sm);
+}
+
+static void satellite_dual_resume(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->satellite_dual_paused)
+		return;
+	sm->satellite_dual_paused = false;
+#if CONFIG_SCAN
+	if (!scan_on(&sm->scan))
+		dual_start(sm, sm->satellite_saved_dual, sm->satellite_saved_dual_sel, now_ms);
+#else
+	(void)now_ms;
+#endif
+	changed(sm);
+}
 #endif
 
 static void persist(radio_sm_t *sm, uint32_t now_ms);

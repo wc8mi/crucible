@@ -35,8 +35,17 @@ typedef struct {
 	uint32_t nominal_rx_hz, nominal_tx_hz;
 	int64_t rx_offset_hz, tx_offset_hz;
 	uint8_t squelch;	// the pass squelch in force (0 open .. 9), RADIO_SAT_SQUELCH_NONE: the radio's own
+	uint8_t notice;		// radio_sat_notice_t: what the last Track request did besides tracking (satellite.md)
+	uint8_t notice_seq;	// counts notices: the UI shows one when this changes
 } radio_satellite_tracking_view_t;
 #define RADIO_SAT_SQUELCH_NONE	0xFFu
+// A Track request's reply for the UI's toast: a scan stopped or dual watch paused for the session, or no session
+typedef enum {
+	RADIO_SAT_NOTICE_NONE,
+	RADIO_SAT_NOTICE_SCAN_STOPPED,
+	RADIO_SAT_NOTICE_DUAL_PAUSED,
+	RADIO_SAT_NOTICE_UNAVAILABLE,
+} radio_sat_notice_t;
 typedef struct {
 	radio_satellite_tracking_view_t tracking;
 	bool valid, visible_now, los_known, horizon_clipped;
@@ -534,6 +543,8 @@ typedef struct {
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
 	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
 				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
+	bool sat_dual_paused;	// a satellite session paused dual watch (radio_sm_satellite_prepare): the UI leaves the
+				// watch alone, the radio resumes it when the session ends. False without CONFIG_SATELLITE_TLE
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot
 	// Scan (CONFIG_SCAN; all 0 otherwise)
 	uint8_t scan;		// scan_kind_t: 0 off, 1 zone, 2 VFO, 3 dual watch
