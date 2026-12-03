@@ -6164,6 +6164,41 @@ static void test_voice_text(void)
 	voice_stop();
 }
 
+// No pack loaded, as on a radio fresh from an update (Crucible builds have voice prompts on; releases carry no pack
+// yet): at level 3 the prompts the radio starts, the menus' sentences and the caller say nothing and beep nothing.
+// Only a Say key the user pressed answers with its one error beep (voice-prompts.md 10). Nothing is queued
+static void test_voice_no_pack(void)
+{
+	start();
+	memset(vp_pack, 0xFF, sizeof vp_pack);	// the erased voice area
+	vp_size = sizeof vp_pack;
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_NONE && voice_play_pack() == NULL);
+	settings(set_voice_3);
+	uint32_t n0 = vp_sentences();
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_CH_STEP, 1);
+	run(500);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(500);
+	static const char *const row[] = { "Voice prompts", "3" };
+	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_VALUE };
+	say_text_post(row, row_kind, 2);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && vp_sentences() == n0);
+	CHECK(b1.played == b0.played);		// silent: no error beep for a prompt nobody asked for
+	// Say status pressed: the one error beep, still no sentence
+	req2(RREQ_SAY, RADIO_SAY_STATUS, 0);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && vp_sentences() == n0 && b1.played == b0.played + 1);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(500);
+	settings(set_voice_off);
+}
+
 // A pack loaded over CPS-fast (voice-prompts.md 7.1): the pack closed while its area is written, opened and checked
 // after, Voice prompts turned on at 1 from Off and saved, a level already set kept, a damaged pack leaving them Off
 static void test_voice_area_load(void)
@@ -6216,6 +6251,7 @@ int main(void)
 	test_voice_requests();
 	test_voice_levels();
 	test_voice_text();
+	test_voice_no_pack();
 	test_voice_area_load();
 #endif
 	test_radio_deadlines();

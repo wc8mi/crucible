@@ -130,7 +130,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
-| `voice_prompts` | off | off | off | not written | off | off | off | off | off |
+| `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
@@ -369,7 +369,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
-| `VOICE_PROMPTS` | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ |
+| `VOICE_PROMPTS` | ● | ● | ● | … | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
@@ -481,7 +481,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |
 | MDC-1200 PTT ID on FM: send at start and end, per channel and radio-wide ID | `MDC1200` | 1,268 | — | Needs APRS_AFSK (its AFSK sender plays the burst) |
 | MDC-1200 decode: received ID on Home | `MDC1200_RX` | 1,992 | — | Needs MDC1200 and APRS_RX; borrows the idle APRS demodulator's memory |
-| Voice prompts from a voice pack in data flash: the pack reader, the IMA ADPCM decoder, the player on the beep path, the sentence builder, the Voice prompts and Callsigns settings, Say again and Say status, the prompts the radio starts (channel, zone, mode, VFO, scan stop, caller), DMR ducking, menu titles, rows and values, typed text and the talk target, the debug link's `vprompt` view, loading a pack over CPS-fast (area 1) with no restart | `VOICE_PROMPTS` | 8,224 | — | Needs `BEEP` and a board with a voice area (`hal_flash_map_t` `voice_addr`). Off in this tree's defaults; the maximal build turns it on. Speaks only with a pack loaded ([voice-prompts.md](spec/voice-prompts.md)) |
+| Voice prompts from a voice pack in data flash: the pack reader, the IMA ADPCM decoder, the player on the beep path, the sentence builder, the Voice prompts and Callsigns settings, Say again and Say status, the prompts the radio starts (channel, zone, mode, VFO, scan stop, caller), DMR ducking, menu titles, rows and values, typed text and the talk target, the debug link's `vprompt` view, loading a pack over CPS-fast (area 1) with no restart | `VOICE_PROMPTS` | 8,376 | 8,380 | Needs `BEEP` and a board with a voice area (`hal_flash_map_t` `voice_addr`). Off in the shared defaults; on in Crucible's builds of a radio with a voice area (`config/crucible.mk`). Speaks only with a pack loaded ([voice-prompts.md](spec/voice-prompts.md)) |
 | GPS screen: sky plot, signal bars, grid locator (Tools > Position) | `GPS_SKY` | 6,200 | 5,332 | Needs GPS. 176 B of RAM |
 | UTM position format (Settings > Location > Position format; the GPS Status page) | `GPS_UTM` | 1,340 | — | Follows `GPS_SKY`. 32 B of RAM; single-precision float, no double math library |
 | APRS iGate rules (with tools/aprs_gate.py) | `APRS_IGATE` | 1,420* | — | Needs APRS receive. DM-1701: off by default |
