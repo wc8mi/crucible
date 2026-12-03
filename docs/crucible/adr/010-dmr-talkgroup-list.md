@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted (2026-12-03) |
 | Date | 2026-12-03 |
 | Milestone | 0.9.0 |
 | Decides | How a user steps through a DMR channel's talkgroups, how Home shows a call on a talkgroup that PTT does not send to, and what the call back key does on a second press. Other digital modes follow in a later record |
@@ -121,29 +121,30 @@ each mode, with the same key actions, once DMR has had a release.
 
 ### D6. What does not change
 
-- A talkgroup chosen for now lasts until the channel changes or Back on Home, as now. Hold OK saves it to the channel,
+- A talkgroup chosen for now lasts until the channel changes or Back on Home, as now (D7, 1). Hold OK saves it to the channel,
   as now.
 - No new setting. The new key actions and the knob job use the existing settings fields.
 - No radio is named in core. Every radio with DMR gets D1 to D4.
+
+### D7. The owner's answers (2026-12-03)
+
+The owner took every recommended answer ("all recommended for the adrs").
+
+| Question | Decided |
+|---|---|
+| 1. Keep the talkgroup chosen on each channel after a channel change, until power off? | No, not in the first step. A talkgroup chosen for now ends with a channel change (D6) |
+| 2. D3 with digital monitor on: invert for every call not on the talk target? | Yes. Every call not on the talk target inverts the talk line, on a busy hotspot too |
+| 3. Which "check" rows of the general table become cards? | Voice prompts get their own record (ADR 011: flash and data cost). The other "check" rows become small cards after a check |
 
 ## Options considered
 
 | Option | Why not |
 |---|---|
-| Keep the talkgroup chosen on each channel after a channel change (in RAM until power off) | Useful on a repeater channel that the user visits often. It needs a table of 1 talk target per channel in RAM and rules for a codeplug change. Open question for the owner (below); not in the first step |
+| Keep the talkgroup chosen on each channel after a channel change (in RAM until power off) | Useful on a repeater channel that the user visits often. It needs a table of 1 talk target per channel in RAM and rules for a codeplug change. Decided: not in the first step (D7, 1) |
 | A separate talkgroup list per channel (not the RX group list) | Codeplugs already use the RX group list for this. A second list needs the Codeplug Editor, the CPS import and the storage, for little gain |
 | Invert the whole talk line for D2 (a talkgroup chosen for now) | Then D3's inverted text would mean two things. The arrow alone keeps them apart |
 | Hear only the selected talkgroup (OpenGD77's TG filter) | The RX group list is what the repeater carries; the user wants to hear it. Digital monitor already covers the other way |
 | Use Left/Right, as OpenGD77 does | Most Crucible radios have no Left/Right on Home. Key actions and the knob reach every radio |
-
-### Open questions for the owner
-
-1. D6: keep the talkgroup chosen on each channel after a channel change (until power off)? Recommended: no, not in
-   the first step.
-2. D3 with digital monitor on: invert for every call not on the talk target (many calls on a busy hotspot)?
-   Recommended: yes; the mark is the point of the feature.
-3. Which of the "check" rows in the general table become cards for 0.9.0? Recommended: voice prompts as a separate
-   record (flash and data cost), the others as small cards after a check.
 
 ## Consequences
 
@@ -161,6 +162,6 @@ each mode, with the same key actions, once DMR has had a release.
 
 | Part | State |
 |---|---|
-| This record | Proposed, for review |
+| This record | Accepted 2026-12-03, with the recommended answers (D7) |
 | D1 to D4 | Not started. Regula card u78, 0.9.0 |
 | D5 | A later record |
