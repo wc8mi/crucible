@@ -32,6 +32,7 @@ typedef struct {
 	subtone_t rx_tone;
 	subtone_t tx_tone;
 	uint8_t power;		// board power level index, or CODEPLUG_POWER_DEFAULT
+	uint8_t squelch;	// FM: CODEPLUG_SQUELCH_DEFAULT, the codeplug's 1-21, or CODEPLUG_SQUELCH_OPEN
 	bool rx_only;
 	// DMR (unused by FM)
 	uint8_t color_code;
@@ -73,6 +74,11 @@ typedef struct {
 #define CODEPLUG_ALIAS_TS2_GPS	0x08u
 
 #define CODEPLUG_POWER_DEFAULT	0xFF
+// Channel byte 0x37 (open-firmware-cps.md 7.3.3): 0 is the radio's default squelch, 1-21 the codeplug's scale (qdmr's
+// 1-10 doubled; the radio's 1-9 as (n+1)/2), 22 always open (the radio's level 0, as in lyra XE1POC's fork, CREDITS.md).
+// Anything above 22 reads as 0. FM channels only
+#define CODEPLUG_SQUELCH_DEFAULT	0u
+#define CODEPLUG_SQUELCH_OPEN		22u
 
 typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];

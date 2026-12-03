@@ -214,7 +214,8 @@ zone's list ([Editing a zone](#editing-a-zone)), or use **Copy here** there to m
 
 Change power, squelch, tone, bandwidth, timeslot, color code or mode with quick settings. Then hold **OK** on Home or
 in quick settings. The radio writes the channel in the background and shows "Saved to channel". The squelch is saved
-as the radio's default squelch, not in the channel.
+as the radio's default squelch, not in the channel, unless the FM channel has its own squelch (set in the Codeplug
+Editor): then it is saved in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 

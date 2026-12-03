@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // The open-firmware power byte (qdmr's 10-step scale) on radios with POWER_COUNT levels: decode, and encode back.
-// POWER_BYTES: a board with its own table (board_t.power_bytes), here five levels over the bytes of an earlier six
+// POWER_BYTES: a board with its own table (board_t.power_bytes), here five levels over the bytes of an earlier six.
+// Also the FM squelch byte beside it (0x37), which doesn't depend on the board
 #include <stdio.h>
 #include <string.h>
 #include "codeplug/codeplug.h"
@@ -37,8 +38,38 @@ static uint8_t decode(uint8_t byte)
 	return ch.power;
 }
 
+// The FM channel squelch byte 0x37 (open-firmware-cps.md 7.3.3): 0, 1-21 and the always-open 22 round-trip; above 22
+// is no level, the radio default both ways, never 10 (a stray byte opens or tightens nothing)
+static void test_squelch_byte(void)
+{
+	uint8_t r[CODEPLUG_OPENFW_CHANNEL_SIZE];
+	channel_t back;
+	memset(r, 0xFF, sizeof(r));
+	channel_t ch = { .name = "Monitor", .rx_hz = 433450000, .tx_hz = 433450000, .mode = RADIO_MODE_FM,
+			 .timeslot = 1, .power = CODEPLUG_POWER_DEFAULT };
+	for (unsigned sq = 0; sq <= CODEPLUG_SQUELCH_OPEN; sq++) {
+		ch.squelch = (uint8_t)sq;
+		codeplug_openfw_encode(&ch, r);
+		CHECK(r[0x37] == sq);
+		CHECK(codeplug_openfw_decode(r, &back) && back.squelch == sq);
+	}
+	for (unsigned b = CODEPLUG_SQUELCH_OPEN + 1u; b <= 0xFFu; b++) {
+		r[0x37] = (uint8_t)b;
+		CHECK(codeplug_openfw_decode(r, &back) && back.squelch == CODEPLUG_SQUELCH_DEFAULT);
+	}
+	ch.squelch = CODEPLUG_SQUELCH_OPEN + 1u;
+	codeplug_openfw_encode(&ch, r);
+	CHECK(r[0x37] == CODEPLUG_SQUELCH_DEFAULT);
+	r[0x37] = 7;				// an edit of another field keeps it
+	CHECK(codeplug_openfw_decode(r, &back));
+	back.power = 0;
+	codeplug_openfw_encode(&back, r);
+	CHECK(r[0x37] == 7);
+}
+
 int main(void)
 {
+	test_squelch_byte();
 	CHECK(decode(0) == CODEPLUG_POWER_DEFAULT);
 #ifdef POWER_BYTES
 	// Every byte: the highest level whose byte is not above it, never a higher one. The old six levels' bytes 1, 3,

@@ -68,6 +68,21 @@ test("all tables into a blank codeplug give the same records", () => {
 	assert.deepEqual(strip(view(decode(encode(n)))), strip(view(m)));
 });
 
+test("CSV: the Squelch column carries always open (22); a CSV without the column leaves each channel's squelch", () => {
+	const m = empty();
+	let r = importTable(m, "Name,RX Frequency,Squelch\nMonitor,146.52,22\nQuiet,146.55,8\n", "channels");
+	assert.deepEqual(r.problems, []);
+	assert.equal(m.channels[0].squelch, 22);
+	const [head, row] = parse(exportTable(m, "channels"));
+	assert.equal(row[head.indexOf("Squelch")], "22");
+	r = importTable(m, "Name,RX Frequency\nMonitor,146.52\nQuiet,146.55\nNew,146.58\n", "channels");
+	assert.deepEqual(r.problems, []);
+	assert.deepEqual(m.channels.map((c) => [c.name, c.squelch]), [["Monitor", 22], ["Quiet", 8], ["New", 0]]);
+	r = importTable(m, "Name,RX Frequency,Squelch\nMonitor,146.52,23\n", "channels");
+	assert.equal(r.problems.length, 1);
+	assert.equal(m.channels[0].squelch, 22);
+});
+
 test("rows match records by number, then name; a renamed contact keeps its channels", () => {
 	const m = empty();
 	const tg = newContact({ number: 1, name: "TG 91", id: 91 });

@@ -40,6 +40,16 @@ radio then saves the change in the channel.
 The default squelch is in **Settings > Talk & listen > Default squelch**. The values are 0 to 9. The default value
 is 5.
 
+An FM channel can have its own squelch. Set it in the **Squelch** column of the **Channels** web page:
+
+- **Radio Default**: the channel uses the default squelch.
+- **Always open**: the squelch does not close. You hear noise when there is no signal. A scan stops on this channel
+  only when there is a signal.
+- **1** to **21**: a fixed level. Two levels give one level on the radio: 1 and 2 give 1, and 17 to 21 give 9.
+
+When you change the squelch on the radio and hold **OK**, the radio keeps the change. If the channel has its own
+squelch, the channel gets the change. If not, the default squelch gets the change.
+
 ## Tones
 <!-- requires: SUBTONE -->
 

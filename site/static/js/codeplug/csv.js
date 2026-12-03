@@ -8,7 +8,7 @@
 // {row, column, code, params}, and the page words them.
 
 import { parseFreq, parseTone, mhz } from "./fields.js";
-import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf } from "./records.js";
+import { LIMITS, POWER_NAMES, CALL_TYPES, SQUELCH_OPEN, validDtmf } from "./records.js";
 import { newChannel, newContact, remove, assignNumbers } from "./model.js";
 import { KINDS, kindRow } from "./modes.js";
 import { setKind } from "./channelmodes.js";
@@ -396,7 +396,7 @@ export const TABLES = {
 			}, undefined, ["Bandwidth", "BW"]),
 			c("RX Tone", "rxTone", asTone, undefined, ["RX CTCSS/DCS", "Decode", "RX CTCSS"]),
 			c("TX Tone", "txTone", asTone, undefined, ["TX CTCSS/DCS", "Encode", "TX CTCSS"]),
-			c("Squelch", "squelch", asInt(0, 21, 0)),
+			c("Squelch", "squelch", asInt(0, SQUELCH_OPEN, 0)),
 			c("Color Code", "colorCode", asInt(0, 15, 1), undefined, ["CC", "Colour Code"]),
 			c("Timeslot", "timeslot", asInt(1, 2, 1), undefined, ["TS", "Time Slot", "Slot"]),
 			ref("TX Contact", "contact", "contacts", ["Contact"]),

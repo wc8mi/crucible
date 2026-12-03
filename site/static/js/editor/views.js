@@ -8,7 +8,7 @@
 import { h, button } from "../flasher/dom.js";
 import { openModal, firstControl } from "./modal.js";
 import { parseFreq, parseTone, mhz, TONES } from "../codeplug/fields.js";
-import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
+import { LIMITS, POWER_NAMES, SQUELCH_OPEN } from "../codeplug/records.js";
 import { refNumber, listenBand, followListen } from "../codeplug/model.js";
 import { keyValid } from "../codeplug/kv.js";
 import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
@@ -405,7 +405,9 @@ export function channelForm(m, t, { features = null, power = null, targets = nul
 		fm(sel("bw", "editor.col.bw", () => [[12.5, "12.5 kHz"], [25, "25 kHz"]])),
 		fm({ ...txt("rxTone", "editor.col.rx_tone", tone(t), (v) => v), combo: toneCombo(t) }),
 		fm({ ...txt("txTone", "editor.col.tx_tone", tone(t), (v) => v), combo: toneCombo(t), disabled: noTx }),
-		fm(sel("squelch", "editor.col.squelch", () => [[0, t("editor.squelch.default")], ...[...Array(21).keys()].map((n) => [n + 1, String(n + 1)])])),
+		fm(sel("squelch", "editor.col.squelch", () => [[0, t("editor.squelch.default")], [SQUELCH_OPEN, t("editor.squelch.open")],
+			...[...Array(21).keys()].map((n) => [n + 1, String(n + 1)])])),
+		fm({ type: "note", key: "squelchOpen", text: (value, w) => w.squelch === SQUELCH_OPEN ? t("editor.squelch.open_help") : "" }),
 		fm({ ...chk("vox", "editor.col.vox"), disabled: noTx }),
 		fm({ ...chk("toneBurst", "editor.col.tone_burst"), disabled: noTx }),
 		dmr({ group: t("editor.form.digital") }),
