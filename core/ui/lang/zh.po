@@ -4586,19 +4586,19 @@ msgid "Vibrate"
 msgstr "振动"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_START_TONE"
-msgid "DMR start tone"
-msgstr "DMR 起始音"
+msgctxt "SIG_ROW_DIGITAL_START_TONE"
+msgid "{Digital start tone|Digital start}"
+msgstr "{数字起始音|数字起始}"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_END_TONE"
-msgid "DMR end tone"
-msgstr "DMR 结束音"
+msgctxt "SIG_ROW_DIGITAL_END_TONE"
+msgid "{Digital end tone|Digital end}"
+msgstr "{数字结束音|数字结束}"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_IDLE_TONE"
-msgid "DMR idle tone"
-msgstr "DMR 空闲音"
+msgctxt "SIG_ROW_DIGITAL_IDLE_TONE"
+msgid "{Digital idle tone|Digital idle}"
+msgstr "{数字空闲音|数字空闲}"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_FM_START_TONE"

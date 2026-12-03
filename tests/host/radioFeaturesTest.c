@@ -90,14 +90,6 @@ static bool same_tone(subtone_t a, subtone_t b)
 	return a.type == b.type && (a.type == TONE_NONE || a.value == b.value);
 }
 
-// The tone is asked for, playing, or its frames are not yet pulled by the call stack (the source's busy: the over is
-// held open for it after PTT)
-static bool ambeVoiceTxToneBusy(void)
-{
-	const dmr_voice_source_t *s = ambeVoiceSource();
-	return s->busy != NULL && s->busy(s->ctx);
-}
-
 static void r_init(void) {}
 static void r_set_mode(radio_mode_t m) { (void)m; }
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
@@ -5139,9 +5131,9 @@ static void test_sig_dmr(void)
 	// On the speaker: the one tone of the sequence in the talk permit's place
 	settings(set_sig_dmr_begin_local);
 	CHECK(dmr_tx_beeps() == 1);
-	// On air only: not on the speaker
+	// A stored on air: digital tones are local only, so on the speaker (docs/crucible/signaling-tones-digital.md 3.2)
 	settings(set_sig_dmr_begin_air);
-	CHECK(dmr_tx_beeps() == 0);
+	CHECK(dmr_tx_beeps() == 1);
 	// The end tone on the speaker (the permit is the default again): the permit and the end tone
 	settings(set_sig_dmr_begin_off);
 	settings(set_sig_dmr_end_local);
@@ -5293,6 +5285,8 @@ static void set_sig_dmr_both_air(radio_settings_t *s)
 	sig_chain_put(s, SIG_EV_END, chirp_hz, chirp_ms, 3);
 }
 
+// Digital tones are local only (docs/crucible/signaling-tones-digital.md 3.2): an on air or speaker + air output
+// stored by older firmware or another tool plays on the speaker, and no tone is encoded into the voice
 static void test_sig_dmr_air(void)
 {
 	beep_stats_t b0, b1;
@@ -5304,9 +5298,9 @@ static void test_sig_dmr_air(void)
 	run(600);
 	req(RREQ_PTT, 0);
 	run(1500);
-	CHECK(v_enc_blocks > 10 && v_enc_tone == 0 && !ambeVoiceTxToneBusy());
+	CHECK(v_enc_blocks > 10 && v_enc_tone == 0);
 
-	// The start tone: 60 ms, three blocks, at the head of the transmission; nothing on the speaker
+	// The start tone on air: on the speaker instead, in the talk permit's place; nothing encoded
 	start();
 	req(RREQ_ZONE_POS, 5);
 	run(50);
@@ -5314,32 +5308,26 @@ static void test_sig_dmr_air(void)
 	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
 	run(600);
-	CHECK(sm.view.dmr.state == RDMR_TX && v_enc_tone == 3);
-	// ... after the guard: the 60 ms of silence ahead of it are three frames the encoder took before the tone
-	CHECK(v_enc_last - v_enc_first == 2 && v_enc_first > SIG_AIR_GUARD_MS / 20);
 	beep_get_stats(&b1);
-	CHECK(b1.played == b0.played);
+	CHECK(sm.view.dmr.state == RDMR_TX && v_enc_tone == 0 && b1.played == b0.played + 1);
 	req(RREQ_PTT, 0);
 	run(1500);
-	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 3 && !ambeVoiceTxToneBusy());
+	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 0);
 
-	// The end tone: 120 ms, six blocks, after PTT is up, and the transmission ends after it
+	// The end tone on air: the talk permit, then the end tone on the speaker after PTT is up; nothing encoded
 	start();
 	req(RREQ_ZONE_POS, 5);
 	run(50);
 	settings(set_sig_dmr_end_air_chirp);
+	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
 	run(600);
-	CHECK(v_enc_tone == 0);
 	req(RREQ_PTT, 0);
 	run(2000);
-	ambe_voice_stats_t vs;
-	ambeVoiceGetStats(&vs);
-	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 6 && vs.tx_overflows == 0 && !ambeVoiceTxToneBusy());
-	// ... and the guard's silence after it is encoded too (the transmission ends after it, not with the tone)
-	CHECK(v_enc_blocks >= v_enc_last + SIG_AIR_END_GUARD_MS / 20);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 0 && b1.played == b0.played + 2);
 
-	// Both: the speaker has its copy of each too
+	// Both: the speaker's copies only
 	start();
 	req(RREQ_ZONE_POS, 5);
 	run(50);
@@ -5350,36 +5338,22 @@ static void test_sig_dmr_air(void)
 	req(RREQ_PTT, 0);
 	run(2000);
 	beep_get_stats(&b1);
-	CHECK(v_enc_tone == 9 && b1.played == b0.played + 2);
+	CHECK(v_enc_tone == 0 && b1.played == b0.played + 2);
 
-	// A no-beep channel sends none
+	// A no-beep channel plays none
 	start();
 	chans[6].no_beep = true;
 	req(RREQ_ZONE_POS, 5);
 	run(50);
 	settings(set_sig_dmr_both_air);
+	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
 	run(600);
 	req(RREQ_PTT, 0);
 	run(2000);
-	CHECK(v_enc_tone == 0);
+	beep_get_stats(&b1);
+	CHECK(v_enc_tone == 0 && b1.played == b0.played);
 	chans[6].no_beep = false;
-
-	// A press that never got on air (PTT up while the stack still waits) leaves no start tone for the next one
-	start();
-	req(RREQ_ZONE_POS, 5);
-	run(50);
-	settings(set_sig_dmr_begin_air_blip);
-	req(RREQ_PTT, 1);
-	req(RREQ_PTT, 0);
-	run(1500);
-	v_enc_tone = 0;
-	settings(set_sig_dmr_begin_off);
-	req(RREQ_PTT, 1);
-	run(600);
-	req(RREQ_PTT, 0);
-	run(1500);
-	CHECK(v_enc_tone == 0);
 }
 
 static void test_dmr_permit_before_key(void)

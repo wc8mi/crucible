@@ -1946,6 +1946,11 @@ static const flow_t flows[] = {
 	  "ok 7 up up ok down down down down down down down down", "screen=group shows=Idle_steps hides=AGC", 14, false },
 	{ "S signaling tones: a chain's steps open", "ok 7 up up ok down down down down down down", "ok",
 	  "screen=sig-chain shows=Step_1", 1, false },
+	// An empty chain shows the standard sound's steps (sig_defaults.h); the first step edited writes them with it
+	{ "S signaling tones: an empty chain shows the standard steps", "ok 7 up up ok down down down down down down", "ok",
+	  "screen=sig-chain shows=Standard_sound shows=0_Hz__40_ms", 1, false },
+	{ "S signaling tones: the first edit keeps the standard steps", "ok 7 up up ok down down down down down down ok down down",
+	  "ok 9 0 0 ok 6 0 ok", "set100=0 set130=40 set101=1570 set102=900 set132=60 set104=1320 set134=40 set105=0 set135=0 shows=Length:", 8, false },
 	{ "S signaling tones: a step typed and saved", "ok 7 up up ok down down down down down down ok down",
 	  "ok 1 5 7 0 ok 4 0 ok", "set101=1570 set131=40 shows=1570_Hz__40_ms", 9, false },
 	{ "S signaling tones: BACK from the steps goes to the group", "ok 7 up up ok down down down down down down ok",

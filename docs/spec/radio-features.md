@@ -786,8 +786,8 @@ voice stream's first blocks, which go out as silence. A key-up held for the tail
 those blocks fall in the time the user takes to start talking after the permit. A muted block skips the encoder
 input leveling (the software mic gain, its peak limiter, AGC and DC blocker): their gain and state carry over to the
 speech after the beep. `voice.tx_mic_muted` (DMR, NXDN and YSF, `dmr_tx_audio` section), `p25v.tx_mic_muted` and
-`m17.tx_mic_muted` count the muted blocks of the latest transmission. Signaling tones sent on air and the test signal
-replace the mic and are not muted, nor is a host audio session's audio ([usb-audio.md](usb-audio.md)), which never
+`m17.tx_mic_muted` count the muted blocks of the latest transmission. The test signal replaces the mic and is not
+muted, nor is a host audio session's audio ([usb-audio.md](usb-audio.md)), which never
 hears the speaker. DMR on a board whose audio path drops the speaker's audio while DMR is on air
 (`hal_audio_t.speaker_blocked`) has no gate: its speaker sounds nothing while DMR transmits. A board with a second
 speaker output (4.4) keeps the gate, held also while that output is powered (`spk_aux_pending`): its sound reaches the
@@ -896,15 +896,21 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 
-Short tone sequences at three events, on the speaker, on air or both, set separately for DMR and for FM
-(`core/radio/sigtone.h`, Settings > Sound). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
+Short tone sequences at three events, on the speaker, on air or both, set separately for the digital modes (DMR, P25,
+NXDN, YSF and M17: the `sig_dmr` output, "Digital" in the menu) and for FM (`core/radio/sigtone.h`, Settings > Sound). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
 all (`SIG_MAX_MS`), a pause being a step of 0 Hz: the shape of the rows of a CPS alert tone page.
 
 | Event | Where it fires | Default (the output setting 0) |
 |---|---|---|
-| start (`SIG_EV_BEGIN`) | DMR: the talk permit's place. FM: when the transmitter keys | DMR: the talk permit (`talk_permit`). FM: none |
-| end (`SIG_EV_END`) | DMR: our transmission is over. FM: PTT released | DMR: none. FM: the roger beep, if `roger_beep` is on |
-| idle (`SIG_EV_IDLE`) | DMR: a call heard ended. FM: the squelch closed after a reception | DMR: the call end beep. FM: none |
+| start (`SIG_EV_BEGIN`) | Digital: the talk permit's place. FM: when the transmitter keys | Digital: the talk permit (`talk_permit`). FM: none |
+| end (`SIG_EV_END`) | Digital: our transmission is over. FM: PTT released | Digital: none. FM: the roger beep, if `roger_beep` is on |
+| idle (`SIG_EV_IDLE`) | Digital: a call heard ended. FM: the squelch closed after a reception | Digital: the call end beep. FM: none |
+
+**Digital tones are local only** (Crucible, [the design note](../crucible/signaling-tones-digital.md)). The Digital
+output offers *default*, *off* and *speaker*, in the menu and in the Codeplug Editor. A record that holds *on air* or
+*speaker + air* for it (older firmware, another tool) plays on the speaker (`sig_out`), and the menu shows it as
+*speaker*; the stored bytes stay until the record is changed. No signaling tone goes on air in a digital mode: Crucible
+removed the DMR on air copy (the encoder's tone requests and its guards). FM keeps all five outputs.
 
 Output (`sig_out_t`): *default* leaves the row above as it was and an older settings record reads it, *off* silences
 the event (the talk permit, the call end beep and the roger beep included), *speaker*, *on air* and *speaker + air*
@@ -915,10 +921,12 @@ the speaker or on air copies. The tones on the speaker are the `BEEP_CUSTOM` pat
 two copies of the steps alternate, so a pattern still playing is not rewritten), and a *default* output keeps the fixed
 beeps and their Settings > Sound switches (the FM roger beep has none: `roger_beep` is set over the debug link). The sound is the event's chain (`sig_chain`): up to `SIG_STEPS` (10) steps, each a frequency (0 = a pause, up to
 `SIG_HZ_MAX`, 3400 Hz, a multiple of `SIG_HZ_UNIT`, 10 Hz) and a length (multiples of 10 ms), the same shape as the Frequency / Period rows of a CPS alert
-tone page. A step of length 0 ends the chain, and the whole chain is cut to `SIG_MAX_MS` (900 ms: on air the call stack holds the over open for three superframes, about 1.08 s). A chain with no step
-is the event's standard sound (the permit beep at the start, the call end beep otherwise). Settings > Signaling tones
-edits the three chains in `settings_t` (the `sig-chain` screen, [ui.md](ui.md) 2): nothing is built in beyond that standard
-sound.
+tone page. A step of length 0 ends the chain, and the whole chain is cut to `SIG_MAX_MS` (900 ms). A chain with no step
+is the event's standard sound (the permit beep at the start, the call end beep otherwise): one table,
+`core/radio/sig_defaults.h`, which the fixed beeps, `sig_chain` and the Codeplug Editor (`sigdefaults.js`, written by
+`tools/sig_defaults.py`) all read. Settings > Signaling tones edits the three chains in `settings_t` (the `sig-chain`
+screen, [ui.md](ui.md) 2). On an empty chain the screen shows the standard sound's steps; the first step edited writes
+them with that step changed, in one record write (`UI_SIG_STEP_FILL`). Nothing is built in beyond that standard sound.
 
 The three events are also keys of the codeplug's settings area (0x0007-0x0009, [codeplug-settings.md](codeplug-settings.md)
 3.3): the outputs and the chain of an event, as one record. A key that is present holds over the radio's own copy, and a
@@ -928,23 +936,10 @@ and carried but do nothing.
 
 | On air | How |
 |---|---|
-| DMR start | `ambeVoiceTxTone` is asked for as PTT goes down; the encoder sends the sequence in place of the microphone from the transmission's first block, after the headers. The encoder waits for room in its queue (`AMBE_VOICE_QUEUE`, 8 frames) before each block of the tone, so none of it is lost to an overflow |
-| DMR end | asked for as PTT is let go while on air, with the microphone muted after it (`final`). The call stack holds the over open while the source is busy (`dmr_voice_source_t.busy`: the tone not yet pulled), one superframe at a time, at most `DMR_CALL_TX_TAIL_HOLDS` (3, about 1.1 s). A time-out ends the over at once |
 | FM end | `roger_poll` steps through the sequence with `hal_radio_t.tx_tone`, from each step's own start (a step begins at the first poll, `RADIO_POLL_MS`, after its time), then unkeys. The default is the two step roger beep. A board with no `tx_tone` sends none |
 
-The tone is encoded as a tone frame (`VOCODER_OPT_TONE_FRAMES`) with the noise reduction off while it plays, and the
-options are put back after it. AMBE is a speech codec: a steady tone passes, a sequence of steps shorter than about
-60 ms is two or three frames each and may sound rough, and what another make's radio does with a tone frame is not
-specified here. A start tone is sent with the host's audio (USRP) never, and a start tone longer than the encoder queue
-can hold waits for the call stack, which delays the voice that much. The tone counts in the TX time-out.
-
-The DMR on air copy carries `SIG_AIR_GUARD_MS` (60 ms) of silence on its outer side before a start tone and `SIG_AIR_END_GUARD_MS` (100 ms) after an end tone, which a receiver slow to close its audio cut now and then at 60. A
-link that drops the first or last frames of a transmission (a hotspot, a repeater that opens late) then loses the
-silence and not the tone. The guard counts in the tone's length for the tail hold: 900 ms and the longer guard (1000 ms) are inside the
-three superframes (1080 ms) the over is held for.
-
-On the speaker the start tone follows the board: a board with `CAP_BEEP_NOT_ON_AIR` plays a DMR start tone before keying,
-in the talk permit's hold (`permit_before_key`), and plays the FM start tone on the speaker as it keys (only the DMR engine closes the audio path). A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
+On the speaker the start tone follows the board: a board with `CAP_BEEP_NOT_ON_AIR` plays a digital start tone before keying,
+in the talk permit's hold (`permit_before_key`, `air_hold`), and plays the FM start tone on the speaker as it keys (only the DMR engine closes the audio path). A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.

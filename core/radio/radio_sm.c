@@ -390,11 +390,17 @@ static void beep(radio_sm_t *sm, uint8_t b)
 _Static_assert(SIG_EV_COUNT == 3, "radio_settings_t.sig_* hold three events");
 _Static_assert(SIG_STEPS == 10, "radio_settings_t.sig_hz / sig_ms hold ten steps");
 
-// Where the event's tone goes on this channel's mode (sig_out_t)
+// Where the event's tone goes on this channel's mode (sig_out_t). sig_dmr is every digital mode's (DMR, P25, NXDN,
+// YSF, M17), and in Crucible a digital mode's tones are local only (docs/crucible/signaling-tones-digital.md 3.2): an
+// on air or speaker + air output, stored by older firmware or another tool, plays on the speaker. FM keeps all five
 static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
 {
 #if CONFIG_SIG_TONES
-	return sm->view.ch.mode == RADIO_MODE_DMR ? sm->set.sig_dmr[ev] : sm->set.sig_fm[ev];
+	if (sm->view.ch.mode == RADIO_MODE_FM) {
+		return sm->set.sig_fm[ev];
+	}
+	uint8_t out = sm->set.sig_dmr[ev];
+	return out == SIG_OUT_AIR || out == SIG_OUT_BOTH ? SIG_OUT_LOCAL : out;
 #else
 	(void)sm;
 	(void)ev;
@@ -2055,6 +2061,39 @@ static bool permit_busy(void)
 	return false;
 #endif
 }
+
+// Whether the talk permit sounds on the speaker, in DMR and the air modes: the radio's own tone when the setting is
+// the default (and the talk permit is on), else the start of transmission tone's sequence when it is set to sound there
+static bool permit_local(const radio_sm_t *sm)
+{
+	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_local_on(sm, SIG_EV_BEGIN);
+}
+
+// The talk permit on the speaker: the radio's own beep b, or the start tone's chain
+static void permit_play(radio_sm_t *sm, uint8_t b)
+{
+	if (sm->view.ch.no_beep || !permit_local(sm)) {
+		return;
+	}
+	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
+		beep(sm, b);
+	} else {
+		sig_local(sm, SIG_EV_BEGIN);
+	}
+}
+
+// A call heard ended, in DMR and the air modes: the radio's call end tone, unless the channel free tone is set
+static void idle_play(radio_sm_t *sm)
+{
+	if (sm->view.ch.no_beep) {
+		return;
+	}
+	if (sig_out(sm, SIG_EV_IDLE) == SIG_OUT_DEFAULT) {
+		beep(sm, BEEP_CALL_END);
+	} else if (sig_local_on(sm, SIG_EV_IDLE)) {
+		sig_local(sm, SIG_EV_IDLE);
+	}
+}
 #endif
 
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
@@ -2165,25 +2204,6 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 // Longest our DMR end tone waits for the audio path to open after the transmission (the engine's last burst)
 #define DMR_END_WAIT_MS		400u
 
-
-// Whether the DMR talk permit sounds on the speaker: the radio's own tone when the setting is the default (and the
-// talk permit is on), else the start of transmission tone's sequence when it is set to sound there
-static bool permit_local(const radio_sm_t *sm)
-{
-	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_local_on(sm, SIG_EV_BEGIN);
-}
-
-static void permit_play(radio_sm_t *sm, uint8_t b)
-{
-	if (sm->view.ch.no_beep || !permit_local(sm)) {
-		return;
-	}
-	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
-		beep(sm, b);
-	} else {
-		sig_local(sm, SIG_EV_BEGIN);
-	}
-}
 
 // Whether the talk permit sounds before keying on this channel: the board can't play it on air, and it is on
 static bool permit_before_key(const radio_sm_t *sm)
@@ -2908,12 +2928,7 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 				permit_play(sm, BEEP_TX_PERMIT);
 			} else if (sm->dmr_prev_state == RDMR_RX && (st == RDMR_IDLE || st == RDMR_RX_OTHER) &&
 				   sm->view.state != RS_TX_DENIED) {	// a refusal's idle: the call plays on
-				// The call heard ended: the radio's call end tone, unless the channel free tone is set
-				if (sig_out(sm, SIG_EV_IDLE) == SIG_OUT_DEFAULT) {
-					beep(sm, BEEP_CALL_END);
-				} else if (sig_local_on(sm, SIG_EV_IDLE)) {
-					sig_local(sm, SIG_EV_IDLE);
-				}
+				idle_play(sm);	// the call heard ended
 #if CONFIG_SIG_TONES
 			} else if (sm->dmr_prev_state == RDMR_TX && st != RDMR_TX && !sm->ptt &&
 				   sig_local_on(sm, SIG_EV_END)) {
@@ -3032,34 +3047,6 @@ static void one_shot_follow(radio_sm_t *sm, uint32_t now_ms)
 
 // PTT on a DMR channel (band, RX-only and frequency checks passed): arm the board's per-burst keying, then the stack
 // decides when the bursts go out
-// The event's tone on air in DMR (sigtone.h): sent as voice in place of the mic, from the first voice of the
-// transmission (start) or after the last of it (end, which holds the over open for it). Not on a no-beep channel, and
-// not while the host sends its own audio
-static void sig_air_dmr(radio_sm_t *sm, sig_event_t ev)
-{
-#if CONFIG_SIG_TONES
-	if (sm->host_audio || sm->view.ch.no_beep || !sig_out_air(sig_out(sm, ev), ev)) {
-		return;
-	}
-	beep_seg_t seg[SIG_AIR_STEPS];
-	uint8_t n = sig_chain(sm->set.sig_hz[ev], sm->set.sig_ms[ev], ev, seg);
-	// A guard of silence on the outer side: before a start tone (the transmission's first frames), after an end tone
-	// (its last), where a lossy link such as a hotspot has been seen to clip
-	const beep_seg_t guard = { 0, ev == SIG_EV_END ? SIG_AIR_END_GUARD_MS : SIG_AIR_GUARD_MS };
-	if (ev == SIG_EV_END) {
-		seg[n++] = guard;
-	} else {
-		memmove(&seg[1], &seg[0], n * sizeof seg[0]);
-		seg[0] = guard;
-		n++;
-	}
-	ambeVoiceTxTone(seg, n, ev == SIG_EV_END);
-#else
-	(void)sm;
-	(void)ev;
-#endif
-}
-
 static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	const channel_t *ch = &sm->view.ch;
@@ -3094,7 +3081,6 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR_GPS
 	dmr_gps_tx(sm, now_ms);
 #endif
-	sig_air_dmr(sm, SIG_EV_BEGIN);
 	dmr_call_ptt(true);
 	dmr_call_poll(now_ms);
 	dmr_follow(sm, now_ms);
@@ -7126,7 +7112,8 @@ static void fm_tx_end(radio_sm_t *sm, bool keyed, uint32_t now_ms)
 		changed(sm);
 		// The end of transmission tone on the speaker, once the transmitter is off (so a board that can't beep on
 		// air plays it too). Not after a time-out or a denial: they have their own beeps
-		if (sent && sm->view.ch.mode == RADIO_MODE_FM && sig_local_on(sm, SIG_EV_END)) {
+		// (FM and the air modes: DMR waits for its last burst, dmr_tick)
+		if (sent && sm->view.ch.mode != RADIO_MODE_DMR && sig_local_on(sm, SIG_EV_END)) {
 			sig_local(sm, SIG_EV_END);
 		}
 	}
@@ -7682,14 +7669,14 @@ static bool air_played_now(const radio_sm_t *sm)
 #endif
 }
 
-// The talk permit and call end tones of the air modes (docs/spec/radio-features.md 4): the radio's own beeps on the
-// speaker, never on air, under the same switches as DMR's (Settings > Sound) and the channel's no_beep. The signaling
-// tone chains stay DMR's and FM's: these modes never used them
+// The talk permit and call end tones of the air modes (docs/spec/radio-features.md 4): on the speaker, never on air,
+// under the same switches as DMR's (Settings > Sound), the channel's no_beep and the digital signaling tones (sig_out:
+// the radio's own beep by default, else the event's chain on the speaker; docs/crucible/signaling-tones-digital.md)
 #define AIR_PERMIT_MAX_MS	400u	// the hold before keying keys after this long, whatever permit_busy says
 
 static bool air_permit_on(const radio_sm_t *sm)
 {
-	return CONFIG_BEEP && sm->set.talk_permit && !sm->view.ch.no_beep;
+	return CONFIG_BEEP && permit_local(sm) && !sm->view.ch.no_beep;
 }
 
 // PTT on a board whose beeps can't sound on air (CAP_BEEP_NOT_ON_AIR): the short permit now, and air_tick keys once
@@ -7699,7 +7686,7 @@ static bool air_hold(radio_sm_t *sm, uint32_t now_ms)
 	if ((board.caps & CAP_BEEP_NOT_ON_AIR) == 0 || !air_permit_on(sm)) {
 		return false;
 	}
-	beep(sm, BEEP_TX_PERMIT_SHORT);
+	permit_play(sm, BEEP_TX_PERMIT_SHORT);
 	sm->air_hold_ms = now_ms != 0 ? now_ms : 1;
 	return true;
 }
@@ -8066,7 +8053,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->air_permit_due && sm->air_tx && o->tx_state() == AIR_TX_ON) {
 		sm->air_permit_due = false;	// the voice goes on air
 		if (air_permit_on(sm)) {
-			beep(sm, BEEP_TX_PERMIT);
+			permit_play(sm, BEEP_TX_PERMIT);
 		}
 	}
 	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
@@ -8118,8 +8105,8 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	} else if (!rx && sm->view.state == RS_RX) {
 		end_reception(sm, now_ms);
-		if (sm->air_played && !sm->view.ch.no_beep) {
-			beep(sm, BEEP_CALL_END);	// a call we played ended (its switch is in beep())
+		if (sm->air_played) {
+			idle_play(sm);	// a call we played ended (the call end switch is in beep())
 		}
 		sm->air_played = false;
 		changed(sm);
@@ -8375,13 +8362,6 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 #if CONFIG_DMR
 	if (sm->dmr_running) {
-		if (sm->view.dmr.state == RDMR_TX) {
-			sig_air_dmr(sm, SIG_EV_END);	// before the stack hears PTT is up: it holds the over open for it
-		} else {
-#if CONFIG_SIG_TONES
-			ambeVoiceTxToneCancel();	// a start tone for a transmission that never went on air
-#endif
-		}
 		dmr_call_ptt(false);
 		dmr_call_poll(now_ms);
 		if (sm->view.state == RS_TX) {

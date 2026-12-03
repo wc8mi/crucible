@@ -4584,19 +4584,19 @@ msgid "Vibrate"
 msgstr "Vibration"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_START_TONE"
-msgid "DMR start tone"
-msgstr "Tonalité début DMR"
+msgctxt "SIG_ROW_DIGITAL_START_TONE"
+msgid "{Digital start tone|Digital start}"
+msgstr "{Tonalité début numérique|Début numérique}"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_END_TONE"
-msgid "DMR end tone"
-msgstr "Tonalité fin DMR"
+msgctxt "SIG_ROW_DIGITAL_END_TONE"
+msgid "{Digital end tone|Digital end}"
+msgstr "{Tonalité fin numérique|Fin numérique}"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_IDLE_TONE"
-msgid "DMR idle tone"
-msgstr "Tonalité repos DMR"
+msgctxt "SIG_ROW_DIGITAL_IDLE_TONE"
+msgid "{Digital idle tone|Digital idle}"
+msgstr "{Tonalité repos numérique|Repos numérique}"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_FM_START_TONE"

@@ -116,6 +116,7 @@
 #include "ui/ui_screens.h"
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
+#include "radio/sigtone.h"
 #include "ui/ui_nav.h"
 #include "input/input.h"
 #include "input/keyassign.h"
@@ -949,6 +950,15 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		uint32_t ev = (uint32_t)value >> 23 & 3u, k = (uint32_t)value >> 19 & 15u;
 		if (ev >= 3 || k >= 10)
 			return false;
+		if (value & UI_SIG_STEP_FILL) {	// the standard sound first, in the same write
+			uint16_t hz[SIG_STEPS];
+			uint8_t ms10[SIG_STEPS];
+			sig_standard((sig_event_t)ev, hz, ms10);
+			for (unsigned i = 0; i < SIG_STEPS; i++) {
+				sim_late[UI_SET_SIG_HZ + 10 * ev + i - UI_SET_RAM_COUNT] = hz[i];
+				sim_late[UI_SET_SIG_MS + 10 * ev + i - UI_SET_RAM_COUNT] = ms10[i] * 10;
+			}
+		}
 		sim_late[UI_SET_SIG_HZ + 10 * ev + k - UI_SET_RAM_COUNT] = value & 0xFFF;
 		sim_late[UI_SET_SIG_MS + 10 * ev + k - UI_SET_RAM_COUNT] = (value >> 12 & 0x7F) * 10;
 		return true;
@@ -3330,6 +3340,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_AUTO - UI_SET_RAM_COUNT] = 1;	// Mic input auto on, as a new radio starts
+	// The signaling tone chains start empty each run, as a new radio's: the sig-chain flows edit them
+	for (unsigned i = 0; i < 30; i++) {
+		sim_late[UI_SET_SIG_HZ + i - UI_SET_RAM_COUNT] = sim_late[UI_SET_SIG_MS + i - UI_SET_RAM_COUNT] = 0;
+	}
 	ui_svc_ram_set(UI_SET_TX_LEVEL_P25, dagc_tx_choice_of_db(board.tx_level_default_db));	// the radio's, NXDN DMR's
 	ui_svc_ram_set(UI_SET_TX_LEVEL_NXDN, 0);
 #if CONFIG_NXDN

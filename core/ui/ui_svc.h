@@ -731,6 +731,9 @@ static inline unsigned ui_set_rx_agc_mode(uint8_t id)
 
 // The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
 #define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))
+// Or'd into a UI_SET_SIG_STEP value: the chain is first set to the event's standard sound (sig_standard), in the same
+// write. The sig-chain screen sends it for the first step edited on an empty chain, which shows the standard steps
+#define UI_SIG_STEP_FILL	(1 << 25)
 
 // UI_SET_ACCENT values: the theme's own highlight (blue), or one of seven. Color displays only
 enum {

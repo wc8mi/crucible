@@ -393,16 +393,17 @@ test("settings area: an edit sends only the keys it changed, onto the radio's ar
 });
 
 // The signaling tone records (codeplug-settings.md 3.3): 32 bytes (the first version's 17 are the front), the first record keys
-import { RECORD_KEYS, SIG_REC_LEN, getRecord, recordValue, recordValid } from "../static/js/codeplug/kv.js";
+import { RECORD_KEYS, SIG_REC_LEN, getRecord, recordValue, recordValid, sigStandard } from "../static/js/codeplug/kv.js";
+import { SIG_DEFAULT_CALL_END, SIG_DEFAULT_PERMIT } from "../static/js/codeplug/sigdefaults.js";
 const [SIG_BEGIN, SIG_END, SIG_IDLE] = RECORD_KEYS;
 const pad = (a) => [...a, ...Array(10 - a.length).fill(0)];
-const rec = (over = {}) => ({ dmr: 4, fm: 2, hz: [1600, 0, 800, 3400, 10, 1060, 0, 0, 0, 2200], ms: [50, 0, 70, 600, 10, 70, 0, 0, 0, 90], ...over });
+const rec = (over = {}) => ({ dmr: 2, fm: 4, hz: [1600, 0, 800, 3400, 10, 1060, 0, 0, 0, 2200], ms: [50, 0, 70, 600, 10, 70, 0, 0, 0, 90], ...over });
 
 test("signaling tone record: bytes, order and limits", () => {
 	assert.equal(SIG_REC_LEN, 32);
 	assert.deepEqual([...RECORD_KEYS.map((r) => r.key)], [7, 8, 9]);
 	const v = recordValue(rec());
-	assert.deepEqual([...v.subarray(0, 4)], [4, 2, 1600 & 0xFF, 1600 >> 8]);
+	assert.deepEqual([...v.subarray(0, 4)], [2, 4, 1600 & 0xFF, 1600 >> 8]);
 	assert.deepEqual([...v.subarray(12, 17)], [5, 0, 7, 60, 1], "lengths in units of 10 ms");
 	assert.deepEqual([...v.subarray(27)], [7, 0, 0, 0, 9], "steps 6 to 10 follow the first version's 17 bytes");
 	assert.deepEqual(getRecord([{ key: SIG_END.key, value: v.subarray(0, 17) }], SIG_END), rec({ hz: pad([1600, 0, 800, 3400, 10]), ms: pad([50, 0, 70, 600, 10]) }), "a first version record");
@@ -410,10 +411,12 @@ test("signaling tone record: bytes, order and limits", () => {
 	assert.deepEqual(getRecord(entries, SIG_END), rec());
 	assert.equal(getRecord(entries, SIG_BEGIN), null, "absent");
 	// a short value reads with the missing fields zero; a longer one from the front
-	assert.deepEqual(getRecord([{ key: SIG_END.key, value: Uint8Array.of(3, 1) }], SIG_END), { dmr: 3, fm: 1, hz: pad([]), ms: pad([]) });
+	assert.deepEqual(getRecord([{ key: SIG_END.key, value: Uint8Array.of(1, 3) }], SIG_END), { dmr: 1, fm: 3, hz: pad([]), ms: pad([]) });
 	assert.deepEqual(getRecord([{ key: SIG_END.key, value: Uint8Array.from([...v, 9, 9]) }], SIG_END), rec());
 	// what the setting can't take reads as absent: no air copy of a reception's end, limits
-	assert.ok(recordValid(SIG_END, rec()) && !recordValid(SIG_IDLE, rec()) && recordValid(SIG_BEGIN, rec({ dmr: 4, fm: 4 })));
+	// Digital is local only (signaling-tones-digital.md 3.2): the editor offers no air, FM keeps it
+	assert.ok(recordValid(SIG_END, rec()) && !recordValid(SIG_IDLE, rec()) && recordValid(SIG_BEGIN, rec({ dmr: 2, fm: 4 })) && recordValid(SIG_IDLE, rec({ fm: 2 })) && !recordValid(SIG_IDLE, rec({ fm: 2, dmr: 3 })));
+	assert.ok(!recordValid(SIG_BEGIN, rec({ dmr: 3 })) && !recordValid(SIG_END, rec({ dmr: 4 })));
 	assert.ok(!recordValid(SIG_END, rec({ hz: pad([3401]) })) && !recordValid(SIG_END, rec({ ms: pad([910]) })) &&
 		!recordValid(SIG_END, rec({ ms: pad([15]) })) &&
 		!recordValid(SIG_END, rec({ hz: pad([1573]) })) && !recordValid(SIG_END, rec({ dmr: 5 })));
@@ -425,7 +428,7 @@ test("signaling tone record: set from the front, kept bytes, other keys untouche
 	const img = withArea([e(0x7001, 1), { key: SIG_END.key, value: longer }]);
 	assert.equal(putKeys(img.bytes, { sigEnd: rec({ dmr: 1 }) }), true);
 	const entries = decodeArea(img.bytes).entries;
-	assert.deepEqual([...getValue(entries, SIG_END.key).subarray(0, 2)], [1, 2]);
+	assert.deepEqual([...getValue(entries, SIG_END.key).subarray(0, 2)], [1, 4]);
 	assert.deepEqual([...getValue(entries, SIG_END.key).subarray(32)], [0xAB, 0xCD], "a later version's fields stay");
 	assert.deepEqual(getValue(entries, 0x7001), Uint8Array.of(1));
 	assert.equal(putKeys(img.bytes, { sigEnd: null }), true);
@@ -446,4 +449,29 @@ test("general settings: the signaling tone records, absent until set", () => {
 	assert.equal(validate(m).filter((p) => p.code === "sig_range" && p.field === "sigEnd").length, 1);
 	const bad = decode(encode(m)).general;
 	assert.equal(bad.sigEnd, null, "a value out of range is not written");
+});
+
+test("signaling tone record: a stored digital on air reads as speaker", () => {
+	for (const dmr of [3, 4]) {
+		const v = recordValue(rec({ dmr, fm: 3 }));
+		assert.deepEqual(getRecord([{ key: SIG_BEGIN.key, value: v }], SIG_BEGIN), rec({ dmr: 2, fm: 3 }));
+		assert.deepEqual(getRecord([{ key: SIG_END.key, value: v }], SIG_END), rec({ dmr: 2, fm: 3 }));
+	}
+	// the end of a reception never had an air copy: such a record still reads as absent, as on the radio
+	assert.equal(getRecord([{ key: SIG_IDLE.key, value: recordValue(rec({ dmr: 3 })) }], SIG_IDLE), null);
+});
+
+test("signaling tone record: Customize starts from the firmware's standard sound", () => {
+	const steps = (r) => r.ms.map((ms, i) => ({ hz: r.hz[i], ms })).filter((x) => x.ms > 0);
+	const [b, e, i] = RECORD_KEYS.map(sigStandard);
+	assert.deepEqual(steps(b), [...SIG_DEFAULT_PERMIT]);
+	assert.deepEqual(steps(e), [...SIG_DEFAULT_CALL_END]);
+	assert.deepEqual(steps(i), [...SIG_DEFAULT_CALL_END]);
+	// the outputs play what the radio plays with no record: the permit and the call end on the speaker
+	assert.deepEqual([b.dmr, e.dmr, i.dmr, b.fm, e.fm, i.fm], [2, 0, 2, 0, 0, 0]);
+	for (const [k, r] of RECORD_KEYS.entries()) {
+		const s = [b, e, i][k];
+		assert.ok(recordValid(r, s), `${r.name} is a valid record`);
+		assert.deepEqual(getRecord([{ key: r.key, value: recordValue(s) }], r), s, `${r.name} round-trips`);
+	}
 });

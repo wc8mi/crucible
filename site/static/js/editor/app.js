@@ -13,7 +13,7 @@ import { decode, encode, empty, remove, validate, newChannel, newContact, number
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
@@ -672,16 +672,20 @@ function radioTab() {
 		const put = (next) => change(t("editor.undo.edit"), () => (S.model.general = { ...S.model.general, [row.name]: next }));
 		const title = h("h4", { class: "sig-title" }, t(`editor.sig.${row.name.slice(3).toLowerCase()}`));
 		if (rec == null) {
+			// Not set: the radio's own sound, which Play previews and Customize starts from (kv.js sigStandard)
+			const std = sigStandard(row);
+			const play = button(t("editor.sig.play"), () => sigPlay(std, play, t), { quiet: true });
+			play.setAttribute("aria-label", t("editor.sig.play_standard"));
 			return h("section", { class: "sig-card sig-off" }, h("div", { class: "sig-head" }, title,
-				h("span", { class: "small muted sig-state" }, t("editor.sig.unset")),
-				button(t("editor.sig.customize"), () => put({ dmr: 0, fm: 0, hz: Array(SIG_STEPS).fill(0), ms: Array(SIG_STEPS).fill(0) }), { quiet: true })));
+				h("span", { class: "small muted sig-state" }, t("editor.sig.unset")), play,
+				button(t("editor.sig.customize"), () => put(std), { quiet: true })));
 		}
 		const outputs = (key, air) => {
 			const o = h("select", { id: `${id}-${key}` },
 				...[0, 1, 2, 3, 4].filter((v) => air || (v !== 3 && v !== 4)).map((v) => h("option", { value: String(v) }, t(`editor.sig.out.${v}`))));
 			o.value = String(rec[key]);
 			o.addEventListener("change", () => put({ ...rec, [key]: Number(o.value) }));
-			return h("div", { class: "form-row" }, h("label", { for: o.id }, t(`editor.sig.${key}`)), o);
+			return h("div", { class: "form-row" }, h("label", { for: o.id }, t(key === "dmr" ? "editor.sig.digital" : "editor.sig.fm")), o);
 		};
 		// a step's cell: a number that stays as typed until it is valid; an out of range one is marked, never clamped
 		const cell = (key, i, max, step) => {
@@ -716,7 +720,8 @@ function radioTab() {
 		return h("section", { class: "sig-card" },
 			h("div", { class: "sig-head" }, title, play, button(t("editor.sig.reset"), () => put(null), { quiet: true })),
 			h("div", { class: "sig-body" },
-				h("div", { class: "sig-side" }, h("div", { class: "sig-outs" }, outputs("dmr", row.air), outputs("fm", row.fmAir)), roll, sum),
+				h("div", { class: "sig-side" }, h("div", { class: "sig-outs" }, outputs("dmr", row.air), outputs("fm", row.fmAir)),
+					h("p", { class: "small muted sig-note" }, t("editor.sig.digital_note")), roll, sum),
 				h("div", { class: "sig-tables" }, ...[rows.slice(0, SIG_STEPS / 2), rows.slice(SIG_STEPS / 2)].map((half) =>
 					h("table", { class: "sig-steps" },
 						h("thead", {}, h("tr", {}, h("th", {}, t("editor.sig.step_col")), h("th", {}, t("editor.sig.hz")), h("th", {}, t("editor.sig.ms")))),
