@@ -435,6 +435,10 @@ spec = "docs/spec/radio-features.md"
 switch = "MDC1200_RX"
 spec = "docs/spec/radio-features.md"
 
+[feature.voice_prompts]
+switch = "VOICE_PROMPTS"
+spec = "docs/spec/voice-prompts.md"
+
 [feature.gps_sky]
 switch = "GPS_SKY"
 hardware = "a GPS receiver"
