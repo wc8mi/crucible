@@ -4689,6 +4689,11 @@ msgid "Default squelch"
 msgstr "Squelch predet."
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_EXPERIMENTAL_SQUELCH"
+msgid "Experimental squelch"
+msgstr "Squelch experim."
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
 msgid "VFO step"
 msgstr "Paso VFO"
