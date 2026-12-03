@@ -7,7 +7,8 @@
 // Field types: "int" (min..max; blank: the field's blank value, or "any" (null) with any), "hex" (the same in hex),
 // "freq" (MHz to Hz; zero: blank is 0), "bool", "select" (options: [value, label or i18n key]), "list" (whole numbers
 // split on spaces or commas, at most count), "hexbytes" (bytes octets in hex, or blank), "text" (upper: read as upper
-// case; maxLength and pattern, a RegExp, check it, error the i18n key of what is shown when either fails).
+// case; maxLength and pattern, a RegExp, check it, error the i18n key of what is shown when either fails; combo(t),
+// a pick list of its usual values: combo.js's spec).
 // A select whose options(r) read other fields of the record (a key list from the channel's system) sets dynamic: the
 // form then rebuilds its list as those fields change, instead of keeping the one built when the form opened.
 
@@ -86,6 +87,7 @@ export function specField(spec, t, holder, id) {
 	}
 	return {
 		...f, type: "text",
+		...(spec.combo ? { combo: () => spec.combo(t) } : {}),
 		format: (v) => formatSpec(spec, v === "" ? null : v, t),
 		parse: (r, k, raw) => {
 			if (!on(r)) return;
