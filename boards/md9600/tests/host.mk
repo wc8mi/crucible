@@ -53,7 +53,7 @@ md9600AudioTest: $(MD9600_T)/md9600AudioTest.c $(MD9600)/speaker_md9600.h
 	$(CC) $(CFLAGS) -I$(MD9600) -Wshadow -o $@ $(MD9600_T)/md9600AudioTest.c
 
 # The data flash map under core/storage and core/settings and the board record sector, on spiNorTest.c's chip model
-MD9600_STORE := $(MD9600)/store_md9600.c $(MD9600)/rev_md9600.c
+MD9600_STORE := $(MD9600)/store_md9600.c $(MD9600)/rev_md9600.c $(CORE)/storage/record_sector.c
 TESTS   += md9600StoreTest
 
 md9600StoreTest: $(MD9600_T)/md9600StoreTest.c spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c \
