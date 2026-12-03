@@ -14,7 +14,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Voice prompts: settings and two key functions** (Regula u80, builds with voice prompts). Settings > Sound >
   Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic). Say again and Say status are key functions; hold
   SK3 for Say status. Both speak at every level, Off included. About shows the voice pack's language and version.
-  The radio speaks only with a voice pack loaded, and the UI does not speak on its own yet.
+  The radio speaks only with a voice pack loaded.
+- **Voice prompts: the radio speaks its own changes** (Regula u80, builds with voice prompts). Level 1 says the channel
+  number on a change and the mode; level 2 also the zone and channel names, the VFO frequency and the channel a scan
+  stops on, once the call is over; level 3 also the caller after a received call. Any key stops a prompt. On DMR the
+  call plays 12 dB quieter while a prompt plays. Menus do not speak yet.
 
 - **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
   the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room

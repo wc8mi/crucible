@@ -343,6 +343,8 @@ void ui_svc_beep(uint8_t beep);
 // A voice prompt the user asked for (CONFIG_VOICE_PROMPTS): radio_say_t RADIO_SAY_AGAIN or RADIO_SAY_STATUS. The radio
 // task builds and plays it (radio_req_say), so the UI only posts
 void ui_svc_say(uint8_t what);
+// A key stops the prompt playing, at once and without a request: a flag the audio side reads (voice_stop)
+void ui_svc_say_stop(void);
 // The voice pack in force for About: its language and version ("en 202612031"), false with no pack. Fields the pack
 // holds in RAM since boot: no flash read in the UI task
 bool ui_svc_voice_pack(char *out, size_t len);

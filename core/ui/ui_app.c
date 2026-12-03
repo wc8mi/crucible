@@ -2819,6 +2819,13 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	last_key_ms = now;
 	last_use_ms = now;
 	off_warned = false;
+#if CONFIG_VOICE_PROMPTS
+	// A new key stops the prompt playing (voice-prompts.md 10). Not PTT (the radio stops it itself), not the keys that
+	// ask for a prompt, not the release or the repeat of a key already down
+	if (ev->gesture != GESTURE_UP && ev->gesture != GESTURE_REPEAT && ev->action != ACT_PTT &&
+	    ev->action != ACT_MONITOR && ev->action != ACT_SAY_AGAIN && ev->action != ACT_SAY_STATUS)
+		ui_svc_say_stop();
+#endif
 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN && ui_st.locked && !ui_st.ptt_locked) {
 		// The input layer kept this press from the radio (Settings > Key lock > PTT when locked)
 		ui_svc_beep(UI_BEEP_ERROR);
