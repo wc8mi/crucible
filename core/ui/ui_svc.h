@@ -686,6 +686,10 @@ typedef enum {
 	// FM receive level (Settings > Sound; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB, one the
 	// board offers (hal_fm_rx_level). Shown only on a board with the hook (settings_t.fm_rx_level)
 	UI_SET_FM_RX_LEVEL,
+	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200; Settings > Talk & listen > MDC-1200, radio-features.md 3.8), for
+	// the FM VFO and FM channels without an ID of their own: the unit ID (0 none, 1 to 0xFFFF, shown in hex) and when
+	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off). The radio core holds them (radio_settings_t) and saves them
+	UI_SET_MDC_ID, UI_SET_MDC_WHEN,
 	UI_SET_COUNT
 } ui_setting_t;
 

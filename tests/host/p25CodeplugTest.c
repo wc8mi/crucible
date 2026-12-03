@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // P25 in the codeplug (core/p25/p25_codeplug.c, docs/spec/p25-codeplug.md) on a simulated NOR flash: the shared vectors
 // (tests/vectors/channel-modes.txt, also read by the Codeplug Editor's tests), defaults, zeroed and short blocks, a
@@ -182,6 +183,19 @@ static void test_conv_load(void)
 	c.dmr_id = 7654321;
 	c.dmo = true;
 	CHECK(p25_conv_load(10, &c, &cfg) && cfg.unit_id == 7654321 && cfg.talkaround);
+
+	// A unit ID of 0x800000 and above, in a record of FM shape (the channel's own frequencies): the ID bytes look like
+	// an FM channel's MDC-1200 ID (marker bit 7, type 1, sent at the start), and the tagged channel gets its unit ID as it was
+	channel_t big = make("P25 Big ID", 453400000, 458400000);
+	big.mode = RADIO_MODE_FM;
+	big.dmr_id = 0x911A2B;
+	CHECK(codeplug_set_channel(14, &big));
+	codeplug_tag_t tb = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE,
+			      .flags = CODEPLUG_TAG_TX | CODEPLUG_TAG_BASE_OWN };
+	CHECK(codeplug_tag_write(14, "P25 Big ID", &tb, blk, sizeof blk));
+	channel_t got;
+	CHECK(codeplug_channel(14, &got) && got.kind == CODEPLUG_KIND_P25);
+	CHECK(got.dmr_id == 0x911A2B && got.ani_type == CODEPLUG_ANI_NONE && got.ani_id == 0 && got.ani_opts == 0);
 
 	// A tag without a block: the defaults, receive only
 	c = make("Zeroed", 453200000, 453200000);
