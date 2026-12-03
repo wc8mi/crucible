@@ -140,7 +140,7 @@ static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
 #endif
 
-// A stored knob job (settings.h SETTINGS_KNOB_*): 3, kept for a fourth job, reads Channel until it has one
+// A stored knob job (settings.h SETTINGS_KNOB_*): a value past the jobs reads Channel
 static int32_t knob_job_of(unsigned v)
 {
 	return v < UI_KNOB_JOBS ? (int32_t)v : UI_KNOB_CHANNEL;

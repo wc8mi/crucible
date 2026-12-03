@@ -39,9 +39,12 @@ a side key does **Selector toggle**.
   change the channel with the knob, push **VOL** first. If **VOL** does **Selector toggle**, hold **VOL**. The knob changes the channel until you stop for 3 seconds or
   push **Back**.
 - **Zone**: Turn the knob to go to the next zone. The radio shows **ZONE** on the status line.
+- **Talkgroup**: Turn the knob to go to the next talkgroup of a DMR channel. The radio shows **TG** on the status
+  line. Refer to [DMR](dmr.md#talkgroups).
 
 Set a side key to **Selector toggle** to change the job of the knob quickly. Push the key to go to the next job:
-**Channel**, **Volume**, then **Zone**. The radio shows **Knob: Channels**, **Knob: Volume** or **Knob: Zones**. When
+**Channel**, **Volume**, **Zone**, then **Talkgroup**. The radio shows **Knob: Channels**, **Knob: Volume**,
+**Knob: Zones** or **Knob: Talkgroups**. When
 the job is **Volume** or **Zone**, **Up** and **Down** on the Home screen do the same job as the knob. This occurs only
 when **Up/Down on Home** is **Channel**. A radio without a knob uses **Up** and **Down** only.
 

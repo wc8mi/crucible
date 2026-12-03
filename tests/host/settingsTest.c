@@ -1897,6 +1897,11 @@ static void test_settings_knob(void)
 	settings_read(&s);
 	CHECK((s.trim_flags & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT == 2 && (s.trim_flags & SETTINGS_TRIM_VHF));
 	CHECK(s.nxdn_flags == own.nxdn_flags);
+	own.trim_flags = SETTINGS_TRIM_VHF | (3u << SETTINGS_KNOB_SHIFT);	// Talkgroup (ADR 010), in both fields
+	own.nxdn_flags = SETTINGS_KNOB_STICKY | (3u << SETTINGS_KNOB_JOB_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT == 3 && s.nxdn_flags == own.nxdn_flags);
 	own.trim_flags = SETTINGS_TRIM_VHF;
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);

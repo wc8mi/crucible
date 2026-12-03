@@ -9,6 +9,24 @@ v0.6.0, and what is queued for v0.7.0 and v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.9.0, not released yet
+
+- **DMR talkgroups on a channel** (ADR 010, Regula u78). **Next talkgroup** and **Prev talkgroup** key functions,
+  and a fourth knob job, **Talkgroup** (also in **Selector toggle**'s cycle): each step talks for now to the next
+  talkgroup of the channel's list, the channel's talkgroup then its RX group list, round again. "No talkgroup list"
+  when the channel has none. A talk target chosen for now draws Home's arrow inverted; **Back** on Home or a channel
+  change ends it.
+- **A group call PTT doesn't answer is marked** (ADR 010 D3). The call screen inverts the talkgroup line of a group call
+  that isn't on your talk target (a listen list talkgroup, digital monitor, or "Other TG: not played"); an all call or a private call is never
+  inverted. With a key set to **Call back**, the hint reads "Call back: this TG".
+- **Call back goes back** (ADR 010 D4). During a call it takes the call playing. Pressed when the talk target is
+  already that call's, it returns to the channel's talkgroup ("Default: TG ...").
+- **The call screen's hint is shown again.** Since the receive meter took the hint row, "PTT replies" and "MON:
+  digital monitor" were hidden during a call. The hint now takes the free row above the meter; on a small screen
+  without one, the meter keeps its row.
+- **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
+  goes, "PTT: TG 3100".
+
 ## v0.8.0, not released yet
 
 - **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last

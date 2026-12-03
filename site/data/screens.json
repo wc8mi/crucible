@@ -138,6 +138,12 @@
     "DMR"
    ]
   },
+  "home_talkgroup_for_now": {
+   "group": "home",
+   "needs": [
+    "DMR"
+   ]
+  },
   "quick_fm": {
    "group": "home",
    "needs": [
@@ -233,6 +239,24 @@
    ]
   },
   "rx_private": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_elsewhere": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_elsewhere_reply0": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_talk_target": {
    "group": "calls",
    "needs": [
     "DMR"

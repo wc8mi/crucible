@@ -533,7 +533,8 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_KNOB_CHANNEL		0
 #define UI_KNOB_VOLUME		1
 #define UI_KNOB_ZONE		2
-#define UI_KNOB_JOBS		3	// a fourth job (Talkgroup) is the next value, and SETTINGS_KNOB_*'s 3
+#define UI_KNOB_TALKGROUP	3	// DMR: the channel's talkgroup list (ADR 010 D1)
+#define UI_KNOB_JOBS		4
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -680,9 +681,10 @@ typedef enum {
 	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
 	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
 	UI_SET_SPEAKER,
-	// The knob's default job on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default), UI_KNOB_VOLUME or
-	// UI_KNOB_ZONE. Shown only on a board with an encoder (CAP_ENCODER); Volume is offered only where the radio sets
-	// the volume (UI_FEAT_VOLUME), and works only there (settings_t.trim_flags SETTINGS_KNOB_*)
+	// The knob's default job on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default), UI_KNOB_VOLUME,
+	// UI_KNOB_ZONE or UI_KNOB_TALKGROUP. Shown only on a board with an encoder (CAP_ENCODER); Volume is offered only
+	// where the radio sets the volume (UI_FEAT_VOLUME), Talkgroup only in a build with DMR, and each works only there
+	// (settings_t.trim_flags SETTINGS_KNOB_*)
 	UI_SET_KNOB_HOME,
 	// Settings > Keys > Knob sticky: 1 keeps the job the Selector toggle key chose (UI_SET_KNOB_JOB, a UI_KNOB_* value
 	// saved with each press) over Back and a power-off; 0 (the default) goes back to UI_SET_KNOB_HOME. Shown, and in

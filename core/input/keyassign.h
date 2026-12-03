@@ -47,7 +47,9 @@ typedef enum {
 	KEYFN_BACK,		// ordinary Back; long press follows the normal Home navigation
 	KEYFN_YSF_ROOMS,	// the Rooms page (CONFIG_YSF; on a YSF channel)
 	KEYFN_KNOB_ZONE,	// the encoder on Home steps zones, and back (a radio with an encoder; not saved)
-	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone (a radio with an encoder)
+	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone, Talkgroup (a radio with an encoder)
+	KEYFN_TG_NEXT,		// DMR: the next talkgroup of the channel's list, a talk target for now (ADR 010 D1)
+	KEYFN_TG_PREV,		// DMR: the previous one
 	KEYFN_COUNT
 } keyfn_t;
 
