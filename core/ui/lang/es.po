@@ -484,9 +484,24 @@ msgid "Default: "
 msgstr "Predet.: "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "Perilla: zonas"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
 msgid "Knob: Volume"
 msgstr "Perilla: volumen"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "Perilla: canales"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "Esta radio no tiene perilla"
 
 #: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
@@ -802,21 +817,6 @@ msgstr "Teclas desbloq."
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B: use VFO o escucha dual"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_NONE"
-msgid "No knob on this radio"
-msgstr "Esta radio no tiene perilla"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_ZONES"
-msgid "Knob: Zones"
-msgstr "Perilla: zonas"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_CHANNELS"
-msgid "Knob: Channels"
-msgstr "Perilla: canales"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -3969,6 +3969,66 @@ msgid "TX Power"
 msgstr "Potencia TX"
 
 #: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_CTCSS"
+msgid "Search CTCSS"
+msgstr "Buscar CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_DCS"
+msgid "Search DCS"
+msgstr "Buscar DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_USE"
+msgid "Use for RX"
+msgstr "Usar en RX"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_WAIT"
+msgid "Waiting for a signal"
+msgstr "Esperando una señal"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_CHECK"
+msgid "Searching"
+msgstr "Buscando"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_FOUND"
+msgid "Tone found"
+msgstr "Tono encontrado"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_NONE"
+msgid "No tone found"
+msgstr "Ningún tono encontrado"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_IDLE"
+msgid "Listen to a station, then search"
+msgstr "Escuche una estación y busque"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_WHY_FM"
+msgid "Needs an FM channel, scan off"
+msgstr "Requiere canal FM, sin escaneo"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_USED"
+msgid "RX tone set"
+msgstr "Tono RX fijado"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_NOTHING"
+msgid "Search first"
+msgstr "Busque primero"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TITLE"
+msgid "Tone search"
+msgstr "Buscar tono"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " abrir  Atrás"
@@ -4207,6 +4267,11 @@ msgstr "Atrás"
 msgctxt "KEYFN_VALUE_KNOB_ZONES"
 msgid "Knob: zones"
 msgstr "Perilla: zonas"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
+msgid "Selector toggle"
+msgstr "Cambiar selector"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -4774,14 +4839,19 @@ msgid "Up/Down on Home"
 msgstr "Arr/Ab en Inicio"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "Mantener Arr/Ab"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "Perilla"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_HOLD_UP_DOWN"
-msgid "Hold Up/Down"
-msgstr "Mantener Arr/Ab"
+msgctxt "SET_LABEL_KNOB_STICKY"
+msgid "Knob sticky"
+msgstr "Perilla fija"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5042,6 +5112,11 @@ msgstr "Tono de permiso: no disponible"
 msgctxt "WHY_DMR_NOT_IN_BUILD"
 msgid "DMR: not in this build"
 msgstr "DMR: no disponible"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "Un solo nivel de potencia"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"

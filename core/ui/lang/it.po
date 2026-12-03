@@ -484,9 +484,24 @@ msgid "Default: "
 msgstr "Predef.: "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "Manopola: zone"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
 msgid "Knob: Volume"
 msgstr "Manopola: volume"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "Manopola: canali"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "Nessuna manopola su questa radio"
 
 #: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
@@ -802,21 +817,6 @@ msgstr "Tasti sbloccati"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B: usa VFO o doppio ascolto"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_NONE"
-msgid "No knob on this radio"
-msgstr "Nessuna manopola su questa radio"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_ZONES"
-msgid "Knob: Zones"
-msgstr "Manopola: zone"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KNOB_CHANNELS"
-msgid "Knob: Channels"
-msgstr "Manopola: canali"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -3969,6 +3969,66 @@ msgid "TX Power"
 msgstr "Potenza TX"
 
 #: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_CTCSS"
+msgid "Search CTCSS"
+msgstr "Cerca CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_DCS"
+msgid "Search DCS"
+msgstr "Cerca DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_ROW_USE"
+msgid "Use for RX"
+msgstr "Usa in RX"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_WAIT"
+msgid "Waiting for a signal"
+msgstr "In attesa di un segnale"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_CHECK"
+msgid "Searching"
+msgstr "Ricerca"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_FOUND"
+msgid "Tone found"
+msgstr "Tono trovato"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_NONE"
+msgid "No tone found"
+msgstr "Nessun tono trovato"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_BODY_IDLE"
+msgid "Listen to a station, then search"
+msgstr "Ascolta una stazione, poi cerca"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_WHY_FM"
+msgid "Needs an FM channel, scan off"
+msgstr "Serve un canale FM, scansione off"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_USED"
+msgid "RX tone set"
+msgstr "Tono RX impostato"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TOAST_NOTHING"
+msgid "Search first"
+msgstr "Prima cerca"
+
+#: core/ui/ui_menus.c
+msgctxt "TSEARCH_TITLE"
+msgid "Tone search"
+msgstr "Cerca tono"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " apri  Indietro"
@@ -4207,6 +4267,11 @@ msgstr "Indietro"
 msgctxt "KEYFN_VALUE_KNOB_ZONES"
 msgid "Knob: zones"
 msgstr "Manopola: zone"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
+msgid "Selector toggle"
+msgstr "Cambia selettore"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -4774,14 +4839,19 @@ msgid "Up/Down on Home"
 msgstr "Su/Giù in Home"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HOLD_UP_DOWN"
+msgid "Hold Up/Down"
+msgstr "Tieni Su/Giù"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "Manopola"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_HOLD_UP_DOWN"
-msgid "Hold Up/Down"
-msgstr "Tieni Su/Giù"
+msgctxt "SET_LABEL_KNOB_STICKY"
+msgid "Knob sticky"
+msgstr "Manopola fissa"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5042,6 +5112,11 @@ msgstr "Tono via libera: non in questa build"
 msgctxt "WHY_DMR_NOT_IN_BUILD"
 msgid "DMR: not in this build"
 msgstr "DMR: non in questa build"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "Un solo livello di potenza"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"

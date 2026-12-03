@@ -274,7 +274,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
 	if ((s->ysf_vfo & SETTINGS_YSF_VOICE) == SETTINGS_YSF_VOICE)
 		s->ysf_vfo &= (uint8_t)~SETTINGS_YSF_VOICE;	// 3 is no mode: DN
-	s->nxdn_flags &= SETTINGS_NXDN_9600;
+	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK;
 	if (s->nxdn_rx_ran > SETTINGS_NXDN_RAN_MAX)
 		s->nxdn_rx_ran = 0;
 	if (s->nxdn_tx_ran > SETTINGS_NXDN_RAN_MAX)
@@ -325,7 +325,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps.
 	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress, Speaker and Knob their own
 	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | SETTINGS_SPEAKER_MASK |
-						  SETTINGS_KNOB_VOLUME)) |
+						  SETTINGS_KNOB_MASK)) |
 				  (settings_hold_updown_of(s->trim_flags) << SETTINGS_HOLD_UPDOWN_SHIFT));
 	if (!(s->trim_flags & SETTINGS_TRIM_VHF)) {
 		s->ref_trim_vhf_ppb = s->ref_trim_ppb;

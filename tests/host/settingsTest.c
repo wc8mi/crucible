@@ -1686,11 +1686,11 @@ static void test_settings_ref_trim_vhf(void)
 	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
 	p25_block_is_default(&s);
 
-	// Set apart: kept, 0 on VHF too, and unknown flag bits dropped
+	// Set apart: kept, 0 on VHF too (every trim_flags bit has a use now; test_settings_knob has the knob's)
 	settings_t own = d;
 	own.ref_trim_ppb = -2100;
 	own.ref_trim_vhf_ppb = 0;
-	own.trim_flags = SETTINGS_TRIM_VHF | 0x80u;
+	own.trim_flags = SETTINGS_TRIM_VHF;
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == 0 && s.trim_flags == SETTINGS_TRIM_VHF);
@@ -1840,24 +1840,35 @@ static void test_settings_fm_rx_level(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
-// Settings > Keys > Knob (Crucible; trim_flags bit 6): Channel in a new or older record, Volume kept across a load
-// beside the other bits
+// Settings > Keys > Knob (Crucible; trim_flags bits 6-7) and Knob sticky (nxdn_flags bits 1-3): Channel and sticky
+// off in a new record; an older record's Volume bit still reads Volume; Zone, sticky and its job kept across a load
+// beside the other bits; a record without the NXDN block reads sticky off
 static void test_settings_knob(void)
 {
 	settings_t d;
 	settings_defaults(&d);
-	CHECK(!(d.trim_flags & SETTINGS_KNOB_VOLUME));
+	CHECK(!(d.trim_flags & SETTINGS_KNOB_MASK) && !(d.nxdn_flags & (SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK)));
 
 	settings_t own = d, s;
-	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_KNOB_VOLUME | (SPEAKER_ALL << SETTINGS_SPEAKER_SHIFT);
+	own.trim_flags = SETTINGS_TRIM_VHF | 0x40u | (SPEAKER_ALL << SETTINGS_SPEAKER_SHIFT);	// a 0.7 release's Volume
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK((s.trim_flags & SETTINGS_KNOB_VOLUME) && (s.trim_flags & SETTINGS_TRIM_VHF) &&
+	CHECK((s.trim_flags & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT == 1 && (s.trim_flags & SETTINGS_TRIM_VHF) &&
 	      ((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_ALL);
+	own.trim_flags = SETTINGS_TRIM_VHF | (2u << SETTINGS_KNOB_SHIFT);
+	own.nxdn_flags = SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | (2u << SETTINGS_KNOB_JOB_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT == 2 && (s.trim_flags & SETTINGS_TRIM_VHF));
+	CHECK(s.nxdn_flags == own.nxdn_flags);
 	own.trim_flags = SETTINGS_TRIM_VHF;
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(!(s.trim_flags & SETTINGS_KNOB_VOLUME));
+	CHECK(!(s.trim_flags & SETTINGS_KNOB_MASK));
+	own.nxdn_marker = 0;		// another firmware's byte: the block's defaults, sticky off
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(!(s.nxdn_flags & (SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK)));
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -1912,7 +1923,7 @@ static void test_settings_nxdn_default(void)
 
 	// Marked, out of range: each value its default
 	settings_t wild = set;
-	wild.nxdn_flags = 0xFE;		// no 9600 bit, the rest unknown
+	wild.nxdn_flags = 0xF0;		// no 9600 bit, no knob bits, the rest unknown
 	wild.nxdn_rx_ran = 64;
 	wild.nxdn_tx_ran = 200;
 	wild.nxdn_tg = 65520;

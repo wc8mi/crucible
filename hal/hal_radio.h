@@ -175,6 +175,12 @@ typedef struct {
 	uint16_t (*tx_drive_top)(void);
 	bool (*tx_drive_now)(uint16_t drive);
 	bool (*tx_mark)(int8_t step);
+	// Optional, for the receive tone search (CONFIG_TONE_SEARCH, radio/tone_search.h; the board sets CAP_TONE_SEARCH
+	// with it): point the FM receiver's tone detector at one tone or code on the frequency it is tuned to, without a
+	// retune, so status() reports tone_ok for that one. Returns how long the detector needs before its verdict holds,
+	// in ms, or 0 when it can't now (not FM receive, asleep, transmitting). The core calls it again with the channel's
+	// own RX tone when the search ends. Radio task
+	uint16_t (*rx_tone_test)(const subtone_t *tone);
 } hal_radio_t;
 
 // Whether the board has an FM receive level (hal_radio_t.fm_rx_level)

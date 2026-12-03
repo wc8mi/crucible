@@ -291,6 +291,7 @@ static int32_t p25_default[2] = { SETTINGS_P25_NAC, SETTINGS_P25_TG };	// the P2
 static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the table too
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
+static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
 #if CONFIG_RX_AGC
@@ -336,6 +337,10 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return click_suppress;
 	if (id == UI_SET_KNOB_HOME)
 		return knob_home;
+	if (id == UI_SET_KNOB_STICKY)
+		return knob_sticky;
+	if (id == UI_SET_KNOB_JOB)
+		return knob_job;
 	if (id == UI_SET_SPEAKER)
 		return hal_speaker_set(board.audio, speaker_chosen);
 	if (id == UI_SET_FM_RX_LEVEL)
@@ -446,9 +451,19 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		return true;
 	}
 	if (id == UI_SET_KNOB_HOME) {
-		if (value != UI_KNOB_CHANNEL && value != UI_KNOB_VOLUME)
+		if (value < 0 || value >= UI_KNOB_JOBS)
 			return false;
 		knob_home = value;
+		return true;
+	}
+	if (id == UI_SET_KNOB_STICKY) {
+		knob_sticky = value != 0;
+		return true;
+	}
+	if (id == UI_SET_KNOB_JOB) {
+		if (value < 0 || value >= UI_KNOB_JOBS)
+			return false;
+		knob_job = value;
 		return true;
 	}
 	if (id == UI_SET_SPEAKER) {

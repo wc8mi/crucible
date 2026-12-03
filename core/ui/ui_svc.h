@@ -527,6 +527,8 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 // UI_SET_KNOB_HOME's values
 #define UI_KNOB_CHANNEL		0
 #define UI_KNOB_VOLUME		1
+#define UI_KNOB_ZONE		2
+#define UI_KNOB_JOBS		3	// a fourth job (Talkgroup) is the next value, and SETTINGS_KNOB_*'s 3
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -673,10 +675,14 @@ typedef enum {
 	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
 	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
 	UI_SET_SPEAKER,
-	// What the encoder does on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default) or UI_KNOB_VOLUME.
-	// Shown only on a board with an encoder and no volume knob (CAP_ENCODER, UI_FEAT_VOLUME; settings_t.trim_flags
-	// SETTINGS_KNOB_VOLUME)
+	// The knob's default job on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default), UI_KNOB_VOLUME or
+	// UI_KNOB_ZONE. Shown only on a board with an encoder (CAP_ENCODER); Volume is offered only where the radio sets
+	// the volume (UI_FEAT_VOLUME), and works only there (settings_t.trim_flags SETTINGS_KNOB_*)
 	UI_SET_KNOB_HOME,
+	// Settings > Keys > Knob sticky: 1 keeps the job the Selector toggle key chose (UI_SET_KNOB_JOB, a UI_KNOB_* value
+	// saved with each press) over Back and a power-off; 0 (the default) goes back to UI_SET_KNOB_HOME. Shown, and in
+	// force, only while a key is set to Selector toggle (settings_t.nxdn_flags)
+	UI_SET_KNOB_STICKY, UI_SET_KNOB_JOB,
 	// FM receive level (Settings > Sound; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB, one the
 	// board offers (hal_fm_rx_level). Shown only on a board with the hook (settings_t.fm_rx_level)
 	UI_SET_FM_RX_LEVEL,
