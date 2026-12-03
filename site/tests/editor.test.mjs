@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The Codeplug Editor's record forms (static/js/editor/views.js): what a field shows and what typing into it stores.
 // Run with site/tests/run.sh.
 
@@ -14,6 +15,18 @@ import { comboText } from "../static/js/editor/combo.js";
 
 const t = (k) => (k === "editor.tot.default" ? "Radio Default" : k);
 const field = (key) => channelForm(empty(), t).find((f) => f.key === key);
+
+test("channel squelch: Radio Default, then Always open (22), then the codeplug's 1-21; always open says what it does", () => {
+	const f = field("squelch");
+	const opts = f.options({});
+	assert.deepEqual(opts.slice(0, 3).map(([v]) => v), [0, 22, 1]);
+	assert.equal(opts.at(-1)[0], 21);
+	assert.equal(opts.length, 23);
+	assert.equal(opts[1][1], "editor.squelch.open");
+	const note = channelForm(empty(), t).find((x) => x.key === "squelchOpen");
+	assert.equal(note.text(null, { squelch: 22 }), "editor.squelch.open_help");
+	assert.equal(note.text(null, { squelch: 0 }), "");
+});
 
 test("channel TX timeout: a list of the radio default and the 15 s steps the record stores", () => {
 	const f = field("tot");
