@@ -12581,7 +12581,7 @@ static void air_tones_one(const air_tones_mode_t *m)
 	// On air (or before keying): the permit, once
 	CHECK(air_tones_tx() == 1 && beep_last() == (early ? BEEP_TX_PERMIT_SHORT : BEEP_TX_PERMIT));
 	// The mic heard it (radio-features.md 4): on air, every block encoded from the one after its first to
-	// BEEP_ECHO_BLOCKS after its last goes out as silence (BEEP_TX_PERMIT is 7 blocks, plus a lead-in block), and
+	// BEEP_ECHO_BLOCKS after its last goes out as silence (the permit's blocks, plus a lead-in block), and
 	// nothing after. A voice path whose encoder starts during the beep (NXDN's) encodes fewer of them, never fewer than
 	// the tail. Before keying, keying waits for the beep, not for its tail: the rest of the tail mutes the first
 	// blocks, at most BEEP_ECHO_BLOCKS
@@ -12590,7 +12590,13 @@ static void air_tones_one(const air_tones_mode_t *m)
 	if (early) {
 		CHECK(muted >= 1 && muted <= BEEP_ECHO_BLOCKS);
 	} else {
-		CHECK(muted >= BEEP_ECHO_BLOCKS && muted <= 8 + BEEP_ECHO_BLOCKS);
+		const beep_seg_t *segs;
+		uint32_t ms = 0;
+		for (uint8_t i = 0, n = beep_pattern(BEEP_TX_PERMIT, &segs); i < n; i++) {
+			ms += segs[i].ms;
+		}
+		uint32_t blocks = (ms * 8u + AUDIO_BLOCK_SAMPLES - 1u) / AUDIO_BLOCK_SAMPLES;	// 8 samples a ms
+		CHECK(muted >= BEEP_ECHO_BLOCKS && muted <= blocks + 1u + BEEP_ECHO_BLOCKS);
 	}
 	if (early) {
 		air_tones_hold();
