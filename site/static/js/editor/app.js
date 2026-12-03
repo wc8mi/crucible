@@ -769,7 +769,9 @@ function openPowerTuning() {
 			};
 			const data = await read();
 			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
+			const probe = c.probe || S.conn?.probe;
 			patuneDialog({ info, data, t, reload: read,
+				radio: { board: probe?.board || c.radio.id, name: c.radio.name, firmware: probe?.version?.release || probe?.git || "" },
 				store: (b, own) => link.patuneSet(b, own).then(() => diag.note("power tuning stored", { band: info.bands[b].name })),
 				clear: () => link.patuneClear().then(() => diag.note("power tuning cleared")),
 				error: (e) => {

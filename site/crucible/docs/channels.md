@@ -219,6 +219,35 @@ values. They show the values in use now, not the values in the table.
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 
+### Keep your values in a file
+
+You can keep a copy of your values in a file on your computer. Then you can put them back after a firmware update or
+after **Back to factory**.
+
+1. Open **Power tuning…** and accept the warnings.
+2. Below the table, click **Save to file**. The file has the values that are in the radio now, and the factory values
+   of the radio. It does not have changes that you did not store.
+
+To put the values back:
+
+1. Open **Power tuning…** and accept the warnings.
+2. Click **Load from file…** and select the file. The values go into the boxes only. The radio does not get them yet.
+3. Click **Review changes**, then **Store in radio**.
+4. Measure the power on each level that changed.
+
+| The file | Result |
+|---|---|
+| Is for a different type of radio | The page does not load it. |
+| Has rows, bands or frequencies that are not the same as the radio | The page does not load it. |
+| Has factory values that are not the factory values of this radio | The page shows a warning first. Click **Cancel**, or **Load anyway** to put the values in the boxes. |
+| Has a value outside the range | The page shows the value and an error. You cannot store it. |
+
+**WARNING:** Each radio has its own factory values. Values from a different radio can give too much power and cause
+damage. If you load them, measure each level with a wattmeter and a dummy load. Do this before you use the radio on the
+air.
+
+The page does not write the factory values from a file to the radio. Only your own values go to the radio.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
