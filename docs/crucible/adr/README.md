@@ -16,6 +16,7 @@ record's supporting material (prototypes, screens) goes in a folder with the sam
 | [006](006-m17.md) | M17 voice: a new air mode on core/air, Codec 2 from codec2-fixed-point | Accepted |
 | [007](007-nxdn-conventional.md) | Conventional NXDN: repeater access, digital monitor (NXDN and P25), dual watch | Accepted |
 | [009](009-quick-menu-and-identity.md) | Caller at a glance, My radio, one quick menu across modes, a privacy switch | Accepted |
+| [012](012-dstar.md) | D-STAR DV: a new air mode on core/air, voice on the in-tree 2400 bit/s MBE codec, the fork's engine ported | Proposed |
 
 ## How to add one
 
