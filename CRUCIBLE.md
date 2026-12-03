@@ -236,7 +236,10 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   page HTTPS. The page
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
-- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites and Docs; the mark leads home
+- builds the shared Voice prompts page at `tools/voice/index.html` in the same shell. The front page links it. A
+  user picks a `.cvp` file; the page checks it and loads it over USB (voice-prompts.md 7.1). No release pack list yet:
+  the page's `data-packs` stays unset until releases carry packs
+- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice and Docs; the mark leads home
 - builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes

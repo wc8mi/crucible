@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The fast codeplug protocol (docs/spec/cps-fast.md): the debug link's CODEPLUG command, 4 KB blocks compared by
 // CRC-32 and moved as LZ4 streams. transport.js uses it when the radio lists CPS_FAST; the open-firmware CPS stays the
 // way for everything else. Addresses are image addresses, as in transport.js: the radio adds its base.
@@ -10,6 +11,7 @@ import { concat, crc32, le32, sleep, u16le, u32le } from "../flasher/bytes.js";
 import { note } from "../diag.js";
 
 export const BLOCK = 4096;
+export const AREA_IMAGE = 0, AREA_VOICE = 1;	// the optional area byte (3.7): left out for the image
 const CMD = 0x1C;
 const OP = { INFO: 0, SUMS: 1, READ: 2, BEGIN: 3, BLOCK: 4, DATA: 5, END: 6, COMMIT: 7, STATUS: 8, ABORT: 9 };
 export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9 };
@@ -27,6 +29,8 @@ export class FastError extends Error {
 
 const u16 = (n) => [n & 0xFF, (n >> 8) & 0xFF];
 const isBlank = (b) => b.every((x) => x === 0xFF);
+// Left out for the image, so a radio from before areas answers as it did
+const areaByte = (area) => (area ? [area] : []);
 
 export class FastLink {
 	// link: the debug link client (flasher/link.js Link): its stream, sequence counter and wait
@@ -96,17 +100,17 @@ export class FastLink {
 		this.limits = {
 			version: d[0], staging: !!(d[1] & 1), writable: !!(d[1] & 2), block: u16le(d, 2), sums: d[4], data: d[5],
 			read: u16le(d, 6), eeSize: u32le(d, 8), flashStart: u32le(d, 12), end: u32le(d, 16), base: u32le(d, 20),
-			stageMax: u16le(d, 24),
+			stageMax: u16le(d, 24), voice: d.length >= 30 ? u32le(d, 26) : 0,
 		};
 		return this.limits;
 	}
 
-	// The CRC and blank flag of each block from addr: [{addr, crc, blank}]
-	async sums(addr, count) {
+	// The CRC and blank flag of each block from addr: [{addr, crc, blank}]. area: AREA_VOICE for the voice area (3.7)
+	async sums(addr, count, area = AREA_IMAGE) {
 		const out = [];
 		for (let i = 0; i < count;) {
 			const n = Math.min(this.limits.sums, count - i), a = addr + i * BLOCK;
-			const d = await this.op("sums", [OP.SUMS, ...le32(a), n]);
+			const d = await this.op("sums", [OP.SUMS, ...le32(a), n, ...areaByte(area)]);
 			const mask = u16le(d, 5);
 			for (let k = 0; k < n; k++) out.push({ addr: a + k * BLOCK, crc: u32le(d, 7 + 4 * k), blank: !!(mask & (1 << k)) });
 			i += n;
@@ -115,11 +119,11 @@ export class FastLink {
 	}
 
 	// One block's 4096 bytes. A block that changes while it is read (its length or CRC moves) is read again
-	async read(addr) {
+	async read(addr, area = AREA_IMAGE) {
 		for (let tries = 0; tries < 3; tries++) {
 			let stream = new Uint8Array(0), len = -1, crc = 0, changed = false;
 			while (len < 0 || stream.length < len) {
-				const d = await this.op("read", [OP.READ, ...le32(addr), ...u16(stream.length)]);
+				const d = await this.op("read", [OP.READ, ...le32(addr), ...u16(stream.length), ...areaByte(area)]);
 				if (d[4] === FORMAT_BLANK) return new Uint8Array(BLOCK).fill(0xFF);
 				const l = u16le(d, 5), c = u32le(d, 7);
 				if (len >= 0 && (l !== len || c !== crc)) {
@@ -137,8 +141,9 @@ export class FastLink {
 		throw new FastError("read", "changing", 0);
 	}
 
-	async begin(staged) {
-		const d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0]);
+	// BLOCKs go to the session's area
+	async begin(staged, area = AREA_IMAGE) {
+		const d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0, ...areaByte(area)]);
 		return u16le(d, 0);
 	}
 

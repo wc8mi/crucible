@@ -316,7 +316,7 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 .tle-selection legend { font-weight: 600; margin-bottom: var(--space-2); }
 .tle-search { display: grid; gap: var(--space-1); max-width: 42rem; margin: var(--space-3) 0; }
 .tle-search input { width: 100%; min-height: 44px; padding: 0 var(--space-2); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; }
-.tle-profile-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0 var(--space-4); }
+.tle-profile-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0 var(--space-4); }
 .tle-profile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-1) var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .tle-profile input { flex: none; margin: 0.2em 0 0; accent-color: var(--accent); }
 .tle-profile-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -916,3 +916,22 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 	background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
 	box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); font-size: var(--text-sm); line-height: var(--line); }
 .gl-pop[hidden] { display: none; }
+/* The Voice prompts page (voice_pack.html): the satellite page's controls, a pack summary and a progress bar */
+.voice-releases { border: 0; margin: 0 0 var(--space-4); padding: 0; }
+.voice-releases legend { font-weight: 600; margin-bottom: var(--space-2); }
+.voice-release-list { max-width: 42rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0 var(--space-4); }
+.voice-release { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-1) var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.voice-release input { margin: 0.2em 0 0; accent-color: var(--accent); }
+.voice-release-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.voice-release-detail { grid-column: 2; color: var(--muted); font-size: 0.88em; }
+.voice-source-actions, .voice-submit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.voice-submit-actions { margin-top: var(--space-4); }
+.voice-browse { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; }
+.voice-browse input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.voice-browse:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.voice-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-2) var(--space-4); max-width: 42rem; margin: var(--space-4) 0 0; padding: var(--space-3) 0; border-block: 1px solid var(--border); }
+.voice-summary dt { color: var(--muted); font-size: 0.88em; }
+.voice-summary dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.voice-pack progress { display: block; width: 100%; max-width: 42rem; height: 0.5rem; margin-top: var(--space-3); accent-color: var(--accent); }
+.voice-pack #voice-pack-status { margin-top: var(--space-3); }
+.voice-note { max-width: 42rem; margin-top: var(--space-4); }

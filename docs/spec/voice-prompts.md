@@ -14,14 +14,13 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Pack tool (`tools/voice_pack.py`): `build --tts wav:<folder>`, `check`, `say`, `decode` | Written, self-tested |
 | The pack's flash area per board (7), the player on the beep path (8) | Written, host tested |
 | Loading a pack over CPS-fast (area 1), `tools/cps_fast.py voice`, the radio's reload (7.1) | Written, host tested |
-| The flasher's Voice prompts page | Not written |
+| The flasher's Voice prompts page (`tools/voice/index.html`, `voice-pack.js`, 7.1) | Written, tested against `cpsSim` |
 | Phrase list (`core/ui/voice/phrases.txt`, 2.1), the sentence builder (9), the tool's `say` with the same rules | Written, host tested against each other |
 | Voice catalogs for other languages, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
 | Settings, Say again and Say status, the debug link's `vprompt` view and RADIO op, About (10) | Written, host tested |
 | Prompts the radio starts: channel, zone, mode and VFO changes, the scan stop, the caller; a key stops a prompt; DMR ducking (10.1) | Written, host tested |
 | Prompts for menu titles, rows and values, the text slot (10.2) | Written, host tested |
 | Prompts for typed text and the talk target; composed rows split into a phrase and a name (10.2, 10.3) | Written, host tested |
-| The flasher's Voice prompts page | Not written |
 
 `CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
 the firmware builds the reader, the decoder, the player, the sentence builder, the settings and the two key actions
@@ -217,6 +216,20 @@ No restart. A build with `CONFIG_CPS_FAST` and the switch lists `VOICE_PACK` in 
 - The body check reads the whole pack once, in the radio task, after the session. It runs while the user is at the
   computer, not during a call.
 - `tools/cps_fast.py voice <file>` does steps 1 to 3 and 7. The flasher's page does the same in the browser.
+
+The site's Voice prompts page (`site/templates/voice_pack.html`, `static/js/voicetool.js`):
+
+| Part | What |
+|---|---|
+| Source | A `.cvp` file the user picks, or a pack from the site's list when the page's root has `data-packs` (a JSON file `{packs: [{file, lang, name, version, size, sha256}]}`; the page checks each download's SHA-256). No list: the file picker alone |
+| Check | `voice-pack.js` `checkPack`: the magic, both CRCs, the format and codec, and the index's place and size, as the radio checks them. The page shows the language, version, clip count and size |
+| Radio | Web Serial; the VERSION reply must list `VOICE_PACK`, then CPS-fast INFO gives the area's size |
+| Load | `loadPack`: steps 1 to 3 and 7 above, the header block compared by its bytes and sent last. A failed write sends ABORT. Nothing differs: nothing is written, and the page says the radio has that pack |
+
+- The pack goes from the browser to the radio only; the page sends nothing to a server.
+- Tests: `site/tests/voice-pack.test.mjs` loads packs from `voice_pack.py` into `cpsSim` through `fastlink.js`: the
+  first load, a second that moves nothing, a new version that moves the header block only, the header block last, a
+  failed write that aborts and leaves no pack, and a pack too big or a radio with no area refused before a byte is sent.
 - Tests: `cpsFastTestVoice` (the area, the header first, an abort, a power cut, a radio without an area),
   `cpsFastClientTest.py` (a tool-made pack against `cpsSim`: the first load, nothing to do the second time, a new
   version moves the header block only), `radioFeaturesTestVoice` `test_voice_area_load` (closed while written,
