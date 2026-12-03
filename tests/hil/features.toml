@@ -417,6 +417,10 @@ spec = "docs/spec/aprs.md"
 switch = "MDC1200"
 spec = "docs/spec/radio-features.md"
 
+[feature.mdc1200_rx]
+switch = "MDC1200_RX"
+spec = "docs/spec/radio-features.md"
+
 [feature.gps_sky]
 switch = "GPS_SKY"
 hardware = "a GPS receiver"

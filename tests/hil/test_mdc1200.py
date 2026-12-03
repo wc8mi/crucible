@@ -75,7 +75,7 @@ def test_mdc1200_tx(fm_vfo, sdr_bench, pytestconfig):  # noqa: F811
     assert [f for f in post if t1 - 0.5 - burst_s <= f["t_s"] <= t1], f"no end burst before {t1} s: {post}"
 
 
-@pytest.mark.feature("mdc1200")
+@pytest.mark.feature("mdc1200_rx")
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem

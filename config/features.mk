@@ -431,6 +431,11 @@ endif
 ifneq ($(BOARD_PA_TUNE),y)
 BOARD_NOT_WRITTEN += PA_TUNE	# no power tuning for this radio's amplifier yet
 endif
+# MDC-1200 decode borrows the APRS demodulator, so a board without APRS receive has none (tools/boards.py reads
+# this reason too)
+ifneq ($(filter APRS_RX,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
+BOARD_NOT_WRITTEN += MDC1200_RX	# needs APRS receive, not written for this radio
+endif
 
 ifeq ($(CONFIG_MDC1200),y)
 ifneq ($(CONFIG_APRS_AFSK),y)
