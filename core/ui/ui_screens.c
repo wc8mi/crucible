@@ -2483,16 +2483,14 @@ static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, cha
 }
 
 // The receive meter takes the hint row during a call (draw_receive_signal), so the hint goes in the row above it
-// when that row is free; with none free, the meter wins (ADR 010 D3). Not inlined: its buffers would sit in the Home
-// draw's frame, under the deepest UI path (the stack check)
-static void __attribute__((noinline)) draw_call_hint(const char *hint, const ui_state_t *s, int y)
+// when that row is free; with none free, the meter wins (ADR 010 D3), and this returns false for the caller to draw
+// the hint in its usual row. Not inlined: its buffers would sit in the Home draw's frame (the stack check)
+static bool __attribute__((noinline)) draw_call_hint(const char *hint, const ui_state_t *s, int y)
 {
 	const ui_layout_t *L = &ui_layout;
 	int hy = L->hint_y - L->small->h;
-	if (!CONFIG_SIGNAL_METER || s->large_text || !s->hints || y > hy) {
-		ui_draw_hint(hint, false);
-		return;
-	}
+	if (!CONFIG_SIGNAL_METER || s->large_text || !s->hints || y > hy)
+		return false;
 	char form[64], fit[64];
 	bool more = true;
 	for (int level = 0; more; level++) {
@@ -2501,9 +2499,11 @@ static void __attribute__((noinline)) draw_call_hint(const char *hint, const ui_
 			break;
 	}
 	call_line(L->small, hy, key_names(form, fit, sizeof fit, true), gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
+	return true;
 }
 
-static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
+// Not inlined: its frame would sit in the Home draw's, under the deepest UI path (draw_activity; the stack check)
+static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	const radio_dmr_view_t *d = &v->dmr;
@@ -2720,7 +2720,9 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		y = call_line(L->small, y + L->small->h, buf, ui_col.dim);
 	}
 #endif
-	draw_call_hint(dmr_call_hint(v, s, buf, sizeof buf), s, y);
+	const char *hint = dmr_call_hint(v, s, buf, sizeof buf);
+	if (!draw_call_hint(hint, s, y))
+		ui_draw_hint(hint, false);
 }
 #endif
 
@@ -3483,14 +3485,10 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 }
 #endif
 
-void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+// The Home draw without dual watch. A function of its own, not inlined, so its frame and the dual-watch draw's are
+// never on the stack together (ui_draw_home; the stack check)
+static void __attribute__((noinline)) draw_home_single(const radio_view_t *v, const ui_state_t *s)
 {
-#if CONFIG_DUAL_WATCH
-	if (s->dual.on) {
-		ui_draw_home_dual(v, s);
-		return;
-	}
-#endif
 #ifdef AIR_CALL_SCREEN
 	air_call_t ac;
 	if (air_call_screen(v, s, &ac)) {
@@ -3534,6 +3532,17 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	ui_draw_banner(s);
 	ui_draw_bottom(s, home_hint(v, s));
 	draw_receive_signal(v, s);
+}
+
+void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+{
+#if CONFIG_DUAL_WATCH
+	if (s->dual.on) {
+		ui_draw_home_dual(v, s);
+		return;
+	}
+#endif
+	draw_home_single(v, s);
 }
 
 #if CONFIG_DUAL_WATCH
@@ -4354,7 +4363,8 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 	return true;
 }
 
-void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
+// Not inlined into ui_draw_home, for the same reason as draw_home_single
+__attribute__((noinline)) void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
