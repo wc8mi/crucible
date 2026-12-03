@@ -40,7 +40,7 @@ screen, the radio goes to the next power and shows the new power.
 
 | Level | Power |
 |---|---|
-| -L | The minimum power, for a hotspot. About 100 mW on UHF and 250 mW on VHF. |
+| -L | The minimum power, for a station that is very near you. About 100 mW on UHF and 250 mW on VHF. |
 | L | The factory 5 W row. |
 | M | The factory 10 W row. |
 | H | The factory 25 W row. |
