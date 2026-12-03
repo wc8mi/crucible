@@ -3,12 +3,14 @@
 // Mic input Auto (core/audio/mic_auto.h) against a model of a board's analog input stage: a talker at some level
 // at step 0, each step moving it by the board's dB a step, the ADC's rail at full scale. A clip steps down at once
 // and is held, quiet speech climbs at most a step a second to the target, pauses move nothing, a board with 3 dB
-// steps settles inside its dead band, the range holds, and Off leaves the step alone.
+// steps settles inside its dead band, the range holds, and Off leaves the step alone. The level entry (FM transmit)
+// follows the same path as the PCM.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "audio/mic_auto.h"
+#include "dsp/speech_meter.h"
 #include "hal_radio.h"
 
 #define N	160	// 20 ms at 8 kHz
@@ -36,6 +38,12 @@ static void block(int16_t *pcm, double talker_db)
 		double v = a * sin(2 * M_PI * 300.0 * phase / 8000.0);
 		pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : lrint(v));
 	}
+}
+
+// The speech power of a sine at an RMS level in dBFS (speech_power's mean square)
+static uint32_t speech_power_of(double db)
+{
+	return (uint32_t)(32768.0 * 32768.0 * pow(10.0, db / 10.0));
 }
 
 // ms of a talker at talker_db (or silence, talker_db <= -90); returns the step at the end
@@ -148,6 +156,65 @@ int main(void)
 	// A start step out of range is held in range
 	start(true, 100, 1);
 	CHECK(mic_auto_step() == HAL_MIC_INPUT_MAX);
+
+	// The level entry (FM transmit, mic_auto_level): the same measurement through the board's meter takes the same path
+	// as the PCM, for a clipping talker, a quiet one, a loud one and pauses; 0 samples feed nothing
+	static const double talkers[] = { 0.0, -31.0, -15.0, -95.0 };
+	for (unsigned t = 0; t < sizeof talkers / sizeof talkers[0]; t++) {
+		int8_t steps[2];
+		uint16_t moved[2];
+		for (int via_level = 0; via_level < 2; via_level++) {
+			srand(1);
+			phase = 0;
+			start(true, 0, 1);
+			mic_auto_view(&v);
+			uint16_t c0 = v.changes, f0 = v.fm_reads;
+			int16_t pcm[N];
+			for (unsigned ms = 0; ms < 8000; ms += 20) {
+				if (talkers[t] <= -90) {
+					for (unsigned i = 0; i < N; i++)
+						pcm[i] = (int16_t)((rand() % 9) - 4);
+				} else {
+					block(pcm, talkers[t]);
+				}
+				if (!via_level) {
+					mic_auto_block(pcm, N);
+					continue;
+				}
+				uint16_t pk = 0;
+				for (unsigned i = 0; i < N; i++) {
+					uint16_t a = (uint16_t)(pcm[i] < 0 ? -(int32_t)pcm[i] : pcm[i]);
+					pk = a > pk ? a : pk;
+				}
+				mic_auto_level(speech_power(pcm, N, NULL), pk, N);
+				mic_auto_level(0, 0, 0);	// a poll that found no block
+			}
+			mic_auto_view(&v);
+			steps[via_level] = mic_auto_step();
+			moved[via_level] = (uint16_t)(v.changes - c0);
+			if (via_level)
+				CHECK(v.fm_reads - f0 == 400);	// 8 s of 20 ms readings; the empty polls don't count
+		}
+		CHECK(steps[0] == steps[1] && moved[0] == moved[1]);
+	}
+	// A reading of two 10 ms halves counts 20 ms: a quiet talker read every 20 ms climbs a step a second, as above
+	start(true, 0, 1);
+	for (unsigned ms = 0; ms < 980; ms += 20)
+		mic_auto_level(speech_power_of(-31.0), 3000, 160);
+	CHECK(mic_auto_step() == 0);
+	mic_auto_level(speech_power_of(-31.0), 3000, 160);
+	mic_auto_level(speech_power_of(-31.0), 3000, 160);
+	CHECK(mic_auto_step() == 1);
+	// A clipped reading steps down at once; Off ignores readings
+	start(true, 0, 1);
+	mic_auto_level(speech_power_of(-10.0), 32767, 160);
+	CHECK(mic_auto_step() == -1);
+	start(false, 0, 1);
+	mic_auto_view(&v);
+	uint16_t f1 = v.fm_reads;
+	mic_auto_level(speech_power_of(-10.0), 32767, 160);
+	mic_auto_view(&v);
+	CHECK(mic_auto_step() == 0 && v.fm_reads == f1);
 
 	printf("micAutoTest: %u checks, %u failures\n", checks, failures);
 	return failures ? 1 : 0;

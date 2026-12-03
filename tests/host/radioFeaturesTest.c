@@ -17,6 +17,7 @@
 #include "radio/beep.h"
 #include "radio/vibe.h"
 #include "usbaudio/audio_mux.h"
+#include "audio/mic_auto.h"
 #include "radio/battery.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
@@ -5391,6 +5392,89 @@ static void test_dmr_short_press_wake(void)
 // are RADIO_DTMF_GAP_MS apart, one digit waits in a rollover, and nothing sends outside an FM transmission PTT holds
 static void dtmf(char d, bool down) { req(RREQ_DTMF, (uint8_t)d | (down ? 0x100 : 0)); }
 
+#if CONFIG_MIC_AUTO
+// Mic input auto in FM transmit (radio_sm fm_mic_auto): the board's FM mic reading feeds the loop each RADIO_FM_MIC_MS
+// while an FM channel transmits; the first reading of a transmission only starts the meter; tones on the air hold it;
+// receive, a digital channel and Off never read it
+static struct {
+	unsigned reads;
+	uint16_t peak;		// what the next readings say
+	uint32_t power;
+	int8_t applied;
+	unsigned applies;
+} fmm;
+static unsigned r_fm_mic(uint32_t *power, uint16_t *peak)
+{
+	fmm.reads++;
+	*power = fmm.power;
+	*peak = fmm.peak;
+	return 160;
+}
+static void r_mic_input(int8_t steps) { (void)steps; }
+static void fmm_apply(int8_t step)
+{
+	fmm.applied = step;
+	fmm.applies++;
+}
+static const hal_radio_t fake_radio_fm_mic = {
+	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
+	.audio = r_audio, .tx_tone = r_tx_tone, .tx_dtmf = r_tx_dtmf, .rx_sleep = r_rx_sleep, .tx_tail = r_tx_tail,
+	.mic_input = r_mic_input, .mic_input_db = 1, .fm_mic_level = r_fm_mic,
+};
+
+static void test_fm_mic_auto(void)
+{
+	board.radio = &fake_radio_fm_mic;
+	start();
+	memset(&fmm, 0, sizeof(fmm));
+	mic_auto_set_apply(fmm_apply);
+	mic_auto_config(true, 0, 1);
+	// Receive: no reading
+	run(500);
+	CHECK(fmm.reads == 0);
+	// FM transmit, a clipping talker: the first reading starts the meter, the next ones step down
+	fmm.peak = 32767;
+	fmm.power = 0x10000000u;
+	req(RREQ_PTT, 1);
+	run(RADIO_TICK_MS);
+	CHECK(sm.view.state == RS_TX && fmm.reads == 1 && fmm.applies == 0);
+	run(1000);
+	CHECK(fmm.reads >= 45 && fmm.reads <= 52);		// one each 20 ms
+	CHECK(fmm.applies == 7 && fmm.applied == HAL_MIC_INPUT_MIN);	// a step each 60 ms while it clips, to the end
+	// A DTMF tone on the air, from step 0 again: its readings clip but are dropped
+	mic_auto_config(true, 0, 1);
+	unsigned applies = fmm.applies;
+	dtmf('5', true);
+	run(200);
+	CHECK(sm.view.dtmf == '5' && fmm.applies == applies);
+	dtmf('5', false);
+	run(RADIO_DTMF_MIN_MS);
+	req(RREQ_PTT, 0);
+	run(100);
+	unsigned reads = fmm.reads;
+	run(500);
+	CHECK(fmm.reads == reads);				// back in receive: no more readings
+	// Off: nothing read in FM transmit
+	mic_auto_config(false, 0, 1);
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(fmm.reads == reads);
+	req(RREQ_PTT, 0);
+	run(100);
+	// A digital channel transmits without the FM reading
+	mic_auto_config(true, 0, 1);
+	req(RREQ_ZONE_POS, 5);
+	run(200);
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && fmm.reads == reads);
+	req(RREQ_PTT, 0);
+	run(500);
+	mic_auto_set_apply(NULL);
+	board.radio = &fake_radio;
+}
+#endif
+
 static void test_dtmf(void)
 {
 	start();
@@ -6107,6 +6191,9 @@ int main(void)
 	test_burst_power_off();
 	test_burst_stray_up();
 	test_dtmf();
+#if CONFIG_MIC_AUTO
+	test_fm_mic_auto();
+#endif
 	test_subtone_tail();
 	test_dtmf_tail();
 	test_tot_tones_and_clamps();
