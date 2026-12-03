@@ -34,6 +34,10 @@ CONFIG_NET_USRP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_MDNS ?= n
 CONFIG_TFTP ?= n
+# Voice capture, a receive-test diagnostic no release ships (about 270 B), stays out of their maximal build: with
+# every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
+# compile it
+MAXIMAL_SKIP += VOICE_CAPTURE
 endif
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX

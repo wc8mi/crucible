@@ -544,10 +544,10 @@ None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) 
 |---|---|---|
 | key | 1000 Hz 25 ms | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
-| TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted. P25, NXDN, YSF and M17: a PTT transmission's engine reports its voice on air (`AIR_TX_ON`); M17's encoder hears silence while it plays (`radio_m17_set_mic_gate`). Not for a channel with "no beep", or with `talk_permit` off (Settings > Sound > Talk permit tone) |
-| TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while the radio transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). P25, NXDN, YSF and M17 hold the same way at PTT (`air_hold_ms`, the same limits); PTT released in the hold keys nothing. The same conditions as the TX permit |
+| TX permit | 40 ms silence, then 1570, 1050, 1570 and 1320 Hz, 40 ms each (200 ms) | DMR: the channel is granted. P25, NXDN, YSF and M17: a PTT transmission's engine reports its voice on air (`AIR_TX_ON`); M17's encoder hears silence while it plays (`radio_m17_set_mic_gate`). Not for a channel with "no beep", or with `talk_permit` off (Settings > Sound > Talk permit tone) |
+| TX permit, before keying | The TX permit's tones (200 ms) | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while the radio transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). P25, NXDN, YSF and M17 hold the same way at PTT (`air_hold_ms`, the same limits); PTT released in the hold keys nothing. The same conditions as the TX permit |
 | TX deny | 300 Hz 400 ms | any TX refusal but a busy channel (3.1), unless Settings > Sound > TX denied tone is off (settings area key 0x0006) |
-| call end | 1200 Hz 50 ms, 900 Hz 70 ms | DMR, P25, NXDN, YSF and M17: a played call ended (a reception only shown gives none) (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
+| call end | 640 Hz 100 ms, then 950 Hz 50 ms (150 ms) | DMR, P25, NXDN, YSF and M17: a played call ended (a reception only shown gives none) (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
 | TOT warning | 1000 Hz 100 ms twice | 3.2, unless Settings > Sound > TOT warning tone is off (settings area key 0x0004) |
 | battery low | 800 Hz, 600 Hz | entering low, then every 2 min, unless Settings > Sound > Battery tone is off (settings area key 0x0005) |
 | battery critical | 600 Hz three times | entering critical, then every 30 s; the same setting as battery low |
@@ -584,18 +584,25 @@ volume percent last given to the board, capped at `beep_level` (`radio_beep_leve
 leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A mixed beep the
 amplifier isn't ready for (more than one lead-in block, below) gets the same lead-in as silence mixed in with the speaker
 routed; otherwise its tone starts in the first block. A beep mixed while the radio transmits (the talk permit, which
-sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
-voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
-the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
-the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
-two blocks. A muted block skips the encoder input leveling (the software mic gain, its peak limiter, P25's AGC and
-DC blocker): their gain and state carry over to the speech after the beep. `voice.tx_mic_muted` (DMR, `dmr_tx_audio` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
-transmission. Signaling tones sent on air and the test signal replace the mic and are not muted, nor is a host audio
-session's DMR audio ([usb-audio.md](usb-audio.md)), which never hears the speaker. DMR on a board whose
-audio path drops the speaker's audio while DMR is on air (`hal_audio_t.speaker_blocked`) has no gate: its speaker
-sounds nothing while DMR transmits. A board with a second speaker output (4.4) keeps the gate, held also while that
-output is powered (`spk_aux_pending`): its sound reaches the speaker later than the stream's would. NXDN, which shares
-the DMR voice path, has the gate on every board. A mixed beep's silent lead-in (a cold amplifier) mutes the mic too, which keeps the
+sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic.
+One mic gate in the core (`tx_mic_gate_for` in `radio_sm.c`) serves every voice path that transmits: the AMBE one
+(DMR, NXDN, YSF; `ambeVoiceSetMicGate`), M17's (`radio_m17_set_mic_gate`) and P25's (`p25VoiceSetMicGate`). While it
+is closed the encoder gets silence, so the beep never goes on air with the voice. It closes on `beep_mic_echo`: from
+the block after a beep first sounds, on the voice stream (mixed) or on the beep's own stream, until the board holds
+none of its audio any more (`hal_audio_t.spk_pending`) and `BEEP_ECHO_BLOCKS` (5, 100 ms) have passed. The stream's
+delay from a speaker block to the mic block that hears it is two blocks; the rest of the tail is the speaker's and
+the room's ring. On a board whose talk permit plays before keying (`CAP_BEEP_NOT_ON_AIR`), keying waits for the beep
+and its buffered audio (`permit_busy`), not for the tail: the tail left when the beep's own stream stops runs on in the
+voice stream's first blocks, which go out as silence. A key-up held for the tail would delay every transmission;
+those blocks fall in the time the user takes to start talking after the permit. A muted block skips the encoder
+input leveling (the software mic gain, its peak limiter, AGC and DC blocker): their gain and state carry over to the
+speech after the beep. `voice.tx_mic_muted` (DMR, NXDN and YSF, `dmr_tx_audio` section), `p25v.tx_mic_muted` and
+`m17.tx_mic_muted` count the muted blocks of the latest transmission. Signaling tones sent on air and the test signal
+replace the mic and are not muted, nor is a host audio session's audio ([usb-audio.md](usb-audio.md)), which never
+hears the speaker. DMR on a board whose audio path drops the speaker's audio while DMR is on air
+(`hal_audio_t.speaker_blocked`) has no gate: its speaker sounds nothing while DMR transmits. A board with a second
+speaker output (4.4) keeps the gate, held also while that output is powered (`spk_aux_pending`): its sound reaches the
+speaker later than the stream's would. NXDN, YSF, M17 and P25 have the gate on every board. A mixed beep's silent lead-in (a cold amplifier) mutes the mic too, which keeps the
 amplifier's turn-on click off the air. Without the voice stream the beep
 starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
 block, or `hal_audio_t.speaker_lead_ms` rounded up to blocks, at most 200 ms, for an amplifier that unmutes slowly), holds
