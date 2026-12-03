@@ -11,6 +11,7 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "hal_audio.h"
+#include "hal_radio.h"
 #include "audio/rx_agc.h"
 #include "dsp/tx_level.h"
 #include "sim/sim_flash.h"
@@ -1057,6 +1058,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, p25_tg), 456 },
 		{ offsetof(settings_t, trim_flags), 453 },
 		{ offsetof(settings_t, ref_trim_vhf_ppb), 458 },
+		{ offsetof(settings_t, fm_rx_level), 460 },
 		{ offsetof(settings_t, mdc_id), 464 },
 		{ offsetof(settings_t, mdc_when), 466 },
 	};
@@ -1389,6 +1391,7 @@ enum {
 	PRE_SAT_SQUELCH_SETTINGS_BYTES = 436,
 	PRE_M17_SETTINGS_BYTES = 440,
 	PRE_P25_SETTINGS_BYTES = 452,
+	PRE_FM_RX_LEVEL_SETTINGS_BYTES = 460,
 	PRE_MDC_SETTINGS_BYTES = 464,
 	CURRENT_SETTINGS_BYTES = 468,
 };
@@ -1560,7 +1563,8 @@ static void test_settings_tx_level_1db(void)
 }
 
 // Crucible's audio defaults after a firmware change (settings_fw_build_check; boot-level cases in settingsFwTest.c):
-// another build sets Mic AGC, Digital AGC RX and TX On and records the build, the same build changes nothing, an
+// another build sets Mic AGC, Digital AGC RX and TX On, turns DMR basic privacy off, sets Speaker back to the board's
+// default and records the build, the same build changes nothing, an
 // unknown build (0) changes nothing. Only the low 24 bits of the commit count
 static void test_settings_fw_build(void)
 {
@@ -1589,6 +1593,17 @@ static void test_settings_fw_build(void)
 	CHECK(!settings_fw_build_check(&s, 0x12abcdeeu) && s.privacy_active == 1);
 	CHECK(settings_fw_build_check(&s, 0x12abcdedu));
 	CHECK(s.privacy_active == 0 && s.privacy_type[0] == 1 && s.privacy_key[0] == 0x1234);
+
+	// Speaker (radio-features.md 4.6): the user's set kept by the same build, back to none chosen (the board's
+	// default) at a firmware change; the other trim_flags bits kept
+	s.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | (SPEAKER_RADIO << SETTINGS_SPEAKER_SHIFT);
+	CHECK(!settings_fw_build_check(&s, 0x12abcdedu));
+	CHECK((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT == SPEAKER_RADIO);
+	CHECK(settings_fw_build_check(&s, 0x12abcdecu));
+	CHECK((s.trim_flags & SETTINGS_SPEAKER_MASK) == 0 &&
+	      s.trim_flags == (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS));
+	static const hal_audio_t both_default = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_ALL };
+	CHECK(hal_speaker_set(&both_default, 0) == SPEAKER_ALL);	// a board whose default is both: both after the update
 }
 
 // The P25 radio default (ADR 009 4): kept across a save; a record without the block (an older Crucible record, or
@@ -1816,6 +1831,47 @@ static void test_settings_speaker(void)
 	CHECK(hal_speaker_set(&two, 0) == SPEAKER_RADIO && hal_speaker_set(&two, SPEAKER_MIC) == SPEAKER_MIC);
 	CHECK(hal_speaker_set(&two, SPEAKER_ALL) == SPEAKER_ALL);
 	CHECK(hal_speaker_set(&mic_first, 0) == SPEAKER_MIC && hal_speaker_set(&mic_first, SPEAKER_RADIO) == SPEAKER_RADIO);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// FM receive level (Crucible; offset 460, radio-features.md 4.7): none chosen in a new or older record or behind another
+// firmware's P25 block, a level kept across a load; hal_fm_rx_level gives the level in force
+static void fm_rx_set(int8_t db) { (void)db; }
+static void test_settings_fm_rx_level(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.fm_rx_level == 0);
+
+	settings_t own = d, s;
+	own.fm_rx_level = 1;	// 0 dB
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_rx_level == 1 && s.p25_marker == SETTINGS_P25_MARKER);
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);	// a record from before: the byte isn't there
+	settings_read(&s);
+	CHECK(s.fm_rx_level == 0);
+	own.p25_marker = 0x55;	// another firmware's bytes
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_rx_level == 0);
+
+	static const hal_radio_t none = { .fm_rx_level_max_db = 12 },
+				 twelve = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level_default_db = 12,
+					    .fm_rx_level = fm_rx_set },
+				 fine = { .fm_rx_level_max_db = 9, .fm_rx_level = fm_rx_set };
+	CHECK(!hal_fm_rx_level_offered(NULL) && !hal_fm_rx_level_offered(&none) && hal_fm_rx_level_offered(&twelve));
+	CHECK(hal_fm_rx_level(NULL, 6) == 0 && hal_fm_rx_level(&none, 6) == 0);	// no setting: 0 dB
+	CHECK(hal_fm_rx_level(&twelve, -1) == 12 && hal_fm_rx_level(&twelve, 0) == 0 && hal_fm_rx_level(&twelve, 12) == 12);
+	CHECK(hal_fm_rx_level(&twelve, 6) == 12 && hal_fm_rx_level(&twelve, 13) == 12);	// not offered: its default
+	CHECK(hal_fm_rx_level_ok(&twelve, 0) && !hal_fm_rx_level_ok(&twelve, 6) && !hal_fm_rx_level_ok(&twelve, -1));
+	CHECK(hal_fm_rx_level_ok(&fine, 3) && !hal_fm_rx_level_ok(&fine, 12) && hal_fm_rx_level(&fine, -1) == 0);	// no default: 0 dB
+	static const hal_radio_t def6 = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 2, .fm_rx_level_default_db = 6,
+					  .fm_rx_level = fm_rx_set },
+				 def_odd = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 2, .fm_rx_level_default_db = 5,
+					     .fm_rx_level = fm_rx_set };
+	CHECK(hal_fm_rx_level(&def6, -1) == 6 && hal_fm_rx_level(&def6, 0) == 0 && hal_fm_rx_level(&def6, 7) == 6);
+	CHECK(hal_fm_rx_level(&def_odd, -1) == 0);	// a default it doesn't offer: 0 dB
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -2265,6 +2321,7 @@ int main(void)
 	test_settings_hold_updown();
 	test_settings_click_suppress();
 	test_settings_speaker();
+	test_settings_fm_rx_level();
 	test_settings_knob();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();

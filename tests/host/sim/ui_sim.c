@@ -76,6 +76,8 @@
 //   clicksup            the board offers click suppression (hal_audio_t.click_suppress), until the next reset
 //   speakers            the board has a radio and a mic speaker (hal_audio_t.speakers), until the next reset; the
 //                       expect key speakers= is the set it was last given (0: none yet)
+//   fmrxlevel           the board has an FM receive level, 0 or +12 dB (hal_radio_t.fm_rx_level), until the next
+//                       reset; the expect key fmrx= is the level it was last given (-1: none yet)
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
@@ -508,6 +510,11 @@ static const hal_vocoder_t vocoder = { .options = v_options };
 // A receiver that does AM (the "am" token): radio_am_channel() reads only that rx_am is there
 static bool r_rx_am(uint32_t hz, radio_bw_t bw) { (void)hz; (void)bw; return true; }
 static const hal_radio_t am_radio = { .rx_am = r_rx_am };
+// A board with an FM receive level (the "fmrxlevel" token): sim_fm_rx is the level it was last given
+static int sim_fm_rx = -1;
+static void r_fm_rx_level(int8_t db) { sim_fm_rx = db; }
+static const hal_radio_t fm_rx_radio = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level_default_db = 12,
+					 .fm_rx_level = r_fm_rx_level };
 
 // The support info on About (docs/spec/support-info.md): an STM32F4, a small image to hash, a DMR and an RF chip
 static bool s_chip(hal_chip_t *c)
@@ -2549,6 +2556,8 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	}
 	else if (id == UI_SET_SPEAKER && board.audio != NULL && board.audio->speaker_route != NULL)
 		board.audio->speaker_route(hal_speaker_set(board.audio, (uint8_t)value));	// as ui_svc_radio.c
+	else if (id == UI_SET_FM_RX_LEVEL && hal_fm_rx_level_offered(board.radio))
+		board.radio->fm_rx_level(hal_fm_rx_level(board.radio, value));		// as ui_svc_radio.c
 }
 bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 // Dual watch as the radio core does it with a receiver per channel: the view stays on the selected channel (the
@@ -3389,6 +3398,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.p25.rx_nac = view.p25.tx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
 	view.p25.talk = 1;
 #endif
+	board.radio = &fm_rx_radio;	// the store's FM receive level back to the top, as Speaker below
+	ui_svc_setting_set(UI_SET_FM_RX_LEVEL, 12);
+	sim_fm_rx = -1;
 	board.radio = NULL;
 	board.audio = &sim_speaker_audio;	// the store's Speaker back to the default, which only a two-speaker board takes
 	ui_svc_setting_set(UI_SET_SPEAKER, SPEAKER_RADIO);
@@ -3719,6 +3731,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
 #endif
 	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
+	else if (strcmp(key, "fmrx") == 0) snprintf(got, sizeof got, "%d", sim_fm_rx);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon
 	else if (strcmp(key, "volhold") == 0) snprintf(got, sizeof got, "%u", vol_held);
 	else if (strcmp(key, "query") == 0) snprintf(got, sizeof got, "%s", s.query);
@@ -4835,6 +4848,11 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "speakers") == 0) {
 		board.audio = &sim_speaker_audio;
 		ui_svc_apply(UI_SET_SPEAKER, ui_svc_setting_get(UI_SET_SPEAKER));	// as at start-up
+		return true;
+	}
+	if (strcmp(t, "fmrxlevel") == 0) {
+		board.radio = &fm_rx_radio;
+		ui_svc_apply(UI_SET_FM_RX_LEVEL, ui_svc_setting_get(UI_SET_FM_RX_LEVEL));	// as at start-up
 		return true;
 	}
 	if (strcmp(t, "variant") == 0) {

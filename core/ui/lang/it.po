@@ -4479,6 +4479,11 @@ msgid "Speaker"
 msgstr "Altoparlante"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FM_RX_LEVEL"
+msgid "FM receive level"
+msgstr "Livello RX FM"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Vibrazione"

@@ -294,6 +294,7 @@ static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
 static int32_t mdc_default[2];	// the radio-wide MDC-1200 ID and when it is sent: none, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
+static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -345,6 +346,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return mdc_default[id - UI_SET_MDC_ID];
 	if (id == UI_SET_SPEAKER)
 		return hal_speaker_set(board.audio, speaker_chosen);
+	if (id == UI_SET_FM_RX_LEVEL)
+		return hal_fm_rx_level(board.radio, fm_rx_chosen);
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return rx_audio_preferences[id - UI_SET_RX_AGC_DMR];
@@ -476,6 +479,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
 			return false;
 		speaker_chosen = (uint8_t)value;
+		return true;
+	}
+	if (id == UI_SET_FM_RX_LEVEL) {
+		if (!hal_fm_rx_level_ok(board.radio, value))
+			return false;
+		fm_rx_chosen = (int8_t)value;
 		return true;
 	}
 	if (id >= UI_SET_RAM_COUNT)
