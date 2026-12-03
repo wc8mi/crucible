@@ -62,6 +62,9 @@ typedef enum {
 #if CONFIG_MIC_TEST
 	SCR_MIC_TEST,			// Settings > Talk & listen > Mic test (audio/mic_test.h)
 #endif
+#if CONFIG_MIC_AUTO && CONFIG_UI_SETTINGS
+	SCR_MIC_RESET,			// Settings > My radio > Reset mic level: the confirmation (defaults to No)
+#endif
 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests

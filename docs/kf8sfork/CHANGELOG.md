@@ -65,6 +65,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **Mic input auto** (Regula u106). **Settings > Talk & listen > Mic input auto**, On by default, sets **Mic input**
+  for you while you talk in a digital mode: a clipped microphone steps it down at once, and quiet or loud speech moves
+  it a step a second toward about -25 dBFS. The level is kept across power-off and FM transmits at it too (FM itself
+  isn't measured). **Settings > My radio > Mic level** shows it; **Reset mic level** forgets it after a confirmation.
+  On the DM-1701, DM-32UV, MD-UV380, MD-9600 and DB25-D. **Behavior change:** **Mic input** now moves FM transmit too, not
+  only digital. An upgraded radio with **Mic input** at 0 turns Auto on; one set by hand keeps its step and Auto off.
+  About 2 KB of flash.
 - **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last
   2, 5, 10, 20 or 30 seconds (Up/Down), on a fixed -150 to -30 dBm scale or one that fits the signal (OK). It uses
   the signal meter's reading and RSSI correction, and keeps the backlight on while it is open. Use it to aim an

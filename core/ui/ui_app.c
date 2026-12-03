@@ -3693,6 +3693,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		set_locked(true);
 	}
 	use_tick(v);
+	ui_svc_mic_auto_poll(v->state == RS_TX);	// a step Mic input Auto learned, saved after the transmission
 #if CONFIG_DMR
 	hear_all_tick(v);
 #endif

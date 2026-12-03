@@ -269,7 +269,7 @@ once. A pack made for an older phrase list therefore still speaks what it can.
 | Settings > Sound > Voice prompts | Off, 1, 2, 3: how much the UI speaks (2.1's levels) | `settings_t.voice_flags` bits 0-1 |
 | Settings > Sound > Callsigns | Letters, Phonetic: how a callsign or name is spelled | `voice_flags` bit 2 |
 
-`voice_flags` is byte 461 of page 1, formerly reserved. A record from before reads 0: Off, Letters
+`voice_flags` is byte 462 of page 1, formerly reserved (461 is Mic input Auto). A record from before reads 0: Off, Letters
 ([settings-store.md](settings-store.md)). A build without the switch keeps the old Voice prompts row, which says the
 build lacks them.
 
