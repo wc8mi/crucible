@@ -9,7 +9,7 @@
 // The volume curves' tops: if a step distorts, lower the top to the last clean level here (the curves and
 // boards/dm36/tests/preflashTest.c follow). FM: the AF fine gain code at the top step (6 bits, at least
 // BOARD_VOLUME_FM_LOW + RADIO_VOLUME_MAX - 1 so every step differs). Line out (DMR voice, beeps): the dB at the top step
-#define BOARD_VOLUME_FM_LOW	3u
+#define BOARD_VOLUME_FM_LOW	0u
 #define BOARD_VOLUME_FM_TOP	63u
 #define BOARD_VOLUME_TOP_DB	12
 
@@ -22,7 +22,9 @@ static inline uint16_t board_volume_fm(unsigned step, bool aprs)
 		return (uint16_t)(0xB281u + index * 14u / (RADIO_VOLUME_MAX - 1u));
 	}
 	// Hold the DAC at 1 and advance the AF fine gain (bits 9:4) evenly from BOARD_VOLUME_FM_LOW to BOARD_VOLUME_FM_TOP,
-	// one code or more a step. Its dB per code is not measured
+	// two codes a step (three at one step). In the BK4819 register map the FD6818 follows, these bits are 0.5 dB per
+	// code, so an even spread in code is an even rise in dB, about 1 dB a step. Not measured on the FD6818. Code 0 at
+	// step 1 is the quietest level Dave picked by ear for quiet rooms (2026-12-03)
 	const unsigned span = BOARD_VOLUME_FM_TOP - BOARD_VOLUME_FM_LOW;
 	unsigned code = BOARD_VOLUME_FM_LOW + (index * span + (RADIO_VOLUME_MAX - 1u) / 2u) / (RADIO_VOLUME_MAX - 1u);
 	return (uint16_t)(0xB001u | (code << 4));
