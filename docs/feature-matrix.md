@@ -127,7 +127,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
-| `voice_prompts` | off | off | off | off | off | off | off | off | off |
+| `voice_prompts` | off | off | off | not written | off | off | off | off | off |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -162,7 +162,7 @@ is `tools/bringup.py list --radio <id>`.
 | `mdns` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | ✕ | not recorded |
+| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
 | `snmp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
@@ -361,7 +361,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
-| `VOICE_PROMPTS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `VOICE_PROMPTS` | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
