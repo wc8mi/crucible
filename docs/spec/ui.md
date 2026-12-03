@@ -520,7 +520,9 @@ joins the cycle, the Knob list and the stored field's free value 3 with an offer
 
 Both rows are the last two of Settings > Keys, so Knob sticky can come and go without moving the focus. Knob is shown on
 a radio with `CAP_ENCODER`, or on any radio while a key is set to Selector toggle; Knob sticky only while a key is set
-to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`.
+to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`. "Set to Selector toggle"
+is the key map in use (`ui_knob_key_set`, `keyassign_sends`): a side key whose slot sets it, or one left at Default
+whose board key map sends `ACT_SELECTOR_TOGGLE` on a press or long press.
 
 | Event | Job after it |
 |---|---|
@@ -532,7 +534,7 @@ to Selector toggle (it keeps that key's choice). Knob offers Volume only with `U
 | Knob sticky turned on | the job now, which it saves |
 
 Sticky is in force only while it is on and a key is set to Selector toggle. The default is never written by a key.
-With the job Volume, the VOL key on Home gives the knob the channels for a while: toast "Knob: Channels", and the
+With the job Volume, the VOL key (`ACT_VOLUME`, a press or a long press) on Home gives the knob the channels for a while: toast "Knob: Channels", and the
 volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
 another job, VOL opens the volume screen as before.
 
@@ -683,8 +685,12 @@ While the keys are locked a home key sends its own action on Home too, so a long
 press is set to. A home key whose QUICK press has a function on Home (`keyassign_home_moves`) leaves Home without a
 quick settings key: a long OK on Home then opens quick settings, as on a radio without a QUICK key, and Home's hint
 says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
-settings (a long OK there). A moved CONTEXT press needs no such fallback: its Home actions (call back, the talk target)
-are functions a key can have, and lists keep CONTEXT.
+settings (a long OK there). A home key whose CONTEXT press has a function on Home and whose hold is still Default
+(`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold) opens the Context actions with that
+hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
+scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
+target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
+there (call back, the talk target, scan skip, Rooms) are functions a key can have. Lists keep CONTEXT either way.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 

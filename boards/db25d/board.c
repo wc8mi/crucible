@@ -43,7 +43,9 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_P2, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },
 	{ KEY_P3, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
 	{ KEY_TONE, ACT_AB, ACT_USER_2, false, false, 0 },
-	{ KEY_VOL, ACT_VOLUME, ACT_VOLUME, false, false, 0 },
+	// VOL: the knob's next job (Channel, Volume, Zone; docs/spec/ui.md, Knob); held, the volume screen, or the knob
+	// lent back to Channels while it is on Volume
+	{ KEY_VOL, ACT_SELECTOR_TOGGLE, ACT_VOLUME, false, false, 0 },
 	{ KEY_MIC_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
 	{ KEY_MIC_1, ACT_DIGIT_1, ACT_DIGIT_1, false, false, 0 },
 	{ KEY_MIC_2, ACT_DIGIT_2, ACT_DIGIT_2, false, false, 0 },
@@ -78,9 +80,14 @@ static const hal_cps_t cps = {
 };
 #endif
 
-// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own. P1, P2 and the mic's P6, P7 are QUICK and CONTEXT, which the menus need
-static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5 };
-static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5" };
+// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the side keys with a function of their own.
+// VOL is last, so the stored functions of the keys before it keep their slots. P1 and P2 are QUICK and CONTEXT, which
+// the menus need: home keys after them (board.home_keys, roles 5 and 6, P2 first), programmable on Home only. The mic's
+// P6 and P7 stay QUICK and CONTEXT
+static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_VOL };
+static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "VOL" };
+static const uint8_t home_keys[] = { KEY_P2, KEY_P1 };
+static const char *const home_key_names[] = { "P2", "P1" };
 
 // The support info (docs/spec/support-info.md 2): each RF chain's part and ID register as detection read them, then the
 // batch code the pair gives (hardware-db25d.md 4.8); the HR_C7000 is the MCU line
@@ -133,6 +140,9 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
+	.home_keys = home_keys,
+	.home_key_names = home_key_names,
+	.home_key_count = sizeof(home_keys),
 	.radio = &db25d_radio,
 	.chip_reg = db25d_chip_reg,
 	.power = &db25d_power,
