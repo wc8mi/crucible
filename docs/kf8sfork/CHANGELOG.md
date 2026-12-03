@@ -11,18 +11,62 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.7.0, not released yet
 
-- **MD-9600: five power levels, -L, L, M, H, H+** (Regula u73). The 1 W level is gone. -L is the hotspot minimum
+- **MD-9600: five power levels, -L, L, M, H, H+** (#185, Regula u73). The 1 W level is gone. -L is the hotspot minimum
   (about 100 mW UHF, 250 mW VHF); L, M and H are the factory 5, 10 and 25 W rows; H+ is the most, 40 W and more. The
   names carry no watts, since what a factory row puts out differs between radios and bands. The default is L (was
   5 W). **Channels and settings on 1 W move down to -L**: set them to L if you want more. Every other channel keeps
   its level, with no codeplug rewrite. The Power tuning rows read L (5 W), M (10 W), H (25 W) and H+ (40 W).
 - **The default power key shows the new level.** The orange key (MD-9600), SK3 (DM-1701) and the P4 mic key (DB25-D)
   now show "Power" and the new level, as a key set to Power level already did.
-- **Talk permit and call end tones in every digital mode** (Regula u76). P25, NXDN, YSF and M17 now play the talk
+- **Talk permit and call end tones in every digital mode** (#189, Regula u76). P25, NXDN, YSF and M17 now play the talk
   permit tone when your voice goes on air and the call end tone when a call you heard ends, as DMR does. They play on
   the speaker only, never on air: M17 mutes the microphone while the permit plays, as the other modes already did.
   Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
   permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
+- **MD-9600: transmit power tuning in the Codeplug Editor** (#181, Regula u70). Radio tab > **Power tuning...**, on
+  radios whose firmware lists `PA_TUNE` (the MD-9600 first). A table per band of the factory rows' drive steps, with
+  the factory value under each box; range and rising-row checks as you type; every change listed before **Store in
+  radio**. The factory calibration stays read-only: the radio uses your values in its place, and **Back to factory**
+  clears them. The page shows drive steps, never watts: measure with a wattmeter and a dummy load.
+- **Save and load power tuning to a file** (#182, Regula u72). **Save to file** keeps the radio's own and factory
+  values as `crucible-power-<board>-<date>.json`. **Load from file...** fills the boxes only; nothing reaches the
+  radio until **Review changes** and **Store in radio**. A file from another kind of radio is refused; a file whose
+  factory values differ from this radio's gives a strong warning first.
+- **MD-9600: P1 to P4 and the orange key are programmable** (#174, Regula u69). Settings > Keys lists each, press and
+  hold. P1 and P2 run your function on Home and stay Quick and Context in menus. If P1's press is moved, hold OK on
+  Home opens Quick; while the keys are locked, hold P1 always unlocks.
+- **Home knob: Channel, Volume or Zone** (#187, Regula u71, u74). Settings > Keys > **Knob** sets what a turn does on
+  Home, on radios with a knob and digital volume (the DB25-D): Channel (as before) or Volume. With Volume, VOL lends
+  the knob to the channels until a 3 s pause. A new key function, **Knob: zones**, toggles the knob between channels
+  and zones on any radio with a knob; a toast and a ZONE chip show it, and it is not kept over a power cycle.
+- **Settings > Sound > Speaker: Radio, Mic speaker or Both** (#176, Regula u58), on radios with more than one speaker
+  (the DB25-D's body and hand microphone speakers).
+- **Satellite: new satellite channels get the radio's default power** (#175, Regula u68); before, they copied the
+  power of the channel you were on. A key set to Power level now shows "Power <level>" on every screen, and the
+  satellite screen's TX row ends with the level (in the warning color while temporary).
+- **Satellite passes from a digital channel** (#186, Regula u75). Track switches to FM from DMR, P25, NXDN, YSF, M17
+  and the VFO, and starts at the radio's top power level for the session; the power key changes it until the pass
+  ends. Leaving restores the channel exactly, power included. A running scan stops ("Scan stopped for tracking"),
+  and dual watch pauses ("Dual watch paused") and comes back after the session. A refused request now says
+  "Satellite unavailable" instead of nothing.
+- **Codeplug Editor: the RX/TX MHz row fits a narrow dialog** (#184, Regula u79). On a phone the TX field was cut off
+  and the arrows covered RX.
+- **Windows: "Access denied" in the flasher** (#179). The update guide and the flasher's Windows steps say to
+  uninstall the manufacturer's driver for **Digital Radio in USB mode** in Device Manager before Zadig, then replug
+  the radio.
+- **DB25-D FM receive level** (Regula u57, *in progress*). FM receive goes through the same line out as DMR voice,
+  louder and clean on the owner's radio, with **Settings > Sound > FM receive level** (0 to +12 dB, default +12 dB).
+  The volume steps rise in order. The bench register tools behind the measurement (#177, #178) refuse any write while
+  transmitting and to the TX and RF bus pins. *To be confirmed when the PR lands.*
+- **RadioFoundry sync** (Regula u81, *in progress*): the DB25-D CTCSS gate, Mic gain on FM (HR_C6000 radios), DM-32
+  power levels in watts, the MD-9600 PA level checks with the five levels above, a Default power setting, and smaller
+  fixes. *To be filled in from the merge.*
+- **DMR encrypted late entry** (Regula u82, *in progress*). Ported from DM32-nxdn-p25 (GPL-3.0-or-later;
+  CREDITS.md): a per-slot check that a call's link control is fresh, and two PI headers on an encrypted
+  transmission, so a receiver that loses the first still joins. *To be confirmed when the PR lands.*
+- **FM tone search** (Regula u83, *in progress*). Tools > Tone search finds the CTCSS or DCS tone of an FM signal you
+  hear, uses it for receive, and can save it to the channel. Ported from DM32-nxdn-p25 (GPL-3.0-or-later;
+  CREDITS.md). *To be confirmed when the PR lands.*
 
 ## v0.6.0, December 1, 2026
 

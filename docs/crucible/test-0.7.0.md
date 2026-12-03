@@ -1,0 +1,85 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+
+# v0.7.0 radio test sheet
+
+The owner's checks still open on the 0.7.0 cards, one sitting per radio. Install the release/0.7.0 build on each
+radio first. Results go in the card (Regula) and the bring-up records (`tools/bringup.py`).
+
+| Mark | Needs |
+|---|---|
+| RX | Receive only. Nothing transmits |
+| TX-load | Transmits into a dummy load, with a wattmeter |
+| TX-2 | Transmits to a second radio, which listens |
+
+Cards marked *pending* are not merged yet: test them only on a build that has them.
+
+## MD-9600
+
+| # | Card | Do | Expect | Mark |
+|---|---|---|---|---|
+| 1 | u73 | Set -L, PTT on UHF (445.000) and VHF (146.000) | About 100 mW UHF, 250 mW VHF | TX-load |
+| 2 | u73 | Set H+, PTT on both bands | The most power, 40 W or more; L, M, H in between and rising | TX-load |
+| 3 | u73 | Look at a channel that was on 1 W before the update | It reads -L. Other channels keep their level | RX |
+| 4 | u73 | Press the orange key at default | A "Power <level>" toast with the new level | RX |
+| 5 | u72 | Editor > Radio > Power tuning: Save to file, Back to factory, Load from file, Review changes, Store in radio | The values after the store equal the file's own values; Read again shows them | RX |
+| 6 | u72 | After 5, PTT at H on UHF | The same power as before the round trip | TX-load |
+| 7 | u69 | Settings > Keys: set P3, P4, Orange (press and hold) to other functions | Each runs its new function on Home and stays after a power cycle | RX |
+| 8 | u69 | Set P1's press to a function | On Home P1 runs it; in menus P1 is still Quick; hold OK on Home opens Quick | RX |
+| 9 | u69 | Lock the keys, then hold P1 | The keys unlock | RX |
+| 10 | u74 | Set a key to Knob: zones, press it, turn the knob | A "Knob: Zones" toast, a ZONE chip, the knob steps zones (VFO, All channels, zone 1...); press again: channels | RX |
+| 11 | u74 | Power cycle with the knob on zones | The knob is on channels again | RX |
+| 12 | u81 *pending* | PTT on each power level, both bands | Each level keys (no level refused that worked before); the five names stay -L to H+ | TX-load |
+| 13 | u76 | PTT on a P25, NXDN, YSF and M17 channel; second radio listens | You hear the talk permit when voice goes on air; the other radio does not hear it | TX-2 |
+| 14 | u76 | Second radio calls you on each mode | The call end tone when its call ends | TX-2 |
+
+## DB25-D
+
+| # | Card | Do | Expect | Mark |
+|---|---|---|---|---|
+| 1 | u57 *pending* | FM, a weather station (162.550), volume 16 | Clearly louder than v0.6.0, clean, no clicks at squelch close | RX |
+| 2 | u57 *pending* | Settings > Sound > FM receive level, each step | Each step sounds different; +12 dB the loudest | RX |
+| 3 | u57 *pending* | Volume 1 to 16, one step at a time | Each step louder than the one before; 8 to 9 gets louder | RX |
+| 4 | u57 *pending* | Change FM to DMR and back; a CTCSS channel | Audio comes back each time; the tone opens squelch | RX |
+| 5 | u71 | Settings > Keys > Knob: Volume, turn the knob on Home | The volume screen opens and the volume steps | RX |
+| 6 | u71 | With Volume, press VOL, turn | "Knob: Channels": the knob steps channels, back to volume after 3 s or Back | RX |
+| 7 | u71 | Knob: Channel | As in v0.6.0 | RX |
+| 8 | u74 | A key set to Knob: zones | As MD-9600 10 | RX |
+| 9 | u81 *pending* | A CTCSS channel with the tone and without it | Squelch opens only with the right tone | TX-2 (or a repeater) |
+| 10 | u83 *pending* | FM, a repeater with a known CTCSS tone, Tools > Tone search > Search CTCSS | It finds the tone (not the next one below); Use for RX opens squelch | RX |
+| 11 | u83 *pending* | The same with a DCS repeater, Search DCS | It finds the code | RX |
+| 12 | u76 | PTT on a P25 or M17 channel; second radio listens | A short beep, then the radio keys; the first word is not cut; the other radio does not hear the beep | TX-2 |
+
+## DM-32
+
+| # | Card | Do | Expect | Mark |
+|---|---|---|---|---|
+| 1 | u81 *pending* | PTT on each power level, UHF and VHF | The levels have watt names and rise; note each reading | TX-load |
+| 2 | u76 | As DB25-D 12 | As DB25-D 12 | TX-2 |
+| 3 | u83 *pending* | As DB25-D 10 and 11 | As DB25-D 10 and 11 | RX |
+| 4 | u82 *pending* | Second radio sends an encrypted DMR call (AES or Basic privacy with the key in both); start the call first, then change this radio to the channel | This radio joins the call and decrypts it | TX-2 |
+| 5 | u82 *pending* | A DMR repeater with traffic | Calls are heard as in v0.6.0, no missed calls | RX |
+
+## DM-1701 and MD-UV380
+
+| # | Card | Do | Expect | Mark |
+|---|---|---|---|---|
+| 1 | u81 *pending* | FM channel, Mic gain at two settings; second radio listens | The FM level changes with Mic gain; note how it stacks with Mic AGC | TX-2 |
+| 2 | u83 *pending* | As DB25-D 10 and 11 | As DB25-D 10 and 11 | RX |
+
+## Any one radio: satellite
+
+| # | Card | Do | Expect | Mark |
+|---|---|---|---|---|
+| 1 | u75 | On a DMR channel, start Track for a pass | FM, the satellite frequencies, the top power level; RX audio on the pass | RX |
+| 2 | u75 | Back out of the pass | The DMR channel again, with its own power | RX |
+| 3 | u75 | Start Track while a scan runs, and while dual watch runs | "Scan stopped for tracking" / "Dual watch paused"; dual watch comes back after | RX |
+| 4 | u68 | During the pass, press a key set to Power level | A "Power <level>" toast; the TX row shows the level in the warning color | RX |
+| 5 | u68 | Let the radio make a new satellite channel (Satellites zone) | It has the radio's default power | RX |
+| 6 | u75 | PTT on the uplink during a pass | FM at the top level, or the level set with the power key | TX-load (or on air on a real pass) |
+
+## DM-36
+
+| # | Card | Do | Expect | Mark |
+|---|---|---|---|---|
+| 1 | u81 *pending* | PTT on each power level | It builds the DM-32's watt levels; not measured on a DM-36: note each reading | TX-load |
