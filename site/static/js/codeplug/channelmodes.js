@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The channel-mode layer of the editing model (docs/spec/channel-modes.md): channel tags, systems, their entries and
 // secrets, and the kinds' radio-wide records, in the codeplug settings area. Generic: a kind's or a type's bytes are

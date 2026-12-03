@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
 // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
@@ -639,8 +640,9 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (v->aprs_tx)
 		mw = "FM";
 	int lx = gfx_text(f, x, ty, mw, sfg);
-	// The knob steps zones (the Knob zones key function, not saved): first, so it shows beside any other word
-	if (s->knob_zone && strip_fits(f, lx, rx, TR(TOP_CHIP_ZONE, "ZONE")))
+	// The knob steps zones (its job now: Settings > Keys > Knob, Selector toggle or Knob zones): first, so it shows
+	// beside any other word
+	if (s->knob == UI_KNOB_ZONE && strip_fits(f, lx, rx, TR(TOP_CHIP_ZONE, "ZONE")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ZONE, "ZONE"), swarn);
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
@@ -4821,10 +4823,22 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(EMERG_HINT, "OK acknowledge  Back hide"), s->toast != NULL);
 }
 
-// The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar
+// Under this pitch a segment is 2 px or less, too narrow for an outline to show hollow (on a one-color display a
+// filled and an empty segment look the same): a solid bar instead
+#define VOLUME_PITCH_MIN	4
+
+// The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar. Where
+// the segments would be too thin (a narrow screen), an outlined bar filled to step's share of it
 static void volume_segments(int x, int y, int w, int h, int step)
 {
 	int pitch = w / RADIO_VOLUME_MAX, gap = pitch >= 6 ? 2 : 1;
+	if (pitch < VOLUME_PITCH_MIN) {
+		int fill = step <= 0 ? 0 : step >= RADIO_VOLUME_MAX ? w - 2 : (w - 2) * step / RADIO_VOLUME_MAX;
+		gfx_rect(x, y, w, h, ui_col.line);
+		if (fill > 0)
+			gfx_fill(x + 1, y + 1, fill < 1 ? 1 : fill, h - 2, ui_col.fg);
+		return;
+	}
 	x += (w - pitch * RADIO_VOLUME_MAX) / 2;
 	for (int i = 0; i < RADIO_VOLUME_MAX; i++) {
 		if (i < step)

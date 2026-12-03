@@ -18,6 +18,7 @@
 #include "ui_app.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
+#include "input/keyassign.h"
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"		// ui_layout_init: a line of Chinese needs a taller font
 #include "fmt.h"
@@ -163,7 +164,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -1273,26 +1274,118 @@ bool ui_talk_step(int dir)
 }
 #endif
 
-// The encoder's job on Home (docs/spec/ui.md, Knob): zones while the Knob zones key function is on, else the volume
-// when Settings > Keys > Knob is Volume (VOL then gives it the channels for a while), else the channel. Before dual
-// watch takes the event, so the job is the same on both Homes; false: the channel, as before
-// Settings > Keys > Knob is Volume and in force: the radio sets its volume (no volume knob), VOL hasn't lent the knob
-// to the channels
+// The encoder's job on Home (docs/spec/ui.md, Knob): ui_st.knob, Settings > Keys > Knob until Selector toggle (or Knob
+// zones) chose another. With Knob sticky off that choice lasts until Back on Home or a power-off; on, it stays and is
+// saved. Before dual watch takes the event, so the job is the same on both Homes
+
+// Whether a key of this radio is set to Selector toggle: Knob sticky is for its choice, so it shows and works only then
+bool ui_knob_key_set(void)
+{
+#if CONFIG_KEY_ASSIGN
+	uint8_t n = (uint8_t)(2u * (board.side_key_count + board.home_key_count));
+	for (uint8_t k = 0; k < n && k <= UI_SET_KEY_LAST - UI_SET_KEY_FIRST; k++)
+		if (ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + k)) == KEYFN_SELECTOR_TOGGLE)
+			return true;
+#endif
+	return false;
+}
+
+// Whether the selector has something to step: the knob, or Up/Down while a key is set to Selector toggle
+static bool knob_selector(void)
+{
+	return (board.caps & CAP_ENCODER) || ui_knob_key_set();
+}
+
+// Knob sticky in force
+static bool knob_sticky(void)
+{
+	return ui_st.knob_sticky && ui_knob_key_set();
+}
+
+// Whether this radio's knob can do a job: Volume only where the radio sets its volume (no volume knob)
+static bool knob_offered(uint8_t job)
+{
+	return job != UI_KNOB_VOLUME || (ui_svc_features() & UI_FEAT_VOLUME);
+}
+
+// The job in force: one the radio can't do steps the channel
+static uint8_t knob_job(void)
+{
+	return knob_offered(ui_st.knob) ? ui_st.knob : (uint8_t)UI_KNOB_CHANNEL;
+}
+
+// Knob is Volume and in force, and VOL hasn't lent the knob to the channels
 static bool knob_volume(void)
 {
-	return ui_st.knob == UI_KNOB_VOLUME && !ui_st.knob_channels && (ui_svc_features() & UI_FEAT_VOLUME);
+	return knob_job() == UI_KNOB_VOLUME && !ui_st.knob_channels;
+}
+
+static const char *knob_toast(uint8_t job)
+{
+	return job == UI_KNOB_ZONE ? TR(HOME_TOAST_KNOB_ZONES, "Knob: Zones") :
+	       job == UI_KNOB_VOLUME ? TR(HOME_TOAST_KNOB_VOLUME, "Knob: Volume") :
+	       TR(HOME_TOAST_KNOB_CHANNELS, "Knob: Channels");
+}
+
+// The knob takes a job, says so, and keeps it over a power-off when sticky. VOL's lend ends
+static void knob_set_job(uint8_t job)
+{
+	ui_st.knob = job;
+	ui_st.knob_channels = false;
+	if (knob_sticky())
+		ui_svc_setting_set(UI_SET_KNOB_JOB, job);
+	ui_toast(knob_toast(knob_job()));
+	dirty = true;
+}
+
+// Power on: the saved job when sticky, else the default
+static void knob_power_on(void)
+{
+	ui_st.knob_home = (uint8_t)ui_svc_setting_get(UI_SET_KNOB_HOME);
+	ui_st.knob_sticky = ui_svc_setting_get(UI_SET_KNOB_STICKY) != 0;
+	ui_st.knob = knob_sticky() ? (uint8_t)ui_svc_setting_get(UI_SET_KNOB_JOB) : ui_st.knob_home;
+	ui_st.knob_channels = false;
 }
 
 static bool knob_home_key(const input_event_t *ev)
 {
-	if (ui_st.knob_channels && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
-		ui_st.knob_channels = false;
-		ui_toast(TR(HOME_TOAST_KNOB_VOLUME, "Knob: Volume"));
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && sp == 0) {
+		if (ui_st.knob_channels) {	// VOL's lend ends first, and Back does only that
+			ui_st.knob_channels = false;
+			ui_toast(knob_toast(UI_KNOB_VOLUME));
+			return true;
+		}
+		if (ui_st.knob != ui_st.knob_home && !knob_sticky()) {
+			// Sticky off: back to the default job. Back goes on to do its own job on Home too
+			ui_st.knob = ui_st.knob_home;
+			ui_toast(knob_toast(knob_job()));
+			dirty = true;
+		}
+		return false;
+	}
+	if (sp != 0 || ui_st.entry)
+		return false;
+	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
+		// Up/Down on Home follow the selector while a key is set to Selector toggle and Settings > Keys > Up/Down on
+		// Home is Channel (its other values keep their own job): one knob detent a press, and a repeat with Hold
+		// Up/Down Fast step; a hold does nothing else. On the channel they are the arrows as ever (a hold scans)
+		bool zones = knob_job() == UI_KNOB_ZONE;
+		if (ui_st.updown != 0 || (!zones && !knob_volume()) || !ui_knob_key_set())
+			return false;
+		if (ev->gesture == GESTURE_PRESS ||
+		    (ev->gesture == GESTURE_REPEAT && ui_st.hold_updown == UI_HOLD_UPDOWN_FAST)) {
+			if (zones)
+				zone_step(nav_dir(ev));
+			else {
+				ui_push(SCR_VOLUME, 0);
+				ui_volume_key(ev);
+			}
+		}
 		return true;
 	}
-	if (ev->action != ACT_ENC_STEP || sp != 0 || ui_st.entry)
+	if (ev->action != ACT_ENC_STEP)
 		return false;
-	if (ui_st.knob_zone) {
+	if (knob_job() == UI_KNOB_ZONE) {
 		for (int i = steps(ev); i > 0; i--)
 			zone_step(nav_dir(ev));
 		return true;
@@ -1303,6 +1396,21 @@ static bool knob_home_key(const input_event_t *ev)
 		return true;
 	}
 	return false;
+}
+
+// Selector toggle: the knob's next job this radio offers, in UI_KNOB_* order and round again (Channel, Volume,
+// Zone). A fourth job joins by its value and knob_offered
+static void selector_toggle_key(void)
+{
+	if (!knob_selector()) {
+		ui_toast(TR(HOME_TOAST_KNOB_NONE, "No knob on this radio"));
+		return;
+	}
+	uint8_t next = knob_job();
+	do
+		next = (uint8_t)((next + 1u) % UI_KNOB_JOBS);
+	while (!knob_offered(next));
+	knob_set_job(next);
 }
 
 bool ui_home_key(const input_event_t *ev)
@@ -2330,13 +2438,14 @@ void ui_app_init(void)
 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
 					  UI_SET_UPDOWN_HOME, UI_SET_HOLD_UPDOWN, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
-					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_KNOB_HOME,
+					  UI_SET_KNOB_WHEN_LOCKED,
 #if CONFIG_DUAL_WATCH
 					  UI_SET_DUAL_TALK_BACK,
 #endif
 	};
 	for (uint8_t i = 0; i < sizeof ui_ids; i++)
 		ui_apply_setting(ui_ids[i], ui_svc_setting_get(ui_ids[i]));
+	knob_power_on();
 	lock_armed = false;
 	knob_last = -1;
 	ptt_held = false;
@@ -2420,8 +2529,16 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		break;
 	case UI_SET_UPDOWN_HOME: ui_st.updown = (uint8_t)(v >= 0 && v <= 2 ? v : 0); break;
 	case UI_SET_KNOB_HOME:
-		ui_st.knob = (uint8_t)(v == UI_KNOB_VOLUME ? UI_KNOB_VOLUME : UI_KNOB_CHANNEL);
-		ui_st.knob_channels = false;
+		ui_st.knob_home = (uint8_t)v;
+		if (!knob_sticky()) {	// the new default is the job now; sticky keeps the chosen one
+			ui_st.knob = ui_st.knob_home;
+			ui_st.knob_channels = false;
+		}
+		break;
+	case UI_SET_KNOB_STICKY:
+		if (v && !ui_st.knob_sticky)	// turned on: the job now is the one kept
+			ui_svc_setting_set(UI_SET_KNOB_JOB, ui_st.knob);
+		ui_st.knob_sticky = v != 0;
 		break;
 	case UI_SET_HOLD_UPDOWN:
 		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= (int32_t)UI_HOLD_UPDOWN_NOTHING ? v : UI_HOLD_UPDOWN_SCAN);
@@ -2733,17 +2850,15 @@ void ui_app_key(const input_event_t *ev)
 			call_back_key();
 			return;
 		case ACT_KNOB_ZONE:
-			// The encoder on Home: zones, and back to its own job. Not saved: power on starts on Settings > Keys > Knob
-			if (!(board.caps & CAP_ENCODER)) {
+			// A Selector toggle straight to Zone (kept for the key mappings that have it)
+			if (!knob_selector()) {
 				ui_toast(TR(HOME_TOAST_KNOB_NONE, "No knob on this radio"));
 				return;
 			}
-			ui_st.knob_zone = !ui_st.knob_zone;
-			ui_st.knob_channels = false;
-			ui_toast(ui_st.knob_zone ? TR(HOME_TOAST_KNOB_ZONES, "Knob: Zones") :
-				 ui_st.knob == UI_KNOB_VOLUME && (ui_svc_features() & UI_FEAT_VOLUME) ?
-				 TR(HOME_TOAST_KNOB_VOLUME, "Knob: Volume") : TR(HOME_TOAST_KNOB_CHANNELS, "Knob: Channels"));
-			dirty = true;
+			knob_set_job(UI_KNOB_ZONE);
+			return;
+		case ACT_SELECTOR_TOGGLE:
+			selector_toggle_key();
 			return;
 #if CONFIG_YSF
 		case ACT_YSF_ROOMS:
@@ -2762,7 +2877,7 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_VOLUME:
 			if (!(ui_svc_features() & UI_FEAT_VOLUME))
 				ui_toast(TR(HOME_TOAST_VOLUME_USE_KNOB, "Volume: use the knob"));
-			else if (ui_st.knob == UI_KNOB_VOLUME && !ui_st.knob_zone && sp == 0) {
+			else if (knob_job() == UI_KNOB_VOLUME && sp == 0) {
 				// Knob is Volume: VOL does the knob's other job, the channel, until a pause or Back
 				ui_st.knob_channels = !ui_st.knob_channels;
 				ui_toast(ui_st.knob_channels ? TR(HOME_TOAST_KNOB_CHANNELS, "Knob: Channels") :
@@ -3424,5 +3539,5 @@ void ui_app_status(ui_app_status_t *s)
 #endif
 	s->volbar = ui_st.volbar;
 	s->volbar_top = volbar_top;
-	s->knob = ui_st.knob_zone ? "zone" : knob_volume() ? "volume" : "channel";
+	s->knob = knob_job() == UI_KNOB_ZONE ? "zone" : knob_volume() ? "volume" : "channel";
 }

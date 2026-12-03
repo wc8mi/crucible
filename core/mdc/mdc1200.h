@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 lyra XE1POC */
 /* Copyright (c) 2026 David Behnke */
 /* MDC-1200 signaling on an analog FM channel: the data burst a radio sends to
  * identify itself (PTT ID). 1200 bit/s, one tone per bit: 1200 Hz (one cycle)
@@ -56,29 +57,29 @@ uint16_t mdc1200_tones(uint8_t op, uint8_t arg, uint16_t unit, uint8_t tones[MDC
 #define MDC1200_DEC_TAPS_MAX 10u     /* samples of one bit at the highest rate */
 
 typedef struct {
-    uint8_t op, arg;
-    uint16_t unit;
+	uint8_t op, arg;
+	uint16_t unit;
 } mdc1200_packet_t;
 
 typedef struct {
-    uint32_t sync_lo;       /* the last 40 bits, newest in bit 0 */
-    uint8_t sync_hi;
-    uint8_t invert;         /* the burst's bits arrive inverted */
-    uint8_t count;          /* 0: looking for the sync word; else data bits taken so far, plus one */
-    uint8_t bits[MDC1200_DATA_BYTES];   /* as sent, high bit first */
+	uint32_t sync_lo;       /* the last 40 bits, newest in bit 0 */
+	uint8_t sync_hi;
+	uint8_t invert;         /* the burst's bits arrive inverted */
+	uint8_t count;          /* 0: looking for the sync word; else data bits taken so far, plus one */
+	uint8_t bits[MDC1200_DATA_BYTES];   /* as sent, high bit first */
 } mdc1200_dec_phase_t;
 
 typedef struct {
-    int16_t hist[16];       /* the last samples, high passed */
-    uint8_t pos;
-    uint8_t taps;           /* samples of one bit at this rate */
-    int8_t kernel[2][MDC1200_DEC_QUARTERS][MDC1200_DEC_TAPS_MAX];   /* [tone][quarter][tap], built for the rate */
-    uint32_t clock_step;    /* the bit clock's step a sample */
-    int16_t hp_x;           /* the input high pass: hum and sub-audio tones out */
-    int32_t hp_y;
-    uint32_t clock;         /* bit clock, 2^32 = one bit */
-    uint32_t bursts, bad;   /* bursts decoded; sync words found whose data failed the CRC */
-    mdc1200_dec_phase_t phase[MDC1200_DEC_PHASES];
+	int16_t hist[16];       /* the last samples, high passed */
+	uint8_t pos;
+	uint8_t taps;           /* samples of one bit at this rate */
+	int8_t kernel[2][MDC1200_DEC_QUARTERS][MDC1200_DEC_TAPS_MAX];   /* [tone][quarter][tap], built for the rate */
+	uint32_t clock_step;    /* the bit clock's step a sample */
+	int16_t hp_x;           /* the input high pass: hum and sub-audio tones out */
+	int32_t hp_y;
+	uint32_t clock;         /* bit clock, 2^32 = one bit */
+	uint32_t bursts, bad;   /* bursts decoded; sync words found whose data failed the CRC */
+	mdc1200_dec_phase_t phase[MDC1200_DEC_PHASES];
 } mdc1200_dec_t;
 
 /* Ready for audio at rate_hz. False (and nothing decodes) for a rate outside MDC1200_DEC_RATE_MIN to _MAX */

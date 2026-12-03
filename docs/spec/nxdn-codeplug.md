@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # NXDN in the codeplug
 
@@ -46,7 +47,7 @@ The base record carries:
 | Record field | Use |
 |---|---|
 | Name, RX and TX frequency, power, TX time-out, scan skip | As any channel |
-| Contact | The talk target: a group contact = group (1-65535; 65535 calls all), a private contact = a unit call (1-65519), the all-call contact = group 65535, an ID out of range = group 1. None: the RX group list's first group (a qdmr codeplug writes one or the other). Neither = a RAN-only call: a group call to the Null Group ID (0), the RAN alone choosing who hears it (NXDN TS 1-B 8.1.1.1). Home shows "RAN only". To call all, pick an all-call contact |
+| Contact | The talk target: a group contact = group (1-65519; 65535 calls all), a private contact = a unit call (1-65519), the all-call contact = group 65535, any other ID (0, the special 65520-65534, past 65535) = group 1. The radio core and the channel editor read it through one rule (`nxdn_cp_contact_target`). The editor names the row **Group / unit** and shows this number ("TG 3100 USA", "ID 1234 Joe"); its picker refuses a contact past 65519 other than all call. None: the RX group list's first group (a qdmr codeplug writes one or the other). Neither = a RAN-only call: a group call to the Null Group ID (0), the RAN alone choosing who hears it (NXDN TS 1-B 8.1.1.1). Home shows "RAN only". To call all, pick an all-call contact |
 | Per-channel DMR ID | This radio's unit ID on the channel where 1 to 65519; else the system ID override or radio-wide ID (1) |
 | RX group list | Its first group is the talk target when the contact is blank; otherwise not read |
 | Mode, receive only | DMR, receive only, always (the safe stand-in) |

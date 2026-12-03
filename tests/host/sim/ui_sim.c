@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
@@ -116,6 +117,7 @@
 #include "ui/ui_svc_aprs.h"
 #include "codeplug/codeplug_tag.h"
 #include "radio/scan.h"
+#include "radio/tone_search.h"
 #include "radio/digital_agc.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -1981,6 +1983,41 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
 	changed();
 }
+#if CONFIG_TONE_SEARCH
+// Tools > Tone search: a search waits for a signal until a flow says what it heard (the tsearch:<result> token)
+static bool sim_tsearch_dcs;
+static unsigned sim_tsearch_cancels;	// searches ended by the UI (the screen's leave hook), for flows to check
+void radio_req_tone_search(radio_tone_search_t cmd)
+{
+	switch (cmd) {
+	case RADIO_TONE_SEARCH_CTCSS:
+	case RADIO_TONE_SEARCH_DCS:
+		if (!(board.caps & CAP_TONE_SEARCH) || view.ch.mode != RADIO_MODE_FM || view.state == RS_TX || view.scan != 0)
+			return;		// refused, as the radio core does
+		sim_tsearch_dcs = cmd == RADIO_TONE_SEARCH_DCS;
+		view.tone_search = TONE_SEARCH_WAIT;
+		view.tone_search_found = (subtone_t){ TONE_NONE, 0 };
+		break;
+	case RADIO_TONE_SEARCH_USE:
+		if (view.tone_search != TONE_SEARCH_FOUND)
+			return;
+		{
+			subtone_t t = view.tone_search_found;
+			view.tone_search = TONE_SEARCH_IDLE;
+			view.tone_search_found = (subtone_t){ TONE_NONE, 0 };
+			radio_req_tone(RADIO_TONE_RX, t);
+		}
+		return;
+	default:
+		if (view.tone_search == TONE_SEARCH_WAIT || view.tone_search == TONE_SEARCH_CHECK)
+			sim_tsearch_cancels++;
+		view.tone_search = TONE_SEARCH_IDLE;
+		view.tone_search_found = (subtone_t){ TONE_NONE, 0 };
+		break;
+	}
+	changed();
+}
+#endif
 void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until = 0; default_target(); changed(); }
 
 static void ptt(bool down)
@@ -2448,7 +2485,6 @@ bool ui_svc_roam(uint8_t cmd)
 	case RROAM_ZONE_TOGGLE: r->zone_on = !r->zone_on; break;
 	case RROAM_NOW:
 		if (r->state != RROAM_STATE_OFF) {
-			r->searches++;
 			r->roams++;
 			r->state = RROAM_STATE_WATCH;
 		}
@@ -3235,7 +3271,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.home_keys = map == SIM_MAP_P ? home_p : NULL;
 	board.home_key_names = map == SIM_MAP_P ? home_names_p : NULL;
 	board.home_key_count = map == SIM_MAP_P ? (uint8_t)sizeof home_p : 0;
-	board.caps = maps[map].caps;
+	board.caps = maps[map].caps | (CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0);	// every Crucible radio has it
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
@@ -3251,6 +3287,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_layout_init();
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
+#if CONFIG_TONE_SEARCH
+	sim_tsearch_cancels = 0;
+#endif
 	for (unsigned i = 0; i < sizeof sim_tx_applied / sizeof sim_tx_applied[0]; i++)
 		sim_tx_applied[i] = -1;
 #if CONFIG_DMR_AES
@@ -3361,6 +3400,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	vol_held = false;
 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
 	ui_svc_setting_set(UI_SET_KNOB_HOME, UI_KNOB_CHANNEL);
+	ui_svc_setting_set(UI_SET_KNOB_STICKY, 0);
+	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -3459,6 +3500,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "monkey", ACT_MONITOR_TOGGLE },
 	{ "volkey", ACT_VOLUME },
 	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
+	{ "selkey", ACT_SELECTOR_TOGGLE },		// a side key set to Selector toggle
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -3524,7 +3566,8 @@ static bool on_map(uint8_t action, bool lng)
 		return true;
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE)
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
+	    action == ACT_SELECTOR_TOGGLE)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3665,7 +3708,16 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
 	else if (strcmp(key, "knob") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_HOME));
-	else if (strcmp(key, "knobzone") == 0) snprintf(got, sizeof got, "%u", ui_st.knob_zone);	// Knob: zones is on
+	else if (strcmp(key, "knobjob") == 0) snprintf(got, sizeof got, "%u", ui_st.knob);	// the knob's job now
+	else if (strcmp(key, "knobsticky") == 0)
+		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_STICKY));
+	else if (strcmp(key, "knobsaved") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_JOB));
+	else if (strcmp(key, "knobzone") == 0) snprintf(got, sizeof got, "%u", ui_st.knob == UI_KNOB_ZONE);	// the knob steps zones
+#if CONFIG_TONE_SEARCH
+	else if (strcmp(key, "tsearch") == 0) snprintf(got, sizeof got, "%u", view.tone_search);	// tone_search_phase_t
+	else if (strcmp(key, "tscancel") == 0) snprintf(got, sizeof got, "%u", sim_tsearch_cancels);
+	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
+#endif
 	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon
 	else if (strcmp(key, "volhold") == 0) snprintf(got, sizeof got, "%u", vol_held);
@@ -3972,6 +4024,14 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_svc_setting_set(UI_SET_AUTO_LOCK_S, sec);
 		ui_apply_setting(UI_SET_AUTO_LOCK_S, sec);
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "keyfn") == 0 && arg != NULL && strchr(arg, ',') != NULL) {
+		// keyfn:<slot>,<KEYFN_*>: a key's slot (UI_SET_KEY_FIRST + slot) set as a CPS would set it
+		if (!ui_svc_setting_set((uint8_t)(UI_SET_KEY_FIRST + atoi(arg)), atoi(strchr(arg, ',') + 1))) {
+			snprintf(err, len, "keyfn: not offered, %s", arg);
+			return false;
+		}
 		return true;
 	}
 	if (strcmp(t, "scandelay") == 0 && arg != NULL) {	// the debug link's SETTING 8: any wait, not only the menu's
@@ -4825,6 +4885,25 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		return true;
 	}
+#if CONFIG_TONE_SEARCH
+	if (strcmp(t, "tsearch") == 0 && arg != NULL) {
+		// A running search hears something: tsearch:check (a carrier), tsearch:found (100.0 Hz, or D023N in a DCS
+		// search), tsearch:none (nothing matched). tsearch:off makes this a radio without CAP_TONE_SEARCH
+		if (strcmp(arg, "off") == 0) {
+			board.caps &= ~(uint32_t)CAP_TONE_SEARCH;
+		} else if (view.tone_search == TONE_SEARCH_WAIT || view.tone_search == TONE_SEARCH_CHECK) {
+			if (strcmp(arg, "found") == 0) {
+				view.tone_search = TONE_SEARCH_FOUND;
+				view.tone_search_found = sim_tsearch_dcs ? (subtone_t){ TONE_DCS, 023 } : (subtone_t){ TONE_CTCSS, 1000 };
+			} else {
+				view.tone_search = strcmp(arg, "check") == 0 ? TONE_SEARCH_CHECK : TONE_SEARCH_NONE;
+			}
+		}
+		changed();
+		step();
+		return true;
+	}
+#endif
 	if (strcmp(t, "gps") == 0 && arg != NULL) {	// gps:none, gps:off, gps:search, gps:fix (above ui_svc_position)
 		// Settings > Location > GPS: flows share the store
 		ui_svc_setting_set(UI_SET_GPS, strcmp(arg, "off") != 0);

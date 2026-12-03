@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // The open-firmware codeplug's records (docs/spec/open-firmware-cps.md 7.2-7.3), decoded into plain objects and
 // encoded back. An encoder writes only the fields it owns onto the record as stored, so vendor bytes and flags no
 // field covers survive an edit. Addresses are image addresses (image.js). References between records (a channel's

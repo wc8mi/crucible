@@ -72,6 +72,9 @@ typedef enum {
 #if CONFIG_M17 && CONFIG_UI_SETTINGS
 	SCR_M17_TARGET,			// quick tile 8 on M17: the radio default's destination (ADR 009 3.8)
 #endif
+#if CONFIG_TONE_SEARCH
+	SCR_TONE_SEARCH,		// Tools > Tone search (radio/tone_search.h)
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -147,7 +150,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
@@ -195,6 +198,7 @@ void ui_talk(const ui_target_t *t, bool permanent);
 bool ui_has_action(uint8_t action);
 // A setting the UI acts on itself changed (brightness, hints, large text, theme, lock, Home keys, ...)
 void ui_apply_setting(uint8_t id, int32_t v);
+bool ui_knob_key_set(void);	// a key is set to Selector toggle (Knob sticky's row)
 // Settings navigation shared with Find and host UI flows.
 uint8_t ui_set_group_count(void);
 uint8_t ui_set_item_count(uint8_t g);

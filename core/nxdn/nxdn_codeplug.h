@@ -18,6 +18,31 @@
 #define NXDN_CP_ID_ALL		0xFFFFu	// the all-call contact's group (every group, every unit)
 #define NXDN_CP_UNIT_MAX	65519u	// the IDs above are special (TS 1-B)
 
+// What a contact calls on NXDN (2): a group 1-65519 its group, a private contact 1-65519 a unit, the all-call contact
+// (or a group of 65535) group 65535, every group; any other ID (0, the special 65520-65534, past 65535) group 1. The
+// radio core and the channel editor both read a contact through it (u93)
+static inline void nxdn_cp_contact_target(const contact_t *c, uint16_t *target, bool *unit)
+{
+	*target = NXDN_CP_GROUP_DEFAULT;
+	*unit = false;
+	if (c->type == CONTACT_ALL_CALL || (c->type != CONTACT_PRIVATE && c->id == NXDN_CP_ID_ALL)) {
+		*target = NXDN_CP_ID_ALL;
+	} else if (c->id >= 1u && c->id <= NXDN_CP_UNIT_MAX) {
+		*target = (uint16_t)c->id;
+		*unit = c->type == CONTACT_PRIVATE;
+	}
+}
+
+// Whether a contact calls its own ID on NXDN: false for one the rule above turns into group 1 (the channel editor's
+// picker refuses it)
+static inline bool nxdn_cp_contact_fits(const contact_t *c)
+{
+	uint16_t target;
+	bool unit;
+	nxdn_cp_contact_target(c, &target, &unit);
+	return c->type == CONTACT_ALL_CALL || target == c->id;
+}
+
 // A conventional channel's parameter block (2)
 #define NXDN_CP_CONV_LEN	3u
 #define NXDN_CP_4800		0x04u	// byte 0: 4800 bit/s, else 9600

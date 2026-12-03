@@ -303,6 +303,7 @@ static void test_items(void)
 static struct {
 	bool armed;		// the core holds a home state
 	bool refuse;		// mark refused (settings waiting, hotspot)
+	int prepare;		// marks that only prepare (a running scan stopped first) before one arms
 	bool lose_ret;		// the next return request is lost (a full queue)
 	bool clear;
 	int marks, rets, releases, dispatched;
@@ -328,6 +329,10 @@ static void f_mark(uint32_t backstop_ms)
 {
 	core.marks++;
 	core.backstop = backstop_ms;
+	if (core.prepare > 0) {
+		core.prepare--;
+		return;
+	}
 	if (!core.refuse) {
 		core.armed = true;
 	}
@@ -495,6 +500,21 @@ static void test_runner(void)
 	run_req(&d, 30, b, n, false, now);
 	run_until(&d, &now, now + DL_DETOUR_ARM_MS + 20);
 	CHECK(d.phase == DL_DETOUR_IDLE && d.result == DL_ST_BUSY && core.dispatched == 0, "not armed: BUSY");
+	CHECK(core.marks >= (int)(DL_DETOUR_ARM_MS / DL_DETOUR_REMARK_MS), "marked again while arming");
+
+	// A mark that only prepares (a scan stopped first, u98): the runner marks again, the next one arms
+	reset_core();
+	dl_detour_init(&d);
+	now = 310000;
+	core.prepare = 1;
+	run_req(&d, 30, b, n, false, now);
+	CHECK(core.marks == 1 && !core.armed && d.phase == DL_DETOUR_ARMING, "first mark: not armed yet");
+	run_until(&d, &now, now + DL_DETOUR_REMARK_MS + 20);
+	CHECK(core.marks == 2 && core.armed, "armed by the second mark");
+	CHECK(core.backstop > 29000u + DL_DETOUR_BACKSTOP_MS && core.backstop <= 30000u + DL_DETOUR_BACKSTOP_MS,
+	      "its backstop: the deadline's");
+	run_until(&d, &now, now + 50);
+	CHECK(d.phase == DL_DETOUR_RUNNING && core.dispatched >= 1 && d.result == DL_ST_OK, "items run");
 
 	// A lost return request is posted again until the core is back
 	reset_core();

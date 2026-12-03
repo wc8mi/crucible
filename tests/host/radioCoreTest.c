@@ -6386,6 +6386,14 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_BRIGHTNESS, 250) && ui_svc_setting_get(UI_SET_BRIGHTNESS) == 100);
 	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, -4) && ui_svc_setting_get(UI_SET_SQUELCH) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, 12) && ui_svc_setting_get(UI_SET_SQUELCH) == 9);
+	// Default TX power: -1 (the factory default) until set, then one of the board's levels; others are refused
+	CHECK(ui_svc_setting_get(UI_SET_MASTER_POWER) == -1);
+	CHECK(!ui_svc_setting_set(UI_SET_MASTER_POWER, board.power_count) &&
+	      ui_svc_setting_get(UI_SET_MASTER_POWER) == -1);
+	CHECK(ui_svc_setting_set(UI_SET_MASTER_POWER, 0) && ui_svc_setting_get(UI_SET_MASTER_POWER) == 0);
+	settings_read(&sv);
+	CHECK(sv.master_power == 0);
+	CHECK(ui_svc_setting_set(UI_SET_MASTER_POWER, -1) && ui_svc_setting_get(UI_SET_MASTER_POWER) == -1);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 0) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 5) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 1);
 	CHECK(ui_svc_setting_set(UI_SET_MIC_GAIN, 40) && ui_svc_setting_get(UI_SET_MIC_GAIN) == 10);
@@ -6702,18 +6710,19 @@ static void test_soft_volume(void)
 	CHECK(radio_volume_soft() && (ui_svc_feat_radio() & UI_FEAT_VOLUME));
 	CHECK(vol_calls == 1 && vol_last == 50 && sm.view.volume == 50 && sm.view.volume_src == RVOL_SOFT);
 	CHECK(ui_svc_setting_get(UI_SET_VOLUME) == RADIO_VOLUME_DEFAULT);
-	// A change reaches the hook at once as round(step * 100 / RADIO_VOLUME_MAX) and is stored with bit 7 and step + 1
-	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 13));
+	// A change reaches the hook at once as round(step * 100 / RADIO_VOLUME_MAX) and is stored as 0xC0 | (step + 1)
+	CHECK(RADIO_VOLUME_MAX == 32 && RADIO_VOLUME_DEFAULT == 16);
+	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 26));
 	run(100);
-	CHECK(vol_calls == 2 && vol_last == 81 && sm.view.volume == 81 && ui_svc_setting_get(UI_SET_VOLUME) == 13);
+	CHECK(vol_calls == 2 && vol_last == 81 && sm.view.volume == 81 && ui_svc_setting_get(UI_SET_VOLUME) == 26);
 	settings_read(&st);
-	CHECK(st.volume == 0x8E);
+	CHECK(st.volume == 0xDB);
 	// The ends: mute (0) is stored as 1, the maximum is 100 %; out-of-range values are clamped
 	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 0));
 	run(100);
 	CHECK(vol_last == 0 && ui_svc_setting_get(UI_SET_VOLUME) == 0);
 	settings_read(&st);
-	CHECK(st.volume == 0x81);
+	CHECK(st.volume == 0xC1);
 	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 99));
 	run(100);
 	CHECK(vol_last == 100 && ui_svc_setting_get(UI_SET_VOLUME) == RADIO_VOLUME_MAX);
@@ -6723,26 +6732,109 @@ static void test_soft_volume(void)
 	run(100);
 	CHECK(vol_calls == calls);
 	// A boot with the step stored: it goes out at once, the settings' value rather than the default
-	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 4));
+	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 8));
 	run(100);
 	vol_calls = 0;
 	boot();
 	run(100);
 	CHECK(vol_calls == 1 && vol_last == 25);
-	// A byte stored by the 0..10 version (1..11) is scaled to the new range: step s -> round(s * 16 / 10)
+	// A byte stored by the 0..10 version (1..11) is scaled to the new range: step s -> round(s * 32 / 10)
 	settings_begin()->volume = 6;		// old step 5
 	settings_end(now);
-	CHECK(ui_svc_setting_get(UI_SET_VOLUME) == 8);
-	CHECK(radio_volume_step(1) == 0 && radio_volume_step(2) == 2 && radio_volume_step(4) == 5 &&
-	      radio_volume_step(11) == RADIO_VOLUME_MAX && radio_volume_step(0x80) == RADIO_VOLUME_MAX &&
-	      radio_volume_step(radio_volume_stored(7)) == 7);
+	CHECK(ui_svc_setting_get(UI_SET_VOLUME) == 16);
+	CHECK(radio_volume_step(1) == 0 && radio_volume_step(2) == 3 && radio_volume_step(4) == 10 &&
+	      radio_volume_step(11) == RADIO_VOLUME_MAX && radio_volume_step(12) == RADIO_VOLUME_MAX);
+	// A byte stored by the 16-step version (0x80 | (step + 1), 0x81..0x91) is twice the step: the same loudness
+	for (uint8_t s = 0; s <= 16; s++) {
+		CHECK(radio_volume_step((uint8_t)(0x80u | (s + 1u))) == s * 2u);
+	}
+	CHECK(radio_volume_step(0x80) == RADIO_VOLUME_MAX && radio_volume_step(0x92) == RADIO_VOLUME_MAX &&
+	      radio_volume_step(0xBF) == RADIO_VOLUME_MAX);
+	// This version's form round-trips every step and never reads as an older one; out of range reads as the top
+	for (uint8_t s = 0; s <= RADIO_VOLUME_MAX; s++) {
+		CHECK((radio_volume_stored(s) & 0xC0u) == 0xC0u && radio_volume_step(radio_volume_stored(s)) == s);
+	}
+	CHECK(radio_volume_stored(99) == radio_volume_stored(RADIO_VOLUME_MAX));
+	CHECK(radio_volume_step(0xC0) == RADIO_VOLUME_MAX && radio_volume_step(0xE2) == RADIO_VOLUME_MAX &&
+	      radio_volume_step(0xFF) == RADIO_VOLUME_MAX);
+	// An update from the 16-step version: its stored step 5 (0x86) boots as step 10 at the same 31 %, and the next
+	// save writes the new form
+	settings_begin()->volume = 0x86;
+	settings_end(now);
+	vol_calls = 0;
+	boot();
+	run(100);
+	CHECK(vol_calls == 1 && vol_last == 31 && ui_svc_setting_get(UI_SET_VOLUME) == 10);
+	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 10));
+	run(100);
+	settings_read(&st);
+	CHECK(st.volume == 0x86 || st.volume == 0xCB);	// the same step: a save may be skipped
+	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 11));
+	run(100);
+	settings_read(&st);
+	CHECK(st.volume == 0xCC && ui_svc_setting_get(UI_SET_VOLUME) == 11);
+	// The same from flash, in the order a radio without a knob boots after an update: a record the 16-step build saved
+	// (its step 8, 0x89) with another build's mark, then settings_init (the load and settings_fw_build_check), then the
+	// radio core's start (apply_prefs) and its first volume. It boots at step 16, the same 50 %
+	static const hal_flash_map_t vol_map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &vol_map);
+	CHECK(storage_init());
+	settings_init();
+	{
+		settings_t *w = settings_begin();
+		w->volume = 0x89;
+		w->fw_build[0] = 0x5A;
+		w->fw_build[1] = 0xA5;
+		w->fw_build[2] = 0x3C;
+		settings_end(now);
+	}
+	CHECK(settings_flush());
+	settings_init();
+	vol_calls = 0;
+	boot();
+	run(100);
+	settings_read(&st);
+	CHECK(st.volume == 0x89 || st.volume == 0xD1);	// the load keeps the byte; a save writes the new form
+	CHECK(sm.vol_step == 16 && vol_calls == 1 && vol_last == 50 && ui_svc_setting_get(UI_SET_VOLUME) == 16);
+	CHECK(sm.view.volume_src == RVOL_SOFT && sm.view.volume == 50);
+	// Step 8 of 32 (25 %, what one 16-step radio read back) comes only from the 16-step step 4 or this form's step 8
+	CHECK(radio_volume_step(0x85) == 8 && radio_volume_step(0xC9) == 8);
+	sim_flash.map = NULL;
+	storage_init();			// back to no flash for anything after
+	settings_init();
+	sim_flash_free();
+	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 11));
+	run(100);
+	CHECK(ui_svc_setting_set(UI_SET_VOLUME, 8));
+	run(100);
 	// A knob that reads (0..100) wins: the stored step is not used
 	vol_knob = 64;
 	boot();
 	run(100);
 	CHECK(!radio_volume_soft() && vol_last == 64 && !(ui_svc_feat_radio() & UI_FEAT_VOLUME));
 	CHECK(sm.view.volume_src == RVOL_KNOB && radio_volume_settable());
-	CHECK(radio_volume_step(0) == RADIO_VOLUME_DEFAULT && radio_volume_step(200) == RADIO_VOLUME_MAX);
+	CHECK(radio_volume_step(0) == RADIO_VOLUME_DEFAULT && radio_volume_step(200) == 7);
+	// Hysteresis at 32 steps (3.1 % each): a knob that jitters by 1 % across a step's edge (48 % is step 15, 49 % step
+	// 16) changes neither the level nor the bar's step; a turn of 2 % or more does
+	vol_knob = 48;
+	run(100);
+	CHECK(vol_last == 48 && radio_volume_step_of(48) == 15 && radio_volume_step_of(49) == 16);
+	vol_calls = 0;
+	for (int i = 0; i < 6; i++) {
+		vol_knob = i & 1 ? 48 : 49;
+		run(100);
+	}
+	CHECK(vol_calls == 0 && vol_last == 48 && sm.view.volume == 48);
+	vol_knob = 50;
+	run(100);
+	CHECK(vol_calls == 1 && vol_last == 50 && radio_volume_step_of(50) == 16);
+	vol_knob = 64;
+	run(100);
 	// The debug link's override (RADIO op 30) takes the knob's place until it is given back; RAM only
 	vol_calls = 0;
 	CHECK(debuglink_is_feature_op(DL_OP_VOLUME));	// the dispatcher routes it here
@@ -6761,9 +6853,9 @@ static void test_soft_volume(void)
 		CHECK(strcmp(debuglink_codec_id(&fake_vocoder), "present") == 0);
 		codec_present = was;
 	}
-	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 4 }, 1) == DL_ST_OK);
+	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 8 }, 1) == DL_ST_OK);
 	run(100);
-	CHECK(vol_calls == 1 && vol_last == 25 && sm.view.volume_src == RVOL_OVERRIDE && sm.view.volume_override == 4);
+	CHECK(vol_calls == 1 && vol_last == 25 && sm.view.volume_src == RVOL_OVERRIDE && sm.view.volume_override == 8);
 	vol_knob = 90;		// the knob moves: no effect
 	run(100);
 	CHECK(vol_last == 25 && vol_calls == 1);
@@ -6772,10 +6864,13 @@ static void test_soft_volume(void)
 		dl_text_t t;
 		dl_text_init(&t, buf, sizeof buf);
 		debuglink_view_radio(&sm.view, &t);
-		CHECK(strstr(buf, "volume.src=override") != NULL && strstr(buf, "volume.override=4") != NULL &&
-		      strstr(buf, "volume.max=16") != NULL);
+		CHECK(strstr(buf, "volume.src=override") != NULL && strstr(buf, "volume.override=8") != NULL &&
+		      strstr(buf, "volume.max=32") != NULL);
 	}
-	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 17 }, 1) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 33 }, 1) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 32 }, 1) == DL_ST_OK);
+	run(100);
+	CHECK(vol_last == 100 && sm.view.volume_override == 32);
 	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ RADIO_VOLUME_KNOB }, 1) == DL_ST_OK);
 	run(100);
 	CHECK(vol_last == 90 && sm.view.volume_src == RVOL_KNOB && sm.view.volume_override == -1);
@@ -6806,9 +6901,9 @@ static void test_soft_volume(void)
 	vol_knob = -1;
 	boot();
 	run(100);
-	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 3 }, 1) == DL_ST_OK);
+	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 6 }, 1) == DL_ST_OK);
 	run(100);
-	CHECK(vol_last == 19 && sm.view.volume_src == RVOL_SOFT && ui_svc_setting_get(UI_SET_VOLUME) == 3);
+	CHECK(vol_last == 19 && sm.view.volume_src == RVOL_SOFT && ui_svc_setting_get(UI_SET_VOLUME) == 6);
 	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ RADIO_VOLUME_KNOB }, 1) == DL_ST_OK);
 	run(100);
 	CHECK(vol_last == 50 && ui_svc_setting_get(UI_SET_VOLUME) == RADIO_VOLUME_DEFAULT);
@@ -8036,8 +8131,8 @@ static void test_tx_limit_op(void)
 static void test_volume_step_of(void)
 {
 	static const struct { uint8_t pct, step; } ep[] = {
-		{ 0, 0 }, { 1, 1 }, { 3, 1 }, { 9, 1 }, { 10, 2 }, { 50, 8 }, { 96, 15 }, { 97, 16 }, { 100, 16 }, { 101, 16 },
-		{ 255, 16 },
+		{ 0, 0 }, { 1, 1 }, { 4, 1 }, { 5, 2 }, { 50, 16 }, { 98, 31 }, { 99, 32 }, { 100, 32 }, { 101, 32 },
+		{ 255, 32 },
 	};
 	for (size_t i = 0; i < sizeof ep / sizeof ep[0]; i++)
 		CHECK(radio_volume_step_of(ep[i].pct) == ep[i].step);
@@ -15150,15 +15245,49 @@ static void test_detour(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	run(50);
 	CHECK(sm.scan.kind == SCAN_ZONE);
-	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// (a mark waits for pending saves)
-	detour_req(RADIO_DETOUR_MARK, 3000);
-	CHECK(sm.view.detour.armed);
+	uint16_t origin = sm.scan.origin_pos;
+	detour_req(RADIO_DETOUR_MARK, 3000);		// the first mark stops the scan, as Cancel does (u98) ...
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF && sm.view.zone_pos == origin);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// (a mark waits for pending saves: the runner flushes)
+	detour_req(RADIO_DETOUR_MARK, 3000);		// ... the runner's next one arms
+	CHECK(sm.view.detour.armed && sm.detour.pos == origin && sm.detour.scan_kind == SCAN_ZONE);
 	req(RREQ_ZONE, 1);
 	run(50);
 	CHECK(sm.scan.kind != SCAN_ZONE);
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	CHECK(!sm.view.detour.armed && sm.view.detour.restored && sm.view.zone_index == 0);
 	CHECK(sm.scan.kind == SCAN_ZONE && sm.scan.origin_pos == sm.detour.pos);	// from where the mark found it
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+
+	// ... and once the sweep has moved on (u98): the mark stops it as Cancel does, back on the channel it started
+	// from, so home is the stored position and the return finds it
+	req(RREQ_SCAN, RSCAN_ZONE);
+	origin = sm.scan.origin_pos;
+	for (int i = 0; i < 400 && sm.view.zone_pos == origin; i++) {
+		run(10);
+	}
+	CHECK(sm.scan.kind == SCAN_ZONE && sm.view.zone_pos != origin);	// on a stop the sweep reached
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF && sm.view.zone_pos == origin);
+	run(500);					// long past a scan step: nothing moves home
+	CHECK(sm.view.zone_pos == origin);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(sm.view.detour.armed && sm.detour.pos == origin && sm.detour.scan_kind == SCAN_ZONE);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && sm.view.detour.restored);
+	CHECK(sm.scan.kind == SCAN_ZONE && sm.scan.origin_pos == origin);	// running again, from home
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+
+	// A mark that stopped a scan and never armed (the runner gave up): its return starts the scan again
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(50);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_OFF);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && sm.scan.kind == SCAN_ZONE);
 	req(RREQ_SCAN, RSCAN_STOP);
 	run(50);
 

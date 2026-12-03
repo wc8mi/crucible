@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // What the codeplug editor shows for each kind of record: table columns, the full form of a record, and the
 // membership editor for zones and RX group lists. Setters parse what was typed and return an error text, or

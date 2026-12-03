@@ -247,7 +247,10 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   Talkaround (On or Auto, the record's direct-mode bit), the TX time-out, Scan, Battery saver. Saving a plain channel in
   P25 writes a stored P25 channel from the radio's P25 settings ([p25-codeplug.md](p25-codeplug.md) 2.3).
 - An NXDN channel the same way: Mode "NXDN", then RAN and Rate in place of NAC, no Talkaround. Own ID over 65519 is
-  refused ("NXDN IDs go up to 65519").
+  refused ("NXDN IDs go up to 65519"). The TX contact row is Group / unit: the talk target as "TG 3100 USA" or
+  "ID 1234 Joe", "All" for all call, "RAN only" with no contact and no RX group list, what
+  [nxdn-codeplug.md](nxdn-codeplug.md) 2 makes of the contact. Its picker refuses a contact whose ID is past 65519 (a
+  DMR unit ID too), "NXDN IDs go up to 65519"; the all-call contact and a group of 65535 call all.
 - A YSF channel: Mode "YSF", then DG-ID in place of NAC; no TX contact, Own ID or Talkaround (YSF names the
   radio by callsign and radio ID). DG-ID shows the sent DG-ID, then the heard one where they differ ("12/00"); OK opens
   it, digits type 0-99, Up and Down step through 0-99, and OK sets both to the value (00 hears every DG-ID).
@@ -481,7 +484,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25; set to the zone, they step it in the VFO too). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
 `settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
 
 | Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
@@ -497,20 +500,47 @@ on a hold as Fast step does: a scan would end the watch. A home key (`board.home
 function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
 
-What the knob (ENC_STEP) does on Home is one job, in this order (Crucible; Home is the bottom of the stack with no
+The knob (ENC_STEP) on Home does one job at a time, the selector (Crucible; Home is the bottom of the stack with no
 frequency being typed; every other screen keeps its own knob):
 
-| Job | Set by | A turn on Home |
+| Job | A turn on Home | Offered |
 |---|---|---|
-| Zone | the Knob: zones key function, until pressed again or power-off | `zone_step` once per detent, dual watch included |
-| Volume | Settings > Keys > Knob: Volume (`UI_SET_KNOB_HOME`, `settings_t.trim_flags` bit 6) | opens the volume screen (`SCR_VOLUME`) and steps the volume, as the VOL key does |
-| Channel (default) | Settings > Keys > Knob: Channel, or a record without the bit | the channel or VFO step as before |
+| Channel (default) | the channel or VFO step as before | always |
+| Volume | opens the volume screen (`SCR_VOLUME`) and steps the volume, as the VOL key does | only with `UI_FEAT_VOLUME` (the radio sets its own volume; a radio with an analog volume knob has no Volume) |
+| Zone | `zone_step` once per detent, dual watch included; ZONE in the status strip | always |
 
-The Knob row is shown only on a radio with `CAP_ENCODER` and `UI_FEAT_VOLUME` (no volume knob, a board volume
-hook); elsewhere the setting is ignored. With Knob: Volume, the VOL key on Home gives the knob the channels for a
-while: toast "Knob: Channels", and the volume job comes back after 3 s without a key (the volume screen's time) or on
-Back (toast "Knob: Volume"). With Knob: zones on, VOL opens the volume screen as before. The arrows keep Settings >
-Keys > Up/Down on Home in every job.
+The values are `UI_KNOB_*`, in cycle order; `UI_KNOB_JOBS` counts them. A fourth job (Talkgroup) is the next value: it
+joins the cycle, the Knob list and the stored field's free value 3 with an offered rule of its own.
+
+| Setting | Values | Stored |
+|---|---|---|
+| Settings > Keys > Knob (`UI_SET_KNOB_HOME`): the default job | Channel (default), Volume, Zone | `settings_t.trim_flags` bits 6-7 (`SETTINGS_KNOB_*`): 0 Channel, 1 Volume (the bit a release before Zone set), 2 Zone, 3 reads Channel |
+| Settings > Keys > Knob sticky (`UI_SET_KNOB_STICKY`) | Off (default), On | `settings_t.nxdn_flags` `SETTINGS_KNOB_STICKY` |
+| the job Selector toggle chose, while sticky (`UI_SET_KNOB_JOB`) | as Knob | `nxdn_flags` bits 2-3 (`SETTINGS_KNOB_JOB_*`); 0 in a record without the block |
+
+Both rows are the last two of Settings > Keys, so Knob sticky can come and go without moving the focus. Knob is shown on
+a radio with `CAP_ENCODER`, or on any radio while a key is set to Selector toggle; Knob sticky only while a key is set
+to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`.
+
+| Event | Job after it |
+|---|---|
+| Selector toggle (key function 25) | the next offered job in `UI_KNOB_*` order, round again; toast "Knob: Channels" / "Knob: Volume" / "Knob: Zones". Saved in `UI_SET_KNOB_JOB` while sticky is in force |
+| Knob: zones (key function 24) | Zone, with its toast (a Selector toggle press straight to Zone); again stays on Zone |
+| Back on Home, sticky not in force | the default job, with its toast; Back then does its own Home job too. VOL's lend (below) ends first, and that Back does only that |
+| Power on | the saved job while sticky is in force, else the default |
+| Settings > Keys > Knob changed | the new default, unless sticky is in force (the chosen job stays) |
+| Knob sticky turned on | the job now, which it saves |
+
+Sticky is in force only while it is on and a key is set to Selector toggle. The default is never written by a key.
+With the job Volume, the VOL key on Home gives the knob the channels for a while: toast "Knob: Channels", and the
+volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
+another job, VOL opens the volume screen as before.
+
+Up / Down on Home follow the selector too while a key is set to Selector toggle and Settings > Keys > Up/Down on Home
+is Channel (its default): on Zone or Volume a press is one knob detent, a repeat steps again only with Hold Up/Down Fast
+step, and a hold does nothing else (no scan). On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
+their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
+zones there without such a key toasts "No knob on this radio".
 
 Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
 Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then
@@ -616,7 +646,8 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Scan skip (20) | SCAN_SKIP: what the scan action's "Skip channel for now" does, without the menu: the nuisance delete of the channel that stopped the scan, until the scan stops. Toast "Skipped until the scan stops", "Nothing to skip yet" when the radio has no channel to skip, "Not scanning" (and nothing else) when no scan is running. Allowed on a home key like Scan: it is a plain press or long press function | yes | yes |
 | Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 6 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR, NXDN, conventional P25 or M17 channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
 | Back (22) | BACK: the normal Back event, including unsaved-edit confirmation. A long press follows normal Home navigation; it never bypasses a screen's navigation checks | yes | yes |
-| Knob: zones (24) | KNOB_ZONE: on Home the knob steps the zone (`zone_step`, as ZONE_UP / ZONE_DOWN), press again for its Settings > Keys > Knob job. Toast "Knob: Zones", then "Knob: Channels" or "Knob: Volume"; ZONE in the status strip while on. Not saved: every power-on starts with the Knob setting. A radio without `CAP_ENCODER`: toast "No knob on this radio". Offered on every radio, last in the list (a list row has no per-radio values) | yes | yes |
+| Knob: zones (24) | KNOB_ZONE: the selector's job becomes Zone (the knob, and Up / Down as the selector table says), toast "Knob: Zones"; again stays on Zone. Back on Home and power-on go back to Settings > Keys > Knob unless Knob sticky is in force. Without `CAP_ENCODER` and with no key set to Selector toggle: toast "No knob on this radio". Offered on every radio (a list row has no per-radio values) | yes | yes |
+| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio, last in the list | yes | yes |
 
 POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE and TALK_LABEL do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys

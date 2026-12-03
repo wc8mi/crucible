@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // HR_C7000 APRS AFSK (hrc_afsk.h, hal_afsk.h, docs/spec/aprs.md 5).
 //
 // Transmit: the tones as 8 kHz PCM (afsk_mod, phase continuous) through the prompt FIFO, which feeds the FM modulator
@@ -176,7 +178,7 @@ const hal_afsk_t hrc_afsk = {
 	.tx_busy = tx_busy,
 	.tx_stop = tx_stop,
 #if CONFIG_APRS_RX && CONFIG_DMR
-	.rx_rate_hz = HRC7000_FM_RX_RATE,
+	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
 	.rx_start = rx_start,
 	.rx_read = hrc_fm_rx_read,
 	.rx_stop = rx_stop,

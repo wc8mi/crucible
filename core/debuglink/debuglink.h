@@ -60,7 +60,9 @@ enum {
 	DL_VIEW_P25_TRUNK,	// a trunked P25 channel's follower: system, channels, call followed, counters (the same file)
 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
 	DL_VIEW_DMR_TX_AUDIO,	// the AMBE input gain and peak limiter (debuglink_view_dmr.c)
-	DL_VIEW_POWER,		// complete supported power labels and the configured default
+	// The power levels: their names, bytes and the configured default (debuglink_view_power.c), then their drives
+	// and the DMR PA key-up (debuglink_view.c; in DL_VIEW_CORE until view version 6)
+	DL_VIEW_POWER,
 	DL_VIEW_YSF,		// YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c)
 	DL_VIEW_M17,		// M17: the Codec 2 benchmark's result (debuglink_view_m17.c)
 	DL_VIEW_TXMIC,		// the raw mic of the latest digital transmission; M17's bench probe (the same file)
@@ -71,7 +73,7 @@ enum {
 #endif
 	DL_VIEW_COUNT
 };
-#define DL_VIEW_VERSION		5	// bumped when a key changes meaning or goes away (new keys don't bump it)
+#define DL_VIEW_VERSION		6	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);

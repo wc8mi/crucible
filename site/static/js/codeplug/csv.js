@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Codeplug tables as CSV (RFC 4180): one file per table, a header row of fixed English names, references by name
 // (a channel's contact, a zone's channels). Import matches rows to the records already there by number, then by

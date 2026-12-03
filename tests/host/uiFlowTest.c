@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
@@ -101,7 +102,8 @@
 #define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
 #define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
 // Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
-// further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home
+// further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home. Knob and Knob sticky are the
+// last rows (Knob sticky only with a key set to Selector toggle): KNOB_KEYS opens Knob with no such key
 #if CONFIG_SCAN
 #define HOLD_ROW	"down "
 #define HOLD_PRESSES	1
@@ -110,6 +112,7 @@
 #define HOLD_PRESSES	0
 #endif
 #define HOLD_KEYS	"ok 7 8 down down down"
+#define KNOB_KEYS	"ok 7 8 up"
 #define HOLD_FAST	HOLD_KEYS " ok long:back"
 #define HOLD_NOTHING	HOLD_KEYS " ok ok long:back"
 #define TL_M17_RX	TL_AGC_TX TL_M17
@@ -117,7 +120,10 @@
 #define TL_AGC_RX	TL_DMR_RX " up"
 
 // Settings > Keys > Knob (UI_SET_KNOB_HOME): set to Volume on a radio with no volume knob ("softvol"), back on Home
-#define KNOB_VOLUME	"ok 7 8 down down down ok long:back"
+#define KNOB_VOLUME	KNOB_KEYS " ok long:back"
+// Side key 1's press set to Selector toggle (KEYFN_SELECTOR_TOGGLE, 25), as a CPS would; Knob sticky set on, from Home
+#define SEL_KEY		"keyfn:0,25"
+#define STICKY_ON	"ok 7 8 up ok long:back"
 
 static int fails, flows_run;
 
@@ -586,6 +592,23 @@ static const flow_t flows[] = {
 	{ "E Mode: the saved M17 channel keeps its CAN", E_M17 " down ok 1 2 ok long:ok back back back", "ok 5 ok down down down",
 	  "screen=channel focus=CAN shows=12 hides=Color_code", 6, false },
 #endif
+#if CONFIG_TONE_SEARCH
+	// Tone search (radio-features.md 2.3): Tools > Tone search on FM; a search, its result used and saved, BACK ends it
+	{ "T Tone search: the last Tools row", "dlmode:fm", "ok 6 up ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 4, false },
+	{ "T Tone search: not on DMR", "dlmode:dmr", "ok 6 up ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 4, false },
+	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", "ok 6 up", "screen=tools hides=Tone_search", 3, false },
+	{ "W Tone search: waits for a signal", "dlmode:fm ok 6 up ok", "ok", "screen=tonesearch tsearch=1 shows=Waiting_for_a_signal", 1, false },
+	{ "W Tone search: searching", "dlmode:fm ok 6 up ok ok", "tsearch:check", "screen=tonesearch tsearch=2 shows=Searching", 0, false },
+	{ "W Tone search: found", "dlmode:fm ok 6 up ok ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=Tone_found shows=100.0", 0, false },
+	{ "W Tone search: DCS found", "dlmode:fm ok 6 up ok down ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=D023N", 0, false },
+	{ "W Tone search: nothing", "dlmode:fm ok 6 up ok ok", "tsearch:none", "screen=tonesearch tsearch=4 shows=No_tone_found", 0, false },
+	{ "W Tone search: Use for RX", "dlmode:fm ok 6 up ok ok tsearch:found", "down down ok",
+	  "screen=tonesearch tsearch=0 rxtone=1:1000 toast=RX_tone_set uitemp=1", 3, false },
+	{ "W Tone search: Save to channel", "dlmode:fm ok 6 up ok ok tsearch:found down down ok", "down ok",
+	  "screen=tools writes=1 rxtone=1:1000", 2, true },
+	{ "W Tone search: BACK ends it", "dlmode:fm ok 6 up ok ok", "back", "screen=tools tsearch=0 tscancel=1", 1, false },
+	{ "W Tone search: Home ends it", "dlmode:fm ok 6 up ok ok", "long:back", "screen=home tsearch=0 tscancel=1", 1, false },
+#endif
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Node shows=Room_ID", 2, false },
 	{ "T YSF: 0 in Tools is Rooms", "dlmode:ysf", "ok 6 0", "screen=rooms shows=Node", 3, false },
@@ -784,6 +807,17 @@ static const flow_t flows[] = {
 	// A group contact past 65535 would call talk group 1: refused in the picker
 	{ "P25 edit: a group past 65535 refused", "contacts:full chkind:3,p25 ok 5 ok down down down down down down down down ok", "5 6 6 4 ok",
 	  "screen=chpick toast=P25_talkgroups_go_up_to_65535", 5, false },
+	// The contact row on an NXDN channel is the number it calls (u93): TG or ID with the contact's name
+	{ "NXDN edit: the group / unit row", "chkind:3,nxdn ok 5 ok", "down down down down down down down down down",
+	  "screen=channel focus=Group_/_unit shows=TG_3100_USA", 9, false },
+	{ "NXDN edit: pick another group and save", "chkind:3,nxdn ok 5 ok down down down down down down down down down", "ok down ok long:ok",
+	  "screen=channel shows=TG_91_World writes=1", 4, true },
+	// A DMR private contact's 7-digit ID is no NXDN unit: refused, as a group past 65519
+	{ "NXDN edit: a DMR unit ID refused", "chkind:3,nxdn ok 5 ok down down down down down down down down down ok", "5 6 3 ok",
+	  "screen=chpick toast=NXDN_IDs_go_up_to_65519", 4, false },
+	// A contact past 65519 would call group 1: refused in the picker
+	{ "NXDN edit: a group past 65519 refused", "contacts:full chkind:3,nxdn ok 5 ok down down down down down down down down down ok", "5 6 6 4 ok",
+	  "screen=chpick toast=NXDN_IDs_go_up_to_65519", 5, false },
 	{ "stored P25 channel: Mode steps back to P25", "chkind:3,p25 ok 5 ok down down", "ok ok ok long:ok",
 	  "focus=Mode shows=P25 shows=NAC toast=No_changes_to_save", 4, false },
 	{ "stored P25 channel made DMR: a change", "chkind:3,p25 ok 5 ok down down ok ok", "back",
@@ -1118,11 +1152,11 @@ static const flow_t flows[] = {
 	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
 #if CONFIG_BACKLIGHT_TEST
 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three
-	// rates, 7324 Hz standard), so the compare value page comes first
-	{ "S backlight tests", "", "ok 7 up ok down down down ok", "screen=bltest shows=CV", 8, false },
-	{ "S backlight tests: digits set the value", "ok 7 up ok down down down ok", "2 1 3 7", "shows=CV_2137", 4, false },
-	{ "S backlight tests: # applies fewer digits", "ok 7 up ok down down down ok", "5 0 ctx", "shows=CV_50", 3, false },
-	{ "S backlight tests: Up steps 50", "ok 7 up ok down down down ok 2 1 3 7", "up", "shows=CV_2187", 1, false },
+	// rates, 7324 Hz standard), so the raw duty page comes first
+	{ "S backlight tests", "", "ok 7 up ok down down down ok", "screen=bltest shows=/4096", 8, false },
+	{ "S backlight tests: digits set the value", "ok 7 up ok down down down ok", "2 1 3 7", "shows=2137/4096 shows=52.1%", 4, false },
+	{ "S backlight tests: # applies fewer digits", "ok 7 up ok down down down ok", "5 0 ctx", "shows=50/4096", 3, false },
+	{ "S backlight tests: Up steps 50", "ok 7 up ok down down down ok 2 1 3 7", "up", "shows=2187/4096", 1, false },
 	{ "S backlight tests: OK to brightness", "ok 7 up ok down down down ok", "ok", "shows=Brightness", 1, false },
 	{ "S backlight tests: OK to the rate", "ok 7 up ok down down down ok", "ok ok", "shows=PWM_rate", 2, false },
 	{ "S backlight tests: BACK leaves", "ok 7 up ok down down down ok", "back", "screen=group", 1, false },
@@ -2405,6 +2439,15 @@ static const flow_t satellite_small_detail_flows[] = {
 static const flow_t flows_mono[] = {
 	// Knob: zones on a radio without an encoder: a toast, nothing else (u74)
 	{ "M Knob: zones without a knob", "", "knobkey", "knobzone=0 toast=No_knob_on_this_radio hides=ZONE", 1, false },
+	// Selector toggle without a knob (u92): Up/Down on Home carry the selector, once a key is set to it
+	{ "M Selector toggle without a knob or key: a toast", "", "selkey", "knobjob=0 toast=No_knob_on_this_radio", 1,
+	  false },
+	{ "M Keys: no Knob row without a Selector toggle key", "ok 7 8", "up", "screen=group hides=Knob", 1, false },
+	{ "M Keys: Knob and Knob sticky with a Selector toggle key", SEL_KEY " ok 7 8", "up up", "focus=Knob", 2, false },
+	{ "M Selector toggle: Zone, no Volume", SEL_KEY, "selkey", "knobjob=2 toast=Knob:_Zones", 1, false },
+	{ "M Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
+	{ "M Selector toggle Channel: Up/Down step the channel", SEL_KEY " selkey selkey", "up", "zone=0 pos=4", 1, false },
+	{ "M no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
@@ -2497,31 +2540,35 @@ static const flow_t flows_k[] = {
 	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", HOLD_ROW "down down down down ok", "set43=1", 5 + HOLD_PRESSES, false },
 	{ "K side key 1 hold once it doesn't", "ok 7 8 " HOLD_ROW "down down down ok down", "ok", "set43=1", 1, false },
 	{ "K side key 2 hold", "ok 7 8", HOLD_ROW "down down down down down down ok", "set45=1", 7 + HOLD_PRESSES, false },
-	{ "K top key hold: emergency after scan", "ok 7 8 up ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
+	{ "K top key hold: emergency after scan", "ok 7 8 up up ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
 	  false },
-	{ "K top key hold: copy to VFO", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
+	{ "K top key hold: copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
 	  false },
-	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=17 shows=VFO/Channel", 1, false },
-	{ "K top key hold: call back last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
+	{ "K top key hold: call back last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
 	  1, false },
 #if CONFIG_YSF
 	// (Rooms is the last function in a build with YSF)
-	{ "K top key hold: Rooms last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
+	{ "K top key hold: Rooms last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
 	  1, false },
-	{ "K top key hold: Knob: zones last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=25 shows=Selector_toggle", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=0", 1, false },
 #else
-	{ "K top key hold: Knob: zones last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=25 shows=Selector_toggle", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=0", 1, false },
 #endif
-	{ "K top key hold: TG name / number after call back", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
-	{ "K top key hold offers Back before wrapping", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold offers Back before wrapping", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "shows=Back", 1, false },
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },
 	{ "K a key set to power, long", "", "long:powerkey", "power=5", 1, false },
@@ -2614,36 +2661,77 @@ static const flow_t flows_k[] = {
 	{ "K call back: the last talkgroup", CALLER, "cbkey ptt", "txid=91 txpriv=0", 2, false },
 	{ "K call back: nothing heard", "", "cbkey", "toast=No_calls", 1, false },
 	// The volume key of a radio without a knob (UI_FEAT_VOLUME, "softvol"): the editor, the encoder / Up / Down, the ends
-	{ "V volume key opens the editor", "softvol", "volkey", "screen=volume vol=8", 1, false },
-	{ "V volume up and down", "softvol volkey", "up up down", "vol=9 screen=volume", 3, false },
-	{ "V volume stops at the top", "softvol volkey", "up up up up up up up up up up", "vol=16", 10, false },
-	{ "V volume down to mute", "softvol volkey", "down down down down down down down down", "vol=0", 8, false },
-	// Settings > Keys > Knob (u71): on a radio with an encoder and no volume knob, the knob on Home sets the volume and
-	// VOL gives it the channels until a pause or Back. Only there: a volume knob hides the row
-	{ "K Keys: Knob hidden with a volume knob", "ok 7 8", "", "screen=group hides=Knob", 0, false },
-	{ "K Keys: Knob after Up/Down on Home", "softvol ok 7 8", "down down down", "focus=Knob shows=Channel knob=0",
-	  3, false },
-	{ "K Knob set to Volume", "softvol ok 7 8 down down down", "ok", "knob=1 shows=Volume", 1, false },
-	{ "K Knob Volume: a turn on Home sets the volume", "softvol " KNOB_VOLUME, "enc+", "screen=volume vol=9 pos=3", 1,
+	{ "V volume key opens the editor", "softvol", "volkey", "screen=volume vol=16", 1, false },
+	{ "V volume up and down", "softvol volkey", "up up down", "vol=17 screen=volume", 3, false },
+	{ "V volume stops at the top", "softvol volkey", "up up up up up up up up up up up up up up up up up up up up", "vol=32", 20, false },
+	{ "V volume down to mute", "softvol volkey", "down down down down down down down down down down down down down down down down", "vol=0", 16, false },
+	// Settings > Keys > Knob (u71, u92): the knob's default job on Home, Channel, Volume (a radio that sets its own
+	// volume, "softvol") or Zone, the last row. Knob Volume: VOL gives the knob the channels until a pause or Back
+	{ "K Keys: Knob last", "softvol ok 7 8", "up", "focus=Knob shows=Channel knob=0", 1, false },
+	{ "K Knob set to Volume", "softvol " KNOB_KEYS, "ok", "knob=1 shows=Volume", 1, false },
+	{ "K Knob set to Zone after Volume", "softvol " KNOB_KEYS " ok", "ok", "knob=2 shows=Zone", 1, false },
+	{ "K Knob with a volume knob: no Volume, Channel then Zone", KNOB_KEYS, "ok", "knob=2 shows=Zone", 1, false },
+	{ "K Knob with a volume knob: Zone then Channel", KNOB_KEYS " ok", "ok", "knob=0 shows=Channel", 1, false },
+	{ "K Knob Volume: a turn on Home sets the volume", "softvol " KNOB_VOLUME, "enc+", "screen=volume vol=17 pos=3", 1,
 	  false },
-	{ "K Knob Volume: the arrows still step the channel", "softvol " KNOB_VOLUME, "up", "screen=home vol=8 pos=4", 1,
+	{ "K Knob Volume: the arrows still step the channel", "softvol " KNOB_VOLUME, "up", "screen=home vol=16 pos=4", 1,
 	  false },
 	{ "K Knob Volume: VOL gives the knob the channels", "softvol " KNOB_VOLUME, "volkey enc+",
-	  "screen=home vol=8 pos=4 toast=Knob:_Channels", 2, false },
+	  "screen=home vol=16 pos=4 toast=Knob:_Channels", 2, false },
 	{ "K Knob Volume: the channels end after a pause", "softvol " KNOB_VOLUME " volkey wait:3500", "enc+",
-	  "screen=volume vol=9", 1, false },
+	  "screen=volume vol=17", 1, false },
 	{ "K Knob Volume: the channels end on Back", "softvol " KNOB_VOLUME " volkey", "back enc+",
-	  "screen=volume vol=9", 2, false },
-	{ "K Knob Volume: kept over a power-off", "softvol " KNOB_VOLUME, "reboot", "knob=1", 0, false },
-	{ "K Knob: zones wins over Volume", "softvol " KNOB_VOLUME " knobkey", "enc+", "screen=home zone=1 vol=8", 1, false },
-	{ "K Knob: zones off goes back to Volume", "softvol " KNOB_VOLUME " knobkey", "knobkey",
-	  "knobzone=0 toast=Knob:_Volume", 1, false },
-	{ "V volume stops at mute", "softvol volkey", "down down down down down down down down down down", "vol=0", 10, false },
-	{ "V volume OK closes it", "softvol volkey up", "ok", "screen=home vol=9", 1, false },
-	{ "V volume BACK closes it", "softvol volkey up", "back", "screen=home vol=9", 1, false },
-	{ "V volume key again closes it", "softvol volkey up", "volkey", "screen=home vol=9", 1, false },
-	{ "V volume closes after a pause", "softvol volkey", "up wait:3500", "screen=home vol=9", 1, false },
-	{ "V volume stays while keys come", "softvol volkey", "up wait:2000 up wait:2000", "screen=volume vol=10", 2, false },
+	  "screen=volume vol=17", 2, false },
+	{ "K Knob Volume: kept over a power-off", "softvol " KNOB_VOLUME, "reboot", "knob=1 knobjob=1", 0, false },
+	{ "K Knob Zone: the knob steps the zone, ZONE shows", KNOB_KEYS " ok long:back", "enc+",
+	  "screen=home zone=1 shows=ZONE", 1, false },
+	// Knob: zones (u74) is a jump to Zone: again stays there, Back goes back to the default (Knob sticky off)
+	{ "K Knob: zones wins over Volume", "softvol " KNOB_VOLUME " knobkey", "enc+", "screen=home zone=1 vol=16", 1, false },
+	{ "K Knob: zones again stays on zones", "softvol " KNOB_VOLUME " knobkey", "knobkey",
+	  "knobzone=1 toast=Knob:_Zones", 1, false },
+	{ "K Knob: zones, Back goes back to Volume", "softvol " KNOB_VOLUME " knobkey", "back",
+	  "knobzone=0 knobjob=1 toast=Knob:_Volume", 1, false },
+	// Selector toggle (u92; SEL_KEY sets side key 1 to it): each press the knob's next job this radio has, a toast
+	// each. Knob sticky shows only with a key set; off, the job goes back to Knob on Back and at power on; on, it stays
+	// and is saved, and Knob is left as it was
+	{ "K Knob sticky hidden with no Selector toggle key", "ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
+	{ "K Knob sticky shown with a Selector toggle key", SEL_KEY " ok 7 8", "up",
+	  "focus=Knob_sticky knobsticky=0", 1, false },
+	{ "K Selector toggle: Volume", "softvol " SEL_KEY, "selkey", "knobjob=1 toast=Knob:_Volume", 1, false },
+	{ "K Selector toggle: Zone", "softvol " SEL_KEY " selkey", "selkey", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1,
+	  false },
+	{ "K Selector toggle: round to Channel", "softvol " SEL_KEY " selkey selkey", "selkey",
+	  "knobjob=0 toast=Knob:_Channels hides=ZONE", 1, false },
+	{ "K Selector toggle with a volume knob: Zone, no Volume", SEL_KEY, "selkey", "knobjob=2 toast=Knob:_Zones", 1,
+	  false },
+	{ "K Selector toggle with a volume knob: then Channel", SEL_KEY " selkey", "selkey",
+	  "knobjob=0 toast=Knob:_Channels", 1, false },
+	{ "K Selector toggle Zone: the knob steps the zone", SEL_KEY " selkey", "enc+", "zone=1", 1, false },
+	{ "K Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
+	{ "K Selector toggle Volume: Up sets the volume", "softvol " SEL_KEY " selkey", "up", "screen=volume vol=17 pos=3", 1,
+	  false },
+	{ "K no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
+	{ "K Knob Zone, no Selector toggle key: Up/Down step the channel", KNOB_KEYS " ok long:back", "up",
+	  "zone=0 pos=4", 1, false },
+	{ "K Selector toggle Zone, Up/Down on Home Talk target: theirs", SEL_KEY " selkey ok 7 8 down down ok ok long:back",
+	  "up", "zone=0", 1, false },
+	{ "K Knob sticky off: Back goes back to Channel", SEL_KEY " selkey", "back", "knobjob=0 toast=Knob:_Channels", 1,
+	  false },
+	{ "K Knob sticky off: power on goes back to Channel", SEL_KEY " selkey", "reboot", "knobjob=0 knob=0", 0, false },
+	{ "K Knob sticky on: set", SEL_KEY, STICKY_ON, "knobsticky=1", 6, false },
+	{ "K Knob sticky on: kept over Back", SEL_KEY " " STICKY_ON " selkey", "back", "knobjob=2 knob=0", 1, false },
+	{ "K Knob sticky on: kept over a power-off, Knob left as it was", SEL_KEY " " STICKY_ON " selkey", "reboot",
+	  "knobjob=2 knobsaved=2 knob=0 knobsticky=1", 0, false },
+	{ "K Knob sticky on: the job then is the one kept", SEL_KEY " ok 7 8 up up ok long:back " STICKY_ON, "reboot",
+	  "knobjob=2 knob=2", 0, false },
+	{ "K Knob sticky on, the key unset: not in force", SEL_KEY " " STICKY_ON " selkey keyfn:0,0", "reboot",
+	  "knobjob=0 knobsticky=1", 0, false },
+	{ "V volume stops at mute", "softvol volkey", "down down down down down down down down down down down down down down down down down down down down", "vol=0", 20, false },
+	{ "V volume OK closes it", "softvol volkey up", "ok", "screen=home vol=17", 1, false },
+	{ "V volume BACK closes it", "softvol volkey up", "back", "screen=home vol=17", 1, false },
+	{ "V volume key again closes it", "softvol volkey up", "volkey", "screen=home vol=17", 1, false },
+	{ "V volume closes after a pause", "softvol volkey", "up wait:3500", "screen=home vol=17", 1, false },
+	{ "V volume stays while keys come", "softvol volkey", "up wait:2000 up wait:2000", "screen=volume vol=18", 2, false },
 	{ "V volume from a menu, back returns to it", "softvol ok", "volkey back", "screen=hub", 2, false },
 	{ "V a knob radio: no editor", "", "volkey", "screen=home toast=Volume:_use", 1, false },
 	{ "V volume is in Settings > Sound", "softvol ok 7", "ok", "shows=Volume", 1, false },
@@ -2652,7 +2740,7 @@ static const flow_t flows_k[] = {
 	{ "V knob: no option without a knob", "ok 7 9", "down down", "focus=Auto_lock", 2, false },
 	{ "V knob: on, locking holds nothing", "knob:50", "long:lockkey", "locked=1 volhold=0", 1, false },
 	{ "V knob: on, a turn while locked sets the level and shows the bar", "knob:50 long:lockkey wait:3000", "knob:75",
-	  "toast=none volhold=0 volbar=12", 0, false },
+	  "toast=none volhold=0 volbar=24", 0, false },
 	{ "V knob: off, locking holds the level", "knob:50 ok 7 9 down down ok long:back", "long:lockkey",
 	  "locked=1 volhold=1", 1, false },
 	{ "V knob: off, a turn while locked gives the unlock hint and no bar",
@@ -2742,8 +2830,8 @@ static const flow_t flows_mic[] = {
 	  "focus=Mic_A", 9 + HOLD_PRESSES, false },
 	{ "Mic A hold has its own row", "ok 7 8 " HOLD_ROW "down down down down down down down down down", "down",
 	  "focus=Mic_A_hold", 1, false },
-	{ "Mic D press is exposed", "ok 7 8 up", "up", "focus=Mic_D", 1, false },
-	{ "Mic D hold is exposed last", "ok 7 8", "up", "focus=Mic_D_hold", 1, false },
+	{ "Mic D press is exposed", "ok 7 8 up up", "up", "focus=Mic_D", 1, false },
+	{ "Mic D hold is exposed last of the keys, Knob after it", "ok 7 8", "up up", "focus=Mic_D_hold", 2, false },
 };
 #endif
 
@@ -2780,14 +2868,14 @@ static const flow_t flows_mic[] = {
 	KZ_OKS " long:back long:back long:back"
 
 static const flow_t flows_p[] = {
-	// The Knob: zones key function (u74): each press toggles what the knob does on Home, zones or channels. A toast on
-	// each press, the ZONE word in the status strip while on zones; not saved
+	// The Knob: zones key function (u74, a jump to Zone since u92): the knob steps zones on Home, a toast, the ZONE word
+	// in the status strip; Back and a power-off go back to Knob (Knob sticky off)
 	{ "P Orange set to Knob: zones", KZ_ORANGE, "", "set46=24 screen=home knobzone=0", 0, false },
 	{ "P Knob: zones on, a toast and ZONE", KZ_ORANGE, "knobkey", "knobzone=1 toast=Knob:_Zones shows=ZONE", 1, false },
 	{ "P Knob: zones, the knob steps the zone", KZ_ORANGE " knobkey", "enc+", "zone=1 screen=home", 1, false },
 	{ "P Knob: zones, the arrows still step the channel", KZ_ORANGE " knobkey", "up", "zone=0 pos=4", 1, false },
-	{ "P Knob: zones off, the knob steps the channel", KZ_ORANGE " knobkey enc+ knobkey", "enc+",
-	  "knobzone=0 toast=Knob:_Channels hides=ZONE", 1, false },
+	{ "P Knob: zones, Back goes back to the channel", KZ_ORANGE " knobkey", "back enc+",
+	  "knobzone=0 pos=4 hides=ZONE", 2, false },
 	{ "P Knob: zones is not saved", KZ_ORANGE " knobkey", "reboot", "knobzone=0 set46=24", 0, false },
 	{ "P next channel", "", "up", "pos=4", 1, false },
 	{ "P next channel by the knob", "", "enc+", "pos=4", 1, false },
@@ -3626,27 +3714,27 @@ static bool vol_run(const sim_geom_t *g, const char *script, const char *expect,
 static void volume_bar_checks(void)
 {
 	static const struct { const char *name, *script, *expect; } cases[] = {
-		{ "a turn shows the level", "knob:50 knob:75", "volbar=12 shows=Vol wake=1 screen=home" },
+		{ "a turn shows the level", "knob:50 knob:75", "volbar=24 shows=Vol wake=1 screen=home" },
 		{ "power-up: none", "knob:50", "volbar=-1" },
 		{ "the same level: none", "knob:50 wait:4000 knob:50", "volbar=-1" },
 		{ "down to silent", "knob:50 knob:0", "volbar=0" },
 		{ "a whisper is not silent", "knob:50 knob:1", "volbar=1" },
-		{ "full", "knob:50 knob:100", "volbar=16" },
-		{ "still there at 2.9 s", "knob:50 knob:60 wait:2900", "volbar=10" },
+		{ "full", "knob:50 knob:100", "volbar=32" },
+		{ "still there at 2.9 s", "knob:50 knob:60 wait:2900", "volbar=19" },
 		{ "gone at 3 s", "knob:50 knob:60 wait:3000", "volbar=-1 hides=Vol" },
-		{ "a turn at 2 s keeps it", "knob:50 knob:60 wait:2000 knob:70 wait:2900", "volbar=11" },
-		{ "over a menu, which stays", "ok knob:50 knob:60", "volbar=10 screen=hub" },
+		{ "a turn at 2 s keeps it", "knob:50 knob:60 wait:2000 knob:70 wait:2900", "volbar=22" },
+		{ "over a menu, which stays", "ok knob:50 knob:60", "volbar=19 screen=hub" },
 		{ "no knob: none", "softvol knob:50 knob:75", "volbar=-1" },
-		{ "position only: a turn shows it", "knobpos:50 knobpos:75", "volbar=12 shows=Vol wake=1 screen=home" },
+		{ "position only: a turn shows it", "knobpos:50 knobpos:75", "volbar=24 shows=Vol wake=1 screen=home" },
 		{ "position only, power-up: none", "knobpos:50", "volbar=-1" },
 		{ "position only, down to the stop", "knobpos:50 knobpos:1", "volbar=1" },
 		{ "the debug link takes over: none", "knob:50 override:80", "volbar=-1" },
 		{ "and gives it back: none", "knob:50 override:80 knob:30", "volbar=-1" },
-		{ "a turn after it gave back", "knob:50 override:80 knob:30 knob:40", "volbar=6" },
+		{ "a turn after it gave back", "knob:50 override:80 knob:30 knob:40", "volbar=13" },
 		{ "the debug link takes over while it shows: gone", "knob:50 knob:75 override:0", "volbar=-1 hides=Vol" },
 		{ "Home: in the hint row", "knob:50 knob:60", "volbar_at=bottom" },
-		{ "over Quick", "quick knob:50 knob:60", "volbar=10 screen=quick" },
-		{ "hints off: in the strip", "hints:off knob:50 knob:60", "volbar=10 volbar_at=top" },
+		{ "over Quick", "quick knob:50 knob:60", "volbar=19 screen=quick" },
+		{ "hints off: in the strip", "hints:off knob:50 knob:60", "volbar=19 volbar_at=top" },
 	};
 	char err[300];
 	for (int g = 0; g < sim_geom_count; g++) {

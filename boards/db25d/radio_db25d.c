@@ -765,7 +765,8 @@ static void status(radio_status_t *st)
 	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
 	st->noise = sql_noise(st->rssi_dbm);
 	st->carrier = false;
-	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type);
+	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
+	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }
 
 // The stock audio-on and audio-off steps (hardware-db25d.md 3.3) with the body speaker only. The mic speaker stays off:
@@ -861,7 +862,26 @@ void db25d_radio_diag(db25d_radio_diag_t *d)
 	d->pa_high = have_rx && db25d_cal_tx_plan(rx_hz, true, DB25D_TX_DRIVE_PCT, &plan) ? plan.pa : 0;
 }
 
+#if CONFIG_TONE_SEARCH
+// hal_radio_t.rx_tone_test: the main chip (BK4819 or FD6818) takes a new tone or code, no retune. The FD6818's settle
+// times are those of the GPL fork credited in CREDITS.md (tone search); the BK4819's are its detection time with a
+// margin (untested on the radio)
+static uint16_t rx_tone_test(const subtone_t *tone)
+{
+	if (!supported || mode != RADIO_MODE_FM || !have_rx || transmitting) {
+		return 0;
+	}
+	rx_tone = *tone;
+	db25d_main_rx_tone(rx_tone.type, rx_tone.value);
+	bool fd = db25d_main_is_fd6818();
+	return tone->type == TONE_CTCSS ? (fd ? 150u : 200u) : (fd ? 250u : 300u);
+}
+#endif
+
 const hal_radio_t db25d_radio = {
+#if CONFIG_TONE_SEARCH
+	.rx_tone_test = rx_tone_test,
+#endif
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

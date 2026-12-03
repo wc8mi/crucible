@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The radio core's state machine, without the RTOS: it takes requests and the time, polls board.radio and keeps
 // the view. radio_task.c runs it in a task; the host tests run it against a fake board.
@@ -15,6 +16,7 @@
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
+#include "radio/tone_search.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -161,6 +163,7 @@ typedef enum {
 	RREQ_CLEAR_TEMP,
 	RREQ_BANDWIDTH,		// arg: radio_bw_t
 	RREQ_TONE,		// arg: radio_tone_arg()
+	RREQ_TONE_SEARCH,	// arg: radio_tone_search_t (CONFIG_TONE_SEARCH)
 	RREQ_REPLY_CANCEL,	// DMR: end the reply window
 	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24)
 	RREQ_DMR_CONTACT,	// DMR: arg = contact index
@@ -356,6 +359,9 @@ typedef struct {
 	uint32_t tx_start_ms;
 	uint8_t close_count;		// polls in a row above the close threshold
 	uint8_t tone_count;		// polls in a row disagreeing with view.tone_ok (debounce)
+#if CONFIG_TONE_SEARCH
+	tone_search_t tone_search;	// Tools > Tone search (radio/tone_search.h)
+#endif
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
 	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
@@ -502,6 +508,7 @@ typedef struct {
 	uint32_t detour_poll_ms;	// the last poll's time, for the summary's durations
 	uint8_t detour_state;		// view.state at that poll
 	uint8_t detour_why;		// the return asked: RADIO_DETOUR_WHY_*
+	bool detour_scan;		// a mark stopped a scan (detour.scan_*, dual*): the next mark arms and keeps it
 #endif
 	bool power_off_req;		// RREQ_POWER_OFF seen
 	bool power_off_busy;		// still sending what has to go out before the supply drops
@@ -688,6 +695,9 @@ typedef struct {
 // The whole trunking view; view.t3 is its brief, made by radio_sm_t3_brief before the view is published
 extern radio_t3_view_t radio_t3v;
 void radio_sm_t3_brief(radio_sm_t *sm);
+#endif
+#if CONFIG_DMR_ROAMING
+extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);

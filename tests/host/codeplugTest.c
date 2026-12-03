@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // core/codeplug against synthetic flash images: an open-firmware codeplug, an erased flash, no flash at all, another
 // firmware's codeplug in the open-firmware area (foreign: shown as none)

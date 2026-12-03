@@ -282,6 +282,8 @@
  "screen.zone_offer_preview": "I canali di una zona offerta",
  "screen.zone_offer_ch": "Un canale condiviso da un'altra radio",
  "screen.tools_zone_offer": "Strumenti con una zona condivisa in attesa",
+ "screen.tone_search": "Ricerca tono in corso",
+ "screen.tone_search_found": "Ricerca tono con un tono trovato",
  "screen.zone_offer_channel": "Un canale offerto",
  "screen.banner_radio_check": "Controllo radio",
  "screen.boot": "Schermata di avvio",

@@ -52,8 +52,8 @@ _Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (
 _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(offsetof(settings_t, mdc_id) == 460 && offsetof(settings_t, mdc_when) == 462, "MDC-1200 block (Crucible)");
-_Static_assert(sizeof(settings_t) == 464, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, mdc_id) == 464 && offsetof(settings_t, mdc_when) == 466, "MDC-1200 block (Crucible)");
+_Static_assert(sizeof(settings_t) == 468, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -274,7 +274,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
 	if ((s->ysf_vfo & SETTINGS_YSF_VOICE) == SETTINGS_YSF_VOICE)
 		s->ysf_vfo &= (uint8_t)~SETTINGS_YSF_VOICE;	// 3 is no mode: DN
-	s->nxdn_flags &= SETTINGS_NXDN_9600;
+	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK;
 	if (s->nxdn_rx_ran > SETTINGS_NXDN_RAN_MAX)
 		s->nxdn_rx_ran = 0;
 	if (s->nxdn_tx_ran > SETTINGS_NXDN_RAN_MAX)
@@ -321,7 +321,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps.
 	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress, Speaker and Knob their own
 	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | SETTINGS_SPEAKER_MASK |
-						  SETTINGS_KNOB_VOLUME)) |
+						  SETTINGS_KNOB_MASK)) |
 				  (settings_hold_updown_of(s->trim_flags) << SETTINGS_HOLD_UPDOWN_SHIFT));
 	if (!(s->trim_flags & SETTINGS_TRIM_VHF)) {
 		s->ref_trim_vhf_ppb = s->ref_trim_ppb;

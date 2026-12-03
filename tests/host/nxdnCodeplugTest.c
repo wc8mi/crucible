@@ -181,12 +181,35 @@ static void test_conv_load(void)
 	add_contact(2, "Unit 2001", 2001, CONTACT_PRIVATE);
 	add_contact(3, "All", 16777215, CONTACT_ALL_CALL);
 	add_contact(4, "Long unit", 3101276, CONTACT_PRIVATE);
+	// The edges (u93): groups and units to 65519; a group of 65535 is all call; the special 65520-65534 and past 65535
+	// call group 1, as an out-of-range unit does
+	add_contact(41, "Group 65519", 65519, CONTACT_GROUP);
+	add_contact(42, "Group 65520", 65520, CONTACT_GROUP);
+	add_contact(43, "Group 65534", 65534, CONTACT_GROUP);
+	add_contact(44, "Group 65535", 65535, CONTACT_GROUP);
+	add_contact(45, "Group 70000", 70000, CONTACT_GROUP);
+	add_contact(46, "Unit 65519", 65519, CONTACT_PRIVATE);
+	add_contact(47, "Unit 65520", 65520, CONTACT_PRIVATE);
+	add_contact(48, "Unit 65535", 65535, CONTACT_PRIVATE);
 	static const struct { uint16_t contact, target; bool unit; } want[] = {
 		{ 1, 20, false }, { 2, 2001, true }, { 3, NXDN_CP_ID_ALL, false }, { 4, NXDN_CP_GROUP_DEFAULT, false },
+		{ 41, 65519, false }, { 42, NXDN_CP_GROUP_DEFAULT, false }, { 43, NXDN_CP_GROUP_DEFAULT, false },
+		{ 44, NXDN_CP_ID_ALL, false }, { 45, NXDN_CP_GROUP_DEFAULT, false }, { 46, 65519, true },
+		{ 47, NXDN_CP_GROUP_DEFAULT, false }, { 48, NXDN_CP_GROUP_DEFAULT, false },
 	};
 	for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
 		c.contact = want[i].contact;
 		CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == want[i].target && cfg.target_unit == want[i].unit);
+		// The channel editor's check (nxdn_cp_contact_fits): a contact fits when it calls its own ID, or is all call
+		contact_t k;
+		CHECK(codeplug_contact(want[i].contact, &k));
+		CHECK(nxdn_cp_contact_fits(&k) == (k.type == CONTACT_ALL_CALL || k.id == want[i].target));
+	}
+	{
+		contact_t k;
+		CHECK(codeplug_contact(42, &k) && !nxdn_cp_contact_fits(&k));
+		CHECK(codeplug_contact(41, &k) && nxdn_cp_contact_fits(&k));
+		CHECK(codeplug_contact(44, &k) && nxdn_cp_contact_fits(&k));
 	}
 	// A blank contact with an RX group list (as qdmr writes a channel): the list's first group, heard by selective
 	// squelch as that group (radio_nxdn.c params: rx_gid = the target, not RAN only). Only both blank is RAN only
