@@ -32,7 +32,7 @@ the TLEs are 14 days old.
 4. Push **OK** again to stop.
 
 You can set a key to **Satellite** in **Settings > Keys**. Push that key to open the list of passes from any screen.
-Push **Back** to go back. When the radio tracks a satellite, the key opens the Satellite screen again. When you push
+Push **Back** to return. When the radio tracks a satellite, the key opens the Satellite screen again. When you push
 the key on a satellite screen, the radio goes to the Home screen and stops the satellite.
 
 The radio tracks in FM at 12.5 kHz. This is also true on a DMR, P25, NXDN, YSF or M17 channel. When you stop,
