@@ -164,7 +164,8 @@ below are for an STM32F4 radio.
 | `CONFIG_MDC1200` | n | MDC-1200 PTT ID on FM (`docs/spec/radio-features.md` 3.8): a channel's ID sent at the start or end of a transmission through the APRS AFSK sender, the channel fields and the radio-wide ID. Needs APRS_AFSK. About 2.5 KB of flash. Crucible turns it on where APRS on FM is built |
 | `CONFIG_MDC1200_RX` | MDC1200 and APRS_RX | decoding received MDC-1200 IDs on a channel set to decode, shown on Home. Borrows the idle APRS demodulator's memory, so it needs APRS_RX |
 | `CONFIG_M17_TX_CAPTURE` | n | a bench probe: 64 frames of each M17 transmission (the encoder's input PCM, its frames and the frames the engine took) kept in RAM (about 21 KB) for the debug link's dump, to run the host encoder on the same input. Readable only where READ_MEM reaches RAM. Never in a release; out of the maximal build. Needs M17 (`docs/spec/m17.md` 7.4) |
-| `CONFIG_MBE2400` | n | the 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames (`core/mbe/mbe2400.h`, `docs/spec/mbe-2400.md`): the encoder, the decoder and the frame's FEC on the MBE core. No mode uses the codec yet |
+| `CONFIG_DSTAR` | n | D-STAR DV receive, being written ([dstar.md](spec/dstar.md)): the air profile (`core/dstar/dstar_air.h`) and the header's K=3 code (`core/fec/conv.h`); its voice through `MBE2400`, which it turns on. Nothing a user sees yet. Needs `P25` and `MBE2400` |
+| `CONFIG_MBE2400` | = DSTAR | the 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames (`core/mbe/mbe2400.h`, `docs/spec/mbe-2400.md`): the encoder, the decoder and the frame's FEC on the MBE core |
 | `CONFIG_AIR_RAW` | n | diagnostics: debug link commands that open an air interface session and move raw symbols and tap samples, for bench tests (`docs/spec/debuglink.md`). Needs P25 or NXDN (an air-framed mode) and DEBUGLINK |
 | `CONFIG_AIR_RX_ADAPT` | = YSF | the soft modem's adaptive receive options: an equalizer and a CTCSS / DCS remover that a mode's profile asks for in `rx_opts`, in memory its engine lends (`docs/spec/air-interface.md` 6.1). On with YSF, the mode that asks for them; P25 and NXDN don't. Needs P25, NXDN or YSF (an air-framed mode) and `SUBTONE` (the standard tone and code lists) |
 | `CONFIG_SFR` | = DMR (n where the modem can't) | single frequency repeater: MMDVM SFR (the hotspot, duplex with RX = TX) and Standalone SFR (the repeater and user roles of a channel, `docs/spec/sfr.md`) |
@@ -229,8 +230,8 @@ below are for an STM32F4 radio.
 
 Derived (not set by hand): `CONFIG_DMR_DATA_CORE`, the shared packet data / CSBK code, on when any data feature is;
 `CONFIG_DMR_AIR_QUEUE`, the data service's TX queue (`docs/spec/dmr-data.md` 12.6), on with `CONFIG_DMR_IP_GATEWAY` or
-`CONFIG_ZONE_SHARE`. `CONFIG_AIR` (the air interface) is on with `CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF` or
-`CONFIG_M17`;
+`CONFIG_ZONE_SHARE`. `CONFIG_AIR` (the air interface) is on with `CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF`,
+`CONFIG_M17` or `CONFIG_DSTAR`;
 `CONFIG_IMBE` (the full-rate voice decoder) follows `CONFIG_P25`, `CONFIG_MBE` (the MBE core) `CONFIG_IMBE` or
 `CONFIG_MBE2400`; a command line or a board's `config.mk` that sets one stops the build. `CONFIG_MBE_OPTS` (the MBE
 core's per-frame options, `docs/spec/mbe.md` 1.1) is on with `CONFIG_MBE2400`, derived in `core/config.h`.

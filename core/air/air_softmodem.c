@@ -29,6 +29,10 @@
 #define LINE_LVL	16			// line units per symbol level at nominal: +3 is 48, headroom to 127
 #define EMIT_AT		(LINE - 2 * SPS)	// a symbol leaves when its center is this far back
 #define Q_NONE		0xFFFFu
+// A Gaussian pulse (BT 0.5) through a tap of 3.0-3.4 kHz and the receive filter leaves about an eighth of each
+// neighbor on a symbol: its patterns are fitted with that (shaped_level). Without it a clean sync's fit error passed
+// Q_MAX on a 3 kHz tap; two eighths cancel a symbol between two unlike ones
+#define ISI_GAUSS	1
 // A fit's error: 256 x the mean square distance of the samples from the fitted line, in symbol levels. 92 is 0.6
 // of a level RMS, where slicing already fails often: a sync worse than that gives no timing worth taking
 #define Q_MAX		92
@@ -176,6 +180,7 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
 	// one for a 2-level square pulse. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
 	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ) ? SPS : 3;
+	m->isi = p->shape == AIR_SHAPE_GAUSS ? ISI_GAUSS : 0;
 	m->gain_known = counts_per_khz != 0;
 	if (m->gain_known) {
 		// The outer symbol (dev_outer_hz) to 3 x LINE_LVL, after the sum over box samples
@@ -921,6 +926,21 @@ static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->hold = (m->periodic >> m->cand_sync & 1) ? (uint16_t)(sync_spacing(m->p) * SPS - WIN_HALF - back) : SPS;
 }
 
+// Symbol k of pattern s as the fit expects it, in eighths of a level: a pulse that leaves part of each neighbor on a
+// symbol (m->isi eighths; a Gaussian one through the tap) has the pattern's steps between unlike neighbors smaller
+// than its runs. A neighbor outside the pattern is unknown: its mean, 0
+static int shaped_level(const air_softmodem_t *m, const air_sync_t *s, int k)
+{
+	int e = air_sym_level(air_sym_get(s->syms, (uint16_t)k));
+
+	if (!m->isi)
+		return 8 * e;
+	int prev = k > 0 ? air_sym_level(air_sym_get(s->syms, (uint16_t)(k - 1))) : 0;
+	int next = k + 1 < s->nsyms ? air_sym_level(air_sym_get(s->syms, (uint16_t)(k + 1))) : 0;
+
+	return (8 - 2 * m->isi) * e + m->isi * (prev + next);
+}
+
 // Fit the symbol-spaced samples that end `back` samples before the line's newest to the patterns in `valid` (a bit
 // each); returns the least error (past Q_MAX too: the sides of a peak place its bottom), Q_NONE when no pattern's slope
 // is there
@@ -946,6 +966,7 @@ static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, 
 	}
 	for (unsigned i = 0; valid >> i; i++) {
 		const air_sync_t *s = &p->sync[i];
+		// The pattern's levels are in eighths (shaped_level): sums with them carry the 8, taken out below
 		int32_t n = s->nsyms, sxe = 0, s1 = 0, s2 = 0, det, num, a, b, r, a2;
 		uint32_t q;
 
@@ -958,7 +979,7 @@ static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, 
 			summed = s->nsyms;
 		}
 		for (int k = 0; k < n; k++) {
-			int e = air_sym_level(air_sym_get(s->syms, (uint16_t)k));
+			int e = shaped_level(m, s, k);
 
 			sxe += x[n - 1 - k] * e;
 			s1 += e;
@@ -967,10 +988,10 @@ static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, 
 		det = n * s2 - s1 * s1;
 		num = n * sxe - s1 * sx;
 		// Most samples stop here: no slope of the pattern's sign and size
-		if (num * 256 < lvl_min * det)
+		if ((int64_t)num * 256 * 8 < (int64_t)lvl_min * det)
 			continue;
-		a = (num * 256) / det;				// level, line units x 256
-		b = (sx * 256 - a * s1) / n;			// offset, x 256
+		a = (int32_t)(((int64_t)num * 256 * 8) / det);	// level, line units x 256
+		b = (int32_t)((sx * 256 - (int64_t)a * s1 / 8) / n);	// offset, x 256
 		if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX)
 			continue;
 		if (squared != s->nsyms) {
@@ -979,7 +1000,7 @@ static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, 
 				sxx += x[k] * x[k];
 			squared = s->nsyms;
 		}
-		r = sxx - (a * sxe + b * sx) / 256;		// what the line leaves: the sum of squared errors
+		r = (int32_t)(sxx - ((int64_t)a * sxe / 8 + (int64_t)b * sx) / 256);	// what the line leaves: the sum of squared errors
 		if (r < 0)
 			r = 0;
 		a2 = ((a * a) >> 16) * n;
@@ -994,6 +1015,14 @@ static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned valid, 
 		*off = (int16_t)b;
 	}
 	return best;
+}
+
+// The fit error a sync may have. Two levels are 6 apart, not 2: the same error is a third as close to a wrong symbol,
+// so the limit is three times the 4-level one. D-STAR on a modeled channel kept every sync to about 2 % symbol errors
+// with it (half of them past 0.5 % without), and 60 s of noise alone still made none; four times made one
+static uint16_t q_max(const air_softmodem_t *m)
+{
+	return m->p->levels == 2 ? 3 * Q_MAX : Q_MAX;
 }
 
 // The patterns that can end at the newest sample, a bit each: all their large steps there but one (steps: the
@@ -1039,7 +1068,7 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		pass |= 1u << m->cand_sync;	// the peak being climbed, whatever its gate says now
 	if (pass) {
 		q = search(m, 0, pass, &which, &lvl, &off);
-		if (!m->fitted && q <= Q_MAX) {
+		if (!m->fitted && q <= q_max(m)) {
 			uint8_t w;
 			int16_t l, o;
 
@@ -1062,7 +1091,7 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		} else {
 			commit(m, 1, q);
 		}
-	} else if (q <= Q_MAX) {
+	} else if (q <= q_max(m)) {
 		m->cand_prev_q = m->last_q;
 		m->cand_q = q;
 		m->cand_sync = which;
