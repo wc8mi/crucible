@@ -8477,7 +8477,8 @@ uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own)
 static void hotspot_arm(radio_sm_t *sm)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
-	if (!sm->hotspot || sm->hs_tx_hz == 0) {
+	// Without the hotspot nothing sets sm->hotspot (radio_hotspot.c posts the requests): the compiler drops the rest
+	if (!CONFIG_HOTSPOT || !sm->hotspot || sm->hs_tx_hz == 0) {
 		return;
 	}
 #if RADIO_SM_CW
@@ -8510,7 +8511,7 @@ static void hotspot_arm(radio_sm_t *sm)
 // A hotspot on the radio's own power (the host's RF level left at its default) follows the radio's power level
 static void hotspot_follow_power(radio_sm_t *sm)
 {
-	if (sm->hotspot && sm->hs_rf_level == RADIO_HS_RF_OWN && sm->hs_power != sm->view.power) {
+	if (CONFIG_HOTSPOT && sm->hotspot && sm->hs_rf_level == RADIO_HS_RF_OWN && sm->hs_power != sm->view.power) {
 		sm->hs_power = sm->view.hs_power = sm->view.power;
 		hotspot_arm(sm);
 	}
@@ -8706,6 +8707,9 @@ static void cw_service(radio_sm_t *sm, uint32_t now_ms)
 static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
+	if (!CONFIG_HOTSPOT) {
+		return;	// only the hotspot posts it (radio_hotspot.c)
+	}
 	bool keyed = sm->dmr_keyed;
 #if CONFIG_SFR
 	keyed = keyed && !sm->sfr_rpt;	// the repeater role's keying stays armed while it runs: dmr_end ends it
@@ -8754,7 +8758,7 @@ static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 static void hotspot_freq(radio_sm_t *sm, uint32_t rx_hz, uint32_t tx_hz)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
-	if (!sm->hotspot || !radio_sm_hotspot_freq_ok(rx_hz, tx_hz)) {
+	if (!CONFIG_HOTSPOT || !sm->hotspot || !radio_sm_hotspot_freq_ok(rx_hz, tx_hz)) {
 		return;
 	}
 #if CONFIG_HOTSPOT
@@ -8770,7 +8774,7 @@ static void hotspot_freq(radio_sm_t *sm, uint32_t rx_hz, uint32_t tx_hz)
 
 static void hotspot_leave(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!sm->hotspot) {
+	if (!CONFIG_HOTSPOT || !sm->hotspot) {
 		return;
 	}
 #if CONFIG_HOTSPOT
@@ -10643,6 +10647,9 @@ static void dmr_privacy_request(radio_sm_t *sm, const radio_req_t *req)
 
 static void hs_power_request(radio_sm_t *sm, const radio_req_t *req)
 {
+	if (!CONFIG_HOTSPOT) {
+		return;	// only the hotspot posts it
+	}
 	sm->hs_rf_level = (uint8_t)req->arg;
 	uint8_t level = radio_sm_hotspot_power(sm->hs_rf_level, sm->view.power);
 	bool same = level == sm->hs_power;
