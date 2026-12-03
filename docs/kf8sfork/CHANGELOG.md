@@ -35,10 +35,16 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **MD-9600: P1 to P4 and the orange key are programmable** (#174, Regula u69). Settings > Keys lists each, press and
   hold. P1 and P2 run your function on Home and stay Quick and Context in menus. If P1's press is moved, hold OK on
   Home opens Quick; while the keys are locked, hold P1 always unlocks.
-- **Home knob: Channel, Volume or Zone** (#187, Regula u71, u74). Settings > Keys > **Knob** sets what a turn does on
-  Home, on radios with a knob and digital volume (the DB25-D): Channel (as before) or Volume. With Volume, VOL lends
-  the knob to the channels until a 3 s pause. A new key function, **Knob: zones**, toggles the knob between channels
-  and zones on any radio with a knob; a toast and a ZONE chip show it, and it is not kept over a power cycle.
+- **Home knob: Channel, Volume or Zone** (#187, #200, Regula u71, u74, u92). Settings > Keys > **Knob** sets what a
+  turn does on Home: Channel (the default), Volume (on radios with digital volume, such as the DB25-D) or Zone. With
+  Volume, VOL lends the knob to the channels until a 3 s pause.
+  - A new key function, **Selector toggle**, moves the knob to its next job on each press, Channel, Volume, Zone,
+    skipping the jobs the radio can't do. A toast shows the new job ("Knob: Channels", "Knob: Volume", "Knob: Zones").
+  - **Knob sticky** (Off or On), shown only while a key is set to Selector toggle. Off: Back on Home and power on
+    return the knob to the Knob setting. On: the job stays, also over a power cycle.
+  - While a key is set to Selector toggle and Up/Down on Home is Channel, Up and Down follow the knob's job, one
+    step a press, on every radio.
+  - The key function **Knob: zones** now moves the knob to Zone; a ZONE chip shows it.
 - **Settings > Sound > Speaker: Radio, Mic speaker or Both** (#176, Regula u58), on radios with more than one speaker
   (the DB25-D's body and hand microphone speakers).
 - **Satellite: new satellite channels get the radio's default power** (#175, Regula u68); before, they copied the
@@ -54,19 +60,44 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Windows: "Access denied" in the flasher** (#179). The update guide and the flasher's Windows steps say to
   uninstall the manufacturer's driver for **Digital Radio in USB mode** in Device Manager before Zadig, then replug
   the radio.
-- **DB25-D FM receive level** (Regula u57, *in progress*). FM receive goes through the same line out as DMR voice,
-  louder and clean on the owner's radio, with **Settings > Sound > FM receive level** (0 to +12 dB, default +12 dB).
-  The volume steps rise in order. The bench register tools behind the measurement (#177, #178) refuse any write while
-  transmitting and to the TX and RF bus pins. *To be confirmed when the PR lands.*
-- **RadioFoundry sync** (Regula u81, *in progress*): the DB25-D CTCSS gate, Mic gain on FM (HR_C6000 radios), DM-32
-  power levels in watts, the MD-9600 PA level checks with the five levels above, a Default power setting, and smaller
-  fixes. *To be filled in from the merge.*
-- **DMR encrypted late entry** (Regula u82, *in progress*). Ported from DM32-nxdn-p25 (GPL-3.0-or-later;
-  CREDITS.md): a per-slot check that a call's link control is fresh, and two PI headers on an encrypted
-  transmission, so a receiver that loses the first still joins. *To be confirmed when the PR lands.*
-- **FM tone search** (Regula u83, *in progress*). Tools > Tone search finds the CTCSS or DCS tone of an FM signal you
-  hear, uses it for receive, and can save it to the channel. Ported from DM32-nxdn-p25 (GPL-3.0-or-later;
-  CREDITS.md). *To be confirmed when the PR lands.*
+- **Volume: 32 steps on every radio** (#197, Regula u91); it was 16. The default stays at step 16 (50 %) and the beep
+  cap at 44 %. A stored volume becomes the nearest of the 32 steps at the same loudness (old 8 is now 16) and is saved
+  in the new form at the next change.
+  - DM-36: the knob has 32 levels on a dB curve, up to +12 dB. **The middle of the knob is about 6 to 7 dB quieter
+    than before**: turn it up.
+  - DM-1701 and MD-UV380: the knob already set the gain finely; the bar and the debug link's volume have 32 steps.
+  - DM-32UV and MD-9600: the volume knob is analog, so nothing changes.
+- **DB25-D FM receive level** (Regula u57). FM receive goes through the same line out as DMR voice, clean on the
+  owner's radio, with a louder top.
+  - **Settings > Sound > FM receive level**: 0 to +12 dB in 2 dB steps, default 0 dB. A stored level is kept over
+    an update.
+  - The volume curve is anchored at 32 steps: step 1 is -31 dB, step 16 is the path's own level (FM: the FM receive
+    level), step 32 is +12 dB over that. The steps rise in order.
+  - The bench register tools behind the measurement (#177, #178) refuse any write while transmitting and to the TX
+    and RF bus pins.
+- **RadioFoundry sync** (#201, Regula u81).
+  - DB25-D: the FD6818 CTCSS gate; squelch opens only with the right tone (RadioFoundry #1301).
+  - DM-32UV: the power levels have watt names, 500mW, 1W, 2.5W, 5W and 8W (9W on VHF), with fitted PA ramps; the
+    default is 1W (#1049). The DM-36 builds the same levels and names; **they are not measured on a DM-36**.
+  - MD-9600: each of the five levels above is checked on its own against the calibration (#741). A level the
+    calibration can't give at the frequency is refused; the other levels still transmit.
+  - HR_C6000 radios (MD-9600, DM-1701, MD-UV380): **Mic gain** also sets the FM transmit level (#869), 3 dB a step,
+    on top of Mic input. Each update turns **Mic AGC** on, which holds Mic gain at its middle step: Mic gain changes
+    the FM level only with Mic AGC off.
+  - Crucible keeps its own **Default TX power** setting; RadioFoundry's Default power row (#1328) is not added.
+  - Smaller fixes: the flasher's "null" (#1326), first contact with a blank radio (#1276), APRS uses less RAM
+    (#1316) and tones over HTTP (#1311).
+- **DMR late entry and encrypted calls** (#195, Regula u82). Ported from DM32-nxdn-p25 (GPL-3.0-or-later;
+  CREDITS.md).
+  - HR_C7000 radios: a late-entry link control goes only to a voice burst on its own slot, within 120 ms. Before, a
+    call that ended before voice could leave its caller shown on the next call.
+  - An encrypted transmission sends two PI headers, so a receiver that loses the first still joins the call.
+- **FM tone search** (#194, Regula u83, *if merged*). Tools > Tone search finds the CTCSS tone or DCS code of an FM
+  signal you hear, on every Crucible radio. Ported from DM32-nxdn-p25 (GPL-3.0-or-later; CREDITS.md).
+  - **Search CTCSS** or **Search DCS**; **Use for RX** sets it for receive as a temporary change; **Save to
+    channel** writes it to a memory channel.
+  - A PTT press ends a search without transmitting.
+  - A detector can match the CTCSS tone just below the real one first: listen before you save.
 
 ## v0.6.0, December 1, 2026
 

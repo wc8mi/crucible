@@ -12,7 +12,8 @@ radio first. Results go in the card (Regula) and the bring-up records (`tools/br
 | TX-load | Transmits into a dummy load, with a wattmeter |
 | TX-2 | Transmits to a second radio, which listens |
 
-Cards marked *pending* are not merged yet: test them only on a build that has them.
+Cards marked *pending* are not merged yet: test them only on a build that has them. Rows marked *if merged* are for
+a card that may not be in 0.7.0.
 
 ## MD-9600
 
@@ -27,45 +28,55 @@ Cards marked *pending* are not merged yet: test them only on a build that has th
 | 7 | u69 | Settings > Keys: set P3, P4, Orange (press and hold) to other functions | Each runs its new function on Home and stays after a power cycle | RX |
 | 8 | u69 | Set P1's press to a function | On Home P1 runs it; in menus P1 is still Quick; hold OK on Home opens Quick | RX |
 | 9 | u69 | Lock the keys, then hold P1 | The keys unlock | RX |
-| 10 | u74 | Set a key to Knob: zones, press it, turn the knob | A "Knob: Zones" toast, a ZONE chip, the knob steps zones (VFO, All channels, zone 1...); press again: channels | RX |
-| 11 | u74 | Power cycle with the knob on zones | The knob is on channels again | RX |
-| 12 | u81 *pending* | PTT on each power level, both bands | Each level keys (no level refused that worked before); the five names stay -L to H+ | TX-load |
-| 13 | u76 | PTT on a P25, NXDN, YSF and M17 channel; second radio listens | You hear the talk permit when voice goes on air; the other radio does not hear it | TX-2 |
-| 14 | u76 | Second radio calls you on each mode | The call end tone when its call ends | TX-2 |
+| 10 | u74 | Set a key to Knob: zones, press it, turn the knob | A "Knob: Zones" toast, a ZONE chip, the knob steps zones (VFO, All channels, zone 1...) | RX |
+| 11 | u92 *pending* | Set a key to Selector toggle; press it three times | Toasts "Knob: Zones", then "Knob: Channels": no Volume on this radio. The knob follows each job | RX |
+| 12 | u92 *pending* | Knob sticky Off, knob on zones: Back on Home, then power cycle | Each time the knob is on channels again | RX |
+| 13 | u92 *pending* | Knob sticky On, knob on zones: Back, then power cycle | The knob stays on zones | RX |
+| 14 | u92 *pending* | Selector toggle on a key, Up/Down on Home is Channel, knob on zones: press Up and Down | Each press steps one zone; with no key on Selector toggle they step channels | RX |
+| 15 | u81 | PTT on each power level, both bands | Each level keys (no level refused that worked before); the five names stay -L to H+ | TX-load |
+| 16 | u81 | FM channel, Mic AGC off, Mic gain at two settings; second radio listens | The FM level changes with Mic gain. With Mic AGC on, Mic gain is dimmed and the level stays | TX-2 |
+| 17 | u83 *if merged* | As DB25-D 10 and 11 | As DB25-D 10 and 11. The detector settle times on this radio are not tested yet: note a wrong or slow result | RX |
+| 18 | u76 | PTT on a P25, NXDN, YSF and M17 channel; second radio listens | You hear the talk permit when voice goes on air; the other radio does not hear it | TX-2 |
+| 19 | u76 | Second radio calls you on each mode | The call end tone when its call ends | TX-2 |
 
 ## DB25-D
 
 | # | Card | Do | Expect | Mark |
 |---|---|---|---|---|
-| 1 | u57 *pending* | FM, a weather station (162.550), volume 16 | Clearly louder than v0.6.0, clean, no clicks at squelch close | RX |
-| 2 | u57 *pending* | Settings > Sound > FM receive level, each step | Each step sounds different; +12 dB the loudest | RX |
-| 3 | u57 *pending* | Volume 1 to 16, one step at a time | Each step louder than the one before; 8 to 9 gets louder | RX |
+| 1 | u57 *pending* | FM, a weather station (162.550), FM receive level 0 dB, volume 32 | Louder than v0.6.0 at its top, clean, no clicks at squelch close | RX |
+| 2 | u57 *pending* | Settings > Sound > FM receive level, 0 to +12 dB (7 steps of 2 dB), volume 16 | Each step louder; +12 dB the loudest | RX |
+| 3 | u57 *pending* | Volume 1 to 32, one step at a time | Each step louder than the one before; no step quieter than the one below | RX |
+| 3a | u57 *pending* | Set FM receive level +6 dB, install the next build | It is still +6 dB | RX |
 | 4 | u57 *pending* | Change FM to DMR and back; a CTCSS channel | Audio comes back each time; the tone opens squelch | RX |
 | 5 | u71 | Settings > Keys > Knob: Volume, turn the knob on Home | The volume screen opens and the volume steps | RX |
 | 6 | u71 | With Volume, press VOL, turn | "Knob: Channels": the knob steps channels, back to volume after 3 s or Back | RX |
 | 7 | u71 | Knob: Channel | As in v0.6.0 | RX |
 | 8 | u74 | A key set to Knob: zones | As MD-9600 10 | RX |
-| 9 | u81 *pending* | A CTCSS channel with the tone and without it | Squelch opens only with the right tone | TX-2 (or a repeater) |
-| 10 | u83 *pending* | FM, a repeater with a known CTCSS tone, Tools > Tone search > Search CTCSS | It finds the tone (not the next one below); Use for RX opens squelch | RX |
-| 11 | u83 *pending* | The same with a DCS repeater, Search DCS | It finds the code | RX |
+| 8a | u92 *pending* | Settings > Keys > Knob: Zone; then a key on Selector toggle, press it | Knob: Zone steps zones. The toggle goes Channels, Volume, Zones | RX |
+| 8b | u92 *pending* | As MD-9600 12 to 14 | As MD-9600 12 to 14 | RX |
+| 9 | u81 | A CTCSS channel with the tone and without it | Squelch opens only with the right tone | TX-2 (or a repeater) |
+| 10 | u83 *if merged* | FM, a repeater with a known CTCSS tone, Tools > Tone search > Search CTCSS | It finds the tone (not the next one below); Use for RX opens squelch | RX |
+| 11 | u83 *if merged* | The same with a DCS repeater, Search DCS | It finds the code. Note: the BK4819 settle times are not tested yet | RX |
+| 11a | u82 | A DMR repeater with traffic | At each new call, the right caller is shown, not the one before | RX |
 | 12 | u76 | PTT on a P25 or M17 channel; second radio listens | A short beep, then the radio keys; the first word is not cut; the other radio does not hear the beep | TX-2 |
 
 ## DM-32
 
 | # | Card | Do | Expect | Mark |
 |---|---|---|---|---|
-| 1 | u81 *pending* | PTT on each power level, UHF and VHF | The levels have watt names and rise; note each reading | TX-load |
+| 1 | u81 | PTT on each power level, UHF and VHF | The names are 500mW, 1W, 2.5W, 5W, 8W (VHF: 9W) and the power rises; note each reading | TX-load |
 | 2 | u76 | As DB25-D 12 | As DB25-D 12 | TX-2 |
-| 3 | u83 *pending* | As DB25-D 10 and 11 | As DB25-D 10 and 11 | RX |
-| 4 | u82 *pending* | Second radio sends an encrypted DMR call (AES or Basic privacy with the key in both); start the call first, then change this radio to the channel | This radio joins the call and decrypts it | TX-2 |
-| 5 | u82 *pending* | A DMR repeater with traffic | Calls are heard as in v0.6.0, no missed calls | RX |
+| 3 | u83 *if merged* | As DB25-D 10 and 11 | As DB25-D 10 and 11 | RX |
+| 4 | u82 | Second radio sends an encrypted DMR call (AES or Basic privacy with the key in both); start the call first, then change this radio to the channel | This radio joins the call and decrypts it | TX-2 |
+| 5 | u82 | A DMR repeater with traffic | Calls are heard as in v0.6.0, no missed calls | RX |
 
 ## DM-1701 and MD-UV380
 
 | # | Card | Do | Expect | Mark |
 |---|---|---|---|---|
-| 1 | u81 *pending* | FM channel, Mic gain at two settings; second radio listens | The FM level changes with Mic gain; note how it stacks with Mic AGC | TX-2 |
-| 2 | u83 *pending* | As DB25-D 10 and 11 | As DB25-D 10 and 11 | RX |
+| 1 | u81 | As MD-9600 16 | As MD-9600 16 | TX-2 |
+| 2 | u83 *if merged* | As DB25-D 10 and 11 | As DB25-D 10 and 11. The AT1846S settle times are not tested yet | RX |
+| 3 | u91 | Note the loudness, install 0.7.0 | The same loudness; the bar has 32 steps | RX |
 
 ## Any one radio: satellite
 
@@ -82,4 +93,7 @@ Cards marked *pending* are not merged yet: test them only on a build that has th
 
 | # | Card | Do | Expect | Mark |
 |---|---|---|---|---|
-| 1 | u81 *pending* | PTT on each power level | It builds the DM-32's watt levels; not measured on a DM-36: note each reading | TX-load |
+| 1 | u81 | PTT on each power level | It builds the DM-32's watt levels; not measured on a DM-36: note each reading | TX-load |
+| 2 | u91 | Volume knob from the bottom to the top | 32 levels, each louder; no distortion near the top (+12 dB) | RX |
+| 3 | u91 | Volume knob at the middle | About 6 to 7 dB quieter than v0.6.0 (expected) | RX |
+| 4 | u82 | As DB25-D 11a | As DB25-D 11a | RX |
