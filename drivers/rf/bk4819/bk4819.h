@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Beken BK4819 VHF/UHF transceiver: chip driver, independent of the board (docs/spec/hardware-db25d.md 4).
 //
 // One instance per chip. A superhet radio can have two on one 3-wire bus with separate enables: the "main" chip receives at
@@ -144,6 +145,12 @@ uint16_t bk4819_read(bk4819_t *dev, uint8_t reg);
 void bk4819_init_main(bk4819_t *dev);
 // LO chip: soft reset, the power-on table and synthesizer set-up with output level pa (0x36); ends off
 void bk4819_init_lo(bk4819_t *dev, uint16_t pa);
+// Main chip: the microphone gain (0x7D bits 4:0, 0..31, 0.5 dB a step by the datasheet) at the init's level moved by
+// steps of 1 dB, two chip steps each, held in range (the Mic input setting). No mode or TX sequence writes 0x7D, so it
+// holds until the next call or init. Task level
+#define BK4819_MIC_WORD		0xE34Au		// 0x7D at the main chip's init: level 10
+uint16_t bk4819_mic_word(int8_t steps);
+void bk4819_set_mic(bk4819_t *dev, int8_t steps);
 // Analog mode set of the main chip, as the stock firmware on entering an analog channel: 0x2A, AFC on (0x73 bit 4
 // clear), AF select 0, 0x7E, 0x2B, 0x50 live microphone. Task level, idle chip
 void bk4819_analog_mode(bk4819_t *dev);

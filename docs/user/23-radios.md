@@ -623,6 +623,9 @@ a quiet step 1, the middle step at the usual level, and 12 dB more at the top. S
 adds a boost to FM: 0 to +12 dB in 2 dB steps, **0 dB** by default. Raise it if FM sounds quieter than DMR at the same volume, lower it
 if louder. Untested on a radio.
 
+Settings > Talk & listen > **Mic input** works on FM and on digital channels: each step is about 1 dB at the
+microphone. Lower it if the TX screen shows CLIP or your voice sounds distorted. Untested on a radio.
+
 ### DB25-D PRO power and supply
 
 Five levels: L--, L-, L, M, H. L and H (nominal 20 W) are the factory calibration's; the others are set from them and

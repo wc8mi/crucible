@@ -139,6 +139,8 @@ typedef struct {
 	// how hot the samples reach the shared chain (mic_pcm_db, gain, leveler), so a mic that clips before it can be
 	// turned down. Applied now in DMR mode and at every entry to it. Radio task only. NULL = no such gain
 	void (*mic_input)(int8_t steps);
+	// Optional: mic_input's size of step in dB, the coarser where its chips differ. 0 is read as 1
+	uint8_t mic_input_db;
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;

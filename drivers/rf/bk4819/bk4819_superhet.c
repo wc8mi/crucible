@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The BK4819 as a superhet's main transceiver or LO (rf/superhet/superhet.h): chip = a bk4819_t
 #include "bk4819.h"
 #include "bk4819_superhet.h"
@@ -69,11 +70,13 @@ static void dmr_tx_prepare(void *c, uint8_t pa_gain)
 static void burst(void *c, uint32_t hz, bool tx) { bk4819_burst_tune(c, hz, tx ? BK4819_STATE_TX_MAIN : BK4819_STATE_RX); }
 static void gpio(void *c, uint8_t pin, bool high) { bk4819_gpio(c, pin, high); }
 
+static void mic_gain(void *c, int8_t steps) { bk4819_set_mic(c, steps); }
+
 const superhet_main_ops_t bk4819_superhet_main = {
 	.idle = idle, .rx = rx, .to_if = to_if, .bandwidth = bandwidth, .rx_tone = rx_tone, .af = af, .af_gain = af_gain,
 	.tx_prepare = tx_prepare, .tx_tune = tx_tune, .tx_end = tx_end, .tail = tail, .tone = tone_start,
 	.tone_on = tone_on, .tone_key = tone_key, .dtmf = dtmf, .dmr_enter = dmr_enter, .dmr_leave = dmr_leave,
-	.dmr_tx_prepare = dmr_tx_prepare, .burst = burst, .gpio = gpio,
+	.dmr_tx_prepare = dmr_tx_prepare, .burst = burst, .gpio = gpio, .mic_gain = mic_gain,
 };
 
 static void lo_tune(void *c, uint32_t hz) { bk4819_lo_tune(c, hz); }
