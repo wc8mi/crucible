@@ -33,10 +33,6 @@ boards = ["db25d", "dm1701", "dm32", "dm36", "md9600", "mduv380"]
 # English; the flasher and the editor show site/i18n's flash.experimental.note.<id> (en.json must match note). To
 # drop the mark, delete the table.
 [[experimental]]
-id = "db25d"
-note = "FM receive volume is low. Only the radio's own speaker works for now; the speaker of the hand microphone does not."
-
-[[experimental]]
 id = "dm36"
 note = "Still needs work in RadioFoundry. The speaker has a noticeable hiss."
 
