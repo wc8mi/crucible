@@ -168,6 +168,14 @@ TESTS   += m17TxTest
 m17TxTest: m17TxTest.c $(M17) $(M17RX) $(wildcard $(CORE)/m17/*.h) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17TxTest.c $(M17) $(M17RX) $(FEC) -lm
 
+# D-STAR DV receive (core/dstar): the header against DM32-nxdn-p25's encoder and through bit errors, the stream, D-PRS,
+# the mbe2400 frame in D-STAR's channel order
+DSTAR   := $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_data.c
+TESTS   += dstarTest
+dstarTest: dstarTest.c $(DSTAR) $(wildcard $(CORE)/dstar/*.h) $(FEC) $(APRSLIB) $(NMEALIB) $(CORE)/mbe/mbe2400_frame.c
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_APRS=1 -DCONFIG_POSITION=1 -o $@ dstarTest.c $(DSTAR) $(FEC) $(APRSLIB) $(NMEALIB) \
+		$(CORE)/mbe/mbe2400_frame.c -lm
+
 # M17 voice and the Codec 2 benchmark (core/m17), on codec2-fixed-point: this tree's submodule, else
 # RFOUNDRY_THIRD_PARTY's (docs/dev/building.md "Worktrees")
 C2      := $(if $(wildcard $(ROOT)/third_party/codec2-fixed-point/src/codec2_fxp.c),$(ROOT)/third_party,$(RFOUNDRY_THIRD_PARTY))/codec2-fixed-point
@@ -220,7 +228,7 @@ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard 
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -o $@ p25TrunkTest.c $(P25TRUNK) -lm
 
 # The P25 voice path: engine frames through the full-rate decoder to PCM blocks (core/p25/p25Voice.c)
-TESTS   += p25VoiceTest p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest micMeterTest
+TESTS   += p25VoiceTest p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest micMeterTest sharedCodeTest sharedCodeTestNoMbe
 p25VoiceLevelTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/dsp/tx_level.h $(MBE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 # Diagnostic leveling remains available with transmit AGC and DC removal compiled out.
@@ -230,6 +238,13 @@ digitalAgcTest: digitalAgcTest.c $(CORE)/radio/digital_agc.h $(CORE)/audio/rx_ag
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_RX_AGC=1 '-DBOARDS_DIR="$(ROOT)/boards"' -o $@ digitalAgcTest.c $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c -lm
 micMeterTest: micMeterTest.c $(CORE)/dsp/mic_meter.h $(CORE)/dsp/dc_block.h $(CORE)/dsp/speech_meter.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ micMeterTest.c -lm
+# Code shared to save flash gives the same bits: the APRS modem on the MBE core's sine table (and on its own, the MBE
+# core off), the AMBE Golay codes on core/fec's decoder
+SHARED  := $(CORE)/aprs/afsk.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/ax25.c $(CORE)/dmr/ambe/ambeFec.c
+sharedCodeTest: sharedCodeTest.c $(SHARED) $(CORE)/mbe/mbe_tab.c $(CORE)/fec/golay_fix.h
+	$(CC) $(CFLAGS) -O2 -Wshadow -DCONFIG_P25=1 -o $@ sharedCodeTest.c $(SHARED) $(CORE)/mbe/mbe_tab.c -lm
+sharedCodeTestNoMbe: sharedCodeTest.c $(SHARED) $(CORE)/fec/golay_fix.h
+	$(CC) $(CFLAGS) -O2 -Wshadow -DCONFIG_P25=0 -o $@ sharedCodeTest.c $(SHARED) -lm
 
 txLevelTest: txLevelTest.c $(CORE)/dsp/dc_block.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/mic_gain.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ txLevelTest.c -lm
@@ -360,6 +375,7 @@ run: $(TESTS)
 	./nxdnTest | tail -1
 	./nxdnEngineTest | tail -1
 	./ysfTest | tail -1
+	./dstarTest | tail -1
 	./m17Test | tail -1
 	./m17EngineTest | tail -1
 	./m17TxTest | tail -1
@@ -373,6 +389,8 @@ run: $(TESTS)
 	./p25ViewTest
 	./txLevelTest
 	./micMeterTest
+	./sharedCodeTest
+	./sharedCodeTestNoMbe
 	./hrc6000AirTest
 	./radioKeysTest
 	./zoneShareTest
