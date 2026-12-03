@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""The Experimental squelch (docs/spec/radio-features.md 3.5) through the debug link: SETTING 39 turns it on and off,
+"""The Experimental squelch (docs/spec/radio-features.md 3.5) through the debug link: SETTING 125 turns it on and off,
 the core view shows it (set.tone_hold) and its counters since boot (tsq.*). Nothing transmits; the walk-around with a
 toned repeater is the manual check in features.toml."""
 import pytest
