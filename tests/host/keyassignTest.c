@@ -481,6 +481,55 @@ static void test_home_moves(void)
 #undef HM
 }
 
+// A side key added after the last one with its own default (a VOL key, u99: press Selector toggle, held Volume): a
+// codeplug saved before the update leaves its slot at Default, so it gets the board's new default; the keys before it
+// keep what was stored. A function set for it later is kept. keyassign_sends sees the default too
+static void test_appended_default(void)
+{
+	enum { K_P3 = 5, K_TONE, K_P4, K_P5, K_VOL };
+	static const keymap_entry_t b5[] = {
+		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+		{ K_P3, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+		{ K_TONE, ACT_AB, ACT_USER_2, false, false, 0 },
+		{ K_VOL, ACT_SELECTOR_TOGGLE, ACT_VOLUME, false, false, 0 },
+		{ K_P4, ACT_USER_1, ACT_USER_1, false, false, 0 },
+		{ K_P5, ACT_USER_4, ACT_USER_4, false, false, 0 },
+	};
+	static const uint8_t old_side[] = { K_P3, K_TONE, K_P4, K_P5 }, new_side[] = { K_P3, K_TONE, K_P4, K_P5, K_VOL };
+	keymap_entry_t m[6];
+	uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+	// Before the update: four keys, each set to something
+	keyassign_set(s, 0, false, KEYFN_POWER);
+	keyassign_set(s, 1, true, KEYFN_ZONE_UP);
+	keyassign_set(s, 2, false, KEYFN_SCAN);
+	keyassign_set(s, 3, false, KEYFN_TALK_TARGET);
+	keyassign_set(s, 3, true, KEYFN_ZONE_DOWN);
+	CHECK(keyassign_get(s, 4, false) == KEYFN_DEFAULT && keyassign_get(s, 4, true) == KEYFN_DEFAULT);
+	keyassign_build(b5, 6, new_side, 5, s, m);
+	CHECK(m[1].short_action == ACT_POWER && !m[1].raw_edges);
+	CHECK(m[2].short_action == ACT_AB && m[2].long_action == ACT_ZONE_UP);
+	CHECK(m[3].short_action == ACT_SELECTOR_TOGGLE && m[3].long_action == ACT_VOLUME);	// VOL: the new default
+	CHECK(m[4].short_action == ACT_SCAN && m[4].long_action == ACT_USER_1);
+	CHECK(m[5].short_action == ACT_TALK_TARGET && m[5].long_action == ACT_ZONE_DOWN);
+	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// Before VOL was a side key, its board entry still sent Selector toggle; with the old list no stored slot reaches it
+	CHECK(keyassign_sends(b5, 6, old_side, 4, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// VOL set to another function keeps it; its hold left at Default is still the volume screen
+	keyassign_set(s, 4, false, KEYFN_POWER);
+	keyassign_build(b5, 6, new_side, 5, s, m);
+	CHECK(m[3].short_action == ACT_POWER && m[3].long_action == ACT_VOLUME);
+	CHECK(!keyassign_sends(b5, 6, new_side, 5, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// Another key set to Selector toggle counts as the board default does
+	keyassign_set(s, 0, false, KEYFN_SELECTOR_TOGGLE);
+	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// No slots of ours (another firmware's): the board's key map, VOL's default with it
+	uint16_t none[KEYASSIGN_SLOTS] = { 0 };
+	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, none, ACT_SELECTOR_TOGGLE));
+	// A key on Default keeps its own entry, not build_entry's: the monitor key's hold stays the board's
+	CHECK(!keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_SELECTOR_TOGGLE));
+	CHECK(keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_EMERGENCY));
+}
+
 int main(void)
 {
 	test_marker();
@@ -495,6 +544,7 @@ int main(void)
 	test_board_defaults();
 	test_home_keys();
 	test_home_moves();
+	test_appended_default();
 	printf("# keyassignTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

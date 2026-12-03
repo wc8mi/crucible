@@ -1278,16 +1278,21 @@ bool ui_talk_step(int dir)
 // zones) chose another. With Knob sticky off that choice lasts until Back on Home or a power-off; on, it stays and is
 // saved. Before dual watch takes the event, so the job is the same on both Homes
 
-// Whether a key of this radio is set to Selector toggle: Knob sticky is for its choice, so it shows and works only then
+// Whether a key of this radio sends Selector toggle, set so in Settings > Keys or left on a board default that is:
+// Knob sticky is for its choice, so it shows and works only then. The key map in use, as keyassign_build makes it
 bool ui_knob_key_set(void)
 {
 #if CONFIG_KEY_ASSIGN
-	uint8_t n = (uint8_t)(2u * (board.side_key_count + board.home_key_count));
-	for (uint8_t k = 0; k < n && k <= UI_SET_KEY_LAST - UI_SET_KEY_FIRST; k++)
-		if (ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + k)) == KEYFN_SELECTOR_TOGGLE)
-			return true;
+	uint16_t slots[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER };
+	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {
+		keyassign_set(slots, r, false, (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2u * r)));
+		keyassign_set(slots, r, true, (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2u * r + 1u)));
+	}
+	return keyassign_sends(board.keymap, board.keymap_len, board.side_keys, board.side_key_count, board.home_keys,
+			       board.home_key_count, slots, ACT_SELECTOR_TOGGLE);
+#else
+	return ui_has_action(ACT_SELECTOR_TOGGLE);
 #endif
-	return false;
 }
 
 // Whether the selector has something to step: the knob, or Up/Down while a key is set to Selector toggle

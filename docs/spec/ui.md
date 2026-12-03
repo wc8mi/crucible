@@ -517,7 +517,9 @@ joins the cycle, the Knob list and the stored field's free value 3 with an offer
 
 Both rows are the last two of Settings > Keys, so Knob sticky can come and go without moving the focus. Knob is shown on
 a radio with `CAP_ENCODER`, or on any radio while a key is set to Selector toggle; Knob sticky only while a key is set
-to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`.
+to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`. "Set to Selector toggle"
+is the key map in use (`ui_knob_key_set`, `keyassign_sends`): a side key whose slot sets it, or one left at Default
+whose board key map sends `ACT_SELECTOR_TOGGLE` on a press or long press.
 
 | Event | Job after it |
 |---|---|
@@ -529,7 +531,7 @@ to Selector toggle (it keeps that key's choice). Knob offers Volume only with `U
 | Knob sticky turned on | the job now, which it saves |
 
 Sticky is in force only while it is on and a key is set to Selector toggle. The default is never written by a key.
-With the job Volume, the VOL key on Home gives the knob the channels for a while: toast "Knob: Channels", and the
+With the job Volume, the VOL key (`ACT_VOLUME`, a press or a long press) on Home gives the knob the channels for a while: toast "Knob: Channels", and the
 volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
 another job, VOL opens the volume screen as before.
 
