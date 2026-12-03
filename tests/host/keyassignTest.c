@@ -165,7 +165,7 @@ static void test_toggles(void)
 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
 	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SCAN_SKIP == 20 && KEYFN_MONITOR_TOGGLE == 21 &&
 	      KEYFN_BACK == 22 && KEYFN_YSF_ROOMS == 23 && KEYFN_KNOB_ZONE == 24 &&
-	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_SATELLITE == 26 && KEYFN_COUNT == 27);
+	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_SATELLITE == 26 && KEYFN_QUICK == 27 && KEYFN_OK == 28 && KEYFN_COUNT == 29);
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
 		CHECK(t[i].fn == t[i].value);
@@ -491,6 +491,51 @@ static void test_home_moves(void)
 #undef HM
 }
 
+// Quick menu and OK (u116): what each sends and where it may go, and keyassign_press_sends, which finds the Quick key
+// a radio still has on Home. A second QUICK key (a mic's P6 as a home key) keeps quick settings on a press, so the
+// long OK fallback stays off until it is moved too; a side key set to Quick menu does the same
+static void test_quick_ok(void)
+{
+	enum { K_P1 = 5, K_P6 = 6, K_P7 = 7 };
+	static const keymap_entry_t qb[] = {
+		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+		{ K_SK1, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+		{ K_P1, ACT_QUICK, ACT_QUICK, false, false, 0 },
+		{ K_P6, ACT_QUICK, ACT_QUICK, false, false, 0 },
+		{ K_P7, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },
+	};
+	enum { QN = sizeof(qb) / sizeof(qb[0]) };
+	static const uint8_t sk[] = { K_SK1 };
+	static const uint8_t home[] = { K_P1, K_P6, K_P7 };
+	uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+
+	CHECK(keyassign_action(KEYFN_QUICK) == ACT_QUICK && keyassign_action(KEYFN_OK) == ACT_SELECT);
+	CHECK(keyassign_allowed(KEYFN_QUICK, false) && !keyassign_allowed(KEYFN_QUICK, true));	// a long QUICK locks
+	CHECK(keyassign_allowed(KEYFN_OK, false) && keyassign_allowed(KEYFN_OK, true));
+	CHECK(keyassign_home_allowed(KEYFN_QUICK, false) && keyassign_home_allowed(KEYFN_OK, true));
+#define PS(a) keyassign_press_sends(qb, QN, sk, 1, home, 3, s, a)
+	CHECK(PS(ACT_QUICK) && PS(ACT_CONTEXT) && PS(ACT_SELECT) && !PS(ACT_MONITOR_TOGGLE));	// no marker: the map's
+	keyassign_set(s, 1, false, KEYFN_POWER);	// P1's press: P6 is still Quick
+	CHECK(PS(ACT_QUICK) && keyassign_home_moves(qb, QN, home, 3, 1, s, ACT_QUICK, false));
+	keyassign_set(s, 2, false, KEYFN_SCAN);		// P6's too: no Quick press is left
+	CHECK(!PS(ACT_QUICK));
+	keyassign_set(s, 2, true, KEYFN_QUICK);		// a hold of Quick menu doesn't count (not allowed: Default)
+	CHECK(!PS(ACT_QUICK));
+	keyassign_set(s, 0, false, KEYFN_QUICK);	// SK1 set to Quick menu
+	CHECK(PS(ACT_QUICK));
+	keyassign_set(s, 0, false, KEYFN_DEFAULT);
+	keyassign_set(s, 0, true, KEYFN_QUICK);		// a hold doesn't
+	CHECK(!PS(ACT_QUICK));
+	keyassign_set(s, 3, false, KEYFN_QUICK);	// P7 (a Context key) set to Quick menu on Home
+	CHECK(PS(ACT_QUICK) && !PS(ACT_CONTEXT));
+	keyassign_set(s, 0, true, KEYFN_OK);		// SK1 held: OK, a press-only check leaves it out
+	CHECK(PS(ACT_SELECT) && keyassign_sends(qb, QN, sk, 1, home, 3, s, ACT_SELECT));
+	keymap_entry_t m[QN];
+	keyassign_build(qb, QN, sk, 1, s, m);
+	CHECK(m[1].long_action == ACT_SELECT);
+#undef PS
+}
+
 // A side key added after the last one with its own default (a VOL key, u99: press Selector toggle, held Volume): a
 // codeplug saved before the update leaves its slot at Default, so it gets the board's new default; the keys before it
 // keep what was stored. A function set for it later is kept. keyassign_sends sees the default too
@@ -584,6 +629,7 @@ int main(void)
 	test_home_keys();
 	test_home_moves();
 	test_appended_default();
+	test_quick_ok();
 	printf("# keyassignTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

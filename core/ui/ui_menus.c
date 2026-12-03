@@ -7913,6 +7913,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_SATELLITE_TLE
 	KEYFN_SATELLITE,
 #endif
+	KEYFN_QUICK, KEYFN_OK,
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -7943,6 +7944,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_SATELLITE_TLE
 	TRN(SATELLITE_2, "Satellite"),
 #endif
+	TRN(KEYFN_VALUE_QUICK_MENU, "Quick menu"), TRN(KEYFN_VALUE_OK, "OK"),
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -7967,6 +7969,7 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #if CONFIG_SATELLITE_TLE
 	KEYFN_SATELLITE,
 #endif
+	KEYFN_OK,
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -7996,6 +7999,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #if CONFIG_SATELLITE_TLE
 	TRN(SATELLITE_2, "Satellite"),
 #endif
+	TRN(KEYFN_VALUE_OK, "OK"),
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };

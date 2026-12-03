@@ -83,11 +83,12 @@ static const hal_cps_t cps = {
 // Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the side keys with a function of their own.
 // VOL is last, so the stored functions of the keys before it keep their slots. P1 and P2 are QUICK and CONTEXT, which
 // the menus need: home keys after them (board.home_keys, roles 5 and 6, P2 first), programmable on Home only. The mic's
-// P6 and P7 stay QUICK and CONTEXT
+// P7 and P6, also CONTEXT and QUICK, are home keys after those (roles 7 and 8, appended so P1 and P2 keep their slots;
+// the nine roles are all there are): in the menus they stay QUICK and CONTEXT, and C and D under PTT on FM
 static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_VOL };
 static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "VOL" };
-static const uint8_t home_keys[] = { KEY_P2, KEY_P1 };
-static const char *const home_key_names[] = { "P2", "P1" };
+static const uint8_t home_keys[] = { KEY_P2, KEY_P1, KEY_MIC_P7, KEY_MIC_P6 };
+static const char *const home_key_names[] = { "P2", "P1", "Mic P7", "Mic P6" };
 
 // The support info (docs/spec/support-info.md 2): each RF chain's part and ID register as detection read them, then the
 // batch code the pair gives (hardware-db25d.md 4.8); the HR_C7000 is the MCU line

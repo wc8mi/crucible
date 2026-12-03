@@ -61,6 +61,9 @@ Set a side key to **Knob: zones** to go directly to the **Zone** job.
 
 Set a side key to **Satellite** to open the list of satellite passes. Refer to [Satellite](satellite.md).
 
+Set a side key to **Quick menu** to open the quick settings. Set a side key to **OK** to use it as the **OK** key. You
+can set **OK** for a push and for a hold.
+
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
 

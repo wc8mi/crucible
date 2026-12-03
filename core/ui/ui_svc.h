@@ -831,6 +831,9 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 // A home key whose own action is action (its press, or its long press with hold) does the user's function on Home
 // instead, so no home key sends action there (keyassign_home_moves; CONFIG_KEY_ASSIGN)
 bool ui_svc_home_key_moves(uint8_t action, bool hold);
+// Whether a key sends action on a press on Home, with the functions set in Settings > Keys (keyassign_press_sends;
+// without CONFIG_KEY_ASSIGN the key map's own presses)
+bool ui_svc_key_press_sends(uint8_t action);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
 
