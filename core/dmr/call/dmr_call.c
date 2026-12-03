@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR voice call stack (see dmr_call.h). Two independent halves share this file: the RX side (rx_*: is a call
 // on our slot, and do we play it) and the TX side (tx_*: from PTT to the modem's tx_done). RX bursts are ignored while
 // the modem transmits (their status can't be trusted then, docs/spec/dmr-modem.md 6.5).
@@ -179,7 +180,7 @@ static struct {
 	uint8_t tx_gps_at;	// tx_ta index of the GPS Info, 0xFF none
 	uint8_t tx_sf;		// superframes started in this transmission
 #if CONFIG_DMR_AES
-	bool tx_pi;		// a PI header still to send (tx_crypt_alg)
+	uint8_t tx_pi;		// PI headers still to send (tx_crypt_alg; DMR_CALL_TX_PI_HEADERS per over)
 	bool tx_crypt;		// this over is encrypted with tx_mi
 	uint32_t tx_mi;
 	uint32_t tx_crypt_n;	// voice bursts queued in this over
@@ -1468,7 +1469,7 @@ static void tx_fill(uint32_t now)
 			tx_pi_header(pi);
 			if (!tx_put(DMR_BURST_PI_HEADER, 0, true, pi, sizeof(pi)))
 				return;
-			s.tx_pi = false;
+			s.tx_pi--;
 			stats.tx_pi_headers++;
 			continue;
 		}
@@ -1601,7 +1602,7 @@ static void tx_start_voice(uint32_t now)
 	s.headers_left = DMR_CALL_TX_HEADERS;
 #if CONFIG_DMR_AES
 	s.tx_crypt = crypt;
-	s.tx_pi = crypt;
+	s.tx_pi = crypt ? DMR_CALL_TX_PI_HEADERS : 0u;
 	s.tx_mi = mi;
 	s.tx_crypt_n = 0;
 #endif
