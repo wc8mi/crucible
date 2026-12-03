@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UI's behavior without the RTOS: one navigation stack of screens, logical actions in, drawing out
 // (docs/ux/information-architecture.md, docs/spec/ui.md). ui.c runs it in the UI task; the host simulator
 // (tests/host/sim/ui_sim.c) runs the same code against a simulated radio, codeplug and display.
@@ -50,6 +51,7 @@ typedef struct {
 	uint32_t draws;		// frames drawn so far
 	bool strip_drawn;	// the last frame drew the status strip with the state pill or a merged title (P2)
 	bool dual;		// the UI runs dual watch: it has taken over a watch the debug link started
+	const char *knob;	// what a knob turn does on Home: "channel", "volume" or "zone" (docs/spec/ui.md 3)
 	int8_t volbar;		// the knob's volume bar shows this step, -1 = not shown
 	bool volbar_top;	// ... in the status strip: the last frame drew no hint row
 } ui_app_status_t;

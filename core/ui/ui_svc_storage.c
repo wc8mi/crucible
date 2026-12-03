@@ -325,6 +325,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 	case UI_SET_CLICK_SUPPRESS:
 		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
+	case UI_SET_KNOB_HOME:
+		return (SETTINGS_FIELD(trim_flags) & SETTINGS_KNOB_VOLUME) ? UI_KNOB_VOLUME : UI_KNOB_CHANNEL;
 	case UI_SET_SPEAKER:
 		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
 								SETTINGS_SPEAKER_SHIFT));
@@ -884,6 +886,14 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :
 						      (st->trim_flags | SETTINGS_NO_CLICK_SUPPRESS));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_HOME:
+		if (value != UI_KNOB_CHANNEL && value != UI_KNOB_VOLUME)
+			return false;
+		st = settings_begin();
+		st->trim_flags = (uint8_t)(value == UI_KNOB_VOLUME ? (st->trim_flags | SETTINGS_KNOB_VOLUME) :
+						     (st->trim_flags & ~SETTINGS_KNOB_VOLUME));
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_SPEAKER:

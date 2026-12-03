@@ -22,12 +22,24 @@ group. The radio saves each change immediately.
 | **Key repeat** | 120 ms |
 | **Up/Down on Home** | **Channel** |
 | **Hold Up/Down** | **Scan** |
+| **Knob** | **Channel** |
 
 **Hold Up/Down** sets what occurs when you hold **Up** or **Down** on the Home screen:
 
 - **Scan**: Push the key to go to the next channel. Hold the key to start a scan. Hold the key again to stop the scan.
 - **Fast step**: Hold the key to go through the channels quickly.
 - **Nothing**: Hold the key and nothing occurs.
+
+**Knob** sets what the knob does on the Home screen. The radio shows this setting only when it has a channel knob
+and no volume knob.
+
+- **Channel**: Turn the knob to go to the next channel. This is the default.
+- **Volume**: Turn the knob to change the volume. To change the channel with the knob, push **VOL** first. The knob
+  changes the channel until you stop for 3 seconds or push **Back**.
+
+Set a side key to **Knob: zones** to change the zone with the knob. Push the key. The radio shows **Knob: Zones**
+and **ZONE** on the status line. Turn the knob to go to the next zone. Push the key again to stop. When the radio
+starts, the knob uses the **Knob** setting.
 
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->

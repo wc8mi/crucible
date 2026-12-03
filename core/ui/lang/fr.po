@@ -484,6 +484,11 @@ msgid "Default: "
 msgstr "Par défaut : "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_VOLUME"
+msgid "Knob: Volume"
+msgstr "Bouton : volume"
+
+#: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
 msgid "Speed dial "
 msgstr "Appel abrégé "
@@ -797,6 +802,21 @@ msgstr "Déverrouillé"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B : VFO ou double veille"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "Pas de bouton sur cette radio"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "Bouton : zones"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "Bouton : canaux"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -4099,6 +4119,16 @@ msgid "15 min"
 msgstr "15 min"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_UPDOWN_CHANNEL"
+msgid "Channel"
+msgstr "Canal"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "TITLE_VOLUME"
+msgid "Volume"
+msgstr "Volume"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "Rien"
@@ -4173,15 +4203,15 @@ msgctxt "KEYFN_VALUE_BACK"
 msgid "Back"
 msgstr "Retour"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_KNOB_ZONES"
+msgid "Knob: zones"
+msgstr "Bouton : zones"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
 msgstr "Urgence"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_UPDOWN_CHANNEL"
-msgid "Channel"
-msgstr "Canal"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_HOLD_FAST_STEP"
@@ -4267,11 +4297,6 @@ msgstr "HP micro"
 msgctxt "SPEAKER_VALUE_BOTH"
 msgid "Both"
 msgstr "Les deux"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "TITLE_VOLUME"
-msgid "Volume"
-msgstr "Volume"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
@@ -4742,6 +4767,11 @@ msgstr "Répétition touche"
 msgctxt "SET_LABEL_UP_DOWN_ON_HOME"
 msgid "Up/Down on Home"
 msgstr "Haut/Bas en Accueil"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KNOB"
+msgid "Knob"
+msgstr "Bouton"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOLD_UP_DOWN"
@@ -5617,6 +5647,11 @@ msgstr "IDLE"
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_ZONE"
+msgid "ZONE"
+msgstr "ZONE"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_DUAL"
