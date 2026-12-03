@@ -2,9 +2,12 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // MD-9600 calibration as the RF code uses it (md9600.h; docs/spec/hardware-md9600.md 11, 19.8): the PA drive per power
-// level and the squelch thresholds, on top of the row reader (cal_md9600.h). The layout is unverified, so a row group
-// counts only when it looks plausible: PA drive present at every point and rising with the level, squelch thresholds
-// present and level 1 apart from level 9. Anything else refuses transmit or leaves the noise reading unscaled.
+// level and the squelch thresholds, on top of the row reader (cal_md9600.h). The layout is unverified, so the squelch
+// rows count only when they look plausible: present and level 1 apart from level 9, else the noise reading stays
+// unscaled. The PA rows are judged where they are used: a power level is refused only when the row it is built from
+// holds no value at the frequency, isn't above the row below it, or would drive no harder than the level below. A bad
+// point elsewhere in the band, or rows that don't fit the measured shape, once refused every level on the whole band
+// (hardware-md9600.md 5.6).
 #include "md9600.h"
 
 // The factory PA rows, lowest first
@@ -109,16 +112,21 @@ static uint16_t x16(int32_t v)
 	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
 }
 
-// A PA row at hz from its points (own values in place of the factory's where own has them), on the factory curve
+// A PA row at hz from its points (own values in place of the factory's where own has them), on the factory curve.
+// Only when the points the value is read from hold one (neither 0xFF nor 0x00, as md9600_cal_row_near): a bad point
+// elsewhere in the band leaves this frequency alone
 static bool pa_row_at(uint32_t hz, const uint8_t *own, uint8_t row, uint16_t *dac)
 {
-	uint8_t band = band_of_hz(hz);
-	int32_t v[9];
-	if (row >= MD9600_FACTORY_PA_ROWS || !pa_ok(band, own)) {
+	uint8_t band = band_of_hz(hz), lo;
+	int32_t v[9] = { 0 };
+	if (row >= MD9600_FACTORY_PA_ROWS) {
 		return false;
 	}
-	for (uint8_t i = 0; i < points(band); i++) {
-		(void)pa_point(band, own, row, i, &v[i]);	// pa_ok read every point
+	uint8_t n = md9600_cal_curve_points(band == MD9600_VHF, hz, &lo);
+	for (uint8_t i = lo; i < lo + n; i++) {
+		if (!pa_point(band, own, row, i, &v[i]) || v[i] == 0 || v[i] == 0xFF) {
+			return false;
+		}
 	}
 	*dac = x16(md9600_cal_curve(band == MD9600_VHF, v, hz));
 	return *dac != 0;
@@ -129,35 +137,48 @@ bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac)
 	return pa_row_at(hz, md9600_pa_tune_own(band_of_hz(hz)), row, dac);
 }
 
+// A level's drive, judged level by level (hardware-md9600.md 5.6): every level needs the front-end row and the lowest
+// PA row at this frequency, so a band the factory never set up for transmit stays refused. L, M, H and H+ each stand
+// on their own row (rows 0-3, H+ a step over row 3), refused when that row holds no value here, isn't above the row
+// below it where that one has a value, or drives no harder than the highest level under it that transmits
 static bool apc(uint32_t hz, const uint8_t *own, uint8_t power, uint16_t *dac)
 {
-	uint8_t band = band_of_hz(hz);
-	const pa_band_t *b = &pa_band[band];
-	uint16_t row[MD9600_FACTORY_PA_ROWS], lv[MD9600_POWER_LEVELS];
-	if (power >= MD9600_POWER_LEVELS) {
+	const pa_band_t *b = &pa_band[band_of_hz(hz)];
+	int32_t v;
+	uint16_t row[MD9600_FACTORY_PA_ROWS];
+	if (power >= MD9600_POWER_LEVELS || !md9600_cal_row(MD9600_CAL_RX_TUNE, hz, &v) ||
+	    !pa_row_at(hz, own, 0, &row[0])) {
 		return false;
 	}
-	for (uint8_t r = 0; r < MD9600_FACTORY_PA_ROWS; r++) {
-		if (!pa_row_at(hz, own, r, &row[r])) {
-			return false;
+	if (power == LV_MIN) {
+		*dac = b->low;
+		return true;
+	}
+	uint16_t below = b->low;	// the highest drive under this level that transmits
+	bool have = true;		// the row under this one holds a value here
+	for (uint8_t l = LV_L; l <= power; l++) {
+		uint8_t r = (uint8_t)(l - LV_L);
+		bool has = r == 0u || pa_row_at(hz, own, r, &row[r]);
+		bool ok = has && !(r > 0u && have && row[r] <= row[r - 1u]);
+		uint16_t d = 0;
+		if (ok) {
+			// H+ follows the radio's own top row (the rows differ between radios), up to the most drive we give the
+			// PA: the output is flat well before it (2250 gave 47.1 W), so a row past it gets the most and still
+			// transmits
+			uint32_t t = (uint32_t)row[r] + (l == LV_TOP ? b->top_step : 0u);
+			d = (uint16_t)(t > MD9600_APC_MAX ? MD9600_APC_MAX : t);
+			ok = d > below;
 		}
-	}
-	lv[LV_MIN] = b->low;
-	for (uint8_t r = 0; r < 3u; r++) {
-		lv[LV_L + r] = row[r];
-	}
-	// The top level follows the radio's own top row (the rows differ between radios), up to the most drive we give the
-	// PA: the output is flat well before it (2250 gave 47.1 W), so a row past it gets the most and still transmits
-	uint32_t top = (uint32_t)row[MD9600_FACTORY_PA_ROWS - 1u] + b->top_step;
-	lv[LV_TOP] = (uint16_t)(top > MD9600_APC_MAX ? MD9600_APC_MAX : top);
-	// A radio whose rows don't fit transmits on no level rather than on a wrong one: rows not rising over -L
-	for (uint8_t l = 1; l < MD9600_POWER_LEVELS; l++) {
-		if (lv[l] <= lv[l - 1u]) {
-			return false;
+		if (l == power) {
+			*dac = d;
+			return ok;
 		}
+		if (ok) {
+			below = d;
+		}
+		have = has;
 	}
-	*dac = lv[power];
-	return true;
+	return false;
 }
 
 bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)

@@ -14,6 +14,7 @@
 #include "aprs/aprs_fmt.h"
 #include "font.h"
 #include "fmt.h"
+#include "radio/tone_search.h"
 #include "text_edit.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
@@ -6399,7 +6400,7 @@ static const ui_scr_def_t parrot_screen = {
 #if CONFIG_BACKLIGHT_TEST
 // A bench tool (docs/testing/backlight-curve.md), so its text is untranslated. OK steps through the pages the board
 // has; each draws the boot splash with its reading.
-// 1, the PWM compare value (the board's raw hooks): the knob steps 1; Up / Down 1 on a knob with end stops, else 50;
+// 1, the board's raw duty setting (its raw hooks), 0 off to backlight_raw_max full: the knob steps 1; Up / Down 1 on a knob with end stops, else 50;
 //    digits type a value, applied at as many digits as the maximum has (# applies fewer, BACK takes one back); * the
 //    rate; OK held flips to full and back. Shows the duty and the on and off time a period.
 // 2, the brightness, 0-100 % in 10 % steps: kept as the setting on leaving it (10 % for 0).
@@ -6512,7 +6513,7 @@ static void bt_leave(void)
 
 static void bt_draw(void)
 {
-	char a[24], b[24];
+	char a[24], b[32];
 	sbuf_t sa, sb;
 	sb_init(&sa, a, sizeof a);
 	sb_init(&sb, b, sizeof b);
@@ -6525,42 +6526,45 @@ static void bt_draw(void)
 		sb_u32(&sb, bt_hz, 1);
 		sb_str(&sb, " Hz");
 	} else {
-		// "7324 Hz CV 2137" / "52.1% 71.2/65.3us" (on / off time a period); "CV 21_" while typing; "full" held
+		// "52.1% 7324 Hz" / "2137/4096 71.2/65.3us": the duty and rate, then the board's raw setting over its
+		// maximum and the on / off time a period. "213_/4096" while typing; "full" held
 		uint32_t max = bt_disp()->backlight_raw_max;
 		uint16_t raw = bt_full ? (uint16_t)max : bt_raw;
-		if (bt_hz != 0) {
-			sb_u32(&sa, bt_hz, 1);
-			sb_str(&sa, " Hz ");
-		}
-		sb_str(&sa, "CV ");
-		if (bt_ndig != 0) {
-			sb_u32(&sa, bt_typed, bt_ndig);
-			sb_chr(&sa, '_');
-		} else {
-			sb_u32(&sa, raw, 1);
-		}
 		if (bt_full) {
-			sb_str(&sb, "full");
+			sb_str(&sa, "full");
 		} else {
 			uint32_t pm = (uint32_t)raw * 1000u / max;	// duty, 0.1 %
-			sb_u32(&sb, pm / 10u, 1);
+			sb_u32(&sa, pm / 10u, 1);
+			sb_chr(&sa, '.');
+			sb_u32(&sa, pm % 10u, 1);
+			sb_chr(&sa, '%');
+		}
+		if (bt_hz != 0) {
+			sb_chr(&sa, ' ');
+			sb_u32(&sa, bt_hz, 1);
+			sb_str(&sa, " Hz");
+		}
+		if (bt_ndig != 0) {
+			sb_u32(&sb, bt_typed, bt_ndig);
+			sb_chr(&sb, '_');
+		} else {
+			sb_u32(&sb, raw, 1);
+		}
+		sb_chr(&sb, '/');
+		sb_u32(&sb, max, 1);
+		if (bt_hz != 0 && bt_ndig == 0 && !bt_full) {
+			uint32_t period = 1000000000u / bt_hz;	// ns
+			uint32_t on = (uint32_t)((uint64_t)raw * 1000000000u / ((uint64_t)bt_hz * max));
+			uint32_t off = period > on ? period - on : 0;
+			sb_chr(&sb, ' ');
+			sb_u32(&sb, on / 1000u, 1);
 			sb_chr(&sb, '.');
-			sb_u32(&sb, pm % 10u, 1);
-			sb_chr(&sb, '%');
-			if (bt_hz != 0) {
-				uint32_t period = 1000000000u / bt_hz;	// ns
-				uint32_t on = (uint32_t)((uint64_t)raw * 1000000000u / ((uint64_t)bt_hz * max));
-				uint32_t off = period > on ? period - on : 0;
-				sb_chr(&sb, ' ');
-				sb_u32(&sb, on / 1000u, 1);
-				sb_chr(&sb, '.');
-				sb_u32(&sb, on % 1000u / 100u, 1);
-				sb_chr(&sb, '/');
-				sb_u32(&sb, off / 1000u, 1);
-				sb_chr(&sb, '.');
-				sb_u32(&sb, off % 1000u / 100u, 1);
-				sb_str(&sb, "us");
-			}
+			sb_u32(&sb, on % 1000u / 100u, 1);
+			sb_chr(&sb, '/');
+			sb_u32(&sb, off / 1000u, 1);
+			sb_chr(&sb, '.');
+			sb_u32(&sb, off % 1000u / 100u, 1);
+			sb_str(&sb, "us");
 		}
 	}
 	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
@@ -7216,11 +7220,115 @@ static const ui_scr_def_t power_screen = {
 
 #endif
 
+#if CONFIG_TONE_SEARCH
+// ======================= Tone search (radio/tone_search.h) =======================
+
+// The radio core starts a search only on FM receive, with nothing else moving the receiver (radio_req_tone_search)
+static bool tsearch_can(void)
+{
+	const radio_view_t *v = ui_view();
+	return v->ch.mode == RADIO_MODE_FM && !v->am && !v->bcast && !v->hotspot && !v->monitor && v->state != RS_TX &&
+	       !ui_st.scanning
+#if CONFIG_DUAL_WATCH
+	       && !ui_st.dual.on
+#endif
+	       ;
+}
+
+enum { TS_CTCSS, TS_DCS, TS_USE, TS_SAVE, TS_COUNT };
+
+// Save to channel only on a saved channel: the VFO keeps its tone itself
+static uint16_t tsearch_count(void)
+{
+	const radio_view_t *v = ui_view();
+	return v->vfo || v->channel_number == 0 ? TS_SAVE : TS_COUNT;
+}
+
+static void tsearch_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[TS_COUNT] = { TRN(TSEARCH_ROW_CTCSS, "Search CTCSS"), TRN(TSEARCH_ROW_DCS, "Search DCS"),
+						 TRN(TSEARCH_ROW_USE, "Use for RX"), TRN(ACT_ROW_SAVE_TO_CHANNEL, "Save to channel") };
+	const radio_view_t *v = ui_view();
+	if (i >= TS_COUNT)
+		return;
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (i) {
+	case TS_USE:
+		if (v->tone_search == TONE_SEARCH_FOUND)
+			sb_tone(&b, &v->tone_search_found);
+		else
+			it->flags |= UI_ITEM_DIM;
+		break;
+	case TS_SAVE:
+		sb_tone(&b, &v->ch.rx_tone);	// what a save keeps: the RX tone in use now
+		if (!v->temporary)
+			it->flags |= UI_ITEM_DIM;
+		break;
+	default:
+		break;
+	}
+}
+
+static const char *tsearch_body(void)
+{
+	switch (ui_view()->tone_search) {
+	case TONE_SEARCH_WAIT: return TR(TSEARCH_BODY_WAIT, "Waiting for a signal");
+	case TONE_SEARCH_CHECK: return TR(TSEARCH_BODY_CHECK, "Searching");
+	case TONE_SEARCH_FOUND: return TR(TSEARCH_BODY_FOUND, "Tone found");
+	case TONE_SEARCH_NONE: return TR(TSEARCH_BODY_NONE, "No tone found");
+	default: return TR(TSEARCH_BODY_IDLE, "Listen to a station, then search");
+	}
+}
+
+static void tsearch_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	switch (i) {
+	case TS_CTCSS:
+	case TS_DCS:
+		if (tsearch_can())
+			radio_req_tone_search(i == TS_CTCSS ? RADIO_TONE_SEARCH_CTCSS : RADIO_TONE_SEARCH_DCS);
+		else
+			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
+		break;
+	case TS_USE:
+		if (ui_view()->tone_search == TONE_SEARCH_FOUND) {
+			radio_req_tone_search(RADIO_TONE_SEARCH_USE);	// a temporary change: Save to channel keeps it
+			ui_toast(TR(TSEARCH_TOAST_USED, "RX tone set"));
+		} else {
+			ui_toast(TR(TSEARCH_TOAST_NOTHING, "Search first"));
+		}
+		break;
+	case TS_SAVE:
+		if (ui_try_save_channel())
+			ui_pop();
+		break;
+	default:
+		break;
+	}
+}
+
+static void tsearch_leave(void)
+{
+	radio_req_tone_search(RADIO_TONE_SEARCH_CANCEL);	// a search ends with the screen; the detector gets its tone back
+}
+
+static const ui_scr_def_t tsearch_screen = {
+	.name = "tonesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TSEARCH_TITLE, "Tone search"),
+	.hint = TRN(HINT_BACK, "Back"),
+	.count = tsearch_count, .item = tsearch_item, .body = tsearch_body, .select = tsearch_select,
+	.leave = tsearch_leave,
+};
+#endif
+
 // ======================= Tools =======================
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS, T_COUNT };
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
+       T_TONE_SEARCH, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7230,7 +7338,7 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF);
+	       (i != T_ROOMS || CONFIG_YSF) && (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH)));
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7277,7 +7385,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms") };
+					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7346,6 +7454,12 @@ static void tools_item(uint16_t row, ui_item_t *it)
 		if (ui_view()->ch.mode != RADIO_MODE_YSF)
 			it->flags |= UI_ITEM_DIM;	// a YSF channel's: OK says so
 		break;
+#if CONFIG_TONE_SEARCH
+	case T_TONE_SEARCH:
+		if (!tsearch_can())
+			it->flags |= UI_ITEM_DIM;	// OK says why
+		break;
+#endif
 #if CONFIG_ZONE_SHARE
 	case T_ZONE_OFFER: {
 		ui_zone_offer_t o;
@@ -7385,6 +7499,14 @@ static void tools_select(uint16_t row, bool hold)
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
 #if CONFIG_YSF
 	case T_ROOMS: ui_rooms_open(); break;
+#endif
+#if CONFIG_TONE_SEARCH
+	case T_TONE_SEARCH:
+		if (tsearch_can())
+			ui_push(SCR_TONE_SEARCH, 0);
+		else
+			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
+		break;
 #endif
 	default: break;
 	}
@@ -8807,6 +8929,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_MESSAGE_TONE:
 		return (feats() & UI_FEAT_SMS) || CONFIG_APRS_AFSK ? NULL :
 			TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build");
+	case UI_SET_MASTER_POWER:
+		return board.power_count > 1 ? NULL : TR(SET_WHY_ONE_POWER_LEVEL, "This radio has one power level");
 	case UI_SET_VIBRATE:
 		return feats() & UI_FEAT_VIBRATE ? NULL :
 			TR(SET_WHY_NO_VIBRATION_MOTOR, "This radio has no vibration motor");
@@ -8901,7 +9025,6 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 	if (s->id == UI_SET_P25_TG)
 		*hi = P25_TG_ALL - 1;		// and All past it (group_key)
 #endif
-
 }
 
 // A long list (the TX levels' 32) is edited with Up and Down: OK opens it, each step through its values (no wrapping)
@@ -9966,6 +10089,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_M17 && CONFIG_UI_SETTINGS
 	[SCR_M17_TARGET] = &m17_target_screen,
+#endif
+#if CONFIG_TONE_SEARCH
+	[SCR_TONE_SEARCH] = &tsearch_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

@@ -110,7 +110,7 @@ typedef struct {
 	// Appended for the UI's settings (docs/spec/ui.md 4). The radio core's DMR reply window belongs with the rs_
 	// fields (taken only when rs_stored is 1); the others are the UI's
 	uint8_t rs_reply_s;		// radio_settings_t.reply_s: 0-30 s, SETTINGS_UNSET8 = the codeplug's hang times
-	uint8_t mic_gain;		// 0-10 (5 = as the board sets it); kept only: no board takes it yet
+	uint8_t mic_gain;		// 0-10 (5 = as the board sets it); radio_set_mic_gain() at start-up
 	uint16_t auto_lock_s;		// lock the keys after this long without a key press, 0 = never
 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
@@ -156,7 +156,7 @@ typedef struct {
 					// bits 0-2 the path into aprs_path, aprs_path_t + 1, bits 3-7 the SSID into
 					// aprs_ssid, + 1; 0 = none yet. A different one in the codeplug replaces ours.
 					// Through settings_aprs_cp_path / _ssid
-	uint8_t volume;			// speaker volume on radios without a knob: 0 = the default, else 0x80 | (step + 1)
+	uint8_t volume;			// speaker volume on radios without a knob: 0 = the default, else 0xC0 | (step + 1)
 					// (step 0..RADIO_VOLUME_MAX, 0 = mute); 1..11 = a step 0..10 of the first version
 					// (was reserved6, radio.h RADIO_VOLUME_*, radio_volume_step)
 	// APRS (core/aprs/aprs.h aprs_cfg_t, docs/spec/aprs.md 11); taken only when aprs_stored is 1, else the defaults

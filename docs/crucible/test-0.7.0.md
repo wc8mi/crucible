@@ -12,8 +12,7 @@ radio first. Results go in the card (Regula) and the bring-up records (`tools/br
 | TX-load | Transmits into a dummy load, with a wattmeter |
 | TX-2 | Transmits to a second radio, which listens |
 
-Cards marked *pending* are not merged yet: test them only on a build that has them. Rows marked *if merged* are for
-a card that may not be in 0.7.0.
+Cards marked *pending* are not merged yet: test them only on a build that has them.
 
 ## MD-9600
 
@@ -35,7 +34,7 @@ a card that may not be in 0.7.0.
 | 14 | u92 *pending* | Selector toggle on a key, Up/Down on Home is Channel, knob on zones: press Up and Down | Each press steps one zone; with no key on Selector toggle they step channels | RX |
 | 15 | u81 | PTT on each power level, both bands | Each level keys (no level refused that worked before); the five names stay -L to H+ | TX-load |
 | 16 | u81 | FM channel, Mic AGC off, Mic gain at two settings; second radio listens | The FM level changes with Mic gain. With Mic AGC on, Mic gain is dimmed and the level stays | TX-2 |
-| 17 | u83 *if merged* | As DB25-D 10 and 11 | As DB25-D 10 and 11. The detector settle times on this radio are not tested yet: note a wrong or slow result | RX |
+| 17 | u83 | As DB25-D 10 and 11 | As DB25-D 10 and 11. The detector settle times on this radio are not tested yet: note a wrong or slow result | RX |
 | 18 | u76 | PTT on a P25, NXDN, YSF and M17 channel; second radio listens | You hear the talk permit when voice goes on air; the other radio does not hear it | TX-2 |
 | 19 | u76 | Second radio calls you on each mode | The call end tone when its call ends | TX-2 |
 
@@ -55,8 +54,8 @@ a card that may not be in 0.7.0.
 | 8a | u92 *pending* | Settings > Keys > Knob: Zone; then a key on Selector toggle, press it | Knob: Zone steps zones. The toggle goes Channels, Volume, Zones | RX |
 | 8b | u92 *pending* | As MD-9600 12 to 14 | As MD-9600 12 to 14 | RX |
 | 9 | u81 | A CTCSS channel with the tone and without it | Squelch opens only with the right tone | TX-2 (or a repeater) |
-| 10 | u83 *if merged* | FM, a repeater with a known CTCSS tone, Tools > Tone search > Search CTCSS | It finds the tone (not the next one below); Use for RX opens squelch | RX |
-| 11 | u83 *if merged* | The same with a DCS repeater, Search DCS | It finds the code. Note: the BK4819 settle times are not tested yet | RX |
+| 10 | u83 | FM, a repeater with a known CTCSS tone, Tools > Tone search > Search CTCSS | It finds the tone (not the next one below); Use for RX opens squelch | RX |
+| 11 | u83 | The same with a DCS repeater, Search DCS | It finds the code. Note: the BK4819 settle times are not tested yet | RX |
 | 11a | u82 | A DMR repeater with traffic | At each new call, the right caller is shown, not the one before | RX |
 | 12 | u76 | PTT on a P25 or M17 channel; second radio listens | A short beep, then the radio keys; the first word is not cut; the other radio does not hear the beep | TX-2 |
 
@@ -66,7 +65,7 @@ a card that may not be in 0.7.0.
 |---|---|---|---|---|
 | 1 | u81 | PTT on each power level, UHF and VHF | The names are 500mW, 1W, 2.5W, 5W, 8W (VHF: 9W) and the power rises; note each reading | TX-load |
 | 2 | u76 | As DB25-D 12 | As DB25-D 12 | TX-2 |
-| 3 | u83 *if merged* | As DB25-D 10 and 11 | As DB25-D 10 and 11 | RX |
+| 3 | u83 | As DB25-D 10 and 11 | As DB25-D 10 and 11 | RX |
 | 4 | u82 | Second radio sends an encrypted DMR call (AES or Basic privacy with the key in both); start the call first, then change this radio to the channel | This radio joins the call and decrypts it | TX-2 |
 | 5 | u82 | A DMR repeater with traffic | Calls are heard as in v0.6.0, no missed calls | RX |
 
@@ -75,7 +74,7 @@ a card that may not be in 0.7.0.
 | # | Card | Do | Expect | Mark |
 |---|---|---|---|---|
 | 1 | u81 | As MD-9600 16 | As MD-9600 16 | TX-2 |
-| 2 | u83 *if merged* | As DB25-D 10 and 11 | As DB25-D 10 and 11. The AT1846S settle times are not tested yet | RX |
+| 2 | u83 | As DB25-D 10 and 11 | As DB25-D 10 and 11. The AT1846S settle times are not tested yet | RX |
 | 3 | u91 | Note the loudness, install 0.7.0 | The same loudness; the bar has 32 steps | RX |
 
 ## Any one radio: satellite

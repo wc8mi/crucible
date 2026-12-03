@@ -274,7 +274,7 @@ typedef enum {
 // radio_roam_view_t.state (= roam_state_t in radio/roam.h)
 enum { RROAM_STATE_OFF, RROAM_STATE_WATCH, RROAM_STATE_SEARCH, RROAM_STATE_LOCKED, RROAM_STATE_SURVEY };
 
-// Roaming for the screens and the debug link
+// Roaming for the screens: what they show, in every view copy (radio_view_t.roam)
 typedef struct {
 	bool zone_on;		// the current zone is a roaming zone
 	uint8_t state;		// roam_state_t: 0 off (not active here), 1 watch, 2 search, 3 locked
@@ -286,20 +286,25 @@ typedef struct {
 	uint8_t home;		// the site the user picked
 	int16_t rssi_dbm;	// the current site's average, 0 = unknown
 	bool weak;		// that average is below the threshold
-	uint32_t searches, roams, stays, aborts, probes, triggers;
+	uint8_t visit;		// the site a survey visit or search is on, 0xFF = none
+	uint8_t win_conf;	// the shared beacon window: 0 unknown, 1 from one beacon, 2+ confirmed
+	uint8_t confirm;	// a confirm visit planned to this site + 1, 0 = none
+	uint32_t roams;		// moves to another site
+} radio_roam_view_t;
+
+// ... and the rest, for the debug link: radio_with_roam_detail, one copy (the view itself is copied by every task)
+typedef struct {
+	uint32_t searches, stays, aborts, probes, triggers;
 	uint16_t site_number[RADIO_ROAM_SITES];	// codeplug channel numbers
 	int16_t site_rssi[RADIO_ROAM_SITES];	// last measurement (the current site: its average), 0 = none
 	// The survey (docs/spec/dmr-roaming.md 4.8 - 4.10)
-	uint8_t visit;		// the site a survey visit or search is on, 0xFF = none
-	uint8_t win_conf;	// the shared beacon window: 0 unknown, 1 from one beacon, 2+ confirmed
 	uint32_t win_next_ms;	// ms until the next window, 0 = not known
-	uint8_t confirm;	// a confirm visit planned to this site + 1, 0 = none
 	uint32_t surveys, visits, cuts, beacons, confirms;
 	int16_t site_surv[RADIO_ROAM_SITES];	// the survey's average, 0 = none / not heard
 	uint16_t site_age_s[RADIO_ROAM_SITES];	// s since the survey measured it, 0xFFFF = never
 	uint32_t site_phase_ms[RADIO_ROAM_SITES];	// its last beacon's start in the interval (ms), UINT32_MAX = unknown
 	uint16_t site_fresh16;	// bit i: site i's survey data is fresh
-} radio_roam_view_t;
+} radio_roam_detail_t;
 #endif
 
 #if CONFIG_DMR_TRUNK
@@ -541,6 +546,10 @@ typedef struct {
 				// back, the VFO in FM instead
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
+#if CONFIG_TONE_SEARCH
+	uint8_t tone_search;		// tone_search_phase_t (radio/tone_search.h): Tools > Tone search
+	subtone_t tone_search_found;	// TONE_SEARCH_FOUND: the tone or code heard
+#endif
 	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
 				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
 	bool sat_dual_paused;	// a satellite session paused dual watch (radio_sm_satellite_prepare): the UI leaves the
@@ -670,6 +679,10 @@ bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size);
 // must be short and take no other lock
 void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx);
 #endif
+#if CONFIG_DMR_ROAMING
+// Roaming's detail (radio_roam_detail_t) to fn, under the view's lock: fn formats it, keeps no pointer
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *d, void *ctx), void *ctx);
+#endif
 // Bumped on every visible change, so the UI can redraw only when needed
 uint32_t radio_view_serial(void);
 
@@ -740,6 +753,15 @@ void radio_req_reload(void);			// the settings' preferences changed (squelch, ma
 // Refused on DMR channels, while transmitting, and for tones tones_valid() rejects
 void radio_req_bandwidth(radio_bw_t bw);
 void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RADIO_TONE_RX or RADIO_TONE_BOTH
+#if CONFIG_TONE_SEARCH
+// Tools > Tone search (radio/tone_search.h). Start a search on the current FM receive frequency (refused while
+// transmitting, scanning, monitoring, on a hotspot, in AM or broadcast FM, or on a board without CAP_TONE_SEARCH), end
+// it, or use the tone found as the channel's RX tone (a temporary change, as radio_req_tone)
+typedef enum {
+	RADIO_TONE_SEARCH_CANCEL, RADIO_TONE_SEARCH_CTCSS, RADIO_TONE_SEARCH_DCS, RADIO_TONE_SEARCH_USE
+} radio_tone_search_t;
+void radio_req_tone_search(radio_tone_search_t cmd);
+#endif
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF
 // (CONFIG_YSF). On a channel a temporary change; in the VFO its own, kept with it (a saved P25, NXDN or YSF VFO comes back in its default
@@ -875,8 +897,8 @@ bool radio_dtmf_ready(void);
 // the debug link and the boards' tables follow it. A radio without a volume knob (radio_volume_soft(): the board has
 // the hook and hal_power_t.volume() reports -1) is set by the stored step; a radio whose MCU reads the knob follows
 // the knob unless the debug link overrides it (radio_req_volume_override)
-#define RADIO_VOLUME_MAX	16
-#define RADIO_VOLUME_DEFAULT	8
+#define RADIO_VOLUME_MAX	32
+#define RADIO_VOLUME_DEFAULT	16	// half way: the loudness of step 8 of the 16-step version
 #define RADIO_VOLUME_KNOB	0xFF	// the debug link's "back to the knob" (and, with no knob, back to the default)
 typedef enum {
 	RVOL_NONE,		// no hook: an analog volume the MCU can't set (it may still read the knob)
@@ -904,8 +926,9 @@ static inline uint8_t radio_volume_step_of(uint8_t percent)
 	unsigned s = (percent * RADIO_VOLUME_MAX + 50u) / 100u;
 	return (uint8_t)(percent == 0 ? 0 : s < 1 ? 1 : s > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : s);
 }
-// settings_t.volume (0 = default, else a stored step) to a step, and back. A byte written by the 0..10 version (1..11)
-// is scaled to the new range; the new form has bit 7 set
+// settings_t.volume (0 = default, else a stored step) to a step, and back. The current form is 0xC0 | (step + 1). The
+// older forms read scaled to this range: 0x80 | (step + 1) of the 16-step version, and 1..11 of the 0..10 version. The
+// next save writes the current form
 uint8_t radio_volume_step(uint8_t stored);
 uint8_t radio_volume_stored(uint8_t step);
 // A beep's level when the MCU sets the speaker volume (the board has hal_radio_t.volume) and that volume doesn't
@@ -915,7 +938,7 @@ uint8_t radio_beep_level(uint8_t cap, int16_t volume_percent);
 // The volume step above which beeps stop getting louder on a radio whose volume scales the PCM path (volume_pcm with
 // hal_radio_t.volume_db10): higher steps make the voice louder, not the beeps. The speaker's volume itself never
 // changes for a beep
-#define RADIO_BEEP_VOLUME_STEP	7
+#define RADIO_BEEP_VOLUME_STEP	14	// 44 %: step 7 of the 16-step version
 // A beep's level on such a radio: level softened by the gain the volume gives over the cap step's (db10_now - db10_cap,
 // in tenths of a dB), so the beep sounds as loud as at the cap step. At or below the cap: level. At least 1 while level
 // isn't 0

@@ -97,7 +97,8 @@ bool md9600_cal_valid(void)
 	return calblock_ok(&cal);
 }
 
-bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value)
+// The row's value at hz; with near, only from measured points (calblock_row_near)
+static bool row_read(md9600_cal_row_t row, uint32_t hz, int32_t *value, bool near)
 {
 	if ((unsigned)row >= MD9600_CAL_ROW_COUNT) {
 		return false;
@@ -110,7 +111,17 @@ bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value)
 		.first_hz = vhf ? VHF_FIRST_HZ : UHF_FIRST_HZ,
 		.step_hz = vhf ? VHF_STEP_HZ : UHF_STEP_HZ,
 	};
-	return calblock_row_at(&cal, &r, hz, value);
+	return near ? calblock_row_near(&cal, &r, hz, value) : calblock_row_at(&cal, &r, hz, value);
+}
+
+bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value)
+{
+	return row_read(row, hz, value, false);
+}
+
+bool md9600_cal_row_near(md9600_cal_row_t row, uint32_t hz, int32_t *value)
+{
+	return row_read(row, hz, value, true);
 }
 
 bool md9600_cal_row_point(md9600_cal_row_t row, bool vhf, uint8_t i, uint8_t *value)
@@ -136,6 +147,12 @@ int32_t md9600_cal_curve(bool vhf, const int32_t *v, uint32_t hz)
 {
 	return vhf ? cal_curve_grid_at(VHF_FIRST_HZ, VHF_STEP_HZ, v, VHF_POINTS, hz, CURVE)
 		   : cal_curve_grid_at(UHF_FIRST_HZ, UHF_STEP_HZ, v, UHF_POINTS, hz, CURVE);
+}
+
+uint8_t md9600_cal_curve_points(bool vhf, uint32_t hz, uint8_t *lo)
+{
+	return vhf ? cal_curve_grid_points(VHF_FIRST_HZ, VHF_STEP_HZ, VHF_POINTS, hz, CURVE, lo)
+		   : cal_curve_grid_points(UHF_FIRST_HZ, UHF_STEP_HZ, UHF_POINTS, hz, CURVE, lo);
 }
 
 uint16_t md9600_cal_rx_tune(uint32_t hz)

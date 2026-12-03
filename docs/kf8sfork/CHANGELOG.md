@@ -60,13 +60,17 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Windows: "Access denied" in the flasher** (#179). The update guide and the flasher's Windows steps say to
   uninstall the manufacturer's driver for **Digital Radio in USB mode** in Device Manager before Zadig, then replug
   the radio.
-- **Volume: 32 steps on every radio** (#197, Regula u91); it was 16. The default stays at step 16 (50 %) and the beep
-  cap at 44 %. A stored volume becomes the nearest of the 32 steps at the same loudness (old 8 is now 16) and is saved
-  in the new form at the next change.
-  - DM-36: the knob has 32 levels on a dB curve, up to +12 dB. **The middle of the knob is about 6 to 7 dB quieter
-    than before**: turn it up.
+- **Volume: 32 steps on every radio** (#197, Regula u91); it was 16. Settings > Sound > Volume, the volume screen and
+  the debug link go from 0 to 32. The default stays at step 16 (50 %, as loud as the old 8) and the beep cap at 44 %.
+  A stored volume becomes the nearest of the 32 steps at the same loudness (old 8 is now 16) and is saved in the new
+  form at the next change.
+  - DM-36: the knob has 32 levels on a smooth dB curve: +12 dB at the top, 1 dB a step over step 20 (0 dB) and about
+    1.6 dB a step below it, down to -31 dB; FM sets its fine gain in 32 even codes. **The middle of the knob (step
+    16, -7 dB) is about 6 to 7 dB quieter than before**: turn it up.
   - DM-1701 and MD-UV380: the knob already set the gain finely; the bar and the debug link's volume have 32 steps.
   - DM-32UV and MD-9600: the volume knob is analog, so nothing changes.
+  - The volume bar is a solid bar where 32 segments would be too thin (the 128x64 screen, the knob's bar in the hint
+    row).
 - **DB25-D FM receive level** (Regula u57). FM receive goes through the same line out as DMR voice, clean on the
   owner's radio, with a louder top.
   - **Settings > Sound > FM receive level**: 0 to +12 dB in 2 dB steps, default 0 dB. A stored level is kept over
@@ -92,7 +96,7 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   - HR_C7000 radios: a late-entry link control goes only to a voice burst on its own slot, within 120 ms. Before, a
     call that ended before voice could leave its caller shown on the next call.
   - An encrypted transmission sends two PI headers, so a receiver that loses the first still joins the call.
-- **FM tone search** (#194, Regula u83, *if merged*). Tools > Tone search finds the CTCSS tone or DCS code of an FM
+- **FM tone search** (#194, Regula u83). Tools > Tone search finds the CTCSS tone or DCS code of an FM
   signal you hear, on every Crucible radio. Ported from DM32-nxdn-p25 (GPL-3.0-or-later; CREDITS.md).
   - **Search CTCSS** or **Search DCS**; **Use for RX** sets it for receive as a temporary change; **Save to
     channel** writes it to a memory channel.
