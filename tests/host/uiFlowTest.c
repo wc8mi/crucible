@@ -224,12 +224,24 @@ static const flow_t flows[] = {
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
 	{ "Satellite pass list selects tracking detail", "", "ok 6 9 ok",
-	  "screen=satellite shows=ISS shows=RX shows=144.9988 shows=435.0036 shows=1W hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
-	// The TX row carries the power level, and a key set to power (Settings > Keys) steps it here too with a toast of the
-	// new level (Regula u68)
-	{ "Satellite detail shows the TX power level", "", "ok 6 9 ok", "screen=satellite shows=1W", 13, false },
+	  "screen=satellite shows=ISS shows=RX shows=144.9988 shows=435.0036 shows=5W hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
+	// The TX row carries the power level, the board's top one from the start of the session (u75), and a key set to
+	// power (Settings > Keys) steps it here too with a toast of the new level (Regula u68)
+	{ "Satellite detail shows the TX power level", "", "ok 6 9 ok", "screen=satellite shows=5W", 13, false },
 	{ "A power key on the satellite screen: the next level and a toast", "ok 6 9 ok", "powerkey",
-	  "screen=satellite toast=Power_2W shows=2W", 1, false },
+	  "screen=satellite toast=Power_50mW shows=50mW", 1, false },
+	// A pass from a DMR channel (u75): FM at the top level while tracking, the channel's mode and power again after
+	{ "A pass from a DMR channel is FM at the top power", "dlmode:dmr", "ok 6 9 ok",
+	  "screen=satellite sattracking=1 mode=fm power=8 shows=5W", 13, false },
+	// Track with a scan running (Dave, 2026-12-03): the scan stops for good, dual watch pauses for the session
+	{ "Track stops a running scan, with a toast", "ok 6 1", "long:back ok 6 9 ok",
+	  "screen=satellite sattracking=1 scanning=0 toast=Scan_stopped_for_tracking", 17, false },
+	{ "Track pauses dual watch, with a toast", "quick 7", "long:back ok 6 9 ok",
+	  "screen=satellite sattracking=1 dual=0 toast=Dual_watch_paused", 17, false },
+	{ "Dual watch comes back when the pass is left", "quick 7 long:back ok 6 9 ok", "long:back",
+	  "screen=home sattracking=0 dual=1", 1, false },
+	{ "Leaving the pass brings the DMR channel back as it was", "dlmode:dmr ok 6 9 ok powerkey", "long:back",
+	  "screen=home sattracking=0 mode=dmr power=4", 1, false },
 	{ "Pass list shows the oldest TLE age", "", "ok 6 9",
 	  "screen=satellite-passes shows=TLE_age shows=1d", 13, false },
 	{ "Pass list warns once for stale TLEs", "satagestale", "ok 6 9",
@@ -2316,7 +2328,7 @@ static const flow_t satellite_small_detail_flows[] = {
 	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint; the TX row gives its "TX" to
 	// the power level (Regula u68)
 	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
-	  "screen=satellite shows=RX_144.9988 shows=435.0036_1W hides=MHz shows=Now shows=1:32 shows=N "
+	  "screen=satellite shows=RX_144.9988 shows=435.0036_5W hides=MHz shows=Now shows=1:32 shows=N "
 	  "shows=33\x83 hides=Up_Down_satellite hides=OK_track hides=Back", 13, false },
 	{ "128x64 satellite detail while the pass is predicted", "satpathpending", "ok 6 9 ok",
 	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N hides=33\x83", 13, false },

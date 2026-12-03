@@ -2840,6 +2840,35 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 		return false;
 	if (enabled)
 		sim_satellite_selected = index;
+	// The radio core's session (satellite.md, Mode and power): FM at the top level from the start, then the channel
+	// as it was, a power chosen during the session undone
+	static uint8_t saved_mode, saved_power, saved_temp;
+	static bool dual_paused;
+	if (enabled && !satellite_view.tracking.tracking && view.scan != 0u) {
+		// radio_sm_satellite_prepare: a scan stops, dual watch pauses until the session ends
+		dual_paused = view.scan == 3u;
+		view.sat_dual_paused = dual_paused;
+		satellite_view.tracking.notice = dual_paused ? RADIO_SAT_NOTICE_DUAL_PAUSED : RADIO_SAT_NOTICE_SCAN_STOPPED;
+		satellite_view.tracking.notice_seq++;
+		view.scan = 0u;
+	}
+	if (!enabled && satellite_view.tracking.tracking && dual_paused) {
+		dual_paused = false;
+		view.sat_dual_paused = false;
+		view.scan = 3u;
+	}
+	if (enabled && !satellite_view.tracking.tracking) {
+		saved_mode = view.ch.mode;
+		saved_power = view.power;
+		saved_temp = view.temp;
+		view.ch.mode = RADIO_MODE_FM;
+		view.power = (uint8_t)(board.power_count - 1u);
+	} else if (!enabled && satellite_view.tracking.tracking) {
+		view.ch.mode = saved_mode;
+		view.power = saved_power;
+		view.temp = saved_temp;
+		view.temporary = view.temp != 0u;
+	}
 	satellite_view.tracking.tracking = enabled;
 	satellite_view.tracking.index = index;
 	satellite_view.tracking.status = enabled ? (sim_satellite_path_pending || sim_satellite_future_pass ? 2u : 3u) : 0u;

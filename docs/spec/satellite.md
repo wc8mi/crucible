@@ -113,8 +113,9 @@ adjusted RX/TX frequencies available to the user.
 
 Tracking is an explicit user-selected mode for one satellite. Its nominal RX/TX frequencies and optional TX CTCSS come
 from the persisted catalog-ID frequency profile, independently of the selected VFO or codeplug channel. IDs without a
-stored profile cannot start tracking; do not substitute the selected channel's frequencies. Tracking temporarily
-selects FM mode and 12.5 kHz bandwidth, then restores the prior radio settings when stopped. Optional channel
+stored profile cannot start tracking; do not substitute the selected channel's frequencies. No tracked satellite is
+digital: tracking temporarily selects FM mode and 12.5 kHz bandwidth from any channel or VFO mode (DMR, P25, NXDN, YSF,
+M17), so RX, TX and PTT are FM for the session, then restores the prior radio settings when stopped. Optional channel
 synchronization only creates editable codeplug entries; those entries are not used by runtime tracking. While enabled,
 update the orbital state and frequency targets at a bounded cadence (nominally once per second). Do not retune the receiver
 for changes smaller than a deadband chosen to avoid audible interruptions and repeated synthesizer programming; the
@@ -218,11 +219,32 @@ change the profile's normal 67.0 Hz tone, and PTT release never starts an arm tr
 The store derives the arm capability from the catalog ID when it validates a TLE; the UI uses that capability rather
 than identifying the satellite by name or number. This does not change the stored TLE format.
 
+### Mode and power
+
+The session transmits at the board's top power level (`board.power_count - 1`), as a temporary level. A power key
+changes it for the rest of the session, through LOS. Leaving restores exactly what was there before: mode, bandwidth,
+tones, frequencies and power, a temporary power level from before the session included, and in the VFO its own level.
+`radioCoreTest` checks each mode and the power cases (`test_satellite_from_digital`, `test_satellite_power`).
+
+### Scan and dual watch
+
+A scan moves the receiver, so the service refuses a channel while one runs. A Track request first calls
+`radio_sm_satellite_prepare` (`radio_task.c`): a running zone or VFO scan stops, where the scan key would stop it, and
+is not started again; dual watch pauses on its selected channel, with its pair, selection and each channel's changes
+kept, and resumes when the session ends (Back, OK or tracking stopped) or at once when the request is refused. While
+paused, `radio_view_t.sat_dual_paused` is set and the UI's dual watch does not start the watch again. A channel change
+during the session ends the session where the user went, and the UI's dual watch decides from there.
+
+The request's reply is `radio_satellite_tracking_view_t.notice`, counted by `notice_seq`. The UI shows one toast per
+reply: "Scan stopped for tracking", "Dual watch paused", or "Satellite unavailable" when the service refuses the request
+(a hotspot, a missing profile).
+
 Manual channel and VFO operation remain unchanged when tracking is off. Leaving the Satellite detail screen stops
 tracking and restores the prior channel or VFO frequencies, mode, bandwidth and tones. A temporary screen above it,
 such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking.
 Restoration waits until an active transmission ends. Starting another satellite replaces the previous tracking session.
-Changing channel/VFO context, entering scan or hotspot mode, or losing required inputs stops the session.
+Changing channel/VFO context, starting a scan or hotspot mode during the session, or losing required inputs stops
+the session.
 
 Press **#** on a selected satellite's detail screen to replace its orbital elements on the radio. Enter line 1 and
 line 2 as separate exact 69-character fields with the keypad editor. The catalog ID and name stay unchanged. The radio

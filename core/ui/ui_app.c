@@ -3009,6 +3009,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_SATELLITE_TLE
 	ui_svc_satellite_poll();
 	ui_satellite_passes_tick();
+	ui_satellite_notice_tick();
 #endif
 #if CONFIG_CLOCK
 	ui_clock_tick(now_ms);

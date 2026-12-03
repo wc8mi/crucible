@@ -102,6 +102,7 @@ typedef struct {
 #if CONFIG_SATELLITE_TLE
 void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void));
 void ui_satellite_passes_tick(void);
+void ui_satellite_notice_tick(void);
 #endif
 #if CONFIG_CLOCK
 void ui_clock_tick(uint32_t now_ms);

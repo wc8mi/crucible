@@ -251,9 +251,15 @@ static void satellite_apply_update(const satellite_service_update_t *update, uin
 static void satellite_request(bool enabled, uint8_t record_index, uint32_t now_ms)
 {
 	satellite_service_update_t update;
+	// A scan stops and dual watch pauses first: the service refuses a channel a scan moves
+	uint8_t notice = enabled ? radio_sm_satellite_prepare(&sm, now_ms) : RADIO_SAT_NOTICE_NONE;
 	satellite_service_channel_t channel = satellite_channel();
 	satellite_service_tracking_request(satellite_service, enabled, record_index, now_ms, &channel, &update);
 	satellite_apply_update(&update, now_ms);
+	if (enabled && !update.tracking)
+		notice = RADIO_SAT_NOTICE_UNAVAILABLE;	// refused: the UI says so instead of showing Off alone
+	if (notice != RADIO_SAT_NOTICE_NONE)
+		radio_sm_satellite_notice(&sm, notice);
 }
 
 static void satellite_scan_request(bool enabled, uint32_t now_ms)
