@@ -44,6 +44,9 @@
 #include "radio/radio_aes.h"
 #endif
 #include "radio/beep.h"	// beep_t (beep_play only with CONFIG_BEEP)
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#endif
 #include "radio/spk_aux.h"
 #include "radio/sigtone.h"
 #include "radio/vibe.h"	// vibe_t (vibe_play only with CONFIG_VIBRATE)
@@ -11664,6 +11667,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, b);
 	}
 	beep_service(shared, now_ms);
+#endif
+#if CONFIG_VOICE_PROMPTS
+	// Never on the air (docs/spec/voice-prompts.md 8): PTT stops a prompt
+	if (voice_busy() && (sm->ptt || sm->view.state == RS_TX))
+		voice_stop();
+	voice_service();
 #endif
 #if CONFIG_VIBRATE
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);

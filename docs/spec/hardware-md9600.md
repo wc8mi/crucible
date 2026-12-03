@@ -1076,6 +1076,7 @@ board.
 | Open-firmware flash image | 0x020000-0xDFFFFF | codeplug part 2; the CPS may write up to 0xE00000 |
 | Native codeplug | 0xE00000-0xEFFFFF | reserved |
 | Staging | 0xF00000-0xF3FFFF | TFTP and fast CPS writes ([tftp.md](tftp.md) 4) |
+| Voice prompt pack | 0xF40000-0xFFFFFF | with `CONFIG_VOICE_PROMPTS` ([voice-prompts.md](voice-prompts.md) 7); unused without it |
 
 This is the DM-1701's map; a part smaller than 16 MB gets no map and the radio runs from RAM. The settings ring and the
 journal sit under the foreign region guard ([settings-store.md](settings-store.md) 5), so stock data found there is

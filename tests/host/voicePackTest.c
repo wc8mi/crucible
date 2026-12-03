@@ -1,19 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Voice prompt packs (core/voice): the IMA ADPCM decoder, the key hash, the pack reader on a pack built here (header
-// and body checks, layout refusals, binary search, block decoding), and, given a folder, the fixture tools/voice_pack.py
-// wrote: each clip decoded here must equal the tool's decode, sample for sample (docs/spec/voice-prompts.md 6)
+// and body checks, layout refusals, binary search, block decoding), the voice area check (storage_voice_size), the
+// player through the real beep path (core/radio/beep.c on a fake audio stream), and, given a folder, the fixture
+// tools/voice_pack.py wrote: each clip decoded here must equal the tool's decode, sample for sample
+// (docs/spec/voice-prompts.md 6-8)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "voice/ima_adpcm.h"
 #include "voice/voice_pack.h"
+#include "voice/voice_play.h"
+#include "radio/beep.h"
 #include "storage/storage.h"
 
-// storage.c is linked for storage_crc32 alone
+// storage.c is linked for storage_crc32 and the area checks; the flash is a size and a map, never read
 void storage_lock(void) {}
 void storage_unlock(void) {}
-const board_t board = { .name = "test" };
+static hal_flash_t test_flash = { .size = 0x1000000u, .erase_size = 0x1000u };
+const board_t board = { .name = "test", .flash = &test_flash };
+
+// The beep path's stream: start keeps the callback, the test calls it a block at a time
+static audio_block_cb_t audio_cb;
+static bool fake_start(audio_block_cb_t cb, void *ctx)
+{
+	(void)ctx;
+	audio_cb = cb;
+	return true;
+}
+static void fake_stop(void)
+{
+	audio_cb = NULL;
+}
+static const hal_audio_t fake_audio = { .start = fake_start, .stop = fake_stop };
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -313,11 +332,188 @@ static void test_fixture(const char *dir)
 	free(pack);
 }
 
+// The STM32 radios' map with the voice area in the top 768 KB (boards/uv380_family/flash_uvf.c)
+static const hal_flash_map_t map_uvf = {
+	.settings_addr = 0x011000u, .settings_size = 0x008000u, .journal_addr = 0x019000u,
+	.openfw_eeprom = 0, .openfw_flash = 0x020000u, .openfw_end = 0xE00000u,
+	.calibration_addr = 0x010000u, .calibration_size = 0x200u, .native_addr = 0xE00000u, .native_size = 0x100000u,
+	.staging_addr = 0xF00000u, .staging_size = 0x03D000u, .satellite_addr = 0xF3D000u, .satellite_size = 0x003000u,
+	.voice_addr = 0xF40000u, .voice_size = 0x0C0000u,
+};
+
+static void test_area(void)
+{
+	hal_flash_map_t m = map_uvf;
+	test_flash.map = &m;
+	CHECK(storage_voice_size() == 0x0C0000u);
+	CHECK(storage_staging_size() == 0x03D000u);
+	CHECK(hal_flash_map_end(&m, 0x1000u) == 0x1000000u);	// the top byte of a 16 MB chip, not past it
+	CHECK(hal_flash_map_for(&m, NULL, 0x800000u, 0x1000u) == NULL);	// an 8 MB part can't hold it
+	m.voice_size = 0x0C1000u;		// past the chip's end
+	CHECK(storage_voice_size() == 0);
+	m = map_uvf;
+	m.voice_addr = 0xF3F000u;		// over the satellite data
+	CHECK(storage_voice_size() == 0);
+	m = map_uvf;
+	m.voice_addr = 0xDF0000u;		// over the open-firmware room
+	CHECK(storage_voice_size() == 0);
+	m = map_uvf;
+	m.voice_addr = 0xF40800u;		// not a whole sector
+	CHECK(storage_voice_size() == 0);
+	m = map_uvf;
+	m.voice_size = 0;
+	CHECK(storage_voice_size() == 0);
+	m = map_uvf;
+	m.staging_size = 0x041000u;		// staging that runs into the voice area is no staging
+	CHECK(storage_staging_size() == 0);
+	test_flash.map = NULL;
+	CHECK(storage_voice_size() == 0);
+	CHECK(voice_play_load(false) == VOICE_PACK_NONE && voice_play_pack() == NULL);
+	voice_say_begin();
+	voice_say_key("K1");
+	CHECK(!voice_say_start(100, false));	// no pack: nothing plays, beeps stay as they are
+}
+
+// Run the beep stream (and the radio task's voice_service between blocks, unless starve) until the beep path goes
+// quiet; returns the blocks played into out (cap blocks)
+static unsigned run_stream(int16_t *out, unsigned cap, bool service)
+{
+	unsigned b = 0;
+	while (b < cap && audio_cb != NULL && (beep_busy() || voice_busy())) {
+		int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 };
+		audio_cb(mic, out + b * AUDIO_BLOCK_SAMPLES, NULL);
+		b++;
+		if (service) {
+			voice_service();
+		}
+	}
+	return b;
+}
+
+// The samples a clip decodes to, scaled as the beep path plays them at level 100 (16000 in Q15)
+static uint32_t ref_clip(const voice_pack_t *p, const char *key, int16_t *out)
+{
+	voice_clip_t c;
+	voice_clip_reader_t r;
+	if (!voice_pack_find(p, voice_key_hash(key), &c) || !voice_clip_begin(p, &c, &r)) {
+		return 0;
+	}
+	uint32_t n = voice_clip_read(p, &r, out, 4096);
+	for (uint32_t i = 0; i < n; i++) {
+		out[i] = (int16_t)(((int32_t)out[i] * 16000) >> 15);
+	}
+	return n;
+}
+
+static void test_player(void)
+{
+	static uint8_t buf[4096];
+	static int16_t out[64 * AUDIO_BLOCK_SAMPLES], ref[2048];
+	uint32_t size = make_pack(buf, 4);
+	mem_t m = { buf, size, 0, UINT32_MAX };
+	voice_stats_t st;
+
+	beep_init(&fake_audio);
+	CHECK(voice_play_open(mem_read, &m, 4096, true) == VOICE_PACK_OK && voice_play_pack() != NULL);
+	const voice_pack_t *p = voice_play_pack();
+
+	// K3, a key the pack lacks (skipped), K1: K3's 8 samples, the pack's 70 ms gap, K1's 4
+	uint32_t n = ref_clip(p, "K3", ref);
+	CHECK(n == 8u);
+	uint32_t gap = 70u * 8u;
+	memset(ref + n, 0, gap * sizeof(ref[0]));
+	n += gap;
+	n += ref_clip(p, "K1", ref + n);
+	CHECK(n == 8u + 560u + 4u);
+	voice_reset_stats();
+	beep_reset_stats();
+	voice_say_begin();
+	voice_say_key("K3");
+	voice_say_key("NOT_IN_PACK");
+	voice_say_key("K1");
+	CHECK(!voice_say_start(0, false));	// level 0: nothing
+	CHECK(voice_say_start(100, false) && voice_busy() && audio_cb != NULL);
+	memset(out, 0x55, sizeof(out));
+	unsigned blocks = run_stream(out, 64, true);
+	beep_stats_t bs;
+	beep_get_stats(&bs);
+	voice_get_stats(&st);
+	CHECK(st.sentences == 1u && st.clips == 2u && st.missing == 1u && st.underruns == 0u && st.dropped == 0u);
+	CHECK(!voice_busy() && !beep_busy());
+	CHECK(bs.leads >= 1u && bs.last == (uint8_t)BEEP_PCM);
+	// The lead-in's silent blocks, the sentence exactly, then silence to the route's hold
+	unsigned at = bs.leads * AUDIO_BLOCK_SAMPLES, bad = 0;
+	for (unsigned i = 0; i < at; i++) {
+		bad += out[i] != 0;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		bad += out[at + i] != ref[i];
+	}
+	for (unsigned i = at + n; i < blocks * AUDIO_BLOCK_SAMPLES; i++) {
+		bad += out[i] != 0;
+	}
+	CHECK(bad == 0u);
+	CHECK(blocks * AUDIO_BLOCK_SAMPLES >= at + n);
+
+	// The radio task late: the audio side plays silence for the block it lacks, then the rest in order
+	voice_reset_stats();
+	voice_say_begin();
+	voice_say_key("K3");
+	voice_say_key("K1");
+	CHECK(voice_say_start(100, false));
+	memset(out, 0, sizeof(out));
+	int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 };
+	for (unsigned b = 0; b < 8u && audio_cb != NULL; b++) {
+		audio_cb(mic, out + b * AUDIO_BLOCK_SAMPLES, NULL);	// no voice_service: two blocks were filled first
+	}
+	voice_get_stats(&st);
+	CHECK(st.underruns >= 1u && voice_busy());
+	run_stream(out, 64, true);
+	CHECK(!voice_busy());
+
+	// Stop (PTT): the next block ends it
+	voice_say_begin();
+	voice_say_key("K3");
+	voice_say_key("K1");
+	CHECK(voice_say_start(100, false));
+	voice_stop();
+	int16_t blk[AUDIO_BLOCK_SAMPLES];
+	CHECK(!voice_pcm_block(blk, AUDIO_BLOCK_SAMPLES) && blk[0] == 0);
+	voice_service();
+	CHECK(!voice_busy());
+	run_stream(out, 64, true);
+	CHECK(!beep_busy());
+
+	// Up to VOICE_QUEUE_MAX clips a sentence
+	voice_reset_stats();
+	voice_say_begin();
+	for (unsigned k = 0; k < VOICE_QUEUE_MAX + 8u; k++) {
+		voice_say_key("K0");
+	}
+	voice_get_stats(&st);
+	CHECK(st.dropped == 8u && st.missing == 0u);
+	voice_say_begin();
+
+	// A read error while a clip starts: the clip is skipped and counted
+	voice_reset_stats();
+	voice_say_begin();
+	voice_say_key("K2");
+	m.fail_at = p->data_at;		// every clip header from the first
+	voice_say_key("K0");
+	CHECK(voice_say_start(100, false));
+	run_stream(out, 64, true);
+	voice_get_stats(&st);
+	CHECK(st.read_errors >= 1u && !voice_busy());
+	m.fail_at = UINT32_MAX;
+}
+
 int main(int argc, char **argv)
 {
 	test_hash();
 	test_decoder();
 	test_reader();
+	test_area();
+	test_player();
 	if (argc > 1) {
 		test_fixture(argv[1]);
 	}
