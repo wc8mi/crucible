@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
@@ -3276,6 +3277,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
 	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
+	sim_late[UI_SET_MDC_ID - UI_SET_RAM_COUNT] = sim_late[UI_SET_MDC_WHEN - UI_SET_RAM_COUNT] = 0;	// none, off
+	sim_late[UI_SET_MDC_ROGER - UI_SET_RAM_COUNT] = 0;	// XTS 3000 roger off
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -4042,6 +4045,31 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_MDC1200_RX
+	// an FM channel that decodes MDC-1200 IDs: idle (unit 0644 heard 2 s ago), rx (its ID heard in this reception),
+	// quiet (nothing heard yet)
+	if (strcmp(t, "mdc") == 0 && arg != NULL) {
+		view.ch.mode = RADIO_MODE_FM;
+		strcpy(view.ch.name, "Dispatch");
+		view.ch.rx_hz = view.ch.tx_hz = 155475000;
+		view.ch.ani_type = CODEPLUG_ANI_MDC1200;
+		view.ch.ani_opts = CODEPLUG_ANI_DECODE;
+		memset(&view.mdc, 0, sizeof(view.mdc));
+		view.state = RS_IDLE;
+		if (strcmp(arg, "quiet") != 0) {
+			view.mdc.last_source = 0x0644;
+			view.mdc.last_ms = now_ms > 2500 ? now_ms - 2500 : 1;
+		}
+		if (strcmp(arg, "rx") == 0) {
+			view.state = RS_RX;
+			view.rssi_dbm = -82;
+			view.mdc.source = 0x0644;
+		}
+		ui_dirty();
+		advance(TICK_MS);
+		return true;
+	}
+#endif
 	if (strcmp(t, "pttup") == 0) {
 		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
 		ui_app_key(&ev);

@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
@@ -63,6 +64,12 @@
 #define TL_M17 " up"
 #else
 #define TL_M17 ""
+#endif
+// The radio-wide MDC-1200 ID's page row sits between P25's and Digital AGC RX
+#if CONFIG_MDC1200
+#define TL_MDC_PAGE " up"
+#else
+#define TL_MDC_PAGE ""
 #endif
 // The P25 radio default's page row sits between NXDN's and Digital AGC RX
 #if CONFIG_P25
@@ -1391,6 +1398,33 @@ static const flow_t flows[] = {
 	  "ok 5 5 5 1 back ok", "shows=555 hides=5551", 7, false },
 	{ "E own ID: at most 8 digits", "ok 5 ok down down down down down down down down down down down",
 	  "ok 0 0 0 0 0 0 0 0 0 0", "shows=00000000 hides=000000000", 11, false },
+#if CONFIG_MDC1200
+	// An FM channel's signaling ID (radio-features.md 3.8): channel 1, the ID type on row 13. MDC-1200 brings the rows
+	// for when it is sent and the ID, typed in hex as a P25 NAC (the knob steps the last digit through 0-F)
+#define CE_FM_ID	"ok 5 up up ok down down down down down down down down down down down down"
+	{ "E FM ID type: off, no rows for it", CE_FM_ID, "", "shows=ID_type hides=Send_ID hides=Own_ID hides=MDC-1200", 0, false },
+	{ "E FM ID type MDC-1200: its rows appear", CE_FM_ID, "ok down down",
+	  "shows=MDC-1200 shows=Send_ID shows=Own_ID shows=None", 3, false },
+	{ "E FM ID type off again: the rows go", CE_FM_ID, "ok ok", "hides=MDC-1200 hides=Send_ID", 2, false },
+	{ "E FM send ID: at start", CE_FM_ID " ok down", "ok", "shows=At_start", 1, false },
+	{ "E FM send ID: at end", CE_FM_ID " ok down", "ok ok", "shows=At_end", 2, false },
+	{ "E FM send ID: both, then off", CE_FM_ID " ok down", "ok ok ok", "shows=Start_and_end", 3, false },
+	{ "E MDC ID typed, the knob steps a letter", CE_FM_ID " ok down down", "ok 1 0 down 2 3 ok", "shows=1F23", 7, false },
+	{ "E MDC ID: Back takes back a hex digit", CE_FM_ID " ok down down", "ok 1 0 down back 2 ok", "shows=0012", 7, false },
+	{ "E MDC ID: at most 4 digits", CE_FM_ID " ok down down", "ok 1 2 3 4 5", "shows=1234 hides=12345", 6, false },
+	{ "E MDC ID, sent at start and end, saved", CE_FM_ID " ok down ok ok ok down", "ok 1 2 3 4 ok long:ok",
+	  "toast=Saved_channel shows=1234 shows=Start_and_end writes=1", 7, true },
+	{ "E a DMR channel has no FM ID rows", "ok 5 ok", "", "hides=ID_type hides=Send_ID", 0, false },
+#if CONFIG_MDC1200_RX
+	{ "E FM decode IDs: off, then on", CE_FM_ID " ok down down down", "ok", "shows=Decode_IDs shows=On", 1, false },
+	// The ID heard on an FM channel that decodes MDC-1200, as a P25 channel's last caller
+	{ "1 MDC-1200: the last ID heard and how long ago", "mdc:idle", "", "shows=Last_ID_0644 shows=s_ago", 0, false },
+	// Receiving: the caller's ID in place of "Receiving" where the activity area has room for a line (the smallest
+	// layouts show the meter alone, as for any reception); the last ID line gives way
+	{ "1 MDC-1200: receiving, the last ID line gives way", "mdc:rx", "", "hides=Last_ID hides=Receiving", 0, false },
+	{ "1 MDC-1200: nothing heard yet", "mdc:quiet", "", "hides=Last_ID hides=0644", 0, false },
+#endif
+#endif
 	{ "E time-out in steps of 15", "ok 5 ok down down down down down down down down down down down down down down down "
 	  "down", "ok 7 ok", "toast=Not_changed", 3, false },
 	{ "E time-out spinner", "ok 5 ok down down down down down down down down down down down down down down down down",
@@ -1727,47 +1761,58 @@ static const flow_t flows[] = {
 	  "screen=group focus=DMR_RX_AGC shows=Off", 1, false },
 #if CONFIG_NXDN
 	// The NXDN radio default, a page under the row above Digital AGC RX: 4800, any RAN in, RAN 1 out, group 1
-	{ "S NXDN radio default page", "nxdn " TL_AGC_RX TL_P25_PAGE " up", "ok",
+	{ "S NXDN radio default page", "nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up", "ok",
 	  "screen=group focus=Rate shows=For_the_VFO", 1, false },
-	{ "S NXDN default rate: 9600, the quick tile's", "nxdn dlmode:nxdn " TL_AGC_RX TL_P25_PAGE " up ok ok long:back",
+	{ "S NXDN default rate: 9600, the quick tile's", "nxdn dlmode:nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up ok ok long:back",
 	  "quick 3", "toast=NXDN_4800_bit/s", 2, false },
-	{ "S NXDN default talkgroup: All past the top", "nxdn dlmode:nxdn " TL_AGC_RX TL_P25_PAGE " up ok up ok 6 5 5 1 9",
+	{ "S NXDN default talkgroup: All past the top", "nxdn dlmode:nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up ok up ok 6 5 5 1 9",
 	  "up ok long:back", "screen=home shows=All hides=TG_65519", 3, false },
-	{ "S NXDN default talkgroup: past 65519 refused", "nxdn " TL_AGC_RX TL_P25_PAGE " up ok up ok", "6 5 5 2 0 ok",
+	{ "S NXDN default talkgroup: past 65519 refused", "nxdn " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up ok up ok", "6 5 5 2 0 ok",
 	  "toast=Not_changed:_1_to_65519", 6, false },
-	{ "S NXDN default without NXDN on the radio", TL_AGC_RX TL_P25_PAGE " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S NXDN default without NXDN on the radio", TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
+#endif
+#if CONFIG_MDC1200
+	// The radio-wide MDC-1200 ID (radio-features.md 3.8), a page under the row above Digital AGC RX: off, no ID
+	{ "S MDC-1200 page", TL_AGC_RX " up", "ok", "screen=group focus=Send_ID shows=Off shows=None shows=For_the_FM_VFO", 1,
+	  false },
+	{ "S MDC-1200 send: at start", TL_AGC_RX " up ok", "ok", "focus=Send_ID shows=At_start", 1, false },
+	{ "S MDC-1200 ID: hex digits by cursor", TL_AGC_RX " up ok down", "ok 1 2 3 4 ok", "focus=Own_ID shows=1234", 6,
+	  false },
+	// After four digits the cursor is on the first again; Down steps it, F past 0
+	{ "S MDC-1200 ID: the cursor wraps, Down steps its digit", TL_AGC_RX " up ok down ok 0 2 3 9", "down ok",
+	  "focus=Own_ID shows=F239", 2, false },
 #endif
 #if CONFIG_P25
 	// The P25 radio default (ADR 009 4), a page under the row above Digital AGC RX: NAC 293, talkgroup 1
-	{ "S P25 radio default page", "p25 " TL_AGC_RX " up", "ok",
+	{ "S P25 radio default page", "p25 " TL_AGC_RX TL_MDC_PAGE " up", "ok",
 	  "screen=group focus=NAC shows=For_the_VFO shows=293", 1, false },
-	{ "S P25 default NAC: hex digits by cursor", "p25 dlmode:p25 " TL_AGC_RX " up ok", "ok 1 2 3 ok",
+	{ "S P25 default NAC: hex digits by cursor", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok", "ok 1 2 3 ok",
 	  "screen=group shows=123 p25nac=123", 5, false },
-	{ "S P25 default NAC: Up steps the digit", "p25 dlmode:p25 " TL_AGC_RX " up ok", "ok down down down ok",
+	{ "S P25 default NAC: Up steps the digit", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok", "ok down down down ok",
 	  "shows=F93 p25nac=F93", 5, false },
-	{ "S P25 default talkgroup typed", "p25 dlmode:p25 " TL_AGC_RX " up ok down ok", "3 1 0 0 ok",
+	{ "S P25 default talkgroup typed", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok down ok", "3 1 0 0 ok",
 	  "shows=3100 p25talk=3100", 5, false },
-	{ "S P25 default talkgroup: All past the top", "p25 dlmode:p25 " TL_AGC_RX " up ok down ok 6 5 5 3 4",
+	{ "S P25 default talkgroup: All past the top", "p25 dlmode:p25 " TL_AGC_RX TL_MDC_PAGE " up ok down ok 6 5 5 3 4",
 	  "up ok", "shows=All", 2, false },
-	{ "S P25 default without P25 on the radio", TL_AGC_RX " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S P25 default without P25 on the radio", TL_AGC_RX TL_MDC_PAGE " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
 #endif
 #if CONFIG_YSF
 	// The VFO in YSF, a page under the row above NXDN's (or Digital AGC RX's): DN, Wide (ADR 005 6)
-	{ "S YSF VFO page", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up", "ok",
+	{ "S YSF VFO page", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up", "ok",
 	  "screen=group focus=Voice_mode shows=For_the_VFO shows=DN shows=Wide", 1, false },
-	{ "S YSF VFO voice mode: VW", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok", "ok", "focus=Voice_mode shows=VW", 1, false },
-	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
+	{ "S YSF VFO voice mode: VW", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up ok", "ok", "focus=Voice_mode shows=VW", 1, false },
+	{ "S YSF VFO voice mode: V/D mode 1", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up ok ok", "ok", "focus=Voice_mode shows=V/D_mode_1",
 	  1, false },
-	{ "S YSF VFO deviation: Narrow", "ysf " TL_AGC_RX TL_P25_PAGE TL_NXDN " up ok down", "ok", "focus=Deviation shows=Narrow", 1,
+	{ "S YSF VFO deviation: Narrow", "ysf " TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up ok down", "ok", "focus=Deviation shows=Narrow", 1,
 	  false },
-	{ "S YSF VFO without YSF on the radio", TL_AGC_RX TL_P25_PAGE TL_NXDN " up", "ok", "screen=group toast=Not_on_this_radio", 1,
+	{ "S YSF VFO without YSF on the radio", TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN " up", "ok", "screen=group toast=Not_on_this_radio", 1,
 	  false },
 #endif
 #if CONFIG_M17
 	// The VFO in M17, a page under the row above YSF's: CAN 0, only its own, BROADCAST (ADR 006 7); and its levels
-#define TL_M17_PAGE	TL_AGC_RX TL_P25_PAGE TL_NXDN TL_YSF " up"
+#define TL_M17_PAGE	TL_AGC_RX TL_MDC_PAGE TL_P25_PAGE TL_NXDN TL_YSF " up"
 	{ "S M17 VFO page", "m17 " TL_M17_PAGE, "ok",
 	  "screen=group focus=CAN shows=For_the_VFO", 1, false },
 	{ "S M17 VFO destination: BROADCAST", "m17 " TL_M17_PAGE " ok down", "down", "focus=Destination shows=ALL", 1,
@@ -2231,7 +2276,8 @@ static const flow_t flows[] = {
 	// With zone sharing, Channel actions has Share channel to... before Remove and Zone options Share zone to... before
 	// Delete zone (zone-share.md 7)
 #if CONFIG_ZONE_SHARE
-#define ZC_REMOVE_KEY	"6"
+#define ZC_PRIORITY_KEY	"6"
+#define ZC_REMOVE_KEY	(CONFIG_ZONE_PRIORITY ? "7" : "6")
 #define ZO_DELETE_KEY	"4"
 	{ "Z share channel to... from Channel actions", "ok 4 ctx ctx", "5", "shows=Share_To zs_sends=0", 1, false },
 	{ "Z the channel goes, back on the zone's list", "ok 4 ctx ctx 5", "ok",
@@ -2239,7 +2285,8 @@ static const flow_t flows[] = {
 	{ "Z share zone to... from Zone options", "ok 4 ctx up up up up ok", "3 ok",
 	  "screen=zone zs_sends=1 zs_one=0 zs_zone=0", 2, false },
 #else
-#define ZC_REMOVE_KEY	"5"
+#define ZC_PRIORITY_KEY	"5"
+#define ZC_REMOVE_KEY	(CONFIG_ZONE_PRIORITY ? "6" : "5")
 #define ZO_DELETE_KEY	"3"
 #endif
 	{ "23 move the channel in use down", "", "ok 4 ctx ctx 2", "pos=4 writes=1 toast=Position_4_of_16 screen=zchannel",
@@ -2261,6 +2308,14 @@ static const flow_t flows[] = {
 	  "screen=zone writes=1 toast=Added_to focus=04_", 8, true },
 	{ "25 add channel offers only what the zone doesn't hold", "ok 4 ctx 2", "ok", "screen=zpick count=24", 1, false },
 	{ "25 remove from zone", "ok 4 ctx ctx", ZC_REMOVE_KEY, "screen=zone writes=1 toast=Removed_from_Local", 1, true },
+#if CONFIG_ZONE_PRIORITY
+	{ "25 set as priority: marked on the zone's list", "ok 4 ctx ctx", ZC_PRIORITY_KEY,
+	  "screen=zone writes=1 toast=Priority_in_Local focus=03_COUNTY_DMR_*", 1, true },
+	{ "25 the priority channel's menu offers to clear it", "ok 4 ctx ctx " ZC_PRIORITY_KEY, "ctx up up",
+	  "screen=zchannel focus=Clear_priority", 3, true },
+	{ "25 clear priority", "ok 4 ctx ctx " ZC_PRIORITY_KEY " ctx", ZC_PRIORITY_KEY,
+	  "screen=zone writes=2 toast=Priority_cleared focus=03_COUNTY_DMR", 1, true },
+#endif
 	{ "26 copy the zone in use", "", "ok 4 ctx up up up up ok 2",
 	  "screen=zones count=7 writes=1 toast=Copied_as_Local_repeater_2", 9, true },
 	{ "26 rename a zone", "ok 4 ctx up up up up ok 1", "back 2 ok", "screen=zoneedit writes=1 toast=Renamed shows=repeaterA",

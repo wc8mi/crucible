@@ -8834,8 +8834,11 @@ static void test_p25_scan(void)
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(!far_tx && sm.view.channel_number == 3 && sm.view.scan_phase == SCAN_PH_RESUME);
+	uint32_t steps0 = sm.scan.steps;
 	run(RADIO_SCAN_DELAY_MS + 600);
-	CHECK(sm.view.channel_number != 3 && sm.view.scan == SCAN_ZONE);
+	// Moved on: a zone scan's quick steps may have come round to the channel again, listening, not held
+	CHECK(sm.scan.steps > steps0 && sm.view.scan == SCAN_ZONE &&
+	      !(sm.view.channel_number == 3 && sm.view.scan_phase != SCAN_PH_LISTEN));
 	// Another talk group of the NAC (the channel's selective squelch): heard, not played, and the scan goes on
 	far_begin(0x2A0, 1002, false, 7);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
@@ -15258,9 +15261,9 @@ static void test_detour(void)
 	CHECK(!sm.view.detour.armed && !sm.ptt && sm.view.state != RS_TX && sm.view.channel_number == 4);
 	CHECK(sm.view.detour.why == RADIO_DETOUR_WHY_BACKSTOP);
 
-	// A zone scan running at the mark: stopped for the detour, running again from home after the return
+	// A zone scan running at the mark: stopped for the detour, running again from home after the return. Marked
+	// before its first step: a zone scan's stops come every 25 ms, and the stored position follows them only later
 	req(RREQ_SCAN, RSCAN_ZONE);
-	run(50);
 	CHECK(sm.scan.kind == SCAN_ZONE);
 	uint16_t origin = sm.scan.origin_pos;
 	detour_req(RADIO_DETOUR_MARK, 3000);		// the first mark stops the scan, as Cancel does (u98) ...

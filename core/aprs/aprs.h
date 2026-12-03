@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // The APRS engine (docs/spec/aprs.md): who we are, where we are, when to beacon, what to send, and what was heard.
 // It runs in the radio task (aprs_tick from radio_sm_poll); the radio core does the RF part of a transmission
 // (aprs_rf_*: CSMA on the APRS frequency, keying, back to the user's channel). The UI, the debug link and the host
@@ -186,6 +188,25 @@ typedef struct {
 } aprs_rf_job_t;
 // The radio core starts it: fills job (tones stay valid until aprs_rf_done). False: nothing after all
 bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms);
+#if CONFIG_MDC1200
+// The tone buffer of an RF job, lent while no job has it (the radio is not on an APRS transmission: aprs_rf_take
+// fills it, and the job's end frees it): a few bytes of tones for another signaling burst, without their own RAM
+uint8_t *aprs_rf_scratch(void);
+#if CONFIG_APRS_RX
+// The same for receive, for a decoder of another signaling on an FM channel APRS doesn't listen on: the board has one
+// receive audio path (hal_afsk_t rx) and APRS comes first.
+// APRS receive is set to listen on this RX frequency (listening now or about to): the audio path is its own
+bool aprs_rx_claims(uint32_t rx_hz);
+// The demodulator's memory (*size bytes), lent while APRS doesn't listen
+void *aprs_rx_scratch(size_t *size);
+// The receive audio APRS listens to (the board's AFSK receive path, else FM receive audio on the PCM stream), lent
+// while APRS doesn't run: start gives the sample rate (false: no source, or the board refused it now), read takes up
+// to n samples and returns how many, stop gives it back
+bool aprs_rx_lend_start(uint32_t *rate_hz);
+uint16_t aprs_rx_lend_read(int16_t *buf, uint16_t n);
+void aprs_rx_lend_stop(void);
+#endif
+#endif
 // It went out, or not: a busy channel, or a failure (aprs_rf_result_t)
 void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms);
 // Seconds a pending job may wait for a clear channel before it is dropped
