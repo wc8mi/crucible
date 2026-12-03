@@ -316,6 +316,12 @@ pair and the TX center go to the C7000 modem's DMR registers, and the modem is n
 (4.1), so analog deviation on this board comes from the chip's own registers: 0x40 (written before each transmission,
 0x34D0 or 0x34A8 with a sub-audio tone), microphone gain 0x7D = 0xE34A, the same for 12.5 and 25 kHz (unverified).
 
+The Mic input setting (`hal_radio_t.mic_input`, 1 dB a step) moves the microphone gain on both paths, at once in any
+mode: FM through the main chip's own gain, digital voice through the modem's ADC (GCR_ADCL, 11 dB at step 0, written
+again at each DMR entry). On a BK4819 main chip a step is two of 0x7D bits 4:0 (0.5 dB each by the datasheet, level 10
+at step 0, held in 0..31). On an FD6818 a step is one of page 1 0x17 bits 13:8 (level 48 at step 0, held in 0..63); its
+dB per step is not measured. Host tested (`superhetTest`); untested on a radio.
+
 TX on f (the order the radio's firmware uses; RadioFoundry differs where noted):
 
 | Step | Action |

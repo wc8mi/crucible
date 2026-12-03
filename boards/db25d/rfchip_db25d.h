@@ -61,6 +61,8 @@ void db25d_main_dtmf(uint16_t low_hz, uint16_t high_hz);
 // DMR: the digital set (af_gain = the AF DAC gain the modem hears), its end, the TX words, the per-burst tune
 void db25d_main_dmr_enter(uint8_t af_gain);
 void db25d_main_dmr_leave(void);
+// The main chip's FM microphone gain at its level moved by steps of about 1 dB (the Mic input setting); kept across modes
+void db25d_main_mic(int8_t steps);
 void db25d_main_dmr_tx_prepare(uint32_t hz);
 void db25d_main_burst(uint32_t hz, bool tx);
 

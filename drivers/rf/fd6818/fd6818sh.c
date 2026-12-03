@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // FD6818 in a superheterodyne: main transceiver and LO (docs/spec/hardware-db25d.md 4.8)
 #include <stddef.h>
 #include "fd6818sh.h"
@@ -308,6 +309,7 @@ void fd6818sh_attach(fd6818sh_t *dev, rfbus_t *bus, fd6818sh_role_t role)
 	dev->freq_10hz = 0;
 	dev->state = FD6818SH_STATE_IDLE;
 	dev->r25 = 0;
+	dev->mic_steps = 0;
 	dev->r7e = 0;
 	dev->r53 = fd6818sh_volume_word(0);
 	dev->tone_hz = 0;
@@ -400,6 +402,20 @@ void fd6818sh_set_bandwidth(fd6818sh_t *dev, bool wide)
 	}
 }
 
+uint8_t fd6818sh_mic_level(int8_t steps)
+{
+	int v = (int)MIC_ANALOG + steps;
+	return (uint8_t)(v < 0 ? 0 : v > 63 ? 63 : v);
+}
+
+void fd6818sh_set_mic(fd6818sh_t *dev, int8_t steps)
+{
+	dev->mic_steps = steps;
+	if (!dev->digital && (dev->cfg == NULL || dev->cfg->analog == NULL)) {
+		mic_gain(dev, fd6818sh_mic_level(steps));
+	}
+}
+
 void fd6818sh_analog_mode(fd6818sh_t *dev)
 {
 	fd6818sh_set_state(dev, FD6818SH_STATE_IDLE);
@@ -420,7 +436,7 @@ void fd6818sh_analog_mode(fd6818sh_t *dev)
 		wr(dev, REG_TONE_CTRL, 0x0000);
 		wr(dev, REG_DC, 0x341E);
 		wr(dev, 0x44, 0x4ACC);
-		mic_gain(dev, MIC_ANALOG);
+		mic_gain(dev, fd6818sh_mic_level(dev->mic_steps));
 	}
 	fd6818sh_set_bandwidth(dev, dev->wide);
 	wr(dev, REG_AF, FD6818SH_AF_MUTE);

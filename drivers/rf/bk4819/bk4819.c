@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // BK4819 transceiver driver (docs/spec/hardware-db25d.md 4)
 #include <stddef.h>
 #include "bk4819.h"
@@ -20,7 +21,7 @@ static const regval_t init_common[] = {
 static const regval_t init_main_tail[] = {
 	{ 0x4F, 0x3332 }, { 0x27, 0xA430 }, { 0x48, 0xB3B3 }, { 0x37, 0x1D9F }, { 0x30, 0x0302 }, { 0x47, 0x6042 },
 	{ 0x30, 0x0200 }, { 0x33, 0x0000 }, { 0x30, 0x0200 }, { 0x47, 0x6042 }, { 0x30, 0x0200 }, { 0x37, 0x1D0F },
-	{ 0x7D, 0xE34A }, { 0x30, BK4819_STATE_IDLE_MAIN },
+	{ 0x7D, BK4819_MIC_WORD }, { 0x30, BK4819_STATE_IDLE_MAIN },
 };
 
 static const regval_t init_lo_tail[] = {
@@ -110,6 +111,18 @@ void bk4819_init_main(bk4819_t *dev)
 	write_table(dev, init_main_tail, sizeof(init_main_tail) / sizeof(init_main_tail[0]));
 	dev->idle = BK4819_STATE_IDLE_MAIN;
 	dev->freq_10hz = 0;
+}
+
+uint16_t bk4819_mic_word(int8_t steps)
+{
+	int level = (int)(BK4819_MIC_WORD & 0x1Fu) + 2 * steps;
+	level = level < 0 ? 0 : level > 31 ? 31 : level;
+	return (uint16_t)((BK4819_MIC_WORD & ~0x1Fu) | (unsigned)level);
+}
+
+void bk4819_set_mic(bk4819_t *dev, int8_t steps)
+{
+	bk4819_write(dev, 0x7D, bk4819_mic_word(steps));
 }
 
 void bk4819_init_lo(bk4819_t *dev, uint16_t pa)
