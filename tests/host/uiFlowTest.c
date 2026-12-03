@@ -87,11 +87,17 @@
 #else
 #define TL_P25_PAGE ""
 #endif
+// Mic input auto (CONFIG_MIC_AUTO) sits right above Mic input
+#if CONFIG_MIC_AUTO
+#define TL_MAUTO " up"
+#else
+#define TL_MAUTO ""
+#endif
 #define TL_MIC		"ok 7 3 up up up"
-#define TL_M17_TX	TL_MIC TL_M17
-#define TL_YSF_TX	TL_MIC TL_M17 TL_YSF
-#define TL_P25_TX	TL_MIC TL_M17 TL_YSF TL_NXDN " up"
-#define TL_DMR_TX	TL_MIC TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
+#define TL_M17_TX	TL_MIC TL_MAUTO TL_M17
+#define TL_YSF_TX	TL_MIC TL_MAUTO TL_M17 TL_YSF
+#define TL_P25_TX	TL_MIC TL_MAUTO TL_M17 TL_YSF TL_NXDN " up"
+#define TL_DMR_TX	TL_MIC TL_MAUTO TL_M17 TL_YSF TL_NXDN TL_P25TX " up"
 #define TL_AGC_TX	TL_DMR_TX " up"
 // The TX level rows under the Digital AGC TX switch, going down: DMR, P25, NXDN, YSF, M17 (the ones this build has)
 #if CONFIG_P25_TX_AGC
@@ -193,6 +199,11 @@ typedef struct {
 #define MYR_DSTAR	""
 #endif
 #define MYR_IDS		MYR_NXDN MYR_P25 MYR_YSF MYR_M17 MYR_DSTAR MYR_YSF
+#if CONFIG_MIC_AUTO
+#define MYR_MIC		"down down "	// Mic level, Reset mic level
+#else
+#define MYR_MIC		""
+#endif
 
 static const flow_t flows[] = {
 	{ "Context Select opens Home menu", "", "selectab", "screen=hub", 1, false },
@@ -1990,7 +2001,7 @@ static const flow_t flows[] = {
 	  "screen=group toast=Saved writes=1 focus=YSF_callsign hides=N0CALL", 2, true },
 	{ "S My radio shows the YSF radio ID", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17 MYR_DSTAR, "down", "screen=group focus=YSF_RID shows=K7Q2Z",
 	  1, false },
-	{ "S About shows the YSF radio ID", "ok 7 0 " MYR_IDS "down down down down ok", "down", "screen=about shows=K7Q2Z", 1,
+	{ "S About shows the YSF radio ID", "ok 7 0 " MYR_IDS "down down down down " MYR_MIC "ok", "down", "screen=about shows=K7Q2Z", 1,
 	  false },
 	{ "S the radio ID is not editable", "ok 7 0 " MYR_NXDN MYR_P25 "down " MYR_M17 MYR_DSTAR "down", "ok", "screen=group toast=Read_only", 1,
 	  false },
@@ -2020,7 +2031,30 @@ static const flow_t flows[] = {
 	  "screen=group focus=D-PRS_position shows=On writes=1", 1, true },
 #endif
 #endif
-	{ "S About from My radio", "ok 7 0 " MYR_IDS "down down down", "down ok", "screen=about shows=Build:", 2, false },
+	{ "S About from My radio", "ok 7 0 " MYR_IDS "down down down " MYR_MIC, "down ok", "screen=about shows=Build:", 2,
+	  false },
+#if CONFIG_MIC_AUTO
+	// Mic input auto's rows (radio-features.md 3.6), under Boot 2: the learned level, read only, and its reset behind a
+	// confirmation that defaults to No. Dimmed on a radio without a mic input step
+	{ "S Mic level: not on this radio", "ok 7 0 " MYR_IDS "down down down down", "ok",
+	  "screen=group focus=Mic_level toast=Not_on_this_radio", 1, false },
+	{ "S Mic level shows the learned step", "micin miclearn ok 7 0 " MYR_IDS "down down down", "down",
+	  "screen=group focus=Mic_level shows=Auto_+2", 1, false },
+	{ "S Mic level is read only", "micin ok 7 0 " MYR_IDS "down down down down", "ok",
+	  "screen=group focus=Mic_level shows=Auto_0 toast=Read_only", 1, false },
+	{ "S Mic level: Fixed while Mic input auto is off", "micin micfixed ok 7 0 " MYR_IDS "down down down", "down",
+	  "screen=group focus=Mic_level shows=Fixed_0", 1, false },
+	{ "S Reset mic level asks first", "micin miclearn ok 7 0 " MYR_IDS "down down down down down", "ok",
+	  "screen=micreset focus=No,_keep_it shows=Forget_the_learned", 1, false },
+	{ "S Reset mic level: No keeps it", "micin miclearn ok 7 0 " MYR_IDS "down down down down down ok", "ok",
+	  "screen=group focus=Reset_mic_level", 1, false },
+	{ "S Reset mic level: Yes resets", "micin miclearn ok 7 0 " MYR_IDS "down down down down down ok", "down ok up",
+	  "screen=group toast=Mic_level_reset focus=Mic_level shows=Auto_0", 3, false },
+	// Talk & listen: Mic input auto above Mic input; on, it dims Mic input with the reason
+	{ "S Mic input auto row", "micin", "ok 7 3 up up up up", "screen=group focus=Mic_input_auto shows=On", 7, false },
+	{ "S Mic input auto on: Mic input dimmed", "micin ok 7 3 up up up", "ok",
+	  "screen=group focus=Mic_input toast=Mic_input_auto_sets", 1, false },
+#endif
 	{ "S DMR ID typed and saved", "ok 7 0", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
 	{ "S DMR ID: BACK takes a digit back", "ok 7 0", "3 1 back ok", "set76=3 toast=DMR_ID_saved", 4, false },
 	{ "S DMR ID: BACK with none typed leaves it", "ok 7 0 9 9 9 9 9 9 9 ok", "3 1 back back back",

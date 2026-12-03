@@ -429,6 +429,8 @@
  "screen.volume": "Volumen",
  "screen.dmr_id": "Tu ID DMR, configurado en la radio y guardado en el codeplug",
  "screen.dmr_id_entry": "Escribir un ID DMR nuevo",
+ "screen.mic_level": "El nivel de micrófono aprendido por Entrada mic auto y tu último nivel de voz",
+ "screen.mic_reset": "Confirmación antes de restablecer el nivel de micrófono aprendido",
  "screen.settings_keys_hold": "Ajustes, Teclas: qué hace mantener Arriba o Abajo en Inicio",
  "screen.settings_p25": "Valores P25 de la radio: el NAC y el grupo para el VFO",
  "screen.settings_p25_nac": "Edición del NAC dígito a dígito",

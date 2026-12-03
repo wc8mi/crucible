@@ -38,6 +38,9 @@ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 star
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
 _Static_assert(offsetof(settings_t, ref_trim_vhf_ppb) == 458, "ref_trim_vhf_ppb: the P25 block's reserved bytes");
 _Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offset (Crucible)");
+_Static_assert(offsetof(settings_t, mic_auto) == 461, "Mic input Auto offset (Crucible)");
+_Static_assert(SETTINGS_MIC_AUTO_STEP_BIAS == -HAL_MIC_INPUT_MIN && HAL_MIC_INPUT_MAX + SETTINGS_MIC_AUTO_STEP_BIAS <=
+	       (int)SETTINGS_MIC_AUTO_STEP_MASK, "Mic input Auto step range");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
@@ -105,6 +108,7 @@ void settings_defaults(settings_t *s)
 	s->p25_nac = SETTINGS_P25_NAC;
 	s->p25_tg = SETTINGS_P25_TG;
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
+	s->mic_auto = settings_mic_auto_byte(true, 0);	// Auto, from the board's level
 }
 
 // A stored level of a record with old_count levels, on a board with power_bytes (board.h): through the byte it had on
@@ -311,6 +315,15 @@ static void p25_block_check(settings_t *s, size_t bytes)
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
 		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
 	}
+	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
+		s->mic_auto = 0;
+	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
+	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
+	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))
+		s->mic_auto = settings_mic_auto_byte(s->mic_input == 0, 0);
+	else
+		s->mic_auto = settings_mic_auto_byte((s->mic_auto & SETTINGS_MIC_AUTO_ON) != 0,
+						     settings_mic_auto_step(s->mic_auto));
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;

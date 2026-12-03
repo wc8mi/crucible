@@ -339,7 +339,12 @@ typedef struct {
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
 	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
 	uint8_t fm_rx_level;
-	uint8_t sound_reserved[3];
+	// Mic input Auto (Crucible, radio-features.md 3.6; core/audio/mic_auto.h), was sound_reserved[0] (written 0):
+	// SETTINGS_MIC_AUTO_MARK when this firmware wrote it, SETTINGS_MIC_AUTO_ON, and the step the loop learned + 7
+	// (SETTINGS_MIC_AUTO_STEP_MASK). A record without the mark (older, or behind another firmware's P25 block) reads
+	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
+	uint8_t mic_auto;
+	uint8_t sound_reserved[2];
 	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
 	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
 	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
@@ -355,6 +360,21 @@ typedef struct {
 #define SETTINGS_AGC_MARKER_2DB	0xA6u
 #define SETTINGS_AGC_RX_MANUAL	0x01u	// Digital AGC RX is Off: each mode's RX AGC row is in force
 #define SETTINGS_AGC_TX_MANUAL	0x02u	// Digital AGC TX is Off: each mode's TX level row is in force
+#define SETTINGS_MIC_AUTO_MARK		0x80u
+#define SETTINGS_MIC_AUTO_ON		0x40u
+#define SETTINGS_MIC_AUTO_STEP_MASK	0x1Fu
+#define SETTINGS_MIC_AUTO_STEP_BIAS	7	// -HAL_MIC_INPUT_MIN
+// The learned step a mic_auto byte holds (out of range reads 0), and the byte for Auto and a step
+static inline int8_t settings_mic_auto_step(uint8_t v)
+{
+	int s = (int)(v & SETTINGS_MIC_AUTO_STEP_MASK) - SETTINGS_MIC_AUTO_STEP_BIAS;
+	return (int8_t)(s >= -SETTINGS_MIC_AUTO_STEP_BIAS && s <= SETTINGS_MIC_AUTO_STEP_BIAS + 1 ? s : 0);
+}
+static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
+{
+	return (uint8_t)(SETTINGS_MIC_AUTO_MARK | (on ? SETTINGS_MIC_AUTO_ON : 0u) |
+			 ((unsigned)(step + SETTINGS_MIC_AUTO_STEP_BIAS) & SETTINGS_MIC_AUTO_STEP_MASK));
+}
 #define SETTINGS_NXDN_MARKER	0xA8u	// 0xA8 since mic_input moved into the block (ADR 004)
 #define SETTINGS_SAT_SQUELCH_OPEN	0u	// sat_squelch: open for the pass
 #define SETTINGS_SAT_SQUELCH_NORMAL	10u	// sat_squelch: the radio's own squelch (1 to 9: that level)

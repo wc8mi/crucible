@@ -7803,7 +7803,7 @@ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_MIC_TEST, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
 	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST, SA_P25,
-	SA_MDC, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
+	SA_MDC, SA_MIC_LEVEL, SA_MIC_RESET, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -8319,6 +8319,10 @@ static const set_item_t s_talk[] = {
 	LIST(TRN(SET_LABEL_M17_TX_LEVEL, "M17 TX level"), "transmit mic AGC target leveler loud modulation codec2",
 		UI_SET_TX_LEVEL_M17, v_tx_level, n_tx_level),
 #endif
+#if CONFIG_MIC_AUTO
+	TOGGLE(TRN(SET_LABEL_MIC_INPUT_AUTO, "Mic input auto"), "microphone analog gain automatic clipping learn level",
+		UI_SET_MIC_AUTO),
+#endif
 	NUMBER(TRN(SET_LABEL_MIC_INPUT, "Mic input"), "microphone analog gain clipping digital", UI_SET_MIC_INPUT,
 		HAL_MIC_INPUT_MIN, HAL_MIC_INPUT_MAX, 1, NULL),
 #endif
@@ -8493,6 +8497,12 @@ static const set_item_t s_my_radio[] = {
 	ACTION(TRN(MYID_LABEL_RADIO_NAME, "Radio name"), "callsign alias", SA_MY_ROW + MY_NAME),
 	ACTION(TRN(MYID_LABEL_BOOT_1, "Boot 1"), "boot screen text startup line", SA_MY_ROW + MY_BOOT1),
 	ACTION(TRN(MYID_LABEL_BOOT_2, "Boot 2"), "boot screen text startup line", SA_MY_ROW + MY_BOOT2),
+#if CONFIG_MIC_AUTO
+	// Mic input Auto's learned level (radio-features.md 3.6): read only, and the way back to the board's level
+	ACTION(TRN(MYID_LABEL_MIC_LEVEL, "Mic level"), "microphone input auto learned level step", SA_MIC_LEVEL),
+	ACTION(TRN(MYID_LABEL_MIC_RESET, "Reset mic level"), "microphone input auto learned level forget",
+	       SA_MIC_RESET),
+#endif
 	// Also in Advanced, where users didn't look for it
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
 };
@@ -9471,6 +9481,9 @@ static const char *set_why_not(const set_item_t *s)
 		return feats() & UI_FEAT_YSF ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	if (s->type == ST_ACTION && (s->id == SA_M17 || s->id == SA_M17_DEST))
 		return feats() & UI_FEAT_M17 ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+	if (s->type == ST_ACTION && (s->id == SA_MIC_LEVEL || s->id == SA_MIC_RESET))
+		return board.radio != NULL && board.radio->mic_input != NULL ? NULL :
+			TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 #if CONFIG_DSTAR
 	// My radio's D-STAR rows
 	if (s->type == ST_ACTION && s->id >= SA_MY_ROW + MY_DSTAR_CALL && s->id <= SA_MY_ROW + MY_DSTAR_LAST)
@@ -9554,8 +9567,11 @@ static const char *set_why_not(const set_item_t *s)
 			return TR(WHY_TX_LEVEL_NOT_IN_BUILD, "TX level: not in this build");
 		return agc_auto_row(s->id) ? TR(SET_WHY_DIGITAL_AGC_ON, "Digital AGC sets the level") : NULL;
 	case UI_SET_MIC_INPUT:
-		return board.radio != NULL && board.radio->mic_input != NULL ? NULL :
-			TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+	case UI_SET_MIC_AUTO:
+		if (board.radio == NULL || board.radio->mic_input == NULL)
+			return TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+		return CONFIG_MIC_AUTO && s->id == UI_SET_MIC_INPUT && ui_svc_setting_get(UI_SET_MIC_AUTO) != 0 ?
+			TR(SET_WHY_MIC_AUTO_SETS_LEVEL, "Mic input auto sets the level") : NULL;
 	case UI_SET_MIC_AGC:
 		if (!CONFIG_DMR)
 			return TR(WHY_MIC_AGC_NOT_IN_BUILD, "Mic AGC: not in this build");
@@ -9659,6 +9675,36 @@ static uint8_t set_list_index(const set_item_t *s, int32_t v)
 	return 0;
 }
 
+#if CONFIG_MIC_AUTO
+// My radio > Mic level: "Auto +2, -27 dBFS" (the step in force, the latest transmission's speech level at the mic
+// input), or "Fixed -1" while Mic input sets it; shorter forms for a narrow screen
+static void mic_level_text(char *out, size_t len)
+{
+	int8_t avg;
+	bool have;
+	int8_t step = ui_svc_mic_level(&avg, &have);
+	bool on = ui_svc_setting_get(UI_SET_MIC_AUTO) != 0;
+	sbuf_t b;
+	sb_init(&b, out, len);
+	sb_str(&b, TEXT_ALT_OPEN);
+	for (int alt = 0; alt < 2; alt++) {
+		if (alt)
+			sb_str(&b, TEXT_ALT_NEXT);
+		sb_str(&b, on ? TR(MIC_LEVEL_AUTO, "Auto") : TR(MIC_LEVEL_FIXED, "Fixed"));
+		sb_chr(&b, ' ');
+		if (step != 0)
+			sb_chr(&b, step > 0 ? '+' : '-');
+		sb_u32(&b, (uint32_t)(step < 0 ? -step : step), 1);
+		if (on && have && alt == 0) {
+			sb_str(&b, avg < 0 ? ", -" : ", ");
+			sb_u32(&b, (uint32_t)(avg < 0 ? -avg : avg), 1);
+			sb_str(&b, " dBFS");
+		}
+	}
+	sb_str(&b, TEXT_ALT_CLOSE);
+}
+#endif
+
 static void group_item(uint16_t i, ui_item_t *it)
 {
 	const set_item_t *s = set_item_at(i);
@@ -9670,6 +9716,10 @@ static void group_item(uint16_t i, ui_item_t *it)
 		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
 	else if (s->id == SA_LANGUAGE)
 		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
+#if CONFIG_MIC_AUTO
+	else if (s->id == SA_MIC_LEVEL && board.radio != NULL && board.radio->mic_input != NULL)
+		mic_level_text(it->value, sizeof it->value);	// none without a mic input step: nothing learned to show
+#endif
 #if CONFIG_M17
 	else if (s->id == SA_M17_DEST) {
 		char d[M17_CP_DEST_LEN + 1];
@@ -9873,6 +9923,10 @@ static void group_select(uint16_t i, bool hold)
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
 		case SA_MY_ROW ... SA_MY_ROW + MY_COUNT - 1: dmr_id_select((uint16_t)(s->id - SA_MY_ROW), hold); break;
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
+#if CONFIG_MIC_AUTO
+		case SA_MIC_LEVEL: ui_toast(TR(VALUE_READ_ONLY, "Read only")); break;
+		case SA_MIC_RESET: ui_push(SCR_MIC_RESET, 0); break;
+#endif
 #if CONFIG_DMR_AES
 		case SA_AES_RECOVERY: ui_push(SCR_AES_RECOVERY, 0); break;
 #endif
@@ -10201,6 +10255,40 @@ static const ui_scr_def_t hwopt_screen = {
 	.name = "hwopt", .flags = SF_LIST, .prefix = TRX(HW_TITLE, "Hardware"),
 	.hint = TRX(HW_HINT, "OK next  Hold OK store"),
 	.count = hwopt_count, .item = hwopt_item, .select = hwopt_select, .enter = hwopt_enter,
+};
+#endif
+
+#if CONFIG_MIC_AUTO
+// Settings > My radio > Reset mic level: back to the board's level, which Auto learns from again (defaults to No)
+static uint16_t mic_reset_count(void) { return 2; }
+
+static void mic_reset_item(uint16_t i, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, i == 0 ? TR(MIC_RESET_ROW_KEEP, "No, keep it") :
+		TR(MIC_RESET_ROW_CONFIRM, "Yes, reset"));
+	if (i == 1)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void mic_reset_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i == 1) {
+		ui_svc_mic_auto_reset();
+		ui_toast(TR(MIC_RESET_TOAST_DONE, "Mic level reset"));
+	}
+	ui_pop();
+}
+
+static const char *mic_reset_body(void)
+{
+	return TR(MIC_RESET_ASK, "Forget the learned mic level? Auto learns it again.");
+}
+
+static const ui_scr_def_t mic_reset_screen = {
+	.name = "micreset", .flags = SF_LIST, .prefix = TRN(MIC_RESET_TITLE, "Reset Mic Level"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = mic_reset_count, .item = mic_reset_item, .select = mic_reset_select, .body = mic_reset_body,
 };
 #endif
 
@@ -10702,6 +10790,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_MIC_TEST
 	[SCR_MIC_TEST] = &mic_test_screen,
+#endif
+#if CONFIG_MIC_AUTO && CONFIG_UI_SETTINGS
+	[SCR_MIC_RESET] = &mic_reset_screen,
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,

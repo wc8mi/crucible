@@ -91,6 +91,12 @@ static uint8_t dmr_mic_gain(void)
 	return hrc6000_mic_gain(hrc_mic_gain_steps(DMR_MIC_GAIN, mic_input_steps), mic_offset_db);
 }
 
+// FM's: the same, on FM_MIC_GAIN
+static uint8_t fm_mic_gain(void)
+{
+	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), mic_offset_db);
+}
+
 static void count(bool ok)
 {
 	if (!ok) {
@@ -238,7 +244,7 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide)
 		.mod2 = cal_gain(CAL_FM_I_UHF, CAL_FM_I_VHF, hz),
 		.mod1 = cal_gain(CAL_FM_Q_UHF, CAL_FM_Q_VHF, hz),
 		.ref_offset = off,
-		.mic_gain = hrc6000_mic_gain(FM_MIC_GAIN, mic_offset_db),
+		.mic_gain = fm_mic_gain(),
 	};
 	fm_tx = true;
 #if MD9600_TX_SUBTONE
@@ -584,8 +590,11 @@ void md9600_c6000_mode(bool dmr, uint32_t hz)
 void md9600_c6000_mic_input(int8_t steps)
 {
 	mic_input_steps = steps;
+	if (fm_tx) {
+		count(hrc_set_mic_gain(&modem, fm_mic_gain()));	// 4:0xE4, live during the transmission
+	}
 #if CONFIG_DMR
-	if (diag.dmr) {
+	else if (diag.dmr) {
 		count(hrc_set_mic_gain(&modem, dmr_mic_gain()));
 	}
 #endif

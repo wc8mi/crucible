@@ -361,6 +361,9 @@ codec bits.
 * `ambeVoiceSetEncodeOptions` may be called from any task. The audio callback hands the options to the vocoder before
   the next frame it encodes, so every codec call of a frame uses the same options. The board keeps them across
   `reset()`, so a new transmission starts with the options in force.
+* Ahead of all this, the board's analog Mic input step sets the level the ADC sees ([radio-features.md](radio-features.md)
+  3.6). With Mic input auto on (`CONFIG_MIC_AUTO`), each raw mic block also feeds its loop, which steps the analog
+  gain down on a clip and toward -25 dBFS on speech; the leveler then works on a block that did not clip.
 * The options are read at start-up from the settings and on every change (`ui_svc_apply`). With AGC on, the mic gain
   is step 5, the board's levels (FM too on a radio whose board sets the gain), and Mic gain is dimmed, showing "AGC".
 * Voice is simplex: while a transmission runs, nothing is decoded. A call still being heard goes on as silence, and

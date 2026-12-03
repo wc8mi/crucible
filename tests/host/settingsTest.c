@@ -1059,6 +1059,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, trim_flags), 453 },
 		{ offsetof(settings_t, ref_trim_vhf_ppb), 458 },
 		{ offsetof(settings_t, fm_rx_level), 460 },
+		{ offsetof(settings_t, mic_auto), 461 },
 		{ offsetof(settings_t, mdc_id), 464 },
 		{ offsetof(settings_t, mdc_when), 466 },
 	};
@@ -1835,6 +1836,56 @@ static void test_settings_speaker(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Mic input Auto (Crucible; offset 461, radio-features.md 3.6): on from the board's level in a new record; a record
+// from before reads Auto when Mic input was 0 and keeps a step chosen by hand fixed; a learned step and Off survive a
+// load; stray bits and an out-of-range step are dropped
+static void test_settings_mic_auto(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.mic_auto == (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON | 7u));
+	CHECK(settings_mic_auto_step(d.mic_auto) == 0);
+	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MIN)) == HAL_MIC_INPUT_MIN);
+	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MAX)) == HAL_MIC_INPUT_MAX);
+	CHECK(settings_mic_auto_step(SETTINGS_MIC_AUTO_MARK | 0x1Fu) == 0);	// past the range
+
+	settings_t own = d, s;
+	own.mic_auto = settings_mic_auto_byte(true, -3);	// learned
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, -3));
+	own.mic_auto = settings_mic_auto_byte(false, 5);	// Off keeps its step
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 5));
+	own.mic_auto = SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON | 0x20u | 0x1Eu;	// a stray bit, step 23
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, 0));
+
+	// From before: the byte was written 0
+	own.mic_auto = 0;
+	own.mic_input = 0;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, 0) && s.mic_input == 0);
+	own.mic_input = -2;	// chosen by hand: stays, Auto off
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);	// shorter: the byte isn't there
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	own.mic_auto = settings_mic_auto_byte(true, 4);
+	boot_audio_record(&own, offsetof(settings_t, mic_auto));	// the FM receive level there, this byte not
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+	own.p25_marker = 0x55;	// another firmware's bytes: unmarked, so the rule above
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+}
+
 // FM receive level (Crucible; offset 460, radio-features.md 4.7): none chosen in a new or older record or behind another
 // firmware's P25 block, a level kept across a load; hal_fm_rx_level gives the level in force
 static void fm_rx_set(int8_t db) { (void)db; }
@@ -2323,6 +2374,7 @@ int main(void)
 	test_settings_click_suppress();
 	test_settings_speaker();
 	test_settings_fm_rx_level();
+	test_settings_mic_auto();
 	test_settings_knob();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
