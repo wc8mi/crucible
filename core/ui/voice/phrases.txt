@@ -210,7 +210,11 @@
 # Numbers and units
 1 VOICE_POINT say="point"
 1 VOICE_MINUS say="minus"
-2 VOICE_MEGAHERTZ say="megahertz"
+1 VOICE_MEGAHERTZ say="megahertz"
+
+# Say status: "battery 80 percent"
+1 VOICE_BATTERY say="battery"
+1 VOICE_PERCENT say="percent"
 
 # Words in channel, zone and talkgroup names. A word not listed is spelled
 2 VOICE_WORD_REPEATER say="repeater" alias="RPT RPTR"

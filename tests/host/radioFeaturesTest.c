@@ -26,6 +26,10 @@
 #include "radio/tx_limit.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
 #include "radio/radio_keys.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#include "voice_test_pack.h"
+#endif
 
 static int failures;
 static int checks;
@@ -5669,10 +5673,75 @@ static void test_host_audio(void)
 	run(500);
 }
 
+#if CONFIG_VOICE_PROMPTS
+// Voice prompts' requests (voice-prompts.md 10): a key from the debug link, Say status's sentence, Say again stopping
+// the sentence playing, a key the pack lacks giving the error beep, and nothing while transmitting. The pack is in
+// RAM; the player plays through the beep path
+static uint8_t vp_pack[4096];
+static uint32_t vp_size;
+static bool vp_read(void *ctx, uint32_t off, void *out, uint32_t n)
+{
+	(void)ctx;
+	if (off > vp_size || n > vp_size - off) {
+		return false;
+	}
+	memcpy(out, vp_pack + off, n);
+	return true;
+}
+static void set_voice_off(radio_settings_t *s) { s->voice_level = 0; }
+
+static void test_voice_requests(void)
+{
+	static const char *const keys[] = { "VOICE_LETTER_F", "VOICE_LETTER_M", "VOICE_BATTERY", "VOICE_NATO_A" };
+	audio_mux_reset();
+	start();
+	settings(set_voice_off);		// explicit requests speak at every level, Off included
+	vp_size = voice_test_pack(vp_pack, keys, 4);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	voice_stats_t v0, v1;
+	beep_stats_t b0, b1;
+	voice_get_stats(&v0);
+	req2(RREQ_SAY, RADIO_SAY_KEY, voice_key_hash("VOICE_NATO_A"));
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_NATO_A"));
+	run(1000);
+	voice_get_stats(&v1);
+	CHECK(!voice_busy() && v1.sentences == v0.sentences + 1);
+	// Say status on FM channel Home: its letters (the pack has only M), then "F M" and the battery
+	req2(RREQ_SAY, RADIO_SAY_STATUS, 0);
+	const voice_clip_t *q;
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_LETTER_M") && voice_say_queue(&q) >= 3);
+	// Say again while it speaks: stops it
+	req2(RREQ_SAY, RADIO_SAY_AGAIN, 0);
+	run(100);
+	CHECK(!voice_busy());
+	// Then Say again plays the last sentence once more
+	req2(RREQ_SAY, RADIO_SAY_AGAIN, 0);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_LETTER_M"));
+	run(2000);
+	// A key the pack lacks: an error beep, nothing to play
+	beep_get_stats(&b0);
+	req2(RREQ_SAY, RADIO_SAY_KEY, voice_key_hash("VOICE_NO_SUCH"));
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && b1.played == b0.played + 1);
+	run(500);
+	// Transmitting: nothing
+	req(RREQ_PTT, 1);
+	run(100);
+	req2(RREQ_SAY, RADIO_SAY_KEY, voice_key_hash("VOICE_NATO_A"));
+	CHECK(!voice_busy());
+	req(RREQ_PTT, 0);
+	run(500);
+	voice_stop();
+}
+#endif
+
 int main(void)
 {
 #if CONFIG_TONE_SEARCH
 	test_tone_search();
+#endif
+#if CONFIG_VOICE_PROMPTS
+	test_voice_requests();
 #endif
 	test_radio_deadlines();
 	test_scan_engine();

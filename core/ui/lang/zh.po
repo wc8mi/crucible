@@ -3596,6 +3596,16 @@ msgid "YSF RID: "
 msgstr "YSF RID： "
 
 #: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_VOICE_PACK"
+msgid "Voice pack: "
+msgstr "语音包： "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_VALUE_VOICE_PACK_NONE"
+msgid "none"
+msgstr "无"
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
 msgid "License: "
 msgstr "许可： "
@@ -4385,6 +4395,16 @@ msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
 msgid "Selector toggle"
 msgstr "切换选择"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SAY_AGAIN"
+msgid "Say again"
+msgstr "重复播报"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SAY_STATUS"
+msgid "Say status"
+msgstr "播报状态"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4476,6 +4496,16 @@ msgid "Both"
 msgstr "两者"
 
 #: core/ui/ui_menus.c
+msgctxt "CALLSIGNS_VALUE_LETTERS"
+msgid "Letters"
+msgstr "字母"
+
+#: core/ui/ui_menus.c
+msgctxt "CALLSIGNS_VALUE_PHONETIC"
+msgid "Phonetic"
+msgstr "通话字母"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
 msgid "Key tones"
 msgstr "按键音"
@@ -4524,6 +4554,11 @@ msgstr "紧急提示音"
 msgctxt "SET_LABEL_VOICE_PROMPTS"
 msgid "Voice prompts"
 msgstr "语音提示"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CALLSIGNS"
+msgid "Callsigns"
+msgstr "呼号"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MESSAGE_TONE"

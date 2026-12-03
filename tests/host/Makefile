@@ -584,6 +584,13 @@ radioFeaturesTest: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dm
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
 		-DCONFIG_NET_USRP=1 -o $@ $(RFTEST) -lm
 
+# The same with voice prompts: their requests through the radio core (voice-prompts.md 10)
+TESTS   += radioFeaturesTestVoice
+RFVOICE := $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_play.c $(CORE)/voice/voice_say.c
+radioFeaturesTestVoice: $(RFTEST) $(RFVOICE) voice_test_pack.h $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/voice/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
+		-DCONFIG_NET_USRP=1 -DCONFIG_VOICE_PROMPTS=1 -o $@ $(RFTEST) $(RFVOICE) -lm
+
 # The same without CONFIG_DUAL_WATCH: only the debug link's dual watch, two channels of one zone, ended by PTT
 TESTS   += radioFeaturesTestNoDual
 radioFeaturesTestNoDual: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
@@ -689,7 +696,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest backlightRampTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
@@ -708,6 +715,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./radioCoreTestAprsDmr
 	./radioFeaturesTest
 	./radioFeaturesTestNoDual
+	./radioFeaturesTestVoice
 	./roamTest
 	./radioListenBandsTest
 	./inputTest
@@ -953,6 +961,11 @@ TESTS   += uiFlowTestMdc
 uiFlowTestMdc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
+# ... and with voice prompts: Settings > Sound's Voice prompts level and Callsigns rows
+TESTS   += uiFlowTestVoice
+uiFlowTestVoice: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_VOICE_PROMPTS=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+
 TESTS   += uiFlowTestP25NoAgc
 uiFlowTestP25NoAgc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=0 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
@@ -1028,7 +1041,7 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestSatellite uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiSim beepReel
+run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestSatellite uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiSim beepReel
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -1040,6 +1053,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 	./uiFlowTestP25NoAgc
 	./uiFlowTestNoColor
 	./uiFlowTestMdc
+	./uiFlowTestVoice
 	./uiFlowTestNoPowerMenu
 	./uiFlowTestNoSignalMeter
 	./uiFlowTestSatellite
@@ -1176,12 +1190,23 @@ VOICEP  := voicePackTest.c $(CORE)/voice/ima_adpcm.c $(CORE)/voice/voice_pack.c 
 voicePackTest: $(VOICEP) $(wildcard $(CORE)/voice/*.h) $(CORE)/storage/storage.h $(CORE)/radio/beep.h
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_VOICE_PROMPTS=1 -o $@ $(VOICEP)
 
+# A screen text's clip hash (voice_tr.h, option A) against the tool's, translated and English only
+VOICETR := voiceTrTest.c $(I18N) $(CORE)/voice/voice_pack.c $(CORE)/voice/ima_adpcm.c
+voiceTrTest: $(VOICETR) $(LANG_H) $(CORE)/voice/voice_tr.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -Iout/gen -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_VOICE_PROMPTS=1 -o $@ $(VOICETR)
+voiceTrTestNoLang: $(VOICETR) $(LANG_H) $(CORE)/voice/voice_tr.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -Iout/gen -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_VOICE_PROMPTS=1 -DCONFIG_LANG_ES=0 -o $@ $(VOICETR)
+TESTS   += voiceTrTest voiceTrTestNoLang
+
 run: run-voice
-run-voice: voicePackTest
+run-voice: voicePackTest voiceTrTest voiceTrTestNoLang
 	@if command -v python3 > /dev/null; then rm -rf voice_fixture && python3 $(ROOT)/tools/voice_pack.py fixture voice_fixture && \
 		python3 $(ROOT)/tools/voice_pack.py say-fixture voice_fixture && \
-		./voicePackTest voice_fixture && rm -rf voice_fixture; \
-	else ./voicePackTest; echo "# voice_pack fixture: skipped (no python3)"; fi
+		python3 $(ROOT)/tools/voice_pack.py tr-fixture voice_fixture/tr.txt SET_LABEL_VOICE_PROMPTS VALUE_OFF \
+			SET_LABEL_CALLSIGNS KEYFN_VALUE_SAY_STATUS && \
+		./voicePackTest voice_fixture && ./voiceTrTest voice_fixture/tr.txt && \
+		./voiceTrTestNoLang voice_fixture/tr.txt && rm -rf voice_fixture; \
+	else ./voicePackTest; ./voiceTrTest; ./voiceTrTestNoLang; echo "# voice_pack fixture: skipped (no python3)"; fi
 .PHONY: run-voice
 
 # The crash capture (core/crash/crash_capture.c) on a stand-in RTOS (stubs/crash_rtos/): the transmitter off first, with

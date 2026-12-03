@@ -655,8 +655,9 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Knob: zones (24) | KNOB_ZONE: the selector's job becomes Zone (the knob, and Up / Down as the selector table says), toast "Knob: Zones"; again stays on Zone. Back on Home and power-on go back to Settings > Keys > Knob unless Knob sticky is in force. Without `CAP_ENCODER` and with no key set to Selector toggle: toast "No knob on this radio". Offered on every radio (a list row has no per-radio values) | yes | yes |
 | Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone, Talkgroup; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio, last in the list | yes | yes |
 | Next talkgroup (26), Prev talkgroup (27) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
+| Say again (28), Say status (29) | SAY_AGAIN, SAY_STATUS: post `RREQ_SAY` (`ui_svc_say`) and return; the radio task speaks the last sentence again (stopping one that plays), or the channel or VFO frequency, the mode and the battery ([voice-prompts.md](voice-prompts.md) 10). At any Voice prompts level. Offered in builds with `CONFIG_VOICE_PROMPTS`; a long press of SK3 is Say status there, else the toast "Voice prompts: not in this build" | yes | yes |
 
-POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT and TG_PREV do the same on a press and a long
+POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT, TG_PREV, SAY_AGAIN and SAY_STATUS do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
 are locked, to unlock them. TALK_TARGET opens the picker on
 a long press too. A monitor key given a press of its own loses its hold: its long press is nothing until set. A Monitor press with a hold
@@ -889,7 +890,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - Freq trim UHF and Freq trim VHF (Advanced, the last two rows: Up from the top is VHF) are shown only on a radio whose
   board has `hal_radio_t.ref_trim` (`UI_FEAT_REF_TRIM`). Each row shows its band's trim in ppm and opens the Freq Trim
   page for that band (`freq-trim`, section 2).
-- Voice prompts are dimmed ("Voice prompts aren't built yet: no recorded speech").
+- Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic) in builds with `CONFIG_VOICE_PROMPTS`, stored in
+  `voice_flags` ([voice-prompts.md](voice-prompts.md) 10). Without the switch, one dimmed Voice prompts row says the
+  build lacks them.
 - Theme switches the color palette (dark, light, high contrast, night). Night is four shades of pure red on black
   (red 255, 176, 112, 56; green and blue 0), for eyes adapted to the dark: the meanings other themes give hues take
   brightness and their word instead (P5). Text, TX, warnings, the focus and the filled strip are the brightest red,

@@ -46,6 +46,7 @@
 #include "radio/beep.h"	// beep_t (beep_play only with CONFIG_BEEP)
 #if CONFIG_VOICE_PROMPTS
 #include "voice/voice_play.h"
+#include "voice/voice_say.h"
 #endif
 #include "radio/spk_aux.h"
 #include "radio/sigtone.h"
@@ -9116,6 +9117,9 @@ static void clamp_settings(radio_settings_t *s)
 		}
 	}
 #endif
+	if (s->voice_level > SETTINGS_VOICE_LEVEL) {
+		s->voice_level = SETTINGS_VOICE_LEVEL;
+	}
 	if (s->beep_level > 100) {
 		s->beep_level = 100;
 	}
@@ -9224,6 +9228,8 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->fm_mdc_id = st->mdc_id;
 	s->fm_mdc_when = st->mdc_when & SETTINGS_MDC_WHEN_MASK;
 	s->fm_mdc_roger = st->mdc_roger == 1u;
+	s->voice_level = st->voice_flags & SETTINGS_VOICE_LEVEL;
+	s->voice_phonetic = (st->voice_flags & SETTINGS_VOICE_PHONETIC) != 0;
 	s->roger_beep = (st->rs_flags & SETTINGS_RS_ROGER_BEEP) != 0;
 	s->tx_inhibit = (st->rs_flags & SETTINGS_RS_TX_INHIBIT) != 0;
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
@@ -9256,6 +9262,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->mdc_id = s->fm_mdc_id;
 	st->mdc_when = s->fm_mdc_when & SETTINGS_MDC_WHEN_MASK;
 	st->mdc_roger = s->fm_mdc_roger ? 1u : 0u;
+	st->voice_flags = (uint8_t)((s->voice_level & SETTINGS_VOICE_LEVEL) | (s->voice_phonetic ? SETTINGS_VOICE_PHONETIC : 0u));
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
@@ -9997,6 +10004,7 @@ enum {
 
 static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_BEEP] = RQ_ALERT,
+	[RREQ_SAY] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
 	[RREQ_MIC] = RQ_ALERT | RQ_KEEP_APRS,
 	[RREQ_VIBRATE] = RQ_ALERT,
 	[RREQ_VOLUME] = RQ_ALERT,
@@ -10597,6 +10605,38 @@ static void beep_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	beep(sm, (uint8_t)req->arg);
 }
 
+#if CONFIG_VOICE_PROMPTS
+// A prompt the user asked for (radio_req_say), built here so the UI only posts. Explicit requests speak at every
+// Voice prompts level, Off too: the level chooses the prompts the radio starts by itself (voice-prompts.md 10).
+// noinline: its frame stays off radio_sm_request's other paths (the static stack check)
+static __attribute__((noinline)) void say_request(radio_sm_t *sm, const radio_req_t *req)
+{
+	if (sm->ptt || sm->view.state == RS_TX) {
+		return;		// never on the air
+	}
+	if (req->arg == RADIO_SAY_AGAIN && voice_busy()) {
+		voice_stop();
+		return;
+	}
+	if (req->arg == RADIO_SAY_STATUS) {
+		const radio_view_t *v = &sm->view;
+		uint8_t m = v->ch.mode;
+		const char *mode = m == RADIO_MODE_DMR ? "DMR" : m == RADIO_MODE_P25 ? "P25" : m == RADIO_MODE_NXDN ? "NXDN" :
+				   m == RADIO_MODE_YSF ? "YSF" : m == RADIO_MODE_M17 ? "M17" : "FM";	// as ui_mode_name
+		voice_say_begin();
+		voice_say_status(v->vfo ? NULL : v->ch.name, v->vfo ? v->ch.rx_hz : 0u, mode,
+				 board_has_battery() && v->battery_pct != 0u ? (int16_t)v->battery_pct : -1, sm->set.voice_phonetic);
+	} else if (req->arg == RADIO_SAY_KEY) {
+		voice_say_begin();
+		voice_say_hash(req->arg2);
+	}
+	// Again: the kept queue plays once more. A pack the sentence found nothing in, or no pack: one error beep
+	if (!voice_say_start(beep_level_now(sm), beep_shared_now())) {
+		beep(sm, BEEP_ERROR);
+	}
+}
+#endif
+
 #if CONFIG_FM_TX_TONES
 static void tone_burst_key_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
@@ -11163,6 +11203,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 #endif
 	case RREQ_BEEP: beep_request(sm, req, now_ms); break;
+#if CONFIG_VOICE_PROMPTS
+	case RREQ_SAY: say_request(sm, req); break;
+#endif
 #if CONFIG_VIBRATE
 	case RREQ_VIBRATE:
 		vibe_play((vibe_t)req->arg);	// dropped at the next poll on a radio without a motor

@@ -18,6 +18,10 @@
 #include "codeplug/codeplug_modes.h"	// channel kinds: a trunked one is never watched
 #include "input/input.h"
 #include "settings/settings.h"
+#include "fmt.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#endif
 #include "radio/digital_agc.h"
 #include <string.h>
 #include "config.h"
@@ -551,6 +555,27 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 #endif
 
 #if CONFIG_BEEP
+void ui_svc_say(uint8_t what)
+{
+	radio_req_say(what, 0);
+}
+#endif
+
+#if CONFIG_VOICE_PROMPTS
+bool ui_svc_voice_pack(char *out, size_t len)
+{
+	const voice_pack_t *p = voice_play_pack();
+	if (p == NULL) {
+		return false;
+	}
+	sbuf_t b;
+	sb_init(&b, out, len);
+	sb_str(&b, p->lang);
+	sb_chr(&b, ' ');
+	sb_u32(&b, p->version, 1);
+	return true;
+}
+
 void ui_svc_beep(uint8_t beep)
 {
 	static const uint8_t map[] = {
@@ -750,6 +775,14 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		break;
 	case UI_SET_MDC_ROGER:
 		rs.fm_mdc_roger = value != 0;
+		break;
+#endif
+#if CONFIG_VOICE_PROMPTS
+	case UI_SET_VOICE_PROMPTS:	// in range: ui_svc_setting_set
+		rs.voice_level = (uint8_t)value;
+		break;
+	case UI_SET_CALLSIGNS:
+		rs.voice_phonetic = value != 0;
 		break;
 #endif
 #if CONFIG_BCAST_FM

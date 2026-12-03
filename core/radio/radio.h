@@ -124,6 +124,10 @@ typedef struct {
 	uint8_t beep_level;	// 0 = silent .. 100: the loudest a beep gets (it follows the volume up to this)
 	bool key_beep;		// radio_req_beep(BEEP_KEY) sounds
 	bool talk_permit;	// digital modes: the talk permit tone when the voice goes on air (channels without no_beep)
+	// Voice prompts (CONFIG_VOICE_PROMPTS, docs/spec/voice-prompts.md 10): the level, 0 off .. 3, and Callsigns
+	// Phonetic (false: Letters)
+	uint8_t voice_level;
+	bool voice_phonetic;
 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)
 	// Signaling tones (sigtone.h), by sig_event_t: where each sounds in DMR and FM (sig_out_t), 0 = the radio's own
@@ -904,6 +908,11 @@ void radio_req_t3_poll(uint32_t dst);
 // The digits ("0-9*#", up to 16; "" none) the next call through a dialing gateway sends (dmr-trunking.md 7.6;
 // CONFIG_DMR_TRUNK_GW, else ignored). The system in use only: a new start drops them
 void radio_req_t3_dial(const char *digits);
+// A voice prompt (CONFIG_VOICE_PROMPTS, docs/spec/voice-prompts.md 10), built and played in the radio task: Say again
+// (repeats the last sentence; stops one that plays), Say status (channel, mode, battery), or one clip by its key hash
+// (the debug link). Never while transmitting. No pack, or nothing to say: an error beep. Ignored in other builds
+typedef enum { RADIO_SAY_AGAIN, RADIO_SAY_STATUS, RADIO_SAY_KEY } radio_say_t;
+void radio_req_say(uint8_t what, uint32_t hash);
 // A beep (radio/beep.h beep_t) at the settings' level: key beeps only when key_beep is set (CONFIG_BEEP)
 void radio_req_beep(uint8_t beep);
 // The same delay_ms later (0 = now): a speaker test can start on a radio whose cable mutes the speaker, after the

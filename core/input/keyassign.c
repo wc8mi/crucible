@@ -22,6 +22,7 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_TALK_LABEL] = ACT_TALK_LABEL, [KEYFN_SCAN_SKIP] = ACT_SCAN_SKIP,
 	[KEYFN_MONITOR_TOGGLE] = ACT_MONITOR_TOGGLE, [KEYFN_BACK] = ACT_BACK, [KEYFN_KNOB_ZONE] = ACT_KNOB_ZONE,
 	[KEYFN_SELECTOR_TOGGLE] = ACT_SELECTOR_TOGGLE, [KEYFN_TG_NEXT] = ACT_TG_NEXT, [KEYFN_TG_PREV] = ACT_TG_PREV,
+	[KEYFN_SAY_AGAIN] = ACT_SAY_AGAIN, [KEYFN_SAY_STATUS] = ACT_SAY_STATUS,
 #if CONFIG_YSF
 	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
 #endif
@@ -47,6 +48,11 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 #endif
 #if !CONFIG_DMR
 	if (fn == KEYFN_TG_NEXT || fn == KEYFN_TG_PREV) {
+		return false;
+	}
+#endif
+#if !CONFIG_VOICE_PROMPTS
+	if (fn == KEYFN_SAY_AGAIN || fn == KEYFN_SAY_STATUS) {
 		return false;
 	}
 #endif

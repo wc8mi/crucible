@@ -9,11 +9,15 @@ way the radio plays it.
   voice_pack.py say en.cvp "KF8S" --spell --out kf8s.wav
   voice_pack.py say en.cvp "Local RPT 2" --out name.wav
   voice_pack.py phrases
+  voice_pack.py collisions
   voice_pack.py decode en.cvp VOICE_POINT --out point.wav
   voice_pack.py --self-test
 
 The phrase list (core/ui/voice/phrases.txt) names every key a pack holds and the English each one says; build warns
-about a key it lists that the folder lacks, and adds each word's aliases. say spells text exactly as the firmware's
+about a key it lists that the folder lacks, and adds each word's aliases. A VOICE_ key is stored under the hash of its
+name; a TR key under the hash of its English (tr_en(), voice-prompts.md 2), so keys with the same English share a
+clip. build warns when two such keys translate differently in the pack's language, naming both; collisions lists
+that for every catalog. say spells text exactly as the firmware's
 sentence builder does (core/voice/voice_say.c); tests/host/voicePackTest.c checks the two against each other.
 
 wav:<folder> takes one WAV per key, named <KEY>.wav (16-bit PCM, mono or stereo, any sample rate). Each clip is
@@ -297,8 +301,8 @@ def prepare(x):
 
 # --- The pack ---
 
-def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS):
-	"""clips: {key: encoded clip}. The whole pack, or PackError"""
+def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS, english=None):
+	"""clips: {key: encoded clip}. The whole pack, or PackError. TR keys with one English share an entry"""
 	if not re.match(r"^[A-Za-z0-9-]{2,8}$", lang):
 		raise PackError("language tag %r: 2 to 8 letters, digits or hyphens (BCP 47)" % lang)
 	nb = name.encode("utf-8")
@@ -308,8 +312,10 @@ def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS):
 	for key in clips:
 		if not KEY_RE.match(key):
 			raise PackError("key %r: capital letters, digits and underscores, starting with a letter" % key)
-		h = key_hash(key)
+		h = clip_hash(key, english)
 		if h in seen:
+			if not key.startswith("VOICE_") and not seen[h].startswith("VOICE_"):
+				continue	# the same English: one clip (collisions() warns where a translation differs)
 			raise PackError("keys %s and %s have the same hash %08x" % (seen[h], key, h))
 		seen[h] = key
 	# A clip given under two keys (a word and its aliases) is stored once; both index entries point at it
@@ -333,7 +339,7 @@ def pack_bytes(clips, lang, name, version, gap_ms=GAP_MS):
 	h[0:4] = MAGIC
 	struct.pack_into("<BBH", h, 4, FORMAT, CODEC_IMA4, RATE)
 	h[8:16] = lang.encode("ascii").ljust(LANG_LEN, b"\0")
-	struct.pack_into("<IIIIIII", h, 16, version, len(clips), INDEX_AT, len(idx), data_at, len(data), total)
+	struct.pack_into("<IIIIIII", h, 16, version, len(seen), INDEX_AT, len(idx), data_at, len(data), total)
 	struct.pack_into("<H", h, 44, gap_ms)
 	struct.pack_into("<I", h, 48, zlib.crc32(body))
 	struct.pack_into("<I", h, 60, zlib.crc32(bytes(h[:60])))
@@ -417,6 +423,59 @@ def read_phrases(path=PHRASES):
 	return out
 
 
+_english = None
+
+
+def tr_english():
+	"""{TR key: its English}, from the source as tools/i18n.py reads it (TR, TRN and TRX marks)"""
+	global _english
+	if _english is None:
+		sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+		import i18n
+		src, trx = i18n.extract()
+		_english = dict(trx)
+		_english.update((k, t) for k, t, _ in src)
+	return _english
+
+
+def clip_hash(key, english=None):
+	"""The hash a key's clip is stored under: a VOICE_ key's name, a TR key's English (the firmware's
+	voice_key_hash(tr_en(id)): an English-only build has no key to hash). PackError for a TR key the source lacks"""
+	if key.startswith("VOICE_"):
+		return key_hash(key)
+	english = tr_english() if english is None else english
+	if key not in english:
+		raise PackError("%s: not a VOICE_ key and not a TR key in the source" % key)
+	return key_hash(english[key])
+
+
+def collisions(lang, keys, english=None, po_dir=None):
+	"""Warnings for a language: a TR key in keys whose English another catalog key shares, the two translated
+	differently in <lang>.po. The pack holds one clip for that English, so one of them is said wrong. [] for English
+	or a language without a catalog"""
+	base = lang.split("-")[0].lower()
+	po_dir = po_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core", "ui", "lang")
+	path = os.path.join(po_dir, base + ".po")
+	if base == "en" or not os.path.exists(path):
+		return []
+	sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+	import i18n
+	english = tr_english() if english is None else english
+	_, entries = i18n.read_po(path)
+	said = {k: s for k, _, s, _ in entries if k and s}
+	by_en = {}
+	for k, e in english.items():
+		by_en.setdefault(e, []).append(k)
+	out = []
+	for key in sorted(k for k in keys if not k.startswith("VOICE_") and k in english):
+		for other in sorted(by_en[english[key]]):
+			if other != key and other in said and key in said and said[other] != said[key] and \
+					not (other in keys and other < key):
+				out.append("%s: %s and %s are both %r in English but %r and %r here: the pack holds one clip "
+					   "for both" % (base, key, other, english[key], said[key], said[other]))
+	return out
+
+
 def add_aliases(clips, phrases):
 	"""Each listed word's aliases, as keys for the word's clip"""
 	for ph in phrases:
@@ -453,6 +512,9 @@ def build_from_wavs(folder, lang, name, version, width=4, gap_ms=GAP_MS, log=Non
 			if log:
 				log("warning: %s is not in the phrase list" % key)
 		add_aliases(clips, phrases)
+	if log:
+		for w in collisions(lang, set(clips)) if any(not k.startswith("VOICE_") for k in clips) else []:
+			log("warning: " + w)
 	return pack_bytes(clips, lang, name, version, gap_ms)
 
 
@@ -500,7 +562,11 @@ def sentence(hashes, text, mode="name", phonetic=False):
 	keys, missing = [], []
 	for token in text.split():
 		if KEY_RE.match(token) and "_" in token:
-			(keys if key_hash(token) in hashes else missing).append(token)
+			try:
+				h = clip_hash(token)
+			except PackError:
+				h = None
+			(keys if h in hashes else missing).append(token)
 			continue
 		# A name's words also break at - / _ ("Wx-Net"); a callsign stays whole ("W1AW/P")
 		for part in (re.split(r"[-/_]+", token) if mode == "name" else [token]):
@@ -527,7 +593,7 @@ def say(pack, text, mode="name", phonetic=False):
 	for key in keys:
 		if out:
 			out.extend(gap)
-		out.extend(ima_decode(clips[key_hash(key)]))
+		out.extend(ima_decode(clips[clip_hash(key)]))
 	return out, missing
 
 
@@ -555,7 +621,7 @@ def synth(kind, seconds=0.35, rate=24000):
 
 
 FIXTURE_KEYS = ("VOICE_LETTER_K_INITIAL", "VOICE_LETTER_F_MEDIAL", "VOICE_DIGIT_8_MEDIAL", "VOICE_LETTER_S_FINAL",
-		"VOICE_POINT", "SET_SOUND_TITLE")
+		"VOICE_POINT", "VOICE_MEGAHERTZ")
 
 
 def fixture(out_dir):
@@ -595,12 +661,12 @@ SAY_CASES = (
 
 def say_fixture_clips():
 	"""Every letter and digit in all three places except: Q none, X the medial clip only, Z the plain key only. The
-	phonetic words for A, B and K. A few words, with aliases"""
+	phonetic words for A, B and K. A few words, with aliases. Say status's battery words, no megahertz"""
 	keys = []
 	for c in "ABCDEFGHIJKLMNOPRSTUVWY0123456789":
 		kind = "DIGIT" if c.isdigit() else "LETTER"
 		keys += ["VOICE_%s_%s_%s" % (kind, c, p) for p in ("INITIAL", "MEDIAL", "FINAL")]
-	keys += ["VOICE_LETTER_X_MEDIAL", "VOICE_LETTER_Z", "VOICE_POINT", "VOICE_MINUS"]
+	keys += ["VOICE_LETTER_X_MEDIAL", "VOICE_LETTER_Z", "VOICE_POINT", "VOICE_MINUS", "VOICE_BATTERY", "VOICE_PERCENT"]
 	keys += ["VOICE_NATO_%s_%s" % (c, p) for c in "ABK" for p in ("INITIAL", "MEDIAL", "FINAL")]
 	keys += ["VOICE_WORD_LOCAL", "VOICE_WORD_REPEATER", "VOICE_WORD_SIMPLEX", "VOICE_WORD_NET", "VOICE_WORD_HOTSPOT"]
 	# Short, distinct clips: the test compares which clip plays, not how it sounds
@@ -681,13 +747,30 @@ def self_test():
 	info, got = parse(pack)
 	check(info["clips"] == len(FIXTURE_KEYS) and info["lang"] == "en" and info["name"] == "self-test", "header fields")
 	check(all(got[key_hash(k)] == v for k, v in clips.items()), "clips round trip")
-	pcm, missing = say(pack, "KF8S SET_SOUND_TITLE", "spell")
+	pcm, missing = say(pack, "KF8S VOICE_MEGAHERTZ", "spell")
 	check(missing == [], "say missing %r" % missing)
 	gap = RATE * GAP_MS // 1000
 	want = sum(len(ima_decode(clips[k])) for k in FIXTURE_KEYS if k != "VOICE_POINT") + 4 * gap
 	check(len(pcm) == want, "say length %d, want %d" % (len(pcm), want))
 	_, missing = say(pack, "Q")
 	check(missing == ["VOICE_LETTER_Q_FINAL"], "say reports a missing symbol")
+	# Option A (voice-prompts.md 2): a TR key's clip under its English's hash; two keys with one English share an entry,
+	# and the language whose catalog translates them two ways gets a warning naming both
+	en = {"SET_A_OFF": "Off", "SET_B_OFF": "Off", "SET_C_ON": "On"}
+	check(clip_hash("SET_A_OFF", en) == key_hash("Off") and clip_hash("VOICE_POINT", en) == key_hash("VOICE_POINT"),
+	      "TR keys hash their English")
+	shared = pack_bytes({"SET_A_OFF": b"\0\0\0\0\x11", "SET_B_OFF": b"\0\0\0\0\x11", "SET_C_ON": b"\0\0\0\0\x22"},
+			    "en", "t", 1, english=en)
+	check(parse(shared)[0]["clips"] == 2, "one English, one entry")
+	import tempfile
+	with tempfile.TemporaryDirectory() as d:
+		with open(os.path.join(d, "es.po"), "w", encoding="utf-8") as f:
+			for k, s in (("SET_A_OFF", "Apagado"), ("SET_B_OFF", "Desactivado"), ("SET_C_ON", "Encendido")):
+				f.write('msgctxt "%s"\nmsgid "%s"\nmsgstr "%s"\n\n' % (k, en[k], s))
+		w = collisions("es", {"SET_A_OFF", "SET_C_ON"}, en, d)
+		check(len(w) == 1 and "SET_A_OFF" in w[0] and "SET_B_OFF" in w[0], "collision names both keys: %r" % w)
+		check(collisions("es", {"SET_C_ON"}, en, d) == [] and collisions("en", {"SET_A_OFF"}, en, d) == [],
+		      "no collision warning without one")
 	# Spelling: places, fallbacks, phonetic, names
 	sc = {key_hash(k) for k in say_fixture_clips()}
 	keys, _ = sentence(sc, "KF8S", "spell")
@@ -792,6 +875,11 @@ def main(argv=None):
 	s.add_argument("--out", required=True)
 	ph = sub.add_parser("phrases", help="list the phrase list's keys and their English")
 	ph.add_argument("--phrases", default=PHRASES)
+	co = sub.add_parser("collisions", help="list TR keys of the phrase list whose shared English translates two ways")
+	co.add_argument("--phrases", default=PHRASES)
+	tf = sub.add_parser("tr-fixture", help=argparse.SUPPRESS)
+	tf.add_argument("out")
+	tf.add_argument("keys", nargs="+")
 	d = sub.add_parser("decode", help="decode one clip to a WAV")
 	d.add_argument("pack")
 	d.add_argument("key")
@@ -821,7 +909,7 @@ def main(argv=None):
 				print("%-8s %s" % (k, info[k]))
 			secs = sum(2 * (len(v) - CLIP_HEADER) for v in clips.values()) / RATE
 			print("%-8s %.1f s" % ("audio", secs))
-			lacking = [p["key"] for p in read_phrases(a.phrases) if key_hash(p["key"]) not in clips]
+			lacking = [p["key"] for p in read_phrases(a.phrases) if clip_hash(p["key"]) not in clips]
 			print("%-8s %d of the phrase list's keys%s" % ("missing", len(lacking),
 				(": " + " ".join(lacking[:8]) + (" ..." if len(lacking) > 8 else "")) if lacking else ""))
 			print("ok")
@@ -834,7 +922,7 @@ def main(argv=None):
 					print("missing: %s" % m, file=sys.stderr)
 			else:
 				_, clips = parse(pack)
-				clip = clips.get(key_hash(a.key))
+				clip = clips.get(clip_hash(a.key))
 				if clip is None:
 					raise PackError("no clip for %s" % a.key)
 				pcm = ima_decode(clip)
@@ -844,6 +932,20 @@ def main(argv=None):
 			for p in read_phrases(a.phrases):
 				print("%d %-28s %s%s" % (p["level"], p["key"], p["say"] or "(the screen text)",
 					"  [also %s]" % " ".join(p["alias"]) if p["alias"] else ""))
+		elif a.cmd == "collisions":
+			keys = {p["key"] for p in read_phrases(a.phrases)}
+			n = 0
+			for lang in sorted(os.path.splitext(f)[0] for f in os.listdir(os.path.join(os.path.dirname(
+					os.path.abspath(__file__)), "..", "core", "ui", "lang")) if f.endswith(".po")):
+				for w in collisions(lang, keys):
+					print(w)
+					n += 1
+			print("%d collisions" % n)
+		elif a.cmd == "tr-fixture":
+			# KEY HASH per line: what the tool stores each TR key's clip under, for the host test to match
+			with open(a.out, "w") as f:
+				for k in a.keys:
+					f.write("%s %08x\n" % (k, clip_hash(k)))
 		elif a.cmd == "fixture":
 			fixture(a.dir)
 		elif a.cmd == "say-fixture":

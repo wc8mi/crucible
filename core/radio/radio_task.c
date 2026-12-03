@@ -41,6 +41,9 @@
 #include "board.h"
 #include "clock/clock.h"
 #endif
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#endif
 #if CONFIG_ZONE_WRITE
 #include "codeplug/zone_edit.h"
 #endif
@@ -497,6 +500,9 @@ void radio_core_start(void)
 	zone_edit_settle();
 #endif
 	radio_sm_init(&sm, hal_millis());
+#if CONFIG_VOICE_PROMPTS
+	(void)voice_play_load(false);	// the pack's header only: its body was checked when it was written
+#endif
 #if CONFIG_DMR
 	dmr_call_set_wake(wake);
 #endif
@@ -1082,6 +1088,7 @@ bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 #endif
 }
 void radio_req_beep(uint8_t b) { post(RREQ_BEEP, b, 0); }
+void radio_req_say(uint8_t what, uint32_t hash) { post_pair(RREQ_SAY, what, hash, 0); }
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms) { post_pair(RREQ_BEEP, b, delay_ms, 0); }
 void radio_req_vibrate(uint8_t pattern) { post(RREQ_VIBRATE, pattern, 0); }
 void radio_req_roam(uint8_t cmd) { post(RREQ_ROAM, cmd, 0); }
