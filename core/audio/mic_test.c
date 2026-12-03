@@ -8,7 +8,9 @@
 #include <string.h>
 
 #include "dsp/mic_meter.h"
+#if CONFIG_BEEP
 #include "radio/beep.h"
+#endif
 
 #define LOAD(x)		__atomic_load_n(&(x), __ATOMIC_ACQUIRE)
 #define STORE(x, v)	__atomic_store_n(&(x), (v), __ATOMIC_RELEASE)
@@ -41,6 +43,8 @@ static void publish(void)
 	STORE(seq, seq + 1u);
 }
 
+#if CONFIG_BEEP
+// The speaker carries only beeps here
 static void speaker(bool on)
 {
 	if (cb_speaker != on) {
@@ -49,6 +53,7 @@ static void speaker(bool on)
 			aud->speaker_pcm(on);
 	}
 }
+#endif
 
 static void block(const int16_t *mic, int16_t *spk, void *ctx)
 {
@@ -59,11 +64,15 @@ static void block(const int16_t *mic, int16_t *spk, void *ctx)
 		meter.speech_power = 0;
 		meter.speech_blocks = 0;
 	}
+#if CONFIG_BEEP
 	// A key beep reaches the mic from the speaker next to it: those blocks would read as speech, or as a clip
 	if (!beep_mic_echo())
+#endif
 		mic_meter_block(&meter, mic, AUDIO_BLOCK_SAMPLES, LOAD(gain_q8));
 	memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof spk[0]);
+#if CONFIG_BEEP
 	speaker(beep_mix(spk));
+#endif
 	STORE(cb_blocks, cb_blocks + 1u);
 	publish();
 }
