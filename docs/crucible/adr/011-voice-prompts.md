@@ -102,7 +102,8 @@ Settings > Sound > **Voice prompts**: Off, 1, 2, 3. Prompts follow the beep volu
 A prompt is named by a key, as a translated string is. **One key, one meaning, in every language.**
 
 - A prompt for text the screen shows uses that text's existing `TR` key (`SET_SOUND_TITLE`, `VALUE_ON`). Its speech
-  text is the key's English, or the translation in the pack's language.
+  text is the key's English, or the translation in the pack's language. *Amended 2026-12-03 for menu rows and
+  values: see [Amendments](#amendments).*
 - Speech that has no screen text uses a `VOICE_` key: `VOICE_LETTER_A_INITIAL`, `VOICE_DIGIT_7_FINAL`,
   `VOICE_NATO_A`, `VOICE_POINT`, `VOICE_MEGAHERTZ`, `VOICE_WORD_REPEATER`.
 - The list of keys a pack holds, with the level each one needs, is one text file in the tree:
@@ -319,3 +320,16 @@ adds a denser codec.
 6. Docs: a `docs/spec/voice-prompts.md`, the user guide's Sound page, the STE pages, build-config.md.
 7. HIL: a feature entry, a test that plays a key and checks the speaker capture. The owner checks on the radios at the
    end.
+
+## Amendments
+
+**2026-12-03, crucible-27, pending the owner's look.** This changes section 2, first bullet, for menu rows and values.
+
+- Menu rows and values are looked up by an FNV-1a hash of the shown item text: its stored label or value, not the
+  drawn text. They are not looked up by `tr_en(id)`.
+- Why: a row reaches the UI only as translated text. To add an id to each of about 105 row sites would make every
+  upstream merge cost more.
+- The pack stores each clip under the hash of its English text, plus an alias entry for each translation.
+- Titles and other places that keep a `tr_id_t` still use `tr_en(id)`.
+- A miss is silent and counted (`vprompt.missing`).
+- The collision check becomes "same translation, different English". It is information only.
