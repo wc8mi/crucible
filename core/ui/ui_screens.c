@@ -2117,7 +2117,7 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 // with the system's settings (dmr-trunking.md 12.4): "Heard: Huge, net 0" / "site 83" (and the category when the
 // site takes one only), or the first line alone where there is room for one. A system of another kind (no C_SYScode):
 // "Incompatible system" / "Cannot join"
-static void draw_t3_other(const radio_view_t *v, int y)
+static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y)
 {
 	const font_t *sm = ui_layout.small;
 	int w = gfx_width();
@@ -2194,7 +2194,7 @@ static void caller_fit_line(const font_t *f, const char *caller, int w, char *ou
 
 // Activity on Home, DMR idle: the last call heard. Two lines where they fit (the caller, then where and when), else
 // one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s ago"
-static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
+static __attribute__((noinline)) void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 {
 	const font_t *sm = ui_layout.small;
 	const radio_dmr_view_t *d = &v->dmr;
@@ -3047,65 +3047,67 @@ static bool mdc_rx_line(const radio_view_t *v, const font_t *f, int y)
 }
 #endif
 
-static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+// Receiving, or the monitor open: in a frame of its own, without the other states' buffers under the call line's text
+// (the UI task's deepest chain)
+static __attribute__((noinline)) void activity_rx(const radio_view_t *v, const ui_state_t *s, const font_t *big,
+	const font_t *sm, int y, int y2, bool two)
+{
+	int w = gfx_width();
+	char buf[24];	// "-120 dBm"
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+#if CONFIG_AIR
+	air_call_t ac;
+	bool air_rx = air_call(v, &ac);
+	if (!two && air_rx) {
+		air_call_line(&ac, sm, y, s->label_first);	// one line: who calls says more than the meter
+		return;
+	}
+#endif
+	if (CONFIG_SIGNAL_METER && !s->large_text) {
+#if CONFIG_AIR
+		if (air_rx)
+			air_call_line(&ac, sm, y, s->label_first);
+		else
+#endif
+#if CONFIG_MDC1200_RX
+		if (!mdc_rx_line(v, sm, y))
+#endif
+			gfx_text(sm, 0, y, TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
+		return;
+	}
+	sb_i32(&b, v->rssi_dbm);
+	sb_str(&b, " dBm");
+	int tw = gfx_text_width(big, buf);
+	gfx_text(big, w - tw, y, buf, ui_col.fg);
+	draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+	if (!two)
+		return;
+#if CONFIG_AIR
+	if (air_rx) {
+		air_call_line(&ac, sm, y2, s->label_first);
+		return;
+	}
+#endif
+#if CONFIG_MDC1200_RX
+	if (mdc_rx_line(v, sm, y2))
+		return;
+#endif
+	gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
+		TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
+}
+
+// Transmitting, refused or idle: draw_activity's other states, with their buffers in a frame of their own
+static __attribute__((noinline)) void activity_other(const radio_view_t *v, const ui_state_t *s, const font_t *big,
+	const font_t *sm, int y, int y2, bool two)
 {
 	const ui_layout_t *L = &ui_layout;
-	const font_t *big = L->medium, *sm = L->small;
 	int w = gfx_width();
-	int y = L->activity_y;
-	bool two = L->activity_h >= big->h + sm->h;
-	if (!two)
-		big = sm;
-	int y2 = y + big->h;
 	char buf[96], fit[48];
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
 
-	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
-	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
-	switch (meter ? RS_RX : v->state) {
-	case RS_RX: {
-#if CONFIG_AIR
-		air_call_t ac;
-		bool air_rx = air_call(v, &ac);
-		if (!two && air_rx) {
-			air_call_line(&ac, sm, y, s->label_first);	// one line: who calls says more than the meter
-			break;
-		}
-#endif
-		if (CONFIG_SIGNAL_METER && !s->large_text && meter) {
-#if CONFIG_AIR
-			if (air_rx)
-				air_call_line(&ac, sm, y, s->label_first);
-			else
-#endif
-#if CONFIG_MDC1200_RX
-			if (!mdc_rx_line(v, sm, y))
-#endif
-				gfx_text(sm, 0, y, TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
-			break;
-		}
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
-		if (!two)
-			break;
-#if CONFIG_AIR
-		if (air_rx) {
-			air_call_line(&ac, sm, y2, s->label_first);
-			break;
-		}
-#endif
-#if CONFIG_MDC1200_RX
-		if (mdc_rx_line(v, sm, y2))
-			break;
-#endif
-		gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
-			TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
-		break;
-	}
+	switch (v->state) {
 	case RS_TX: {
 		if (v->aprs_tx) {
 			gfx_text(big, 0, y, TR(STATE_SENDING, "SENDING"), ui_col.tx);
@@ -3231,6 +3233,22 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			gfx_text(sm, 0, y + sm->h, TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open"), ui_col.warn);
 		break;
 	}
+}
+
+static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *big = L->medium, *sm = L->small;
+	int y = L->activity_y;
+	bool two = L->activity_h >= big->h + sm->h;
+	if (!two)
+		big = sm;
+	int y2 = y + big->h;
+	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
+	if (v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR))
+		activity_rx(v, s, big, sm, y, y2, two);
+	else
+		activity_other(v, s, big, sm, y, y2, two);
 }
 
 #if CONFIG_DMR

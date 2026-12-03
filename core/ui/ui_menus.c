@@ -792,6 +792,16 @@ static uint16_t msgs_count(void)
 	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
 }
 
+// When APRS message i came. The message's copy sits in this frame, not in msg_row's
+static __attribute__((noinline)) bool msgs_aprs_ms(uint8_t i, uint32_t *ms)
+{
+	aprs_msg_t am;
+	if (!ui_svc_aprs_msg(i, &am, false))
+		return false;
+	*ms = am.ms;
+	return true;
+}
+
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
 static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 {
@@ -802,18 +812,11 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 	for (uint16_t n = 0; n <= row; n++) {
 		bool take_aprs = d == nd;
 		if (!take_aprs && a < na) {
-			// One message at a time: both copies at once put this list on the UI task's deepest chain
-			uint32_t dmr_age;
-			{
-				ui_msg_t dm;
-				if (!ui_svc_msg_get(d, &dm))
-					return false;
-				dmr_age = dm.age_ms;
-			}
-			aprs_msg_t am;
-			if (!ui_svc_aprs_msg((uint8_t)a, &am, false))
+			// Ages only: a copy of each message here put this list on the UI task's deepest chain
+			uint32_t dmr_age, aprs_ms;
+			if (!ui_svc_msg_age(d, &dmr_age) || !msgs_aprs_ms((uint8_t)a, &aprs_ms))
 				return false;
-			take_aprs = ui_st.now_ms - am.ms < dmr_age;
+			take_aprs = ui_st.now_ms - aprs_ms < dmr_age;
 		}
 		*aprs = take_aprs;
 		*index = take_aprs ? a++ : d++;
@@ -821,33 +824,25 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 	return true;
 }
 
-static void msgs_item(uint16_t i, ui_item_t *it)
+// The two kinds of row, each with its message's copy in a frame of its own: msgs_item calls msg_row without either
+static __attribute__((noinline)) void msgs_item_aprs(uint16_t index, ui_item_t *it)
 {
-	uint16_t dmr_count = ui_svc_msg_count();
-	uint16_t aprs_count = ui_svc_aprs_msg_count();
-	if (aprs_new_available() && i == dmr_count + aprs_count) {
-		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
+	aprs_msg_t m;
+	if (!ui_svc_aprs_msg((uint8_t)index, &m, false))
 		return;
-	}
-	bool aprs;
-	uint16_t index;
-	if (!msg_row(i, &aprs, &index))
-		return;
-	if (aprs) {
-		aprs_msg_t m;
-		if (!ui_svc_aprs_msg((uint8_t)index, &m, false))
-			return;
-		sbuf_t b;
-		sb_init(&b, it->label, sizeof it->label);
-		sb_str(&b, m.from);
-		sb_str(&b, ": ");
-		sb_str(&b, m.text);
-		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
-		it->flags |= UI_ITEM_PREVIEW;
-		if (!m.read)
-			it->flags |= UI_ITEM_WARN;
-		return;
-	}
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_str(&b, m.from);
+	sb_str(&b, ": ");
+	sb_str(&b, m.text);
+	ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
+	it->flags |= UI_ITEM_PREVIEW;
+	if (!m.read)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static __attribute__((noinline)) void msgs_item_dmr(uint16_t index, ui_item_t *it)
+{
 	ui_msg_t m;
 	if (!ui_svc_msg_get(index, &m))
 		return;
@@ -865,6 +860,24 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 	it->flags |= UI_ITEM_PREVIEW;	// the start of the message: cut at its end
 	if (m.unread)
 		it->flags |= UI_ITEM_WARN;
+}
+
+static void msgs_item(uint16_t i, ui_item_t *it)
+{
+	uint16_t dmr_count = ui_svc_msg_count();
+	uint16_t aprs_count = ui_svc_aprs_msg_count();
+	if (aprs_new_available() && i == dmr_count + aprs_count) {
+		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
+		return;
+	}
+	bool aprs;
+	uint16_t index;
+	if (!msg_row(i, &aprs, &index))
+		return;
+	if (aprs)
+		msgs_item_aprs(index, it);
+	else
+		msgs_item_dmr(index, it);
 }
 
 static void msgs_select(uint16_t i, bool hold)
@@ -7321,7 +7334,8 @@ void ui_crash_reset(void)
 	crash_watch = false;
 }
 
-void ui_crash_tick(uint32_t now_ms)
+// Out of line: under LTO its locals joined ui_app_tick's frame, below every screen the tick pushes
+__attribute__((noinline)) void ui_crash_tick(uint32_t now_ms)
 {
 	if (!crash_checked) {
 		if (crash_since == 0)
