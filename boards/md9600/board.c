@@ -29,17 +29,16 @@ static const band_t bands[] = {
 	{ 400000000, 480000000, true },
 };
 
-// The power levels, per band (hardware-md9600.md 5.6: measured with a wattmeter). The same steps on both bands, the
-// lowest and the top differ
-static const char *const power_names[] = { "100mW", "1W", "5W", "10W", "25W", "45W" };
-static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "10W", "25W", "50W" };
-_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS &&
-	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == MD9600_POWER_LEVELS,
+// The power levels (hardware-md9600.md 5.6): -L the hotspot minimum, L, M and H on the factory 5, 10 and 25 W rows, H+
+// the most. Named by step, not watts: the factory rows' output differs between radios and bands. The same names on
+// both bands
+static const char *const power_names[] = { "-L", "L", "M", "H", "H+" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS,
 	       "a name for each level md9600_cal_apc places");
-static const board_power_band_t power_bands[] = {
-	{ 136000000u, 174000000u, power_names_vhf },
-	{ 400000000u, 480000000u, power_names },
-};
+// Each level's byte on the codeplug's power scale: the bytes the six watt levels were stored with (100/250 mW 1,
+// 1 W 3, 5 W 5, 10 W 6, 25 W 8, 45/50 W 10), so a stored channel keeps its level and one on 1 W reads as -L
+static const uint8_t power_bytes[] = { 1, 5, 6, 8, 10 };
+_Static_assert(sizeof(power_bytes) == MD9600_POWER_LEVELS, "a byte for each level");
 
 // docs/ux/information-architecture.md 7.4 on the front panel (hardware-md9600.md 9.1): Enter and Back, P1 / P2 as
 // QUICK / CONTEXT, Up / Down, P3 monitor, P4 talk target, the orange key a user key. The encoder sends ENC_STEP. The
@@ -128,9 +127,8 @@ const board_t board = {
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_bands = power_bands,
-	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
-	.power_default = 2,	// 5 W
+	.power_default = 1,	// L
+	.power_bytes = power_bytes,
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
 	.rx_agc_default_db = -25,
 	.tx_level_default_db = -30,

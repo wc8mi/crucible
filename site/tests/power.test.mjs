@@ -102,3 +102,29 @@ test("a sixth level: each level keeps its own byte, and an older five-level byte
 	// qdmr's min, low, mid, high, max
 	assert.deepEqual([1, 3, 6, 9, 10].map((b) => six[powerLevel(b, 6)]), ["100mW", "1W", "10W", "25W", "45W"]);
 });
+
+// A board's own scale (board_t.power_bytes): five levels over the bytes its earlier six were stored with
+test("power_bytes: every byte reads as the highest level not above it, and a level writes its own byte", () => {
+	const bytes = [1, 5, 6, 8, 10];
+	const want = [null, 0, 0, 0, 0, 1, 2, 2, 3, 3, 4];
+	for (let b = 1; b <= 10; b++) assert.equal(powerLevel(b, 5, bytes), want[b], `byte ${b}`);
+	assert.equal(powerLevel(0xff, 5, bytes), 4);
+	assert.deepEqual([0, 1, 2, 3, 4].map((l) => powerByte(l, 5, bytes)), bytes);
+	// the old six levels (1, 3, 5, 6, 8, 10): 1 W (byte 3) goes down to -L, the rest keep their level
+	assert.deepEqual([1, 3, 5, 6, 8, 10].map((b) => powerLevel(b, 5, bytes)), [0, 0, 1, 2, 3, 4]);
+	// without a table, the spread as before
+	assert.deepEqual([1, 3, 5, 6, 8, 10].map((b) => powerLevel(b, 5)), [0, 1, 2, 2, 3, 4]);
+});
+
+test("power_bytes from the radio: parsed, and refused when not one rising byte 1-10 per level", () => {
+	const p = powerProfile("power_count=5\npower_default=1\npower_base_names=-L/L/M/H/H+\npower_bands=\npower_bytes=1/5/6/8/10\n");
+	assert.deepEqual(p.bytes, [1, 5, 6, 8, 10]);
+	assert.deepEqual(p.names, ["-L", "L", "M", "H", "H+"]);
+	assert.equal(powerProfile("power_count=5\npower_base_names=-L/L/M/H/H+\npower_bytes=1/5/5/8/10\n"), null);
+	assert.equal(powerProfile("power_count=5\npower_base_names=-L/L/M/H/H+\npower_bytes=1/5/6/8\n"), null);
+	assert.equal(powerProfile("power_count=5\npower_base_names=-L/L/M/H/H+\n").bytes, undefined);
+	// the editor's choices write the table's bytes, and keep an imported byte that reads as the same level
+	const opts = radioPowerOptions((k) => k, p, { power: 3, txHz: 446000000 });
+	assert.deepEqual(opts.slice(1).map(([b]) => b), [3, 5, 6, 8, 10]);
+	assert.deepEqual(opts.slice(1).map(([, l]) => l), ["-L", "L", "M", "H", "H+"]);
+});

@@ -25,4 +25,11 @@ void debuglink_view_power(dl_text_t *t)
 			dl_text(t, l ? "/%s" : "%s", band->names != NULL ? band->names[l] : "?");
 	}
 	dl_text(t, "\n");
+	// A board's own power scale (board_t.power_bytes): each level's codeplug byte. Absent: the scale spread over them
+	if (board.power_bytes != NULL) {
+		dl_text(t, "power_bytes=");
+		for (uint8_t l = 0; l < board.power_count; l++)
+			dl_text(t, l ? "/%u" : "%u", board.power_bytes[l]);
+		dl_text(t, "\n");
+	}
 }
