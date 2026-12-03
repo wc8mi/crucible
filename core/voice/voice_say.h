@@ -24,4 +24,8 @@ void voice_say_number(int32_t n);
 // kept): 146940000 is "1 4 6 point 9 4". unit: "megahertz" after it
 void voice_say_freq(uint32_t hz, bool unit);
 
+// Say status (voice-prompts.md 10): the channel's name (name, NULL or "" none) or else the VFO frequency (vfo_hz, 0
+// none) with "megahertz", the mode's name spelled ("DMR", NULL none), and "battery <n> percent" (battery_pct < 0:
+// no battery, or not known)
+void voice_say_status(const char *name, uint32_t vfo_hz, const char *mode, int16_t battery_pct, bool phonetic);
 #endif

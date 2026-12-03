@@ -3064,6 +3064,12 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 			ui_rooms_open();
 			return;
 #endif
+#if CONFIG_VOICE_PROMPTS
+		case ACT_SAY_AGAIN:
+		case ACT_SAY_STATUS:
+			ui_svc_say(ev->action == ACT_SAY_AGAIN ? RADIO_SAY_AGAIN : RADIO_SAY_STATUS);
+			return;
+#endif
 #if CONFIG_DMR
 		case ACT_TALK_LABEL:
 			// Saved like Settings > Display > Talkgroup name first, so the choice survives a power cycle
@@ -3120,7 +3126,11 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_USER_3 && ev->gesture == GESTURE_LONG) {
+#if CONFIG_VOICE_PROMPTS
+		ui_svc_say(RADIO_SAY_STATUS);	// long SK3: Say status
+#else
 		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
+#endif
 		return;
 	}
 	// In text entry * and # are the typewriter's keys, not quick settings or a banner's

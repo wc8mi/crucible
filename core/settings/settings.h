@@ -339,7 +339,11 @@ typedef struct {
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
 	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
 	uint8_t fm_rx_level;
-	uint8_t sound_reserved[3];
+	// Settings > Sound > Voice prompts and Callsigns (Crucible, CONFIG_VOICE_PROMPTS; voice-prompts.md 10): bits 0-1
+	// the level (0 off .. 3), bit 2 SETTINGS_VOICE_PHONETIC. Was sound_reserved[0], so an older record, or one read
+	// as fm_rx_level is, reads 0: Off, Letters. Other bits are dropped at load
+	uint8_t voice_flags;
+	uint8_t sound_reserved[2];
 	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
 	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
 	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
@@ -377,6 +381,8 @@ typedef struct {
 // nxdn_flags SETTINGS_KNOB_JOB_* holds the job the Selector toggle key chose while Knob sticky is on, in the same values
 #define SETTINGS_KNOB_SHIFT	6
 #define SETTINGS_KNOB_MASK	0xC0u
+#define SETTINGS_VOICE_LEVEL	0x03u	// voice_flags: the Voice prompts level, 0 off .. 3
+#define SETTINGS_VOICE_PHONETIC	0x04u	// voice_flags: Callsigns Phonetic (0: Letters)
 #define SETTINGS_MDC_WHEN_MASK	0x03u	// mdc_when: CODEPLUG_ANI_PRE (at start) | CODEPLUG_ANI_POST (at end)
 // trim_flags bits 4-5: Settings > Sound > Speaker (Crucible), a hal_audio_t SPEAKER_* set; 0 (an older record): the
 // board's default (hal_speaker_set)

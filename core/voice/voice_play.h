@@ -40,6 +40,8 @@ void voice_say_hash(uint32_t hash);
 bool voice_say_try(uint32_t hash);
 // Keys missed since voice_say_begin (the caller beeps once for a sentence that lost some)
 uint8_t voice_say_missed(void);
+// The key hash of the sentence's first clip (the debug link's vprompt.key), 0 for an empty sentence
+uint32_t voice_say_first(void);
 // The queue so far (host tests: which clips a sentence holds)
 uint8_t voice_say_queue(const voice_clip_t **out);
 bool voice_say_start(uint8_t level, bool shared);

@@ -5,6 +5,7 @@
 // what each slot may hold, and the key map built from them, run through the gesture engine
 #include <stdio.h>
 #include <string.h>
+#include "config.h"
 #include "input/keyassign.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
@@ -162,8 +163,11 @@ static void test_toggles(void)
 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
 	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SCAN_SKIP == 20 && KEYFN_MONITOR_TOGGLE == 21 &&
 	      KEYFN_BACK == 22 && KEYFN_YSF_ROOMS == 23 && KEYFN_KNOB_ZONE == 24 &&
-	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_TG_NEXT == 26 && KEYFN_TG_PREV == 27 && KEYFN_MONITOR_HOLD == 28 &&
-	      KEYFN_COUNT == 29);
+	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_TG_NEXT == 26 && KEYFN_TG_PREV == 27 && KEYFN_SAY_AGAIN == 28 &&
+	      KEYFN_SAY_STATUS == 29 && KEYFN_MONITOR_HOLD == 30 &&
+	      KEYFN_COUNT == 31);
+	// Voice prompts' keys: refused in a build without them (this one), so a codeplug can't give a key that does nothing
+	CHECK(CONFIG_VOICE_PROMPTS || (!keyassign_allowed(KEYFN_SAY_AGAIN, false) && !keyassign_allowed(KEYFN_SAY_STATUS, true)));
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
 		CHECK(t[i].fn == t[i].value);

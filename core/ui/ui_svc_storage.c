@@ -204,6 +204,12 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : id == UI_SET_MDC_WHEN ? rs.fm_mdc_when : rs.fm_mdc_roger;
 #endif
+#if CONFIG_VOICE_PROMPTS
+	case UI_SET_VOICE_PROMPTS:
+	case UI_SET_CALLSIGNS:
+		radio_get_settings(&rs);
+		return id == UI_SET_VOICE_PROMPTS ? rs.voice_level : rs.voice_phonetic;
+#endif
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
 		radio_get_settings(&rs);
@@ -787,6 +793,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_MDC_WHEN:
 		return value >= 0 && value <= (int32_t)SETTINGS_MDC_WHEN_MASK;
 	case UI_SET_MDC_ROGER:
+		return value == 0 || value == 1;
+#endif
+#if CONFIG_VOICE_PROMPTS
+	case UI_SET_VOICE_PROMPTS:	// as those, in range only
+		return value >= 0 && value <= (int32_t)SETTINGS_VOICE_LEVEL;
+	case UI_SET_CALLSIGNS:
 		return value == 0 || value == 1;
 #endif
 #if CONFIG_SCAN

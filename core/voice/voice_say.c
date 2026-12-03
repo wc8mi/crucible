@@ -182,3 +182,20 @@ void voice_say_freq(uint32_t hz, bool unit)
 		voice_say_key("VOICE_MEGAHERTZ");
 	}
 }
+
+void voice_say_status(const char *name, uint32_t vfo_hz, const char *mode, int16_t battery_pct, bool phonetic)
+{
+	if (name != NULL && name[0] != '\0') {
+		voice_say_name(name, phonetic);
+	} else if (vfo_hz != 0u) {
+		voice_say_freq(vfo_hz, true);
+	}
+	if (mode != NULL) {
+		voice_say_spell(mode, false);	// "D M R", "M 1 7": a mode is said as its letters, never phonetic
+	}
+	if (battery_pct >= 0) {
+		voice_say_hash(voice_key_hash("VOICE_BATTERY"));
+		voice_say_number(battery_pct);
+		voice_say_hash(voice_key_hash("VOICE_PERCENT"));
+	}
+}

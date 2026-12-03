@@ -25,6 +25,7 @@ static voice_stats_t stats;
 static voice_clip_t queue[VOICE_QUEUE_MAX];
 static uint8_t qn, qi;
 static uint8_t missed;		// keys the pack lacked since voice_say_begin
+static uint32_t first;		// the sentence's first key found (the debug link's vprompt.key), 0 none
 static voice_clip_reader_t reader;
 static bool in_clip;
 static uint32_t gap_left;	// silent samples before the next clip
@@ -81,6 +82,7 @@ void voice_say_begin(void)
 	voice_stop();
 	qn = 0;
 	missed = 0;
+	first = 0;
 }
 
 bool voice_say_try(uint32_t hash)
@@ -92,6 +94,9 @@ bool voice_say_try(uint32_t hash)
 	if (qn >= VOICE_QUEUE_MAX) {
 		stats.dropped++;	// found, but no room: the sentence is cut, not missing a clip
 		return true;
+	}
+	if (qn == 0u) {
+		first = hash;
 	}
 	queue[qn++] = c;
 	return true;
@@ -110,6 +115,11 @@ void voice_say_hash(uint32_t hash)
 uint8_t voice_say_missed(void)
 {
 	return missed;
+}
+
+uint32_t voice_say_first(void)
+{
+	return first;
 }
 
 uint8_t voice_say_queue(const voice_clip_t **out)

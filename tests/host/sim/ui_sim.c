@@ -3354,6 +3354,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
 	sim_late[UI_SET_MDC_ID - UI_SET_RAM_COUNT] = sim_late[UI_SET_MDC_WHEN - UI_SET_RAM_COUNT] = 0;	// none, off
 	sim_late[UI_SET_MDC_ROGER - UI_SET_RAM_COUNT] = 0;	// XTS 3000 roger off
+#if CONFIG_VOICE_PROMPTS
+	ui_svc_ram_set(UI_SET_VOICE_PROMPTS, 0);		// Voice prompts Off, Callsigns as letters, as a new radio starts
+	sim_late[UI_SET_CALLSIGNS - UI_SET_RAM_COUNT] = 0;
+#endif
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;

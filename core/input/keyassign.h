@@ -50,6 +50,8 @@ typedef enum {
 	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone, Talkgroup (a radio with an encoder)
 	KEYFN_TG_NEXT,		// DMR: the next talkgroup of the channel's list, a talk target for now (ADR 010 D1)
 	KEYFN_TG_PREV,		// DMR: the previous one
+	KEYFN_SAY_AGAIN,	// voice prompts: the last prompt again; stops one that plays (CONFIG_VOICE_PROMPTS)
+	KEYFN_SAY_STATUS,	// voice prompts: the channel, the mode and the battery
 	KEYFN_MONITOR_HOLD,	// the squelch (FM) or digital monitor on while held, raw edges (press only)
 	KEYFN_COUNT
 } keyfn_t;
