@@ -195,6 +195,7 @@ void ui_talk(const ui_target_t *t, bool permanent);
 bool ui_has_action(uint8_t action);
 // A setting the UI acts on itself changed (brightness, hints, large text, theme, lock, Home keys, ...)
 void ui_apply_setting(uint8_t id, int32_t v);
+bool ui_knob_key_set(void);	// a key is set to Selector toggle (Knob sticky's row)
 // Settings navigation shared with Find and host UI flows.
 uint8_t ui_set_group_count(void);
 uint8_t ui_set_item_count(uint8_t g);
