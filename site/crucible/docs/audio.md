@@ -5,7 +5,7 @@ title: Audio
 group: Operate
 order: 30
 requires: RX_AGC
-summary: Digital AGC, the microphone, beeps, the volume bar and the signal meter.
+summary: Digital AGC, the microphone, beeps, the volume bar, the signal meter and the RSSI graph.
 ---
 ## Digital AGC
 
@@ -83,3 +83,16 @@ amplifier.
 The Home screen shows an S meter and the signal in dBm while the radio receives. S9 is -93 dBm. **Settings >
 Advanced > RSSI correction** corrects the value for VHF and UHF, from -20 dB to +20 dB. The correction changes only
 the display.
+
+## RSSI graph
+<!-- requires: RSSI_GRAPH -->
+
+The RSSI graph shows the signal in dBm over time. Use it to find the best position for an antenna.
+
+1. Push **OK**, then select **Tools > RSSI graph**.
+2. Push **Up** or **Down** to change the time on the screen: 2, 5, 10, 20 or 30 seconds.
+3. Push **OK** to change the scale. **Fixed** shows -150 dBm to -30 dBm. **Auto** fits the scale to the signal.
+4. Push **BACK** to close the graph.
+
+The graph uses the RSSI correction of the signal meter. The graph has a gap when the radio transmits, scans or
+has no value. The value shows `--` during a gap. A frequency change clears the graph.

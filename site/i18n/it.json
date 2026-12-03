@@ -309,6 +309,7 @@
  "screen.contacts_find": "Cerca un contatto",
  "screen.contacts": "Contatti",
  "screen.diagnostics": "Diagnostica",
+ "screen.rssi_graph": "Grafico RSSI",
  "screen.emergency": "Emergenza",
  "screen.factory_reset": "Ripristino di fabbrica",
  "screen.settings_freq_trim": "Trim freq. nelle impostazioni Avanzate",
