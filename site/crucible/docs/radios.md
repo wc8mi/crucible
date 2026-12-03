@@ -30,13 +30,16 @@ the front panel. On these radios, use these keys:
 | **0** to **9** | The hand microphone | The hand microphone |
 | DTMF **A** to **D** | **A** to **D** on the hand microphone | **P4** to **P7** on the hand microphone |
 
-On {{boards/md9600}}, you can change what **P1** to **P4** and the orange key do. Go to Settings > Keys. Each key
-has one row for a push and one row for a hold. **Default** keeps the usual function. The radio keeps your choice
-after you turn it off.
+On {{boards/md9600}}, you can change what **P1** to **P4** and the orange key do. On {{boards/db25d}}, you can change
+what **P1**, **P2**, **P3**, **TONE**, **VOL** and the **P4** and **P5** keys of the hand microphone do. Go to
+Settings > Keys. Each key has one row for a push and one row for a hold. **Default** keeps the usual function. The
+radio keeps your choice after you turn it off.
 
 A change to **P1** or **P2** applies only on the Home screen. In menus, **P1** is always **\*** and **P2** is
 always **#**. If you change the push of **P1**, hold **OK** on the Home screen to open Quick. When the keys are
-locked, hold **P1** to unlock them.
+locked, hold **P1** to unlock them. If you change the push of **P2** and keep **Default** for its hold, hold **P2** on
+the Home screen to open the actions of **#**. If you change the push and the hold of **P2**, **#** has no function on
+the Home screen.
 
 On {{boards/db25d}}, you can select which speaker gives the sound. Go to Settings > Sound > Speaker. Select
 **Radio**, **Mic speaker** or **Both**. **Both** is the default. Each firmware update sets **Both** again.

@@ -32,11 +32,11 @@ group. The radio saves each change immediately.
 - **Nothing**: Hold the key and nothing occurs.
 
 **Knob** sets what the knob does on the Home screen. The radio shows this setting when it has a channel knob, or when
-you set a side key to **Selector toggle**.
+a side key does **Selector toggle**.
 
 - **Channel**: Turn the knob to go to the next channel. This is the default.
 - **Volume**: Turn the knob to change the volume. The radio shows this value only when it has no volume knob. To
-  change the channel with the knob, push **VOL** first. The knob changes the channel until you stop for 3 seconds or
+  change the channel with the knob, push **VOL** first. If **VOL** does **Selector toggle**, hold **VOL**. The knob changes the channel until you stop for 3 seconds or
   push **Back**.
 - **Zone**: Turn the knob to go to the next zone. The radio shows **ZONE** on the status line.
 
@@ -45,8 +45,11 @@ Set a side key to **Selector toggle** to change the job of the knob quickly. Pus
 the job is **Volume** or **Zone**, **Up** and **Down** on the Home screen do the same job as the knob. This occurs only
 when **Up/Down on Home** is **Channel**. A radio without a knob uses **Up** and **Down** only.
 
-**Knob sticky** sets what occurs after you push **Selector toggle**. The radio shows this setting only when you set a side
-key to **Selector toggle**.
+**Knob sticky** sets what occurs after you push **Selector toggle**. The radio shows this setting only when a side key
+does **Selector toggle**.
+
+On some radios, a side key does **Selector toggle** by default. On these radios, **VOL** does **Selector toggle**. Hold
+**VOL** to open the volume setting. You can set the key to a different job in **Settings > Keys**.
 
 - **Off**: Push **Back** on the Home screen to return to the **Knob** job. When the radio starts, the knob uses the
   **Knob** setting. This is the default.
