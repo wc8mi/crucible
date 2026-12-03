@@ -376,7 +376,21 @@ VOX is set in Settings (the `vox` setting); Crucible's quick menu has no VOX til
 ([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3). `vox_on` in the view says whether VOX is armed on the
 current channel; it stays off on a board without the hook.
 
-### 3.5 Squelch tail elimination
+### 3.5 Channel squelch and tail elimination
+
+An FM channel's byte 0x37 ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3) sets its own squelch: 0 follows the
+radio default, 1-21 is the radio's 1-9 as (n+1)/2 (the codeplug's scale is qdmr's 1-10 doubled), and 22 is level 0,
+always open. Any value above 22 reads as 0, so a stray byte never opens or tightens the squelch. A channel load, Clear
+changes and a restart give the stored level; a temporary change that returns to it is no longer temporary. Saving a
+temporary squelch (hold OK) writes it into the channel when the channel has its own level (the radio's n as 2n, 0 as
+22), else into the radio default as before. Digital channels and the VFO use the radio default. An always-open
+channel does not stop a scan on noise: the scan's carrier check uses the default level when the squelch is 0
+(`channel_squelch` in `radio_sm.c`, from lyra XE1POC's fork).
+
+Codeplugs from other tools that set byte 0x37 on FM channels apply it from this change on; before, the radio ignored
+the byte. A codeplug with 0 there behaves as before.
+
+#### Tail elimination
 
 No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
 with the tone debounce (8 polls) that keeps fades from chopping audio.
@@ -463,6 +477,35 @@ target runs the same controller as P25 AGC (`tx_level_process`) and clears the c
 (`VOCODER_OPT_AGC`) for that transmission, so the two don't fight. The YSF engine selects its profile before it
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched
 when the transmission starts.
+
+**Mic test (`CONFIG_MIC_TEST`).** Settings > Talk & listen > Mic test meters the microphone with the transmitter
+off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
+(`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). It is refused
+while PTT is held, a transmission runs, or the hotspot, the bench or the parrot holds the radio. On exit (Back, the
+power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, only Mic gain,
+Mic AGC, volume and power requests pass; a stream that stalls for 8 polls closes it.
+
+Each 20 ms block goes to `core/dsp/mic_meter.h`. Clipping is counted on the raw samples (`MIC_METER_CLIP`, 32000);
+the level is measured after a DC block, as the TX paths do, and the software gain the TX path adds
+(`radio_mic_pcm_db()`) is added. On a board with hardware mic gain the gain is already in the samples: a change is
+written to the modem at once (`hal_radio_t.mic_input`) and the speech level starts again. Blocks of a key beep's
+echo are skipped (`beep_mic_echo`). The point measured is after Mic gain and before the TX leveler, so the reading
+does not change with Digital AGC TX.
+
+| Verdict | Speech level after gain | Constant |
+|---|---|---|
+| Talk | no block over -55 dBFS in 2 s | `MIC_METER_SPEECH_DB`, `MIC_METER_TALK_BLOCKS` |
+| Too quiet | below -45 dBFS | `MIC_METER_QUIET_DB` |
+| Good | -45 to -20 dBFS | |
+| Too loud | above -20 dBFS | `MIC_METER_LOUD_DB` |
+| Clipping | a raw sample at 32000 or more in the last 2 s | `MIC_METER_CLIP`, `MIC_METER_HOLD_BLOCKS` |
+
+The screen shows the verdict, a bar from -60 to 0 dBFS with the good band, the -30 dBFS target
+(`MIC_METER_TARGET_DB`) and a 2 s peak hold, then as many rows as fit: Mic gain, speech level, "Receive paused, no
+RF", clipped samples, peak, and with Mic AGC on a note that the AGC lifts quiet speech. Up, Down and the encoder step
+Mic gain (stored and applied at once); with Mic AGC on they show a toast instead. FM's mic does not pass the PCM
+stream, so on an FM channel the screen says FM isn't measured. The debug link's `txmic` section carries the
+`mictest.*` keys (debuglink.md 3.7).
 
 **Mic input.** Settings > Talk & listen > Mic input is a step of the board's analog microphone input gain,
 `HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) around its default. It sets the level the codec ADC sees

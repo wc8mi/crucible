@@ -504,6 +504,12 @@ WEAK bool ui_svc_setting_set(uint8_t id, int32_t value)
 	return ui_svc_ram_set(id, value);
 }
 
+#if CONFIG_MIC_TEST
+__attribute__((weak)) bool ui_svc_mic_test(uint8_t command) { return false; }
+__attribute__((weak)) uint8_t ui_svc_mic_test_state(void) { return MIC_TEST_OFF; }
+__attribute__((weak)) void ui_svc_mic_test_view(mic_test_view_t *out) { memset(out, 0, sizeof *out); }
+#endif
+
 #if CONFIG_P25_PARROT
 __attribute__((weak)) bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target) { return false; }
 __attribute__((weak)) bool ui_svc_codec_diagnostic(uint8_t command, bool agc, int8_t target, uint8_t mode, bool dc) { return false; }

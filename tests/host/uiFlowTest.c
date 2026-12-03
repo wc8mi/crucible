@@ -15,6 +15,7 @@
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
+#include "ui/ui_svc.h"
 #include "ui/ui_screens.h"
 #include "ui/gfx.h"
 #include "ui/i18n.h"
@@ -37,6 +38,16 @@
 #define ADV_BELOW_DIAG_N	0
 #endif
 
+// Talk & listen: Mic test (CONFIG_MIC_TEST) sits under Mic gain and moves the rows below it down one, as ADV_BELOW_DIAG
+#if CONFIG_MIC_TEST
+#define TL_BELOW_MIC		"down "
+#define TL_BELOW_MIC_N		1
+#define TL_ABOVE_MIC		"up "	// from below Mic test, Mic gain is one row further up
+#else
+#define TL_BELOW_MIC		""
+#define TL_BELOW_MIC_N		0
+#define TL_ABOVE_MIC		""
+#endif
 // Talk & listen's Digital AGC rows, reached with up from its first row (the list wraps to its end). The rows a build
 // lacks are not there. Mic input is three up; below it the rows after the TX levels
 #if CONFIG_YSF
@@ -98,7 +109,7 @@
 #else
 #define TLD_YSF ""
 #endif
-#define HEAR_ALL_DEFAULT	"ok 7 3 down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
+#define HEAR_ALL_DEFAULT	"ok 7 3 " TL_BELOW_MIC "down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
 #define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
 #define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
 // Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
@@ -151,7 +162,7 @@ typedef struct {
 	  "screen=message focus=Full_message", 1, false }, \
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
-#define TALK_BACK	"ok 7 3 down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+#define TALK_BACK	"ok 7 3 " TL_BELOW_MIC "down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 // Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
 #if CONFIG_NXDN
@@ -629,20 +640,30 @@ static const flow_t flows[] = {
 #endif
 #if CONFIG_TONE_SEARCH
 	// Tone search (radio-features.md 2.3): Tools > Tone search on FM; a search, its result used and saved, BACK ends it
-	{ "T Tone search: the last Tools row", "dlmode:fm", "ok 6 up ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 4, false },
-	{ "T Tone search: not on DMR", "dlmode:dmr", "ok 6 up ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 4, false },
-	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", "ok 6 up", "screen=tools hides=Tone_search", 3, false },
-	{ "W Tone search: waits for a signal", "dlmode:fm ok 6 up ok", "ok", "screen=tonesearch tsearch=1 shows=Waiting_for_a_signal", 1, false },
-	{ "W Tone search: searching", "dlmode:fm ok 6 up ok ok", "tsearch:check", "screen=tonesearch tsearch=2 shows=Searching", 0, false },
-	{ "W Tone search: found", "dlmode:fm ok 6 up ok ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=Tone_found shows=100.0", 0, false },
-	{ "W Tone search: DCS found", "dlmode:fm ok 6 up ok down ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=D023N", 0, false },
-	{ "W Tone search: nothing", "dlmode:fm ok 6 up ok ok", "tsearch:none", "screen=tonesearch tsearch=4 shows=No_tone_found", 0, false },
-	{ "W Tone search: Use for RX", "dlmode:fm ok 6 up ok ok tsearch:found", "down down ok",
+#if CONFIG_RSSI_GRAPH
+	// Tools > RSSI graph, the last row (u89): the level now, the window (Up/Down) and the scale (OK); a gap is "--"
+	{ "T RSSI graph from Tools", "", "ok 6 up ok rssi:-113 expect:screen=rssi-graph expect:shows=-113_dBm up ok rssi:-72",
+	  "screen=rssi-graph shows=-72_dBm shows=10_s shows=Auto", 7, false },
+	{ "T RSSI graph: no reading is a gap", "ok 6 up ok rssi:-113", "rssi:0", "screen=rssi-graph shows=--_dBm", 0, false },
+	{ "T RSSI graph: Down to 2 s, Back to Tools", "ok 6 up ok", "down expect:shows=2_s back", "screen=tools", 2, false },
+#define TOOLS_TSEARCH "ok 6 up up"
+#else
+#define TOOLS_TSEARCH "ok 6 up"
+#endif
+	{ "T Tone search: the last Tools row", "dlmode:fm", TOOLS_TSEARCH " ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 5, false },
+	{ "T Tone search: not on DMR", "dlmode:dmr", TOOLS_TSEARCH " ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 5, false },
+	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", TOOLS_TSEARCH, "screen=tools hides=Tone_search", 4, false },
+	{ "W Tone search: waits for a signal", "dlmode:fm " TOOLS_TSEARCH " ok", "ok", "screen=tonesearch tsearch=1 shows=Waiting_for_a_signal", 1, false },
+	{ "W Tone search: searching", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:check", "screen=tonesearch tsearch=2 shows=Searching", 0, false },
+	{ "W Tone search: found", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=Tone_found shows=100.0", 0, false },
+	{ "W Tone search: DCS found", "dlmode:fm " TOOLS_TSEARCH " ok down ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=D023N", 0, false },
+	{ "W Tone search: nothing", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:none", "screen=tonesearch tsearch=4 shows=No_tone_found", 0, false },
+	{ "W Tone search: Use for RX", "dlmode:fm " TOOLS_TSEARCH " ok ok tsearch:found", "down down ok",
 	  "screen=tonesearch tsearch=0 rxtone=1:1000 toast=RX_tone_set uitemp=1", 3, false },
-	{ "W Tone search: Save to channel", "dlmode:fm ok 6 up ok ok tsearch:found down down ok", "down ok",
+	{ "W Tone search: Save to channel", "dlmode:fm " TOOLS_TSEARCH " ok ok tsearch:found down down ok", "down ok",
 	  "screen=tools writes=1 rxtone=1:1000", 2, true },
-	{ "W Tone search: BACK ends it", "dlmode:fm ok 6 up ok ok", "back", "screen=tools tsearch=0 tscancel=1", 1, false },
-	{ "W Tone search: Home ends it", "dlmode:fm ok 6 up ok ok", "long:back", "screen=home tsearch=0 tscancel=1", 1, false },
+	{ "W Tone search: BACK ends it", "dlmode:fm " TOOLS_TSEARCH " ok ok", "back", "screen=tools tsearch=0 tscancel=1", 1, false },
+	{ "W Tone search: Home ends it", "dlmode:fm " TOOLS_TSEARCH " ok ok", "long:back", "screen=home tsearch=0 tscancel=1", 1, false },
 #endif
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Node shows=Room_ID", 2, false },
@@ -1217,8 +1238,8 @@ static const flow_t flows[] = {
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", "ok 7 3 down down down down", "shows=FM_broadcast_step",
 	  7, false },
-	{ "11 dual watch talk back on", "", "ok 7 3 down down down down down down down down down down down down ok",
-	  "shows=Dual_watch_talk_back", 16, false },
+	{ "11 dual watch talk back on", "", "ok 7 3 " TL_BELOW_MIC "down down down down down down down down down down down down ok",
+	  "shows=Dual_watch_talk_back", 16 + TL_BELOW_MIC_N, false },
 	{ "11 dual watch: anonymous DMR sync does not become a call", TALK_BACK, "tune:b rx:0,0,g rxend wait:300",
 	  "dual=1 sel=A calls=0 hides=DMR_call", 0, false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
@@ -1617,8 +1638,8 @@ static const flow_t flows[] = {
 	{ "S TX timeout to the radio", "", "ok 7 3 down ok", "radio_tot=300", 5, false },
 #if CONFIG_SCAN
 	// Settings > Talk & listen > Scan resume, Scan delay, Scan hold. Scan resume: Carrier on a new radio, then Time, Stop
-#define SCAN_RESUME_ROW	"ok 7 3 down down down down down down down down down"
-	{ "S scan resume row", "", SCAN_RESUME_ROW, "screen=group focus=Scan_resume shows=Carrier scan_resume=1", 12,
+#define SCAN_RESUME_ROW	"ok 7 3 " TL_BELOW_MIC "down down down down down down down down down"
+	{ "S scan resume row", "", SCAN_RESUME_ROW, "screen=group focus=Scan_resume shows=Carrier scan_resume=1", 12 + TL_BELOW_MIC_N,
 	  false },
 	{ "S scan resume: Time, then Stop", SCAN_RESUME_ROW, "ok ok", "focus=Scan_resume shows=Stop scan_resume=2", 2,
 	  false },
@@ -1627,12 +1648,12 @@ static const flow_t flows[] = {
 	// Scan delay: 5 s on a new radio; OK steps through the choices; a wait no choice has (the debug link's) is shown in
 	// seconds and kept until a choice is made. Stop doesn't wait after a signal: dimmed, and OK says why
 #define SCAN_DELAY_ROW	SCAN_RESUME_ROW " down"
-	{ "S scan delay row", "", SCAN_DELAY_ROW, "screen=group focus=Scan_delay shows=5_s scan_delay=5000", 13, false },
+	{ "S scan delay row", "", SCAN_DELAY_ROW, "screen=group focus=Scan_delay shows=5_s scan_delay=5000", 13 + TL_BELOW_MIC_N, false },
 	{ "S scan delay: 10 s, then 15 s", SCAN_DELAY_ROW, "ok ok", "focus=Scan_delay shows=15_s scan_delay=15000", 2,
 	  false },
 	{ "S scan delay: past 15 s back to 1 s", SCAN_DELAY_ROW " ok ok", "ok", "shows=1_s scan_delay=1000", 1, false },
 	{ "S scan delay set elsewhere: shown in seconds", "scandelay:2500", SCAN_DELAY_ROW,
-	  "focus=Scan_delay shows=2.5_s scan_delay=2500", 13, false },
+	  "focus=Scan_delay shows=2.5_s scan_delay=2500", 13 + TL_BELOW_MIC_N, false },
 	{ "S scan delay in Stop: dimmed", SCAN_RESUME_ROW " ok ok down", "ok",
 	  "focus=Scan_delay scan_delay=5000 toast=Not_used_with_Scan_resume_Stop", 1, false },
 	{ "S scan delay in Time: editable", SCAN_RESUME_ROW " ok down", "ok", "focus=Scan_delay scan_delay=10000 toast=none",
@@ -1640,7 +1661,7 @@ static const flow_t flows[] = {
 	// Scan hold: 5 s on a new radio, time mode's only: dimmed in Carrier (and Stop), and OK says why; in Time it steps
 	// through the choices; a hold no choice has is shown in seconds
 #define SCAN_HOLD_ROW	SCAN_DELAY_ROW " down"
-	{ "S scan hold row", "", SCAN_HOLD_ROW, "screen=group focus=Scan_hold shows=5_s scan_hold=5", 14, false },
+	{ "S scan hold row", "", SCAN_HOLD_ROW, "screen=group focus=Scan_hold shows=5_s scan_hold=5", 14 + TL_BELOW_MIC_N, false },
 	{ "S scan hold: dimmed in Carrier", SCAN_HOLD_ROW, "ok",
 	  "focus=Scan_hold scan_hold=5 toast=Only_with_Scan_resume_Time", 1, false },
 	{ "S scan hold: Time, then 10 s", SCAN_RESUME_ROW " ok down down", "ok",
@@ -1698,14 +1719,14 @@ static const flow_t flows[] = {
 #endif
 	{ "S hear all by default: not on FM", HEAR_ALL_DEFAULT " chhz:3,146520000", "dlpos:3", "mode=fm hearall=0", 0,
 	  false },
-	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12,
+	{ "S hear all by default: not in the VFO", "dlvfo:438500000 dlmode:dmr", HEAR_ALL_DEFAULT, "mode=dmr hearall=0", 12 + TL_BELOW_MIC_N,
 	  false },
 	{ "S hear all by default: a zone scan from FM", HEAR_ALL_DEFAULT " chhz:3,146520000 dlpos:3", "ok 6 1",
 	  "scanning=1 hearall=0 scanhearall=1", 3, false },
 	{ "S hear all by default off: a zone scan from FM", "chhz:3,146520000 dlpos:3", "ok 6 1",
 	  "scanning=1 scanhearall=0", 3, false },
 	{ "S hear all by default turned on during a zone scan", "chhz:3,146520000 dlpos:3 ok 6 1", HEAR_ALL_DEFAULT,
-	  "scanning=1 scanhearall=1", 12, false },
+	  "scanning=1 scanhearall=1", 12 + TL_BELOW_MIC_N, false },
 #if CONFIG_DUAL_WATCH
 	// Dual watch latches each side once per watch, at the receiver's look at it; the core keeps each side's latch
 	// across hops, so BACK on one side stays until the watch ends, and a side changed in the watch gets it
@@ -1741,7 +1762,7 @@ static const flow_t flows[] = {
 	  "back tune:a tune:b", "dual=1 pos=5 mode=p25 hearall=0", 1, false },
 #endif
 #endif
-	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down ok", "set70=0", 10, false },
+	{ "S mic noise reduction off", "", "ok 7 3 " TL_BELOW_MIC "down down down down down down ok", "set70=0", 10 + TL_BELOW_MIC_N, false },
 #if CONFIG_TX_MIC_LIMITER
 	// The Digital AGC rows sit near the end of Talk & listen (TL_* above): with a switch On its rows are dimmed and
 	// show the radio's default; Off, the user's value. Set on one radio, read on another's RX audio levels
@@ -1868,16 +1889,39 @@ static const flow_t flows[] = {
 #endif
 #endif
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
-	{ "S mic AGC on", "", "ok 7 3 down down down down down ok", "set71=1 shows=AGC", 9, false },
-	{ "S mic gain while AGC is on", "ok 7 3 down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
+	{ "S mic AGC on", "", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "set71=1 shows=AGC", 9 + TL_BELOW_MIC_N, false },
+	{ "S mic gain while AGC is on", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "up " TL_ABOVE_MIC "ok",
+	  "toast=Mic_AGC_sets set13=5", 2 + TL_BELOW_MIC_N, false },
+#if CONFIG_MIC_TEST
+	// Settings > Talk & listen > Mic test, under Mic gain: the verdict, Up and Down change Mic gain, Back gives the
+	// receiver back. The figures and notes a small display has no room for are checked on the DM-1701 (flows_k)
+#define MIC_TEST_OPEN	"ok 7 3 down down down down down ok"
+	{ "S mic test opens", "dlmode:dmr", MIC_TEST_OPEN, "screen=mictest shows=Mic_test shows=Talk_now shows=Mic_gain", 9,
+	  false },
+	{ "S mic test: a good level", "dlmode:dmr " MIC_TEST_OPEN, "mictest:good", "screen=mictest shows=Good", 0, false },
+	{ "S mic test: too quiet", "dlmode:dmr " MIC_TEST_OPEN, "mictest:quiet", "shows=Too_quiet shows=Raise_Mic_gain", 0, false },
+	{ "S mic test: too loud", "dlmode:dmr " MIC_TEST_OPEN, "mictest:loud", "shows=Too_loud shows=Lower_Mic_gain", 0, false },
+	{ "S mic test: clipping", "dlmode:dmr " MIC_TEST_OPEN, "mictest:clip", "shows=Clipping shows=Lower_Mic_gain", 0, false },
+	{ "S mic test: the stream stopped", "dlmode:dmr " MIC_TEST_OPEN, "mictest:none", "shows=No_mic_audio", 0, false },
+	{ "S mic test: Up raises Mic gain", "dlmode:dmr " MIC_TEST_OPEN, "up up", "screen=mictest set13=7 shows=7", 2,
+	  false },
+	{ "S mic test: Down lowers Mic gain, stops at 0", "dlmode:dmr " MIC_TEST_OPEN,
+	  "down down down down down down", "screen=mictest set13=0", 6, false },
+	{ "S mic test: Mic AGC holds the gain", "dlmode:dmr ok 7 3 " TL_BELOW_MIC "down down down down down ok long:back "
+	  MIC_TEST_OPEN, "up", "screen=mictest toast=Mic_AGC_sets set13=5", 1, false },
+	{ "S mic test: refused while the radio is busy", "mictest:busy", MIC_TEST_OPEN,
+	  "screen=group focus=Mic_test toast=Not_now", 9, false },
+	{ "S mic test: Back returns to its row", "dlmode:dmr " MIC_TEST_OPEN, "back", "screen=group focus=Mic_test", 1,
+	  false },
+#endif
 #if CONFIG_P25
 #if CONFIG_P25_TX_AGC
 	// P25 levels the mic itself while its TX level is in force (Digital AGC TX On: the radio's -30 dBFS)
 	{ "S P25 mic gain is dimmed by P25 TX level", "dlmode:p25 ok 7 3 down down down down", "ok",
 	  "focus=Mic_gain toast=P25_TX_level_sets set13=5", 1, false },
 #else
-	{ "S P25 mic gain is editable with AMBE AGC on", "dlmode:p25 ok 7 3 down down down down down ok",
-	  "up ok up up up ok", "set71=1 set13=8", 6, false },
+	{ "S P25 mic gain is editable with AMBE AGC on", "dlmode:p25 ok 7 3 down down down down down " TL_BELOW_MIC "ok",
+	  "up " TL_ABOVE_MIC "ok up up up ok", "set71=1 set13=8", 6 + TL_BELOW_MIC_N, false },
 #endif
 #endif
 	{ "S message tone", "", "msg:9991234,Hi", "beep=2", 0, false },
@@ -1887,7 +1931,7 @@ static const flow_t flows[] = {
 	{ "S signaling tones group opens", "", "ok 7 up up ok down down down down down down",
 	  "screen=group shows=Start_steps", 11, false },
 	// An action row's id is a number of its own: with Mic AGC on, "Idle steps" (id 13) must not show Mic gain's "AGC"
-	{ "S signaling tones with Mic AGC on: no AGC on the steps rows", "ok 7 3 down down down down down ok back back back back",
+	{ "S signaling tones with Mic AGC on: no AGC on the steps rows", "ok 7 3 " TL_BELOW_MIC "down down down down down ok back back back back",
 	  "ok 7 up up ok down down down down down down down down", "screen=group shows=Idle_steps hides=AGC", 14, false },
 	{ "S signaling tones: a chain's steps open", "ok 7 up up ok down down down down down down", "ok",
 	  "screen=sig-chain shows=Step_1", 1, false },
@@ -2559,6 +2603,15 @@ static const flow_t flows_mono[] = {
 // DM-1701 key map only: the top side key, long waits
 static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
+#if CONFIG_MIC_TEST
+	// The mic tester's figures and notes, on a display with room for them
+	{ "K mic test: figures and the paused receiver", "dlmode:dmr " MIC_TEST_OPEN, "mictest:good",
+	  "shows=Good shows=Speech shows=-31_dBFS shows=Mic_gain shows=Receive_paused hides=FM_isn't", 0, false },
+	{ "K mic test: clipped samples counted", "dlmode:dmr " MIC_TEST_OPEN, "mictest:clip", "shows=Clipping shows=37", 0,
+	  false },
+	{ "K mic test on FM: says FM isn't measured", "dlmode:fm", MIC_TEST_OPEN, "screen=mictest shows=FM_isn't_measured",
+	  9, false },
+#endif
 #if CONFIG_P25
 	// Large text dual watch keeps the caller under the receiving channel where the name keeps its size (not on a
 	// 128x64 panel, which has room for the names alone)
@@ -3463,6 +3516,15 @@ static void signal_display_checks(void)
 		if (!sim_run("down down ok", err, sizeof err) || ui_svc_setting_get(UI_SET_RSSI_VHF) != 0 || ui_svc_setting_get(UI_SET_RSSI_UHF) != 0) {
 			printf("FAIL RSSI correction reset [%s]: %s\n", sim_geoms[g].name, err); fails++;
 		}
+#if CONFIG_RSSI_GRAPH
+		// The RSSI graph shows the meter's corrected dBm: UHF +5 on the UHF channel, -100 raw reads -95
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		ui_svc_setting_set(UI_SET_RSSI_UHF, 5);
+		if (!sim_run("ok 6 up ok rssi:-100 expect:screen=rssi-graph expect:shows=-95_dBm", err, sizeof err)) {
+			printf("FAIL RSSI graph correction [%s]: %s\n", sim_geoms[g].name, err); fails++;
+		}
+		ui_svc_setting_set(UI_SET_RSSI_UHF, 0);
+#endif
 	}
 }
 #endif
@@ -3730,6 +3792,33 @@ static void fm_duplex_home_checks(void)
 	}
 }
 
+#if CONFIG_GPS_SKY
+static void gps_format_checks(void)
+{
+	static const struct { uint8_t format; const char *expect; } cases[] = {
+		{ UI_POS_DEGREES, "expect:shows=42.360100_N" },
+		{ UI_POS_DMS, "expect:shows=42_21'36.3\"N expect:hides=42.360100_N" },
+		{ UI_POS_GRID, "expect:shows=FN42li expect:hides=42.360100_N" },
+#if CONFIG_GPS_UTM
+		// Boston (42.3601 N, 71.0589 W), independently projected with PROJ EPSG:32619.
+		{ UI_POS_UTM, "expect:shows=19N_330448E expect:shows=4691812N expect:hides=42.360100_N" },
+#endif
+	};
+	char err[300];
+	for (int g = 0; g < sim_geom_count; g++) {
+		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			ui_svc_setting_set(UI_SET_POS_FORMAT, cases[i].format);
+			if (!sim_run("ok 6 2 expect:screen=gps expect:shows=4_km/h", err, sizeof err) ||
+			    !sim_run(cases[i].expect, err, sizeof err)) {
+				printf("FAIL GPS format %u [%s]: %s\n", cases[i].format, sim_geoms[g].name, err);
+				fails++;
+			}
+		}
+	}
+}
+#endif
+
 static void no_battery_checks(void)
 {
 	static const struct { const char *name, *script, *expect; } cases[] = {
@@ -3740,6 +3829,11 @@ static void no_battery_checks(void)
 		// The board's hardware version warning: shown on the diagnostics page, and only when the board raises it
 		{ "Diagnostics: no version warning", "ok 6 7", "screen=diag hides=This_firmware" },
 		{ "Diagnostics: version warning", "variant ok 6 7", "screen=diag shows=This_firmware" },
+		// The measured voltage on Diagnostics, to a tenth of a volt: the battery with its percentage, or the supply
+		{ "Diagnostics: battery volts", "battery-mv:7640 ok 6 7", "screen=diag shows=batt_7.6_V_84%" },
+		{ "Diagnostics: volts rounded", "battery-mv:8351 battery:51 ok 6 7", "screen=diag shows=batt_8.4_V_51%" },
+		{ "Diagnostics: supply volts", "supply:13800 ok 6 7", "screen=diag shows=supply_13.8_V hides=batt" },
+		{ "Diagnostics: no volts measured", "nobattery ok 6 7", "screen=diag hides=batt hides=supply" },
 		{ "Tools: Roaming is 6", "nobattery ok 6 6", "screen=roaming" },
 		{ "Power settings with a battery", "ok 7 7", "shows=Battery_saver shows=Low_battery" },
 		{ "Power settings", "nobattery ok 7 7", "hides=Battery_saver hides=Low_battery shows=Auto_power_off" },
@@ -4335,6 +4429,9 @@ int main(void)
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();
+#if CONFIG_GPS_SKY
+	gps_format_checks();
+#endif
 	dark_key_checks();
 #if CONFIG_VOLUME_BAR
 	volume_bar_checks();

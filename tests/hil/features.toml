@@ -112,6 +112,12 @@ switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
+[feature.mic_test]
+switch = "MIC_TEST"
+spec = "docs/spec/radio-features.md"
+source = ["core/audio/mic_test.c", "core/audio/mic_test.h", "core/dsp/mic_meter.h", "core/radio/radio_sm.c"]
+manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for normal speech; Too loud or Clipping when shouting close; the reading follows Up and Down"
+
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
 spec = "docs/spec/settings-store.md"
@@ -449,6 +455,12 @@ hardware = "a GPS receiver"
 spec = "docs/spec/position.md"
 source = ["core/position/nmea_sky.c", "core/ui/ui_gps.c"]
 
+[feature.gps_utm]
+switch = "GPS_UTM"
+spec = "docs/spec/position.md"
+source = ["core/position/utm.c", "core/ui/ui_gps.c"]
+manual = ["Set Settings > Location > Position format to UTM and check the GPS Status page against a map or PROJ for the fix."]
+
 # ── Host link and USB ──
 
 [feature.usb]
@@ -756,3 +768,9 @@ switch = "SIGNAL_METER"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_signal.h", "core/ui/ui_screens.c", "core/ui/ui_dual.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/radio/radio_sm.c"]
 manual = ["Check the receive meter and source letter in analog and digital reception, correction in both bands, and return of ordinary controls after reception."]
+
+[feature.rssi_graph]
+switch = "RSSI_GRAPH"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_rssi.c", "core/ui/ui_menus.c"]
+manual = ["Open Tools > RSSI graph, key a nearby radio on the channel, and check the graph follows the signal meter's dBm; change the window and the scale."]

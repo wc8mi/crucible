@@ -69,6 +69,7 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 #define CH_FLAG1	0x30u	// bits 0-1 talker alias on TS1, 2-3 on TS2: 0 off, 1 APRS, 2 text, 3 both
 #define CH_FLAG2	0x31u
 #define CH_FLAG4	0x33u
+#define CH_SQUELCH	0x37u	// FM squelch: CODEPLUG_SQUELCH_DEFAULT, 1-21, CODEPLUG_SQUELCH_OPEN
 #define FLAG2_TS2	0x40u
 #define FLAG4_VOX	0x40u
 #define FLAG4_ZONE_SKIP	0x20u	// zone scan skip
@@ -713,6 +714,9 @@ bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 	out->rx_tone = tone(le16(&r[CH_RX_TONE]));
 	out->tx_tone = tone(le16(&r[CH_TX_TONE]));
 	out->power = r[CH_POWER] == 0 ? CODEPLUG_POWER_DEFAULT : power_from_byte(r[CH_POWER]);
+	// Above the open value is no level at all (a stray byte, a writer filling with 0xFF): the radio default, never a
+	// tighter or an open squelch by surprise
+	out->squelch = r[CH_SQUELCH] <= CODEPLUG_SQUELCH_OPEN ? r[CH_SQUELCH] : CODEPLUG_SQUELCH_DEFAULT;
 	out->rx_only = (r[CH_FLAG4] & FLAG4_RX_ONLY) != 0;
 	out->color_code = r[CH_CC] & 0x0Fu;
 	out->timeslot = (r[CH_FLAG2] & FLAG2_TS2) ? 2 : 1;
@@ -776,6 +780,7 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 	put_freq(&r[CH_TX], ch->tx_hz);
 	r[CH_MODE] = ch->mode == RADIO_MODE_DMR ? 1 : 0;
 	r[CH_POWER] = ch->power == CODEPLUG_POWER_DEFAULT ? 0 : power_to_byte(ch->power);
+	r[CH_SQUELCH] = ch->squelch <= CODEPLUG_SQUELCH_OPEN ? ch->squelch : CODEPLUG_SQUELCH_DEFAULT;
 	put16(&r[CH_RX_TONE], tone_word(&ch->rx_tone));
 	put16(&r[CH_TX_TONE], tone_word(&ch->tx_tone));
 	r[CH_FLAG4] = (uint8_t)((r[CH_FLAG4] & ~(FLAG4_VOX | FLAG4_ZONE_SKIP | FLAG4_RX_ONLY | FLAG4_25K)) |

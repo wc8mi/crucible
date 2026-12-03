@@ -59,6 +59,9 @@ typedef enum {
 #if CONFIG_P25_PARROT
 	SCR_P25_PARROT,
 #endif
+#if CONFIG_MIC_TEST
+	SCR_MIC_TEST,			// Settings > Talk & listen > Mic test (audio/mic_test.h)
+#endif
 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
@@ -74,6 +77,9 @@ typedef enum {
 #endif
 #if CONFIG_TONE_SEARCH
 	SCR_TONE_SEARCH,		// Tools > Tone search (radio/tone_search.h)
+#endif
+#if CONFIG_RSSI_GRAPH
+	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
 	SCR_COUNT
 } ui_scr_t;
@@ -150,7 +156,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MIC_TEST
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
@@ -320,5 +326,12 @@ void ui_crash_tick(uint32_t now_ms);
 // Text helpers
 void ui_sb_target(char *buf, size_t len, const ui_target_t *t);	// "TG 91 World", "Joe 9991234"
 void ui_sb_age(char *buf, size_t len, uint32_t ms);
+
+#if CONFIG_RSSI_GRAPH
+// Tools > RSSI graph (ui_rssi.c): its screen, its state cleared at start, and one sample each 100 ms while it is open
+extern const ui_scr_def_t ui_rssi_graph_screen;
+void ui_rssi_reset(void);
+void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
+#endif
 
 #endif

@@ -70,6 +70,7 @@
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
+//   battery-mv:<mv>     the battery reads mv (Tools > Diagnostics shows it)
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
@@ -82,6 +83,7 @@
 //   fmrxlevel           the board has an FM receive level, 0 or +12 dB (hal_radio_t.fm_rx_level), until the next
 //                       reset; the expect key fmrx= is the level it was last given (-1: none yet)
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
+//   rssi:<dbm>          the receiver reads dbm (0: no reading), 100 ms on: the signal meter's sample
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
@@ -98,6 +100,7 @@
 #include <string.h>
 #include "ui_sim.h"
 #include "audio/rx_agc.h"
+#include "dsp/mic_meter.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
 #if CONFIG_CLOCK
@@ -583,6 +586,11 @@ board_t board = {
 static uint32_t now_ms = 1000;
 #if CONFIG_P25_PARROT
 static uint8_t parrot_sim_state, parrot_sim_result;
+#endif
+#if CONFIG_MIC_TEST
+// The mic level tester (ui_svc_mic_test): open or not, and the meter a flow sets with mictest:<reading>
+static uint8_t mic_test_sim_state;
+static mic_test_view_t mic_test_sim;
 #endif
 uint32_t hal_millis(void) { return now_ms; }
 uint32_t sim_now(void) { return now_ms; }
@@ -3295,6 +3303,10 @@ void ui_svc_next_aes_key(channel_t *c)
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+#if CONFIG_MIC_TEST
+	mic_test_sim_state = MIC_TEST_OFF;
+	memset(&mic_test_sim, 0, sizeof mic_test_sim);
+#endif
 #if CONFIG_P25_PARROT
 	parrot_sim_state = P25_PARROT_OFF;
 	parrot_sim_result = P25_CAL_OK;
@@ -4015,6 +4027,39 @@ static bool run_token(char *t, char *err, size_t len)
 	char *arg = strchr(t, ':');
 	if (arg != NULL)
 		*arg++ = 0;
+#if CONFIG_MIC_TEST
+	if (strcmp(t, "mictest") == 0 && arg != NULL) {
+		// The tester's meter as a flow or shot needs it: talk (nothing heard yet), quiet, good, loud, clip (each a
+		// reading as the radio would give it), none (the stream stopped), busy (the radio refuses the open)
+		static const struct { const char *name; uint8_t verdict; int8_t level, peak, speech; uint32_t clips; } r[] = {
+			{ "talk", MIC_VERDICT_TALK, -78, -70, -96, 0 },
+			{ "quiet", MIC_VERDICT_QUIET, -50, -38, -49, 0 },
+			{ "good", MIC_VERDICT_GOOD, -29, -14, -31, 0 },
+			{ "loud", MIC_VERDICT_LOUD, -16, -4, -17, 0 },
+			{ "clip", MIC_VERDICT_CLIP, -9, 0, -12, 37 },
+		};
+		if (strcmp(arg, "busy") == 0) {
+			mic_test_sim_state = MIC_TEST_REFUSED;
+		} else if (strcmp(arg, "none") == 0) {
+			mic_test_sim.running = false;
+		} else {
+			for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++) {
+				if (strcmp(arg, r[i].name) != 0)
+					continue;
+				mic_test_sim.running = true;
+				mic_test_sim.verdict = r[i].verdict;
+				mic_test_sim.level_db = r[i].level;
+				mic_test_sim.peak_db = r[i].peak;
+				mic_test_sim.speech_db = r[i].speech;
+				mic_test_sim.clips = r[i].clips;
+				mic_test_sim.blocks += 100;
+			}
+		}
+		changed();
+		step();
+		return true;
+	}
+#endif
 #if CONFIG_P25_PARROT
 	if (strcmp(t, "calresult") == 0 && arg != NULL) {
 		if (strcmp(arg, "clip") == 0) parrot_sim_result = P25_CAL_CLIPPED;
@@ -5012,6 +5057,11 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1100);
 		return true;
 	}
+	if (strcmp(t, "rssi") == 0 && arg != NULL) {
+		view.rssi_dbm = (int16_t)atoi(arg);
+		advance(100);
+		return true;
+	}
 	if (strcmp(t, "supply") == 0 && arg != NULL) {
 		board.caps |= CAP_NO_BATTERY;
 		power.supply_mv = p_supply;
@@ -5033,8 +5083,15 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "battery-mv") == 0 && arg != NULL) {	// the battery reads mv (radio_view_t.battery_mv)
+		view.battery_mv = (uint16_t)atoi(arg);
+		view.battery_pct = battery;	// published with it, as the radio core's battery_poll does
+		advance(1100);
+		return true;
+	}
 	if (strcmp(t, "battery") == 0 && arg != NULL) {
 		battery = (uint8_t)atoi(arg);
+		view.battery_pct = battery;
 		advance(1100);
 		return true;
 	}
@@ -5166,6 +5223,10 @@ static bool run_token(char *t, char *err, size_t len)
 		board.hwopt_count = 2;
 		return true;
 	}
+	if (strcmp(t, "posfmt") == 0 && arg != NULL) {	// posfmt:<n>, Settings > Location > Position format (UI_POS_*)
+		ui_svc_setting_set(UI_SET_POS_FORMAT, (int32_t)strtol(arg, NULL, 10));
+		return true;
+	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)
 		ref_trim = true;
 		return true;
@@ -5278,6 +5339,32 @@ static bool run_token(char *t, char *err, size_t len)
 		return check(arg, err, len);
 	return press(t, false, err, len);
 }
+
+#if CONFIG_MIC_TEST
+bool ui_svc_mic_test(uint8_t command)
+{
+	switch (command) {
+	case RADIO_MIC_TEST_OPEN:
+		if (mic_test_sim_state == MIC_TEST_REFUSED)
+			return false;
+		mic_test_sim_state = MIC_TEST_ON;
+		mic_test_sim.running = true;
+		mic_test_sim.verdict = MIC_VERDICT_TALK;
+		mic_test_sim.level_db = mic_test_sim.peak_db = mic_test_sim.speech_db = -96;
+		return true;
+	case RADIO_MIC_TEST_CLOSE:
+		if (mic_test_sim_state != MIC_TEST_REFUSED)
+			mic_test_sim_state = MIC_TEST_OFF;
+		mic_test_sim.running = false;
+		return true;
+	default:
+		return mic_test_sim_state == MIC_TEST_ON;
+	}
+}
+
+uint8_t ui_svc_mic_test_state(void) { return mic_test_sim_state; }
+void ui_svc_mic_test_view(mic_test_view_t *out) { *out = mic_test_sim; }
+#endif
 
 const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "high_contrast", "night" };	// ui_theme_set's order
 
