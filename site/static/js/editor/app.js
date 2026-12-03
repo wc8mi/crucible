@@ -292,8 +292,9 @@ function renderToolbar(errors) {
 		h("div", { class: "ed-group" },
 			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
 			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
-		targetPicker(),
-		pausedNote(),
+		// replaceChildren, unlike h(), writes a null child as the text "null"
+		targetPicker() ?? "",
+		pausedNote() ?? "",
 	);
 }
 
