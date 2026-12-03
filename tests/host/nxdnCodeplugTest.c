@@ -200,6 +200,25 @@ static void test_conv_load(void)
 	c.listen_list = 1;
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 20 && !cfg.target_unit &&
 	      cfg.conv.squelch == NXDN_SQUELCH_SELECTIVE);
+	// The first group in the list, past a unit ahead of it; a TX contact wins over the list. lyra XE1POC's fork sends all
+	// call here instead; Crucible keeps the group
+	add_contact(5, "Group 30", 30, CONTACT_GROUP);
+	gl.count = 3;
+	gl.contacts[0] = 2;
+	gl.contacts[1] = 1;
+	gl.contacts[2] = 5;
+	CHECK(codeplug_set_listen_list(1, &gl));
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 20 && !cfg.target_unit);
+	c.contact = 2;
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 2001 && cfg.target_unit);
+	c.contact = 5;
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 30 && !cfg.target_unit);
+	// A list of units only has no group to call: RAN only, as with no list
+	c.contact = 0;
+	gl.count = 1;
+	gl.contacts[0] = 2;
+	CHECK(codeplug_set_listen_list(1, &gl));
+	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit);
 	c.listen_list = 0;
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit);
 

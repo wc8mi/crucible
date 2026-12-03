@@ -161,17 +161,17 @@ back. The levels come from the bench microphone (`--microphone`) or from the per
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than
-volume (unverified). RadioFoundry gives the radio a volume of its own: 16 steps (`RADIO_VOLUME_MAX`) on the AF DAC gain nibble (bits 3:0), step 1 = nibble 0 up to `DB25D_VOL_GAIN_TOP` (15) at the top, with the other fields of 0x48 left as the radio set them; Crucible keeps that only with `DB25D_FM_LINE_OUT=0`. With the line out route (below) the nibble stays at `DB25D_FM_AF_GAIN` (3, the stock init's) and the volume is the line out's curve. Step 0 is mute (register 0x47 to its mute word, and the chip's output off). By ear on the owner's radio, with the nibble as the volume, steps 1-8 played louder than steps 9-16; an earlier bench measurement on another radio found the nibble rising from 0 to 15 (RadioFoundry's `audio-cal-md9600-db25d` branch). Not resolved; the line out route no longer moves the nibble. The debug link can set a step (`radio-features.md` 4.2). In DMR the chip's
+volume (unverified). RadioFoundry gives the radio a volume of its own: `RADIO_VOLUME_MAX` steps (32) on the AF DAC gain nibble (bits 3:0), step 1 = nibble 0 up to `DB25D_VOL_GAIN_TOP` (15) at the top, with the other fields of 0x48 left as the radio set them; Crucible keeps that only with `DB25D_FM_LINE_OUT=0`. With the line out route (below) the nibble stays at `DB25D_FM_AF_GAIN` (3, the stock init's) and the volume is the line out's curve. Step 0 is mute (register 0x47 to its mute word, and the chip's output off). By ear on the owner's radio, with the nibble as the volume, steps 1-8 played louder than steps 9-16; an earlier bench measurement on another radio found the nibble rising from 0 to 15 (RadioFoundry's `audio-cal-md9600-db25d` branch). Not resolved; the line out route no longer moves the nibble. The debug link can set a step (`radio-features.md` 4.2). In DMR the chip's
 output is the modem's input (4.5): it gets the digital gain word 0xB174 (nibble 4) and the volume step comes back when the radio
 returns to FM. DMR voice and beeps leave the modem's codec line out instead (4.5), so the same step also sets the HR_C7000 line out
-gain (GCR_DACL). With `DB25D_FM_LINE_OUT=0` that is RadioFoundry's `hrc7000_volume_db`: 0 dB at the default step 8, 3 dB
-less a step below it and up to `DB25D_PCM_VOL_TOP_DB` (12 dB) at step 16. With the line out route it is the volume curve
+gain (GCR_DACL). With `DB25D_FM_LINE_OUT=0` that is RadioFoundry's `hrc7000_volume_db`: 0 dB at the default step, 3 dB
+less a step below it and up to `DB25D_PCM_VOL_DEFAULT_DB` + `DB25D_VOL_BOOST_DB` (12 dB) at the top step. With the line out route it is the volume curve
 below. Step 0 keeps the amplifier off. The radio sets `volume_pcm`, so beeps play at `beep_level` and the volume scales
 them on the way out. The board also gives the radio core the line out gain as its curve (`volume_db10`, in tenths of a
-dB), so above step 7 each beep is played softer by the gain added over step 7's (`radio-features.md` 4): on the curve at
-16 steps, step 16 plays the beep 16.4 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
+dB), so above `RADIO_BEEP_VOLUME_STEP` (14 of 32) each beep is played softer by the gain added over that step's
+(`radio-features.md` 4): on the curve (-4.1 dB at step 14), step 32 plays the beep 16.1 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
 register's nominal dB, not measured at the speaker (unverified): if the line out gains less than that, beeps at the top
-steps sound softer than at step 7, never louder.
+steps sound softer than at step 14, never louder.
 
 **FM receive through the line out (Crucible).** FM receive leaves through the HR_C7000's codec line out as DMR voice
 does, not straight from the main chip to the amplifier: the main chip's AF output is the modem's input (4.5), and the

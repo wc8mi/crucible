@@ -23,6 +23,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   the speaker only, never on air: M17 mutes the microphone while the permit plays, as the other modes already did.
   Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
   permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
+- **32 volume steps** (Regula u91, were 16). Settings > Sound > Volume, the volume screen and the debug link go from 0
+  to 32; the default is 16, as loud as the old 8. A saved volume is carried over (old step 8 becomes 16), and the next
+  save stores it in the new form. **DM-36:** the knob now has 32 levels on a smooth dB curve, +12 dB at the top, 1 dB
+  a step over step 20 (0 dB) and about 1.6 dB a step below it, down to -31 dB; FM sets its fine gain in 32 even codes.
+  Mid-knob (step 16) is -7 dB, about 6 to 7 dB quieter than before. **DM-1701, MD-UV380:** the knob already set the
+  gain finely; only the bar and the debug link's override have 32 steps. **DM-32UV, MD-9600:** the knob is analog, so
+  nothing changes. The volume bar is a solid bar where 32 segments would be too thin (the 128x64 screen, the knob's bar
+  in the hint row).
 - DB25-D: FM receive plays through the HR_C7000 line out, as DMR voice does. New Settings > Sound > FM receive
   level: a boost of 0 to +12 dB in 2 dB steps, 0 by default: FM's level at the default volume step.
 - DB25-D: one volume curve for FM and digital voice, on the line out: from a quiet step 1 (-31 dB) up to the level at
