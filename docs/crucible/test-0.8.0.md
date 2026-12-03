@@ -39,11 +39,10 @@ not run the Mic test on a radio yet.
 |---|---|---|---|---|---|
 | 1 | u107 | Mic input auto Off; Settings > Talk & listen > Mic input, step it down and up while you talk on a digital channel, then FM | Each step changes the level; CLIP goes away at the lower steps | `micauto.step`, `.avg_db`, `.clips`; `txmic.blocks` | TX-load (TX-2 to listen) |
 | 2 | u107 | Mic input auto On, then Every radio 2 | As Every radio 2 | As Every radio 2 | TX-load |
-| 3 | u118 *pending* | Settings > Keys > Hold Up/Down: Scan (the default). On Home, hold the mic's * (or #), then hold it again | A scan starts, then stops. The knob still steps channels | `scan`, `scan_phase` | RX |
+| 3 | u118 | Settings > Keys > Hold Up/Down: Scan (the default). On Home, press VOL so the knob is on Volume (the fault was there), then hold the mic's # or *; hold it again. Once more with the knob on Zone | A scan starts, then stops, with the knob on Volume and on Zone | `scan`, `scan_phase` | RX |
 | 4 | u116 *pending* | Hand mic only: Settings > Keys > Mic P6 and Mic P7 (new rows), set one to Quick menu and one to OK | The mic key opens Quick; the mapped OK picks in Quick and in a menu; no front-panel key needed | `ui.screen` | RX |
 
-u107 asks one more question: note whether the FM level line moves on this radio. The u118 card also asks whether the
-original report came from holding the mic keys or turning the knob.
+u107 asks one more question: note whether the FM level line moves on this radio.
 
 ## MD-9600
 
