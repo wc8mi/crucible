@@ -95,6 +95,37 @@ without a keypad, use the keys of the hand microphone: see [Keys](radios.md#keys
 
 The radio does not keep DTMF codes, and it does not decode DTMF.
 
+## MDC-1200 ID
+<!-- requires: MDC1200 -->
+
+The radio can send an MDC-1200 ID on FM. An MDC-1200 ID is a short data burst. A dispatch radio or a scanner shows
+it as the caller.
+
+To set the ID of an FM channel, open the channel editor:
+
+| Row | Values |
+|---|---|
+| ID type | **Off** or **MDC-1200** |
+| Send ID | **Off**, **At start**, **At end** or **Start and end** |
+| Own ID | 4 hex digits, 0001 to FFFF |
+| Decode IDs | **On** or **Off** |
+
+With **At start**, the radio sends the ID when you push **PTT**. Then the microphone opens. With **At end**, the
+radio sends the ID after you release **PTT**. The [**Codeplug** page](../channels/index.html) has the same rows.
+
+**Settings > Talk & listen > MDC-1200** sets the ID for the FM VFO and for FM channels that have no ID. **Own ID**
+**None** sends no ID. The default is **Off**.
+
+The radio does not send an ID during a scan.
+<!-- spec: docs/spec/radio-features.md -->
+
+### Received IDs
+<!-- requires: MDC1200_RX -->
+
+When **Decode IDs** is on, the Home screen shows the ID of the radio that you hear, for example **ID 0644**. After
+the call, Home shows **Last ID 0644**. The radio does not decode IDs during a scan or in dual watch. Some radios
+only send IDs: see [Features](features.md).
+
 ## VOX
 <!-- requires: VOX -->
 

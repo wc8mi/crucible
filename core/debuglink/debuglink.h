@@ -109,6 +109,9 @@ void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
 void debuglink_nxdn_reset(void);
 // The ysf section (debuglink_view_ysf.c; "ysf.built=0" without CONFIG_YSF) and its counter reset
 void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
+// The mdc.* keys in the aprs section (debuglink_view_mdc.c; "mdc.built=0" without CONFIG_MDC1200): rs the radio's
+// settings, now_ms hal_millis()
+void debuglink_view_mdc(const radio_view_t *v, const radio_settings_t *rs, uint32_t now_ms, dl_text_t *t);
 // The m17 section (debuglink_view_m17.c; "m17.built=0" without CONFIG_M17), its counter reset, and the Codec 2
 // benchmark's keys in it (debuglink_m17_bench.c)
 void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
@@ -141,6 +144,9 @@ enum {
 #define DL_SETTING_TONES_OFF	36u	// Settings > Sound tones (radio_settings_t.tones_off)
 #define DL_SETTING_GPS		37u	// Settings > Location > GPS (settings_t.gps, board_t.gps)
 #define DL_SETTING_REF_TRIM_VHF	38u	// the VHF reference trim, as DL_SETTING_REF_TRIM
+// radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's
+#define DL_SETTING_MDC_ID	120u	// the radio-wide MDC-1200 ID (radio_settings_t.fm_mdc_id)
+#define DL_SETTING_MDC_WHEN	121u	// when it is sent (fm_mdc_when: 1 start, 2 end)
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,

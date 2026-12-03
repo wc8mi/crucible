@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // What the codeplug editor shows for each kind of record: table columns, the full form of a record, and the
 // membership editor for zones and RX group lists. Setters parse what was typed and return an error text, or
@@ -112,6 +113,19 @@ const tone = (t) => (r, k, v) => {
 	if (s === null) return t("editor.err.bad_tone");
 	r[k] = s;
 };
+
+// An FM channel's MDC-1200 unit ID: 4 hex digits, blank for none
+const mdcId = (t) => (r, k, v) => {
+	const s = String(v ?? "").trim();
+	if (s === "") {
+		r[k] = 0;
+		return;
+	}
+	if (!/^(0x)?[0-9a-f]{1,4}$/i.test(s)) return t("editor.err.mdc_id");
+	r[k] = parseInt(s.replace(/^0x/i, ""), 16);
+};
+const mdcIdText = (v) => (v ? v.toString(16).toUpperCase().padStart(4, "0") : "");
+const aniOn = (r) => r.mode === "fm" && !r.kind && !!r.aniType;
 
 const dmrId = (t) => (r, k, v) => {
 	const s = String(v ?? "").trim();
@@ -416,6 +430,12 @@ export function channelForm(m, t, { features = null, power = null, targets = nul
 		fm(sel("squelch", "editor.col.squelch", () => [[0, t("editor.squelch.default")], ...[...Array(21).keys()].map((n) => [n + 1, String(n + 1)])])),
 		fm({ ...chk("vox", "editor.col.vox"), disabled: noTx }),
 		fm({ ...chk("toneBurst", "editor.col.tone_burst"), disabled: noTx }),
+		// the signaling ID the channel sends (MDC-1200 PTT ID); when and which ID once a type is chosen
+		fm(sel("aniType", "editor.col.ani_type", () => [[0, t("editor.ani.none")], [1, "MDC-1200"]])),
+		{ ...sel("aniSend", "editor.col.ani_send", () => [[0, t("editor.ani.send_off")], [1, t("editor.ani.send_start")],
+			[2, t("editor.ani.send_end")], [3, t("editor.ani.send_both")]]), show: aniOn, disabled: noTx },
+		{ ...txt("aniId", "editor.col.ani_id", mdcId(t), mdcIdText), show: aniOn },
+		{ ...chk("aniDecode", "editor.col.ani_decode"), show: aniOn },
 		dmr({ group: t("editor.form.digital") }),
 		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]))),
 		dmr(sel("timeslot", "editor.col.ts", () => [[1, "1"], [2, "2"]])),

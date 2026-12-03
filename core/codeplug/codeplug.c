@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Codeplug: an open-firmware codeplug in the board's data flash (docs/spec/open-firmware-cps.md 7,
 // docs/spec/hardware-dm1701.md 13.2), or a small built-in set of simplex FM channels when there is none.
@@ -73,7 +74,13 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 #define FLAG4_ZONE_SKIP	0x20u	// zone scan skip
 #define FLAG4_RX_ONLY	0x04u
 #define FLAG4_25K	0x02u
-#define LFLAG1_ID	0x80u	// per-channel DMR ID present
+#define LFLAG1_ID	0x80u	// per-channel DMR ID present (FM: the signaling ID, when CH_DMR_ID has ANI_MARK)
+// An FM channel's signaling ID in the first DMR ID byte (7.3.3.2): bit 7 marks it (no DMR ID is that large), bits
+// 6-4 are the CODEPLUG_ANI_* options, bits 3-0 the type; the ID is the two bytes after it
+#define ANI_MARK	0x80u
+#define ANI_OPT_SHIFT	4u
+#define ANI_OPT_MASK	0x07u
+#define ANI_TYPE_MASK	0x0Fu
 #define LFLAG1_NO_BEEP	0x40u
 #define LFLAG1_NO_ECO	0x20u	// no power saving on this channel
 #define LFLAG1_DMO	0x04u	// force direct mode
@@ -732,6 +739,19 @@ bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 				  ((r[CH_FLAG1] & 0x08u) ? CODEPLUG_ALIAS_TS2_TEXT : 0u) |
 				  ((r[CH_FLAG1] & 0x01u) ? CODEPLUG_ALIAS_TS1_GPS : 0u) |
 				  ((r[CH_FLAG1] & 0x04u) ? CODEPLUG_ALIAS_TS2_GPS : 0u));
+#if CONFIG_MDC1200
+	// An FM channel's signaling ID where the other modes keep their own ID. A type this firmware doesn't know
+	// reads as none, and the bytes stay as they are (a DMR ID left on the channel too)
+	uint8_t ani = r[CH_DMR_ID];
+	if (out->mode == RADIO_MODE_FM && (r[CH_LFLAG1] & LFLAG1_ID) && (ani & ANI_MARK)) {
+		if ((ani & ANI_TYPE_MASK) != CODEPLUG_ANI_NONE && (ani & ANI_TYPE_MASK) < CODEPLUG_ANI_TYPES) {
+			out->dmr_id = 0;
+			out->ani_type = ani & ANI_TYPE_MASK;
+			out->ani_opts = (ani >> ANI_OPT_SHIFT) & ANI_OPT_MASK;
+			out->ani_id = (uint16_t)((r[CH_DMR_ID + 1] << 8) | r[CH_DMR_ID + 2]);
+		}
+	}
+#endif
 	return true;
 }
 
@@ -788,6 +808,16 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 		r[CH_DMR_ID + 1] = 0x16;
 		r[CH_DMR_ID + 2] = 0x00;
 	}
+#if CONFIG_MDC1200
+	// An FM channel's signaling ID takes the DMR ID's bytes (open-firmware-cps.md 7.3.3.2)
+	if (ch->mode == RADIO_MODE_FM && ch->ani_type != CODEPLUG_ANI_NONE) {
+		r[CH_LFLAG1] |= LFLAG1_ID;
+		r[CH_DMR_ID] = (uint8_t)(ANI_MARK | ((ch->ani_opts & ANI_OPT_MASK) << ANI_OPT_SHIFT) |
+					 (ch->ani_type & ANI_TYPE_MASK));
+		r[CH_DMR_ID + 1] = (uint8_t)(ch->ani_id >> 8);
+		r[CH_DMR_ID + 2] = (uint8_t)ch->ani_id;
+	}
+#endif
 }
 
 static uint32_t ch_errors;	// a used channel that couldn't be read or decoded (codeplug_channel_errors)
@@ -819,6 +849,15 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 		ok = openfw_channel(number, out);
 		if (ok) {
 			codeplug_tag_apply(number, out);	// so no caller takes a tagged channel for a plain one
+#if CONFIG_MDC1200
+			if (out->kind != CODEPLUG_KIND_NONE && out->ani_type != CODEPLUG_ANI_NONE) {
+				// not a signaling ID: this kind's unit ID, which reads as one (the bytes as they were)
+				out->dmr_id = ((uint32_t)(ANI_MARK | ((out->ani_opts & ANI_OPT_MASK) << ANI_OPT_SHIFT) |
+					       (out->ani_type & ANI_TYPE_MASK)) << 16) | out->ani_id;
+				out->ani_type = out->ani_opts = CODEPLUG_ANI_NONE;
+				out->ani_id = 0;
+			}
+#endif
 		}
 		break;
 	case CODEPLUG_BUILTIN:

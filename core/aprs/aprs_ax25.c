@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // APRS on FM (aprs.h, aprs_int.h): everything AX.25. Who we are (the callsign), the frame queue and the AFSK jobs the
 // radio core sends, our packets (position, status, messages with acks), the KISS TNC and APRS-IS lines on the host
 // port, and receive (the demodulator, station list, messages to us, digipeater, iGate). Built with CONFIG_APRS_AFSK;
@@ -10,6 +12,9 @@
 #include "aprs/aprs_int.h"
 #include "aprs/hdlc.h"
 #include "aprs/kiss.h"
+#if CONFIG_MDC1200
+#include "mdc/mdc1200.h"
+#endif
 #include "board.h"
 #if CONFIG_APRS_RX
 #include "usbaudio/audio_mux.h"
@@ -1072,6 +1077,65 @@ void aprs_rx_stats(aprs_rx_stats_t *out)
 }
 #endif
 
+#if CONFIG_MDC1200 && CONFIG_APRS_RX
+bool aprs_rx_claims(uint32_t rx_hz)
+{
+	return aprs_s.rx_running || (aprs_s.cfg.rx_on && rx_hz != 0 && rx_hz == aprs_cfg_freq(&aprs_s.cfg));
+}
+
+void *aprs_rx_scratch(size_t *size)
+{
+	*size = sizeof(aprs_s.demod);
+	return &aprs_s.demod;
+}
+
+// The receive audio lent: the source APRS would listen to (rx_by_board, else rx_by_stream), so every board that has
+// APRS receive has this too, at the rate the source gives
+static bool lend_own;
+
+bool aprs_rx_lend_start(uint32_t *rate_hz)
+{
+	if (aprs_s.rx_running) {
+		return false;
+	}
+	lend_own = rx_by_board();
+	if (lend_own) {
+		*rate_hz = board.afsk->rx_rate_hz;
+		return board.afsk->rx_start();
+	}
+	if (!rx_by_stream()) {
+		return false;
+	}
+	*rate_hz = 8000u;	// AUDIO_TAP_FM_RX
+	audio_mux_aprs_rx(true);
+	return true;
+}
+
+uint16_t aprs_rx_lend_read(int16_t *buf, uint16_t n)
+{
+	if (lend_own) {
+		return board.afsk->rx_read(buf, n);
+	}
+	const int16_t *pcm;
+	uint32_t k = audio_mux_aprs_peek(&pcm);
+	k = k < n ? k : n;
+	memcpy(buf, pcm, k * sizeof(*buf));
+	audio_mux_aprs_consume(k);
+	return (uint16_t)k;
+}
+
+void aprs_rx_lend_stop(void)
+{
+	if (lend_own) {
+		if (board.afsk->rx_stop != NULL) {
+			board.afsk->rx_stop();
+		}
+	} else {
+		audio_mux_aprs_rx(false);
+	}
+}
+#endif
+
 bool aprs_rx_listening(void)
 {
 #if CONFIG_APRS_RX
@@ -1088,6 +1152,15 @@ bool aprs_rf_pending(void)
 	UNLOCK();
 	return p;
 }
+
+#if CONFIG_MDC1200
+_Static_assert(sizeof(aprs_s.tones) >= MDC1200_BURST_BYTES, "a MDC-1200 burst fits the APRS tone buffer");
+
+uint8_t *aprs_rf_scratch(void)
+{
+	return aprs_s.tones;
+}
+#endif
 
 bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 {
