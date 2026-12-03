@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The codeplug as the core sees it: channels, zones, contacts and RX group lists, whatever format is stored
 // underneath. This is the editing model the UI and the CPS share (docs/spec/codeplug-native.md 2).
@@ -62,7 +63,21 @@ typedef struct {
 #if CONFIG_DMR_AES
 	uint16_t aes_ref;  // 1 + the eight-bit PI key ID, zero for a missing or malformed reference
 #endif
+	// FM signaling ID (open-firmware-cps.md 7.3.3.2): what the channel identifies itself with on air. Kept with the
+	// switch off too, so a codeplug written by a build with it reads back the same
+	uint8_t ani_type;	// CODEPLUG_ANI_*: none, or MDC-1200
+	uint8_t ani_opts;	// CODEPLUG_ANI_PRE / _POST / _DECODE bits
+	uint16_t ani_id;	// our ID for ani_type (MDC-1200: the unit ID, 0x0001-0xFFFF; 0 = none, nothing is sent)
 } channel_t;
+
+// channel_t.ani_type: the FM signaling a channel identifies itself with
+#define CODEPLUG_ANI_NONE	0u
+#define CODEPLUG_ANI_MDC1200	1u
+#define CODEPLUG_ANI_TYPES	2u
+// channel_t.ani_opts
+#define CODEPLUG_ANI_PRE	0x01u	// send the ID when the transmission starts
+#define CODEPLUG_ANI_POST	0x02u	// send it when PTT is released
+#define CODEPLUG_ANI_DECODE	0x04u	// decode the IDs received on the channel and show the caller's
 
 // channel_t.alias_tx: what the channel sends as talker alias on each timeslot (text = our radio name)
 #define CODEPLUG_ALIAS_TS1_TEXT	0x01u

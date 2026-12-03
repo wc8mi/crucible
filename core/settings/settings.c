@@ -53,7 +53,8 @@ _Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (
 _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 464, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, mdc_id) == 464 && offsetof(settings_t, mdc_when) == 466, "MDC-1200 block (Crucible)");
+_Static_assert(sizeof(settings_t) == 468, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -470,6 +471,8 @@ settings_load_t settings_init(void)
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
+		live.mdc_when &= SETTINGS_MDC_WHEN_MASK;	// a shorter record left the defaults: none, off
+		live.mdc_reserved = 0;
 	}
 	storage_unlock();
 	saved = live;
