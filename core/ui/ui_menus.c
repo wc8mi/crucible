@@ -8443,6 +8443,8 @@ static const set_item_t s_mdc[] = {
 	LIST(TRN(CHAN_LABEL_SEND_ID, "Send ID"), "PTT ID start end ANI", UI_SET_MDC_WHEN, v_mdc_when, n_mdc_when),
 	// Four hex digits, edited as the NAC
 	NUMBER(TRN(CHAN_LABEL_OWN_ID, "Own ID"), "MDC unit ID hex", UI_SET_MDC_ID, 0, 0, 1, NULL),	// to 0xFFFF: set_range
+	// The ID at the end when PTT is let go, in place of the roger beep: the channel's own ID, else this one
+	TOGGLE(TRN(SET_LABEL_XTS_ROGER, "XTS 3000 roger"), "roger beep end ID Motorola", UI_SET_MDC_ROGER),
 };
 #endif
 #if CONFIG_P25 || CONFIG_MDC1200

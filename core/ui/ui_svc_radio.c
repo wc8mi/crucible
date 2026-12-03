@@ -740,6 +740,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_MDC_WHEN:
 		rs.fm_mdc_when = (uint8_t)(v16 & SETTINGS_MDC_WHEN_MASK);
 		break;
+	case UI_SET_MDC_ROGER:
+		rs.fm_mdc_roger = value != 0;
+		break;
 #endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
