@@ -276,7 +276,7 @@ The scan stop and the caller wait until nothing is heard or sent, no beep plays 
 dropped when the scan leaves the channel first, or the user moves the radio. Either is dropped 30 s after its event
 (`RADIO_SAY_DUE_MS`). When both wait, the channel speaks first.
 
-A new key stops the prompt playing: every key press, long press or encoder step except PTT, Monitor, Say again and Say
-status. The UI sets the player's stop flag (`ui_svc_say_stop`), with no request. A key that moves the radio then starts
-its own prompt.
+A new key stops the prompt playing: every key press, long press or encoder step except PTT, Monitor, Monitor (hold), Say
+again and Say status. The UI sets the player's stop flag (`ui_svc_say_stop`), with no request. A key that moves the
+radio then starts its own prompt.
 

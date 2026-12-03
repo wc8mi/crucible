@@ -15,6 +15,7 @@
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
+//   monholddown ... monholdup  a side key set to Monitor (hold), held (digital monitor on while held)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
@@ -1987,6 +1988,14 @@ void radio_req_monitor(bool down)
 		view.monitor = down;
 	}
 	changed();
+}
+void radio_req_monitor_held_up(void)
+{
+	// As the radio core: FM closes the squelch; digital monitor isn't toggled
+	if (!radio_dmon_mode(&view.ch) || view.monitor) {
+		view.monitor = false;
+		changed();
+	}
 }
 void radio_req_power(int8_t dir)
 {
@@ -4270,6 +4279,15 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "autotxend") == 0) {
 		ptt(false);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "monholddown") == 0 || strcmp(t, "monholdup") == 0) {	// a side key set to Monitor (hold), held
+		bool down = t[7] == 'd';
+		if (down)
+			presses++;
+		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		ui_app_key(&ev);	// the UI sends the requests (ui_app.c monitor_hold_key)
 		advance(200);
 		return true;
 	}

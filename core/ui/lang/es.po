@@ -4344,6 +4344,11 @@ msgid "Monitor"
 msgstr "Monitor"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR_HOLD"
+msgid "Monitor (hold)"
+msgstr "Monitor (mantener)"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_TALK_TARGET"
 msgid "Talk target"
 msgstr "Destino"

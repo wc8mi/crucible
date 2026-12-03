@@ -1032,6 +1032,59 @@ static inline const char *dmon_text(bool on)
 }
 #endif
 
+#if CONFIG_KEY_ASSIGN
+// A side key set to Monitor (hold) (keyassign.h): on FM the squelch is open while it is held, as Monitor; on a
+// channel with digital monitor (radio_dmon_mode) digital monitor is on while it is held, unless it was on already:
+// then the key does nothing. A call heard at the release plays to its end, and digital monitor goes off after it
+// (monitor_hold_tick). No toast: the key is let go too soon to read one, and Home shows the state
+enum { MON_HOLD_NONE, MON_HOLD_FM, MON_HOLD_DMON, MON_HOLD_DMON_UP };
+static uint8_t mon_hold;	// what the key's press turned on (MON_HOLD_*)
+static uint16_t mon_hold_ch;	// the channel it did that on (the latch goes with the channel, radio.h)
+static bool mon_hold_vfo;
+
+static void monitor_hold_key(const input_event_t *ev)
+{
+	if (ev->gesture == GESTURE_DOWN) {
+		mon_hold = MON_HOLD_NONE;
+		mon_hold_ch = view->channel_number;
+		mon_hold_vfo = view->vfo;
+#if CONFIG_DMR
+		if (radio_dmon_mode(&view->ch)) {
+			if (!view->dmr.hear_all_latch && !ui_st.hear_all && ui_svc_hear_all(true)) {
+				ui_st.hear_all = true;
+				mon_hold = MON_HOLD_DMON;
+			}
+			return;
+		}
+#endif
+		radio_req_monitor(true);
+		mon_hold = MON_HOLD_FM;
+	} else if (ev->gesture == GESTURE_UP) {
+		if (mon_hold == MON_HOLD_FM) {
+			radio_req_monitor_held_up();	// the squelch closes; a channel changed to DMR isn't toggled
+			mon_hold = MON_HOLD_NONE;
+		} else if (mon_hold == MON_HOLD_DMON) {
+			mon_hold = MON_HOLD_DMON_UP;
+		}
+	}
+}
+
+#if CONFIG_DMR
+// After the release: digital monitor off once no call is heard, on the channel the press turned it on. Elsewhere
+// the change of channel already dropped it, and a latch there (Hear all by default) isn't the key's
+static bool monitor_hold_tick(const radio_view_t *v)
+{
+	if (mon_hold != MON_HOLD_DMON_UP || v->state == RS_RX)
+		return false;
+	mon_hold = MON_HOLD_NONE;
+	// Not tested against ui_st.hear_all: a quick tap can be let go before the view shows the latch on
+	if (view->channel_number == mon_hold_ch && view->vfo == mon_hold_vfo && ui_svc_hear_all(false))
+		ui_st.hear_all = false;
+	return true;
+}
+#endif
+#endif
+
 // The key lock toasts, with a shorter form for the narrow displays (text alternates, font.h)
 static inline const char *locked_text(bool star)
 {
@@ -2640,7 +2693,8 @@ void ui_apply_setting(uint8_t id, int32_t v)
 bool ui_app_key_while_dark(const input_event_t *ev)
 {
 	// PTT and Monitor are live keys; Emergency sends only its long press, so a dark screen must not eat it
-	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_EMERGENCY;
+	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_MONITOR_HOLD ||
+	       ev->action == ACT_EMERGENCY;
 }
 
 static bool emergency_key(const input_event_t *ev)
@@ -2820,11 +2874,21 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	last_use_ms = now;
 	off_warned = false;
 #if CONFIG_VOICE_PROMPTS
-	// A new key stops the prompt playing (voice-prompts.md 10). Not PTT (the radio stops it itself), not the keys that
-	// ask for a prompt, not the release or the repeat of a key already down
+	// A new key stops the prompt playing (voice-prompts.md 10). Not PTT (the radio stops it itself), not Monitor or
+	// Monitor (hold) (listening isn't a new command), not the keys that ask for a prompt, not the release or the repeat
+	// of a key already down
 	if (ev->gesture != GESTURE_UP && ev->gesture != GESTURE_REPEAT && ev->action != ACT_PTT &&
-	    ev->action != ACT_MONITOR && ev->action != ACT_SAY_AGAIN && ev->action != ACT_SAY_STATUS)
+	    ev->action != ACT_MONITOR && ev->action != ACT_MONITOR_HOLD && ev->action != ACT_SAY_AGAIN &&
+	    ev->action != ACT_SAY_STATUS)
 		ui_svc_say_stop();
+#endif
+#if CONFIG_KEY_ASSIGN
+	// A live key as Monitor: also while the keys are locked, and before the screens that hold radio actions back, so
+	// its release always gets through
+	if (ev->action == ACT_MONITOR_HOLD) {
+		monitor_hold_key(ev);
+		return;
+	}
 #endif
 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN && ui_st.locked && !ui_st.ptt_locked) {
 		// The input layer kept this press from the radio (Settings > Key lock > PTT when locked)
@@ -3581,6 +3645,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		ui_st.hear_all = view->dmr.hear_all_latch;
 		dirty = true;
 	}
+#if CONFIG_KEY_ASSIGN
+	if (monitor_hold_tick(v))
+		dirty = true;
+#endif
 	if ((ui_svc_features() & UI_FEAT_PRIVACY) && v->dmr.privacy != ui_st.privacy) {
 		ui_st.privacy = v->dmr.privacy;
 		dirty = true;

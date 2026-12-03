@@ -60,6 +60,15 @@ On some radios, a side key does **Selector toggle** by default. On these radios,
 
 Set a side key to **Knob: zones** to go directly to the **Zone** job.
 
+Set a side key to **Monitor (hold)** to listen only while you hold the key:
+
+- On an FM channel, the squelch is open while you hold the key.
+- On a DMR, NXDN, P25 or M17 channel, the digital monitor is on while you hold the key. If you release the key during
+  a call, the radio plays the call to its end. Then the digital monitor stops.
+- If the digital monitor is already on when you push the key, the key does not change it.
+
+You can set **Monitor (hold)** only on the push row of a side key.
+
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
 
