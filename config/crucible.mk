@@ -44,6 +44,14 @@ CONFIG_TFTP ?= n
 MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
 endif
 
+# Out of the STM32F4 maximal build as well: switches no Crucible build ships there (off in config/features.mk, no board
+# here turns them on). Italian with the default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice
+# capture tool cost the maximal build 29.5 KB that no user gets, the room a new mode needs (u101). A C-SKY radio that
+# ships one of them keeps it in its maximal build
+ifeq ($(PLATFORM),stm32f4)
+MAXIMAL_SKIP += FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE
+endif
+
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
