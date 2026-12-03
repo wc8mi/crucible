@@ -243,7 +243,7 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   save". Save as new channel takes nothing from the stored channel and isn't asked. Save as new channel and Copy here pass the source's number
   (`ui_svc_write_channel`'s `from`, `zone_op_t.from`), so the copy takes the source's tag (channel-modes.md 2.4).
 - A P25 channel (a stored one, or New from current on a channel or VFO in P25) shows Mode as "P25" and only the rows
-  P25 uses: Name, Number, Mode, NAC, RX, TX, Power, RX only, TX contact (the talk target), Own ID (the unit ID),
+  P25 uses: Name, Number, Mode, NAC, RX, TX, Power, RX only, Talkgroup / unit (the TX contact row: the talk target as "TG 3100 USA" or "ID 1234567 Joe", what [p25-codeplug.md](p25-codeplug.md) 2 makes of the contact; its picker refuses a group past 65535, "P25 talkgroups go up to 65535"), Own ID (the unit ID),
   Talkaround (On or Auto, the record's direct-mode bit), the TX time-out, Scan, Battery saver. Saving a plain channel in
   P25 writes a stored P25 channel from the radio's P25 settings ([p25-codeplug.md](p25-codeplug.md) 2.3).
 - An NXDN channel the same way: Mode "NXDN", then RAN and Rate in place of NAC, no Talkaround. Own ID over 65519 is
