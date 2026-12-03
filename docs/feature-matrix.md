@@ -71,6 +71,7 @@ is `tools/bringup.py list --radio <id>`.
 | `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off |
+| `dstar` | off | off | off | off | off | off | off | off | off |
 | `mbe2400` | off | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
@@ -359,6 +360,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `AIR_RX_ADAPT` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● |
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -401,6 +403,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | YSF (C4FM) DN voice: the frame codec, receive, the call layer, the engine, the YSF mode in the radio core, the radio ID and rooms | `YSF` | — | — | Needs `DMR` (its voice goes through the DMR vocoder path, as NXDN's) and a board with an air interface provider (`board.air`). The VFO's mode tile, the debug link or a stored YSF channel sets it ([ysf.md](spec/ysf.md) 5, [ysf-codeplug.md](spec/ysf-codeplug.md)). The radio ID comes from the MCU's unique ID ([ysf.md](spec/ysf.md) 6). Checked on air on a DM-32UV: direct, through a repeater and a hotspot ([bring-up](testing/dm32-bringup.md#ysf-c4fm)). DM-32UV: 19,556 B flash, 3,392 B RAM with the room commands ([ysf.md](spec/ysf.md) 9) and the soft modem's equalizer and tone notch ([air-interface.md](spec/air-interface.md) 6.1, 3.1 KB and 1.2 KB of it); the engine shares NXDN's block; ARM sizes not measured yet |
 | YSF VW and V/D mode 1: VW calls received and sent through P25's full-rate IMBE voice path, which the radio core switches to for the call (and keeps on a VW channel); V/D mode 1 through the DMR vocoder path | `YSF_VW` | — | — | Needs `YSF` and `P25`. V/D mode 1 comes with `YSF`; the switch adds VW ([ysf.md](spec/ysf.md) 3.5, 4.4, 5.5). VW transmits at P25's TX level. A radio without a lending vocoder gives the YSF engine a block of its own, as P25's memory holds the VW call's voice: about 4.2 KB of CCM taken from the RTOS heap, which keeps 4 KB above its floor. About 0.8 KB of flash on an ARM radio. Untested on air |
 | Digital receive audio AGC with per-mode targets and recent-caller memory | `RX_AGC` | 3,892 | — | Digital AGC RX (on by default) sets each radio's target ([defaults](#digital-agc-defaults)); Off, each mode's row. DM-1701 figure with LTO, GCC 13.3 (2026-11-22); hardware listening and timing untested ([receive AGC](spec/rx-agc.md)) |
+| D-STAR DV receive, being written: the air profile and the header's K=3 code | `DSTAR` | ~0* | ~0* | Needs `P25` and turns on `MBE2400`. No mode uses it yet, so the link leaves it out; nothing a user sees ([dstar.md](spec/dstar.md)) |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | M17 voice, being written: the frames and station addresses, the Codec 2 3200 codec (codec2-fixed-point), receive and transmit (the call layer, the engine, the M17 mode in the radio core, Home), channels of kind 7 read from the codeplug and the debug link's Codec 2 benchmark | `M17` | 27,712 | 28,752 | Builds the air interface. Calls are received and played; PTT sends a voice stream with the radio's M17 callsign, the channel's CAN and destination, leveled on the radio's default target. Its pulse is the chip's DMR one (RRC 0.2). The VFO's mode tile, the debug link or a stored M17 channel sets it ([m17.md](spec/m17.md) 6, [m17-codeplug.md](spec/m17-codeplug.md), [ADR 006](crucible/adr/006-m17.md)). The codec runs in the vocoder's lent memory or P25's; the engine takes the air interface's shared block, else YSF VW's or a block of its own. The figures are from before receive; with transmit it is about 40 kB. Not yet run on a radio |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |

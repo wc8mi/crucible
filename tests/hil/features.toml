@@ -182,6 +182,12 @@ spec = "docs/spec/m17.md"
 source = ["core/m17/m17_voice.c", "core/m17/m17_voice.h", "core/debuglink/debuglink_view_m17.c"]
 manual = """A bench build only, never a release (m17.md 7.4): transmit M17 for two seconds or more, then view txmic shows m17.cap_frames and m17.cap_sent at 64, and rfoundry_debug.py dump at m17.cap_addr for m17.cap_bytes gives the capture."""
 
+[feature.dstar]
+switch = "DSTAR"
+spec = "docs/spec/dstar.md"
+source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h"]
+planned_tests = ["tests/hil/test_dstar.py::test_dstar_rx"]
+
 [feature.mbe2400]
 switch = "MBE2400"
 spec = "docs/spec/mbe-2400.md"
