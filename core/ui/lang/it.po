@@ -4794,6 +4794,11 @@ msgid "M17 TX level"
 msgstr "Livello TX M17"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_INPUT_AUTO"
+msgid "Mic input auto"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT"
 msgid "Mic input"
 msgstr "Ingresso mic"
@@ -4972,6 +4977,16 @@ msgstr "Manopola"
 msgctxt "SET_LABEL_KNOB_STICKY"
 msgid "Knob sticky"
 msgstr "Manopola fissa"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_MIC_LEVEL"
+msgid "Mic level"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_MIC_RESET"
+msgid "Reset mic level"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
@@ -5364,6 +5379,11 @@ msgid "TX level: not in this build"
 msgstr "Livello TX: non incluso"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_MIC_AUTO_SETS_LEVEL"
+msgid "Mic input auto sets the level"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "AGC mic: non in questa build"
@@ -5407,6 +5427,16 @@ msgstr "Solo con ripresa Tempo"
 msgctxt "SET_WHY_SCAN_DELAY_NOT_STOP"
 msgid "Not used with Scan resume Stop"
 msgstr "Non usato con ripresa Arresto"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_LEVEL_AUTO"
+msgid "Auto"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_LEVEL_FIXED"
+msgid "Fixed"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "M17_ROW_ALL_BROADCAST"
@@ -5472,6 +5502,31 @@ msgstr "Per il VFO e i canali in P25 per ora. I canali P25 salvati usano i propr
 msgctxt "SET_BODY_MDC_DEFAULT"
 msgid "For the FM VFO and FM channels without their own ID."
 msgstr "Per il VFO FM e i canali FM senza un ID proprio."
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ROW_KEEP"
+msgid "No, keep it"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ROW_CONFIRM"
+msgid "Yes, reset"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_TOAST_DONE"
+msgid "Mic level reset"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ASK"
+msgid "Forget the learned mic level? Auto learns it again from the next transmission."
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_TITLE"
+msgid "Reset Mic Level"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
