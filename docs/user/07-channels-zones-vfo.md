@@ -70,7 +70,8 @@ nothing to save or discard. On a radio without **#**, hold **OK** wherever this 
   | 3 | Copy here | opens a copy at the lowest free channel number, named with " 2" added. Change what differs and hold **OK**: the copy is saved and put after the channel in this zone |
   | 4 | Edit channel | opens the channel's settings ([Editing a channel](#editing-a-channel)) |
   | 5 | Share channel to... | sends the channel to another radio or a talkgroup ([Sharing a zone](#sharing-a-zone)) |
-  | 6 | Remove from zone | takes it out of this zone. The channel stays in Channels and in any other zone |
+  | 6 | Set as priority | makes it the zone's priority channel: a scan of this zone checks it often ([Scan](12-scan.md#how-the-scan-moves)). The zone's list marks it with `*`. On the priority channel this row is **Clear priority** |
+  | 7 | Remove from zone | takes it out of this zone. The channel stays in Channels and in any other zone |
 
 - **Zone options** (the last row):
 

@@ -340,6 +340,14 @@ typedef struct {
 	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
 	uint8_t fm_rx_level;
 	uint8_t sound_reserved[3];
+	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
+	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
+	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
+	// 1 = the XTS 3000 roger (the ID at the end in place of the roger beep), 0 off; written 0 before it, other values
+	// read 0
+	uint16_t mdc_id;
+	uint8_t mdc_when;
+	uint8_t mdc_roger;
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -369,6 +377,7 @@ typedef struct {
 // nxdn_flags SETTINGS_KNOB_JOB_* holds the job the Selector toggle key chose while Knob sticky is on, in the same values
 #define SETTINGS_KNOB_SHIFT	6
 #define SETTINGS_KNOB_MASK	0xC0u
+#define SETTINGS_MDC_WHEN_MASK	0x03u	// mdc_when: CODEPLUG_ANI_PRE (at start) | CODEPLUG_ANI_POST (at end)
 // trim_flags bits 4-5: Settings > Sound > Speaker (Crucible), a hal_audio_t SPEAKER_* set; 0 (an older record): the
 // board's default (hal_speaker_set)
 #define SETTINGS_SPEAKER_SHIFT		4

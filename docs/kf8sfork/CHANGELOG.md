@@ -16,34 +16,108 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.7.0, not released yet
 
-- **MD-9600: five power levels, -L, L, M, H, H+** (Regula u73). The 1 W level is gone. -L is the hotspot minimum
+- **MD-9600: five power levels, -L, L, M, H, H+** (#185, Regula u73). The 1 W level is gone. -L is the hotspot minimum
   (about 100 mW UHF, 250 mW VHF); L, M and H are the factory 5, 10 and 25 W rows; H+ is the most, 40 W and more. The
   names carry no watts, since what a factory row puts out differs between radios and bands. The default is L (was
   5 W). **Channels and settings on 1 W move down to -L**: set them to L if you want more. Every other channel keeps
   its level, with no codeplug rewrite. The Power tuning rows read L (5 W), M (10 W), H (25 W) and H+ (40 W).
 - **The default power key shows the new level.** The orange key (MD-9600), SK3 (DM-1701) and the P4 mic key (DB25-D)
   now show "Power" and the new level, as a key set to Power level already did.
-- **Talk permit and call end tones in every digital mode** (Regula u76). P25, NXDN, YSF and M17 now play the talk
+- **Talk permit and call end tones in every digital mode** (#189, Regula u76). P25, NXDN, YSF and M17 now play the talk
   permit tone when your voice goes on air and the call end tone when a call you heard ends, as DMR does. They play on
   the speaker only, never on air: M17 mutes the microphone while the permit plays, as the other modes already did.
   Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
   permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
-- **32 volume steps** (Regula u91, were 16). Settings > Sound > Volume, the volume screen and the debug link go from 0
-  to 32; the default is 16, as loud as the old 8. A saved volume is carried over (old step 8 becomes 16), and the next
-  save stores it in the new form. **DM-36:** the knob now has 32 levels on a smooth dB curve, +12 dB at the top, 1 dB
-  a step over step 20 (0 dB) and about 1.6 dB a step below it, down to -31 dB; FM sets its fine gain in 32 even codes.
-  Mid-knob (step 16) is -7 dB, about 6 to 7 dB quieter than before. **DM-1701, MD-UV380:** the knob already set the
-  gain finely; only the bar and the debug link's override have 32 steps. **DM-32UV, MD-9600:** the knob is analog, so
-  nothing changes. The volume bar is a solid bar where 32 segments would be too thin (the 128x64 screen, the knob's bar
-  in the hint row).
-- DB25-D: FM receive plays through the HR_C7000 line out, as DMR voice does. New Settings > Sound > FM receive
-  level: a boost of 0 to +12 dB in 2 dB steps, 0 by default: FM's level at the default volume step.
-- DB25-D: one volume curve for FM and digital voice, on the line out: from a quiet step 1 (-31 dB) up to the level at
-  the default step, then 12 dB more to the top, ready for 32 steps. Digital voice at the default step is as loud as
-  before. Steps 1-8 had played louder than 9-16 in FM.
-- DB25-D: Speaker is Both by default. Every firmware update sets each radio's Speaker back to its default
-  (`CONFIG_AUDIO_AGC_ON_UPDATE`, with the AGC switches).
-- The settings record grows to 464 bytes (FM receive level at offset 460). Older records read the board's default.
+- **MD-9600: transmit power tuning in the Codeplug Editor** (#181, Regula u70). Radio tab > **Power tuning...**, on
+  radios whose firmware lists `PA_TUNE` (the MD-9600 first). A table per band of the factory rows' drive steps, with
+  the factory value under each box; range and rising-row checks as you type; every change listed before **Store in
+  radio**. The factory calibration stays read-only: the radio uses your values in its place, and **Back to factory**
+  clears them. The page shows drive steps, never watts: measure with a wattmeter and a dummy load.
+- **Save and load power tuning to a file** (#182, Regula u72). **Save to file** keeps the radio's own and factory
+  values as `crucible-power-<board>-<date>.json`. **Load from file...** fills the boxes only; nothing reaches the
+  radio until **Review changes** and **Store in radio**. A file from another kind of radio is refused; a file whose
+  factory values differ from this radio's gives a strong warning first.
+- **MD-9600: P1 to P4 and the orange key are programmable** (#174, Regula u69). Settings > Keys lists each, press and
+  hold. P1 and P2 run your function on Home and stay Quick and Context in menus. If P1's press is moved, hold OK on
+  Home opens Quick; while the keys are locked, hold P1 always unlocks.
+- **DB25-D: P1, P2 and VOL can now be remapped; P1 and P2 keep Quick and Context off Home** (Regula u99). Settings >
+  Keys adds rows for VOL, P2 and P1 after Mic P5, so the functions you set on P3, TONE, P4 and P5 stay. VOL now
+  defaults to **Selector toggle** (press: the knob's next job, Channel, Volume, Zone); hold VOL for the volume
+  screen, or, with the knob on Volume, to lend it to the channels. A radio that never changed VOL gets this default
+  after the update; set VOL to another function and it keeps it. P1 and P2 work as on the MD-9600 (above).
+- **A moved Context key keeps Context on its hold** (Regula u99), on radios whose P1 and P2 are programmable on Home
+  (MD-9600, DB25-D). If P2's press has another function and its hold is Default, hold P2 on Home for the actions #
+  opens there; Settings shows that hold as Context. Set the hold too and Home has no Context key.
+- **Home knob: Channel, Volume or Zone** (#187, #200, Regula u71, u74, u92). Settings > Keys > **Knob** sets what a
+  turn does on Home: Channel (the default), Volume (on radios with digital volume, such as the DB25-D) or Zone. With
+  Volume, VOL (held, on the DB25-D) lends the knob to the channels until a 3 s pause.
+  - A new key function, **Selector toggle**, moves the knob to its next job on each press, Channel, Volume, Zone,
+    skipping the jobs the radio can't do. A toast shows the new job ("Knob: Channels", "Knob: Volume", "Knob: Zones").
+  - **Knob sticky** (Off or On), shown only while a key does Selector toggle (set so, or its default, as the DB25-D's
+    VOL). Off: Back on Home and power on
+    return the knob to the Knob setting. On: the job stays, also over a power cycle.
+  - While a key is set to Selector toggle and Up/Down on Home is Channel, Up and Down follow the knob's job, one
+    step a press, on every radio.
+  - The key function **Knob: zones** now moves the knob to Zone; a ZONE chip shows it.
+- **Settings > Sound > Speaker: Radio, Mic speaker or Both** (#176, Regula u58), on radios with more than one speaker
+  (the DB25-D's body and hand microphone speakers).
+- **Satellite: new satellite channels get the radio's default power** (#175, Regula u68); before, they copied the
+  power of the channel you were on. A key set to Power level now shows "Power <level>" on every screen, and the
+  satellite screen's TX row ends with the level (in the warning color while temporary).
+- **Satellite passes from a digital channel** (#186, Regula u75). Track switches to FM from DMR, P25, NXDN, YSF, M17
+  and the VFO, and starts at the radio's top power level for the session; the power key changes it until the pass
+  ends. Leaving restores the channel exactly, power included. A running scan stops ("Scan stopped for tracking"),
+  and dual watch pauses ("Dual watch paused") and comes back after the session. A refused request now says
+  "Satellite unavailable" instead of nothing.
+- **Codeplug Editor: the RX/TX MHz row fits a narrow dialog** (#184, Regula u79). On a phone the TX field was cut off
+  and the arrows covered RX.
+- **Windows: "Access denied" in the flasher** (#179). The update guide and the flasher's Windows steps say to
+  uninstall the manufacturer's driver for **Digital Radio in USB mode** in Device Manager before Zadig, then replug
+  the radio.
+- **Volume: 32 steps on every radio** (#197, Regula u91); it was 16. Settings > Sound > Volume, the volume screen and
+  the debug link go from 0 to 32. The default stays at step 16 (50 %, as loud as the old 8) and the beep cap at 44 %.
+  A stored volume becomes the nearest of the 32 steps at the same loudness (old 8 is now 16) and is saved in the new
+  form at the next change.
+  - DM-36: the knob has 32 levels on a smooth dB curve: +12 dB at the top, 1 dB a step over step 20 (0 dB) and about
+    1.6 dB a step below it, down to -31 dB; FM sets its fine gain in 32 even codes. **The middle of the knob (step
+    16, -7 dB) is about 6 to 7 dB quieter than before**: turn it up.
+  - DM-1701 and MD-UV380: the knob already set the gain finely; the bar and the debug link's volume have 32 steps.
+  - DM-32UV and MD-9600: the volume knob is analog, so nothing changes.
+  - The volume bar is a solid bar where 32 segments would be too thin (the 128x64 screen, the knob's bar in the hint
+    row).
+- **DB25-D FM receive level** (Regula u57). FM receive goes through the same line out as DMR voice, clean on the
+  owner's radio, with a louder top.
+  - **Settings > Sound > FM receive level**: 0 to +12 dB in 2 dB steps, default 0 dB. A stored level is kept over
+    an update.
+  - The volume curve is anchored at 32 steps: step 1 is -31 dB, step 16 is the path's own level (FM: the FM receive
+    level), step 32 is +12 dB over that. The steps rise in order.
+  - **Speaker** (Settings > Sound) is Both by default. Every firmware update sets it back to Both, as it does the AGC
+    switches.
+  - The bench register tools behind the measurement (#177, #178) refuse any write while transmitting and to the TX
+    and RF bus pins.
+- **RadioFoundry sync** (#201, Regula u81).
+  - DB25-D: the FD6818 CTCSS gate; squelch opens only with the right tone (RadioFoundry #1301).
+  - DM-32UV: the power levels have watt names, 500mW, 1W, 2.5W, 5W and 8W (9W on VHF), with fitted PA ramps; the
+    default is 1W (#1049). The DM-36 builds the same levels and names; **they are not measured on a DM-36**.
+  - MD-9600: each of the five levels above is checked on its own against the calibration (#741). A level the
+    calibration can't give at the frequency is refused; the other levels still transmit.
+  - HR_C6000 radios (MD-9600, DM-1701, MD-UV380): **Mic gain** also sets the FM transmit level (#869), 3 dB a step,
+    on top of Mic input. Each update turns **Mic AGC** on, which holds Mic gain at its middle step: Mic gain changes
+    the FM level only with Mic AGC off.
+  - Crucible keeps its own **Default TX power** setting; RadioFoundry's Default power row (#1328) is not added.
+  - Smaller fixes: the flasher's "null" (#1326), first contact with a blank radio (#1276), APRS uses less RAM
+    (#1316) and tones over HTTP (#1311).
+- **DMR late entry and encrypted calls** (#195, Regula u82). Ported from DM32-nxdn-p25 (GPL-3.0-or-later;
+  CREDITS.md).
+  - HR_C7000 radios: a late-entry link control goes only to a voice burst on its own slot, within 120 ms. Before, a
+    call that ended before voice could leave its caller shown on the next call.
+  - An encrypted transmission sends two PI headers, so a receiver that loses the first still joins the call.
+- **FM tone search** (#194, Regula u83). Tools > Tone search finds the CTCSS tone or DCS code of an FM
+  signal you hear, on every Crucible radio. Ported from DM32-nxdn-p25 (GPL-3.0-or-later; CREDITS.md).
+  - **Search CTCSS** or **Search DCS**; **Use for RX** sets it for receive as a temporary change; **Save to
+    channel** writes it to a memory channel.
+  - A PTT press ends a search without transmitting.
+  - A detector can match the CTCSS tone just below the real one first: listen before you save.
 
 ## v0.6.0, December 1, 2026
 

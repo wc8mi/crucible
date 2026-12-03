@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The list screens and the screen table (information-architecture.md 4, 6, 8): the Hub with its six destinations,
 // actions on a station, Contacts, Messages, Recent, Channels, Tools, Settings grouped by intent, the talk target
@@ -1652,6 +1653,10 @@ static void zone_item(uint16_t i, ui_item_t *it)
 	sb_u32(&b, raw + 1u, 2);
 	sb_chr(&b, ' ');
 	sb_str(&b, ch.name);
+#if CONFIG_ZONE_PRIORITY
+	if (z->priority != 0 && z->channels[raw] == z->priority)
+		sb_str(&b, " *");	// the zone scan's priority channel
+#endif
 	sb_init(&b, it->value, sizeof it->value);
 	if (!sb_channel_row(&b, z->channels[raw], &ch))
 		it->flags |= UI_ITEM_DIM;	// a trunked channel whose system isn't set up: locked out
@@ -2723,7 +2728,9 @@ static const ui_scr_def_t chlist_screen = {
 // Without CONFIG_CHANNEL_EDIT the rows are read only and OK goes to the channel
 
 enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RATE, CE_VOICE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
-       CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
+       CE_BURST,
+       CE_ANI, CE_ANI_SEND, CE_ANI_ID, CE_ANI_DECODE,	// an FM channel's signaling ID (MDC-1200): type, when sent, ID, decode
+       CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
        CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
 
 static channel_t ced_ch;		// what the screen shows (the working copy when editing)
@@ -2810,6 +2817,9 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
 	[CE_POWER] = CE_FIELD(power), [CE_RX_ONLY] = CE_FIELD(rx_only), [CE_BW] = CE_FIELD(bw),
 	[CE_RX_TONE] = CE_FIELD(rx_tone), [CE_TX_TONE] = CE_FIELD(tx_tone), [CE_VOX] = CE_FIELD(vox),
 	[CE_BURST] = CE_FIELD(tone_burst),
+	[CE_ANI] = CE_FIELD(ani_type), [CE_ANI_ID] = CE_FIELD(ani_id),
+	[CE_ANI_SEND] = { offsetof(channel_t, ani_opts), 1, CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST },
+	[CE_ANI_DECODE] = { offsetof(channel_t, ani_opts), 1, CODEPLUG_ANI_DECODE },
 	[CE_CC] = CE_FIELD(color_code), [CE_TS] = CE_FIELD(timeslot), [CE_CONTACT] = CE_FIELD(contact),
 	[CE_LIST] = CE_FIELD(listen_list), [CE_ID] = CE_FIELD(dmr_id), [CE_DMO] = CE_FIELD(dmo),
 	[CE_BEEP] = CE_FIELD(no_beep), [CE_ALIAS1] = { offsetof(channel_t, alias_tx), 1, CODEPLUG_ALIAS_TS1_TEXT },
@@ -3106,6 +3116,10 @@ static void ced_build(void)
 #endif
 	ced_n = 0;
 	for (uint8_t r = 0; r < CE_COUNT; r++) {
+		if (r >= CE_ANI && r <= CE_ANI_DECODE &&
+		    (!CONFIG_MDC1200 || (r == CE_ANI_DECODE && !CONFIG_MDC1200_RX) || ced_ch.mode != RADIO_MODE_FM || ced_ch.kind != CODEPLUG_KIND_NONE || listen ||
+		     (r != CE_ANI && ced_ch.ani_type == CODEPLUG_ANI_NONE)))
+			continue;
 		if (r == CE_AES && (!CONFIG_DMR_AES || (!ced_keys_available && ced_ch.kind != CODEPLUG_KIND_DMR_AES) || !dmr || into || (ced_ch.kind && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
 			continue;
 		bool fm_only = r == CE_BW || r == CE_RX_TONE || r == CE_TX_TONE || r == CE_VOX || r == CE_BURST;
@@ -3352,7 +3366,10 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		TRN(CHAN_LABEL_VOICE_MODE, "Voice mode"), TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
 		TRN(WORD_RX_ONLY, "RX only"), TRN(CHAN_LABEL_BANDWIDTH, "Bandwidth"),
 		TRN(CHAN_LABEL_RX_TONE, "RX CTCSS/DCS"), TRN(CHAN_LABEL_TX_TONE, "TX CTCSS/DCS"), TRX(WORD_VOX, "VOX"),
-		TRN(WORD_TONE_BURST, "Tone burst"), TRN(CHAN_AES_KEY, "AES key"), TRN(CHAN_LABEL_COLOR_CODE, "Color code"),
+		TRN(WORD_TONE_BURST, "Tone burst"),
+		TRN(CHAN_LABEL_ID_TYPE, "ID type"), TRN(CHAN_LABEL_SEND_ID, "Send ID"), TRN(CHAN_LABEL_OWN_ID, "Own ID"),
+		TRN(CHAN_LABEL_DECODE_IDS, "Decode IDs"),
+		TRN(CHAN_AES_KEY, "AES key"), TRN(CHAN_LABEL_COLOR_CODE, "Color code"),
 		TRN(LABEL_TIMESLOT, "Timeslot"), TRN(CHAN_LABEL_TX_CONTACT, "TX contact"),
 		TRN(CHAN_LABEL_RX_GROUP_LIST, "RX group list"), TRN(CHAN_LABEL_OWN_ID, "Own ID"),
 		TRN(CHAN_LABEL_DIRECT_MODE, "Direct mode"), TRN(CHAN_LABEL_TALK_PERMIT_BEEPS, "Talk permit beeps"),
@@ -3391,7 +3408,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 #if CONFIG_CHANNEL_EDIT
-	if (editing && (r == CE_RX || r == CE_TX || r == CE_ID || (r == CE_CODE && ced_is_p25(ch) && ced_len > 0))) {
+	if (editing && (r == CE_RX || r == CE_TX || r == CE_ID || (r == CE_ANI_ID && ced_len > 0) ||
+			(r == CE_CODE && ced_is_p25(ch) && ced_len > 0))) {
 		// What has been typed so far: "446.07_", "3101_"
 		for (uint8_t k = 0; k < ced_len; k++) {
 			if ((r == CE_RX || r == CE_TX) && k == UI_ENTRY_MHZ)
@@ -3514,6 +3532,29 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_BURST:
 		sb_onoff(&b, ch->tone_burst);
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI:
+		sb_str(&b, ch->ani_type == CODEPLUG_ANI_MDC1200 ? "MDC-1200" : TR(VALUE_OFF, "Off"));
+		break;
+	case CE_ANI_SEND: {
+		static const tr_id_t when[4] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_AT_START, "At start"), TRN(VALUE_AT_END, "At end"),
+						 TRN(VALUE_START_AND_END, "Start and end") };
+		sb_str(&b, tr(when[ch->ani_opts & (CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST)]));
+		break;
+	}
+	case CE_ANI_ID:
+		// An MDC-1200 unit ID: 4 hex digits, typed as a P25 NAC is
+		if (ch->ani_id == 0) {
+			sb_str(&b, TR(VALUE_NONE, "None"));
+			break;
+		}
+		for (int s = 12; s >= 0; s -= 4)
+			sb_chr(&b, "0123456789ABCDEF"[(ch->ani_id >> s) & 0xFu]);
+		break;
+	case CE_ANI_DECODE:
+		sb_onoff(&b, (ch->ani_opts & CODEPLUG_ANI_DECODE) != 0);
+		break;
+#endif
 	case CE_CC:
 		sb_u32(&b, editing ? (uint32_t)ced_val_or(ch->color_code) : ch->color_code, 1);
 		break;
@@ -3779,6 +3820,18 @@ static void ced_spin(int dir)
 			ced_val = (ced_val + dir) & 0xFFF;
 		}
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI_ID:
+		if (ced_len == 0) {
+			ced_digits[ced_len++] = '0';
+			ced_digits[ced_len] = 0;
+		} else {
+			char *d = &ced_digits[ced_len - 1];
+			int n = (hex_value(*d) + dir + 16) % 16;
+			*d = (char)(n < 10 ? '0' + n : 'A' + n - 10);
+		}
+		break;
+#endif
 	case CE_TOT:
 		ced_val += dir * CE_TOT_STEP;
 		ced_val = ced_val < 0 ? 0 : ced_val > CE_TOT_MAX ? CE_TOT_MAX : ced_val;
@@ -3817,6 +3870,14 @@ static void ced_digit(char d)
 		ced_digits[ced_len++] = d;
 		ced_digits[ced_len] = 0;
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI_ID:		// an MDC-1200 unit ID: 4 hex digits
+		if (ced_len >= 4)
+			break;
+		ced_digits[ced_len++] = d;
+		ced_digits[ced_len] = 0;
+		break;
+#endif
 	case CE_RX_TONE:
 	case CE_TX_TONE:
 		if (ced_len >= 4)
@@ -3960,6 +4021,16 @@ static void ced_commit(void)
 		if (ced_len > 0)
 			c->dmr_id = (uint32_t)ced_val;	// 0 = the radio's
 		break;
+#if CONFIG_MDC1200
+	case CE_ANI_ID:
+		if (ced_len > 0) {
+			uint16_t id = 0;
+			for (uint8_t k = 0; k < ced_len; k++)
+				id = (uint16_t)(id * 16u + (uint16_t)hex_value(ced_digits[k]));
+			c->ani_id = id;
+		}
+		break;
+#endif
 #if UI_AIR_CONV
 	case CE_CODE:
 		if (!ced_commit_code())
@@ -4026,9 +4097,9 @@ static bool chinfo_key(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 		if ((ced_edit == CE_RX || ced_edit == CE_TX || ced_edit == CE_ID || ced_edit == CE_RX_TONE ||
-		     ced_edit == CE_TX_TONE || (ced_edit == CE_CODE && ced_is_p25(&ced_ch))) && ced_len > 0) {
+		     ced_edit == CE_TX_TONE || ced_edit == CE_ANI_ID || (ced_edit == CE_CODE && ced_is_p25(&ced_ch))) && ced_len > 0) {
 			ced_digits[--ced_len] = 0;	// takes the last digit back
-			if (ced_edit != CE_CODE)
+			if (ced_edit != CE_CODE && ced_edit != CE_ANI_ID)
 				ced_val /= 10;
 		} else {
 			ced_edit = CE_NONE;		// leaves the editor, the row unchanged
@@ -4089,6 +4160,7 @@ static void chinfo_select(uint16_t i, bool hold)
 	case CE_RX:
 	case CE_TX:
 	case CE_ID:
+	case CE_ANI_ID:
 		ced_edit = r;
 		ced_len = 0;
 		ced_val = 0;
@@ -4113,6 +4185,18 @@ static void chinfo_select(uint16_t i, bool hold)
 		break;
 	case CE_VOX: c->vox = !c->vox; break;
 	case CE_BURST: c->tone_burst = !c->tone_burst; break;
+#if CONFIG_MDC1200
+	case CE_ANI:		// none, or MDC-1200: the rows for when and which ID come and go with it
+		c->ani_type = c->ani_type == CODEPLUG_ANI_NONE ? CODEPLUG_ANI_MDC1200 : CODEPLUG_ANI_NONE;
+		ced_build();
+		break;
+	case CE_ANI_DECODE: c->ani_opts ^= CODEPLUG_ANI_DECODE; break;
+	case CE_ANI_SEND: {	// off, at the start, at the end, both; the decode option stays
+		uint8_t when = (uint8_t)((c->ani_opts + 1u) & (CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST));
+		c->ani_opts = (uint8_t)((c->ani_opts & ~(CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST)) | when);
+		break;
+	}
+#endif
 	case CE_CC:
 	case CE_TOT:
 		ced_edit = r;
@@ -4550,6 +4634,9 @@ enum { ZC_UP, ZC_DOWN, ZC_COPY, ZC_EDIT,
 #if CONFIG_ZONE_SHARE
 	ZC_SEND,	// zone sharing (zone-share.md 7)
 #endif
+#if CONFIG_ZONE_PRIORITY
+	ZC_PRIORITY,	// the zone scan's priority channel (radio-features.md 2)
+#endif
 	ZC_REMOVE, ZC_COUNT };
 static char zc_name[CODEPLUG_NAME_LEN + 1];
 
@@ -4574,8 +4661,17 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #if CONFIG_ZONE_SHARE
 		[ZC_SEND] = TRN(SHARE_ROW_CHANNEL_TO, GLYPH_SHARE " Share channel to..."),
 #endif
+#if CONFIG_ZONE_PRIORITY
+		[ZC_PRIORITY] = TRN(ZONE_ROW_SET_PRIORITY, "Set as priority"),
+#endif
 		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
+#if CONFIG_ZONE_PRIORITY
+	uint16_t pos = ui_frame()->arg;
+	if (i == ZC_PRIORITY && pos < ze_z.count && ze_z.priority != 0 && ze_z.channels[pos] == ze_z.priority) {
+		str_copy(it->label, sizeof it->label, TR(ZONE_ROW_CLEAR_PRIORITY, "Clear priority"));
+	}
+#endif
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == ZC_REMOVE)
 		it->flags |= UI_ITEM_WARN;
@@ -4633,6 +4729,21 @@ static void zchan_select(uint16_t i, bool hold)
 	} else if (i == ZC_SEND) {
 		share_send_to(ze_zone, pos, true, ze_z.name);
 #endif
+#if CONFIG_ZONE_PRIORITY
+	} else if (i == ZC_PRIORITY) {
+		bool on = ze_z.priority != num;
+		zone_op_t *op = ze_op_new(ZONE_OP_PRIORITY, pos);
+		op->channel = num;
+		op->dir = on ? 1 : 0;
+		if (ze_post()) {
+			ze_z.priority = on ? num : 0;
+			ui_pop();
+			if (on)
+				ze_toast(TR(ZONE_TOAST_PRIORITY_IN, "Priority in "), ze_z.name);
+			else
+				ui_toast(TR(ZONE_TOAST_PRIORITY_CLEARED, "Priority cleared"));
+		}
+#endif
 	} else if (i == ZC_REMOVE) {
 		ze_op_new(ZONE_OP_REMOVE, pos);
 		if (ze_post()) {
@@ -4645,8 +4756,11 @@ static void zchan_select(uint16_t i, bool hold)
 static const char *zchan_title(void) { return zc_name; }
 
 static const ui_scr_def_t zchan_screen = {
-	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED, .hint = CONFIG_ZONE_SHARE ?
-		TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") : TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
+	// five rows, plus Share channel to... and Set as priority when built
+	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED,
+	.hint = CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 2 ? TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back") :
+		CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 1 ? TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") :
+		TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
 	.count = zchan_count, .item = zchan_item, .select = zchan_select, .title = zchan_title, .enter = zchan_enter,
 };
 
@@ -7617,7 +7731,7 @@ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
 	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST, SA_P25,
-	SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
+	SA_MDC, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -8076,6 +8190,10 @@ static const set_item_t s_talk[] = {
 	// The P25 radio default (s_p25), a page of its own
 	ACTION(TRX(SET_ROW_P25, "P25"), "NAC talk group VFO default", SA_P25),
 #endif
+#if CONFIG_MDC1200
+	// The radio-wide MDC-1200 PTT ID (s_mdc), a page of its own
+	ACTION(TRX(SET_ROW_MDC1200, "MDC-1200"), "PTT ID ANI signaling unit FM VFO default", SA_MDC),
+#endif
 #if CONFIG_RX_AGC
 	TOGGLE(TRN(SET_LABEL_DIGITAL_AGC_RX, "Digital AGC RX"), "receive audio level automatic defaults",
 		UI_SET_AGC_RX_AUTO),
@@ -8314,7 +8432,37 @@ static const set_item_t s_p25[] = {
 	NUMBER(TRN(SET_LABEL_P25_TALKGROUP, "Talkgroup"), "P25 TG group call PTT", UI_SET_P25_TG, 1, 1, 1, NULL),
 };
 #define P25_TG_ALL	((int32_t)SETTINGS_P25_TG_ALL)
-static uint8_t set_nac_pos;	// the NAC editor's cursor: the hex digit Up / Down step and a typed digit replaces
+#endif
+#if CONFIG_MDC1200
+// The radio-wide MDC-1200 PTT ID (radio-features.md 3.8): when the FM VFO and FM channels without an ID of their own
+// send it, and the ID. Settings > Talk & listen > MDC-1200
+static const int16_t v_mdc_when[] = { 0, CODEPLUG_ANI_PRE, CODEPLUG_ANI_POST, CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST };
+static const tr_id_t n_mdc_when[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_AT_START, "At start"), TRN(VALUE_AT_END, "At end"),
+	TRN(VALUE_START_AND_END, "Start and end") };
+static const set_item_t s_mdc[] = {
+	LIST(TRN(CHAN_LABEL_SEND_ID, "Send ID"), "PTT ID start end ANI", UI_SET_MDC_WHEN, v_mdc_when, n_mdc_when),
+	// Four hex digits, edited as the NAC
+	NUMBER(TRN(CHAN_LABEL_OWN_ID, "Own ID"), "MDC unit ID hex", UI_SET_MDC_ID, 0, 0, 1, NULL),	// to 0xFFFF: set_range
+	// The ID at the end when PTT is let go, in place of the roger beep: the channel's own ID, else this one
+	TOGGLE(TRN(SET_LABEL_XTS_ROGER, "XTS 3000 roger"), "roger beep end ID Motorola", UI_SET_MDC_ROGER),
+};
+#endif
+#if CONFIG_P25 || CONFIG_MDC1200
+static uint8_t set_hex_pos;	// a hex row's cursor: the digit Up / Down step and a typed digit replaces
+// A row edited as hex digits, one at a time (the NAC, an MDC-1200 ID): how many, 0 for a decimal row
+static unsigned set_hex_digits(uint8_t id)
+{
+#if CONFIG_P25
+	if (id == UI_SET_P25_NAC)
+		return 3u;
+#endif
+#if CONFIG_MDC1200
+	if (id == UI_SET_MDC_ID)
+		return 4u;
+#endif
+	(void)id;
+	return 0u;
+}
 #endif
 #if CONFIG_YSF
 // The VFO in YSF (docs/crucible/adr/005-ysf-vw-vd1.md 6): what the VFO and a channel in YSF for now send and at what
@@ -8487,7 +8635,8 @@ static bool set_hidden(const set_item_t *s)
 #define GROUP_YSF	(GROUPS + 2u)
 #define GROUP_M17	(GROUPS + 3u)
 #define GROUP_P25	(GROUPS + 4u)
-#define GROUP_LAST	GROUP_P25
+#define GROUP_MDC	(GROUPS + 5u)
+#define GROUP_LAST	GROUP_MDC
 
 // The i-th setting of group g that this radio has, NULL past the end
 static const set_item_t *set_nth(uint8_t g, uint16_t i)
@@ -8511,6 +8660,10 @@ static const set_item_t *set_nth(uint8_t g, uint16_t i)
 #if CONFIG_P25
 	if (g == GROUP_P25)
 		return i < sizeof s_p25 / sizeof s_p25[0] ? &s_p25[i] : NULL;
+#endif
+#if CONFIG_MDC1200
+	if (g == GROUP_MDC)
+		return i < sizeof s_mdc / sizeof s_mdc[0] ? &s_mdc[i] : NULL;
 #endif
 	if (g >= GROUPS)
 		return NULL;
@@ -8911,6 +9064,15 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 			break;
 		}
 #endif
+#if CONFIG_MDC1200
+		if (s->id == UI_SET_MDC_ID) {
+			if (v == 0)
+				sb_str(&b, TR(VALUE_NONE, "None"));
+			else
+				sb_hex(&b, (uint32_t)v, 4);
+			break;
+		}
+#endif
 		sb_i32(&b, v);
 		if (s->unit != NULL)
 			sb_str(&b, s->unit);
@@ -9118,6 +9280,10 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 	if (s->id == UI_SET_P25_TG)
 		*hi = P25_TG_ALL - 1;		// and All past it (group_key)
 #endif
+#if CONFIG_MDC1200
+	if (s->id == UI_SET_MDC_ID)
+		*hi = 0xFFFF;			// past a row's int16_t
+#endif
 }
 
 // A long list (the TX levels' 32) is edited with Up and Down: OK opens it, each step through its values (no wrapping)
@@ -9188,16 +9354,17 @@ static void group_item(uint16_t i, ui_item_t *it)
 		strcpy(it->value, "AGC");
 	if (s->type == ST_LIST && !edit && agc_auto_row(s->id))	// the radio's default, while Digital AGC is On
 		set_value_text(s, agc_in_force(s->id), it->value, sizeof it->value);
-#if CONFIG_P25
-	if (edit && s->id == UI_SET_P25_NAC) {	// the cursor's digit in [ ], as quick tile 3's
+#if CONFIG_P25 || CONFIG_MDC1200
+	unsigned hex = set_hex_digits(s->id);
+	if (edit && hex != 0) {	// the cursor's digit in [ ], as quick tile 3's
 		sbuf_t b;
 		sb_init(&b, it->value, sizeof it->value);
-		for (unsigned k = 0; k < 3u; k++) {
-			char h = "0123456789ABCDEF"[((unsigned)set_value >> (8u - 4u * k)) & 0xFu];
-			if (k == set_nac_pos)
+		for (unsigned k = 0; k < hex; k++) {
+			char h = "0123456789ABCDEF"[((unsigned)set_value >> (4u * (hex - 1u - k))) & 0xFu];
+			if (k == set_hex_pos)
 				sb_chr(&b, '[');
 			sb_chr(&b, h);
-			if (k == set_nac_pos)
+			if (k == set_hex_pos)
 				sb_chr(&b, ']');
 		}
 	}
@@ -9332,8 +9499,8 @@ static void group_select(uint16_t i, bool hold)
 		} else {
 			set_editing = true;
 			set_typed = false;
-#if CONFIG_P25
-			set_nac_pos = 0;
+#if CONFIG_P25 || CONFIG_MDC1200
+			set_hex_pos = 0;
 #endif
 			set_value = v;
 		}
@@ -9352,6 +9519,7 @@ static void group_select(uint16_t i, bool hold)
 #endif
 #if CONFIG_P25
 		case SA_P25: ui_push(SCR_GROUP, GROUP_P25); break;
+		case SA_MDC: ui_push(SCR_GROUP, GROUP_MDC); break;
 #endif
 #if CONFIG_YSF
 		case SA_YSF: ui_push(SCR_GROUP, GROUP_YSF); break;
@@ -9474,8 +9642,10 @@ static bool group_key(const input_event_t *ev)
 			ui_dirty();
 			return true;
 		}
-		if (s->id == UI_SET_P25_NAC) {	// the hex digit under the cursor, 0 to F, wrapping
-			unsigned sh = 8u - 4u * set_nac_pos;
+#endif
+#if CONFIG_P25 || CONFIG_MDC1200
+		if (set_hex_digits(s->id) != 0) {	// the hex digit under the cursor, 0 to F, wrapping
+			unsigned sh = 4u * (set_hex_digits(s->id) - 1u - set_hex_pos);
 			unsigned d = (((unsigned)set_value >> sh) + 16u + (unsigned)dir) & 0xFu;
 			set_value = (int32_t)(((unsigned)set_value & ~(0xFu << sh)) | d << sh);
 			ui_dirty();
@@ -9490,11 +9660,11 @@ static bool group_key(const input_event_t *ev)
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 &&
 			(ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
 		int32_t d = ev->action - ACT_DIGIT_0;
-#if CONFIG_P25
-		if (s->id == UI_SET_P25_NAC) {	// replaces the digit under the cursor and moves it on, wrapping
-			unsigned sh = 8u - 4u * set_nac_pos;
+#if CONFIG_P25 || CONFIG_MDC1200
+		if (set_hex_digits(s->id) != 0) {	// replaces the digit under the cursor and moves it on, wrapping
+			unsigned sh = 4u * (set_hex_digits(s->id) - 1u - set_hex_pos);
 			set_value = (int32_t)(((unsigned)set_value & ~(0xFu << sh)) | (unsigned)d << sh);
-			set_nac_pos = (uint8_t)((set_nac_pos + 1u) % 3u);
+			set_hex_pos = (uint8_t)((set_hex_pos + 1u) % set_hex_digits(s->id));
 			ui_dirty();
 			return true;
 		}
@@ -9569,6 +9739,10 @@ static const char *group_title(void)
 	if (g == GROUP_P25)
 		return "P25";
 #endif
+#if CONFIG_MDC1200
+	if (g == GROUP_MDC)
+		return "MDC-1200";
+#endif
 	return g < GROUPS ? tr(groups[g].title) : "";
 }
 
@@ -9592,6 +9766,10 @@ static const char *group_body(void)
 	if (ui_frame()->arg == GROUP_P25)
 		return TR(SET_BODY_P25_DEFAULT, "For the VFO and channels in P25 for now. Stored P25 channels keep their "
 			"own.");
+#endif
+#if CONFIG_MDC1200
+	if (ui_frame()->arg == GROUP_MDC)
+		return TR(SET_BODY_MDC_DEFAULT, "For the FM VFO and FM channels without their own ID.");
 #endif
 	return NULL;
 }

@@ -217,6 +217,9 @@ CONFIG_SCAN ?= y
 # the dual watch screens: two channels on Home, which one PTT uses and which one a call came in on; the radio core's
 # dual watch across zones and with the VFO, PTT on the selected channel (needs SCAN; docs/ux/dual-watch.md)
 CONFIG_DUAL_WATCH ?= $(CONFIG_SCAN)
+# a zone's priority channel: a zone scan comes back to it often and looks at it during a hold elsewhere, set in the
+# zone editor (needs SCAN; docs/spec/radio-features.md 2)
+CONFIG_ZONE_PRIORITY ?= $(CONFIG_SCAN)
 # key assignment: Settings > Keys and the codeplug's quick-key slots say what the board's programmable keys do
 # (core/input/keyassign.c, docs/spec/ui.md 3.1)
 CONFIG_KEY_ASSIGN ?= y
@@ -398,6 +401,15 @@ CONFIG_P25_TRUNK ?= $(CONFIG_P25)
 # core/ui/ui_gps.c, docs/spec/position.md 3). Needs GPS; off, Tools > Position is a page of text
 CONFIG_GPS_SKY ?= $(CONFIG_GPS)
 
+# MDC-1200 PTT ID on FM (core/mdc, docs/spec/radio-features.md 3.8): an FM channel, or the radio-wide setting, sends
+# a unit ID when a transmission starts, ends or both. The tones go out through the APRS AFSK sender (needs APRS_AFSK)
+# and borrow its idle tone buffer. Off upstream-style; Crucible turns it on (config/crucible.mk)
+CONFIG_MDC1200 ?= n
+# MDC-1200 receive: the decoder on the receive audio APRS listens to (the board's path, else the PCM stream), showing
+# the caller's ID on Home. It borrows the idle APRS demodulator's memory, so it needs APRS_RX: a board without APRS
+# receive only sends
+CONFIG_MDC1200_RX ?= $(if $(and $(filter y,$(CONFIG_MDC1200)),$(filter y,$(CONFIG_APRS_RX))),y,n)
+
 # Satellite TLE storage and tracking (docs/spec/satellite.md); needs DEBUGLINK. Full and amateur builds use 12 KB of
 # update staging
 CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
@@ -408,8 +420,8 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER TX_DC_BLOCK AUDIO_AGC_ON_UPDATE P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW MBE2400 M17 M17_TX_CAPTURE
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER TX_DC_BLOCK AUDIO_AGC_ON_UPDATE P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW MBE2400 M17 M17_TX_CAPTURE MDC1200 MDC1200_RX
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -424,6 +436,22 @@ endif
 # boards' config.mk (tools/boards.py reads this reason too)
 ifneq ($(BOARD_PA_TUNE),y)
 BOARD_NOT_WRITTEN += PA_TUNE	# no power tuning for this radio's amplifier yet
+endif
+# MDC-1200 decode borrows the APRS demodulator, so a board without APRS receive has none (tools/boards.py reads
+# this reason too)
+ifneq ($(filter APRS_RX,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
+BOARD_NOT_WRITTEN += MDC1200_RX	# needs APRS receive, not written for this radio
+endif
+
+ifeq ($(CONFIG_MDC1200),y)
+ifneq ($(CONFIG_APRS_AFSK),y)
+$(error MDC1200 needs APRS_AFSK=y (the AFSK sender))
+endif
+endif
+ifeq ($(CONFIG_MDC1200_RX),y)
+ifneq ($(and $(filter y,$(CONFIG_MDC1200)),$(filter y,$(CONFIG_APRS_RX))),y)
+$(error MDC1200_RX needs MDC1200=y and APRS_RX=y (the demodulator's memory))
+endif
 endif
 
 # Dependencies
@@ -462,6 +490,11 @@ endif
 ifneq ($(call feature_on,DUAL_WATCH),)
   ifeq ($(call feature_on,SCAN),)
     $(error CONFIG_DUAL_WATCH=y needs CONFIG_SCAN=y)
+  endif
+endif
+ifneq ($(call feature_on,ZONE_PRIORITY),)
+  ifeq ($(call feature_on,SCAN),)
+    $(error CONFIG_ZONE_PRIORITY=y needs CONFIG_SCAN=y)
   endif
 endif
 ifneq ($(call feature_on,FONT_BIG),)

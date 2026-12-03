@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The radio core: owns the channel / VFO state, squelch, PTT and the TX timer, and drives board.radio.
 // It runs in its own task. The UI reads a snapshot and posts requests; it never touches the hardware.
@@ -104,6 +105,12 @@ typedef struct {
 	uint8_t bcl;		// radio_bcl_t
 	bool roger_beep;	// FM: a short tone pair at the end of each transmission (CONFIG_FM_TX_TONES)
 	bool tx_inhibit;	// refuse every transmission
+	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200): for the FM VFO and FM channels without an ID of their own
+	uint16_t fm_mdc_id;	// 0 none
+	uint8_t fm_mdc_when;	// CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0 off
+	// The XTS 3000 roger: when the user lets go on FM, the ID goes out at the end (the channel's own, else the
+	// radio-wide one) even where it is not set to, in place of the roger beep (radio-features.md 3.8)
+	bool fm_mdc_roger;
 	// Scan (CONFIG_SCAN)
 	uint8_t scan_resume;	// scan_resume_t (radio/scan.h): 0 time, 1 carrier, 2 stop
 	uint8_t scan_hold_s;	// time mode: move on after this long on a signal
@@ -487,6 +494,15 @@ typedef struct {
 #define RADIO_DETOUR_WHY_BACKSTOP	2	// the radio core's own deadline: the debug link didn't end it in time
 #endif
 
+#if CONFIG_MDC1200_RX
+// An FM channel that decodes MDC-1200 IDs (radio-features.md 3.8): the IDs heard on it
+typedef struct {
+	uint16_t source;		// the ID heard in this reception (0 = none)
+	uint16_t last_source;	// the last one heard on the channel
+	uint32_t last_ms;	// hal_millis() when it was heard, 0 = none yet
+} radio_mdc_view_t;
+#endif
+
 #define RADIO_LED_GREEN		0x01u	// radio_view_t.leds
 #define RADIO_LED_RED		0x02u
 
@@ -563,6 +579,8 @@ typedef struct {
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
 	radio_scan_time_t scan_t[2];	// this scan's empty stops: [0] the same mode as the stop before, [1] another
 	uint16_t scan_quiet;	// ... of them, left early: clearly empty before the dwell (radio-features.md 2, early exit)
+	uint16_t scan_prio_pos;	// the zone's priority channel being watched: its position, 0xFFFF none (radio-features.md 2)
+	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
@@ -623,6 +641,9 @@ typedef struct {
 #endif
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
+#endif
+#if CONFIG_MDC1200_RX
+	radio_mdc_view_t mdc;	// MDC-1200 IDs heard on an FM channel that decodes them
 #endif
 #if CONFIG_M17
 	radio_m17_view_t m17;	// M17 (docs/spec/m17.md 6): the same

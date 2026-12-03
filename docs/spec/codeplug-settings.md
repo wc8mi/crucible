@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Codeplug settings area
 
@@ -114,6 +115,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x1800 | Target lists | record list | 0x1800-0x18FF: receive lists of targets ([channel-modes.md](channel-modes.md) 5.3) | none | a kind that uses them built |
 | 0x1900 | Traffic keys | record list | 0x1900-0x1CFF: keys that encrypt traffic, each a system's ([channel-modes.md](channel-modes.md) 5.4) | none | a type that uses them built |
 | 0x1D00 | Zone tags | record list | 0x1D00-0x1DFF: reserved for per-zone mode records ([channel-modes.md](channel-modes.md) 5.6) | none | none yet |
+| 0x1E00 | Zone priority | record list | 0x1E00-0x1EFF: the priority channel of the zone in record slot n, a 2-byte little-endian channel number (1-based). A zone scan watches it ([radio-features.md](radio-features.md) 2). Read only when the channel is in the zone; no key, 0 or a channel not in it: none | none: zone priority is codeplug data | `CONFIG_ZONE_PRIORITY`; set and cleared on the radio with zone editing too (`CONFIG_ZONE_EDIT`) |
 
 **Radio's own copy** is the setting's field in the settings store ([settings-store.md](settings-store.md) 3). Every
 scalar key has one (3.2).

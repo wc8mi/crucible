@@ -733,6 +733,17 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_TOT_S:
 		rs.tot_s = v16;
 		break;
+#if CONFIG_MDC1200
+	case UI_SET_MDC_ID:		// in range: ui_svc_setting_set
+		rs.fm_mdc_id = v16;
+		break;
+	case UI_SET_MDC_WHEN:
+		rs.fm_mdc_when = (uint8_t)(v16 & SETTINGS_MDC_WHEN_MASK);
+		break;
+	case UI_SET_MDC_ROGER:
+		rs.fm_mdc_roger = value != 0;
+		break;
+#endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
 		rs.bcast_step = value == 100 ? RADIO_BCAST_STEP_100 : RADIO_BCAST_STEP_200_ODD;
