@@ -168,6 +168,14 @@ TESTS   += m17TxTest
 m17TxTest: m17TxTest.c $(M17) $(M17RX) $(wildcard $(CORE)/m17/*.h) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17TxTest.c $(M17) $(M17RX) $(FEC) -lm
 
+# D-STAR DV receive (core/dstar): the header against DM32-nxdn-p25's encoder and through bit errors, the stream, D-PRS,
+# the mbe2400 frame in D-STAR's channel order
+DSTAR   := $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_data.c
+TESTS   += dstarTest
+dstarTest: dstarTest.c $(DSTAR) $(wildcard $(CORE)/dstar/*.h) $(FEC) $(APRSLIB) $(NMEALIB) $(CORE)/mbe/mbe2400_frame.c
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_APRS=1 -DCONFIG_POSITION=1 -o $@ dstarTest.c $(DSTAR) $(FEC) $(APRSLIB) $(NMEALIB) \
+		$(CORE)/mbe/mbe2400_frame.c -lm
+
 # M17 voice and the Codec 2 benchmark (core/m17), on codec2-fixed-point: this tree's submodule, else
 # RFOUNDRY_THIRD_PARTY's (docs/dev/building.md "Worktrees")
 C2      := $(if $(wildcard $(ROOT)/third_party/codec2-fixed-point/src/codec2_fxp.c),$(ROOT)/third_party,$(RFOUNDRY_THIRD_PARTY))/codec2-fixed-point
@@ -335,6 +343,7 @@ run: $(TESTS)
 	./nxdnTest | tail -1
 	./nxdnEngineTest | tail -1
 	./ysfTest | tail -1
+	./dstarTest | tail -1
 	./m17Test | tail -1
 	./m17EngineTest | tail -1
 	./m17TxTest | tail -1
