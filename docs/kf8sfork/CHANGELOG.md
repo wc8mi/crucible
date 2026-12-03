@@ -5,11 +5,11 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.6.0, and what is queued for v0.7.0.
+v0.7.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.7.0, not released yet
+## v0.7.0, December 3, 2026
 
 - **MD-9600: five power levels, -L, L, M, H, H+** (#185, Regula u73). The 1 W level is gone. -L is the hotspot minimum
   (about 100 mW UHF, 250 mW VHF); L, M and H are the factory 5, 10 and 25 W rows; H+ is the most, 40 W and more. The
@@ -405,11 +405,11 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.6.0`](https://github.com/wc8mi/crucible/releases/tag/v0.6.0) (full release) |
-| Firmware source | `c74d2ed4` |
-| Upstream main included | `55bfb9ab` |
-| ZIP | `crucible-v0.6.0.zip` |
-| ZIP SHA-256 | `7bdf197d60a3dbb9b0fe9d208bf1b5c075e43c19685195a2bce1f59d7ea89e4c` |
+| Version | [`v0.7.0`](https://github.com/wc8mi/crucible/releases/tag/v0.7.0) (full release) |
+| Firmware source | `8be7c304` |
+| Upstream main included | `a8941a69` |
+| ZIP | `crucible-v0.7.0.zip` |
+| ZIP SHA-256 | `5ab30268ccc6b84c4cd6b6c71f3f205404ac0ff87a39e2a33d5396844fba582e` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO (experimental), DM-36 (experimental) |
 | AMBE codec | Not included |
 
