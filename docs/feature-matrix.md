@@ -136,7 +136,7 @@ is `tools/bringup.py list --radio <id>`.
 | `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `pa_tune` | not written | not written | not written | not written | not written | not written | not recorded | not written | not written |
+| `pa_tune` | not written | not recorded | not written | not written | not written | not recorded | not recorded | not written | not written |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off |
@@ -310,7 +310,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `WATCHDOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `PA_TUNE` | … | … | … | … | … | … | ● | … | … |
+| `PA_TUNE` | … | ● | … | … | … | ● | ● | … | … |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ● |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ | ● |
@@ -361,7 +361,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
-| Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | — | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); neither radio here has it, so not measured. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
+| Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | 3,084 | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); the MD-380 has none. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Baofeng DM-1701: board descriptor, key map and what sets it apart in the UV380 family (boards/uv380_family/uvf.h)
 #include "board.h"
 #include "config.h"
@@ -206,6 +207,9 @@ const board_t board = {
 #endif
 #if CONFIG_APRS_AFSK
 	.afsk = &uvf_afsk,
+#endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &uvf_pa_tune,
 #endif
 };
 

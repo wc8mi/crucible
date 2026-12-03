@@ -40,6 +40,9 @@ typedef struct {
 	const uvf_power_band_t *power5;
 	// Factory to working copy power conversion (12.1), per mille, k0..k3 (very low, low, mid, high), [VHF, UHF]
 	uint16_t cal_k[2][4];
+	// Power tuning (pa_tune_uvf.c): the highest own row value, [VHF, UHF]; 0 = the highest value of the band's high row
+	// in the calibration. Set from a wattmeter session (docs/testing/power-calibration.md), never above the PA's rating
+	uint8_t pa_tune_max[2];
 	// DMR key-up constants (radio/pa_keyup.h), [VHF, UHF], measured on the radio; NULL: the PA keyed at the step's
 	// drive 1 ms after the RF TX interrupt, as before the rule
 	const pa_keyup_cfg_t *keyup;
@@ -169,6 +172,25 @@ extern const hal_afsk_t uvf_afsk;
 bool uvf_cal_load(void);
 // Calibration values interpolated at a frequency (Hz); returns false if no calibration is loaded (safe defaults filled)
 bool uvf_cal_at(uint32_t hz, uvf_cal_point_t *out);
+
+// Power tuning (pa_tune_uvf.c, hal_pa_tune.h). Bands 0 VHF, 1 UHF; rows very low, low, mid, high (the order of
+// uvf_cal_point_t.power_dac). The table's value of a power row at a point; false when the band has no calibration
+#define UVF_PA_ROWS		4u
+#define UVF_PA_POINTS_MAX	9u
+bool uvf_cal_pa_factory(uint8_t band, uint8_t pa_row, uint8_t point, uint8_t *v);
+// Lay a band's own rows over the table's (UVF_PA_ROWS x UVF_PA_POINTS_MAX, 0 = the table's value), or NULL for none.
+// uvf_cal_at reads them from then on
+void uvf_cal_pa_own(uint8_t band, const uint8_t *own);
+// The DAC drive of power level l at hz with the values in force (radio_uvf.c); 0xFFFF without calibration there
+uint16_t uvf_level_dac(uint32_t hz, uint8_t level);
+// After uvf_cal_load: the stored tuning, checked against the calibration (pa_tune_uvf.c)
+void uvf_pa_tune_load(void);
+// The power tuning sector (flash_uvf.c): in the gap between the journal and the open-firmware image
+#define UVF_PA_SECTOR		0x01E000u
+#define UVF_PA_TUNE_BYTES	56u	// VHF rows x 5 points, then UHF rows x 9, row by row; 0 = the table's value
+bool uvf_flash_pa_load(uint8_t own[UVF_PA_TUNE_BYTES]);
+bool uvf_flash_pa_store(const uint8_t own[UVF_PA_TUNE_BYTES]);
+extern hal_pa_tune_t uvf_pa_tune;
 
 // Direct DMR keying (hardware-dm1701.md 6): the AT1846S switched from RX straight to DMR TX, no idle step, puts the
 // carrier about 3.07 kHz low, and a frequency write can't fix it (it applies only coming out of idle). The HR_C6000
