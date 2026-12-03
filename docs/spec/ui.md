@@ -520,7 +520,9 @@ joins the cycle, the Knob list and the stored field's free value 3 with an offer
 
 Both rows are the last two of Settings > Keys, so Knob sticky can come and go without moving the focus. Knob is shown on
 a radio with `CAP_ENCODER`, or on any radio while a key is set to Selector toggle; Knob sticky only while a key is set
-to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`.
+to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`. "Set to Selector toggle"
+is the key map in use (`ui_knob_key_set`, `keyassign_sends`): a side key whose slot sets it, or one left at Default
+whose board key map sends `ACT_SELECTOR_TOGGLE` on a press or long press.
 
 | Event | Job after it |
 |---|---|
@@ -532,7 +534,7 @@ to Selector toggle (it keeps that key's choice). Knob offers Volume only with `U
 | Knob sticky turned on | the job now, which it saves |
 
 Sticky is in force only while it is on and a key is set to Selector toggle. The default is never written by a key.
-With the job Volume, the VOL key on Home gives the knob the channels for a while: toast "Knob: Channels", and the
+With the job Volume, the VOL key (`ACT_VOLUME`, a press or a long press) on Home gives the knob the channels for a while: toast "Knob: Channels", and the
 volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
 another job, VOL opens the volume screen as before.
 
@@ -683,8 +685,12 @@ While the keys are locked a home key sends its own action on Home too, so a long
 press is set to. A home key whose QUICK press has a function on Home (`keyassign_home_moves`) leaves Home without a
 quick settings key: a long OK on Home then opens quick settings, as on a radio without a QUICK key, and Home's hint
 says "Hold OK Quick". Saving a temporary channel change, which a long OK on Home does otherwise, stays in quick
-settings (a long OK there). A moved CONTEXT press needs no such fallback: its Home actions (call back, the talk target)
-are functions a key can have, and lists keep CONTEXT.
+settings (a long OK there). A home key whose CONTEXT press has a function on Home and whose hold is still Default
+(`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold) opens the Context actions with that
+hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
+scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
+target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
+there (call back, the talk target, scan skip, Rooms) are functions a key can have. Lists keep CONTEXT either way.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 
@@ -720,6 +726,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `UI_FEAT_VOLUME`, `UI_SET_VOLUME` | radio-features | `ui_svc_radio.c`: the feature bit when `radio_volume_soft()` (no knob, a board volume hook); `ui_svc_storage.c`: the step in `settings_t.volume`, and `radio_req_volume` so it is in force at once. The UI side is the volume screen (`SCR_VOLUME`, opened by `ACT_VOLUME`) and Settings > Sound > Volume, both only with the feature (`radio-features.md` 4.2) |
 | `UI_SET_CLICK_SUPPRESS` | radio-features | `ui_svc_storage.c`: `trim_flags` bit 3 inverted (`SETTINGS_NO_CLICK_SUPPRESS`); `ui_svc_radio.c`: `hal_audio_t.click_suppress` at start-up and on each change. Settings > Sound > Click suppress, hidden on a board without the hook (`set_hidden`; `radio-features.md` 4.5) |
 | `UI_SET_SPEAKER` | radio-features | `ui_svc_storage.c`: `trim_flags` bits 4-5 (`SETTINGS_SPEAKER_*`), read through `hal_speaker_set()`; `ui_svc_radio.c`: `hal_audio_t.speaker_route` at start-up and on each change. Settings > Sound > Speaker (Radio, Mic speaker, Both), hidden unless the board has both speakers and the hook (`set_hidden`; `radio-features.md` 4.6) |
+| `UI_SET_FM_RX_LEVEL` | radio-features | `ui_svc_storage.c`: `settings_t.fm_rx_level`, dB + 1 (0 = none chosen), read through `hal_fm_rx_level()`; a level the board doesn't offer is refused; `ui_svc_radio.c`: `hal_radio_t.fm_rx_level` at start-up and on each change. Settings > Sound > FM receive level (0 to +12 dB in 1 dB values, OK steps to the next level the board offers), hidden on a board without the hook (`set_hidden`; `radio-features.md` 4.7) |
 | `UI_SET_DMR_ID` | storage-cps | `ui_svc_storage.c`: the codeplug's own DMR ID (`codeplug_dmr_id`); a set (1..`CODEPLUG_DMR_ID_MAX`) posts a storage job that calls `codeplug_set_dmr_id`, and the radio core takes the new ID when `codeplug_serial()` changes. A CPS read shows it |
 | `ui_svc_vibrate` patterns (message, call, emergency), `UI_FEAT_VIBRATE` | radio-features | `ui_svc_radio.c` (CONFIG_VIBRATE): a table from `UI_VIBE_*` to `VIBE_*` for `radio_req_vibrate`; the feature bit when the board has `hal_power_t.vibrate` (`radio-features.md` 4.1). Weak no-op otherwise |
 | `ui_svc_ptt_block`, `ui_svc_emergency_active` | input / dmr-ext | `ui_svc_radio.c`: `input_set_ptt_block`; `ui_svc_emergency.c`: `dmr_emergency_state` |
