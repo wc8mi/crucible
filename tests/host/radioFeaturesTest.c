@@ -5926,9 +5926,9 @@ static void test_voice_text(void)
 {
 	// Text clips are stored under their lower-case text's hash (voice_text_hash folds case)
 	static const char *const keys[] = { "settings", "voice prompts", "VOICE_DIGIT_5", "VOICE_DIGIT_0",
-					     "VOICE_WATTS", "VOICE_LETTER_K", "s" };
+					     "VOICE_WATTS", "VOICE_LETTER_K", "s", "talk to" };
 	// The radio as test_voice_levels left it, idle
-	vp_size = voice_test_pack(vp_pack, keys, 7);
+	vp_size = voice_test_pack(vp_pack, keys, 8);
 	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	const voice_clip_t *q = NULL;
 	static const char *const row[] = { "Settings", "Voice prompts", "50 s" };
@@ -5965,6 +5965,16 @@ static void test_voice_text(void)
 	CHECK(!voice_busy() && b1.played == b0.played && v1.missing == v0.missing + 1u);
 	say_text_post(miss, miss_kind, 2);
 	CHECK(voice_busy() && voice_say_queue(&q) == 1 && voice_say_first() == voice_key_hash("VOICE_LETTER_K"));
+	run(2000);
+	// A composed row: the longest start the pack has ("Talk to"), then the rest as a name ("K5", spelled)
+	static const char *const talk[] = { "Talk to  K5" };
+	static const uint8_t talk_kind[] = { VOICE_PART_PHRASE };
+	voice_get_stats(&v0);
+	say_text_post(talk, talk_kind, 1);
+	voice_get_stats(&v1);
+	CHECK(voice_busy() && voice_say_queue(&q) == 3 && voice_say_first() == voice_text_hash("talk to") &&
+	      vp_is(q, 1, voice_key_hash("VOICE_LETTER_K")) && vp_is(q, 2, voice_key_hash("VOICE_DIGIT_5")) &&
+	      v1.missing == v0.missing);
 	run(2000);
 	// An old seq (the UI wrote a newer sentence before the radio task took this one): dropped
 	voice_text_t *t = voice_text_begin();

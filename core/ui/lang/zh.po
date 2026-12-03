@@ -156,6 +156,11 @@ msgid "For now only: save it in qdmr"
 msgstr "临时：在 qdmr 保存"
 
 #: core/ui/ui_app.c
+msgctxt "TALK_TOAST_TALKING_TO"
+msgid "Talking to "
+msgstr "正在呼叫 "
+
+#: core/ui/ui_app.c
 msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
 msgid "Talk target: not in this build"
 msgstr "通话目标：本版本无"
@@ -164,11 +169,6 @@ msgstr "通话目标：本版本无"
 msgctxt "TALK_TOAST_DEFAULT_NOW"
 msgid "Default now: "
 msgstr "现默认： "
-
-#: core/ui/ui_app.c
-msgctxt "TALK_TOAST_TALKING_TO"
-msgid "Talking to "
-msgstr "正在呼叫 "
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
@@ -2371,11 +2371,6 @@ msgid "Empty zone"
 msgstr "空区域"
 
 #: core/ui/ui_menus.c
-msgctxt "TEXT_TOAST_FULL"
-msgid "That's the most it can hold"
-msgstr "已达上限"
-
-#: core/ui/ui_menus.c
 msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "名称"
@@ -2384,6 +2379,11 @@ msgstr "名称"
 msgctxt "SATELLITE_2"
 msgid "Satellite"
 msgstr "卫星"
+
+#: core/ui/ui_menus.c
+msgctxt "TEXT_TOAST_FULL"
+msgid "That's the most it can hold"
+msgstr "已达上限"
 
 #: core/ui/ui_menus.c
 msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"

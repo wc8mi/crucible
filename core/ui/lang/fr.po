@@ -154,6 +154,11 @@ msgid "For now only: save it in qdmr"
 msgstr "Mnt: Sauvegarder via qdmr"
 
 #: core/ui/ui_app.c
+msgctxt "TALK_TOAST_TALKING_TO"
+msgid "Talking to "
+msgstr "Parle avec "
+
+#: core/ui/ui_app.c
 msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
 msgid "Talk target: not in this build"
 msgstr "Cible: non supportée"
@@ -162,11 +167,6 @@ msgstr "Cible: non supportée"
 msgctxt "TALK_TOAST_DEFAULT_NOW"
 msgid "Default now: "
 msgstr "Par défaut: "
-
-#: core/ui/ui_app.c
-msgctxt "TALK_TOAST_TALKING_TO"
-msgid "Talking to "
-msgstr "Parle avec "
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
@@ -2369,11 +2369,6 @@ msgid "Empty zone"
 msgstr "Zone vide"
 
 #: core/ui/ui_menus.c
-msgctxt "TEXT_TOAST_FULL"
-msgid "That's the most it can hold"
-msgstr "Capacité maximale"
-
-#: core/ui/ui_menus.c
 msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "Nom"
@@ -2382,6 +2377,11 @@ msgstr "Nom"
 msgctxt "SATELLITE_2"
 msgid "Satellite"
 msgstr "Satellite"
+
+#: core/ui/ui_menus.c
+msgctxt "TEXT_TOAST_FULL"
+msgid "That's the most it can hold"
+msgstr "Capacité maximale"
 
 #: core/ui/ui_menus.c
 msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"

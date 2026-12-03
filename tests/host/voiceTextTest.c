@@ -65,6 +65,22 @@ static void test_hash(void)
 	CHECK(voice_text_hash("\xE4\xB8\x80") != 0x811C9DC5u);		// a CJK character ending in 0x80
 }
 
+static void test_head(void)
+{
+	// Each start that ends at a word, longest first, the spaces before the next word left out
+	const char *t = "Talk to  TG 91";
+	size_t n = voice_text_head(t, strlen(t));
+	CHECK(n == 11u);	// "Talk to  TG"
+	n = voice_text_head(t, n);
+	CHECK(n == 7u);		// "Talk to"
+	n = voice_text_head(t, n);
+	CHECK(n == 4u);		// "Talk"
+	CHECK(voice_text_head(t, n) == 0u);
+	CHECK(voice_text_head("Settings", 8) == 0u);
+	CHECK(voice_text_head(" Settings", 9) == 0u);	// only spaces before the one word
+	CHECK(voice_text_head("", 0) == 0u);
+}
+
 static void test_slot(void)
 {
 	voice_text_t got;
@@ -145,6 +161,7 @@ static void test_fixture(const char *path)
 int main(int argc, char **argv)
 {
 	test_hash();
+	test_head();
 	test_slot();
 	if (argc > 1) {
 		test_fixture(argv[1]);

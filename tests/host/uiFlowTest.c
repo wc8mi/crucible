@@ -4239,9 +4239,7 @@ static const char *said_screen;
 // Texts composed at run time, with no one text a pack could hold: silent by choice. Each is a screen and the start of
 // the text ("" for every text on it)
 static const struct { const char *screen, *start; } say_silent[] = {
-	// "Talk to <target>": a fixed part and a name. A split (the phrase, then the name) is for the typed-text PR
-	{ "actions", "Talk to " },
-	// Received and canned messages are typed text, and their ages ("14s ago") sb_age's: the typed-text PR
+	// Received and canned messages: someone's typed text, and their ages ("14s ago", sb_age)
 	{ "messages", "" },
 	{ "compose", "\"" },
 	// A codeplug name shown as a setting's value (the zone, the contact, the zone list): data, not a menu text
@@ -4272,6 +4270,22 @@ static bool value_hits(const char *t)
 	return unit[0] == '\0' || voice_text_unit_key(unit) != NULL || in_pack(voice_text_hash(unit));
 }
 
+// As the radio task's say_phrase: the clip; else the longest start the pack has, the rest said as a name; else as a
+// value
+static bool phrase_hits(const char *t)
+{
+	if (in_pack(voice_text_hash(t)))
+		return true;
+	char head[VOICE_TEXT_LEN];
+	for (size_t n = voice_text_head(t, strnlen(t, sizeof head - 1u)); n != 0u; n = voice_text_head(t, n)) {
+		memcpy(head, t, n);
+		head[n] = '\0';
+		if (in_pack(voice_text_hash(head)))
+			return true;
+	}
+	return value_hits(t);
+}
+
 static void score(const char *text, bool hit)
 {
 	for (unsigned i = 0; i < said_n; i++)
@@ -4285,19 +4299,23 @@ static void score(const char *text, bool hit)
 }
 
 static int say_texts;
+static voice_text_t heard;	// the last sentence handed over
 void ui_svc_say_text(uint32_t seq)
 {
 	voice_text_t t;
 	if (!voice_text_take(seq, &t))
 		return;
 	say_texts++;
+	heard = t;
 	ui_app_status_t st;
 	ui_app_status(&st);
 	said_screen = st.screen;
 	for (unsigned p = 0; p < VOICE_TEXT_PARTS; p++) {
 		if (t.text[p][0] == '\0')
 			continue;
-		if (t.kind[p] == VOICE_PART_PHRASE || t.kind[p] == VOICE_PART_VALUE)
+		if (t.kind[p] == VOICE_PART_PHRASE)
+			score(t.text[p], phrase_hits(t.text[p]));
+		else if (t.kind[p] == VOICE_PART_VALUE)
 			score(t.text[p], value_hits(t.text[p]));
 	}
 }
@@ -4309,6 +4327,67 @@ static bool silent_ok(const said_t *s)
 		    strncmp(say_silent[i].start, s->text, strlen(say_silent[i].start)) == 0)
 			return true;
 	return false;
+}
+
+// Typed text and the talk target (voice-prompts.md 10.3): the text editor says its field and text on opening, then
+// each character typed, changed or deleted; Find says each digit typed; the talk target speaks at level 2 only
+static bool heard_part(unsigned p, voice_part_t kind, const char *text, const char *what)
+{
+	if (heard.kind[p] == kind && strcmp(heard.text[p], text) == 0)
+		return true;
+	printf("FAIL typed text: %s: part %u is %u \"%s\", want %u \"%s\"\n", what, p, heard.kind[p], heard.text[p],
+	       (unsigned)kind, text);
+	return false;
+}
+
+static int check_typed_text(void)
+{
+	char err[300];
+	const sim_geom_t *g = sim_geom_find("160x120i5");
+	int bad = 0;
+	sim_reset(g, SIM_MAP_K);
+	voice_text_set_level(1);
+	if (!sim_run("ok 5 ok ok", err, sizeof err)) {
+		printf("FAIL typed text: open the channel name %s\n", err);
+		bad++;
+	}
+	bad += !heard_part(0, VOICE_PART_PHRASE, "Name", "editor opens");
+	bad += !heard_part(1, VOICE_PART_NAME, "COUNTY DMR", "editor opens");
+	int before = say_texts;
+	(void)sim_run("2", err, sizeof err);
+	bad += !heard_part(0, VOICE_PART_SPELL, "A", "a key types");
+	bad += !heard_part(1, VOICE_PART_NONE, "", "a key types");
+	(void)sim_run("2", err, sizeof err);
+	bad += !heard_part(0, VOICE_PART_SPELL, "B", "the same key again");
+	(void)sim_run("back", err, sizeof err);
+	bad += !heard_part(0, VOICE_PART_SPELL, "B", "Back deletes");
+	if (say_texts != before + 3) {
+		printf("FAIL typed text: %d sentences for three keys\n", say_texts - before);
+		bad++;
+	}
+	sim_reset(g, SIM_MAP_K);
+	(void)sim_run("5", err, sizeof err);
+	(void)sim_run("5", err, sizeof err);
+	bad += !heard_part(0, VOICE_PART_SPELL, "5", "Find's second digit");
+	// The talk target: level 2 says it, level 1 doesn't
+	for (uint8_t lv = 1; lv <= 2u; lv++) {
+		sim_reset(g, SIM_MAP_K);
+		voice_text_set_level(lv);
+		memset(&heard, 0, sizeof heard);
+		if (!sim_run("dlmode:nxdn 3 1 0 0 ok", err, sizeof err)) {
+			printf("FAIL typed text: talk to a typed TG %s\n", err);
+			bad++;
+		}
+		if (lv == 2u) {
+			bad += !heard_part(0, VOICE_PART_PHRASE, "Talking to ", "talk target, level 2");
+			bad += !heard_part(1, VOICE_PART_NAME, "TG 3100 USA", "talk target, level 2");
+		} else if (heard.kind[0] == VOICE_PART_PHRASE && strcmp(heard.text[0], "Talking to ") == 0) {
+			printf("FAIL typed text: level 1 said the talk target\n");
+			bad++;
+		}
+	}
+	voice_text_set_level(0);
+	return bad != 0;
 }
 
 static int check_menu_sentences(const char *hashes)
@@ -4652,6 +4731,8 @@ int main(int argc, char **argv)
 		return 1;
 #if CONFIG_VOICE_PROMPTS
 	if (argc > 1 && check_menu_sentences(argv[1]) != 0)
+		return 1;
+	if (check_typed_text() != 0)
 		return 1;
 	if (check_key_stops_prompt() != 0)
 		return 1;

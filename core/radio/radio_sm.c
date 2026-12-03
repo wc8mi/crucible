@@ -10969,6 +10969,26 @@ static void say_value(const char *t)
 	}
 }
 
+// A screen text: its clip; else, when composed of a fixed text and a name ("Talk to TG 91", "Talking to Dave"), the
+// longest start ending at a word the pack has, then the rest as a name; else as a value. A text with no start the
+// pack has is counted as missing, never spelled
+static void say_phrase(const char *t, bool phonetic)
+{
+	if (voice_say_try(voice_text_hash(t))) {
+		return;
+	}
+	static char head[VOICE_TEXT_LEN];	// radio task only: off its stack
+	for (size_t n = voice_text_head(t, strnlen(t, sizeof head - 1u)); n != 0u; n = voice_text_head(t, n)) {
+		memcpy(head, t, n);
+		head[n] = '\0';
+		if (voice_say_try(voice_text_hash(head))) {
+			voice_say_name(t + n, phonetic);
+			return;
+		}
+	}
+	say_value(t);
+}
+
 // A sentence the UI wrote in the slot (voice_text.h): only at a Voice prompts level, since the UI moved, not the
 // user asking. A miss is silent: no error beep. The copy is static: off the radio task's stack.
 // noinline: its frame stays off radio_sm_request's other paths (the static stack check)
@@ -10986,7 +11006,7 @@ static __attribute__((noinline)) void say_text(radio_sm_t *sm, uint32_t seq)
 			continue;
 		}
 		switch (t.kind[p]) {
-		case VOICE_PART_PHRASE:	// a row's label may be a value too ("5W" in a list of powers)
+		case VOICE_PART_PHRASE: say_phrase(s, ph); break;	// a row's label may be a value too ("5W")
 		case VOICE_PART_VALUE: say_value(s); break;
 		case VOICE_PART_NAME: voice_say_name(s, ph); break;
 		case VOICE_PART_SPELL: voice_say_spell(s, ph); break;

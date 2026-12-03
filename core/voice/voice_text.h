@@ -20,6 +20,11 @@ uint32_t voice_text_hash(const char *shown);
 size_t voice_text_number(const char *value, const char **unit);
 const char *voice_text_unit_key(const char *unit);
 
+// A composed text ("Talk to TG 91"): the length of the longest start of text shorter than n that ends at a word, its
+// spaces after it left out ("Talk to TG", then "Talk to", "Talk"); 0 when there is none. The radio task says the
+// longest start the pack has, then the rest as a name
+size_t voice_text_head(const char *text, size_t n);
+
 // A part of the sentence in the slot: how the radio task says its text
 typedef enum {
 	VOICE_PART_NONE,	// unused part

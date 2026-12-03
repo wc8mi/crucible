@@ -112,6 +112,17 @@ const char *voice_text_unit_key(const char *unit)
 	return NULL;
 }
 
+size_t voice_text_head(const char *t, size_t n)
+{
+	while (n > 0u && t[n - 1u] != ' ') {	// back over the last word
+		n--;
+	}
+	while (n > 0u && t[n - 1u] == ' ') {
+		n--;
+	}
+	return n;
+}
+
 // A seqlock with one writer: odd while the UI writes, even once published
 static voice_text_t slot;
 static uint32_t seq;

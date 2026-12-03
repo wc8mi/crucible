@@ -19,12 +19,13 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Settings, Say again and Say status, the debug link's `vprompt` view and RADIO op, About (10) | Written, host tested |
 | Prompts the radio starts: channel, zone, mode and VFO changes, the scan stop, the caller; a key stops a prompt; DMR ducking (10.1) | Written, host tested |
 | Prompts for menu titles, rows and values, the text slot (10.2) | Written, host tested |
-| Prompts for typed text and the talk target; composed rows split into a phrase and a name | Not written |
+| Prompts for typed text and the talk target; composed rows split into a phrase and a name (10.2, 10.3) | Written, host tested |
 | The flasher's Voice prompts page | Not written |
 
 `CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
 the firmware builds the reader, the decoder, the player, the sentence builder, the settings and the two key actions
-(10), the prompts the radio starts by itself (10.1) and the menus' prompts (10.2). Typed text does not speak yet.
+(10), the prompts the radio starts by itself (10.1), the menus' prompts (10.2) and the prompts for typed text and the
+talk target (10.3).
 
 ## 2. Keys
 
@@ -309,13 +310,14 @@ A screen that draws itself (no list) says nothing. The radio reads the level fro
 
 | Part | Spoken as |
 |---|---|
-| Title, a menu row's label (`VOICE_PART_PHRASE`) | Its clip. Else, if it starts with a number, as a value. Else nothing |
+| Title, a menu row's label (`VOICE_PART_PHRASE`) | Its clip. Else the longest start that ends at a word and has a clip, then the rest as a name ("Talk to" + "TG 91"). Else, if it starts with a number, as a value. Else nothing |
 | A row's value (`VOICE_PART_VALUE`) | Its clip. Else its number digit by digit, then its unit: a `VOICE_` key for a unit with no screen text (`%`, `W`, `mW`), else the unit's clip ("s", "dBFS"). Else nothing |
 | A data list's row: a channel, a contact, a zone, a message, a call (`VOICE_PART_NAME`) | As a name (9): words the pack has, the rest spelled. Its value is not said |
 
 A data list filters or finds by name (`SF_FILTER`, `SF_FIND`), or has a talk target and no numbered rows. A miss is
 silent and counts in `vprompt.missing`: a menu row is never spelled, and no error beep sounds. Spelling is for names,
-callsigns and typed text.
+callsigns and typed text. A composed row (a fixed text, then a name) says its fixed text's clip and the name; the
+start is found word by word from the longest (`voice_text_head`), so a row with no start the pack has stays a miss.
 
 **The text slot.** The UI hands the radio task the sentence in one static slot in `core/voice` (`voice_text_t`: 4
 parts of 44 bytes, each with its kind), so no copy lands on either task's stack. It is a sequence lock with one writer:
@@ -329,6 +331,26 @@ parts of 44 bytes, each with its kind), so no copy lands on either task's stack.
 
 **Coverage.** `uiFlowTestVoice`, given the English pack's hashes (`voice_pack.py tr-fixture ALL`), crawls the menus,
 goes down every list and checks every title, row and value said has a clip. A text built at run time with no text a
-pack could hold is listed in the test as silent by choice: "Talk to <target>" (to be split into the phrase and the
-name), messages and their ages, canned messages, and codeplug names shown as a setting's value.
+pack could hold is listed in the test as silent by choice: messages and their ages, canned messages, and codeplug names
+shown as a setting's value. The crawl scores a composed row as the radio says it, by its longest start.
+
+### 10.3 Typed text and the talk target
+
+After a key, the same tick (`say_screen`) looks at the text the key typed into: the text editor's (a name, a message,
+a callsign), Find's or a filtered list's keys, or the VFO entry's digits.
+
+| Change | Said (any level but Off) |
+|---|---|
+| The text editor opens | Its field ("Name"), then the text in it as a name |
+| One more character | The character, spelled |
+| The last character changed (the keypad's next letter, Up or Down) | The new character |
+| One fewer character | The character deleted |
+
+A character with no clip (a space, a sign, a Chinese character) says nothing. On a filtered list or Find, the
+character comes first, then the row the filter moved to (10.2). The first digit typed on Home opens Find: Find's title
+and its first row are said, not the digit.
+
+At level 2 and up, setting the talk target says the toast's words and the target as a name ("Talking to" + "TG
+3100"): from the actions, from Find, with Up or Down on Home, or Back to the channel's own ("Default:"). The UI writes
+the slot where it shows the toast (`say_target`).
 
