@@ -8218,10 +8218,11 @@ static const set_item_t s_sound[] = {
 // Settings > Signaling tones: where each event sounds, then a row per event that opens its chain's steps (SCR_SIG_CHAIN:
 // a step is a frequency and a length; a step of 0 ms ends the chain and no step is the event's standard sound)
 static const set_item_t s_sigtones[] = {
-#if CONFIG_DMR
-	LIST(TRN(SIG_ROW_DMR_START_TONE, "DMR start tone"), "talk permit roger signaling", UI_SET_SIG_DMR + SIG_EV_BEGIN, v_sigout, n_sigout),
-	LIST(TRN(SIG_ROW_DMR_END_TONE, "DMR end tone"), "roger signaling", UI_SET_SIG_DMR + SIG_EV_END, v_sigout, n_sigout),
-	LIST(TRN(SIG_ROW_DMR_IDLE_TONE, "DMR idle tone"), "channel free signaling", UI_SET_SIG_DMR + SIG_EV_IDLE, v_sigout_local, n_sigout_local),
+#if CONFIG_DMR || CONFIG_AIR
+	// Every digital mode's (DMR, P25, NXDN, YSF, M17), on the speaker only (docs/crucible/signaling-tones-digital.md)
+	LIST(TRN(SIG_ROW_DIGITAL_START_TONE, TEXT_ALT_OPEN "Digital start tone" TEXT_ALT_NEXT "Digital start" TEXT_ALT_CLOSE), "talk permit roger signaling dmr p25 nxdn ysf m17", UI_SET_SIG_DMR + SIG_EV_BEGIN, v_sigout_local, n_sigout_local),
+	LIST(TRN(SIG_ROW_DIGITAL_END_TONE, TEXT_ALT_OPEN "Digital end tone" TEXT_ALT_NEXT "Digital end" TEXT_ALT_CLOSE), "roger signaling dmr p25 nxdn ysf m17", UI_SET_SIG_DMR + SIG_EV_END, v_sigout_local, n_sigout_local),
+	LIST(TRN(SIG_ROW_DIGITAL_IDLE_TONE, TEXT_ALT_OPEN "Digital idle tone" TEXT_ALT_NEXT "Digital idle" TEXT_ALT_CLOSE), "channel free signaling dmr p25 nxdn ysf m17", UI_SET_SIG_DMR + SIG_EV_IDLE, v_sigout_local, n_sigout_local),
 #endif
 #if CONFIG_FM_TX_TONES
 	LIST(TRN(SIG_ROW_FM_START_TONE, "FM start tone"), "signaling", UI_SET_SIG_FM + SIG_EV_BEGIN, v_sigout, n_sigout),
@@ -8941,16 +8942,34 @@ static uint8_t sc_event(void)
 	return ui_frame()->arg < SIG_EV_COUNT ? (uint8_t)ui_frame()->arg : 0;
 }
 
-static int32_t sc_get(uint8_t ev, uint8_t k, bool ms)
+static int32_t sc_stored(uint8_t ev, uint8_t k, bool ms)
 {
 	return ui_svc_setting_get((uint8_t)((ms ? UI_SET_SIG_MS : UI_SET_SIG_HZ) + SIG_STEPS * ev + k));
+}
+
+// Whether the event's chain has no step: the screen shows the standard sound's steps (sig_standard), and the first
+// step edited writes them with it (UI_SIG_STEP_FILL)
+static bool sc_empty(uint8_t ev)
+{
+	return sc_stored(ev, 0, true) == 0;
+}
+
+// A step as the screen shows it: the stored one, or the standard sound's on an empty chain
+static int32_t sc_get(uint8_t ev, uint8_t k, bool ms)
+{
+	if (!sc_empty(ev))
+		return sc_stored(ev, k, ms);
+	uint16_t hz[SIG_STEPS];
+	uint8_t ms10[SIG_STEPS];
+	sig_standard((sig_event_t)ev, hz, ms10);
+	return ms ? (int32_t)ms10[k] * (int32_t)SIG_MS_UNIT : (int32_t)hz[k];
 }
 
 // How many steps the event's chain has (0: the standard sound)
 static uint8_t sc_steps(uint8_t ev)
 {
 	uint8_t n = 0;
-	while (n < SIG_STEPS && sc_get(ev, n, true) != 0)
+	while (n < SIG_STEPS && sc_stored(ev, n, true) != 0)
 		n++;
 	return n;
 }
@@ -8995,8 +9014,8 @@ static const char *sc_body(void)
 	for (uint8_t k = 0; k < SIG_STEPS && sc_get(ev, k, true) != 0; k++)
 		total += sc_get(ev, k, true);
 	sb_init(&b, sc_text, sizeof sc_text);
-	sb_str(&b, total == 0 ? TR(SIG_VALUE_STANDARD_SOUND, "Standard sound") : TR(SIG_LABEL_LENGTH, "Length: "));
-	if (total != 0) {
+	sb_str(&b, sc_empty(ev) ? TR(SIG_VALUE_STANDARD_SOUND, "Standard sound") : TR(SIG_LABEL_LENGTH, "Length: "));
+	if (!sc_empty(ev)) {
 		sb_i32(&b, total);
 		sb_str(&b, " / ");
 		sb_u32(&b, SIG_MAX_MS, 1);
@@ -9062,7 +9081,8 @@ static void sc_select(uint16_t i, bool hold)
 			sc_val = 40;
 		return;
 	}
-	sc_store(UI_SET_SIG_STEP, UI_SIG_STEP(ev, i, (uint32_t)sc_hz, (uint32_t)sc_val));	// one write of the record
+	int32_t v = UI_SIG_STEP(ev, i, (uint32_t)sc_hz, (uint32_t)sc_val);
+	sc_store(UI_SET_SIG_STEP, sc_empty(ev) ? v | UI_SIG_STEP_FILL : v);	// one write of the record
 	sc_row = SIG_STEPS;
 }
 

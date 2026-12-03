@@ -248,7 +248,10 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 #if CONFIG_SIG_TONES
 	case UI_SET_SIG_DMR ... UI_SET_SIG_DMR_LAST:
 		radio_get_settings(&rs);
-		return rs.sig_dmr[id - UI_SET_SIG_DMR];
+		// digital tones are local only: a stored on air or speaker + air shows as what plays, the speaker (radio_sm.c
+		// sig_out)
+		return rs.sig_dmr[id - UI_SET_SIG_DMR] == SIG_OUT_AIR || rs.sig_dmr[id - UI_SET_SIG_DMR] == SIG_OUT_BOTH ?
+		       SIG_OUT_LOCAL : rs.sig_dmr[id - UI_SET_SIG_DMR];
 	case UI_SET_SIG_FM ... UI_SET_SIG_FM_LAST:
 		radio_get_settings(&rs);
 		return rs.sig_fm[id - UI_SET_SIG_FM];
@@ -1593,6 +1596,8 @@ static void sig_change(sig_rec_t *r, uint8_t id, int32_t value)
 		r->ms10[(id - UI_SET_SIG_MS) % SIG_STEPS] = (uint8_t)(x / SIG_MS_UNIT > 255u ? 255u : x / SIG_MS_UNIT);
 	} else if (id == UI_SET_SIG_STEP) {
 		unsigned k = x >> 19 & 15u;
+		if (x & UI_SIG_STEP_FILL)
+			sig_standard((sig_event_t)(x >> 23 & 3u), r->hz, r->ms10);
 		r->hz[k] = (uint16_t)(x & 0xFFFu);
 		r->ms10[k] = (uint8_t)(x >> 12 & 0x7Fu);
 	}

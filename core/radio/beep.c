@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Beeps and alert tones (beep.h)
 #include <string.h>
 #include "radio/beep.h"
+#include "radio/sig_defaults.h"
 #include "config.h"
 
 #if CONFIG_BEEP
@@ -24,13 +25,13 @@
 // Distinct sounds (radio users tell them apart without looking, docs/ux/survey.md)
 static const beep_seg_t p_key[] = { { 1000, 25 } };
 static const beep_seg_t p_error[] = { { 400, 150 } };
-// The talk permit and call end tones are Dave's pick, a classic two-way radio chirp (2026-12-03). The
-// permit: four quick notes after a pause (200 ms), the same before keying (BEEP_TX_PERMIT_SHORT: the key-up waits for
+// The talk permit and call end tones are Dave's pick, a classic two-way radio chirp (2026-12-03), from
+// sig_defaults.h, the table an empty signaling tone chain and the Codeplug Editor play too. The permit: four quick notes after a pause (200 ms), the same before keying (BEEP_TX_PERMIT_SHORT: the key-up waits for
 // all of it). The pause is part of the pattern, so the beep (and the mic gate's echo, beep_mic_echo) starts with it
-static const beep_seg_t p_permit[] = { { 0, 40 }, { 1570, 40 }, { 1050, 40 }, { 1570, 40 }, { 1320, 40 } };
+static const beep_seg_t p_permit[] = { SIG_DEFAULT_PERMIT };
 static const beep_seg_t p_deny[] = { { 300, 400 } };
 // A low note, then a higher one (150 ms)
-static const beep_seg_t p_call_end[] = { { 640, 100 }, { 950, 50 } };
+static const beep_seg_t p_call_end[] = { SIG_DEFAULT_CALL_END };
 static const beep_seg_t p_tot[] = { { 1000, 100 }, { 0, 100 }, { 1000, 100 } };
 static const beep_seg_t p_batt_low[] = { { 800, 150 }, { 0, 100 }, { 600, 200 } };
 static const beep_seg_t p_batt_crit[] = { { 600, 150 }, { 0, 80 }, { 600, 150 }, { 0, 80 }, { 600, 150 } };
