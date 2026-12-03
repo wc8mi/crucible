@@ -4429,6 +4429,11 @@ msgid "Speaker"
 msgstr "Altavoz"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FM_RX_LEVEL"
+msgid "FM receive level"
+msgstr "Nivel RX FM"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Vibrar"

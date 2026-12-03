@@ -37,6 +37,7 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
 _Static_assert(offsetof(settings_t, ref_trim_vhf_ppb) == 458, "ref_trim_vhf_ppb: the P25 block's reserved bytes");
+_Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offset (Crucible)");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
@@ -52,7 +53,7 @@ _Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (
 _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 460, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(sizeof(settings_t) == 464, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -305,6 +306,10 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 // marked in RAM as the NXDN block; a marked one has each value out of range read as its default
 static void p25_block_check(settings_t *s, size_t bytes)
 {
+	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
+		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
+		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
+	}
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
@@ -481,6 +486,9 @@ bool settings_fw_build_check(settings_t *s, uint32_t build)
 	s->accent |= SETTINGS_AUDIO_AGC;
 	s->agc_manual &= (uint8_t)~(SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL);
 	s->privacy_active = 0;	// DMR basic privacy off once, the key kept (ADR 009 6)
+	// Speaker back to none chosen: the board's default set (hal_speaker_set; radio-features.md 4.6). Nothing changes on
+	// a board with one speaker
+	s->trim_flags &= (uint8_t)~SETTINGS_SPEAKER_MASK;
 	s->fw_build[0] = (uint8_t)build;
 	s->fw_build[1] = (uint8_t)(build >> 8);
 	s->fw_build[2] = (uint8_t)(build >> 16);
