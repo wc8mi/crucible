@@ -3,7 +3,7 @@
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Tools > RSSI graph (docs/spec/ui.md): the tuned receive frequency's raw RSSI over time, squelch open or closed, from
-// DM32-nxdn-p25's rssi-graph patch (bee67f24). It reads the signal meter's sample (display_rssi_*, radio_sm.c), so it
+// lyra XE1POC's fork's rssi-graph patch (bee67f24, CREDITS.md). It reads the signal meter's sample (display_rssi_*, radio_sm.c), so it
 // is built with CONFIG_SIGNAL_METER
 #include "config.h"
 #if CONFIG_RSSI_GRAPH
@@ -148,9 +148,13 @@ static void graph_draw(void)
 		gfx_hline(left, mid, right - left + 1, ui_col.line);
 		gfx_hline(left, bottom, right - left + 1, ui_col.line);
 		gfx_vline(left, top, bottom - top + 1, ui_col.line);
+		// the scale's labels where they fit apart: all three, else the ends, else the top only (a 64 px panel)
+		int h = bottom - top + 1;
 		draw_value(tick, 0, top, hi, ui_col.dim);
-		draw_value(tick, 0, mid - tick->h / 2, (lo + hi) / 2, ui_col.dim);
-		draw_value(tick, 0, bottom - tick->h, lo, ui_col.dim);
+		if (h >= 3 * tick->h)
+			draw_value(tick, 0, mid - tick->h / 2, (lo + hi) / 2, ui_col.dim);
+		if (h >= 2 * tick->h)
+			draw_value(tick, 0, bottom - tick->h, lo, ui_col.dim);
 
 		int last_x = -1, last_y = 0;
 		for (unsigned age = visible; age-- > 0;) {
