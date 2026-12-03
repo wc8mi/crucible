@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D data flash for the core (hal_flash_t): 4 KB sectors with NOR semantics over RadioFoundry's own NAND block range
 // (drivers/flash/nand_sectors, docs/spec/nand-sectors.md; hardware-db25d.md 6.6). Every call holds the NAND's mutex
 // for the whole operation: a rewrite reads the old pages, then moves them inside the chip.
+#include <string.h>
 #include "db25d.h"
 #include "config.h"
+#include "storage/record_sector.h"
 
 #if CONFIG_NAND_STORAGE
 
@@ -116,6 +119,41 @@ void db25d_flash_stats(nand_sectors_stats_t *st)
 	db25d_nand_lock();
 	nand_sectors_get_stats(&layer, st);
 	db25d_nand_unlock();
+}
+
+// The power tuning's own values (pa_tune_db25d.c): appended records in their own sector, in the gap after the journal
+static const record_sector_t pa_sector = {
+	DB25D_PA_SECTOR, NAND_SECTORS_SECTOR, { 'D', 'B', 'P', '1' }, 4u + DB25D_PA_TUNE_BYTES + 4u,
+};
+
+bool db25d_flash_pa_load(uint8_t own[DB25D_PA_TUNE_BYTES])
+{
+	if (db25d_flash.size == 0u) {
+		memset(own, 0, DB25D_PA_TUNE_BYTES);
+		return false;	// not mounted: the page's values
+	}
+	return record_sector_load(&db25d_flash, &pa_sector, own);
+}
+
+bool db25d_flash_pa_store(const uint8_t own[DB25D_PA_TUNE_BYTES])
+{
+	return db25d_flash.size != 0u && record_sector_save(&db25d_flash, &pa_sector, own);
+}
+
+#else
+
+bool db25d_flash_pa_load(uint8_t own[DB25D_PA_TUNE_BYTES])
+{
+	for (uint32_t i = 0; i < DB25D_PA_TUNE_BYTES; i++) {
+		own[i] = 0;
+	}
+	return false;
+}
+
+bool db25d_flash_pa_store(const uint8_t own[DB25D_PA_TUNE_BYTES])
+{
+	(void)own;
+	return false;	// no storage in this build
 }
 
 #endif

@@ -614,10 +614,15 @@ static void tx_off(void)
 	drive_override = 0u;
 }
 
-static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
+uint16_t db25d_level_drive(uint32_t hz, uint8_t level)
 {
 	db25d_tx_plan_t plan;
 	return supported && level_plan(hz, level, &plan) ? plan.pa : 0u;
+}
+
+static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
+{
+	return db25d_level_drive(hz, level);
 }
 
 static bool tx_drive(uint16_t drive)

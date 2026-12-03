@@ -159,6 +159,9 @@ const board_t board = {
 #if CONFIG_NAND_STORAGE
 	.flash = &db25d_flash,
 #endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &db25d_pa_tune,	// pa_tune_db25d.c: the page's two PA tables
+#endif
 #if CONFIG_CPS_OPENFW
 	.cps = &cps,
 #endif
@@ -266,4 +269,5 @@ void board_init(void)
 	// the default settings, as before
 	db25d_flash.init();
 #endif
+	db25d_pa_tune_load();	// after the page and the storage: a stored tuning is checked against the page's rows
 }
