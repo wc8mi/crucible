@@ -112,6 +112,7 @@ ui_frame_t *ui_frame(void) { return &stack[sp]; }
 uint8_t ui_depth(void) { return sp; }
 void ui_dirty(void) { dirty = true; }
 static void update_focus_target(void);
+static void power_key(void);
 void ui_focus_changed(void) { update_focus_target(); }
 
 void ui_toast(const char *text)
@@ -1272,8 +1273,42 @@ bool ui_talk_step(int dir)
 }
 #endif
 
+// The encoder's job on Home (docs/spec/ui.md, Knob): zones while the Knob zones key function is on, else the volume
+// when Settings > Keys > Knob is Volume (VOL then gives it the channels for a while), else the channel. Before dual
+// watch takes the event, so the job is the same on both Homes; false: the channel, as before
+// Settings > Keys > Knob is Volume and in force: the radio sets its volume (no volume knob), VOL hasn't lent the knob
+// to the channels
+static bool knob_volume(void)
+{
+	return ui_st.knob == UI_KNOB_VOLUME && !ui_st.knob_channels && (ui_svc_features() & UI_FEAT_VOLUME);
+}
+
+static bool knob_home_key(const input_event_t *ev)
+{
+	if (ui_st.knob_channels && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		ui_st.knob_channels = false;
+		ui_toast(TR(HOME_TOAST_KNOB_VOLUME, "Knob: Volume"));
+		return true;
+	}
+	if (ev->action != ACT_ENC_STEP || sp != 0 || ui_st.entry)
+		return false;
+	if (ui_st.knob_zone) {
+		for (int i = steps(ev); i > 0; i--)
+			zone_step(nav_dir(ev));
+		return true;
+	}
+	if (knob_volume()) {
+		ui_push(SCR_VOLUME, 0);
+		ui_volume_key(ev);
+		return true;
+	}
+	return false;
+}
+
 bool ui_home_key(const input_event_t *ev)
 {
+	if (knob_home_key(ev))
+		return true;
 #if CONFIG_DUAL_WATCH
 	if (ui_dual_home_key(ev))
 		return true;
@@ -1414,7 +1449,7 @@ bool ui_home_key(const input_event_t *ev)
 		zone_step(ev->action == ACT_NAV_RIGHT ? 1 : -1);	// the arrow keys left of the menus: Home steps the zone
 		return true;
 	case ACT_USER_3:
-		radio_req_power(1);	// power cycle (information-architecture.md 7.1)
+		power_key();	// power cycle (information-architecture.md 7.1), with the same toast as a mapped Power key
 		return true;
 	default:
 		return false;
@@ -2295,7 +2330,7 @@ void ui_app_init(void)
 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
 					  UI_SET_UPDOWN_HOME, UI_SET_HOLD_UPDOWN, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
-					  UI_SET_KNOB_WHEN_LOCKED,
+					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_KNOB_HOME,
 #if CONFIG_DUAL_WATCH
 					  UI_SET_DUAL_TALK_BACK,
 #endif
@@ -2384,6 +2419,10 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_svc_volume_hold(ui_st.locked && ui_st.knob_lock);
 		break;
 	case UI_SET_UPDOWN_HOME: ui_st.updown = (uint8_t)(v >= 0 && v <= 2 ? v : 0); break;
+	case UI_SET_KNOB_HOME:
+		ui_st.knob = (uint8_t)(v == UI_KNOB_VOLUME ? UI_KNOB_VOLUME : UI_KNOB_CHANNEL);
+		ui_st.knob_channels = false;
+		break;
 	case UI_SET_HOLD_UPDOWN:
 		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= (int32_t)UI_HOLD_UPDOWN_NOTHING ? v : UI_HOLD_UPDOWN_SCAN);
 		break;
@@ -2693,6 +2732,19 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_CALL_BACK:
 			call_back_key();
 			return;
+		case ACT_KNOB_ZONE:
+			// The encoder on Home: zones, and back to its own job. Not saved: power on starts on Settings > Keys > Knob
+			if (!(board.caps & CAP_ENCODER)) {
+				ui_toast(TR(HOME_TOAST_KNOB_NONE, "No knob on this radio"));
+				return;
+			}
+			ui_st.knob_zone = !ui_st.knob_zone;
+			ui_st.knob_channels = false;
+			ui_toast(ui_st.knob_zone ? TR(HOME_TOAST_KNOB_ZONES, "Knob: Zones") :
+				 ui_st.knob == UI_KNOB_VOLUME && (ui_svc_features() & UI_FEAT_VOLUME) ?
+				 TR(HOME_TOAST_KNOB_VOLUME, "Knob: Volume") : TR(HOME_TOAST_KNOB_CHANNELS, "Knob: Channels"));
+			dirty = true;
+			return;
 #if CONFIG_YSF
 		case ACT_YSF_ROOMS:
 			ui_rooms_open();
@@ -2710,7 +2762,12 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_VOLUME:
 			if (!(ui_svc_features() & UI_FEAT_VOLUME))
 				ui_toast(TR(HOME_TOAST_VOLUME_USE_KNOB, "Volume: use the knob"));
-			else if (stack[sp].scr == SCR_VOLUME)
+			else if (ui_st.knob == UI_KNOB_VOLUME && !ui_st.knob_zone && sp == 0) {
+				// Knob is Volume: VOL does the knob's other job, the channel, until a pause or Back
+				ui_st.knob_channels = !ui_st.knob_channels;
+				ui_toast(ui_st.knob_channels ? TR(HOME_TOAST_KNOB_CHANNELS, "Knob: Channels") :
+					 TR(HOME_TOAST_KNOB_VOLUME, "Knob: Volume"));
+			} else if (stack[sp].scr == SCR_VOLUME)
 				ui_pop();
 			else
 				ui_push(SCR_VOLUME, 0);
@@ -3008,6 +3065,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_SATELLITE_TLE
 	ui_svc_satellite_poll();
 	ui_satellite_passes_tick();
+	ui_satellite_notice_tick();
 #endif
 #if CONFIG_CLOCK
 	ui_clock_tick(now_ms);
@@ -3133,6 +3191,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 	if (stack[sp].scr == SCR_VOLUME && now - last_key_ms >= VOLUME_MS) {
 		ui_pop();
+	}
+	if (ui_st.knob_channels && now - last_key_ms >= VOLUME_MS) {
+		ui_st.knob_channels = false;	// VOL's channel window (Knob is Volume) closes after the same pause
+		dirty = true;
 	}
 	if (ui_st.banner.kind != UI_BANNER_NONE && !ui_st.banner.hold && (int32_t)(now - ui_st.banner.until_ms) >= 0) {
 		ui_st.banner.kind = UI_BANNER_NONE;
@@ -3362,4 +3424,5 @@ void ui_app_status(ui_app_status_t *s)
 #endif
 	s->volbar = ui_st.volbar;
 	s->volbar_top = volbar_top;
+	s->knob = ui_st.knob_zone ? "zone" : knob_volume() ? "volume" : "channel";
 }

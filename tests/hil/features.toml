@@ -280,6 +280,12 @@ spec = "docs/spec/radio-features.md"
 switch = "KEY_ASSIGN"
 spec = "docs/spec/ui.md"
 
+[feature.home_knob]
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_app.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/settings/settings.c",
+          "core/input/keyassign.c"]
+manual = """On a radio with a channel knob and no volume knob, set Settings > Keys > Knob to Volume: a turn on Home sets the volume, VOL then a turn steps the channel, Back gives the knob the volume again. On any radio with a knob, set a side key to Knob: zones: a press shows ZONE, a turn steps the zone, a press again steps channels; a power-off ends it."""
+
 [feature.scan]
 switch = "SCAN"
 spec = "docs/spec/radio-features.md"

@@ -524,6 +524,9 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_HOLD_UPDOWN_SCAN	0
 #define UI_HOLD_UPDOWN_FAST	1
 #define UI_HOLD_UPDOWN_NOTHING	2
+// UI_SET_KNOB_HOME's values
+#define UI_KNOB_CHANNEL		0
+#define UI_KNOB_VOLUME		1
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -601,7 +604,7 @@ typedef enum {
 	UI_SET_IP_GATEWAY,
 	// Settings > Sound, 1 on (the default), 0 off. Tones kept as keys of the settings area over the radio core's
 	// radio_settings_t.tones_off (radio_keys.h radio_tone_rows), set as above
-	UI_SET_CALL_END_TONE,	// DMR: a call heard has ended
+	UI_SET_CALL_END_TONE,	// digital modes: a call heard has ended
 	UI_SET_TOT_WARN_TONE,	// the TX time-out is near
 	UI_SET_BATTERY_TONE,	// low and critical battery
 	UI_SET_TX_DENY_TONE,	// PTT refused, or a transmission cut by the time-out
@@ -670,6 +673,10 @@ typedef enum {
 	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
 	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
 	UI_SET_SPEAKER,
+	// What the encoder does on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default) or UI_KNOB_VOLUME.
+	// Shown only on a board with an encoder and no volume knob (CAP_ENCODER, UI_FEAT_VOLUME; settings_t.trim_flags
+	// SETTINGS_KNOB_VOLUME)
+	UI_SET_KNOB_HOME,
 	// FM receive level (Settings > Sound; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB, one the
 	// board offers (hal_fm_rx_level). Shown only on a board with the hook (settings_t.fm_rx_level)
 	UI_SET_FM_RX_LEVEL,

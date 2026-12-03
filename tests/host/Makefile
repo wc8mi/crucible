@@ -494,7 +494,16 @@ radioCoreTestM17: $(RCM17) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/
                   $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/m17/*.h) $(wildcard $(CORE)/ysf/*.h) $(wildcard $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -I$(C2)/include -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 \
-		-DCONFIG_AIR_RAW=1 -o $@ $(RCM17) -lm
+		-DCONFIG_AIR_RAW=1 -DCONFIG_SATELLITE_TLE=1 -o $@ $(RCM17) -lm
+
+# Every air mode on a board whose beeps can't sound on air (CAP_BEEP_NOT_ON_AIR): the talk permit before keying, in a
+# hold, as DMR plays it. Only the air modes' tones run (RCT_AIR_HOLD_ONLY)
+TESTS   += radioCoreTestAirHold
+radioCoreTestAirHold: $(RCM17) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                  $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/m17/*.h) $(wildcard $(CORE)/ysf/*.h) $(wildcard $(CORE)/air/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -I$(C2)/include -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 \
+		-DCONFIG_AIR_RAW=1 -DRCT_EXTRA_CAPS=CAP_BEEP_NOT_ON_AIR -DRCT_AIR_HOLD_ONLY=1 -o $@ $(RCM17) -lm
 
 # The same with APRS: what the data service hears goes into the station list (a DMR APRS position, docs/spec/aprs.md 8.2)
 TESTS   += radioCoreTestAprs
@@ -627,7 +636,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest backlightRampTest
 	./aprsRadioTest
 	./radioCoreTest
@@ -639,6 +648,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./radioCoreTestP25Nxdn
 	./radioCoreTestAir
 	./radioCoreTestM17
+	./radioCoreTestAirHold
 	./radioCoreTestP25T
 	./radioCoreTestAprs
 	./radioCoreTestAprsDmr
@@ -686,10 +696,12 @@ codeplugNoCompactTest: codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codepl
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_IDDB_COMPACT=0 -o $@ codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c -lm
 
 # The power byte on 2-, 3- and 9-level radios
-TESTS   += codeplugPower2Test codeplugPower3Test codeplugPower9Test
+TESTS   += codeplugPower2Test codeplugPower3Test codeplugPower6Test codeplugPower9Test codeplugPowerBytesTest
 
 codeplugPower%Test: codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DPOWER_COUNT=$* -o $@ codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
+codeplugPowerBytesTest: codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
+	$(CC) $(CFLAGS) $(FLASH_HAL) -DPOWER_COUNT=5 -DPOWER_BYTES -o $@ codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
 
 # The calibration curve every board's reader shares
 TESTS   += calCurveTest sqlRssiTest
@@ -700,10 +712,12 @@ sqlRssiTest: sqlRssiTest.c $(CORE)/radio/sql_rssi.c $(CORE)/radio/sql_rssi.h $(C
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ sqlRssiTest.c $(CORE)/radio/sql_rssi.c
 
 run: run-flash
-run-flash: codeplugTest codeplugNoCompactTest calCurveTest sqlRssiTest codeplugPower2Test codeplugPower3Test codeplugPower9Test
+run-flash: codeplugTest codeplugNoCompactTest calCurveTest sqlRssiTest codeplugPower2Test codeplugPower3Test codeplugPower6Test codeplugPower9Test codeplugPowerBytesTest
 	./codeplugPower2Test
 	./codeplugPower3Test
+	./codeplugPower6Test
 	./codeplugPower9Test
+	./codeplugPowerBytesTest
 	./codeplugTest
 	./codeplugNoCompactTest
 	./calCurveTest
@@ -1671,10 +1685,14 @@ endif
 
 # The sector journal and the settings store on a simulated NOR flash, with power cuts at every point of a write
 STORE   := $(CORE)/storage/storage.c $(CORE)/settings/settings.c sim/sim_flash.c
-TESTS   += settingsTest
+TESTS   += settingsTest settingsPowerBytesTest
 
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
+
+# The same with a board that set power_bytes (board.h): stored power levels remapped through the table, not reset
+settingsPowerBytesTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DPOWER_BYTES -o $@ settingsTest.c $(STORE)
 
 # Crucible's audio defaults after a firmware change, through settings_init: the switch on, a fixed commit
 TESTS   += settingsFwTest
@@ -1682,8 +1700,9 @@ settingsFwTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=1 -DRFOUNDRY_GIT_ID=0x12abcdefu -o $@ settingsFwTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest settingsFwTest digitalAgcTest spiNorTest spiNandTest nandSectorsTest
+run-settings: settingsTest settingsPowerBytesTest settingsFwTest digitalAgcTest spiNorTest spiNandTest nandSectorsTest
 	./settingsTest
+	./settingsPowerBytesTest
 	./settingsFwTest
 	./digitalAgcTest
 	./spiNorTest

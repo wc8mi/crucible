@@ -99,7 +99,7 @@ static void test_description(void)
 	}
 	CHECK(pt->bands[MD9600_UHF].min == 28 && pt->bands[MD9600_VHF].min == 55 && pt->bands[0].max == 218);
 	CHECK(pt->bands[MD9600_UHF].point_hz[4] == 440000000u && pt->bands[MD9600_VHF].point_hz[1] == 145500000u);
-	CHECK(pt->rows == 4 && pt->levels == MD9600_POWER_LEVELS && strcmp(pt->row_names[3], "40 W") == 0);
+	CHECK(pt->rows == 4 && pt->levels == MD9600_POWER_LEVELS && strcmp(pt->row_names[3], "H+ (40 W)") == 0);
 }
 
 static void test_factory_view(void)
@@ -116,7 +116,7 @@ static void test_factory_view(void)
 	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
 		CHECK(pt->level_drive(MD9600_UHF, 4, l) == apc(uhf_hz(4), l));
 	}
-	CHECK(pt->level_drive(MD9600_UHF, 4, 2) == (65 + 4) * 16);	// 5 W is the 5 W row
+	CHECK(pt->level_drive(MD9600_UHF, 4, 1) == (65 + 4) * 16);	// L is the 5 W row
 	CHECK(!pt->ignored(MD9600_UHF) && !pt->ignored(MD9600_VHF));
 }
 
@@ -125,7 +125,7 @@ static void test_set(void)
 	uint16_t v[36];
 	uint8_t sec_before[sizeof sec];
 	memcpy(sec_before, sec, sizeof sec);
-	uint16_t top_other = apc(uhf_hz(3), 5), five_w = apc(uhf_hz(4), 2);
+	uint16_t top_other = apc(uhf_hz(3), 4), five_w = apc(uhf_hz(4), 1);
 
 	// One own value: the 40 W row at 440 MHz, 130 in place of 123
 	none(v, MD9600_UHF);
@@ -135,8 +135,8 @@ static void test_set(void)
 	CHECK(md9600_pa_tune_own(MD9600_UHF) != NULL && md9600_pa_tune_own(MD9600_VHF) == NULL);
 	CHECK(pt->own(MD9600_UHF, 3, 4) == 130 && pt->own(MD9600_UHF, 3, 3) == PA_TUNE_NONE);
 	CHECK(pt->factory(MD9600_UHF, 3, 4) == 123);	// the factory value still shows
-	CHECK(apc(uhf_hz(4), 5) == 130 * 16 + 337 && pt->level_drive(MD9600_UHF, 4, 5) == 130 * 16 + 337);
-	CHECK(apc(uhf_hz(3), 5) == top_other && apc(uhf_hz(4), 2) == five_w);	// other points and rows: factory
+	CHECK(apc(uhf_hz(4), 4) == 130 * 16 + 337 && pt->level_drive(MD9600_UHF, 4, 4) == 130 * 16 + 337);
+	CHECK(apc(uhf_hz(3), 4) == top_other && apc(uhf_hz(4), 1) == five_w);	// other points and rows: factory
 	uint16_t row;
 	CHECK(md9600_cal_pa_row(445000000u, 3, &row) && row == (130 + 124) / 2 * 16);	// halfway to the factory 124 at 450 MHz
 
@@ -147,11 +147,11 @@ static void test_set(void)
 	}
 	CHECK(pt->set(MD9600_UHF, v) == PA_TUNE_OK && stores == 2);
 	CHECK(rec[3 * 9 + 4] == 0);	// the table is the whole band: the 40 W value is gone
-	CHECK(apc(uhf_hz(0), 2) == 58 * 16 && apc(uhf_hz(4), 5) == 123 * 16 + 337);
+	CHECK(apc(uhf_hz(0), 1) == 58 * 16 && apc(uhf_hz(4), 4) == 123 * 16 + 337);
 
 	// Refused: nothing stored, nothing changed
 	int s = stores;
-	uint16_t before = apc(uhf_hz(0), 2);
+	uint16_t before = apc(uhf_hz(0), 1);
 	none(v, MD9600_UHF);
 	v[0] = 27;
 	CHECK(pt->set(MD9600_UHF, v) == PA_TUNE_RANGE);
@@ -161,12 +161,12 @@ static void test_set(void)
 	CHECK(pt->set(MD9600_UHF, v) == PA_TUNE_RANGE);
 	v[0] = 70;	// the 5 W row over the 10 W row (69)
 	CHECK(pt->set(MD9600_UHF, v) == PA_TUNE_ORDER);
-	v[0] = 28;	// in range, but no room under it for 1 W over the lowest level
+	v[0] = 28;	// in range, but under -L (456)
 	CHECK(pt->set(MD9600_UHF, v) == PA_TUNE_ORDER);
 	none(v, MD9600_VHF);
 	v[0] = 54;
 	CHECK(pt->set(MD9600_VHF, v) == PA_TUNE_RANGE);
-	v[0] = 55;	// VHF: the drive over the 1 W step is past 55 x 16 only from 56 on
+	v[0] = 55;	// VHF: 55 x 16 is -L's drive (880); L must sit over it, from 56 on
 	CHECK(pt->set(MD9600_VHF, v) == PA_TUNE_ORDER);
 	none(v, MD9600_UHF);
 	v[9 + 4] = 200;	// the 10 W row at 440 MHz over the 25 W and 40 W rows there
@@ -176,21 +176,21 @@ static void test_set(void)
 	v[0] = 60;
 	CHECK(pt->set(MD9600_UHF, v) == PA_TUNE_STORE);
 	store_fails = false;
-	CHECK(stores == s && apc(uhf_hz(0), 2) == before);
+	CHECK(stores == s && apc(uhf_hz(0), 1) == before);
 
 	// VHF beside UHF: both kept in the record
 	none(v, MD9600_VHF);
 	v[3 * 5 + 2] = 100;	// the 40 W row at 155 MHz down from 110
 	CHECK(pt->set(MD9600_VHF, v) == PA_TUNE_OK);
 	CHECK(rec[36 + 3 * 5 + 2] == 100 && rec[0] == 58);
-	CHECK(apc(155000000u, 5) == 100 * 16 + 45 && md9600_pa_tune_own(MD9600_UHF) != NULL);
+	CHECK(apc(155000000u, 4) == 100 * 16 + 45 && md9600_pa_tune_own(MD9600_UHF) != NULL);
 
 	// Back to factory: everything
 	CHECK(pt->clear() && md9600_pa_tune_own(MD9600_UHF) == NULL && md9600_pa_tune_own(MD9600_VHF) == NULL);
 	for (uint32_t i = 0; i < sizeof rec; i++) {
 		CHECK(rec[i] == 0);
 	}
-	CHECK(apc(uhf_hz(4), 5) == 123 * 16 + 337 && apc(155000000u, 5) == 110 * 16 + 45);
+	CHECK(apc(uhf_hz(4), 4) == 123 * 16 + 337 && apc(155000000u, 4) == 110 * 16 + 45);
 	store_fails = true;
 	CHECK(!pt->clear());
 	store_fails = false;
@@ -208,18 +208,18 @@ static void test_load(void)
 	rec_found = true;
 	md9600_pa_tune_load();
 	CHECK(md9600_pa_tune_own(MD9600_UHF) != NULL && md9600_pa_tune_own(MD9600_VHF) != NULL);
-	CHECK(apc(uhf_hz(0), 5) == 120 * 16 + 337 && apc(136000000u, 2) == 60 * 16);
+	CHECK(apc(uhf_hz(0), 4) == 120 * 16 + 337 && apc(136000000u, 1) == 60 * 16);
 
 	// A band that fails the check at use is ignored, alone: the factory rows apply there
 	rec[36] = 75;	// the VHF 5 W row over its 10 W row (67)
 	md9600_pa_tune_load();
 	CHECK(pt->ignored(MD9600_VHF) && !pt->ignored(MD9600_UHF));
-	CHECK(md9600_pa_tune_own(MD9600_VHF) == NULL && apc(136000000u, 2) == 62 * 16);
+	CHECK(md9600_pa_tune_own(MD9600_VHF) == NULL && apc(136000000u, 1) == 62 * 16);
 	CHECK(pt->own(MD9600_VHF, 0, 0) == 75);	// still shown as stored, so the editor can say why
-	CHECK(apc(uhf_hz(0), 5) == 120 * 16 + 337);
+	CHECK(apc(uhf_hz(0), 4) == 120 * 16 + 337);
 	rec[3 * 9 + 0] = 250;	// out of range: UHF too
 	md9600_pa_tune_load();
-	CHECK(pt->ignored(MD9600_UHF) && apc(uhf_hz(0), 5) == 119 * 16 + 337);
+	CHECK(pt->ignored(MD9600_UHF) && apc(uhf_hz(0), 4) == 119 * 16 + 337);
 
 	// No calibration: nothing to tune against, and nothing transmits
 	memset(sec, 0xFF, sizeof sec);
@@ -250,7 +250,7 @@ static void test_off(void)
 	rec_found = true;
 	factory_fill();
 	md9600_pa_tune_load();
-	CHECK(md9600_pa_tune_own(MD9600_UHF) == NULL && apc(uhf_hz(0), 2) == 65 * 16);
+	CHECK(md9600_pa_tune_own(MD9600_UHF) == NULL && apc(uhf_hz(0), 1) == 65 * 16);
 }
 #endif
 

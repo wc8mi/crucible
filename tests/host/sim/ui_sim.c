@@ -2848,6 +2848,35 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 		return false;
 	if (enabled)
 		sim_satellite_selected = index;
+	// The radio core's session (satellite.md, Mode and power): FM at the top level from the start, then the channel
+	// as it was, a power chosen during the session undone
+	static uint8_t saved_mode, saved_power, saved_temp;
+	static bool dual_paused;
+	if (enabled && !satellite_view.tracking.tracking && view.scan != 0u) {
+		// radio_sm_satellite_prepare: a scan stops, dual watch pauses until the session ends
+		dual_paused = view.scan == 3u;
+		view.sat_dual_paused = dual_paused;
+		satellite_view.tracking.notice = dual_paused ? RADIO_SAT_NOTICE_DUAL_PAUSED : RADIO_SAT_NOTICE_SCAN_STOPPED;
+		satellite_view.tracking.notice_seq++;
+		view.scan = 0u;
+	}
+	if (!enabled && satellite_view.tracking.tracking && dual_paused) {
+		dual_paused = false;
+		view.sat_dual_paused = false;
+		view.scan = 3u;
+	}
+	if (enabled && !satellite_view.tracking.tracking) {
+		saved_mode = view.ch.mode;
+		saved_power = view.power;
+		saved_temp = view.temp;
+		view.ch.mode = RADIO_MODE_FM;
+		view.power = (uint8_t)(board.power_count - 1u);
+	} else if (!enabled && satellite_view.tracking.tracking) {
+		view.ch.mode = saved_mode;
+		view.power = saved_power;
+		view.temp = saved_temp;
+		view.temporary = view.temp != 0u;
+	}
 	satellite_view.tracking.tracking = enabled;
 	satellite_view.tracking.index = index;
 	satellite_view.tracking.status = enabled ? (sim_satellite_path_pending || sim_satellite_future_pass ? 2u : 3u) : 0u;
@@ -3341,6 +3370,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	knob_radio = false;
 	vol_held = false;
 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
+	ui_svc_setting_set(UI_SET_KNOB_HOME, UI_KNOB_CHANNEL);
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -3438,6 +3468,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "skipkey", ACT_SCAN_SKIP },
 	{ "monkey", ACT_MONITOR_TOGGLE },
 	{ "volkey", ACT_VOLUME },
+	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -3503,7 +3534,7 @@ static bool on_map(uint8_t action, bool lng)
 		return true;
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE)
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3643,6 +3674,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
+	else if (strcmp(key, "knob") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_HOME));
+	else if (strcmp(key, "knobzone") == 0) snprintf(got, sizeof got, "%u", ui_st.knob_zone);	// Knob: zones is on
 	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
 	else if (strcmp(key, "fmrx") == 0) snprintf(got, sizeof got, "%d", sim_fm_rx);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon

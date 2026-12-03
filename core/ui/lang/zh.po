@@ -486,6 +486,11 @@ msgid "Default: "
 msgstr "默认： "
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_VOLUME"
+msgid "Knob: Volume"
+msgstr "旋钮：音量"
+
+#: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
 msgid "Speed dial "
 msgstr "缩位拨号 "
@@ -799,6 +804,21 @@ msgstr "按键已解锁"
 msgctxt "HOME_WHY_AB_NEEDS_VFO_OR_DUAL"
 msgid "A/B: use VFO or dual watch"
 msgstr "A/B：使用VFO或双守候"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_NONE"
+msgid "No knob on this radio"
+msgstr "本机无旋钮"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_ZONES"
+msgid "Knob: Zones"
+msgstr "旋钮：区域"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_CHANNELS"
+msgid "Knob: Channels"
+msgstr "旋钮：信道"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -4101,6 +4121,16 @@ msgid "15 min"
 msgstr "15 分钟"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_UPDOWN_CHANNEL"
+msgid "Channel"
+msgstr "信道"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "TITLE_VOLUME"
+msgid "Volume"
+msgstr "音量"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "无"
@@ -4175,15 +4205,15 @@ msgctxt "KEYFN_VALUE_BACK"
 msgid "Back"
 msgstr "返回"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_KNOB_ZONES"
+msgid "Knob: zones"
+msgstr "旋钮：区域"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
 msgstr "紧急呼叫"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_UPDOWN_CHANNEL"
-msgid "Channel"
-msgstr "信道"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_HOLD_FAST_STEP"
@@ -4269,11 +4299,6 @@ msgstr "麦克风扬声器"
 msgctxt "SPEAKER_VALUE_BOTH"
 msgid "Both"
 msgstr "两者"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "TITLE_VOLUME"
-msgid "Volume"
-msgstr "音量"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
@@ -4749,6 +4774,11 @@ msgstr "按键重复"
 msgctxt "SET_LABEL_UP_DOWN_ON_HOME"
 msgid "Up/Down on Home"
 msgstr "主页上下键"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KNOB"
+msgid "Knob"
+msgstr "旋钮"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOLD_UP_DOWN"
@@ -5551,6 +5581,16 @@ msgid "No passes in next 24h"
 msgstr "未来 24 小时无过境"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_SCAN_STOPPED"
+msgid "Scan stopped for tracking"
+msgstr "跟踪中，扫描已停止"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_DUAL_PAUSED"
+msgid "Dual watch paused"
+msgstr "双守候已暂停"
+
+#: core/ui/ui_satellite.c
 msgctxt "NEXT_PASSES"
 msgid "Next passes"
 msgstr "后续过境"
@@ -5624,6 +5664,11 @@ msgstr "空闲"
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "禁发"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_ZONE"
+msgid "ZONE"
+msgstr "区域"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_DUAL"

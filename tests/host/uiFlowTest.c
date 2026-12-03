@@ -110,6 +110,9 @@
 #define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
 
+// Settings > Keys > Knob (UI_SET_KNOB_HOME): set to Volume on a radio with no volume knob ("softvol"), back on Home
+#define KNOB_VOLUME	"ok 7 8 down down down ok long:back"
+
 static int fails, flows_run;
 
 typedef struct {
@@ -224,12 +227,24 @@ static const flow_t flows[] = {
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
 	{ "Satellite pass list selects tracking detail", "", "ok 6 9 ok",
-	  "screen=satellite shows=ISS shows=RX shows=144.9988 shows=435.0036 shows=1W hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
-	// The TX row carries the power level, and a key set to power (Settings > Keys) steps it here too with a toast of the
-	// new level (Regula u68)
-	{ "Satellite detail shows the TX power level", "", "ok 6 9 ok", "screen=satellite shows=1W", 13, false },
+	  "screen=satellite shows=ISS shows=RX shows=144.9988 shows=435.0036 shows=5W hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
+	// The TX row carries the power level, the board's top one from the start of the session (u75), and a key set to
+	// power (Settings > Keys) steps it here too with a toast of the new level (Regula u68)
+	{ "Satellite detail shows the TX power level", "", "ok 6 9 ok", "screen=satellite shows=5W", 13, false },
 	{ "A power key on the satellite screen: the next level and a toast", "ok 6 9 ok", "powerkey",
-	  "screen=satellite toast=Power_2W shows=2W", 1, false },
+	  "screen=satellite toast=Power_50mW shows=50mW", 1, false },
+	// A pass from a DMR channel (u75): FM at the top level while tracking, the channel's mode and power again after
+	{ "A pass from a DMR channel is FM at the top power", "dlmode:dmr", "ok 6 9 ok",
+	  "screen=satellite sattracking=1 mode=fm power=8 shows=5W", 13, false },
+	// Track with a scan running (Dave, 2026-12-03): the scan stops for good, dual watch pauses for the session
+	{ "Track stops a running scan, with a toast", "ok 6 1", "long:back ok 6 9 ok",
+	  "screen=satellite sattracking=1 scanning=0 toast=Scan_stopped_for_tracking", 17, false },
+	{ "Track pauses dual watch, with a toast", "quick 7", "long:back ok 6 9 ok",
+	  "screen=satellite sattracking=1 dual=0 toast=Dual_watch_paused", 17, false },
+	{ "Dual watch comes back when the pass is left", "quick 7 long:back ok 6 9 ok", "long:back",
+	  "screen=home sattracking=0 dual=1", 1, false },
+	{ "Leaving the pass brings the DMR channel back as it was", "dlmode:dmr ok 6 9 ok powerkey", "long:back",
+	  "screen=home sattracking=0 mode=dmr power=4", 1, false },
 	{ "Pass list shows the oldest TLE age", "", "ok 6 9",
 	  "screen=satellite-passes shows=TLE_age shows=1d", 13, false },
 	{ "Pass list warns once for stale TLEs", "satagestale", "ok 6 9",
@@ -2316,7 +2331,7 @@ static const flow_t satellite_small_detail_flows[] = {
 	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint; the TX row gives its "TX" to
 	// the power level (Regula u68)
 	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
-	  "screen=satellite shows=RX_144.9988 shows=435.0036_1W hides=MHz shows=Now shows=1:32 shows=N "
+	  "screen=satellite shows=RX_144.9988 shows=435.0036_5W hides=MHz shows=Now shows=1:32 shows=N "
 	  "shows=33\x83 hides=Up_Down_satellite hides=OK_track hides=Back", 13, false },
 	{ "128x64 satellite detail while the pass is predicted", "satpathpending", "ok 6 9 ok",
 	  "screen=satellite shows=RX_144.9988 shows=-- hides=Predicting_passes shows=N hides=33\x83", 13, false },
@@ -2336,6 +2351,8 @@ static const flow_t satellite_small_detail_flows[] = {
 
 // GD-77 key map on its 128x64 monochrome screen only (it has the Left / Right arrow keys)
 static const flow_t flows_mono[] = {
+	// Knob: zones on a radio without an encoder: a toast, nothing else (u74)
+	{ "M Knob: zones without a knob", "", "knobkey", "knobzone=0 toast=No_knob_on_this_radio hides=ZONE", 1, false },
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
@@ -2414,7 +2431,8 @@ static const flow_t flows_k[] = {
 	{ "K codec diagnostic suppresses the raw DMR monitor toast", "ok 7 up ok up ok ok", "mon",
 	  "screen=p25parrot hides=Digital_monitor_on", 1, false },
 #endif
-	{ "E top key short: power", "", "user3", "power=5", 1, false },
+	// The default power key shows the new level like a mapped Power key and the Quick tile (u73)
+	{ "E top key short: power, with a toast", "", "user3", "power=5 toast=Power_2W", 1, false },
 	// Side keys (Settings > Keys rows 4-9, core/input/keyassign.h; set42 = side key 1 ... set47 = top key hold)
 	{ "K key rows retain their press and hold labels", "", "ok 7 8",
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },
@@ -2439,11 +2457,15 @@ static const flow_t flows_k[] = {
 	// (Rooms is the last function in a build with YSF)
 	{ "K top key hold: Rooms last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
 	  1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=0", 1,
-	  false },
+	{ "K top key hold: Knob: zones last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=24 shows=Knob:_zones", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=0", 1, false },
 #else
-	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=0", 1,
-	  false },
+	{ "K top key hold: Knob: zones last", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=24 shows=Knob:_zones", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=0", 1, false },
 #endif
 	{ "K top key hold: TG name / number after call back", "ok 7 8 up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
@@ -2544,6 +2566,26 @@ static const flow_t flows_k[] = {
 	{ "V volume up and down", "softvol volkey", "up up down", "vol=9 screen=volume", 3, false },
 	{ "V volume stops at the top", "softvol volkey", "up up up up up up up up up up", "vol=16", 10, false },
 	{ "V volume down to mute", "softvol volkey", "down down down down down down down down", "vol=0", 8, false },
+	// Settings > Keys > Knob (u71): on a radio with an encoder and no volume knob, the knob on Home sets the volume and
+	// VOL gives it the channels until a pause or Back. Only there: a volume knob hides the row
+	{ "K Keys: Knob hidden with a volume knob", "ok 7 8", "", "screen=group hides=Knob", 0, false },
+	{ "K Keys: Knob after Up/Down on Home", "softvol ok 7 8", "down down down", "focus=Knob shows=Channel knob=0",
+	  3, false },
+	{ "K Knob set to Volume", "softvol ok 7 8 down down down", "ok", "knob=1 shows=Volume", 1, false },
+	{ "K Knob Volume: a turn on Home sets the volume", "softvol " KNOB_VOLUME, "enc+", "screen=volume vol=9 pos=3", 1,
+	  false },
+	{ "K Knob Volume: the arrows still step the channel", "softvol " KNOB_VOLUME, "up", "screen=home vol=8 pos=4", 1,
+	  false },
+	{ "K Knob Volume: VOL gives the knob the channels", "softvol " KNOB_VOLUME, "volkey enc+",
+	  "screen=home vol=8 pos=4 toast=Knob:_Channels", 2, false },
+	{ "K Knob Volume: the channels end after a pause", "softvol " KNOB_VOLUME " volkey wait:3500", "enc+",
+	  "screen=volume vol=9", 1, false },
+	{ "K Knob Volume: the channels end on Back", "softvol " KNOB_VOLUME " volkey", "back enc+",
+	  "screen=volume vol=9", 2, false },
+	{ "K Knob Volume: kept over a power-off", "softvol " KNOB_VOLUME, "reboot", "knob=1", 0, false },
+	{ "K Knob: zones wins over Volume", "softvol " KNOB_VOLUME " knobkey", "enc+", "screen=home zone=1 vol=8", 1, false },
+	{ "K Knob: zones off goes back to Volume", "softvol " KNOB_VOLUME " knobkey", "knobkey",
+	  "knobzone=0 toast=Knob:_Volume", 1, false },
 	{ "V volume stops at mute", "softvol volkey", "down down down down down down down down down down", "vol=0", 10, false },
 	{ "V volume OK closes it", "softvol volkey up", "ok", "screen=home vol=9", 1, false },
 	{ "V volume BACK closes it", "softvol volkey up", "back", "screen=home vol=9", 1, false },
@@ -2653,7 +2695,48 @@ static const flow_t flows_mic[] = {
 };
 #endif
 
+// Knob: zones in a side key's press list (v_keyfn_press): its place after the functions this build has
+#define KZ_OKS_BASE	"ok ok ok ok ok ok ok ok ok ok ok"
+#if CONFIG_FM_TX_TONES
+#define KZ_OKS_TONES	" ok"
+#else
+#define KZ_OKS_TONES	""
+#endif
+#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+#define KZ_OKS_VFO	" ok ok"
+#else
+#define KZ_OKS_VFO	""
+#endif
+#if CONFIG_DMR
+#define KZ_OKS_DMR	" ok ok"
+#else
+#define KZ_OKS_DMR	""
+#endif
+#if CONFIG_DUAL_WATCH
+#define KZ_OKS_DUAL	" ok ok"
+#else
+#define KZ_OKS_DUAL	""
+#endif
+#if CONFIG_YSF
+#define KZ_OKS_YSF	" ok"
+#else
+#define KZ_OKS_YSF	""
+#endif
+#define KZ_OKS		KZ_OKS_BASE KZ_OKS_TONES KZ_OKS_VFO KZ_OKS_DMR KZ_OKS_DUAL " ok" KZ_OKS_YSF " ok"
+// Settings > Keys > Orange (set46) set to Knob: zones, back on Home
+#define KZ_ORANGE	"ok down down down down down down ok down down down down down down down ok down down down down down down down down " \
+	KZ_OKS " long:back long:back long:back"
+
 static const flow_t flows_p[] = {
+	// The Knob: zones key function (u74): each press toggles what the knob does on Home, zones or channels. A toast on
+	// each press, the ZONE word in the status strip while on zones; not saved
+	{ "P Orange set to Knob: zones", KZ_ORANGE, "", "set46=24 screen=home knobzone=0", 0, false },
+	{ "P Knob: zones on, a toast and ZONE", KZ_ORANGE, "knobkey", "knobzone=1 toast=Knob:_Zones shows=ZONE", 1, false },
+	{ "P Knob: zones, the knob steps the zone", KZ_ORANGE " knobkey", "enc+", "zone=1 screen=home", 1, false },
+	{ "P Knob: zones, the arrows still step the channel", KZ_ORANGE " knobkey", "up", "zone=0 pos=4", 1, false },
+	{ "P Knob: zones off, the knob steps the channel", KZ_ORANGE " knobkey enc+ knobkey", "enc+",
+	  "knobzone=0 toast=Knob:_Channels hides=ZONE", 1, false },
+	{ "P Knob: zones is not saved", KZ_ORANGE " knobkey", "reboot", "knobzone=0 set46=24", 0, false },
 	{ "P next channel", "", "up", "pos=4", 1, false },
 	{ "P next channel by the knob", "", "enc+", "pos=4", 1, false },
 	{ "P hints name P1, not *", "", "", "shows=P1_Quick", 0, false },

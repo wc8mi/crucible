@@ -371,36 +371,35 @@ carrier, procedure in [power-calibration.md](../testing/power-calibration.md)):
 - **The levels follow the labels**, as OpenGD77 does: 5 W is the 5 W row (row 0), 10 W the 10 W row, 25 W the 25 W
   row. Shares and interpolations fitted to one radio's low curve put another radio's 1 W at 0.07 W; the labels hold on
   the second radio, and on a radio like the bench one the levels read high (5 W about 10 W), the safe side.
-- **1 W** lies at a share of the span from the band's zero point (UHF 440, VHF 870) up to row 0: drive = zero point +
-  share × (row 0 − zero point). The shares are interim, from the second radio's on-air readings: UHF 0.60
-  (extrapolated from 0.654 at 1.23 W and row 0 at 3.6 W; it read 1.03 W). VHF 0.44: share 0.168 gave 0.071 W and 0.52
-  gave 1.6 W, and between them 1 W lies at 0.38 (linear in watts) to 0.47 (log-linear); at 0.44 both predict
-  0.79-1.25 W, inside ±1 dB. On the bench radio 1 W reads several watts. The zero points are the bench radio's; another
-  radio's may differ.
-- **The top level** is the 40 W row plus a fixed step, so it moves with frequency as the rows do.
-- **Lowest level.** A fixed drive: the margin above the cliff matters more than following row 0, and nothing is
-  calibrated that low. The margin is 20 counts (hot shift 5). UHF: 100 mW (456), the lowest name that fits ±2 dB at
-  both frequencies. VHF: the curve is steeper, and 250 mW (880) is the lowest level that keeps the margin.
+- **No 1 W level.** Earlier builds had a 1 W level at a share of the span from the zero point up to row 0. The share
+  had to be fitted to each radio's low curve, and fell between radios by up to 12 dB. It is dropped: a channel on 1 W
+  moves down to -L (below).
+- **H+** is the 40 W row plus a fixed step, so it moves with frequency as the rows do.
+- **-L.** The hotspot minimum. A fixed drive: the margin above the cliff matters more than following row 0, and
+  nothing is calibrated that low. The margin is 20 counts (hot shift 5). UHF: about 100 mW (456), the lowest power that
+  fits ±2 dB at both frequencies. VHF: the curve is steeper, and about 250 mW (880) is the lowest that keeps the margin.
 
-| Level | UHF drive | UHF name | VHF drive | VHF name |
+The levels are named by step, not watts: the factory rows' output differs between radios and bands (on Dave's radio
+the 25 W row gave 20 W on UHF and 15 W on VHF). The names are the same on both bands.
+
+| Level | Name | UHF drive | VHF drive | Target |
 |---|---|---|---|---|
-| 0 | 456 | 100 mW | 880 | 250 mW |
-| 1 | 440 + 0.60 × (row 0 − 440) | 1 W | 870 + 0.44 × (row 0 − 870) | 1 W |
-| 2 | row 0 (5 W row) | 5 W | row 0 | 5 W |
-| 3 | row 1 (10 W row) | 10 W | row 1 | 10 W |
-| 4 | row 2 (25 W row) | 25 W | row 2 | 25 W |
-| 5 | top row + 337 (at most 3500) | 45 W | top row + 45 (at most 3500) | 50 W |
+| 0 | -L | 456 | 880 | hotspot minimum: about 100 mW UHF, 250 mW VHF |
+| 1 | L | row 0 (5 W row) | row 0 | the factory's 5 W |
+| 2 | M | row 1 (10 W row) | row 1 | the factory's 10 W |
+| 3 | H | row 2 (25 W row) | row 2 | the factory's 25 W |
+| 4 | H+ | top row + 337 (at most 3500) | top row + 45 (at most 3500) | the most: 40 W and over |
 
-A row 0 close over the zero point crowds the low end: 1 W's share would land on the lowest level's drive (UHF row 0
-under about 470, VHF under about 900). 1 W then sits at least 4 counts over the lowest level, so the radio still
-transmits. Transmit is refused only when the factory rows don't fit: rows not rising, or no room under row 0 for 1 W
-(UHF row 0 at 456 or under, VHF at 880 or under).
+The default level is L. Transmit is refused when the factory rows don't fit: rows not rising, or row 0 not over -L's
+drive (UHF row 0 at 456 or under, VHF at 880 or under).
 
 The radio stores a channel's power as the portable ten-step byte (0x19 in
-[open-firmware-cps.md](open-firmware-cps.md)). With six levels instead of five, a channel saved at 5 W on an earlier
-build (byte 6) reads as 10 W; the lowest, 1 W, 25 W and the top keep their level. qdmr's steps now land on min 100 mW
-or 250 mW, low 1 W, mid 10 W, high 25 W, max the top (before: mid 5 W, high the top). Settings that hold a level (VFO,
-APRS) go back to their defaults when the count changes.
+[open-firmware-cps.md](open-firmware-cps.md)). The board sets `board_t.power_bytes` to {1, 5, 6, 8, 10}: the bytes
+the earlier six levels were stored with (100/250 mW 1, 1 W 3, 5 W 5, 10 W 6, 25 W 8, 45/50 W 10). A byte reads as
+the highest level whose byte is not above it. So a stored channel keeps its level, a channel on 1 W (byte 3) moves
+down to -L, and a byte from another radio rounds down, never up. qdmr's steps land on min -L, low -L, mid M, high H,
+max H+. Settings that hold a level (VFO, master power, APRS) are remapped the same way when the count changes
+([settings-store.md](settings-store.md)): 100/250 mW and 1 W to -L, 5 W to L, 10 W to M, 25 W to H, the top to H+.
 
 The short check with the earlier fixed drives (1 W 509 / 892, 5 W 680 / 947; section 4 of the procedure, FM carrier,
 watts):
@@ -435,7 +434,7 @@ are then derived from the rows in force, the same way. The factory rows in the s
 |---|---|
 | Unit | the row byte, a "drive step": the DAC drive is the byte × 16 |
 | Range | UHF 28-218, VHF 55-218: one step over the band's zero point (440, 870) to the top level's bound (3500 / 16) |
-| Check at set | every value in range, and with them every level transmits at every point (the rows rise; 1 W fits under row 0). Else the radio stores nothing |
+| Check at set | every value in range, and with them every level transmits at every point (the rows rise; row 0 over -L). Else the radio stores nothing |
 | Storage | the power tuning sector at 0x01E000 (19.5): 64-byte records, `M9P1`, the 56 bytes (0 = the factory value), CRC-32. Appended; the newest valid one counts |
 | Check at start-up | a band whose stored values fail the check at set is ignored, and its factory rows apply. The view key `patune` says `ignored` |
 | Without factory rows | no level transmits, own values or not: an own value only stands in for a factory one |

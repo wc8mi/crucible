@@ -33,7 +33,13 @@ static const hal_flash_map_t map = {
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
 };
 
+#ifdef POWER_BYTES
+// A board whose levels changed and that set power_bytes for its old ones (board.h): stored levels are remapped, not reset
+static const uint8_t power_bytes[] = { 1, 5, 6, 8, 10 };
+const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5, .power_bytes = power_bytes };
+#else
 const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
+#endif
 
 static void boot(void)
 {
@@ -645,15 +651,15 @@ static void test_settings_gateway_upgrade(void)
 // Stored power levels count against the board's level count (power_levels): a record from before it (0), or from a
 // build whose board had another count, loads with the levels back to the defaults, since the same index may name a
 // higher power now; a record of this count keeps them
-static void power_record(uint32_t seq, uint8_t levels)
+static void power_record_with(uint32_t seq, uint8_t levels, uint8_t vfo, uint8_t vfo2, uint8_t master, uint8_t aprs)
 {
 	settings_t old;
 	settings_defaults(&old);
 	old.squelch = 3;
-	old.vfo_power = 4;
-	old.master_power = 4;
-	old.aprs_power = 5;
-	old.vfo2_power = 3;
+	old.vfo_power = vfo;
+	old.master_power = master;
+	old.aprs_power = aprs;
+	old.vfo2_power = vfo2;
 	old.power_levels = levels;
 	sim_flash_create(FLASH_SIZE, &map);
 	put_record(&map, 0, 0, seq, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
@@ -661,6 +667,11 @@ static void power_record(uint32_t seq, uint8_t levels)
 		   true);
 	put_record(&map, 0, 1, seq + 1u, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
 	boot();
+}
+
+static void power_record(uint32_t seq, uint8_t levels)
+{
+	power_record_with(seq, levels, 4, 3, 4, 5);
 }
 
 static void test_settings_power_levels(void)
@@ -671,7 +682,27 @@ static void test_settings_power_levels(void)
 	CHECK(board.power_count == 5);
 	settings_defaults(&s);
 	CHECK(s.power_levels == 5);
+#ifdef POWER_BYTES
+	// Six levels stored on the ten-step scale as 1, 3, 5, 6, 8, 10; the table keeps 1, 5, 6, 8, 10: level 1 (byte 3)
+	// goes down to 0, the others keep their power (0,1->0; 2->1; 3->2; 4->3; 5->4)
+	power_record_with(1, 6, 1, 1, 1, 2);
+	settings_read(&s);
+	CHECK(s.vfo_power == 0 && s.vfo2_power == 0 && s.master_power == 0 && s.aprs_power == 1 && s.power_levels == 5);
+	power_record_with(1, 6, 2, 3, 4, 6);
+	settings_read(&s);
+	CHECK(s.vfo_power == 1 && s.vfo2_power == 2 && s.master_power == 3 && s.aprs_power == 5 && s.power_levels == 5);
+	power_record_with(1, 6, 5, 0, SETTINGS_UNSET8, 0);
+	settings_read(&s);
+	CHECK(s.vfo_power == 4 && s.vfo2_power == 0 && s.master_power == SETTINGS_UNSET8 && s.aprs_power == 0);
+	// Nine levels store level + 1: 4 (byte 5) -> 1, 3 (byte 4) -> 0, APRS 5 (level 4) -> level 1
+	power_record(1, 9);
+	settings_read(&s);
+	CHECK(s.vfo_power == 1 && s.vfo2_power == 0 && s.master_power == 1 && s.aprs_power == 2 && s.power_levels == 5);
+	// A level past the old count, or a record from before the count (0), goes back to the default
+	static const uint8_t other[] = { 0, 2 };
+#else
 	static const uint8_t other[] = { 0, 2, 9 };	// an older record, then other counts
+#endif
 	for (unsigned i = 0; i < sizeof(other); i++) {
 		power_record(1, other[i]);
 		settings_read(&s);
@@ -1802,6 +1833,27 @@ static void test_settings_fm_rx_level(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Settings > Keys > Knob (Crucible; trim_flags bit 6): Channel in a new or older record, Volume kept across a load
+// beside the other bits
+static void test_settings_knob(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(!(d.trim_flags & SETTINGS_KNOB_VOLUME));
+
+	settings_t own = d, s;
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_KNOB_VOLUME | (SPEAKER_ALL << SETTINGS_SPEAKER_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_KNOB_VOLUME) && (s.trim_flags & SETTINGS_TRIM_VHF) &&
+	      ((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_ALL);
+	own.trim_flags = SETTINGS_TRIM_VHF;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(!(s.trim_flags & SETTINGS_KNOB_VOLUME));
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -2216,6 +2268,7 @@ int main(void)
 	test_settings_click_suppress();
 	test_settings_speaker();
 	test_settings_fm_rx_level();
+	test_settings_knob();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();

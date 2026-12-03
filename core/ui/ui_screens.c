@@ -639,6 +639,9 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (v->aprs_tx)
 		mw = "FM";
 	int lx = gfx_text(f, x, ty, mw, sfg);
+	// The knob steps zones (the Knob zones key function, not saved): first, so it shows beside any other word
+	if (s->knob_zone && strip_fits(f, lx, rx, TR(TOP_CHIP_ZONE, "ZONE")))
+		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ZONE, "ZONE"), swarn);
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);

@@ -398,8 +398,8 @@ static void link_section(dl_text_t *t)
 	ui_get_status(&u);
 	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.gps=%u\n", (unsigned)u.depth,
 		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
-	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
-		(unsigned)u.draws, u.dual);
+	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\nui.knob=%s\n", u.banner, u.toast,
+		u.query, (unsigned)u.draws, u.dual, u.knob);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\nui.backlight_level=%u\nui.backlight_ramp=%u\n", (unsigned)input_idle_ms(),
 		ui_backlight(), ui_backlight_level(), ui_backlight_ramping() ? 1u : 0u);
 	if (board.display != NULL && board.display->panel != NULL) {

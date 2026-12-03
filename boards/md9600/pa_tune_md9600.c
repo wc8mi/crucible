@@ -29,8 +29,9 @@ static const pa_tune_band_t bands[2] = {
 	[MD9600_UHF] = { "UHF", UHF_POINTS, uhf_hz, 28, 218 },
 	[MD9600_VHF] = { "VHF", VHF_POINTS, vhf_hz, 55, 218 },
 };
-// The factory's names for its rows (hardware-md9600.md 5.6): what the factory calls them, not measured power
-static const char *const row_names[MD9600_FACTORY_PA_ROWS] = { "5 W", "10 W", "25 W", "40 W" };
+// Each row by the level it places (L, M, H; H+ sits a step over the top row), with the factory's name beside it
+// (hardware-md9600.md 5.6): what the factory calls the row, not measured power
+static const char *const row_names[MD9600_FACTORY_PA_ROWS] = { "L (5 W)", "M (10 W)", "H (25 W)", "H+ (40 W)" };
 
 static uint8_t stored[MD9600_PA_TUNE_BYTES];	// as in the record: UHF rows x 9, then VHF rows x 5; 0 = factory
 static uint8_t own_tab[2][MD9600_FACTORY_PA_ROWS * MD9600_PA_POINTS_MAX];

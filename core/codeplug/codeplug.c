@@ -675,29 +675,16 @@ static bool builtin_channel(uint16_t number, channel_t *out)
 	return true;
 }
 
-// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer levels gets the scale spread over
-// them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one. Radios with 9 or more
-// levels read it as level n - 1, clamped to the top level
+// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x), read and written through the board's mapping
+// (board_power_level, board_power_byte: board_t.power_bytes, else the scale spread over its levels)
 static uint8_t power_from_byte(uint8_t n)
 {
-	uint8_t count = board.power_count;
-	uint8_t step = (uint8_t)(n - 1u);
-	if (count == 0 || count >= 9u) {
-		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
-	}
-	if (step > 9u) {
-		step = 9u;
-	}
-	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
+	return board_power_level(n);
 }
 
 static uint8_t power_to_byte(uint8_t level)
 {
-	uint8_t count = board.power_count;
-	if (count < 2u || count >= 9u) {
-		return (uint8_t)(level + 1u);
-	}
-	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
+	return board_power_byte(level);
 }
 
 bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)

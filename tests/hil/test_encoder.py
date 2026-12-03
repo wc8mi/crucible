@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The channel knob (docs/spec/hardware-dm1701.md 10.3, drivers/input/quadrature).
 
 test_knob_direction runs unattended: detents injected over the debug link go through the same UI code as the knob's,
@@ -52,6 +53,36 @@ def test_knob_direction(home):
     r.wait_for(lambda x: as_int(x["ui.focus"]) == first + 1, sections=("link",), what="focus down on forward")
     r.press("enc", DOWN, -1)
     r.wait_for(lambda x: as_int(x["ui.focus"]) == first, sections=("link",), what="focus up on backward")
+
+
+@pytest.mark.feature("home_knob")
+def test_knob_zones_key(home):
+    """The Knob: zones key function (docs/spec/ui.md 3): a press gives the knob the zones on Home, a detent steps the
+    zone, a second press gives the knob back its own job. Sent as its action over the debug link, so no side key needs
+    setting. No RF, no writes."""
+    r = home
+    s = link(r)
+    if "ui.knob" not in s:
+        skip("not_built", "firmware without the Home knob job (ui.knob)")
+    job = s["ui.knob"]
+    v = r.leave_vfo()
+    if as_int(v.get("zone_count"), 0) < 2:
+        skip("state", "needs two zones or more")
+    snap = r.snapshot()
+    zone = v["zone_index"]
+    try:
+        r.press("knob_zone")
+        time.sleep(0.3)
+        if link(r).get("ui.knob") != "zone":
+            skip("no_hw", "the radio has no channel knob (the key function only says so)")
+        r.press("enc", DOWN, 1)
+        r.wait_for(lambda x: x["zone_index"] != zone, what="the next zone on a forward detent")
+        r.press("knob_zone")
+        r.wait_for(lambda x: x.get("ui.knob") == job, sections=("link",), what=f"the knob back on {job}")
+    finally:
+        if link(r).get("ui.knob") == "zone":
+            r.press("knob_zone")
+        r.restore(snap)
 
 
 def _counts(r):
