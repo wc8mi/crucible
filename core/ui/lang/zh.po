@@ -1681,6 +1681,16 @@ msgid "No signal"
 msgstr "无信号"
 
 #: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LAT"
+msgid "Lat"
+msgstr "纬度"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LON"
+msgid "Lon"
+msgstr "经度"
+
+#: core/ui/ui_gps.c
 msgctxt "GPS_BODY_USED"
 msgid " used, "
 msgstr " 已用， "
@@ -1694,16 +1704,6 @@ msgstr " 可见"
 msgctxt "GPS_LABEL_SATS"
 msgid "Sats"
 msgstr "卫星"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LAT"
-msgid "Lat"
-msgstr "纬度"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LON"
-msgid "Lon"
-msgstr "经度"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_LABEL_ALT"

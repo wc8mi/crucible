@@ -190,6 +190,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "gps_sky", "ok 6 2 2" },
 	{ "gps_signal", "ok 6 2 3" },
 	{ "gps_grid", "ok 6 2 4" },
+#if CONFIG_GPS_UTM
+	{ "gps_utm", "posfmt:3 ok 6 2" },	// Status with the Position format UTM (UI_POS_UTM)
+#endif
 	{ "hotspot_info", "ok 6 3" },
 	{ "diagnostics", "ok 6 7" },
 	{ "roaming", "ok 6 6 1 wait:4000" },
