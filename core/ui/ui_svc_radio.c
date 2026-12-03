@@ -568,6 +568,11 @@ void ui_svc_say(uint8_t what)
 #endif
 
 #if CONFIG_VOICE_PROMPTS
+void ui_svc_say_text(uint32_t seq)
+{
+	radio_req_say(RADIO_SAY_TEXT, seq);
+}
+
 void ui_svc_say_stop(void)
 {
 	if (voice_busy()) {

@@ -22,6 +22,9 @@
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"		// ui_layout_init: a line of Chinese needs a taller font
 #include "fmt.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_text.h"
+#endif
 #include "i18n.h"
 #include "input/input.h"
 #include "radio/scan.h"
@@ -99,6 +102,10 @@ static bool hs_diag;	// hotspot mode: the diagnostics page instead of the Hotspo
 #endif
 static uint32_t emerg_id;
 static uint32_t last_key_ms;		// the last key press (auto lock)
+#if CONFIG_VOICE_PROMPTS
+static bool say_moved;			// a key since the last tick: say_screen looks at what it changed
+static void say_screen(void);
+#endif
 static bool lock_armed;			// last_key_ms holds a time (from the first tick)
 static uint32_t last_use_ms;		// the last key press or call (auto power off)
 static bool off_warned;			// the "switching off in 1 min" banner is up for this idle spell
@@ -2881,6 +2888,8 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	    ev->action != ACT_MONITOR && ev->action != ACT_MONITOR_HOLD && ev->action != ACT_SAY_AGAIN &&
 	    ev->action != ACT_SAY_STATUS)
 		ui_svc_say_stop();
+	if (ev->gesture != GESTURE_UP && ev->action != ACT_PTT)
+		say_moved = true;	// the next tick says what the key changed (say_screen)
 #endif
 #if CONFIG_KEY_ASSIGN
 	// A live key as Monitor: also while the keys are locked, and before the screens that hold radio actions back, so
@@ -3448,6 +3457,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_VOLUME_BAR
 	knob_tick(v);
 #endif
+#if CONFIG_VOICE_PROMPTS
+	say_screen();
+#endif
 	ui_svc_poll();
 	ui_svc_keys_poll();
 #if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP
@@ -3744,6 +3756,73 @@ static void draw_screen(void)
 	else
 		list_draw(d);
 }
+
+#if CONFIG_VOICE_PROMPTS
+// One part of the sentence in the slot
+static void say_put(voice_text_t *t, unsigned *p, voice_part_t kind, const char *text)
+{
+	if (*p >= VOICE_TEXT_PARTS || text == NULL || text[0] == '\0')
+		return;
+	t->kind[*p] = (uint8_t)kind;
+	str_copy(t->text[*p], VOICE_TEXT_LEN, text);
+	(*p)++;
+}
+
+// After a key, what it changed on a list screen (voice-prompts.md 10.2): a new screen's title and its focused row, a
+// new row's label and value, or a changed value. The text is the item's as stored, hashed by the radio task
+// (voice_text_hash); a data list's rows (one with a filter or a talk target) are names. Static item and slot: off
+// the UI task's stack. noinline: its frame stays off ui_app_tick's deepest path
+static __attribute__((noinline)) void say_screen(void)
+{
+	static ui_item_t it;
+	static struct { uint8_t scr, sp; uint16_t focus; uint32_t label, value; } said = { 0xFFu, 0, 0, 0, 0 };
+	if (!say_moved)
+		return;
+	say_moved = false;
+	if (voice_text_level() == 0u)
+		return;
+	const ui_frame_t *f = &stack[sp];
+	const ui_scr_def_t *d = ui_scr[f->scr];
+	if (!(d->flags & SF_LIST) || d->draw != NULL || d->count == NULL || d->item == NULL) {
+		said.scr = 0xFFu;	// off a list: the next list is new
+		return;
+	}
+	bool new_scr = f->scr != said.scr || sp != said.sp;
+	bool have = f->focus < d->count();
+	uint32_t lh = 0, vh = 0;
+	if (have) {
+		list_item(d, f->focus, &it);
+		lh = voice_text_hash(it.label);
+		vh = voice_text_hash(it.value);
+	}
+	bool new_row = new_scr || f->focus != said.focus || lh != said.label;
+	if (!new_row && vh == said.value)
+		return;
+	said.scr = f->scr;
+	said.sp = sp;
+	said.focus = f->focus;
+	said.label = lh;
+	said.value = vh;
+	voice_text_t *t = voice_text_begin();
+	unsigned p = 0;
+	if (new_scr) {
+		if (d->prefix != TR_NONE)
+			say_put(t, &p, VOICE_PART_PHRASE, tr(d->prefix));
+		if (d->title != NULL)
+			say_put(t, &p, VOICE_PART_NAME, d->title());
+	}
+	if (have) {
+		// A data list's row is a name (a channel, a contact, a zone, a message, a call): said alone, its details on
+		// the screen. Such a list filters or finds by name, or has a talk target and no numbered rows (a menu does)
+		bool data = (d->flags & (SF_FILTER | SF_FIND)) != 0 || (d->target != NULL && !(d->flags & SF_NUMBERED));
+		if (new_row)
+			say_put(t, &p, data ? VOICE_PART_NAME : VOICE_PART_PHRASE, it.label);
+		if (!data)
+			say_put(t, &p, VOICE_PART_VALUE, it.value);
+	}
+	ui_svc_say_text(voice_text_commit());
+}
+#endif
 
 static const char *focus_label(void)
 {

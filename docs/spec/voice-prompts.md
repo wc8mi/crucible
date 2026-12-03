@@ -18,12 +18,13 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Voice catalogs for other languages, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
 | Settings, Say again and Say status, the debug link's `vprompt` view and RADIO op, About (10) | Written, host tested |
 | Prompts the radio starts: channel, zone, mode and VFO changes, the scan stop, the caller; a key stops a prompt; DMR ducking (10.1) | Written, host tested |
-| Prompts for menu rows, values and typed text (levels 1 to 3) | Not written |
+| Prompts for menu titles, rows and values, the text slot (10.2) | Written, host tested |
+| Prompts for typed text and the talk target; composed rows split into a phrase and a name | Not written |
 | The flasher's Voice prompts page | Not written |
 
 `CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
 the firmware builds the reader, the decoder, the player, the sentence builder, the settings and the two key actions
-(10), and the prompts the radio starts by itself (10.1). Menus and typed text do not speak yet.
+(10), the prompts the radio starts by itself (10.1) and the menus' prompts (10.2). Typed text does not speak yet.
 
 ## 2. Keys
 
@@ -41,13 +42,25 @@ uses a `VOICE_` key:
 | `VOICE_WORD_<WORD>` | A word said as a word in a name ("REPEATER"). Aliases are more keys for the same clip ("RPT") |
 
 The firmware and the pack name a clip by a 32-bit FNV-1a hash (offset basis 0x811C9DC5, prime 0x01000193). A `VOICE_`
-key's clip is the hash of the key's ASCII. A `TR` key's clip is the hash of its English text, as `tr_en(id)` returns
-it (`voice_tr_hash`, `core/voice/voice_tr.h`): an English-only build has no key to hash, and a table of key hashes
-would cost flash in every build. Keys with the same English share one clip. In another language that is wrong where
-the two keys translate differently, so `voice_pack.py build` warns for the pack's language and `voice_pack.py
-collisions` for every catalog, naming both keys. A translated build could move to a table of the phrase list's keys
-later if the warnings show up in practice. The tool refuses two keys with one hash. A key the pack lacks is skipped, so a pack from a newer phrase
-list plays on older firmware, and the reverse.
+key's clip is the hash of the key's ASCII.
+
+A `TR` key's clip is the hash of the text the screen shows (`voice_text_hash`, `core/voice/voice_text.h`): the item's
+stored label or value, or the title, never the drawn or cut text. An English-only build has no key to hash, and a
+table of key hashes would cost flash in every build. Only what the draw adds or never says is left out:
+
+| Left out | Why |
+|---|---|
+| The shorter text alternates (`TEXT_ALT_NEXT` ... `TEXT_ALT_CLOSE`, font.h) | The first alternate is the whole text |
+| Spaces and font.h glyphs (0x80-0x88: an ellipsis, a dot, an arrow) at either end | Markers, not words. At the end, a byte that closes a three-byte UTF-8 character (a CJK catalog) is kept |
+| Case: ASCII letters are folded to lower case | A title in title case and a row in sentence case say the same words |
+
+The tool stores each `TR` key's clip under the hash of its English, as the radio stores it (one byte a character), and
+in a translated pack also under the hash of the key's translation in that language: an alias, so the radio finds the
+clip by the text it shows in either. Keys with the same English share the English entry, and each translation keeps
+its own clip. Two keys translated the same with different English share the translation's alias: the first key's clip
+says both. `voice_pack.py build` notes that for the pack's language, and `voice_pack.py collisions` for every catalog,
+as an info line. An alias equal to another entry's hash is left out. The tool refuses two keys with one hash. A key
+the pack lacks is skipped, so a pack from a newer phrase list plays on older firmware, and the reverse.
 
 ### 2.1 Phrase list
 
@@ -65,7 +78,7 @@ list plays on older firmware, and the reverse.
 | `alias` | On a `VOICE_WORD_` key only: other spellings of the word, capital letters only. The tool stores the clip once and adds an index entry `VOICE_WORD_<ALIAS>` for each |
 
 The tool refuses a malformed line, a key or alias listed twice, and two keys with one hash, naming the line. The
-0.10.0 list has the letters, digits and phonetic words in three places, the point, minus, megahertz and 29 name
+0.10.0 list has the letters, digits and phonetic words in three places, the point, minus, megahertz, watts, milliwatts and 29 name
 words. It has no whole numbers 10 to 100: numbers are read digit by digit (ADR 011, "Size of the English pack").
 
 ## 3. Codec
@@ -279,4 +292,43 @@ dropped when the scan leaves the channel first, or the user moves the radio. Eit
 A new key stops the prompt playing: every key press, long press or encoder step except PTT, Monitor, Monitor (hold), Say
 again and Say status. The UI sets the player's stop flag (`ui_svc_say_stop`), with no request. A key that moves the
 radio then starts its own prompt.
+
+### 10.2 Menus
+
+After a key, the UI's next tick looks at the list screen shown (`say_screen`, `core/ui/ui_app.c`) and says what the
+key changed, at any Voice prompts level but Off:
+
+| Change | Said |
+|---|---|
+| Another screen | Its title, then the focused row's label and value |
+| Another row | Its label and value |
+| The same row, another value | The value |
+
+A screen that draws itself (no list) says nothing. The radio reads the level from a mirror it keeps
+(`voice_text_level`), so the UI takes no copy of the settings.
+
+| Part | Spoken as |
+|---|---|
+| Title, a menu row's label (`VOICE_PART_PHRASE`) | Its clip. Else, if it starts with a number, as a value. Else nothing |
+| A row's value (`VOICE_PART_VALUE`) | Its clip. Else its number digit by digit, then its unit: a `VOICE_` key for a unit with no screen text (`%`, `W`, `mW`), else the unit's clip ("s", "dBFS"). Else nothing |
+| A data list's row: a channel, a contact, a zone, a message, a call (`VOICE_PART_NAME`) | As a name (9): words the pack has, the rest spelled. Its value is not said |
+
+A data list filters or finds by name (`SF_FILTER`, `SF_FIND`), or has a talk target and no numbered rows. A miss is
+silent and counts in `vprompt.missing`: a menu row is never spelled, and no error beep sounds. Spelling is for names,
+callsigns and typed text.
+
+**The text slot.** The UI hands the radio task the sentence in one static slot in `core/voice` (`voice_text_t`: 4
+parts of 44 bytes, each with its kind), so no copy lands on either task's stack. It is a sequence lock with one writer:
+
+1. The UI marks the seq odd (`voice_text_begin`), writes the parts in place, then stores the seq even with a release
+   barrier (`voice_text_commit`).
+2. It posts `RREQ_SAY` with `RADIO_SAY_TEXT` and the seq in `arg2`. This extends Say again's request; it is not a
+   second mechanism.
+3. The radio task checks the seq, copies the slot, then checks the seq again (`voice_text_take`). A seq that changed
+   means a newer sentence: this copy is torn or old, and is dropped. The newer one has its own request.
+
+**Coverage.** `uiFlowTestVoice`, given the English pack's hashes (`voice_pack.py tr-fixture ALL`), crawls the menus,
+goes down every list and checks every title, row and value said has a clip. A text built at run time with no text a
+pack could hold is listed in the test as silent by choice: "Talk to <target>" (to be split into the phrase and the
+name), messages and their ages, canned messages, and codeplug names shown as a setting's value.
 

@@ -211,6 +211,8 @@
 1 VOICE_POINT say="point"
 1 VOICE_MINUS say="minus"
 1 VOICE_MEGAHERTZ say="megahertz"
+2 VOICE_WATTS say="watts"
+2 VOICE_MILLIWATTS say="milliwatts"
 
 # Say status: "battery 80 percent"
 1 VOICE_BATTERY say="battery"

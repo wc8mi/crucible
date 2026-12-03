@@ -18,7 +18,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Voice prompts: the radio speaks its own changes** (Regula u80, builds with voice prompts). Level 1 says the channel
   number on a change and the mode; level 2 also the zone and channel names, the VFO frequency and the channel a scan
   stops on, once the call is over; level 3 also the caller after a received call. Any key stops a prompt. On DMR the
-  call plays 12 dB quieter while a prompt plays. Menus do not speak yet.
+  call plays 12 dB quieter while a prompt plays.
+- **Voice prompts: menus speak** (Regula u80, builds with voice prompts). At every level but Off, a key in a menu says
+  the new screen's title, the row you move to and its value, or a changed value. A list of channels, contacts, zones,
+  messages or calls says the name only. A text the pack has no clip for is silent, never spelled. Typed text and the
+  talk target do not speak yet. Voice packs now hold each clip under its translation too, so a translated radio finds
+  it.
 
 - **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
   the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room

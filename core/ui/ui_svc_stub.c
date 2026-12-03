@@ -101,6 +101,7 @@ WEAK bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out) { (void)pane; (void)ou
 WEAK void ui_svc_beep(uint8_t beep) { (void)beep; }
 WEAK void ui_svc_say(uint8_t what) { (void)what; }
 WEAK void ui_svc_say_stop(void) {}
+WEAK void ui_svc_say_text(uint32_t seq) { (void)seq; }
 WEAK bool ui_svc_voice_pack(char *out, size_t len) { (void)out; (void)len; return false; }
 WEAK void ui_svc_vibrate(uint8_t vibe) { (void)vibe; }
 WEAK void ui_svc_ptt_block(bool blocked) { (void)blocked; }
