@@ -19,6 +19,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   (WGS 84 zone, easting and northing in meters). The GPS **Status** page now shows the position in the chosen format,
   with the speed first; before, it always showed decimal degrees (and degrees, minutes, seconds on a tall screen).
   The projection is within a few cm of PROJ and adds about 1.3 KB of flash.
+- **Squelch per FM channel, and always open** (Regula u89, from DM32-nxdn-p25). The Codeplug Editor's channel
+  **Squelch** field now takes effect on the radio: **Radio Default**, a level from 1 to 21 (the radio's 1 to 9), or
+  the new **Always open**. Digital channels and the VFO keep the radio's default. An always-open channel still stops a
+  scan only on a signal. **Behavior change:** codeplugs from other tools that set the squelch byte (0x37) on FM
+  channels now apply it; before, the radio ignored it. A channel at 0 (Radio Default) behaves as before. A squelch
+  change saved with a long **OK** goes into the channel when the channel has its own level. CSV and qdmr carry the
+  field; a CSV without the Squelch column leaves each channel's squelch as it was.
 - **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
   with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
 

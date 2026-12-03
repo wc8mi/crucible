@@ -198,7 +198,7 @@ test("the dialog: a field changes only once ticked, says what it skips, and one 
 	assert.ok(d.apply.disabled, "nothing ticked: nothing to apply");
 	const sq = d.row("editor.col.squelch");
 	const select = sq.find((e) => e.tagName === "SELECT");
-	select.selectedIndex = 6;	// squelch 6
+	select.selectedIndex = 7;	// squelch 6 (after Radio Default and Always open)
 	select.dispatch("change");
 	const box = sq.find((e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
 	assert.ok(box.checked, "picking a value ticks the field");
