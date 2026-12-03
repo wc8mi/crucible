@@ -5149,6 +5149,16 @@ msgid "Talk now"
 msgstr "Hable ahora"
 
 #: core/ui/ui_menus.c
+msgctxt "MIC_TEST_RAISE_GAIN"
+msgid "Raise Mic gain"
+msgstr "Suba ganancia mic"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_LOWER_GAIN"
+msgid "Lower Mic gain"
+msgstr "Baje ganancia mic"
+
+#: core/ui/ui_menus.c
 msgctxt "MIC_TEST_NO_AUDIO"
 msgid "No mic audio"
 msgstr "Sin audio mic"

@@ -9041,12 +9041,27 @@ static int mt_bar(int x0, int y, int w, int h, const mic_test_view_t *m, bool sc
 }
 
 // "label value" with the value right-aligned, one small-font row
-static int mt_row(const font_t *f, int y, const char *label, const char *value, color_t c)
+static int mt_row(const font_t *f, int y, const char *label, color_t lc, const char *value, color_t c)
 {
 	int w = gfx_width();
-	gfx_text(f, 3, y, label, ui_col.dim);
+	gfx_text(f, 3, y, label, lc);
 	gfx_text(f, w - 3 - gfx_text_width(f, value), y, value, c);
 	return y + f->h + 1;
+}
+
+// The Mic gain row's label says what to do with it when the verdict asks for a change (the keys beside it change it);
+// with Mic AGC on the AGC holds the gain, so it stays the plain name
+static const char *mt_gain_label(const mic_test_view_t *m, bool *act)
+{
+	*act = true;
+	if (m->running && !mic_agc_on()) {
+		if (m->verdict == MIC_VERDICT_QUIET)
+			return TR(MIC_TEST_RAISE_GAIN, "Raise Mic gain");
+		if (m->verdict == MIC_VERDICT_LOUD || m->verdict == MIC_VERDICT_CLIP)
+			return TR(MIC_TEST_LOWER_GAIN, "Lower Mic gain");
+	}
+	*act = false;
+	return TR(SET_LABEL_MIC_GAIN, "Mic gain");
 }
 
 static void mt_db(sbuf_t *b, int db, bool valid)
@@ -9143,23 +9158,26 @@ static void mt_draw(void)
 		switch (r) {
 		case MT_SPEECH:
 			mt_db(&b, m.speech_db, m.running && m.verdict != MIC_VERDICT_TALK);
-			y = mt_row(f, y, TR(MIC_TEST_LEVEL, "Speech"), buf, ui_col.fg);
+			y = mt_row(f, y, TR(MIC_TEST_LEVEL, "Speech"), ui_col.dim, buf, ui_col.fg);
 			break;
 		case MT_PEAK:
 			mt_db(&b, m.peak_db, m.running);
-			y = mt_row(f, y, TR(MIC_TEST_PEAK, "Peak"), buf, m.running && m.peak_db >= -1 ? ui_col.tx : ui_col.fg);
+			y = mt_row(f, y, TR(MIC_TEST_PEAK, "Peak"), ui_col.dim, buf, m.running && m.peak_db >= -1 ? ui_col.tx : ui_col.fg);
 			break;
 		case MT_CLIPS:
 			sb_u32(&b, m.clips, 1);
-			y = mt_row(f, y, TR(MIC_TEST_CLIPS, "Clipped samples"), buf, m.clips ? ui_col.tx : ui_col.fg);
+			y = mt_row(f, y, TR(MIC_TEST_CLIPS, "Clipped samples"), ui_col.dim, buf, m.clips ? ui_col.tx : ui_col.fg);
 			break;
-		case MT_GAIN:
+		case MT_GAIN: {
+			bool act;
 			if (mic_agc_on())
 				sb_str(&b, "AGC");
 			else
 				sb_u32(&b, (uint32_t)ui_svc_setting_get(UI_SET_MIC_GAIN), 1);
-			y = mt_row(f, y, TR(SET_LABEL_MIC_GAIN, "Mic gain"), buf, ui_col.fg);
+			const char *gl = mt_gain_label(&m, &act);
+			y = mt_row(f, y, gl, act ? ui_col.warn : ui_col.dim, buf, ui_col.fg);
 			break;
+		}
 		case MT_PAUSED:
 			y = mt_note(f, y, TR(MIC_TEST_RX_PAUSED, "Receive paused, no RF"), false, ui_col.dim);
 			break;
