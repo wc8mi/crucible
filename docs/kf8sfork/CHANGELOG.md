@@ -83,8 +83,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   A stored volume becomes the nearest of the 32 steps at the same loudness (old 8 is now 16) and is saved in the new
   form at the next change.
   - DM-36: the knob has 32 levels on a smooth dB curve: +12 dB at the top, 1 dB a step over step 20 (0 dB) and about
-    1.6 dB a step below it, down to -31 dB; FM sets its fine gain in 32 even codes. **The middle of the knob (step
-    16, -7 dB) is about 6 to 7 dB quieter than before**: turn it up.
+    1.6 dB a step below it, down to -31 dB. FM sets its fine gain over codes 0 to 63, two codes a step: step 1 is
+    the chip's lowest fine gain, for quiet rooms, and the top is unchanged (#250, Regula u113). **The middle of the
+    knob (step 16, -7 dB) is about 6 to 7 dB quieter than before**: turn it up.
   - DM-1701 and MD-UV380: the knob already set the gain finely; the bar and the debug link's volume have 32 steps.
   - DM-32UV and MD-9600: the volume knob is analog, so nothing changes.
   - The volume bar is a solid bar where 32 segments would be too thin (the 128x64 screen, the knob's bar in the hint
