@@ -144,6 +144,12 @@ typedef struct {
 	// Optional, with mic_input: dB one step moves, for Mic input Auto's dead band (core/audio/mic_auto.h). 0 reads
 	// as 1
 	uint8_t mic_input_db;
+	// Optional, with mic_input: the FM transmit microphone as Mic input auto sees it (core/audio/mic_auto.h), where FM
+	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none; with any, power
+	// is their mean square from each block's mean (dsp/speech_meter.h speech_power) and peak their largest magnitude,
+	// both after the mic_input gain on the scale of the digital voice paths' PCM. The first call may only start the
+	// meter. Radio task only, polled during FM transmit. NULL = the loop holds in FM
+	unsigned (*fm_mic_level)(uint32_t *power, uint16_t *peak);
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;

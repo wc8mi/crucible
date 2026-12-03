@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Mic input Auto (docs/spec/radio-features.md 3.6, Mic input): a loop on the board's analog microphone input step
-// (hal_radio_t.mic_input) that runs while a digital voice path transmits. A block that reached the ADC's rail steps
+// (hal_radio_t.mic_input) that runs while the radio transmits. A block that reached the ADC's rail steps
 // the gain down at once; speech that stays quiet or loud for a second moves it a step toward MIC_AUTO_TARGET_DB. The
 // step it learns is kept (settings_t.mic_auto) so the next transmission, FM too, starts at the user's level. Each
-// voice path feeds it the raw mic, before any software gain, from its audio task; it calls no RTOS and touches no
+// voice path feeds it the raw mic, before any software gain, from its audio task; in FM, where no voice stream runs,
+// the radio task feeds it a board's measurement instead (hal_radio_t.fm_mic_level). It calls no RTOS and touches no
 // settings: a wanted step goes to the apply callback (the radio task applies it), and the UI saves the step after
 // the transmission.
 #ifndef RFOUNDRY_MIC_AUTO_H
@@ -30,6 +31,7 @@ typedef struct {
 	bool have_avg;
 	uint16_t clips;		// clipped blocks since start-up
 	uint16_t changes;	// steps the loop moved since start-up
+	uint16_t fm_reads;	// FM measurements fed since start-up (mic_auto_level with samples)
 } mic_auto_view_t;
 
 #if CONFIG_MIC_AUTO
@@ -41,6 +43,10 @@ void mic_auto_config(bool on, int8_t step, uint8_t step_db);
 void mic_auto_begin(void);
 // One raw mic block of n samples at 8 kHz (before any software gain)
 void mic_auto_block(const int16_t *mic, unsigned n);
+// One measurement of `samples` samples at 8 kHz, for a path without the PCM (FM transmit): their speech power
+// (dsp/speech_meter.h speech_power) and largest raw magnitude. The same loop and constants as mic_auto_block; the
+// time it counts is samples / 8 ms. Called from one task at a time with mic_auto_block
+void mic_auto_level(uint32_t power, uint16_t peak, unsigned samples);
 // The step in force (any task)
 int8_t mic_auto_step(void);
 bool mic_auto_on(void);
@@ -50,9 +56,10 @@ static inline void mic_auto_set_apply(void (*apply)(int8_t step)) { (void)apply;
 static inline void mic_auto_config(bool on, int8_t step, uint8_t step_db) { (void)on; (void)step; (void)step_db; }
 static inline void mic_auto_begin(void) {}
 static inline void mic_auto_block(const int16_t *mic, unsigned n) { (void)mic; (void)n; }
+static inline void mic_auto_level(uint32_t power, uint16_t peak, unsigned samples) { (void)power; (void)peak; (void)samples; }
 static inline int8_t mic_auto_step(void) { return 0; }
 static inline bool mic_auto_on(void) { return false; }
-static inline void mic_auto_view(mic_auto_view_t *out) { *out = (mic_auto_view_t){ false, 0, 0, false, 0, 0 }; }
+static inline void mic_auto_view(mic_auto_view_t *out) { *out = (mic_auto_view_t){ false, 0, 0, false, 0, 0, 0 }; }
 #endif
 
 #endif

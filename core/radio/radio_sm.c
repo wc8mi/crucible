@@ -18,6 +18,7 @@
 #include "radio/mic_gain.h"
 #endif
 #include "audio/rx_agc.h"
+#include "audio/mic_auto.h"
 #include "radio/digital_agc.h"
 #include "hal_dtmf.h"
 #include "hal_time.h"	// hal_micros: a scan stop's retune time
@@ -12144,6 +12145,38 @@ static void t3_kv_retry(radio_sm_t *sm)
 }
 #endif
 
+#if CONFIG_MIC_AUTO
+// Mic input auto in FM transmit (mic_auto.h, radio-features.md 3.6): FM sends no voice stream to feed the loop, so the
+// board's FM mic measurement does, each RADIO_FM_MIC_MS. The first reading of a transmission starts the board's meter
+// and the loop's timers. Tones on the air (the burst, the roger beep, DTMF, AFSK) can reach the same input, so their
+// readings are dropped
+static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->view.state != RS_TX || sm->view.ch.mode != RADIO_MODE_FM || board.radio->fm_mic_level == NULL ||
+	    !mic_auto_on()) {
+		sm->fm_mic_on = false;
+		return;
+	}
+	uint32_t power = 0;
+	uint16_t peak = 0;
+	if (!sm->fm_mic_on) {
+		sm->fm_mic_on = true;
+		sm->fm_mic_ms = now_ms;
+		mic_auto_begin();
+		(void)board.radio->fm_mic_level(&power, &peak);	// what it held from before the transmission is dropped
+		return;
+	}
+	if (now_ms - sm->fm_mic_ms < RADIO_FM_MIC_MS)
+		return;
+	sm->fm_mic_ms = now_ms;
+	unsigned n = board.radio->fm_mic_level(&power, &peak);
+	bool tones = sm->view.tone_burst || sm->view.roger || sm->view.dtmf != 0 ||
+		     (board.afsk != NULL && board.afsk->tx_busy != NULL && board.afsk->tx_busy());
+	if (!tones)
+		mic_auto_level(power, peak, n);
+}
+#endif
+
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
@@ -12167,6 +12200,9 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->burst_timed && !sm->burst_held && now_ms - sm->burst_ms >= RADIO_BURST_MIN_MS) {
 		tone_burst(sm, false, 0, now_ms);
 	}
+#endif
+#if CONFIG_MIC_AUTO
+	fm_mic_auto(sm, now_ms);
 #endif
 #if RADIO_SM_CW
 	cw_service(sm, now_ms);

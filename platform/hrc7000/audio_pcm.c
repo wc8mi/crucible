@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 PCM audio (audio_pcm.h): mic samples from the modem's PCM buffer, speaker samples to its prompt FIFO
 // (docs/spec/hardware-dm32.md 9; modem-hrc7000.md 3, 8.1, 8.4).
 //
@@ -28,6 +29,12 @@
 // measured on the same mic PCM. The first call turns the PCM interrupt on without the stream (the meter), and the
 // interrupt turns it off again once nobody has asked for METER_IDLE_BLOCKS halves. The stream and the meter share
 // AUDIO_CONTROL b4 and the interrupt: each turns them off only when the other isn't using them.
+//
+// FM mic level for Mic input auto (CONFIG_MIC_AUTO, hrc_audio_pcm_fm_mic, hal_radio_t.fm_mic_level): the same meter
+// also sums each half's speech power and keeps the largest raw sample, so the radio task can feed the loop in FM
+// transmit, where no voice stream runs. The codec ADC is the FM transmit input (modem-hrc7000.md 8.4), so these are
+// the samples the modulator sends, in the PCM path's own scale.
+#include <stdint.h>
 #include <string.h>
 #include "config.h"
 #include "audio_pcm.h"
@@ -41,6 +48,10 @@
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
+#if CONFIG_MIC_AUTO
+#include "dsp/speech_meter.h"
+#endif
+#define PCM_METER	(CONFIG_VOX || CONFIG_MIC_AUTO)	// the meter runs the interrupt without the stream
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
 #define AUDIO_TASK_STACK	1536	// words: the vocoder in the callback
@@ -81,11 +92,17 @@ static uint32_t gate_at;		// hrc_micros() at the last close
 static volatile uint32_t gates, loud_at_gate, ring_on_air;
 static bool isr_registered;
 
-#if CONFIG_VOX
-#define METER_IDLE_BLOCKS	100u	// halves (1 s) without a mic_level() call: the meter stops
-static miclevel_t meter;
+#if PCM_METER
+#define METER_IDLE_BLOCKS	100u	// halves (1 s) without a mic_level() or fm_mic() call: the meter stops
 static volatile bool meter_on;
-static volatile uint8_t meter_idle;	// halves since the last mic_level() call
+static volatile uint8_t meter_idle;	// halves since the last mic_level() or fm_mic() call
+#endif
+#if CONFIG_VOX
+static miclevel_t meter;
+#endif
+#if CONFIG_MIC_AUTO
+static uint64_t fm_power;		// the sum of each half's speech power since the last fm_mic() (ISR writes)
+static uint16_t fm_halves, fm_peak;	// halves in that sum, the largest raw sample magnitude
 #endif
 
 static volatile int16_t *const pcm_mic = (volatile int16_t *)C7_PCM_MIC_ADDR;
@@ -93,9 +110,25 @@ static volatile int16_t *const pcm_mic = (volatile int16_t *)C7_PCM_MIC_ADDR;
 static void isr_pcm_wr(void)
 {
 	hrc7000_wr(modem, C7_INTERP_CLEAR, C7_INT_PCM_WR);
-#if CONFIG_VOX
+#if PCM_METER
 	if (meter_on) {
+#if CONFIG_VOX
 		miclevel_block(&meter, pcm_mic, HALF);
+#endif
+#if CONFIG_MIC_AUTO
+		if (fm_halves < UINT16_MAX) {
+			uint16_t pk = fm_peak;
+			for (uint32_t i = 0; i < HALF; i++) {
+				int16_t v = pcm_mic[i];
+				uint16_t a = (uint16_t)(v < 0 ? -(int32_t)v : v);
+				pk = a > pk ? a : pk;
+			}
+			// The buffer holds still until the next interrupt, 10 ms on: read in place, no copy on this stack
+			fm_power += speech_power((const int16_t *)(uintptr_t)pcm_mic, HALF, NULL);
+			fm_peak = pk;
+			fm_halves++;
+		}
+#endif
 		if (++meter_idle >= METER_IDLE_BLOCKS) {
 			meter_on = false;	// nobody reads it (VOX off): the stream's use alone decides now
 			if (!running) {
@@ -416,7 +449,7 @@ void hrc_audio_pcm_stop(void)
 	fifo_settling = false;
 	hrc_timer_stop(TIMER_PCM);
 	block_cb = NULL;
-#if CONFIG_VOX
+#if PCM_METER
 	bool keep = meter_on;
 #else
 	bool keep = false;
@@ -459,6 +492,30 @@ void hrc_audio_pcm_reset_stats(void)
 	blocks = overruns = underruns = 0;
 }
 
+#if PCM_METER
+// The meter on (task level): the interrupt without the stream, every reading started again
+static void meter_start(void)
+{
+	isr_register();
+	uint32_t s = hrc_irq_save();
+#if CONFIG_VOX
+	miclevel_reset(&meter);
+#endif
+#if CONFIG_MIC_AUTO
+	fm_power = 0;
+	fm_halves = fm_peak = 0;
+#endif
+	meter_idle = 0;
+	meter_on = true;
+	if (!running) {
+		hrc7000_wr(modem, C7_INTERP_CLEAR, C7_INT_PCM_WR);	// a stale flag would count as a block at once
+	}
+	hrc_irq_enable(IRQ_PCM_WR, true);
+	hrc7000_audio_bits(modem, C7_AUDIO_PCM_MIC, 0);
+	hrc_irq_restore(s);
+}
+#endif
+
 #if CONFIG_VOX
 // hal_power_t.mic_level. Task level (the radio task's VOX poll, the debug link). The first call after the meter
 // stopped turns it on and returns 0: the level needs a block
@@ -471,17 +528,7 @@ uint8_t hrc_audio_pcm_mic_level(void)
 	if (meter_on) {
 		return meter.level;
 	}
-	isr_register();
-	uint32_t s = hrc_irq_save();
-	miclevel_reset(&meter);
-	meter_idle = 0;
-	meter_on = true;
-	if (!running) {
-		hrc7000_wr(modem, C7_INTERP_CLEAR, C7_INT_PCM_WR);	// a stale flag would count as a block at once
-	}
-	hrc_irq_enable(IRQ_PCM_WR, true);
-	hrc7000_audio_bits(modem, C7_AUDIO_PCM_MIC, 0);
-	hrc_irq_restore(s);
+	meter_start();
 	return 0;
 }
 
@@ -491,6 +538,35 @@ void hrc_audio_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, b
 	*peak = meter.peak;
 	*halves = meter.blocks;
 	*on = meter_on;
+}
+#endif
+
+#if CONFIG_MIC_AUTO
+// hal_radio_t.fm_mic_level. Task level (the radio task in FM transmit). The first call after the meter stopped turns
+// it on and returns 0; later calls return the samples measured since the call before, their mean speech power and
+// the largest raw sample, and start the sums again
+unsigned hrc_audio_pcm_fm_mic(uint32_t *power, uint16_t *peak)
+{
+	if (modem == NULL) {
+		return 0;
+	}
+	meter_idle = 0;
+	if (!meter_on) {
+		meter_start();
+		return 0;
+	}
+	uint32_t s = hrc_irq_save();
+	uint64_t sum = fm_power;
+	uint16_t n = fm_halves, pk = fm_peak;
+	fm_power = 0;
+	fm_halves = fm_peak = 0;
+	hrc_irq_restore(s);
+	if (n == 0) {
+		return 0;
+	}
+	*power = (uint32_t)(sum / n);
+	*peak = pk;
+	return (unsigned)n * HALF;
 }
 #endif
 
