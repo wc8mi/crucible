@@ -80,7 +80,7 @@
 // an RX tone and a squelch level over 0. It opens on the tone and any carrier (level 1's line, whatever the level) and
 // holds while the tone is heard, whatever the noise. With the tone lost (after the RADIO_TONE_OFF_POLLS debounce) and
 // the carrier still there it closes after RADIO_TSQ_GRACE_POLLS (250 ms): a moving radio loses the tone for 250-500 ms
-// in a fade (DM-36 log, 2026-12-03). The carrier gone closes at once: the noise past the level's fast close line with
+// in a fade (a field log, 2026-12-03). The carrier gone closes at once: the noise past the level's fast close line with
 // the strength within RADIO_TSQ_GONE_DB of the receiver's floor (sql_floor; the tone lost while no floor is known). A
 // fade's noise can read as high as an empty channel's, its strength doesn't fall to the floor (-90 against -100 dBm)
 #define RADIO_TSQ_GRACE_POLLS	10

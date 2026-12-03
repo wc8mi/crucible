@@ -356,8 +356,24 @@ current channel; it stays off on a board without the hook.
 
 ### 3.5 Squelch tail elimination
 
-No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
-with the tone debounce (8 polls) that keeps fades from chopping audio.
+No reverse burst or tone-loss signal from the other station is acted on yet, except by the Experimental squelch
+below; closing early on CTCSS loss conflicts with the tone debounce (8 polls) that keeps fades from chopping audio.
+
+**Experimental squelch** (internal; `CONFIG_SQL_TONE_HOLD`, `radio_settings_t.tone_hold`, Off by default; not in the
+user docs while it is tested). Only with the setting on, a squelch level other than 0, and an FM channel with an RX
+tone (not AM, not a broadcast or scan listen):
+
+| Case | Rule |
+|---|---|
+| Open | The tone (debounced) with the noise under level 1's open line, whatever the level |
+| Hold | While the tone is heard, at any noise |
+| Tone lost, carrier there | Closes after `RADIO_TSQ_GRACE_POLLS` (10, 250 ms) more polls; the tone back within them holds on |
+| Carrier gone | Closes on that poll, the speaker muted with it: the noise past the level's fast close line and the strength within `RADIO_TSQ_GONE_DB` (6 dB) of the floor; with no floor yet, the tone lost instead |
+| Tail flag | Closes at once when the board's `hal_radio_t.rx_tone_tail` reports a tail tone, a reverse burst or a DCS turn-off; no board reports one yet |
+
+A fade's noise can read as high as an empty channel's while its strength stays well over the floor, so noise alone
+can't tell a fade from an unkey. With the floor unknown or raised by local noise, an unkey can take the tone debounce
+(200 ms) to close. The debug link's core view counts opens, rides and closes by reason (`tsq.*`, `debuglink.md`).
 
 The noise squelch shortens the tail itself. It closes after `RADIO_SQL_CLOSE_POLLS` (2) polls over the close line
 (open threshold + `RADIO_SQL_HYST_DB`), 50 ms, but after one poll when the noise is `RADIO_SQL_FAST_CLOSE_DB` (12 dB)

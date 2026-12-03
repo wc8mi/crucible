@@ -2364,7 +2364,7 @@ static bool r_tone_tail(void)
 	return was;
 }
 
-// The Experimental squelch (radio_settings_t.tone_hold; radio_sm.h RADIO_TSQ_*), from the DM-36's log: a repeater at
+// The Experimental squelch (radio_settings_t.tone_hold; radio_sm.h RADIO_TSQ_*), from a field log: a repeater at
 // -90 dBm whose noise reads 56-75 and whose tone drops out for a few hundred ms, an empty channel at -100 dBm, 67-76
 static void tsq_signal(uint8_t noise, bool tone_on, int16_t rssi)
 {

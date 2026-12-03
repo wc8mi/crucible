@@ -4548,7 +4548,7 @@ msgstr "默认静噪"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_EXPERIMENTAL_SQUELCH"
 msgid "Experimental squelch"
-msgstr "实验静噪"
+msgstr "测试静噪"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"

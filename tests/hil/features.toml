@@ -735,3 +735,9 @@ switch = "SIGNAL_METER"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_signal.h", "core/ui/ui_screens.c", "core/ui/ui_dual.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/radio/radio_sm.c"]
 manual = ["Check the receive meter and source letter in analog and digital reception, correction in both bands, and return of ordinary controls after reception."]
+
+[feature.sql_tone_hold]
+switch = "SQL_TONE_HOLD"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio/radio_sm.c", "core/radio/radio_sm.h", "core/debuglink/debuglink_view.c"]
+manual = ["Turn on Experimental squelch, walk with a toned repeater in a fade: audio holds through tone dropouts, no squelch burst at the unkey; read tsq.* afterwards."]
