@@ -345,7 +345,10 @@ pending buffers also preserve both LCs when both reports arrive before voice. A 
 non-voice burst on that slot (LC header, terminator, CSBK, MBC, data header, PI header, idle; a header with a bad CRC
 too), by a filtered burst, and when the slot's voice ages out (390 ms without a voice burst), so a call that fades
 before a voice burst takes its LC doesn't name the next headerless caller. Receiver resets and a slot filter change
-discard both. A failed late-entry checksum invalidates only the reporting slot's pending LC.
+discard both. A failed late-entry checksum invalidates only the reporting slot's pending LC. A pending LC also goes
+only with a voice burst on its slot within 4 ticks (120 ms, `EMB_FRESH_TICKS`); an older one is dropped. The
+voice-age rule above needs a voice burst taken on the slot first, so an LC whose call stopped before any voice was
+taken there would otherwise wait for the next caller.
 
 Nothing here confirms that b19 at a late-entry interrupt with no deframe names the burst that completed the LC rather
 than the last burst deframed; that needs on-air confirmation with calls on both slots. It does not infer a DMR
