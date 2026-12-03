@@ -131,7 +131,7 @@ link and unlink as a menu, the radio as a D-STAR hotspot.
 | Stage | What | Ships |
 |---|---|---|
 | 1 | Receive on every radio: voice, the header's callsigns, slow-data text, D-PRS shown | 0.8.0 |
-| 2 | Transmit: voice, header, slow-data text, D-PRS | After the owner checks receive against the owner's own D-STAR radio and that radio decodes our voice cleanly. In 0.8.0 only if it passes in time |
+| 2 | Transmit: voice, header, slow-data text, D-PRS | After the owner checks receive against the owner's ID-52 and TH-D75, and both decode our voice cleanly. In 0.8.0 only if it passes in time |
 
 Stage 1 is the lowest risk and settles RAM early. It needs only the decoder, so the codec choice (Decision 3, A or B)
 waits for the encoder until stage 2.
@@ -222,9 +222,13 @@ the engine must fit what M17 left, measured with the first build.
   recorded D-STAR signal (no RF from the radio); with `--allow-rf`, a call from one Crucible radio to another, one
   HR_C6000 and one HR_C7000 each way; deviation and occupied bandwidth on the bench. The debug link gets a `dstar`
   view: header fields, sync count, frame errors, slow-data text.
-- **The owner, stage 1:** receive from Dave's D-STAR radio (model to fill in): voice, callsigns, text, D-PRS.
-- **The owner, stage 2:** Dave's D-STAR radio (model to fill in) decodes our voice cleanly; then a repeater or hotspot
-  with a reflector link, and D-PRS seen on APRS.
+- **The owner's radios:** an Icom ID-52 and a Kenwood TH-D75, so both makers' receivers are tested.
+
+  | Test | What |
+  |---|---|
+  | Reference | The ID-52 sends to the TH-D75: this sets what "clean" sounds like |
+  | Stage 1 | Each of them sends voice, callsigns, a slow-data message and D-PRS to a Crucible radio |
+  | Stage 2 | A Crucible radio sends to both: clean voice (against the reference), callsigns, late entry. Then a repeater or hotspot with a reflector link, and D-PRS seen on APRS |
 
 ## Options considered
 
@@ -245,7 +249,7 @@ the engine must fit what M17 left, measured with the first build.
 - 18-24 KB of flash per radio. RAM on the STM32F4 radios is the one to watch.
 - Kind 9 joins our registry; codeplugs from the fork's editor read their D-STAR channels.
 - A new FEC code in `core/fec` that other modes may use.
-- Transmit is binary FM with an RRC pulse, not true GMSK: interop rests on tests with Icom radios.
+- Transmit is binary FM with an RRC pulse, not true GMSK: interop rests on tests with Icom and Kenwood radios.
 
 ## Open questions and recommended answers
 
@@ -264,8 +268,7 @@ the engine must fit what M17 left, measured with the first build.
 7. **Our hotspot:** leave D-STAR out? Recommended: **yes**.
 8. **AMBE patents:** the first-generation AMBE codec is in RadioFoundry's tree under MIT, and IMBE is already in every
    Crucible image. Recommended: the owner confirms that shipping it for D-STAR is acceptable, as for IMBE.
-9. **A D-STAR radio for the end test: decided** (2026-12-03). The owner has one; its model goes in the HIL plan
-   (Decision 8).
+9. **D-STAR radios for the end test: decided** (2026-12-03). An Icom ID-52 and a Kenwood TH-D75 (Decision 8).
 
 ## Plan
 
