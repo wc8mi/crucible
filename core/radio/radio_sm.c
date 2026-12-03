@@ -6884,15 +6884,17 @@ static uint8_t *mdc_tone_buf(void)
 }
 
 // The ID sent at this point (CODEPLUG_ANI_PRE or _POST), 0 none. A channel with an ID of its own sends it when the
-// channel says; the FM VFO and FM channels without one send the radio-wide ID when the setting says
+// channel says; the FM VFO and FM channels without one send the radio-wide ID when the setting says. The XTS 3000
+// roger sends the ID at the end whatever they say
 static uint16_t mdc_tx_id(const radio_sm_t *sm, uint8_t when)
 {
 	const channel_t *ch = &sm->view.ch;
 	if (ch->mode != RADIO_MODE_FM || ch->kind != CODEPLUG_KIND_NONE)
 		return 0;
+	bool roger = when == CODEPLUG_ANI_POST && sm->set.fm_mdc_roger;
 	if (ch->ani_type == CODEPLUG_ANI_MDC1200 && ch->ani_id != 0)
-		return (ch->ani_opts & when) != 0 ? ch->ani_id : 0;
-	return (sm->set.fm_mdc_when & when) != 0 ? sm->set.fm_mdc_id : 0;
+		return (ch->ani_opts & when) != 0 || roger ? ch->ani_id : 0;
+	return (sm->set.fm_mdc_when & when) != 0 || roger ? sm->set.fm_mdc_id : 0;
 }
 
 // An ID is sent at this point and the board can
@@ -6900,6 +6902,12 @@ static bool mdc_wanted(const radio_sm_t *sm, uint8_t when)
 {
 	return mdc_tx_id(sm, when) != 0 && !sm->host_audio && !sm->hotspot && board.afsk != NULL &&
 	       board.afsk->tx_start != NULL;
+}
+
+// The XTS 3000 roger is on and an ID goes out at the end: it takes the roger beep's place
+static inline bool roger_by_mdc(const radio_sm_t *sm)
+{
+	return sm->set.fm_mdc_roger && mdc_wanted(sm, CODEPLUG_ANI_POST);
 }
 
 static bool mdc_send(radio_sm_t *sm, uint8_t arg, uint8_t phase, uint32_t now_ms)
@@ -6944,6 +6952,12 @@ static void mdc_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (post) {
 		fm_released(sm, true, false, now_ms);	// the roger beep and the tail, as if PTT were let go now
 	}
+}
+#else
+static inline bool roger_by_mdc(const radio_sm_t *sm)
+{
+	(void)sm;
+	return false;
 }
 #endif
 
@@ -7157,7 +7171,7 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 	beep_seg_t *g = sm->roger_seg;
 	uint8_t n;
 	if (out == SIG_OUT_DEFAULT) {
-		if (!sm->set.roger_beep) {
+		if (!sm->set.roger_beep || roger_by_mdc(sm)) {
 			return false;
 		}
 		g[0] = (beep_seg_t){ RADIO_ROGER_HZ1, RADIO_ROGER_STEP_MS };
@@ -7216,7 +7230,7 @@ static void roger_cancel(radio_sm_t *sm)
 // Without the chains: the roger beep alone, two fixed steps timed from roger_ms (no steps to keep in RAM)
 static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!sm->set.roger_beep || !tx_tone(RADIO_ROGER_HZ1)) {
+	if (!sm->set.roger_beep || roger_by_mdc(sm) || !tx_tone(RADIO_ROGER_HZ1)) {
 		return false;
 	}
 	sm->roger_ms = now_ms != 0 ? now_ms : 1;
@@ -9174,6 +9188,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->bcl = st->rs_bcl;
 	s->fm_mdc_id = st->mdc_id;
 	s->fm_mdc_when = st->mdc_when & SETTINGS_MDC_WHEN_MASK;
+	s->fm_mdc_roger = st->mdc_roger == 1u;
 	s->roger_beep = (st->rs_flags & SETTINGS_RS_ROGER_BEEP) != 0;
 	s->tx_inhibit = (st->rs_flags & SETTINGS_RS_TX_INHIBIT) != 0;
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
@@ -9205,6 +9220,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_bcl = s->bcl;
 	st->mdc_id = s->fm_mdc_id;
 	st->mdc_when = s->fm_mdc_when & SETTINGS_MDC_WHEN_MASK;
+	st->mdc_roger = s->fm_mdc_roger ? 1u : 0u;
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |

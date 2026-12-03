@@ -303,6 +303,7 @@ timing. The radio keeps these when switched off; a change applies at once.
 |---|---|---|---|
 | Send ID | Off, At start, At end, Start and end | Off | When the ID is sent: when you press **PTT**, when you let go, or both |
 | Own ID | None, 0001 to FFFF | None | The ID, four hex digits. **Up** and **Down** step the digit in brackets through 0 to F; digits type it and move on. 0000 is None: nothing is sent |
+| XTS 3000 roger | On, Off | Off | When you let go of **PTT** on FM, the radio sends the ID in place of the roger beep, as Motorola radios do: the channel's own ID, else this one, even when Send ID doesn't say At end. With no ID, the roger beep plays as before |
 
 #### Setting a TX level
 
