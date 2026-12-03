@@ -7821,9 +7821,17 @@ static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"
 static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
 	TRN(VALUE_15_MIN, "15 min") };
 // What the encoder does on Home (Settings > Keys > Knob, UI_SET_KNOB_HOME)
-static const int16_t v_knob_home[] = { UI_KNOB_CHANNEL, UI_KNOB_VOLUME, UI_KNOB_ZONE };
+static const int16_t v_knob_home[] = { UI_KNOB_CHANNEL, UI_KNOB_VOLUME, UI_KNOB_ZONE,
+#if CONFIG_DMR
+	UI_KNOB_TALKGROUP,
+#endif
+};
 static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(TITLE_VOLUME, "Volume"),
-	TRN(WORD_ZONE, "Zone") };
+	TRN(WORD_ZONE, "Zone"),
+#if CONFIG_DMR
+	TRN(WORD_TALKGROUP, "Talkgroup"),
+#endif
+};
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
 // emergency is hold to activate, so a long press only
@@ -7838,7 +7846,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 					 KEYFN_COPY_VFO, KEYFN_VFO_TOGGLE,
 #endif
 #if CONFIG_DMR
-					 KEYFN_CALL_BACK, KEYFN_TALK_LABEL,
+					 KEYFN_CALL_BACK, KEYFN_TALK_LABEL, KEYFN_TG_NEXT, KEYFN_TG_PREV,
 #endif
 #if CONFIG_DUAL_WATCH
 					 KEYFN_AB, KEYFN_DUAL_WATCH,
@@ -7866,6 +7874,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_DMR
 					     TRN(KEYFN_VALUE_CALL_BACK, "Call back"),
 					TRN(KEYFN_VALUE_TG_NAME_NUMBER, "TG name / number"),
+					TRN(KEYFN_VALUE_NEXT_TG, "Next talkgroup"), TRN(KEYFN_VALUE_PREV_TG, "Prev talkgroup"),
 #endif
 #if CONFIG_DUAL_WATCH
 					     TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
@@ -7886,7 +7895,7 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 					KEYFN_COPY_VFO, KEYFN_VFO_TOGGLE,
 #endif
 #if CONFIG_DMR
-					KEYFN_CALL_BACK, KEYFN_TALK_LABEL,
+					KEYFN_CALL_BACK, KEYFN_TALK_LABEL, KEYFN_TG_NEXT, KEYFN_TG_PREV,
 #endif
 #if CONFIG_DUAL_WATCH
 					KEYFN_AB, KEYFN_DUAL_WATCH,
@@ -7913,6 +7922,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #if CONFIG_DMR
 					    TRN(KEYFN_VALUE_CALL_BACK, "Call back"),
 					TRN(KEYFN_VALUE_TG_NAME_NUMBER, "TG name / number"),
+					TRN(KEYFN_VALUE_NEXT_TG, "Next talkgroup"), TRN(KEYFN_VALUE_PREV_TG, "Prev talkgroup"),
 #endif
 #if CONFIG_DUAL_WATCH
 					    TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),

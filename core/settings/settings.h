@@ -373,7 +373,7 @@ typedef struct {
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 // trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
-// 1 Volume (the bit a release before Zone set), 2 Zone; 3 is kept for a fourth job and reads Channel until then.
+// 1 Volume (the bit a release before Zone set), 2 Zone, 3 Talkgroup (DMR; ADR 010 D1).
 // nxdn_flags SETTINGS_KNOB_JOB_* holds the job the Selector toggle key chose while Knob sticky is on, in the same values
 #define SETTINGS_KNOB_SHIFT	6
 #define SETTINGS_KNOB_MASK	0xC0u

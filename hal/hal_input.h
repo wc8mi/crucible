@@ -35,7 +35,8 @@ typedef enum {
 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
 	ACT_SELECT_AB,		// Select normally; Home hold selects the other A/B memory or pane
 	ACT_KNOB_ZONE,		// the encoder on Home steps zones / back to its own job (a side key function, not saved)
-	ACT_SELECTOR_TOGGLE,	// the encoder's next job on Home: Channel, Volume, Zone (a side key function, Knob sticky)
+	ACT_SELECTOR_TOGGLE,	// the encoder's next job on Home: Channel, Volume, Zone, Talkgroup (a side key function, Knob sticky)
+	ACT_TG_NEXT, ACT_TG_PREV,	// DMR: the next / previous talkgroup of the channel's list (a side key function, ADR 010 D1)
 	ACT_COUNT
 } input_action_t;
 
