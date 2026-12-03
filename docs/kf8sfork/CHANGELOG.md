@@ -23,6 +23,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   the speaker only, never on air: M17 mutes the microphone while the permit plays, as the other modes already did.
   Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
   permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
+- **No talk permit tone on air in any digital mode** (Regula u108). A faint permit tone could be heard on M17 at the
+  start of a transmission. The microphone now stays muted until the tone has finished playing on the speaker and
+  100 ms more have passed, in DMR, NXDN, YSF, P25 and M17 alike. On radios that play the short permit before keying,
+  the first 100 ms or so after key-up go out as silence; start talking after the tone, as before. The debug link
+  shows the muted blocks for M17 too (`m17.tx_mic_muted`).
 - **MD-9600: transmit power tuning in the Codeplug Editor** (#181, Regula u70). Radio tab > **Power tuning...**, on
   radios whose firmware lists `PA_TUNE` (the MD-9600 first). A table per band of the factory rows' drive steps, with
   the factory value under each box; range and rising-row checks as you type; every change listed before **Store in

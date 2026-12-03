@@ -215,7 +215,8 @@ static void a_stop(void) { aud.started = false; aud.stops++; }
 static void a_pcm(bool on) { aud.pcm = on; }
 static uint8_t spk_routed;	// the last set hal_audio_t.speaker_route was given
 static void a_speaker_route(uint8_t set) { spk_routed = set; }
-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm,
+// Not const: test_ysf_mic_gate_blocked sets speaker_blocked for a while
+static hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm,
 					.speakers = SPEAKER_ALL, .speaker_route = a_speaker_route };
 
 static bool codec_present;
@@ -12509,6 +12510,7 @@ typedef struct {
 	void (*setup)(void);		// the mode's channel at zone position 2, its engine running
 	void (*heard)(bool played);	// a far radio's call to its end: one we play, or one shown only
 	void (*done)(void);
+	uint32_t (*muted)(void);	// the latest transmission's mic blocks the mic gate sent as silence
 } air_tones_mode_t;
 
 static uint32_t beeps_asked(void)
@@ -12578,6 +12580,18 @@ static void air_tones_one(const air_tones_mode_t *m)
 
 	// On air (or before keying): the permit, once
 	CHECK(air_tones_tx() == 1 && beep_last() == (early ? BEEP_TX_PERMIT_SHORT : BEEP_TX_PERMIT));
+	// The mic heard it (radio-features.md 4): on air, every block encoded from the one after its first to
+	// BEEP_ECHO_BLOCKS after its last goes out as silence (BEEP_TX_PERMIT is 7 blocks, plus a lead-in block), and
+	// nothing after. A voice path whose encoder starts during the beep (NXDN's) encodes fewer of them, never fewer than
+	// the tail. Before keying, keying waits for the beep, not for its tail: the rest of the tail mutes the first
+	// blocks, at most BEEP_ECHO_BLOCKS
+	uint32_t muted = m->muted();
+	printf("#   permit: %u mic blocks muted\n", (unsigned)muted);
+	if (early) {
+		CHECK(muted >= 1 && muted <= BEEP_ECHO_BLOCKS);
+	} else {
+		CHECK(muted >= BEEP_ECHO_BLOCKS && muted <= 8 + BEEP_ECHO_BLOCKS);
+	}
 	if (early) {
 		air_tones_hold();
 	}
@@ -12585,9 +12599,10 @@ static void air_tones_one(const air_tones_mode_t *m)
 	CHECK(air_tones_rx(m, true) == 1 && beep_last() == BEEP_CALL_END);
 	CHECK(air_tones_rx(m, false) == 0);
 
-	// Their switches off: none
+	// Their switches off: none, and the mic is never muted
 	air_tones_set(false, false);
 	CHECK(air_tones_tx() == 0);
+	CHECK(m->muted() == 0);
 	CHECK(air_tones_rx(m, true) == 0);
 	air_tones_set(true, true);
 
@@ -12672,6 +12687,12 @@ static void at_p25_heard(bool played)
 	run(600);
 	far_begin(P25_NAC_DEFAULT, 1001, false, 1);	// back to listening
 }
+static uint32_t at_p25_muted(void)
+{
+	p25_voice_stats_t v;
+	p25VoiceGetStats(&v);
+	return v.tx_mic_muted;
+}
 static void at_p25_done(void)
 {
 	far_stop();
@@ -12707,6 +12728,12 @@ static void at_nxdn_heard(bool played)
 	nxdn_engine_tx_stop(&nfar);
 	run(600);
 	nfar_begin(true, 1, 2001, false, 1);
+}
+static uint32_t at_ambe_muted(void)
+{
+	ambe_voice_stats_t v;
+	ambeVoiceGetStats(&v);
+	return v.tx_mic_muted;
 }
 static void at_nxdn_done(void)
 {
@@ -12745,6 +12772,19 @@ static void at_ysf_heard(bool played)
 	ysf_engine_tx_stop(&yfar);
 	run(600);
 	yfar_begin(12);
+}
+static uint32_t at_ysf_muted(void)
+{
+	// DN and VD on the AMBE voice path, VW on P25's: the one this transmission used
+	ambe_voice_stats_t a;
+	ambeVoiceGetStats(&a);
+#if CONFIG_YSF_VW
+	p25_voice_stats_t p;
+	p25VoiceGetStats(&p);
+	return sm.view.ysf.path == YSF_PATH_IMBE ? p.tx_mic_muted : a.tx_mic_muted;
+#else
+	return a.tx_mic_muted;
+#endif
 }
 static void at_ysf_done(void)
 {
@@ -12786,6 +12826,12 @@ static void at_m17_heard(bool played)
 	run(300);
 	CHECK(rx && heard_played == played);
 }
+static uint32_t at_m17_muted(void)
+{
+	radio_m17_stats_t v;
+	radio_m17_stats(&v);
+	return v.tx_mic_muted;
+}
 static void at_m17_done(void)
 {
 	aud.feed = false;
@@ -12795,25 +12841,54 @@ static void at_m17_done(void)
 }
 #endif
 
+#if CONFIG_YSF && CONFIG_DMR
+// A board whose audio path drops the speaker audio while DMR is on air (speaker_blocked) lifts the AMBE mic gate for
+// DMR only: YSF on the same voice path keeps it, a beep's echo muted (radio-features.md 4)
+static bool blocked_yes(void) { return true; }
+
+static void test_ysf_mic_gate_blocked(void)
+{
+	at_ysf_setup();
+	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
+	CHECK(gate != NULL);
+	if (gate != NULL) {
+		int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
+		beep_play(BEEP_KEY, 50, true);
+		CHECK(beep_mix(blk) && beep_mix(blk) && beep_mic_echo());
+		fake_audio.speaker_blocked = blocked_yes;
+		CHECK(radio_ysf_running() && gate());	// YSF: still muted
+		fake_audio.speaker_blocked = NULL;
+		CHECK(gate());
+		for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
+		}
+		CHECK(!gate());
+	}
+	at_ysf_done();
+}
+#endif
+
 static void test_air_tones(void)
 {
 	static const air_tones_mode_t modes[] = {
 #if CONFIG_P25
-		{ "P25", at_p25_setup, at_p25_heard, at_p25_done },
+		{ "P25", at_p25_setup, at_p25_heard, at_p25_done, at_p25_muted },
 #endif
 #if CONFIG_NXDN
-		{ "NXDN", at_nxdn_setup, at_nxdn_heard, at_nxdn_done },
+		{ "NXDN", at_nxdn_setup, at_nxdn_heard, at_nxdn_done, at_ambe_muted },
 #endif
 #if CONFIG_YSF
-		{ "YSF", at_ysf_setup, at_ysf_heard, at_ysf_done },
+		{ "YSF", at_ysf_setup, at_ysf_heard, at_ysf_done, at_ysf_muted },
 #endif
 #if CONFIG_M17
-		{ "M17", at_m17_setup, at_m17_heard, at_m17_done },
+		{ "M17", at_m17_setup, at_m17_heard, at_m17_done, at_m17_muted },
 #endif
 	};
 	for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
 		air_tones_one(&modes[i]);
 	}
+#if CONFIG_YSF && CONFIG_DMR
+	test_ysf_mic_gate_blocked();
+#endif
 }
 #endif
 

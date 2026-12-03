@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Beeps and alert tones (beep.h)
 #include <string.h>
 #include "radio/beep.h"
@@ -420,14 +421,27 @@ static bool mix_block(int16_t *spk)
 	return tone_mix(spk);
 }
 
-bool beep_mix(int16_t *spk)
+// Each block of whichever stream plays beeps (the voice stream's beep_mix, the own stream's callback): the echo starts
+// over while the beep sounds and while the board still holds its audio (hal_audio_t.spk_pending: the speaker plays it
+// later than the block that made it), then runs out. A count left when the own stream stops runs on in the voice
+// stream's first blocks: on a board whose talk permit plays before keying, the transmission's first mic blocks
+static void echo_block(bool on)
 {
-	bool on = mix_block(spk);
 	if (on) {
 		mix_echo = BEEP_ECHO_BLOCKS;
 	} else if (mix_echo != 0) {
-		mix_echo--;
+		if (aud != NULL && aud->spk_pending != NULL && aud->spk_pending()) {
+			mix_echo = BEEP_ECHO_BLOCKS;	// still on its way to the speaker: the tail starts once it has played
+		} else {
+			mix_echo--;
+		}
 	}
+}
+
+bool beep_mix(int16_t *spk)
+{
+	bool on = mix_block(spk);
+	echo_block(on);
 	return on;
 }
 
@@ -453,13 +467,16 @@ void beep_audio_block(const int16_t *mic, int16_t *spk, void *ctx)
 		}
 	}
 	bool on;
+	bool tone = false;
 	if (cb_lead < lead_target && beep_busy()) {
 		cb_lead++;
 		stats.leads++;
 		on = true;	// silence: the route settles before the tone
 	} else {
-		on = tone_mix(spk) || cb_idle < ROUTE_HOLD_BLOCKS;
+		tone = tone_mix(spk);
+		on = tone || cb_idle < ROUTE_HOLD_BLOCKS;
 	}
+	echo_block(tone);
 	if (!on) {
 		cb_lead = 0;
 	}

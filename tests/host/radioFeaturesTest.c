@@ -972,6 +972,70 @@ static void test_beep_custom(void)
 	CHECK(c >= 2 * 1500 * (60 * 8 - 60) / 8000 - 3 && c <= 2 * 1500 * (60 * 8 - 60) / 8000 + 3);
 }
 
+// The mic's echo of a beep (beep_mic_echo, the mic gate's: radio-features.md 4) lasts until the board has played all
+// of the beep (hal_audio_t.spk_pending) and BEEP_ECHO_BLOCKS more. A beep on its own stream counts too, and what is
+// left of its tail when that stream stops runs on in the voice stream's blocks: the talk permit played before keying
+static bool echo_pending;
+static bool e_pending(void) { return echo_pending; }
+
+static void test_beep_echo(void)
+{
+	static const hal_audio_t held = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .spk_pending = e_pending };
+	int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
+	memset(&aud, 0, sizeof(aud));
+	beep_init(&held);
+	for (int i = 0; i < 20; i++) {
+		beep_mix(blk);
+	}
+	CHECK(!beep_mic_echo());
+
+	// Mixed: the board still holds the beep's last blocks for three more (its buffers): the tail starts after them
+	beep_play(BEEP_KEY, 50, true);
+	int on = 0;
+	while (beep_mix(blk) && on < 10) {
+		on++;
+	}
+	CHECK(on == 2 && beep_mic_echo());	// 25 ms: two blocks; the third was quiet
+	echo_pending = true;
+	for (int i = 0; i < 3; i++) {
+		CHECK(!beep_mix(blk) && beep_mic_echo());
+	}
+	echo_pending = false;
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(beep_mic_echo());
+		beep_mix(blk);
+	}
+	CHECK(!beep_mic_echo());
+	// Speaker audio queued with no beep before it (a call's voice) holds nothing
+	echo_pending = true;
+	beep_mix(blk);
+	CHECK(!beep_mic_echo());
+	echo_pending = false;
+
+	// Its own stream: the echo from the block after the first tone block; the stream stops with the tail not over,
+	// and the voice stream that starts next (the transmission) mutes the rest of it, then opens
+	beep_play(BEEP_KEY, 100, false);
+	CHECK(aud.streaming);
+	beep_audio_block(mic, blk, NULL);	// lead-in: silence
+	CHECK(!beep_mic_echo());
+	beep_audio_block(mic, blk, NULL);
+	CHECK(beep_mic_echo());
+	beep_audio_block(mic, blk, NULL);	// the tone ends
+	beep_audio_block(mic, blk, NULL);	// one block of its tail
+	int left = 0;
+	for (; left < 20 && beep_mic_echo(); left++) {
+		beep_mix(blk);
+	}
+	CHECK(left == BEEP_ECHO_BLOCKS - 1);
+	CHECK(!beep_mic_echo());
+	for (int i = 0; i < 8; i++) {
+		beep_audio_block(mic, blk, NULL);
+		beep_service(false, 0);
+	}
+	CHECK(!aud.streaming && !beep_mic_echo());
+	beep_init(&fake_audio);
+}
+
 static void test_beep_module(void)
 {
 	memset(&aud, 0, sizeof(aud));
@@ -5497,6 +5561,7 @@ int main(void)
 	test_scan_step_reads();
 	test_battery_module();
 	test_beep_module();
+	test_beep_echo();
 	test_beep_sweep();
 	test_beep_custom();
 	test_vibe_module();
