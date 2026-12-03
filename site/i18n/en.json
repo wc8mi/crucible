@@ -2736,7 +2736,7 @@
  "editor.patune.file_bad": "This file is not a Crucible power tuning file.",
  "editor.patune.file_version": "This file has version {v} of the format. This page reads only version 1. Use a newer version of this page.",
  "editor.patune.file_board": "This file is for {file}, not for this radio ({board}). The page does not load it.",
- "editor.patune.file_shape": "The rows, bands or frequencies in this file are not the same as in this radio. The page does not load it.",
+ "editor.patune.file_shape": "This file has a different number of rows, or bands or frequencies that are not the same as in this radio. The page does not load it.",
  "editor.patune.differ_title": "Factory values differ",
  "editor.patune.differ_head": "This file is from a different radio. Its factory values are not the factory values of this radio:",
  "editor.patune.differ_band": "{band}: {n} factory values differ",

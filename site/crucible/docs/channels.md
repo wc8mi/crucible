@@ -238,7 +238,7 @@ To put the values back:
 | The file | Result |
 |---|---|
 | Is for a different type of radio | The page does not load it. |
-| Has rows, bands or frequencies that are not the same as the radio | The page does not load it. |
+| Has a different number of rows, or bands or frequencies that are not the same as the radio | The page does not load it. |
 | Has factory values that are not the factory values of this radio | The page shows a warning first. Click **Cancel**, or **Load anyway** to put the values in the boxes. |
 | Has a value outside the range | The page shows the value and an error. You cannot store it. |
 

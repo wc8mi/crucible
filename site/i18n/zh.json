@@ -2736,7 +2736,7 @@
  "editor.patune.file_bad": "此文件不是 Crucible 功率调整文件。",
  "editor.patune.file_version": "此文件使用格式版本 {v}。本页面只能读取版本 1。请使用本页面的较新版本。",
  "editor.patune.file_board": "此文件适用于 {file}，不适用于本电台（{board}）。页面不会加载它。",
- "editor.patune.file_shape": "此文件中的行、波段或频率与本电台不同。页面不会加载它。",
+ "editor.patune.file_shape": "此文件的行数与本电台不同，或其波段或频率与本电台不同。页面不会加载它。",
  "editor.patune.differ_title": "出厂值不同",
  "editor.patune.differ_head": "此文件来自另一台电台。其出厂值不是本电台的出厂值：",
  "editor.patune.differ_band": "{band}：{n} 个出厂值不同",

@@ -2736,7 +2736,7 @@
  "editor.patune.file_bad": "Este archivo no es un archivo de ajuste de potencia de Crucible.",
  "editor.patune.file_version": "Este archivo usa la versión {v} del formato. Esta página solo lee la versión 1. Use una versión más reciente de esta página.",
  "editor.patune.file_board": "Este archivo es para {file}, no para esta radio ({board}). La página no lo carga.",
- "editor.patune.file_shape": "Las filas, bandas o frecuencias de este archivo no son las mismas que las de esta radio. La página no lo carga.",
+ "editor.patune.file_shape": "Este archivo tiene un número distinto de filas, o bandas o frecuencias que no son las mismas que las de esta radio. La página no lo carga.",
  "editor.patune.differ_title": "Los valores de fábrica son distintos",
  "editor.patune.differ_head": "Este archivo es de otra radio. Sus valores de fábrica no son los de esta radio:",
  "editor.patune.differ_band": "{band}: {n} valores de fábrica distintos",

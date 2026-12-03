@@ -331,7 +331,9 @@ test("a file that can't be used is refused with the reason", async () => {
 	assert.deepEqual(load({ ...good, version: 2 }), { error: "file_version", params: { v: "2" } });
 	assert.deepEqual(load({ ...good, board: "RADIO-B", radio: "Test Radio B" }),
 		{ error: "file_board", params: { file: "Test Radio B", board: "RADIO-A" } });
-	assert.equal(load({ ...good, rows: ["a", "b", "c", "d"] }).error, "file_shape");
+	assert.equal(load({ ...good, rows: good.rows.slice(1) }).error, "file_shape", "a row fewer");
+	assert.equal(load({ ...good, rows: ["L (5 W)", "M (10 W)", "H (25 W)", "H+ (40 W)"] }).error, undefined,
+		"renamed rows load by position");
 	assert.equal(load({ ...good, unit: "DAC count" }).error, "file_shape");
 	const hz = structuredClone(good);
 	hz.bands[1].hz[0] = 401000000;

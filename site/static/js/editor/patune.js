@@ -99,7 +99,10 @@ export function fromFile(text, { info, data, board }) {
 	if (!f || typeof f !== "object" || f.format !== FILE_FORMAT) return { error: "file_bad" };
 	if (f.version !== FILE_VERSION) return { error: "file_version", params: { v: String(f.version) } };
 	if (f.board !== board) return { error: "file_board", params: { file: String(f.radio || f.board), board: String(board) } };
-	if (f.unit !== info.unit || !same(f.rows, info.rows) || !Array.isArray(f.bands) || f.bands.length !== info.bands.length) {
+	// rows match by position, not by name: the firmware may rename a row ("25 W" became "H (25 W)") and a file from
+	// either firmware must still load. The row names in the file are for a person.
+	if (f.unit !== info.unit || !Array.isArray(f.rows) || f.rows.length !== info.rows.length ||
+	    !Array.isArray(f.bands) || f.bands.length !== info.bands.length) {
 		return { error: "file_shape" };
 	}
 	const own = [], differ = [];
