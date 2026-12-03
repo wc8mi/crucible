@@ -281,7 +281,7 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
             "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "mdc_id": 120, "mdc_when": 121, "mdc_roger": 122,
-            "tone_hold": 39}
+            "tone_hold": 125}
 
 
 class DebugLinkError(Exception):
