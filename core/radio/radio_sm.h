@@ -236,6 +236,7 @@ typedef enum {
 	RREQ_MIC,		// arg RADIO_MIC_INPUT (arg2: hal mic_input steps)
 	RREQ_M17_SET,		// radio_task.c: the same for M17 (radio_m17_set_settings)
 	RREQ_DUAL_HEAR_ALL,	// dual watch: arg = the channel (0 A, 1 B) to latch hear all on, while the receiver is on it
+	RREQ_MIC_TEST,		// the mic level tester (CONFIG_MIC_TEST): arg RADIO_MIC_TEST_*; never keys the transmitter
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -418,6 +419,13 @@ typedef struct {
 	bool p25_parrot;
 	bool p25_parrot_capture;
 #endif
+#if CONFIG_MIC_TEST
+	bool mic_test;			// the mic level tester holds the receiver (RREQ_MIC_TEST)
+	bool mic_test_stalled;		// its stream stopped delivering blocks: stopped, the receiver still held
+	uint8_t mic_test_stall_polls;
+	uint32_t mic_test_blocks;	// the stream's block count at the last poll
+#endif
+	int8_t mic_input_steps;		// the last RREQ_MIC input (hal mic_input), applied again by the mic tester
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
 	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant

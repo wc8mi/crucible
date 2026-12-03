@@ -171,7 +171,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MIC_TEST
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -2444,6 +2444,9 @@ void ui_app_init(void)
 	ev_head = ev_tail = 0;
 	sp = 0;
 	stack[0].scr = SCR_HOME;
+#if CONFIG_RSSI_GRAPH
+	ui_rssi_reset();
+#endif
 	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
 		ui_svc_apply(id, ui_svc_setting_get(id));
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
@@ -2503,6 +2506,13 @@ bool ui_app_take_backlight_reapply(void)
 }
 #endif
 bool ui_app_power_off_due(void) { return power_off_due; }
+
+#if CONFIG_RSSI_GRAPH
+bool ui_app_rssi_graph_open(void)
+{
+	return stack[sp].scr == SCR_RSSI_GRAPH && !view->hotspot;
+}
+#endif
 
 static uint16_t clamp_u16(int32_t v) { return (uint16_t)(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
 
@@ -2727,6 +2737,13 @@ void ui_app_key(const input_event_t *ev)
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
+#if CONFIG_MIC_TEST
+	// The tester holds the receiver: radio actions (Emergency, the monitor, a mode or channel key) wait until it
+	// closes. PTT goes to the radio core, which ignores it meanwhile
+	if (stack[sp].scr == SCR_MIC_TEST && ev->action != ACT_BACK && ev->action != ACT_SELECT &&
+	    ev->action != ACT_PTT && ev->action != ACT_ENC_STEP && !is_nav(ev) && !lock_key)
+		return;
+#endif
 #if CONFIG_P25_PARROT
 	// Keep the diagnostic on screen and skip radio actions, including Emergency. PTT still tracks the key state.
 	if (stack[sp].scr == SCR_P25_PARROT && ev->action != ACT_BACK && ev->action != ACT_SELECT &&
@@ -3173,6 +3190,22 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		dirty = true;
 	}
 #endif
+#if CONFIG_MIC_TEST
+	static uint32_t mic_test_draw_ms;
+	if (stack[sp].scr == SCR_MIC_TEST) {
+		if (ui_svc_mic_test_state() == MIC_TEST_REFUSED) {
+			ui_pop();
+			ui_toast(TR(MIC_TEST_UNAVAILABLE, "Not now: the radio is busy"));
+		} else if (now_ms - mic_test_draw_ms >= 100u) {
+			mic_test_draw_ms = now_ms;
+			ui_dirty();
+		}
+	}
+#endif
+#if CONFIG_RSSI_GRAPH
+	if (ui_app_rssi_graph_open())
+		ui_rssi_tick(v, now_ms);	// the receiver's own view: in dual watch, the side it is on
+#endif
 #if CONFIG_P25_PARROT
 	static uint32_t parrot_draw_ms;
 	if (stack[sp].scr == SCR_P25_PARROT) {
@@ -3550,6 +3583,7 @@ void ui_app_status(ui_app_status_t *s)
 		s->toast = toast_text;
 	}
 	s->query = stack[sp].scr == SCR_FIND ? ui_find_query() : (d->flags & SF_FILTER) ? filter_keys : "";
+	s->row = focus_label();
 	s->draws = draws;
 	s->strip_drawn = strip_ok;
 #if CONFIG_DUAL_WATCH
