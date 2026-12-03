@@ -4427,6 +4427,16 @@ static void test_battery(void)
 	start();
 	run(1500);
 	CHECK(sm.view.battery == RADIO_BATT_OK && sm.view.battery_mv == 8000 && sm.view.battery_pct == 50);
+	// A change of a tenth of a volt is published (Tools > Diagnostics shows it); a smaller one is only recorded
+	uint32_t serial = sm.serial;
+	hw.battery_mv = 8030;
+	run(2000);
+	CHECK(sm.view.battery_mv == 8030 && sm.serial == serial);
+	hw.battery_mv = 8060;
+	run(2000);
+	CHECK(sm.view.battery_mv == 8060 && sm.serial != serial);
+	hw.battery_mv = 8000;
+	run(2000);
 	beep_stats_t b0, b1;
 	beep_get_stats(&b0);
 	hw.battery_mv = 6300;

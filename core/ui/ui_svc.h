@@ -16,6 +16,7 @@
 #include "i18n.h"
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
+#include "audio/mic_test.h"
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
@@ -39,6 +40,10 @@
 #endif
 // The channel editor writes a channel's own block for these modes (ui_air_conv_t)
 #define UI_AIR_CONV	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
+
+// Position format values stored in settings_t.pos_format
+enum { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID, UI_POS_UTM };
+#define UI_POS_FORMAT_MAX (CONFIG_GPS_UTM ? UI_POS_UTM : UI_POS_GRID)
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -817,6 +822,13 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 bool ui_svc_home_key_moves(uint8_t action, bool hold);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
+
+#if CONFIG_MIC_TEST
+// The mic level tester (radio.h RADIO_MIC_TEST_*): a command, its request state (MIC_TEST_*) and its meter
+bool ui_svc_mic_test(uint8_t command);
+uint8_t ui_svc_mic_test_state(void);
+void ui_svc_mic_test_view(mic_test_view_t *out);
+#endif
 
 #if CONFIG_P25_PARROT
 bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target);

@@ -5524,6 +5524,27 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 	gfx_text(f, 0, y, buf, ui_col.fg);
 	y += f->h;
 
+	// The measured voltage to a tenth of a volt (lyra XE1POC's fork, CREDITS.md): the battery with its percentage, or the
+	// DC input of a radio without one; no line on a radio that measures neither
+	board_volts_t volts = board_volts();
+	uint16_t mv = volts == BOARD_VOLTS_BATTERY ? v->battery_mv : v->supply_mv;
+	if (volts != BOARD_VOLTS_NONE && mv != 0) {
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, volts == BOARD_VOLTS_BATTERY ? "batt " : "supply ");
+		uint32_t dv = (mv + 50u) / 100u;
+		sb_u32(&b, dv / 10u, 1);
+		sb_chr(&b, '.');
+		sb_u32(&b, dv % 10u, 1);
+		sb_str(&b, " V");
+		if (volts == BOARD_VOLTS_BATTERY && v->battery_pct != 0) {
+			sb_chr(&b, ' ');
+			sb_u32(&b, v->battery_pct, 1);
+			sb_chr(&b, '%');
+		}
+		gfx_text(f, 0, y, buf, ui_col.fg);
+		y += f->h;
+	}
+
 	diag_lines_per_page = 0;
 	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= gfx_height() - f->h; i++) {
 		diag_lines_per_page++;

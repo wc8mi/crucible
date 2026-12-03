@@ -4,6 +4,7 @@
 // The radio core's state machine (core/radio/radio_sm.c) against a fake board and a fake codeplug
 #include "input/input.h"
 #include "input/keyassign.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "board.h"
@@ -28,6 +29,8 @@
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
 #include "radio/mic_gain.h"
+#include "audio/mic_test.h"
+#include "dsp/mic_meter.h"
 #include "radio/digital_agc.h"
 #include "dsp/tx_level.h"
 #include "dsp/mic_gain.h"
@@ -199,6 +202,7 @@ static struct {
 	int starts, stops;
 	bool pcm;
 	bool feed;		// run() hands the callback a 20 ms microphone block, as a driver does (off: no blocks)
+	const int16_t *mic;	// that block (NULL: silence)
 	audio_block_cb_t cb;
 	void *ctx;
 } aud;
@@ -2528,7 +2532,7 @@ static void run(uint32_t ms)
 		if (aud.feed && aud.started && aud.cb != NULL && now % 20 == 0) {
 			static const int16_t mic[AUDIO_BLOCK_SAMPLES];
 			int16_t spk[AUDIO_BLOCK_SAMPLES];
-			aud.cb(mic, spk, aud.ctx);
+			aud.cb(aud.mic != NULL ? aud.mic : mic, spk, aud.ctx);
 		}
 		if (now % RADIO_TICK_MS == 0) {
 			radio_sm_tick(&sm, now);
@@ -4905,6 +4909,15 @@ bool radio_req_p25_parrot(uint8_t command, bool agc, int8_t target)
 }
 uint8_t radio_p25_parrot_state(void) { return sm.p25_parrot ? P25_PARROT_READY : P25_PARROT_OFF; }
 #endif
+#if CONFIG_MIC_TEST
+bool radio_req_mic_test(uint8_t command)
+{
+	radio_req_t r = { .type = RREQ_MIC_TEST, .arg = command };
+	radio_sm_request(&sm, &r, now);
+	return command != RADIO_MIC_TEST_OPEN || sm.mic_test;
+}
+uint8_t radio_mic_test_state(void) { return sm.mic_test ? MIC_TEST_ON : MIC_TEST_OFF; }
+#endif
 void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
 void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
 #if CONFIG_SATELLITE_TLE
@@ -5515,6 +5528,41 @@ static void test_ui_glue(void)
 	CHECK(!sm.view.temporary && d->ts == 2 && d->cc == 9);
 	chans[4].timeslot = 1;
 	chans[4].color_code = 2;
+	reload_channel();
+	// FM squelch: a save changes the radio default on a channel at 0, as before; on a channel with its own squelch
+	// (codeplug byte 0x37) it goes into the channel, the radio's n as 2n (always open as 22), so it doesn't snap back
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	req(RREQ_SQUELCH, 1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_DEFAULT && ui_svc_setting_get(UI_SET_SQUELCH) == RADIO_SQUELCH_DEFAULT + 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT + 1 && !sm.view.temporary);
+	ui_svc_setting_set(UI_SET_SQUELCH, RADIO_SQUELCH_DEFAULT);
+	ui_svc_apply(UI_SET_SQUELCH, RADIO_SQUELCH_DEFAULT);
+	chans[1].squelch = 10;			// the radio's 5
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.squelch == 5);
+	for (int k = 0; k < 5; k++)
+		req(RREQ_SQUELCH, -1);
+	CHECK(sm.view.squelch == 0 && sm.view.temporary);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_OPEN && ui_svc_setting_get(UI_SET_SQUELCH) == RADIO_SQUELCH_DEFAULT);
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	req(RREQ_SQUELCH, 1);
+	req(RREQ_SQUELCH, 1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[1].squelch == 6 && sm.view.squelch == 3 && !sm.view.temporary);
+	chans[1].squelch = CODEPLUG_SQUELCH_DEFAULT;
 	reload_channel();
 	// The channel editor's whole channel (ui_svc_write_channel): numbers out of range are refused, a write in
 	// progress refuses the next, the channel in use drops its temporary changes. So does a write of another channel:
@@ -6417,7 +6465,7 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 99999) && ui_svc_setting_get(UI_SET_AUTO_LOCK_S) == 3600);
 	CHECK(ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 10) && ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 200);
 	CHECK(ui_svc_setting_set(UI_SET_REPEAT_MS, 5000) && ui_svc_setting_get(UI_SET_REPEAT_MS) == 1000);
-	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == 2);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == UI_POS_FORMAT_MAX);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
@@ -8182,6 +8230,90 @@ static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
 	return false;
 }
 #endif
+
+// A channel's own FM squelch (codeplug byte 0x37, from lyra XE1POC's channel-squelch patch, CREDITS.md): it wins over
+// the radio default; always open is level 0; a temporary change counts against it and clears back to it; 1-21 is the
+// radio's 1-9 as (n+1)/2. A digital channel and the VFO keep the radio default
+static void test_channel_squelch(void)
+{
+	// 0, as every codeplug before the byte was read: the radio default, as today, on load, restart and a new default
+	setup_codeplug();
+	start();
+	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_DEFAULT && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT + 1 && sm.view.temporary);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
+
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+	rx_signal(UINT8_MAX, false);		// no carrier at all: open anyway
+	poll_for(2 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	rx_signal(120, true);
+	boot();
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+
+	req(RREQ_ZONE_POS, 1);			// a channel at 0 still follows the radio setting
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == 0);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == 1 && sm.view.temporary);
+	req(RREQ_SQUELCH, -1);			// back at the channel's own 0: nothing temporary left
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+
+	chans[1].squelch = 4;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == 2);
+	chans[1].squelch = 21;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_MAX);
+	chans[1].squelch = 1;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == 1);
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN + 1u;	// not a value the codeplug reader hands over; the default if it did
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
+	chans[4].squelch = CODEPLUG_SQUELCH_OPEN;	// on a digital channel the byte changes nothing
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	chans[4].squelch = CODEPLUG_SQUELCH_DEFAULT;
+
+#if CONFIG_SCAN
+	// An always-open channel in a scan: noise alone never stops the scan there; a carrier does
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	rx_signal(UINT8_MAX, false);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	unsigned visits = 0;
+	bool was = false, held = false;
+	for (uint32_t t = 0; t < 8000u; t += RADIO_POLL_MS) {
+		run(RADIO_POLL_MS);
+		bool here = !sm.view.vfo && sm.view.channel_number == 1;
+		visits += here && !was;
+		was = here;
+		held |= sm.view.scan_phase == SCAN_PH_HOLD;
+	}
+	CHECK(visits >= 2 && !held && sm.view.scan == SCAN_ZONE);
+	rx_signal(10, true);			// a carrier: the scan stops
+	for (uint32_t t = 0; t < 4000u && sm.view.scan_phase != SCAN_PH_HOLD; t += RADIO_POLL_MS)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+	req(RREQ_SCAN, RSCAN_STOP);
+	rx_signal(120, true);
+#endif
+	setup_codeplug();
+}
 
 #if CONFIG_P25
 // ---- P25 conventional in the radio core (docs/spec/p25.md 7): the far radio is a P25 engine on the other fake
@@ -15539,6 +15671,118 @@ static void test_detour(void)
 }
 #endif
 
+#if CONFIG_MIC_TEST
+static bool mt_route;
+static void mt_pcm_mic_route(bool on) { mt_route = on; }
+static int8_t mt_mic_gain_db;
+static void mt_mic_gain(int8_t db) { mt_mic_gain_db = db; }
+
+// The mic level tester (radio.h RADIO_MIC_TEST_*): it takes the receiver with the transmitter off, meters what digital
+// voice would send, follows Mic gain at once, and gives the receiver back as it was on every way out
+static void test_mic_test(void)
+{
+	setup_codeplug();
+	start();
+	static int16_t talk[AUDIO_BLOCK_SAMPLES];
+	for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++)	// 200 Hz at -30 dBFS RMS on a large DC offset
+		talk[i] = (int16_t)(lrint(1466.0 * sin(2 * M_PI * i / 40.0)) + 1180);
+	uint32_t hz = hw.rx_hz;
+	radio_mode_t mode = hw_mode;
+	int keyed = hw.tx_calls;
+	CHECK(mode == RADIO_MODE_FM);
+	fake_radio.pcm_mic_route = mt_pcm_mic_route;
+
+	// Refused while PTT is held
+	req(RREQ_PTT, 1);
+	CHECK(!radio_req_mic_test(RADIO_MIC_TEST_OPEN) && !sm.mic_test && !aud.started);
+	req(RREQ_PTT, 0);
+	run(500);
+	keyed = hw.tx_calls;
+
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_OPEN));
+	CHECK(sm.mic_test && hw_mode == RADIO_MODE_DMR && aud.started && mt_route && hw.rx_hz == hz);
+	aud.feed = true;
+	aud.mic = talk;
+	run(2000);
+	mic_test_view_t v;
+	mic_test_view(&v);
+	CHECK(v.running && v.blocks >= 90 && v.clips == 0 && v.gain_db == 0);
+	CHECK(v.speech_db >= -31 && v.speech_db <= -29 && v.verdict == MIC_VERDICT_GOOD);
+
+	// PTT, a channel step and the scan wait; nothing keys
+	req(RREQ_PTT, 1);
+	req(RREQ_CH_STEP, 1);
+	run(200);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(sm.mic_test && hw.tx_calls == keyed && !hw.keyed && sm.view.channel_number == 1);
+
+	// Mic gain the core adds in software: the reading follows at once
+	radio_set_mic_gain(8);
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_GAIN));
+	run(40);
+	mic_test_view(&v);
+	CHECK(v.gain_db == 6 && v.speech_db >= -25 && v.speech_db <= -23);
+	// A board that sets Mic gain in its ADC: its mic input is written again now, and the meter adds nothing
+	fake_radio.mic_gain = mt_mic_gain;
+	radio_req_mic_input(-2);
+	mic_input_steps = 99;
+	radio_set_mic_gain(7);
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_GAIN));
+	run(40);
+	mic_test_view(&v);
+	CHECK(mic_input_steps == -2 && mt_mic_gain_db == 4 && v.gain_db == 0);
+	fake_radio.mic_gain = NULL;
+	radio_set_mic_gain(MIC_GAIN_UNITY);
+
+	// Closing gives the receiver back: the channel's mode and frequency, the stream and the mic route off
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_CLOSE));
+	CHECK(!sm.mic_test && hw_mode == mode && hw.rx_hz == hz && !aud.started && !aud.pcm && !mt_route);
+	mic_test_view(&v);
+	CHECK(!v.running);
+	run(200);
+	CHECK(hw.tx_calls == keyed && !hw.keyed);
+
+	// A stream that stops delivering: the view says so, the receiver stays held until the tester closes
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_OPEN));
+	aud.feed = false;
+	run(400);
+	mic_test_view(&v);
+	CHECK(sm.mic_test && sm.mic_test_stalled && !v.running && !aud.started);
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_CLOSE) && !sm.mic_test && hw.rx_hz == hz && hw_mode == mode);
+	aud.feed = true;
+
+	// A stream that doesn't start: refused, nothing held
+	aud.fail = true;
+	CHECK(!radio_req_mic_test(RADIO_MIC_TEST_OPEN));
+	CHECK(!sm.mic_test && hw_mode == mode && hw.rx_hz == hz && !mt_route);
+	aud.fail = false;
+
+	// Power off closes it first
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_OPEN));
+	req(RREQ_POWER_OFF, 0);
+	run(50);
+	CHECK(!sm.mic_test && !aud.started && hw.rx_hz == hz && sm.power_off_req);
+	req(RREQ_POWER_OFF, 1);
+	run(50);
+#if CONFIG_RADIO_DETOUR
+	// So does a debug link detour's MARK: its home is the receiver as the user had it
+	CHECK(radio_req_mic_test(RADIO_MIC_TEST_OPEN));
+	detour_req(RADIO_DETOUR_MARK, 5000);
+	CHECK(!sm.mic_test && !aud.started && hw.rx_hz == hz && hw_mode == mode && sm.view.detour.armed && sm.detour.rx_hz == hz);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	run(50);
+#endif
+	CHECK(hw.tx_calls == keyed && !hw.keyed);
+	aud.feed = false;
+	aud.mic = NULL;
+	fake_radio.pcm_mic_route = NULL;
+	setup_codeplug();
+	start();
+}
+#endif
+
 int main(void)
 {
 #if RCT_AIR_HOLD_ONLY
@@ -15567,6 +15811,7 @@ int main(void)
 	test_channel_step();
 	test_vfo_step_auto();
 	test_squelch();
+	test_channel_squelch();
 	test_squelch_voice_peak();
 	test_parked_kind();
 	test_tx();
@@ -15724,6 +15969,9 @@ int main(void)
 #if CONFIG_RADIO_DETOUR
 	test_detour();
 	test_mic();
+#endif
+#if CONFIG_MIC_TEST
+	test_mic_test();
 #endif
 	test_volume_step_of();
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next

@@ -736,6 +736,15 @@ void radio_req_vfo_swap(void);
 // The microphone: the board's analog input gain for digital voice (hal_radio_t.mic_input, the Mic input setting)
 enum { RADIO_MIC_INPUT };
 void radio_req_mic_input(int8_t steps);
+#if CONFIG_MIC_TEST
+// The mic level tester (core/audio/mic_test.h): OPEN takes the receiver and runs the mic through the PCM stream with
+// the transmitter off; GAIN takes the Mic gain in force again (after a change on the tester); CLOSE gives the receiver
+// back as it was. OPEN is refused while transmitting, in hotspot mode, in a bench mode and during an emergency
+enum { RADIO_MIC_TEST_CLOSE, RADIO_MIC_TEST_OPEN, RADIO_MIC_TEST_GAIN };
+enum { MIC_TEST_OFF, MIC_TEST_OPENING, MIC_TEST_ON, MIC_TEST_REFUSED, MIC_TEST_CLOSING };
+bool radio_req_mic_test(uint8_t command);
+uint8_t radio_mic_test_state(void);	// MIC_TEST_*
+#endif
 void radio_req_vfo_step(int8_t dir);
 void radio_req_vfo_set(uint32_t hz);		// RX frequency; TX keeps a split's offset where it can transmit, else = RX
 void radio_req_vfo_tx(uint32_t hz);		// the VFO's TX frequency (split), 0 = simplex; in the VFO only
