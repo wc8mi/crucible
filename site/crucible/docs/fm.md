@@ -40,6 +40,16 @@ radio then saves the change in the channel.
 The default squelch is in **Settings > Talk & listen > Default squelch**. The values are 0 to 9. The default value
 is 5.
 
+An FM channel can have its own squelch. Set it in the **Squelch** column of the **Channels** web page:
+
+- **Radio Default**: the channel uses the default squelch.
+- **Always open**: the squelch does not close. You hear noise when there is no signal. A scan stops on this channel
+  only when there is a signal.
+- **1** to **21**: a fixed level. Two levels give one level on the radio: 1 and 2 give 1, and 17 to 21 give 9.
+
+When you change the squelch on the radio and hold **OK**, the radio keeps the change. If the channel has its own
+squelch, the channel gets the change. If not, the default squelch gets the change.
+
 ## Tones
 <!-- requires: SUBTONE -->
 
@@ -115,6 +125,10 @@ radio sends the ID after you release **PTT**. The [**Codeplug** page](../channel
 
 **Settings > Talk & listen > MDC-1200** sets the ID for the FM VFO and for FM channels that have no ID. **Own ID**
 **None** sends no ID. The default is **Off**.
+
+**XTS 3000 roger** sends the ID when you release **PTT**, in place of the roger beep. This is how Motorola radios
+do it. The radio sends the ID of the channel. If the channel has no ID, the radio sends **Own ID**. When there is no
+ID, the radio plays the roger beep. The default is **Off**.
 
 The radio does not send an ID during a scan.
 <!-- spec: docs/spec/radio-features.md -->

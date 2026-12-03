@@ -16,6 +16,7 @@
 #include "i18n.h"
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
+#include "audio/mic_test.h"
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
@@ -36,6 +37,10 @@
 #endif
 // The channel editor writes a channel's own block for these modes (ui_air_conv_t)
 #define UI_AIR_CONV	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
+
+// Position format values stored in settings_t.pos_format
+enum { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID, UI_POS_UTM };
+#define UI_POS_FORMAT_MAX (CONFIG_GPS_UTM ? UI_POS_UTM : UI_POS_GRID)
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -688,8 +693,9 @@ typedef enum {
 	UI_SET_FM_RX_LEVEL,
 	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200; Settings > Talk & listen > MDC-1200, radio-features.md 3.8), for
 	// the FM VFO and FM channels without an ID of their own: the unit ID (0 none, 1 to 0xFFFF, shown in hex) and when
-	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off). The radio core holds them (radio_settings_t) and saves them
-	UI_SET_MDC_ID, UI_SET_MDC_WHEN,
+	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the XTS 3000 roger (1 on: the ID at the end in place of the
+	// roger beep). The radio core holds them (radio_settings_t) and saves them
+	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -802,6 +808,13 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 bool ui_svc_home_key_moves(uint8_t action, bool hold);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
+
+#if CONFIG_MIC_TEST
+// The mic level tester (radio.h RADIO_MIC_TEST_*): a command, its request state (MIC_TEST_*) and its meter
+bool ui_svc_mic_test(uint8_t command);
+uint8_t ui_svc_mic_test_state(void);
+void ui_svc_mic_test_view(mic_test_view_t *out);
+#endif
 
 #if CONFIG_P25_PARROT
 bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target);

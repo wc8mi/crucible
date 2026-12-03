@@ -292,7 +292,7 @@ static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the tabl
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
-static int32_t mdc_default[2];	// the radio-wide MDC-1200 ID and when it is sent: none, off
+static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the XTS 3000 roger: none, off, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
 #if CONFIG_RX_AGC
@@ -342,7 +342,7 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return knob_sticky;
 	if (id == UI_SET_KNOB_JOB)
 		return knob_job;
-	if (id == UI_SET_MDC_ID || id == UI_SET_MDC_WHEN)
+	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER)
 		return mdc_default[id - UI_SET_MDC_ID];
 	if (id == UI_SET_SPEAKER)
 		return hal_speaker_set(board.audio, speaker_chosen);
@@ -469,8 +469,8 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		knob_job = value;
 		return true;
 	}
-	if (id == UI_SET_MDC_ID || id == UI_SET_MDC_WHEN) {
-		if (value < 0 || value > (id == UI_SET_MDC_ID ? 0xFFFF : 3))
+	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER) {
+		if (value < 0 || value > (id == UI_SET_MDC_ID ? 0xFFFF : id == UI_SET_MDC_WHEN ? 3 : 1))
 			return false;
 		mdc_default[id - UI_SET_MDC_ID] = value;
 		return true;
@@ -503,6 +503,12 @@ WEAK bool ui_svc_setting_set(uint8_t id, int32_t value)
 	}
 	return ui_svc_ram_set(id, value);
 }
+
+#if CONFIG_MIC_TEST
+__attribute__((weak)) bool ui_svc_mic_test(uint8_t command) { return false; }
+__attribute__((weak)) uint8_t ui_svc_mic_test_state(void) { return MIC_TEST_OFF; }
+__attribute__((weak)) void ui_svc_mic_test_view(mic_test_view_t *out) { memset(out, 0, sizeof *out); }
+#endif
 
 #if CONFIG_P25_PARROT
 __attribute__((weak)) bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target) { return false; }

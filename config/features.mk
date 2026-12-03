@@ -342,6 +342,8 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 CONFIG_P25_ID_LOOKUP ?= $(CONFIG_P25)
 # Receive display metadata, segmented S meter, and display-only RSSI correction.
 CONFIG_SIGNAL_METER ?= y
+# Tools > RSSI graph: the tuned frequency's RSSI over time, from the signal meter's sample (about 3 KB)
+CONFIG_RSSI_GRAPH ?= n
 # Rich caller identities on single and dual Home, using deferred database reads
 CONFIG_CALLER_DETAILS ?= $(CONFIG_DMR)
 # Shared digital microphone peak protection; fixed manual gain for AMBE and P25.
@@ -349,6 +351,9 @@ CONFIG_TX_MIC_LIMITER ?= $(CONFIG_DMR)
 # Microphone DC removal before the gain, on every digital voice path that takes the mic (AMBE: DMR, NXDN, YSF V/D;
 # P25 and YSF VW). Needs DMR
 CONFIG_TX_DC_BLOCK ?= $(CONFIG_DMR)
+# The mic level tester (Settings > Talk & listen > Mic test): the PCM stream with the transmitter off, a meter of what
+# digital voice would send (docs/spec/radio-features.md 3.6). Needs DMR (the PCM stream)
+CONFIG_MIC_TEST ?= $(CONFIG_DMR)
 # A firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On at its first start (settings_fw_build_check); the
 # user can turn them Off until the next change. A downstream build's opinion (config/crucible.mk), off here
 CONFIG_AUDIO_AGC_ON_UPDATE ?= n
@@ -404,6 +409,8 @@ CONFIG_P25_TRUNK ?= $(CONFIG_P25)
 # the GPS status screen: satellites on a sky plot and signal bars, fix quality, grid locator (core/position/nmea_sky.c,
 # core/ui/ui_gps.c, docs/spec/position.md 3). Needs GPS; off, Tools > Position is a page of text
 CONFIG_GPS_SKY ?= $(CONFIG_GPS)
+# UTM (WGS 84) as a Position format on the GPS Status page (core/ui/ui_gps.c, docs/spec/ui.md). Needs GPS_SKY
+CONFIG_GPS_UTM ?= $(CONFIG_GPS_SKY)
 
 # MDC-1200 PTT ID on FM (core/mdc, docs/spec/radio-features.md 3.8): an FM channel, or the radio-wide setting, sends
 # a unit ID when a transmission starts, ends or both. The tones go out through the APRS AFSK sender (needs APRS_AFSK)
@@ -425,7 +432,7 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER TX_DC_BLOCK AUDIO_AGC_ON_UPDATE P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 M17 M17_TX_CAPTURE MDC1200 MDC1200_RX
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH TX_DC_BLOCK MIC_TEST AUDIO_AGC_ON_UPDATE P25_TX_AGC P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 M17 M17_TX_CAPTURE MDC1200 MDC1200_RX
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -465,6 +472,7 @@ ifneq ($(call feature_on,SUBTONE),)
     $(error CONFIG_SUBTONE=y needs CONFIG_FM=y)
   endif
 endif
+$(if $(and $(call feature_on,RSSI_GRAPH),$(if $(call feature_on,SIGNAL_METER),,x)),$(error CONFIG_RSSI_GRAPH=y needs CONFIG_SIGNAL_METER=y))
 $(if $(and $(call feature_on,TONE_SEARCH),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_TONE_SEARCH=y needs CONFIG_SUBTONE=y))
 $(foreach f,RX_AGC IDDB_COMPACT VOICE_CAPTURE DMR_PRIVACY DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP SFR HOTSPOT APRS_DMR,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR=y)))
 $(if $(and $(call feature_on,LANG_DEFAULT_ES),$(if $(call feature_on,LANG_ES),,x)),$(error CONFIG_LANG_DEFAULT_ES=y needs CONFIG_LANG_ES=y))
@@ -521,6 +529,7 @@ $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error C
 $(if $(and $(call feature_on,TX_MIC_LIMITER),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_MIC_LIMITER=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,M17_TX_CAPTURE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_TX_CAPTURE=y needs CONFIG_M17=y))
 $(if $(and $(call feature_on,TX_DC_BLOCK),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_DC_BLOCK=y needs CONFIG_DMR=y))
+$(if $(and $(call feature_on,MIC_TEST),$(if $(call feature_on,DMR),,x)),$(error CONFIG_MIC_TEST=y needs CONFIG_DMR=y))
 $(foreach f,P25_TX_AGC P25_PARROT,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,P25),,x)),$(error CONFIG_$(f)=y needs CONFIG_P25=y)))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,DSTAR),$(if $(and $(call feature_on,P25),$(call feature_on,MBE2400)),,x)),$(error CONFIG_DSTAR=y needs CONFIG_P25=y and CONFIG_MBE2400=y))
@@ -672,6 +681,11 @@ endif
 ifneq ($(call feature_on,GPS_SKY),)
   ifeq ($(call feature_on,GPS),)
     $(error CONFIG_GPS_SKY=y needs CONFIG_GPS=y)
+  endif
+endif
+ifneq ($(call feature_on,GPS_UTM),)
+  ifeq ($(call feature_on,GPS_SKY),)
+    $(error CONFIG_GPS_UTM=y needs CONFIG_GPS_SKY=y)
   endif
 endif
 ifeq ($(call feature_on,FM)$(call feature_on,DMR),)

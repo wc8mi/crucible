@@ -472,7 +472,7 @@ settings_load_t settings_init(void)
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		live.mdc_when &= SETTINGS_MDC_WHEN_MASK;	// a shorter record left the defaults: none, off
-		live.mdc_reserved = 0;
+		live.mdc_roger = live.mdc_roger == 1u;	// 0 before it: off
 	}
 	storage_unlock();
 	saved = live;

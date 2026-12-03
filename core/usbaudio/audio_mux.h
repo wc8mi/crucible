@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Shares the board's one PCM stream (hal_audio_t) between the radio's own users (DMR voice, beeps) and a host audio
  * session (USRP over the network, docs/spec/usb-audio.md 5.1). The radio's users get a wrapped hal_audio_t
@@ -80,7 +81,8 @@ void audio_mux_aprs_consume(uint32_t n);
 // Radio task: start or stop the board's stream as the host side needs (every poll)
 void audio_mux_service(uint32_t now_ms);
 
-// Radio task: temporarily give a local codec diagnostic exclusive use of the microphone and speaker PCM.
+// Radio task: temporarily give a local diagnostic (the P25 parrot, the mic tester) exclusive use of the microphone and
+// speaker PCM.
 void audio_mux_local(bool on);
 
 // FM transmit audio for hal_audio_tap_t.fm_tx_inject (the board's interrupt)

@@ -36,6 +36,10 @@
 #include "radio/tones.h"
 #include "radio/sigtone.h"
 #include "radio/mic_gain.h"
+#if CONFIG_MIC_TEST
+#include "audio/mic_test.h"
+#include "dsp/mic_meter.h"
+#endif
 #include "radio/ref_trim.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
@@ -7510,7 +7514,7 @@ static const ui_scr_def_t tsearch_screen = {
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
-       T_TONE_SEARCH, T_COUNT };
+       T_TONE_SEARCH, T_RSSI_GRAPH, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7520,7 +7524,9 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF) && (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH)));
+	       (i != T_ROOMS || CONFIG_YSF) &&
+	       (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH))) &&
+	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7567,7 +7573,8 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search") };
+					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
+					 TRN(RSSI_GRAPH_TITLE, "RSSI graph") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7690,6 +7697,9 @@ static void tools_select(uint16_t row, bool hold)
 			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
 		break;
 #endif
+#if CONFIG_RSSI_GRAPH
+	case T_RSSI_GRAPH: ui_push(SCR_RSSI_GRAPH, 0); break;
+#endif
 	default: break;
 	}
 }
@@ -7729,7 +7739,7 @@ bool ui_menus_home_leave(ui_scr_t scr, bool text_open)
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_MIC_TEST, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
 	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST, SA_P25,
 	SA_MDC, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
@@ -7785,9 +7795,17 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
 static const int16_t v_lock[] = { 0, 30, 60, 300 };
 static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
 	TRN(VALUE_5_MIN, "5 min") };
-static const int16_t v_posfmt[] = { 0, 1, 2 };
+static const int16_t v_posfmt[] = { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID,
+#if CONFIG_GPS_UTM
+	UI_POS_UTM,
+#endif
+};
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid"),
+#if CONFIG_GPS_UTM
+	TRX(SET_VALUE_POSFMT_UTM, "UTM"),
+#endif
+};
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
 #if CONFIG_POSITION
 // position_pref_t: where our position comes from. A computer's NMEA only where something takes it in
@@ -8147,6 +8165,9 @@ static const set_item_t s_talk[] = {
 		UI_SET_BCAST_STEP, v_bcast_step, n_bcast_step),
 #endif
 	NUMBER(TRN(SET_LABEL_MIC_GAIN, "Mic gain"), NULL, UI_SET_MIC_GAIN, 0, 10, 1, NULL),
+#if CONFIG_MIC_TEST
+	ACTION(TRN(MIC_TEST_TITLE, "Mic test"), "microphone level meter loud quiet clipping distortion", SA_MIC_TEST),
+#endif
 	TOGGLE(TRN(SET_LABEL_MIC_AGC, "Mic AGC"), "automatic gain level", UI_SET_MIC_AGC),
 	TOGGLE(TRN(SET_LABEL_MIC_NOISE_REDUCTION, "Mic noise reduction"), "noise suppression background",
 		UI_SET_NOISE_REDUCTION),
@@ -8443,6 +8464,8 @@ static const set_item_t s_mdc[] = {
 	LIST(TRN(CHAN_LABEL_SEND_ID, "Send ID"), "PTT ID start end ANI", UI_SET_MDC_WHEN, v_mdc_when, n_mdc_when),
 	// Four hex digits, edited as the NAC
 	NUMBER(TRN(CHAN_LABEL_OWN_ID, "Own ID"), "MDC unit ID hex", UI_SET_MDC_ID, 0, 0, 1, NULL),	// to 0xFFFF: set_range
+	// The ID at the end when PTT is let go, in place of the roger beep: the channel's own ID, else this one
+	TOGGLE(TRN(SET_LABEL_XTS_ROGER, "XTS 3000 roger"), "roger beep end ID Motorola", UI_SET_MDC_ROGER),
 };
 #endif
 #if CONFIG_P25 || CONFIG_MDC1200
@@ -9128,6 +9151,246 @@ static bool mic_agc_on(void)
 	return vocoder_has(VOCODER_OPT_AGC) && ui_svc_setting_get(UI_SET_MIC_AGC) != 0;
 }
 
+#if CONFIG_MIC_TEST
+// ======================= Mic test (Settings > Talk & listen) =======================
+// The mic level tester (radio.h RADIO_MIC_TEST_*, audio/mic_test.h): the receiver is borrowed and the mic metered with
+// the transmitter off. The verdict and the bar read what digital voice would send, after Mic gain and before the TX
+// leveler; Up / Down change Mic gain and the reading follows. FM's mic doesn't pass the PCM stream: never measured
+#define MT_BAR_LO_DB	(-60)	// the bar's left end, dBFS; its right end is 0
+#define MT_REFRESH_MS	100u
+
+static void mt_leave(void) { (void)ui_svc_mic_test(RADIO_MIC_TEST_CLOSE); }
+
+static const char *mt_verdict_text(uint8_t v)
+{
+	switch (v) {
+	case MIC_VERDICT_QUIET: return TR(MIC_TEST_TOO_QUIET, "Too quiet");
+	case MIC_VERDICT_GOOD: return TR(MIC_TEST_GOOD, "Good");
+	case MIC_VERDICT_LOUD: return TR(MIC_TEST_TOO_LOUD, "Too loud");
+	case MIC_VERDICT_CLIP: return TR(MIC_TEST_CLIPPING, "Clipping");
+	default: return TR(MIC_TEST_TALK, "Talk now");
+	}
+}
+
+static color_t mt_verdict_color(uint8_t v)
+{
+	return v == MIC_VERDICT_GOOD ? ui_col.rx : v == MIC_VERDICT_CLIP ? ui_col.tx :
+		v == MIC_VERDICT_TALK ? ui_col.dim : ui_col.warn;
+}
+
+// x of a level on the bar (clamped to its ends)
+static int mt_x(int x0, int w, int db)
+{
+	if (db < MT_BAR_LO_DB)
+		db = MT_BAR_LO_DB;
+	if (db > 0)
+		db = 0;
+	return x0 + (int)((long)(db - MT_BAR_LO_DB) * (w - 1) / -MT_BAR_LO_DB);
+}
+
+// The bar: the last block's level filled in, the held peak as a bar across it, and with scale the Good band's ends and
+// the leveler's target as ticks below it
+static int mt_bar(int x0, int y, int w, int h, const mic_test_view_t *m, bool scale)
+{
+	gfx_rect(x0, y, w, h, ui_col.line);
+	int lo = mt_x(x0, w, MIC_METER_QUIET_DB), hi = mt_x(x0, w, MIC_METER_LOUD_DB), t = mt_x(x0, w, MIC_METER_TARGET_DB);
+	if (m->running && m->level_db > MT_BAR_LO_DB) {
+		int lvl = m->level_db;
+		color_t c = m->verdict == MIC_VERDICT_CLIP ? ui_col.tx : lvl > MIC_METER_LOUD_DB ? ui_col.warn :
+			lvl >= MIC_METER_QUIET_DB ? ui_col.rx : ui_col.dim;
+		int fx = mt_x(x0, w, lvl);
+		if (fx > x0 + 1)
+			gfx_fill(x0 + 1, y + 1, fx - x0 - 1, h - 2, c);
+	}
+	if (m->running && m->peak_db > MT_BAR_LO_DB) {
+		int px = mt_x(x0, w, m->peak_db);
+		gfx_fill(px > x0 + w - 3 ? x0 + w - 3 : px, y + 1, 2, h - 2, m->peak_db >= -1 ? ui_col.tx : ui_col.fg);
+	}
+	if (!scale)
+		return y + h + 1;
+	int ty = y + h + 1;
+	gfx_vline(lo, ty, 3, ui_col.dim);
+	gfx_vline(hi, ty, 3, ui_col.dim);
+	gfx_fill(t - 1, ty, 3, 5, ui_col.fg);	// the target: what the leveler aims at
+	gfx_hline(lo, ty + 1, hi - lo + 1, ui_col.dim);
+	return ty + 6;
+}
+
+// "label value" with the value right-aligned, one small-font row
+static int mt_row(const font_t *f, int y, const char *label, color_t lc, const char *value, color_t c)
+{
+	int w = gfx_width();
+	gfx_text(f, 3, y, label, lc);
+	gfx_text(f, w - 3 - gfx_text_width(f, value), y, value, c);
+	return y + f->h + 1;
+}
+
+// The Mic gain row's label says what to do with it when the verdict asks for a change (the keys beside it change it);
+// with Mic AGC on the AGC holds the gain, so it stays the plain name
+static const char *mt_gain_label(const mic_test_view_t *m, bool *act)
+{
+	*act = true;
+	if (m->running && !mic_agc_on()) {
+		if (m->verdict == MIC_VERDICT_QUIET)
+			return TR(MIC_TEST_RAISE_GAIN, "Raise Mic gain");
+		if (m->verdict == MIC_VERDICT_LOUD || m->verdict == MIC_VERDICT_CLIP)
+			return TR(MIC_TEST_LOWER_GAIN, "Lower Mic gain");
+	}
+	*act = false;
+	return TR(SET_LABEL_MIC_GAIN, "Mic gain");
+}
+
+static void mt_db(sbuf_t *b, int db, bool valid)
+{
+	if (!valid || db <= -96) {
+		sb_str(b, "--");
+		return;
+	}
+	sb_i32(b, db);
+	sb_str(b, " dBFS");
+}
+
+// The rows under the bar, in the order they show; each has a rank, and a small display shows the best ranked that fit
+enum { MT_SPEECH, MT_PEAK, MT_CLIPS, MT_GAIN, MT_PAUSED, MT_AGC, MT_ROWS };
+static const uint8_t mt_rank[MT_ROWS] = { [MT_GAIN] = 0, [MT_SPEECH] = 1, [MT_PAUSED] = 2, [MT_CLIPS] = 3, [MT_PEAK] = 4,
+	[MT_AGC] = 5 };
+
+// A line of text across the screen: the small font, the tiny one if it doesn't fit, shortened if it still doesn't
+// (a translation can be longer). Centered or from the left; returns the next row's y
+static int mt_note(const font_t *f, int y, const char *s, bool center, color_t col)
+{
+	const ui_layout_t *L = &ui_layout;
+	int max_w = gfx_width() - 6;
+	const font_t *nf = gfx_text_width(f, s) > max_w && L->tiny != NULL ? L->tiny : f;
+	char out[48];
+	gfx_text_fit(nf, s, max_w, out, sizeof out);
+	gfx_text(nf, center ? (gfx_width() - gfx_text_width(nf, out)) / 2 : 3, y, out, col);
+	return y + nf->h + 1;
+}
+
+static void mt_draw(void)
+{
+	const ui_layout_t *L = &ui_layout;
+	const radio_view_t *rv = ui_view();
+	mic_test_view_t m;
+	ui_svc_mic_test_view(&m);
+	int w = gfx_width();
+	gfx_clear(ui_col.bg);
+	int y = ui_draw_top(rv, &ui_st, TR(MIC_TEST_TITLE, "Mic test"), NULL) + 2;
+	int bottom = L->hint_y - 1;
+	const font_t *f = L->small;
+	char buf[24];
+	sbuf_t b;
+
+	// The verdict, large: what to do about the gain. On FM it reads digital voice only, and says so under it
+	const char *word = m.running ? mt_verdict_text(m.verdict) :
+		ui_svc_mic_test_state() == MIC_TEST_ON ? TR(MIC_TEST_NO_AUDIO, "No mic audio") : TR(MIC_TEST_STARTING, "Starting");
+	const font_t *big = L->medium;
+	if (gfx_text_width(big, word) > w - 6)
+		big = f;
+	// On FM the verdict is about digital voice: no green or red that would read as a judgment of the FM audio
+	bool fm = rv->ch.mode == RADIO_MODE_FM;
+	gfx_text(big, (w - gfx_text_width(big, word)) / 2, y, word,
+		 !m.running ? ui_col.dim : fm ? ui_col.fg : mt_verdict_color(m.verdict));
+	y += big->h + 2;
+	if (fm) {
+		y = mt_note(f, y, TR(MIC_TEST_FM_NOT_MEASURED, "FM isn't measured"), true, ui_col.fg) + 1;
+	}
+
+	int bh = L->row_h > 12 ? L->row_h * 2 / 3 : 8;
+	// The band's ticks take 6 rows: left out where they would push Mic gain, the value the keys change, off the screen
+	bool scale = bottom - (y + bh + 1 + 6 + 2) + 1 >= f->h + 1;
+	y = mt_bar(3, y, w - 6, bh, &m, scale);
+	// The scale's marks named where the display is wide enough: the Good band's ends and the target
+	const font_t *tf = L->tiny != NULL ? L->tiny : f;
+	if (scale && w >= 200 && y + tf->h <= bottom) {
+		static const int8_t marks[] = { MIC_METER_QUIET_DB, MIC_METER_TARGET_DB, MIC_METER_LOUD_DB };
+		for (unsigned i = 0; i < sizeof marks; i++) {
+			sb_init(&b, buf, sizeof buf);
+			sb_i32(&b, marks[i]);
+			int x = mt_x(3, w - 6, marks[i]) - gfx_text_width(tf, buf) / 2;
+			gfx_text(tf, x, y, buf, marks[i] == MIC_METER_TARGET_DB ? ui_col.fg : ui_col.dim);
+		}
+		y += tf->h;
+	}
+	y += 2;
+
+	// Which rows fit, best ranked first; then drawn in their order
+	bool agc = mic_agc_on() || ui_svc_setting_get(UI_SET_AGC_TX_AUTO) != 0;
+	int fit = (bottom - y + 1) / (f->h + 1);
+	bool show[MT_ROWS] = { false };
+	for (int rank = 0, n = 0; rank < MT_ROWS && n < fit; rank++) {
+		for (unsigned r = 0; r < MT_ROWS; r++) {
+			if (mt_rank[r] == rank && (r != MT_AGC || agc)) {
+				show[r] = true;
+				n++;
+			}
+		}
+	}
+	for (unsigned r = 0; r < MT_ROWS; r++) {
+		if (!show[r])
+			continue;
+		sb_init(&b, buf, sizeof buf);
+		switch (r) {
+		case MT_SPEECH:
+			mt_db(&b, m.speech_db, m.running && m.verdict != MIC_VERDICT_TALK);
+			y = mt_row(f, y, TR(MIC_TEST_LEVEL, "Speech"), ui_col.dim, buf, ui_col.fg);
+			break;
+		case MT_PEAK:
+			mt_db(&b, m.peak_db, m.running);
+			y = mt_row(f, y, TR(MIC_TEST_PEAK, "Peak"), ui_col.dim, buf, m.running && m.peak_db >= -1 ? ui_col.tx : ui_col.fg);
+			break;
+		case MT_CLIPS:
+			sb_u32(&b, m.clips, 1);
+			y = mt_row(f, y, TR(MIC_TEST_CLIPS, "Clipped samples"), ui_col.dim, buf, m.clips ? ui_col.tx : ui_col.fg);
+			break;
+		case MT_GAIN: {
+			bool act;
+			if (mic_agc_on())
+				sb_str(&b, "AGC");
+			else
+				sb_u32(&b, (uint32_t)ui_svc_setting_get(UI_SET_MIC_GAIN), 1);
+			const char *gl = mt_gain_label(&m, &act);
+			y = mt_row(f, y, gl, act ? ui_col.warn : ui_col.dim, buf, ui_col.fg);
+			break;
+		}
+		case MT_PAUSED:
+			y = mt_note(f, y, TR(MIC_TEST_RX_PAUSED, "Receive paused, no RF"), false, ui_col.dim);
+			break;
+		case MT_AGC:
+			y = mt_note(f, y, TR(MIC_TEST_AGC_LIFTS, "AGC on: lifts quiet speech"), false, ui_col.dim);
+			break;
+		}
+	}
+	ui_draw_bottom(&ui_st, TR(MIC_TEST_HINT, "Up Down: gain  Back: exit"));
+}
+
+static bool mt_key(const input_event_t *ev)
+{
+	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
+		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+	if (dir == 0 || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT && ev->action != ACT_ENC_STEP))
+		return false;
+	if (mic_agc_on()) {
+		ui_toast(TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level"));
+		return true;
+	}
+	int32_t step = ui_svc_setting_get(UI_SET_MIC_GAIN) + dir;
+	if (step < 0 || step > (int32_t)MIC_GAIN_STEPS)
+		return true;
+	if (ui_svc_setting_set(UI_SET_MIC_GAIN, step))
+		ui_svc_apply(UI_SET_MIC_GAIN, step);	// the tester takes the new gain from there (ui_svc_apply)
+	else
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+	ui_dirty();
+	return true;
+}
+
+static const ui_scr_def_t mic_test_screen = {
+	.name = "mictest", .flags = SF_FIELD, .key = mt_key, .draw = mt_draw, .leave = mt_leave,
+};
+#endif
+
 // Why a setting can't be used on this radio or in this build (the row is dimmed and OK says it), NULL if it can
 static const char *set_why_not(const set_item_t *s)
 {
@@ -9548,6 +9811,14 @@ static void group_select(uint16_t i, bool hold)
 #if CONFIG_BACKLIGHT_TEST
 		case SA_BL_TEST: ui_push(SCR_BL_TEST, 0); break;
 #endif
+#endif
+#if CONFIG_MIC_TEST
+		case SA_MIC_TEST:
+			if (ui_svc_mic_test(RADIO_MIC_TEST_OPEN))
+				ui_push(SCR_MIC_TEST, 0);
+			else
+				ui_toast(TR(MIC_TEST_UNAVAILABLE, "Not now: the radio is busy"));
+			break;
 #endif
 #if CONFIG_P25_PARROT
 		case SA_P25_PARROT:
@@ -10355,6 +10626,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_P25_PARROT
 	[SCR_P25_PARROT] = &parrot_screen,
 #endif
+#if CONFIG_MIC_TEST
+	[SCR_MIC_TEST] = &mic_test_screen,
+#endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
@@ -10372,6 +10646,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_TONE_SEARCH
 	[SCR_TONE_SEARCH] = &tsearch_screen,
+#endif
+#if CONFIG_RSSI_GRAPH
+	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,
