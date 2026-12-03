@@ -128,5 +128,11 @@ The **Status** page shows the speed first. Then it shows your position in the fo
 - **Degrees**: latitude and longitude in decimal degrees.
 - **Deg min sec**: degrees, minutes and seconds.
 - **Grid**: the Maidenhead grid locator.
-- **UTM**: the UTM zone and hemisphere, the distance east, and on the next line the distance north, in meters. Example:
-  **19N 330448E** and **4691812N**. UTM shows a dash north of 84 N and south of 80 S.
+- **UTM**: see [UTM position](#utm-position).
+
+### UTM position
+<!-- requires: GPS_UTM -->
+
+Set **Settings > Location > Position format** to **UTM**. The **Status** page then shows the UTM zone and
+hemisphere, the distance east, and on the next line the distance north, in meters. Example: **19N 330448E** and
+**4691812N**. UTM shows a dash north of 84 N and south of 80 S.
