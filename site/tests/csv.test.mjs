@@ -295,18 +295,18 @@ test("YSF values a channel can't take are problems naming row and column; the ro
 	const plain = importTable(k, "Number,Name,Mode\n2,YSF VW,FM\n", "channels");
 	assert.deepEqual(plain.problems, []);
 	assert.equal(k.channels.find((c) => c.name === "YSF VW").kind, 0);
-	const bad = importTable(empty(), "Name,Mode,RX Frequency\nX,D-Star,145.6\n").problems[0];
+	const bad = importTable(empty(), "Name,Mode,RX Frequency\nX,TETRA,145.6\n").problems[0];
 	assert.equal(bad.code, "bad_value");
-	assert.match(bad.params.allowed, /^FM, DMR, P25, NXDN, M17, YSF/);
+	assert.match(bad.params.allowed, /^FM, DMR, P25, NXDN, M17, D-STAR, YSF/);
 });
 
 test("a new channel whose Mode can't be used is skipped, not saved as FM; an existing one keeps its mode", () => {
 	const m = empty();
-	const r = importTable(m, "Name,Mode,RX Frequency\nX,D-Star,145.6\nY,,145.7\nZ,DMR,438.5\n");
+	const r = importTable(m, "Name,Mode,RX Frequency\nX,TETRA,145.6\nY,,145.7\nZ,DMR,438.5\n");
 	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, !!p.skipped]), [[2, "Mode", "bad_value", true]]);
 	assert.deepEqual(m.channels.map((c) => [c.name, c.kind || 0, c.mode]), [["Y", 0, "fm"], ["Z", 0, "dmr"]]);
 	// the same word on a channel the codeplug has: reported, the channel stays as it was
-	const again = importTable(m, "Name,Mode,RX Frequency\nY,,145.7\nZ,D-Star,438.6\n");
+	const again = importTable(m, "Name,Mode,RX Frequency\nY,,145.7\nZ,TETRA,438.6\n");
 	assert.deepEqual(again.problems.map((p) => [p.row, p.column, p.code, !!p.skipped]), [[3, "Mode", "bad_value", false]]);
 	assert.deepEqual(m.channels.map((c) => [c.name, c.mode, c.rxHz]), [["Y", "fm", 145700000], ["Z", "dmr", 438600000]]);
 });

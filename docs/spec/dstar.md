@@ -17,6 +17,7 @@ D-STAR is a registered trademark of Icom Incorporated. Crucible is not affiliate
 | Header, voice frame, slow data, a call's stream, D-PRS | written, host tested (`dstarTest`) |
 | Voice codec | `MBE2400` ([mbe-2400.md](mbe-2400.md)): its frame is the voice field as sent (4) |
 | Receive engine (7) | written, host tested (`dstarEngineTest`) |
+| Codeplug: kind 9 and the radio record (8) | written, host tested (`dstarCodeplugTest`; the editor's `modes.test.mjs`) |
 | Radio, UI | not written |
 
 ## 1. The air profile (`core/dstar/dstar_air.h`)
@@ -132,3 +133,32 @@ at the 4-level limit a sync with soft noise of a quarter of the level was refuse
 Host test (`dstarEngineTest`): a call from its header in both senses; the message; late joins at six offsets; a header
 that fails its FCS; a DD header; the signal lost; a retune; 10 s of noise; soft noise of 0.38 of the level (about 0.4 %
 bit errors) with all 105 frames from the header; a provider without soft values.
+
+## 8. The codeplug (`core/dstar/dstar_codeplug.h`)
+
+Channel kind 9 ([channel-modes.md](channel-modes.md) 4), the id and the block of the source fork's editor, so its
+codeplugs read the same here. The block's packing rules are the fork's ([CREDITS.md](../../CREDITS.md)).
+
+### 8.1 The channel block
+
+| Bytes | Field | Value |
+|---|---|---|
+| 0 to 7 | UR | whom the call is for; blank is CQCQCQ. A one-letter command (E echo, I info, U unlink) is stored in the last column |
+| 8 to 15 | RPT1 | a repeater or hotspot, its module in the last column ("N0ABC B" is stored "N0ABC  B") |
+| 16 to 23 | RPT2 | its gateway, the same way ("N0ABC  G") |
+
+Space padded, upper case. RPT1 and RPT2 are both set or both blank (simplex, sent as DIRECT). A block shorter than
+24 bytes, or none, is simplex to CQCQCQ. A field with a character the radio can't send (UR: A-Z, 0-9, `/` and space;
+RPT: A-Z, 0-9 and space) reads blank. Receive does not use the route; transmit (stage 2) will.
+
+### 8.2 The radio-wide record (key 0x0A09)
+
+| Bytes | Field | Value |
+|---|---|---|
+| 0 to 7 | MY | our callsign: A-Z, 0-9 and `/`, space padded |
+| 8 to 11 | Suffix | A-Z, 0-9 and space |
+| 12 to 31 | Message | the slow-data TX message, printable ASCII |
+| 32 | Flags | bit 0: show a caller's D-PRS position (off by default) |
+
+A record of 20 bytes or fewer is the source fork's: its message alone. A record without byte 32 has D-PRS off. With
+MY blank the callsign is the YSF record's when it fits 8 characters, else none.
