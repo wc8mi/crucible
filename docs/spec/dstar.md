@@ -162,3 +162,13 @@ RPT: A-Z, 0-9 and space) reads blank. Receive does not use the route; transmit (
 
 A record of 20 bytes or fewer is the source fork's: its message alone. A record without byte 32 has D-PRS off. With
 MY blank the callsign is the YSF record's when it fits 8 characters, else none.
+
+### 8.3 The Codeplug Editor
+
+`site/static/js/codeplug/mode_dstar.js` writes the same block and record. The block is written as the radio packs it;
+a route the radio would refuse is a problem and is written blank. The record is written whole, with byte 32; the
+editor sets bit 0 and keeps the other bits as read. With every field blank, D-PRS off and no other flag bit set, the
+editor deletes the record. UR has a pick list: blank (CQCQCQ), E, I, U; other values are typed. CSV columns are
+"D-STAR UR", "D-STAR RPT1" and "D-STAR RPT2"; the source fork's "D-STAR URCALL" and the bare "URCALL", "UR", "RPT1",
+"RPT2" read as aliases. A blank cell is a blank field. The editor offers kind 9 and the record only to radios whose
+features include `DSTAR`.
