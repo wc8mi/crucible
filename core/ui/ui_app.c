@@ -74,18 +74,21 @@ static bool has_unlock_key;
 static int16_t knob_last = -1;	// the volume knob's position last seen, -1 = none since start-up
 static char home_hint[32];
 
-// Quick settings on Home from a long OK: a radio without a QUICK key, or one whose QUICK press is a home key the user
-// gave another function there (Settings > Keys, board.home_keys; ui.md 3.1)
+// Quick settings on Home from a long OK: a radio without a QUICK key (a side key set to Quick menu changes nothing
+// there), or one where no key's press opens them on Home any more, its QUICK keys given other functions there
+// (Settings > Keys, board.home_keys; ui.md 3.1). A second QUICK key (a mic's) or a key set to Quick menu counts
 static bool quick_on_long_ok(void)
 {
-	return !has_quick_key || ui_svc_home_key_moves(ACT_QUICK, false);
+	return !has_quick_key || !ui_svc_key_press_sends(ACT_QUICK);
 }
 
 // The Context actions on Home from a CONTEXT home key's hold: its press has a function there (Settings > Keys,
-// board.home_keys; ui.md 3.1) and its hold is still Default. With the hold set too, Home has no Context key
+// board.home_keys; ui.md 3.1), its hold is still Default, and no other key's press is Context there. With the hold set
+// too, Home has no Context key
 bool ui_context_on_hold(void)
 {
-	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true);
+	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true) &&
+	       !ui_svc_key_press_sends(ACT_CONTEXT);
 }
 
 // The hint's keys part, in the language in use: the quick settings key, or holding OK when no key opens them on Home

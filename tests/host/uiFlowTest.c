@@ -2746,7 +2746,8 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
 	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+	{ "K top key hold: OK last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
 	  "ok", "set47=0", 1, false },
 #else
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
@@ -2754,7 +2755,8 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
 	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+	{ "K top key hold: OK last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
 	  "ok", "set47=0", 1, false },
 #endif
 	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
@@ -3125,7 +3127,7 @@ static const flow_t flows_p[] = {
 #if CONFIG_KEY_ASSIGN
 static const flow_t flows_d[] = {
 	{ "D Knob sticky shown with VOL on its default", "ok 7 8", "up", "focus=Knob_sticky knobsticky=0", 1, false },
-	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up", "focus=VOL_hold", 7, false },
+	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up up up up up", "focus=VOL_hold", 11, false },
 	{ "D VOL press: Volume", "softvol", "vol", "knobjob=1 toast=Knob:_Volume", 1, false },
 	{ "D VOL press: then Zone", "softvol vol", "vol", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1, false },
 	{ "D VOL press: round to Channel", "softvol vol vol", "vol", "knobjob=0 toast=Knob:_Channels hides=ZONE", 1,
@@ -3136,14 +3138,34 @@ static const flow_t flows_d[] = {
 	{ "D VOL set to Power: its press is Power", "softvol keyfn:8,4", "vol", "power=5 knobjob=0", 1, false },
 	{ "D VOL set to Power: Knob sticky hidden", "keyfn:8,4 ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
 	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
-	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99)
-	{ "D Keys lists P2 and P1 last of the keys", "ok 7 8", "up up up", "focus=P1_hold", 3, false },
+	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99). The
+	// mic's P7 and P6, also Context and Quick, are home keys after them (roles 7 and 8, u116)
+	{ "D Keys lists mic P7 and P6 last of the keys", "ok 7 8", "up up up", "focus=Mic_P6_hold", 3, false },
+	{ "D Keys lists P1 before the mic's P7", "ok 7 8", "up up up up up up up", "focus=P1_hold", 7, false },
 	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
 	{ "D P1 press set to Power", "keyfn:12,4", "p1", "power=5", 1, false },
-	{ "D P1 press moved: long OK on Home opens Quick", "keyfn:12,4", "long:ok", "screen=quick", 1, false },
+	// Long OK opens Quick on Home only once no key's press does: mic P6 is a second Quick key
+	{ "D P1 press moved: mic P6 still opens Quick", "keyfn:12,4", "mp6", "screen=quick", 1, false },
+	{ "D P1 press moved: long OK on Home is not Quick while mic P6 is", "keyfn:12,4", "long:ok", "screen=home", 1,
+	  false },
+	{ "D P1 and mic P6 presses moved: long OK on Home opens Quick", "keyfn:12,4 keyfn:16,4", "long:ok", "screen=quick",
+	  1, false },
+	{ "D a side key set to Quick menu opens Quick", "keyfn:6,27", "mp5", "screen=quick", 1, false },
+	{ "D P1 and mic P6 moved, mic P5 Quick menu: long OK is not Quick", "keyfn:12,4 keyfn:16,4 keyfn:6,27", "long:ok",
+	  "screen=home", 1, false },
+	{ "D mic P6 press set to Power", "keyfn:16,4", "mp6", "power=5", 1, false },
+	{ "D mic P6 press moved: still Quick in a menu", "keyfn:16,4 ok", "mp6", "screen=quick", 1, false },
+	{ "D mic P7 press set to Power", "keyfn:14,4", "mp7", "power=5", 1, false },
+	// A side key set to OK is OK everywhere: it opens the menu and toggles a row in it
+	{ "D mic P5 set to OK opens the menu", "keyfn:6,28", "mp5", "screen=hub", 1, false },
+	{ "D mic P5 set to OK toggles a row", "keyfn:6,28 mp5 7 8 up", "mp5", "focus=Knob_sticky knobsticky=1", 1,
+	  false },
 	{ "D P1 press moved: P1 is still Quick in a menu", "keyfn:12,4 ok", "p1", "screen=quick", 1, false },
 	{ "D P2 press set to Power", "keyfn:10,4", "p2", "power=5", 1, false },
-	{ "D P2 press moved, hold Default: a hold on Home opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:10,4", "long:p2",
+	{ "D P2 press moved: mic P7 still opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:10,4", "mp7",
+	  "screen=actions", 1, false },
+	{ "D P2 and mic P7 presses moved, hold Default: a hold on Home opens the caller actions",
+	  "call:9995678,3100,g wait:11000 keyfn:10,4 keyfn:14,4", "long:p2",
 	  "screen=actions", 1, false },
 };
 #endif

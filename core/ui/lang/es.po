@@ -4388,6 +4388,16 @@ msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
 msgid "Selector toggle"
 msgstr "Cambiar selector"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUICK_MENU"
+msgid "Quick menu"
+msgstr "Menú rápido"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_OK"
+msgid "OK"
+msgstr "OK"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"

@@ -2468,6 +2468,16 @@ bool ui_svc_home_key_moves(uint8_t action, bool hold)
 				    key_slots, action, hold);
 }
 
+bool ui_svc_key_press_sends(uint8_t action)
+{
+	if (!key_loaded) {
+		key_load();
+	}
+	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	return keyassign_press_sends(board.keymap, n, board.side_keys, board.side_key_count, board.home_keys,
+				     board.home_key_count, key_slots, action);
+}
+
 bool ui_svc_key_offered(uint8_t id, int32_t value)
 {
 	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);
