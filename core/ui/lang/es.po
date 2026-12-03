@@ -2564,6 +2564,11 @@ msgid "Talkgroup / unit"
 msgstr "Grupo / unidad"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_NXDN_TARGET"
+msgid "Group / unit"
+msgstr "Grupo / unidad"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DEVIATION"
 msgid "Deviation"
 msgstr "Desviación"
@@ -2602,6 +2607,16 @@ msgstr "Sí"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "No"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_RAN_ONLY"
+msgid "RAN only"
+msgstr "Solo RAN"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "Todos"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
@@ -5083,11 +5098,6 @@ msgctxt "NXDN_VALUE_ANY_RAN"
 msgid "Any"
 msgstr "Cualquiera"
 
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "Todos"
-
 #: core/ui/ui_menus.c
 msgctxt "WHY_NOT_ON_THIS_RADIO"
 msgid "Not on this radio"
@@ -5792,11 +5802,6 @@ msgstr "Siguiendo"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "Sin frecuencia TX"
-
-#: core/ui/ui_screens.c
-msgctxt "VALUE_RAN_ONLY"
-msgid "RAN only"
-msgstr "Solo RAN"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_CALLSIGN"
