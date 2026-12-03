@@ -2412,7 +2412,7 @@ static void test_tone_hold(void)
 	CHECK(sm.set.tone_hold && sm.view.squelch == RADIO_SQUELCH_DEFAULT && (st.fm_flags & SETTINGS_FM_TONE_HOLD));
 	tsq_signal(76, false, -100);		// the empty channel: the floor
 	poll_for(500);
-	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active && sm.sql_floor == -100);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active && noise_floor_dbm(&sm.floor, sm.view.tsq.floor_band) == -100);
 	radio_tsq_view_t before = sm.view.tsq;
 
 	// Opens on the tone and any carrier: level 1's line, not the level's
@@ -2451,14 +2451,14 @@ static void test_tone_hold(void)
 
 	// The tone goes with the carrier and no floor reading: the noise at the fast close line closes once the tone is lost
 	tsq_open();
-	int16_t floor_was = sm.sql_floor;
-	sm.sql_floor = INT16_MAX;
+	noise_floor_t floor_was = sm.floor;
+	noise_floor_reset(&sm.floor);
 	tsq_signal(76, false, -90);
 	poll_for(RADIO_POLL_MS * (RADIO_TONE_OFF_POLLS - 1));
 	CHECK(sm.view.state == RS_RX);
 	poll_for(RADIO_POLL_MS);
 	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.close_gone == before.close_gone + 2);
-	sm.sql_floor = floor_was;
+	sm.floor = floor_was;
 
 	// The board flags a tail tone or a reverse burst: closes at once, tone and carrier or not
 	tsq_open();
@@ -2494,6 +2494,146 @@ static void test_tone_hold(void)
 	poll_for(500);
 	CHECK(sm.view.state == RS_IDLE && !sm.view.tsq.active);
 	sm.set.tone_hold = false;
+}
+
+// Squelch level n, from wherever it is
+static void squelch_level(int n)
+{
+	req(RREQ_SQUELCH, -RADIO_SQUELCH_MAX);
+	req(RREQ_SQUELCH, n);
+	CHECK(sm.view.squelch == n);
+}
+
+// The idle channel at rssi for a second: the band's floor learns it (noise over every level's line)
+static void floor_learn_at(int16_t rssi, int line)
+{
+	tsq_signal(76, true, rssi);
+	poll_for(1000);
+	checks++;
+	if (sm.view.state != RS_IDLE) {
+		printf("FAIL radioCoreTest.c:%d: floor_learn: the squelch didn't close\n", line);
+		failures++;
+	}
+}
+#define floor_learn(r) floor_learn_at((r), __LINE__)
+
+// The floor line (radio_sm.h RADIO_FLOOR_L1_DB; radio-features.md 3.5): with the Experimental squelch On, an FM channel
+// opens only on a signal over the band's floor, 6 dB at level 1 and 3 dB more a level (level 1's where the tone hold
+// rules). Only the open; no line before a floor is known; Off is today's squelch. On-Manual takes the user's floors,
+// filled from the learned ones (or -110) when first chosen
+static void test_floor_line(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+	req(RREQ_CH_STEP, 2);			// channel 7: FM, no RX tone
+	CHECK(sm.view.channel_number == 7 && sm.view.tone_ok && sm.view.ch.mode == RADIO_MODE_FM);
+	fake_radio.rx_tone_tail = NULL;
+	uint8_t band = noise_floor_band(sm.view.ch.rx_hz);
+	radio_settings_t rs = sm.set;
+	rs.tone_hold = RADIO_TSQ_AUTO;
+	radio_sm_set_settings(&sm, &rs, now);
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD) && st.sql_floor[0] == 0 && st.sql_floor[1] == 0);
+
+	// No floor yet (power on): no line. A carrier the noise opens at level 5 opens, as today
+	noise_floor_reset(&sm.floor);
+	squelch_level(5);
+	tsq_signal(40, true, -112);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	floor_learn(-120);			// closes, and the quiet site's floor
+	CHECK(noise_floor_dbm(&sm.floor, band) == -120 && sm.view.tsq.floor_band == band && !sm.view.tsq.floor_set);
+
+	// A quiet site (-120): level 1 opens at -114, level 5 at -102, level 9 at -90; under it, refused, counted once
+	static const struct { int level; int16_t line; } quiet[] = { { 1, -114 }, { 5, -102 }, { 9, -90 } };
+	for (unsigned i = 0; i < 3; i++) {
+		squelch_level(quiet[i].level);
+		uint16_t refused = sm.view.tsq.floor_refused[band];
+		tsq_signal(30, true, (int16_t)(quiet[i].line - 1));
+		poll_for(RADIO_POLL_MS * 4);
+		CHECK(sm.view.state == RS_IDLE && sm.view.tsq.floor_refused[band] == refused + 1);
+		tsq_signal(30, true, quiet[i].line);
+		poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.state == RS_RX);
+		// Only the open: a reception that sinks under the line holds while the noise holds it
+		tsq_signal(30, true, (int16_t)(quiet[i].line - 10));
+		poll_for(RADIO_POLL_MS * 4);
+		CHECK(sm.view.state == RS_RX);
+		floor_learn(-120);
+	}
+
+	// A noisy site (S8, -80 on this band): the same feel. Level 5 needs -62, a carrier at -70 the noise passes doesn't
+	// open; with the setting Off it does
+	squelch_level(5);
+	floor_learn(-80);
+	floor_learn(-80);
+	poll_for(35000);			// the floor climbs about 1.25 dB a second
+	CHECK(noise_floor_dbm(&sm.floor, band) == -80);
+	tsq_signal(40, true, -70);
+	poll_for(RADIO_POLL_MS * 4);
+	CHECK(sm.view.state == RS_IDLE);
+	tsq_signal(40, true, -62);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	floor_learn(-80);
+	sm.set.tone_hold = RADIO_TSQ_OFF;
+	tsq_signal(40, true, -70);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	floor_learn(-80);
+	sm.set.tone_hold = RADIO_TSQ_AUTO;
+
+	// Where the tone hold rules (the channel before, RX DCS 754): level 1's line at level 5, as its tone open. A field
+	// log's repeater at -90 over a -100 floor opens; one at -95 doesn't
+	req(RREQ_CH_STEP, -1);
+	CHECK(sm.view.ch.rx_tone.type != TONE_NONE);
+	floor_learn(-100);
+	poll_for(5000);				// down 5 dB a second, if this band had a floor already
+	CHECK(noise_floor_dbm(&sm.floor, noise_floor_band(sm.view.ch.rx_hz)) == -100);
+	tsq_signal(60, true, -95);
+	poll_for(RADIO_POLL_MS * 4);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active);
+	tsq_signal(60, true, -94);
+	poll_for(RADIO_POLL_MS * 2);
+	CHECK(sm.view.state == RS_RX);
+	floor_learn(-100);			// the carrier gone: closes at once
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.channel_number == 7);
+	tsq_signal(76, true, -80);
+	poll_for(35000);
+	CHECK(noise_floor_dbm(&sm.floor, band) == -80);
+
+	// On-Manual: the floors not set take the learned one, or -110 for a band never heard; saved with the mark
+	rs = sm.set;
+	rs.tone_hold = RADIO_TSQ_MANUAL;
+	rs.sql_floor_dbm[0] = rs.sql_floor_dbm[1] = 0;
+	int16_t other = noise_floor_dbm(&sm.floor, band ^ 1u);
+	other = other == NOISE_FLOOR_NONE ? RADIO_FLOOR_SEED_DBM : other;
+	radio_sm_set_settings(&sm, &rs, now);
+	CHECK(sm.set.sql_floor_dbm[band] == -80 && sm.set.sql_floor_dbm[band ^ 1u] == other);
+	settings_read(&st);
+	CHECK(st.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL));
+	CHECK(st.sql_floor[band] == 80 && st.sql_floor[band ^ 1u] == -other);
+	// A floor the user sets rules, whatever the radio learns: -100 at level 5 opens at -82
+	rs = sm.set;
+	rs.sql_floor_dbm[band] = -100;
+	radio_sm_set_settings(&sm, &rs, now);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.tsq.floor_set && noise_floor_dbm(&sm.floor, band) == -80);
+	tsq_signal(40, true, -83);
+	poll_for(RADIO_POLL_MS * 2);
+	CHECK(sm.view.state == RS_IDLE);
+	tsq_signal(40, true, -82);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	floor_learn(-80);
+
+	rs = sm.set;
+	rs.tone_hold = RADIO_TSQ_OFF;
+	rs.sql_floor_dbm[0] = rs.sql_floor_dbm[1] = 0;
+	radio_sm_set_settings(&sm, &rs, now);
 }
 #endif
 
@@ -16119,6 +16259,7 @@ int main(void)
 	test_tone_squelch();
 #if CONFIG_SQL_TONE_HOLD
 	test_tone_hold();
+	test_floor_line();
 #endif
 	test_temp_bw_tone();
 	test_tone_lists();

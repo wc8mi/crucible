@@ -239,6 +239,11 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_TONE_HOLD:
 		radio_get_settings(&rs);
 		return rs.tone_hold;
+	case UI_SET_SQL_FLOOR_VHF:
+	case UI_SET_SQL_FLOOR_UHF:
+		radio_get_settings(&rs);	// 0 (not set) only outside On-Manual, where the row is hidden
+		return rs.sql_floor_dbm[id - UI_SET_SQL_FLOOR_VHF] != 0 ? rs.sql_floor_dbm[id - UI_SET_SQL_FLOOR_VHF] :
+		       RADIO_FLOOR_SEED_DBM;
 #endif
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
@@ -788,6 +793,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #endif
 #if CONFIG_SQL_TONE_HOLD
 	case UI_SET_TONE_HOLD:
+	case UI_SET_SQL_FLOOR_VHF:
+	case UI_SET_SQL_FLOOR_UHF:
 #endif
 #if CONFIG_DMR_ROAMING
 	case UI_SET_ROAM_SURVEY:

@@ -153,6 +153,8 @@ enum {
 #define DL_SETTING_MDC_WHEN	121u	// when it is sent (fm_mdc_when: 1 start, 2 end)
 #define DL_SETTING_MDC_ROGER	122u	// the XTS 3000 roger (fm_mdc_roger: 0 off, 1 on)
 #define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
+#define DL_SETTING_SQL_FLOOR_VHF	126u	// its On-Manual VHF floor (radio_settings_t.sql_floor_dbm[0])
+#define DL_SETTING_SQL_FLOOR_UHF	127u	// ... and UHF floor
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,

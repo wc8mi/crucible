@@ -8216,13 +8216,24 @@ static const tr_id_t n_tx_level[] = {
 _Static_assert(sizeof v_tx_level / sizeof v_tx_level[0] == TX_LEVEL_CHOICES &&
 	       sizeof n_tx_level / sizeof n_tx_level[0] == TX_LEVEL_CHOICES, "a name and a value for each TX level");
 #endif
+#if CONFIG_SQL_TONE_HOLD
+// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold): On-Auto learns the noise floors,
+// On-Manual shows the two floor rows (set_hidden)
+static const int16_t v_tone_hold[] = { RADIO_TSQ_OFF, RADIO_TSQ_AUTO, RADIO_TSQ_MANUAL };
+static const tr_id_t n_tone_hold[] = { TRN(VALUE_OFF, "Off"), TRN(SQL_VALUE_ON_AUTO, "On-Auto"),
+				       TRN(SQL_VALUE_ON_MANUAL, "On-Manual") };
+#endif
 static const set_item_t s_talk[] = {
 	NUMBER(TRN(SET_LABEL_REPLY_WINDOW, "Reply window"), NULL, UI_SET_REPLY_S, 0, 30, 1, " s"),
 	LIST(TRN(SET_LABEL_TX_TIMEOUT, "TX timeout"), "TOT", UI_SET_TOT_S, v_tot, n_tot),
 	NUMBER(TRN(SET_LABEL_DEFAULT_SQUELCH, "Default squelch"), NULL, UI_SET_SQUELCH, 0, 9, 1, NULL),
 #if CONFIG_SQL_TONE_HOLD
-	TOGGLE(TRN(SET_LABEL_EXPERIMENTAL_SQUELCH, "Experimental squelch"), "tone hold CTCSS DCS fade",
-		UI_SET_TONE_HOLD),
+	LIST(TRN(SET_LABEL_EXPERIMENTAL_SQUELCH, "Experimental squelch"), "tone hold CTCSS DCS fade noise floor",
+	     UI_SET_TONE_HOLD, v_tone_hold, n_tone_hold),
+	NUMBER(TRN(SET_LABEL_VHF_FLOOR, "VHF floor"), "noise floor squelch", UI_SET_SQL_FLOOR_VHF, RADIO_FLOOR_MIN_DBM,
+	       RADIO_FLOOR_MAX_DBM, 1, " dBm"),
+	NUMBER(TRN(SET_LABEL_UHF_FLOOR, "UHF floor"), "noise floor squelch", UI_SET_SQL_FLOOR_UHF, RADIO_FLOOR_MIN_DBM,
+	       RADIO_FLOOR_MAX_DBM, 1, " dBm"),
 #endif
 #if CONFIG_VFO
 	LIST(TRN(SET_LABEL_VFO_STEP, "VFO step"), "frequency tuning channel spacing", UI_SET_VFO_STEP, v_step, n_step),
@@ -8727,6 +8738,10 @@ static bool set_hidden(const set_item_t *s)
 #if CONFIG_RX_EXT
 	if (s->type != ST_ACTION && s->id == UI_SET_RX_EXT)
 		return board.rx_ext_count == 0;	// a board with no measured range past its bands
+#endif
+#if CONFIG_SQL_TONE_HOLD
+	if (s->type != ST_ACTION && (s->id == UI_SET_SQL_FLOOR_VHF || s->id == UI_SET_SQL_FLOOR_UHF))
+		return ui_svc_setting_get(UI_SET_TONE_HOLD) != RADIO_TSQ_MANUAL;	// only On-Manual sets the floors
 #endif
 	if (s->type != ST_ACTION && (s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF))
 		return !(feats() & UI_FEAT_REF_TRIM);	// only a radio whose board has the trim

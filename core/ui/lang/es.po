@@ -4644,6 +4644,16 @@ msgid "Language"
 msgstr "Idioma/Language"
 
 #: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_AUTO"
+msgid "On-Auto"
+msgstr "Sí-Auto"
+
+#: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_MANUAL"
+msgid "On-Manual"
+msgstr "Sí-Manual"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
 msgid "Reply window"
 msgstr "Ventana resp"
@@ -4662,6 +4672,16 @@ msgstr "Squelch predet."
 msgctxt "SET_LABEL_EXPERIMENTAL_SQUELCH"
 msgid "Experimental squelch"
 msgstr "Squelch experim."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VHF_FLOOR"
+msgid "VHF floor"
+msgstr "Fondo VHF"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_UHF_FLOOR"
+msgid "UHF floor"
+msgstr "Fondo UHF"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"

@@ -711,9 +711,11 @@ typedef enum {
 	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
 	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
 	UI_SET_MIC_AUTO,
-	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 1 on, 0 off
-	// (the default)
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 0 Off (the
+	// default), 1 On-Auto (the learned noise floors), 2 On-Manual (the two below)
 	UI_SET_TONE_HOLD,
+	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
+	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
 	UI_SET_COUNT
 } ui_setting_t;
 

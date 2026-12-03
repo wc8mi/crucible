@@ -297,6 +297,7 @@ static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent an
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
 static int32_t tone_hold;		// Experimental squelch, past the table too: Off
+static int32_t sql_floor[2] = { RADIO_FLOOR_SEED_DBM, RADIO_FLOOR_SEED_DBM };	// its On-Manual floors
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -340,6 +341,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return click_suppress;
 	if (id == UI_SET_TONE_HOLD)
 		return tone_hold;
+	if (id == UI_SET_SQL_FLOOR_VHF || id == UI_SET_SQL_FLOOR_UHF)
+		return sql_floor[id - UI_SET_SQL_FLOOR_VHF];
 	if (id == UI_SET_KNOB_HOME)
 		return knob_home;
 	if (id == UI_SET_KNOB_STICKY)
@@ -460,7 +463,15 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		return true;
 	}
 	if (id == UI_SET_TONE_HOLD) {
-		tone_hold = value != 0;
+		if (value < RADIO_TSQ_OFF || value > RADIO_TSQ_MANUAL)
+			return false;
+		tone_hold = value;
+		return true;
+	}
+	if (id == UI_SET_SQL_FLOOR_VHF || id == UI_SET_SQL_FLOOR_UHF) {
+		if (value < RADIO_FLOOR_MIN_DBM || value > RADIO_FLOOR_MAX_DBM)
+			return false;
+		sql_floor[id - UI_SET_SQL_FLOOR_VHF] = value;
 		return true;
 	}
 	if (id == UI_SET_KNOB_HOME) {
