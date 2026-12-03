@@ -155,12 +155,14 @@ static void test_toggles(void)
 		{ KEYFN_VFO_TOGGLE, 17, ACT_VFO_TOGGLE }, { KEYFN_TALK_LABEL, 19, ACT_TALK_LABEL },
 		{ KEYFN_SCAN_SKIP, 20, ACT_SCAN_SKIP }, { KEYFN_MONITOR_TOGGLE, 21, ACT_MONITOR_TOGGLE },
 		{ KEYFN_BACK, 22, ACT_BACK }, { KEYFN_KNOB_ZONE, 24, ACT_KNOB_ZONE },
+		{ KEYFN_SELECTOR_TOGGLE, 25, ACT_SELECTOR_TOGGLE },
 	};
 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
 	CHECK(KEYFN_DEFAULT == 0 && KEYFN_NONE == 1 && KEYFN_MONITOR == 2 && KEYFN_TALK_TARGET == 3 &&
 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
 	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SCAN_SKIP == 20 && KEYFN_MONITOR_TOGGLE == 21 &&
-	      KEYFN_BACK == 22 && KEYFN_YSF_ROOMS == 23 && KEYFN_KNOB_ZONE == 24 && KEYFN_COUNT == 25);
+	      KEYFN_BACK == 22 && KEYFN_YSF_ROOMS == 23 && KEYFN_KNOB_ZONE == 24 &&
+	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_COUNT == 26);
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
 		CHECK(t[i].fn == t[i].value);
@@ -479,6 +481,84 @@ static void test_home_moves(void)
 #undef HM
 }
 
+// A side key added after the last one with its own default (a VOL key, u99: press Selector toggle, held Volume): a
+// codeplug saved before the update leaves its slot at Default, so it gets the board's new default; the keys before it
+// keep what was stored. A function set for it later is kept. keyassign_sends sees the default too
+static void test_appended_default(void)
+{
+	enum { K_P3 = 5, K_TONE, K_P4, K_P5, K_VOL };
+	static const keymap_entry_t b5[] = {
+		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+		{ K_P3, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+		{ K_TONE, ACT_AB, ACT_USER_2, false, false, 0 },
+		{ K_VOL, ACT_SELECTOR_TOGGLE, ACT_VOLUME, false, false, 0 },
+		{ K_P4, ACT_USER_1, ACT_USER_1, false, false, 0 },
+		{ K_P5, ACT_USER_4, ACT_USER_4, false, false, 0 },
+	};
+	static const uint8_t old_side[] = { K_P3, K_TONE, K_P4, K_P5 }, new_side[] = { K_P3, K_TONE, K_P4, K_P5, K_VOL };
+	keymap_entry_t m[6];
+	uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+	// Before the update: four keys, each set to something
+	keyassign_set(s, 0, false, KEYFN_POWER);
+	keyassign_set(s, 1, true, KEYFN_ZONE_UP);
+	keyassign_set(s, 2, false, KEYFN_SCAN);
+	keyassign_set(s, 3, false, KEYFN_TALK_TARGET);
+	keyassign_set(s, 3, true, KEYFN_ZONE_DOWN);
+	CHECK(keyassign_get(s, 4, false) == KEYFN_DEFAULT && keyassign_get(s, 4, true) == KEYFN_DEFAULT);
+	keyassign_build(b5, 6, new_side, 5, s, m);
+	CHECK(m[1].short_action == ACT_POWER && !m[1].raw_edges);
+	CHECK(m[2].short_action == ACT_AB && m[2].long_action == ACT_ZONE_UP);
+	CHECK(m[3].short_action == ACT_SELECTOR_TOGGLE && m[3].long_action == ACT_VOLUME);	// VOL: the new default
+	CHECK(m[4].short_action == ACT_SCAN && m[4].long_action == ACT_USER_1);
+	CHECK(m[5].short_action == ACT_TALK_TARGET && m[5].long_action == ACT_ZONE_DOWN);
+	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// Before VOL was a side key, its board entry still sent Selector toggle; with the old list no stored slot reaches it
+	CHECK(keyassign_sends(b5, 6, old_side, 4, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// VOL set to another function keeps it; its hold left at Default is still the volume screen
+	keyassign_set(s, 4, false, KEYFN_POWER);
+	keyassign_build(b5, 6, new_side, 5, s, m);
+	CHECK(m[3].short_action == ACT_POWER && m[3].long_action == ACT_VOLUME);
+	CHECK(!keyassign_sends(b5, 6, new_side, 5, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// Another key set to Selector toggle counts as the board default does
+	keyassign_set(s, 0, false, KEYFN_SELECTOR_TOGGLE);
+	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, s, ACT_SELECTOR_TOGGLE));
+	// Then P2 and P1 as home keys (roles 5 and 6, after VOL): the same old record leaves them at Default, so they keep
+	// CONTEXT and QUICK everywhere and nothing moves off Home
+	{
+		static const keymap_entry_t b7[] = {
+			{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+			{ K_SK1, ACT_QUICK, ACT_QUICK, false, false, 0 },	// P1
+			{ K_SK2, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },	// P2
+		};
+		static const uint8_t home[] = { K_SK2, K_SK1 };
+		uint16_t o[KEYASSIGN_SLOTS] = { 0 };
+		keymap_entry_t h[3];
+		keyassign_set(o, 0, false, KEYFN_POWER);	// an old record: P3 set, nothing past P5
+		memcpy(h, b7, sizeof h);
+		keyassign_build_home(h, 3, home, 2, 5, o);
+		CHECK(memcmp(h, b7, sizeof h) == 0);
+		CHECK(!keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_QUICK, false));
+		CHECK(!keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_CONTEXT, false));
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_PRESS, true, b7, 3, home, 2, 5, o) == ACT_CONTEXT);
+		// P2's press set: it moves on Home, its hold stays Default
+		keyassign_set(o, 5, false, KEYFN_SCAN);
+		keyassign_build_home(h, 3, home, 2, 5, o);
+		CHECK(h[2].short_action == ACT_HOME_KEY_1 && h[1].short_action == ACT_QUICK);
+		CHECK(keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_CONTEXT, false));
+		CHECK(!keyassign_home_moves(b7, 3, home, 2, 5, o, ACT_CONTEXT, true));
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_PRESS, true, b7, 3, home, 2, 5, o) == ACT_SCAN);
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_LONG, true, b7, 3, home, 2, 5, o) == ACT_CONTEXT);
+		CHECK(keyassign_home_event(ACT_HOME_KEY_1, GESTURE_PRESS, false, b7, 3, home, 2, 5, o) == ACT_CONTEXT);
+		CHECK(keyassign_get(o, 0, false) == KEYFN_POWER);
+	}
+	// No slots of ours (another firmware's): the board's key map, VOL's default with it
+	uint16_t none[KEYASSIGN_SLOTS] = { 0 };
+	CHECK(keyassign_sends(b5, 6, new_side, 5, NULL, 0, none, ACT_SELECTOR_TOGGLE));
+	// A key on Default keeps its own entry, not build_entry's: the monitor key's hold stays the board's
+	CHECK(!keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_SELECTOR_TOGGLE));
+	CHECK(keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_EMERGENCY));
+}
+
 int main(void)
 {
 	test_marker();
@@ -493,6 +573,7 @@ int main(void)
 	test_board_defaults();
 	test_home_keys();
 	test_home_moves();
+	test_appended_default();
 	printf("# keyassignTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

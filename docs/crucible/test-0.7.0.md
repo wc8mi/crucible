@@ -48,6 +48,7 @@ Cards marked *pending* are not merged yet: test them only on a build that has th
 | 3 | u57 *pending* | Volume 1 to 32, one step at a time | Each step louder than the one before; no step quieter than the one below | RX |
 | 3a | u57 *pending* | Set FM receive level +6 dB, install the next build | It is still +6 dB | RX |
 | 4 | u57 *pending* | Change FM to DMR and back; a CTCSS channel | Audio comes back each time; the tone opens squelch | RX |
+| 4a | u57 *pending* | Settings > Sound > Speaker: Radio, install the next build | Speaker is Both again; both speakers play | RX |
 | 5 | u71 | Settings > Keys > Knob: Volume, turn the knob on Home | The volume screen opens and the volume steps | RX |
 | 6 | u71, u99 *pending* | With Volume, hold VOL, turn | "Knob: Channels": the knob steps channels, back to volume after 3 s or Back | RX |
 | 7 | u71 | Knob: Channel | As in v0.6.0 | RX |

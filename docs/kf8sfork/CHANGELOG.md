@@ -86,6 +86,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
     an update.
   - The volume curve is anchored at 32 steps: step 1 is -31 dB, step 16 is the path's own level (FM: the FM receive
     level), step 32 is +12 dB over that. The steps rise in order.
+  - **Speaker** (Settings > Sound) is Both by default. Every firmware update sets it back to Both, as it does the AGC
+    switches.
   - The bench register tools behind the measurement (#177, #178) refuse any write while transmitting and to the TX
     and RF bus pins.
 - **RadioFoundry sync** (#201, Regula u81).
