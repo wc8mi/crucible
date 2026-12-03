@@ -12,11 +12,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 ## v0.10.0, not released yet
 
 - **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
-  the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. In a build with voice
-  prompts on, the ID database must end by 0xE00000 (it could reach 0xF00000 before). A database stored past that is
-  not used: the radio shows no names from it, and the debug link's `iddb.too_big=1` says why. Load a smaller
-  database. The Codeplug Editor offers the smaller room on every DM-32 build. Channels, zones, contacts and settings
-  do not move.
+  the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
+  (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug
+  Editor offers that room on every DM-32 build, voice prompts on or off, since it can't tell which build a radio runs.
+  A database stored past 0xE00000 is not used on a build with voice prompts: the radio shows no names from it, and
+  the debug link's `iddb.too_big=1` says why. Load a smaller database. Channels, zones, contacts and settings do not
+  move.
 
 ## v0.8.0, not released yet
 
