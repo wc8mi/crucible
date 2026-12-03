@@ -390,11 +390,11 @@ they show the change within a fraction of a second.
 
 With `CONFIG_GPS_SKY`, Tools > Position (`gps`, `ui_gps.c`) has four pages, three on a panel at least `UI_TALL_PX` tall
 (Status takes in Grid there). Up and Down (the knob) turn them and wrap; the digits go to one. It opens on Status. Every draw reads `ui_svc_position` and the satellites one at a time
-(`ui_svc_gps_sat`), so the screen keeps one byte, its page.
+(`ui_svc_gps_sat`), so the screen keeps only its page and the last UTM projection, where built.
 
 | Page | Shows |
 |---|---|
-| Status | the fix in large type (3D Fix, 2D Fix, or Fix when no GSA gave the mode, in the RX color; Searching, No signal in the warning color), then as many rows as fit: satellites used and seen, latitude and longitude (6 decimals, `sb_coord`), altitude, speed with a compass point, HDOP with good / fair / poor, UTC (with a fix only: it is the fix's time). On a tall panel, with a fix, also the locator right of the fix and each coordinate in degrees, minutes, seconds under it, dim |
+| Status | fix type, speed in km/h with course when known, and the coordinates in the format selected under Settings > Location > Position format (decimal degrees, DMS, Maidenhead, or WGS 84 UTM). Additional rows show satellites, altitude, HDOP and UTC when they fit. Tall panels also show the locator beside the fix type. UTM (`CONFIG_GPS_UTM`, `core/position/utm.c`) shows the zone and hemisphere with the easting, then the northing, in meters, for 80°S through 84°N, else a dim dash. The projection is single-precision float plus a 64-bit meridian term, within a few cm of PROJ, with no double math library. Before 0.8.0, Status showed decimal degrees whatever the format, and the degrees, minutes, seconds under them on a tall panel |
 | Sky | a polar plot, north up: the horizon and 45 degree rings, each satellite with a known position as a dot, filled when the fix uses it, hollow when not, gray when it has no signal. Labeled (G12, C23) where the plot is 80 px or wider: right of the dot, else left, and left out where it would touch another dot or label. A legend names each system heard with used / seen: full names where they fit, else GPS, GLO, GAL, BDS, QZS. Beside the plot, or under it in two columns on a tall panel |
 | Signal | satellites in the fix of those seen, then one bar per satellite with a signal (SNR above 0), its height the SNR (50 dB-Hz full), filled when used. The satellite numbers under the bars: one row where two digits fit a bar, else two rows taking turns |
 | Grid | the Maidenhead locator (6 characters) large, then the position in degrees, minutes, seconds and in decimal degrees (6 decimals). "No fix yet" without a fix. Not on a tall panel |

@@ -21,6 +21,9 @@ export const LIMITS = {
 // --- Layout ---
 
 export const CH_SIZE = 56;
+// Channel byte 0x37, FM squelch: 0 the radio's default, 1-21 the codeplug's levels, 22 always open (the radio's level
+// 0; lyra XE1POC's value). Any other byte is no level: the radio default, as the firmware reads it
+export const SQUELCH_OPEN = 22;
 const CH_PER_BANK = 128;
 const BANK0 = EE + 0x3780;
 const BANK1 = FL + 0x7B1B0;
@@ -91,7 +94,7 @@ export function decodeChannel(r) {
 		allSkip: (f4 & 0x10) !== 0,
 		zoneSkip: (f4 & 0x20) !== 0,
 		vox: (f4 & 0x40) !== 0,
-		squelch: r[0x37] <= 21 ? r[0x37] : 10,
+		squelch: r[0x37] <= SQUELCH_OPEN ? r[0x37] : 0,
 		colorCode: r[0x2C] & 0x0F,
 		timeslot: r[0x31] & 0x40 ? 2 : 1,
 		contact: u16(r, 0x2E),
@@ -132,7 +135,7 @@ export function encodeChannel(c, r) {
 	putTone(r, 0x22, c.txTone);
 	r[0x33] = (r[0x33] & ~0x76) | (c.bw === 25 ? 0x02 : 0) | (c.rxOnly ? 0x04 : 0) | (c.allSkip ? 0x10 : 0) |
 		(c.zoneSkip ? 0x20 : 0) | (c.vox ? 0x40 : 0);
-	r[0x37] = clamp(c.squelch, 0, 21);
+	r[0x37] = Number.isInteger(c.squelch) && c.squelch >= 0 && c.squelch <= SQUELCH_OPEN ? c.squelch : 0;
 	r[0x2C] = (r[0x2C] & 0xF0) | (c.colorCode & 0x0F);
 	r[0x31] = (r[0x31] & ~0x40) | (c.timeslot === 2 ? 0x40 : 0);
 	put16(r, 0x2E, c.contact || 0);

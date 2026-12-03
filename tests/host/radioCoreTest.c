@@ -5516,6 +5516,41 @@ static void test_ui_glue(void)
 	chans[4].timeslot = 1;
 	chans[4].color_code = 2;
 	reload_channel();
+	// FM squelch: a save changes the radio default on a channel at 0, as before; on a channel with its own squelch
+	// (codeplug byte 0x37) it goes into the channel, the radio's n as 2n (always open as 22), so it doesn't snap back
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	req(RREQ_SQUELCH, 1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_DEFAULT && ui_svc_setting_get(UI_SET_SQUELCH) == RADIO_SQUELCH_DEFAULT + 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT + 1 && !sm.view.temporary);
+	ui_svc_setting_set(UI_SET_SQUELCH, RADIO_SQUELCH_DEFAULT);
+	ui_svc_apply(UI_SET_SQUELCH, RADIO_SQUELCH_DEFAULT);
+	chans[1].squelch = 10;			// the radio's 5
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.squelch == 5);
+	for (int k = 0; k < 5; k++)
+		req(RREQ_SQUELCH, -1);
+	CHECK(sm.view.squelch == 0 && sm.view.temporary);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_OPEN && ui_svc_setting_get(UI_SET_SQUELCH) == RADIO_SQUELCH_DEFAULT);
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	req(RREQ_SQUELCH, 1);
+	req(RREQ_SQUELCH, 1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[1].squelch == 6 && sm.view.squelch == 3 && !sm.view.temporary);
+	chans[1].squelch = CODEPLUG_SQUELCH_DEFAULT;
+	reload_channel();
 	// The channel editor's whole channel (ui_svc_write_channel): numbers out of range are refused, a write in
 	// progress refuses the next, the channel in use drops its temporary changes. So does a write of another channel:
 	// any codeplug write reloads the channel in use (ui.md 2.1)
@@ -6417,7 +6452,7 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 99999) && ui_svc_setting_get(UI_SET_AUTO_LOCK_S) == 3600);
 	CHECK(ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 10) && ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 200);
 	CHECK(ui_svc_setting_set(UI_SET_REPEAT_MS, 5000) && ui_svc_setting_get(UI_SET_REPEAT_MS) == 1000);
-	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == 2);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == UI_POS_FORMAT_MAX);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
@@ -8182,6 +8217,90 @@ static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
 	return false;
 }
 #endif
+
+// A channel's own FM squelch (codeplug byte 0x37, from lyra XE1POC's channel-squelch patch, CREDITS.md): it wins over
+// the radio default; always open is level 0; a temporary change counts against it and clears back to it; 1-21 is the
+// radio's 1-9 as (n+1)/2. A digital channel and the VFO keep the radio default
+static void test_channel_squelch(void)
+{
+	// 0, as every codeplug before the byte was read: the radio default, as today, on load, restart and a new default
+	setup_codeplug();
+	start();
+	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_DEFAULT && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT + 1 && sm.view.temporary);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
+
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+	rx_signal(UINT8_MAX, false);		// no carrier at all: open anyway
+	poll_for(2 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	rx_signal(120, true);
+	boot();
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+
+	req(RREQ_ZONE_POS, 1);			// a channel at 0 still follows the radio setting
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == 0);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == 1 && sm.view.temporary);
+	req(RREQ_SQUELCH, -1);			// back at the channel's own 0: nothing temporary left
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
+
+	chans[1].squelch = 4;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == 2);
+	chans[1].squelch = 21;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_MAX);
+	chans[1].squelch = 1;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == 1);
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN + 1u;	// not a value the codeplug reader hands over; the default if it did
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
+	chans[4].squelch = CODEPLUG_SQUELCH_OPEN;	// on a digital channel the byte changes nothing
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	chans[4].squelch = CODEPLUG_SQUELCH_DEFAULT;
+
+#if CONFIG_SCAN
+	// An always-open channel in a scan: noise alone never stops the scan there; a carrier does
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	rx_signal(UINT8_MAX, false);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	unsigned visits = 0;
+	bool was = false, held = false;
+	for (uint32_t t = 0; t < 8000u; t += RADIO_POLL_MS) {
+		run(RADIO_POLL_MS);
+		bool here = !sm.view.vfo && sm.view.channel_number == 1;
+		visits += here && !was;
+		was = here;
+		held |= sm.view.scan_phase == SCAN_PH_HOLD;
+	}
+	CHECK(visits >= 2 && !held && sm.view.scan == SCAN_ZONE);
+	rx_signal(10, true);			// a carrier: the scan stops
+	for (uint32_t t = 0; t < 4000u && sm.view.scan_phase != SCAN_PH_HOLD; t += RADIO_POLL_MS)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+	req(RREQ_SCAN, RSCAN_STOP);
+	rx_signal(120, true);
+#endif
+	setup_codeplug();
+}
 
 #if CONFIG_P25
 // ---- P25 conventional in the radio core (docs/spec/p25.md 7): the far radio is a P25 engine on the other fake
@@ -15346,6 +15465,7 @@ int main(void)
 	test_channel_step();
 	test_vfo_step_auto();
 	test_squelch();
+	test_channel_squelch();
 	test_squelch_voice_peak();
 	test_parked_kind();
 	test_tx();
