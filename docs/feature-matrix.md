@@ -98,6 +98,7 @@ is `tools/bringup.py list --radio <id>`.
 | `home_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | ✕ | not recorded |
+| `zone_priority` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `speaker_route` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `fm_rx_level` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
@@ -124,6 +125,8 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
+| `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -297,6 +300,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `ZONE_PRIORITY` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `BEEP` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `FM_TX_TONES` | ● | ● | ● | ● | … | ● | ● | ● | ● |
@@ -354,6 +358,8 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
@@ -416,6 +422,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
+| Zone priority channel: a zone scan comes back to it and looks at it every 2 s during a hold elsewhere; Set as priority in the zone editor | `ZONE_PRIORITY` | 1,224 | — | Needs `SCAN`. About 136 B of RAM. Off: the codeplug's priority keys are kept but not read ([radio-features.md](spec/radio-features.md) 2). Measured 2026-12-03 |
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Click suppression (Settings > Sound > Click suppress) | none | — | — | A board hook (`hal_audio_t.click_suppress`), no switch: the MD-9600 only, its amplifier mute as PWM. See [Click suppression](spec/radio-features.md#45-click-suppression). |
@@ -459,6 +466,8 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | APRS on FM: AX.25 / AFSK packets, messages, KISS TNC | `APRS_AFSK` | 23,956 | 12,124 | Needs APRS and FM. Includes APRS receive, KISS over TCP and APRS-IS where built. Off, APRS sends positions over DMR only |
 | APRS over DMR: LRRP or UDT positions to a gateway ID | `APRS_DMR` | 728 | 104 | Needs APRS and DMR. Off, APRS is FM only |
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |
+| MDC-1200 PTT ID on FM: send at start and end, per channel and radio-wide ID | `MDC1200` | 1,268 | — | Needs APRS_AFSK (its AFSK sender plays the burst) |
+| MDC-1200 decode: received ID on Home | `MDC1200_RX` | 1,992 | — | Needs MDC1200 and APRS_RX; borrows the idle APRS demodulator's memory |
 | GPS screen: sky plot, signal bars, grid locator (Tools > Position) | `GPS_SKY` | 6,200 | 5,332 | Needs GPS. 176 B of RAM |
 | APRS iGate rules (with tools/aprs_gate.py) | `APRS_IGATE` | 1,420* | — | Needs APRS receive. DM-1701: off by default |
 

@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The channel-mode layer of the editing model (docs/spec/channel-modes.md): channel tags, systems, their entries and
 // secrets, and the kinds' radio-wide records, in the codeplug settings area. Generic: a kind's or a type's bytes are
@@ -21,9 +22,11 @@
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
+import { aniByte } from "./records.js";
 import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
 import { detectLayout, otherChannel } from "./foreign.js";
+import { writeZonePriority } from "./zones.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00, traffic: 0x1900 };
 export const MODE_LIMITS = { systems: 255, entries: 256, tags: 1024, traffic: 1024, name: 16 };
@@ -163,6 +166,11 @@ export function decodeModes(m, b) {
 			baseOwn: (t.flags & TAG.baseOwn) !== 0, fallback: null, params: mod ? mod.decode(t.params) : null, tagRaw: raw,
 		});
 		for (const [k, bit] of Object.entries(mod?.flags ?? {})) c[k] = (t.flags & bit) !== 0;
+		if (c.aniType) {
+			// not a signaling ID: this kind's unit ID, which reads as one
+			c.dmrId = ((aniByte(c) << 16) | c.aniId) >>> 0;
+			Object.assign(c, { aniType: 0, aniSend: 0, aniDecode: false, aniId: 0 });
+		}
 	}
 	// fallbacks name channels: resolved once every channel has its kind
 	for (const c of m.channels) {
@@ -408,6 +416,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 		const sys = c.system == null ? 0xFF : (typeof c.system === "number" ? c.system : c.system.number) - 1;
 		set(key, encodeTag({ kind: c.kind, system: sys & 0xFF, check: nameCheck(c.name), flags, fbChan: fb.chan, fbCheck: fb.check, params }));
 	}
+
+	// Each zone's priority channel (codeplug-settings.md, 0x1E00)
+	writeZonePriority(m.zones ?? [], [...out], set, del);
 
 	// The kinds' radio-wide records: written when a field changed; none when the module says so
 	for (const k of KINDS) {

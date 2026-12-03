@@ -2476,6 +2476,26 @@ msgid "Tone burst"
 msgstr "突发音"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ID_TYPE"
+msgid "ID type"
+msgstr "ID 类型"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_SEND_ID"
+msgid "Send ID"
+msgstr "发送 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_OWN_ID"
+msgid "Own ID"
+msgstr "自身 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DECODE_IDS"
+msgid "Decode IDs"
+msgstr "解码 ID"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_AES_KEY"
 msgid "AES key"
 msgstr "AES 密钥"
@@ -2499,11 +2519,6 @@ msgstr "发射联系人"
 msgctxt "CHAN_LABEL_RX_GROUP_LIST"
 msgid "RX group list"
 msgstr "接收组列表"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_OWN_ID"
-msgid "Own ID"
-msgstr "自身 ID"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2609,6 +2624,21 @@ msgstr "是"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "否"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "开始时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "结束时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "开始和结束"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_RAN_ONLY"
@@ -2876,9 +2906,19 @@ msgid "Edit channel"
 msgstr "编辑信道"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_SET_PRIORITY"
+msgid "Set as priority"
+msgstr "设为主信道"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
 msgstr "从区域移除"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_CLEAR_PRIORITY"
+msgid "Clear priority"
+msgstr "清除主信道"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -2901,9 +2941,24 @@ msgid "Zone full"
 msgstr "区域已满"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_IN"
+msgid "Priority in "
+msgstr "主信道于 "
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_CLEARED"
+msgid "Priority cleared"
+msgstr "已清除主信道"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "已移出 "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_7_PICK_BACK"
+msgid "1-7 pick  Back"
+msgstr "1-7 选  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_6_PICK_BACK"
@@ -3849,11 +3904,6 @@ msgstr "已锁定 "
 msgctxt "ROAM_TOAST_ROAMING_AGAIN"
 msgid "Roaming again"
 msgstr "恢复漫游"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_1_7_PICK_BACK"
-msgid "1-7 pick  Back"
-msgstr "1-7 选  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"
@@ -4901,6 +4951,11 @@ msgid "Talkgroup"
 msgstr "通话组"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_XTS_ROGER"
+msgid "XTS 3000 roger"
+msgstr "XTS 3000 结束 ID"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"
 msgid "VHF correction"
 msgstr "VHF 校正"
@@ -5289,6 +5344,11 @@ msgstr "用于 VFO 和临时切换到 M17 的信道。已保存的 M17 信道保
 msgctxt "SET_BODY_P25_DEFAULT"
 msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their own."
 msgstr "用于 VFO 和临时切换到 P25 的信道。已保存的 P25 信道保留其设置。"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_MDC_DEFAULT"
+msgid "For the FM VFO and FM channels without their own ID."
+msgstr "用于 FM VFO 和无自身 ID 的 FM 信道。"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -6434,6 +6494,11 @@ msgstr "不能发射"
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
 msgstr "设置前不能发射"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_BODY_LAST_ID"
+msgid "Last ID "
+msgstr "最近 ID "
 
 #: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"

@@ -2474,6 +2474,26 @@ msgid "Tone burst"
 msgstr "Tonalité d'appel"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ID_TYPE"
+msgid "ID type"
+msgstr "Type d'ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_SEND_ID"
+msgid "Send ID"
+msgstr "Envoyer l'ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_OWN_ID"
+msgid "Own ID"
+msgstr "ID propre"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DECODE_IDS"
+msgid "Decode IDs"
+msgstr "Décoder les ID"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_AES_KEY"
 msgid "AES key"
 msgstr "Clé AES"
@@ -2497,11 +2517,6 @@ msgstr "Contact TX"
 msgctxt "CHAN_LABEL_RX_GROUP_LIST"
 msgid "RX group list"
 msgstr "Groupes RX"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_OWN_ID"
-msgid "Own ID"
-msgstr "ID propre"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2607,6 +2622,21 @@ msgstr "Oui"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "Non"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "Au début"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "À la fin"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "Début et fin"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_RAN_ONLY"
@@ -2874,9 +2904,19 @@ msgid "Edit channel"
 msgstr "Modifier canal"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_SET_PRIORITY"
+msgid "Set as priority"
+msgstr "Définir priorité"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
 msgstr "Retirer de la zone"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_CLEAR_PRIORITY"
+msgid "Clear priority"
+msgstr "Effacer priorité"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -2899,9 +2939,24 @@ msgid "Zone full"
 msgstr "Zone pleine"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_IN"
+msgid "Priority in "
+msgstr "Priorité dans "
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_CLEARED"
+msgid "Priority cleared"
+msgstr "Priorité effacée"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "Retiré de "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_7_PICK_BACK"
+msgid "1-7 pick  Back"
+msgstr "1-7 choix  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_6_PICK_BACK"
@@ -3847,11 +3902,6 @@ msgstr "Verrouillé sur "
 msgctxt "ROAM_TOAST_ROAMING_AGAIN"
 msgid "Roaming again"
 msgstr "Roaming à nouveau"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_1_7_PICK_BACK"
-msgid "1-7 pick  Back"
-msgstr "1-7 choix  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"
@@ -4899,6 +4949,11 @@ msgid "Talkgroup"
 msgstr "Groupe (TG)"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_XTS_ROGER"
+msgid "XTS 3000 roger"
+msgstr "Roger XTS 3000"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"
 msgid "VHF correction"
 msgstr "Correction VHF"
@@ -5287,6 +5342,11 @@ msgstr "Pour le VFO et les canaux en M17 pour l'instant. Les canaux M17 enregist
 msgctxt "SET_BODY_P25_DEFAULT"
 msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their own."
 msgstr "Pour le VFO et les canaux en P25 pour l'instant. Les canaux P25 enregistrés gardent les leurs."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_MDC_DEFAULT"
+msgid "For the FM VFO and FM channels without their own ID."
+msgstr "Pour le VFO FM et les canaux FM sans ID propre."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -6432,6 +6492,11 @@ msgstr "Émission impossible"
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
 msgstr "Pas de TX avant"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_BODY_LAST_ID"
+msgid "Last ID "
+msgstr "Dernier ID "
 
 #: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"

@@ -72,6 +72,21 @@ tuned channel or frequency is the core view's as usual.
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
 - **Priority** (zone scan): the start channel again after every 2 others.
+- **Zone priority channel** (zone scan, `CONFIG_ZONE_PRIORITY`): a zone can name one of its channels its priority channel (codeplug key
+  0x1E00, [codeplug-settings.md](codeplug-settings.md)). A zone scan of that zone then watches it, whatever
+  `scan_priority` is: the priority channel is the first stop and comes again after every 2 others, in place of the
+  start channel. While the scan holds on a signal elsewhere (`hold`, not the `resume` wait), it looks at the
+  priority channel every 2 s from the held channel's retune (`SCAN_PEEK_MS`). A look is one stop with the usual
+  settle, early exit and probe. Empty, the scan goes back to the held channel: each look takes the held channel off
+  the air for 35-60 ms (two retunes and a 25 ms stop, 50 ms on DMR). An FM or continuous digital signal plays on at
+  once; a DMR call is joined again by late entry, about 360 ms (the next superframe's embedded LC), so a DMR hold
+  loses about 0.4 s every 2 s. A call heard on the priority channel holds there instead, and then follows
+  `scan_resume` as any stop does. Going back keeps the hold's timing: time mode's `scan_hold_s` counts from the
+  first stop on the held channel, not from the last look, and the user's resume setting is never changed. No looks
+  while paused (MONITOR) or after talking back. CANCEL still returns to the start channel. A priority channel the
+  scan can't stop on (zone skip, a nuisance delete, a channel left out above) is not watched. A zone of one channel
+  has no watch. The debug link's `scan` section shows the watched position (`scan.prio`) and counts the looks
+  (`scan.peeks`).
 
 Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening. A signal
 is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
@@ -109,16 +124,23 @@ channels are not stops (above), so they are never checked.
 **Early exit.** A zone or VFO stop that reads clearly empty moves on before the dwell ends. Clearly empty means the
 usual tests hear no carrier, sync or signal of the stop's mode, and also:
 
-| Stop | Reading | Polls in a row past the settle | Leaves at |
+| Stop | Reading | Zone scan: polls past its 25 ms settle, leaves at | VFO scan: polls past the 50 ms settle, leaves at |
 |---|---|---|---|
-| FM | noise at least 6 dB above the squelch level's open line | 2 | 75 ms |
-| DMR, P25, NXDN, YSF | strength at most 6 dB above the floor, from at least 4 stops | 3 | 100 ms |
+| FM | noise at least 6 dB above the squelch level's open line | 1, 25 ms | 2, 75 ms |
+| DMR | strength at most 6 dB above the floor, from at least 4 stops | 2 and the extra reading, 50 ms; else 3, 75 ms | 3, 100 ms |
+| P25, NXDN, YSF, M17 | as DMR | 1, 25 ms | 3, 100 ms |
 
-Readings come every 25 ms, so three digital readings span 50 ms and one falls in a direct mode burst (30 ms on air in
-60). A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
+Readings come every 25 ms from the retune. A zone scan steps faster (`RADIO_SCAN_ZONE_*` in `radio_sm.h`): its settle
+is one poll, and a stop of a continuous mode leaves after one quiet reading. DMR's direct mode is on air 30 ms in
+every 60, so a DMR stop also takes one extra reading on the 10 ms modem tick, 5-20 ms after the retune
+(`scan_early_service`). That reading and the polls at 25 and 50 ms leave no gap of 30 ms, so one falls in a burst: with
+all three quiet the stop leaves at 50 ms. When the extra reading is missing or heard something, the stop takes a third
+poll, 75 ms. The extra reading uses the polls' test, never opens the squelch, starts a probe or joins the floor. The VFO
+scan keeps three readings over 50 ms. A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
 test's loosest line (level 1, 6 dB above the floor), so a carrier the usual tests would hear is never cut short. A
 floor learned on a busy band only raises both lines together. Until 4 stops have a floor, digital stops take the full
-dwell. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
+dwell. A zone scan's empty stop costs its retune plus 25 ms (DMR 50 ms), against about 113 ms per empty stop measured
+with the 50 ms settle. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
 section counts the stops left early (`scan.quiet`) and times the empty stops (`scan.t_same`, `scan.t_change`).
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
@@ -537,6 +559,94 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 
 None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
+
+### 3.8 MDC-1200 PTT ID (CONFIG_MDC1200, CONFIG_MDC1200_RX)
+
+An FM channel can identify itself with an MDC-1200 data burst when a transmission starts, when PTT is released, or
+both, and can decode the bursts it receives to show who is calling. The channel holds the settings
+(`open-firmware-cps.md` 7.3.3.2): the ID type (none, MDC-1200), when it is sent, the 16-bit unit ID, and whether
+received IDs are decoded. Sending and decoding are separate: a channel can do either, both or neither.
+
+The radio-wide ID (Settings > Talk & listen > MDC-1200: Send ID and Own ID, `settings-store.md` 3) is for the FM VFO
+and FM channels without an ID of their own. A channel with an MDC-1200 ID uses its own ID and its own timing, also
+when that timing is Off. With no ID anywhere, nothing is sent. Decoding is a channel's choice only.
+
+The XTS 3000 roger (Settings > Talk & listen > MDC-1200 > XTS 3000 roger, off by default) sends the ID at PTT release
+in place of the roger beep, as Motorola radios do: the channel's own ID if it has one, else the radio-wide ID, whatever
+their timing says. The start burst still follows the timing. The roger beep does not sound after it; with no ID to
+send, the roger beep plays as before. Only the default end tone gives way: a signaling-tones chain set for FM still
+plays. Its origin is in [CREDITS.md](../../CREDITS.md).
+
+| Switch | What | Default |
+| --- | --- | --- |
+| `CONFIG_MDC1200` | Sending, the channel fields and the radio-wide ID. Needs `CONFIG_APRS_AFSK` | On in Crucible where APRS on FM is built |
+| `CONFIG_MDC1200_RX` | Decoding. Needs `CONFIG_APRS_RX` | On with both |
+
+The burst (`core/mdc/mdc1200.c`):
+
+| Part | Content |
+| --- | --- |
+| Line code | 1200 bit/s, one tone per bit: 1200 Hz when the bit equals the one before, 1800 Hz when it differs |
+| Preamble | 7 bytes 0x55 |
+| Sync | 07 09 2A 44 6F |
+| Data | 112 bits: op, argument, unit ID high and low, CRC low and high, 0, each bit followed (7 bytes later) by a parity bit over it and the bits 2, 5 and 6 before it; the 112 bits interleaved 16 apart |
+| CRC | CRC-16/CCITT, bit-reversed, start 0, inverted, over the first four bytes |
+| PTT ID | op 0x01; argument 0x80 at the start of a transmission, 0x00 at its end |
+| Length | 208 bits, 173 ms |
+
+The board sends it through `hal_afsk_t.tx_start` (1200 baud, mark 1200 Hz, space 1800 Hz), the sender APRS uses, so
+the switch needs `CONFIG_APRS_AFSK`. The microphone is muted while a burst plays; the sub-audio tone stays on.
+
+| Rule | Value |
+| --- | --- |
+| Start burst | after the carrier has been up 100 ms, 300 ms on a channel with a TX tone (the far squelch opens first) |
+| End burst | at PTT release, before the roger beep and the sub-audio tail (with the XTS 3000 roger, in place of the roger beep). Only when the user lets go: not at the time-out or after a 1750 Hz burst |
+| Level | `hal_afsk_t` level 50 on a 25 kHz channel (the board's nominal, about 3 kHz peak), 25 on 12.5 kHz |
+| PTT released during the start burst | the burst is cut; the end burst (if set) follows |
+| PTT pressed again during the end burst | the burst is cut and the transmission goes on, with no second start burst |
+| DTMF | no digit while a burst is pending or on the air |
+| 1750 Hz burst | drops a pending or playing ID |
+| Host audio (USRP), hotspot | no ID |
+| Sender refuses or never ends | the transmission is an ordinary one; a burst still busy after 600 ms is stopped |
+
+With APRS built, the burst's 26 bytes of tones use the APRS transmit buffer: PTT has ended any APRS transmission, and
+none starts during one of ours. Untested on air: the pretimes and the 12.5 kHz level are first values.
+
+#### Decoding (CONFIG_MDC1200_RX)
+
+On a channel set to decode, the receive audio APRS receive uses runs through `mdc1200_dec` every poll while the
+channel is received. The source is chosen as APRS chooses it (`aprs_rx_lend_start`): the board's `hal_afsk_t` rx path
+(not squelched) where the board has one, else FM receive audio from the audio stream at 8 kHz. The decoder takes the
+source's sample rate, 7200 to 12000 Hz (`mdc1200_dec_init`; 8000 and 9146 Hz are tested), and builds its bit kernels
+for it at start.
+
+| Step | How |
+| --- | --- |
+| Bits | The tones are phase continuous, so the wave ends each bit rising or falling as the bit is 1 or 0. The samples of one bit (7 at 8 kHz) are correlated with a 1200 Hz and an 1800 Hz sine ending at the bit's end; the sign of the stronger is the bit. A 250 Hz high pass comes first (hum, sub-audio tones) |
+| Timing | No clock recovery: 6 bit timings a sixth of a bit apart run side by side, each with its own sync search. Holds for a baud rate within 0.1 % |
+| Sync | The last 40 bits against the sync word, 3 bits may differ; all but 3 differing is the word inverted (an inverting audio path), and the data is inverted back |
+| Data | 112 bits de-interleaved; each data bit is in four parity checks, and one with three or more failing is flipped (majority decoding); then the CRC must match. A failed CRC gives nothing |
+| Result | The unit ID of any packet (a PTT ID at either end of a transmission, or another message type); the other timings drop the same burst |
+
+| Rule | Value |
+| --- | --- |
+| Runs | FM channel with decode on, receiving (not transmitting, PTT up), no scan or dual watch, no hotspot, not AM or broadcast receive |
+| APRS | On the frequency APRS receive listens on, the audio path is APRS's and nothing is decoded |
+| Squelch | Decoded with the squelch closed too (another group's tone, a weak signal) |
+| Battery saver | Off while the decoder runs: a sleeping receiver would miss the burst at the start |
+| Speaker | The channel's audio plays through the modem's codec while the decoder runs, as on the APRS frequency (the board's `hal_afsk_t` rx route) |
+| Memory | The decoder's 180 bytes and the sample buffer are the idle APRS demodulator's (`aprs_rx_scratch`); the board's audio ring comes from the heap while it runs |
+
+What the screen shows is in `radio_view_t.mdc`: `source` is the ID heard in the reception in progress, `last_source`
+and `last_ms` the last one heard on the channel.
+
+| When | Home screen |
+| --- | --- |
+| Receiving, an ID heard in this reception (or up to 1 s before the squelch opened) | `ID 0644` in place of "Receiving", where the layout has that line |
+| Idle, an ID heard on this channel | `Last ID 0644 2s ago` |
+| Channel change | The last ID is forgotten |
+
+The ID is 4 hex digits. There are no names for IDs yet. Untested on a radio.
 
 ## 4. Beeps (CONFIG_BEEP)
 

@@ -241,6 +241,9 @@
 #ifndef CONFIG_DUAL_WATCH
 #define CONFIG_DUAL_WATCH		CONFIG_SCAN
 #endif
+#ifndef CONFIG_ZONE_PRIORITY
+#define CONFIG_ZONE_PRIORITY		CONFIG_SCAN
+#endif
 #ifndef CONFIG_TX_POWER_MENU
 #define CONFIG_TX_POWER_MENU		1
 #endif
@@ -455,6 +458,12 @@
 #ifndef CONFIG_NET_APRSIS
 #define CONFIG_NET_APRSIS		(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
+#ifndef CONFIG_MDC1200
+#define CONFIG_MDC1200			0
+#endif
+#ifndef CONFIG_MDC1200_RX
+#define CONFIG_MDC1200_RX		(CONFIG_MDC1200 && CONFIG_APRS_RX)
+#endif
 
 // Large state that only the CPU touches (never a DMA buffer) can go in RAM the board keeps for that, the STM32F4's
 // CCM: faster, and off the bus the DMA uses. RFOUNDRY_CPU_RAM is zeroed at start-up like .bss; RFOUNDRY_CPU_RAM_NOINIT isn't
@@ -541,6 +550,9 @@
 #endif
 #if CONFIG_RSSI_GRAPH && !CONFIG_SIGNAL_METER
 #error "CONFIG_RSSI_GRAPH needs CONFIG_SIGNAL_METER"
+#endif
+#if CONFIG_ZONE_PRIORITY && !CONFIG_SCAN
+#error "CONFIG_ZONE_PRIORITY needs CONFIG_SCAN"
 #endif
 #if CONFIG_TONE_SEARCH && !CONFIG_SUBTONE
 #error "CONFIG_TONE_SEARCH needs CONFIG_SUBTONE"

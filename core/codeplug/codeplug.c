@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Codeplug: an open-firmware codeplug in the board's data flash (docs/spec/open-firmware-cps.md 7,
 // docs/spec/hardware-dm1701.md 13.2), or a small built-in set of simplex FM channels when there is none.
@@ -73,7 +74,13 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 #define FLAG4_ZONE_SKIP	0x20u	// zone scan skip
 #define FLAG4_RX_ONLY	0x04u
 #define FLAG4_25K	0x02u
-#define LFLAG1_ID	0x80u	// per-channel DMR ID present
+#define LFLAG1_ID	0x80u	// per-channel DMR ID present (FM: the signaling ID, when CH_DMR_ID has ANI_MARK)
+// An FM channel's signaling ID in the first DMR ID byte (7.3.3.2): bit 7 marks it (no DMR ID is that large), bits
+// 6-4 are the CODEPLUG_ANI_* options, bits 3-0 the type; the ID is the two bytes after it
+#define ANI_MARK	0x80u
+#define ANI_OPT_SHIFT	4u
+#define ANI_OPT_MASK	0x07u
+#define ANI_TYPE_MASK	0x0Fu
 #define LFLAG1_NO_BEEP	0x40u
 #define LFLAG1_NO_ECO	0x20u	// no power saving on this channel
 #define LFLAG1_DMO	0x04u	// force direct mode
@@ -134,6 +141,13 @@ static uint8_t zone_count;
 static uint8_t zone_channels;		// 80 or 16
 static uint16_t zone_written;		// the index codeplug_set_zone wrote last
 static uint16_t zone_record;		// 0xB0 or 0x30
+#if CONFIG_ZONE_PRIORITY
+// Each zone record slot's priority channel (CODEPLUG_KEY_ZONE_PRIO + slot), read again when codeplug_kv_serial() moves:
+// a key the editor writes moves only that serial. Without the switch the keys are neither read nor changed
+static uint16_t zone_prio[ZONE_SLOTS];
+static uint8_t zone_prio_serial;
+static bool zone_prio_read;
+#endif
 
 // Built-in channels: common simplex calling and working frequencies, kept if they fall in one of the board's bands
 typedef struct {
@@ -725,6 +739,19 @@ bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 				  ((r[CH_FLAG1] & 0x08u) ? CODEPLUG_ALIAS_TS2_TEXT : 0u) |
 				  ((r[CH_FLAG1] & 0x01u) ? CODEPLUG_ALIAS_TS1_GPS : 0u) |
 				  ((r[CH_FLAG1] & 0x04u) ? CODEPLUG_ALIAS_TS2_GPS : 0u));
+#if CONFIG_MDC1200
+	// An FM channel's signaling ID where the other modes keep their own ID. A type this firmware doesn't know
+	// reads as none, and the bytes stay as they are (a DMR ID left on the channel too)
+	uint8_t ani = r[CH_DMR_ID];
+	if (out->mode == RADIO_MODE_FM && (r[CH_LFLAG1] & LFLAG1_ID) && (ani & ANI_MARK)) {
+		if ((ani & ANI_TYPE_MASK) != CODEPLUG_ANI_NONE && (ani & ANI_TYPE_MASK) < CODEPLUG_ANI_TYPES) {
+			out->dmr_id = 0;
+			out->ani_type = ani & ANI_TYPE_MASK;
+			out->ani_opts = (ani >> ANI_OPT_SHIFT) & ANI_OPT_MASK;
+			out->ani_id = (uint16_t)((r[CH_DMR_ID + 1] << 8) | r[CH_DMR_ID + 2]);
+		}
+	}
+#endif
 	return true;
 }
 
@@ -781,6 +808,16 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 		r[CH_DMR_ID + 1] = 0x16;
 		r[CH_DMR_ID + 2] = 0x00;
 	}
+#if CONFIG_MDC1200
+	// An FM channel's signaling ID takes the DMR ID's bytes (open-firmware-cps.md 7.3.3.2)
+	if (ch->mode == RADIO_MODE_FM && ch->ani_type != CODEPLUG_ANI_NONE) {
+		r[CH_LFLAG1] |= LFLAG1_ID;
+		r[CH_DMR_ID] = (uint8_t)(ANI_MARK | ((ch->ani_opts & ANI_OPT_MASK) << ANI_OPT_SHIFT) |
+					 (ch->ani_type & ANI_TYPE_MASK));
+		r[CH_DMR_ID + 1] = (uint8_t)(ch->ani_id >> 8);
+		r[CH_DMR_ID + 2] = (uint8_t)ch->ani_id;
+	}
+#endif
 }
 
 static uint32_t ch_errors;	// a used channel that couldn't be read or decoded (codeplug_channel_errors)
@@ -812,6 +849,15 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 		ok = openfw_channel(number, out);
 		if (ok) {
 			codeplug_tag_apply(number, out);	// so no caller takes a tagged channel for a plain one
+#if CONFIG_MDC1200
+			if (out->kind != CODEPLUG_KIND_NONE && out->ani_type != CODEPLUG_ANI_NONE) {
+				// not a signaling ID: this kind's unit ID, which reads as one (the bytes as they were)
+				out->dmr_id = ((uint32_t)(ANI_MARK | ((out->ani_opts & ANI_OPT_MASK) << ANI_OPT_SHIFT) |
+					       (out->ani_type & ANI_TYPE_MASK)) << 16) | out->ani_id;
+				out->ani_type = out->ani_opts = CODEPLUG_ANI_NONE;
+				out->ani_id = 0;
+			}
+#endif
 		}
 		break;
 	case CODEPLUG_BUILTIN:
@@ -972,6 +1018,31 @@ uint16_t codeplug_all_pos(uint16_t number)
 	return in ? pos : CODEPLUG_ALL_NONE;
 }
 
+#if CONFIG_ZONE_PRIORITY
+// Under storage_lock
+static uint16_t slot_priority(uint8_t slot)
+{
+	uint8_t kv = codeplug_kv_serial();
+	if (!zone_prio_read || kv != zone_prio_serial) {
+		memset(zone_prio, 0, sizeof(zone_prio));
+		codeplug_kv_cursor_t c;
+		uint16_t key;
+		uint8_t v[CODEPLUG_KV_SCALAR];
+		int n;
+		uint32_t x;
+		codeplug_kv_begin(&c, CODEPLUG_KEY_ZONE_PRIO, (uint16_t)(CODEPLUG_KEY_ZONE_PRIO + ZONE_SLOTS - 1u));
+		while ((n = codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
+			if (codeplug_kv_uint(v, n, &x) && x <= 0xFFFFu) {
+				zone_prio[key - CODEPLUG_KEY_ZONE_PRIO] = (uint16_t)x;
+			}
+		}
+		zone_prio_serial = kv;
+		zone_prio_read = true;
+	}
+	return zone_prio[slot];
+}
+#endif
+
 bool codeplug_zone(uint16_t index, zone_t *out)
 {
 	bool ok = true;
@@ -1001,6 +1072,16 @@ bool codeplug_zone(uint16_t index, zone_t *out)
 					out->channels[out->count++] = n;	// skip references to empty or broken records
 				}
 			}
+#if CONFIG_ZONE_PRIORITY
+			// Kept only while it is a member: a channel removed by another editor leaves no priority behind
+			uint16_t p = slot_priority(zone_slot[index]);
+			for (uint16_t i = 0; p != 0 && i < out->count; i++) {
+				if (out->channels[i] == p) {
+					out->priority = p;
+					break;
+				}
+			}
+#endif
 		}
 	}
 	storage_unlock();
@@ -1272,6 +1353,24 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 		}
 		ok = flash_write(ZONE_DATA + slot * zone_record, r, zone_record) && write_zone_bitmap(slot, true);
 	}
+	bool prio_ok = true;
+#if CONFIG_ZONE_PRIORITY
+	if (ok) {
+		// The priority key goes with the record (a new zone in a freed slot must not take the old one's), and only
+		// when it changes: most zone writes leave the key area alone. A failed key write still re-indexes below
+		uint16_t p = 0;
+		for (uint16_t i = 0; z->priority != 0 && i < z->count; i++) {
+			if (z->channels[i] == z->priority) {
+				p = z->priority;
+			}
+		}
+		if (slot_priority(slot) != p) {
+			uint8_t v[2] = { (uint8_t)p, (uint8_t)(p >> 8) };
+			uint16_t key = (uint16_t)(CODEPLUG_KEY_ZONE_PRIO + slot);
+			prio_ok = p != 0 ? codeplug_kv_set(key, v, sizeof(v)) : codeplug_kv_remove(key);
+		}
+	}
+#endif
 	if (ok) {
 		index_zones();
 		for (uint16_t i = 0; i < zone_count; i++) {
@@ -1282,7 +1381,7 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 		serial++;
 	}
 	storage_unlock();
-	return ok;
+	return ok && prio_ok;
 }
 
 uint16_t codeplug_zone_written(void)
@@ -1318,6 +1417,11 @@ bool codeplug_delete_zone(uint16_t index)
 {
 	storage_lock();
 	bool ok = source == CODEPLUG_OPENFW && index < zone_count && write_zone_bitmap(zone_slot[index], false);
+#if CONFIG_ZONE_PRIORITY
+	if (ok && slot_priority(zone_slot[index]) != 0) {
+		codeplug_kv_remove((uint16_t)(CODEPLUG_KEY_ZONE_PRIO + zone_slot[index]));	// a zone added there later starts with none
+	}
+#endif
 	if (ok) {
 		index_zones();
 		serial++;

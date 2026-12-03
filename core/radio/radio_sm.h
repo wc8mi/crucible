@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The radio core's state machine, without the RTOS: it takes requests and the time, polls board.radio and keeps
 // the view. radio_task.c runs it in a task; the host tests run it against a fake board.
@@ -28,6 +29,8 @@
 #endif
 
 #define RADIO_SM_CW		(CONFIG_HOTSPOT || CONFIG_SFR_CWID)	// the CW keyer (radio_sm.c)
+// MDC-1200 IDs decoded from an FM channel's receive audio (radio-features.md 3.8)
+#define RADIO_MDC_RX_LEAD_MS	1000u	// an ID heard this long before the squelch opened belongs to that reception
 #define RADIO_POLL_MS		25	// status poll and squelch period
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
@@ -105,6 +108,17 @@
 // burst (30 ms on air in 60)
 #define RADIO_SCAN_QUIET_FM_POLLS	2
 #define RADIO_SCAN_QUIET_DIGITAL_POLLS	3
+// A zone scan steps faster (radio-features.md 2, early exit): a 25 ms settle, one poll, and an empty stop leaves after
+// one quiet poll past it, 25 ms from the retune. DMR's direct mode is on air 30 ms in every 60: an extra reading on the
+// modem tick RADIO_SCAN_ZONE_EARLY_MIN_MS..MAX after the retune and the polls at 25 and 50 ms leave no gap of 30 ms, so
+// a DMR stop with all three quiet leaves at 50 ms, and at 75 (three polls) when that reading is missing or heard
+// something. VFO scan and dual watch keep the 50 ms settle and the counts above. Design from the GPL fork credited in
+// CREDITS.md (its zone-scan-25ms and dmr-fast-empty-scan patches)
+#define RADIO_SCAN_ZONE_SETTLE_MS	25
+#define RADIO_SCAN_ZONE_QUIET_POLLS	1
+#define RADIO_SCAN_ZONE_DMR_QUIET_POLLS	2	// with the extra reading quiet; else RADIO_SCAN_QUIET_DIGITAL_POLLS
+#define RADIO_SCAN_ZONE_EARLY_MIN_MS	5
+#define RADIO_SCAN_ZONE_EARLY_MAX_MS	20
 // ... clearly empty: FM, the noise reading this far above the squelch level's open line; digital, the strength at most
 // this far above the scan's floor (scan_floor, from SCAN_QUIET_FLOOR_STOPS stops or more), under the strength test's
 // loosest line (RADIO_DMR_SQL_L1_FLOOR_DB). And on both, no carrier by the usual tests
@@ -467,6 +481,11 @@ typedef struct {
 	bool roger_lead;		// the tone running is the start tone on air (PTT is down): it ends with the microphone live
 	beep_seg_t roger_seg[SIG_STEPS];
 #endif
+#endif
+#if CONFIG_MDC1200
+	uint32_t mdc_ms;		// the MDC-1200 burst on the air started
+	uint8_t mdc_phase;		// the channel's MDC-1200 ID (radio_sm.c MDC_*), 0 = none on its way
+	bool mdc_rx;			// the MDC-1200 decoder has the receive audio (CONFIG_MDC1200_RX)
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
