@@ -92,6 +92,7 @@ _Static_assert(TX_SUPPLY_US == DB25D_DMR_SUPPLY_US, "the DMR lead counts the sam
 
 static hrc7000_t modem;
 static bool supported;		// both chips answered as parts rfchip_db25d.c drives
+static int8_t mic_steps;	// the Mic input setting (hal_radio_t.mic_input), 1 dB a step: radio task
 static uint32_t rx_hz;
 static radio_bw_t rx_bw = RADIO_BW_12K5;
 static subtone_t rx_tone;
@@ -344,7 +345,7 @@ static void set_mode(radio_mode_t m)
 		return;
 	}
 	if (m == RADIO_MODE_DMR) {
-		db25d_dmr_enter(rx_hz);
+		db25d_dmr_enter(rx_hz, hrc7000_mic_db(DB25D_MIC_GAIN_DB, mic_steps));
 		mode = RADIO_MODE_DMR;
 	} else {
 #if DB25D_DMR_TX
@@ -958,6 +959,19 @@ static uint16_t rx_tone_test(const subtone_t *tone)
 }
 #endif
 
+// The Mic input setting (hal_radio_t.mic_input, 1 dB a step). FM transmit modulates the microphone on the main chip, with
+// that chip's own mic gain; digital voice reads it from the modem's ADC (GCR_ADCL, DB25D_MIC_GAIN_DB at step 0). Both now,
+// in any mode, also mid-transmission: the main chip keeps its gain across modes, and each DMR entry writes the modem's
+// again from mic_steps
+static void mic_input(int8_t steps)
+{
+	mic_steps = steps;
+	hrc7000_set_mic_gain(&modem, hrc7000_mic_db(DB25D_MIC_GAIN_DB, steps));
+	if (supported) {
+		db25d_main_mic(steps);
+	}
+}
+
 const hal_radio_t db25d_radio = {
 #if CONFIG_TONE_SEARCH
 	.rx_tone_test = rx_tone_test,
@@ -997,6 +1011,8 @@ const hal_radio_t db25d_radio = {
 	.tx_drive_top = tx_drive_top,
 	.tx_drive_now = tx_drive_now,
 	.tx_mark = tx_mark,
+	.mic_input = mic_input,
+	.mic_input_db = 1,	// the modem's ADC 1 dB, the BK4819 two 0.5 dB steps (the FD6818's step unmeasured)
 };
 
 // The shared PTT line's gate trusts no new press while this is set (drivers/input/sharedptt), FM or DMR
