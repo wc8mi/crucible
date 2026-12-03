@@ -51,6 +51,28 @@ you push PTT before you close the row. Push **OK** to close the row. Push **Back
 
 The radio removes the DC part of the microphone signal before the digital gain. This applies to all digital modes.
 
+### Mic test
+<!-- requires: MIC_TEST -->
+
+**Settings > Talk & listen > Mic test** measures the microphone level for digital voice. The radio does not
+transmit. Speak into the microphone at your usual distance. The screen shows a bar, the speech level and one word:
+
+| Word | Cause |
+|---|---|
+| **Talk now** | The radio did not hear speech in the last 2 s. |
+| **Too quiet** | The speech is below -45 dBFS. The screen shows **Raise Mic gain**. |
+| **Good** | The speech is -45 to -20 dBFS. |
+| **Too loud** | The speech is above -20 dBFS. The screen shows **Lower Mic gain**. |
+| **Clipping** | A peak touched the limit in the last 2 s. The screen shows **Lower Mic gain**. |
+
+The screen shows **Raise Mic gain** or **Lower Mic gain** only while **Mic AGC** is off.
+
+The mark on the bar is -30 dBFS, the level that Digital AGC TX gives. Change **Mic gain** on the screen with **Up**
+and **Down**. The level follows the new gain at once. The radio stops the receiver while the screen is open, and
+starts it again when you push **Back**. On an FM channel the screen does not measure, because FM audio does not go
+through the digital path.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## Beeps
 <!-- requires: BEEP -->
 
