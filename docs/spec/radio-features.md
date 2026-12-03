@@ -478,6 +478,35 @@ target runs the same controller as P25 AGC (`tx_level_process`) and clears the c
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched
 when the transmission starts.
 
+**Mic test (`CONFIG_MIC_TEST`).** Settings > Talk & listen > Mic test meters the microphone with the transmitter
+off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
+(`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). It is refused
+while PTT is held, a transmission runs, or the hotspot, the bench or the parrot holds the radio. On exit (Back, the
+power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, only Mic gain,
+Mic AGC, volume and power requests pass; a stream that stalls for 8 polls closes it.
+
+Each 20 ms block goes to `core/dsp/mic_meter.h`. Clipping is counted on the raw samples (`MIC_METER_CLIP`, 32000);
+the level is measured after a DC block, as the TX paths do, and the software gain the TX path adds
+(`radio_mic_pcm_db()`) is added. On a board with hardware mic gain the gain is already in the samples: a change is
+written to the modem at once (`hal_radio_t.mic_input`) and the speech level starts again. Blocks of a key beep's
+echo are skipped (`beep_mic_echo`). The point measured is after Mic gain and before the TX leveler, so the reading
+does not change with Digital AGC TX.
+
+| Verdict | Speech level after gain | Constant |
+|---|---|---|
+| Talk | no block over -55 dBFS in 2 s | `MIC_METER_SPEECH_DB`, `MIC_METER_TALK_BLOCKS` |
+| Too quiet | below -45 dBFS | `MIC_METER_QUIET_DB` |
+| Good | -45 to -20 dBFS | |
+| Too loud | above -20 dBFS | `MIC_METER_LOUD_DB` |
+| Clipping | a raw sample at 32000 or more in the last 2 s | `MIC_METER_CLIP`, `MIC_METER_HOLD_BLOCKS` |
+
+The screen shows the verdict, a bar from -60 to 0 dBFS with the good band, the -30 dBFS target
+(`MIC_METER_TARGET_DB`) and a 2 s peak hold, then as many rows as fit: Mic gain, speech level, "Receive paused, no
+RF", clipped samples, peak, and with Mic AGC on a note that the AGC lifts quiet speech. Up, Down and the encoder step
+Mic gain (stored and applied at once); with Mic AGC on they show a toast instead. FM's mic does not pass the PCM
+stream, so on an FM channel the screen says FM isn't measured. The debug link's `txmic` section carries the
+`mictest.*` keys (debuglink.md 3.7).
+
 **Mic input.** Settings > Talk & listen > Mic input is a step of the board's analog microphone input gain,
 `HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) around its default. It sets the level the codec ADC sees
 before any software gain, so it is the control for clipping at the ADC: a target can't undo a clipped input. The

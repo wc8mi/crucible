@@ -13,6 +13,10 @@
 #include "radio/ref_trim.h"
 #include "settings/settings.h"
 #include "config.h"
+#include "audio/mic_test.h"
+#if CONFIG_MIC_TEST
+#include "radio/mic_gain.h"
+#endif
 #include "audio/rx_agc.h"
 #include "radio/digital_agc.h"
 #include "hal_dtmf.h"
@@ -877,6 +881,9 @@ static void outputs(radio_sm_t *sm)
 #if CONFIG_P25_PARROT
 	fm = fm && !sm->p25_parrot;
 #endif
+#if CONFIG_MIC_TEST
+	fm = fm && !sm->mic_test;
+#endif
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
 	bool green = open;
 #if CONFIG_P25
@@ -1346,6 +1353,10 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 {
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot)
+		return;
+#endif
+#if CONFIG_MIC_TEST
+	if (sm->mic_test)
 		return;
 #endif
 	if (!enabled) {
@@ -10826,11 +10837,123 @@ static void parrot_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_
 }
 #endif
 
+#if CONFIG_MIC_TEST
+// The mic level tester (radio.h RADIO_MIC_TEST_*, core/audio/mic_test.h). It takes the receiver as the P25 parrot does:
+// the board in DMR mode, tuned to receive, the PCM stream on the mic with the transmitter never armed. Its polls stop
+// here, so PTT, VOX and the scan wait; closing tunes the channel again
+#define MIC_TEST_STALL_POLLS 8u	// 200 ms without a block: the stream's clock stopped
+
+// The gain the TX path would add after the mic, into the meter. A board that sets Mic gain in its ADC takes the step
+// only at DMR entry or keying: its mic input is written again so the samples follow the step now
+static void mic_test_gain(radio_sm_t *sm)
+{
+	bool hw = mic_gain_on_board();
+	if (hw && board.radio->mic_input != NULL)
+		board.radio->mic_input(sm->mic_input_steps);
+	mic_test_set_gain(radio_mic_pcm_db(), hw);
+}
+
+static void mic_test_close(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->mic_test)
+		return;
+	mic_test_stop();
+	if (board.radio->pcm_mic_route != NULL)
+		board.radio->pcm_mic_route(false);
+#if CONFIG_NET_USRP || CONFIG_APRS_RX
+	audio_mux_local(false);
+#endif
+	sm->mic_test = false;
+	(void)dmr_emergency_inhibit(false);
+	tune(sm, now_ms);
+	outputs(sm);
+	changed(sm);
+}
+
+static void mic_test_open(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->mic_test || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.state == RS_TX)
+		return;
+#if CONFIG_P25_PARROT
+	if (sm->p25_parrot)
+		return;
+#endif
+	if (!dmr_emergency_inhibit(true))
+		return;
+#if CONFIG_SFR_CWID
+	cw_cancel(sm);
+#endif
+	scan_stop(sm, true, now_ms);
+	end_reception(sm, now_ms);
+#if CONFIG_APRS_RX
+	aprs_rx_release();
+#endif
+#if CONFIG_NET_USRP || CONFIG_APRS_RX
+	audio_mux_local(true);
+#endif
+#if CONFIG_BCAST_FM
+	bcast_power(sm, false);
+	sm->view.bcast = sm->view.bcast_fault = false;
+#endif
+	dmr_end(sm);
+	if (sm->board_mode != RADIO_MODE_DMR) {
+		sm->board_mode = RADIO_MODE_DMR;
+		board.radio->set_mode(RADIO_MODE_DMR);
+	}
+	static const subtone_t none = { TONE_NONE, 0 };
+	uint32_t hz = sm->view.ch.rx_hz;
+	if (radio_listen_band(hz) && board.band_count != 0)
+		hz = board.bands[0].lo_hz;
+	sm->view.state = RS_IDLE;
+	sm->mic_test = true;	// before the stream: close() undoes each step from here
+	sm->mic_test_stalled = false;
+	sm->mic_test_stall_polls = 0;
+	sm->mic_test_blocks = 0;
+	if (board.radio->pcm_mic_route != NULL)
+		board.radio->pcm_mic_route(true);
+	mic_test_gain(sm);
+	if (!hw_rx(hz, RADIO_BW_12K5, &none) || !mic_test_start(board.audio)) {
+		mic_test_close(sm, now_ms);
+		return;
+	}
+#if CONFIG_BEEP
+	beep_service(true, now_ms);	// the tester's stream mixes the beeps in
+#endif
+	outputs(sm);
+	changed(sm);
+}
+
+static void mic_test_poll(radio_sm_t *sm)
+{
+	if (sm->mic_test_stalled)
+		return;
+	uint32_t n = mic_test_blocks();
+	if (n != sm->mic_test_blocks) {
+		sm->mic_test_blocks = n;
+		sm->mic_test_stall_polls = 0;
+	} else if (++sm->mic_test_stall_polls >= MIC_TEST_STALL_POLLS) {
+		// The view says the stream isn't running; the receiver stays held until the tester closes
+		mic_test_stop();
+		sm->mic_test_stalled = true;
+	}
+}
+
+static void mic_test_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	switch (req->arg) {
+	case RADIO_MIC_TEST_OPEN: mic_test_open(sm, now_ms); break;
+	case RADIO_MIC_TEST_CLOSE: mic_test_close(sm, now_ms); break;
+	case RADIO_MIC_TEST_GAIN: if (sm->mic_test) mic_test_gain(sm); break;
+	}
+}
+#endif
+
 static void mic_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	if (req->arg == RADIO_MIC_INPUT) {
+		sm->mic_input_steps = (int8_t)(int32_t)req->arg2;
 		if (board.radio->mic_input != NULL)
-			board.radio->mic_input((int8_t)(int32_t)req->arg2);
+			board.radio->mic_input(sm->mic_input_steps);
 	}
 }
 
@@ -10848,6 +10971,29 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 			}
 			return;
 		case RREQ_P25_PARROT:
+		case RREQ_VOLUME:
+		case RREQ_VOLUME_OVERRIDE:
+		case RREQ_VOLUME_HOLD:
+			break;
+		default: return;
+		}
+	}
+#endif
+#if CONFIG_MIC_TEST
+	if (sm->mic_test) {
+		switch (req->type) {
+		case RREQ_POWER_OFF: mic_test_close(sm, now_ms); break;
+#if CONFIG_RADIO_DETOUR
+		case RREQ_DETOUR: mic_test_close(sm, now_ms); break;	// the detour's home is the receiver as it was
+#endif
+		case RREQ_MONITOR:
+			if (req->arg != 1 && sm->view.monitor) {
+				sm->view.monitor = false;
+				changed(sm);
+			}
+			return;
+		case RREQ_MIC_TEST:
+		case RREQ_MIC:
 		case RREQ_VOLUME:
 		case RREQ_VOLUME_OVERRIDE:
 		case RREQ_VOLUME_HOLD:
@@ -10919,6 +11065,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_VFO_STEP_SIZE: vfo_step_size_request(sm, req, now_ms); break;
 #if CONFIG_P25_PARROT
 	case RREQ_P25_PARROT: parrot_request(sm, req, now_ms); break;
+#endif
+#if CONFIG_MIC_TEST
+	case RREQ_MIC_TEST: mic_test_request(sm, req, now_ms); break;
 #endif
 	case RREQ_PTT: ptt_request(sm, req, now_ms); break;
 	case RREQ_MONITOR: monitor_request(sm, req, now_ms); break;
@@ -11227,8 +11376,10 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	uint16_t mv = board.power->battery_mv();
 	uint8_t pct = board.power->battery_pct != NULL ? board.power->battery_pct() : 0;
 	batt_event_t ev = batt_update(&sm->batt, mv, board.battery_low_mv, board.battery_critical_mv, now_ms);
+	// a change of a tenth of a volt is published, so Tools > Diagnostics follows (lyra XE1POC's fork, CREDITS.md)
+	bool volts_changed = (sm->view.battery_mv + 50u) / 100u != (mv + 50u) / 100u;
 	sm->view.battery_mv = mv;
-	if (sm->view.battery != sm->batt.level || sm->view.battery_pct != pct) {
+	if (volts_changed || sm->view.battery != sm->batt.level || sm->view.battery_pct != pct) {
 		sm->view.battery = sm->batt.level;
 		sm->view.battery_pct = pct;
 		changed(sm);
@@ -11474,6 +11625,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
 		parrot_poll(sm);
+		follow_volume(sm);
+		battery_poll(sm, now_ms);
+		return;
+	}
+#endif
+#if CONFIG_MIC_TEST
+	if (sm->mic_test) {
+		mic_test_poll(sm);
 		follow_volume(sm);
 		battery_poll(sm, now_ms);
 		return;
@@ -11855,6 +12014,9 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) return;
+#endif
+#if CONFIG_MIC_TEST
+	if (sm->mic_test) return;
 #endif
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES

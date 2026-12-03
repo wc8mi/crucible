@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The PCM stream shared between the radio's users and a host audio session (audio_mux.h)
 #include "config.h"
 #include "usbaudio/audio_mux.h"
@@ -17,7 +18,7 @@ static void *volatile prim_ctx;
 static bool running;				// the board's stream runs (radio task)
 static volatile audio_mux_rx_t host_rx;
 static volatile bool host_tx_dmr;
-#if CONFIG_P25_PARROT
+#if CONFIG_P25_PARROT || CONFIG_MIC_TEST	// a local diagnostic holds the stream (the parrot, the mic tester)
 static volatile bool local;
 #else
 #define local false
@@ -267,7 +268,7 @@ void audio_mux_aprs_consume(uint32_t n)
 
 // --- radio task ---
 
-#if CONFIG_P25_PARROT
+#if CONFIG_P25_PARROT || CONFIG_MIC_TEST	// a local diagnostic holds the stream (the parrot, the mic tester)
 void audio_mux_local(bool on)
 {
 	if (on)
@@ -327,7 +328,7 @@ void audio_mux_reset(void)
 	running = false;
 	host_rx = AUDIO_MUX_RX_OFF;
 	host_tx_dmr = false;
-#if CONFIG_P25_PARROT
+#if CONFIG_P25_PARROT || CONFIG_MIC_TEST	// a local diagnostic holds the stream (the parrot, the mic tester)
 	local = false;
 #endif
 	retry_armed = false;

@@ -1049,6 +1049,36 @@
     "P25_PARROT"
    ]
   },
+  "mic_test": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_good": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_quiet": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_clip": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_fm": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
   "rx_agc": {
    "group": "calls",
    "needs": [
