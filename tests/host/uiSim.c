@@ -763,6 +763,14 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "ysfrx:N1ABC,12 wait:1000" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
+#if CONFIG_DSTAR
+	// D-STAR, receive only (docs/spec/dstar.md 10): idle, a call through a repeater with its message, and dual watch
+	{ "home_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar wait:500" },
+	{ "home_rx_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,Net_tonight "
+	  "wait:1000" },
+	{ "home_dual_rx_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar quick 7 ctx 3 5 ok wait:3000 tune:a "
+	  "dstarrx:N1ABC,CQCQCQ wait:1000" },
+#endif
 };
 
 static int run_air_gallery(const char *dir)

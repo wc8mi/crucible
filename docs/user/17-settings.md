@@ -244,6 +244,9 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | P25 ID | In builds with P25: the unit ID P25 sends on every channel without its own. Until you set one it shows "Same as DMR ID" ("Not set" without a DMR ID). Type an ID up to 16777214 and press **OK**; **0** and **OK** goes back to the DMR ID. The Codeplug Editor shows it as the P25 unit ID |
 | YSF callsign | On a radio that runs YSF: what YSF sends (the codeplug's, else the first word of the radio name). **OK** types a new one, up to 10 letters, digits, - and /. Saved blank goes back to the radio name's |
 | M17 callsign | In builds with M17: what M17 sends (the codeplug's, else the YSF callsign, else the first word of the radio name). **OK** types a new one, up to 9 letters, digits, - and /. Saved blank goes back to the others |
+| D-STAR callsign | In builds with D-STAR: your callsign for D-STAR (the codeplug's, else the YSF callsign when it has 8 characters or fewer). **OK** types a new one, up to 8 letters, digits and /. The radio receives D-STAR only, so it isn't sent yet. Dimmed on a radio that can't receive D-STAR |
+| D-STAR suffix | Up to 4 letters, digits and spaces after your callsign. **OK** types it. "None" when blank |
+| D-PRS position | On, Off (default Off). On: the call screen shows a D-STAR caller's grid square from the position the caller sends. In builds with APRS and GPS position |
 | YSF RID | On a radio that runs YSF: the radio ID, made from the radio's chip, the same on every start and never editable. **About** shows it too ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)) |
 | Radio name, Boot 1, Boot 2 | The radio name and the two boot screen lines from the codeplug. **OK** opens text entry ([Text entry](07-channels-zones-vfo.md#text-entry)); **OK** there saves it, up to 16 characters |
 | About | The firmware version, its date and the radio model: the same page as **Settings > Advanced > About** (below) |

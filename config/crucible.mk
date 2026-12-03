@@ -25,6 +25,11 @@ MAXIMAL_SKIP += BACKLIGHT_TEST
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
+# D-STAR DV receive (u101, docs/spec/dstar.md): on in every Crucible build where P25 is, since it plays its voice
+# through P25's voice path (the 2400 bit/s decoder follows it). Receive only. CONFIG_DSTAR=n on the command line builds
+# without it; CI builds that too (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
+CONFIG_DSTAR ?= $(CONFIG_P25)
+
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
 CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)
@@ -44,13 +49,11 @@ CONFIG_TFTP ?= n
 MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
 endif
 
-# Out of the STM32F4 maximal build as well: switches no Crucible build ships there (off in config/features.mk, no board
-# here turns them on). Italian with the default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice
-# capture tool cost the maximal build 29.5 KB that no user gets, the room a new mode needs (u101). A C-SKY radio that
-# ships one of them keeps it in its maximal build
-ifeq ($(PLATFORM),stm32f4)
-MAXIMAL_SKIP += FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE
-endif
+# Out of the maximal build as well: switches no Crucible build ships (off in config/features.mk). Italian with the
+# default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice capture tool cost the maximal build
+# 29.5 KB that no user gets, the room a new mode needs (u101: D-STAR overflowed one C-SKY radio's maximal build by 6 KB).
+# A radio whose own config.mk turns one on keeps it in its maximal build
+MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again

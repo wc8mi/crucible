@@ -935,3 +935,35 @@ test("liveSystemFields: the identity as typed over the stored fields", () => {
 	assert.equal(p25System.noTx(live({ "sys.sysid": "00a", "sys.wacn": "" })), true);
 	assert.equal(p25System.noTx(live({ "sys.wacn": "" })), false);
 });
+
+// --- D-STAR (docs/spec/dstar.md 8) ---
+
+import * as dstar from "../static/js/codeplug/mode_dstar.js";
+
+test("D-STAR: the route block packs as the radio packs it, and reads blocks the source fork's editor writes", () => {
+	const ascii24 = (s) => Uint8Array.from([...s].map((c) => c.charCodeAt(0)));
+	assert.deepEqual(dstar.dstarKind.newParams(), { ur: "", rpt1: "", rpt2: "" });
+	assert.equal(String.fromCharCode(...dstar.encodeChan(dstar.dstarKind.newParams())), " ".repeat(24));
+	const v = dstar.encodeChan({ ur: "e", rpt1: "n0abc b", rpt2: "N0ABC G" });
+	assert.equal(String.fromCharCode(...v), "       EN0ABC  BN0ABC  G");
+	assert.deepEqual(dstar.decodeChan(v), { ur: "       E", rpt1: "N0ABC  B", rpt2: "N0ABC  G" });
+	// What decodes encodes to the same bytes (the editor's round trip of a stored channel)
+	assert.equal(hexOf(dstar.encodeChan(dstar.decodeChan(v))), hexOf(v));
+	assert.equal(String.fromCharCode(...dstar.encodeChan({ ur: "REF001CL", rpt1: "W1AWXYZB", rpt2: "W1AWXYZG" })),
+		"REF001CLW1AWXYZBW1AWXYZG", "8-character fields: the last is the module");
+	assert.deepEqual(dstar.decodeChan(ascii24("CQCQCQ  DIRECT  DIRECT  ")).ur, "CQCQCQ");
+	assert.deepEqual(dstar.decodeChan(new Uint8Array(0)), { ur: "", rpt1: "", rpt2: "" }, "absent: simplex");
+	assert.deepEqual(dstar.decodeChan(ascii24("CQ&     N0ABC  BN0ABC  G")).ur, "", "a character the radio can't send");
+	// Bytes past the block stay
+	assert.equal(dstar.encodeChan({ ur: "", rpt1: "", rpt2: "" }, Uint8Array.from({ length: 25 }, () => 0xAA))[24], 0xAA);
+});
+
+test("D-STAR: routes the radio refuses are problems, and write blank", () => {
+	const probs = (p) => { const out = []; dstar.dstarKind.validate(null, p, { err: (f, code) => out.push(`${f}:${code}`), warn: () => {} }); return out; };
+	assert.deepEqual(probs({ ur: "CQCQCQ", rpt1: "", rpt2: "" }), []);
+	assert.deepEqual(probs({ ur: "", rpt1: "N0ABC B", rpt2: "" }), ["rpt1:dstar_route"], "only one repeater field");
+	assert.deepEqual(probs({ ur: "TOOLONGUR", rpt1: "", rpt2: "" }), ["ur:dstar_route"]);
+	assert.deepEqual(probs({ ur: "", rpt1: "N0ABC", rpt2: "N0ABC G" }), ["rpt1:dstar_route"], "no module");
+	assert.deepEqual(probs({ ur: "", rpt1: "N0 ABC B", rpt2: "N0ABC G" }), ["rpt1:dstar_route"], "a space inside the call");
+	assert.equal(String.fromCharCode(...dstar.encodeChan({ ur: "CQ", rpt1: "N0ABC B", rpt2: "" })), " ".repeat(24));
+});
