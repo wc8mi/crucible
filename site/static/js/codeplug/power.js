@@ -19,14 +19,33 @@ export function powerProfile(text) {
 		if (lo > hi || labels.length !== count || labels.some((n) => !n)) return null;
 		bands.push({ lo, hi, names: labels });
 	}
-	return { names, bands, defaultLevel: Number.isInteger(defaultLevel) && defaultLevel >= 0 && defaultLevel < count ? defaultLevel : null };
+	const profile = { names, bands, defaultLevel: Number.isInteger(defaultLevel) && defaultLevel >= 0 && defaultLevel < count ? defaultLevel : null };
+	if (kv.power_bytes) {
+		const bytes = kv.power_bytes.split("/").map(Number);
+		if (!validBytes(bytes, count)) return null;
+		profile.bytes = bytes;
+	}
+	return profile;
 }
 
-// Match core/codeplug/codeplug.c: the stored byte is a portable ten-step scale on boards with fewer than nine levels.
-export function powerByte(level, count) {
+// A board's own power scale (board_t.power_bytes, radios.json profile "bytes"): one byte 1-10 per level, rising
+export function validBytes(bytes, count) {
+	return Array.isArray(bytes) && bytes.length === count && bytes.every((b, i) => Number.isInteger(b) && b >= 1 && b <= 10 && (i === 0 || b > bytes[i - 1]));
+}
+
+// Match hal/board.h board_power_byte / board_power_level: the stored byte is a portable ten-step scale, spread over
+// boards with fewer than nine levels. bytes (a board's power_bytes): each level's byte, and a byte reads as the highest
+// level whose byte is not above it, so a board whose levels changed keeps stored channels at their power or lower.
+export function powerByte(level, count, bytes = null) {
+	if (bytes && level < bytes.length) return bytes[level];
 	return count < 2 || count >= 9 ? level + 1 : Math.floor((level * 9 + Math.floor((count - 1) / 2)) / (count - 1)) + 1;
 }
-export function powerLevel(byte, count) {
+export function powerLevel(byte, count, bytes = null) {
+	if (bytes && bytes.length) {
+		let level = 0;
+		while (level + 1 < bytes.length && bytes[level + 1] <= byte) level++;
+		return level;
+	}
 	return count >= 9 ? Math.min(byte - 1, count - 1) : Math.floor(((Math.min(byte, 10) - 1) * (count - 1) + 4) / 9);
 }
 
@@ -42,8 +61,8 @@ export function radioPowerOptions(t, profile, row = {}, rows = null) {
 	const opts = [[0, t("editor.power.default") + inherited]];
 	for (let level = 0; level < count; level++) {
 		// Keep an imported equivalent byte intact when opening or saving a form without changing Power.
-		const current = !rows && Number.isInteger(row.power) && row.power > 0 && row.power <= 10 && powerLevel(row.power, count) === level;
-		opts.push([current ? row.power : powerByte(level, count), label(level)]);
+		const current = !rows && Number.isInteger(row.power) && row.power > 0 && row.power <= 10 && powerLevel(row.power, count, profile.bytes) === level;
+		opts.push([current ? row.power : powerByte(level, count, profile.bytes), label(level)]);
 	}
 	return opts;
 }

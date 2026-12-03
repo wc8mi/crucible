@@ -2414,7 +2414,8 @@ static const flow_t flows_k[] = {
 	{ "K codec diagnostic suppresses the raw DMR monitor toast", "ok 7 up ok up ok ok", "mon",
 	  "screen=p25parrot hides=Digital_monitor_on", 1, false },
 #endif
-	{ "E top key short: power", "", "user3", "power=5", 1, false },
+	// The default power key shows the new level like a mapped Power key and the Quick tile (u73)
+	{ "E top key short: power, with a toast", "", "user3", "power=5 toast=Power_2W", 1, false },
 	// Side keys (Settings > Keys rows 4-9, core/input/keyassign.h; set42 = side key 1 ... set47 = top key hold)
 	{ "K key rows retain their press and hold labels", "", "ok 7 8",
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },

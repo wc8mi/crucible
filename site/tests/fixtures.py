@@ -448,7 +448,11 @@ def sim_header(name, fmap, profile, features):
 	if profile["bands"]:
 		lines.append("static const board_power_band_t sim_power_bands[] = { %s };" % ", ".join(
 			"{ %du, %du, sim_power_band%d }" % (b["lo"], b["hi"], i) for i, b in enumerate(profile["bands"])))
-	lines += ["#define SIM_POWER_BANDS %s" % ("sim_power_bands" if profile["bands"] else "NULL"),
+	# the board's byte for each level (board_t.power_bytes), so the simulated radio decodes as the firmware does
+	if profile.get("bytes"):
+		lines.append("static const uint8_t sim_power_bytes[] = { %s };" % ", ".join("%du" % x for x in profile["bytes"]))
+	lines += ["#define SIM_POWER_BYTES %s" % ("sim_power_bytes" if profile.get("bytes") else "NULL"),
+		  "#define SIM_POWER_BANDS %s" % ("sim_power_bands" if profile["bands"] else "NULL"),
 		  "#define SIM_POWER_BAND_COUNT %du" % len(profile["bands"]), ""]
 	return "\n".join(lines)
 
@@ -482,7 +486,7 @@ def sim_radios(out, radios):
 			sims.append({"key": key, "radio": r["id"], "board_name": p["board_name"], "program": prog,
 				     "base": eeprom, "end": b.flash_map["openfw_end"], "staging": bool(b.flash_map.get("staging_size")),
 				     "cable": (r.get("flash") or {}).get("link") == "serial-cable", "features": features, "map": b.flash_map,
-				     "profile": {k: p[k] for k in ("names", "bands", "default")}})
+				     "profile": {k: p.get(k) for k in ("names", "bands", "default", "bytes")}})
 	with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
 		for res in pool.map(lambda c: subprocess.run(c, capture_output=True, text=True), jobs):
 			if res.returncode != 0:

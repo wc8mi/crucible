@@ -33,7 +33,21 @@ group. The radio saves each change immediately.
 <!-- requires: TX_POWER_MENU -->
 
 **Settings > Talk & listen > Default TX power** sets the power for the radio. On the Home screen, push **\***, then
-**1**, to select a power now. Hold **OK** to save the power in the channel.
+**1**, to select a power now. Hold **OK** to save the power in the channel. When you push the power key on the Home
+screen, the radio goes to the next power and shows the new power.
+
+{{boards/md9600}} has five power levels. The names are the same on the two bands.
+
+| Level | Power |
+|---|---|
+| -L | The minimum power, for a station that is very near you. About 100 mW on UHF and 250 mW on VHF. |
+| L | The factory 5 W row. |
+| M | The factory 10 W row. |
+| H | The factory 25 W row. |
+| H+ | The maximum power: 40 W or more. |
+
+The default is L. The power of a factory row is different on each radio and on each band. Measure the power with a
+wattmeter. Earlier versions had a 1 W level. A channel or a setting on 1 W is now on -L.
 
 ## Display
 <!-- requires: UI_COLOR -->

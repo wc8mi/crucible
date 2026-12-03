@@ -197,11 +197,11 @@ start, for example the manufacturer's CPS or a debug tool.
 7. Measure the power on each level that you changed.
 
 The table has a row for each factory power row and a column for each frequency. Each box shows your value. The
-factory value is below the box. An empty box uses the factory value. The names of the rows are the factory names,
-not measured power.
+factory value is below the box. An empty box uses the factory value. Each row has the name of its power level and
+the factory name, for example **L (5 W)**. A factory name does not tell you the power of the row.
 
 The values are drive steps, not watts. One step does not give the same change in power on each band or on each row.
-For example, a row with the name 25 W can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
+For example, the row with the name H (25 W) can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
 decrease the power by 20 % on one band and by 33 % on the other band. Measure the power after each change.
 
 | Rule | Result |
