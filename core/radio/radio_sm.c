@@ -53,6 +53,9 @@
 #if CONFIG_M17
 #include "radio/radio_m17.h"	// M17 (docs/spec/m17.md 6)
 #endif
+#if CONFIG_DSTAR
+#include "radio/radio_dstar.h"	// D-STAR receive (docs/spec/dstar.md 9)
+#endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
 #include "p25/p25_codeplug.h"	// an encrypted channel's transmit refused (p25-codeplug.md 2.4)
@@ -187,11 +190,23 @@ static inline bool m17_ok(void)
 #endif
 }
 
-// An air-framed mode this build runs (P25, NXDN, YSF, M17): the radio core runs it with the board in its digital mode
+// D-STAR on this board: built, and the air interface receives it
+static inline bool dstar_ok(void)
+{
+#if CONFIG_DSTAR
+	return radio_dstar_fits();
+#else
+	return false;
+#endif
+}
+
+// An air-framed mode this build runs (P25, NXDN, YSF, M17, D-STAR): the radio core runs it with the board in its
+// digital mode
 static inline bool air_mode(uint8_t mode)
 {
 	return (CONFIG_P25 && mode == RADIO_MODE_P25) || (CONFIG_NXDN && mode == RADIO_MODE_NXDN) ||
-	       (CONFIG_YSF && mode == RADIO_MODE_YSF) || (CONFIG_M17 && mode == RADIO_MODE_M17);
+	       (CONFIG_YSF && mode == RADIO_MODE_YSF) || (CONFIG_M17 && mode == RADIO_MODE_M17) ||
+	       (CONFIG_DSTAR && mode == RADIO_MODE_DSTAR);
 }
 // What a scan stop hears of an air mode's call (air_heard)
 enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
@@ -557,6 +572,11 @@ bool radio_view_wakes(const radio_view_t *v)
 			return (v->m17.flags & RADIO_M17_PLAYED) != 0;
 		}
 #endif
+#if CONFIG_DSTAR
+		if (v->ch.mode == RADIO_MODE_DSTAR) {
+			return (v->dstar.flags & RADIO_DSTAR_PLAYED) != 0;
+		}
+#endif
 		return true;		// FM: the squelch opened, something plays
 	default:
 		return false;
@@ -826,7 +846,7 @@ static bool parked(const channel_t *ch)
 	if (ch->kind == CODEPLUG_KIND_DMR_AES)
 		return ch->mode != RADIO_MODE_DMR;
 	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
-	       ch->mode != RADIO_MODE_YSF && ch->mode != RADIO_MODE_M17;
+	       ch->mode != RADIO_MODE_YSF && ch->mode != RADIO_MODE_M17 && ch->mode != RADIO_MODE_DSTAR;
 }
 
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
@@ -846,6 +866,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
 #endif
 #if CONFIG_M17
 	radio_m17_take(ch);
+#endif
+#if CONFIG_DSTAR
+	radio_dstar_take(ch);
 #endif
 	return true;
 }
@@ -883,6 +906,12 @@ static void outputs(radio_sm_t *sm)
 #if CONFIG_M17
 	if (sm->view.ch.mode == RADIO_MODE_M17 && !tx && sm->view.state == RS_RX &&
 	    (sm->view.m17.flags & RADIO_M17_PLAYED) != 0) {
+		green = true;
+	}
+#endif
+#if CONFIG_DSTAR
+	if (sm->view.ch.mode == RADIO_MODE_DSTAR && !tx && sm->view.state == RS_RX &&
+	    (sm->view.dstar.flags & RADIO_DSTAR_PLAYED) != 0) {
 		green = true;
 	}
 #endif
@@ -1916,7 +1945,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	}
 	if (ch->mode == RADIO_MODE_DMR ? !CONFIG_DMR : ch->mode == RADIO_MODE_P25 ? !CONFIG_P25 :
 	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : ch->mode == RADIO_MODE_YSF ? !CONFIG_YSF :
-	    ch->mode == RADIO_MODE_M17 ? !CONFIG_M17 : !CONFIG_FM) {
+	    ch->mode == RADIO_MODE_M17 ? !CONFIG_M17 : ch->mode == RADIO_MODE_DSTAR ? !CONFIG_DSTAR : !CONFIG_FM) {
 		return TXDENY_MODE;
 	}
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
@@ -7328,6 +7357,11 @@ static bool nxdn_now(const radio_sm_t *sm)
 		return false;
 	}
 #endif
+#if CONFIG_DSTAR
+	if (radio_dstar_running()) {
+		return false;
+	}
+#endif
 	return radio_nxdn_running() || sm->view.ch.mode == RADIO_MODE_NXDN;
 }
 #endif
@@ -7348,6 +7382,11 @@ static bool ysf_now(const radio_sm_t *sm)
 #endif
 #if CONFIG_M17
 	if (radio_m17_running()) {
+		return false;
+	}
+#endif
+#if CONFIG_DSTAR
+	if (radio_dstar_running()) {
 		return false;
 	}
 #endif
@@ -7374,13 +7413,49 @@ static bool m17_now(const radio_sm_t *sm)
 		return false;
 	}
 #endif
+#if CONFIG_DSTAR
+	if (radio_dstar_running()) {
+		return false;
+	}
+#endif
 	return radio_m17_running() || sm->view.ch.mode == RADIO_MODE_M17;
+}
+#endif
+
+#if CONFIG_DSTAR
+// D-STAR is the mode whose engine runs, or the channel's when none runs
+static bool dstar_now(const radio_sm_t *sm)
+{
+	if (radio_p25_running()) {
+		return false;
+	}
+#if CONFIG_NXDN
+	if (radio_nxdn_running()) {
+		return false;
+	}
+#endif
+#if CONFIG_YSF
+	if (radio_ysf_running()) {
+		return false;
+	}
+#endif
+#if CONFIG_M17
+	if (radio_m17_running()) {
+		return false;
+	}
+#endif
+	return radio_dstar_running() || sm->view.ch.mode == RADIO_MODE_DSTAR;
 }
 #endif
 
 static const radio_air_ops_t *air_ops(const radio_sm_t *sm)
 {
 	(void)sm;
+#if CONFIG_DSTAR
+	if (dstar_now(sm)) {
+		return &radio_dstar_air;
+	}
+#endif
 #if CONFIG_M17
 	if (m17_now(sm)) {
 		return &radio_m17_air;
@@ -7421,6 +7496,9 @@ static bool air_running(void)
 #endif
 #if CONFIG_M17
 	on = on || radio_m17_running();
+#endif
+#if CONFIG_DSTAR
+	on = on || radio_dstar_running();
 #endif
 	return on;
 }
@@ -7468,6 +7546,11 @@ static void air_names(radio_sm_t *sm)
 // The engine's view into the radio view. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
+#if CONFIG_DSTAR
+	if (dstar_now(sm)) {
+		return radio_dstar_poll(&sm->view.dstar);
+	}
+#endif
 #if CONFIG_M17
 	if (m17_now(sm)) {
 		return radio_m17_poll(&sm->view.m17);
@@ -7499,6 +7582,11 @@ static bool air_poll(radio_sm_t *sm)
 // A call on the channel (our NAC or RAN): it shows as a reception, whether or not it plays
 static bool air_rx(const radio_sm_t *sm)
 {
+#if CONFIG_DSTAR
+	if (dstar_now(sm)) {
+		return (sm->view.dstar.flags & RADIO_DSTAR_RX) != 0;
+	}
+#endif
 #if CONFIG_M17
 	if (m17_now(sm)) {
 		return (sm->view.m17.flags & RADIO_M17_RX) != 0;
@@ -7524,6 +7612,11 @@ static bool air_rx(const radio_sm_t *sm)
 // The call on the channel plays: it passed the squelch (its talk group, unit or CAN)
 static bool air_played_now(const radio_sm_t *sm)
 {
+#if CONFIG_DSTAR
+	if (dstar_now(sm)) {
+		return (sm->view.dstar.flags & RADIO_DSTAR_PLAYED) != 0;
+	}
+#endif
 #if CONFIG_M17
 	if (m17_now(sm)) {
 		return (sm->view.m17.flags & RADIO_M17_PLAYED) != 0;
@@ -7574,6 +7667,14 @@ static bool air_hold(radio_sm_t *sm, uint32_t now_ms)
 static uint8_t air_heard(const radio_sm_t *sm)
 {
 	bool rx = false, played = false, pending = false;
+#if CONFIG_DSTAR
+	if (dstar_now(sm)) {
+		const radio_dstar_view_t *v = &sm->view.dstar;
+		rx = (v->flags & RADIO_DSTAR_RX) != 0;
+		played = (v->flags & RADIO_DSTAR_PLAYED) != 0;
+		// No squelch: every call heard plays
+	} else
+#endif
 #if CONFIG_M17
 	if (m17_now(sm)) {
 		const radio_m17_view_t *v = &sm->view.m17;
@@ -7648,6 +7749,13 @@ static void air_hear_all(radio_sm_t *sm)
 static void air_begin(radio_sm_t *sm)
 {
 	air_hear_all(sm);
+#if CONFIG_DSTAR
+	if (sm->view.ch.mode == RADIO_MODE_DSTAR) {
+		radio_dstar_begin();
+		radio_dstar_poll(&sm->view.dstar);
+		return;
+	}
+#endif
 #if CONFIG_M17
 	if (sm->view.ch.mode == RADIO_MODE_M17) {
 		radio_m17_begin(&sm->view.ch, air_number(sm), M17_RADIO_NAME(sm));
@@ -7693,6 +7801,9 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_M17
 	radio_m17_end();
 #endif
+#if CONFIG_DSTAR
+	radio_dstar_end();
+#endif
 	if (sm->air_keyed) {
 		sm->air_keyed = false;
 		hw_tx_off();
@@ -7719,6 +7830,9 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_M17
 	sm->view.m17.flags &= (uint8_t)~(RADIO_M17_ON | RADIO_M17_RX | RADIO_M17_PLAYED);
 	sm->view.m17.tx = AIR_TX_IDLE;
+#endif
+#if CONFIG_DSTAR
+	sm->view.dstar.flags &= (uint8_t)~(RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED);
 #endif
 }
 
@@ -7776,6 +7890,11 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 static void air_apply(radio_sm_t *sm)
 {
 	air_hear_all(sm);
+#if CONFIG_DSTAR
+	if (dstar_now(sm)) {
+		return;		// no settings: every call plays
+	}
+#endif
 #if CONFIG_M17
 	if (m17_now(sm)) {
 		radio_m17_apply(&sm->view.ch, air_number(sm), M17_RADIO_NAME(sm));
@@ -8869,7 +8988,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
 		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN :
 		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF :
-		v.mode == RADIO_MODE_M17 && m17_ok() ? RADIO_MODE_M17 : VFO_MODE_DEFAULT;
+		v.mode == RADIO_MODE_M17 && m17_ok() ? RADIO_MODE_M17 :
+		v.mode == RADIO_MODE_DSTAR && dstar_ok() ? RADIO_MODE_DSTAR : VFO_MODE_DEFAULT;
 	if (safe_start && air_mode(sm->vfo_ch.mode)) {
 		sm->vfo_ch.mode = VFO_MODE_DEFAULT;	// after a crash: not a mode that may have caused it
 	}
@@ -9359,6 +9479,9 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	sm->reload_pending = false;
 	sm->codeplug_serial = codeplug_serial();
 	sm->view.source = codeplug_source();
+#if CONFIG_DSTAR
+	radio_dstar_reload();	// the radio record's D-PRS setting
+#endif
 #if CONFIG_DMR
 	// The cached names may be gone or new now ("" is cached too): a contact added after its ID was heard or called
 	// would otherwise stay a bare ID on the screens until it fell out of the cache
@@ -9826,6 +9949,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	radio_m17_set_mixer(beep_mix);	// beeps while the M17 voice stream owns the PCM audio
 	radio_m17_set_mic_gate(beep_mic_echo);	// and none of them on air
 #endif
+#endif
+#if CONFIG_DSTAR
+	radio_dstar_init();	// its voice is P25's path, with P25's beep mixer
 #endif
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());
@@ -10416,6 +10542,8 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 		return ysf_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_M17:
 		return m17_ok() && !radio_listen_band(sm->view.ch.rx_hz);
+	case RADIO_MODE_DSTAR:
+		return dstar_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	default:
 		return false;
 	}
