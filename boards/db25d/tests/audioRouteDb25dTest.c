@@ -28,35 +28,41 @@ int main(void)
 	}
 
 	// The volume curve on the line out, at the core's 16 steps and at 32 (Regula u91), for every FM receive level and the
-	// PCM path's top: the top step at the top, each step at least one register code (1 dB) over the one below, never
-	// under the register's -31 dB; step 1 at the full span below the top, or at -31 dB where the span would pass it.
-	// From the board's constants, so a lowered top keeps the test
+	// PCM path's level, from the board's constants so a changed level keeps the test: the floor at step 1, the level
+	// given at the default step (steps / 2), DB25D_VOL_BOOST_DB more at the top (clamped at the register's +32 dB), never
+	// falling. Below the default every step is at least one register code (1 dB) up; above it, at 16 steps too, while
+	// at 32 the boost's 0.75 dB a step repeats codes, so only "never falling" holds there
 	CHECK(DB25D_FM_RX_LEVEL_DEFAULT_DB <= DB25D_FM_RX_LEVEL_TOP_DB &&
 	      DB25D_FM_RX_LEVEL_DEFAULT_DB % DB25D_FM_RX_LEVEL_STEP_DB == 0);
-	CHECK(DB25D_PCM_VOL_TOP_DB <= 32 && DB25D_FM_RX_LEVEL_TOP_DB <= 32);	// the register's top
+	CHECK(DB25D_PCM_VOL_DEFAULT_DB >= 0 && DB25D_PCM_VOL_DEFAULT_DB + DB25D_VOL_BOOST_DB <= 32);
 	static const unsigned counts[] = { 16, 32 };
 	for (unsigned c = 0; c < 2; c++) {
-		unsigned steps = counts[c];
-		int tops = DB25D_FM_RX_LEVEL_TOP_DB > DB25D_PCM_VOL_TOP_DB ? DB25D_FM_RX_LEVEL_TOP_DB : DB25D_PCM_VOL_TOP_DB;
-		for (int top = 0; top <= tops; top++) {
-			CHECK(db25d_line_out_db(steps, steps, top) == top);
-			CHECK(db25d_line_out_db10(0, steps, top) == DB25D_LINE_OUT_FLOOR_DB10);
-			for (unsigned s = 2; s <= steps; s++)
-				CHECK(db25d_line_out_db(s, steps, top) >= db25d_line_out_db(s - 1, steps, top) + 1);
-			int bottom = db25d_line_out_db(1, steps, top);
-			CHECK(bottom >= -31);
-			int want10 = top * 10 - DB25D_VOL_SPAN_DB10;
-			CHECK(db25d_line_out_db10(1, steps, top) ==
-			      (want10 < DB25D_LINE_OUT_FLOOR_DB10 ? DB25D_LINE_OUT_FLOOR_DB10 : want10));
-			CHECK(bottom <= top - 31);	// at least 31 dB down at step 1, 40 or more from a top of +9
-			if (top >= 9)
-				CHECK(bottom <= top - 40);
+		unsigned steps = counts[c], def = steps / 2u;
+		int levels = DB25D_FM_RX_LEVEL_TOP_DB > DB25D_PCM_VOL_DEFAULT_DB ? DB25D_FM_RX_LEVEL_TOP_DB
+										: DB25D_PCM_VOL_DEFAULT_DB;
+		for (int a = 0; a <= levels; a++) {
+			int top = a + DB25D_VOL_BOOST_DB > 32 ? 32 : a + DB25D_VOL_BOOST_DB;
+			CHECK(db25d_line_out_db10(0, steps, a) == DB25D_LINE_OUT_FLOOR_DB10);
+			CHECK(db25d_line_out_db(1, steps, a) == -31);
+			CHECK(db25d_line_out_db(def, steps, a) == a);
+			CHECK(db25d_line_out_db(steps, steps, a) == top);
+			for (unsigned s = 2; s <= steps; s++) {
+				int lo = db25d_line_out_db(s - 1, steps, a), hi = db25d_line_out_db(s, steps, a);
+				CHECK(hi >= lo);
+				if (s <= def || steps <= 16)
+					CHECK(hi >= lo + 1 || hi == 32);
+			}
 		}
 	}
-	// The numbers the docs give (hardware-db25d.md 3.3), at a top of +12 and +6: from +12 the span ends at the floor
-	CHECK(db25d_line_out_db10(31, 32, 12) == 106 && db25d_line_out_db10(1, 32, 12) == -310);
-	CHECK(db25d_line_out_db10(15, 16, 12) == 91 && db25d_line_out_db10(8, 16, 12) == -109);
-	CHECK(db25d_line_out_db10(31, 32, 6) == 48 && db25d_line_out_db10(1, 32, 6) == -310);
+	// The numbers the docs give (hardware-db25d.md 3.3): PCM at 32 steps, 0 dB at step 16 as before u57, +12 at 32,
+	// 2.07 dB a step below; FM at the +6 default
+	const int boost = DB25D_VOL_BOOST_DB * 10;	// 120 as shipped: 7.5 tenths a step at 32 steps, 15 at 16
+	CHECK(db25d_line_out_db10(16, 32, 0) == 0 && db25d_line_out_db10(32, 32, 0) == boost);
+	CHECK(db25d_line_out_db10(15, 32, 0) == -21 && db25d_line_out_db10(17, 32, 0) == (boost + 8) / 16);
+	CHECK(db25d_line_out_db10(8, 16, 0) == 0 && db25d_line_out_db10(7, 16, 0) == -44 &&
+	      db25d_line_out_db10(9, 16, 0) == (boost + 4) / 8);
+	CHECK(db25d_line_out_db10(16, 32, 6) == 60 && db25d_line_out_db10(32, 32, 6) == 60 + boost);
+	CHECK(db25d_line_out_db10(32, 32, 24) == DB25D_LINE_OUT_TOP_DB10);	// +36 clamped at +32
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# audioRouteDb25dTest PASSED\n", failures);
 	return failures != 0;

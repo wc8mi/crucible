@@ -596,8 +596,8 @@ again. Mic speaker and Both are untested on a radio, and on the radio checked so
 Choose **Radio** to get the light back.
 
 FM receive plays through the same output stage as DMR voice. The volume follows one curve for FM and digital voice:
-even steps from a quiet step 1 to the top. Settings > Sound > FM receive level sets how loud FM is at the top step:
-0 to +12 dB in 2 dB steps, **+6 dB** by default. Raise it if FM sounds quieter than DMR at the same volume, lower it
+a quiet step 1, the middle step at the usual level, and 12 dB more at the top. Settings > Sound > FM receive level
+sets how loud FM is: 0 to +24 dB in 2 dB steps, **+6 dB** by default. Raise it if FM sounds quieter than DMR at the same volume, lower it
 if louder. Untested on a radio.
 
 ### DB25-D PRO power and supply

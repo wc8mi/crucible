@@ -26,6 +26,9 @@
 #include "radio/pa_keyup.h"
 #include "pins.h"
 #include "platform.h"
+#if CONFIG_DEBUGLINK
+#include "debuglink/dl_fmt.h"
+#endif
 #include "hal_time.h"
 #include "rfchip_db25d.h"
 #include "rf/fd6818/fd6818.h"
@@ -842,10 +845,10 @@ static unsigned volume_step(uint8_t percent)
 static int16_t volume_db10(uint8_t percent)
 {
 #if DB25D_FM_LINE_OUT
-	return db25d_line_out_db10(volume_step(percent), RADIO_VOLUME_MAX, DB25D_PCM_VOL_TOP_DB);
+	return db25d_line_out_db10(volume_step(percent), RADIO_VOLUME_MAX, DB25D_PCM_VOL_DEFAULT_DB);
 #else
 	return (int16_t)(hrc7000_volume_db(volume_step(percent), RADIO_VOLUME_DEFAULT, RADIO_VOLUME_MAX,
-					   DB25D_PCM_VOL_TOP_DB) * 10);
+					   DB25D_PCM_VOL_DEFAULT_DB + DB25D_VOL_BOOST_DB) * 10);
 #endif
 }
 
@@ -882,6 +885,27 @@ static void fm_rx_level(int8_t db)
 static int8_t fm_rx_level_now(void)
 {
 	return fm_rx_db;
+}
+#endif
+
+#if CONFIG_DEBUGLINK
+// The board's debug link view keys (debuglink.md 3.7; hardware-db25d.md 3.3): the line out gain in force, in dB (the
+// register's nominal, after its 1 dB rounding), and the volume step it follows, so a listening report can name both
+bool db25d_view_line(uint8_t i, char *buf, uint8_t len)
+{
+	switch (i) {
+	case 0: {
+		unsigned code = modem.dac_gain;
+		int db = code < 32u ? -(int)code : 64 - (int)code;	// hrc7000_dac_code's two ranges
+		dl_fmt(buf, len, "line_out_db=%d", db);
+		return true;
+	}
+	case 1:
+		dl_fmt(buf, len, "vol_step=%u", (unsigned)vol_step);
+		return true;
+	default:
+		return false;
+	}
 }
 #endif
 

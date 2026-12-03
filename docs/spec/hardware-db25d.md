@@ -169,7 +169,7 @@ less a step below it and up to `DB25D_PCM_VOL_TOP_DB` (12 dB) at step 16. With t
 below. Step 0 keeps the amplifier off. The radio sets `volume_pcm`, so beeps play at `beep_level` and the volume scales
 them on the way out. The board also gives the radio core the line out gain as its curve (`volume_db10`, in tenths of a
 dB), so above step 7 each beep is played softer by the gain added over step 7's (`radio-features.md` 4): on the curve at
-step 16 the beep is 25.8 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
+16 steps, step 16 plays the beep 16.4 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
 register's nominal dB, not measured at the speaker (unverified): if the line out gains less than that, beeps at the top
 steps sound softer than at step 7, never louder.
 
@@ -184,12 +184,13 @@ FM gets its own gain back; FM_PLAY stays set beside the beep. DMR entry and the 
 
 | Item | What |
 |---|---|
-| Volume curve | One curve for FM and the PCM path, on the line out (`db25d_line_out_db10`, `audio_route_db25d.h`): the path's top at the top step, 46.5 dB lower at step 1 (1.5 dB a step at 32 steps, 3.1 at 16), even in dB. The line out stops at -31 dB, so a span that would pass it ends there: at least 1 dB (one register code) a step at up to 32 steps. Step 0 mutes |
-| FM top | The FM receive level (`radio-features.md` 4.7), Settings > Sound > FM receive level: 0 to +12 dB in 2 dB steps, +6 by default (`DB25D_FM_RX_LEVEL_*`). At +6, step 1 is -31 dB, 37 dB under the top |
-| PCM top | `DB25D_PCM_VOL_TOP_DB`, +12 dB, as before the curve. Step 1 is -31 dB, 43 dB under the top; the default step 8 is -10.9 dB (RadioFoundry's curve gave 0 dB there) |
-| FM against digital voice | Digital voice reaches the codec at the RX AGC's -27 dBFS (`rx_agc_default_db`). FM's level at the codec is not measured, so neither is the match: the +6 default is the owner's ear (+12 was a little loud). The FM receive level is the trim that matches them (unverified) |
+| Volume curve | One curve for FM and the PCM path, on the line out (`db25d_line_out_db10`, `audio_route_db25d.h`), in two even pieces: -31 dB (the register's floor) at step 1, the path's level at the default step (`RADIO_VOLUME_MAX / 2`), then `DB25D_VOL_BOOST_DB` (12 dB) more to the top step, clamped at +32 dB. At 32 steps that is 2.07 dB a step below the default from a 0 dB level and 0.75 dB a step above it, where some steps give the same register code; at 16 steps 4.4 and 1.5 dB. Step 0 mutes |
+| FM level | The FM receive level (`radio-features.md` 4.7), Settings > Sound > FM receive level: FM's gain at the default step, 0 to +24 dB in 2 dB steps, +6 by default (`DB25D_FM_RX_LEVEL_*`). At +24 the top steps reach the register's +32 dB |
+| PCM level | `DB25D_PCM_VOL_DEFAULT_DB`, 0 dB at the default step and +12 at the top, as before the curve; step 1 is -31 dB |
+| Why anchored | The owner, at 32 steps (Regula u57, u91): with one even 46.5 dB span the default step sat 24 dB under the top, and FM at +12 was too quiet there |
+| FM against digital voice | Digital voice reaches the codec at the RX AGC's -27 dBFS (`rx_agc_default_db`). FM's level at the codec is not measured, so neither is the match: the owner picks the FM receive level that matches by ear, and that becomes the default (+6 until then). The FM receive level is the trim that matches them (unverified) |
 | Main chip | The AF DAC gain nibble stays at `DB25D_FM_AF_GAIN` (3), the rest of 0x48 as the radio set it: it only feeds the modem |
-| Debug link | `audio.fm_rx_db`, the level in force |
+| Debug link | `audio.fm_rx_db`, the FM receive level in force; `board.line_out_db`, the line out gain in force (the register's nominal dB: FM's or the PCM path's, whichever plays), and `board.vol_step`, the volume step it follows |
 | To listen for | Steps rising evenly from a quiet step 1, FM and DMR as loud at the same step, squelch tail and clicks at open and close, CTCSS or DCS leaking at +12 dB, a second de-emphasis (main chip and modem both), FM to DMR and back, the amplifier hang, each speaker route |
 
 Switching the amplifier on (PTA24 low) pops, whatever the order of the other speaker pins (measured). So the board

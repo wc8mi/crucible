@@ -781,11 +781,11 @@ sets (a codec's line out). Such a board gives that gain as a setting: `hal_radio
 
 | Item | What |
 |---|---|
-| Setting | Settings > Sound > FM receive level: 0 to +12 dB, only the levels the board offers (0 to its top in its steps); OK steps to the next one offered. Shown only on a board with the hook |
+| Setting | Settings > Sound > FM receive level: 0 to +24 dB, only the levels the board offers (0 to its top in its steps); OK steps to the next one offered. Shown only on a board with the hook |
 | Default | The board's default level, else its top |
 | Stored | `fm_rx_level`, the gain in dB + 1; 0 = none chosen, as in an older record ([settings-store.md](settings-store.md)) |
 | Applied | `ui_svc_apply` calls the hook at start-up and on each change, with `hal_fm_rx_level()`: a level the board offers, else its top |
-| Board | Applies the gain to FM receive audio only, with the volume on top of it or as its top step's gain (a board whose volume is a curve on the same stage). Beeps and digital voice keep their own level |
+| Board | Applies the gain to FM receive audio only, with the volume on top of it or as the curve's level at the default step (a board whose volume is a curve on the same stage). Beeps and digital voice keep their own level |
 | Debug link | `audio.fm_rx_db`: the level in force (`fm_rx_level_now`) |
 
 Which boards have it: [feature-matrix.md](../feature-matrix.md).

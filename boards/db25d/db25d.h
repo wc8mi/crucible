@@ -158,6 +158,7 @@ void db25d_miccap_arm(void);
 uint8_t db25d_miccap_last(uint8_t *b, uint8_t max);
 uint16_t db25d_miccap_count(void);
 bool db25d_diag_line(uint8_t i, char *buf, uint8_t len);
+bool db25d_view_line(uint8_t i, char *buf, uint8_t len);	// radio_db25d.c: debug link board keys
 void db25d_diag_reset(void);
 
 #endif

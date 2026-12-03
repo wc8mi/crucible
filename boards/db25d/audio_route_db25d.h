@@ -36,19 +36,23 @@ static inline db25d_audio_route_t db25d_audio_route(db25d_audio_state_t s, bool 
 	};
 }
 
-// The tops of the curve, one line each to change if a step distorts at the speaker (the host test follows them):
-// The PCM path's top (DMR, P25, NXDN, YSF and M17 voice, beeps): the line out gain at the top step, as before the
-// curve. Digital voice reaches it at the RX AGC's target (board.c rx_agc_default_db, -27 dBFS). Not measured at the
-// speaker (INF)
-#ifndef DB25D_PCM_VOL_TOP_DB
-#define DB25D_PCM_VOL_TOP_DB	12
+// The curve's levels, one line each to change if a step distorts at the speaker (the host test follows them).
+// The PCM path (DMR, P25, NXDN, YSF and M17 voice, beeps) at the default volume step: 0 dB, the line out gain it had
+// there before the curve. Digital voice reaches the line out at the RX AGC's target (board.c rx_agc_default_db,
+// -27 dBFS). Not measured at the speaker (INF)
+#ifndef DB25D_PCM_VOL_DEFAULT_DB
+#define DB25D_PCM_VOL_DEFAULT_DB	0
 #endif
-// Settings > Sound > FM receive level (hal_radio_t.fm_rx_level): FM's line out gain at the top volume step, 0 dB up to
-// the top in 2 dB steps (Regula u57: the owner asked for the range in real steps; +12 was a little loud, so +6 by
-// default). Whether FM at +6 plays as loud as digital voice at the same step is not measured: the level is the trim
-// that matches them (hardware-db25d.md 3.3)
+// Above the default step, both paths rise this much more to the top step (the PCM path's +12 dB top, as before)
+#ifndef DB25D_VOL_BOOST_DB
+#define DB25D_VOL_BOOST_DB	12
+#endif
+// Settings > Sound > FM receive level (hal_radio_t.fm_rx_level): FM's line out gain at the default volume step, 0 up to
+// the top in 2 dB steps (Regula u57: the owner found +12 too quiet at 32 steps and asked for up to +24). The default is
+// a starting point: the level that makes FM as loud as digital voice at the same step is picked by ear, not measured
+// (hardware-db25d.md 3.3)
 #ifndef DB25D_FM_RX_LEVEL_TOP_DB
-#define DB25D_FM_RX_LEVEL_TOP_DB	12
+#define DB25D_FM_RX_LEVEL_TOP_DB	24
 #endif
 #ifndef DB25D_FM_RX_LEVEL_STEP_DB
 #define DB25D_FM_RX_LEVEL_STEP_DB	2
@@ -57,32 +61,37 @@ static inline db25d_audio_route_t db25d_audio_route(db25d_audio_state_t s, bool 
 #define DB25D_FM_RX_LEVEL_DEFAULT_DB	6
 #endif
 
-// The line out's volume curve (hardware-db25d.md 3.3), one shape for FM and the PCM path (DMR, P25, NXDN, YSF, M17
-// voice, beeps): top_db at the top step, DB25D_VOL_SPAN_DB10 lower at step 1, even in dB between. The line out
-// (GCR_DACL) goes no lower than -31 dB, so when top_db - span would pass that floor the span shrinks to end there: every
-// step stays at least 1 dB (one register code) over the one below at up to 32 steps. In tenths of a dB; step 0 (mute)
-// gives the floor
+// The line out's volume curve (hardware-db25d.md 3.3), one shape for FM and the PCM path, in two even pieces: from the
+// register's floor (-31 dB) at step 1 up to anchor_db at the default step (steps / 2: 8 of 16, 16 of 32), then
+// DB25D_VOL_BOOST_DB more up to the top step, clamped at the register's +32 dB. Below the default every step is at
+// least one register code (1 dB) over the one below as long as anchor_db + 31 covers the steps there (it does from
+// 0 dB at up to 32 steps); above it the boost's 12 dB over 16 steps at 32 is 0.75 dB a step, so some of those steps
+// give the same register code. In tenths of a dB; step 0 (mute) gives the floor
 #define DB25D_LINE_OUT_FLOOR_DB10	(-310)
-#ifndef DB25D_VOL_SPAN_DB10
-#define DB25D_VOL_SPAN_DB10		465	// 1.5 dB a step at 32 steps, 3.1 at 16
-#endif
-static inline int16_t db25d_line_out_db10(unsigned step, unsigned steps, int top_db)
+#define DB25D_LINE_OUT_TOP_DB10		320
+static inline int16_t db25d_line_out_db10(unsigned step, unsigned steps, int anchor_db)
 {
-	int top = top_db * 10;
-	int span = top - DB25D_LINE_OUT_FLOOR_DB10;
-	if (span > DB25D_VOL_SPAN_DB10)
-		span = DB25D_VOL_SPAN_DB10;
+	int anchor = anchor_db * 10, v;
 	if (step == 0 || steps < 2)
-		return (int16_t)(steps < 2 && step != 0 ? top : DB25D_LINE_OUT_FLOOR_DB10);
+		return (int16_t)(steps < 2 && step != 0 ? anchor : DB25D_LINE_OUT_FLOOR_DB10);
 	if (step > steps)
 		step = steps;
-	return (int16_t)(top - (span * (int)(steps - step) + (int)(steps - 1u) / 2) / (int)(steps - 1u));
+	unsigned def = steps / 2u;
+	if (step <= def) {
+		int rise = anchor - DB25D_LINE_OUT_FLOOR_DB10;	// from the floor at step 1 to the anchor at the default
+		v = def <= 1u ? anchor
+			      : DB25D_LINE_OUT_FLOOR_DB10 + (rise * (int)(step - 1u) + (int)(def - 1u) / 2) / (int)(def - 1u);
+	} else {
+		v = anchor + (DB25D_VOL_BOOST_DB * 10 * (int)(step - def) + (int)(steps - def) / 2) / (int)(steps - def);
+	}
+	return (int16_t)(v > DB25D_LINE_OUT_TOP_DB10 ? DB25D_LINE_OUT_TOP_DB10 : v < DB25D_LINE_OUT_FLOOR_DB10
+										     ? DB25D_LINE_OUT_FLOOR_DB10 : v);
 }
 
 // The same in whole dB, rounded to the nearest, for the register (hrc7000_dac_code)
-static inline int db25d_line_out_db(unsigned step, unsigned steps, int top_db)
+static inline int db25d_line_out_db(unsigned step, unsigned steps, int anchor_db)
 {
-	int db10 = db25d_line_out_db10(step, steps, top_db);
+	int db10 = db25d_line_out_db10(step, steps, anchor_db);
 	return db10 >= 0 ? (db10 + 5) / 10 : -((-db10 + 5) / 10);
 }
 

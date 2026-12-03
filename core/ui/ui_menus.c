@@ -7714,13 +7714,20 @@ static const tr_id_t n_speaker[] = { TRN(SPEAKER_VALUE_RADIO, "Radio"), TRN(SPEA
 
 // Settings > Sound > FM receive level: dB on the board's FM output stage (hal_radio_t.fm_rx_level). The board offers
 // some of these (its top and step); OK skips the others
-static const int16_t v_fm_rx_level[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+static const int16_t v_fm_rx_level[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+					  23, 24 };
 static const tr_id_t n_fm_rx_level[] = {
 	TRX(FM_RX_LEVEL_VALUE_0, "0 dB"), TRX(FM_RX_LEVEL_VALUE_1, "+1 dB"), TRX(FM_RX_LEVEL_VALUE_2, "+2 dB"),
 	TRX(FM_RX_LEVEL_VALUE_3, "+3 dB"), TRX(FM_RX_LEVEL_VALUE_4, "+4 dB"), TRX(FM_RX_LEVEL_VALUE_5, "+5 dB"),
 	TRX(FM_RX_LEVEL_VALUE_6, "+6 dB"), TRX(FM_RX_LEVEL_VALUE_7, "+7 dB"), TRX(FM_RX_LEVEL_VALUE_8, "+8 dB"),
 	TRX(FM_RX_LEVEL_VALUE_9, "+9 dB"), TRX(FM_RX_LEVEL_VALUE_10, "+10 dB"), TRX(FM_RX_LEVEL_VALUE_11, "+11 dB"),
-	TRX(FM_RX_LEVEL_VALUE_12, "+12 dB"),
+	TRX(FM_RX_LEVEL_VALUE_12, "+12 dB"), TRX(FM_RX_LEVEL_VALUE_13, "+13 dB"),
+	TRX(FM_RX_LEVEL_VALUE_14, "+14 dB"), TRX(FM_RX_LEVEL_VALUE_15, "+15 dB"),
+	TRX(FM_RX_LEVEL_VALUE_16, "+16 dB"), TRX(FM_RX_LEVEL_VALUE_17, "+17 dB"),
+	TRX(FM_RX_LEVEL_VALUE_18, "+18 dB"), TRX(FM_RX_LEVEL_VALUE_19, "+19 dB"),
+	TRX(FM_RX_LEVEL_VALUE_20, "+20 dB"), TRX(FM_RX_LEVEL_VALUE_21, "+21 dB"),
+	TRX(FM_RX_LEVEL_VALUE_22, "+22 dB"), TRX(FM_RX_LEVEL_VALUE_23, "+23 dB"),
+	TRX(FM_RX_LEVEL_VALUE_24, "+24 dB"),
 };
 
 static const set_item_t s_sound[] = {

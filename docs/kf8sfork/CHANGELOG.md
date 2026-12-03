@@ -24,10 +24,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
   permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
 - DB25-D: FM receive plays through the HR_C7000 line out, as DMR voice does. New Settings > Sound > FM receive
-  level: 0 to +12 dB in 2 dB steps, +6 by default: FM's level at the top volume step.
-- DB25-D: one volume curve for FM and digital voice, on the line out: even steps from a quiet step 1 (31 dB or more
-  under the top) to the top, ready for 32 steps. Steps 1-8 had played louder than 9-16 in FM. The default step is
-  quieter than before: turn it up. Untested on a radio.
+  level: 0 to +24 dB in 2 dB steps, +6 by default: FM's level at the default volume step.
+- DB25-D: one volume curve for FM and digital voice, on the line out: from a quiet step 1 (-31 dB) up to the level at
+  the default step, then 12 dB more to the top, ready for 32 steps. Digital voice at the default step is as loud as
+  before. Steps 1-8 had played louder than 9-16 in FM.
 - DB25-D: Speaker is Both by default. Every firmware update sets each radio's Speaker back to its default
   (`CONFIG_AUDIO_AGC_ON_UPDATE`, with the AGC switches).
 - The settings record grows to 464 bytes (FM receive level at offset 460). Older records read the board's default.
