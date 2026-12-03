@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The framer (air_framer.h, docs/spec/air-interface.md 5).
 //
 // Receive, one symbol at a time: the symbol is sliced (from the soft value with the measured levels, else as the
@@ -126,7 +127,8 @@ static bool sync_fit(const air_framer_t *fr, const air_sync_t *s, int16_t *lvl, 
 
 		resid += d < 0 ? -d : d;
 	}
-	if (resid * RESID_DIV > n * l)
+	// Two levels sit three times as far apart as four: a decision margin three times as wide (as the soft modem's fit)
+	if (resid * RESID_DIV > n * l * (fr->mode->profile.levels == 2 ? 3 : 1))
 		return false;
 	*lvl = (int16_t)l;
 	*off = (int16_t)o;

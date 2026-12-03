@@ -1814,6 +1814,7 @@ static void quick_unavailable(uint8_t kind)
 			view->ch.mode == RADIO_MODE_NXDN ? TR(QUICK_WHY_FM_ONLY_NXDN_CHANNEL, "FM only: this is NXDN") :
 			view->ch.mode == RADIO_MODE_YSF ? TR(QUICK_WHY_FM_ONLY_YSF_CHANNEL, "FM only: this is YSF") :
 			view->ch.mode == RADIO_MODE_M17 ? TR(QUICK_WHY_FM_ONLY_M17_CHANNEL, "FM only: this is M17") :
+			view->ch.mode == RADIO_MODE_DSTAR ? TR(QUICK_WHY_FM_ONLY_DSTAR_CHANNEL, "FM only: this is D-STAR") :
 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
 		break;
 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
@@ -1911,17 +1912,18 @@ static void quick_activate(int tile)
 		ui_st.quick_edit = true;	// the hint row says what Up / Down and the digits do
 		break;
 	case QT_MODE: {
-		// FM, DMR, P25, NXDN, YSF, M17 in turn: the air modes where the board runs them (the view may change at
+		// FM, DMR, P25, NXDN, YSF, M17, D-STAR in turn: the air modes where the board runs them (the view may change at
 		// once: the host simulator)
 		uint32_t feat = ui_svc_features();
 		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
-		bool m17 = (feat & UI_FEAT_M17) != 0;
+		bool m17 = (feat & UI_FEAT_M17) != 0, dstar = (feat & UI_FEAT_DSTAR) != 0;
 		uint8_t m = view->ch.mode;
 		uint8_t to = m == RADIO_MODE_FM ? RADIO_MODE_DMR :
 			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
-			m != RADIO_MODE_FM && m != RADIO_MODE_M17 && m17 ? RADIO_MODE_M17 :
+			m != RADIO_MODE_FM && m != RADIO_MODE_M17 && m != RADIO_MODE_DSTAR && m17 ? RADIO_MODE_M17 :
+			m != RADIO_MODE_FM && m != RADIO_MODE_DSTAR && dstar ? RADIO_MODE_DSTAR :
 			RADIO_MODE_FM;
 		static char msg[12];	// the toast keeps the pointer
 		sbuf_t b;
