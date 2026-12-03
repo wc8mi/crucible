@@ -35,12 +35,21 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **MD-9600: P1 to P4 and the orange key are programmable** (#174, Regula u69). Settings > Keys lists each, press and
   hold. P1 and P2 run your function on Home and stay Quick and Context in menus. If P1's press is moved, hold OK on
   Home opens Quick; while the keys are locked, hold P1 always unlocks.
+- **DB25-D: P1, P2 and VOL can now be remapped; P1 and P2 keep Quick and Context off Home** (Regula u99). Settings >
+  Keys adds rows for VOL, P2 and P1 after Mic P5, so the functions you set on P3, TONE, P4 and P5 stay. VOL now
+  defaults to **Selector toggle** (press: the knob's next job, Channel, Volume, Zone); hold VOL for the volume
+  screen, or, with the knob on Volume, to lend it to the channels. A radio that never changed VOL gets this default
+  after the update; set VOL to another function and it keeps it. P1 and P2 work as on the MD-9600 (above).
+- **A moved Context key keeps Context on its hold** (Regula u99), on radios whose P1 and P2 are programmable on Home
+  (MD-9600, DB25-D). If P2's press has another function and its hold is Default, hold P2 on Home for the actions #
+  opens there; Settings shows that hold as Context. Set the hold too and Home has no Context key.
 - **Home knob: Channel, Volume or Zone** (#187, #200, Regula u71, u74, u92). Settings > Keys > **Knob** sets what a
   turn does on Home: Channel (the default), Volume (on radios with digital volume, such as the DB25-D) or Zone. With
-  Volume, VOL lends the knob to the channels until a 3 s pause.
+  Volume, VOL (held, on the DB25-D) lends the knob to the channels until a 3 s pause.
   - A new key function, **Selector toggle**, moves the knob to its next job on each press, Channel, Volume, Zone,
     skipping the jobs the radio can't do. A toast shows the new job ("Knob: Channels", "Knob: Volume", "Knob: Zones").
-  - **Knob sticky** (Off or On), shown only while a key is set to Selector toggle. Off: Back on Home and power on
+  - **Knob sticky** (Off or On), shown only while a key does Selector toggle (set so, or its default, as the DB25-D's
+    VOL). Off: Back on Home and power on
     return the knob to the Knob setting. On: the job stays, also over a power cycle.
   - While a key is set to Selector toggle and Up/Down on Home is Channel, Up and Down follow the knob's job, one
     step a press, on every radio.

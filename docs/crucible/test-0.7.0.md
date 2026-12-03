@@ -27,6 +27,7 @@ Cards marked *pending* are not merged yet: test them only on a build that has th
 | 7 | u69 | Settings > Keys: set P3, P4, Orange (press and hold) to other functions | Each runs its new function on Home and stays after a power cycle | RX |
 | 8 | u69 | Set P1's press to a function | On Home P1 runs it; in menus P1 is still Quick; hold OK on Home opens Quick | RX |
 | 9 | u69 | Lock the keys, then hold P1 | The keys unlock | RX |
+| 9a | u99 *pending* | Set P2's press to Scan, hold left at Default; after a call, hold P2 on Home | The caller actions open; Settings shows the P2 hold as Context. Set the hold too: it runs its function | RX |
 | 10 | u74 | Set a key to Knob: zones, press it, turn the knob | A "Knob: Zones" toast, a ZONE chip, the knob steps zones (VFO, All channels, zone 1...) | RX |
 | 11 | u92 *pending* | Set a key to Selector toggle; press it three times | Toasts "Knob: Zones", then "Knob: Channels": no Volume on this radio. The knob follows each job | RX |
 | 12 | u92 *pending* | Knob sticky Off, knob on zones: Back on Home, then power cycle | Each time the knob is on channels again | RX |
@@ -48,11 +49,16 @@ Cards marked *pending* are not merged yet: test them only on a build that has th
 | 3a | u57 *pending* | Set FM receive level +6 dB, install the next build | It is still +6 dB | RX |
 | 4 | u57 *pending* | Change FM to DMR and back; a CTCSS channel | Audio comes back each time; the tone opens squelch | RX |
 | 5 | u71 | Settings > Keys > Knob: Volume, turn the knob on Home | The volume screen opens and the volume steps | RX |
-| 6 | u71 | With Volume, press VOL, turn | "Knob: Channels": the knob steps channels, back to volume after 3 s or Back | RX |
+| 6 | u71, u99 *pending* | With Volume, hold VOL, turn | "Knob: Channels": the knob steps channels, back to volume after 3 s or Back | RX |
 | 7 | u71 | Knob: Channel | As in v0.6.0 | RX |
 | 8 | u74 | A key set to Knob: zones | As MD-9600 10 | RX |
-| 8a | u92 *pending* | Settings > Keys > Knob: Zone; then a key on Selector toggle, press it | Knob: Zone steps zones. The toggle goes Channels, Volume, Zones | RX |
-| 8b | u92 *pending* | As MD-9600 12 to 14 | As MD-9600 12 to 14 | RX |
+| 8a | u92, u99 *pending* | Settings > Keys > Knob: Zone, Knob sticky shown with no key set; then press VOL three times | Knob: Zone steps zones. VOL goes Volume, Zones, Channels, a toast each | RX |
+| 8b | u92, u99 *pending* | As MD-9600 12 to 14, with VOL as the Selector toggle key | As MD-9600 12 to 14 | RX |
+| 8c | u99 *pending* | Hold VOL on Home with the knob on Channel | The volume screen opens | RX |
+| 8d | u99 *pending* | Settings > Keys: VOL to Power level, then press VOL; Knob sticky row | The power steps; Knob sticky is gone. Hold VOL still opens the volume screen | RX |
+| 8e | u99 *pending* | Settings > Keys: the P3, TONE, P4, P5 rows after the update | What you set before the update is still there; VOL, P2 and P1 show Default | RX |
+| 8f | u99 *pending* | P1 press to Power level: press P1 on Home, then in a menu; hold OK on Home | Home: the power steps. Menu: Quick. Hold OK: Quick settings | RX |
+| 8g | u99 *pending* | P2 press to Scan, hold left at Default: after a call, hold P2 on Home; then P2 in a list | Hold: the caller actions. In a list: Context. Settings shows the P2 hold as Context | RX |
 | 9 | u81 | A CTCSS channel with the tone and without it | Squelch opens only with the right tone | TX-2 (or a repeater) |
 | 10 | u83 | FM, a repeater with a known CTCSS tone, Tools > Tone search > Search CTCSS | It finds the tone (not the next one below); Use for RX opens squelch | RX |
 | 11 | u83 | The same with a DCS repeater, Search DCS | It finds the code. Note: the BK4819 settle times are not tested yet | RX |
