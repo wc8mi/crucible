@@ -90,6 +90,9 @@ bool radio_ysf_fits(void) { return true; }
 #if CONFIG_M17
 bool radio_m17_fits(void) { return true; }
 #endif
+#if CONFIG_DSTAR
+bool radio_dstar_fits(void) { return true; }
+#endif
 
 static uint32_t radio_type(void) { return 8; }
 static const hal_cps_t cps_info = { .radio_type = radio_type };

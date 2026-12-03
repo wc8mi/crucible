@@ -582,6 +582,23 @@ until it says M17 and save. A channel made M17 starts with the VFO's M17 setting
 - An M17 channel has no TX contact and no Own ID: M17 names you by your callsign.
 - Saving the channel as another mode removes its M17 settings: the radio asks first.
 
+### D-STAR (receive only)
+
+In builds with D-STAR, on radios that can receive it ([which radios](../feature-matrix.md)), the radio plays D-STAR
+digital voice (DV). It doesn't transmit D-STAR: PTT is refused on a D-STAR channel. D-STAR is a registered trademark
+of Icom Incorporated.
+
+- **In the VFO**: D-STAR comes after M17 in the mode cycle ("VFO: D-STAR").
+- **Channels**: a D-STAR channel comes from a codeplug written on a computer, with its UR, RPT1 and RPT2 fields. The
+  radio doesn't use them to receive.
+- **Home** shows "D-STAR" and an RX only chip. During a call it shows the caller and whom the call is for ("N1ABC >
+  CQCQCQ") and the caller's text message.
+- **The call screen** shows UR at the top, the caller large, the caller's suffix and the repeater ("/ID52 via W1AW B")
+  or Direct, and the message. With **D-PRS position** on, it also shows the caller's grid square.
+- **Dual watch** names the caller of a D-STAR call.
+- Quick tiles 3 (tone) and 8 (width) say "FM only: this is D-STAR"; 6 (monitor) works.
+- Your callsign, suffix and D-PRS setting are in **Settings > My radio** ([Settings](17-settings.md)).
+
 ### Your radio ID
 
 Every YSF radio sends a radio ID: five letters and digits. Repeaters, room nodes and other radios use it
