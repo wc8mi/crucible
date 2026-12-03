@@ -103,6 +103,10 @@ void debuglink_view_audio(dl_text_t *t)
 				(unsigned)s.fifo_chunks, (unsigned)s.fifo_gaps, (unsigned)s.fifo_full, s.fifo_fm ? 1u : 0u);
 		}
 	}
+	const hal_radio_t *r = board.radio;
+	if (hal_fm_rx_level_offered(r) && r->fm_rx_level_now != NULL) {	// Settings > Sound > FM receive level (4.7)
+		dl_text(t, "audio.fm_rx_db=%d\n", (int)r->fm_rx_level_now());
+	}
 	if (a != NULL && a->mute_duty != NULL) {	// the amplifier mute's drive (radio-features.md 4.5)
 		dl_text(t, "audio.mute_duty=%u\n", a->mute_duty());
 	}

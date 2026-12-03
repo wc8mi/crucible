@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // BK4819 driver: frames on two fake chips that share clock and data and have their own enables (the DB25-D's main
 // and LO transceivers), the init and LO sequences, and the pure helpers (docs/spec/hardware-db25d.md 4)
 #include <stdio.h>
@@ -435,6 +436,19 @@ static void test_sequences(void)
 	CHECK(chips[0].n == 1 && chips[0].log[0].reg == 0x48 && chips[0].log[0].val == 0xB3B7);
 	bk4819_set_af_gain(&m, 200);
 	CHECK(chips[0].log[1].val == 0xB3BF && m.af_gain == 0xB3BF);
+	// A loudness to the field's code: signed, so quiet to loud is 8..15 then 0..7; each loudness a different code,
+	// the stock's code 3 at loudness 11, out of range clamps to the loudest
+	CHECK(bk4819_af_gain_code(0) == 8 && bk4819_af_gain_code(7) == 15 && bk4819_af_gain_code(8) == 0 &&
+	      bk4819_af_gain_code(15) == 7 && bk4819_af_gain_code(11) == 3 && bk4819_af_gain_code(200) == 7);
+	{
+		unsigned seen = 0;
+		for (uint8_t loud = 0; loud < 16; loud++) {
+			int8_t signed_code = (int8_t)((bk4819_af_gain_code(loud) ^ 8u) - 8);	// the field as -8..+7
+			CHECK(signed_code == (int8_t)loud - 8);	// rising with the loudness
+			seen |= 1u << bk4819_af_gain_code(loud);
+		}
+		CHECK(seen == 0xFFFFu);
+	}
 
 	// Analog mode set (stock): AFC on (0x73 bit 4 cleared, the rest kept), 0x7E, 0x2B, live microphone 0x50
 	chips[0].regs[0x73] = 0x0112;

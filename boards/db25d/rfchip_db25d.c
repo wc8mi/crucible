@@ -257,9 +257,6 @@ bool db25d_main_is_fd6818(void)
 	return main_chip == CHIP_FD6818 || main_chip == CHIP_7813;
 }
 
-// Page 0 only: an FD6818-family page select and the access would be two frames, and the radio task's frames could
-// fall between them. Each frame is atomic (rfbus.h), so a single read or write is safe next to the radio task. Straight
-// on the bus: no driver follows a write, and its next set-up overwrites it
 // IO mux bits a bench poke may write: IO_DIPLEX0 bits 17 and 18, the pads of PTA15 (the mic speaker) and PTA16 (the
 // backlight), PWM0's and PWM1's. Any other bit could hand a TX or RF bus pad to a peripheral
 #define BENCH_MUX_PTA15	17u
@@ -288,6 +285,9 @@ static bool bench_soc(uint8_t page, uint8_t reg, uint32_t *val, bool write)
 	return page == 0 ? hrc_bench_pin(reg, val, write) : hrc_bench_mux(reg, val, write);	// the SoC's pins, IO mux
 }
 
+// Page 0 only: an FD6818-family page select and the access would be two frames, and the radio task's frames could
+// fall between them. Each frame is atomic (rfbus.h), so a single read or write is safe next to the radio task. Straight
+// on the bus: no driver follows a write, and its next set-up overwrites it
 bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
 	if (chip == 2 || chip == 3) {

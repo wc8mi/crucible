@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Beken BK4819 VHF/UHF transceiver: chip driver, independent of the board (docs/spec/hardware-db25d.md 4).
 //
 // One instance per chip. A superhet radio can have two on one 3-wire bus with separate enables: the "main" chip receives at
@@ -158,8 +159,15 @@ void bk4819_set_af(bk4819_t *dev, uint16_t af);
 // disable bit 14 - p (cleared: the output on). The other pins keep their value; 0x33 is written only when it changes.
 // A board wires them to its own uses
 void bk4819_gpio(bk4819_t *dev, uint8_t pin, bool high);
-// AF DAC gain 0..15 (the received audio level)
+// AF DAC gain field 0..15 (0x48 bits 3:0), the code as written
 void bk4819_set_af_gain(bk4819_t *dev, uint8_t gain);
+// The AF DAC gain code for a loudness 0..15 (0 the quietest, 15 the loudest). The field reads as signed, -8..+7: on a
+// radio codes 8-15 played quieter than 0-7, each run rising (by ear, 2026-12-03), so the order from quiet to
+// loud is 8, 9, ... 15, 0, 1, ... 7 (hardware-db25d.md 3.3). The stock firmware's code 3 is loudness 11
+static inline uint8_t bk4819_af_gain_code(uint8_t loudness)
+{
+	return (uint8_t)(((loudness > 15u ? 15u : loudness) + 8u) & 15u);
+}
 // DMR receive (hardware-db25d.md 4.5): the stock firmware's digital mode set for the main chip, written when it enters a
 // digital channel: 0x2A, 0x51 = 0, AFC off, 0x52, 0x47, 0x7E, 0x43, 0x40 = 0, 0x27, 0x2B, 0x48, then the AF output on
 // with the digital bit (0x47 = 0x6143). The modem samples the chip's AF output, so the output stays on in DMR. Idle the

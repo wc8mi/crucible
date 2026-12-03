@@ -9,6 +9,16 @@ v0.6.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## Unreleased
+
+- DB25-D: FM receive plays through the HR_C7000 line out, as DMR voice does. New Settings > Sound > FM receive
+  level: 0 or +12 dB, +12 by default; the volume works on top. Untested on a radio.
+- DB25-D: the volume steps rise in order. The BK4819's AF gain field is signed, so steps 9-16 played quieter than
+  1-8 before.
+- DB25-D: Speaker is Both by default. Every firmware update sets each radio's Speaker back to its default
+  (`CONFIG_AUDIO_AGC_ON_UPDATE`, with the AGC switches).
+- The settings record grows to 464 bytes (FM receive level at offset 460). Older records read the board's default.
+
 ## v0.6.0, December 1, 2026
 
 - **DB25-D PRO back, experimental** (Regula u63 for the DM-36 part). Each release builds the DB25-D PRO again, marked

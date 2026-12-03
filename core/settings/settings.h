@@ -334,6 +334,11 @@ typedef struct {
 	// The reference trim below 300 MHz, ppb, -10000..+10000 (radio/ref_trim.h; ref_trim_ppb is UHF's). Was
 	// p25_reserved[0..1]
 	int16_t ref_trim_vhf_ppb;
+	// Settings > Sound > FM receive level (Crucible; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB
+	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
+	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
+	uint8_t fm_rx_level;
+	uint8_t sound_reserved[3];
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)

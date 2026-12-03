@@ -3413,6 +3413,17 @@ static void no_battery_checks(void)
 		{ "Sound: Speaker to Both", "speakers ok 7 1 up up ok ok", "shows=Both speakers=3" },
 		{ "Sound: Speaker back to Radio", "speakers ok 7 1 up up ok ok ok", "shows=Radio speakers=1" },
 		{ "Sound: Speaker kept over a power-off", "speakers ok 7 1 up up ok reboot", "screen=home speakers=2" },
+		// Settings > Sound > FM receive level (radio-features.md 4.7): only on a board with the hook; the top first,
+		// then only the levels the board offers (0 and +12 here), kept over a power-off
+		{ "Sound: no FM receive level row", "ok 7 1 up up", "screen=group hides=FM_receive_level" },
+		{ "Sound: FM receive level reads +12 dB", "fmrxlevel ok 7 1 up up",
+		  "screen=group focus=FM_receive_level shows=+12_dB fmrx=12" },
+		{ "Sound: FM receive level to 0 dB", "fmrxlevel ok 7 1 up up ok",
+		  "focus=FM_receive_level shows=0_dB fmrx=0" },
+		{ "Sound: FM receive level back to +12 dB", "fmrxlevel ok 7 1 up up ok ok",
+		  "focus=FM_receive_level shows=+12_dB fmrx=12" },
+		{ "Sound: FM receive level kept over a power-off", "fmrxlevel ok 7 1 up up ok reboot",
+		  "screen=home fmrx=0" },
 	};
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {

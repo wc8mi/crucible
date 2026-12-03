@@ -17,6 +17,7 @@
 // oscillator, the main chip sends a carrier with its deviation off, and the whole TX sequence above runs once per burst
 // (db25d_burst_on / db25d_burst_off, from the RF task in dmr_db25d.c).
 #include "db25d.h"
+#include "audio_route_db25d.h"
 #include "dmr_db25d.h"
 #include "config.h"
 #include "hal_dtmf.h"
@@ -46,20 +47,40 @@
 #ifndef DB25D_TX_TONE_GAIN
 #define DB25D_TX_TONE_GAIN	BK4819_TONE_GAIN_STOCK
 #endif
-// Speaker volume steps 1..RADIO_VOLUME_MAX -> the AF DAC gain nibble (register 0x48 bits 3:0): the nibble rises with
-// the step, step 1 = 0 up to DB25D_VOL_GAIN_TOP at the top step; with 16 steps and TOP 15 that is nibble = step - 1.
-// The other fields of 0x48 stay at the stock value. Step 0 is mute. The stock firmware leaves the nibble at 3 after
-// its init and has no volume of its own that was found (hardware-db25d.md 3.3). The dB per nibble step is not
-// measured (INF): lower DB25D_VOL_GAIN_TOP if the top steps distort at the speaker
+// Speaker volume steps 1..RADIO_VOLUME_MAX -> the main chip's AF gain as a loudness 0..15 (superhet af_gain): it rises
+// with the step, step 1 = 0 up to DB25D_VOL_GAIN_TOP at the top step; with 16 steps and TOP 15 that is step - 1. Each
+// chip maps the loudness to its own register: the BK4819 to 0x48 bits 3:0, which read as signed (bk4819_af_gain_code:
+// before, the steps wrote the codes in order and step 9 played quieter than step 8), the FD6818 to its 0x53 table. The
+// other fields of 0x48 stay as the radio set them. Step 0 is mute. The stock firmware has no volume of its own that was
+// found (hardware-db25d.md 3.3). The dB per step is not measured (INF): lower DB25D_VOL_GAIN_TOP if the top steps
+// distort at the speaker
 #ifndef DB25D_VOL_GAIN_TOP
 #define DB25D_VOL_GAIN_TOP	15u
 #endif
-#define DB25D_VOL_GAIN_DEFAULT	3u
+#define DB25D_VOL_GAIN_DEFAULT	11u	// until the radio core sets a step: the stock firmware's code 3 (bk4819_af_gain_code)
 // The same steps on the PCM path (DMR voice, beeps), which leaves the modem's codec line out and never passes the
 // main chip's AF gain (4.5): the line out gain, 0 dB at the default step as before the volume reached it, 3 dB a step
 // below and up to this many dB at the top step (hrc7000_volume_db). Not measured at the speaker (INF)
 #ifndef DB25D_PCM_VOL_TOP_DB
 #define DB25D_PCM_VOL_TOP_DB	12
+#endif
+// FM receive through the modem's codec line out, as DMR voice goes (3.3; Regula u57): the main chip's AF is the modem's
+// input, the modem plays it (hrc7000_fm_rx) and the line out gain is the FM receive level, on top of the volume (the
+// main chip's AF gain). Louder than the main chip's own route, which the owner heard as too quiet at the top step.
+// 0: the main chip's AF straight to the amplifier (PTC18 high), as before
+#ifndef DB25D_FM_LINE_OUT
+#define DB25D_FM_LINE_OUT	1
+#endif
+// Settings > Sound > FM receive level (hal_radio_t.fm_rx_level): 0 dB up to the top in these steps, the top by
+// default. By ear on the owner's radio (2026-12-03), the line out at its nominal +6 dB sounded like 0 dB and +12 dB was
+// clearly louder, so the steps are 12 dB: only levels that sound different. GCR_DACL's nominal 1 dB steps are not
+// measured at the speaker (unverified)
+#ifndef DB25D_DMR_SPK_SWITCH
+#define DB25D_DMR_SPK_SWITCH	0	// 1: PTC18 stays high in DMR (the build before the stock trace)
+#endif
+#define DB25D_FM_RX_LEVEL_TOP_DB	12
+#ifndef DB25D_FM_RX_LEVEL_STEP_DB
+#define DB25D_FM_RX_LEVEL_STEP_DB	12
 #endif
 #define TX_RX_OFF_US		50u		// 3.2: RX paths off, then this long before the transmitter is tuned
 #define TX_SETTLE_MS		3u		// ours: the chip's VCO calibration, before the PA is selected. The stock has none beyond the page's delay
@@ -87,8 +108,9 @@ static bool have_rx;
 static bool transmitting;
 static bool audio_open;		// what audio() was last asked, restored after a transmission
 static bool vol_muted;		// volume step 0: the chip output stays off whatever audio() asks
-static uint8_t vol_gain = DB25D_VOL_GAIN_DEFAULT;	// the AF DAC gain nibble the volume step selects
+static uint8_t vol_gain = DB25D_VOL_GAIN_DEFAULT;	// the main chip's AF loudness the volume step selects
 static uint8_t vol_dac;		// the modem's line out gain code the volume step selects (0 = 0 dB, the default step)
+static int8_t fm_rx_db = DB25D_FM_RX_LEVEL_TOP_DB;	// the FM receive level (fm_rx_level), on the line out in FM
 static bool tx_uhf;
 static uint16_t tx_pa;
 // An FM transmission's highest level drive at its frequency (hal_radio_t.tx_drive_top), 0 when not transmitting FM
@@ -194,6 +216,16 @@ static void write_bias(uint32_t hz)
 	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(c, db25d_cal_mod(hz)));
 }
 
+static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): db25d_speaker_pcm()
+
+// The speaker route and the line out gain for the state now (audio_route_db25d.h)
+static db25d_audio_route_t audio_route(void)
+{
+	return db25d_audio_route((db25d_audio_state_t){ .fm = mode != RADIO_MODE_DMR, .pcm = pcm_on, .vol_code = vol_dac,
+							.fm_code = hrc7000_dac_code(fm_rx_db) },
+				 DB25D_FM_LINE_OUT != 0, DB25D_DMR_SPK_SWITCH != 0);
+}
+
 static void init(void)
 {
 	db25d_rf_bus_init();
@@ -211,7 +243,7 @@ static void init(void)
 #if CONFIG_DMR && DB25D_DMR_TX
 	pa_keyup_init(&keyup_cfg[1], KEYUP_MAX_AHEAD_US, DAC_MAX);
 #endif
-	hrc7000_set_dac_gain(&modem, vol_dac);	// before the init, which writes it: a volume given before init() holds
+	hrc7000_set_dac_gain(&modem, audio_route().line_out);	// before the init, which writes it: a volume given before init() holds
 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
 
@@ -226,16 +258,13 @@ static void init(void)
 
 static void volume_apply(void);
 
-#ifndef DB25D_DMR_SPK_SWITCH
-#define DB25D_DMR_SPK_SWITCH	0	// 1: PTC18 stays high in DMR (the build before the stock trace)
-#endif
 
-static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): db25d_speaker_pcm()
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
 // Settings > Sound > Speaker (hal_audio_t.speaker_route): the enables the amplifier drives, PTA24 the body speaker,
-// PTA15 the mic speaker. The body speaker only until a person picks another set: PTA15 low darkens the backlight on
-// the owner's radio, cause not found yet (hardware-db25d.md 3.3)
-static volatile uint8_t spk_set = SPEAKER_RADIO;
+// PTA15 the mic speaker. Both until a person picks another set, and again after each firmware change (the owner's
+// decision, 2026-12-03; settings_fw_build_check), though PTA15 low darkens the backlight on the owner's radio, cause
+// not found yet (hardware-db25d.md 3.3)
+static volatile uint8_t spk_set = SPEAKER_ALL;
 
 // The enables on (low) for the set in force, or both off (high)
 static void speaker_enables(bool on)
@@ -244,11 +273,17 @@ static void speaker_enables(bool on)
 	hrc_pin_write(PIN_SPK_MIC, !(on && (spk_set & SPEAKER_MIC)));
 }
 
-// PTC18 picks what the speaker amplifier hears (3.3): high for the main chip's AF (FM), low for the modem's line out
-// (DMR voice and beeps, as the stock firmware's call start and beeps do)
+// PTC18 picks what the speaker amplifier hears (3.3): high for the main chip's AF, low for the modem's line out (DMR
+// voice and beeps, as the stock firmware's call start and beeps do, and FM receive with DB25D_FM_LINE_OUT). The line
+// out's gain follows: the FM receive level for FM, the volume's for the PCM path. The caller keeps interrupts off where
+// the audio task may call too (speaker_pins)
 static void speaker_source(void)
 {
-	hrc_pin_write(PIN_AUDIO_SWITCH, (mode != RADIO_MODE_DMR && !pcm_on) || DB25D_DMR_SPK_SWITCH != 0);
+	db25d_audio_route_t r = audio_route();
+	hrc_pin_write(PIN_AUDIO_SWITCH, r.audio_switch);
+	if (modem.buf != NULL && modem.dac_gain != r.line_out) {	// attached by init(), which applies it itself
+		hrc7000_set_dac_gain(&modem, r.line_out);
+	}
 }
 
 // The speaker pins: on for an open squelch (audio()) or while the modem plays samples. DMR voice never opens the
@@ -308,7 +343,7 @@ static void speaker_route(uint8_t set)
 }
 
 const hal_audio_t db25d_audio = { HRC_AUDIO_PCM_OPS, .speaker_warm = speaker_warm, .speaker_hang_s = DB25D_SPEAKER_HANG_S,
-				  .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_RADIO, .speaker_route = speaker_route };
+				  .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_ALL, .speaker_route = speaker_route };
 #endif
 
 static void set_mode(radio_mode_t m)
@@ -328,7 +363,7 @@ static void set_mode(radio_mode_t m)
 		mode = RADIO_MODE_FM;
 		volume_apply();
 	}
-	speaker_source();
+	speaker_pins();		// the source and the line out gain for the mode
 	have_rx = false;	// the next rx() retunes
 #else
 	(void)m;	// FM only without CONFIG_DMR
@@ -370,6 +405,13 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in, bool
 	if (mode != RADIO_MODE_DMR) {	// DMR: the bandwidth and sub-audio are the digital set's (4.5)
 		db25d_main_bandwidth(bw);
 		db25d_main_rx_tone(rx_tone.type, rx_tone.value);
+#if DB25D_FM_LINE_OUT
+		// The modem's FM receive: its bandwidth set, FM mode, its FM playback of the main chip's AF to the line out
+		// at the gain in place (3.3). Interrupts off: the audio task sets the line out gain too (speaker_pins)
+		uint32_t s = hrc_irq_save();
+		hrc7000_fm_rx(&modem, bw == RADIO_BW_25K);
+		hrc_irq_restore(s);
+#endif
 	}
 	DAC_DATA_A = db25d_cal_rx_tune(hz);	// 0 without a page, as before
 	DAC_DATA_C = DAC_C_RX;
@@ -788,8 +830,8 @@ static void audio(bool on)
 	speaker_pins();
 }
 
-// The speaker volume (the radio core passes the step as a percent, no knob here): the chip's AF DAC gain, register 0x48 bits
-// 3:0, stepping with DB25D_VOL_GAIN_TOP. Step 0 closes the chip output as well, as the gain alone isn't known to be
+// The speaker volume (the radio core passes the step as a percent, no knob here): the main chip's AF loudness, stepping
+// with DB25D_VOL_GAIN_TOP. Step 0 closes the chip output as well, as the gain alone isn't known to be
 // silent. DMR: the chip's output is the modem's input (4.5), so it keeps the stock gain; the volume comes back with FM.
 // The PCM path's gain (vol_dac) is set in volume() in every mode
 static void volume_apply(void)
@@ -827,12 +869,27 @@ static void volume(uint8_t percent)
 	vol_muted = step == 0;
 	vol_gain = step == 0 ? 0 : (uint8_t)(((step - 1u) * DB25D_VOL_GAIN_TOP + (RADIO_VOLUME_MAX - 1u) / 2u) / (RADIO_VOLUME_MAX - 1u));
 	vol_dac = hrc7000_dac_code(volume_db(percent));
-	if (modem.buf != NULL) {	// attached by init(), which applies vol_dac itself
-		hrc7000_set_dac_gain(&modem, vol_dac);
-		speaker_pins();		// step 0 and back: the amplifier
+	if (modem.buf != NULL) {	// attached by init(), which applies the line out gain itself
+		speaker_pins();		// step 0 and back: the amplifier; the line out gain (speaker_source)
 	}
 	volume_apply();
 }
+
+#if DB25D_FM_LINE_OUT
+// Settings > Sound > FM receive level (hal_radio_t.fm_rx_level): the line out gain in FM receive, on top of the volume
+static void fm_rx_level(int8_t db)
+{
+	fm_rx_db = (int8_t)(db < 0 ? 0 : db > DB25D_FM_RX_LEVEL_TOP_DB ? DB25D_FM_RX_LEVEL_TOP_DB : db);
+	if (modem.buf != NULL) {	// attached by init(), which applies the line out gain itself
+		speaker_pins();
+	}
+}
+
+static int8_t fm_rx_level_now(void)
+{
+	return fm_rx_db;
+}
+#endif
 
 // CHIP_REG on the HR_C7000 (hardware-db25d.md 4.2): chip 2 its registers at byte offset page << 8 | reg, chip 3 its
 // codec's byte registers (page 0). For bench pokes of the audio path (the FM line out route, the line out gain); the
@@ -875,6 +932,12 @@ const hal_radio_t db25d_radio = {
 	.volume = volume,
 	.volume_pcm = true,	// the modem's line out gain scales DMR voice and beeps (vol_dac)
 	.volume_db10 = volume_db10,
+#if DB25D_FM_LINE_OUT
+	.fm_rx_level_max_db = DB25D_FM_RX_LEVEL_TOP_DB,
+	.fm_rx_level_step_db = DB25D_FM_RX_LEVEL_STEP_DB,
+	.fm_rx_level = fm_rx_level,
+	.fm_rx_level_now = fm_rx_level_now,
+#endif
 	.tx_tone = tx_tone,
 	.tx_tail = tx_tail,
 	.tx_tone_key = tx_tone_key,

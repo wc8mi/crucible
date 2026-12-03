@@ -590,9 +590,15 @@ unplugging the microphone, since the plug's contacts can key the radio as they s
 
 ### DB25-D PRO speakers
 
-Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker, the default), **Mic speaker**
-(the speaker in a speaker microphone) or **Both** ([Settings](17-settings.md)). Mic speaker and Both are untested on a
-radio, and on the radio checked so far they darken the display's light. Choose **Radio** to get the light back.
+Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker), **Mic speaker** (the speaker
+in a speaker microphone) or **Both**, the default ([Settings](17-settings.md)). Each firmware update sets **Both**
+again. Mic speaker and Both are untested on a radio, and on the radio checked so far they darken the display's light.
+Choose **Radio** to get the light back.
+
+FM receive plays through the same output stage as DMR voice. Settings > Sound > FM receive level sets its gain:
+**0 dB** or **+12 dB**, the default. The volume works on top of it. Untested on a radio.
+
+The volume steps now rise in order. Before, steps 9 to 16 played quieter than steps 1 to 8.
 
 ### DB25-D PRO power and supply
 

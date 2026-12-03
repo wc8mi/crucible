@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The two RF chips of a superheterodyne radio, whichever parts a board has: the main transceiver (receives at the IF,
 // transmits on the channel) and the local oscillator. A chip driver that can fill a role provides the ops for it
 // (bk4819_superhet_main, fd6818sh_superhet_lo, at1141_superhet_lo, ...); the board detects its chips, binds each to
@@ -22,7 +23,7 @@ typedef struct {
 	void (*bandwidth)(void *chip, bool wide);		// analog receive: 25 kHz or 12.5 kHz
 	void (*rx_tone)(void *chip, superhet_tone_t type, uint16_t value);	// Hz x 10, or the 9-bit DCS code
 	void (*af)(void *chip, superhet_af_t af);
-	void (*af_gain)(void *chip, uint8_t gain);		// 0..15
+	void (*af_gain)(void *chip, uint8_t gain);		// a loudness 0..15, rising
 	// FM transmit: words written while still receiving (pa_gain 0..15, for chips with a PA gain), the tune into TX,
 	// the end back to receive on the TX frequency
 	void (*tx_prepare)(void *chip, superhet_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain);

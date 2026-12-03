@@ -291,6 +291,7 @@ static int32_t p25_default[2] = { SETTINGS_P25_NAC, SETTINGS_P25_TG };	// the P2
 static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the table too
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
+static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -334,6 +335,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return click_suppress;
 	if (id == UI_SET_SPEAKER)
 		return hal_speaker_set(board.audio, speaker_chosen);
+	if (id == UI_SET_FM_RX_LEVEL)
+		return hal_fm_rx_level(board.radio, fm_rx_chosen);
 #if CONFIG_RX_AGC
 	if (id >= UI_SET_RX_AGC_DMR && id <= UI_SET_RX_AUDIO_LEVELS)
 		return rx_audio_preferences[id - UI_SET_RX_AGC_DMR];
@@ -443,6 +446,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
 			return false;
 		speaker_chosen = (uint8_t)value;
+		return true;
+	}
+	if (id == UI_SET_FM_RX_LEVEL) {
+		if (!hal_fm_rx_level_ok(board.radio, value))
+			return false;
+		fm_rx_chosen = (int8_t)value;
 		return true;
 	}
 	if (id >= UI_SET_RAM_COUNT)
