@@ -133,6 +133,31 @@ typedef struct {
 	ysf_fec_work_t work;	// the decoders' memory (the call layer's too)
 } ysf_rx_t;
 
+// The air profile at an outer deviation (Hz): the radio's own receiver's, and the MMDVM hotspot's (hotspotYsf.c).
+// Needs hal_radio.h for RADIO_BW_12K5
+#define YSF_SYNC_ID		0
+#define YSF_AIR_PROFILE(dev) { \
+	.sym_rate = 4800, \
+	.levels = 4, \
+	.shape = AIR_SHAPE_RRC,		/* ysf.md 2: root raised cosine 0.2 */ \
+	.shape_param = 20, \
+	.dev_outer_hz = (dev), \
+	.timing = AIR_TIMING_CONTINUOUS, \
+	.bw = RADIO_BW_12K5, \
+	.sync_every_syms = 0,		/* no 24-symbol pattern */ \
+	.sync_any_syms = YSF_FRAME_SYMS,	/* a sync opens every frame */ \
+	.idle = 0x77,			/* +3 -3 +3 -3: the preamble's pattern */ \
+	/* A soft modem adds its equalizer and tone notch (ysf.md 5.4): repeaters cut the 4FSK's upper band and some */ \
+	/* send a CTCSS tone under it */ \
+	.rx_opts = AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS, \
+	.nsyncs = 1, \
+	.sync = { \
+		/* D4 71 C9 63 4D: 40 bits, 20 symbols */ \
+		{ .id = YSF_SYNC_ID, .nsyms = 20, .max_errs = 3, .frame_at = 0, \
+		  .syms = { 0xD4, 0x71, 0xC9, 0x63, 0x4D } }, \
+	}, \
+}
+
 extern const air_mode_t ysf_air_mode;
 extern const air_mode_t ysf_air_mode_narrow;	// half deviation (ADR 005 5)
 

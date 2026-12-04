@@ -9,7 +9,13 @@
 #include "hotspot/hotspotAir.h"
 #include "hotspot/mmdvm.h"
 
-#define UPQ		4	// received frames waiting for the host link task (160 ms of M17; it polls every 5 ms)
+// Received frames waiting for the host link task, which polls every 5 ms: 160 ms of M17; with YSF's longer frames
+// built in, three (300 ms of YSF, 120 ms of M17), so the lent memory still holds it all
+#if CONFIG_HOTSPOT_YSF
+#define UPQ		3
+#else
+#define UPQ		4
+#endif
 #define OPEN_RETRY_MS	200	// the provider refused a session: asked again this often
 #define UP_PAYLOAD	(1 + HOTSPOT_AIR_FRAME_MAX + 2)	// sync flag, the frame, the RSSI
 

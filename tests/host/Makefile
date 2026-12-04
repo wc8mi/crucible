@@ -1464,6 +1464,35 @@ run-hsnxdn: hotspotNxdnTest mmdvmTestNxdn hotspotNxdnTestSfr
 	./mmdvmTestNxdn
 .PHONY: run-hsnxdn
 
+# The hotspot's YSF mode (CONFIG_HOTSPOT_YSF, core/hotspot/hotspotYsf.c, docs/spec/hotspot-ysf.md) through mmdvm.c and
+# hotspot.c on a made-up air interface provider, against core/ysf's engine as the far radio; the DMR suite again with
+# the YSF mode built in but not registered; and the YSF suite again with the real SFR built in (hotspotYsfTestSfr)
+HSYSF   := -DCONFIG_HOTSPOT_YSF=1 -DCONFIG_AIR=1 -DCONFIG_YSF=1
+HSYS    := $(CORE)/hotspot/hotspotAir.c $(CORE)/hotspot/hotspotYsf.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c \
+           $(YSF) $(CORE)/dmr/ambe/ambeFec.c $(FEC)
+HSYST   := hotspotYsfTest.c $(HSYS) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(CORE)/hotspot/mmdvm.c \
+           $(CORE)/hotspot/hotspot.c $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(FRAME) \
+           $(CORE)/dmr/call/dmr_lc.c
+TESTS   += hotspotYsfTest mmdvmTestYsf hotspotYsfTestSfr
+
+hotspotYsfTest: $(HSYST) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/ysf/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSYSF) -o $@ $(HSYST) -lm
+
+hotspotYsfTestSfr: $(HSYST) $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \
+		   $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/ysf/*.h $(CORE)/dmr/sfr*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSYSF) -DCONFIG_SFR=1 -DHSYS_REAL_SFR=1 -o $@ $(HSYST) \
+		$(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c -lm
+
+mmdvmTestYsf: $(MMDVM) $(HSYS) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/ysf/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSYSF) -o $@ $(MMDVM) $(HSYS)
+
+run: run-hsysf
+run-hsysf: hotspotYsfTest mmdvmTestYsf hotspotYsfTestSfr
+	./hotspotYsfTest
+	./hotspotYsfTestSfr
+	./mmdvmTestYsf
+.PHONY: run-hsysf
+
 # The hotspot's SFR mode (core/hotspot/hotspotSfr.c on core/dmr/sfrRunner.c and sfr.c) through mmdvm.c and hotspot.c,
 # against the simulated modem
 HSFR    := hotspotSfrTest.c $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \

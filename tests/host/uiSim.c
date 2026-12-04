@@ -310,6 +310,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot_cooling", "hotspot:cool" },	// the transmit guard's cool-down: COOLING
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
 	{ "hotspot_nxdn", "hotspot:nxdn" },	// the NXDN mode holds the radio: NXDN, its RAN and last call by ID
+	{ "hotspot_ysf", "hotspot:ysf" },	// the YSF mode holds the radio: YSF, its DG-ID and last call by call sign
 #endif
 };
 
@@ -417,6 +418,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 #if CONFIG_HOTSPOT_AIR
 	{ "w_hotspot_m17", "hotspot:m17" },
 	{ "w_hotspot_nxdn", "hotspot:nxdn" },
+	{ "w_hotspot_ysf", "hotspot:ysf" },
 #endif
 };
 
