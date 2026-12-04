@@ -10,13 +10,35 @@ CONFIG_P25_TRUNK ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
 MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 
-# Not shipped either, to leave flash for YSF VW and M17 (flash saved, an ARM radio's default build): the MMDVM hotspot
-# with split duplex (32 KB), the single frequency repeater, standalone and the hotspot's mode (10 KB), and zone sharing
-# over DMR data (15 KB). CONFIG_<switch>=y on the command line builds one back
+# The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
+# C-SKY radios have room for the hotspot with split duplex (19 KB) and the single frequency repeater, standalone and
+# the hotspot's mode (12 KB): about 22 KB of flash and 11 KB of RAM stay free on the DM-32. The DB25-D's own config.mk
+# keeps split off (its per-burst TX path). The MD-9600 takes the hotspot alone (16 KB, 27 KB left). The other STM32F4
+# radios leave the flash to YSF VW and M17. Zone sharing over DMR data (18 KB) is off on every radio.
+# CONFIG_<switch>=y on the command line builds one back
+ifneq ($(filter dm32 dm36 db25d,$(BOARD)),)
+CONFIG_HOTSPOT ?= y
+CONFIG_SFR ?= y
+endif
+ifeq ($(BOARD),md9600)
+CONFIG_HOTSPOT ?= y
+CONFIG_HOTSPOT_SPLIT ?= n
+endif
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# In the maximal configuration they keep the radio's default, split duplex too (else it is turned on where the hotspot
+# is): the maximal build checks what the radio ships, plus the rest
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT SFR ZONE_SHARE
+# With the hotspot, the DM-32's and DM-36's maximal configuration doesn't fit with every language: Chinese and its CJK
+# glyphs (about 50 KB) stay out of it, and French (21 KB) too on the DM-32. Crucible doesn't ship them on these radios
+# (their default builds leave them off), and the DB25-D's maximal still builds all three
+ifneq ($(filter dm32 dm36,$(BOARD)),)
+MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+endif
+ifeq ($(BOARD),dm32)
+MAXIMAL_SKIP += LANG_FR LANG_DEFAULT_FR
+endif
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 
