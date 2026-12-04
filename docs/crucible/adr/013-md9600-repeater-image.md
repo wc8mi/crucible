@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (the owner, 2026-12-04) |
+| Status | Accepted (the owner, 2026-12-04); revision 1: the variant's folder (D1) |
 | Date | 2026-12-04 |
 | Decides | How Crucible ships a second image for one radio: what the MD-9600 repeater image holds, how a variant is defined, built, named, offered in the flasher and documented, and how it keeps a mobile radio safe at repeater duty |
 | Card | Regula u129 |
@@ -55,6 +55,13 @@ board name are the same.
 It breaks upstream's rule that a variant only turns switches off. It turns the hotspot, split duplex and SFR on
 (`CONFIG_HOTSPOT ?= y`, `CONFIG_HOTSPOT_SPLIT ?= y`, `CONFIG_SFR ?= y`). The read order allows this: the variant comes
 before `config/crucible.mk`. The file's header says why. It is a new file, so upstream merges never touch it.
+
+**Revision 1 (2026-12-04, step 1): `config/crucible-variants/repeater.mk`, not `config/variants/`.** RadioFoundry's
+site (`site/rfoundrysite/repo.py`) reads every file in `config/variants/` as a preset of every radio. It refuses a
+`?= y` line, and it would build and list the repeater preset on every board's page. Crucible's variants have their own
+folder. The Makefile looks for `VARIANT=<id>` in both folders (`VARIANT_MK`), the preset check knows both, and
+`tools/release.py --variant` takes either. Each is a one-line change in a RadioFoundry file. `crucible.toml [[variants]]`
+(D3) names the board each variant is for, and `tools/crucible.py` checks that its file is in the new folder.
 
 The radio reports `preset=repeater` (the debug link's VERSION, and the update stub's identity). An update then keeps
 it on the repeater image.
