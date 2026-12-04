@@ -48,8 +48,8 @@ its transmit limits. Nothing here keys the radio without you: use a dummy load f
 - **Cool-down.** Make one network call longer than the longest key-up. The radio stops it, the hotspot screen shows
   COOLING, and Pi-Star logs NAKs from the modem. After the cool-down the next call goes out.
 - **Pi-Star, simplex.** A USB MMDVM modem, one frequency, `Duplex=0`, network slot 2: calls both ways.
-- **Pi-Star, SFR.** `Duplex=1` with equal frequencies: a call on timeslot 1 is repeated on timeslot 2 and goes to the
-  network. Note whether Pi-Star accepts equal frequencies with a duplex modem.
+- **MMDVMHost, SFR.** `Duplex=1` with equal frequencies: a call on timeslot 1 is repeated on timeslot 2 and goes to
+  the network. Pi-Star cannot start the SFR (mmdvm-protocol.md 6).
 - **Two radios (bench).** `tools/split_duplex_host.py --repeat` with two MD-9600s: a call on the input frequency is
   heard on the output. Pi-Star does not run the pair yet.
 - **The flasher.** Update one radio to the Repeater image and back to Normal: the warning, the confirm box, and the

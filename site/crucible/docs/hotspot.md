@@ -83,20 +83,25 @@ To prevent hotspot mode, set **Settings > Connections > Hotspot allowed** to off
 ## Transmit limits
 
 The makers design mobile and portable radios for short transmissions. As a hotspot or SFR, the radio limits its
-transmissions to keep its power amplifier cool:
+transmissions to keep its power amplifier cool. Earlier releases did not have these limits.
 
 | Limit | Value | What the radio does |
 |---|---|---|
-| Power | 25 % at most | A higher `RFLevel` in `MMDVM.ini` gives this power. |
-| Longest transmission | 180 s | It stops a transmission at this time. |
-| Duty cycle | 50 % | It keeps a count that increases while it transmits and decreases at half that rate. A full count (after 10 minutes of transmission without a stop) stops the transmission. |
-| Cool-down | 20 s at least | After a stop, it does not transmit until the cool-down is complete. |
+| Power | 25 % at most | `RFLevel` 25 or higher gives this power, also the Pi-Star default of 100. On most radios this is the lowest power step. |
+| Longest transmission | 180 s | It stops a transmission at this time. |
+| Duty cycle | 50 % over 10 min | It keeps a count. The count increases while the radio transmits, and decreases at the same rate while it does not. A full count stops the transmission. |
+| Cool-down after 180 s | 20 s or more | It does not transmit for this time, and longer while the count is more than half full. |
+| Cool-down after a full count | about 5 min | It does not transmit until the count is half full. |
 
 <!-- unsure: these values are temporary; Dave's test on a dummy load sets them (ADR 013, step 6) -->
 
-Thus, if the radio transmits for more than half of the time, the count becomes full. After a stop for the duty
-cycle, the cool-down continues until the count is half full again: about 5 minutes with the limits above.
+The count becomes full after 10 minutes more transmission than quiet time. For example, 3 minutes on air and 1
+minute quiet, again and again, fills it in about 20 minutes. If the radio transmits for half of the time or less, the
+count does not become full.
 <!-- spec: docs/spec/mmdvm-protocol.md#215-the-transmit-guard -->
+
+The limits count time, not power. A lower `RFLevel` does not change them. A test on a dummy load sets them for each
+radio. You cannot change them.
 
 ### What you see during a cool-down
 
@@ -107,8 +112,8 @@ cycle, the cool-down continues until the count is half full again: about 5 minut
 - The hotspot screen shows **COOLING**.
 <!-- unsure: MMDVMHost's log text for a NAK (Dave, Pi-Star check, step 6) -->
 
-If the radio stops often, set a lower `RFLevel`. Also make the hang time of the repeater shorter, or turn it off. The
-radio then stops its transmission between calls.
+If a stop after 180 s occurs often, make the calls shorter. If a long cool-down occurs often, the hotspot transmits
+for more than half of the time: use a network with less traffic, or fewer talkgroups.
 
 ## M17 in hotspot mode
 <!-- requires: HOTSPOT_M17 -->
