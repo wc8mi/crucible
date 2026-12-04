@@ -43,7 +43,9 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    Three more tables are in the tools for later use, none in use now: `[[paused]]`, a radio left out of `[radios]`
    whose development is paused (the flasher offers its releases up to `last`); `[[hidden]]`, a radio built and
    packaged but never listed, installed when the radio connected for its `under` radio turns out to be it
-   (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. Other boards' files stay
+   (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. `[[variants]]` is in use: a
+   second image of a radio in `[radios]`, built with `make VARIANT=<id>` from `config/crucible-variants/<id>.mk` (the
+   MD-9600's repeater image, [ADR 013](docs/crucible/adr/013-md9600-repeater-image.md)). Other boards' files stay
    untouched: deleting them would turn every upstream change to them into a conflict. These lists are the one
    exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,

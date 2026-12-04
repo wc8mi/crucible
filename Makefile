@@ -42,11 +42,13 @@ include boards/$(BOARD)/board.mk
 # A release variant (config/variants/<name>.mk): a preset that turns features off. Read before the board's defaults,
 # so it wins over them and the command line wins over it. Empty: the full default build (docs/build-config.md)
 VARIANT ?=
+# Crucible's own variants (config/crucible-variants/) may also turn switches on; RadioFoundry's site never reads them
 ifneq ($(VARIANT),)
-ifeq ($(wildcard config/variants/$(VARIANT).mk),)
-$(error unknown VARIANT=$(VARIANT): the variants are $(basename $(notdir $(wildcard config/variants/*.mk))))
+VARIANT_MK := $(firstword $(wildcard config/variants/$(VARIANT).mk config/crucible-variants/$(VARIANT).mk))
+ifeq ($(VARIANT_MK),)
+$(error unknown VARIANT=$(VARIANT): the variants are $(basename $(notdir $(wildcard config/variants/*.mk config/crucible-variants/*.mk))))
 endif
-include config/variants/$(VARIANT).mk
+include $(VARIANT_MK)
 endif
 -include boards/$(BOARD)/config.mk
 # The platform's defaults, after the board's: ?= keeps the first value, so the board's wins
@@ -401,7 +403,7 @@ RFOUNDRY_OFF := $(subst $(RFOUNDRY_EMPTY) ,$(strip ,),$(sort $(foreach f,$(filte
 # switch is set on the command line. The build service sets every switch, and passes RFOUNDRY_PRESET=<variant> when
 # they are a variant's (the start language aside), so an update keeps the radio on that variant
 RFOUNDRY_PRESET := $(if $(strip $(foreach v,$(filter CONFIG_%,$(.VARIABLES)),$(filter command line,$(origin $(v))))),custom,$(or $(VARIANT),full))
-$(if $(filter $(RFOUNDRY_PRESET),full custom $(basename $(notdir $(wildcard config/variants/*.mk)))),,\
+$(if $(filter $(RFOUNDRY_PRESET),full custom $(basename $(notdir $(wildcard config/variants/*.mk config/crucible-variants/*.mk)))),,\
 	$(error unknown RFOUNDRY_PRESET=$(RFOUNDRY_PRESET): full, custom or a variant))
 
 # Rebuild everything when the compile flags change (feature switches and build values), and the objects that carry
