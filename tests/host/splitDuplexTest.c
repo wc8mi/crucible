@@ -1125,6 +1125,62 @@ static void test_tx_guard(void)
 	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 0, 0, 0, 61 }, 5) == SPLIT_RESULT_INVALID);
 }
 
+// Keeps the lease and the host-silence guard alive for ms (a TIME every 250 ms)
+static void alive_ms(uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms; t += 250) {
+		split_cmd(SPLIT_SUB_TIME, (const uint8_t[]){ 0, 0, 0, 0, 0, 0, 0, 0 }, 8);
+		run_ms(250);
+	}
+}
+
+// The TX half's air time fills the transmit guard's duty bucket (mmdvm-protocol.md 2.15, split-duplex.md 5.6): a full
+// bucket unkeys it through the role's own path, and the host sees the cool-down as it sees the role's own
+static void test_tx_duty(void)
+{
+	hotspot_stats_t st0, st1;
+	uint8_t f[33];
+	int from;
+
+	// 50 % over 20 s: 20 s of continuous transmission fills it; a 2 s cool-down, then until half empty (10 s idle)
+	session(&ssim_modem);
+	hotspot_set_guard(0, 0, 2, 50, 20);	// after the session's hotspot_init
+	hotspot_get_stats(&st0);
+	// The role's longest key-up 60 s, so the budget trips first
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 30, 0, 0, 6, 3 }, 6) == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	alive_ms(18000);
+	CHECK(ssim.keyed);		// not yet full
+	alive_ms(3000);
+	CHECK(!ssim.keyed);
+	hotspot_get_stats(&st1);
+	CHECK(st1.guard_duty_trips == st0.guard_duty_trips + 1 && st1.guard_trips == st0.guard_trips);
+	CHECK(hotspot_guard_cooling());
+	// What the host sees: flag 04, NAK 2, no space, TX clear; DMR_START keys nothing
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && (split_reply(6)[6] & SPLIT_FLAG_COOLDOWN) &&
+	      !(split_reply(6)[6] & SPLIT_FLAG_KEYED));
+	from = out_count;
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	net(MMDVM_DMR_DATA2, 0x41, f);
+	CHECK(nak_of(MMDVM_DMR_DATA2, from) == MMDVM_NAK_WRONG_MODE);
+	host(MMDVM_GET_STATUS, NULL, 0);
+	CHECK(last_out(MMDVM_GET_STATUS)[7] == 0 && last_out(MMDVM_GET_STATUS)[8] == 0 &&
+	      !(last_out(MMDVM_GET_STATUS)[5] & MMDVM_STATUS_TX));
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	alive_ms(4000);			// past the 2 s, the bucket not yet half empty
+	CHECK(!ssim.keyed && hotspot_guard_cooling());
+	alive_ms(8000);			// about 10 s idle drains it to half
+	CHECK(!hotspot_guard_cooling());
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && !(split_reply(6)[6] & SPLIT_FLAG_COOLDOWN));
+	net(MMDVM_DMR_DATA2, 0x41, f);
+	run_ms(50);
+	CHECK(ssim.keyed);		// keys again
+	mmdvm_end();
+	alive_ms(1000);
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);			// the bucket empty again for the tests after
+}
+
 static dmr_burst_t rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc)
 {
 	dmr_burst_t b;
@@ -1967,6 +2023,7 @@ int main(void)
 	test_normal();
 	test_tx_half();
 	test_tx_guard();
+	test_tx_duty();
 	test_align();
 	test_sched();
 	test_sched_cach();

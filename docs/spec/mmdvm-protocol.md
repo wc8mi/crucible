@@ -416,7 +416,8 @@ D-Star, YSF, P25, NXDN, M17 and POCSAG data: NAK 2 (M17 data: see [hotspot-m17.m
 
 A radio made for push-to-talk is not made for a hotspot's or a repeater's duty cycle. The simplex engine, the SFR
 (sfr.md) and the raw air modes ([hotspot-air.md](hotspot-air.md), M17) are held to the same limits. The split duplex
-TX half keeps its own guard ([split-duplex.md](split-duplex.md) 5.6) and keys nothing while this one's cool-down runs.
+TX half caps its own level and times its own key-up ([split-duplex.md](split-duplex.md) 5.6), but its time on the air
+fills this guard's duty bucket; a full bucket starts this cool-down, in which the TX half unkeys and keys nothing.
 
 | Limit | Default | What |
 |---|---|---|
