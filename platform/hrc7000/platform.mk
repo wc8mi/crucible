@@ -32,11 +32,15 @@ RTOS := third_party/FreeRTOS-Kernel
 HRC_RAM_BY_FILE := drivers/modem/hrc7000/hrc7000_dmr.c drivers/modem/hrc7000/hrc7000_bs.c platform/hrc7000/dmr_glue.c
 LTO_EXCLUDE += $(HRC_RAM_BY_FILE)
 # LTO inlines across files, so some tasks' deepest chains grow (make stack-check, bytes, the deepest board): radio
-# +452, host +224..280, start +208 (on one board 56 over), m17b +176. Each gets that back in words; 1,128 bytes of RTOS
-# heap in all, which the boards' heaps add (freertos_board.h) from the SRAM LTO frees (about 2 KB)
-MCU_DEFS += -DRADIO_TASK_STACK_DMR=892 -DHOSTLINK_TASK_STACK_DEBUGLINK=822 -DSTART_TASK_STACK=708 -DM17_BENCH_STACK=556u
+# +452, host +224..280, start +208 (on one board 56 over), m17b +176. Each gets that back in words, start 16 more
+# (its deepest board kept 24 bytes over the 128-byte margin, which an unrelated change could take): 1,192 bytes of
+# RTOS heap in all, which the boards' heaps add (freertos_board.h) from the SRAM LTO frees (about 2 KB)
+MCU_DEFS += -DRADIO_TASK_STACK_DMR=892 -DHOSTLINK_TASK_STACK_DEBUGLINK=822 -DSTART_TASK_STACK=724 -DM17_BENCH_STACK=556u
+# The link's own script (its INCLUDEs followed in -L), and the functions HRC_RAMFUNC / AIR_ISR place in .ramfunc read
+# from the ELF's symbols
 PLACEMENT_CHECK = python3 tools/check_ram_placement.py --map $(TARGET).map --lto $(LTO) \
-	--lto-exclude '$(LTO_EXCLUDE)' $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
+	--lto-exclude '$(LTO_EXCLUDE)' --elf $@ --objdump $(CROSS)objdump --build $(BUILD) \
+	-L platform/$(PLATFORM) $(LDSCRIPT)
 
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
 # The low SRAM below the codec window (common.ld .ram_lo, zeroed by crt0) holds the state the core marks RFOUNDRY_CPU_RAM. A
