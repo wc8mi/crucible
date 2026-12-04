@@ -194,7 +194,15 @@ spec = "docs/spec/dstar.md"
 source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h", "core/radio/radio_dstar.c",
           "core/radio/radio_dstar.h", "core/radio/radio_dstar_mem.c", "core/debuglink/debuglink_view_dstar.c"]
 planned_tests = ["tests/hil/test_dstar.py::test_dstar_rx"]
-manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. PTT on the channel is refused."""
+manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. Built without DSTAR_TX, PTT on the channel is refused."""
+
+[feature.dstar_tx]
+switch = "DSTAR_TX"
+spec = "docs/spec/dstar.md"
+source = ["core/dstar/dstar_tx.c", "core/dstar/dstar_tx.h", "core/dstar/dstar_engine.c", "core/radio/radio_dstar.c",
+          "core/p25/p25Voice.c", "core/debuglink/debuglink_view_dstar.c"]
+planned_tests = ["tests/hil/test_dstar.py::test_dstar_tx"]
+manual = """Transmits: run only with --allow-rf and the owner present. With a D-STAR callsign set, PTT on a simplex kind 9 channel: a D-STAR radio on the frequency shows our MY and suffix, UR CQCQCQ, the message, and plays the voice; view dstar shows dstar.tx_calls +1, dstar.tx_syms rising and dstar.tx_underruns 0. Through a repeater (RPT1 and RPT2 set): the repeater relays the call. D-PRS on PTT with a position: the far radio shows our position. With no callsign, Home says No callsign and dstar.tx.no_call=1."""
 
 [feature.mbe2400]
 switch = "MBE2400"
