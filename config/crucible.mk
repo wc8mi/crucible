@@ -13,7 +13,8 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 # The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
 # HR_C7000 radios' app region has room for the hotspot with split duplex (19 KB) and the single frequency repeater,
 # standalone and the hotspot's mode (12 KB), and the hotspot's M17 (6 KB) and NXDN (1.2 KB) modes, and D-STAR transmit
-# (5.8 KB): about 3.5 KB of flash and 11 KB of RAM stay free on the fullest of them. A board that can't run split duplex
+# (5.8 KB): with link time optimization (on for the platform since u136) about 51 KB of flash and 11 KB of RAM stay
+# free on the fullest of them (3.6 KB of flash with LTO=0). A board that can't run split duplex
 # lists it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their flash to YSF VW and M17. Zone
 # sharing over DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on the command line builds one back
 ifeq ($(PLATFORM),hrc7000)
