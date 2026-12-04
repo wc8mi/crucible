@@ -231,12 +231,13 @@ changes to the hotspot screen.
 The hotspot screen shows:
 
 - the state: STARTING, READY, RX RF while a radio nearby talks, TX NET while a network call goes out, COOLING
-  during the transmit guard's cool-down;
+  during the transmit guard's cool-down. Beside it, while nothing is on the air, how long ago the last call ended
+  ("12s ago");
 - the current or last call, in a larger font: its source ("RF" or "Net"), the caller and the talkgroup. When the line
   is too long for the screen, the source goes first, then the destination; the caller always shows;
-- how long ago the last call ended ("12s ago"), while nothing is on the air;
 - one line with the frequency, the color code and the power the hotspot transmits at;
-- under "Earlier", the calls before the last one with their age, as many as the screen has room for (up to four).
+- under "Earlier", the calls before the last one with their age ("57s", "3m"), as many as the screen has room for (up
+  to four).
   The list is kept until the radio is switched off.
 
 <img src="../ux/screens/160x128/hotspot_calls.png" width="200" alt="The hotspot screen after a few calls">

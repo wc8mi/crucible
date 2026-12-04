@@ -478,11 +478,10 @@ diagnostics page.
 
 | Line | Font | What |
 |---|---|---|
-| State | large | STARTING, READY, RX RF, TX NET or COOLING, in the state's color |
+| State | large | STARTING, READY, RX RF, TX NET or COOLING, in the state's color. Right-aligned on its baseline, small and dim: how long ago the last call was heard (`sb_age`: "12s ago", then "12s"), only while nothing is on the air and where the state word leaves room |
 | Caller | medium | The current or last call: `Net`/`RF`, the source, an arrow, the destination (`TG ` for a group). Text alternates: without the direction, then the source alone, so no call sign is cut |
-| Age | small, dim | How long ago the last call was heard (`sb_age_long`), only while nothing is on the air. The line is kept when empty, so the lines below never move |
-| Setup | small, dim | The frequency (or RX and TX), then the color code, a raw mode's code (`CAN 0`) or its mode word where it has none, and the power. Alternates: without `MHz` and `RX`/`TX` |
-| Earlier | small | Where at least a heading and one row fit: the calls before, newest first, the age right-aligned (`sb_age`) |
+| Setup | small, dim | The frequency (or RX and TX), then the color code, a raw mode's code (`CAN 0`) or its mode word where it has none, then the power, two spaces apart. Alternates: without `MHz` and `RX`/`TX` |
+| Earlier | small | Where the heading and at least one row fit: the calls before, newest first, without the direction (so the call signs line up), the age right-aligned without "ago" (`sb_age_short`: "57s", "3m"), 2 px from the edge |
 
 The UI notes the calls itself (`ui_hotspot_note`, each tick in hotspot mode), as the hotspot core keeps only the last
 call: `UI_HS_CALLS` (5) entries, newest first. A call is new when the DMR side's or the raw mode's last call changes,

@@ -5217,13 +5217,14 @@ void ui_hotspot_note(ui_hs_calls_t *c, const hotspot_view_t *h, uint32_t now_ms)
 	c->call[0] = n;
 }
 
-// "Net JA1DST → CQCQCQ", then without the direction, then the caller alone (text alternates: the longest that fits)
-static void hs_call_text(sbuf_t *b, const ui_hs_call_t *c)
+// "Net JA1DST → CQCQCQ", then without the direction, then the caller alone (text alternates: the longest that fits).
+// The Earlier rows leave the direction out, so their call signs line up
+static void hs_call_text(sbuf_t *b, const ui_hs_call_t *c, bool dir_on)
 {
 	const char *dir = c->from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ";
 	sb_str(b, TEXT_ALT_OPEN);
-	for (int level = 0; level < 3; level++) {
-		if (level > 0)
+	for (int level = dir_on ? 0 : 1; level < 3; level++) {
+		if (level > (dir_on ? 0 : 1))
 			sb_str(b, TEXT_ALT_NEXT);
 		if (level == 0)
 			sb_str(b, dir);
@@ -5261,25 +5262,37 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
 	gfx_text_fit(big, word, w, fit, sizeof fit);	// a translation too wide even for the medium font
 	gfx_text(big, 0, y, fit, h->transmitting ? ui_col.tx : h->cooling ? ui_col.warn : h->receiving ? ui_col.rx : ui_col.fg);
-	y += big->h + 1;
+	int word_w = gfx_text_width(big, fit);
 
-	// Who: the line a glance looks for, so the larger font; then how long ago, while nothing is on the air
 	ui_hs_call_t now;
 	bool have = hs_call_of(h, &now);
 	const ui_hs_call_t *shown = NULL;
 	for (uint8_t i = 0; have && i < c->n && shown == NULL; i++)
 		if (hs_same(&c->call[i], &now))
 			shown = &c->call[i];
+	// How long ago the last call was heard, while nothing is on the air: on the state's row, right-aligned on its
+	// baseline, where the state word leaves room ("12s ago", then "12s")
+	if (shown != NULL && !h->transmitting && !h->receiving) {
+		char age[24];
+		sbuf_t a;
+		sb_init(&a, age, sizeof age);
+		sb_age(&a, s->now_ms - shown->ms);
+		int room = w - word_w - L->small->w - 2;
+		if (room >= gfx_text_width_min(L->small, age)) {
+			gfx_text_fit(L->small, age, room, fit, sizeof fit);
+			gfx_text(L->small, w - 2 - gfx_text_width(L->small, fit), y + big->ascent - L->small->ascent, fit,
+				 ui_col.dim);
+		}
+	}
+	y += big->h + 1;
+
+	// Who: the line a glance looks for, so the larger font
 	sb_init(&b, buf, sizeof buf);
 	if (have)
-		hs_call_text(&b, &now);
+		hs_call_text(&b, &now, true);
 	else
 		sb_str(&b, TR(HOTSPOT_EMPTY_NO_CALLS, "No calls yet"));
-	y = call_line(L->medium, y, buf, have ? ui_col.fg : ui_col.dim);
-	sb_init(&b, buf, sizeof buf);
-	if (shown != NULL && !h->transmitting && !h->receiving)
-		sb_age_long(&b, s->now_ms - shown->ms);
-	y = call_line(L->small, y, buf, ui_col.dim);	// kept when empty: the lines below never move
+	y = call_line(L->medium, y, buf, have ? ui_col.fg : ui_col.dim) + 1;
 
 	// Where and how: set by the host, so quieter. The frequency, then the code (or the mode word where there is none)
 	// and the power the hotspot keys (the radio's own until the radio core has entered hotspot mode)
@@ -5289,7 +5302,7 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 	if (!air) {
 		sb_str(&t, "CC");
 		sb_u32(&t, h->cc, 1);
-		sb_str(&t, " ");
+		sb_str(&t, "  ");
 	}
 #if CONFIG_HOTSPOT_AIR
 	else if (h->air_call && (h->air_code_name != NULL)) {
@@ -5297,12 +5310,12 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 		sb_str(&t, h->air_code_name);
 		sb_str(&t, " ");
 		sb_u32(&t, h->air_code, 1);
-		sb_str(&t, " ");
+		sb_str(&t, "  ");
 	} else if (air_word != NULL) {
 		// No code to show (before the first call, or a mode without one: D-STAR): the mode word, which the small
 		// screens' title bar has no room for
 		sb_str(&t, air_word);
-		sb_str(&t, " ");
+		sb_str(&t, "  ");
 	}
 #endif
 	sb_str(&t, ui_power_name(v->hotspot ? v->hs_power : v->power, h->tx_hz != 0 ? h->tx_hz : v->ch.tx_hz));
@@ -5338,8 +5351,9 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 	uint8_t earlier = 0;
 	for (uint8_t i = 0; i < c->n; i++)
 		earlier += &c->call[i] != shown;
-	if (earlier > 0 && y + 1 + 2 * L->small->h <= L->hint_y) {
-		y += 1 + L->small->h / 2;
+	int gap = 1 + L->small->h / 2;
+	if (earlier > 0 && y + gap + 2 * L->small->h <= L->hint_y) {	// the heading and at least one row
+		y += gap;
 		y = call_line(L->small, y, TR(HOTSPOT_LABEL_EARLIER, "Earlier"), ui_col.dim);
 		for (uint8_t i = 0; i < c->n && y + L->small->h <= L->hint_y; i++) {
 			const ui_hs_call_t *e = &c->call[i];
@@ -5347,13 +5361,12 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 				continue;
 			char age[16];
 			sb_init(&t, age, sizeof age);
-			sb_age(&t, s->now_ms - e->ms);
-			gfx_text_fit(L->small, age, w / 3, fit, sizeof fit);
-			int aw = gfx_text_width(L->small, fit);
-			gfx_text(L->small, w - aw, y, fit, ui_col.dim);
+			sb_age_short(&t, s->now_ms - e->ms);	// the heading says these are past: "57s", "3m"
+			int aw = gfx_text_width(L->small, age);
+			gfx_text(L->small, w - 2 - aw, y, age, ui_col.dim);
 			sb_init(&b, buf, sizeof buf);
-			hs_call_text(&b, e);
-			gfx_text_fit(L->small, buf, w - aw - L->small->w, fit, sizeof fit);
+			hs_call_text(&b, e, false);
+			gfx_text_fit(L->small, buf, w - 2 - aw - L->small->w, fit, sizeof fit);
 			gfx_text(L->small, 0, y, fit, ui_col.fg);
 			y += L->small->h;
 		}

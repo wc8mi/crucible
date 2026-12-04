@@ -1691,7 +1691,7 @@ static const flow_t flows[] = {
 	  "screen=hotspot shows=DG-ID_0 shows=JA1YSF shows=ALL hides=CC1 hides=9991234 hides=RAN hides=TG", 0, false },
 	// The D-STAR mode holding the radio: the last call's MY and UR, no access code, nothing of the DMR session's
 	{ "15 D-STAR hotspot shows its last D-STAR call", "hotspot:dstar", "",
-	  "screen=hotspot shows=D-STAR_1W shows=JA1DST shows=CQCQCQ hides=CC1 hides=9991234 hides=DG-ID hides=RAN hides=CAN hides=TG", 0,
+	  "screen=hotspot shows=D-STAR__1W shows=JA1DST shows=CQCQCQ hides=CC1 hides=9991234 hides=DG-ID hides=RAN hides=CAN hides=TG", 0,
 	  false },
 #endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
@@ -5043,12 +5043,12 @@ int main(int argc, char **argv)
 			fails++;
 		}
 		// The calls before the last one, newest first with their age, where the screen has room for them
-		static const char *const earlier_geoms[] = { "240x320", "160x128" };
+		static const char *const earlier_geoms[] = { "240x320", "160x128", "160x120i5" };	// a heading only with a row
 		for (size_t g = 0; g < sizeof earlier_geoms / sizeof earlier_geoms[0]; g++) {
 			sim_reset(sim_geom_find(earlier_geoms[g]), SIM_MAP_K);
 			if (!sim_run("hotspot:ysf hscall:JA2AAA,ALL,rf wait:60000 hscall:JA3BBB,CQCQCQ wait:5000 "
-				     "expect:shows=Net_JA3BBB expect:shows=5s_ago expect:shows=Earlier expect:shows=JA2AAA "
-				     "expect:shows=1m", err, sizeof err)) {
+				     "expect:shows=JA3BBB expect:shows=5s_ago expect:shows=Earlier expect:shows=JA2AAA "
+				     "expect:shows=1m expect:hides=RF_JA2AAA", err, sizeof err)) {
 				printf("FAIL hotspot lists the calls before [%s]: %s\n", earlier_geoms[g], err);
 				fails++;
 			}
