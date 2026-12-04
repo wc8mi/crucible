@@ -36,7 +36,7 @@ On the [**Codeplug** page](../channels/index.html), set these fields:
 | Field | What it does |
 |---|---|
 | **TX DG-ID** | The DG-ID that the radio sends. |
-| **RX DG-ID** | The DG-ID that opens the squelch. 0 opens it for all. |
+| **RX DG-ID** | The DG-ID that opens the squelch. 0 opens it for all. A call with DG-ID 0 or 127 opens it for all values. |
 | **Voice mode** | **DN**, **VW** or **V/D 1**. The default is DN. |
 | **Deviation** | **Wide** or **Narrow**. The default is Wide. |
 

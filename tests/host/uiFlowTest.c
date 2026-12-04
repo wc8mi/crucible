@@ -670,6 +670,9 @@ static const flow_t flows[] = {
 	{ "E M17 destination: opens text entry", E_M17 " down down", "ok", "screen=text", 1, false },
 	{ "E M17 destination: typed", E_M17 " down down", "ok 2 ok", "screen=channel focus=Destination shows=A hides=ALL",
 	  3, false },
+	// A # address typed on the keypad: 0 four times is '#'; the second R waits out the key's 1 s window (#PARROT, u123)
+	{ "E M17 destination: #PARROT typed", E_M17 " down down", "ok 0 0 0 0 7 2 7 7 7 wait:1100 7 7 7 6 6 6 8 wait:1100 ok",
+	  "screen=channel focus=Destination shows=#PARROT hides=ALL", 20, false },
 	{ "E M17 hear every CAN", E_M17 " down down down", "ok", "focus=Hear_every_CAN shows=On", 1, false },
 	{ "E Mode: DMR channel saved as M17", E_M17 " down ok 1 2 ok", "long:ok",
 	  "screen=channel writes=1 toast=Saved_channel_3 shows=M17 shows=CAN", 1, true },

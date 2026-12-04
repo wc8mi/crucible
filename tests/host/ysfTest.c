@@ -605,6 +605,18 @@ static void testEngines(void)
 	r[0].enc_made = r[0].enc_taken = 0;
 	over(60, 1000, 1000);
 	CHECK(r[1].s.starts == 1 && r[1].s.nvoice > 0, "DG-ID 33 to 33: played");
+	// A call with DG-ID 0 or break-out (127) plays whatever the receiver's DG-ID, as on Yaesu radios
+	for (unsigned k = 0; k < 2; k++) {
+		uint8_t tx = k ? YSF_DGID_BREAK_OUT : 0;
+
+		c0 = cfg_for(0, 0, tx);
+		c1 = cfg_for(1, 44, 0);
+		begin(0, &c0);
+		begin(1, &c1);
+		over(60, 1000, 1000);
+		ysf_engine_view(&r[1].e, &v);
+		CHECK(r[1].s.starts == 1 && r[1].s.nvoice > 0 && v.rx.dgid == tx, "DG-ID %u to 44: played", tx);
+	}
 
 	// An abort: the air goes quiet without a terminator; the receiver gives up on the lost signal
 	c0 = cfg_for(0, 0, 0);
