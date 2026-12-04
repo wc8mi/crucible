@@ -485,7 +485,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle on a radio without a knob, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
 `settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
 
 | Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
@@ -539,13 +539,14 @@ With the job Volume, the VOL key (`ACT_VOLUME`, a press or a long press) on Home
 volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
 another job, VOL opens the volume screen as before.
 
-Up / Down on Home follow the selector too while a key is set to Selector toggle and Settings > Keys > Up/Down on Home
-is Channel (its default): on Zone or Volume a press is one knob detent and a repeat steps again only with Hold Up/Down
+On a radio without a knob (no `CAP_ENCODER`), Up / Down on Home follow the selector while a key is set to Selector
+toggle and Settings > Keys > Up/Down on Home is Channel (its default): on Zone or Volume a press is one knob detent and a repeat steps again only with Hold Up/Down
 Fast step. A hold keeps its Hold Up/Down job on every knob job (Scan starts or stops the scan, Nothing does nothing),
 except with dual watch on, where it does nothing: a radio whose only arrows are a hand mic's has no other hold for a
 scan. On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
 their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
-zones there without such a key toasts "No knob on this radio".
+zones there without such a key toasts "No knob on this radio". A radio with a knob keeps Up / Down on the channels
+whatever the knob does: the knob alone does Volume or Zone (u142: a hand microphone's arrows changed the volume).
 
 Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
 Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then

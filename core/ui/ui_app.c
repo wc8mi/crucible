@@ -1417,12 +1417,14 @@ static bool knob_home_key(const input_event_t *ev)
 	if (sp != 0 || ui_st.entry)
 		return false;
 	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
-		// Up/Down on Home follow the selector while a key is set to Selector toggle and Settings > Keys > Up/Down on
-		// Home is Channel (its other values keep their own job): one knob detent a press, and a repeat with Hold
-		// Up/Down Fast step. On the channel they are the arrows as ever. A hold keeps its own job on every knob
-		// job: a radio whose only arrows are a hand mic's (u118) has no other key to hold for a scan
+		// On a radio without a knob, Up/Down on Home carry the selector while a key is set to Selector toggle and
+		// Settings > Keys > Up/Down on Home is Channel (its other values keep their own job): one knob detent a press,
+		// and a repeat with Hold Up/Down Fast step. On the channel they are the arrows as ever. A hold keeps its own
+		// job on every knob job: a radio whose only arrows are a hand mic's (u118) has no other key to hold for a
+		// scan. A radio with a knob keeps Up/Down on the channels: the knob alone does the job (u142, a hand mic's
+		// arrows changed the volume)
 		bool zones = knob_job() == UI_KNOB_ZONE;
-		if (ui_st.updown != 0 || (!zones && !knob_volume()) || !ui_knob_key_set())
+		if (ui_st.updown != 0 || (board.caps & CAP_ENCODER) || (!zones && !knob_volume()) || !ui_knob_key_set())
 			return false;
 #if CONFIG_SCAN
 #if CONFIG_DUAL_WATCH
