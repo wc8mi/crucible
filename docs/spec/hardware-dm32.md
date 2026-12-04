@@ -1293,6 +1293,8 @@ For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
 | 0x6DC000 – 0xFFFFFF | the radio's own, purpose undocumented: most likely voice recordings and an extended contact database (unverified) | the original firmware may overwrite anything here |
 | 0x700000 – 0xFFFFFF | RadioFoundry's data (open-firmware codeplug image at 0x700000, section 17) | see caveat in the row above |
 | 0x710000 (0x175 bytes) | a decoded calibration copy left by an earlier firmware (header 00 40 00 47 FF FF FF FF) | read only if no factory page is found |
+| 0x71E000 – 0x71EFFF | the stub's data flash write test (`stubtool.py --write-test`) | erased and written by that test only |
+| 0x71F000 – 0x71FFFF | power tuning records (11.5) | written by the debug link's PATUNE only |
 
 The vendor CPS protocol on UART0 (115200) is a raw 24-bit window on this flash: `52 addr3 len2` reads, `57 addr3 00 10
 <4096 bytes>` writes, entered with `PSEARCH` / `PASSSTA` / `SYSINFO` and `FF FF FF FF 0C "PROGRAM"`. The full command set of the radio's programming task is in [dm32-stock-cps.md](dm32-stock-cps.md).
@@ -1483,6 +1485,31 @@ and over at 479.975 MHz and the key-down −34 to −45 dBc at 400.025 MHz.
   bench repeater heard none of the radio's inbound bursts on either build.
 - Not measured yet: a low battery and other radios.
 
+### 11.5 Power tuning
+
+`CONFIG_PA_TUNE`, `boards/dm32/pa_tune_dm32.c`, [debuglink.md](debuglink.md) 3.31. A person can set their own byte
+for any of the calibration's three PA rows (11.2) at any of its points, in place of the factory byte. The levels of
+11.4 are then made from the rows in force, the same way. The factory page and the decoded copy at 0x710000 are never
+written.
+
+| What | Value |
+|---|---|
+| Rows | low, mid, high (11.2), lowest drive first |
+| Points | the five points of 11.3 per band: 136, 145.5, 155, 164.5, 174 MHz and 400, 417.5, 435, 452.5, 470 MHz |
+| Unit | the row byte: × 16 is the DAC B drive of 11.3 |
+| Rows in use | VHF: all three. UHF: only high, because the levels over 500 mW are parts of the high row (11.4). An own value on UHF low or mid is refused; PATUNE INFO lists them as `unused` |
+| Fixed level | 500 mW: its drive is the fixed floor of 11.4, not made from the rows. PATUNE INFO lists it as `fixed` |
+| Range | the band's min to its cap. Min: the 500 mW floor at the band's top in row bytes, rounded up (VHF 58, UHF 55). Under it a row is below the lowest level on the whole band, and every level on it gets only the floor |
+| Cap | `DM32_PA_TUNE_MAX_VHF` / `DM32_PA_TUNE_MAX_UHF`; while that is 0, the highest byte of the band's factory high row. So a tuning cannot drive harder than the factory's top level |
+| Check at set | every value in range, none on a row not in use, and with the factory bytes where none is set, the rows in use rise at every point. Else the radio stores nothing |
+| Storage | the power tuning sector at 0x71F000 (10.1): 38-byte records, `D32P`, the 30 bytes (VHF low, mid, high, then UHF low, mid, high, 5 bytes each; 0 = the factory byte), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and the factory rows apply. PATUNE INFO says `ignored` |
+| Without calibration | nothing can be set: the band's range is empty, and the levels stay those of 11.4 without calibration |
+| Back to factory | an all-zero record |
+
+The cap is a draft: no wattmeter session has set it yet. Set it per band from the measurements of
+[power-calibration.md](../testing/power-calibration.md), never above the PA's rating.
+
 ---
 
 ## 12. GPS
@@ -1664,7 +1691,7 @@ Runs on a radio: `docs/testing/dm32-bringup.md` is the bring-up checklist and li
 | Host link | UART0 115200 (divisor 46): debug link, CPS, MMDVM hotspot, PPP. Receive by interrupt into a 1,024-byte ring, transmit by polling. No USB: the radio has no USB data port (the USB-C socket is on the battery pack and only charges it; 3.11), so `CONFIG_USB=n`, `CONFIG_HOSTLINK=y` | `platform/hrc7000/uart.c` |
 | Display | 240x320 in 16 colors (a 33.3 KB frame buffer of palette indexes for the 220x310 safe area); MADCTL 0xC0, inversion on | `boards/dm32/display_dm32.c`, `drivers/display/st7789` |
 | Keys | matrix 5x4 on LCD DB0-DB4 / GPIO 0x31-0x34 under the LCD bus lock; SK1 / SK2 as column-to-ground keys; encoder on the GPIO B interrupt (B edges, acked); every other input without interrupts | `input_dm32.c`, `drivers/input/keymatrix` |
-| Data flash | SPI0 plus manual CS. The driver accepts any JEDEC ID with a known capacity, including GD25Q128, Puya and Boya. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000. Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71FFFF for its data-flash write test. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
+| Data flash | SPI0 plus manual CS. The driver accepts any JEDEC ID with a known capacity, including GD25Q128, Puya and Boya. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000. Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71EFFF for its data-flash write test, and power tuning stores its records at 0x71F000–0x71FFFF. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
 | Calibration | 11, read only; a decoded copy at 0x710000 as a fallback; UHF below 400 MHz clamps to the first point | `drivers/cal/baofeng/baofeng_cal.c` |
 | Radio | FD6818 bit-banged (each frame with interrupts off: the DMR interrupts switch it per burst); C7000 FM and TX sub-audio, FD6818 RX sub-audio; PA drive on DAC B from the calibration | `radio_dm32.c`, `drivers/rf/fd6818`, `drivers/modem/hrc7000` |
 | DMR | the HR_C7000 slot engine behind `hal_dmr_modem.h` (`modem-hrc7000.md` 3, 5, 6); FD6818 idle -> TX at the RF TX interrupt, PA keyed 28 ms after each burst is armed, off at the first tick 20 ms after the RF TX interrupt | `drivers/modem/hrc7000/hrc7000_dmr.c`, `platform/hrc7000/dmr_glue.c`, `boards/dm32/radio_dm32.c` (the RF and PA hooks) |

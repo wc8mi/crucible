@@ -1136,7 +1136,7 @@ tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, li
 
 | Op | Name | Arguments | Reply after the status |
 |---|---|---|---|
-| 0 | INFO | none | key=value text: `patune.unit`, `patune.rows`, `patune.levels`, `patune.fixed` (the levels, from 0, whose drive is a fixed value of the board and not made from the rows, separated by `\|`; empty when none), `patune.bands`, per row r `patune.row.<r>.name`, per band b `patune.<b>.name`, `patune.<b>.points`, `patune.<b>.hz` (the points' frequencies in Hz separated by `\|`), `patune.<b>.min`, `patune.<b>.max`, `patune.<b>.ignored` (1: the stored values failed the check at use and the factory values apply), `patune.<b>.first_min` (only when above `min`: the lowest value the first row may hold, factory or own, for the levels it gives to transmit; COMMIT refuses a band under it) |
+| 0 | INFO | none | key=value text: `patune.unit`, `patune.rows`, `patune.levels`, `patune.fixed` (the levels, from 0, whose drive is a fixed value of the board and not made from the rows, separated by `\|`; empty when none), `patune.bands`, per row r `patune.row.<r>.name`, per band b `patune.<b>.name`, `patune.<b>.points`, `patune.<b>.hz` (the points' frequencies in Hz separated by `\|`), `patune.<b>.min`, `patune.<b>.max`, `patune.<b>.ignored` (1: the stored values failed the check at use and the factory values apply), `patune.<b>.first_min` (only when above `min`: the lowest value the first row may hold, factory or own, for the levels it gives to transmit; COMMIT refuses a band under it), `patune.<b>.unused` (only from a board that tells it: the rows, from 0, that no power level on the band is made from, separated by `\|`, empty when none; COMMIT refuses an own value on one, and the rows need rise only through the others) |
 | 1 | GET | band u8 | rows x points factory values, then rows x points own values (0xFFFF: none set), both row-major, then levels x points level drives (DAC counts in force now; 0xFFFF: the level can't transmit there) |
 | 2 | ROW | band u8, row u8, points values | none. One row of a band's new table, held until COMMIT. 0xFFFF at a point leaves the factory value in force there |
 | 3 | CLEAR | none | none. Every own value on every band is removed: the factory values apply. Drops held rows |
@@ -1149,8 +1149,8 @@ drops the rows held before it. COMMIT without every row of the band held answers
 - COMMIT and CLEAR are refused (7) while transmitting, and when the board can't store them. ROW only holds values, so
   it is taken at any time.
 - ROW answers bad argument (2) for an unknown band or row, or a wrong length.
-- COMMIT answers bad argument (2) for an unknown band, a row missing, a value outside the band's range, or rows that
-  don't rise at a point (a board may ask more, such as every power level still transmitting). The board then
+- COMMIT answers bad argument (2) for an unknown band, a row missing, a value outside the band's range, an own value
+  on an unused row, or rows in use that don't rise at a point (a board may ask more, such as every power level still transmitting). The board then
   stores nothing. It never adjusts a value to fit.
 - The board checks the stored values again when it uses them. A band that fails is ignored, and its factory values
   apply.

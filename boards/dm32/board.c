@@ -5,6 +5,7 @@
 #include "board.h"
 #include "config.h"
 #include "dm32.h"
+#include "pa_tune_dm32.h"
 #include <pins.h>
 #include "platform.h"
 #ifdef BOARD_IO_HEADER
@@ -160,8 +161,8 @@ void board_early_init(void)
 
 // Everything the core stores lives above the write floor (hardware-dm32.md 10.1): the open-firmware codeplug's 64 KB
 // "EEPROM" image at 0x700000, a decoded calibration copy from other firmware left alone at 0x710000, the settings ring
-// and the sector journal after it, optional satellite snapshots at 0x71B000..0x71DFFF, the stub write-test sectors at
-// 0x71E000..0x71FFFF, the 1 MB open-firmware "flash" image at 0x720000 with room above it for the DMR ID database, the
+// and the sector journal after it, optional satellite snapshots at 0x71B000..0x71DFFF, the stub write-test sector at
+// 0x71E000, the power tuning sector at 0x71F000 (pa_tune_dm32.h), the 1 MB open-firmware "flash" image at 0x720000 with room above it for the DMR ID database, the
 // native codeplug in the last 1 MB. The factory calibration is read only, so the open-firmware CPS gets no calibration window
 #ifndef BOARD_EXTERNAL_DESCRIPTOR
 const hal_flash_map_t board_flash_map = {
@@ -216,6 +217,7 @@ void board_init(void)
 	board_power.init();
 	dm32_flash.init();
 	bf_cal_load(&hrc_flash_spi0, 0x710000u);	// other firmware may keep a decoded copy there
+	dm32_pa_tune_load(&hrc_flash_spi0);	// after the calibration: a stored tuning is checked against its rows
 #if CONFIG_GPS
 	hrc_gps_init(&gps_cfg);
 #endif
