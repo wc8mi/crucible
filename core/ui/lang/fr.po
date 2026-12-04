@@ -4216,7 +4216,7 @@ msgstr "Courbe RSSI"
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_DSTAR_HEARD"
 msgid "D-STAR heard"
-msgstr ""
+msgstr "D-STAR entendu"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
@@ -4236,12 +4236,12 @@ msgstr "Série"
 #: core/ui/ui_menus.c
 msgctxt "DSTAR_LABEL_POSITION_OF"
 msgid "Position of"
-msgstr ""
+msgstr "Position de"
 
 #: core/ui/ui_menus.c
 msgctxt "DSTAR_BODY_NO_MESSAGE"
 msgid "No message heard yet"
-msgstr ""
+msgstr "Aucun message entendu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"

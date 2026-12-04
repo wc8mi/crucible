@@ -4216,7 +4216,7 @@ msgstr "Gráfica RSSI"
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_DSTAR_HEARD"
 msgid "D-STAR heard"
-msgstr ""
+msgstr "D-STAR oído"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
@@ -4236,12 +4236,12 @@ msgstr "Serie"
 #: core/ui/ui_menus.c
 msgctxt "DSTAR_LABEL_POSITION_OF"
 msgid "Position of"
-msgstr ""
+msgstr "Posición de"
 
 #: core/ui/ui_menus.c
 msgctxt "DSTAR_BODY_NO_MESSAGE"
 msgid "No message heard yet"
-msgstr ""
+msgstr "Aún no se oyó ningún mensaje"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"

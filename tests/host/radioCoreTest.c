@@ -12980,8 +12980,12 @@ static void test_m17(void)
 #include "dstar/dstar_air.h"
 #include "dstar/dstar_codeplug.h"
 #include "dstar/dstar_engine.h"
+#include "dstar/dstar_tx.h"
 
 #define DFAR_FRAMES	120
+// The next call's slow data as a transmitter sends it (dstar_slow_tx: the message, a D-PRS line, the header), in
+// place of dfar_build's message; NULL: dfar_build's own
+static const dstar_tx_data_t *dfar_data;
 static uint8_t dfar_syms[(DSTAR_PREAMBLE_BITS + 16u + DSTAR_HDR_CODED + DFAR_FRAMES * DSTAR_FRAME_BITS + 96u) / 4u + 1u];
 static uint32_t dfar_n, dfar_at;
 
@@ -13035,7 +13039,15 @@ static void dfar_build(const char *my, const char *ur, const char *rpt1, const c
 			x *= 0x2C1B3C6Du;
 			voice[i] = (uint8_t)(x >> 24);
 		}
-		if (msg && n < DSTAR_FRAMES && seq >= 1 && (seq - 1u) / 2u < 4u) {
+		if (dfar_data) {
+			static unsigned cycle;
+
+			if (n == 0)
+				cycle = 0;
+			else if (seq == 0)
+				cycle = dstar_slow_next(dfar_data, cycle);
+			dstar_slow_tx(raw, dfar_data, seq, cycle, slow);
+		} else if (msg && n < DSTAR_FRAMES && seq >= 1 && (seq - 1u) / 2u < 4u) {
 			char m[DSTAR_MSG_CHARS];
 			unsigned blk = (seq - 1u) / 2u;
 
@@ -13081,7 +13093,8 @@ static void dfar_step(void)
 static bool dfar_done(void) { return dfar_at == dfar_n && !fair[1].on; }
 
 // The codec side (core/dstar/dstar_codeplug.c, tested in dstarCodeplugTest): the radio record's D-PRS setting
-void dstar_radio_load(dstar_radio_t *out) { memset(out, 0, sizeof *out); }
+static bool dstar_dprs_on;	// the radio record's D-PRS setting, as the test sets it
+void dstar_radio_load(dstar_radio_t *out) { memset(out, 0, sizeof *out); out->dprs = dstar_dprs_on; }
 
 // The UI's side (ui_svc_storage.c), not driven here
 bool dstar_radio_save(const dstar_radio_t *r) { (void)r; return true; }
@@ -13220,6 +13233,58 @@ static void test_dstar(void)
 	run(400);
 	radio_dstar_last(&dl);
 	CHECK(strcmp(dl.msg, "QRV 2m") == 0 && strcmp(dl.msg_my, "N3GHI") == 0);
+#if CONFIG_APRS && CONFIG_POSITION
+	// D-PRS (dstar.md 8.2) with the setting on: the caller's checked position shows in the call and is kept past it,
+	// with whose and when; a call without one leaves it, a line naming another station is refused
+	{
+		static dstar_tx_data_t d;
+		uint8_t my[DSTAR_CALL_CHARS];
+
+		dstar_dprs_on = true;
+		req(RREQ_ZONE_POS, 0);	// the setting is read when D-STAR starts on the channel
+		run(200);
+		req(RREQ_ZONE_POS, 2);
+		run(200);
+		memset(&d, 0, sizeof d);
+		memcpy(my, "N4JKL   ", DSTAR_CALL_CHARS);
+		d.dprs_len = dstar_dprs_line(d.dprs, my, "!4807.38N/01131.00E[");
+		CHECK(d.dprs_len > 0);
+		dfar_data = &d;
+		dfar_build("N4JKL", "CQCQCQ", NULL, NULL, 84);
+		bool pos_rx = false;
+		for (int i = 0; i < 400 && !dfar_done(); i++) {
+			run(30);
+			pos_rx |= (sm.view.dstar.flags & (RADIO_DSTAR_RX | RADIO_DSTAR_POS)) == (RADIO_DSTAR_RX | RADIO_DSTAR_POS);
+		}
+		run(400);
+		CHECK(pos_rx);
+		CHECK(radio_dstar_last(&dl) && dl.pos && strcmp(dl.pos_my, "N4JKL") == 0 && dl.pos_ms != 0);
+		CHECK(dl.lat_e7 > 481229000 && dl.lat_e7 < 481231000 && dl.lon_e7 > 115166000 && dl.lon_e7 < 115167500);
+		CHECK(strcmp(dl.msg, "QRV 2m") == 0);	// a position does not touch the message
+		uint32_t pos_ms0 = dl.pos_ms;
+		dstar_view_text(buf, sizeof buf);
+		CHECK(strstr(buf, "dstar.last.pos=1\n") && strstr(buf, "dstar.last.pos_my=N4JKL\n"));
+		// A call without D-PRS: no position in the call, the kept one stays
+		dfar_data = NULL;
+		dfar_build("N5MNO", "CQCQCQ", NULL, NULL, 42);
+		for (int i = 0; i < 400 && !dfar_done(); i++)
+			run(30);
+		run(400);
+		CHECK(!(sm.view.dstar.flags & RADIO_DSTAR_POS));
+		CHECK(radio_dstar_last(&dl) && dl.pos && strcmp(dl.pos_my, "N4JKL") == 0 && dl.pos_ms == pos_ms0);
+		// A GPS-A line that names another station than the header's: refused, the kept one stays
+		memcpy(my, "N9XYZ   ", DSTAR_CALL_CHARS);
+		d.dprs_len = dstar_dprs_line(d.dprs, my, "!4000.00N/07500.00W[");
+		dfar_data = &d;
+		dfar_build("N6PQR", "CQCQCQ", NULL, NULL, 84);
+		for (int i = 0; i < 400 && !dfar_done(); i++)
+			run(30);
+		run(400);
+		dfar_data = NULL;
+		CHECK(radio_dstar_last(&dl) && strcmp(dl.pos_my, "N4JKL") == 0 && dl.pos_ms == pos_ms0);
+		dstar_dprs_on = false;
+	}
+#endif
 
 #if CONFIG_DSTAR_TX
 	// PTT (dstar.md 11): simplex to CQCQCQ as our callsign, heard by a far D-STAR receiver on the other provider; the

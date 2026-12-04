@@ -428,7 +428,7 @@ static const ui_scr_def_t actions_screen = {
 static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CANNED_ON_MY_WAY, "On my way"),
 	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
 #define CANNED_N	(sizeof canned / sizeof canned[0])
-// The inbox body and composer cannot be on screen at the same time.
+// The inbox body and composer cannot be on screen at the same time (nor Tools > D-STAR heard's body, which uses it too).
 static char message_buffer[UI_MSG_TEXT_MAX + 48];
 static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
@@ -7947,14 +7947,19 @@ static void dh_item(uint16_t i, ui_item_t *it)
 // "From N1ABC, 2m ago" and the message, wrapped
 static const char *dh_body(void)
 {
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+	char *body = message_buffer;	// the messages' screens are never up with this one: theirs
+	_Static_assert(sizeof message_buffer >= RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32, "D-STAR heard's body");
+#else
 	static char body[RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32];
+#endif
 	radio_dstar_last_t l;
 	sbuf_t b;
 
 	ui_svc_dstar_last(&l);
 	if (l.msg[0] == '\0')
 		return TR(DSTAR_BODY_NO_MESSAGE, "No message heard yet");
-	sb_init(&b, body, sizeof body);
+	sb_init(&b, body, RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32);
 	sb_str(&b, TR(MSG_BODY_FROM, "From "));
 	sb_str(&b, l.msg_my);
 	sb_str(&b, ", ");
