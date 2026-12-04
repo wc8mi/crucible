@@ -572,11 +572,15 @@ def _hz(v):
     return int(re.sub(r"[uUlL]+$", "", v), 0)
 
 
+# core/input/keyassign.h KEYASSIGN_ROLES: a slot each after the marker
+KEYASSIGN_ROLES = 9
+
+
 def radio_profile(board_dir, defines=None):
     """What the codeplug editor knows of a board without the radio: its power levels and frequency ranges, from board_t
     .power_names, .power_bands, .power_default, .power_bytes and .bands in the board's sources, for the build defines
     gives (a build option's RFOUNDRY_<OPTION>_<VALUE>). {"names": [label], "bands": [{"lo", "hi", "names"}], "default":
-    level or None, "ranges": [[lo_hz, hi_hz, tx, extra]]}, and "bytes": [byte] when the board sets power_bytes; ranges keeps every range a feature switch may add (they count as on);
+    level or None, "ranges": [[lo_hz, hi_hz, tx, extra]], "keys": {"side": [name], "home": [name]}}, and "bytes": [byte] when the board sets power_bytes; ranges keeps every range a feature switch may add (they count as on);
     extra marks receive past the rated bands (CONFIG_RX_EXT), which also needs the user's setting on. None without a
     board_t that names its power levels."""
     defines = defines or {}
@@ -619,6 +623,16 @@ def radio_profile(board_dir, defines=None):
         if pb_ is not None and (len(pb_) != len(out["names"]) or any(not 1 <= x <= 10 for x in pb_)
                                 or any(x >= y for x, y in zip(pb_, pb_[1:]))):
             raise RegistryError("%s: power_bytes must give each level a byte 1-10, rising" % where)
+        # the keys Settings > Keys assigns (core/input/keyassign.h roles): the side keys, then the keys programmable on
+        # Home only, by their names on the radio
+        keys = {}
+        for part in ("side", "home"):
+            k = re.search(r"\.%s_key_names\s*=\s*(\w+)" % part, body)
+            keys[part] = labels(k.group(1)) if k else []
+        if len(keys["side"]) + len(keys["home"]) > KEYASSIGN_ROLES:
+            raise RegistryError("%s: more than %d side and home keys" % (where, KEYASSIGN_ROLES))
+        if keys["side"] or keys["home"]:
+            out["keys"] = keys      # none: the editor has no Keys rows for the radio (keyspart.js no_radio)
         return out
     return None
 
@@ -2169,6 +2183,11 @@ def self_test():
         ok(shared == {"names": ["L", "H"], "default": 1, "bands": [],
                       "ranges": [[136000000, 174000000, True, False]]},
            "radio_profile follows local headers for shared descriptor fields and levels")
+        volts_of('static const char *const sk[] = { "SK1", "SK2" };\nstatic const char *const hk[] = { "P1" };\n'
+                 'static const char *const pn[] = { "L", "H" };\n'
+                 'const board_t board = { .power_names = pn, .side_key_names = sk, .home_key_names = hk };')
+        ok(radio_profile(tmpv)["keys"] == {"side": ["SK1", "SK2"], "home": ["P1"]},
+           "radio_profile: the side and home keys' names")
         volts_of('static const char *const pn[] = { "-L", "L", "H" };\nstatic const uint8_t pbt[] = { 1, 5u, 10 };\n'
                  'const board_t board = { .power_names = pn, .power_bytes = pbt };')
         ok(radio_profile(tmpv)["bytes"] == [1, 5, 10], "radio_profile: power_bytes")

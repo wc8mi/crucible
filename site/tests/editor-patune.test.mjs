@@ -34,6 +34,7 @@ class El {
 		if (k === "disabled") this.disabled = true;
 	}
 	getAttribute(k) { return this.attrs[k] ?? null; }
+	removeAttribute(k) { delete this.attrs[k]; }
 	addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
 	dispatch(ev) { for (const f of this.listeners[ev] || []) f({ target: this, preventDefault() {} }); }
 	click() { if (!this.disabled) this.dispatch("click"); }
@@ -59,7 +60,7 @@ globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, 
 
 const { Link, LinkError } = await import("../static/js/flasher/link.js");
 const { FakeCpsRadio } = await import("../static/js/codeplug/fakecps.js");
-const { FakePaTune, REQ_MAX } = await import("../static/js/codeplug/fakepatune.js");
+const { FakePaTune, REQ_MAX, REFUSED_FIRST } = await import("../static/js/codeplug/fakepatune.js");
 const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT } = await import("../static/js/editor/patune.js");
 
 const t = (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k);
@@ -137,12 +138,40 @@ test("the dialog's checks: range, rising rows with factory values where none is 
 	const band = { hz: [1, 2], min: 28, max: 218 };
 	const factory = [[40, 50], [60, 70]];
 	assert.equal(checkBand(band, factory, [[null, null], [null, null]]).size, 0);
-	assert.deepEqual([...checkBand(band, factory, [[20, null], [null, null]])], [["0,0", "range"]]);
-	assert.deepEqual([...checkBand(band, factory, [[null, 80], [null, null]])], [["1,1", "order"]]);
-	assert.deepEqual([...checkBand(band, factory, [[NaN, null], [null, null]])], [["0,0", "range"]]);
+	const whys = (m) => [...m].map(([k, w]) => [k, w.why]);
+	assert.deepEqual(whys(checkBand(band, factory, [[20, null], [null, null]])), [["0,0", "range"]]);
+	assert.deepEqual(whys(checkBand(band, factory, [[null, 80], [null, null]])), [["1,1", "order"]]);
+	assert.deepEqual(whys(checkBand(band, factory, [[NaN, null], [null, null]])), [["0,0", "range"]]);
+	// the values that would pass: over the row above, under the row below
+	assert.deepEqual(checkBand(band, factory, [[null, 80], [null, null]]).get("1,1"),
+		{ why: "order", v: 70, factory: true, prev: 80, lo: 81, hi: 218 });
 	assert.deepEqual(scaleRow(band, [40, 50, 200], 90), [36, 45, 180]);
 	assert.deepEqual(scaleRow(band, [40, 50, 200], 100), [null, null, null], "100 % is the factory value");
 	assert.deepEqual(scaleRow(band, [30, 200], 50), [28, 100], "kept in range");
+});
+
+test("the dialog's checks with a first-row minimum: factory values count, each refused cell says what passes", () => {
+	// a two-row band whose first row must be 56 or more, as PATUNE INFO's first_min says
+	const band = { hz: [1, 2, 3], min: 55, max: 218, first_min: 56 };
+	const factory = [[53, 60, 56], [61, 70, 57]];
+	const own = [[null, null, null], [null, null, null]];
+	const bad = checkBand(band, factory, own);
+	assert.deepEqual([...bad.keys()], ["0,0"], "only the factory 53; 56 under 57 passes");
+	assert.deepEqual(bad.get("0,0"), { why: "first", v: 53, factory: true, prev: null, lo: 56, hi: 60 });
+	own[0][0] = 56;
+	assert.equal(checkBand(band, factory, own).size, 0, "an own value over it fixes the cell");
+	own[0][0] = 55;	// in the band's range, still under the first row's minimum
+	assert.deepEqual(checkBand(band, factory, own).get("0,0").factory, false);
+	// no value fits when the row below leaves no room
+	own[0][0] = null;
+	own[1][2] = null;
+	const tight = checkBand(band, [[50, 60, 56], [56, 70, 57]], own).get("0,0");
+	assert.ok(tight.lo > tight.hi);
+	// a missing factory value: the radio can't transmit there, so it refuses the band
+	assert.equal(checkBand(band, [[60, null, 60], [70, 70, 70]], [[null, null, null], [null, null, null]]).get("0,1").why, "none");
+	// without first_min (older firmware) the first row's minimum is min
+	assert.equal(checkBand({ ...band, first_min: 0 }, [[55, 60, 56], [61, 70, 57]], own).size, 0);
+	assert.deepEqual(scaleRow(band, [60, 80], 50, 0), [56, 56], "a scaled first row stays at first_min or more");
 	assert.deepEqual(scaleRow(band, [40, 200], 150), [60, 218]);
 	assert.deepEqual(changes([[[null, 1]]], [[[5, 1]]]), [{ band: 0, row: 0, point: 0, from: null, to: 5 }]);
 });
@@ -154,8 +183,8 @@ const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) =>
 // The dialog on a simulated radio; before(link) runs first (own values already stored)
 const RADIO = { board: "RADIO-A", name: "Test Radio A", firmware: "v0.7.0" };
 
-async function open(before = async () => {}, { radio: who = RADIO, fake = {} } = {}) {
-	const { pt, link } = radio(fake);
+async function open(before = async () => {}, { radio: who = RADIO, fake = {}, factory } = {}) {
+	const { pt, link } = radio({ ...fake, ...(factory ? { factory } : {}) });
 	await before(link);
 	const info = await link.patuneInfo();
 	const data = await readAll(link, info);
@@ -227,12 +256,12 @@ test("a value out of range or rows that don't rise can't be reviewed", async () 
 	const c = cell(dlg, 0, 0, 0);
 	c.value = "300";
 	c.dispatch("input");
-	assert.ok(dlg.textContent.includes("editor.patune.bad_range"));
+	assert.ok(dlg.textContent.includes("editor.patune.why_range"));
 	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled);
 	const c2 = cell(dlg, 0, 0, 0);
 	c2.value = "70";	// above the 10 W row's 64
 	c2.dispatch("input");
-	assert.ok(dlg.textContent.includes("editor.patune.bad_order"));
+	assert.ok(dlg.textContent.includes("editor.patune.why_order"));
 	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled);
 	const c3 = cell(dlg, 0, 0, 0);
 	c3.value = "";
@@ -447,7 +476,7 @@ test("a loaded value outside the range shows the usual error and blocks Review",
 	f.bands[1].own[0][0] = 300;
 	accept(dlg);
 	await pick(dlg, JSON.stringify(f));
-	assert.ok(dlg.textContent.includes("editor.patune.bad_range"));
+	assert.ok(dlg.textContent.includes("editor.patune.why_range"));
 	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
 });
 
@@ -459,7 +488,7 @@ test("after a load the band with a problem shows first; from another band, the e
 	accept(dlg);
 	await pick(dlg, JSON.stringify(f));
 	assert.ok(cell(dlg, 0, 0, 0), "VHF, the band with the problem, is shown");
-	assert.ok(dlg.textContent.includes("editor.patune.bad_range"));
+	assert.ok(dlg.textContent.includes("editor.patune.why_range"));
 	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
 	assert.ok(dlg.textContent.includes('editor.patune.bad_other {"bands":"VHF"}'));
 	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
@@ -476,4 +505,75 @@ test("levels with a fixed drive are marked in the level table and named under th
 	const plain = await open();
 	accept(plain.dlg);
 	assert.ok(!plain.dlg.textContent.includes("editor.patune.fixed"));
+});
+
+// A VHF table from a real radio (u120): its factory L row is 53 at 136 MHz and 54 at 155 MHz, under the 56 the L level
+// needs to drive over the fixed -L level, so the radio refused every store of the band and the editor marked only the
+// cell the person typed
+const VHF_REFUSED = REFUSED_FIRST;
+
+test("factory values the radio refuses are marked with a reason and what passes; Review waits for them", async () => {
+	const { pt, dlg, calls, data } = await open(async () => {}, { factory: [VHF_REFUSED] });
+	accept(dlg);
+	assert.ok(cell(dlg, 0, 0, 0), "VHF is shown");
+	// the levels on the L row read back as not transmitting there
+	assert.equal(data[0].levels[1][0], null);
+	assert.ok(dlg.textContent.includes("editor.patune.no_tx"));
+	// both factory cells, named, with the values that pass; told before any change
+	assert.ok(dlg.textContent.includes('editor.patune.bad_head_now {"band":"VHF"}'));
+	assert.ok(dlg.textContent.includes('editor.patune.why_first {"cell":"editor.patune.cell {\\"row\\":\\"5 W\\",\\"mhz\\":\\"136.0\\"}","value":"editor.patune.v_factory {\\"n\\":53}","n":56,"row":"5 W"}'));
+	assert.ok(dlg.textContent.includes('editor.patune.fix_range {"lo":56,"hi":60}'));
+	assert.ok(dlg.textContent.includes('editor.patune.fix_range {"lo":56,"hi":57}'), "155 MHz: under M's 58");
+	assert.equal(cell(dlg, 0, 0, 0).attrs["aria-invalid"], "true");
+	assert.equal(cell(dlg, 0, 0, 2).attrs["aria-invalid"], "true");
+	assert.equal(cell(dlg, 0, 0, 1).attrs["aria-invalid"], undefined);
+	assert.match(cell(dlg, 0, 0, 0).attrs["aria-describedby"], /patune-0-0-0-why/);
+	// a change elsewhere in the band can't be reviewed while they fail: the radio would refuse it
+	const m = cell(dlg, 0, 1, 4);
+	m.value = "72";
+	m.dispatch("input");
+	assert.ok(dlg.textContent.includes('editor.patune.bad_head {"band":"VHF"}'));
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled);
+	// one fixed, one left: still blocked
+	const a = cell(dlg, 0, 0, 0);
+	a.value = "56";
+	a.dispatch("input");
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled);
+	assert.equal(cell(dlg, 0, 0, 0).attrs["aria-invalid"], undefined);
+	const b = cell(dlg, 0, 0, 2);
+	b.value = "56";
+	b.dispatch("input");
+	const review = buttonNamed(dlg, "editor.patune.review");
+	assert.ok(!review.disabled, "both fixed: Review");
+	review.click();
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal(calls.length, 1);
+	assert.equal(pt.commits, 1, "the simulated radio takes it, as the radio did with 56 in both cells");
+	assert.deepEqual(pt.bands[0].own[0], [56, 0xFFFF, 56, 0xFFFF, 0xFFFF]);
+	assert.ok(!dlg.textContent.includes("editor.patune.no_tx"), "every level transmits now");
+});
+
+test("the simulated radio refuses a band whose first row is under first_min, factory or own", async () => {
+	const { link } = radio({ factory: [VHF_REFUSED] });
+	const info = await link.patuneInfo();
+	assert.deepEqual(info.bands.map((b) => b.first_min), [56, 29]);
+	const own = Array.from({ length: 4 }, () => Array(5).fill(null));
+	own[1][4] = 72;
+	await assert.rejects(link.patuneSet(0, own), (e) => e instanceof LinkError && e.status === 2);
+	own[0][0] = 56;
+	await assert.rejects(link.patuneSet(0, own), (e) => e instanceof LinkError && e.status === 2, "155 MHz still 54");
+	own[0][2] = 56;
+	await link.patuneSet(0, own);
+});
+
+test("a band left unchanged doesn't block Review on another band", async () => {
+	const { dlg } = await open(async () => {}, { factory: [VHF_REFUSED] });
+	accept(dlg);
+	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
+	const c = cell(dlg, 1, 2, 4);
+	c.value = "84";
+	c.dispatch("input");
+	assert.ok(!buttonNamed(dlg, "editor.patune.review").disabled);
+	assert.ok(!dlg.textContent.includes("editor.patune.bad_other"));
 });

@@ -3023,7 +3023,8 @@ def patune_info_parse(kv):
         hz = kv.get(f"patune.{b}.hz", "")
         bands.append({"name": kv.get(f"patune.{b}.name", ""), "hz": [int(x) for x in hz.split("|") if x],
                       "min": int(kv.get(f"patune.{b}.min", "0")), "max": int(kv.get(f"patune.{b}.max", "0")),
-                      "ignored": kv.get(f"patune.{b}.ignored") == "1"})
+                      "ignored": kv.get(f"patune.{b}.ignored") == "1",
+                      "first_min": int(kv.get(f"patune.{b}.first_min", "0"))})
     return {"unit": kv.get("patune.unit", ""), "rows": [kv.get(f"patune.row.{r}.name", "") for r in range(rows)],
             "levels": int(kv.get("patune.levels", "0")), "bands": bands,
             "fixed": [int(x) for x in kv.get("patune.fixed", "").split("|") if x]}
@@ -3355,11 +3356,13 @@ def self_test():
         info = patune_info_parse(parse_kv("patune.unit=drive step\npatune.rows=2\npatune.levels=1\npatune.bands=1\n"
                                           "patune.row.0.name=5 W\npatune.row.1.name=40 W\npatune.0.name=UHF\n"
                                           "patune.0.points=2\npatune.0.hz=400000000|410000000\npatune.0.min=28\n"
-                                          "patune.0.max=218\npatune.0.ignored=1\npatune.fixed=0|1\n"))
+                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\n"
+                                          "patune.fixed=0|1\n"))
         vals = patune_get_parse(struct.pack("<10H", 65, 66, 119, 120, 70, PATUNE_NONE, PATUNE_NONE, PATUNE_NONE, 1040,
                                             PATUNE_NONE), 2, 1, 2)
         check(info["rows"] == ["5 W", "40 W"] and info["bands"][0]["hz"] == [400000000, 410000000] and
-              info["bands"][0]["ignored"] and patune_band(info, "uhf") == 0 and info["fixed"] == [0, 1] and
+              info["bands"][0]["ignored"] and info["bands"][0]["first_min"] == 29 and patune_band(info, "uhf") == 0 and
+              info["fixed"] == [0, 1] and
               vals == {"factory": [[65, 66], [119, 120]], "own": [[70, None], [None, None]], "levels": [[1040, None]]},
               "power tuning description and values parsed")
 
