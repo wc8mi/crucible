@@ -17,6 +17,8 @@
 #                                     licenses, similarity; default all)
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
+#   RFOUNDRY_CI_ALLOW_SKIP=1 tools/ci.sh   with crucible.toml: the HIL steps may skip without pytest and numpy
+#                                     (else the python step fails)
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
 #                               a configuration that failed keeps its tree to debug)
@@ -262,6 +264,10 @@ for f in sys.argv[1:]:
 		ok "python: $(echo "$PY_FILES" | wc -w | tr -d ' ') files parse"
 	else
 		bad "python: syntax errors"
+	fi
+	# Crucible: the HIL steps below skip without pytest and numpy, and a skipped step once hid a failure
+	if [ -f crucible.toml ] && [ "${RFOUNDRY_CI_ALLOW_SKIP:-0}" != 1 ] && ! python3 -c 'import pytest, numpy' 2>/dev/null; then
+		bad "python: pytest or numpy not installed: uv run --no-project --with pytest --with pyserial --with numpy tools/ci.sh (RFOUNDRY_CI_ALLOW_SKIP=1 skips those steps)"
 	fi
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if python3 -m pytest tests/hil --collect-only -q -p no:cacheprovider > "$OUT/hil-collect.log" 2>&1; then
