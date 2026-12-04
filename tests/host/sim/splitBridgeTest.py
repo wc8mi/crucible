@@ -58,8 +58,9 @@ def crc_ccitt(data):
     return crc ^ 0xFFFF
 
 
-def bs_dwn_act(src_id, bs_id=1):
-    """A BS_Dwn_Act CSBK (CSBKO 0x38, last block), its CRC masked with the CSBK mask A5A5 (B.3.12)"""
+def bs_dwn_act(src_id, bs_id=0):
+    """A BS_Dwn_Act CSBK as our radios send it (dmr_csbk_bs_activation: CSBKO 0x38, last block, any BS), its CRC
+    masked with the CSBK mask A5A5 (B.3.12)"""
     d = bytes([0x80 | 0x38, 0x00, 0x00, 0x00]) + bs_id.to_bytes(3, "big") + src_id.to_bytes(3, "big")
     crc = crc_ccitt(d) ^ 0xA5A5
     return d + crc.to_bytes(2, "big")
