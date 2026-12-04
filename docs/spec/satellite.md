@@ -231,6 +231,11 @@ record. The screens show that record's name in place of the channel's (`ui_chann
 selected dual watch pane and the Quick title. A channel named for another mode no longer reads as that mode running.
 `uiFlowTestSatellite` checks each place.
 
+The TX field gives the uplink itself, not its offset from the downlink (a 290 MHz "split" read as a fault, u128):
+Home's frequency line shows the downlink, then the arrow PTT uses and the uplink (`144.9988 →435.0036`), and the
+Quick **TX freq** value is the uplink to the kHz (`435.004`; a tile has no room for the 10 Hz digits). Outside a
+session both show the offset as before (`sb_split`).
+
 ### Scan and dual watch
 
 A scan moves the receiver, so the service refuses a channel while one runs. A Track request first calls

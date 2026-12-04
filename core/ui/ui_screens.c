@@ -5235,7 +5235,9 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		if (editing && s->entry_len > 0) {
 			sb_str(&b, "TX");	// the typed frequency is too wide for a tile: the hint row has it whole
 		} else if (v->sat_session) {
-			sb_freq(&b, v->ch.tx_hz);	// the uplink, under "TX freq" (u128)
+			// The uplink itself, under "TX freq" (u128), to the kHz: its 10 Hz digits don't fit a tile, and Home's
+			// talk line has them
+			sb_freq(&b, (v->ch.tx_hz + 500u) / 1000u * 1000u);
 		} else {
 			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
 		}
