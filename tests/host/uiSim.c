@@ -307,6 +307,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },
 #if CONFIG_HOTSPOT_AIR
+	{ "hotspot_cooling", "hotspot:cool" },	// the transmit guard's cool-down: COOLING
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
 #endif
 };
