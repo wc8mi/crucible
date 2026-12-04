@@ -28,8 +28,19 @@
 #include "air/air_session.h"
 #include "hotspot/hotspot.h"
 
-#define HOTSPOT_AIR_FRAME_MAX	48	// the longest frame of a mode built in (M17's 384 bits)
-#define HOTSPOT_AIR_RING_BYTES	768	// host frames buffered for the air: 16 M17 frames, 640 ms
+// The longest frame of a mode built in: YSF's 960 bits, else M17's and NXDN48's 384
+#if CONFIG_HOTSPOT_YSF
+#define HOTSPOT_AIR_FRAME_MAX	120
+#else
+#define HOTSPOT_AIR_FRAME_MAX	48
+#endif
+// Host frames buffered for the air: 16 M17 frames (640 ms); with YSF built in, 8 of its frames (800 ms): MMDVMHost
+// writes YSF only while the space it read is above 1, and reads it every 250 ms
+#if CONFIG_HOTSPOT_YSF
+#define HOTSPOT_AIR_RING_BYTES	960
+#else
+#define HOTSPOT_AIR_RING_BYTES	768
+#endif
 #define HOTSPOT_AIR_RX_BYTES	64	// the receive state a mode keeps in the lent memory (its hooks' context)
 #define HOTSPOT_AIR_MODES	4	// table entries hotspot_air_register takes
 #define HOTSPOT_AIR_SPACE_MARGIN 2	// frames the host may have written while our status was on its way
@@ -40,6 +51,11 @@ typedef struct {
 	// Its profile, syncs and receive hooks. The hooks' context is the mode's receive state (HOTSPOT_AIR_RX_BYTES), zeroed
 	// when a session opens; they send up with hotspot_air_up
 	const air_mode_t *air;
+	// (host) The air mode a session opens with, when SET_CONFIG can change its profile (YSF: low deviation), or NULL
+	// for air. Same rate, syncs and hooks as air: only the profile may differ
+	const air_mode_t *(*air_now)(void);
+	// (host) Each accepted SET_CONFIG's payload, before the mode holding the radio is chosen, or NULL
+	void (*config)(const uint8_t *p, uint8_t len);
 	uint8_t mode, mode_bit;		// MMDVM state (SET_MODE, SET_CONFIG) and enable bit (SET_CONFIG, status byte 0)
 	uint8_t cmds[4];		// the host's data commands for it (0: unused); every one is a frame for the air
 	uint8_t cmd_lost;		// sent up when a call heard ends without its end (session closed, signal gone)
@@ -90,6 +106,8 @@ void hotspot_air_set_uplink(bool on);
 // A frame from the host for mode m (its frame_bytes after the reserved byte), queued for the air. 0 if taken, else
 // the MMDVM NAK reason (MMDVM_NAK_FULL; MMDVM_NAK_WRONG_MODE when m doesn't hold the radio and can't take it now)
 uint8_t hotspot_air_net_frame(const hotspot_air_mode_t *m, const uint8_t *frame, uint32_t now_ms);
+// mmdvm.c: an accepted SET_CONFIG's payload for each registered mode's config hook, before air_select
+void hotspot_air_config(const uint8_t *p, uint8_t len);
 // SET_MODE idle: nothing new goes out, a transmission ends after the frame on air, the rest is dropped
 void hotspot_air_net_idle(void);
 

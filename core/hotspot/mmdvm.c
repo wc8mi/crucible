@@ -465,6 +465,7 @@ static void set_config(const uint8_t *p, uint8_t len)
 		EXT->config_changed(SFR_SIMPLEX, rx_hz, tx_hz);
 	}
 #if CONFIG_HOTSPOT_AIR
+	hotspot_air_config(p, len);	// a mode's own settings (YSF: low deviation), before the mode is chosen
 	air_select();
 #endif
 	ack(MMDVM_SET_CONFIG);

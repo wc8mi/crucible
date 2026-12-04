@@ -25,6 +25,9 @@
 #if CONFIG_HOTSPOT_NXDN
 #include "hotspot/hotspotNxdn.h"
 #endif
+#if CONFIG_HOTSPOT_YSF
+#include "hotspot/hotspotYsf.h"
+#endif
 #endif
 #if CONFIG_DEBUGLINK
 #include "debuglink/debuglink.h"
@@ -521,6 +524,9 @@ static void hostlink_task(void *arg)
 #endif
 #if CONFIG_HOTSPOT_NXDN
 	hotspot_nxdn_register();	// docs/spec/hotspot-nxdn.md
+#endif
+#if CONFIG_HOTSPOT_YSF
+	hotspot_ysf_register();		// docs/spec/hotspot-ysf.md
 #endif
 	mmdvm_framer_reset(&framer);
 #endif
