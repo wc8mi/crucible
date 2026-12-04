@@ -63,6 +63,8 @@ BUSY_EVERY_US = 250_000         # the RX half's STATUS block: inbound busy for t
 DEAD_AFTER_US = 3_000_000       # no TIME reply for this long: the radio is gone (8.1 step 4)
 REPLY_US = 500_000              # a radio's reply to a request
 RESTART_US = 1_000_000          # from dead to the next start-up
+CLOCK_HOLD_US = 190_000_000     # the TX half's slot clock stopped this long: the role's max_key (180 s, the bridge
+                                # sends the default) cuts any ID before it, so the radio is stuck (split-duplex.md 8.7)
 ROLE_WAIT_US = 2_000_000        # SET_ROLE result 2 is asked again for this long (3.2)
 EPOCH_TRY_US = 10_000_000       # start-up: an epoch good enough to relay within this long
 UPLINK = (sdh.DMR_DATA1, sdh.DMR_DATA2, sdh.DMR_LOST1, sdh.DMR_LOST2)
@@ -177,6 +179,7 @@ class SplitBridge:
         self.retunes = 0        # retune epoch tasks running: the uplink is held while any is
         self.tx_clock = None    # the TX half's slot clock running (STATUS flag 08), once ready; None: not seen yet
         self.clock_down = False     # it stopped (a CW ID): the uplink is held until it runs and a new epoch is out
+        self.clock_down_at = 0
         self.ready_at = None
         self.next = {"time": 0, "status": 0, "busy": 0, "epoch": 0, "restart": None}
         self.epoch_task = False
@@ -218,9 +221,9 @@ class SplitBridge:
                 self.split_st[name] = sdh.parse_status(f[5:])
                 if name == "rx":
                     self.rx_busy = self.split_st[name]["inbound_busy"]
+                    self._send_at()     # inbound busy reaches the TX half within one RX poll (250 ms)
                 elif self.ready:
                     self._tx_clock(bool(self.split_st[name]["flags"] & sdh.FLAG_CLOCK))
-                    self._send_at()
             elif f[3] == sdh.SUB_TIME and f[4] == 0 and len(f) >= 21:
                 tok = bytes(f[5:13])
                 if tok in self.times:
@@ -259,6 +262,9 @@ class SplitBridge:
             self.log("restarting the pair")
             self.start(now)
         if not self.ready:
+            return
+        if self.clock_down and now - self.clock_down_at > CLOCK_HOLD_US:
+            self._die(f"tx: slot clock stopped for {CLOCK_HOLD_US // 1_000_000} s")
             return
         for name in ("tx", "rx"):
             if now - self.last_time[name] > DEAD_AFTER_US:
@@ -460,18 +466,28 @@ class SplitBridge:
                 if self.now >= end:
                     raise Fail("no epoch after the retune")
                 yield Sleep(100_000)
+            # GET_EPOCH answered, so the clock runs: this epoch covers a stop seen during the retune, and the next
+            # STATUS that sees it running must not relay a second one
+            self.clock_down = False
         finally:
             self.retunes -= 1
             self.hold_uplink = self.retunes > 0
 
+    def _clock_stopped(self, why):
+        if not self.clock_down:
+            self.clock_down = True
+            self.clock_down_at = self.now
+            self.counts["clock_stops"] += 1
+            self.next["busy"] = self.now        # the TX STATUS every 250 ms from now, not at the next 1 s poll
+            self.log(f"tx: slot clock stopped ({why}): uplink held")
+
     def _tx_clock(self, running):
         """The TX half's slot clock stops for a CW ID (and a retune): hold the uplink, and when it runs again relay a
-        new epoch before the uplink goes on, unless a retune's task is already doing that"""
-        if self.tx_clock and not running:
-            self.clock_down = True
-            self.counts["clock_stops"] += 1
-            self.log("tx: slot clock stopped (CW ID): uplink held")
-        elif self.tx_clock is False and running and self.clock_down:
+        new epoch before the uplink goes on, unless a retune's task is already doing that. The SEND_CWID ACK marks it
+        stopped too, so a clock that stops and runs again between two polls still gets its epoch"""
+        if not running and self.tx_clock is not False:
+            self._clock_stopped("CW ID")
+        elif running and self.clock_down:
             self.clock_down = False
             self.log("tx: slot clock running again: a new epoch")
             if not self.retunes:
@@ -496,6 +512,8 @@ class SplitBridge:
     def _to_tx(self, f):
         r = yield Req("tx", f, ("ack", f[2]))
         if r is not None:
+            if f[2] == SEND_CWID and r[2] == sdh.ACK:
+                self._clock_stopped("CW ID ACKed")      # the ID starts at the ACK (split-duplex.md 4.1)
             self.send("up", r)
 
     # ── upstream ──
@@ -724,13 +742,14 @@ def run(a):
     b = SplitBridge(send, fin, fout, level, cc, a.power_cap, log)
     log(f"TX {fout / 1e6:.4f} MHz, RX {fin / 1e6:.4f} MHz, color code {cc}, RF level {level}/255")
     stop = []
-    signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
-    for p in ports.values():
-        p.open()
+    for sig in (signal.SIGTERM, signal.SIGHUP):     # systemctl stop; a closed terminal
+        signal.signal(sig, lambda *_: stop.append(1))
     notified = False
     next_watchdog = 0
-    b.start(time.monotonic_ns() // 1000)
     try:
+        for p in ports.values():
+            p.open()
+        b.start(time.monotonic_ns() // 1000)
         while not stop:
             for p in ports.values():
                 p.open()
@@ -763,15 +782,19 @@ def run(a):
     except KeyboardInterrupt:
         pass
     finally:
-        b.stop(time.monotonic_ns() // 1000)
-        for p in ports.values():
-            if p.ser is not None:
-                try:
-                    p.ser.flush()
-                except Exception:     # noqa: BLE001 (a failed port has nothing to flush)
-                    pass
-        up.close()
+        shutdown(b, up, time.monotonic_ns() // 1000, log)
     return 0
+
+
+def shutdown(b, up, now, log):
+    """run()'s exit: the clean stop, then the socket closed whatever the stop did. No flush of the ports: a tcdrain
+    has no timeout and would hang the exit on a stalled USB endpoint; each write is already bounded by write_timeout"""
+    try:
+        b.stop(now)
+    except Exception as e:      # noqa: BLE001 (the exit must go on)
+        log(f"stop: {type(e).__name__} {e}")
+    finally:
+        up.close()
 
 
 # ── self-test: the parts that need no radio (tests/host/sim/splitBridgeTest.py runs the pair) ──
@@ -920,6 +943,87 @@ def self_test():
           f"CW ID: clock back, a new epoch before the uplink ({b.clock_down}, {b.retunes}, {b.hold_uplink})")
     check(any(d == "tx" and f[2] == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_GET_EPOCH for d, f in sent[-3:]),
           "CW ID: GET_EPOCH asked once the clock runs")
+    # Review of #330, each case failing without its fix:
+    # (1) The RX half's STATUS pushes SET_AT at once: inbound busy reaches the TX half within one RX poll
+    sent.clear()
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
+    b.state, b.ready_at = "ready", 0
+    b.from_radio("rx", sdh.split_frame(sdh.SUB_STATUS, bytes([0, sdh.ROLE_RX, 0, 0b01]) + bytes(45)), 10)
+    check(("tx", sdh.split_frame(sdh.SUB_SET_AT, bytes([0b01]))) in sent,
+          f"busy: RX STATUS sends SET_AT to the TX half at once ({sent})")
+    # (2) The SEND_CWID ACK holds the uplink at once and polls the TX STATUS every 250 ms; a clock that stops and runs
+    # again between two polls still gets a new epoch
+    sent.clear()
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
+    b.state, b.ready_at = "ready", 0
+    b.sync = {"tx": Ready(), "rx": Ready()}
+    tx_status(sdh.FLAG_CLOCK, 5)
+    b.next.update(time=10**12, status=10**12, busy=10**12, epoch=10**12)
+    b.from_up(sdh.frame(SEND_CWID, b"N0CALL"), 10)
+    b.from_radio("tx", ack(SEND_CWID), 20)
+    check(b.clock_down and ("up", ack(SEND_CWID)) in sent, f"CW ID ACK: uplink held at once ({b.clock_down})")
+    b.last_time = {"tx": 20, "rx": 20}
+    sent.clear()
+    b.tick(30)
+    check(("tx", sdh.split_frame(sdh.SUB_STATUS)) in sent, f"CW ID ACK: the TX STATUS polled at once ({sent})")
+    sent.clear()
+    tx_status(sdh.FLAG_CLOCK, 40)       # the next poll finds the clock running: the stop fell between polls
+    check(not b.clock_down and b.retunes == 1 and
+          any(d == "tx" and f[3:4] == bytes([sdh.SUB_GET_EPOCH]) for d, f in sent if f[2] == sdh.RFOUNDRY_SPLIT),
+          f"CW ID ACK: a stop between polls still relays an epoch ({b.clock_down}, {b.retunes})")
+    # (3) A clock that never runs again while TIME answers: the pair goes down after CLOCK_HOLD_US, not held forever
+    b = SplitBridge(lambda d, f: None, 438_800_000, 433_800_000)
+    b.state, b.ready_at = "ready", 0
+    b.next.update(time=10**12, status=10**12, busy=10**12, epoch=10**12)
+    tx_status_b = lambda flags, t: b.from_radio("tx", sdh.split_frame(sdh.SUB_STATUS, bytes([0, 1, flags]) + bytes(46)), t)
+    tx_status_b(sdh.FLAG_CLOCK, 0)
+    tx_status_b(0, 10)
+    t = 10 + CLOCK_HOLD_US - 1
+    b.last_time = {"tx": t, "rx": t}
+    b.tick(t)
+    check(b.state == "ready", f"clock hold: still up before the limit ({b.state})")
+    t += 2
+    b.last_time = {"tx": t, "rx": t}
+    b.tick(t)
+    check(b.state == "dead", f"clock hold: down after {CLOCK_HOLD_US // 1_000_000} s with the clock stopped ({b.state})")
+    # (4) A stop seen during a retune: the retune's epoch covers it, and the STATUS after it relays no second one
+    sent.clear()
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
+    b.state, b.ready_at = "ready", 0
+    asks = []
+
+    def relay_once():
+        asks.append(1)
+        yield Req("tx", sdh.split_frame(sdh.SUB_GET_EPOCH), ("split", sdh.SUB_GET_EPOCH))
+        return True
+    b._relay_epoch = relay_once
+    tx_status(sdh.FLAG_CLOCK, 0)
+    b._spawn(b._retune_epoch())
+    tx_status(0, 10)                    # SET_FREQ's clock restart caught by a STATUS
+    b.from_radio("tx", sdh.split_frame(sdh.SUB_GET_EPOCH, bytes(1 + 12)), 20)     # the retune's epoch goes
+    check(b.retunes == 0 and not b.clock_down, f"retune: its epoch clears the stop ({b.retunes}, {b.clock_down})")
+    tx_status(sdh.FLAG_CLOCK, 30)
+    check(len(asks) == 1 and b.retunes == 0, f"retune: no second epoch relay after it ({len(asks)}, {b.retunes})")
+    # (5) The exit closes the socket even when the stop raises (a dead port)
+    class Up:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    class Broken:
+        def stop(self, now):
+            raise OSError("port gone")
+    up, logs = Up(), []
+    try:
+        shutdown(Broken(), up, 0, logs.append)
+        check(up.closed and logs and "port gone" in logs[0], f"exit: socket closed after a failed stop ({logs})")
+    except Exception as e:      # noqa: BLE001
+        check(False, f"exit: a failed stop escaped ({type(e).__name__} {e})")
+    dead = SplitBridge(lambda d, f: (_ for _ in ()).throw(OSError("write failed")), 438_800_000, 433_800_000)
+    up = Up()
+    shutdown(dead, up, 0, lambda m: None)
+    check(up.closed, "exit: socket closed after a stop whose writes fail")
     print("split_duplex_bridge self-test: %s" % ("ok" if not bad else "FAILED " + "; ".join(bad)))
     return 0 if not bad else 1
 

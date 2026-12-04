@@ -591,9 +591,12 @@ On a stop (SIGTERM from `systemctl stop`, or Ctrl-C) the bridge sends the same u
 halves, without waiting for replies (`SplitBridge.stop`). Neither radio waits out its 2 s host silence or a lease, and
 both are ordinary radios again at once. No restart follows.
 
-Whenever the TX half's STATUS shows its slot clock stopped (flag 08 clear after it was set: a CW ID), the bridge holds
-the uplink and asks for the TX half's STATUS every 250 ms. When the clock runs again it relays a new epoch, as after a
-retune, and then lets the uplink go on.
+The TX half's ACK of SEND_CWID starts the ID (4.1), so the bridge holds the uplink from that ACK, and also whenever
+the TX half's STATUS shows its slot clock stopped (flag 08 clear). While it holds, it asks for the TX half's STATUS
+every 250 ms. When the clock runs again it relays a new epoch, as after a retune, and then lets the uplink go on. A
+clock that stopped and ran again between two polls still gets that epoch, since the ACK marked it stopped. A stop seen
+during a retune is covered by the retune's own epoch: no second one follows. A clock stopped for 190 s while TIME
+still answers (the role's max_key, 180 s, cuts any ID before then) takes the pair down, as a lost radio does.
 
 | Test | What |
 |---|---|
