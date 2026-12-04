@@ -423,7 +423,7 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
 - **Duty**: one key-up lasts at most max_key (default 180 s), then the TX half unkeys for the cool-down (default 20 s),
   during which DMR_DATA is NAKed with 2, DMR_START 01 is ignored and the INFO / STATUS flag 04 is set. A host that keeps
   a repeater up for long hangs should drop the key between calls (MMDVMHost duplex does after its mode hang).
-- **Duty budget**: the time keyed on the air (not a key-up waiting to start) fills the hotspot's duty bucket
+- **Duty budget**: the time keyed on the air (not a key-up waiting to start), a CW ID's too (4.1), fills the hotspot's duty bucket
   ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15: the board's or the default duty and window). A full bucket starts the
   guard's cool-down: the TX half unkeys at its next poll through the same path as the longest key-up (the buffers
   dropped), and until the cool-down ends (at least its time, and the bucket half empty) the host sees what it sees in
