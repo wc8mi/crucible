@@ -489,6 +489,11 @@ switch = "HOTSPOT"
 spec = "docs/spec/mmdvm-protocol.md"
 source = ["core/hotspot", "core/hostlink", "docs/spec/mmdvm-protocol.md"]
 
+[feature.hotspot_m17]
+switch = "HOTSPOT_M17"
+spec = "docs/spec/hotspot-m17.md"
+source = ["core/hotspot", "core/air", "core/m17/m17_engine.h", "docs/spec/hotspot-m17.md"]
+
 [feature.split_duplex]
 switch = "HOTSPOT_SPLIT"
 spec = "docs/spec/split-duplex.md"

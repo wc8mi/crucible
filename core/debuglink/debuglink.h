@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The USB debug link (docs/spec/debuglink.md): framed commands on the host port, beside the MMDVM hotspot and the CPS
 // protocol (core/hostlink), for bench automation: version, diagnostics and counters, the radio view as key=value
 // text, screenshots, key and PTT injection, radio requests, a log ring. CONFIG_DEBUGLINK.
@@ -69,6 +70,7 @@ enum {
 	DL_VIEW_SCAN,		// the scan's empty stops: what a stop costs (debuglink_view_radio.c)
 	DL_VIEW_DSTAR,		// D-STAR on the channel: the call heard, engine and voice counters (debuglink_view_dstar.c)
 	DL_VIEW_VPROMPT,	// voice prompts: the pack, the settings, the sentence playing (debuglink_view_vprompt.c)
+	DL_VIEW_HOTSPOT_M17,	// the MMDVM hotspot's M17 mode: what its screen shows, holding the radio, counters
 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
 #if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)

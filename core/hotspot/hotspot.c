@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The simplex DMR hotspot engine (see hotspot.h)
 #include <string.h>
 #include "hotspot/hotspot.h"
@@ -64,7 +65,18 @@ static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there
+#if CONFIG_HOTSPOT_M17
+// Lent to the M17 mode while it holds the radio (hotspot_dmr_release): the simplex engine is idle then. Aligned for
+// the structures it lays out there
+static union {
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	uint64_t align;
+} data_mem;
+#define data_store	(data_mem.b)
+_Static_assert(sizeof(data_mem) >= HOTSPOT_DMR_LEND_BYTES, "the M17 mode's memory no longer fits the data list");
+#else
 static dmrBurst_t data_store[DMR_DATA_MAX_BURSTS];
+#endif
 static const dmrBurst_t *data_list;
 static int data_count, data_next;
 static bool data_done;
@@ -90,16 +102,30 @@ static hotspot_stats_t stats;
 
 static const hotspot_alt_t *alt;	// another mode on the modem (the SFR), when built in
 
+#if CONFIG_HOTSPOT_M17
+static const hotspot_alt_t *alt_m17;	// the M17 mode, on the air interface instead of the modem (hotspotM17.c)
+static bool dmr_held;			// ... holds the radio: the DMR modem is stopped, data_store is lent
+#endif
+
+#if CONFIG_HOTSPOT_SPLIT || CONFIG_HOTSPOT_M17
 #if CONFIG_HOTSPOT_SPLIT
 static const hotspot_alt_t *alt_prio;	// ... and one ahead of it (the split duplex roles)
 static uint8_t power_cap = 255;		// the split duplex TX half's cap on the RF level
+#endif
 
-// The other mode active now, the priority one first
+// The other mode active now: the M17 mode while it holds the radio, then a split role, then the SFR
 static const hotspot_alt_t *alt_cur(void)
 {
+#if CONFIG_HOTSPOT_M17
+	if (running && (alt_m17 != NULL) && dmr_held) {
+		return alt_m17;
+	}
+#endif
+#if CONFIG_HOTSPOT_SPLIT
 	if (running && (alt_prio != NULL) && alt_prio->active()) {
 		return alt_prio;
 	}
+#endif
 	return alt;
 }
 
@@ -109,13 +135,17 @@ static bool alt_on(void)
 
 	return (a != NULL) && running && a->active();
 }
+#define ALT		(alt_cur())
 
+#if CONFIG_HOTSPOT_SPLIT
 static uint8_t level_capped(uint8_t level)
 {
 	return (level < power_cap) ? level : power_cap;
 }
-#define ALT		(alt_cur())
 #define LEVEL(l)	(level_capped(l))
+#else
+#define LEVEL(l)	(l)
+#endif
 #else
 static bool alt_on(void)
 {
@@ -330,7 +360,9 @@ void hotspot_set_power_cap(uint8_t cap)
 		radio->set_power(level_capped(rf_level));
 	}
 }
+#endif
 
+#if CONFIG_HOTSPOT_SPLIT || CONFIG_HOTSPOT_M17
 bool hotspot_rssi_byte(int16_t rssi_dbm, uint8_t *raw)
 {
 	return rssi_raw(rssi_dbm, raw);
@@ -446,6 +478,64 @@ void hotspot_alt_takeover(void)
 	reset_all();
 }
 
+#if CONFIG_HOTSPOT_M17
+static dmr_config_t modem_config(void);
+
+void hotspot_set_alt_m17(const hotspot_alt_t *a)
+{
+	alt_m17 = a;
+}
+
+void *hotspot_dmr_release(void)
+{
+	if (!running) {
+		return NULL;
+	}
+	if (!dmr_held) {
+		if ((tx_state != TX_IDLE) || (ring_count > 0) || hotspotDataIsBusy() || modem->is_transmitting()) {
+			return NULL;	// what the host sent for DMR goes out first
+		}
+		if ((alt != NULL) && alt->active()) {
+			alt->stopped();
+		}
+		if (hotspotUplinkCallOpen(&up)) {
+			send_lost();
+		}
+		reset_all();
+		modem->stop();
+		dmr_held = true;
+		view.m17 = true;	// the screen shows M17 and its last call, not the color code and a DMR call
+		changed();
+	}
+	return data_store;
+}
+
+void hotspot_dmr_resume(void)
+{
+	if (!dmr_held) {
+		return;
+	}
+	if (running) {
+		dmr_config_t c = modem_config();
+
+		if (!modem->start(&c, hotspot_modem_event, NULL)) {
+			return;		// held still: the M17 mode asks again on its next poll
+		}
+		modem->rx_lock_slot(0);
+		modem->set_cc_filter((int8_t)cc);
+	}
+	dmr_held = false;
+	view.m17 = false;
+	reset_all();		// the data list starts empty (it was the M17 mode's memory)
+	changed();
+}
+
+bool hotspot_dmr_held(void)
+{
+	return dmr_held;
+}
+#endif
+
 void hotspot_init(const hal_dmr_modem_t *m, hotspot_send_fn send)
 {
 	modem = m;
@@ -460,6 +550,9 @@ void hotspot_init(const hal_dmr_modem_t *m, hotspot_send_fn send)
 #endif
 	enter_tried = false;
 	uplink_on = true;
+#if CONFIG_HOTSPOT_M17
+	dmr_held = false;
+#endif
 	memset(&stats, 0, sizeof(stats));
 	memset(&view, 0, sizeof(view));
 	reset_all();
@@ -523,6 +616,13 @@ void hotspot_stop(void)
 	if (!running) {
 		return;
 	}
+#if CONFIG_HOTSPOT_M17
+	if (alt_m17 != NULL) {
+		alt_m17->stopped();	// its air session closes before the modem and the radio go back
+	}
+	dmr_held = false;
+	view.m17 = false;
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	if (alt_prio != NULL) {
 		alt_prio->stopped();
@@ -568,6 +668,11 @@ bool hotspot_set_freq(uint32_t rx, uint32_t tx, uint8_t level)
 {
 	if (running) {
 		// A retune drops what is in flight (docs/spec/gotchas.md 8.6: the host waits for idle first)
+#if CONFIG_HOTSPOT_M17
+		if (alt_m17 != NULL) {
+			alt_m17->stopped();	// its call heard ends (M17_LOST) and its session reopens after the retune
+		}
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 		if (alt_prio != NULL) {
 			alt_prio->stopped();	// a split role stays: its slot clock restarts (a new epoch)
@@ -1109,6 +1214,19 @@ void hotspot_poll(uint32_t now_ms)
 		handle_event(&events[ev_out], now_ms);
 		ev_out = (uint8_t)((ev_out + 1) % EVENT_QUEUE);
 	}
+#if CONFIG_HOTSPOT_M17
+	if (alt_m17 != NULL) {
+		alt_m17->poll(now_ms);	// takes the radio from the DMR modem, or gives it back
+		if (dmr_held) {
+			view.transmitting = hotspot_transmitting();
+			view.receiving = hotspot_carrier();
+			if ((alt_m17->view != NULL) && alt_m17->view(&view)) {
+				changed();
+			}
+			return;
+		}
+	}
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	if (alt_prio != NULL) {
 		alt_prio->poll(now_ms);

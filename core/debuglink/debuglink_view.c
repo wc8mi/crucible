@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The radio view as key=value text for GET_VIEW (docs/spec/debuglink.md 3.7). One key per line; keys are stable
 // (DL_VIEW_VERSION is bumped when one changes meaning or goes away); new keys may appear anywhere in a section.
 #include "config.h"
@@ -60,6 +61,9 @@
 #if CONFIG_NET_PPP
 #include "net/ppp.h"
 #endif
+#endif
+#if CONFIG_HOTSPOT_M17
+#include "hotspot/hotspotM17.h"
 #endif
 
 static const char *state_key(uint8_t s)
@@ -645,6 +649,40 @@ static void cps_section(dl_text_t *t)
 #endif
 }
 
+// The hotspot_m17 section: what the hotspot screen shows while the MMDVM hotspot's M17 mode holds the radio, and the
+// receiver's unconfirmed late entries (docs/spec/hotspot-m17.md 6-8), in a section of its own (hotspot and m17 each
+// fill a reply on some radios). "hs.m17_built=0" without CONFIG_HOTSPOT_M17
+static void view_hotspot_m17(dl_text_t *t)
+{
+#if CONFIG_HOTSPOT_M17
+	hotspot_view_t h;
+	hotspot_m17_stats_t s;
+
+	hotspot_get_view(&h);
+	hotspot_m17_get_stats(&s);
+	dl_text(t, "hs.m17_built=1\nhs.m17=%u\nhs.m17_call=%u\nhs.m17_from_net=%u\nhs.m17_can=%u\n", h.m17,
+		h.m17_call, h.m17_from_net, h.m17_can);
+	dl_text(t, "hs.m17_src=%s\nhs.m17_dst=%s\nhs.m17_lsf_ok=%u\nhs.m17_lsf_bad=%u\n", h.m17_src, h.m17_dst,
+		(unsigned)s.lsf_ok, (unsigned)s.lsf_bad);
+	// Late-entry locks on a stream sync that the next frame didn't confirm: noise the receiver kept from the host
+	dl_text(t, "hs.m17_rx_unconfirmed=%u\n", (unsigned)s.rx_unconfirmed);
+	// Holding the radio, and the counters since boot (docs/spec/hotspot-m17.md 8)
+	dl_text(t, "hsm17.avail=%u\nhsm17.on=%u\nhsm17.tx=%u\nhsm17.rx=%u\nhsm17.space=%u\n",
+		hotspot_m17_available(), hotspot_m17_on(), hotspot_m17_transmitting(), hotspot_m17_carrier(),
+		hotspot_m17_space());
+	dl_text(t, "hsm17.net_frames=%u\nhsm17.net_refused=%u\nhsm17.tx_keyups=%u\nhsm17.tx_frames=%u\n",
+		(unsigned)s.net_frames, (unsigned)s.net_refused, (unsigned)s.tx_keyups, (unsigned)s.tx_frames);
+	dl_text(t, "hsm17.tx_fill=%u\nhsm17.tx_preambles=%u\nhsm17.rx_frames=%u\nhsm17.rx_flywheel=%u\n",
+		(unsigned)s.tx_fill, (unsigned)s.tx_preambles, (unsigned)s.rx_frames, (unsigned)s.rx_flywheel);
+	dl_text(t, "hsm17.rx_eot=%u\nhsm17.rx_lost=%u\nhsm17.rx_dropped=%u\nhsm17.opens=%u\nhsm17.open_fails=%u\n",
+		(unsigned)s.rx_eot, (unsigned)s.rx_lost, (unsigned)s.rx_dropped, (unsigned)s.opens,
+		(unsigned)s.open_fails);
+	dl_text(t, "hsm17.takes=%u\nhsm17.gives=%u\n", (unsigned)s.takes, (unsigned)s.gives);
+#else
+	dl_text(t, "hs.m17_built=0\n");
+#endif
+}
+
 // The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
 // 3.7)
 static void board_section(dl_text_t *t)
@@ -693,7 +731,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
-						  "dstar", "vprompt",
+						  "dstar", "vprompt", "hotspot_m17",
 #if CONFIG_DEBUGLINK_DMRIP
 						  "dmrip",
 #endif
@@ -868,6 +906,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_VPROMPT:
 		debuglink_view_vprompt(t);
+		break;
+	case DL_VIEW_HOTSPOT_M17:
+		view_hotspot_m17(t);
 		break;
 #if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:

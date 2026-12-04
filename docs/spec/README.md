@@ -56,6 +56,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [cps-fast.md](cps-fast.md) | The fast codeplug protocol: block sums, LZ4, staged commit |
 | [iddb-compact.md](iddb-compact.md) | The compact DMR ID database (format C): dictionary, pages, compatibility |
 | [mmdvm-protocol.md](mmdvm-protocol.md) | The MMDVM modem protocol (hotspot mode) |
+| [hotspot-m17.md](hotspot-m17.md) | The hotspot as an M17 modem: what M17 adds to the MMDVM protocol |
 | [usb-network.md](usb-network.md) | USB network personality, the IP gateway, control station mode |
 | [ppp.md](ppp.md) | PPP on the serial host link |
 | [tcp-services.md](tcp-services.md) | TCP, HTTP, rigctld, KISS over TCP, APRS-IS |

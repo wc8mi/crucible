@@ -434,6 +434,11 @@
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
 #endif
+// The MMDVM hotspot as an M17 modem (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md): raw M17 frames between an
+// M17-capable host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and the air interface
+#ifndef CONFIG_HOTSPOT_M17
+#define CONFIG_HOTSPOT_M17		0
+#endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
 #endif
@@ -736,6 +741,9 @@
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_HOTSPOT_M17 && !(CONFIG_HOTSPOT && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_M17 needs CONFIG_HOTSPOT and CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (the air interface it runs on)"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"

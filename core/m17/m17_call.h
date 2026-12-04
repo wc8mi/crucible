@@ -17,6 +17,17 @@
 // The air mode's sync ids (air_frame_t.sync_id)
 enum { M17_SID_LSF, M17_SID_STREAM, M17_SID_PACKET, M17_SID_EOT };
 
+// The preamble's symbols as dibits: +3 -3 alternating
+#define M17_PREAMBLE_BYTE	0x77
+
+// M17's physical layer (m17.md 1): the air_profile_t fields every M17 air mode shares, its syncs apart (m17_air_mode;
+// the MMDVM hotspot's raw frames, core/hotspot/hotspotM17.c). RRC 0.5, +-2.4 kHz and +-0.8 kHz, continuous, 12.5 kHz;
+// no recurring 24-symbol pattern, a sync opens every frame; idle is the preamble
+#define M17_AIR_PROFILE_PHY \
+	.sym_rate = 4800, .levels = 4, .shape = AIR_SHAPE_RRC, .shape_param = 50, .dev_outer_hz = 2400, \
+	.timing = AIR_TIMING_CONTINUOUS, .bw = RADIO_BW_12K5, .sync_every_syms = 0, .sync_any_syms = M17_FRAME_SYMS, \
+	.idle = M17_PREAMBLE_BYTE
+
 #define M17_TEXT_BLOCKS		4	// META text: up to four blocks of 13 characters
 #define M17_TEXT_BLOCK		13
 #define M17_TEXT_MAX		(M17_TEXT_BLOCKS * M17_TEXT_BLOCK)	// 52

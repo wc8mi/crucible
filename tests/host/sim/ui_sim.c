@@ -65,6 +65,8 @@
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
+//   hotspot:m17         ... enters it as an M17 hotspot (CONFIG_HOTSPOT_M17): the M17 mode holds the radio, the last
+//                       call an RF one from OH6HL to ALL on CAN 0
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
@@ -605,6 +607,9 @@ uint32_t sim_now(void) { return now_ms; }
 
 // Stand-ins for firmware pieces core/ui calls
 static bool hotspot_on;
+#if CONFIG_HOTSPOT_M17
+static bool hotspot_m17;
+#endif
 hostlink_mode_t hostlink_mode(void) { return hotspot_on ? HOSTLINK_HOTSPOT : HOSTLINK_IDLE; }
 void hostlink_hotspot_exit(void) { hotspot_on = false; }
 static bool usb_net;	// the USB personality (Tools > USB network)
@@ -738,6 +743,14 @@ void hotspot_get_view(hotspot_view_t *v)
 	v->dst = 91;
 	v->group = true;
 	v->from_net = true;
+#if CONFIG_HOTSPOT_M17
+	if (hotspot_m17) {
+		v->m17 = v->m17_call = true;
+		v->m17_can = 0;
+		strcpy(v->m17_src, "OH6HL");
+		strcpy(v->m17_dst, "ALL");
+	}
+#endif
 }
 uint32_t input_raw_keys(void) { return 0; }
 int32_t input_encoder_total(void) { return 0; }
@@ -3472,6 +3485,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
 	hotspot_on = rx_on = usb_net = usb_up = false;
+#if CONFIG_HOTSPOT_M17
+	hotspot_m17 = false;
+#endif
 	board.netif = &sim_netif;
 	aprs_sim_reset();
 #if CONFIG_DMR_TRUNK
@@ -5047,6 +5063,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "hotspot") == 0 && arg != NULL) {
 		hotspot_on = strcmp(arg, "on") == 0;
+#if CONFIG_HOTSPOT_M17
+		hotspot_m17 = strcmp(arg, "m17") == 0;
+		hotspot_on = hotspot_on || hotspot_m17;
+#endif
 		if (hotspot_on && view.scan != 0)
 			view.scan = 0;	// as the radio core: hotspot mode ends any scan, dual watch too
 		advance(300);
