@@ -801,6 +801,9 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "wait:1000" },
 	{ "home_dual_rx_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "dstarrx:N1ABC,CQCQCQ wait:1000" },
+	// Tools > D-STAR heard (dstar.md 9.1): the last message and position, a while after their call
+	{ "dstar_heard", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar "
+	  "dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,QRV_on_the_net,422500000,-835000000 dstarend wait:150000 ok 6 up ok wait:500" },
 #endif
 };
 

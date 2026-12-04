@@ -199,6 +199,23 @@ a direct call; the view, the counters and the debug link text; PTT: our header a
 receiver, the transmitter off after the end pattern (with `DSTAR_TX`; without, PTT refused); the channel left and
 taken again; a board that can't carry the profile parks the channel.
 
+### 9.1 The last message and position
+
+The radio task keeps the last message heard and the last D-PRS position taken past their calls, the channel and
+D-STAR stopping (`radio_dstar_last_t`). It is not in the view: the view is copied several times, and these 76 bytes
+would be in each copy. Any task reads it with `radio_dstar_last()`, under a sequence count.
+
+| Item | Kept |
+|---|---|
+| Message | a complete message only (the stream hands on no other, 5), with the caller's MY and the time. Each call that sends a message takes it again, so its time is the last time it was heard. A call without one leaves it |
+| Position | a position `dstar_position_parse` accepted (6, with the D-PRS setting on), with the caller's MY and the time. A call without one, or a line naming another station, leaves it |
+| Debug link | `dstar.last.msg`, `.last.msg_my`, `.last.msg_ms`, `.last.pos`, `.last.pos_my`, `.last.lat_e7`, `.last.lon_e7`, `.last.pos_ms` (times in `hal_millis`) |
+
+Host tests: `radioCoreTestDstar` (the message kept past a call without one, off the channel and back, taken again in
+a later call, replaced by another station's); `radioCoreTestDstarAprs` (with `APRS` and `POSITION`: a call whose slow
+data carries a GPS-A line from `dstar_slow_tx`; the position kept past a call without one; a line naming another
+station refused).
+
 ## 10. The UI
 
 | Where | What |
@@ -206,6 +223,7 @@ taken again; a board that can't carry the profile parks the channel.
 | Home | the mode is D-STAR; the chips show the power, and RX only without `DSTAR_TX`. While a call is heard: MY > UR, the message on the talk line. With no callsign to send as, "No callsign" on the talk line, as M17 |
 | Call screen | UR as the title, MY large, `/SUFFIX via RPT1` or Direct, the message, and the caller's grid (6 characters) with a D-PRS position |
 | Quick tiles | FM's: squelch and monitor work; tone and bandwidth toast "FM only: this is D-STAR" |
+| Tools > D-STAR heard | the last message in full, "From MY, 2m ago" (or "No message heard yet"); then the last position: whose, the grid (6 characters), the distance and bearing from ours (only when we have a position) and its age (9.1). The rows need `APRS` and `POSITION`. Shown where the board receives D-STAR |
 | My radio | D-STAR callsign (blank shows the YSF callsign's fallback, 8.2), D-STAR suffix, D-PRS position (On/Off, with `APRS` and `POSITION`). Dimmed "Not on this radio" where the board doesn't receive D-STAR |
 
 The callsign takes A-Z, 0-9 and `/`; the suffix A-Z, 0-9 and space. Saving keeps the record's message and its other

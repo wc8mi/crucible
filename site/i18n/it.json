@@ -393,6 +393,7 @@
  "screen.home_vfo": "VFO",
  "screen.hotspot_info": "Dettagli hotspot",
  "screen.hotspot": "Modo hotspot",
+ "screen.dstar_heard": "D-STAR sentito: l'ultimo messaggio e l'ultima posizione, dopo la chiamata",
  "screen.hotspot_cooling": "Modo hotspot, raffreddamento",
  "screen.hotspot_m17": "Modo hotspot, M17",
  "screen.hotspot_nxdn": "Modo hotspot, NXDN",

@@ -25,6 +25,14 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 	// The caller's D-PRS position, with the D-PRS setting on (pos=0: none, or the setting off)
 	dl_text(t, "dstar.rx.pos=%u\ndstar.rx.lat_e7=%d\ndstar.rx.lon_e7=%d\n", (d->flags & RADIO_DSTAR_POS) != 0,
 		(int)d->lat_e7, (int)d->lon_e7);
+	// The last message and position heard, past their calls (dstar.md 9.1): whose, and when (hal_millis)
+	radio_dstar_last_t last;
+	const radio_dstar_last_t *l = &last;
+	radio_dstar_last(&last);
+	dl_text(t, "dstar.last.msg=%s\ndstar.last.msg_my=%s\ndstar.last.msg_ms=%u\n", l->msg, l->msg_my,
+		(unsigned)l->msg_ms);
+	dl_text(t, "dstar.last.pos=%u\ndstar.last.pos_my=%s\ndstar.last.lat_e7=%d\ndstar.last.lon_e7=%d\n"
+		"dstar.last.pos_ms=%u\n", l->pos, l->pos_my, (int)l->lat_e7, (int)l->lon_e7, (unsigned)l->pos_ms);
 	// Transmit: built (CONFIG_DSTAR_TX; 0: PTT is refused), the engine's state (air_tx_state_t), no callsign to send
 	// as, and why the last PTT was refused (TXDENY_*)
 #if CONFIG_DSTAR_TX
