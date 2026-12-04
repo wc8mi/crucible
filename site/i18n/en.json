@@ -451,6 +451,8 @@
  "screen.satellite_passes": "Upcoming satellite passes",
  "screen.satellite_passes_predicting": "Calculating satellite passes",
  "screen.satellite_tle_text": "Editing a satellite TLE",
+ "screen.satellite_home": "Home, satellite channel",
+ "screen.satellite_quick": "Quick settings, satellite channel",
  "screen.tx": "Transmitting",
  "screen.tx_aprs": "Sending an APRS beacon",
  "screen.tx_private": "Transmitting a private call",
