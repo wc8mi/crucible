@@ -1442,7 +1442,7 @@ hotspotNxdnTest: $(HSNXT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)
 
 hotspotNxdnTestSfr: $(HSNXT) $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \
 		    $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h $(CORE)/dmr/sfr*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSNXF) -DCONFIG_SFR=1 -o $@ $(HSNXT) $(CORE)/hotspot/hotspotSfr.c \
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSNXF) -DCONFIG_SFR=1 -DHSNX_REAL_SFR=1 -o $@ $(HSNXT) $(CORE)/hotspot/hotspotSfr.c \
 		$(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c -lm
 
 mmdvmTestNxdn: $(MMDVM) $(HSNX) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h)

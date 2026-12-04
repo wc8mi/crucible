@@ -9,7 +9,7 @@
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspot.h"
 #include "hotspot/hotspotNxdn.h"
-#if CONFIG_SFR
+#ifdef HSNX_REAL_SFR
 #include "hotspot/hotspotSfr.h"
 #endif
 #include "nxdn/nxdn.h"
@@ -890,11 +890,12 @@ static void test_sfr_coexists(void)
 	mmdvm_set_ext(NULL);
 }
 
-#if CONFIG_SFR
-// The real SFR (hotspotNxdnTestSfr): a duplex SET_CONFIG or SET_FREQ with RX = TX while NXDN holds the radio makes
-// the SFR wanted, but it stays off until NXDN gives the radio back. Turned on there, it would take back the memory
-// lent to NXDN, start its runner on the stopped DMR modem, call itself repeating through NXDN's transmission and put
-// its space in the status's slot bytes. Its poll turns it on after the give-back
+#ifdef HSNX_REAL_SFR
+// The real SFR (hotspotNxdnTestSfr, HSNX_REAL_SFR; CONFIG_SFR alone defaults on in config.h): a duplex SET_CONFIG or
+// SET_FREQ with RX = TX while NXDN holds the radio makes the SFR wanted, but it stays off until NXDN gives the radio
+// back. Turned on there, it would take back the memory lent to NXDN, start its runner on the stopped DMR modem, call
+// itself repeating through NXDN's transmission and put its space in the status's slot bytes. Its poll turns it on after
+// the give-back
 static bool sfr_on(void)
 {
 	hotspot_sfr_view_t v;
@@ -1137,7 +1138,7 @@ int main(void)
 	test_late_entry();
 	test_screen();
 	test_sfr_coexists();
-#if CONFIG_SFR
+#ifdef HSNX_REAL_SFR
 	test_sfr_real();
 #endif
 	test_guard_key_limit();
