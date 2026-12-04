@@ -1,28 +1,26 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 ---
-title: Repeater
+title: Hotspot image
 group: Data and tools
 order: 41
-requires: HOTSPOT SFR HOTSPOT_SPLIT
-summary: Install the Repeater image, and use the radio as the RF part of an MMDVM hotspot or repeater.
+requires: HOTSPOT SFR
+summary: Install the Hotspot image, and use the radio as the RF part of an MMDVM hotspot or repeater.
 ---
-The Repeater image is a second firmware for {{boards/md9600}}. With it, the radio is the RF part of an MMDVM hotspot
-or repeater. A computer with Pi-Star or MMDVMHost does the network work. The radio sends and receives the DMR calls.
+The Hotspot image is a second firmware for each radio. With it, the radio is the RF part of an MMDVM hotspot or
+repeater. A computer with Pi-Star or MMDVMHost does the network work. The radio sends and receives the calls.
 
-The Repeater image has the DMR and FM modes, the hotspot and the single frequency repeater (SFR). It does not have
-P25, NXDN, YSF, M17, D-STAR, APRS or scan. For a radio that you use to talk, use the Normal image.
+The Hotspot image has the hotspot in DMR, YSF, NXDN and M17, and the single frequency repeater (SFR). The radio also
+operates as a radio in DMR, FM, YSF, NXDN and M17. The image does not have P25, APRS or scan. For a radio that
+you use to talk, use the Normal image. The Normal image does not have the hotspot.
 
-Other radios have the hotspot in their only image. For them, read the [Hotspot](hotspot.md) page. They do not show an
-**Image** choice.
+## Install the Hotspot image
 
-## Install the Repeater image
-
-Use the Crucible installer, as for each update. The installer shows an **Image** choice for this radio.
+Use the Crucible installer, as for each update. The installer shows an **Image** choice for each radio.
 
 1. Connect the radio, as on the **Update** page.
-2. Under **Image**, select **Repeater**.
-3. Read the warning. Then select **I want the Repeater image**.
+2. Under **Image**, select **Hotspot**.
+3. Read the warning. Then select **I want the Hotspot image**.
 4. Select a version, and click **Update**.
 
 Your settings and channels stay. Each later update keeps the image that the radio has.
@@ -33,7 +31,8 @@ hotspot or repeater that uses the radio stops.
 ## One radio as a hotspot
 
 Connect the radio to the computer with its USB cable. Then prepare Pi-Star or MMDVMHost as
-[Prepare MMDVMHost](hotspot.md#prepare-mmdvmhost) tells: a simplex DMR hotspot, one frequency, network slot 2.
+[Prepare MMDVMHost](hotspot.md#prepare-mmdvmhost) tells: a simplex DMR hotspot, one frequency, network slot 2. The
+[Hotspot](hotspot.md) page also tells how to use YSF, NXDN and M17.
 
 The radio does not decode the voice. Thus the AMBE codec file is not necessary.
 
@@ -60,6 +59,7 @@ TXFrequency=438800000
 [MMDVM SFR](hotspot.md#mmdvm-sfr) on the Hotspot page tells more about the SFR.
 
 ## Two radios as a duplex repeater
+<!-- requires: HOTSPOT_SPLIT -->
 
 This feature is experimental. Two radios, each on a USB port of one computer, operate as one full duplex repeater. One
 radio receives on the input frequency. The other radio transmits on the output frequency. Pi-Star or MMDVMHost
@@ -149,3 +149,6 @@ cool-down.
 
 In a duplex repeater, the time on air of the transmit radio fills the duty cycle count. A full count stops the
 transmit radio, and the repeater does not transmit until the cool-down ends.
+
+The limits do not replace a check of your station. You choose the power and the duty cycle. Make sure that the radio
+stays cool when it operates for a long time.

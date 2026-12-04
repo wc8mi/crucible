@@ -11,11 +11,18 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.1, not released yet
 
-- **The hotspot code from 0.10.0** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md) revision 2).
-  The MMDVM hotspot's DMR, M17, NXDN and YSF modes, the single frequency repeater, split duplex with its UDP modem
-  bridge and CW ID, the transmit guard for every hotspot role, and the hotspot screen's caller, age and earlier
-  calls. They stay off in each radio's normal image; the hotspot image, built from the same release, turns them on.
-  The build, CI, the release index and the flasher know a radio's second image (a variant), and About names it.
+- **A Hotspot image for every radio** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md)
+  revision 2). Each radio has a second image in the same release: the MMDVM hotspot in DMR, YSF, NXDN and M17 for
+  Pi-Star or MMDVMHost, the single frequency repeater, and two radios as one duplex repeater through
+  `tools/split_duplex_bridge.py` (not on the DB25-D PRO). The radio stays a DMR, FM, YSF, NXDN and M17 radio; P25,
+  D-STAR, APRS and scan are left out. Pick it in the flasher under **Image > Hotspot**; an update keeps the image a
+  radio has, and About says "Hotspot build". It takes the place of the MD-9600 Repeater image, which was never
+  released. The hotspot limits its transmissions (25 % power, 180 s a key-up, a duty budget, a cool-down with
+  COOLING on the hotspot screen); the power, the duty cycle and the cooling of the station are the user's to check.
+  The hotspot screen shows the caller first, the call's age and the calls before it. The DM-1701, MD-UV380 and
+  MD-9600 run the hotspot for the first time.
+- **The normal images do not change.** The hotspot code comes from 0.10.0 but stays off in each radio's normal
+  image, which keeps every mode and feature of 0.8.0.
 
 ## v0.8.0, December 4, 2026
 

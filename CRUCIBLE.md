@@ -45,7 +45,7 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    packaged but never listed, installed when the radio connected for its `under` radio turns out to be it
    (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. `[[variants]]` is in use: a
    second image of a radio in `[radios]`, built with `make VARIANT=<id>` from `config/crucible-variants/<id>.mk` (the
-   MD-9600's repeater image, [ADR 013](docs/crucible/adr/013-md9600-repeater-image.md)). Other boards' files stay
+   hotspot image of every radio, [ADR 013](docs/crucible/adr/013-md9600-repeater-image.md) revision 2). Other boards' files stay
    untouched: deleting them would turn every upstream change to them into a conflict. These lists are the one
    exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
@@ -172,6 +172,8 @@ commit.
   next release, the first full release (2026-11-29). There is no v0.2.0 tag or release.
 - A failed build reuses its version: remove `build/kf8s/<version>/` and build again. Once a version is tagged it is
   never rebuilt.
+- One version, one tag and one ZIP hold both images of each radio: the normal image and the hotspot image
+  (`rfoundry-<board>-hotspot-<version>.bin`, ADR 013 revision 2, option A). The hotspot line has no tag of its own.
 - Tags are `v` and the version, nothing else: no build metadata (`+...`), because the radio shows the name.
   Upstream's calendar tags (`v26.11`) never look like ours, and `tools/crucible.py tag` checks one.
 - Older names stay as tags only, so a report from one of those builds still finds its source: the dated test releases
