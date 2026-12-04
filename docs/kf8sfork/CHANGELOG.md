@@ -11,6 +11,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **D-STAR receive is held back for a later release** (Regula u135). Calls from a real D-STAR radio played
+  high-pitched. The decoder agrees with a reference decoder on the host, so the cause needs a recording from a
+  real radio. 0.8.0 builds without D-STAR.
 - **Up and Down stay on the channels** (Regula u142, reported by Sean on the DB25-D). With the knob on Volume or
   Zone (a key that does Selector toggle, such as the DB25-D's VOL), Up and Down on Home, the hand microphone's
   arrows too, did the knob's job: they changed the volume. On a radio with a knob they now always change the
