@@ -137,6 +137,7 @@ is `tools/bringup.py list --radio <id>`.
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | pass (seed) | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
+| `hotspot_m17` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not recorded |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
@@ -282,6 +283,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT_SPLIT` | ● | ○ | ● | … | … | ○ | ○ | … | ● |
+| `HOTSPOT_M17` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
