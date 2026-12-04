@@ -89,7 +89,7 @@ static void testAddr(void)
 	CHECK(enc("#ECHO", &a) && a == M17_ADDR_HASH + 0x0ED87Du, "#ECHO in the hash range");
 	CHECK(!enc("#ABCDEFGHI", &a), "# and nine characters are too many");
 	CHECK(m17_addr_decode(a, t) == 5 && !strcmp(t, "#ECHO"), "#ECHO back: '%s'", t);
-	// The M17 spec's hash vectors and the reflectors' echo address, as the DM32-nxdn-p25 fork encodes them (887a92fd)
+	// The M17 spec's hash vectors and the reflectors' echo address, as a GPL fork encodes them (887a92fd, CREDITS.md)
 	CHECK(enc("#A", &a) && a == 0xEE6B28000001ull, "#A is 40^9 + 1: %llx", (unsigned long long)a);
 	CHECK(enc("#PARROT", &a) && a == 0xEE6BA46DF4B8ull, "#PARROT: %llx", (unsigned long long)a);
 	CHECK(m17_addr_decode(a, t) == 7 && !strcmp(t, "#PARROT"), "#PARROT back: '%s'", t);
