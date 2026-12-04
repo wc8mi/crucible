@@ -105,6 +105,13 @@ static struct {
 	uint16_t meta_seq;		// RX_META events sent
 } sp;
 
+// A cool-down: the role's own (the longest key-up) or the transmit guard's (its duty budget, hotspot.c). The host sees
+// the same in both: NAK 2 on DMR_DATA, no space, INFO / STATUS flag 04, nothing keyed
+static bool cooling(void)
+{
+	return sp.cooldown || hotspot_guard_cooling();
+}
+
 // ---- Helpers ----
 
 static const hal_dmr_modem_t *modem(void)
@@ -443,7 +450,7 @@ static uint8_t flags_now(void)
 	if ((sp.role == SPLIT_ROLE_TX) && sp.keyed) {
 		f |= SPLIT_FLAG_KEYED;
 	}
-	if ((sp.role == SPLIT_ROLE_TX) && sp.cooldown) {
+	if ((sp.role == SPLIT_ROLE_TX) && cooling()) {
 		f |= SPLIT_FLAG_COOLDOWN;
 	}
 	if ((sp.role == SPLIT_ROLE_TX) && sp.bs_running) {
@@ -727,6 +734,11 @@ static void tx_poll(uint32_t now_ms)
 		bsOutboundReset(&sp.out);
 		return;
 	}
+	if (hotspot_guard_cooling()) {
+		tx_unkey();		// the duty budget ran out (the guard, mmdvm-protocol.md 2.15): its cool-down, as the role's
+		bsOutboundReset(&sp.out);
+		return;
+	}
 	if ((uint32_t)(now_ms - sp.key_ms) >= (uint32_t)sp.max_key_10s * 10000u) {
 		tx_unkey();
 		bsOutboundReset(&sp.out);
@@ -845,7 +857,7 @@ static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *fra
 	dmr_tx_burst_t b;
 	const uint8_t *lc;
 
-	if (sp.cooldown || (sp.stream == SPLIT_STREAM_SCHED)) {
+	if (cooling() || (sp.stream == SPLIT_STREAM_SCHED)) {
 		return MMDVM_NAK_WRONG_MODE;	// the scheduled stream takes TX_SCHED only
 	}
 	uint8_t r = net_burst(ts, control, frame, &b, &lc);
@@ -1426,7 +1438,7 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
 	uint8_t outcome = SPLIT_SCHED_QUEUED;
 
 	put32(data, g);
-	if (sp.cooldown) {
+	if (cooling()) {
 		outcome = SPLIT_SCHED_FULL;
 		sp.sch_cool++;
 	} else if ((sp.commit_valid && ((int32_t)(x - sp.commit_next) < 0)) ||
@@ -1602,7 +1614,7 @@ static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t n
 		}
 		case MMDVM_DMR_START:
 			if ((len >= 1) && (p[0] != 0)) {
-				if (!sp.cooldown) {
+				if (!cooling()) {
 					sp.want_key = true;
 					sp.unkey_req = false;
 				}
@@ -1695,8 +1707,8 @@ static void ext_space(uint8_t *slot1, uint8_t *slot2)
 		int s1 = bsOutboundSpace(&sp.out, 1) - SPLIT_SPACE_MARGIN;
 		int s2 = bsOutboundSpace(&sp.out, 2) - SPLIT_SPACE_MARGIN;
 
-		*slot1 = (uint8_t)((s1 < 0) || sp.cooldown ? 0 : s1);
-		*slot2 = (uint8_t)((s2 < 0) || sp.cooldown ? 0 : s2);
+		*slot1 = (uint8_t)((s1 < 0) || cooling() ? 0 : s1);
+		*slot2 = (uint8_t)((s2 < 0) || cooling() ? 0 : s2);
 	} else if (sp.role == SPLIT_ROLE_RX) {
 		*slot1 = 0;
 		*slot2 = 0;
@@ -1767,6 +1779,12 @@ static void alt_net_abort(void)
 	}
 }
 
+// The guard's duty bucket (hotspot.c): only the time on the air counts, not a key-up waiting out a cool-down
+static bool alt_on_air(void)
+{
+	return (sp.role == SPLIT_ROLE_TX) && sp.keyed;
+}
+
 static bool alt_transmitting(void)
 {
 	return (sp.role == SPLIT_ROLE_TX) && (sp.keyed || sp.want_key || bsOutboundBusy(&sp.out));
@@ -1785,7 +1803,7 @@ static void alt_stopped(void)
 
 static const hotspot_alt_t alt = {
 	.active = alt_active, .poll = alt_poll, .event = alt_event, .net_frame = alt_net_frame,
-	.net_abort = alt_net_abort, .transmitting = alt_transmitting, .stopped = alt_stopped,
+	.net_abort = alt_net_abort, .transmitting = alt_transmitting, .stopped = alt_stopped, .on_air = alt_on_air,
 	.event_arg = alt_event_arg,
 };
 
