@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # The Board Registry
 
@@ -208,7 +209,8 @@ without `PIN_LED_RED` or `PIN_LED_GREEN` gets 255 (no LED) for it.
 #### Protected regions
 
 `[[flash.protect]]` lists flash that no tool erases or writes: factory data that can't be made again, the calibration
-first. One table per region:
+first, and calibration of the radio's own that the firmware writes (a power tuning sector), which a restore of an older
+backup or of another radio's must not replace. One table per region:
 
 ```toml
 [[flash.protect]]
