@@ -63,6 +63,12 @@ start = 0x710000
 end = 0x711000
 what = "a decoded calibration copy an earlier firmware left, the fallback when no factory page is found (hardware-dm32.md 10.1, 17)"
 
+[[flash.protect]]
+mem = "data"
+start = 0x71F000
+end = 0x720000
+what = "power tuning records: this radio's own PA calibration, which the firmware writes; a restore keeps the radio's, not a backup's (hardware-dm32.md 10.1, 11.5)"
+
 # Baofeng's update mode: keys is the short form tools print, steps the web flasher's and the manual's, id the string
 # the loader answers (also the magic of its firmware files), sign what the radio shows in update mode
 [flash.bootloader]
