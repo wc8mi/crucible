@@ -7,7 +7,8 @@
 #
 #   tools/ci.sh                 host tests, Python checks, every board with its feature matrix, license checks
 #   tools/ci.sh --quick         the same with only each board's default and maximal builds (no matrix)
-#   tools/ci.sh --board dm1701  one board only (or a comma separated list: --board dm1701,md380); an unknown id fails
+#   tools/ci.sh --board dm1701  one board only (or a comma separated list: --board dm1701,md380); an unknown id fails.
+#                               Repeated, --board, --platform and --toolchain add to their list, as a comma would
 #   tools/ci.sh --toolchain arm every board whose platform builds with that toolchain (platform.toml [toolchain] id,
 #                               or a comma separated list), from the registry; what each CI firmware job runs
 #   tools/ci.sh --platform stm32f4   every board on that platform (or a comma separated list); with --toolchain,
@@ -89,9 +90,10 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--quick) QUICK=1 ;;
 	--matrix) MATRIX=1 ;;
-	--board) ONLY="$2"; shift ;;
-	--platform) PLATFORMS="$2"; shift ;;
-	--toolchain) TOOLCHAINS="$2"; shift ;;
+	# repeated, these add to the list: a second --board once kept only the last board, and the run still passed
+	--board) ONLY="${ONLY:+$ONLY,}$2"; shift ;;
+	--platform) PLATFORMS="${PLATFORMS:+$PLATFORMS,}$2"; shift ;;
+	--toolchain) TOOLCHAINS="${TOOLCHAINS:+$TOOLCHAINS,}$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
 	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
@@ -134,6 +136,10 @@ if [ -n "$PLATFORMS$TOOLCHAINS" ]; then
 	echo "ci: $sel: ${ONLY:-no boards}"
 	[ -n "$ONLY" ] || ONLY=","
 fi
+# before Crucible narrows the list, which would drop a misspelled id and pass with it unbuilt
+for b in $(echo "$ONLY" | tr ',' ' '); do
+	[ -f "boards/$b/board.mk" ] || { echo "ci: unknown board $b (no boards/$b/board.mk)" >&2; exit 2; }
+done
 # Crucible (crucible.toml): only the boards it ships, of those selected; the same message as an empty selection
 if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	if [ -z "$ONLY" ]; then ONLY=$($REG_PY tools/crucible.py boards)
@@ -142,9 +148,6 @@ if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	[ -n "$ONLY" ] || ONLY=","
 	CRUCIBLE_MATRIX=" $($REG_PY tools/crucible.py matrix) "
 fi
-for b in $(echo "$ONLY" | tr ',' ' '); do
-	[ -f "boards/$b/board.mk" ] || { echo "ci: unknown board $b (no boards/$b/board.mk)" >&2; exit 2; }
-done
 
 # ── 0. board registry ────────────────────────────────────────────────────────
 if step registry; then
