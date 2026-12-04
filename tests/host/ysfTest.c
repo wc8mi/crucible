@@ -807,8 +807,8 @@ static void testRooms(void)
 	CHECK(n == 28 && !memcmp(cmd + 5, "11001TEST            \x03", 22), "SEARCH");
 	CHECK(ysf_wx_command(9, 0, NULL, cmd) == 0, "no such command");
 	// Read as YSFGateway reads a request (ysf.md 9.2): the end is a 0x03 followed by the byte sum, the command is
-	// bytes 1-3 and the parameters start at byte 5. Byte 4 is never read, so 0x26 (ours), a space (YSFGateway's and
-	// DM32-nxdn-p25's own frames) or a Yaesu radio's model byte all reach the same command
+	// bytes 1-3 and the parameters start at byte 5. Byte 4 is never read, so 0x26 (ours), a space (YSFGateway's own
+	// frames and a GPL fork's) or a Yaesu radio's model byte all reach the same command
 	{
 		static const struct { uint8_t cmd; uint32_t arg; const char *text, *code, *param; } want[] = {
 			{ YSF_WX_DX, 0, NULL, "\x5D\x71\x5F", "" },

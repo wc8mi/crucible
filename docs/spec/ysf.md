@@ -476,7 +476,7 @@ before the sum:
 | Search | `5D 66 5F` | `11001` and the text in 16 characters, upper case, space padded |
 
 Byte 4 is not read by YSFGateway: it compares bytes 1-3 and reads the parameters from byte 5. Senders differ there:
-0x26 here (the form of the replies, 9.3), a space in YSFGateway's own requests and in DM32-nxdn-p25's, and a model
+0x26 here (the form of the replies, 9.3), a space in YSFGateway's own requests and in a GPL fork's, and a model
 byte from Yaesu radios after the status request (0x2B FT-70D, 0x29 FTM-100D, 0x28 FT2D, as YSFGateway's source notes
 them). Ours stays 0x26. A Wires-X node of Yaesu's own (HRI-200) is not checked; a Yaesu radio's request on the SDR
 bench (Regula u131) would show what it expects.

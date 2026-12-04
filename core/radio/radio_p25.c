@@ -746,7 +746,6 @@ static void count(const p25_engine_view_t *ev)
 	stats.voice_bits += c->voice_bits - call_base.voice_bits;
 	stats.lc_fail += c->lc_fail - call_base.lc_fail;
 	stats.es_fail += c->es_fail - call_base.es_fail;
-	stats.enc_muted += c->enc_muted - call_base.enc_muted;
 	stats.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.tx_syms += a->tx_syms - air_base.tx_syms;

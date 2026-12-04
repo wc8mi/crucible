@@ -630,7 +630,7 @@ static void testCallLayer(void)
 
 	// An encrypted call joined late, between its first LDU2 and its second LDU1: that LDU1 says protected in its
 	// service options (0x40) before any encryption sync, so it is muted, not played as noise; the LDU2 after it
-	// names the algorithm and keeps it muted (DM32-nxdn-p25's rule)
+	// names the algorithm and keeps it muted (a GPL fork's rule, CREDITS.md)
 	lc = (p25_lc_t){ .lcf = P25_LCF_GROUP, .tgid = 4321, .src = 7654321, .encrypted = true };
 	air_n = 0;
 	transmit(&t, &lc, 36);

@@ -100,9 +100,9 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "p25.tx_filler=%u\np25.units=%u\np25.voice=%u\np25.voice_bad=%u\np25.voice_bits=%u\n",
 		(unsigned)c.tx_filler, (unsigned)c.units, (unsigned)c.voice, (unsigned)c.voice_bad,
 		(unsigned)c.voice_bits);
-	dl_text(t, "p25.lc_fail=%u\np25.es_fail=%u\np25.enc_muted=%u\np25.rx_chunks=%u\np25.tx_underruns=%u\n"
-		"p25.tx_syms=%u\n", (unsigned)c.lc_fail, (unsigned)c.es_fail, (unsigned)c.enc_muted,
-		(unsigned)c.rx_chunks, (unsigned)c.tx_underruns, (unsigned)c.tx_syms);
+	dl_text(t, "p25.lc_fail=%u\np25.es_fail=%u\np25.rx_chunks=%u\np25.tx_underruns=%u\np25.tx_syms=%u\n",
+		(unsigned)c.lc_fail, (unsigned)c.es_fail, (unsigned)c.rx_chunks, (unsigned)c.tx_underruns,
+		(unsigned)c.tx_syms);
 #if CONFIG_IMBE
 	p25_voice_stats_t vs;
 
