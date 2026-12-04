@@ -18,6 +18,10 @@ const BANDS = [
 			[72, 73, 74, 83, 93, 101, 109, 114, 119], [92, 95, 98, 103, 109, 116, 123, 128, 133]] },
 ];
 const ROWS = ["5 W", "10 W", "25 W", "40 W"];
+
+// A first band's factory rows from a real radio whose first row is under first_min at 136 and 155 MHz (53, 54 under
+// 56): the radio refuses every store of that band until both are raised (u120). #sim-patune&factory=refused
+export const REFUSED_FIRST = [[53, 57, 54, 59, 63], [61, 62, 58, 63, 71], [74, 72, 68, 69, 82], [93, 127, 129, 93, 91]];
 const LEVELS = 6;
 
 export class FakePaTune {
