@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // D-STAR on a channel, the radio core's side (radio_dstar.h). The shape is radio_m17.c's; the voice is P25's path
-// with the 2400 bit/s decoder, as YSF VW uses P25's path for its IMBE frames (radio_ysf.c)
+// with the 2400 bit/s codec, as YSF VW uses P25's path for its IMBE frames (radio_ysf.c)
 #include "config.h"
 #if CONFIG_DSTAR	// the whole file
 #include <stddef.h>
@@ -15,6 +15,11 @@
 #include "dstar/dstar_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "p25/p25Voice.h"
+#if CONFIG_DSTAR_TX && CONFIG_APRS && CONFIG_POSITION
+#include "aprs/aprs_fmt.h"
+#include "position/position.h"
+#include "hal_time.h"
+#endif
 
 #define LOAD(x)		__atomic_load_n(&(x), __ATOMIC_ACQUIRE)
 #define STORE(x, v)	__atomic_store_n(&(x), (v), __ATOMIC_RELEASE)
@@ -27,8 +32,17 @@ static dstar_engine_t *eng;		// while running
 static radio_dstar_stats_t stats;
 static dstar_engine_stats_t eng_base;	// the engine's counters already counted (they restart with it)
 static p25_voice_stats_t voice_base;
-static uint32_t calls_base, chunks_base;
+static uint32_t calls_base, chunks_base, tx_calls_base, filler_base, under_base, syms_base;
 static bool dprs;			// the radio record's D-PRS setting
+#if CONFIG_DSTAR_TX
+// What PTT sends on the channel D-STAR runs on (radio task): its header, the record's message, D-PRS
+static dstar_header_t tx_h;
+static dstar_tx_data_t tx_d;
+static bool dprs_tx;			// the radio record's Send D-PRS setting
+static bool no_call;			// no callsign to send as: PTT refused
+static channel_t run_ch;		// the channel, and its number (0: the VFO), for the route
+static uint16_t run_number;
+#endif
 
 // The caller's position from D-PRS, written by the provider's task and read by the radio task: a sequence count, odd
 // while it is written
@@ -46,12 +60,71 @@ void radio_dstar_init(void)
 	dprs = false;
 }
 
+#if CONFIG_DSTAR_TX
+// A field of the header: text space padded
+static void pad(uint8_t *out, const char *s, unsigned n)
+{
+	size_t len = strlen(s);
+
+	memset(out, ' ', n);
+	memcpy(out, s, len < n ? len : n);
+}
+
+// The header PTT sends (docs/spec/dstar.md 11.2): the channel's route (simplex, "DIRECT" both, when it sets no
+// repeater; CQCQCQ when UR is blank), our callsign and suffix
+static void tx_header(const dstar_radio_t *r)
+{
+	dstar_route_t route;
+	uint8_t packed[DSTAR_ROUTE_BYTES];
+	char call[DSTAR_CALL_CHARS + 1];
+	bool rpt;
+
+	memset(&tx_h, 0, sizeof tx_h);
+	if (run_number == 0 || !dstar_chan_load(run_number, &run_ch, &route) || !dstar_route_pack(&route, packed))
+		memset(packed, ' ', sizeof packed);	// the VFO, or a route the radio can't send: simplex
+	rpt = memcmp(&packed[DSTAR_RPT1 * DSTAR_CALL_CHARS], "        ", DSTAR_CALL_CHARS) != 0;
+	if (rpt) {
+		tx_h.flags[0] = DSTAR_FLAG_REPEATER;
+		memcpy(tx_h.rpt1, &packed[DSTAR_RPT1 * DSTAR_CALL_CHARS], DSTAR_CALL_CHARS);
+		memcpy(tx_h.rpt2, &packed[DSTAR_RPT2 * DSTAR_CALL_CHARS], DSTAR_CALL_CHARS);
+	} else {
+		pad(tx_h.rpt1, "DIRECT", DSTAR_CALL_CHARS);
+		pad(tx_h.rpt2, "DIRECT", DSTAR_CALL_CHARS);
+	}
+	if (memcmp(&packed[DSTAR_UR * DSTAR_CALL_CHARS], "        ", DSTAR_CALL_CHARS) != 0)
+		memcpy(tx_h.ur, &packed[DSTAR_UR * DSTAR_CALL_CHARS], DSTAR_CALL_CHARS);
+	else
+		pad(tx_h.ur, "CQCQCQ", DSTAR_CALL_CHARS);
+	dstar_callsign(call);
+	no_call = call[0] == '\0';
+	pad(tx_h.my, call, DSTAR_CALL_CHARS);
+	pad(tx_h.suffix, r->suffix, DSTAR_SUFFIX_CHARS);
+	dstar_tx_message(tx_d.msg, r->msg);
+}
+#endif
+
 void radio_dstar_reload(void)
 {
 	dstar_radio_t r;
 
 	dstar_radio_load(&r);
 	dprs = r.dprs;
+#if CONFIG_DSTAR_TX
+	dprs_tx = r.dprs_tx;
+	tx_header(&r);
+#endif
+}
+
+void radio_dstar_apply(const channel_t *ch, uint16_t number)
+{
+#if CONFIG_DSTAR_TX
+	run_ch = *ch;
+	run_number = number;
+#else
+	(void)ch;
+	(void)number;
+#endif
+	radio_dstar_reload();
 }
 
 uint32_t radio_dstar_fit(void)
@@ -171,7 +244,24 @@ static void v_data(const uint8_t *line, unsigned n, void *ctx)
 #endif
 }
 
-static const dstar_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, v_end, v_data };
+#if CONFIG_DSTAR_TX
+// The encoder's next frame (provider's task): P25's voice path queues the mic's 2400 bit/s frames
+static bool v_tx(uint8_t voice[DSTAR_VOICE_BYTES], void *ctx)
+{
+	uint8_t b[P25_IMBE_BYTES];
+
+	(void)ctx;
+	if (!p25VoiceHooks()->tx_voice(b, NULL))
+		return false;
+	memcpy(voice, b, DSTAR_VOICE_BYTES);
+	return true;
+}
+#define V_TX	v_tx
+#else
+#define V_TX	NULL
+#endif
+
+static const dstar_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, v_end, v_data, V_TX };
 
 // The memory: 8-aligned and large enough, else none
 static void *mem_get(void *(*get)(size_t *), size_t need)
@@ -184,13 +274,13 @@ static void *mem_get(void *(*get)(size_t *), size_t need)
 	return m;
 }
 
-bool radio_dstar_begin(void)
+bool radio_dstar_begin(const channel_t *ch, uint16_t number)
 {
 	p25_voice_mem_t *vm;
 
 	radio_dstar_end();
 	stats.begins++;
-	radio_dstar_reload();
+	radio_dstar_apply(ch, number);
 	eng = mem_get(radio_dstar_engine_mem, sizeof(dstar_engine_t));
 	vm = mem_get(radio_dstar_voice_mem, sizeof(p25_voice_mem_t));
 	if (eng == NULL || vm == NULL || board.air == NULL || dstar_engine_fit(board.air) == 0) {
@@ -208,8 +298,7 @@ bool radio_dstar_begin(void)
 	}
 	memset(&eng_base, 0, sizeof eng_base);
 	p25VoiceGetStats(&voice_base);	// its counters run on across begins: what moved from here
-	calls_base = 0;
-	chunks_base = 0;
+	calls_base = chunks_base = tx_calls_base = filler_base = under_base = syms_base = 0;
 	return true;
 }
 
@@ -249,6 +338,18 @@ static void count(const dstar_engine_view_t *ev)
 	stats.air.rx_chunks += chunks - chunks_base;
 	calls_base = ev->rx_calls;
 	chunks_base = chunks;
+#if CONFIG_DSTAR_TX
+	const air_session_t *a = &eng->av.session;
+
+	stats.air.tx_calls += ev->tx_calls - tx_calls_base;
+	stats.air.tx_filler += ev->tx_filler - filler_base;
+	stats.air.tx_underruns += a->stats.tx_underruns - under_base;
+	stats.air.tx_syms += a->stats.tx_syms - syms_base;
+	tx_calls_base = ev->tx_calls;
+	filler_base = ev->tx_filler;
+	under_base = a->stats.tx_underruns;
+	syms_base = a->stats.tx_syms;
+#endif
 #define ADD(f) stats.f += e->f - eng_base.f
 	ADD(headers); ADD(hdr_fail); ADD(hdr_fixed); ADD(late); ADD(frames); ADD(ends); ADD(lost);
 #undef ADD
@@ -317,14 +418,99 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 		n.msg[RADIO_DSTAR_MSG] = '\0';
 		if (dprs && position(&n.lat_e7, &n.lon_e7))
 			n.flags |= RADIO_DSTAR_POS;
+		n.tx = ev.tx;
 	}
+#if CONFIG_DSTAR_TX
+	if (no_call)
+		n.flags |= RADIO_DSTAR_NO_CALL;
+	else
+		n.flags &= (uint8_t)~RADIO_DSTAR_NO_CALL;
+#endif
 	n.fit = (uint16_t)radio_dstar_fit();
 	bool changed = memcmp(&n, v, sizeof n) != 0;
 	*v = n;
 	return changed;
 }
 
-// ── Transmit: none (stage 1). The provider opens for receive only, and PTT is refused before anything is queued ──
+#if CONFIG_DSTAR_TX
+// ── Transmit (docs/spec/dstar.md 11), radio_m17.c's shape: the voice path encodes from prepare, so the encoder's
+// first frames are ready when the frames after the header want them ──
+static bool dstar_no_tx(void)
+{
+	return eng != NULL && (eng->av.session.fit & AIR_FIT_TX) == 0;
+}
+
+// Send D-PRS: our position as a GPS-A line, when the setting is on and there is a position
+static void tx_dprs(void)
+{
+	tx_d.dprs_len = 0;
+#if CONFIG_APRS && CONFIG_POSITION
+	position_fix_t fix;
+	char pos[DSTAR_DPRS_MAX];
+
+	if (!dprs_tx || position_fix(&fix, hal_millis()) == POSITION_SRC_NONE)
+		return;
+	aprs_report_t rep = {
+		.pos = { .lat = fix.lat, .lon = fix.lon, .course = APRS_COURSE_NONE, .speed_kn = APRS_SPEED_NONE,
+			 .alt_m = APRS_ALT_NONE, .sym_table = '/', .sym_code = '[' },
+		.ambiguity = position_ambiguity(),
+	};
+	if (aprs_build_position(&rep, pos, sizeof pos) > 0)
+		tx_d.dprs_len = dstar_dprs_line(tx_d.dprs, tx_h.my, pos);
+#endif
+}
+
+static bool dstar_tx_prepare(void)
+{
+	if (eng == NULL || no_call)
+		return false;
+	tx_dprs();
+	if (!dstar_engine_tx_prepare(eng, &tx_h, &tx_d))
+		return false;
+	p25VoiceTx(true);
+	return true;
+}
+
+static bool dstar_tx_go(void)
+{
+	return eng != NULL && dstar_engine_tx_go(eng);
+}
+
+static void dstar_tx_stop(void)
+{
+	if (eng != NULL) {
+		p25VoiceTx(false);
+		dstar_engine_tx_stop(eng);
+	}
+}
+
+static void dstar_tx_abort(void)
+{
+	if (eng != NULL) {
+		p25VoiceTx(false);
+		dstar_engine_tx_abort(eng);
+	}
+}
+
+static uint8_t dstar_tx_state(void)
+{
+	return eng != NULL ? (uint8_t)dstar_engine_tx_state(eng) : (uint8_t)AIR_TX_IDLE;
+}
+
+static void dstar_tx_clear(void)
+{
+	if (eng != NULL) {
+		p25VoiceTx(false);
+		dstar_engine_tx_clear(eng);
+	}
+}
+
+const radio_air_ops_t radio_dstar_air = {
+	radio_dstar_running, dstar_no_tx, dstar_tx_prepare, dstar_tx_go, dstar_tx_stop, dstar_tx_abort, dstar_tx_state,
+	dstar_tx_clear,
+};
+#else
+// ── Transmit: none (CONFIG_DSTAR_TX off). PTT is refused before anything is queued ──
 static bool dstar_no_tx(void)
 {
 	return true;
@@ -348,6 +534,7 @@ const radio_air_ops_t radio_dstar_air = {
 	radio_dstar_running, dstar_no_tx, dstar_tx_false, dstar_tx_false, dstar_tx_none, dstar_tx_none, dstar_tx_state,
 	dstar_tx_none,
 };
+#endif
 
 void radio_dstar_stats(radio_dstar_stats_t *out)
 {

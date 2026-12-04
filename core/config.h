@@ -414,6 +414,10 @@
 #ifndef CONFIG_DSTAR
 #define CONFIG_DSTAR			0
 #endif
+// D-STAR DV transmit (core/dstar/dstar_tx.c): the call layer, the 2400 bit/s encoder in P25's voice path. Needs DSTAR
+#ifndef CONFIG_DSTAR_TX
+#define CONFIG_DSTAR_TX			CONFIG_DSTAR
+#endif
 #ifndef CONFIG_AIR
 #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
 #endif
@@ -741,6 +745,9 @@
 #endif
 #if CONFIG_DSTAR && !(CONFIG_P25 && CONFIG_MBE2400)
 #error "CONFIG_DSTAR needs CONFIG_P25 and CONFIG_MBE2400"
+#endif
+#if CONFIG_DSTAR_TX && !CONFIG_DSTAR
+#error "CONFIG_DSTAR_TX needs CONFIG_DSTAR"
 #endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"

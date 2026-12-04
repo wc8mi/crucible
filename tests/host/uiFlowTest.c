@@ -208,7 +208,9 @@ typedef struct {
 #else
 #define MYR_P25		""
 #endif
-#if CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
+#if CONFIG_DSTAR_TX && CONFIG_APRS && CONFIG_POSITION
+#define MYR_DSTAR	"down down down down "	// D-STAR callsign, suffix, Show D-PRS, Send D-PRS
+#elif CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
 #define MYR_DSTAR	"down down down "	// D-STAR callsign, suffix, D-PRS position
 #elif CONFIG_DSTAR
 #define MYR_DSTAR	"down down "
@@ -632,16 +634,27 @@ static const flow_t flows[] = {
 	{ "M17 call on Large text Home: not when not played", "ok 7 2 down down down down down ok long:back dlmode:m17",
 	  "m17rx:N1ABC,@ALL,7,1", "screen=home shows=M17_1W hides=N1ABC", 0, false },
 #if CONFIG_DSTAR
-	// D-STAR (dstar.md 9): receive only. The chips say so; a call names its caller and UR, the slow-data message takes
-	// the talk line while heard; FM's quick tiles say FM only
+	// D-STAR (dstar.md 9): the chips say RX only without transmit (11); a call names its caller and UR, the slow-data
+	// message takes the talk line while heard; FM's quick tiles say FM only
+#if CONFIG_DSTAR_TX
+	{ "D-STAR channel shows its mode", "dstar dlmode:dstar", "", "mode=dstar screen=home shows=D-STAR hides=RX_only hides=No_tone",
+	  0, false },
+#else
 	{ "D-STAR channel shows its mode", "dstar dlmode:dstar", "", "mode=dstar screen=home shows=D-STAR shows=RX_only hides=No_tone",
 	  0, false },
+#endif
 	{ "D-STAR home: a call", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ", "screen=home shows=N1ABC", 0, false },
 	{ "D-STAR home: the message", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ,-,-,Hello_D-STAR",
 	  "screen=home shows=N1ABC shows=Hello_D-STAR", 0, false },
 	{ "D-STAR home: after the call", "dstar dlmode:dstar dstarrx:N1ABC,CQCQCQ", "dstarend", "screen=home hides=N1ABC", 0,
 	  false },
 	{ "D-STAR quick 3: FM only", "dstar dlmode:dstar", "quick 3", "toast=FM_only:_this_is_D-STAR", 2, false },
+#if CONFIG_DSTAR_TX
+	// No callsign to send as (dstar.md 11.2): Home says so on the talk line; a call heard still takes it
+	{ "D-STAR home: no callsign", "dstar dlmode:dstar", "dstarnocall", "screen=home shows=No_callsign", 0, false },
+	{ "D-STAR home: no callsign, a call", "dstar dlmode:dstar dstarnocall", "dstarrx:N1ABC,CQCQCQ,-,-,Hello_D-STAR",
+	  "screen=home shows=Hello_D-STAR hides=No_callsign", 0, false },
+#endif
 	{ "Stored D-STAR channel shows its mode", "dstar chkind:3,dstar,DSTAR_REF dlpos:3 dlmode:dstar", "",
 	  "screen=home shows=D-STAR", 0, false },
 #endif
@@ -2105,8 +2118,12 @@ static const flow_t flows[] = {
 	{ "S D-STAR rows dimmed without D-STAR", "ok 7 0 " MYR_NXDN MYR_P25 "down down down", "ok",
 	  "screen=group toast=Not_on_this_radio", 1, false },
 #if CONFIG_APRS && CONFIG_POSITION
-	{ "S D-PRS position toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down", "ok",
-	  "screen=group focus=D-PRS_position shows=On writes=1", 1, true },
+	{ "S Show D-PRS toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down", "ok",
+	  "screen=group focus=Show_D-PRS shows=On writes=1", 1, true },
+#if CONFIG_DSTAR_TX
+	{ "S Send D-PRS toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down down", "ok",
+	  "screen=group focus=Send_D-PRS shows=On writes=1", 1, true },
+#endif
 #endif
 #endif
 	{ "S About from My radio", "ok 7 0 " MYR_IDS "down down down " MYR_MIC, "down ok", "screen=about shows=Build:", 2,

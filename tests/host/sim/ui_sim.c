@@ -2301,6 +2301,16 @@ bool ui_svc_set_dstar_dprs(bool on)
 	sim_rec.codeplug_writes++;
 	return true;
 }
+#if CONFIG_DSTAR_TX
+static bool sim_dstar_dprs_tx;	// Send D-PRS, the same way
+bool ui_svc_dstar_dprs_tx(void) { return sim_dstar_dprs_tx; }
+bool ui_svc_set_dstar_dprs_tx(bool on)
+{
+	sim_dstar_dprs_tx = on;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
 #endif
 #if CONFIG_P25
 static uint32_t sim_p25_unit;	// the same for P25 (0: the DMR ID's)
@@ -2324,6 +2334,9 @@ static void sim_names_reset(void)
 	sim_names[UI_NAME_DSTAR_CALL][0] = sim_names[UI_NAME_DSTAR_SUFFIX][0] = '\0';
 #if CONFIG_DSTAR
 	sim_dstar_dprs = false;
+#if CONFIG_DSTAR_TX
+	sim_dstar_dprs_tx = false;
+#endif
 #endif
 #if CONFIG_M17
 	sim_m17_dest[0] = '\0';
@@ -4862,6 +4875,14 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+#if CONFIG_DSTAR_TX
+	if (strcmp(t, "dstarnocall") == 0) {	// no callsign to send as (radio_dstar.h): PTT would be refused
+		view.dstar.flags |= RADIO_DSTAR_NO_CALL;
+		changed();
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "dstarrx") == 0) {	// a D-STAR call: my,ur[,suffix[,rpt1[,msg[,lat,lon]]]]
 		char my[9] = "", ur[9] = "", sfx[5] = "", rpt1[9] = "", msg[21] = "";
 		long lat = 0, lon = 0;
@@ -4875,8 +4896,10 @@ static bool run_token(char *t, char *err, size_t len)
 			*p = *p == '_' ? ' ' : *p;
 		for (char *p = rpt1; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
+		uint8_t keep = view.dstar.flags & RADIO_DSTAR_NO_CALL;	// a setting, not the call's
+
 		memset(&view.dstar, 0, sizeof view.dstar);
-		view.dstar.flags = (uint8_t)(RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
+		view.dstar.flags = (uint8_t)(keep | RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
 					     (n >= 4 && strcmp(rpt1, "-") != 0 ? RADIO_DSTAR_RPT : 0) |
 					     (n >= 7 ? RADIO_DSTAR_POS : 0));
 		strcpy(view.dstar.my, my);

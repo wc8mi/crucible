@@ -28,6 +28,7 @@ WATCHDOG = "restarts a radio that stops; the Problems page describes the restart
 # short names for the features table, where the name in config/features.mk is long
 M17 = "M17 voice (Codec 2 3200)"
 DSTAR = "D-STAR DV receive"
+DSTAR_TX = "D-STAR DV transmit"
 YSF = "YSF DN voice"
 YSF_VW = "YSF VW and V/D mode 1"
 NXDN = "NXDN voice, 4800 and 9600 bit/s"

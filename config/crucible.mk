@@ -43,9 +43,10 @@ MAXIMAL_SKIP += BACKLIGHT_TEST
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
-# D-STAR DV receive (u101, docs/spec/dstar.md): on in every Crucible build where P25 is, since it plays its voice
-# through P25's voice path (the 2400 bit/s decoder follows it). Receive only. CONFIG_DSTAR=n on the command line builds
-# without it; CI builds that too (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
+# D-STAR DV (u101, docs/spec/dstar.md): on in every Crucible build where P25 is, since its voice runs through P25's
+# voice path (the 2400 bit/s codec follows it). Transmit (CONFIG_DSTAR_TX, u130) follows it on every radio (KF8S
+# 2026-12-04): about 4.8 KB of flash on STM32, 5.5 KB on HR_C7000. CONFIG_DSTAR=n or CONFIG_DSTAR_TX=n on the command line builds without; CI builds
+# both (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
 CONFIG_DSTAR ?= $(CONFIG_P25)
 
 # Voice prompts from a voice pack (u80, ADR 011, docs/spec/voice-prompts.md): on in every Crucible build of a radio
