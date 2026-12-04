@@ -109,6 +109,42 @@ GatewayPort=17010
 The radio reports its name, the model and the firmware version as before, followed by " M17 v1.6.0".
 That text is what an M17 host looks for to use M17; it is not the radio's version.
 
+## NXDN
+
+Radios that have NXDN can also be an NXDN hotspot ([feature matrix](../feature-matrix.md): built with
+`CONFIG_HOTSPOT_NXDN`). The radio sends the host's NXDN frames on air and passes what it hears to the host; the host
+codes and decodes everything. It speaks NXDN48 (4800 bit/s, 6.25 kHz), the rate MMDVMHost uses. Any MMDVMHost with
+NXDN works, with NXDNGateway for the network. This is tested on the host only so far, not on air.
+
+For an NXDN hotspot, turn DMR off and NXDN on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[NXDN]
+Enable=1
+RAN=1
+
+[NXDN Network]
+Enable=1
+Protocol=Icom
+LocalAddress=127.0.0.1
+LocalPort=14021
+GatewayAddress=127.0.0.1
+GatewayPort=14020
+```
+
+- `RAN` is the radio access number of the radios nearby (0-63). The host checks it, not the radio.
+- `TXHang` and `[Modem] NXDNTXLevel` are accepted and not used: the radio unkeys a short time after the host's last
+  frame, and NXDN's deviation is fixed.
+- `[NXDN Network]` points at NXDNGateway (its default ports shown). Set the reflector in the gateway.
+- With DMR and NXDN both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for an NXDN hotspot.
+- MMDVM SFR still works with NXDN enabled.
+
 ## Starting
 
 The radio enters hotspot mode by itself when the host opens the port and sends its first MMDVM request. The screen
@@ -133,6 +169,15 @@ As an M17 hotspot the screen shows M17 instead of DMR:
   the radio joined late, without its first frame, doesn't change it.
 
 The color code the host sends in an M17-only set-up is its `[DMR] ColorCode` (1 unless set), unused while DMR is off.
+
+As an NXDN hotspot the screen shows NXDN the same way:
+
+<img src="../ux/screens/160x120i5/hotspot_nxdn.png" width="200" alt="The hotspot screen as an NXDN hotspot">
+
+- NXDN as the mode, in the status bar on screens tall enough to show it;
+- "RAN" and the radio access number of the last NXDN call instead of the color code, after the first call;
+- the last NXDN call: "RF" or "Net", the caller's unit ID, an arrow and the group or unit called. A call the radio
+  joined late shows when it ends.
 
 **OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
 row.
