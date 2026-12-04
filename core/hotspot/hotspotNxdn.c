@@ -66,7 +66,7 @@ static uint8_t net_buf[NXDN_FRAME_BYTES];
 static struct {
 	uint16_t src, dst;
 	uint8_t ran;
-	bool from_net;
+	bool from_net, group;
 	uint8_t serial, shown;
 } last_call;
 
@@ -206,6 +206,7 @@ static __attribute__((noinline)) void note_frame(const uint8_t *frame, bool from
 	last_call.dst = v.dst;
 	last_call.ran = (nxdn_sacch_get(frame, NULL, &w, sacch) >= 0) ? NXDN_SR_RAN(sacch[0]) : last_call.ran;
 	last_call.from_net = from_net;
+	last_call.group = (v.call_type == NXDN_CALL_GROUP) || (v.call_type == NXDN_CALL_BROADCAST);
 	last_call.serial++;
 }
 
@@ -243,6 +244,7 @@ static bool view(hotspot_view_t *v)
 	last_call.shown = last_call.serial;
 	v->air_call = true;
 	v->air_from_net = last_call.from_net;
+	v->air_group = last_call.group;
 	v->air_code_name = "RAN";
 	v->air_code = last_call.ran;
 	id_text(v->air_src, last_call.src);

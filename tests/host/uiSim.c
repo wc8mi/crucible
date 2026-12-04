@@ -308,6 +308,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot", "hotspot:on" },
 #if CONFIG_HOTSPOT_AIR
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
+	{ "hotspot_nxdn", "hotspot:nxdn" },	// the NXDN mode holds the radio: NXDN, its RAN and last call by ID
 #endif
 };
 
@@ -414,6 +415,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_hotspot_tx", "hotspot:on pttdown" },
 #if CONFIG_HOTSPOT_AIR
 	{ "w_hotspot_m17", "hotspot:m17" },
+	{ "w_hotspot_nxdn", "hotspot:nxdn" },
 #endif
 };
 

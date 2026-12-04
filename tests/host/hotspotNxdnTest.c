@@ -839,7 +839,7 @@ static void test_screen(void)
 	run(20);
 	hotspot_get_view(&v);
 	CHECK(v.air_call && v.air_from_net && v.air_code_name != NULL && strcmp(v.air_code_name, "RAN") == 0);
-	CHECK(v.air_code == 5 && strcmp(v.air_src, "1234") == 0 && strcmp(v.air_dst, "65000") == 0);
+	CHECK(v.air_code == 5 && strcmp(v.air_src, "1234") == 0 && strcmp(v.air_dst, "65000") == 0 && v.air_group);
 	hotspot_nxdn_get_stats(&x);
 	CHECK(x.vcall_ok == 2 && x.vcall_bad == 0);	// the VCALL frame and the TX_REL frame
 	run(1500);

@@ -265,6 +265,7 @@ static bool view(hotspot_view_t *v)
 	last_call.shown = last_call.serial;
 	v->air_call = true;
 	v->air_from_net = last_call.from_net;
+	v->air_group = false;		// call signs: no talkgroup
 	v->air_code_name = "CAN";
 	v->air_code = last_call.can;
 	m17_addr_decode(last_call.src, v->air_src);

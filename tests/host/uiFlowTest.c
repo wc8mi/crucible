@@ -1629,6 +1629,9 @@ static const flow_t flows[] = {
 	// is in the strip only where the title doesn't share it: checked on 240x320 below)
 	{ "15 M17 hotspot shows its CAN and last M17 call", "hotspot:m17", "",
 	  "screen=hotspot shows=CAN_0 shows=OH6HL shows=ALL hides=CC1 hides=9991234", 0, false },
+	// The NXDN mode holding the radio: the last call's RAN and IDs, nothing of the DMR session's
+	{ "15 NXDN hotspot shows its RAN and last NXDN call", "hotspot:nxdn", "",
+	  "screen=hotspot shows=RAN_1 shows=4001 shows=TG_65000 hides=CC1 hides=9991234 hides=CAN", 0, false },
 #endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
@@ -4947,6 +4950,11 @@ int main(int argc, char **argv)
 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 		if (!sim_run("hotspot:m17 expect:screen=hotspot expect:shows=M17 expect:hides=DMR", err, sizeof err)) {
 			printf("FAIL M17 hotspot strip shows M17: %s\n", err);
+			fails++;
+		}
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:nxdn expect:screen=hotspot expect:shows=NXDN expect:hides=DMR", err, sizeof err)) {
+			printf("FAIL NXDN hotspot strip shows NXDN: %s\n", err);
 			fails++;
 		}
 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
