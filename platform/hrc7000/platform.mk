@@ -31,6 +31,10 @@ RTOS := third_party/FreeRTOS-Kernel
 # the placement check after each link (tools/check_ram_placement.py) fails otherwise
 HRC_RAM_BY_FILE := drivers/modem/hrc7000/hrc7000_dmr.c drivers/modem/hrc7000/hrc7000_bs.c platform/hrc7000/dmr_glue.c
 LTO_EXCLUDE += $(HRC_RAM_BY_FILE)
+# LTO inlines across files, so some tasks' deepest chains grow (make stack-check, dm32 and db25d, bytes): radio +452,
+# host +224..280, start +208 (db25d's went 56 over), m17b +176. Each gets that back in words; 1,128 bytes of RTOS
+# heap in all, which the boards' heaps add (freertos_board.h) from the SRAM LTO frees (about 2 KB)
+MCU_DEFS += -DRADIO_TASK_STACK_DMR=892 -DHOSTLINK_TASK_STACK_DEBUGLINK=822 -DSTART_TASK_STACK=708 -DM17_BENCH_STACK=556u
 PLACEMENT_CHECK = python3 tools/check_ram_placement.py --map $(TARGET).map --lto $(LTO) \
 	--lto-exclude '$(LTO_EXCLUDE)' $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
 
