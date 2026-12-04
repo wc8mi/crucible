@@ -706,6 +706,48 @@ static void test_cjk_layout(void)
 #endif
 
 #if CONFIG_LANG_ZH
+// A text page's "Label: value" lines show the label dim, and a CJK catalog's labels end with the fullwidth colon
+// (U+FF1A): About's Chinese labels were drawn bright, as if they were values. The rule is the ASCII one: the colon
+// followed by a space or the line's end, so "NXDN：在..." (a message, no space) stays one bright line
+static void test_cjk_text_page_labels(void)
+{
+	radio_view_t v;
+	ui_state_t s;
+	uint16_t first = 0;
+	CHECK(gfx_init(&disp));
+	uint8_t zh = lang_find('z' << 8 | 'h');
+	CHECK(lang_set(zh));
+	ui_layout_init();
+	ui_theme_set(0);
+	base_view(&v);
+	memset(&s, 0, sizeof s);
+	ui_draw_text_page(&v, &s, "About", "\xE5\x9B\xBA\xE4\xBB\xB6\xEF\xBC\x9A Crucible\n"	// 固件： Crucible
+		"MCU: STM32\n" "NXDN\xEF\xBC\x9A\xE5\x9C\xA8\n", &first, true);	// NXDN：在
+	const font_t *f = ui_layout.tiny;
+	int lab_w = 3 * CJK_FONT_W;	// 固件：
+	// count a row's pixels of each color in [x0, x1)
+	unsigned n[3][2] = { { 0 } };
+	for (int row = 0; row < 3; row++) {
+		int x1 = row == 1 ? 4 * f->w : lab_w;	// "MCU:" or the first three characters
+		for (int y = row * f->h; y < (row + 1) * f->h; y++)
+			for (int x = 0; x < x1; x++) {
+				color_t c = gfx_get_pixel(x, y);
+				n[row][0] += c == ui_col.dim;
+				n[row][1] += c == ui_col.fg;
+			}
+	}
+	CHECK(ui_col.dim != ui_col.fg);
+	// dim text never makes a fully bright pixel (an anti-aliased edge may blend to the dim color, so only bright counts)
+	CHECK(n[0][0] > 0 && n[0][1] == 0);	// 固件： dim
+	CHECK(n[1][0] > 0 && n[1][1] == 0);	// MCU: dim, as before
+	CHECK(n[2][1] > 0);			// NXDN：在 bright: no space after the colon
+	CHECK(lang_set(LANG_ENGLISH));
+	gfx_init(&disp);
+	ui_layout_init();
+}
+#endif
+
+#if CONFIG_LANG_ZH
 // ui_text_cells and sb_cut_text with a CJK catalog: a CJK character is two display cells, and a cut never splits one.
 // A Chinese name the talk line must truncate stays whole or drops whole
 static void test_text_cells(void)
@@ -763,6 +805,7 @@ int main(void)
 	mkdir("out", 0755);
 #if CONFIG_LANG_ZH
 	test_text_cells();
+	test_cjk_text_page_labels();
 #else
 	// without a CJK catalog the text layer draws each UTF-8 byte as one Latin-1 character: a 3-byte one is three cells
 	CHECK(ui_text_cells("\xE4\xB8\xAD") == 3);

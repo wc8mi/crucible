@@ -528,7 +528,7 @@ the two radios.
 | DMR_START | TX | |
 | DMR_SHORTLC | TX | |
 | DMR_ABORT | TX | |
-| SEND_CWID | TX only when TX is not keyed (it is a normal FM ID: SET_ROLE 0 first, then back to 1, or skip CW ID) | the halves only key CW in role normal |
+| SEND_CWID | TX | the TX half sends the ID inside its role and answers at once: ACK when it is unkeyed with empty buffers and out of its cool-down, else NAK 5. Its answer goes up. While the ID is sent its slot clock stops (STATUS flag 08 clear) and its own TX flag and zero space hold MMDVMHost back; the bridge holds the uplink until the clock runs again and a new epoch is out (8.5) |
 | DMR_ALOHA, other modes | NAK 2 from the host | |
 
 ### 8.3 The virtual status
@@ -585,8 +585,18 @@ mmdvmhost.service (`Wants=` and `After=` the bridge, `Restart=on-failure` for an
 When a radio fails (no TIME for 3 s, a role lost, a malformed reply, a serial write stalled 0.5 s) the bridge unkeys
 the TX half (DMR_START 00, SET_MODE idle: MMDVMHost's own unkey can't reach it while upstream is ignored) and goes
 silent, so MMDVMHost resets after 2 s and retries every 5 s. Each restart asks the RX half first and sends the TX half
-nothing more until the RX half answers, so the TX half's 2 s host-silence unkey isn't reset. SEND_CWID is ACKed and
-dropped with a warning (CW ID in role normal is not written yet).
+nothing more until the RX half answers, so the TX half's 2 s host-silence unkey isn't reset.
+
+On a stop (SIGTERM from `systemctl stop`, or Ctrl-C) the bridge sends the same unkey, then SET_ROLE normal to both
+halves, without waiting for replies (`SplitBridge.stop`). Neither radio waits out its 2 s host silence or a lease, and
+both are ordinary radios again at once. No restart follows.
+
+The TX half's ACK of SEND_CWID starts the ID (4.1), so the bridge holds the uplink from that ACK, and also whenever
+the TX half's STATUS shows its slot clock stopped (flag 08 clear). While it holds, it asks for the TX half's STATUS
+every 250 ms. When the clock runs again it relays a new epoch, as after a retune, and then lets the uplink go on. A
+clock that stopped and ran again between two polls still gets that epoch, since the ACK marked it stopped. A stop seen
+during a retune is covered by the retune's own epoch: no second one follows. A clock stopped for 190 s while TIME
+still answers (the role's max_key, 180 s, cuts any ID before then) takes the pair down, as a lost radio does.
 
 | Test | What |
 |---|---|

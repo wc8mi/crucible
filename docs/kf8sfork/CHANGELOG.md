@@ -32,7 +32,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Two radios as one duplex repeater** (Regula u133). `tools/split_duplex_bridge.py` makes two radios in split duplex
   roles, one receiving and one transmitting, into one duplex MMDVM modem for MMDVMHost or Pi-Star, over MMDVMHost's
   UDP modem. systemd units start it before MMDVMHost. If a radio stops, the bridge unkeys the transmitter and
-  MMDVMHost waits until the pair is back. The Repeater page tells how to set it up. No CW ID yet. Untested on the
+  MMDVMHost waits until the pair is back. The Repeater page tells how to set it up. MMDVMHost's CW ID goes out on the
+  transmitting radio after the repeater unkeys. Untested on the
   radios.
 - **A duplex repeater's transmit radio counts toward the duty limit** (Regula u137). In a two-radio repeater, the
   transmitting radio's time on air now fills the hotspot's duty cycle count, as one radio's does. A full count stops

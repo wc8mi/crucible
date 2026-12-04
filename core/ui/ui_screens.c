@@ -4773,12 +4773,15 @@ static int wrap_text(const font_t *f, const char *t, int y, int y_end, bool draw
 }
 
 // The length of a text line's "Label:" (colon included) when the line starts with one: a colon within its first 20
-// characters followed by a space or the line's end. 0 when it has none
+// bytes followed by a space or the line's end. 0 when it has none. A CJK catalog ends its labels with the fullwidth
+// colon (U+FF1A, three bytes of UTF-8), under the same rule
 static size_t label_len(const char *t)
 {
 	for (size_t n = 0; n < 20 && t[n] != 0 && t[n] != '\n'; n++) {
-		if (t[n] == ':')
-			return t[n + 1] == ' ' || t[n + 1] == '\n' || t[n + 1] == 0 ? n + 1 : 0;
+		// byte by byte, so a line that ends early is never read past
+		size_t c = t[n] == ':' ? 1 : (t[n] == '\xEF' && t[n + 1] == '\xBC' && t[n + 2] == '\x9A') ? 3 : 0;
+		if (c != 0)
+			return t[n + c] == ' ' || t[n + c] == '\n' || t[n + c] == 0 ? n + c : 0;
 	}
 	return 0;
 }

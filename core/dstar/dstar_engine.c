@@ -291,8 +291,12 @@ void dstar_engine_view(const dstar_engine_t *e, dstar_engine_view_t *out)
 	out->tx_filler = v.tx_filler;
 #if CONFIG_DSTAR_TX
 	out->tx_frames = e->tx.frames;
+	out->tx_slow_hdr = e->tx.slow_hdr;
+	out->tx_slow_msg = e->tx.slow_msg;
+	out->tx_slow_dprs = e->tx.slow_dprs;
 #else
 	out->tx_frames = 0;
+	out->tx_slow_hdr = out->tx_slow_msg = out->tx_slow_dprs = 0;
 #endif
 	out->stats = e->stats;
 }

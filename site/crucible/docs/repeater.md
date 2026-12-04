@@ -133,7 +133,9 @@ repeater starts again.
 
 A radio near the repeater must send a repeater wake-up before its call. A radio set for a repeater channel does this.
 
-The bridge does not send a CW ID yet. If MMDVMHost asks for a CW ID, the bridge writes a warning in its log.
+The bridge sends a CW ID from MMDVMHost to the radio that transmits. The radio sends the ID only when it does not
+transmit a call and is not in its cool-down; then MMDVMHost tries again later. During the ID, the repeater does not
+pass calls.
 
 Keep the two antennas apart, and use two frequencies far apart in the band. A transmitter near a receiver can make
 the receiver deaf.

@@ -49,6 +49,7 @@ class SimRadio:
         self.p = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         self.out = []           # (host µs emitted, frame)
         self.air = []           # dicts
+        self.cw = []            # (h, callsign) of each CW ID keyed
         self.last_down = 0.0    # in-order delivery of host frames
         self.cmd(f"s {self.modem(h0)}", h0)
 
@@ -71,6 +72,8 @@ class SimRadio:
             if r.startswith("o "):
                 _, m, hx = r.split(" ")
                 self.out.append((self.host_of(int(m), h), bytes.fromhex(hx)))
+            elif r.startswith("c "):
+                self.cw.append((h, r[2:]))
             elif r.startswith("a "):
                 f = r.split(" ")
                 self.air.append({"counter": int(f[1]), "t": int(f[2]), "ts": int(f[3]), "kind": int(f[4]),

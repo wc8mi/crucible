@@ -59,6 +59,7 @@ typedef struct {
 	uint32_t rx_calls, tx_calls;
 	uint32_t tx_filler;	// silence frames sent because the encoder had none ready
 	uint32_t tx_frames;	// voice frames of the transmission in hand, or the last
+	uint32_t tx_slow_hdr, tx_slow_msg, tx_slow_dprs;	// ... of them, carrying the header, message, D-PRS
 	dstar_engine_stats_t stats;
 } dstar_engine_view_t;
 
