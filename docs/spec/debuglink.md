@@ -1131,7 +1131,7 @@ tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, li
 
 | Op | Name | Arguments | Reply after the status |
 |---|---|---|---|
-| 0 | INFO | none | key=value text: `patune.unit`, `patune.rows`, `patune.levels`, `patune.bands`, per row r `patune.row.<r>.name`, per band b `patune.<b>.name`, `patune.<b>.points`, `patune.<b>.hz` (the points' frequencies in Hz separated by `\|`), `patune.<b>.min`, `patune.<b>.max`, `patune.<b>.ignored` (1: the stored values failed the check at use and the factory values apply) |
+| 0 | INFO | none | key=value text: `patune.unit`, `patune.rows`, `patune.levels`, `patune.bands`, per row r `patune.row.<r>.name`, per band b `patune.<b>.name`, `patune.<b>.points`, `patune.<b>.hz` (the points' frequencies in Hz separated by `\|`), `patune.<b>.min`, `patune.<b>.max`, `patune.<b>.ignored` (1: the stored values failed the check at use and the factory values apply), `patune.<b>.first_min` (only when above `min`: the lowest value the first row may hold, factory or own, for the levels it gives to transmit; COMMIT refuses a band under it) |
 | 1 | GET | band u8 | rows x points factory values, then rows x points own values (0xFFFF: none set), both row-major, then levels x points level drives (DAC counts in force now; 0xFFFF: the level can't transmit there) |
 | 2 | ROW | band u8, row u8, points values | none. One row of a band's new table, held until COMMIT. 0xFFFF at a point leaves the factory value in force there |
 | 3 | CLEAR | none | none. Every own value on every band is removed: the factory values apply. Drops held rows |
