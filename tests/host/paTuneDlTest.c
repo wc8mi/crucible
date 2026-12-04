@@ -42,8 +42,6 @@ static uint16_t factory(uint8_t b, uint8_t r, uint8_t i) { return (uint16_t)(60u
 static uint16_t own(uint8_t b, uint8_t r, uint8_t i) { return own_tab[b][r][i]; }
 static uint16_t level_drive(uint8_t b, uint8_t i, uint8_t l) { return (uint16_t)(1000u * (l + 1u) + 10u * i + b); }
 static bool ignored(uint8_t b) { return b == 1 && ignored_b; }
-static bool fixed_on;
-static bool level_fixed(uint8_t l) { return fixed_on && l != 1u; }
 static bool row_used(uint8_t b, uint8_t r) { return b != 1u || r != 0u; }
 
 static pa_tune_result_t set(uint8_t b, const uint16_t *v)
@@ -155,17 +153,13 @@ int main(void)
 	CHECK(has("patune.0.name=UHF\npatune.0.points=3\npatune.0.hz=400000000|410000000|420000000\n"));
 	CHECK(has("patune.0.min=28\npatune.0.max=218\npatune.0.ignored=0\n"));
 	CHECK(has("patune.1.hz=136000000|145500000\n") && has("patune.1.min=55\n") && has("patune.1.ignored=1\n"));
-	CHECK(has("patune.fixed=\n") && !has(".unused="));
+	CHECK(!has(".unused="));
 	CHECK(has("patune.1.ignored=1\npatune.1.first_min=56\n") && !has("patune.0.first_min"));
 	ignored_b = false;
 	// The rows no level uses, per band: only from a board with row_used
 	tune.row_used = row_used;
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.0.unused=\n") && has("patune.1.unused=0\n"));
 	tune.row_used = NULL;
-	// The levels the rows don't make: listed by number
-	fixed_on = true;
-	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
-	fixed_on = false;
 
 	// A band's values: factory, own (none yet), level drives
 	const uint8_t get0[] = { DL_PATUNE_OP_GET, 0 }, get1[] = { DL_PATUNE_OP_GET, 1 }, get2[] = { DL_PATUNE_OP_GET, 2 };

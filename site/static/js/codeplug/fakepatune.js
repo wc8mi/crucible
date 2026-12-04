@@ -29,8 +29,7 @@ export const UNUSED_ROWS = [[], [0, 1, 2]];
 const LEVELS = 6;
 
 export class FakePaTune {
-	constructor({ ignored = [], fixed = [], factory = [], unused = [] } = {}) {
-		this.fixed = fixed;	// the levels whose drive the rows don't make
+	constructor({ ignored = [], factory = [], unused = [] } = {}) {
 		this.bands = BANDS.map((b, i) => {
 			const f = factory[i] ? factory[i].map((r) => [...r]) : b.factory;
 			return { ...b, factory: f, own: f.map((r) => r.map(() => NONE)), ignored: ignored.includes(i), unused: unused[i] || null };

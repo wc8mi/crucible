@@ -2826,8 +2826,6 @@
  "editor.patune.band_factory": "Usar los valores de fábrica en esta banda",
  "editor.patune.levels": "Excitación de cada nivel de potencia ahora",
  "editor.patune.levels_help": "La radio los calcula a partir de las filas. Muestran los valores en uso ahora, no los de la tabla de arriba.",
- "editor.patune.fixed": "Fija",
- "editor.patune.fixed_note": "Los niveles de potencia {levels} tienen una excitación fija. Las filas no los cambian.",
  "editor.patune.unused": "sin uso",
  "editor.patune.unused_note": "En {band}, ningún nivel de potencia sale de las filas {rows}. La radio no admite valores en ellas, así que solo se muestran sus valores de fábrica.",
  "editor.patune.why_unused": "{cell}: {value} está en una fila que ningún nivel de potencia usa. La radio rechaza un valor aquí.",
@@ -2847,6 +2845,6 @@
  "editor.patune.working": "Enviando a la radio…",
  "editor.patune.stored": "La radio guardó tus valores. Mide la potencia antes de usar la radio en el aire.",
  "editor.patune.cleared": "La radio vuelve a usar sus valores de fábrica.",
- "editor.patune.err_values": "La radio no aceptó los valores: un valor está fuera de rango o una fila no es mayor que la fila de arriba. La radio no los guardó.",
+ "editor.patune.err_values": "La radio no aceptó los valores: un valor está fuera de rango, una fila no es mayor que la fila de arriba, o el nivel de potencia más bajo tendría muy poca excitación para transmitir. La radio no los guardó.",
  "editor.patune.err_refused": "La radio no guardó los valores. Puede estar transmitiendo o no pudo escribirlos. Inténtalo de nuevo cuando la radio no transmita."
 }

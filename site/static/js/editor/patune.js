@@ -280,8 +280,6 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			info.bands[band].ignored ? h("p", { class: "notice warn" }, t("editor.patune.ignored_help")) : null,
 			h("p", { class: "small" }, t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit }),
 				rowMin(b, 0) > b.min && rowUsed(b, 0) ? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
-			fixed.size ? h("p", { class: "small muted patune-fixed-note" }, t("editor.patune.fixed_note",
-				{ levels: [...fixed].sort((x, y) => x - y).map((l) => String(l + 1)).join(", ") })) : null,
 			(b.unused || []).length ? h("p", { class: "small muted patune-unused-note", id: "patune-unused-note" }, t("editor.patune.unused_note",
 				{ band: b.name, rows: b.unused.map((r) => info.rows[r].replace(/ /g, "\u00a0")).join(", ") })) : null,	// "5 W" kept on one line
 			h("p", { class: "small muted" }, t("editor.patune.caption", { band: b.name })),

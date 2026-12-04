@@ -1509,13 +1509,13 @@ written.
 | Rows | low, mid, high (11.2), lowest drive first |
 | Points | the five points of 11.3 per band: 136, 145.5, 155, 164.5, 174 MHz and 400, 417.5, 435, 452.5, 470 MHz |
 | Unit | the row byte: × 16 is the DAC B drive of 11.3 |
-| Rows in use | VHF: all three. UHF: only high, because the levels over 500 mW are parts of the high row (11.4). An own value on UHF low or mid is refused; PATUNE INFO lists them as `unused` |
-| Fixed level | 500 mW: its drive is the fixed floor of 11.4, not made from the rows. PATUNE INFO lists it as `fixed` |
-| Range | the band's min to its cap. Min: the 500 mW floor at the band's top in row bytes, rounded up (VHF 58, UHF 55). Under it a row is below the lowest level on the whole band, and every level on it gets only the floor. The floor falls over the band, so a value from the min up can still be under it at a lower point: UHF high 55-67 at 400 MHz (the floor there is 1085, 67.8 bytes) puts every level at 500 mW there (`test_uhf_floor`) |
+| Rows in use | VHF: all three. UHF: only high, because every level is made from the high row there (11.4). An own value on UHF low or mid is refused; PATUNE INFO lists them as `unused` |
+| 500 mW | made from the rows in force like the others (11.4: the 1 W drive less a third of the step to 2.5 W), so a tuning moves it. At each point it must stay at or over the tuning floor, 994 (the highest swept drop-out, 934, and the 60 of margin the factory rows keep), or over the factory rows' own 500 mW there where that is lower: under the PA's turn-on it drops out, which a DMR burst re-keys every time. `DM32_TUNE_FLOOR_DAC`, `test_floor` |
+| Range | the band's min to its cap. Min: the tuning floor in row bytes, rounded up (63). The floor check is stricter: on the factory rows of `dm32PaTuneTest`, UHF high goes down to 168 at 400 MHz (500 mW 994); on VHF, where the factory 500 mW at 136 MHz is 956, the low row can't go lower and the mid row only one byte higher |
 | Cap | `DM32_PA_TUNE_MAX_VHF` / `DM32_PA_TUNE_MAX_UHF`; while that is 0, the highest byte of the band's factory high row. So a tuning cannot drive harder than the factory's top level |
-| Check at set | every value in range, none on a row not in use, and with the factory bytes where none is set, the rows in use rise at every point. Else the radio stores nothing |
+| Check at set | every value in range, none on a row not in use, and with the factory bytes where none is set, the rows in use rise at every point and 500 mW stays at or over its floor. Else the radio stores nothing |
 | Storage | the power tuning sector at 0x71F000 (10.1): 38-byte records, `D32P`, the 30 bytes (VHF low, mid, high, then UHF low, mid, high, 5 bytes each; 0 = the factory byte), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
-| Check at start-up | a band whose stored values fail the check at set is ignored, and the factory rows apply. PATUNE INFO says `ignored` |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and the factory rows apply. PATUNE INFO says `ignored` (`patune.<b>.ignored=1`), and the Codeplug Editor's Power tuning shows it on the band. A table stored by a firmware with a fixed 500 mW (UHF high under 168 here) is ignored this way (`test_floor_ignored`) |
 | Without calibration | nothing can be set: the band's range is empty, and the levels stay those of 11.4 without calibration |
 | Back to factory | an all-zero record |
 
