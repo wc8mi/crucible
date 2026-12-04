@@ -115,6 +115,8 @@ it fits. The radio keeps this setting across power off. It keeps **Settings > Di
 On a P25 or NXDN channel the second line shows the mode and power until a call comes in. During a call it shows the
 call's talk group ("TG 8501"), with the contact's name when the talk group is in Contacts ("TG 8501 Law 1", or
 "Law 1" with **Talkgroup name first** on). In dual watch, the channel that receives keeps the caller below its name.
+On an M17 channel a call played shows its caller and destination ("N1ABC→#ECHO"), or the caller alone in a call to
+all.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
 
