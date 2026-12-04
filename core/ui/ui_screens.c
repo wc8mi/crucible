@@ -1496,12 +1496,16 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "CAN ");
-		if ((v->m17.flags & RADIO_M17_ANY) != 0)
+		// While a call is heard, its CAN, in the receive color: an "Other CAN" call then says which (m17.md 6.4)
+		bool heard = (v->m17.flags & RADIO_M17_RX) != 0 && v->m17.src[0] != '\0';
+		if (heard)
+			sb_u32(&b, v->m17.can, 1);
+		else if ((v->m17.flags & RADIO_M17_ANY) != 0)
 			sb_chr(&b, '*');
 		else
 			sb_u32(&b, v->m17.run_can, 1);
 		if (x + gfx_text_width(f, buf) <= w)
-			gfx_text(f, x, y, buf, ui_col.fg);
+			gfx_text(f, x, y, buf, heard ? ui_col.rx : ui_col.fg);
 		return;
 	}
 #endif
@@ -3452,6 +3456,23 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_P25 || CONFIG_NXDN
 	if (large_air_dst(&b, v, s->label_first)) {
 		// (a P25 or NXDN call heard takes the line, as DMR's target does)
+	} else
+#endif
+#if CONFIG_M17
+	if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_PLAYED) != 0 && v->m17.src[0] != '\0') {
+		// An M17 call played takes it too: the caller, and where it calls unless that is everyone; the caller alone
+		// when both don't fit (m17.md 6.4)
+		bool dst = v->m17.dst[0] != '\0' && strcmp(v->m17.dst, "@ALL") != 0;
+		if (dst) {
+			sb_str(&b, TEXT_ALT_OPEN);
+			sb_str(&b, v->m17.src);
+			sb_str(&b, GLYPH_ARROW);
+			sb_str(&b, v->m17.dst);
+			sb_str(&b, TEXT_ALT_NEXT);
+		}
+		sb_str(&b, v->m17.src);
+		if (dst)
+			sb_str(&b, TEXT_ALT_CLOSE);
 	} else
 #endif
 	{
