@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (2026-12-03) |
+| Status | Accepted (2026-12-04, KF8S) |
 | Date | 2026-12-03 |
 | Milestone | 0.9.0 |
 | Decides | How a user steps through a DMR channel's talkgroups, how Home shows a call on a talkgroup that PTT does not send to, and what the call back key does on a second press. Other digital modes follow in a later record |
