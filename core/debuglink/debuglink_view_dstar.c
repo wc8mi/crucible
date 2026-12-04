@@ -60,6 +60,13 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 	// Transmissions, voice frames the encoder had none ready for (silence sent), the provider's underruns, symbols sent
 	dl_text(t, "dstar.tx_calls=%u\ndstar.tx_filler=%u\ndstar.tx_underruns=%u\ndstar.tx_syms=%u\n",
 		(unsigned)c.air.tx_calls, (unsigned)c.air.tx_filler, (unsigned)c.air.tx_underruns, (unsigned)c.air.tx_syms);
+	// What a transmission sends: a TX message set, Send D-PRS on, the last D-PRS line's length (0: none sent)
+	radio_dstar_tx_info_t ti;
+	radio_dstar_tx_info(&ti);
+	dl_text(t, "dstar.tx.msg=%u\ndstar.tx.dprs_on=%u\ndstar.tx.dprs_len=%u\n", ti.msg, ti.dprs_on, ti.dprs_len);
+	// The last transmission: voice frames, and those whose slow data carried the header, the message, D-PRS
+	dl_text(t, "dstar.tx.frames=%u\ndstar.tx.slow_hdr=%u\ndstar.tx.slow_msg=%u\ndstar.tx.slow_dprs=%u\n",
+		(unsigned)c.tx_frames, (unsigned)c.tx_slow_hdr, (unsigned)c.tx_slow_msg, (unsigned)c.tx_slow_dprs);
 #endif
 #else
 	(void)v;

@@ -62,6 +62,9 @@ typedef struct {
 	uint32_t positions;		// D-PRS positions taken
 	uint32_t v_frames, v_bad, v_bits, v_concealed, v_underruns, v_overflows;	// the voice path's
 	uint32_t begins, begin_fails;	// engine starts, and the ones refused (no provider, no fit, no memory)
+	// The transmission in hand, or the last: voice frames sent, and those whose slow data carried the header, the
+	// message, D-PRS (CONFIG_DSTAR_TX)
+	uint32_t tx_frames, tx_slow_hdr, tx_slow_msg, tx_slow_dprs;
 } radio_dstar_stats_t;
 
 #if CONFIG_DSTAR
@@ -104,6 +107,15 @@ void radio_dstar_stats(radio_dstar_stats_t *out);
 // The last message and position heard, past their calls (any task). False: none read this time (out zeroed)
 bool radio_dstar_last(radio_dstar_last_t *out);
 void radio_dstar_reset_stats(void);
+#if CONFIG_DSTAR_TX
+// What a transmission sends besides voice (any task, for the debug link): a TX message set, the Send D-PRS setting on,
+// and the length of the D-PRS line the last transmission carried (0: none, no position or the setting off)
+typedef struct {
+	bool msg, dprs_on;
+	uint8_t dprs_len;
+} radio_dstar_tx_info_t;
+void radio_dstar_tx_info(radio_dstar_tx_info_t *out);
+#endif
 #endif
 
 #endif
