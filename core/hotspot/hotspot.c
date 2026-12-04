@@ -943,6 +943,11 @@ bool hotspot_cwid(const uint8_t *callsign, uint8_t len)
 	return false;
 }
 
+bool hotspot_cw_busy(void)
+{
+	return (radio != NULL) && (radio->cw_busy != NULL) && radio->cw_busy();
+}
+
 static bool queue_item(const tx_item_t *it)
 {
 	dmr_tx_burst_t b;
@@ -1259,15 +1264,25 @@ bool hotspot_guard_cooling(void)
 }
 
 // The transmit guard: true while it holds the radio unkeyed (the cool-down). Times the key-ups of the simplex engine,
-// the SFR and the raw air modes; a split role times its own (and keys nothing while a cool-down runs)
+// the SFR and the raw air modes; a split role times its own key-up, but its air time fills the duty bucket, and a full
+// bucket starts the cool-down, in which the role unkeys and keys nothing (hotspot_guard_cooling)
 static bool guard_poll(uint32_t now_ms)
 {
 	bool split = false;
+	bool tx;
 
 #if CONFIG_HOTSPOT_SPLIT
 	split = !dmr_held && (alt_prio != NULL) && alt_prio->active();
 #endif
-	bool tx = !split && hotspot_transmitting();
+	if (split) {
+#if CONFIG_HOTSPOT_SPLIT
+		tx = (alt_prio->on_air != NULL) && alt_prio->on_air();
+#else
+		tx = false;
+#endif
+	} else {
+		tx = hotspot_transmitting();
+	}
 	uint32_t dt = guard_last_set ? (uint32_t)(now_ms - guard_last_ms) : 0;
 
 	guard_last_ms = now_ms;
@@ -1289,8 +1304,15 @@ static bool guard_poll(uint32_t now_ms)
 		changed();
 	}
 	if (split) {
-		guard_keyed = false;
-		return false;	// the split role polls on; its keying waits out a cool-down (hotspot_guard_cooling)
+		guard_keyed = false;	// the role times its own key-up (split-duplex.md 5.6)
+		if (!guard_cooling && tx && (guard_duty_pct < 100) && (guard_duty >= guard_duty_size)) {
+			stats.guard_duty_trips++;	// the role sees hotspot_guard_cooling and unkeys at its next poll
+			guard_cooling = true;
+			guard_cool_end = now_ms + guard_cool_ms;
+			view.cooling = true;
+			changed();
+		}
+		return false;	// the split role polls on; it unkeys and waits out a cool-down (hotspot_guard_cooling)
 	}
 	if (guard_cooling) {
 		return true;

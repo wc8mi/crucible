@@ -145,7 +145,7 @@ The host measures t4 when the reply arrives and estimates the offset radio minus
 before burst `ts`), its count and its time in the TX half's modem clock; **ts**: the outbound slot that started there
 (1 or 2); flags: 01 keyed, 02 the slot clock runs. Result 2 when not TX half or no slot clock runs yet. The TX half runs
 its slot clock from SET_ROLE 1 until the role ends, keyed or not, so one epoch holds for the whole role (re-read it
-after a retune, which restarts the clock: SET_FREQ). Successive outbound slots are period_ns apart on the TX half's
+after a retune, which restarts the clock: SET_FREQ, and after a CW ID, which stops it: 4.1). Successive outbound slots are period_ns apart on the TX half's
 crystal; the host measures the ratio of the two crystals (section 6).
 
 ### 3.5 SET_EPOCH (04), RX half
@@ -317,6 +317,7 @@ A burst that fails its CRC still gets its event (flag 01 clear), though no uplin
 | DMR_SHORTLC `1C <9 bytes>` | the CACH short LC, sent from the next 4-CACH boundary and repeated every 120 ms until replaced (section 5.3). ACKed |
 | DMR_ABORT `1E <slot>` | drop what is buffered for that slot (not yet on air). ACKed |
 | GET_STATUS | byte 5 flag 01 TX while keyed (and while buffered bursts wait); bytes 7 / 8 the free space of slot 1 / slot 2 less a margin of 2 (the hosts write while above 1); flag 08 TX overflow once after a NAK 5; nothing else changes |
+| SEND_CWID | the CW ID, in the role. NAK 5 while keyed, while a burst is buffered or scheduled, in a cool-down (the role's or the guard's) or during another ID. Else ACK at once; the slot clock stops (the role stays) and the radio keys the ID as in role normal (`mmdvm-protocol.md` 2.11: FM on f_out, at the role's capped level). During the ID: GET_STATUS TX set and no space, DMR_DATA NAK 5, INFO / STATUS flag 08 clear, GET_EPOCH result 2; SET_AT, STATUS and TIME answered as usual; a DMR_START 01 is kept and keys after it; SET_FREQ cuts it. Its time fills the guard's duty bucket (5.6). After it the slot clock starts again: a new epoch, or back onto the last ALIGN's grid (3.8). The host reads the epoch again once flag 08 is set (8.7). A radio that can't key CW ACKs and starts the clock again at once |
 
 ### 4.2 RX half
 
@@ -324,7 +325,7 @@ A burst that fails its CRC still gets its event (flag 01 clear), though no uplin
 |---|---|
 | SET_FREQ | the repeater pair: RX = f_in, TX = f_out (not used: this half never transmits) |
 | SET_CONFIG | color code of the inbound |
-| DMR_DATA1 / DMR_DATA2 | NAK 2 (receive only) |
+| DMR_DATA1 / DMR_DATA2, SEND_CWID | NAK 2 (receive only) |
 | DMR_START, DMR_SHORTLC, DMR_ABORT | ACKed, no effect |
 | GET_STATUS | flag 40 carrier detect while bursts are heard; flag 04 RX overflow when uplink frames were lost; space bytes 0 |
 | Uplink | every burst heard as DMR_DATA1 (labeled TS1) or DMR_DATA2 (TS2), framed as the simplex uplink frames them (`mmdvm-protocol.md` 2.8: headers, voice A-F with EMB and the call's embedded LC, terminators, data; late entry with a header made from the embedded LC; silence fill), RSSI bytes; DMR_LOST1 / DMR_LOST2 500 ms after the last burst of a call without a terminator, per slot |
@@ -422,6 +423,12 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
 - **Duty**: one key-up lasts at most max_key (default 180 s), then the TX half unkeys for the cool-down (default 20 s),
   during which DMR_DATA is NAKed with 2, DMR_START 01 is ignored and the INFO / STATUS flag 04 is set. A host that keeps
   a repeater up for long hangs should drop the key between calls (MMDVMHost duplex does after its mode hang).
+- **Duty budget**: the time keyed on the air (not a key-up waiting to start) fills the hotspot's duty bucket
+  ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15: the board's or the default duty and window). A full bucket starts the
+  guard's cool-down: the TX half unkeys at its next poll through the same path as the longest key-up (the buffers
+  dropped), and until the cool-down ends (at least its time, and the bucket half empty) the host sees what it sees in
+  the role's own: DMR_DATA NAKed with 2, TX_SCHED answered full, GET_STATUS with TX clear and no space, DMR_START 01
+  ignored, INFO / STATUS flag 04. `hs.guard_duty_trips` counts it; `hs.cooling` and `hs.duty_fill` show it.
 - The TX half also unkeys when the host goes silent for 2 s while keyed (no frame of any kind).
 
 ## 6. Time sync

@@ -392,6 +392,9 @@ back on the hotspot's RX frequency and the DMR keying armed. The TX flag stays s
 hotspot mode or SET_FREQ cuts the ID. Boards without `tx_tone` ACK and count it (`hs.cwid_unsent`, nothing keyed).
 Debug link: `hs.cw_*` in the `dmr_ext` view section.
 
+A split duplex TX half takes SEND_CWID in its role (`split-duplex.md` 4.1): its slot clock stops for the ID and starts
+again after it; the RX half answers NAK 2.
+
 ### 2.12 SERIAL (80), TRANSPARENT (90), QSO_INFO (91)
 
 - SERIAL: passthrough for a display attached to the modem; it may arrive
@@ -416,7 +419,8 @@ D-Star, YSF, P25, NXDN, M17 and POCSAG data: NAK 2 (M17 data: see [hotspot-m17.m
 
 A radio made for push-to-talk is not made for a hotspot's or a repeater's duty cycle. The simplex engine, the SFR
 (sfr.md) and the raw air modes ([hotspot-air.md](hotspot-air.md), M17) are held to the same limits. The split duplex
-TX half keeps its own guard ([split-duplex.md](split-duplex.md) 5.6) and keys nothing while this one's cool-down runs.
+TX half caps its own level and times its own key-up ([split-duplex.md](split-duplex.md) 5.6), but its time on the air
+fills this guard's duty bucket; a full bucket starts this cool-down, in which the TX half unkeys and keys nothing.
 
 | Limit | Default | What |
 |---|---|---|
