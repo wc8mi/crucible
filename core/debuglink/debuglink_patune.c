@@ -43,6 +43,9 @@ static void info(const hal_pa_tune_t *pt, dl_text_t *t)
 		}
 		dl_text(t, "\npatune.%u.min=%u\npatune.%u.max=%u\npatune.%u.ignored=%u\n", b, band->min, b, band->max, b,
 			pt->ignored != NULL && pt->ignored(b) ? 1u : 0u);
+		if (band->first_min > band->min) {
+			dl_text(t, "patune.%u.first_min=%u\n", b, band->first_min);
+		}
 	}
 }
 

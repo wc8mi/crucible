@@ -5,7 +5,10 @@
 // the dialog shows them beside the person's own, stores a whole band of own values, or removes them all (back to
 // factory). It goes in four steps in one dialog: the warnings, which a person accepts first; the table of one band at a
 // time; a review of every change before anything is stored; and its own confirmation for back to factory. The radio
-// checks every value again (range, rows rising at each point) and stores nothing it refuses.
+// checks every value again (range, rows rising at each point, every power level still transmitting) and stores nothing
+// it refuses. The dialog runs the same rules on the table as the radio will use it, own values over factory ones, so
+// a cell the radio would refuse is named before Review, a factory one too (u120: a factory row under the lowest drive
+// makes the radio refuse every table of that band, whatever the person types elsewhere).
 //
 // A file keeps a radio's own values as a backup (toFile, fromFile): a versioned JSON with the factory values beside
 // them, for reference only. Loading one only fills the boxes; Store in radio is still the only write, and a file's
@@ -15,29 +18,47 @@
 import { h, button, download as saveFile } from "../flasher/dom.js";
 import { openModal } from "./modal.js";
 
-// The problem with one value, or null: "range" (outside the band's min..max) or "order" (not higher than the row
-// below it at that point, with the factory value where there is no own one). own and factory are rows of point
-// values; own holds null where the factory value applies
+// The lowest value a row may hold: the band's min, and for the first row the radio's first_min where it tells one
+// (PATUNE INFO: the first row drives the lowest tuned level, which must drive over a fixed one under it)
+export const rowMin = (band, r) => (r === 0 ? Math.max(band.min, band.first_min || 0) : band.min);
+
+// The cells the radio would refuse, by "row,point", with the table as the radio uses it (own over factory; own and
+// factory are rows of point values, own null where the factory value applies). Each is {why, v, factory, lo, hi}:
+// why "range" (an own value outside min..max), "none" (no factory value: the radio transmits on no level here, so it
+// refuses the band), "first" (the first row under rowMin: its power level doesn't transmit) or "order" (not higher
+// than the row above it in the table, the one below it in drive); v the value, factory true when it is the factory's,
+// prev the value of the row above, lo..hi the values that would pass in that box with the rest as it is (lo > hi: none, a neighbor must move first)
 export function checkBand(band, factory, own) {
 	const bad = new Map();
+	const at = (r, i) => own[r][i] ?? factory[r][i];
+	const num = (v) => Number.isInteger(v);
+	const put = (r, i, why) => {
+		if (bad.has(`${r},${i}`)) return;
+		let lo = rowMin(band, r), hi = band.max;
+		if (r > 0 && num(at(r - 1, i))) lo = Math.max(lo, at(r - 1, i) + 1);
+		if (r + 1 < factory.length && num(at(r + 1, i))) hi = Math.min(hi, at(r + 1, i) - 1);
+		bad.set(`${r},${i}`, { why, v: at(r, i), factory: own[r][i] == null, prev: r > 0 ? at(r - 1, i) : null, lo, hi });
+	};
 	own.forEach((row, r) => row.forEach((v, i) => {
-		if (v != null && (!Number.isInteger(v) || v < band.min || v > band.max)) bad.set(`${r},${i}`, "range");
+		if (v != null && (!num(v) || v < band.min || v > band.max)) put(r, i, "range");
 	}));
 	for (let i = 0; i < band.hz.length; i++) {
-		for (let r = 1; r < factory.length; r++) {
-			const lo = own[r - 1][i] ?? factory[r - 1][i], hi = own[r][i] ?? factory[r][i];
-			if (lo != null && hi != null && hi <= lo && !bad.has(`${r},${i}`)) bad.set(`${r},${i}`, "order");
+		for (let r = 0; r < factory.length; r++) {
+			const v = at(r, i);
+			if (factory[r][i] == null) put(r, i, "none");
+			else if (r === 0 && num(v) && v < rowMin(band, 0)) put(r, i, "first");
+			else if (r > 0 && num(v) && num(at(r - 1, i)) && v <= at(r - 1, i)) put(r, i, "order");
 		}
 	}
 	return bad;
 }
 
-// A row's own values at pct percent of the factory ones, rounded and kept in the band's range; null where the result
-// is the factory value
-export function scaleRow(band, factoryRow, pct) {
+// A row's own values at pct percent of the factory ones, rounded and kept in the row's range (rowMin for row r);
+// null where the result is the factory value
+export function scaleRow(band, factoryRow, pct, r = 1) {
 	return factoryRow.map((f) => {
 		if (f == null) return null;
-		const v = Math.min(band.max, Math.max(band.min, Math.round((f * pct) / 100)));
+		const v = Math.min(band.max, Math.max(rowMin(band, r), Math.round((f * pct) / 100)));
 		return v === f ? null : v;
 	});
 }
@@ -205,7 +226,11 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 				...b.hz.map((hz) => h("th", { scope: "col" }, t("editor.patune.mhz", { mhz: mhz(hz) }))))),
 			h("tbody", {}, ...info.rows.map((name, r) => h("tr", {}, h("th", { scope: "row" }, name),
 				...b.hz.map((_, i) => cell(r, i))))));
-		const errBox = h("p", { class: "notice bad", "aria-live": "polite", hidden: true });
+		// the cells the radio would refuse, one line each: polite, it changes as the person types
+		const errHead = h("p", { class: "patune-bad-head" });
+		const errList = h("ul", { class: "patune-why" });
+		const errOther = h("p", {});
+		const errBox = h("div", { class: "notice bad patune-errors", "aria-live": "polite", hidden: true }, errHead, errList, errOther);
 		const picker = h("input", { type: "file", accept: ".json,application/json", hidden: true, id: "patune-file" });
 		picker.addEventListener("change", async () => {
 			const file = picker.files?.[0];
@@ -220,7 +245,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			if (!Number.isInteger(p) || p < 1 || p > 200) return say(t("editor.patune.bad_pct"), "bad");
 			say("");
 			const r = Number(rowPick.value);
-			own[r] = scaleRow(b, d.factory[r], p);
+			own[r] = scaleRow(b, d.factory[r], p, r);
 			for (const c of cells) if (c.r === r) c.input.value = own[r][c.i] == null ? "" : String(own[r][c.i]);
 			update();
 		});
@@ -230,11 +255,13 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 				h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("editor.patune.level")),
 					...b.hz.map((hz) => h("th", { scope: "col" }, mhz(hz))))),
 				h("tbody", {}, ...d.levels.map((row, l) => h("tr", {}, h("th", { scope: "row" }, String(l + 1)),
-					...row.map((v) => h("td", {}, v == null ? "–" : String(v)))))))));
+					...row.map((v) => (v == null ? h("td", { class: "patune-notx" }, t("editor.patune.no_tx")) :
+						h("td", {}, String(v))))))))));
 		body.replaceChildren(...[
 			tabs,
 			info.bands[band].ignored ? h("p", { class: "notice warn" }, t("editor.patune.ignored_help")) : null,
-			h("p", { class: "small" }, t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit })),
+			h("p", { class: "small" }, t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit }),
+				rowMin(b, 0) > b.min ? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
 			h("p", { class: "small muted" }, t("editor.patune.caption", { band: b.name })),
 			h("div", { class: "patune-scroll" }, grid),
 			errBox,
@@ -260,24 +287,62 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 
 		function update() {
 			const bad = checkBand(b, d.factory, own);
+			const lines = [];
 			for (const c of cells) {
-				const why = bad.get(`${c.r},${c.i}`);
-				c.td.className = `patune-cell${own[c.r][c.i] != null ? " patune-mine" : ""}${why ? " patune-bad" : ""}`;
-				if (why) c.input.setAttribute("aria-invalid", "true");
-				else c.input.removeAttribute?.("aria-invalid");
+				const w = bad.get(`${c.r},${c.i}`);
+				c.td.className = `patune-cell${own[c.r][c.i] != null ? " patune-mine" : ""}${w ? " patune-bad" : ""}`;
+				const ids = [`${c.input.id}-f`];
+				if (w) {
+					const id = `${c.input.id}-why`;
+					ids.push(id);
+					c.input.setAttribute("aria-invalid", "true");
+					lines.push({ r: c.r, i: c.i, li: h("li", { id }, why(b, c.r, c.i, w)) });
+				} else c.input.removeAttribute?.("aria-invalid");
+				c.input.setAttribute("aria-describedby", ids.join(" "));
 			}
-			const errs = [...new Set(bad.values())].map((w) => t(`editor.patune.bad_${w}`, { min: b.min, max: b.max }));
-			// a problem on another band blocks Review too: say where
-			const others = info.bands.filter((x, bi) => bi !== band && checkBand(x, current[bi].factory, edit[bi]).size > 0);
-			if (others.length) errs.push(t("editor.patune.bad_other", { bands: others.map((x) => x.name).join(", ") }));
-			errBox.textContent = errs.join(" ");
-			errBox.hidden = !errs.length;
+			lines.sort((x, y) => x.i - y.i || x.r - y.r);	// by frequency, as the radio is used
+			const pending = pendingBands();
+			errList.replaceChildren(...lines.map((x) => x.li));
+			// with changes on this band the problems block Review; without, they are the radio's values as it uses them
+			errHead.textContent = !lines.length ? "" : t(pending.has(band) ? "editor.patune.bad_head" : "editor.patune.bad_head_now", { band: b.name });
+			errBox.className = `notice ${pending.has(band) ? "bad" : "warn"} patune-errors`;
+			// a problem on another band with changes blocks Review too: say where
+			const others = info.bands.filter((x, bi) => bi !== band && pending.has(bi) && blocked(bi));
+			errOther.textContent = others.length ? t("editor.patune.bad_other", { bands: others.map((x) => x.name).join(", ") }) : "";
+			errOther.hidden = !others.length;
+			errBox.hidden = !lines.length && !others.length;
 			const n = changes(current.map((x) => x.own), edit).length;
 			review.textContent = t("editor.patune.review", { n });
-			review.disabled = !n || edit.some((o, bi) => checkBand(info.bands[bi], current[bi].factory, o).size > 0);
+			review.disabled = !n || [...pending].some(blocked);
 		}
 		update();
 		return cells.map((c) => c.input);
+	}
+
+	// The bands with changes, and whether one has a cell the radio would refuse: only those block Review (a band left as
+	// it is stores nothing, whatever its factory values)
+	function pendingBands() {
+		return new Set(changes(current.map((x) => x.own), edit).map((c) => c.band));
+	}
+	function blocked(bi) {
+		return checkBand(info.bands[bi], current[bi].factory, edit[bi]).size > 0;
+	}
+
+	// One refused cell in words: where, what is wrong, and what would pass there
+	function why(b, r, i, w) {
+		const cellName = t("editor.patune.cell", { row: info.rows[r], mhz: mhz(b.hz[i]) });
+		const value = !Number.isInteger(w.v) ? t("editor.patune.v_entry") :
+			t(w.factory ? "editor.patune.v_factory" : "editor.patune.v_own", { n: w.v });
+		const say = {
+			range: () => t("editor.patune.why_range", { cell: cellName, value, min: b.min, max: b.max }),
+			none: () => t("editor.patune.why_none", { cell: cellName, band: b.name }),
+			first: () => t("editor.patune.why_first", { cell: cellName, value, n: rowMin(b, 0), row: info.rows[r] }),
+			order: () => t("editor.patune.why_order", { cell: cellName, value, prev: w.prev, row: info.rows[r - 1] }),
+		}[w.why]();
+		if (w.why === "none") return say;
+		const fix = w.lo > w.hi ? t("editor.patune.fix_none") :
+			w.lo === w.hi ? t("editor.patune.fix_one", { n: w.lo }) : t("editor.patune.fix_range", { lo: w.lo, hi: w.hi });
+		return `${say} ${fix}`;
 	}
 
 	// ---- File: save what the radio has now; a loaded file only fills the boxes
@@ -300,7 +365,8 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 	function fill(own) {
 		edit = own.map((b) => b.map((r) => [...r]));
 		// show the band that needs a look: the first with a problem, else the first the file changed
-		const bad = edit.findIndex((o, bi) => checkBand(info.bands[bi], current[bi].factory, o).size > 0);
+		const pending = pendingBands();
+		const bad = edit.findIndex((_, bi) => pending.has(bi) && blocked(bi));
 		const changed = changes(current.map((x) => x.own), edit)[0]?.band ?? -1;
 		if (bad >= 0) band = bad;
 		else if (changed >= 0) band = changed;
