@@ -377,6 +377,8 @@ static void hotspot_section(dl_text_t *t)
 	dl_text(t, "hs.cwid_requests=%u\nhs.cwid_unsent=%u\nhs.enter_attempts=%u\n", (unsigned)s.cwid_requests,
 		(unsigned)s.cwid_unsent, (unsigned)s.enter_attempts);
 	dl_text(t, "hs.starts=%u\nhs.stops=%u\n", (unsigned)s.starts, (unsigned)s.stops);
+	dl_text(t, "hs.cooling=%u\nhs.guard_trips=%u\nhs.guard_duty_trips=%u\nhs.duty_fill=%u\n", h.cooling,
+		(unsigned)s.guard_trips, (unsigned)s.guard_duty_trips, h.duty_fill);
 #else
 	dl_text(t, "hs.built=0\n");
 #endif
