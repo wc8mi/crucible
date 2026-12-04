@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
 //   (impossible on a key map that should have it = failure);
@@ -1631,6 +1632,14 @@ static const flow_t flows[] = {
 	{ "15 VFO SFR slot needs a role", "ok 4 up up ok ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
 #endif
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
+	{ "15 DMR hotspot shows its color code and DMR call", "hotspot:on", "",
+	  "screen=hotspot shows=CC1 shows=9991234 hides=CAN hides=OH6HL", 0, false },
+#if CONFIG_HOTSPOT_AIR
+	// The M17 mode holding the radio: the last call's CAN and call signs, nothing of the DMR session's (the mode word
+	// is in the strip only where the title doesn't share it: checked on 240x320 below)
+	{ "15 M17 hotspot shows its CAN and last M17 call", "hotspot:m17", "",
+	  "screen=hotspot shows=CAN_0 shows=OH6HL shows=ALL hides=CC1 hides=9991234", 0, false },
+#endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
 	// usual offsets out from Off; digits a TX frequency; a new RX in the same band keeps the offset
@@ -4939,6 +4948,23 @@ int main(int argc, char **argv)
 	const sim_geom_t *satellite_small_geom = sim_geom_find("128x64");
 	for (size_t i = 0; i < sizeof satellite_small_detail_flows / sizeof satellite_small_detail_flows[0]; i++)
 		run_flow(&satellite_small_detail_flows[i], satellite_small_geom, SIM_MAP_M, "M GD-77 satellite");
+#endif
+#if CONFIG_HOTSPOT_AIR
+	{
+		// A tall screen's strip names the hotspot's mode: M17 while the M17 mode holds the radio, though the radio
+		// core keeps the board in DMR for the hotspot
+		char err[256];
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:m17 expect:screen=hotspot expect:shows=M17 expect:hides=DMR", err, sizeof err)) {
+			printf("FAIL M17 hotspot strip shows M17: %s\n", err);
+			fails++;
+		}
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:on expect:screen=hotspot expect:shows=DMR expect:hides=M17", err, sizeof err)) {
+			printf("FAIL DMR hotspot strip shows DMR: %s\n", err);
+			fails++;
+		}
+	}
 #endif
 	for (size_t i = 0; i < sizeof flows_mono / sizeof flows_mono[0]; i++)
 		run_flow(&flows_mono[i], sim_geom_find("128x64"), SIM_MAP_M, "M GD-77");
