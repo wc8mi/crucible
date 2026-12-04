@@ -27,7 +27,7 @@ CONFIG_ZONE_SHARE ?= n
 # repeater image (ADR 013) leaves M17 out, so the mode with it.
 # In the maximal configuration they keep the radio's default, split duplex and M17 too (else they are turned on where
 # the hotspot is): the maximal build checks what the radio ships, plus the rest
-MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 SFR ZONE_SHARE
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN SFR ZONE_SHARE
 # With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
 # glyphs (about 50 KB) and French (21 KB) stay out of it. With French and the hotspot's M17 mode, the fullest of them
 # is about 9 KB over. No shipped build changes: no Crucible radio ships Chinese, so none builds
