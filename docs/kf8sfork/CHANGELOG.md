@@ -11,6 +11,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.9.0, not released yet
 
+- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
+  your own drive for the factory calibration's low, mid and high rows at its five points per band, stored apart from
+  the factory values (which are only read). The 500 mW level keeps its fixed drive. On UHF every level over 500 mW is
+  made from the high row alone, so the low and mid rows show in gray as **not used** and take no value. Values can't
+  go over the factory's top until a wattmeter check sets the radio's cap. Not on the DM-36 yet: its RF output isn't
+  checked. Untested on the radio.
+
 - **Mic input auto learns on FM too** (Regula u109). On the DM-32UV, FM transmit now feeds Mic input auto
   the same way digital voice does: a clipped microphone steps **Mic input** down at once, and quiet or loud speech
   moves it a step a second toward about -25 dBFS. A radio used only on FM now finds its level. Other radios still
