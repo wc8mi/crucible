@@ -4873,6 +4873,14 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+#if CONFIG_DSTAR_TX
+	if (strcmp(t, "dstarnocall") == 0) {	// no callsign to send as (radio_dstar.h): PTT would be refused
+		view.dstar.flags |= RADIO_DSTAR_NO_CALL;
+		changed();
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "dstarrx") == 0) {	// a D-STAR call: my,ur[,suffix[,rpt1[,msg[,lat,lon]]]]
 		char my[9] = "", ur[9] = "", sfx[5] = "", rpt1[9] = "", msg[21] = "";
 		long lat = 0, lon = 0;
@@ -4886,8 +4894,10 @@ static bool run_token(char *t, char *err, size_t len)
 			*p = *p == '_' ? ' ' : *p;
 		for (char *p = rpt1; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
+		uint8_t keep = view.dstar.flags & RADIO_DSTAR_NO_CALL;	// a setting, not the call's
+
 		memset(&view.dstar, 0, sizeof view.dstar);
-		view.dstar.flags = (uint8_t)(RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
+		view.dstar.flags = (uint8_t)(keep | RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
 					     (n >= 4 && strcmp(rpt1, "-") != 0 ? RADIO_DSTAR_RPT : 0) |
 					     (n >= 7 ? RADIO_DSTAR_POS : 0));
 		strcpy(view.dstar.my, my);

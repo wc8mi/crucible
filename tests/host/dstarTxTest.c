@@ -77,6 +77,13 @@ static void test_builders(void)
 	CHECK(dstar_position_parse(line, n, "W8XYZ", &lat, &lon) == DSTAR_POS_NONE, "another source's: not ours");
 	line[20] ^= 1;
 	CHECK(dstar_position_parse(line, n, "KF8S", &lat, &lon) == DSTAR_POS_NONE, "a changed byte fails the CRC");
+	// An outside line: an ID-5100's, as DSDcc's tests carry it (testfec/crc.cpp, GPL-3.0, Edouard Griffiths F4EXB).
+	// Its CRC covers what follows the comma, the CR included, as dstar_dprs_line computes it
+	static const char icom[] = "$$CRC8C55,ALBERTO-9>API510,DSTAR*:/182454h4318.59N/00638.13E>/A=000000ICOM-ID5100 "
+				   "TX 10w ant.97cm\r";
+	CHECK(dstar_fcs((const uint8_t *)icom + 10, sizeof icom - 1u - 10u) == 0x8C55, "an ID-5100's line: CRC 8C55");
+	CHECK(dstar_fcs((const uint8_t *)icom + 10, sizeof icom - 2u - 10u) != 0x8C55, "... and not without its CR");
+
 	callsign(my, "", DSTAR_CALL_CHARS);
 	CHECK(dstar_dprs_line(line, my, POSITION) == 0, "no callsign: no line");
 	callsign(my, "KF8S", DSTAR_CALL_CHARS);
@@ -159,6 +166,8 @@ static void s_data(const uint8_t *l, unsigned n, void *c)
 }
 static const dstar_stream_ops_t sops = { s_start, s_header, s_voice, s_end, s_message, s_data };
 
+static bool rb_silence;	// read_back: the frames are silence (let go before any voice)
+
 // The transmission read back: head, frames (voice k in frame k-1, the data sync every 21st), end. Feeds the stream
 // from frame join (0: from the header; else a late receiver from that frame, a data sync's)
 static void read_back(const dstar_header_t *want, uint32_t frames, uint16_t join)
@@ -193,7 +202,10 @@ static void read_back(const dstar_header_t *want, uint32_t frames, uint16_t join
 		to_bytes(at, DSTAR_FRAME_BITS, f);
 		sync = dstar_frame_decode(f, v, slow);
 		CHECK(sync == (k % DSTAR_FRAMES == 0), "frame %u: data sync %d", (unsigned)k, sync);
-		voice_of((uint16_t)(k + 1u), want_v);
+		if (rb_silence)
+			memcpy(want_v, dstar_silence, sizeof want_v);
+		else
+			voice_of((uint16_t)(k + 1u), want_v);
 		CHECK(memcmp(v, want_v, sizeof v) == 0, "frame %u: its voice", (unsigned)k);
 		if (k >= join)
 			dstar_stream_frame(&s, f, sync);
@@ -248,10 +260,18 @@ static void test_call_layer(void)
 	read_back(&hs, n, 0);
 	CHECK(sr.lines == 1 && sr.messages == 0, "the line once, no message");
 
-	// Let go in the head: header, then the end pattern
+	// Let go in the head: header, one frame of silence (never the end pattern right after the header), the end
 	n = drain(&hs, NULL, 50, 0xFFFF, 100, true);
-	CHECK(n == 0, "no frames");
+	CHECK(n == 1, "one frame: %u", (unsigned)n);
+	rb_silence = true;
 	read_back(&hs, n, 0);
+	rb_silence = false;
+	// ... and after the head, before the first voice frame
+	n = drain(&hs, NULL, 0, 0xFFFF, 100, false);
+	CHECK(n == 1, "one frame: %u", (unsigned)n);
+	rb_silence = true;
+	read_back(&hs, n, 0);
+	rb_silence = false;
 	// ... between frames, and with a frame not yet sent (drain lets go once given frames are taken)
 	n = drain(&hs, NULL, 50, 7, 1, false);
 	CHECK(n == 7, "7 frames, then the end: %u", (unsigned)n);
@@ -273,6 +293,8 @@ typedef struct {
 static prov_t prov[2];
 static uint32_t heard_from;	// radio 1 hears radio 0 from this symbol of the transmission on (a late receiver)
 static uint32_t sent_syms;
+static uint8_t first_syms[DSTAR_TX_LEAD_SYMS + DSTAR_PREAMBLE_BITS + DSTAR_HDR_SYNC_BITS];	// radio 0's, from go
+static uint16_t n_first;
 
 static void ev(prov_t *p, uint8_t kind, const air_chunk_t *c)
 {
@@ -328,6 +350,8 @@ static void tick(uint8_t i)
 	air_tx_chunk_t c = p->q[0];
 
 	memmove(p->q, p->q + 1, (size_t)--p->qn * sizeof c);
+	for (uint16_t k = 0; i == 0 && k < c.nsyms && n_first < sizeof first_syms; k++)
+		first_syms[n_first++] = air_sym_get(c.syms, k);
 	if (sent_syms + c.nsyms <= heard_from) {
 		noise(idle, sizeof idle);
 		hear(far, idle, c.nsyms);
@@ -433,6 +457,7 @@ static uint16_t over(const dstar_header_t *h, const dstar_tx_data_t *d, uint16_t
 	uint16_t n;
 
 	sent_syms = 0;
+	n_first = 0;
 	CHECK(dstar_engine_tx_prepare(&r[0].e, h, d), "primed");
 	CHECK(dstar_engine_tx_state(&r[0].e) == AIR_TX_PRIMING && !prov[0].on, "primed, not sending");
 	CHECK(dstar_engine_tx_go(&r[0].e), "go");
@@ -505,6 +530,18 @@ static void test_loopback(void)
 	heard_from = 0;
 	over(&h, &d, 100, 0xFFFF, 0xFFFF);
 	CHECK(r[1].starts == 1 && r[1].ends == 1, "one call heard, ended (%u %u)", r[1].starts, r[1].ends);
+	// On the air: 100 ms of the preamble's 1010 first (the lead-in), running on into the preamble, then the frame sync
+	{
+		static const uint8_t sync[DSTAR_HDR_SYNC_BITS] = { 1, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0 };
+		unsigned bad = 0, pre = DSTAR_TX_LEAD_SYMS + DSTAR_PREAMBLE_BITS;
+
+		CHECK(n_first == sizeof first_syms && DSTAR_TX_LEAD_SYMS == 480u, "lead-in %u symbols", DSTAR_TX_LEAD_SYMS);
+		for (unsigned k = 0; k < pre; k++)
+			bad += first_syms[k] != ((k & 1u) ? 3u : 1u);
+		for (unsigned k = 0; k < DSTAR_HDR_SYNC_BITS; k++)
+			bad += first_syms[pre + k] != (sync[k] ? 1u : 3u);
+		CHECK(bad == 0, "1010 for %u bits, then the frame sync (%u wrong)", pre, bad);
+	}
 	CHECK(r[1].call.have_header && !r[1].call.late && memcmp(&r[1].call.h, &h, sizeof h) == 0, "our header");
 	CHECK(strcmp(r[1].call.msg, "Loopback test") == 0, "the message: '%s'", r[1].call.msg);
 	CHECK(in_order(&r[1], 1, &nv, &ns, &gaps), "voice in order");
@@ -529,7 +566,7 @@ static void test_loopback(void)
 	r[0].made = r[0].taken = 0;
 	r[1].nheard = 0;
 	r[1].starts = r[1].ends = 0;
-	heard_from = DSTAR_TX_HEAD_SYMS + 2u * DSTAR_SYNC_EVERY + 300u;
+	heard_from = DSTAR_TX_LEAD_SYMS + DSTAR_TX_HEAD_SYMS + 2u * DSTAR_SYNC_EVERY + 300u;
 	over(&h, NULL, 200, 0xFFFF, 0xFFFF);
 	heard_from = 0;
 	CHECK(r[1].starts == 1 && r[1].ends == 1, "one late call");

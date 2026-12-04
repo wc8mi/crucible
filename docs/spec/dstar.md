@@ -223,7 +223,8 @@ does. A 1 is +3 (dibit 01), a 0 is -3 (11).
 
 | Part | Bits | Value |
 |---|---|---|
-| Preamble | 64 | 1010..., starting with 1 |
+| Lead-in | 480 | 100 ms of 1010..., queued by the session ahead of the call (`air_session_tx_lead_in`, `DSTAR_TX_LEAD_MS`): the transmitter ramps and the far receiver settles before the frame sync, as MMDVM's default TX delay |
+| Preamble | 64 | 1010..., starting with 1, running on from the lead-in |
 | Frame sync | 15 | 111 0110 0101 0000 |
 | Header | 660 | `dstar_header_encode` (4.1): code, interleave, scramble |
 | Frames | 96 each | one per voice frame from the encoder: the 72-bit voice field, then the slow data (`dstar_frame_encode`, 4.2); frame 0 of each superframe carries the data sync |
@@ -231,7 +232,8 @@ does. A 1 is +3 (dibit 01), a 0 is -3 (11).
 
 The encoder gives a frame every 20 ms. When it has none ready and the queue runs short, the engine sends the codec's
 silence frame (`dstar_silence`) and counts it (`tx_filler`). When the operator lets go, the frame being sent finishes and
-the end pattern follows; in the head, the end pattern follows the header.
+the end pattern follows. A transmission carries at least one frame: let go in the head or before the first voice
+frame, one frame of silence goes between the header and the end pattern.
 
 ### 11.2 The header
 
@@ -276,8 +278,11 @@ uses (`p25VoiceBegin2400`): P25's mic gain, input leveling, DC block and mic gat
 ### 11.6 Tests
 
 `dstarTxTest`: the message and D-PRS builders (the receiver's `dstar_position_parse` takes the line, a changed byte
-fails its CRC); the call layer read back with the receive side's decoders (the header, every frame and its data sync,
-the end pattern; through the stream, the message, the header from the slow data for a late receiver, the D-PRS line);
-letting go in the head and between frames; two engines on made-up providers, one into the other's receiver: our
-header and message, every voice frame in order, silence over an encoder stall, a late receiver joining at a data sync,
-PTT refused without a transmitter. `radioCoreTestDstar`: 9.
+fails its CRC; an ID-5100's line from DSDcc's tests checks the CRC's span, the CR included); the call layer read back
+with the receive side's decoders (the header, every frame and its data sync, the end pattern; through the stream, the
+message, the header from the slow data for a late receiver, the D-PRS line); letting go in the head, before the first
+voice frame (one frame of silence) and between frames; two engines on made-up providers, one into the other's
+receiver: the lead-in and the preamble as one 1010 run, then the frame sync; our header and message, every voice
+frame in order, silence over an encoder stall, a late receiver joining at a data sync, PTT refused without a
+transmitter. `radioCoreTestDstar`: PTT simplex (9), through a repeater (the route's RPT1, RPT2 and UR, the repeater
+flag), and refused with no callsign. `uiFlowTest`: Home's "No callsign", and a call's message taking its place.

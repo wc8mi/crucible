@@ -173,23 +173,11 @@ const uint8_t *dstar_tx_syms(const dstar_tx_t *t)
 	return t->syms;
 }
 
-void dstar_tx_sent(dstar_tx_t *t, uint16_t n)
-{
-	t->sent = (uint16_t)(t->sent + n);
-	if (t->sent < t->nsyms || t->state == TX_DONE)
-		return;
-	if (t->state == TX_END)
-		build(t, TX_DONE);
-	else
-		build(t, t->ending ? TX_END : TX_FRAME);	// a frame waits for its voice
-}
-
-bool dstar_tx_voice(dstar_tx_t *t, const uint8_t voice[DSTAR_VOICE_BYTES])
+// The next frame, of voice, into syms (TX_FRAME, empty)
+static void put_frame(dstar_tx_t *t, const uint8_t voice[DSTAR_VOICE_BYTES])
 {
 	uint8_t slow[DSTAR_SLOW_BYTES], frame[DSTAR_FRAME_BYTES];
 
-	if (t->state != TX_FRAME || t->nsyms || t->ending)
-		return false;
 	dstar_slow_tx(t->raw, &t->data, t->seq, t->cycle, slow);
 	dstar_frame_encode(frame, voice, slow, t->seq);
 	put_bytes(t, frame, DSTAR_FRAME_BITS);
@@ -198,15 +186,46 @@ bool dstar_tx_voice(dstar_tx_t *t, const uint8_t voice[DSTAR_VOICE_BYTES])
 		t->seq = 0;
 		t->cycle = (uint8_t)dstar_slow_next(&t->data, t->cycle);
 	}
+}
+
+// Letting go with nothing to send: the end pattern, but never right after the header. A transmission carries at
+// least one frame (silence), as a repeater or a gateway may want voice after the header
+static void finish(dstar_tx_t *t)
+{
+	build(t, TX_FRAME);
+	if (t->frames == 0)
+		put_frame(t, dstar_silence);
+	else
+		build(t, TX_END);
+}
+
+void dstar_tx_sent(dstar_tx_t *t, uint16_t n)
+{
+	t->sent = (uint16_t)(t->sent + n);
+	if (t->sent < t->nsyms || t->state == TX_DONE)
+		return;
+	if (t->state == TX_END)
+		build(t, TX_DONE);
+	else if (t->ending)
+		finish(t);
+	else
+		build(t, TX_FRAME);	// a frame waits for its voice
+}
+
+bool dstar_tx_voice(dstar_tx_t *t, const uint8_t voice[DSTAR_VOICE_BYTES])
+{
+	if (t->state != TX_FRAME || t->nsyms || t->ending)
+		return false;
+	put_frame(t, voice);
 	return true;
 }
 
 void dstar_tx_end(dstar_tx_t *t)
 {
 	t->ending = true;
-	// Between frames: the end pattern now. In the head or a frame: after it (dstar_tx_sent)
+	// Between frames: now. In the head or a frame: after it (dstar_tx_sent)
 	if (t->state == TX_FRAME && !t->nsyms)
-		build(t, TX_END);
+		finish(t);
 }
 
 bool dstar_tx_done(const dstar_tx_t *t)

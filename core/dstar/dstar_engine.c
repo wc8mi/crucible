@@ -302,8 +302,10 @@ bool dstar_engine_tx_prepare(dstar_engine_t *e, const dstar_header_t *h, const d
 {
 	if (!air_voice_tx_can(&e->av, true))
 		return false;
-	if (air_voice_tx_begin(&e->av))
+	if (air_voice_tx_begin(&e->av)) {
 		dstar_tx_begin(&e->tx, h, d);
+		air_session_tx_lead_in(&e->av.session, DSTAR_TX_LEAD_BYTE, DSTAR_TX_LEAD_MS);
+	}
 	return air_voice_tx_prime(&e->av);
 }
 

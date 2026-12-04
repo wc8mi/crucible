@@ -13085,19 +13085,25 @@ void dstar_radio_load(dstar_radio_t *out) { memset(out, 0, sizeof *out); }
 
 // The UI's side (ui_svc_storage.c), not driven here
 bool dstar_radio_save(const dstar_radio_t *r) { (void)r; return true; }
-void dstar_callsign(char out[DSTAR_CALL_CHARS + 1]) { strcpy(out, "N0CALL"); }
-// A channel's route (dstar_codeplug.c): the test's channels are simplex, no block
+// Our callsign (dstar_codeplug.c): the test sets it; "" none
+static char dstar_my[DSTAR_CALL_CHARS + 1] = "N0CALL";
+void dstar_callsign(char out[DSTAR_CALL_CHARS + 1]) { strcpy(out, dstar_my); }
+// A channel's route (dstar_codeplug.c): simplex (no block) unless the test gives one
+static bool dstar_has_route;
+static dstar_route_t dstar_route;
 bool dstar_chan_load(uint16_t number, const channel_t *ch, dstar_route_t *out)
 {
 	(void)number;
 	(void)ch;
-	memset(out, 0, sizeof *out);
-	return false;
+	*out = dstar_route;
+	return dstar_has_route;
 }
+// Each field space-padded, as the codec packs a valid route
 bool dstar_route_pack(const dstar_route_t *route, uint8_t packed[DSTAR_ROUTE_BYTES])
 {
-	(void)route;
 	memset(packed, ' ', DSTAR_ROUTE_BYTES);
+	for (unsigned i = 0; i < DSTAR_ROUTE_FIELDS; i++)
+		memcpy(packed + i * DSTAR_CALL_CHARS, route->call[i], strnlen(route->call[i], DSTAR_CALL_CHARS));
 	return true;
 }
 
@@ -13207,6 +13213,46 @@ static void test_dstar(void)
 	CHECK(drx_got.frames >= 95 && drx_got.frames <= 115);	// 2.1 s keyed, a voice frame every 20 ms
 	radio_dstar_stats(&s1);
 	CHECK(s1.air.tx_calls == s0.air.tx_calls + 1 && s1.air.tx_underruns == s0.air.tx_underruns);
+
+	// Through a repeater (dstar.md 11.2): the channel's route sets RPT1, RPT2 and UR, and the repeater flag
+	dstar_has_route = true;
+	strcpy(dstar_route.call[DSTAR_UR], "W1AW");
+	strcpy(dstar_route.call[DSTAR_RPT1], "W1AW   B");
+	strcpy(dstar_route.call[DSTAR_RPT2], "W1AW   G");
+	req(RREQ_ZONE_POS, 0);	// the route is read when D-STAR starts on the channel
+	run(200);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	memset(&drx_got, 0, sizeof drx_got);
+	req(RREQ_PTT, 1);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(!hw.keyed && drx_got.starts == 1 && drx_got.call.have_header);
+	CHECK(drx_got.call.h.flags[0] == DSTAR_FLAG_REPEATER && memcmp(drx_got.call.h.ur, "W1AW    ", 8) == 0 &&
+	      memcmp(drx_got.call.h.rpt1, "W1AW   B", 8) == 0 && memcmp(drx_got.call.h.rpt2, "W1AW   G", 8) == 0 &&
+	      memcmp(drx_got.call.h.my, "N0CALL  ", 8) == 0);
+	dstar_has_route = false;
+	memset(&dstar_route, 0, sizeof dstar_route);
+
+	// No callsign to send as: Home's flag, the debug link says so, PTT is refused and nothing keys
+	dstar_my[0] = '\0';
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK((sm.view.dstar.flags & RADIO_DSTAR_NO_CALL) != 0);
+	dstar_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "dstar.tx.no_call=1\n") != NULL);
+	keyed0 = hw.tx_calls;
+	memset(&drx_got, 0, sizeof drx_got);
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed && sm.view.state != RS_TX && drx_got.starts == 0);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(fair[0].keyed_violations == 0);
+	strcpy(dstar_my, "N0CALL");
 	dstar_engine_end(&drx);
 	fake_air1.open(NULL, NULL, NULL);
 #else

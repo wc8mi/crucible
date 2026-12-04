@@ -649,6 +649,12 @@ static const flow_t flows[] = {
 	{ "D-STAR home: after the call", "dstar dlmode:dstar dstarrx:N1ABC,CQCQCQ", "dstarend", "screen=home hides=N1ABC", 0,
 	  false },
 	{ "D-STAR quick 3: FM only", "dstar dlmode:dstar", "quick 3", "toast=FM_only:_this_is_D-STAR", 2, false },
+#if CONFIG_DSTAR_TX
+	// No callsign to send as (dstar.md 11.2): Home says so on the talk line; a call heard still takes it
+	{ "D-STAR home: no callsign", "dstar dlmode:dstar", "dstarnocall", "screen=home shows=No_callsign", 0, false },
+	{ "D-STAR home: no callsign, a call", "dstar dlmode:dstar dstarnocall", "dstarrx:N1ABC,CQCQCQ,-,-,Hello_D-STAR",
+	  "screen=home shows=Hello_D-STAR hides=No_callsign", 0, false },
+#endif
 	{ "Stored D-STAR channel shows its mode", "dstar chkind:3,dstar,DSTAR_REF dlpos:3 dlmode:dstar", "",
 	  "screen=home shows=D-STAR", 0, false },
 #endif

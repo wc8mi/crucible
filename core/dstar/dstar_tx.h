@@ -20,6 +20,12 @@
 #define DSTAR_DPRS_MAX		60	// a GPS-A line: "$$CRCxxxx," the callsign, the route, the position, CR
 // The transmission's head: preamble, frame sync, coded header
 #define DSTAR_TX_HEAD_SYMS	(DSTAR_PREAMBLE_BITS + DSTAR_HDR_SYNC_BITS + DSTAR_HDR_CODED)
+// Ahead of the head, the engine sends this long of the preamble's 1010 (air_session_tx_lead_in): the transmitter
+// ramps and the far receiver settles before the frame sync, as MMDVM's default TX delay of 100 ms gives. The pattern
+// byte is the preamble's dibits (1: 01, 0: 11), ending on a 0 so the preamble's first 1 follows on
+#define DSTAR_TX_LEAD_MS	100u
+#define DSTAR_TX_LEAD_BYTE	0x77u
+#define DSTAR_TX_LEAD_SYMS	((DSTAR_SYM_RATE * DSTAR_TX_LEAD_MS / 1000u) & ~3u)
 
 // A voice frame of silence (the 2400 bit/s codec's, as sent)
 extern const uint8_t dstar_silence[DSTAR_VOICE_BYTES];
