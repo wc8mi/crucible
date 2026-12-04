@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A simulated hal_dmr_modem_t with the split duplex operations (hal_dmr_modem.h, CONFIG_HOTSPOT_SPLIT) for host
 // tests: a virtual microsecond clock the test advances; the TX half's continuous BS outbound (a slot every 30 ms from
 // bs_start, two bursts queued per slot, each slot's burst and CACH recorded as "on air"); the RX half's slot clock,
@@ -74,6 +75,9 @@ typedef struct {
 	int32_t slew_now;		// the slot running now
 	unsigned slew_calls, slew_slots;
 	int32_t slew_largest;		// the largest single change
+	// The radio in FM (a CW ID): when set and true, every modem operation that sets the chip up counts in fm_touches
+	const bool *fm;
+	unsigned fm_touches;
 } ssim_t;
 
 extern ssim_t ssim;

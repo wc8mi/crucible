@@ -55,7 +55,8 @@ Slot2=1
 - Transmit power: with `RFLevel` in `[Modem]` left at 100 (the default), the radio transmits at the power set on the
   radio before the hotspot starts. A lower `RFLevel` picks a power step instead: 0 is the lowest step, and the steps
   spread evenly up to 99 %.
-- Leave the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) off. The radio refuses them. POCSAG is accepted but never
+- Leave the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) off unless a section below says the radio has them. The
+  radio refuses the others. POCSAG is accepted but never
   transmitted.
 
 On Pi-Star style images, choose a USB MMDVM modem on the radio's serial port and the settings above.
@@ -145,6 +146,41 @@ GatewayPort=14020
 - With DMR and NXDN both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for an NXDN hotspot.
 - MMDVM SFR still works with NXDN enabled.
 
+## YSF
+
+Radios that have YSF can also be a YSF (System Fusion) hotspot ([feature matrix](../feature-matrix.md): built with
+`CONFIG_HOTSPOT_YSF`). The radio sends the host's YSF frames on air and passes what it hears to the host; the host
+codes and decodes everything. Any MMDVMHost with System Fusion works, with YSFGateway for the network. This is tested
+on the host only so far, not on air.
+
+For a YSF hotspot, turn DMR off and System Fusion on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[System Fusion]
+Enable=1
+LowDeviation=0
+
+[System Fusion Network]
+Enable=1
+LocalAddress=127.0.0.1
+LocalPort=3200
+GatewayAddress=127.0.0.1
+GatewayPort=4200
+```
+
+- `LowDeviation=1` halves the deviation, for radios set up for a low-deviation hotspot. Leave it at 0 otherwise.
+- `TXHang` and `[Modem] YSFTXLevel` are accepted and not used: the radio unkeys right after a call's last frame, or a
+  short time after the host's last frame when the call's end is missing.
+- `[System Fusion Network]` points at YSFGateway (its default ports shown). Set the reflector and DG-ID in the gateway.
+- With DMR and YSF both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for a YSF hotspot.
+- MMDVM SFR still works with YSF enabled.
+
 ## Starting
 
 The radio enters hotspot mode by itself when the host opens the port and sends its first MMDVM request. The screen
@@ -178,6 +214,15 @@ As an NXDN hotspot the screen shows NXDN the same way:
 - "RAN" and the radio access number of the last NXDN call instead of the color code, after the first call;
 - the last NXDN call: "RF" or "Net", the caller's unit ID, an arrow and the group or unit called. A call the radio
   joined late shows when it ends.
+
+As a YSF hotspot the screen shows YSF the same way:
+
+<img src="../ux/screens/160x120i5/hotspot_ysf.png" width="200" alt="The hotspot screen as a YSF hotspot">
+
+- YSF as the mode, in the status bar on screens tall enough to show it;
+- "DG-ID" and the DG-ID of the last YSF call instead of the color code, after the first call;
+- the last YSF call: "RF" or "Net", the caller's call sign, an arrow and the call sign called ("ALL" for everyone). A
+  call the radio joined late shows when it ends.
 
 **OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
 row.

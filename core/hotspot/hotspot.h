@@ -63,6 +63,8 @@ typedef struct {
 	bool (*cw_id)(const char *callsign, uint8_t len);
 	// Optional, with cw_id: true while the CW ID is keyed (the GET_STATUS TX flag stays set meanwhile)
 	bool (*cw_busy)(void);
+	// Optional, with cw_id: cut the ID short (non-blocking). cw_busy turns false once the DMR setup is fully back
+	void (*cw_abort)(void);
 } hotspot_radio_ops_t;
 
 #define HOTSPOT_ENTER_RETRY_MS	1000	// enter() refused: tried again at most this often
@@ -96,6 +98,8 @@ void hotspot_set_uplink(bool on);
 bool hotspot_cwid(const uint8_t *callsign, uint8_t len);
 // The CW ID is keyed or still to be keyed (the radio's cw_busy): from hotspot_cwid until the DMR set-up is back
 bool hotspot_cw_busy(void);
+// Cut the CW ID short (the radio's cw_abort): hotspot_cw_busy turns false once the DMR set-up is back
+void hotspot_cw_abort(void);
 
 // A DMR_DATA2 frame from the host (control byte, 33 bytes). 0 if taken, else the MMDVM NAK reason
 uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms);
@@ -161,7 +165,13 @@ void *hotspot_dmr_release(void);
 // the mode's next poll)
 void hotspot_dmr_resume(void);
 bool hotspot_dmr_held(void);
-#define HOTSPOT_DMR_LEND_BYTES	1728	// the data list: DMR_DATA_MAX_BURSTS bursts of 27 bytes
+// The data list: DMR_DATA_MAX_BURSTS bursts of 27 bytes; with YSF's 120-byte frames built in (an 8-frame ring and
+// the frame buffers), up to 192 bytes more, which the list's memory grows by
+#if CONFIG_HOTSPOT_YSF
+#define HOTSPOT_DMR_LEND_BYTES	1920
+#else
+#define HOTSPOT_DMR_LEND_BYTES	1728
+#endif
 #endif
 
 // ---- The transmit guard (docs/spec/mmdvm-protocol.md 2.15) ----

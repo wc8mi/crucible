@@ -71,6 +71,7 @@ static uint8_t cur_lc[LC_LEN];		// the call on air
 // the structures it lays out there
 static union {
 	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	uint8_t air[HOTSPOT_DMR_LEND_BYTES];	// more than the list with YSF built in (hotspot.h)
 	uint64_t align;
 } data_mem;
 #define data_store	(data_mem.b)
@@ -946,6 +947,13 @@ bool hotspot_cwid(const uint8_t *callsign, uint8_t len)
 bool hotspot_cw_busy(void)
 {
 	return (radio != NULL) && (radio->cw_busy != NULL) && radio->cw_busy();
+}
+
+void hotspot_cw_abort(void)
+{
+	if ((radio != NULL) && (radio->cw_abort != NULL) && hotspot_cw_busy()) {
+		radio->cw_abort();
+	}
 }
 
 static bool queue_item(const tx_item_t *it)

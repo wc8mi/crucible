@@ -184,6 +184,42 @@ GatewayPort=14020
 - MMDVM SFR can start while NXDN is on.
 <!-- unsure: NXDN through the hotspot is tested on a computer only. Does a call go through MMDVMHost and NXDNGateway on a radio? -->
 
+## YSF in hotspot mode
+<!-- requires: HOTSPOT_YSF -->
+<!-- spec: docs/spec/hotspot-ysf.md -->
+The hotspot can also be a YSF modem for MMDVMHost with YSFGateway. The computer codes the YSF frames, and the radio
+sends and receives them. The radio does not decode the voice.
+
+For a YSF hotspot, set DMR to off and System Fusion to on. These lines of `MMDVM.ini` are different from the DMR lines
+above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[System Fusion]
+Enable=1
+LowDeviation=0
+
+[System Fusion Network]
+Enable=1
+LocalAddress=127.0.0.1
+LocalPort=3200
+GatewayAddress=127.0.0.1
+GatewayPort=4200
+```
+
+- `LowDeviation=1` sets a lower deviation, for radios that use a low deviation hotspot. Use 0 for other radios.
+- Set the reflector and the DG-ID in YSFGateway.
+- With DMR and YSF both on, the radio listens for DMR. The radio does not hear a YSF call from a radio near it.
+- The hotspot screen shows YSF, the DG-ID of the last call and the callsigns of the last call. `ALL` is a call to all
+  stations.
+- MMDVM SFR can start while YSF is on.
+<!-- unsure: YSF through the hotspot is tested on a computer only. Does a call go through MMDVMHost and YSFGateway on a radio? -->
+
 ## MMDVM SFR
 <!-- requires: SFR -->
 <!-- spec: docs/spec/sfr.md -->
@@ -191,7 +227,7 @@ In MMDVM SFR (single frequency repeater) the hotspot repeats a call from timeslo
 frequency. It also sends the call to the network. Radios near the hotspot hear both.
 
 To start MMDVM SFR, set `Duplex=1` in MMDVMHost and set the receive and transmit frequencies equal. `Duplex=0` or two
-different frequencies stop it. An M17 mode that is on also stops it. An NXDN mode that is on does not stop it.
+different frequencies stop it. An M17 mode that is on also stops it. An NXDN or YSF mode that is on does not stop it.
 
 ## Standalone SFR
 <!-- requires: SFR -->
