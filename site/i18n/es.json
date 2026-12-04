@@ -2832,7 +2832,7 @@
  "editor.patune.fixed": "Fija",
  "editor.patune.fixed_note": "Los niveles de potencia {levels} tienen una excitación fija. Las filas no los cambian.",
  "editor.patune.unused": "sin uso",
- "editor.patune.unused_note": "Ningún nivel de potencia de {band} sale de {rows}, así que la radio no admite un valor ahí. Esas casillas están desactivadas.",
+ "editor.patune.unused_note": "En {band}, ningún nivel de potencia sale de las filas {rows}. La radio no admite valores en ellas, así que solo se muestran sus valores de fábrica.",
  "editor.patune.why_unused": "{cell}: {value} está en una fila que ningún nivel de potencia usa. La radio rechaza un valor aquí.",
  "editor.patune.fix_clear": "Vacíe la casilla.",
  "editor.patune.level": "Nivel",

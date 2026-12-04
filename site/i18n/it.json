@@ -2832,7 +2832,7 @@
  "editor.patune.fixed": "Fisso",
  "editor.patune.fixed_note": "I livelli di potenza {levels} hanno un pilotaggio fisso. Le righe non li cambiano.",
  "editor.patune.unused": "non usata",
- "editor.patune.unused_note": "Nessun livello di potenza su {band} deriva da {rows}, quindi la radio non accetta un valore lì. Quelle caselle sono disattivate.",
+ "editor.patune.unused_note": "Su {band}, nessun livello di potenza deriva dalle righe {rows}. La radio non accetta valori in esse, quindi si vedono solo i loro valori di fabbrica.",
  "editor.patune.why_unused": "{cell}: {value} è su una riga che nessun livello di potenza usa. La radio rifiuta un valore qui.",
  "editor.patune.fix_clear": "Svuota la casella.",
  "editor.patune.level": "Livello",

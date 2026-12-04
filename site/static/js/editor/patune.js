@@ -223,22 +223,25 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			// a row no level uses is off, unless it holds an own value (from a file) the person must clear
 			const input = h("input", { type: "text", inputmode: "numeric", id, class: "patune-in", maxlength: "3", spellcheck: "false",
 				value: v == null ? "" : String(v), "aria-label": label, "aria-describedby": `${id}-f`, disabled: f == null || (!used && v == null) });
+			// the note that says why, read with the cell (an empty one is hidden: nothing to do there)
+			const desc = used ? `${id}-f` : `${id}-f patune-unused-note`;
 			input.addEventListener("input", () => {
 				const s = input.value.trim();
 				own[r][i] = s === "" ? null : /^\d+$/.test(s) ? Number(s) : NaN;
 				if (own[r][i] === f) own[r][i] = null;	// the factory value typed in is the factory value
 				update();
 			});
+			input.setAttribute("aria-describedby", desc);
 			const td = h("td", { class: "patune-cell" }, input,
-				h("span", { class: "patune-f", id: `${id}-f` }, f == null ? t("editor.patune.no_factory") : t("editor.patune.factory_n", { n: f }),
-					used ? null : [h("br"), t("editor.patune.unused")]));
-			cells.push({ r, i, td, input, used });
+				h("span", { class: "patune-f", id: `${id}-f` }, f == null ? t("editor.patune.no_factory") : t("editor.patune.factory_n", { n: f })));
+			cells.push({ r, i, td, input, used, desc });
 			return td;
 		};
 		const grid = h("table", { class: "patune-table" },
 			h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("editor.patune.row")),
 				...b.hz.map((hz) => h("th", { scope: "col" }, t("editor.patune.mhz", { mhz: mhz(hz) }))))),
-			h("tbody", {}, ...info.rows.map((name, r) => h("tr", rowUsed(b, r) ? {} : { class: "patune-unused" }, h("th", { scope: "row" }, name),
+			h("tbody", {}, ...info.rows.map((name, r) => h("tr", rowUsed(b, r) ? {} : { class: "patune-unused" }, h("th", { scope: "row" }, name,
+				rowUsed(b, r) ? null : h("span", { class: "patune-unused-tag" }, t("editor.patune.unused"))),
 				...b.hz.map((_, i) => cell(r, i))))));
 		// the cells the radio would refuse, one line each: polite, it changes as the person types
 		const errHead = h("p", { class: "patune-bad-head" });
@@ -279,11 +282,11 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			tabs,
 			info.bands[band].ignored ? h("p", { class: "notice warn" }, t("editor.patune.ignored_help")) : null,
 			h("p", { class: "small" }, t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit }),
-				rowMin(b, 0) > b.min ? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
+				rowMin(b, 0) > b.min && rowUsed(b, 0) ? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
 			fixed.size ? h("p", { class: "small muted patune-fixed-note" }, t("editor.patune.fixed_note",
 				{ levels: [...fixed].sort((x, y) => x - y).map((l) => String(l + 1)).join(", ") })) : null,
-			(b.unused || []).length ? h("p", { class: "small muted patune-unused-note" }, t("editor.patune.unused_note",
-				{ band: b.name, rows: b.unused.map((r) => info.rows[r]).join(", ") })) : null,
+			(b.unused || []).length ? h("p", { class: "small muted patune-unused-note", id: "patune-unused-note" }, t("editor.patune.unused_note",
+				{ band: b.name, rows: b.unused.map((r) => info.rows[r].replace(/ /g, "\u00a0")).join(", ") })) : null,	// "5 W" kept on one line
 			h("p", { class: "small muted" }, t("editor.patune.caption", { band: b.name })),
 			h("div", { class: "patune-scroll" }, grid),
 			errBox,
@@ -313,7 +316,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			for (const c of cells) {
 				const w = bad.get(`${c.r},${c.i}`);
 				c.td.className = `patune-cell${own[c.r][c.i] != null ? " patune-mine" : ""}${w ? " patune-bad" : ""}${c.used ? "" : " patune-off"}`;
-				const ids = [`${c.input.id}-f`];
+				const ids = [c.desc];
 				if (w) {
 					const id = `${c.input.id}-why`;
 					ids.push(id);

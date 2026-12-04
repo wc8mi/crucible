@@ -2832,7 +2832,7 @@
  "editor.patune.fixed": "Fixed",
  "editor.patune.fixed_note": "Power levels {levels} have a fixed drive. The rows do not change them.",
  "editor.patune.unused": "not used",
- "editor.patune.unused_note": "No power level on {band} is made from {rows}, so the radio takes no value there. Those boxes are off.",
+ "editor.patune.unused_note": "On {band}, no power level is made from the rows {rows}. The radio takes no value in them, so only their factory values show.",
  "editor.patune.why_unused": "{cell}: {value} is on a row that no power level uses. The radio refuses a value here.",
  "editor.patune.fix_clear": "Clear the box.",
  "editor.patune.level": "Level",

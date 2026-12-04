@@ -615,9 +615,12 @@ test("unused rows are greyed and off, named under the range, left out of the sca
 	const { pt, dlg, calls } = await open(async () => {}, { fake: { unused: UNUSED_ROWS } });
 	accept(dlg);
 	assert.ok(!dlg.textContent.includes("editor.patune.unused_note"), "VHF uses every row");
+	assert.ok(dlg.textContent.includes("editor.patune.how_first"), "VHF's first row has its minimum");
 	assert.ok(!cell(dlg, 0, 0, 0).disabled);
 	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
-	assert.ok(dlg.textContent.includes('editor.patune.unused_note {"band":"UHF","rows":"5 W, 10 W, 25 W"}'));
+	assert.ok(dlg.textContent.includes('editor.patune.unused_note {"band":"UHF","rows":"5\u00a0W, 10\u00a0W, 25\u00a0W"}'));
+	assert.ok(!dlg.textContent.includes("editor.patune.how_first"), "UHF's first row is unused: no minimum to name");
+	assert.match(cell(dlg, 1, 0, 4).attrs["aria-describedby"], /patune-unused-note/, "a screen reader hears why");
 	for (let r = 0; r < 3; r++) assert.ok(cell(dlg, 1, r, 4).disabled, `row ${r} off`);
 	assert.ok(!cell(dlg, 1, 3, 4).disabled, "the top row is in use");
 	const rows = dlg.all((e) => e.tagName === "TR" && e.className === "patune-unused");

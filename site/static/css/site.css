@@ -773,9 +773,12 @@ dialog.patune-dialog { width: min(56rem, calc(100vw - 2rem)); max-width: none; p
 .editor-dialog .patune-cell input.patune-in { width: 3.6ch; box-sizing: content-box; text-align: center; padding: var(--space-1); }
 .patune-cell.patune-bad input.patune-in { border-color: var(--bad); }
 .patune-f { display: block; font-size: var(--text-xs); color: var(--muted); }
-/* a row no power level uses: the radio takes no value there, so it reads as off, not as an error */
-.patune-unused th { color: var(--muted); font-weight: normal; font-style: italic; }
-.patune-cell.patune-off:not(.patune-bad) input.patune-in { background: transparent; border-style: dashed; }
+/* a row no power level uses: the radio takes no value there, so it reads as off, not as an error. Its empty boxes
+   keep their place (the factory values stay in line) but are not drawn; one holding a value from a file stays */
+.patune-unused th, .patune-unused .patune-f { color: var(--muted); }
+.patune-unused th { font-weight: normal; }
+.patune-unused-tag { display: block; font-size: var(--text-xs); font-weight: normal; }
+.patune-cell.patune-off input.patune-in:disabled { visibility: hidden; }
 /* each refused cell on its own line, under a head that says what it blocks */
 .patune-errors .patune-bad-head { margin: 0 0 var(--space-1); font-weight: 600; }
 .patune-errors .patune-why { margin: 0; padding-inline-start: var(--space-4); display: grid; gap: var(--space-1); }
