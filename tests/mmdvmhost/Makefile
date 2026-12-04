@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-# Opt-in oracle tests against MMDVMHost (G4KLX, GPL-2.0-or-later), fetched at a pinned commit (fetch.sh) into
+# Opt-in oracle tests against MMDVMHost (GPL-2.0-or-later), fetched at a pinned commit (fetch.sh) into
 # build/mmdvmhost, never committed. Not part of tools/ci.sh or tests/host: run `make -C tests/mmdvmhost`. Without the
 # network (and no earlier fetch) each test prints SKIP and the run passes.
 ROOT    := ../..

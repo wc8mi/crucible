@@ -3,7 +3,7 @@
 
 # MMDVMHost oracle tests
 
-Opt-in host tests that compile MMDVMHost's own protocol classes (G4KLX, GPL-2.0-or-later) next to core code and check
+Opt-in host tests that compile MMDVMHost's own protocol classes (GPL-2.0-or-later) next to core code and check
 that both code and decode alike. They need the network once, and `tools/ci.sh` never runs them.
 
 ```

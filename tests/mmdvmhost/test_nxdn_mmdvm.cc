@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/nxdn against MMDVMHost's NXDN classes (G4KLX, GPL-2.0-or-later, pinned in docs/protocol-sources.json), compiled
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
+// src/nxdn against MMDVMHost's NXDN classes (GPL-2.0-or-later, pinned in docs/protocol-sources.json), compiled
 // on the host as an oracle: LICH, SACCH, FACCH1, CRC, layer 3, scrambler and the 72-bit voice frames must be
 // bit-identical in both directions, including over channel errors.
 //
-// From lyra XE1POC's fork (tests/nxdn/test_nxdn_mmdvm.cc, commit cd501f2d9; CREDITS.md). Copyright (c)
-// 2026 David Behnke for the changes: here it checks core/nxdn (nxdn.h) rather than the fork's src/nxdn, MMDVMHost is
+// From lyra XE1POC's fork (tests/nxdn/test_nxdn_mmdvm.cc, commit cd501f2d9; CREDITS.md). Changed here: it checks
+// core/nxdn (nxdn.h) rather than the fork's src/nxdn, MMDVMHost is
 // pinned in fetch.sh, and the whole call is the one an MMDVM hotspot passes (docs/spec/hotspot-nxdn.md). Our frames
 // are on air (scrambled behind the FSW); MMDVMHost's classes work on descrambled frames, so each comparison
 // descrambles or scrambles with MMDVMHost's own table, which must equal our PN9 first.
