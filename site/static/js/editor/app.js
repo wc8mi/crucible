@@ -18,7 +18,7 @@ import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
-import { FakePaTune } from "../codeplug/fakepatune.js";
+import { FakePaTune, REFUSED_FIRST } from "../codeplug/fakepatune.js";
 import { patuneDialog } from "./patune.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
@@ -941,10 +941,10 @@ async function connect() {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
-		// #sim-patune: a radio with transmit power tuning (fakepatune.js)
+		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses
 		const patune = hash.startsWith("#sim-patune");
 		S.fake = S.fake || new FakeCpsRadio({ board: patune ? "MD-9600" : "DM-1701", image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign",
-			patune: patune ? new FakePaTune() : null,
+			patune: patune ? new FakePaTune({ factory: /[#&]factory=refused/.test(hash) ? [REFUSED_FIRST] : [] }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
 			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });

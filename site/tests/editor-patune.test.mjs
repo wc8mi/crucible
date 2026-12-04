@@ -60,7 +60,7 @@ globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, 
 
 const { Link, LinkError } = await import("../static/js/flasher/link.js");
 const { FakeCpsRadio } = await import("../static/js/codeplug/fakecps.js");
-const { FakePaTune, REQ_MAX } = await import("../static/js/codeplug/fakepatune.js");
+const { FakePaTune, REQ_MAX, REFUSED_FIRST } = await import("../static/js/codeplug/fakepatune.js");
 const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT } = await import("../static/js/editor/patune.js");
 
 const t = (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k);
@@ -492,7 +492,7 @@ test("after a load the band with a problem shows first; from another band, the e
 // A VHF table from a real radio (u120): its factory L row is 53 at 136 MHz and 54 at 155 MHz, under the 56 the L level
 // needs to drive over the fixed -L level, so the radio refused every store of the band and the editor marked only the
 // cell the person typed
-const VHF_REFUSED = [[53, 57, 54, 59, 63], [61, 62, 58, 63, 71], [74, 72, 68, 69, 82], [93, 127, 129, 93, 91]];
+const VHF_REFUSED = REFUSED_FIRST;
 
 test("factory values the radio refuses are marked with a reason and what passes; Review waits for them", async () => {
 	const { pt, dlg, calls, data } = await open(async () => {}, { factory: [VHF_REFUSED] });
