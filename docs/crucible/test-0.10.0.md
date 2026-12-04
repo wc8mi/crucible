@@ -69,6 +69,14 @@ until then.
 | 4 | u129 | Two MD-9600s on the Repeater image, each on a USB port: `tools/split_duplex_host.py --tx PORT --rx PORT --freq-in MHZ --freq-out MHZ --repeat`, the TX radio on the dummy load. Call on the input frequency from a third radio | The call is heard on the output frequency. Pi-Star cannot drive the pair yet (u133) | The tool's status lines; on the TX radio `hs.cooling`, `.guard_trips` | TX-load |
 | 5 | u129 | About shows the image. Then update back to Normal with the Image choice | About shows "Repeater build"; the flasher warns before each change of image; settings and channels stay; after the update, About shows the normal build and P25, NXDN, YSF and M17 are back | `ui.screen` | RX |
 
+## Any one radio: D-STAR heard (u135, *pending*)
+
+Settings > My radio > Show D-PRS On. The ID-52 or the TH-D75 sends with a TX message and its GPS on.
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u135 | The Icom or Kenwood calls you; then a second call from it without a message (clear its TX message). Open Tools > D-STAR heard | The page shows "From <call>", the message in full and its age; Position of, Grid, Distance (with the radio's own position) and Position age. The second call leaves both | `dstar.last.msg`, `.last.msg_my`, `.last.msg_ms`, `.last.pos`, `.last.pos_my`, `.last.lat_e7`, `.last.lon_e7`, `.last.pos_ms` | RX |
+
 ## Any one radio: Monitor (hold) (u104)
 
 | # | Card | Do | Expect | Read after | Mark |
