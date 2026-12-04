@@ -367,6 +367,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `DSTAR` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `MBE2400` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `DSTAR_TX` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
