@@ -94,7 +94,7 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 
 | Tab | Holds |
 |---|---|
-| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway |
+| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway, signaling tones, keys ([below](#keys)) |
 | Channels | Every channel. The pencil button opens the full form: FM, DMR, scan and power, location, single frequency repeater |
 | Zones | Zones and their channels |
 | Contacts | Talkgroups and private-call contacts |
@@ -127,6 +127,20 @@ either: the radio keeps its own unless the software writes them in RadioFoundry'
 
 The page keeps the working codeplug in the browser, so closing or reloading the page doesn't lose edits. **New** starts
 over.
+
+### Keys
+
+**Keys** on the Radio tab is Settings > Keys ([Settings](17-settings.md)): what each key the radio lets you assign
+does on a press and on a long press. **Default** keeps the key's own job. The rows are the keys of one radio, since
+every radio has its own: the radio connected, else the one the codeplug is made for, else the one picked above the
+table. A key marked **(on Home)** does its function on the Home screen only and keeps its own job elsewhere.
+
+Each list offers only what that radio's firmware has: a function its build leaves out, or one newer than its firmware,
+is not listed. A value the codeplug holds that the radio doesn't offer shows as "(not on this radio)" and stays until
+you change it; the radio reads it as Default. **All keys to Default** sets every key back in one step.
+
+Before a write, **Write to Radio** lists each key the write changes, with its old and new function. Keys set on the
+radio itself are in the codeplug too, so the next read shows them.
 
 ### Digital modes and systems
 
@@ -445,6 +459,7 @@ TFTP (USB network mode) and other CPS programs use the older format.
 | DMR ID database | Names for DMR IDs that aren't contacts, shown on the receive screen |
 | VFO A | Frequency and settings of the VFO, read after the next restart |
 | Boot text | The two lines on the boot screen |
+| Keys | Settings > Keys: each assignable key's press and long press ([Keys](#keys)) |
 
 The radio keeps every other part of the codeplug unchanged (boot image, DTMF contacts and so on), so the editor and
 qdmr read back what they wrote, but RadioFoundry doesn't act on those parts.
@@ -455,8 +470,9 @@ codeplug, so the next read shows them.
 The codeplug can't set these yet:
 
 - Privacy keys ([DMR](09-dmr.md#privacy)).
-- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The codeplug's
-  quick key assignments are ignored.
+- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. Settings >
+  Keys is the exception: it is kept in the codeplug ([Keys](#keys)). Another program's quick key assignments there are
+  ignored.
 - Emergency and text message format.
 - SFR settings, in qdmr. The Codeplug Editor sets them on each channel.
 

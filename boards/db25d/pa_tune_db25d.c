@@ -32,8 +32,8 @@ static const uint16_t cap_own[BANDS] = { DB25D_PA_TUNE_MAX_VHF, DB25D_PA_TUNE_MA
 
 // The range is set at load: the cap comes from the page when the radio has none of its own
 static pa_tune_band_t bands[BANDS] = {
-	[DB25D_PA_VHF] = { "VHF", DB25D_CAL_POINTS, NULL, DB25D_PA_MIN, 0 },
-	[DB25D_PA_UHF] = { "UHF", DB25D_CAL_POINTS, NULL, DB25D_PA_MIN, 0 },
+	[DB25D_PA_VHF] = { "VHF", DB25D_CAL_POINTS, NULL, DB25D_PA_MIN, 0, 0 },
+	[DB25D_PA_UHF] = { "UHF", DB25D_CAL_POINTS, NULL, DB25D_PA_MIN, 0, 0 },
 };
 // The stock TUNE page's names for its tables, lowest drive first (the radio's "L" and "H")
 static const char *const row_names[DB25D_PA_ROWS] = { "Low", "High" };
