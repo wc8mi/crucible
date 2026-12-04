@@ -50,6 +50,15 @@ static void info(const hal_pa_tune_t *pt, dl_text_t *t)
 		}
 		dl_text(t, "\npatune.%u.min=%u\npatune.%u.max=%u\npatune.%u.ignored=%u\n", b, band->min, b, band->max, b,
 			pt->ignored != NULL && pt->ignored(b) ? 1u : 0u);
+		if (pt->row_used != NULL) {	// only from a board with rows no level uses
+			dl_text(t, "patune.%u.unused=", b);
+			for (uint8_t r = 0, n = 0; r < pt->rows; r++) {
+				if (!pt->row_used(b, r)) {
+					dl_text(t, n++ ? "|%u" : "%u", r);
+				}
+			}
+			dl_text(t, "\n");
+		}
 	}
 }
 
