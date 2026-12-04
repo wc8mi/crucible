@@ -522,6 +522,7 @@ source = [
     "core/hotspot",
     "drivers/modem",
     "hal/hal_dmr_modem.h",
+    "tools/split_duplex_bridge.py",
     "tools/split_duplex_host.py",
 ]
 
