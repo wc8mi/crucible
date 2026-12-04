@@ -267,6 +267,7 @@ static void step_update(radio_sm_t *sm)
 
 #if CONFIG_SATELLITE_TLE
 static bool satellite_pass_up(const radio_sm_t *sm);
+static bool satellite_same_channel(const radio_sm_t *sm);
 #endif
 
 static void changed(radio_sm_t *sm)
@@ -274,6 +275,8 @@ static void changed(radio_sm_t *sm)
 	step_update(sm);	// every change that can move the width comes here
 #if CONFIG_SATELLITE_TLE
 	sm->view.sat_pass = satellite_pass_up(sm);	// every satellite update ends here (or in tune, which comes here)
+	sm->view.sat_session = sm->satellite_session && sm->satellite_view.tracking && satellite_same_channel(sm);
+	sm->view.sat_index = sm->satellite_view.index;
 	sm->view.sat_dual_paused = sm->satellite_dual_paused;
 #endif
 	sm->serial++;
@@ -1342,6 +1345,7 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	if (changed_config) {
 		if (sm->satellite_restore_config_pending) {
 			sm->view.ch.mode = sm->satellite_saved_mode;
+			sm->view.ch.kind = sm->satellite_saved_kind;
 			sm->view.ch.bw = sm->satellite_saved_bw;
 			sm->view.ch.rx_tone = sm->satellite_saved_rx_tone;
 			sm->view.ch.tx_tone = sm->satellite_saved_tx_tone;
@@ -1358,6 +1362,9 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 				sm->temp_power = sm->view.power != channel_power(&sm->view.ch);
 			}
 			sm->view.ch.mode = RADIO_MODE_FM;
+			// and a plain FM record: a P25, NXDN, YSF, M17 or DMR AES kind under FM reads as parked (parked()),
+			// whose squelch never opens, speaker stays off and PTT is refused, the whole pass (u124)
+			sm->view.ch.kind = CODEPLUG_KIND_NONE;
 			sm->view.ch.bw = RADIO_BW_12K5;
 			sm->view.ch.rx_tone = (subtone_t){ TONE_NONE, 0u };
 			sm->view.ch.tx_tone = sm->satellite_profile_tx_tone_tenths != 0u ?
@@ -1440,6 +1447,7 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_saved_pos = sm->view.zone_pos;
 			sm->satellite_saved_channel = sm->view.channel_number;
 			sm->satellite_saved_mode = sm->view.ch.mode;
+			sm->satellite_saved_kind = sm->view.ch.kind;
 			sm->satellite_saved_bw = sm->view.ch.bw;
 			sm->satellite_saved_rx_tone = sm->view.ch.rx_tone;
 			sm->satellite_saved_tx_tone = sm->view.ch.tx_tone;

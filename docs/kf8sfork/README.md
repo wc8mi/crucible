@@ -12,16 +12,17 @@ modes and options depend on the radio and build.
 
 ## Which build to test
 
-Test the newest release, **v0.6.0**: a full release (not a pre-release) with 1 dB TX level steps, corrected P25 and
-YSF VW voice, All channels, faster scan, and two experimental radios. The
-[Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is `crucible-v0.6.0.zip` on the
-[GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.6.0), with its `.zip.sha256` beside it. It has an
+Test the newest release, **v0.7.0**: a full release (not a pre-release) with MD-9600 power levels and power tuning,
+programmable keys, a knob that steps channels, volume or zones, 32 volume steps, and new talk permit and call end
+tones. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
+`crucible-v0.7.0.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.7.0), with its
+`.zip.sha256` beside it. It has an
 image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO and DM-36.
 
 ## Radios
 
-From v0.6.0, each release has an image for six radios. Two are **EXPERIMENTAL**: they have known problems. Install
-Crucible on one only if you accept them.
+Each release has an image for six radios. The DM-36 is **EXPERIMENTAL**: it has known problems. Install Crucible on
+it only if you accept them.
 
 | Radio | Mark | Known problems |
 |---|---|---|
@@ -29,10 +30,24 @@ Crucible on one only if you accept them.
 | MD9600 | | |
 | DM1701 | | |
 | DM32 | | |
-| DB25-D PRO | **EXPERIMENTAL** | FM receive volume is low. Only the radio's own speaker works for now; the speaker of the hand microphone does not. |
+| DB25-D PRO | | |
 | DM-36 | **EXPERIMENTAL** | Still needs work in RadioFoundry. The speaker has a noticeable hiss. |
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
+
+## New in v0.7.0 to test
+
+- MD-9600: the five power levels -L, L, M, H and H+. Channels that were on 1 W are on -L. Check each level on a
+  wattmeter and a dummy load, and the Codeplug Editor's Power tuning with Save to file and Load from file.
+- MD-9600 P1 to P4 and the orange key, DB25-D P1, P2 and VOL: set a function on press and hold, and check it on Home
+  and in menus.
+- Settings > Keys > Knob: Channel, Volume and Zone, the Selector toggle key and Knob sticky.
+- Volume: 32 steps. A stored volume keeps its loudness. On the DM-36, step 1 is for quiet rooms and the middle is
+  quieter than before.
+- Talk permit and call end tones in DMR, P25, NXDN, YSF and M17: heard on the speaker, never on air.
+- DB25-D PRO: FM receive level (Settings > Sound), and Speaker: Radio, Mic speaker or Both.
+- Tools > Tone search on an FM signal with a known tone or code.
+- Satellite: Track from a digital channel; the channel comes back after the pass.
 
 ## New in v0.6.0 to test
 
