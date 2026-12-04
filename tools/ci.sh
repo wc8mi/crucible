@@ -66,8 +66,8 @@
 #                           needs to fit)
 #      and each platform.toml stubs entry (a flash stub: make -C <dir> all check) of a platform with a selected board,
 #      with that platform's compiler.
-#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
-#      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
+#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default, the
+#      maximal and the fm-minimal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
 #   4. tools/license_grep.sh, and `reuse lint` (reuse on PATH, else a pinned reuse through uvx; skipped with a notice
 #      when neither is there, or when uvx can't fetch reuse)
@@ -525,8 +525,9 @@ build() {
 		grep -i 'warning:' "$log" | sort -u | head -10
 		bad "$b $name: warnings ($*; see $log)"
 	fi
-	# the static stack check (docs/dev/stack-check.md) on the default, the maximal and a Crucible variant's configuration
-	if [ "$name" = default ] || [ "$name" = maximal ] || [ "${name#variant-}" != "$name" ]; then
+	# the static stack check (docs/dev/stack-check.md) on the default, the maximal, fm-minimal (other stack sizes:
+	# no DMR, no debug link) and a Crucible variant's configuration
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "$name" = fm-minimal ] || [ "${name#variant-}" != "$name" ]; then
 		if make -s BOARD="$b" BUILD="$dir" "$@" stack-check > "$dir.stack.log" 2>&1; then
 			ok "$b $name: $(grep -E '^stack check .*: every task fits' "$dir.stack.log" | sed 's/^stack check [^:]*: //')"
 		else

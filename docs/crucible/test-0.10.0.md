@@ -27,9 +27,9 @@ The hotspot now limits its transmissions on every radio (u129,
 180 s a key-up, a 50 % duty budget over 600 s, then a cool-down with COOLING on the hotspot screen. A hotspot row
 that runs longer than that stops on purpose.
 
-## Every radio: D-STAR transmit (u130, *pending* #304)
+## Every radio: D-STAR transmit (u130)
 
-On each radio whose build has D-STAR TX (the DM-32 only if Dave keeps it on there: #304's open question). A D-STAR
+On each radio: every build has D-STAR TX (KF8S, 2026-12-04). A D-STAR
 channel (Codeplug Editor, Mode D-STAR); Settings > My radio > D-STAR callsign set. The ID-52 and the TH-D75 listen on
 the same frequency, then a D-STAR repeater or your access point.
 
@@ -43,16 +43,29 @@ the same frequency, then a D-STAR repeater or your access point.
 
 The DM-32 sitting needs a Raspberry Pi with Pi-Star, or a computer with MMDVMHost, on the radio's USB port
 ([Hotspot docs](../../site/crucible/docs/hotspot.md)). Use your own network access (BrandMeister or TGIF for DMR,
-an M17 reflector, an NXDN reflector) and a second radio for each mode near the hotspot.
+an M17 reflector, an NXDN reflector, a YSF reflector) and a second radio for each mode near the hotspot.
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u121 | Pi-Star: USB MMDVM modem on the radio's port, simplex DMR, one frequency, network slot 2, RFLevel 100. Call a talkgroup from the second radio; then listen to a network call | The hotspot screen shows READY, then RX RF with your call, then TX NET with the network call; the second radio hears it. Wattmeter (if the antenna port is on the dummy load for a moment): about 25 % power, not full | `hs.running`, `.starts`, `.rf_bursts`, `.rf_frames_up`, `.rf_lost`, `.net_frames`, `.net_calls`, `.net_dropped`, `.tx_rejected` | TX-air |
 | 2 | u121 | MMDVMHost: `Duplex=1` with equal RX and TX frequencies (MMDVM SFR; Pi-Star cannot start it). Call on TS1 from the second radio | The call is repeated on TS2 and goes to the network | `sfr.on`, `.rx`, `.repeated`, `.tx_bursts`, `.up`, `.up_lost` | TX-air |
 | 3 | u122 | M17: MMDVMHost with M17Gateway, DMR off, M17 on (Hotspot docs, M17 in hotspot mode). Call from a second M17 radio, then a reflector call | The hotspot screen shows M17, the CAN and the callsigns; both directions play | `hsair.call`, `.net_frames`, `.net_refused`, `.tx_keyups`, `.tx_frames`, `.rx_frames`, `.rx_eot`, `.rx_lost`, `.takes`, `.gives`; `hsm17.lsf_ok`, `.lsf_bad` | TX-air |
-| 4 | u122 | *Pending* #301. NXDN: MMDVMHost with NXDNGateway, DMR off, NXDN on, RAN 1 (Hotspot docs, NXDN in hotspot mode). Call from a second NXDN radio, then a reflector call | The hotspot screen shows NXDN, the RAN and the unit ID and group; both directions play | `hsair.*` as row 3 | TX-air |
+| 4 | u122 | NXDN: MMDVMHost with NXDNGateway, DMR off, NXDN on, RAN 1 (Hotspot docs, NXDN in hotspot mode). Call from a second NXDN radio, then a reflector call | The hotspot screen shows NXDN, the RAN and the unit ID and group; both directions play | `hsair.*` as row 3 | TX-air |
 | 5 | u129 | Hotspot on the dummy load. Send one network call longer than 180 s (a long parrot or a held talkgroup), then call again | The transmission stops at 180 s; the hotspot screen shows COOLING for about 20 s; Pi-Star logs NAKs from the modem; the next call goes out after it. Note the NAK line's text in MMDVMHost's log for the docs | `hs.cooling`, `.guard_trips`, `.guard_duty_trips`, `.duty_fill`, `.net_dropped` | TX-load |
 | 6 | u132 | Not a hotspot: an M17 channel. A second M17 radio calls you with a destination, then to @ALL, then on another CAN. Once with the Large text setting On | Home's talk line shows SRC→DST, or SRC alone for @ALL or when it does not fit; the chip shows the call's CAN in the RX color while it is heard | `m17.rx`, `.rx.played`, `.rx.src`, `.rx.dst`, `.rx.can`; `m17.run.can` | RX |
+| 7 | u122 | YSF: MMDVMHost with YSFGateway, DMR off, YSF on, `LowDeviation=0` (Hotspot docs, YSF in hotspot mode). A DN call from a second YSF radio, then a reflector call | The hotspot screen shows YSF, the DG-ID and the callsigns (ALL for a call to all); both directions play | `hsair.*` as row 3; `hsysf.head_ok`, `.head_bad`, `.lodev` (0) | TX-air |
+
+## DM-36, DB25-D PRO: the hotspot (u121, u122)
+
+The hotspot rows of the DM-32 on these radios, with the same Pi-Star or MMDVMHost set-up. The DM-36 also has the split
+duplex pair (the DB25-D PRO does not).
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u121 | DM-36: DM-32 rows 1 and 2 (Pi-Star simplex DMR, then MMDVMHost SFR) | As DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | TX-air |
+| 2 | u122 | DM-36: DM-32 rows 3, 4 and 7 (M17, NXDN, YSF in hotspot mode) | As DM-32 rows 3, 4 and 7 | As those rows | TX-air |
+| 3 | u121 | DB25-D PRO: DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | TX-air |
+| 4 | u122 | DB25-D PRO: DM-32 rows 3, 4 and 7 | As DM-32 rows 3, 4 and 7 | As those rows | TX-air |
 
 ## DM-32, DM-36, DB25-D PRO: the transmit guard's levels (u129)
 
@@ -93,10 +106,12 @@ until then.
 | 1 | u129 | Duty test. The radio on the dummy load, as a Pi-Star hotspot on a busy talkgroup (or the parrot in a loop) for an hour, on each band. Read the heat sink's temperature every 10 minutes. To test a level above the cap, ask for a build with a raised `hotspot_power_cap` | A record, not a pass: temperature against time, how often the guard stopped a key-up or a duty run, and the level used. The limits chosen from it keep the heat sink at a safe temperature | `hs.guard_trips`, `.guard_duty_trips`, `.duty_fill`, `.cooling`; `hs.net_frames`, `.net_calls` | TX-load |
 | 2 | u129 | Wattmeter on the dummy load: Pi-Star RFLevel 100, then 50, then 10, a network call each | 100 and 50 give the capped level (about 25 %, the second step); 10 gives that step or less | `hs.tx_hz`, `hs.transmitting` during the call (tethered) | TX-load |
 | 3 | u129 | Pi-Star simplex on the Repeater image, as DM-32 row 1. Then MMDVMHost SFR, as DM-32 row 2 | As DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | TX-air |
-| 4 | u129 | Two MD-9600s on the Repeater image, each on a USB port: `tools/split_duplex_host.py --tx PORT --rx PORT --freq-in MHZ --freq-out MHZ --repeat`, the TX radio on the dummy load. Call on the input frequency from a third radio | The call is heard on the output frequency. Pi-Star cannot drive the pair yet (u133) | The tool's status lines; on the TX radio `hs.cooling`, `.guard_trips` | TX-load |
+| 4 | u129 | Two MD-9600s on the Repeater image, each on a USB port: `tools/split_duplex_host.py --tx PORT --rx PORT --freq-in MHZ --freq-out MHZ --repeat`, the TX radio on the dummy load. Call on the input frequency from a third radio | The call is heard on the output frequency | The tool's status lines; on the TX radio `hs.cooling`, `.guard_trips` | TX-load |
 | 5 | u129 | About shows the image. Then update back to Normal with the Image choice | About shows "Repeater build"; the flasher warns before each change of image; settings and channels stay; after the update, About shows the normal build and P25, NXDN, YSF and M17 are back | `ui.screen` | RX |
+| 6 | u133 | Two MD-9600s on the Repeater image with Pi-Star (or MMDVMHost) through the bridge, as the Repeater page's two-radio section says: `tools/split_duplex_bridge.py` and its systemd units, `[Modem]` `Protocol=udp`, `Duplex=1`. The TX radio on the dummy load. A mobile calls a talkgroup on the input; then a network call. Then unplug the RX radio's USB for 10 s and plug it back | The mobile's call is repeated on the output and goes to the network; the network call goes out on the output. With the RX radio unplugged the TX radio unkeys within about 3 s and Pi-Star waits; the repeater works again after the replug without a restart | The bridge's log (`journalctl -u split-duplex-bridge`): "pair ready", "pair down", counts; on the TX radio `hs.*`, on the RX radio `hs.rf_bursts` | TX-load |
+| 7 | u137 | The pair of row 6, the TX radio on the dummy load: keep the output busy (a held talkgroup with key-ups of at most 180 s and short gaps) for more than 5 minutes, so the time on air passes 50 % of 600 s | The TX radio stops at the full count; its hotspot screen shows COOLING; MMDVMHost logs NAKs; the repeater transmits again after the cool-down, once the count is half empty | On the TX radio `hs.guard_duty_trips`, `.duty_fill`, `.cooling` | TX-load |
 
-## Any one radio: D-STAR heard (u135, *pending*)
+## Any one radio: D-STAR heard (u135)
 
 Settings > My radio > Show D-PRS On. The ID-52 or the TH-D75 sends with a TX message and its GPS on.
 
@@ -104,7 +119,7 @@ Settings > My radio > Show D-PRS On. The ID-52 or the TH-D75 sends with a TX mes
 |---|---|---|---|---|---|
 | 1 | u135 | The Icom or Kenwood calls you; then a second call from it without a message (clear its TX message). Open Tools > D-STAR heard | The page shows "From <call>", the message in full and its age; Position of, Grid, Distance (with the radio's own position) and Position age. The second call leaves both | `dstar.last.msg`, `.last.msg_my`, `.last.msg_ms`, `.last.pos`, `.last.pos_my`, `.last.lat_e7`, `.last.lon_e7`, `.last.pos_ms` | RX |
 
-## DM-32, DM-36, DB25-D PRO: link time optimization (u136, *pending*)
+## DM-32, DM-36, DB25-D PRO: link time optimization (u136)
 
 These radios' builds now use link time optimization (LTO): the same code, compiled as one, about 49 KB smaller. The
 rows check the paths it could change. Each row carries the mark LTO. Run them on each of the three radios

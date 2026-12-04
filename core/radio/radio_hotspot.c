@@ -35,13 +35,11 @@ void radio_hs_init(radio_hs_post_fn post)
 	cw_pending = false;
 }
 
-static void post(uint8_t type, int32_t arg, uint32_t arg2, bool must)
+static bool post(uint8_t type, int32_t arg, uint32_t arg2, bool must)
 {
 	radio_req_t req = { .type = type, .arg = arg, .arg2 = arg2 };
 
-	if (post_fn != NULL) {
-		post_fn(&req, must);
-	}
+	return (post_fn != NULL) && post_fn(&req, must);
 }
 
 void radio_hs_publish(const radio_sm_t *sm)
@@ -142,9 +140,14 @@ static bool hs_cw_id(const char *callsign, uint8_t len)
 	}
 	memcpy(cw_text, callsign, len);
 	cw_len = len;
-	cw_pending = true;
+	cw_pending = true;		// before the post: the radio task may take it at once
 	cw_stats.requests++;
-	post(RREQ_HS_CWID, 0, 0, true);
+	if (!post(RREQ_HS_CWID, 0, 0, true)) {
+		cw_len = 0;		// the queue full: refused, nothing waits for a request that never comes
+		cw_pending = false;
+		cw_stats.refused++;
+		return false;
+	}
 	return true;
 }
 
@@ -154,12 +157,15 @@ static bool hs_cw_busy(void)
 }
 
 // After RREQ_HS_CWID in the queue, so the radio task has started (or refused) the ID by then; cw_busy turns false
-// once the DMR set-up is back
-static void hs_cw_abort(void)
+// once the DMR set-up is back. False if the request was lost (the caller asks again)
+static bool hs_cw_abort(void)
 {
-	if (cw_pending) {
-		post(RREQ_HS_CW_ABORT, 0, 0, true);
-	}
+	return !cw_pending || post(RREQ_HS_CW_ABORT, 0, 0, true);
+}
+
+bool radio_hs_cw_waiting(void)
+{
+	return cw_pending;
 }
 
 uint8_t radio_hs_cw_take(char *out, uint8_t cap)

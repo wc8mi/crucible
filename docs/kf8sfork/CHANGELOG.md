@@ -22,7 +22,32 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   ([Hotspot docs](../../site/crucible/docs/hotspot.md#transmit-limits)).
 - **MD-9600 Repeater image** (Regula u129, ADR 013). A second MD-9600 image for an MMDVM hotspot, SFR or split duplex
   repeater, without P25, NXDN, YSF, M17, D-STAR, APRS and scan. The flasher's Image choice installs it. Not released
-  until the dummy-load test sets its limits. Pi-Star cannot drive two radios yet (u133).
+  until the dummy-load test sets its limits. Two radios as one duplex repeater: see the bridge below (u133).
+- **The hotspot's M17, NXDN and YSF modes** (Regula u122). On the DM-32UV, DM-36 and DB25-D, the hotspot is also an
+  M17, NXDN (NXDN48) and YSF modem for MMDVMHost with M17Gateway, NXDNGateway or YSFGateway. The computer codes the
+  frames; the radio sends and receives them. The hotspot screen shows the mode, the CAN, RAN or DG-ID, and the
+  callsigns or IDs of the call. YSF is wide deviation only (`LowDeviation=0`). With M17 enabled in MMDVMHost, the
+  single frequency repeater stays off; NXDN and YSF leave it on. Not in the MD-9600 Repeater image. M17 is from
+  DM32-nxdn-p25. Untested on the radios: NXDN and YSF through MMDVMHost are tested on a computer only.
+- **Two radios as one duplex repeater** (Regula u133). `tools/split_duplex_bridge.py` makes two radios in split duplex
+  roles, one receiving and one transmitting, into one duplex MMDVM modem for MMDVMHost or Pi-Star, over MMDVMHost's
+  UDP modem. systemd units start it before MMDVMHost. If a radio stops, the bridge unkeys the transmitter and
+  MMDVMHost waits until the pair is back. The Repeater page tells how to set it up. No CW ID yet. Untested on the
+  radios.
+- **A duplex repeater's transmit radio counts toward the duty limit** (Regula u137). In a two-radio repeater, the
+  transmitting radio's time on air now fills the hotspot's duty cycle count, as one radio's does. A full count stops
+  the transmitter for the cool-down.
+- **D-STAR transmit** (Regula u130, ADR 012). PTT on a D-STAR channel sends a DV call on every radio: the header from
+  the channel's route (UR, RPT1, RPT2; CQCQCQ when UR is empty, direct when RPT1 is empty or in the VFO), voice, the
+  20-character message, then your position as D-PRS when **Send D-PRS** is On (Settings > My radio), and the header
+  again for a late listener. MY and the suffix come from Settings > My radio > D-STAR callsign, else the YSF
+  callsign; with neither, Home shows "No callsign" and PTT does not transmit. The slow data schedule is from
+  DM32-nxdn-p25. Untested on the radios.
+- **M17: the caller on the talk line** (Regula u132). With Large text, Home's talk line shows the caller and the
+  destination of an M17 call (`SRC→DST`), or the caller alone for a call to all or when both do not fit. While a call
+  is heard, the CAN on Home is the call's, in the receive color. From mjwgeek (WG5EEK)'s patch in DM32-nxdn-p25.
+- **More free flash on the DM-32UV, DM-36 and DB25-D** (Regula u136). Their firmware is now built with link time
+  optimization: the same features in about 49 KB less flash, room for what comes next. Untested on the radios.
 - **D-STAR heard** (Regula u135). Tools > D-STAR heard shows the last D-STAR message in full, who sent it and when,
   and the last D-PRS position: whose, the grid, the distance and direction from yours, and its age. Both stay after
   the call. Ideas from DM32-nxdn-p25.

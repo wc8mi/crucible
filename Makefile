@@ -409,6 +409,10 @@ RFOUNDRY_PRESET := $(if $(strip $(foreach v,$(filter CONFIG_%,$(.VARIABLES)),$(f
 $(if $(filter $(RFOUNDRY_PRESET),full custom $(basename $(notdir $(wildcard config/variants/*.mk config/crucible-variants/*.mk)))),,\
 	$(error unknown RFOUNDRY_PRESET=$(RFOUNDRY_PRESET): full, custom or a variant))
 
+# Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
+# unrolling and scheduling pay for their flash. LTO keeps each function's level
+OPT_HOT ?= -O2
+HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c
 # Rebuild everything when the compile flags change (feature switches and build values), and the objects that carry
 # the version when it changes. Checked while the Makefile is read, before make looks at any object: the stale objects
 # are removed outright, because make's 1 s timestamps can't order a stamp written in the same second as an object
@@ -419,9 +423,14 @@ VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
 ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars \
 	print-vars,$(MAKECMDGOALS)),)
-$(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
-	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
-	rm -f $(OBJ) $(TR_USED); })
+# The flags as each object gets them (LTO_EXCLUDE's -fno-lto, the hot sources' level), and every object and call graph
+# in the tree goes, not only this build's: a .ci left by a source this configuration doesn't build, or by a build
+# without LTO (an LTO object writes none), would be merged into the stack check's graph
+FLAGS_STAMP := $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) lto-exclude: $(LTO_EXCLUDE) hot: $(OPT_HOT) $(HOT_SRC)
+$(shell mkdir -p $(BUILD); echo '$(FLAGS_STAMP)' | cmp -s - $(BUILD)/flags || \
+	{ echo '$(FLAGS_STAMP)' > $(BUILD)/flags; \
+	rm -f $(OBJ) $(TR_USED); find $(BUILD) -type f \( -name '*.o' -o -name '*.ci' -o -name '*.su' -o -name '*.tr' \) \
+	-exec rm -f {} +; })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
 	rm -f $(VERSION_OBJ) $(VERSION_TR); })
@@ -475,10 +484,11 @@ ifeq ($(LTO),1)
 $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
 endif
 
+# A failed placement check removes the image, so a second make doesn't package it
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
 	@rm -f $@.ltrans*.ci	# LTO's call graphs, one per partition: none left from a link with more partitions
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) -lm
-	$(PLACEMENT_CHECK)
+	$(if $(PLACEMENT_CHECK),$(PLACEMENT_CHECK) || { rm -f $@; exit 1; })
 $(TARGET).bin: $(TARGET).elf
 	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
 	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes, version $(RFOUNDRY_VERSION)$(if $(RFOUNDRY_RELEASE), ($(RFOUNDRY_RELEASE)))"
@@ -488,10 +498,6 @@ ifneq ($(BOOT_STAGE),)
 include boot/boot.mk
 endif
 
-# Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
-# unrolling and scheduling pay for their flash. LTO keeps each function's level
-OPT_HOT ?= -O2
-HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c
 $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
 
 $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c

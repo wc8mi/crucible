@@ -57,7 +57,8 @@ static struct {
 	bool keyed;			// bs_key(true) done
 	bool unkey_req;			// DMR_START 00: unkey once drained
 	bool cw;			// a CW ID in the role: the slot clock stopped until the radio has it back in DMR
-	bool cw_cutting;		// the ID's abort asked for (cw_cut): the radio is restoring DMR
+	bool cw_cut_req;		// the ID is to be cut (cw_cut): asked of the radio until it takes the request
+	bool cw_cutting;		// ... and the radio took it: it is restoring DMR
 	bool cw_snap;			// the ID ended: a remembered DMR_START waits for the last ALIGN's grid (tx_poll)
 	bool rx_lock_due;		// role RX taken during an ID: its slot lock waits for the DMR set-up (alt_poll)
 	uint32_t cw_ms;			// the ID's start (the longest key-up counts it), then its end (cw_snap's limit)
@@ -688,14 +689,18 @@ static void tx_poll(uint32_t now_ms)
 	if (sp.cooldown && ((int32_t)(now_ms - sp.cooldown_ms) >= 0)) {
 		sp.cooldown = false;
 	}
-	if (!sp.bs_running && !tx_start_clock()) {
-		return;
+	if (!sp.bs_running) {
+		if (!tx_start_clock()) {
+			return;
+		}
+		sp.cw_ms = now_ms;	// after a CW ID: the grid wait's limit counts from the clock
 	}
 	snap_check();
 	slew_poll();
 	// After a CW ID a remembered DMR_START 01 keys only once the clock is back on the last ALIGN's grid (or the snap
-	// gave up, or SPLIT_CW_SNAP_MS passed): keyed on a fresh epoch, its bursts would land off the grid
-	bool grid_wait = sp.cw_snap && sp.al_set && !sp.al_base && !sp.snap_failed &&
+	// gave up, or SPLIT_CW_SNAP_MS passed): keyed on a fresh epoch, its bursts would land off the grid. A modem that
+	// can't restart its clock onto a grid has nothing to wait for
+	bool grid_wait = sp.cw_snap && sp.al_set && !sp.al_base && !sp.snap_failed && (m->bs_restart != NULL) &&
 			 ((uint32_t)(now_ms - sp.cw_ms) < SPLIT_CW_SNAP_MS);
 
 	sp.cw_snap = grid_wait;
@@ -1147,9 +1152,11 @@ static void rx_poll(uint32_t now_ms)
 // and the role leaves the modem alone until cw_busy says it has (cw_holding)
 static void cw_cut(void)
 {
-	if (sp.cw && !sp.cw_cutting) {
-		sp.cw_cutting = true;
-		hotspot_cw_abort();
+	if (sp.cw) {
+		sp.cw_cut_req = true;
+		if (!sp.cw_cutting) {
+			sp.cw_cutting = hotspot_cw_abort();	// a lost request is asked again at the next poll
+		}
 	}
 }
 
@@ -1164,9 +1171,10 @@ static bool cw_holding(uint32_t now_ms)
 		return true;
 	}
 	sp.cw = false;			// sent, cut or refused
+	sp.cw_cut_req = false;
 	sp.cw_cutting = false;
 	sp.cw_snap = true;		// a DMR_START 01 sent meanwhile keys once back on the grid (tx_poll)
-	sp.cw_ms = now_ms;
+	(void)now_ms;
 	return false;
 }
 
@@ -1647,6 +1655,7 @@ static void tx_cwid(const uint8_t *p, uint8_t len)
 	ack(MMDVM_SEND_CWID);
 	tx_stop_clock();
 	sp.cw = hotspot_cwid(p, len);	// refused (no CW keying, the guard): the clock starts again at the next poll
+	sp.cw_cut_req = false;
 	sp.cw_cutting = false;
 	sp.cw_ms = sp.now_ms;
 }
@@ -1655,13 +1664,20 @@ static void tx_cwid(const uint8_t *p, uint8_t len)
 // trip (the duty budget, which its air time fills) cuts it too
 static void tx_cw_poll(uint32_t now_ms)
 {
+	if (sp.cw_cut_req) {
+		return;
+	}
 	if (hotspot_guard_cooling()) {
 		cw_cut();
-	} else if (!sp.cw_cutting && ((uint32_t)(now_ms - sp.cw_ms) >= (uint32_t)sp.max_key_10s * 10000u)) {
+	} else if ((uint32_t)(now_ms - sp.cw_ms) >= (uint32_t)sp.max_key_10s * 10000u) {
 		cw_cut();
 		sp.cooldown = true;
 		sp.cooldown_ms = now_ms + (uint32_t)sp.cooldown_s * 1000u;
+	} else {
+		return;
 	}
+	sp.want_key = false;	// a DMR_START 01 kept during the ID doesn't key when the cool-down ends
+	sp.unkey_req = false;
 }
 
 // ---- mmdvm_ext_t ----
@@ -1822,6 +1838,9 @@ static void alt_poll(uint32_t now_ms)
 		role_end();
 	}
 	if (cw_holding(now_ms)) {
+		if (sp.cw_cut_req && !sp.cw_cutting) {
+			cw_cut();		// the radio's queue was full: ask again
+		}
 		if (sp.role == SPLIT_ROLE_TX) {
 			tx_cw_poll(now_ms);
 		}

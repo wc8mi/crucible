@@ -74,6 +74,9 @@
 #if CONFIG_HOTSPOT_YSF
 #include "hotspot/hotspotYsf.h"
 #endif
+#if CONFIG_HOTSPOT_DSTAR
+#include "hotspot/hotspotDstar.h"
+#endif
 
 static const char *state_key(uint8_t s)
 {
@@ -714,6 +717,17 @@ static void view_hotspot_air(dl_text_t *t)
 	// Headers and terminators decoded for the screen
 	dl_text(t, "hsysf.head_ok=%u\nhsysf.head_bad=%u\nhsysf.lodev=%u\n", (unsigned)y.head_ok, (unsigned)y.head_bad,
 		(unsigned)y.lodev);
+#endif
+#if CONFIG_HOTSPOT_DSTAR
+	hotspot_dstar_stats_t d;
+
+	hotspot_dstar_get_stats(&d);
+	// Headers heard (decoded, FCS failed, bits corrected), headers coded for the air, end patterns, late entries,
+	// silence frames in a gap and host frames whose data sync was moved to the count
+	dl_text(t, "hsdstar.hdr_ok=%u\nhsdstar.hdr_bad=%u\nhsdstar.hdr_fixed=%u\nhsdstar.hdr_tx=%u\nhsdstar.eot_rx=%u\n"
+		"hsdstar.late=%u\nhsdstar.tx_silence=%u\nhsdstar.tx_resync=%u\n", (unsigned)d.hdr_ok, (unsigned)d.hdr_bad,
+		(unsigned)d.hdr_fixed, (unsigned)d.hdr_tx, (unsigned)d.eot_rx, (unsigned)d.late, (unsigned)d.tx_silence,
+		(unsigned)d.tx_resync);
 #endif
 #else
 	dl_text(t, "hsair.built=0\n");

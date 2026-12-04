@@ -65,7 +65,12 @@
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_DMR
 #else
-#define RADIO_TASK_STACK	512	// words
+// words: an FM-only build's deepest chain is 1,748 B on Cortex-M4 (make stack-check), with the port and the margin. A
+// platform whose compiler builds deeper frames sets its own (platform.mk)
+#ifndef RADIO_TASK_STACK_FM
+#define RADIO_TASK_STACK_FM	560
+#endif
+#define RADIO_TASK_STACK	RADIO_TASK_STACK_FM
 #endif
 #define RADIO_QUEUE_LEN		16
 
@@ -166,11 +171,9 @@ static void wake(void)
 #if CONFIG_HOTSPOT
 // radio_hotspot.c's way into the queue: from the host link task, never waiting except for a request that must not be
 // lost (the leave: the channel comes back with it)
-static void hs_post(const radio_req_t *req, bool must)
+static bool hs_post(const radio_req_t *req, bool must)
 {
-	if (requests != NULL) {
-		send(req, must ? pdMS_TO_TICKS(50) : 0);
-	}
+	return (requests != NULL) && send(req, must ? pdMS_TO_TICKS(50) : 0);
 }
 #endif
 

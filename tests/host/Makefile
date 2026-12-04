@@ -1505,11 +1505,44 @@ run-hsysf: hotspotYsfTest mmdvmTestYsf hotspotYsfTestSfr
 	./mmdvmTestYsf
 .PHONY: run-hsysf
 
-# The M17 and NXDN suites built as the radios ship them, with all three raw air modes on: YSF built in changes the
-# shared layer for every mode (the frame buffer, the ring, the uplink queue's depth and the lent memory)
+# The hotspot's D-STAR mode (CONFIG_HOTSPOT_DSTAR, core/hotspot/hotspotDstar.c, docs/spec/hotspot-dstar.md) through
+# mmdvm.c and hotspot.c on a made-up air interface provider, against core/dstar's engine as the far radio; the DMR
+# suite again with the D-STAR mode built in but not registered; and the D-STAR suite again with the real SFR built in
+HSDSF   := -DCONFIG_HOTSPOT_DSTAR=1 -DCONFIG_AIR=1 -DCONFIG_DSTAR=1 -DCONFIG_P25=1 -DCONFIG_MBE2400=1
+HSDS    := $(CORE)/hotspot/hotspotAir.c $(CORE)/hotspot/hotspotDstar.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c \
+           $(CORE)/dstar/dstar_frame.c $(FEC)
+HSDST   := hotspotDstarTest.c $(HSDS) $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_engine.c $(CORE)/dstar/dstar_tx.c \
+           $(CORE)/air/air_voice.c $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c $(CORE)/hotspot/hotspotUplink.c \
+           $(CORE)/hotspot/hotspotData.c $(FRAME) $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/ambe/ambeFec.c
+TESTS   += hotspotDstarTest mmdvmTestDstar hotspotDstarTestSfr
+
+hotspotDstarTest: $(HSDST) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/dstar/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSDSF) -o $@ $(HSDST) -lm
+
+hotspotDstarTestSfr: $(HSDST) $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \
+		     $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/dstar/*.h $(CORE)/dmr/sfr*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSDSF) -DCONFIG_SFR=1 -DHSDS_REAL_SFR=1 -o $@ $(HSDST) \
+		$(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c -lm
+
+mmdvmTestDstar: $(MMDVM) $(HSDS) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/dstar/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSDSF) -o $@ $(MMDVM) $(HSDS)
+
+run: run-hsdstar
+run-hsdstar: hotspotDstarTest mmdvmTestDstar hotspotDstarTestSfr
+	./hotspotDstarTest
+	./hotspotDstarTestSfr
+	./mmdvmTestDstar
+.PHONY: run-hsdstar
+
+# The M17, NXDN, YSF and D-STAR suites built as the radios ship them, with every raw air mode on: YSF built in changes
+# the shared layer for every mode (the frame buffer, the ring, the uplink queue's depth and the lent memory)
 HSAIR3F := -DCONFIG_AIR=1 -DCONFIG_HOTSPOT_M17=1 -DCONFIG_M17=1 -DCONFIG_HOTSPOT_NXDN=1 -DCONFIG_NXDN=1 \
-           -DCONFIG_HOTSPOT_YSF=1 -DCONFIG_YSF=1
-TESTS   += hotspotM17TestAir3 hotspotNxdnTestAir3
+           -DCONFIG_HOTSPOT_YSF=1 -DCONFIG_YSF=1 -DCONFIG_HOTSPOT_DSTAR=1 -DCONFIG_DSTAR=1 -DCONFIG_P25=1 \
+           -DCONFIG_MBE2400=1
+TESTS   += hotspotM17TestAir3 hotspotNxdnTestAir3 hotspotDstarTestAir3
+
+hotspotDstarTestAir3: $(HSDST) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/dstar/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSAIR3F) -o $@ $(HSDST) -lm
 
 hotspotM17TestAir3: $(HSM17T) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSAIR3F) -o $@ $(HSM17T) -lm
@@ -1518,9 +1551,10 @@ hotspotNxdnTestAir3: $(HSNXT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(C
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSAIR3F) -o $@ $(HSNXT) -lm
 
 run: run-hsair3
-run-hsair3: hotspotM17TestAir3 hotspotNxdnTestAir3
+run-hsair3: hotspotM17TestAir3 hotspotNxdnTestAir3 hotspotDstarTestAir3
 	./hotspotM17TestAir3
 	./hotspotNxdnTestAir3
+	./hotspotDstarTestAir3
 .PHONY: run-hsair3
 
 # The hotspot's SFR mode (core/hotspot/hotspotSfr.c on core/dmr/sfrRunner.c and sfr.c) through mmdvm.c and hotspot.c,

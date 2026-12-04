@@ -205,6 +205,11 @@ source = ["core/dstar/dstar_tx.c", "core/dstar/dstar_tx.h", "core/dstar/dstar_en
 planned_tests = ["tests/hil/test_dstar.py::test_dstar_tx"]
 manual = """Transmits: run only with --allow-rf and the owner present. With a D-STAR callsign set, PTT on a simplex kind 9 channel: a D-STAR radio on the frequency shows our MY and suffix, UR CQCQCQ, the message, and plays the voice; view dstar shows dstar.tx_calls +1, dstar.tx_syms rising and dstar.tx_underruns 0. Through a repeater (RPT1 and RPT2 set): the repeater relays the call. Send D-PRS on, with a position: the far radio shows our position. With no callsign, Home says No callsign and dstar.tx.no_call=1. A short press (under 0.2 s) still gives the far radio our header: the 100 ms lead-in covers the transmitter's ramp."""
 
+[feature.dstar_heard]
+requires = "DSTAR"
+spec = "docs/spec/dstar.md"
+source = ["core/radio/radio_dstar.c", "core/radio/radio_dstar.h", "core/ui/ui_menus.c", "core/debuglink/debuglink_view_dstar.c"]
+
 [feature.mbe2400]
 switch = "MBE2400"
 spec = "docs/spec/mbe-2400.md"
@@ -513,6 +518,11 @@ switch = "HOTSPOT_YSF"
 spec = "docs/spec/hotspot-ysf.md"
 source = ["core/hotspot", "core/air", "core/ysf/ysf.h", "docs/spec/hotspot-air.md", "docs/spec/hotspot-ysf.md"]
 
+[feature.hotspot_dstar]
+switch = "HOTSPOT_DSTAR"
+spec = "docs/spec/hotspot-dstar.md"
+source = ["core/hotspot", "core/air", "core/dstar/dstar.h", "core/dstar/dstar_frame.c", "docs/spec/hotspot-air.md", "docs/spec/hotspot-dstar.md"]
+
 [feature.split_duplex]
 switch = "HOTSPOT_SPLIT"
 spec = "docs/spec/split-duplex.md"
@@ -522,6 +532,7 @@ source = [
     "core/hotspot",
     "drivers/modem",
     "hal/hal_dmr_modem.h",
+    "tools/split_duplex_bridge.py",
     "tools/split_duplex_host.py",
 ]
 

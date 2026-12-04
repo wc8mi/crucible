@@ -27,8 +27,6 @@
 #define DSTAR_TX_LEAD_BYTE	0x77u
 #define DSTAR_TX_LEAD_SYMS	((DSTAR_SYM_RATE * DSTAR_TX_LEAD_MS / 1000u) & ~3u)
 
-// A voice frame of silence (the 2400 bit/s codec's, as sent)
-extern const uint8_t dstar_silence[DSTAR_VOICE_BYTES];
 
 // What the slow data carries besides the header
 typedef struct {

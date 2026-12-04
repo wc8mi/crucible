@@ -16,8 +16,9 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 # (5.8 KB): with link time optimization (on for the platform since u136) about 51 KB of flash and 11 KB of RAM stay
 # free on the fullest of them (3.6 KB of flash with LTO=0). A board that can't run split duplex
 # lists it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their flash to YSF VW and M17. Zone
-# sharing over DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on the command line builds one back
-# Both need DMR: a build without it (CONFIG_DMR=n, ci.sh's fm-minimal) leaves them to features.mk's defaults
+# sharing over DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on the command line builds one back.
+# Both need DMR: a build without it (CONFIG_DMR=n, ci.sh's fm-minimal) skips the block, and the two lines after it
+# turn them off
 ifeq ($(PLATFORM)$(filter n,$(CONFIG_DMR)),hrc7000)
 CONFIG_HOTSPOT ?= y
 CONFIG_SFR ?= y
@@ -30,7 +31,7 @@ CONFIG_ZONE_SHARE ?= n
 # leaves M17 out, so the M17 mode with it, and turns the NXDN and YSF modes off (the hotspot carries DMR only there).
 # In the maximal configuration they keep the radio's default, split duplex and the air modes too (else they are turned
 # on where the hotspot is): the maximal build checks what the radio ships, plus the rest
-MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF SFR ZONE_SHARE
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR SFR ZONE_SHARE
 # With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
 # glyphs (about 50 KB) and French (21 KB) stay out of it. With French and the hotspot's M17 mode, the fullest of them
 # is about 9 KB over. No shipped build changes: no Crucible radio ships Chinese, so none builds

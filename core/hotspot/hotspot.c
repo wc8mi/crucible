@@ -949,11 +949,12 @@ bool hotspot_cw_busy(void)
 	return (radio != NULL) && (radio->cw_busy != NULL) && radio->cw_busy();
 }
 
-void hotspot_cw_abort(void)
+bool hotspot_cw_abort(void)
 {
-	if ((radio != NULL) && (radio->cw_abort != NULL) && hotspot_cw_busy()) {
-		radio->cw_abort();
+	if (!hotspot_cw_busy()) {
+		return true;
 	}
+	return (radio->cw_abort != NULL) && radio->cw_abort();
 }
 
 static bool queue_item(const tx_item_t *it)

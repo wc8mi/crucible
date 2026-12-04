@@ -601,7 +601,16 @@ static void r_set_power(uint8_t level) { power_set = level; }
 static void r_leave(void) {}
 // The CW ID: the radio core's op (radio_hotspot.c) takes it and stays busy until the test ends it. An abort is only
 // asked for (abort_req), as the radio task restores DMR later; a retune cuts it at once, as radio_sm.c hotspot_freq
-static struct { char text[41]; uint8_t len; bool busy; int calls; uint8_t power; bool abort_req; int aborts, cuts; } cw;
+static struct {
+	char text[41];
+	uint8_t len;
+	bool busy;
+	int calls;
+	uint8_t power;
+	bool abort_req;
+	int aborts, cuts;
+	int drop;		// abort requests lost (the radio's queue full) before one is taken
+} cw;
 static bool r_set_freq(uint32_t rx, uint32_t tx)
 {
 	(void)rx;
@@ -612,12 +621,18 @@ static bool r_set_freq(uint32_t rx, uint32_t tx)
 	}
 	return true;
 }
-static void r_cw_abort(void)
+static bool r_cw_abort(void)
 {
-	if (cw.busy) {
-		cw.abort_req = true;
-		cw.aborts++;
+	if (!cw.busy) {
+		return true;
 	}
+	if (cw.drop > 0) {
+		cw.drop--;
+		return false;
+	}
+	cw.abort_req = true;
+	cw.aborts++;
+	return true;
 }
 static bool r_cw_id(const char *callsign, uint8_t len)
 {
@@ -2123,6 +2138,54 @@ static void test_tx_cwid_edges(void)
 	alive_ms(1500);
 	CHECK(!ssim.keyed && ssim.keyups == keyups);
 	mmdvm_end();
+
+	// The radio's queue full: a lost abort is asked again at the next poll (max_key's cut, and a role change's in
+	// role normal)
+	cw_session((const uint8_t[]){ 1, 30, 40, 0, 1, 3 }, 6);
+	CHECK(cw_send());
+	cw.drop = 2;
+	alive_ms(10250);
+	CHECK(cw.abort_req && cw.aborts == 1 && cw.drop == 0);
+	cw.busy = false;
+	alive_ms(250);
+	mmdvm_end();
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	CHECK(cw_send());
+	cw.drop = 1;
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 0 }, 1) == 0);
+	CHECK(!cw.abort_req);
+	run_ms(100);
+	CHECK(cw.abort_req && cw.aborts == 1);
+	cw.busy = false;
+	mmdvm_end();
+
+	// A DMR_START 01 kept during an ID that max_key (or a guard trip) cut doesn't key when the cool-down ends
+	cw_session((const uint8_t[]){ 1, 30, 40, 0, 1, 3 }, 6);
+	CHECK(cw_send());
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	keyups = ssim.keyups;
+	alive_ms(10250);
+	CHECK(cw.abort_req);
+	cw.busy = false;
+	alive_ms(5000);			// past the 3 s cool-down
+	CHECK(!ssim.keyed && ssim.keyups == keyups && ssim.bs);
+	mmdvm_end();
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	hotspot_set_guard(0, 0, 2, 50, 4);
+	CHECK(cw_send());
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	keyups = ssim.keyups;
+	alive_ms(4500);
+	CHECK(cw.abort_req && hotspot_guard_cooling());
+	cw.busy = false;
+	for (int i = 0; (i < 60) && hotspot_guard_cooling(); i++) {
+		alive_ms(250);
+	}
+	alive_ms(500);
+	CHECK(!hotspot_guard_cooling() && !ssim.keyed && ssim.keyups == keyups);
+	mmdvm_end();
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);
 }
 
 // TX_SCHED in the transmit guard's cool-down (a duty trip, u137): answered full, counted, nothing keyed

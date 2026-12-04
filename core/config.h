@@ -454,10 +454,15 @@
 #ifndef CONFIG_HOTSPOT_YSF
 #define CONFIG_HOTSPOT_YSF		0
 #endif
+// The MMDVM hotspot as a D-STAR DV modem (core/hotspot/hotspotDstar.c, docs/spec/hotspot-dstar.md): the header coded
+// and decoded in the radio, voice frames raw, no voice codec. Needs HOTSPOT and DSTAR
+#ifndef CONFIG_HOTSPOT_DSTAR
+#define CONFIG_HOTSPOT_DSTAR		0
+#endif
 // The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them. The UI tests set it alone: the
 // hotspot screen's raw mode fields, without a mode linked
 #ifndef CONFIG_HOTSPOT_AIR
-#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF)
+#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF || CONFIG_HOTSPOT_DSTAR)
 #endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
@@ -773,6 +778,9 @@
 #endif
 #if CONFIG_HOTSPOT_YSF && !(CONFIG_HOTSPOT && CONFIG_YSF && CONFIG_AIR)
 #error "CONFIG_HOTSPOT_YSF needs CONFIG_HOTSPOT, CONFIG_YSF and CONFIG_AIR (core/ysf decodes the screen's call; the air interface carries YSF)"
+#endif
+#if CONFIG_HOTSPOT_DSTAR && !(CONFIG_HOTSPOT && CONFIG_DSTAR && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_DSTAR needs CONFIG_HOTSPOT, CONFIG_DSTAR and CONFIG_AIR (core/dstar codes the header; the air interface carries D-STAR)"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"

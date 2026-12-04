@@ -75,6 +75,7 @@ is `tools/bringup.py list --radio <id>`.
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off |
 | `dstar` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `dstar_tx` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
+| `dstar_heard` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `mbe2400` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
@@ -141,6 +142,7 @@ is `tools/bringup.py list --radio <id>`.
 | `hotspot_m17` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `hotspot_nxdn` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `hotspot_ysf` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_dstar` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not recorded |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
@@ -289,6 +291,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `HOTSPOT_M17` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT_NXDN` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT_YSF` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_DSTAR` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -509,6 +512,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | MMDVM hotspot as an M17 modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_M17` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits M17; on by default with `M17`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-m17.md](spec/hotspot-m17.md)) |
 | MMDVM hotspot as an NXDN modem (NXDN48): the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_NXDN` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits NXDN48; on by default with `NXDN`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-nxdn.md](spec/hotspot-nxdn.md)) |
 | MMDVM hotspot as a YSF (C4FM) modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio, wide or low deviation | `HOTSPOT_YSF` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits YSF; on by default with `YSF`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-ysf.md](spec/hotspot-ysf.md)) |
+| MMDVM hotspot as a D-STAR DV modem: the host's header coded and its frames on air, the header heard decoded and sent up with the frames, no codec in the radio | `HOTSPOT_DSTAR` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits D-STAR and a vocoder that lends memory; on by default with `DSTAR`. Its buffers borrow the DMR hotspot's data list, and the header coding the vocoder's memory, while it holds the radio ([hotspot-dstar.md](spec/hotspot-dstar.md)) |
 | Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |
