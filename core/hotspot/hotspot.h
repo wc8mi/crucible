@@ -126,6 +126,8 @@ typedef struct {
 #if CONFIG_HOTSPOT_SPLIT
 	// Optional: event() with the event's arg (DMR_EV_BURST_RX: the slot counter it was heard in), called instead
 	void (*event_arg)(uint8_t kind, const dmr_burst_t *burst, uint32_t arg, uint32_t now_ms);
+	// Optional: keyed on the air now (a split TX half), for the transmit guard's duty bucket below
+	bool (*on_air)(void);
 #endif
 } hotspot_alt_t;
 void hotspot_set_alt(const hotspot_alt_t *alt);
@@ -162,8 +164,9 @@ bool hotspot_dmr_held(void);
 
 // ---- The transmit guard (docs/spec/mmdvm-protocol.md 2.15) ----
 // A radio made for push-to-talk heats up as a hotspot or repeater. The simplex engine, the SFR and the raw air modes
-// are held to the same limits (a split duplex TX half has its own, split-duplex.md 5.6, and keys nothing in a
-// cool-down): SET_FREQ's RF level capped at power_cap; one key-up at most max_key_s long; and a duty budget, a bucket
+// are held to the same limits (a split duplex TX half times its own key-up and caps its own level, split-duplex.md 5.6,
+// but its air time fills the same duty bucket, and it unkeys and keys nothing in a cool-down): SET_FREQ's RF level
+// capped at power_cap; one key-up at most max_key_s long; and a duty budget, a bucket
 // that fills while keyed and drains at duty_pct of the time, as big as duty_window_s of continuous transmission less
 // what drains in that time. Either limit starts a cool-down: at least cooldown_s and until the bucket is half empty,
 // with nothing keyed, host frames NAKed, no space, and no SFR repeat. The key-up defaults are the split guard's; a

@@ -144,3 +144,6 @@ the receiver deaf.
 The radio limits its transmissions in each role, also in a duplex repeater.
 [Transmit limits](hotspot.md#transmit-limits) on the Hotspot page gives the limits and tells what you see during a
 cool-down.
+
+In a duplex repeater, the time on air of the transmit radio fills the duty cycle count. A full count stops the
+transmit radio, and the repeater does not transmit until the cool-down ends.
