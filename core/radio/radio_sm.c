@@ -1162,10 +1162,11 @@ static bool satellite_waiting(const radio_sm_t *sm)
 	       sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE && satellite_same_channel(sm);
 }
 
-// A satellite retune's settle still running (RADIO_SAT_RETUNE_SETTLE_MS)
+// A satellite retune's settle still running (RADIO_SAT_RETUNE_SETTLE_MS), in a session only
 static bool satellite_settling(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (sm->satellite_settling && now_ms - sm->satellite_settle_ms >= RADIO_SAT_RETUNE_SETTLE_MS)
+	if (sm->satellite_settling && (!sm->satellite_session ||
+	    now_ms - sm->satellite_settle_ms >= RADIO_SAT_RETUNE_SETTLE_MS))
 		sm->satellite_settling = false;
 	return sm->satellite_settling;
 }
@@ -1180,36 +1181,56 @@ static uint8_t satellite_pass_squelch(const radio_sm_t *sm)
 	return sm->satellite_squelch;
 }
 
+// The session's squelch in force (satellite_view.squelch, view.sq_force): the pass squelch from AOS to LOS; with the
+// satellite down (before AOS, after LOS, or no tracking: no GPS fix, an old TLE, out of band) the radio waits quiet,
+// so an Open squelch is the default level, unless the user set the squelch during the session; else the radio's own
+static void squelch_force_view(radio_sm_t *sm)
+{
+	uint8_t level = satellite_pass_squelch(sm);
+	bool wait = level == RADIO_SAT_SQUELCH_NONE && sm->view.squelch == 0 && !sm->satellite_squelch_set &&
+		    satellite_waiting(sm);
+	if (wait)
+		level = RADIO_SQUELCH_DEFAULT;
+	if (sm->satellite_view.squelch != level || sm->satellite_view.squelch_wait != wait) {
+		sm->satellite_view.squelch = level;
+		sm->satellite_view.squelch_wait = wait;
+		changed(sm);
+	}
+	if (sm->view.sq_force != level || sm->view.sq_wait != wait) {
+		sm->view.sq_force = level;
+		sm->view.sq_wait = wait;
+		changed(sm);
+	}
+}
+
 // A session ended, or the pass did (LOS): the next pass starts on the setting again
 static void satellite_squelch_reset(radio_sm_t *sm)
 {
 	sm->satellite_squelch_yield = false;
-	sm->satellite_view.squelch = RADIO_SAT_SQUELCH_NONE;
+	squelch_force_view(sm);
 }
 
-// The user changed the squelch: during a pass the setting yields to theirs for the rest of it
+// The user changed the squelch: theirs for the rest of the session while the satellite is down, and during a pass the
+// setting yields to theirs for the rest of it
 static void satellite_squelch_user(radio_sm_t *sm)
 {
-	if (satellite_pass_squelch(sm) != RADIO_SAT_SQUELCH_NONE) {
+	if (sm->satellite_session)
+		sm->satellite_squelch_set = true;
+	if (satellite_pass_squelch(sm) != RADIO_SAT_SQUELCH_NONE)
 		sm->satellite_squelch_yield = true;
-		sm->satellite_view.squelch = RADIO_SAT_SQUELCH_NONE;
-		changed(sm);
-	}
+	squelch_force_view(sm);
 }
 #endif
 
 // The FM squelch level in force: the pass squelch during a satellite pass, else the radio's own (view.squelch, which
 // the screens show and the user changes). In a satellite session with the satellite down (before AOS, after LOS) the
 // radio waits quiet for the pass (satellite.md, Pass squelch): an Open squelch from the channel or the radio is the
-// default level then, unless the user set it during the session (temp_squelch). The monitor key still opens it
+// default level then, unless the user set the squelch during the session. The monitor key still opens it
 static uint8_t effective_squelch(const radio_sm_t *sm)
 {
 #if CONFIG_SATELLITE_TLE
-	uint8_t pass = satellite_pass_squelch(sm);
-	if (pass != RADIO_SAT_SQUELCH_NONE)
-		return pass;
-	if (sm->view.squelch == 0 && !sm->temp_squelch && satellite_waiting(sm))
-		return RADIO_SQUELCH_DEFAULT;
+	if (sm->satellite_view.squelch != RADIO_SAT_SQUELCH_NONE)
+		return sm->satellite_view.squelch;	// squelch_force_view keeps it current
 #endif
 	return sm->view.squelch;
 }
@@ -1403,8 +1424,10 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	sm->satellite_applied_rx_hz = rx_hz;
 	sm->satellite_applied_tx_hz = tx_hz;
 	if (changed_rx || changed_config) {
+		bool was_open = sm->view.state == RS_RX;
 		tune(sm, now_ms);
-		sm->satellite_settling = sm->satellite_session;
+		// The settle keeps noise from opening a closed squelch; an open one (the pass playing) reopens at once
+		sm->satellite_settling = sm->satellite_session && !was_open;
 		sm->satellite_settle_ms = now_ms;
 	} else {
 		changed(sm);
@@ -1488,6 +1511,7 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_applied_tx_hz = sm->view.ch.tx_hz;
 		sm->satellite_config_pending = true;
 		sm->satellite_restore_config_pending = false;
+		sm->satellite_squelch_set = false;	// a squelch set before the session is not a choice made in it
 		satellite_squelch_reset(sm);
 	}
 	sm->satellite_view.tracking = true;
@@ -1528,7 +1552,7 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 	}
 	if (sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE)
 		satellite_squelch_reset(sm);	// LOS (or no valid pass): a change made in the pass is forgotten
-	sm->satellite_view.squelch = satellite_pass_squelch(sm);
+	squelch_force_view(sm);
 	sm->satellite_pending = true;
 	sm->satellite_pending_rx_hz = rx_hz;
 	sm->satellite_pending_tx_hz = tx_hz;
@@ -8948,7 +8972,7 @@ static void apply_prefs(radio_sm_t *sm, const settings_t *st)
 #if CONFIG_SATELLITE_TLE
 	sm->satellite_squelch = st->sat_squelch <= SETTINGS_SAT_SQUELCH_NORMAL ? st->sat_squelch :
 				SETTINGS_SAT_SQUELCH_OPEN;
-	sm->satellite_view.squelch = satellite_pass_squelch(sm);	// a new setting applies to the pass under way
+	squelch_force_view(sm);	// a new setting applies to the pass under way
 #endif
 	if (st->squelch <= RADIO_SQUELCH_MAX && sm->base_squelch != st->squelch) {
 #if CONFIG_SATELLITE_TLE
@@ -8958,6 +8982,9 @@ static void apply_prefs(radio_sm_t *sm, const settings_t *st)
 		if (!sm->temp_squelch) {
 			sm->view.squelch = channel_squelch(sm);	// a channel with its own squelch keeps it
 		}
+#if CONFIG_SATELLITE_TLE
+		squelch_force_view(sm);
+#endif
 	}
 	if (!sm->temp_power) {
 		sm->view.power = channel_power(&sm->view.ch);
@@ -9990,6 +10017,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SATELLITE_TLE
 	sm->satellite_view.squelch = RADIO_SAT_SQUELCH_NONE;	// 0 would read as an open pass squelch
 #endif
+	sm->view.sq_force = RADIO_SAT_SQUELCH_NONE;		// the radio's own squelch
 	sm->green_out = -1;
 #if CONFIG_BCAST_FM
 	sm->bcast_audio_out = -1;
@@ -10496,6 +10524,9 @@ static void squelch_request(radio_sm_t *sm, const radio_req_t *req)
 	}
 	sm->temp_squelch = sm->view.squelch != channel_squelch(sm);
 	set_temporary(sm);
+#if CONFIG_SATELLITE_TLE
+	squelch_force_view(sm);
+#endif
 	changed(sm);
 }
 
@@ -11389,7 +11420,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_SATELLITE_SQUELCH:
 		sm->satellite_squelch = req->arg >= 0 && req->arg <= (int32_t)SETTINGS_SAT_SQUELCH_NORMAL ?
 					(uint8_t)req->arg : SETTINGS_SAT_SQUELCH_OPEN;
-		sm->satellite_view.squelch = satellite_pass_squelch(sm);	// the pass under way takes it at once
+		squelch_force_view(sm);	// the pass under way takes it at once
 		changed(sm);
 		break;
 #endif
@@ -12210,7 +12241,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 
 	// Open on carrier (noise below the level's threshold) and the RX tone, both; the monitor overrides (outputs())
 	follow_tone(sm, st.tone_ok);
+#if CONFIG_SATELLITE_TLE
+	squelch_force_view(sm);
+#endif
 	uint8_t sq = effective_squelch(sm);
+	// A satellite retune's settle: the reading is not the new frequency's yet, so it neither opens a closed squelch
+	// nor teaches the noise floor. An Open level doesn't read the noise: nothing to wait for
+	bool settling = false;
+#if CONFIG_SATELLITE_TLE
+	settling = sm->view.state == RS_IDLE && sq != 0 && satellite_settling(sm, now_ms);
+#endif
 	uint8_t open_below = radio_sm_squelch_open_below(sq);
 	bool listening = bcast_listening(sm);
 	bool opens = (listening || (sm->view.tone_ok && (sq == 0 || st.noise < open_below))) && !dual_peeking(sm) &&
@@ -12233,7 +12273,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 	floor_view(sm);
 	if (sm->view.state == RS_IDLE) {
-		if (opens) {
+		if (opens && !settling) {
 			opens = floor_passes(sm, &st, sq, listening);
 		} else {
 			sm->floor_refusing = false;	// nothing to refuse: the next signal under the line counts again
@@ -12241,10 +12281,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 
-#if CONFIG_SATELLITE_TLE
-	if (sm->view.state == RS_IDLE && opens && satellite_settling(sm, now_ms))
-		opens = false;		// the reading is not the new frequency's yet
-#endif
+	if (settling)
+		opens = false;
 	if (sm->view.state == RS_IDLE) {
 		if (opens) {
 			sm->view.state = RS_RX;
@@ -12261,7 +12299,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			tsq->opens += tsq->active;
 #endif
 			changed(sm);
-		} else {
+		} else if (!settling) {
 			track_floor(sm, &st, now_ms);
 		}
 	} else if (holds) {

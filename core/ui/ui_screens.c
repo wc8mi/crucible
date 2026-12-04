@@ -1547,11 +1547,15 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 	if (pw_temp)
 		x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 	x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+	// The level in force: a satellite session's (the pass squelch, or the wait for AOS, marked with the AOS arrow)
+	bool sq_forced = v->sq_force != RADIO_SAT_SQUELCH_NONE;
 	sb_init(&b, buf, sizeof buf);
 	sb_str(&b, "SQ");
-	sb_u32(&b, v->squelch, 1);
+	sb_u32(&b, sq_forced ? v->sq_force : v->squelch, 1);
+	if (v->sq_wait)
+		sb_str(&b, GLYPH_UP);
 	if (x + gfx_text_width(f, buf) <= w)
-		gfx_text(f, x, y, buf, ui_col.fg);
+		gfx_text(f, x, y, buf, sq_forced ? ui_col.warn : ui_col.fg);
 }
 
 // RX signal meter: segments for -120 .. -60 dBm
@@ -5192,7 +5196,9 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_SQUELCH:
 		if (v->temp & RADIO_TEMP_SQUELCH)
 			sb_str(&b, GLYPH_DOT);
-		sb_u32(&b, v->squelch, 1);
+		sb_u32(&b, v->sq_force != RADIO_SAT_SQUELCH_NONE ? v->sq_force : v->squelch, 1);
+		if (v->sq_wait)
+			sb_str(&b, GLYPH_UP);	// until AOS
 		return true;
 	case QT_TONE: {
 		if (!CONFIG_SUBTONE)

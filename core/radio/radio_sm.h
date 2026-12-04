@@ -720,6 +720,7 @@ typedef struct {
 	// the squelch during this pass, which hands it back to theirs until LOS or the session ends
 	uint8_t satellite_squelch;
 	bool satellite_squelch_yield;
+	bool satellite_squelch_set;	// the user set the squelch during this session (keys, VFO, Default squelch)
 	// A satellite retune's settle (RADIO_SAT_RETUNE_SETTLE_MS): the squelch doesn't open on the readings until then
 	bool satellite_settling;
 	uint32_t satellite_settle_ms;

@@ -1143,6 +1143,81 @@ static void test_satellite_quiet_before_aos_open_channel(void)
 	setup_codeplug();
 }
 
+// Quiet before AOS, the choices around it (#334 review): a squelch opened before the session is not a choice made in
+// it (stays quiet); Open set during the session, here in the VFO, is (opens); stopping mid-wait gives the channel's
+// own Open back; with no tracking (no GPS fix, old TLE, out of band) the radio is quiet too, and Monitor opens it.
+// The screens and the debug link show the level in force (view.sq_force, satellite_view.squelch) and the wait
+static void test_satellite_quiet_before_aos_choices(void)
+{
+	setup_codeplug();
+	start();
+	rx_signal(120, true);
+	req(RREQ_SQUELCH, -9);				// Open on the channel, before the session
+	CHECK(sm.view.squelch == 0 && sm.temp_squelch);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	CHECK(sm.view.sq_force == RADIO_SQUELCH_DEFAULT && sm.view.sq_wait);
+	CHECK(sm.satellite_view.squelch == RADIO_SQUELCH_DEFAULT && sm.satellite_view.squelch_wait);
+	CHECK(sm.view.squelch == 0);			// the radio's own level is untouched
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS: the pass squelch (Open) in force, no wait
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.view.sq_force == 0 && !sm.view.sq_wait);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.view.sq_wait);
+	// Stopped mid-wait: the channel's squelch as it was (Open) plays again
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.sq_force == RADIO_SAT_SQUELCH_NONE && !sm.view.sq_wait);
+	CHECK(sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE && !sm.satellite_view.squelch_wait);
+	CHECK(sm.view.state == RS_RX);
+
+	// No tracking (status 1 or UNAVAILABLE): quiet, Monitor opens it
+	start();
+	setup_codeplug();
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	rx_signal(120, true);
+	radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_UNAVAILABLE, 437800000u, 145990000u, 670u, false,
+				  0u, 0u, 0, 0, now);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && sm.view.sq_wait);
+	req(RREQ_MONITOR, 1);
+	poll_for(RADIO_POLL_MS);
+	CHECK(hw.audio);
+	req(RREQ_MONITOR, 0);
+	poll_for(RADIO_POLL_MS);
+	CHECK(!hw.audio);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+
+	// Open set during the session, in the VFO: the user's choice, it opens before AOS
+	setup_codeplug();
+	start();
+	rx_signal(120, true);
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.vfo && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.sq_wait);
+	req(RREQ_SQUELCH, -9);
+	CHECK(sm.view.squelch == 0 && sm.satellite_squelch_set);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.view.sq_force == RADIO_SAT_SQUELCH_NONE && !sm.view.sq_wait);
+	// The next session starts without that choice: its Open is from before it, so the radio waits quiet again
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(!sm.satellite_squelch_set && sm.view.state == RS_IDLE && sm.view.sq_wait);
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT);	// the radio-wide default back (the VFO's squelch is saved)
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	req(RREQ_VFO, 0);
+	poll_for(4 * RADIO_POLL_MS);
+	setup_codeplug();
+}
+
 // The Doppler and the squelch (satellite.md 4, Pass squelch). Below the horizon the downlink stays on its nominal
 // frequency: no retune while the radio waits. In the pass it follows in RADIO_SATELLITE_RX_DEADBAND_HZ steps; a
 // receiver whose noise reading needs a moment after each retune must not open the squelch on it (the settle)
@@ -1177,6 +1252,8 @@ static void test_satellite_quiet_before_aos_retunes(void)
 	f = 437810000u;
 	sat_doppler(SATELLITE_TRACKING_VISIBLE, f);		// AOS: one retune onto the Doppler
 	CHECK(hw.rx_hz == f && sm.satellite_view.rx_offset_hz == 10000);
+	poll_for(RADIO_POLL_MS);				// the first poll reads the unsettled noise
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
 	for (int i = 0; i < 10; i++) {
 		f -= 1000u;
 		sat_doppler(SATELLITE_TRACKING_VISIBLE, f);
@@ -1188,10 +1265,14 @@ static void test_satellite_quiet_before_aos_retunes(void)
 	CHECK(hw.rx_hz == f && hw.rx_calls == rx_calls + 11);
 	CHECK(opened == 0);
 	retune_blip = 0;
-	rx_signal(20, true);					// a signal still opens it straight after a retune's settle
-	sat_doppler(SATELLITE_TRACKING_VISIBLE, f - 1000u);
+	rx_signal(20, true);					// a signal opens it after a retune's settle
+	f -= 1000u;
+	sat_doppler(SATELLITE_TRACKING_VISIBLE, f);
+	poll_for(50u + RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	f -= 1000u;
+	sat_doppler(SATELLITE_TRACKING_VISIBLE, f);		// open already: no settle, the pass plays on
 	poll_for(RADIO_POLL_MS);
-	poll_for(50u);
 	CHECK(sm.view.state == RS_RX);
 	rx_signal(120, true);
 	sat_doppler(SATELLITE_TRACKING_BELOW_HORIZON, f);	// LOS: back on the nominal downlink
@@ -16365,6 +16446,7 @@ int main(void)
 	test_satellite_pass_retunes();
 	test_satellite_pass_squelch();
 	test_satellite_quiet_before_aos_open_channel();
+	test_satellite_quiet_before_aos_choices();
 	test_satellite_quiet_before_aos_retunes();
 	test_satellite_pass_backlight();
 	test_satellite_listen_only_refuses_ptt();

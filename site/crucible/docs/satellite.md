@@ -61,8 +61,9 @@ Before AOS and after LOS, the receiver stays on the satellite's frequency withou
 changes to the corrected frequency. The receiver changes its frequency in steps of 1 kHz during a pass. Each step can make a short click. Near the middle
 of a high pass, the steps come about every 8 s. The radio sets the transmit frequency when you push PTT.
 
-Before AOS and after LOS, the radio is quiet. If the squelch of the channel or the radio is open, the radio uses the
-default squelch level until AOS. If you change the squelch after you start the satellite, the radio uses your level.
+Before AOS and after LOS, the radio is quiet. The radio is also quiet when it cannot track the satellite, for example
+with no GPS fix. If the squelch of the channel or the radio is open, the radio uses the default squelch level. Home
+shows this level with an up arrow. If you change the squelch after you start the satellite, the radio uses your level.
 
 **Settings > Talk & listen > Pass squelch** sets the squelch during a pass. The default is **Open**. Before AOS, or
 when Pass squelch is **Normal**, push **\*** and then **6** to open the squelch. Push **\*** and then **6** again to
