@@ -62,20 +62,79 @@ TXFrequency=438800000
 ## Two radios as a duplex repeater
 
 This feature is experimental. Two radios, each on a USB port of one computer, operate as one full duplex repeater. One
-radio receives on the input frequency. The other radio transmits on the output frequency.
+radio receives on the input frequency. The other radio transmits on the output frequency. Pi-Star or MMDVMHost
+operates the two radios as one duplex modem.
+<!-- spec: docs/spec/split-duplex.md#87-the-bridge -->
 
-Pi-Star and MMDVMHost cannot use the two radios yet. Today only `tools/split_duplex_host.py` from the Crucible source
-operates them. This tool starts the two radios and keeps their clocks together, for a test on a bench.
-<!-- spec: docs/spec/split-duplex.md -->
+A program from the Crucible source, `tools/split_duplex_bridge.py`, is the link between MMDVMHost and the radios.
+MMDVMHost sends its modem data to this program on the same computer, through a network port.
+
+### Examine MMDVMHost
+
+The bridge operates only with an MMDVMHost that has the UDP modem. An MMDVMHost from before 2020 does not have it, and it cannot
+use the bridge. To examine your MMDVMHost, type this command:
+<!-- unsure: is 2020 the year the UDP modem came into MMDVMHost? -->
 
 ```
-python3 tools/split_duplex_host.py --info /dev/ttyACM0
-python3 tools/split_duplex_host.py --tx /dev/ttyACM0 --rx /dev/ttyACM1 \
-    --freq-in 433.000 --freq-out 438.000 --repeat
+grep -c ModemAddress /usr/local/bin/MMDVMHost
 ```
 
-- `--info` shows which radio is on a port.
-- The frequencies are examples. Use the frequency pair that your band plan or coordinator gives.
+- The result is 1 or more: your MMDVMHost has the UDP modem.
+- The result is 0: update Pi-Star or MMDVMHost before you continue.
+
+### Install the bridge
+
+1. Put the Crucible source on the computer, in `/opt/crucible`.
+2. Make sure that Python 3 and the Python package `pyserial` are on the computer.
+3. Connect the two radios with their USB cables.
+4. Find the name of each radio port in `/dev/serial/by-id`.
+5. Use `--info` on each port to see which radio is which.
+6. Copy the three files from `/opt/crucible/tools/split-duplex/`, as the first lines of the `.service` file tell.
+7. In `/etc/default/split-duplex-bridge`, write the transmit radio port at `TX` and the receive radio port at `RX`.
+<!-- unsure: on Pi-Star, does the disk have to be made writable first (rpi-rw)? Is pyserial already installed? -->
+
+```
+python3 /opt/crucible/tools/split_duplex_bridge.py --info /dev/serial/by-id/usb-...
+```
+
+The names in `/dev/serial/by-id` stay the same after a restart. A name such as `/dev/ttyACM0` can change.
+
+### Prepare MMDVMHost
+
+Set these lines in the MMDVMHost file. On Pi-Star, use the expert editor for MMDVMHost.
+
+```
+[General]
+Duplex=1
+
+[Modem]
+Protocol=udp
+ModemAddress=127.0.0.1
+ModemPort=3334
+LocalAddress=127.0.0.1
+LocalPort=3335
+```
+
+- Keep `RXFrequency` and `TXFrequency` in `[Info]` at the input and output frequencies of the repeater.
+- The bridge reads the frequencies, the color code and `RFLevel` from this file.
+- The two addresses are the computer itself. Do not use a different address: the bridge accepts data from one address
+  only.
+<!-- unsure: does a save on Pi-Star's main configuration page write over the [Modem] lines? -->
+
+### Start the repeater
+
+1. Type `sudo systemctl enable --now split-duplex-bridge`.
+2. Restart MMDVMHost, or restart the computer.
+
+The bridge starts the two radios first. When they are ready, MMDVMHost opens the modem. This takes some seconds. If a
+radio is not connected, MMDVMHost waits. It starts when the two radios operate.
+
+If a radio stops, the transmitter stops at once, and MMDVMHost stops the repeater. When the radio operates again, the
+repeater starts again.
+
+A radio near the repeater must send a repeater wake-up before its call. A radio set for a repeater channel does this.
+
+The bridge does not send a CW ID yet. If MMDVMHost asks for a CW ID, the bridge writes a warning in its log.
 
 Keep the two antennas apart, and use two frequencies far apart in the band. A transmitter near a receiver can make
 the receiver deaf.

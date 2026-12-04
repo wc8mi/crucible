@@ -53,7 +53,7 @@ Slot2=1
 - The radio uses timeslot 2 only. Set network slot 2 on and slot 1 off.
 - On USB the radio does not use the baud rate. The value 115200 is correct.
 - `RFLevel` selects a power step. The [transmit limits](#transmit-limits) keep the power at 25 % or lower: on most
-  radios, the lowest step.
+  radios, the second power step.
 - Set the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) to off. The radio refuses them.
 
 On Pi-Star, select a USB MMDVM modem on the serial port of the radio, and use the settings above.
@@ -87,7 +87,7 @@ transmissions to keep its power amplifier cool. Earlier releases did not have th
 
 | Limit | Value | What the radio does |
 |---|---|---|
-| Power | ≤ 25 % | `RFLevel` 25 or higher gives this power, also the Pi-Star default of 100. On most radios this is the lowest power step. |
+| Power | ≤ 25 % | `RFLevel` 25 or higher gives this power, also the Pi-Star default of 100. On most radios this is the second power step. |
 | Longest transmission | 180 s | It stops a transmission at this time. |
 | Duty cycle | 50 % over 10 min | It keeps a count. The count increases while the radio transmits, and decreases at the same rate while it does not. A full count stops the transmission. |
 | Cool-down after 180 s | ≥ 20 s | It does not transmit for this time, and longer while the count is more than half full. |
