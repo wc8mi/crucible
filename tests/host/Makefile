@@ -1529,8 +1529,9 @@ run-split: splitDuplexTest mmdvmTestSplit hotspotSfrTestSplit hrc6000BsTest hrc6
 	./hrc6000BsTest
 	./hrc6000DmrTestSplit
 	@if command -v python3 > /dev/null; then python3 sim/splitPairTest.py ./splitSim && \
+		python3 sim/splitBridgeTest.py ./splitSim && \
 		python3 $(ROOT)/tools/bench/dmr_cach.py selftest; \
-	else echo "# splitPairTest, dmr_cach selftest: skipped (no python3)"; fi
+	else echo "# splitPairTest, splitBridgeTest, dmr_cach selftest: skipped (no python3)"; fi
 .PHONY: run-split
 
 # The debug link's portable parts: printf subset, CRC, frame parser / dispatcher, dlog ring, packed screenshots
