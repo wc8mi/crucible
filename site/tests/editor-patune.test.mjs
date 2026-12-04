@@ -178,8 +178,8 @@ const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) =>
 // The dialog on a simulated radio; before(link) runs first (own values already stored)
 const RADIO = { board: "RADIO-A", name: "Test Radio A", firmware: "v0.7.0" };
 
-async function open(before = async () => {}, { radio: who = RADIO, factory } = {}) {
-	const { pt, link } = radio({ factory });
+async function open(before = async () => {}, { radio: who = RADIO, fake = {}, factory } = {}) {
+	const { pt, link } = radio({ ...fake, ...(factory ? { factory } : {}) });
 	await before(link);
 	const info = await link.patuneInfo();
 	const data = await readAll(link, info);
