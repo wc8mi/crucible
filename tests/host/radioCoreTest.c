@@ -2605,6 +2605,72 @@ static void tsq_open(void)
 	CHECK(sm.view.state == RS_RX && hw.audio);
 }
 
+// The Experimental squelch on a receiver like the MD-9600's (Dave, 2026-12-04: open for good after a repeater unkeys).
+// Its noise reading is the lowest over a 160 ms window (rfseq_md9600.c md9600_noise_floor), so an empty channel reads
+// under the level's fast close line while it is past the close line; its strength comes in 2 dB steps that spread over
+// the floor; and a software tone detector fed noise keeps "tone" now and then, which restarts its close count. After
+// the unkey: noise between the close line (55) and the fast close line (67), the strength over the floor + 6 on most
+// polls, the tone held on two polls in three. It must close, and soon (a fade lasts 250-500 ms)
+static int tsq_unkey_polls_open(uint8_t noise, int16_t floor_dbm, int16_t rssi_lo, int16_t rssi_hi, int tone_every)
+{
+	int open = 0;
+	for (int p = 0; p < 400; p++) {			// 10 s
+		int16_t r = (int16_t)(rssi_lo + (p * 7) % (rssi_hi - rssi_lo + 1));
+		r = (int16_t)(r - (r - floor_dbm) % 2);		// 2 dB steps
+		tsq_signal(noise, tone_every != 0 && p % tone_every != 0, r);
+		poll_for(RADIO_POLL_MS);
+		open += sm.view.state == RS_RX;
+	}
+	return open;
+}
+
+static void test_tone_hold_unkey_md9600(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+	req(RREQ_CH_STEP, 1);			// RX DCS 754
+	radio_settings_t rs = sm.set;
+	rs.tone_hold = RADIO_TSQ_AUTO;
+	radio_sm_set_settings(&sm, &rs, now);
+	CHECK(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) == 52);
+	tsq_signal(76, false, -110);		// the empty channel: the floor
+	poll_for(500);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active);
+
+	// The repeater unkeys: noise 62 (the window's low), strength -110 to -100 in 2 dB steps, the tone kept 2 polls in 3
+	tsq_open();
+	int open = tsq_unkey_polls_open(62, -110, -110, -100, 3);
+	CHECK(sm.view.state == RS_IDLE);
+	CHECK(open <= 80 /* RADIO_TSQ_HOLD_MAX_POLLS */ + RADIO_TONE_OFF_POLLS);
+
+	// The same with the tone read all the time (a detector that latches, or a tone the receiver makes itself): still
+	// closes once the noise has said "no carrier" for 80 /* RADIO_TSQ_HOLD_MAX_POLLS */
+	tsq_open();
+	open = tsq_unkey_polls_open(62, -110, -104, -100, 1 << 30);
+	CHECK(sm.view.state == RS_IDLE);
+	CHECK(open <= 80 /* RADIO_TSQ_HOLD_MAX_POLLS */ + 2);
+
+	// A fade (noise up, strength well over the floor, the tone gone 300 ms) still holds, as before
+	tsq_open();
+	for (int i = 0; i < 3; i++) {
+		tsq_signal(75, false, -91);
+		for (int p = 0; p < 12; p++) {
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX);
+		}
+		tsq_signal(60, true, -89);
+		poll_for(RADIO_POLL_MS * 6);
+		CHECK(sm.view.state == RS_RX);
+	}
+	tsq_signal(76, false, -110);
+	poll_for(RADIO_POLL_MS * 2);
+	CHECK(sm.view.state == RS_IDLE);
+	rs.tone_hold = RADIO_TSQ_OFF;
+	radio_sm_set_settings(&sm, &rs, now);
+	setup_codeplug();
+}
+
 static void test_tone_hold(void)
 {
 	setup_codeplug();
@@ -16477,6 +16543,7 @@ int main(void)
 	test_tone_squelch();
 #if CONFIG_SQL_TONE_HOLD
 	test_tone_hold();
+	test_tone_hold_unkey_md9600();
 	test_floor_line();
 #endif
 	test_temp_bw_tone();
