@@ -141,6 +141,7 @@ is `tools/bringup.py list --radio <id>`.
 | `hotspot_m17` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `hotspot_nxdn` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `hotspot_ysf` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_dstar` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not recorded |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
@@ -289,6 +290,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `HOTSPOT_M17` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT_NXDN` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT_YSF` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_DSTAR` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
