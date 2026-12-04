@@ -431,6 +431,10 @@ class UdpPort:
     def in_waiting(self):
         return len(self.pending)
 
+    def fileno(self):
+        """The socket's, for select (split_duplex_bridge's runner)"""
+        return self.sock.fileno()
+
     def read(self, n=1):
         if not self.pending:
             try:

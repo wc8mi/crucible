@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """splitPairTest: the split duplex repeater end to end on two simulated radios (docs/spec/split-duplex.md).
 
     python3 splitPairTest.py ./splitSim
 
 Two splitSim processes (tests/host/sim/splitSim.c: the real MMDVM core on the simulated split modem) are the TX and
 RX halves, each with its own crystal (ppm) and clock offset (one wraps through 2^32 during the run), behind a USB
-model with jitter and occasional spikes in both directions. The host between them is tools/split_duplex_host.py's
-logic (ClockSync's min-RTT filter and rate fit, epoch_for_rx, the AT relay from the uplink): start-up as section 8.1,
-time sync every 1 s, epoch relay, then two overlapping mobile calls on inbound TS1 and TS2, timed from the TX half's
+model with jitter and occasional spikes in both directions. The host between them is the bench pair of
+split_duplex_host.py --tx/--rx: split_duplex_bridge's SplitBridge with its Repeater as the upstream (ClockSync's
+min-RTT filter and rate fit, epoch_for_rx, the AT relay from the uplink): start-up as section 8.1, time sync every
+1 s, epoch relay, then two overlapping mobile calls on inbound TS1 and TS2, timed from the TX half's
 outbound as a subscriber would be, heard by the RX half, sent up labeled, repeated by the host into the TX half and
 checked on its outbound: each call whole and in order on its own slot, TC right on every CACH, AT busy during the
-calls, no driver underrun, the RX half's phase residual and the host's offset estimates within budget. Then the
-host goes silent: the TX half unkeys and both leases expire back to normal.
+calls, no driver underrun, the RX half's phase residual and the host's offset estimates within budget. Then, in
+one scenario, the host goes silent: the TX half unkeys and both leases expire back to normal; in the other, the
+clean stop (Pair.close) puts both radios back to normal and unkeyed at once.
 """
 import heapq
 import math
@@ -24,6 +27,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
+import split_duplex_bridge as sdb  # noqa: E402
 import split_duplex_host as sdh  # noqa: E402
 
 WRAP = 1 << 32
@@ -149,112 +153,55 @@ class World:
 
 
 class Host:
-    """split_duplex_host's logic, event-driven: start-up, time sync, epoch relay, AT relay, the repeat"""
+    """The bench pair's host in virtual time: split_duplex_bridge's SplitBridge with its Repeater as the upstream
+    (repeat on), the code split_duplex_host.py --tx/--rx runs (sdb.Pair), here on the World's clock. It records what
+    the scenario reads: every frame from each radio, the TX half's epochs. silent: the host stops (no tick, nothing
+    in or out), as a host that dies"""
 
-    def __init__(self, w):
+    def __init__(self, w, fin, fout, cc):
         self.w = w
-        self.sync = {"tx": sdh.ClockSync(), "rx": sdh.ClockSync()}
-        self.pending_time = {}          # token -> (radio name, t1)
-        self.token = 0
-        self.replies = {"tx": [], "rx": []}
-        self.uplink = []                # (h, frame) from RX
-        self.open_calls = set()
-        self.rx_busy = 0
-        self.epochs = []                # (h, epoch dict) from TX
-        self.epoch_sent = 0
-        self.relay = sdh.EpochRelay()
+        self.replies = {"tx": [], "rx": []}     # (h, frame) of every frame from each radio
+        self.epochs = []                        # (h, epoch dict) of the TX half's GET_EPOCH replies
+        self.logs = []
         self.silent = False
-        self.tx_keyed = False
-        self.status = {"tx": None, "rx": None}
+        self.detached = False   # after the ending: frames still recorded, the bridge no longer fed or ticked
+        self.rep = sdb.Repeater(repeat=True, post=lambda f: w.at(w.h, lambda: self.b.from_up(f, w.h)))
+        self.b = sdb.SplitBridge(self.send, fin, fout, 255, cc, log=lambda m: self.logs.append((w.h, m)))
         w.handlers.append(self.on_frame)
 
-    def radio(self, name):
-        return self.w.tx if name == "tx" else self.w.rx
-
-    def on_frame(self, r, h, f):
-        name = r.name
-        cmd = f[2]
-        if cmd == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_TIME and f[4] == 0:
-            tok = int.from_bytes(f[5:13], "little")
-            if tok in self.pending_time:
-                rn, t1 = self.pending_time.pop(tok)
-                t_rx, t_tx = int.from_bytes(f[13:17], "little"), int.from_bytes(f[17:21], "little")
-                self.sync[rn].add(t1, h, t_rx, t_tx)
-            return
-        if cmd == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_GET_EPOCH and f[4] == 0 and name == "tx":
-            ep = sdh.parse_epoch(f[5:])
-            self.epochs.append((h, ep))
-            if self.sync["tx"].ready() and self.sync["rx"].ready():
-                t_rx, period = sdh.epoch_for_rx(self.sync["tx"], self.sync["rx"], ep, h)
-                bound = self.sync["tx"].bound_us() + self.sync["rx"].bound_us()
-                if self.relay.decide(t_rx, period, bound):
-                    self.w.send(self.w.rx, sdh.split_frame(sdh.SUB_SET_EPOCH, sdh.epoch_payload(t_rx, period)))
-                    self.epoch_sent += 1
-            return
-        if cmd == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_STATUS and f[4] == 0:
-            st = sdh.parse_status(f[5:])
-            self.status[name] = st
-            if name == "rx":
-                self.rx_busy = st["inbound_busy"]
-            return
-        if name == "rx" and cmd in (sdh.DMR_DATA1, sdh.DMR_DATA2, sdh.DMR_LOST1, sdh.DMR_LOST2):
-            self.uplink.append((h, f))
-            control = f[3] if len(f) > 3 else 0
-            mask_old = (1 if 1 in self.open_calls else 0) | (2 if 2 in self.open_calls else 0)
-            mask = sdh.busy_mask_from_uplink(self.open_calls, cmd, control)
-            if mask != mask_old:
-                self.send_at()
-            if cmd in (sdh.DMR_DATA1, sdh.DMR_DATA2) and not self.silent:
-                # The duplex host repeats the RF call on its own slot (8.4), as a standard host does: DMR_START, then the
-                # bursts (control byte and 33 bytes, without the RSSI)
-                if not self.tx_keyed:
-                    self.w.send(self.w.tx, sdh.frame(sdh.DMR_START, b"\x01"))
-                    self.tx_keyed = True
-                self.w.send(self.w.tx, sdh.frame(cmd, f[3:37]))
-            return
-        self.replies[name].append((h, f))
-
-    def send_at(self):
-        mask = self.rx_busy | (1 if 1 in self.open_calls else 0) | (2 if 2 in self.open_calls else 0)
-        self.w.send(self.w.tx, sdh.split_frame(sdh.SUB_SET_AT, bytes([mask])))
-
-    def time_req(self, name):
+    def send(self, dest, f):
         if self.silent:
             return
-        self.token += 1
-        tok = self.token.to_bytes(8, "little")
-        self.pending_time[self.token] = (name, self.w.h)
-        self.w.send(self.radio(name), sdh.split_frame(sdh.SUB_TIME, tok))
+        if dest == "up":
+            self.rep.deliver(f, self.w.h)
+        else:
+            self.w.send(self.w.tx if dest == "tx" else self.w.rx, f)
 
-    def start(self, fin, fout, cc):
-        w = self.w
-        for r, role in ((w.tx, sdh.ROLE_TX), (w.rx, sdh.ROLE_RX)):
-            for f in (sdh.frame(sdh.GET_VERSION), sdh.frame(sdh.SET_FREQ, sdh.freq_payload(fin, fout, 255)),
-                      sdh.frame(sdh.SET_CONFIG, sdh.config_payload(cc)), sdh.frame(sdh.SET_MODE, b"\x02"),
-                      sdh.split_frame(sdh.SUB_INFO), sdh.split_frame(sdh.SUB_SET_ROLE, sdh.role_payload(role))):
-                w.send(r, f)
-        # Time sync: 8 samples 20 ms apart, then every 1 s; epoch every 2 s for 30 s, then every 10 s; RX status
-        # and the AT relay every 250 ms
-        for name in ("tx", "rx"):
-            for i in range(8):
-                w.at(100_000 + i * 20_000 + (5000 if name == "rx" else 0), (lambda n: lambda: self.time_req(n))(name))
-        self.periodic(400_000, 1_000_000, lambda: (self.time_req("tx"), self.time_req("rx")))
-        self.periodic(500_000, 250_000, self.poll_rx)
-        self.periodic(600_000, 2_000_000, self.get_epoch)
+    def on_frame(self, r, h, f):
+        if self.silent:
+            return
+        self.replies[r.name].append((h, f))
+        if r.name == "tx" and f[2] == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_GET_EPOCH and f[4] == 0:
+            self.epochs.append((h, sdh.parse_epoch(f[5:])))
+        if not self.detached:
+            self.b.from_radio(r.name, f, h)
 
-    def periodic(self, first, every, fn):
-        def tick():
-            if not self.silent:
-                fn()
-                self.w.at(self.w.h + (every if fn != self.get_epoch or self.w.h < 30e6 else 10_000_000), tick)
-        self.w.at(first, tick)
+    def start(self):
+        self.b.start(self.w.h)
+        self.w.at(self.w.h + 10_000, self.tick)
 
-    def poll_rx(self):
-        self.w.send(self.w.rx, sdh.split_frame(sdh.SUB_STATUS))
-        self.send_at()
+    def tick(self):
+        if not (self.silent or self.detached):
+            self.b.tick(self.w.h)
+        self.w.at(self.w.h + 10_000, self.tick)
 
-    def get_epoch(self):
-        self.w.send(self.w.tx, sdh.split_frame(sdh.SUB_GET_EPOCH))
+    @property
+    def sync(self):
+        return self.b.sync
+
+    @property
+    def uplink(self):
+        return self.rep.uplink
 
 
 def schedule_calls(w, host, t_call):
@@ -287,12 +234,13 @@ def schedule_calls(w, host, t_call):
         (t1 + k0 * 60_000) % WRAP, t_call) + 2000.0
 
 
-def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
+def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label, ending="silent"):
     w = World(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms)
-    host = Host(w)
+    host = Host(w, 433_000_000, 438_000_000, 1)
     try:
-        host.start(433_000_000, 438_000_000, 1)
+        host.start()
         w.run_until(1_000_000)
+        check(host.b.ready, f"{label}: the pair ready within 1 s ({host.logs[-2:]})")
         for name in ("tx", "rx"):
             v = [f for _, f in host.replies[name] if f[2] == sdh.GET_VERSION]
             check(v and sdh.SUFFIX_RE.search(v[0][4:]), f"{label} {name}: SPLIT suffix")
@@ -309,10 +257,12 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
             err = sdh.wrap_diff(host.sync[name].to_modem(w.h), r.modem(w.h))
             rate_err = (host.sync[name].rate() - r.ppm * 1e-6) * 1e6
             check(abs(err) < 1500, f"{label} {name}: offset estimate error {err} us")
-            # 34 s of 1-3 ms USB asymmetry pins the rate to about 20 ppm (it only scales period_ns: 0.2 ms per 10 s)
-            check(abs(rate_err) < 30.0, f"{label} {name}: rate estimate error {rate_err:.2f} ppm")
-        check(host.epoch_sent >= 10, f"{label}: epochs relayed ({host.epoch_sent})")
-        check(host.relay.rejected == 0, f"{label}: no epoch held back ({host.relay.log[-3:]})")
+            # 34 s of 1-3 ms USB asymmetry pins the rate to tens of ppm (it only scales period_ns: 0.45 ms per 10 s at
+            # the bound). Over 32 seeds of these two scenarios the worst was 41 ppm with the old host, 32 ppm with
+            # the bridge's core (2026-12-04)
+            check(abs(rate_err) < 45.0, f"{label} {name}: rate estimate error {rate_err:.2f} ppm")
+        check(host.b.counts["epochs"] >= 10, f"{label}: epochs relayed ({host.b.counts['epochs']})")
+        check(host.b.relay.rejected == 0, f"{label}: no epoch held back ({host.b.relay.log[-3:]})")
         mark_up = len(host.uplink)
         mark_air = len(w.tx.air)
         want, h_first = schedule_calls(w, host, w.h + 200_000)
@@ -353,15 +303,24 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
         if first_hdr:
             delay_ms = (first_hdr[0]["h"] - h_first) / 1000
             check(60 <= delay_ms <= 400, f"{label}: repeat delay {delay_ms:.0f} ms")
-        st = host.status["rx"]
+        st = host.b.split_st["rx"]
         check(st is not None and st["unlabeled"] == 0, f"{label}: RX half unlabeled bursts {st and st['unlabeled']}")
         check(st is not None and abs(st["residual_us"]) < 5000, f"{label}: RX half residual {st and st['residual_us']} us")
         check(st is not None and st["labeled1"] >= 20 and st["labeled2"] >= 20, f"{label}: RX half labeled counts")
 
-        # The host goes silent: the TX half unkeys (2 s host silence), then both leases expire (10 s)
-        host.silent = True
-        w.run_until(w.h + 12_000_000)
-        host.silent = False
+        check(host.rep.repeated[1] >= 20 and host.rep.repeated[2] >= 20, f"{label}: repeated {host.rep.repeated}")
+        offsets = (sdh.wrap_diff(host.sync['tx'].to_modem(w.h), w.tx.modem(w.h)),
+                   sdh.wrap_diff(host.sync['rx'].to_modem(w.h), w.rx.modem(w.h)))
+        if ending == "silent":
+            # The host goes silent: the TX half unkeys (2 s host silence), then both leases expire (10 s)
+            host.silent = True
+            w.run_until(w.h + 12_000_000)
+        else:
+            # The clean stop (Pair.close, the bridge's exit): both radios back to normal and unkeyed at once
+            host.b.stop(w.h)
+            host.silent = True
+            w.run_until(w.h + 100_000)
+        host.silent, host.detached = False, True
         for r in (w.tx, w.rx):
             host.replies[r.name].clear()
             w.send(r, sdh.split_frame(sdh.SUB_INFO))
@@ -369,11 +328,10 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
         for name in ("tx", "rx"):
             info = [f for _, f in host.replies[name] if f[2] == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_INFO]
             check(info and sdh.parse_info(info[-1][5:])["role"] == sdh.ROLE_NORMAL,
-                  f"{label} {name}: back to normal after the lease")
+                  f"{label} {name}: back to normal after the {'lease' if ending == 'silent' else 'stop'}")
             check(info and not sdh.parse_info(info[-1][5:])["flags"] & sdh.FLAG_KEYED, f"{label} {name}: unkeyed")
         print(f"# {label}: tx {ppm_tx:+} ppm, rx {ppm_rx:+} ppm, spikes {spike_ms} ms: offsets "
-              f"{sdh.wrap_diff(host.sync['tx'].to_modem(w.h), w.tx.modem(w.h))}/"
-              f"{sdh.wrap_diff(host.sync['rx'].to_modem(w.h), w.rx.modem(w.h))} us, residual "
+              f"{offsets[0]}/{offsets[1]} us, residual "
               f"{st and st['residual_us']} us")
     finally:
         w.close()
@@ -419,7 +377,7 @@ def main(argv):
     exe = argv[1] if len(argv) > 1 else os.path.join(HERE, "..", "splitSim")
     # The TX half's clock wraps through 2^32 about 20 s into the run
     scenario(exe, 1, +18.0, -22.0, WRAP - 20_000_000, 123_456_789, 8, "drift")
-    scenario(exe, 2, -35.0, +30.0, 987_654_321, WRAP - 40_000_000, 25, "jitter")
+    scenario(exe, 2, -35.0, +30.0, 987_654_321, WRAP - 40_000_000, 25, "jitter", ending="stop")
     print(f"# splitPairTest: {checks} checks, {'FAILED' if failures else 'PASSED'}")
     return 1 if failures else 0
 

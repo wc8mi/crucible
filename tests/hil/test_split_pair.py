@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Two radios as one split duplex repeater (docs/spec/split-duplex.md 10.2): the --radio-port radio is the TX half,
-the --split-rx-port radio the RX half, each a CONFIG_HOTSPOT_SPLIT=y build. split_duplex_host.Pair runs the host
-side (time sync, epoch relay, AT relay) and repeats every burst heard into the TX half, as a duplex host does.
+the --split-rx-port radio the RX half, each a CONFIG_HOTSPOT_SPLIT=y build. split_duplex_bridge.Pair runs the host
+side (the bridge's core: time sync, epoch relay, AT relay) and repeats every burst heard into the TX half, as a duplex
+host does.
 
 - test_split_pair_repeat (radio_tx, bench_service: --allow-rf, --split-rx-port, --split-out-mhz): the TX half keyed on
   --split-out-mhz at its lowest power; the bench sends one group call (three superframes) on --dmr-freq, the repeater
@@ -40,6 +42,17 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 SRC = 9990301
 
 
+def start_pair(p, fin, fout, cc):
+    """The pair up at the lowest power (RF level 0, power cap 1); a radio without its role is a skip, not a failure"""
+    import split_duplex_bridge as sdb
+    try:
+        p.start(round(fin * 1e6), round(fout * 1e6), 0, cc, power_cap=1)
+    except sdb.PairError as e:
+        if "not offered" in str(e):
+            skip("no_hw", f"{e}: the radio doesn't offer that split duplex role")
+        raise
+
+
 def call_bursts(bursts):
     return [b for b in bursts if b["family"] in ("bs", "ms", "emb") and b["kind"] != "IDLE"]
 
@@ -57,6 +70,7 @@ def test_split_pair_repeat(radio, sdr_bench, pytestconfig):
                        "(--split-out-mhz)")
     if "HOTSPOT_SPLIT" not in radio.features():
         skip("not_built", "built without the split duplex extension (make CONFIG_HOTSPOT_SPLIT=y)")
+    import split_duplex_bridge as sdb
     import split_duplex_host as sdh
     fin, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     sdr_bench.need_bursts_cach(fin)
@@ -65,23 +79,17 @@ def test_split_pair_repeat(radio, sdr_bench, pytestconfig):
         watch_in = sdr_bench.dmr_watch_start(None, fin, 30, cc)
         watch_out = sdr_bench.dmr_watch_start(None, fout, 30, cc)
         with radio.released() as port:
-            p = sdh.Pair(port, rx_port, repeat=True, log=log.append)
+            p = sdb.Pair(port, rx_port, repeat=True, log=log.append)
             try:
-                for r, role in ((p.tx, sdh.ROLE_TX), (p.rx, sdh.ROLE_RX)):
-                    _, info = sdh.require_split(r)
-                    if not info["offered"] & (1 << (role - 1)):
-                        skip("no_hw", f"{r.name}: the radio doesn't offer split duplex role {role}")
-                p.start(round(fin * 1e6), round(fout * 1e6), 0, cc, power_cap=1)
-                p.run_background()
+                start_pair(p, fin, fout, cc)
                 time.sleep(2.0)
-                p.keyed = True
-                assert p.tx.command(sdh.DMR_START, b"\x01") == 0
+                assert p.key() == 0
                 time.sleep(4.0)         # epochs relayed every 2 s; the outbound idle with its CACH
-                with p.rx.lock:
+                with p.lock:
                     p.uplink.clear()
                 sdr_bench.voice_call(fin, cc, tg, superframes=3, src=SRC)
                 time.sleep(2.0)
-                st_tx, st_rx = sdh.get_status(p.tx), sdh.get_status(p.rx)
+                st_tx, st_rx = p.status()
             finally:
                 p.close()
         sdr_in = sdr_bench.dmr_watch_result(watch_in)
@@ -199,6 +207,7 @@ def test_split_pair_handheld(radio, sdr_bench, pytestconfig, backup_dir):
 
 
 def handheld_call(radio, ms, sdr_bench, rx_port, fin, fout, cc, ts, own):
+    import split_duplex_bridge as sdb
     import split_duplex_host as sdh
     sdr_bench.need_bursts_cach(fin)
     log = []
@@ -208,17 +217,16 @@ def handheld_call(radio, ms, sdr_bench, rx_port, fin, fout, cc, ts, own):
         watch_in = sdr_bench.dmr_watch_start(None, fin, 24, cc)
         watch_out = sdr_bench.dmr_watch_start(None, fout, 24, cc)
         with radio.released() as port:
-            p = sdh.Pair(port, rx_port, repeat=True, log=log.append)
+            p = sdb.Pair(port, rx_port, repeat=True, log=log.append)
             try:
-                p.start(round(fin * 1e6), round(fout * 1e6), 0, cc, power_cap=1)
-                p.run_background()
-                p.keyed = True
-                assert p.tx.command(sdh.DMR_START, b"\x01") == 0
+                start_pair(p, fin, fout, cc)
+                assert p.key() == 0
                 # The subscriber must hear the outbound before it keys (else it sends a wake-up and waits)
                 v = ms.wait_for(lambda x: x.get("dmr.repeater_up") == "1", timeout=10, sections=("dmr",),
                                 what="the subscriber hearing the outbound")
                 time.sleep(3.0)         # epochs relayed every 2 s
-                p.uplink.clear()
+                with p.lock:
+                    p.uplink.clear()
                 _, before = ms.counters()
                 ms.link.ptt(True, 6000)
                 t0 = time.monotonic()
@@ -232,7 +240,7 @@ def handheld_call(radio, ms, sdr_bench, rx_port, fin, fout, cc, ts, own):
                     ms.link.ptt(False)
                 ms.wait_for(lambda x: x.get("state") != "tx", timeout=5, what="TX ended")
                 time.sleep(1.5)
-                st_tx, st_rx = sdh.get_status(p.tx), sdh.get_status(p.rx)
+                st_tx, st_rx = p.status()
                 _, after = ms.counters()
             finally:
                 p.close()

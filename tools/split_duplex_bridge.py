@@ -39,8 +39,12 @@ again, as after a retune (8.5): every time the TX half's slot clock restarts, fo
 
 SplitBridge, the core, has no threads, sleeps or I/O: frames and the clock go in, frames come out. The host test
 (tests/host/sim/splitBridgeTest.py) runs it in virtual time against two simulated radios; main() runs it in real
-time on the UDP socket and two serial ports (tests/host/sim/splitBridgeLive.py, opt-in, runs that against
-simulated radios and MMDVMHost itself). Needs pyserial for the radios (python3-serial).
+time (Runner) on the UDP socket and two serial ports (tests/host/sim/splitBridgeLive.py, opt-in, runs that against
+simulated radios and MMDVMHost itself). It is the only implementation of section 8 here: the bench pair
+(split_duplex_host.py --tx/--rx, tests/hil/test_split_pair.py) is the same core and Runner with a Repeater in
+MMDVMHost's place (Pair; tests/host/sim/splitPairTest.py runs it in virtual time). A radio's port is a serial
+device, a pyserial URL or udp:<radio IP>[:3334] (USB network mode). Needs pyserial for serial radios
+(python3-serial).
 """
 import argparse
 import collections
@@ -51,6 +55,7 @@ import signal
 import socket
 import struct
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -162,6 +167,7 @@ class SplitBridge:
         self.times = {}         # TIME token -> (radio, t1)
         self.token = 0
         self.counts = collections.Counter()
+        self.down_why = None    # why the pair last went down (a bench pair reports it)
         self._reset()
 
     def _reset(self):
@@ -350,6 +356,7 @@ class SplitBridge:
         if self.state in ("dead", "stopped"):
             return
         self.log(f"pair down: {why}; MMDVMHost gets no answer until it is back")
+        self.down_why = why
         self.counts["dead"] += 1
         self.state = "dead"
         # MMDVMHost's own unkey can't reach the TX half now (upstream is ignored), and the TX half unkeys by itself
@@ -665,26 +672,39 @@ def sd_notify(msg):
             pass
 
 
-class Port:
-    """A radio's serial port, reopened after an error"""
+def open_radio(path):
+    """A radio's port: a serial device, a pyserial URL such as rfc2217://host:port (a radio on a network serial hub),
+    or udp:<radio IP>[:3334] for a radio in USB network mode (usb-network.md). Non-blocking, with a fileno for select"""
+    if path.startswith("udp:"):
+        from rfoundry_debug import UdpPort
+        host, _, port = path[4:].partition(":")
+        return UdpPort(host, int(port or 3334), timeout=0)
+    import serial
+    # A write that can't finish in 0.5 s (a stalled USB endpoint) is a failed port, not a frozen loop
+    ser = serial.serial_for_url(path, 115200, timeout=0, write_timeout=0.5)
+    try:
+        ser.set_low_latency_mode(True)
+    except (AttributeError, NotImplementedError, OSError, ValueError):
+        pass
+    return ser
 
-    def __init__(self, name, path, log):
+
+class Port:
+    """A radio's port, reopened after an error. opener(path) gives the port object (open_radio unless a test passes
+    its own): read, write, in_waiting, fileno, close"""
+
+    def __init__(self, name, path, log, opener=None):
         self.name, self.path, self.log = name, path, log
+        self.opener = opener or open_radio
         self.ser = None
         self.reader = FrameReader()
         self.retry = 0.0
 
     def open(self):
-        import serial
         if self.ser is not None or time.monotonic() < self.retry:
             return
         try:
-            # A write that can't finish in 0.5 s (a stalled USB endpoint) is a failed port, not a frozen loop
-            self.ser = serial.serial_for_url(self.path, 115200, timeout=0, write_timeout=0.5)
-            try:
-                self.ser.set_low_latency_mode(True)
-            except (AttributeError, NotImplementedError, OSError, ValueError):
-                pass
+            self.ser = self.opener(self.path)
             self.reader = FrameReader()
         except Exception as e:      # noqa: BLE001 (serial's errors vary by platform)
             self.log(f"{self.name}: {self.path}: {e}")
@@ -692,11 +712,7 @@ class Port:
 
     def fail(self, e):
         self.log(f"{self.name}: {e}")
-        try:
-            self.ser.close()
-        except Exception:     # noqa: BLE001
-            pass
-        self.ser = None
+        self.close()
         self.retry = time.monotonic() + 1.0
 
     def write(self, f):
@@ -708,14 +724,87 @@ class Port:
             self.fail(e)
 
     def read(self):
+        """The frames waiting. Everything waiting is read, so nothing stays in a buffer select can't see (a UDP
+        radio's datagram is taken whole into its port's own buffer)"""
         try:
-            return self.reader.feed(self.ser.read(self.ser.in_waiting or 1))
+            data = self.ser.read(self.ser.in_waiting or 1)
+            for _ in range(64):
+                n = self.ser.in_waiting
+                if not n:
+                    break
+                data += self.ser.read(n)
+            return self.reader.feed(data)
         except Exception as e:      # noqa: BLE001
             self.fail(e)
             return []
 
+    def close(self):
+        """No flush: a tcdrain has no timeout and would hang on a stalled USB endpoint"""
+        if self.ser is None:
+            return
+        try:
+            self.ser.close()
+        except Exception:     # noqa: BLE001
+            pass
+        self.ser = None
 
-def run(a):
+
+class Runner:
+    """The real-time loop around a SplitBridge, shared by the bridge (run) and the bench pair (Pair): the radios'
+    ports, an upstream (MMDVMHost's UDP socket, or None) and the clock. step() is one pass: ports reopened, a select
+    of up to timeout, every frame in, the frames another part of the program posted to inbox fed in as if from
+    upstream, then tick. close() is the clean stop (shutdown) with the ports closed after it"""
+
+    def __init__(self, bridge, ports, up=None, log=None, verbose=False, clock=None):
+        self.b, self.ports, self.up = bridge, ports, up
+        self.log = log or (lambda msg: None)
+        self.verbose = verbose
+        self.clock = clock or (lambda: time.monotonic_ns() // 1000)
+        self.inbox = collections.deque()
+
+    def start(self):
+        for p in self.ports.values():
+            p.open()
+        self.b.start(self.clock())
+
+    def step(self, timeout=0.01):
+        for p in self.ports.values():
+            p.open()
+        fds = [p.ser.fileno() for p in self.ports.values() if p.ser is not None]
+        if self.up is not None:
+            fds.append(self.up.fileno())
+        try:
+            rd = select.select(fds, [], [], timeout)[0] if fds else (time.sleep(timeout) or [])
+        except InterruptedError:
+            rd = []
+        now = self.clock()
+        for name, p in self.ports.items():
+            if p.ser is not None and p.ser.fileno() in rd:
+                for f in p.read():
+                    if self.verbose:
+                        self.log(f"<- {name} {f.hex()}")
+                    self.b.from_radio(name, f, now)
+        if self.up is not None and self.up.fileno() in rd:
+            for data in self.up.read():
+                if self.verbose:
+                    self.log(f"<- up {data.hex()}")
+                self.b.from_up(data, now)
+        while self.inbox:
+            self.b.from_up(self.inbox.popleft(), now)
+        self.b.tick(now)
+        return now
+
+    def close(self):
+        try:
+            shutdown(self.b, self.up, self.clock(), self.log)
+        finally:
+            for p in self.ports.values():
+                p.close()
+
+
+def run(a, opener=None, on_step=None):
+    """The bridge for MMDVMHost. opener and on_step are for a test: the radios' ports, and a call after each pass
+    (true ends the run, as SIGTERM does)"""
     def log(msg):
         print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
 
@@ -728,7 +817,7 @@ def run(a):
     cc = a.cc if a.cc is not None else (cc if cc is not None else 1)
     if not fin or not fout:
         sys.exit("split_duplex_bridge: the repeater's frequencies: --mmdvm-ini, or --freq-in and --freq-out")
-    ports = {"tx": Port("tx", a.tx, log), "rx": Port("rx", a.rx, log)}
+    ports = {"tx": Port("tx", a.tx, log, opener), "rx": Port("rx", a.rx, log, opener)}
     modem, host = addr(a.modem, 3334), addr(a.host, 3335)
     up = Udp(modem, host)
 
@@ -740,6 +829,7 @@ def run(a):
         else:
             ports[dest].write(f)
     b = SplitBridge(send, fin, fout, level, cc, a.power_cap, log)
+    r = Runner(b, ports, up, log, a.verbose)
     log(f"TX {fout / 1e6:.4f} MHz, RX {fin / 1e6:.4f} MHz, color code {cc}, RF level {level}/255")
     stop = []
     for sig in (signal.SIGTERM, signal.SIGHUP):     # systemctl stop; a closed terminal
@@ -747,30 +837,9 @@ def run(a):
     notified = False
     next_watchdog = 0
     try:
-        for p in ports.values():
-            p.open()
-        b.start(time.monotonic_ns() // 1000)
+        r.start()
         while not stop:
-            for p in ports.values():
-                p.open()
-            fds = [p.ser.fileno() for p in ports.values() if p.ser is not None] + [up.fileno()]
-            try:
-                rd, _, _ = select.select(fds, [], [], 0.01)
-            except InterruptedError:
-                rd = []
-            now = time.monotonic_ns() // 1000
-            for name, p in ports.items():
-                if p.ser is not None and p.ser.fileno() in rd:
-                    for f in p.read():
-                        if a.verbose:
-                            log(f"<- {name} {f.hex()}")
-                        b.from_radio(name, f, now)
-            if up.fileno() in rd:
-                for data in up.read():
-                    if a.verbose:
-                        log(f"<- up {data.hex()}")
-                    b.from_up(data, now)
-            b.tick(now)
+            now = r.step()
             if now >= next_watchdog:
                 next_watchdog = now + 1_000_000
                 sd_notify("WATCHDOG=1")     # the unit's WatchdogSec: a frozen loop is restarted
@@ -779,10 +848,12 @@ def run(a):
                 log(f"MMDVMHost's modem: Protocol=udp, ModemAddress={modem[0]}, ModemPort={modem[1]}, "
                     f"LocalAddress={host[0]}, LocalPort={host[1]}")
                 sd_notify("READY=1")
+            if on_step is not None and on_step(r):
+                break
     except KeyboardInterrupt:
         pass
     finally:
-        shutdown(b, up, time.monotonic_ns() // 1000, log)
+        r.close()
     return 0
 
 
@@ -794,7 +865,168 @@ def shutdown(b, up, now, log):
     except Exception as e:      # noqa: BLE001 (the exit must go on)
         log(f"stop: {type(e).__name__} {e}")
     finally:
-        up.close()
+        if up is not None:     # a bench pair (Pair) has no upstream socket
+            up.close()
+
+
+# ── the bench pair: no MMDVMHost (split_duplex_host.py --tx/--rx, tests/hil/test_split_pair.py) ──
+
+class Repeater:
+    """The upstream of a bench pair, in MMDVMHost's place. It records the RX half's uplink and, with repeat, sends
+    every burst back into the TX half on its own slot, as a duplex host repeats an RF call (8.4): DMR_START once,
+    then the burst's control byte (without the IDLE_RX mark the bridge sets) and its 33 bytes. Its frames go to
+    post(frame), which feeds them to the bridge as from upstream after the current pass (Runner.inbox)"""
+
+    def __init__(self, repeat=False, post=None):
+        self.repeat = repeat
+        self.post = post
+        self.lock = threading.Lock()    # uplink and replies are read by another thread (Pair's caller)
+        self.uplink = []        # (µs, frame): DMR_DATA and DMR_LOST from the RX half, as they went up
+        self.replies = []       # ACK and NAK frames the bridge passed up
+        self.repeated = {1: 0, 2: 0}
+        self.keyed = False
+
+    def key(self):
+        self.keyed = True
+        self.post(sdh.frame(sdh.DMR_START, b"\x01"))
+
+    def deliver(self, f, now):
+        """A frame the bridge sends up"""
+        cmd = f[2]
+        if cmd in UPLINK:
+            with self.lock:
+                self.uplink.append((now, f))
+            if self.repeat and cmd in (sdh.DMR_DATA1, sdh.DMR_DATA2) and len(f) >= 37:
+                if not self.keyed:
+                    self.key()
+                self.post(sdh.frame(cmd, bytes([f[3] & ~IDLE_RX & 0xFF]) + f[4:37]))
+                self.repeated[1 if cmd == sdh.DMR_DATA1 else 2] += 1
+        elif cmd in (sdh.ACK, sdh.NAK):
+            with self.lock:
+                self.replies.append(f)
+
+
+class PairError(Exception):
+    """The bench pair didn't come up: why (a radio without the role, no reply, no epoch)"""
+
+
+class Pair:
+    """Two radios as one repeater without MMDVMHost: the SplitBridge with a Repeater as its upstream, run by a Runner
+    in a thread of its own. start() returns once the pair is ready; status() and status_line() read what the bridge
+    polls; key() keys the TX half; close() is the clean stop (TX unkeyed, both roles back to normal)"""
+
+    def __init__(self, tx_port, rx_port, repeat=False, log=print, opener=None):
+        self.log = log
+        self.rep = Repeater(repeat)
+        self.ports = {"tx": Port("tx", tx_port, log, opener), "rx": Port("rx", rx_port, log, opener)}
+        self.b = self.runner = self.thread = None
+        self.stop = threading.Event()
+
+    @property
+    def uplink(self):
+        return self.rep.uplink
+
+    @property
+    def repeated(self):
+        return self.rep.repeated
+
+    @property
+    def lock(self):
+        return self.rep.lock
+
+    @property
+    def epochs(self):
+        return self.b.counts["epochs"] if self.b else 0
+
+    def start(self, fin_hz, fout_hz, level, cc, power_cap=0, timeout=20.0):
+        def send(dest, f):
+            if dest == "up":
+                self.rep.deliver(f, self.runner.clock())
+            else:
+                self.ports[dest].write(f)
+        self.b = SplitBridge(send, fin_hz, fout_hz, level, cc, power_cap, self.log)
+        self.runner = Runner(self.b, self.ports, None, self.log)
+        self.rep.post = self.runner.inbox.append
+        self.runner.start()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+        end = time.monotonic() + timeout
+        while not self.b.ready and not self.b.counts["dead"] and time.monotonic() < end:
+            time.sleep(0.02)
+        if not self.b.ready:
+            why = self.b.down_why or f"not ready in {timeout:g} s"
+            self.close()
+            raise PairError(why)
+
+    def _loop(self):
+        while not self.stop.is_set():
+            self.runner.step()
+
+    def key(self, timeout=1.0):
+        """Key the TX half (DMR_START 1): its NAK reason, or 0"""
+        with self.lock:
+            mark = len(self.rep.replies)
+        self.rep.key()
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            with self.lock:
+                for r in self.rep.replies[mark:]:
+                    if len(r) >= 4 and r[3] == sdh.DMR_START:
+                        return r[4] if r[2] == sdh.NAK and len(r) > 4 else 0
+            time.sleep(0.01)
+        raise TimeoutError("tx: no reply to DMR_START")
+
+    @property
+    def keyed(self):
+        return self.rep.keyed
+
+    def status(self, timeout=2.0):
+        """Both halves' STATUS blocks (parse_status), each newer than this call: the bridge asks every 250 ms (RX)
+        and every 1 s (TX)"""
+        st = self.b.split_st
+        old = dict(st)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if st["tx"] is not old["tx"] and st["rx"] is not old["rx"]:
+                return st["tx"], st["rx"]
+            time.sleep(0.02)
+        raise TimeoutError("no STATUS from both halves")
+
+    def status_line(self):
+        a, b = self.b.split_st["tx"], self.b.split_st["rx"]
+        if a is None or b is None:
+            return "waiting for STATUS"
+        stx, srx = self.b.sync["tx"], self.b.sync["rx"]
+        return (f"tx keyed {a['keyed_s']}s buf {a['buf1']}/{a['buf2']} under {a['underruns1']}/{a['underruns2']} "
+                f"at {a['at_on_air']:02b} | rx busy {b['inbound_busy']:02b} labeled {b['labeled1']}/{b['labeled2']} "
+                f"unlabeled {b['unlabeled']} residual {b['residual_us']} us | rtt {stx.last_rtt / 1000:.1f}/"
+                f"{srx.last_rtt / 1000:.1f} ms rate {stx.rate() * 1e6:+.1f}/{srx.rate() * 1e6:+.1f} ppm "
+                f"| epoch bound {(stx.bound_us() + srx.bound_us()) / 1000:.1f} ms sent {self.epochs} "
+                f"held {self.b.relay.rejected} skipped {self.b.relay.skipped}")
+
+    def run(self, seconds=None, every_print=2.0):
+        """Status lines every every_print seconds until seconds have passed (or Ctrl-C); the pair runs meanwhile"""
+        end = None if seconds is None else time.monotonic() + seconds
+        try:
+            while end is None or time.monotonic() < end:
+                left = every_print if end is None else end - time.monotonic()
+                time.sleep(max(0.0, min(every_print, left)))
+                if not self.b.ready:
+                    self.log(f"pair down: {self.b.down_why}")
+                else:
+                    self.log(self.status_line())
+        except KeyboardInterrupt:
+            pass
+
+    def close(self):
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join(5)
+        if self.runner is not None:
+            self.runner.close()
+        else:
+            for p in self.ports.values():
+                p.close()
 
 
 # ── self-test: the parts that need no radio (tests/host/sim/splitBridgeTest.py runs the pair) ──
@@ -1024,8 +1256,157 @@ def self_test():
     up = Up()
     shutdown(dead, up, 0, lambda m: None)
     check(up.closed, "exit: socket closed after a stop whose writes fail")
+    runner_tests(check)
     print("split_duplex_bridge self-test: %s" % ("ok" if not bad else "FAILED " + "; ".join(bad)))
     return 0 if not bad else 1
+
+
+class FakeSerial:
+    """A radio's port for the runner's tests: one end of a socket pair, so select sees it"""
+
+    def __init__(self, sock, fail_write=False):
+        self.sock, self.fail_write = sock, fail_write
+        sock.setblocking(False)
+        self.closed = False
+
+    @property
+    def in_waiting(self):
+        return 0
+
+    def fileno(self):
+        return self.sock.fileno()
+
+    def read(self, n=1):
+        try:
+            return self.sock.recv(4096)
+        except BlockingIOError:
+            return b""
+
+    def write(self, f):
+        if self.fail_write:
+            raise OSError("write failed")
+        self.sock.send(f)
+
+    def close(self):
+        self.closed = True
+        self.sock.close()
+
+
+def runner_tests(check):
+    """The real-time loop (Runner, run) on socket pairs: frames whole across reads, a dead port, the exit"""
+    import contextlib
+    import io
+
+    def recv_all(sock):
+        sock.setblocking(False)
+        out = b""
+        while True:
+            try:
+                d = sock.recv(4096)
+            except BlockingIOError:
+                return out
+            if not d:
+                return out
+            out += d
+
+    class Stub:
+        def __init__(self):
+            self.calls = []
+
+        def start(self, now):
+            self.calls.append(("start",))
+
+        def from_radio(self, name, f, now):
+            self.calls.append(("radio", name, f))
+
+        def from_up(self, f, now):
+            self.calls.append(("up", f))
+
+        def tick(self, now):
+            self.calls.append(("tick",))
+
+        def stop(self, now):
+            self.calls.append(("stop",))
+    # (6) A frame split across two reads arrives whole; posted frames go in as from upstream; every pass ticks
+    a, peer = socket.socketpair()
+    logs = []
+    opened = {"tx": FakeSerial(a)}
+
+    def opener(path):
+        if path not in opened:
+            raise OSError("no such port")
+        return opened[path]
+    ports = {"tx": Port("tx", "tx", logs.append, opener), "rx": Port("rx", "rx", logs.append, opener)}
+    stub = Stub()
+    r = Runner(stub, ports, None, logs.append, clock=lambda: 0)
+    r.start()
+    st = sdh.frame(sdh.GET_STATUS)
+    peer.send(st[:2])
+    r.step(0.05)
+    peer.send(st[2:] + st)
+    r.inbox.append(sdh.frame(sdh.GET_VERSION))
+    r.step(0.05)
+    radio = [c for c in stub.calls if c[0] == "radio"]
+    check(radio == [("radio", "tx", st), ("radio", "tx", st)], f"runner: frames whole across reads ({radio})")
+    check(("up", sdh.frame(sdh.GET_VERSION)) in stub.calls and not r.inbox, "runner: a posted frame fed as upstream")
+    check(stub.calls.count(("tick",)) == 2, "runner: one tick a pass")
+    # (7) The dead port: logged, left closed, the loop goes on; a failed write closes a live port
+    check(ports["rx"].ser is None and any("no such port" in m for m in logs), f"runner: a dead port logged ({logs})")
+    a.close()
+    peer.close()
+    a, peer = socket.socketpair()
+    opened["tx"] = FakeSerial(a, fail_write=True)
+    ports["tx"].ser, ports["tx"].retry = None, 0.0
+    ports["tx"].open()
+    ports["tx"].write(st)
+    check(ports["tx"].ser is None and opened["tx"].closed, "runner: a failed write closes the port")
+    r.close()
+    check(stub.calls[-1] == ("stop",), "runner: close stops the bridge")
+    a.close()
+    peer.close()
+    # (8) run(), the whole loop: the RX half's port dead, the TX half's live, stopped after a few passes. The exit
+    # (finally) still unkeys the TX half and gives it back its normal role, and closes both ports and the socket
+    a, peer = socket.socketpair()
+    fake = FakeSerial(a)
+    opened = {"tx-port": fake}
+
+    def opener2(path):
+        if path not in opened:
+            raise OSError("no such port")
+        return opened[path]
+    args = argparse.Namespace(tx="tx-port", rx="rx-port", mmdvm_ini=None, freq_in=433.0, freq_out=438.0, rf_level=None,
+                              cc=1, power_cap=0, modem="127.0.0.1:0", host="127.0.0.1:9", verbose=False)
+    passes = []
+    old = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            rc = run(args, opener=opener2, on_step=lambda rr: passes.append(rr) or len(passes) >= 3)
+    finally:
+        for sig, h in old.items():
+            signal.signal(sig, h)
+    got = FrameReader().feed(recv_all(peer))
+    role_normal = sdh.split_frame(sdh.SUB_SET_ROLE, sdh.role_payload(sdh.ROLE_NORMAL))
+    check(rc == 0 and len(passes) == 3, f"run: ends when asked ({rc}, {len(passes)} passes)")
+    check(sdh.frame(sdh.DMR_START, b"\x00") in got and role_normal in got,
+          f"run: the exit unkeys the TX half and gives back its role, the RX half dead ({[f.hex() for f in got]})")
+    check(fake.closed and passes[0].up.sock.fileno() == -1, "run: the port and the socket closed on the exit")
+    check("rx: rx-port: no such port" in out.getvalue(), "run: the dead port logged")
+    peer.close()
+    # (9) The bench upstream: a burst goes back into the TX half after DMR_START, without the IDLE_RX mark
+    posted = []
+    rep = Repeater(repeat=True, post=posted.append)
+    burst = sdh.frame(sdh.DMR_DATA2, bytes([IDLE_RX | SYNC_DATA | DT_CSBK]) + bytes(range(33)) + b"\x00")
+    rep.deliver(burst, 5)
+    rep.deliver(ack(sdh.DMR_START), 6)
+    check(posted == [sdh.frame(sdh.DMR_START, b"\x01"), sdh.frame(sdh.DMR_DATA2, bytes([SYNC_DATA | DT_CSBK]) +
+                                                                   bytes(range(33)))],
+          f"repeater: DMR_START, then the burst unmarked ({[f.hex() for f in posted]})")
+    check(rep.uplink == [(5, burst)] and rep.repeated == {1: 0, 2: 1} and rep.replies == [ack(sdh.DMR_START)],
+          "repeater: the uplink, the count and the ACK recorded")
+    rep2 = Repeater(repeat=False, post=posted.append)
+    rep2.deliver(burst, 7)
+    check(len(posted) == 2 and rep2.uplink == [(7, burst)], "repeater: without repeat, recorded only")
 
 
 def main(argv=None):

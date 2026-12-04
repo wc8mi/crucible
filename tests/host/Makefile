@@ -1599,7 +1599,7 @@ hotspotSfrTestSplit: $(HSFR) $(SPLIT) $(SPLITH)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_SFR=1 $(SPLITF) -o $@ $(HSFR) $(SPLIT)
 
 # The simulated pair (tests/host/splitPairTest.py): one radio per splitSim process, two in lockstep virtual time with
-# tools/split_duplex_host.py as the host; run when python3 is there
+# tools/split_duplex_bridge.py's core as the host; run when python3 is there
 SPLITSIM := sim/splitSim.c $(SPLIT) sim/split_sim_modem.c $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c \
             $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(FRAME) $(CORE)/dmr/call/dmr_lc.c
 TESTS   += splitSim

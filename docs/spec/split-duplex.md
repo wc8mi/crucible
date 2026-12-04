@@ -6,8 +6,8 @@
 Two RadioFoundry radios, each connected to the same host as an MMDVM modem, act together as one full-duplex DMR
 repeater: the **TX half** transmits the repeater output (BS sourced, continuous, both slots, with the CACH), the
 **RX half** receives the repeater input (MS sourced bursts on both slots) and labels each burst TS1 or TS2 from the TX
-half's slot timing. The host (`tools/split_duplex_host.py`, or any duplex host that implements section 8) coordinates the pair and can present it to
-MMDVMHost as one ordinary duplex modem (section 8).
+half's slot timing. The host (`tools/split_duplex_bridge.py`, or any duplex host that implements section 8) coordinates the pair and
+presents it to MMDVMHost as one ordinary duplex modem (section 8).
 
 Switch: `CONFIG_HOTSPOT_SPLIT`, on wherever `CONFIG_HOTSPOT` is except where a board lists it as unsupported or not written, a child of `CONFIG_HOTSPOT` (`docs/build-config.md`). Built in, the
 radio still behaves exactly as a simplex hotspot (and as the SFR of `sfr.md`) until a host that knows this extension
@@ -570,7 +570,11 @@ from the MMDVM board's slot timing, which MMDVM doesn't expose. Not supported by
 ### 8.7 The bridge
 
 `tools/split_duplex_bridge.py` is this section as a program: the virtual modem for MMDVMHost on a Raspberry Pi or any
-host with the two radios on USB. It is a UDP modem (MMDVMHost `[Modem] Protocol=udp`), not a serial device:
+host with the two radios on USB. It is the one host implementation in this tree: the bench pair
+(`split_duplex_host.py --tx A --rx B`, `tests/hil/test_split_pair.py`) runs the same core, `SplitBridge`, through its
+`Pair`, with a local upstream in MMDVMHost's place (it repeats every burst heard, section 10.2) and the same
+real-time loop (`Runner`). `split_duplex_host.py` keeps the frame codecs, the clock sync and the epoch rules both
+use, and the bench modes of section 10. It is a UDP modem (MMDVMHost `[Modem] Protocol=udp`), not a serial device:
 MMDVMHost always sets RTS on a UART modem, and a pty refuses that ioctl. It binds `127.0.0.1:3334` (`ModemPort`),
 sends to `127.0.0.1:3335` (`LocalPort`) and takes datagrams from there only; `--modem` and `--host` change them. An
 MMDVMHost from before its UDP modem (February 2021, g4klx/MMDVMHost 8ace65b8) can't use it; such a binary lacks the
@@ -655,8 +659,8 @@ bit, the TX RAM halves); 0 is the default there too.
   must go up under the other label.
 
 `tests/hil/test_split_pair.py` runs a real pair (two radios built with the switch, `--split-rx-port`; the host runs
-`split_duplex_host.Pair`, which also repeats every burst the RX half hears on its own slot of the TX half, as a duplex
-host would):
+`split_duplex_bridge.Pair`, the bridge's core with a local upstream that repeats every burst the RX half hears on its
+own slot of the TX half, as a duplex host would):
 
 - `test_split_pair_repeat` (markers `rf`, `radio_tx`): a bench call on the inbound goes up under its label and comes
   back on the outbound, whole, in under a second.
@@ -672,7 +676,7 @@ subscriber calls were labeled right in 29 of 31 sessions with real epochs (bound
 not explained yet (open question 7).
 
 `tools/split_duplex_host.py --rx PORT --rx-only --flip-at 20` does the RX half part by hand, and `--tx A --rx B`
-runs a real pair (bring-up and timing readout, no upstream; `--repeat` repeats as above).
+runs a real pair on the bridge's core (bring-up and timing readout, no upstream; `--repeat` repeats as above).
 
 ### 10.3 ALIGN and the scheduled stream
 
@@ -706,9 +710,12 @@ host suites with the extension built in), `hrc6000BsTest` and `hrc6000DmrTestSpl
 fake chip, and the slot engine's suite with the hand-over hooks built in), `hrc7000BsTest` and `hrc7000DmrTestSplit`
 (the same for the HR_C7000, both with the numbered queue and the restart of 3.8 and 3.9), and `sim/splitPairTest.py`: two radios'
 cores in lockstep virtual time, with crystals 18-35 ppm apart, one modem clock wrapping through 2^32, USB jitter
-with spikes, and the host logic of `split_duplex_host.py`: two overlapping mobile calls are heard by the RX half,
-labeled, repeated into the TX half and checked on its outbound (whole, in order, own slot, TC on every CACH, AT busy,
-no underrun, repeat delay), then host silence and lease expiry. `tools/bench/dmr_cach.py selftest` checks the Python
+with spikes, and the bench pair's host (the bridge's core with its local repeating upstream, 8.7): two overlapping
+mobile calls are heard by the RX half, labeled, repeated into the TX half and checked on its outbound (whole, in
+order, own slot, TC on every CACH, AT busy, no underrun, repeat delay), then host silence and lease expiry in one
+scenario and the clean stop (both radios back to normal at once) in the other. `split_duplex_bridge.py --self-test`
+runs the real-time loop on socket pairs: frames whole across reads, a dead port, and the exit's clean stop with one
+radio's port gone. `tools/bench/dmr_cach.py selftest` checks the Python
 CACH coding, which is byte-identical with `core/dmr/fec/dmrCach.c`.
 
 ## 11. Open questions
