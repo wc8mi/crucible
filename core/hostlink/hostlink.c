@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The host link task (see hostlink.h)
 #include "config.h"
 #include "hostlink/hostlink.h"
@@ -13,6 +15,18 @@
 #endif
 #if CONFIG_HOTSPOT_SPLIT
 #include "hotspot/hotspotSplit.h"
+#endif
+#if CONFIG_HOTSPOT_AIR
+#include "hotspot/hotspotAir.h"
+#endif
+#if CONFIG_HOTSPOT_M17
+#include "hotspot/hotspotM17.h"
+#endif
+#if CONFIG_HOTSPOT_NXDN
+#include "hotspot/hotspotNxdn.h"
+#endif
+#if CONFIG_HOTSPOT_YSF
+#include "hotspot/hotspotYsf.h"
 #endif
 #endif
 #if CONFIG_DEBUGLINK
@@ -489,12 +503,27 @@ static void hostlink_task(void *arg)
 #if CONFIG_HOTSPOT
 	make_description();
 	hotspot_init(board.dmr, mmdvm_send);
+	hotspot_set_guard(board.hotspot_power_cap, board.hotspot_max_key_s, board.hotspot_cooldown_s, board.hotspot_duty_pct,
+			  board.hotspot_duty_window_s);
 	mmdvm_init(&mmdvm_io);
 #if CONFIG_SFR
 	hotspot_sfr_init();
 #endif
 #if CONFIG_HOTSPOT_SPLIT
 	hotspot_split_init();		// after the SFR's: the priority extension (docs/spec/split-duplex.md)
+#endif
+#if CONFIG_HOTSPOT_AIR
+	// The raw air modes on the air interface (docs/spec/hotspot-air.md), one table entry each
+	hotspot_air_init(board.air, mmdvm_send);
+#endif
+#if CONFIG_HOTSPOT_M17
+	hotspot_m17_register();		// docs/spec/hotspot-m17.md
+#endif
+#if CONFIG_HOTSPOT_NXDN
+	hotspot_nxdn_register();	// docs/spec/hotspot-nxdn.md
+#endif
+#if CONFIG_HOTSPOT_YSF
+	hotspot_ysf_register();		// docs/spec/hotspot-ysf.md
 #endif
 	mmdvm_framer_reset(&framer);
 #endif

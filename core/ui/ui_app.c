@@ -2292,19 +2292,38 @@ bool ui_emergency_key(const input_event_t *ev)
 // --- hotspot mode (the host link drives the radio; a screen of its own replaces the others) ---
 #if CONFIG_HOTSPOT
 static hotspot_view_t hs_view;
+static ui_hs_calls_t hs_calls;	// kept across sessions: the core keeps its last call too, so it is never new again
+static uint32_t hs_stop_until;	// OK pressed once: a second OK before this stops the hotspot
 
 static bool in_hotspot(void)
 {
 	return hostlink_mode() == HOSTLINK_HOTSPOT || view->hotspot;
 }
 
+static void hs_stop(void)
+{
+	hostlink_hotspot_exit();
+	hs_diag = false;
+	hs_stop_until = 0;
+	ui_toast(TR(HOTSPOT_TOAST_STOPPED, "Hotspot stopped"));
+}
+
+// One OK asks, a second one stops: the network loses the hotspot at once, and OK is the key pressed most. A long BACK
+// is held on purpose and stops at once
 static void hotspot_key(const input_event_t *ev)
 {
 	bool press = ev->gesture == GESTURE_PRESS;
-	if ((ev->action == ACT_SELECT && press) || (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG)) {
-		hostlink_hotspot_exit();
-		hs_diag = false;
-		ui_toast(TR(HOTSPOT_TOAST_STOPPED, "Hotspot stopped"));
+	bool armed = hs_stop_until != 0 && (int32_t)(hs_stop_until - now) > 0;
+	hs_stop_until = 0;
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG) {
+		hs_stop();
+	} else if (ev->action == ACT_SELECT && press) {
+		if (armed) {
+			hs_stop();
+		} else {
+			hs_stop_until = now + TOAST_MS;		// as long as the question shows
+			ui_toast(TR(HOTSPOT_TOAST_OK_AGAIN_STOPS, "OK again to stop"));
+		}
 	} else if (ev->action == ACT_QUICK && press) {
 		hs_diag = !hs_diag;
 	} else if (press && !(hs_diag && ev->action == ACT_BACK)) {
@@ -2474,6 +2493,10 @@ void ui_app_init(void)
 	radio_view = NULL;
 #endif
 	memset(&ui_st, 0, sizeof ui_st);
+#if CONFIG_HOTSPOT
+	memset(&hs_calls, 0, sizeof hs_calls);
+	hs_stop_until = 0;
+#endif
 	ui_st.volbar = -1;
 #if CONFIG_VOLUME_BAR
 	knob_seen = -1;
@@ -3543,8 +3566,12 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 #if CONFIG_HOTSPOT
 	fast = fast || in_hotspot();
-	if (!in_hotspot())
+	if (in_hotspot()) {
+		hotspot_get_view(&hs_view);	// each tick, so a call's age and the calls before it miss none
+		ui_hotspot_note(&hs_calls, &hs_view, now);
+	} else {
 		hs_diag = false;
+	}
 #endif
 	if (now - last_refresh >= (fast ? REFRESH_FAST_MS : REFRESH_MS)) {
 		last_refresh = now;
@@ -3580,7 +3607,7 @@ static void draw_screen(void)
 #if CONFIG_HOTSPOT
 	if (in_hotspot() && !(CONFIG_DIAG && hs_diag)) {
 		hotspot_get_view(&hs_view);
-		ui_draw_hotspot(view, &hs_view, &ui_st);
+		ui_draw_hotspot(view, &hs_view, &hs_calls, &ui_st);
 		return;
 	}
 	if (in_hotspot()) {

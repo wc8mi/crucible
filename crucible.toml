@@ -37,6 +37,44 @@ boards = ["db25d", "dm1701", "dm32", "dm36", "md9600", "mduv380"]
 id = "dm36"
 note = "Still needs work in RadioFoundry. The speaker has a noticeable hiss."
 
+# Second images of a radio, built with make VARIANT=<id> from config/crucible-variants/<id>.mk (tools/crucible.py
+# variants; ADR 013). The radio's normal image stays the full build
+[[variants]]
+id = "hotspot"
+board = "db25d"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "dm1701"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "dm32"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "dm36"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "md9600"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "mduv380"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
 # Other tables the tools read, none in use now (tools/crucible.py has the rules):
 # [[paused]] {id, last, note}: a radio left out of [radios] whose development is paused; the site still lists it and
 #   offers its releases up to last, marked Experimental.

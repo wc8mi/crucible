@@ -1,11 +1,18 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # The MMDVM modem protocol, as a DMR-only radio must speak it
 
 What a radio acting as an MMDVM modem (a "hotspot") must send and accept so that every host that will talk to it
 works: standard MMDVM hosts (MMDVMHost, Pi-Star, WPSD) and our bench tools
 (`tools/bench/`). Written from the public protocol and from what those hosts send and expect.
-Section 6 lists our own additions (the SFR debug command 0xD5 and the extra status bytes, and the split duplex command
+Builds with `CONFIG_HOTSPOT_M17` are also an M17 modem for an M17-capable host: what that adds (a version
+marker, the M17 mode bit, state and commands, the M17 space at status offset 13) is in [hotspot-m17.md](hotspot-m17.md).
+Builds with `CONFIG_HOTSPOT_NXDN` are also an NXDN modem (NXDN48): the NXDN mode bit, state and commands and the NXDN
+space at status offset 11, in [hotspot-nxdn.md](hotspot-nxdn.md). Builds with `CONFIG_HOTSPOT_YSF` are also a YSF
+modem: the YSF mode bit, state and commands and the YSF space at status offset 9, in [hotspot-ysf.md](hotspot-ysf.md).
+The places below that change say so. Section 6 lists our own additions (the SFR debug command 0xD5 and the extra status bytes, and the split duplex command
 0xD6). Section 7 is the test list for the host tests and `tools/mmdvm_probe.py`.
 
 Conventions: byte values are hex. "Frame offset" counts from the 0xE0 start byte (offset 0). "Payload offset" counts
@@ -65,6 +72,9 @@ up to the next 0xE0.
 | 1D | DMR_START | host to modem, duplex only | none or ACK | no (simplex) |
 | 1E | DMR_ABORT | host to modem, duplex / SFR | none or ACK | no (simplex) |
 | 10-13, 20-21, 30-32, 40-41, 45-49, 50 | other modes' data | host to modem | NAK 2 (not enabled) | no |
+| 45-47, 49 | M17 data (`CONFIG_HOTSPOT_M17` builds) | both; 48 M17_LOST modem to host | none on success, NAK on refusal ([hotspot-m17.md](hotspot-m17.md) 5, 6) | only with M17 enabled |
+| 40 | NXDN_DATA (`CONFIG_HOTSPOT_NXDN` builds) | both; 41 NXDN_LOST modem to host | none on success, NAK on refusal ([hotspot-nxdn.md](hotspot-nxdn.md) 2, 3) | only with NXDN enabled |
+| 20 | YSF_DATA (`CONFIG_HOTSPOT_YSF` builds) | both; 21 YSF_LOST modem to host | none on success, NAK on refusal ([hotspot-ysf.md](hotspot-ysf.md) 2, 3) | only with YSF enabled |
 | 60-63 | FM_PARAMS1-4 | host to modem, only if FM is configured | ACK (ignored) | only if FM is configured |
 | 70 | ACK | modem to host | | |
 | 7F | NAK | modem to host | | |
@@ -129,6 +139,8 @@ get NAK 2 / NAK 4).
   earlier buffer overflowed with a long build ID plus a suffix, gotchas 8.11).
 - SFR capability is announced by the suffix ` SFR TS<in>>TS<out> <framing>` (framing `MS`, `TS` or `BS`), present
   whenever the firmware has SFR, on or not, giving the slots and framing it would use: e.g. `... SFR TS1>TS2 TS`.
+- `CONFIG_HOTSPOT_M17` builds whose board can carry M17 add ` M17 v1.6.0` after the SFR suffix: the text an M17 host
+  looks for before it uses M17 ([hotspot-m17.md](hotspot-m17.md) 2). It is not a RadioFoundry version.
 - Split duplex capability is announced by the suffix ` SPLIT<version>` (` SPLIT1`), present whenever the firmware
   has the extension, role or not (section 6.5).
 
@@ -142,17 +154,18 @@ within a few tens of milliseconds even while transmitting (a standard host reset
 | Frame offset | Content |
 | --- | --- |
 | 0-2 | E0, length, 01 |
-| 3 | modes enabled: 02 DMR, 20 POCSAG. RadioFoundry sends the modes it was configured with, DMR and POCSAG only. |
-| 4 | modem state: 00 idle, 02 DMR, 06 POCSAG. |
+| 3 | modes enabled: 02 DMR, 20 POCSAG (40 M17, [hotspot-m17.md](hotspot-m17.md); 10 NXDN, [hotspot-nxdn.md](hotspot-nxdn.md); 04 YSF, [hotspot-ysf.md](hotspot-ysf.md)). RadioFoundry sends the modes it was configured with, DMR and POCSAG only. |
+| 4 | modem state: 00 idle, 02 DMR, 06 POCSAG (07 M17, 05 NXDN, 03 YSF). |
 | 5 | flags: 01 TX, 02 ADC overflow, 04 RX overflow, 08 TX overflow, 10 lockout, 20 DAC overflow, 40 carrier detect. 80: ours, SFR inbound busy (section 6). |
 | 6 | D-Star space: 00 |
 | 7 | DMR slot 1 space |
 | 8 | DMR slot 2 space |
-| 9 | YSF space: 00 |
+| 9 | YSF space: 00; while the host has YSF enabled, the YSF space ([hotspot-ysf.md](hotspot-ysf.md) 1). The SFR stays possible |
 | 10 | P25 space: 00 |
-| 11 | NXDN space: 00 |
+| 11 | NXDN space: 00; while the host has NXDN enabled, the NXDN space ([hotspot-nxdn.md](hotspot-nxdn.md) 1). The SFR stays possible |
 | 12 | POCSAG space: 00 or 01, never more (see 2.6) |
-| 13.. | Ours: the SFR debug bytes, only in SFR mode (section 6) |
+| 13 | M17 space, while the host has M17 enabled ([hotspot-m17.md](hotspot-m17.md) 3); the status is 14 bytes then and the SFR is off |
+| 13.. | Ours: the SFR debug bytes, only in SFR mode (section 6), never while M17 is enabled |
 
 Send 13
 (length 0D) or 14 bytes. The bench tools read offsets 5, 7, 8 and, from 13 on, the SFR debug bytes.
@@ -203,10 +216,10 @@ more; the bench tools send 23):
 
 | Payload offset | Content | DMR-only radio |
 | --- | --- | --- |
-| 0 | flags: 10 debug (the host wants DEBUG frames), 80 simplex | must honor 80 (simplex / duplex, section 3.6 and SFR); 10 gates DEBUG frames; ignore the other bits |
-| 1 | modes enabled: 02 DMR, 20 POCSAG | honor 02; ignore the others, never NAK for them |
+| 0 | flags: 08 YSF low deviation, 10 debug (the host wants DEBUG frames), 80 simplex | must honor 80 (simplex / duplex, section 3.6 and SFR); 10 gates DEBUG frames; 08 in `CONFIG_HOTSPOT_YSF` builds ([hotspot-ysf.md](hotspot-ysf.md) 1); ignore the other bits |
+| 1 | modes enabled: 02 DMR, 10 NXDN, 20 POCSAG, 40 M17 | honor 02 (and 40 in `CONFIG_HOTSPOT_M17` builds, [hotspot-m17.md](hotspot-m17.md) 4; 10 in `CONFIG_HOTSPOT_NXDN` builds, [hotspot-nxdn.md](hotspot-nxdn.md) 1; 04 in `CONFIG_HOTSPOT_YSF` builds, [hotspot-ysf.md](hotspot-ysf.md) 1); ignore the others, never NAK for them |
 | 2 | TX delay, 10 ms units | Accept 0-255 and clamp; may use it as the key-up lead time |
-| 3 | modem state to enter: 00 idle (a standard host sends 00), 02 DMR (the bench tools send 02), 06 POCSAG | accept 00, 02, 06; NAK 4 for others |
+| 3 | modem state to enter: 00 idle (a standard host sends 00), 02 DMR (the bench tools send 02), 06 POCSAG | accept 00, 02, 06 (and 07 with M17 enabled); NAK 4 for others |
 | 6 | DMR color code 0-15 | honor; NAK 4 above 15 |
 | 4-5, 7-22 | other levels and settings | ignore |
 
@@ -226,7 +239,10 @@ Payload: 1 byte, the state. `E0 04 03 <state>`. A standard host doesn't wait for
 | 02 DMR | Normal hotspot operation. **Must be ACKed even before any SET_CONFIG.** |
 | 06 POCSAG | ACK and keep receiving DMR but don't pass it up; never transmit pages. Pi-Star enables POCSAG by default; a host can switch to POCSAG mode when a page arrives. Report POCSAG space 00 or 01 so the host never writes page data (it writes only while above 1). |
 | same as now | ACK, no change. |
-| 01, 03, 04, 05, 07, 0A and others | NAK 4. |
+| 07 M17 | `CONFIG_HOTSPOT_M17` builds with M17 enabled: ACK, M17 takes the radio ([hotspot-m17.md](hotspot-m17.md) 4). Otherwise NAK 4. |
+| 05 NXDN | `CONFIG_HOTSPOT_NXDN` builds with NXDN enabled: ACK, NXDN takes the radio ([hotspot-nxdn.md](hotspot-nxdn.md) 4). Otherwise NAK 4. |
+| 03 YSF | `CONFIG_HOTSPOT_YSF` builds with YSF enabled: ACK, YSF takes the radio ([hotspot-ysf.md](hotspot-ysf.md) 4). Otherwise NAK 4. |
+| 01, 03, 04, 0A and others | NAK 4. |
 
 A standard host sends SET_MODE idle at startup and when its mode hang expires, and SET_MODE DMR after the first RF frame in idle.
 
@@ -380,6 +396,10 @@ back on the hotspot's RX frequency and the DMR keying armed. The TX flag stays s
 hotspot mode or SET_FREQ cuts the ID. Boards without `tx_tone` ACK and count it (`hs.cwid_unsent`, nothing keyed).
 Debug link: `hs.cw_*` in the `dmr_ext` view section.
 
+A split duplex TX half takes SEND_CWID in its role (`split-duplex.md` 4.1): its slot clock stops for the ID and starts
+again after it; the RX half answers NAK 2. There the ID counts as a key-up: the role's longest key-up, a guard trip, a
+role change and the lease running out cut it too (the radio's `cw_abort`).
+
 ### 2.12 SERIAL (80), TRANSPARENT (90), QSO_INFO (91)
 
 - SERIAL: passthrough for a display attached to the modem; it may arrive
@@ -397,7 +417,30 @@ burst (each costs host log I/O and serial time). Optional; not needed by any hos
 
 Hosts only send FM_PARAMS1-4 when FM is configured. The
 ACK and ignore them even without FM, so a misconfigured host still starts.
-D-Star, YSF, P25, NXDN, M17 and POCSAG data: NAK 2.
+D-Star, YSF, P25, NXDN, M17 and POCSAG data: NAK 2 (M17 data: see [hotspot-m17.md](hotspot-m17.md) in
+`CONFIG_HOTSPOT_M17` builds; NXDN data: [hotspot-nxdn.md](hotspot-nxdn.md) in `CONFIG_HOTSPOT_NXDN` builds; YSF data:
+[hotspot-ysf.md](hotspot-ysf.md) in `CONFIG_HOTSPOT_YSF` builds).
+
+### 2.15 The transmit guard
+
+A radio made for push-to-talk is not made for a hotspot's or a repeater's duty cycle. The simplex engine, the SFR
+(sfr.md) and the raw air modes ([hotspot-air.md](hotspot-air.md), M17) are held to the same limits. The split duplex
+TX half caps its own level and times its own key-up ([split-duplex.md](split-duplex.md) 5.6), but its time on the air
+fills this guard's duty bucket; a full bucket starts this cool-down, in which the TX half unkeys and keys nothing.
+
+| Limit | Default | What |
+|---|---|---|
+| Power cap | 64 (about 25 %: the second step on most boards, as `radio_sm_hotspot_power` rounds it) | SET_FREQ's RF level (2.7) is capped, FF too. The split TX half's own cap applies under it, never above it |
+| Longest key-up | 180 s | One key-up (an SFR's hang included) is cut off after it: the transmission is aborted and what is queued dropped. The SFR stops; a raw air mode closes its session and keeps the radio |
+| Duty budget | 50 % over 600 s | A bucket fills while keyed and drains at the budget's share of the time. It holds 600 s of continuous transmission less what drains in that time, so key-ups shorter than the limit above with short gaps still use it up, and a duty under 50 % never does. Full: cut off as above |
+| Cool-down | 20 s, and until the bucket is half empty | After a cut-off: host DMR and M17 frames are NAKed with 2, GET_STATUS shows no space in any mode, SEND_CWID keys nothing, the SFR does not repeat or turn on (a retune or SET_CONFIG included), and a raw air mode keys nothing but still gives the radio back. What is heard still goes up |
+
+A board gives its own limits from a test on a dummy load at repeater duty (`board_t.hotspot_power_cap`,
+`hotspot_max_key_s`, `hotspot_cooldown_s`, `hotspot_duty_pct`, `hotspot_duty_window_s`; 0 = the default; a duty of
+100 % is no duty limit); its hardware page records the test. The debug link shows `hs.cooling`, `hs.guard_trips`,
+`hs.guard_duty_trips` and `hs.duty_fill` (the bucket, 0-100 %; debuglink.md, section 5). The guard runs only while the
+hotspot does: a cool-down and the bucket carry over to the next session, and a cool-down that ran out in between ends
+at its first poll. A host that keeps a repeater up for long hangs should drop the key between calls.
 
 ## 3. Handshake and timing
 

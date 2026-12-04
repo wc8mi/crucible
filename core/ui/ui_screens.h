@@ -296,8 +296,24 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s);
 #endif
 void ui_draw_quick(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_HOTSPOT
-// Hotspot mode (hostlink in MMDVM mode): frequencies, color code, TX / RX, last call, how to leave
-void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s);
+// The hotspot's calls as the screen saw them, newest first: the last call's age and the ones before it. Noted from
+// each view the UI reads (ui_hotspot_note), every mode alike; the hotspot core keeps only the last call
+#define UI_HS_CALLS	5
+typedef struct {
+	char src[12], dst[16];	// as shown: a call sign or an ID; the destination with "TG " for a group
+	bool from_net;
+	uint32_t ms;		// last heard: the call noted, or still on the air
+} ui_hs_call_t;
+typedef struct {
+	ui_hs_call_t call[UI_HS_CALLS];
+	uint8_t n;
+	uint32_t seen[2];	// the last call of the DMR side and of a raw air mode, so a mode change is no new call
+	bool seen_set[2];
+} ui_hs_calls_t;
+void ui_hotspot_note(ui_hs_calls_t *c, const hotspot_view_t *h, uint32_t now_ms);
+// Hotspot mode (hostlink in MMDVM mode): what it does, the last call and its age, frequencies, code and power, the calls
+// before it where there is room, how to leave
+void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs_calls_t *c, const ui_state_t *s);
 #endif
 #if CONFIG_DMR_TRUNK
 // Incoming private call: the caller and how to answer.

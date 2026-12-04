@@ -729,6 +729,36 @@
     "HOTSPOT"
    ]
   },
+  "hotspot_cooling": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT"
+   ]
+  },
+  "hotspot_m17": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_M17"
+   ]
+  },
+  "hotspot_nxdn": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_NXDN"
+   ]
+  },
+  "hotspot_ysf": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_YSF"
+   ]
+  },
+  "hotspot_calls": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_YSF"
+   ]
+  },
   "hotspot_info": {
    "group": "tools",
    "needs": [

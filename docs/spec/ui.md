@@ -468,6 +468,26 @@ characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its 
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
 
+### 2.6 Hotspot screen
+
+In hotspot mode (`CONFIG_HOTSPOT`) one screen replaces the others (`ui_draw_hotspot`); **\*** swaps it with the
+diagnostics page.
+
+| Line | Font | What |
+|---|---|---|
+| State | large | STARTING, READY, RX RF, TX NET or COOLING, in the state's color. Right-aligned on its baseline, small and dim: how long ago the last call was heard (`sb_age`: "12s ago", then "12s"), only while nothing is on the air and where the state word leaves room |
+| Caller | medium | The current or last call: `Net`/`RF`, the source, an arrow, the destination (`TG ` for a group). Text alternates: without the direction, then the source alone, so no call sign is cut |
+| Setup | small, dim | The frequency (or RX and TX), then the color code, a raw mode's code (`CAN 0`) or its mode word where it has none, then the power, two spaces apart. Alternates: without `MHz` and `RX`/`TX` |
+| Earlier | small | Where the heading and at least one row fit: the calls before, newest first, without the direction (so the call signs line up), the age right-aligned without "ago" (`sb_age_short`: "57s", "3m"), 2 px from the edge |
+
+The UI notes the calls itself (`ui_hotspot_note`, each tick in hotspot mode), as the hotspot core keeps only the last
+call: `UI_HS_CALLS` (5) entries, newest first. A call is new when the DMR side's or the raw mode's last call changes,
+each compared with its own (a mode change is no new call); while it is on the air (RX RF or TX NET) its time is kept
+current. The list lives in RAM until the UI starts again.
+
+**OK** asks first ("OK again to stop", for as long as the toast shows); a second **OK** stops the hotspot. A long
+**BACK** stops it at once. Any other key says how to stop it.
+
 ## 3. Key meanings
 
 The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
@@ -842,6 +862,7 @@ draw the anti-aliased fonts (`CONFIG_FONT_AA`), and `240x320i10x5` the larger te
 | `wait:<ms>` | time passes |
 | `rx:<src>,<dst>,g\|p[,name]`, `rxend`, `call:<src>,<dst>,g\|p` | a DMR call heard |
 | `msg:<src>,<text>`, `alert:<src>`, `emergency:<src>`, `privcall:<src>`, `hotspot:on\|off`, `battery:<pct>` | events |
+| `hscall:<src>,<dst>[,rf\|net]`, `hsrx:on\|off` | the hotspot's last call and whether a call is heard on RF (the hotspot screen's age and Earlier list) |
 | `shot:<name>` | save the screen |
 | `offfailed` | the auto power off didn't cut the power (`UI_EV_POWER_OFF_FAILED`) |
 | `worst` | worst-case codeplug content from here on (`sim_worst`: 16-character names, 8-digit talkgroups, 7-digit IDs, channels 985-1024, 80-channel zones) |

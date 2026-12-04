@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The UI host simulator's command line (docs/spec/ui.md 7):
 //
 //   uiSim [--geom 160x120i5|160x128|128x64|240x320|WxH[iN|m]] [--map K|M|V|F|P] [--scale N] [--out FILE.png]
@@ -299,6 +300,14 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },
+#if CONFIG_HOTSPOT_AIR
+	{ "hotspot_cooling", "hotspot:cool" },	// the transmit guard's cool-down: COOLING
+	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
+	{ "hotspot_nxdn", "hotspot:nxdn" },	// the NXDN mode holds the radio: NXDN, its RAN and last call by ID
+	{ "hotspot_ysf", "hotspot:ysf" },	// the YSF mode holds the radio: YSF, its DG-ID and last call by call sign
+	// A YSF hotspot after a few calls: the last one with its age, the ones before it where there is room
+	{ "hotspot_calls", "hotspot:ysf wait:400000 hscall:JA2ABC,ALL,rf wait:180000 hscall:JA3XYZ/P,CQ wait:45000 hscall:JA4QRS,ALL wait:12000" },
+#endif
 };
 
 // More screens for --ellipsis: every settings group and the pages under them, lists scrolled through
@@ -402,6 +411,11 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_settings_range", "ok 7 7 down down ok 9 9 ok" },
 	{ "w_hotspot", "hotspot:on" },
 	{ "w_hotspot_tx", "hotspot:on pttdown" },
+#if CONFIG_HOTSPOT_AIR
+	{ "w_hotspot_m17", "hotspot:m17" },
+	{ "w_hotspot_nxdn", "hotspot:nxdn" },
+	{ "w_hotspot_ysf", "hotspot:ysf" },
+#endif
 };
 
 // The layout check also counts texts shortened in the middle (gfx_text_fit) with the usability-test codeplug: a name

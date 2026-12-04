@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // Feature switches (config/features.mk sets them for firmware builds; everything defaults on here, e.g. for host
 // tests). Always defined to 0 or 1: test with #if CONFIG_X, never #ifdef. See docs/build-config.md.
 #ifndef RFOUNDRY_CONFIG_H
@@ -434,6 +435,26 @@
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
 #endif
+// The MMDVM hotspot as an M17 modem (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md): raw M17 frames between an
+// M17-capable host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and M17
+#ifndef CONFIG_HOTSPOT_M17
+#define CONFIG_HOTSPOT_M17		0
+#endif
+// The MMDVM hotspot as an NXDN modem, NXDN48 (core/hotspot/hotspotNxdn.c, docs/spec/hotspot-nxdn.md): raw NXDN frames
+// between an MMDVM host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and NXDN
+#ifndef CONFIG_HOTSPOT_NXDN
+#define CONFIG_HOTSPOT_NXDN		0
+#endif
+// The MMDVM hotspot as a YSF (System Fusion) modem (core/hotspot/hotspotYsf.c, docs/spec/hotspot-ysf.md): raw YSF
+// frames between an MMDVM host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and YSF
+#ifndef CONFIG_HOTSPOT_YSF
+#define CONFIG_HOTSPOT_YSF		0
+#endif
+// The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them. The UI tests set it alone: the
+// hotspot screen's raw mode fields, without a mode linked
+#ifndef CONFIG_HOTSPOT_AIR
+#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF)
+#endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
 #endif
@@ -733,6 +754,15 @@
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_HOTSPOT_M17 && !(CONFIG_HOTSPOT && CONFIG_M17 && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_M17 needs CONFIG_HOTSPOT and CONFIG_M17 (core/m17 decodes the screen's call; M17's air interface)"
+#endif
+#if CONFIG_HOTSPOT_NXDN && !(CONFIG_HOTSPOT && CONFIG_NXDN && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_NXDN needs CONFIG_HOTSPOT, CONFIG_NXDN and CONFIG_AIR (core/nxdn decodes the screen's call; the air interface carries NXDN48)"
+#endif
+#if CONFIG_HOTSPOT_YSF && !(CONFIG_HOTSPOT && CONFIG_YSF && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_YSF needs CONFIG_HOTSPOT, CONFIG_YSF and CONFIG_AIR (core/ysf decodes the screen's call; the air interface carries YSF)"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"

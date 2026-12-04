@@ -1,5 +1,6 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
 
 # Feature matrix
 
@@ -135,6 +136,9 @@ is `tools/bringup.py list --radio <id>`.
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | off | off | off | off | off | off | off | off | off |
+| `hotspot_m17` | off | off | off | off | off | off | off | off | off |
+| `hotspot_nxdn` | off | off | off | off | off | off | off | off | off |
+| `hotspot_ysf` | off | off | off | off | off | off | off | off | off |
 | `split_duplex` | off | off | off | not written | not written | off | off | not written | off |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
@@ -280,6 +284,9 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | ○ |
+| `HOTSPOT_M17` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_NXDN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_YSF` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -493,6 +500,9 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | USB device | `USB` | 212,740 | 182,860 | DM-32 has no USB (host link on the programming cable's UART). Includes everything on USB |
 | Host link: hotspot, CPS, debug link on the host port | `HOSTLINK` | 199,640 | 171,960 | Includes its children |
 | MMDVM hotspot | `HOTSPOT` | 33,868 | 12,700 | Includes split duplex and MMDVM SFR where built. MD-380: size estimated |
+| MMDVM hotspot as an M17 modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_M17` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits M17; on by default with `M17`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-m17.md](spec/hotspot-m17.md)) |
+| MMDVM hotspot as an NXDN modem (NXDN48): the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_NXDN` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits NXDN48; on by default with `NXDN`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-nxdn.md](spec/hotspot-nxdn.md)) |
+| MMDVM hotspot as a YSF (C4FM) modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio, wide or low deviation | `HOTSPOT_YSF` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits YSF; on by default with `YSF`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-ysf.md](spec/hotspot-ysf.md)) |
 | Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |

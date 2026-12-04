@@ -15,7 +15,7 @@
 #include "hotspot/hotspot.h"
 
 // Queue a request for the radio task. must: the request may not be lost (wait a little for queue space)
-typedef void (*radio_hs_post_fn)(const radio_req_t *req, bool must);
+typedef bool (*radio_hs_post_fn)(const radio_req_t *req, bool must);	// false: the queue was full, the request lost
 
 // The hotspot engine gave up before it took the modem (or its leave was lost): back to the channel after this long
 #define RADIO_HS_ORPHAN_MS	3000
@@ -45,6 +45,8 @@ uint8_t radio_hs_cw_take(char *out, uint8_t cap);
 // Radio task: keying started (wpm), ended (sent: to the end; ms on air), or refused
 void radio_hs_cw_started(uint8_t wpm);
 void radio_hs_cw_ended(bool sent, uint32_t ms);
+// Radio task: an ID handed over by the cw_id op and not yet ended (cw_busy)
+bool radio_hs_cw_waiting(void);
 void radio_hs_cw_get_stats(radio_hs_cw_stats_t *out);
 
 #endif
