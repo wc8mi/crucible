@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted (the owner, 2026-12-04) |
 | Date | 2026-12-04 |
 | Decides | How Crucible ships a second image for one radio: what the MD-9600 repeater image holds, how a variant is defined, built, named, offered in the flasher and documented, and how it keeps a mobile radio safe at repeater duty |
 | Card | Regula u129 |
@@ -198,7 +198,8 @@ stays `MD-9600`, so the Codeplug Editor and the flasher identify the radio as no
    words were "AMBE modes". NXDN and YSF DN also use AMBE, but the hotspot carries DMR only today (Context 4), so in
    this image they would only be radio modes. u122 (more hotspot modes) could bring them back later, when the hotspot
    can carry them, as `?= y` lines with their measured cost.
-2. **About line.** "Repeater build" on About (D5). The boot screen stays as it is.
+2. **About line. Decided by the owner (2026-12-04): as recommended.** About says "Repeater build" (D5). The boot
+   screen stays as it is.
 
 ## Work after acceptance
 
