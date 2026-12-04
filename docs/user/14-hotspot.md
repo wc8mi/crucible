@@ -230,9 +230,16 @@ changes to the hotspot screen.
 
 The hotspot screen shows:
 
-- the state: STARTING, HOTSPOT, RX RF while a radio nearby talks, TX NET while a network call goes out;
-- the frequency, the color code and the power the hotspot transmits at;
-- the current or last call, with its source ("RF" or "Net"), the caller and the talkgroup.
+- the state: STARTING, READY, RX RF while a radio nearby talks, TX NET while a network call goes out, COOLING
+  during the transmit guard's cool-down;
+- the current or last call, in a larger font: its source ("RF" or "Net"), the caller and the talkgroup. When the line
+  is too long for the screen, the source goes first, then the destination; the caller always shows;
+- how long ago the last call ended ("12s ago"), while nothing is on the air;
+- one line with the frequency, the color code and the power the hotspot transmits at;
+- under "Earlier", the calls before the last one with their age, as many as the screen has room for (up to four).
+  The list is kept until the radio is switched off.
+
+<img src="../ux/screens/160x128/hotspot_calls.png" width="200" alt="The hotspot screen after a few calls">
 
 As an M17 hotspot the screen shows M17 instead of DMR:
 
@@ -280,6 +287,7 @@ row.
 
 - **\*** switches between the hotspot screen and the diagnostics page.
 - **PTT** doesn't transmit ("Hotspot mode: PTT off").
+- **OK** asks first: "OK again to stop". A second **OK** while the question shows stops the hotspot.
 - Any other key shows "Hotspot on: OK stops it".
 - If the host asks for a CW ID, the radio sends it in Morse on FM on the hotspot frequency, then returns to DMR. The
   Morse is 20 words per minute at 800 Hz.
@@ -288,7 +296,7 @@ row.
 
 The radio leaves hotspot mode and returns to its channel when:
 
-- you press **OK** or hold **Back** ("Hotspot stopped");
+- you press **OK** twice, or hold **Back** ("Hotspot stopped");
 - the host closes the port, or the USB cable is unplugged;
 - the host sends nothing for 20 s.
 
