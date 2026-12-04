@@ -445,10 +445,15 @@
 #ifndef CONFIG_HOTSPOT_NXDN
 #define CONFIG_HOTSPOT_NXDN		0
 #endif
+// The MMDVM hotspot as a YSF (System Fusion) modem (core/hotspot/hotspotYsf.c, docs/spec/hotspot-ysf.md): raw YSF
+// frames between an MMDVM host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and YSF
+#ifndef CONFIG_HOTSPOT_YSF
+#define CONFIG_HOTSPOT_YSF		0
+#endif
 // The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them. The UI tests set it alone: the
 // hotspot screen's raw mode fields, without a mode linked
 #ifndef CONFIG_HOTSPOT_AIR
-#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN)
+#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF)
 #endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
@@ -755,6 +760,9 @@
 #endif
 #if CONFIG_HOTSPOT_NXDN && !(CONFIG_HOTSPOT && CONFIG_NXDN && CONFIG_AIR)
 #error "CONFIG_HOTSPOT_NXDN needs CONFIG_HOTSPOT, CONFIG_NXDN and CONFIG_AIR (core/nxdn decodes the screen's call; the air interface carries NXDN48)"
+#endif
+#if CONFIG_HOTSPOT_YSF && !(CONFIG_HOTSPOT && CONFIG_YSF && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_YSF needs CONFIG_HOTSPOT, CONFIG_YSF and CONFIG_AIR (core/ysf decodes the screen's call; the air interface carries YSF)"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
