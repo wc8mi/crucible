@@ -57,6 +57,14 @@ export function forRadio(index, board, options = {}, { tests = false, variant = 
 	return out;
 }
 
+// Which image an update offers a radio that reports this preset (the debug link's preset=): its variant's, when some
+// release has a variant image of that name for the board, so a repeater stays a repeater; else the normal one.
+// full, custom, a RadioFoundry preset or none: "full". An install passes nothing until it offers the choice
+export function variantFor(index, board, preset) {
+	if (!str(preset) || preset === "full") return "full";
+	return index.releases.some((r) => r.images.some((i) => i.board === board && i.variant === preset)) ? preset : "full";
+}
+
 // Whether the list shows pre-releases: when asked, or when the radio has no full release yet (a project that only
 // publishes pre-releases would otherwise offer nothing)
 export function showTests(index, board, options = {}, asked = false, variant = "full") {

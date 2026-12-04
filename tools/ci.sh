@@ -147,7 +147,8 @@ if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	echo "ci: Crucible's boards: ${ONLY:-none of those selected}"
 	[ -n "$ONLY" ] || ONLY=","
 	CRUCIBLE_MATRIX=" $($REG_PY tools/crucible.py matrix) "
-	CRUCIBLE_VARIANTS=$($REG_PY tools/crucible.py variants)	# board:id per line ([[variants]], ADR 013)
+	# board:id per line ([[variants]], ADR 013); a bad table fails CI (in the firmware step, where bad is counted)
+	CRUCIBLE_VARIANTS=$($REG_PY tools/crucible.py variants 2>&1) || CRUCIBLE_VARIANTS_ERR=$CRUCIBLE_VARIANTS
 fi
 
 # ── 0. board registry ────────────────────────────────────────────────────────
@@ -646,10 +647,19 @@ for bm in boards/*/board.mk boards/*/; do
 	# Maximal with --quick too: its flash and the stack check's deepest chains are where a pull request runs out first
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
-	# Crucible's second images of this board (crucible.toml [[variants]]): built as released, with the stack check
-	for bv in ${CRUCIBLE_VARIANTS:-}; do
-		[ "${bv%%:*}" = "$b" ] && build "$b" "variant-${bv#*:}" "VARIANT=${bv#*:}"
-	done
+	# Crucible's second images of this board (crucible.toml [[variants]]): built as released, with the stack check.
+	# The board registry is made stale first: its regeneration inside a variant's make must not read the variant for
+	# every other board (boards.py make_vars)
+	if [ -n "${CRUCIBLE_VARIANTS_ERR:-}" ]; then
+		bad "crucible.toml [[variants]]: $CRUCIBLE_VARIANTS_ERR"
+		CRUCIBLE_VARIANTS_ERR=""; CRUCIBLE_VARIANTS=""		# once, not for every board
+	else
+		for bv in ${CRUCIBLE_VARIANTS:-}; do
+			[ "${bv%%:*}" = "$b" ] || continue
+			touch -t 200001010000 tools/rfoundry/rfoundry/registry.json
+			build "$b" "variant-${bv#*:}" "VARIANT=${bv#*:}"
+		done
+	fi
 done
 # Each platform's flash stubs (platform.toml stubs), once, when any board on the platform was built: one image serves
 # every board on it. Built with that platform's compiler (the first board's print-cc), then the stub's own check target

@@ -541,10 +541,13 @@ def local_release(zip_path):
     return {'tag': tag, 'name': tag, 'prerelease': prerelease, 'published': '', 'url': '', 'notes': '', 'zip': path}
 
 
-def write_releases(releases, out, boards, repo, paused=()):
+def write_releases(releases, out, boards, repo, paused=(), variants=()):
     """Copy each release's images for Crucible's radios under out/releases/<tag>/ and write the index. A radio is
     offered the releases whose package holds its image; a paused one ([[paused]]: {id, last}) only those up to last,
-    so no newer release lists it or reads as its update."""
+    so no newer release lists it or reads as its update. A variant image only while crucible.toml [[variants]]
+    (variants: {board, id}) still names it for its board: one taken out of the table is not offered, as a radio taken
+    out of [radios] is not."""
+    known = {(v['board'], v['id']) for v in variants}
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
     index = {'format': FORMAT, 'repo': repo, 'releases': []}
@@ -557,7 +560,8 @@ def write_releases(releases, out, boards, repo, paused=()):
         digest = sidecar_digest(side.read_text(), rel['zip'].name)
         build, images, packs = read_package(rel['zip'], digest, boards)
         version = build.get('version', '') or rel['tag']
-        images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))]
+        images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))
+                  and (not i.get('variant') or (i['board'], i['variant']) in known)]
         if not images:
             continue
         folder = rdir / rel['tag']
@@ -1104,7 +1108,8 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT))
+    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
+                                     crucible.variants(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     offer_packs(out)
     after_update(out)
@@ -1229,12 +1234,15 @@ def self_test():
                     z.writestr(n, blob)
             Path(str(vz) + '.sha256').write_text(f'{sha256(vz.read_bytes())}  {vz.name}\n')
             return vz
-        vix, _ = write_releases([local_release(variant_zip('crucible-v0.9.1.zip', [('n.json', 'custom'), ('r.json', 'repeater')]))],
-                                d / 'vout', {'b1'}, 'o/r')
+        vrel = [local_release(variant_zip('crucible-v0.9.1.zip', [('n.json', 'custom'), ('r.json', 'repeater')]))]
+        vix, _ = write_releases(vrel, d / 'vout', {'b1'}, 'o/r', variants=[{'board': 'b1', 'id': 'repeater'}])
         assert [i.get('variant') for i in vix['releases'][0]['images']] == [None, 'repeater']
+        for other in ([], [{'board': 'b2', 'id': 'repeater'}], [{'board': 'b1', 'id': 'other'}]):
+            vix, _ = write_releases(vrel, d / 'vout2', {'b1'}, 'o/r', variants=other)
+            assert [i.get('variant') for i in vix['releases'][0]['images']] == [None], 'a variant not in [[variants]]'
         try:
             write_releases([local_release(variant_zip('crucible-v0.9.2.zip', [('n.json', 'custom'), ('r.json', 'custom')]))],
-                           d / 'vbad', {'b1'}, 'o/r')
+                           d / 'vbad', {'b1'}, 'o/r', variants=[{'board': 'b1', 'id': 'repeater'}])
         except SiteError:
             pass
         else:

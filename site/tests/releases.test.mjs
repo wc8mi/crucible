@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FORMAT, parseIndex, forRadio, hiddenTests, showTests, optionsMatch, direction, optionMismatches, checkManifest, noteBlocks, ReleaseError }
+import { FORMAT, parseIndex, forRadio, hiddenTests, showTests, variantFor, optionsMatch, direction, optionMismatches, checkManifest, noteBlocks, ReleaseError }
 	from "../static/js/flasher/releases.js";
 
 const img = (board, git, git_time, options = {}) => ({ board, options, git, git_time, size: 100,
@@ -64,6 +64,10 @@ test("a variant image fits only when that variant is asked for; the normal image
 	assert.equal(showTests(ix, "boardx", {}, false, "repeater"), false);
 	assert.equal(hiddenTests(ix, "boardx", {}, "repeater"), 0);
 	assert.deepEqual(forRadio(ix, "boardx", {}, { variant: "other" }), []);
+	// an update: the radio's preset= picks the variant when a release has that image for the board, else the normal one
+	assert.equal(variantFor(ix, "boardx", "repeater"), "repeater");
+	for (const said of [undefined, "", "full", "custom", "amateur"]) assert.equal(variantFor(ix, "boardx", said), "full", String(said));
+	assert.equal(variantFor(ix, "boardo", "repeater"), "full", "another board has no repeater image");
 	assert.equal(parseIndex({ format: FORMAT, releases: [{ tag: "f", images: [{ ...img("boardx", "1", 1), variant: "full" }] }] })
 		.releases[0].images[0].variant, "full");
 });

@@ -763,6 +763,9 @@ def main():
     else:
         sequence = next_sequence(common / 'kf8s-build-sequence.json', day)
         version = f'{prefix}-{upstream}-{commit}-{day}-{sequence}'
+    # crucible.toml [[variants]] (ADR 013 D4), read before anything is made: a bad table leaves no build behind. Not
+    # with --parrot: its CONFIG_HOTSPOT=n and CONFIG_SFR=n on the command line would undo a repeater image
+    variants = crucible.variants(ROOT) if product and not args.parrot else []
     out = ROOT / 'build' / 'kf8s' / version
     if out.exists():	# a Crucible version reuses its name after a failed attempt
         raise ValueError(f'{out} exists from an earlier attempt: look at it, then remove it to build {version} again')
@@ -770,8 +773,7 @@ def main():
     package.mkdir(parents=True)
     print(version, flush=True)
     images = []
-    # Each radio's full build, then its crucible.toml [[variants]] (ADR 013 D4), with every build option value
-    variants = crucible.variants(ROOT) if product else []
+    # Each radio's full build, then its variants, with every build option value
     for board in selected:
         choices = [[(option['name'], value['id']) for value in option['values']] for option in board.build_options]
         for variant, values in itertools.product([None] + [v['id'] for v in variants if v['board'] == board.id],
@@ -780,7 +782,8 @@ def main():
             name = board.release_id(options, variant)
             build = out / name
             # A variant build says so (preset=<id>) although kf8s sets switches on the command line, which alone would
-            # make it custom: an update keeps the radio on it (ADR 013 D1)
+            # make it custom: an update keeps the radio on it (ADR 013 D1). Its switches are checked as every image's
+            # are: the manifest's features against print-config with the same VARIANT (check_image_manifest)
             option_flags = [f'{key}={value}' for key, value in values] + (
                 [f'VARIANT={variant}', f'RFOUNDRY_PRESET={variant}'] if variant else [])
             baseline = configured_features(board, [*profile_flags, 'CONFIG_P25_PARROT=n', *option_flags], build_env)
@@ -815,8 +818,6 @@ def main():
             check_image_manifest(manifest, expected)
             apply_build_info(manifest, (build / 'build_info').read_text())
             manifest_path.write_text(release_manifest.dumps(manifest), encoding='utf-8')
-            if variant and manifest['variant'] != variant:
-                raise ValueError(f'{name}: the build reports preset {manifest["variant"]}, not {variant}')
             images.append({'board': board.id, 'options': options, 'image': manifest['image']['file'],
                            'manifest': manifest_path.name,
                            'build_overrides': image_flags, **({'variant': variant} if variant else {})})
