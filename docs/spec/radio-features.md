@@ -625,7 +625,8 @@ Touch tones on FM while PTT is held (#54, step 1: manual digits). Stored DTMF co
 
 **Keys.** With PTT held on an FM channel, 0-9, \* and # (the QUICK and CONTEXT keys on keypad radios) send their DTMF
 pair for as long as the key is held. A key map entry names its digit (`keymap_entry_t.dtmf`); a digit key's is its
-own digit. A microphone with extra keys (P4-P7) sends A-D. The input engine hands these keys' down and up edges to the input task
+own digit. A microphone with extra keys (P4-P7) sends A-D, and so do a keypad radio's green, up, down and red keys
+(A, B, C, D: their map entries name them; a repeating key sends one digit for the whole hold). The input engine hands these keys' down and up edges to the input task
 before any gesture. When the radio core's `dtmf_ready` is set (`radio_dtmf_ready()`), the input task sends the edge
 to the radio core (`radio_req_dtmf(digit, down)`), as it does for PTT, and the engine sends none of that hold's
 gestures: no Find, Quick settings or key lock under the TX screen, and the tone follows the key, not the UI. Locked

@@ -256,7 +256,7 @@ Yaesu's tables (ADR 005 4): unverified on air. Receive accepts any FT (4.3).
 | Receive DG-ID | Played |
 |---|---|
 | 0 | every voice call, whatever its DG-ID |
-| 1-99 | voice calls with that DG-ID only; the rest show as "Other DG-ID: not played" |
+| 1-99 | voice calls with that DG-ID, DG-ID 0 or break-out (127, `YSF_DGID_BREAK_OUT`), as Yaesu radios play them; the rest show as "Other DG-ID: not played" |
 
 PTT sends the transmit DG-ID. A channel stores both; the channel editor sets one value for both.
 
