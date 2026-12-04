@@ -212,7 +212,7 @@ GatewayAddress=127.0.0.1
 GatewayPort=4200
 ```
 
-- Keep `LowDeviation=0`. The radio always transmits with the normal deviation.
+- `LowDeviation=1` sets a lower deviation, for radios that use a low deviation hotspot. Use 0 for other radios.
 - Set the reflector and the DG-ID in YSFGateway.
 - With DMR and YSF both on, the radio listens for DMR. The radio does not hear a YSF call from a radio near it.
 - The hotspot screen shows YSF, the DG-ID of the last call and the callsigns of the last call. `ALL` is a call to all

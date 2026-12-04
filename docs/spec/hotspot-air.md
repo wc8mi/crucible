@@ -33,6 +33,7 @@ A mode is one `hotspot_air_mode_t` (`core/hotspot/hotspotAir.h`), registered aft
 | Field | Use |
 |---|---|
 | `name` | The mode word on the hotspot screen |
+| `air_now`, `config` | Optional. `config` sees each accepted SET_CONFIG's payload before the mode holding the radio is chosen; `air_now` returns the `air_mode_t` a session opens with, when that payload can change its profile (YSF: low deviation). Same rate, syncs and hooks as `air` |
 | `air` | Its `air_mode_t`: profile, syncs and the receive hooks. The hooks keep their state in the lent memory (the hooks' context, 64 bytes, zeroed when a session opens) and send up with `hotspot_air_up` |
 | `mode`, `mode_bit` | MMDVM state and enable bit |
 | `cmds`, `cmd_lost` | The host's data commands for it; the command sent up when a call heard ends without its end |

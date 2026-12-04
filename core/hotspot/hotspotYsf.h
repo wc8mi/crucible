@@ -3,9 +3,10 @@
 // The MMDVM hotspot's YSF mode (CONFIG_HOTSPOT_YSF, docs/spec/hotspot-ysf.md): the radio as a System Fusion (C4FM)
 // modem for an MMDVM host, one entry of the raw air modes (hotspotAir.h). The host does all the coding: each YSF_DATA
 // frame it writes is 120 bytes of on-air bits, the sync first, which go out as 4FSK after a lead-in of the preamble
-// pattern. What the receiver hears goes up the same way: 960 hard-decided bits from a sync, with a flywheel over three
+// pattern, the transmitter off after the host's terminator. What the receiver hears goes up the same way: 960 hard-decided bits from a sync, with a flywheel over three
 // frames without one, then YSF_LOST in place of the fourth (as MMDVM). A lock starts on a sync with at most one symbol
-// wrong and holds on three, so noise never opens one. No FEC, no voice codec in the radio. Wide deviation only.
+// wrong and holds on three, so noise never opens one. No FEC, no voice codec in the radio. Wide deviation, or half of
+// it when SET_CONFIG asks (MMDVMHost LowDeviation=1).
 //
 // For the hotspot screen (hotspot_view_t) the radio decodes the FICH of each frame and, in a header or terminator, the
 // call signs of its CSD1, with core/ysf, in the host link task, never in the provider's task. A call joined late shows
@@ -37,10 +38,12 @@ static inline bool hotspot_ysf_on(void) { return hotspot_air_on() == &hotspot_ys
 typedef struct {
 	uint32_t head_ok, head_bad;		// headers and terminators read for the screen (either direction): call
 						// signs read, not
+	bool lodev;				// low deviation asked for (SET_CONFIG): the next session opens with it
 } hotspot_ysf_stats_t;
 void hotspot_ysf_get_stats(hotspot_ysf_stats_t *s);
 
-// The air mode the hotspot receives with (tests): YSF's wide profile and its sync
+// The air modes the hotspot opens with (tests): YSF's wide profile and its sync, and the low deviation one
 extern const air_mode_t *const hotspot_ysf_air_mode;
+extern const air_mode_t *const hotspot_ysf_air_mode_lo;
 
 #endif

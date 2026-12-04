@@ -297,7 +297,7 @@ static void session_open(mem_t *m, uint32_t now_ms)
 	}
 	memset(&m->rx, 0, sizeof(m->rx));
 	m->up_in = m->up_out = 0;
-	if (air_session_open(&m->s, air, cur->air, m->rx.b, m->frame, NULL, frame_syms(), &session_ops, m)) {
+	if (air_session_open(&m->s, air, (cur->air_now != NULL) ? cur->air_now() : cur->air, m->rx.b, m->frame, NULL, frame_syms(), &session_ops, m)) {
 		open = true;
 		open_tried = false;
 		stats.opens++;
@@ -548,6 +548,15 @@ uint8_t hotspot_air_net_frame(const hotspot_air_mode_t *md, const uint8_t *frame
 		md->net_frame(frame);
 	}
 	return 0;
+}
+
+void hotspot_air_config(const uint8_t *p, uint8_t len)
+{
+	for (uint8_t i = 0; i < nmodes; i++) {
+		if (modes[i]->config != NULL) {
+			modes[i]->config(p, len);
+		}
+	}
 }
 
 void hotspot_air_net_idle(void)

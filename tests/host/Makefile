@@ -1493,6 +1493,24 @@ run-hsysf: hotspotYsfTest mmdvmTestYsf hotspotYsfTestSfr
 	./mmdvmTestYsf
 .PHONY: run-hsysf
 
+# The M17 and NXDN suites built as the radios ship them, with all three raw air modes on: YSF built in changes the
+# shared layer for every mode (the frame buffer, the ring, the uplink queue's depth and the lent memory)
+HSAIR3F := -DCONFIG_AIR=1 -DCONFIG_HOTSPOT_M17=1 -DCONFIG_M17=1 -DCONFIG_HOTSPOT_NXDN=1 -DCONFIG_NXDN=1 \
+           -DCONFIG_HOTSPOT_YSF=1 -DCONFIG_YSF=1
+TESTS   += hotspotM17TestAir3 hotspotNxdnTestAir3
+
+hotspotM17TestAir3: $(HSM17T) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSAIR3F) -o $@ $(HSM17T) -lm
+
+hotspotNxdnTestAir3: $(HSNXT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSAIR3F) -o $@ $(HSNXT) -lm
+
+run: run-hsair3
+run-hsair3: hotspotM17TestAir3 hotspotNxdnTestAir3
+	./hotspotM17TestAir3
+	./hotspotNxdnTestAir3
+.PHONY: run-hsair3
+
 # The hotspot's SFR mode (core/hotspot/hotspotSfr.c on core/dmr/sfrRunner.c and sfr.c) through mmdvm.c and hotspot.c,
 # against the simulated modem
 HSFR    := hotspotSfrTest.c $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \

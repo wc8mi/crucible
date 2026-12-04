@@ -97,6 +97,7 @@
 // SET_CONFIG (protocol 1) payload: [0] flags, [1] modes enabled, [2] TX delay / 10 ms, [3] state, [4] RX level,
 // [5] CW ID level, [6] DMR color code, [7] DMR delay, [8] oscillator offset, [10] DMR TX level, ...
 #define MMDVM_CONFIG_SIMPLEX	0x80	// flags: Duplex=0
+#define MMDVM_CONFIG_YSF_LODEV	0x08	// flags: [System Fusion] LowDeviation=1
 #define MMDVM_MODE_BIT_DMR	0x02	// modes enabled / GET_STATUS byte 3
 #define MMDVM_MODE_BIT_YSF	0x04	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_YSF builds)
 #define MMDVM_MODE_BIT_NXDN	0x10	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_NXDN builds)
@@ -105,8 +106,9 @@
 #define MMDVM_M17_FRAME_LEN	48
 
 // GET_STATUS (protocol 1) frame bytes: 3 modes enabled, 4 state, 5 flags, 6 D-Star space, 7 DMR slot 1 space,
-// 8 DMR slot 2 space, 9 YSF (while YSF is enabled), 10 P25, 11 NXDN (while NXDN is enabled), 12 POCSAG space; 13 M17 space while M17 is
-// enabled, else our extension's bytes from 13 on (SFR debug counters; the SFR stays off while M17 is enabled, not NXDN)
+// 8 DMR slot 2 space, 9 YSF (while YSF is enabled), 10 P25, 11 NXDN (while NXDN is enabled), 12 POCSAG space; 13
+// M17 space while M17 is enabled, else our extension's bytes from 13 on (SFR debug counters; the SFR stays off while
+// M17 is enabled, not NXDN or YSF)
 #define MMDVM_STATUS_TX			0x01
 #define MMDVM_STATUS_ADC_OVERFLOW	0x02
 #define MMDVM_STATUS_RX_OVERFLOW	0x04

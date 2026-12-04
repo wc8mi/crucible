@@ -174,9 +174,9 @@ GatewayAddress=127.0.0.1
 GatewayPort=4200
 ```
 
-- Keep `LowDeviation=0`. The radio always transmits with the normal (wide) deviation.
-- `TXHang` and `[Modem] YSFTXLevel` are accepted and not used: the radio unkeys a short time after the host's last
-  frame.
+- `LowDeviation=1` halves the deviation, for radios set up for a low-deviation hotspot. Leave it at 0 otherwise.
+- `TXHang` and `[Modem] YSFTXLevel` are accepted and not used: the radio unkeys right after a call's last frame, or a
+  short time after the host's last frame when the call's end is missing.
 - `[System Fusion Network]` points at YSFGateway (its default ports shown). Set the reflector and DG-ID in the gateway.
 - With DMR and YSF both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for a YSF hotspot.
 - MMDVM SFR still works with YSF enabled.

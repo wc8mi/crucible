@@ -216,7 +216,7 @@ more; the bench tools send 23):
 
 | Payload offset | Content | DMR-only radio |
 | --- | --- | --- |
-| 0 | flags: 10 debug (the host wants DEBUG frames), 80 simplex | must honor 80 (simplex / duplex, section 3.6 and SFR); 10 gates DEBUG frames; ignore the other bits |
+| 0 | flags: 08 YSF low deviation, 10 debug (the host wants DEBUG frames), 80 simplex | must honor 80 (simplex / duplex, section 3.6 and SFR); 10 gates DEBUG frames; 08 in `CONFIG_HOTSPOT_YSF` builds ([hotspot-ysf.md](hotspot-ysf.md) 1); ignore the other bits |
 | 1 | modes enabled: 02 DMR, 10 NXDN, 20 POCSAG, 40 M17 | honor 02 (and 40 in `CONFIG_HOTSPOT_M17` builds, [hotspot-m17.md](hotspot-m17.md) 4; 10 in `CONFIG_HOTSPOT_NXDN` builds, [hotspot-nxdn.md](hotspot-nxdn.md) 1; 04 in `CONFIG_HOTSPOT_YSF` builds, [hotspot-ysf.md](hotspot-ysf.md) 1); ignore the others, never NAK for them |
 | 2 | TX delay, 10 ms units | Accept 0-255 and clamp; may use it as the key-up lead time |
 | 3 | modem state to enter: 00 idle (a standard host sends 00), 02 DMR (the bench tools send 02), 06 POCSAG | accept 00, 02, 06 (and 07 with M17 enabled); NAK 4 for others |

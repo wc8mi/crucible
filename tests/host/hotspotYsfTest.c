@@ -126,6 +126,7 @@ typedef struct {
 	uint8_t cap[CAPTURE];		// what it put on air, at the air's rate
 	uint32_t cap_n;
 	uint32_t keyups, unkeys;
+	uint32_t dev;			// the outer deviation of the profile it was opened with
 } prov_t;
 static prov_t prov[2];
 
@@ -298,7 +299,7 @@ static void p_abort(uint8_t i)
 
 #define PROVIDER(i) \
 	static uint32_t fit##i(const air_profile_t *pr) { return p_fit(i, pr); } \
-	static bool open##i(const air_profile_t *pr, air_event_cb_t cb, void *ctx) { (void)pr; return p_open(i, cb, ctx); } \
+	static bool open##i(const air_profile_t *pr, air_event_cb_t cb, void *ctx) { prov[i].dev = pr->dev_outer_hz; return p_open(i, cb, ctx); } \
 	static void close##i(void) { p_close(i); } \
 	static void restart##i(void) { } \
 	static bool begin##i(void) { return p_begin(i); } \
@@ -420,12 +421,17 @@ static const uint8_t *status(size_t *len)
 	return out[before].b;
 }
 
-static void set_config(uint8_t modes, uint8_t hang)
+static void set_config_flags(uint8_t flags, uint8_t modes, uint8_t hang)
 {
-	uint8_t p[23] = { 0x80, modes, 0x0A, 0x00, 0x80, 0x80, 0x01, 0x00, 0x80, 0x80, 0x80, 0x80,
+	uint8_t p[23] = { flags, modes, 0x0A, 0x00, 0x80, 0x80, 0x01, 0x00, 0x80, 0x80, 0x80, 0x80,
 			  0x80, 0x80, 0x80, 0x80, 0x04, 0x80, 0x80, 0x05, 0x05, 0x80, hang };
 
 	host(MMDVM_SET_CONFIG, p, sizeof(p));
+}
+
+static void set_config(uint8_t modes, uint8_t hang)
+{
+	set_config_flags(0x80, modes, hang);	// simplex
 }
 
 static void start_doubled(uint8_t modes, bool doubled)
@@ -654,8 +660,11 @@ static void test_net_call(void)
 	for (unsigned k = 0; at >= 0 && k < nf; k++) {
 		CHECK(memcmp(prov[0].cap + at + YSF_FRAME_BYTES * k, frames[k], YSF_FRAME_BYTES) == 0);
 	}
-	CHECK(at >= 0 && prov[0].cap_n - (uint32_t)(at + YSF_FRAME_BYTES * nf) <=
-			 YSF_FRAME_BYTES * (HOTSPOT_YSF_HANG_FRAMES + 1));
+	// The terminator ends it: off right after it, no hang of the pattern (FI read with ysf_fich_fi_peek)
+	hotspot_air_stats_t st0;
+
+	hotspot_air_get_stats(&st0);
+	CHECK(at >= 0 && prov[0].cap_n == (uint32_t)(at + YSF_FRAME_BYTES * nf) && st0.tx_fill == 0);
 
 	CHECK(far.starts == 1 && far.ends == 1 && !far.call.late && far.call.dgid == 7);
 	CHECK(strcmp(far.call.src, "N0CALL") == 0 && strcmp(far.call.src_id, "K7Q2Z") == 0);
@@ -711,6 +720,60 @@ static void test_uplink(void)
 	n = uplink(flags, 200);
 	CHECK(n >= 5 && flags[n - 1] == 0xFF && flags[n - 2] == 0 && flags[n - 4] == 0 && flags[n - 5] == 1);
 	CHECK(count_out(MMDVM_YSF_LOST) == 1);
+}
+
+// A transmission without its terminator (the host stopped mid-call): the pattern for the hang, then off. The
+// terminator alone ends at once (test_net_call)
+static void test_no_terminator(void)
+{
+	hotspot_air_stats_t st;
+	unsigned nf = make_call("N0CALL", "K7Q2Z", 0, 4);
+
+	start(MMDVM_MODE_BIT_YSF);
+	for (unsigned k = 0; k + 1 < nf; k++) {		// all but the terminator
+		to_modem(frames[k]);
+		run(100);
+	}
+	run(1500);
+	hotspot_air_get_stats(&st);
+	int at = find(&prov[0], frames[0], YSF_FRAME_BYTES, 0);
+
+	CHECK(prov[0].keyups == 1 && prov[0].unkeys == 1 && st.tx_fill == HOTSPOT_YSF_HANG_FRAMES);
+	CHECK(at >= 0 && prov[0].cap_n == (uint32_t)(at + YSF_FRAME_BYTES * (nf - 1 + HOTSPOT_YSF_HANG_FRAMES)));
+	CHECK(ysf_fich_fi_peek(frames[0]) == YSF_FI_HEADER && ysf_fich_fi_peek(frames[1]) == YSF_FI_COMMS &&
+	      ysf_fich_fi_peek(frames[nf - 1]) == YSF_FI_TERM);
+}
+
+// SET_CONFIG's low deviation flag (08, MMDVMHost LowDeviation=1): the session opens with half the deviation; without
+// it, wide. A call still goes out and the far radio, wide, still decodes it (the test channel carries symbols)
+static void test_low_deviation(void)
+{
+	hotspot_ysf_stats_t x;
+	unsigned nf = make_call("N0CALL", "K7Q2Z", 0, 2);
+
+	start(MMDVM_MODE_BIT_YSF);
+	hotspot_ysf_get_stats(&x);
+	CHECK(prov[0].open && prov[0].dev == 2700 && !x.lodev);
+	set_config(MMDVM_MODE_BIT_DMR, 5);		// DMR takes the radio back: the YSF session closes
+	run(100);
+	CHECK(!prov[0].open);
+	set_config_flags(0x80 | MMDVM_CONFIG_YSF_LODEV, MMDVM_MODE_BIT_YSF, 5);
+	run(100);
+	hotspot_ysf_get_stats(&x);
+	CHECK(prov[0].open && prov[0].dev == 1350 && x.lodev);
+	CHECK(hotspot_ysf_air_mode_lo->profile.dev_outer_hz == 1350 && hotspot_ysf_air_mode->profile.dev_outer_hz == 2700);
+	for (unsigned k = 0; k < nf; k++) {
+		to_modem(frames[k]);
+		run(100);
+	}
+	run(1000);
+	CHECK(far.starts == 1 && far.ends == 1);
+	set_config(MMDVM_MODE_BIT_DMR, 5);
+	run(100);
+	set_config(MMDVM_MODE_BIT_YSF, 5);
+	run(100);
+	hotspot_ysf_get_stats(&x);
+	CHECK(prov[0].open && prov[0].dev == 2700 && !x.lodev);
 }
 
 // DMR and YSF both enabled: DMR holds the radio in idle; YSF data in idle hands it to YSF, SET_MODE 00 gives it back
@@ -778,7 +841,7 @@ static void test_host_pacing(void)
 	printf("hotspotYsf host pacing: %u of %u frames sent, %u keyups, %u fill frames\n", sent, nf,
 	       (unsigned)prov[0].keyups, (unsigned)st.tx_fill);
 	CHECK(sent == nf && order && prov[0].keyups == 1 && prov[0].underruns == 0);
-	CHECK(st.tx_fill == HOTSPOT_YSF_HANG_FRAMES);	// only the hang at the end
+	CHECK(st.tx_fill == 0);		// no gap, and no hang after the terminator
 	CHECK(far.starts == 1 && far.ends == 1 && far.nvoice == YSF_VCH_PER_FRAME * 30);
 }
 
@@ -1152,6 +1215,8 @@ int main(void)
 	test_setup();
 	test_net_call();
 	test_uplink();
+	test_no_terminator();
+	test_low_deviation();
 	test_dmr_and_ysf();
 	test_host_pacing();
 	test_noise();

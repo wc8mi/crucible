@@ -85,6 +85,9 @@ unsigned ysf_sync_errs(const uint8_t *hard);
 void ysf_fich_put(uint8_t *frame, const ysf_fich_t *f);
 // Bits the decoders corrected (0..), or -1: a Golay word or the CRC failed
 int ysf_fich_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, ysf_fich_t *f);
+// The FI alone (YSF_FI_xxx) from the first four coded bits, without FEC or a work area: for a frame known clean (one an
+// MMDVM host coded). -1 when they match no FI
+int ysf_fich_fi_peek(const uint8_t *hard);
 // Header and terminator: CSD1 (destination, source) and CSD2 (downlink, uplink). Data mode carries its 20-byte
 // pieces in the same two channels
 void ysf_csd_put(uint8_t *frame, const uint8_t csd1[YSF_CSD_BYTES], const uint8_t csd2[YSF_CSD_BYTES]);

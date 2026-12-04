@@ -25,18 +25,22 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx);
 static void rx_frame(const air_frame_t *f, void *ctx);
 static void rx_lost(void *ctx);
 
-// YSF's wide profile and sync, the radio's own receiver's (ysf.h). The hook sees the sync only: the host reads the FICH
-static const air_mode_t mode = {
-	.name = "YSF MMDVM",
-	.profile = YSF_AIR_PROFILE(2700),
-	.frame_syms = YSF_FRAME_SYMS,
-	.head_syms = YSF_SYNC_SYMS,
-	.lost_frames = 4,		// as MMDVM: three frames without a sync still go up, the fourth is YSF_LOST
-	.head = rx_head,
-	.rx_frame = rx_frame,
-	.rx_lost = rx_lost,
-};
+// YSF's profile and sync, the radio's own receiver's (ysf.h). The hook sees the sync only: the host reads the FICH.
+// Wide (outer symbols 2.7 kHz), or low deviation, half of it, when SET_CONFIG asks (MMDVMHost LowDeviation=1)
+#define MODE(dev) { \
+	.name = "YSF MMDVM", \
+	.profile = YSF_AIR_PROFILE(dev), \
+	.frame_syms = YSF_FRAME_SYMS, \
+	.head_syms = YSF_SYNC_SYMS, \
+	.lost_frames = 4,		/* as MMDVM: three frames without a sync still go up, the fourth is YSF_LOST */ \
+	.head = rx_head, \
+	.rx_frame = rx_frame, \
+	.rx_lost = rx_lost, \
+}
+static const air_mode_t mode = MODE(2700);
+static const air_mode_t mode_lo = MODE(1350);
 const air_mode_t *const hotspot_ysf_air_mode = &mode;
+const air_mode_t *const hotspot_ysf_air_mode_lo = &mode_lo;
 
 // The receiver's state, in the shared layer's lent memory (the receive hooks' context): the provider's task
 typedef struct {
@@ -45,6 +49,7 @@ typedef struct {
 _Static_assert(sizeof(rx_t) <= HOTSPOT_AIR_RX_BYTES, "YSF's receive state outgrew the shared layer's room for it");
 
 static uint32_t head_ok, head_bad;
+static bool lodev;		// the last SET_CONFIG asked for low deviation (host link task)
 // The screen's last call (host link task only): a header or terminator the host wrote, decoded at the next poll
 static bool net_due;
 static uint8_t net_buf[YSF_FRAME_BYTES];
@@ -160,14 +165,33 @@ static void up_frame(uint8_t cmd, const uint8_t *payload, uint8_t len)
 	}
 }
 
+// A header or terminator from the host, by its FI alone (the host's frames are clean): kept for the screen, the FICH
+// and call signs decoded at the next poll, not in the path that answers the host
 static void net_frame(const uint8_t *f)
 {
-	ysf_fich_t fich;
+	int fi = ysf_fich_fi_peek(f);
 
-	if (!net_due && is_head(f, &fich)) {
-		memcpy(net_buf, f, YSF_FRAME_BYTES);	// for the screen: its call signs decoded at the next poll, not here
+	if (!net_due && (fi == YSF_FI_HEADER || fi == YSF_FI_TERM)) {
+		memcpy(net_buf, f, YSF_FRAME_BYTES);
 		net_due = true;
 	}
+}
+
+// The host's terminator ends the transmission: no hang after it. Runs in both tasks, so no FEC and no work area
+static bool is_end(const uint8_t *f)
+{
+	return ysf_fich_fi_peek(f) == YSF_FI_TERM;
+}
+
+static void config(const uint8_t *p, uint8_t len)
+{
+	lodev = (len > 0) && ((p[0] & MMDVM_CONFIG_YSF_LODEV) != 0);
+}
+
+// The profile a session opens with: the deviation of the last SET_CONFIG
+static const air_mode_t *air_now(void)
+{
+	return lodev ? &mode_lo : &mode;
 }
 
 static void poll(void)
@@ -209,6 +233,8 @@ static bool rx_call(const void *rx)
 const hotspot_air_mode_t hotspot_ysf = {
 	.name = "YSF",
 	.air = &mode,
+	.air_now = air_now,
+	.config = config,
 	.mode = MMDVM_MODE_YSF,
 	.mode_bit = MMDVM_MODE_BIT_YSF,
 	.cmds = { MMDVM_YSF_DATA },
@@ -222,6 +248,7 @@ const hotspot_air_mode_t hotspot_ysf = {
 	.prebuffer = HOTSPOT_YSF_PREBUFFER,
 	.prebuffer_ms = HOTSPOT_YSF_PREBUFFER_MS,
 	.hang_frames = HOTSPOT_YSF_HANG_FRAMES,
+	.is_end = is_end,
 	.rx_call = rx_call,
 	.net_frame = net_frame,
 	.up_frame = up_frame,
@@ -232,7 +259,7 @@ const hotspot_air_mode_t hotspot_ysf = {
 void hotspot_ysf_register(void)
 {
 	head_ok = head_bad = 0;
-	net_due = false;
+	net_due = lodev = false;
 	memset(&last_call, 0, sizeof(last_call));
 	hotspot_air_register(&hotspot_ysf);
 }
@@ -247,6 +274,7 @@ void hotspot_ysf_get_stats(hotspot_ysf_stats_t *s)
 {
 	s->head_ok = head_ok;
 	s->head_bad = head_bad;
+	s->lodev = lodev;
 }
 
 #endif	// CONFIG_HOTSPOT_YSF

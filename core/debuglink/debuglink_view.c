@@ -712,7 +712,8 @@ static void view_hotspot_air(dl_text_t *t)
 
 	hotspot_ysf_get_stats(&y);
 	// Headers and terminators decoded for the screen
-	dl_text(t, "hsysf.head_ok=%u\nhsysf.head_bad=%u\n", (unsigned)y.head_ok, (unsigned)y.head_bad);
+	dl_text(t, "hsysf.head_ok=%u\nhsysf.head_bad=%u\nhsysf.lodev=%u\n", (unsigned)y.head_ok, (unsigned)y.head_bad,
+		(unsigned)y.lodev);
 #endif
 #else
 	dl_text(t, "hsair.built=0\n");

@@ -25,11 +25,11 @@ endif
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-# The hotspot's M17 mode (6 KB, u122) follows the hotspot: on with it where M17 is on (config/features.mk), and its
-# NXDN mode (1.2 KB) likewise where NXDN and the air interface are. The repeater image (ADR 013) leaves M17 out, so the
-# M17 mode with it, and turns the NXDN mode off (the hotspot carries DMR only there).
-# In the maximal configuration they keep the radio's default, split duplex and M17 too (else they are turned on where
-# the hotspot is): the maximal build checks what the radio ships, plus the rest
+# The hotspot's M17 mode (6 KB, u122) follows the hotspot: on with it where M17 is on (config/features.mk). Its NXDN
+# mode (1.2 KB) and YSF mode (1 KB) likewise, where NXDN or YSF and the air interface are. The repeater image (ADR 013)
+# leaves M17 out, so the M17 mode with it, and turns the NXDN and YSF modes off (the hotspot carries DMR only there).
+# In the maximal configuration they keep the radio's default, split duplex and the air modes too (else they are turned
+# on where the hotspot is): the maximal build checks what the radio ships, plus the rest
 MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF SFR ZONE_SHARE
 # With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
 # glyphs (about 50 KB) and French (21 KB) stay out of it. With French and the hotspot's M17 mode, the fullest of them
