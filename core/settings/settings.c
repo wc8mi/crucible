@@ -41,6 +41,7 @@ _Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offse
 _Static_assert(offsetof(settings_t, mic_auto) == 461, "Mic input Auto offset (Crucible)");
 _Static_assert(SETTINGS_MIC_AUTO_STEP_BIAS == -HAL_MIC_INPUT_MIN && HAL_MIC_INPUT_MAX + SETTINGS_MIC_AUTO_STEP_BIAS <=
 	       (int)SETTINGS_MIC_AUTO_STEP_MASK, "Mic input Auto step range");
+_Static_assert(offsetof(settings_t, voice_flags) == 462, "Voice prompts offset (Crucible)");
 _Static_assert(offsetof(settings_t, fm_flags) == 463, "FM flags offset (Crucible): byte 463 is free in 0.10.0 too");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
@@ -322,10 +323,11 @@ static void p25_block_check(settings_t *s, size_t bytes)
 {
 	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
-		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
 	}
 	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
 		s->mic_auto = 0;
+	if (bytes < offsetof(settings_t, voice_flags) + sizeof s->voice_flags || s->p25_marker != SETTINGS_P25_MARKER)
+		s->voice_flags = 0;	// Voice prompts Off, Callsigns Letters
 	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
 	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
 	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))
@@ -502,6 +504,7 @@ settings_load_t settings_init(void)
 		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		live.mdc_when &= SETTINGS_MDC_WHEN_MASK;	// a shorter record left the defaults: none, off
 		live.mdc_roger = live.mdc_roger == 1u;	// 0 before it: off
+		live.voice_flags &= SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC;	// 0 before it: Off, Letters
 		for (unsigned b = 0; b < 2; b++) {	// a shorter record left 0: not set
 			if (live.sql_floor[b] < SETTINGS_SQL_FLOOR_LO || live.sql_floor[b] > SETTINGS_SQL_FLOOR_HI) {
 				live.sql_floor[b] = 0;

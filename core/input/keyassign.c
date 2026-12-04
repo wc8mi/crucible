@@ -7,7 +7,8 @@
 #include <string.h>
 #include "input/keyassign.h"
 
-// The input action each function sends (Monitor and Tone burst as raw edges, the rest as a press or long press)
+// The input action each function sends (Monitor, Monitor (hold) and Tone burst as raw edges, the rest as a press or
+// long press)
 static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_DEFAULT] = ACT_NONE, [KEYFN_NONE] = ACT_NONE, [KEYFN_MONITOR] = ACT_MONITOR,
 	[KEYFN_TALK_TARGET] = ACT_TALK_TARGET, [KEYFN_POWER] = ACT_POWER, [KEYFN_ZONE_UP] = ACT_ZONE_UP,
@@ -23,6 +24,8 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_MONITOR_TOGGLE] = ACT_MONITOR_TOGGLE, [KEYFN_BACK] = ACT_BACK, [KEYFN_KNOB_ZONE] = ACT_KNOB_ZONE,
 	[KEYFN_SELECTOR_TOGGLE] = ACT_SELECTOR_TOGGLE, [KEYFN_TG_NEXT] = ACT_TG_NEXT, [KEYFN_TG_PREV] = ACT_TG_PREV,
 	[KEYFN_QUICK] = ACT_QUICK, [KEYFN_OK] = ACT_SELECT,
+	[KEYFN_SAY_AGAIN] = ACT_SAY_AGAIN, [KEYFN_SAY_STATUS] = ACT_SAY_STATUS,
+	[KEYFN_MONITOR_HOLD] = ACT_MONITOR_HOLD,
 #if CONFIG_YSF
 	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
 #endif
@@ -59,16 +62,24 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 		return false;	// not listed: a stored value reads as Default
 	}
 #endif
-	// Quick menu is a press only: a long QUICK is the key lock (Key lock is its own function)
-	return hold ? fn != KEYFN_MONITOR && fn != KEYFN_TONE_BURST && fn != KEYFN_QUICK : fn != KEYFN_EMERGENCY;
+#if !CONFIG_VOICE_PROMPTS
+	if (fn == KEYFN_SAY_AGAIN || fn == KEYFN_SAY_STATUS) {
+		return false;
+	}
+#endif
+	// Quick menu is a press only: a long QUICK is the key lock (Key lock is its own function). Monitor (hold) is a
+	// press only too: it is held for as long as the key is
+	return hold ? fn != KEYFN_MONITOR && fn != KEYFN_MONITOR_HOLD && fn != KEYFN_TONE_BURST && fn != KEYFN_QUICK :
+		      fn != KEYFN_EMERGENCY;
 }
 
 bool keyassign_home_allowed(uint8_t fn, bool hold)
 {
-	// Monitor and Tone burst need the key held down. Emergency needs the 1.5 s hold-to-activate, which the input
-	// engine gives only a key whose long action is Emergency; a home key's long action is its home key action, so its
-	// hold would fire at the ordinary long press and set off accidental emergencies
-	return keyassign_allowed(fn, hold) && fn != KEYFN_MONITOR && fn != KEYFN_TONE_BURST && fn != KEYFN_EMERGENCY;
+	// Monitor, Monitor (hold) and Tone burst need the key held down. Emergency needs the 1.5 s hold-to-activate, which
+	// the input engine gives only a key whose long action is Emergency; a home key's long action is its home key action,
+	// so its hold would fire at the ordinary long press and set off accidental emergencies
+	return keyassign_allowed(fn, hold) && fn != KEYFN_MONITOR && fn != KEYFN_MONITOR_HOLD &&
+	       fn != KEYFN_TONE_BURST && fn != KEYFN_EMERGENCY;
 }
 
 uint8_t keyassign_action(uint8_t fn)
@@ -122,6 +133,12 @@ static void build_entry(keymap_entry_t *m, uint8_t press, uint8_t hold)
 		return;
 	}
 #endif
+	if (press == KEYFN_MONITOR_HOLD) {	// held for as long as the key is, the release included: no hold function
+		m->short_action = m->long_action = ACT_MONITOR_HOLD;
+		m->raw_edges = true;
+		m->repeat = false;
+		return;
+	}
 	if (press == KEYFN_MONITOR || (press == KEYFN_DEFAULT && m->raw_edges)) {
 		m->short_action = press == KEYFN_MONITOR ? ACT_MONITOR : m->short_action;
 		// Held for as long as the key is. A hold function of its own also runs (DMR channels: on FM the key is the

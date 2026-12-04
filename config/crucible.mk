@@ -10,13 +10,29 @@ CONFIG_P25_TRUNK ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
 MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 
-# Not shipped either, to leave flash for YSF VW and M17 (flash saved, an ARM radio's default build): the MMDVM hotspot
-# with split duplex (32 KB), the single frequency repeater, standalone and the hotspot's mode (10 KB), and zone sharing
-# over DMR data (15 KB). CONFIG_<switch>=y on the command line builds one back
+# The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
+# HR_C7000 radios' app region has room for the hotspot with split duplex (19 KB) and the single frequency repeater,
+# standalone and the hotspot's mode (12 KB): about 22 KB of flash and 11 KB of RAM stay free on the fullest of them. A
+# board that can't run split duplex lists it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their
+# flash to YSF VW and M17. Zone sharing over DMR data (18 KB) is off on every radio.
+# CONFIG_<switch>=y on the command line builds one back
+ifeq ($(PLATFORM),hrc7000)
+CONFIG_HOTSPOT ?= y
+CONFIG_SFR ?= y
+endif
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# In the maximal configuration they keep the radio's default, split duplex too (else it is turned on where the hotspot
+# is): the maximal build checks what the radio ships, plus the rest
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT SFR ZONE_SHARE
+# With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
+# glyphs (about 50 KB) and French (21 KB) stay out of it. With French, the fullest of them keeps only 1.4 KB, and D-STAR
+# transmit (about 7 KB, u130) would not fit. No shipped build changes: no Crucible radio ships Chinese, so none builds
+# it in CI either, and the STM32F4 radios' maximal builds still build French. A build that needs one turns it on
+ifeq ($(PLATFORM),hrc7000)
+MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS LANG_FR LANG_DEFAULT_FR
+endif
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 
@@ -31,6 +47,14 @@ CONFIG_M17 ?= y
 # both (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
 CONFIG_DSTAR ?= $(CONFIG_P25)
 
+# Voice prompts from a voice pack (u80, ADR 011, docs/spec/voice-prompts.md): on in every Crucible build of a radio
+# with a voice area; it speaks only once a pack is loaded. About 8.4 KB on the STM32F4 radios and 9 KB on the C-SKY one
+# (2026-12-03). A board that lists it as not written (no voice area yet) keeps it off: this file is read before that
+# list's defaults. CONFIG_VOICE_PROMPTS=n on the command line builds without it; CI builds that too. It plays through
+# the beeper, so it follows CONFIG_BEEP (recursive: features.mk's default is read at use), as SIG_TONES does
+ifeq ($(filter VOICE_PROMPTS,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
+CONFIG_VOICE_PROMPTS ?= $(CONFIG_BEEP)
+endif
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
 CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)
@@ -60,8 +84,9 @@ endif
 # Out of the maximal build as well: switches no Crucible build ships (off in config/features.mk). Italian with the
 # default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice capture tool cost the maximal build
 # 29.5 KB that no user gets, the room a new mode needs (u101: D-STAR overflowed one C-SKY radio's maximal build by 6 KB).
-# A radio whose own config.mk turns one on keeps it in its maximal build
-MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
+# Vibrate too: no Crucible radio has a motor; with 0.9.0 and 0.10.0 merged, the largest C-SKY maximal build was over by
+# 216 B with it (2026-12-03). A radio whose own config.mk turns one on keeps it in its maximal build
+MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE VIBRATE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again

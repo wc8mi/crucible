@@ -9,6 +9,60 @@ v0.6.0, and what is queued for v0.7.0 and v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.10.0, not released yet
+
+- **The MMDVM hotspot is back** (Regula u121). The DM-32UV, DM-36 and DB25-D can again be a DMR modem for MMDVMHost
+  or Pi-Star, in their normal firmware. They also have the single frequency repeater (MMDVM SFR and standalone), and
+  the DM-32UV and DM-36 the split duplex pair. The AMBE codec file is not needed for the hotspot. The DM-1701,
+  MD-9600 and MD-UV380 keep their flash for YSF VW and M17. Zone sharing stays off. Untested on the radios.
+
+- **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
+  prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.
+  Settings > Sound > Voice prompts sets how much it says.
+
+- **Voice prompts: settings and two key functions** (Regula u80, builds with voice prompts). Settings > Sound >
+  Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic). Say again and Say status are key functions; hold
+  SK3 for Say status. Both speak at every level, Off included. About shows the voice pack's language and version.
+  The radio speaks only with a voice pack loaded.
+- **Voice prompts: the radio speaks its own changes** (Regula u80, builds with voice prompts). Level 1 says the channel
+  number on a change and the mode; level 2 also the zone and channel names, the VFO frequency and the channel a scan
+  stops on, once the call is over; level 3 also the caller after a received call. Any key stops a prompt. On DMR the
+  call plays 12 dB quieter while a prompt plays.
+- **Voice prompts: menus speak** (Regula u80, builds with voice prompts). At every level but Off, a key in a menu says
+  the new screen's title, the row you move to and its value, or a changed value. A list of channels, contacts, zones,
+  messages or calls says the name only. A text the pack has no clip for is silent, never spelled. Voice packs now hold
+  each clip under its translation too, so a translated radio finds it.
+
+- **Voice prompts: typed text and the talk target** (Regula u80, builds with voice prompts). Each letter or digit you
+  type in a name, a message, Find or the VFO entry is said, and a deleted one; the text editor says its field and the
+  text in it when it opens. At levels 2 and 3, a new talk target is said ("Talking to TG 3100"). A row such as "Talk
+  to TG 91" says "Talk to", then the target.
+
+- **Voice prompts: loading a pack** (Regula u80, builds with voice prompts). `tools/cps_fast.py voice <file.cvp>`
+  loads a voice pack over USB while the radio runs; no restart. Only the changed 4 KB blocks move. A cut load leaves
+  no pack, never half of one: the radio plays beeps until a pack loads whole. With Voice prompts Off, a loaded pack
+  turns them to 1. VERSION lists `VOICE_PACK`.
+
+- **Voice prompts page on the site** (Regula u80). The site's Voice prompts page (in the menu as Voice) loads a
+  `.cvp` file into a radio over USB from the browser. It checks the pack first and shows its language, version and
+  size. Only the changed parts are written; the same pack again writes nothing.
+
+- **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
+  the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
+  (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug
+  Editor offers that room on every DM-32 build, voice prompts on or off, since it can't tell which build a radio runs.
+  A database stored past 0xE00000 is not used on a build with voice prompts: the radio shows no names from it, and
+  the debug link's `iddb.too_big=1` says why. Load a smaller database. Channels, zones, contacts and settings do not
+  move.
+- **Monitor (hold) key function** (Regula u104). A side key set to **Monitor (hold)** keeps digital monitor on only
+  while it is held, on DMR, NXDN, conventional P25 and M17 channels; on FM it opens the squelch while held, as
+  **Monitor**. A call heard at the release plays to its end. With digital monitor already on, the key does nothing.
+  Press only, side keys only; no key's default changes.
+- **Key function numbers moved** (forward merge of v0.9.0). This release includes v0.9.0, whose Satellite, Quick
+  menu, OK, Next talkgroup and Prev talkgroup key functions came first. Say again, Say status and Monitor (hold) are
+  now key functions 31, 32 and 33, and debug link keys 55, 56 and 57. Keys set on a 0.9.0 or 0.10.0 test build need
+  setting again. v0.7.0 stops at 25, so no release is affected.
+
 ## v0.9.0, not released yet
 
 - **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each

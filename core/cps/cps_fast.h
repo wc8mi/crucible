@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The fast codeplug protocol (docs/spec/cps-fast.md): the debug link's CODEPLUG command reads and writes the
 // open-firmware codeplug image (the same bytes the open-firmware CPS shows, open-firmware-cps.md 7) in 4 KB blocks.
 // Blank blocks are reported, not sent; the host compares CRC-32s so only changed blocks move; blocks travel LZ4
@@ -27,9 +28,9 @@
 // Operations (the first payload byte)
 enum {
 	CPSF_OP_INFO = 0,	// -> the layout and limits
-	CPSF_OP_SUMS,		// addr u32, count u8 -> addr, count, blank mask u16, CRC-32 u32 x count
-	CPSF_OP_READ,		// addr u32, offset u16 -> addr, format u8, length u16, CRC-32 u32, offset u16, stream bytes
-	CPSF_OP_BEGIN,		// mode u8 (CPSF_MODE_*) -> stage_max u16: a write session
+	CPSF_OP_SUMS,		// addr u32, count u8[, area u8] -> addr, count, blank mask u16, CRC-32 u32 x count
+	CPSF_OP_READ,		// addr u32, offset u16[, area u8] -> addr, format u8, length u16, CRC-32 u32, offset u16, stream bytes
+	CPSF_OP_BEGIN,		// mode u8 (CPSF_MODE_*)[, area u8] -> stage_max u16: a write session in one area
 	CPSF_OP_BLOCK,		// addr u32, format u8, length u16, CRC-32 u32: a block follows
 	CPSF_OP_DATA,		// offset u16, stream bytes -> received u16
 	CPSF_OP_END,		// -> none: the block is decoded, checked and written (direct) or staged
@@ -42,6 +43,9 @@ enum {
 // stream of incompressible data is only 0.4 % longer, and one format keeps the radio smaller)
 enum { CPSF_FMT_LZ4 = 1, CPSF_FMT_BLANK = 2 };
 enum { CPSF_MODE_DIRECT = 0, CPSF_MODE_STAGED = 1 };
+// Areas (an optional last byte of SUMS, READ and BEGIN; 0 when left out): the codeplug image, or the voice prompt area
+// (hal_flash_map_t voice_addr, CONFIG_VOICE_PROMPTS; voice-prompts.md 7.1), addresses from its start
+enum { CPSF_AREA_IMAGE = 0, CPSF_AREA_VOICE = 1 };
 
 // STATUS states
 enum {

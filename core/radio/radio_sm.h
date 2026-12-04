@@ -254,6 +254,8 @@ typedef enum {
 	RREQ_M17_SET,		// radio_task.c: the same for M17 (radio_m17_set_settings)
 	RREQ_DUAL_HEAR_ALL,	// dual watch: arg = the channel (0 A, 1 B) to latch hear all on, while the receiver is on it
 	RREQ_MIC_TEST,		// the mic level tester (CONFIG_MIC_TEST): arg RADIO_MIC_TEST_*; never keys the transmitter
+	RREQ_SAY,		// voice prompts (CONFIG_VOICE_PROMPTS): arg radio_say_t, arg2 RADIO_SAY_KEY's key hash or
+				// RADIO_SAY_TEXT's slot seq (voice_text.h)
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -500,6 +502,14 @@ typedef struct {
 #if CONFIG_BEEP
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
+#endif
+#if CONFIG_VOICE_PROMPTS
+	// A prompt the radio starts by itself (voice-prompts.md 10): it waits for the speaker (say_due_poll)
+	uint8_t say_due;		// SAY_DUE_*, SAY_DUE_NONE = none
+	uint32_t say_due_ms;		// when it was set: dropped after RADIO_SAY_DUE_MS
+	uint32_t say_id;		// SAY_DUE_CALLER: the caller's number when there is no text
+	char say_text[CODEPLUG_NAME_LEN + 1];	// SAY_DUE_CALLER: the callsign or name, "" none
+	uint32_t voice_area_seen;	// voice_area_serial() when the pack was last opened or closed (voice_area_poll)
 #endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;

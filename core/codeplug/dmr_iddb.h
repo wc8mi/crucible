@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR ID database a CPS uploads (callsign and name per DMR ID, docs/spec/open-firmware-cps.md 7.5), read only,
 // looked up by binary search straight from the board's data flash. No RAM beyond a few header fields.
 #ifndef DMR_IDDB_H
@@ -18,6 +19,10 @@
 bool dmr_iddb_init(void);
 // Records in the database, 0 if none
 uint32_t dmr_iddb_count(void);
+// True when the stored header is a database's but its records run past the room for it (openfw_end): a database
+// loaded before that end moved down (voice prompts on a board that gives them the top of the old room,
+// docs/spec/voice-prompts.md 7) must be loaded again, smaller. The radio then has no database, as with none stored
+bool dmr_iddb_too_big(void);
 // The header's format byte of the database in use ('N', 'n', 'C' or another, open-firmware-cps.md 7.5), 0 if none
 char dmr_iddb_format(void);
 // The text for an ID ("callsign name [city ...]", trailing spaces trimmed), cut to len - 1 characters. False if the

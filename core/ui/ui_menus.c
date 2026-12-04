@@ -2251,6 +2251,17 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
 #endif
 	TEXT_PREFIXES };
 static uint8_t text_prefix;
+// The field's name: the editor's title, and what a voice prompt says first (ui_menus_typed)
+static const tr_id_t text_prefixes[TEXT_PREFIXES] = {
+	[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
+	[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
+#if CONFIG_SATELLITE_TLE
+	[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
+#endif
+#if UI_GRID_ENTRY
+	[TEXT_GRID] = TRN(WORD_GRID, "Grid"),
+#endif
+};
 
 static void text_open(char *target, uint8_t max, uint8_t screen)
 {
@@ -2367,16 +2378,6 @@ static void text_append(char c)
 
 static void text_draw(void)
 {
-	static const tr_id_t prefixes[TEXT_PREFIXES] = {
-		[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
-		[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
-#if CONFIG_SATELLITE_TLE
-		[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
-#endif
-#if UI_GRID_ENTRY
-		[TEXT_GRID] = TRN(WORD_GRID, "Grid"),
-#endif
-	};
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
@@ -2400,7 +2401,7 @@ static void text_draw(void)
 
 	gfx_clear(ui_col.bg);
 
-	int y = ui_draw_top(ui_view(), &ui_st, tr(prefixes[text_prefix]), title) + 2;
+	int y = ui_draw_top(ui_view(), &ui_st, tr(text_prefixes[text_prefix]), title) + 2;
 	// The count sits bottom right of the entry area, on a line of its own so the text never runs under it
 	int bottom = L->hint_y - L->small->h;
 	sb_init(&b, linebuf, sizeof linebuf);
@@ -2441,6 +2442,16 @@ static void text_draw(void)
 	else
 		ui_draw_hint(tr(TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
 }
+
+#if CONFIG_VOICE_PROMPTS
+const char *ui_menus_typed(uint8_t scr, const char **title)
+{
+	if (ui_scr[scr]->draw != text_draw)
+		return NULL;
+	*title = tr(text_prefixes[text_prefix]);
+	return text_buf;
+}
+#endif
 
 static bool text_key_fn(const input_event_t *ev)
 {
@@ -2553,6 +2564,13 @@ static const ui_scr_def_t message_text_screen = {
 };
 #endif
 
+#elif CONFIG_VOICE_PROMPTS
+const char *ui_menus_typed(uint8_t scr, const char **title)
+{
+	(void)scr;
+	(void)title;
+	return NULL;
+}
 #endif
 
 #if CONFIG_CHANNEL_LIST
@@ -6353,7 +6371,7 @@ static uint16_t about_max;	// the largest first line (from the last draw)
 // The support info: the source and image lines and six hardware lines of a label and up to 30 characters
 // (a board with more loses the last license lines, not the support info)
 #define ABOUT_TEXT_MAX (296u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u) + \
-	(CONFIG_SUPPORT_INFO ? 352u : 0u))
+	(CONFIG_SUPPORT_INFO ? 352u : 0u) + (CONFIG_VOICE_PROMPTS ? 40u : 0u))
 
 #if CONFIG_SUPPORT_INFO
 static bool about_hashing;		// the image hash (image_hash.h) has a step still to come: the UI redraws About at its fast rate
@@ -6441,6 +6459,15 @@ static const char *about_text(void)
 		sb_str(&b, rid);
 		if (weak)
 			sb_chr(&b, '?');
+		sb_chr(&b, '\n');
+	}
+#endif
+#if CONFIG_VOICE_PROMPTS
+	{
+		// The voice pack's language and version (voice-prompts.md 10), or none: a support question starts here
+		char pack[24];	// an 8-byte tag, a space and 10 digits
+		sb_str(&b, TR(ABOUT_BODY_VOICE_PACK, "Voice pack: "));
+		sb_str(&b, ui_svc_voice_pack(pack, sizeof pack) ? pack : TR(ABOUT_VALUE_VOICE_PACK_NONE, "none"));
 		sb_chr(&b, '\n');
 	}
 #endif
@@ -7928,9 +7955,10 @@ static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"),
 #endif
 };
 #if CONFIG_KEY_ASSIGN
-// Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
-// emergency is hold to activate, so a long press only
-static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_TALK_TARGET, KEYFN_POWER,
+// Side keys (core/input/keyassign.h, KEYFN_* values): Monitor and Monitor (hold) need the key held, so they are a
+// press only; emergency is hold to activate, so a long press only
+static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_MONITOR_HOLD,
+					 KEYFN_TALK_TARGET, KEYFN_POWER,
 					 KEYFN_ZONE_UP, KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
 					 KEYFN_KEY_LOCK,
 					 KEYFN_HOME_ZONE,
@@ -7955,9 +7983,13 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 	KEYFN_SATELLITE,
 #endif
 	KEYFN_QUICK, KEYFN_OK,
+#if CONFIG_VOICE_PROMPTS
+	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
-	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
+	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_MONITOR_HOLD, "Monitor (hold)"),
+					     TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
 					     TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
 					TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
@@ -7987,6 +8019,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 	TRN(SATELLITE_2, "Satellite"),
 #endif
 	TRN(KEYFN_VALUE_QUICK_MENU, "Quick menu"), TRN(KEYFN_VALUE_OK, "OK"),
+#if CONFIG_VOICE_PROMPTS
+	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -8012,6 +8047,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 	KEYFN_SATELLITE,
 #endif
 	KEYFN_OK,
+#if CONFIG_VOICE_PROMPTS
+	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
+#endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -8043,6 +8081,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(SATELLITE_2, "Satellite"),
 #endif
 	TRN(KEYFN_VALUE_OK, "OK"),
+#if CONFIG_VOICE_PROMPTS
+	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
+#endif
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -8167,6 +8208,16 @@ static const tr_id_t n_fm_rx_level[] = {
 	TRX(FM_RX_LEVEL_VALUE_12, "+12 dB"),
 };
 
+#if CONFIG_VOICE_PROMPTS
+// Settings > Sound > Voice prompts: the level (docs/spec/voice-prompts.md 10), and Callsigns: letters or the
+// phonetic alphabet (radio_settings_t voice_level, voice_phonetic)
+static const int16_t v_prompts[] = { 0, 1, 2, 3 };
+static const tr_id_t n_prompts[] = { TRN(VALUE_OFF, "Off"), TRX(PROMPTS_VALUE_1, "1"), TRX(PROMPTS_VALUE_2, "2"),
+				     TRX(PROMPTS_VALUE_3, "3") };
+static const int16_t v_callsigns[] = { 0, 1 };
+static const tr_id_t n_callsigns[] = { TRN(CALLSIGNS_VALUE_LETTERS, "Letters"), TRN(CALLSIGNS_VALUE_PHONETIC, "Phonetic") };
+#endif
+
 static const set_item_t s_sound[] = {
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
@@ -8178,7 +8229,14 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_TX_DENIED_TONE, "TX denied tone"), "refused", UI_SET_TX_DENY_TONE),
 	TOGGLE(TRN(SET_LABEL_SCAN_STOP_TONE, "Scan stop tone"), NULL, UI_SET_SCAN_TONE),
 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
+#if CONFIG_VOICE_PROMPTS
+	LIST(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech spoken blind accessibility", UI_SET_VOICE_PROMPTS,
+	     v_prompts, n_prompts),
+	LIST(TRN(SET_LABEL_CALLSIGNS, "Callsigns"), "spoken letters phonetic alphabet", UI_SET_CALLSIGNS, v_callsigns,
+	     n_callsigns),
+#else
 	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
+#endif
 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message tone"), NULL, UI_SET_MESSAGE_TONE),
 	// Only on a board with the hook (set_hidden)
 	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
@@ -9606,7 +9664,7 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_M17_HEAR_ANY:
 		return feats() & UI_FEAT_M17 ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	case UI_SET_VOICE_PROMPTS:
-		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
+		return CONFIG_VOICE_PROMPTS ? NULL : TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
 	case UI_SET_TALK_PERMIT:
 		return (CONFIG_DMR || CONFIG_AIR) && CONFIG_BEEP ? NULL :
 			TR(WHY_PERMIT_TONE_NOT_IN_BUILD, "Talk permit tone: not in this build");

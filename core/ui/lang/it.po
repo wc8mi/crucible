@@ -154,6 +154,11 @@ msgid "For now only: save it in qdmr"
 msgstr "Per ora: salvalo in qdmr"
 
 #: core/ui/ui_app.c
+msgctxt "TALK_TOAST_TALKING_TO"
+msgid "Talking to "
+msgstr "Parli con "
+
+#: core/ui/ui_app.c
 msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
 msgid "Talk target: not in this build"
 msgstr "Destinaz.: non in questa build"
@@ -162,11 +167,6 @@ msgstr "Destinaz.: non in questa build"
 msgctxt "TALK_TOAST_DEFAULT_NOW"
 msgid "Default now: "
 msgstr "Ora predef.: "
-
-#: core/ui/ui_app.c
-msgctxt "TALK_TOAST_TALKING_TO"
-msgid "Talking to "
-msgstr "Parli con "
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
@@ -2369,11 +2369,6 @@ msgid "Empty zone"
 msgstr "Zona vuota"
 
 #: core/ui/ui_menus.c
-msgctxt "TEXT_TOAST_FULL"
-msgid "That's the most it can hold"
-msgstr "Non ne entrano di più"
-
-#: core/ui/ui_menus.c
 msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "Nome"
@@ -2382,6 +2377,11 @@ msgstr "Nome"
 msgctxt "SATELLITE_2"
 msgid "Satellite"
 msgstr "Satellite"
+
+#: core/ui/ui_menus.c
+msgctxt "TEXT_TOAST_FULL"
+msgid "That's the most it can hold"
+msgstr "Non ne entrano di più"
 
 #: core/ui/ui_menus.c
 msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
@@ -3634,6 +3634,16 @@ msgid "YSF RID: "
 msgstr "RID YSF: "
 
 #: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_VOICE_PACK"
+msgid "Voice pack: "
+msgstr "Pacchetto voce: "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_VALUE_VOICE_PACK_NONE"
+msgid "none"
+msgstr "nessuno"
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
 msgid "License: "
 msgstr "Licenza: "
@@ -4339,6 +4349,11 @@ msgid "Monitor"
 msgstr "Monitor"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR_HOLD"
+msgid "Monitor (hold)"
+msgstr "Monitor (tenuto)"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_TALK_TARGET"
 msgid "Talk target"
 msgstr "Destinaz."
@@ -4433,6 +4448,16 @@ msgctxt "KEYFN_VALUE_OK"
 msgid "OK"
 msgstr "OK"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SAY_AGAIN"
+msgid "Say again"
+msgstr "Ripeti voce"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SAY_STATUS"
+msgid "Say status"
+msgstr "Dici stato"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4524,6 +4549,16 @@ msgid "Both"
 msgstr "Entrambi"
 
 #: core/ui/ui_menus.c
+msgctxt "CALLSIGNS_VALUE_LETTERS"
+msgid "Letters"
+msgstr "Lettere"
+
+#: core/ui/ui_menus.c
+msgctxt "CALLSIGNS_VALUE_PHONETIC"
+msgid "Phonetic"
+msgstr "Fonetico"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
 msgid "Key tones"
 msgstr "Toni tasti"
@@ -4572,6 +4607,11 @@ msgstr "Tono emergenza"
 msgctxt "SET_LABEL_VOICE_PROMPTS"
 msgid "Voice prompts"
 msgstr "Voce guida"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CALLSIGNS"
+msgid "Callsigns"
+msgstr "Nominativi"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MESSAGE_TONE"

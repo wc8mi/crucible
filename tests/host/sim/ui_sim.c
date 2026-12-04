@@ -16,6 +16,7 @@
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
+//   monholddown ... monholdup  a side key set to Monitor (hold), held (digital monitor on while held)
 //   datatx / dataend    DMR data goes out without PTT (ARS, SMS, IP): the view says TX; it ends
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
@@ -1181,6 +1182,8 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 #endif
 
 #if CONFIG_M17
+#include "m17/m17.h"
+
 // A stored M17 channel's block (m17_codeplug.c): CAN 0, BROADCAST, unless the editor saved one
 bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 {
@@ -1191,7 +1194,8 @@ bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 		*out = sim_air(number)->m17;
 	return true;
 }
-// m17_codeplug.c's checks: A-Z, 0-9, '-' and '/' (a destination also '.' and space), nine at most
+// m17_codeplug.c's checks: A-Z, 0-9, '-' and '/' (a destination also '.', space, '#' and '@'), nine at most; a
+// destination is also one the address code takes (m17_addr_dest: a callsign, a # address, @ALL or ALL)
 static bool sim_m17_text(const char *s, bool dest)
 {
 	size_t n = strlen(s);
@@ -1201,13 +1205,18 @@ static bool sim_m17_text(const char *s, bool dest)
 	for (size_t i = 0; i < n; i++) {
 		char c = s[i];
 		if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '/' ||
-		      (dest && (c == '.' || c == ' '))))
+		      (dest && (c == '.' || c == ' ' || c == '#' || c == '@'))))
 			return false;
 	}
 	return true;
 }
 bool m17_callsign_ok(const char *s) { return sim_m17_text(s, false); }
-bool m17_dest_ok(const char *s) { return sim_m17_text(s, true); }
+bool m17_dest_ok(const char *s)
+{
+	uint64_t a;
+
+	return sim_m17_text(s, true) && m17_addr_dest(s, strlen(s), &a);
+}
 #endif
 
 #if CONFIG_DSTAR
@@ -2003,6 +2012,14 @@ void radio_req_monitor(bool down)
 		view.monitor = down;
 	}
 	changed();
+}
+void radio_req_monitor_held_up(void)
+{
+	// As the radio core: FM closes the squelch; digital monitor isn't toggled
+	if (!radio_dmon_mode(&view.ch) || view.monitor) {
+		view.monitor = false;
+		changed();
+	}
 }
 void radio_req_power(int8_t dir)
 {
@@ -3382,6 +3399,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The Experimental squelch Off, its On-Manual floors as the radio core fills them before a floor was learned
 	sim_late[UI_SET_TONE_HOLD - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_SQL_FLOOR_VHF - UI_SET_RAM_COUNT] = sim_late[UI_SET_SQL_FLOOR_UHF - UI_SET_RAM_COUNT] = RADIO_FLOOR_SEED_DBM;
+#if CONFIG_VOICE_PROMPTS
+	ui_svc_ram_set(UI_SET_VOICE_PROMPTS, 0);		// Voice prompts Off, Callsigns as letters, as a new radio starts
+	sim_late[UI_SET_CALLSIGNS - UI_SET_RAM_COUNT] = 0;
+#endif
 	ui_svc_ram_set(UI_SET_AGC_RX_AUTO, 1);	// Digital AGC: both switches On, as a new radio starts
 	ui_svc_ram_set(UI_SET_AGC_TX_AUTO, 1);
 	emergency_on = false;
@@ -4325,6 +4346,15 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "autotxend") == 0) {
 		ptt(false);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "monholddown") == 0 || strcmp(t, "monholdup") == 0) {	// a side key set to Monitor (hold), held
+		bool down = t[7] == 'd';
+		if (down)
+			presses++;
+		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		ui_app_key(&ev);	// the UI sends the requests (ui_app.c monitor_hold_key)
 		advance(200);
 		return true;
 	}

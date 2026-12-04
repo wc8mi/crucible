@@ -337,14 +337,17 @@ typedef struct {
 	int16_t ref_trim_vhf_ppb;
 	// Settings > Sound > FM receive level (Crucible; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
-	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
+	// marker (another firmware's bytes), reads 0
 	uint8_t fm_rx_level;
 	// Mic input Auto (Crucible, radio-features.md 3.6; core/audio/mic_auto.h), was sound_reserved[0] (written 0):
 	// SETTINGS_MIC_AUTO_MARK when this firmware wrote it, SETTINGS_MIC_AUTO_ON, and the step the loop learned + 7
 	// (SETTINGS_MIC_AUTO_STEP_MASK). A record without the mark (older, or behind another firmware's P25 block) reads
 	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
 	uint8_t mic_auto;
-	uint8_t sound_reserved[1];
+	// Settings > Sound > Voice prompts and Callsigns (Crucible, CONFIG_VOICE_PROMPTS; voice-prompts.md 10): bits 0-1
+	// the level (0 off .. 3), bit 2 SETTINGS_VOICE_PHONETIC. Byte 462, was sound_reserved[1] (written 0), so an older
+	// record, or one without the P25 block's marker, reads 0: Off, Letters. Other bits are dropped at load
+	uint8_t voice_flags;
 	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD,
 	// SETTINGS_FM_FLOOR_MANUAL, and SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
 	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
@@ -418,6 +421,8 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 // nxdn_flags SETTINGS_KNOB_JOB_* holds the job the Selector toggle key chose while Knob sticky is on, in the same values
 #define SETTINGS_KNOB_SHIFT	6
 #define SETTINGS_KNOB_MASK	0xC0u
+#define SETTINGS_VOICE_LEVEL	0x03u	// voice_flags: the Voice prompts level, 0 off .. 3
+#define SETTINGS_VOICE_PHONETIC	0x04u	// voice_flags: Callsigns Phonetic (0: Letters)
 #define SETTINGS_MDC_WHEN_MASK	0x03u	// mdc_when: CODEPLUG_ANI_PRE (at start) | CODEPLUG_ANI_POST (at end)
 // trim_flags bits 4-5: Settings > Sound > Speaker (Crucible), a hal_audio_t SPEAKER_* set; 0 (an older record): the
 // board's default (hal_speaker_set)

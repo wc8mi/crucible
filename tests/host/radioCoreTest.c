@@ -5275,6 +5275,7 @@ bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 }
 void radio_req_roam(uint8_t cmd) { req(RREQ_ROAM, cmd); }
 void radio_req_beep(uint8_t b) { req(RREQ_BEEP, b); }
+void radio_req_say(uint8_t what, uint32_t hash) { radio_req_t r = { RREQ_SAY, what, hash }; radio_sm_request(&sm, &r, now); }
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 {
 	radio_req_t r = { RREQ_BEEP, b, delay_ms };

@@ -304,6 +304,8 @@ when it differs from the channel's ("TS2 CC7"). To talk to them, set the channel
   the chips show "DMon". Press it again to turn it off. On an FM channel the same key opens the squelch while you hold it.
 - Or **\***, **6**.
 - Or a key set to **Monitor toggle** in [Settings > Keys](17-settings.md), which does what **\***, **6** does.
+- Or hold a key set to **Monitor (hold)** in [Settings > Keys](17-settings.md): digital monitor is on only while you
+  hold it. A call that started meanwhile plays to its end. If digital monitor was already on, the key leaves it on.
 
 Digital monitor stays on until you turn it off, change the channel or the mode, or press **Back** on Home. A
 [scan](12-scan.md) started with it on keeps it on at every channel. While it

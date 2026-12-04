@@ -86,7 +86,7 @@ RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' vi
 # (docs/spec/cps-fast.md)
 FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
                     "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
-                    "satellite_addr", "satellite_size")
+                    "satellite_addr", "satellite_size", "voice_addr", "voice_size")
 OPENFW_FLASH_OFFSET = 0x20000
 APP_SLOT = "app+slot"		# [flash] sectors: one sector for the application, one for the codec slot (no geometry)
 NAND_DRIVER = "drivers/flash/spi_nand"	# in BOARD_DIRS: the board's data memory is SPI NAND (the stub's nand flag)
@@ -476,7 +476,8 @@ def board_t_names(board_dir):
 
 def flash_map(board_dir):
     """The board's hal_flash_map_t fields as {field: address}, ignoring maps for smaller chips. For satellite
-    ternaries, reserve the feature-on satellite area and the smaller staging size."""
+    ternaries, reserve the feature-on satellite area and the smaller staging size; for others (voice prompts) take the
+    feature-on value, and the smaller open-firmware end."""
     sources = list(_c_sources(board_dir))
     small_maps = {name for _, text in sources
                   for name in re.findall(r"\.small_map\s*=\s*&\s*(\w+)", text)}
@@ -494,7 +495,10 @@ def flash_map(board_dir):
                 if k not in FLASH_MAP_FIELDS:
                     continue
                 av, bv = int(a, 0), int(b, 0)
-                found[k] = min(av, bv) if k == "staging_size" else max(av, bv) if k == "satellite_size" else av or bv
+                # the smallest open-firmware room any build has: the editor never offers an ID database that one
+                # build (voice prompts on, docs/spec/voice-prompts.md 7) would not load
+                found[k] = (min(av, bv) if k in ("staging_size", "openfw_end") and av and bv else
+                            max(av, bv) if k == "satellite_size" else av or bv)
             if where is not None and found != out:
                 d = board_dir if isinstance(board_dir, str) else board_dir[0]
                 raise RegistryError("%s: hal_flash_map_t in %s and %s differ" % (os.path.relpath(d, ROOT), where, f))
@@ -923,7 +927,8 @@ class Board:
                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
                             ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
-                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0))):
+                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0)),
+                            ("voice pack", m.get("voice_addr", 0), m.get("voice_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
         return out
@@ -1216,6 +1221,20 @@ def hardware_problems(bid, unsupported, unconfirmed, built, hw):
     return out
 
 
+def map_problems(areas, spi_size):
+    """What is wrong with a board's flash map areas (Board.map_areas()): an area past the data flash's end ([flash]
+    backup spi_size; 0, a board whose data memory isn't SPI NOR, is not checked) or two areas that overlap."""
+    out = []
+    for lo, hi, name in areas:
+        if spi_size and hi > spi_size:
+            out.append("%s (0x%X-0x%X) ends past the data flash ([flash] backup spi_size 0x%X)" % (name, lo, hi, spi_size))
+    srt = sorted(areas)
+    for (alo, ahi, an), (blo, bhi, bn) in zip(srt, srt[1:]):
+        if blo < ahi:
+            out.append("%s (0x%X-0x%X) overlaps %s (0x%X-0x%X)" % (an, alo, ahi, bn, blo, bhi))
+    return out
+
+
 def write_test_problems(start, nand, spi_size, areas, protect, floor=0, size=STUB_WRITE_TEST):
     """Why [flash.stub] write_test can't be the stub's data flash test region [start, start + size): a NAND
     (never written by the stub tool), a negative offset, below the board's write floor (the radio's own data), off the
@@ -1493,6 +1512,8 @@ def check(root=ROOT):
                 bad("flash.original_backup spi, quick and loader_spi are whole 1 KB blocks, quick at most spi")
             if ob["spi"] > fl["backup"]["spi_size"]:
                 bad("flash.original_backup spi is more than the board's SPI flash (backup.spi_size)")
+        for why in map_problems(b.map_areas(), fl["backup"]["spi_size"]):
+            bad("hal_flash_map_t: %s" % why)
         stub = fl.get("stub")
         bs = b.platform.data.get("board_stub")
         if stub is not None:
@@ -1977,6 +1998,21 @@ def self_test():
        any("satellite data" in p for p in write_test_problems(0xF3D000, False, 0x1000000,
                                                                fixture_board.map_areas(), [])),
        "map_areas: the satellite sectors are protected from stub writes")
+    ok(map_problems([(0, 0x10000, "a"), (0x10000, 0x20000, "b")], 0x20000) == [], "map_problems: areas end to end")
+    ok(map_problems([(0, 0x10000, "a"), (0xF40000, 0x1000001, "voice pack")], 0x1000000) ==
+       ["voice pack (0xF40000-0x1000001) ends past the data flash ([flash] backup spi_size 0x1000000)"],
+       "map_problems: an area past the chip")
+    ok(map_problems([(0xE00000, 0xF00000, "native"), (0xE00000, 0xF00000, "voice pack")], 0) ==
+       ["native (0xE00000-0xF00000) overlaps voice pack (0xE00000-0xF00000)"], "map_problems: overlapping areas")
+    tmpv = os.path.join(tmpc, "voice")
+    os.makedirs(tmpv)
+    with open(os.path.join(tmpv, "flash.c"), "w", encoding="utf-8") as f:
+        f.write("static const hal_flash_map_t fmap = {\n\t.openfw_eeprom = 0x700000u,\n"
+                "\t.openfw_end = CONFIG_VOICE_PROMPTS ? 0xE00000u : 0xF00000u,\n"
+                "\t.voice_addr = CONFIG_VOICE_PROMPTS ? 0xE00000u : 0u,\n"
+                "\t.voice_size = CONFIG_VOICE_PROMPTS ? 0x100000u : 0u,\n};\n")
+    ok(flash_map(tmpv) == {"openfw_eeprom": 0x700000, "openfw_end": 0xE00000, "voice_addr": 0xE00000,
+                           "voice_size": 0x100000}, "flash_map: the voice pack and the smaller open-firmware end")
     areas = [(0x700000, 0x710000, "EEPROM"), (0x711000, 0x719000, "settings"), (0x719000, 0x71B000, "journal"),
              (0x71B000, 0x71E000, "satellite data"), (0x720000, 0xF00000, "flash image")]
     prot = [{"start": 0x1000, "end": 0xC9000, "what": "cal"}]

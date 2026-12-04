@@ -67,6 +67,15 @@ Set a side key to **Satellite** to open the list of satellite passes. Refer to [
 Set a side key to **Quick menu** to open the quick settings. Set a side key to **OK** to use it as the **OK** key. You
 can set **OK** for a push and for a hold.
 
+Set a side key to **Monitor (hold)** to listen only while you hold the key:
+
+- On an FM channel, the squelch is open while you hold the key.
+- On a DMR, NXDN, P25 or M17 channel, the digital monitor is on while you hold the key. If you release the key during
+  a call, the radio plays the call to its end. Then the digital monitor stops.
+- If the digital monitor is already on when you push the key, the key does not change it.
+
+You can set **Monitor (hold)** only on the push row of a side key.
+
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
 

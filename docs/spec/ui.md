@@ -660,8 +660,10 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Quick menu (27) | QUICK: what the QUICK key's press does (quick settings on Home; in a list, what QUICK does there). A key with it counts as a Quick key for the long OK fallback below. Not on a long press: a long QUICK is the key lock, which is Key lock (11). Offered on every radio | yes | no |
 | OK (28) | SELECT: the OK key, on a press and, held, a long OK (save on Home, as a long OK does). Offered on every radio | yes | yes |
 | Next talkgroup (29), Prev talkgroup (30) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
+| Say again (31), Say status (32) | SAY_AGAIN, SAY_STATUS: post `RREQ_SAY` (`ui_svc_say`) and return; the radio task speaks the last sentence again (stopping one that plays), or the channel or VFO frequency, the mode and the battery ([voice-prompts.md](voice-prompts.md) 10). At any Voice prompts level. Offered in builds with `CONFIG_VOICE_PROMPTS`; a long press of SK3 is Say status there, else the toast "Voice prompts: not in this build" | yes | yes |
+| Monitor (hold) (33) | MONITOR_HOLD as raw edges, handled by the UI (`monitor_hold_key`): on an FM channel the squelch is open while the key is held, as Monitor (RREQ_MONITOR 1, then 2 at the release). On a DMR, NXDN, conventional P25 or M17 channel (`radio_dmon_mode`) digital monitor goes on at the press and off at the release (`ui_svc_hear_all`). With digital monitor already on at the press (Monitor toggle, quick tile 6, Hear all by default) the key does nothing, and the release leaves it on. A call heard at the release plays to its end: digital monitor goes off when the receiver is no longer in RS_RX. After a change of channel during the hold it isn't turned off again: the change already dropped it. No toast: Home's digital monitor line shows the state. Works while the keys are locked and with the screen dark, as Monitor. Not offered on a home key (no raw edges) | yes | no |
 
-POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT and TG_PREV do the same on a press and a long
+POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT, TG_PREV, SAY_AGAIN and SAY_STATUS do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
 are locked, to unlock them. TALK_TARGET opens the picker on
 a long press too. A monitor key given a press of its own loses its hold: its long press is nothing until set. A Monitor press with a hold
@@ -677,7 +679,7 @@ byte and its long press in the high byte, for 9 roles. Layout 1 (marker 0x4B01: 
 its long press, 3 roles) is still read; the first change rewrites it as layout 2 with its roles kept. Without either
 marker the slots are another firmware's and every key is the board's; the first change clears them and writes the
 marker. A value that isn't a `keyfn_t`, or isn't allowed in its
-slot (monitor on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
+slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
 
 The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
 above. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their order and build
@@ -694,7 +696,7 @@ sends `ACT_HOME_KEY_1 + i` on a press and a long press (`keyassign_build_home`, 
 first thing (`ui_svc_home_key`, `keyassign_home_event`): on Home (the bottom of the stack, no frequency being typed,
 the keys not locked) the slot's function, or the key map's own action for Default, nothing for Nothing, and a long press's repeats send
 nothing once it has a function; on any other screen the key map's own action, so the arrows keep working in the menus.
-Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input engine gives only a key whose long action
+Monitor, Monitor (hold) and Tone burst need raw edges, and Emergency the 1.5 s hold the input engine gives only a key whose long action
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone"; on QUICK "Quick" and, held,
@@ -849,6 +851,7 @@ draw the anti-aliased fonts (`CONFIG_FONT_AA`), and `240x320i10x5` the larger te
 | `long:<key>` | a long press (counted) |
 | `ptt`, `ptt:<ms>`, `pttdown`, `pttup` | PTT (counted) |
 | `mondown`, `monup` | the monitor key held, then released (FM: the squelch held open) |
+| `monholddown`, `monholdup` | a side key set to Monitor (hold) held, then released |
 | `color:<name>`, `strip:on\|off` | Settings > Display > Highlight color (`red orange yellow teal light_blue purple pink default`) and Filled status bar, set directly |
 | `wait:<ms>` | time passes |
 | `rx:<src>,<dst>,g\|p[,name]`, `rxend`, `call:<src>,<dst>,g\|p` | a DMR call heard |
@@ -904,7 +907,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - Freq trim UHF and Freq trim VHF (Advanced, the last two rows: Up from the top is VHF) are shown only on a radio whose
   board has `hal_radio_t.ref_trim` (`UI_FEAT_REF_TRIM`). Each row shows its band's trim in ppm and opens the Freq Trim
   page for that band (`freq-trim`, section 2).
-- Voice prompts are dimmed ("Voice prompts aren't built yet: no recorded speech").
+- Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic) in builds with `CONFIG_VOICE_PROMPTS`, stored in
+  `voice_flags` ([voice-prompts.md](voice-prompts.md) 10). Without the switch, one dimmed Voice prompts row says the
+  build lacks them.
 - Theme switches the color palette (dark, light, high contrast, night). Night is four shades of pure red on black
   (red 255, 176, 112, 56; green and blue 0), for eyes adapted to the dark: the meanings other themes give hues take
   brightness and their word instead (P5). Text, TX, warnings, the focus and the filled strip are the brightest red,

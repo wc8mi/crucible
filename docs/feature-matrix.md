@@ -119,9 +119,9 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_lrrp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
 | `dmr_udp_compress` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dmr_confirmed` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | partial | not recorded |
-| `sfr` | off | off | off | off | ✕ | off | ✕ | off | off |
-| `sfr_dualpath_rx` | off | off | off | off | ✕ | off | off | off | off |
-| `sfr_cwid` | off | off | off | off | ✕ | off | off | off | off |
+| `sfr` | not recorded | off | pass (seed) | not recorded | ✕ | off | ✕ | partial | not recorded |
+| `sfr_dualpath_rx` | not recorded | off | not recorded | not recorded | ✕ | off | off | not recorded | not recorded |
+| `sfr_cwid` | not recorded | off | not recorded | not recorded | ✕ | off | off | pass, needs re-run | not recorded |
 | `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
@@ -130,12 +130,13 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
+| `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `hotspot` | off | off | off | off | off | off | off | off | off |
-| `split_duplex` | off | off | off | not written | not written | off | off | not written | off |
+| `hotspot` | pass (seed) | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
+| `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not recorded |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
@@ -165,7 +166,7 @@ is `tools/bringup.py list --radio <id>`.
 | `mdns` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | ✕ | not recorded |
+| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
 | `snmp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
@@ -270,16 +271,16 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ✕ |
 | `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_DUALPATH_RX` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_CWID` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
+| `SFR` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
+| `SFR_DUALPATH_RX` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
+| `SFR_CWID` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
 | `TASK_STACKS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | ○ |
+| `HOTSPOT` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_SPLIT` | ● | ○ | ● | … | … | ○ | ○ | … | ● |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -370,6 +371,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
+| `VOICE_PROMPTS` | ● | ● | ● | … | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
@@ -483,6 +485,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |
 | MDC-1200 PTT ID on FM: send at start and end, per channel and radio-wide ID | `MDC1200` | 1,268 | — | Needs APRS_AFSK (its AFSK sender plays the burst) |
 | MDC-1200 decode: received ID on Home | `MDC1200_RX` | 1,992 | — | Needs MDC1200 and APRS_RX; borrows the idle APRS demodulator's memory |
+| Voice prompts from a voice pack in data flash: the pack reader, the IMA ADPCM decoder, the player on the beep path, the sentence builder, the Voice prompts and Callsigns settings, Say again and Say status, the prompts the radio starts (channel, zone, mode, VFO, scan stop, caller), DMR ducking, menu titles, rows and values, typed text and the talk target, the debug link's `vprompt` view, loading a pack over CPS-fast (area 1) with no restart | `VOICE_PROMPTS` | 8,376 | 8,380 | Needs `BEEP` and a board with a voice area (`hal_flash_map_t` `voice_addr`). Off in the shared defaults; on in Crucible's builds of a radio with a voice area (`config/crucible.mk`). Speaks only with a pack loaded ([voice-prompts.md](spec/voice-prompts.md)) |
 | GPS screen: sky plot, signal bars, grid locator (Tools > Position) | `GPS_SKY` | 6,200 | 5,332 | Needs GPS. 176 B of RAM |
 | UTM position format (Settings > Location > Position format; the GPS Status page) | `GPS_UTM` | 1,340 | — | Follows `GPS_SKY`. 32 B of RAM; single-precision float, no double math library |
 | APRS iGate rules (with tools/aprs_gate.py) | `APRS_IGATE` | 1,420* | — | Needs APRS receive. DM-1701: off by default |

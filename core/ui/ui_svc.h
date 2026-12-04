@@ -345,6 +345,16 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
 typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT } ui_beep_t;
 void ui_svc_beep(uint8_t beep);
+// A voice prompt the user asked for (CONFIG_VOICE_PROMPTS): radio_say_t RADIO_SAY_AGAIN or RADIO_SAY_STATUS. The radio
+// task builds and plays it (radio_req_say), so the UI only posts
+void ui_svc_say(uint8_t what);
+// A key stops the prompt playing, at once and without a request: a flag the audio side reads (voice_stop)
+void ui_svc_say_stop(void);
+// A sentence the UI wrote in voice_text.h's slot, published as seq: the radio task says it (RADIO_SAY_TEXT)
+void ui_svc_say_text(uint32_t seq);
+// The voice pack in force for About: its language and version ("en 202612031"), false with no pack. Fields the pack
+// holds in RAM since boot: no flash read in the UI task
+bool ui_svc_voice_pack(char *out, size_t len);
 // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
 // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
 typedef enum { UI_VIBE_MESSAGE, UI_VIBE_CALL, UI_VIBE_EMERGENCY } ui_vibe_t;
@@ -717,6 +727,9 @@ typedef enum {
 	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the MDC roger (1 on: the ID at the end in place of the
 	// roger beep). The radio core holds them (radio_settings_t) and saves them
 	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
+	// Settings > Sound > Callsigns (CONFIG_VOICE_PROMPTS, voice-prompts.md 10): 0 letters, 1 the phonetic alphabet.
+	// UI_SET_VOICE_PROMPTS is the level, 0 off .. 3. The radio core holds both (radio_settings_t) and saves them
+	UI_SET_CALLSIGNS,
 	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
 	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
 	UI_SET_MIC_AUTO,

@@ -1653,6 +1653,58 @@ static void test_settings_mdc(void)
 	CHECK(s.mdc_when == 0x02 && s.mdc_roger == 0);
 }
 
+static void test_settings_voice(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.voice_flags == 0);	// Voice prompts Off, Callsigns Letters
+
+	settings_t own = d, s;
+	own.squelch = 3;
+	own.voice_flags = 2u | SETTINGS_VOICE_PHONETIC;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == (2u | SETTINGS_VOICE_PHONETIC));
+	settings_begin()->squelch = 6;	// saved again: the byte goes with it
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.voice_flags == (2u | SETTINGS_VOICE_PHONETIC));
+
+	// Mic input Auto's byte (461) and this one (462) are separate: each keeps its own value
+	own.voice_flags = 1u;
+	own.mic_auto = settings_mic_auto_byte(false, 3);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == 1u && s.mic_auto == settings_mic_auto_byte(false, 3));
+	own.mic_auto = settings_mic_auto_byte(true, 0);
+
+	// Records from before it: the byte was sound_reserved[1], written 0, or not there at all (a record that ends at
+	// mic_auto). Each reads Off, Letters
+	own.voice_flags = 3u;
+	boot_audio_record(&own, offsetof(settings_t, voice_flags));
+	settings_read(&s);
+	CHECK(s.voice_flags == 0);
+	own.voice_flags = 0;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.voice_flags == 0);
+	own.voice_flags = 3u;
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.voice_flags == 0);
+	own.p25_marker = 0x55;	// another firmware's bytes
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == 0);
+	own.p25_marker = SETTINGS_P25_MARKER;
+	own.voice_flags = 0xFF;	// bits past the level and Phonetic are dropped
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == (SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC));
+}
+
 static void test_settings_p25_default(void)
 {
 	settings_t d;
@@ -2495,6 +2547,7 @@ int main(void)
 	test_settings_click_suppress();
 	test_settings_speaker();
 	test_settings_fm_rx_level();
+	test_settings_voice();
 	test_settings_mic_auto();
 	test_settings_knob();
 	test_settings_mic_input_move();

@@ -275,6 +275,9 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_MDC1200
 	dl_text(t, "set.mdc_id=%u\nset.mdc_when=%u\nset.mdc_roger=%u\n", s.fm_mdc_id, s.fm_mdc_when, s.fm_mdc_roger);
 #endif
+#if CONFIG_VOICE_PROMPTS
+	dl_text(t, "set.voice_level=%u\nset.voice_phonetic=%u\n", s.voice_level, s.voice_phonetic);
+#endif
 	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
 	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
 	if (s.reply_s <= 30) {
@@ -338,6 +341,10 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case DL_SETTING_MDC_ID: s->fm_mdc_id = v; break;
 	case DL_SETTING_MDC_WHEN: if (v > SETTINGS_MDC_WHEN_MASK) return false; s->fm_mdc_when = (uint8_t)v; break;
 	case DL_SETTING_MDC_ROGER: if (v > 1) return false; s->fm_mdc_roger = v != 0; break;
+#endif
+#if CONFIG_VOICE_PROMPTS
+	case DL_SETTING_VOICE_LEVEL: if (v > SETTINGS_VOICE_LEVEL) return false; s->voice_level = (uint8_t)v; break;
+	case DL_SETTING_VOICE_PHONETIC: if (v > 1) return false; s->voice_phonetic = v != 0; break;
 #endif
 #if CONFIG_SQL_TONE_HOLD
 	case DL_SETTING_TONE_HOLD: if (v > RADIO_TSQ_MANUAL) return false; s->tone_hold = (uint8_t)v; break;
@@ -445,6 +452,19 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 #if CONFIG_DMR
 		ambeVoiceSetTestSignal(a[0] != 0);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	case DL_OP_VOICE_SAY:
+		// u8 radio_say_t (0 Say again, 1 Say status, 2 a key), then for 2 the key's hash, u32 little-endian: the
+		// radio task builds and plays it as from the key actions (radio_req_say; voice-prompts.md 10)
+		if (len < 1 || a[0] > RADIO_SAY_KEY || (a[0] == RADIO_SAY_KEY && len < 5)) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_VOICE_PROMPTS
+		radio_req_say(a[0], a[0] == RADIO_SAY_KEY ? (uint32_t)a[1] | (uint32_t)a[2] << 8 | (uint32_t)a[3] << 16 |
+							       (uint32_t)a[4] << 24 : 0u);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;

@@ -173,6 +173,10 @@ void ui_rooms_open(void);
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
 void ui_menus_text(char *target, uint8_t max, void (*done)(void));
 #endif
+#if CONFIG_VOICE_PROMPTS
+// The text being typed when scr is the text editor, and the field's name in title; NULL on another screen
+const char *ui_menus_typed(uint8_t scr, const char **title);
+#endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE

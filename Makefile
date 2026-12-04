@@ -138,6 +138,9 @@ endif
 ifeq ($(CONFIG_YSF),y)
 CORE_DIRS += core/ysf
 endif
+ifeq ($(CONFIG_VOICE_PROMPTS),y)
+CORE_DIRS += core/voice
+endif
 # M17 and its Codec 2 3200 codec: codec2-fixed-point's native API only (codec2_fxp.h), without its libcodec2 layer
 # (codec2_compat.c). Named one by one: $(wildcard) can't see a submodule read through RFOUNDRY_THIRD_PARTY
 ifeq ($(CONFIG_M17),y)

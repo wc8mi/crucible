@@ -41,6 +41,7 @@ codeplug. [Flash driver](../../platform/hrc7000/flash_spi0.c)
 | Settings journal (2 sectors) | `0x719000` |
 | Satellite element snapshots (3 sectors when enabled) | `0x71B000` |
 | Open-firmware flash image | `0x720000` |
+| Voice prompt pack (1 MiB, `CONFIG_VOICE_PROMPTS`; [voice-prompts.md](voice-prompts.md) 7) | `0xE00000` |
 | Native codeplug (1 MiB) | `0xF00000` |
 
 ## Factory serial loader

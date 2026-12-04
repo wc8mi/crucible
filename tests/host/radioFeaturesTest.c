@@ -27,6 +27,12 @@
 #include "radio/tx_limit.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
 #include "radio/radio_keys.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#include "voice_test_pack.h"
+#include "voice/voice_area.h"
+#include "voice/voice_text.h"
+#endif
 
 static int failures;
 static int checks;
@@ -5805,10 +5811,422 @@ static void test_host_audio(void)
 	run(500);
 }
 
+#if CONFIG_VOICE_PROMPTS
+// Voice prompts' requests (voice-prompts.md 10): a key from the debug link, Say status's sentence, Say again stopping
+// the sentence playing, a key the pack lacks giving the error beep, and nothing while transmitting. The pack is in
+// RAM; the player plays through the beep path
+static uint8_t vp_pack[4096];
+static uint32_t vp_size;
+static bool vp_read(void *ctx, uint32_t off, void *out, uint32_t n)
+{
+	(void)ctx;
+	if (off > vp_size || n > vp_size - off) {
+		return false;
+	}
+	memcpy(out, vp_pack + off, n);
+	return true;
+}
+static void set_voice_off(radio_settings_t *s) { s->voice_level = 0; }
+
+// The radio task's load (VOICE_AREA_LOAD): the RAM pack, counted
+static unsigned vp_loads;
+voice_pack_err_t radio_voice_area_test_load(void)
+{
+	vp_loads++;
+	return voice_play_open(vp_read, NULL, sizeof vp_pack, true);
+}
+
+static void test_voice_requests(void)
+{
+	static const char *const keys[] = { "VOICE_LETTER_F", "VOICE_LETTER_M", "VOICE_BATTERY", "VOICE_NATO_A" };
+	audio_mux_reset();
+	start();
+	settings(set_voice_off);		// explicit requests speak at every level, Off included
+	vp_size = voice_test_pack(vp_pack, keys, 4);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	voice_stats_t v0, v1;
+	beep_stats_t b0, b1;
+	voice_get_stats(&v0);
+	req2(RREQ_SAY, RADIO_SAY_KEY, voice_key_hash("VOICE_NATO_A"));
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_NATO_A"));
+	run(1000);
+	voice_get_stats(&v1);
+	CHECK(!voice_busy() && v1.sentences == v0.sentences + 1);
+	// Say status on FM channel Home: its letters (the pack has only M), then "F M" and the battery
+	req2(RREQ_SAY, RADIO_SAY_STATUS, 0);
+	const voice_clip_t *q;
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_LETTER_M") && voice_say_queue(&q) >= 3);
+	// Say again while it speaks: stops it
+	req2(RREQ_SAY, RADIO_SAY_AGAIN, 0);
+	run(100);
+	CHECK(!voice_busy());
+	// Then Say again plays the last sentence once more
+	req2(RREQ_SAY, RADIO_SAY_AGAIN, 0);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_LETTER_M"));
+	run(2000);
+	// A key the pack lacks: an error beep, nothing to play
+	beep_get_stats(&b0);
+	req2(RREQ_SAY, RADIO_SAY_KEY, voice_key_hash("VOICE_NO_SUCH"));
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && b1.played == b0.played + 1);
+	run(500);
+	// Transmitting: nothing
+	req(RREQ_PTT, 1);
+	run(100);
+	req2(RREQ_SAY, RADIO_SAY_KEY, voice_key_hash("VOICE_NATO_A"));
+	CHECK(!voice_busy());
+	req(RREQ_PTT, 0);
+	run(500);
+	voice_stop();
+}
+
+static void set_voice_1(radio_settings_t *s) { s->voice_level = 1; }
+static void set_voice_2(radio_settings_t *s) { s->voice_level = 2; }
+static void set_voice_3(radio_settings_t *s) { s->voice_level = 3; }
+static uint32_t vp_sentences(void)
+{
+	voice_stats_t v;
+	voice_get_stats(&v);
+	return v.sentences;
+}
+
+// Runs until a new sentence starts (true) or ms pass
+static bool vp_wait(uint32_t from, uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms && vp_sentences() == from; t += 25) {
+		run(25);
+	}
+	return vp_sentences() != from;
+}
+
+static unsigned vp_zero_calls;
+static bool vp_zero(int16_t *pcm, unsigned count)
+{
+	memset(pcm, 0, count * sizeof(pcm[0]));
+	return ++vp_zero_calls < 3u;
+}
+
+// The prompts the radio starts by itself, by level (voice-prompts.md 10): a channel's number at 1, its name or the
+// VFO frequency at 2, the mode on a mode change, the scan's channel once the call is over, the caller at 3; and the
+// DMR voice stream ducked 12 dB under a prompt
+static void test_voice_levels(void)
+{
+	static const char *const keys[] = {
+		"VOICE_DIGIT_1", "VOICE_DIGIT_2", "VOICE_DIGIT_5", "VOICE_DIGIT_9", "VOICE_WORD_TONE", "VOICE_WORD_OTHER",
+		"VOICE_LETTER_D", "VOICE_LETTER_M", "VOICE_LETTER_R", "VOICE_POINT", "VOICE_MEGAHERTZ",
+	};
+	audio_mux_reset();
+	start();
+	vp_size = voice_test_pack(vp_pack, keys, 11);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	const voice_clip_t *q;
+
+	// Off: a channel step says nothing
+	settings(set_voice_off);
+	uint32_t n0 = vp_sentences();
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.zone_pos == 1 && !voice_busy() && vp_sentences() == n0);
+	// Level 1: the channel's number in its zone ("Home" is 1, "Tone" 2), not its name
+	req(RREQ_ZONE_POS, 0);
+	settings(set_voice_1);
+	req(RREQ_CH_STEP, 1);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_DIGIT_2") && voice_say_queue(&q) == 1);
+	run(1000);
+	// A mode change on the same channel: the mode's letters
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_LETTER_D") && voice_say_queue(&q) == 3);
+	run(1000);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(1000);
+	// Level 2: the name; the zone's name only when the zone changed
+	settings(set_voice_2);
+	req(RREQ_ZONE_POS, 4);
+	CHECK(voice_busy() && voice_say_first() == voice_key_hash("VOICE_WORD_OTHER") && voice_say_queue(&q) == 1);
+	run(1000);
+	// The VFO: its frequency, with the point and the unit
+	n0 = vp_sentences();
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.vfo && vp_sentences() == n0 + 1u && voice_say_queue(&q) >= 2);
+	run(3000);
+	req(RREQ_VFO, 0);
+	run(3000);
+	// A request that moves nothing (the same position): nothing
+	n0 = vp_sentences();
+	req(RREQ_ZONE_POS, sm.view.zone_pos);
+	CHECK(vp_sentences() == n0);
+	// Transmitting: nothing
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_CH_STEP, 1);
+	CHECK(!voice_busy());
+	req(RREQ_PTT, 0);
+	run(1000);
+
+	// Level 2, the scan: it holds on "Other"; nothing while the call is heard, the name once it ended
+	req(RREQ_ZONE_POS, 0);
+	run(1000);
+	signal_on(0, 145500000, 30, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 200 && !(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);
+	n0 = vp_sentences();
+	run(2000);
+	CHECK(vp_sentences() == n0 && !voice_busy());
+	hw.sig[0].hz = 0;
+	CHECK(vp_wait(n0, 2000) && voice_say_first() == voice_key_hash("VOICE_WORD_OTHER"));
+	CHECK(sm.view.scan_phase == SCAN_PH_RESUME);
+	run(RADIO_SCAN_DELAY_MS + 500);
+	// ... and dropped when the scan was stopped before the call ended
+	hw.sig[0].hz = 145500000;
+	for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_SCAN, RSCAN_STOP);
+	n0 = vp_sentences();
+	hw.sig[0].hz = 0;
+	CHECK(!vp_wait(n0, 3000));
+
+	// Level 3: the DMR caller once the call is over; no ID database here, so its number (9995555)
+	start();
+	CHECK(voice_play_status() == VOICE_PACK_OK);
+	settings(set_voice_3);
+	req(RREQ_ZONE_POS, 5);
+	run(2000);
+	signal_on(0, 438500000, 30, no_tone);
+	hw.sig[0].tdma = true;
+	air.on = true;
+	air.hz = 438500000;
+	air.t0 = now + 300;
+	air.dst = 9;
+	air.lc_at = 1;
+	for (int i = 0; i < 200 && sm.view.dmr.state != RDMR_RX; i++) {
+		run(25);
+	}
+	CHECK(sm.view.dmr.state == RDMR_RX);
+	n0 = vp_sentences();
+	run(1000);
+	CHECK(vp_sentences() == n0);
+	air.on = false;
+	hw.sig[0].hz = 0;
+	CHECK(vp_wait(n0, 4000) && voice_say_first() == voice_key_hash("VOICE_DIGIT_9") && voice_say_queue(&q) == 7);
+	run(4000);
+
+	// Ducking: a prompt mixed into the voice stream leaves the stream at a quarter (-12 dB)
+	int16_t blk[AUDIO_BLOCK_SAMPLES];
+	vp_zero_calls = 0;
+	beep_play_pcm(vp_zero, 100, true);
+	bool mixed = false;
+	for (int k = 0; k < 20 && !mixed; k++) {
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			blk[i] = 4000;
+		}
+		beep_mix(blk);
+		mixed = blk[0] != 4000;
+	}
+	bool quarter = mixed;
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		quarter &= blk[i] == 1000;
+	}
+	CHECK(quarter);
+	for (int k = 0; k < 20; k++) {
+		beep_mix(blk);
+	}
+	// A tone beep is not ducked
+	beep_play(BEEP_KEY, 50, true);
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		blk[i] = 4000;
+	}
+	beep_mix(blk);
+	CHECK(blk[0] == 4000 || blk[0] > 2000);
+	for (int k = 0; k < 20; k++) {
+		beep_mix(blk);
+	}
+	voice_stop();
+}
+
+// A sentence the UI wrote in the text slot (RADIO_SAY_TEXT, voice-prompts.md 10.2): only at a level; a text by its
+// clip, a value as a number and its unit, a name in words and letters; a miss silent but counted; an old seq dropped
+static void say_text_post(const char *const *text, const uint8_t *kind, unsigned n)
+{
+	voice_text_t *t = voice_text_begin();
+	for (unsigned p = 0; p < n; p++) {
+		t->kind[p] = kind[p];
+		snprintf(t->text[p], VOICE_TEXT_LEN, "%s", text[p]);
+	}
+	req2(RREQ_SAY, RADIO_SAY_TEXT, voice_text_commit());
+}
+
+// The queued clip i is the one stored under hash
+static bool vp_is(const voice_clip_t *q, unsigned i, uint32_t hash)
+{
+	voice_clip_t c;
+	return voice_pack_find(voice_play_pack(), hash, &c) && q[i].at == c.at;
+}
+
+static void test_voice_text(void)
+{
+	// Text clips are stored under their lower-case text's hash (voice_text_hash folds case)
+	static const char *const keys[] = { "settings", "voice prompts", "VOICE_DIGIT_5", "VOICE_DIGIT_0",
+					     "VOICE_WATTS", "VOICE_LETTER_K", "s", "talk to" };
+	// The radio as test_voice_levels left it, idle
+	vp_size = voice_test_pack(vp_pack, keys, 8);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	const voice_clip_t *q = NULL;
+	static const char *const row[] = { "Settings", "Voice prompts", "50 s" };
+	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_PHRASE, VOICE_PART_VALUE };
+
+	// Off: nothing, though the UI asked
+	settings(set_voice_off);
+	uint32_t n0 = vp_sentences();
+	say_text_post(row, row_kind, 3);
+	CHECK(!voice_busy() && vp_sentences() == n0);
+	// Level 1: the title, the row, then "5 0" and the unit
+	settings(set_voice_1);
+	say_text_post(row, row_kind, 3);
+	CHECK(voice_busy() && voice_say_queue(&q) == 5 && voice_say_first() == voice_text_hash("Settings"));
+	CHECK(vp_is(q, 1, voice_text_hash("voice prompts")) && vp_is(q, 2, voice_key_hash("VOICE_DIGIT_5")) &&
+	      vp_is(q, 4, voice_text_hash("s")));
+	run(3000);
+	// A label that is a value: the number and a unit with a VOICE_ key ("5W")
+	static const char *const pw[] = { "5W" };
+	static const uint8_t pw_kind[] = { VOICE_PART_PHRASE };
+	say_text_post(pw, pw_kind, 1);
+	CHECK(voice_busy() && voice_say_queue(&q) == 2 && vp_is(q, 1, voice_key_hash("VOICE_WATTS")));
+	run(2000);
+	// A miss: silent, no error beep, counted in vprompt.missing; a name is spelled
+	static const char *const miss[] = { "Not in the pack", "K" };
+	static const uint8_t miss_kind[] = { VOICE_PART_PHRASE, VOICE_PART_NAME };
+	voice_stats_t v0, v1;
+	beep_stats_t b0, b1;
+	voice_get_stats(&v0);
+	beep_get_stats(&b0);
+	say_text_post(miss, miss_kind, 1);
+	voice_get_stats(&v1);
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && b1.played == b0.played && v1.missing == v0.missing + 1u);
+	say_text_post(miss, miss_kind, 2);
+	CHECK(voice_busy() && voice_say_queue(&q) == 1 && voice_say_first() == voice_key_hash("VOICE_LETTER_K"));
+	run(2000);
+	// A composed row: the longest start the pack has ("Talk to"), then the rest as a name ("K5", spelled)
+	static const char *const talk[] = { "Talk to  K5" };
+	static const uint8_t talk_kind[] = { VOICE_PART_PHRASE };
+	voice_get_stats(&v0);
+	say_text_post(talk, talk_kind, 1);
+	voice_get_stats(&v1);
+	CHECK(voice_busy() && voice_say_queue(&q) == 3 && voice_say_first() == voice_text_hash("talk to") &&
+	      vp_is(q, 1, voice_key_hash("VOICE_LETTER_K")) && vp_is(q, 2, voice_key_hash("VOICE_DIGIT_5")) &&
+	      v1.missing == v0.missing);
+	run(2000);
+	// An old seq (the UI wrote a newer sentence before the radio task took this one): dropped
+	voice_text_t *t = voice_text_begin();
+	t->kind[0] = VOICE_PART_PHRASE;
+	snprintf(t->text[0], VOICE_TEXT_LEN, "Settings");
+	uint32_t old = voice_text_commit();
+	(void)voice_text_begin();
+	(void)voice_text_commit();
+	n0 = vp_sentences();
+	req2(RREQ_SAY, RADIO_SAY_TEXT, old);
+	CHECK(!voice_busy() && vp_sentences() == n0);
+	// The radio mirrors its level for the UI
+	CHECK(voice_text_level() == 1u);
+	settings(set_voice_off);
+	CHECK(voice_text_level() == 0u);
+	voice_stop();
+}
+
+// No pack loaded, as on a radio fresh from an update (Crucible builds have voice prompts on; releases carry no pack
+// yet): at level 3 the prompts the radio starts, the menus' sentences and the caller say nothing and beep nothing.
+// Only a Say key the user pressed answers with its one error beep (voice-prompts.md 10). Nothing is queued
+static void test_voice_no_pack(void)
+{
+	start();
+	memset(vp_pack, 0xFF, sizeof vp_pack);	// the erased voice area
+	vp_size = sizeof vp_pack;
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_NONE && voice_play_pack() == NULL);
+	settings(set_voice_3);
+	uint32_t n0 = vp_sentences();
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_CH_STEP, 1);
+	run(500);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(500);
+	static const char *const row[] = { "Voice prompts", "3" };
+	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_VALUE };
+	say_text_post(row, row_kind, 2);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && vp_sentences() == n0);
+	CHECK(b1.played == b0.played);		// silent: no error beep for a prompt nobody asked for
+	// Say status pressed: the one error beep, still no sentence
+	req2(RREQ_SAY, RADIO_SAY_STATUS, 0);
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(!voice_busy() && vp_sentences() == n0 && b1.played == b0.played + 1);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(500);
+	settings(set_voice_off);
+}
+
+// A pack loaded over CPS-fast (voice-prompts.md 7.1): the pack closed while its area is written, opened and checked
+// after, Voice prompts turned on at 1 from Off and saved, a level already set kept, a damaged pack leaving them Off
+static void test_voice_area_load(void)
+{
+	static const char *const keys[] = { "VOICE_DIGIT_1", "VOICE_DIGIT_2" };
+	start();
+	settings(set_voice_off);
+	vp_size = voice_test_pack(vp_pack, keys, 2);
+	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	unsigned loads = vp_loads;
+	voice_area_writing();
+	run(50);
+	CHECK(voice_play_pack() == NULL && voice_play_status() == VOICE_PACK_NONE && vp_loads == loads);
+	CHECK(sm.set.voice_level == 0u);
+	voice_area_written();
+	run(50);
+	CHECK(vp_loads == loads + 1u && voice_play_pack() != NULL);
+	CHECK(sm.set.voice_level == 1u && voice_text_level() == 1u);
+	settings_t st;
+	settings_read(&st);
+	CHECK((st.voice_flags & SETTINGS_VOICE_LEVEL) == 1u);	// saved
+	run(50);
+	CHECK(vp_loads == loads + 1u);	// once per load
+
+	// A level already chosen stays
+	settings(set_voice_2);
+	voice_area_writing();
+	voice_area_written();
+	run(50);
+	CHECK(vp_loads == loads + 2u && sm.set.voice_level == 2u);
+
+	// A pack whose body fails its check: no pack, Voice prompts stay Off
+	settings(set_voice_off);
+	vp_pack[vp_size - 1u] ^= 0x55u;
+	voice_area_writing();
+	voice_area_written();
+	run(50);
+	CHECK(vp_loads == loads + 3u && voice_play_pack() == NULL && sm.set.voice_level == 0u);
+	vp_pack[vp_size - 1u] ^= 0x55u;
+	settings_init();	// the saved level gone: later tests start from the defaults
+}
+#endif
+
 int main(void)
 {
 #if CONFIG_TONE_SEARCH
 	test_tone_search();
+#endif
+#if CONFIG_VOICE_PROMPTS
+	test_voice_requests();
+	test_voice_levels();
+	test_voice_text();
+	test_voice_no_pack();
+	test_voice_area_load();
 #endif
 	test_radio_deadlines();
 	test_scan_engine();

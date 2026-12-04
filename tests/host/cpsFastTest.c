@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The fast codeplug protocol (core/cps/cps_fast.c, docs/spec/cps-fast.md) on a simulated flash with the DM-1701's
 // layout: the LZ4 encoder and streaming decoder against a reference decoder and a second encoder, blank blocks, CRC
 // sums and DIFF, READ windows, the range refusals, direct and staged writes, the session time-out, power cuts all
 // through a staged commit and a direct write, the staging area shared with the TFTP server, and the settings area's
-// transfer rule applied by the radio.
+// transfer rule applied by the radio. Built with CONFIG_VOICE_PROMPTS (cpsFastTestVoice): the voice area (area 1).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,9 @@
 #include "net/tftp_codeplug.h"
 #include "debuglink/debuglink_proto.h"
 #include "sim/sim_flash.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_area.h"
+#endif
 
 static int failures, checks;
 
@@ -384,16 +388,19 @@ static void test_lz4(void)
 // --- reading ---
 
 // A block through READ windows, decoded; the format in *format. False on any error or a CRC that doesn't match
+static uint8_t read_area;	// READ's area byte: sent when not 0
+
 static bool read_block(uint32_t addr, uint8_t *dst, uint8_t *format, unsigned *requests)
 {
 	static uint8_t stream[2 * BLOCK];
 	uint32_t total = 0, got = 0, crc = 0;
 	*requests = 0;
 	do {
-		uint8_t r[7] = { CPSF_OP_READ };
+		uint8_t r[8] = { CPSF_OP_READ };
 		p32(&r[1], addr);
 		p16(&r[5], got);
-		if (call(r, sizeof(r)) != DL_ST_OK || g32(&rep[1]) != addr || g16(&rep[12]) != got) {
+		r[7] = read_area;
+		if (call(r, read_area != 0 ? 8u : 7u) != DL_ST_OK || g32(&rep[1]) != addr || g16(&rep[12]) != got) {
 			return false;
 		}
 		(*requests)++;
@@ -429,7 +436,7 @@ static void test_info_and_reads(void)
 	unsigned reqs;
 
 	boot(&dm1701_map, true);
-	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 27);
+	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 31 && g32(&rep[27]) == 0);	// no voice area
 	CHECK(rep[1] == CPSF_VERSION && rep[2] == 3 && g16(&rep[3]) == BLOCK && rep[5] == CPSF_SUMS_MAX);
 	CHECK(rep[6] == CPSF_DATA_MAX && g16(&rep[7]) == CPSF_READ_MAX);
 	CHECK(g32(&rep[9]) == 0x10000u && g32(&rep[13]) == 0x20000u && g32(&rep[17]) == 0x1C0000u && g32(&rep[21]) == 0);
@@ -971,6 +978,141 @@ static void test_settings_area(void)
 	CHECK(memcmp(area - BLOCK, other, BLOCK) == 0);	// the sector before it: written as sent
 }
 
+#if CONFIG_VOICE_PROMPTS
+// The DM-1701's layout with a 768 KB voice area, shortened to fit
+static const hal_flash_map_t voice_map = {
+	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x1C0000u,
+	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+	.native_addr = 0x1C0000u, .native_size = 0x40000u,
+	.staging_addr = STAGING, .staging_size = 0x40000u,
+	.voice_addr = 0x300000u, .voice_size = 0xC0000u,
+};
+#define VOICE		0x300000u
+
+static uint8_t begin_area(uint8_t mode, uint8_t area)
+{
+	uint8_t r[3] = { CPSF_OP_BEGIN, mode, area };
+	return call(r, sizeof(r));
+}
+
+static uint8_t sums_area(uint32_t addr, uint8_t count, uint8_t area)
+{
+	uint8_t r[7] = { CPSF_OP_SUMS };
+	p32(&r[1], addr);
+	r[5] = count;
+	r[6] = area;
+	return call(r, sizeof(r));
+}
+
+static bool all_ff(const uint8_t *p, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		if (p[i] != 0xFF) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// The voice area (voice-prompts.md 7.1): addresses from its start, direct writes in place, the pack's header block
+// erased before any other block changes, the radio task's count, and the codeplug left alone
+static void test_voice_area(void)
+{
+	static uint8_t head[BLOCK], body[BLOCK], got[BLOCK], img[BLOCK];
+	uint8_t fmt;
+	unsigned reqs;
+
+	boot(&voice_map, true);
+	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 31 && g32(&rep[27]) == 0xC0000u);
+	CHECK(sums_area(0, 16, CPSF_AREA_VOICE) == DL_ST_OK && g16(&rep[6]) == 0xFFFF);
+	CHECK(sums_area(0xBF000, 1, CPSF_AREA_VOICE) == DL_ST_OK);	// the last block
+	CHECK(sums_area(0xC0000, 1, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	CHECK(sums_area(0xBF000, 2, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	CHECK(sums_area(0, 1, 2) == DL_ST_BAD_ARG);	// no area 2
+
+	// An old pack in the area; a codeplug block to see it isn't touched
+	random_block(&sim_flash_data[VOICE]);
+	random_block(&sim_flash_data[VOICE + 0x1000]);
+	random_block(&sim_flash_data[VOICE + 0x2000]);
+	codeplug_block(img, 20);
+	memcpy(&sim_flash_data[0x3000], img, BLOCK);
+	random_block(body);
+	CHECK(sums_area(0x1000, 1, CPSF_AREA_VOICE) == DL_ST_OK && g32(&rep[8]) ==
+	      storage_crc32(0, &sim_flash_data[VOICE + 0x1000], BLOCK));
+	read_area = CPSF_AREA_VOICE;
+	CHECK(read_block(0x1000, got, &fmt, &reqs) && memcmp(got, &sim_flash_data[VOICE + 0x1000], BLOCK) == 0);
+	read_area = 0;
+
+	CHECK(begin_area(CPSF_MODE_STAGED, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_NO_STAGING));
+	uint32_t serial = voice_area_serial(), cp = codeplug_serial();
+	CHECK((serial & 1u) == 0u);
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_OK && g16(&rep[1]) == 0);
+	CHECK(voice_area_serial() == serial);	// nothing written yet: the pack stays open
+	CHECK(write_block(0xC0000, body, 61) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	CHECK(write_block(0x1000, body, 61) == DL_ST_OK);
+	CHECK(all_ff(&sim_flash_data[VOICE], BLOCK));	// the old header went first: no valid pack from here on
+	CHECK(memcmp(&sim_flash_data[VOICE + 0x1000], body, BLOCK) == 0);
+	CHECK(voice_area_serial() == serial + 1u);	// odd: the radio task closes the pack
+	memset(got, 0xFF, BLOCK);
+	CHECK(write_block(0x2000, got, 61) == DL_ST_OK && last_format == CPSF_FMT_BLANK);
+	CHECK(all_ff(&sim_flash_data[VOICE + 0x2000], BLOCK));
+	random_block(head);
+	CHECK(write_block(0, head, 61) == DL_ST_OK);	// the header, last
+	CHECK(memcmp(&sim_flash_data[VOICE], head, BLOCK) == 0 && voice_area_serial() == serial + 1u);
+	CHECK(op(CPSF_OP_COMMIT) == DL_ST_OK && state() == CPSF_ST_DONE);
+	CHECK(voice_area_serial() == serial + 2u);	// even: the radio task opens the new pack
+	CHECK(codeplug_serial() == cp && memcmp(&sim_flash_data[0x3000], img, BLOCK) == 0);	// the codeplug as it was
+	read_area = CPSF_AREA_VOICE;
+	CHECK(read_block(0x1000, got, &fmt, &reqs) && memcmp(got, body, BLOCK) == 0);
+	read_area = 0;
+
+	// Only the header changes: no other block erased
+	random_block(head);
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_OK && write_block(0, head, 61) == DL_ST_OK);
+	CHECK(op(CPSF_OP_COMMIT) == DL_ST_OK && memcmp(&sim_flash_data[VOICE], head, BLOCK) == 0);
+	CHECK(memcmp(&sim_flash_data[VOICE + 0x1000], body, BLOCK) == 0 && voice_area_serial() == serial + 4u);
+
+	// A session that writes nothing leaves the count; an abort after a write leaves no pack and an even count
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_OK && op(CPSF_OP_COMMIT) == DL_ST_OK);
+	CHECK(voice_area_serial() == serial + 4u);
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_OK && write_block(0x1000, body, 61) == DL_ST_OK);
+	CHECK(op(CPSF_OP_ABORT) == DL_ST_OK && all_ff(&sim_flash_data[VOICE], BLOCK));
+	CHECK(voice_area_serial() == serial + 6u && codeplug_serial() == cp);
+
+	// A host that sends the header first: the next block erases it again, so a cut still leaves no pack
+	random_block(head);
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_OK && write_block(0, head, 61) == DL_ST_OK);
+	CHECK(write_block(0x1000, body, 61) == DL_ST_OK && all_ff(&sim_flash_data[VOICE], BLOCK));
+	CHECK(write_block(0, head, 61) == DL_ST_OK && memcmp(&sim_flash_data[VOICE], head, BLOCK) == 0);
+
+	// The session's area holds for its blocks: the image's block 0x3000 is not reachable, nor a voice block in an
+	// image session
+	CHECK(write_block(0x3000, body, 61) == DL_ST_OK && memcmp(&sim_flash_data[0x3000], img, BLOCK) == 0);
+	CHECK(memcmp(&sim_flash_data[VOICE + 0x3000], body, BLOCK) == 0);
+	CHECK(op(CPSF_OP_COMMIT) == DL_ST_OK);
+	CHECK(begin(CPSF_MODE_DIRECT) == DL_ST_OK && write_block(0x300000u, body, 61) == DL_ST_REFUSED &&
+	      refused(CPSF_R_RANGE));
+	CHECK(op(CPSF_OP_ABORT) == DL_ST_OK);
+
+	// A power cut in the middle of a block: no valid pack after it (the header was erased first)
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_OK);
+	random_block(body);
+	sim_flash_cut_after(BLOCK / 2);
+	CHECK(write_block(0x5000, body, 61) == DL_ST_REFUSED && refused(CPSF_R_FLASH));
+	CHECK(sim_flash_is_cut());
+	sim_flash_power_on();
+	boot(&voice_map, false);
+	CHECK(all_ff(&sim_flash_data[VOICE], BLOCK) && state() == CPSF_ST_IDLE);
+
+	// A radio without a voice area refuses area 1
+	boot(&dm1701_map, true);
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	CHECK(sums_area(0, 1, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	printf("# voice area: area byte, sums, reads, header first, abort, a cut, no area\n");
+}
+#endif
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);	// the lines before a crash
@@ -983,6 +1125,9 @@ int main(void)
 	test_power_cuts();
 	test_bad_records();
 	test_settings_area();
+#if CONFIG_VOICE_PROMPTS
+	test_voice_area();
+#endif
 	CHECK(sim_flash_violations() == 0);
 	sim_flash_free();
 	printf("# cpsFastTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

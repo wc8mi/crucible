@@ -494,7 +494,8 @@ and room nodes hear it as they hear a commercial portable.
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel. A
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
 - **DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home). Type two digits or step with
-  Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID). In the VFO it stays until the radio is
+  Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID; any other DG-ID also hears calls sent with
+  DG-ID 00 or 127). In the VFO it stays until the radio is
   switched off; on a stored channel it lasts until you change channel. To keep a channel's DG-ID, set it in the
   channel editor.
 - **DN or VW for now**: quick settings tile **6** shows the voice mode PTT sends. **OK** switches between DN and VW.
