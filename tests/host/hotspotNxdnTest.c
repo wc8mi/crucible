@@ -9,6 +9,9 @@
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspot.h"
 #include "hotspot/hotspotNxdn.h"
+#if CONFIG_SFR
+#include "hotspot/hotspotSfr.h"
+#endif
 #include "nxdn/nxdn.h"
 #include "nxdn/nxdn_engine.h"
 #include "air/air_syms.h"
@@ -887,6 +890,230 @@ static void test_sfr_coexists(void)
 	mmdvm_set_ext(NULL);
 }
 
+#if CONFIG_SFR
+// The real SFR (hotspotNxdnTestSfr): a duplex SET_CONFIG or SET_FREQ with RX = TX while NXDN holds the radio makes
+// the SFR wanted, but it stays off until NXDN gives the radio back. Turned on there, it would take back the memory
+// lent to NXDN, start its runner on the stopped DMR modem, call itself repeating through NXDN's transmission and put
+// its space in the status's slot bytes. Its poll turns it on after the give-back
+static bool sfr_on(void)
+{
+	hotspot_sfr_view_t v;
+
+	hotspot_sfr_get_view(&v);
+	return v.on;
+}
+
+static void test_sfr_real(void)
+{
+	static const uint8_t freq[14] = { 0x00, 0x50, 0x2E, 0xE5, 0x19, 0x50, 0x2E, 0xE5, 0x19, 0x00, 0x40, 0x0E, 0xCF,
+					  0x19 };	// RX = TX
+	uint8_t p[23] = { 0x00, MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_NXDN, 0x0A, MMDVM_MODE_NXDN, 0x80, 0x80, 0x01, 0x00,
+			  0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x04, 0x80, 0x80, 0x05, 0x05, 0x80, 5 };	// duplex
+	size_t n;
+	const uint8_t *s;
+	unsigned nf = make_call(FAR_UNIT, FAR_GROUP, FAR_RAN, 6);
+	bool repeating = false, slots_zero = true;
+
+	start(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_NXDN);
+	hotspot_sfr_init();
+	set_mode(MMDVM_MODE_NXDN);
+	run(20);
+	CHECK(hotspot_nxdn_on() && hotspot_dmr_held() && !m.started && !sfr_on());
+	host(MMDVM_SET_CONFIG, p, sizeof(p));
+	host(MMDVM_SET_FREQ, freq, sizeof(freq));
+	run(20);
+	CHECK(hotspot_nxdn_on() && hotspot_dmr_held() && !m.started && !sfr_on());
+	for (unsigned k = 0; k < nf; k++) {
+		to_modem(frames[k]);
+		run(80);
+		s = status(&n);
+		repeating = repeating || hotspot_sfr_repeating();
+		slots_zero = slots_zero && (s[7] == 0) && (s[8] == 0);
+	}
+	CHECK(!repeating && slots_zero && !sfr_on());
+	run(1500);
+	int at = find(&prov[0], frames[0], NXDN_FRAME_BYTES, 0);
+
+	for (unsigned k = 0; at >= 0 && k < nf; k++) {
+		CHECK(memcmp(prov[0].cap + at + NXDN_FRAME_BYTES * k, frames[k], NXDN_FRAME_BYTES) == 0);
+	}
+	CHECK(at >= 0 && far.starts == 1 && far.ends == 1 && far.nvoice == 4 * 6);
+	set_mode(MMDVM_MODE_IDLE);
+	run(200);
+	CHECK(!hotspot_nxdn_on() && !hotspot_dmr_held() && m.started && sfr_on());	// the SFR, after
+	s = status(&n);
+	CHECK(n >= 13 && s[11] == HOTSPOT_NXDN_RING - HOTSPOT_AIR_SPACE_MARGIN);
+	mmdvm_set_ext(NULL);
+	hotspot_set_alt(NULL);
+}
+#endif
+
+// ---- The transmit guard (docs/spec/mmdvm-protocol.md 2.15): generic in hotspot.c, NXDN held to it too ----
+
+// Feeds a long network call, a frame every 80 ms (the air's rate), until the guard trips or max frames went in;
+// returns the frames fed
+static unsigned feed_until_trip(unsigned nf, unsigned max)
+{
+	hotspot_stats_t st;
+	unsigned k = 0;
+
+	for (; k < max; k++) {
+		to_modem(frames[k % nf]);
+		run(80);
+		hotspot_get_stats(&st);
+		if (st.guard_trips + st.guard_duty_trips > 0) {
+			return k + 1;
+		}
+	}
+	return k;
+}
+
+// A key-up longer than max_key_s is cut off. In the cool-down NXDN frames get NAK 2, the NXDN space is 0 and
+// nothing keys up, but SET_MODE idle still gives the radio back to DMR; after it the space is back and a call keys up
+static void test_guard_key_limit(void)
+{
+	size_t n;
+	const uint8_t *s;
+	hotspot_stats_t st;
+	hotspot_view_t v;
+	unsigned nf = make_call(FAR_UNIT, FAR_GROUP, FAR_RAN, 38);
+
+	start(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_NXDN);
+	hotspot_set_guard(0, 2, 1, 100, 0);		// 2 s a key-up, 1 s to cool down, no duty limit
+	set_mode(MMDVM_MODE_NXDN);
+	unsigned k = feed_until_trip(nf, 60);		// 4.8 s, if nothing stops it
+
+	hotspot_get_stats(&st);
+	hotspot_get_view(&v);
+	// keyed once the prebuffer (3 frames) is in, 160 ms after the first; cut 2 s on
+	CHECK(st.guard_trips == 1 && st.guard_duty_trips == 0 && v.cooling && k >= 26 && k <= 30);
+	CHECK(prov[0].keyups == 1 && prov[0].unkeys == 1 && !prov[0].on);
+	run(100);
+	s = status(&n);
+	CHECK(s[11] == 0 && !(s[5] & MMDVM_STATUS_TX));
+	out_count = 0;
+	to_modem(frames[0]);
+	CHECK(nak_for(MMDVM_NXDN_DATA, MMDVM_NAK_WRONG_MODE));
+	run(300);
+	CHECK(prov[0].keyups == 1);			// nothing keys up in the cool-down
+	set_mode(MMDVM_MODE_IDLE);
+	run(100);
+	CHECK(!hotspot_nxdn_on() && m.started);		// the radio back to DMR, in the cool-down too
+	run(700);
+	hotspot_get_view(&v);
+	s = status(&n);
+	CHECK(!v.cooling && s[11] == HOTSPOT_NXDN_RING - HOTSPOT_AIR_SPACE_MARGIN);
+	nf = make_call(FAR_UNIT, FAR_GROUP, FAR_RAN, 1);
+	for (unsigned i = 0; i < nf; i++) {
+		to_modem(frames[i]);
+		run(80);
+	}
+	run(1000);
+	CHECK(prov[0].keyups == 2 && prov[0].unkeys == 2);	// keys up again after it
+	hotspot_set_guard(0, 0, 0, 0, 0);
+}
+
+// The duty budget: a call shorter than max_key_s uses it up (a window of 3 s at 50 %: full after 3 s keyed); the
+// cool-down then lasts past cooldown_s, until the bucket is half empty (1.5 s)
+static void test_guard_duty(void)
+{
+	size_t n;
+	const uint8_t *s;
+	hotspot_stats_t st;
+	hotspot_view_t v;
+	unsigned nf = make_call(FAR_UNIT, FAR_GROUP, FAR_RAN, 38);
+
+	start(MMDVM_MODE_BIT_NXDN);
+	hotspot_set_guard(0, 600, 1, 50, 3);
+	unsigned k = feed_until_trip(nf, 60);
+
+	hotspot_get_stats(&st);
+	hotspot_get_view(&v);
+	CHECK(st.guard_duty_trips == 1 && st.guard_trips == 0 && v.cooling && k >= 38 && k <= 42);
+	out_count = 0;
+	to_modem(frames[0]);
+	CHECK(nak_for(MMDVM_NXDN_DATA, MMDVM_NAK_WRONG_MODE));
+	s = status(&n);
+	CHECK(s[11] == 0 && !prov[0].on);
+	run(1200);
+	hotspot_get_view(&v);
+	CHECK(v.cooling && v.duty_fill > 50);		// past cooldown_s, the bucket still over half full
+	run(500);
+	hotspot_get_view(&v);
+	CHECK(!v.cooling && v.duty_fill <= 50);
+	hotspot_set_guard(0, 0, 0, 0, 0);
+}
+
+// A cool-down that starts while the key-up is on air (the lead-in, before the preamble): the transmission stops
+// there, and the next call after the cool-down starts over with the whole lead-in and preamble, not the rest of the
+// cut one's
+static void test_guard_mid_keyup(void)
+{
+	hotspot_stats_t st;
+	hotspot_view_t v;
+	unsigned nf = make_call(FAR_UNIT, FAR_GROUP, FAR_RAN, 38);
+
+	start(MMDVM_MODE_BIT_NXDN);
+	hotspot_set_guard(0, 600, 1, 50, 4);		// the bucket: 4 s keyed; 1 % of it is 40 ms keyed
+	unsigned fed = 0;
+
+	do {						// fill it to 82 %; what is queued and the hang add some 15 %
+		to_modem(frames[fed++ % nf]);
+		run(80);
+		hotspot_get_view(&v);
+	} while (v.duty_fill < 82 && fed < 60);
+	do {
+		run(5);
+		hotspot_get_view(&v);
+	} while (prov[0].on);
+	while (v.duty_fill > 97) {			// at most 3 % left (120 ms keyed) of the 200 ms lead-in
+		run(5);
+		hotspot_get_view(&v);
+	}
+	hotspot_get_stats(&st);
+	CHECK(st.guard_duty_trips == 0 && !v.cooling && !prov[0].on);
+	uint32_t keyups = prov[0].keyups, c0 = prov[0].cap_n;
+
+	for (unsigned i = 0; i < 3; i++) {
+		to_modem(frames[i]);			// the prebuffer: keys up now
+	}
+	run(400);
+	hotspot_get_stats(&st);
+	hotspot_get_view(&v);
+	CHECK(st.guard_duty_trips == 1 && v.cooling && prov[0].keyups == keyups + 1 && !prov[0].on);
+	uint32_t cut = prov[0].cap_n - c0;
+	bool fill_only = true;
+
+	for (uint32_t i = c0; i < prov[0].cap_n; i++) {
+		fill_only = fill_only && (prov[0].cap[i] == 0x5F);
+	}
+	// cut in the lead-in (120 bytes): nothing but the reference pattern went out, at least a chunk of it
+	CHECK(fill_only && cut >= 18 && cut < 120);
+
+	do {
+		run(50);
+		hotspot_get_view(&v);
+	} while (v.cooling && (prov[0].cap_n - c0) < CAPTURE / 2);
+	CHECK(!v.cooling);
+	uint32_t c1 = prov[0].cap_n;
+
+	nf = make_call(FAR_UNIT, FAR_GROUP, FAR_RAN, 1);
+	for (unsigned i = 0; i < nf; i++) {
+		to_modem(frames[i]);
+		run(80);
+	}
+	run(1000);
+	int at = find(&prov[0], frames[0], NXDN_FRAME_BYTES, c1);
+	bool lead = at >= 0;
+
+	for (int i = (int)c1; at >= 3 && i < at - 3; i++) {
+		lead = lead && (prov[0].cap[i] == 0x5F);
+	}
+	CHECK(prov[0].keyups == keyups + 2 && lead && at - (int)c1 >= 120);
+	CHECK(at >= 3 && prov[0].cap[at - 3] == 0x57 && prov[0].cap[at - 2] == 0x75 && prov[0].cap[at - 1] == 0xFD);
+	hotspot_set_guard(0, 0, 0, 0, 0);
+}
+
 // With the hotspot stopped, nothing is held: the session closes and the radio is left; a new session takes it again
 static void test_end(void)
 {
@@ -910,6 +1137,12 @@ int main(void)
 	test_late_entry();
 	test_screen();
 	test_sfr_coexists();
+#if CONFIG_SFR
+	test_sfr_real();
+#endif
+	test_guard_key_limit();
+	test_guard_duty();
+	test_guard_mid_keyup();
 	test_end();
 	if (failures == 0) {
 		printf("hotspotNxdnTest: all passed\n");
