@@ -195,6 +195,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "satellite", "ok 6 9 ok" },
 	{ "satellite_passes_predicting", "satpredict ok 6 9" },
 	{ "satellite_tle_text", "ok 6 9 ok ctx" },
+	// A session from a P25 channel names the satellite, not the channel (u124)
+	{ "satellite_quick", "chkind:3,p25,WarnP25 dlpos:3 ok 6 9 ok quick" },
+	{ "satellite_home", "chkind:3,p25,WarnP25 dlpos:3 sattrack:2" },
 #endif
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)

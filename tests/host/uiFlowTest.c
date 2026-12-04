@@ -568,7 +568,7 @@ static const flow_t flows[] = {
 	  "dstarrx:N1ABC,CQCQCQ", "screen=home dual=1 shows=N1ABC hides=No_tone hides=FM_signal", 0, false },
 #endif
 	{ "Dual FM signal on B", "quick 7 ctx 3 2 ok wait:3000 tune:b", "fmrx",
-	  "screen=home dual=1 shows=B_COUNTY_DMR shows=FM_signal", 0, false },
+	  "screen=home dual=1 shows=B_Base_repeater shows=FM_signal", 0, false },
 	{ "Dual transmit: TALKING and the time", "quick 7 ctx 3 5 ok wait:3000", "pttdown wait:2000",
 	  "screen=home dual=1 shows=TALKING shows=0:0", 1, false },
 	{ "Dual call on A, then B, then equal panes", "quick 7 ctx 3 5 ok wait:3000 tune:a",

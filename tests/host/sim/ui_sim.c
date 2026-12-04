@@ -2982,7 +2982,9 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 		sim_satellite_selected = index;
 	// The radio core's session (satellite.md, Mode and power): FM at the top level from the start, then the channel
 	// as it was, a power chosen during the session undone
-	static uint8_t saved_mode, saved_power, saved_temp;
+	static uint8_t saved_mode, saved_kind, saved_bw, saved_power, saved_temp;
+	static uint32_t saved_rx_hz, saved_tx_hz;
+	static subtone_t saved_rx_tone, saved_tx_tone;
 	if (enabled && !satellite_view.tracking.tracking && view.scan != 0u) {
 		// radio_sm_satellite_prepare: a scan stops, dual watch pauses until the session ends
 		dual_paused = view.scan == 3u;
@@ -2998,12 +3000,31 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 	}
 	if (enabled && !satellite_view.tracking.tracking) {
 		saved_mode = view.ch.mode;
+		saved_kind = view.ch.kind;
+		saved_bw = view.ch.bw;
+		saved_rx_hz = view.ch.rx_hz;
+		saved_tx_hz = view.ch.tx_hz;
+		saved_rx_tone = view.ch.rx_tone;
+		saved_tx_tone = view.ch.tx_tone;
 		saved_power = view.power;
 		saved_temp = view.temp;
+		// The channel as a plain FM one on the downlink, as satellite_apply_pending sets it (u124: kind none)
 		view.ch.mode = RADIO_MODE_FM;
+		view.ch.kind = CODEPLUG_KIND_NONE;
+		view.ch.bw = RADIO_BW_12K5;
+		view.ch.rx_hz = 145000000u - 1200u;
+		view.ch.tx_hz = 435000000u + 3600u;
+		view.ch.rx_tone = (subtone_t){ TONE_NONE, 0u };
+		view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 670u };
 		view.power = (uint8_t)(board.power_count - 1u);
 	} else if (!enabled && satellite_view.tracking.tracking) {
 		view.ch.mode = saved_mode;
+		view.ch.kind = saved_kind;
+		view.ch.bw = saved_bw;
+		view.ch.rx_hz = saved_rx_hz;
+		view.ch.tx_hz = saved_tx_hz;
+		view.ch.rx_tone = saved_rx_tone;
+		view.ch.tx_tone = saved_tx_tone;
 		view.power = saved_power;
 		view.temp = saved_temp;
 		view.temporary = view.temp != 0u;
