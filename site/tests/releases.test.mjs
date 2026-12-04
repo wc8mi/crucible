@@ -112,6 +112,12 @@ test("the manifest must be the listed image's", () => {
 	assert.throws(() => checkManifest(i, { board: "boardy", git: "2222222", image: { size: 100 } }), ReleaseError);
 	assert.throws(() => checkManifest(i, { board: "boardx", git: "9999999", image: { size: 100 } }), ReleaseError);
 	assert.throws(() => checkManifest(i, { board: "boardx", git: "2222222", image: { size: 5 } }), ReleaseError);
+	// the picked image's variant: the normal image's manifest says full or custom, a variant's its own id
+	for (const v of ["full", "custom", undefined]) checkManifest(i, { board: "boardx", git: "2222222", image: { size: 100 }, variant: v });
+	assert.throws(() => checkManifest(i, { board: "boardx", git: "2222222", image: { size: 100 }, variant: "repeater" }), ReleaseError);
+	const r = { ...i, variant: "repeater" };
+	checkManifest(r, { board: "boardx", git: "2222222", image: { size: 100 }, variant: "repeater" });
+	assert.throws(() => checkManifest(r, { board: "boardx", git: "2222222", image: { size: 100 }, variant: "custom" }), ReleaseError);
 });
 
 test("notes become plain paragraphs and list items", () => {
