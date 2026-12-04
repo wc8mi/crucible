@@ -623,6 +623,16 @@ static const flow_t flows[] = {
 	{ "M17 home: encrypted", "dlmode:m17", "m17rx:N1ABC,@ALL,0,2", "screen=home shows=Encrypted:_not_played", 0, false },
 	{ "M17 home: voice and data", "dlmode:m17", "m17rx:N1ABC,@ALL,0,3", "screen=home shows=Voice+data:_not_played", 0, false },
 	{ "M17 home: after the call", "dlmode:m17 m17rx:N1ABC,@ALL,0", "m17end", "screen=home hides=N1ABC", 0, false },
+	// the chip gives the CAN of the call heard, so an "Other CAN" call says which; the channel's again after it
+	{ "M17 home: another CAN names it", "dlmode:m17", "m17rx:N1ABC,@ALL,7,1", "screen=home shows=CAN_7 hides=CAN_0", 0, false },
+	{ "M17 home: the channel's CAN after the call", "dlmode:m17 m17rx:N1ABC,@ALL,7,1", "m17end", "screen=home shows=CAN_0 hides=CAN_7", 0, false },
+	// Large text: a call played names the caller, and where it calls unless that is everyone
+	{ "M17 call on Large text Home: caller and destination", "ok 7 2 down down down down down ok long:back dlmode:m17",
+	  "m17rx:N1ABC,#ECHO,5", "screen=home shows=N1ABC shows=#ECHO hides=M17_1W", 0, false },
+	{ "M17 call on Large text Home: a broadcast names the caller", "ok 7 2 down down down down down ok long:back dlmode:m17",
+	  "m17rx:N1ABC,@ALL,5", "screen=home shows=N1ABC hides=@ALL hides=M17_1W", 0, false },
+	{ "M17 call on Large text Home: not when not played", "ok 7 2 down down down down down ok long:back dlmode:m17",
+	  "m17rx:N1ABC,@ALL,7,1", "screen=home shows=M17_1W hides=N1ABC", 0, false },
 #if CONFIG_DSTAR
 	// D-STAR (dstar.md 9): the chips say RX only without transmit (11); a call names its caller and UR, the slow-data
 	// message takes the talk line while heard; FM's quick tiles say FM only
@@ -665,7 +675,7 @@ static const flow_t flows[] = {
 	{ "YSF call screen: not for room data", "dlmode:ysf", "ysfrx:N0RPT,0,d", "screen=home shows=N0RPT hides=DG-ID_00_DN", 0,
 	  false },
 	{ "M17 call screen", "dlmode:m17", "m17rx:N1ABC,@ALL,5", "screen=home shows=N1ABC shows=CAN_5", 0, false },
-	{ "M17 call screen: not when not played", "dlmode:m17", "m17rx:N1ABC,@ALL,7,1", "screen=home hides=CAN_7", 0, false },
+	{ "M17 call screen: not when not played", "dlmode:m17", "m17rx:N1ABC,@ALL,7,1", "screen=home hides=N1ABC", 0, false },
 #if CONFIG_DSTAR
 	{ "D-STAR call screen: a repeater", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,Net_tonight",
 	  "screen=home shows=N1ABC shows=CQCQCQ shows=via_W1AW_B shows=Net_tonight", 0, false },

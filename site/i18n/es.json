@@ -448,6 +448,8 @@
  "screen.home_dual_rx_nxdn": "Doble escucha: una llamada NXDN en A",
  "screen.home_dual_rx_ysf": "Doble escucha: una llamada YSF en A",
  "screen.home_dual_rx_m17": "Doble escucha: una llamada M17 en A",
+ "screen.home_large_rx_m17": "Texto grande: una llamada M17",
+ "screen.home_rx_m17_other_can": "Una llamada M17 en otro CAN, no reproducida",
  "screen.home_dstar": "Inicio, canal D-STAR, solo recepción",
  "screen.home_rx_dstar": "Inicio, una llamada D-STAR: quien llama, a quién llama y el mensaje",
  "screen.home_dual_rx_dstar": "Doble escucha: una llamada D-STAR en A",
