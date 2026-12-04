@@ -862,6 +862,14 @@ static void test_late_entry(void)
 	hotspot_dstar_stats_t d;
 
 	start(MMDVM_MODE_BIT_DSTAR);
+	make_call("JA1OLD", "CQCQCQ", 5);		// a call before, to leave on the screen
+	w_hdr();
+	for (unsigned i = 0; i < 5; i++) {
+		w_frame(i);
+		run(20);
+	}
+	w_eot();
+	run(1500);
 	deaf = 11;			// 330 ms: the lead (100 ms), the header (154 ms) and frame 0
 	out_count = 0;
 	far_call(FAR_CALL, 100, 0);
@@ -870,6 +878,16 @@ static void test_late_entry(void)
 	CHECK(n >= 60 && k[0] == 'S' && k[n - 1] == 'E' && count_kind(k, 'H') == 0);
 	hotspot_dstar_get_stats(&d);
 	CHECK(d.late == 1 && d.hdr_ok == 0 && d.eot_rx == 1);
+
+	// The screen: the caller before is not left showing; the late call shows as unknown
+	hotspot_view_t v;
+
+	hotspot_get_view(&v);
+	CHECK(v.air_call && !v.air_from_net && strcmp(v.air_src, "?") == 0 && v.air_dst[0] == '\0');
+	out_count = 0;
+	far_call(FAR_CALL, 30, 0);			// the next call, header heard: its call signs again
+	hotspot_get_view(&v);
+	CHECK(v.air_call && strcmp(v.air_src, FAR_CALL) == 0 && strcmp(v.air_dst, "CQCQCQ") == 0);
 }
 
 // The receiver on an idle channel: uniform noise and outer-only noise send nothing up. A call heard through the noise

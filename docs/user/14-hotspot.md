@@ -269,9 +269,9 @@ As a D-STAR hotspot the screen shows D-STAR the same way:
 <img src="../ux/screens/160x120i5/hotspot_dstar.png" width="200" alt="The hotspot screen as a D-STAR hotspot">
 
 - D-STAR as the mode, in the status bar on screens tall enough to show it;
-- the power alone on the third line: D-STAR has no access code;
+- "D-STAR" and the power on the third line: D-STAR has no access code;
 - the last D-STAR call: "RF" or "Net", the caller's call sign (MY), an arrow and the call sign called (UR, "CQCQCQ"
-  for everyone). A call the radio joined late, without its header, is not shown.
+  for everyone). A call the radio joined late, without its header, shows as "RF ?".
 
 **OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
 row.

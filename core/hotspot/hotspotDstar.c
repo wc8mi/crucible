@@ -87,6 +87,7 @@ static struct {
 	char src[DSTAR_CALL_CHARS + 1], dst[DSTAR_CALL_CHARS + 1];
 	bool from_net;
 	uint8_t serial, shown;
+	bool hdr_up, late_noted;	// the RF call going up: its header went up; joined late, noted as unknown
 } last_call;
 
 static work_t *work(void)
@@ -361,6 +362,18 @@ static void up_frame(uint8_t cmd, const uint8_t *payload, uint8_t len)
 {
 	if ((cmd == MMDVM_DSTAR_HEADER) && (len >= DSTAR_HDR_FCS_BYTES)) {
 		note_call(payload, false);
+		last_call.hdr_up = true;
+	} else if (cmd == MMDVM_DSTAR_DATA && !last_call.hdr_up && !last_call.late_noted) {
+		// Joined late: its call signs are only in the slow data, not decoded here. Shown as unknown rather than
+		// leave the caller before on the screen
+		last_call.src[0] = '?';
+		last_call.src[1] = '\0';
+		last_call.dst[0] = '\0';
+		last_call.from_net = false;
+		last_call.serial++;
+		last_call.late_noted = true;
+	} else if (cmd == MMDVM_DSTAR_EOT || cmd == MMDVM_DSTAR_LOST) {
+		last_call.hdr_up = last_call.late_noted = false;
 	}
 }
 

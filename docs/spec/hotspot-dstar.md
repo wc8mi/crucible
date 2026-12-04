@@ -79,12 +79,13 @@ idle (once taken) or SET_MODE 01 hands the radio to D-Star.
 | Item | D-STAR |
 |---|---|
 | Mode word in the status strip (tall screens) | D-STAR |
-| Third line | The power alone: D-STAR's header carries no access code |
+| Third line | `D-STAR` and the power: D-STAR's header carries no access code, so the mode word takes its place (the small screens have no status strip to show it) |
 | Last call | RF or Net, MY → UR, trailing spaces cut |
 
 A network call shows from the header the host wrote; an RF call from the header heard, once it went up. Both are
 read in the host link task (`dstar_header_unpack`: a CRC, no FEC). A call joined late is not shown: its call signs are
-only in the slow data, which the hotspot does not decode.
+only in the slow data, which the hotspot does not decode: it shows as `RF ?`, so the caller before it is not left on
+the screen. The next call with a header shows its call signs again.
 
 ## 6. Memory, contexts and diagnostics
 
@@ -105,7 +106,7 @@ switches.
 
 | Test | Covers |
 |---|---|
-| `tests/host/hotspotDstarTest.c` | Through mmdvm.c and hotspot.c on a made-up provider, with core/dstar's engine on a second one as the far radio: SET_CONFIG with bit 01, the 13-byte status and its space at 6, SET_MODE 01 and 00, NAK 2 and 4 for each command, no mode without enough lent memory; a network call (no reply, 200 ms of 1010, the header pattern, the coded header, every frame, the end pattern, off with no hang; the far radio decoding MY, UR, the suffix and every voice frame in order); a host that paces itself as MMDVMHost does (status every 250 ms, a header only above 4, a frame above 1, 200 frames): one key-up, no fill, no underrun; a call without EOT ending after the hang; an RF call (the header up and decoded by core/dstar, every frame, a sync frame each 21 with `55 2D 16`, EOT), the carrier cut (DSTAR_LOST); late entry; noise; the screen in both directions; DMR and D-Star together; the SFR (a stand-in) still on with D-Star enabled; the transmit guard (a key-up cut at max_key_s and the next call keying up with its header, the duty budget); the host going away. Each of these changes to the mode fails it: data bits inverted, the end pattern not read, a wrong sync byte, no late entry, no end test on EOT, no DSTAR_LOST, the FCS ignored, the screen not fed, the header gathered from the wrong slots, a header of 3 slots |
+| `tests/host/hotspotDstarTest.c` | Through mmdvm.c and hotspot.c on a made-up provider, with core/dstar's engine on a second one as the far radio: SET_CONFIG with bit 01, the 13-byte status and its space at 6, SET_MODE 01 and 00, NAK 2 and 4 for each command, no mode without enough lent memory; a network call (no reply, 200 ms of 1010, the header pattern, the coded header, every frame, the end pattern, off with no hang; the far radio decoding MY, UR, the suffix and every voice frame in order); a host that paces itself as MMDVMHost does (status every 250 ms, a header only above 4, a frame above 1, 200 frames): one key-up, no fill, no underrun; a call without EOT ending after the hang; an RF call (the header up and decoded by core/dstar, every frame, a sync frame each 21 with `55 2D 16`, EOT), the carrier cut (DSTAR_LOST); late entry; noise; the screen in both directions, and a late call shown as unknown rather than the caller before (fails without it); DMR and D-Star together; the SFR (a stand-in) still on with D-Star enabled; the transmit guard (a key-up cut at max_key_s and the next call keying up with its header, the duty budget); the host going away. Each of these changes to the mode fails it: data bits inverted, the end pattern not read, a wrong sync byte, no late entry, no end test on EOT, no DSTAR_LOST, the FCS ignored, the screen not fed, the header gathered from the wrong slots, a header of 3 slots |
 | `hotspotDstarTestSfr` | The same with the real SFR built in, and one test more: a duplex SET_CONFIG and SET_FREQ with RX = TX while D-Star holds the radio leave the SFR off until SET_MODE 00, which turns it on ([hotspot-air.md](hotspot-air.md) 3) |
 | `mmdvmTestDstar` | The DMR suite with the D-Star mode built in: a host that doesn't enable D-Star sees no change |
 | `hotspotDstarTestAir3`, `hotspotM17TestAir3`, `hotspotNxdnTestAir3` | The suites with every raw mode built in, as the radios ship |

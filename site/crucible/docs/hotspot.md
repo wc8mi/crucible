@@ -256,6 +256,7 @@ GatewayPort=20010
 - Link the reflectors in the gateway.
 - With DMR and D-Star both on, the radio listens for DMR. The radio does not hear a D-STAR call from a radio near it.
 - The hotspot screen shows D-STAR, the power and the callsigns of the last call. `CQCQCQ` is a call to all stations.
+  The screen shows `?` for a call that started before the radio heard it.
 - MMDVM SFR can start while D-Star is on.
 <!-- unsure: The D-STAR transmit of the radio is not yet checked with a D-STAR receiver. Does a D-STAR radio hear the hotspot? -->
 <!-- unsure: D-STAR through the hotspot is tested on a computer only. Does a call go through MMDVMHost and the gateway on a radio? -->

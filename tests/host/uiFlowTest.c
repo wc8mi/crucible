@@ -1680,7 +1680,7 @@ static const flow_t flows[] = {
 	  "screen=hotspot shows=DG-ID_0 shows=JA1YSF shows=ALL hides=CC1 hides=9991234 hides=RAN hides=TG", 0, false },
 	// The D-STAR mode holding the radio: the last call's MY and UR, no access code, nothing of the DMR session's
 	{ "15 D-STAR hotspot shows its last D-STAR call", "hotspot:dstar", "",
-	  "screen=hotspot shows=JA1DST shows=CQCQCQ hides=CC1 hides=9991234 hides=DG-ID hides=RAN hides=CAN hides=TG", 0,
+	  "screen=hotspot shows=D-STAR_1W shows=JA1DST shows=CQCQCQ hides=CC1 hides=9991234 hides=DG-ID hides=RAN hides=CAN hides=TG", 0,
 	  false },
 #endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode

@@ -116,7 +116,8 @@ frame and sets status flag 04 once.
 
 While a raw mode holds the radio, the hotspot screen ([14-hotspot.md](../user/14-hotspot.md)) shows the mode's name
 in the status strip instead of DMR, its call code in place of the color code (M17: `CAN <n>`; NXDN: `RAN <n>`; YSF:
-`DG-ID <n>`; D-STAR has none: the power alone), and the last call (M17, YSF and D-STAR: by call sign; NXDN: by unit
+`DG-ID <n>`; before the first call, and in D-STAR, which has no code, the mode word, as the small screens have no
+status strip), and the last call (M17, YSF and D-STAR: by call sign; NXDN: by unit
 and group ID). The mode fills these in (`view`) in the host link task, once per call; nothing is decoded in the
 provider's task.
 
