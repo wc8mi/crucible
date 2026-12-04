@@ -100,6 +100,7 @@ static void test_description(void)
 		CHECK(pt->bands[b].points == (b == MD9600_UHF ? 9 : 5));
 	}
 	CHECK(pt->bands[MD9600_UHF].min == 28 && pt->bands[MD9600_VHF].min == 55 && pt->bands[0].max == 218);
+	CHECK(pt->bands[MD9600_UHF].first_min == 29 && pt->bands[MD9600_VHF].first_min == 56);
 	CHECK(pt->bands[MD9600_UHF].point_hz[4] == 440000000u && pt->bands[MD9600_VHF].point_hz[1] == 145500000u);
 	CHECK(pt->rows == 4 && pt->levels == MD9600_POWER_LEVELS && strcmp(pt->row_names[3], "H+ (40 W)") == 0);
 }
@@ -120,6 +121,24 @@ static void test_factory_view(void)
 	}
 	CHECK(pt->level_drive(MD9600_UHF, 4, 1) == (65 + 4) * 16);	// L is the 5 W row
 	CHECK(!pt->ignored(MD9600_UHF) && !pt->ignored(MD9600_VHF));
+}
+
+// first_min is the lowest row 0 the radio's own check takes (L must drive over -L): it passes at every point, one
+// under it fails, and it is in the range, so the editor names the cell the check refuses (u120)
+static void test_first_min(void)
+{
+	factory_fill();
+	for (uint8_t b = 0; b < 2; b++) {
+		uint8_t own[MD9600_FACTORY_PA_ROWS * MD9600_PA_POINTS_MAX] = { 0 };
+		uint16_t fm = pt->bands[b].first_min;
+		CHECK(fm > pt->bands[b].min && fm <= pt->bands[b].max);
+		for (uint8_t i = 0; i < pt->bands[b].points; i++) {
+			own[i] = (uint8_t)fm;
+		}
+		CHECK(md9600_cal_pa_check(b, own));
+		own[0] = (uint8_t)(fm - 1u);
+		CHECK(!md9600_cal_pa_check(b, own));
+	}
 }
 
 static void test_set(void)
@@ -261,6 +280,7 @@ int main(void)
 #if CONFIG_PA_TUNE
 	test_description();
 	test_factory_view();
+	test_first_min();
 	test_set();
 	test_load();
 #else

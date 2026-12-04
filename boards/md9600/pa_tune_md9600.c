@@ -24,10 +24,11 @@ static const uint32_t uhf_hz[UHF_POINTS] = {
 static const uint32_t vhf_hz[VHF_POINTS] = { 136000000u, 145500000u, 155000000u, 164500000u, 174000000u };
 
 // The ranges md9600_cal_pa_range gives (one step over the zero point 440 / 870, APC max 3500 / 16), here as constants
-// for the description; md9600PaTuneTest checks they agree
+// for the description; md9600PaTuneTest checks they agree. first_min: L stands on row 0 and must drive over -L's fixed
+// 456 / 880 (rfcal_md9600.c apc), so row 0 needs 456 / 16 = 28.5 -> 29 and 880 / 16 = 55 -> 56
 static const pa_tune_band_t bands[2] = {
-	[MD9600_UHF] = { "UHF", UHF_POINTS, uhf_hz, 28, 218 },
-	[MD9600_VHF] = { "VHF", VHF_POINTS, vhf_hz, 55, 218 },
+	[MD9600_UHF] = { "UHF", UHF_POINTS, uhf_hz, 28, 218, 29 },
+	[MD9600_VHF] = { "VHF", VHF_POINTS, vhf_hz, 55, 218, 56 },
 };
 // Each row by the level it places (L, M, H; H+ sits a step over the top row), with the factory's name beside it
 // (hardware-md9600.md 5.6): what the factory calls the row, not measured power
