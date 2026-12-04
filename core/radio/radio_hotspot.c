@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The radio core's side of the hotspot (see radio_hotspot.h)
 #include "config.h"
 #if CONFIG_HOTSPOT	// the whole file
@@ -152,6 +153,15 @@ static bool hs_cw_busy(void)
 	return cw_pending;
 }
 
+// After RREQ_HS_CWID in the queue, so the radio task has started (or refused) the ID by then; cw_busy turns false
+// once the DMR set-up is back
+static void hs_cw_abort(void)
+{
+	if (cw_pending) {
+		post(RREQ_HS_CW_ABORT, 0, 0, true);
+	}
+}
+
 uint8_t radio_hs_cw_take(char *out, uint8_t cap)
 {
 	uint8_t n = cw_len;
@@ -194,7 +204,7 @@ void radio_hs_cw_get_stats(radio_hs_cw_stats_t *out)
 const hotspot_radio_ops_t radio_hs_ops = {
 	.enter = hs_enter, .active = hs_is_active, .set_freq = hs_set_freq, .set_power = hs_set_power, .leave = hs_leave,
 	.carrier = hs_carrier_fn, .changed = hs_changed, .rssi_dbm = hs_rssi_fn,
-	.cw_id = hs_cw_id, .cw_busy = hs_cw_busy,	// keyed by the radio task (radio_sm.c cw_*), on boards with tx_tone
+	.cw_id = hs_cw_id, .cw_busy = hs_cw_busy, .cw_abort = hs_cw_abort,	// keyed by the radio task (radio_sm.c cw_*), on boards with tx_tone
 };
 
 #endif	// CONFIG_HOTSPOT

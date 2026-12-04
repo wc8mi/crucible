@@ -216,6 +216,7 @@ typedef enum {
 	RREQ_DMR_HEAR_ALL,	// DMR: arg = 1 latch hear all, 0 off
 	RREQ_DMR_FOCUS,		// DMR: arg = ID (bits 23:0) | private (bit 24) of the focused row, 0 = none
 	RREQ_HS_CWID,		// hotspot: key the CW ID left by radio_hs_ops.cw_id (radio_hotspot.h)
+	RREQ_HS_CW_ABORT,	// hotspot: cut the CW ID short, the DMR set-up back (radio_hs_ops.cw_abort)
 	RREQ_ROAM,		// DMR roaming: arg = radio_roam_cmd_t
 	RREQ_VFO_STEP_SIZE,	// arg: the VFO step in Hz
 	RREQ_VIBRATE,		// arg: vibe_t (radio/vibe.h)

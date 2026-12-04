@@ -5047,6 +5047,21 @@ static void test_hotspot_cwid(void)
 	CHECK(sm.dmr_keyed && hw_mode == RADIO_MODE_DMR);
 	radio_hs_cw_get_stats(&cs0);
 
+	// cw_abort (a split role ending, its longest key-up or a guard trip) in the middle: cut, counted as not sent, the
+	// DMR set-up back with the keying armed, the hotspot still on; cw_busy turns false only then
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST", 4);
+	hs_run(300);
+	CHECK(sm.cw_phase != 0 && tone.hz == 800 && radio_hs_ops.cw_busy());
+	radio_hs_ops.cw_abort();
+	hs_run(100);
+	radio_hs_cw_get_stats(&cs);
+	CHECK(cs.refused == cs0.refused + 1 && cs.sent == cs0.sent && !radio_hs_ops.cw_busy());
+	CHECK(sm.cw_phase == 0 && tone.hz == 0 && sm.hotspot && hw_mode == RADIO_MODE_DMR && sm.dmr_keyed);
+	radio_hs_ops.cw_abort();		// none running: nothing posted, nothing changes
+	hs_run(100);
+	CHECK(sm.dmr_keyed && hw_mode == RADIO_MODE_DMR);
+	radio_hs_cw_get_stats(&cs0);
+
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
 	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST", 4);
 	hs_run(300);

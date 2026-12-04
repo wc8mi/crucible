@@ -397,7 +397,8 @@ hotspot mode or SET_FREQ cuts the ID. Boards without `tx_tone` ACK and count it 
 Debug link: `hs.cw_*` in the `dmr_ext` view section.
 
 A split duplex TX half takes SEND_CWID in its role (`split-duplex.md` 4.1): its slot clock stops for the ID and starts
-again after it; the RX half answers NAK 2.
+again after it; the RX half answers NAK 2. There the ID counts as a key-up: the role's longest key-up, a guard trip, a
+role change and the lease running out cut it too (the radio's `cw_abort`).
 
 ### 2.12 SERIAL (80), TRANSPARENT (90), QSO_INFO (91)
 
