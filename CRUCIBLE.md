@@ -43,7 +43,9 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    Three more tables are in the tools for later use, none in use now: `[[paused]]`, a radio left out of `[radios]`
    whose development is paused (the flasher offers its releases up to `last`); `[[hidden]]`, a radio built and
    packaged but never listed, installed when the radio connected for its `under` radio turns out to be it
-   (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. Other boards' files stay
+   (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. `[[variants]]` is in use: a
+   second image of a radio in `[radios]`, built with `make VARIANT=<id>` from `config/crucible-variants/<id>.mk` (the
+   hotspot image of every radio, [ADR 013](docs/crucible/adr/013-md9600-repeater-image.md) revision 2). Other boards' files stay
    untouched: deleting them would turn every upstream change to them into a conflict. These lists are the one
    exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
@@ -107,7 +109,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Part | What |
 |---|---|
 | Boards | Only crucible.toml `[radios]` (and `[[hidden]]`, none now): `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
-| Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
+| Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check), plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
@@ -133,7 +135,8 @@ the wrapper prints how many, the newest one and its date, and how to merge (`too
 building. `build.json` records `upstream`, `upstream_main` and `upstream_behind`, and `crucible_release.py notes` says
 how many newer commits were left out. `--upstream <commit>` pins a different RadioFoundry commit; it must be on
 RadioFoundry's main and in the build. It builds each
-radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), runs each image's stack
+radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), then each
+`[[variants]]` image of that radio (`VARIANT=<id>`, `"variant"` in `build.json`, `rfoundry-<board>-<id>-<version>.bin`), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
 
 Every image, manifest and ZIP in one batch is named by its version (see [Versions](#versions)), for example
@@ -169,6 +172,8 @@ commit.
   next release, the first full release (2026-11-29). There is no v0.2.0 tag or release.
 - A failed build reuses its version: remove `build/kf8s/<version>/` and build again. Once a version is tagged it is
   never rebuilt.
+- One version, one tag and one ZIP hold both images of each radio: the normal image and the hotspot image
+  (`rfoundry-<board>-hotspot-<version>.bin`, ADR 013 revision 2, option A). The hotspot line has no tag of its own.
 - Tags are `v` and the version, nothing else: no build metadata (`+...`), because the radio shows the name.
   Upstream's calendar tags (`v26.11`) never look like ours, and `tools/crucible.py tag` checks one.
 - Older names stay as tags only, so a report from one of those builds still finds its source: the dated test releases

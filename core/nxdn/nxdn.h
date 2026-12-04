@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // NXDN conventional voice (docs/spec/nxdn.md): the frame and its channels, the framer's table for the mode, and a
 // voice call on top of them. Section numbers are NXDN TS 1-A's (Common Air Interface) unless another part is named.
 //
@@ -142,6 +143,34 @@ uint8_t nxdn_pn(uint16_t sym);		// the scrambler's bit for frame symbol sym (0 i
 uint16_t nxdn_crc(const uint8_t *bits, uint16_t n, uint8_t width, uint16_t poly);
 
 // ── Receive: the framer's table and its hooks ──
+// 4800 bit/s (NXDN48, the rate MMDVM speaks): the radio's receiver (nxdn_rx.c) and the MMDVM hotspot's NXDN mode
+// (core/hotspot/hotspotNxdn.c) use the same physical layer and syncs. RADIO_BW_12K5 is hal_radio.h's
+#define NXDN_AIR_PROFILE_4800 \
+	.sym_rate = 2400, \
+	.levels = 4, \
+	.shape = AIR_SHAPE_RRC,		/* 3.4: root raised cosine 0.2 (and a sinc shaper, see nxdn.md 2) */ \
+	.shape_param = 20, \
+	.dev_outer_hz = 1050,		/* table 3.3-1, 4800 bit/s */ \
+	.timing = AIR_TIMING_CONTINUOUS, \
+	.bw = RADIO_BW_12K5,		/* the narrowest the radios have; the channel is 6.25 kHz */ \
+	.sync_every_syms = 0,		/* no 24-symbol pattern */ \
+	.sync_any_syms = NXDN_FRAME_SYMS	/* an FSW opens every frame */
+// 4.4.4: the FSW, -3 +1 -3 +3 -3 -3 +3 +3 -1 +3; 4.4.3 and 5.3.1.2: the preamble's last 9 symbols with it, which
+// a receiver may lock on at once (N6 = 1, 3 bit errors) where the FSW alone needs two (N5 = 2, 2 bit errors). The
+// head hook stands in for the second FSW
+#define NXDN_SYNC_FSW		0
+#define NXDN_SYNC_PREAMBLE	1
+#define NXDN_SYNCS \
+	.idle = 0x5F,			/* +3 +3 -3 -3: the reference deviation pattern (3.6) */ \
+	.nsyncs = 2, \
+	.sync = { \
+		{ .id = NXDN_SYNC_FSW, .nsyms = 10, .max_errs = 2, .frame_at = 0, .syms = { 0xCD, 0xF5, 0x90 } }, \
+		{ .id = NXDN_SYNC_PREAMBLE, .nsyms = 19, .max_errs = 3, .flags = AIR_SYNC_START_ONLY, .frame_at = 9, \
+		  .syms = { 0xDD, 0x7F, 0x73, 0x7D, 0x64 } }, \
+	}
+// A LICH (nxdn_lich_get) that opens a conventional voice channel's frame: parity held, RDCH, not UDCH, and its
+// eight symbols the outer ones a LICH is sent with (noise's are not). f: the frame's head as the framer gives it
+bool nxdn_lich_ok(const air_frame_t *f, int lich);
 // One frame as taken: its LICH and SACCH read by the head hook
 typedef struct {
 	int16_t lich;		// -1 lost: placed by the call's order (coasting)

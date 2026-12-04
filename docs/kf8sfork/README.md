@@ -35,6 +35,26 @@ it only if you accept them.
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
 
+## Hotspot image to test (v0.8.1)
+
+Each radio has a second image, the Hotspot image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md) revision 2):
+the MMDVM hotspot in DMR, YSF, NXDN and M17, the SFR and, where written, split duplex. The rows are on the
+[v0.8.1 test sheet](../crucible/test-0.8.1.md). Nothing here keys the radio without you: use a dummy load for every
+transmit test. The transmit limits keep the split guard's values; there is no duty test before a release (the owner,
+2026-12-04): check the power, the duty cycle and the heat of your own station.
+
+- **The flasher.** Update one radio to the Hotspot image and back to Normal: the warning, the confirm box, and the
+  settings and channels kept. The About screen says "Hotspot build".
+- **Pi-Star, simplex.** A USB MMDVM modem, one frequency, `Duplex=0`, network slot 2: calls both ways. Then YSF, NXDN
+  and M17 with their gateways.
+- **Cool-down.** Make one network call longer than 180 s. The radio stops it, the hotspot screen shows COOLING, and
+  Pi-Star logs NAKs from the modem. After the cool-down the next call goes out.
+- **MMDVMHost, SFR.** `Duplex=1` with equal frequencies: a call on timeslot 1 is repeated on timeslot 2 and goes to
+  the network. Pi-Star cannot start the SFR (mmdvm-protocol.md 6).
+- **Two radios.** `tools/split_duplex_bridge.py` with two radios of the same kind (not the DB25-D PRO) as one duplex
+  repeater for MMDVMHost.
+- The DM-1701, MD-UV380 and MD-9600 run the hotspot for the first time.
+
 ## New in v0.7.0 to test
 
 - MD-9600: the five power levels -L, L, M, H and H+. Channels that were on 1 W are on -L. Check each level on a

@@ -470,8 +470,15 @@ def read_package(zip_path, digest, boards):
             manifest = json.loads(files['manifest'][1])
             if manifest.get('board') != entry['board'] or manifest.get('image', {}).get('size') != len(files['image'][1]):
                 raise SiteError(f'{Path(zip_path).name}: {files["manifest"][0]} does not describe its image')
+            # A Crucible variant image (ADR 013 D6): build.json and its manifest must agree; none is the full build
+            # (kf8s's normal images report custom: it sets switches on the make command line)
+            variant = entry.get('variant') or None
+            said = manifest.get('variant') or 'full'
+            if (variant is None and said not in ('full', 'custom')) or (variant is not None and said != variant):
+                raise SiteError(f'{Path(zip_path).name}: {files["manifest"][0]} is variant {manifest.get("variant")!r}, '
+                                f'build.json says {variant or "full"!r}')
             images.append({'board': entry['board'], 'options': dict(entry.get('options') or {}), 'files': files,
-                           'manifest': manifest})
+                           'manifest': manifest, **({'variant': variant} if variant else {})})
     return build, images
 
 
@@ -517,10 +524,13 @@ def local_release(zip_path):
     return {'tag': tag, 'name': tag, 'prerelease': prerelease, 'published': '', 'url': '', 'notes': '', 'zip': path}
 
 
-def write_releases(releases, out, boards, repo, paused=()):
+def write_releases(releases, out, boards, repo, paused=(), variants=()):
     """Copy each release's images for Crucible's radios under out/releases/<tag>/ and write the index. A radio is
     offered the releases whose package holds its image; a paused one ([[paused]]: {id, last}) only those up to last,
-    so no newer release lists it or reads as its update."""
+    so no newer release lists it or reads as its update. A variant image only while crucible.toml [[variants]]
+    (variants: {board, id}) still names it for its board: one taken out of the table is not offered, as a radio taken
+    out of [radios] is not."""
+    known = {(v['board'], v['id']) for v in variants}
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
     index = {'format': FORMAT, 'repo': repo, 'releases': []}
@@ -532,7 +542,8 @@ def write_releases(releases, out, boards, repo, paused=()):
         digest = sidecar_digest(side.read_text(), rel['zip'].name)
         build, images = read_package(rel['zip'], digest, boards)
         version = build.get('version', '') or rel['tag']
-        images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))]
+        images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))
+                  and (not i.get('variant') or (i['board'], i['variant']) in known)]
         if not images:
             continue
         folder = rdir / rel['tag']
@@ -544,6 +555,7 @@ def write_releases(releases, out, boards, repo, paused=()):
             m = img['manifest']
             features[(rel['tag'], f'{rel["tag"]}/{img["files"]["image"][0]}')] = m.get('features', '')
             entries.append({'board': img['board'], 'options': img['options'],
+                            **({'variant': img['variant']} if img.get('variant') else {}),
                             'image': f'{rel["tag"]}/{img["files"]["image"][0]}',
                             'manifest': f'{rel["tag"]}/{img["files"]["manifest"][0]}',
                             'git': m.get('git', ''), 'git_time': m.get('git_time', 0), 'size': m['image']['size']})
@@ -560,7 +572,7 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
     index = {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image']), ''))
                                           for i in r['images']]) for r in index['releases']]} if index else None
     ctx = crucible_docs.context(project, boards, radios, assets, latest=newest(index), index=index,
-                                update_mode=update_mode())
+                                update_mode=update_mode(), variants=crucible.variants(ROOT))
 
     def page(doc, title, body):
         return shell(doc, project, assets, built, '../', title, body,
@@ -910,6 +922,30 @@ def experimental_notes(radios, catalogs=None):
             raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
 
 
+IMAGE_TITLE_KEY = 'flash.image.title.'
+IMAGE_NOTE_KEY = 'flash.image.note.'
+
+
+def image_texts(radios, variants, catalogs=None):
+    """A radio's second images (crucible.toml [[variants]], ADR 013 D6) as radios.json images: [{id, title, note}],
+    for the flasher's Image choice. Each title has its site/i18n key (IMAGE_TITLE_KEY + id) and each note its own
+    (IMAGE_NOTE_KEY + board.id), the English the same as crucible.toml's, in every language; else the build fails."""
+    catalogs = catalogs or {p.stem: json.loads(p.read_text()) for p in (ROOT / 'site' / 'i18n').glob('[a-z][a-z].json')}
+    by_id = {r['id']: r for r in radios}
+    for v in variants:
+        r = by_id.get(v['board'])
+        if r is None:
+            continue
+        for key, english in ((IMAGE_TITLE_KEY + v['id'], v['title']), (IMAGE_NOTE_KEY + f'{v["board"]}.{v["id"]}', v['note'])):
+            if catalogs.get('en', {}).get(key) != english:
+                raise SiteError(f'site/i18n/en.json {key}: must be crucible.toml [[variants]] {v["board"]}:{v["id"]}\'s '
+                                f'{"title" if key.startswith(IMAGE_TITLE_KEY) else "note"}')
+            missing = sorted(lang for lang, cat in catalogs.items() if not cat.get(key))
+            if missing:
+                raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
+        r.setdefault('images', []).append({'id': v['id'], 'title': v['title'], 'note': v['note']})
+
+
 def front_page(template, project, radios, assets, built, news='', news_more=''):
     """Crucible's front page (site/crucible/installer/page.html): the browser gate, the terms, the Install and Update
     doors and the news (the newest posts as HTML; news_more the More button's markup, or empty when every post is shown)."""
@@ -969,6 +1005,8 @@ def build(out, packages, github, site_out=None):
         for r in radios['radios']:
             if r.get('experimental'):
                 r['flash'].pop('notice', None)
+        # second images ([[variants]]): the Image choice of a release install or update, in every language
+        image_texts(radios['radios'], crucible.variants(ROOT))
         # radios the editor reads and writes with no image of ours: a key of their own, which the flasher never reads
         radios['editor'] = crucible.editor_radios(radios['radios'])
         modes = update_mode()
@@ -1014,7 +1052,8 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT))
+    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
+                                     crucible.variants(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     after_update(out)
     local_links(out)
@@ -1067,6 +1106,35 @@ def self_test():
         assert [i['board'] for i in index['releases'][0]['images']] == ['b1'], 'only Crucible boards'
         assert (out / 'releases' / 'crucible-t-1' / 'i.bin').read_bytes() == b'\x01\x02\x03'
         assert index['releases'][0]['images'][0]['options'] == {'POWER': '5w'}
+        assert 'variant' not in index['releases'][0]['images'][0], 'the normal image has no variant key'
+        # a variant image ([[variants]]): build.json and its manifest name it; the normal image may report custom
+        def variant_zip(name, entries):
+            vf = {'i.bin': files['i.bin']}
+            for (fname, said) in entries:
+                vf[fname] = json.dumps(dict(man, variant=said)).encode()
+            vf['build.json'] = json.dumps({'version': 'v', 'images': [
+                {'board': 'b1', 'options': {}, 'image': 'i.bin', 'manifest': fname, **({'variant': v} if v else {})}
+                for (fname, said), v in zip(entries, (None, 'repeater'))]}).encode()
+            vf['SHA256SUMS'] = ''.join(f'{sha256(vf[n])}  {n}\n' for n in vf if n != 'build.json').encode()
+            vz = d / name
+            with zipfile.ZipFile(vz, 'w') as z:
+                for n, blob in vf.items():
+                    z.writestr(n, blob)
+            Path(str(vz) + '.sha256').write_text(f'{sha256(vz.read_bytes())}  {vz.name}\n')
+            return vz
+        vrel = [local_release(variant_zip('crucible-v0.9.1.zip', [('n.json', 'custom'), ('r.json', 'repeater')]))]
+        vix, _ = write_releases(vrel, d / 'vout', {'b1'}, 'o/r', variants=[{'board': 'b1', 'id': 'repeater'}])
+        assert [i.get('variant') for i in vix['releases'][0]['images']] == [None, 'repeater']
+        for other in ([], [{'board': 'b2', 'id': 'repeater'}], [{'board': 'b1', 'id': 'other'}]):
+            vix, _ = write_releases(vrel, d / 'vout2', {'b1'}, 'o/r', variants=other)
+            assert [i.get('variant') for i in vix['releases'][0]['images']] == [None], 'a variant not in [[variants]]'
+        try:
+            write_releases([local_release(variant_zip('crucible-v0.9.2.zip', [('n.json', 'custom'), ('r.json', 'custom')]))],
+                           d / 'vbad', {'b1'}, 'o/r', variants=[{'board': 'b1', 'id': 'repeater'}])
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a variant image whose manifest is not that variant accepted')
         # a paused radio ([[paused]] last 0.5.1): offered from v0.5.1, not from v0.5.2 even when its package has it
         pz = []
         for v in ('v0.5.1', 'v0.5.2'):
@@ -1307,6 +1375,20 @@ def self_test():
     assert 'radio-flag' not in front, 'only a paused or experimental radio is marked'
     cats = {'en': {EXPERIMENTAL_KEY + 'e': 'Hiss.'}, 'es': {EXPERIMENTAL_KEY + 'e': 'Siseo.'}}
     experimental_notes([{'id': 'e', 'experimental': {'note': 'Hiss.'}}, {'id': 'a'}], cats)
+    # a second image's title and note, from crucible.toml, in every language
+    icats = {lang: {'flash.image.title.rep': 'Rep', 'flash.image.note.e.rep': 'For a repeater.'} for lang in ('en', 'es')}
+    rads = [{'id': 'e'}, {'id': 'a'}]
+    image_texts(rads, [{'id': 'rep', 'board': 'e', 'title': 'Rep', 'note': 'For a repeater.'},
+                       {'id': 'rep', 'board': 'gone', 'title': 'Rep', 'note': 'x'}], icats)
+    assert rads == [{'id': 'e', 'images': [{'id': 'rep', 'title': 'Rep', 'note': 'For a repeater.'}]}, {'id': 'a'}]
+    for bad in ({'en': dict(icats['en'], **{'flash.image.note.e.rep': 'Old.'}), 'es': icats['es']},
+                {'en': icats['en'], 'es': {'flash.image.title.rep': 'Rep'}}):
+        try:
+            image_texts([{'id': 'e'}], [{'id': 'rep', 'board': 'e', 'title': 'Rep', 'note': 'For a repeater.'}], bad)
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a stale or missing image text accepted: %s' % bad)
     for bad in ({'en': {}, 'es': cats['es']}, {'en': {EXPERIMENTAL_KEY + 'e': 'Old.'}, 'es': cats['es']},
                 {'en': cats['en'], 'es': {}}):
         try:

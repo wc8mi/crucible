@@ -739,6 +739,11 @@ msgid "Hotspot stopped"
 msgstr "Hotspot fermato"
 
 #: core/ui/ui_app.c
+msgctxt "HOTSPOT_TOAST_OK_AGAIN_STOPS"
+msgid "OK again to stop"
+msgstr "OK ancora per fermare"
+
+#: core/ui/ui_app.c
 msgctxt "HOTSPOT_TOAST_ON_OK_STOPS"
 msgid "Hotspot on: OK stops it"
 msgstr "Hotspot on: OK lo ferma"
@@ -3582,6 +3587,16 @@ msgstr "Immagine: "
 msgctxt "ABOUT_VALUE_IMAGE_CHECKING"
 msgid "checking"
 msgstr "verifica"
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_VALUE_PRESET_HOTSPOT"
+msgid "Hotspot build"
+msgstr "Build hotspot"
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_PRESET"
+msgid "Variant: "
+msgstr "Variante: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_FIRMWARE"
@@ -6889,6 +6904,11 @@ msgid "Up Down change  OK done"
 msgstr "Su Giù cambia  OK fatto"
 
 #: core/ui/ui_screens.c
+msgctxt "HOTSPOT_BODY_FROM_NET"
+msgid "Net "
+msgstr "Rete "
+
+#: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_STARTING"
 msgid "STARTING"
 msgstr "AVVIO"
@@ -6897,6 +6917,11 @@ msgstr "AVVIO"
 msgctxt "HOTSPOT_STATE_TX_NET"
 msgid "TX NET"
 msgstr "TX NET"
+
+#: core/ui/ui_screens.c
+msgctxt "HOTSPOT_STATE_COOLING"
+msgid "COOLING"
+msgstr "RAFFREDDA"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_RX_RF"
@@ -6909,19 +6934,19 @@ msgid "READY"
 msgstr "PRONTO"
 
 #: core/ui/ui_screens.c
+msgctxt "HOTSPOT_EMPTY_NO_CALLS"
+msgid "No calls yet"
+msgstr "Ancora nessuna chiamata"
+
+#: core/ui/ui_screens.c
 msgctxt "HOTSPOT_BODY_NO_FREQUENCY"
 msgid "No frequency yet"
 msgstr "Ancora nessuna frequenza"
 
 #: core/ui/ui_screens.c
-msgctxt "HOTSPOT_BODY_FROM_NET"
-msgid "Net "
-msgstr "Rete "
-
-#: core/ui/ui_screens.c
-msgctxt "HOTSPOT_EMPTY_NO_CALLS"
-msgid "No calls yet"
-msgstr "Ancora nessuna chiamata"
+msgctxt "HOTSPOT_LABEL_EARLIER"
+msgid "Earlier"
+msgstr "Prima"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_POWER"

@@ -74,18 +74,27 @@ def plain(text):
     return md_plain(text)
 
 
-def effective_switches(boards, root=ROOT):
+def effective_switches(boards, root=ROOT, variants=()):
     """{board: set of switches on}: make print-config, the configuration the release build checks its images
-    against (tools/kf8s_build.py configured_features)."""
+    against (tools/kf8s_build.py configured_features). Each variant (crucible.toml [[variants]]) of a board in boards
+    adds its own entry, under image_key(variant)."""
+    env = {k: v for k, v in __import__('os').environ.items()
+           if k not in ('MAKEFLAGS', 'VARIANT', 'RFOUNDRY_PRESET') and not k.startswith('CONFIG_')}
     out = {}
-    for b in boards:
-        r = subprocess.run(['make', '-s', '--no-print-directory', 'BOARD=' + b, 'print-config'], cwd=root,
-                           capture_output=True, text=True, env={k: v for k, v in __import__('os').environ.items()
-                                                                if k != 'MAKEFLAGS' and not k.startswith('CONFIG_')})
+    for key, args in [(b, []) for b in boards] + [(image_key(v), ['VARIANT=' + v['id']]) for v in variants
+                                                   if v['board'] in boards]:
+        b = key if not args else next(v['board'] for v in variants if image_key(v) == key)
+        r = subprocess.run(['make', '-s', '--no-print-directory', 'BOARD=' + b, *args, 'print-config'], cwd=root,
+                           capture_output=True, text=True, env=env)
         if r.returncode:
-            raise DocsError(f'make BOARD={b} print-config: {r.stderr.strip()[-300:]}')
-        out[b] = {e[:-2] for e in r.stdout.split() if e.endswith('=y')}
+            raise DocsError(f'make BOARD={b} {" ".join(args)} print-config: {r.stderr.strip()[-300:]}')
+        out[key] = {e[:-2] for e in r.stdout.split() if e.endswith('=y')}
     return out
+
+
+def image_key(variant):
+    """A variant image's key among the radios' (switches, names): <board>-<variant id>, as its image file is named."""
+    return f'{variant["board"]}-{variant["id"]}'
 
 
 def feature_info():
@@ -152,9 +161,15 @@ def sections(page):
 
 # --- the generated parts
 
+def units(ctx):
+    """The radios, then each variant image (ADR 013 D8): what a feature's radios are counted among. A page about
+    a variant's switch says it is in that image only; {{radios}} and the release rows stay the radios."""
+    return ctx['boards'] + [k for k in ctx.get('images', []) if k in ctx['switches']]
+
+
 def having(ctx, switches):
-    """The Crucible radios that have every switch in switches, in crucible.toml order."""
-    return [b for b in ctx['boards'] if all(s in ctx['switches'][b] for s in switches)]
+    """The Crucible radios and variant images that have every switch in switches, in crucible.toml order."""
+    return [b for b in units(ctx) if all(s in ctx['switches'][b] for s in switches)]
 
 
 def names_list(names):
@@ -164,7 +179,7 @@ def names_list(names):
 
 def only_note(ctx, switches):
     have = having(ctx, switches)
-    if not switches or len(have) == len(ctx['boards']):
+    if not switches or len(have) == len(units(ctx)):
         return ''
     return ('<p class="dx-only"><strong>Only these radios have this:</strong> '
             + html.escape(names_list(ctx['names'][b] for b in have)) + '.</p>\n')
@@ -203,7 +218,7 @@ def features_html(ctx, covered):
                    '<thead><tr><th>Feature</th><th>Radios</th><th>Page</th></tr></thead>\n<tbody>\n')
         for s in items:
             have = having(ctx, [s])
-            radios = ('All' if len(have) == len(ctx['boards'])
+            radios = ('All' if len(have) == len(units(ctx))
                       else html.escape(names_list(ctx['names'][b] for b in have)))
             page, anchor, title = covered.get(s, ('', '', ''))
             link = f'<a href="{page}.html{"#" + anchor if anchor else ""}">{html.escape(title)}</a>' if page else ''
@@ -218,18 +233,20 @@ def short_title(ctx, s):
 
 
 def having_any(ctx, s):
-    return any(s in ctx['switches'][b] for b in ctx['boards'])
+    return any(s in ctx['switches'][b] for b in units(ctx))
 
 
 def radio_table_html(ctx, covered):
     """One section a radio: its other names, the steps of its update mode, and the pages or sections whose features
     only some Crucible radios have, split into the ones it has and the ones it lacks."""
     partial = [s for s in ctx['features'] if s not in ctx['internal'] and having_any(ctx, s)
-               and len(having(ctx, [s])) < len(ctx['boards'])]
+               and len(having(ctx, [s])) < len(units(ctx))]
     out = []
-    for b in ctx['boards']:
+    for b in units(ctx):
         r = ctx['radios'].get(b, {})
         out.append(f'<h2 id="{b}">{html.escape(ctx["names"][b])}</h2>\n')
+        if b in ctx.get('images', {}):
+            out.append(f'<p>{html.escape(ctx["images"][b])}</p>\n')
         also = r.get('also') or []
         if also:
             out.append(f'<p>Also sold as {html.escape(names_list(also))}.</p>\n')
@@ -251,12 +268,13 @@ def radio_table_html(ctx, covered):
 
 def release_switches(index, boards):
     """[(release name, {board: set of switches})] of a release index (releases/index.json), newest first: the
-    features each release's manifests record, all its images of a board together."""
+    features each release's manifests record, all its images of a board together. A variant image (crucible.toml
+    [[variants]]) is left out: its switches are the variant's, not the radio's."""
     out = []
     for rel in index.get('releases', []):
         per = {}
         for img in rel.get('images', []):
-            if img.get('board') in boards and img.get('features') is not None:
+            if img.get('board') in boards and img.get('features') is not None and not img.get('variant'):
                 per.setdefault(img['board'], set()).update(filter(None, img['features'].split(',')))
         if per:
             out.append((rel.get('name') or rel.get('tag'), per))
@@ -601,9 +619,9 @@ def audit_links(built):
 
 # --- the context
 
-def context(project, boards, radios, assets='', latest=None, index=None, switches=None, update_mode=None):
+def context(project, boards, radios, assets='', latest=None, index=None, switches=None, update_mode=None, variants=()):
     """What build() needs: radios are the boards' registry entries (tools/boards.py json --for site, or the site's
-    radios.json); index is the release index (releases/index.json) or None."""
+    radios.json); index is the release index (releases/index.json) or None; variants crucible.toml [[variants]]."""
     from check_generic import patterns, registry_radios		# the names check_generic knows each board by
     by_id = {}
     for r in radios:
@@ -614,9 +632,15 @@ def context(project, boards, radios, assets='', latest=None, index=None, switche
         maker = r.get('maker', '')
         model = r.get('model') or r.get('name', b).removeprefix(maker + ' ')
         names[b] = f'{maker} {model}'.strip()
-    switches = switches or effective_switches(boards)
+    variants = [v for v in variants if v['board'] in boards]
+    images = {}		# image_key: its note, under its heading on the Radios page
+    for v in variants:
+        names[image_key(v)] = f'{names[v["board"]]} ({v["title"]} image)'
+        images[image_key(v)] = v['note']
+    switches = switches or effective_switches(boards, variants=variants)
     config = load_config()
     return {'project': project, 'boards': list(boards), 'names': names, 'radios': by_id, 'switches': switches,
+            'images': images,
             'features': feature_info(), 'config': config, 'internal': config.get('internal', {}),
             'ste': ste_lint.load_rules(), 'assets': assets, 'latest': latest, 'update_mode': update_mode or {},
             'releases': release_switches(index or {}, set(boards)),
@@ -690,7 +714,8 @@ def self_test():
         fails(pages, 'a page declares it', internal={'BEEP': 'x', 'ECHO': 'y'})
     old, new = {'ra': {'A', 'B'}, 'rb': {'A'}}, {'ra': {'A', 'C'}, 'rb': {'A'}}
     assert switch_changes(old, new, ['ra', 'rb']) == {'ra': (['C'], ['B'])}
-    idx = {'releases': [{'name': 'v2', 'images': [{'board': 'ra', 'features': 'A,C'}]},
+    idx = {'releases': [{'name': 'v2', 'images': [{'board': 'ra', 'features': 'A,C'},
+                                                  {'board': 'ra', 'features': 'A,HOTSPOT', 'variant': 'repeater'}]},
                         {'name': 'v1', 'images': [{'board': 'ra', 'features': 'A,B'},
                                                   {'board': 'zz', 'features': 'Q'}]}]}
     assert release_switches(idx, {'ra'}) == [('v2', {'ra': {'A', 'C'}}), ('v1', {'ra': {'A', 'B'}})]
@@ -702,6 +727,15 @@ def self_test():
     marked = parse_page('u.md', '---\ntitle: U\ngroup: Help\nrequires: none\nsummary: S\n---\nText.\n\n'
                                 '<!-- unsure: which\n  key? -->\n')
     assert unsure([marked]) == ['u.md:9: which key?'], unsure([marked])
+    # A variant image (crucible.toml [[variants]]): counted with the radios for a feature only it has, named after
+    # its radio, with its own section on the Radios page; {{radios}} stays the radios
+    vctx = dict(ctx, images={'ra-rep': 'For a repeater.'}, names=dict(ctx['names'], **{'ra-rep': 'Maker A1 (Rep image)'}),
+                switches=dict(ctx['switches'], **{'ra-rep': {'VOICE', 'TRUNK'}}))
+    assert units(vctx) == ['ra', 'rb', 'ra-rep'] and having(vctx, ['TRUNK']) == ['ra-rep'] and having_any(vctx, 'TRUNK')
+    assert 'Maker A1 (Rep image)' in only_note(vctx, ['TRUNK']) and only_note(vctx, ['VOICE']) == ''
+    assert 'id="ra-rep"' in radio_table_html(vctx, {}) and 'For a repeater.' in radio_table_html(vctx, {})
+    assert fill_inline('{{radios}}', vctx, 't') == 'Maker A1 and Maker B2'
+    assert image_key({'board': 'ra', 'id': 'rep'}) == 'ra-rep'
     print('crucible docs: self-test passed')
 
 
