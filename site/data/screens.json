@@ -729,6 +729,12 @@
     "HOTSPOT"
    ]
   },
+  "hotspot_m17": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_M17"
+   ]
+  },
   "hotspot_info": {
    "group": "tools",
    "needs": [

@@ -19,6 +19,8 @@ CONFIG_NXDN ?= n
 CONFIG_YSF ?= n
 CONFIG_M17 ?= n
 CONFIG_DSTAR ?= n
+# and the hotspot's M17 mode with M17 (it follows M17 anyway; said here so it stays out if M17 comes back)
+CONFIG_HOTSPOT_M17 ?= n
 
 # Not repeater work
 CONFIG_APRS ?= n

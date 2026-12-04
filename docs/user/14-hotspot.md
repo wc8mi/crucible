@@ -1,4 +1,6 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Hotspot Mode
 
@@ -61,6 +63,52 @@ On Pi-Star style images, choose a USB MMDVM modem on the radio's serial port and
 The radio reports itself to the host as "RadioFoundry", the radio model (for example "RadioFoundry XR-100UV")
 and the firmware version.
 
+## M17
+
+Radios that have M17 can also be an M17 hotspot ([feature matrix](../feature-matrix.md): built with
+`CONFIG_HOTSPOT_M17`). The radio sends the host's M17 frames on air and passes what it hears to the host; the host
+codes and decodes everything, so the radio's own M17 voice settings play no part. This needs an MMDVMHost with M17
+(the M17 Project's MMDVMHost) and its M17 gateway. The same code was tested on air with them on one radio in Henri
+Lavikainen OH6HL's fork: a local parrot, a reflector's echo and info services, a reflector link.
+
+For an M17 hotspot, turn DMR off and M17 on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[M17]
+Enable=1
+CAN=0
+TXHang=5
+
+[M17 Network]
+Enable=1
+LocalAddress=127.0.0.1
+LocalPort=17011
+GatewayAddress=127.0.0.1
+GatewayPort=17010
+```
+
+- `CAN` is the channel access number radios nearby use (0-15). The host checks it, not the radio: calls with
+  another CAN are not passed to the network, and the host sends its own CAN to the radios.
+- `TXHang` and `[Modem] M17TXLevel` are accepted and not used: the radio unkeys when it has nothing more to send,
+  and M17's deviation is fixed.
+- `[M17 Network]` points at the M17 gateway (its default ports shown). Set the reflector in the gateway.
+- The host's log should show `M17` among the modes (`Modes: ... M17 ...`). If it says "M17 enabled in the host but not
+  in the modem firmware", the radio's image has no M17 hotspot.
+- With DMR and M17 both enabled the radio listens for DMR while idle. M17 calls from the network still go out, and
+  for a few seconds after one the radio hears M17, but an M17 call from a radio nearby is not heard while the hotspot
+  waits on DMR. Turn DMR off for an M17 hotspot.
+- MMDVM SFR is off while M17 is enabled: the host reads the M17 space in the status bytes where the SFR puts its
+  own, so the two can't run together. With `Duplex=1` and RX = TX, a set-up with M17 enabled gets a simplex hotspot.
+
+The radio reports its name, the model and the firmware version as before, followed by " M17 v1.6.0".
+That text is what an M17 host looks for to use M17; it is not the radio's version.
+
 ## Starting
 
 The radio enters hotspot mode by itself when the host opens the port and sends its first MMDVM request. The screen
@@ -73,6 +121,18 @@ The hotspot screen shows:
 - the state: STARTING, HOTSPOT, RX RF while a radio nearby talks, TX NET while a network call goes out;
 - the frequency, the color code and the power the hotspot transmits at;
 - the current or last call, with its source ("RF" or "Net"), the caller and the talkgroup.
+
+As an M17 hotspot the screen shows M17 instead of DMR:
+
+<img src="../ux/screens/160x120i5/hotspot_m17.png" width="200" alt="The hotspot screen as an M17 hotspot">
+
+- M17 as the mode, in the status bar on screens tall enough to show it;
+- "CAN" and the channel access number of the last M17 call instead of the color code. The host doesn't tell the radio
+  its CAN, so the radio reads it from each call; it appears after the first call;
+- the last M17 call: "RF" or "Net", the caller's call sign, an arrow and the destination ("@ALL" for everyone). A call
+  the radio joined late, without its first frame, doesn't change it.
+
+The color code the host sends in an M17-only set-up is its `[DMR] ColorCode` (1 unless set), unused while DMR is off.
 
 **OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
 row.

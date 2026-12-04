@@ -1,7 +1,8 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 David Behnke
 # Copyright (c) 2026 Open25-DM32 Authors
+# Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 ## Host unit tests for the hardware independent parts of the firmware
 ##
 ##   make -C tests/host
@@ -1017,6 +1018,10 @@ uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
 # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
 UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z A-Z)=1)
+# The hotspot screen with a raw air mode holding the radio (CONFIG_HOTSPOT_AIR, the screen's fields; no mode is linked)
+# is in the gallery (as M17) and in the UI flows
+uiSim: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
+uiFlowTest: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiSim: uiSim.c $(UIDEPS) $(CJK)
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
 		-DCONFIG_MIC_AUTO=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
@@ -1335,6 +1340,28 @@ run: run-mmdvm
 run-mmdvm: mmdvmTest
 	./mmdvmTest
 
+# The hotspot's M17 mode (CONFIG_HOTSPOT_M17, core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md) through mmdvm.c and
+# hotspot.c on a made-up air interface provider, against core/m17's engine as the far radio; and the DMR suite again
+# with the M17 mode built in but not registered (a host that never enables M17 sees nothing new)
+HSM17F  := -DCONFIG_HOTSPOT_M17=1 -DCONFIG_AIR=1 -DCONFIG_M17=1
+HSM17   := $(CORE)/hotspot/hotspotAir.c $(CORE)/hotspot/hotspotM17.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
+HSM17T  := hotspotM17Test.c $(HSM17) $(M17) $(CORE)/m17/m17_call.c $(CORE)/m17/m17_engine.c $(CORE)/air/air_voice.c $(FEC) $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c \
+           $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(FRAME) $(CORE)/dmr/call/dmr_lc.c
+TESTS   += hotspotM17Test hotspotM17TestSplit mmdvmTestM17
+
+hotspotM17Test: $(HSM17T) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(HSM17T) -lm
+
+mmdvmTestM17: $(MMDVM) $(HSM17) $(M17) $(FEC) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(MMDVM) $(HSM17) $(M17) $(FEC)
+
+run: run-hsm17
+run-hsm17: hotspotM17Test hotspotM17TestSplit mmdvmTestM17
+	./hotspotM17Test
+	./hotspotM17TestSplit
+	./mmdvmTestM17
+.PHONY: run-hsm17
+
 # The hotspot's SFR mode (core/hotspot/hotspotSfr.c on core/dmr/sfrRunner.c and sfr.c) through mmdvm.c and hotspot.c,
 # against the simulated modem
 HSFR    := hotspotSfrTest.c $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \
@@ -1368,6 +1395,10 @@ splitDuplexTest: $(SPLITT) $(SPLITH)
 
 mmdvmTestSplit: $(MMDVM) $(SPLIT) $(SPLITH)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(SPLITF) -o $@ $(MMDVM) $(SPLIT)
+
+# hotspotM17Test (above) with the split duplex extension built in: a role can't start while M17 holds the radio
+hotspotM17TestSplit: $(HSM17T) $(SPLIT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) $(SPLITF) -o $@ $(HSM17T) $(SPLIT) -lm
 
 hotspotSfrTestSplit: $(HSFR) $(SPLIT) $(SPLITH)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_SFR=1 $(SPLITF) -o $@ $(HSFR) $(SPLIT)

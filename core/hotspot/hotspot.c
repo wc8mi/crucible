@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The simplex DMR hotspot engine (see hotspot.h)
 #include <string.h>
 #include "hotspot/hotspot.h"
@@ -64,7 +66,18 @@ static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there
+#if CONFIG_HOTSPOT_AIR
+// Lent to a raw air mode (hotspotAir.c) while it holds the radio (hotspot_dmr_release): the simplex engine is idle then. Aligned for
+// the structures it lays out there
+static union {
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	uint64_t align;
+} data_mem;
+#define data_store	(data_mem.b)
+_Static_assert(sizeof(data_mem) >= HOTSPOT_DMR_LEND_BYTES, "the raw air modes' memory no longer fits the data list");
+#else
 static dmrBurst_t data_store[DMR_DATA_MAX_BURSTS];
+#endif
 static const dmrBurst_t *data_list;
 static int data_count, data_next;
 static bool data_done;
@@ -90,16 +103,32 @@ static hotspot_stats_t stats;
 
 static const hotspot_alt_t *alt;	// another mode on the modem (the SFR), when built in
 
+#if CONFIG_HOTSPOT_AIR
+static const hotspot_alt_t *alt_air;	// the raw air modes, on the air interface instead of the modem (hotspotAir.c)
+static bool dmr_held;			// ... holds the radio: the DMR modem is stopped, data_store is lent
+#else
+#define dmr_held	false		// no raw mode built in: the DMR modem always has the radio
+#endif
+
+#if CONFIG_HOTSPOT_SPLIT || CONFIG_HOTSPOT_AIR
 #if CONFIG_HOTSPOT_SPLIT
 static const hotspot_alt_t *alt_prio;	// ... and one ahead of it (the split duplex roles)
 static uint8_t power_cap = 255;		// the split duplex TX half's cap on the RF level
+#endif
 
-// The other mode active now, the priority one first
+// The other mode active now: a raw air mode while it holds the radio, then a split role, then the SFR
 static const hotspot_alt_t *alt_cur(void)
 {
+#if CONFIG_HOTSPOT_AIR
+	if (running && (alt_air != NULL) && dmr_held) {
+		return alt_air;
+	}
+#endif
+#if CONFIG_HOTSPOT_SPLIT
 	if (running && (alt_prio != NULL) && alt_prio->active()) {
 		return alt_prio;
 	}
+#endif
 	return alt;
 }
 
@@ -109,13 +138,17 @@ static bool alt_on(void)
 
 	return (a != NULL) && running && a->active();
 }
+#define ALT		(alt_cur())
 
+#if CONFIG_HOTSPOT_SPLIT
 static uint8_t level_capped(uint8_t level)
 {
 	return (level < power_cap) ? level : power_cap;
 }
-#define ALT		(alt_cur())
 #define LEVEL(l)	(level_capped(l))
+#else
+#define LEVEL(l)	(l)
+#endif
 #else
 static bool alt_on(void)
 {
@@ -330,7 +363,9 @@ void hotspot_set_power_cap(uint8_t cap)
 		radio->set_power(level_capped(rf_level));
 	}
 }
+#endif
 
+#if CONFIG_HOTSPOT_SPLIT || CONFIG_HOTSPOT_AIR
 bool hotspot_rssi_byte(int16_t rssi_dbm, uint8_t *raw)
 {
 	return rssi_raw(rssi_dbm, raw);
@@ -446,6 +481,64 @@ void hotspot_alt_takeover(void)
 	reset_all();
 }
 
+#if CONFIG_HOTSPOT_AIR
+static dmr_config_t modem_config(void);
+
+void hotspot_set_alt_air(const hotspot_alt_t *a)
+{
+	alt_air = a;
+}
+
+void *hotspot_dmr_release(void)
+{
+	if (!running) {
+		return NULL;
+	}
+	if (!dmr_held) {
+		if ((tx_state != TX_IDLE) || (ring_count > 0) || hotspotDataIsBusy() || modem->is_transmitting()) {
+			return NULL;	// what the host sent for DMR goes out first
+		}
+		if ((alt != NULL) && alt->active()) {
+			alt->stopped();
+		}
+		if (hotspotUplinkCallOpen(&up)) {
+			send_lost();
+		}
+		reset_all();
+		modem->stop();
+		dmr_held = true;
+		view.air = true;	// the screen shows the mode and its last call, not the color code and a DMR call
+		changed();
+	}
+	return data_store;
+}
+
+void hotspot_dmr_resume(void)
+{
+	if (!dmr_held) {
+		return;
+	}
+	if (running) {
+		dmr_config_t c = modem_config();
+
+		if (!modem->start(&c, hotspot_modem_event, NULL)) {
+			return;		// held still: the raw air mode asks again on its next poll
+		}
+		modem->rx_lock_slot(0);
+		modem->set_cc_filter((int8_t)cc);
+	}
+	dmr_held = false;
+	view.air = false;
+	reset_all();		// the data list starts empty (it was the raw air mode's memory)
+	changed();
+}
+
+bool hotspot_dmr_held(void)
+{
+	return dmr_held;
+}
+#endif
+
 void hotspot_init(const hal_dmr_modem_t *m, hotspot_send_fn send)
 {
 	modem = m;
@@ -460,6 +553,9 @@ void hotspot_init(const hal_dmr_modem_t *m, hotspot_send_fn send)
 #endif
 	enter_tried = false;
 	uplink_on = true;
+#if CONFIG_HOTSPOT_AIR
+	dmr_held = false;
+#endif
 	memset(&stats, 0, sizeof(stats));
 	memset(&view, 0, sizeof(view));
 	reset_all();
@@ -523,6 +619,13 @@ void hotspot_stop(void)
 	if (!running) {
 		return;
 	}
+#if CONFIG_HOTSPOT_AIR
+	if (alt_air != NULL) {
+		alt_air->stopped();	// its air session closes before the modem and the radio go back
+	}
+	dmr_held = false;
+	view.air = false;
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	if (alt_prio != NULL) {
 		alt_prio->stopped();
@@ -557,7 +660,7 @@ void hotspot_config(uint8_t color_code, bool is_simplex, uint16_t tx_delay_ms)
 	(void)is_simplex;	// this engine is simplex only: duplex + RX = TX selects the SFR where it is built (hotspotSfr.c,
 				// through mmdvm_ext_t)
 	view.cc = cc;
-	if (running) {
+	if (running && !dmr_held) {	// held: the DMR modem is stopped, and hotspot_dmr_resume starts it with these
 		dmr_config_t c = modem_config();
 		modem->configure(&c);
 		modem->set_cc_filter((int8_t)cc);
@@ -568,6 +671,11 @@ bool hotspot_set_freq(uint32_t rx, uint32_t tx, uint8_t level)
 {
 	if (running) {
 		// A retune drops what is in flight (docs/spec/gotchas.md 8.6: the host waits for idle first)
+#if CONFIG_HOTSPOT_AIR
+		if (alt_air != NULL) {
+			alt_air->stopped();	// its call heard ends (M17_LOST, say) and its session reopens after the retune
+		}
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 		if (alt_prio != NULL) {
 			alt_prio->stopped();	// a split role stays: its slot clock restarts (a new epoch)
@@ -576,7 +684,7 @@ bool hotspot_set_freq(uint32_t rx, uint32_t tx, uint8_t level)
 		if (alt != NULL) {
 			alt->stopped();		// the other mode is chosen again after the ACK (config_changed)
 		}
-		if (tx_state != TX_IDLE) {
+		if ((tx_state != TX_IDLE) && !dmr_held) {
 			modem->tx_abort();
 		}
 		reset_tx();
@@ -592,7 +700,9 @@ bool hotspot_set_freq(uint32_t rx, uint32_t tx, uint8_t level)
 		if (radio->set_power != NULL) {
 			radio->set_power(LEVEL(level));
 		}
-		modem->rx_restart();
+		if (!dmr_held) {
+			modem->rx_restart();	// held: the raw mode's session reopens on the new frequency instead
+		}
 	}
 	rx_hz = rx;
 	tx_hz = tx;
@@ -1109,6 +1219,19 @@ void hotspot_poll(uint32_t now_ms)
 		handle_event(&events[ev_out], now_ms);
 		ev_out = (uint8_t)((ev_out + 1) % EVENT_QUEUE);
 	}
+#if CONFIG_HOTSPOT_AIR
+	if (alt_air != NULL) {
+		alt_air->poll(now_ms);	// takes the radio from the DMR modem, or gives it back
+		if (dmr_held) {
+			view.transmitting = hotspot_transmitting();
+			view.receiving = hotspot_carrier();
+			if ((alt_air->view != NULL) && alt_air->view(&view)) {
+				changed();
+			}
+			return;
+		}
+	}
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	if (alt_prio != NULL) {
 		alt_prio->poll(now_ms);
