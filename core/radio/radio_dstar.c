@@ -55,7 +55,9 @@ static char pos_src[RADIO_DSTAR_CALL + 1];	// the call's MY, for a GPS-A line's 
 #endif
 
 // The last message and position heard (radio task): they outlive the call and the channel (dstar.md 9.1)
+// written by the radio task under a sequence count (odd while it is written), read by any task (radio_dstar_last)
 static radio_dstar_last_t kept;
+static uint32_t kept_seq;
 static uint32_t kept_msg_call;		// the engine's rx_calls when the message was taken
 static uint32_t kept_pos_count;		// pos_count when the position was taken
 
@@ -375,15 +377,22 @@ static void count(const dstar_engine_view_t *ev)
 // that sends it, so its time is the last time heard; a position each time D-PRS gives a checked one
 static void keep(const radio_dstar_view_t *n, uint32_t rx_calls, uint32_t now)
 {
-	if (n->msg[0] != '\0' && (rx_calls != kept_msg_call || strcmp(n->msg, kept.msg) != 0 ||
-			strcmp(n->my, kept.msg_my) != 0)) {
+	bool msg = n->msg[0] != '\0' && (rx_calls != kept_msg_call || strcmp(n->msg, kept.msg) != 0 ||
+		strcmp(n->my, kept.msg_my) != 0);
+	uint32_t c = LOAD(pos_count);
+	bool pos = (n->flags & RADIO_DSTAR_POS) != 0 && c != kept_pos_count;
+
+	if (!msg && !pos)
+		return;
+	uint32_t s = kept_seq;
+	STORE(kept_seq, s + 1u);
+	if (msg) {
 		kept_msg_call = rx_calls;
 		memcpy(kept.msg, n->msg, sizeof kept.msg);
 		memcpy(kept.msg_my, n->my, sizeof kept.msg_my);
 		kept.msg_ms = now;
 	}
-	uint32_t c = LOAD(pos_count);
-	if ((n->flags & RADIO_DSTAR_POS) != 0 && c != kept_pos_count) {
+	if (pos) {
 		kept_pos_count = c;
 		kept.pos = true;
 		memcpy(kept.pos_my, n->my, sizeof kept.pos_my);
@@ -391,6 +400,22 @@ static void keep(const radio_dstar_view_t *n, uint32_t rx_calls, uint32_t now)
 		kept.lon_e7 = n->lon_e7;
 		kept.pos_ms = now;
 	}
+	STORE(kept_seq, s + 2u);
+}
+
+bool radio_dstar_last(radio_dstar_last_t *out)
+{
+	for (int tries = 0; tries < 4; tries++) {
+		uint32_t s = LOAD(kept_seq);
+
+		if (s & 1u)
+			continue;
+		*out = kept;
+		if (LOAD(kept_seq) == s)
+			return true;
+	}
+	memset(out, 0, sizeof *out);	// the radio task kept writing: nothing this time
+	return false;
 }
 
 // The caller's position, if one came in this call (radio task)
@@ -449,7 +474,6 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 		n.tx = ev.tx;
 		keep(&n, ev.rx_calls, hal_millis());
 	}
-	n.last = kept;
 #if CONFIG_DSTAR_TX
 	if (no_call)
 		n.flags |= RADIO_DSTAR_NO_CALL;

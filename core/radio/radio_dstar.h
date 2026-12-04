@@ -53,7 +53,6 @@ typedef struct {
 	char msg[RADIO_DSTAR_MSG + 1];		// the slow data's message
 	int32_t lat_e7, lon_e7;			// with RADIO_DSTAR_POS
 	uint8_t tx;				// air_tx_state_t
-	radio_dstar_last_t last;
 } radio_dstar_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while D-STAR runs)
@@ -102,6 +101,8 @@ void radio_dstar_retuned(void);
 bool radio_dstar_poll(radio_dstar_view_t *v);
 
 void radio_dstar_stats(radio_dstar_stats_t *out);
+// The last message and position heard, past their calls (any task). False: none read this time (out zeroed)
+bool radio_dstar_last(radio_dstar_last_t *out);
 void radio_dstar_reset_stats(void);
 #endif
 

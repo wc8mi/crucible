@@ -13191,9 +13191,11 @@ static void test_dstar(void)
 	// A call without a message ends the call's own, but the last message heard stays, with whose and when
 	// (dstar.md 9.1)
 	CHECK(sm.view.dstar.msg[0] == '\0');
-	CHECK(strcmp(sm.view.dstar.last.msg, "Net tonight") == 0 && strcmp(sm.view.dstar.last.msg_my, "N1ABC") == 0 &&
-	      sm.view.dstar.last.msg_ms != 0 && !sm.view.dstar.last.pos);
-	uint32_t msg_ms0 = sm.view.dstar.last.msg_ms;
+	radio_dstar_last_t dl;
+	CHECK(radio_dstar_last(&dl));
+	CHECK(strcmp(dl.msg, "Net tonight") == 0 && strcmp(dl.msg_my, "N1ABC") == 0 &&
+	      dl.msg_ms != 0 && !dl.pos);
+	uint32_t msg_ms0 = dl.msg_ms;
 	dstar_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "dstar.last.msg=Net tonight\n") && strstr(buf, "dstar.last.msg_my=N1ABC\n") &&
 	      strstr(buf, "dstar.last.pos=0\n"));
@@ -13202,19 +13204,22 @@ static void test_dstar(void)
 	run(200);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
-	CHECK(strcmp(sm.view.dstar.last.msg, "Net tonight") == 0 && sm.view.dstar.last.msg_ms == msg_ms0);
+	radio_dstar_last(&dl);
+	CHECK(strcmp(dl.msg, "Net tonight") == 0 && dl.msg_ms == msg_ms0);
 	// The same message in a later call: taken again, so its time is the last time heard
 	dfar_build("N1ABC", "CQCQCQ", NULL, "Net tonight", 42);
 	for (int i = 0; i < 400 && !dfar_done(); i++)
 		run(30);
 	run(400);
-	CHECK(strcmp(sm.view.dstar.last.msg, "Net tonight") == 0 && sm.view.dstar.last.msg_ms > msg_ms0);
+	radio_dstar_last(&dl);
+	CHECK(strcmp(dl.msg, "Net tonight") == 0 && dl.msg_ms > msg_ms0);
 	// Another station's message replaces it
 	dfar_build("N3GHI", "CQCQCQ", NULL, "QRV 2m", 42);
 	for (int i = 0; i < 400 && !dfar_done(); i++)
 		run(30);
 	run(400);
-	CHECK(strcmp(sm.view.dstar.last.msg, "QRV 2m") == 0 && strcmp(sm.view.dstar.last.msg_my, "N3GHI") == 0);
+	radio_dstar_last(&dl);
+	CHECK(strcmp(dl.msg, "QRV 2m") == 0 && strcmp(dl.msg_my, "N3GHI") == 0);
 
 #if CONFIG_DSTAR_TX
 	// PTT (dstar.md 11): simplex to CQCQCQ as our callsign, heard by a far D-STAR receiver on the other provider; the
