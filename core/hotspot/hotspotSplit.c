@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The split duplex extension of the MMDVM hotspot (see hotspotSplit.h; docs/spec/split-duplex.md)
 #if CONFIG_HOTSPOT_SPLIT	// the whole file
 
@@ -688,13 +689,13 @@ static void tx_poll(uint32_t now_ms)
 		if (!sp.keyed) {
 			sched_expire();
 		}
-		if (!sp.keyed && !sp.want_key && !sp.cooldown && (sched_first_us() < SPLIT_SCHED_KEY_US)) {
+		if (!sp.keyed && !sp.want_key && !sp.cooldown && !hotspot_guard_cooling() && (sched_first_us() < SPLIT_SCHED_KEY_US)) {
 			sp.want_key = true;	// a queued burst keys up in time for its slot (a TS1 slot first)
 			sp.sched_key = true;
 			sp.sched_last_ms = now_ms;
 		}
 	}
-	if (sp.want_key && !sp.keyed && !sp.cooldown) {
+	if (sp.want_key && !sp.keyed && !sp.cooldown && !hotspot_guard_cooling()) {	// nor in the hotspot's cool-down
 		if (sp.variant != sp.variant_started) {
 			tx_stop_clock();	// a new experiment variant: start the clock again with it (a new epoch)
 			sp.want_key = true;

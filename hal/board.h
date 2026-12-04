@@ -190,6 +190,15 @@ typedef struct {
 	// Optional: transmit power tuning, a person's own drive values in place of the factory calibration
 	// (hal_pa_tune.h; the debug link's PATUNE). NULL = none
 	const hal_pa_tune_t *pa_tune;
+	// Optional: the MMDVM hotspot's transmit guard on this radio (docs/spec/mmdvm-protocol.md 2.15), from a test on a
+	// dummy load at repeater duty: the highest RF level, the longest key-up, the cool-down after it, and the duty
+	// budget (the share of the time it may transmit, and the window: continuous transmission that long uses it up).
+	// 0 = the core's default (HOTSPOT_GUARD_*)
+	uint8_t hotspot_power_cap;
+	uint16_t hotspot_max_key_s;
+	uint8_t hotspot_cooldown_s;
+	uint8_t hotspot_duty_pct;
+	uint16_t hotspot_duty_window_s;
 } board_t;
 
 extern const board_t board;

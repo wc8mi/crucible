@@ -133,7 +133,8 @@ void hotspot_set_alt(const hotspot_alt_t *alt);
 // A second other mode ahead of the first (the split duplex roles, core/hotspot/hotspotSplit.c): while it is active it
 // gets everything above, and the first is stopped and not polled
 void hotspot_set_alt_priority(const hotspot_alt_t *alt);
-// A cap on SET_FREQ's RF level (the split duplex TX half's power cap); 0 or 255: none
+// A cap on SET_FREQ's RF level (the split duplex TX half's power cap); 0 or 255: none. The guard's cap below
+// still applies
 void hotspot_set_power_cap(uint8_t cap);
 #endif
 #if CONFIG_HOTSPOT_SPLIT || CONFIG_HOTSPOT_AIR
@@ -158,6 +159,26 @@ void hotspot_dmr_resume(void);
 bool hotspot_dmr_held(void);
 #define HOTSPOT_DMR_LEND_BYTES	1728	// the data list: DMR_DATA_MAX_BURSTS bursts of 27 bytes
 #endif
+
+// ---- The transmit guard (docs/spec/mmdvm-protocol.md 2.15) ----
+// A radio made for push-to-talk heats up as a hotspot or repeater. The simplex engine, the SFR and the raw air modes
+// are held to the same limits (a split duplex TX half has its own, split-duplex.md 5.6, and keys nothing in a
+// cool-down): SET_FREQ's RF level capped at power_cap; one key-up at most max_key_s long; and a duty budget, a bucket
+// that fills while keyed and drains at duty_pct of the time, as big as duty_window_s of continuous transmission less
+// what drains in that time. Either limit starts a cool-down: at least cooldown_s and until the bucket is half empty,
+// with nothing keyed, host frames NAKed, no space, and no SFR repeat. The key-up defaults are the split guard's; a
+// board may give its own (board_t.hotspot_*), from a test on a dummy load
+#define HOTSPOT_GUARD_POWER_CAP		64	// about 25 %: the lowest step on most boards
+#define HOTSPOT_GUARD_MAX_KEY_S		180
+#define HOTSPOT_GUARD_COOLDOWN_S	20
+#define HOTSPOT_GUARD_DUTY_PCT		50	// 100: no duty limit
+#define HOTSPOT_GUARD_DUTY_WINDOW_S	600	// at most 3600
+// 0 in any argument: its default. Set after hotspot_init()
+void hotspot_set_guard(uint8_t power_cap, uint16_t max_key_s, uint8_t cooldown_s, uint8_t duty_pct,
+		       uint16_t duty_window_s);
+// The cool-down now: nothing of the hotspot may key up (the SFR, the raw air modes and a split TX half ask it)
+bool hotspot_guard_cooling(void);
+
 bool hotspot_alt_active(void);
 // The SFR mode (the other mode, not a split role) repeats right now. Read from its state each call, safe from an
 // interrupt (the board asks it as it keys each burst: hal_radio_t.dmr_direct_query)
@@ -198,6 +219,8 @@ typedef struct hotspot_view {
 	uint32_t src, dst;	// the last call's IDs (either direction), 0 = none yet
 	bool group;		// that call was a group call
 	bool from_net;		// that call came from the host
+	bool cooling;		// the transmit guard's cool-down: nothing keys up
+	uint8_t duty_fill;	// its duty bucket, 0-100 % full (100 starts a cool-down)
 #if CONFIG_HOTSPOT_AIR
 	// While a raw air mode holds the radio (hotspotAir.c) the screen shows its name and these instead of cc and the
 	// DMR call. The mode fills in its last call (hotspot_air_mode_t.view)
@@ -221,6 +244,8 @@ typedef struct {
 	uint32_t cwid_requests, cwid_unsent;	// SEND_CWID accepted; of those, not keyed (no cw_id op, or it refused)
 	uint32_t enter_attempts;		// hotspot_start() calls that asked the radio (all sessions since boot)
 	uint32_t starts, stops;			// the modem taken / given back (sessions since boot)
+	uint32_t guard_trips;			// key-ups the transmit guard cut off at max_key_s
+	uint32_t guard_duty_trips;		// ... and those cut off by the duty budget
 } hotspot_stats_t;
 void hotspot_get_stats(hotspot_stats_t *s);
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Host test of the split duplex extension (docs/spec/split-duplex.md):
 //   - the CACH and short LC coding (core/dmr/fec/dmrCach.c) against ETSI TS 102 361-1 itself: the generator matrices
 //     of tables B.13 and B.17 multiplied out here, the bit placement of figures B.6 and B.9 written out as tables, the
@@ -1073,7 +1074,7 @@ static void test_tx_half(void)
 		host(MMDVM_GET_STATUS, NULL, 0);
 		run_ms(250);
 	}
-	CHECK(!ssim.bs && !ssim.keyed && (power_set == 255));
+	CHECK(!ssim.bs && !ssim.keyed && (power_set == HOTSPOT_GUARD_POWER_CAP));	// the guard's cap, no longer the role's
 	host(MMDVM_GET_STATUS, NULL, 0);
 	s = last_out(MMDVM_GET_STATUS);
 	CHECK(s[7] == 0);			// simplex again: no slot 1 space
