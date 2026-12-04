@@ -29,8 +29,8 @@ radio_state_t radio_get_state(void)
 static const uint32_t hz_a[3] = { 400000000u, 410000000u, 420000000u };
 static const uint32_t hz_b[2] = { 136000000u, 145500000u };
 static const pa_tune_band_t bands[2] = {
-	{ "UHF", 3, hz_a, 28, 218 },
-	{ "VHF", 2, hz_b, 55, 218 },
+	{ "UHF", 3, hz_a, 28, 218, 0 },
+	{ "VHF", 2, hz_b, 55, 218, 56 },	// first_min told; UHF leaves it at 0 (min)
 };
 static const char *const rows[ROWS] = { "5 W", "40 W" };
 
@@ -157,6 +157,7 @@ int main(void)
 	CHECK(has("patune.0.min=28\npatune.0.max=218\npatune.0.ignored=0\n"));
 	CHECK(has("patune.1.hz=136000000|145500000\n") && has("patune.1.min=55\n") && has("patune.1.ignored=1\n"));
 	CHECK(has("patune.fixed=\n") && !has(".unused="));
+	CHECK(has("patune.1.ignored=1\npatune.1.first_min=56\n") && !has("patune.0.first_min"));
 	ignored_b = false;
 	// The rows no level uses, per band: only from a board with row_used
 	tune.row_used = row_used;

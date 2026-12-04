@@ -146,6 +146,7 @@ static void test_describe(void)
 	CHECK(pt->bands[UHF].point_hz[0] == 400000000u && pt->bands[UHF].point_hz[4] == 470000000u);
 	// The floor in row bytes, rounded up: 925 on VHF, 877 at 480 MHz
 	CHECK(pt->bands[VHF].min == 58 && pt->bands[UHF].min == 55);
+	CHECK(pt->bands[VHF].first_min == 0 && pt->bands[UHF].first_min == 0);	// no first-row rule
 	CHECK(pt->bands[VHF].max == VHF_MAX && pt->bands[UHF].max == UHF_MAX);
 	CHECK(pt->level_fixed(0) && !pt->level_fixed(1) && !pt->level_fixed(4));
 	for (uint8_t r = 0; r < 3; r++) {

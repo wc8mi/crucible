@@ -33,6 +33,10 @@ typedef struct {
 	uint8_t points;			// up to PA_TUNE_POINTS_MAX
 	const uint32_t *point_hz;	// each point's frequency, lowest first
 	uint16_t min, max;		// the range an own value may take, in the board's unit
+	// The lowest value the first row may hold (factory or own) for the levels it gives to transmit, when that is above
+	// min (a board whose lowest level sits at a fixed drive the first row must clear); 0: min. Only told, so the
+	// editor can name the cell set() would refuse; the board's own check decides
+	uint16_t first_min;
 } pa_tune_band_t;
 
 typedef struct {

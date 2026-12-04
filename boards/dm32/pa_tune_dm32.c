@@ -46,10 +46,12 @@ static const record_sector_t pa_sector = {
 };
 
 static uint32_t vhf_hz[POINTS], uhf_hz[POINTS];
-// The range is set at load: the min from the floor, the cap from the calibration when the radio has none of its own
+// The range is set at load: the min from the floor, the cap from the calibration when the radio has none of its own.
+// first_min 0: no rule of its own for the first row. The 500 mW level is a fixed drive, but the levels over it never
+// go under that floor (dm32_level_drive), so no first row leaves a level dark and set refuses none for it
 static pa_tune_band_t bands[BANDS] = {
-	[BF_CAL_VHF] = { "VHF", POINTS, vhf_hz, 0, 0 },
-	[BF_CAL_UHF] = { "UHF", POINTS, uhf_hz, 0, 0 },
+	[BF_CAL_VHF] = { .name = "VHF", .points = POINTS, .point_hz = vhf_hz, .first_min = 0 },
+	[BF_CAL_UHF] = { .name = "UHF", .points = POINTS, .point_hz = uhf_hz, .first_min = 0 },
 };
 // The factory's names for its rows (hardware-dm32.md 11.2), lowest drive first
 static const char *const row_names[ROWS] = { "Low", "Mid", "High" };
