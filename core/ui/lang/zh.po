@@ -6993,7 +6993,7 @@ msgstr "发网络"
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_COOLING"
 msgid "COOLING"
-msgstr "冷却中"
+msgstr "暂停发射"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_RX_RF"
