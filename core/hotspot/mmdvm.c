@@ -161,6 +161,20 @@ static uint8_t air_bits(void)
 	return modes & b;
 }
 
+// The enabled raw modes whose space is past the protocol 1 base status, where the SFR's debug bytes go (M17's at frame
+// offset 13). NXDN's, YSF's and D-Star's are inside the base (frame offsets 11, 9 and 6) and leave the SFR alone
+static uint8_t air_bits_past_base(void)
+{
+	uint8_t b = 0;
+
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		if (hotspot_air_mode_at(i)->status_at >= (MMDVM_STATUS_BASE_LEN - 3)) {
+			b |= hotspot_air_mode_at(i)->mode_bit;
+		}
+	}
+	return modes & b;
+}
+
 // Who holds the radio (docs/spec/hotspot-air.md 4): the mode of the host's state; in idle, without DMR, the first raw
 // mode enabled (one listens at a time: the radio has one receiver). DMR and a raw mode together listen for DMR in idle;
 // RF of the raw mode is heard only in its state
@@ -187,9 +201,10 @@ static void air_select(void)
 	hotspot_air_want(on);
 }
 
-// The SFR and a raw air mode exclude each other: its space is in the status bytes the SFR's debug bytes would take
-// (M17's at offset 13), so the SFR is never turned on while one is enabled (docs/spec/hotspot-air.md 3)
-#define SFR_SIMPLEX	(simplex || (air_bits() != 0))
+// The SFR and a raw air mode whose space is past the base status exclude each other: the space is in the bytes the
+// SFR's debug bytes would take (M17's at offset 13), so the SFR is never turned on while one is enabled. A mode inside
+// the base runs with the SFR (docs/spec/hotspot-air.md 3)
+#define SFR_SIMPLEX	(simplex || (air_bits_past_base() != 0))
 #else
 #define SFR_SIMPLEX	simplex
 #endif
@@ -389,8 +404,8 @@ static void get_status(void)
 #if CONFIG_HOTSPOT_AIR
 	if (air_bits() != 0) {
 		// Each enabled raw mode's space at its offset, while it can take frames: in idle or its own state. A host
-		// reads M17's (13) in any status of 14 bytes or more, so the SFR's bytes never follow it (the SFR is off,
-		// SFR_SIMPLEX)
+		// reads M17's (13) in any status of 14 bytes or more, so the SFR's bytes never follow one past the base (the
+		// SFR is off then, SFR_SIMPLEX)
 		for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
 			const hotspot_air_mode_t *am = hotspot_air_mode_at(i);
 
@@ -404,9 +419,12 @@ static void get_status(void)
 				n = (uint8_t)(am->status_at + 1);
 			}
 		}
-	} else
+	}
+	bool sfr_bytes = (air_bits_past_base() == 0);	// no raw mode's space where the SFR's bytes would go
+#else
+	bool sfr_bytes = true;
 #endif
-	if ((EXT != NULL) && (EXT->status_extra != NULL)) {
+	if (sfr_bytes && (EXT != NULL) && (EXT->status_extra != NULL)) {
 		n = (uint8_t)(n + EXT->status_extra(p + n, MMDVM_STATUS_EXTRA_MAX));
 	}
 	mmdvm_send(MMDVM_GET_STATUS, p, n);
