@@ -45,7 +45,7 @@ CONFIG_M17 ?= y
 
 # D-STAR DV (u101, docs/spec/dstar.md): on in every Crucible build where P25 is, since its voice runs through P25's
 # voice path (the 2400 bit/s codec follows it). Transmit (CONFIG_DSTAR_TX, u130) follows it on every radio (KF8S
-# 2026-12-04): about 4.6 KB of flash on STM32, 5.2 KB on HR_C7000. CONFIG_DSTAR=n or CONFIG_DSTAR_TX=n on the command line builds without; CI builds
+# 2026-12-04): about 4.8 KB of flash on STM32, 5.5 KB on HR_C7000. CONFIG_DSTAR=n or CONFIG_DSTAR_TX=n on the command line builds without; CI builds
 # both (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
 CONFIG_DSTAR ?= $(CONFIG_P25)
 
