@@ -104,6 +104,45 @@ Measured on release/0.10.0 (1c66a70f8), with the switches above set on the comma
 The hotspot no longer fits in the normal image at all. That is why it needs its own image. The repeater image is 43 %
 smaller than the normal one and leaves about 35 KB more main RAM for the hotspot's buffers.
 
+**Measured per switch (step 1, 2026-12-04, release/0.10.0 dedcf2251).** The repeater image as built from
+`config/crucible-variants/repeater.mk`: 394,344 B of flash, 69,008 B of static main RAM, 0 warnings, every task's
+stack fits. Each row is one more build with that switch turned back on (a switch that needs another one off here, with
+it), against that image. No build with a switch back on gave a warning. CCM RAM is 99.6 % full in every build.
+
+| Switch turned back on | Flash | Main RAM, static |
+|---|---|---|
+| `M17` | +62832 B | +8544 B |
+| `DSTAR`, `P25`, `MBE2400` together (the first needs the others) | +61856 B | +9880 B |
+| `P25` | +48660 B | +6360 B |
+| `YSF` | +42924 B | +5040 B |
+| `MDC1200`, `APRS` together (the first needs the others) | +38068 B | +7936 B |
+| `SATELLITE_TLE` | +34648 B | +2168 B |
+| `APRS` | +33620 B | +7880 B |
+| `NXDN` | +33356 B | +1552 B |
+| `DUAL_WATCH`, `SCAN` together (the first needs the others) | +30096 B | +5264 B |
+| `DMR_IP_GATEWAY`, `USB_NETWORK` together (the first needs the others) | +14624 B | +8496 B |
+| `DMR_ROAMING` | +12712 B | +628 B |
+| `DMR_AES`, `DMR_PRIVACY` together (the first needs the others) | +8416 B | +920 B |
+| `VOICE_PROMPTS` | +8176 B | +2048 B |
+| `ZONE_PRIORITY`, `SCAN` together (the first needs the others) | +7724 B | +136 B |
+| `GPS_UTM`, `GPS_SKY` together (the first needs the others) | +6960 B | +200 B |
+| `SCAN` | +6924 B | +0 B |
+| `GPS_SKY` | +5680 B | +184 B |
+| `USB_NETWORK` | +4708 B | +6216 B |
+| `MIC_TEST` | +4144 B | +80 B |
+| `DMR_LRRP` | +3972 B | +240 B |
+| `DMR_TMS`, `DMR_SMS` together (the first needs the others) | +3692 B | +176 B |
+| `DMR_PRIVACY` | +3064 B | +488 B |
+| `DMR_SMS` | +2484 B | +152 B |
+| `DMR_ARS` | +2372 B | +40 B |
+| `MIC_AUTO` | +2344 B | +16 B |
+| `SQL_TONE_HOLD` | +1964 B | +160 B |
+| `RSSI_GRAPH` | +1736 B | +296 B |
+| `DMR_GPS` | +1472 B | +16 B |
+| `VOX` | +716 B | -8 B |
+| `DMR_UDP_COMPRESS` | +528 B | +0 B |
+| `BATTERY_SAVE` | +280 B | -16 B |
+
 The list is a starting point. The PR that writes `repeater.mk` measures each switch it leaves out and may keep one
 back if it costs nothing and a tester asks for it.
 
