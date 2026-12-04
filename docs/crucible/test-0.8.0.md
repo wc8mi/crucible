@@ -7,7 +7,7 @@ The owner's checks still open on the 0.8.0 cards, one sitting per radio. Install
 radio first. Each step can be done away from the computer. After the sitting, plug the radio in and read the counters
 in the last column: `tools/rfoundry_debug.py view` prints every section; filter it, for example
 `tools/rfoundry_debug.py view | grep -E '^(floor|tsq)\.'`. A key written `.x` takes the first word of the full key
-before it: after `dstar.rx.played`, `.rx.late` is `dstar.rx.late` and `.v_bad` is `dstar.v_bad`. They are RAM counters, so read them before you power the radio
+before it: after `micauto.step`, `.avg_db` is `micauto.avg_db`. They are RAM counters, so read them before you power the radio
 off. Results go in the card (Regula) and the bring-up records
 (`tools/bringup.py`).
 
@@ -26,9 +26,8 @@ Do these on each of the six radios, in the same sitting as the radio's own secti
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
-| 1 | u101 | A D-STAR channel (kind 9, made in the Codeplug Editor); Settings > My radio > D-PRS position On. The ID-52 and the TH-D75 each send voice with a slow-data message and D-PRS. Key one up after this radio is already on the channel, and once with the call already running (late entry) | Clean voice, as ID-52 to TH-D75 sounds; the caller's callsigns, the message and the grid square show; a late entry still plays | `dstar.rx.played`, `.rx.late`, `.rx.my`, `.rx.ur`, `.rx.msg`, `.rx.pos`; `dstar.headers`, `.hdr_fail`, `.frames`, `.lost`, `.v_bad`, `.v_concealed`, `.v_underruns` | RX (the Icom and Kenwood transmit) |
-| 2 | u106 | Settings > Talk & listen > Mic input auto On (the default). Talk on FM and on one digital mode, once loud and once quiet | The TX audio levels line stops showing CLIP after the first words. My radio > Mic level reads about -25 dBFS; it stays after a power cycle. My radio > Reset mic level asks first (starts on "No, keep it") | `micauto.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load (TX-2 to listen) |
-| 3 | u96 | On a digital channel, Settings > Talk & listen > Mic test; talk at your normal level and note the verdict. Then call a second radio with the same voice | The verdict (Too quiet / Good / Too loud / Clipping) matches what the listener hears. On FM it says "FM isn't measured" | `mictest.verdict`, `.level_db`, `.peak_db`, `.speech_db`, `.gain_db`, `.clips` | RX for the test; TX-2 to compare |
+| 1 | u106 | Settings > Talk & listen > Mic input auto On (the default). Talk on FM and on one digital mode, once loud and once quiet | The TX audio levels line stops showing CLIP after the first words. My radio > Mic level reads about -25 dBFS; it stays after a power cycle. My radio > Reset mic level asks first (starts on "No, keep it") | `micauto.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load (TX-2 to listen) |
+| 2 | u96 | On a digital channel, Settings > Talk & listen > Mic test; talk at your normal level and note the verdict. Then call a second radio with the same voice | The verdict (Too quiet / Good / Too loud / Clipping) matches what the listener hears. On FM it says "FM isn't measured" | `mictest.verdict`, `.level_db`, `.peak_db`, `.speech_db`, `.gain_db`, `.clips` | RX for the test; TX-2 to compare |
 
 u106 on FM starts from the learned step and does not meter FM; FM learning is a later card (u109). The DM-36 has
 not run the Mic test on a radio yet.
