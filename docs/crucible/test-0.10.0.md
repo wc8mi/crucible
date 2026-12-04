@@ -19,8 +19,8 @@ power the radio off. Results go in the card (Regula) and the bring-up records (`
 | TX-air | Transmits to a repeater, a hotspot or a reflector on the air |
 
 Nothing on this sheet transmits until you run it. Cards marked *pending* are not merged yet: test them only on a build
-that has them. The sheets of 0.8.0 ([test-0.8.0.md](test-0.8.0.md)) and 0.9.0 (`test-0.9.0.md`, on release/0.9.0) still hold
-the rows of their cards.
+that has them. The sheets of 0.8.0 ([test-0.8.0.md](test-0.8.0.md)) and 0.9.0 ([test-0.9.0.md](test-0.9.0.md)) still hold the
+rows of their cards.
 
 The hotspot now limits its transmissions on every radio (u129,
 [the Hotspot docs](../../site/crucible/docs/hotspot.md#transmit-limits)): at most RF level 64 of 255 (about 25 %),
@@ -95,6 +95,24 @@ until then.
 | 3 | u129 | Pi-Star simplex on the Repeater image, as DM-32 row 1. Then MMDVMHost SFR, as DM-32 row 2 | As DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | TX-air |
 | 4 | u129 | Two MD-9600s on the Repeater image, each on a USB port: `tools/split_duplex_host.py --tx PORT --rx PORT --freq-in MHZ --freq-out MHZ --repeat`, the TX radio on the dummy load. Call on the input frequency from a third radio | The call is heard on the output frequency. Pi-Star cannot drive the pair yet (u133) | The tool's status lines; on the TX radio `hs.cooling`, `.guard_trips` | TX-load |
 | 5 | u129 | About shows the image. Then update back to Normal with the Image choice | About shows "Repeater build"; the flasher warns before each change of image; settings and channels stay; after the update, About shows the normal build and P25, NXDN, YSF and M17 are back | `ui.screen` | RX |
+
+## DM-32, DM-36, DB25-D PRO: link time optimization (u136, *pending*)
+
+These radios' builds now use link time optimization (LTO): the same code, compiled as one, about 49 KB smaller. The
+rows check the paths it could change. Each row carries the mark LTO. Run them on each of the three radios
+(rows 3 and 7 only where the radio has the feature). Before and after the sitting, read `tasks.` over the debug link:
+`tasks.min_free` must stay above 0 and `tasks.heap_min_free` at 2048 or more. If any row fails, the fallback is one
+line: `LTO ?= 0` in `platform/hrc7000/config.mk`.
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u136 LTO | DMR: receive a group call from a second radio, on TS1 and on TS2 | Clean voice, the caller's ID and name, no dropouts | `tasks.min_free`, `.min_task`, `.heap_min_free`, `.irq_free` | RX |
+| 2 | u136 LTO | DMR: talk 30 s to the second radio, then a private call | The second radio plays clean voice with your ID | as row 1 | TX-2 |
+| 3 | u136 LTO | DM-32 only: split duplex TX half (two radios with `tools/split_duplex_bridge.py`, Repeater docs), a mobile call through it | The call is repeated whole on its own slot | `tasks.free.radio`, `.free.host`, `.irq_free`; `hs.*` | TX-load |
+| 4 | u136 LTO | M17: a call each way with a second M17 radio | Clean voice both ways; the callsigns show | `tasks.free.radio`, `.free.audio` | TX-2 |
+| 5 | u136 LTO | YSF: a DN call each way with a second YSF radio | Clean voice both ways; the callsigns show | `tasks.free.radio` | TX-2 |
+| 6 | u136 LTO | D-STAR: a call to a D-STAR radio (the D-STAR transmit rows above, if the build has D-STAR TX) | Clean voice; the callsign shows | `tasks.free.radio` | TX-2 |
+| 7 | u136 LTO | DB25-D PRO only: update the radio with the installer (an update runs through the stub hand-over, which restores the loader's clock) | The update completes; the radio starts the new version; settings and channels stay | `crash.valid` (0) | RX |
 
 ## Any one radio: Monitor (hold) (u104)
 
