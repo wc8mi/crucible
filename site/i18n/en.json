@@ -651,7 +651,7 @@
  "flash.image.normal_text": "All the modes and features of this release, for a radio that you use to talk.",
  "flash.image.running": "On the radio",
  "flash.image.warning": "The {image} image is not for a radio that you use to talk. It leaves out modes and features: read its note above. To change back, install the Normal image. Your settings and channels stay.",
- "flash.image.back": "The radio has the {image} image now. The Normal image replaces it, so the radio no longer works as it does now. Your settings and channels stay.",
+ "flash.image.back": "The radio has the {image} image now. The Normal image replaces it: a repeater or hotspot that uses this radio stops working. Your settings and channels stay.",
  "flash.image.confirm": "I want the {image} image.",
  "flash.image.confirm_first": "Confirm the image first.",
  "flash.image.title.repeater": "Repeater",

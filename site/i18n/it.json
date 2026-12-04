@@ -651,7 +651,7 @@
  "flash.image.normal_text": "Tutte le modalità e funzioni di questa versione, per una radio che usi per parlare.",
  "flash.image.running": "Sulla radio",
  "flash.image.warning": "L'immagine {image} non è per una radio che usi per parlare. Esclude modalità e funzioni: leggi la sua nota qui sopra. Per tornare indietro, installa l'immagine Normale. Impostazioni e canali restano.",
- "flash.image.back": "La radio ha ora l'immagine {image}. L'immagine Normale la sostituisce, quindi la radio non funziona più come ora. Impostazioni e canali restano.",
+ "flash.image.back": "La radio ha ora l'immagine {image}. L'immagine Normale la sostituisce: un ripetitore o un hotspot che usa questa radio smette di funzionare. Impostazioni e canali restano.",
  "flash.image.confirm": "Voglio l'immagine {image}.",
  "flash.image.confirm_first": "Conferma prima l'immagine.",
  "flash.image.title.repeater": "Ripetitore",

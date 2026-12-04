@@ -1235,25 +1235,31 @@ const imageNow = () => (S.task === "install" || !S.data.index ? null : rel.varia
 const imagePicked = () => S.image || imageNow() || "full";
 const imageNeedsOk = () => imagesOf(S.radio).length > 0 && imagePicked() !== (imageNow() || "full");
 
-// The Image choice of a release page, for a radio with a second image: the normal one and each variant with its note.
-// A change of image (a variant on an install; another image on an update) shows a warning and a box to confirm it
+// The Image choice of a release page, for a radio with a second image: the normal one and each variant with its note,
+// as native radios (arrow keys move the pick). A change of image (a variant on an install; another image on an update)
+// shows a warning and a box to confirm it. The redraw keeps the keyboard focus where it was; the release picked stays
+// when the new image has it (releasePick)
 function imageChoice(draw) {
 	const imgs = imagesOf(S.radio);
 	if (!imgs.length) return [];
 	const pick = imagePicked(), now = imageNow();
-	const choose = (id) => { S.image = id; S.imageOk = false; S.pick = null; S.firmware = null; S.releaseError = null; draw(); };
-	const card = (id, text) => h("button", { class: "choice image-choice", type: "button", role: "radio", "aria-checked": String(pick === id),
-		onclick: () => choose(id) },
-	h("strong", {}, imageTitle(id)), now === id ? h("span", { class: "flag" }, t("flash.image.running")) : null,
-	h("span", { class: "small muted" }, text));
-	const out = [h("h3", {}, t("flash.image.heading")), h("p", { class: "small muted" }, t("flash.image.help")),
-		h("div", { class: "choice-grid", role: "radiogroup", "aria-label": t("flash.image.heading") },
+	const redraw = (sel) => { draw(); document.querySelector(sel)?.focus(); };
+	const choose = (id) => { S.image = id; S.imageOk = false; S.firmware = null; S.releaseError = null; redraw(".image-choice input:checked"); };
+	const card = (id, text) => h("label", { class: `choice image-choice${pick === id ? " picked" : ""}` },
+		h("span", { class: "image-choice-head" },
+			h("input", { type: "radio", name: "image", value: id, checked: pick === id, onchange: () => choose(id) }),
+			h("strong", {}, imageTitle(id)),
+			now === id ? h("span", { class: "release-tag release-tag-installed" }, t("flash.image.running")) : null),
+		h("span", { class: "small muted" }, text));
+	const out = [h("h3", { id: "image-heading" }, t("flash.image.heading")), h("p", { class: "small muted" }, t("flash.image.help")),
+		h("div", { class: "choice-grid image-grid", role: "radiogroup", "aria-labelledby": "image-heading" },
 			card("full", t("flash.image.normal_text")), ...imgs.map((i) => card(i.id, imageNote(i))))];
 	if (imageNeedsOk()) {
-		out.push(h("div", { class: "notice warn image-warning", role: "alert" },
+		// polite, not an alert: it is redrawn with every tick of its box
+		out.push(h("div", { class: "notice warn image-warning", "aria-live": "polite" },
 			h("p", {}, pick === "full" ? t("flash.image.back", { image: imageTitle(now) }) : t("flash.image.warning", { image: imageTitle(pick) })),
 			h("label", { class: "accept" },
-				h("input", { type: "checkbox", checked: !!S.imageOk, onchange: (e) => { S.imageOk = e.target.checked; draw(); } }),
+				h("input", { type: "checkbox", checked: !!S.imageOk, onchange: (e) => { S.imageOk = e.target.checked; redraw(".image-warning input"); } }),
 				h("span", {}, t("flash.image.confirm", { image: imageTitle(pick) })))));
 	}
 	return [h("div", { class: "image-pick" }, ...out)];
