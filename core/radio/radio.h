@@ -615,6 +615,10 @@ typedef struct {
 #endif
 	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
 				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
+	bool sat_session;	// a satellite session runs on the channel on view (satellite.md, Mode and power): the
+				// screens name the satellite (sat_index) in place of the channel. False without
+				// CONFIG_SATELLITE_TLE
+	uint8_t sat_index;	// sat_session: the tracked satellite's record (ui_svc_satellite_summary)
 	bool sat_dual_paused;	// a satellite session paused dual watch (radio_sm_satellite_prepare): the UI leaves the
 				// watch alone, the radio resumes it when the session ends. False without CONFIG_SATELLITE_TLE
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot

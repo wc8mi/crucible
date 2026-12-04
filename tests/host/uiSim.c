@@ -201,6 +201,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "satellite", "ok 6 9 ok" },
 	{ "satellite_passes_predicting", "satpredict ok 6 9" },
 	{ "satellite_tle_text", "ok 6 9 ok ctx" },
+	// A session names the satellite, not the channel, and runs it as FM (u124). The default channel (DMR): the
+	// layout check runs each shot again with worst-case content, where a stand-in P25 record (chkind) has no room
+	{ "satellite_home", "sattrack:2" },
+	{ "satellite_quick", "ok 6 9 ok quick" },	// TX freq: the uplink, not a 290 MHz offset (u128)
 #endif
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
