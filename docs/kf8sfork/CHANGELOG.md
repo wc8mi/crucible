@@ -5,20 +5,12 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.6.0, and what is queued for v0.7.0 and v0.8.0.
+v0.7.1, and what is queued for v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
 ## v0.8.0, not released yet
 
-- **Power tuning checks the factory values too** (Regula u120). The Codeplug Editor's **Power tuning...** checks the
-  table as the radio uses it, your values over the factory ones, with the radio's own rules: the range, rows that
-  rise, and every power level transmitting. An MD-9600 with a factory L row under 56 on VHF refused every store of
-  that band, and the page marked only the box you typed in. Now each box the radio would refuse is red, factory or
-  yours, with the reason and the values that pass (for example "factory 53 is below 56. L (5 W) does not transmit
-  here. Enter 56 to 60."), and **Review changes** waits until they are fixed. **Drive of each power level now**
-  shows **does not transmit** for a level the radio refuses. The radio's PATUNE INFO now tells the first row's
-  minimum (`patune.<b>.first_min`); the radio's rules are unchanged.
 - **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
   functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
   or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
@@ -61,7 +53,22 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   what **Settings > Keys > Hold Up/Down** says, as with the knob on Channel: with **Scan**, it starts or stops a scan.
   This matters most on a radio whose only Up and Down are the hand mic's keys. Dual watch is unchanged.
 
-## v0.7.0, not released yet
+## v0.7.1, December 4, 2026
+
+- **Satellite passes from any channel** (#276, Regula u124). A satellite pass started from a P25, NXDN, YSF, M17 or
+  DMR AES channel ran deaf and mute: the radio still took the channel as its digital kind, so the squelch never opened
+  and PTT was refused. A pass now runs as a plain FM channel and puts the channel back at its end.
+
+- **Power tuning checks the factory values too** (Regula u120). The Codeplug Editor's **Power tuning...** checks the
+  table as the radio uses it, your values over the factory ones, with the radio's own rules: the range, rows that
+  rise, and every power level transmitting. An MD-9600 with a factory L row under 56 on VHF refused every store of
+  that band, and the page marked only the box you typed in. Now each box the radio would refuse is red, factory or
+  yours, with the reason and the values that pass (for example "factory 53 is below 56. L (5 W) does not transmit
+  here. Enter 56 to 60."), and **Review changes** waits until they are fixed. **Drive of each power level now**
+  shows **does not transmit** for a level the radio refuses. The radio's PATUNE INFO now tells the first row's
+  minimum (`patune.<b>.first_min`); the radio's rules are unchanged.
+
+## v0.7.0, December 3, 2026
 
 - **MD-9600: five power levels, -L, L, M, H, H+** (#185, Regula u73). The 1 W level is gone. -L is the hotspot minimum
   (about 100 mW UHF, 250 mW VHF); L, M and H are the factory 5, 10 and 25 W rows; H+ is the most, 40 W and more. The
@@ -457,12 +464,12 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.6.0`](https://github.com/wc8mi/crucible/releases/tag/v0.6.0) (full release) |
-| Firmware source | `c74d2ed4` |
-| Upstream main included | `55bfb9ab` |
-| ZIP | `crucible-v0.6.0.zip` |
-| ZIP SHA-256 | `7bdf197d60a3dbb9b0fe9d208bf1b5c075e43c19685195a2bce1f59d7ea89e4c` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO (experimental), DM-36 (experimental) |
+| Version | [`v0.7.1`](https://github.com/wc8mi/crucible/releases/tag/v0.7.1) (full release) |
+| Firmware source | `5f051875` |
+| Upstream main included | `a8941a69` |
+| ZIP | `crucible-v0.7.1.zip` |
+| ZIP SHA-256 | `361967c1cab1f72c9d264d30625caef1b503edbf2af81a9e0302ce41d153d7e1` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental) |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
