@@ -1234,6 +1234,18 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
 
+// Where a channel's TX goes, after its RX frequency: a repeater's offset ("+600k"), or in a satellite session the
+// uplink itself after the arrow PTT shows ("\x82" 435.0036): a 290 MHz "offset" read as a fault (u128)
+static void sb_tx_after_rx(sbuf_t *b, const radio_view_t *v)
+{
+	if (v->sat_session) {
+		sb_str(b, GLYPH_ARROW);
+		sb_freq(b, v->ch.tx_hz);
+		return;
+	}
+	sb_split(b, v->ch.rx_hz, v->ch.tx_hz);
+}
+
 static void draw_talk(const radio_view_t *v, bool label_first)
 {
 #if CONFIG_DMR
@@ -1365,11 +1377,11 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_str(&b, " MHz");
 		if (!arrow && v->ch.tx_hz != v->ch.rx_hz) {
 			sb_chr(&b, ' ');
-			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+			sb_tx_after_rx(&b, v);
 			sb_str(&b, TEXT_ALT_NEXT);
 			sb_freq(&b, hz);
 			sb_chr(&b, ' ');
-			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+			sb_tx_after_rx(&b, v);
 		}
 		sb_str(&b, TEXT_ALT_NEXT);
 		sb_freq(&b, hz);
@@ -5222,6 +5234,8 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_SPLIT:
 		if (editing && s->entry_len > 0) {
 			sb_str(&b, "TX");	// the typed frequency is too wide for a tile: the hint row has it whole
+		} else if (v->sat_session) {
+			sb_freq(&b, v->ch.tx_hz);	// the uplink, under "TX freq" (u128)
 		} else {
 			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
 		}
