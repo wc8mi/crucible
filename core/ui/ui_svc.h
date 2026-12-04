@@ -235,6 +235,8 @@ void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1]);
 // record. False: a job is pending
 bool ui_svc_dstar_dprs(void);
 bool ui_svc_set_dstar_dprs(bool on);
+// The last message and position heard, past their calls (radio_dstar_last; Tools > D-STAR heard)
+bool ui_svc_dstar_last(radio_dstar_last_t *out);
 #if CONFIG_DSTAR_TX
 // ... and its Send D-PRS setting (dstar.md 11.4: send our position), the same way
 bool ui_svc_dstar_dprs_tx(void);

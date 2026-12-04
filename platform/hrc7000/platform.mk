@@ -25,6 +25,19 @@ STACK_IRQ += --startup-stack-symbols __startup_stack_bottom,__stack_top
 
 RTOS := third_party/FreeRTOS-Kernel
 
+# The sources common.ld places in SRAM (.ramfunc) by object file name: the modem slot engine, the split duplex BS
+# outbound and the DMR glue, which every modem interrupt runs. Under LTO an object's code moves to the link's
+# partitions and loses its name, so these are compiled without it. A by-name rule added to common.ld goes here too:
+# the placement check after each link (tools/check_ram_placement.py) fails otherwise
+HRC_RAM_BY_FILE := drivers/modem/hrc7000/hrc7000_dmr.c drivers/modem/hrc7000/hrc7000_bs.c platform/hrc7000/dmr_glue.c
+LTO_EXCLUDE += $(HRC_RAM_BY_FILE)
+# LTO inlines across files, so some tasks' deepest chains grow (make stack-check, bytes, the deepest board): radio
+# +452, host +224..280, start +208 (on one board 56 over), m17b +176. Each gets that back in words; 1,128 bytes of RTOS
+# heap in all, which the boards' heaps add (freertos_board.h) from the SRAM LTO frees (about 2 KB)
+MCU_DEFS += -DRADIO_TASK_STACK_DMR=892 -DHOSTLINK_TASK_STACK_DEBUGLINK=822 -DSTART_TASK_STACK=708 -DM17_BENCH_STACK=556u
+PLACEMENT_CHECK = python3 tools/check_ram_placement.py --map $(TARGET).map --lto $(LTO) \
+	--lto-exclude '$(LTO_EXCLUDE)' $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
+
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
 # The low SRAM below the codec window (common.ld .ram_lo, zeroed by crt0) holds the state the core marks RFOUNDRY_CPU_RAM. A
 # board whose linker script has no such section sets CPU_RAM_SECTION empty

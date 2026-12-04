@@ -13,6 +13,7 @@
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"
 #include "aprs/aprs_fmt.h"
+#include "position/maidenhead.h"
 #include "font.h"
 #include "fmt.h"
 #include "radio/tone_search.h"
@@ -427,7 +428,7 @@ static const ui_scr_def_t actions_screen = {
 static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CANNED_ON_MY_WAY, "On my way"),
 	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
 #define CANNED_N	(sizeof canned / sizeof canned[0])
-// The inbox body and composer cannot be on screen at the same time.
+// The inbox body and composer cannot be on screen at the same time (nor Tools > D-STAR heard's body, which uses it too).
 static char message_buffer[UI_MSG_TEXT_MAX + 48];
 static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
@@ -7668,7 +7669,7 @@ static const ui_scr_def_t tsearch_screen = {
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
-       T_TONE_SEARCH, T_RSSI_GRAPH, T_COUNT };
+       T_TONE_SEARCH, T_RSSI_GRAPH, T_DSTAR, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7680,7 +7681,7 @@ static bool tool_shown(uint16_t i)
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
 	       (i != T_ROOMS || CONFIG_YSF) &&
 	       (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH))) &&
-	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH);
+	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH) && (i != T_DSTAR || (feats() & UI_FEAT_DSTAR));
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7728,7 +7729,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
 					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
-					 TRN(RSSI_GRAPH_TITLE, "RSSI graph") };
+					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7854,9 +7855,127 @@ static void tools_select(uint16_t row, bool hold)
 #if CONFIG_RSSI_GRAPH
 	case T_RSSI_GRAPH: ui_push(SCR_RSSI_GRAPH, 0); break;
 #endif
+#if CONFIG_DSTAR
+	case T_DSTAR: ui_push(SCR_DSTAR_HEARD, 0); break;
+#endif
 	default: break;
 	}
 }
+
+#if CONFIG_DSTAR
+// ======================= D-STAR heard =======================
+
+// Tools > D-STAR heard (docs/spec/dstar.md 9.1): the last message heard in full, whose and how long ago; then the last
+// D-PRS position: whose, the grid, how far and which way from ours, how long ago. Both outlive their calls
+enum { DH_STATION, DH_GRID, DH_RANGE, DH_AGE, DH_COUNT };
+
+#if CONFIG_APRS && CONFIG_POSITION
+// The rows shown: whose only when the message above is another station's, the distance only when we have a position
+// too
+static uint8_t dh_rows(const radio_dstar_last_t *l, uint8_t shown[DH_COUNT], uint32_t *m, uint16_t *deg)
+{
+	uint8_t n = 0;
+	if (!l->pos)
+		return 0;
+#if CONFIG_APRS_RX
+	aprs_station_t s = { .has_pos = true, .lat = l->lat_e7, .lon = l->lon_e7 };
+	bool range = ui_svc_aprs_range(&s, m, deg);
+#else
+	bool range = false;
+	(void)m;
+	(void)deg;
+#endif
+	for (uint8_t r = 0; r < DH_COUNT; r++) {
+		if ((r != DH_RANGE || range) && (r != DH_STATION || strcmp(l->pos_my, l->msg_my) != 0))
+			shown[n++] = r;
+	}
+	return n;
+}
+#endif
+
+static uint16_t dh_count(void)
+{
+#if CONFIG_APRS && CONFIG_POSITION
+	radio_dstar_last_t l;
+	uint8_t shown[DH_COUNT];
+	uint32_t m;
+	uint16_t deg;
+	ui_svc_dstar_last(&l);
+	return dh_rows(&l, shown, &m, &deg);
+#else
+	return 0;
+#endif
+}
+
+static void dh_item(uint16_t i, ui_item_t *it)
+{
+#if CONFIG_APRS && CONFIG_POSITION
+	radio_dstar_last_t l;
+	uint8_t shown[DH_COUNT];
+	uint32_t m = 0;
+	uint16_t deg = 0;
+	ui_svc_dstar_last(&l);
+	uint8_t n = dh_rows(&l, shown, &m, &deg);
+	const char *label = "";
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (i < n ? shown[i] : DH_COUNT) {
+	case DH_STATION:
+		label = TR(DSTAR_LABEL_POSITION_OF, "Position of");
+		sb_str(&b, l.pos_my);
+		break;
+	case DH_GRID:
+		label = TR(WORD_GRID, "Grid");
+		maidenhead_format(l.lat_e7, l.lon_e7, 6, it->value);
+		break;
+	case DH_RANGE:
+		label = TR(APRS_LABEL_DISTANCE, TEXT_ALT_OPEN "Distance" TEXT_ALT_NEXT "Dist" TEXT_ALT_NEXT "" TEXT_ALT_CLOSE);
+		sb_range(&b, m, deg);
+		break;
+	case DH_AGE:
+		label = TR(APRS_LABEL_POSITION_AGE, TEXT_ALT_OPEN "Position age" TEXT_ALT_NEXT "Pos age" TEXT_ALT_CLOSE);
+		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - l.pos_ms);
+		break;
+	default: break;
+	}
+	str_copy(it->label, sizeof it->label, label);
+#else
+	(void)i;
+	(void)it;
+#endif
+}
+
+// "From N1ABC, 2m ago" and the message, wrapped
+static const char *dh_body(void)
+{
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+	char *body = message_buffer;	// the messages' screens are never up with this one: theirs
+	_Static_assert(sizeof message_buffer >= RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32, "D-STAR heard's body");
+#else
+	static char body[RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32];
+#endif
+	radio_dstar_last_t l;
+	sbuf_t b;
+
+	ui_svc_dstar_last(&l);
+	if (l.msg[0] == '\0')
+		return l.pos ? TR(DSTAR_BODY_NO_MESSAGE, "No message heard yet") :
+			TR(DSTAR_BODY_NOTHING_HEARD, "No message or position heard yet");
+	sb_init(&b, body, RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32);
+	sb_str(&b, TR(MSG_BODY_FROM, "From "));
+	sb_str(&b, l.msg_my);
+	sb_str(&b, ", ");
+	sb_age_long(&b, ui_st.now_ms - l.msg_ms);
+	sb_chr(&b, '\n');
+	sb_str(&b, l.msg);
+	return body;
+}
+
+static const ui_scr_def_t dstar_heard_screen = {
+	.name = "dstar-heard", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard"),
+	.hint = TRN(HINT_BACK, "Back"), .count = dh_count, .item = dh_item, .body = dh_body,
+};
+#endif
 
 static const ui_scr_def_t tools_screen = {
 	.name = "tools", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(TITLE_TOOLS, "Tools"),
@@ -11005,6 +11124,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_RSSI_GRAPH
 	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,
+#endif
+#if CONFIG_DSTAR
+	[SCR_DSTAR_HEARD] = &dstar_heard_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

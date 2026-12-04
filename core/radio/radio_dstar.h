@@ -29,6 +29,18 @@
 #define RADIO_DSTAR_POS		0x40u	// the caller's D-PRS position is known (the D-PRS setting on)
 #define RADIO_DSTAR_NO_CALL	0x80u	// we have no callsign to send as: PTT is refused
 
+// The last message and the last position heard, kept past their calls (docs/spec/dstar.md 9.1): a call without them
+// leaves them. Times are hal_millis() when each came in
+typedef struct {
+	char msg[RADIO_DSTAR_MSG + 1];		// "" none yet
+	char msg_my[RADIO_DSTAR_CALL + 1];	// whose message
+	uint32_t msg_ms;
+	bool pos;				// a position below
+	char pos_my[RADIO_DSTAR_CALL + 1];	// whose position
+	int32_t lat_e7, lon_e7;
+	uint32_t pos_ms;
+} radio_dstar_last_t;
+
 // The radio view's part (radio_view_t.dstar): the call heard now, or the last one. Text fields trimmed, "" not known
 typedef struct {
 	uint8_t flags;		// RADIO_DSTAR_*
@@ -89,6 +101,8 @@ void radio_dstar_retuned(void);
 bool radio_dstar_poll(radio_dstar_view_t *v);
 
 void radio_dstar_stats(radio_dstar_stats_t *out);
+// The last message and position heard, past their calls (any task). False: none read this time (out zeroed)
+bool radio_dstar_last(radio_dstar_last_t *out);
 void radio_dstar_reset_stats(void);
 #endif
 

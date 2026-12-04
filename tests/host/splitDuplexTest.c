@@ -1191,6 +1191,21 @@ static void test_tx_duty(void)
 	net(MMDVM_DMR_DATA2, 0x41, f);
 	run_ms(50);
 	CHECK(ssim.keyed);		// keys again
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	alive_ms(12000);		// the bucket under half: 10 s idle drains what the key-up added
+	// Calls at the budget's share (8 s on, 8 s off, five times: 40 s keyed at 50 %): the bucket drains between them,
+	// no trip
+	hotspot_get_stats(&st0);
+	for (int k = 0; k < 5; k++) {
+		host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+		alive_ms(8000);
+		CHECK(ssim.keyed && !hotspot_guard_cooling());
+		host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+		alive_ms(8000);
+		CHECK(!ssim.keyed);
+	}
+	hotspot_get_stats(&st1);
+	CHECK(st1.guard_duty_trips == st0.guard_duty_trips && !hotspot_guard_cooling());
 	mmdvm_end();
 	alive_ms(1000);
 	hotspot_set_guard(0, 0, 0, 0, 0);
@@ -1206,9 +1221,12 @@ static void test_tx_cwid(void)
 	uint8_t f[33];
 	int from;
 	uint32_t starts;
+	hotspot_view_t hv;
+	uint8_t fill0;
 
 	memset(&cw, 0, sizeof(cw));
 	session(&ssim_modem);
+	hotspot_set_guard(0, 0, 0, 50, 20);	// a small bucket, so the ID's seconds show in duty_fill
 	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 30, 40 }, 3) == 0);
 	alive_ms(500);
 	CHECK(ssim.bs && !ssim.keyed && (power_set == 40));
@@ -1228,6 +1246,8 @@ static void test_tx_cwid(void)
 	from = out_count;
 	host(MMDVM_SEND_CWID, call, sizeof(call));
 	CHECK(acked(MMDVM_SEND_CWID, from) && cw.calls == 1 && strcmp(cw.text, "N0CALL") == 0);
+	hotspot_get_view(&hv);
+	fill0 = hv.duty_fill;
 	CHECK(cw.power == 40);		// the role's cap, under the guard's
 	alive_ms(250);
 	CHECK(!ssim.bs && !ssim.keyed);
@@ -1246,6 +1266,8 @@ static void test_tx_cwid(void)
 	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);	// remembered
 	alive_ms(3000);
 	CHECK(!ssim.bs && !ssim.keyed);		// still the ID
+	hotspot_get_view(&hv);
+	CHECK(hv.duty_fill > fill0);		// its air time fills the guard's duty bucket (u137)
 	// The ID ends: the clock again (flag 08, an epoch), and the DMR_START sent during it keys
 	cw.busy = false;
 	alive_ms(500);
@@ -1271,6 +1293,8 @@ static void test_tx_cwid(void)
 	host(MMDVM_SEND_CWID, call, sizeof(call));
 	CHECK(nak_of(MMDVM_SEND_CWID, from) == MMDVM_NAK_WRONG_MODE && cw.calls == 1);
 	mmdvm_end();
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);			// the bucket empty again for the tests after
 }
 
 static dmr_burst_t rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc)
@@ -1896,6 +1920,42 @@ static void test_sched_cach(void)
 	CHECK(ssim.late == 0);
 }
 
+// TX_SCHED in the transmit guard's cool-down (a duty trip, u137): answered full, counted, nothing keyed
+static void test_sched_guard_cooling(void)
+{
+	hotspot_stats_t st0, st1;
+	int32_t ph;
+	uint8_t fl, ts, f[33];
+	uint32_t c, t;
+
+	session(&ssim_modem);
+	hotspot_set_guard(0, 0, 2, 50, 4);	// 4 s of continuous transmission fills it
+	hotspot_get_stats(&st0);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 30 }, 2) == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	alive_ms(5000);
+	hotspot_get_stats(&st1);
+	CHECK(!ssim.keyed && hotspot_guard_cooling() && st1.guard_duty_trips == st0.guard_duty_trips + 1);
+	// The scheduled stream in the same session (a new session would start the guard again), still in the cool-down
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3, 0, 0, SPLIT_STREAM_SCHED }, 7) == 0);
+	run_ms(100);
+	grid_t = ssim.now_us + 7300u;
+	CHECK(hotspot_guard_cooling());
+	CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+	run_ms(100);
+	epoch(&c, &t, &ts);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	uint16_t cool0 = rd16(status() + 40);
+	CHECK(sched_cmd((c + 10u) & ~1u, 1, 0x41, f) == SPLIT_SCHED_FULL);
+	const uint8_t *st = status();
+	CHECK(rd16(st + 40) == cool0 + 1u && (st[1] & SPLIT_FLAG_COOLDOWN));	// counted (STATUS 40), flag 04
+	run_ms(300);
+	CHECK(!ssim.keyed);
+	mmdvm_end();
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);
+}
+
 static void test_slew(void)
 {
 	hotspot_split_view_t v;
@@ -2120,6 +2180,7 @@ int main(void)
 	test_align();
 	test_sched();
 	test_sched_cach();
+	test_sched_guard_cooling();
 	test_slew();
 	test_rx_half();
 	test_rx_meta();

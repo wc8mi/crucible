@@ -987,3 +987,10 @@ void ui_svc_p25_parrot_view(p25_parrot_view_t *out)
 	}
 }
 #endif
+
+#if CONFIG_DSTAR
+bool ui_svc_dstar_last(radio_dstar_last_t *out)
+{
+	return radio_dstar_last(out);
+}
+#endif
