@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Speaker checks from a microphone recording (the speaker tests, test_speaker.py; README.md, "Speaker tests").
 
 A test plays a known sequence of tones and silences (a beep pattern, or a bench FM program) and records the radio's
@@ -46,6 +47,10 @@ def beep_patterns(root=ROOT):
     """The beep patterns from core/radio/beep.c, so the tests copy none: {name: [(hz, ms), ...]} with the
     debug link's names (BEEP_TX_PERMIT -> tx_permit); hz 0 is a silence, SWEEP_HZ the speaker test's sweep."""
     src = open(os.path.join(root, "core", "radio", "beep.c")).read()
+    # The tables share some tones with the signaling tone chains through macros (core/radio/sig_defaults.h)
+    defs = open(os.path.join(root, "core", "radio", "sig_defaults.h")).read().replace("\\\n", " ")
+    for name, body in re.findall(r"^#define (SIG_DEFAULT_\w+)[ \t]+(.*)$", defs, re.M):
+        src = re.sub(r"\b%s\b" % name, body, src)
     tables = {}
     for name, body in re.findall(r"static const beep_seg_t (p_\w+)\[\]\s*=\s*\{(.*?)\};", src, re.S):
         tables[name] = [(SWEEP_HZ if h == "BEEP_HZ_SWEEP" else int(h), int(m))

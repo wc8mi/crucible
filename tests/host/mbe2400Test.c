@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The 2400 bit/s MBE front end (core/mbe/mbe2400.h, docs/spec/mbe-2400.md): the frame's bit map, FEC and interleave
 // restated from the spec, the quantizer against the dequantizer, frames that play as silence, concealment sequences,
 // random frames and wild parameters through the decoder, the core's options against what they are defined to do (the
 // regenerated phases against a resonator's own), and the test voice set through the encoder and the decoder
 // (spectral distance and level against the input, clean and with bit errors). CI runs this under
-// -fsanitize=address,undefined too (make SANITIZE=1).
+// -fsanitize=address,undefined too (make SANITIZE=1). A frame sequence against mbelib's dequantizer (ISC, CREDITS.md).
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -958,6 +959,73 @@ static void test_digital_silence(void)
 	free(r);
 }
 
+// Conformance with a decoder of another origin: mbelib (ISC; github.com/szechyjs/mbelib at 9a04ed5,
+// mbe_decodeAmbe2400Parms, outside this tree) dequantized this sequence of fields, each frame predicted from the one
+// before. Its harmonic counts and log2 amplitudes (x 1000) are kept here, with its fundamental (radians per sample) and
+// voicing (bit l - 1, harmonic l). Two differences are known and allowed: mbelib's fundamental is a guess (its source
+// says so) 1.5 pitch steps under 2.1's, b0 + 0.5 where the spec has b0 - 1; and it puts a harmonic in a voicing band by
+// that fundamental, so only a harmonic both fundamentals put in the same band is compared
+static const struct {
+	uint16_t b[MBE2400_FIELDS];
+	int L;
+	double w0;
+	uint64_t v;
+	int16_t a[56];
+} MBELIB[] = {
+	{ { 0, 10, 27, 384, 42, 0, 6, 3, 0 }, 9, 0.3140488, 0x63ull,
+	  { 705, 1970, 2319, 1760, 1043, 328, -847, 920, -31 } },
+	{ { 18, 7, 40, 195, 54, 10, 13, 13, 14 }, 12, 0.2406507, 0xff8ull,
+	  { 2423, 3590, 4503, 3935, 4191, 3597, 2286, 2288, 2010, 2059, 1549, 1901 } },
+	{ { 37, 12, 59, 448, 52, 2, 8, 6, 4 }, 16, 0.1816998, 0xffull,
+	  { 4887, 6771, 6835, 7762, 7513, 7230, 7289, 6277, 4663, 4333, 3137, 4940,
+	   4376, 4303, 2286, 2184 } },
+	{ { 9, 2, 28, 214, 34, 3, 15, 5, 4 }, 10, 0.2749110, 0xe0ull,
+	  { 4765, 6511, 6016, 6127, 5417, 4413, 3536, 3377, 3293, 2112 } },
+	{ { 52, 11, 46, 349, 12, 12, 13, 9, 12 }, 20, 0.1455502, 0xffc1full,
+	  { 5742, 5533, 6614, 7546, 6218, 5308, 4031, 4510, 5833, 5947, 5806, 5792,
+	   5739, 5752, 3987, 3673, 2832, 1821, 1755, 1114 } },
+	{ { 27, 14, 35, 116, 12, 12, 8, 0, 2 }, 13, 0.2106600, 0x7ffull,
+	  { 4219, 5677, 7086, 5478, 3860, 3748, 4469, 6220, 5699, 4213, 3964, 4046,
+	   2396 } },
+	{ { 4, 4, 43, 159, 34, 3, 2, 11, 2 }, 9, 0.2960097, 0x1cull,
+	  { 5473, 7352, 4849, 4782, 6219, 7061, 4476, 4899, 2701 } },
+	{ { 44, 1, 53, 447, 56, 4, 7, 6, 6 }, 18, 0.1638306, 0x3c000ull,
+	  { 8272, 7857, 8232, 7455, 6125, 5229, 5059, 4910, 4565, 5264, 6003, 7786,
+	   6339, 5153, 4500, 4935, 3968, 2079 } },
+};
+
+static void test_mbelib_frames(void)
+{
+	mbe2400_state_t s;
+	mbe_params_t p;
+	double step = pow(2, 0.021336 * 1.5);
+
+	mbe2400_state_reset(&s);
+	for (unsigned f = 0; f < sizeof MBELIB / sizeof MBELIB[0]; f++) {
+		int worst = 0, nv = 0;
+
+		memset(&p, 0, sizeof p);
+		CHECK(mbe2400_unpack(&s, MBELIB[f].b, &p) == MBE2400_FRAME_OK, "mbelib frame %u: not a voice frame", f);
+		CHECK(p.L == MBELIB[f].L, "mbelib frame %u: L %d, mbelib %d", f, p.L, MBELIB[f].L);
+		double w0 = p.w0 * 2 * M_PI / 4294967296.0;
+
+		CHECK(fabs(w0 / (MBELIB[f].w0 * step) - 1) < 1e-3, "mbelib frame %u: w0 %.5f, mbelib %.5f", f, w0, MBELIB[f].w0);
+		for (int l = 1; l <= p.L && l <= MBELIB[f].L; l++) {
+			int d = abs(p.a[l - 1] * 1000 / 2048 - MBELIB[f].a[l - 1]);
+
+			if (d > worst)
+				worst = d;
+			if ((int)(l * 16 * w0 / (2 * M_PI)) == (int)(l * 16 * MBELIB[f].w0 / (2 * M_PI))) {
+				CHECK(p.v[l - 1] == ((MBELIB[f].v >> (l - 1)) & 1), "mbelib frame %u: harmonic %d voicing", f, l);
+				nv++;
+			}
+		}
+		// Q11 against thousandths: rounding alone is up to 1.5
+		CHECK(worst <= 3, "mbelib frame %u: log2 amplitude off by %d / 1000", f, worst);
+		CHECK(nv >= p.L / 2, "mbelib frame %u: %d harmonics' voicing compared", f, nv);
+	}
+}
+
 int main(void)
 {
 	test_silence_frame();
@@ -969,6 +1037,7 @@ int main(void)
 	test_voicing();
 	test_other_frames();
 	test_quantizer();
+	test_mbelib_frames();
 	test_core_options();
 	test_regen_phase();
 	test_concealment();

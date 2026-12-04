@@ -302,6 +302,46 @@ static void testQueue(void)
 	m17_voice_end();
 }
 
+// The mic gate (radio-features.md 4): a block the radio mutes (a beep the mic heard: mic NULL) is encoded as digital
+// silence, whatever the mic held, and counted in tx_mic_muted; it leaves the leveler and the peak alone. The first
+// block after the gate is the mic's again. A new transmission starts the count afresh
+static void testMicGate(void)
+{
+	int16_t spk[M17_VOICE_SAMPLES], tone[M17_VOICE_SAMPLES], z[M17_VOICE_SAMPLES] = { 0 };
+	uint8_t bits[M17_VOICE_BYTES], ref[M17_VOICE_BYTES];
+	m17_voice_stats_t st;
+	bool same = true;
+
+	for (int k = 0; k < M17_VOICE_SAMPLES; k++)
+		tone[k] = (int16_t)(12000.0 * sin(2.0 * M_PI * 1000.0 * k / 8000.0));	// a talk permit's 1 kHz
+	m17_voice_begin(&vmem);
+	m17_voice_tx(true);
+	c2fxp_encoder_init(&ref_enc);
+	for (int b = 0; b < 6; b++) {
+		m17_voice_block(NULL, spk);	// muted: the beep's blocks
+		c2fxp_encode(&ref_enc, ref, z);
+		CHECK(m17_voice_tx_next(bits), "muted block %d encoded", b);
+		same = same && !memcmp(bits, ref, sizeof bits);
+	}
+	CHECK(same, "muted blocks are the encoder's silence");
+	m17_voice_stats(&st);
+	CHECK(st.tx_mic_muted == 6 && st.tx_mic_peak == 0 && st.tx_gain_q16 == TX_LEVEL_UNITY,
+	      "muted %u, peak %u, gain %u", st.tx_mic_muted, st.tx_mic_peak, st.tx_gain_q16);
+	// The first word after the gate goes to the encoder
+	m17_voice_block(tone, spk);
+	c2fxp_encode(&ref_enc, ref, z);
+	CHECK(m17_voice_tx_next(bits) && memcmp(bits, ref, sizeof bits) != 0, "the first word is encoded");
+	m17_voice_stats(&st);
+	CHECK(st.tx_mic_muted == 6 && st.tx_mic_peak >= 11000, "muted %u, peak %u", st.tx_mic_muted, st.tx_mic_peak);
+	m17_voice_tx(false);
+	m17_voice_tx(true);
+	m17_voice_block(tone, spk);
+	m17_voice_stats(&st);
+	CHECK(st.tx_mic_muted == 0, "a new transmission: muted %u", st.tx_mic_muted);
+	m17_voice_tx(false);
+	m17_voice_end();
+}
+
 // The silence frame the engine fills with is what the encoder settles to on digital silence, and decodes near silent
 static void testSilence(void)
 {
@@ -725,6 +765,7 @@ int main(void)
 	testSpeech();
 	testQueue();
 	testSilence();
+	testMicGate();
 	testLevel();
 	testDcOffset();
 	testMicPace();

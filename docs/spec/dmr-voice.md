@@ -249,7 +249,7 @@ Measured on air with the SDR bench and checked against a reference decoder used 
 | Part | Layout |
 |---|---|
 | Voice LC | FID 0x10, service options 0x40 (privacy) |
-| PI header | octet 0 algorithm ID (0x25), 1 not interpreted (0x10 sent), 2 key ID, 3-6 MI (most significant octet first), 7-9 not interpreted on RX (`00 00 01` seen on a call to TG 1; we send the destination ID there, which gives the same bytes for TG 1, unconfirmed for other targets), then the CRC. One per over |
+| PI header | octet 0 algorithm ID (0x25), 1 not interpreted (0x10 sent), 2 key ID, 3-6 MI (most significant octet first), 7-9 not interpreted on RX (`00 00 01` seen on a call to TG 1; we send the destination ID there, which gives the same bytes for TG 1, unconfirmed for other targets), then the CRC. Two identical copies per over (`DMR_CALL_TX_PI_HEADERS`) |
 | MI words | w0 = the PI header's MI; each next word is 32 steps of the LFSR x^32 + x^22 + x^2 + x + 1 (shift left, new bit 0 = bits 31, 21, 1 and 0 XORed). Its period is 2^32 - 1 (`dmrAesTest` checks it from the step matrix) |
 | IV | superframe s (0 = the one after the PI header): w(s) w(s+1) w(s+2) w(s+3), 128 bits |
 | Keystream | AES-256 in OFB mode from the IV; the first 16 octets are not used |
@@ -273,8 +273,9 @@ header was missed has no MI and is not played until the next over (reading the M
 A conventional AES channel selects its own persistent system and PI key ID
 ([channel-modes.md](channel-modes.md) section 4). A missing or invalid traffic key inhibits transmit (`aes_key`).
 
-TX: on an AES channel whose key is present, our overs carry FID 0x10 and the privacy option in the voice LC, one PI
-header after the voice LC headers, and every voice burst encrypted from burst A of superframe 0
+TX: on an AES channel whose key is present, our overs carry FID 0x10 and the privacy option in the voice LC, two
+identical PI headers after the voice LC headers (a receiver that loses the first still gets the MI before burst A), and
+every voice burst encrypted from burst A of superframe 0
 (`dmr_call_config_t.tx_crypt_alg`, `tx_crypt_key_id`, `crypt_mi`). The PI header goes to the modem with its CRC
 (masked 0x6969) as a host CRC burst; a modem that makes its own CRC must use the PI mask. On an AES channel
 `tx_crypt_required` is set whether the key loaded or not: the call stack itself refuses an over it can't encrypt (no
@@ -360,6 +361,9 @@ codec bits.
 * `ambeVoiceSetEncodeOptions` may be called from any task. The audio callback hands the options to the vocoder before
   the next frame it encodes, so every codec call of a frame uses the same options. The board keeps them across
   `reset()`, so a new transmission starts with the options in force.
+* Ahead of all this, the board's analog Mic input step sets the level the ADC sees ([radio-features.md](radio-features.md)
+  3.6). With Mic input auto on (`CONFIG_MIC_AUTO`), each raw mic block also feeds its loop, which steps the analog
+  gain down on a clip and toward -25 dBFS on speech; the leveler then works on a block that did not clip.
 * The options are read at start-up from the settings and on every change (`ui_svc_apply`). With AGC on, the mic gain
   is step 5, the board's levels (FM too on a radio whose board sets the gain), and Mic gain is dimmed, showing "AGC".
 * Voice is simplex: while a transmission runs, nothing is decoded. A call still being heard goes on as silence, and
@@ -369,23 +373,13 @@ codec bits.
 * Each board's codec mapping is on its `codec-<id>.md` page ("Encode flags"). Boards with an AMBE+2 host share
   `drivers/vocoder/ambe2_flags.h`.
 
-### 6.1 A tone in place of the microphone
+### 6.1 A tail after PTT
 
-`ambeVoiceTxTone` (`ambeVoice.h`, radio task) hands the audio callback a tone sequence of up to `SIG_AIR_STEPS` steps (`SIG_STEPS` and a guard of silence, `SIG_AIR_GUARD_MS`)
-([radio-features.md](radio-features.md) 4.3). From the next block of a transmission (the first, if it has not started)
-the encoder gets the generated tone instead of the microphone, after the mic gain. While it plays the encode options are
-`VOCODER_OPT_TONE_FRAMES` set and `VOCODER_OPT_NOISE_REDUCTION` cleared, and the options in force come back after it.
-
-* The encoder waits for room in its queue (`AMBE_VOICE_QUEUE`) before each block of the tone, instead of letting the
-  queue overflow, so a tone longer than the headers' time is not cut.
-* `final`: the microphone stays muted after the tone until the transmission ends.
-* `dmr_voice_source_t.busy` tells the call stack the tone's frames are not all pulled yet. After PTT is let go the stack
-  then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the over
-  with the terminator. A time-out ends it at once.
-* `ambeVoiceTxToneCancel` drops a request, and the source's `end` does it too: a request for a transmission that never
-  went on air is not played in the next one. `busy` is false while no transmission runs.
-* The tone's amplitude is fixed (`TONE_AMP_Q15`). It is not checked on air, nor how other makes of radio play a tone
-  frame.
+`dmr_voice_source_t.busy` (optional) tells the call stack the source still has voice to send after PTT is let go. The
+stack then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the
+over with the terminator. A time-out ends it at once. The AMBE voice glue sets no `busy`: Crucible removed its tone in
+place of the microphone, since digital signaling tones play on the speaker only
+([radio-features.md](radio-features.md) 4.3).
 
 ## 7. Observing it
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 ## Firmware build, one tree for every radio:
 ##
 ##   make BOARD=<radio>         -> build/<radio>/rfoundry_<radio>.{elf,bin,map}, plus rfoundry_<radio>_codec.bin when the
@@ -82,6 +83,10 @@ ifeq ($(filter $(APRS_TOCALL_ID),1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O
 $(error boards/$(BOARD)/board.toml: aprs_tocall "$(APRS_TOCALL_ID)" is not one character 1-9 or A-Z (docs/dev/board-registry.md))
 endif
 MCU_DEFS += -DAPRS_TOCALL_ID='"$(APRS_TOCALL_ID)"'
+# The fastest APRS receive audio the board gives (board.afsk rx_rate_hz; the audio mux's copy is 8 kHz): sizes the
+# demodulator's bit of input (core/aprs/afsk.h). A board with a faster receive path sets it in its board.mk
+AFSK_RATE_MAX ?= 9600
+MCU_DEFS += -DAFSK_RATE_MAX=$(AFSK_RATE_MAX)u
 
 BUILD := build/$(BOARD)$(if $(VARIANT),-$(VARIANT))$(OPTION_SUFFIX)
 TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
@@ -127,6 +132,9 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_MDC1200),y)
+CORE_DIRS += core/mdc
+endif
 ifeq ($(CONFIG_YSF),y)
 CORE_DIRS += core/ysf
 endif
@@ -141,6 +149,9 @@ PLATFORM_3P_SRC += $(M17_CODEC_SRC)
 endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
+endif
+ifeq ($(CONFIG_DSTAR),y)
+CORE_DIRS += core/dstar
 endif
 ifeq ($(CONFIG_POSITION),y)
 CORE_DIRS += core/position

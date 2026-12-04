@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // Bell 202 AFSK, 1200 baud, mark 1200 Hz / space 2200 Hz (docs/spec/aprs.md 4), on PCM samples:
 //   - the modulator turns a tone sequence (hdlc.h) into phase continuous audio at any sample rate; boards that send
 //     PCM to their modulator use it, and the host tests use it to make test signals and WAV files
@@ -21,7 +23,11 @@
 #define AFSK_BAUD		1200u
 #define AFSK_MARK_HZ		1200u
 #define AFSK_SPACE_HZ		2200u
-#define AFSK_WIN_MAX		48u	// correlator length limit: one bit at up to 57.6 kHz
+// The fastest receive rate the demodulator takes: the build's (Makefile), else one bit's 48 samples at 57.6 kHz
+#ifndef AFSK_RATE_MAX
+#define AFSK_RATE_MAX		57600u
+#endif
+#define AFSK_WIN_MAX		((AFSK_RATE_MAX + AFSK_BAUD / 2u) / AFSK_BAUD)	// correlator length limit: one bit
 
 typedef struct {
 	uint32_t rate;
@@ -34,6 +40,9 @@ void afsk_mod_init(afsk_mod_t *m, uint32_t rate);
 // Audio for bits [m->bit, nbits) of tones, up to max samples at amplitude amp. Returns the samples written; call
 // again until it returns 0
 size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, int16_t *out, size_t max);
+// The same with other tones at 1200 baud (MDC-1200: mark 1200 Hz, space 1800 Hz). afsk_mod is this with Bell 202's
+size_t afsk_mod_fsk(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, uint16_t mark_hz,
+		    uint16_t space_hz, int16_t *out, size_t max);
 
 // A frame the demodulator found (FCS good): bytes without the FCS
 typedef void (*afsk_frame_fn)(const uint8_t *frame, size_t n, void *ctx);
@@ -43,8 +52,7 @@ typedef void (*afsk_frame_fn)(const uint8_t *frame, size_t n, void *ctx);
 // One decision path: its correlators, clock and HDLC decoder
 typedef struct {
 	int32_t hp_x[2], hp_y[2];	// the input high pass's two stages (the high passed path)
-	int32_t ring[4][AFSK_WIN_MAX];	// x cos / x sin for mark, then space
-	int32_t sum[4];
+	int32_t sum[4];			// x cos / x sin for mark, then space, over the last bit
 	uint32_t peak_mark, peak_space;
 	int32_t pll;
 	bool last_mark;
@@ -59,7 +67,13 @@ typedef struct {
 	uint8_t decay_shift;
 	int32_t pll_step;
 	int32_t hp_a;			// the high pass stages: y = a (y + x - x[-1]), a in Q15
+	uint32_t back_mark, back_space;	// the oscillators' phase one bit (win samples) back
 	afsk_path_t path[AFSK_PATHS];
+	// The last bit's input of each path, not its four products: the product leaving a sum is made again from the
+	// sample and the oscillator one bit back, the same arithmetic as when it went in. The received path is the
+	// sample itself; the high passed one can swing past int16
+	int16_t hist_rx[AFSK_WIN_MAX];
+	int32_t hist_hp[AFSK_WIN_MAX];
 	uint8_t last_fcs[2];		// the last frame delivered, so the other path's copy of it is dropped
 	size_t last_len;
 	uint32_t last_at;		// sample count when it was delivered

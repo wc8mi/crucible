@@ -46,6 +46,11 @@ typedef enum {
 	KEYFN_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (FM: the squelch held open; DMR: digital monitor)
 	KEYFN_BACK,		// ordinary Back; long press follows the normal Home navigation
 	KEYFN_YSF_ROOMS,	// the Rooms page (CONFIG_YSF; on a YSF channel)
+	KEYFN_KNOB_ZONE,	// the encoder on Home steps zones, and back (a radio with an encoder; not saved)
+	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone (a radio with an encoder)
+	KEYFN_SATELLITE,	// Tools > Satellite, or the live screen while tracking (CONFIG_SATELLITE_TLE)
+	KEYFN_QUICK,		// quick settings, as the QUICK key's press (a press only: a held QUICK is the key lock)
+	KEYFN_OK,		// OK, as the OK key: a press is OK, a hold a held OK
 	KEYFN_COUNT
 } keyfn_t;
 
@@ -65,6 +70,17 @@ void keyassign_set(uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold, uin
 // holds base_len entries
 void keyassign_build(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
 		     const uint16_t slots[KEYASSIGN_SLOTS], keymap_entry_t *out);
+// Whether a key of the key map in use sends action on a press or long press: keyassign_build's side keys, and on Home
+// the home keys (roles after the side keys) with their functions. A key left on Default counts with what the board
+// gives it (a board whose key defaults to Selector toggle shows Knob sticky, docs/spec/ui.md)
+bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
+		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
+// The same for a press only: whether a key still sends action on a press on Home (a radio whose QUICK key was given
+// another function there still reaches quick settings through another key, as a microphone's second QUICK key or a
+// side key set to Quick menu)
+bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
+			   uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
+			   const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
 // Then the home keys (home_keys, home_count of them, roles from first_role): one with a function in either slot sends
 // ACT_HOME_KEY_1 + i on a press and a long press (repeat kept), for the UI to turn into the function on Home or the
 // key's own action elsewhere (keyassign_home_event). out holds base_len entries
@@ -73,6 +89,11 @@ void keyassign_build_home(keymap_entry_t *out, uint8_t base_len, const uint8_t *
 // What a home key's event (ACT_HOME_KEY_1 + i) does: on Home its role's function (Default: the key's own action,
 // Nothing: none; a long press's repeats send nothing when it has a function), elsewhere the key's own action in base.
 // The action, ACT_NONE for nothing
+// Whether a home key whose own action is action (its press, or its long press with hold) does a function of its own
+// there on Home, so the key no longer sends action on Home: the UI then offers that action another way (a moved QUICK
+// press opens quick settings on a long OK, docs/spec/ui.md 3.1)
+bool keyassign_home_moves(const keymap_entry_t *base, uint8_t base_len, const uint8_t *home_keys, uint8_t home_count,
+			  uint8_t first_role, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action, bool hold);
 uint8_t keyassign_home_event(uint8_t action, uint8_t gesture, bool home, const keymap_entry_t *base, uint8_t base_len,
 			     const uint8_t *home_keys, uint8_t home_count, uint8_t first_role,
 			     const uint16_t slots[KEYASSIGN_SLOTS]);

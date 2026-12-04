@@ -18,6 +18,7 @@
 #if CONFIG_M17
 #include "m17/m17_call.h"
 #endif
+#include "dstar/dstar_air.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -90,6 +91,11 @@ static void make_pulse(double *h, int osr, uint8_t shape, double alpha)
 			else
 				v = (sin(M_PI * x * (1 - alpha)) + 4 * alpha * x * cos(M_PI * x * (1 + alpha))) /
 				    (M_PI * x * (1 - (4 * alpha * x) * (4 * alpha * x)));
+		} else if (shape == AIR_SHAPE_GAUSS) {
+			// A square pulse through a Gaussian filter of bandwidth BT x the rate (alpha is BT)
+			double sd = sqrt(log(2.0)) / (2 * M_PI * alpha * rate) * sqrt(2.0), T = 1.0 / rate;
+
+			v = 0.5 * (erf((t + T / 2) / sd) - erf((t - T / 2) / sd));
 		} else {
 			v = abs(i - SPAN * osr) * 2 < osr ? 1 : 0;	// a square pulse
 		}
@@ -1173,6 +1179,125 @@ static void testM17(void)
 }
 #endif
 
+// ── D-STAR: two levels at 4800, Gaussian BT 0.5 as the standard sends it, and the chips' root raised cosine 0.2 ──
+#define DSTAR_HDR_AT	(DSTAR_PREAMBLE_BITS - 9u)	// the header pattern's first symbol
+#define DSTAR_VOICE_AT	(DSTAR_PREAMBLE_BITS + DSTAR_HDR_SYNC_BITS + DSTAR_HDR_AIR_BITS)
+
+// A transmission: preamble, frame sync, a random header, `sf` superframes of random voice and slow data with the data
+// sync in each frame 0. inv: every symbol inverted
+static void dstar_stream(const air_profile_t *p, uint32_t sf, bool inv)
+{
+	static const uint16_t fsync = 0x7650;	// 111 0110 0101 0000, 15 bits
+	uint32_t n = DSTAR_VOICE_AT + sf * DSTAR_SYNC_EVERY;
+
+	air_n = 0;
+	for (uint32_t k = 0; k < DSTAR_PREAMBLE_BITS; k++)
+		air[air_n++] = (k & 1) ? 3 : 1;
+	for (uint32_t k = 0; k < DSTAR_HDR_SYNC_BITS; k++)
+		air[air_n++] = ((fsync >> (14 - k)) & 1) ? 1 : 3;
+	while (air_n < n)
+		air[air_n++] = (uint8_t)(rng() & 2) | 1;
+	for (uint32_t f = 0; f < sf; f++)
+		for (uint8_t i = 0; i < 24; i++)
+			air[DSTAR_VOICE_AT + f * DSTAR_SYNC_EVERY + DSTAR_VOICE_BITS + i] = air_sym_get(p->sync[DSTAR_SID_DATA].syms, i);
+	if (inv)
+		for (uint32_t k = 0; k < air_n; k++)
+			air[k] ^= 2;
+}
+
+// Symbols out against the air, aligned on the first sync found (the header pattern, or a data sync placed by its time)
+static bool dstar_compare(const air_profile_t *p, uint32_t *nerr, uint32_t *ncmp, double *rms)
+{
+	bool data = out_nsync && out_sync[0].id >= DSTAR_SID_DATA;
+
+	return compare(p, data ? DSTAR_VOICE_AT + DSTAR_VOICE_BITS : DSTAR_HDR_AT, data ? DSTAR_SYNC_EVERY : 0, nerr, ncmp, rms);
+}
+
+static void testDstar(void)
+{
+	static const air_profile_t dstar = DSTAR_AIR_PROFILE;
+	// Noise in counts at 2000 counts/kHz (the outer level is 1200 Hz, 2400 counts): none, about 1 % of symbols wrong,
+	// and about 2-4 % (the modeled channels differ: the share is printed)
+	static const struct { double sigma; double ser_max; unsigned syncs_min; } noise[] = {
+		{ 0, 0, 6 }, { 1000, 0.03, 4 }, { 1200, 0.06, 1 },
+	};
+	static const struct { uint8_t shape, param; double hi_hz; const char *what; } chan[] = {
+		{ AIR_SHAPE_GAUSS, 50, 3400, "GMSK, 3.4 kHz tap" },
+		{ AIR_SHAPE_GAUSS, 50, 3000, "GMSK, 3.0 kHz tap" },
+		{ AIR_SHAPE_RRC, 20, 3400, "RRC 0.2, 3.4 kHz tap" },
+		{ AIR_SHAPE_RRC, 20, 3000, "RRC 0.2, 3.0 kHz tap" },
+	};
+	hal_baseband_t bb;
+	air_softmodem_t m;
+
+	// The fit: the band reaches 0.55 x 4800 (2640 Hz) and starts under 4800 / 20 (240 Hz)
+	memset(&bb, 0, sizeof bb);
+	bb.rx_start = (bool (*)(void))abort;
+	bb.rx_read = (uint16_t (*)(int16_t *, uint16_t))abort;
+	bb.rx_channels = 1;
+	bb.rx_rate_hz = 8000;
+	bb.rx_hi_hz = 3000;
+	CHECK(air_softmodem_rx_fit(&dstar, &bb) != 0, "D-STAR on a 0-3000 Hz tap");
+	bb.rx_lo_hz = 240;
+	CHECK(air_softmodem_rx_fit(&dstar, &bb) != 0, "D-STAR on a 240 Hz corner");
+	bb.rx_lo_hz = 300;
+	CHECK(air_softmodem_rx_fit(&dstar, &bb) == 0, "D-STAR: a 300 Hz corner sags a run of one level");
+	bb.rx_lo_hz = 0;
+	bb.rx_hi_hz = 2600;
+	CHECK(air_softmodem_rx_fit(&dstar, &bb) == 0, "D-STAR: 2.6 kHz is under 0.55 x 4800");
+
+	// A transmission of 5 superframes (the header pattern and 5 data syncs), upright and inverted, clock 40 ppm off
+	for (unsigned c = 0; c < sizeof chan / sizeof chan[0]; c++) {
+		air_profile_t tx = dstar;
+
+		tx.shape = chan[c].shape;
+		tx.shape_param = chan[c].param;
+		for (unsigned inv = 0; inv < 2; inv++) {
+			dstar_stream(&dstar, 5, inv != 0);
+			modulate(&tx, inv ? 40 : -40);
+			for (unsigned k = 0; k < sizeof noise / sizeof noise[0]; k++) {
+				uint32_t nerr = 0, ncmp = 0, ndata = 0;
+				double rms = 0;
+				bool hdr = false;
+
+				sample_tap(8000, 7 + k, chan[c].hi_hz, 2000, 300, noise[k].sigma);
+				CHECK(air_softmodem_rx_open(&m, &dstar, 8000, 2000, on_chunk, NULL), "open D-STAR");
+				out_reset();
+				feed(&m, 8000, 0, tap_n, 256);
+				for (uint8_t i = 0; i < out_nsync; i++) {
+					uint8_t id = out_sync[i].id;
+
+					CHECK(DSTAR_SID_INVERTED(id) == (inv != 0), "%s: sync id %u in the %s signal", chan[c].what, id, inv ? "inverted" : "upright");
+					if (id < DSTAR_SID_DATA)
+						hdr = true;
+					else
+						ndata++;
+				}
+				CHECK(dstar_compare(&dstar, &nerr, &ncmp, &rms), "%s, noise %.0f: no sync", chan[c].what, noise[k].sigma);
+				if (!inv)
+					printf("  D-STAR %s, noise %4.0f: header %s, %u of 5 data syncs, symbol errors %u of %u (%.2f %%), soft RMS %.1f\n",
+					       chan[c].what, noise[k].sigma, hdr ? "found " : "missed", ndata, nerr, ncmp,
+					       ncmp ? 100.0 * nerr / ncmp : 0, rms);
+				CHECK(hdr || k != 0, "%s, %s: the header pattern missed", chan[c].what, inv ? "inverted" : "upright");
+				CHECK((hdr ? 1u : 0u) + ndata >= noise[k].syncs_min, "%s, noise %.0f: %u syncs", chan[c].what, noise[k].sigma, (hdr ? 1u : 0u) + ndata);
+				CHECK(ncmp > 2000 && (double)nerr / ncmp <= noise[k].ser_max, "%s, noise %.0f: %u errors in %u",
+				      chan[c].what, noise[k].sigma, nerr, ncmp);
+			}
+		}
+	}
+	// Noise alone, 30 s, with a known and an unknown scale: no sync
+	for (uint8_t k = 0; k < 2; k++) {
+		air_softmodem_rx_open(&m, &dstar, 8000, k ? 0 : 2000, on_chunk, NULL);
+		out_reset();
+		for (uint8_t rep = 0; rep < 30; rep++) {
+			for (uint32_t i = 0; i < 8000; i++)
+				tap[i] = (int16_t)lround(3000 * gauss());
+			air_softmodem_rx(&m, tap, 8000, T0 + rep * 1000000u);
+		}
+		CHECK(out_nsync == 0, "D-STAR, noise only (%u): %u syncs", k, out_nsync);
+	}
+}
+
 int main(void)
 {
 	testFit();
@@ -1187,6 +1312,7 @@ int main(void)
 	testAdapt();
 	testNotchAfterNoise();
 #endif
+	testDstar();
 #if CONFIG_M17
 	testM17();	// last: it moves the noise generator the others' expected values were taken with
 #endif

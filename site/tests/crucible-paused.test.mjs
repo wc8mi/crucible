@@ -69,7 +69,7 @@ test("the flasher marks a paused radio experimental and names its last release",
 test("the Codeplug Editor keeps a paused radio, with a note that some features might be broken", () => {
 	const ed = src("../static/js/editor/app.js");
 	assert.match(ed, /const pausedRadio = \(x\) => S\.radios\.find\(\(r\) => r\.id === x\?\.radio && \(r\.paused \|\| r\.experimental\)\)/);
-	assert.match(ed, /targetPicker\(\),\n\t\tpausedNote\(\),/, "the note under the toolbar");
+	assert.match(ed, /targetPicker\(\) \?\? "",\n\t\tpausedNote\(\) \?\? "",/, "the note under the toolbar");
 	assert.match(ed, /t\("editor\.target\.paused", \{ radio: r\.name \}\)/);
 	for (const [lang, cat] of catalogs) {
 		assert.match(cat["editor.target.paused"] || "", /\{radio\}/, `${lang}: editor.target.paused`);

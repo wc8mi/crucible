@@ -90,6 +90,9 @@ bool radio_ysf_fits(void) { return true; }
 #if CONFIG_M17
 bool radio_m17_fits(void) { return true; }
 #endif
+#if CONFIG_DSTAR
+bool radio_dstar_fits(void) { return true; }
+#endif
 
 static uint32_t radio_type(void) { return 8; }
 static const hal_cps_t cps_info = { .radio_type = radio_type };
@@ -97,7 +100,8 @@ static band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000
 #ifdef SIM_RADIO_H
 const board_t board = { .name = SIM_NAME, .bands = bands, .band_count = 2, .flash = &sim_flash, .cps = &cps_info,
 			.power_count = SIM_POWER_COUNT, .power_names = sim_power_names, .power_bands = SIM_POWER_BANDS,
-			.power_band_count = SIM_POWER_BAND_COUNT, .power_default = SIM_POWER_DEFAULT };
+			.power_band_count = SIM_POWER_BAND_COUNT, .power_default = SIM_POWER_DEFAULT,
+			.power_bytes = SIM_POWER_BYTES };
 static const char *board_name = SIM_NAME;
 #else
 const board_t board = { .name = "sim", .bands = bands, .band_count = 2, .power_count = 9, .flash = &sim_flash,

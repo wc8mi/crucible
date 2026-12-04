@@ -66,6 +66,9 @@
 #include "ysf/ysf_codeplug.h"
 #include "radio/radio_ysf.h"
 #endif
+#if CONFIG_DSTAR
+#include "dstar/dstar_codeplug.h"
+#endif
 #if CONFIG_KEY_ASSIGN
 #include "input/input.h"
 #include "input/input_engine.h"
@@ -140,6 +143,12 @@ static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
 #endif
 
+// A stored knob job (settings.h SETTINGS_KNOB_*): 3, kept for a fourth job, reads Channel until it has one
+static int32_t knob_job_of(unsigned v)
+{
+	return v < UI_KNOB_JOBS ? (int32_t)v : UI_KNOB_CHANNEL;
+}
+
 #if CONFIG_DMR
 static bool dmr_id_post(uint32_t id);	// a job: the codeplug write is the housekeeping task's
 #endif
@@ -188,6 +197,13 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_REPLY_S:
 		radio_get_settings(&rs);
 		return ui_svc_reply_shown(&rs);
+#if CONFIG_MDC1200
+	case UI_SET_MDC_ID:
+	case UI_SET_MDC_WHEN:
+	case UI_SET_MDC_ROGER:
+		radio_get_settings(&rs);
+		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : id == UI_SET_MDC_WHEN ? rs.fm_mdc_when : rs.fm_mdc_roger;
+#endif
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
 		radio_get_settings(&rs);
@@ -219,6 +235,16 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.bcast_step == RADIO_BCAST_STEP_100 ? 100 : 200;
 #endif
+#if CONFIG_SQL_TONE_HOLD
+	case UI_SET_TONE_HOLD:
+		radio_get_settings(&rs);
+		return rs.tone_hold;
+	case UI_SET_SQL_FLOOR_VHF:
+	case UI_SET_SQL_FLOOR_UHF:
+		radio_get_settings(&rs);	// 0 (not set) only outside On-Manual, where the row is hidden
+		return rs.sql_floor_dbm[id - UI_SET_SQL_FLOOR_VHF] != 0 ? rs.sql_floor_dbm[id - UI_SET_SQL_FLOOR_VHF] :
+		       RADIO_FLOOR_SEED_DBM;
+#endif
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
 		radio_get_settings(&rs);
@@ -226,7 +252,10 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 #if CONFIG_SIG_TONES
 	case UI_SET_SIG_DMR ... UI_SET_SIG_DMR_LAST:
 		radio_get_settings(&rs);
-		return rs.sig_dmr[id - UI_SET_SIG_DMR];
+		// digital tones are local only: a stored on air or speaker + air shows as what plays, the speaker (radio_sm.c
+		// sig_out)
+		return rs.sig_dmr[id - UI_SET_SIG_DMR] == SIG_OUT_AIR || rs.sig_dmr[id - UI_SET_SIG_DMR] == SIG_OUT_BOTH ?
+		       SIG_OUT_LOCAL : rs.sig_dmr[id - UI_SET_SIG_DMR];
 	case UI_SET_SIG_FM ... UI_SET_SIG_FM_LAST:
 		radio_get_settings(&rs);
 		return rs.sig_fm[id - UI_SET_SIG_FM];
@@ -325,6 +354,17 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 	case UI_SET_CLICK_SUPPRESS:
 		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
+	case UI_SET_KNOB_HOME:
+		return knob_job_of((SETTINGS_FIELD(trim_flags) & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT);
+	case UI_SET_KNOB_STICKY:
+		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_STICKY) != 0;
+	case UI_SET_KNOB_JOB:
+		return knob_job_of((SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_JOB_MASK) >> SETTINGS_KNOB_JOB_SHIFT);
+	case UI_SET_SPEAKER:
+		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
+								SETTINGS_SPEAKER_SHIFT));
+	case UI_SET_FM_RX_LEVEL:
+		return hal_fm_rx_level(board.radio, (int)SETTINGS_FIELD(fm_rx_level) - 1);
 	case UI_SET_VFO_STEP: {
 		uint32_t step = SETTINGS_FIELD(vfo_step_hz);
 		return step >= 1000u && step <= 1000000u ? (int32_t)(step / 10u) : 0;
@@ -353,7 +393,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(gps) != 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
-		return format <= 2 ? format : 0;
+		return format <= UI_POS_FORMAT_MAX ? format : UI_POS_DEGREES;
 	}
 	case UI_SET_POS_SEND_S:
 		return SETTINGS_FIELD(pos_send_s);
@@ -454,6 +494,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		int8_t v = (int8_t)SETTINGS_FIELD(mic_input);
 		return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : 0;
 	}
+#endif
+#if CONFIG_MIC_AUTO
+	case UI_SET_MIC_AUTO:
+		return (SETTINGS_FIELD(mic_auto) & SETTINGS_MIC_AUTO_ON) != 0;
 #endif
 #if CONFIG_DMR_PRIVACY
 	case UI_SET_PRIVACY_TYPE: {
@@ -747,6 +791,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
 #endif
+#if CONFIG_SQL_TONE_HOLD
+	case UI_SET_TONE_HOLD:
+	case UI_SET_SQL_FLOOR_VHF:
+	case UI_SET_SQL_FLOOR_UHF:
+#endif
 #if CONFIG_DMR_ROAMING
 	case UI_SET_ROAM_SURVEY:
 	case UI_SET_ROAM_BEACON_S:
@@ -754,6 +803,14 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_ROAM_PROBE:
 #endif
 		return true;	// ui_svc_apply hands it to the radio core, which saves it
+#if CONFIG_MDC1200
+	case UI_SET_MDC_ID:	// as those, in range only
+		return value >= 0 && value <= 0xFFFF;
+	case UI_SET_MDC_WHEN:
+		return value >= 0 && value <= (int32_t)SETTINGS_MDC_WHEN_MASK;
+	case UI_SET_MDC_ROGER:
+		return value == 0 || value == 1;
+#endif
 #if CONFIG_SCAN
 	case UI_SET_SCAN_DELAY_MS:	// as those, in range only: the menu offers 1 to 15 s, a value past the most is refused
 		return value >= 0 && value <= (int32_t)RADIO_SCAN_DELAY_MAX_MS;
@@ -883,6 +940,40 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 						      (st->trim_flags | SETTINGS_NO_CLICK_SUPPRESS));
 		settings_end(hal_millis());
 		return true;
+	case UI_SET_KNOB_HOME:
+		if (value < 0 || value >= UI_KNOB_JOBS)
+			return false;
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_KNOB_MASK) | ((unsigned)value << SETTINGS_KNOB_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_STICKY:
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_KNOB_STICKY : st->nxdn_flags & ~SETTINGS_KNOB_STICKY);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_KNOB_JOB:
+		if (value < 0 || value >= UI_KNOB_JOBS)
+			return false;
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)((st->nxdn_flags & ~SETTINGS_KNOB_JOB_MASK) |
+					   ((unsigned)value << SETTINGS_KNOB_JOB_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_SPEAKER:
+		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
+			return false;	// empty, or a speaker this radio doesn't have
+		st = settings_begin();
+		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_SPEAKER_MASK) | ((uint8_t)value << SETTINGS_SPEAKER_SHIFT));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_FM_RX_LEVEL:
+		if (!hal_fm_rx_level_ok(board.radio, value))
+			return false;	// no such level on this radio
+		st = settings_begin();
+		st->fm_rx_level = (uint8_t)(value + 1);
+		settings_end(hal_millis());
+		return true;
 	case UI_SET_MIC_GAIN:
 	case UI_SET_AUTO_LOCK_S:
 	case UI_SET_LONG_PRESS_MS:
@@ -902,7 +993,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		} else if (id == UI_SET_GPS) {
 			st->gps = value != 0;
 		} else if (id == UI_SET_POS_FORMAT) {
-			st->pos_format = (uint8_t)clamp16(value, 0, 2);
+			st->pos_format = (uint8_t)clamp16(value, UI_POS_DEGREES, UI_POS_FORMAT_MAX);
 		} else {
 			st->pos_send_s = clamp16(value, 0, 0xFFFF);
 		}
@@ -1008,6 +1099,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			st->tx_level_dmr = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value : 0);
 		else
 			st->tx_level_ysf = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value : 0);
+		settings_end(hal_millis());
+		return true;
+#endif
+#if CONFIG_MIC_AUTO
+	case UI_SET_MIC_AUTO:		// ui_svc_apply hands it on; the learned step stays
+		st = settings_begin();
+		st->mic_auto = settings_mic_auto_byte(value != 0, settings_mic_auto_step(st->mic_auto));
 		settings_end(hal_millis());
 		return true;
 #endif
@@ -1501,6 +1599,8 @@ static void sig_change(sig_rec_t *r, uint8_t id, int32_t value)
 		r->ms10[(id - UI_SET_SIG_MS) % SIG_STEPS] = (uint8_t)(x / SIG_MS_UNIT > 255u ? 255u : x / SIG_MS_UNIT);
 	} else if (id == UI_SET_SIG_STEP) {
 		unsigned k = x >> 19 & 15u;
+		if (x & UI_SIG_STEP_FILL)
+			sig_standard((sig_event_t)(x >> 23 & 3u), r->hz, r->ms10);
 		r->hz[k] = (uint16_t)(x & 0xFFFu);
 		r->ms10[k] = (uint8_t)(x >> 12 & 0x7Fu);
 	}
@@ -1668,7 +1768,8 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 }
 
 // Power, bandwidth, tones, mode, color code and timeslot go into the channel; the squelch is radio-wide (the default
-// squelch preference). The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
+// squelch preference), unless the FM channel has its own (codeplug byte 0x37), which it then replaces: else the clear
+// below would put the channel's back. The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
 // flags follow the new values
 static void save_channel_job(void *ctx)
 {
@@ -1691,6 +1792,10 @@ static void save_channel_job(void *ctx)
 		job_ch.color_code = job.now.color_code;
 	if (job.temp & RADIO_TEMP_TS)
 		job_ch.timeslot = job.now.timeslot;
+	bool own_squelch = job_ch.mode == RADIO_MODE_FM && job_ch.squelch != CODEPLUG_SQUELCH_DEFAULT &&
+			   job_ch.squelch <= CODEPLUG_SQUELCH_OPEN;
+	if ((job.temp & RADIO_TEMP_SQUELCH) && own_squelch)	// the radio's 0-9 on the codeplug's scale: n back to n
+		job_ch.squelch = job.squelch == 0 ? CODEPLUG_SQUELCH_OPEN : (uint8_t)(job.squelch * 2u);
 	bool ok;
 	if (!air_save_now(job.channel, &job_ch, &ok))
 		ok = codeplug_set_channel(job.channel, &job_ch);
@@ -1698,7 +1803,7 @@ static void save_channel_job(void *ctx)
 		save_failed(cp_write_text());
 		return;
 	}
-	if (job.temp & RADIO_TEMP_SQUELCH) {
+	if ((job.temp & RADIO_TEMP_SQUELCH) && !own_squelch) {
 		settings_t *st = settings_begin();
 		st->squelch = job.squelch;
 		settings_end(hal_millis());
@@ -2092,6 +2197,14 @@ void ui_svc_name_get(uint8_t which, char out[17])
 		memcpy(out, r.callsign, sizeof r.callsign);
 	}
 #endif
+#if CONFIG_DSTAR
+	else if (which == UI_NAME_DSTAR_CALL || which == UI_NAME_DSTAR_SUFFIX) {
+		dstar_radio_t r;
+
+		dstar_radio_load(&r);	// as stored; MY "" when the YSF record gives it
+		strcpy(out, which == UI_NAME_DSTAR_CALL ? r.my : r.suffix);	// 8 or 4 characters
+	}
+#endif
 	else
 		out[0] = '\0';
 }
@@ -2130,6 +2243,19 @@ static void name_job(void *ctx)
 		m17_radio_encode(&r, rec);
 		ok = r.callsign[0] ? codeplug_kv_set(key, rec, sizeof rec) : (codeplug_kv_remove(key), true);
 #endif
+#if CONFIG_DSTAR
+	} else if (job.channel == UI_NAME_DSTAR_CALL || job.channel == UI_NAME_DSTAR_SUFFIX) {
+		dstar_radio_t r;
+
+		dstar_radio_load(&r);	// the rest of the record kept: the message and D-PRS
+		char *f = job.channel == UI_NAME_DSTAR_CALL ? r.my : r.suffix;
+		size_t max = job.channel == UI_NAME_DSTAR_CALL ? DSTAR_CALL_CHARS : DSTAR_SUFFIX_CHARS;
+		size_t i = 0;
+		for (; i < max && job.name[i]; i++)
+			f[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
+		f[i] = '\0';
+		ok = dstar_radio_save(&r);
+#endif
 	} else {
 		codeplug_boot_text(l1, l2);
 		ok = codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
@@ -2138,6 +2264,40 @@ static void name_job(void *ctx)
 	if (!ok)
 		save_failed(cp_write_text());
 }
+
+#if CONFIG_DSTAR
+void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
+{
+	dstar_callsign(out);
+}
+
+bool ui_svc_dstar_dprs(void)
+{
+	dstar_radio_t r;
+
+	dstar_radio_load(&r);
+	return r.dprs;
+}
+
+static void dstar_dprs_job(void *ctx)
+{
+	(void)ctx;
+	dstar_radio_t r;
+
+	dstar_radio_load(&r);
+	r.dprs = job.id != 0u;
+	if (!dstar_radio_save(&r))
+		save_failed(cp_write_text());
+}
+
+bool ui_svc_set_dstar_dprs(bool on)
+{
+	if (job_busy())
+		return false;
+	job.id = on ? 1u : 0u;
+	return cp_post(dstar_dprs_job);
+}
+#endif
 
 bool ui_svc_name_set(uint8_t which, const char *text)
 {
@@ -2300,6 +2460,29 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home)
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	return keyassign_home_event(action, gesture, home, board.keymap, n, board.home_keys, board.home_key_count,
 				    board.side_key_count, key_slots);
+}
+
+bool ui_svc_home_key_moves(uint8_t action, bool hold)
+{
+	if (board.home_key_count == 0) {
+		return false;
+	}
+	if (!key_loaded) {
+		key_load();
+	}
+	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	return keyassign_home_moves(board.keymap, n, board.home_keys, board.home_key_count, board.side_key_count,
+				    key_slots, action, hold);
+}
+
+bool ui_svc_key_press_sends(uint8_t action)
+{
+	if (!key_loaded) {
+		key_load();
+	}
+	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	return keyassign_press_sends(board.keymap, n, board.side_keys, board.side_key_count, board.home_keys,
+				     board.home_key_count, key_slots, action);
 }
 
 bool ui_svc_key_offered(uint8_t id, int32_t value)

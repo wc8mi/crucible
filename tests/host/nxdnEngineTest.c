@@ -289,6 +289,45 @@ static nxdn_engine_cfg_t base_cfg(bool rate9600)
 	return cfg;
 }
 
+// A provider that sends each NXDN48 symbol twice (AIR_FIT_RATE_DOUBLED, as the HR_C6000 and HR_C7000 do): its queue
+// counts provider symbols at 4800/s. The engine must keep its lead (60 ms) plus a chunk queued in those symbols, not in
+// 2400/s ones, or it waits until half the lead is left before it sends filler
+static uint32_t doubled_fit(const air_profile_t *pr)
+{
+	return p_fit(pr) ? p_fit(pr) | AIR_FIT_RATE_DOUBLED : 0;
+}
+
+static void testDoubledLead(void)
+{
+	hal_air_t air = air0;
+	nxdn_engine_cfg_t cfg = base_cfg(false);
+	nxdn_engine_view_t v;
+	uint8_t least = DEPTH;
+
+	air.fit = doubled_fit;
+	air.tx_chunk_syms = 144;	// 30 ms at the provider's 4800 symbols/s
+	memset(&r[0], 0, sizeof(r[0]));
+	CHECK(nxdn_engine_begin(&r[0].e, &air, &cfg, &hooks, &r[0]), "doubled: begins");
+	CHECK(nxdn_engine_tx_prepare(&r[0].e), "doubled: primed");
+	prov[0].keyed = true;
+	CHECK(nxdn_engine_tx_go(&r[0].e), "doubled: go");
+	// No voice from the encoder: after each chunk goes out, filler tops the queue up to the lead plus a chunk (3 chunks)
+	for (unsigned i = 0; i < 10; i++) {
+		step(0);
+		if (prov[0].qn < least)
+			least = prov[0].qn;
+	}
+	nxdn_engine_view(&r[0].e, &v);
+	CHECK(least >= 3 && v.tx_filler > 0 && prov[0].underruns == 0, "doubled: queue kept at %u chunks (3), filler %u, underruns %u",
+	      least, v.tx_filler, prov[0].underruns);
+	nxdn_engine_tx_stop(&r[0].e);
+	for (unsigned i = 0; i < 20 && prov[0].on; i++)
+		step(0);
+	CHECK(!prov[0].on && prov[0].underruns == 0 && nxdn_engine_tx_state(&r[0].e) == AIR_TX_DONE, "doubled: the end drains");
+	prov[0].keyed = false;
+	nxdn_engine_end(&r[0].e);
+}
+
 static void testSystemKeys(bool rate9600)
 {
 	static const uint8_t valid_silence[9] = { 0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2a, 0x6b };
@@ -861,6 +900,7 @@ int main(void)
 	testRanOnly(false);
 	testRanOnly(true);
 	testSoftModem();
+	testDoubledLead();
 	printf("nxdnEngineTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

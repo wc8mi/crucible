@@ -350,6 +350,18 @@
     "ZONE_SHARE"
    ]
   },
+  "tone_search": {
+   "group": "tools",
+   "needs": [
+    "TONE_SEARCH"
+   ]
+  },
+  "tone_search_found": {
+   "group": "tools",
+   "needs": [
+    "TONE_SEARCH"
+   ]
+  },
   "tools_zone_offer": {
    "group": "messages",
    "needs": [
@@ -777,6 +789,18 @@
     "SATELLITE_TLE"
    ]
   },
+  "satellite_home": {
+   "group": "home",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
+  "satellite_quick": {
+   "group": "home",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
   "gps_sky": {
    "group": "tools",
    "needs": [
@@ -795,10 +819,22 @@
     "GPS_SKY"
    ]
   },
+  "gps_utm": {
+   "group": "tools",
+   "needs": [
+    "GPS_UTM"
+   ]
+  },
   "diagnostics": {
    "group": "tools",
    "needs": [
     "DIAG"
+   ]
+  },
+  "rssi_graph": {
+   "group": "tools",
+   "needs": [
+    "RSSI_GRAPH"
    ]
   },
   "settings": {
@@ -858,6 +894,20 @@
    "group": "settings",
    "needs": [
     "DMR"
+   ]
+  },
+  "mic_level": {
+   "group": "settings",
+   "needs": [
+    "DMR",
+    "MIC_AUTO"
+   ]
+  },
+  "mic_reset": {
+   "group": "settings",
+   "needs": [
+    "DMR",
+    "MIC_AUTO"
    ]
   },
   "settings_keys_hold": {
@@ -1025,6 +1075,36 @@
     "P25_PARROT"
    ]
   },
+  "mic_test": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_good": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_quiet": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_clip": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
+  "mic_test_fm": {
+   "group": "settings",
+   "needs": [
+    "MIC_TEST"
+   ]
+  },
   "rx_agc": {
    "group": "calls",
    "needs": [
@@ -1130,6 +1210,25 @@
    "needs": [
     "DUAL_WATCH",
     "M17"
+   ]
+  },
+  "home_dstar": {
+   "group": "home",
+   "needs": [
+    "DSTAR"
+   ]
+  },
+  "home_rx_dstar": {
+   "group": "calls",
+   "needs": [
+    "DSTAR"
+   ]
+  },
+  "home_dual_rx_dstar": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DSTAR"
    ]
   }
  }

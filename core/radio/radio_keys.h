@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The radio core's settings that the codeplug's settings area holds, one row per key (docs/spec/codeplug-settings.md
 // 3): the data service's and the Settings > Sound tones'. The same tables on every radio: a setting is added here, and
 // the radio core, the menu and the debug link follow it through codeplug/codeplug_keys.h
@@ -25,16 +26,16 @@ _Static_assert(sizeof(radio_keys) / sizeof(radio_keys[0]) <= CODEPLUG_KEYS_MAX, 
 // The tones Settings > Sound turns off, one bool key each (absent: the radio's own copy). The radio's own copy is
 // radio_settings_t.tones_off, bit n set when row n's tone is off; its owner unpacks it into this struct for the table
 // and packs it back (radio_tones_unpack, radio_tones_pack). Every build with tones has them: each is a beep the radio
-// core plays, FM or DMR (the call end tone is DMR's, so it needs CONFIG_DMR too: the menu row says so)
+// core plays, FM or digital (the call end tone is the digital modes', so it needs one of them: the menu row says so)
 typedef struct {
-	bool call_end;		// on: the tone when a DMR call heard ends
+	bool call_end;		// on: the tone when a digital call heard ends (DMR, P25, NXDN, YSF, M17)
 	bool tot_warn;
 	bool battery;		// low and critical
 	bool tx_deny;
 } radio_tones_t;
 
 static const codeplug_key_row_t radio_tone_rows[] = {
-	CODEPLUG_KEY_ROW(CODEPLUG_KEY_CALL_END_TONE, CODEPLUG_T_BOOL, CONFIG_BEEP && CONFIG_DMR, radio_tones_t, call_end, 0, 1),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_CALL_END_TONE, CODEPLUG_T_BOOL, CONFIG_BEEP && (CONFIG_DMR || CONFIG_AIR), radio_tones_t, call_end, 0, 1),
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_TOT_WARN_TONE, CODEPLUG_T_BOOL, CONFIG_BEEP, radio_tones_t, tot_warn, 0, 1),
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_BATTERY_TONE, CODEPLUG_T_BOOL, CONFIG_BEEP, radio_tones_t, battery, 0, 1),
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_TX_DENY_TONE, CODEPLUG_T_BOOL, CONFIG_BEEP, radio_tones_t, tx_deny, 0, 1),

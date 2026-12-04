@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The codeplug as the core sees it: channels, zones, contacts and RX group lists, whatever format is stored
 // underneath. This is the editing model the UI and the CPS share (docs/spec/codeplug-native.md 2).
@@ -32,6 +33,7 @@ typedef struct {
 	subtone_t rx_tone;
 	subtone_t tx_tone;
 	uint8_t power;		// board power level index, or CODEPLUG_POWER_DEFAULT
+	uint8_t squelch;	// FM: CODEPLUG_SQUELCH_DEFAULT, the codeplug's 1-21, or CODEPLUG_SQUELCH_OPEN
 	bool rx_only;
 	// DMR (unused by FM)
 	uint8_t color_code;
@@ -62,7 +64,21 @@ typedef struct {
 #if CONFIG_DMR_AES
 	uint16_t aes_ref;  // 1 + the eight-bit PI key ID, zero for a missing or malformed reference
 #endif
+	// FM signaling ID (open-firmware-cps.md 7.3.3.2): what the channel identifies itself with on air. Kept with the
+	// switch off too, so a codeplug written by a build with it reads back the same
+	uint8_t ani_type;	// CODEPLUG_ANI_*: none, or MDC-1200
+	uint8_t ani_opts;	// CODEPLUG_ANI_PRE / _POST / _DECODE bits
+	uint16_t ani_id;	// our ID for ani_type (MDC-1200: the unit ID, 0x0001-0xFFFF; 0 = none, nothing is sent)
 } channel_t;
+
+// channel_t.ani_type: the FM signaling a channel identifies itself with
+#define CODEPLUG_ANI_NONE	0u
+#define CODEPLUG_ANI_MDC1200	1u
+#define CODEPLUG_ANI_TYPES	2u
+// channel_t.ani_opts
+#define CODEPLUG_ANI_PRE	0x01u	// send the ID when the transmission starts
+#define CODEPLUG_ANI_POST	0x02u	// send it when PTT is released
+#define CODEPLUG_ANI_DECODE	0x04u	// decode the IDs received on the channel and show the caller's
 
 // channel_t.alias_tx: what the channel sends as talker alias on each timeslot (text = our radio name)
 #define CODEPLUG_ALIAS_TS1_TEXT	0x01u
@@ -73,12 +89,18 @@ typedef struct {
 #define CODEPLUG_ALIAS_TS2_GPS	0x08u
 
 #define CODEPLUG_POWER_DEFAULT	0xFF
+// Channel byte 0x37 (open-firmware-cps.md 7.3.3): 0 is the radio's default squelch, 1-21 the codeplug's scale (qdmr's
+// 1-10 doubled; the radio's 1-9 as (n+1)/2), 22 always open (the radio's level 0, as in lyra XE1POC's fork, CREDITS.md).
+// Anything above 22 reads as 0. FM channels only
+#define CODEPLUG_SQUELCH_DEFAULT	0u
+#define CODEPLUG_SQUELCH_OPEN		22u
 
 typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];
 	bool all;		// All channels (CODEPLUG_ZONE_ALL): count is 0, codeplug_zone_len / _at give its channels
 	uint16_t count;
 	uint16_t channels[CODEPLUG_ZONE_MAX];	// codeplug channel numbers, 1-based
+	uint16_t priority;	// the zone scan's priority channel (a number in channels), 0 for none
 } zone_t;
 
 typedef enum { CODEPLUG_NONE, CODEPLUG_BUILTIN, CODEPLUG_OPENFW } codeplug_source_t;

@@ -1,9 +1,25 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // Bell 202 AFSK on PCM (afsk.h)
 #include <string.h>
 #include "aprs/afsk.h"
+#include "config.h"
+#if CONFIG_MBE
+#include "mbe/mbe_dsp.h"
+#endif
 
+#if CONFIG_MBE
+// One sine table in the image: the MBE core's quarter wave (mbe_dsp.h, sin(pi/2 i / 256) x 32767) holds this modem's
+// 256-step wave at every fourth point, the other quadrants by symmetry. Bit for bit the table below (sharedCodeTest)
+static inline int16_t sine_at(uint32_t i)
+{
+	uint32_t q = i & 63u;
+	int16_t v = mbe_sin_tab[4u * ((i & 64u) ? 64u - q : q)];
+	return (i & 128u) ? (int16_t)-v : v;
+}
+#else
 // sin(2 pi i / 256) x 32767
 static const int16_t sine[256] = {
 	0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179, 7962, 8739, 9512, 10278, 11039, 11793,
@@ -24,6 +40,12 @@ static const int16_t sine[256] = {
 	-12539, -11793, -11039, -10278, -9512, -8739, -7962, -7179, -6393, -5602, -4808, -4011, -3212, -2410, -1608, -804,
 };
 
+static inline int16_t sine_at(uint32_t i)
+{
+	return sine[i & 255u];
+}
+#endif
+
 static uint32_t phase_inc(uint32_t hz, uint32_t rate)
 {
 	return (uint32_t)(((uint64_t)hz << 32) / rate);
@@ -37,7 +59,13 @@ void afsk_mod_init(afsk_mod_t *m, uint32_t rate)
 
 size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, int16_t *out, size_t max)
 {
-	uint32_t inc_mark = phase_inc(AFSK_MARK_HZ, m->rate), inc_space = phase_inc(AFSK_SPACE_HZ, m->rate);
+	return afsk_mod_fsk(m, tones, nbits, amp, AFSK_MARK_HZ, AFSK_SPACE_HZ, out, max);
+}
+
+size_t afsk_mod_fsk(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, uint16_t mark_hz,
+		    uint16_t space_hz, int16_t *out, size_t max)
+{
+	uint32_t inc_mark = phase_inc(mark_hz, m->rate), inc_space = phase_inc(space_hz, m->rate);
 	size_t n = 0;
 	while (n < max) {
 		uint32_t bit = (uint32_t)(((uint64_t)m->sample * AFSK_BAUD) / m->rate);
@@ -45,7 +73,7 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 			break;
 		}
 		m->bit = bit;
-		out[n++] = (int16_t)(((int32_t)amp * sine[m->phase >> 24]) / 32767);
+		out[n++] = (int16_t)(((int32_t)amp * sine_at(m->phase >> 24)) / 32767);
 		m->phase += hdlc_tone_bit(tones, bit) ? inc_mark : inc_space;
 		m->sample++;
 	}
@@ -70,7 +98,22 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 #ifndef AFSK_PLL_SEARCH
 #define AFSK_PLL_SEARCH		3
 #endif
-#define MIX_SHIFT		8	// sample x sine (Q15) >> 8: one bit's sum of 48 stays within int32
+// sample x sine (Q15) >> 8, in 32 bits: a 64-bit multiply is a library call on some cores, 16 a sample. A term stays
+// under 2^23 and one bit's sum of 48 within int32. The high passed path's two stages pass up to about twice full
+// scale, more as their coefficient a nears 1 (a higher rate or a lower AFSK_HPF_HZ): the sum of the cascade's
+// impulse response magnitudes is 2 + 2/e^2 in the limit. With a at most HP_A_MIX_MAX, that sum times 32,768 plus the
+// stages' rounding (under (1 + 2a) / (1 - a)) stays within 65,538, so sample x 32,767 fits int32. The check takes
+// the fastest rate AFSK_RATE_MAX lets in. The firmware's 9,600 fails the build with a corner under 115 Hz; at
+// afsk.h's 57.6 kHz (rates to 58,199 Hz, the host tests) 700 Hz has a = 30,465, worst sample about 64,900, and a
+// corner under 652 Hz fails
+#define MIX_SHIFT		8
+#define HP_A_MIX_MAX		30615
+
+// a = 1 / (1 + 2 pi fc / rate) in Q15; 205887 = 2 pi in Q15
+#define HP_A(rate)	((int32_t)(((uint64_t)(rate) << 15) / \
+			 ((rate) + (uint32_t)(((uint64_t)AFSK_HPF_HZ * 205887u) >> 15))))
+_Static_assert(HP_A(AFSK_WIN_MAX * AFSK_BAUD + AFSK_BAUD / 2u - 1u) <= HP_A_MIX_MAX,
+	       "AFSK_HPF_HZ too low for AFSK_RATE_MAX: the high passed path's mix would overflow 32 bits");
 
 bool afsk_demod_init(afsk_demod_t *d, uint32_t rate, afsk_frame_fn fn, void *ctx)
 {
@@ -80,11 +123,12 @@ bool afsk_demod_init(afsk_demod_t *d, uint32_t rate, afsk_frame_fn fn, void *ctx
 		return false;
 	}
 	d->rate = rate;
-	// a = 1 / (1 + 2 pi fc / rate); 205887 = 2 pi in Q15
-	d->hp_a = (int32_t)(((uint64_t)rate << 15) / (rate + (uint32_t)(((uint64_t)AFSK_HPF_HZ * 205887u) >> 15)));
+	d->hp_a = HP_A(rate);
 	d->win = (uint16_t)win;
 	d->inc_mark = phase_inc(AFSK_MARK_HZ, rate);
 	d->inc_space = phase_inc(AFSK_SPACE_HZ, rate);
+	d->back_mark = d->inc_mark * win;
+	d->back_space = d->inc_space * win;
 	d->pll_step = (int32_t)phase_inc(AFSK_BAUD, rate);
 	// The peaks fall by 1/2^shift a sample: to 1/e in about 60 bits (the nearest power of two to 60 x win)
 	uint32_t t = 60u * win;
@@ -134,16 +178,11 @@ static void deliver(afsk_demod_t *d, const hdlc_dec_t *h, size_t n)
 	}
 }
 
-static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t cm, int32_t sm, int32_t cs, int32_t ss)
+// osc: cos and sin of mark, then space, now (0-3) and one bit back (4-7); x_old: the path's input one bit back
+static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t x_old, const int32_t *osc)
 {
-	int32_t v[4];
-	v[0] = (x * cm) >> MIX_SHIFT;
-	v[1] = (x * sm) >> MIX_SHIFT;
-	v[2] = (x * cs) >> MIX_SHIFT;
-	v[3] = (x * ss) >> MIX_SHIFT;
 	for (int k = 0; k < 4; k++) {	// exact integer sums: no drift to correct
-		p->sum[k] += v[k] - p->ring[k][d->pos];
-		p->ring[k][d->pos] = v[k];
+		p->sum[k] += ((x * osc[k]) >> MIX_SHIFT) - ((x_old * osc[4 + k]) >> MIX_SHIFT);
 	}
 	uint32_t mm = mag(p->sum[0], p->sum[1]), ms = mag(p->sum[2], p->sum[3]);
 	p->peak_mark = peak(p->peak_mark, mm, d->decay_shift);
@@ -178,13 +217,19 @@ static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t cm, 
 
 static void sample(afsk_demod_t *d, int16_t s)
 {
-	// the oscillators are shared: cos (sine a quarter turn on) and sin for each tone
-	int32_t cm = sine[((d->ph_mark >> 24) + 64u) & 255u], sm = sine[d->ph_mark >> 24];
-	int32_t cs = sine[((d->ph_space >> 24) + 64u) & 255u], ss = sine[d->ph_space >> 24];
+	// the oscillators are shared: cos (sine a quarter turn on) and sin for each tone, now and one bit back
+	uint32_t ph[4] = { d->ph_mark, d->ph_space, d->ph_mark - d->back_mark, d->ph_space - d->back_space };
+	int32_t osc[8];
+	for (int k = 0; k < 4; k++) {
+		uint32_t i = ph[k] >> 24;
+		osc[(k & 1) * 2 + (k >> 1) * 4] = sine_at((i + 64u) & 255u);
+		osc[(k & 1) * 2 + (k >> 1) * 4 + 1] = sine_at(i);
+	}
 	d->ph_mark += d->inc_mark;
 	d->ph_space += d->inc_space;
 	d->samples++;
-	path_sample(d, &d->path[0], s, cm, sm, cs, ss);
+	path_sample(d, &d->path[0], s, d->hist_rx[d->pos], osc);
+	d->hist_rx[d->pos] = s;
 	afsk_path_t *h = &d->path[1];
 	int32_t x = s;
 	for (int k = 0; k < 2; k++) {
@@ -193,7 +238,8 @@ static void sample(afsk_demod_t *d, int16_t s)
 		h->hp_y[k] = y;
 		x = y;
 	}
-	path_sample(d, h, x, cm, sm, cs, ss);
+	path_sample(d, h, x, d->hist_hp[d->pos], osc);
+	d->hist_hp[d->pos] = x;
 	if (++d->pos >= d->win) {
 		d->pos = 0;
 	}

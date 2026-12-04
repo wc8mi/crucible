@@ -41,7 +41,8 @@ The manual names keys by the job they do. Each radio puts those jobs on its own 
 | **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | None | None | None |
 | **Previous zone**, **Next zone** | Step the zone on Home | P1, P2 | None | None | P1, P2 | None | Left, Right |
 | **VFO** | Between the channel and the VFO / copy the channel to the VFO | None | None | None | None | None | VFO/MR key |
-| **Volume** | Open the volume editor. Radios without a volume knob only | None: the knob | None: the knob | None: the knob | None: the knob | VOL/SQL | None: the knob |
+| **Volume** | Open the volume editor. Radios without a volume knob only | None: the knob | None: the knob | None: the knob | None: the knob | Hold VOL/SQL | None: the knob |
+| **Selector toggle** | The knob's next job on Home: Channel, Volume, Zone ([Settings](17-settings.md#keys-key-8)) | None | None | None | None | VOL/SQL | None |
 | **PTT** | Transmit | PTT | PTT | PTT | PTT | PTT on the microphone | PTT |
 | Channel knob | One step per click | Channel knob | Channel switch (16 positions) | Channel knob | Channel knob | Front knob | None: Up and Down |
 
@@ -54,7 +55,7 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | MD-380 | SK1, SK2 |
 | MD-UV380 | SK1, SK2 |
 | DM-32UV | SK1, SK2, and P1, P2 on Home |
-| DB25-D PRO | P3, TONE/T.SEL, the microphone's P4 and P5 |
+| DB25-D PRO | P3, TONE/T.SEL, VOL, the microphone's P4 and P5, and P1, P2 and the microphone's P6 and P7 on Home |
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
 
 OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are. Where the arrows are
@@ -103,11 +104,12 @@ The Anytone AT-D578UV is the radio the two-receiver case is for: its hardware ha
 ## The volume bar
 
 On a radio whose volume knob RadioFoundry reads, turning the knob shows the volume at the bottom of the screen (at the
-top on a screen that uses its bottom row, such as Quick settings): a bar of 16 steps and the step number. It goes away 3 s after you stop turning, and the screen under it carries on (a call,
+top on a screen that uses its bottom row, such as Quick settings): a bar of 32 steps and the step number. It goes away 3 s after you stop turning, and the screen under it carries on (a call,
 a menu). It also turns the backlight on. On a radio without a knob, the **Volume** key opens the volume screen
 instead. A radio whose volume control works after the radio chip (`volume.src` none) shows the bar only where
 RadioFoundry can read the knob's position. The knob alone sets the loudness there, so **Knob when locked** is not shown
-and a PC can't set the volume. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
+and a PC can't set the volume. On the DM-32UV and the MD-9600 the knob is analog, so the 32 volume steps
+change nothing there: the knob alone sets how loud it is. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
 otherwise its lowest step is 1.
 
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
@@ -115,7 +117,7 @@ otherwise its lowest step is 1.
 ## Setting the volume from a PC
 
 `rfoundry_debug.py volume` prints the volume the radio uses and where it comes from. `rfoundry_debug.py volume 12` sets step 12
-of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over the serial cable of the DM-32UV, add
+of 32 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over the serial cable of the DM-32UV, add
 `--port /dev/ttyUSB1` or the port of your cable). What this does depends on the radio:
 
 | Radio | Volume from a PC |
@@ -124,7 +126,7 @@ of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over
 | MD-380 | No. The knob works on the audio path directly; the radio answers "not supported" |
 | MD-UV380 | Yes, as on the DM-1701 (the same audio path). Not checked on a radio |
 | DM-32UV | No. The knob works on the audio amplifier directly; the radio answers "not supported" |
-| DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 8) |
+| DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 16) |
 
 ## Freq trim step on each radio
 
@@ -166,6 +168,8 @@ The Codeplug Editor converts these when you open them ([Files](04-programming.md
 
 Also sold as the Retevis RT84. A handheld for 136-174 and 400-480 MHz with a keypad, a channel knob, a volume knob
 with the power switch, three side keys and a color screen.
+
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
 
 ### Installing on the DM-1701
 
@@ -371,6 +375,8 @@ Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S and the MD-UV390 Plus 10
 bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+
 ### Installing on the MD-UV380
 
 Follow [Installing](02-installing.md) with these values.
@@ -468,9 +474,14 @@ hold), or change the power with **\***, **1**.
 
 ### DM-32UV power levels
 
-Five levels, L-, L, M, M+, H, from the radio's factory calibration. The radio is rated 5 W (VHF) and
-4 W (UHF) at high power. The levels haven't been measured. A channel without a power in the codeplug uses L unless Default TX power is changed.
-**\***, **1** opens all five levels in a picker.
+Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
+VHF. Over each band the levels read within about 1 dB of their names (500 mW reads 0.43-0.67 W), and the top level
+falls to about 6.3 W at the top of the UHF band. The top level differs by band, and the screen shows the level for the
+channel's band. The upper four are set from the radio's own factory calibration, so a radio whose amplifier needs more
+drive gets more. A radio without a valid factory calibration keeps 500 mW and about 1 W, and its upper three
+levels give about 2 W. The lowest level is a fixed drive just over the point where the amplifier turns on: under about
+0.5 W the amplifier's output is not stable ([how](../spec/hardware-dm32.md#114-power-levels)). A channel without a
+power in the codeplug uses 1 W unless Default TX power is changed. **\***, **1** opens all five levels in a picker.
 
 ### DM-32UV battery
 
@@ -579,7 +590,7 @@ aren't decoded yet, so there are no number keys.
 | P2 | **#** |
 | P3 | **Monitor** |
 | TONE/T.SEL | **A/B** |
-| VOL/SQL | **Volume** |
+| VOL/SQL | **Selector toggle**: the knob's next job on Home (Channel, Volume, Zone). Hold: **Volume** |
 | **PTT** on the microphone | **PTT** |
 | Front knob | Channel knob, and **Up** / **Down** in lists |
 | Power key | Press to switch on. Hold 2 s to switch off. Hold P1 while you press it to start the bootloader (the red LED lights and the screen stays blank) |
@@ -587,6 +598,33 @@ aren't decoded yet, so there are no number keys.
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
 unplugging the microphone, since the plug's contacts can key the radio as they slide in or out.
+
+A press of **VOL/SQL** changes the front knob's job on Home: Channel, then Volume, then Zone, with "Knob: Channels",
+"Knob: Volume" or "Knob: Zones" on the screen. Settings > Keys > Knob sticky sets whether the job stays
+([Settings](17-settings.md#keys-key-8)). Holding **VOL/SQL** opens the volume editor. While the knob is on Volume,
+holding **VOL/SQL** gives the knob back to the channels for 3 seconds instead. Settings > Keys has rows for **VOL**
+and **VOL hold**, so the key can do another job. A radio that never changed the key gets this default after the
+update; one that did keeps its setting.
+
+Settings > Keys also has rows for **P2** and **P1**. What you set there works on Home only: in the menus, P1 stays
+**\*** and P2 stays **#**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
+something else and its hold is left at Default, hold P2 on Home for the actions **#** opens there
+([Settings](17-settings.md#keys-key-8)).
+
+### DB25-D PRO speakers
+
+Settings > Sound > Speaker picks where sound plays: **Radio** (the radio's own speaker), **Mic speaker** (the speaker
+in a speaker microphone) or **Both**, the default ([Settings](17-settings.md)). Each firmware update sets **Both**
+again. Mic speaker and Both are untested on a radio, and on the radio checked so far they darken the display's light.
+Choose **Radio** to get the light back.
+
+FM receive plays through the same output stage as DMR voice. The volume follows one curve for FM and digital voice:
+a quiet step 1, the middle step at the usual level, and 12 dB more at the top. Settings > Sound > FM receive level
+adds a boost to FM: 0 to +12 dB in 2 dB steps, **0 dB** by default. Raise it if FM sounds quieter than DMR at the same volume, lower it
+if louder. Untested on a radio.
+
+Settings > Talk & listen > **Mic input** works on FM and on digital channels: each step is about 1 dB at the
+microphone. Lower it if the TX screen shows CLIP or your voice sounds distorted. Untested on a radio.
 
 ### DB25-D PRO power and supply
 
@@ -602,10 +640,10 @@ voltage, so nothing warns about it.
 
 A 1.77" color screen, 160 x 128.
 
-There is no volume knob. Press **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
-to 16, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
-16 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
-keeps it. A value saved by an earlier build that had 10 steps is carried over (step 5 becomes 8, step 10 becomes 16).
+There is no volume knob. Hold **VOL/SQL**, turn the front knob (or press Up and Down) to set the volume from 0 (mute)
+to 32, and press OK or Back, or wait 3 seconds, to close it. The screen shows the step as a large number over a bar of
+32 segments. The level is also in Settings > Sound > Volume. RadioFoundry sets it at the receiver chip's audio output and
+keeps it. A value saved by an earlier build is carried over: from 16 steps, step 8 becomes 16; from 10 steps, step 5 becomes 16.
 The steps are not calibrated yet: how loud each one is has not been measured, so expect to tune it.
 
 ### Programming the DB25-D PRO over the cable
@@ -776,6 +814,8 @@ version (V06.xx is V1-V3, V16.xx is V4), and otherwise ask for it right after th
 if the radio then hears nothing on a channel it should hear, pick V4. A revision other than the one the radio runs
 applies from the next start ("Restart to apply"). Only install this if you can go back to the original firmware. The hardware facts are in [hardware-md9600.md](../spec/hardware-md9600.md).
 
+Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level in 3 dB steps, so two neighboring Mic gain steps can give the same level.
+
 ### MD-9600 voice codec
 
 DMR voice needs the radio's own codec, which neither the repository nor the release images contain. The installer
@@ -808,6 +848,15 @@ codec in an emulator on a computer.
 | Channel knob | Channel knob |
 | **PTT** | **PTT** (on the hand microphone) |
 
+P3, P4 and the orange key are programmable. Settings > Keys has a press row and a hold row for each
+([Keys](17-settings.md#keys-key-8)); **Default** keeps the role in this table. The choice is kept in the codeplug's
+key slots and stays after a power-off.
+
+P1 and P2 are programmable on Home only. Their rows come after Mic D, and **Default** reads as what they do on Home:
+P1 **Quick** (held: **Key lock**), P2 **Context** (held: **Talk target**). In menus and lists they stay **Quick** and
+**Context**. If P1's press does something else, hold **OK** on Home to open Quick; Home's hint says so. While the keys
+are locked, holding P1 unlocks them, whatever its hold is set to.
+
 The hand microphone's keypad gives digits, **\*** (**Quick**) and **#** (**Context**). A and B default to previous
 and next zone, C to Monitor, and D to Talk target. Settings > Keys exposes Mic A-D and their hold actions after P3,
 P4 and Orange; existing assignments keep their positions. You can assign Back, Scan skip, Talk target or VFO/Channel.
@@ -821,12 +870,20 @@ is unavailable. During frequency entry it remains OK. The keypad's 19 physical k
 
 ### MD-9600 bands and power levels
 
-Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Six power levels: UHF 100 mW, 1 W, 5 W, 10 W,
-25 W and 45 W; VHF 250 mW, 1 W, 5 W, 10 W, 25 W and 50 W. The top level differs by band, and the screen shows the level
-for the channel's band. 5 W, 10 W and 25 W are the radio's own factory calibration rows with those labels, the top
-level follows its 40 W row, and 1 W is placed from the 5 W row; only the lowest level is a fixed setting. Radios differ
-at the low end: on some, 5 W and 10 W put out about twice their names. Check yours with a wattmeter when you can. A channel saved at 5 W on an earlier version
-shows 10 W after the update: set it to 5 W again. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
+Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Five power levels, the same names on both bands:
+
+| Level | What it is |
+|---|---|
+| -L | The minimum, for a hotspot: about 100 mW on UHF, 250 mW on VHF. A fixed setting |
+| L | The factory calibration's 5 W row |
+| M | The factory 10 W row |
+| H | The factory 25 W row |
+| H+ | The most: the factory 40 W row and a step over it, 40 W and more |
+
+The default is L. The levels carry no watts: what a factory row puts out differs between radios and bands (on one
+radio the 25 W row gave 20 W on UHF and 15 W on VHF). Check yours with a wattmeter when you can. Earlier versions had
+six levels named in watts. After the update a channel keeps its level, and a channel or setting on 1 W moves down to
+-L: set it to L if you want more. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
 instead of a battery level and never warns about a low battery. The voltage's scale isn't checked on a radio yet.
 
 ### MD-9600 display
@@ -857,6 +914,9 @@ and GT36D. Boot and the debug link run over the programming cable; two-way FM an
 
 The DM-36 and the DM-32UV share the cable and the loader. The installer checks the connected radio and stops before
 writing when it is not the one picked.
+
+The DM-36 builds the DM-32UV's five power levels and names: 500 mW, 1 W, 2.5 W, 5 W, and 8 W (UHF) or 9 W (VHF) at the
+top ([DM-32UV](#baofeng-dm-32uv)). They were set on a DM-32UV and are not yet measured on a DM-36.
 
 ## Planned radios
 

@@ -5,7 +5,7 @@ title: Audio
 group: Operate
 order: 30
 requires: RX_AGC
-summary: Digital AGC, the microphone, beeps, the volume bar and the signal meter.
+summary: Digital AGC, the microphone, beeps, the volume bar, the signal meter and the RSSI graph.
 ---
 ## Digital AGC
 
@@ -51,11 +51,60 @@ you push PTT before you close the row. Push **OK** to close the row. Push **Back
 
 The radio removes the DC part of the microphone signal before the digital gain. This applies to all digital modes.
 
+### Mic input auto
+<!-- requires: MIC_AUTO -->
+
+**Settings > Talk & listen > Mic input auto** sets **Mic input** for you. The default is on. The radio changes the
+level while you talk in a digital mode:
+
+| Condition | Result |
+|---|---|
+| The microphone signal touches the limit. | The level goes down one step at once. |
+| You speak quietly for 1 s. | The level goes up one step. The target is -25 dBFS. |
+| You speak loudly for 1 s. | The level goes down one step. |
+| You do not talk. | The level stays the same. |
+
+The radio keeps the level after power-off. FM uses the same level. The radio does not measure the level in FM.
+When **Mic input auto** is on, the radio dims the **Mic input** row.
+
+**Settings > My radio > Mic level** shows the level and your speech level in the last transmission. To start again,
+select **Settings > My radio > Reset mic level**, then select **Yes, reset**. The level goes back to 0.
+
+### Mic test
+<!-- requires: MIC_TEST -->
+
+**Settings > Talk & listen > Mic test** measures the microphone level for digital voice. The radio does not
+transmit. Speak into the microphone at your usual distance. The screen shows a bar, the speech level and one word:
+
+| Word | Cause |
+|---|---|
+| **Talk now** | The radio did not hear speech in the last 2 s. |
+| **Too quiet** | The speech is below -45 dBFS. The screen shows **Raise Mic gain**. |
+| **Good** | The speech is -45 to -20 dBFS. |
+| **Too loud** | The speech is above -20 dBFS. The screen shows **Lower Mic gain**. |
+| **Clipping** | A peak touched the limit in the last 2 s. The screen shows **Lower Mic gain**. |
+
+The screen shows **Raise Mic gain** or **Lower Mic gain** only while **Mic AGC** is off.
+
+The mark on the bar is -30 dBFS, the level that Digital AGC TX gives. Change **Mic gain** on the screen with **Up**
+and **Down**. The level follows the new gain at once. The radio stops the receiver while the screen is open, and
+starts it again when you push **Back**. On an FM channel the screen does not measure, because FM audio does not go
+through the digital path.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## Beeps
 <!-- requires: BEEP -->
 
 **Settings > Sound** sets the key tones, the tone volume and each alert tone. The tone volume is 0 to 10. The default
 is 5.
+
+The talk permit tone tells you to speak. It plays in DMR, P25, NXDN, YSF and M17 when your voice starts to go on
+air. The radio does not transmit the tone. Some radios play one short beep immediately before they transmit. The call end
+tone plays when a digital call that you hear stops. A call that the radio only shows gives no call end tone.
+
+- **Settings > Sound > Talk permit tone** turns the talk permit tone on or off.
+- **Settings > Sound > Call end tone** turns the call end tone on or off.
+- On a DMR channel, set **Talk permit beeps** to off in the channel editor to stop both tones on that channel.
 
 ## Volume bar
 <!-- requires: VOLUME_BAR -->
@@ -64,9 +113,27 @@ When you turn the volume knob, the screen shows a volume bar for 3 s. Only {{boa
 show the bar. On {{boards/dm32}} and {{boards/md9600}}, the knob controls the amplifier directly. The firmware does
 not read it. {{boards/db25d}} has no volume knob: use **Settings > Sound > Volume**.
 
+The volume has 32 steps. Step 0 is mute. On a radio with no volume knob, the default is step 16. When you install
+this firmware over an older Crucible build, the radio keeps your volume: step 8 of 16 becomes step 16 of 32. On
+{{boards/dm32}} and {{boards/md9600}}, the volume steps do not change the sound, because the knob controls the
+amplifier.
+
 ## Signal meter
 <!-- requires: SIGNAL_METER -->
 
 The Home screen shows an S meter and the signal in dBm while the radio receives. S9 is -93 dBm. **Settings >
 Advanced > RSSI correction** corrects the value for VHF and UHF, from -20 dB to +20 dB. The correction changes only
 the display.
+
+## RSSI graph
+<!-- requires: RSSI_GRAPH -->
+
+The RSSI graph shows the signal in dBm over time. Use it to find the best position for an antenna.
+
+1. Push **OK**, then select **Tools > RSSI graph**.
+2. Push **Up** or **Down** to change the time on the screen: 2, 5, 10, 20 or 30 seconds.
+3. Push **OK** to change the scale. **Fixed** shows -150 dBm to -30 dBm. **Auto** fits the scale to the signal.
+4. Push **BACK** to close the graph.
+
+The graph uses the RSSI correction of the signal meter. The graph has a gap when the radio transmits, scans or
+has no value. The value shows `--` during a gap. A frequency change clears the graph.

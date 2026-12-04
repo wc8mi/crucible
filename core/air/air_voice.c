@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The shared part of an air-framed voice engine (air_voice.h)
 #include "air_voice.h"
 
@@ -74,8 +75,9 @@ static void tx_fill(void *ctx)
 	const air_voice_tx_ops_t *o = v->txo;
 	void *tx = (uint8_t *)v + o->tx_at;
 	const hal_air_t *air = v->session.air;
-	uint16_t lead = (uint16_t)(((uint32_t)air->tx_lead_ms * v->session.fr.mode->profile.sym_rate) / 1000 +
-				   air->tx_chunk_syms);
+	// The queue counts the provider's symbols: twice the profile's on a provider that sends each symbol twice
+	uint32_t rate = v->session.fr.mode->profile.sym_rate * (v->session.fr.tx_double ? 2u : 1u);
+	uint16_t lead = (uint16_t)((uint32_t)air->tx_lead_ms * rate / 1000 + air->tx_chunk_syms);
 
 	for (;;) {
 		uint16_t first, n = o->ready(tx, &first), space;

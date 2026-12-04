@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Internal interfaces between the DB25-D board files
 #ifndef DB25D_H
 #define DB25D_H
@@ -144,6 +145,9 @@ uint8_t db25d_mic_lines(uint16_t *a9_changes, uint16_t *c11_changes);
 void db25d_mic_lines_reset(void);
 uint32_t db25d_input_ptt_ignored(void);	// key scans with PTA9 low that the shared-line gate took for serial data
 bool db25d_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
+// CHIP_REG chips 2 (the HR_C7000's registers, offset page << 8 | reg) and 3 (its codec, page 0): radio_db25d.c,
+// hrc7000_bench_reg. Writes refused while the radio transmits
+bool db25d_modem_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 uint8_t db25d_input_ptt_armed(void);	// bit 0: PTA9, bit 1: PTC11 has idled high since power-on, so a low on it is a press (3.3)
 // The hand mic's key held now (its key number, 0xFF for none; mic_db25d.c)
 uint8_t db25d_mic_key(void);
@@ -154,6 +158,7 @@ void db25d_miccap_arm(void);
 uint8_t db25d_miccap_last(uint8_t *b, uint8_t max);
 uint16_t db25d_miccap_count(void);
 bool db25d_diag_line(uint8_t i, char *buf, uint8_t len);
+bool db25d_view_line(uint8_t i, char *buf, uint8_t len);	// radio_db25d.c: debug link board keys
 void db25d_diag_reset(void);
 
 #endif

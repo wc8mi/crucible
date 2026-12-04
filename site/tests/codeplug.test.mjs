@@ -122,6 +122,23 @@ function rich() {
 	return m;
 }
 
+test("channel squelch: 0, the levels and always open (22) round-trip; any other byte is the radio default", () => {
+	const c = newChannel({ name: "Monitor" });
+	for (let sq = 0; sq <= 22; sq++) {
+		c.squelch = sq;
+		const r = encodeChannel(c, blankChannel());
+		assert.equal(r[0x37], sq);
+		assert.equal(decodeChannel(r).squelch, sq);
+	}
+	const r = encodeChannel(c, blankChannel());
+	for (const b of [23, 99, 0xFF]) {
+		r[0x37] = b;
+		assert.equal(decodeChannel(r).squelch, 0);
+	}
+	c.squelch = 23;
+	assert.equal(encodeChannel(c, blankChannel())[0x37], 0);
+});
+
 test("an edited codeplug is read by the radio as written", () => {
 	const m = rich();
 	const img = encode(m);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D DMR (dmr_db25d.c, CONFIG_DMR; docs/spec/hardware-db25d.md 4.5): what the board files share
 #ifndef DB25D_DMR_H
 #define DB25D_DMR_H
@@ -23,8 +24,9 @@
 
 // Once, from the radio init, with the modem (already powered on by the radio init): the shared glue and the PCM audio
 void db25d_dmr_init(hrc7000_t *modem);
-// The main chip to its digital receive set and the modem into DMR; leave undoes both. The radio retunes afterwards
-void db25d_dmr_enter(uint32_t rx_hz);
+// The main chip to its digital receive set and the modem into DMR with the mic ADC gain mic_db (GCR_ADCL); leave undoes
+// both. The radio retunes afterwards
+void db25d_dmr_enter(uint32_t rx_hz, uint8_t mic_db);
 void db25d_dmr_leave(void);
 void db25d_speaker_pcm(bool on);	// radio_db25d.c: the speaker on while the modem plays CPU samples
 uint32_t db25d_dmr_phase(void);		// HR_C7000 PHASE_OUT: b29:16 / b13:0, the largest / smallest AF phase

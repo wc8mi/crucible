@@ -103,6 +103,10 @@ void debuglink_view_audio(dl_text_t *t)
 				(unsigned)s.fifo_chunks, (unsigned)s.fifo_gaps, (unsigned)s.fifo_full, s.fifo_fm ? 1u : 0u);
 		}
 	}
+	const hal_radio_t *r = board.radio;
+	if (hal_fm_rx_level_offered(r) && r->fm_rx_level_now != NULL) {	// Settings > Sound > FM receive level (4.7)
+		dl_text(t, "audio.fm_rx_db=%d\n", (int)r->fm_rx_level_now());
+	}
 	if (a != NULL && a->mute_duty != NULL) {	// the amplifier mute's drive (radio-features.md 4.5)
 		dl_text(t, "audio.mute_duty=%u\n", a->mute_duty());
 	}
@@ -268,6 +272,9 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 		s.vox_tail_ms);
 	dl_text(t, "set.rx_save=%u\nset.rx_save_idle_s=%u\nset.battery_off_s=%u\n", s.rx_save, s.rx_save_idle_s,
 		s.battery_off_s);
+#if CONFIG_MDC1200
+	dl_text(t, "set.mdc_id=%u\nset.mdc_when=%u\nset.mdc_roger=%u\n", s.fm_mdc_id, s.fm_mdc_when, s.fm_mdc_roger);
+#endif
 	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
 	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
 	if (s.reply_s <= 30) {
@@ -326,6 +333,21 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case 30: if (v > RADIO_DUAL_DELAY_MAX_MS) return false; s->dual_delay_ms = v; break;
 	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR_CWID) return false; s->sfr_cwid = (uint8_t)v; break;
 	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR_DUALPATH_RX)) return false; s->sfr_rx = (uint8_t)v; break;
+#if CONFIG_MDC1200
+	// Crucible's ids start at 120, clear of upstream's (radio-features.md 3.8: the radio-wide MDC-1200 ID)
+	case DL_SETTING_MDC_ID: s->fm_mdc_id = v; break;
+	case DL_SETTING_MDC_WHEN: if (v > SETTINGS_MDC_WHEN_MASK) return false; s->fm_mdc_when = (uint8_t)v; break;
+	case DL_SETTING_MDC_ROGER: if (v > 1) return false; s->fm_mdc_roger = v != 0; break;
+#endif
+#if CONFIG_SQL_TONE_HOLD
+	case DL_SETTING_TONE_HOLD: if (v > RADIO_TSQ_MANUAL) return false; s->tone_hold = (uint8_t)v; break;
+	// The manual floors: dBm as two's complement, or 0 = not set
+	case DL_SETTING_SQL_FLOOR_VHF:
+	case DL_SETTING_SQL_FLOOR_UHF:
+		if (v != 0 && ((int16_t)v < RADIO_FLOOR_MIN_DBM || (int16_t)v > RADIO_FLOOR_MAX_DBM)) return false;
+		s->sql_floor_dbm[id - DL_SETTING_SQL_FLOOR_VHF] = (int16_t)v;
+		break;
+#endif
 	default: return false;
 	}
 	return true;
@@ -441,13 +463,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 	case DL_OP_DMR_FIELDS:
 		// mode (0xFF = keep, else radio_mode_t), color code (0xFF = keep), timeslot (0 = keep): on a channel they are
 		// temporary changes, in the VFO the VFO's own settings. The radio core refuses what it can't do
-		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_M17) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
+		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_DSTAR) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
 			return DL_ST_BAD_ARG;
 		}
 #if CONFIG_DMR || CONFIG_P25
 		if ((a[0] == RADIO_MODE_DMR && !CONFIG_DMR) || (a[0] == RADIO_MODE_P25 && !CONFIG_P25) ||
 		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_YSF && !CONFIG_YSF) ||
-		    (a[0] == RADIO_MODE_M17 && !CONFIG_M17) ||
+		    (a[0] == RADIO_MODE_M17 && !CONFIG_M17) || (a[0] == RADIO_MODE_DSTAR && !CONFIG_DSTAR) ||
 		    ((a[1] != 0xFF || a[2] != 0) && !CONFIG_DMR)) {
 			return DL_ST_UNAVAILABLE;
 		}
@@ -657,9 +679,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 		return board.radio->tx_subtone_src(a[0], a[1], a[2]) ? DL_ST_OK : DL_ST_BAD_ARG;
 	case DL_OP_PA_KEYUP: {
-		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us and (optional, else 0) ease_pm, each u16: the DMR
-		// PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's again
-		if (len != 0 && len != 12 && len != 14) {
+		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, then (optional, else 0) ease_pm and lift_pm, each
+		// u16: the DMR PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's
+		if (len != 0 && len != 12 && len != 14 && len != 16) {
 			return DL_ST_BAD_ARG;
 		}
 #if !CONFIG_DMR
@@ -675,7 +697,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			.dead_pm = (uint16_t)(a[0] | (a[1] << 8)), .knee_us = (uint16_t)(a[2] | (a[3] << 8)),
 			.slope_us = (uint16_t)(a[4] | (a[5] << 8)), .window_us = (uint16_t)(a[6] | (a[7] << 8)),
 			.settle_us = (uint16_t)(a[8] | (a[9] << 8)), .pa_us = (uint16_t)(a[10] | (a[11] << 8)),
-			.ease_pm = len == 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
+			.ease_pm = len >= 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
+			.lift_pm = len == 16 ? (uint16_t)(a[14] | (a[15] << 8)) : (uint16_t)0u,
 		};
 		return pa_keyup_set(&c) ? DL_ST_OK : DL_ST_BAD_ARG;
 #endif
@@ -850,6 +873,10 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #endif
 			return DL_ST_OK;
 		}
+		if ((a[0] == DL_SETTING_TONE_HOLD || a[0] == DL_SETTING_SQL_FLOOR_VHF || a[0] == DL_SETTING_SQL_FLOOR_UHF) &&
+		    !CONFIG_SQL_TONE_HOLD) {
+			return DL_ST_UNAVAILABLE;
+		}
 		radio_settings_t s;
 		radio_get_settings(&s);
 		if (!set_one(&s, a[0], v)) {
@@ -876,4 +903,9 @@ void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 			(unsigned long)st->tune_us, (unsigned long)st->tune_max_us);
 	}
 	dl_text(t, "scan.quiet=%u\n", v->scan_quiet);
+	if (v->scan_prio_pos != 0xFFFFu) {
+		dl_text(t, "scan.prio=%u scan.peeks=%u\n", v->scan_prio_pos, v->scan_peeks);
+	} else {
+		dl_text(t, "scan.prio=- scan.peeks=%u\n", v->scan_peeks);
+	}
 }

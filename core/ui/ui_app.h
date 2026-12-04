@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UI's behavior without the RTOS: one navigation stack of screens, logical actions in, drawing out
 // (docs/ux/information-architecture.md, docs/spec/ui.md). ui.c runs it in the UI task; the host simulator
 // (tests/host/sim/ui_sim.c) runs the same code against a simulated radio, codeplug and display.
@@ -33,6 +34,13 @@ bool ui_app_take_wake(void);
 // Auto power off is due (Settings > Power saving > Auto power off): the housekeeping task switches the radio off. If
 // the supply stays on, it queues UI_EV_POWER_OFF_FAILED (ui_notify) and the UI waits a whole period again. Any task
 bool ui_app_power_off_due(void);
+// Tools > RSSI graph is on screen: the UI task reads the view on every pass (the radio core marks it changed only on a
+// receive) and keeps the backlight on
+#if CONFIG_RSSI_GRAPH
+bool ui_app_rssi_graph_open(void);
+#else
+static inline bool ui_app_rssi_graph_open(void) { return false; }
+#endif
 
 // For the debug link and the simulator: what is on screen
 typedef struct {
@@ -47,9 +55,11 @@ typedef struct {
 	const char *banner;	// banner title, "" = none
 	const char *toast;	// "" = none
 	const char *query;	// Find text so far, "" = none
+	const char *row;	// the focused row's label as shown, "" off a list (the debug link's ui.row: a test finds a row)
 	uint32_t draws;		// frames drawn so far
 	bool strip_drawn;	// the last frame drew the status strip with the state pill or a merged title (P2)
 	bool dual;		// the UI runs dual watch: it has taken over a watch the debug link started
+	const char *knob;	// what a knob turn does on Home: "channel", "volume" or "zone" (docs/spec/ui.md 3)
 	int8_t volbar;		// the knob's volume bar shows this step, -1 = not shown
 	bool volbar_top;	// ... in the status strip: the last frame drew no hint row
 } ui_app_status_t;

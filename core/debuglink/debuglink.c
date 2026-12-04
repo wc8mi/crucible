@@ -202,6 +202,7 @@ static size_t cmd_reset(uint8_t *out)
 	debuglink_nxdn_reset();
 	debuglink_ysf_reset();
 	debuglink_m17_reset();
+	debuglink_dstar_reset();
 	uint32_t now = hal_millis();
 	dlog("debuglink: counters reset");
 	out[0] = DL_ST_OK;
@@ -874,6 +875,10 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 		return debuglink_cmd_chip_reg(req, len, out, cap);
 	case DL_CMD_HWOPT:
 		return debuglink_cmd_hwopt(req, len, out, cap);
+#if CONFIG_PA_TUNE
+	case DL_CMD_PATUNE:
+		return debuglink_cmd_patune(req, len, out, cap);
+#endif
 	case DL_CMD_SATELLITE:
 		return debuglink_cmd_satellite(req, len, out, cap);
 #if CONFIG_AIR_RAW

@@ -29,17 +29,16 @@ static const band_t bands[] = {
 	{ 400000000, 480000000, true },
 };
 
-// The power levels, per band (hardware-md9600.md 5.6: measured with a wattmeter). The same steps on both bands, the
-// lowest and the top differ
-static const char *const power_names[] = { "100mW", "1W", "5W", "10W", "25W", "45W" };
-static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "10W", "25W", "50W" };
-_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS &&
-	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == MD9600_POWER_LEVELS,
+// The power levels (hardware-md9600.md 5.6): -L the hotspot minimum, L, M and H on the factory 5, 10 and 25 W rows, H+
+// the most. Named by step, not watts: the factory rows' output differs between radios and bands. The same names on
+// both bands
+static const char *const power_names[] = { "-L", "L", "M", "H", "H+" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS,
 	       "a name for each level md9600_cal_apc places");
-static const board_power_band_t power_bands[] = {
-	{ 136000000u, 174000000u, power_names_vhf },
-	{ 400000000u, 480000000u, power_names },
-};
+// Each level's byte on the codeplug's power scale: the bytes the six watt levels were stored with (100/250 mW 1,
+// 1 W 3, 5 W 5, 10 W 6, 25 W 8, 45/50 W 10), so a stored channel keeps its level and one on 1 W reads as -L
+static const uint8_t power_bytes[] = { 1, 5, 6, 8, 10 };
+_Static_assert(sizeof(power_bytes) == MD9600_POWER_LEVELS, "a byte for each level");
 
 // docs/ux/information-architecture.md 7.4 on the front panel (hardware-md9600.md 9.1): Enter and Back, P1 / P2 as
 // QUICK / CONTEXT, Up / Down, P3 monitor, P4 talk target, the orange key a user key. The encoder sends ENC_STEP. The
@@ -81,6 +80,9 @@ static const keymap_entry_t keymap[] = {
 // Keep the existing role indices: microphone roles follow the panel keys.
 static const uint8_t side_keys[] = { KEY_P3, KEY_P4, KEY_ALARM, KEY_MIC_A, KEY_MIC_B, KEY_MIC_C, KEY_MIC_D };
 static const char *const side_key_names[] = { "P3", "P4", "Orange", "Mic A", "Mic B", "Mic C", "Mic D" };
+// P1 and P2 are QUICK and CONTEXT, which the menus need: programmable on Home only (board.home_keys), roles 7 and 8
+static const uint8_t home_keys[] = { KEY_P1, KEY_P2 };
+static const char *const home_key_names[] = { "P1", "P2" };
 
 #if CONFIG_CPS_OPENFW
 // open-firmware-cps.md 4: type 5 is the MD-9600
@@ -120,14 +122,14 @@ const board_t board = {
 	// A mobile on a fixed supply: no battery. No CAP_VOLUME_POT: the knob sets the volume in the analog path only.
 	// No CAP_KEYPAD: the keypad is on the hand mic, which may not have one, so text entry keeps the panel's way. The
 	// GPS module is optional: board_t.gps says
-	.caps = CAP_ENCODER | CAP_NO_BATTERY | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0),
+	.caps = CAP_ENCODER | CAP_NO_BATTERY | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0) |
+		(CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_bands = power_bands,
-	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
-	.power_default = 2,	// 5 W
+	.power_default = 1,	// L
+	.power_bytes = power_bytes,
 	// Digital AGC defaults (radio/digital_agc.h; docs/crucible/adr/003-digital-agc.md)
 	.rx_agc_default_db = -25,
 	.tx_level_default_db = -30,
@@ -138,6 +140,9 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
+	.home_keys = home_keys,
+	.home_key_names = home_key_names,
+	.home_key_count = sizeof(home_keys),
 	// No * or # on the front panel: the hints name P1 and P2 instead (docs/spec/ui.md 1)
 	.quick_label = "P1",
 	.context_label = "P2",
@@ -184,6 +189,9 @@ const board_t board = {
 #endif
 	.hwopts = md9600_hwopts,
 	.hwopt_count = MD9600_HWOPT_COUNT,
+#if CONFIG_PA_TUNE
+	.pa_tune = &md9600_pa_tune,
+#endif
 };
 
 // hardware-md9600.md 1.2: an 8 MHz HSE; SYSCLK 72 MHz from a 2 MHz PLL input (M 4, N 72, P 2), USB 48 MHz (Q 3),
@@ -326,6 +334,7 @@ void board_init(void)
 	md9600_power.init();
 	md9600_flash_init();
 	md9600_cal_load();
+	md9600_pa_tune_load();	// after the calibration: a stored tuning is checked against the factory rows
 #if CONFIG_NET_PPP && CONFIG_USB_NETWORK
 	hostlink_ppp_set_usb(&usb_ncm_netif);
 #endif
