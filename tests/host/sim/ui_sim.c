@@ -610,7 +610,7 @@ uint32_t sim_now(void) { return now_ms; }
 // Stand-ins for firmware pieces core/ui calls
 static bool hotspot_on, hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
-static bool hotspot_m17;
+static bool hotspot_m17, hotspot_nxdn;
 #endif
 hostlink_mode_t hostlink_mode(void) { return hotspot_on ? HOSTLINK_HOTSPOT : HOSTLINK_IDLE; }
 void hostlink_hotspot_exit(void) { hotspot_on = false; }
@@ -754,6 +754,14 @@ void hotspot_get_view(hotspot_view_t *v)
 		v->air_code = 0;
 		strcpy(v->air_src, "OH6HL");
 		strcpy(v->air_dst, "@ALL");
+	} else if (hotspot_nxdn) {
+		v->air = v->air_call = true;
+		v->air_name = "NXDN";
+		v->air_code_name = "RAN";
+		v->air_code = 1;
+		strcpy(v->air_src, "4001");
+		strcpy(v->air_dst, "65000");
+		v->air_group = true;
 	}
 #endif
 }
@@ -3495,7 +3503,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	n_inbox = 0;
 	hotspot_on = hotspot_cool = rx_on = usb_net = usb_up = false;
 #if CONFIG_HOTSPOT_AIR
-	hotspot_m17 = false;
+	hotspot_m17 = hotspot_nxdn = false;
 #endif
 	board.netif = &sim_netif;
 	aprs_sim_reset();
@@ -5051,7 +5059,8 @@ static bool run_token(char *t, char *err, size_t len)
 		hotspot_on = strcmp(arg, "on") == 0 || hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 		hotspot_m17 = strcmp(arg, "m17") == 0;
-		hotspot_on = hotspot_on || hotspot_m17;
+		hotspot_nxdn = strcmp(arg, "nxdn") == 0;
+		hotspot_on = hotspot_on || hotspot_m17 || hotspot_nxdn;
 #endif
 		if (hotspot_on && view.scan != 0)
 			view.scan = 0;	// as the radio core: hotspot mode ends any scan, dual watch too

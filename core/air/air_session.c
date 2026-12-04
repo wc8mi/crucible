@@ -217,6 +217,15 @@ uint16_t air_session_tx_queued(const air_session_t *s)
 	return (uint16_t)((s->air->tx_queue_depth - s->air->tx_space()) * s->air->tx_chunk_syms);
 }
 
+uint16_t air_session_tx_lead(const air_session_t *s)
+{
+	if (!s->air)
+		return 0;
+	uint32_t rate = s->fr.mode->profile.sym_rate * (s->fr.tx_double ? 2u : 1u);
+
+	return (uint16_t)((uint32_t)s->air->tx_lead_ms * rate / 1000 + s->air->tx_chunk_syms);
+}
+
 void air_session_tx_finish(air_session_t *s)
 {
 	if (!s->air || s->finish)

@@ -19,6 +19,7 @@ It adds to [mmdvm-protocol.md](mmdvm-protocol.md), which still holds for everyth
 | Mode | Switch | MMDVM state, bit | Commands | Frame | Status offset | Page |
 |---|---|---|---|---|---|---|
 | M17 | `CONFIG_HOTSPOT_M17` | 07, 40 | 45 46 47 49 (48 up only) | 48 bytes | 13 | [hotspot-m17.md](hotspot-m17.md) |
+| NXDN (NXDN48) | `CONFIG_HOTSPOT_NXDN` | 05, 10 | 40 (41 up only) | 48 bytes | 11 | [hotspot-nxdn.md](hotspot-nxdn.md) |
 
 A mode is offered only where the board's air interface provider can receive and transmit its profile
 (`air_session_fit`). Elsewhere its bit is dropped from SET_CONFIG, its marker from GET_VERSION, and its commands get
@@ -37,6 +38,7 @@ A mode is one `hotspot_air_mode_t` (`core/hotspot/hotspotAir.h`), registered aft
 | `frame_bytes`, `status_at` | A frame on air and in a data command; the GET_STATUS payload offset of its space |
 | `marker` | Text appended to GET_VERSION's description, or none |
 | `fill`, `lead_in_ms` | The byte that keys up, fills a gap and leads a frame that needs it; the fill at key-up |
+| `key_up`, `key_up_syms` | Symbols sent once after the lead-in, ahead of the first frame (NXDN: its preamble), or none |
 | `ring`, `prebuffer`, `prebuffer_ms`, `hang_frames` | Section 5 |
 | `needs_fill`, `is_fill`, `is_end` | Frame tests on the host's frames: a fill frame goes before it; it is fill; it ends a transmission |
 | `rx_call` | A call is being heard: carrier detect, and a loss sent up when the session closes |
@@ -50,11 +52,20 @@ A mode is one `hotspot_air_mode_t` (`core/hotspot/hotspotAir.h`), registered aft
 | Flags | TX while a raw mode has frames queued or on air; CD while its `rx_call`; the overflow flags as for DMR |
 | A mode's space | At its offset, while the host has it enabled, in state 00 or its own state; 0 in other states. The status grows to hold it |
 
-**The SFR and a raw mode exclude each other.** M17's space is at frame offset 13, where the SFR debug bytes start
-([mmdvm-protocol.md](mmdvm-protocol.md) 6.3), and a host reads it in any status of 14 bytes or more. So while
-SET_CONFIG enables any raw mode, the SFR trigger (simplex flag clear and RX = TX) is evaluated as if the flag were
-set: the SFR stays off and its bytes never appear. A host with `Duplex=1`, RX = TX and M17 enabled gets a simplex
-hotspot instead of the SFR. Our bench tools never enable a raw mode, so they see the SFR as before.
+**The SFR and a raw mode whose space is past the base status exclude each other.** The base status is 13 frame
+bytes. M17's space is at frame offset 13, where the SFR debug bytes start ([mmdvm-protocol.md](mmdvm-protocol.md)
+6.3), and a host reads it in any status of 14 bytes or more. So while SET_CONFIG enables such a mode, the SFR trigger
+(simplex flag clear and RX = TX) is evaluated as if the flag were set: the SFR stays off and its bytes never appear. A
+host with `Duplex=1`, RX = TX and M17 enabled gets a simplex hotspot instead of the SFR.
+
+A mode whose space is inside the base status leaves the SFR alone: NXDN's is at frame offset 11 (YSF's would be at 9,
+D-Star's at 6). With NXDN enabled the SFR trigger works as before, and the SFR's bytes follow byte 12. Our bench tools
+never enable a raw mode, so they see the SFR as before.
+
+**The SFR waits while a raw mode holds the radio** (section 4). A duplex SET_CONFIG or SET_FREQ with RX = TX can make
+the SFR wanted then, but it turns on only after the mode gives the radio back (SET_MODE 00 or another mode's state):
+its poll turns it on there. Turned on earlier, it would take back the memory lent to the mode and start on the stopped
+DMR modem. Until then the slot spaces stay 0 and the SFR never counts as repeating.
 
 ## 4. Who holds the radio
 
@@ -79,9 +90,9 @@ again. SET_FREQ and the end of the hotspot close the session too.
 | Queue | `ring` frames (a power of two) of the host's, written as they come, never answered on success |
 | Space | Free frames less 2, the margin for frames already on their way when the status left |
 | Full | NAK 5, the frame dropped, status flag 08 once |
-| Key-up | Once `prebuffer` frames are queued, or the first has waited `prebuffer_ms`, or an end frame is queued: `lead_in_ms` of fill, then the frames back to back |
+| Key-up | Once `prebuffer` frames are queued, or the first has waited `prebuffer_ms`, or an end frame is queued: `lead_in_ms` of fill, `key_up` if any, then the frames back to back |
 | A frame that needs fill | Gets one fill frame ahead of it unless fill came just before (M17: an LSF behind the preamble) |
-| Queue empty mid-transmission | Fill frames while the air can spare them, up to `hang_frames`, then off |
+| Queue empty mid-transmission | Fill frames while the air can spare them, up to `hang_frames`, then off. "Can spare": less than the provider's lead and one chunk is queued, counted in the provider's symbols (twice the profile's on a provider that sends each symbol twice, `air_session_tx_lead`) |
 | End frame with nothing behind | Off at once after it |
 | SET_MODE 00, DMR_ABORT | Nothing new goes out; the frame on air ends the transmission, the rest is dropped |
 | Transmit guard | The hotspot's ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15): a key-up past its limit or its duty budget closes the session and drops the queue; in the cool-down frames get NAK 2, the space is 0 and nothing keys up, while the mode still takes or gives back the radio as SET_MODE asks |
@@ -96,8 +107,8 @@ frame and sets status flag 04 once.
 ## 7. The hotspot screen
 
 While a raw mode holds the radio, the hotspot screen ([14-hotspot.md](../user/14-hotspot.md)) shows the mode's name
-in the status strip instead of DMR, its call code in place of the color code (M17: `CAN <n>`), and the last call by
-call sign. The mode fills these in (`view`) in the host link task, once per call; nothing is decoded in the
+in the status strip instead of DMR, its call code in place of the color code (M17: `CAN <n>`; NXDN: `RAN <n>`), and
+the last call (M17: by call sign; NXDN: by unit and group ID). The mode fills these in (`view`) in the host link task, once per call; nothing is decoded in the
 provider's task.
 
 ## 8. Memory, contexts and diagnostics
@@ -106,4 +117,4 @@ provider's task.
 |---|---|
 | RAM | The layer's own: a few words. Its session, framer buffer, transmit queue (768 bytes), uplink queue and the mode's receive state live in the simplex DMR engine's data list memory (1,728 bytes), lent while a raw mode holds the radio, when that engine is idle |
 | Contexts | The host link task opens and closes the session, keys and clears; the provider's task runs the receive hooks and, once keyed, feeds the transmit queue. The queues between them have one producer and one consumer each |
-| Debug link | View section `hotspot_air` ([debuglink.md](debuglink.md) 3.7): `hsair.built`, `hsair.modes` (`-` after a mode the provider can't carry), `hsair.on` (the mode holding the radio) `tx rx space`, the screen's last call `hsair.call from_net code src dst`, and the counters `hsair.net_frames net_refused tx_keyups tx_frames tx_fill tx_preambles rx_frames rx_flywheel rx_eot rx_lost rx_dropped opens open_fails takes gives` (since boot, every mode). A mode's own keys follow (M17: `hsm17.*`) |
+| Debug link | View section `hotspot_air` ([debuglink.md](debuglink.md) 3.7): `hsair.built`, `hsair.modes` (`-` after a mode the provider can't carry), `hsair.on` (the mode holding the radio) `tx rx space`, the screen's last call `hsair.call from_net code src dst`, and the counters `hsair.net_frames net_refused tx_keyups tx_frames tx_fill tx_preambles rx_frames rx_flywheel rx_eot rx_lost rx_dropped opens open_fails takes gives` (since boot, every mode). A mode's own keys follow (M17: `hsm17.*`; NXDN: `hsnxdn.*`) |
