@@ -3591,9 +3591,9 @@ msgid "checking"
 msgstr "检查中"
 
 #: core/ui/ui_menus.c
-msgctxt "ABOUT_VALUE_PRESET_REPEATER"
-msgid "Repeater build"
-msgstr "中继构建"
+msgctxt "ABOUT_VALUE_PRESET_HOTSPOT"
+msgid "Hotspot build"
+msgstr "热点构建"
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_PRESET"

@@ -3589,9 +3589,9 @@ msgid "checking"
 msgstr "comprobando"
 
 #: core/ui/ui_menus.c
-msgctxt "ABOUT_VALUE_PRESET_REPEATER"
-msgid "Repeater build"
-msgstr "Compilación repetidor"
+msgctxt "ABOUT_VALUE_PRESET_HOTSPOT"
+msgid "Hotspot build"
+msgstr "Compilación hotspot"
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_PRESET"
