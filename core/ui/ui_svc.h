@@ -236,7 +236,7 @@ void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1]);
 bool ui_svc_dstar_dprs(void);
 bool ui_svc_set_dstar_dprs(bool on);
 #if CONFIG_DSTAR_TX
-// ... and its D-PRS on PTT setting (dstar.md 11.4: send our position), the same way
+// ... and its Send D-PRS setting (dstar.md 11.4: send our position), the same way
 bool ui_svc_dstar_dprs_tx(void);
 bool ui_svc_set_dstar_dprs_tx(bool on);
 #endif

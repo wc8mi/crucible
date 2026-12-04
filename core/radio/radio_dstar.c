@@ -35,10 +35,10 @@ static p25_voice_stats_t voice_base;
 static uint32_t calls_base, chunks_base, tx_calls_base, filler_base, under_base, syms_base;
 static bool dprs;			// the radio record's D-PRS setting
 #if CONFIG_DSTAR_TX
-// What PTT sends on the channel D-STAR runs on (radio task): its header, the record's message, D-PRS on PTT
+// What PTT sends on the channel D-STAR runs on (radio task): its header, the record's message, D-PRS
 static dstar_header_t tx_h;
 static dstar_tx_data_t tx_d;
-static bool dprs_tx;			// the radio record's D-PRS on PTT setting
+static bool dprs_tx;			// the radio record's Send D-PRS setting
 static bool no_call;			// no callsign to send as: PTT refused
 static channel_t run_ch;		// the channel, and its number (0: the VFO), for the route
 static uint16_t run_number;
@@ -440,7 +440,7 @@ static bool dstar_no_tx(void)
 	return eng != NULL && (eng->av.session.fit & AIR_FIT_TX) == 0;
 }
 
-// D-PRS on PTT: our position as a GPS-A line, when the setting is on and there is a position
+// Send D-PRS: our position as a GPS-A line, when the setting is on and there is a position
 static void tx_dprs(void)
 {
 	tx_d.dprs_len = 0;

@@ -238,7 +238,7 @@ static void test_record_save(void)
 	CHECK(dstar_radio_save(&r));
 	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
 	      raw[DSTAR_REC_FLAGS] == 0x84u);
-	// D-PRS on PTT: its own bit, read back
+	// Send D-PRS: its own bit, read back
 	r.dprs_tx = true;
 	CHECK(dstar_radio_save(&r));
 	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&

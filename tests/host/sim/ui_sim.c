@@ -2300,7 +2300,7 @@ bool ui_svc_set_dstar_dprs(bool on)
 	return true;
 }
 #if CONFIG_DSTAR_TX
-static bool sim_dstar_dprs_tx;	// D-PRS on PTT, the same way
+static bool sim_dstar_dprs_tx;	// Send D-PRS, the same way
 bool ui_svc_dstar_dprs_tx(void) { return sim_dstar_dprs_tx; }
 bool ui_svc_set_dstar_dprs_tx(bool on)
 {

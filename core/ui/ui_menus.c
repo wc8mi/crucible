@@ -5477,7 +5477,7 @@ enum {
 #if CONFIG_APRS && CONFIG_POSITION
 	MY_DSTAR_DPRS,		// ... and its D-PRS setting: show a caller's position (On / Off on OK)
 #if CONFIG_DSTAR_TX
-	MY_DSTAR_DPRS_TX,	// ... and D-PRS on PTT: send our position (dstar.md 11.4; On / Off on OK)
+	MY_DSTAR_DPRS_TX,	// ... and Send D-PRS: send our position with each transmission (dstar.md 11.4; On / Off on OK)
 	MY_DSTAR_LAST = MY_DSTAR_DPRS_TX,	// an alias: the next row follows it, no gap
 #else
 	MY_DSTAR_LAST = MY_DSTAR_DPRS,
@@ -5692,7 +5692,7 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	}
 #if CONFIG_DSTAR_TX
 	if (i == MY_DSTAR_DPRS_TX) {
-		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS_TX, "D-PRS on PTT"));
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS_TX, "Send D-PRS"));
 		sb_str(&b, ui_svc_dstar_dprs_tx() ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return;
 	}
@@ -8655,7 +8655,7 @@ static const set_item_t s_my_radio[] = {
 #if CONFIG_APRS && CONFIG_POSITION
 	ACTION(TRN(MYID_LABEL_DSTAR_DPRS, "D-PRS position"), "dstar dprs gps position map", SA_MY_ROW + MY_DSTAR_DPRS),
 #if CONFIG_DSTAR_TX
-	ACTION(TRN(MYID_LABEL_DSTAR_DPRS_TX, "D-PRS on PTT"), "dstar dprs gps position send transmit", SA_MY_ROW + MY_DSTAR_DPRS_TX),
+	ACTION(TRN(MYID_LABEL_DSTAR_DPRS_TX, "Send D-PRS"), "dstar dprs gps position send transmit", SA_MY_ROW + MY_DSTAR_DPRS_TX),
 #endif
 #endif
 #endif

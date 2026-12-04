@@ -3,7 +3,7 @@
 // D-STAR on a channel, the radio core's side (docs/spec/dstar.md 9): the engine (core/dstar/dstar_engine.h) on the
 // memory it runs in, its voice through P25's voice path with the 2400 bit/s MBE codec (p25VoiceBegin2400), and a
 // compact view for the radio view. radio_sm.c decides when D-STAR runs. With CONFIG_DSTAR_TX, PTT sends the channel's
-// route, our callsign, the record's message and D-PRS on PTT (radio_dstar_air); without, PTT is refused.
+// route, our callsign, the record's message and D-PRS (radio_dstar_air); without, PTT is refused.
 #ifndef RFOUNDRY_RADIO_DSTAR_H
 #define RFOUNDRY_RADIO_DSTAR_H
 
@@ -72,7 +72,7 @@ bool radio_dstar_take(channel_t *ch);
 // The board's provider receives D-STAR: what scan and dual watch visit
 bool radio_dstar_receives(void);
 // The radio record (dstar_codeplug.h) read again: the next call takes its D-PRS setting, the next PTT its callsign,
-// suffix, message and D-PRS on PTT. Radio task
+// suffix, message and Send D-PRS. Radio task
 void radio_dstar_reload(void);
 // The channel D-STAR runs on (0: the VFO) changed or was edited: its route, and the record, read again. Radio task
 void radio_dstar_apply(const channel_t *ch, uint16_t number);

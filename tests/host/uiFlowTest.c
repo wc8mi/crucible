@@ -209,7 +209,7 @@ typedef struct {
 #define MYR_P25		""
 #endif
 #if CONFIG_DSTAR_TX && CONFIG_APRS && CONFIG_POSITION
-#define MYR_DSTAR	"down down down down "	// D-STAR callsign, suffix, D-PRS position, D-PRS on PTT
+#define MYR_DSTAR	"down down down down "	// D-STAR callsign, suffix, D-PRS position, Send D-PRS
 #elif CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
 #define MYR_DSTAR	"down down down "	// D-STAR callsign, suffix, D-PRS position
 #elif CONFIG_DSTAR
@@ -2113,8 +2113,8 @@ static const flow_t flows[] = {
 	{ "S D-PRS position toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down", "ok",
 	  "screen=group focus=D-PRS_position shows=On writes=1", 1, true },
 #if CONFIG_DSTAR_TX
-	{ "S D-PRS on PTT toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down down", "ok",
-	  "screen=group focus=D-PRS_on_PTT shows=On writes=1", 1, true },
+	{ "S Send D-PRS toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down down", "ok",
+	  "screen=group focus=Send_D-PRS shows=On writes=1", 1, true },
 #endif
 #endif
 #endif

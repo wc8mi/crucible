@@ -33,7 +33,7 @@ Push PTT on a D-STAR channel to talk. The radio sends:
 - your callsign and suffix, and the UR, RPT1 and RPT2 of the channel;
 - your voice;
 - the TX message, when the **Radio** tab has one;
-- your position (D-PRS), when **D-PRS on PTT** is on and the radio has a position.
+- your position (D-PRS), when **Send D-PRS** is on and the radio has a position.
 
 Your callsign is the **D-STAR callsign** in **Settings > My radio**. When it is empty, the radio uses the YSF callsign.
 When the radio has no callsign, the Home screen shows "No callsign" and PTT does not transmit.
@@ -43,7 +43,7 @@ module C, and `U` unlinks.
 
 ## On the radio
 
-- **Settings > My radio** has **D-STAR callsign**, **D-STAR suffix**, **D-PRS position** and **D-PRS on PTT**. When
+- **Settings > My radio** has **D-STAR callsign**, **D-STAR suffix**, **D-PRS position** and **Send D-PRS**. When
   the callsign is empty, the radio uses the YSF callsign.
 - In the VFO, D-STAR comes after M17 in the mode list. A transmission from the VFO is simplex to CQCQCQ.
 - The Home screen shows D-STAR and the power. During a call, it shows the caller, the station that the call is for

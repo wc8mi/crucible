@@ -162,7 +162,7 @@ RPT: A-Z, 0-9 and space) reads blank. Receive does not use the route; transmit s
 | 0 to 7 | MY | our callsign: A-Z, 0-9 and `/`, space padded |
 | 8 to 11 | Suffix | A-Z, 0-9 and space |
 | 12 to 31 | Message | the slow-data TX message, printable ASCII |
-| 32 | Flags | bit 0: show a caller's D-PRS position (off by default). Bit 1: send our position as D-PRS on PTT (off by default, 11.4) |
+| 32 | Flags | bit 0: show a caller's D-PRS position (off by default). Bit 1: send our position as D-PRS with each transmission (My radio > **Send D-PRS**, off by default, 11.4) |
 
 A record of 20 bytes or fewer is the source fork's: its message alone. A record without byte 32 has both D-PRS
 settings off. With MY blank the callsign is the YSF record's when it fits 8 characters, else none. The radio writes
@@ -260,7 +260,7 @@ The data comes first, so a short transmission still carries it. After the data, 
 again, by turns. With no message and no D-PRS, every superframe carries the header. A receiver that joins late reads
 the header from it (7).
 
-### 11.4 D-PRS on PTT
+### 11.4 Send D-PRS
 
 With the record's bit 1 (8.2), `APRS` and `POSITION` built and a position (`position_fix`), PTT sends our position as a
 GPS-A line: `$$CRCxxxx,` MY `>APRS,DSTAR*:` and an APRS position report (`aprs_build_position`, symbol `/[`, the
