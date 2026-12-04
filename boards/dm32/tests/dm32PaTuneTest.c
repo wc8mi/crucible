@@ -226,6 +226,60 @@ static void test_store(void)
 	CHECK(pt->own(UHF, HIGH, 0) == NONE && pt->level_drive(UHF, 0, 1) == uhf_l1);
 }
 
+// Records the radio can't trust: a write cut short (its tail still erased) or a payload bit gone bad. record_sector skips
+// a record whose CRC fails, so the record before it counts, the next save goes after the bad one, and with none left
+// the factory rows apply
+#define REC	(4u + DM32_PA_TUNE_BYTES + 4u)
+static void uhf_high(uint16_t v)
+{
+	uint16_t t[N];
+	table(t);
+	t[HIGH * 5 + 0] = v;
+	CHECK(pt->set(UHF, t) == PA_TUNE_OK);
+}
+static void test_torn(void)
+{
+	bf_cal_power_points_t p;
+	start();
+	uhf_high(120);	// slot 0
+	uhf_high(130);	// slot 1
+	CHECK(mem[REC - 1u] != 0xFFu && mem[2u * REC] == 0xFFu);	// two records, the third slot blank
+	// slot 1 cut short: its CRC and the last payload bytes never written
+	memset(&mem[2u * REC - 8u], 0xFF, 8u);
+	dm32_pa_tune_load(&flash);
+	CHECK(pt->own(UHF, HIGH, 0) == 120 && !pt->ignored(UHF));
+	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 120u * 16u);
+	// the next save goes after the torn record, and counts
+	uhf_high(140);
+	CHECK(mem[2u * REC] == 'D' && mem[2u * REC - 1u] == 0xFFu);
+	dm32_pa_tune_load(&flash);
+	CHECK(pt->own(UHF, HIGH, 0) == 140);
+	// a bit gone in the newest payload (NOR loses a 1): the CRC fails, the one before counts
+	mem[2u * REC + 4u + BF_CAL_UHF * N + HIGH * 5u] &= 0x7Fu;
+	dm32_pa_tune_load(&flash);
+	CHECK(pt->own(UHF, HIGH, 0) == 120);
+	// every record bad: the factory rows, nothing shown as stored or ignored
+	mem[0] = 0x00u;	// slot 0's magic; slot 1 is the torn one, slot 2 the bad bit
+	dm32_pa_tune_load(&flash);
+	CHECK(pt->own(UHF, HIGH, 0) == NONE && !pt->ignored(UHF) && !pt->ignored(VHF));
+	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 176u * 16u);
+}
+
+// A UHF high row under the 500 mW floor at 400 MHz (1085 = 67.8 row bytes): 55-67 can be stored (the min is the floor at
+// the band's top) and every level there takes the floor; from 68 the top level is over it (hardware-dm32.md 11.5)
+static void test_uhf_floor(void)
+{
+	uint16_t floor = dm32_floor_drive(400000000u);
+	start();
+	CHECK(pt->bands[UHF].min == 55);
+	uhf_high(67);
+	for (uint8_t l = 0; l < DM32_POWER_LEVELS; l++) {
+		CHECK(pt->level_drive(UHF, 0, l) == floor);
+	}
+	uhf_high(68);
+	CHECK(pt->level_drive(UHF, 0, DM32_POWER_LEVELS - 1u) > floor && pt->level_drive(UHF, 0, 1) == floor);
+}
+
 // A stored table that no longer passes: the factory mid row now as low as the stored low (a new calibration)
 static void test_ignored(void)
 {
@@ -281,6 +335,8 @@ int main(void)
 	test_describe();
 	test_refused();
 	test_store();
+	test_torn();
+	test_uhf_floor();
 	test_ignored();
 	test_no_calibration();
 	test_no_flash();

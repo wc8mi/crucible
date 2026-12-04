@@ -170,7 +170,7 @@ const hal_flash_map_t board_flash_map = {
 	.settings_size = 0x008000u,	// 8 sectors
 	.journal_addr = 0x719000u,	// 2 sectors
 	.satellite_addr = CONFIG_SATELLITE_TLE ? 0x71B000u : 0u,
-	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,	// 3 sectors; 8 KB remains for the stub write test
+	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,	// 3 sectors; then the stub write test's 4 KB and the power tuning sector
 	.openfw_eeprom = 0x700000u,
 	.openfw_flash = 0x720000u,
 	// Voice prompts take the MiB below the native codeplug: the ID database's room ends 1 MiB lower
