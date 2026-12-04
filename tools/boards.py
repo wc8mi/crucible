@@ -627,7 +627,8 @@ def radio_profile(board_dir, defines=None):
             keys[part] = labels(k.group(1)) if k else []
         if len(keys["side"]) + len(keys["home"]) > KEYASSIGN_ROLES:
             raise RegistryError("%s: more than %d side and home keys" % (where, KEYASSIGN_ROLES))
-        out["keys"] = keys
+        if keys["side"] or keys["home"]:
+            out["keys"] = keys      # none: the editor has no Keys rows for the radio (keyspart.js no_radio)
         return out
     return None
 
@@ -2146,6 +2147,11 @@ def self_test():
         ok(shared == {"names": ["L", "H"], "default": 1, "bands": [],
                       "ranges": [[136000000, 174000000, True, False]]},
            "radio_profile follows local headers for shared descriptor fields and levels")
+        volts_of('static const char *const sk[] = { "SK1", "SK2" };\nstatic const char *const hk[] = { "P1" };\n'
+                 'static const char *const pn[] = { "L", "H" };\n'
+                 'const board_t board = { .power_names = pn, .side_key_names = sk, .home_key_names = hk };')
+        ok(radio_profile(tmpv)["keys"] == {"side": ["SK1", "SK2"], "home": ["P1"]},
+           "radio_profile: the side and home keys' names")
         volts_of('static const char *const pn[] = { "-L", "L", "H" };\nstatic const uint8_t pbt[] = { 1, 5u, 10 };\n'
                  'const board_t board = { .power_names = pn, .power_bytes = pbt };')
         ok(radio_profile(tmpv)["bytes"] == [1, 5, 10], "radio_profile: power_bytes")
