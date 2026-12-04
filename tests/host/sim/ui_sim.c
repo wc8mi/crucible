@@ -3501,6 +3501,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	load_channel();
 	soft_volume = false;
 	view.volume = -1;	// no level passed on yet (power-up)
+	view.sq_force = RADIO_SAT_SQUELCH_NONE;	// the radio's own squelch, as radio_sm_init sets it (no satellite session)
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
 	p25_radio = false;
