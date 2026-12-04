@@ -266,6 +266,7 @@ static void step_update(radio_sm_t *sm)
 
 #if CONFIG_SATELLITE_TLE
 static bool satellite_pass_up(const radio_sm_t *sm);
+static bool satellite_same_channel(const radio_sm_t *sm);
 #endif
 
 static void changed(radio_sm_t *sm)
@@ -273,6 +274,8 @@ static void changed(radio_sm_t *sm)
 	step_update(sm);	// every change that can move the width comes here
 #if CONFIG_SATELLITE_TLE
 	sm->view.sat_pass = satellite_pass_up(sm);	// every satellite update ends here (or in tune, which comes here)
+	sm->view.sat_session = sm->satellite_session && sm->satellite_view.tracking && satellite_same_channel(sm);
+	sm->view.sat_index = sm->satellite_view.index;
 	sm->view.sat_dual_paused = sm->satellite_dual_paused;
 #endif
 	sm->serial++;

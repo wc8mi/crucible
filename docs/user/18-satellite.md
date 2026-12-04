@@ -158,4 +158,5 @@ countdown stay readable. Before AOS and after LOS, the Display settings' dim and
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
 the previous channel or VFO settings; leaving the screen shows a "Tracking stopped" notice. Opening the TLE editor or
-Quick settings does not stop tracking. If transmitting, the radio restores the settings after transmission ends.Starting a different satellite replaces the current tracking session. Tracking never bypasses normal transmit band,inhibit or active-transmission rules.
+Quick settings does not stop tracking. While a satellite is tracked, Home (Large text and dual watch included) and
+Quick settings show the satellite's name where the channel's name was. If transmitting, the radio restores the settings after transmission ends.Starting a different satellite replaces the current tracking session. Tracking never bypasses normal transmit band,inhibit or active-transmission rules.
