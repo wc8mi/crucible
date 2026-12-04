@@ -447,6 +447,8 @@
  "screen.satellite_passes": "Próximos pasos de satélites",
  "screen.satellite_passes_predicting": "Calculando pasos de satélites",
  "screen.satellite_tle_text": "Editar un TLE de satélite",
+ "screen.satellite_home": "Inicio, canal de satélite",
+ "screen.satellite_quick": "Ajustes rápidos, canal de satélite",
  "screen.tx": "Transmitiendo",
  "screen.tx_aprs": "Enviando una baliza APRS",
  "screen.tx_private": "Transmitiendo una llamada privada",
