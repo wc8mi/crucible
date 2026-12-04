@@ -106,6 +106,8 @@ static const hotspot_alt_t *alt;	// another mode on the modem (the SFR), when bu
 #if CONFIG_HOTSPOT_AIR
 static const hotspot_alt_t *alt_air;	// the raw air modes, on the air interface instead of the modem (hotspotAir.c)
 static bool dmr_held;			// ... holds the radio: the DMR modem is stopped, data_store is lent
+#else
+#define dmr_held	false		// no raw mode built in: the DMR modem always has the radio
 #endif
 
 #if CONFIG_HOTSPOT_SPLIT || CONFIG_HOTSPOT_AIR
@@ -658,7 +660,7 @@ void hotspot_config(uint8_t color_code, bool is_simplex, uint16_t tx_delay_ms)
 	(void)is_simplex;	// this engine is simplex only: duplex + RX = TX selects the SFR where it is built (hotspotSfr.c,
 				// through mmdvm_ext_t)
 	view.cc = cc;
-	if (running) {
+	if (running && !dmr_held) {	// held: the DMR modem is stopped, and hotspot_dmr_resume starts it with these
 		dmr_config_t c = modem_config();
 		modem->configure(&c);
 		modem->set_cc_filter((int8_t)cc);
@@ -682,7 +684,7 @@ bool hotspot_set_freq(uint32_t rx, uint32_t tx, uint8_t level)
 		if (alt != NULL) {
 			alt->stopped();		// the other mode is chosen again after the ACK (config_changed)
 		}
-		if (tx_state != TX_IDLE) {
+		if ((tx_state != TX_IDLE) && !dmr_held) {
 			modem->tx_abort();
 		}
 		reset_tx();
@@ -698,7 +700,9 @@ bool hotspot_set_freq(uint32_t rx, uint32_t tx, uint8_t level)
 		if (radio->set_power != NULL) {
 			radio->set_power(LEVEL(level));
 		}
-		modem->rx_restart();
+		if (!dmr_held) {
+			modem->rx_restart();	// held: the raw mode's session reopens on the new frequency instead
+		}
 	}
 	rx_hz = rx;
 	tx_hz = tx;

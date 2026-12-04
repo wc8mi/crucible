@@ -118,13 +118,6 @@ void hotspot_air_up(uint8_t cmd, uint8_t flag, const uint8_t *frame, int16_t rss
 	m->up_in = (uint8_t)(in + 1);
 }
 
-void *hotspot_air_rx(void)
-{
-	mem_t *m = held();
-
-	return m != NULL ? m->rx.b : NULL;
-}
-
 // ---- Transmit ----
 
 static void fill_frame(mem_t *m)

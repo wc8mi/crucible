@@ -31,7 +31,7 @@ A mode is one `hotspot_air_mode_t` (`core/hotspot/hotspotAir.h`), registered aft
 | Field | Use |
 |---|---|
 | `name` | The mode word on the hotspot screen |
-| `air` | Its `air_mode_t`: profile, syncs and the receive hooks. The hooks keep their state in the lent memory (`hotspot_air_rx`, 64 bytes, zeroed when a session opens) and send up with `hotspot_air_up` |
+| `air` | Its `air_mode_t`: profile, syncs and the receive hooks. The hooks keep their state in the lent memory (the hooks' context, 64 bytes, zeroed when a session opens) and send up with `hotspot_air_up` |
 | `mode`, `mode_bit` | MMDVM state and enable bit |
 | `cmds`, `cmd_lost` | The host's data commands for it; the command sent up when a call heard ends without its end |
 | `frame_bytes`, `status_at` | A frame on air and in a data command; the GET_STATUS payload offset of its space |
@@ -64,7 +64,8 @@ The radio has one receiver, so one mode listens at a time: DMR (the simplex engi
 |---|---|
 | DMR only | DMR, as before |
 | A raw mode without DMR | That mode, in every state (in state 06 it receives but passes nothing up). With several, the one of the state; in idle the first registered |
-| DMR and a raw mode | DMR in state 00 and 01; the raw mode in its own state (SET_MODE, or its data in state 00, which switches to it as the reference modems do) |
+| DMR and a raw mode | DMR in state 00 and 01; the raw mode in its own state (SET_MODE, or its data in state 00, which switches to it as the reference modems do, once the frame is taken) |
+| A split duplex role | The role, never a raw mode. A role set before keeps raw modes off; 0xD6 while a raw mode holds the radio, or is giving it back, gets NAK 2 |
 
 Taking the radio waits until DMR has nothing left to send (asked again on each poll). Then an uplink call open gets
 its DMR_LOST2, the SFR and the DMR modem stop, and the mode's air session opens. Giving it back waits until the mode's

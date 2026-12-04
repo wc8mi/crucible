@@ -585,13 +585,19 @@ static void air_data(const hotspot_air_mode_t *am, uint8_t command, const uint8_
 		nak(command, MMDVM_NAK_WRONG_MODE);
 		return;
 	}
-	if (state == MMDVM_MODE_IDLE) {
-		state = am->mode;
+	bool switched = (state == MMDVM_MODE_IDLE);
+
+	if (switched) {
+		state = am->mode;	// its data in idle switches to it, as the reference modems do ...
 		air_select();
 	}
 	uint8_t r = hotspot_air_net_frame(am, p + 1, now_ms);
 
 	if (r != 0) {
+		if (switched && (r == MMDVM_NAK_WRONG_MODE)) {
+			state = MMDVM_MODE_IDLE;	// ... only when the frame is taken (DMR still on air: try again)
+			air_select();
+		}
 		nak(command, r);
 	}
 }
@@ -619,6 +625,17 @@ bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 		}
 	}
 	last_frame_ms = (now_ms != 0) ? now_ms : 1;
+#if CONFIG_HOTSPOT_SPLIT && CONFIG_HOTSPOT_AIR
+	// A raw mode holds the radio (its state, or being given back): the DMR modem is stopped, so no split role can start
+	// or pass DMR frames until the mode has given it back (docs/spec/hotspot-air.md 4). air_select() keeps a role that
+	// came first from being taken over; this keeps a role from coming second
+	if ((ext_prio != NULL) && (hotspot_air_on() != NULL)) {
+		if (command == MMDVM_RFOUNDRY_SPLIT) {
+			nak(command, MMDVM_NAK_WRONG_MODE);	// the hotspot runs: a mode holds the radio
+			return true;
+		}
+	} else
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	if ((ext_prio != NULL) && (ext_prio->frame != NULL) && ext_prio->frame(command, p, plen, now_ms)) {
 		if (!hold && !hotspot_running()) {

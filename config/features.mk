@@ -541,7 +541,7 @@ ifneq ($(call feature_on,HOTSPOT_SPLIT),)
   endif
 endif
 $(if $(and $(call feature_on,NXDN_SCRAMBLER),$(if $(call feature_on,NXDN),,x)),$(error CONFIG_NXDN_SCRAMBLER=y needs CONFIG_NXDN=y))
-$(if $(and $(call feature_on,HOTSPOT_M17),$(if $(and $(call feature_on,HOTSPOT),$(call feature_on,AIR)),,x)),$(error CONFIG_HOTSPOT_M17=y needs CONFIG_HOTSPOT=y and an air-framed mode: CONFIG_P25=y, CONFIG_NXDN=y, CONFIG_YSF=y or CONFIG_M17=y (the air interface it runs on)))
+$(if $(and $(call feature_on,HOTSPOT_M17),$(if $(and $(call feature_on,HOTSPOT),$(call feature_on,M17)),,x)),$(error CONFIG_HOTSPOT_M17=y needs CONFIG_HOTSPOT=y and CONFIG_M17=y (core/m17 decodes the screen's call; M17's air interface)))
 $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y, CONFIG_NXDN=y, CONFIG_YSF=y or CONFIG_M17=y (an air-framed mode)))
 $(if $(and $(call feature_on,TX_MIC_LIMITER),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_MIC_LIMITER=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,M17_TX_CAPTURE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_TX_CAPTURE=y needs CONFIG_M17=y))

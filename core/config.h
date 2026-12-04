@@ -747,8 +747,8 @@
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
 #endif
-#if CONFIG_HOTSPOT_M17 && !(CONFIG_HOTSPOT && CONFIG_AIR)
-#error "CONFIG_HOTSPOT_M17 needs CONFIG_HOTSPOT and CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (the air interface it runs on)"
+#if CONFIG_HOTSPOT_M17 && !(CONFIG_HOTSPOT && CONFIG_M17 && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_M17 needs CONFIG_HOTSPOT and CONFIG_M17 (core/m17 decodes the screen's call; M17's air interface)"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"

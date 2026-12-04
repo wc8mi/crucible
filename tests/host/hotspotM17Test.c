@@ -14,6 +14,9 @@
 #include "m17/m17.h"
 #include "m17/m17_engine.h"
 #include "air/air_syms.h"
+#if CONFIG_HOTSPOT_SPLIT
+#include "hotspot/hotspotSplit.h"
+#endif
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
@@ -141,21 +144,22 @@ static bool ack_for(uint8_t cmd)
 
 // ---- Fake DMR modem and radio core (the DMR side only has to start and stop) ----
 
-static struct { int starts, stops; bool started; } m;
+static struct { int starts, stops; bool started, busy; int stopped_calls; } m;
 
 static bool f_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx) { m.starts++; m.started = true; return true; }
 static void f_stop(void) { m.stops++; m.started = false; }
-static void f_configure(const dmr_config_t *cfg) { }
-static void f_rx_restart(void) { }
+// A call on the stopped modem is a fault: hotspot_dmr_resume starts it with what is current
+static void f_configure(const dmr_config_t *cfg) { m.stopped_calls += !m.started; }
+static void f_rx_restart(void) { m.stopped_calls += !m.started; }
 static void f_rx_lock_slot(int8_t ts) { }
 static bool f_tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a) { return true; }
 static bool f_tx_queue(const dmr_tx_burst_t *b) { return true; }
 static uint8_t f_tx_queue_space(void) { return 8; }
 static void f_tx_end(void) { }
-static void f_tx_abort(void) { }
+static void f_tx_abort(void) { m.stopped_calls += !m.started; }
 static void f_set_embedded_lc(const uint8_t lc[9]) { }
-static void f_set_cc_filter(int8_t cc) { }
-static bool f_is_transmitting(void) { return false; }
+static void f_set_cc_filter(int8_t cc) { m.stopped_calls += !m.started; }
+static bool f_is_transmitting(void) { return m.busy; }	// DMR still on air: the radio can't be taken
 
 static const hal_dmr_modem_t fake_modem = {
 	.start = f_start, .stop = f_stop, .configure = f_configure, .rx_restart = f_rx_restart,
@@ -500,6 +504,9 @@ static void start(uint8_t modes)
 	hotspot_set_radio(&radio_ops);
 	mmdvm_init(&io);
 	hotspot_m17_init(&air0, mmdvm_send);
+#if CONFIG_HOTSPOT_SPLIT
+	hotspot_split_init();
+#endif
 	far_begin();
 	out_count = 0;
 	host(MMDVM_GET_VERSION, NULL, 0);
@@ -1092,6 +1099,59 @@ static void test_dmr_and_m17(void)
 	CHECK(nak_for(MMDVM_M17_STREAM, MMDVM_NAK_WRONG_MODE) && !hotspot_m17_on());
 }
 
+// Review of #297. M17 data in idle while DMR is still on air gets NAK 2 and leaves the state idle (it switches to M17
+// only once a frame is taken). While M17 holds the radio the stopped DMR modem is left alone (SET_FREQ, SET_CONFIG),
+// and a split role can't start: 0xD6 gets NAK 2, so no split TX role hands DMR frames to the stopped modem
+// (docs/spec/hotspot-air.md 4). Once the radio is given back, 0xD6 is the split extension's again
+static void test_hold_rules(void)
+{
+	static const uint8_t freq[14] = { 0x00, 0x50, 0x2E, 0xE5, 0x19, 0x50, 0x2E, 0xE5, 0x19, 0x00, 0x40, 0x0E, 0xCF, 0x19 };
+	uint8_t f[48];
+	size_t n;
+	const uint8_t *s;
+
+	start(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_M17);
+	make_lsf("N0CALL", TYPE_VOICE(0));
+	m17_lsf_put(f, lsf);
+	m.busy = true;
+	out_count = 0;
+	m17_frame_to_modem(MMDVM_M17_LINK_SETUP, f);
+	CHECK(nak_for(MMDVM_M17_LINK_SETUP, MMDVM_NAK_WRONG_MODE) && !hotspot_m17_on() && m.started);
+	s = status(&n);
+	CHECK(s[4] == MMDVM_MODE_IDLE);
+	m.busy = false;
+	out_count = 0;
+	m17_frame_to_modem(MMDVM_M17_LINK_SETUP, f);
+	CHECK(out_count == 0 && hotspot_m17_on() && !m.started);
+	s = status(&n);
+	CHECK(s[4] == MMDVM_MODE_M17);
+
+	m.stopped_calls = 0;
+	host(MMDVM_SET_FREQ, freq, sizeof(freq));
+	set_config(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_M17, 5);
+	run(20);
+	CHECK(m.stopped_calls == 0);
+#if CONFIG_HOTSPOT_SPLIT
+	const uint8_t role[4] = { SPLIT_SUB_SET_ROLE, SPLIT_ROLE_TX, 10, 50 };
+
+	set_mode(MMDVM_MODE_M17);
+	CHECK(hotspot_m17_on());
+	out_count = 0;
+	host(MMDVM_RFOUNDRY_SPLIT, role, sizeof(role));
+	CHECK(nak_for(MMDVM_RFOUNDRY_SPLIT, MMDVM_NAK_WRONG_MODE) && hotspot_m17_on());
+	out_count = 0;
+	host(MMDVM_RFOUNDRY_SPLIT, (const uint8_t[]){ SPLIT_SUB_INFO }, 1);
+	CHECK(nak_for(MMDVM_RFOUNDRY_SPLIT, MMDVM_NAK_WRONG_MODE));
+	set_mode(MMDVM_MODE_IDLE);
+	run(600);
+	CHECK(!hotspot_m17_on() && m.started);
+	out_count = 0;
+	host(MMDVM_RFOUNDRY_SPLIT, (const uint8_t[]){ SPLIT_SUB_INFO }, 1);
+	CHECK(count_out(MMDVM_RFOUNDRY_SPLIT) == 1 && !nak_for(MMDVM_RFOUNDRY_SPLIT, MMDVM_NAK_WRONG_MODE));
+#endif
+	CHECK(m.stopped_calls == 0);
+}
+
 // The receiver on an idle channel. On the radio, noise matched the packet (and stream) pattern from search and went up
 // as 47 and two flywheel frames, about 50 times a minute. Now: two minutes of uniform noise send nothing up. A minute
 // of outer-only noise, the worst case (every sync pattern is outer symbols only: an 8-symbol one turns up once in 256
@@ -1329,6 +1389,7 @@ int main(void)
 	test_packet();
 	test_uplink();
 	test_dmr_and_m17();
+	test_hold_rules();
 	test_noise();
 	test_false_syncs();
 	test_late_entry();

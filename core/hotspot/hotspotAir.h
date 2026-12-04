@@ -30,14 +30,14 @@
 
 #define HOTSPOT_AIR_FRAME_MAX	48	// the longest frame of a mode built in (M17's 384 bits)
 #define HOTSPOT_AIR_RING_BYTES	768	// host frames buffered for the air: 16 M17 frames, 640 ms
-#define HOTSPOT_AIR_RX_BYTES	64	// the receive state a mode keeps in the lent memory (hotspot_air_rx)
+#define HOTSPOT_AIR_RX_BYTES	64	// the receive state a mode keeps in the lent memory (its hooks' context)
 #define HOTSPOT_AIR_MODES	4	// table entries hotspot_air_register takes
 #define HOTSPOT_AIR_SPACE_MARGIN 2	// frames the host may have written while our status was on its way
 
 // One raw mode. Hooks marked (host) run in the host link task, (air) in the provider's task
 typedef struct {
 	const char *name;		// the mode word on the hotspot screen ("M17")
-	// Its profile, syncs and receive hooks. The hooks' context is the mode's receive state (hotspot_air_rx()), zeroed
+	// Its profile, syncs and receive hooks. The hooks' context is the mode's receive state (HOTSPOT_AIR_RX_BYTES), zeroed
 	// when a session opens; they send up with hotspot_air_up
 	const air_mode_t *air;
 	uint8_t mode, mode_bit;		// MMDVM state (SET_MODE, SET_CONFIG) and enable bit (SET_CONFIG, status byte 0)
@@ -102,8 +102,6 @@ bool hotspot_air_tx_overflow(void);	// sticky until read: a host frame was refus
 // (air) A frame heard, up to the host: cmd, then the flag byte, the frame (frame_bytes) and the RSSI; frame NULL: the
 // command alone (an end, a loss)
 void hotspot_air_up(uint8_t cmd, uint8_t flag, const uint8_t *frame, int16_t rssi_dbm);
-// The holding mode's receive state (HOTSPOT_AIR_RX_BYTES, aligned for any type), NULL while none holds the radio
-void *hotspot_air_rx(void);
 
 // ---- Counters (since boot, every mode), for tests and the debug link ----
 typedef struct {

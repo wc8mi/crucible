@@ -63,7 +63,7 @@ static const air_mode_t mode = {
 };
 const air_mode_t *const hotspot_m17_air_mode = &mode;
 
-// The receiver's state, in the shared layer's lent memory (hotspot_air_rx): the provider's task
+// The receiver's state, in the shared layer's lent memory (the receive hooks' context): the provider's task
 typedef struct {
 	volatile uint8_t lock;		// LK_*: LK_LSF and LK_STREAM are a call being heard
 	bool eot;			// the loss is an EoT burst

@@ -1411,7 +1411,7 @@ HSM17F  := -DCONFIG_HOTSPOT_M17=1 -DCONFIG_AIR=1 -DCONFIG_M17=1
 HSM17   := $(CORE)/hotspot/hotspotAir.c $(CORE)/hotspot/hotspotM17.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
 HSM17T  := hotspotM17Test.c $(HSM17) $(M17) $(CORE)/m17/m17_call.c $(CORE)/m17/m17_engine.c $(CORE)/air/air_voice.c $(FEC) $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c \
            $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(FRAME) $(CORE)/dmr/call/dmr_lc.c
-TESTS   += hotspotM17Test mmdvmTestM17
+TESTS   += hotspotM17Test hotspotM17TestSplit mmdvmTestM17
 
 hotspotM17Test: $(HSM17T) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(HSM17T) -lm
@@ -1420,8 +1420,9 @@ mmdvmTestM17: $(MMDVM) $(HSM17) $(M17) $(FEC) $(wildcard $(CORE)/hotspot/*.h $(C
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(MMDVM) $(HSM17) $(M17) $(FEC)
 
 run: run-hsm17
-run-hsm17: hotspotM17Test mmdvmTestM17
+run-hsm17: hotspotM17Test hotspotM17TestSplit mmdvmTestM17
 	./hotspotM17Test
+	./hotspotM17TestSplit
 	./mmdvmTestM17
 .PHONY: run-hsm17
 
@@ -1458,6 +1459,10 @@ splitDuplexTest: $(SPLITT) $(SPLITH)
 
 mmdvmTestSplit: $(MMDVM) $(SPLIT) $(SPLITH)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(SPLITF) -o $@ $(MMDVM) $(SPLIT)
+
+# hotspotM17Test (above) with the split duplex extension built in: a role can't start while M17 holds the radio
+hotspotM17TestSplit: $(HSM17T) $(SPLIT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) $(SPLITF) -o $@ $(HSM17T) $(SPLIT) -lm
 
 hotspotSfrTestSplit: $(HSFR) $(SPLIT) $(SPLITH)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_SFR=1 $(SPLITF) -o $@ $(HSFR) $(SPLIT)
