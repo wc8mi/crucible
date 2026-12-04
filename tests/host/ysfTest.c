@@ -806,6 +806,32 @@ static void testRooms(void)
 	n = ysf_wx_command(YSF_WX_SEARCH, 0, "test", cmd);
 	CHECK(n == 28 && !memcmp(cmd + 5, "11001TEST            \x03", 22), "SEARCH");
 	CHECK(ysf_wx_command(9, 0, NULL, cmd) == 0, "no such command");
+	// Read as YSFGateway reads a request (ysf.md 9.2): the end is a 0x03 followed by the byte sum, the command is
+	// bytes 1-3 and the parameters start at byte 5. Byte 4 is never read, so 0x26 (ours), a space (YSFGateway's and
+	// DM32-nxdn-p25's own frames) or a Yaesu radio's model byte all reach the same command
+	{
+		static const struct { uint8_t cmd; uint32_t arg; const char *text, *code, *param; } want[] = {
+			{ YSF_WX_DX, 0, NULL, "\x5D\x71\x5F", "" },
+			{ YSF_WX_CONNECT, 12345, NULL, "\x5D\x23\x5F", "12345 " },
+			{ YSF_WX_DISCONNECT, 0, NULL, "\x5D\x2A\x5F", "" },
+			{ YSF_WX_ALL, 21, NULL, "\x5D\x66\x5F", "01021" },
+			{ YSF_WX_SEARCH, 0, "test", "\x5D\x66\x5F", "11001TEST            " },
+		};
+		for (uint8_t k = 0; k < sizeof want / sizeof want[0]; k++) {
+			n = ysf_wx_command(want[k].cmd, want[k].arg, want[k].text, cmd);
+			uint8_t end = 0, sum = 0;
+			for (uint8_t i = 0; i + 1 < n; i++) {
+				sum = (uint8_t)(sum + cmd[i]);
+				if (cmd[i] == 0x03 && cmd[i + 1] == sum) {
+					end = i;
+					break;
+				}
+			}
+			size_t plen = strlen(want[k].param);
+			CHECK(end == n - 2 && !memcmp(cmd + 1, want[k].code, 3) && end - 5 == plen &&
+			      !memcmp(cmd + 5, want[k].param, plen), "YSFGateway's reading of command %u", want[k].cmd);
+		}
+	}
 
 	memset(&s, 0, sizeof s);
 	ysf_call_rx_init(&rx, &call_sink, &s);
