@@ -8,8 +8,8 @@
 //
 // This layer is the part every such mode shares; a mode is one table entry (hotspot_air_mode_t): its air_mode_t
 // (profile, syncs and receive hooks), its MMDVM ids, and a few hooks on frames. M17 is the first
-// (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md). From the fork's M17 mode (DM32-nxdn-p25, OH6HL), made
-// generic.
+// (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md). From the M17 mode of Henri Lavikainen
+// OH6HL's fork, made generic.
 //
 // While a mode holds the radio the DMR modem is stopped and hotspot.c's simplex engine is idle: the mode's buffers
 // are that engine's data list memory (hotspot_dmr_release), so a mode costs no RAM of its own beyond a few words. The

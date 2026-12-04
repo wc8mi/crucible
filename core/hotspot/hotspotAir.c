@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Henri Lavikainen OH6HL
 // Copyright (c) 2026 David Behnke
 // The MMDVM hotspot's raw air modes, the part they share (see hotspotAir.h, docs/spec/hotspot-air.md). From the
-// DM32-nxdn-p25 fork's M17 mode (hotspotM17.c), made generic over hotspot_air_mode_t
+// M17 mode of Henri Lavikainen OH6HL's fork (hotspotM17.c), made generic over hotspot_air_mode_t
 #include "config.h"
 #if CONFIG_HOTSPOT_AIR	// the whole file
 #include <string.h>
