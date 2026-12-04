@@ -513,6 +513,11 @@ switch = "HOTSPOT_YSF"
 spec = "docs/spec/hotspot-ysf.md"
 source = ["core/hotspot", "core/air", "core/ysf/ysf.h", "docs/spec/hotspot-air.md", "docs/spec/hotspot-ysf.md"]
 
+[feature.hotspot_dstar]
+switch = "HOTSPOT_DSTAR"
+spec = "docs/spec/hotspot-dstar.md"
+source = ["core/hotspot", "core/air", "core/dstar/dstar.h", "core/dstar/dstar_frame.c", "docs/spec/hotspot-air.md", "docs/spec/hotspot-dstar.md"]
+
 [feature.split_duplex]
 switch = "HOTSPOT_SPLIT"
 spec = "docs/spec/split-duplex.md"

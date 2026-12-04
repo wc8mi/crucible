@@ -640,6 +640,17 @@ static void test_setup(void)
 	s = status(&n);
 	CHECK(s[4] == MMDVM_MODE_DSTAR);
 	set_mode(MMDVM_MODE_IDLE);
+	// SET_CONFIG's state byte 01: ACK with D-Star enabled (C-6 without it: NAK 4, mmdvmTest)
+	uint8_t c[23] = { 0x80, MMDVM_MODE_BIT_DSTAR, 0x0A, MMDVM_MODE_DSTAR, 0x80, 0x80, 0x01, 0x00, 0x80, 0x80, 0x80, 0x80,
+			  0x80, 0x80, 0x80, 0x80, 0x04, 0x80, 0x80, 0x05, 0x05, 0x80, 5 };
+
+	out_count = 0;
+	host(MMDVM_SET_CONFIG, c, sizeof(c));
+	CHECK(ack_for(MMDVM_SET_CONFIG));
+	c[1] = MMDVM_MODE_BIT_DMR;
+	out_count = 0;
+	host(MMDVM_SET_CONFIG, c, sizeof(c));
+	CHECK(nak_for(MMDVM_SET_CONFIG, MMDVM_NAK_INVALID));
 
 	set_config(MMDVM_MODE_BIT_DMR, 5);
 	run(20);
