@@ -194,10 +194,10 @@ stays `MD-9600`, so the Codeplug Editor and the flasher identify the radio as no
 
 ## Open points
 
-1. **NXDN and YSF.** The owner's words were "AMBE modes". NXDN and YSF DN also use AMBE, but the hotspot carries DMR
-   only today (Context 4), so in this image they would only be radio modes. **Recommended: out**, as in D2. u122 (more
-   hotspot modes) could bring them back later, when the hotspot can carry them. If the owner wants them before that,
-   for use on the radio itself, they come back as `?= y` lines with their measured cost.
+1. **NXDN and YSF. Decided by the owner (2026-12-04): out.** The repeater image is DMR only, as in D2. The owner's
+   words were "AMBE modes". NXDN and YSF DN also use AMBE, but the hotspot carries DMR only today (Context 4), so in
+   this image they would only be radio modes. u122 (more hotspot modes) could bring them back later, when the hotspot
+   can carry them, as `?= y` lines with their measured cost.
 2. **About line.** "Repeater build" on About (D5). The boot screen stays as it is.
 
 ## Work after acceptance
