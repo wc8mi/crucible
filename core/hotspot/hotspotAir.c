@@ -224,6 +224,9 @@ static void tx_service(mem_t *m, uint32_t now_ms)
 		m->ring_out = m->ring_in;	// nothing feeds from the ring now
 		m->flush = false;
 	}
+	if (hotspot_guard_cooling()) {
+		return;			// the transmit guard's cool-down (hotspot.h): no key-up until it ends
+	}
 	uint8_t n = ring_count(m);
 
 	if (n == 0 || ((n < cur->prebuffer) && !ring_has_end(m) && ((now_ms - first_ms) < cur->prebuffer_ms))) {
@@ -506,6 +509,9 @@ void hotspot_air_set_uplink(bool on)
 
 uint8_t hotspot_air_net_frame(const hotspot_air_mode_t *md, const uint8_t *frame, uint32_t now_ms)
 {
+	if (hotspot_guard_cooling()) {
+		return MMDVM_NAK_WRONG_MODE;	// the transmit guard's cool-down, as for DMR frames (hotspot.h)
+	}
 	mem_t *m = take();
 
 	now_cache = now_ms;
@@ -546,6 +552,9 @@ void hotspot_air_net_idle(void)
 
 uint8_t hotspot_air_space(const hotspot_air_mode_t *md)
 {
+	if (hotspot_guard_cooling()) {
+		return 0;		// the host waits out the cool-down
+	}
 	mem_t *m = held();
 	int s = md->ring - ((m != NULL && cur == md) ? ring_count(m) : 0) - HOTSPOT_AIR_SPACE_MARGIN;
 

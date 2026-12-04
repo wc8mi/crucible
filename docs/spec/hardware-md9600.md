@@ -919,7 +919,7 @@ last (unidentified synthesizer, needs its power-on quirk).
 | 24 | The V1-V3 per-channel reference divider setting (5.3) | Retune across a band on V1-V3 |
 | 25 | Receiver probe thresholds per revision (section 19.3) | Noise readings per revision with the probe words |
 | 26 | Synthesizer settle times, the APC ramp, the PA drive rows and the squelch thresholds as RadioFoundry uses them (19.8) | Scope the synthesizer and PA lines on a retune and a key-up; power meter per level |
-| 27 | The hotspot's transmit guard at repeater duty ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15): `board_t.hotspot_power_cap` 64, `hotspot_max_key_s` 180 and `hotspot_cooldown_s` 20 are placeholders (the core's defaults) until this test sets them. The repeater image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md) D7) is not released before | The owner on a dummy load: each band, the levels a repeater would use, an hour each, the heat sink's temperature noted |
+| 27 | The hotspot's transmit guard at repeater duty ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15): `board_t.hotspot_power_cap` 64, `hotspot_max_key_s` 180, `hotspot_cooldown_s` 20, `hotspot_duty_pct` 50 and `hotspot_duty_window_s` 600 are placeholders (the core's defaults) until this test sets them. The repeater image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md) D7) is not released before | The owner on a dummy load: each band, the levels a repeater would use, an hour each, the heat sink's temperature noted |
 
 ## 18. Sources
 

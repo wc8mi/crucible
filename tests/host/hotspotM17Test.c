@@ -1366,6 +1366,56 @@ static void test_screen(void)
 }
 
 // The host goes away while M17 holds the radio: the session closes and the radio core gets the radio back
+// The transmit guard (docs/spec/mmdvm-protocol.md 2.15) holds the raw air modes too: a network stream longer than
+// max_key_s is cut off; in the cool-down M17 frames get NAK 2, the M17 space is 0 and nothing keys up, but the mode
+// still gives the radio back to DMR (SET_MODE idle); after it the space is back
+static void test_guard(void)
+{
+	uint8_t f[48];
+	size_t n;
+	const uint8_t *s;
+	hotspot_stats_t st;
+	hotspot_view_t v;
+	unsigned k = 0;
+
+	start(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_M17);
+	hotspot_set_guard(0, 2, 1, 100, 0);		// 2 s a key-up, 1 s to cool down, no duty limit
+	set_mode(MMDVM_MODE_M17);
+	make_lsf("N0CALL", TYPE_VOICE(0));
+	m17_lsf_put(f, lsf);
+	m17_frame_to_modem(MMDVM_M17_LINK_SETUP, f);
+	for (; k < 100; k++) {				// 40 ms a frame: 4 s, if nothing stops it
+		stream(k, false, f);
+		m17_frame_to_modem(MMDVM_M17_STREAM, f);
+		run(40);
+		hotspot_get_stats(&st);
+		if (st.guard_trips > 0) {
+			break;
+		}
+	}
+	hotspot_get_view(&v);
+	CHECK(st.guard_trips == 1 && v.cooling && k >= 45 && k <= 56);
+	run(100);
+	s = status(&n);
+	CHECK(s[13] == 0 && !(s[5] & MMDVM_STATUS_TX) && !prov[0].on);
+	out_count = 0;
+	stream(k + 1, false, f);
+	m17_frame_to_modem(MMDVM_M17_STREAM, f);
+	CHECK(nak_for(MMDVM_M17_STREAM, MMDVM_NAK_WRONG_MODE));
+	uint32_t keyups = prov[0].keyups;
+
+	run(300);
+	CHECK(prov[0].keyups == keyups);		// nothing keys up in the cool-down
+	set_mode(MMDVM_MODE_IDLE);
+	run(100);
+	CHECK(!hotspot_m17_on() && m.started);		// the radio back to DMR, in the cool-down too
+	run(700);
+	hotspot_get_view(&v);
+	s = status(&n);
+	CHECK(!v.cooling && s[13] > 0);
+	hotspot_set_guard(0, 0, 0, 0, 0);
+}
+
 static void test_end(void)
 {
 	start(MMDVM_MODE_BIT_M17);
@@ -1394,6 +1444,7 @@ int main(void)
 	test_false_syncs();
 	test_late_entry();
 	test_screen();
+	test_guard();
 	test_end();
 	if (failures == 0) {
 		printf("hotspotM17Test: all passed\n");

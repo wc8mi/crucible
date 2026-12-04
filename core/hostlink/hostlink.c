@@ -497,7 +497,8 @@ static void hostlink_task(void *arg)
 #if CONFIG_HOTSPOT
 	make_description();
 	hotspot_init(board.dmr, mmdvm_send);
-	hotspot_set_guard(board.hotspot_power_cap, board.hotspot_max_key_s, board.hotspot_cooldown_s);
+	hotspot_set_guard(board.hotspot_power_cap, board.hotspot_max_key_s, board.hotspot_cooldown_s, board.hotspot_duty_pct,
+			  board.hotspot_duty_window_s);
 	mmdvm_init(&mmdvm_io);
 #if CONFIG_SFR
 	hotspot_sfr_init();

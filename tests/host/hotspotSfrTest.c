@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Host test of the MMDVM hotspot's SFR mode (core/hotspot/hotspotSfr.c on core/dmr/sfrRunner.c and core/dmr/sfr.c),
 // through the MMDVM protocol (mmdvm.c) and the hotspot engine (hotspot.c), against the simulated DMR modem: the
 // trigger (duplex, RX = TX), the version suffix, the status bytes, an RF call repeated on the outbound slot and sent
@@ -479,7 +480,7 @@ static void test_guard(void)
 	int o = 0, n = 0;
 
 	sfr_on();
-	hotspot_set_guard(0, 2, 1);
+	hotspot_set_guard(0, 2, 1, 0, 0);
 	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
 	for (; n < 200; n++) {		// 6 s of slots, a voice frame every other one
 		if ((n & 1) == 0) {
@@ -497,8 +498,20 @@ static void test_guard(void)
 	o = out_count;
 	net_voice(MMDVM_DMR_DATA2, 0, 1);
 	CHECK(nak_reason(MMDVM_DMR_DATA2, o) == MMDVM_NAK_WRONG_MODE);
-	slots(20);
+	slots(10);
 	CHECK(!hotspot_alt_active());			// still cooling: the SFR stays off
+	// a retune or a new SET_CONFIG in the cool-down (config_changed) turns it on no sooner, and nothing says
+	// otherwise: no repeat in the TX interrupt, DMR frames NAKed, no space in either slot
+	set_freq(438500000, 438500000);
+	configure(false, 1);
+	slots(1);
+	CHECK(!hotspot_alt_active() && !hotspot_sfr_repeating());
+	o = out_count;
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+	CHECK(nak_reason(MMDVM_DMR_DATA2, o) == MMDVM_NAK_WRONG_MODE);
+	CHECK(status()[7] == 0 && status()[8] == 0);
+	slots(9);
+	CHECK(!hotspot_alt_active());
 	slots(20);
 	CHECK(hotspot_alt_active());			// 1.2 s on: the SFR is back
 	o = out_count;
@@ -506,7 +519,7 @@ static void test_guard(void)
 	CHECK(reply(MMDVM_ACK, MMDVM_DMR_DATA2, o));
 	host(MMDVM_DMR_ABORT, NULL, 0);
 	slots(60);
-	hotspot_set_guard(0, 0, 0);
+	hotspot_set_guard(0, 0, 0, 0, 0);
 }
 
 static void test_rf_priority(void)

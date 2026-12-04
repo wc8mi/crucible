@@ -181,6 +181,8 @@ const board_t board = {
 	.hotspot_power_cap = 64,
 	.hotspot_max_key_s = 180,
 	.hotspot_cooldown_s = 20,
+	.hotspot_duty_pct = 50,
+	.hotspot_duty_window_s = 600,
 #endif
 #if CONFIG_USB
 	.host_port = &usb_cdc_stream,

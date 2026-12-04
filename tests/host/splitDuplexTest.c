@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Host test of the split duplex extension (docs/spec/split-duplex.md):
 //   - the CACH and short LC coding (core/dmr/fec/dmrCach.c) against ETSI TS 102 361-1 itself: the generator matrices
 //     of tables B.13 and B.17 multiplied out here, the bit placement of figures B.6 and B.9 written out as tables, the
