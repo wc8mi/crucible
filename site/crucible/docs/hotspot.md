@@ -52,8 +52,8 @@ Slot2=1
 - Use one frequency for receive and transmit. The frequency must be in a band of the radio.
 - The radio uses timeslot 2 only. Set network slot 2 on and slot 1 off.
 - On USB the radio does not use the baud rate. The value 115200 is correct.
-- With `RFLevel` at 100 (the default), the radio transmits at the power that you set on the radio. A lower value selects
-  a lower power step.
+- `RFLevel` selects a power step. The [transmit limits](#transmit-limits) keep the power at 25 % or lower: on most
+  radios, the lowest step.
 - Set the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) to off. The radio refuses them.
 
 On Pi-Star, select a USB MMDVM modem on the serial port of the radio, and use the settings above.
@@ -79,6 +79,36 @@ The radio stops hotspot mode and goes back to its channel when:
 - the computer sends nothing for 20 s.
 
 To prevent hotspot mode, set **Settings > Connections > Hotspot allowed** to off.
+
+## Transmit limits
+
+The makers design mobile and portable radios for short transmissions. As a hotspot or SFR, the radio limits its
+transmissions to keep its power amplifier cool:
+
+| Limit | Value | What the radio does |
+|---|---|---|
+| Power | 25 % at most | A higher `RFLevel` in `MMDVM.ini` gives this power. |
+| Longest transmission | 180 s | It stops a transmission at this time. |
+| Duty cycle | 50 % | It keeps a count that increases while it transmits and decreases at half that rate. A full count (after 10 minutes of transmission without a stop) stops the transmission. |
+| Cool-down | 20 s at least | After a stop, it does not transmit until the cool-down is complete. |
+
+<!-- unsure: these values are temporary; Dave's test on a dummy load sets them (ADR 013, step 6) -->
+
+Thus, if the radio transmits for more than half of the time, the count becomes full. After a stop for the duty
+cycle, the cool-down continues until the count is half full again: about 5 minutes with the limits above.
+<!-- spec: docs/spec/mmdvm-protocol.md#215-the-transmit-guard -->
+
+### What you see during a cool-down
+
+- The radio receives and sends the calls that it hears to the network.
+- The radio does not transmit. Calls from the network do not go out.
+- MMDVMHost and Pi-Star show a NAK from the modem for each frame from the network. They then see that the modem has
+  no space for frames.
+- The hotspot screen shows **COOLING**.
+<!-- unsure: MMDVMHost's log text for a NAK (Dave, Pi-Star check, step 6) -->
+
+If the radio stops often, set a lower `RFLevel`. Also make the hang time of the repeater shorter, or turn it off. The
+radio then stops its transmission between calls.
 
 ## M17 in hotspot mode
 <!-- requires: HOTSPOT_M17 -->

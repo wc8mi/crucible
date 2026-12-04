@@ -6989,6 +6989,11 @@ msgid "TX NET"
 msgstr "TX NET"
 
 #: core/ui/ui_screens.c
+msgctxt "HOTSPOT_STATE_COOLING"
+msgid "COOLING"
+msgstr "ENFRIANDO"
+
+#: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_RX_RF"
 msgid "RX RF"
 msgstr "RX RF"
