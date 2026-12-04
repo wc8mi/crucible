@@ -307,10 +307,20 @@ PROVIDER(1)
 
 static uint8_t lend_buf[4096];
 static size_t lend_len = sizeof(lend_buf);
+static unsigned lend_calls;	// on a radio each lend() drops the DMR codec's state: only as a session opens
 static void *t_mem(size_t *len)
 {
+	lend_calls++;
 	*len = lend_len;
 	return lend_len ? lend_buf : NULL;
+}
+
+static unsigned session_tries(void)
+{
+	hotspot_air_stats_t st;
+
+	hotspot_air_get_stats(&st);
+	return (unsigned)(st.opens + st.open_fails);
 }
 
 // ---- Voice frames, call signs ----
@@ -458,6 +468,7 @@ static void start(uint8_t modes)
 {
 	static const uint8_t freq[14] = { 0x00, 0x50, 0x2E, 0xE5, 0x19, 0x50, 0x2E, 0xE5, 0x19, 0x00, 0x40, 0x0E, 0xCF, 0x19 };
 
+	CHECK(lend_calls == session_tries());	// the test before: every lend was a session opening
 	mmdvm_end();
 	memset(prov, 0, sizeof(prov));
 	noise = NOISE_OFF;
@@ -466,7 +477,8 @@ static void start(uint8_t modes)
 	hotspot_init(&fake_modem, mmdvm_send);
 	hotspot_set_radio(&radio_ops);
 	mmdvm_init(&io);
-	hotspot_dstar_init(&air0, mmdvm_send, t_mem);
+	hotspot_dstar_init(&air0, mmdvm_send, t_mem, lend_len);
+	lend_calls = 0;			// counted from here, as the layer's session counters
 	far_begin();
 	out_count = 0;
 	host(MMDVM_GET_VERSION, NULL, 0);
@@ -795,7 +807,7 @@ static void test_host_pacing(void)
 	CHECK(far.starts == 1 && far.ends == 1 && heard_in_order(nf) == nf);
 }
 
-// A transmission without its EOT (the host stopped mid-call): 1010 for the hang, then off
+// A transmission without its EOT (the host stopped mid-call): silence frames for the hang, then off
 static void test_no_eot(void)
 {
 	hotspot_air_stats_t st;
@@ -947,6 +959,22 @@ static void test_screen(void)
 	far_call(FAR_CALL, 20, 0);
 	hotspot_get_view(&v);
 	CHECK(v.air_call && !v.air_from_net && strcmp(v.air_src, FAR_CALL) == 0 && strcmp(v.air_dst, "CQCQCQ") == 0);
+
+	// A header the full queue refused (NAK 5) leaves the screen as it was
+	run(1500);
+	make_call("N0CALL", "CQCQCQ", 40);
+	out_count = 0;
+	w_hdr();
+	for (unsigned k = 0; k < 40 && !nak_for(MMDVM_DSTAR_DATA, MMDVM_NAK_FULL); k++) {
+		w_frame(k);			// no time passes: the ring fills
+	}
+	make_call("JA9BAD", "CQCQCQ", 1);
+	w_hdr();
+	CHECK(nak_for(MMDVM_DSTAR_HEADER, MMDVM_NAK_FULL));
+	run(5);					// the view is read at the poll
+	hotspot_get_view(&v);
+	CHECK(v.air_call && v.air_from_net && strcmp(v.air_src, "N0CALL") == 0);
+	run(3000);
 }
 
 // DMR and D-Star both enabled: DMR holds the radio in idle; a D-Star header in idle hands it to D-Star, SET_MODE 00
@@ -1143,6 +1171,96 @@ static void test_guard_duty(void)
 	hotspot_set_guard(0, 0, 0, 0, 0);
 }
 
+// The availability check asks nothing of the vocoder: status polls, SET_CONFIG and DMR holding the radio lend nothing
+// (on a radio lend() drops the DMR codec's state mid-call). Memory is taken only as a D-STAR session opens
+static void test_lend_only_in_session(void)
+{
+	size_t n;
+	const uint8_t *s;
+
+	start(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_DSTAR);
+	unsigned l0 = lend_calls, t0 = session_tries();
+
+	for (int i = 0; i < 20; i++) {
+		s = status(&n);
+		set_config(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_DSTAR, 5);
+		run(50);
+	}
+	CHECK(s[3] == (MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_DSTAR) && m.started && !hotspot_dstar_on());
+	CHECK(lend_calls == l0 && session_tries() == t0);
+	set_mode(MMDVM_MODE_DSTAR);		// D-Star takes the radio: one session, one lend
+	run(50);
+	CHECK(hotspot_dstar_on() && lend_calls == l0 + 1 && session_tries() == t0 + 1);
+	set_mode(MMDVM_MODE_IDLE);
+	run(200);
+	for (int i = 0; i < 10; i++) {
+		s = status(&n);
+		run(50);
+	}
+	CHECK(!hotspot_dstar_on() && m.started && lend_calls == l0 + 1);
+}
+
+// A gap mid-call (the network late): silence frames in the superframe's sequence, then the host's frames with the
+// data sync moved to the count. The far radio hears one call, every voice frame in order, no late join
+static void test_net_gap(void)
+{
+	hotspot_dstar_stats_t d;
+	dstar_engine_view_t fv;
+	const unsigned nf = 70;
+
+	start(MMDVM_MODE_BIT_DSTAR);
+	make_call("N0CALL", "CQCQCQ", nf);
+	w_hdr();
+	for (unsigned k = 0; k < nf; k++) {
+		if (k == 30) {
+			run(300);		// the network stalls past the 200 ms buffered: silence frames
+		}
+		w_frame(k);
+		run(20);
+	}
+	w_eot();
+	run(1500);
+	hotspot_dstar_get_stats(&d);
+	dstar_engine_view(&far.e, &fv);
+	printf("hotspotDstar gap: %u silence frames, %u host frames moved in the sequence\n", (unsigned)d.tx_silence,
+	       (unsigned)d.tx_resync);
+	CHECK(prov[0].keyups == 1 && d.tx_silence >= 1 && d.tx_resync >= 2);
+	CHECK(far.starts == 1 && far.ends == 1 && fv.stats.late == 0 && fv.stats.lost == 0);
+	CHECK(heard_in_order(nf) == nf);
+}
+
+// A session closed while a call was heard (DMR takes the radio back; DSTAR_LOST goes up from the layer): the next
+// late call still shows as unknown, not the caller before
+static void test_late_after_close(void)
+{
+	dstar_header_t h;
+	hotspot_view_t v;
+
+	start(MMDVM_MODE_BIT_DMR | MMDVM_MODE_BIT_DSTAR);
+	set_mode(MMDVM_MODE_DSTAR);
+	run(50);
+	header(&h, FAR_CALL, "CQCQCQ");
+	far.made = 1000;
+	far.taken = 0;
+	CHECK(dstar_engine_tx_prepare(&far.e, &h, NULL) && dstar_engine_tx_go(&far.e));
+	run(900);
+	hotspot_get_view(&v);
+	CHECK(v.air_call && strcmp(v.air_src, FAR_CALL) == 0);
+	out_count = 0;
+	set_mode(MMDVM_MODE_IDLE);		// mid-call: the session closes
+	run(50);
+	CHECK(!hotspot_dstar_on());
+	dstar_engine_tx_abort(&far.e);
+	run(100);
+	dstar_engine_tx_clear(&far.e);
+	set_mode(MMDVM_MODE_DSTAR);
+	run(50);
+	deaf = 11;
+	far_call("N2LAT", 60, 0);
+	hotspot_get_view(&v);
+	CHECK(v.air_call && strcmp(v.air_src, "?") == 0);
+}
+
 // With the hotspot stopped, nothing is held: the session closes and the radio is left
 static void test_end(void)
 {
@@ -1172,7 +1290,11 @@ int main(void)
 #endif
 	test_guard_key_limit();
 	test_guard_duty();
+	test_lend_only_in_session();
+	test_net_gap();
+	test_late_after_close();
 	test_end();
+	CHECK(lend_calls == session_tries());	// since the last start: every lend was a session opening
 	if (failures == 0) {
 		printf("hotspotDstarTest: all passed\n");
 	}

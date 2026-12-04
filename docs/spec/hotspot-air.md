@@ -48,7 +48,8 @@ A mode is one `hotspot_air_mode_t` (`core/hotspot/hotspotAir.h`), registered aft
 | `piece_syms` | Optional: the framer's buffer and a fill frame in symbols, when a unit is read in pieces shorter than `air->frame_syms` (D-STAR: a voice frame of a superframe) |
 | `net_slots`, `net_put`, `entry_slots` | Optional, for host commands of more than one length. `net_slots` gives the ring slots a command takes (0: wrong length, NAK 4); `net_put` writes the entry, its slots in a row; `entry_slots` reads the count back from an entry's first slot. An entry whose two counts differ gets NAK 4. Without them every command is one frame of `frame_bytes` behind a one-byte flag |
 | `to_air` | Optional: the symbols an entry sends and their count, built when it goes out, in the provider's task (D-STAR: the header coded). Without it a slot is sent as it is |
-| `usable`, `session_begin` | Optional: the mode can run (D-STAR: the memory it borrows is there), checked with the provider's fit; called as a session opens, in the host link task |
+| `usable`, `session_begin` | Optional. `usable`: the mode can run (D-STAR: the memory it borrows is big enough), checked with the provider's fit from any task and in any mode, so it has no side effect. `session_begin`: called as a session opens, in the host link task |
+| `fill_build` | Optional, provider's task: writes a fill frame's symbols over the fill bytes (D-STAR: a silence frame in the superframe's sequence) |
 | `net_frame`, `up_frame`, `session_end`, `poll`, `view` | Optional, host link task: the screen's last call (section 7) |
 
 ## 3. Status and the SFR

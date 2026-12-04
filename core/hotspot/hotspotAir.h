@@ -86,8 +86,11 @@ typedef struct {
 	// (air) The entry's symbols, in the mode's own memory, and their count (0: nothing goes on air). Its slot k is at
 	// ring + ((first + k) & mask) * frame_bytes. They stay valid until the next call
 	const uint8_t *(*to_air)(const uint8_t *ring, uint8_t first, uint8_t mask, uint16_t *n);
-	bool (*usable)(void);		// (host) optional: the mode can run (D-STAR: the memory its header coding needs)
+	bool (*usable)(void);		// (any task) optional, no side effect: the mode can run (D-STAR: memory it borrows)
 	void (*session_begin)(void);	// (host) optional: a session is about to open
+	// (provider) optional: a fill frame's symbols, written over the fill bytes (D-STAR: a silence frame in the
+	// superframe's sequence, so a gap mid-call keeps the data sync's count)
+	void (*fill_build)(uint8_t *syms);
 	// Receive
 	bool (*rx_call)(const void *rx);	// (host) a call is being heard: carrier detect, M17's lock
 	// The screen and the debug link (host link task), all optional

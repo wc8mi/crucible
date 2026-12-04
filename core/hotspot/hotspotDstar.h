@@ -30,17 +30,18 @@
 #define HOTSPOT_DSTAR_HANG_FRAMES	10	// the ring empty mid-transmission: 1010 frames sent this long (200 ms),
 						// then unkeyed
 
-// The memory the header's coding needs, from the vocoder's lend (hostlink.c) or the test's: NULL or *len too small
-// leaves the mode out
+// The memory the header's coding needs, from the vocoder's lend (hostlink.c) or the test's. Called only as a session
+// opens (the DMR stack stopped), never to ask whether the mode can run: on a radio lend() drops the codec's state
 typedef void *(*hotspot_dstar_mem_fn)(size_t *len);
 
 // The table entry (hotspotAir.h)
 extern const hotspot_air_mode_t hotspot_dstar;
-// After hotspot_air_init: register the entry with its memory, the last call cleared
-void hotspot_dstar_register(hotspot_dstar_mem_fn mem);
+// After hotspot_air_init: register the entry with its memory and the bytes mem lends, known at build time
+// (HAL_VOCODER_LEND_BYTES); less than hotspot_dstar_mem_bytes() leaves the mode out. The last call cleared
+void hotspot_dstar_register(hotspot_dstar_mem_fn mem, size_t len);
 // After hotspot_init() and mmdvm_init(), for a build whose only raw mode is D-STAR (the host tests): hotspot_air_init
 // with the board's provider and the frame output to the host, then hotspot_dstar_register
-void hotspot_dstar_init(const hal_air_t *air, hotspot_send_fn send, hotspot_dstar_mem_fn mem);
+void hotspot_dstar_init(const hal_air_t *air, hotspot_send_fn send, hotspot_dstar_mem_fn mem, size_t len);
 static inline bool hotspot_dstar_on(void) { return hotspot_air_on() == &hotspot_dstar; }
 // The bytes of memory the mode needs
 size_t hotspot_dstar_mem_bytes(void);
@@ -52,6 +53,8 @@ typedef struct {
 	uint32_t hdr_tx;		// headers the host wrote, coded for the air
 	uint32_t eot_rx;		// end patterns heard (EOT up)
 	uint32_t late;			// calls joined at a data sync
+	uint32_t tx_silence;		// silence frames sent in a gap mid-call
+	uint32_t tx_resync;		// host frames sent with the data sync moved to the superframe's count
 } hotspot_dstar_stats_t;
 void hotspot_dstar_get_stats(hotspot_dstar_stats_t *s);
 

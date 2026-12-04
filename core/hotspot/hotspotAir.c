@@ -151,6 +151,9 @@ void hotspot_air_up_raw(uint8_t cmd, const uint8_t *data, uint8_t len, bool rssi
 static void fill_frame(mem_t *m)
 {
 	memset(m->tx, cur->fill, (frame_syms() + 3u) / 4u);
+	if (cur->fill_build != NULL) {
+		cur->fill_build(m->tx);
+	}
 	m->txp = m->tx;
 	m->prev_fill = true;
 }

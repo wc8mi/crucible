@@ -19,8 +19,6 @@ enum { TX_HEAD, TX_FRAME, TX_END, TX_DONE };
 #define SLOT_BYTES	5u	// a slow-data block's payload, over two frames
 #define SLOTS		((DSTAR_FRAMES - 1u) / 2u)
 
-// The 2400 bit/s codec's silence, as D-STAR radios send it
-const uint8_t dstar_silence[DSTAR_VOICE_BYTES] = { 0x9E, 0x8D, 0x32, 0x88, 0x26, 0x1A, 0x3F, 0x61, 0xE8 };
 
 // The frame sync after the preamble, earliest bit first
 static const uint8_t frame_sync[DSTAR_HDR_SYNC_BITS] = { 1, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0 };

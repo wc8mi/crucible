@@ -541,7 +541,11 @@ static void hostlink_task(void *arg)
 	hotspot_ysf_register();		// docs/spec/hotspot-ysf.md
 #endif
 #if CONFIG_HOTSPOT_DSTAR
-	hotspot_dstar_register(dstar_mem);	// docs/spec/hotspot-dstar.md
+#if defined(HAL_VOCODER_LEND_BYTES)
+	hotspot_dstar_register(dstar_mem, HAL_VOCODER_LEND_BYTES);	// docs/spec/hotspot-dstar.md
+#else
+	hotspot_dstar_register(dstar_mem, 0);	// no vocoder lends memory: no D-STAR mode
+#endif
 #endif
 	mmdvm_framer_reset(&framer);
 #endif

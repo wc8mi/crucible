@@ -85,6 +85,8 @@ unsigned dstar_end_errs(const uint8_t frame[DSTAR_FRAME_BYTES]);
 void dstar_slow_header(const uint8_t raw[DSTAR_HDR_FCS_BYTES], unsigned seq, uint8_t slow[DSTAR_SLOW_BYTES]);
 
 extern const uint8_t dstar_end_pattern[6];
+// A voice frame of silence (the 2400 bit/s codec's, as D-STAR radios send it)
+extern const uint8_t dstar_silence[DSTAR_VOICE_BYTES];
 
 // --- A call's stream (dstar_stream.c) ---
 

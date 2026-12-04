@@ -64,6 +64,7 @@ typedef struct {
 	dstar_hdr_enc_t enc;
 	uint8_t raw[DSTAR_HDR_FCS_BYTES];	// the host's header, gathered from its slots
 	uint8_t air[DSTAR_HDR_AIR_BYTES];
+	uint8_t frame[DSTAR_FRAME_BYTES];	// a voice frame moved in the sequence
 	uint8_t syms[(TX_HEAD_SYMS + 3u) / 4u];	// what to_air hands out: a header, a frame or the end
 } work_t;
 
@@ -79,6 +80,8 @@ _Static_assert(sizeof(work_t) <= HAL_VOCODER_LEND_BYTES, "the header coding no l
 _Static_assert(sizeof(rx_t) <= HOTSPOT_AIR_RX_BYTES, "D-STAR's receive state outgrew the shared layer's room for it");
 
 static hotspot_dstar_mem_fn mem_fn;
+static size_t mem_len;			// what mem_fn lends, stated at register: usable() asks nothing of the vocoder
+static uint8_t tx_seq;			// (provider) the next voice frame's number in the superframe on air
 static work_t *wk;			// set by the host link task before a session opens
 static hotspot_dstar_stats_t st;
 
@@ -285,10 +288,15 @@ static bool net_put(uint8_t cmd, const uint8_t *p, uint8_t len, uint8_t *e)
 	memset(e, 0, (size_t)net_slots(cmd, len) * HOTSPOT_DSTAR_SLOT_BYTES);
 	e[0] = cmd == MMDVM_DSTAR_HEADER ? K_HDR : cmd == MMDVM_DSTAR_DATA ? K_DATA : K_EOT;
 	memcpy(e + 1, p, len);
-	if (cmd == MMDVM_DSTAR_HEADER) {
-		note_call(p, true);
-	}
 	return true;
+}
+
+// An entry the ring took: a header is the screen's network call (one refused leaves the screen as it was)
+static void net_frame(const uint8_t *e)
+{
+	if (e[0] == K_HDR) {
+		note_call(e + 1, true);
+	}
 }
 
 static uint8_t entry_slots(const uint8_t *first)
@@ -307,6 +315,43 @@ static uint16_t put_bits(uint16_t at, const uint8_t *b, uint16_t nbits)
 		air_sym_put(wk->syms, at++, ((b[i >> 3] >> (i & 7u)) & 1u) ? 1u : 3u);	// 1: +3 (01), 0: -3 (11)
 	}
 	return at;
+}
+
+static bool has_sync(const uint8_t *f)
+{
+	return f[9] == 0x55 && f[10] == 0x2D && f[11] == 0x16;
+}
+
+// A voice frame as it goes out, at tx_seq in the superframe on air: the data sync at frame 0 and nowhere else, whatever
+// the host's frame carried. The host numbers its own frames; after a gap filled with silence (fill_build), its data
+// sync would land off the count, and receivers flywheel on the count. The slow data of a frame moved this way is lost
+static const uint8_t *frame_in_seq(const uint8_t *f)
+{
+	static const uint8_t filler[DSTAR_SLOW_BYTES] = { 0x66, 0x66, 0x66 };	// slow data's "nothing"
+
+	if ((tx_seq == 0) != has_sync(f)) {
+		dstar_frame_encode(wk->frame, f, filler, tx_seq);
+		st.tx_resync++;
+		f = wk->frame;
+	}
+	tx_seq = (uint8_t)((tx_seq + 1u) % DSTAR_FRAMES);
+	return f;
+}
+
+// A gap mid-call: a frame of silence in the sequence, so the data sync stays every 21 frames
+static void fill_build(uint8_t *syms)
+{
+	uint8_t f[DSTAR_FRAME_BYTES];
+
+	if (wk == NULL) {
+		return;		// the 1010 already written
+	}
+	dstar_frame_encode(f, dstar_silence, (const uint8_t[DSTAR_SLOW_BYTES]){ 0x66, 0x66, 0x66 }, tx_seq);
+	tx_seq = (uint8_t)((tx_seq + 1u) % DSTAR_FRAMES);
+	for (uint16_t i = 0; i < DSTAR_FRAME_BITS; i++) {
+		air_sym_put(syms, i, ((f[i >> 3] >> (i & 7u)) & 1u) ? 1u : 3u);
+	}
+	st.tx_silence++;
 }
 
 // An entry's symbols. A header: the preamble's 1010 up to its last 9 bits, the header pattern (those 9 bits and the
@@ -328,6 +373,7 @@ static const uint8_t *to_air(const uint8_t *ring, uint8_t first, uint8_t mask, u
 		}
 		dstar_header_encode_raw(wk->raw, wk->air, &wk->enc);
 		st.hdr_tx++;
+		tx_seq = 0;
 		for (uint16_t i = 0; i < PRE_BITS; i++) {
 			air_sym_put(wk->syms, at++, (i & 1u) ? 3u : 1u);	// 1010...: a 1 after the lead-in's last 0
 		}
@@ -336,7 +382,7 @@ static const uint8_t *to_air(const uint8_t *ring, uint8_t first, uint8_t mask, u
 		}
 		at = put_bits(at, wk->air, DSTAR_HDR_AIR_BITS);
 	} else if (s0[0] == K_DATA) {
-		at = put_bits(at, s0 + 1, DSTAR_FRAME_BITS);
+		at = put_bits(at, frame_in_seq(s0 + 1), DSTAR_FRAME_BITS);
 	} else {
 		for (uint8_t r = 0; r < 3; r++) {
 			at = put_bits(at, dstar_end_pattern, DSTAR_END_BITS);
@@ -348,14 +394,24 @@ static const uint8_t *to_air(const uint8_t *ring, uint8_t first, uint8_t mask, u
 
 // ---- The entry's hooks (host link task) ----
 
+// Any task, any mode (the status, the debug link): no call to the vocoder, whose lend() drops its state
 static bool usable(void)
 {
-	return work() != NULL;
+	return mem_fn != NULL && mem_len >= sizeof(work_t);
 }
 
+// The DMR stack is stopped: the memory is free to take
 static void session_begin(void)
 {
 	wk = work();
+	tx_seq = 0;
+}
+
+// The provider's task no longer runs the session's hooks: the memory goes back to the vocoder, the call heard with it
+static void session_end(void)
+{
+	wk = NULL;
+	last_call.hdr_up = last_call.late_noted = false;
 }
 
 static void up_frame(uint8_t cmd, const uint8_t *payload, uint8_t len)
@@ -424,24 +480,28 @@ const hotspot_air_mode_t hotspot_dstar = {
 	.to_air = to_air,
 	.usable = usable,
 	.session_begin = session_begin,
+	.session_end = session_end,
+	.net_frame = net_frame,
+	.fill_build = fill_build,
 	.rx_call = rx_call,
 	.up_frame = up_frame,
 	.view = view,
 };
 
-void hotspot_dstar_register(hotspot_dstar_mem_fn mem)
+void hotspot_dstar_register(hotspot_dstar_mem_fn mem, size_t len)
 {
 	mem_fn = mem;
+	mem_len = len;
 	wk = NULL;
 	memset(&st, 0, sizeof(st));
 	memset(&last_call, 0, sizeof(last_call));
 	hotspot_air_register(&hotspot_dstar);
 }
 
-void hotspot_dstar_init(const hal_air_t *a, hotspot_send_fn send, hotspot_dstar_mem_fn mem)
+void hotspot_dstar_init(const hal_air_t *a, hotspot_send_fn send, hotspot_dstar_mem_fn mem, size_t len)
 {
 	hotspot_air_init(a, send);
-	hotspot_dstar_register(mem);
+	hotspot_dstar_register(mem, len);
 }
 
 void hotspot_dstar_get_stats(hotspot_dstar_stats_t *s)
