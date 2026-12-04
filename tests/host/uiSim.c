@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The UI host simulator's command line (docs/spec/ui.md 7):
 //
 //   uiSim [--geom 160x120i5|160x128|128x64|240x320|WxH[iN|m]] [--map K|M|V|F|P] [--scale N] [--out FILE.png]
@@ -305,6 +306,9 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },
+#if CONFIG_HOTSPOT_AIR
+	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
+#endif
 };
 
 // More screens for --ellipsis: every settings group and the pages under them, lists scrolled through
@@ -408,6 +412,9 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_settings_range", "ok 7 7 down down ok 9 9 ok" },
 	{ "w_hotspot", "hotspot:on" },
 	{ "w_hotspot_tx", "hotspot:on pttdown" },
+#if CONFIG_HOTSPOT_AIR
+	{ "w_hotspot_m17", "hotspot:m17" },
+#endif
 };
 
 // The layout check also counts texts shortened in the middle (gfx_text_fit) with the usability-test codeplug: a name

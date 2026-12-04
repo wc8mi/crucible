@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The radio view as key=value text for GET_VIEW (docs/spec/debuglink.md 3.7). One key per line; keys are stable
 // (DL_VIEW_VERSION is bumped when one changes meaning or goes away); new keys may appear anywhere in a section.
 #include "config.h"
@@ -60,6 +61,12 @@
 #if CONFIG_NET_PPP
 #include "net/ppp.h"
 #endif
+#endif
+#if CONFIG_HOTSPOT_AIR
+#include "hotspot/hotspotAir.h"
+#endif
+#if CONFIG_HOTSPOT_M17
+#include "hotspot/hotspotM17.h"
 #endif
 
 static const char *state_key(uint8_t s)
@@ -646,6 +653,50 @@ static void cps_section(dl_text_t *t)
 #endif
 }
 
+// The hotspot_air section: the MMDVM hotspot's raw air modes (docs/spec/hotspot-air.md 8): what the hotspot screen
+// shows while one holds the radio, the shared layer's counters, and each mode's own. In a section of its own (hotspot
+// and m17 each fill a reply on some radios). "hsair.built=0" without CONFIG_HOTSPOT_AIR
+static void view_hotspot_air(dl_text_t *t)
+{
+#if CONFIG_HOTSPOT_AIR
+	hotspot_view_t h;
+	hotspot_air_stats_t s;
+	const hotspot_air_mode_t *on = hotspot_air_on();
+
+	hotspot_get_view(&h);
+	hotspot_air_get_stats(&s);
+	dl_text(t, "hsair.built=1\nhsair.modes=");
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		const hotspot_air_mode_t *m = hotspot_air_mode_at(i);
+
+		dl_text(t, "%s%s%s", i ? "," : "", m->name, hotspot_air_available(m) ? "" : "-");	// "-": the provider can't
+	}
+	dl_text(t, "\nhsair.on=%s\nhsair.tx=%u\nhsair.rx=%u\nhsair.space=%u\n", on != NULL ? on->name : "",
+		hotspot_air_transmitting(), hotspot_air_carrier(), on != NULL ? hotspot_air_space(on) : 0);
+	dl_text(t, "hsair.call=%u\nhsair.from_net=%u\nhsair.code=%s%u\nhsair.src=%s\nhsair.dst=%s\n", h.air_call,
+		h.air_from_net, h.air_code_name != NULL ? h.air_code_name : "", h.air_code, h.air_src, h.air_dst);
+	dl_text(t, "hsair.net_frames=%u\nhsair.net_refused=%u\nhsair.tx_keyups=%u\nhsair.tx_frames=%u\n",
+		(unsigned)s.net_frames, (unsigned)s.net_refused, (unsigned)s.tx_keyups, (unsigned)s.tx_frames);
+	dl_text(t, "hsair.tx_fill=%u\nhsair.tx_preambles=%u\nhsair.rx_frames=%u\nhsair.rx_flywheel=%u\n",
+		(unsigned)s.tx_fill, (unsigned)s.tx_preambles, (unsigned)s.rx_frames, (unsigned)s.rx_flywheel);
+	dl_text(t, "hsair.rx_eot=%u\nhsair.rx_lost=%u\nhsair.rx_dropped=%u\nhsair.opens=%u\nhsair.open_fails=%u\n",
+		(unsigned)s.rx_eot, (unsigned)s.rx_lost, (unsigned)s.rx_dropped, (unsigned)s.opens,
+		(unsigned)s.open_fails);
+	dl_text(t, "hsair.takes=%u\nhsair.gives=%u\n", (unsigned)s.takes, (unsigned)s.gives);
+#if CONFIG_HOTSPOT_M17
+	hotspot_m17_stats_t m;
+
+	hotspot_m17_get_stats(&m);
+	// LSFs decoded for the screen, and late-entry locks on a stream sync the next frame didn't confirm (noise kept
+	// from the host)
+	dl_text(t, "hsm17.lsf_ok=%u\nhsm17.lsf_bad=%u\nhsm17.rx_unconfirmed=%u\n", (unsigned)m.lsf_ok,
+		(unsigned)m.lsf_bad, (unsigned)m.rx_unconfirmed);
+#endif
+#else
+	dl_text(t, "hsair.built=0\n");
+#endif
+}
+
 // The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
 // 3.7)
 static void board_section(dl_text_t *t)
@@ -694,7 +745,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
-						  "dstar", "vprompt",
+						  "dstar", "vprompt", "hotspot_air",
 #if CONFIG_DEBUGLINK_DMRIP
 						  "dmrip",
 #endif
@@ -869,6 +920,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_VPROMPT:
 		debuglink_view_vprompt(t);
+		break;
+	case DL_VIEW_HOTSPOT_AIR:
+		view_hotspot_air(t);
 		break;
 #if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:

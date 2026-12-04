@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
 // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
 #include <string.h>
@@ -502,8 +503,10 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 }
 
 // The pill shows st instead of v->state: the hotspot screen shows what the hotspot does without a copy of the whole
-// view on the UI task's stack (the UI task's deepest path, stack check)
-static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name)
+// view on the UI task's stack (the UI task's deepest path, stack check). mode, when not NULL, is the mode word instead
+// of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR)
+static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name,
+		       const char *mode)
 {
 	ui_strip_draws++;
 	const ui_layout_t *L = &ui_layout;
@@ -635,7 +638,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	}
 	// Left side: the mode, and one mode word when there is room for it with a space either side. In dual watch the
 	// mode is the selected channel's (the tuned one alternates) and the word is DUAL
-	const char *mw = mode_word(v);
+	const char *mw = mode != NULL ? mode : mode_word(v);
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx)
 		mw = dual_mode_word(&s->dual.pane[s->dual.sel]);
@@ -700,7 +703,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 
 int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name)
 {
-	return draw_top_as(v, v->state, s, prefix, name);
+	return draw_top_as(v, v->state, s, prefix, name, NULL);
 }
 
 // The prefix (dim when a name follows) and the name, centered on the screen and moved as little as needed to stay
@@ -5110,11 +5113,18 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	int w = gfx_width();
 	char buf[48];
 	sbuf_t b;
+#if CONFIG_HOTSPOT_AIR
+	bool air = h->air;	// a raw air mode holds the radio: its mode word, code and last call, nothing of DMR's
+	const char *air_word = air ? h->air_name : NULL;
+#else
+	const bool air = false;
+	const char *air_word = NULL;
+#endif
 
 	gfx_clear(ui_col.bg);
 	// the strip's pill shows what the hotspot does
 	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
-		TR(TITLE_HOTSPOT, "Hotspot"), NULL) + 1;
+		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word) + 1;
 	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") : h->transmitting ?
 		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") :
 		TR(HOTSPOT_STATE_READY, "READY");
@@ -5137,13 +5147,38 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	}
 	y = call_line(L->medium, y, buf, ui_col.fg);
 	sb_init(&b, buf, sizeof buf);
-	sb_str(&b, "CC");
-	sb_u32(&b, h->cc, 1);
-	sb_str(&b, " ");
+	if (!air) {
+		sb_str(&b, "CC");
+		sb_u32(&b, h->cc, 1);
+		sb_str(&b, " ");
+	}
+#if CONFIG_HOTSPOT_AIR
+	else if (h->air_call && (h->air_code_name != NULL)) {
+		// The host never tells the modem the call's code (M17's CAN): this is the last call's, as heard
+		sb_str(&b, h->air_code_name);
+		sb_str(&b, " ");
+		sb_u32(&b, h->air_code, 1);
+		sb_str(&b, " ");
+	}
+#endif
 	// What the hotspot keys; the radio's own power until the radio core has entered hotspot mode
 	sb_str(&b, ui_power_name(v->hotspot ? v->hs_power : v->power, h->tx_hz != 0 ? h->tx_hz : v->ch.tx_hz));
 	y = call_line(L->small, y, buf, ui_col.dim);
 	sb_init(&b, buf, sizeof buf);
+#if CONFIG_HOTSPOT_AIR
+	if (air) {
+		if (h->air_call) {
+			sb_str(&b, h->air_from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ");
+			sb_str(&b, h->air_src[0] != '\0' ? h->air_src : "?");
+			if (h->air_dst[0] != '\0') {
+				sb_str(&b, " " GLYPH_ARROW " ");
+				sb_str(&b, h->air_dst);
+			}
+		} else {
+			sb_str(&b, TR(HOTSPOT_EMPTY_NO_CALLS, "No calls yet"));
+		}
+	} else
+#endif
 	if (h->src != 0) {
 		sb_str(&b, h->from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ");
 		sb_u32(&b, h->src, 1);

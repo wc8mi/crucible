@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The host link task (see hostlink.h)
 #include "config.h"
 #include "hostlink/hostlink.h"
@@ -13,6 +15,12 @@
 #endif
 #if CONFIG_HOTSPOT_SPLIT
 #include "hotspot/hotspotSplit.h"
+#endif
+#if CONFIG_HOTSPOT_AIR
+#include "hotspot/hotspotAir.h"
+#endif
+#if CONFIG_HOTSPOT_M17
+#include "hotspot/hotspotM17.h"
 #endif
 #endif
 #if CONFIG_DEBUGLINK
@@ -496,6 +504,13 @@ static void hostlink_task(void *arg)
 #endif
 #if CONFIG_HOTSPOT_SPLIT
 	hotspot_split_init();		// after the SFR's: the priority extension (docs/spec/split-duplex.md)
+#endif
+#if CONFIG_HOTSPOT_AIR
+	// The raw air modes on the air interface (docs/spec/hotspot-air.md), one table entry each
+	hotspot_air_init(board.air, mmdvm_send);
+#endif
+#if CONFIG_HOTSPOT_M17
+	hotspot_m17_register();		// docs/spec/hotspot-m17.md
 #endif
 	mmdvm_framer_reset(&framer);
 #endif
