@@ -1,0 +1,126 @@
+diff --git a/core/ui/i18n.c b/core/ui/i18n.c
+index 61d53ebdb..bf62e3338 100644
+--- a/core/ui/i18n.c
++++ b/core/ui/i18n.c
+@@ -29,6 +29,37 @@ static const lang_info_t langs[LANG_KNOWN] = LANG_LIST;
+ static uint8_t cur = LANG_DEFAULT;	// until the settings are applied
+ 
+ #if CONFIG_LANG_ANY
++// u138 EXPERIMENT (local, never committed): every result copied into a frame arena, poisoned at each frame and wrap
++#define U138_ARENA 512
++static char arena[U138_ARENA];
++static unsigned used; unsigned frame_bytes, frame_calls;
++unsigned long u138_draw_bytes, u138_draw_calls, u138_max_bytes, u138_max_calls, u138_wraps;
++void tr_frame_begin(void)
++{
++	memset(arena, '~', sizeof arena - 1u);
++	arena[sizeof arena - 1u] = 0;
++	used = frame_bytes = frame_calls = 0;
++}
++static const char *keep(const char *s)
++{
++	size_t n = strlen(s) + 1u;
++	if (used + n > sizeof arena) {
++		u138_wraps++;
++		memset(arena, '~', sizeof arena - 1u);
++		used = 0;
++	}
++	memcpy(arena + used, s, n);
++	const char *r = arena + used;
++	used += (unsigned)n;
++	frame_bytes += (unsigned)n;
++	frame_calls++;
++	if (frame_bytes > u138_max_bytes)
++		u138_max_bytes = frame_bytes;
++	if (frame_calls > u138_max_calls)
++		u138_max_calls = frame_calls;
++	return r;
++}
++
+ static const char *lookup(const lang_table_t *t, tr_id_t id)
+ {
+ 	const char *s = t->text + t->off[id / LANG_STRIDE];
+@@ -43,7 +74,7 @@ const char *tr_en(tr_id_t id)
+ 		return NULL;
+ 	if (id >= TR_KEYS)
+ 		return "";	// not a key of this build: never made by a mark
+-	return lookup(&lang_en_table, id);
++	return keep(lookup(&lang_en_table, id));
+ }
+ 
+ const char *tr(tr_id_t id)
+@@ -52,7 +83,7 @@ const char *tr(tr_id_t id)
+ 	if (t != NULL && id != TR_NONE && id < TR_TRANSLATED) {
+ 		const char *s = lookup(t, id);
+ 		if (s[0])
+-			return s;
++			return keep(s);
+ 	}
+ 	return tr_en(id);
+ }
+@@ -89,3 +120,12 @@ uint8_t lang_find(int32_t value)
+ 			return i;
+ 	return LANG_ENGLISH;
+ }
++#if CONFIG_LANG_ANY
++#include <stdio.h>
++#include <stdlib.h>
++__attribute__((destructor)) static void u138_report(void)
++{
++	if (getenv("U138"))
++		fprintf(stderr, "U138 draw_bytes %lu draw_calls %lu max_bytes %lu max_calls %lu wraps %lu\n", u138_draw_bytes, u138_draw_calls, u138_max_bytes, u138_max_calls, u138_wraps);
++}
++#endif
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 69e25b696..b22a02ed4 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -136,6 +136,14 @@ void ui_focus_changed(void) { update_focus_target(); }
+ 
+ void ui_toast(const char *text)
+ {
++	static char toast_copy[160];	// u138 EXPERIMENT
++	if (text != NULL) {
++		size_t n = strlen(text);
++		if (n >= sizeof toast_copy) n = sizeof toast_copy - 1u;
++		memcpy(toast_copy, text, n);
++		toast_copy[n] = 0;
++		text = toast_copy;
++	}
+ 	ui_st.toast = text;
+ 	toast_until = now + TOAST_MS;
+ 	dirty = true;
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 16c283508..683e25de1 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -3328,8 +3328,12 @@ void sim_set_shot_dir(const char *dir, const char *prefix) { shot_dir = dir; sho
+ static void (*tick_hook)(uint32_t now_ms);
+ void sim_set_tick_hook(void (*hook)(uint32_t now_ms)) { tick_hook = hook; }
+ 
++__attribute__((weak)) void tr_frame_begin(void) {}
++__attribute__((weak)) unsigned frame_bytes, frame_calls;
++__attribute__((weak)) unsigned long u138_draw_bytes, u138_draw_calls;
+ static void step(void)
+ {
++	tr_frame_begin();
+ 	now_ms += TICK_MS;
+ 	if (view.state == RS_TX)
+ 		view.tx_elapsed_ms += TICK_MS;
+@@ -3371,8 +3375,15 @@ static void step(void)
+ #endif
+ 	view.hotspot = hotspot_on;
+ 	view.hs_power = view.power;	// as the radio core with the host's RF level at its default (FF)
+-	if (ui_app_tick(&view, now_ms))
++	if (ui_app_tick(&view, now_ms)) {
++		extern unsigned frame_bytes, frame_calls;
++		extern unsigned long u138_draw_bytes, u138_draw_calls;
++		unsigned b0 = frame_bytes, c0 = frame_calls;
+ 		ui_app_draw();
++		if (frame_bytes - b0 > 420u && getenv("U138")) { ui_app_status_t st; ui_app_status(&st); fprintf(stderr, "U138D %u %u %s\n", frame_bytes - b0, frame_calls - c0, st.screen ? st.screen : "home"); }
++		if (frame_bytes - b0 > u138_draw_bytes) u138_draw_bytes = frame_bytes - b0;
++		if (frame_calls - c0 > u138_draw_calls) u138_draw_calls = frame_calls - c0;
++	}
+ 	if (tick_hook != NULL)
+ 		tick_hook(now_ms);
+ }
