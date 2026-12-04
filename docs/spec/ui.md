@@ -679,6 +679,14 @@ marker the slots are another firmware's and every key is the board's; the first 
 marker. A value that isn't a `keyfn_t`, or isn't allowed in its
 slot (monitor on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
 
+The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
+above. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their order and build
+switches), and `tests/vectors/key-assign.txt` holds the cases the firmware (`keyassignVectorTest`) and the editor
+(`site/tests/keys.test.mjs`) both pass; a new function fails that test until the editor's table has it. The rows come
+from each board's `side_key_names` and `home_key_names` (radios.json `codeplug.profiles[].keys`). The editor offers a
+connected radio only the functions its build has (VERSION `off=`) and its firmware knows (VERSION `keys=`,
+`KEYFN_COUNT`, debuglink.md 3.1).
+
 **Home keys.** A board may also list keys the menus need but that are printed as programmable keys (arrows printed P1,
 P2, or QUICK and CONTEXT printed P1, P2 on a panel without * and #): `board.home_keys`, `home_key_names`, `home_key_count`, up to `KEYASSIGN_HOME_KEYS` (4). Their roles follow the
 side keys (`side_key_count + i`), in the same slots and Settings > Keys rows. A home key with a function in either slot
