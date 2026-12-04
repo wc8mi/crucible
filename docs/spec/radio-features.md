@@ -415,7 +415,7 @@ A fade's noise can read as high as an empty channel's while its strength stays w
 can't tell a fade from an unkey. The carrier gone rule uses the close line, not the fast close line: a receiver whose
 noise reading runs low (the lowest reading in a window) reads an empty channel between the two, and a tone detector
 fed noise can report the tone now and then, which restarts the tone lost count, so with the fast close line an unkey
-could hold for good (an MD-9600 on a repeater, 2026-12-04). A weak signal within 6 dB of the floor with the noise past
+could hold for good (a radio on a repeater, 2026-12-04). A weak signal within 6 dB of the floor with the noise past
 the close line closes, as with the normal squelch. A signal well over the floor (a field log's repeater: -90 dBm over a
 -100 floor, noise past level 5's close line) holds while its tone is heard, however long. With no floor the strength
 can't tell, so the hold is bounded at 2 s past the close line; a fade lasts 250-500 ms. With the floor unknown or raised by local noise, an unkey can take the tone debounce
