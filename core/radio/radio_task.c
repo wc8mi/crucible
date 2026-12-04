@@ -65,7 +65,7 @@
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_DMR
 #else
-#define RADIO_TASK_STACK	512	// words
+#define RADIO_TASK_STACK	560	// words: an FM-only build's deepest chain is 1,748 B on Cortex-M4 (make stack-check), with the port and the margin
 #endif
 #define RADIO_QUEUE_LEN		16
 

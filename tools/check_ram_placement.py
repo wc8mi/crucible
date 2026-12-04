@@ -13,7 +13,8 @@ into .text: on the HR_C7000 the modem slot engine would run from flash. Such sou
     check_ram_placement.py --self-test
 
 The linker script given is the one the link uses; its INCLUDEs are followed, in its own directory and the -L ones.
-No by-name rule at all fails: the parser or the scripts changed, and the check would pass on nothing.
+A linked common.ld with no by-name rule fails: the parser or the script changed, and the check would pass on
+nothing. A script that doesn't include common.ld (an FM-only image's) may have none.
 
 Code a source places with an attribute (`HRC_RAMFUNC`, `AIR_ISR`: section .ramfunc) is checked from the ELF's
 symbol table: every function so marked in a source the link read that is in the image at all (garbage collection
@@ -138,29 +139,33 @@ def attr_functions(sources, attrs):
 
 
 def elf_functions(lines):
-    """[(section, name)] of the function symbols in `objdump -t` output"""
+    """[(section, name, address)] of the function symbols in `objdump -t` output"""
     out = []
     for line in lines:
-        m = re.match(r"^[0-9a-fA-F]+\s+[lgw!u ]+\s*F\s+(\S+)\s+[0-9a-fA-F]+\s+(\S+)\s*$", line)
+        m = re.match(r"^([0-9a-fA-F]+)\s+[lgw!u ]+\s*F\s+(\S+)\s+[0-9a-fA-F]+\s+(\S+)\s*$", line)
         if m:
-            out.append((m.group(1), m.group(2)))
+            out.append((m.group(2), m.group(3), int(m.group(1), 16)))
     return out
 
 
-def check_attr(funcs, symbols, home=".ramfunc"):
-    """The functions marked for RAM that are in the image somewhere else"""
+def check_attr(funcs, symbols, source_of, home=".ramfunc"):
+    """The functions marked for RAM that are in the image somewhere else. Static functions of other files may share
+    a marked one's name (notify, tx_stop): a symbol outside home counts only when its debug line info (source_of, a
+    function of the addresses) names the marking source"""
+    suspects = [(sec, name, addr) for sec, name, addr in symbols if name.split(".")[0] in funcs and sec != home]
+    files = source_of([addr for _, _, addr in suspects]) if suspects else []
     bad = []
-    for section, name in symbols:
-        base = name.split(".")[0]
-        if base in funcs and section != home:
-            bad.append(f"{name} ({funcs[base]}): marked for {home} but in {section}")
+    for (section, name, _), src in zip(suspects, files):
+        want = funcs[name.split(".")[0]]
+        if src and os.path.normpath(src).endswith(os.path.normpath(want)):
+            bad.append(f"{name} ({want}): marked for {home} but in {section}")
     return bad
 
 
 def check(scripts, map_path, lto, lto_exclude):
     bad = []
     rs = rules(scripts)
-    if not rs:
+    if not rs and any(os.path.basename(p) == "common.ld" for p in scripts):
         bad.append(f"no by-name rule found in {' '.join(scripts)}: the check would pass on nothing")
     excluded = {os.path.splitext(os.path.basename(p))[0] for p in lto_exclude.split()}
     by_obj = {}
@@ -300,9 +305,13 @@ def self_test():
         mp = os.path.join(tmp, "x.map")
         with open(mp, "w") as f:
             f.write(SELF_MAP.format(extra_text="", ram="", loads="", discarded=""))
-        bad, _ = check([top], mp, 0, "")
-        ok = any("no by-name rule" in b for b in bad)
-        print(f"{'ok' if ok else 'FAIL'} no by-name rule at all fails")
+        # A common.ld without by-name rules fails; a script that isn't common.ld (an FM-only one) may have none
+        empty = os.path.join(tmp, "common.ld")
+        with open(empty, "w") as f:
+            f.write("SECTIONS { .text : { *(.text*) } }\n")
+        bad, _ = check([top, empty], mp, 0, "")
+        ok = any("no by-name rule" in b for b in bad) and not check([top], mp, 0, "")[0]
+        print(f"{'ok' if ok else 'FAIL'} a common.ld without by-name rules fails, another script may have none")
         if not ok:
             fails.append(f"zero rules: {bad}")
         # The attribute check: definitions found (not the macro, not a declaration), clones followed
@@ -322,13 +331,18 @@ def self_test():
         dump = ["00010000 l     F .ramfunc\t00000040 pll_wait",
                 "00010040 g     F .ramfunc\t00000020 restore",
                 "03001000 g     F .text\t00000010 flash_side",
-                "03001010 l     F .text\t00000030 notify.constprop.0"]
-        bad = check_attr(funcs, elf_functions(dump))
+                "03001010 l     F .text\t00000030 notify.constprop.0",
+                "03001040 l     F .text\t00000030 notify.lto_priv.0"]
+        files = {0x03001010: src, 0x03001040: "core/ysf/ysf_engine.c"}
+
+        def lines(addrs):
+            return [files.get(x, "") for x in addrs]
+        bad = check_attr(funcs, elf_functions(dump), lines)
         ok = len(bad) == 1 and "notify.constprop.0" in bad[0]
-        print(f"{'ok' if ok else 'FAIL'} a clone of a RAM function in .text fails")
+        print(f"{'ok' if ok else 'FAIL'} a clone of a RAM function in .text fails; another file's notify doesn't")
         if not ok:
             fails.append(f"attr check: {bad}")
-        ok = not check_attr(funcs, elf_functions(dump[:3]))
+        ok = not check_attr(funcs, elf_functions(dump[:3] + dump[4:]), lines)
         print(f"{'ok' if ok else 'FAIL'} all marked functions in .ramfunc pass")
         if not ok:
             fails.append("attr check: clean")
@@ -374,10 +388,16 @@ def main(argv=None):
         funcs = attr_functions(map_sources(a.map, a.build), a.attr.split(","))
         dump = subprocess.run([a.objdump, "-t", a.elf], check=True, capture_output=True, text=True).stdout
         syms = elf_functions(dump.split("\n"))
+        addr2line = a.objdump[:-len("objdump")] + "addr2line" if a.objdump.endswith("objdump") else "addr2line"
+
+        def source_of(addrs):
+            r = subprocess.run([addr2line, "-e", a.elf] + [f"0x{x:x}" for x in addrs], check=True,
+                               capture_output=True, text=True).stdout.split("\n")
+            return [line.rsplit(":", 1)[0] if not line.startswith("??") else "" for line in r[:len(addrs)]]
         if not funcs:
             bad.append(f"no function marked {a.attr} in the link's sources: the attribute check would pass on nothing")
-        bad += check_attr(funcs, syms)
-        n_attr = sum(1 for sec, name in syms if name.split(".")[0] in funcs)
+        bad += check_attr(funcs, syms, source_of)
+        n_attr = sum(1 for sec, name, _ in syms if sec == ".ramfunc" and name.split(".")[0] in funcs)
     for b in bad:
         print(f"check_ram_placement: {b}", file=sys.stderr)
     if bad:
