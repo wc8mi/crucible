@@ -708,7 +708,7 @@ keyassignNoSatTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h 
 TESTS   += keyassignVectorTest
 keyassignVectorTest: keyassignVectorTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h ../vectors/key-assign.txt
 	$(CC) $(CFLAGS) $(CORE_HAL) -Wshadow -DCONFIG_DMR=1 -DCONFIG_YSF=1 -DCONFIG_SATELLITE_TLE=1 -DCONFIG_FM_TX_TONES=1 \
-		-o $@ keyassignVectorTest.c $(CORE)/input/keyassign.c
+		-DCONFIG_VOICE_PROMPTS=1 -o $@ keyassignVectorTest.c $(CORE)/input/keyassign.c
 
 # The rotary encoder's quadrature decoder (drivers/input/quadrature), shared by the boards
 quadratureTest: quadratureTest.c $(ROOT)/drivers/input/quadrature/quadrature.c $(ROOT)/drivers/input/quadrature/quadrature.h
