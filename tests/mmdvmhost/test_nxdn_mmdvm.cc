@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
-// src/nxdn against MMDVMHost's NXDN classes (GPL-2.0-or-later, pinned in docs/protocol-sources.json), compiled
+// core/nxdn against MMDVMHost's NXDN classes (GPL-2.0-or-later, at the commit fetch.sh pins), compiled
 // on the host as an oracle: LICH, SACCH, FACCH1, CRC, layer 3, scrambler and the 72-bit voice frames must be
 // bit-identical in both directions, including over channel errors.
 //
