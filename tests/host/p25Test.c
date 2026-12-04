@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // P25 data units (core/p25): the NID against the standard's parity table, status symbol places, every field's round
 // trip clean and through bit errors, the voice code word, and a whole call through a noisy channel, the framer
 // (core/air) and the receive hooks.
@@ -178,6 +179,9 @@ static void testLc(void)
 	p25_lc_build(&lc, raw);
 	CHECK(raw[0] == 3 && raw[3] == 0xAB && raw[5] == 0xEF, "unit LC");
 	CHECK(p25_lc_parse(raw, &got) && got.dst == 0xABCDEF && got.src == 0x123456, "unit LC back");
+	raw[1] = 0x01;
+	CHECK(p25_lc_parse(raw, &got) && got.mfid == 0x01 && got.dst == 0xABCDEF && got.src == 0x123456,
+	      "MFID 0x01 is the standard's LC too");
 	raw[1] = 0x90;
 	CHECK(!p25_lc_parse(raw, &got) && got.mfid == 0x90, "a manufacturer's LC");
 
