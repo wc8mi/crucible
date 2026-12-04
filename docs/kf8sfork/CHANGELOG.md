@@ -20,7 +20,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   released. The hotspot limits its transmissions (25 % power, 180 s a key-up, a duty budget, a cool-down with
   COOLING on the hotspot screen); the power, the duty cycle and the cooling of the station are the user's to check.
   The hotspot screen shows the caller first, the call's age and the calls before it. The DM-1701, MD-UV380 and
-  MD-9600 run the hotspot for the first time.
+  MD-9600 run the hotspot for the first time. The hotspot comes in a patch release by the owner's choice: its code
+  is on only in the hotspot images.
 - **The normal images do not change.** The hotspot code comes from 0.10.0 but stays off in each radio's normal
   image, which keeps every mode and feature of 0.8.0.
 

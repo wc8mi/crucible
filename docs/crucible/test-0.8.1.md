@@ -4,8 +4,10 @@
 # v0.8.1 radio test sheet
 
 **Before the 0.8.1 site deploy: merge release/0.8.0 into main first.** The live site is built from main, and main's
-flasher (`site/static/js/flasher/releases.js`) has no variant code. Without the merge, the flasher sees two images per
-radio in v0.8.1 (Normal and Hotspot) and offers whichever comes first in the list (u144,
+flasher and its site and docs tooling do not know the hotspot image yet. Without the merge, the flasher
+(`site/static/js/flasher/releases.js`) sees two images per radio in v0.8.1 (Normal and Hotspot), offers whichever
+comes first in the list and ignores the radio's `preset=`; the docs (`tools/crucible_docs.py` release switches) and
+the site (`tools/crucible_site.py`) show the hotspot and SFR as on for all six radios (u144,
 [ADR 013](adr/013-md9600-repeater-image.md) revision 2).
 
 The owner's checks for 0.8.1, one sitting per radio. 0.8.1 brings the hotspot image (ADR 013 revision 2): one per

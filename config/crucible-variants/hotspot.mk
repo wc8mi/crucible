@@ -16,13 +16,11 @@ CONFIG_HOTSPOT ?= y
 CONFIG_SFR ?= y
 
 # The hotspot's modes beside DMR (the owner, 2026-12-04). Each needs its radio mode, so the radio is also a YSF, NXDN
-# and M17 radio; FM stays a radio mode
+# and M17 radio; FM stays a radio mode. The hotspot modes are not set here: each follows its radio mode
+# (config/features.mk), so VARIANT=hotspot CONFIG_M17=n builds without the M17 hotspot
 CONFIG_YSF ?= y
 CONFIG_NXDN ?= y
 CONFIG_M17 ?= y
-CONFIG_HOTSPOT_YSF ?= y
-CONFIG_HOTSPOT_NXDN ?= y
-CONFIG_HOTSPOT_M17 ?= y
 
 # No hotspot mode for these, so not in the image
 CONFIG_P25 ?= n
