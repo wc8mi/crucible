@@ -1172,6 +1172,9 @@ static bool sat_digital_running(void)
 #if CONFIG_M17
 	on = on || radio_m17_running();
 #endif
+#if CONFIG_DSTAR
+	on = on || radio_dstar_running();
+#endif
 	return on;
 }
 
@@ -1233,6 +1236,9 @@ static void sat_from_mode(uint8_t mode)
 #endif
 #if CONFIG_M17
 	kind = mode == RADIO_MODE_M17 ? CODEPLUG_KIND_M17 : kind;
+#endif
+#if CONFIG_DSTAR
+	kind = mode == RADIO_MODE_DSTAR ? CODEPLUG_KIND_DSTAR : kind;
 #endif
 	sat_from_kind(mode, kind);
 }
@@ -1435,6 +1441,9 @@ static void test_satellite_from_digital(void)
 #endif
 #if CONFIG_M17
 	sat_from_mode(RADIO_MODE_M17);
+#endif
+#if CONFIG_DSTAR
+	sat_from_mode(RADIO_MODE_DSTAR);
 #endif
 #if CONFIG_DMR_AES
 	sat_from_kind(RADIO_MODE_DMR, CODEPLUG_KIND_DMR_AES);	// DMR with AES: parked in FM too

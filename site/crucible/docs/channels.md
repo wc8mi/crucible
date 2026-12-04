@@ -226,6 +226,11 @@ shows **does not transmit**.
 On some radios, the lowest power levels have a fixed drive. Your values do not change these levels. The page shows
 these levels as **Fixed**, and gives their numbers above the table.
 
+On some radios, a band has rows that no power level uses. A value in such a row does not change the power, so the
+radio does not accept it. The page shows these rows in gray with **not used**, and their boxes are off. The rows above
+and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
+that box.
+
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 
