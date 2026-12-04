@@ -9,6 +9,14 @@ v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.8.2, not released yet
+
+- **MD-9600: no buzz from the external speaker while you transmit DMR** (a user report). After a key press or PTT the
+  speaker amplifier stays on for 30 s, so the next beep plays at once. During a DMR transmission at high power that
+  idle amplifier picked up the transmitter's pulses and gave a "motorboat" buzz. Now the amplifier stays off while the
+  radio transmits, in every mode, unless a beep plays. After the transmission it stays on for the next beep, as before.
+  Untested on the radio.
+
 ## v0.8.1, not released yet
 
 - **A Hotspot image for every radio** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md)
