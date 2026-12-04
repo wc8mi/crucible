@@ -17,7 +17,8 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 # free on the fullest of them (3.6 KB of flash with LTO=0). A board that can't run split duplex
 # lists it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their flash to YSF VW and M17. Zone
 # sharing over DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on the command line builds one back
-ifeq ($(PLATFORM),hrc7000)
+# Both need DMR: a build without it (CONFIG_DMR=n, ci.sh's fm-minimal) leaves them to features.mk's defaults
+ifeq ($(PLATFORM)$(filter n,$(CONFIG_DMR)),hrc7000)
 CONFIG_HOTSPOT ?= y
 CONFIG_SFR ?= y
 endif
