@@ -113,6 +113,13 @@ static void turn_on(void)
 		// (in the transmit guard's cool-down: its poll turns it on after it, when still wanted)
 		return;
 	}
+#if CONFIG_HOTSPOT_AIR
+	if (hotspot_dmr_held()) {
+		// A raw air mode holds the radio, the DMR modem stopped and data_store lent to it: the poll turns the SFR on
+		// after the give-back (a duplex SET_CONFIG or SET_FREQ can want it before then)
+		return;
+	}
+#endif
 	hotspot_alt_takeover();		// the simplex engine drops what it had
 	start_runner();
 	on = true;

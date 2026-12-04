@@ -5203,6 +5203,8 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 			sb_str(&b, h->air_src[0] != '\0' ? h->air_src : "?");
 			if (h->air_dst[0] != '\0') {
 				sb_str(&b, " " GLYPH_ARROW " ");
+				if (h->air_group)
+					sb_str(&b, "TG ");	// as the DMR call below
 				sb_str(&b, h->air_dst);
 			}
 		} else {

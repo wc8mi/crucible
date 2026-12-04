@@ -12,10 +12,10 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 
 # The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
 # HR_C7000 radios' app region has room for the hotspot with split duplex (19 KB) and the single frequency repeater,
-# standalone and the hotspot's mode (12 KB), and the hotspot's M17 mode (6 KB): about 12 KB of flash and 11 KB of RAM
-# stay free on the fullest of them. A board that can't run split duplex lists it in BOARD_NOT_WRITTEN, which keeps it
-# off. The STM32F4 radios leave their flash to YSF VW and M17. Zone sharing over DMR data (18 KB) is off on every radio.
-# CONFIG_<switch>=y on the command line builds one back
+# standalone and the hotspot's mode (12 KB), and the hotspot's M17 (6 KB) and NXDN (1.2 KB) modes: about 9.3 KB of flash
+# and 11 KB of RAM stay free on the fullest of them, before D-STAR transmit. A board that can't run split duplex lists
+# it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their flash to YSF VW and M17. Zone sharing over
+# DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on the command line builds one back
 ifeq ($(PLATFORM),hrc7000)
 CONFIG_HOTSPOT ?= y
 CONFIG_SFR ?= y
@@ -23,11 +23,12 @@ endif
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-# The hotspot's M17 mode (6 KB, u122) follows the hotspot: on with it where M17 is on (config/features.mk). The
-# repeater image (ADR 013) leaves M17 out, so the mode with it.
+# The hotspot's M17 mode (6 KB, u122) follows the hotspot: on with it where M17 is on (config/features.mk), and its
+# NXDN mode (1.2 KB) likewise where NXDN and the air interface are. The repeater image (ADR 013) leaves M17 out, so the
+# M17 mode with it, and turns the NXDN mode off (the hotspot carries DMR only there).
 # In the maximal configuration they keep the radio's default, split duplex and M17 too (else they are turned on where
 # the hotspot is): the maximal build checks what the radio ships, plus the rest
-MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 SFR ZONE_SHARE
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN SFR ZONE_SHARE
 # With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
 # glyphs (about 50 KB) and French (21 KB) stay out of it. With French and the hotspot's M17 mode, the fullest of them
 # is about 9 KB over. No shipped build changes: no Crucible radio ships Chinese, so none builds

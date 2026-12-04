@@ -149,6 +149,41 @@ GatewayPort=17010
   stations.
 - While M17 is on, MMDVM SFR does not start. The radio is a simplex hotspot.
 
+## NXDN in hotspot mode
+<!-- requires: HOTSPOT_NXDN -->
+<!-- spec: docs/spec/hotspot-nxdn.md -->
+The hotspot can also be an NXDN modem for MMDVMHost with NXDNGateway. The computer codes the NXDN frames, and the radio
+sends and receives them. The radio does not decode the voice. The hotspot uses NXDN at 4800 bit/s, as MMDVMHost does.
+
+For an NXDN hotspot, set DMR to off and NXDN to on. These lines of `MMDVM.ini` are different from the DMR lines above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[NXDN]
+Enable=1
+RAN=1
+
+[NXDN Network]
+Enable=1
+Protocol=Icom
+LocalAddress=127.0.0.1
+LocalPort=14021
+GatewayAddress=127.0.0.1
+GatewayPort=14020
+```
+
+- `RAN` is the radio access number of the radios near the hotspot (0 to 63). MMDVMHost checks it, not the radio.
+- Set the reflector in NXDNGateway.
+- With DMR and NXDN both on, the radio listens for DMR. The radio does not hear an NXDN call from a radio near it.
+- The hotspot screen shows NXDN, the RAN of the last call and the unit ID and group of the last call.
+- MMDVM SFR can start while NXDN is on.
+<!-- unsure: NXDN through the hotspot is tested on a computer only. Does a call go through MMDVMHost and NXDNGateway on a radio? -->
+
 ## MMDVM SFR
 <!-- requires: SFR -->
 <!-- spec: docs/spec/sfr.md -->
@@ -156,7 +191,7 @@ In MMDVM SFR (single frequency repeater) the hotspot repeats a call from timeslo
 frequency. It also sends the call to the network. Radios near the hotspot hear both.
 
 To start MMDVM SFR, set `Duplex=1` in MMDVMHost and set the receive and transmit frequencies equal. `Duplex=0` or two
-different frequencies stop it. An M17 mode that is on also stops it.
+different frequencies stop it. An M17 mode that is on also stops it. An NXDN mode that is on does not stop it.
 
 ## Standalone SFR
 <!-- requires: SFR -->

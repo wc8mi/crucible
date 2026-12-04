@@ -49,6 +49,8 @@ typedef struct {
 	// Transmit
 	uint8_t fill;			// the byte that keys up, fills a gap and leads a frame that needs it (M17: preamble)
 	uint16_t lead_in_ms;		// fill at key-up
+	const uint8_t *key_up;		// symbols sent once after it, ahead of the first frame (NXDN: its preamble), or NULL
+	uint8_t key_up_syms;		// ... how many (at most HOTSPOT_AIR_FRAME_MAX * 4)
 	uint8_t ring;			// frames buffered (a power of two, ring * frame_bytes <= HOTSPOT_AIR_RING_BYTES)
 	uint8_t prebuffer;		// a transmission keys up with this many frames buffered ...
 	uint16_t prebuffer_ms;		// ... or once its first frame has waited this long, or on its end frame

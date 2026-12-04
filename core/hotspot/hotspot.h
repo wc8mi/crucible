@@ -228,6 +228,7 @@ typedef struct hotspot_view {
 	const char *air_name;	// the mode word ("M17")
 	bool air_call;		// a call was noted since boot, either direction
 	bool air_from_net;	// that call came from the host
+	bool air_group;		// its destination is a group (NXDN), shown as DMR's talkgroup is
 	const char *air_code_name;	// the name of the call's code ("CAN"), NULL for none
 	uint8_t air_code;	// its value (M17: the channel access number from the LSF's TYPE)
 	// Its call signs ("" for one not spelled), rewritten once per call: the last byte is never written, so even a

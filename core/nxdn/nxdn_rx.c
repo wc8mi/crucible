@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // NXDN receive (nxdn.h): the framer's tables for the mode and its hooks. The FSW is ten symbols, so it also turns
 // up in payload and noise: the head hook takes a frame only when the LICH behind it reads as a conventional
 // channel's (parity, RF channel type, all outer symbols) and drops frames of another RAN (a SACCH whose CRC holds).
@@ -19,7 +20,7 @@ static bool superframe(int16_t lich)
 }
 
 // A conventional voice channel's frame: RDCH, SACCH (not UDCH)
-static bool lich_ok(const air_frame_t *f, int lich)
+bool nxdn_lich_ok(const air_frame_t *f, int lich)
 {
 	uint8_t inner = 0;
 
@@ -41,7 +42,7 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 {
 	nxdn_rx_t *rx = ctx;
 	int lich = nxdn_lich_get(f->hard, f->soft);
-	bool ok = lich_ok(f, lich);
+	bool ok = nxdn_lich_ok(f, lich);
 
 	// A frame whose LICH is lost in a fade, in a call's superframes: its voice is still worth trying
 	if (!ok && !(superframe(rx->last_lich) && rx->coasted < COAST_FRAMES))
@@ -91,30 +92,10 @@ static void rx_lost(void *ctx)
 		rx->lost(rx->ctx);
 }
 
-// 4.4.4: the FSW, -3 +1 -3 +3 -3 -3 +3 +3 -1 +3; 4.4.3 and 5.3.1.2: the preamble's last 9 symbols with it, which
-// a receiver may lock on at once (N6 = 1, 3 bit errors) where the FSW alone needs two (N5 = 2, 2 bit errors). The
-// head hook stands in for the second FSW
-#define NXDN_SYNCS \
-	.idle = 0x5F,			/* +3 +3 -3 -3: the reference deviation pattern (3.6) */ \
-	.nsyncs = 2, \
-	.sync = { \
-		{ .id = 0, .nsyms = 10, .max_errs = 2, .frame_at = 0, .syms = { 0xCD, 0xF5, 0x90 } }, \
-		{ .id = 1, .nsyms = 19, .max_errs = 3, .flags = AIR_SYNC_START_ONLY, .frame_at = 9, \
-		  .syms = { 0xDD, 0x7F, 0x73, 0x7D, 0x64 } }, \
-	}
-
 const air_mode_t nxdn_air_mode = {
 	.name = "NXDN",
 	.profile = {
-		.sym_rate = 2400,
-		.levels = 4,
-		.shape = AIR_SHAPE_RRC,		// 3.4: root raised cosine 0.2 (and a sinc shaper, see nxdn.md 2)
-		.shape_param = 20,
-		.dev_outer_hz = 1050,		// table 3.3-1, 4800 bit/s
-		.timing = AIR_TIMING_CONTINUOUS,
-		.bw = RADIO_BW_12K5,		// the narrowest the radios have; the channel is 6.25 kHz
-		.sync_every_syms = 0,		// no 24-symbol pattern
-		.sync_any_syms = NXDN_FRAME_SYMS,	// an FSW opens every frame
+		NXDN_AIR_PROFILE_4800,	// nxdn.h: shared with the MMDVM hotspot's NXDN mode
 		NXDN_SYNCS,
 	},
 	.frame_syms = NXDN_FRAME_SYMS,
