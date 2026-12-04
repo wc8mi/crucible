@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+#
+# The two-radio duplex repeater's bridge (tools/split_duplex_bridge.py, docs/spec/split-duplex.md 8): MMDVMHost's
+# UDP modem on 127.0.0.1:3334. The radios' ports are in /etc/default/split-duplex-bridge (split-duplex-bridge.env).
+# Installed with the source tree at /opt/crucible:
+#   sudo cp split-duplex-bridge.service /etc/systemd/system/
+#   sudo cp split-duplex-bridge.env /etc/default/split-duplex-bridge      # then set TX and RX in it
+#   sudo mkdir -p /etc/systemd/system/mmdvmhost.service.d
+#   sudo cp mmdvmhost-after-bridge.conf /etc/systemd/system/mmdvmhost.service.d/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now split-duplex-bridge
+[Unit]
+Description=Two-radio duplex repeater bridge (a UDP modem for MMDVMHost)
+# Before MMDVMHost: it exits when its first open of the modem gets no answer
+Before=mmdvmhost.service
+
+[Service]
+# READY=1 comes once both radios have their roles, their clocks are synced and the first epoch is sent
+Type=notify
+NotifyAccess=main
+EnvironmentFile=/etc/default/split-duplex-bridge
+ExecStart=/usr/bin/python3 /opt/crucible/tools/split_duplex_bridge.py --tx ${TX} --rx ${RX} --mmdvm-ini ${MMDVM_INI} $BRIDGE_OPTS
+# Up to 2 minutes for a radio that is still starting
+TimeoutStartSec=120
+Restart=always
+RestartSec=5
+DynamicUser=yes
+SupplementaryGroups=dialout
+
+[Install]
+WantedBy=multi-user.target
