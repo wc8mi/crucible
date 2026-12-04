@@ -399,6 +399,7 @@
  "screen.hotspot_nxdn": "Hotspot mode, NXDN",
  "screen.hotspot_ysf": "Hotspot mode, YSF",
  "screen.hotspot_dstar": "Hotspot mode, D-STAR",
+ "screen.hotspot_calls": "Hotspot mode, the calls before",
  "screen.hub": "Menu",
  "screen.message_view": "Reading a message",
  "screen.message_long": "A long message: Full message",

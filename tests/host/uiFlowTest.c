@@ -1667,11 +1667,13 @@ static const flow_t flows[] = {
 	{ "15 one OK asks before the hotspot stops", "hotspot:on", "ok", "hotspot=1 shows=OK_again_to_stop", 2, false },
 	{ "15 the question times out", "hotspot:on", "ok wait:2500 ok", "hotspot=1 shows=OK_again_to_stop", 2, false },
 	{ "15 long BACK stops the hotspot at once", "hotspot:on", "long:back", "hotspot=0", 2, false },
-	// The last call's age, under the caller; none while a call is on the air (the state word says so)
+#if CONFIG_HOTSPOT_AIR
+	// The last call's age, beside the state word; none while a call is on the air (the state word says so)
 	{ "15 hotspot: the last call's age", "hotspot:ysf hscall:JA2AAA,ALL,rf wait:12000", "",
 	  "screen=hotspot shows=RF_JA2AAA shows=12s_ago", 0, false },
 	{ "15 hotspot: no age while a call is heard", "hotspot:ysf hsrx:on wait:5000", "",
 	  "screen=hotspot shows=RX_RF shows=JA1YSF hides=ago", 0, false },
+#endif
 	{ "15 hotspot: the DMR call's age", "hotspot:on hscall:3100001,91,rf wait:90000", "",
 	  "screen=hotspot shows=3100001 shows=1m_ago", 0, false },
 	{ "15 DMR hotspot shows its color code and DMR call", "hotspot:on", "",
