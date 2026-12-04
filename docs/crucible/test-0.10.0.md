@@ -19,8 +19,8 @@ power the radio off. Results go in the card (Regula) and the bring-up records (`
 | TX-air | Transmits to a repeater, a hotspot or a reflector on the air |
 
 Nothing on this sheet transmits until you run it. Cards marked *pending* are not merged yet: test them only on a build
-that has them. The sheets of 0.8.0 ([test-0.8.0.md](test-0.8.0.md)) and 0.9.0 ([test-0.9.0.md](test-0.9.0.md)) still
-hold the rows of their cards.
+that has them. The sheets of 0.8.0 ([test-0.8.0.md](test-0.8.0.md)) and 0.9.0 (`test-0.9.0.md`, on release/0.9.0) still hold
+the rows of their cards.
 
 The hotspot now limits its transmissions on every radio (u129,
 [the Hotspot docs](../../site/crucible/docs/hotspot.md#transmit-limits)): at most RF level 64 of 255 (about 25 %),
