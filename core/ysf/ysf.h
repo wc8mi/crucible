@@ -85,6 +85,9 @@ unsigned ysf_sync_errs(const uint8_t *hard);
 void ysf_fich_put(uint8_t *frame, const ysf_fich_t *f);
 // Bits the decoders corrected (0..), or -1: a Golay word or the CRC failed
 int ysf_fich_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, ysf_fich_t *f);
+// The FI alone (YSF_FI_xxx) from the first four coded bits, without FEC or a work area: for a frame known clean (one an
+// MMDVM host coded). -1 when they match no FI
+int ysf_fich_fi_peek(const uint8_t *hard);
 // Header and terminator: CSD1 (destination, source) and CSD2 (downlink, uplink). Data mode carries its 20-byte
 // pieces in the same two channels
 void ysf_csd_put(uint8_t *frame, const uint8_t csd1[YSF_CSD_BYTES], const uint8_t csd2[YSF_CSD_BYTES]);
@@ -132,6 +135,31 @@ typedef struct {
 	uint8_t coasted;	// frames in a row placed without a FICH
 	ysf_fec_work_t work;	// the decoders' memory (the call layer's too)
 } ysf_rx_t;
+
+// The air profile at an outer deviation (Hz): the radio's own receiver's, and the MMDVM hotspot's (hotspotYsf.c).
+// Needs hal_radio.h for RADIO_BW_12K5
+#define YSF_SYNC_ID		0
+#define YSF_AIR_PROFILE(dev) { \
+	.sym_rate = 4800, \
+	.levels = 4, \
+	.shape = AIR_SHAPE_RRC,		/* ysf.md 2: root raised cosine 0.2 */ \
+	.shape_param = 20, \
+	.dev_outer_hz = (dev), \
+	.timing = AIR_TIMING_CONTINUOUS, \
+	.bw = RADIO_BW_12K5, \
+	.sync_every_syms = 0,		/* no 24-symbol pattern */ \
+	.sync_any_syms = YSF_FRAME_SYMS,	/* a sync opens every frame */ \
+	.idle = 0x77,			/* +3 -3 +3 -3: the preamble's pattern */ \
+	/* A soft modem adds its equalizer and tone notch (ysf.md 5.4): repeaters cut the 4FSK's upper band and some */ \
+	/* send a CTCSS tone under it */ \
+	.rx_opts = AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS, \
+	.nsyncs = 1, \
+	.sync = { \
+		/* D4 71 C9 63 4D: 40 bits, 20 symbols */ \
+		{ .id = YSF_SYNC_ID, .nsyms = 20, .max_errs = 3, .frame_at = 0, \
+		  .syms = { 0xD4, 0x71, 0xC9, 0x63, 0x4D } }, \
+	}, \
+}
 
 extern const air_mode_t ysf_air_mode;
 extern const air_mode_t ysf_air_mode_narrow;	// half deviation (ADR 005 5)

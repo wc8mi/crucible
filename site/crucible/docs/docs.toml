@@ -61,6 +61,7 @@ VOLUME_BAR = "Volume bar"
 P25_ID_LOOKUP = "P25 caller names"
 HOTSPOT_M17 = "M17 in hotspot mode"
 HOTSPOT_NXDN = "NXDN in hotspot mode"
+HOTSPOT_YSF = "YSF in hotspot mode"
 
 [off_names]
 # words that name a feature Crucible turns off (config/crucible.mk): a page that uses one fails while the switch is

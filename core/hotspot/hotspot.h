@@ -161,7 +161,13 @@ void *hotspot_dmr_release(void);
 // the mode's next poll)
 void hotspot_dmr_resume(void);
 bool hotspot_dmr_held(void);
-#define HOTSPOT_DMR_LEND_BYTES	1728	// the data list: DMR_DATA_MAX_BURSTS bursts of 27 bytes
+// The data list: DMR_DATA_MAX_BURSTS bursts of 27 bytes; with YSF's 120-byte frames built in (an 8-frame ring and
+// the frame buffers), up to 192 bytes more, which the list's memory grows by
+#if CONFIG_HOTSPOT_YSF
+#define HOTSPOT_DMR_LEND_BYTES	1920
+#else
+#define HOTSPOT_DMR_LEND_BYTES	1728
+#endif
 #endif
 
 // ---- The transmit guard (docs/spec/mmdvm-protocol.md 2.15) ----

@@ -777,6 +777,12 @@
     "HOTSPOT_NXDN"
    ]
   },
+  "hotspot_ysf": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_YSF"
+   ]
+  },
   "hotspot_info": {
    "group": "tools",
    "needs": [

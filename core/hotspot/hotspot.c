@@ -71,6 +71,7 @@ static uint8_t cur_lc[LC_LEN];		// the call on air
 // the structures it lays out there
 static union {
 	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	uint8_t air[HOTSPOT_DMR_LEND_BYTES];	// more than the list with YSF built in (hotspot.h)
 	uint64_t align;
 } data_mem;
 #define data_store	(data_mem.b)

@@ -71,6 +71,9 @@
 #if CONFIG_HOTSPOT_NXDN
 #include "hotspot/hotspotNxdn.h"
 #endif
+#if CONFIG_HOTSPOT_YSF
+#include "hotspot/hotspotYsf.h"
+#endif
 
 static const char *state_key(uint8_t s)
 {
@@ -703,6 +706,14 @@ static void view_hotspot_air(dl_text_t *t)
 	// First and last frames decoded for the screen, and late-entry locks on an FSW the next frame didn't confirm
 	dl_text(t, "hsnxdn.vcall_ok=%u\nhsnxdn.vcall_bad=%u\nhsnxdn.rx_unconfirmed=%u\n", (unsigned)x.vcall_ok,
 		(unsigned)x.vcall_bad, (unsigned)x.rx_unconfirmed);
+#endif
+#if CONFIG_HOTSPOT_YSF
+	hotspot_ysf_stats_t y;
+
+	hotspot_ysf_get_stats(&y);
+	// Headers and terminators decoded for the screen
+	dl_text(t, "hsysf.head_ok=%u\nhsysf.head_bad=%u\nhsysf.lodev=%u\n", (unsigned)y.head_ok, (unsigned)y.head_bad,
+		(unsigned)y.lodev);
 #endif
 #else
 	dl_text(t, "hsair.built=0\n");
