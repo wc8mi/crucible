@@ -41,9 +41,9 @@ a side key does **Selector toggle**.
 - **Zone**: Turn the knob to go to the next zone. The radio shows **ZONE** on the status line.
 
 Set a side key to **Selector toggle** to change the job of the knob quickly. Push the key to go to the next job:
-**Channel**, **Volume**, then **Zone**. The radio shows **Knob: Channels**, **Knob: Volume** or **Knob: Zones**. When
-the job is **Volume** or **Zone**, **Up** and **Down** on the Home screen do the same job as the knob. This occurs only
-when **Up/Down on Home** is **Channel**. A radio without a knob uses **Up** and **Down** only.
+**Channel**, **Volume**, then **Zone**. The radio shows **Knob: Channels**, **Knob: Volume** or **Knob: Zones**. On a
+radio with a knob, **Up** and **Down** on the Home screen change the channel for all knob jobs. On a radio without a
+knob, **Up** and **Down** on the Home screen do the knob job. This occurs only when **Up/Down on Home** is **Channel**.
 
 When you hold **Up** or **Down**, the radio does the **Hold Up/Down** job. Thus with **Scan**, a hold starts or stops a scan for all knob jobs.
 
