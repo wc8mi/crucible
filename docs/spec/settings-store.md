@@ -77,7 +77,7 @@ so with two pages a sector is erased once every 64 saves.
 ### 2.1 Pages
 
 `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
-`SETTINGS_PAGES` is the number its size needs (2 now, 468 bytes); the page field allows 16 (3776 bytes). Each page is
+`SETTINGS_PAGES` is the number its size needs (2 now, 472 bytes: both full); the page field allows 16 (3776 bytes). Each page is
 a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
 
 | Rule | Why |
@@ -190,8 +190,9 @@ callsign. The own DMR ID is always the codeplug's.
 | FM receive level (Crucible) | Page 1, offset 460: `fm_rx_level`, Settings > Sound > FM receive level (`radio-features.md` 4.7) as the gain in dB + 1; 0 = none chosen, the board's top level. A record shorter than 461 bytes, or without 0xA9 at 452 (another firmware's bytes), reads 0 |
 | Mic input auto (Crucible) | Page 1, offset 461: `mic_auto` (`radio-features.md` 3.6). Bit 7 (`SETTINGS_MIC_AUTO_MARK`) is set when this firmware wrote it; bit 6 (`_ON`) is Mic input auto; bits 0-4 are the learned step + 7 (`_STEP_BIAS`), -7 to +8; a value past +8 reads 0. Default: on, step 0. A record without the mark (written 0 before) reads on when Mic input is 0, else off; a record shorter than 462 bytes, or without 0xA9 at 452, reads as unmarked. Saved after a transmission when the learned step changed |
 | Voice prompts (Crucible) | Page 1, offset 462: `voice_flags`: bits 0-1 Settings > Sound > Voice prompts (0 Off, 1-3), bit 2 Callsigns (0 Letters, 1 Phonetic; `voice-prompts.md` 10); other bits are dropped. Was `sound_reserved` (written 0), so a record from before it reads Off, Letters; a record shorter than 463 bytes, or without 0xA9 at 452, reads 0 |
-| FM flags (Crucible) | Page 1, offset 463: `fm_flags`, bit 0 `SETTINGS_FM_TONE_HOLD` the Experimental squelch (`radio-features.md` 3.5), bit 7 `SETTINGS_FM_SET` bit 0 is this firmware's (a default or the user's choice); other bits read 0. A record without bit 7 (the release before wrote 463 as 0), shorter than 464 bytes, or without 0xA9 at 452, reads the board's default once: bit 7, and bit 0 where `board_t.sql_tone_hold_default` is set |
-| MDC-1200 radio-wide ID (Crucible) | Page 1, offsets 464-467 (`radio-features.md` 3.8): `mdc_id` at 464 (u16) is the ID the FM VFO and FM channels without their own send (0 none); `mdc_when` at 466 is when (bit 0 at the start, bit 1 at the end; 0 off); `mdc_roger` at 467 is the XTS 3000 roger (1 on, 0 off; written 0 before it, so an older record reads off, and any other value reads off). A record shorter than 468 bytes reads none and off. Other bits of 466 are dropped at load |
+| FM flags (Crucible) | Page 1, offset 463: `fm_flags`, bit 0 `SETTINGS_FM_TONE_HOLD` the Experimental squelch On (`radio-features.md` 3.5), bit 1 `SETTINGS_FM_FLOOR_MANUAL` with bit 0 On-Manual (without it On-Auto, as an earlier release's On reads), bit 7 `SETTINGS_FM_SET` bit 0 is this firmware's (a default or the user's choice); other bits read 0. A record without bit 7 (the release before wrote 463 as 0), shorter than 464 bytes, or without 0xA9 at 452, reads the board's default once: bit 7, and bit 0 where `board_t.sql_tone_hold_default` is set |
+| MDC-1200 radio-wide ID (Crucible) | Page 1, offsets 464-467 (`radio-features.md` 3.8): `mdc_id` at 464 (u16) is the ID the FM VFO and FM channels without their own send (0 none); `mdc_when` at 466 is when (bit 0 at the start, bit 1 at the end; 0 off); `mdc_roger` at 467 is the MDC roger (1 on, 0 off; written 0 before it, so an older record reads off, and any other value reads off). A record shorter than 468 bytes reads none and off. Other bits of 466 are dropped at load |
+| Squelch floors (Crucible) | Page 1, offsets 468-471 (`radio-features.md` 3.5): `sql_floor` at 468 (VHF) and 469 (UHF) is the Experimental squelch's On-Manual floor as minus dBm (60 to 130); 0 is not set. A record shorter than 470 bytes reads 0, and so does a value out of range. 470-471 are written 0. The record fills both pages: a field after them starts a third page, one more slot written on each save |
 | DMR AES recovery state | Page 1, offsets 416-419 hold `aes_migration`, a u32 marker. Factory reset preserves it. See [Receive audio preferences](#receive-audio-preferences). |
 | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
 
@@ -380,8 +381,8 @@ send it:
 
 The private firmware keeps `aes_mi_res` at offsets 408-411 and stores the DMR, P25 and NXDN
 [receive AGC targets](rx-agc.md) at offsets 412-414. Each target defaults to Off. Offset 415 is
-`rx_audio_levels`, with 0 hidden and 1 shown. The layout stays at 1. Current saves write 468 payload bytes across
-two pages of 236 and 228 bytes. Offsets 420 and 421 hold signed VHF/UHF display RSSI corrections in dB;
+`rx_audio_levels`, with 0 hidden and 1 shown. The layout stays at 1. Current saves write 472 payload bytes across
+two pages of 236 bytes each. Offsets 420 and 421 hold signed VHF/UHF display RSSI corrections in dB;
 422 holds `rx_agc_ysf`, the YSF receive AGC target (it was a reserved zero byte, so an older record reads Off), and
 423 holds `tx_level_ysf`, the YSF TX level choice (it was a reserved zero byte, so an older record reads Off).
 M17's are at 448 (`rx_agc_m17`) and 447 (`tx_level_m17`), in the M17 block. `settings_rx_agc` and `settings_rx_agc_offset` map an `rx_agc_mode_t` to its

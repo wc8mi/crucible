@@ -348,18 +348,24 @@ typedef struct {
 	// the level (0 off .. 3), bit 2 SETTINGS_VOICE_PHONETIC. Byte 462, was sound_reserved[1] (written 0), so an older
 	// record, or one without the P25 block's marker, reads 0: Off, Letters. Other bits are dropped at load
 	uint8_t voice_flags;
-	// FM receive flags (Crucible), byte 463, was sound_reserved (written 0): SETTINGS_FM_TONE_HOLD, and SETTINGS_FM_SET
-	// when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind another
-	// firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
+	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD,
+	// SETTINGS_FM_FLOOR_MANUAL, and SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
+	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
 	uint8_t fm_flags;
 	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
 	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
 	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
-	// 1 = the XTS 3000 roger (the ID at the end in place of the roger beep), 0 off; written 0 before it, other values
+	// 1 = the MDC roger (the ID at the end in place of the roger beep), 0 off; written 0 before it, other values
 	// read 0
 	uint16_t mdc_id;
 	uint8_t mdc_when;
 	uint8_t mdc_roger;
+	// The Experimental squelch's manual noise floors (Crucible, radio-features.md 3.5; radio_settings_t.sql_floor_dbm),
+	// VHF then UHF, at 468: minus the floor in dBm (60 to 130), 0 = not set. A record shorter than 470 bytes reads 0,
+	// and so does a value out of range. sql_floor_reserved: written 0. With them the record fills its two pages
+	// (SETTINGS_PAGE_BYTES): a field after them starts a third
+	uint8_t sql_floor[2];
+	uint8_t sql_floor_reserved[2];
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -400,6 +406,12 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 // fm_flags: Settings > Talk & listen > Experimental squelch On (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD)
 #define SETTINGS_FM_TONE_HOLD	0x01u
+// fm_flags: with SETTINGS_FM_TONE_HOLD, On-Manual: the squelch's floors are sql_floor's (0: On-Auto, the learned ones;
+// 0.7.0's On)
+#define SETTINGS_FM_FLOOR_MANUAL	0x02u
+// sql_floor's range: minus dBm (radio.h RADIO_FLOOR_MAX_DBM to RADIO_FLOOR_MIN_DBM)
+#define SETTINGS_SQL_FLOOR_LO	60u
+#define SETTINGS_SQL_FLOOR_HI	130u
 // fm_flags: bit 0 is this firmware's (a default or the user's choice); a record without it takes the board's default
 // (board_t.sql_tone_hold_default) once
 #define SETTINGS_FM_SET		0x80u

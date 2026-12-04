@@ -77,18 +77,21 @@ static bool has_unlock_key;
 static int16_t knob_last = -1;	// the volume knob's position last seen, -1 = none since start-up
 static char home_hint[32];
 
-// Quick settings on Home from a long OK: a radio without a QUICK key, or one whose QUICK press is a home key the user
-// gave another function there (Settings > Keys, board.home_keys; ui.md 3.1)
+// Quick settings on Home from a long OK: a radio without a QUICK key (a side key set to Quick menu changes nothing
+// there), or one where no key's press opens them on Home any more, its QUICK keys given other functions there
+// (Settings > Keys, board.home_keys; ui.md 3.1). A second QUICK key (a mic's) or a key set to Quick menu counts
 static bool quick_on_long_ok(void)
 {
-	return !has_quick_key || ui_svc_home_key_moves(ACT_QUICK, false);
+	return !has_quick_key || !ui_svc_key_press_sends(ACT_QUICK);
 }
 
 // The Context actions on Home from a CONTEXT home key's hold: its press has a function there (Settings > Keys,
-// board.home_keys; ui.md 3.1) and its hold is still Default. With the hold set too, Home has no Context key
+// board.home_keys; ui.md 3.1), its hold is still Default, and no other key's press is Context there. With the hold set
+// too, Home has no Context key
 bool ui_context_on_hold(void)
 {
-	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true);
+	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true) &&
+	       !ui_svc_key_press_sends(ACT_CONTEXT);
 }
 
 // The hint's keys part, in the language in use: the quick settings key, or holding OK when no key opens them on Home
@@ -280,6 +283,28 @@ void ui_go_home(void)
 	update_focus_target();
 	dirty = true;
 }
+
+#if CONFIG_SATELLITE_TLE
+// A key set to Satellite (KEYFN_SATELLITE, docs/spec/ui.md 3.1). Tracking runs only while the live screen is on the
+// stack (satellite.md 5), so while it is there the key goes back down to it instead of opening a second one, whose Back
+// would stop the session. Else Tools > Satellite's pass list. On a satellite screen the key goes Home, as Back would
+// end there
+static void satellite_key(void)
+{
+	if (stack[sp].scr == SCR_SATELLITE || stack[sp].scr == SCR_SATELLITE_PASSES) {
+		ui_go_home();
+		return;
+	}
+	for (uint8_t i = sp; i > 0; i--) {
+		if (stack[i].scr == SCR_SATELLITE) {
+			while (sp > i)
+				ui_pop();
+			return;
+		}
+	}
+	ui_push(SCR_SATELLITE_PASSES, 0);
+}
+#endif
 
 // --- filtered lists (SF_FILTER): the rows whose label matches the T9 keys typed ---
 
@@ -1456,6 +1481,20 @@ static void knob_power_on(void)
 	ui_st.knob_channels = false;
 }
 
+#if CONFIG_SCAN
+// Settings > Keys > Hold Up/Down (Crucible), for Up and Down on Home: with Scan a tap steps (on its release, as
+// always) and a hold starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step leaves
+// the repeats to the step. True: the hold and its repeats are used up
+static bool hold_updown_key(const input_event_t *ev)
+{
+	if (ui_st.hold_updown == UI_HOLD_UPDOWN_FAST || (ev->gesture != GESTURE_LONG && ev->gesture != GESTURE_REPEAT))
+		return false;
+	if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
+		ui_scan_toggle();
+	return true;
+}
+#endif
+
 static bool knob_home_key(const input_event_t *ev)
 {
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && sp == 0) {
@@ -1477,10 +1516,19 @@ static bool knob_home_key(const input_event_t *ev)
 	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
 		// Up/Down on Home follow the selector while a key is set to Selector toggle and Settings > Keys > Up/Down on
 		// Home is Channel (its other values keep their own job): one knob detent a press, and a repeat with Hold
-		// Up/Down Fast step; a hold does nothing else. On the channel they are the arrows as ever (a hold scans)
+		// Up/Down Fast step. On the channel they are the arrows as ever. A hold keeps its own job on every knob
+		// job: a radio whose only arrows are a hand mic's (u118) has no other key to hold for a scan
 		bool zones = knob_job() == UI_KNOB_ZONE, tgs = knob_job() == UI_KNOB_TALKGROUP;
 		if (ui_st.updown != 0 || (!zones && !tgs && !knob_volume()) || !ui_knob_key_set())
 			return false;
+#if CONFIG_SCAN
+#if CONFIG_DUAL_WATCH
+		if (!ui_st.dual.on && hold_updown_key(ev))
+#else
+		if (hold_updown_key(ev))
+#endif
+			return true;
+#endif
 		if (ev->gesture == GESTURE_PRESS ||
 		    (ev->gesture == GESTURE_REPEAT && ui_st.hold_updown == UI_HOLD_UPDOWN_FAST)) {
 			if (zones)
@@ -1549,16 +1597,10 @@ bool ui_home_key(const input_event_t *ev)
 	if (is_nav(ev)) {
 		bool arrows = ev->action != ACT_ENC_STEP;
 #if CONFIG_SCAN
-		// Settings > Keys > Hold Up/Down (Crucible): with Scan a tap steps (on its release, as always) and a hold
-		// starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step repeats the step.
 		// Home only (the bottom of the stack, no frequency being typed), the arrows only: the knob always steps.
 		// Dual watch took its arrows above (ui_dual_home_key) and keeps stepping: a scan would end the watch
-		if (arrows && sp == 0 && !ui_st.entry && ui_st.hold_updown != UI_HOLD_UPDOWN_FAST &&
-		    (ev->gesture == GESTURE_LONG || ev->gesture == GESTURE_REPEAT)) {
-			if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
-				ui_scan_toggle();
+		if (arrows && sp == 0 && !ui_st.entry && hold_updown_key(ev))
 			return true;
-		}
 #endif
 		if (ui_st.entry)
 			entry_cancel();
@@ -3096,6 +3138,11 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 #if CONFIG_YSF
 		case ACT_YSF_ROOMS:
 			ui_rooms_open();
+			return;
+#endif
+#if CONFIG_SATELLITE_TLE
+		case ACT_SATELLITE:
+			satellite_key();
 			return;
 #endif
 #if CONFIG_VOICE_PROMPTS

@@ -157,6 +157,8 @@ enum {
 #define DL_SETTING_VOICE_LEVEL	123u	// Voice prompts (voice_level: 0 off .. 3)
 #define DL_SETTING_VOICE_PHONETIC 124u	// Callsigns (voice_phonetic: 0 letters, 1 phonetic)
 #define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
+#define DL_SETTING_SQL_FLOOR_VHF	126u	// its On-Manual VHF floor (radio_settings_t.sql_floor_dbm[0])
+#define DL_SETTING_SQL_FLOOR_UHF	127u	// ... and UHF floor
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,

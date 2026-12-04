@@ -59,7 +59,8 @@ _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Cruc
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
 _Static_assert(offsetof(settings_t, mdc_id) == 464 && offsetof(settings_t, mdc_when) == 466, "MDC-1200 block (Crucible)");
-_Static_assert(sizeof(settings_t) == 468, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, sql_floor) == 468, "the squelch floors (Crucible)");
+_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -340,7 +341,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	if (!(s->fm_flags & SETTINGS_FM_SET)) {
 		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
 	}
-	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;	// bits this firmware doesn't know read 0
+	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
@@ -504,6 +505,11 @@ settings_load_t settings_init(void)
 		live.mdc_when &= SETTINGS_MDC_WHEN_MASK;	// a shorter record left the defaults: none, off
 		live.mdc_roger = live.mdc_roger == 1u;	// 0 before it: off
 		live.voice_flags &= SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC;	// 0 before it: Off, Letters
+		for (unsigned b = 0; b < 2; b++) {	// a shorter record left 0: not set
+			if (live.sql_floor[b] < SETTINGS_SQL_FLOOR_LO || live.sql_floor[b] > SETTINGS_SQL_FLOOR_HI) {
+				live.sql_floor[b] = 0;
+			}
+		}
 	}
 	storage_unlock();
 	saved = live;

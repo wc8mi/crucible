@@ -149,6 +149,15 @@
 #define SEL_KEY		"keyfn:0,25"
 #define STICKY_ON	"ok 7 8 up ok long:back"
 
+// Settings > Keys: Satellite is the last value, in a build with satellite tracking (KEYFN_SATELLITE, Regula u112)
+#if CONFIG_SATELLITE_TLE
+#define K_HOLD_SATELLITE(setup)	{ "K top key hold: Satellite last", setup, "ok", "set47=26 shows=Satellite", 1, false },
+#define K_HOLD_SAT_OK		" ok"
+#else
+#define K_HOLD_SATELLITE(setup)
+#define K_HOLD_SAT_OK		""
+#endif
+
 static int fails, flows_run;
 
 typedef struct {
@@ -318,6 +327,17 @@ static const flow_t flows[] = {
 	  "screen=home sattracking=0", 1, false },
 	{ "Satellite tracking survives quick settings", "ok 6 9 ok", "quick back",
 	  "screen=satellite sattracking=1", 2, false },
+	// A key set to Satellite (KEYFN_SATELLITE, Regula u112): the pass list, Back where the user was; while tracking,
+	// back down to the live screen; on a satellite screen, Home
+	{ "A Satellite key mapped as a CPS would", "keyfn:0,26", "", "screen=home", 0, false },
+	{ "A Satellite key on Home opens the pass list", "", "satkey", "screen=satellite-passes shows=Next_passes", 1, false },
+	{ "Back from the Satellite key's pass list returns Home", "satkey", "back", "screen=home", 1, false },
+	{ "Back from the Satellite key's pass list returns to the menu", "ok", "satkey back", "screen=hub", 2, false },
+	{ "A Satellite key on the pass list goes Home", "satkey", "satkey", "screen=home", 1, false },
+	{ "A Satellite key while tracking returns to the live screen", "ok 6 9 ok quick", "satkey",
+	  "screen=satellite sattracking=1", 1, false },
+	{ "A Satellite key on the live screen goes Home and stops tracking", "ok 6 9 ok", "satkey",
+	  "screen=home sattracking=0 toast=Tracking_stopped", 1, false },
 	{ "Satellite tracking stops after it was already stopped", "ok 6 9 ok ok", "back",
 	  "screen=satellite-passes sattracking=0 toast=none", 1, false },
 	{ "Satellite stop failure is reported", "ok 6 9 ok satstopfail", "back",
@@ -2626,6 +2646,10 @@ static const flow_t flows_mono[] = {
 	{ "M Keys: Knob and Knob sticky with a Selector toggle key", SEL_KEY " ok 7 8", "up up", "focus=Knob", 2, false },
 	{ "M Selector toggle: Zone, no Volume", SEL_KEY, "selkey", "knobjob=2 toast=Knob:_Zones", 1, false },
 	{ "M Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
+#if CONFIG_SCAN
+	{ "M Selector toggle Zone: a hold of Up still scans (u118)", SEL_KEY " selkey", "long:up rep:up", "scanning=1 zone=0",
+	  1, false },
+#endif
 	{ "M Selector toggle Talkgroup: Up/Down step the talkgroup", SEL_KEY " selkey selkey", "up",
 	  "zone=0 pos=3 talk=91 toast=Talking_to", 1, false },
 	{ "M Selector toggle Channel: Up/Down step the channel", SEL_KEY " selkey selkey selkey", "up", "zone=0 pos=4", 1,
@@ -2725,7 +2749,7 @@ static const flow_t flows_k[] = {
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },
 	{ "K side key 1: the next choice", "ok 7 8", HOLD_ROW "down down down ok", "set42=1 shows=Nothing", 4 + HOLD_PRESSES, false },
 	{ "K side key 1: Monitor (hold)", "ok 7 8 " HOLD_ROW "down down down ok ok", "ok",
-	  "set42=30 shows=Monitor_(hold)", 1, false },
+	  "set42=33 shows=Monitor_(hold)", 1, false },
 #if CONFIG_FM_TX_TONES
 	{ "K side key 1: tone burst", "ok 7 8 " HOLD_ROW "down down down ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set42=18 shows=Tone_burst", 1, false },
@@ -2748,34 +2772,42 @@ static const flow_t flows_k[] = {
 	  1, false },
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
+	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
+	{ "K top key hold: OK", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
 #if CONFIG_VOICE_PROMPTS
-	// (Say again and Say status come after it in a build with voice prompts)
-	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=28 shows=Say_again", 1, false },
-	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
-	  "ok", "set47=29 shows=Say_status", 1, false },
-	{ "K top key hold wraps to default",
-	  "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=0", 1, false },
+	// (Say again and Say status come after OK in a build with voice prompts)
+	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31 shows=Say_again", 1, false },
+	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32 shows=Say_status", 1,
+	  false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=0", 1, false },
 #else
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=0", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=0", 1, false },
 #endif
 #else
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold: Selector toggle last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=0", 1, false },
+	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
+	{ "K top key hold: OK", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
+#if CONFIG_VOICE_PROMPTS
+	// (Say again and Say status come after OK in a build with voice prompts)
+	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31 shows=Say_again", 1, false },
+	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32 shows=Say_status", 1,
+	  false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=0", 1, false },
+#else
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=0", 1, false },
+#endif
 #endif
 	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
 	{ "K top key hold: Next talkgroup after TG name / number",
-	  "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=26 shows=Next_talkgroup", 1, false },
+	  "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=29 shows=Next_talkgroup", 1, false },
 	{ "K top key hold: Prev talkgroup after Next", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=27 shows=Prev_talkgroup", 1, false },
+	  "set47=30 shows=Prev_talkgroup", 1, false },
 	{ "K top key hold offers Back before wrapping", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "shows=Back", 1, false },
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },
@@ -3211,7 +3243,7 @@ static const flow_t flows_p[] = {
 #if CONFIG_KEY_ASSIGN
 static const flow_t flows_d[] = {
 	{ "D Knob sticky shown with VOL on its default", "ok 7 8", "up", "focus=Knob_sticky knobsticky=0", 1, false },
-	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up", "focus=VOL_hold", 7, false },
+	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up up up up up", "focus=VOL_hold", 11, false },
 	{ "D VOL press: Volume", "softvol", "vol", "knobjob=1 toast=Knob:_Volume", 1, false },
 	{ "D VOL press: then Zone", "softvol vol", "vol", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1, false },
 	{ "D VOL press: then Talkgroup", "softvol vol vol", "vol", "knobjob=3 toast=Knob:_Talkgroups hides=ZONE", 1,
@@ -3224,14 +3256,51 @@ static const flow_t flows_d[] = {
 	{ "D VOL set to Power: its press is Power", "softvol keyfn:8,4", "vol", "power=5 knobjob=0", 1, false },
 	{ "D VOL set to Power: Knob sticky hidden", "keyfn:8,4 ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
 	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
-	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99)
-	{ "D Keys lists P2 and P1 last of the keys", "ok 7 8", "up up up", "focus=P1_hold", 3, false },
+#if CONFIG_SCAN
+	// Hold Up/Down keeps its job on every knob job (u118): the mic's * and # are this radio's only Up and Down, so
+	// with VOL's Selector toggle on Volume or Zone a tap follows the knob and a hold still scans
+	{ "D Knob Volume: a tap of Up turns the volume", "softvol vol", "up", "vol=17 scanning=0", 1, false },
+	{ "D Knob Volume: a hold of Up scans", "softvol vol", "long:up rep:up rep:up", "scanning=1 vol=16 knobjob=1", 1,
+	  false },
+	{ "D Knob Volume: a second hold stops the scan", "softvol vol long:up", "long:down", "scanning=0", 1, false },
+	{ "D Knob Zones: a hold of Down scans", "softvol vol vol", "long:down", "scanning=1 knobjob=2", 1, false },
+	{ "D Knob Volume, Hold Up/Down Nothing: a hold does nothing", HOLD_NOTHING " softvol vol", "long:up rep:up",
+	  "scanning=0 vol=16", 1, false },
+	{ "D Knob Volume, Hold Up/Down Fast step: the repeats turn the volume", HOLD_FAST " softvol vol",
+	  "long:up rep:up rep:up", "scanning=0 vol=18", 1, false },
+#if CONFIG_DUAL_WATCH
+	{ "D Knob Volume in dual watch: a hold doesn't scan", "softvol quick 7 ctx 3 5 ok wait:3000 vol", "long:up",
+	  "dual=1 scanning=0", 1, false },
+#endif
+#endif
+	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99). The
+	// mic's P7 and P6, also Context and Quick, are home keys after them (roles 7 and 8, u116)
+	{ "D Keys lists mic P7 and P6 last of the keys", "ok 7 8", "up up up", "focus=Mic_P6_hold", 3, false },
+	{ "D Keys lists P1 before the mic's P7", "ok 7 8", "up up up up up up up", "focus=P1_hold", 7, false },
 	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
 	{ "D P1 press set to Power", "keyfn:12,4", "p1", "power=5", 1, false },
-	{ "D P1 press moved: long OK on Home opens Quick", "keyfn:12,4", "long:ok", "screen=quick", 1, false },
+	// Long OK opens Quick on Home only once no key's press does: mic P6 is a second Quick key
+	{ "D P1 press moved: mic P6 still opens Quick", "keyfn:12,4", "mp6", "screen=quick", 1, false },
+	{ "D P1 press moved: long OK on Home is not Quick while mic P6 is", "keyfn:12,4", "long:ok", "screen=home", 1,
+	  false },
+	{ "D P1 and mic P6 presses moved: long OK on Home opens Quick", "keyfn:12,4 keyfn:16,4", "long:ok", "screen=quick",
+	  1, false },
+	{ "D a side key set to Quick menu opens Quick", "keyfn:6,27", "mp5", "screen=quick", 1, false },
+	{ "D P1 and mic P6 moved, mic P5 Quick menu: long OK is not Quick", "keyfn:12,4 keyfn:16,4 keyfn:6,27", "long:ok",
+	  "screen=home", 1, false },
+	{ "D mic P6 press set to Power", "keyfn:16,4", "mp6", "power=5", 1, false },
+	{ "D mic P6 press moved: still Quick in a menu", "keyfn:16,4 ok", "mp6", "screen=quick", 1, false },
+	{ "D mic P7 press set to Power", "keyfn:14,4", "mp7", "power=5", 1, false },
+	// A side key set to OK is OK everywhere: it opens the menu and toggles a row in it
+	{ "D mic P5 set to OK opens the menu", "keyfn:6,28", "mp5", "screen=hub", 1, false },
+	{ "D mic P5 set to OK toggles a row", "keyfn:6,28 mp5 7 8 up", "mp5", "focus=Knob_sticky knobsticky=1", 1,
+	  false },
 	{ "D P1 press moved: P1 is still Quick in a menu", "keyfn:12,4 ok", "p1", "screen=quick", 1, false },
 	{ "D P2 press set to Power", "keyfn:10,4", "p2", "power=5", 1, false },
-	{ "D P2 press moved, hold Default: a hold on Home opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:10,4", "long:p2",
+	{ "D P2 press moved: mic P7 still opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:10,4", "mp7",
+	  "screen=actions", 1, false },
+	{ "D P2 and mic P7 presses moved, hold Default: a hold on Home opens the caller actions",
+	  "call:9995678,3100,g wait:11000 keyfn:10,4 keyfn:14,4", "long:p2",
 	  "screen=actions", 1, false },
 };
 #endif
@@ -4755,10 +4824,43 @@ static void audio_annotation_checks(void)
 }
 #endif
 
+#if CONFIG_SQL_TONE_HOLD
+// Settings > Talk & listen > Experimental squelch (radio-features.md 3.5), under Default squelch: Off, On-Auto,
+// On-Manual; only On-Manual shows the VHF floor and UHF floor rows under it. Run by uiFlowTestTsq, the build with the
+// switch on (the other builds' Talk & listen flows count rows without it)
+#define TSQ_ROW	"ok 7 3 down down down"
+static const flow_t flows_tsq[] = {
+	{ "Q experimental squelch row: Off", "", TSQ_ROW, "screen=group focus=Experimental_squelch tonehold=0", 6, false },
+	{ "Q On-Auto: no floor rows", TSQ_ROW, "ok down", "tonehold=1 hides=VHF_floor hides=UHF_floor", 2, false },
+	{ "Q On-Manual shows the floors", TSQ_ROW, "ok ok down", "tonehold=2 focus=VHF_floor floorvhf=-110", 3, false },
+	{ "Q a VHF floor a dB up", TSQ_ROW " ok ok down", "ok up ok", "focus=VHF_floor floorvhf=-109", 3, false },
+	{ "Q the UHF floor under it", TSQ_ROW " ok ok down", "down ok down down ok", "focus=UHF_floor flooruhf=-112", 5,
+	  false },
+	{ "Q back to Off hides them", TSQ_ROW " ok ok", "ok down", "tonehold=0 hides=VHF_floor hides=UHF_floor", 2, false },
+};
+#endif
+
 int main(int argc, char **argv)
 {
 	(void)argc;
 	(void)argv;
+#if CONFIG_SQL_TONE_HOLD
+	// uiFlowTestTsq: its own flows only, on each screen
+	{
+		static const struct { sim_map_t map; const char *name, *geom; } tsq_runs[] = {
+			{ SIM_MAP_K, "K DM-1701", "160x120i5" },
+			{ SIM_MAP_M, "M GD-77", "128x64" },
+			{ SIM_MAP_K, "K 240x320", "240x320" },
+		};
+		for (size_t r = 0; r < sizeof tsq_runs / sizeof tsq_runs[0]; r++)
+			for (size_t i = 0; i < sizeof flows_tsq / sizeof flows_tsq[0]; i++)
+				run_flow(&flows_tsq[i], sim_geom_find(tsq_runs[r].geom), tsq_runs[r].map, tsq_runs[r].name);
+		printf("# %d flows run\n", flows_run);
+		if (fails == 0)
+			printf("# PASSED uiFlowTestTsq\n");
+		return fails != 0;
+	}
+#endif
 #if !CONFIG_RX_AGC
 	char annotation[8] = "stale";
 	if (ui_svc_rx_audio_text(RADIO_MODE_P25, annotation, sizeof annotation) || annotation[0]) {

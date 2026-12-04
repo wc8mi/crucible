@@ -53,6 +53,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   while it is held, on DMR, NXDN, conventional P25 and M17 channels; on FM it opens the squelch while held, as
   **Monitor**. A call heard at the release plays to its end. With digital monitor already on, the key does nothing.
   Press only, side keys only; no key's default changes.
+- **Key function numbers moved** (forward merge of v0.9.0). This release includes v0.9.0, whose Satellite, Quick
+  menu, OK, Next talkgroup and Prev talkgroup key functions came first. Say again, Say status and Monitor (hold) are
+  now key functions 31, 32 and 33, and debug link keys 55, 56 and 57. Keys set on a 0.9.0 or 0.10.0 test build need
+  setting again. v0.7.0 stops at 25, so no release is affected.
+
 ## v0.9.0, not released yet
 
 - **Mic input auto learns on FM too** (Regula u109). On the DM-32UV, FM transmit now feeds Mic input auto
@@ -78,6 +83,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
+  functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
+  or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
+  **P2**, what you set works on Home only, and in menus they stay **\*** and **#**. Hold **OK** on Home opens quick
+  settings only once no key's press does: on the DB25-D, move both **P1** and **P6**. About 340 bytes of flash.
 - **Signaling tones in every digital mode** (Regula u110). The digital start, end and idle tones (**Settings >
   Signaling tones**, the Codeplug Editor's **Radio > Signaling tones**) now play in DMR, P25, NXDN, YSF and M17, not
   only DMR: the rows are **Digital start tone**, **Digital end tone** and **Digital idle tone**. Digital tones sound on
@@ -110,6 +120,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   field; a CSV without the Squelch column leaves each channel's squelch as it was.
 - **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
   with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
+- **Hold Up/Down scans with the knob on Volume or Zone** (Regula u118). While a key set to **Selector toggle** has put
+  the knob on Volume or Zone, **Up** and **Down** on Home follow the knob, and a hold did nothing. A hold now does
+  what **Settings > Keys > Hold Up/Down** says, as with the knob on Channel: with **Scan**, it starts or stops a scan.
+  This matters most on a radio whose only Up and Down are the hand mic's keys. Dual watch is unchanged.
 
 ## v0.7.0, not released yet
 

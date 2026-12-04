@@ -48,6 +48,8 @@ Set a side key to **Selector toggle** to change the job of the knob quickly. Pus
 the job is **Volume** or **Zone**, **Up** and **Down** on the Home screen do the same job as the knob. This occurs only
 when **Up/Down on Home** is **Channel**. A radio without a knob uses **Up** and **Down** only.
 
+When you hold **Up** or **Down**, the radio does the **Hold Up/Down** job. Thus with **Scan**, a hold starts or stops a scan for all knob jobs.
+
 **Knob sticky** sets what occurs after you push **Selector toggle**. The radio shows this setting only when a side key
 does **Selector toggle**.
 
@@ -59,6 +61,11 @@ On some radios, a side key does **Selector toggle** by default. On these radios,
 - **On**: The job stays until you push **Selector toggle** again. The radio keeps the job when you turn it off.
 
 Set a side key to **Knob: zones** to go directly to the **Zone** job.
+
+Set a side key to **Satellite** to open the list of satellite passes. Refer to [Satellite](satellite.md).
+
+Set a side key to **Quick menu** to open the quick settings. Set a side key to **OK** to use it as the **OK** key. You
+can set **OK** for a push and for a hold.
 
 Set a side key to **Monitor (hold)** to listen only while you hold the key:
 

@@ -23,10 +23,14 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_TALK_LABEL] = ACT_TALK_LABEL, [KEYFN_SCAN_SKIP] = ACT_SCAN_SKIP,
 	[KEYFN_MONITOR_TOGGLE] = ACT_MONITOR_TOGGLE, [KEYFN_BACK] = ACT_BACK, [KEYFN_KNOB_ZONE] = ACT_KNOB_ZONE,
 	[KEYFN_SELECTOR_TOGGLE] = ACT_SELECTOR_TOGGLE, [KEYFN_TG_NEXT] = ACT_TG_NEXT, [KEYFN_TG_PREV] = ACT_TG_PREV,
+	[KEYFN_QUICK] = ACT_QUICK, [KEYFN_OK] = ACT_SELECT,
 	[KEYFN_SAY_AGAIN] = ACT_SAY_AGAIN, [KEYFN_SAY_STATUS] = ACT_SAY_STATUS,
 	[KEYFN_MONITOR_HOLD] = ACT_MONITOR_HOLD,
 #if CONFIG_YSF
 	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
+#endif
+#if CONFIG_SATELLITE_TLE
+	[KEYFN_SATELLITE] = ACT_SATELLITE,
 #endif
 };
 
@@ -53,12 +57,20 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 		return false;
 	}
 #endif
+#if !CONFIG_SATELLITE_TLE
+	if (fn == KEYFN_SATELLITE) {
+		return false;	// not listed: a stored value reads as Default
+	}
+#endif
 #if !CONFIG_VOICE_PROMPTS
 	if (fn == KEYFN_SAY_AGAIN || fn == KEYFN_SAY_STATUS) {
 		return false;
 	}
 #endif
-	return hold ? fn != KEYFN_MONITOR && fn != KEYFN_MONITOR_HOLD && fn != KEYFN_TONE_BURST : fn != KEYFN_EMERGENCY;
+	// Quick menu is a press only: a long QUICK is the key lock (Key lock is its own function). Monitor (hold) is a
+	// press only too: it is held for as long as the key is
+	return hold ? fn != KEYFN_MONITOR && fn != KEYFN_MONITOR_HOLD && fn != KEYFN_TONE_BURST && fn != KEYFN_QUICK :
+		      fn != KEYFN_EMERGENCY;
 }
 
 bool keyassign_home_allowed(uint8_t fn, bool hold)
@@ -174,8 +186,10 @@ static uint8_t home_get(const uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, boo
 	return keyassign_home_allowed(fn, hold) ? fn : (uint8_t)KEYFN_DEFAULT;
 }
 
-bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
-		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action)
+// keyassign_sends, or with press_only its press alone
+static bool sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
+		  const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action,
+		  bool press_only)
 {
 	for (uint8_t i = 0; i < base_len; i++) {
 		keymap_entry_t m = base[i];
@@ -203,11 +217,24 @@ bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 			m.short_action = press != KEYFN_DEFAULT ? fn_action[press] : m.short_action;
 			m.long_action = hold != KEYFN_DEFAULT ? fn_action[hold] : m.long_action;
 		}
-		if (m.short_action == action || m.long_action == action) {
+		if (m.short_action == action || (!press_only && m.long_action == action)) {
 			return true;
 		}
 	}
 	return false;
+}
+
+bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
+		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action)
+{
+	return sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots, action, false);
+}
+
+bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
+			   uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
+			   const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action)
+{
+	return sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots, action, true);
 }
 
 
