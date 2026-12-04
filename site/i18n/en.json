@@ -447,6 +447,8 @@
  "screen.home_dual_rx_nxdn": "Dual watch: an NXDN call on A",
  "screen.home_dual_rx_ysf": "Dual watch: a YSF call on A",
  "screen.home_dual_rx_m17": "Dual watch: an M17 call on A",
+ "screen.home_large_rx_m17": "Large text: an M17 call",
+ "screen.home_rx_m17_other_can": "An M17 call on another CAN, not played",
  "screen.home_dstar": "Home, D-STAR channel, receive only",
  "screen.home_rx_dstar": "Home, a D-STAR call: the caller, whom it calls and the message",
  "screen.home_dual_rx_dstar": "Dual watch: a D-STAR call on A",
