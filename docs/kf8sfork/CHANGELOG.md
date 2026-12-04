@@ -15,6 +15,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   or Pi-Star, in their normal firmware. They also have the single frequency repeater (MMDVM SFR and standalone), and
   the DM-32UV and DM-36 the split duplex pair. The AMBE codec file is not needed for the hotspot. The DM-1701,
   MD-9600 and MD-UV380 keep their flash for YSF VW and M17. Zone sharing stays off. Untested on the radios.
+- **The hotspot's transmit limits** (Regula u129). Every radio with the hotspot now limits its transmissions to keep
+  the power amplifier cool: at most 25 % power (`RFLevel` 25 and higher, Pi-Star's default of 100 included), 180 s a
+  transmission, and a 50 % duty cycle over 10 minutes. After a stop the radio does not transmit for a cool-down, and
+  the hotspot screen shows COOLING. The values are temporary until a test on a dummy load
+  ([Hotspot docs](../../site/crucible/docs/hotspot.md#transmit-limits)).
+- **MD-9600 Repeater image** (Regula u129, ADR 013). A second MD-9600 image for an MMDVM hotspot, SFR or split duplex
+  repeater, without P25, NXDN, YSF, M17, D-STAR, APRS and scan. The flasher's Image choice installs it. Not released
+  until the dummy-load test sets its limits. Pi-Star cannot drive two radios yet (u133).
 
 - **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
   prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.

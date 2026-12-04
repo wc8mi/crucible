@@ -1634,6 +1634,8 @@ static const flow_t flows[] = {
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
 	{ "15 DMR hotspot shows its color code and DMR call", "hotspot:on", "",
 	  "screen=hotspot shows=CC1 shows=9991234 hides=CAN hides=OH6HL", 0, false },
+	{ "15 the transmit guard's cool-down shows COOLING", "hotspot:cool", "",
+	  "screen=hotspot shows=COOLING hides=READY", 0, false },
 #if CONFIG_HOTSPOT_AIR
 	// The M17 mode holding the radio: the last call's CAN and call signs, nothing of the DMR session's (the mode word
 	// is in the strip only where the title doesn't share it: checked on 240x320 below)

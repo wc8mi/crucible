@@ -35,6 +35,26 @@ it only if you accept them.
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
 
+## MD-9600 Repeater image to test (v0.10.0)
+
+The Repeater image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md)) is not released until these tests set
+its transmit limits. Nothing here keys the radio without you: use a dummy load for every transmit test.
+
+- **Duty cycle on a dummy load.** For each band, at the power levels a repeater would use, run the radio as a
+  hotspot with network traffic for an hour. Note the heat sink's temperature every 10 minutes and the debug link's
+  `hs.duty_fill`, `hs.guard_trips` and `hs.guard_duty_trips`. The results set `hotspot_power_cap`,
+  `hotspot_max_key_s`, `hotspot_cooldown_s`, `hotspot_duty_pct` and `hotspot_duty_window_s` in
+  `boards/md9600/board.c` and in [hardware-md9600.md](../spec/hardware-md9600.md) 17.
+- **Cool-down.** Make one network call longer than the longest key-up. The radio stops it, the hotspot screen shows
+  COOLING, and Pi-Star logs NAKs from the modem. After the cool-down the next call goes out.
+- **Pi-Star, simplex.** A USB MMDVM modem, one frequency, `Duplex=0`, network slot 2: calls both ways.
+- **MMDVMHost, SFR.** `Duplex=1` with equal frequencies: a call on timeslot 1 is repeated on timeslot 2 and goes to
+  the network. Pi-Star cannot start the SFR (mmdvm-protocol.md 6).
+- **Two radios (bench).** `tools/split_duplex_host.py --repeat` with two MD-9600s: a call on the input frequency is
+  heard on the output. Pi-Star does not run the pair yet.
+- **The flasher.** Update one radio to the Repeater image and back to Normal: the warning, the confirm box, and the
+  settings and channels kept. The About screen shows the image.
+
 ## New in v0.7.0 to test
 
 - MD-9600: the five power levels -L, L, M, H and H+. Channels that were on 1 W are on -L. Check each level on a
