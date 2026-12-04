@@ -53,6 +53,16 @@ module C, and `U` unlinks.
 - Dual watch shows the caller of a D-STAR call.
 - Quick setting **6**, or **Monitor**, operates. Quick settings **3** and **8** are for FM only.
 
+## The last message and position
+
+**Tools > D-STAR heard** shows the last message and the last D-PRS position that the radio received. They stay after
+the call. A call without a message or a position does not remove them.
+
+- The top lines show the station, the time since the message came in, and the full message.
+- Under the message, the page shows the station of the position, its grid square and the time since it came in.
+- When the radio has its own position, the page also shows the distance and the direction to the station.
+- The radio keeps a position only when **Show D-PRS** is on.
+
 ## What does not operate
 
 - Fast data (DD mode) and data from a computer.

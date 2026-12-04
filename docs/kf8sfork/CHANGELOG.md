@@ -23,6 +23,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **MD-9600 Repeater image** (Regula u129, ADR 013). A second MD-9600 image for an MMDVM hotspot, SFR or split duplex
   repeater, without P25, NXDN, YSF, M17, D-STAR, APRS and scan. The flasher's Image choice installs it. Not released
   until the dummy-load test sets its limits. Pi-Star cannot drive two radios yet (u133).
+- **D-STAR heard** (Regula u135). Tools > D-STAR heard shows the last D-STAR message in full, who sent it and when,
+  and the last D-PRS position: whose, the grid, the distance and direction from yours, and its age. Both stay after
+  the call. Ideas from DM32-nxdn-p25.
 
 - **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
   prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.

@@ -66,8 +66,11 @@
 // on air > the radio view copied, with the trunked system's view in it, or an HTTP request > a debug link view) reads
 // up to 2648 bytes with the CI's toolchain on the deepest board, and stack-check.md's overhead and margin come on top.
 // The HTTP dispatch checks a request's Origin and Host (four words), and link-time inlining moves the frames by a word
-// or two from build to build (three words)
-#define HOSTLINK_TASK_STACK	752
+// or two from build to build (three words). A platform may set its own (platform.mk)
+#ifndef HOSTLINK_TASK_STACK_DEBUGLINK
+#define HOSTLINK_TASK_STACK_DEBUGLINK	752
+#endif
+#define HOSTLINK_TASK_STACK	HOSTLINK_TASK_STACK_DEBUGLINK
 #else
 // words: MMDVM frames are built on the stack. The deepest chain without the debug link is a CPS write through the stub
 // entry's listener into the VFO record, which copies the settings: 1768 bytes on the deepest board with the CI's

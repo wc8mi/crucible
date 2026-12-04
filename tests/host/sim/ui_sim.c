@@ -2303,6 +2303,13 @@ void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
 		 strlen(y) <= DSTAR_CALL_CHARS ? y : "");
 }
 bool ui_svc_dstar_dprs(void) { return sim_dstar_dprs; }
+// The last message and position heard, kept past their calls as radio_dstar.c keeps them (dstarrx)
+static radio_dstar_last_t sim_dstar_last;
+bool ui_svc_dstar_last(radio_dstar_last_t *out)
+{
+	*out = sim_dstar_last;
+	return true;
+}
 bool ui_svc_set_dstar_dprs(bool on)
 {
 	sim_dstar_dprs = on;
@@ -2342,6 +2349,7 @@ static void sim_names_reset(void)
 	sim_names[UI_NAME_DSTAR_CALL][0] = sim_names[UI_NAME_DSTAR_SUFFIX][0] = '\0';
 #if CONFIG_DSTAR
 	sim_dstar_dprs = false;
+	memset(&sim_dstar_last, 0, sizeof sim_dstar_last);
 #if CONFIG_DSTAR_TX
 	sim_dstar_dprs_tx = false;
 #endif
@@ -4902,6 +4910,8 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		for (char *p = msg; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
+		if (strcmp(msg, "-") == 0)
+			msg[0] = '\0';	// no message
 		for (char *p = rpt1; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
 		uint8_t keep = view.dstar.flags & RADIO_DSTAR_NO_CALL;	// a setting, not the call's
@@ -4919,6 +4929,18 @@ static bool run_token(char *t, char *err, size_t len)
 		strcpy(view.dstar.msg, msg);
 		view.dstar.lat_e7 = (int32_t)lat;
 		view.dstar.lon_e7 = (int32_t)lon;
+		if (msg[0] != '\0') {
+			strcpy(sim_dstar_last.msg, msg);
+			strcpy(sim_dstar_last.msg_my, my);
+			sim_dstar_last.msg_ms = now_ms;
+		}
+		if (n >= 7) {
+			sim_dstar_last.pos = true;
+			strcpy(sim_dstar_last.pos_my, my);
+			sim_dstar_last.lat_e7 = (int32_t)lat;
+			sim_dstar_last.lon_e7 = (int32_t)lon;
+			sim_dstar_last.pos_ms = now_ms;
+		}
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
