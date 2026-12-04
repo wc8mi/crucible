@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (2026-12-03) |
+| Status | Accepted (2026-12-04, KF8S); revision 1 (2026-12-04, KF8S) |
 | Date | 2026-12-03 |
 | Target | 0.8.0 |
 | Decides | Which radios run D-STAR DV and how, the voice codec, what comes from DM32-nxdn-p25 and what we write, the channel kind and codeplug fields, the Codeplug Editor, the switch and its flash, routing without our hotspot, and the tests |
@@ -277,3 +277,23 @@ The owner took every recommended answer ("all recommended for the adrs, ok on am
 6. `CONFIG_DSTAR`, crucible.mk, `[ci] matrix`; sizes measured per radio.
 7. Docs: `docs/spec/dstar.md`, channel-modes.md 2.5 and 4, the feature matrix, the user guide, STE pages.
 8. Stage 1: receive HIL tests and the bench; the owner's receive check. Stage 2: the encoder, transmit, its tests.
+
+## Revision 1: receive off in 0.8.0, and D-STAR's place among the modes (2026-12-04)
+
+**Receive is off in 0.8.0.** Calls from a real D-STAR radio play high-pitched. A host check found no cause: the
+2400 bit/s decoder agrees with mbelib on the frame layout, the FEC and the pitch, and D-STAR plays through P25's voice
+path at P25's rate (Regula u135, PR #339). 0.8.0 ships with `CONFIG_DSTAR ?= n` in `config/crucible.mk`. The cause
+needs a 2400 bit/s capture from a real radio. The switch-off is in release/0.8.0 only; release/0.9.0 and 0.10.0 keep
+D-STAR on.
+
+**Mode priority** (the owner, 2026-12-04):
+
+| Rank | Modes |
+|---|---|
+| 1 | DMR, YSF, NXDN |
+| 2 | P25 |
+| 3 | M17 |
+| 4 | D-STAR |
+
+When flash, RAM or test time is short, the lower rank gives way first. D-STAR is last, so a later release can leave it
+out too.
