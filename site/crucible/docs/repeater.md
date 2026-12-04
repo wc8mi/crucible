@@ -71,9 +71,8 @@ MMDVMHost sends its modem data to this program on the same computer, through a n
 
 ### Examine MMDVMHost
 
-The bridge operates only with an MMDVMHost that has the UDP modem. An MMDVMHost from before 2020 does not have it, and it cannot
-use the bridge. To examine your MMDVMHost, type this command:
-<!-- unsure: is 2020 the year the UDP modem came into MMDVMHost? -->
+The bridge operates only with an MMDVMHost that has the UDP modem. An MMDVMHost from before February 2021 does not have it, and it
+cannot use the bridge. To examine your MMDVMHost, type this command:
 
 ```
 grep -c ModemAddress /usr/local/bin/MMDVMHost
