@@ -9,6 +9,14 @@ v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.8.1, not released yet
+
+- **The hotspot code from 0.10.0** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md) revision 2).
+  The MMDVM hotspot's DMR, M17, NXDN and YSF modes, the single frequency repeater, split duplex with its UDP modem
+  bridge and CW ID, the transmit guard for every hotspot role, and the hotspot screen's caller, age and earlier
+  calls. They stay off in each radio's normal image; the hotspot image, built from the same release, turns them on.
+  The build, CI, the release index and the flasher know a radio's second image (a variant), and About names it.
+
 ## v0.8.0, December 4, 2026
 
 - **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
