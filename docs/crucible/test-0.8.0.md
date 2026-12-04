@@ -62,6 +62,7 @@ u77's power tuning is in 0.8.0 (its card is 0.9.0, for the DM-32 step). Do it on
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band. Then raise one high-row cell a few counts, store it, key that level again, and Back to factory | Each level near its rated power; on the DM-1701 the Fixed levels (100 mW, 500 mW) don't change; the raised cell gives more power; Back to factory restores the first reading. Note the highest high-row value that is safe: it sets `uvf_variant.pa_tune_max` | `rfoundry_debug.py patune`: `patune.<b>.max`, `patune.fixed`, `.ignored` | TX-load |
+| 2 | u119 (#334) | On the MD-UV380 (or the Plus 10 W): an FM channel with its squelch set to Open in the codeplug. Tools > Satellite: track a pass that starts in 5 to 15 minutes. Wait for AOS without Monitor, listen through the pass, wait 2 minutes after LOS. Then press Monitor once and release it | Quiet from the start of tracking to AOS, no noise bursts. At AOS the squelch opens (Pass squelch Open) and the downlink plays. Quiet again after LOS. Monitor opens the speaker at any time | If tethered before AOS: `satellite.tracking` 1, `satellite.squelch` none, `state` idle | RX |
 
 ## Any one radio: FM and squelch
 

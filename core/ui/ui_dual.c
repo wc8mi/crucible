@@ -351,6 +351,8 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->power = s->power;
 	v->temp = s->temp;
 	v->squelch = s->squelch;
+	v->sq_force = RADIO_SAT_SQUELCH_NONE;	// a satellite session's level is the tuned side's only
+	v->sq_wait = false;
 #if CONFIG_DMR
 	v->dmr.active = s->active;
 	v->dmr.rmo = s->rmo;
