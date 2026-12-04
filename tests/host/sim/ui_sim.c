@@ -1198,6 +1198,8 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 #endif
 
 #if CONFIG_M17
+#include "m17/m17.h"
+
 // A stored M17 channel's block (m17_codeplug.c): CAN 0, BROADCAST, unless the editor saved one
 bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 {
@@ -1208,7 +1210,8 @@ bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 		*out = sim_air(number)->m17;
 	return true;
 }
-// m17_codeplug.c's checks: A-Z, 0-9, '-' and '/' (a destination also '.' and space), nine at most
+// m17_codeplug.c's checks: A-Z, 0-9, '-' and '/' (a destination also '.', space, '#' and '@'), nine at most; a
+// destination is also one the address code takes (m17_addr_dest: a callsign, a # address, @ALL or ALL)
 static bool sim_m17_text(const char *s, bool dest)
 {
 	size_t n = strlen(s);
@@ -1218,13 +1221,18 @@ static bool sim_m17_text(const char *s, bool dest)
 	for (size_t i = 0; i < n; i++) {
 		char c = s[i];
 		if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '/' ||
-		      (dest && (c == '.' || c == ' '))))
+		      (dest && (c == '.' || c == ' ' || c == '#' || c == '@'))))
 			return false;
 	}
 	return true;
 }
 bool m17_callsign_ok(const char *s) { return sim_m17_text(s, false); }
-bool m17_dest_ok(const char *s) { return sim_m17_text(s, true); }
+bool m17_dest_ok(const char *s)
+{
+	uint64_t a;
+
+	return sim_m17_text(s, true) && m17_addr_dest(s, strlen(s), &a);
+}
 #endif
 
 #if CONFIG_DSTAR

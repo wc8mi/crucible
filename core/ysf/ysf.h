@@ -51,6 +51,7 @@
 #define YSF_FT_VD1		2		// ... of a V/D mode 1 call: FN 0..2 (voice only, no data frames)
 #define YSF_DGID_MAX		99
 #define YSF_DGID_ALL		0		// a receiver's DG-ID 0 takes every one
+#define YSF_DGID_BREAK_OUT	127		// a call any receiver plays, whatever its DG-ID (as is a call with DG-ID 0)
 
 typedef struct {
 	uint8_t fi, cs, cm;	// frame information; callsign information; call mode

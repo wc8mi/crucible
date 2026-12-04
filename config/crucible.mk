@@ -10,13 +10,29 @@ CONFIG_P25_TRUNK ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
 MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 
-# Not shipped either, to leave flash for YSF VW and M17 (flash saved, an ARM radio's default build): the MMDVM hotspot
-# with split duplex (32 KB), the single frequency repeater, standalone and the hotspot's mode (10 KB), and zone sharing
-# over DMR data (15 KB). CONFIG_<switch>=y on the command line builds one back
+# The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
+# HR_C7000 radios' app region has room for the hotspot with split duplex (19 KB) and the single frequency repeater,
+# standalone and the hotspot's mode (12 KB): about 22 KB of flash and 11 KB of RAM stay free on the fullest of them. A
+# board that can't run split duplex lists it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their
+# flash to YSF VW and M17. Zone sharing over DMR data (18 KB) is off on every radio.
+# CONFIG_<switch>=y on the command line builds one back
+ifeq ($(PLATFORM),hrc7000)
+CONFIG_HOTSPOT ?= y
+CONFIG_SFR ?= y
+endif
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# In the maximal configuration they keep the radio's default, split duplex too (else it is turned on where the hotspot
+# is): the maximal build checks what the radio ships, plus the rest
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT SFR ZONE_SHARE
+# With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
+# glyphs (about 50 KB) and French (21 KB) stay out of it. With French, the fullest of them keeps only 1.4 KB, and D-STAR
+# transmit (about 7 KB, u130) would not fit. No shipped build changes: no Crucible radio ships Chinese, so none builds
+# it in CI either, and the STM32F4 radios' maximal builds still build French. A build that needs one turns it on
+ifeq ($(PLATFORM),hrc7000)
+MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS LANG_FR LANG_DEFAULT_FR
+endif
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 
