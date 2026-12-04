@@ -208,13 +208,20 @@ decrease the power by 20 % on one band and by 33 % on the other band. Measure th
 |---|---|
 | A value outside the range of the band | The page does not let you store it. The range is above the table. |
 | At a frequency, a row that is not higher than the row above it | The page does not let you store it. |
+| At a frequency, a value in the first row that is less than the minimum of that row | The power level of that row does not transmit at that frequency. The page does not let you store it. The minimum is above the table. |
+| A factory value that does not obey a rule | The radio does not store a change to that band. Write a correct value in that box. |
 | The radio finds a problem with your values when it starts | The radio uses the factory values for that band. The band shows **Ignored**. |
+
+The page checks the values as the radio uses them: your value, or the factory value where the box is empty. It
+shows each box with a problem in red. Below the table, it tells you the problem in each box and the values that you
+can write in it. **Review changes** stays off while a band that you changed has a problem.
 
 **Set row** sets one row to a percentage of its factory steps, not of the power. For example, 90 % gives a lower power on that row at
 each frequency. **Use factory values for this band** empties all of the boxes of the band.
 
 The radio calculates the drive of each power level from the rows. **Drive of each power level now** shows these
-values. They show the values in use now, not the values in the table.
+values. They show the values in use now, not the values in the table. A level that cannot transmit at a frequency
+shows **does not transmit**.
 
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.

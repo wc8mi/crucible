@@ -2,25 +2,34 @@
 // Copyright (c) 2026 David Behnke
 // A simulated radio's transmit power tuning (DL_CMD_PATUNE, docs/spec/debuglink.md 3.31), for the tests and the
 // editor's #sim-patune mode. It keeps the radio's rules: a request over 64 bytes is refused (status 6), ROW holds one
-// band's rows until COMMIT, COMMIT stores a whole band or nothing (range, rising rows), CLEAR removes every own value.
-// The values are made up, shaped like a two-band radio's: four rows, five and nine points.
+// band's rows until COMMIT, COMMIT stores a whole band or nothing (range, rising rows, the first row at first_min or
+// more so the lowest tuned level transmits: factory values count), CLEAR removes every own value. A level that can't
+// transmit reads back as none. The values are made up, shaped like a two-band radio's: four rows, five and nine
+// points; a test can give its own factory rows ({ factory: [band 0 rows, ...] }).
 
 export const REQ_MAX = 64;
 const NONE = 0xFFFF;
 
 const BANDS = [
-	{ name: "VHF", hz: [136000000, 145500000, 155000000, 164500000, 174000000], min: 55, max: 218,
+	{ name: "VHF", hz: [136000000, 145500000, 155000000, 164500000, 174000000], min: 55, max: 218, first_min: 56,
 		factory: [[60, 66, 71, 78, 84], [64, 70, 75, 84, 90], [74, 80, 83, 94, 100], [90, 112, 118, 108, 120]] },
 	{ name: "UHF", hz: [400000000, 410000000, 420000000, 430000000, 440000000, 450000000, 460000000, 470000000, 480000000],
-		min: 28, max: 218, factory: [[42, 43, 44, 50, 58, 65, 72, 79, 87], [54, 55, 56, 62, 70, 78, 86, 94, 102],
+		min: 28, max: 218, first_min: 29, factory: [[42, 43, 44, 50, 58, 65, 72, 79, 87], [54, 55, 56, 62, 70, 78, 86, 94, 102],
 			[72, 73, 74, 83, 93, 101, 109, 114, 119], [92, 95, 98, 103, 109, 116, 123, 128, 133]] },
 ];
 const ROWS = ["5 W", "10 W", "25 W", "40 W"];
+
+// A first band's factory rows from a real radio whose first row is under first_min at 136 and 155 MHz (53, 54 under
+// 56): the radio refuses every store of that band until both are raised (u120). #sim-patune&factory=refused
+export const REFUSED_FIRST = [[53, 57, 54, 59, 63], [61, 62, 58, 63, 71], [74, 72, 68, 69, 82], [93, 127, 129, 93, 91]];
 const LEVELS = 6;
 
 export class FakePaTune {
-	constructor({ ignored = [] } = {}) {
-		this.bands = BANDS.map((b, i) => ({ ...b, own: b.factory.map((r) => r.map(() => NONE)), ignored: ignored.includes(i) }));
+	constructor({ ignored = [], factory = [] } = {}) {
+		this.bands = BANDS.map((b, i) => {
+			const f = factory[i] ? factory[i].map((r) => [...r]) : b.factory;
+			return { ...b, factory: f, own: f.map((r) => r.map(() => NONE)), ignored: ignored.includes(i) };
+		});
 		this.held = null;	// {band, rows: [row values or undefined]}
 		this.transmitting = false;
 		this.requests = [];	// every request's length, so a test can check none went over REQ_MAX
@@ -52,7 +61,8 @@ export class FakePaTune {
 		ROWS.forEach((n, r) => { s += `patune.row.${r}.name=${n}\n`; });
 		this.bands.forEach((b, i) => {
 			s += `patune.${i}.name=${b.name}\npatune.${i}.points=${b.hz.length}\npatune.${i}.hz=${b.hz.join("|")}\n` +
-				`patune.${i}.min=${b.min}\npatune.${i}.max=${b.max}\npatune.${i}.ignored=${b.ignored ? 1 : 0}\n`;
+				`patune.${i}.min=${b.min}\npatune.${i}.max=${b.max}\npatune.${i}.ignored=${b.ignored ? 1 : 0}\n` +
+				`patune.${i}.first_min=${b.first_min}\n`;
 		});
 		return s;
 	}
@@ -67,10 +77,12 @@ export class FakePaTune {
 		const put = (v) => out.push(v & 0xFF, v >> 8);
 		for (const r of b.factory) r.forEach(put);
 		for (const r of b.own) r.forEach(put);
-		// each level between two rows, as DAC counts (x16): a made-up spread, rising with the rows
+		// each level between two rows, as DAC counts (x16): a made-up spread, rising with the rows; the levels on the
+		// first row don't transmit where it is under first_min, as a radio's lowest tuned level can't
 		const at = [[0, 0], [0, 0.5], [1, 0], [2, 0], [2, 0.6], [3, 0]];
 		for (let l = 0; l < LEVELS; l++) b.hz.forEach((_, i) => {
 			const [r, f] = at[l];
+			if (r === 0 && this.force(b, 0, i) < b.first_min) return put(NONE);
 			const lo = this.force(b, r, i), hi = r + 1 < ROWS.length ? this.force(b, r + 1, i) : lo;
 			put(Math.round((lo + (hi - lo) * f) * 16));
 		});
@@ -96,6 +108,7 @@ export class FakePaTune {
 		for (const row of v) for (const x of row) if (x !== NONE && (x < b.min || x > b.max)) return [2];
 		for (let i = 0; i < b.hz.length; i++) {
 			const eff = v.map((row, r) => (row[i] !== NONE ? row[i] : b.factory[r][i]));
+			if (eff[0] < b.first_min) return [2];
 			for (let r = 1; r < eff.length; r++) if (eff[r] <= eff[r - 1]) return [2];
 		}
 		b.own = v.map((row) => [...row]);
