@@ -151,7 +151,7 @@ class SplitBridge:
         self.fin, self.fout, self.level, self.cc, self.power_cap = fin_hz, fout_hz, level, cc, power_cap
         self.log = log or (lambda msg: None)
         self.now = 0
-        self.state = "idle"     # idle, starting, ready, dead
+        self.state = "idle"     # idle, starting, ready, dead, stopped
         self.up = FrameReader()
         self.tasks = []         # [generator, wake time or None]
         self.pending = {"tx": collections.defaultdict(collections.deque),
@@ -320,8 +320,28 @@ class SplitBridge:
                 self.send(y.dest, y.frame)
             self.pending[y.dest][y.key].append((t, self.now + y.timeout_us))
 
+    def stop(self, now):
+        """A clean stop (systemctl stop, Ctrl-C): unkey the TX half and give both radios back their normal role, so
+        neither waits out its host silence or a lease. Nothing is asked: the replies would come after the exit"""
+        self.now = now
+        if self.state != "stopped":
+            self.log("stopping: TX unkeyed, both radios back to normal")
+        self.send("tx", sdh.frame(sdh.DMR_START, b"\x00"))
+        self.send("tx", sdh.frame(sdh.SET_MODE, b"\x00"))
+        for name in ("tx", "rx"):
+            self.send(name, sdh.split_frame(sdh.SUB_SET_ROLE, sdh.role_payload(sdh.ROLE_NORMAL)))
+        for t in self.tasks:
+            t[0].close()
+        self.tasks = []
+        for name in ("tx", "rx"):
+            self.pending[name].clear()
+        self.times.clear()
+        self._reset()
+        self.next["restart"] = None
+        self.state = "stopped"
+
     def _die(self, why):
-        if self.state == "dead":
+        if self.state in ("dead", "stopped"):
             return
         self.log(f"pair down: {why}; MMDVMHost gets no answer until it is back")
         self.counts["dead"] += 1
@@ -743,6 +763,13 @@ def run(a):
     except KeyboardInterrupt:
         pass
     finally:
+        b.stop(time.monotonic_ns() // 1000)
+        for p in ports.values():
+            if p.ser is not None:
+                try:
+                    p.ser.flush()
+                except Exception:     # noqa: BLE001 (a failed port has nothing to flush)
+                    pass
         up.close()
     return 0
 
@@ -814,6 +841,17 @@ def self_test():
     b.from_radio("rx", nak(sdh.RFOUNDRY_SPLIT, 1), 40)
     check(b.state == "dead" and any("SET_ROLE" in m and "NAK" in m for m in logs),
           f"0xD6 NAK: answers SET_ROLE ({b.state}, {logs[-1:]})")
+    # A clean stop mid start-up: the TX half unkeyed, both radios told ROLE_NORMAL, no task left, no restart later
+    sent.clear()
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
+    to_info(b, bytes([1, 0x02]) + bytes(14))
+    b.stop(50)
+    normal = sdh.split_frame(sdh.SUB_SET_ROLE, sdh.role_payload(sdh.ROLE_NORMAL))
+    check(b.state == "stopped" and not b.tasks and ("tx", sdh.frame(sdh.DMR_START, b"\x00")) in sent
+          and ("tx", normal) in sent and ("rx", normal) in sent, f"stop: unkey and normal roles ({b.state}, {sent[-4:]})")
+    sent.clear()
+    b.tick(50 + 10 * RESTART_US)
+    check(b.state == "stopped" and not sent, f"stop: no restart after it ({b.state}, {sent})")
     # A short GET_EPOCH reply: down, no crash
 
     class Ready:

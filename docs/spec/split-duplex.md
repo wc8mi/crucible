@@ -587,6 +587,10 @@ the TX half (DMR_START 00, SET_MODE idle: MMDVMHost's own unkey can't reach it w
 silent, so MMDVMHost resets after 2 s and retries every 5 s. Each restart asks the RX half first and sends the TX half
 nothing more until the RX half answers, so the TX half's 2 s host-silence unkey isn't reset.
 
+On a stop (SIGTERM from `systemctl stop`, or Ctrl-C) the bridge sends the same unkey, then SET_ROLE normal to both
+halves, without waiting for replies (`SplitBridge.stop`). Neither radio waits out its 2 s host silence or a lease, and
+both are ordinary radios again at once. No restart follows.
+
 Whenever the TX half's STATUS shows its slot clock stopped (flag 08 clear after it was set: a CW ID), the bridge holds
 the uplink and asks for the TX half's STATUS every 250 ms. When the clock runs again it relays a new epoch, as after a
 retune, and then lets the uplink go on.
