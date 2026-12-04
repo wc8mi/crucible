@@ -1188,7 +1188,7 @@ msgctxt "APRS_BODY_STATION_GONE"
 msgid "No longer in list"
 msgstr "Ya no está en lista"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "APRS_LABEL_DISTANCE"
 msgid "{Distance|Dist|}"
 msgstr "{Distancia|Dist|}"
@@ -1203,7 +1203,7 @@ msgctxt "APRS_VALUE_VIA_DIGIPEATER"
 msgid "Via digipeater"
 msgstr "Vía repetidor"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "APRS_LABEL_POSITION_AGE"
 msgid "{Position age|Pos age}"
 msgstr "{Edad posición|Edad pos}"
@@ -4214,6 +4214,11 @@ msgid "RSSI graph"
 msgstr "Gráfica RSSI"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_DSTAR_HEARD"
+msgid "D-STAR heard"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Doble escucha"
@@ -4227,6 +4232,16 @@ msgstr "Red"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "Serie"
+
+#: core/ui/ui_menus.c
+msgctxt "DSTAR_LABEL_POSITION_OF"
+msgid "Position of"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "DSTAR_BODY_NO_MESSAGE"
+msgid "No message heard yet"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
