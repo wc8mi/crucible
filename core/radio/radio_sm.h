@@ -706,6 +706,7 @@ typedef struct {
 	uint8_t satellite_saved_vfo_index;
 	uint16_t satellite_saved_zone, satellite_saved_pos, satellite_saved_channel;
 	uint8_t satellite_saved_mode, satellite_saved_bw;
+	uint8_t satellite_saved_kind;	// the record's kind: FM for the session runs as a plain FM channel (u124)
 	subtone_t satellite_saved_rx_tone, satellite_saved_tx_tone;
 	// The power before the session (satellite.md, Mode and power): view.power, whether it was temporary, and the
 	// VFO's own level, which the power key changes in the VFO; all three come back when the session ends

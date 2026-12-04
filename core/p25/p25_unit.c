@@ -359,8 +359,10 @@ bool p25_lc_parse(const uint8_t raw[P25_LC_BYTES], p25_lc_t *lc)
 	lc->lcf = raw[0];
 	lc->mfid = raw[1];
 	lc->src = ((uint32_t)raw[6] << 16) | ((uint32_t)raw[7] << 8) | raw[8];
-	if (lc->mfid != 0)
-		return false;		// a manufacturer's own format
+	// 0x00 and 0x01 are both the standard's MFID, as the trunking decoder takes them (p25-trunking.md); any other is a
+	// manufacturer's own format
+	if (lc->mfid > 0x01)
+		return false;
 	switch (lc->lcf) {
 	case P25_LCF_GROUP:
 		lc->emergency = (raw[2] & 0x80) != 0;
