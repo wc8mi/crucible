@@ -334,20 +334,22 @@ static void count(const dstar_engine_view_t *ev)
 	uint32_t chunks = eng->av.session.stats.rx_chunks;
 	p25_voice_stats_t v;
 
-	const air_session_t *a = &eng->av.session;
-
 	stats.air.rx_calls += ev->rx_calls - calls_base;
 	stats.air.rx_chunks += chunks - chunks_base;
+	calls_base = ev->rx_calls;
+	chunks_base = chunks;
+#if CONFIG_DSTAR_TX
+	const air_session_t *a = &eng->av.session;
+
 	stats.air.tx_calls += ev->tx_calls - tx_calls_base;
 	stats.air.tx_filler += ev->tx_filler - filler_base;
 	stats.air.tx_underruns += a->stats.tx_underruns - under_base;
 	stats.air.tx_syms += a->stats.tx_syms - syms_base;
-	calls_base = ev->rx_calls;
-	chunks_base = chunks;
 	tx_calls_base = ev->tx_calls;
 	filler_base = ev->tx_filler;
 	under_base = a->stats.tx_underruns;
 	syms_base = a->stats.tx_syms;
+#endif
 #define ADD(f) stats.f += e->f - eng_base.f
 	ADD(headers); ADD(hdr_fail); ADD(hdr_fixed); ADD(late); ADD(frames); ADD(ends); ADD(lost);
 #undef ADD

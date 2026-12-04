@@ -1358,9 +1358,11 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0 && v->dstar.msg[0] != '\0') {
 		sb_str(&b, v->dstar.msg);	// the call's slow-data message (dstar.md 4.3) while it is heard
 		c = ui_col.rx;
+#if CONFIG_DSTAR_TX
 	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_NO_CALL) != 0) {
 		sb_str(&b, TR(HOME_STATE_NO_CALLSIGN, "No callsign"));	// PTT is refused (dstar.md 11.2), as M17's
 		c = ui_col.warn;
+#endif
 #endif
 #if CONFIG_M17
 	} else if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0 && v->m17.text[0] != '\0') {

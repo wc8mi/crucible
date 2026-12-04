@@ -27,8 +27,12 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 		(int)d->lat_e7, (int)d->lon_e7);
 	// Transmit: built (CONFIG_DSTAR_TX; 0: PTT is refused), the engine's state (air_tx_state_t), no callsign to send
 	// as, and why the last PTT was refused (TXDENY_*)
-	dl_text(t, "dstar.tx.built=%u\ndstar.tx=%u\ndstar.tx.no_call=%u\ndstar.tx.deny=%u\n", CONFIG_DSTAR_TX ? 1u : 0u,
-		d->tx, (d->flags & RADIO_DSTAR_NO_CALL) != 0, v->tx_deny);
+#if CONFIG_DSTAR_TX
+	dl_text(t, "dstar.tx.built=1\ndstar.tx=%u\ndstar.tx.no_call=%u\ndstar.tx.deny=%u\n", d->tx,
+		(d->flags & RADIO_DSTAR_NO_CALL) != 0, v->tx_deny);
+#else
+	dl_text(t, "dstar.tx.built=0\ndstar.tx.deny=%u\n", v->tx_deny);
+#endif
 	radio_dstar_stats(&c);
 	dl_text(t, "dstar.begins=%u\ndstar.begin_fails=%u\ndstar.rx_calls=%u\ndstar.rx_chunks=%u\n",
 		(unsigned)c.begins, (unsigned)c.begin_fails, (unsigned)c.air.rx_calls, (unsigned)c.air.rx_chunks);
@@ -44,9 +48,11 @@ void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t)
 		(unsigned)c.v_frames, (unsigned)c.v_bad, (unsigned)c.v_bits, (unsigned)c.v_concealed,
 		(unsigned)c.v_underruns);
 	dl_text(t, "dstar.v_overflows=%u\n", (unsigned)c.v_overflows);
+#if CONFIG_DSTAR_TX
 	// Transmissions, voice frames the encoder had none ready for (silence sent), the provider's underruns, symbols sent
 	dl_text(t, "dstar.tx_calls=%u\ndstar.tx_filler=%u\ndstar.tx_underruns=%u\ndstar.tx_syms=%u\n",
 		(unsigned)c.air.tx_calls, (unsigned)c.air.tx_filler, (unsigned)c.air.tx_underruns, (unsigned)c.air.tx_syms);
+#endif
 #else
 	(void)v;
 	dl_text(t, "dstar.built=0\n");

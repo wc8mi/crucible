@@ -297,17 +297,13 @@ void dstar_engine_view(const dstar_engine_t *e, dstar_engine_view_t *out)
 	out->stats = e->stats;
 }
 
+#if CONFIG_DSTAR_TX
 bool dstar_engine_tx_prepare(dstar_engine_t *e, const dstar_header_t *h, const dstar_tx_data_t *d)
 {
 	if (!air_voice_tx_can(&e->av, true))
 		return false;
-#if CONFIG_DSTAR_TX
 	if (air_voice_tx_begin(&e->av))
 		dstar_tx_begin(&e->tx, h, d);
-#else
-	(void)h;
-	(void)d;
-#endif
 	return air_voice_tx_prime(&e->av);
 }
 
@@ -335,3 +331,4 @@ void dstar_engine_tx_clear(dstar_engine_t *e)
 {
 	air_voice_tx_clear(&e->av);
 }
+#endif	// CONFIG_DSTAR_TX
