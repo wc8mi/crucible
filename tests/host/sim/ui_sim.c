@@ -49,6 +49,7 @@
 //   dstarrx:<my>,<ur>[,<suffix>[,<rpt1>[,<msg>[,<lat_e7>,<lon_e7>]]]]  a D-STAR call (CONFIG_DSTAR builds; _ = space):
 //                       rpt1 "-" for a direct call; dstarend ends it
 //   chkind:<n>,p25|nxdn|ysf|m17|dstar[,<name>]  a stored digital channel, with an optional name (_ = space)
+//   sattrack:<i>        a satellite session for record i on the channel on view, the screen left as it is
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
@@ -2969,6 +2970,8 @@ bool ui_svc_satellite_select(uint8_t index)
 	return true;
 }
 
+static bool dual_paused;	// a session paused dual watch (radio_sm_satellite_prepare); sim_reset clears it
+
 bool ui_svc_satellite_track(bool enabled, uint8_t index)
 {
 	if (!enabled && sim_satellite_stop_fails)
@@ -2980,7 +2983,6 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 	// The radio core's session (satellite.md, Mode and power): FM at the top level from the start, then the channel
 	// as it was, a power chosen during the session undone
 	static uint8_t saved_mode, saved_power, saved_temp;
-	static bool dual_paused;
 	if (enabled && !satellite_view.tracking.tracking && view.scan != 0u) {
 		// radio_sm_satellite_prepare: a scan stops, dual watch pauses until the session ends
 		dual_paused = view.scan == 3u;
@@ -3008,6 +3010,8 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 	}
 	satellite_view.tracking.tracking = enabled;
 	satellite_view.tracking.index = index;
+	view.sat_session = enabled;	// on the channel on view: the screens name the satellite (u124)
+	view.sat_index = index;
 	satellite_view.tracking.status = enabled ? (sim_satellite_path_pending || sim_satellite_future_pass ? 2u : 3u) : 0u;
 	satellite_view.tracking.nominal_rx_hz = enabled ? 145000000u : 0u;
 	satellite_view.tracking.nominal_tx_hz = enabled ? 435000000u : 0u;
@@ -3429,6 +3433,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_clock_src = CLOCK_SRC_NONE;
 #endif
 	memset(&satellite_view, 0, sizeof satellite_view);
+	dual_paused = false;
 #endif
 	vfo_mode = RADIO_MODE_FM;	// a fresh VFO
 	vfo_cc = vfo_ts = 1;
@@ -5368,6 +5373,12 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "satnopasses") == 0) {
 		sim_satellite_no_passes = true;
+		return true;
+	}
+	if (strcmp(t, "sattrack") == 0 && arg != NULL) {	// a session on the channel on view, whatever screen is open
+		ui_svc_satellite_track(true, (uint8_t)atoi(arg));
+		changed();
+		advance(100);
 		return true;
 	}
 	if (strcmp(t, "satstopfail") == 0) {

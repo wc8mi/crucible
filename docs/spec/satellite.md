@@ -226,6 +226,11 @@ changes it for the rest of the session, through LOS. Leaving restores exactly wh
 tones, frequencies and power, a temporary power level from before the session included, and in the VFO its own level.
 `radioCoreTest` checks each mode and the power cases (`test_satellite_from_digital`, `test_satellite_power`).
 
+While the session runs on the channel on view, `radio_view_t.sat_session` is set and `sat_index` names the tracked
+record. The screens show that record's name in place of the channel's (`ui_channel_name`): Home, Large text, the
+selected dual watch pane and the Quick title. A channel named for another mode no longer reads as that mode running.
+`uiFlowTestSatellite` checks each place.
+
 ### Scan and dual watch
 
 A scan moves the receiver, so the service refuses a channel while one runs. A Track request first calls

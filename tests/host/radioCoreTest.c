@@ -1189,6 +1189,7 @@ static void sat_from_mode(uint8_t mode)
 	sat_pass(SATELLITE_TRACKING_VISIBLE);
 	poll_for(4 * RADIO_POLL_MS);
 	CHECK(sm.satellite_view.tracking && sm.view.channel_number == 3);
+	CHECK(sm.view.sat_session && sm.view.sat_index == 2u);	// the screens name the satellite (u124)
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.bw == RADIO_BW_12K5);
 	CHECK(hw_mode == RADIO_MODE_FM && !sat_digital_running());
 	CHECK(hw.rx_hz == 437800000u && hw.rx_bw == RADIO_BW_12K5);
@@ -1202,7 +1203,7 @@ static void sat_from_mode(uint8_t mode)
 
 	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
 	poll_for(4 * RADIO_POLL_MS);
-	CHECK(!sm.satellite_view.tracking && sm.view.channel_number == 3);
+	CHECK(!sm.satellite_view.tracking && sm.view.channel_number == 3 && !sm.view.sat_session);
 	CHECK(sm.view.ch.mode == before.mode && sm.view.ch.bw == before.bw);
 	CHECK(sm.view.ch.rx_hz == before.rx_hz && sm.view.ch.tx_hz == before.tx_hz);
 	CHECK(memcmp(&sm.view.ch.rx_tone, &before.rx_tone, sizeof before.rx_tone) == 0);

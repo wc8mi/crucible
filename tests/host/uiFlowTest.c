@@ -320,6 +320,19 @@ static const flow_t flows[] = {
 	  "screen=home sattracking=0", 1, false },
 	{ "Satellite tracking survives quick settings", "ok 6 9 ok", "quick back",
 	  "screen=satellite sattracking=1", 2, false },
+	// A session names the satellite where the channel's name was (u124): a channel named for its own mode ("Club P25")
+	// read as that mode still running through the pass
+	{ "Quick names the satellite in a pass", "ok 6 9 ok", "quick",
+	  "screen=quick sattracking=1 shows=ISS hides=COUNTY_DMR", 1, false },
+	{ "Quick names the channel again after the pass", "ok 6 9 ok long:back", "quick",
+	  "screen=quick sattracking=0 shows=COUNTY_DMR hides=ISS", 1, false },
+	{ "Home names the satellite during a session", "", "sattrack:2",
+	  "screen=home shows=SO-50 hides=COUNTY_DMR", 0, false },
+	{ "Large text Home names the satellite during a session",
+	  "ok 7 2 down down down down down ok long:back", "sattrack:2",
+	  "screen=home shows=SO-50 hides=COUNTY_DMR", 0, false },
+	{ "Dual watch names the satellite on the selected pane", "quick 7", "sattrack:2",
+	  "screen=home shows=SO-50 hides=COUNTY_DMR", 0, false },
 	// A key set to Satellite (KEYFN_SATELLITE, Regula u112): the pass list, Back where the user was; while tracking,
 	// back down to the live screen; on a satellite screen, Home
 	{ "A Satellite key mapped as a CPS would", "keyfn:0,26", "", "screen=home", 0, false },
@@ -555,7 +568,7 @@ static const flow_t flows[] = {
 	  "dstarrx:N1ABC,CQCQCQ", "screen=home dual=1 shows=N1ABC hides=No_tone hides=FM_signal", 0, false },
 #endif
 	{ "Dual FM signal on B", "quick 7 ctx 3 2 ok wait:3000 tune:b", "fmrx",
-	  "screen=home dual=1 shows=B_Base_repeater shows=FM_signal", 0, false },
+	  "screen=home dual=1 shows=B_COUNTY_DMR shows=FM_signal", 0, false },
 	{ "Dual transmit: TALKING and the time", "quick 7 ctx 3 5 ok wait:3000", "pttdown wait:2000",
 	  "screen=home dual=1 shows=TALKING shows=0:0", 1, false },
 	{ "Dual call on A, then B, then equal panes", "quick 7 ctx 3 5 ok wait:3000 tune:a",
