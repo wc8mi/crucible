@@ -60,6 +60,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.9.0, not released yet
 
+- **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each
+  key the radio lets you assign, a press and a long press. The rows are the keys of the radio connected, else of the
+  radio the codeplug is made for, else of the radio picked there. Each list offers only what that radio's firmware has.
+  **Write to Radio** lists the keys a write changes before it starts. Radios now report how many key functions their
+  firmware knows (debug link VERSION `keys=`); a radio with older firmware is offered the functions of v0.8.0.
+
 - **Mic input auto learns on FM too** (Regula u109). On the DM-32UV, FM transmit now feeds Mic input auto
   the same way digital voice does: a clipped microphone steps **Mic input** down at once, and quiet or loud speech
   moves it a step a second toward about -25 dBFS. A radio used only on FM now finds its level. Other radios still
