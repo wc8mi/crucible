@@ -126,9 +126,21 @@ void hotspot_set_alt(const hotspot_alt_t *alt);
 void hotspot_set_alt_priority(const hotspot_alt_t *alt);
 // The second RSSI byte after an uplink burst (the AT1846S raw scale, docs/spec/mmdvm-protocol.md 5.4); false: unknown
 bool hotspot_rssi_byte(int16_t rssi_dbm, uint8_t *raw);
-// A cap on SET_FREQ's RF level (the split duplex TX half's power cap); 0 or 255: none
+// A cap on SET_FREQ's RF level (the split duplex TX half's power cap); 0 or 255: none. The guard's cap below
+// still applies
 void hotspot_set_power_cap(uint8_t cap);
 #endif
+
+// ---- The transmit guard (docs/spec/mmdvm-protocol.md 2.12) ----
+// A radio made for push-to-talk heats up as a hotspot or repeater. Every role but a split duplex TX half (which has
+// its own, split-duplex.md 5.6) is held to the same limits: SET_FREQ's RF level capped at power_cap, one key-up at most
+// max_key_s long, then cooldown_s without a key-up, during which host frames are NAKed and the SFR does not repeat.
+// The defaults are the split guard's; a board may give its own (board_t.hotspot_*), from a test on a dummy load
+#define HOTSPOT_GUARD_POWER_CAP		64	// about 25 %: the lowest step on most boards
+#define HOTSPOT_GUARD_MAX_KEY_S		180
+#define HOTSPOT_GUARD_COOLDOWN_S	20
+// 0 in any argument: its default. Set after hotspot_init()
+void hotspot_set_guard(uint8_t power_cap, uint16_t max_key_s, uint8_t cooldown_s);
 bool hotspot_alt_active(void);
 // The SFR mode (the other mode, not a split role) repeats right now. Read from its state each call, safe from an
 // interrupt (the board asks it as it keys each burst: hal_radio_t.dmr_direct_query)
@@ -168,6 +180,7 @@ typedef struct {
 	uint32_t src, dst;	// the last call's IDs (either direction), 0 = none yet
 	bool group;		// that call was a group call
 	bool from_net;		// that call came from the host
+	bool cooling;		// the transmit guard's cool-down: nothing keys up
 } hotspot_view_t;
 void hotspot_get_view(hotspot_view_t *v);
 
@@ -178,6 +191,7 @@ typedef struct {
 	uint32_t cwid_requests, cwid_unsent;	// SEND_CWID accepted; of those, not keyed (no cw_id op, or it refused)
 	uint32_t enter_attempts;		// hotspot_start() calls that asked the radio (all sessions since boot)
 	uint32_t starts, stops;			// the modem taken / given back (sessions since boot)
+	uint32_t guard_trips;			// key-ups the transmit guard cut off at max_key_s
 } hotspot_stats_t;
 void hotspot_get_stats(hotspot_stats_t *s);
 

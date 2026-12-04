@@ -399,6 +399,23 @@ Hosts only send FM_PARAMS1-4 when FM is configured. The
 ACK and ignore them even without FM, so a misconfigured host still starts.
 D-Star, YSF, P25, NXDN, M17 and POCSAG data: NAK 2.
 
+### 2.15 The transmit guard
+
+A radio made for push-to-talk is not made for a hotspot's or a repeater's duty cycle. The simplex engine and the SFR
+(sfr.md) are held to the same limits as the split duplex TX half ([split-duplex.md](split-duplex.md) 5.6), which keeps
+its own guard:
+
+| Limit | Default | What |
+|---|---|---|
+| Power cap | 64 (about 25 %: the lowest step on most boards) | SET_FREQ's RF level (2.7) is capped, FF too. The split TX half's own cap applies under it, never above it |
+| Longest key-up | 180 s | One key-up of the simplex engine or the SFR (its hang included) is cut off after it: the transmission is aborted and what is queued dropped |
+| Cool-down | 20 s | After a cut-off: host DMR frames are NAKed with 2, GET_STATUS shows no space, SEND_CWID keys nothing, and the SFR does not repeat. What is heard still goes up |
+
+A board gives its own limits from a test on a dummy load at repeater duty (`board_t.hotspot_power_cap`,
+`hotspot_max_key_s`, `hotspot_cooldown_s`; 0 = the default); its hardware page records the test. The debug link shows
+`hs.cooling` and `hs.guard_trips` (debuglink.md, section 5). A host that keeps a repeater up for long hangs should drop
+the key between calls.
+
 ## 3. Handshake and timing
 
 ### 3.1 Standard host startup

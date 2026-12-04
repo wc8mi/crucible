@@ -92,7 +92,7 @@ static const hotspot_alt_t *alt;	// another mode on the modem (the SFR), when bu
 
 #if CONFIG_HOTSPOT_SPLIT
 static const hotspot_alt_t *alt_prio;	// ... and one ahead of it (the split duplex roles)
-static uint8_t power_cap = 255;		// the split duplex TX half's cap on the RF level
+static uint8_t power_cap = 255;		// the split duplex TX half's cap on the RF level (the guard's still applies)
 
 // The other mode active now, the priority one first
 static const hotspot_alt_t *alt_cur(void)
@@ -110,20 +110,36 @@ static bool alt_on(void)
 	return (a != NULL) && running && a->active();
 }
 
-static uint8_t level_capped(uint8_t level)
-{
-	return (level < power_cap) ? level : power_cap;
-}
 #define ALT		(alt_cur())
-#define LEVEL(l)	(level_capped(l))
 #else
 static bool alt_on(void)
 {
 	return (alt != NULL) && running && alt->active();
 }
 #define ALT		alt
-#define LEVEL(l)	(l)
 #endif
+
+// The transmit guard (hotspot.h): its limits, and the key-up it is timing
+static uint8_t guard_cap = HOTSPOT_GUARD_POWER_CAP;
+static uint32_t guard_max_ms = HOTSPOT_GUARD_MAX_KEY_S * 1000u;
+static uint32_t guard_cool_ms = HOTSPOT_GUARD_COOLDOWN_S * 1000u;
+static bool guard_keyed;		// a key-up is being timed, since guard_key_ms
+static uint32_t guard_key_ms;
+static bool guard_cooling;		// the cool-down, until guard_cool_end
+static uint32_t guard_cool_end;
+
+static uint8_t level_capped(uint8_t level)
+{
+	uint8_t cap = guard_cap;
+
+#if CONFIG_HOTSPOT_SPLIT
+	if (power_cap < cap) {
+		cap = power_cap;
+	}
+#endif
+	return (level < cap) ? level : cap;
+}
+#define LEVEL(l)	(level_capped(l))
 
 static void changed(void)
 {
@@ -398,6 +414,16 @@ void hotspot_up_lost(uint8_t command)
 
 // ---- Setup ----
 
+void hotspot_set_guard(uint8_t cap, uint16_t max_key_s, uint8_t cooldown_s)
+{
+	guard_cap = (cap != 0) ? cap : HOTSPOT_GUARD_POWER_CAP;
+	guard_max_ms = (uint32_t)((max_key_s != 0) ? max_key_s : HOTSPOT_GUARD_MAX_KEY_S) * 1000u;
+	guard_cool_ms = (uint32_t)((cooldown_s != 0) ? cooldown_s : HOTSPOT_GUARD_COOLDOWN_S) * 1000u;
+	if (running && (radio->set_power != NULL)) {
+		radio->set_power(LEVEL(rf_level));
+	}
+}
+
 void hotspot_set_radio(const hotspot_radio_ops_t *ops)
 {
 	radio = ops;
@@ -458,6 +484,9 @@ void hotspot_init(const hal_dmr_modem_t *m, hotspot_send_fn send)
 #if CONFIG_HOTSPOT_SPLIT
 	power_cap = 255;
 #endif
+	hotspot_set_guard(0, 0, 0);
+	guard_keyed = false;
+	guard_cooling = false;
 	enter_tried = false;
 	uplink_on = true;
 	memset(&stats, 0, sizeof(stats));
@@ -538,6 +567,7 @@ void hotspot_stop(void)
 	running = false;
 	stats.stops++;
 	reset_all();
+	guard_keyed = false;	// the cool-down goes on: a new session can't skip it
 	view.running = false;
 	view.transmitting = false;
 	view.receiving = false;
@@ -647,6 +677,9 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 	uint8_t index;
 
 	stats.net_frames++;
+	if (guard_cooling) {
+		return MMDVM_NAK_WRONG_MODE;	// as the split TX half NAKs in its cool-down (split-duplex.md 5.6)
+	}
 	if (c & MMDVM_DMR_SYNC_DATA) {
 		uint8_t dt = c & 0x0F;
 		uint8_t info[12];
@@ -780,7 +813,7 @@ void hotspot_set_uplink(bool on)
 bool hotspot_cwid(const uint8_t *callsign, uint8_t len)
 {
 	stats.cwid_requests++;
-	if (running && (radio->cw_id != NULL) && radio->cw_id((const char *)callsign, len)) {
+	if (running && !guard_cooling && (radio->cw_id != NULL) && radio->cw_id((const char *)callsign, len)) {
 		return true;
 	}
 	stats.cwid_unsent++;
@@ -1097,6 +1130,53 @@ static void handle_event(const queued_event_t *e, uint32_t now_ms)
 	}
 }
 
+// The transmit guard: true while it holds the radio unkeyed (the cool-down). A split role times its own key-ups
+static bool guard_poll(uint32_t now_ms)
+{
+#if CONFIG_HOTSPOT_SPLIT
+	if ((alt_prio != NULL) && alt_prio->active()) {
+		guard_keyed = false;
+		return false;
+	}
+#endif
+	if (guard_cooling) {
+		if ((int32_t)(now_ms - guard_cool_end) < 0) {
+			return true;
+		}
+		guard_cooling = false;
+		view.cooling = false;
+		changed();
+	}
+	if (!hotspot_transmitting()) {
+		guard_keyed = false;
+		return false;
+	}
+	if (!guard_keyed) {
+		guard_keyed = true;
+		guard_key_ms = now_ms;
+		return false;
+	}
+	if ((uint32_t)(now_ms - guard_key_ms) < guard_max_ms) {
+		return false;
+	}
+	// Too long: unkey now and drop what is queued. The SFR stops (its poll starts it again after the cool-down)
+	stats.guard_trips++;
+	if (alt_on()) {
+		ALT->stopped();
+	} else {
+		if (tx_state != TX_IDLE) {
+			modem->tx_abort();
+		}
+		reset_tx();
+	}
+	guard_keyed = false;
+	guard_cooling = true;
+	guard_cool_end = now_ms + guard_cool_ms;
+	view.cooling = true;
+	changed();
+	return true;
+}
+
 void hotspot_poll(uint32_t now_ms)
 {
 	poll_ms = now_ms;
@@ -1108,6 +1188,15 @@ void hotspot_poll(uint32_t now_ms)
 		__sync_synchronize();
 		handle_event(&events[ev_out], now_ms);
 		ev_out = (uint8_t)((ev_out + 1) % EVENT_QUEUE);
+	}
+	if (guard_poll(now_ms)) {
+		// The cool-down: nothing keys up (no SFR poll, no feed), what is heard still goes up
+		if (hotspotUplinkLost(&up, now_ms)) {
+			send_lost();
+		}
+		view.transmitting = hotspot_transmitting();
+		view.receiving = hotspot_carrier();
+		return;
 	}
 #if CONFIG_HOTSPOT_SPLIT
 	if (alt_prio != NULL) {
@@ -1151,6 +1240,9 @@ uint8_t hotspot_space(void)
 	int data = hotspotDataSpace();
 	int s = (voice < data) ? voice : data;
 
+	if (guard_cooling) {
+		return 0;	// the host waits out the cool-down
+	}
 	s -= SPACE_MARGIN;
 	if (enq_open) {
 		s--;		// room for the terminator we may have to add (a new call's header)

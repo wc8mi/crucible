@@ -1073,7 +1073,7 @@ static void test_tx_half(void)
 		host(MMDVM_GET_STATUS, NULL, 0);
 		run_ms(250);
 	}
-	CHECK(!ssim.bs && !ssim.keyed && (power_set == 255));
+	CHECK(!ssim.bs && !ssim.keyed && (power_set == HOTSPOT_GUARD_POWER_CAP));	// the guard's cap, no longer the role's
 	host(MMDVM_GET_STATUS, NULL, 0);
 	s = last_out(MMDVM_GET_STATUS);
 	CHECK(s[7] == 0);			// simplex again: no slot 1 space

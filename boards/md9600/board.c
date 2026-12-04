@@ -175,6 +175,13 @@ const board_t board = {
 #if CONFIG_DEBUGLINK
 	.view_line = md9600_view_line,
 #endif
+#if CONFIG_HOTSPOT
+	// The hotspot's transmit guard (hardware-md9600.md 17): placeholders, the core's defaults, until they are set from
+	// Dave's dummy-load test (ADR 013 D7, step 6). No release of the repeater image before that
+	.hotspot_power_cap = 64,
+	.hotspot_max_key_s = 180,
+	.hotspot_cooldown_s = 20,
+#endif
 #if CONFIG_USB
 	.host_port = &usb_cdc_stream,
 #if CONFIG_NET_PPP
