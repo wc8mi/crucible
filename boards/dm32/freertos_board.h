@@ -11,7 +11,8 @@
 // about 0.6 KB more from that heap when enabled. The remaining estimate exceeds the 2 KB
 // tests/hil/test_task_stacks.py asks for (the air MTU's 64-burst lists took the last
 // 1 KB from 34, the talk permit before keying 0.5 KB from 33). The debug link's tasks view reports the least free since
-// start (tasks.heap_min_free)
-#define configTOTAL_HEAP_SIZE	(32 * 1024 + 512)
+// start (tasks.heap_min_free). The platform's larger stacks for link-time inlining (platform.mk, 1,128 bytes) come on
+// top, from the SRAM LTO frees: 33.75 KB
+#define configTOTAL_HEAP_SIZE	(33 * 1024 + 768)
 
 #endif

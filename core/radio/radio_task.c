@@ -57,8 +57,13 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define RADIO_TASK_PRIORITY	4
+// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin). A platform whose
+// compiler builds deeper frames (link-time inlining) sets its own (platform.mk)
+#ifndef RADIO_TASK_STACK_DMR
+#define RADIO_TASK_STACK_DMR	776
+#endif
 #if CONFIG_DMR
-#define RADIO_TASK_STACK	776	// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin)
+#define RADIO_TASK_STACK	RADIO_TASK_STACK_DMR
 #else
 #define RADIO_TASK_STACK	512	// words
 #endif
