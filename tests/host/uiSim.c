@@ -202,6 +202,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "satellite", "ok 6 9 ok" },
 	{ "satellite_passes_predicting", "satpredict ok 6 9" },
 	{ "satellite_tle_text", "ok 6 9 ok ctx" },
+	// A session names the satellite, not the channel, and runs it as FM (u124). The default channel (DMR): the
+	// layout check runs each shot again with worst-case content, where a stand-in P25 record (chkind) has no room
+	{ "satellite_home", "sattrack:2" },
+	{ "satellite_quick", "ok 6 9 ok quick" },	// TX freq: the uplink, not a 290 MHz offset (u128)
 #endif
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
@@ -302,7 +306,7 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "volume_muted", "softvol volkey down down down down down down down down" },
 	{ "hotspot", "hotspot:on" },
-#if CONFIG_HOTSPOT_M17
+#if CONFIG_HOTSPOT_AIR
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
 #endif
 };
@@ -408,7 +412,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_settings_range", "ok 7 7 down down ok 9 9 ok" },
 	{ "w_hotspot", "hotspot:on" },
 	{ "w_hotspot_tx", "hotspot:on pttdown" },
-#if CONFIG_HOTSPOT_M17
+#if CONFIG_HOTSPOT_AIR
 	{ "w_hotspot_m17", "hotspot:m17" },
 #endif
 };

@@ -6,7 +6,7 @@
 
 [English](README.md) · **简体中文**
 
-**KF8S 为四款 DMR 电台制作的实验性固件。** Crucible 是 [RadioFoundry](https://github.com/radiofoundry/radiofoundry)
+**KF8S 为六款 DMR 电台制作的实验性固件。** Crucible 是 [RadioFoundry](https://github.com/radiofoundry/radiofoundry)
 的下游版本：同一套 MIT 许可的核心，只保留我们使用的电台，并按我们的偏好调整。
 
 > [!IMPORTANT]
@@ -15,7 +15,7 @@
 
 ## Crucible 是什么
 
-- **子集。** 只支持下面列出的四款电台，以及已暂停开发的 DB25-D PRO。RadioFoundry 支持的其他电台在这里不构建、不测试。
+- **子集。** 只支持下面列出的六款电台，其中一款为实验性。RadioFoundry 支持的其他电台在这里不构建、不测试。
 - **有主见。** 开启我们需要的功能，部分默认设置不同，改动先在我们的电台上运行。差异见[更新日志](docs/kf8sfork/CHANGELOG.md)。
 - **下游。** 我们定期合并 RadioFoundry 的主分支。每个版本都注明包含的 RadioFoundry 提交。
 - **实验性。** 版本只在我们的电台上测试过，没有覆盖所有硬件版本。请保留备份。
@@ -28,10 +28,12 @@
 | Baofeng DM-1701、Retevis RT84 |
 | TYT MD-UV380、MD-UV390、Retevis RT3S |
 | TYT MD-9600、Retevis RT90（车载） |
+| Radioddity DB25-D PRO、Kydera CDR-300UV（车载） |
+| Baofeng DM-36（实验性） |
 
 > [!WARNING]
-> **Radioddity DB25-D PRO：实验性，开发已暂停。** 它有许多已知问题。在恢复开发之前，v0.5.1 是它的最后一个固件：
-> 之后的版本和 CI 不再包含它。烧录工具仍为它提供 v0.5.1 及更早的版本，代码插件编辑器仍可读写它，但部分功能可能无法正常工作。
+> **Baofeng DM-36：实验性。** 每个版本都包含它，但它有已知问题：仍需 RadioFoundry 方面的后续工作，扬声器有明显的底噪。
+> 只有在你接受这些问题时才在它上面安装 Crucible。烧录工具、代码插件编辑器和发布说明都以同样方式标注它。
 
 各电台的详细状态见[英文 README](README.md#radios)。
 

@@ -1048,11 +1048,10 @@ uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
 # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
 UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z A-Z)=1)
-# The M17 hotspot's screen state (CONFIG_HOTSPOT_M17) is in the gallery: the switch needs the air interface on, AES
-# off so that no other screen changes
-uiSim: UIFLAGS += -DCONFIG_HOTSPOT_M17=1 -DCONFIG_AIR=1 -DCONFIG_AIR_AES=0
-# ... and in the UI flows
-uiFlowTest: UIFLAGS += -DCONFIG_HOTSPOT_M17=1
+# The hotspot screen with a raw air mode holding the radio (CONFIG_HOTSPOT_AIR, the screen's fields; no mode is linked)
+# is in the gallery (as M17) and in the UI flows
+uiSim: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
+uiFlowTest: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiSim: uiSim.c $(UIDEPS) $(CJK)
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
 		-DCONFIG_MIC_AUTO=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz

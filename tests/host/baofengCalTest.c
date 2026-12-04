@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The Baofeng factory calibration decoder (drivers/cal/baofeng) on a synthetic factory page in a fake data flash:
 // page search, the three pieces, BCD frequency tables, K values, modulation balance, PA drive interpolation and
 // power levels, the L / M / H diagnostics text, and the fallbacks (docs/spec/hardware-dm32.md 11); the DM-1801 Pro's
@@ -127,6 +128,36 @@ static void test_values(void)
 	test_drive_text();
 }
 
+// A board's own PA row bytes over the factory rows (bf_cal_power_own, power tuning): 0 keeps the factory byte, the
+// other band and bf_cal_tx_byte stay factory, NULL is back to factory; the rows' points and factory bytes
+static void test_own(void)
+{
+	static uint8_t uhf[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS], vhf[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS];
+	bf_cal_power_points_t p;
+	uint8_t v = 0;
+	CHECK(bf_cal_power_point_hz(BF_CAL_VHF, 1) == 145500000u && bf_cal_power_point_hz(BF_CAL_UHF, 4) == 470000000u);
+	CHECK(bf_cal_power_point_hz(2, 0) == 0 && bf_cal_power_point_hz(BF_CAL_VHF, 5) == 0);
+	CHECK(bf_cal_power_factory(BF_CAL_UHF, 2, 4, &v) && v == 104);
+	CHECK(bf_cal_power_factory(BF_CAL_VHF, 0, 0, &v) && v == 20);
+	CHECK(!bf_cal_power_factory(BF_CAL_VHF, 3, 0, &v) && !bf_cal_power_factory(BF_CAL_VHF, 0, 5, &v));
+	uint8_t tx_high = bf_cal_tx_byte(435000000u, BF_ROW_PA_HIGH);
+	uhf[2 * 5 + 2] = 110;	// UHF high at 435 MHz
+	vhf[0] = 30;		// VHF low at 136 MHz
+	bf_cal_power_own(BF_CAL_UHF, uhf);
+	bf_cal_power_own(BF_CAL_VHF, vhf);
+	CHECK(bf_cal_power(435000000u, &p) && p.low == 192 && p.mid == 832 && p.high == 1760);
+	CHECK(bf_cal_power(426250000u, &p) && p.high == (1616 + 1760) / 2);	// interpolated to the own point
+	CHECK(bf_cal_power(130000000u, &p) && p.low == 480 && p.mid == 960);
+	CHECK(bf_cal_power(145500000u, &p) && p.low == 336);			// a factory point of the band
+	CHECK(bf_cal_power_factory(BF_CAL_UHF, 2, 2, &v) && v == 102);	// the factory byte still reads
+	CHECK(bf_cal_tx_byte(435000000u, BF_ROW_PA_HIGH) == tx_high);
+	bf_cal_power_own(BF_CAL_UHF, NULL);
+	bf_cal_power_own(BF_CAL_VHF, NULL);
+	bf_cal_power_own(2, uhf);	// an unknown band: ignored
+	CHECK(bf_cal_power(435000000u, &p) && p.high == 1632);
+	CHECK(bf_cal_power(130000000u, &p) && p.low == 320);
+}
+
 // The DM-1801 Pro's own lookup (bf_cal_tx_byte, hardware-dm1801pro.md 6.4) on a page with TX point lists that differ
 // from the even steps (155.5 MHz, not 155), clamping to the band limits and the three-byte register 0x40 row
 static void test_tx_byte(void)
@@ -217,6 +248,7 @@ int main(void)
 	have_page = true;
 	CHECK(bf_cal_load(&flash, COPY_ADDR) && strcmp(bf_cal_source(), "factory") == 0);
 	test_values();
+	test_own();
 
 	// No factory page: the decoded copy, only with the right header
 	have_page = false;

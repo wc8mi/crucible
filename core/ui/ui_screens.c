@@ -1228,14 +1228,27 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	if (v->temporary)
 		avail -= L->medium->w;
 	const font_t *nf = L->large;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	const char *name = ui_channel_name(v);
+	if (gfx_text_width(nf, name) > avail)
 		nf = L->medium;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	if (gfx_text_width(nf, name) > avail)
 		nf = L->small;
-	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
+	gfx_text_fit(nf, name, avail, fit, sizeof fit);
 	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
 	if (v->temporary)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
+}
+
+// Where a channel's TX goes, after its RX frequency: a repeater's offset ("+600k"), or in a satellite session the
+// uplink itself after the arrow PTT shows ("\x82" 435.0036): a 290 MHz "offset" read as a fault (u128)
+static void sb_tx_after_rx(sbuf_t *b, const radio_view_t *v)
+{
+	if (v->sat_session) {
+		sb_str(b, GLYPH_ARROW);
+		sb_freq(b, v->ch.tx_hz);
+		return;
+	}
+	sb_split(b, v->ch.rx_hz, v->ch.tx_hz);
 }
 
 static void draw_talk(const radio_view_t *v, bool label_first)
@@ -1369,11 +1382,11 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_str(&b, " MHz");
 		if (!arrow && v->ch.tx_hz != v->ch.rx_hz) {
 			sb_chr(&b, ' ');
-			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+			sb_tx_after_rx(&b, v);
 			sb_str(&b, TEXT_ALT_NEXT);
 			sb_freq(&b, hz);
 			sb_chr(&b, ' ');
-			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+			sb_tx_after_rx(&b, v);
 		}
 		sb_str(&b, TEXT_ALT_NEXT);
 		sb_freq(&b, hz);
@@ -3418,7 +3431,7 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
-		sb_str(&b, v->ch.name);
+		sb_str(&b, ui_channel_name(v));
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
 	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
@@ -3721,8 +3734,9 @@ static int dual_pill_w(const char *word)
 // The channel number's font next to a name in f: medium beside the large font, else the name's
 static const font_t *dual_num_font(const font_t *f) { return f == ui_layout.large ? ui_layout.medium : f; }
 
-// The pane's first-row text: the channel name, the VFO's frequency, or the selected VFO's typed digits
-static void dual_name(const ui_state_t *s, int i, char *buf, size_t len)
+// The pane's first-row text: the channel name, the VFO's frequency, or the selected VFO's typed digits. A satellite
+// session pauses the watch on the selected pane's channel: that pane names the satellite (ui_channel_name)
+static void dual_name(const radio_view_t *v, const ui_state_t *s, int i, char *buf, size_t len)
 {
 	const ui_dual_pane_t *p = &s->dual.pane[i];
 	if (p->vfo && s->entry && s->dual.sel == i) {
@@ -3734,12 +3748,12 @@ static void dual_name(const ui_state_t *s, int i, char *buf, size_t len)
 	if (p->vfo)
 		sb_freq(&b, p->rx_hz);
 	else
-		sb_str(&b, p->name);
+		sb_str(&b, v->sat_session && s->dual.sel == i ? ui_channel_name(v) : p->name);
 }
 
 // The largest font up to the layout's name font in which pane i's name fits whole next to its number and the
 // widest pill (PTT)
-static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf)
+static const font_t *dual_name_font(const radio_view_t *v, const ui_state_t *s, int i, const font_t *nf)
 {
 	const ui_layout_t *L = &ui_layout;
 	const ui_dual_pane_t *p = &s->dual.pane[i];
@@ -3748,7 +3762,7 @@ static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf
 	sbuf_t nb;
 	sb_init(&nb, num, sizeof num);
 	sb_u32(&nb, p->number, 1);
-	dual_name(s, i, buf, sizeof buf);
+	dual_name(v, s, i, buf, sizeof buf);
 	int room = gfx_width() - dual_x0(nf) - dual_pill_w("PTT") - L->small->w / 2 - 1;
 	for (unsigned k = 0; k < 3; k++) {
 		const font_t *f = order[k];
@@ -3899,7 +3913,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	const char *word = tx ? "TX" : "PTT";
 	bool pill3 = false;
 	if ((tx || sel) && ft->detail != NULL) {
-		dual_name(s, i, buf, sizeof buf);
+		dual_name(v, s, i, buf, sizeof buf);
 		int need = gfx_text_width(f, buf);
 		if (!p->vfo) {
 			sb_init(&b, fit, sizeof fit);
@@ -3931,7 +3945,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		x = gfx_text(mf, x, base - mf->ascent, num, quiet || gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
 			mf->w / 2;
 	}
-	dual_name(s, i, buf, sizeof buf);
+	dual_name(v, s, i, buf, sizeof buf);
 	if (tx && p->vfo && !entry) {	// the VFO transmitting: its TX frequency (the view's channel is the selected pane's)
 		sb_init(&b, buf, sizeof buf);
 		sb_freq(&b, v->ch.tx_hz);
@@ -4056,7 +4070,7 @@ static void dual_large(const radio_view_t *v, const ui_state_t *s)
 		sb_str(&b, i ? "B " : "A ");
 		if (p->vfo) {
 			char name[24];
-			dual_name(s, i, name, sizeof name);
+			dual_name(v, s, i, name, sizeof name);
 			sb_str(&b, name);
 		} else
 			sb_str(&b, p->name);
@@ -4452,7 +4466,7 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 		sbuf_t b;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, i ? "B " : "A ");
-		dual_name(s, i, fit, sizeof fit);
+		dual_name(v, s, i, fit, sizeof fit);
 		sb_str(&b, fit);
 		// The collapsed pane's one row: its caller while a call comes in there too (two receivers), else its target
 		const char *row1 = pane->rx ? (pane->caller[0] ? pane->caller : TR(STATE_RECEIVING, "Receiving")) :
@@ -4504,7 +4518,7 @@ __attribute__((noinline)) void ui_draw_home_dual(const radio_view_t *v, const ui
 		dual_choose(L->hint_y - top, gap, &fit, &pad);
 		const dual_fit_t *ft = &fit;
 		const font_t *sm = L->small;
-		const font_t *f0 = dual_name_font(s, 0, ft->name), *f1 = dual_name_font(s, 1, ft->name);
+		const font_t *f0 = dual_name_font(v, s, 0, ft->name), *f1 = dual_name_font(v, s, 1, ft->name);
 		dual_nf = f0->h < f1->h ? f0 : f1;
 		if (dual_nf->h < ft->target->h)
 			dual_nf = ft->target;	// never smaller than the row under it: a long name is shortened instead
@@ -5180,6 +5194,31 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 }
 #endif
 
+const char *ui_channel_name(const radio_view_t *v)
+{
+#if CONFIG_SATELLITE_TLE
+	// A session runs the channel as the satellite's FM for the pass: its name is what the screen is about, and a
+	// channel named for another mode ("Club P25") read as that mode still running. Read once per satellite and
+	// element set, not per draw
+	static uint8_t index = 0xFFu;
+	static uint32_t generation;
+	static satellite_record_brief_t brief;
+	if (v->sat_session) {
+		uint32_t g = ui_svc_satellite_generation();
+		if (index != v->sat_index || generation != g) {
+			index = v->sat_index;
+			generation = g;
+			if (!ui_svc_satellite_summary(index, &brief))
+				brief.name[0] = '\0';
+			brief.name[SATELLITE_RECORD_BRIEF_NAME_MAX] = '\0';
+		}
+		if (brief.name[0] != '\0')
+			return brief.name;
+	}
+#endif
+	return v->ch.name;
+}
+
 // --- Quick settings (3x3 grid, positions match the keypad; a numbered list on 128x64) ---
 
 uint8_t ui_quick_kind(int pos, const radio_view_t *v)
@@ -5313,6 +5352,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_SPLIT:
 		if (editing && s->entry_len > 0) {
 			sb_str(&b, "TX");	// the typed frequency is too wide for a tile: the hint row has it whole
+		} else if (v->sat_session) {
+			// The uplink itself, under "TX freq" (u128), to the kHz: its 10 Hz digits don't fit a tile, and Home's
+			// talk line has them
+			sb_freq(&b, (v->ch.tx_hz + 500u) / 1000u * 1000u);
 		} else {
 			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
 		}
@@ -5498,7 +5541,7 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
 	quick_v = v;
 	quick_s = s;
 	quick_list_focus = s->quick_focus;
-	ui_list_t l = { TR(QUICK_TITLE, "Quick"), v->vfo ? "VFO" : v->ch.name, NULL, NULL, UI_QUICK_TILES,
+	ui_list_t l = { TR(QUICK_TITLE, "Quick"), v->vfo ? "VFO" : ui_channel_name(v), NULL, NULL, UI_QUICK_TILES,
 		quick_list_focus, &top,
 			quick_list_item, NULL, split_hint != NULL ? split_hint :
 				TR(QUICK_HINT, "1-9 change  Hold OK save") };
@@ -5509,7 +5552,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width(), h = gfx_height();
-	const char *name = v->vfo ? "VFO" : v->ch.name;
+	const char *name = v->vfo ? "VFO" : ui_channel_name(v);
 	char label[24];	// a tile's label, and the hint's text after the tiles (one buffer: the ui task's stack is tight)
 	const char *split_hint = quick_split_hint(v, s, label, sizeof label);
 

@@ -129,6 +129,9 @@ Receive:
 Transmit: the mode sends everything on air as symbols, its preamble and end marker included. The framer packs them
 into the provider's chunks, doubles them for `AIR_FIT_RATE_DOUBLED`, and fills the last chunk with idle symbols
 where the provider needs whole chunks.
+A voice engine with no voice frame ready waits while the queue holds more than `tx_lead_ms` plus one chunk, then
+sends filler. The queue counts the provider's symbols, so for `AIR_FIT_RATE_DOUBLED` the lead is counted at twice the
+profile's rate.
 
 ## 6. Sample taps and the soft modem
 

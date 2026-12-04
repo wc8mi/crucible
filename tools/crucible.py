@@ -149,6 +149,9 @@ def variants(root=ROOT, cfg=None):
             raise ValueError("crucible.toml [[variants]] %s: board %r is not in [radios]" % (vid, board))
         if not title or not note:
             raise ValueError("crucible.toml [[variants]] %s: needs a title and a note" % vid)
+        # The Makefile takes config/variants/<id>.mk first: a Crucible variant of the same name would never be read
+        if os.path.isfile(os.path.join(root, "config", "variants", vid + ".mk")):
+            raise ValueError("crucible.toml [[variants]] %s: RadioFoundry's config/variants/ has that name" % vid)
         if any(x["id"] == vid and x["board"] == board for x in out):
             raise ValueError("crucible.toml [[variants]] %s: once per board (%s)" % (vid, board))
         if cfg is None and not os.path.isfile(os.path.join(root, VARIANT_DIR, vid + ".mk")):
@@ -363,7 +366,7 @@ def self_test():
     vcfg = {"radios": {"boards": ["a"]}, "variants": [{"id": "repeater", "board": "a", "title": "Repeater", "note": "N."}]}
     assert variants(cfg=vcfg) == [{"id": "repeater", "board": "a", "title": "Repeater", "note": "N."}]
     assert variants(cfg={"radios": {"boards": ["a"]}}) == []
-    for bad in ({"board": "x"}, {"id": "full"}, {"id": "Rep"}, {"title": ""}, {"note": ""}):
+    for bad in ({"board": "x"}, {"id": "full"}, {"id": "Rep"}, {"title": ""}, {"note": ""}, {"id": "amateur"}):
         try:
             variants(cfg=dict(vcfg, variants=[dict(vcfg["variants"][0], **bad)]))
         except ValueError:

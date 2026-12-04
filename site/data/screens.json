@@ -819,6 +819,18 @@
     "SATELLITE_TLE"
    ]
   },
+  "satellite_home": {
+   "group": "home",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
+  "satellite_quick": {
+   "group": "home",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
   "gps_sky": {
    "group": "tools",
    "needs": [

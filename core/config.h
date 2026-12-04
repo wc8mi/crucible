@@ -436,11 +436,12 @@
 #define CONFIG_P25_TRUNK		0
 #endif
 // The MMDVM hotspot as an M17 modem (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md): raw M17 frames between an
-// M17-capable host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and the air interface
+// M17-capable host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and M17
 #ifndef CONFIG_HOTSPOT_M17
 #define CONFIG_HOTSPOT_M17		0
 #endif
-// The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them
+// The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them. The UI tests set it alone: the
+// hotspot screen's raw mode fields, without a mode linked
 #ifndef CONFIG_HOTSPOT_AIR
 #define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17)
 #endif

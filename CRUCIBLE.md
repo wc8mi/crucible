@@ -111,7 +111,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Part | What |
 |---|---|
 | Boards | Only crucible.toml `[radios]` (and `[[hidden]]`, none now): `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
-| Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
+| Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check), plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
@@ -137,7 +137,8 @@ the wrapper prints how many, the newest one and its date, and how to merge (`too
 building. `build.json` records `upstream`, `upstream_main` and `upstream_behind`, and `crucible_release.py notes` says
 how many newer commits were left out. `--upstream <commit>` pins a different RadioFoundry commit; it must be on
 RadioFoundry's main and in the build. It builds each
-radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), runs each image's stack
+radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), then each
+`[[variants]]` image of that radio (`VARIANT=<id>`, `"variant"` in `build.json`, `rfoundry-<board>-<id>-<version>.bin`), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
 `--voice-pack <file.cvp>` (repeat it for more languages) adds a voice pack under `voice/` in the ZIP, in `SHA256SUMS`,
 in `build.json` `voice` and in the README. Each pack is checked as the radio checks it before anything is built; two

@@ -221,10 +221,24 @@ than identifying the satellite by name or number. This does not change the store
 
 ### Mode and power
 
-The session transmits at the board's top power level (`board.power_count - 1`), as a temporary level. A power key
-changes it for the rest of the session, through LOS. Leaving restores exactly what was there before: mode, bandwidth,
-tones, frequencies and power, a temporary power level from before the session included, and in the VFO its own level.
-`radioCoreTest` checks each mode and the power cases (`test_satellite_from_digital`, `test_satellite_power`).
+The session runs the channel as a plain FM channel: FM, 12.5 kHz, the satellite's tones, and record kind none. A
+channel whose record has a kind (P25, NXDN, YSF, M17, DMR with AES) would otherwise read as parked under FM: the
+squelch never opens, the speaker stays off and PTT is refused. The session transmits at the board's top power level
+(`board.power_count - 1`), as a temporary level. A power key changes it for the rest of the session, through LOS.
+Leaving restores exactly what was there before: mode, record kind, bandwidth, tones, frequencies and power, a
+temporary power level from before the session included, and in the VFO its own level. `radioCoreTest` checks each
+mode from a channel with its record kind, that the downlink opens the squelch, and the power cases
+(`test_satellite_from_digital`, `test_satellite_power`).
+
+While the session runs on the channel on view, `radio_view_t.sat_session` is set and `sat_index` names the tracked
+record. The screens show that record's name in place of the channel's (`ui_channel_name`): Home, Large text, the
+selected dual watch pane and the Quick title. A channel named for another mode no longer reads as that mode running.
+`uiFlowTestSatellite` checks each place.
+
+The TX field gives the uplink itself, not its offset from the downlink (a 290 MHz "split" read as a fault, u128):
+Home's frequency line shows the downlink, then the arrow PTT uses and the uplink (`144.9988 →435.0036`), and the
+Quick **TX freq** value is the uplink to the kHz (`435.004`; a tile has no room for the 10 Hz digits). Outside a
+session both show the offset as before (`sb_split`).
 
 ### Scan and dual watch
 
