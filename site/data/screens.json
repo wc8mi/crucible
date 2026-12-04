@@ -783,6 +783,12 @@
     "HOTSPOT_YSF"
    ]
   },
+  "hotspot_dstar": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_DSTAR"
+   ]
+  },
   "hotspot_info": {
    "group": "tools",
    "needs": [

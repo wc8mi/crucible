@@ -311,6 +311,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
 	{ "hotspot_nxdn", "hotspot:nxdn" },	// the NXDN mode holds the radio: NXDN, its RAN and last call by ID
 	{ "hotspot_ysf", "hotspot:ysf" },	// the YSF mode holds the radio: YSF, its DG-ID and last call by call sign
+	{ "hotspot_dstar", "hotspot:dstar" },	// the D-STAR mode holds the radio: D-STAR, the power and last call (MY, UR)
 #endif
 };
 
@@ -419,6 +420,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_hotspot_m17", "hotspot:m17" },
 	{ "w_hotspot_nxdn", "hotspot:nxdn" },
 	{ "w_hotspot_ysf", "hotspot:ysf" },
+	{ "w_hotspot_dstar", "hotspot:dstar" },
 #endif
 };
 

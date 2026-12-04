@@ -1678,6 +1678,10 @@ static const flow_t flows[] = {
 	// The YSF mode holding the radio: the last call's DG-ID and call signs, nothing of the DMR session's
 	{ "15 YSF hotspot shows its DG-ID and last YSF call", "hotspot:ysf", "",
 	  "screen=hotspot shows=DG-ID_0 shows=JA1YSF shows=ALL hides=CC1 hides=9991234 hides=RAN hides=TG", 0, false },
+	// The D-STAR mode holding the radio: the last call's MY and UR, no access code, nothing of the DMR session's
+	{ "15 D-STAR hotspot shows its last D-STAR call", "hotspot:dstar", "",
+	  "screen=hotspot shows=JA1DST shows=CQCQCQ hides=CC1 hides=9991234 hides=DG-ID hides=RAN hides=CAN hides=TG", 0,
+	  false },
 #endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
@@ -5010,6 +5014,11 @@ int main(int argc, char **argv)
 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 		if (!sim_run("hotspot:ysf expect:screen=hotspot expect:shows=YSF expect:hides=DMR", err, sizeof err)) {
 			printf("FAIL YSF hotspot strip shows YSF: %s\n", err);
+			fails++;
+		}
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:dstar expect:screen=hotspot expect:shows=D-STAR expect:hides=DMR", err, sizeof err)) {
+			printf("FAIL D-STAR hotspot strip shows D-STAR: %s\n", err);
 			fails++;
 		}
 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
