@@ -753,6 +753,12 @@
     "HOTSPOT"
    ]
   },
+  "hotspot_cooling": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT"
+   ]
+  },
   "hotspot_m17": {
    "group": "tools",
    "needs": [

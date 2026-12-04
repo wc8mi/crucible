@@ -1358,6 +1358,11 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0 && v->dstar.msg[0] != '\0') {
 		sb_str(&b, v->dstar.msg);	// the call's slow-data message (dstar.md 4.3) while it is heard
 		c = ui_col.rx;
+#if CONFIG_DSTAR_TX
+	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_NO_CALL) != 0) {
+		sb_str(&b, TR(HOME_STATE_NO_CALLSIGN, "No callsign"));	// PTT is refused (dstar.md 11.2), as M17's
+		c = ui_col.warn;
+#endif
 #endif
 #if CONFIG_M17
 	} else if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0 && v->m17.text[0] != '\0') {
@@ -1482,12 +1487,16 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 	}
 #if CONFIG_DSTAR
 	if (v->ch.mode == RADIO_MODE_DSTAR) {
-		// D-STAR receives only (dstar.md 9): the power the channel keeps for transmit later, then that it listens
+		// The power; without D-STAR transmit (dstar.md 9), that the radio only listens
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+#if !CONFIG_DSTAR_TX
 		if (x + gfx_text_width(f, TR(WORD_RX_ONLY, "RX only")) <= w)
 			gfx_text(f, x, y, TR(WORD_RX_ONLY, "RX only"), ui_col.dim);
+#else
+		(void)w;
+#endif
 		return;
 	}
 #endif
@@ -5146,12 +5155,13 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	// the strip's pill shows what the hotspot does
 	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
 		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word) + 1;
+	// COOLING: the transmit guard's cool-down (mmdvm-protocol.md 2.15): it still receives, but keys nothing
 	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") : h->transmitting ?
-		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") :
-		TR(HOTSPOT_STATE_READY, "READY");
+		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->cooling ? TR(HOTSPOT_STATE_COOLING, "COOLING") :
+		h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") : TR(HOTSPOT_STATE_READY, "READY");
 	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
 	gfx_text_fit(big, word, w, buf, sizeof buf);	// a translation too wide even for the medium font
-	gfx_text(big, 0, y, buf, h->transmitting ? ui_col.tx : h->receiving ? ui_col.rx : ui_col.fg);
+	gfx_text(big, 0, y, buf, h->transmitting ? ui_col.tx : h->cooling ? ui_col.warn : h->receiving ? ui_col.rx : ui_col.fg);
 	y += big->h + 1;
 
 	sb_init(&b, buf, sizeof buf);

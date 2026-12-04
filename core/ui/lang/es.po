@@ -3425,8 +3425,13 @@ msgstr "Sufijo D-STAR"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DSTAR_DPRS"
-msgid "D-PRS position"
-msgstr "Posición D-PRS"
+msgid "Show D-PRS"
+msgstr "Mostrar D-PRS"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_DPRS_TX"
+msgid "Send D-PRS"
+msgstr "Enviar D-PRS"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
@@ -6987,6 +6992,11 @@ msgstr "INICIANDO"
 msgctxt "HOTSPOT_STATE_TX_NET"
 msgid "TX NET"
 msgstr "TX NET"
+
+#: core/ui/ui_screens.c
+msgctxt "HOTSPOT_STATE_COOLING"
+msgid "COOLING"
+msgstr "ENFRIANDO"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_RX_RF"

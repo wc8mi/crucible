@@ -12979,6 +12979,7 @@ static void test_m17(void)
 #include "dstar/dstar.h"
 #include "dstar/dstar_air.h"
 #include "dstar/dstar_codeplug.h"
+#include "dstar/dstar_engine.h"
 
 #define DFAR_FRAMES	120
 static uint8_t dfar_syms[(DSTAR_PREAMBLE_BITS + 16u + DSTAR_HDR_CODED + DFAR_FRAMES * DSTAR_FRAME_BITS + 96u) / 4u + 1u];
@@ -13084,7 +13085,41 @@ void dstar_radio_load(dstar_radio_t *out) { memset(out, 0, sizeof *out); }
 
 // The UI's side (ui_svc_storage.c), not driven here
 bool dstar_radio_save(const dstar_radio_t *r) { (void)r; return true; }
-void dstar_callsign(char out[DSTAR_CALL_CHARS + 1]) { strcpy(out, "N0CALL"); }
+// Our callsign (dstar_codeplug.c): the test sets it; "" none
+static char dstar_my[DSTAR_CALL_CHARS + 1] = "N0CALL";
+void dstar_callsign(char out[DSTAR_CALL_CHARS + 1]) { strcpy(out, dstar_my); }
+// A channel's route (dstar_codeplug.c): simplex (no block) unless the test gives one
+static bool dstar_has_route;
+static dstar_route_t dstar_route;
+bool dstar_chan_load(uint16_t number, const channel_t *ch, dstar_route_t *out)
+{
+	(void)number;
+	(void)ch;
+	*out = dstar_route;
+	return dstar_has_route;
+}
+// Each field space-padded, as the codec packs a valid route
+bool dstar_route_pack(const dstar_route_t *route, uint8_t packed[DSTAR_ROUTE_BYTES])
+{
+	memset(packed, ' ', DSTAR_ROUTE_BYTES);
+	for (unsigned i = 0; i < DSTAR_ROUTE_FIELDS; i++)
+		memcpy(packed + i * DSTAR_CALL_CHARS, route->call[i], strnlen(route->call[i], DSTAR_CALL_CHARS));
+	return true;
+}
+
+#if CONFIG_DSTAR_TX
+// A far D-STAR receiver on the other provider, for our transmissions
+static dstar_engine_t drx;
+static struct {
+	unsigned starts, ends, frames;
+	dstar_call_t call;
+} drx_got;
+static void drx_start(const dstar_call_t *c, void *ctx) { (void)ctx; drx_got.starts++; drx_got.call = *c; }
+static void drx_update(const dstar_call_t *c, void *ctx) { (void)ctx; drx_got.call = *c; }
+static void drx_voice(const uint8_t v[DSTAR_VOICE_BYTES], bool first, void *ctx) { (void)v; (void)first; (void)ctx; drx_got.frames++; }
+static void drx_end(void *ctx) { (void)ctx; drx_got.ends++; }
+static const dstar_engine_hooks_t drx_hooks = { drx_start, drx_update, drx_voice, drx_end, NULL, NULL };
+#endif
 
 static void dstar_view_text(char *buf, size_t cap)
 {
@@ -13154,6 +13189,73 @@ static void test_dstar(void)
 	CHECK(strcmp(sm.view.dstar.my, "N2DEF") == 0 && strcmp(sm.view.dstar.ur, "W1AW") == 0 &&
 	      !(sm.view.dstar.flags & RADIO_DSTAR_RPT));
 
+#if CONFIG_DSTAR_TX
+	// PTT (dstar.md 11): simplex to CQCQCQ as our callsign, heard by a far D-STAR receiver on the other provider; the
+	// voice is the 2400 bit/s encoder's, and the transmitter goes off after the end pattern
+	memset(&drx_got, 0, sizeof drx_got);
+	CHECK(dstar_engine_begin(&drx, &fake_air1, &drx_hooks, NULL));
+	radio_dstar_stats(&s0);
+	keyed0 = hw.tx_calls;
+	uint32_t dsent0 = fair[0].sent, dunder0 = fair[0].underruns;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.tx_calls == keyed0 + 1 && hw.keyed && sm.view.state == RS_TX && sm.view.tx_deny == TXDENY_NONE);
+	CHECK(aud.started);	// the encoder runs from the start
+	run(2000);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(!hw.keyed && sm.view.state == RS_IDLE && fair[0].keyed_violations == 0);
+	CHECK(fair[0].underruns == dunder0 && fair[0].sent > dsent0);
+	CHECK(drx_got.starts == 1 && drx_got.ends == 1 && drx_got.call.have_header && !drx_got.call.late);
+	CHECK(memcmp(drx_got.call.h.my, "N0CALL  ", 8) == 0 && memcmp(drx_got.call.h.ur, "CQCQCQ  ", 8) == 0 &&
+	      memcmp(drx_got.call.h.rpt1, "DIRECT  ", 8) == 0 && memcmp(drx_got.call.h.rpt2, "DIRECT  ", 8) == 0 &&
+	      drx_got.call.h.flags[0] == 0);
+	CHECK(drx_got.frames >= 95 && drx_got.frames <= 115);	// 2.1 s keyed, a voice frame every 20 ms
+	radio_dstar_stats(&s1);
+	CHECK(s1.air.tx_calls == s0.air.tx_calls + 1 && s1.air.tx_underruns == s0.air.tx_underruns);
+
+	// Through a repeater (dstar.md 11.2): the channel's route sets RPT1, RPT2 and UR, and the repeater flag
+	dstar_has_route = true;
+	strcpy(dstar_route.call[DSTAR_UR], "W1AW");
+	strcpy(dstar_route.call[DSTAR_RPT1], "W1AW   B");
+	strcpy(dstar_route.call[DSTAR_RPT2], "W1AW   G");
+	req(RREQ_ZONE_POS, 0);	// the route is read when D-STAR starts on the channel
+	run(200);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	memset(&drx_got, 0, sizeof drx_got);
+	req(RREQ_PTT, 1);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(!hw.keyed && drx_got.starts == 1 && drx_got.call.have_header);
+	CHECK(drx_got.call.h.flags[0] == DSTAR_FLAG_REPEATER && memcmp(drx_got.call.h.ur, "W1AW    ", 8) == 0 &&
+	      memcmp(drx_got.call.h.rpt1, "W1AW   B", 8) == 0 && memcmp(drx_got.call.h.rpt2, "W1AW   G", 8) == 0 &&
+	      memcmp(drx_got.call.h.my, "N0CALL  ", 8) == 0);
+	dstar_has_route = false;
+	memset(&dstar_route, 0, sizeof dstar_route);
+
+	// No callsign to send as: Home's flag, the debug link says so, PTT is refused and nothing keys
+	dstar_my[0] = '\0';
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK((sm.view.dstar.flags & RADIO_DSTAR_NO_CALL) != 0);
+	dstar_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "dstar.tx.no_call=1\n") != NULL);
+	keyed0 = hw.tx_calls;
+	memset(&drx_got, 0, sizeof drx_got);
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed && sm.view.state != RS_TX && drx_got.starts == 0);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(fair[0].keyed_violations == 0);
+	strcpy(dstar_my, "N0CALL");
+	dstar_engine_end(&drx);
+	fake_air1.open(NULL, NULL, NULL);
+#else
 	// Receive only: PTT is refused, nothing keys
 	keyed0 = hw.tx_calls;
 	req(RREQ_PTT, 1);
@@ -13162,6 +13264,7 @@ static void test_dstar(void)
 	req(RREQ_PTT, 0);
 	run(50);
 	CHECK(fair[0].keyed_violations == 0);
+#endif
 
 	// Off the channel D-STAR stops; back on it runs again
 	req(RREQ_ZONE_POS, 0);

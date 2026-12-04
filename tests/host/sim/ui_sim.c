@@ -67,6 +67,7 @@
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
+//   hotspot:cool        ... enters it in the transmit guard's cool-down (mmdvm-protocol.md 2.15): the screen shows COOLING
 //   hotspot:m17         ... enters it as an M17 hotspot (CONFIG_HOTSPOT_AIR): the M17 mode holds the radio, the last
 //                       call an RF one from OH6HL to @ALL on CAN 0
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
@@ -608,7 +609,7 @@ uint32_t hal_millis(void) { return now_ms; }
 uint32_t sim_now(void) { return now_ms; }
 
 // Stand-ins for firmware pieces core/ui calls
-static bool hotspot_on;
+static bool hotspot_on, hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 static bool hotspot_m17, hotspot_nxdn;
 #endif
@@ -745,6 +746,7 @@ void hotspot_get_view(hotspot_view_t *v)
 	v->dst = 91;
 	v->group = true;
 	v->from_net = true;
+	v->cooling = hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 	if (hotspot_m17) {
 		v->air = v->air_call = true;
@@ -2307,6 +2309,16 @@ bool ui_svc_set_dstar_dprs(bool on)
 	sim_rec.codeplug_writes++;
 	return true;
 }
+#if CONFIG_DSTAR_TX
+static bool sim_dstar_dprs_tx;	// Send D-PRS, the same way
+bool ui_svc_dstar_dprs_tx(void) { return sim_dstar_dprs_tx; }
+bool ui_svc_set_dstar_dprs_tx(bool on)
+{
+	sim_dstar_dprs_tx = on;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
 #endif
 #if CONFIG_P25
 static uint32_t sim_p25_unit;	// the same for P25 (0: the DMR ID's)
@@ -2330,6 +2342,9 @@ static void sim_names_reset(void)
 	sim_names[UI_NAME_DSTAR_CALL][0] = sim_names[UI_NAME_DSTAR_SUFFIX][0] = '\0';
 #if CONFIG_DSTAR
 	sim_dstar_dprs = false;
+#if CONFIG_DSTAR_TX
+	sim_dstar_dprs_tx = false;
+#endif
 #endif
 #if CONFIG_M17
 	sim_m17_dest[0] = '\0';
@@ -3529,7 +3544,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
-	hotspot_on = rx_on = usb_net = usb_up = false;
+	hotspot_on = hotspot_cool = rx_on = usb_net = usb_up = false;
 #if CONFIG_HOTSPOT_AIR
 	hotspot_m17 = hotspot_nxdn = false;
 #endif
@@ -4868,6 +4883,14 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+#if CONFIG_DSTAR_TX
+	if (strcmp(t, "dstarnocall") == 0) {	// no callsign to send as (radio_dstar.h): PTT would be refused
+		view.dstar.flags |= RADIO_DSTAR_NO_CALL;
+		changed();
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "dstarrx") == 0) {	// a D-STAR call: my,ur[,suffix[,rpt1[,msg[,lat,lon]]]]
 		char my[9] = "", ur[9] = "", sfx[5] = "", rpt1[9] = "", msg[21] = "";
 		long lat = 0, lon = 0;
@@ -4881,8 +4904,10 @@ static bool run_token(char *t, char *err, size_t len)
 			*p = *p == '_' ? ' ' : *p;
 		for (char *p = rpt1; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
+		uint8_t keep = view.dstar.flags & RADIO_DSTAR_NO_CALL;	// a setting, not the call's
+
 		memset(&view.dstar, 0, sizeof view.dstar);
-		view.dstar.flags = (uint8_t)(RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
+		view.dstar.flags = (uint8_t)(keep | RADIO_DSTAR_ON | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HDR |
 					     (n >= 4 && strcmp(rpt1, "-") != 0 ? RADIO_DSTAR_RPT : 0) |
 					     (n >= 7 ? RADIO_DSTAR_POS : 0));
 		strcpy(view.dstar.my, my);
@@ -5107,7 +5132,8 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "hotspot") == 0 && arg != NULL) {
-		hotspot_on = strcmp(arg, "on") == 0;
+		hotspot_cool = strcmp(arg, "cool") == 0;
+		hotspot_on = strcmp(arg, "on") == 0 || hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 		hotspot_m17 = strcmp(arg, "m17") == 0;
 		hotspot_nxdn = strcmp(arg, "nxdn") == 0;
