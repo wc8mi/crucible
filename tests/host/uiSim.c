@@ -305,6 +305,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
 	{ "hotspot_nxdn", "hotspot:nxdn" },	// the NXDN mode holds the radio: NXDN, its RAN and last call by ID
 	{ "hotspot_ysf", "hotspot:ysf" },	// the YSF mode holds the radio: YSF, its DG-ID and last call by call sign
+	// A YSF hotspot after a few calls: the last one with its age, the ones before it where there is room
+	{ "hotspot_calls", "hotspot:ysf wait:400000 hscall:JA2ABC,ALL,rf wait:180000 hscall:JA3XYZ/P,CQ wait:45000 hscall:JA4QRS,ALL wait:12000" },
 #endif
 };
 

@@ -362,6 +362,7 @@
  "screen.hotspot_m17": "热点模式，M17",
  "screen.hotspot_nxdn": "热点模式，NXDN",
  "screen.hotspot_ysf": "热点模式，YSF",
+ "screen.hotspot_calls": "热点模式，之前的呼叫",
  "screen.hub": "菜单",
  "screen.message_view": "阅读消息",
  "screen.message_long": "长消息：显示全文",
