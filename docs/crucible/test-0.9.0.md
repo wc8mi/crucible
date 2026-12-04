@@ -45,6 +45,8 @@ talkgroup; Settings > Keys > Knob: Talkgroups on a radio with a knob.
 | 2 | u78 | Leave the target on TG 51. Wait for a group call on TG 52 (or have a second radio send one) | The call screen's talkgroup line is inverted; the hint reads "Call back: this TG" | `dmr.target_id` (still 51) | RX |
 | 3 | u78 | During or just after that call, press Call back, then key up; press Call back a second time | The first press targets TG 52 and PTT goes there; the second press returns to the channel's talkgroup | `dmr.target_id`, `dmr.reply_active`, `dmr.reply_s` | TX-air |
 | 4 | u78 | On the hotspot channel, with Digital monitor on, let calls on other talkgroups play; then Call back to one | Each call not on the talk target is inverted, digital monitor too; Call back takes the last talkgroup heard | `dmr.hear_all`, `dmr.target_id` | TX-air |
+| 5 | u78 | During a group call on the talk target, then a private call (a second radio calls your ID) | The call screen shows its hint in the row above the receive meter: "PTT replies", or "MON: digital monitor" with Digital monitor on. On a radio with a small screen the meter keeps its row and the hint is not shown | `ui.screen`; `dmr.reply_active` | RX |
+| 6 | u78 | Settings > Talk & listen > Reply window 0. A group call on another talkgroup of the list, then on the talk target | The hint never says "PTT replies": it names where PTT goes, for example "PTT: TG 51" | `set.reply_s` (0), `dmr.reply_active` (0), `dmr.target_id` | RX |
 
 ## Any one radio: the Codeplug Editor's key mapping (u117)
 
