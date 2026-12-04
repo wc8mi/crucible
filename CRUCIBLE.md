@@ -45,8 +45,7 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    packaged but never listed, installed when the radio connected for its `under` radio turns out to be it
    (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. Other boards' files stay
    untouched: deleting them would turn every upstream change to them into a conflict. These lists are the one
-   exception to AGENTS.md's "no list of radios" rule, with the per-radio feature choices in config/crucible.mk where
-   a radio's flash allows more than another's (the hotspot, u121).
+   exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
    `CONTRIBUTORS`, [CREDITS.md](CREDITS.md) and every SPDX and copyright line stay. A file we change
    gets `Copyright (c) 2026 David Behnke` below the existing lines, never in place of them ([FORKING.md](FORKING.md)).
@@ -96,7 +95,7 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 | Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.10.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
-| MMDVM hotspot, split duplex, single frequency repeater | Per radio, where the flash allows (`config/crucible.mk`, u121, KF8S 2026-12-04): the DM-32UV and DM-36 have all three, the DB25-D the hotspot and the single frequency repeater (its board leaves split duplex off). The STM32F4 radios leave their flash to YSF VW and M17; the MD-9600 is to get a repeater image of its own. The maximal build keeps each radio's choice; on the DM-32UV and DM-36 it leaves out Chinese and the CJK glyphs, and on the DM-32UV French too, so it still fits. No Crucible radio ships Chinese, so CI no longer builds it |
+| MMDVM hotspot, split duplex, single frequency repeater | Per radio, where the flash allows (`config/crucible.mk`, u121, KF8S 2026-12-04): the DM-32UV and DM-36 have all three, the DB25-D the hotspot and the single frequency repeater (its board leaves split duplex off). The STM32F4 radios leave their flash to YSF VW and M17; the MD-9600 is to get a repeater image of its own. Set by platform in `config/crucible.mk` (the HR_C7000 radios), not by radio. The maximal build keeps each radio's choice and leaves out Chinese and the CJK glyphs on the HR_C7000 radios, so it still fits. No Crucible radio ships Chinese, so CI no longer builds it |
 | Zone sharing | Off (`config/crucible.mk`), and out of the maximal build: 18 KB of flash |
 | Audio after an update | The first start after each firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On (`CONFIG_AUDIO_AGC_ON_UPDATE`, [ADR 003](docs/crucible/adr/003-digital-agc.md) revision 1). Users can turn them Off until the next release |
 | Scan delay | 5 s by default (RadioFoundry's is 2 s): the value of `RADIO_SCAN_DELAY_MS` in `core/radio/radio.h`; keep 5000u on a merge conflict |
