@@ -45,7 +45,8 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    packaged but never listed, installed when the radio connected for its `under` radio turns out to be it
    (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. Other boards' files stay
    untouched: deleting them would turn every upstream change to them into a conflict. These lists are the one
-   exception to AGENTS.md's "no list of radios" rule.
+   exception to AGENTS.md's "no list of radios" rule, with the per-radio feature choices in config/crucible.mk where
+   a radio's flash allows more than another's (the hotspot, u121).
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
    `CONTRIBUTORS`, [CREDITS.md](CREDITS.md) and every SPDX and copyright line stay. A file we change
    gets `Copyright (c) 2026 David Behnke` below the existing lines, never in place of them ([FORKING.md](FORKING.md)).
@@ -95,7 +96,8 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 | Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.10.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
-| MMDVM hotspot with split duplex, single frequency repeater, zone sharing | Off (`config/crucible.mk`), and out of the maximal build: their flash goes to YSF VW and M17 |
+| MMDVM hotspot, split duplex, single frequency repeater | Per radio, where the flash allows (`config/crucible.mk`, u121, KF8S 2026-12-04): the DM-32UV and DM-36 have all three, the DB25-D the hotspot and the single frequency repeater (its board leaves split duplex off), the MD-9600 the hotspot alone. The DM-1701 and MD-UV380 leave their flash to YSF VW and M17. The maximal build keeps each radio's choice; on the DM-32UV and DM-36 it leaves out Chinese and the CJK glyphs, and on the DM-32UV French too, so it still fits |
+| Zone sharing | Off (`config/crucible.mk`), and out of the maximal build: 18 KB of flash |
 | Audio after an update | The first start after each firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On (`CONFIG_AUDIO_AGC_ON_UPDATE`, [ADR 003](docs/crucible/adr/003-digital-agc.md) revision 1). Users can turn them Off until the next release |
 | Scan delay | 5 s by default (RadioFoundry's is 2 s): the value of `RADIO_SCAN_DELAY_MS` in `core/radio/radio.h`; keep 5000u on a merge conflict |
 | IP services, satellite tracking | On, best effort: upstream maintains them; their host tests run, but a failure alone doesn't block a release |
