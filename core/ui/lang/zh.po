@@ -3601,6 +3601,16 @@ msgid "checking"
 msgstr "检查中"
 
 #: core/ui/ui_menus.c
+msgctxt "ABOUT_VALUE_PRESET_REPEATER"
+msgid "Repeater build"
+msgstr "中继构建"
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_PRESET"
+msgid "Variant: "
+msgstr "版本类型： "
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_FIRMWARE"
 msgid "Firmware: "
 msgstr "固件： "

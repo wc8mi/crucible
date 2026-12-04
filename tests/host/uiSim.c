@@ -788,6 +788,9 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "ysfrx:N1ABC,12 wait:1000" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
+	// M17 (m17.md 6.4): a call on Large text Home, and one not played for another CAN, whose CAN the chip gives
+	{ "home_large_rx_m17", "ok 7 2 down down down down down ok long:back dlmode:m17 m17rx:N1ABC,#ECHO,5 wait:1000" },
+	{ "home_rx_m17_other_can", "dlmode:m17 m17rx:N1ABC,@ALL,7,1 wait:1000" },
 #if CONFIG_DSTAR
 	// D-STAR, receive only (docs/spec/dstar.md 10): idle, a call through a repeater with its message, and dual watch
 	{ "home_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar wait:500" },

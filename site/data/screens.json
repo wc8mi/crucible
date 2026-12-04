@@ -1242,6 +1242,18 @@
     "M17"
    ]
   },
+  "home_large_rx_m17": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "home_rx_m17_other_can": {
+   "group": "calls",
+   "needs": [
+    "M17"
+   ]
+  },
   "home_dstar": {
    "group": "home",
    "needs": [
