@@ -34,7 +34,8 @@ typedef struct {
 	volatile uint8_t up_in, up_out;				// free running: provider's task / host link task
 	// Transmit: the owner's task while priming, then the provider's
 	uint8_t tx[HOTSPOT_AIR_FRAME_MAX];
-	uint16_t tx_pos;		// next symbol of tx; frame_syms: a new frame is due
+	uint16_t tx_pos;		// next symbol of tx; tx_len: the next frame is due
+	uint16_t tx_len;		// symbols in tx: a frame's, or the key-up sequence's
 	uint8_t idle_run;		// fill frames in a row because the ring was empty
 	bool prev_fill, prev_end;	// the frame queued last was fill, an end frame
 	volatile bool flush;		// drop the ring and end at the next frame boundary
@@ -136,10 +137,11 @@ static void tx_fill(void *ctx)
 	mem_t *m = ctx;
 	const hotspot_air_mode_t *md = cur;
 	uint16_t fs = frame_syms();
-	uint16_t lead = (uint16_t)(((uint32_t)air->tx_lead_ms * md->air->profile.sym_rate) / 1000u + air->tx_chunk_syms);
+	uint16_t len = m->tx_len;
+	uint16_t lead = air_session_tx_lead(&m->s);	// in the provider's symbols: NXDN48 is rate-doubled on some
 
 	for (;;) {
-		if (m->tx_pos >= fs) {
+		if (m->tx_pos >= len) {
 			if (m->flush) {
 				m->ring_out = m->ring_in;
 				m->flush = false;
@@ -175,14 +177,15 @@ static void tx_fill(void *ctx)
 				stats.tx_fill++;
 			}
 			m->tx_pos = 0;
+			m->tx_len = len = fs;
 		}
 		uint16_t n = air_session_tx_space(&m->s);
 
 		if (n == 0) {
 			return;
 		}
-		if (n > fs - m->tx_pos) {
-			n = (uint16_t)(fs - m->tx_pos);
+		if (n > len - m->tx_pos) {
+			n = (uint16_t)(len - m->tx_pos);
 		}
 		if (!air_session_tx(&m->s, m->tx, m->tx_pos, n)) {
 			return;
@@ -229,7 +232,12 @@ static void tx_service(mem_t *m, uint32_t now_ms)
 	if (n == 0 || ((n < cur->prebuffer) && !ring_has_end(m) && ((now_ms - first_ms) < cur->prebuffer_ms))) {
 		return;
 	}
-	m->tx_pos = frame_syms();
+	m->tx_pos = m->tx_len = frame_syms();
+	if (cur->key_up_syms > 0) {
+		memcpy(m->tx, cur->key_up, (cur->key_up_syms + 3u) / 4u);	// after the lead-in, ahead of the first frame
+		m->tx_pos = 0;
+		m->tx_len = cur->key_up_syms;
+	}
 	m->idle_run = 0;
 	m->prev_fill = true;		// the key-up fill
 	m->prev_end = false;
