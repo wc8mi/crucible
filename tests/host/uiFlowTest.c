@@ -2919,7 +2919,8 @@ static const flow_t flows_k[] = {
 	// A key left on Default whose board default is Selector toggle counts as one set to it (u99)
 	{ "K Knob sticky shown with a board default Selector toggle key", "defsel ok 7 8", "up",
 	  "focus=Knob_sticky knobsticky=0", 1, false },
-	{ "K board default Selector toggle: Up/Down step the zone", "defsel selkey", "up", "zone=1", 1, false },
+	{ "K board default Selector toggle Zone: Up/Down step the channel (u142)", "defsel selkey", "up", "zone=0 pos=4", 1,
+	  false },
 	{ "K Selector toggle: Volume", "softvol " SEL_KEY, "selkey", "knobjob=1 toast=Knob:_Volume", 1, false },
 	{ "K Selector toggle: Zone", "softvol " SEL_KEY " selkey", "selkey", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1,
 	  false },
@@ -2930,9 +2931,11 @@ static const flow_t flows_k[] = {
 	{ "K Selector toggle with a volume knob: then Channel", SEL_KEY " selkey", "selkey",
 	  "knobjob=0 toast=Knob:_Channels", 1, false },
 	{ "K Selector toggle Zone: the knob steps the zone", SEL_KEY " selkey", "enc+", "zone=1", 1, false },
-	{ "K Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
-	{ "K Selector toggle Volume: Up sets the volume", "softvol " SEL_KEY " selkey", "up", "screen=volume vol=17 pos=3", 1,
-	  false },
+	// A radio with a knob keeps Up/Down on the channels whatever the knob does: the knob alone does its job (u142).
+	// Without a knob they carry the selector (flows_mono)
+	{ "K Selector toggle Zone: Up/Down step the channel (u142)", SEL_KEY " selkey", "up", "zone=0 pos=4", 1, false },
+	{ "K Selector toggle Volume: Up steps the channel (u142)", "softvol " SEL_KEY " selkey", "up",
+	  "screen=home vol=16 pos=4", 1, false },
 	{ "K no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
 	{ "K Knob Zone, no Selector toggle key: Up/Down step the channel", KNOB_KEYS " ok long:back", "up",
 	  "zone=0 pos=4", 1, false },
@@ -3166,16 +3169,18 @@ static const flow_t flows_d[] = {
 	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
 #if CONFIG_SCAN
 	// Hold Up/Down keeps its job on every knob job (u118): the mic's * and # are this radio's only Up and Down, so
-	// with VOL's Selector toggle on Volume or Zone a tap follows the knob and a hold still scans
-	{ "D Knob Volume: a tap of Up turns the volume", "softvol vol", "up", "vol=17 scanning=0", 1, false },
+	// with VOL's Selector toggle on Volume or Zone a hold still scans. A tap steps the channel: the knob alone does
+	// the volume (u142, Sean: the mic's arrows changed the volume)
+	{ "D Knob Volume: a tap of Up steps the channel (u142)", "softvol vol", "up", "screen=home vol=16 pos=4 scanning=0",
+	  1, false },
 	{ "D Knob Volume: a hold of Up scans", "softvol vol", "long:up rep:up rep:up", "scanning=1 vol=16 knobjob=1", 1,
 	  false },
 	{ "D Knob Volume: a second hold stops the scan", "softvol vol long:up", "long:down", "scanning=0", 1, false },
 	{ "D Knob Zones: a hold of Down scans", "softvol vol vol", "long:down", "scanning=1 knobjob=2", 1, false },
 	{ "D Knob Volume, Hold Up/Down Nothing: a hold does nothing", HOLD_NOTHING " softvol vol", "long:up rep:up",
 	  "scanning=0 vol=16", 1, false },
-	{ "D Knob Volume, Hold Up/Down Fast step: the repeats turn the volume", HOLD_FAST " softvol vol",
-	  "long:up rep:up rep:up", "scanning=0 vol=18", 1, false },
+	{ "D Knob Volume, Hold Up/Down Fast step: the repeats step the channel (u142)", HOLD_FAST " softvol vol",
+	  "long:up rep:up rep:up", "screen=home scanning=0 vol=16 pos=6", 1, false },
 #if CONFIG_DUAL_WATCH
 	{ "D Knob Volume in dual watch: a hold doesn't scan", "softvol quick 7 ctx 3 5 ok wait:3000 vol", "long:up",
 	  "dual=1 scanning=0", 1, false },

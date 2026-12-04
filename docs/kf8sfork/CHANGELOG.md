@@ -16,6 +16,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   (before, it needed the higher fast close line, which a receiver whose noise reading runs low may never reach). With
   no floor known yet, the hold now ends after 2 s of noise past the close line. Weak repeaters well over the floor
   still hold while their tone is heard. The debug link counts the new close as `tsq.close_max`.
+- **Up and Down stay on the channels** (Regula u142, reported by Sean on the DB25-D). With the knob on Volume or
+  Zone (a key that does Selector toggle, such as the DB25-D's VOL), Up and Down on Home, the hand microphone's
+  arrows too, did the knob's job: they changed the volume. On a radio with a knob they now always change the
+  channel, and the knob alone does Volume or Zone. A radio without a knob keeps the selector on its arrows. A hold
+  of Up or Down still does what **Hold Up/Down** says.
 - **Satellite: quiet until the pass** (reported on v0.7.1 by Captain Don, RT3S and MD-390 Plus 10W). In a satellite
   session the squelch could open before AOS: a channel or radio squelch at Open stayed in force until the pass, and
   the Doppler retunes before AOS could open the squelch on an unsettled noise reading. Now the radio waits quiet
