@@ -171,7 +171,7 @@ static void v_data(const uint8_t *line, unsigned n, void *ctx)
 #endif
 }
 
-static const dstar_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, v_end, v_data };
+static const dstar_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, v_end, v_data, NULL };
 
 // The memory: 8-aligned and large enough, else none
 static void *mem_get(void *(*get)(size_t *), size_t need)

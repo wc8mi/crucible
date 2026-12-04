@@ -177,10 +177,17 @@ dstarTest: dstarTest.c $(DSTAR) $(wildcard $(CORE)/dstar/*.h) $(FEC) $(APRSLIB) 
 		$(CORE)/mbe/mbe2400_frame.c -lm
 # D-STAR receive: the engine through the framer and the session, whole transmissions on a made-up provider
 TESTS   += dstarEngineTest
-DSTARRX := $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_engine.c $(CORE)/air/air_voice.c \
+DSTARRX := $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_engine.c $(CORE)/dstar/dstar_tx.c \
+	$(CORE)/air/air_voice.c \
 	$(CORE)/air/air_session.c $(CORE)/air/air_framer.c
 dstarEngineTest: dstarEngineTest.c $(DSTARRX) $(wildcard $(CORE)/dstar/*.h) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dstarEngineTest.c $(DSTARRX) $(FEC) -lm
+# D-STAR transmit: the call layer read back by the receive side's decoders, then two engines on made-up providers
+TESTS   += dstarTxTest
+dstarTxTest: dstarTxTest.c $(DSTARRX) $(CORE)/dstar/dstar_data.c $(wildcard $(CORE)/dstar/*.h) \
+             $(FEC) $(APRSLIB) $(NMEALIB)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_APRS=1 -DCONFIG_POSITION=1 -DCONFIG_P25=1 -DCONFIG_DSTAR=1 -o $@ dstarTxTest.c $(DSTARRX) \
+		$(CORE)/dstar/dstar_data.c $(CORE)/mbe/mbe_tab.c $(FEC) $(APRSLIB) $(NMEALIB) -lm
 
 # M17 voice and the Codec 2 benchmark (core/m17), on codec2-fixed-point: this tree's submodule, else
 # RFOUNDRY_THIRD_PARTY's (docs/dev/building.md "Worktrees")
@@ -391,6 +398,7 @@ run: $(TESTS)
 	./ysfTest | tail -1
 	./dstarTest | tail -1
 	./dstarEngineTest | tail -1
+	./dstarTxTest | tail -1
 	./m17Test | tail -1
 	./m17EngineTest | tail -1
 	./m17TxTest | tail -1
@@ -565,6 +573,7 @@ radioCoreTestM17: $(RCM17) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/
 # D-STAR receive (docs/spec/dstar.md 9) on the air modes' build: the engine, the stream, the 2400 bit/s voice decoder
 TESTS   += radioCoreTestDstar
 RCDSTAR := $(RCAIR) $(CORE)/radio/radio_dstar.c $(CORE)/radio/radio_dstar_mem.c $(CORE)/dstar/dstar_engine.c \
+           $(CORE)/dstar/dstar_tx.c \
            $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/debuglink/debuglink_view_dstar.c $(MBE2400)
 radioCoreTestDstar: $(RCDSTAR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                     $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/dstar/*.h) $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/mbe/*.h)
