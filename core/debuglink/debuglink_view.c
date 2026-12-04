@@ -15,6 +15,7 @@
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
+#include "radio/noise_floor.h"
 #include "radio/ref_trim.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
@@ -166,12 +167,27 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	// from the computer
 	radio_settings_t rs;
 	radio_get_settings(&rs);
-	dl_text(t, "set.tone_hold=%u\n", rs.tone_hold);
+	dl_text(t, "set.tone_hold=%u\nset.sql_floor_vhf=%d\nset.sql_floor_uhf=%d\n", rs.tone_hold, rs.sql_floor_dbm[0],
+		rs.sql_floor_dbm[1]);
 	const radio_tsq_view_t *q = &v->tsq;
 	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
 		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
 	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
 		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+	// The noise floor per band (radio/noise_floor.h): learned (none before an idle poll), samples, ms since the last
+	// one (as of the view), opens the floor line refused; the band tuned now and whose floor rules it
+	static const char *const band[] = { "vhf", "uhf" };
+	uint32_t now = hal_millis();
+	for (unsigned b = 0; b < 2; b++) {
+		if (q->floor_dbm[b] == NOISE_FLOOR_NONE) {
+			dl_text(t, "floor.%s=none\n", band[b]);
+		} else {
+			dl_text(t, "floor.%s=%d\n", band[b], q->floor_dbm[b]);
+		}
+		dl_text(t, "floor.%s_n=%lu\nfloor.%s_age_ms=%lu\nfloor.%s_refused=%u\n", band[b], (unsigned long)q->floor_n[b],
+			band[b], (unsigned long)(q->floor_n[b] != 0 ? now - q->floor_ms[b] : 0), band[b], q->floor_refused[b]);
+	}
+	dl_text(t, "floor.band=%s\nfloor.src=%s\n", band[q->floor_band & 1u], q->floor_set ? "set" : "learned");
 #endif
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,

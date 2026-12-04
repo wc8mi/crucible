@@ -93,6 +93,10 @@ first pass is highlighted. Each time you open Satellite it predicts again, so ne
 leave. Until the new prediction finishes, the last list stays, with its countdowns kept current, under a
 **Predicting passes** row. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
 satellite is remembered across power cycles.
+
+A key set to **Satellite** in [Settings > Keys](17-settings.md#keys-key-8) opens the pass list from any screen, and
+**Back** returns to where you were. While a satellite is tracked and the TLE editor or Quick settings is open, the key
+goes back to the tracking screen. Pressed on a satellite screen, it goes to Home and stops tracking.
 The firmware image contains no TLEs. Load selected records into the radio's flash store from the site's Satellite TLE
 Update page or with `tools/satellite_tle.py sync`. With an empty store, Satellite shows **No TLEs: load from site**.
 The pass list shows the age of the oldest installed TLE when current UTC is available. Ages can differ even when

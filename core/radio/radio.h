@@ -113,6 +113,16 @@ typedef struct {
 	uint16_t close_gone;	// closes on the carrier gone, at once
 	uint16_t close_lost;	// closes on the tone lost past the grace, the carrier still there
 	uint16_t close_tail;	// closes on the board's tail flag (hal_radio_t.rx_tone_tail), at once
+	// The noise floor per band (radio/noise_floor.h; 0 VHF, 1 UHF): the learned one (NOISE_FLOOR_NONE before an idle
+	// poll measured it), its samples since boot and the last one's hal_millis(), and the opens the floor line refused
+	// (a signal under it, counted once while it stays). floor_band: the band tuned now; floor_set: its floor in force
+	// is the user's (On-Manual)
+	int16_t floor_dbm[2];
+	uint32_t floor_n[2];
+	uint32_t floor_ms[2];
+	uint16_t floor_refused[2];
+	uint8_t floor_band;
+	bool floor_set;
 } radio_tsq_view_t;
 #endif
 
@@ -125,7 +135,7 @@ typedef struct {
 	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200): for the FM VFO and FM channels without an ID of their own
 	uint16_t fm_mdc_id;	// 0 none
 	uint8_t fm_mdc_when;	// CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0 off
-	// The XTS 3000 roger: when the user lets go on FM, the ID goes out at the end (the channel's own, else the
+	// The MDC roger: when the user lets go on FM, the ID goes out at the end (the channel's own, else the
 	// radio-wide one) even where it is not set to, in place of the roger beep (radio-features.md 3.8)
 	bool fm_mdc_roger;
 	// Scan (CONFIG_SCAN)
@@ -178,9 +188,20 @@ typedef struct {
 	uint8_t sfr_cwid;	// our SFR repeater's CW ID interval: 0 off, 1 5 min, 2 10, 3 15, 4 30 (CONFIG_SFR_CWID)
 	// Broadcast FM (CONFIG_BCAST_FM)
 	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
-	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD): a matching RX tone holds the FM squelch
-	bool tone_hold;
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD): RADIO_TSQ_OFF, RADIO_TSQ_AUTO or
+	// RADIO_TSQ_MANUAL. On (either): a matching RX tone holds the FM squelch, and an FM channel opens only on a signal
+	// over the band's noise floor (radio-features.md 3.5). Auto learns the floor, Manual takes sql_floor_dbm
+	uint8_t tone_hold;
+	// The VHF and UHF floors for Manual, dBm (RADIO_FLOOR_MIN_DBM to RADIO_FLOOR_MAX_DBM), 0 = not set yet: Manual
+	// sets it to the band's learned floor, or RADIO_FLOOR_SEED_DBM
+	int16_t sql_floor_dbm[2];
 } radio_settings_t;
+#define RADIO_TSQ_OFF		0
+#define RADIO_TSQ_AUTO		1
+#define RADIO_TSQ_MANUAL	2
+#define RADIO_FLOOR_MIN_DBM	(-130)
+#define RADIO_FLOOR_MAX_DBM	(-60)
+#define RADIO_FLOOR_SEED_DBM	(-110)
 
 // radio_settings_t.bcast_step: 200 kHz between the odd tenths (88.1, 88.3 MHz: the broadcast channels of the
 // Americas), or every 100 kHz. Either way a frequency typed in may be any 100 kHz point

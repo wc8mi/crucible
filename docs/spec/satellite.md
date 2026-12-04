@@ -241,7 +241,9 @@ reply: "Scan stopped for tracking", "Dual watch paused", or "Satellite unavailab
 
 Manual channel and VFO operation remain unchanged when tracking is off. Leaving the Satellite detail screen stops
 tracking and restores the prior channel or VFO frequencies, mode, bandwidth and tones. A temporary screen above it,
-such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking.
+such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking. A key set to
+Satellite (`KEYFN_SATELLITE`, `ui.md` 3.1) goes back down to the detail screen while it is on the stack, and on a
+satellite screen goes Home, which stops tracking as long Back does.
 Restoration waits until an active transmission ends. Starting another satellite replaces the previous tracking session.
 Changing channel/VFO context, starting a scan or hotspot mode during the session, or losing required inputs stops
 the session.

@@ -124,6 +124,13 @@ WEAK const char *ui_svc_p25_name(uint32_t id) { (void)id; return ""; }
 // Without key assignment no home key sends ACT_HOME_KEY_n: every action is the key map's
 WEAK uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home) { (void)gesture; (void)home; return action; }
 WEAK bool ui_svc_home_key_moves(uint8_t action, bool hold) { (void)action; (void)hold; return false; }
+WEAK bool ui_svc_key_press_sends(uint8_t action)
+{
+	for (uint8_t i = 0; i < board.keymap_len; i++)
+		if (board.keymap[i].short_action == action)
+			return true;
+	return false;
+}
 WEAK bool ui_svc_key_offered(uint8_t id, int32_t value) { (void)id; (void)value; return false; }
 WEAK void ui_svc_apply(uint8_t id, int32_t value) { (void)id; (void)value; }
 
@@ -294,10 +301,11 @@ static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the tabl
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
-static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the XTS 3000 roger: none, off, off
+static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the MDC roger: none, off, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
 static int32_t tone_hold;		// Experimental squelch, past the table too: Off
+static int32_t sql_floor[2] = { RADIO_FLOOR_SEED_DBM, RADIO_FLOOR_SEED_DBM };	// its On-Manual floors
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -341,6 +349,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return click_suppress;
 	if (id == UI_SET_TONE_HOLD)
 		return tone_hold;
+	if (id == UI_SET_SQL_FLOOR_VHF || id == UI_SET_SQL_FLOOR_UHF)
+		return sql_floor[id - UI_SET_SQL_FLOOR_VHF];
 	if (id == UI_SET_KNOB_HOME)
 		return knob_home;
 	if (id == UI_SET_KNOB_STICKY)
@@ -461,7 +471,15 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		return true;
 	}
 	if (id == UI_SET_TONE_HOLD) {
-		tone_hold = value != 0;
+		if (value < RADIO_TSQ_OFF || value > RADIO_TSQ_MANUAL)
+			return false;
+		tone_hold = value;
+		return true;
+	}
+	if (id == UI_SET_SQL_FLOOR_VHF || id == UI_SET_SQL_FLOOR_UHF) {
+		if (value < RADIO_FLOOR_MIN_DBM || value > RADIO_FLOOR_MAX_DBM)
+			return false;
+		sql_floor[id - UI_SET_SQL_FLOOR_VHF] = value;
 		return true;
 	}
 	if (id == UI_SET_KNOB_HOME) {
