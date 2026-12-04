@@ -472,8 +472,15 @@ def read_package(zip_path, digest, boards):
             manifest = json.loads(files['manifest'][1])
             if manifest.get('board') != entry['board'] or manifest.get('image', {}).get('size') != len(files['image'][1]):
                 raise SiteError(f'{Path(zip_path).name}: {files["manifest"][0]} does not describe its image')
+            # A Crucible variant image (ADR 013 D6): build.json and its manifest must agree; none is the full build
+            # (kf8s's normal images report custom: it sets switches on the make command line)
+            variant = entry.get('variant') or None
+            said = manifest.get('variant') or 'full'
+            if (variant is None and said not in ('full', 'custom')) or (variant is not None and said != variant):
+                raise SiteError(f'{Path(zip_path).name}: {files["manifest"][0]} is variant {manifest.get("variant")!r}, '
+                                f'build.json says {variant or "full"!r}')
             images.append({'board': entry['board'], 'options': dict(entry.get('options') or {}), 'files': files,
-                           'manifest': manifest})
+                           'manifest': manifest, **({'variant': variant} if variant else {})})
         packs = []
         for entry in build.get('voice', []):
             name = entry.get('file', '')
@@ -568,6 +575,7 @@ def write_releases(releases, out, boards, repo, paused=()):
             m = img['manifest']
             features[(rel['tag'], f'{rel["tag"]}/{img["files"]["image"][0]}')] = m.get('features', '')
             entries.append({'board': img['board'], 'options': img['options'],
+                            **({'variant': img['variant']} if img.get('variant') else {}),
                             'image': f'{rel["tag"]}/{img["files"]["image"][0]}',
                             'manifest': f'{rel["tag"]}/{img["files"]["manifest"][0]}',
                             'git': m.get('git', ''), 'git_time': m.get('git_time', 0), 'size': m['image']['size']})
@@ -1205,6 +1213,32 @@ def self_test():
         assert [i['board'] for i in index['releases'][0]['images']] == ['b1'], 'only Crucible boards'
         assert (out / 'releases' / 'crucible-t-1' / 'i.bin').read_bytes() == b'\x01\x02\x03'
         assert index['releases'][0]['images'][0]['options'] == {'POWER': '5w'}
+        assert 'variant' not in index['releases'][0]['images'][0], 'the normal image has no variant key'
+        # a variant image ([[variants]]): build.json and its manifest name it; the normal image may report custom
+        def variant_zip(name, entries):
+            vf = {'i.bin': files['i.bin']}
+            for (fname, said) in entries:
+                vf[fname] = json.dumps(dict(man, variant=said)).encode()
+            vf['build.json'] = json.dumps({'version': 'v', 'images': [
+                {'board': 'b1', 'options': {}, 'image': 'i.bin', 'manifest': fname, **({'variant': v} if v else {})}
+                for (fname, said), v in zip(entries, (None, 'repeater'))]}).encode()
+            vf['SHA256SUMS'] = ''.join(f'{sha256(vf[n])}  {n}\n' for n in vf if n != 'build.json').encode()
+            vz = d / name
+            with zipfile.ZipFile(vz, 'w') as z:
+                for n, blob in vf.items():
+                    z.writestr(n, blob)
+            Path(str(vz) + '.sha256').write_text(f'{sha256(vz.read_bytes())}  {vz.name}\n')
+            return vz
+        vix, _ = write_releases([local_release(variant_zip('crucible-v0.9.1.zip', [('n.json', 'custom'), ('r.json', 'repeater')]))],
+                                d / 'vout', {'b1'}, 'o/r')
+        assert [i.get('variant') for i in vix['releases'][0]['images']] == [None, 'repeater']
+        try:
+            write_releases([local_release(variant_zip('crucible-v0.9.2.zip', [('n.json', 'custom'), ('r.json', 'custom')]))],
+                           d / 'vbad', {'b1'}, 'o/r')
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a variant image whose manifest is not that variant accepted')
         # a paused radio ([[paused]] last 0.5.1): offered from v0.5.1, not from v0.5.2 even when its package has it
         pz = []
         for v in ('v0.5.1', 'v0.5.2'):

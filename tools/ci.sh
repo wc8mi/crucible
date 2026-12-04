@@ -147,6 +147,7 @@ if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	echo "ci: Crucible's boards: ${ONLY:-none of those selected}"
 	[ -n "$ONLY" ] || ONLY=","
 	CRUCIBLE_MATRIX=" $($REG_PY tools/crucible.py matrix) "
+	CRUCIBLE_VARIANTS=$($REG_PY tools/crucible.py variants)	# board:id per line ([[variants]], ADR 013)
 fi
 
 # ── 0. board registry ────────────────────────────────────────────────────────
@@ -523,8 +524,8 @@ build() {
 		grep -i 'warning:' "$log" | sort -u | head -10
 		bad "$b $name: warnings ($*; see $log)"
 	fi
-	# the static stack check (docs/dev/stack-check.md) on the default and the maximal configuration
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
+	# the static stack check (docs/dev/stack-check.md) on the default, the maximal and a Crucible variant's configuration
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "${name#variant-}" != "$name" ]; then
 		if make -s BOARD="$b" BUILD="$dir" "$@" stack-check > "$dir.stack.log" 2>&1; then
 			ok "$b $name: $(grep -E '^stack check .*: every task fits' "$dir.stack.log" | sed 's/^stack check [^:]*: //')"
 		else
@@ -533,7 +534,7 @@ build() {
 		fi
 	fi
 	# double and libm in a release image: a warning, not a failure (docs/spec/gotchas.md 13.12)
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "${name#variant-}" != "$name" ]; then
 		cross=$(make -s BOARD="$b" BUILD="$dir" "$@" print-vars VARS=CROSS | sed 's/^CROSS=//')
 		soft=$("${cross}nm" "$target.elf" 2>/dev/null | awk '$2 ~ /^[TtWw]$/ { print $3 }' |
 			grep -E '^(__aeabi_(d[a-z]+|[iu]?l?2d|f2d|d2[a-z]+)|__(add|sub|mul|div|extendsf|truncdf|float[a-z]*|fix[a-z]*)df[0-9]?|(sin|cos|tan|asin|acos|atan2?|sqrt|pow|exp|log|log10|floor|ceil|fmod|round|hypot)f?)$' |
@@ -645,6 +646,10 @@ for bm in boards/*/board.mk boards/*/; do
 	# Maximal with --quick too: its flash and the stack check's deepest chains are where a pull request runs out first
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
+	# Crucible's second images of this board (crucible.toml [[variants]]): built as released, with the stack check
+	for bv in ${CRUCIBLE_VARIANTS:-}; do
+		[ "${bv%%:*}" = "$b" ] && build "$b" "variant-${bv#*:}" "VARIANT=${bv#*:}"
+	done
 done
 # Each platform's flash stubs (platform.toml stubs), once, when any board on the platform was built: one image serves
 # every board on it. Built with that platform's compiler (the first board's print-cc), then the stub's own check target

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A site's prebuilt releases (releases.js): the index read safely, the images that fit a radio, and which way an
 // update goes.
 
@@ -50,6 +51,21 @@ test("only images for the board and its exact options fit; tests hidden unless a
 	assert.deepEqual(forRadio(ix, "boardo", { POWER: "10w" }), []);
 	assert.deepEqual(forRadio(ix, "boardo"), [], "an option the radio has must be chosen");
 	assert.deepEqual(forRadio(ix, "nope"), []);
+});
+
+test("a variant image fits only when that variant is asked for; the normal image only without one", () => {
+	const rep = { ...img("boardx", "4444444", 400), variant: "repeater", image: "releases/t/boardx-repeater.bin" };
+	const ix = parseIndex({ format: FORMAT, releases: [
+		{ tag: "v-1", published: "2026-12-01T00:00:00Z", images: [img("boardx", "4444444", 400), rep] },
+		{ tag: "v-0", published: "2026-11-01T00:00:00Z", images: [img("boardx", "3333333", 300)] }] });
+	assert.deepEqual(forRadio(ix, "boardx").map((e) => [e.release.tag, e.image.variant]), [["v-1", "full"], ["v-0", "full"]]);
+	assert.deepEqual(forRadio(ix, "boardx", {}, { variant: "repeater" }).map((e) => [e.release.tag, e.image.image]),
+		[["v-1", "releases/t/boardx-repeater.bin"]]);
+	assert.equal(showTests(ix, "boardx", {}, false, "repeater"), false);
+	assert.equal(hiddenTests(ix, "boardx", {}, "repeater"), 0);
+	assert.deepEqual(forRadio(ix, "boardx", {}, { variant: "other" }), []);
+	assert.equal(parseIndex({ format: FORMAT, releases: [{ tag: "f", images: [{ ...img("boardx", "1", 1), variant: "full" }] }] })
+		.releases[0].images[0].variant, "full");
 });
 
 test("pre-releases show when asked or when the radio has no full release", () => {

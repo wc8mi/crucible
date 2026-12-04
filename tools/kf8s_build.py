@@ -328,7 +328,8 @@ def copy_firmware_notices(package, images, env):
     for entry in images:
         board = boards.get(entry['board'])
         platforms.add(board.platform)
-        flags = [*entry['build_overrides'], *(f'{key}={value}' for key, value in entry['options'].items())]
+        flags = [*entry['build_overrides'], *(f'{key}={value}' for key, value in entry['options'].items()),
+                 *([f"VARIANT={entry['variant']}"] if entry.get('variant') else [])]
         config = subprocess.check_output(['make', '-s', f'BOARD={board.id}', *flags,
                                          'VARS=PLATFORM_3P_SRC INCLUDES CONFIG_IMBE', 'print-vars'],
                                          cwd=ROOT, env=env, text=True)
@@ -769,13 +770,19 @@ def main():
     package.mkdir(parents=True)
     print(version, flush=True)
     images = []
+    # Each radio's full build, then its crucible.toml [[variants]] (ADR 013 D4), with every build option value
+    variants = crucible.variants(ROOT) if product else []
     for board in selected:
         choices = [[(option['name'], value['id']) for value in option['values']] for option in board.build_options]
-        for values in itertools.product(*choices):
+        for variant, values in itertools.product([None] + [v['id'] for v in variants if v['board'] == board.id],
+                                                 itertools.product(*choices)):
             options = dict(values)
-            name = board.release_id(options)
+            name = board.release_id(options, variant)
             build = out / name
-            option_flags = [f'{key}={value}' for key, value in values]
+            # A variant build says so (preset=<id>) although kf8s sets switches on the command line, which alone would
+            # make it custom: an update keeps the radio on it (ADR 013 D1)
+            option_flags = [f'{key}={value}' for key, value in values] + (
+                [f'VARIANT={variant}', f'RFOUNDRY_PRESET={variant}'] if variant else [])
             baseline = configured_features(board, [*profile_flags, 'CONFIG_P25_PARROT=n', *option_flags], build_env)
             parrot = args.parrot and 'P25' in baseline
             image_flags = [*profile_flags, 'CONFIG_P25_PARROT=' + ('y' if parrot else 'n')]
@@ -785,7 +792,7 @@ def main():
             log = out / (name + '.log')
             run_logged(build_command(board, ['make', f'-j{args.jobs}', *flags, 'all', 'stack-check']), log, build_env,
                        attempts=10 if board.platform == 'hrc7000' else 1)
-            image = build / Path(board.build_image(options)).name
+            image = build / Path(board.build_image(options, variant)).name
             expected = configured_features(board, [*image_flags, *option_flags], build_env) if parrot else baseline
             check_built_profile((build / 'version').read_text(), (build / 'flags').read_text(),
                                 commit_stamp, version, expected)
@@ -798,6 +805,8 @@ def main():
                 release += ['--toolchain', compiler]
             for key, value in values:
                 release += ['--build-option', f'{key}={value}']
+            if variant:
+                release += ['--variant', variant]
             release_env = build_env.copy()
             release_env.update(flag.split('=', 1) for flag in image_flags)
             subprocess.run(release, cwd=ROOT, env=release_env, check=True)
@@ -806,9 +815,11 @@ def main():
             check_image_manifest(manifest, expected)
             apply_build_info(manifest, (build / 'build_info').read_text())
             manifest_path.write_text(release_manifest.dumps(manifest), encoding='utf-8')
+            if variant and manifest['variant'] != variant:
+                raise ValueError(f'{name}: the build reports preset {manifest["variant"]}, not {variant}')
             images.append({'board': board.id, 'options': options, 'image': manifest['image']['file'],
                            'manifest': manifest_path.name,
-                           'build_overrides': image_flags})
+                           'build_overrides': image_flags, **({'variant': variant} if variant else {})})
             shutil.rmtree(build)
     if (git('branch', '--show-current') != branch or git('rev-parse', 'HEAD') != commit_full or git('status', '--porcelain') or
             git_in(ROOT, 'rev-parse', '--verify', '--quiet', f'{remote}/main', check=False) != main_full):
