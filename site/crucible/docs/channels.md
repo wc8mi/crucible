@@ -267,6 +267,32 @@ air.
 
 The page does not write the factory values from a file to the radio. Only your own values go to the radio.
 
+## Set the keys
+<!-- requires: KEY_ASSIGN -->
+<!-- spec: docs/spec/ui.md#31-key-assignment -->
+
+The **Keys** section of the **Radio** tab is the same as Settings > Keys on the radio. It shows the function of each
+key for a short push and for a long push. **Default** keeps the usual function of the key.
+
+1. Click **Read from Radio**.
+2. Open the **Radio** tab and go to **Keys**.
+3. For each key to change, select a function for a short push or a long push.
+4. Click **Write to Radio**. The page shows each key that the write changes, with its old and new function.
+5. Make sure that the list is correct, then continue.
+
+Each radio has its own keys. The table shows the keys of the radio that you connected. With no radio connected, it
+shows the keys of the radio in **Made for**, or of the radio that you select above the table.
+
+A list shows only the functions that the firmware of that radio has. An older firmware has fewer functions.
+
+| You see | What it tells you |
+|---|---|
+| **(on Home)** after a key | The key does the function on the Home screen only. On other screens, it does its usual function. |
+| "(not on this radio)" | The channel file has a function that this radio does not have. The radio uses **Default** for that key. Select a different function to remove the message. |
+
+To set all keys back to **Default**, click **All keys to Default**. A change that you make on the radio in Settings >
+Keys is in the channel file too. The next read shows it.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
