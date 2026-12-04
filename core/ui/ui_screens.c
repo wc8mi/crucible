@@ -5046,12 +5046,13 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	// the strip's pill shows what the hotspot does
 	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
 		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word) + 1;
+	// COOLING: the transmit guard's cool-down (mmdvm-protocol.md 2.15): it still receives, but keys nothing
 	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") : h->transmitting ?
-		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") :
-		TR(HOTSPOT_STATE_READY, "READY");
+		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->cooling ? TR(HOTSPOT_STATE_COOLING, "COOLING") :
+		h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") : TR(HOTSPOT_STATE_READY, "READY");
 	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
 	gfx_text_fit(big, word, w, buf, sizeof buf);	// a translation too wide even for the medium font
-	gfx_text(big, 0, y, buf, h->transmitting ? ui_col.tx : h->receiving ? ui_col.rx : ui_col.fg);
+	gfx_text(big, 0, y, buf, h->transmitting ? ui_col.tx : h->cooling ? ui_col.warn : h->receiving ? ui_col.rx : ui_col.fg);
 	y += big->h + 1;
 
 	sb_init(&b, buf, sizeof buf);

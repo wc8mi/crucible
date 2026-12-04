@@ -572,7 +572,7 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
     index = {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image']), ''))
                                           for i in r['images']]) for r in index['releases']]} if index else None
     ctx = crucible_docs.context(project, boards, radios, assets, latest=newest(index), index=index,
-                                update_mode=update_mode())
+                                update_mode=update_mode(), variants=crucible.variants(ROOT))
 
     def page(doc, title, body):
         return shell(doc, project, assets, built, '../', title, body,

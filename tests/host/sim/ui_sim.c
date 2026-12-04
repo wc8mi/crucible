@@ -66,6 +66,7 @@
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
+//   hotspot:cool        ... enters it in the transmit guard's cool-down (mmdvm-protocol.md 2.15): the screen shows COOLING
 //   hotspot:m17         ... enters it as an M17 hotspot (CONFIG_HOTSPOT_AIR): the M17 mode holds the radio, the last
 //                       call an RF one from OH6HL to @ALL on CAN 0
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
@@ -607,7 +608,7 @@ uint32_t hal_millis(void) { return now_ms; }
 uint32_t sim_now(void) { return now_ms; }
 
 // Stand-ins for firmware pieces core/ui calls
-static bool hotspot_on;
+static bool hotspot_on, hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 static bool hotspot_m17;
 #endif
@@ -744,6 +745,7 @@ void hotspot_get_view(hotspot_view_t *v)
 	v->dst = 91;
 	v->group = true;
 	v->from_net = true;
+	v->cooling = hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 	if (hotspot_m17) {
 		v->air = v->air_call = true;
@@ -3491,7 +3493,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
-	hotspot_on = rx_on = usb_net = usb_up = false;
+	hotspot_on = hotspot_cool = rx_on = usb_net = usb_up = false;
 #if CONFIG_HOTSPOT_AIR
 	hotspot_m17 = false;
 #endif
@@ -5045,7 +5047,8 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "hotspot") == 0 && arg != NULL) {
-		hotspot_on = strcmp(arg, "on") == 0;
+		hotspot_cool = strcmp(arg, "cool") == 0;
+		hotspot_on = strcmp(arg, "on") == 0 || hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 		hotspot_m17 = strcmp(arg, "m17") == 0;
 		hotspot_on = hotspot_on || hotspot_m17;
