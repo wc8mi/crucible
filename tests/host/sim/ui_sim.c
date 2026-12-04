@@ -777,8 +777,8 @@ void hotspot_get_view(hotspot_view_t *v)
 		strcpy(v->air_dst, "ALL");
 	}
 	if (v->air && hs_src[0] != '\0') {
-		snprintf(v->air_src, sizeof v->air_src, "%s", hs_src);
-		snprintf(v->air_dst, sizeof v->air_dst, "%s", hs_dst);
+		snprintf(v->air_src, sizeof v->air_src, "%.*s", (int)sizeof v->air_src - 1, hs_src);
+		snprintf(v->air_dst, sizeof v->air_dst, "%.*s", (int)sizeof v->air_dst - 1, hs_dst);
 		v->air_from_net = hs_net;
 	}
 #endif
@@ -5092,8 +5092,8 @@ static bool run_token(char *t, char *err, size_t len)
 		char *how = strchr(d, ',');
 		if (how != NULL)
 			*how++ = '\0';
-		snprintf(hs_src, sizeof hs_src, "%s", a);
-		snprintf(hs_dst, sizeof hs_dst, "%s", d);
+		snprintf(hs_src, sizeof hs_src, "%.*s", (int)sizeof hs_src - 1, a);
+		snprintf(hs_dst, sizeof hs_dst, "%.*s", (int)sizeof hs_dst - 1, d);
 		hs_net = how == NULL || strcmp(how, "rf") != 0;
 		advance(300);
 		return true;

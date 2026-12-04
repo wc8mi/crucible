@@ -114,8 +114,11 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
-Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the radios go in the
-bring-up records (`tools/bringup.py`); recordings are never committed.
+Locally, `JOBS=8 uv run --no-project --with pytest --with pyserial --with numpy tools/ci.sh` runs the same with
+Crucible's boards. Without pytest or numpy the python step fails; `RFOUNDRY_CI_ALLOW_SKIP=1` lets the HIL steps skip
+instead. C-SKY boards build through `tools/docker/csky-toolchain/run.sh tools/ci.sh ...` on the build host. A bare
+ci.sh without `csky-elf-gcc` skips them and still prints "all checks passed": check each board's `ok` line. Listening
+tests on the radios go in the bring-up records (`tools/bringup.py`); recordings are never committed.
 
 ## Build and package
 
