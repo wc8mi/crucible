@@ -944,6 +944,19 @@ bool hotspot_cwid(const uint8_t *callsign, uint8_t len)
 	return false;
 }
 
+bool hotspot_cw_busy(void)
+{
+	return (radio != NULL) && (radio->cw_busy != NULL) && radio->cw_busy();
+}
+
+bool hotspot_cw_abort(void)
+{
+	if (!hotspot_cw_busy()) {
+		return true;
+	}
+	return (radio->cw_abort != NULL) && radio->cw_abort();
+}
+
 static bool queue_item(const tx_item_t *it)
 {
 	dmr_tx_burst_t b;
@@ -1265,18 +1278,15 @@ bool hotspot_guard_cooling(void)
 static bool guard_poll(uint32_t now_ms)
 {
 	bool split = false;
-	bool tx;
+	bool tx = false;
 
 #if CONFIG_HOTSPOT_SPLIT
 	split = !dmr_held && (alt_prio != NULL) && alt_prio->active();
-#endif
 	if (split) {
-#if CONFIG_HOTSPOT_SPLIT
-		tx = (alt_prio->on_air != NULL) && alt_prio->on_air();
-#else
-		tx = false;
+		tx = (alt_prio->on_air != NULL) && alt_prio->on_air();	// keyed, or its CW ID
+	}
 #endif
-	} else {
+	if (!split) {
 		tx = hotspot_transmitting();
 	}
 	uint32_t dt = guard_last_set ? (uint32_t)(now_ms - guard_last_ms) : 0;

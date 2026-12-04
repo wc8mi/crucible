@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The split duplex extension of the MMDVM hotspot (CONFIG_HOTSPOT_SPLIT, docs/spec/split-duplex.md): two radios act as
 // one duplex repeater, the TX half sending the continuous BS outbound (core/dmr/bsOutbound.c on the modem's bs_*
 // operations), the RX half receiving both inbound slots and labeling them from the TX half's slot clock, relayed by
@@ -117,6 +118,7 @@
 #define SPLIT_COOLDOWN_S	20
 #define SPLIT_HOST_SILENT_MS	2000	// TX half keyed and no frame from the host for this long: unkey
 #define SPLIT_UNKEY_DRAIN_MS	1000	// DMR_START 00: unkey once drained, at most this late
+#define SPLIT_CW_SNAP_MS	500	// after a CW ID: a remembered DMR_START waits at most this long for the ALIGN grid
 #define SPLIT_BUSY_DATA_MS	360	// RX half: a slot is busy this long after a data burst
 #define SPLIT_CD_HOLD_MS	200	// RX half: carrier detect after the last burst
 #define SPLIT_SPACE_MARGIN	2

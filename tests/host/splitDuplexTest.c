@@ -596,11 +596,60 @@ static const mmdvm_io_t io = { .write = io_write, .description = "RadioFoundry T
 
 static uint8_t power_set;
 static bool r_enter(uint32_t rx) { (void)rx; return true; }
-static bool r_set_freq(uint32_t rx, uint32_t tx) { (void)rx; (void)tx; return true; }
+static bool r_set_freq(uint32_t rx, uint32_t tx);
 static void r_set_power(uint8_t level) { power_set = level; }
 static void r_leave(void) {}
+// The CW ID: the radio core's op (radio_hotspot.c) takes it and stays busy until the test ends it. An abort is only
+// asked for (abort_req), as the radio task restores DMR later; a retune cuts it at once, as radio_sm.c hotspot_freq
+static struct {
+	char text[41];
+	uint8_t len;
+	bool busy;
+	int calls;
+	uint8_t power;
+	bool abort_req;
+	int aborts, cuts;
+	int drop;		// abort requests lost (the radio's queue full) before one is taken
+} cw;
+static bool r_set_freq(uint32_t rx, uint32_t tx)
+{
+	(void)rx;
+	(void)tx;
+	if (cw.busy) {
+		cw.busy = false;
+		cw.cuts++;
+	}
+	return true;
+}
+static bool r_cw_abort(void)
+{
+	if (!cw.busy) {
+		return true;
+	}
+	if (cw.drop > 0) {
+		cw.drop--;
+		return false;
+	}
+	cw.abort_req = true;
+	cw.aborts++;
+	return true;
+}
+static bool r_cw_id(const char *callsign, uint8_t len)
+{
+	if (cw.busy) {
+		return false;
+	}
+	cw.len = (len > 40) ? 40 : len;
+	memcpy(cw.text, callsign, cw.len);
+	cw.text[cw.len] = '\0';
+	cw.busy = true;
+	cw.calls++;
+	cw.power = power_set;	// the level the radio keys it at
+	return true;
+}
+static bool r_cw_busy(void) { return cw.busy; }
 static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power,
-	.leave = r_leave };
+	.leave = r_leave, .cw_id = r_cw_id, .cw_busy = r_cw_busy, .cw_abort = r_cw_abort };
 
 static uint32_t clock_base_us = 7000000u;	// modem clock = now_ms x 1000 + base
 
@@ -1175,8 +1224,108 @@ static void test_tx_duty(void)
 	net(MMDVM_DMR_DATA2, 0x41, f);
 	run_ms(50);
 	CHECK(ssim.keyed);		// keys again
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	alive_ms(12000);		// the bucket under half: 10 s idle drains what the key-up added
+	// Calls at the budget's share (8 s on, 8 s off, five times: 40 s keyed at 50 %): the bucket drains between them,
+	// no trip
+	hotspot_get_stats(&st0);
+	for (int k = 0; k < 5; k++) {
+		host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+		alive_ms(8000);
+		CHECK(ssim.keyed && !hotspot_guard_cooling());
+		host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+		alive_ms(8000);
+		CHECK(!ssim.keyed);
+	}
+	hotspot_get_stats(&st1);
+	CHECK(st1.guard_duty_trips == st0.guard_duty_trips && !hotspot_guard_cooling());
 	mmdvm_end();
 	alive_ms(1000);
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);			// the bucket empty again for the tests after
+}
+
+// SEND_CWID in the TX half (split-duplex.md 4.1): refused while keyed, queued or cooling; accepted unkeyed, with the
+// slot clock stopped for the ID (flag 08 clear, GET_EPOCH result 2, no space, TX set, DMR_DATA NAK 5) at the role's
+// capped level, then the clock again and a DMR_START sent during the ID keyed after it. The RX half refuses it
+static void test_tx_cwid(void)
+{
+	static const uint8_t call[] = { 'N', '0', 'C', 'A', 'L', 'L' };
+	uint8_t f[33];
+	int from;
+	uint32_t starts;
+	hotspot_view_t hv;
+	uint8_t fill0;
+
+	memset(&cw, 0, sizeof(cw));
+	session(&ssim_modem);
+	hotspot_set_guard(0, 0, 0, 50, 20);	// a small bucket, so the ID's seconds show in duty_fill
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 30, 40 }, 3) == 0);
+	alive_ms(500);
+	CHECK(ssim.bs && !ssim.keyed && (power_set == 40));
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && (split_reply(6)[6] & SPLIT_FLAG_CLOCK));
+	// Keyed: NAK 5, nothing keyed in FM
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	alive_ms(250);
+	CHECK(ssim.keyed);
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(nak_of(MMDVM_SEND_CWID, from) == MMDVM_NAK_FULL && cw.calls == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	alive_ms(1500);
+	CHECK(!ssim.keyed);
+	// Unkeyed: ACK, the clock stops for the ID
+	starts = ssim.bs_starts;
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(acked(MMDVM_SEND_CWID, from) && cw.calls == 1 && strcmp(cw.text, "N0CALL") == 0);
+	hotspot_get_view(&hv);
+	fill0 = hv.duty_fill;
+	CHECK(cw.power == 40);		// the role's cap, under the guard's
+	alive_ms(250);
+	CHECK(!ssim.bs && !ssim.keyed);
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && !(split_reply(6)[6] & SPLIT_FLAG_CLOCK));
+	CHECK(split_cmd(SPLIT_SUB_GET_EPOCH, NULL, 0) == SPLIT_RESULT_STATE);
+	host(MMDVM_GET_STATUS, NULL, 0);
+	CHECK((last_out(MMDVM_GET_STATUS)[5] & MMDVM_STATUS_TX) && last_out(MMDVM_GET_STATUS)[7] == 0 &&
+	      last_out(MMDVM_GET_STATUS)[8] == 0);
+	from = out_count;
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	net(MMDVM_DMR_DATA2, 0x41, f);
+	CHECK(nak_of(MMDVM_DMR_DATA2, from) == MMDVM_NAK_FULL);
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(nak_of(MMDVM_SEND_CWID, from) == MMDVM_NAK_FULL && cw.calls == 1);	// one at a time
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);	// remembered
+	alive_ms(3000);
+	CHECK(!ssim.bs && !ssim.keyed);		// still the ID
+	hotspot_get_view(&hv);
+	CHECK(hv.duty_fill > fill0);		// its air time fills the guard's duty bucket (u137)
+	// The ID ends: the clock again (flag 08, an epoch), and the DMR_START sent during it keys
+	cw.busy = false;
+	alive_ms(500);
+	CHECK(ssim.bs && ssim.bs_starts == starts + 1 && ssim.keyed);
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && (split_reply(6)[6] & SPLIT_FLAG_CLOCK));
+	CHECK(split_cmd(SPLIT_SUB_GET_EPOCH, NULL, 0) == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	alive_ms(1500);
+	// A radio that can't key it (refused): ACKed, the clock starts again at once
+	cw.busy = true;		// r_cw_id refuses while busy
+	starts = ssim.bs_starts;
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(acked(MMDVM_SEND_CWID, from));
+	alive_ms(250);
+	CHECK(ssim.bs && ssim.bs_starts == starts + 1);
+	cw.busy = false;
+	mmdvm_end();
+	// The RX half never keys it
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 2 }, 1) == 0);
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(nak_of(MMDVM_SEND_CWID, from) == MMDVM_NAK_WRONG_MODE && cw.calls == 1);
+	mmdvm_end();
 	hotspot_set_guard(0, 0, 0, 0, 0);
 	run_ms(25000);			// the bucket empty again for the tests after
 }
@@ -1804,6 +1953,277 @@ static void test_sched_cach(void)
 	CHECK(ssim.late == 0);
 }
 
+// The edges of a CW ID in role TX (split-duplex.md 4.1): what cuts it, what refuses it, and the role taking the modem
+// back only once the radio has the DMR set-up again (ssim.fm counts any modem call made while it keys in FM)
+static const uint8_t cw_call[] = { 'N', '0', 'C', 'A', 'L', 'L' };
+
+static void cw_session(const uint8_t *role, uint8_t len)
+{
+	memset(&cw, 0, sizeof(cw));
+	session(&ssim_modem);
+	ssim.fm = &cw.busy;
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, role, len) == 0);
+	alive_ms(500);
+}
+
+static bool cw_send(void)
+{
+	int from = out_count;
+
+	host(MMDVM_SEND_CWID, cw_call, sizeof(cw_call));
+	return acked(MMDVM_SEND_CWID, from) && cw.busy;
+}
+
+static uint8_t cw_nak(void)
+{
+	int from = out_count;
+
+	host(MMDVM_SEND_CWID, cw_call, sizeof(cw_call));
+	return nak_of(MMDVM_SEND_CWID, from);
+}
+
+// The clock flag says what the modem does: flag 08 only with the slot clock running
+static bool clock_flag_true(void)
+{
+	return (split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0) && (((split_reply(6)[6] & SPLIT_FLAG_CLOCK) != 0) == ssim.bs);
+}
+
+static void test_tx_cwid_edges(void)
+{
+	hotspot_stats_t st0, st1;
+	unsigned rx0, keyups;
+
+	// A retune (SET_FREQ) cuts it in the radio: the clock again, nothing touched in FM
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	CHECK(cw_send());
+	alive_ms(500);
+	set_freq(433100000, 438100000, 255);
+	CHECK(!cw.busy && cw.cuts == 1);
+	alive_ms(500);
+	CHECK(ssim.bs && clock_flag_true() && ssim.fm_touches == 0);
+	mmdvm_end();
+
+	// SET_ROLE 0 during it: the ID is cut (aborted), and the simplex engine leaves the modem alone until it is back
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	CHECK(cw_send());
+	rx0 = ssim.rx_restarts;
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 0 }, 1) == 0);
+	CHECK(cw.abort_req && cw.aborts == 1 && ssim.rx_restarts == rx0);
+	// ... and SET_ROLE 1 again before the radio has DMR back: no clock started in FM
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 30, 40 }, 3) == 0);
+	alive_ms(500);
+	CHECK(!ssim.bs && clock_flag_true() && ssim.fm_touches == 0);
+	cw.busy = false;		// the radio has the DMR set-up back
+	alive_ms(500);
+	CHECK(ssim.bs && clock_flag_true() && ssim.fm_touches == 0);
+	CHECK(split_cmd(SPLIT_SUB_GET_EPOCH, NULL, 0) == 0);
+	mmdvm_end();
+
+	// A change to role RX during it: cut; the slot lock waits for the DMR set-up
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	CHECK(cw_send());
+	ssim.locked_ts = 9;
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 2, 30 }, 2) == 0);
+	alive_ms(500);
+	CHECK(cw.abort_req && ssim.locked_ts == 9 && ssim.fm_touches == 0);
+	cw.busy = false;
+	alive_ms(250);
+	CHECK(ssim.locked_ts == 0 && ssim.fm_touches == 0);
+	mmdvm_end();
+
+	// The lease running out during it (no 0xD6 request): back to the standard hotspot, the ID cut
+	cw_session((const uint8_t[]){ 1, 2, 40 }, 3);
+	CHECK(cw_send());
+	hotspot_split_view_t sv;
+	run_ms(2500);
+	hotspot_split_get_view(&sv);
+	CHECK(sv.role == 0 && sv.lease_expiries == 1 && cw.abort_req && ssim.fm_touches == 0);
+	cw.busy = false;
+	run_ms(250);
+	CHECK(ssim.fm_touches == 0);
+	mmdvm_end();
+
+	// The longest key-up counts the ID: cut at max_key, and the role's cool-down (flag 04, SEND_CWID NAK 5)
+	cw_session((const uint8_t[]){ 1, 30, 40, 0, 1, 3 }, 6);	// 10 s, 3 s cool-down
+	CHECK(cw_send());
+	alive_ms(9500);
+	CHECK(!cw.abort_req);
+	alive_ms(750);
+	CHECK(cw.abort_req && cw.aborts == 1);
+	cw.busy = false;
+	alive_ms(250);
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && (split_reply(6)[6] & SPLIT_FLAG_COOLDOWN));
+	CHECK(cw_nak() == MMDVM_NAK_FULL && cw.calls == 1);		// NAK in the role's cool-down
+	alive_ms(3250);
+	CHECK(cw_send() && cw.calls == 2);				// after it
+	cw.busy = false;
+	mmdvm_end();
+
+	// A guard trip mid-ID (its air time fills the bucket): cut; SEND_CWID NAK 5 in the guard's cool-down
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	hotspot_set_guard(0, 0, 2, 50, 4);	// after the session's hotspot_init: 4 s of air fills it
+	hotspot_get_stats(&st0);
+	CHECK(cw_send());
+	alive_ms(3000);
+	CHECK(!cw.abort_req);
+	alive_ms(1500);
+	hotspot_get_stats(&st1);
+	CHECK(st1.guard_duty_trips == st0.guard_duty_trips + 1 && cw.abort_req && hotspot_guard_cooling());
+	cw.busy = false;
+	alive_ms(250);
+	CHECK(cw_nak() == MMDVM_NAK_FULL && cw.calls == 1);		// NAK in the guard's cool-down
+	mmdvm_end();
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);
+
+	// Refused with a burst buffered (no key-up yet) or a scheduled one queued
+	uint8_t f[33];
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	ssim.started = false;		// the modem can't key: the burst stays in the buffer
+	net(MMDVM_DMR_DATA2, 0x41, f);
+	CHECK(cw_nak() == MMDVM_NAK_FULL && cw.calls == 0);
+	ssim.started = true;
+	mmdvm_end();
+	start_sched(0);
+	memset(&cw, 0, sizeof(cw));
+	int32_t ph;
+	uint8_t fl, ts;
+	uint32_t c, t;
+	CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+	run_ms(100);
+	epoch(&c, &t, &ts);
+	CHECK(sched_cmd((c + 20u) & ~1u, 1, 0x41, f) == SPLIT_SCHED_QUEUED);	// 600 ms ahead: not keyed yet
+	CHECK(!ssim.keyed && cw_nak() == MMDVM_NAK_FULL && cw.calls == 0);
+	mmdvm_end();
+
+	// After the ID the clock goes back onto the last ALIGN's grid; without a remembered start, nothing keys
+	start_sched(0);
+	memset(&cw, 0, sizeof(cw));
+	ssim.fm = &cw.busy;
+	CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+	run_ms(100);
+	CHECK(status()[46] == (SPLIT_AL_ALIGNED | SPLIT_AL_BASE));
+	CHECK(cw_send());
+	alive_ms(1000);
+	CHECK(!(status()[46] & SPLIT_AL_BASE));		// the clock stopped: off the grid
+	keyups = ssim.keyups;
+	cw.busy = false;
+	alive_ms(500);
+	CHECK(ssim.bs && (status()[46] & SPLIT_AL_BASE) && !ssim.keyed && ssim.keyups == keyups && ssim.fm_touches == 0);
+	// With a DMR_START 01 sent during the ID: keyed only once back on the grid
+	CHECK(cw_send());
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	alive_ms(1000);
+	CHECK(!ssim.keyed);
+	cw.busy = false;
+	bool on_grid_at_key = false;
+	for (int i = 0; (i < 100) && !ssim.keyed; i++) {
+		split_cmd(SPLIT_SUB_TIME, (const uint8_t[]){ 0, 0, 0, 0, 0, 0, 0, 0 }, 8);
+		run_ms(5);
+		if (ssim.keyed) {
+			on_grid_at_key = (status()[46] & SPLIT_AL_BASE) != 0;
+		}
+	}
+	CHECK(ssim.keyed && on_grid_at_key && ssim.fm_touches == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	alive_ms(1500);
+	CHECK(!ssim.keyed);
+	// A DMR_START 00 after the 01 during the ID drops it: nothing keys, not even briefly
+	CHECK(cw_send());
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	keyups = ssim.keyups;
+	cw.busy = false;
+	alive_ms(1500);
+	CHECK(!ssim.keyed && ssim.keyups == keyups);
+	mmdvm_end();
+
+	// The radio's queue full: a lost abort is asked again at the next poll (max_key's cut, and a role change's in
+	// role normal)
+	cw_session((const uint8_t[]){ 1, 30, 40, 0, 1, 3 }, 6);
+	CHECK(cw_send());
+	cw.drop = 2;
+	alive_ms(10250);
+	CHECK(cw.abort_req && cw.aborts == 1 && cw.drop == 0);
+	cw.busy = false;
+	alive_ms(250);
+	mmdvm_end();
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	CHECK(cw_send());
+	cw.drop = 1;
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 0 }, 1) == 0);
+	CHECK(!cw.abort_req);
+	run_ms(100);
+	CHECK(cw.abort_req && cw.aborts == 1);
+	cw.busy = false;
+	mmdvm_end();
+
+	// A DMR_START 01 kept during an ID that max_key (or a guard trip) cut doesn't key when the cool-down ends
+	cw_session((const uint8_t[]){ 1, 30, 40, 0, 1, 3 }, 6);
+	CHECK(cw_send());
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	keyups = ssim.keyups;
+	alive_ms(10250);
+	CHECK(cw.abort_req);
+	cw.busy = false;
+	alive_ms(5000);			// past the 3 s cool-down
+	CHECK(!ssim.keyed && ssim.keyups == keyups && ssim.bs);
+	mmdvm_end();
+	cw_session((const uint8_t[]){ 1, 30, 40 }, 3);
+	hotspot_set_guard(0, 0, 2, 50, 4);
+	CHECK(cw_send());
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	keyups = ssim.keyups;
+	alive_ms(4500);
+	CHECK(cw.abort_req && hotspot_guard_cooling());
+	cw.busy = false;
+	for (int i = 0; (i < 60) && hotspot_guard_cooling(); i++) {
+		alive_ms(250);
+	}
+	alive_ms(500);
+	CHECK(!hotspot_guard_cooling() && !ssim.keyed && ssim.keyups == keyups);
+	mmdvm_end();
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);
+}
+
+// TX_SCHED in the transmit guard's cool-down (a duty trip, u137): answered full, counted, nothing keyed
+static void test_sched_guard_cooling(void)
+{
+	hotspot_stats_t st0, st1;
+	int32_t ph;
+	uint8_t fl, ts, f[33];
+	uint32_t c, t;
+
+	session(&ssim_modem);
+	hotspot_set_guard(0, 0, 2, 50, 4);	// 4 s of continuous transmission fills it
+	hotspot_get_stats(&st0);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 30 }, 2) == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	alive_ms(5000);
+	hotspot_get_stats(&st1);
+	CHECK(!ssim.keyed && hotspot_guard_cooling() && st1.guard_duty_trips == st0.guard_duty_trips + 1);
+	// The scheduled stream in the same session (a new session would start the guard again), still in the cool-down
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3, 0, 0, SPLIT_STREAM_SCHED }, 7) == 0);
+	run_ms(100);
+	grid_t = ssim.now_us + 7300u;
+	CHECK(hotspot_guard_cooling());
+	CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+	run_ms(100);
+	epoch(&c, &t, &ts);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	uint16_t cool0 = rd16(status() + 40);
+	CHECK(sched_cmd((c + 10u) & ~1u, 1, 0x41, f) == SPLIT_SCHED_FULL);
+	const uint8_t *st = status();
+	CHECK(rd16(st + 40) == cool0 + 1u && (st[1] & SPLIT_FLAG_COOLDOWN));	// counted (STATUS 40), flag 04
+	run_ms(300);
+	CHECK(!ssim.keyed);
+	mmdvm_end();
+	hotspot_set_guard(0, 0, 0, 0, 0);
+	run_ms(25000);
+}
+
 static void test_slew(void)
 {
 	hotspot_split_view_t v;
@@ -2024,9 +2444,12 @@ int main(void)
 	test_tx_half();
 	test_tx_guard();
 	test_tx_duty();
+	test_tx_cwid();
+	test_tx_cwid_edges();
 	test_align();
 	test_sched();
 	test_sched_cach();
+	test_sched_guard_cooling();
 	test_slew();
 	test_rx_half();
 	test_rx_meta();
