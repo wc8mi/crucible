@@ -28,6 +28,9 @@
 #if CONFIG_HOTSPOT_YSF
 #include "hotspot/hotspotYsf.h"
 #endif
+#if CONFIG_HOTSPOT_DSTAR
+#include "hotspot/hotspotDstar.h"
+#endif
 #endif
 #if CONFIG_DEBUGLINK
 #include "debuglink/debuglink.h"
@@ -497,6 +500,15 @@ void hostlink_settings_changed(void)
 #endif
 }
 
+#if CONFIG_HOTSPOT_DSTAR
+// The hotspot's D-STAR header coding works in what the board's vocoder lends: no DMR voice runs in hotspot mode, and
+// the codec rebuilds its own state when voice starts again (hal_vocoder.h). None lent: no D-STAR mode
+static void *dstar_mem(size_t *len)
+{
+	*len = 0;
+	return board.vocoder != NULL && board.vocoder->lend != NULL ? board.vocoder->lend(len) : NULL;
+}
+#endif
 static void hostlink_task(void *arg)
 {
 	(void)arg;
@@ -527,6 +539,13 @@ static void hostlink_task(void *arg)
 #endif
 #if CONFIG_HOTSPOT_YSF
 	hotspot_ysf_register();		// docs/spec/hotspot-ysf.md
+#endif
+#if CONFIG_HOTSPOT_DSTAR
+#if defined(HAL_VOCODER_LEND_BYTES)
+	hotspot_dstar_register(dstar_mem, HAL_VOCODER_LEND_BYTES);	// docs/spec/hotspot-dstar.md
+#else
+	hotspot_dstar_register(dstar_mem, 0);	// no vocoder lends memory: no D-STAR mode
+#endif
 #endif
 	mmdvm_framer_reset(&framer);
 #endif

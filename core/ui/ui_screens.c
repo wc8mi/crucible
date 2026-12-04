@@ -5190,6 +5190,11 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 		sb_str(&b, " ");
 		sb_u32(&b, h->air_code, 1);
 		sb_str(&b, " ");
+	} else if (air_word != NULL) {
+		// No code to show (before the first call, or a mode without one: D-STAR): the mode word, which the small
+		// screens' title bar has no room for
+		sb_str(&b, air_word);
+		sb_str(&b, " ");
 	}
 #endif
 	// What the hotspot keys; the radio's own power until the radio core has entered hotspot mode
