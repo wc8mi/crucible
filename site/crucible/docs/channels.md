@@ -231,6 +231,10 @@ radio does not accept it. The page shows these rows in gray with **not used**, a
 and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
 that box.
 
+On the {{boards/dm32}}, the UHF power levels use only the **High** row. At 400 MHz, a **High** value from 55 to 67
+gives each power level the same power as the lowest level, 500 mW. To keep the higher levels at 400 MHz, use 68 or
+more.
+
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 
