@@ -20,6 +20,7 @@ It adds to [mmdvm-protocol.md](mmdvm-protocol.md), which still holds for everyth
 |---|---|---|---|---|---|---|
 | M17 | `CONFIG_HOTSPOT_M17` | 07, 40 | 45 46 47 49 (48 up only) | 48 bytes | 13 | [hotspot-m17.md](hotspot-m17.md) |
 | NXDN (NXDN48) | `CONFIG_HOTSPOT_NXDN` | 05, 10 | 40 (41 up only) | 48 bytes | 11 | [hotspot-nxdn.md](hotspot-nxdn.md) |
+| YSF | `CONFIG_HOTSPOT_YSF` | 03, 04 | 20 (21 up only) | 120 bytes | 9 | [hotspot-ysf.md](hotspot-ysf.md) |
 
 A mode is offered only where the board's air interface provider can receive and transmit its profile
 (`air_session_fit`). Elsewhere its bit is dropped from SET_CONFIG, its marker from GET_VERSION, and its commands get
@@ -58,8 +59,8 @@ bytes. M17's space is at frame offset 13, where the SFR debug bytes start ([mmdv
 (simplex flag clear and RX = TX) is evaluated as if the flag were set: the SFR stays off and its bytes never appear. A
 host with `Duplex=1`, RX = TX and M17 enabled gets a simplex hotspot instead of the SFR.
 
-A mode whose space is inside the base status leaves the SFR alone: NXDN's is at frame offset 11 (YSF's would be at 9,
-D-Star's at 6). With NXDN enabled the SFR trigger works as before, and the SFR's bytes follow byte 12. Our bench tools
+A mode whose space is inside the base status leaves the SFR alone: NXDN's is at frame offset 11, YSF's at 9 (D-Star's
+would be at 6). With NXDN or YSF enabled the SFR trigger works as before, and the SFR's bytes follow byte 12. Our bench tools
 never enable a raw mode, so they see the SFR as before.
 
 **The SFR waits while a raw mode holds the radio** (section 4). A duplex SET_CONFIG or SET_FREQ with RX = TX can make
@@ -107,14 +108,14 @@ frame and sets status flag 04 once.
 ## 7. The hotspot screen
 
 While a raw mode holds the radio, the hotspot screen ([14-hotspot.md](../user/14-hotspot.md)) shows the mode's name
-in the status strip instead of DMR, its call code in place of the color code (M17: `CAN <n>`; NXDN: `RAN <n>`), and
-the last call (M17: by call sign; NXDN: by unit and group ID). The mode fills these in (`view`) in the host link task, once per call; nothing is decoded in the
+in the status strip instead of DMR, its call code in place of the color code (M17: `CAN <n>`; NXDN: `RAN <n>`; YSF:
+`DG-ID <n>`), and the last call (M17 and YSF: by call sign; NXDN: by unit and group ID). The mode fills these in (`view`) in the host link task, once per call; nothing is decoded in the
 provider's task.
 
 ## 8. Memory, contexts and diagnostics
 
 | Resource | Value |
 |---|---|
-| RAM | The layer's own: a few words. Its session, framer buffer, transmit queue (768 bytes), uplink queue and the mode's receive state live in the simplex DMR engine's data list memory (1,728 bytes), lent while a raw mode holds the radio, when that engine is idle |
+| RAM | The layer's own: a few words. Its session, framer buffer, transmit queue (768 bytes), uplink queue (4 frames) and the mode's receive state live in the simplex DMR engine's data list memory (1,728 bytes), lent while a raw mode holds the radio, when that engine is idle. With YSF built in, the frame buffer is 120 bytes, the transmit queue 960 and the uplink queue 3 frames, and the data list memory grows by 192 bytes to 1,920 |
 | Contexts | The host link task opens and closes the session, keys and clears; the provider's task runs the receive hooks and, once keyed, feeds the transmit queue. The queues between them have one producer and one consumer each |
-| Debug link | View section `hotspot_air` ([debuglink.md](debuglink.md) 3.7): `hsair.built`, `hsair.modes` (`-` after a mode the provider can't carry), `hsair.on` (the mode holding the radio) `tx rx space`, the screen's last call `hsair.call from_net code src dst`, and the counters `hsair.net_frames net_refused tx_keyups tx_frames tx_fill tx_preambles rx_frames rx_flywheel rx_eot rx_lost rx_dropped opens open_fails takes gives` (since boot, every mode). A mode's own keys follow (M17: `hsm17.*`; NXDN: `hsnxdn.*`) |
+| Debug link | View section `hotspot_air` ([debuglink.md](debuglink.md) 3.7): `hsair.built`, `hsair.modes` (`-` after a mode the provider can't carry), `hsair.on` (the mode holding the radio) `tx rx space`, the screen's last call `hsair.call from_net code src dst`, and the counters `hsair.net_frames net_refused tx_keyups tx_frames tx_fill tx_preambles rx_frames rx_flywheel rx_eot rx_lost rx_dropped opens open_fails takes gives` (since boot, every mode). A mode's own keys follow (M17: `hsm17.*`; NXDN: `hsnxdn.*`; YSF: `hsysf.*`) |
