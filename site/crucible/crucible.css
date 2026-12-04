@@ -201,6 +201,9 @@ h3 { font-weight: 650; }
 .cx-foot .wrap { display: grid; gap: var(--space-2); padding-top: var(--space-5); padding-bottom: var(--space-5); font-size: var(--text-sm); color: var(--muted); }
 .cx-foot p { margin: 0; max-width: 62ch; }
 .cx-foot strong { color: var(--text); }
+/* The Support link (Ko-fi): the cup beside the words, nothing loaded from Ko-fi */
+.cx-foot .cx-support a, .support-link { display: inline-flex; align-items: center; gap: .4em; }
+.cx-foot .cx-support img, .support-link img { width: 1.1em; height: 1.1em; flex: none; }
 .cx-foot .build-stamp { justify-self: start; text-align: left; margin: 0; color: var(--faint); font-family: var(--font-mono); font-size: var(--text-xs); }
 /* The satellite page (tools/crucible_site.py satellite_page): a readable lead */
 .page-tools .page-head .lead { max-width: 36rem; }

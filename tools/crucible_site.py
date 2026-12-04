@@ -661,6 +661,7 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
             f'\t\t<p>{name} is maintained by {html.escape(project["maintainer"])}. It is based on '
             f'<a href="{upstream}">RadioFoundry</a> (MIT) and is not affiliated with it. Do not ask RadioFoundry about {name}. '
             f'<a href="{repo}">Source</a>.</p>\n'
+            + (f'\t\t<p class="cx-support">{support_link(project, root, assets)}</p>\n' if project.get('support') else '') +
             f'\t\t<p class="build-stamp">{html.escape(built)}</p>\n'
             '\t</div>\n</footer>')
     m = one(r'<footer class="site-footer">.*?</footer>', page, 'site footer')
@@ -892,6 +893,45 @@ def news_atom(posts, items, project):
 
 
 EXPERIMENTAL_KEY = 'flash.experimental.note.'
+# The Support link (crucible.toml [project] support, Ko-fi): its words in every site/i18n catalog. The pages are English;
+# the build takes en.json's text and fails when a language lacks a key or changes its placeholders
+SUPPORT_KEYS = ('crucible.support.link', 'crucible.support.line', 'crucible.support.line_link')
+KOFI_LOGO = 'crucible/kofi.svg'		# Ko-fi's cup, self-hosted (REUSE.toml): the site loads nothing from other sites
+
+
+def support_words(catalogs=None):
+    """The Support words in English, after checking that every catalog has each key with the same placeholders."""
+    catalogs = catalogs or {p.stem: json.loads(p.read_text()) for p in (ROOT / 'site' / 'i18n').glob('[a-z][a-z].json')}
+    en = catalogs.get('en', {})
+    for key in SUPPORT_KEYS:
+        if not en.get(key):
+            raise SiteError(f'site/i18n/en.json: {key} missing')
+        want = set(re.findall(r'\{\w+\}', en[key]))
+        missing = sorted(lang for lang, cat in catalogs.items() if not cat.get(key))
+        if missing:
+            raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
+        bad = sorted(lang for lang, cat in catalogs.items() if set(re.findall(r'\{\w+\}', cat[key])) != want)
+        if bad:
+            raise SiteError(f'site/i18n: {key} changes its placeholders in {", ".join(bad)}')
+    return {k: en[k] for k in SUPPORT_KEYS}
+
+
+def support_link(project, root, assets, words=None):
+    """The footer's Support link with the Ko-fi cup: a plain link, nothing loaded from Ko-fi."""
+    words = words or support_words()
+    name = html.escape(project['name'])
+    text = html.escape(words['crucible.support.link']).replace('{name}', name)
+    return (f'<a class="support-link" href="{html.escape(project["support"])}" rel="noopener">'
+            f'<img src="{root}{KOFI_LOGO}?v={html.escape(assets)}" alt="" width="16" height="16">{text}</a>')
+
+
+def support_line(project, words=None):
+    """The front page's line: the project is free, and the Ko-fi link."""
+    words = words or support_words()
+    name = html.escape(project['name'])
+    link = (f'<a href="{html.escape(project["support"])}" rel="noopener">'
+            f'{html.escape(words["crucible.support.line_link"]).replace("{name}", name)}</a>')
+    return html.escape(words['crucible.support.line']).replace('{name}', name).replace('{link}', link)
 
 
 def experimental_notes(radios, catalogs=None):
@@ -927,6 +967,11 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
     fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav(''), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
+    if project.get('support'):
+        fill.update(support_line=f'<p class="support-line">{support_line(project)}</p>',
+                    support_link=f'<p class="support">{support_link(project, "", assets)}</p>')
+    else:
+        fill.update(support_line='', support_link='')
     page = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], template)
     if not items:
         raise SiteError('front page: no radios')
@@ -1305,6 +1350,24 @@ def self_test():
     assert ('<li class="radio-experimental">Z-1 <span class="radio-flag">Experimental</span> <small>B</small>'
             '<span class="radio-note">Hiss &lt;now&gt;.</span></li>') in exp, 'an experimental radio is marked'
     assert 'radio-flag' not in front, 'only a paused or experimental radio is marked'
+    # the Support words: every catalog, the same placeholders; the link is plain, with the self-hosted cup
+    sw = {'crucible.support.link': 'Support {name}', 'crucible.support.line': '{name} is free: {link}.',
+          'crucible.support.line_link': 'Ko-fi'}
+    sw_en = support_words({'en': sw, 'es': {**sw, 'crucible.support.link': 'Apoya {name}'}})
+    for bad in ({'en': sw, 'es': {k: v for k, v in sw.items() if k != 'crucible.support.line'}},
+                {'en': sw, 'es': {**sw, 'crucible.support.line': '{name} es gratuito.'}}, {'en': {}}):
+        try:
+            support_words(bad)
+            raise AssertionError(f'support words accepted {bad}')
+        except SiteError:
+            pass
+    sp = {'name': 'C<x>', 'support': 'https://ko-fi.com/w'}
+    a = support_link(sp, '../', 'v1', sw_en)
+    assert a == ('<a class="support-link" href="https://ko-fi.com/w" rel="noopener"><img src="../crucible/kofi.svg?v=v1" '
+                 'alt="" width="16" height="16">Support C&lt;x&gt;</a>'), a
+    line = support_line(sp, sw_en)
+    assert line == 'C&lt;x&gt; is free: <a href="https://ko-fi.com/w" rel="noopener">Ko-fi</a>.', line
+    assert (ROOT / 'site' / KOFI_LOGO).is_file()
     cats = {'en': {EXPERIMENTAL_KEY + 'e': 'Hiss.'}, 'es': {EXPERIMENTAL_KEY + 'e': 'Siseo.'}}
     experimental_notes([{'id': 'e', 'experimental': {'note': 'Hiss.'}}, {'id': 'a'}], cats)
     for bad in ({'en': {}, 'es': cats['es']}, {'en': {EXPERIMENTAL_KEY + 'e': 'Old.'}, 'es': cats['es']},

@@ -12,6 +12,7 @@ repo = "https://github.com/wc8mi/crucible"
 issues = "https://github.com/wc8mi/crucible/issues"
 community = "https://discord.gg/y2jHahNK6h"	# Crucible Community on Discord (Apply to Join, licensed hams)
 flasher = "https://tinker.wc8mi.net/crucible/"
+support = "https://ko-fi.com/wc8mi"	# the site's Support link (Ko-fi), and .github/FUNDING.yml
 upstream = "https://github.com/radiofoundry/radiofoundry"
 
 # The next release, a semantic version (semver.org; CRUCIBLE.md "Versions"). tools/kf8s_build.py names the build
