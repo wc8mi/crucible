@@ -3429,6 +3429,11 @@ msgid "D-PRS position"
 msgstr "Posizione D-PRS"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_DPRS_TX"
+msgid "D-PRS on PTT"
+msgstr "D-PRS con PTT"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "Nome radio"

@@ -1342,6 +1342,9 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0 && v->dstar.msg[0] != '\0') {
 		sb_str(&b, v->dstar.msg);	// the call's slow-data message (dstar.md 4.3) while it is heard
 		c = ui_col.rx;
+	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_NO_CALL) != 0) {
+		sb_str(&b, TR(HOME_STATE_NO_CALLSIGN, "No callsign"));	// PTT is refused (dstar.md 11.2), as M17's
+		c = ui_col.warn;
 #endif
 #if CONFIG_M17
 	} else if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0 && v->m17.text[0] != '\0') {
@@ -1466,12 +1469,16 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 	}
 #if CONFIG_DSTAR
 	if (v->ch.mode == RADIO_MODE_DSTAR) {
-		// D-STAR receives only (dstar.md 9): the power the channel keeps for transmit later, then that it listens
+		// The power; without D-STAR transmit (dstar.md 9), that the radio only listens
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+#if !CONFIG_DSTAR_TX
 		if (x + gfx_text_width(f, TR(WORD_RX_ONLY, "RX only")) <= w)
 			gfx_text(f, x, y, TR(WORD_RX_ONLY, "RX only"), ui_col.dim);
+#else
+		(void)w;
+#endif
 		return;
 	}
 #endif

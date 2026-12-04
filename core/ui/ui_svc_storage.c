@@ -2279,13 +2279,17 @@ bool ui_svc_dstar_dprs(void)
 	return r.dprs;
 }
 
+// job.id: bit 0 the setting's new value, bit 1 which setting (0 D-PRS position, 1 D-PRS on PTT)
 static void dstar_dprs_job(void *ctx)
 {
 	(void)ctx;
 	dstar_radio_t r;
 
 	dstar_radio_load(&r);
-	r.dprs = job.id != 0u;
+	if (job.id & 2u)
+		r.dprs_tx = (job.id & 1u) != 0u;
+	else
+		r.dprs = (job.id & 1u) != 0u;
 	if (!dstar_radio_save(&r))
 		save_failed(cp_write_text());
 }
@@ -2297,6 +2301,24 @@ bool ui_svc_set_dstar_dprs(bool on)
 	job.id = on ? 1u : 0u;
 	return cp_post(dstar_dprs_job);
 }
+
+#if CONFIG_DSTAR_TX
+bool ui_svc_dstar_dprs_tx(void)
+{
+	dstar_radio_t r;
+
+	dstar_radio_load(&r);
+	return r.dprs_tx;
+}
+
+bool ui_svc_set_dstar_dprs_tx(bool on)
+{
+	if (job_busy())
+		return false;
+	job.id = 2u | (on ? 1u : 0u);
+	return cp_post(dstar_dprs_job);
+}
+#endif
 #endif
 
 bool ui_svc_name_set(uint8_t which, const char *text)

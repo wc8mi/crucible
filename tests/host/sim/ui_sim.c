@@ -2265,6 +2265,16 @@ bool ui_svc_set_dstar_dprs(bool on)
 	sim_rec.codeplug_writes++;
 	return true;
 }
+#if CONFIG_DSTAR_TX
+static bool sim_dstar_dprs_tx;	// D-PRS on PTT, the same way
+bool ui_svc_dstar_dprs_tx(void) { return sim_dstar_dprs_tx; }
+bool ui_svc_set_dstar_dprs_tx(bool on)
+{
+	sim_dstar_dprs_tx = on;
+	sim_rec.codeplug_writes++;
+	return true;
+}
+#endif
 #endif
 #if CONFIG_P25
 static uint32_t sim_p25_unit;	// the same for P25 (0: the DMR ID's)
@@ -2288,6 +2298,9 @@ static void sim_names_reset(void)
 	sim_names[UI_NAME_DSTAR_CALL][0] = sim_names[UI_NAME_DSTAR_SUFFIX][0] = '\0';
 #if CONFIG_DSTAR
 	sim_dstar_dprs = false;
+#if CONFIG_DSTAR_TX
+	sim_dstar_dprs_tx = false;
+#endif
 #endif
 #if CONFIG_M17
 	sim_m17_dest[0] = '\0';

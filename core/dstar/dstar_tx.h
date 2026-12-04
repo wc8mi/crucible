@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
-// D-STAR DV transmit (docs/spec/dstar.md 8): a transmission's symbols, as air_voice's transmit call layer
+// D-STAR DV transmit (docs/spec/dstar.md 11): a transmission's symbols, as air_voice's transmit call layer
 // (air_voice.h) takes them. The preamble, the frame sync and the coded header go first; then a 96-bit frame for each
 // voice frame the encoder gives, its slow data carrying the 20-character message, D-PRS and the header again for a
 // late receiver; then the end pattern. JARL D-STAR specification sections 4.1, 6.3 to 6.8. The slow data's schedule

@@ -5458,7 +5458,12 @@ enum {
 	MY_DSTAR_SUFFIX,
 #if CONFIG_APRS && CONFIG_POSITION
 	MY_DSTAR_DPRS,		// ... and its D-PRS setting: show a caller's position (On / Off on OK)
-	MY_DSTAR_LAST = MY_DSTAR_DPRS,	// an alias: the next row follows it, no gap
+#if CONFIG_DSTAR_TX
+	MY_DSTAR_DPRS_TX,	// ... and D-PRS on PTT: send our position (dstar.md 11.4; On / Off on OK)
+	MY_DSTAR_LAST = MY_DSTAR_DPRS_TX,	// an alias: the next row follows it, no gap
+#else
+	MY_DSTAR_LAST = MY_DSTAR_DPRS,
+#endif
 #else
 	MY_DSTAR_LAST = MY_DSTAR_SUFFIX,
 #endif
@@ -5667,6 +5672,13 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, ui_svc_dstar_dprs() ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return;
 	}
+#if CONFIG_DSTAR_TX
+	if (i == MY_DSTAR_DPRS_TX) {
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS_TX, "D-PRS on PTT"));
+		sb_str(&b, ui_svc_dstar_dprs_tx() ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		return;
+	}
+#endif
 #endif
 #endif
 	static const tr_id_t labels[] = { [MY_NAME] = TRN(MYID_LABEL_RADIO_NAME, "Radio name"),
@@ -5839,6 +5851,13 @@ static void dmr_id_select(uint16_t i, bool hold)
 			ui_toast(TR(TOAST_BUSY_SAVING, "Busy saving: try again"));
 		return;
 	}
+#if CONFIG_DSTAR_TX
+	if (i == MY_DSTAR_DPRS_TX) {
+		if (!ui_svc_set_dstar_dprs_tx(!ui_svc_dstar_dprs_tx()))
+			ui_toast(TR(TOAST_BUSY_SAVING, "Busy saving: try again"));
+		return;
+	}
+#endif
 #endif
 #if CONFIG_YSF
 	if (i == MY_RID) {
@@ -8545,6 +8564,9 @@ static const set_item_t s_my_radio[] = {
 	ACTION(TRN(MYID_LABEL_DSTAR_SUFFIX, "D-STAR suffix"), "dstar call sign suffix", SA_MY_ROW + MY_DSTAR_SUFFIX),
 #if CONFIG_APRS && CONFIG_POSITION
 	ACTION(TRN(MYID_LABEL_DSTAR_DPRS, "D-PRS position"), "dstar dprs gps position map", SA_MY_ROW + MY_DSTAR_DPRS),
+#if CONFIG_DSTAR_TX
+	ACTION(TRN(MYID_LABEL_DSTAR_DPRS_TX, "D-PRS on PTT"), "dstar dprs gps position send transmit", SA_MY_ROW + MY_DSTAR_DPRS_TX),
+#endif
 #endif
 #endif
 #if CONFIG_YSF

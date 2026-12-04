@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// D-STAR DV on a channel (docs/spec/dstar.md 7, 8): the frames and the call's stream (dstar.h) on an air interface
+// D-STAR DV on a channel (docs/spec/dstar.md 7, 11): the frames and the call's stream (dstar.h) on an air interface
 // session (core/air/air_session.h), through the shared voice engine (air_voice.h). The radio core begins it on a
 // D-STAR channel and ends it on leaving; in between it receives calls and hands their voice frames to a sink, and
 // transmits (dstar_tx.h) the encoder's frames when the operator keys. No RTOS call: the radio core's task and the

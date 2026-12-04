@@ -382,13 +382,13 @@ CONFIG_YSF ?= $(CONFIG_DMR)
 # flash or heap sets it n in its config.mk; off, VW calls show as not played
 CONFIG_YSF_VW ?= $(if $(filter y,$(CONFIG_YSF)),$(CONFIG_P25),n)
 # D-STAR DV receive (core/dstar, Crucible ADR 012): the air profile, the header's K=3 code, and its
-# voice through the 2400 bit/s MBE decoder, which this turns on. Receive only, being written: nothing a user sees yet.
+# voice through the 2400 bit/s MBE decoder, which this turns on. Transmit is DSTAR_TX.
 # Needs P25: its voice runs in P25's idle memory
 CONFIG_DSTAR ?= n
 # The 2400 bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames:
 # the encoder, the decoder and the frame's FEC on the MBE core. On with D-STAR
 CONFIG_MBE2400 ?= $(CONFIG_DSTAR)
-# D-STAR DV transmit (Crucible ADR 012 stage 2, docs/spec/dstar.md 8): the call layer (core/dstar/dstar_tx.c), the
+# D-STAR DV transmit (Crucible ADR 012 stage 2, docs/spec/dstar.md 11): the call layer (core/dstar/dstar_tx.c), the
 # 2400 bit/s encoder in P25's voice path, the slow data's message and D-PRS. Needs DSTAR; on with it. Off, PTT on a
 # D-STAR channel is refused
 CONFIG_DSTAR_TX ?= $(CONFIG_DSTAR)

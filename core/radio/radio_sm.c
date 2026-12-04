@@ -7781,7 +7781,7 @@ static void air_begin(radio_sm_t *sm)
 	air_hear_all(sm);
 #if CONFIG_DSTAR
 	if (sm->view.ch.mode == RADIO_MODE_DSTAR) {
-		radio_dstar_begin();
+		radio_dstar_begin(&sm->view.ch, air_number(sm));
 		radio_dstar_poll(&sm->view.dstar);
 		return;
 	}
@@ -7922,7 +7922,8 @@ static void air_apply(radio_sm_t *sm)
 	air_hear_all(sm);
 #if CONFIG_DSTAR
 	if (dstar_now(sm)) {
-		return;		// no settings: every call plays
+		radio_dstar_apply(&sm->view.ch, air_number(sm));	// every call plays; the route is PTT's
+		return;
 	}
 #endif
 #if CONFIG_M17

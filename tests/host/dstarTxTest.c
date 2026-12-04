@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// D-STAR transmit (docs/spec/dstar.md 8): the call layer (core/dstar/dstar_tx.c) read back by the receive side's own
+// D-STAR transmit (docs/spec/dstar.md 11): the call layer (core/dstar/dstar_tx.c) read back by the receive side's own
 // decoders: the preamble, the frame sync, the coded header (dstar_header_decode_bits), each 96-bit frame
 // (dstar_frame_decode) with the data sync every 21st, the end pattern; its slow data through the stream
 // (dstar_stream.c): the message, the header a late receiver needs, a D-PRS line that dstar_position_parse accepts.
