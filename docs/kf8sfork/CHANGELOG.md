@@ -5,11 +5,15 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.7.0.
+v0.7.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.7.1, not released yet
+## v0.7.1, December 4, 2026
+
+- **Satellite passes from any channel** (#276, Regula u124). A satellite pass started from a P25, NXDN, YSF, M17 or
+  DMR AES channel ran deaf and mute: the radio still took the channel as its digital kind, so the squelch never opened
+  and PTT was refused. A pass now runs as a plain FM channel and puts the channel back at its end.
 
 - **Power tuning checks the factory values too** (Regula u120). The Codeplug Editor's **Power tuning...** checks the
   table as the radio uses it, your values over the factory ones, with the radio's own rules: the range, rows that
@@ -416,12 +420,12 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.7.0`](https://github.com/wc8mi/crucible/releases/tag/v0.7.0) (full release) |
-| Firmware source | `8be7c304` |
+| Version | [`v0.7.1`](https://github.com/wc8mi/crucible/releases/tag/v0.7.1) (full release) |
+| Firmware source | `5f051875` |
 | Upstream main included | `a8941a69` |
-| ZIP | `crucible-v0.7.0.zip` |
-| ZIP SHA-256 | `5ab30268ccc6b84c4cd6b6c71f3f205404ac0ff87a39e2a33d5396844fba582e` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO (experimental), DM-36 (experimental) |
+| ZIP | `crucible-v0.7.1.zip` |
+| ZIP SHA-256 | `361967c1cab1f72c9d264d30625caef1b503edbf2af81a9e0302ce41d153d7e1` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental) |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
