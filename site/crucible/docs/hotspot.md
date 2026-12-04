@@ -63,7 +63,8 @@ The radio gives its name to the computer as Crucible, the radio model and the fi
 ## Start and stop
 
 The radio starts hotspot mode when the computer opens the port and sends its first request. The screen then shows the
-hotspot screen: the state, the frequency, the color code, the power and the last call. Push **OK**, **6** and **3**
+hotspot screen: the state, the last call and its age, the frequency, the color code and the power. Larger screens
+also show the calls before the last call, under **Earlier**. Push **OK**, **6** and **3**
 (**Tools > Hotspot**) to see how to start hotspot mode.
 
 In hotspot mode:
@@ -74,7 +75,7 @@ In hotspot mode:
 
 The radio stops hotspot mode and goes back to its channel when:
 
-- you push **OK** or hold **Back**;
+- you push **OK** two times, or hold **Back**. The first **OK** shows "OK again to stop";
 - the computer closes the port, or you disconnect the cable;
 - the computer sends nothing for 20 s.
 

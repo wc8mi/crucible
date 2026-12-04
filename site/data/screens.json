@@ -789,6 +789,12 @@
     "HOTSPOT_DSTAR"
    ]
   },
+  "hotspot_calls": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_YSF"
+   ]
+  },
   "hotspot_info": {
    "group": "tools",
    "needs": [

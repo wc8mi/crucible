@@ -70,6 +70,9 @@
 //   hotspot:cool        ... enters it in the transmit guard's cool-down (mmdvm-protocol.md 2.15): the screen shows COOLING
 //   hotspot:m17         ... enters it as an M17 hotspot (CONFIG_HOTSPOT_AIR): the M17 mode holds the radio, the last
 //                       call an RF one from OH6HL to @ALL on CAN 0
+//   hscall:<src>,<dst>[,rf|net]  the hotspot's last call becomes src to dst (call signs in a raw air mode, IDs in DMR,
+//                       a DMR destination a talkgroup), heard on RF or from the network (net if left out)
+//   hsrx:on|off         the hotspot hears a call on RF (RX RF) or no longer
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
@@ -613,6 +616,9 @@ static bool hotspot_on, hotspot_cool;
 #if CONFIG_HOTSPOT_AIR
 static bool hotspot_m17, hotspot_nxdn, hotspot_ysf, hotspot_dstar;
 #endif
+static bool hs_rx;
+static char hs_src[16], hs_dst[16];	// hscall: "" keeps each mode's own
+static bool hs_net = true;
 hostlink_mode_t hostlink_mode(void) { return hotspot_on ? HOSTLINK_HOTSPOT : HOSTLINK_IDLE; }
 void hostlink_hotspot_exit(void) { hotspot_on = false; }
 static bool usb_net;	// the USB personality (Tools > USB network)
@@ -777,7 +783,18 @@ void hotspot_get_view(hotspot_view_t *v)
 		strcpy(v->air_src, "JA1DST");
 		strcpy(v->air_dst, "CQCQCQ");
 	}
+	if (v->air && hs_src[0] != '\0') {
+		snprintf(v->air_src, sizeof v->air_src, "%s", hs_src);
+		snprintf(v->air_dst, sizeof v->air_dst, "%s", hs_dst);
+		v->air_from_net = hs_net;
+	}
 #endif
+	if (hs_src[0] != '\0') {
+		v->src = (uint32_t)strtoul(hs_src, NULL, 10);
+		v->dst = (uint32_t)strtoul(hs_dst, NULL, 10);
+		v->from_net = hs_net;
+	}
+	v->receiving = hs_rx;
 }
 uint32_t input_raw_keys(void) { return 0; }
 int32_t input_encoder_total(void) { return 0; }
@@ -3569,6 +3586,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_HOTSPOT_AIR
 	hotspot_m17 = hotspot_nxdn = hotspot_ysf = hotspot_dstar = false;
 #endif
+	hs_rx = false;
+	hs_src[0] = hs_dst[0] = '\0';
+	hs_net = true;
 	board.netif = &sim_netif;
 	aprs_sim_reset();
 #if CONFIG_DMR_TRUNK
@@ -5164,6 +5184,27 @@ static bool run_token(char *t, char *err, size_t len)
 		usb_up = strcmp(arg, "up") == 0;
 		// No changed(): the radio's view doesn't change with the USB link, the UI's own poll must see it
 		advance(100);
+		return true;
+	}
+	if (strcmp(t, "hscall") == 0 && arg != NULL) {
+		char a[48];
+		snprintf(a, sizeof a, "%s", arg);
+		char *d = strchr(a, ',');
+		if (d == NULL)
+			return false;
+		*d++ = '\0';
+		char *how = strchr(d, ',');
+		if (how != NULL)
+			*how++ = '\0';
+		snprintf(hs_src, sizeof hs_src, "%s", a);
+		snprintf(hs_dst, sizeof hs_dst, "%s", d);
+		hs_net = how == NULL || strcmp(how, "rf") != 0;
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "hsrx") == 0 && arg != NULL) {
+		hs_rx = strcmp(arg, "on") == 0;
+		advance(300);
 		return true;
 	}
 	if (strcmp(t, "hotspot") == 0 && arg != NULL) {

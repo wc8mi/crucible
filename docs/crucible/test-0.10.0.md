@@ -43,7 +43,8 @@ the same frequency, then a D-STAR repeater or your access point.
 
 The DM-32 sitting needs a Raspberry Pi with Pi-Star, or a computer with MMDVMHost, on the radio's USB port
 ([Hotspot docs](../../site/crucible/docs/hotspot.md)). Use your own network access (BrandMeister or TGIF for DMR,
-an M17 reflector, an NXDN reflector, a YSF reflector) and a second radio for each mode near the hotspot.
+an M17 reflector, an NXDN reflector, a YSF reflector, a D-STAR reflector) and a second radio for each mode near the
+hotspot.
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
@@ -54,6 +55,7 @@ an M17 reflector, an NXDN reflector, a YSF reflector) and a second radio for eac
 | 5 | u129 | Hotspot on the dummy load. Send one network call longer than 180 s (a long parrot or a held talkgroup), then call again | The transmission stops at 180 s; the hotspot screen shows COOLING for about 20 s; Pi-Star logs NAKs from the modem; the next call goes out after it. Note the NAK line's text in MMDVMHost's log for the docs | `hs.cooling`, `.guard_trips`, `.guard_duty_trips`, `.duty_fill`, `.net_dropped` | TX-load |
 | 6 | u132 | Not a hotspot: an M17 channel. A second M17 radio calls you with a destination, then to @ALL, then on another CAN. Once with the Large text setting On | Home's talk line shows SRC→DST, or SRC alone for @ALL or when it does not fit; the chip shows the call's CAN in the RX color while it is heard | `m17.rx`, `.rx.played`, `.rx.src`, `.rx.dst`, `.rx.can`; `m17.run.can` | RX |
 | 7 | u122 | YSF: MMDVMHost with YSFGateway, DMR off, YSF on, `LowDeviation=0` (Hotspot docs, YSF in hotspot mode). A DN call from a second YSF radio, then a reflector call | The hotspot screen shows YSF, the DG-ID and the callsigns (ALL for a call to all); both directions play | `hsair.*` as row 3; `hsysf.head_ok`, `.head_bad`, `.lodev` (0) | TX-air |
+| 8 | u122 | D-STAR: after the D-STAR transmit rows above pass on this radio. MMDVMHost with ircDDBGateway or DStarGateway, DMR off, D-Star on, `Callsign` and `Module` set (Hotspot docs, D-STAR in hotspot mode). A call from the ID-52 or TH-D75, then a reflector call; once more with the radio joining late (start the hotspot mid-call) | The hotspot screen shows D-STAR and the power, then MY → UR (CQCQCQ for all), or `RF ?` for the late call; both directions play, and the Icom or Kenwood shows the network caller's callsign. The HR_C7000's D-STAR transmit is unproven on air until then | `hsair.*` as row 3; `hsdstar.hdr_ok`, `.hdr_bad`, `.hdr_fixed`, `.hdr_tx`, `.eot_rx`, `.late`, `.tx_silence`, `.tx_resync` | TX-air |
 
 ## DM-36, DB25-D PRO: the hotspot (u121, u122)
 
@@ -63,9 +65,9 @@ duplex pair (the DB25-D PRO does not).
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u121 | DM-36: DM-32 rows 1 and 2 (Pi-Star simplex DMR, then MMDVMHost SFR) | As DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | TX-air |
-| 2 | u122 | DM-36: DM-32 rows 3, 4 and 7 (M17, NXDN, YSF in hotspot mode) | As DM-32 rows 3, 4 and 7 | As those rows | TX-air |
+| 2 | u122 | DM-36: DM-32 rows 3, 4, 7 and 8 (M17, NXDN, YSF, D-STAR in hotspot mode) | As DM-32 rows 3, 4, 7 and 8 | As those rows | TX-air |
 | 3 | u121 | DB25-D PRO: DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | TX-air |
-| 4 | u122 | DB25-D PRO: DM-32 rows 3, 4 and 7 | As DM-32 rows 3, 4 and 7 | As those rows | TX-air |
+| 4 | u122 | DB25-D PRO: DM-32 rows 3, 4, 7 and 8 | As DM-32 rows 3, 4, 7 and 8 | As those rows | TX-air |
 
 ## DM-32, DM-36, DB25-D PRO: the transmit guard's levels (u129)
 

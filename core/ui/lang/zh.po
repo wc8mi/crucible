@@ -756,6 +756,11 @@ msgid "Hotspot stopped"
 msgstr "热点已停止"
 
 #: core/ui/ui_app.c
+msgctxt "HOTSPOT_TOAST_OK_AGAIN_STOPS"
+msgid "OK again to stop"
+msgstr "再按 OK 停止"
+
+#: core/ui/ui_app.c
 msgctxt "HOTSPOT_TOAST_ON_OK_STOPS"
 msgid "Hotspot on: OK stops it"
 msgstr "热点开：OK 停止"
@@ -7006,6 +7011,11 @@ msgid "Up Down change  OK done"
 msgstr "上下 更改  OK 完成"
 
 #: core/ui/ui_screens.c
+msgctxt "HOTSPOT_BODY_FROM_NET"
+msgid "Net "
+msgstr "网络 "
+
+#: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_STARTING"
 msgid "STARTING"
 msgstr "启动中"
@@ -7031,19 +7041,19 @@ msgid "READY"
 msgstr "就绪"
 
 #: core/ui/ui_screens.c
+msgctxt "HOTSPOT_EMPTY_NO_CALLS"
+msgid "No calls yet"
+msgstr "暂无通话"
+
+#: core/ui/ui_screens.c
 msgctxt "HOTSPOT_BODY_NO_FREQUENCY"
 msgid "No frequency yet"
 msgstr "尚无频率"
 
 #: core/ui/ui_screens.c
-msgctxt "HOTSPOT_BODY_FROM_NET"
-msgid "Net "
-msgstr "网络 "
-
-#: core/ui/ui_screens.c
-msgctxt "HOTSPOT_EMPTY_NO_CALLS"
-msgid "No calls yet"
-msgstr "暂无通话"
+msgctxt "HOTSPOT_LABEL_EARLIER"
+msgid "Earlier"
+msgstr "先前"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_POWER"
