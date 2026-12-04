@@ -420,7 +420,7 @@ TX half keeps its own guard ([split-duplex.md](split-duplex.md) 5.6) and keys no
 
 | Limit | Default | What |
 |---|---|---|
-| Power cap | 64 (about 25 %: the lowest step on most boards) | SET_FREQ's RF level (2.7) is capped, FF too. The split TX half's own cap applies under it, never above it |
+| Power cap | 64 (about 25 %: the second step on most boards, as `radio_sm_hotspot_power` rounds it) | SET_FREQ's RF level (2.7) is capped, FF too. The split TX half's own cap applies under it, never above it |
 | Longest key-up | 180 s | One key-up (an SFR's hang included) is cut off after it: the transmission is aborted and what is queued dropped. The SFR stops; a raw air mode closes its session and keeps the radio |
 | Duty budget | 50 % over 600 s | A bucket fills while keyed and drains at the budget's share of the time. It holds 600 s of continuous transmission less what drains in that time, so key-ups shorter than the limit above with short gaps still use it up, and a duty under 50 % never does. Full: cut off as above |
 | Cool-down | 20 s, and until the bucket is half empty | After a cut-off: host DMR and M17 frames are NAKed with 2, GET_STATUS shows no space in any mode, SEND_CWID keys nothing, the SFR does not repeat or turn on (a retune or SET_CONFIG included), and a raw air mode keys nothing but still gives the radio back. What is heard still goes up |

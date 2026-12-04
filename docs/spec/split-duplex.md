@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Split duplex repeater (two radios as one duplex MMDVM modem)
 
@@ -413,7 +414,7 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
 
 - Keyed by DMR_START 01 or the first DMR_DATA; unkeyed by DMR_START 00 (after the buffers drain, at most 1 s), SET_MODE
   idle, DMR_ABORT of both slots while idle, the end of the role, or the guard.
-- **Power**: the RF level from SET_FREQ is capped by the role's power cap (default 64, about 25 %: the lowest step on
+- **Power**: the RF level from SET_FREQ is capped by the role's power cap (default 64, about 25 %: the second step on
   most boards). A handheld's PA and battery aren't made for continuous transmission; use mains power and a low step.
   A cap that changes the power step during a key-up takes effect when the key drops; the same step again changes
   nothing. The hotspot's transmit guard ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15) caps the level too: the role's cap
@@ -534,7 +535,12 @@ the two radios.
 ### 8.4 Uplink and AT
 
 - Forward every DMR_DATA1 / DMR_DATA2 / DMR_LOST1 / DMR_LOST2 from RX upstream unchanged: they are already a duplex
-  board's uplink frames (slot labeled, control byte, RSSI).
+  board's uplink frames (slot labeled, control byte, RSSI). One exception: a CSBK heard while TX is not keyed gets
+  IDLE_RX (control byte bit 7, 0x80) set. A duplex MMDVM board's idle receiver hears only CSBKs while its transmitter
+  is off and marks them so, and MMDVMHost in duplex keys the repeater only for a BS_Dwn_Act with that mark (its
+  `processWakeup`: the first sets DMR mode, the next sends DMR_START). The RX half hears everything and marks nothing,
+  so without the mark the repeater never keys. A subscriber sends BS_Dwn_Act before a call on a repeater channel
+  (ours: `dmr_csbk_bs_activation`).
 - AT: whenever RX's inbound busy mask changes (from STATUS byte 2, or from the uplink frames themselves: a call open on
   a slot is busy until its 42 terminator or DMR_LOST), send SET_AT with the mask to TX. Re-send at least every 1 s
   (TX drops a mask older than 2 s).
@@ -552,6 +558,32 @@ the two radios.
 
 If only the RX half is a RadioFoundry (for example the TX chip can't make a CACH, 5.4): the epoch must then come
 from the MMDVM board's slot timing, which MMDVM doesn't expose. Not supported by this extension; noted for completeness.
+
+### 8.7 The bridge
+
+`tools/split_duplex_bridge.py` is this section as a program: the virtual modem for MMDVMHost on a Raspberry Pi or any
+host with the two radios on USB. It is a UDP modem (MMDVMHost `[Modem] Protocol=udp`), not a serial device:
+MMDVMHost always sets RTS on a UART modem, and a pty refuses that ioctl. It binds `127.0.0.1:3334` (`ModemPort`),
+sends to `127.0.0.1:3335` (`LocalPort`) and takes datagrams from there only; `--modem` and `--host` change them. An
+MMDVMHost built without the UDP modem (older than about 2020) can't use it; such a binary lacks the string
+`ModemAddress`.
+
+It answers nothing upstream until 8.1 is done, because MMDVMHost exits when its first open gets no answer; then it
+tells systemd READY=1. `tools/split-duplex/` has the unit (`Type=notify`, no start timeout, so MMDVMHost waits while a
+radio is absent; `WatchdogSec=10`, fed every second by the loop), its environment file and a drop-in for
+mmdvmhost.service (`Wants=` and `After=` the bridge, `Restart=on-failure` for an MMDVMHost started too early). No
+`BindsTo=`: over UDP a bridge restart is only silence to a running MMDVMHost.
+
+When a radio fails (no TIME for 3 s, a role lost, a malformed reply, a serial write stalled 0.5 s) the bridge unkeys
+the TX half (DMR_START 00, SET_MODE idle: MMDVMHost's own unkey can't reach it while upstream is ignored) and goes
+silent, so MMDVMHost resets after 2 s and retries every 5 s. Each restart asks the RX half first and sends the TX half
+nothing more until the RX half answers, so the TX half's 2 s host-silence unkey isn't reset. SEND_CWID is ACKed and
+dropped with a warning (CW ID in role normal is not written yet).
+
+| Test | What |
+|---|---|
+| `tests/host/sim/splitBridgeTest.py` (`run-split`, in CI) | The core in virtual time against two `splitSim` radios and a client that behaves as MMDVMHost: opening, status, wake-up, two overlapping calls repeated, AT, retune, a radio lost and back |
+| `tests/host/sim/splitBridgeLive.py` (opt-in) | The program in real time, the radios behind ptys; with `--mmdvmhost BIN`, MMDVMHost itself takes the wake-up and repeats both calls |
 
 ## 9. Frequency accuracy, calibration and antennas
 

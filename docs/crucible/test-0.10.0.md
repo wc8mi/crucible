@@ -54,6 +54,33 @@ an M17 reflector, an NXDN reflector) and a second radio for each mode near the h
 | 5 | u129 | Hotspot on the dummy load. Send one network call longer than 180 s (a long parrot or a held talkgroup), then call again | The transmission stops at 180 s; the hotspot screen shows COOLING for about 20 s; Pi-Star logs NAKs from the modem; the next call goes out after it. Note the NAK line's text in MMDVMHost's log for the docs | `hs.cooling`, `.guard_trips`, `.guard_duty_trips`, `.duty_fill`, `.net_dropped` | TX-load |
 | 6 | u132 | Not a hotspot: an M17 channel. A second M17 radio calls you with a destination, then to @ALL, then on another CAN. Once with the Large text setting On | Home's talk line shows SRC→DST, or SRC alone for @ALL or when it does not fit; the chip shows the call's CAN in the RX color while it is heard | `m17.rx`, `.rx.played`, `.rx.src`, `.rx.dst`, `.rx.can`; `m17.run.can` | RX |
 
+## DM-32, DM-36, DB25-D PRO: the transmit guard's levels (u129)
+
+The guard's defaults (RF level 64 of 255, 180 s a key-up, a 20 s cool-down, 50 % duty over 600 s) are not measured on
+any radio: no hardware page has PA heat data, and none of these radios reads a PA temperature. These rows find each
+radio's level before a board gets its own `hotspot_power_cap` (`board_t`, mmdvm-protocol.md 2.15). Until then every
+board keeps the defaults. A level above 64 needs a build with a raised `hotspot_power_cap`: ask for one.
+
+The same run for each candidate, on each band:
+
+1. The antenna port on the dummy load, with a wattmeter (or the SDR through the attenuator); the radio on a bench supply,
+   not the battery.
+2. 30 minutes of 60 s keyed, 60 s off (50 %): a Pi-Star hotspot with a parrot or held talkgroup on a timer.
+3. Then one key-up of 180 s.
+4. At the start and the end of each key-up: the output. During the run: the case temperature over the PA, with an IR
+   thermometer, and the supply current.
+
+Pass: the output drops less than 0.5 dB in a key-up. Stop at once if the case goes over 60 °C. Write the level, the
+band, the watts, the highest temperature and the current in the card. A pass sets `hotspot_power_cap` in the board's
+`board.c` and the run goes on its hardware page.
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u129 | DM-32 at RF level 64 (the 1 W step: 0.86-1.15 W measured), each band | Passes; about 1 W on the wattmeter | `hs.guard_trips`, `.guard_duty_trips`, `.duty_fill`, `.cooling` | TX-load |
+| 2 | u129 | DM-32 at RF level 96 (the 2.5 W step), each band, on a build with that cap | A record: if it passes, 96 becomes the DM-32's cap | as row 1 | TX-load |
+| 3 | u129 | DM-36 at RF level 64 (the "1 W" step, never measured), each band. Read its watts first | Passes; the wattmeter reading goes on its hardware page. Level 96 only after that reading, as row 2 | as row 1 | TX-load |
+| 4 | u129 | DB25-D PRO at RF level 64 (the L- step: 87 % of the L table's drive, watts not measured), each band. Measure every step's watts first ([power-calibration.md](../testing/power-calibration.md)) | Passes; the steps' watts go on its hardware page. Level 128 (the L step) only after they are measured, as row 2 | as row 1 | TX-load |
+
 ## MD-9600: the Repeater image (u129)
 
 Install the Repeater image with the flasher's Image choice (Update page > Image > Repeater, confirm). Write down the
@@ -64,7 +91,7 @@ until then.
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u129 | Duty test. The radio on the dummy load, as a Pi-Star hotspot on a busy talkgroup (or the parrot in a loop) for an hour, on each band. Read the heat sink's temperature every 10 minutes. To test a level above the cap, ask for a build with a raised `hotspot_power_cap` | A record, not a pass: temperature against time, how often the guard stopped a key-up or a duty run, and the level used. The limits chosen from it keep the heat sink at a safe temperature | `hs.guard_trips`, `.guard_duty_trips`, `.duty_fill`, `.cooling`; `hs.net_frames`, `.net_calls` | TX-load |
-| 2 | u129 | Wattmeter on the dummy load: Pi-Star RFLevel 100, then 50, then 10, a network call each | 100 and 50 give the capped level (about 25 %, the lowest step); 10 gives that step or less | `hs.tx_hz`, `hs.transmitting` during the call (tethered) | TX-load |
+| 2 | u129 | Wattmeter on the dummy load: Pi-Star RFLevel 100, then 50, then 10, a network call each | 100 and 50 give the capped level (about 25 %, the second step); 10 gives that step or less | `hs.tx_hz`, `hs.transmitting` during the call (tethered) | TX-load |
 | 3 | u129 | Pi-Star simplex on the Repeater image, as DM-32 row 1. Then MMDVMHost SFR, as DM-32 row 2 | As DM-32 rows 1 and 2 | As DM-32 rows 1 and 2 | TX-air |
 | 4 | u129 | Two MD-9600s on the Repeater image, each on a USB port: `tools/split_duplex_host.py --tx PORT --rx PORT --freq-in MHZ --freq-out MHZ --repeat`, the TX radio on the dummy load. Call on the input frequency from a third radio | The call is heard on the output frequency. Pi-Star cannot drive the pair yet (u133) | The tool's status lines; on the TX radio `hs.cooling`, `.guard_trips` | TX-load |
 | 5 | u129 | About shows the image. Then update back to Normal with the Image choice | About shows "Repeater build"; the flasher warns before each change of image; settings and channels stay; after the update, About shows the normal build and P25, NXDN, YSF and M17 are back | `ui.screen` | RX |
