@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
 
 # The MMDVM modem protocol, as a DMR-only radio must speak it

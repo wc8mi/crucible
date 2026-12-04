@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The M17 call layer, receive (docs/spec/m17.md 6): the framer's table for the mode (air_framer.h), and calls built
 // from what it cuts. A call starts at its LSF, or late from the LSF its stream frames carry in LICH chunks; stream
 // frames hand their payload to a sink; the call ends at the FN end bit, at EoT, or when the signal is lost. Which

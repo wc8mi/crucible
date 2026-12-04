@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The M17 call layer, receive (m17_call.h; docs/spec/m17.md 6)
 #include <string.h>
 

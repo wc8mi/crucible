@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The MMDVM modem protocol (public; written from its description): frames E0 <length> <command> <payload>, the
 // length counting the whole frame. The radio answers as a protocol 1 modem with DMR only, simplex on slot 2
 // (MMDVMHost Duplex=0, the SDR bench tools). Other modes' commands are refused (NAK), except

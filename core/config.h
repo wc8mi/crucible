@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // Feature switches (config/features.mk sets them for firmware builds; everything defaults on here, e.g. for host
 // tests). Always defined to 0 or 1: test with #if CONFIG_X, never #ifdef. See docs/build-config.md.
 #ifndef RFOUNDRY_CONFIG_H
@@ -438,6 +439,10 @@
 // M17-capable host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and the air interface
 #ifndef CONFIG_HOTSPOT_M17
 #define CONFIG_HOTSPOT_M17		0
+#endif
+// The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them
+#ifndef CONFIG_HOTSPOT_AIR
+#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17)
 #endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0

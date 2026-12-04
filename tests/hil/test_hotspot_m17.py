@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Henri Lavikainen OH6HL
+# Copyright (c) 2026 David Behnke
 """The MMDVM hotspot's M17 mode without transmitting (docs/spec/hotspot-m17.md): the version marker, SET_CONFIG with
-M17 alone, the 14-byte status with the M17 space once M17 holds the radio (the debug link's hsm17.on, and hs.m17: the
-hotspot screen shows M17), and back to DMR with a DMR-only SET_CONFIG. On an idle channel, noise doesn't go up as M17
+M17 alone, the 14-byte status with the M17 space once M17 holds the radio (the debug link's hsair.on: the hotspot screen
+shows M17), and back to DMR with a DMR-only SET_CONFIG. On an idle channel, noise doesn't go up as M17
 frames. No SET_FREQ and no M17 frame is sent, so the radio's keying is never armed and
 nothing goes on air; --allow-rf is not needed."""
 import time
@@ -24,7 +25,7 @@ def config(modes):
 def test_hotspot_m17_status(radio):
     if "HOTSPOT_M17" not in radio.features():
         skip("not_built", "built without the hotspot's M17 mode")
-    if radio.view(["m17"]).get("hsm17.avail") != "1":
+    if "M17" not in radio.view(["hotspot_air"]).get("hsair.modes", "").split(","):
         skip("no_hw", "the board's air interface provider doesn't fit M17")
     import mmdvm_probe
     with radio.released() as port:
@@ -47,11 +48,9 @@ def test_hotspot_m17_status(radio):
                     break
                 time.sleep(0.25)
             assert space >= 2 and f[3] == 0x40 and f[4] == 0 and not (f[5] & 0x01), f"GET_STATUS: {f.hex()}"
-            v = radio.view(["m17"])
-            assert v.get("hsm17.on") == "1" and int(v.get("hsm17.opens", "0")) >= 1, v
-            # The hotspot screen shows M17 (section hotspot_m17)
-            h = radio.view(["hotspot_m17"])
-            assert h.get("hs.m17_built") == "1" and h.get("hs.m17") == "1", h
+            # M17 holds the radio, and the hotspot screen shows M17 (section hotspot_air)
+            v = radio.view(["hotspot_air"])
+            assert v.get("hsair.on") == "M17" and int(v.get("hsair.opens", "0")) >= 1, v
             # SET_MODE 07 taken, then DMR alone gives the radio back: 13 bytes again
             kind, f = link.request(SET_MODE, b"\x07")
             assert kind == "ack", f"SET_MODE 07: {kind} {f!r}"
@@ -63,8 +62,7 @@ def test_hotspot_m17_status(radio):
                     break
                 time.sleep(0.25)
             assert kind == "reply" and len(f) == 13 and f[8] > 0, f"GET_STATUS: {kind} {f!r}"
-            assert radio.view(["m17"]).get("hsm17.on") == "0"
-            assert radio.view(["hotspot_m17"]).get("hs.m17") == "0"
+            assert radio.view(["hotspot_air"]).get("hsair.on") == ""
         finally:
             link.s.close()
     radio.link.hotspot_exit()
@@ -79,7 +77,7 @@ def test_hotspot_m17_idle_quiet(radio):
     Listens on the frequency the radio is on (no SET_FREQ): run it where nobody transmits M17."""
     if "HOTSPOT_M17" not in radio.features():
         skip("not_built", "built without the hotspot's M17 mode")
-    if radio.view(["m17"]).get("hsm17.avail") != "1":
+    if "M17" not in radio.view(["hotspot_air"]).get("hsair.modes", "").split(","):
         skip("no_hw", "the board's air interface provider doesn't fit M17")
     import mmdvm_probe
     seen = {}
@@ -98,9 +96,9 @@ def test_hotspot_m17_idle_quiet(radio):
                     f = link.read_frame(stop - time.monotonic())
                     if f is not None and 0x45 <= f[2] <= 0x49:
                         seen[f[2]] = seen.get(f[2], 0) + 1
-            v = radio.view(["hotspot_m17"])
-            print(f"M17 frames up in 30 s: {seen}, late entries dropped: {v.get('hs.m17_rx_unconfirmed')}")
-            assert v.get("hs.m17") == "1", v
+            v = radio.view(["hotspot_air"])
+            print(f"M17 frames up in 30 s: {seen}, late entries dropped: {v.get('hsm17.rx_unconfirmed')}")
+            assert v.get("hsair.on") == "M17", v
         finally:
             link.s.close()
     radio.link.hotspot_exit()

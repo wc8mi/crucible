@@ -5099,16 +5099,18 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	int w = gfx_width();
 	char buf[48];
 	sbuf_t b;
-#if CONFIG_HOTSPOT_M17
-	bool m17 = h->m17;	// the M17 mode holds the radio: its mode word, CAN and last call, nothing of DMR's
+#if CONFIG_HOTSPOT_AIR
+	bool air = h->air;	// a raw air mode holds the radio: its mode word, code and last call, nothing of DMR's
+	const char *air_word = air ? h->air_name : NULL;
 #else
-	const bool m17 = false;
+	const bool air = false;
+	const char *air_word = NULL;
 #endif
 
 	gfx_clear(ui_col.bg);
 	// the strip's pill shows what the hotspot does
 	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
-		TR(TITLE_HOTSPOT, "Hotspot"), NULL, m17 ? "M17" : NULL) + 1;
+		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word) + 1;
 	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") : h->transmitting ?
 		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") :
 		TR(HOTSPOT_STATE_READY, "READY");
@@ -5131,16 +5133,17 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	}
 	y = call_line(L->medium, y, buf, ui_col.fg);
 	sb_init(&b, buf, sizeof buf);
-	if (!m17) {
+	if (!air) {
 		sb_str(&b, "CC");
 		sb_u32(&b, h->cc, 1);
 		sb_str(&b, " ");
 	}
-#if CONFIG_HOTSPOT_M17
-	else if (h->m17_call) {
-		// The host never tells the modem its CAN: this is the last call's, from its LSF
-		sb_str(&b, "CAN ");
-		sb_u32(&b, h->m17_can, 1);
+#if CONFIG_HOTSPOT_AIR
+	else if (h->air_call && (h->air_code_name != NULL)) {
+		// The host never tells the modem the call's code (M17's CAN): this is the last call's, as heard
+		sb_str(&b, h->air_code_name);
+		sb_str(&b, " ");
+		sb_u32(&b, h->air_code, 1);
 		sb_str(&b, " ");
 	}
 #endif
@@ -5148,14 +5151,14 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
 	sb_str(&b, ui_power_name(v->hotspot ? v->hs_power : v->power, h->tx_hz != 0 ? h->tx_hz : v->ch.tx_hz));
 	y = call_line(L->small, y, buf, ui_col.dim);
 	sb_init(&b, buf, sizeof buf);
-#if CONFIG_HOTSPOT_M17
-	if (m17) {
-		if (h->m17_call) {
-			sb_str(&b, h->m17_from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ");
-			sb_str(&b, h->m17_src[0] != '\0' ? h->m17_src : "?");
-			if (h->m17_dst[0] != '\0') {
+#if CONFIG_HOTSPOT_AIR
+	if (air) {
+		if (h->air_call) {
+			sb_str(&b, h->air_from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ");
+			sb_str(&b, h->air_src[0] != '\0' ? h->air_src : "?");
+			if (h->air_dst[0] != '\0') {
 				sb_str(&b, " " GLYPH_ARROW " ");
-				sb_str(&b, h->m17_dst);
+				sb_str(&b, h->air_dst);
 			}
 		} else {
 			sb_str(&b, TR(HOTSPOT_EMPTY_NO_CALLS, "No calls yet"));

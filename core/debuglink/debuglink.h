@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
@@ -70,7 +70,7 @@ enum {
 	DL_VIEW_SCAN,		// the scan's empty stops: what a stop costs (debuglink_view_radio.c)
 	DL_VIEW_DSTAR,		// D-STAR on the channel: the call heard, engine and voice counters (debuglink_view_dstar.c)
 	DL_VIEW_VPROMPT,	// voice prompts: the pack, the settings, the sentence playing (debuglink_view_vprompt.c)
-	DL_VIEW_HOTSPOT_M17,	// the MMDVM hotspot's M17 mode: what its screen shows, holding the radio, counters
+	DL_VIEW_HOTSPOT_AIR,	// the MMDVM hotspot's raw air modes (M17): the screen's call, holding the radio, counters
 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
 #if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)

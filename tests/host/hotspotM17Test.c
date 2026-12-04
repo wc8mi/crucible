@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Henri Lavikainen OH6HL
+// Copyright (c) 2026 David Behnke
 // Host test of the MMDVM hotspot's M17 mode (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md) through mmdvm.c
 // and hotspot.c, on two made-up air interface providers whose transmit queues feed each other's receivers 30 ms at a
 // time: the hotspot on one, an M17 radio on the other (core/m17's engine, which decodes and codes independently of
@@ -640,7 +641,7 @@ static void test_setup(void)
 	const uint8_t *s = status(&n);
 
 	CHECK(n == 14 && s[1] == 14 && s[3] == MMDVM_MODE_BIT_M17 && s[4] == MMDVM_MODE_IDLE);
-	CHECK(s[13] == HOTSPOT_M17_RING - HOTSPOT_M17_SPACE_MARGIN && s[13] <= HOTSPOT_M17_RING - 2);
+	CHECK(s[13] == HOTSPOT_M17_RING - HOTSPOT_AIR_SPACE_MARGIN && s[13] <= HOTSPOT_M17_RING - 2);
 	CHECK(s[8] == 0);		// no DMR frames: M17 holds the radio
 	CHECK(hotspot_m17_on() && m.stops >= 1 && prov[0].open);
 
@@ -709,7 +710,7 @@ static void test_net_call(void)
 	CHECK(!answered(MMDVM_M17_LINK_SETUP) && !answered(MMDVM_M17_STREAM) && !answered(MMDVM_M17_EOT));
 	run(400);
 	s = status(&n);
-	CHECK(!(s[5] & MMDVM_STATUS_TX) && s[13] == HOTSPOT_M17_RING - HOTSPOT_M17_SPACE_MARGIN);
+	CHECK(!(s[5] & MMDVM_STATUS_TX) && s[13] == HOTSPOT_M17_RING - HOTSPOT_AIR_SPACE_MARGIN);
 	CHECK(prov[0].keyups == 1 && prov[0].unkeys == 1 && prov[0].underruns == 0);
 
 	// On air: the preamble, then every frame in order with nothing between, then at most a frame to the unkey
@@ -730,8 +731,8 @@ static void test_net_call(void)
 	hotspot_m17_stats_t st;
 
 	hotspot_m17_get_stats(&st);
-	printf("hotspotM17 net call: %u frames on air, %u fill, %u bytes before the LSF\n", (unsigned)st.tx_frames,
-	       (unsigned)st.tx_fill, (unsigned)at);
+	printf("hotspotM17 net call: %u frames on air, %u fill, %u bytes before the LSF\n", (unsigned)st.air.tx_frames,
+	       (unsigned)st.air.tx_fill, (unsigned)at);
 
 	// 6: 51 and 53 bytes: NAK 4
 	uint8_t p[50];
@@ -835,7 +836,7 @@ static void test_dry(void)
 	s = status(&n);
 	CHECK(!(s[5] & MMDVM_STATUS_TX) && !prov[0].on && prov[0].keyups == 1 && prov[0].unkeys == 1);
 	hotspot_m17_get_stats(&b);
-	CHECK(b.tx_frames - a.tx_frames == 10 && b.tx_fill - a.tx_fill > HOTSPOT_M17_HANG_FRAMES);
+	CHECK(b.air.tx_frames - a.air.tx_frames == 10 && b.air.tx_fill - a.air.tx_fill > HOTSPOT_M17_HANG_FRAMES);
 	// The far radio heard the frames before the gap (behind three preamble frames it lost the call, as any receiver
 	// whose flywheel is two frames would: the late frame is a late entry it can't complete alone)
 	CHECK(far.starts == 1 && far.nvoice >= 8);
@@ -875,7 +876,7 @@ static void test_packet(void)
 
 	CHECK(at >= 0);
 	hotspot_m17_get_stats(&b);
-	CHECK(b.tx_preambles == a.tx_preambles && prov[0].unkeys == 1);
+	CHECK(b.air.tx_preambles == a.air.tx_preambles && prov[0].unkeys == 1);
 
 	// Back to back: call 2's LSF behind call 1's EoT while still keyed: a preamble frame between them
 	uint8_t c[4][48];
@@ -892,7 +893,7 @@ static void test_packet(void)
 	}
 	run(800);
 	hotspot_m17_get_stats(&a);
-	CHECK(a.tx_preambles == b.tx_preambles + 1 && prov[0].keyups == 2);
+	CHECK(a.air.tx_preambles == b.air.tx_preambles + 1 && prov[0].keyups == 2);
 	at = find(&prov[0], c[3], 48, 0);
 	CHECK(at >= 0);
 	uint8_t pre[48];
@@ -1106,24 +1107,24 @@ static void test_noise(void)
 	noise = NOISE_UNIFORM;
 	run(120000);
 	hotspot_m17_get_stats(&st);
-	printf("hotspotM17 noise: uniform 120 s: %u frames up, %u late entries unconfirmed\n", (unsigned)st.rx_frames,
+	printf("hotspotM17 noise: uniform 120 s: %u frames up, %u late entries unconfirmed\n", (unsigned)st.air.rx_frames,
 	       (unsigned)st.rx_unconfirmed);
-	CHECK(out_count == 0 && st.rx_frames == 0 && st.rx_lost == 0 && st.rx_eot == 0 && st.rx_unconfirmed > 0);
+	CHECK(out_count == 0 && st.air.rx_frames == 0 && st.air.rx_lost == 0 && st.air.rx_eot == 0 && st.rx_unconfirmed > 0);
 
 	start(MMDVM_MODE_BIT_M17);
 	noise = NOISE_OUTER;
 	run(60000);
 	hotspot_m17_get_stats(&st);
 	printf("hotspotM17 noise: outer only 60 s: %u frames up, %u M17_LOST, %u late entries unconfirmed\n",
-	       (unsigned)st.rx_frames, (unsigned)st.rx_lost, (unsigned)st.rx_unconfirmed);
-	CHECK(st.rx_unconfirmed > 300 && st.rx_lost <= 12 && st.rx_frames <= 4 * st.rx_lost);
+	       (unsigned)st.air.rx_frames, (unsigned)st.air.rx_lost, (unsigned)st.rx_unconfirmed);
+	CHECK(st.rx_unconfirmed > 300 && st.air.rx_lost <= 12 && st.air.rx_frames <= 4 * st.air.rx_lost);
 	// No packet frame; the odd chance LSF pattern (16 outer symbols, one may be off) fails its CRC: the screen keeps
 	// no call
 	hotspot_view_t v;
 
 	hotspot_get_view(&v);
 	CHECK(count_out(MMDVM_M17_PACKET) == 0 && count_out(MMDVM_M17_LINK_SETUP) <= 4);
-	CHECK(st.lsf_ok == 0 && st.lsf_bad == (uint32_t)count_out(MMDVM_M17_LINK_SETUP) && !v.m17_call);
+	CHECK(st.lsf_ok == 0 && st.lsf_bad == (uint32_t)count_out(MMDVM_M17_LINK_SETUP) && !v.air_call);
 
 	// A call from the far radio through the noise: 45, 46 per frame (sync flag 01), 49, as without it
 	out_count = 0;
@@ -1158,7 +1159,7 @@ static void test_false_syncs(void)
 	}
 	run(1500);
 	hotspot_m17_get_stats(&st);
-	CHECK(out_count == 0 && st.rx_frames == 0);
+	CHECK(out_count == 0 && st.air.rx_frames == 0);
 
 	start(MMDVM_MODE_BIT_M17);
 	run(100);
@@ -1177,7 +1178,7 @@ static void test_false_syncs(void)
 	before = st.rx_unconfirmed;
 	run(1000);
 	hotspot_m17_get_stats(&st);
-	CHECK(out_count == 0 && st.rx_frames == 0 && st.rx_lost == 0 && st.rx_unconfirmed == before + 1);
+	CHECK(out_count == 0 && st.air.rx_frames == 0 && st.air.rx_lost == 0 && st.rx_unconfirmed == before + 1);
 	CHECK(!hotspot_m17_carrier());
 }
 
@@ -1216,7 +1217,7 @@ static void test_late_entry(void)
 	hotspot_view_t v;
 
 	hotspot_get_view(&v);
-	CHECK(v.m17 && !v.m17_call);
+	CHECK(v.air && !v.air_call);
 }
 
 // The hotspot screen's view (hotspot_view_t) while M17 holds the radio: no call until an LSF is decoded; a network
@@ -1231,16 +1232,16 @@ static void test_screen(void)
 
 	start(MMDVM_MODE_BIT_M17);
 	hotspot_get_view(&v);
-	CHECK(v.running && v.m17 && !v.m17_call && !v.transmitting && !v.receiving);
+	CHECK(v.running && v.air && !v.air_call && !v.transmitting && !v.receiving);
 
 	set_mode(MMDVM_MODE_M17);
 	m17_frame_to_modem(trace[0].cmd, trace[0].f);
 	hotspot_get_view(&v);
-	CHECK(!v.m17_call);
+	CHECK(!v.air_call);
 	run(5);
 	hotspot_get_view(&v);
-	CHECK(v.m17_call && v.m17_from_net && v.m17_can == 0);
-	CHECK(strcmp(v.m17_src, "OH6HL") == 0 && strcmp(v.m17_dst, "OH6HL") == 0);
+	CHECK(v.air_call && v.air_from_net && v.air_code == 0);
+	CHECK(strcmp(v.air_src, "OH6HL") == 0 && strcmp(v.air_dst, "OH6HL") == 0);
 	CHECK(v.transmitting && !v.receiving);
 	for (unsigned k = 1; k < 7; k++) {
 		m17_frame_to_modem(trace[k].cmd, trace[k].f);
@@ -1259,8 +1260,8 @@ static void test_screen(void)
 	far_call(20, 0);
 	hotspot_get_view(&v);
 	hotspot_m17_get_stats(&st);
-	CHECK(v.m17_call && !v.m17_from_net && v.m17_can == 7);
-	CHECK(strcmp(v.m17_src, "N0CALL") == 0 && strcmp(v.m17_dst, "@ALL") == 0);
+	CHECK(v.air_call && !v.air_from_net && v.air_code == 7);
+	CHECK(strcmp(v.air_src, "N0CALL") == 0 && strcmp(v.air_dst, "@ALL") == 0);
 	CHECK(st.lsf_ok == 2 && st.lsf_bad == 0 && !v.receiving);
 
 	// Receiving while a call is heard (its LSF is the third decoded)
@@ -1292,7 +1293,7 @@ static void test_screen(void)
 	run(5);
 	hotspot_get_view(&v);
 	hotspot_m17_get_stats(&st);
-	CHECK(st.lsf_bad == 1 && st.lsf_ok == 3 && strcmp(v.m17_src, "N0CALL") == 0 && v.m17_can == 7);
+	CHECK(st.lsf_bad == 1 && st.lsf_ok == 3 && strcmp(v.air_src, "N0CALL") == 0 && v.air_code == 7);
 	m17_eot_put(f);
 	m17_frame_to_modem(MMDVM_M17_EOT, f);
 	run(500);
@@ -1301,7 +1302,7 @@ static void test_screen(void)
 	set_config(MMDVM_MODE_BIT_DMR, 5);
 	run(20);
 	hotspot_get_view(&v);
-	CHECK(!hotspot_m17_on() && !v.m17 && v.running);
+	CHECK(!hotspot_m17_on() && !v.air && v.running);
 }
 
 // The host goes away while M17 holds the radio: the session closes and the radio core gets the radio back

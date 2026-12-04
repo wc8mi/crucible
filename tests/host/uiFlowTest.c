@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
 //   (impossible on a key map that should have it = failure);
@@ -1598,7 +1599,7 @@ static const flow_t flows[] = {
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
 	{ "15 DMR hotspot shows its color code and DMR call", "hotspot:on", "",
 	  "screen=hotspot shows=CC1 shows=9991234 hides=CAN hides=OH6HL", 0, false },
-#if CONFIG_HOTSPOT_M17
+#if CONFIG_HOTSPOT_AIR
 	// The M17 mode holding the radio: the last call's CAN and call signs, nothing of the DMR session's (the mode word
 	// is in the strip only where the title doesn't share it: checked on 240x320 below)
 	{ "15 M17 hotspot shows its CAN and last M17 call", "hotspot:m17", "",
@@ -4913,7 +4914,7 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < sizeof satellite_small_detail_flows / sizeof satellite_small_detail_flows[0]; i++)
 		run_flow(&satellite_small_detail_flows[i], satellite_small_geom, SIM_MAP_M, "M GD-77 satellite");
 #endif
-#if CONFIG_HOTSPOT_M17
+#if CONFIG_HOTSPOT_AIR
 	{
 		// A tall screen's strip names the hotspot's mode: M17 while the M17 mode holds the radio, though the radio
 		// core keeps the board in DMR for the hotspot

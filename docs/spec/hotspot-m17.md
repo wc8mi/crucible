@@ -1,12 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 Henri Lavikainen OH6HL -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # The hotspot as an M17 modem
 
 In hotspot mode the radio can also be an M17 modem for an M17-capable MMDVM host: the host's coded M17 frames go
 out as 4FSK symbols, and what the receiver hears goes up as raw frames. The radio does no FEC and runs no voice codec;
 the host codes and decodes everything. Built with `CONFIG_HOTSPOT_M17` ([build-config.md](../build-config.md)):
-`core/hotspot/hotspotM17.c`, with M17 additions in `core/hotspot/mmdvm.c` and `core/hotspot/hotspot.c`.
+`core/hotspot/hotspotM17.c`, the M17 entry of the raw air modes ([hotspot-air.md](hotspot-air.md)), which holds what
+every such mode shares: who holds the radio, the queues, keying and the SFR rule. This page gives M17's values and
+what is M17's own. From Henri Lavikainen OH6HL's fork (GPL-3.0-or-later, [CREDITS.md](../../CREDITS.md)).
 
 This page adds to [mmdvm-protocol.md](mmdvm-protocol.md), which still holds for everything not named here. It was
 written from the M17 additions to the MMDVM modem protocol as the clean-room spec side described them (prose and
@@ -39,7 +42,7 @@ the reference hotspot firmware, which the host takes as "has M17". RadioFoundry 
 the suffix is there only for that test:
 
 ```
-RadioFoundry <board> <build>[ SFR TS1>TS2 TS] M17 v1.6.0[ SPLIT1]
+<product> <board> <build>[ SFR TS1>TS2 TS] M17 v1.6.0[ SPLIT1]
 ```
 
 | Rule | Value |
@@ -135,7 +138,7 @@ frames go up in idle too. State 06 (POCSAG) receives without passing anything up
 |---|---|
 | Patterns | Stream FF5D, packet 75FF, EoT 555D (8 symbols each, one symbol error allowed while locked), and the LSF 55F7 behind the preamble's last 8 symbols (16 symbols, START_ONLY: an LSF only ever follows a preamble) |
 | Search | The LSF pattern (one symbol error allowed in its 16) starts a lock. A stream pattern without error starts a late entry, held back (below). The packet and EoT patterns never start one: a packet transmission starts with an LSF |
-| Late entry | The frame from a stream pattern found in search waits until the next frame, one frame (192 symbols) on, also starts with a stream pattern without error; then both go up, 40 ms late. Anything else there drops the first frame: nothing goes up, no M17_LOST (counted as `hs.m17_rx_unconfirmed`) |
+| Late entry | The frame from a stream pattern found in search waits until the next frame, one frame (192 symbols) on, also starts with a stream pattern without error; then both go up, 40 ms late. Anything else there drops the first frame: nothing goes up, no M17_LOST (counted as `hsm17.rx_unconfirmed`) |
 | Packet frames | Go up as 47 only in a lock that began with an LSF; a packet pattern in a late-entered stream counts as no sync |
 | Frame | 384 hard-decided bits from the sync word, as received, sync errors included |
 | Command | By the pattern that started the frame: 45 LSF, 46 stream, 47 packet |
@@ -168,10 +171,10 @@ While M17 holds the radio the hotspot screen ([14-hotspot.md](../user/14-hotspot
 |---|---|---|
 | Mode word in the status strip (tall screens) | DMR | M17 |
 | Third line | `CC<color code>` and the power | `CAN <n>` and the power; the CAN only once a call was noted |
-| Last call | RF or Net, source ID, talk group or ID | RF or Net, source call sign → destination call sign (`ALL` for broadcast) |
+| Last call | RF or Net, source ID, talk group or ID | RF or Net, source call sign → destination call sign (`@ALL` for broadcast) |
 | State | READY, RX RF, TX NET | the same; RX RF while the receiver holds a lock on an M17 call |
 
-The radio decodes one thing for this: each call's LSF, once, with core/m17's `m17_lsf_decode` (derandomize,
+The radio decodes one thing for this: each call's LSF, once, with core/m17's `m17_lsf_get` (derandomize,
 deinterleave, Viterbi, CRC) and `m17_addr_decode`. It runs in the host link task's poll, never in the provider's
 task:
 
@@ -191,20 +194,21 @@ color code stay in the view for when DMR holds the radio again.
 |---|---|
 | RAM | Its own: about 180 bytes, the last call and the screen view's M17 fields included. Its session, framer buffer, transmit queue, uplink queue, the held late-entry frame and the host's last LSF (1.4 KB on a 32-bit core) live in the simplex DMR engine's data list memory (1,728 bytes), lent while M17 holds the radio, when that engine is idle. The LSF decode's work area (1 KB) is on the host link task's stack for the call only |
 | Contexts | The host link task opens and closes the session, keys and clears; the provider's task runs the receive hooks and, once keyed, feeds the transmit queue. The queues between them have one producer and one consumer each |
-| Debug link | View section `m17` ([debuglink.md](debuglink.md) 3.7): `hsm17.built avail on tx rx space` and the counters `hsm17.net_frames net_refused tx_keyups tx_frames tx_fill tx_preambles rx_frames rx_flywheel rx_eot rx_lost rx_dropped opens open_fails takes gives` (since boot). Section `hotspot_m17`: the screen's `hs.m17` (M17 holds the radio) `hs.m17_call m17_from_net m17_can m17_src m17_dst`, the counters `hs.m17_lsf_ok m17_lsf_bad m17_rx_unconfirmed` (since boot) |
+| Debug link | View section `hotspot_air` ([hotspot-air.md](hotspot-air.md) 8): the shared keys `hsair.*` (`hsair.on` reads `M17` while M17 holds the radio; `hsair.code` the last call's `CAN<n>`), then M17's own counters since boot `hsm17.lsf_ok lsf_bad` (LSFs decoded for the screen: CRC good, failed) `hsm17.rx_unconfirmed` (late entries on a stream sync the next frame didn't confirm: dropped, nothing sent up) |
 
 ## 9. Tests and what is not verified
 
 | Test | Covers |
 |---|---|
 | `tests/host/hotspotM17Test.c` | Through mmdvm.c and hotspot.c on a made-up provider, with core/m17's engine on a second one as the far radio: the marker, SET_CONFIG with modes 40 and 42 and any TX hang, the 14-byte status and its space, SET_MODE 07 and 00, a network call (no reply to any frame, the preamble then the frames back to back as written, off within a frame of the EoT, the TX flag throughout, the far radio decoding the call), NAK 4 and NAK 5 with nothing queued lost, the queue running dry with and without a late frame, a packet sent verbatim, back-to-back calls, an RF call in state 00 (45, 46 per frame, 49, no 48, the frames as the far radio coded them), the carrier cut (two flywheel frames, then 48), SET_FREQ during an RF call, DMR and M17 together, the host going away. Also frames recorded from an M17 host, decoded by core/m17 (sync first, MSB first) and sent on air verbatim. The receiver on noise (uniform: nothing up in 120 s; outer symbols only: a handful of chance calls in 60 s, never a 47), packet patterns without an LSF and a lone stream pattern (nothing up, no 48), a late entry (46 from the first frame heard, frame numbers in a row, no 45 or 48). The screen's view: no call before an LSF, a network call from the host's LSF at the next poll, an RF call from the LSF going up with its CAN, RX while a call is heard, a damaged LSF leaving the last call, DMR's view back after M17 |
-| `tests/host/uiFlowTest.c` | The hotspot screen in DMR (CC, DMR call) and in M17 (CAN, call signs, nothing of DMR's); on 240x320 the strip's mode word M17 or DMR. `uiFlowTestClassic`: the M17 screen in every visual style |
+| `tests/host/uiFlowTest.c` | The hotspot screen in DMR (CC, DMR call) and in M17 (CAN, call signs, nothing of DMR's); on 240x320 the strip's mode word M17 or DMR |
 | `mmdvmTestM17` | The DMR suite (`tests/host/mmdvmTest.c`) with the M17 mode built in: a host that doesn't enable M17 sees no change |
 | `tests/hil/test_hotspot_m17.py` | On the radio, without transmitting: the marker, SET_CONFIG with M17, the 14-byte status with the space once M17 holds the radio, back to DMR |
 
-Verified on air, on one radio with the M17 Project's MMDVMHost and M17Gateway (M17 only, CAN 0): the startup, calls
-from an M17 radio through the hotspot to the host and back from it (a local parrot, a reflector's echo and info
-services), and a link to a reflector module.
+Verified on air in Henri Lavikainen OH6HL's fork, on one radio with the M17 Project's MMDVMHost and M17Gateway (M17
+only, CAN 0): the startup, calls from an M17 radio through the hotspot to the host and back from it (a local parrot, a
+reflector's echo and info services), and a link to a reflector module. Not yet on air with this build, which runs the
+same code on the shared layer and core/m17's own frames.
 
 Not verified:
 
@@ -212,5 +216,5 @@ Not verified:
 - The prebuffer against real network jitter, and how long a dropped network call keys (200 ms of preamble).
 - DMR and M17 enabled together on a real host: the switch to M17 at SET_MODE 07 and back at SET_MODE 00.
 - The noise rules on the radio's own receiver noise: how often a chance late entry or LSF pattern still gets through
-  (`hs.m17_rx_unconfirmed` counts the late entries dropped), and how much a carrier or RSSI gate would add.
+  (`hsm17.rx_unconfirmed` counts the late entries dropped), and how much a carrier or RSSI gate would add.
 - The screen on the radio: the call signs and CAN from real LSFs in both directions.
