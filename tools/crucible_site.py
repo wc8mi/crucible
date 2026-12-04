@@ -922,6 +922,30 @@ def experimental_notes(radios, catalogs=None):
             raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
 
 
+IMAGE_TITLE_KEY = 'flash.image.title.'
+IMAGE_NOTE_KEY = 'flash.image.note.'
+
+
+def image_texts(radios, variants, catalogs=None):
+    """A radio's second images (crucible.toml [[variants]], ADR 013 D6) as radios.json images: [{id, title, note}],
+    for the flasher's Image choice. Each title has its site/i18n key (IMAGE_TITLE_KEY + id) and each note its own
+    (IMAGE_NOTE_KEY + board.id), the English the same as crucible.toml's, in every language; else the build fails."""
+    catalogs = catalogs or {p.stem: json.loads(p.read_text()) for p in (ROOT / 'site' / 'i18n').glob('[a-z][a-z].json')}
+    by_id = {r['id']: r for r in radios}
+    for v in variants:
+        r = by_id.get(v['board'])
+        if r is None:
+            continue
+        for key, english in ((IMAGE_TITLE_KEY + v['id'], v['title']), (IMAGE_NOTE_KEY + f'{v["board"]}.{v["id"]}', v['note'])):
+            if catalogs.get('en', {}).get(key) != english:
+                raise SiteError(f'site/i18n/en.json {key}: must be crucible.toml [[variants]] {v["board"]}:{v["id"]}\'s '
+                                f'{"title" if key.startswith(IMAGE_TITLE_KEY) else "note"}')
+            missing = sorted(lang for lang, cat in catalogs.items() if not cat.get(key))
+            if missing:
+                raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
+        r.setdefault('images', []).append({'id': v['id'], 'title': v['title'], 'note': v['note']})
+
+
 def front_page(template, project, radios, assets, built, news='', news_more=''):
     """Crucible's front page (site/crucible/installer/page.html): the browser gate, the terms, the Install and Update
     doors and the news (the newest posts as HTML; news_more the More button's markup, or empty when every post is shown)."""
@@ -981,6 +1005,8 @@ def build(out, packages, github, site_out=None):
         for r in radios['radios']:
             if r.get('experimental'):
                 r['flash'].pop('notice', None)
+        # second images ([[variants]]): the Image choice of a release install or update, in every language
+        image_texts(radios['radios'], crucible.variants(ROOT))
         # radios the editor reads and writes with no image of ours: a key of their own, which the flasher never reads
         radios['editor'] = crucible.editor_radios(radios['radios'])
         modes = update_mode()
@@ -1349,6 +1375,20 @@ def self_test():
     assert 'radio-flag' not in front, 'only a paused or experimental radio is marked'
     cats = {'en': {EXPERIMENTAL_KEY + 'e': 'Hiss.'}, 'es': {EXPERIMENTAL_KEY + 'e': 'Siseo.'}}
     experimental_notes([{'id': 'e', 'experimental': {'note': 'Hiss.'}}, {'id': 'a'}], cats)
+    # a second image's title and note, from crucible.toml, in every language
+    icats = {lang: {'flash.image.title.rep': 'Rep', 'flash.image.note.e.rep': 'For a repeater.'} for lang in ('en', 'es')}
+    rads = [{'id': 'e'}, {'id': 'a'}]
+    image_texts(rads, [{'id': 'rep', 'board': 'e', 'title': 'Rep', 'note': 'For a repeater.'},
+                       {'id': 'rep', 'board': 'gone', 'title': 'Rep', 'note': 'x'}], icats)
+    assert rads == [{'id': 'e', 'images': [{'id': 'rep', 'title': 'Rep', 'note': 'For a repeater.'}]}, {'id': 'a'}]
+    for bad in ({'en': dict(icats['en'], **{'flash.image.note.e.rep': 'Old.'}), 'es': icats['es']},
+                {'en': icats['en'], 'es': {'flash.image.title.rep': 'Rep'}}):
+        try:
+            image_texts([{'id': 'e'}], [{'id': 'rep', 'board': 'e', 'title': 'Rep', 'note': 'For a repeater.'}], bad)
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a stale or missing image text accepted: %s' % bad)
     for bad in ({'en': {}, 'es': cats['es']}, {'en': {EXPERIMENTAL_KEY + 'e': 'Old.'}, 'es': cats['es']},
                 {'en': cats['en'], 'es': {}}):
         try:
