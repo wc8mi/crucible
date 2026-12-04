@@ -6954,7 +6954,7 @@ static uint8_t *mdc_tone_buf(void)
 }
 
 // The ID sent at this point (CODEPLUG_ANI_PRE or _POST), 0 none. A channel with an ID of its own sends it when the
-// channel says; the FM VFO and FM channels without one send the radio-wide ID when the setting says. The XTS 3000
+// channel says; the FM VFO and FM channels without one send the radio-wide ID when the setting says. The MDC
 // roger sends the ID at the end whatever they say
 static uint16_t mdc_tx_id(const radio_sm_t *sm, uint8_t when)
 {
@@ -6974,7 +6974,7 @@ static bool mdc_wanted(const radio_sm_t *sm, uint8_t when)
 	       board.afsk->tx_start != NULL;
 }
 
-// The XTS 3000 roger is on and an ID goes out at the end: it takes the roger beep's place
+// The MDC roger is on and an ID goes out at the end: it takes the roger beep's place
 static inline bool roger_by_mdc(const radio_sm_t *sm)
 {
 	return sm->set.fm_mdc_roger && mdc_wanted(sm, CODEPLUG_ANI_POST);
@@ -9230,9 +9230,16 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 
 static void clamp_settings(radio_settings_t *s)
 {
-	if (!CONFIG_SQL_TONE_HOLD) {
-		s->tone_hold = false;	// a build without the Experimental squelch
+	if (!CONFIG_SQL_TONE_HOLD || s->tone_hold > RADIO_TSQ_MANUAL) {
+		s->tone_hold = RADIO_TSQ_OFF;	// a build without the Experimental squelch
 	}
+#if CONFIG_SQL_TONE_HOLD
+	for (unsigned b = 0; b < 2; b++) {
+		if (s->sql_floor_dbm[b] < RADIO_FLOOR_MIN_DBM || s->sql_floor_dbm[b] > RADIO_FLOOR_MAX_DBM) {
+			s->sql_floor_dbm[b] = 0;	// not set
+		}
+	}
+#endif
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		s->sig_dmr[i] = sig_out_clean(s->sig_dmr[i], (sig_event_t)i);
@@ -9344,7 +9351,14 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 		clamp_settings(s);
 	}
 	s->tones_off = settings_tones_off(st) & RADIO_TONES_MASK;	// 0, all on, in a record from before it
-	s->tone_hold = CONFIG_SQL_TONE_HOLD && (st->fm_flags & SETTINGS_FM_TONE_HOLD) != 0;	// Off in a record before it
+#if CONFIG_SQL_TONE_HOLD
+	// Off in a record before it; 0.7.0's On (no Manual bit) reads On-Auto
+	s->tone_hold = !(st->fm_flags & SETTINGS_FM_TONE_HOLD) ? RADIO_TSQ_OFF :
+		       (st->fm_flags & SETTINGS_FM_FLOOR_MANUAL) ? RADIO_TSQ_MANUAL : RADIO_TSQ_AUTO;
+	for (unsigned b = 0; b < 2; b++) {
+		s->sql_floor_dbm[b] = (int16_t)-(int)st->sql_floor[b];	// 0 = not set, in a record before them
+	}
+#endif
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		s->sig_dmr[i] = st->sig_dmr[i];	// 0 = default, in a record from before them; clamp_settings checks
@@ -9416,8 +9430,14 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_dual_delay = (uint8_t)(s->dual_delay_ms / 100u + 1u);
 	st->rs_bcast_step = (uint8_t)(s->bcast_step + 1u);
 	settings_set_tones_off(st, s->tones_off);
-	st->fm_flags = (uint8_t)((st->fm_flags & ~SETTINGS_FM_TONE_HOLD) | SETTINGS_FM_SET |
-				 (s->tone_hold ? SETTINGS_FM_TONE_HOLD : 0));
+#if CONFIG_SQL_TONE_HOLD
+	st->fm_flags = (uint8_t)((st->fm_flags & ~(SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL)) | SETTINGS_FM_SET |
+				 (s->tone_hold != RADIO_TSQ_OFF ? SETTINGS_FM_TONE_HOLD : 0) |
+				 (s->tone_hold == RADIO_TSQ_MANUAL ? SETTINGS_FM_FLOOR_MANUAL : 0));
+	for (unsigned b = 0; b < 2; b++) {
+		st->sql_floor[b] = (uint8_t)-(int)s->sql_floor_dbm[b];
+	}
+#endif
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		st->sig_dmr[i] = s->sig_dmr[i];
@@ -9439,6 +9459,27 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	settings_end(now_ms);
 }
 
+_Static_assert(-RADIO_FLOOR_MAX_DBM == (int)SETTINGS_SQL_FLOOR_LO && -RADIO_FLOOR_MIN_DBM == (int)SETTINGS_SQL_FLOOR_HI,
+	       "the floors' range, in the store as in the radio core");
+
+// On-Manual with a floor not set yet: the band's learned floor, rounded into range, or RADIO_FLOOR_SEED_DBM before one
+// was learned. Saved with the rest (radio_to_settings), so the menu shows the value in force
+static void seed_floors(radio_sm_t *sm)
+{
+	if (!CONFIG_SQL_TONE_HOLD || sm->set.tone_hold != RADIO_TSQ_MANUAL) {
+		return;
+	}
+	for (uint8_t b = 0; b < 2; b++) {
+		if (sm->set.sql_floor_dbm[b] != 0) {
+			continue;
+		}
+		int16_t f = noise_floor_dbm(&sm->floor, b);
+		f = f == NOISE_FLOOR_NONE ? RADIO_FLOOR_SEED_DBM : f < RADIO_FLOOR_MIN_DBM ? RADIO_FLOOR_MIN_DBM :
+		    f > RADIO_FLOOR_MAX_DBM ? RADIO_FLOOR_MAX_DBM : f;
+		sm->set.sql_floor_dbm[b] = f;
+	}
+}
+
 static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms)
 {
 #if CONFIG_DMR
@@ -9452,6 +9493,7 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 #endif
 	sm->set = *s;
 	clamp_settings(&sm->set);
+	seed_floors(sm);
 	apply_tot(sm);
 #if CONFIG_VOICE_PROMPTS
 	voice_text_set_level(sm->set.voice_level);	// for the UI's prompts (voice_text.h)
@@ -9945,7 +9987,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->speaker_mute_out = -1;
 #endif
 	sm->rx_open_out = -1;
-	sm->sql_floor = INT16_MAX;	// not known yet: no voice peak hold before an idle poll measured it
+	noise_floor_reset(&sm->floor);	// not known yet: no voice peak hold before an idle poll measured it
 #if CONFIG_VOICE_PROMPTS
 	sm->voice_area_seen = voice_area_serial();	// the pack radio_task opens after this is the area as it is now
 #endif
@@ -12013,19 +12055,24 @@ static int16_t held_rssi(const radio_status_t *st, uint8_t sq, uint8_t open_belo
 	return sq != 0 && st->noise < open_below + RADIO_SQL_HYST_DB ? st->rssi_dbm : INT16_MAX;
 }
 
-// The receiver's floor (sql_floor), from idle polls whose noise says no carrier at any level: down at once, up
-// 1 dB every RADIO_SQL_FLOOR_RISE_POLLS polls, so a carrier coming up in the poll before the squelch opens moves it
-// by a dB at most
+// The receiver's floor in the tuned band (radio/noise_floor.h), from idle polls whose noise says no carrier at any
+// level, on the channel itself (not a dual watch peek, not parked)
 static void track_floor(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
-	if (st->noise < RADIO_SQL_OPEN_L1 + RADIO_SQL_HYST_DB) {
+	if (st->noise < RADIO_SQL_OPEN_L1 + RADIO_SQL_HYST_DB || dual_peeking(sm) || parked(&sm->view.ch)) {
 		return;
 	}
-	if (st->rssi_dbm < sm->sql_floor) {
-		sm->sql_floor = st->rssi_dbm;
-	} else if (st->rssi_dbm > sm->sql_floor && (now_ms / RADIO_POLL_MS) % RADIO_SQL_FLOOR_RISE_POLLS == 0) {
-		sm->sql_floor++;
+	noise_floor_learn(&sm->floor, noise_floor_band(sm->view.ch.rx_hz), st->rssi_dbm, now_ms);
+}
+
+// The floor in force in the tuned band: the user's in On-Manual, else the learned one (NOISE_FLOOR_NONE: none yet)
+static int16_t floor_now(const radio_sm_t *sm)
+{
+	uint8_t b = noise_floor_band(sm->view.ch.rx_hz);
+	if (CONFIG_SQL_TONE_HOLD && sm->set.tone_hold == RADIO_TSQ_MANUAL && sm->set.sql_floor_dbm[b] != 0) {
+		return sm->set.sql_floor_dbm[b];
 	}
+	return noise_floor_dbm(&sm->floor, b);
 }
 
 // Polls of noise above the line before the squelch closes on this reading: close_polls(), or RADIO_SQL_PEAK_POLLS
@@ -12038,7 +12085,7 @@ static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_
 	uint8_t polls = close_polls();
 	if (polls == RADIO_SQL_CLOSE_POLLS && sq != 0 && sm->view.tone_ok && sm->view.ch.bw == RADIO_BW_12K5 &&
 	    st->rssi_dbm + RADIO_SQL_PEAK_RSSI_DB >= sm->sql_rssi &&
-	    (int32_t)sm->sql_rssi >= (int32_t)sm->sql_floor + RADIO_SQL_PEAK_FLOOR_DB) {
+	    (int32_t)sm->sql_rssi >= (int32_t)floor_now(sm) + RADIO_SQL_PEAK_FLOOR_DB) {
 		return RADIO_SQL_PEAK_POLLS;
 	}
 	return polls;
@@ -12051,7 +12098,40 @@ enum { TSQ_HOLD = 0, TSQ_LOST, TSQ_GONE, TSQ_TAIL };
 // In force: the setting on, an FM channel with an RX tone (tone_needed), a squelch level over 0, not a broadcast listen
 static bool tsq_on(const radio_sm_t *sm, uint8_t sq, bool listening)
 {
-	return sm->set.tone_hold && sq != 0 && !listening && tone_needed(sm);
+	return sm->set.tone_hold != RADIO_TSQ_OFF && sq != 0 && !listening && tone_needed(sm);
+}
+
+// The floor line (radio_sm.h RADIO_FLOOR_L1_DB): true when it lets this poll's open through. Every FM channel with the
+// setting On and a level over 0, not a broadcast listen; none while no floor is known. Where the tone hold rules
+// (tsq.active) the tone opens at level 1's line whatever the level, and so does the floor line
+static bool floor_passes(radio_sm_t *sm, const radio_status_t *st, uint8_t sq, bool listening)
+{
+	radio_tsq_view_t *tsq = &sm->view.tsq;
+	if (sm->set.tone_hold == RADIO_TSQ_OFF || sq == 0 || listening || sm->view.ch.mode != RADIO_MODE_FM) {
+		sm->floor_refusing = false;
+		return true;
+	}
+	int16_t floor = floor_now(sm);
+	int32_t over = RADIO_FLOOR_L1_DB + (tsq->active ? 0 : (sq - 1) * RADIO_SQL_DB_PER_STEP);
+	bool pass = floor == NOISE_FLOOR_NONE || (int32_t)st->rssi_dbm >= (int32_t)floor + over;
+	if (!pass && !sm->floor_refusing && tsq->floor_refused[tsq->floor_band] != UINT16_MAX) {
+		tsq->floor_refused[tsq->floor_band]++;
+	}
+	sm->floor_refusing = !pass;
+	return pass;
+}
+
+// The floors' state for the debug link (radio_tsq_view_t floor_*), each poll; published with the next change
+static void floor_view(radio_sm_t *sm)
+{
+	radio_tsq_view_t *tsq = &sm->view.tsq;
+	for (uint8_t b = 0; b < 2; b++) {
+		tsq->floor_dbm[b] = noise_floor_dbm(&sm->floor, b);
+		tsq->floor_n[b] = sm->floor.n[b];
+		tsq->floor_ms[b] = sm->floor.last_ms[b];
+	}
+	tsq->floor_band = noise_floor_band(sm->view.ch.rx_hz);
+	tsq->floor_set = sm->set.tone_hold == RADIO_TSQ_MANUAL && sm->set.sql_floor_dbm[tsq->floor_band] != 0;
 }
 
 // Why it doesn't hold on this poll (TSQ_HOLD: it holds). The tail flag and a carrier gone close at once, a tone lost
@@ -12064,9 +12144,9 @@ static uint8_t tsq_reason(const radio_sm_t *sm, const radio_status_t *st, uint8_
 	// The carrier gone: the noise past the fast close line, and the strength down near the floor. A fade's noise reads
 	// as high and its tone drops out with it, its strength doesn't fall that far. Before an idle poll measured the
 	// floor, the tone lost (debounced) stands in for the strength
+	int16_t floor = floor_now(sm);
 	if (st->noise >= open_below + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB &&
-	    (sm->sql_floor == INT16_MAX ? !sm->view.tone_ok :
-					  (int32_t)st->rssi_dbm < (int32_t)sm->sql_floor + RADIO_TSQ_GONE_DB)) {
+	    (floor == NOISE_FLOOR_NONE ? !sm->view.tone_ok : (int32_t)st->rssi_dbm < (int32_t)floor + RADIO_TSQ_GONE_DB)) {
 		return TSQ_GONE;
 	}
 	return sm->view.tone_ok ? TSQ_HOLD : TSQ_LOST;
@@ -12494,6 +12574,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		holds = why == TSQ_HOLD;
 		need = why == TSQ_LOST ? RADIO_TSQ_GRACE_POLLS : 1;
 		fast = false;
+	}
+	floor_view(sm);
+	if (sm->view.state == RS_IDLE) {
+		if (opens) {
+			opens = floor_passes(sm, &st, sq, listening);
+		} else {
+			sm->floor_refusing = false;	// nothing to refuse: the next signal under the line counts again
+		}
 	}
 #endif
 

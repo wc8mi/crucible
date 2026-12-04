@@ -48,6 +48,9 @@ typedef enum {
 	KEYFN_YSF_ROOMS,	// the Rooms page (CONFIG_YSF; on a YSF channel)
 	KEYFN_KNOB_ZONE,	// the encoder on Home steps zones, and back (a radio with an encoder; not saved)
 	KEYFN_SELECTOR_TOGGLE,	// the knob's next job on Home: Channel, Volume, Zone, Talkgroup (a radio with an encoder)
+	KEYFN_SATELLITE,	// Tools > Satellite, or the live screen while tracking (CONFIG_SATELLITE_TLE)
+	KEYFN_QUICK,		// quick settings, as the QUICK key's press (a press only: a held QUICK is the key lock)
+	KEYFN_OK,		// OK, as the OK key: a press is OK, a hold a held OK
 	KEYFN_TG_NEXT,		// DMR: the next talkgroup of the channel's list, a talk target for now (ADR 010 D1)
 	KEYFN_TG_PREV,		// DMR: the previous one
 	KEYFN_SAY_AGAIN,	// voice prompts: the last prompt again; stops one that plays (CONFIG_VOICE_PROMPTS)
@@ -77,6 +80,12 @@ void keyassign_build(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 // gives it (a board whose key defaults to Selector toggle shows Knob sticky, docs/spec/ui.md)
 bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys, uint8_t side_key_count,
 		     const uint8_t *home_keys, uint8_t home_count, const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
+// The same for a press only: whether a key still sends action on a press on Home (a radio whose QUICK key was given
+// another function there still reaches quick settings through another key, as a microphone's second QUICK key or a
+// side key set to Quick menu)
+bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
+			   uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
+			   const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
 // Then the home keys (home_keys, home_count of them, roles from first_role): one with a function in either slot sends
 // ACT_HOME_KEY_1 + i on a press and a long press (repeat kept), for the UI to turn into the function on Home or the
 // key's own action elsewhere (keyassign_home_event). out holds base_len entries

@@ -1066,8 +1066,9 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, mic_auto), 461 },
 		{ offsetof(settings_t, mdc_id), 464 },
 		{ offsetof(settings_t, mdc_when), 466 },
+		{ offsetof(settings_t, sql_floor), 468 },
 	};
-	CHECK(sizeof(settings_t) == 468);
+	CHECK(sizeof(settings_t) == 472);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1398,7 +1399,8 @@ enum {
 	PRE_P25_SETTINGS_BYTES = 452,
 	PRE_FM_RX_LEVEL_SETTINGS_BYTES = 460,
 	PRE_MDC_SETTINGS_BYTES = 464,
-	CURRENT_SETTINGS_BYTES = 468,
+	PRE_SQL_FLOOR_SETTINGS_BYTES = 468,
+	CURRENT_SETTINGS_BYTES = 472,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1619,7 +1621,7 @@ static void p25_block_is_default(const settings_t *s)
 }
 
 // The radio-wide MDC-1200 ID (radio-features.md 3.8): kept across a save; a record from before it reads none, off;
-// bits of mdc_when past start and end are dropped; the XTS 3000 roger is kept, and a value other than 1 reads off
+// bits of mdc_when past start and end are dropped; the MDC roger is kept, and a value other than 1 reads off
 static void test_settings_mdc(void)
 {
 	settings_t set;
@@ -1807,7 +1809,52 @@ static void test_settings_fm_flags(void)
 	wild.fm_flags = 0xFF;
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD));
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL));
+	CHECK(sim_flash_violations() == 0);
+}
+
+// The Experimental squelch's manual floors (bytes 468-469, minus dBm): kept with On-Manual's bit across a save; a
+// record from before them (468 bytes) reads 0, not set; a value out of 60..130 reads 0
+static void test_settings_sql_floor(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.sql_floor[0] == 0 && d.sql_floor[1] == 0);
+
+	settings_t set = d;
+	set.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;
+	set.sql_floor[0] = 85;
+	set.sql_floor[1] = 104;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.fm_flags == set.fm_flags && s.sql_floor[0] == 85 && s.sql_floor[1] == 104);
+	settings_begin()->squelch = 4;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 4 && s.fm_flags == set.fm_flags && s.sql_floor[0] == 85 && s.sql_floor[1] == 104);
+
+	// 0.7.0's record: On, no floors. Read as On-Auto (no Manual bit), the floors not set
+	settings_t old = d;
+	old.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;
+	old.sql_floor[0] = 90;		// past the record: not read
+	boot_audio_record(&old, PRE_SQL_FLOOR_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD) && s.sql_floor[0] == 0 && s.sql_floor[1] == 0);
+
+	settings_t wild = set;
+	wild.sql_floor[0] = 59;
+	wild.sql_floor[1] = 131;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sql_floor[0] == 0 && s.sql_floor[1] == 0);
+	wild.sql_floor[0] = SETTINGS_SQL_FLOOR_LO;
+	wild.sql_floor[1] = SETTINGS_SQL_FLOOR_HI;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sql_floor[0] == 60 && s.sql_floor[1] == 130);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -2494,6 +2541,7 @@ int main(void)
 	test_settings_p25_default();
 	test_settings_mdc();
 	test_settings_fm_flags();
+	test_settings_sql_floor();
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
 	test_settings_click_suppress();
