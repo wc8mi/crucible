@@ -85,20 +85,22 @@ static bool header_cycle(const dstar_tx_data_t *d, unsigned cycle)
 	return cycle != 0 && cycle * dprs_room(d) >= d->dprs_len;
 }
 
-void dstar_slow_tx(const uint8_t raw[DSTAR_HDR_FCS_BYTES], const dstar_tx_data_t *d, unsigned seq, unsigned cycle,
+unsigned dstar_slow_tx(const uint8_t raw[DSTAR_HDR_FCS_BYTES], const dstar_tx_data_t *d, unsigned seq, unsigned cycle,
 	uint8_t slow[DSTAR_SLOW_BYTES])
 {
+	unsigned what = DSTAR_SLOW_MSG;
+
 	uint8_t block[1 + SLOT_BYTES];
 	unsigned slot, blocks = d->msg[0] ? MSG_BLOCKS : 0u;
 
 	// The data first, so a short transmission still carries it; then a superframe of the header
 	if (header_cycle(d, cycle)) {
 		dstar_slow_header(raw, seq, slow);
-		return;
+		return DSTAR_SLOW_HDR;
 	}
 	memset(slow, 0x66, DSTAR_SLOW_BYTES);
 	if (seq == 0 || seq >= DSTAR_FRAMES)
-		return;
+		return DSTAR_SLOW_FILL;
 	slot = (seq - 1u) / 2u;
 	memset(block, 0x66, sizeof block);
 	if (slot < blocks) {
@@ -108,15 +110,17 @@ void dstar_slow_tx(const uint8_t raw[DSTAR_HDR_FCS_BYTES], const dstar_tx_data_t
 		unsigned at = cycle * dprs_room(d) + (slot - blocks) * SLOT_BYTES, n;
 
 		if (at >= d->dprs_len)
-			return;
+			return DSTAR_SLOW_FILL;
 		n = d->dprs_len - at;
 		if (n > SLOT_BYTES)
 			n = SLOT_BYTES;
 		block[0] = (uint8_t)(0x30u | n);
 		memcpy(block + 1, d->dprs + at, n);
+		what = DSTAR_SLOW_DPRS;
 	}
 	// The odd frame carries the type and two bytes, the even one the other three
 	memcpy(slow, block + ((seq & 1u) ? 0u : 3u), DSTAR_SLOW_BYTES);
+	return what;
 }
 
 unsigned dstar_slow_next(const dstar_tx_data_t *d, unsigned cycle)
@@ -178,7 +182,12 @@ static void put_frame(dstar_tx_t *t, const uint8_t voice[DSTAR_VOICE_BYTES])
 {
 	uint8_t slow[DSTAR_SLOW_BYTES], frame[DSTAR_FRAME_BYTES];
 
-	dstar_slow_tx(t->raw, &t->data, t->seq, t->cycle, slow);
+	switch (dstar_slow_tx(t->raw, &t->data, t->seq, t->cycle, slow)) {
+	case DSTAR_SLOW_HDR: t->slow_hdr++; break;
+	case DSTAR_SLOW_MSG: t->slow_msg++; break;
+	case DSTAR_SLOW_DPRS: t->slow_dprs++; break;
+	default: break;
+	}
 	dstar_frame_encode(frame, voice, slow, t->seq);
 	put_bytes(t, frame, DSTAR_FRAME_BITS);
 	t->frames++;

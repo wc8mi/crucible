@@ -44,10 +44,13 @@ void dstar_tx_message(char out[DSTAR_MSG_CHARS + 1], const char *text);
 // the ':'): "$$CRCxxxx,CALL>APRS,DSTAR*:" the position, CR. Returns its length, 0 when it does not fit or the callsign
 // is empty
 uint8_t dstar_dprs_line(uint8_t out[DSTAR_DPRS_MAX], const uint8_t my[DSTAR_CALL_CHARS], const char *position);
+// What a frame's slow data carried (dstar_slow_tx)
+enum { DSTAR_SLOW_FILL = 0, DSTAR_SLOW_HDR, DSTAR_SLOW_MSG, DSTAR_SLOW_DPRS };
+
 // Frame seq's slow data (0 is the data sync's, its value unused). A superframe (cycle) carries the message in its
 // first eight frames, then as much of the D-PRS line as fits; when both are sent, the next superframe repeats the
-// header, and so on. With neither, every superframe repeats the header
-void dstar_slow_tx(const uint8_t raw[DSTAR_HDR_FCS_BYTES], const dstar_tx_data_t *d, unsigned seq, unsigned cycle,
+// header, and so on. With neither, every superframe repeats the header. Returns what it carried (DSTAR_SLOW_*)
+unsigned dstar_slow_tx(const uint8_t raw[DSTAR_HDR_FCS_BYTES], const dstar_tx_data_t *d, unsigned seq, unsigned cycle,
 	uint8_t slow[DSTAR_SLOW_BYTES]);
 // The superframe after cycle: the next part of the data, or 0 after a header superframe
 unsigned dstar_slow_next(const dstar_tx_data_t *d, unsigned cycle);
@@ -61,6 +64,7 @@ typedef struct {
 	uint16_t nsyms;		// symbols built in syms
 	uint16_t sent;		// ... of them sent
 	uint32_t frames;	// voice frames built
+	uint32_t slow_hdr, slow_msg, slow_dprs;	// ... of them, those whose slow data carried the header, message, D-PRS
 	uint8_t raw[DSTAR_HDR_FCS_BYTES];	// the header with its FCS, for the slow data
 	dstar_tx_data_t data;
 	uint8_t syms[(DSTAR_TX_HEAD_SYMS + 3) / 4];	// packed dibits (air_syms.h): the head, a frame or the end

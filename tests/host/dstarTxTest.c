@@ -98,43 +98,44 @@ static uint32_t nbits;
 
 // Send what is ready, piece symbols at a time; voice frames 1..nvoice, then let go (end_at: after that many frames
 // were given; 0xFFFF after all). Returns the frames built
+static dstar_tx_t dt;		// the last drain's: its counts (frames, slow_*)
+
 static uint32_t drain(const dstar_header_t *h, const dstar_tx_data_t *d, uint16_t nvoice, uint16_t end_at,
 		      uint16_t piece, bool end_in_head)
 {
-	static dstar_tx_t t;
 	uint16_t given = 0;
 
-	dstar_tx_begin(&t, h, d);
+	dstar_tx_begin(&dt, h, d);
 	nbits = 0;
 	if (end_in_head)
-		dstar_tx_end(&t);
-	for (int guard = 0; guard < 100000 && !dstar_tx_done(&t); guard++) {
-		uint16_t first, n = dstar_tx_ready(&t, &first);
+		dstar_tx_end(&dt);
+	for (int guard = 0; guard < 100000 && !dstar_tx_done(&dt); guard++) {
+		uint16_t first, n = dstar_tx_ready(&dt, &first);
 
 		if (!n) {
 			uint8_t v[DSTAR_VOICE_BYTES];
 
 			if (given == end_at || given == nvoice) {
-				dstar_tx_end(&t);
+				dstar_tx_end(&dt);
 				continue;
 			}
 			voice_of((uint16_t)(1u + given++), v);
-			CHECK(dstar_tx_voice(&t, v), "a frame taken");
-			CHECK(!dstar_tx_voice(&t, v), "a second waits");
+			CHECK(dstar_tx_voice(&dt, v), "a frame taken");
+			CHECK(!dstar_tx_voice(&dt, v), "a second waits");
 			continue;
 		}
 		if (n > piece)
 			n = piece;
 		for (uint16_t i = 0; i < n && nbits < BITS_MAX; i++) {
-			uint8_t s = air_sym_get(dstar_tx_syms(&t), (uint16_t)(first + i));
+			uint8_t s = air_sym_get(dstar_tx_syms(&dt), (uint16_t)(first + i));
 
 			CHECK(s == 1 || s == 3, "two levels only");
 			bits[nbits++] = s == 1;
 		}
-		dstar_tx_sent(&t, n);
+		dstar_tx_sent(&dt, n);
 	}
-	CHECK(dstar_tx_done(&t), "done");
-	return t.frames;
+	CHECK(dstar_tx_done(&dt), "done");
+	return dt.frames;
 }
 
 static void to_bytes(uint32_t at, unsigned n, uint8_t *out)
@@ -227,6 +228,8 @@ static void test_call_layer(void)
 	// Voice only: every superframe repeats the header; a late receiver finds it
 	n = drain(&hs, NULL, 50, 0xFFFF, 1000, false);
 	CHECK(n == 50, "50 frames");
+	CHECK(dt.slow_hdr == 50 && dt.slow_msg == 0 && dt.slow_dprs == 0, "counted: every frame the header (%u %u %u)",
+	      (unsigned)dt.slow_hdr, (unsigned)dt.slow_msg, (unsigned)dt.slow_dprs);
 	read_back(&hs, n, 0);
 	CHECK(sr.starts == 1 && sr.voices == 50 && sr.messages == 0 && sr.lines == 0, "a call of 50 frames");
 	read_back(&hs, n, DSTAR_FRAMES);
@@ -237,6 +240,9 @@ static void test_call_layer(void)
 	memset(&d, 0, sizeof d);
 	dstar_tx_message(d.msg, "Crucible D-STAR");
 	n = drain(&h, &d, 90, 0xFFFF, 37, false);
+	// Superframes: message (its four blocks in 8 frames), header (21), message, header, then 6 frames (5 of message)
+	CHECK(dt.slow_msg == 21 && dt.slow_hdr == 42 && dt.slow_dprs == 0, "counted: message %u, header %u",
+	      (unsigned)dt.slow_msg, (unsigned)dt.slow_hdr);
 	read_back(&h, n, 0);
 	CHECK(sr.messages >= 1 && strcmp(sr.msg, "Crucible D-STAR") == 0, "the message: '%s'", sr.msg);
 	read_back(&h, n, DSTAR_FRAMES);
@@ -248,6 +254,8 @@ static void test_call_layer(void)
 	d.dprs_len = dstar_dprs_line(d.dprs, my, POSITION);
 	CHECK(d.dprs_len > 30, "a line longer than one superframe's room");
 	n = drain(&h, &d, 130, 0xFFFF, 96, false);
+	CHECK(dt.slow_msg > 0 && dt.slow_dprs > 0 && dt.slow_hdr > 0 && dt.slow_msg + dt.slow_dprs + dt.slow_hdr <= dt.frames,
+	      "counted: message, D-PRS and header");
 	read_back(&h, n, 0);
 	CHECK(sr.lines >= 1 && sr.nline == d.dprs_len && memcmp(sr.line, d.dprs, d.dprs_len) == 0, "the D-PRS line");
 	CHECK(strcmp(sr.msg, "Crucible D-STAR") == 0, "and the message");

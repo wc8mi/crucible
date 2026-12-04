@@ -357,6 +357,12 @@ static void count(const dstar_engine_view_t *ev)
 	filler_base = ev->tx_filler;
 	under_base = a->stats.tx_underruns;
 	syms_base = a->stats.tx_syms;
+	if (ev->tx_calls != 0) {
+		stats.tx_frames = ev->tx_frames;	// the engine's last transmission (kept when the engine stops)
+		stats.tx_slow_hdr = ev->tx_slow_hdr;
+		stats.tx_slow_msg = ev->tx_slow_msg;
+		stats.tx_slow_dprs = ev->tx_slow_dprs;
+	}
 #endif
 #define ADD(f) stats.f += e->f - eng_base.f
 	ADD(headers); ADD(hdr_fail); ADD(hdr_fixed); ADD(late); ADD(frames); ADD(ends); ADD(lost);
@@ -594,6 +600,15 @@ void radio_dstar_stats(radio_dstar_stats_t *out)
 {
 	*out = stats;
 }
+
+#if CONFIG_DSTAR_TX
+void radio_dstar_tx_info(radio_dstar_tx_info_t *out)
+{
+	out->msg = tx_d.msg[0] != '\0';
+	out->dprs_on = dprs_tx;
+	out->dprs_len = tx_d.dprs_len;
+}
+#endif
 
 void radio_dstar_reset_stats(void)
 {
