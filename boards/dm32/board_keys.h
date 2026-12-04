@@ -17,10 +17,10 @@ static const board_power_band_t power_bands[] = {
 
 // docs/ux/information-architecture.md 7.1 (the DM-32 has no top key; SK1 / SK2 are the side keys below the PTT)
 static const keymap_entry_t keymap[] = {
-	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 },
-	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
-	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
-	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 'D' },
+	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 'B' },
+	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 'C' },
 	{ KEY_LEFT, ACT_NAV_LEFT, ACT_USER_1, false, true, 0 },
 	{ KEY_RIGHT, ACT_NAV_RIGHT, ACT_USER_4, false, true, 0 },
 	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
