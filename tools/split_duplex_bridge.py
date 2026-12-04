@@ -16,7 +16,8 @@ only from --host. An MMDVMHost older than its UDP modem (2020) can't use the bri
 
 Start-up (8.1): both radios are set up and take their roles, the clocks are synced and the first epoch goes to the
 RX half; until then MMDVMHost gets no answer, and only then does systemd hear READY=1, because MMDVMHost gives up
-at once when its first open of the modem fails (order mmdvmhost.service after the bridge's unit). The frequencies, color code and RF level come from MMDVMHost's own file
+at once when its first open of the modem fails (tools/split-duplex/ orders MMDVMHost after it). The frequencies,
+color code and RF level come from MMDVMHost's own file
 (--mmdvm-ini, [Modem] or [Info] RXFrequency / TXFrequency / RFLevel, [DMR] ColorCode) or the options. MMDVMHost
 then sends its own SET_FREQ and SET_CONFIG, which go to both radios.
 
@@ -26,8 +27,10 @@ once; the RX half's uplink goes up unchanged (8.4), held only while a new epoch 
 except that a CSBK heard while the TX half is unkeyed gets the IDLE_RX mark a duplex board's idle receiver sets:
 MMDVMHost keys the repeater only for a BS_Dwn_Act so marked.
 Time sync runs every 1 s and the epoch every 2 s for the first 30 s, then every 10 s (6). If a radio stops
-answering (3 s) or loses its role, the bridge stops answering MMDVMHost, which resets its modem after 2 s and opens
-it again every 5 s; the bridge answers again once the pair is back.
+answering (3 s), loses its role or sends a malformed reply, the bridge unkeys the TX half and stops answering
+MMDVMHost, which resets its modem after 2 s and opens it again every 5 s. Each restart asks the RX half first and
+sends nothing else to the TX half until the RX half answers; the bridge answers MMDVMHost again once the pair is
+back. A serial write that stalls 0.5 s fails its port; the loop sends systemd WATCHDOG=1 every second.
 
 SEND_CWID is ACKed and dropped, with a warning: the TX half keys CW only outside its role.
 
@@ -114,6 +117,14 @@ class Fail(Exception):
     pass
 
 
+def parse(fn, data, what):
+    """A radio reply's payload through an sdh parser; a short or bad one is a Fail, not an exception out of the task"""
+    try:
+        return fn(bytes(data))
+    except (ValueError, IndexError, struct.error) as e:
+        raise Fail(f"{what}: bad reply ({len(data)} bytes: {e})") from None
+
+
 def reply_key(f):
     """What a radio's frame answers: a key that Req names, or None"""
     cmd = f[2]
@@ -160,6 +171,7 @@ class SplitBridge:
         self.rx_busy = 0
         self.at_sent = None
         self.hold_uplink = False
+        self.retunes = 0        # retune epoch tasks running: the uplink is held while any is
         self.ready_at = None
         self.next = {"time": 0, "status": 0, "busy": 0, "epoch": 0, "restart": None}
         self.epoch_task = False
@@ -176,7 +188,10 @@ class SplitBridge:
         return self.state == "ready"
 
     def from_up(self, data, now):
+        """One datagram from MMDVMHost: it sends each frame whole, so a datagram starts a frame and a broken one
+        doesn't spoil the next"""
         self.now = now
+        self.up = FrameReader()
         for f in self.up.feed(data):
             if self.ready:
                 self._upstream(f)
@@ -207,6 +222,10 @@ class SplitBridge:
                     self.sync[rn].add(t1, now, t_rx, t_tx)
                     self.last_time[rn] = now
         key = reply_key(f)
+        if key == ("split", None):
+            # A NAK of the vendor command doesn't say which sub it refuses: it answers the oldest one waiting
+            waiting = [(q[0][1], k) for k, q in self.pending[name].items() if k[0] == "split" and q]
+            key = min(waiting)[1] if waiting else None
         q = self.pending[name].get(key) if key is not None else None
         if q:
             task, _ = q.popleft()
@@ -281,6 +300,10 @@ class SplitBridge:
             self.tasks.remove(t)
             self._die(str(e))
             return
+        except (IndexError, ValueError, struct.error) as e:    # a malformed reply: the pair restarts, the bridge stays
+            self.tasks.remove(t)
+            self._die(f"bad reply from a radio ({type(e).__name__}: {e})")
+            return
         if isinstance(y, Sleep):
             t[1] = self.now + y.us
         else:
@@ -294,6 +317,10 @@ class SplitBridge:
         self.log(f"pair down: {why}; MMDVMHost gets no answer until it is back")
         self.counts["dead"] += 1
         self.state = "dead"
+        # MMDVMHost's own unkey can't reach the TX half now (upstream is ignored), and the TX half unkeys by itself
+        # only after 2 s without a host frame: unkey it here, so it doesn't send idle bursts until its max_key
+        self.send("tx", sdh.frame(sdh.DMR_START, b"\x00"))
+        self.send("tx", sdh.frame(sdh.SET_MODE, b"\x00"))
         for t in self.tasks:
             t[0].close()
         self.tasks = []
@@ -301,7 +328,6 @@ class SplitBridge:
             self.pending[name].clear()
         self.times.clear()
         self._reset()
-        self.up = FrameReader()
         self.next["restart"] = self.now + RESTART_US
 
     def _ask(self, dest, f, key, what):
@@ -311,7 +337,9 @@ class SplitBridge:
         return r
 
     def _startup(self):
-        for name, role in (("tx", sdh.ROLE_TX), ("rx", sdh.ROLE_RX)):
+        # The RX half first: while it doesn't answer, nothing goes to the TX half, whose host-silence unkey (2 s) the
+        # set-up frames would otherwise keep resetting on every restart
+        for name, role in (("rx", sdh.ROLE_RX), ("tx", sdh.ROLE_TX)):
             v = yield from self._ask(name, sdh.frame(sdh.GET_VERSION), ("ver",), "GET_VERSION")
             if not sdh.SUFFIX_RE.search(v[4:]):
                 raise Fail(f"{name}: no SPLIT suffix in {bytes(v[4:])!r}: not a split duplex firmware")
@@ -322,7 +350,8 @@ class SplitBridge:
                 if r[2] == sdh.NAK:
                     raise Fail(f"{name}: command 0x{cmd:02X} NAK {r[4] if len(r) > 4 else '?'}")
             r = yield from self._ask(name, sdh.split_frame(sdh.SUB_INFO), ("split", sdh.SUB_INFO), "INFO")
-            if r[2] == sdh.NAK or r[4] != 0 or not (sdh.parse_info(r[5:])["offered"] >> (role - 1)) & 1:
+            if r[2] == sdh.NAK or r[4] != 0 or not (parse(sdh.parse_info, r[5:], f"{name}: INFO")["offered"]
+                                                    >> (role - 1)) & 1:
                 raise Fail(f"{name}: the {sdh.ROLE_NAMES[role]} role is not offered")
             end = self.now + ROLE_WAIT_US
             while True:
@@ -373,7 +402,7 @@ class SplitBridge:
         r = yield Req("tx", sdh.split_frame(sdh.SUB_GET_EPOCH), ("split", sdh.SUB_GET_EPOCH))
         if r is None or r[2] == sdh.NAK or r[4] != 0 or not (self.sync["tx"].ready() and self.sync["rx"].ready()):
             return False
-        ep = sdh.parse_epoch(r[5:])
+        ep = parse(sdh.parse_epoch, r[5:], "tx: GET_EPOCH")
         t_rx, period = sdh.epoch_for_rx(self.sync["tx"], self.sync["rx"], ep, self.now)
         bound = self.sync["tx"].bound_us() + self.sync["rx"].bound_us()
         if not self.relay.decide(t_rx, period, bound, h=self.now, epoch=ep):
@@ -393,6 +422,7 @@ class SplitBridge:
 
     def _retune_epoch(self):
         """After a retune the TX half's slot clock restarts (8.5): a new epoch before the uplink goes on"""
+        self.retunes += 1
         self.hold_uplink = True
         self.relay = sdh.EpochRelay()       # the old epoch no longer holds: nothing to agree with
         end = self.now + 2_000_000
@@ -402,7 +432,8 @@ class SplitBridge:
                     raise Fail("no epoch after the retune")
                 yield Sleep(100_000)
         finally:
-            self.hold_uplink = False
+            self.retunes -= 1
+            self.hold_uplink = self.retunes > 0
 
     def _both(self, f):
         """An upstream command to both halves; one answer up when both have answered"""
@@ -515,11 +546,15 @@ def read_ini(path):
             rf_level_byte(float(lvl)) if lvl else None, int(cc) if cc else None)
 
 
-# ── the real-time runner: a pty for MMDVMHost, two serial ports ──
+# ── the real-time runner: a UDP socket for MMDVMHost, two serial ports ──
 
 def addr(text, default_port):
-    host, _, port = text.rpartition(":")
-    return (host or "127.0.0.1", int(port or default_port)) if ":" in text else (text, default_port)
+    """"host:port", "host" or ":port" as a resolved (IPv4 address, port): MMDVMHost's source address is compared
+    with it, so "localhost" must become 127.0.0.1"""
+    host, sep, port = text.rpartition(":")
+    if not sep:
+        host, port = text, ""
+    return socket.gethostbyname(host or "127.0.0.1"), int(port) if port else default_port
 
 
 class Udp:
@@ -537,18 +572,20 @@ class Udp:
         return self.sock.fileno()
 
     def read(self):
-        out = b""
-        while True:
+        """The datagrams waiting from MMDVMHost, each whole"""
+        out = []
+        for _ in range(64):     # bounded: the loop's other work goes on under a flood
             try:
                 data, src = self.sock.recvfrom(4096)
             except (BlockingIOError, InterruptedError):
-                return out
-            except OSError:         # an ICMP error from an earlier send (MMDVMHost not running)
-                continue
+                break
+            except OSError:     # an ICMP error from an earlier send (MMDVMHost not running): reported once
+                break
             if src == self.host:
-                out += data
+                out.append(data)
             else:
                 self.dropped += 1
+        return out
 
     def write(self, f):
         try:
@@ -588,7 +625,8 @@ class Port:
         if self.ser is not None or time.monotonic() < self.retry:
             return
         try:
-            self.ser = serial.serial_for_url(self.path, 115200, timeout=0)
+            # A write that can't finish in 0.5 s (a stalled USB endpoint) is a failed port, not a frozen loop
+            self.ser = serial.serial_for_url(self.path, 115200, timeout=0, write_timeout=0.5)
             try:
                 self.ser.set_low_latency_mode(True)
             except (AttributeError, NotImplementedError, OSError, ValueError):
@@ -612,7 +650,7 @@ class Port:
             return
         try:
             self.ser.write(f)
-        except Exception as e:      # noqa: BLE001
+        except Exception as e:      # noqa: BLE001 (SerialTimeoutException included: the port is closed, reopened)
             self.fail(e)
 
     def read(self):
@@ -654,6 +692,7 @@ def run(a):
     for p in ports.values():
         p.open()
     notified = False
+    next_watchdog = 0
     b.start(time.monotonic_ns() // 1000)
     try:
         while not stop:
@@ -672,11 +711,14 @@ def run(a):
                             log(f"<- {name} {f.hex()}")
                         b.from_radio(name, f, now)
             if up.fileno() in rd:
-                data = up.read()
-                if a.verbose and data:
-                    log(f"<- up {data.hex()}")
-                b.from_up(data, now)
+                for data in up.read():
+                    if a.verbose:
+                        log(f"<- up {data.hex()}")
+                    b.from_up(data, now)
             b.tick(now)
+            if now >= next_watchdog:
+                next_watchdog = now + 1_000_000
+                sd_notify("WATCHDOG=1")     # the unit's WatchdogSec: a frozen loop is restarted
             if b.ready and not notified:
                 notified = True
                 log(f"MMDVMHost's modem: Protocol=udp, ModemAddress={modem[0]}, ModemPort={modem[1]}, "
@@ -722,13 +764,66 @@ def self_test():
     b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
     b.start(0)
     b.from_up(sdh.frame(sdh.GET_VERSION), 1000)
-    check(not [f for d, f in sent if d == "up"] and sent[:1] == [("tx", sdh.frame(sdh.GET_VERSION))],
-          f"not ready: silent upstream, the TX half asked first ({sent[:2]})")
-    # No reply from the TX half: down, then a new start-up a second later
+    check(not [f for d, f in sent if d == "up"] and sent == [("rx", sdh.frame(sdh.GET_VERSION))],
+          f"not ready: silent upstream, the RX half asked first and nothing to the TX half ({sent[:2]})")
+    # No reply from the RX half: down, the TX half unkeyed, then a new start-up a second later that again asks only
+    # the RX half (the TX half's host-silence unkey isn't reset)
     b.tick(REPLY_US + 1000)
-    check(b.state == "dead", f"no reply: dead ({b.state})")
+    unkey = [("tx", sdh.frame(sdh.DMR_START, b"\x00")), ("tx", sdh.frame(sdh.SET_MODE, b"\x00"))]
+    check(b.state == "dead" and sent[1:] == unkey, f"no reply: dead, the TX half unkeyed ({b.state}, {sent[1:]})")
     b.tick(REPLY_US + 1000 + RESTART_US)
-    check(b.state == "starting" and sent[-1] == ("tx", sdh.frame(sdh.GET_VERSION)), "dead: started again")
+    check(b.state == "starting" and sent[3:] == [("rx", sdh.frame(sdh.GET_VERSION))],
+          f"dead: started again, the RX half only ({sent[3:]})")
+
+    def to_info(b, info_payload):
+        """A start-up driven as far as the RX half's INFO reply"""
+        b.start(0)
+        b.from_radio("rx", sdh.frame(sdh.GET_VERSION, b"\x01RadioFoundry Test SPLIT1"), 10)
+        for cmd in (sdh.SET_FREQ, sdh.SET_CONFIG, sdh.SET_MODE):
+            b.from_radio("rx", ack(cmd), 20)
+        b.from_radio("rx", sdh.split_frame(sdh.SUB_INFO, b"\x00" + info_payload), 30)
+    # A short INFO reply: the pair goes down and starts again; the process doesn't crash
+    sent.clear()
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
+    try:
+        to_info(b, b"\x01")
+        check(b.state == "dead" and ("tx", sdh.frame(sdh.DMR_START, b"\x00")) in sent, f"short INFO: dead ({b.state})")
+    except Exception as e:      # noqa: BLE001
+        check(False, f"short INFO: {type(e).__name__} {e}")
+    # A NAK of the vendor command answers the request waiting (here SET_ROLE): a clean failure, not a timeout
+    sent.clear()
+    logs = []
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000, log=logs.append)
+    to_info(b, bytes([1, 0x02]) + bytes(14))
+    b.from_radio("rx", nak(sdh.RFOUNDRY_SPLIT, 1), 40)
+    check(b.state == "dead" and any("SET_ROLE" in m and "NAK" in m for m in logs),
+          f"0xD6 NAK: answers SET_ROLE ({b.state}, {logs[-1:]})")
+    # A short GET_EPOCH reply: down, no crash
+
+    class Ready:
+        def ready(self):
+            return True
+    sent.clear()
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
+    b.state, b.ready_at = "ready", 0
+    b.sync = {"tx": Ready(), "rx": Ready()}
+    b._spawn(b._epoch_once())
+    try:
+        b.from_radio("tx", sdh.split_frame(sdh.SUB_GET_EPOCH, b"\x00\x01\x02"), 10)
+        check(b.state == "dead", f"short GET_EPOCH: dead ({b.state})")
+    except Exception as e:      # noqa: BLE001
+        check(False, f"short GET_EPOCH: {type(e).__name__} {e}")
+    # Two retunes at once: the uplink stays held until the last one's epoch is sent
+    b = SplitBridge(lambda d, f: None, 438_800_000, 433_800_000)
+    b.state, b.ready_at = "ready", 0
+    b._spawn(b._retune_epoch())
+    b._spawn(b._retune_epoch())
+    b.from_radio("tx", nak(sdh.RFOUNDRY_SPLIT, 1), 10)       # the first one's GET_EPOCH refused: it tries again
+    b.tasks[0][0].close()                                    # the first one ends
+    check(b.hold_uplink and b.retunes == 1, f"retunes: held while one runs ({b.hold_uplink}, {b.retunes})")
+    # Addresses: resolved, so MMDVMHost's source compares equal
+    check(addr("localhost:3335", 1) == ("127.0.0.1", 3335) and addr(":3334", 1) == ("127.0.0.1", 3334) and
+          addr("127.0.0.1", 3335) == ("127.0.0.1", 3335), "addresses: localhost, port only, host only")
     # Ready: the virtual status counts the TX half's space down per frame forwarded until its next status (8.3)
     sent.clear()
     b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)

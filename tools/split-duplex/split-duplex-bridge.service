@@ -11,7 +11,8 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now split-duplex-bridge
 [Unit]
 Description=Two-radio duplex repeater bridge (a UDP modem for MMDVMHost)
-# Before MMDVMHost: it exits when its first open of the modem gets no answer
+# Before MMDVMHost: it exits when its first open of the modem gets no answer. mmdvmhost-after-bridge.conf makes
+# MMDVMHost's start wait for this unit's READY=1
 Before=mmdvmhost.service
 
 [Service]
@@ -20,8 +21,11 @@ Type=notify
 NotifyAccess=main
 EnvironmentFile=/etc/default/split-duplex-bridge
 ExecStart=/usr/bin/python3 /opt/crucible/tools/split_duplex_bridge.py --tx ${TX} --rx ${RX} --mmdvm-ini ${MMDVM_INI} $BRIDGE_OPTS
-# Up to 2 minutes for a radio that is still starting
-TimeoutStartSec=120
+# No limit: with a radio absent (at boot, or unplugged) the bridge keeps trying and is ready when both answer, and
+# MMDVMHost's start waits for that. A time limit would only kill the bridge and let MMDVMHost start too early
+TimeoutStartSec=infinity
+# The loop sends WATCHDOG=1 every second: a frozen loop is killed and restarted
+WatchdogSec=10
 Restart=always
 RestartSec=5
 DynamicUser=yes

@@ -20,7 +20,9 @@ sends the wake-up before its calls, as a handheld does on a repeater. Checked:
   outbound, each whole on its own slot, with AT busy for the other;
 - unknown commands NAK 2, SEND_CWID ACKed (not sent), DMR_START's ACK passed on;
 - the TX half goes quiet: the bridge stops answering, MMDVMHost's 2 s reset follows, the pair comes back and the
-  client opens it again.
+  client opens it again;
+- the RX half goes quiet while the repeater transmits: the TX half unkeys when the pair goes down (not at its
+  max_key) and gets nothing but the unkey until the RX half is back.
 """
 import os
 import sys
@@ -35,7 +37,7 @@ import split_duplex_host as sdh  # noqa: E402
 FIN, FOUT, CC = 433_000_000, 438_000_000, 1
 WAKEUP_CONTROL = 0xC3   # IDLE_RX | SYNC_DATA | CSBK: what MMDVMHost's processWakeup takes
 KIND_CSBK = 3
-PTY_US = 200            # a pty passes a frame on in well under a millisecond
+PTY_US = 200            # loopback UDP passes a frame on in well under a millisecond
 checks = failures = 0
 
 
@@ -192,7 +194,8 @@ class Client:
 
 def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
     w = spt.World(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms)
-    cut = {"tx": False}         # the TX half's USB gone: nothing in or out
+    cut = {"tx": False, "rx": False}    # a half's USB gone: nothing in or out
+    tx_sent = []                # (h, frame) the bridge sent the TX half
     epochs = []                 # (h, GET_EPOCH reply) from TX, for the mobile calls' timing
     logs = []
     at_sent = []                # (h, mask) of the bridge's SET_AT to the TX half
@@ -200,6 +203,8 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
     def send(dest, f):
         if dest == "tx" and f[2] == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_SET_AT:
             at_sent.append((w.h, f[4]))
+        if dest == "tx":
+            tx_sent.append((w.h, f))
         if dest == "up":
             client.deliver(f)
         elif not cut.get(dest):
@@ -327,6 +332,35 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
         w.run_until(w.h + 2_000_000)        # MMDVMHost's 2 s before it opens again
         v, err = client.open()
         check(err is None, f"{label}: MMDVMHost opens the modem again ({err})")
+
+        # The RX half's USB goes while the repeater transmits: the TX half must unkey once the pair is down, not
+        # send idle bursts until its max_key, and gets nothing but the unkey while the RX half stays away
+        r, _ = client.ask(sdh.frame(sdh.DMR_START, b"\x01"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
+                          r[3] == sdh.DMR_START)
+        check(r is not None and r[2] == sdh.ACK, f"{label}: MMDVMHost keys the repeater")
+        w.run_until(w.h + 1_000_000)
+        keyed_air = len(w.tx.air)
+        dead_before = b.counts["dead"]
+        mark_tx = len(tx_sent)
+        cut["rx"] = True
+        h_cut = w.h
+        w.run_until(w.h + 8_000_000)
+        # The first time down after the cut: each failed restart while the RX half is away logs another
+        h_down = next((h for h, m in logs if h >= h_cut and m.startswith("pair down")), None)
+        check(b.counts["dead"] > dead_before and h_down is not None, f"{label}: the pair down without the RX half")
+        if h_down is not None:
+            after = [a for a in w.tx.air[keyed_air:] if a["h"] > h_down + 200_000]
+            before = [a for a in w.tx.air[keyed_air:] if a["h"] <= h_down]
+            check(before and not after, f"{label}: the TX half sent until the pair went down, then unkeyed "
+                  f"({len(before)} bursts before, {len(after)} after)")
+            later = [f for h, f in tx_sent[mark_tx:] if h >= h_down]
+            unkeys = {sdh.frame(sdh.DMR_START, b"\x00"), sdh.frame(sdh.SET_MODE, b"\x00")}
+            check(later and all(bytes(f) in unkeys for f in later),
+                  f"{label}: nothing but the unkey to the TX half while the RX half is away "
+                  f"({sorted({bytes(f[:4]).hex() for f in later})})")
+        cut["rx"] = False
+        w.run_until(w.h + 4_000_000)
+        check(b.ready, f"{label}: the pair back after the RX half ({logs[-3:]})")
         print(f"# {label}: ready at {t_ready / 1e6:.2f} s, {b.counts['epochs']} epochs, uplink "
               f"{b.counts['uplink']} (held {b.counts['uplink_held']}), start-ups {b.counts['ready']}")
     finally:
