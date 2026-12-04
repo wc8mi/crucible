@@ -1123,6 +1123,9 @@ static void bcast_status(radio_sm_t *sm, radio_status_t *st)
 // only at the next key-up and costs no retune, so it follows closely
 #define RADIO_SATELLITE_RX_DEADBAND_HZ 1000u
 #define RADIO_SATELLITE_TX_DEADBAND_HZ 10u
+// The receiver's noise reading after a satellite retune is not the new frequency's yet; the squelch waits this long
+// before it can open on it, as a scan stop does (SCAN_SETTLE_MS)
+#define RADIO_SAT_RETUNE_SETTLE_MS 50u
 
 static bool satellite_same_channel(const radio_sm_t *sm)
 {
@@ -1150,6 +1153,21 @@ static bool satellite_pass_up(const radio_sm_t *sm)
 {
 	return sm->satellite_session && sm->satellite_view.tracking &&
 	       sm->satellite_view.status == SATELLITE_TRACKING_VISIBLE && satellite_same_channel(sm);
+}
+
+// A satellite session on its channel with the satellite not up: before AOS or after LOS
+static bool satellite_waiting(const radio_sm_t *sm)
+{
+	return sm->satellite_session && sm->satellite_view.tracking &&
+	       sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE && satellite_same_channel(sm);
+}
+
+// A satellite retune's settle still running (RADIO_SAT_RETUNE_SETTLE_MS)
+static bool satellite_settling(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->satellite_settling && now_ms - sm->satellite_settle_ms >= RADIO_SAT_RETUNE_SETTLE_MS)
+		sm->satellite_settling = false;
+	return sm->satellite_settling;
 }
 
 // The pass squelch (satellite.md, Pass squelch): its level while the tracked satellite is up, AOS to LOS, on the
@@ -1181,13 +1199,17 @@ static void satellite_squelch_user(radio_sm_t *sm)
 #endif
 
 // The FM squelch level in force: the pass squelch during a satellite pass, else the radio's own (view.squelch, which
-// the screens show and the user changes)
+// the screens show and the user changes). In a satellite session with the satellite down (before AOS, after LOS) the
+// radio waits quiet for the pass (satellite.md, Pass squelch): an Open squelch from the channel or the radio is the
+// default level then, unless the user set it during the session (temp_squelch). The monitor key still opens it
 static uint8_t effective_squelch(const radio_sm_t *sm)
 {
 #if CONFIG_SATELLITE_TLE
 	uint8_t pass = satellite_pass_squelch(sm);
 	if (pass != RADIO_SAT_SQUELCH_NONE)
 		return pass;
+	if (sm->view.squelch == 0 && !sm->temp_squelch && satellite_waiting(sm))
+		return RADIO_SQUELCH_DEFAULT;
 #endif
 	return sm->view.squelch;
 }
@@ -1380,10 +1402,13 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.ch.tx_hz = tx_hz;
 	sm->satellite_applied_rx_hz = rx_hz;
 	sm->satellite_applied_tx_hz = tx_hz;
-	if (changed_rx || changed_config)
+	if (changed_rx || changed_config) {
 		tune(sm, now_ms);
-	else
+		sm->satellite_settling = sm->satellite_session;
+		sm->satellite_settle_ms = now_ms;
+	} else {
 		changed(sm);
+	}
 	if (!sm->satellite_session)
 		satellite_dual_resume(sm, now_ms);	// the channel as it was: dual watch goes on from it
 }
@@ -1476,11 +1501,18 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 		sm->satellite_view.status = 1u;
 	}
 	if (targets_valid) {
-		if (sm->satellite_view.nominal_rx_hz == 0u)
+		bool down = sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE;
+		if (sm->satellite_view.nominal_rx_hz == 0u) {
 			rx_hz = 0u;
-		else if (rx_hz > sm->view.ch.rx_hz ? rx_hz - sm->view.ch.rx_hz < RADIO_SATELLITE_RX_DEADBAND_HZ :
-			 sm->view.ch.rx_hz - rx_hz < RADIO_SATELLITE_RX_DEADBAND_HZ)
+		} else if (down) {
+			// Nothing to hear before AOS or after LOS: the downlink stays on its nominal frequency, so no retune
+			// can open the squelch while the radio waits; AOS retunes once onto the Doppler (satellite.md 4)
+			rx_hz = sm->satellite_view.nominal_rx_hz;
+			rx_offset_hz = 0;
+		} else if (rx_hz > sm->view.ch.rx_hz ? rx_hz - sm->view.ch.rx_hz < RADIO_SATELLITE_RX_DEADBAND_HZ :
+			 sm->view.ch.rx_hz - rx_hz < RADIO_SATELLITE_RX_DEADBAND_HZ) {
 			rx_hz = sm->view.ch.rx_hz;
+		}
 		if (sm->satellite_view.nominal_tx_hz == 0u)
 			tx_hz = 0u;
 		else if (tx_hz > sm->view.ch.tx_hz ? tx_hz - sm->view.ch.tx_hz < RADIO_SATELLITE_TX_DEADBAND_HZ :
@@ -12209,6 +12241,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 
+#if CONFIG_SATELLITE_TLE
+	if (sm->view.state == RS_IDLE && opens && satellite_settling(sm, now_ms))
+		opens = false;		// the reading is not the new frequency's yet
+#endif
 	if (sm->view.state == RS_IDLE) {
 		if (opens) {
 			sm->view.state = RS_RX;

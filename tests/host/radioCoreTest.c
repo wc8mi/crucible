@@ -1143,31 +1143,62 @@ static void test_satellite_quiet_before_aos_open_channel(void)
 	setup_codeplug();
 }
 
-// Before AOS the Doppler retunes the downlink in RADIO_SATELLITE_RX_DEADBAND_HZ steps; a receiver whose noise
-// reading needs a moment after each retune must not open the squelch on it
+// The Doppler and the squelch (satellite.md 4, Pass squelch). Below the horizon the downlink stays on its nominal
+// frequency: no retune while the radio waits. In the pass it follows in RADIO_SATELLITE_RX_DEADBAND_HZ steps; a
+// receiver whose noise reading needs a moment after each retune must not open the squelch on it (the settle)
+static void sat_doppler(uint8_t status, uint32_t rx_hz)
+{
+	radio_sm_satellite_update(&sm, true, 2u, status, 437800000u, 145990000u, 670u, true, rx_hz, 145990000u,
+				  (int64_t)rx_hz - 437800000, 0, now);
+}
+
 static void test_satellite_quiet_before_aos_retunes(void)
 {
 	setup_codeplug();
 	start();
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_NORMAL);	// the radio's squelch through the pass: the settle shows
 	rx_signal(120, true);
-	uint32_t f = 437810000u;
-	radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_BELOW_HORIZON, 437800000u, 145990000u, 670u, true,
-				  f, 145990000u, 10000, 0, now);
-	poll_for(20 * RADIO_POLL_MS);
 	retune_blip = 1;
-	int opened = 0;
+	uint32_t f = 437810000u;
+	sat_doppler(SATELLITE_TRACKING_BELOW_HORIZON, f);
+	CHECK(hw.rx_hz == 437800000u && sm.satellite_view.rx_offset_hz == 0);	// nominal, not the Doppler
+	int rx_calls = hw.rx_calls, opened = 0;
 	for (int i = 0; i < 10; i++) {
 		f -= 1000u;
-		radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_BELOW_HORIZON, 437800000u, 145990000u, 670u,
-					  true, f, 145990000u, (int64_t)f - 437800000, 0, now);
+		sat_doppler(SATELLITE_TRACKING_BELOW_HORIZON, f);
 		for (int p = 0; p < 20; p++) {
 			poll_for(RADIO_POLL_MS);
 			opened += sm.view.state == RS_RX || hw.audio;
 		}
 	}
-	CHECK(hw.rx_hz == f);
+	CHECK(hw.rx_calls == rx_calls && hw.rx_hz == 437800000u);	// no retune before AOS
 	CHECK(opened == 0);
-	retune_blip = retune_blip_left = 0;
+
+	f = 437810000u;
+	sat_doppler(SATELLITE_TRACKING_VISIBLE, f);		// AOS: one retune onto the Doppler
+	CHECK(hw.rx_hz == f && sm.satellite_view.rx_offset_hz == 10000);
+	for (int i = 0; i < 10; i++) {
+		f -= 1000u;
+		sat_doppler(SATELLITE_TRACKING_VISIBLE, f);
+		for (int p = 0; p < 20; p++) {
+			poll_for(RADIO_POLL_MS);
+			opened += sm.view.state == RS_RX || hw.audio;
+		}
+	}
+	CHECK(hw.rx_hz == f && hw.rx_calls == rx_calls + 11);
+	CHECK(opened == 0);
+	retune_blip = 0;
+	rx_signal(20, true);					// a signal still opens it straight after a retune's settle
+	sat_doppler(SATELLITE_TRACKING_VISIBLE, f - 1000u);
+	poll_for(RADIO_POLL_MS);
+	poll_for(50u);
+	CHECK(sm.view.state == RS_RX);
+	rx_signal(120, true);
+	sat_doppler(SATELLITE_TRACKING_BELOW_HORIZON, f);	// LOS: back on the nominal downlink
+	CHECK(hw.rx_hz == 437800000u);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_OPEN);
 	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
 	poll_for(4 * RADIO_POLL_MS);
 }

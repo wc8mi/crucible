@@ -11,6 +11,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **Satellite: quiet until the pass** (reported on v0.7.1 by Captain Don, RT3S and MD-390 Plus 10W). In a satellite
+  session the squelch could open before AOS: a channel or radio squelch at Open stayed in force until the pass, and
+  the Doppler retunes before AOS could open the squelch on an unsettled noise reading. Now the radio waits quiet
+  before AOS and after LOS: an Open squelch is the default level then (unless you set it during the session), the
+  receiver stays on the nominal downlink until AOS, and after each satellite retune the squelch ignores the readings
+  for 50 ms. At AOS the Pass squelch opens it as before; Monitor opens it any time.
 - **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
   functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
   or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and

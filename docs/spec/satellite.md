@@ -136,6 +136,13 @@ the board gets it at key-up. So the two sides have separate deadbands (`core/rad
 Both values are well above every board's frequency step (tens of Hz at most). The receiver moves to the exact target
 when the difference reaches the deadband, so the offset left stays under 1 kHz.
 
+The receiver follows the Doppler only from AOS to LOS (tracking status `VISIBLE`). Before AOS and after LOS there is
+nothing to hear, so the downlink stays on its nominal frequency: no receive retune while the radio waits for a pass,
+one retune at AOS onto the Doppler target (about 10 kHz on 70 cm, under the pass squelch) and one back at LOS. The
+transmit side follows the target all the time, as above. After every receive retune of the session the squelch
+ignores the noise readings for 50 ms (`RADIO_SAT_RETUNE_SETTLE_MS`, as a scan stop's settle): a reading just after a
+retune is not the new frequency's yet, and one quiet reading would open the squelch on noise.
+
 Every target still passes through the normal radio state machine and board band/range validation. A target rejected by
 those checks is not applied. Tracking must not undo a transmit inhibit or other channel safety rule. When tracking is
 stopped, the selected channel changes, or required inputs become invalid, remove the tracking override and restore the
@@ -175,7 +182,11 @@ the radio's own level.
 - A change of the setting applies at once, also to a pass under way. It goes to the radio core as its own request
   (`RREQ_SATELLITE_SQUELCH`), not as a settings reload: a reload reads the channel again, which ends the tracking
   session.
-- Below the horizon, with tracking unavailable, or with tracking off, the radio's own squelch applies.
+- Below the horizon (before AOS, after LOS) the radio waits quiet for the pass. The radio's own squelch applies,
+  except that an Open squelch (a channel whose own squelch is Open, or the radio's at 0) is the default level
+  (`RADIO_SQUELCH_DEFAULT`) until AOS. A squelch the user set during the session (`temp_squelch`) is theirs, Open
+  included. Monitor still opens the squelch any time.
+- With tracking unavailable or off, the radio's own squelch applies.
 - Debug link view key `satellite.squelch`: the level in force (0 open to 9), or `none` when the radio's own squelch
   applies.
 
