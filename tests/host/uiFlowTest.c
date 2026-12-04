@@ -215,6 +215,8 @@ typedef struct {
 #endif
 
 static const flow_t flows[] = {
+	// The squelch chip shows the radio's own level outside a satellite session (sq_force none, #334)
+	{ "Home squelch chip on a plain FM channel", "down", "back", "screen=home mode=fm shows=SQ5", 1, false },
 	{ "Context Select opens Home menu", "", "selectab", "screen=hub", 1, false },
 	{ "Context Select opens menu row", "selectab", "selectab", "screen=contacts", 1, false },
 	{ "Context Select hold in channel Home explains A/B", "", "long:selectab",
