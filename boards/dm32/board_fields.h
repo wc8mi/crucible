@@ -66,3 +66,6 @@
 #if CONFIG_BCAST_FM
 	.bcast = &rda5807m_hal,
 #endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &dm32_pa_tune,	// pa_tune_dm32.c: the factory calibration's three PA rows
+#endif

@@ -60,8 +60,8 @@ globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, 
 
 const { Link, LinkError } = await import("../static/js/flasher/link.js");
 const { FakeCpsRadio } = await import("../static/js/codeplug/fakecps.js");
-const { FakePaTune, REQ_MAX, REFUSED_FIRST } = await import("../static/js/codeplug/fakepatune.js");
-const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT } = await import("../static/js/editor/patune.js");
+const { FakePaTune, REQ_MAX, REFUSED_FIRST, UNUSED_ROWS } = await import("../static/js/codeplug/fakepatune.js");
+const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT, rowUsed } = await import("../static/js/editor/patune.js");
 
 const t = (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k);
 
@@ -576,4 +576,85 @@ test("a band left unchanged doesn't block Review on another band", async () => {
 	c.dispatch("input");
 	assert.ok(!buttonNamed(dlg, "editor.patune.review").disabled);
 	assert.ok(!dlg.textContent.includes("editor.patune.bad_other"));
+});
+
+// ---- rows no level uses (PATUNE INFO unused): a radio whose levels on a band come from some rows only
+
+test("the link reads each band's unused rows; none from a radio that doesn't list them", async () => {
+	assert.deepEqual((await radio({ unused: UNUSED_ROWS }).link.patuneInfo()).bands.map((b) => b.unused), [[], [0, 1, 2]]);
+	assert.deepEqual((await radio().link.patuneInfo()).bands.map((b) => b.unused), [[], []]);
+});
+
+test("the dialog's checks skip unused rows in the order and refuse an own value on one", () => {
+	// three rows, the first two feed no level: the top row may go under them
+	const band = { hz: [1, 2], min: 55, max: 200, unused: [0, 1] };
+	const factory = [[90, 92], [120, 125], [170, 175]];
+	assert.ok(!rowUsed(band, 0) && !rowUsed(band, 1) && rowUsed(band, 2) && rowUsed({ hz: [] }, 0));
+	assert.equal(checkBand(band, factory, [[null, null], [null, null], [80, null]]).size, 0, "under the unused rows: fine");
+	const bad = checkBand(band, factory, [[100, null], [null, null], [null, null]]);
+	assert.deepEqual([...bad].map(([k, w]) => [k, w.why]), [["0,0", "unused"]]);
+	// with an unused row between two in use, the order compares the rows around it
+	const mid = { hz: [1], min: 10, max: 200, unused: [1] };
+	assert.equal(checkBand(mid, [[60], [50], [70]], [[null], [null], [null]]).size, 0, "the unused 50 isn't compared");
+	assert.deepEqual(checkBand(mid, [[60], [50], [70]], [[null], [null], [60]]).get("2,0"),
+		{ why: "order", v: 60, factory: false, prev: 60, lo: 61, hi: 200 });
+});
+
+test("the simulated radio refuses an own value on an unused row and doesn't compare those rows", async () => {
+	const { link, pt } = radio({ unused: UNUSED_ROWS });
+	const own = Array.from({ length: 4 }, () => Array(9).fill(null));
+	own[3][4] = 80;	// the top row under the unused 25 W row's factory 93
+	await link.patuneSet(1, own);
+	assert.equal(pt.bands[1].own[3][4], 80);
+	own[1][4] = 60;
+	await assert.rejects(link.patuneSet(1, own), (e) => e instanceof LinkError && e.status === 2);
+	assert.equal(pt.bands[1].own[1][4], 0xFFFF, "nothing stored");
+});
+
+test("unused rows are greyed and off, named under the range, left out of the scale helper; the row in use stores", async () => {
+	const { pt, dlg, calls } = await open(async () => {}, { fake: { unused: UNUSED_ROWS } });
+	accept(dlg);
+	assert.ok(!dlg.textContent.includes("editor.patune.unused_note"), "VHF uses every row");
+	assert.ok(dlg.textContent.includes("editor.patune.how_first"), "VHF's first row has its minimum");
+	assert.ok(!cell(dlg, 0, 0, 0).disabled);
+	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("UHF")).click();
+	assert.ok(dlg.textContent.includes('editor.patune.unused_note {"band":"UHF","rows":"5\u00a0W, 10\u00a0W, 25\u00a0W"}'));
+	assert.ok(!dlg.textContent.includes("editor.patune.how_first"), "UHF's first row is unused: no minimum to name");
+	assert.match(cell(dlg, 1, 0, 4).attrs["aria-describedby"], /patune-unused-note/, "a screen reader hears why");
+	for (let r = 0; r < 3; r++) assert.ok(cell(dlg, 1, r, 4).disabled, `row ${r} off`);
+	assert.ok(!cell(dlg, 1, 3, 4).disabled, "the top row is in use");
+	const rows = dlg.all((e) => e.tagName === "TR" && e.className === "patune-unused");
+	assert.equal(rows.length, 3);
+	assert.ok(rows[0].textContent.includes("editor.patune.unused"), "each off cell says so");
+	const opts = find(dlg, (e) => e.id === "patune-scale-row").all((e) => e.tagName === "OPTION");
+	assert.deepEqual(opts.map((o) => o.textContent), ["40 W"]);
+	// the top row under the unused rows' factory values: no error, Review, Store
+	const c = cell(dlg, 1, 3, 4);
+	c.value = "80";
+	c.dispatch("input");
+	assert.ok(!dlg.textContent.includes("editor.patune.why_order"));
+	const review = buttonNamed(dlg, "editor.patune.review");
+	assert.ok(!review.disabled);
+	review.click();
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal(calls.length, 1);
+	assert.equal(pt.bands[1].own[3][4], 80);
+});
+
+test("a loaded value on an unused row is named, its box stays open to clear it, and Review waits", async () => {
+	const { dlg, info, data } = await open(async () => {}, { fake: { unused: UNUSED_ROWS } });
+	accept(dlg);
+	const file = toFile({ info, data, radio: RADIO });
+	file.bands[1].own[1][4] = 60;
+	await pick(dlg, JSON.stringify(file));
+	assert.ok(dlg.textContent.includes("editor.patune.why_unused"));
+	assert.ok(dlg.textContent.includes("editor.patune.fix_clear"));
+	const c = cell(dlg, 1, 1, 4);
+	assert.ok(!c.disabled, "open, so the value can be cleared");
+	assert.equal(c.attrs["aria-invalid"], "true");
+	assert.ok(buttonNamed(dlg, "editor.patune.review").disabled);
+	c.value = "";
+	c.dispatch("input");
+	assert.ok(!dlg.textContent.includes("editor.patune.why_unused"));
 });

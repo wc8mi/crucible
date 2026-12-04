@@ -41,6 +41,7 @@ not run the Mic test on a radio yet.
 | 2 | u107 | Mic input auto On, then Every radio 2 | As Every radio 2 | As Every radio 2 | TX-load |
 | 3 | u118 | Settings > Keys > Hold Up/Down: Scan (the default). On Home, press VOL so the knob is on Volume (the fault was there), then hold the mic's # or *; hold it again. Once more with the knob on Zone | A scan starts, then stops, with the knob on Volume and on Zone | `scan`, `scan_phase` | RX |
 | 4 | u116 | Hand mic only: Settings > Keys > Mic P6 and Mic P7 (new rows), set one to Quick menu and one to OK. On Home press the mic's Quick key, then pick in Quick with its OK; press OK on Home | Quick opens from the mic; the mapped OK picks in Quick and opens the menu on Home; no front-panel key needed | `ui.screen` | RX |
+| 5 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band. Then raise one H cell a few counts, store it, key that level again, and Back to factory | Each level near its rated power; the raised cell gives more power; Back to factory restores the first reading. Note the highest H that is safe: it sets the caps (`DB25D_PA_TUNE_MAX_VHF`, `_UHF`) | `rfoundry_debug.py patune`: `patune.<b>.max`, `.ignored` | TX-load |
 
 u107 asks one more question: note whether the FM level line moves on this radio.
 
@@ -49,6 +50,18 @@ u107 asks one more question: note whether the FM level line moves on this radio.
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u97 | A zone with FM channels you know are empty, squelch 5; start a zone scan and let it run a minute | A reading, not a pass: does the noise on an empty FM stop clear the squelch line plus 6 dB? The level 5 open line is 52 (64 minus 3 per level over 1) | `noise`, `rssi_dbm`, `squelch`, `sql_close`; `scan.t_same`, `scan.t_change`, `scan_phase`. The one tethered item: read `view` while the scan sits on an empty stop | RX |
+| 2 | u120 | Only on an MD-9600 whose factory VHF L row is under the floor (`patune.vhf.first_min` 56). Codeplug Editor > Radio > Power tuning…, VHF: the refused factory cells show in amber with their passing range. Enter 56 in each, Review changes, Store in radio. Wattmeter on the dummy load: key the lowest level at 136.0 and 155.0 MHz | The editor names each refused cell, factory or own, and Review stays off until they pass; the store is accepted; the level transmits at both frequencies | `rfoundry_debug.py patune`: `patune.vhf.first_min`, `.ignored` | TX-load |
+| 3 | u124 | Select a P25 channel. Tools > Satellite: select a pass that is up now (or soon) and press **OK** to start tracking. Listen through the pass. Put the dummy load on, then key PTT once for 2 s. Stop the tracking at the end | Home shows the satellite's name in place of the channel name. The downlink opens the squelch and plays on the speaker. PTT keys FM at the uplink with the wattmeter showing power, not NO TX. After the session the radio is back on the P25 channel in P25 | During the pass, if tethered: `satellite.tracking` 1, `mode` fm, `tx_deny` none. After: `mode` p25 | RX, TX-load |
+| 4 | u128 | During the pass of row 3: look at Home's info line, then press Quick and look at the TX freq tile | Home shows the downlink and the uplink as frequencies (for example "144.9988 →435.0036"). The Quick TX freq tile shows the uplink ("435.004"). No offset such as "+290.004M" or "-291.042ML". After the session the channel's own split shows again | None: by eye | RX |
+
+## MD-UV380 and DM-1701
+
+u77's power tuning is in 0.8.0 (its card is 0.9.0, for the DM-32 step). Do it on each: the MD-UV380 5 W, the Plus
+10 W and the DM-1701.
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band. Then raise one high-row cell a few counts, store it, key that level again, and Back to factory | Each level near its rated power; on the DM-1701 the Fixed levels (100 mW, 500 mW) don't change; the raised cell gives more power; Back to factory restores the first reading. Note the highest high-row value that is safe: it sets `uvf_variant.pa_tune_max` | `rfoundry_debug.py patune`: `patune.<b>.max`, `patune.fixed`, `.ignored` | TX-load |
 
 ## Any one radio: FM and squelch
 

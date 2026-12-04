@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
 // services other packages own (ui_svc.h; the settings store is the weak one from ui_svc_stub.c).
@@ -50,6 +51,7 @@
 //   dstarrx:<my>,<ur>[,<suffix>[,<rpt1>[,<msg>[,<lat_e7>,<lon_e7>]]]]  a D-STAR call (CONFIG_DSTAR builds; _ = space):
 //                       rpt1 "-" for a direct call; dstarend ends it
 //   chkind:<n>,p25|nxdn|ysf|m17|dstar[,<name>]  a stored digital channel, with an optional name (_ = space)
+//   sattrack:<i>        a satellite session for record i on the channel on view, the screen left as it is
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
@@ -65,6 +67,8 @@
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
+//   hotspot:m17         ... enters it as an M17 hotspot (CONFIG_HOTSPOT_AIR): the M17 mode holds the radio, the last
+//                       call an RF one from OH6HL to @ALL on CAN 0
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
@@ -605,6 +609,9 @@ uint32_t sim_now(void) { return now_ms; }
 
 // Stand-ins for firmware pieces core/ui calls
 static bool hotspot_on;
+#if CONFIG_HOTSPOT_AIR
+static bool hotspot_m17;
+#endif
 hostlink_mode_t hostlink_mode(void) { return hotspot_on ? HOSTLINK_HOTSPOT : HOSTLINK_IDLE; }
 void hostlink_hotspot_exit(void) { hotspot_on = false; }
 static bool usb_net;	// the USB personality (Tools > USB network)
@@ -738,6 +745,16 @@ void hotspot_get_view(hotspot_view_t *v)
 	v->dst = 91;
 	v->group = true;
 	v->from_net = true;
+#if CONFIG_HOTSPOT_AIR
+	if (hotspot_m17) {
+		v->air = v->air_call = true;
+		v->air_name = "M17";
+		v->air_code_name = "CAN";
+		v->air_code = 0;
+		strcpy(v->air_src, "OH6HL");
+		strcpy(v->air_dst, "@ALL");
+	}
+#endif
 }
 uint32_t input_raw_keys(void) { return 0; }
 int32_t input_encoder_total(void) { return 0; }
@@ -3008,6 +3025,8 @@ bool ui_svc_satellite_select(uint8_t index)
 	return true;
 }
 
+static bool dual_paused;	// a session paused dual watch (radio_sm_satellite_prepare); sim_reset clears it
+
 bool ui_svc_satellite_track(bool enabled, uint8_t index)
 {
 	if (!enabled && sim_satellite_stop_fails)
@@ -3018,8 +3037,9 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 		sim_satellite_selected = index;
 	// The radio core's session (satellite.md, Mode and power): FM at the top level from the start, then the channel
 	// as it was, a power chosen during the session undone
-	static uint8_t saved_mode, saved_power, saved_temp;
-	static bool dual_paused;
+	static uint8_t saved_mode, saved_kind, saved_bw, saved_power, saved_temp;
+	static uint32_t saved_rx_hz, saved_tx_hz;
+	static subtone_t saved_rx_tone, saved_tx_tone;
 	if (enabled && !satellite_view.tracking.tracking && view.scan != 0u) {
 		// radio_sm_satellite_prepare: a scan stops, dual watch pauses until the session ends
 		dual_paused = view.scan == 3u;
@@ -3035,18 +3055,39 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 	}
 	if (enabled && !satellite_view.tracking.tracking) {
 		saved_mode = view.ch.mode;
+		saved_kind = view.ch.kind;
+		saved_bw = view.ch.bw;
+		saved_rx_hz = view.ch.rx_hz;
+		saved_tx_hz = view.ch.tx_hz;
+		saved_rx_tone = view.ch.rx_tone;
+		saved_tx_tone = view.ch.tx_tone;
 		saved_power = view.power;
 		saved_temp = view.temp;
+		// The channel as a plain FM one on the downlink, as satellite_apply_pending sets it (u124: kind none)
 		view.ch.mode = RADIO_MODE_FM;
+		view.ch.kind = CODEPLUG_KIND_NONE;
+		view.ch.bw = RADIO_BW_12K5;
+		view.ch.rx_hz = 145000000u - 1200u;
+		view.ch.tx_hz = 435000000u + 3600u;
+		view.ch.rx_tone = (subtone_t){ TONE_NONE, 0u };
+		view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 670u };
 		view.power = (uint8_t)(board.power_count - 1u);
 	} else if (!enabled && satellite_view.tracking.tracking) {
 		view.ch.mode = saved_mode;
+		view.ch.kind = saved_kind;
+		view.ch.bw = saved_bw;
+		view.ch.rx_hz = saved_rx_hz;
+		view.ch.tx_hz = saved_tx_hz;
+		view.ch.rx_tone = saved_rx_tone;
+		view.ch.tx_tone = saved_tx_tone;
 		view.power = saved_power;
 		view.temp = saved_temp;
 		view.temporary = view.temp != 0u;
 	}
 	satellite_view.tracking.tracking = enabled;
 	satellite_view.tracking.index = index;
+	view.sat_session = enabled;	// on the channel on view: the screens name the satellite (u124)
+	view.sat_index = index;
 	satellite_view.tracking.status = enabled ? (sim_satellite_path_pending || sim_satellite_future_pass ? 2u : 3u) : 0u;
 	satellite_view.tracking.nominal_rx_hz = enabled ? 145000000u : 0u;
 	satellite_view.tracking.nominal_tx_hz = enabled ? 435000000u : 0u;
@@ -3472,6 +3513,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_clock_src = CLOCK_SRC_NONE;
 #endif
 	memset(&satellite_view, 0, sizeof satellite_view);
+	dual_paused = false;
 #endif
 	vfo_mode = RADIO_MODE_FM;	// a fresh VFO
 	vfo_cc = vfo_ts = 1;
@@ -3493,6 +3535,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
 	hotspot_on = rx_on = usb_net = usb_up = false;
+#if CONFIG_HOTSPOT_AIR
+	hotspot_m17 = false;
+#endif
 	board.netif = &sim_netif;
 	aprs_sim_reset();
 #if CONFIG_DMR_TRUNK
@@ -5068,6 +5113,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "hotspot") == 0 && arg != NULL) {
 		hotspot_on = strcmp(arg, "on") == 0;
+#if CONFIG_HOTSPOT_AIR
+		hotspot_m17 = strcmp(arg, "m17") == 0;
+		hotspot_on = hotspot_on || hotspot_m17;
+#endif
 		if (hotspot_on && view.scan != 0)
 			view.scan = 0;	// as the radio core: hotspot mode ends any scan, dual watch too
 		advance(300);
@@ -5435,6 +5484,12 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "satnopasses") == 0) {
 		sim_satellite_no_passes = true;
+		return true;
+	}
+	if (strcmp(t, "sattrack") == 0 && arg != NULL) {	// a session on the channel on view, whatever screen is open
+		ui_svc_satellite_track(true, (uint8_t)atoi(arg));
+		changed();
+		advance(100);
 		return true;
 	}
 	if (strcmp(t, "satstopfail") == 0) {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
 //   (impossible on a key map that should have it = failure);
@@ -329,6 +330,28 @@ static const flow_t flows[] = {
 	  "screen=home sattracking=0", 1, false },
 	{ "Satellite tracking survives quick settings", "ok 6 9 ok", "quick back",
 	  "screen=satellite sattracking=1", 2, false },
+	// A session names the satellite where the channel's name was (u124): a channel named for its own mode ("Club P25")
+	// read as that mode still running through the pass
+	{ "Quick names the satellite in a pass", "ok 6 9 ok", "quick",
+	  "screen=quick sattracking=1 shows=ISS hides=COUNTY_DMR", 1, false },
+	{ "Quick names the channel again after the pass", "ok 6 9 ok long:back", "quick",
+	  "screen=quick sattracking=0 shows=COUNTY_DMR hides=ISS", 1, false },
+	{ "Home names the satellite during a session", "", "sattrack:2",
+	  "screen=home shows=SO-50 hides=COUNTY_DMR", 0, false },
+	{ "Large text Home names the satellite during a session",
+	  "ok 7 2 down down down down down ok long:back", "sattrack:2",
+	  "screen=home shows=SO-50 hides=COUNTY_DMR", 0, false },
+	{ "Dual watch names the satellite on the selected pane", "quick 7", "sattrack:2",
+	  "screen=home shows=SO-50 hides=COUNTY_DMR", 0, false },
+	// The TX field gives the uplink itself, not its offset from the downlink (u128: "+290.004M" read as a fault)
+	{ "Home gives the uplink in a session", "", "sattrack:2",
+	  "screen=home shows=435.0036 hides=+290", 0, false },
+	// hides only: the tiles map's text dump leaves out a dimmed tile (its TX freq); the list maps show the uplink
+	{ "Quick gives no offset under TX freq in a pass", "ok 6 9 ok", "quick",
+	  "screen=quick hides=+290", 1, false },
+	// The VFO's talk line already gives the TX frequency itself (after the arrow); a guard that it stays so
+	{ "The VFO in a session gives the uplink, no offset", "vfokey", "sattrack:2",
+	  "screen=home vfo=1 shows=435.0036 hides=+290", 0, false },
 	// A key set to Satellite (KEYFN_SATELLITE, Regula u112): the pass list, Back where the user was; while tracking,
 	// back down to the live screen; on a satellite screen, Home
 	{ "A Satellite key mapped as a CPS would", "keyfn:0,26", "", "screen=home", 0, false },
@@ -1606,6 +1629,14 @@ static const flow_t flows[] = {
 	{ "15 VFO SFR slot needs a role", "ok 4 up up ok ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
 #endif
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
+	{ "15 DMR hotspot shows its color code and DMR call", "hotspot:on", "",
+	  "screen=hotspot shows=CC1 shows=9991234 hides=CAN hides=OH6HL", 0, false },
+#if CONFIG_HOTSPOT_AIR
+	// The M17 mode holding the radio: the last call's CAN and call signs, nothing of the DMR session's (the mode word
+	// is in the strip only where the title doesn't share it: checked on 240x320 below)
+	{ "15 M17 hotspot shows its CAN and last M17 call", "hotspot:m17", "",
+	  "screen=hotspot shows=CAN_0 shows=OH6HL shows=ALL hides=CC1 hides=9991234", 0, false },
+#endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
 	// usual offsets out from Off; digits a TX frequency; a new RX in the same band keeps the offset
@@ -4918,6 +4949,23 @@ int main(int argc, char **argv)
 	const sim_geom_t *satellite_small_geom = sim_geom_find("128x64");
 	for (size_t i = 0; i < sizeof satellite_small_detail_flows / sizeof satellite_small_detail_flows[0]; i++)
 		run_flow(&satellite_small_detail_flows[i], satellite_small_geom, SIM_MAP_M, "M GD-77 satellite");
+#endif
+#if CONFIG_HOTSPOT_AIR
+	{
+		// A tall screen's strip names the hotspot's mode: M17 while the M17 mode holds the radio, though the radio
+		// core keeps the board in DMR for the hotspot
+		char err[256];
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:m17 expect:screen=hotspot expect:shows=M17 expect:hides=DMR", err, sizeof err)) {
+			printf("FAIL M17 hotspot strip shows M17: %s\n", err);
+			fails++;
+		}
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:on expect:screen=hotspot expect:shows=DMR expect:hides=M17", err, sizeof err)) {
+			printf("FAIL DMR hotspot strip shows DMR: %s\n", err);
+			fails++;
+		}
+	}
 #endif
 	for (size_t i = 0; i < sizeof flows_mono / sizeof flows_mono[0]; i++)
 		run_flow(&flows_mono[i], sim_geom_find("128x64"), SIM_MAP_M, "M GD-77");

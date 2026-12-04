@@ -63,6 +63,9 @@ typedef struct {
 	// True when level l's drive is a fixed value of the board, not made from the rows: tuning doesn't change it.
 	// NULL: every level comes from the rows
 	bool (*level_fixed)(uint8_t level);
+	// False when no power level's drive on the band is made from the row: an own value there would change nothing, so
+	// set() refuses one and the rows need not rise through it. NULL: every row is used on every band
+	bool (*row_used)(uint8_t band, uint8_t row);
 } hal_pa_tune_t;
 
 #endif

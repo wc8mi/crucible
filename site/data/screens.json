@@ -753,6 +753,12 @@
     "HOTSPOT"
    ]
   },
+  "hotspot_m17": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_M17"
+   ]
+  },
   "hotspot_info": {
    "group": "tools",
    "needs": [
@@ -809,6 +815,18 @@
   },
   "satellite_tle_text": {
    "group": "tools",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
+  "satellite_home": {
+   "group": "home",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
+  "satellite_quick": {
+   "group": "home",
    "needs": [
     "SATELLITE_TLE"
    ]
