@@ -56,6 +56,12 @@ static struct {
 	bool want_key;			// DMR_START 01 / DMR_DATA asked for it
 	bool keyed;			// bs_key(true) done
 	bool unkey_req;			// DMR_START 00: unkey once drained
+	bool cw;			// a CW ID in the role: the slot clock stopped until the radio has it back in DMR
+	bool cw_cut_req;		// the ID is to be cut (cw_cut): asked of the radio until it takes the request
+	bool cw_cutting;		// ... and the radio took it: it is restoring DMR
+	bool cw_snap;			// the ID ended: a remembered DMR_START waits for the last ALIGN's grid (tx_poll)
+	bool rx_lock_due;		// role RX taken during an ID: its slot lock waits for the DMR set-up (alt_poll)
+	uint32_t cw_ms;			// the ID's start (the longest key-up counts it), then its end (cw_snap's limit)
 	uint32_t unkey_ms;
 	uint32_t key_ms;		// when keyed
 	bool cooldown;
@@ -683,14 +689,24 @@ static void tx_poll(uint32_t now_ms)
 	if (sp.cooldown && ((int32_t)(now_ms - sp.cooldown_ms) >= 0)) {
 		sp.cooldown = false;
 	}
-	if (!sp.bs_running && !tx_start_clock()) {
-		return;
+	if (!sp.bs_running) {
+		if (!tx_start_clock()) {
+			return;
+		}
+		sp.cw_ms = now_ms;	// after a CW ID: the grid wait's limit counts from the clock
 	}
 	snap_check();
 	slew_poll();
-	if (sp.al_set && !sp.al_base && !sp.snapping && !sp.snap_failed && !sp.keyed && !sp.want_key) {
+	// After a CW ID a remembered DMR_START 01 keys only once the clock is back on the last ALIGN's grid (or the snap
+	// gave up, or SPLIT_CW_SNAP_MS passed): keyed on a fresh epoch, its bursts would land off the grid. A modem that
+	// can't restart its clock onto a grid has nothing to wait for
+	bool grid_wait = sp.cw_snap && sp.al_set && !sp.al_base && !sp.snap_failed && (m->bs_restart != NULL) &&
+			 ((uint32_t)(now_ms - sp.cw_ms) < SPLIT_CW_SNAP_MS);
+
+	sp.cw_snap = grid_wait;
+	if (sp.al_set && !sp.al_base && !sp.snapping && !sp.snap_failed && !sp.keyed && (!sp.want_key || grid_wait)) {
 		sp.snap_tries = 0;
-		snap_start();		// the slot clock restarted (a retune): back onto the last ALIGN's grid
+		snap_start();		// the slot clock restarted (a retune, a CW ID): back onto the last ALIGN's grid
 	}
 	if (sp.stream == SPLIT_STREAM_SCHED) {
 		if (!sp.keyed) {
@@ -702,7 +718,7 @@ static void tx_poll(uint32_t now_ms)
 			sp.sched_last_ms = now_ms;
 		}
 	}
-	if (sp.want_key && !sp.keyed && !sp.cooldown && !hotspot_guard_cooling()) {	// nor in the hotspot's cool-down
+	if (sp.want_key && !sp.keyed && !sp.cooldown && !hotspot_guard_cooling() && !grid_wait) {	// nor in the hotspot's cool-down
 		if (sp.variant != sp.variant_started) {
 			tx_stop_clock();	// a new experiment variant: start the clock again with it (a new epoch)
 			sp.want_key = true;
@@ -859,6 +875,9 @@ static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *fra
 
 	if (cooling() || (sp.stream == SPLIT_STREAM_SCHED)) {
 		return MMDVM_NAK_WRONG_MODE;	// the scheduled stream takes TX_SCHED only
+	}
+	if (sp.cw) {
+		return MMDVM_NAK_FULL;		// no space during a CW ID: the host writes again after it
 	}
 	uint8_t r = net_burst(ts, control, frame, &b, &lc);
 
@@ -1129,10 +1148,42 @@ static void rx_poll(uint32_t now_ms)
 
 // ---- Roles ----
 
+// A CW ID cut short (a role change, the lease, the longest key-up, a guard trip): the radio restores the DMR set-up,
+// and the role leaves the modem alone until cw_busy says it has (cw_holding)
+static void cw_cut(void)
+{
+	if (sp.cw) {
+		sp.cw_cut_req = true;
+		if (!sp.cw_cutting) {
+			sp.cw_cutting = hotspot_cw_abort();	// a lost request is asked again at the next poll
+		}
+	}
+}
+
+// True while a CW ID (or the DMR set-up's restore after it) still holds the radio. Once it is over the role takes the
+// modem back: role TX starts the slot clock (tx_poll), role RX locks its slot (alt_poll)
+static bool cw_holding(uint32_t now_ms)
+{
+	if (!sp.cw) {
+		return false;
+	}
+	if (hotspot_cw_busy()) {
+		return true;
+	}
+	sp.cw = false;			// sent, cut or refused
+	sp.cw_cut_req = false;
+	sp.cw_cutting = false;
+	sp.cw_snap = true;		// a DMR_START 01 sent meanwhile keys once back on the grid (tx_poll)
+	(void)now_ms;
+	return false;
+}
+
 static void role_end(void)
 {
 	uint8_t was = sp.role;
+	bool cw_held = sp.cw && hotspot_cw_busy();
 
+	cw_cut();			// before the modem is touched: the ID keys in FM
 	if (was == SPLIT_ROLE_TX) {
 		tx_stop_clock();
 		hotspot_set_power_cap(255);
@@ -1142,12 +1193,13 @@ static void role_end(void)
 	}
 	sp.role = SPLIT_ROLE_NORMAL;
 	sp.cooldown = false;
-	sp.options = 0;
+	sp.rx_lock_due = false;
+	sp.options = 0;			// sp.cw stays until the radio has the DMR set-up back (cw_holding)
 	if ((was != SPLIT_ROLE_NORMAL) && hotspot_running()) {
 		const hal_dmr_modem_t *m = modem();
 
-		if (m != NULL) {
-			m->rx_restart();	// the simplex engine starts clean
+		if ((m != NULL) && !cw_held) {
+			m->rx_restart();	// the simplex engine starts clean (after a cut ID, the restore's set_mode does it)
 		}
 		mmdvm_ext_refresh();		// the SFR may be wanted again
 	}
@@ -1177,11 +1229,17 @@ static void role_begin(uint8_t role)
 			dmr_emb_rx_reset(&sp.emb_rx[k]);
 			sp.emb_valid[k] = false;
 		}
-		tx_start_clock();
+		if (!sp.cw) {
+			tx_start_clock();	// else tx_poll starts it once the cut ID has the DMR set-up back
+		}
 	} else {
 		slotEpochClear(&sp.ep);
 		rx_reset();
-		hotspot_modem()->rx_lock_slot(0);
+		if (sp.cw) {
+			sp.rx_lock_due = true;	// the cut ID still holds the radio in FM (alt_poll)
+		} else {
+			hotspot_modem()->rx_lock_slot(0);
+		}
 	}
 }
 
@@ -1584,6 +1642,44 @@ static void split_command(const uint8_t *p, uint8_t len, uint32_t t_rx, uint32_t
 	reply(sub, res, (res == SPLIT_RESULT_OK) ? data : NULL, (res == SPLIT_RESULT_OK) ? n : 0);
 }
 
+// SEND_CWID in the TX half (split-duplex.md 4.1): only with nothing on the air or queued and outside both cool-downs,
+// else NAK 5 as in idle's absence (mmdvm-protocol.md 2.11). ACKed at once; the slot clock stops (the role stays) and
+// the radio keys the ID in FM at the role's capped level, as in role normal. tx_poll starts the clock again after it
+static void tx_cwid(const uint8_t *p, uint8_t len)
+{
+	if (sp.cw || sp.keyed || sp.want_key || sp.unkey_req || bsOutboundBusy(&sp.out) || cooling() ||
+	    (sched_first_us() != INT32_MAX) || (len == 0)) {
+		nak(MMDVM_SEND_CWID, MMDVM_NAK_FULL);
+		return;
+	}
+	ack(MMDVM_SEND_CWID);
+	tx_stop_clock();
+	sp.cw = hotspot_cwid(p, len);	// refused (no CW keying, the guard): the clock starts again at the next poll
+	sp.cw_cut_req = false;
+	sp.cw_cutting = false;
+	sp.cw_ms = sp.now_ms;
+}
+
+// During a CW ID in role TX: it counts as a key-up. The longest key-up cuts it and starts the role's cool-down; a guard
+// trip (the duty budget, which its air time fills) cuts it too
+static void tx_cw_poll(uint32_t now_ms)
+{
+	if (sp.cw_cut_req) {
+		return;
+	}
+	if (hotspot_guard_cooling()) {
+		cw_cut();
+	} else if ((uint32_t)(now_ms - sp.cw_ms) >= (uint32_t)sp.max_key_10s * 10000u) {
+		cw_cut();
+		sp.cooldown = true;
+		sp.cooldown_ms = now_ms + (uint32_t)sp.cooldown_s * 1000u;
+	} else {
+		return;
+	}
+	sp.want_key = false;	// a DMR_START 01 kept during the ID doesn't key when the cool-down ends
+	sp.unkey_req = false;
+}
+
 // ---- mmdvm_ext_t ----
 
 static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t now_ms)
@@ -1615,9 +1711,12 @@ static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t n
 		case MMDVM_DMR_START:
 			if ((len >= 1) && (p[0] != 0)) {
 				if (!cooling()) {
-					sp.want_key = true;
+					sp.want_key = true;	// during a CW ID: remembered, keyed after it
 					sp.unkey_req = false;
 				}
+			} else if (sp.cw && !sp.keyed) {
+				sp.want_key = false;	// during a CW ID: the remembered start is dropped, not keyed briefly
+				sp.unkey_req = false;
 			} else if (sp.keyed || sp.want_key) {
 				sp.unkey_req = true;
 				sp.unkey_ms = now_ms;
@@ -1627,6 +1726,9 @@ static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t n
 		case MMDVM_DMR_SHORTLC:
 			tx_short_lc(p, len);
 			ack(command);
+			return true;
+		case MMDVM_SEND_CWID:
+			tx_cwid(p, len);
 			return true;
 		case MMDVM_DMR_ABORT:
 			if (len >= 1) {
@@ -1645,6 +1747,7 @@ static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t n
 		switch (command) {
 		case MMDVM_DMR_DATA1:
 		case MMDVM_DMR_DATA2:
+		case MMDVM_SEND_CWID:
 			nak(command, MMDVM_NAK_WRONG_MODE);	// receive only
 			return true;
 		case MMDVM_DMR_START:
@@ -1707,8 +1810,8 @@ static void ext_space(uint8_t *slot1, uint8_t *slot2)
 		int s1 = bsOutboundSpace(&sp.out, 1) - SPLIT_SPACE_MARGIN;
 		int s2 = bsOutboundSpace(&sp.out, 2) - SPLIT_SPACE_MARGIN;
 
-		*slot1 = (uint8_t)((s1 < 0) || cooling() ? 0 : s1);
-		*slot2 = (uint8_t)((s2 < 0) || cooling() ? 0 : s2);
+		*slot1 = (uint8_t)((s1 < 0) || cooling() || sp.cw ? 0 : s1);
+		*slot2 = (uint8_t)((s2 < 0) || cooling() || sp.cw ? 0 : s2);
 	} else if (sp.role == SPLIT_ROLE_RX) {
 		*slot1 = 0;
 		*slot2 = 0;
@@ -1730,12 +1833,27 @@ static bool alt_active(void)
 static void alt_poll(uint32_t now_ms)
 {
 	sp.now_ms = now_ms;
-	if (sp.role == SPLIT_ROLE_NORMAL) {
+	if ((sp.role != SPLIT_ROLE_NORMAL) && ((uint32_t)(now_ms - sp.last_cmd_ms) >= sp.lease_ms)) {
+		sp.lease_expiries++;	// the split host is gone: back to the standard hotspot (spec 2.3); cuts an ID
+		role_end();
+	}
+	if (cw_holding(now_ms)) {
+		if (sp.cw_cut_req && !sp.cw_cutting) {
+			cw_cut();		// the radio's queue was full: ask again
+		}
+		if (sp.role == SPLIT_ROLE_TX) {
+			tx_cw_poll(now_ms);
+		}
 		return;
 	}
-	if ((uint32_t)(now_ms - sp.last_cmd_ms) >= sp.lease_ms) {
-		sp.lease_expiries++;	// the split host is gone: back to the standard hotspot (spec 2.3)
-		role_end();
+	if (sp.rx_lock_due) {
+		sp.rx_lock_due = false;
+		if (sp.role == SPLIT_ROLE_RX) {
+			rx_reset();
+			hotspot_modem()->rx_lock_slot(0);
+		}
+	}
+	if (sp.role == SPLIT_ROLE_NORMAL) {
 		return;
 	}
 	if (sp.role == SPLIT_ROLE_TX) {
@@ -1782,7 +1900,7 @@ static void alt_net_abort(void)
 // The guard's duty bucket (hotspot.c): only the time on the air counts, not a key-up waiting out a cool-down
 static bool alt_on_air(void)
 {
-	return (sp.role == SPLIT_ROLE_TX) && sp.keyed;
+	return (sp.role == SPLIT_ROLE_TX) && (sp.keyed || (sp.cw && hotspot_cw_busy()));
 }
 
 static bool alt_transmitting(void)
