@@ -504,9 +504,10 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 
 // The pill shows st instead of v->state: the hotspot screen shows what the hotspot does without a copy of the whole
 // view on the UI task's stack (the UI task's deepest path, stack check). mode, when not NULL, is the mode word instead
-// of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR)
+// of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR). idle, when not NULL, is the
+// idle pill's word instead of IDLE (the hotspot's READY), warn its warning color (COOLING)
 static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name,
-		       const char *mode)
+		       const char *mode, const char *idle, bool warn)
 {
 	ui_strip_draws++;
 	const ui_layout_t *L = &ui_layout;
@@ -515,7 +516,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	int ph = f->h;		// the pill: one text cell high
 	bool titled = prefix != NULL || name != NULL;
 	bool merged = titled && gfx_height() < UI_TALL_PX;
-	const char *word = TR(TOP_STATE_IDLE, "IDLE");
+	const char *word = idle != NULL ? idle : TR(TOP_STATE_IDLE, "IDLE");
 	color_t pbg = ui_col.idle, pfg = ui_col.idle_fg;
 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
 	// beside the mode
@@ -529,7 +530,12 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
 	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
 	case RS_TX_DENIED: word = TR(TOP_STATE_NO_TX, "NO TX"); pbg = ui_col.warn; pfg = ui_col.pill_dark_fg; break;
-	default: break;
+	default:
+		if (warn) {
+			pbg = ui_col.warn;
+			pfg = ui_col.pill_dark_fg;
+		}
+		break;
 	}
 	if (gfx_bpp() == 1)
 		pfg = ui_col.pill_fg;
@@ -540,7 +546,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1;
 	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
 	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
-	if (filled && st == RS_IDLE) {
+	if (filled && st == RS_IDLE && !warn) {
 		pbg = sfg;
 		pfg = sbg;
 	}
@@ -703,7 +709,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 
 int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name)
 {
-	return draw_top_as(v, v->state, s, prefix, name, NULL);
+	return draw_top_as(v, v->state, s, prefix, name, NULL, NULL, false);
 }
 
 // The prefix (dim when a name follows) and the name, centered on the screen and moved as little as needed to stay
@@ -5255,13 +5261,13 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 #endif
 
 	gfx_clear(ui_col.bg);
-	// the strip's pill shows what the hotspot does
-	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
-		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word) + 1;
 	// COOLING: the transmit guard's cool-down (mmdvm-protocol.md 2.15): it still receives, but keys nothing
 	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") : h->transmitting ?
 		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->cooling ? TR(HOTSPOT_STATE_COOLING, "COOLING") :
 		h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") : TR(HOTSPOT_STATE_READY, "READY");
+	// the strip's pill shows what the hotspot does: RX and TX as on Home, else the hotspot's own word, never IDLE
+	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
+		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word, word, h->cooling && !h->transmitting && !h->receiving) + 1;
 	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
 	gfx_text_fit(big, word, w, fit, sizeof fit);	// a translation too wide even for the medium font
 	gfx_text(big, 0, y, fit, h->transmitting ? ui_col.tx : h->cooling ? ui_col.warn : h->receiving ? ui_col.rx : ui_col.fg);
@@ -5273,18 +5279,29 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 	for (uint8_t i = 0; have && i < c->n && shown == NULL; i++)
 		if (hs_same(&c->call[i], &now))
 			shown = &c->call[i];
-	// How long ago the last call was heard, while nothing is on the air: on the state's row, right-aligned on its
-	// baseline, where the state word leaves room ("12s ago", then "12s")
-	if (shown != NULL && !h->transmitting && !h->receiving) {
-		char age[24];
+	// On the state's row, right-aligned on its baseline, where the state word leaves room: in a cool-down, when the
+	// hotspot transmits again ("TX in 0:40", then "0:40"); else how long ago the last call was heard, while nothing is
+	// on the air ("12s ago", then "12s")
+	bool cool = h->cooling && h->cool_left_s != 0 && !h->transmitting && !h->receiving;
+	if (cool || (shown != NULL && !h->transmitting && !h->receiving)) {
+		char age[40];
 		sbuf_t a;
 		sb_init(&a, age, sizeof age);
-		sb_age(&a, s->now_ms - shown->ms);
+		if (cool) {
+			sb_str(&a, TEXT_ALT_OPEN);
+			sb_str(&a, TR(HOTSPOT_BODY_TX_IN, "TX in "));
+			sb_mmss(&a, h->cool_left_s);
+			sb_str(&a, TEXT_ALT_NEXT);
+			sb_mmss(&a, h->cool_left_s);
+			sb_str(&a, TEXT_ALT_CLOSE);
+		} else {
+			sb_age(&a, s->now_ms - shown->ms);
+		}
 		int room = w - word_w - L->small->w - 2;
 		if (room >= gfx_text_width_min(L->small, age)) {
 			gfx_text_fit(L->small, age, room, fit, sizeof fit);
 			gfx_text(L->small, w - 2 - gfx_text_width(L->small, fit), y + big->ascent - L->small->ascent, fit,
-				 ui_col.dim);
+				 cool ? ui_col.warn : ui_col.dim);
 		}
 	}
 	y += big->h + 1;
@@ -5374,7 +5391,9 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 			y += L->small->h;
 		}
 	}
-	ui_draw_hint(s->toast != NULL ? s->toast : TR(HOTSPOT_HINT_OK_STOPS, "OK stop hotspot"), s->toast != NULL);
+	// Both ways to stop: two OKs (one only asks) or a long BACK; where there is no room, the two OKs alone
+	ui_draw_hint(s->toast != NULL ? s->toast : TR(HOTSPOT_HINT_OK_TWICE_OR_HOLD_BACK,
+		TEXT_ALT_OPEN "OK OK or hold Back: stop" TEXT_ALT_NEXT "OK OK: stop" TEXT_ALT_CLOSE), s->toast != NULL);
 }
 #endif
 

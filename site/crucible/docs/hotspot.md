@@ -110,7 +110,7 @@ radio. You cannot change them.
 - The radio does not transmit. Calls from the network do not go out.
 - MMDVMHost and Pi-Star show a NAK from the modem for each frame from the network. They then see that the modem has
   no space for frames.
-- The hotspot screen shows **COOLING**.
+- The hotspot screen shows **COOLING** and the time until the radio transmits again, for example "TX in 0:40".
 <!-- unsure: MMDVMHost's log text for a NAK (Dave, Pi-Star check, step 6) -->
 
 If a stop after 180 s occurs often, make the calls shorter. If a long cool-down occurs often, the hotspot transmits

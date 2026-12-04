@@ -753,6 +753,7 @@ void hotspot_get_view(hotspot_view_t *v)
 	v->group = true;
 	v->from_net = true;
 	v->cooling = hotspot_cool;
+	v->cool_left_s = hotspot_cool ? 40 : 0;	// the guard's time left in its cool-down
 #if CONFIG_HOTSPOT_AIR
 	if (hotspot_m17) {
 		v->air = v->air_call = true;

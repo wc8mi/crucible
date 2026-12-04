@@ -724,6 +724,7 @@ static void test_guard(void)
 	hotspot_get_stats(&st);
 	hotspot_get_view(&v);
 	CHECK(m.begins == 1 && m.aborts == 1 && st.guard_trips == 1 && v.cooling);
+	CHECK(v.cool_left_s == 1);			// cooldown_s: the bucket is far from half full
 	CHECK(sent >= 33 && sent <= 36);		// cut off at 2 s of key-up, not before
 	CHECK(nak == MMDVM_NAK_WRONG_MODE);
 	CHECK(hotspot_space() == 0 && !hotspot_transmitting());
@@ -733,7 +734,7 @@ static void test_guard(void)
 
 	poll_for(1000);
 	hotspot_get_view(&v);
-	CHECK(!v.cooling && hotspot_space() > 0);
+	CHECK(!v.cooling && v.cool_left_s == 0 && hotspot_space() > 0);
 	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
 	net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
 	poll_for(60);
@@ -784,13 +785,16 @@ static void test_guard_duty(void)
 	hotspot_get_stats(&st);
 	hotspot_get_view(&v);
 	CHECK(st.guard_duty_trips == 1 && st.guard_trips == 0 && calls == 1 && v.cooling);
+	printf("guard duty: %u s left at the trip\n", (unsigned)v.cool_left_s);
+	CHECK(v.cool_left_s == 5);			// the full bucket drains to half in 5 s, longer than cooldown_s
 	CHECK(net((uint8_t[33]){ 0 }) == MMDVM_NAK_WRONG_MODE && hotspot_space() == 0);
 	poll_for(3500);
 	hotspot_get_view(&v);
 	CHECK(v.cooling && v.duty_fill > 50);		// past cooldown_s, the bucket still over half full
+	CHECK(v.cool_left_s == 2);			// 1.5 s, rounded up
 	poll_for(2500);
 	hotspot_get_view(&v);
-	CHECK(!v.cooling && v.duty_fill <= 50);
+	CHECK(!v.cooling && v.duty_fill <= 50 && v.cool_left_s == 0);
 	hotspot_set_guard(0, 0, 0, 0, 0);
 }
 

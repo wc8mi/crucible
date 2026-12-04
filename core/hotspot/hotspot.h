@@ -238,6 +238,8 @@ typedef struct hotspot_view {
 	bool from_net;		// that call came from the host
 	bool cooling;		// the transmit guard's cool-down: nothing keys up
 	uint8_t duty_fill;	// its duty bucket, 0-100 % full (100 starts a cool-down)
+	uint16_t cool_left_s;	// the cool-down's time left, rounded up: the longer of its minimum and the bucket draining
+				// to half; 0 when not cooling
 #if CONFIG_HOTSPOT_AIR
 	// While a raw air mode holds the radio (hotspotAir.c) the screen shows its name and these instead of cc and the
 	// DMR call. The mode fills in its last call (hotspot_air_mode_t.view)

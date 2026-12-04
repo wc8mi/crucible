@@ -443,7 +443,7 @@ fills this guard's duty bucket; a full bucket starts this cool-down, in which th
 A board gives its own limits from a test on a dummy load at repeater duty (`board_t.hotspot_power_cap`,
 `hotspot_max_key_s`, `hotspot_cooldown_s`, `hotspot_duty_pct`, `hotspot_duty_window_s`; 0 = the default; a duty of
 100 % is no duty limit); its hardware page records the test. The debug link shows `hs.cooling`, `hs.guard_trips`,
-`hs.guard_duty_trips` and `hs.duty_fill` (the bucket, 0-100 %; debuglink.md, section 5). The guard runs only while the
+`hs.guard_duty_trips`, `hs.duty_fill` (the bucket, 0-100 %) and `hs.cool_left_s` (the cool-down's time left: the later of its minimum end and the bucket draining to half; debuglink.md, section 5). The hotspot screen shows it beside COOLING. The guard runs only while the
 hotspot does: a cool-down and the bucket carry over to the next session, and a cool-down that ran out in between ends
 at its first poll. A host that keeps a repeater up for long hangs should drop the key between calls.
 

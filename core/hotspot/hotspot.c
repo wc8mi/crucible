@@ -1272,6 +1272,24 @@ bool hotspot_guard_cooling(void)
 	return guard_cooling;
 }
 
+// The cool-down's time left in seconds, rounded up: its minimum end, or the bucket draining to half (nothing fills it
+// while the radio is unkeyed), whichever is later. Shown on the hotspot screen and the debug link
+static uint16_t guard_left_s(uint32_t now_ms)
+{
+	int32_t to_end = (int32_t)(guard_cool_end - now_ms);
+	uint32_t ms = to_end > 0 ? (uint32_t)to_end : 0;
+	uint32_t half = guard_duty_size / 2u;
+
+	if ((guard_duty > half) && (guard_duty_pct != 0)) {
+		uint32_t drain = (guard_duty - half + guard_duty_pct - 1u) / guard_duty_pct;
+		if (drain > ms) {
+			ms = drain;
+		}
+	}
+	uint32_t s = (ms + 999u) / 1000u;
+	return (uint16_t)(s > 0xFFFFu ? 0xFFFFu : s);
+}
+
 // The transmit guard: true while it holds the radio unkeyed (the cool-down). Times the key-ups of the simplex engine,
 // the SFR and the raw air modes; a split role times its own key-up, but its air time fills the duty bucket, and a full
 // bucket starts the cool-down, in which the role unkeys and keys nothing (hotspot_guard_cooling)
@@ -1309,6 +1327,7 @@ static bool guard_poll(uint32_t now_ms)
 		view.cooling = false;
 		changed();
 	}
+	view.cool_left_s = guard_cooling ? guard_left_s(now_ms) : 0;
 	if (split) {
 		guard_keyed = false;	// the role times its own key-up (split-duplex.md 5.6)
 		if (!guard_cooling && tx && (guard_duty_pct < 100) && (guard_duty >= guard_duty_size)) {
@@ -1316,6 +1335,7 @@ static bool guard_poll(uint32_t now_ms)
 			guard_cooling = true;
 			guard_cool_end = now_ms + guard_cool_ms;
 			view.cooling = true;
+			view.cool_left_s = guard_left_s(now_ms);
 			changed();
 		}
 		return false;	// the split role polls on; it unkeys and waits out a cool-down (hotspot_guard_cooling)
@@ -1356,6 +1376,7 @@ static bool guard_poll(uint32_t now_ms)
 	guard_cooling = true;
 	guard_cool_end = now_ms + guard_cool_ms;
 	view.cooling = true;
+	view.cool_left_s = guard_left_s(now_ms);
 	changed();
 	return true;
 }

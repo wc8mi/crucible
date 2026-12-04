@@ -474,11 +474,12 @@ reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a 
 ### 2.6 Hotspot screen
 
 In hotspot mode (`CONFIG_HOTSPOT`) one screen replaces the others (`ui_draw_hotspot`); **\*** swaps it with the
-diagnostics page.
+diagnostics page. Where the status strip shows, its pill says what the hotspot does: RX and TX as on Home, else the
+state word below (STARTING, READY, COOLING in the warning color), never IDLE.
 
 | Line | Font | What |
 |---|---|---|
-| State | large | STARTING, READY, RX RF, TX NET or COOLING, in the state's color. Right-aligned on its baseline, small and dim: how long ago the last call was heard (`sb_age`: "12s ago", then "12s"), only while nothing is on the air and where the state word leaves room |
+| State | large | STARTING, READY, RX RF, TX NET or COOLING, in the state's color. Right-aligned on its baseline, small: in a cool-down, when the hotspot transmits again, in the warning color (`hotspot_view_t.cool_left_s`: "TX in 0:40", then "0:40"); else, dim, how long ago the last call was heard (`sb_age`: "12s ago", then "12s"), only while nothing is on the air and where the state word leaves room |
 | Caller | medium | The current or last call: `Net`/`RF`, the source, an arrow, the destination (`TG ` for a group). Text alternates: without the direction, then the source alone, so no call sign is cut |
 | Setup | small, dim | The frequency (or RX and TX), then the color code, a raw mode's code (`CAN 0`) or its mode word where it has none, then the power, two spaces apart. Alternates: without `MHz` and `RX`/`TX` |
 | Earlier | small | Where the heading and at least one row fit: the calls before, newest first, without the direction (so the call signs line up), the age right-aligned without "ago" (`sb_age_short`: "57s", "3m"), 2 px from the edge |
@@ -489,7 +490,8 @@ each compared with its own (a mode change is no new call); while it is on the ai
 current. The list lives in RAM until the UI starts again.
 
 **OK** asks first ("OK again to stop", for as long as the toast shows); a second **OK** stops the hotspot. A long
-**BACK** stops it at once. Any other key says how to stop it.
+**BACK** stops it at once. Any other key says how to stop it. The hint row names both: "OK OK or hold Back: stop", then
+"OK OK: stop" where it has no room.
 
 ## 3. Key meanings
 

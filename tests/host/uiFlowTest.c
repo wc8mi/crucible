@@ -1680,6 +1680,10 @@ static const flow_t flows[] = {
 	  "screen=hotspot shows=CC1 shows=9991234 hides=CAN hides=OH6HL", 0, false },
 	{ "15 the transmit guard's cool-down shows COOLING", "hotspot:cool", "",
 	  "screen=hotspot shows=COOLING hides=READY", 0, false },
+	// ... and when the hotspot transmits again, where the state word leaves room for it
+	{ "15 COOLING shows the time left", "hotspot:cool", "", "screen=hotspot shows=0:40 hides=ago", 0, false },
+	// The hint names both ways to stop where it has room, the two OKs at least
+	{ "15 the hotspot hint names the two OKs", "hotspot:on", "", "screen=hotspot shows=OK_OK", 0, false },
 #if CONFIG_HOTSPOT_AIR
 	// The M17 mode holding the radio: the last call's CAN and call signs, nothing of the DMR session's (the mode word
 	// is in the strip only where the title doesn't share it: checked on 240x320 below)
@@ -5042,6 +5046,13 @@ int main(int argc, char **argv)
 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 		if (!sim_run("hotspot:on expect:screen=hotspot expect:shows=DMR expect:hides=M17", err, sizeof err)) {
 			printf("FAIL DMR hotspot strip shows DMR: %s\n", err);
+			fails++;
+		}
+		// The strip's pill says what the hotspot does, never IDLE; on a tall screen the hint names long Back too
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:on expect:hides=IDLE expect:shows=hold_Back hotspot:cool expect:hides=IDLE "
+			     "expect:shows=TX_in_0:40", err, sizeof err)) {
+			printf("FAIL hotspot strip pill and hint: %s\n", err);
 			fails++;
 		}
 		// The calls before the last one, newest first with their age, where the screen has room for them

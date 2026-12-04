@@ -7039,6 +7039,11 @@ msgid "READY"
 msgstr "PRONTO"
 
 #: core/ui/ui_screens.c
+msgctxt "HOTSPOT_BODY_TX_IN"
+msgid "TX in "
+msgstr "TX tra "
+
+#: core/ui/ui_screens.c
 msgctxt "HOTSPOT_EMPTY_NO_CALLS"
 msgid "No calls yet"
 msgstr "Ancora nessuna chiamata"
@@ -7052,6 +7057,11 @@ msgstr "Ancora nessuna frequenza"
 msgctxt "HOTSPOT_LABEL_EARLIER"
 msgid "Earlier"
 msgstr "Prima"
+
+#: core/ui/ui_screens.c
+msgctxt "HOTSPOT_HINT_OK_TWICE_OR_HOLD_BACK"
+msgid "{OK OK or hold Back: stop|OK OK: stop}"
+msgstr "{OK OK o tieni Indietro: ferma|OK OK: ferma}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_POWER"

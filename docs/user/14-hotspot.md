@@ -232,7 +232,8 @@ The hotspot screen shows:
 
 - the state: STARTING, READY, RX RF while a radio nearby talks, TX NET while a network call goes out, COOLING
   during the transmit guard's cool-down. Beside it, while nothing is on the air, how long ago the last call ended
-  ("12s ago");
+  ("12s ago"); in a cool-down, when the hotspot transmits again ("TX in 0:40"). The status bar's state shows the same
+  word, on screens tall enough to show it;
 - the current or last call, in a larger font: its source ("RF" or "Net"), the caller and the talkgroup. When the line
   is too long for the screen, the source goes first, then the destination; the caller always shows;
 - one line with the frequency, the color code and the power the hotspot transmits at;

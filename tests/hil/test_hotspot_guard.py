@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
 """The hotspot's transmit guard (docs/spec/mmdvm-protocol.md 2.15) on the radio: its debug link keys hs.cooling,
-hs.guard_trips, hs.guard_duty_trips and hs.duty_fill (debuglink.md, section 5).
+hs.guard_trips, hs.guard_duty_trips, hs.duty_fill and hs.cool_left_s (debuglink.md, section 5).
 
 test_hotspot_guard_keys: no RF. An MMDVM session with DMR (SET_CONFIG, SET_MODE idle; no SET_FREQ and no frame, so
 the radio's keying is never armed). Pass: the four keys are there; hs.cooling is 0 or 1, hs.duty_fill 0-100, the
-trip counters whole numbers; over a few idle seconds no trip counter moves and the bucket does not fill; GET_STATUS
+trip counters whole numbers, hs.cool_left_s 0 out of a cool-down (when the firmware has it); over a few idle seconds no trip counter moves and the bucket does not fill; GET_STATUS
 agrees with hs.cooling (in a cool-down no space in any mode, else DMR slot space).
 
 test_hotspot_guard_trip: radio_tx (--allow-rf), at the lowest power on --dmr-freq, into a dummy load: it transmits for
 the board's longest key-up (180 s unless the board sets its own) and a little more. The host sends one DMR group call
 and keeps it fed, each voice burst as GET_STATUS shows slot space, until the guard cuts the key-up off. Pass: within
-TRIP_WAIT_S hs.guard_trips rises by one; hs.cooling is 1; GET_STATUS shows no space in any mode and a host voice
+TRIP_WAIT_S hs.guard_trips rises by one; hs.cooling is 1 and hs.cool_left_s above 0 (when the firmware has it); GET_STATUS shows no space in any mode and a host voice
 burst is NAKed with 2 (wrong mode); hs.duty_fill is above 0; the cool-down ends (hs.cooling 0) within COOL_WAIT_S and
 GET_STATUS shows DMR space again. The key-up's length and the bucket are printed for the board's hardware page."""
 import struct
@@ -44,14 +44,16 @@ def freq(hz, rf_level):
 
 def guard(radio):
     v = radio.view(["hotspot"])
-    return {k: v.get(k) for k in GUARD_KEYS}
+    g = {k: v.get(k) for k in GUARD_KEYS}
+    g["hs.cool_left_s"] = v.get("hs.cool_left_s")      # None on firmware before it
+    return g
 
 
 def _need(radio):
     if "HOTSPOT" not in radio.features():
         skip("not_built", "built without the hotspot")
     g = guard(radio)
-    if any(x is None for x in g.values()):
+    if any(g[k] is None for k in GUARD_KEYS):
         skip("not_built", "firmware without the transmit guard's view keys")
     return g
 
@@ -60,6 +62,9 @@ def _check_sane(g):
     assert g["hs.cooling"] in ("0", "1"), g
     assert 0 <= as_int(g["hs.duty_fill"], -1) <= 100, g
     assert as_int(g["hs.guard_trips"]) is not None and as_int(g["hs.guard_duty_trips"]) is not None, g
+    if g["hs.cool_left_s"] is not None:
+        left = as_int(g["hs.cool_left_s"], -1)
+        assert left >= 0 and (left == 0) == (g["hs.cooling"] == "0"), g
 
 
 def _status(link):
@@ -161,6 +166,7 @@ def test_hotspot_guard_trip(radio, pytestconfig):
             assert tripped is not None, f"no guard trip after {TRIP_WAIT_S:.0f} s of one key-up: {g}"
             print(f"\nguard: cut off after {tripped:.0f} s; {g}")
             assert g["hs.cooling"] == "1" and as_int(g["hs.duty_fill"]) > 0, g
+            assert g["hs.cool_left_s"] is None or as_int(g["hs.cool_left_s"], 0) > 0, g
             st = _status(link)
             assert _no_space(st), f"in the cool-down GET_STATUS still shows space: {st.hex()}"
             c, b = next(bursts)

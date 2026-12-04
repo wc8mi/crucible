@@ -7041,6 +7041,11 @@ msgid "READY"
 msgstr "就绪"
 
 #: core/ui/ui_screens.c
+msgctxt "HOTSPOT_BODY_TX_IN"
+msgid "TX in "
+msgstr "发射 "
+
+#: core/ui/ui_screens.c
 msgctxt "HOTSPOT_EMPTY_NO_CALLS"
 msgid "No calls yet"
 msgstr "暂无通话"
@@ -7054,6 +7059,11 @@ msgstr "尚无频率"
 msgctxt "HOTSPOT_LABEL_EARLIER"
 msgid "Earlier"
 msgstr "先前"
+
+#: core/ui/ui_screens.c
+msgctxt "HOTSPOT_HINT_OK_TWICE_OR_HOLD_BACK"
+msgid "{OK OK or hold Back: stop|OK OK: stop}"
+msgstr "{OK OK 或长按返回：停止|OK OK：停止}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_POWER"
