@@ -11,10 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.10.0, not released yet
 
-- **The MMDVM hotspot is back** (Regula u121). The DM-32UV, DM-36, DB25-D and MD-9600 can again be a DMR modem for
-  MMDVMHost or Pi-Star, in their normal firmware. The DM-32UV, DM-36 and DB25-D also have the single frequency
-  repeater (MMDVM SFR and standalone), and the DM-32UV and DM-36 the split duplex pair. The AMBE codec file is not
-  needed for the hotspot. The DM-1701 and MD-UV380 have no room for it. Zone sharing stays off. Untested on the radios.
+- **The MMDVM hotspot is back** (Regula u121). The DM-32UV, DM-36 and DB25-D can again be a DMR modem for MMDVMHost
+  or Pi-Star, in their normal firmware. They also have the single frequency repeater (MMDVM SFR and standalone), and
+  the DM-32UV and DM-36 the split duplex pair. The AMBE codec file is not needed for the hotspot. The DM-1701,
+  MD-9600 and MD-UV380 keep their flash for YSF VW and M17. Zone sharing stays off. Untested on the radios.
 
 - **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
   prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.

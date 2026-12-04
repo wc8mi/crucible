@@ -13,16 +13,12 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 # The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
 # C-SKY radios have room for the hotspot with split duplex (19 KB) and the single frequency repeater, standalone and
 # the hotspot's mode (12 KB): about 22 KB of flash and 11 KB of RAM stay free on the DM-32. The DB25-D's own config.mk
-# keeps split off (its per-burst TX path). The MD-9600 takes the hotspot alone (16 KB, 27 KB left). The other STM32F4
-# radios leave the flash to YSF VW and M17. Zone sharing over DMR data (18 KB) is off on every radio.
+# keeps split off (its per-burst TX path). The STM32F4 radios leave their flash to YSF VW and M17 (the MD-9600 is to
+# get a repeater image of its own instead, KF8S 2026-12-04). Zone sharing over DMR data (18 KB) is off on every radio.
 # CONFIG_<switch>=y on the command line builds one back
 ifneq ($(filter dm32 dm36 db25d,$(BOARD)),)
 CONFIG_HOTSPOT ?= y
 CONFIG_SFR ?= y
-endif
-ifeq ($(BOARD),md9600)
-CONFIG_HOTSPOT ?= y
-CONFIG_HOTSPOT_SPLIT ?= n
 endif
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
