@@ -87,10 +87,10 @@ transmissions to keep its power amplifier cool. Earlier releases did not have th
 
 | Limit | Value | What the radio does |
 |---|---|---|
-| Power | 25 % at most | `RFLevel` 25 or higher gives this power, also the Pi-Star default of 100. On most radios this is the lowest power step. |
+| Power | ≤ 25 % | `RFLevel` 25 or higher gives this power, also the Pi-Star default of 100. On most radios this is the lowest power step. |
 | Longest transmission | 180 s | It stops a transmission at this time. |
 | Duty cycle | 50 % over 10 min | It keeps a count. The count increases while the radio transmits, and decreases at the same rate while it does not. A full count stops the transmission. |
-| Cool-down after 180 s | 20 s or more | It does not transmit for this time, and longer while the count is more than half full. |
+| Cool-down after 180 s | ≥ 20 s | It does not transmit for this time, and longer while the count is more than half full. |
 | Cool-down after a full count | about 5 min | It does not transmit until the count is half full. |
 
 <!-- unsure: these values are temporary; Dave's test on a dummy load sets them (ADR 013, step 6) -->
