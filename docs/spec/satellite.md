@@ -221,10 +221,14 @@ than identifying the satellite by name or number. This does not change the store
 
 ### Mode and power
 
-The session transmits at the board's top power level (`board.power_count - 1`), as a temporary level. A power key
-changes it for the rest of the session, through LOS. Leaving restores exactly what was there before: mode, bandwidth,
-tones, frequencies and power, a temporary power level from before the session included, and in the VFO its own level.
-`radioCoreTest` checks each mode and the power cases (`test_satellite_from_digital`, `test_satellite_power`).
+The session runs the channel as a plain FM channel: FM, 12.5 kHz, the satellite's tones, and record kind none. A
+channel whose record has a kind (P25, NXDN, YSF, M17, DMR with AES) would otherwise read as parked under FM: the
+squelch never opens, the speaker stays off and PTT is refused. The session transmits at the board's top power level
+(`board.power_count - 1`), as a temporary level. A power key changes it for the rest of the session, through LOS.
+Leaving restores exactly what was there before: mode, record kind, bandwidth, tones, frequencies and power, a
+temporary power level from before the session included, and in the VFO its own level. `radioCoreTest` checks each
+mode from a channel with its record kind, that the downlink opens the squelch, and the power cases
+(`test_satellite_from_digital`, `test_satellite_power`).
 
 ### Scan and dual watch
 
