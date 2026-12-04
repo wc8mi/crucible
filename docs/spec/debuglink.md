@@ -145,6 +145,7 @@ req_max=64
 reply_max=1024
 inject_max_ms=10000     longest hold of an injected key, PTT included
 tone_burst_max_ms=10000 longest tone burst (RADIO op 23); only in builds with CONFIG_FM_TX_TONES
+keys=31                 key functions the firmware knows (keyfn_t, ui.md 3.1); only in builds with CONFIG_KEY_ASSIGN
 start=en                the language the radio starts in until the user picks one (ISO 639-1)
 preset=amateur          the build's preset: full, a release variant, or custom
 off=AUDIO_PROBE,FONT_AA  the switches the radio could have that this build left off; may be empty
@@ -172,7 +173,10 @@ a variant's, the start language aside, it also sets `RFOUNDRY_PRESET` to that va
 `start=` is the build's start language (`CONFIG_LANG_DEFAULT_<CODE>`, `en` without one): the language shown until
 the user picks one in Settings. `off=` can't carry it, since a start-language switch added after the build is in
 neither list, and an update keeps it; builds before it don't send it. `preset=` and `off=` come last, so a list
-too long for the reply drops only itself. Older builds send neither. All three come from `core/hostlink/build_info.c`, as
+too long for the reply drops only itself. `keys=` is `KEYFN_COUNT` (`core/input/keyassign.h`): the Codeplug Editor
+offers a key only the functions below it, so a codeplug made for a newer firmware's function never reaches a radio
+that reads it as Default ([programming](../user/04-programming.md)). Builds before it don't send it; the editor
+then offers 0.8.0's 29. Older builds send neither. All three come from `core/hostlink/build_info.c`, as
 does `features=`, and a build without the debug link sends them too, from the stub entry's listener
 ([stub-entry.md](stub-entry.md) 2).
 

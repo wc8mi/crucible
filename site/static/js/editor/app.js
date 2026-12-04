@@ -41,6 +41,8 @@ import * as diag from "../diag.js";
 import { initReporting, reportedLine } from "../report.js";
 import { updateFor } from "../flasher/version.js";
 import { radioTargets, targetFor, targetProblems } from "../codeplug/targets.js";
+import { readSlots, switchTest, knownCount } from "../codeplug/keys.js";
+import { keysPart, keysReview } from "./keyspart.js";
 
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
@@ -54,6 +56,7 @@ const S = {
 	grid: null,
 	radios: [],
 	targets: [],		// one per radio image the codeplug may be made for (targets.js), from radios.json
+	keysRadio: null,	// the radio whose keys the Radio tab shows when the codeplug is made for none or all (keysTarget)
 	targetKey: "",		// the one picked: "" none, "all", or a target's key (madeFor)
 	conn: null,		// {transport, radio, image: the radio's bytes as last read or written, cable}
 	lastRadioImage: null,	// the last connection's image, for a bug report after it closed
@@ -745,6 +748,7 @@ function radioTab() {
 		h("h3", {}, t("editor.sig.title")),
 		h("p", { class: "small muted" }, t("editor.sig.help")),
 		h("div", { class: "sig-grid" }, ...RECORD_KEYS.map(sigBlock)),
+		keysSection(),
 	];
 	if (S.conn) {
 		const p = S.conn.probe;
@@ -758,6 +762,51 @@ function radioTab() {
 		}
 	}
 	return h("div", {}, ...parts);
+}
+
+// --- Keys (keyspart.js): Settings > Keys of one radio ---
+
+// The radio whose keys the Radio tab shows: the one on the line, else the one the codeplug is made for, else the one
+// picked in the section (every radio stores the same slots, but each has its own keys). A radio, not an image: the
+// images of one radio have the same keys
+const KEYS_PREF = "rfoundry-editor-keys-radio";
+function keysTarget() {
+	const on = madeFor();
+	if (S.conn || on.length === 1) return on[0] ?? null;
+	const radios = keysRadios();
+	let want = S.keysRadio;
+	if (want == null) {
+		try {
+			want = localStorage.getItem(KEYS_PREF);
+		} catch { /* a private window */ }
+	}
+	return radios.find((x) => x.radio === want) || radios[0] || null;
+}
+const keysRadios = () => S.targets.filter((x, i, all) => x.keys && all.findIndex((y) => y.radio === x.radio) === i);
+
+function keysSection() {
+	const x = keysTarget();
+	let picker = null;
+	if (!S.conn && madeFor().length !== 1 && keysRadios().length > 1) {
+		picker = h("select", { id: "ed-keys-radio", onchange: () => {
+			S.keysRadio = picker.value;
+			try {
+				localStorage.setItem(KEYS_PREF, picker.value);
+			} catch { /* a private window: the choice lasts this page */ }
+			refresh();
+		} }, ...keysRadios().map((y) => h("option", { value: y.radio }, S.radios.find((r) => r.id === y.radio)?.name || y.name)));
+		picker.value = x?.radio ?? "";
+	}
+	const version = S.conn ? S.conn.probe?.version ?? null : null;
+	const has = S.conn ? switchTest({ version, board: S.radios.find((r) => r.id === x?.radio) }) : switchTest({ features: x?.features });
+	const radio = x ? { name: S.conn ? S.conn.radio.name : S.radios.find((r) => r.id === x.radio)?.name || x.name, keys: x.keys } : null;
+	return keysPart({ slots: S.model.general.keySlots, radio, has, count: knownCount(version), picker, t,
+		put: (next) => {
+			// the tab is drawn again: focus goes back to the select that changed, so a keyboard keeps its place
+			const at = document.activeElement?.id;
+			change(t("editor.undo.edit"), () => (S.model.general = { ...S.model.general, keySlots: next }));
+			if (at) document.getElementById(at)?.focus();
+		} });
 }
 
 // --- Transmit power tuning (patune.js) ---
@@ -951,8 +1000,11 @@ async function connect() {
 		const hash = location.hash;
 		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses
 		const patune = hash.startsWith("#sim-patune");
-		S.fake = S.fake || new FakeCpsRadio({ board: patune ? "MD-9600" : "DM-1701", image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign",
-			patune: patune ? new FakePaTune({ factory: /[#&]factory=refused/.test(hash) ? [REFUSED_FIRST] : [] }) : null,
+		// &board=NAME: another radio (its debug link board name); &keys=N, &off=A,B: VERSION keys= and off=
+		const arg = (k) => hash.match(new RegExp(`[#&]${k}=([^&]*)`))?.[1];
+		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) : patune ? "MD-9600" : "DM-1701",
+			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
+			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [] }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
 			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
@@ -1336,6 +1388,9 @@ async function planWrite() {
 		};
 		summarize();
 		const body = [summary];
+		// the keys this write changes on this radio, by name, before they reach it (keyspart.js)
+		const keyLines = keysReview({ before: readSlots(c.image.bytes), after: readSlots(file.bytes), radio: madeFor()[0] ?? null, t });
+		if (keyLines) body.push(keyLines);
 		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep
 		if (differs) {
 			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");

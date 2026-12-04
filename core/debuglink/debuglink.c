@@ -26,6 +26,9 @@
 #include "cps/cps_fast.h"
 #endif
 #include "input/input.h"
+#if CONFIG_KEY_ASSIGN
+#include "input/keyassign.h"
+#endif
 #include "radio/radio.h"
 #include "storage/storage.h"
 #include "settings/settings.h"
@@ -243,6 +246,10 @@ static size_t cmd_version(uint8_t *out, size_t cap)
 	if (CONFIG_FM_TX_TONES) {
 		dl_text(&t, "tone_burst_max_ms=%u\n", INPUT_INJECT_MAX_MS);	// the burst ends by itself (TONE_BURST, op 23)
 	}
+#if CONFIG_KEY_ASSIGN
+	// the key functions this firmware knows (keyfn_t): the Codeplug Editor offers none past them
+	dl_text(&t, "keys=%u\n", (unsigned)KEYFN_COUNT);
+#endif
 	// last: a long list that doesn't fit drops only itself (a host then treats the build as unknown). dl_text, not
 	// dl_text_kv_str: that cuts a value at 39 characters, and a cut off= list would read as complete
 	dl_text(&t, "start=%s\n", build_start_now());
