@@ -43,8 +43,27 @@ static bool r_enter(uint32_t rx) { (void)rx; return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { (void)rx; (void)tx; return true; }
 static void r_set_power(uint8_t level) { (void)level; }
 static void r_leave(void) {}
+
+// A CW ID: printed as "c <callsign>", keyed until the control line "c" ends it (the test decides how long it takes)
+static bool cw_keyed;
+
+static bool r_cw_id(const char *callsign, uint8_t len)
+{
+	if (cw_keyed) {
+		return false;
+	}
+	printf("c %.*s\n", (int)len, callsign);
+	cw_keyed = true;
+	return true;
+}
+
+static bool r_cw_busy(void)
+{
+	return cw_keyed;
+}
+
 static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power,
-	.leave = r_leave };
+	.leave = r_leave, .cw_id = r_cw_id, .cw_busy = r_cw_busy };
 
 static uint32_t ms_clock = 1000;	// the core's millisecond clock (its own counter: the modem clock wraps)
 
@@ -122,7 +141,9 @@ int main(void)
 		if (line[0] == 'q') {
 			break;
 		}
-		if (line[0] == 's') {
+		if (line[0] == 'c') {
+			cw_keyed = false;	// the CW ID is over
+		} else if (line[0] == 's') {
 			ssim.now_us = (uint32_t)strtoul(line + 2, NULL, 10);
 			poll_us = ssim.now_us;
 		} else if (line[0] == 't') {

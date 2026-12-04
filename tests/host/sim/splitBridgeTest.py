@@ -18,7 +18,7 @@ sends the wake-up before its calls, as a handheld does on a repeater. Checked:
 - the mobile's wake-up reaches MMDVMHost marked IDLE_RX while the TX half is unkeyed, so it keys the repeater;
 - two overlapping mobile calls go up labeled with their slots, are repeated by the client and are on the TX half's
   outbound, each whole on its own slot, with AT busy for the other;
-- unknown commands NAK 2, SEND_CWID ACKed (not sent), DMR_START's ACK passed on;
+- unknown commands NAK 2, DMR_START's ACK passed on; a CW ID through the TX half (uplink held, a new epoch after);
 - the TX half goes quiet: the bridge stops answering, MMDVMHost's 2 s reset follows, the pair comes back and the
   client opens it again;
 - the RX half goes quiet while the repeater transmits: the TX half unkeys when the pair goes down (not at its
@@ -309,14 +309,36 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
         # What the bridge answers itself
         r, _ = client.ask(sdh.frame(0x31, bytes(10)), lambda r: r[2] in (sdh.ACK, sdh.NAK) and r[3] == 0x31)
         check(r is not None and r[2] == sdh.NAK and r[4] == 2, f"{label}: P25 data NAK 2 ({r and r.hex()})")
-        r, _ = client.ask(sdh.frame(sdb.SEND_CWID, b"N0CALL"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
-                          r[3] == sdb.SEND_CWID)
-        check(r is not None and r[2] == sdh.ACK and any("CW ID" in m for _, m in logs),
-              f"{label}: SEND_CWID ACKed, a warning logged")
         r, _ = client.ask(sdh.frame(sdh.DMR_START, b"\x00"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
                           r[3] == sdh.DMR_START)
         check(r is not None and r[2] == sdh.ACK, f"{label}: DMR_START's ACK from the TX half passed on")
         client.keyed = False
+
+        r, _ = client.ask(sdh.frame(sdb.SEND_CWID, b"N0CALL"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
+                          r[3] == sdb.SEND_CWID)
+        w.run_until(w.h + 1_000_000)       # unkeyed, its buffers empty
+        # The TX half sends a CW ID inside its role (split-duplex.md 8.2): ACK at once; while the ID is keyed its slot
+        # clock is stopped, the bridge holds the uplink and MMDVMHost sees TX with no space; a second SEND_CWID is
+        # NAK 5; when the ID ends the clock runs again and a new epoch goes out before the uplink does
+        check(r is not None and r[2] == sdh.ACK and w.tx.cw and w.tx.cw[-1][1] == "N0CALL",
+              f"{label}: SEND_CWID ACKed by the TX half, the ID keyed ({r and r.hex()}, {w.tx.cw[-1:]})")
+        w.run_until(w.h + 1_500_000)
+        check(b.clock_down, f"{label}: CW ID: the TX half's slot clock stopped, uplink held")
+        st, _ = client.ask(sdh.frame(sdh.GET_STATUS), lambda r: r[2] == sdh.GET_STATUS)
+        check(st is not None and st[5] & 0x01 and st[7] == 0 and st[8] == 0,
+              f"{label}: CW ID: MMDVMHost sees TX and no space ({st and st.hex()})")
+        r2, _ = client.ask(sdh.frame(sdb.SEND_CWID, b"N0CALL"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
+                           r[3] == sdb.SEND_CWID)
+        check(r2 is not None and r2[2] == sdh.NAK and r2[4] == 5, f"{label}: CW ID: a second one NAK 5 "
+              f"({r2 and r2.hex()})")
+        epochs_before, h_end = b.counts["epochs"], w.h
+        w.tx.cmd("c", w.h)                  # the ID is over
+        w.run_until(w.h + 2_000_000)
+        back = next((h for h, m in logs if h >= h_end and m.startswith("tx: slot clock running again")), None)
+        check(back is not None and not b.clock_down and not b.hold_uplink and b.counts["epochs"] > epochs_before,
+              f"{label}: CW ID over: clock back, a new epoch, uplink on ({back}, {b.clock_down}, {b.hold_uplink}, "
+              f"{b.counts['epochs'] - epochs_before})")
+        check(not any("pair down" in m for h, m in logs if h >= h_first), f"{label}: CW ID: the pair stays up")
 
         # The TX half's USB goes: the bridge goes quiet, MMDVMHost resets; back after 12 s (the lease is over)
         client.longest_silence = 0.0
