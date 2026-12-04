@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR modem glue (dmr_glue.h): the slot engine (drivers/modem/hrc7000/hrc7000_dmr.c) on the SoC's modem
 // interrupts, the DMR PA one-shot on Timer 3, and the deferred event task that calls the DMR stack (docs/spec/dmr-modem.md
 // 6, modem-hrc7000.md 3, hardware-dm32.md 8.5, 8.6).
@@ -467,6 +468,16 @@ static void set_burst_f(const uint8_t field[4]) { if (!AIR_ON()) hrc7000_dmr_set
 static void set_cc_filter(int8_t cc) { if (!AIR_ON()) hrc7000_dmr_set_cc_filter(&eng, cc); }
 static bool is_transmitting(void) { return !AIR_ON() && hrc7000_dmr_is_transmitting(&eng); }
 
+#if CONFIG_RX_CARRIER_DIAG
+HRC_FLASHFUNC static bool rx_carrier(rx_carrier_sample_t *sample)
+{
+	uint32_t s = hrc_irq_save();
+	bool ok = active && stack_cb != NULL && !AIR_ON() && hrc7000_dmr_rx_carrier(&eng, sample);
+	hrc_irq_restore(s);
+	return ok;
+}
+#endif
+
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 // --- Split duplex (docs/spec/split-duplex.md 5): the slot clock and the TX half's BS outbound (hrc7000_bs.c) ---
 
@@ -535,6 +546,9 @@ const hal_dmr_modem_t hrc_dmr = {
 	.is_transmitting = is_transmitting, .tx_fill = tx_fill, .health = health,
 	.tx_rate34_bad = true,	// modem-hrc7000.md 6.4
 	.tx_listen_gaps = true,	// modem-hrc7000.md 5.4
+#if CONFIG_RX_CARRIER_DIAG
+	.rx_carrier = rx_carrier,
+#endif
 	SPLIT_OPS
 };
 

@@ -426,6 +426,16 @@ The diagnostic suspends the air engine, so the bounded reply ends with `p25.on=0
 The legacy non-calibration P25 capture API retains its original raw/encoder/decoded report for host checks.
 Without the switch, the section reports `p25parrot.built=0` when P25 is built.
 
+With `CONFIG_RX_CARRIER_DIAG=y`, section 24 also reports `rxcarrier.built=1` and `rxcarrier.valid`. A valid
+sample gives `rxcarrier.source`, `rxcarrier.low`, `rxcarrier.high`, and `rxcarrier.age_us`. The `phase-extrema`
+source gives signed discriminator phase counts sampled at a native DMR receive deframe. The `sync-levels-q4`
+source gives the mean for each outer symbol polarity in the last accepted physical-layer sync, in signed
+six-bit discriminator counts multiplied by 16. Each source reports the time since its sample in microseconds.
+The midpoint `(high + low) / 2` is a candidate offset measurement. Sign and scale against RF Hz depend on the
+receive chain and need calibration. `rxcarrier.valid=0` covers unsupported paths, stale or missing sync or
+deframes, and receive interrupted by transmit, sleep, or hotspot operation. With the switch off, the keys are
+absent. Reading the view does not take over the modem, retune the receiver, or set trim.
+
 ### 3.8 RADIO
 
 Radio requests, queued to the radio core exactly as the UI sends them (`core/radio/radio.h`); the radio core may

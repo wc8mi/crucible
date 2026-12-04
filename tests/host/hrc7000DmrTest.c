@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR engine (drivers/modem/hrc7000/hrc7000_dmr.c) on plain arrays standing in for the modem registers and
 // buffers: RX_TYPE_INFO decode, send types, the receive path (events, slot numbers, voice access flag, CRC policy,
 // late entry), the transmit schedule (one burst every other tick, PA one-shot, RF switch, drain, TX_DONE), polite
@@ -159,6 +160,30 @@ static void test_pure(void)
 	const uint8_t lc2[9] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 	CHECK(hrc7000_dmr_emb_checksum(lc2) == (9 * 255) % 31);
 }
+
+#if CONFIG_RX_CARRIER_DIAG
+static void test_rx_carrier(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	rx_carrier_sample_t sample;
+	CHECK(!hrc7000_dmr_rx_carrier(&eng, &sample));
+	REG(C7_PHASE_OUT) = 0xC578FF00u;	// +1400, -256 with the reserved bits set
+	tick(false);
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 1, 1, 0));
+	REG(C7_PHASE_OUT) = 0;
+	CHECK(hrc7000_dmr_rx_carrier(&eng, &sample));
+	CHECK(sample.source == RX_CARRIER_PHASE_EXTREMA && sample.low == -256 && sample.high == 1400);
+	CHECK(sample.age_us == 0);
+	now += 120001;
+	CHECK(!hrc7000_dmr_rx_carrier(&eng, &sample));
+	REG(C7_PHASE_OUT) = 0x05783F00u;
+	deframe(rti(1, 0, 1, 1, 1, 0));
+	CHECK(hrc7000_dmr_rx_carrier(&eng, &sample));
+	hrc7000_dmr_rx_restart(&eng);
+	CHECK(!hrc7000_dmr_rx_carrier(&eng, &sample));
+}
+#endif
 
 static void test_rx(void)
 {
@@ -2027,6 +2052,9 @@ static void test_bs_mode_cleared(void)
 int main(void)
 {
 	test_pure();
+#if CONFIG_RX_CARRIER_DIAG
+	test_rx_carrier();
+#endif
 	test_rx();
 	test_rx_sfr_both_copies();
 	test_rx_slot_arg();

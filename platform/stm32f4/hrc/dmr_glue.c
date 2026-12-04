@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The HR_C6000 / HR_C5000 DMR glue the STM32F4 radios share (dmr_glue.h): the slot engine on the chip's three
 // interrupt lines and the deferred event task that calls the DMR stack (docs/spec/dmr-modem.md 6).
 //
@@ -68,6 +69,9 @@ _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
 static volatile bool air_on;
 static air_event_cb_t air_cb;
 static void *air_ctx;
+#if CONFIG_RX_CARRIER_DIAG
+static hrc6000_air_carrier_t air_carrier;
+#endif
 #define AIR_ON()	air_on
 #else
 #define AIR_ON()	false
@@ -958,6 +962,9 @@ static void air_take(void)
 	air_lost.seen = 0;	// the session's stats start at 0
 	hrc6000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM,
 			 air_tap());
+#if CONFIG_RX_CARRIER_DIAG
+	AIR->carrier = &air_carrier;
+#endif
 }
 
 // Rule 1 (hal_air.h): in DMR the speaker carries only the codec's PCM, and in the FM copy set-up the chip's FM
@@ -1086,10 +1093,23 @@ static bool air_rx_counts(air_rx_counts_t *c)
 	return true;
 }
 
+#if CONFIG_RX_CARRIER_DIAG
+static bool air_rx_carrier(rx_carrier_sample_t *sample)
+{
+	lock(NULL);
+	bool ok = active && air_on && hrc6000_air_rx_carrier(AIR, sample);
+	unlock(NULL);
+	return ok;
+}
+#endif
+
 const hal_air_t stm32_hrc_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
 	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
 	.now_us = air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
+#if CONFIG_RX_CARRIER_DIAG
+	.rx_carrier = air_rx_carrier,
+#endif
 	.tx_chunk_syms = HRC6000_AIR_SYMS,
 	.tx_queue_depth = HRC6000_AIR_TXQ, .tx_lead_ms = HRC6000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC6000_AIR_TIME_US,
 };
