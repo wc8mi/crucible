@@ -5,9 +5,202 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.6.0.
+v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.8.0, December 4, 2026
+
+- **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
+  when the carrier goes as soon as the noise passes the normal close line with the signal strength down at the floor
+  (before, it needed the higher fast close line, which a receiver whose noise reading runs low may never reach). With
+  no floor known yet, the hold now ends after 2 s of noise past the close line. Weak repeaters well over the floor
+  still hold while their tone is heard. The debug link counts the new close as `tsq.close_max`.
+- **D-STAR receive is held back for a later release** (Regula u135). Calls from a real D-STAR radio played
+  high-pitched. The decoder agrees with a reference decoder on the host, so the cause needs a recording from a
+  real radio. 0.8.0 builds without D-STAR.
+- **Up and Down stay on the channels** (Regula u142, reported by Sean on the DB25-D). With the knob on Volume or
+  Zone (a key that does Selector toggle, such as the DB25-D's VOL), Up and Down on Home, the hand microphone's
+  arrows too, did the knob's job: they changed the volume. On a radio with a knob they now always change the
+  channel, and the knob alone does Volume or Zone. A radio without a knob keeps the selector on its arrows. A hold
+  of Up or Down still does what **Hold Up/Down** says.
+- **Satellite: quiet until the pass** (reported on v0.7.1 by Captain Don, RT3S and MD-390 Plus 10W). In a satellite
+  session the squelch could open before AOS: a channel or radio squelch at Open stayed in force until the pass, and
+  the Doppler retunes before AOS could open the squelch on an unsettled noise reading. Now the radio waits quiet
+  before AOS and after LOS: an Open squelch is the default level then (unless you set it during the session), the
+  receiver stays on the nominal downlink until AOS, and after each satellite retune the squelch ignores the readings
+  for 50 ms. At AOS the Pass squelch opens it as before; Monitor opens it any time.
+- **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
+  functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
+  or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
+  **P2**, what you set works on Home only, and in menus they stay **\*** and **#**. Hold **OK** on Home opens quick
+  settings only once no key's press does: on the DB25-D, move both **P1** and **P6**. About 340 bytes of flash.
+- **Signaling tones in every digital mode** (Regula u110). The digital start, end and idle tones (**Settings >
+  Signaling tones**, the Codeplug Editor's **Radio > Signaling tones**) now play in DMR, P25, NXDN, YSF and M17, not
+  only DMR: the rows are **Digital start tone**, **Digital end tone** and **Digital idle tone**. Digital tones sound on
+  the speaker only. **Behavior change:** a digital tone stored as **On air** or **Speaker + air** now plays on the
+  speaker, and DMR no longer sends a tone in the voice (that code is removed); FM is unchanged. The standard sounds are a classic chirp at the start
+  (a pause, then 1570, 1050, 1570 and 1320 Hz, 40 ms each) and 640 Hz then 950 Hz at a call's end. In the editor,
+  **Not set** has a **Play** button for the radio's own sound and **Customize** starts from it; on the radio, an
+  empty chain's steps screen shows the standard steps and the first edit keeps the others.
+- **Mic input auto** (Regula u106). **Settings > Talk & listen > Mic input auto**, On by default, sets **Mic input**
+  for you while you talk in a digital mode: a clipped microphone steps it down at once, and quiet or loud speech moves
+  it a step a second toward about -25 dBFS. The level is kept across power-off and FM transmits at it too (FM itself
+  isn't measured). **Settings > My radio > Mic level** shows it; **Reset mic level** forgets it after a confirmation.
+  On the DM-1701, DM-32UV, MD-UV380, MD-9600 and DB25-D. **Behavior change:** **Mic input** now moves FM transmit too, not
+  only digital. An upgraded radio with **Mic input** at 0 turns Auto on; one set by hand keeps its step and Auto off.
+  About 2 KB of flash.
+- **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last
+  2, 5, 10, 20 or 30 seconds (Up/Down), on a fixed -150 to -30 dBm scale or one that fits the signal (OK). It uses
+  the signal meter's reading and RSSI correction, and keeps the backlight on while it is open. Use it to aim an
+  antenna or compare two.
+- **UTM position** (Regula u89, from DM32-nxdn-p25). **Settings > Location > Position format** gains **UTM**
+  (WGS 84 zone, easting and northing in meters). The GPS **Status** page now shows the position in the chosen format,
+  with the speed first; before, it always showed decimal degrees (and degrees, minutes, seconds on a tall screen).
+  The projection is within a few cm of PROJ and adds about 1.3 KB of flash.
+- **Squelch per FM channel, and always open** (Regula u89, from DM32-nxdn-p25). The Codeplug Editor's channel
+  **Squelch** field now takes effect on the radio: **Radio Default**, a level from 1 to 21 (the radio's 1 to 9), or
+  the new **Always open**. Digital channels and the VFO keep the radio's default. An always-open channel still stops a
+  scan only on a signal. **Behavior change:** codeplugs from other tools that set the squelch byte (0x37) on FM
+  channels now apply it; before, the radio ignored it. A channel at 0 (Radio Default) behaves as before. A squelch
+  change saved with a long **OK** goes into the channel when the channel has its own level. CSV and qdmr carry the
+  field; a CSV without the Squelch column leaves each channel's squelch as it was.
+- **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
+  with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
+- **Hold Up/Down scans with the knob on Volume or Zone** (Regula u118). While a key set to **Selector toggle** has put
+  the knob on Volume or Zone, **Up** and **Down** on Home follow the knob, and a hold did nothing. A hold now does
+  what **Settings > Keys > Hold Up/Down** says, as with the knob on Channel: with **Scan**, it starts or stops a scan.
+  This matters most on a radio whose only Up and Down are the hand mic's keys. Dual watch is unchanged.
+
+## v0.7.1, December 4, 2026
+
+- **Satellite passes from any channel** (#276, Regula u124). A satellite pass started from a P25, NXDN, YSF, M17 or
+  DMR AES channel ran deaf and mute: the radio still took the channel as its digital kind, so the squelch never opened
+  and PTT was refused. A pass now runs as a plain FM channel and puts the channel back at its end.
+
+- **Power tuning checks the factory values too** (Regula u120). The Codeplug Editor's **Power tuning...** checks the
+  table as the radio uses it, your values over the factory ones, with the radio's own rules: the range, rows that
+  rise, and every power level transmitting. An MD-9600 with a factory L row under 56 on VHF refused every store of
+  that band, and the page marked only the box you typed in. Now each box the radio would refuse is red, factory or
+  yours, with the reason and the values that pass (for example "factory 53 is below 56. L (5 W) does not transmit
+  here. Enter 56 to 60."), and **Review changes** waits until they are fixed. **Drive of each power level now**
+  shows **does not transmit** for a level the radio refuses. The radio's PATUNE INFO now tells the first row's
+  minimum (`patune.<b>.first_min`); the radio's rules are unchanged.
+
+## v0.7.0, December 3, 2026
+
+- **MD-9600: five power levels, -L, L, M, H, H+** (#185, Regula u73). The 1 W level is gone. -L is the hotspot minimum
+  (about 100 mW UHF, 250 mW VHF); L, M and H are the factory 5, 10 and 25 W rows; H+ is the most, 40 W and more. The
+  names carry no watts, since what a factory row puts out differs between radios and bands. The default is L (was
+  5 W). **Channels and settings on 1 W move down to -L**: set them to L if you want more. Every other channel keeps
+  its level, with no codeplug rewrite. The Power tuning rows read L (5 W), M (10 W), H (25 W) and H+ (40 W).
+- **The default power key shows the new level.** The orange key (MD-9600), SK3 (DM-1701) and the P4 mic key (DB25-D)
+  now show "Power" and the new level, as a key set to Power level already did.
+- **Talk permit and call end tones in every digital mode** (#189, Regula u76). P25, NXDN, YSF and M17 now play the talk
+  permit tone when your voice goes on air and the call end tone when a call you heard ends, as DMR does. They play on
+  the speaker only, never on air: M17 mutes the microphone while the permit plays, as the other modes already did.
+  Radios whose beeps would be sent on air play the short permit just before keying, as in DMR. The existing **Talk
+  permit tone** and **Call end tone** settings turn them off; a call only shown on screen gives no call end tone.
+- **New talk permit and call end tones** (Regula u108). The talk permit is now a classic two-way radio chirp: four quick
+  notes, 1570, 1050, 1570 and 1320 Hz, after a short pause (200 ms in all), on every radio. Radios that play it before
+  keying play the same tones, so they key about 120 ms later than with the old short tone. The call end tone is a low
+  note and a higher one (640 Hz 100 ms, then 950 Hz 50 ms). They are the same in every digital mode.
+- **No talk permit tone on air in any digital mode** (Regula u108). A faint permit tone could be heard on M17 at the
+  start of a transmission. The microphone now stays muted until the tone has finished playing on the speaker and
+  100 ms more have passed, in DMR, NXDN, YSF, P25 and M17 alike. On radios that play the short permit before keying,
+  the first 100 ms or so after key-up go out as silence; start talking after the tone, as before. The debug link
+  shows the muted blocks for M17 too (`m17.tx_mic_muted`).
+- **MD-9600: transmit power tuning in the Codeplug Editor** (#181, Regula u70). Radio tab > **Power tuning...**, on
+  radios whose firmware lists `PA_TUNE` (the MD-9600 first). A table per band of the factory rows' drive steps, with
+  the factory value under each box; range and rising-row checks as you type; every change listed before **Store in
+  radio**. The factory calibration stays read-only: the radio uses your values in its place, and **Back to factory**
+  clears them. The page shows drive steps, never watts: measure with a wattmeter and a dummy load.
+- **Save and load power tuning to a file** (#182, Regula u72). **Save to file** keeps the radio's own and factory
+  values as `crucible-power-<board>-<date>.json`. **Load from file...** fills the boxes only; nothing reaches the
+  radio until **Review changes** and **Store in radio**. A file from another kind of radio is refused; a file whose
+  factory values differ from this radio's gives a strong warning first.
+- **MD-9600: P1 to P4 and the orange key are programmable** (#174, Regula u69). Settings > Keys lists each, press and
+  hold. P1 and P2 run your function on Home and stay Quick and Context in menus. If P1's press is moved, hold OK on
+  Home opens Quick; while the keys are locked, hold P1 always unlocks.
+- **DB25-D: P1, P2 and VOL can now be remapped; P1 and P2 keep Quick and Context off Home** (Regula u99). Settings >
+  Keys adds rows for VOL, P2 and P1 after Mic P5, so the functions you set on P3, TONE, P4 and P5 stay. VOL now
+  defaults to **Selector toggle** (press: the knob's next job, Channel, Volume, Zone); hold VOL for the volume
+  screen, or, with the knob on Volume, to lend it to the channels. A radio that never changed VOL gets this default
+  after the update; set VOL to another function and it keeps it. P1 and P2 work as on the MD-9600 (above).
+- **A moved Context key keeps Context on its hold** (Regula u99), on radios whose P1 and P2 are programmable on Home
+  (MD-9600, DB25-D). If P2's press has another function and its hold is Default, hold P2 on Home for the actions #
+  opens there; Settings shows that hold as Context. Set the hold too and Home has no Context key.
+- **Home knob: Channel, Volume or Zone** (#187, #200, Regula u71, u74, u92). Settings > Keys > **Knob** sets what a
+  turn does on Home: Channel (the default), Volume (on radios with digital volume, such as the DB25-D) or Zone. With
+  Volume, VOL (held, on the DB25-D) lends the knob to the channels until a 3 s pause.
+  - A new key function, **Selector toggle**, moves the knob to its next job on each press, Channel, Volume, Zone,
+    skipping the jobs the radio can't do. A toast shows the new job ("Knob: Channels", "Knob: Volume", "Knob: Zones").
+  - **Knob sticky** (Off or On), shown only while a key does Selector toggle (set so, or its default, as the DB25-D's
+    VOL). Off: Back on Home and power on
+    return the knob to the Knob setting. On: the job stays, also over a power cycle.
+  - While a key is set to Selector toggle and Up/Down on Home is Channel, Up and Down follow the knob's job, one
+    step a press, on every radio.
+  - The key function **Knob: zones** now moves the knob to Zone; a ZONE chip shows it.
+- **Settings > Sound > Speaker: Radio, Mic speaker or Both** (#176, Regula u58), on radios with more than one speaker
+  (the DB25-D's body and hand microphone speakers).
+- **Satellite: new satellite channels get the radio's default power** (#175, Regula u68); before, they copied the
+  power of the channel you were on. A key set to Power level now shows "Power <level>" on every screen, and the
+  satellite screen's TX row ends with the level (in the warning color while temporary).
+- **Satellite passes from a digital channel** (#186, Regula u75). Track switches to FM from DMR, P25, NXDN, YSF, M17
+  and the VFO, and starts at the radio's top power level for the session; the power key changes it until the pass
+  ends. Leaving restores the channel exactly, power included. A running scan stops ("Scan stopped for tracking"),
+  and dual watch pauses ("Dual watch paused") and comes back after the session. A refused request now says
+  "Satellite unavailable" instead of nothing.
+- **Codeplug Editor: the RX/TX MHz row fits a narrow dialog** (#184, Regula u79). On a phone the TX field was cut off
+  and the arrows covered RX.
+- **Windows: "Access denied" in the flasher** (#179). The update guide and the flasher's Windows steps say to
+  uninstall the manufacturer's driver for **Digital Radio in USB mode** in Device Manager before Zadig, then replug
+  the radio.
+- **Volume: 32 steps on every radio** (#197, Regula u91); it was 16. Settings > Sound > Volume, the volume screen and
+  the debug link go from 0 to 32. The default stays at step 16 (50 %, as loud as the old 8) and the beep cap at 44 %.
+  A stored volume becomes the nearest of the 32 steps at the same loudness (old 8 is now 16) and is saved in the new
+  form at the next change.
+  - DM-36: the knob has 32 levels on a smooth dB curve: +12 dB at the top, 1 dB a step over step 20 (0 dB) and about
+    1.6 dB a step below it, down to -31 dB. FM sets its fine gain over codes 0 to 63, two codes a step: step 1 is
+    the chip's lowest fine gain, for quiet rooms, and the top is unchanged (#250, Regula u113). **The middle of the
+    knob (step 16, -7 dB) is about 6 to 7 dB quieter than before**: turn it up.
+  - DM-1701 and MD-UV380: the knob already set the gain finely; the bar and the debug link's volume have 32 steps.
+  - DM-32UV and MD-9600: the volume knob is analog, so nothing changes.
+  - The volume bar is a solid bar where 32 segments would be too thin (the 128x64 screen, the knob's bar in the hint
+    row).
+- **DB25-D FM receive level** (Regula u57). FM receive goes through the same line out as DMR voice, clean on the
+  owner's radio, with a louder top.
+  - **Settings > Sound > FM receive level**: 0 to +12 dB in 2 dB steps, default 0 dB. A stored level is kept over
+    an update.
+  - The volume curve is anchored at 32 steps: step 1 is -31 dB, step 16 is the path's own level (FM: the FM receive
+    level), step 32 is +12 dB over that. The steps rise in order.
+  - **Speaker** (Settings > Sound) is Both by default. Every firmware update sets it back to Both, as it does the AGC
+    switches.
+  - The bench register tools behind the measurement (#177, #178) refuse any write while transmitting and to the TX
+    and RF bus pins.
+- **RadioFoundry sync** (#201, Regula u81).
+  - DB25-D: the FD6818 CTCSS gate; squelch opens only with the right tone (RadioFoundry #1301).
+  - DM-32UV: the power levels have watt names, 500mW, 1W, 2.5W, 5W and 8W (9W on VHF), with fitted PA ramps; the
+    default is 1W (#1049). The DM-36 builds the same levels and names; **they are not measured on a DM-36**.
+  - MD-9600: each of the five levels above is checked on its own against the calibration (#741). A level the
+    calibration can't give at the frequency is refused; the other levels still transmit.
+  - HR_C6000 radios (MD-9600, DM-1701, MD-UV380): **Mic gain** also sets the FM transmit level (#869), 3 dB a step,
+    on top of Mic input. Each update turns **Mic AGC** on, which holds Mic gain at its middle step: Mic gain changes
+    the FM level only with Mic AGC off.
+  - Crucible keeps its own **Default TX power** setting; RadioFoundry's Default power row (#1328) is not added.
+  - Smaller fixes: the flasher's "null" (#1326), first contact with a blank radio (#1276), APRS uses less RAM
+    (#1316) and tones over HTTP (#1311).
+- **DMR late entry and encrypted calls** (#195, Regula u82). Ported from DM32-nxdn-p25 (GPL-3.0-or-later;
+  CREDITS.md).
+  - HR_C7000 radios: a late-entry link control goes only to a voice burst on its own slot, within 120 ms. Before, a
+    call that ended before voice could leave its caller shown on the next call.
+  - An encrypted transmission sends two PI headers, so a receiver that loses the first still joins the call.
+- **FM tone search** (#194, Regula u83). Tools > Tone search finds the CTCSS tone or DCS code of an FM
+  signal you hear, on every Crucible radio. Ported from DM32-nxdn-p25 (GPL-3.0-or-later; CREDITS.md).
+  - **Search CTCSS** or **Search DCS**; **Use for RX** sets it for receive as a temporary change; **Save to
+    channel** writes it to a memory channel.
+  - A PTT press ends a search without transmitting.
+  - A detector can match the CTCSS tone just below the real one first: listen before you save.
 
 ## v0.6.0, December 1, 2026
 
@@ -290,12 +483,12 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.6.0`](https://github.com/wc8mi/crucible/releases/tag/v0.6.0) (full release) |
-| Firmware source | `c74d2ed4` |
-| Upstream main included | `55bfb9ab` |
-| ZIP | `crucible-v0.6.0.zip` |
-| ZIP SHA-256 | `7bdf197d60a3dbb9b0fe9d208bf1b5c075e43c19685195a2bce1f59d7ea89e4c` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO (experimental), DM-36 (experimental) |
+| Version | [`v0.8.0`](https://github.com/wc8mi/crucible/releases/tag/v0.8.0) (full release) |
+| Firmware source | `b4e1f4cf` |
+| Upstream main included | `72242ab0` |
+| ZIP | `crucible-v0.8.0.zip` |
+| ZIP SHA-256 | `836dc807f657ca9cb79610151185b9a9442338c7ac7bbf35789383b000f2b40a` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental) |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.

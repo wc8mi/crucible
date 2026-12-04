@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // HR_C7000 APRS AFSK (hrc_afsk.h, hal_afsk.h, docs/spec/aprs.md 5).
 //
 // Transmit: the tones as 8 kHz PCM (afsk_mod, phase continuous) through the prompt FIFO, which feeds the FM modulator
@@ -29,6 +31,7 @@ static afsk_mod_t mod;
 static const uint8_t *tones;
 static uint16_t nbits;
 static int16_t amp;
+static uint16_t space_hz;	// the space tone of this transmission: Bell 202's, or MDC-1200's
 static volatile bool busy;
 static bool routed;
 static bool done;
@@ -47,7 +50,7 @@ static void fill(void)
 			if (done) {
 				return;
 			}
-			size_t n = afsk_mod(&mod, tones, nbits, amp, chunk, C7_PROMPT_CHUNK);
+			size_t n = afsk_mod_fsk(&mod, tones, nbits, amp, AFSK_MARK_HZ, space_hz, chunk, C7_PROMPT_CHUNK);
 			if (n == 0) {
 				done = true;
 				return;
@@ -102,14 +105,17 @@ static bool route(bool on)
 
 static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
 {
-	if (modem == NULL || busy || n == 0 || baud != AFSK_BAUD || mark != AFSK_MARK_HZ || space != AFSK_SPACE_HZ) {
-		return false;	// afsk_mod makes Bell 202 only
+	// 1200 baud with the mark at 1200 Hz: Bell 202 (space 2200 Hz), or MDC-1200 (space 1800 Hz, core/mdc)
+	if (modem == NULL || busy || n == 0 || baud != AFSK_BAUD || mark != AFSK_MARK_HZ ||
+	    (space != AFSK_SPACE_HZ && space != 1800u)) {
+		return false;
 	}
 	if (!route(true)) {
 		return false;
 	}
 	tones = t;
 	nbits = n;
+	space_hz = space;
 	int32_t a = (int32_t)level * hooks->amp_per_level;
 	amp = (int16_t)(a > 32000 ? 32000 : a);
 	afsk_mod_init(&mod, 8000u);
@@ -172,7 +178,7 @@ const hal_afsk_t hrc_afsk = {
 	.tx_busy = tx_busy,
 	.tx_stop = tx_stop,
 #if CONFIG_APRS_RX && CONFIG_DMR
-	.rx_rate_hz = HRC7000_FM_RX_RATE,
+	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
 	.rx_start = rx_start,
 	.rx_read = hrc_fm_rx_read,
 	.rx_stop = rx_stop,

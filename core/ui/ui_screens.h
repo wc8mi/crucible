@@ -143,6 +143,10 @@ typedef struct {
 	bool vibrate;		// vibrate for messages, calls to us, emergencies (Settings > Sound, CONFIG_VIBRATE)
 	uint8_t updown;		// what Up / Down change on Home: 0 channel, 1 zone, 2 talk target (Settings > Keys)
 	uint8_t hold_updown;	// what holding them does there: SETTINGS_HOLD_UPDOWN_* (Settings > Keys > Hold Up/Down)
+	uint8_t knob;		// what the encoder does on Home now: UI_KNOB_CHANNEL / _VOLUME / _ZONE (Selector toggle)
+	uint8_t knob_home;	// ... and its default job, Settings > Keys > Knob, which Back and power on go back to
+	bool knob_sticky;	// Settings > Keys > Knob sticky: the job the key chose stays (and is saved) instead
+	bool knob_channels;	// Knob is Volume and VOL gave the encoder the channels, until a pause or Back
 	uint8_t low_batt_pct;	// warn at this battery percent, 0 = never (Settings > Power saving)
 	uint8_t volume;		// speaker volume step 0..RADIO_VOLUME_MAX of a radio without a knob (the volume screen, Settings > Sound)
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
@@ -175,6 +179,9 @@ enum {
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
+// The name the screens give the channel on view: the tracked satellite's while a satellite session runs on it (u124),
+// else the channel's own
+const char *ui_channel_name(const radio_view_t *v);
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 
@@ -328,6 +335,8 @@ void ui_bands_text(char *out, size_t len, bool tx);
 const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t len);
 // The board's power level name
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
+// The power level is a temporary change, not the channel's own (shown in the warning color)
+bool ui_power_temporary(const radio_view_t *v);
 uint8_t ui_default_power(void);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source

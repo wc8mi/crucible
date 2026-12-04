@@ -46,7 +46,7 @@ The base record carries:
 | Record field | Use |
 |---|---|
 | Name, RX and TX frequency, power, TX time-out, scan skip | As any channel |
-| Contact | The talk target: a group contact = talk group (1-65535), a private contact = a unit call, the all-call contact = talk group 65535, none = talk group 1 |
+| Contact | The talk target: a group contact = talk group (1-65535), a private contact = a unit call, the all-call contact = talk group 65535, none (or a group contact past 65535) = talk group 1. The channel editor names it **Talkgroup / unit** and shows this number ("TG 3100 USA", "ID 1234567 Joe"); its picker refuses a group contact past 65535 |
 | RX group list | Kept; for several receive talk groups later |
 | Per-channel DMR ID | This radio's unit ID on the channel; unset = the radio-wide one (1) |
 | Direct mode | Talkaround (2.2) |

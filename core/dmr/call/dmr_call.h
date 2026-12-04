@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * The DMR voice call stack, modem neutral: it talks only to a hal_dmr_modem_t (docs/spec/dmr-modem.md section 6) and
  * runs at task level.
@@ -39,6 +40,9 @@
 #define DMR_CALL_TX_DROP_MS		240	// listening, no repeater burst this long during our over: it dropped
 #define DMR_CALL_TX_START_DROP_MS	540	// the same before our first burst: the modem's search for the slot gets two tries
 #define DMR_CALL_TX_HEADERS		3	// voice LC headers before burst A
+// PI headers after them on an encrypted over, identical: a receiver that loses the first still gets the MI before
+// burst A (late entry can't give it, #863). From lyra XE1POC's fork (CREDITS.md)
+#define DMR_CALL_TX_PI_HEADERS		2
 #define DMR_CALL_TX_TERMINATORS		1
 #define DMR_CALL_FADE_MS		390	// no voice burst on the call for this long ends it (13 slots)
 #define DMR_CALL_RESUME_MS		1500	// the same LC this soon after a call faded is that call, not a new one
@@ -314,7 +318,7 @@ typedef struct {
 	uint32_t rx_emergency_calls;	// rx_calls with the emergency service option
 	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options, PI or a PI header
 	uint32_t rx_pi_headers;		// PI headers with a good CRC on our call's slot
-	uint32_t tx_pi_headers;		// PI headers sent (encrypted overs, tx_crypt_alg)
+	uint32_t tx_pi_headers;		// PI headers sent (DMR_CALL_TX_PI_HEADERS per encrypted over, tx_crypt_alg)
 	uint32_t rx_alias_complete;	// talker aliases completed
 	uint32_t tx_alias_lcs;		// superframes sent with a talker alias block instead of the voice LC
 	uint32_t rx_gps;		// GPS Info LCs decoded on our call

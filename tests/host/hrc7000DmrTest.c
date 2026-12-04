@@ -1169,7 +1169,7 @@ static void test_tx_tone(void)
 	hrc7000_tx_tone(&dev, 1750, hrc7000_dtmf_dev(453625000u, false));
 	CHECK(REG(C7_FM_TONE1) >> 16 == 3584u && REG(C7_FM_TONE3) >> 16 == 3584u);	// round(1750 x 2.048)
 	CHECK((REG(C7_FM_TONE1) & 0xFFFFu) == 0x0629u && (REG(C7_FM_TONE3) & 0xFFFFu) == 0x0AB0u);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0C030u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF30u);
 	CHECK(REG(C7_FM_MOD) & 0x2u);
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0x81u);	// digit 1 on, voice muted
 	hrc7000_tx_tone(&dev, 1200, 0xC0);	// a new tone keeps the saved deviation
@@ -1183,7 +1183,8 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D00930u && !dev.tone_on);
 	hrc7000_tx_tone_key(&dev, true);	// no tone: nothing
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0);
-	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xC0u && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xFFu && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(146000000u, false) == 0xFFu && hrc7000_dtmf_dev(146000000u, true) == 0xFFu);
 
 	// DTMF (radio-features.md 3.7): the low tone's step in FM_TONE1, the high one's in FM_TONE3, digit 1 sent with
 	// the voice muted (b6 = 0) while it sounds; another digit retunes; 0 ends it with the microphone back and the
@@ -1200,6 +1201,20 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0 && (REG(C7_FM_MOD) & 0x2u) == 0 && !dev.tone_on);
 	CHECK(REG(C7_FM_TONE1) == 0x05930629u && REG(C7_FM_TONE3) == 0x09AC0AB0u && REG(C7_SUBVOICE_COEF) == 0x07D00930u);
 	CHECK(hrc7000_tx_dtmf(&dev, 0, 0) && REG(C7_TONE_SEND_CTRL) == 0);	// no tone: nothing
+
+	// DCS goes off for a tone (the chip reads the deviation as signed with DCS on) and back on after; CTCSS stays
+	setup();
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_DCS, 0023);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x4u) == 0 && (REG(C7_FM_MOD) & 0x2u));
+	hrc7000_tx_tone(&dev, 1200, 0xFF);	// a second tone keeps the saved state
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x4u) && (REG(C7_FM_MOD) & 0x2u) == 0);
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_CTCSS, 1000);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
 }
 
 // Sub-audio: DCS TX code in CDCSS_ADDR b8:0 and RX in b24:16 (the guide); the sub-audio deviation doubles at 25 kHz
@@ -1236,11 +1251,13 @@ static void test_subtone(void)
 	dev.subaudio_dev = 0x90;
 	hrc7000_fm_tx(&dev, true);	// capped at the field's top
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF10u);
-	// A warm restart finds the last 25 kHz value in the register: the init sets the reset value, not that
+	// A warm restart finds the last 25 kHz value in the register: the init sets 375 Hz (0x32), not that
 	hrc7000_power_on_init(&dev, 128, 20);
-	CHECK(dev.subaudio_dev == 0x28 && REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(dev.subaudio_dev == 0x32 && REG(C7_SUBVOICE_COEF) == 0x07D03210u);
 	hrc7000_fm_tx(&dev, false);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D03210u);
+	hrc7000_fm_tx(&dev, true);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D06410u);
 }
 
 // FM receive audio (8.5): the half FM_ADDR_SW names, high byte first; the interrupt bit in the mask; the engine's
@@ -1844,6 +1861,33 @@ static uint8_t voice_lc(uint8_t cs)
 	return b.lc_valid ? b.lc[0] : 0;
 }
 
+// A late-entry LC goes only with a voice burst of its slot soon after it (EMB_FRESH_TICKS): one left from a call that
+// stopped before any voice was taken on that slot, so no fade dropped it, must not name the next caller
+static void test_rx_late_entry_stale(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 3, .access = DMR_ACCESS_POLITE_CC, .repeater = false };
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	count_kind(0xFF, NULL);
+
+	late_report(0, 0xA0, false);
+	for (int i = 0; i < 4; i++) {
+		tick(false);
+	}
+	count_kind(0xFF, NULL);
+	CHECK(voice_lc(0) == 0xA0);	// 4 ticks: still the same call
+
+	late_report(1, 0xB0, false);
+	for (int i = 0; i < 5; i++) {
+		tick(false);
+	}
+	count_kind(0xFF, NULL);
+	CHECK(voice_lc(1) == 0);	// 5 ticks: stale, dropped
+	CHECK(voice_lc(1) == 0);	// and not kept for a later burst
+}
+
 // A pending late-entry LC belongs to its chip slot until a voice burst there takes it: everything that says the call
 // it came from is over discards it, on that slot only (issue 495)
 static void test_rx_late_entry_slots(void)
@@ -2053,14 +2097,40 @@ static void test_bs_mode_cleared(void)
 	CHECK(REG(C7_BS_CACH) == 0);
 }
 
+// The debug link's bench access (hrc7000_bench_reg): modem words in the register block, codec bytes, refusals
+static void test_bench_reg(void)
+{
+	setup();
+	uint32_t v = 0x40u;
+	CHECK(hrc7000_bench_reg(&dev, false, C7_AUDIO_CONTROL, &v, true) && v == 0x40u && regs[C7_AUDIO_CONTROL / 4] == 0x40u);
+	regs[C7_WORK_MODE / 4] = 0x6Eu;
+	v = 0;
+	CHECK(hrc7000_bench_reg(&dev, false, C7_WORK_MODE, &v, false) && v == 0x6Eu);
+	v = 0x9Fu;
+	CHECK(hrc7000_bench_reg(&dev, true, C7_CODEC_GCR_DACL, &v, true) && v == 0x9Fu && buf[C7_CODEC + C7_CODEC_GCR_DACL] == 0x9Fu);
+	v = 0;
+	CHECK(!hrc7000_bench_reg(&dev, false, 0x034u, &v, false));		// the SoC's system block
+	CHECK(!hrc7000_bench_reg(&dev, false, 0x082u, &v, false));		// not a word
+	CHECK(!hrc7000_bench_reg(&dev, false, HRC7000_BENCH_REG_END + 4u, &v, false));
+	CHECK(!hrc7000_bench_reg(&dev, false, C7_SYS_INTERP_LIST, &v, false));	// the interrupt handler's
+	CHECK(!hrc7000_bench_reg(&dev, false, C7_INTERP_CLEAR, &v, false));
+	CHECK(!hrc7000_bench_reg(&dev, true, 0x40u, &v, false));
+	v = 0x100u;
+	CHECK(!hrc7000_bench_reg(&dev, true, C7_CODEC_GCR_DACL, &v, true) && buf[C7_CODEC + C7_CODEC_GCR_DACL] == 0x9Fu);
+	v = 1;
+	CHECK(hrc7000_bench_reg(&dev, false, HRC7000_BENCH_REG_END, &v, true) && regs[HRC7000_BENCH_REG_END / 4] == 1u);
+}
+
 int main(void)
 {
+	test_bench_reg();
 	test_pure();
 	test_rx();
 	test_rx_sfr_both_copies();
 	test_rx_slot_arg();
 	test_rx_voice_ram_call();
 	test_rx_late_entry_slots();
+	test_rx_late_entry_stale();
 	test_bs_mode_cleared();
 	test_rx_resync();
 	test_cc_any();

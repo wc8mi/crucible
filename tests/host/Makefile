@@ -168,6 +168,20 @@ TESTS   += m17TxTest
 m17TxTest: m17TxTest.c $(M17) $(M17RX) $(wildcard $(CORE)/m17/*.h) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17TxTest.c $(M17) $(M17RX) $(FEC) -lm
 
+# D-STAR DV receive (core/dstar): the header against DM32-nxdn-p25's encoder and through bit errors, the stream, D-PRS,
+# the mbe2400 frame in D-STAR's channel order
+DSTAR   := $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_data.c
+TESTS   += dstarTest
+dstarTest: dstarTest.c $(DSTAR) $(wildcard $(CORE)/dstar/*.h) $(FEC) $(APRSLIB) $(NMEALIB) $(CORE)/mbe/mbe2400_frame.c
+	$(CC) $(CFLAGS) -Wshadow -DCONFIG_APRS=1 -DCONFIG_POSITION=1 -o $@ dstarTest.c $(DSTAR) $(FEC) $(APRSLIB) $(NMEALIB) \
+		$(CORE)/mbe/mbe2400_frame.c -lm
+# D-STAR receive: the engine through the framer and the session, whole transmissions on a made-up provider
+TESTS   += dstarEngineTest
+DSTARRX := $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/dstar/dstar_engine.c $(CORE)/air/air_voice.c \
+	$(CORE)/air/air_session.c $(CORE)/air/air_framer.c
+dstarEngineTest: dstarEngineTest.c $(DSTARRX) $(wildcard $(CORE)/dstar/*.h) $(FEC)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dstarEngineTest.c $(DSTARRX) $(FEC) -lm
+
 # M17 voice and the Codec 2 benchmark (core/m17), on codec2-fixed-point: this tree's submodule, else
 # RFOUNDRY_THIRD_PARTY's (docs/dev/building.md "Worktrees")
 C2      := $(if $(wildcard $(ROOT)/third_party/codec2-fixed-point/src/codec2_fxp.c),$(ROOT)/third_party,$(RFOUNDRY_THIRD_PARTY))/codec2-fixed-point
@@ -220,7 +234,7 @@ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard 
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -o $@ p25TrunkTest.c $(P25TRUNK) -lm
 
 # The P25 voice path: engine frames through the full-rate decoder to PCM blocks (core/p25/p25Voice.c)
-TESTS   += p25VoiceTest p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest
+TESTS   += p25VoiceTest p25Voice2400Test p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest micMeterTest micAutoTest noiseFloorTest sharedCodeTest sharedCodeTestNoMbe
 p25VoiceLevelTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/dsp/tx_level.h $(MBE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 # Diagnostic leveling remains available with transmit AGC and DC removal compiled out.
@@ -228,8 +242,26 @@ p25VoiceParrotTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audi
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=0 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=0 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 digitalAgcTest: digitalAgcTest.c $(CORE)/radio/digital_agc.h $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/tx_level.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_RX_AGC=1 '-DBOARDS_DIR="$(ROOT)/boards"' -o $@ digitalAgcTest.c $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c -lm
+noiseFloorTest: noiseFloorTest.c $(CORE)/radio/noise_floor.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ noiseFloorTest.c
+micMeterTest: micMeterTest.c $(CORE)/dsp/mic_meter.h $(CORE)/dsp/dc_block.h $(CORE)/dsp/speech_meter.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ micMeterTest.c -lm
+micAutoTest: micAutoTest.c $(CORE)/audio/mic_auto.c $(CORE)/audio/mic_auto.h $(CORE)/dsp/speech_meter.h $(ROOT)/hal/hal_radio.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_MIC_AUTO=1 -o $@ micAutoTest.c $(CORE)/audio/mic_auto.c -lm
+# Code shared to save flash gives the same bits: the APRS modem on the MBE core's sine table (and on its own, the MBE
+# core off), the AMBE Golay codes on core/fec's decoder
+SHARED  := $(CORE)/aprs/afsk.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/ax25.c $(CORE)/dmr/ambe/ambeFec.c
+sharedCodeTest: sharedCodeTest.c $(SHARED) $(CORE)/mbe/mbe_tab.c $(CORE)/fec/golay_fix.h
+	$(CC) $(CFLAGS) -O2 -Wshadow -DCONFIG_P25=1 -o $@ sharedCodeTest.c $(SHARED) $(CORE)/mbe/mbe_tab.c -lm
+sharedCodeTestNoMbe: sharedCodeTest.c $(SHARED) $(CORE)/fec/golay_fix.h
+	$(CC) $(CFLAGS) -O2 -Wshadow -DCONFIG_P25=0 -o $@ sharedCodeTest.c $(SHARED) -lm
+
 txLevelTest: txLevelTest.c $(CORE)/dsp/dc_block.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/mic_gain.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ txLevelTest.c -lm
+# The same with the 2400 bit/s decoder D-STAR's voice takes (p25VoiceBegin2400)
+p25Voice2400Test: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(MBE2400) $(FEC) $(wildcard $(CORE)/mbe/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_MBE2400=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) $(MBE2400) $(FEC) -lm
+
 p25VoiceTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(MBE) $(wildcard $(CORE)/mbe/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 P25VIEW := p25ViewTest.c $(CORE)/debuglink/debuglink_view_p25.c $(CORE)/debuglink/dl_fmt.c
@@ -244,7 +276,7 @@ fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
 
 # The soft modem's receiver on a modeled tap, alone and under the framer and the P25 receive hooks
 TESTS   += airSoftmodemTest
-airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/radio/tones.c $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h $(M17) $(CORE)/m17/m17_call.c $(wildcard $(CORE)/m17/*.h)
+airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/radio/tones.c $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h $(M17) $(CORE)/m17/m17_call.c $(wildcard $(CORE)/m17/*.h) $(CORE)/dstar/dstar_air.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_AIR_RX_ADAPT=1 -DCONFIG_M17=1 -o $@ airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_framer.c $(P25) $(FEC) $(M17) $(CORE)/m17/m17_call.c -lm
 
 airFramerTest: airFramerTest.c $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/air/air_syms.h $(ROOT)/hal/hal_air.h
@@ -300,6 +332,28 @@ APRSLIB := $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/a
 aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm
 
+# The MDC-1200 burst (core/mdc): CRC and frame, and the encoder through the 1200 baud modulator into the decoder at
+# each receive rate a board gives
+TESTS   += mdc1200Test
+# The debug link's mdc.* keys, built with send and decode, send only, and neither
+MDCVIEW := mdcViewTest.c $(CORE)/debuglink/debuglink_view_mdc.c $(CORE)/debuglink/dl_fmt.c
+TESTS   += mdcViewTest mdcViewTxTest mdcViewOffTest
+mdcViewTest: $(MDCVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/radio.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -o $@ $(MDCVIEW)
+mdcViewTxTest: $(MDCVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/radio.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=0 -o $@ $(MDCVIEW)
+mdcViewOffTest: $(MDCVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/radio.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_MDC1200=0 -DCONFIG_MDC1200_RX=0 -o $@ $(MDCVIEW)
+mdc1200Test: mdc1200Test.c $(CORE)/mdc/mdc1200.c $(CORE)/mdc/mdc1200.h $(APRSLIB) $(CORE)/aprs/afsk.h
+	$(CC) $(CFLAGS) -o $@ mdc1200Test.c $(CORE)/mdc/mdc1200.c $(APRSLIB) -lm
+# UTM from a position, against PROJ (core/position/utm.c)
+TESTS   += utmTest
+utmTest: utmTest.c $(CORE)/position/utm.c $(CORE)/position/utm.h
+	$(CC) $(CFLAGS) -DCONFIG_GPS_UTM=1 -o $@ utmTest.c $(CORE)/position/utm.c
+run: run-utm
+run-utm: utmTest
+	./utmTest
+
 # Maidenhead locators (core/position/maidenhead.c)
 TESTS   += maidenheadTest
 maidenheadTest: maidenheadTest.c $(CORE)/position/maidenhead.c $(CORE)/position/maidenhead.h
@@ -335,6 +389,8 @@ run: $(TESTS)
 	./nxdnTest | tail -1
 	./nxdnEngineTest | tail -1
 	./ysfTest | tail -1
+	./dstarTest | tail -1
+	./dstarEngineTest | tail -1
 	./m17Test | tail -1
 	./m17EngineTest | tail -1
 	./m17TxTest | tail -1
@@ -342,11 +398,17 @@ run: $(TESTS)
 	./codec2RefTest | tail -1
 	./p25TrunkTest
 	./p25VoiceTest
+	./p25Voice2400Test
 	./p25VoiceLevelTest
 	./p25VoiceCodecTest
 	./p25VoiceParrotTest
 	./p25ViewTest
 	./txLevelTest
+	./micMeterTest
+	./micAutoTest
+	./noiseFloorTest
+	./sharedCodeTest
+	./sharedCodeTestNoMbe
 	./hrc6000AirTest
 	./radioKeysTest
 	./zoneShareTest
@@ -358,6 +420,10 @@ run: $(TESTS)
 	./ipGatewayTestAir440
 	./sfrTest
 	./aprsTest
+	./mdc1200Test
+	./mdcViewTest
+	./mdcViewTxTest
+	./mdcViewOffTest
 	$(PYTHON) satelliteTleTest.py
 ifneq ($(TSHARK),)
 	@# Independent check of the frames the gateway sent: no malformed packets or bad checksums
@@ -389,8 +455,8 @@ T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/co
 RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
            $(CORE)/codeplug/zone_settle.c \
-           $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(T3RADIO)
-RCORE   := $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
+           $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(CORE)/radio/tone_search.c $(T3RADIO)
+RCORE   := $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/mic_test.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
            $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c \
            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c $(CORE)/radio/radio_aes.c sim/dmr_sim_modem.c $(CORE)/dmr/dmrData.c $(CORE)/dmr/dmrDataService.c \
            $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmr_emergency.c $(CORE)/radio/morse.c $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/dmrAirQueue.c \
@@ -407,7 +473,7 @@ RCORE   := $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c radioCoreTest.c $(COR
 radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                $(CORE)/ui/ui_svc.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_SATELLITE_TLE=1 -o $@ $(RCORE) -lm
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -o $@ $(RCORE) -lm
 
 # The same with the DMR VFO off (CONFIG_VFO_DMR=0): the VFO stays analog and nothing about it changes
 TESTS   += radioCoreTestNoVfoDmr
@@ -464,7 +530,7 @@ radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
                       $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h) \
                       $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -o $@ $(RCP25NX) -lm
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -DCONFIG_MIC_TEST=1 -o $@ $(RCP25NX) -lm
 
 # Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR
 # included, and the air modes with DMR
@@ -494,7 +560,26 @@ radioCoreTestM17: $(RCM17) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/
                   $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/m17/*.h) $(wildcard $(CORE)/ysf/*.h) $(wildcard $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -I$(C2)/include -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 \
-		-DCONFIG_AIR_RAW=1 -o $@ $(RCM17) -lm
+		-DCONFIG_AIR_RAW=1 -DCONFIG_SATELLITE_TLE=1 -o $@ $(RCM17) -lm
+
+# D-STAR receive (docs/spec/dstar.md 9) on the air modes' build: the engine, the stream, the 2400 bit/s voice decoder
+TESTS   += radioCoreTestDstar
+RCDSTAR := $(RCAIR) $(CORE)/radio/radio_dstar.c $(CORE)/radio/radio_dstar_mem.c $(CORE)/dstar/dstar_engine.c \
+           $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_stream.c $(CORE)/debuglink/debuglink_view_dstar.c $(MBE2400)
+radioCoreTestDstar: $(RCDSTAR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/dstar/*.h) $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/mbe/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 \
+		-DCONFIG_AIR_RAW=1 -o $@ $(RCDSTAR) -lm
+
+# Every air mode on a board whose beeps can't sound on air (CAP_BEEP_NOT_ON_AIR): the talk permit before keying, in a
+# hold, as DMR plays it. Only the air modes' tones run (RCT_AIR_HOLD_ONLY)
+TESTS   += radioCoreTestAirHold
+radioCoreTestAirHold: $(RCM17) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                  $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/m17/*.h) $(wildcard $(CORE)/ysf/*.h) $(wildcard $(CORE)/air/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -I$(C2)/include -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 \
+		-DCONFIG_AIR_RAW=1 -DRCT_EXTRA_CAPS=CAP_BEEP_NOT_ON_AIR -DRCT_AIR_HOLD_ONLY=1 -o $@ $(RCM17) -lm
 
 # The same with APRS: what the data service hears goes into the station list (a DMR APRS position, docs/spec/aprs.md 8.2)
 TESTS   += radioCoreTestAprs
@@ -561,7 +646,7 @@ roamTest: $(ROAMT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h
 TESTS   += aprsRadioTest
 FMONLY  := -DCONFIG_DMR=0 -DCONFIG_DMR_PRIVACY=0 -DCONFIG_DMR_TALKER_ALIAS=0 -DCONFIG_DMR_SMS=0 -DCONFIG_DMR_ARS=0 \
            -DCONFIG_DMR_LRRP=0 -DCONFIG_DMR_SIGNALING=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=0 -DCONFIG_HOTSPOT=0
-APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(CORE)/radio/tx_limit.c $(CORE)/radio/ref_trim.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c \
+APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(CORE)/radio/tx_limit.c $(CORE)/radio/tone_search.c $(CORE)/radio/ref_trim.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c \
            $(CORE)/radio/vibe.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c $(CORE)/codeplug/zone_settle.c \
            $(CORE)/radio/battery.c $(CORE)/radio/morse.c $(CORE)/settings/settings.c $(CORE)/storage/storage.c \
            $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c $(CORE)/aprs/aprs.c $(CORE)/aprs/aprs_ax25.c $(CORE)/aprs/aprs_dmr.c $(CORE)/aprs/aprs_host.c $(APRSLIB) \
@@ -570,6 +655,11 @@ APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
 
 aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -o $@ $(APRSRT) -lm
+
+# The same with the MDC-1200 PTT ID (multi-mode derivative, core/mdc): its bursts go out through the same sender
+TESTS   += aprsRadioMdcTest
+aprsRadioMdcTest: $(APRSRT) $(CORE)/mdc/mdc1200.c $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h) $(wildcard $(CORE)/mdc/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_MDC1200=1 -o $@ $(APRSRT) $(CORE)/mdc/mdc1200.c -lm
 
 # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
 TESTS   += radioListenBandsTest
@@ -591,7 +681,14 @@ TESTS   += keyassignTest
 KEYASSIGN_BOARDS := $(wildcard $(ROOT)/boards/*/board.c)
 keyassignTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h $(CORE)/input/input_engine.c $(KEYASSIGN_BOARDS)
 	$(CC) $(CFLAGS) $(CORE_HAL) '-DBOARD_IDS=$(foreach f,$(KEYASSIGN_BOARDS),"$(notdir $(patsubst %/,%,$(dir $(f))))",)' \
-		-o $@ keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c
+		-DCONFIG_SATELLITE_TLE=1 -o $@ keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/input_engine.c \
+		$(CORE)/input/input_forward.c
+# The same without satellite tracking: Satellite is not offered and a stored one reads as Default
+TESTS   += keyassignNoSatTest
+keyassignNoSatTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h $(CORE)/input/input_engine.c $(KEYASSIGN_BOARDS)
+	$(CC) $(CFLAGS) $(CORE_HAL) '-DBOARD_IDS=$(foreach f,$(KEYASSIGN_BOARDS),"$(notdir $(patsubst %/,%,$(dir $(f))))",)' \
+		-DCONFIG_SATELLITE_TLE=0 -o $@ keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/input_engine.c \
+		$(CORE)/input/input_forward.c
 
 # The rotary encoder's quadrature decoder (drivers/input/quadrature), shared by the boards
 quadratureTest: quadratureTest.c $(ROOT)/drivers/input/quadrature/quadrature.c $(ROOT)/drivers/input/quadrature/quadrature.h
@@ -627,9 +724,10 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
-          rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest backlightRampTest
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestDstar radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
+          rx2LinkTest keyassignTest keyassignNoSatTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest backlightRampTest
 	./aprsRadioTest
+	./aprsRadioMdcTest
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr
 	./radioCoreTestNoAm
@@ -639,6 +737,8 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./radioCoreTestP25Nxdn
 	./radioCoreTestAir
 	./radioCoreTestM17
+	./radioCoreTestDstar
+	./radioCoreTestAirHold
 	./radioCoreTestP25T
 	./radioCoreTestAprs
 	./radioCoreTestAprsDmr
@@ -654,6 +754,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./resampleTest
 	./rx2LinkTest
 	./keyassignTest
+	./keyassignNoSatTest
 	./volumePotTest
 	./powerSwitchTest
 	./powerKeyTest
@@ -664,10 +765,14 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 
 # The read-only codeplug (open-firmware layout and built-in channels), on fake flash images
 FLASH_HAL := -I$(ROOT)/hal -Wshadow
-TESTS   += codeplugTest
+TESTS   += codeplugTest codeplugTestNoMdc
 
 codeplugTest: codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/codeplug/dmr_iddb.h $(CORE)/storage/storage.c
-	$(CC) $(CFLAGS) $(FLASH_HAL) -o $@ codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c -lm
+	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_MDC1200=1 -o $@ codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c -lm
+
+# The same without MDC-1200: an FM channel's signaling ID bytes stay as they are (codeplug.c)
+codeplugTestNoMdc: codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/codeplug/dmr_iddb.h $(CORE)/storage/storage.c
+	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_MDC1200=0 -o $@ codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c -lm
 
 # The text editor's Back: one character per press, a Chinese name by its three UTF-8 bytes (core/ui/text_edit.h)
 TESTS += textEditTest
@@ -686,10 +791,12 @@ codeplugNoCompactTest: codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codepl
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_IDDB_COMPACT=0 -o $@ codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c -lm
 
 # The power byte on 2-, 3- and 9-level radios
-TESTS   += codeplugPower2Test codeplugPower3Test codeplugPower9Test
+TESTS   += codeplugPower2Test codeplugPower3Test codeplugPower6Test codeplugPower9Test codeplugPowerBytesTest
 
 codeplugPower%Test: codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DPOWER_COUNT=$* -o $@ codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
+codeplugPowerBytesTest: codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
+	$(CC) $(CFLAGS) $(FLASH_HAL) -DPOWER_COUNT=5 -DPOWER_BYTES -o $@ codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
 
 # The calibration curve every board's reader shares
 TESTS   += calCurveTest sqlRssiTest
@@ -700,11 +807,14 @@ sqlRssiTest: sqlRssiTest.c $(CORE)/radio/sql_rssi.c $(CORE)/radio/sql_rssi.h $(C
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ sqlRssiTest.c $(CORE)/radio/sql_rssi.c
 
 run: run-flash
-run-flash: codeplugTest codeplugNoCompactTest calCurveTest sqlRssiTest codeplugPower2Test codeplugPower3Test codeplugPower9Test
+run-flash: codeplugTest codeplugTestNoMdc codeplugNoCompactTest calCurveTest sqlRssiTest codeplugPower2Test codeplugPower3Test codeplugPower6Test codeplugPower9Test codeplugPowerBytesTest
 	./codeplugPower2Test
 	./codeplugPower3Test
+	./codeplugPower6Test
 	./codeplugPower9Test
+	./codeplugPowerBytesTest
 	./codeplugTest
+	./codeplugTestNoMdc
 	./codeplugNoCompactTest
 	./calCurveTest
 	./sqlRssiTest
@@ -813,7 +923,7 @@ ifneq ($(filter i18n-failed,$(shell python3 $(ROOT)/tools/i18n.py --gen $(LANG_H
 $(error tools/i18n.py --gen failed (above))
 endif
 # UI drawing: text helpers, changed-row flushing, Home and quick settings at each display class (out/*.ppm to look at)
-UI      := $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
+UI      := $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/mic_auto.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
            $(CORE)/dmr/trunk/t3_sys.c
 TESTS   += gfxTest
 
@@ -852,18 +962,18 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/position/utm.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
-           $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
+           $(CORE)/support/support_info.c $(CORE)/input/keyassign.c sim/ui_sim.c sim/ui_png.c
 # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(firstword $(wildcard $(ROOT)/MAINTAINERS) $(ROOT)/AUTHORS) $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
-           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE
+           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE -DCONFIG_MIC_TEST=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(CORE)/dsp/speech_meter.h $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
-TESTS   += uiFlowTestSatellite uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter
+TESTS   += uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter
 
 uiFlowTestNoSignalMeter: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_SIGNAL_METER=0 -o $@ uiFlowTest.c $(UIAPP) -lz
@@ -873,7 +983,12 @@ uiFlowTestNoPowerMenu: uiFlowTest.c $(UIDEPS)
 
 
 uiFlowTest: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+
+# ... and with MDC-1200 PTT ID: the FM signaling ID rows in the channel editor, the setting, and the caller's ID on Home
+TESTS   += uiFlowTestMdc
+uiFlowTestMdc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 TESTS   += uiFlowTestP25NoAgc
 uiFlowTestP25NoAgc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
@@ -894,6 +1009,8 @@ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 		-DCONFIG_AM_RX=0 -o $@ \
 		uiFlowTest.c $(UIAPP) -lz
 
+uiFlowTestTsq: uiFlowTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -DCONFIG_SQL_TONE_HOLD=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
@@ -901,8 +1018,8 @@ uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
 UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z A-Z)=1)
 uiSim: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 \
-		-o $@ uiSim.c $(UIAPP) $(CJK) -lz
+	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
+		-DCONFIG_MIC_AUTO=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 uiSimParrot: uiSim.c $(UIDEPS) $(CJK) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_P25_PARROT=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
@@ -936,8 +1053,8 @@ UI_GALLERY_COLORS ?= $(or $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*
 # The same with every air mode (CONFIG_NXDN, CONFIG_YSF, CONFIG_M17): the gallery's dual watch calls in those modes,
 # kept out of uiSim so its other screens stay as they are
 uiSimAir: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 \
-		-DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_M17=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
+		-DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 ui-gallery: uiSim uiSimParrot uiSimAir
 	rm -rf $(ROOT)/docs/ux/screens/*/
@@ -950,7 +1067,7 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestSatellite uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiSim beepReel
+run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiSim beepReel
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -961,9 +1078,11 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 	./uiFlowTestNoCallerLookup
 	./uiFlowTestP25NoAgc
 	./uiFlowTestNoColor
+	./uiFlowTestMdc
 	./uiFlowTestNoPowerMenu
 	./uiFlowTestNoSignalMeter
 	./uiFlowTestSatellite
+	./uiFlowTestTsq
 	./uiSim --layout
 	./beepReel --out out/beep-reel --no-frames > /dev/null	# checks every beep has a scene and the scenes still run
 .PHONY: run-ui ui-gallery ui-sheets
@@ -1040,6 +1159,21 @@ run-hwopt: hwoptTest hwoptTestNone
 	./hwoptTest
 	./hwoptTestNone
 .PHONY: run-hwopt
+
+# The debug link's PATUNE (transmit power tuning) against a fake board, and against a board without tuning
+TESTS   += paTuneDlTest paTuneDlTestNone
+PATUNET  := paTuneDlTest.c $(CORE)/debuglink/debuglink_patune.c $(CORE)/debuglink/dl_fmt.c
+PATUNET_H := $(ROOT)/hal/hal_pa_tune.h $(ROOT)/hal/board.h $(CORE)/debuglink/debuglink.h $(CORE)/debuglink/debuglink_proto.h
+paTuneDlTest: $(PATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(PATUNET)
+paTuneDlTestNone: $(PATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DPATUNE_NONE_BOARD -o $@ $(PATUNET)
+
+run: run-patune
+run-patune: paTuneDlTest paTuneDlTestNone
+	./paTuneDlTest
+	./paTuneDlTestNone
+.PHONY: run-patune
 # The support info (core/support, docs/spec/support-info.md): SHA-256, the image hash, the hardware lines and the debug
 # link's SUPPORT command, English only (no catalogs linked)
 TESTS   += supportInfoTest
@@ -1053,6 +1187,12 @@ run-support: supportInfoTest
 	./supportInfoTest
 .PHONY: run-support
 # The reference trim setting (core/radio/ref_trim.c): clamped, rounded to 100 ppb, to the board's hook
+TESTS   += toneSearchTest
+toneSearchTest: toneSearchTest.c $(CORE)/radio/tone_search.c $(CORE)/radio/tone_search.h $(CORE)/radio/tones.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ toneSearchTest.c $(CORE)/radio/tone_search.c $(CORE)/radio/tones.c
+run: run-tonesearch
+run-tonesearch: toneSearchTest
+	./toneSearchTest
 TESTS   += refTrimTest
 refTrimTest: refTrimTest.c $(CORE)/radio/ref_trim.c $(CORE)/radio/ref_trim.h $(ROOT)/hal/hal_radio.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ refTrimTest.c $(CORE)/radio/ref_trim.c
@@ -1656,10 +1796,14 @@ endif
 
 # The sector journal and the settings store on a simulated NOR flash, with power cuts at every point of a write
 STORE   := $(CORE)/storage/storage.c $(CORE)/settings/settings.c sim/sim_flash.c
-TESTS   += settingsTest
+TESTS   += settingsTest settingsPowerBytesTest
 
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
+
+# The same with a board that set power_bytes (board.h): stored power levels remapped through the table, not reset
+settingsPowerBytesTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DPOWER_BYTES -o $@ settingsTest.c $(STORE)
 
 # Crucible's audio defaults after a firmware change, through settings_init: the switch on, a fixed commit
 TESTS   += settingsFwTest
@@ -1667,8 +1811,9 @@ settingsFwTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=1 -DRFOUNDRY_GIT_ID=0x12abcdefu -o $@ settingsFwTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest settingsFwTest digitalAgcTest spiNorTest spiNandTest nandSectorsTest
+run-settings: settingsTest settingsPowerBytesTest settingsFwTest digitalAgcTest spiNorTest spiNandTest nandSectorsTest
 	./settingsTest
+	./settingsPowerBytesTest
 	./settingsFwTest
 	./digitalAgcTest
 	./spiNorTest
@@ -1835,6 +1980,17 @@ run-m17cp: m17CodeplugTest
 	./m17CodeplugTest
 .PHONY: run-m17cp
 
+TESTS   += dstarCodeplugTest
+DSTARCP := $(CPTAG) $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c $(CORE)/dstar/dstar_codeplug.c
+
+dstarCodeplugTest: dstarCodeplugTest.c $(DSTARCP) $(wildcard $(CORE)/codeplug/*.h $(CORE)/dstar/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -o $@ dstarCodeplugTest.c $(DSTARCP)
+
+run: run-dstarcp
+run-dstarcp: dstarCodeplugTest
+	./dstarCodeplugTest
+.PHONY: run-dstarcp
+
 # Zone editing (core/codeplug/zone_edit.c) on the real codeplug over a simulated flash: add, move, remove, copy,
 # rename, delete, a new channel added in one step, the limits
 ZEDIT   := $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/codeplug/zone_settle.c $(CPEDIT) \
@@ -1907,11 +2063,12 @@ TESTS   += cpsSim
 SIMDL   := $(CPSF) $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/debuglink_iddb.c $(CORE)/debuglink/dl_fmt.c \
 	   $(CORE)/debuglink/debuglink_view_power.c $(CORE)/ysf/ysf_codeplug.c $(CORE)/codeplug/codeplug_records.c \
 	   $(CORE)/codeplug/codeplug_talk.c $(CORE)/p25/p25_codeplug.c $(CORE)/nxdn/nxdn_codeplug.c $(CORE)/m17/m17_codeplug.c \
-	   $(CORE)/m17/m17_addr.c
+	   $(CORE)/m17/m17_addr.c $(CORE)/dstar/dstar_codeplug.c
 # --detail prints each mode's channels as the radio reads them (the codeplug regression check's dump)
-SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_M17=1
+SIMYSF  := -DCONFIG_AIR=1 -DCONFIG_YSF=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_M17=1 \
+           -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1
 
-cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h $(CORE)/ysf/*.h $(CORE)/m17/*.h)
+cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/settings/*.h $(CORE)/storage/*.h $(CORE)/ysf/*.h $(CORE)/m17/*.h $(CORE)/dstar/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) -o $@ cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
 
 # The codeplug regression check's dump (site/tests/cpcheck.test.mjs) under the address and undefined-behavior
@@ -1921,11 +2078,14 @@ cpsSim: cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c $(wildcard $(CORE)/
 CPDUMP_SAN := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 CPDUMP_SRC := cpsSim.c $(CPS) $(SIMDL) $(CORE)/codeplug/dmr_iddb.c
 
-cpsSim-san: $(CPDUMP_SRC) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h $(CORE)/nxdn/*.h $(CORE)/m17/*.h)
+cpsSim-san: $(CPDUMP_SRC) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h $(CORE)/nxdn/*.h $(CORE)/m17/*.h $(CORE)/dstar/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(SIMYSF) $(CPDUMP_SAN) -o $@ $(CPDUMP_SRC)
 
-cpsSim-no-%: $(CPDUMP_SRC) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h $(CORE)/nxdn/*.h $(CORE)/m17/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 $(filter-out -DCONFIG_$*%,$(SIMYSF)) -DCONFIG_$*=0 \
+# D-STAR plays its voice through P25's path, so P25 off takes it along too
+CPDUMP_DEPS = $(if $(filter P25,$*),DSTAR)
+cpsSim-no-%: $(CPDUMP_SRC) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h $(CORE)/nxdn/*.h $(CORE)/m17/*.h $(CORE)/dstar/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP=0 \
+		$(filter-out -DCONFIG_$*% $(CPDUMP_DEPS:%=-DCONFIG_%%),$(SIMYSF)) -DCONFIG_$*=0 $(CPDUMP_DEPS:%=-DCONFIG_%=0) \
 		$(CPDUMP_SAN) -o $@ $(CPDUMP_SRC)
 
 # cpsSim as one real radio (site/tests/fixtures.py): SIM_RADIO_H its generated header (name, flash map, power levels,
@@ -2045,7 +2205,7 @@ endif
 # engine and the radio core; tshark checks netSvcTest.pcap
 NETSVC  := netSvcTest.c netSvcCases.c $(CORE)/net/net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/net/tcp.c $(CORE)/net/kiss_tcp.c $(CORE)/aprs/kiss.c \
            $(CORE)/net/http.c $(CORE)/net/radio_ctl.c $(CORE)/net/rigctld.c $(CORE)/net/aprsis.c $(CORE)/net/webctl.c $(CORE)/net/ws.c \
-           $(CORE)/dmr/ipGateway.c $(CORE)/debuglink/dl_fmt.c $(DATA)
+           $(CORE)/dmr/ipGateway.c $(CORE)/debuglink/dl_fmt.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(DATA)
 TESTS   += netSvcTest
 
 netSvcTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h

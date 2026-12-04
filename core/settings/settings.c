@@ -37,6 +37,11 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
 _Static_assert(offsetof(settings_t, ref_trim_vhf_ppb) == 458, "ref_trim_vhf_ppb: the P25 block's reserved bytes");
+_Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offset (Crucible)");
+_Static_assert(offsetof(settings_t, mic_auto) == 461, "Mic input Auto offset (Crucible)");
+_Static_assert(SETTINGS_MIC_AUTO_STEP_BIAS == -HAL_MIC_INPUT_MIN && HAL_MIC_INPUT_MAX + SETTINGS_MIC_AUTO_STEP_BIAS <=
+	       (int)SETTINGS_MIC_AUTO_STEP_MASK, "Mic input Auto step range");
+_Static_assert(offsetof(settings_t, fm_flags) == 463, "FM flags offset (Crucible): byte 463 is free in 0.10.0 too");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
 _Static_assert(offsetof(settings_t, agc_marker) == 424, "Digital AGC block offset (Crucible)");
@@ -52,7 +57,9 @@ _Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (
 _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 460, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, mdc_id) == 464 && offsetof(settings_t, mdc_when) == 466, "MDC-1200 block (Crucible)");
+_Static_assert(offsetof(settings_t, sql_floor) == 468, "the squelch floors (Crucible)");
+_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -68,6 +75,12 @@ static bool held;			// settings_hold: nothing is saved until settings_release
 #else
 #define held	false
 #endif
+
+// The FM flags before the user chooses (byte 463): the board's Experimental squelch default, marked as set
+static uint8_t fm_flags_default(void)
+{
+	return (uint8_t)(SETTINGS_FM_SET | (board.sql_tone_hold_default ? SETTINGS_FM_TONE_HOLD : 0u));
+}
 
 void settings_defaults(settings_t *s)
 {
@@ -95,6 +108,7 @@ void settings_defaults(settings_t *s)
 	s->satellite_index = SETTINGS_UNSET8;
 	s->power_levels = board.power_count;
 	s->aes_migration = SETTINGS_AES_READY;
+	s->fm_flags = fm_flags_default();
 	s->agc_marker = SETTINGS_AGC_MARKER;	// both switches On; marked, so a manual value saved later is kept
 	s->nxdn_marker = SETTINGS_NXDN_MARKER;	// 4800 bit/s, RX any RAN, TX RAN 1, group 1
 	s->nxdn_tx_ran = SETTINGS_NXDN_TX_RAN;
@@ -103,13 +117,35 @@ void settings_defaults(settings_t *s)
 	s->p25_nac = SETTINGS_P25_NAC;
 	s->p25_tg = SETTINGS_P25_TG;
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
+	s->mic_auto = settings_mic_auto_byte(true, 0);	// Auto, from the board's level
+}
+
+// A stored level of a record with old_count levels, on a board with power_bytes (board.h): through the byte it had on
+// the ten-step scale, spread over the old levels, to the highest new level not above it. SETTINGS_UNSET8 stays
+static uint8_t power_remap(uint8_t level, uint8_t old_count)
+{
+	if (level == SETTINGS_UNSET8 || level >= old_count) {
+		return SETTINGS_UNSET8;
+	}
+	return board_power_level(board_power_spread_byte(level, old_count));
 }
 
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a
-// higher power now than the one chosen: back to the defaults, which the radio shows, instead of a guess
+// higher power now than the one chosen. A board that set power_bytes for its old levels keeps each choice at the
+// same power or the next lower one; any other goes back to the defaults, which the radio shows, instead of a guess
 static void power_levels_check(settings_t *s)
 {
 	if (s->power_levels == board.power_count) {
+		return;
+	}
+	uint8_t old = s->power_levels;
+	if (board.power_bytes != NULL && old != 0u && old <= 10u) {
+		s->vfo_power = power_remap(s->vfo_power, old);
+		s->vfo2_power = power_remap(s->vfo2_power, old);
+		s->master_power = power_remap(s->master_power, old);
+		uint8_t a = s->aprs_power == 0u ? SETTINGS_UNSET8 : power_remap((uint8_t)(s->aprs_power - 1u), old);
+		s->aprs_power = a == SETTINGS_UNSET8 ? 0u : (uint8_t)(a + 1u);
+		s->power_levels = board.power_count;
 		return;
 	}
 	s->vfo_power = SETTINGS_UNSET8;
@@ -252,7 +288,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
 	if ((s->ysf_vfo & SETTINGS_YSF_VOICE) == SETTINGS_YSF_VOICE)
 		s->ysf_vfo &= (uint8_t)~SETTINGS_YSF_VOICE;	// 3 is no mode: DN
-	s->nxdn_flags &= SETTINGS_NXDN_9600;
+	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK;
 	if (s->nxdn_rx_ran > SETTINGS_NXDN_RAN_MAX)
 		s->nxdn_rx_ran = 0;
 	if (s->nxdn_tx_ran > SETTINGS_NXDN_RAN_MAX)
@@ -284,6 +320,26 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 // marked in RAM as the NXDN block; a marked one has each value out of range read as its default
 static void p25_block_check(settings_t *s, size_t bytes)
 {
+	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
+		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
+		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
+	}
+	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
+		s->mic_auto = 0;
+	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
+	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
+	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))
+		s->mic_auto = settings_mic_auto_byte(s->mic_input == 0, 0);
+	else
+		s->mic_auto = settings_mic_auto_byte((s->mic_auto & SETTINGS_MIC_AUTO_ON) != 0,
+						     settings_mic_auto_step(s->mic_auto));
+	if (bytes < offsetof(settings_t, fm_flags) + sizeof s->fm_flags || s->p25_marker != SETTINGS_P25_MARKER) {
+		s->fm_flags = 0;	// before it, or another firmware's byte
+	}
+	if (!(s->fm_flags & SETTINGS_FM_SET)) {
+		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
+	}
+	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
@@ -297,8 +353,9 @@ static void p25_block_check(settings_t *s, size_t bytes)
 			s->p25_tg = SETTINGS_P25_TG;
 	}
 	// The VHF trim (radio-features.md 6.1): a record from before it had one trim for every band, which VHF keeps.
-	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress its own
-	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS)) |
+	// Hold Up/Down keeps its bits (3 reads as Scan), Click suppress, Speaker and Knob their own
+	s->trim_flags = (uint8_t)((s->trim_flags & (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | SETTINGS_SPEAKER_MASK |
+						  SETTINGS_KNOB_MASK)) |
 				  (settings_hold_updown_of(s->trim_flags) << SETTINGS_HOLD_UPDOWN_SHIFT));
 	if (!(s->trim_flags & SETTINGS_TRIM_VHF)) {
 		s->ref_trim_vhf_ppb = s->ref_trim_ppb;
@@ -443,6 +500,13 @@ settings_load_t settings_init(void)
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
+		live.mdc_when &= SETTINGS_MDC_WHEN_MASK;	// a shorter record left the defaults: none, off
+		live.mdc_roger = live.mdc_roger == 1u;	// 0 before it: off
+		for (unsigned b = 0; b < 2; b++) {	// a shorter record left 0: not set
+			if (live.sql_floor[b] < SETTINGS_SQL_FLOOR_LO || live.sql_floor[b] > SETTINGS_SQL_FLOOR_HI) {
+				live.sql_floor[b] = 0;
+			}
+		}
 	}
 	storage_unlock();
 	saved = live;
@@ -459,6 +523,9 @@ bool settings_fw_build_check(settings_t *s, uint32_t build)
 	s->accent |= SETTINGS_AUDIO_AGC;
 	s->agc_manual &= (uint8_t)~(SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL);
 	s->privacy_active = 0;	// DMR basic privacy off once, the key kept (ADR 009 6)
+	// Speaker back to none chosen: the board's default set (hal_speaker_set; radio-features.md 4.6). Nothing changes on
+	// a board with one speaker
+	s->trim_flags &= (uint8_t)~SETTINGS_SPEAKER_MASK;
 	s->fw_build[0] = (uint8_t)build;
 	s->fw_build[1] = (uint8_t)(build >> 8);
 	s->fw_build[2] = (uint8_t)(build >> 16);

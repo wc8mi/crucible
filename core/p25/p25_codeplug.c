@@ -103,14 +103,7 @@ static void talk_target(const channel_t *ch, uint32_t *target, bool *unit)
 	if (idx == 0u || !codeplug_contact(idx, &c)) {
 		return;
 	}
-	if (c.type == CONTACT_ALL_CALL) {
-		*target = P25_CP_TG_ALL;
-	} else if (c.type == CONTACT_PRIVATE) {
-		*target = c.id;
-		*unit = true;
-	} else if (c.id >= 1u && c.id <= 0xFFFFu) {
-		*target = c.id;
-	}
+	p25_cp_contact_target(&c, target, unit);
 }
 
 bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out)

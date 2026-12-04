@@ -70,6 +70,7 @@
 #define TC_LOCK_FLIPS		2u	// ... of which this many a slot apart (or three) with the TC changed
 #define TC_GAP_MAX		3u	// ... with at most two missed bursts between two of them
 #define TC_LOCK_WAIT_TICKS	33u	// an aligned start through a repeater waits this long for the lock (1 s)
+#define EMB_FRESH_TICKS		4u	// a late entry's embedded LC goes with a voice burst of its slot at most this many ticks later
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
 #define SYS_STUCK_US		50000u	// a system request pending this long with no handler run: its interrupt was lost
@@ -869,8 +870,12 @@ static void rx_burst(hrc7000_dmr_t *e)
 			b->payload[i] = e->dev->buf[C7_VOICE_RAM + i];
 		}
 		if (e->emb_pending & (1u << s.chip_slot)) {
-			memcpy(b->lc, e->emb_rx[s.chip_slot], 9);
-			b->lc_valid = true;
+			// Only with the voice burst right after it: an LC kept from a call that ended before any voice was
+			// taken on this slot (so no fade dropped it) must not name the next caller (lyra XE1POC's fork)
+			if ((uint32_t)(e->tick - e->emb_tick[s.chip_slot]) <= EMB_FRESH_TICKS) {
+				memcpy(b->lc, e->emb_rx[s.chip_slot], 9);
+				b->lc_valid = true;
+			}
 			emb_drop(e, s.chip_slot);
 		}
 		e->voice_chip_slot = (int8_t)s.chip_slot;
@@ -999,6 +1004,7 @@ void hrc7000_dmr_isr_sys(hrc7000_dmr_t *e)
 				for (uint8_t i = 0; i < 9; i++) {
 					e->emb_rx[s.chip_slot][i] = e->dev->buf[C7_RX_RAM + i];
 				}
+				e->emb_tick[s.chip_slot] = e->tick;
 				e->emb_pending |= (uint8_t)(1u << s.chip_slot);
 			}
 		}

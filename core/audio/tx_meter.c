@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 
+#include "audio/mic_auto.h"
 #include "dsp/speech_meter.h"
 
 #if CONFIG_RX_AGC
@@ -86,6 +87,7 @@ static int8_t whole_db(uint32_t power)
 
 void tx_meter_begin(void)
 {
+	mic_auto_begin();	// Mic input Auto sees the same raw mic, from the same three voice paths
 	mic_power = enc_power = 0;
 	speech_blocks = 0;
 	clipped = 0;
@@ -106,6 +108,7 @@ void tx_meter_block(const int16_t *mic, const int16_t *enc, unsigned n)
 	if (mic == NULL || enc == NULL || n == 0)
 		return;
 	mic_stats(mic, n);
+	mic_auto_block(mic, n);
 	unsigned peak = 0;
 	for (unsigned i = 0; i < n; i++) {
 		unsigned a = (unsigned)(mic[i] < 0 ? -(int32_t)mic[i] : mic[i]);

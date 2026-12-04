@@ -22,6 +22,8 @@ group. The radio saves each change immediately.
 | **Key repeat** | 120 ms |
 | **Up/Down on Home** | **Channel** |
 | **Hold Up/Down** | **Scan** |
+| **Knob** | **Channel** |
+| **Knob sticky** | **Off** |
 
 **Hold Up/Down** sets what occurs when you hold **Up** or **Down** on the Home screen:
 
@@ -29,11 +31,58 @@ group. The radio saves each change immediately.
 - **Fast step**: Hold the key to go through the channels quickly.
 - **Nothing**: Hold the key and nothing occurs.
 
+**Knob** sets what the knob does on the Home screen. The radio shows this setting when it has a channel knob, or when
+a side key does **Selector toggle**.
+
+- **Channel**: Turn the knob to go to the next channel. This is the default.
+- **Volume**: Turn the knob to change the volume. The radio shows this value only when it has no volume knob. To
+  change the channel with the knob, push **VOL** first. If **VOL** does **Selector toggle**, hold **VOL**. The knob changes the channel until you stop for 3 seconds or
+  push **Back**.
+- **Zone**: Turn the knob to go to the next zone. The radio shows **ZONE** on the status line.
+
+Set a side key to **Selector toggle** to change the job of the knob quickly. Push the key to go to the next job:
+**Channel**, **Volume**, then **Zone**. The radio shows **Knob: Channels**, **Knob: Volume** or **Knob: Zones**. On a
+radio with a knob, **Up** and **Down** on the Home screen change the channel for all knob jobs. On a radio without a
+knob, **Up** and **Down** on the Home screen do the knob job. This occurs only when **Up/Down on Home** is **Channel**.
+
+When you hold **Up** or **Down**, the radio does the **Hold Up/Down** job. Thus with **Scan**, a hold starts or stops a scan for all knob jobs.
+
+**Knob sticky** sets what occurs after you push **Selector toggle**. The radio shows this setting only when a side key
+does **Selector toggle**.
+
+On some radios, a side key does **Selector toggle** by default. On these radios, **VOL** does **Selector toggle**. Hold
+**VOL** to open the volume setting. You can set the key to a different job in **Settings > Keys**.
+
+- **Off**: Push **Back** on the Home screen to return to the **Knob** job. When the radio starts, the knob uses the
+  **Knob** setting. This is the default.
+- **On**: The job stays until you push **Selector toggle** again. The radio keeps the job when you turn it off.
+
+Set a side key to **Knob: zones** to go directly to the **Zone** job.
+
+Set a side key to **Satellite** to open the list of satellite passes. Refer to [Satellite](satellite.md).
+
+Set a side key to **Quick menu** to open the quick settings. Set a side key to **OK** to use it as the **OK** key. You
+can set **OK** for a push and for a hold.
+
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
 
 **Settings > Talk & listen > Default TX power** sets the power for the radio. On the Home screen, push **\***, then
-**1**, to select a power now. Hold **OK** to save the power in the channel.
+**1**, to select a power now. Hold **OK** to save the power in the channel. When you push the power key on the Home
+screen, the radio goes to the next power and shows the new power.
+
+{{boards/md9600}} has five power levels. The names are the same on the two bands.
+
+| Level | Power |
+|---|---|
+| -L | The minimum power, for a station that is very near you. About 100 mW on UHF and 250 mW on VHF. |
+| L | The factory 5 W row. |
+| M | The factory 10 W row. |
+| H | The factory 25 W row. |
+| H+ | The maximum power: 40 W or more. |
+
+The default is L. The power of a factory row is different on each radio and on each band. Measure the power with a
+wattmeter. Earlier versions had a 1 W level. A channel or a setting on 1 W is now on -L.
 
 ## Display
 <!-- requires: UI_COLOR -->
@@ -79,3 +128,7 @@ start at the old value.
 <!-- requires: DIAG -->
 
 Push **OK**, **6** and **7** to open **Diagnostics**. Push **\*** for the next page. Push **Back** to close.
+
+The third line shows the battery voltage and the battery level, for example **batt 7.6 V 84%**. On a radio that
+gets its power from a DC supply, the line shows the supply voltage, for example **supply 13.8 V**. If the radio
+cannot measure a voltage, this line is not there.

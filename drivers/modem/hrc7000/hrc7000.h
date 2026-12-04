@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 baseband (the modem inside the HR_C7000 SoC): register map, power-on set-up, FM modes, sub-audio, audio
 // paths and the internal audio codec (docs/spec/modem-hrc7000.md 2, 4, 5.1, 8; hardware-dm32.md 9).
 //
@@ -156,7 +157,8 @@ typedef struct {
 	uint32_t audio_ctl;		// shadow of AUDIO_CONTROL (the CPU's bits)
 	uint32_t subvoice;		// SUBVOICE_COEF before a TX tone (hrc7000_tx_tone)
 	bool tone_on;
-	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (the chip's reset value, set by power_on_init)
+	bool tone_dcs;			// DCS was on before the tone (hrc7000_tx_pair): back on after it
+	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (SUBAUDIO_DEV_NARROW, set by power_on_init)
 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
 	uint8_t tx_pre_on;		// here, in the padding before the pointers: no RAM of its own
@@ -261,6 +263,14 @@ void hrc7000_codec_mute(hrc7000_t *d, bool mic_muted, bool lineout_muted);
 // source for audio the CPU makes (APRS AFSK) where ring play doesn't reach the modulator by itself (8.4)
 void hrc7000_codec_dac_to_tx(hrc7000_t *d, bool on);
 
+// Bench access for the debug link's CHIP_REG (debuglink.md 3.24), for a board's chip_reg hook. codec false: a modem
+// register, its byte offset 0x060..HRC7000_BENCH_REG_END in steps of 4 (0x000-0x05F is the SoC's system block, reached
+// as the SoC; the interrupt list, mask and clear words 0x398-0x3B3 belong to the interrupt handler and are refused).
+// codec true: a codec byte register 0x00..0x3F, value 0..0xFF. A write is read back. No driver shadow follows a
+// write (AUDIO_CONTROL's, the line out gain's): the driver's next set-up puts its own value back. False: refused
+#define HRC7000_BENCH_REG_END	0x5FCu
+bool hrc7000_bench_reg(hrc7000_t *d, bool codec, uint16_t off, uint32_t *val, bool write);
+
 // --- Sub-audio by the modem's own engine (8.1, 8.2) ---
 
 // CTCSS tone address for Hz x 10 (table 59), 0 if the tone isn't a standard one
@@ -289,7 +299,8 @@ void hrc7000_tx_tone_side(hrc7000_t *d, bool on);
 void hrc7000_tx_pair(hrc7000_t *d, uint16_t low_hz, uint16_t high_hz, uint8_t dev);
 // A DTMF digit ('0'-'9', '*', '#', 'A'-'D'; hal_dtmf.h) with tx_pair, 0 = the microphone again. False: not a digit
 bool hrc7000_tx_dtmf(hrc7000_t *d, char digit, uint8_t dev);
-// TX tone deviation (SUBVOICE_COEF b15:8) for a TX frequency and bandwidth (8.3)
+// TX tone deviation (SUBVOICE_COEF b15:8) for a TX frequency and bandwidth (8.3): 0xFF, the most the field holds, on
+// every band and bandwidth; the arguments stay for a per-band or per-bandwidth value
 uint8_t hrc7000_dtmf_dev(uint32_t hz, bool wide);
 // --- Prompt FIFO (8.4) ---
 

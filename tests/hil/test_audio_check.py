@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The speaker checks' analysis (audio_check.py) on synthetic recordings, no radio: tools/ci.sh runs it when numpy
 is installed. Each fault the speaker tests look for is made on purpose and must be found; the clean signal, with
 a room's echo, the fades the beep player gives and a microphone's noise suppression, must pass."""
@@ -46,7 +47,7 @@ def test_patterns_from_source():
     p = A.beep_patterns()
     assert {"key", "error", "tx_permit", "tx_deny", "call_end"} <= set(p)
     assert all(ms > 0 for segs in p.values() for _, ms in segs)
-    assert p["tx_permit"][1][0] == 0       # a silence between the two parts
+    assert p["tx_permit"][0][0] == 0       # a pause before the notes (sig_defaults.h)
 
 
 def test_every_beep_clean():
@@ -56,7 +57,8 @@ def test_every_beep_clean():
         x, t0 = render(segs, echo=0.3)
         r = check(x, segs)
         assert not r.problems, name
-        assert abs(r.tones[0].start_s - t0) < 0.004, name
+        lead = next(i for i, (hz, _) in enumerate(segs) if hz)     # a pattern may start with a pause
+        assert abs(r.tones[0].start_s - t0 - sum(ms for _, ms in segs[:lead]) / 1000) < 0.004, name
         for t, (_, ms) in zip(r.tones, [s for s in segs if s[0]]):
             assert abs(t.got_ms - ms) < 6, (name, t)
 

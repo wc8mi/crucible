@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Codeplug tables as CSV (RFC 4180): one file per table, a header row of fixed English names, references by name
 // (a channel's contact, a zone's channels). Import matches rows to the records already there by number, then by
@@ -8,13 +9,14 @@
 // {row, column, code, params}, and the page words them.
 
 import { parseFreq, parseTone, mhz } from "./fields.js";
-import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf } from "./records.js";
+import { LIMITS, POWER_NAMES, CALL_TYPES, SQUELCH_OPEN, validDtmf } from "./records.js";
 import { newChannel, newContact, remove, assignNumbers } from "./model.js";
 import { KINDS, kindRow } from "./modes.js";
 import { setKind } from "./channelmodes.js";
 import { VOICES as YSF_VOICES } from "./mode_ysf.js";
 import { RAN_MAX } from "./mode_nxdn.js";
 import { CAN_MAX as M17_CAN_MAX, destOk as m17DestOk } from "./mode_m17.js";
+import { packField as dstarPack } from "./mode_dstar.js";
 
 // --- RFC 4180 ---
 
@@ -95,6 +97,25 @@ const asBool = (s) => {
 	throw new Bad("bad_bool");
 };
 const yesNo = (v) => (v ? "Yes" : "No");
+// An FM channel's signaling ID (open-firmware-cps.md 7.3.3.2): its type, when it is sent, and the MDC-1200 unit ID in hex
+const hasAni = (r) => r.mode === "fm" && !r.kind && !!r.aniType;
+const ANI_TYPE_WORDS = { none: 0, off: 0, "mdc-1200": 1, mdc1200: 1, mdc: 1 };
+const ANI_SEND_WORDS = { off: 0, none: 0, start: 1, pre: 1, end: 2, post: 2, both: 3 };
+const ANI_SEND_TEXT = ["Off", "Start", "End", "Both"];
+const asWordOf = (words) => (s) => {
+	if (s.trim() === "") return 0;	// a channel without the ID: its cells are blank
+	const n = words[s.trim().toLowerCase()];
+	if (n === undefined) throw new Bad("bad_value", { value: s.trim(), allowed: Object.keys(words).join(", ") });
+	return n;
+};
+const asMdcId = (s) => {
+	s = s.trim();
+	if (s === "") return 0;
+	if (!/^(0x)?[0-9a-f]+$/i.test(s)) throw new Bad("bad_value", { value: s, allowed: "0001-FFFF" });
+	const n = parseInt(s.replace(/^0x/i, ""), 16);
+	if (n > 0xFFFF) throw new Bad("range", { min: 0, max: "FFFF" });
+	return n;
+};
 
 const asInt = (lo, hi, blank) => (s) => {
 	s = s.trim();
@@ -152,7 +173,7 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
-const YSF = 103, M17 = 7;
+const YSF = 103, M17 = 7, DSTAR = 9;
 // A file's other words for a mode (the fork and other tools write C4FM for YSF)
 const MODE_WORDS = { c4fm: YSF, fusion: YSF, analog: "fm", digital: "dmr" };
 
@@ -200,6 +221,14 @@ const kindCol = (kind, notCode) => (header, aliases, get, put, { blank = null, l
 });
 const NXDN = 4;
 const ysfCol = kindCol(YSF, "not_ysf"), m17Col = kindCol(M17, "not_m17"), nxdnCol = kindCol(NXDN, "not_mode");
+const dstarCol = kindCol(DSTAR, "not_dstar");
+// A D-STAR route field as typed (mode_dstar.js packField): UR up to 8 of A-Z 0-9 / and space (CQCQCQ, E, U, REF001CL);
+// RPT a callsign and its module (N0ABC B). Stored as typed; the editor packs it as the radio does on save
+const asDstar = (ur) => (s) => {
+	const v = s.trim().toUpperCase();
+	if (dstarPack(v, ur) === null) throw new Bad(ur ? "dstar_ur" : "dstar_rpt");
+	return ur && v === "CQCQCQ" ? "" : v;
+};
 // The TX RAN an NXDN channel sends when it leaves it unset: the RX RAN, RAN 1 when that is every RAN (mode_nxdn.js)
 const nxdnTxDefault = (rx) => (rx !== 0 ? rx : 1);
 const asRan = asInt(0, RAN_MAX);
@@ -265,6 +294,18 @@ function findRef(text, list) {
 }
 
 const SEP = "|";
+const PRIO = Symbol("priorityZones");	// a channel row's Priority Zones, until the zones are read
+
+// Apply the Priority Zones read so far (pending: channel -> zone names) to the model's zones
+function applyPriority(m, pending) {
+	for (const [ch, names] of pending) {
+		for (const z of m.zones) {
+			const want = names.includes(z.name) && z.channels.includes(ch);
+			if (want) z.priority = ch;
+			else if (z.priority === ch) z.priority = null;
+		}
+	}
+}
 
 function refsText(list, pool) {
 	return list.map((x) => refText(x, pool)).join(SEP);
@@ -396,7 +437,7 @@ export const TABLES = {
 			}, undefined, ["Bandwidth", "BW"]),
 			c("RX Tone", "rxTone", asTone, undefined, ["RX CTCSS/DCS", "Decode", "RX CTCSS"]),
 			c("TX Tone", "txTone", asTone, undefined, ["TX CTCSS/DCS", "Encode", "TX CTCSS"]),
-			c("Squelch", "squelch", asInt(0, 21, 0)),
+			c("Squelch", "squelch", asInt(0, SQUELCH_OPEN, 0)),
 			c("Color Code", "colorCode", asInt(0, 15, 1), undefined, ["CC", "Colour Code"]),
 			c("Timeslot", "timeslot", asInt(1, 2, 1), undefined, ["TS", "Time Slot", "Slot"]),
 			ref("TX Contact", "contact", "contacts", ["Contact"]),
@@ -411,6 +452,13 @@ export const TABLES = {
 			} },
 			c("All Skip", "allSkip", asBool, (r) => yesNo(r.allSkip), ["Scan Skip"]),
 			c("Zone Skip", "zoneSkip", asBool, (r) => yesNo(r.zoneSkip)),
+			// the zones whose scan watches this channel (radio-features.md 2). Read once the zones are in: a name of a
+			// zone the channel is not in is ignored; without the column, no zone's priority changes
+			{ header: "Priority Zones", aliases: ["Priority Zone"], key: "priorityZones",
+				get: (r, m) => (m.zones ?? []).filter((z) => z.priority === r).map((z) => z.name).join(SEP),
+				set: (r, s) => {
+					r[PRIO] = s.split(SEP).map((x) => x.trim()).filter(Boolean);
+				} },
 			c("VOX", "vox", asBool, (r) => yesNo(r.vox)),
 			c("Tone Burst", "toneBurst", asBool, (r) => yesNo(r.toneBurst), ["1750 Hz"]),
 			c("No Beep", "noBeep", asBool, (r) => yesNo(r.noBeep)),
@@ -426,6 +474,10 @@ export const TABLES = {
 			c("SFR", "sfr", asBool, (r) => yesNo(r.sfr)),
 			c("SFR A", "sfrA", asInt(0, 255, 0)),
 			c("SFR B", "sfrB", asInt(0, 255, 0)),
+			c("ID Type", "aniType", asWordOf(ANI_TYPE_WORDS), (r) => (hasAni(r) ? "MDC-1200" : ""), ["Signaling", "PTT ID Type"]),
+			c("Send ID", "aniSend", asWordOf(ANI_SEND_WORDS), (r) => (hasAni(r) ? ANI_SEND_TEXT[r.aniSend & 3] : ""), ["PTT ID"]),
+			c("MDC ID", "aniId", asMdcId, (r) => (hasAni(r) ? r.aniId.toString(16).toUpperCase().padStart(4, "0") : ""), ["MDC-1200 ID", "MDC1200 ID"]),
+			c("Decode ID", "aniDecode", asBool, (r) => (hasAni(r) ? yesNo(r.aniDecode) : ""), ["Decode IDs", "MDC Decode"]),
 			ysfCol("YSF TX DG-ID", ["TX DG-ID", "DG-ID", "DGID"], (p) => p.txDgid, (p, s) => { p.txDgid = asDgid(s); }),
 			ysfCol("YSF RX DG-ID", ["RX DG-ID"], (p) => p.rxDgid, (p, s) => { p.rxDgid = asDgid(s); }),
 			ysfCol("YSF Voice Mode", ["YSF DT", "Data Type", "YSF Data Type", "Voice Mode"], (p) => YSF_VOICE[p.voice] ?? "DN",
@@ -449,6 +501,11 @@ export const TABLES = {
 			m17Col("M17 CAN", ["CAN"], (p) => p.can, (p, s) => { p.can = asCan(s); }),
 			m17Col("M17 Destination", ["Destination", "M17 Dest"], (p) => p.dest || "ALL", (p, s) => { p.dest = asM17Dest(s); }),
 			m17Col("M17 Hear Every CAN", ["Hear Every CAN"], (p) => yesNo(p.hearAny), (p, s) => { p.hearAny = asBool(s); }),
+			// blank UR is CQCQCQ, blank RPT1 and RPT2 simplex: a blank cell sets that (the source fork's editor names
+			// them URCALL, RPT1, RPT2)
+			dstarCol("D-STAR UR", ["D-STAR URCALL", "URCALL", "UR"], (p) => p.ur, (p, s) => { p.ur = asDstar(true)(s); }, { blank: (p) => { p.ur = ""; } }),
+			dstarCol("D-STAR RPT1", ["RPT1"], (p) => p.rpt1, (p, s) => { p.rpt1 = asDstar(false)(s); }, { blank: (p) => { p.rpt1 = ""; } }),
+			dstarCol("D-STAR RPT2", ["RPT2"], (p) => p.rpt2, (p, s) => { p.rpt2 = asDstar(false)(s); }, { blank: (p) => { p.rpt2 = ""; } }),
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
@@ -460,9 +517,10 @@ export const TABLES = {
 			{ header: "Channels", aliases: ["Members", "Channel Members"], key: "channels", get: (r, m) => refsText(r.channels, m.channels),
 				set: (r, s, m, bad) => {
 					r.channels = findRefs(s, m.channels, LIMITS.zoneChannels, bad);
+					if (r.priority && !r.channels.includes(r.priority)) r.priority = null;
 				} },
 		],
-		create: () => ({ name: "", channels: [], slot: null }),
+		create: () => ({ name: "", channels: [], slot: null, priority: null }),
 		required: ["name", "channels"],
 	},
 };
@@ -532,6 +590,13 @@ export function detect(text) {
 // Import one table's CSV into m (changed in place). Returns {table, added, updated, removed, problems, unknown}
 // or throws Bad("not_a_table") when no table's columns match.
 export function importTable(m, text, table = detect(text)) {
+	const pending = new Map();
+	const out = importOne(m, text, table, pending);
+	applyPriority(m, pending);
+	return out;
+}
+
+function importOne(m, text, table, pending) {
 	if (!table) throw new Bad("not_a_table");
 	const spec = TABLES[table];
 	const rows = parse(text);
@@ -584,6 +649,10 @@ export function importTable(m, text, table = detect(text)) {
 		}
 		if (skip) continue;
 		Object.assign(rec, work);
+		if (PRIO in rec) {
+			pending.set(rec, rec[PRIO]);
+			delete rec[PRIO];
+		}
 		if (fresh) added++;
 		else updated++;
 		out.push(rec);
@@ -601,7 +670,11 @@ export function importTable(m, text, table = detect(text)) {
 export function importAll(m, files) {
 	const results = [], skipped = [];
 	const tagged = files.map((f) => ({ ...f, table: detect(f.text) }));
-	for (const table of ORDER) for (const f of tagged.filter((x) => x.table === table)) results.push({ name: f.name, ...importTable(m, f.text, table) });
+	const pending = new Map();	// channels' Priority Zones, applied again once zones.csv made its zones
+	for (const table of ORDER) for (const f of tagged.filter((x) => x.table === table)) {
+		results.push({ name: f.name, ...importOne(m, f.text, table, pending) });
+		applyPriority(m, pending);
+	}
 	for (const f of tagged) if (!f.table) skipped.push(f.name);
 	return { results, skipped };
 }

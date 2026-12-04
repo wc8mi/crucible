@@ -6,7 +6,7 @@
 // from tools/boards.py radio_profiles, and the build's features, config.full). The power byte stays the portable
 // ten-step scale (power.js): a target only says what that byte becomes on its radio, it never rewrites the byte.
 
-import { powerLevel, powerNames } from "./power.js";
+import { powerLevel, powerNames, validBytes } from "./power.js";
 import { kindRow } from "./modes.js";
 
 // One target per image of each radio that has a codeplug and a profile, in radios.json order. key: the radio id, or
@@ -24,7 +24,7 @@ export function radioTargets(radios) {
 				boardName: p.board_name,
 				// no default level: offline, the radio's own default (the user's power setting) is unknown;
 				// factoryLevel is the level a radio starts with
-				power: { names: p.names, bands: p.bands || [], defaultLevel: null },
+				power: { names: p.names, bands: p.bands || [], defaultLevel: null, ...(validBytes(p.bytes, p.names.length) ? { bytes: p.bytes } : {}) },
 				factoryLevel: Number.isInteger(p.default) ? p.default : null,
 				ranges: p.ranges || [],
 				features: r.config?.full || null,
@@ -47,7 +47,7 @@ export function targetFor(targets, boardName, radioId = "") {
 export function powerOn(target, byte, hz) {
 	const p = target.power, names = powerNames(p, hz);
 	if (!byte) return { level: null, label: null, isDefault: true, factory: target.factoryLevel == null ? null : names[target.factoryLevel] };
-	const level = powerLevel(byte, p.names.length);
+	const level = powerLevel(byte, p.names.length, p.bytes);
 	return { level, label: names[level], isDefault: false, factory: null };
 }
 

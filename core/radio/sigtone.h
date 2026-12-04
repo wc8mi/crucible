@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Signaling tones (docs/spec/radio-features.md 4.3): short tone chains played at the start of a transmission, at
 // its end and when a reception ends, on the speaker, on air, or both, separately for DMR and FM. Up to SIG_STEPS
 // {Hz, ms} steps each, the shape of the Frequency / Period rows of a CPS alert tone page.
@@ -12,13 +13,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "radio/beep.h"
+#include "radio/sig_defaults.h"
 
 #define SIG_STEPS	10u	// ten: an eight tone ZVEI or a CPS call tone's five and some to spare
-#define SIG_AIR_GUARD_MS 60u	// silence the DMR on air copy carries before a start tone: a link that drops the first
-				// frames of a transmission (a hotspot) loses this instead of the tone
-#define SIG_AIR_END_GUARD_MS 100u	// the same after an end tone (longer than SIG_AIR_GUARD_MS: a receiver that is slow to
-				// close its audio cut the tone's last part now and then at 60)
-#define SIG_AIR_STEPS	(SIG_STEPS + 1u)	// a chain and its guard
 #define SIG_MAX_MS	900u	// a sequence's total length is cut to this: it holds the transmission or the speaker (on air
 				// the call stack's tail hold is three superframes, about 1.08 s)
 
@@ -72,6 +69,19 @@ static inline uint8_t sig_out_clean(uint8_t out, sig_event_t ev)
 // within SIG_MAX_MS
 uint8_t sig_chain(const uint16_t hz[SIG_STEPS], const uint8_t ms10[SIG_STEPS], sig_event_t ev,
 		  beep_seg_t out[SIG_STEPS]);
+
+// The event's standard sound as a stored chain (hz[], ms10[] in SIG_MS_UNIT; the steps after it zero): what an empty
+// chain plays (sig_defaults.h), for an editor that starts from it. Inline: the menus use it without the tone code
+static inline void sig_standard(sig_event_t ev, uint16_t hz[SIG_STEPS], uint8_t ms10[SIG_STEPS])
+{
+	static const uint16_t permit[][2] = { SIG_DEFAULT_PERMIT }, end[][2] = { SIG_DEFAULT_CALL_END };
+	const uint16_t (*src)[2] = ev == SIG_EV_BEGIN ? permit : end;
+	unsigned m = ev == SIG_EV_BEGIN ? sizeof permit / sizeof permit[0] : sizeof end / sizeof end[0];
+	for (unsigned i = 0; i < SIG_STEPS; i++) {
+		hz[i] = i < m ? src[i][0] : 0u;
+		ms10[i] = i < m ? (uint8_t)(src[i][1] / SIG_MS_UNIT) : 0u;
+	}
+}
 
 // The settings area's record of one event (docs/spec/codeplug-settings.md 3): the outputs and the chain, the fields in
 // this order. A record shorter than SIG_REC_LEN reads with the missing fields zero (Default, no step); a longer one

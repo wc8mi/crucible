@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // FD6818 in a superheterodyne: main transceiver and LO (docs/spec/hardware-db25d.md 4.8)
 #include <stddef.h>
 #include "fd6818sh.h"
@@ -308,6 +309,7 @@ void fd6818sh_attach(fd6818sh_t *dev, rfbus_t *bus, fd6818sh_role_t role)
 	dev->freq_10hz = 0;
 	dev->state = FD6818SH_STATE_IDLE;
 	dev->r25 = 0;
+	dev->mic_steps = 0;
 	dev->r7e = 0;
 	dev->r53 = fd6818sh_volume_word(0);
 	dev->tone_hz = 0;
@@ -318,6 +320,8 @@ void fd6818sh_attach(fd6818sh_t *dev, rfbus_t *bus, fd6818sh_role_t role)
 	dev->tx_sub = false;
 	dev->tail_on = false;
 	dev->rx_inverted = false;
+	dev->rx_type = FD6818SH_TONE_NONE;
+	dev->rx_value = 0;
 }
 
 static void reset_and_table(fd6818sh_t *dev, bool lo)
@@ -364,9 +368,8 @@ void fd6818sh_init_main(fd6818sh_t *dev)
 	dev->r7e = (uint16_t)((rfbus_read(dev->bus, REG_DC) & 0x0FFFu) | 0xB000u);
 	wr(dev, REG_DC, dev->r7e);
 	dev->r25 = rfbus_read(dev->bus, REG_GPIO_OUT);
-	// GPIO6 squelch, GPIO0 the sub-audio compare result (the working firmware puts the code stream there and decodes
-	// it in software), GPIO3 and GPIO4 plain outputs
-	gpio_select(dev, 6, GPIO_SEL_SQ);
+	// GPIO6 squelch, GPIO0 the sub-audio compare result, GPIO3 and GPIO4 plain outputs
+	gpio_select(dev, FD6818SH_GPIO_SQ, GPIO_SEL_SQ);
 	gpio_select(dev, FD6818SH_GPIO_CSS, GPIO_SEL_CSS_CMP);
 	gpio_select(dev, 3, 0);
 	gpio_select(dev, 4, 0);
@@ -399,6 +402,20 @@ void fd6818sh_set_bandwidth(fd6818sh_t *dev, bool wide)
 	}
 }
 
+uint8_t fd6818sh_mic_level(int8_t steps)
+{
+	int v = (int)MIC_ANALOG + steps;
+	return (uint8_t)(v < 0 ? 0 : v > 63 ? 63 : v);
+}
+
+void fd6818sh_set_mic(fd6818sh_t *dev, int8_t steps)
+{
+	dev->mic_steps = steps;
+	if (!dev->digital && (dev->cfg == NULL || dev->cfg->analog == NULL)) {
+		mic_gain(dev, fd6818sh_mic_level(steps));
+	}
+}
+
 void fd6818sh_analog_mode(fd6818sh_t *dev)
 {
 	fd6818sh_set_state(dev, FD6818SH_STATE_IDLE);
@@ -419,7 +436,7 @@ void fd6818sh_analog_mode(fd6818sh_t *dev)
 		wr(dev, REG_TONE_CTRL, 0x0000);
 		wr(dev, REG_DC, 0x341E);
 		wr(dev, 0x44, 0x4ACC);
-		mic_gain(dev, MIC_ANALOG);
+		mic_gain(dev, fd6818sh_mic_level(dev->mic_steps));
 	}
 	fd6818sh_set_bandwidth(dev, dev->wide);
 	wr(dev, REG_AF, FD6818SH_AF_MUTE);
@@ -519,6 +536,8 @@ static void subaudio(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value)
 
 void fd6818sh_set_rx_tone(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value)
 {
+	dev->rx_type = type;
+	dev->rx_value = value;
 	wr(dev, REG_SUB, SUB_OFF);
 	if (dev->rx_inverted && type == FD6818SH_TONE_DCS) {
 		type = FD6818SH_TONE_DCS_INV;
@@ -526,6 +545,17 @@ void fd6818sh_set_rx_tone(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value)
 		type = FD6818SH_TONE_DCS;
 	}
 	subaudio(dev, type, value);
+}
+
+bool fd6818sh_rx_tone_gate(fd6818sh_t *dev, bool sq, bool css, bool may_clear)
+{
+	if (dev->rx_type == FD6818SH_TONE_NONE) {
+		return true;
+	}
+	if (!sq && css && may_clear) {
+		fd6818sh_set_rx_tone(dev, dev->rx_type, dev->rx_value);	// clears the held match; a new one takes about 120 ms
+	}
+	return sq && css;
 }
 
 void fd6818sh_tx_prepare(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain)

@@ -663,10 +663,14 @@ static void test_other_layout(void)
 	CHECK(codeplug_set_channel(15, &c) && codeplug_tag_copy(12, 15, &c));
 	CHECK(tag_bytes(15, v, sizeof v) == 5 && v[0] == 5 && get(15).kind == CODEPLUG_KIND_OTHER);
 
-	// Its other ids (6 YSF, 8 NXDN scrambler, 9 D-STAR) are signs too, and read as unsupported the same way
+	// Its other ids (6 YSF, 8 NXDN scrambler) are signs too, and read as unsupported the same way. 9 is D-STAR in our
+	// registry too, its block the same (dstar.md 8): no sign, ours
 	CHECK(codeplug_tag_remove(12) && codeplug_tag_remove(13) && codeplug_tag_remove(15));
 	CHECK(!codeplug_tag_other_layout(NULL) && get(11).kind == CODEPLUG_KIND_NXDN);
-	static const uint8_t ids[] = { 6, 8, 9 };
+	raw_tag(14, "D-STAR", 9, CODEPLUG_TAG_TX, NULL, 0);
+	CHECK(!codeplug_tag_other_layout(&tags) && tags == 0 && get(14).kind == 9 && get(11).kind == CODEPLUG_KIND_NXDN);
+	CHECK(codeplug_tag_remove(14));
+	static const uint8_t ids[] = { 6, 8 };
 	for (unsigned i = 0; i < sizeof ids; i++) {
 		raw_tag(14, "Other", ids[i], CODEPLUG_TAG_TX, NULL, 0);
 		CHECK(codeplug_tag_other_layout(&tags) && tags == 1);

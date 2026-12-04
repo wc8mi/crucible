@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 
 // Host test for the P25 FEC library in core/fec: GF(64), RS(63,k) shortened codes, Golay,
 // Hamming, BCH(63,16,23), the data trellis and the K=5 convolutional code with its Viterbi decoder. The reference matrices below are the numeric
@@ -1051,6 +1052,70 @@ static void test_conv(void)
 	CHECK(bad_soft * 2 < bad_hard);
 }
 
+// ── K=3 rate 1/2 convolutional code, with D-STAR's header polynomials (G1 = 1 + D + D2, G2 = 1 + D2), on blocks of
+// the header's length: 328 bits and two tail bits ──
+static void test_conv3(void)
+{
+	static const fec_conv_code_t code = { .g1 = 0x7, .g2 = 0x5 };
+	enum { N = 330 };
+	uint8_t in[42], enc[83], out[42];
+	int8_t soft[2 * N];
+	uint16_t dec[N];
+
+	// The encoder against the polynomials written out; a clean decode; two hard errors anywhere corrected (the free
+	// distance is 5)
+	for (unsigned rep = 0; rep < 200; rep++) {
+		uint8_t u[N + 2] = { 0 };
+
+		memset(in, 0, sizeof in);
+		for (unsigned i = 0; i + 2 < N; i++) {
+			u[i + 2] = (uint8_t)(conv_rand() & 1);
+			in[i >> 3] |= (uint8_t)(u[i + 2] << (7 - (i & 7)));
+		}
+		fec_conv_encode(&code, in, N, enc);
+		for (unsigned i = 0; i < N; i++) {
+			uint8_t g1 = u[i + 2] ^ u[i + 1] ^ u[i], g2 = u[i + 2] ^ u[i];
+
+			CHECK(cbit(enc, 2 * i) == g1);
+			CHECK(cbit(enc, 2 * i + 1) == g2);
+		}
+		fec_conv_soft_from_bits(enc, 2 * N, soft);
+		memset(out, 0, sizeof out);
+		CHECK(fec_conv_decode(&code, soft, N, dec, out) == 0);
+		CHECK(memcmp(out, in, sizeof out) == 0);
+		unsigned a = conv_rand() % (2 * N), b = (a + 40 + conv_rand() % 500) % (2 * N);
+
+		soft[a] = (int8_t)-soft[a];
+		soft[b] = (int8_t)-soft[b];
+		memset(out, 0, sizeof out);
+		CHECK(fec_conv_decode(&code, soft, N, dec, out) == 2);
+		CHECK(memcmp(out, in, sizeof out) == 0);
+	}
+	// Random hard errors at 1 % and 3 % of the coded bits (what the interleaver leaves of a burst): the share of
+	// blocks decoded whole
+	static const struct { unsigned per_mille, whole_min; } t[] = { { 10, 980 }, { 30, 780 } };
+
+	for (unsigned k = 0; k < 2; k++) {
+		unsigned whole = 0;
+
+		for (unsigned rep = 0; rep < 1000; rep++) {
+			for (unsigned i = 0; i < sizeof in; i++)
+				in[i] = (uint8_t)conv_rand();
+			in[41] = 0;		// bits 328, 329: the tail
+			fec_conv_encode(&code, in, N, enc);
+			fec_conv_soft_from_bits(enc, 2 * N, soft);
+			for (unsigned i = 0; i < 2 * N; i++)
+				if (conv_rand() % 1000 < t[k].per_mille)
+					soft[i] = (int8_t)-soft[i];
+			memset(out, 0, sizeof out);
+			fec_conv_decode(&code, soft, N, dec, out);
+			whole += memcmp(out, in, 41) == 0;
+		}
+		printf("  conv K=3: %u.%u %% bit errors, %u of 1000 blocks whole\n", t[k].per_mille / 10, t[k].per_mille % 10, whole);
+		CHECK(whole >= t[k].whole_min);
+	}
+}
+
 int main(void)
 {
 	test_gf();
@@ -1060,6 +1125,7 @@ int main(void)
 	test_bch();
 	test_trellis();
 	test_conv();
+	test_conv3();
 	printf("fecTest: %d checks, %d failed\n", g_checks, g_fail);
 	return g_fail ? 1 : 0;
 }

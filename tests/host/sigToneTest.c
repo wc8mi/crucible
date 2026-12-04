@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Signaling tones (core/radio/sigtone.c): which outputs sound where, the presets, the length cap and the sample
 // generator (length, silence, no samples after the end, the pitch)
 #include <stdio.h>
@@ -58,11 +59,26 @@ static void test_chain(void)
 	CHECK(!chain_set(ms));
 	hz[0] = 1234;
 	uint8_t n = sig_chain(hz, ms, SIG_EV_BEGIN, s);
-	CHECK(n == 3 && s[0].hz == 1600 && s[1].hz == 0 && s[2].hz == 1600);
+	CHECK(n == 5 && s[0].hz == 0 && s[0].ms == 40 && s[1].hz == 1570 && s[4].hz == 1320 && s[4].ms == 40);
 	n = sig_chain(hz, ms, SIG_EV_END, s);
-	CHECK(n == 3 && s[0].hz == 1200 && s[2].hz == 900);
+	CHECK(n == 2 && s[0].hz == 640 && s[0].ms == 100 && s[1].hz == 950 && s[1].ms == 50);
 	n = sig_chain(hz, ms, SIG_EV_IDLE, s);
-	CHECK(n == 3 && s[0].hz == 1200);
+	CHECK(n == 2 && s[0].hz == 640);
+
+	// the standard sound as a stored chain (what an editor starts from) plays the same steps as no chain
+	for (unsigned ev = 0; ev < SIG_EV_COUNT; ev++) {
+		uint16_t sh[SIG_STEPS];
+		uint8_t sm[SIG_STEPS];
+		beep_seg_t a[SIG_STEPS], b[SIG_STEPS];
+		sig_standard((sig_event_t)ev, sh, sm);
+		CHECK(chain_set(sm));
+		uint8_t na = sig_chain(sh, sm, (sig_event_t)ev, a), nb = sig_chain(hz, ms, (sig_event_t)ev, b);
+		CHECK(na == nb && memcmp(a, b, na * sizeof a[0]) == 0);
+		for (unsigned k = 0; k < SIG_STEPS; k++) {
+			CHECK(sh[k] % SIG_HZ_UNIT == 0 && sh[k] <= SIG_HZ_MAX);
+			CHECK(k < na ? sm[k] != 0 : sm[k] == 0 && sh[k] == 0);
+		}
+	}
 
 	// a CPS call tone: a pause, then four tones of 40 ms
 	static const uint16_t c5h[SIG_STEPS] = { 0, 1570, 1050, 1570, 1320 };
@@ -82,7 +98,7 @@ static void test_chain(void)
 	static const uint8_t zm[SIG_STEPS] = { 0, 9, 9, 9, 9 };
 	CHECK(!chain_set(zm));
 	n = sig_chain(eh, zm, SIG_EV_END, s);
-	CHECK(n == 3 && s[0].hz == 1200);
+	CHECK(n == 2 && s[0].hz == 640);
 
 	// a frequency above the band is cut, and so is the total length (10 x 255 x 10 ms would be 25 s)
 	static const uint16_t bh[SIG_STEPS] = { 9000, 1000, 1000, 1000, 1000 };

@@ -570,9 +570,9 @@ def _hz(v):
 
 def radio_profile(board_dir, defines=None):
     """What the codeplug editor knows of a board without the radio: its power levels and frequency ranges, from board_t
-    .power_names, .power_bands, .power_default and .bands in the board's sources, for the build defines gives (a build
-    option's RFOUNDRY_<OPTION>_<VALUE>). {"names": [label], "bands": [{"lo", "hi", "names"}], "default": level or
-    None, "ranges": [[lo_hz, hi_hz, tx, extra]]}; ranges keeps every range a feature switch may add (they count as on);
+    .power_names, .power_bands, .power_default, .power_bytes and .bands in the board's sources, for the build defines
+    gives (a build option's RFOUNDRY_<OPTION>_<VALUE>). {"names": [label], "bands": [{"lo", "hi", "names"}], "default":
+    level or None, "ranges": [[lo_hz, hi_hz, tx, extra]]}, and "bytes": [byte] when the board sets power_bytes; ranges keeps every range a feature switch may add (they count as on);
     extra marks receive past the rated bands (CONFIG_RX_EXT), which also needs the user's setting on. None without a
     board_t that names its power levels."""
     defines = defines or {}
@@ -595,6 +595,11 @@ def radio_profile(board_dir, defines=None):
         d = re.search(r"\.power_default\s*=\s*(\d+)", body)
         if d:
             out["default"] = int(d.group(1))
+        # the board's own power scale (board_t.power_bytes): each level's codeplug byte; absent, the scale is spread
+        pbytes = re.search(r"\.power_bytes\s*=\s*(\w+)", body)
+        if pbytes:
+            out["bytes"] = [int(x, 0) for x in re.findall(r"\b(\d+)[uU]?\b",
+                                                          _c_array(text, "uint8_t", pbytes.group(1)) or "")]
         def ranges(src):
             sbt = re.search(r"\bboard_t\s+\w+\s*=\s*\{", src)
             b = re.search(r"\.bands\s*=\s*(\w+)", _braced(src, sbt.end())) if sbt else None
@@ -606,6 +611,10 @@ def radio_profile(board_dir, defines=None):
             raise RegistryError("%s: power_names and power_bands must list the same number of levels" % where)
         if out["default"] is not None and out["default"] >= len(out["names"]):
             raise RegistryError("%s: power_default is past the last level" % where)
+        pb_ = out.get("bytes")
+        if pb_ is not None and (len(pb_) != len(out["names"]) or any(not 1 <= x <= 10 for x in pb_)
+                                or any(x >= y for x, y in zip(pb_, pb_[1:]))):
+            raise RegistryError("%s: power_bytes must give each level a byte 1-10, rising" % where)
         return out
     return None
 
@@ -1088,7 +1097,8 @@ def load(root=ROOT, only=None):
         out[bid].write_floor = write_floor(srcs)
         out[bid].volts = source_volts(srcs)
         out[bid].nand_geo = nand_geometry(srcs) if out[bid].nand else None
-        nw = {**not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
+        nw = {**not_written_reasons(os.path.join(root, "config", "features.mk")),
+              **not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
               **not_written_reasons(os.path.join(bdir, "config.mk"))}
         out[bid].not_written = {s: nw.get(s, "") for s in mk.get("BOARD_NOT_WRITTEN", "").split()}
         off = {**default_off_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
@@ -2109,6 +2119,7 @@ def self_test():
         ok(lo["names"] == ["1W", "5W"] and hi["names"] == ["1W", "10W"], "radio_profile: the build option's levels")
         ok(lo["bands"] == [{"lo": 136000000, "hi": 174000000, "names": ["2W", "6W"]}] and lo["default"] == 1,
            "radio_profile: power bands and the default")
+        ok("bytes" not in lo, "radio_profile: no bytes without power_bytes")
         ok(lo["ranges"] == [[136000000, 174000000, True, False], [108000000, 136000000, False, False],
                             [200000000, 260000000, False, True]],
            "radio_profile: ranges keep a switch's receive-only range; receive past the bands is marked extra")
@@ -2122,6 +2133,16 @@ def self_test():
         ok(shared == {"names": ["L", "H"], "default": 1, "bands": [],
                       "ranges": [[136000000, 174000000, True, False]]},
            "radio_profile follows local headers for shared descriptor fields and levels")
+        volts_of('static const char *const pn[] = { "-L", "L", "H" };\nstatic const uint8_t pbt[] = { 1, 5u, 10 };\n'
+                 'const board_t board = { .power_names = pn, .power_bytes = pbt };')
+        ok(radio_profile(tmpv)["bytes"] == [1, 5, 10], "radio_profile: power_bytes")
+        volts_of('static const char *const pn[] = { "-L", "L", "H" };\nstatic const uint8_t pbt[] = { 1, 5, 5 };\n'
+                 'const board_t board = { .power_names = pn, .power_bytes = pbt };')
+        try:
+            radio_profile(tmpv)
+            ok(False, "radio_profile: power_bytes not rising is refused")
+        except RegistryError:
+            ok(True, "radio_profile: power_bytes not rising is refused")
         ok(preprocess("a\n#if X && !Y\nb\n#elif defined(Z)\nc\n#else\nd\n#endif\ne", {"X": 1, "Z": 1}) == "a\nb\ne"
            and preprocess("#if X\nb\n#elif defined(Z)\nc\n#else\nd\n#endif", {"Z": 1}) == "c"
            and preprocess("#ifndef Z\nb\n#else\n#if 1\nc\n#endif\n#endif", {"Z": 1}) == "c",

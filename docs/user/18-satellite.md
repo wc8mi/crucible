@@ -93,6 +93,10 @@ first pass is highlighted. Each time you open Satellite it predicts again, so ne
 leave. Until the new prediction finishes, the last list stays, with its countdowns kept current, under a
 **Predicting passes** row. Up and Down select a pass; **OK** opens its details and starts tracking. The selected
 satellite is remembered across power cycles.
+
+A key set to **Satellite** in [Settings > Keys](17-settings.md#keys-key-8) opens the pass list from any screen, and
+**Back** returns to where you were. While a satellite is tracked and the TLE editor or Quick settings is open, the key
+goes back to the tracking screen. Pressed on a satellite screen, it goes to Home and stops tracking.
 The firmware image contains no TLEs. Load selected records into the radio's flash store from the site's Satellite TLE
 Update page or with `tools/satellite_tle.py sync`. With an empty store, Satellite shows **No TLEs: load from site**.
 The pass list shows the age of the oldest installed TLE when current UTC is available. Ages can differ even when
@@ -102,13 +106,21 @@ Pass and Doppler values use an approximate Keplerian orbit model, not SGP4. They
 especially as the TLE ages, so keep the installed elements current.
 Tracking gets its nominal RX/TX frequencies and optional transmit CTCSS tone from the persisted catalog-ID profile,
 not from the selected VFO or codeplug channel. A satellite without a stored profile cannot start tracking. While
-tracking, the radio uses FM and 12.5 kHz bandwidth; stopping restores the prior radio settings. TLE providers supply
+tracking, the radio uses FM and 12.5 kHz bandwidth, also from a DMR, P25, NXDN, YSF or M17 channel, and transmits at its
+highest power level. Stopping restores the prior radio settings, the power included. If a scan runs when you start
+tracking, it stops ("Scan stopped for tracking"). Dual watch pauses ("Dual watch paused") and comes back when tracking
+stops. If tracking can't start, the radio shows "Satellite unavailable". TLE providers supply
 orbital elements, not communication frequencies. PC synchronization does not touch the codeplug; editing an existing
 channel does not change the runtime profile used for tracking.
 The radio accepts frequency profiles only when both frequencies are within its supported bands. The TLE tools check
 the connected radio's bands and report when a single-band radio cannot use the selected profiles. To install TLEs
 without frequency profiles for pass prediction, use `tools/satellite_tle.py sync`.
 While you track a listen-only satellite, the TX row shows "RX only" and the radio refuses PTT.
+The TX row ends with the power level the radio transmits at, for example `5W`: the highest level, unless you change it.
+A temporary level, not the channel's own, is shown in the warning color. A key set to **Power level** (Settings > Keys)
+steps the power on this screen too, for the rest of the session:
+each press shows "Power" and the new level, and the TX row changes with it. On 128x64 displays the TX row leaves out
+"TX" to make room for the level; it is the row under RX.
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to
@@ -135,8 +147,10 @@ context changes, scan or hotspot mode starts, or required inputs become invalid.
 While the satellite you track is up, from AOS to LOS, the radio's FM squelch is open by default, so you hear the whole
 pass without holding Monitor. Settings > Talk & listen > **Pass squelch** chooses: **Open**, a level from 1 to 9, or
 **Normal** (the radio's own squelch). If you change the squelch during a pass, your own level applies until that
-pass ends; the next pass starts on the setting again. Below the horizon and when tracking stops, the radio's own
-squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
+pass ends; the next pass starts on the setting again. Before AOS, after LOS, and while tracking can't run (no GPS
+fix, old satellite data), the radio waits quiet: its own squelch applies, and a squelch at Open (the channel's or the
+radio's) closes to the default level, unless you set it after tracking started. Home shows the level in force, with
+**↑** while it waits for AOS. When tracking stops, the radio's own squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
 any FM channel ([Monitor](08-fm.md#monitor)); **\***, **6** again closes it.
 
 The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the
@@ -146,4 +160,6 @@ countdown stay readable. Before AOS and after LOS, the Display settings' dim and
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
 the previous channel or VFO settings; leaving the screen shows a "Tracking stopped" notice. Opening the TLE editor or
-Quick settings does not stop tracking. If transmitting, the radio restores the settings after transmission ends.Starting a different satellite replaces the current tracking session. Tracking never bypasses normal transmit band,inhibit or active-transmission rules.
+Quick settings does not stop tracking. While a satellite is tracked, Home (Large text and dual watch included) and
+Quick settings show the satellite's name where the channel's name was. The frequency line shows the uplink after an arrow (for
+example 144.9988 →435.0036), and **TX freq** in Quick settings shows the uplink, in place of an offset. If transmitting, the radio restores the settings after transmission ends.Starting a different satellite replaces the current tracking session. Tracking never bypasses normal transmit band,inhibit or active-transmission rules.

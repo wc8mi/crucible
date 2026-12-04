@@ -132,3 +132,10 @@ still identifies the one shown. The meter does not rotate between callers.
 
 Normal dual panes also show the effective transmit-power label with their mode details where space permits. On
 short displays, selected power appears in the idle footer. These labels are settings, not measured transmit watts.
+
+### RSSI graph
+
+Builds with the RSSI graph add **Tools > RSSI graph**: the same dBm reading over time, with the frequency and the
+latest value above the plot. Up and Down set the time shown (2, 5, 10, 20 or 30 seconds); OK switches the scale
+between Fixed (−150 to −30 dBm) and Auto. The graph uses the RSSI correction. It has a gap while you transmit, scan or
+the reading is unavailable, and a frequency change clears it. The backlight stays on while it is open.

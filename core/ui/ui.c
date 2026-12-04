@@ -120,6 +120,8 @@ static uint8_t backlight_target(uint32_t now)
 	uint32_t since_radio = now - radio_active_ms;
 	if (since_radio < idle)
 		idle = since_radio;
+	if (ui_app_rssi_graph_open())
+		idle = 0;	// a graph to watch while turning an antenna
 	// Dim and off times from the radio's settings (Display > Backlight Dim/Off), dimmer on a low battery
 	return radio_backlight_pct(ui_app_brightness(), idle);
 }
@@ -146,6 +148,8 @@ void ui_get_status(ui_app_status_t *st)
 		st->toast = "";
 	if (st->query == NULL)
 		st->query = "";
+	if (st->row == NULL)
+		st->row = "";
 }
 
 static void ui_task(void *arg)
@@ -210,7 +214,9 @@ static void ui_task(void *arg)
 		}
 		now = hal_millis();
 		s = radio_view_serial();
-		if (s != serial) {	// and after it: what the key changed shows in this pass
+		// and after it: what the key changed shows in this pass. The RSSI graph takes each new sample, which the radio
+		// core publishes without marking the view changed
+		if (s != serial || ui_app_rssi_graph_open()) {
 			serial = s;
 			radio_get_view(&view);
 		}

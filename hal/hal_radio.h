@@ -8,11 +8,14 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
-// RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF and RADIO_MODE_M17 are a channel's modes only (the radio core runs
-// them with the board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6,
-// docs/spec/ysf.md 5, docs/spec/m17.md 6): set_mode never gets them
-typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17 } radio_mode_t;
+// RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17 and RADIO_MODE_DSTAR are a channel's modes only (the
+// radio core runs them with the board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7,
+// docs/spec/nxdn.md 6, docs/spec/ysf.md 5, docs/spec/m17.md 6, docs/spec/dstar.md 9): set_mode never gets them
+typedef enum {
+	RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17, RADIO_MODE_DSTAR
+} radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
 // hal_radio_t.mic_input's range, chip steps either side of the board's level
 #define HAL_MIC_INPUT_MIN	(-7)
@@ -52,6 +55,11 @@ typedef struct {
 	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
 	void (*status)(radio_status_t *st);
+	// Optional (CONFIG_SQL_TONE_HOLD): true when the receiver flagged, since the last call, the end of the RX tone a
+	// sender sends as it unkeys: a 55 Hz tail tone, a CTCSS phase reversal (reverse burst) or the DCS turn-off code.
+	// The read clears it. The Experimental squelch closes at once on it. NULL: it closes on the carrier and the tone
+	// alone (radio-features.md 3.5)
+	bool (*rx_tone_tail)(void);
 	// Speaker path (amp and mute) for received audio
 	void (*audio)(bool on);
 	// Optional: keep the speaker silent while audio() stays on, for a mute that must not stop the FM receive audio
@@ -73,6 +81,16 @@ typedef struct {
 	// volume step RADIO_BEEP_VOLUME_STEP by the gain added over that step's, so beeps stop getting louder there while
 	// voice still does (radio_beep_pcm_level). NULL: beeps follow the volume to the top
 	int16_t (*volume_db10)(uint8_t percent);
+	// Optional: a gain the board adds to FM receive audio in an output stage of its own, on top of the volume (Settings >
+	// Sound > FM receive level, radio-features.md 4.7). The board offers 0 dB up to fm_rx_level_max_db in steps of
+	// fm_rx_level_step_db (0 = 1 dB), fm_rx_level_default_db before a person chose one (0 dB unless the board sets a
+	// level it offers). The UI calls fm_rx_level(db) at start-up and on each change (hal_fm_rx_level). 0 / NULL: no setting
+	int8_t fm_rx_level_max_db;
+	uint8_t fm_rx_level_step_db;
+	int8_t fm_rx_level_default_db;
+	void (*fm_rx_level)(int8_t db);
+	// Optional, with fm_rx_level: the level in force, dB (debug link audio.fm_rx_db)
+	int8_t (*fm_rx_level_now)(void);
 	// Optional: during FM TX, send a single audio tone of hz instead of the microphone (1750 Hz burst, roger beep);
 	// 0 = the microphone again. False when the board can't (not in FM TX)
 	bool (*tx_tone)(uint16_t hz);
@@ -121,11 +139,16 @@ typedef struct {
 	void (*pcm_mic_gain)(int8_t db);
 	// Optional: route the transmit microphone to the PCM ADC without arming RF. Restore receive routing on false.
 	void (*pcm_mic_route)(bool on);
-	// Optional: the microphone ADC's analog gain for digital voice (DMR, and the voice the air interface frames),
-	// in the chip's own steps relative to the board's level (the Mic input setting, HAL_MIC_INPUT_MIN..MAX). It sets
-	// how hot the samples reach the shared chain (mic_pcm_db, gain, leveler), so a mic that clips before it can be
-	// turned down. Applied now in DMR mode and at every entry to it. Radio task only. NULL = no such gain
+	// Optional: the microphone's analog input gain, in the chip's own steps either side of the board's level for the
+	// mode in force (the Mic input setting or the step Mic input Auto learned, HAL_MIC_INPUT_MIN..MAX): FM's level
+	// plus steps in FM, the digital level plus steps in DMR and the voice the air interface frames. It sets how hot
+	// the samples reach the shared chain (mic_pcm_db, gain, leveler), so a mic that clips before it can be turned
+	// down. Applied now when that mode's mic path is live, a transmission included, else at the next mode entry or
+	// transmit start. Radio task only. NULL = no such gain
 	void (*mic_input)(int8_t steps);
+	// Optional, with mic_input: dB one step moves, for Mic input Auto's dead band (core/audio/mic_auto.h). 0 reads
+	// as 1
+	uint8_t mic_input_db;
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;
@@ -164,6 +187,36 @@ typedef struct {
 	uint16_t (*tx_drive_top)(void);
 	bool (*tx_drive_now)(uint16_t drive);
 	bool (*tx_mark)(int8_t step);
+	// Optional, for the receive tone search (CONFIG_TONE_SEARCH, radio/tone_search.h; the board sets CAP_TONE_SEARCH
+	// with it): point the FM receiver's tone detector at one tone or code on the frequency it is tuned to, without a
+	// retune, so status() reports tone_ok for that one. Returns how long the detector needs before its verdict holds,
+	// in ms, or 0 when it can't now (not FM receive, asleep, transmitting). The core calls it again with the channel's
+	// own RX tone when the search ends. Radio task
+	uint16_t (*rx_tone_test)(const subtone_t *tone);
 } hal_radio_t;
+
+// Whether the board has an FM receive level (hal_radio_t.fm_rx_level)
+static inline bool hal_fm_rx_level_offered(const hal_radio_t *r)
+{
+	return r != NULL && r->fm_rx_level != NULL && r->fm_rx_level_max_db > 0;
+}
+
+// Whether db is one of the board's FM receive levels: 0 to the top, in its steps
+static inline bool hal_fm_rx_level_ok(const hal_radio_t *r, int db)
+{
+	int step = r != NULL && r->fm_rx_level_step_db != 0 ? r->fm_rx_level_step_db : 1;
+	return hal_fm_rx_level_offered(r) && db >= 0 && db <= r->fm_rx_level_max_db && db % step == 0;
+}
+
+// The FM receive level in force for a stored choice in dB (-1: none chosen yet): that level if the board offers it,
+// else its default (0 dB when the default isn't one it offers); 0 on a board without the setting
+static inline int8_t hal_fm_rx_level(const hal_radio_t *r, int chosen)
+{
+	if (!hal_fm_rx_level_offered(r))
+		return 0;
+	if (hal_fm_rx_level_ok(r, chosen))
+		return (int8_t)chosen;
+	return (int8_t)(hal_fm_rx_level_ok(r, r->fm_rx_level_default_db) ? r->fm_rx_level_default_db : 0);
+}
 
 #endif

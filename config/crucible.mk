@@ -17,16 +17,29 @@ CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
 MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
+MAXIMAL_SKIP += BACKLIGHT_TEST
 
 # M17 voice (docs/crucible/adr/006-m17.md 9): on in every Crucible build since its gate passed, a clean two-way call
 # between an STM32F4 radio and a C-SKY one (7f5b1f5a, 2026-11-28). CONFIG_M17=n on the command line builds without
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
+# D-STAR DV receive (u101, docs/spec/dstar.md): off in 0.8.0 only. Calls from a real D-STAR radio play high-pitched
+# (Regula u135), and the host could not find the cause. Receive plays its voice through P25's voice path; the 2400
+# bit/s decoder follows CONFIG_DSTAR. A forward of release/0.8.0 into a later release keeps D-STAR on: there this line
+# stays CONFIG_DSTAR ?= $(CONFIG_P25), recursive so a board's own CONFIG_P25 is read at use
+CONFIG_DSTAR ?= n
+
+# MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
+# a variant without it has none). Receive follows APRS receive, so a radio without that only sends
+CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)
+
 # The STM32F4 radios run M17 at the edge of their RAM: these network services, little used on a handheld, are off there
 # to give M17 room (measured with CONFIG_M17=y: main RAM -8 KB and flash -31 KB on each; on one, the radio task's free
-# stack 112 -> 512 B). The web control page, HTTP API, APRS-IS, KISS and the DMR IP gateway stay. The maximal build
-# still turns them on
+# stack 112 -> 512 B). The web control page, HTTP API, APRS-IS, KISS and the DMR IP gateway stay. They are out of the
+# maximal build here too: no release turns them on, and with them that build no longer fits the smallest app region
+# (0.8.0's tools). The C-SKY radios' maximal builds still compile them
 ifeq ($(PLATFORM),stm32f4)
 CONFIG_SNMP ?= n
 CONFIG_DMR_CONTROL_STATION ?= n
@@ -34,8 +47,29 @@ CONFIG_NET_USRP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_MDNS ?= n
 CONFIG_TFTP ?= n
+MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
+# Voice capture, a receive-test diagnostic no release ships (about 270 B), stays out of their maximal build: with
+# every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
+# compile it
+MAXIMAL_SKIP += VOICE_CAPTURE
+# The Backlight tests too, a bench tool off in every release: with the Experimental squelch (about 810 B, on in their
+# default builds) the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
+MAXIMAL_SKIP += BACKLIGHT_TEST
 endif
+
+# Out of the maximal build as well: switches no Crucible build ships (off in config/features.mk). Italian with the
+# default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice capture tool cost the maximal build
+# 29.5 KB that no user gets, the room a new mode needs (u101: D-STAR overflowed one C-SKY radio's maximal build by 6 KB).
+# A radio whose own config.mk turns one on keeps it in its maximal build
+MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
+
+# Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
+# signal meter it reads; built off in CI (crucible.toml [ci] matrix)
+CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
+# Experimental squelch (Regula u111): a setting, On by default on the boards that set board_t.sql_tone_hold_default
+# (KF8S, 2026-12-03, after a walk-around), Off on the others. FM only: off with FM
+CONFIG_SQL_TONE_HOLD ?= $(CONFIG_FM)

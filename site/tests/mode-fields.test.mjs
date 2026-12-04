@@ -12,6 +12,7 @@ import { decode, encode, empty, newChannel, validate, numberAll } from "../stati
 import { MODE_KEY, decodeTag, setKind, newSystem } from "../static/js/codeplug/channelmodes.js";
 import { exportTable, importTable, parse } from "../static/js/codeplug/csv.js";
 import * as m17 from "../static/js/codeplug/mode_m17.js";
+import * as dstar from "../static/js/codeplug/mode_dstar.js";
 import { decodeConv as p25Decode } from "../static/js/codeplug/mode_p25.js";
 import { channelForm } from "../static/js/editor/views.js";
 import { parseSpec } from "../static/js/editor/modefields.js";
@@ -210,4 +211,98 @@ test("P25: byte 5 bit 0 (encryption required) warns, never set by the editor, an
 	assert.equal(p25Decode(decodeTag(out).params).rxNac, 0x34);
 	// the form has no field for it
 	assert.equal(channelForm(d, t).some((x) => String(x.key).includes("encrypted")), false);
+});
+
+// --- D-STAR: the radio-wide record (dstar.md 8.2), the UR pick list, the CSV columns ---
+
+test("D-STAR record: MY, suffix, message and the D-PRS flag, read and written as the radio does", () => {
+	const blank = { my: "", suffix: "", message: "", dprs: false };
+	assert.deepEqual(dstar.decodeRadio(null), blank);
+	assert.equal(dstar.encodeRadio(blank), null, "nothing set: no record");
+	const v = dstar.encodeRadio({ my: "w1aw/p", suffix: "id52", message: "Hello from Crucible", dprs: true });
+	assert.equal(v.length, 33);
+	assert.equal(String.fromCharCode(...v.subarray(0, 32)), "W1AW/P  ID52Hello from Crucible ");
+	assert.equal(v[32], 0x01);
+	assert.deepEqual(dstar.decodeRadio(v), { my: "W1AW/P", suffix: "ID52", message: "Hello from Crucible", dprs: true });
+	// D-PRS alone writes the record; the other flag bits stay as read
+	const prev = Uint8Array.from({ length: 34 }, () => 0x20);
+	prev[32] = 0x06;
+	prev[33] = 0xAA;
+	const d = dstar.encodeRadio({ ...blank, dprs: true }, prev);
+	assert.deepEqual([d[32], d[33]], [0x07, 0xAA]);
+	assert.equal(dstar.encodeRadio({ ...blank, dprs: false }, prev)[32], 0x06, "another flag read: the record stays");
+	prev[32] = 0x01;
+	assert.equal(dstar.encodeRadio({ ...blank, dprs: false }, prev), null, "cleared: no record");
+	// the source fork's form: 20 bytes or fewer, the message alone
+	assert.deepEqual(dstar.decodeRadio(ascii("CQ from the fork")), { ...blank, message: "CQ from the fork" });
+	// a record without byte 32: D-PRS off; NUL ends a field; lower case reads upper
+	assert.deepEqual(dstar.decodeRadio(Uint8Array.of(...ascii("n0abc"), 0, 0x41, 0x41, ...ascii("a   "), ...ascii("hi"), 0, ...ascii("AAAAAAAA"))),
+		{ my: "N0ABC", suffix: "A", message: "hi", dprs: false });
+	// a field the radio can't send reads blank
+	assert.deepEqual(dstar.decodeRadio(ascii("W1 AW   ID52Hi                  \x01")).my, "");
+});
+
+test("D-STAR record: problems for what the radio refuses; the record round-trips through the image", () => {
+	const problems = [];
+	const pr = { err: (f, code) => problems.push([f, code]), warn: () => {} };
+	const st = dstar.dstarKind.settings;
+	st.validate({ my: "W1AW/P", suffix: "ID 5", message: "ok", dprs: false }, pr);
+	st.validate({ my: "W1 AW", suffix: "TOOLONG", message: "naïve", dprs: false }, pr);
+	st.validate({ my: "W1AW-12", suffix: "", message: "x".repeat(21), dprs: false }, pr);
+	assert.deepEqual(problems, [["my", "dstar_my"], ["suffix", "dstar_suffix"], ["message", "dstar_message"],
+		["my", "dstar_my"], ["message", "dstar_message"]]);
+	const m = decode(CodeplugImage.blank());
+	chan(m, "DV simplex", 9);
+	numberAll(m);
+	m.modeSettings[9] = { my: "KF8S", suffix: "", message: "Crucible D-STAR", dprs: true };
+	const img = encode(m);
+	assert.equal(getValue(area(img), MODE_KEY.setting + 9).length, 33);
+	const d = decode(img);
+	assert.deepEqual(d.modeSettings[9], { my: "KF8S", suffix: "", message: "Crucible D-STAR", dprs: true });
+	assert.deepEqual(encode(d).bytes, img.bytes, "unchanged, the same bytes");
+	d.modeSettings[9] = { my: "", suffix: "", message: "", dprs: false };
+	assert.equal(getValue(area(encode(d)), MODE_KEY.setting + 9), null, "cleared, the record goes");
+});
+
+test("D-STAR channel form: UR has a pick list (CQCQCQ, E, I, U) and takes a typed link; RPT fields read upper case", () => {
+	const m = empty();
+	const c = chan(m, "DV node", 9);
+	const form = channelForm(m, t, { features: "FM,DMR,DSTAR" });
+	const ur = form.find((x) => x.key === "k9.ur");
+	assert.ok(ur.show(c) && ur.combo);
+	const spec = ur.combo();
+	assert.deepEqual(spec.values, ["E", "I", "U"]);
+	assert.deepEqual(spec.values.map(spec.label), ["editor.dstar.ur_e", "editor.dstar.ur_i", "editor.dstar.ur_u"]);
+	assert.equal(spec.none, "editor.dstar.ur_cq");
+	assert.deepEqual(["cqcqcq", "e", "ref001cl", "  u ", "CQ&", "TOOLONGUR"].map(spec.accept), ["", "E", "REF001CL", "U", null, null]);
+	const w = { ...c, params: { ...c.params } };
+	assert.equal(ur.parse(w, "k9.ur", "ref001cl"), undefined);
+	assert.equal(w.params.ur, "REF001CL");
+	assert.ok(ur.parse(w, "k9.ur", "CQ&"), "a character the radio can't send is an error");
+	form.find((x) => x.key === "k9.rpt1").parse(w, "k9.rpt1", "n0abc b");
+	assert.equal(w.params.rpt1, "N0ABC B");
+	assert.equal(form.some((x) => x.key === "k9.ur" && x.show(newChannel({ mode: "fm" }))), false, "only on D-STAR channels");
+});
+
+test("D-STAR channels in a file: UR, RPT1, RPT2 columns, the source fork's names, problems naming row and column", () => {
+	const m = empty();
+	const c = chan(m, "Node", 9, { ur: "E", rpt1: "N0ABC B", rpt2: "N0ABC G" });
+	chan(m, "FM", 0, null, 146520000);
+	numberAll(m);
+	const text = exportTable(m, "channels");
+	const r = row(text, "Node");
+	assert.deepEqual([r.Mode, r["D-STAR UR"], r["D-STAR RPT1"], r["D-STAR RPT2"]], ["D-STAR", "E", "N0ABC B", "N0ABC G"]);
+	assert.equal(row(text, "FM")["D-STAR UR"], "", "other channels leave the D-STAR columns blank");
+	const back = empty();
+	assert.deepEqual(importTable(back, text).problems, []);
+	assert.deepEqual(back.channels.filter((x) => x.kind === 9).map((x) => x.params), [c.params]);
+	const f = empty();
+	const res = importTable(f, "Name,Mode,RX Frequency,D-STAR URCALL,RPT1,RPT2\n" +
+		"A,D-STAR,145.67,CQCQCQ,,\nB,D-STAR,145.67,CQ&,N0ABC,N0ABC G\nC,FM,146.52,E,,\n");
+	assert.deepEqual(res.problems.map((p) => [p.row, p.column, p.code]), [
+		[3, "D-STAR UR", "dstar_ur"], [3, "D-STAR RPT1", "dstar_rpt"], [4, "D-STAR UR", "not_dstar"],
+	]);
+	assert.deepEqual(f.channels.map((x) => [x.name, x.kind || 0, x.params ?? null]), [
+		["A", 9, { ur: "", rpt1: "", rpt2: "" }], ["B", 9, { ur: "", rpt1: "", rpt2: "N0ABC G" }], ["C", 0, null],
+	]);
 });

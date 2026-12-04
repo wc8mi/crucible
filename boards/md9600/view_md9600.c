@@ -244,7 +244,8 @@ bool md9600_view_line(uint8_t i, char *buf, uint8_t len)
 	case 25:	// the PA drive (APC DAC) of the last transmission
 		dl_fmt(buf, len, "apc=%u", (unsigned)rd.apc);
 		return true;
-	case 26: {	// the factory PA rows (labeled 5, 10, 25, 40 W) at the receive frequency; 0 = unusable
+	case 26: {	// the PA rows in force (the factory's, labeled 5, 10, 25, 40 W, or a person's own values from power
+			// tuning) at the receive frequency; 0 = unusable
 		uint16_t pa[MD9600_FACTORY_PA_ROWS] = { 0 };
 		for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
 			(void)md9600_cal_pa_row(rd.rx_hz, l, &pa[l]);
@@ -255,10 +256,23 @@ bool md9600_view_line(uint8_t i, char *buf, uint8_t len)
 	case 27:	// the start-up AK2365A read test: yes V1-V4, no V4A / V5, unknown no verdict
 		dl_fmt(buf, len, "rev.ak2365=%s", r.if_chip < 3 ? if_chips[r.if_chip] : "?");
 		return true;
+	case 28: {	// power tuning per band, UHF/VHF: factory, own (a person's values in force) or ignored (stored but
+			// failing the check at start-up: the factory rows apply)
+		const char *st[2];
+		for (uint8_t b = 0; b < 2u; b++) {
+#if CONFIG_PA_TUNE
+			st[b] = md9600_pa_tune.ignored(b) ? "ignored" : md9600_pa_tune_own(b) != NULL ? "own" : "factory";
+#else
+			st[b] = "factory";
+#endif
+		}
+		dl_fmt(buf, len, "patune=%s/%s", st[MD9600_UHF], st[MD9600_VHF]);
+		return true;
+	}
 	default:
 		break;
 	}
-	uint8_t a = (uint8_t)(i - 28u);
+	uint8_t a = (uint8_t)(i - 29u);
 	if (a < MD9600_ADC_COUNT) {
 		dl_fmt(buf, len, "adc.%s=%u", adc_names[a], md9600_adc_raw(a));
 		return true;
