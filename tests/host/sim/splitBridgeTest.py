@@ -9,10 +9,13 @@ MMDVMHost-style client and two simulated radios.
 The radios are splitPairTest's: two splitSim processes in lockstep virtual time, each with its own crystal and clock
 offset, behind the USB model with jitter and spikes. The bridge core runs on the same clock. The client does what
 MMDVMHost does with a modem: GET_VERSION (six tries, 300 ms each), SET_FREQ and SET_CONFIG with 300 ms for each
-answer, GET_STATUS every 250 ms, and in duplex it repeats every RF call it hears on its own slot (DMR_START, then
-the bursts, written while the status says there is room, counted down between polls). Checked:
+answer, GET_STATUS every 250 ms, then idle. In duplex it keys only for a BS_Dwn_Act CSBK marked IDLE_RX (the first
+sets DMR mode, the next keys with DMR_START, as MMDVMHost's processWakeup), and then repeats every RF call it hears
+on its own slot (the bursts, written while the status says there is room, counted down between polls). The mobile
+sends the wake-up before its calls, as a handheld does on a repeater. Checked:
 - nothing answers MMDVMHost before the pair is ready; then the open sequence, with a new epoch after its SET_FREQ;
 - the status answered at once, with the TX half's space;
+- the mobile's wake-up reaches MMDVMHost marked IDLE_RX while the TX half is unkeyed, so it keys the repeater;
 - two overlapping mobile calls go up labeled with their slots, are repeated by the client and are on the TX half's
   outbound, each whole on its own slot, with AT busy for the other;
 - unknown commands NAK 2, SEND_CWID ACKed (not sent), DMR_START's ACK passed on;
@@ -30,6 +33,8 @@ import split_duplex_bridge as sdb  # noqa: E402
 import split_duplex_host as sdh  # noqa: E402
 
 FIN, FOUT, CC = 433_000_000, 438_000_000, 1
+WAKEUP_CONTROL = 0xC3   # IDLE_RX | SYNC_DATA | CSBK: what MMDVMHost's processWakeup takes
+KIND_CSBK = 3
 PTY_US = 200            # a pty passes a frame on in well under a millisecond
 checks = failures = 0
 
@@ -40,6 +45,43 @@ def check(cond, what):
     if not cond:
         failures += 1
         print(f"FAIL {what}")
+
+
+def crc_ccitt(data):
+    """CRC-CCITT as DMR uses it (ETSI TS 102 361-1 B.3.7): poly 0x1021, start 0, inverted"""
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else crc << 1
+            crc &= 0xFFFF
+    return crc ^ 0xFFFF
+
+
+def bs_dwn_act(src_id, bs_id=1):
+    """A BS_Dwn_Act CSBK (CSBKO 0x38, last block), its CRC masked with the CSBK mask A5A5 (B.3.12)"""
+    d = bytes([0x80 | 0x38, 0x00, 0x00, 0x00]) + bs_id.to_bytes(3, "big") + src_id.to_bytes(3, "big")
+    crc = crc_ccitt(d) ^ 0xA5A5
+    return d + crc.to_bytes(2, "big")
+
+
+def schedule_wakeups(w, epochs, t_from, n=6):
+    """n BS_Dwn_Act on inbound TS1 from t_from, one a frame, timed from the TX half's outbound as schedule_calls does;
+    returns the host time after the last"""
+    h_ep, ep = epochs[-1]
+    t1 = ep["t_us"] + (30_000 if ep["ts"] == 2 else 0)
+    h_t1 = w.tx.host_of(t1, h_ep)
+    frame_us = 60_000 / (1 + w.tx.ppm * 1e-6)
+    k0 = int((t_from - h_t1) // frame_us) + 1
+    payload = bs_dwn_act(0x987C11).hex()
+    h_start = t_from
+    for j in range(n):
+        t_out = (t1 + (k0 + j) * 60_000) % spt.WRAP
+        h_start = w.tx.host_of(t_out, t_from) + 2000.0
+        t_rx = w.rx.modem(h_start)
+        line = f"r {KIND_CSBK} 0 {t_rx} 0 {'00' * 9} {payload}"
+        w.at(h_start + 31_000, (lambda ln: lambda: w.rx.cmd(ln, w.h))(line))
+    return h_start + 60_000
 
 
 def config23(cc):
@@ -57,6 +99,8 @@ class Client:
         self.polling = False
         self.repeat = True
         self.keyed = False
+        self.mode = 0           # MMDVMHost's mode: idle until a wake-up
+        self.wakeups = 0
         self.space = [0, 0]
         self.queue = {1: [], 2: []}
         self.silent_since = None
@@ -78,8 +122,19 @@ class Client:
             self.space = [f[7], f[8]]
         if cmd in (sdh.DMR_DATA1, sdh.DMR_DATA2) and self.repeat and len(f) >= 37:
             if not self.keyed:
-                self.write(sdh.frame(sdh.DMR_START, b"\x01"))
-                self.keyed = True
+                # MMDVMHost duplex, transmitter off: only a wake-up counts. In idle it sets DMR mode; in DMR mode it
+                # keys (MMDVM-Host.cpp, processWakeup)
+                if f[3] == WAKEUP_CONTROL:
+                    self.wakeups += 1
+                    if self.mode == 0:
+                        self.mode = 2
+                        self.write(sdh.frame(sdh.SET_MODE, b"\x02"))
+                    else:
+                        self.write(sdh.frame(sdh.DMR_START, b"\x01"))
+                        self.keyed = True
+                return
+            if (f[3] & 0x4F) == 0x43:
+                return      # a CSBK while keyed: not repeated here
             self.queue[1 if cmd == sdh.DMR_DATA1 else 2].append(sdh.frame(cmd, f[3:37]))
             self.pump()
 
@@ -183,8 +238,8 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
         check(v is not None and v[3] == 1 and v.endswith(b" PAIR") and sdh.SUFFIX_RE.search(v[4:]),
               f"{label}: protocol 1, the TX half's description and PAIR ({v and v[4:]})")
         check(b.counts["epochs"] > before and not b.hold_uplink, f"{label}: a new epoch after MMDVMHost's SET_FREQ")
-        mode, _ = client.ask(sdh.frame(sdh.SET_MODE, b"\x02"), lambda r: r[3] == sdh.SET_MODE)
-        check(mode is not None and mode[2] == sdh.ACK, f"{label}: SET_MODE DMR ACKed by both")
+        mode, _ = client.ask(sdh.frame(sdh.SET_MODE, b"\x00"), lambda r: r[3] == sdh.SET_MODE)
+        check(mode is not None and mode[2] == sdh.ACK, f"{label}: SET_MODE idle ACKed by both")
         client.polling = True
         client.poll()
         client.pump_tick()
@@ -199,14 +254,15 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
         check(len(st) >= 130 and all(d is not None and d <= 2 * PTY_US + 1 for d in delays),
               f"{label}: every GET_STATUS answered at once ({len(st)}, {delays[-3:]})")
         last = st[-1][1]
-        check(last[3] == 0x02 and last[4] == 0x02 and last[7] > 1 and last[8] > 1,
-              f"{label}: virtual status: DMR, state DMR, the TX half's space ({last.hex()})")
+        check(last[3] == 0x02 and last[4] == 0x00 and last[7] > 1 and last[8] > 1,
+              f"{label}: virtual status: DMR, state idle, the TX half's space ({last.hex()})")
         check(b.counts["epochs"] >= 10 and b.relay.rejected == 0, f"{label}: epochs relayed ({b.counts['epochs']})")
         check(b.counts["dead"] == 0, f"{label}: the pair stayed up ({logs[-2:]})")
 
         # Two mobile calls on the input, overlapping on TS1 and TS2
         mark_got, mark_air = len(client.got), len(w.tx.air)
-        want, h_first = spt.schedule_calls(w, type("H", (), {"epochs": epochs})(), w.h + 200_000)
+        t_calls = schedule_wakeups(w, epochs, w.h + 200_000) + 400_000
+        want, h_first = spt.schedule_calls(w, type("H", (), {"epochs": epochs})(), t_calls)
         w.run_until(w.h + 3_500_000)
         got = [f for _, f in client.got[mark_got:]]
         for slot, cmd in ((1, sdh.DMR_DATA1), (2, sdh.DMR_DATA2)):
@@ -216,6 +272,9 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
             voice = [f[4] for f in ups if (f[3] & 0x40) == 0]
             check(len(hdr) == 1 and len(term) == 1, f"{label} up TS{slot}: header {len(hdr)} terminator {len(term)}")
             check(voice == want[slot], f"{label} up TS{slot}: voice {[hex(x) for x in voice]}")
+        wake = [f for f in got if f[2] == sdh.DMR_DATA1 and f[3] == WAKEUP_CONTROL]
+        check(len(wake) >= 2 and client.keyed is True and client.wakeups >= 2,
+              f"{label}: the wake-up marked IDLE_RX, MMDVMHost keyed ({len(wake)}, {client.wakeups})")
         naks = [f for f in got if f[2] == sdh.NAK]
         check(not naks, f"{label}: no NAK passed up during the calls ({[f.hex() for f in naks[:3]]})")
         air = w.tx.air[mark_air:]

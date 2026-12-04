@@ -3,21 +3,28 @@
 # Copyright (c) 2026 David Behnke
 """split_duplex_bridge: two radios as one duplex MMDVM modem for MMDVMHost (Pi-Star, WPSD), the virtual duplex modem
 of docs/spec/split-duplex.md 8. The TX half and the RX half are RadioFoundry radios with the split duplex extension
-(" SPLIT1"), each on its own USB port; MMDVMHost opens a pty this bridge makes, as it opens a modem's serial port.
+(" SPLIT1"), each on its own USB port. MMDVMHost reaches the bridge as a UDP modem ([Modem] Protocol=udp): a
+serial port won't do, since MMDVMHost always sets RTS on its modem UART and no pty takes that ioctl.
 
     split_duplex_bridge.py --tx PORT --rx PORT [--mmdvm-ini FILE] [--freq-in MHZ --freq-out MHZ] [--cc N]
-                           [--rf-level PCT] [--power-cap N] [--link PATH] [--group NAME] [--verbose]
+                           [--rf-level PCT] [--power-cap N] [--modem ADDR:PORT] [--host ADDR:PORT] [--verbose]
     split_duplex_bridge.py --self-test
 
+MMDVMHost's [Modem] keys: Protocol=udp, ModemAddress and ModemPort are the bridge's --modem (127.0.0.1:3334),
+LocalAddress and LocalPort are MMDVMHost's own, the bridge's --host (127.0.0.1:3335). The bridge takes datagrams
+only from --host. An MMDVMHost older than its UDP modem (2020) can't use the bridge.
+
 Start-up (8.1): both radios are set up and take their roles, the clocks are synced and the first epoch goes to the
-RX half; only then does the pty appear at --link (and systemd hears READY=1), because MMDVMHost gives up at once
-when its first open of the modem fails. The frequencies, color code and RF level come from MMDVMHost's own file
+RX half; until then MMDVMHost gets no answer, and only then does systemd hear READY=1, because MMDVMHost gives up
+at once when its first open of the modem fails (order mmdvmhost.service after the bridge's unit). The frequencies, color code and RF level come from MMDVMHost's own file
 (--mmdvm-ini, [Modem] or [Info] RXFrequency / TXFrequency / RFLevel, [DMR] ColorCode) or the options. MMDVMHost
 then sends its own SET_FREQ and SET_CONFIG, which go to both radios.
 
 While running, GET_VERSION and GET_STATUS are answered here (8.2, 8.3); SET_FREQ, SET_CONFIG and SET_MODE go to
 both radios and are ACKed when both ACK; DMR frames, DMR_START, DMR_SHORTLC and DMR_ABORT go to the TX half at
-once; the RX half's uplink goes up unchanged (8.4), held only while a new epoch is relayed after a retune (8.5).
+once; the RX half's uplink goes up unchanged (8.4), held only while a new epoch is relayed after a retune (8.5),
+except that a CSBK heard while the TX half is unkeyed gets the IDLE_RX mark a duplex board's idle receiver sets:
+MMDVMHost keys the repeater only for a BS_Dwn_Act so marked.
 Time sync runs every 1 s and the epoch every 2 s for the first 30 s, then every 10 s (6). If a radio stops
 answering (3 s) or loses its role, the bridge stops answering MMDVMHost, which resets its modem after 2 s and opens
 it again every 5 s; the bridge answers again once the pair is back.
@@ -26,7 +33,8 @@ SEND_CWID is ACKed and dropped, with a warning: the TX half keys CW only outside
 
 SplitBridge, the core, has no threads, sleeps or I/O: frames and the clock go in, frames come out. The host test
 (tests/host/sim/splitBridgeTest.py) runs it in virtual time against two simulated radios; main() runs it in real
-time on a pty and two serial ports. Needs pyserial for the radios (python3-serial).
+time on the UDP socket and two serial ports (tests/host/sim/splitBridgeLive.py, opt-in, runs that against
+simulated radios and MMDVMHost itself). Needs pyserial for the radios (python3-serial).
 """
 import argparse
 import collections
@@ -54,6 +62,7 @@ EPOCH_TRY_US = 10_000_000       # start-up: an epoch good enough to relay within
 UPLINK = (sdh.DMR_DATA1, sdh.DMR_DATA2, sdh.DMR_LOST1, sdh.DMR_LOST2)
 TO_TX = (sdh.DMR_START, sdh.DMR_SHORTLC, sdh.DMR_ABORT)
 TO_BOTH = (sdh.SET_FREQ, sdh.SET_CONFIG, sdh.SET_MODE)
+IDLE_RX, SYNC_DATA, DT_CSBK = 0x80, 0x40, 0x03     # an uplink frame's control byte (mmdvm-protocol.md 2.8)
 
 
 class FrameReader:
@@ -461,9 +470,19 @@ class SplitBridge:
             self.at_sent = m
             self.send("tx", sdh.split_frame(sdh.SUB_SET_AT, bytes([m])))
 
+    def tx_keyed(self):
+        st = self.st["tx"]
+        return st is not None and len(st) > 5 and (st[5] & 0x01) != 0
+
     def _uplink(self, f):
         sdh.busy_mask_from_uplink(self.open_calls, f[2], f[3] if len(f) > 3 else 0)
         self._send_at()
+        if f[2] in (sdh.DMR_DATA1, sdh.DMR_DATA2) and len(f) > 3 and (f[3] & 0x4F) == SYNC_DATA | DT_CSBK and \
+                not self.tx_keyed():
+            # A duplex MMDVM board hears only CSBKs while its transmitter is idle (its idle receiver), and marks them
+            # IDLE_RX; MMDVMHost keys the repeater only for such a BS_Dwn_Act. The RX half hears everything and marks
+            # nothing, so the mark is set here
+            f = f[:3] + bytes([f[3] | IDLE_RX]) + f[4:]
         if self.ready and not self.hold_uplink:
             self.send("up", f)
             self.counts["uplink"] += 1
@@ -498,39 +517,47 @@ def read_ini(path):
 
 # ── the real-time runner: a pty for MMDVMHost, two serial ports ──
 
-class Pty:
-    """The modem port MMDVMHost opens: a pty whose slave is linked at path. A slave fd stays open here, so the
-    master never sees a hang-up when MMDVMHost closes and opens it again"""
+def addr(text, default_port):
+    host, _, port = text.rpartition(":")
+    return (host or "127.0.0.1", int(port or default_port)) if ":" in text else (text, default_port)
 
-    def __init__(self, link, group=None):
-        import tty
-        self.master, self.slave = os.openpty()
-        tty.setraw(self.slave)
-        self.name = os.ttyname(self.slave)
-        os.set_blocking(self.master, False)
-        try:
-            os.chmod(self.name, 0o660)
-            if group:
-                import grp
-                os.chown(self.name, -1, grp.getgrnam(group).gr_gid)
-        except (OSError, KeyError) as e:
-            print(f"split_duplex_bridge: {self.name}: {e}", file=sys.stderr)
-        self.link = link
-        if os.path.islink(link):
-            os.unlink(link)
-        os.symlink(self.name, link)
+
+class Udp:
+    """The modem port MMDVMHost reaches: a UDP socket bound at modem, sending to MMDVMHost at host and taking
+    datagrams from there only (MMDVMHost's CUDPController does the same the other way)"""
+
+    def __init__(self, modem, host):
+        self.host = host
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(modem)
+        self.sock.setblocking(False)
+        self.dropped = 0
+
+    def fileno(self):
+        return self.sock.fileno()
+
+    def read(self):
+        out = b""
+        while True:
+            try:
+                data, src = self.sock.recvfrom(4096)
+            except (BlockingIOError, InterruptedError):
+                return out
+            except OSError:         # an ICMP error from an earlier send (MMDVMHost not running)
+                continue
+            if src == self.host:
+                out += data
+            else:
+                self.dropped += 1
 
     def write(self, f):
         try:
-            os.write(self.master, f)
-        except BlockingIOError:
-            pass        # nobody reads the port: the frame is dropped, as on a modem with no host
+            self.sock.sendto(f, self.host)
+        except OSError:
+            pass        # MMDVMHost not running: dropped, as on a modem with no host
 
     def close(self):
-        if os.path.islink(self.link) and os.readlink(self.link) == self.name:
-            os.unlink(self.link)
-        os.close(self.master)
-        os.close(self.slave)
+        self.sock.close()
 
 
 def sd_notify(msg):
@@ -610,14 +637,14 @@ def run(a):
     if not fin or not fout:
         sys.exit("split_duplex_bridge: the repeater's frequencies: --mmdvm-ini, or --freq-in and --freq-out")
     ports = {"tx": Port("tx", a.tx, log), "rx": Port("rx", a.rx, log)}
-    pty = [None]
+    modem, host = addr(a.modem, 3334), addr(a.host, 3335)
+    up = Udp(modem, host)
 
     def send(dest, f):
         if a.verbose:
             log(f"-> {dest} {f.hex()}")
         if dest == "up":
-            if pty[0] is not None:
-                pty[0].write(f)
+            up.write(f)
         else:
             ports[dest].write(f)
     b = SplitBridge(send, fin, fout, level, cc, a.power_cap, log)
@@ -626,14 +653,13 @@ def run(a):
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     for p in ports.values():
         p.open()
+    notified = False
     b.start(time.monotonic_ns() // 1000)
     try:
         while not stop:
             for p in ports.values():
                 p.open()
-            fds = [p.ser.fileno() for p in ports.values() if p.ser is not None]
-            if pty[0] is not None:
-                fds.append(pty[0].master)
+            fds = [p.ser.fileno() for p in ports.values() if p.ser is not None] + [up.fileno()]
             try:
                 rd, _, _ = select.select(fds, [], [], 0.01)
             except InterruptedError:
@@ -645,24 +671,21 @@ def run(a):
                         if a.verbose:
                             log(f"<- {name} {f.hex()}")
                         b.from_radio(name, f, now)
-            if pty[0] is not None and pty[0].master in rd:
-                try:
-                    data = os.read(pty[0].master, 4096)
-                except (BlockingIOError, OSError):
-                    data = b""
+            if up.fileno() in rd:
+                data = up.read()
                 if a.verbose and data:
                     log(f"<- up {data.hex()}")
                 b.from_up(data, now)
             b.tick(now)
-            if b.ready and pty[0] is None:
-                pty[0] = Pty(a.link, a.group)
-                log(f"MMDVMHost's modem port: {a.link} ({pty[0].name})")
+            if b.ready and not notified:
+                notified = True
+                log(f"MMDVMHost's modem: Protocol=udp, ModemAddress={modem[0]}, ModemPort={modem[1]}, "
+                    f"LocalAddress={host[0]}, LocalPort={host[1]}")
                 sd_notify("READY=1")
     except KeyboardInterrupt:
         pass
     finally:
-        if pty[0] is not None:
-            pty[0].close()
+        up.close()
     return 0
 
 
@@ -730,8 +753,8 @@ def main(argv=None):
     ap.add_argument("--cc", type=int, help="color code")
     ap.add_argument("--rf-level", type=float, help="percent, as MMDVMHost's RFLevel")
     ap.add_argument("--power-cap", type=int, default=0, help="the TX half's cap on the RF level (0: none)")
-    ap.add_argument("--link", default="/dev/ttyRFDUPLEX", help="where MMDVMHost finds the modem port")
-    ap.add_argument("--group", default="dialout", help="group of the modem port (MMDVMHost's user is in it)")
+    ap.add_argument("--modem", default="127.0.0.1:3334", help="the bridge's address: MMDVMHost's ModemAddress, ModemPort")
+    ap.add_argument("--host", default="127.0.0.1:3335", help="MMDVMHost's own: its LocalAddress, LocalPort")
     ap.add_argument("--verbose", action="store_true", help="every frame")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
