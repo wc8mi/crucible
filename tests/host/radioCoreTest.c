@@ -2609,7 +2609,7 @@ static void tsq_open(void)
 // Its noise reading is the lowest over a 160 ms window (rfseq_md9600.c md9600_noise_floor), so an empty channel reads
 // under the level's fast close line while it is past the close line; its strength comes in 2 dB steps that spread over
 // the floor; and a software tone detector fed noise keeps "tone" now and then, which restarts its close count. After
-// the unkey: noise between the close line (55) and the fast close line (67), the strength over the floor + 6 on most
+// the unkey: noise between the close line (55) and the fast close line (67), the strength over the floor + 6 on many
 // polls, the tone held on two polls in three. It must close, and soon (a fade lasts 250-500 ms)
 static int tsq_unkey_polls_open(uint8_t noise, int16_t floor_dbm, int16_t rssi_lo, int16_t rssi_hi, int tone_every)
 {
@@ -2633,39 +2633,67 @@ static void test_tone_hold_unkey_md9600(void)
 	radio_settings_t rs = sm.set;
 	rs.tone_hold = RADIO_TSQ_AUTO;
 	radio_sm_set_settings(&sm, &rs, now);
-	CHECK(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) == 52);
-	tsq_signal(76, false, -110);		// the empty channel: the floor
+	CHECK(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) == 52);	// the close line 55, the fast close line 67
+	tsq_signal(76, false, -100);		// the empty channel: the floor
 	poll_for(500);
-	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active && noise_floor_dbm(&sm.floor, 1) == -100);
+	radio_tsq_view_t before = sm.view.tsq;
 
-	// The repeater unkeys: noise 62 (the window's low), strength -110 to -100 in 2 dB steps, the tone kept 2 polls in 3
+	// The repeater unkeys: noise 66 (the window's low: past the close line, under the fast close line and over level
+	// 1's open line), strength floor to floor + 10 in 2 dB steps, the tone kept 2 polls in 3. Closes on the carrier
+	// gone: the noise past the close line with the strength at the floor
 	tsq_open();
-	int open = tsq_unkey_polls_open(62, -110, -110, -100, 3);
+	int open = tsq_unkey_polls_open(66, -100, -100, -90, 3);
+	CHECK(sm.view.state == RS_IDLE && open < 10);
+	CHECK(sm.view.tsq.close_gone > before.close_gone);
+
+	// Deliberate: a weak signal near the floor (+4 dB) with the noise past the close line closes, as the normal squelch
+	// would
+	tsq_open();
+	tsq_signal(60, true, -96);
+	poll_for(RADIO_POLL_MS);
 	CHECK(sm.view.state == RS_IDLE);
-	CHECK(open <= 80 /* RADIO_TSQ_HOLD_MAX_POLLS */ + RADIO_TONE_OFF_POLLS);
 
-	// The same with the tone read all the time (a detector that latches, or a tone the receiver makes itself): still
-	// closes once the noise has said "no carrier" for 80 /* RADIO_TSQ_HOLD_MAX_POLLS */
+	// The field log's repeater (-90 dBm over the -100 floor, noise past level 5's close line, the tone there): the
+	// tone hold keeps it open, 10 s and more. The setting exists for this signal: don't tighten the rule past it
 	tsq_open();
-	open = tsq_unkey_polls_open(62, -110, -104, -100, 1 << 30);
-	CHECK(sm.view.state == RS_IDLE);
-	CHECK(open <= 80 /* RADIO_TSQ_HOLD_MAX_POLLS */ + 2);
+	tsq_signal(58, true, -90);
+	for (int p = 0; p < 400; p++) {
+		poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.state == RS_RX && hw.audio);
+	}
 
-	// A fade (noise up, strength well over the floor, the tone gone 300 ms) still holds, as before
+	// No floor known: the tone lost stands in for the strength. A tone that stays (a detector that keeps it on noise)
+	// holds RADIO_TSQ_HOLD_MAX_POLLS past the close line in a row, then closes
+	noise_floor_reset(&sm.floor);
+	tsq_signal(62, true, -95);
+	for (int p = 0; p < RADIO_TSQ_HOLD_MAX_POLLS - 1; p++) {
+		poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.state == RS_RX);
+	}
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.close_max == before.close_max + 1);
+
+	// No floor: a 1.5 s fade (noise past the close line, the tone there) holds; any poll under the line starts the
+	// count again; a 3 s one closes, and the signal's return opens it again
 	tsq_open();
+	CHECK(noise_floor_dbm(&sm.floor, 1) == NOISE_FLOOR_NONE);
 	for (int i = 0; i < 3; i++) {
-		tsq_signal(75, false, -91);
-		for (int p = 0; p < 12; p++) {
+		tsq_signal(70, true, -92);
+		for (int p = 0; p < 60; p++) {		// 1.5 s
 			poll_for(RADIO_POLL_MS);
 			CHECK(sm.view.state == RS_RX);
 		}
-		tsq_signal(60, true, -89);
-		poll_for(RADIO_POLL_MS * 6);
-		CHECK(sm.view.state == RS_RX);
+		tsq_signal(50, true, -85);		// under the close line: the count starts again
+		poll_for(RADIO_POLL_MS);
 	}
-	tsq_signal(76, false, -110);
-	poll_for(RADIO_POLL_MS * 2);
-	CHECK(sm.view.state == RS_IDLE);
+	tsq_signal(70, true, -92);
+	poll_for(RADIO_POLL_MS * 120);			// 3 s
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.close_max == before.close_max + 2);
+	tsq_signal(60, true, -85);
+	poll_for(RADIO_POLL_MS * RADIO_TONE_ON_POLLS);
+	CHECK(sm.view.state == RS_RX);
+
 	rs.tone_hold = RADIO_TSQ_OFF;
 	radio_sm_set_settings(&sm, &rs, now);
 	setup_codeplug();

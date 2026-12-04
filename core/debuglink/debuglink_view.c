@@ -174,8 +174,8 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	const radio_tsq_view_t *q = &v->tsq;
 	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
 		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
-	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
-		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.close_max=%u\ntsq.tail_hook=%u\n",
+		q->close_gone, q->close_lost, q->close_tail, q->close_max, board.radio->rx_tone_tail != NULL);
 	// The noise floor per band (radio/noise_floor.h): learned (none before an idle poll), samples, ms since the last
 	// one (as of the view), opens the floor line refused; the band tuned now and whose floor rules it
 	static const char *const band[] = { "vhf", "uhf" };

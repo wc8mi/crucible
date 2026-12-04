@@ -11788,7 +11788,7 @@ static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_
 
 #if CONFIG_SQL_TONE_HOLD
 // The Experimental squelch's close reasons (radio_tsq_view_t)
-enum { TSQ_HOLD = 0, TSQ_LOST, TSQ_GONE, TSQ_TAIL };
+enum { TSQ_HOLD = 0, TSQ_LOST, TSQ_GONE, TSQ_TAIL, TSQ_MAX };
 
 // In force: the setting on, an FM channel with an RX tone (tone_needed), a squelch level over 0, not a broadcast listen
 static bool tsq_on(const radio_sm_t *sm, uint8_t sq, bool listening)
@@ -11836,13 +11836,20 @@ static uint8_t tsq_reason(const radio_sm_t *sm, const radio_status_t *st, uint8_
 	if (board.radio->rx_tone_tail != NULL && board.radio->rx_tone_tail()) {
 		return TSQ_TAIL;
 	}
-	// The carrier gone: the noise past the fast close line, and the strength down near the floor. A fade's noise reads
-	// as high and its tone drops out with it, its strength doesn't fall that far. Before an idle poll measured the
-	// floor, the tone lost (debounced) stands in for the strength
+	// The carrier gone: the noise past the close line, and the strength down near the floor. A fade's noise reads as
+	// high and its tone drops out with it, its strength doesn't fall that far. Before an idle poll measured the floor,
+	// the noise past the fast close line with the tone lost (debounced) stands in, and the hold is bounded
+	// (radio_sm.h RADIO_TSQ_HOLD_MAX_POLLS)
 	int16_t floor = floor_now(sm);
-	if (st->noise >= open_below + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB &&
-	    (floor == NOISE_FLOOR_NONE ? !sm->view.tone_ok : (int32_t)st->rssi_dbm < (int32_t)floor + RADIO_TSQ_GONE_DB)) {
-		return TSQ_GONE;
+	if (floor != NOISE_FLOOR_NONE) {
+		if (st->noise >= open_below + RADIO_SQL_HYST_DB &&
+		    (int32_t)st->rssi_dbm < (int32_t)floor + RADIO_TSQ_GONE_DB)
+			return TSQ_GONE;
+	} else {
+		if (st->noise >= open_below + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB && !sm->view.tone_ok)
+			return TSQ_GONE;
+		if (sm->tsq_past >= RADIO_TSQ_HOLD_MAX_POLLS)
+			return TSQ_MAX;
 	}
 	return sm->view.tone_ok ? TSQ_HOLD : TSQ_LOST;
 }
@@ -11865,6 +11872,7 @@ static void tsq_closed(radio_tsq_view_t *tsq, uint8_t why, uint8_t noise, uint8_
 	tsq->close_lost += why == TSQ_LOST;
 	tsq->close_gone += why == TSQ_GONE;
 	tsq->close_tail += why == TSQ_TAIL;
+	tsq->close_max += why == TSQ_MAX;
 }
 #endif
 
@@ -12265,6 +12273,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t why = TSQ_HOLD;
 	tsq->active = tsq_on(sm, sq, listening);
 	if (tsq->active) {
+		// Polls in a row past the close line while open with no floor known: any poll under it, a floor, or the squelch
+		// closed starts again
+		bool past = sq != 0 && st.noise >= open_below + RADIO_SQL_HYST_DB && floor_now(sm) == NOISE_FLOOR_NONE;
+		sm->tsq_past = sm->view.state == RS_RX && past ? (uint8_t)(sm->tsq_past + (sm->tsq_past < UINT8_MAX)) : 0;
 		why = tsq_reason(sm, &st, open_below);
 		opens = why == TSQ_HOLD && st.noise < RADIO_SQL_OPEN_L1 && !dual_peeking(sm) && !parked(&sm->view.ch);
 		holds = why == TSQ_HOLD;

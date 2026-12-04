@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
+  when the carrier goes as soon as the noise passes the normal close line with the signal strength down at the floor
+  (before, it needed the higher fast close line, which a receiver whose noise reading runs low may never reach). With
+  no floor known yet, the hold now ends after 2 s of noise past the close line. Weak repeaters well over the floor
+  still hold while their tone is heard. The debug link counts the new close as `tsq.close_max`.
 - **Satellite: quiet until the pass** (reported on v0.7.1 by Captain Don, RT3S and MD-390 Plus 10W). In a satellite
   session the squelch could open before AOS: a channel or radio squelch at Open stayed in force until the pass, and
   the Doppler retunes before AOS could open the squelch on an unsettled noise reading. Now the radio waits quiet

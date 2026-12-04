@@ -407,11 +407,18 @@ channel with an RX tone (not AM, not a broadcast or scan listen):
 | Open | The tone (debounced) with the noise under level 1's open line, whatever the level |
 | Hold | While the tone is heard, at any noise |
 | Tone lost, carrier there | Closes after `RADIO_TSQ_GRACE_POLLS` (10, 250 ms) more polls; the tone back within them holds on |
-| Carrier gone | Closes on that poll, the speaker muted with it: the noise past the level's fast close line and the strength within `RADIO_TSQ_GONE_DB` (6 dB) of the floor; with no floor yet, the tone lost instead |
+| Carrier gone | Closes on that poll, the speaker muted with it: the noise past the level's close line and the strength within `RADIO_TSQ_GONE_DB` (6 dB) of the floor. With no floor yet: the noise past the fast close line and the tone lost |
+| No floor, held too long | With no floor yet, `RADIO_TSQ_HOLD_MAX_POLLS` (80, 2 s) polls in a row past the close line close it, tone or not; any poll under the line starts the count again, and the tone and carrier open it again |
 | Tail flag | Closes at once when the board's `hal_radio_t.rx_tone_tail` reports a tail tone, a reverse burst or a DCS turn-off; no board reports one yet |
 
 A fade's noise can read as high as an empty channel's while its strength stays well over the floor, so noise alone
-can't tell a fade from an unkey. With the floor unknown or raised by local noise, an unkey can take the tone debounce
+can't tell a fade from an unkey. The carrier gone rule uses the close line, not the fast close line: a receiver whose
+noise reading runs low (the lowest reading in a window) reads an empty channel between the two, and a tone detector
+fed noise can report the tone now and then, which restarts the tone lost count, so with the fast close line an unkey
+could hold for good (an MD-9600 on a repeater, 2026-12-04). A weak signal within 6 dB of the floor with the noise past
+the close line closes, as with the normal squelch. A signal well over the floor (a field log's repeater: -90 dBm over a
+-100 floor, noise past level 5's close line) holds while its tone is heard, however long. With no floor the strength
+can't tell, so the hold is bounded at 2 s past the close line; a fade lasts 250-500 ms. With the floor unknown or raised by local noise, an unkey can take the tone debounce
 (200 ms) to close. The debug link's core view counts opens, rides and closes by reason (`tsq.*`, `debuglink.md`).
 
 **The floor line.** At a site with local noise the signal strength of an empty channel can read S8 (about -80 dBm),
