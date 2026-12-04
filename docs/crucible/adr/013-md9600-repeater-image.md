@@ -25,7 +25,8 @@
    P25, NXDN) gets NAK 2 (`MMDVM_NAK_WRONG_MODE`). So "AMBE modes" for a repeater means DMR. The radio passes raw DMR
    frames. The vocoder is not on the repeater path.
 5. **Crucible ships the hotspot nowhere today.** `config/crucible.mk` turns `HOTSPOT` (with split duplex) and `SFR`
-   off for flash, to make room for YSF VW and M17. The normal MD-9600 image keeps them off (u121 leaves them off).
+   off for flash, to make room for YSF VW and M17. The normal MD-9600 image keeps them off (u121 leaves them off). On
+   release/0.10.0 the normal image with them turned back on does not link: flash is over by 4,936 B (D2).
 6. **Crucible has never shipped two images for one radio.** The MD-UV380 has two images (5 W and 10 W), but those are a
    hardware build option (`board.toml [[build_options]]`): each one reports its own board name, and the flasher picks
    it from the hardware. A repeater image is the same hardware with different firmware.
@@ -72,19 +73,29 @@ repeater does not use goes out, to give flash and RAM to the hotspot and to make
 | `PA_TUNE`, `TX_POWER_MENU` | The power a repeater runs at, set per band and level |
 | `DEBUGLINK`, `CPS_OPENFW`, `CPS_FAST`, `STUB_ENTRY` | The Codeplug Editor, the flasher's update path, bench tests |
 | `CRASH_LOG`, `CRASH_SCREEN`, `CRASH_REPORT`, `WATCHDOG`, `SUPPORT_INFO`, `DIAG` | A radio that runs unattended must restart and say why |
-| `UI_SETTINGS`, `KEY_ASSIGN`, `CHANNEL_LIST`, `CHANNEL_EDIT`, `ZONE_EDIT`, `CONTACT_EDIT`, `VFO`, `VFO_FM`, `VFO_DMR`, `BEEP`, `CLOCK`, `SIGNAL_METER`, `VOLUME_BAR` | The radio's ordinary menus and screens |
+| `UI_SETTINGS`, `KEY_ASSIGN`, `CHANNEL_LIST`, `CHANNEL_EDIT`, `ZONE_EDIT`, `CONTACT_EDIT`, `VFO`, `VFO_FM`, `VFO_DMR`, `BEEP`, `SIGNAL_METER`, `VOLUME_BAR` | The radio's ordinary menus and screens |
 | `RX_AGC`, `TX_DC_BLOCK`, `TX_MIC_LIMITER`, `AUDIO_AGC_ON_UPDATE` | Crucible's audio on the radio's own FM and DMR calls |
 
 | Out | Why |
 |---|---|
 | `P25`, `NXDN`, `YSF`, `M17`, `DSTAR` (and their sub-switches) | Not on the repeater path: the hotspot carries DMR only (Context 4). The owner asked to drop P25 and M17 |
-| `APRS` (all), `SATELLITE_TLE`, `GPS_SKY`, `GPS_UTM` | Not repeater work |
+| `APRS` (all), `SATELLITE_TLE` (and `CLOCK`, which follows it), `GPS_SKY`, `GPS_UTM` | Not repeater work |
 | `SCAN`, `DUAL_WATCH`, `ZONE_PRIORITY` | A repeater stays on its channel |
 | `DMR_IP_GATEWAY`, `USB_NETWORK`, the `NET_*` services, `DMR_UDP_COMPRESS` | The Pi does the network; the host link is the hotspot's |
 | `DMR_PRIVACY`, `DMR_AES`, `DMR_TMS`, `DMR_ARS`, `DMR_LRRP`, `DMR_GPS`, `DMR_SMS`, `DMR_ROAMING` | Radio-side features a repeater modem does not use |
 | `VOICE_PROMPTS`, `MIC_TEST`, `MIC_AUTO`, `RSSI_GRAPH`, `MDC1200`, `SQL_TONE_HOLD`, `BATTERY_SAVE`, `VOX` | Handheld and operator features |
 
-<!-- sizes: filled in below from a measured build -->
+Measured on release/0.10.0 (1c66a70f8), with the switches above set on the command line (2026-12-04). App region
+737,280 B (720 KB); main RAM 131,068 B:
+
+| Build | Image | Flash free | Main RAM, static | Stack check | Warnings |
+|---|---|---|---|---|---|
+| Normal (today's default) | 696,488 B | 40,792 B | 95,732 B | every task fits | 0 |
+| Normal plus `HOTSPOT`, `HOTSPOT_SPLIT`, `SFR` | does not link: flash over by 4,936 B | | | | |
+| Repeater (this list) | 394,224 B | 343,056 B | 60,812 B | every task fits | 0 |
+
+The hotspot no longer fits in the normal image at all. That is why it needs its own image. The repeater image is 43 %
+smaller than the normal one and leaves about 35 KB more main RAM for the hotspot's buffers.
 
 The list is a starting point. The PR that writes `repeater.mk` measures each switch it leaves out and may keep one
 back if it costs nothing and a tester asks for it.
@@ -183,9 +194,10 @@ stays `MD-9600`, so the Codeplug Editor and the flasher identify the radio as no
 
 ## Open points
 
-1. **NXDN and YSF.** The owner's words were "AMBE modes". NXDN and YSF DN also use AMBE, but the hotspot cannot carry
-   them (Context 4), so in this image they would only be radio modes. **Recommended: out**, as in D2. If the owner
-   wants them for use on the radio itself, they come back as `?= y` lines with their measured cost.
+1. **NXDN and YSF.** The owner's words were "AMBE modes". NXDN and YSF DN also use AMBE, but the hotspot carries DMR
+   only today (Context 4), so in this image they would only be radio modes. **Recommended: out**, as in D2. u122 (more
+   hotspot modes) could bring them back later, when the hotspot can carry them. If the owner wants them before that,
+   for use on the radio itself, they come back as `?= y` lines with their measured cost.
 2. **About line.** "Repeater build" on About (D5). The boot screen stays as it is.
 
 ## Work after acceptance
