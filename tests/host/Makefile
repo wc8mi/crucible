@@ -1427,25 +1427,31 @@ run-hsm17: hotspotM17Test hotspotM17TestSplit mmdvmTestM17
 
 # The hotspot's NXDN mode (CONFIG_HOTSPOT_NXDN, core/hotspot/hotspotNxdn.c, docs/spec/hotspot-nxdn.md) through mmdvm.c
 # and hotspot.c on a made-up air interface provider (and a rate-doubled one), against core/nxdn's engine as the far
-# radio; the DMR suite again with the NXDN mode built in but not registered; and the SFR suite with it built in and
-# registered: NXDN's space is inside the base status, so the SFR keeps working (docs/spec/hotspot-air.md 3)
+# radio; the DMR suite again with the NXDN mode built in but not registered; and the NXDN suite again with the real
+# SFR built in (hotspotNxdnTestSfr): the SFR stays off while NXDN holds the radio (docs/spec/hotspot-air.md 3)
 HSNXF   := -DCONFIG_HOTSPOT_NXDN=1 -DCONFIG_AIR=1 -DCONFIG_NXDN=1
 HSNX    := $(CORE)/hotspot/hotspotAir.c $(CORE)/hotspot/hotspotNxdn.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c \
            $(NXDN) $(CORE)/dmr/ambe/ambeFec.c $(FEC)
 HSNXT   := hotspotNxdnTest.c $(HSNX) $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(CORE)/hotspot/mmdvm.c \
            $(CORE)/hotspot/hotspot.c $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(FRAME) \
            $(CORE)/dmr/call/dmr_lc.c
-TESTS   += hotspotNxdnTest mmdvmTestNxdn
+TESTS   += hotspotNxdnTest mmdvmTestNxdn hotspotNxdnTestSfr
 
 hotspotNxdnTest: $(HSNXT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSNXF) -o $@ $(HSNXT) -lm
+
+hotspotNxdnTestSfr: $(HSNXT) $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \
+		    $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h $(CORE)/dmr/sfr*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSNXF) -DCONFIG_SFR=1 -o $@ $(HSNXT) $(CORE)/hotspot/hotspotSfr.c \
+		$(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c -lm
 
 mmdvmTestNxdn: $(MMDVM) $(HSNX) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSNXF) -o $@ $(MMDVM) $(HSNX)
 
 run: run-hsnxdn
-run-hsnxdn: hotspotNxdnTest mmdvmTestNxdn
+run-hsnxdn: hotspotNxdnTest mmdvmTestNxdn hotspotNxdnTestSfr
 	./hotspotNxdnTest
+	./hotspotNxdnTestSfr
 	./mmdvmTestNxdn
 .PHONY: run-hsnxdn
 

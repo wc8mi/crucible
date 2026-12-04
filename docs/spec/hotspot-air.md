@@ -62,6 +62,11 @@ A mode whose space is inside the base status leaves the SFR alone: NXDN's is at 
 D-Star's at 6). With NXDN enabled the SFR trigger works as before, and the SFR's bytes follow byte 12. Our bench tools
 never enable a raw mode, so they see the SFR as before.
 
+**The SFR waits while a raw mode holds the radio** (section 4). A duplex SET_CONFIG or SET_FREQ with RX = TX can make
+the SFR wanted then, but it turns on only after the mode gives the radio back (SET_MODE 00 or another mode's state):
+its poll turns it on there. Turned on earlier, it would take back the memory lent to the mode and start on the stopped
+DMR modem. Until then the slot spaces stay 0 and the SFR never counts as repeating.
+
 ## 4. Who holds the radio
 
 The radio has one receiver, so one mode listens at a time: DMR (the simplex engine on the DMR modem) or one raw mode.
