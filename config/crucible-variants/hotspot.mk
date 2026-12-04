@@ -9,10 +9,10 @@
 ## lives in its own folder so that RadioFoundry's site, which shows config/variants/ as presets of every radio, never
 ## lists it.
 
-# On: the radio as the RF modem for MMDVMHost over USB, one radio as a simplex hotspot or SFR, two as a duplex repeater
-# (split duplex stays off where the board lists it as not written)
+# On: the radio as the RF modem for MMDVMHost over USB, one radio as a simplex hotspot or SFR, two as a duplex repeater.
+# Split duplex is not set here: it follows the hotspot (config/features.mk), so a board whose config.mk turns it off
+# (not written there) keeps it off, which a ?= y here, read first, would undo
 CONFIG_HOTSPOT ?= y
-CONFIG_HOTSPOT_SPLIT ?= y
 CONFIG_SFR ?= y
 
 # The hotspot's modes beside DMR (the owner, 2026-12-04). Each needs its radio mode, so the radio is also a YSF, NXDN
