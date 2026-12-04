@@ -127,7 +127,10 @@ LocalPort=3335
 2. Restart MMDVMHost, or restart the computer.
 
 The bridge starts the two radios first. When they are ready, MMDVMHost opens the modem. This takes some seconds. If a
-radio stops, MMDVMHost stops the repeater. When the radio operates again, the repeater starts again.
+radio is not connected, MMDVMHost waits. It starts when the two radios operate.
+
+If a radio stops, the transmitter stops at once, and MMDVMHost stops the repeater. When the radio operates again, the
+repeater starts again.
 
 A radio near the repeater must send a repeater wake-up before its call. A radio set for a repeater channel does this.
 

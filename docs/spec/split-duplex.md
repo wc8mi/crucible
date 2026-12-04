@@ -568,9 +568,16 @@ MMDVMHost built without the UDP modem (older than about 2020) can't use it; such
 `ModemAddress`.
 
 It answers nothing upstream until 8.1 is done, because MMDVMHost exits when its first open gets no answer; then it
-tells systemd READY=1 (`tools/split-duplex/`: a unit, its environment file and a drop-in that orders MMDVMHost after
-it). When a radio fails it goes silent, so MMDVMHost resets after 2 s and retries every 5 s while the pair starts
-again. SEND_CWID is ACKed and dropped with a warning (CW ID in role normal is not written yet).
+tells systemd READY=1. `tools/split-duplex/` has the unit (`Type=notify`, no start timeout, so MMDVMHost waits while a
+radio is absent; `WatchdogSec=10`, fed every second by the loop), its environment file and a drop-in for
+mmdvmhost.service (`Wants=` and `After=` the bridge, `Restart=on-failure` for an MMDVMHost started too early). No
+`BindsTo=`: over UDP a bridge restart is only silence to a running MMDVMHost.
+
+When a radio fails (no TIME for 3 s, a role lost, a malformed reply, a serial write stalled 0.5 s) the bridge unkeys
+the TX half (DMR_START 00, SET_MODE idle: MMDVMHost's own unkey can't reach it while upstream is ignored) and goes
+silent, so MMDVMHost resets after 2 s and retries every 5 s. Each restart asks the RX half first and sends the TX half
+nothing more until the RX half answers, so the TX half's 2 s host-silence unkey isn't reset. SEND_CWID is ACKed and
+dropped with a warning (CW ID in role normal is not written yet).
 
 | Test | What |
 |---|---|
