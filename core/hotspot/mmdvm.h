@@ -46,7 +46,8 @@
 #define MMDVM_DMR_ABORT		0x1E
 #define MMDVM_YSF_DATA		0x20
 #define MMDVM_P25_HDR		0x30
-#define MMDVM_NXDN_DATA		0x40
+#define MMDVM_NXDN_DATA		0x40	// NXDN (docs/spec/hotspot-nxdn.md): 00 + 48 bytes of on-air bits, both ways
+#define MMDVM_NXDN_LOST		0x41	// modem to host: the call heard is gone
 #define MMDVM_M17_LINK_SETUP	0x45	// M17 (docs/spec/hotspot-m17.md): 00 + 48 bytes of on-air bits, both ways
 #define MMDVM_M17_STREAM	0x46
 #define MMDVM_M17_PACKET	0x47
@@ -96,13 +97,14 @@
 // [5] CW ID level, [6] DMR color code, [7] DMR delay, [8] oscillator offset, [10] DMR TX level, ...
 #define MMDVM_CONFIG_SIMPLEX	0x80	// flags: Duplex=0
 #define MMDVM_MODE_BIT_DMR	0x02	// modes enabled / GET_STATUS byte 3
+#define MMDVM_MODE_BIT_NXDN	0x10	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_NXDN builds)
 #define MMDVM_MODE_BIT_POCSAG	0x20
 #define MMDVM_MODE_BIT_M17	0x40	// SET_CONFIG and GET_STATUS byte 3 (the reference hotspot firmware reports 80 there)
 #define MMDVM_M17_FRAME_LEN	48
 
 // GET_STATUS (protocol 1) frame bytes: 3 modes enabled, 4 state, 5 flags, 6 D-Star space, 7 DMR slot 1 space,
-// 8 DMR slot 2 space, 9 YSF, 10 P25, 11 NXDN, 12 POCSAG space; 13 M17 space while M17 is enabled, else our
-// extension's bytes from 13 on (SFR debug counters; the SFR stays off while M17 is enabled)
+// 8 DMR slot 2 space, 9 YSF, 10 P25, 11 NXDN (while NXDN is enabled), 12 POCSAG space; 13 M17 space while M17 is
+// enabled, else our extension's bytes from 13 on (SFR debug counters; the SFR stays off while M17 is enabled, not NXDN)
 #define MMDVM_STATUS_TX			0x01
 #define MMDVM_STATUS_ADC_OVERFLOW	0x02
 #define MMDVM_STATUS_RX_OVERFLOW	0x04

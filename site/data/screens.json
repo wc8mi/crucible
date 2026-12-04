@@ -765,6 +765,12 @@
     "HOTSPOT_M17"
    ]
   },
+  "hotspot_nxdn": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_NXDN"
+   ]
+  },
   "hotspot_info": {
    "group": "tools",
    "needs": [

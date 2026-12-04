@@ -324,6 +324,11 @@ example `ARM_GCC_VERSION`) to a literal other than the pin: take it from `platfo
 `make registry` regenerates `tools/rfoundry/rfoundry/registry.json` when a source changed. `make` does too, before
 every build.
 
+From a source tree, rfoundry warns when a source is newer than `registry.json` and the registry it would generate
+differs from it. A newer source with the same registry (a checkout writes files in no set order) gives no warning:
+rfoundry moves `registry.json`'s time up instead, so the check runs once. tools/ci.sh fails its host step on the
+warning.
+
 ## The views
 
 | View | Format | For |
