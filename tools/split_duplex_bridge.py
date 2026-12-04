@@ -32,7 +32,10 @@ MMDVMHost, which resets its modem after 2 s and opens it again every 5 s. Each r
 sends nothing else to the TX half until the RX half answers; the bridge answers MMDVMHost again once the pair is
 back. A serial write that stalls 0.5 s fails its port; the loop sends systemd WATCHDOG=1 every second.
 
-SEND_CWID is ACKed and dropped, with a warning: the TX half keys CW only outside its role.
+SEND_CWID goes to the TX half, which sends the ID inside its role when it is safe and ACKs, else NAKs 5; its
+answer goes up. During the ID the TX half's slot clock stops (STATUS flag 08 clear) and its own TX flag and zero
+space hold MMDVMHost back. The bridge holds the uplink while the clock is stopped and relays a new epoch when it runs
+again, as after a retune (8.5): every time the TX half's slot clock restarts, for whatever reason.
 
 SplitBridge, the core, has no threads, sleeps or I/O: frames and the clock go in, frames come out. The host test
 (tests/host/sim/splitBridgeTest.py) runs it in virtual time against two simulated radios; main() runs it in real
@@ -63,7 +66,7 @@ RESTART_US = 1_000_000          # from dead to the next start-up
 ROLE_WAIT_US = 2_000_000        # SET_ROLE result 2 is asked again for this long (3.2)
 EPOCH_TRY_US = 10_000_000       # start-up: an epoch good enough to relay within this long
 UPLINK = (sdh.DMR_DATA1, sdh.DMR_DATA2, sdh.DMR_LOST1, sdh.DMR_LOST2)
-TO_TX = (sdh.DMR_START, sdh.DMR_SHORTLC, sdh.DMR_ABORT)
+TO_TX = (sdh.DMR_START, sdh.DMR_SHORTLC, sdh.DMR_ABORT, SEND_CWID)
 TO_BOTH = (sdh.SET_FREQ, sdh.SET_CONFIG, sdh.SET_MODE)
 IDLE_RX, SYNC_DATA, DT_CSBK = 0x80, 0x40, 0x03     # an uplink frame's control byte (mmdvm-protocol.md 2.8)
 
@@ -172,6 +175,8 @@ class SplitBridge:
         self.at_sent = None
         self.hold_uplink = False
         self.retunes = 0        # retune epoch tasks running: the uplink is held while any is
+        self.tx_clock = None    # the TX half's slot clock running (STATUS flag 08), once ready; None: not seen yet
+        self.clock_down = False     # it stopped (a CW ID): the uplink is held until it runs and a new epoch is out
         self.ready_at = None
         self.next = {"time": 0, "status": 0, "busy": 0, "epoch": 0, "restart": None}
         self.epoch_task = False
@@ -213,6 +218,8 @@ class SplitBridge:
                 self.split_st[name] = sdh.parse_status(f[5:])
                 if name == "rx":
                     self.rx_busy = self.split_st[name]["inbound_busy"]
+                elif self.ready:
+                    self._tx_clock(bool(self.split_st[name]["flags"] & sdh.FLAG_CLOCK))
                     self._send_at()
             elif f[3] == sdh.SUB_TIME and f[4] == 0 and len(f) >= 21:
                 tok = bytes(f[5:13])
@@ -275,6 +282,8 @@ class SplitBridge:
         if now >= self.next["busy"]:
             self.next["busy"] = now + BUSY_EVERY_US
             self.send("rx", sdh.split_frame(sdh.SUB_STATUS))
+            if self.clock_down:     # its return is seen within 250 ms, not at the next 1 s poll
+                self.send("tx", sdh.split_frame(sdh.SUB_STATUS))
         if now >= self.next["epoch"] and not self.epoch_task:
             self.next["epoch"] = now + (2_000_000 if now - self.ready_at < 30_000_000 else 10_000_000)
             self._spawn(self._epoch_once())
@@ -435,6 +444,20 @@ class SplitBridge:
             self.retunes -= 1
             self.hold_uplink = self.retunes > 0
 
+    def _tx_clock(self, running):
+        """The TX half's slot clock stops for a CW ID (and a retune): hold the uplink, and when it runs again relay a
+        new epoch before the uplink goes on, unless a retune's task is already doing that"""
+        if self.tx_clock and not running:
+            self.clock_down = True
+            self.counts["clock_stops"] += 1
+            self.log("tx: slot clock stopped (CW ID): uplink held")
+        elif self.tx_clock is False and running and self.clock_down:
+            self.clock_down = False
+            self.log("tx: slot clock running again: a new epoch")
+            if not self.retunes:
+                self._spawn(self._retune_epoch())
+        self.tx_clock = running
+
     def _both(self, f):
         """An upstream command to both halves; one answer up when both have answered"""
         cmd = f[2]
@@ -480,13 +503,6 @@ class SplitBridge:
             self.send("tx", f)
         elif cmd in TO_TX:
             self._spawn(self._to_tx(f))
-        elif cmd == SEND_CWID:
-            if self.counts["cwid"] == 0 or self.now - self.counts.get("cwid_at", 0) > 600_000_000:
-                self.log("CW ID asked for and not sent: the TX half keys CW only outside its role. Turn off "
-                         "[CW Id] in MMDVMHost for a two-radio pair")
-                self.counts["cwid_at"] = self.now
-            self.counts["cwid"] += 1
-            self.send("up", ack(cmd))
         else:
             self.send("up", nak(cmd, 2))
 
@@ -514,7 +530,7 @@ class SplitBridge:
             # IDLE_RX; MMDVMHost keys the repeater only for such a BS_Dwn_Act. The RX half hears everything and marks
             # nothing, so the mark is set here
             f = f[:3] + bytes([f[3] | IDLE_RX]) + f[4:]
-        if self.ready and not self.hold_uplink:
+        if self.ready and not (self.hold_uplink or self.clock_down):
             self.send("up", f)
             self.counts["uplink"] += 1
         else:
@@ -834,6 +850,38 @@ def self_test():
     check(st and st[-1][7] == 8 and st[-1][8] == 12 and st[-1][5] & 0x01,
           f"status: space counted down, TX flag ({st and st[-1].hex()})")
     check([f for d, f in sent if d == "tx"] == [sdh.frame(sdh.DMR_DATA1, bytes(34))] * 2, "DMR_DATA1 to the TX half")
+    # A CW ID: SEND_CWID goes to the TX half and its NAK comes up; while its slot clock is stopped the uplink is
+    # held, and when it runs again a new epoch goes out before the uplink does
+    sent.clear()
+    b = SplitBridge(lambda d, f: sent.append((d, f)), 438_800_000, 433_800_000)
+    b.state, b.ready_at = "ready", 0
+    b.sync = {"tx": Ready(), "rx": Ready()}
+
+    def tx_status(flags, t):
+        b.from_radio("tx", sdh.split_frame(sdh.SUB_STATUS, bytes([0, 1, flags]) + bytes(46)), t)
+
+    b.from_up(sdh.frame(SEND_CWID, b"N0CALL"), 10)
+    check([f for d, f in sent if d == "tx"] == [sdh.frame(SEND_CWID, b"N0CALL")], "CW ID: SEND_CWID to the TX half")
+    b.from_radio("tx", nak(SEND_CWID, 5), 20)
+    check([f for d, f in sent if d == "up"] == [nak(SEND_CWID, 5)], "CW ID: the TX half's NAK 5 goes up")
+    burst = sdh.frame(sdh.DMR_DATA1, bytes([SYNC_DATA | 0x01]) + bytes(33))
+
+    def uplinked():
+        return sum(1 for d, f in sent if d == "up" and f == burst)
+
+    tx_status(sdh.FLAG_CLOCK, 30)
+    b.from_radio("rx", burst, 40)
+    check(uplinked() == 1, "CW ID: uplink passes while the slot clock runs")
+    tx_status(0, 50)
+    b.from_radio("rx", burst, 60)
+    check(b.clock_down and uplinked() == 1, f"CW ID: clock stopped, uplink held ({b.clock_down}, {uplinked()})")
+    b.from_radio("tx", nak(sdh.RFOUNDRY_SPLIT, 2), 70)      # a stray GET_EPOCH refusal changes nothing
+    tx_status(sdh.FLAG_CLOCK, 80)
+    b.from_radio("rx", burst, 90)
+    check(not b.clock_down and b.retunes == 1 and b.hold_uplink and uplinked() == 1,
+          f"CW ID: clock back, a new epoch before the uplink ({b.clock_down}, {b.retunes}, {b.hold_uplink})")
+    check(any(d == "tx" and f[2] == sdh.RFOUNDRY_SPLIT and f[3] == sdh.SUB_GET_EPOCH for d, f in sent[-3:]),
+          "CW ID: GET_EPOCH asked once the clock runs")
     print("split_duplex_bridge self-test: %s" % ("ok" if not bad else "FAILED " + "; ".join(bad)))
     return 0 if not bad else 1
 

@@ -18,7 +18,7 @@ sends the wake-up before its calls, as a handheld does on a repeater. Checked:
 - the mobile's wake-up reaches MMDVMHost marked IDLE_RX while the TX half is unkeyed, so it keys the repeater;
 - two overlapping mobile calls go up labeled with their slots, are repeated by the client and are on the TX half's
   outbound, each whole on its own slot, with AT busy for the other;
-- unknown commands NAK 2, SEND_CWID ACKed (not sent), DMR_START's ACK passed on;
+- unknown commands NAK 2, SEND_CWID's and DMR_START's answers from the TX half passed on;
 - the TX half goes quiet: the bridge stops answering, MMDVMHost's 2 s reset follows, the pair comes back and the
   client opens it again;
 - the RX half goes quiet while the repeater transmits: the TX half unkeys when the pair goes down (not at its
@@ -311,8 +311,11 @@ def scenario(exe, seed, ppm_tx, ppm_rx, off_tx, off_rx, spike_ms, label):
         check(r is not None and r[2] == sdh.NAK and r[4] == 2, f"{label}: P25 data NAK 2 ({r and r.hex()})")
         r, _ = client.ask(sdh.frame(sdb.SEND_CWID, b"N0CALL"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
                           r[3] == sdb.SEND_CWID)
-        check(r is not None and r[2] == sdh.ACK and any("CW ID" in m for _, m in logs),
-              f"{label}: SEND_CWID ACKed, a warning logged")
+        # The TX half answers SEND_CWID itself (ACK when it can send the ID inside its role, else NAK 5); the bridge
+        # passes that answer up and stays up
+        check(r is not None and (r[2] == sdh.ACK or (r[2] == sdh.NAK and len(r) > 4)) and
+              not any("pair down" in m for h, m in logs if h >= h_first),
+              f"{label}: SEND_CWID answered by the TX half, the pair stays up ({r and r.hex()})")
         r, _ = client.ask(sdh.frame(sdh.DMR_START, b"\x00"), lambda r: r[2] in (sdh.ACK, sdh.NAK) and
                           r[3] == sdh.DMR_START)
         check(r is not None and r[2] == sdh.ACK, f"{label}: DMR_START's ACK from the TX half passed on")
