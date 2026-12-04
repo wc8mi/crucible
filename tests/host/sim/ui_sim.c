@@ -4910,6 +4910,8 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		for (char *p = msg; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
+		if (strcmp(msg, "-") == 0)
+			msg[0] = '\0';	// no message
 		for (char *p = rpt1; *p; p++)
 			*p = *p == '_' ? ' ' : *p;
 		uint8_t keep = view.dstar.flags & RADIO_DSTAR_NO_CALL;	// a setting, not the call's

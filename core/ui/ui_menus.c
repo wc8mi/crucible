@@ -7870,7 +7870,8 @@ static void tools_select(uint16_t row, bool hold)
 enum { DH_STATION, DH_GRID, DH_RANGE, DH_AGE, DH_COUNT };
 
 #if CONFIG_APRS && CONFIG_POSITION
-// The rows shown: the distance only when we have a position too
+// The rows shown: whose only when the message above is another station's, the distance only when we have a position
+// too
 static uint8_t dh_rows(const radio_dstar_last_t *l, uint8_t shown[DH_COUNT], uint32_t *m, uint16_t *deg)
 {
 	uint8_t n = 0;
@@ -7885,7 +7886,7 @@ static uint8_t dh_rows(const radio_dstar_last_t *l, uint8_t shown[DH_COUNT], uin
 	(void)deg;
 #endif
 	for (uint8_t r = 0; r < DH_COUNT; r++) {
-		if (r != DH_RANGE || range)
+		if ((r != DH_RANGE || range) && (r != DH_STATION || strcmp(l->pos_my, l->msg_my) != 0))
 			shown[n++] = r;
 	}
 	return n;
@@ -7958,7 +7959,8 @@ static const char *dh_body(void)
 
 	ui_svc_dstar_last(&l);
 	if (l.msg[0] == '\0')
-		return TR(DSTAR_BODY_NO_MESSAGE, "No message heard yet");
+		return l.pos ? TR(DSTAR_BODY_NO_MESSAGE, "No message heard yet") :
+			TR(DSTAR_BODY_NOTHING_HEARD, "No message or position heard yet");
 	sb_init(&b, body, RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32);
 	sb_str(&b, TR(MSG_BODY_FROM, "From "));
 	sb_str(&b, l.msg_my);

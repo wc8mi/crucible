@@ -803,7 +803,7 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "dstarrx:N1ABC,CQCQCQ wait:1000" },
 	// Tools > D-STAR heard (dstar.md 9.1): the last message and position, a while after their call
 	{ "dstar_heard", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar "
-	  "dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,Net_tonight_on_2m,422500000,-835000000 dstarend wait:150000 ok 6 up ok wait:500" },
+	  "dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,QRV_on_the_net,422500000,-835000000 dstarend wait:150000 ok 6 up ok wait:500" },
 #endif
 };
 

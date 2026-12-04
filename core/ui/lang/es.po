@@ -4244,6 +4244,11 @@ msgid "No message heard yet"
 msgstr "Aún no se oyó ningún mensaje"
 
 #: core/ui/ui_menus.c
+msgctxt "DSTAR_BODY_NOTHING_HEARD"
+msgid "No message or position heard yet"
+msgstr "Aún no se oyó ningún mensaje ni posición"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
 msgid "10s/dim"
 msgstr "10s/tenue"
