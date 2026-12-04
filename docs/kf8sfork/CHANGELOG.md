@@ -5,11 +5,11 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.7.1, and what is queued for v0.8.0.
+v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.8.0, not released yet
+## v0.8.0, December 4, 2026
 
 - **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
   when the carrier goes as soon as the noise passes the normal close line with the signal strength down at the floor
@@ -483,11 +483,11 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.7.1`](https://github.com/wc8mi/crucible/releases/tag/v0.7.1) (full release) |
-| Firmware source | `5f051875` |
-| Upstream main included | `a8941a69` |
-| ZIP | `crucible-v0.7.1.zip` |
-| ZIP SHA-256 | `361967c1cab1f72c9d264d30625caef1b503edbf2af81a9e0302ce41d153d7e1` |
+| Version | [`v0.8.0`](https://github.com/wc8mi/crucible/releases/tag/v0.8.0) (full release) |
+| Firmware source | `b4e1f4cf` |
+| Upstream main included | `72242ab0` |
+| ZIP | `crucible-v0.8.0.zip` |
+| ZIP SHA-256 | `836dc807f657ca9cb79610151185b9a9442338c7ac7bbf35789383b000f2b40a` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental) |
 | AMBE codec | Not included |
 
