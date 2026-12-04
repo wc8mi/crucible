@@ -62,7 +62,7 @@ class Stale(unittest.TestCase):
         got, err = run(self.reg)
         self.assertIn("warning:", err)
         self.assertIn("is older than boards/", got)
-        self.assertEqual(os.path.getmtime(self.reg), self.old, "not touched")
+        self.assertAlmostEqual(os.path.getmtime(self.reg), self.old, delta=1, msg="not touched")	# a touch is an hour on
 
     def test_newer_registry_skips_the_check(self):
         os.utime(self.reg)
