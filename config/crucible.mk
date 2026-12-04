@@ -27,10 +27,11 @@ CONFIG_ZONE_SHARE ?= n
 # is): the maximal build checks what the radio ships, plus the rest
 MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT SFR ZONE_SHARE
 # With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
-# glyphs (about 50 KB) stay out of it. No Crucible radio ships Chinese, and with this none builds it in CI either: a
-# build that needs it turns it on. French stays in, with about 1.4 KB to spare on the fullest radio
+# glyphs (about 50 KB) and French (21 KB) stay out of it. With French, the fullest of them keeps only 1.4 KB, and D-STAR
+# transmit (about 7 KB, u130) would not fit. No shipped build changes: no Crucible radio ships Chinese, so none builds
+# it in CI either, and the STM32F4 radios' maximal builds still build French. A build that needs one turns it on
 ifeq ($(PLATFORM),hrc7000)
-MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS LANG_FR LANG_DEFAULT_FR
 endif
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
