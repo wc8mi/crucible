@@ -603,7 +603,6 @@
  "flash.radio.experimental": "Sperimentale",
  "flash.experimental.title": "La {radio} è sperimentale.",
  "flash.experimental.accept": "Le sue versioni hanno problemi noti. Installala solo se li accetti, e segnala ogni altro problema come issue.",
- "flash.experimental.note.db25d": "Il volume in ricezione FM è basso. Per ora funziona solo l'altoparlante della radio; quello del microfono palmare no.",
  "flash.experimental.note.dm36": "Richiede ancora lavoro in RadioFoundry. L'altoparlante ha un fruscio evidente.",
  "flash.prerelease.title": "Build di pre-rilascio",
  "flash.prerelease.text": "RadioFoundry per {radio} è in sviluppo. Questa è una build di pre-rilascio: non tutte le funzioni potrebbero funzionare e alcune non sono ancora state provate su una radio. Segnala ogni bug, e tutto ciò che funziona diversamente dal manuale, come segnalazione su GitHub.",

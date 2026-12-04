@@ -1175,10 +1175,13 @@ static bool sat_digital_running(void)
 	return on;
 }
 
-static void sat_from_mode(uint8_t mode)
+// A stored channel of the mode, with the record kind a written codeplug gives it (codeplug_modes.h; kind 0 is FM or
+// DMR). u124: the session's FM kept the record's kind, so a P25 channel read as parked through the pass
+static void sat_from_kind(uint8_t mode, uint8_t kind)
 {
 	setup_codeplug();
 	add(3, "Digital", 438500000, mode, false, 2);	// zone Local, position 2
+	chans[3].kind = kind;
 	start();
 	req(RREQ_ZONE_POS, 2);
 	CHECK(sm.view.ch.mode == mode && sm.view.channel_number == 3);
@@ -1193,6 +1196,10 @@ static void sat_from_mode(uint8_t mode)
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.bw == RADIO_BW_12K5);
 	CHECK(hw_mode == RADIO_MODE_FM && !sat_digital_running());
 	CHECK(hw.rx_hz == 437800000u && hw.rx_bw == RADIO_BW_12K5);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_NONE);
+	rx_signal(20, true);				// the downlink: the pass squelch opens and the speaker plays it
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && hw.audio);
 	int tx_calls = hw.tx_calls;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx_calls + 1);
@@ -1204,12 +1211,30 @@ static void sat_from_mode(uint8_t mode)
 	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
 	poll_for(4 * RADIO_POLL_MS);
 	CHECK(!sm.satellite_view.tracking && sm.view.channel_number == 3 && !sm.view.sat_session);
-	CHECK(sm.view.ch.mode == before.mode && sm.view.ch.bw == before.bw);
+	CHECK(sm.view.ch.mode == before.mode && sm.view.ch.bw == before.bw && sm.view.ch.kind == kind);
 	CHECK(sm.view.ch.rx_hz == before.rx_hz && sm.view.ch.tx_hz == before.tx_hz);
 	CHECK(memcmp(&sm.view.ch.rx_tone, &before.rx_tone, sizeof before.rx_tone) == 0);
 	CHECK(memcmp(&sm.view.ch.tx_tone, &before.tx_tone, sizeof before.tx_tone) == 0);
 	CHECK(sm.view.power == power && !sm.view.temporary);
 	CHECK(hw.rx_hz == 438500000u && sat_digital_running());
+}
+
+static void sat_from_mode(uint8_t mode)
+{
+	uint8_t kind = CODEPLUG_KIND_NONE;
+#if CONFIG_P25
+	kind = mode == RADIO_MODE_P25 ? CODEPLUG_KIND_P25 : kind;
+#endif
+#if CONFIG_NXDN
+	kind = mode == RADIO_MODE_NXDN ? CODEPLUG_KIND_NXDN : kind;
+#endif
+#if CONFIG_YSF
+	kind = mode == RADIO_MODE_YSF ? CODEPLUG_KIND_YSF : kind;
+#endif
+#if CONFIG_M17
+	kind = mode == RADIO_MODE_M17 ? CODEPLUG_KIND_M17 : kind;
+#endif
+	sat_from_kind(mode, kind);
 }
 
 // Power for a session (u75): the board's top level from the start, a power key press changes it for the session,
@@ -1410,6 +1435,9 @@ static void test_satellite_from_digital(void)
 #endif
 #if CONFIG_M17
 	sat_from_mode(RADIO_MODE_M17);
+#endif
+#if CONFIG_DMR_AES
+	sat_from_kind(RADIO_MODE_DMR, CODEPLUG_KIND_DMR_AES);	// DMR with AES: parked in FM too
 #endif
 	setup_codeplug();
 }
