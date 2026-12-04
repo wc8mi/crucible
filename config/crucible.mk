@@ -31,8 +31,8 @@ CONFIG_ZONE_SHARE ?= n
 # is): the maximal build checks what the radio ships, plus the rest
 MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT SFR ZONE_SHARE
 # With the hotspot, the DM-32's and DM-36's maximal configuration doesn't fit with every language: Chinese and its CJK
-# glyphs (about 50 KB) stay out of it, and French (21 KB) too on the DM-32. Crucible doesn't ship them on these radios
-# (their default builds leave them off), and the DB25-D's maximal still builds all three
+# glyphs (about 50 KB) stay out of it, and French (21 KB) too on the DM-32 (the DM-36's maximal still builds French).
+# No Crucible radio ships Chinese, and with this none builds it in CI either: a build that needs it turns it on
 ifneq ($(filter dm32 dm36,$(BOARD)),)
 MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
 endif
