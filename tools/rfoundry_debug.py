@@ -795,7 +795,7 @@ class DebugLink:
 
     # ── transmit power tuning (CONFIG_PA_TUNE, docs/spec/debuglink.md 3.31) ──
     def patune_info(self):
-        """The tuning's description: {unit, rows: [names], levels, bands: [{name, hz: [...], min, max, ignored}]}.
+        """The tuning's description: {unit, rows: [names], levels, bands: [{name, hz: [...], min, max, ignored, unused}]}.
         Raises DebugLinkError (status 4) on a radio without tuning."""
         kv = parse_kv(self.request(PATUNE, bytes([PATUNE_OP_INFO]))[1].decode("ascii", "replace"))
         return patune_info_parse(kv)
@@ -3004,7 +3004,8 @@ def patune_info_parse(kv):
         bands.append({"name": kv.get(f"patune.{b}.name", ""), "hz": [int(x) for x in hz.split("|") if x],
                       "min": int(kv.get(f"patune.{b}.min", "0")), "max": int(kv.get(f"patune.{b}.max", "0")),
                       "ignored": kv.get(f"patune.{b}.ignored") == "1",
-                      "first_min": int(kv.get(f"patune.{b}.first_min", "0"))})
+                      "first_min": int(kv.get(f"patune.{b}.first_min", "0")),
+                      "unused": [int(x) for x in kv.get(f"patune.{b}.unused", "").split("|") if x]})
     return {"unit": kv.get("patune.unit", ""), "rows": [kv.get(f"patune.row.{r}.name", "") for r in range(rows)],
             "levels": int(kv.get("patune.levels", "0")), "bands": bands}
 
@@ -3042,6 +3043,10 @@ def cmd_patune(link, a):
         own = [list(r) for r in cur["own"]]
         for i in range(1, len(a.args), 3):
             r, p, v = int(a.args[i]), int(a.args[i + 1]), a.args[i + 2]
+            if r in info["bands"][b]["unused"] and v != "factory":
+                print(f"patune set: no level uses row {r} ({info['rows'][r]}) on {info['bands'][b]['name']}",
+                      file=sys.stderr)
+                return 2
             own[r][p] = None if v == "factory" else int(v)
         link.patune_set(b, [v for row in own for v in row], len(own))
         print(f"{info['bands'][b]['name']}: stored")
@@ -3054,6 +3059,8 @@ def cmd_patune(link, a):
     for b, band in enumerate(info["bands"]):
         v = out["bands"][b]
         print(f"\n{band['name']} ({band['min']}-{band['max']})" + ("  IGNORED: the factory values apply" if band["ignored"] else ""))
+        if band["unused"]:
+            print(f"rows {', '.join(info['rows'][r] for r in band['unused'])}: no level uses them, so they can't be set")
         print("MHz      " + "".join(f"{r:>12}" for r in info["rows"]))
         for p, hz in enumerate(band["hz"]):
             cells = []
@@ -3333,11 +3340,13 @@ def self_test():
         info = patune_info_parse(parse_kv("patune.unit=drive step\npatune.rows=2\npatune.levels=1\npatune.bands=1\n"
                                           "patune.row.0.name=5 W\npatune.row.1.name=40 W\npatune.0.name=UHF\n"
                                           "patune.0.points=2\npatune.0.hz=400000000|410000000\npatune.0.min=28\n"
-                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\n"))
+                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\npatune.0.unused=0\n"
+                                          "patune.fixed=0|1\n"))
         vals = patune_get_parse(struct.pack("<10H", 65, 66, 119, 120, 70, PATUNE_NONE, PATUNE_NONE, PATUNE_NONE, 1040,
                                             PATUNE_NONE), 2, 1, 2)
         check(info["rows"] == ["5 W", "40 W"] and info["bands"][0]["hz"] == [400000000, 410000000] and
-              info["bands"][0]["ignored"] and info["bands"][0]["first_min"] == 29 and patune_band(info, "uhf") == 0 and
+              info["bands"][0]["ignored"] and info["bands"][0]["first_min"] == 29 and info["bands"][0]["unused"] == [0] and
+              patune_band(info, "uhf") == 0 and info["fixed"] == [0, 1] and
               vals == {"factory": [[65, 66], [119, 120]], "own": [[70, None], [None, None]], "levels": [[1040, None]]},
               "power tuning description and values parsed")
 

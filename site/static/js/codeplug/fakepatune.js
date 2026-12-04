@@ -5,7 +5,9 @@
 // band's rows until COMMIT, COMMIT stores a whole band or nothing (range, rising rows, the first row at first_min or
 // more so the lowest tuned level transmits: factory values count), CLEAR removes every own value. A level that can't
 // transmit reads back as none. The values are made up, shaped like a two-band radio's: four rows, five and nine
-// points; a test can give its own factory rows ({ factory: [band 0 rows, ...] }).
+// points; a test can give its own factory rows ({ factory: [band 0 rows, ...] }). { unused: [band 0 rows, ...] } makes
+// rows no level uses, as a radio whose levels on a band come from some rows only: INFO lists them, COMMIT refuses an
+// own value there and leaves them out of the rising check. #sim-patune&rows=unused
 
 export const REQ_MAX = 64;
 const NONE = 0xFFFF;
@@ -22,13 +24,16 @@ const ROWS = ["5 W", "10 W", "25 W", "40 W"];
 // A first band's factory rows from a real radio whose first row is under first_min at 136 and 155 MHz (53, 54 under
 // 56): the radio refuses every store of that band until both are raised (u120). #sim-patune&factory=refused
 export const REFUSED_FIRST = [[53, 57, 54, 59, 63], [61, 62, 58, 63, 71], [74, 72, 68, 69, 82], [93, 127, 129, 93, 91]];
+// The second band's levels from its top row only: its first three rows feed none (#sim-patune&rows=unused)
+export const UNUSED_ROWS = [[], [0, 1, 2]];
 const LEVELS = 6;
 
 export class FakePaTune {
-	constructor({ ignored = [], factory = [] } = {}) {
+	constructor({ ignored = [], fixed = [], factory = [], unused = [] } = {}) {
+		this.fixed = fixed;	// the levels whose drive the rows don't make
 		this.bands = BANDS.map((b, i) => {
 			const f = factory[i] ? factory[i].map((r) => [...r]) : b.factory;
-			return { ...b, factory: f, own: f.map((r) => r.map(() => NONE)), ignored: ignored.includes(i) };
+			return { ...b, factory: f, own: f.map((r) => r.map(() => NONE)), ignored: ignored.includes(i), unused: unused[i] || null };
 		});
 		this.held = null;	// {band, rows: [row values or undefined]}
 		this.transmitting = false;
@@ -62,7 +67,7 @@ export class FakePaTune {
 		this.bands.forEach((b, i) => {
 			s += `patune.${i}.name=${b.name}\npatune.${i}.points=${b.hz.length}\npatune.${i}.hz=${b.hz.join("|")}\n` +
 				`patune.${i}.min=${b.min}\npatune.${i}.max=${b.max}\npatune.${i}.ignored=${b.ignored ? 1 : 0}\n` +
-				`patune.${i}.first_min=${b.first_min}\n`;
+				`patune.${i}.first_min=${b.first_min}\n` + (b.unused ? `patune.${i}.unused=${b.unused.join("|")}\n` : "");
 		});
 		return s;
 	}
@@ -81,6 +86,8 @@ export class FakePaTune {
 		// first row don't transmit where it is under first_min, as a radio's lowest tuned level can't
 		const at = [[0, 0], [0, 0.5], [1, 0], [2, 0], [2, 0.6], [3, 0]];
 		for (let l = 0; l < LEVELS; l++) b.hz.forEach((_, i) => {
+			// a band with unused rows: each level a part of the top row, the only one in use
+			if (b.unused) return put(Math.round(this.force(b, ROWS.length - 1, i) * 16 * (l + 1) / LEVELS));
 			const [r, f] = at[l];
 			if (r === 0 && this.force(b, 0, i) < b.first_min) return put(NONE);
 			const lo = this.force(b, r, i), hi = r + 1 < ROWS.length ? this.force(b, r + 1, i) : lo;
@@ -105,11 +112,13 @@ export class FakePaTune {
 		if (this.transmitting) return [7];
 		if (held?.band !== bi || ROWS.some((_, r) => !held.rows[r])) return [2];
 		const v = held.rows;
-		for (const row of v) for (const x of row) if (x !== NONE && (x < b.min || x > b.max)) return [2];
+		const used = (r) => !(b.unused || []).includes(r);
+		for (const [r, row] of v.entries()) for (const x of row) if (x !== NONE && (!used(r) || x < b.min || x > b.max)) return [2];
 		for (let i = 0; i < b.hz.length; i++) {
 			const eff = v.map((row, r) => (row[i] !== NONE ? row[i] : b.factory[r][i]));
-			if (eff[0] < b.first_min) return [2];
-			for (let r = 1; r < eff.length; r++) if (eff[r] <= eff[r - 1]) return [2];
+			if (used(0) && eff[0] < b.first_min) return [2];
+			const inUse = eff.filter((_, r) => used(r));
+			for (let r = 1; r < inUse.length; r++) if (inUse[r] <= inUse[r - 1]) return [2];
 		}
 		b.own = v.map((row) => [...row]);
 		b.ignored = false;

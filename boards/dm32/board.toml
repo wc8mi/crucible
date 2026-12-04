@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # The DM-32UV's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and the
 # web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in boards/dm32/memory.ld.
 
@@ -87,9 +88,10 @@ progmem = 0x100000
 tested = true
 # the factory calibration: the 4 KB page of the stock codeplug area whose last byte is 2 (hardware-dm32.md 11.1)
 calibration = { area = 0xC9000, page_id = 2 }
-# The last two sectors before the open-firmware flash image; the first three are satellite inventory when enabled
+# The sector before the power tuning sector (0x71F000, pa_tune_dm32.h); the three before it are satellite inventory
+# when enabled
 write_test = 0x71E000
-write_test_size = 0x2000
+write_test_size = 0x1000
 
 # The codec slot and windows come from boards/dm32/memory.ld (__codec_*); profile is the id rfoundry gives a merged codec
 [codec]

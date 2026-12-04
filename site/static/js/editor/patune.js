@@ -22,32 +22,43 @@ import { openModal } from "./modal.js";
 // (PATUNE INFO: the first row drives the lowest tuned level, which must drive over a fixed one under it)
 export const rowMin = (band, r) => (r === 0 ? Math.max(band.min, band.first_min || 0) : band.min);
 
+// Whether a power level is made from the row on the band (PATUNE INFO unused): the radio takes no own value on a row
+// no level uses, and the rows need rise only through the ones in use
+export const rowUsed = (band, r) => !(band.unused || []).includes(r);
+
 // The cells the radio would refuse, by "row,point", with the table as the radio uses it (own over factory; own and
-// factory are rows of point values, own null where the factory value applies). Each is {why, v, factory, lo, hi}:
-// why "range" (an own value outside min..max), "none" (no factory value: the radio transmits on no level here, so it
-// refuses the band), "first" (the first row under rowMin: its power level doesn't transmit) or "order" (not higher
-// than the row above it in the table, the one below it in drive); v the value, factory true when it is the factory's,
-// prev the value of the row above, lo..hi the values that would pass in that box with the rest as it is (lo > hi: none, a neighbor must move first)
+// factory are rows of point values, own null where the factory value applies). Each is {why, v, factory, prev, lo, hi}:
+// why "unused" (an own value on a row no level uses), "range" (an own value outside min..max), "none" (no factory
+// value: the radio transmits on no level here, so it refuses the band), "first" (the first row under rowMin: its power
+// level doesn't transmit) or "order" (not higher than the row in use above it in the table, the one below it in drive);
+// v the value, factory true when it is the factory's, prev the value of that row above, lo..hi the values that would
+// pass in that box with the rest as it is (lo > hi: none, a neighbor must move first). Rows no level uses are skipped
+// in the order: the radio doesn't compare them
 export function checkBand(band, factory, own) {
 	const bad = new Map();
 	const at = (r, i) => own[r][i] ?? factory[r][i];
 	const num = (v) => Number.isInteger(v);
+	const above = (r) => { while (--r >= 0 && !rowUsed(band, r)); return r; };	// the row in use above r, -1: none
+	const below = (r) => { while (++r < factory.length && !rowUsed(band, r)); return r; };
 	const put = (r, i, why) => {
 		if (bad.has(`${r},${i}`)) return;
+		const a = above(r), z = below(r);
 		let lo = rowMin(band, r), hi = band.max;
-		if (r > 0 && num(at(r - 1, i))) lo = Math.max(lo, at(r - 1, i) + 1);
-		if (r + 1 < factory.length && num(at(r + 1, i))) hi = Math.min(hi, at(r + 1, i) - 1);
-		bad.set(`${r},${i}`, { why, v: at(r, i), factory: own[r][i] == null, prev: r > 0 ? at(r - 1, i) : null, lo, hi });
+		if (a >= 0 && num(at(a, i))) lo = Math.max(lo, at(a, i) + 1);
+		if (z < factory.length && num(at(z, i))) hi = Math.min(hi, at(z, i) - 1);
+		bad.set(`${r},${i}`, { why, v: at(r, i), factory: own[r][i] == null, prev: a >= 0 ? at(a, i) : null, lo, hi });
 	};
 	own.forEach((row, r) => row.forEach((v, i) => {
-		if (v != null && (!num(v) || v < band.min || v > band.max)) put(r, i, "range");
+		if (v != null && !rowUsed(band, r)) put(r, i, "unused");
+		else if (v != null && (!num(v) || v < band.min || v > band.max)) put(r, i, "range");
 	}));
 	for (let i = 0; i < band.hz.length; i++) {
 		for (let r = 0; r < factory.length; r++) {
-			const v = at(r, i);
+			const v = at(r, i), a = above(r);
 			if (factory[r][i] == null) put(r, i, "none");
+			else if (!rowUsed(band, r)) continue;
 			else if (r === 0 && num(v) && v < rowMin(band, 0)) put(r, i, "first");
-			else if (r > 0 && num(v) && num(at(r - 1, i)) && v <= at(r - 1, i)) put(r, i, "order");
+			else if (a >= 0 && num(v) && num(at(a, i)) && v <= at(a, i)) put(r, i, "order");
 		}
 	}
 	return bad;
@@ -206,25 +217,31 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 		const cell = (r, i) => {
 			const f = d.factory[r][i];
 			const v = own[r][i];
+			const used = rowUsed(b, r);
 			const id = `patune-${band}-${r}-${i}`;
 			const label = t("editor.patune.cell", { row: info.rows[r], mhz: mhz(b.hz[i]) });
+			// a row no level uses is off, unless it holds an own value (from a file) the person must clear
 			const input = h("input", { type: "text", inputmode: "numeric", id, class: "patune-in", maxlength: "3", spellcheck: "false",
-				value: v == null ? "" : String(v), "aria-label": label, "aria-describedby": `${id}-f`, disabled: f == null });
+				value: v == null ? "" : String(v), "aria-label": label, "aria-describedby": `${id}-f`, disabled: f == null || (!used && v == null) });
+			// the note that says why, read with the cell (an empty one is hidden: nothing to do there)
+			const desc = used ? `${id}-f` : `${id}-f patune-unused-note`;
 			input.addEventListener("input", () => {
 				const s = input.value.trim();
 				own[r][i] = s === "" ? null : /^\d+$/.test(s) ? Number(s) : NaN;
 				if (own[r][i] === f) own[r][i] = null;	// the factory value typed in is the factory value
 				update();
 			});
+			input.setAttribute("aria-describedby", desc);
 			const td = h("td", { class: "patune-cell" }, input,
 				h("span", { class: "patune-f", id: `${id}-f` }, f == null ? t("editor.patune.no_factory") : t("editor.patune.factory_n", { n: f })));
-			cells.push({ r, i, td, input });
+			cells.push({ r, i, td, input, used, desc });
 			return td;
 		};
 		const grid = h("table", { class: "patune-table" },
 			h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("editor.patune.row")),
 				...b.hz.map((hz) => h("th", { scope: "col" }, t("editor.patune.mhz", { mhz: mhz(hz) }))))),
-			h("tbody", {}, ...info.rows.map((name, r) => h("tr", {}, h("th", { scope: "row" }, name),
+			h("tbody", {}, ...info.rows.map((name, r) => h("tr", rowUsed(b, r) ? {} : { class: "patune-unused" }, h("th", { scope: "row" }, name,
+				rowUsed(b, r) ? null : h("span", { class: "patune-unused-tag" }, t("editor.patune.unused"))),
 				...b.hz.map((_, i) => cell(r, i))))));
 		// the cells the radio would refuse, one line each: polite, it changes as the person types
 		const errHead = h("p", { class: "patune-bad-head" });
@@ -238,7 +255,8 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			if (file) loadText(await file.text());
 		});	// polite: it changes as the person types
 		// the scale helper: one row at a percentage of its factory values
-		const rowPick = h("select", { id: "patune-scale-row" }, ...info.rows.map((n, r) => h("option", { value: String(r) }, n)));
+		const rowPick = h("select", { id: "patune-scale-row" },
+			...info.rows.map((n, r) => (rowUsed(b, r) ? h("option", { value: String(r) }, n) : null)).filter(Boolean));
 		const pct = h("input", { type: "text", inputmode: "numeric", id: "patune-scale-pct", class: "patune-pct", value: "100", maxlength: "3" });
 		const scale = button(t("editor.apply"), () => {
 			const p = Number(pct.value);
@@ -261,7 +279,11 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			tabs,
 			info.bands[band].ignored ? h("p", { class: "notice warn" }, t("editor.patune.ignored_help")) : null,
 			h("p", { class: "small" }, t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit }),
-				rowMin(b, 0) > b.min ? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
+				rowMin(b, 0) > b.min && rowUsed(b, 0) ? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
+			fixed.size ? h("p", { class: "small muted patune-fixed-note" }, t("editor.patune.fixed_note",
+				{ levels: [...fixed].sort((x, y) => x - y).map((l) => String(l + 1)).join(", ") })) : null,
+			(b.unused || []).length ? h("p", { class: "small muted patune-unused-note", id: "patune-unused-note" }, t("editor.patune.unused_note",
+				{ band: b.name, rows: b.unused.map((r) => info.rows[r].replace(/ /g, "\u00a0")).join(", ") })) : null,	// "5 W" kept on one line
 			h("p", { class: "small muted" }, t("editor.patune.caption", { band: b.name })),
 			h("div", { class: "patune-scroll" }, grid),
 			errBox,
@@ -290,8 +312,8 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			const lines = [];
 			for (const c of cells) {
 				const w = bad.get(`${c.r},${c.i}`);
-				c.td.className = `patune-cell${own[c.r][c.i] != null ? " patune-mine" : ""}${w ? " patune-bad" : ""}`;
-				const ids = [`${c.input.id}-f`];
+				c.td.className = `patune-cell${own[c.r][c.i] != null ? " patune-mine" : ""}${w ? " patune-bad" : ""}${c.used ? "" : " patune-off"}`;
+				const ids = [c.desc];
 				if (w) {
 					const id = `${c.input.id}-why`;
 					ids.push(id);
@@ -334,12 +356,14 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 		const value = !Number.isInteger(w.v) ? t("editor.patune.v_entry") :
 			t(w.factory ? "editor.patune.v_factory" : "editor.patune.v_own", { n: w.v });
 		const say = {
+			unused: () => t("editor.patune.why_unused", { cell: cellName, value }),
 			range: () => t("editor.patune.why_range", { cell: cellName, value, min: b.min, max: b.max }),
 			none: () => t("editor.patune.why_none", { cell: cellName, band: b.name }),
 			first: () => t("editor.patune.why_first", { cell: cellName, value, n: rowMin(b, 0), row: info.rows[r] }),
-			order: () => t("editor.patune.why_order", { cell: cellName, value, prev: w.prev, row: info.rows[r - 1] }),
+			order: () => t("editor.patune.why_order", { cell: cellName, value, prev: w.prev, row: info.rows[info.rows.findLastIndex((_, x) => x < r && rowUsed(b, x))] }),
 		}[w.why]();
 		if (w.why === "none") return say;
+		if (w.why === "unused") return `${say} ${t("editor.patune.fix_clear")}`;
 		const fix = w.lo > w.hi ? t("editor.patune.fix_none") :
 			w.lo === w.hi ? t("editor.patune.fix_one", { n: w.lo }) : t("editor.patune.fix_range", { lo: w.lo, hi: w.hi });
 		return `${say} ${fix}`;
