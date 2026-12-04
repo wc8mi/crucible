@@ -93,6 +93,10 @@ static struct {
 } hw;
 
 static void r_init(void) {}
+// A receiver whose noise reading is not settled yet just after a retune: the next retune_blip reads say 0 (quiet,
+// as a carrier). Off (0) in every test but the one that sets it
+static int retune_blip;
+static int retune_blip_left;
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
@@ -103,6 +107,7 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 	hw.rx_tone = *t;
 	hw.rx_calls++;
 	hw.rx_since_tx = true;
+	retune_blip_left = retune_blip;
 	return true;
 }
 // tx() while keyed with neither tx_off() nor rx() between, over the whole run (hw is cleared per test): a board then
@@ -135,6 +140,10 @@ static bool far_on_air(void);
 static void r_status(radio_status_t *st)
 {
 	*st = hw.st;
+	if (retune_blip_left > 0) {
+		retune_blip_left--;
+		st->noise = 0;
+	}
 	if (far_hz != 0) {
 		bool here = hw.rx_hz == far_hz && far_on_air();
 		st->noise = here ? 20 : 120;
@@ -1105,6 +1114,62 @@ static void test_satellite_pass_squelch(void)
 	settings_defaults(settings_begin());
 	settings_end(now);
 	setup_codeplug();
+}
+
+// Before AOS the session is quiet (Captain Don, 2026-12-04): a channel whose own squelch is Open still waits closed
+// for the pass, opens at AOS (the pass squelch) and closes again after LOS. The monitor still opens it any time
+static void test_satellite_quiet_before_aos_open_channel(void)
+{
+	setup_codeplug();
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	CHECK(sm.view.squelch == 0);
+	rx_signal(120, true);				// no carrier
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	req(RREQ_MONITOR, 1);
+	poll_for(RADIO_POLL_MS);
+	CHECK(hw.audio);
+	req(RREQ_MONITOR, 0);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	setup_codeplug();
+}
+
+// Before AOS the Doppler retunes the downlink in RADIO_SATELLITE_RX_DEADBAND_HZ steps; a receiver whose noise
+// reading needs a moment after each retune must not open the squelch on it
+static void test_satellite_quiet_before_aos_retunes(void)
+{
+	setup_codeplug();
+	start();
+	rx_signal(120, true);
+	uint32_t f = 437810000u;
+	radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_BELOW_HORIZON, 437800000u, 145990000u, 670u, true,
+				  f, 145990000u, 10000, 0, now);
+	poll_for(20 * RADIO_POLL_MS);
+	retune_blip = 1;
+	int opened = 0;
+	for (int i = 0; i < 10; i++) {
+		f -= 1000u;
+		radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_BELOW_HORIZON, 437800000u, 145990000u, 670u,
+					  true, f, 145990000u, (int64_t)f - 437800000, 0, now);
+		for (int p = 0; p < 20; p++) {
+			poll_for(RADIO_POLL_MS);
+			opened += sm.view.state == RS_RX || hw.audio;
+		}
+	}
+	CHECK(hw.rx_hz == f);
+	CHECK(opened == 0);
+	retune_blip = retune_blip_left = 0;
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
 }
 
 // A listen-only profile (TX 0): tracking tunes the downlink and PTT is refused as receive only, whatever the channel
@@ -16268,6 +16333,8 @@ int main(void)
 	test_satellite_override();
 	test_satellite_pass_retunes();
 	test_satellite_pass_squelch();
+	test_satellite_quiet_before_aos_open_channel();
+	test_satellite_quiet_before_aos_retunes();
 	test_satellite_pass_backlight();
 	test_satellite_listen_only_refuses_ptt();
 	test_satellite_from_digital();
