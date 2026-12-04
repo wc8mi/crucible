@@ -3944,15 +3944,20 @@ static void radio_pass(void)
 	radio_hs_publish(&sm);
 }
 
-static void hs_post(const radio_req_t *r, bool must)
+static int hs_drop;			// posts lost (a full queue) before one is taken
+
+static bool hs_post(const radio_req_t *r, bool must)
 {
 	(void)must;
-	if (hs_qn < HS_Q) {
-		hs_q[hs_qn++] = *r;
+	if ((hs_drop > 0) || (hs_qn >= HS_Q)) {
+		hs_drop -= (hs_drop > 0) ? 1 : 0;
+		return false;
 	}
+	hs_q[hs_qn++] = *r;
 	if (radio_preempts) {
 		radio_pass();
 	}
+	return true;
 }
 
 static void mm_write(const uint8_t *buf, size_t len)
@@ -5057,9 +5062,31 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs);
 	CHECK(cs.refused == cs0.refused + 1 && cs.sent == cs0.sent && !radio_hs_ops.cw_busy());
 	CHECK(sm.cw_phase == 0 && tone.hz == 0 && sm.hotspot && hw_mode == RADIO_MODE_DMR && sm.dmr_keyed);
-	radio_hs_ops.cw_abort();		// none running: nothing posted, nothing changes
+	CHECK(radio_hs_ops.cw_abort());		// none running: nothing posted, nothing changes
 	hs_run(100);
 	CHECK(sm.dmr_keyed && hw_mode == RADIO_MODE_DMR);
+	radio_hs_cw_get_stats(&cs0);
+
+	// The radio's queue full: the ID is refused at once, nothing left waiting (cw_busy false)
+	hs_drop = 1;
+	CHECK(!radio_hs_ops.cw_id("AB", 2) && !radio_hs_ops.cw_busy());
+	radio_hs_cw_get_stats(&cs);
+	CHECK(cs.refused == cs0.refused + 1 && sm.cw_phase == 0 && sm.dmr_keyed);
+	// An abort lost the same way says so (the hotspot asks again)
+	CHECK(radio_hs_ops.cw_id("TEST", 4) && sm.cw_phase != 0);
+	hs_drop = 1;
+	CHECK(!radio_hs_ops.cw_abort() && radio_hs_ops.cw_busy());
+	CHECK(radio_hs_ops.cw_abort());
+	hs_run(100);
+	CHECK(!radio_hs_ops.cw_busy() && sm.cw_phase == 0 && sm.dmr_keyed);
+	// An ID whose RREQ_HS_CWID never reached the radio task: the abort after it ends the wait
+	radio_preempts = false;
+	CHECK(radio_hs_ops.cw_id("AB", 2) && hs_qn == 1);
+	hs_qn = 0;			// lost
+	CHECK(radio_hs_ops.cw_abort());
+	radio_pass();
+	CHECK(!radio_hs_ops.cw_busy() && sm.cw_phase == 0);
+	radio_preempts = true;
 	radio_hs_cw_get_stats(&cs0);
 
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
