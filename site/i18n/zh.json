@@ -393,6 +393,7 @@
  "screen.home_vfo": "VFO",
  "screen.hotspot_info": "热点详情",
  "screen.hotspot": "热点模式",
+ "screen.dstar_heard": "D-STAR 收到：最后的消息和位置，通话结束后仍保留",
  "screen.hotspot_cooling": "热点模式，暂停发射",
  "screen.hotspot_m17": "热点模式，M17",
  "screen.hotspot_nxdn": "热点模式，NXDN",

@@ -691,6 +691,16 @@ static const flow_t flows[] = {
 	{ "D-STAR call screen: D-PRS grid", "dstar dlmode:dstar", "dstarrx:N1ABC,CQCQCQ,-,-,-,422500000,-835000000",
 	  "screen=home shows=EN82", 0, false },
 #endif
+	// Tools > D-STAR heard (dstar.md 9.1): the last message and position, past their calls
+	{ "D-STAR heard: from Tools, nothing yet", "dstar dlmode:dstar", "ok 6 up ok",
+	  "screen=dstar-heard shows=No_message_heard_yet", 4, false },
+	{ "D-STAR heard: the message past its call", "dstar dlmode:dstar dstarrx:N1ABC,CQCQCQ,-,-,Net_tonight_on_2m dstarend",
+	  "ok 6 up ok", "screen=dstar-heard shows=From_N1ABC shows=Net_tonight_on_2m hides=Grid", 4, false },
+#if CONFIG_APRS && CONFIG_POSITION
+	{ "D-STAR heard: the position, whose, how far", "dstar dlmode:dstar "
+	  "dstarrx:N1ABC,CQCQCQ,-,-,Net_tonight_on_2m,422500000,-835000000 dstarend dstarrx:N2DEF,CQCQCQ dstarend",
+	  "ok 6 up ok", "screen=dstar-heard shows=From_N1ABC shows=Position_of shows=N1ABC shows=EN82 shows=Grid", 4, false },
+#endif
 #endif
 #endif
 	{ "YSF home: another DG-ID", "dlmode:ysf", "ysfrx:N1ABC,12,o", "screen=home shows=Other_DG-ID:_not_played hides=N1ABC", 0, false },
