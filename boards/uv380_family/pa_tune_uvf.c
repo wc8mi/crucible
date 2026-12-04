@@ -31,8 +31,8 @@ static const uint32_t uhf_hz[UHF_POINTS] = {
 };
 // The range is set at load: the cap comes from the calibration when the radio has none of its own
 static pa_tune_band_t bands[2] = {
-	[VHF] = { "VHF", VHF_POINTS, vhf_hz, UVF_PA_MIN, 0 },
-	[UHF] = { "UHF", UHF_POINTS, uhf_hz, UVF_PA_MIN, 0 },
+	[VHF] = { "VHF", VHF_POINTS, vhf_hz, UVF_PA_MIN, 0, 0 },
+	[UHF] = { "UHF", UHF_POINTS, uhf_hz, UVF_PA_MIN, 0, 0 },
 };
 // The table's names for its rows (hardware-dm1701.md 12.2), lowest drive first
 static const char *const row_names[UVF_PA_ROWS] = { "Very low", "Low", "Mid", "High" };
