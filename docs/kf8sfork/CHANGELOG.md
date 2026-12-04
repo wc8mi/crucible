@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.0, not released yet
 
+- **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
+  when the carrier goes as soon as the noise passes the normal close line with the signal strength down at the floor
+  (before, it needed the higher fast close line, which a receiver whose noise reading runs low may never reach). With
+  no floor known yet, the hold now ends after 2 s of noise past the close line. Weak repeaters well over the floor
+  still hold while their tone is heard. The debug link counts the new close as `tsq.close_max`.
 - **D-STAR receive is held back for a later release** (Regula u135). Calls from a real D-STAR radio played
   high-pitched. The decoder agrees with a reference decoder on the host, so the cause needs a recording from a
   real radio. 0.8.0 builds without D-STAR.

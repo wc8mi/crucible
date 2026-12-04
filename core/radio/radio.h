@@ -117,6 +117,7 @@ typedef struct {
 	uint16_t close_gone;	// closes on the carrier gone, at once
 	uint16_t close_lost;	// closes on the tone lost past the grace, the carrier still there
 	uint16_t close_tail;	// closes on the board's tail flag (hal_radio_t.rx_tone_tail), at once
+	uint16_t close_max;	// closes with no floor known after RADIO_TSQ_HOLD_MAX_POLLS past the close line
 	// The noise floor per band (radio/noise_floor.h; 0 VHF, 1 UHF): the learned one (NOISE_FLOOR_NONE before an idle
 	// poll measured it), its samples since boot and the last one's hal_millis(), and the opens the floor line refused
 	// (a signal under it, counted once while it stays). floor_band: the band tuned now; floor_set: its floor in force
