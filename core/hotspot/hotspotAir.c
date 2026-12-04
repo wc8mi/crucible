@@ -589,6 +589,9 @@ static uint8_t net_entry(const hotspot_air_mode_t *md, uint8_t cmd, const uint8_
 		}
 		src = e;
 	}
+	if (entry_slots(src) != k) {
+		return MMDVM_NAK_INVALID;	// the mode's two counts disagree: the ring's indexes would part
+	}
 	if (ring_count(m) == 0 && (!open || air_session_tx_state(&m->s) == AIR_TX_IDLE)) {
 		first_ms = now_ms;
 	}
