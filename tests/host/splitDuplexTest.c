@@ -599,8 +599,24 @@ static bool r_enter(uint32_t rx) { (void)rx; return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { (void)rx; (void)tx; return true; }
 static void r_set_power(uint8_t level) { power_set = level; }
 static void r_leave(void) {}
+// The CW ID: the radio core's op (radio_hotspot.c) takes it and stays busy until the test ends it
+static struct { char text[41]; uint8_t len; bool busy; int calls; uint8_t power; } cw;
+static bool r_cw_id(const char *callsign, uint8_t len)
+{
+	if (cw.busy) {
+		return false;
+	}
+	cw.len = (len > 40) ? 40 : len;
+	memcpy(cw.text, callsign, cw.len);
+	cw.text[cw.len] = '\0';
+	cw.busy = true;
+	cw.calls++;
+	cw.power = power_set;	// the level the radio keys it at
+	return true;
+}
+static bool r_cw_busy(void) { return cw.busy; }
 static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power,
-	.leave = r_leave };
+	.leave = r_leave, .cw_id = r_cw_id, .cw_busy = r_cw_busy };
 
 static uint32_t clock_base_us = 7000000u;	// modem clock = now_ms x 1000 + base
 
@@ -1179,6 +1195,82 @@ static void test_tx_duty(void)
 	alive_ms(1000);
 	hotspot_set_guard(0, 0, 0, 0, 0);
 	run_ms(25000);			// the bucket empty again for the tests after
+}
+
+// SEND_CWID in the TX half (split-duplex.md 4.1): refused while keyed, queued or cooling; accepted unkeyed, with the
+// slot clock stopped for the ID (flag 08 clear, GET_EPOCH result 2, no space, TX set, DMR_DATA NAK 5) at the role's
+// capped level, then the clock again and a DMR_START sent during the ID keyed after it. The RX half refuses it
+static void test_tx_cwid(void)
+{
+	static const uint8_t call[] = { 'N', '0', 'C', 'A', 'L', 'L' };
+	uint8_t f[33];
+	int from;
+	uint32_t starts;
+
+	memset(&cw, 0, sizeof(cw));
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 30, 40 }, 3) == 0);
+	alive_ms(500);
+	CHECK(ssim.bs && !ssim.keyed && (power_set == 40));
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && (split_reply(6)[6] & SPLIT_FLAG_CLOCK));
+	// Keyed: NAK 5, nothing keyed in FM
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+	alive_ms(250);
+	CHECK(ssim.keyed);
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(nak_of(MMDVM_SEND_CWID, from) == MMDVM_NAK_FULL && cw.calls == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	alive_ms(1500);
+	CHECK(!ssim.keyed);
+	// Unkeyed: ACK, the clock stops for the ID
+	starts = ssim.bs_starts;
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(acked(MMDVM_SEND_CWID, from) && cw.calls == 1 && strcmp(cw.text, "N0CALL") == 0);
+	CHECK(cw.power == 40);		// the role's cap, under the guard's
+	alive_ms(250);
+	CHECK(!ssim.bs && !ssim.keyed);
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && !(split_reply(6)[6] & SPLIT_FLAG_CLOCK));
+	CHECK(split_cmd(SPLIT_SUB_GET_EPOCH, NULL, 0) == SPLIT_RESULT_STATE);
+	host(MMDVM_GET_STATUS, NULL, 0);
+	CHECK((last_out(MMDVM_GET_STATUS)[5] & MMDVM_STATUS_TX) && last_out(MMDVM_GET_STATUS)[7] == 0 &&
+	      last_out(MMDVM_GET_STATUS)[8] == 0);
+	from = out_count;
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	net(MMDVM_DMR_DATA2, 0x41, f);
+	CHECK(nak_of(MMDVM_DMR_DATA2, from) == MMDVM_NAK_FULL);
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(nak_of(MMDVM_SEND_CWID, from) == MMDVM_NAK_FULL && cw.calls == 1);	// one at a time
+	host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);	// remembered
+	alive_ms(3000);
+	CHECK(!ssim.bs && !ssim.keyed);		// still the ID
+	// The ID ends: the clock again (flag 08, an epoch), and the DMR_START sent during it keys
+	cw.busy = false;
+	alive_ms(500);
+	CHECK(ssim.bs && ssim.bs_starts == starts + 1 && ssim.keyed);
+	CHECK(split_cmd(SPLIT_SUB_STATUS, NULL, 0) == 0 && (split_reply(6)[6] & SPLIT_FLAG_CLOCK));
+	CHECK(split_cmd(SPLIT_SUB_GET_EPOCH, NULL, 0) == 0);
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	alive_ms(1500);
+	// A radio that can't key it (refused): ACKed, the clock starts again at once
+	cw.busy = true;		// r_cw_id refuses while busy
+	starts = ssim.bs_starts;
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(acked(MMDVM_SEND_CWID, from));
+	alive_ms(250);
+	CHECK(ssim.bs && ssim.bs_starts == starts + 1);
+	cw.busy = false;
+	mmdvm_end();
+	// The RX half never keys it
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 2 }, 1) == 0);
+	from = out_count;
+	host(MMDVM_SEND_CWID, call, sizeof(call));
+	CHECK(nak_of(MMDVM_SEND_CWID, from) == MMDVM_NAK_WRONG_MODE && cw.calls == 1);
+	mmdvm_end();
 }
 
 static dmr_burst_t rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc)
@@ -2024,6 +2116,7 @@ int main(void)
 	test_tx_half();
 	test_tx_guard();
 	test_tx_duty();
+	test_tx_cwid();
 	test_align();
 	test_sched();
 	test_sched_cach();

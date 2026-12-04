@@ -94,6 +94,8 @@ void hotspot_net_idle(void);
 void hotspot_set_uplink(bool on);
 // SEND_CWID accepted (the caller checked the state and ACKed): hand it to the radio's cw_id. True if it is sent
 bool hotspot_cwid(const uint8_t *callsign, uint8_t len);
+// The CW ID is keyed or still to be keyed (the radio's cw_busy): from hotspot_cwid until the DMR set-up is back
+bool hotspot_cw_busy(void);
 
 // A DMR_DATA2 frame from the host (control byte, 33 bytes). 0 if taken, else the MMDVM NAK reason
 uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms);

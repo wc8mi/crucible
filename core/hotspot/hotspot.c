@@ -943,6 +943,11 @@ bool hotspot_cwid(const uint8_t *callsign, uint8_t len)
 	return false;
 }
 
+bool hotspot_cw_busy(void)
+{
+	return (radio != NULL) && (radio->cw_busy != NULL) && radio->cw_busy();
+}
+
 static bool queue_item(const tx_item_t *it)
 {
 	dmr_tx_burst_t b;
