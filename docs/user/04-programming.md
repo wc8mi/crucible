@@ -286,7 +286,7 @@ Pick **YSF** in the channel form's **Mode** for YSF (C4FM DN voice). Using it on
 | Field | Meaning |
 |---|---|
 | TX DG-ID | DG-ID sent, 0-99 |
-| RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID |
+| RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID. Any other value also hears calls sent with DG-ID 0 or 127 |
 | Voice mode | How PTT sends: **DN** (V/D mode 2, the default), **VW** (Voice Wide, full rate) or **V/D 1** |
 | Deviation | **Wide** (the default) or **Narrow**. Use Narrow only where the system asks for it |
 
