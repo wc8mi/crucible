@@ -108,6 +108,9 @@ export function checkManifest(image, manifest) {
 	if (manifest?.board !== image.board) throw new ReleaseError(`the manifest is for ${manifest?.board}, not ${image.board}`);
 	if (image.git && manifest.git && !gitSame(image.git, manifest.git)) throw new ReleaseError(`the manifest is commit ${manifest.git}, the list says ${image.git}`);
 	if (image.size && Number(manifest.image?.size) !== image.size) throw new ReleaseError("the manifest's image size differs from the list's");
+	// the image the user picked (a variant's, or the normal one, whose manifest may say full or custom)
+	const said = manifest.variant || "full", want = image.variant || "full";
+	if (want === "full" ? !["full", "custom"].includes(said) : said !== want) throw new ReleaseError(`the manifest is the ${said} image, the list says ${want}`);
 }
 
 // A release's notes as plain paragraphs and list items, for text nodes (never HTML): [{kind: "p" | "li", text}].
