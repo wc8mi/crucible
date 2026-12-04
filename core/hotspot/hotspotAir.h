@@ -22,6 +22,7 @@
 #ifndef RFOUNDRY_HOTSPOT_AIR_H
 #define RFOUNDRY_HOTSPOT_AIR_H
 
+#include "config.h"	// CONFIG_HOTSPOT_AIR is derived there
 #include <stdbool.h>
 #include <stdint.h>
 #include "air/air_session.h"
