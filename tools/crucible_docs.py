@@ -251,12 +251,13 @@ def radio_table_html(ctx, covered):
 
 def release_switches(index, boards):
     """[(release name, {board: set of switches})] of a release index (releases/index.json), newest first: the
-    features each release's manifests record, all its images of a board together."""
+    features each release's manifests record, all its images of a board together. A variant image (crucible.toml
+    [[variants]]) is left out: its switches are the variant's, not the radio's."""
     out = []
     for rel in index.get('releases', []):
         per = {}
         for img in rel.get('images', []):
-            if img.get('board') in boards and img.get('features') is not None:
+            if img.get('board') in boards and img.get('features') is not None and not img.get('variant'):
                 per.setdefault(img['board'], set()).update(filter(None, img['features'].split(',')))
         if per:
             out.append((rel.get('name') or rel.get('tag'), per))
@@ -690,7 +691,8 @@ def self_test():
         fails(pages, 'a page declares it', internal={'BEEP': 'x', 'ECHO': 'y'})
     old, new = {'ra': {'A', 'B'}, 'rb': {'A'}}, {'ra': {'A', 'C'}, 'rb': {'A'}}
     assert switch_changes(old, new, ['ra', 'rb']) == {'ra': (['C'], ['B'])}
-    idx = {'releases': [{'name': 'v2', 'images': [{'board': 'ra', 'features': 'A,C'}]},
+    idx = {'releases': [{'name': 'v2', 'images': [{'board': 'ra', 'features': 'A,C'},
+                                                  {'board': 'ra', 'features': 'A,HOTSPOT', 'variant': 'repeater'}]},
                         {'name': 'v1', 'images': [{'board': 'ra', 'features': 'A,B'},
                                                   {'board': 'zz', 'features': 'Q'}]}]}
     assert release_switches(idx, {'ra'}) == [('v2', {'ra': {'A', 'C'}}), ('v1', {'ra': {'A', 'B'}})]
