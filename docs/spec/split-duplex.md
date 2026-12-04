@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Split duplex repeater (two radios as one duplex MMDVM modem)
 
@@ -413,7 +414,7 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
 
 - Keyed by DMR_START 01 or the first DMR_DATA; unkeyed by DMR_START 00 (after the buffers drain, at most 1 s), SET_MODE
   idle, DMR_ABORT of both slots while idle, the end of the role, or the guard.
-- **Power**: the RF level from SET_FREQ is capped by the role's power cap (default 64, about 25 %: the lowest step on
+- **Power**: the RF level from SET_FREQ is capped by the role's power cap (default 64, about 25 %: the second step on
   most boards). A handheld's PA and battery aren't made for continuous transmission; use mains power and a low step.
   A cap that changes the power step during a key-up takes effect when the key drops; the same step again changes
   nothing. The hotspot's transmit guard ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15) caps the level too: the role's cap

@@ -168,7 +168,7 @@ bool hotspot_dmr_held(void);
 // what drains in that time. Either limit starts a cool-down: at least cooldown_s and until the bucket is half empty,
 // with nothing keyed, host frames NAKed, no space, and no SFR repeat. The key-up defaults are the split guard's; a
 // board may give its own (board_t.hotspot_*), from a test on a dummy load
-#define HOTSPOT_GUARD_POWER_CAP		64	// about 25 %: the lowest step on most boards
+#define HOTSPOT_GUARD_POWER_CAP		64	// about 25 %: the second step on most boards
 #define HOTSPOT_GUARD_MAX_KEY_S		180
 #define HOTSPOT_GUARD_COOLDOWN_S	20
 #define HOTSPOT_GUARD_DUTY_PCT		50	// 100: no duty limit
