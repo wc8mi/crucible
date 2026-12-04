@@ -43,12 +43,12 @@ module C, and `U` unlinks.
 
 ## On the radio
 
-- **Settings > My radio** has **D-STAR callsign**, **D-STAR suffix**, **D-PRS position** and **Send D-PRS**. When
+- **Settings > My radio** has **D-STAR callsign**, **D-STAR suffix**, **Show D-PRS** and **Send D-PRS**. When
   the callsign is empty, the radio uses the YSF callsign.
 - In the VFO, D-STAR comes after M17 in the mode list. A transmission from the VFO is simplex to CQCQCQ.
 - The Home screen shows D-STAR and the power. During a call, it shows the caller, the station that the call is for
   and the text message of the caller.
-- The call screen shows the caller, the suffix, the repeater (or Direct) and the message. With **D-PRS position** on,
+- The call screen shows the caller, the suffix, the repeater (or Direct) and the message. With **Show D-PRS** on,
   it also shows the grid square of the caller.
 - Dual watch shows the caller of a D-STAR call.
 - Quick setting **6**, or **Monitor**, operates. Quick settings **3** and **8** are for FM only.

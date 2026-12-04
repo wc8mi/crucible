@@ -2291,7 +2291,7 @@ bool ui_svc_dstar_dprs(void)
 	return r.dprs;
 }
 
-// job.id: bit 0 the setting's new value, bit 1 which setting (0 D-PRS position, 1 Send D-PRS)
+// job.id: bit 0 the setting's new value, bit 1 which setting (0 Show D-PRS, 1 Send D-PRS)
 static void dstar_dprs_job(void *ctx)
 {
 	(void)ctx;

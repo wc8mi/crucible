@@ -209,7 +209,7 @@ typedef struct {
 #define MYR_P25		""
 #endif
 #if CONFIG_DSTAR_TX && CONFIG_APRS && CONFIG_POSITION
-#define MYR_DSTAR	"down down down down "	// D-STAR callsign, suffix, D-PRS position, Send D-PRS
+#define MYR_DSTAR	"down down down down "	// D-STAR callsign, suffix, Show D-PRS, Send D-PRS
 #elif CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
 #define MYR_DSTAR	"down down down "	// D-STAR callsign, suffix, D-PRS position
 #elif CONFIG_DSTAR
@@ -2110,8 +2110,8 @@ static const flow_t flows[] = {
 	{ "S D-STAR rows dimmed without D-STAR", "ok 7 0 " MYR_NXDN MYR_P25 "down down down", "ok",
 	  "screen=group toast=Not_on_this_radio", 1, false },
 #if CONFIG_APRS && CONFIG_POSITION
-	{ "S D-PRS position toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down", "ok",
-	  "screen=group focus=D-PRS_position shows=On writes=1", 1, true },
+	{ "S Show D-PRS toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down", "ok",
+	  "screen=group focus=Show_D-PRS shows=On writes=1", 1, true },
 #if CONFIG_DSTAR_TX
 	{ "S Send D-PRS toggles", "dstar ok 7 0 " MYR_NXDN MYR_P25 "down down down down down down", "ok",
 	  "screen=group focus=Send_D-PRS shows=On writes=1", 1, true },

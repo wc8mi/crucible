@@ -5686,7 +5686,7 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	}
 #if CONFIG_APRS && CONFIG_POSITION
 	if (i == MY_DSTAR_DPRS) {
-		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS, "D-PRS position"));
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS, "Show D-PRS"));
 		sb_str(&b, ui_svc_dstar_dprs() ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return;
 	}
@@ -8653,7 +8653,7 @@ static const set_item_t s_my_radio[] = {
 	ACTION(TRN(MYID_LABEL_DSTAR_CALLSIGN, "D-STAR callsign"), "dstar call sign MY", SA_MY_ROW + MY_DSTAR_CALL),
 	ACTION(TRN(MYID_LABEL_DSTAR_SUFFIX, "D-STAR suffix"), "dstar call sign suffix", SA_MY_ROW + MY_DSTAR_SUFFIX),
 #if CONFIG_APRS && CONFIG_POSITION
-	ACTION(TRN(MYID_LABEL_DSTAR_DPRS, "D-PRS position"), "dstar dprs gps position map", SA_MY_ROW + MY_DSTAR_DPRS),
+	ACTION(TRN(MYID_LABEL_DSTAR_DPRS, "Show D-PRS"), "dstar dprs gps position map caller", SA_MY_ROW + MY_DSTAR_DPRS),
 #if CONFIG_DSTAR_TX
 	ACTION(TRN(MYID_LABEL_DSTAR_DPRS_TX, "Send D-PRS"), "dstar dprs gps position send transmit", SA_MY_ROW + MY_DSTAR_DPRS_TX),
 #endif
