@@ -359,6 +359,7 @@ bool p25_lc_parse(const uint8_t raw[P25_LC_BYTES], p25_lc_t *lc)
 	lc->lcf = raw[0];
 	lc->mfid = raw[1];
 	lc->src = ((uint32_t)raw[6] << 16) | ((uint32_t)raw[7] << 8) | raw[8];
+	lc->encrypted = (raw[2] & 0x40) != 0;	// the service options of both formats (TIA-102.AABF-D 7.3.1, 7.3.3)
 	// 0x00 and 0x01 are both the standard's MFID, as the trunking decoder takes them (p25-trunking.md); any other is a
 	// manufacturer's own format
 	if (lc->mfid > 0x01)
@@ -390,6 +391,8 @@ void p25_lc_build(const p25_lc_t *lc, uint8_t raw[P25_LC_BYTES])
 		raw[4] = (uint8_t)(lc->tgid >> 8);
 		raw[5] = (uint8_t)lc->tgid;
 	}
+	if (lc->encrypted)
+		raw[2] |= 0x40;
 	raw[6] = (uint8_t)(lc->src >> 16);
 	raw[7] = (uint8_t)(lc->src >> 8);
 	raw[8] = (uint8_t)lc->src;

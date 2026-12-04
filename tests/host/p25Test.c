@@ -627,6 +627,44 @@ static void testCallLayer(void)
 	CHECK(cs.starts == 1 && cs.ends == 1 && cs.call.lc.lcf == P25_LCF_UNIT && cs.call.lc.dst == 1234 && cs.call.lc.src == 7654321, "unit call fields");
 	CHECK(cs.call.algid == 0xAA && cs.call.kid == 0x1234 && cs.updates == 2, "encryption seen: algid %02x kid %04x updates %u", cs.call.algid, cs.call.kid, cs.updates);
 	CHECK(cs.nvoice == 9, "only the LDU before the encryption sync was played: %u frames", cs.nvoice);
+
+	// An encrypted call joined late, between its first LDU2 and its second LDU1: that LDU1 says protected in its
+	// service options (0x40) before any encryption sync, so it is muted, not played as noise; the LDU2 after it
+	// names the algorithm and keeps it muted (DM32-nxdn-p25's rule)
+	lc = (p25_lc_t){ .lcf = P25_LCF_GROUP, .tgid = 4321, .src = 7654321, .encrypted = true };
+	air_n = 0;
+	transmit(&t, &lc, 36);
+	air_noise(200);
+	{
+		uint8_t unit[P25_UNIT_BYTES_MAX], es[P25_ES_BYTES] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xAA, 0x12, 0x34 };
+
+		for (uint16_t i = 0; i < P25_LDU_SYMS; i++)
+			air_sym_put(unit, i, air[tx_at[4] + i]);
+		p25_ldu_es_put(unit, es);
+		for (uint16_t i = 0; i < P25_LDU_SYMS; i++)
+			air[tx_at[4] + i] = air_sym_get(unit, i);
+	}
+	memmove(air, air + tx_at[2] + 200, air_n - tx_at[2] - 200);
+	air_n -= tx_at[2] + 200;
+	memset(&cs, 0, sizeof(cs));
+	p25_call_rx_init(&c, P25_NAC_ANY, &cs_sink, &c);
+	air_framer_init(&fr, &p25_air_mode, &c.rx, fbuf, NULL, P25_UNIT_SYMS_MAX);
+	run(&fr, 100, 0, 0);
+	CHECK(cs.starts == 1 && cs.call.late && cs.call.have_lc && cs.call.lc.encrypted && cs.call.algid == 0xAA,
+	      "encrypted late entry: starts %u late %d lc %d enc %d algid %02x", cs.starts, cs.call.late, cs.call.have_lc,
+	      cs.call.lc.encrypted, cs.call.algid);
+	CHECK(cs.nvoice == 0 && c.stats.enc_muted == 1, "encrypted late entry: %u frames played, %u LDU1s muted",
+	      cs.nvoice, c.stats.enc_muted);
+
+	// The flag round trips through the link control: clear builds 0x00, protected 0x40
+	uint8_t raw[P25_LC_BYTES];
+	p25_lc_t back;
+	lc.encrypted = false;
+	p25_lc_build(&lc, raw);
+	CHECK(raw[2] == 0 && p25_lc_parse(raw, &back) && !back.encrypted, "service options: clear builds 0x00");
+	lc.encrypted = true;
+	p25_lc_build(&lc, raw);
+	CHECK(raw[2] == 0x40 && p25_lc_parse(raw, &back) && back.encrypted, "service options: protected builds 0x40");
 }
 
 int main(void)

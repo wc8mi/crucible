@@ -110,6 +110,7 @@ typedef struct {
 	uint8_t lcf;
 	uint8_t mfid;
 	bool emergency;		// group calls
+	bool encrypted;		// service option 0x40: the voice is protected (the encryption sync names how)
 	uint16_t tgid;		// group calls
 	uint32_t dst;		// unit to unit calls
 	uint32_t src;
@@ -182,6 +183,7 @@ typedef struct {
 
 typedef struct {
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail, calls;
+	uint32_t enc_muted;	// LDU1s of a late entry muted: protected by their service options, no encryption sync yet
 	uint32_t sys_no_tx;	// LDU1s and TDULCs whose link control names a blocked system (p25_unit_sys_no_tx)
 } p25_call_stats_t;
 

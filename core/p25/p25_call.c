@@ -107,10 +107,15 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 	}
 	if (u->duid == P25_DUID_HDU)
 		return;
-	// Encrypted voice decodes to noise: it stays here. (A late entry learns the algorithm with its first LDU2;
-	// an LDU1 before that is taken as clear, as a call without encryption sync is)
+	// Encrypted voice decodes to noise: it stays here. A late entry learns the algorithm with its first LDU2; an
+	// LDU1 before that is taken as clear unless its service options say protected (0x40), as DM32-nxdn-p25 does:
+	// that LDU1 is muted, not played as noise
 	if (c->call.algid != P25_ALGID_CLEAR)
 		return;
+	if (!c->call.have_alg && c->call.have_lc && c->call.lc.encrypted) {
+		c->stats.enc_muted++;
+		return;
+	}
 	for (uint8_t n = 0; n < P25_VOICE_FRAMES; n++) {
 		uint8_t imbe[P25_IMBE_BYTES];
 		int errs = p25_ldu_voice_get(u->air, n, imbe);

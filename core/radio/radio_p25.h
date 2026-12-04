@@ -82,7 +82,7 @@ typedef struct {
 // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)
 typedef struct {
 	uint32_t rx_calls, tx_calls, tx_filler;
-	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
+	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail, enc_muted;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
