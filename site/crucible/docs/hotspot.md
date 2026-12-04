@@ -80,6 +80,40 @@ The radio stops hotspot mode and goes back to its channel when:
 
 To prevent hotspot mode, set **Settings > Connections > Hotspot allowed** to off.
 
+## M17 in hotspot mode
+<!-- requires: HOTSPOT_M17 -->
+<!-- spec: docs/spec/hotspot-m17.md -->
+The hotspot can also be an M17 modem for MMDVMHost with M17Gateway. The computer codes the M17 frames, and the radio
+sends and receives them. The radio does not decode the voice.
+
+For an M17 hotspot, set DMR to off and M17 to on. These lines of `MMDVM.ini` are different from the DMR lines above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[M17]
+Enable=1
+CAN=0
+
+[M17 Network]
+Enable=1
+LocalAddress=127.0.0.1
+LocalPort=17011
+GatewayAddress=127.0.0.1
+GatewayPort=17010
+```
+
+- `CAN` is the channel access number of the radios near the hotspot (0 to 15). MMDVMHost checks it, not the radio.
+- Set the reflector in M17Gateway.
+- With DMR and M17 both on, the radio listens for DMR. The radio does not hear an M17 call from a radio near it.
+- The hotspot screen shows M17, the CAN of the last call and the callsigns of the last call. `@ALL` is a call to all
+  stations.
+- While M17 is on, MMDVM SFR does not start. The radio is a simplex hotspot.
+
 ## MMDVM SFR
 <!-- requires: SFR -->
 <!-- spec: docs/spec/sfr.md -->
@@ -87,7 +121,7 @@ In MMDVM SFR (single frequency repeater) the hotspot repeats a call from timeslo
 frequency. It also sends the call to the network. Radios near the hotspot hear both.
 
 To start MMDVM SFR, set `Duplex=1` in MMDVMHost and set the receive and transmit frequencies equal. `Duplex=0` or two
-different frequencies stop it.
+different frequencies stop it. An M17 mode that is on also stops it.
 
 ## Standalone SFR
 <!-- requires: SFR -->
