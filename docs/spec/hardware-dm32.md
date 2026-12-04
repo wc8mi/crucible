@@ -1496,7 +1496,7 @@ written.
 | Unit | the row byte: × 16 is the DAC B drive of 11.3 |
 | Rows in use | VHF: all three. UHF: only high, because the levels over 500 mW are parts of the high row (11.4). An own value on UHF low or mid is refused; PATUNE INFO lists them as `unused` |
 | Fixed level | 500 mW: its drive is the fixed floor of 11.4, not made from the rows. PATUNE INFO lists it as `fixed` |
-| Range | the band's min to its cap. Min: the 500 mW floor at the band's top in row bytes, rounded up (VHF 58, UHF 55). Under it a row is below the lowest level on the whole band, and every level on it gets only the floor |
+| Range | the band's min to its cap. Min: the 500 mW floor at the band's top in row bytes, rounded up (VHF 58, UHF 55). Under it a row is below the lowest level on the whole band, and every level on it gets only the floor. The floor falls over the band, so a value from the min up can still be under it at a lower point: UHF high 55-67 at 400 MHz (the floor there is 1085, 67.8 bytes) puts every level at 500 mW there (`test_uhf_floor`) |
 | Cap | `DM32_PA_TUNE_MAX_VHF` / `DM32_PA_TUNE_MAX_UHF`; while that is 0, the highest byte of the band's factory high row. So a tuning cannot drive harder than the factory's top level |
 | Check at set | every value in range, none on a row not in use, and with the factory bytes where none is set, the rows in use rise at every point. Else the radio stores nothing |
 | Storage | the power tuning sector at 0x71F000 (10.1): 38-byte records, `D32P`, the 30 bytes (VHF low, mid, high, then UHF low, mid, high, 5 bytes each; 0 = the factory byte), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
