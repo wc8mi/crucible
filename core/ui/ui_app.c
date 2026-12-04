@@ -74,18 +74,21 @@ static bool has_unlock_key;
 static int16_t knob_last = -1;	// the volume knob's position last seen, -1 = none since start-up
 static char home_hint[32];
 
-// Quick settings on Home from a long OK: a radio without a QUICK key, or one whose QUICK press is a home key the user
-// gave another function there (Settings > Keys, board.home_keys; ui.md 3.1)
+// Quick settings on Home from a long OK: a radio without a QUICK key (a side key set to Quick menu changes nothing
+// there), or one where no key's press opens them on Home any more, its QUICK keys given other functions there
+// (Settings > Keys, board.home_keys; ui.md 3.1). A second QUICK key (a mic's) or a key set to Quick menu counts
 static bool quick_on_long_ok(void)
 {
-	return !has_quick_key || ui_svc_home_key_moves(ACT_QUICK, false);
+	return !has_quick_key || !ui_svc_key_press_sends(ACT_QUICK);
 }
 
 // The Context actions on Home from a CONTEXT home key's hold: its press has a function there (Settings > Keys,
-// board.home_keys; ui.md 3.1) and its hold is still Default. With the hold set too, Home has no Context key
+// board.home_keys; ui.md 3.1), its hold is still Default, and no other key's press is Context there. With the hold set
+// too, Home has no Context key
 bool ui_context_on_hold(void)
 {
-	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true);
+	return ui_svc_home_key_moves(ACT_CONTEXT, false) && !ui_svc_home_key_moves(ACT_CONTEXT, true) &&
+	       !ui_svc_key_press_sends(ACT_CONTEXT);
 }
 
 // The hint's keys part, in the language in use: the quick settings key, or holding OK when no key opens them on Home
@@ -171,7 +174,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MIC_TEST
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -272,6 +275,28 @@ void ui_go_home(void)
 	update_focus_target();
 	dirty = true;
 }
+
+#if CONFIG_SATELLITE_TLE
+// A key set to Satellite (KEYFN_SATELLITE, docs/spec/ui.md 3.1). Tracking runs only while the live screen is on the
+// stack (satellite.md 5), so while it is there the key goes back down to it instead of opening a second one, whose Back
+// would stop the session. Else Tools > Satellite's pass list. On a satellite screen the key goes Home, as Back would
+// end there
+static void satellite_key(void)
+{
+	if (stack[sp].scr == SCR_SATELLITE || stack[sp].scr == SCR_SATELLITE_PASSES) {
+		ui_go_home();
+		return;
+	}
+	for (uint8_t i = sp; i > 0; i--) {
+		if (stack[i].scr == SCR_SATELLITE) {
+			while (sp > i)
+				ui_pop();
+			return;
+		}
+	}
+	ui_push(SCR_SATELLITE_PASSES, 0);
+}
+#endif
 
 // --- filtered lists (SF_FILTER): the rows whose label matches the T9 keys typed ---
 
@@ -1359,6 +1384,20 @@ static void knob_power_on(void)
 	ui_st.knob_channels = false;
 }
 
+#if CONFIG_SCAN
+// Settings > Keys > Hold Up/Down (Crucible), for Up and Down on Home: with Scan a tap steps (on its release, as
+// always) and a hold starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step leaves
+// the repeats to the step. True: the hold and its repeats are used up
+static bool hold_updown_key(const input_event_t *ev)
+{
+	if (ui_st.hold_updown == UI_HOLD_UPDOWN_FAST || (ev->gesture != GESTURE_LONG && ev->gesture != GESTURE_REPEAT))
+		return false;
+	if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
+		ui_scan_toggle();
+	return true;
+}
+#endif
+
 static bool knob_home_key(const input_event_t *ev)
 {
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && sp == 0) {
@@ -1378,12 +1417,23 @@ static bool knob_home_key(const input_event_t *ev)
 	if (sp != 0 || ui_st.entry)
 		return false;
 	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
-		// Up/Down on Home follow the selector while a key is set to Selector toggle and Settings > Keys > Up/Down on
-		// Home is Channel (its other values keep their own job): one knob detent a press, and a repeat with Hold
-		// Up/Down Fast step; a hold does nothing else. On the channel they are the arrows as ever (a hold scans)
+		// On a radio without a knob, Up/Down on Home carry the selector while a key is set to Selector toggle and
+		// Settings > Keys > Up/Down on Home is Channel (its other values keep their own job): one knob detent a press,
+		// and a repeat with Hold Up/Down Fast step. On the channel they are the arrows as ever. A hold keeps its own
+		// job on every knob job: a radio whose only arrows are a hand mic's (u118) has no other key to hold for a
+		// scan. A radio with a knob keeps Up/Down on the channels: the knob alone does the job (u142, a hand mic's
+		// arrows changed the volume)
 		bool zones = knob_job() == UI_KNOB_ZONE;
-		if (ui_st.updown != 0 || (!zones && !knob_volume()) || !ui_knob_key_set())
+		if (ui_st.updown != 0 || (board.caps & CAP_ENCODER) || (!zones && !knob_volume()) || !ui_knob_key_set())
 			return false;
+#if CONFIG_SCAN
+#if CONFIG_DUAL_WATCH
+		if (!ui_st.dual.on && hold_updown_key(ev))
+#else
+		if (hold_updown_key(ev))
+#endif
+			return true;
+#endif
 		if (ev->gesture == GESTURE_PRESS ||
 		    (ev->gesture == GESTURE_REPEAT && ui_st.hold_updown == UI_HOLD_UPDOWN_FAST)) {
 			if (zones)
@@ -1438,16 +1488,10 @@ bool ui_home_key(const input_event_t *ev)
 	if (is_nav(ev)) {
 		bool arrows = ev->action != ACT_ENC_STEP;
 #if CONFIG_SCAN
-		// Settings > Keys > Hold Up/Down (Crucible): with Scan a tap steps (on its release, as always) and a hold
-		// starts the scan, or stops it while one runs; with Nothing a hold does nothing; Fast step repeats the step.
 		// Home only (the bottom of the stack, no frequency being typed), the arrows only: the knob always steps.
 		// Dual watch took its arrows above (ui_dual_home_key) and keeps stepping: a scan would end the watch
-		if (arrows && sp == 0 && !ui_st.entry && ui_st.hold_updown != UI_HOLD_UPDOWN_FAST &&
-		    (ev->gesture == GESTURE_LONG || ev->gesture == GESTURE_REPEAT)) {
-			if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
-				ui_scan_toggle();
+		if (arrows && sp == 0 && !ui_st.entry && hold_updown_key(ev))
 			return true;
-		}
 #endif
 		if (ui_st.entry)
 			entry_cancel();
@@ -1774,6 +1818,7 @@ static void quick_unavailable(uint8_t kind)
 			view->ch.mode == RADIO_MODE_NXDN ? TR(QUICK_WHY_FM_ONLY_NXDN_CHANNEL, "FM only: this is NXDN") :
 			view->ch.mode == RADIO_MODE_YSF ? TR(QUICK_WHY_FM_ONLY_YSF_CHANNEL, "FM only: this is YSF") :
 			view->ch.mode == RADIO_MODE_M17 ? TR(QUICK_WHY_FM_ONLY_M17_CHANNEL, "FM only: this is M17") :
+			view->ch.mode == RADIO_MODE_DSTAR ? TR(QUICK_WHY_FM_ONLY_DSTAR_CHANNEL, "FM only: this is D-STAR") :
 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
 		break;
 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
@@ -1871,17 +1916,18 @@ static void quick_activate(int tile)
 		ui_st.quick_edit = true;	// the hint row says what Up / Down and the digits do
 		break;
 	case QT_MODE: {
-		// FM, DMR, P25, NXDN, YSF, M17 in turn: the air modes where the board runs them (the view may change at
+		// FM, DMR, P25, NXDN, YSF, M17, D-STAR in turn: the air modes where the board runs them (the view may change at
 		// once: the host simulator)
 		uint32_t feat = ui_svc_features();
 		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
-		bool m17 = (feat & UI_FEAT_M17) != 0;
+		bool m17 = (feat & UI_FEAT_M17) != 0, dstar = (feat & UI_FEAT_DSTAR) != 0;
 		uint8_t m = view->ch.mode;
 		uint8_t to = m == RADIO_MODE_FM ? RADIO_MODE_DMR :
 			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
-			m != RADIO_MODE_FM && m != RADIO_MODE_M17 && m17 ? RADIO_MODE_M17 :
+			m != RADIO_MODE_FM && m != RADIO_MODE_M17 && m != RADIO_MODE_DSTAR && m17 ? RADIO_MODE_M17 :
+			m != RADIO_MODE_FM && m != RADIO_MODE_DSTAR && dstar ? RADIO_MODE_DSTAR :
 			RADIO_MODE_FM;
 		static char msg[12];	// the toast keeps the pointer
 		sbuf_t b;
@@ -2444,6 +2490,9 @@ void ui_app_init(void)
 	ev_head = ev_tail = 0;
 	sp = 0;
 	stack[0].scr = SCR_HOME;
+#if CONFIG_RSSI_GRAPH
+	ui_rssi_reset();
+#endif
 	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
 		ui_svc_apply(id, ui_svc_setting_get(id));
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
@@ -2503,6 +2552,13 @@ bool ui_app_take_backlight_reapply(void)
 }
 #endif
 bool ui_app_power_off_due(void) { return power_off_due; }
+
+#if CONFIG_RSSI_GRAPH
+bool ui_app_rssi_graph_open(void)
+{
+	return stack[sp].scr == SCR_RSSI_GRAPH && !view->hotspot;
+}
+#endif
 
 static uint16_t clamp_u16(int32_t v) { return (uint16_t)(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
 
@@ -2727,6 +2783,13 @@ void ui_app_key(const input_event_t *ev)
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
+#if CONFIG_MIC_TEST
+	// The tester holds the receiver: radio actions (Emergency, the monitor, a mode or channel key) wait until it
+	// closes. PTT goes to the radio core, which ignores it meanwhile
+	if (stack[sp].scr == SCR_MIC_TEST && ev->action != ACT_BACK && ev->action != ACT_SELECT &&
+	    ev->action != ACT_PTT && ev->action != ACT_ENC_STEP && !is_nav(ev) && !lock_key)
+		return;
+#endif
 #if CONFIG_P25_PARROT
 	// Keep the diagnostic on screen and skip radio actions, including Emergency. PTT still tracks the key state.
 	if (stack[sp].scr == SCR_P25_PARROT && ev->action != ACT_BACK && ev->action != ACT_SELECT &&
@@ -2883,6 +2946,11 @@ void ui_app_key(const input_event_t *ev)
 #if CONFIG_YSF
 		case ACT_YSF_ROOMS:
 			ui_rooms_open();
+			return;
+#endif
+#if CONFIG_SATELLITE_TLE
+		case ACT_SATELLITE:
+			satellite_key();
 			return;
 #endif
 #if CONFIG_DMR
@@ -3173,6 +3241,22 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		dirty = true;
 	}
 #endif
+#if CONFIG_MIC_TEST
+	static uint32_t mic_test_draw_ms;
+	if (stack[sp].scr == SCR_MIC_TEST) {
+		if (ui_svc_mic_test_state() == MIC_TEST_REFUSED) {
+			ui_pop();
+			ui_toast(TR(MIC_TEST_UNAVAILABLE, "Not now: the radio is busy"));
+		} else if (now_ms - mic_test_draw_ms >= 100u) {
+			mic_test_draw_ms = now_ms;
+			ui_dirty();
+		}
+	}
+#endif
+#if CONFIG_RSSI_GRAPH
+	if (ui_app_rssi_graph_open())
+		ui_rssi_tick(v, now_ms);	// the receiver's own view: in dual watch, the side it is on
+#endif
 #if CONFIG_P25_PARROT
 	static uint32_t parrot_draw_ms;
 	if (stack[sp].scr == SCR_P25_PARROT) {
@@ -3412,6 +3496,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		set_locked(true);
 	}
 	use_tick(v);
+	ui_svc_mic_auto_poll(v->state == RS_TX);	// a step Mic input Auto learned, saved after the transmission
 #if CONFIG_DMR
 	hear_all_tick(v);
 #endif
@@ -3550,6 +3635,7 @@ void ui_app_status(ui_app_status_t *s)
 		s->toast = toast_text;
 	}
 	s->query = stack[sp].scr == SCR_FIND ? ui_find_query() : (d->flags & SF_FILTER) ? filter_keys : "";
+	s->row = focus_label();
 	s->draws = draws;
 	s->strip_drawn = strip_ok;
 #if CONFIG_DUAL_WATCH

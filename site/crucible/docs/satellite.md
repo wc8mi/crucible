@@ -31,8 +31,17 @@ the TLEs are 14 days old.
 3. Push **OK** to track the pass.
 4. Push **OK** again to stop.
 
-The radio tracks in FM at 12.5 kHz. This is also true on a DMR, P25, NXDN, YSF or M17 channel. When you stop,
-the radio sets the channel again as it was before. For SO-50, hold **OK** to send the 74.4 Hz tone for 2 s.
+You can set a key to **Satellite** in **Settings > Keys**. Push that key to open the list of passes from any screen.
+Push **Back** to return. When the radio tracks a satellite, the key opens the Satellite screen again. When you push
+the key on a satellite screen, the radio goes to the Home screen and stops the satellite.
+
+The radio tracks in FM at 12.5 kHz. This is also true on a DMR, P25, NXDN, YSF or M17 channel. While the radio
+tracks, the Home screen, Large text, dual watch and **Quick** show the name of the satellite in place of the channel
+name. The frequency line shows the uplink frequency after an arrow, for example **144.9988 →435.0036**. **TX freq**
+in **Quick** also shows the uplink frequency.
+
+When you stop, the radio sets the channel again as it was before and
+shows the channel name. For SO-50, hold **OK** to send the 74.4 Hz tone for 2 s.
 
 If a scan operates when you start, the scan stops. The radio shows **Scan stopped for tracking**. If dual watch
 operates, dual watch stops until you stop the satellite. The radio shows **Dual watch paused**. If the radio cannot
@@ -48,8 +57,13 @@ satellite. Then the radio uses the power level from before.
 On a small screen, the TX row does not show
 **TX**. It is the row below **RX**.
 
-The receiver changes its frequency in steps of 1 kHz during a pass. Each step can make a short click. Near the middle
+Before AOS and after LOS, the receiver stays on the satellite's frequency without the Doppler correction. At AOS, it
+changes to the corrected frequency. The receiver changes its frequency in steps of 1 kHz during a pass. Each step can make a short click. Near the middle
 of a high pass, the steps come about every 8 s. The radio sets the transmit frequency when you push PTT.
+
+Before AOS and after LOS, the radio is quiet. The radio is also quiet when it cannot track the satellite, for example
+with no GPS fix. If the squelch of the channel or the radio is open, the radio uses the default squelch level. Home
+shows this level with an up arrow. If you change the squelch after you start the satellite, the radio uses your level.
 
 **Settings > Talk & listen > Pass squelch** sets the squelch during a pass. The default is **Open**. Before AOS, or
 when Pass squelch is **Normal**, push **\*** and then **6** to open the squelch. Push **\*** and then **6** again to

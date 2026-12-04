@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 
-// Rate 1/2 convolutional codes of constraint length 5 (16 states): the encoder and a Viterbi decoder. Each input
+// Rate 1/2 convolutional codes of constraint length 3 to 5 (4 to 16 states): the encoder and a Viterbi decoder. Each input
 // bit gives two coded bits, G1's then G2's. A polynomial is a mask over the encoder's register: bit 0 the input bit,
-// bit k the input k bits back (D^k). The encoder starts in state 0; a caller that ends the block with four zero
+// bit k the input k bits back (D^k). The encoder starts in state 0; a caller that ends the block with K - 1 zero
 // (tail) bits gets it back to state 0, which the decoder assumes.
 //
 // The decoder takes soft values, one per coded bit: positive says 1, negative 0, the size how sure, 0 nothing known
 // (a punctured or erased bit). Hard decisions are soft values of one size (fec_conv_soft_from_bits). Its memory is
 // the caller's: one uint16_t of decisions per input bit; on the stack, 64 bytes of path metrics and 32 of branch
-// outputs. About 160 operations per input bit (16 states: two adds, a compare, a select). The path metrics
+// outputs. About 10 operations per state and input bit (two adds, a compare, a select). The path metrics
 // are 16-bit, renormalized when they grow. All functions are reentrant.
 
 #ifndef FEC_CONV_H
@@ -17,10 +18,10 @@
 
 #include <stdint.h>
 
-#define FEC_CONV_STATES	16
+#define FEC_CONV_STATES	16	// the most: constraint length 5
 
 typedef struct {
-	uint8_t g1, g2;		// polynomial masks, bit 0 = D^0
+	uint8_t g1, g2;		// polynomial masks, bit 0 = D^0; the highest bit either sets gives the constraint length
 } fec_conv_code_t;
 
 // nbits input bits from in (MSB first, tail bits included) to 2 x nbits coded bits at out (MSB first)

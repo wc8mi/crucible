@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Superhet chip ops (drivers/rf/superhet): every required op is filled in, and each driver's ops write what the
 // driver's own calls write, with the tone and AF kinds mapped. The AT1141's LO retunes only on a change. The chips are
 // register files with a write log
@@ -183,6 +184,56 @@ static void test_at1141_lo(void)
 	CHECK(same(&off, &cur));
 }
 
+// The last value written to reg in the log, or -1
+static int last_write(uint8_t reg)
+{
+	int v = -1;
+	for (unsigned i = 0; i < cur.n && i < LOG_MAX; i++) {
+		if (cur.reg[i] == reg) {
+			v = cur.val[i];
+		}
+	}
+	return v;
+}
+
+// The Mic input setting's FM microphone gain (hal_radio_t.mic_input): the BK4819's 0x7D moves two 0.5 dB chip steps a
+// step from the init's level 10, the FD6818's analog page-1 0x17 one step from 48; both held in the chip's range
+static void test_mic_gain(void)
+{
+	CHECK(bk4819_superhet_main.mic_gain != NULL && fd6818sh_superhet_main.mic_gain != NULL);
+
+	CHECK(bk4819_mic_word(0) == BK4819_MIC_WORD);
+	CHECK(bk4819_mic_word(1) == 0xE34C);
+	CHECK(bk4819_mic_word(-5) == 0xE340);
+	CHECK(bk4819_mic_word(-7) == 0xE340);	// HAL_MIC_INPUT_MIN: held at 0
+	CHECK(bk4819_mic_word(8) == 0xE35A);	// HAL_MIC_INPUT_MAX: 26
+	CHECK(bk4819_mic_word(11) == 0xE35F);	// held at 31
+
+	bk4819_t bk;
+	reset();
+	bk4819_attach(&bk, &bus);
+	superhet_main_t m = { &bk4819_superhet_main, &bk };
+	m.ops->mic_gain(m.chip, -3);
+	CHECK(cur.n == 1 && cur.reg[0] == 0x7D && cur.val[0] == bk4819_mic_word(-3));
+
+	CHECK(fd6818sh_mic_level(0) == 48 && fd6818sh_mic_level(-7) == 41 && fd6818sh_mic_level(8) == 56);
+	CHECK(fd6818sh_mic_level(20) == 63 && fd6818sh_mic_level(-60) == 0);
+
+	fd6818sh_t fd;
+	reset();
+	fd6818sh_attach(&fd, &bus, FD6818SH_MAIN);
+	superhet_main_t f = { &fd6818sh_superhet_main, &fd };
+	f.ops->mic_gain(f.chip, 4);	// analog: written now
+	CHECK(last_write(0x17) == fd6818sh_mic_word(52));
+	f.ops->dmr_enter(f.chip, 4);	// the digital set keeps its own level (DMR voice goes through the modem)
+	CHECK(last_write(0x17) == fd6818sh_mic_word(27));
+	reset();
+	f.ops->mic_gain(f.chip, -2);	// digital: kept for the analog set, nothing written
+	CHECK(last_write(0x17) == -1);
+	f.ops->dmr_leave(f.chip);
+	CHECK(last_write(0x17) == fd6818sh_mic_word(46));
+}
+
 int main(void)
 {
 	test_filled();
@@ -190,6 +241,7 @@ int main(void)
 	test_fd6818_dmr_volume();
 	test_bk4819_main();
 	test_at1141_lo();
+	test_mic_gain();
 	printf("superhetTest: %d/%d checks passed\n", checks - failures, checks);
 	return failures != 0;
 }

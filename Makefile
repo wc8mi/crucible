@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 ## Firmware build, one tree for every radio:
 ##
 ##   make BOARD=<radio>         -> build/<radio>/rfoundry_<radio>.{elf,bin,map}, plus rfoundry_<radio>_codec.bin when the
@@ -131,6 +132,9 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_MDC1200),y)
+CORE_DIRS += core/mdc
+endif
 ifeq ($(CONFIG_YSF),y)
 CORE_DIRS += core/ysf
 endif
@@ -145,6 +149,9 @@ PLATFORM_3P_SRC += $(M17_CODEC_SRC)
 endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
+endif
+ifeq ($(CONFIG_DSTAR),y)
+CORE_DIRS += core/dstar
 endif
 ifeq ($(CONFIG_POSITION),y)
 CORE_DIRS += core/position

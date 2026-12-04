@@ -19,6 +19,7 @@
 #include "input/input.h"
 #include "settings/settings.h"
 #include "radio/digital_agc.h"
+#include "audio/mic_auto.h"
 #include <string.h>
 #include "config.h"
 #if CONFIG_POSITION
@@ -43,6 +44,9 @@
 #endif
 #if CONFIG_M17
 #include "radio/radio_m17.h"
+#endif
+#if CONFIG_DSTAR
+#include "radio/radio_dstar.h"
 #endif
 
 
@@ -236,7 +240,7 @@ bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
 	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF) &&
-	    !(mode == RADIO_MODE_M17 && CONFIG_M17)) {
+	    !(mode == RADIO_MODE_M17 && CONFIG_M17) && !(mode == RADIO_MODE_DSTAR && CONFIG_DSTAR)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -324,6 +328,9 @@ uint32_t ui_svc_feat_radio(void)
 #endif
 #if CONFIG_M17
 	       (radio_m17_fits() ? UI_FEAT_M17 : 0) |
+#endif
+#if CONFIG_DSTAR
+	       (radio_dstar_fits() ? UI_FEAT_DSTAR : 0) |
 #endif
 	       0;
 }
@@ -628,6 +635,66 @@ static void apply_mic_gain(int32_t step, bool agc)
 	m17_tx_level_apply();
 }
 
+// The board's mic input step (hal_radio_t.mic_input): the one Mic input Auto learned while it is on, else Mic input's,
+// once at start-up and after either row changes. The loop starts from it and asks the radio task for each step it moves
+#if CONFIG_TX_MIC_LIMITER
+static void mic_input_apply(void)
+{
+	if (board.radio == NULL || board.radio->mic_input == NULL)
+		return;
+	bool on = CONFIG_MIC_AUTO && ui_svc_setting_get(UI_SET_MIC_AUTO) != 0;
+	int8_t step = (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+#if CONFIG_MIC_AUTO
+	if (on)
+		step = settings_mic_auto_step(SETTINGS_FIELD(mic_auto));
+	mic_auto_set_apply(radio_req_mic_input);
+	mic_auto_config(on, step, board.radio->mic_input_db);
+#endif
+	(void)on;
+	radio_req_mic_input(step);
+}
+#endif
+
+int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg)
+{
+	mic_auto_view_t v;
+	mic_auto_view(&v);
+	*avg_db = v.avg_db;
+	*have_avg = v.have_avg;
+	return v.on ? v.step : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+}
+
+#if CONFIG_MIC_AUTO
+static void mic_auto_store(int8_t step)
+{
+	settings_t *st = settings_begin();
+	st->mic_auto = settings_mic_auto_byte((st->mic_auto & SETTINGS_MIC_AUTO_ON) != 0, step);
+	settings_end(hal_millis());
+}
+#endif
+
+void ui_svc_mic_auto_poll(bool transmitting)
+{
+#if CONFIG_MIC_AUTO
+	// The loop moves the step in RAM during the transmission; the store sees it once, after the transmission
+	if (transmitting || !mic_auto_on())
+		return;
+	int8_t step = mic_auto_step();
+	if (step != settings_mic_auto_step(SETTINGS_FIELD(mic_auto)))
+		mic_auto_store(step);
+#else
+	(void)transmitting;
+#endif
+}
+
+void ui_svc_mic_auto_reset(void)
+{
+#if CONFIG_MIC_AUTO
+	mic_auto_store(0);
+	mic_input_apply();
+#endif
+}
+
 // Digital AGC (radio/digital_agc.h): each transmit profile's target in force, after the switch or a TX level row
 // changed and once at start-up. The rows keep the user's values; with the switch On the radio's defaults apply
 static void agc_apply_tx(void)
@@ -679,6 +746,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		return;
 	case UI_SET_MIC_GAIN:		// the board's gain (FM and DMR) or DMR's sample scaling (radio/mic_gain.h)
 		apply_mic_gain(value, ui_svc_setting_get(UI_SET_MIC_AGC) != 0);
+#if CONFIG_MIC_TEST
+		if (radio_mic_test_state() == MIC_TEST_ON)
+			(void)radio_req_mic_test(RADIO_MIC_TEST_GAIN);	// the tester's reading follows the new gain
+#endif
 		return;
 	case UI_SET_AGC_TX_AUTO:	// the leveling targets of the profiles (ambeVoice.h, p25Voice.h); 0 = the manual gain
 	case UI_SET_TX_LEVEL_DMR:
@@ -690,8 +761,8 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		return;
 #if CONFIG_TX_MIC_LIMITER
 	case UI_SET_MIC_INPUT:		// the board's analog input gain (hal_radio_t.mic_input), in the radio task
-		if (board.radio->mic_input != NULL)
-			radio_req_mic_input((int8_t)value);
+	case UI_SET_MIC_AUTO:		// ... or the step Mic input Auto learned
+		mic_input_apply();
 		return;
 #endif
 	case UI_SET_REF_TRIM:		// the board's reference, receive and transmit (radio/ref_trim.h)
@@ -723,6 +794,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 					  (agc ? VOCODER_OPT_AGC : 0u));
 		if (id == UI_SET_MIC_AGC) {
 			apply_mic_gain(ui_svc_setting_get(UI_SET_MIC_GAIN), agc);
+#if CONFIG_MIC_TEST
+			if (radio_mic_test_state() == MIC_TEST_ON)
+				(void)radio_req_mic_test(RADIO_MIC_TEST_GAIN);
+#endif
 		}
 		return;
 	}
@@ -733,14 +808,30 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_TOT_S:
 		rs.tot_s = v16;
 		break;
+#if CONFIG_MDC1200
+	case UI_SET_MDC_ID:		// in range: ui_svc_setting_set
+		rs.fm_mdc_id = v16;
+		break;
+	case UI_SET_MDC_WHEN:
+		rs.fm_mdc_when = (uint8_t)(v16 & SETTINGS_MDC_WHEN_MASK);
+		break;
+	case UI_SET_MDC_ROGER:
+		rs.fm_mdc_roger = value != 0;
+		break;
+#endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
 		rs.bcast_step = value == 100 ? RADIO_BCAST_STEP_100 : RADIO_BCAST_STEP_200_ODD;
 		break;
 #endif
 #if CONFIG_SQL_TONE_HOLD
-	case UI_SET_TONE_HOLD:
-		rs.tone_hold = value != 0;
+	case UI_SET_TONE_HOLD:	// the radio core clamps, and fills an On-Manual floor not set yet
+		rs.tone_hold = (uint8_t)value;
+		break;
+	case UI_SET_SQL_FLOOR_VHF:
+	case UI_SET_SQL_FLOOR_UHF:
+		rs.sql_floor_dbm[id - UI_SET_SQL_FLOOR_VHF] = (int16_t)(value < RADIO_FLOOR_MIN_DBM ? RADIO_FLOOR_MIN_DBM :
+								      value > RADIO_FLOOR_MAX_DBM ? RADIO_FLOOR_MAX_DBM : value);
 		break;
 #endif
 #if CONFIG_DUAL_WATCH
@@ -822,6 +913,12 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	}
 	rs_send(&was);
 }
+
+#if CONFIG_MIC_TEST
+bool ui_svc_mic_test(uint8_t command) { return radio_req_mic_test(command); }
+uint8_t ui_svc_mic_test_state(void) { return radio_mic_test_state(); }
+void ui_svc_mic_test_view(mic_test_view_t *out) { mic_test_view(out); }
+#endif
 
 #if CONFIG_P25_PARROT
 bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target)

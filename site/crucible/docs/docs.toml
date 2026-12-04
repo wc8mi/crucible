@@ -26,6 +26,7 @@ WATCHDOG = "restarts a radio that stops; the Problems page describes the restart
 [titles]
 # short names for the features table, where the name in config/features.mk is long
 M17 = "M17 voice (Codec 2 3200)"
+DSTAR = "D-STAR DV receive"
 YSF = "YSF DN voice"
 YSF_VW = "YSF VW and V/D mode 1"
 NXDN = "NXDN voice, 4800 and 9600 bit/s"
@@ -66,6 +67,7 @@ HOTSPOT = ["hotspot", "MMDVM"]
 SFR = ["single frequency repeater", "SFR"]
 ZONE_SHARE = ["zone sharing", "share a zone", "share a channel"]
 NET_USRP = ["AllStarLink", "DVSwitch", "USRP"]
+DSTAR = ["D-STAR"]
 
 [stale]
 # text that goes out of date: a version (use {{latest}} or the releases page) and a count of radios (use {{radios}}

@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The radio core: owns the channel / VFO state, squelch, PTT and the TX timer, and drives board.radio.
 // It runs in its own task. The UI reads a snapshot and posts requests; it never touches the hardware.
@@ -11,6 +12,9 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
+// No satellite squelch in force: the radio's own (radio_view_t.sq_force, radio_satellite_tracking_view_t.squelch)
+#define RADIO_SAT_SQUELCH_NONE	0xFFu
+
 #if CONFIG_SATELLITE_TLE
 #include "satellite/path.h"
 #include "satellite/store.h"
@@ -34,11 +38,12 @@ typedef struct {
 	uint8_t status;
 	uint32_t nominal_rx_hz, nominal_tx_hz;
 	int64_t rx_offset_hz, tx_offset_hz;
-	uint8_t squelch;	// the pass squelch in force (0 open .. 9), RADIO_SAT_SQUELCH_NONE: the radio's own
+	uint8_t squelch;	// the session's squelch in force (0 open .. 9): the pass squelch, or the level the radio
+				// waits on before AOS (squelch_wait); RADIO_SAT_SQUELCH_NONE: the radio's own
+	bool squelch_wait;	// squelch is the wait for the pass: an Open squelch closed to the default (satellite.md)
 	uint8_t notice;		// radio_sat_notice_t: what the last Track request did besides tracking (satellite.md)
 	uint8_t notice_seq;	// counts notices: the UI shows one when this changes
 } radio_satellite_tracking_view_t;
-#define RADIO_SAT_SQUELCH_NONE	0xFFu
 // A Track request's reply for the UI's toast: a scan stopped or dual watch paused for the session, or no session
 typedef enum {
 	RADIO_SAT_NOTICE_NONE,
@@ -58,6 +63,7 @@ typedef struct {
 #include "radio/radio_nxdn.h"
 #include "radio/radio_ysf.h"
 #include "radio/radio_m17.h"
+#include "radio/radio_dstar.h"
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -111,6 +117,17 @@ typedef struct {
 	uint16_t close_gone;	// closes on the carrier gone, at once
 	uint16_t close_lost;	// closes on the tone lost past the grace, the carrier still there
 	uint16_t close_tail;	// closes on the board's tail flag (hal_radio_t.rx_tone_tail), at once
+	uint16_t close_max;	// closes with no floor known after RADIO_TSQ_HOLD_MAX_POLLS past the close line
+	// The noise floor per band (radio/noise_floor.h; 0 VHF, 1 UHF): the learned one (NOISE_FLOOR_NONE before an idle
+	// poll measured it), its samples since boot and the last one's hal_millis(), and the opens the floor line refused
+	// (a signal under it, counted once while it stays). floor_band: the band tuned now; floor_set: its floor in force
+	// is the user's (On-Manual)
+	int16_t floor_dbm[2];
+	uint32_t floor_n[2];
+	uint32_t floor_ms[2];
+	uint16_t floor_refused[2];
+	uint8_t floor_band;
+	bool floor_set;
 } radio_tsq_view_t;
 #endif
 
@@ -120,6 +137,12 @@ typedef struct {
 	uint8_t bcl;		// radio_bcl_t
 	bool roger_beep;	// FM: a short tone pair at the end of each transmission (CONFIG_FM_TX_TONES)
 	bool tx_inhibit;	// refuse every transmission
+	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200): for the FM VFO and FM channels without an ID of their own
+	uint16_t fm_mdc_id;	// 0 none
+	uint8_t fm_mdc_when;	// CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST, 0 off
+	// The MDC roger: when the user lets go on FM, the ID goes out at the end (the channel's own, else the
+	// radio-wide one) even where it is not set to, in place of the roger beep (radio-features.md 3.8)
+	bool fm_mdc_roger;
 	// Scan (CONFIG_SCAN)
 	uint8_t scan_resume;	// scan_resume_t (radio/scan.h): 0 time, 1 carrier, 2 stop
 	uint8_t scan_hold_s;	// time mode: move on after this long on a signal
@@ -170,9 +193,20 @@ typedef struct {
 	uint8_t sfr_cwid;	// our SFR repeater's CW ID interval: 0 off, 1 5 min, 2 10, 3 15, 4 30 (CONFIG_SFR_CWID)
 	// Broadcast FM (CONFIG_BCAST_FM)
 	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
-	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD): a matching RX tone holds the FM squelch
-	bool tone_hold;
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD): RADIO_TSQ_OFF, RADIO_TSQ_AUTO or
+	// RADIO_TSQ_MANUAL. On (either): a matching RX tone holds the FM squelch, and an FM channel opens only on a signal
+	// over the band's noise floor (radio-features.md 3.5). Auto learns the floor, Manual takes sql_floor_dbm
+	uint8_t tone_hold;
+	// The VHF and UHF floors for Manual, dBm (RADIO_FLOOR_MIN_DBM to RADIO_FLOOR_MAX_DBM), 0 = not set yet: Manual
+	// sets it to the band's learned floor, or RADIO_FLOOR_SEED_DBM
+	int16_t sql_floor_dbm[2];
 } radio_settings_t;
+#define RADIO_TSQ_OFF		0
+#define RADIO_TSQ_AUTO		1
+#define RADIO_TSQ_MANUAL	2
+#define RADIO_FLOOR_MIN_DBM	(-130)
+#define RADIO_FLOOR_MAX_DBM	(-60)
+#define RADIO_FLOOR_SEED_DBM	(-110)
 
 // radio_settings_t.bcast_step: 200 kHz between the odd tenths (88.1, 88.3 MHz: the broadcast channels of the
 // Americas), or every 100 kHz. Either way a frequency typed in may be any 100 kHz point
@@ -505,6 +539,15 @@ typedef struct {
 #define RADIO_DETOUR_WHY_BACKSTOP	2	// the radio core's own deadline: the debug link didn't end it in time
 #endif
 
+#if CONFIG_MDC1200_RX
+// An FM channel that decodes MDC-1200 IDs (radio-features.md 3.8): the IDs heard on it
+typedef struct {
+	uint16_t source;		// the ID heard in this reception (0 = none)
+	uint16_t last_source;	// the last one heard on the channel
+	uint32_t last_ms;	// hal_millis() when it was heard, 0 = none yet
+} radio_mdc_view_t;
+#endif
+
 #define RADIO_LED_GREEN		0x01u	// radio_view_t.leds
 #define RADIO_LED_RED		0x02u
 
@@ -538,6 +581,9 @@ typedef struct {
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
 	uint8_t squelch;	// 0 = open .. 9 = tight
+	uint8_t sq_force;	// the FM squelch level in force when it is not squelch: a satellite session's (the pass
+				// squelch, or the wait for AOS), RADIO_SAT_SQUELCH_NONE otherwise. The screens show it
+	bool sq_wait;		// sq_force is the wait for AOS (radio_satellite_tracking_view_t.squelch_wait)
 	bool monitor;		// squelch held open by the user
 	bool tone_ok;		// the RX tone or code is heard (debounced; true when the channel has no RX tone)
 	int16_t rssi_dbm;
@@ -573,6 +619,10 @@ typedef struct {
 #endif
 	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
 				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
+	bool sat_session;	// a satellite session runs on the channel on view (satellite.md, Mode and power): the
+				// screens name the satellite (sat_index) in place of the channel. False without
+				// CONFIG_SATELLITE_TLE
+	uint8_t sat_index;	// sat_session: the tracked satellite's record (ui_svc_satellite_summary)
 	bool sat_dual_paused;	// a satellite session paused dual watch (radio_sm_satellite_prepare): the UI leaves the
 				// watch alone, the radio resumes it when the session ends. False without CONFIG_SATELLITE_TLE
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot
@@ -584,6 +634,8 @@ typedef struct {
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
 	radio_scan_time_t scan_t[2];	// this scan's empty stops: [0] the same mode as the stop before, [1] another
 	uint16_t scan_quiet;	// ... of them, left early: clearly empty before the dwell (radio-features.md 2, early exit)
+	uint16_t scan_prio_pos;	// the zone's priority channel being watched: its position, 0xFFFF none (radio-features.md 2)
+	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
@@ -645,8 +697,14 @@ typedef struct {
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
 #endif
+#if CONFIG_MDC1200_RX
+	radio_mdc_view_t mdc;	// MDC-1200 IDs heard on an FM channel that decodes them
+#endif
 #if CONFIG_M17
 	radio_m17_view_t m17;	// M17 (docs/spec/m17.md 6): the same
+#endif
+#if CONFIG_DSTAR
+	radio_dstar_view_t dstar;	// D-STAR receive (docs/spec/dstar.md 9): the same
 #endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
@@ -732,6 +790,15 @@ void radio_req_vfo_swap(void);
 // The microphone: the board's analog input gain for digital voice (hal_radio_t.mic_input, the Mic input setting)
 enum { RADIO_MIC_INPUT };
 void radio_req_mic_input(int8_t steps);
+#if CONFIG_MIC_TEST
+// The mic level tester (core/audio/mic_test.h): OPEN takes the receiver and runs the mic through the PCM stream with
+// the transmitter off; GAIN takes the Mic gain in force again (after a change on the tester); CLOSE gives the receiver
+// back as it was. OPEN is refused while transmitting, in hotspot mode, in a bench mode and during an emergency
+enum { RADIO_MIC_TEST_CLOSE, RADIO_MIC_TEST_OPEN, RADIO_MIC_TEST_GAIN };
+enum { MIC_TEST_OFF, MIC_TEST_OPENING, MIC_TEST_ON, MIC_TEST_REFUSED, MIC_TEST_CLOSING };
+bool radio_req_mic_test(uint8_t command);
+uint8_t radio_mic_test_state(void);	// MIC_TEST_*
+#endif
 void radio_req_vfo_step(int8_t dir);
 void radio_req_vfo_set(uint32_t hz);		// RX frequency; TX keeps a split's offset where it can transmit, else = RX
 void radio_req_vfo_tx(uint32_t hz);		// the VFO's TX frequency (split), 0 = simplex; in the VFO only

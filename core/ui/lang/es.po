@@ -138,7 +138,7 @@ msgctxt "TALK_TOAST_P25_SET_IN_CHANNEL"
 msgid "P25: set in the channel"
 msgstr "P25: se ajusta en el canal"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TALK_TOAST_P25_TG_MAX"
 msgid "P25 talkgroups go up to 65535"
 msgstr "Grupos P25 hasta 65535"
@@ -558,6 +558,11 @@ msgctxt "QUICK_WHY_FM_ONLY_M17_CHANNEL"
 msgid "FM only: this is M17"
 msgstr "Solo FM: es M17"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_DSTAR_CHANNEL"
+msgid "FM only: this is D-STAR"
+msgstr "Solo FM: es D-STAR"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -864,6 +869,11 @@ msgid "%: charge soon"
 msgstr "%: cargar pronto"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MIC_TEST_UNAVAILABLE"
+msgid "Not now: the radio is busy"
+msgstr "Ahora no: radio ocupada"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "P25_PARROT_UNAVAILABLE"
 msgid "Unavailable"
 msgstr "No disponible"
@@ -923,7 +933,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Ambos"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -933,7 +943,7 @@ msgctxt "POS_VALUE_COMPUTER"
 msgid "Computer"
 msgstr "PC"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "POS_VALUE_FIXED"
 msgid "Fixed"
 msgstr "Fija"
@@ -1423,6 +1433,11 @@ msgctxt "DUAL_VALUE_M17_CALL"
 msgid "M17 call"
 msgstr "Llamada M17"
 
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_DSTAR_CALL"
+msgid "D-STAR call"
+msgstr "Llamada D-STAR"
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
@@ -1679,6 +1694,16 @@ msgid "No signal"
 msgstr "Sin señal"
 
 #: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LAT"
+msgid "Lat"
+msgstr "Lat"
+
+#: core/ui/ui_gps.c
+msgctxt "GPS_LABEL_LON"
+msgid "Lon"
+msgstr "Lon"
+
+#: core/ui/ui_gps.c
 msgctxt "GPS_BODY_USED"
 msgid " used, "
 msgstr " usados, "
@@ -1692,16 +1717,6 @@ msgstr " vistos"
 msgctxt "GPS_LABEL_SATS"
 msgid "Sats"
 msgstr "Sats"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LAT"
-msgid "Lat"
-msgstr "Lat"
-
-#: core/ui/ui_gps.c
-msgctxt "GPS_LABEL_LON"
-msgid "Lon"
-msgstr "Lon"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_LABEL_ALT"
@@ -2474,6 +2489,26 @@ msgid "Tone burst"
 msgstr "Ráfaga de tono"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ID_TYPE"
+msgid "ID type"
+msgstr "Tipo de ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_SEND_ID"
+msgid "Send ID"
+msgstr "Enviar ID"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_OWN_ID"
+msgid "Own ID"
+msgstr "ID propio"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DECODE_IDS"
+msgid "Decode IDs"
+msgstr "Decodificar ID"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_AES_KEY"
 msgid "AES key"
 msgstr "Clave AES"
@@ -2497,11 +2532,6 @@ msgstr "Contacto TX"
 msgctxt "CHAN_LABEL_RX_GROUP_LIST"
 msgid "RX group list"
 msgstr "Lista grupos RX"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_OWN_ID"
-msgid "Own ID"
-msgstr "ID propio"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2559,6 +2589,16 @@ msgid "Talkaround"
 msgstr "Directo"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_P25_TARGET"
+msgid "Talkgroup / unit"
+msgstr "Grupo / unidad"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_NXDN_TARGET"
+msgid "Group / unit"
+msgstr "Grupo / unidad"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DEVIATION"
 msgid "Deviation"
 msgstr "Desviación"
@@ -2597,6 +2637,31 @@ msgstr "Sí"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "No"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "Al inicio"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "Al final"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "Inicio y final"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_RAN_ONLY"
+msgid "RAN only"
+msgstr "Solo RAN"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "Todos"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
@@ -2854,9 +2919,19 @@ msgid "Edit channel"
 msgstr "Editar canal"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_SET_PRIORITY"
+msgid "Set as priority"
+msgstr "Fijar prioridad"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
 msgstr "Quitar de la zona"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_CLEAR_PRIORITY"
+msgid "Clear priority"
+msgstr "Quitar prioridad"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -2879,9 +2954,24 @@ msgid "Zone full"
 msgstr "Zona llena"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_IN"
+msgid "Priority in "
+msgstr "Prioridad en "
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_TOAST_PRIORITY_CLEARED"
+msgid "Priority cleared"
+msgstr "Prioridad quitada"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "Quitado de "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_7_PICK_BACK"
+msgid "1-7 pick  Back"
+msgstr "1-7 elegir  Atrás"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_6_PICK_BACK"
@@ -3309,6 +3399,21 @@ msgid "M17 callsign"
 msgstr "Indicativo M17"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_CALLSIGN"
+msgid "D-STAR callsign"
+msgstr "Indicativo D-STAR"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_SUFFIX"
+msgid "D-STAR suffix"
+msgstr "Sufijo D-STAR"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_DPRS"
+msgid "D-PRS position"
+msgstr "Posición D-PRS"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "Nombre de radio"
@@ -3327,6 +3432,16 @@ msgstr "Inicio 2"
 msgctxt "MYID_TOAST_YSF_CALL_CHARS"
 msgid "Letters, digits, - and / only"
 msgstr "Solo letras, dígitos, - y /"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_DSTAR_CALL_CHARS"
+msgid "Letters, digits and / only"
+msgstr "Solo letras, dígitos y /"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_DSTAR_SUFFIX_CHARS"
+msgid "Letters, digits and space only"
+msgstr "Solo letras, dígitos y espacio"
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_SAVED"
@@ -3829,11 +3944,6 @@ msgid "Roaming again"
 msgstr "Roaming de nuevo"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_1_7_PICK_BACK"
-msgid "1-7 pick  Back"
-msgstr "1-7 elegir  Atrás"
-
-#: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"
 msgid "Ask"
 msgstr "Preguntar"
@@ -4058,6 +4168,11 @@ msgctxt "WX_TITLE"
 msgid "Rooms"
 msgstr "Salas"
 
+#: core/ui/ui_menus.c core/ui/ui_rssi.c
+msgctxt "RSSI_GRAPH_TITLE"
+msgid "RSSI graph"
+msgstr "Gráfica RSSI"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -4273,6 +4388,16 @@ msgctxt "KEYFN_VALUE_SELECTOR_TOGGLE"
 msgid "Selector toggle"
 msgstr "Cambiar selector"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUICK_MENU"
+msgid "Quick menu"
+msgstr "Menú rápido"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_OK"
+msgid "OK"
+msgstr "OK"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4439,19 +4564,19 @@ msgid "Vibrate"
 msgstr "Vibrar"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_START_TONE"
-msgid "DMR start tone"
-msgstr "Tono de inicio DMR"
+msgctxt "SIG_ROW_DIGITAL_START_TONE"
+msgid "{Digital start tone|Digital start}"
+msgstr "{Tono de inicio digital|Inicio digital}"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_END_TONE"
-msgid "DMR end tone"
-msgstr "Tono de fin DMR"
+msgctxt "SIG_ROW_DIGITAL_END_TONE"
+msgid "{Digital end tone|Digital end}"
+msgstr "{Tono de fin digital|Fin digital}"
 
 #: core/ui/ui_menus.c
-msgctxt "SIG_ROW_DMR_IDLE_TONE"
-msgid "DMR idle tone"
-msgstr "Tono de canal libre DMR"
+msgctxt "SIG_ROW_DIGITAL_IDLE_TONE"
+msgid "{Digital idle tone|Digital idle}"
+msgstr "{Tono de canal libre digital|Libre digital}"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_FM_START_TONE"
@@ -4529,6 +4654,16 @@ msgid "Language"
 msgstr "Idioma/Language"
 
 #: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_AUTO"
+msgid "On-Auto"
+msgstr "Sí-Auto"
+
+#: core/ui/ui_menus.c
+msgctxt "SQL_VALUE_ON_MANUAL"
+msgid "On-Manual"
+msgstr "Sí-Manual"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
 msgid "Reply window"
 msgstr "Ventana resp"
@@ -4549,6 +4684,16 @@ msgid "Experimental squelch"
 msgstr "Squelch experim."
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VHF_FLOOR"
+msgid "VHF floor"
+msgstr "Fondo VHF"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_UHF_FLOOR"
+msgid "UHF floor"
+msgstr "Fondo UHF"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
 msgid "VFO step"
 msgstr "Paso VFO"
@@ -4562,6 +4707,11 @@ msgstr "Paso FM comercial"
 msgctxt "SET_LABEL_MIC_GAIN"
 msgid "Mic gain"
 msgstr "Ganancia mic"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TITLE"
+msgid "Mic test"
+msgstr "Prueba mic"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_AGC"
@@ -4677,6 +4827,11 @@ msgstr "Nivel TX YSF"
 msgctxt "SET_LABEL_M17_TX_LEVEL"
 msgid "M17 TX level"
 msgstr "Nivel TX M17"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_INPUT_AUTO"
+msgid "Mic input auto"
+msgstr "Entrada mic auto"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_INPUT"
@@ -4859,6 +5014,16 @@ msgid "Knob sticky"
 msgstr "Perilla fija"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_MIC_LEVEL"
+msgid "Mic level"
+msgstr "Nivel mic"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_MIC_RESET"
+msgid "Reset mic level"
+msgstr "Restablecer nivel mic"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NXDN_RX_RAN"
 msgid "RX RAN"
 msgstr "RAN RX"
@@ -4877,6 +5042,11 @@ msgstr "Grupo"
 msgctxt "SET_LABEL_P25_TALKGROUP"
 msgid "Talkgroup"
 msgstr "Grupo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MDC_ROGER"
+msgid "MDC roger"
+msgstr "Roger MDC"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_RSSI_VHF"
@@ -5098,10 +5268,90 @@ msgctxt "NXDN_VALUE_ANY_RAN"
 msgid "Any"
 msgstr "Cualquiera"
 
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "Todos"
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TOO_QUIET"
+msgid "Too quiet"
+msgstr "Muy bajo"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_GOOD"
+msgid "Good"
+msgstr "Bien"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TOO_LOUD"
+msgid "Too loud"
+msgstr "Muy alto"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_CLIPPING"
+msgid "Clipping"
+msgstr "Saturación"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_TALK"
+msgid "Talk now"
+msgstr "Hable ahora"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_RAISE_GAIN"
+msgid "Raise Mic gain"
+msgstr "Suba ganancia mic"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_LOWER_GAIN"
+msgid "Lower Mic gain"
+msgstr "Baje ganancia mic"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_NO_AUDIO"
+msgid "No mic audio"
+msgstr "Sin audio mic"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_STARTING"
+msgid "Starting"
+msgstr "Iniciando"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_FM_NOT_MEASURED"
+msgid "FM isn't measured"
+msgstr "FM no se mide"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_LEVEL"
+msgid "Speech"
+msgstr "Voz"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_PEAK"
+msgid "Peak"
+msgstr "Pico"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_CLIPS"
+msgid "Clipped samples"
+msgstr "Muestras saturadas"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_RX_PAUSED"
+msgid "Receive paused, no RF"
+msgstr "RX en pausa, sin RF"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_AGC_LIFTS"
+msgid "AGC on: lifts quiet speech"
+msgstr "AGC: sube voz baja"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_TEST_HINT"
+msgid "Up Down: gain  Back: exit"
+msgstr "Arr Abj: ganancia  Atrás: salir"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
+msgid "Mic AGC sets the level"
+msgstr "El AGC mic fija el nivel"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_NOT_ON_THIS_RADIO"
@@ -5149,11 +5399,6 @@ msgid "P25 TX level sets the level"
 msgstr "El nivel TX P25 fija el nivel"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
-msgid "Mic AGC sets the level"
-msgstr "El AGC mic fija el nivel"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"
 msgid "Noise reduction: not in this build"
 msgstr "Reducción ruido: no disponible"
@@ -5167,6 +5412,11 @@ msgstr "El AGC digital fija el nivel"
 msgctxt "WHY_TX_LEVEL_NOT_IN_BUILD"
 msgid "TX level: not in this build"
 msgstr "Nivel TX: no incluido"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_MIC_AUTO_SETS_LEVEL"
+msgid "Mic input auto sets the level"
+msgstr "Entrada mic auto fija el nivel"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
@@ -5212,6 +5462,16 @@ msgstr "Solo si reanudar es Tiempo"
 msgctxt "SET_WHY_SCAN_DELAY_NOT_STOP"
 msgid "Not used with Scan resume Stop"
 msgstr "Sin uso si reanudar es Parar"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_LEVEL_AUTO"
+msgid "Auto"
+msgstr "Auto"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_LEVEL_FIXED"
+msgid "Fixed"
+msgstr "Fijo"
 
 #: core/ui/ui_menus.c
 msgctxt "M17_ROW_ALL_BROADCAST"
@@ -5272,6 +5532,36 @@ msgstr "Para el VFO y canales en M17 por ahora. Los canales M17 guardados usan l
 msgctxt "SET_BODY_P25_DEFAULT"
 msgid "For the VFO and channels in P25 for now. Stored P25 channels keep their own."
 msgstr "Para el VFO y canales en P25 por ahora. Los canales P25 guardados usan los suyos."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_BODY_MDC_DEFAULT"
+msgid "For the FM VFO and FM channels without their own ID."
+msgstr "Para el VFO de FM y los canales FM sin ID propio."
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ROW_KEEP"
+msgid "No, keep it"
+msgstr "No, conservar"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ROW_CONFIRM"
+msgid "Yes, reset"
+msgstr "Sí, restablecer"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_TOAST_DONE"
+msgid "Mic level reset"
+msgstr "Nivel mic restablecido"
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_ASK"
+msgid "Forget the learned mic level? Auto learns it again."
+msgstr "¿Olvidar el nivel mic aprendido? Auto lo aprende de nuevo."
+
+#: core/ui/ui_menus.c
+msgctxt "MIC_RESET_TITLE"
+msgid "Reset Mic Level"
+msgstr "Restablecer nivel mic"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -5568,6 +5858,11 @@ msgctxt "HINT_OK_CONNECT_BACK"
 msgid "OK connect  Back"
 msgstr "OK conectar  Atrás"
 
+#: core/ui/ui_rssi.c
+msgctxt "RSSI_GRAPH_HINT"
+msgid "Up/Down Time  OK Scale"
+msgstr "Arr/Ab Tiempo  OK Escala"
+
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
 msgid "TLE is 14+ days old; refresh from site"
@@ -5807,11 +6102,6 @@ msgstr "Siguiendo"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "Sin frecuencia TX"
-
-#: core/ui/ui_screens.c
-msgctxt "VALUE_RAN_ONLY"
-msgid "RAN only"
-msgstr "Solo RAN"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_CALLSIGN"
@@ -6419,6 +6709,11 @@ msgid "Transmit waits for it"
 msgstr "Sin TX hasta entonces"
 
 #: core/ui/ui_screens.c
+msgctxt "ACTIVITY_BODY_LAST_ID"
+msgid "Last ID "
+msgstr "Último ID "
+
+#: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"
 msgid "APRS: "
 msgstr "APRS: "
@@ -6472,6 +6767,16 @@ msgstr "{Atrás: grupo del canal|Atrás destino predet.}"
 msgctxt "HOME_HINT_VFO"
 msgid "0-9 freq  * Quick  Up/Dn"
 msgstr "0-9 frec  * Rápido  Arr/Ab"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_DSTAR_VIA"
+msgid "via"
+msgstr "vía"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_DSTAR_DIRECT"
+msgid "Direct"
+msgstr "Directo"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"

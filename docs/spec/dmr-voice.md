@@ -361,6 +361,9 @@ codec bits.
 * `ambeVoiceSetEncodeOptions` may be called from any task. The audio callback hands the options to the vocoder before
   the next frame it encodes, so every codec call of a frame uses the same options. The board keeps them across
   `reset()`, so a new transmission starts with the options in force.
+* Ahead of all this, the board's analog Mic input step sets the level the ADC sees ([radio-features.md](radio-features.md)
+  3.6). With Mic input auto on (`CONFIG_MIC_AUTO`), each raw mic block also feeds its loop, which steps the analog
+  gain down on a clip and toward -25 dBFS on speech; the leveler then works on a block that did not clip.
 * The options are read at start-up from the settings and on every change (`ui_svc_apply`). With AGC on, the mic gain
   is step 5, the board's levels (FM too on a radio whose board sets the gain), and Mic gain is dimmed, showing "AGC".
 * Voice is simplex: while a transmission runs, nothing is decoded. A call still being heard goes on as silence, and
@@ -370,23 +373,13 @@ codec bits.
 * Each board's codec mapping is on its `codec-<id>.md` page ("Encode flags"). Boards with an AMBE+2 host share
   `drivers/vocoder/ambe2_flags.h`.
 
-### 6.1 A tone in place of the microphone
+### 6.1 A tail after PTT
 
-`ambeVoiceTxTone` (`ambeVoice.h`, radio task) hands the audio callback a tone sequence of up to `SIG_AIR_STEPS` steps (`SIG_STEPS` and a guard of silence, `SIG_AIR_GUARD_MS`)
-([radio-features.md](radio-features.md) 4.3). From the next block of a transmission (the first, if it has not started)
-the encoder gets the generated tone instead of the microphone, after the mic gain. While it plays the encode options are
-`VOCODER_OPT_TONE_FRAMES` set and `VOCODER_OPT_NOISE_REDUCTION` cleared, and the options in force come back after it.
-
-* The encoder waits for room in its queue (`AMBE_VOICE_QUEUE`) before each block of the tone, instead of letting the
-  queue overflow, so a tone longer than the headers' time is not cut.
-* `final`: the microphone stays muted after the tone until the transmission ends.
-* `dmr_voice_source_t.busy` tells the call stack the tone's frames are not all pulled yet. After PTT is let go the stack
-  then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the over
-  with the terminator. A time-out ends it at once.
-* `ambeVoiceTxToneCancel` drops a request, and the source's `end` does it too: a request for a transmission that never
-  went on air is not played in the next one. `busy` is false while no transmission runs.
-* The tone's amplitude is fixed (`TONE_AMP_Q15`). It is not checked on air, nor how other makes of radio play a tone
-  frame.
+`dmr_voice_source_t.busy` (optional) tells the call stack the source still has voice to send after PTT is let go. The
+stack then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the
+over with the terminator. A time-out ends it at once. The AMBE voice glue sets no `busy`: Crucible removed its tone in
+place of the microphone, since digital signaling tones play on the speaker only
+([radio-features.md](radio-features.md) 4.3).
 
 ## 7. Observing it
 

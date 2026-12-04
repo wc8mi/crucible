@@ -70,7 +70,8 @@ nothing to save or discard. On a radio without **#**, hold **OK** wherever this 
   | 3 | Copy here | opens a copy at the lowest free channel number, named with " 2" added. Change what differs and hold **OK**: the copy is saved and put after the channel in this zone |
   | 4 | Edit channel | opens the channel's settings ([Editing a channel](#editing-a-channel)) |
   | 5 | Share channel to... | sends the channel to another radio or a talkgroup ([Sharing a zone](#sharing-a-zone)) |
-  | 6 | Remove from zone | takes it out of this zone. The channel stays in Channels and in any other zone |
+  | 6 | Set as priority | makes it the zone's priority channel: a scan of this zone checks it often ([Scan](12-scan.md#how-the-scan-moves)). The zone's list marks it with `*`. On the priority channel this row is **Clear priority** |
+  | 7 | Remove from zone | takes it out of this zone. The channel stays in Channels and in any other zone |
 
 - **Zone options** (the last row):
 
@@ -167,6 +168,8 @@ Focus a row and press **OK**:
 | RX, TX, own ID | type the digits, **OK** keeps them, **Back** takes the last digit back. Digits outside the radio's bands are refused as you type. A new RX moves TX with it, so a repeater keeps its offset. If the new RX is in another band (UHF to VHF), or TX would land outside the band, TX is set to the new RX |
 | Name | opens text entry (below) |
 | TX contact, RX group list | opens the list of contacts or group lists; type letters to find one |
+| Group / unit (an NXDN channel's TX contact) | the same list. The row shows the number the channel calls: "TG 3100 USA" for a group, "ID 1234 Joe" for a unit, "All" for all call, "RAN only" with no contact. An ID past 65519 is refused ("NXDN IDs go up to 65519"), so a DMR unit ID is too |
+| Talkgroup / unit (a P25 channel's TX contact) | the same list. The row shows the number the channel calls: "TG 3100 USA" for a talkgroup, "ID 1234567 Joe" for a unit. A talkgroup past 65535 is refused ("P25 talkgroups go up to 65535") |
 
 <img src="../ux/screens/160x120i5/channel_power.png" width="200" alt="Picking the power level with the knob">
 
@@ -212,7 +215,8 @@ zone's list ([Editing a zone](#editing-a-zone)), or use **Copy here** there to m
 
 Change power, squelch, tone, bandwidth, timeslot, color code or mode with quick settings. Then hold **OK** on Home or
 in quick settings. The radio writes the channel in the background and shows "Saved to channel". The squelch is saved
-as the radio's default squelch, not in the channel.
+as the radio's default squelch, not in the channel, unless the FM channel has its own squelch (set in the Codeplug
+Editor): then it is saved in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
@@ -578,6 +582,23 @@ until it says M17 and save. A channel made M17 starts with the VFO's M17 setting
 - **Hear every CAN**: **OK** turns it on or off.
 - An M17 channel has no TX contact and no Own ID: M17 names you by your callsign.
 - Saving the channel as another mode removes its M17 settings: the radio asks first.
+
+### D-STAR (receive only)
+
+In builds with D-STAR, on radios that can receive it ([which radios](../feature-matrix.md)), the radio plays D-STAR
+digital voice (DV). It doesn't transmit D-STAR: PTT is refused on a D-STAR channel. D-STAR is a registered trademark
+of Icom Incorporated.
+
+- **In the VFO**: D-STAR comes after M17 in the mode cycle ("VFO: D-STAR").
+- **Channels**: a D-STAR channel comes from a codeplug written on a computer, with its UR, RPT1 and RPT2 fields. The
+  radio doesn't use them to receive.
+- **Home** shows "D-STAR" and an RX only chip. During a call it shows the caller and whom the call is for ("N1ABC >
+  CQCQCQ") and the caller's text message.
+- **The call screen** shows UR at the top, the caller large, the caller's suffix and the repeater ("/ID52 via W1AW B")
+  or Direct, and the message. With **D-PRS position** on, it also shows the caller's grid square.
+- **Dual watch** names the caller of a D-STAR call.
+- Quick tiles 3 (tone) and 8 (width) say "FM only: this is D-STAR"; 6 (monitor) works.
+- Your callsign, suffix and D-PRS setting are in **Settings > My radio** ([Settings](17-settings.md)).
 
 ### Your radio ID
 

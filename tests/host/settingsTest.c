@@ -1063,8 +1063,12 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, trim_flags), 453 },
 		{ offsetof(settings_t, ref_trim_vhf_ppb), 458 },
 		{ offsetof(settings_t, fm_rx_level), 460 },
+		{ offsetof(settings_t, mic_auto), 461 },
+		{ offsetof(settings_t, mdc_id), 464 },
+		{ offsetof(settings_t, mdc_when), 466 },
+		{ offsetof(settings_t, sql_floor), 468 },
 	};
-	CHECK(sizeof(settings_t) == 464);
+	CHECK(sizeof(settings_t) == 472);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1394,7 +1398,9 @@ enum {
 	PRE_M17_SETTINGS_BYTES = 440,
 	PRE_P25_SETTINGS_BYTES = 452,
 	PRE_FM_RX_LEVEL_SETTINGS_BYTES = 460,
-	CURRENT_SETTINGS_BYTES = 464,
+	PRE_MDC_SETTINGS_BYTES = 464,
+	PRE_SQL_FLOOR_SETTINGS_BYTES = 468,
+	CURRENT_SETTINGS_BYTES = 472,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1614,6 +1620,39 @@ static void p25_block_is_default(const settings_t *s)
 	CHECK(s->p25_marker == SETTINGS_P25_MARKER && s->p25_nac == SETTINGS_P25_NAC && s->p25_tg == SETTINGS_P25_TG);
 }
 
+// The radio-wide MDC-1200 ID (radio-features.md 3.8): kept across a save; a record from before it reads none, off;
+// bits of mdc_when past start and end are dropped; the MDC roger is kept, and a value other than 1 reads off
+static void test_settings_mdc(void)
+{
+	settings_t set;
+	settings_defaults(&set);
+	CHECK(set.mdc_id == 0 && set.mdc_when == 0 && set.mdc_roger == 0);
+	set.squelch = 3;
+	set.mdc_id = 0xBEEF;
+	set.mdc_when = SETTINGS_MDC_WHEN_MASK;
+	set.mdc_roger = 1;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK && s.mdc_roger == 1);
+	settings_begin()->squelch = 6;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK);
+
+	boot_audio_record(&set, PRE_MDC_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.mdc_id == 0 && s.mdc_when == 0 && s.mdc_roger == 0);
+
+	set.mdc_when = 0xFE;
+	set.mdc_roger = 0x55;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mdc_when == 0x02 && s.mdc_roger == 0);
+}
+
 static void test_settings_p25_default(void)
 {
 	settings_t d;
@@ -1718,7 +1757,52 @@ static void test_settings_fm_flags(void)
 	wild.fm_flags = 0xFF;
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD));
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL));
+	CHECK(sim_flash_violations() == 0);
+}
+
+// The Experimental squelch's manual floors (bytes 468-469, minus dBm): kept with On-Manual's bit across a save; a
+// record from before them (468 bytes) reads 0, not set; a value out of 60..130 reads 0
+static void test_settings_sql_floor(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.sql_floor[0] == 0 && d.sql_floor[1] == 0);
+
+	settings_t set = d;
+	set.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;
+	set.sql_floor[0] = 85;
+	set.sql_floor[1] = 104;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.fm_flags == set.fm_flags && s.sql_floor[0] == 85 && s.sql_floor[1] == 104);
+	settings_begin()->squelch = 4;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 4 && s.fm_flags == set.fm_flags && s.sql_floor[0] == 85 && s.sql_floor[1] == 104);
+
+	// 0.7.0's record: On, no floors. Read as On-Auto (no Manual bit), the floors not set
+	settings_t old = d;
+	old.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;
+	old.sql_floor[0] = 90;		// past the record: not read
+	boot_audio_record(&old, PRE_SQL_FLOOR_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD) && s.sql_floor[0] == 0 && s.sql_floor[1] == 0);
+
+	settings_t wild = set;
+	wild.sql_floor[0] = 59;
+	wild.sql_floor[1] = 131;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sql_floor[0] == 0 && s.sql_floor[1] == 0);
+	wild.sql_floor[0] = SETTINGS_SQL_FLOOR_LO;
+	wild.sql_floor[1] = SETTINGS_SQL_FLOOR_HI;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sql_floor[0] == 60 && s.sql_floor[1] == 130);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -1864,6 +1948,56 @@ static void test_settings_speaker(void)
 	CHECK(hal_speaker_set(&two, SPEAKER_ALL) == SPEAKER_ALL);
 	CHECK(hal_speaker_set(&mic_first, 0) == SPEAKER_MIC && hal_speaker_set(&mic_first, SPEAKER_RADIO) == SPEAKER_RADIO);
 	CHECK(sim_flash_violations() == 0);
+}
+
+// Mic input Auto (Crucible; offset 461, radio-features.md 3.6): on from the board's level in a new record; a record
+// from before reads Auto when Mic input was 0 and keeps a step chosen by hand fixed; a learned step and Off survive a
+// load; stray bits and an out-of-range step are dropped
+static void test_settings_mic_auto(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.mic_auto == (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON | 7u));
+	CHECK(settings_mic_auto_step(d.mic_auto) == 0);
+	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MIN)) == HAL_MIC_INPUT_MIN);
+	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MAX)) == HAL_MIC_INPUT_MAX);
+	CHECK(settings_mic_auto_step(SETTINGS_MIC_AUTO_MARK | 0x1Fu) == 0);	// past the range
+
+	settings_t own = d, s;
+	own.mic_auto = settings_mic_auto_byte(true, -3);	// learned
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, -3));
+	own.mic_auto = settings_mic_auto_byte(false, 5);	// Off keeps its step
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 5));
+	own.mic_auto = SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON | 0x20u | 0x1Eu;	// a stray bit, step 23
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, 0));
+
+	// From before: the byte was written 0
+	own.mic_auto = 0;
+	own.mic_input = 0;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, 0) && s.mic_input == 0);
+	own.mic_input = -2;	// chosen by hand: stays, Auto off
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);	// shorter: the byte isn't there
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	own.mic_auto = settings_mic_auto_byte(true, 4);
+	boot_audio_record(&own, offsetof(settings_t, mic_auto));	// the FM receive level there, this byte not
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+	own.p25_marker = 0x55;	// another firmware's bytes: unmarked, so the rule above
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
 }
 
 // FM receive level (Crucible; offset 460, radio-features.md 4.7): none chosen in a new or older record or behind another
@@ -2348,12 +2482,15 @@ int main(void)
 	test_settings_fw_build();
 	test_settings_nxdn_default();
 	test_settings_p25_default();
+	test_settings_mdc();
 	test_settings_fm_flags();
+	test_settings_sql_floor();
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
 	test_settings_click_suppress();
 	test_settings_speaker();
 	test_settings_fm_rx_level();
+	test_settings_mic_auto();
 	test_settings_knob();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();

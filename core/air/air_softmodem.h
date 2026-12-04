@@ -120,6 +120,7 @@ typedef struct {
 	int16_t sum[AIR_SOFTMODEM_SPS];
 	int32_t acc;
 	uint8_t sum_at, box;
+	uint8_t isi;				// eighths of each neighbor a pattern's symbol is fitted with (search)
 	int8_t line[AIR_SOFTMODEM_LINE];	// line units (16 per symbol level at nominal), a ring: the newest at line_at - 1
 	uint8_t line_at;
 	uint8_t line_n;				// valid samples in it (saturates)

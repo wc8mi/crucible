@@ -117,6 +117,10 @@ static volatile bool power_off_busy;	// radio_req_power_off until the radio core
 static volatile bool power_off_wanted;	// published view.power_off
 static SemaphoreHandle_t view_lock;
 static QueueHandle_t requests;
+#if CONFIG_MIC_TEST
+static volatile uint8_t mic_test_request_state;	// MIC_TEST_*: the UI's view of the tester's request
+static volatile bool mic_test_close_pending;	// a close the full queue refused: sent on the next turn
+#endif
 #if CONFIG_P25_PARROT
 static volatile uint8_t parrot_request_state;
 static volatile bool parrot_close_pending;
@@ -375,6 +379,14 @@ static void radio_task(void *arg)
 #endif
 				else {
 					radio_sm_request(&sm, &req, hal_millis());
+#if CONFIG_MIC_TEST
+					if (req.type == RREQ_MIC_TEST && req.arg == RADIO_MIC_TEST_OPEN &&
+					    mic_test_request_state == MIC_TEST_OPENING)
+						mic_test_request_state = sm.mic_test ? MIC_TEST_ON : MIC_TEST_REFUSED;
+					else if (!sm.mic_test && (mic_test_request_state == MIC_TEST_ON ||
+						 (req.type == RREQ_MIC_TEST && req.arg == RADIO_MIC_TEST_CLOSE)))
+						mic_test_request_state = MIC_TEST_OFF;
+#endif
 #if CONFIG_P25_PARROT
 					if (req.type == RREQ_P25_PARROT && req.arg == P25_PARROT_OPEN &&
 					    parrot_request_state == P25_PARROT_OPENING)
@@ -386,6 +398,14 @@ static void radio_task(void *arg)
 				}
 			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
 		}
+#if CONFIG_MIC_TEST
+		if (mic_test_close_pending) {
+			const radio_req_t close = { .type = RREQ_MIC_TEST, .arg = RADIO_MIC_TEST_CLOSE };
+			radio_sm_request(&sm, &close, hal_millis());
+			mic_test_close_pending = false;
+			mic_test_request_state = MIC_TEST_OFF;
+		}
+#endif
 #if CONFIG_P25_PARROT
 		if (parrot_close_pending) {
 			const radio_req_t close = { .type = RREQ_P25_PARROT, .arg = P25_PARROT_CLOSE };
@@ -977,6 +997,32 @@ static const debuglink_air_core_t bench_core = { bench_enter, bench_leave, bench
 
 void radio_req_scan(uint8_t cmd) { post(RREQ_SCAN, cmd, 0); }
 void radio_req_mic_input(int8_t steps) { post_pair(RREQ_MIC, RADIO_MIC_INPUT, (uint32_t)(int32_t)steps, 0); }
+#if CONFIG_MIC_TEST
+bool radio_req_mic_test(uint8_t command)
+{
+	if (requests == NULL)
+		return false;
+	radio_req_t req = { .type = RREQ_MIC_TEST, .arg = command };
+	if (command == RADIO_MIC_TEST_CLOSE) {
+		mic_test_request_state = MIC_TEST_CLOSING;
+		// A full queue may delay the close, but the next radio turn gives the receiver back
+		if (!send(&req, 0))
+			mic_test_close_pending = true;
+		return true;
+	}
+	if (command != RADIO_MIC_TEST_OPEN)
+		return send(&req, 0);
+	if (mic_test_request_state != MIC_TEST_OFF && mic_test_request_state != MIC_TEST_REFUSED)
+		return false;
+	mic_test_request_state = MIC_TEST_OPENING;
+	if (send(&req, 0))
+		return true;
+	mic_test_request_state = MIC_TEST_OFF;
+	return false;
+}
+
+uint8_t radio_mic_test_state(void) { return mic_test_request_state; }
+#endif
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz) { post_pair(RREQ_SCAN_VFO, (int32_t)lo_hz, hi_hz, 0); }
 void radio_req_scan_dual(uint16_t pos) { post_pair(RREQ_SCAN, RSCAN_DUAL, pos, 0); }
 bool radio_dtmf_ready(void)

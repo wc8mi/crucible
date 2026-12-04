@@ -136,6 +136,17 @@ the board gets it at key-up. So the two sides have separate deadbands (`core/rad
 Both values are well above every board's frequency step (tens of Hz at most). The receiver moves to the exact target
 when the difference reaches the deadband, so the offset left stays under 1 kHz.
 
+The receiver follows the Doppler only from AOS to LOS (tracking status `VISIBLE`). Before AOS and after LOS there is
+nothing to hear, so the downlink stays on its nominal frequency: no receive retune while the radio waits for a pass,
+one retune at AOS onto the Doppler target (about 10 kHz on 70 cm, under the pass squelch) and one back at LOS. The
+transmit side follows the target all the time, as above. After every receive retune of the session the squelch
+ignores the noise readings for 50 ms (`RADIO_SAT_RETUNE_SETTLE_MS`, as a scan stop's settle): a reading just after a
+retune is not the new frequency's yet, and one quiet reading would open the squelch on noise. The settle neither
+opens a closed squelch nor teaches the noise floor; a squelch open before the retune (the pass playing) reopens at once.
+
+Tracking status turns `VISIBLE` at 0° elevation and back to `BELOW_HORIZON` only under -1° (1° of hysteresis), so a
+pass that grazes the horizon doesn't flicker AOS and LOS.
+
 Every target still passes through the normal radio state machine and board band/range validation. A target rejected by
 those checks is not applied. Tracking must not undo a transmit inhibit or other channel safety rule. When tracking is
 stopped, the selected channel changes, or required inputs become invalid, remove the tracking override and restore the
@@ -175,9 +186,18 @@ the radio's own level.
 - A change of the setting applies at once, also to a pass under way. It goes to the radio core as its own request
   (`RREQ_SATELLITE_SQUELCH`), not as a settings reload: a reload reads the channel again, which ends the tracking
   session.
-- Below the horizon, with tracking unavailable, or with tracking off, the radio's own squelch applies.
-- Debug link view key `satellite.squelch`: the level in force (0 open to 9), or `none` when the radio's own squelch
-  applies.
+- With the satellite down the radio waits quiet for the pass: before AOS, after LOS, and while tracking is unavailable
+  (no GPS fix, an old TLE, a frequency out of band), since then the pass squelch can never open on its own. The
+  radio's own squelch applies, except that an Open squelch (a channel whose own squelch is Open, or the radio's at 0)
+  is the default level (`RADIO_SQUELCH_DEFAULT`). A squelch the user sets during the session (the squelch keys on a
+  channel or the VFO, or Default squelch) is theirs, Open included; one set before the session is not. Monitor still
+  opens the squelch any time.
+- With tracking off (the session ended), the radio's own squelch applies, as it was before the session.
+- The level in force is in `radio_view_t.sq_force` (with `sq_wait` for the wait before AOS), so the screens show it in
+  place of the radio's own: Home's `SQ` chip and the Quick TX squelch tile, in the warning color, with an up arrow
+  (as the AOS countdown's) while it is the wait.
+- Debug link view keys: `satellite.squelch`, the level in force (0 open to 9), or `none` when the radio's own squelch
+  applies; `satellite.squelch_wait` 1 when that level is the wait for AOS.
 
 ### Screen during a pass
 
@@ -230,6 +250,16 @@ temporary power level from before the session included, and in the VFO its own l
 mode from a channel with its record kind, that the downlink opens the squelch, and the power cases
 (`test_satellite_from_digital`, `test_satellite_power`).
 
+While the session runs on the channel on view, `radio_view_t.sat_session` is set and `sat_index` names the tracked
+record. The screens show that record's name in place of the channel's (`ui_channel_name`): Home, Large text, the
+selected dual watch pane and the Quick title. A channel named for another mode no longer reads as that mode running.
+`uiFlowTestSatellite` checks each place.
+
+The TX field gives the uplink itself, not its offset from the downlink (a 290 MHz "split" read as a fault, u128):
+Home's frequency line shows the downlink, then the arrow PTT uses and the uplink (`144.9988 →435.0036`), and the
+Quick **TX freq** value is the uplink to the kHz (`435.004`; a tile has no room for the 10 Hz digits). Outside a
+session both show the offset as before (`sb_split`).
+
 ### Scan and dual watch
 
 A scan moves the receiver, so the service refuses a channel while one runs. A Track request first calls
@@ -245,7 +275,9 @@ reply: "Scan stopped for tracking", "Dual watch paused", or "Satellite unavailab
 
 Manual channel and VFO operation remain unchanged when tracking is off. Leaving the Satellite detail screen stops
 tracking and restores the prior channel or VFO frequencies, mode, bandwidth and tones. A temporary screen above it,
-such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking.
+such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking. A key set to
+Satellite (`KEYFN_SATELLITE`, `ui.md` 3.1) goes back down to the detail screen while it is on the stack, and on a
+satellite screen goes Home, which stops tracking as long Back does.
 Restoration waits until an active transmission ends. Starting another satellite replaces the previous tracking session.
 Changing channel/VFO context, starting a scan or hotspot mode during the session, or losing required inputs stops
 the session.

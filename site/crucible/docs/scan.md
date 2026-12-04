@@ -37,6 +37,16 @@ Crucible uses a scan delay of 5 s. A radio with saved settings keeps its value. 
 
 **Scan resume** and **Scan hold** are Crucible settings. RadioFoundry does not have them.
 
+## Priority channel
+<!-- requires: ZONE_PRIORITY -->
+
+A zone can have one priority channel. A zone scan examines the priority channel first. It then examines it again
+after each 2 other channels. When the scan holds on a different channel, the radio examines the priority channel
+each 2 s.
+
+To set the priority channel, push **OK**, then **4**. Push **#** on the zone, then push **#** on the channel. Select
+**Set as priority**. In the zone, a `*` shows the priority channel. To remove it, select **Clear priority**.
+
 ## Dual watch
 <!-- requires: DUAL_WATCH -->
 

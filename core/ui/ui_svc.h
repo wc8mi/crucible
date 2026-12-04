@@ -16,6 +16,7 @@
 #include "i18n.h"
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
+#include "audio/mic_test.h"
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
@@ -34,8 +35,15 @@
 #if CONFIG_M17
 #include "m17/m17_codeplug.h"
 #endif
+#if CONFIG_DSTAR
+#include "dstar/dstar_codeplug.h"
+#endif
 // The channel editor writes a channel's own block for these modes (ui_air_conv_t)
 #define UI_AIR_CONV	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
+
+// Position format values stored in settings_t.pos_format
+enum { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID, UI_POS_UTM };
+#define UI_POS_FORMAT_MAX (CONFIG_GPS_UTM ? UI_POS_UTM : UI_POS_GRID)
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -68,6 +76,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
 #define UI_FEAT_YSF		(1u << 24)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 #define UI_FEAT_M17		(1u << 25)	// M17 on this board (CONFIG_M17, radio_m17_fits): the same
+#define UI_FEAT_DSTAR		(1u << 26)	// D-STAR receive on this board (CONFIG_DSTAR, radio_dstar_fits): the same
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -174,7 +183,7 @@ bool ui_svc_mode(uint8_t mode);			// radio_mode_t: the VFO's mode (a channel's g
 static inline const char *ui_mode_name(uint8_t mode)
 {
 	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" :
-	       mode == RADIO_MODE_YSF ? "YSF" : mode == RADIO_MODE_M17 ? "M17" : "FM";
+	       mode == RADIO_MODE_YSF ? "YSF" : mode == RADIO_MODE_M17 ? "M17" : mode == RADIO_MODE_DSTAR ? "D-STAR" : "FM";
 }
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
@@ -218,6 +227,14 @@ void ui_svc_m17_callsign(char out[M17_CP_CALL_LEN + 1]);
 // False: not an M17 destination (m17_dest_ok); lower case is taken as upper, "ALL" and "@ALL" as ""
 void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1]);
 bool ui_svc_set_m17_dest(const char *dest);
+#endif
+#if CONFIG_DSTAR
+// The callsign D-STAR names us by (dstar_callsign): the radio record's MY, else the YSF callsign when it fits; "" none
+void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1]);
+// The radio record's D-PRS setting (dstar.md 8.2: show a caller's position), and setting it: a storage job writes the
+// record. False: a job is pending
+bool ui_svc_dstar_dprs(void);
+bool ui_svc_set_dstar_dprs(bool on);
 #endif
 #if CONFIG_NXDN
 // The radio-wide NXDN unit ID (nxdn-codeplug.md 1) as stored, 0 = none (the DMR ID is used), and setting it: a
@@ -686,9 +703,19 @@ typedef enum {
 	// FM receive level (Settings > Sound; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB, one the
 	// board offers (hal_fm_rx_level). Shown only on a board with the hook (settings_t.fm_rx_level)
 	UI_SET_FM_RX_LEVEL,
-	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 1 on, 0 off
-	// (the default)
+	// The radio-wide MDC-1200 PTT ID (CONFIG_MDC1200; Settings > Talk & listen > MDC-1200, radio-features.md 3.8), for
+	// the FM VFO and FM channels without an ID of their own: the unit ID (0 none, 1 to 0xFFFF, shown in hex) and when
+	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the MDC roger (1 on: the ID at the end in place of the
+	// roger beep). The radio core holds them (radio_settings_t) and saves them
+	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
+	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
+	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
+	UI_SET_MIC_AUTO,
+	// Settings > Talk & listen > Experimental squelch (CONFIG_SQL_TONE_HOLD; radio_settings_t.tone_hold): 0 Off (the
+	// default), 1 On-Auto (the learned noise floors), 2 On-Manual (the two below)
 	UI_SET_TONE_HOLD,
+	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
+	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -705,6 +732,9 @@ static inline unsigned ui_set_rx_agc_mode(uint8_t id)
 
 // The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
 #define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))
+// Or'd into a UI_SET_SIG_STEP value: the chain is first set to the event's standard sound (sig_standard), in the same
+// write. The sig-chain screen sends it for the first step edited on an empty chain, which shows the standard steps
+#define UI_SIG_STEP_FILL	(1 << 25)
 
 // UI_SET_ACCENT values: the theme's own highlight (blue), or one of seven. Color displays only
 enum {
@@ -770,7 +800,9 @@ typedef struct {
 void ui_svc_boot_text(char line1[17], char line2[17]);
 // The codeplug's name fields (Settings > My radio): the radio name (8 characters; APRS takes its first word as the
 // callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending
-enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_M17_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_YSF, M17_CALL: CONFIG_M17
+// YSF_CALL: CONFIG_YSF, M17_CALL: CONFIG_M17, DSTAR_*: CONFIG_DSTAR (the radio record's MY and its suffix)
+enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_M17_CALL, UI_NAME_DSTAR_CALL,
+       UI_NAME_DSTAR_SUFFIX, UI_NAME_COUNT };
 void ui_svc_name_get(uint8_t which, char out[17]);
 bool ui_svc_name_set(uint8_t which, const char *text);
 
@@ -799,8 +831,26 @@ uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 // A home key whose own action is action (its press, or its long press with hold) does the user's function on Home
 // instead, so no home key sends action there (keyassign_home_moves; CONFIG_KEY_ASSIGN)
 bool ui_svc_home_key_moves(uint8_t action, bool hold);
+// Whether a key sends action on a press on Home, with the functions set in Settings > Keys (keyassign_press_sends;
+// without CONFIG_KEY_ASSIGN the key map's own presses)
+bool ui_svc_key_press_sends(uint8_t action);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
+
+// Mic input Auto (core/audio/mic_auto.h; CONFIG_MIC_AUTO): the step in force (learned while Auto is on, else Mic
+// input's), and the latest transmission's speech level at the mic input, dBFS (false: none measured since start-up).
+// After a transmission, poll saves a learned step that changed (UI task, not while transmitting). reset puts the
+// learned step back to the board's level and saves it
+int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg);
+void ui_svc_mic_auto_poll(bool transmitting);
+void ui_svc_mic_auto_reset(void);
+
+#if CONFIG_MIC_TEST
+// The mic level tester (radio.h RADIO_MIC_TEST_*): a command, its request state (MIC_TEST_*) and its meter
+bool ui_svc_mic_test(uint8_t command);
+uint8_t ui_svc_mic_test_state(void);
+void ui_svc_mic_test_view(mic_test_view_t *out);
+#endif
 
 #if CONFIG_P25_PARROT
 bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target);

@@ -27,8 +27,13 @@ void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 	s->lo_hz = lo;
 	s->hi_hz = hi;
 	s->sweep_pos = origin_pos;
+	s->priority_pos = origin_pos;
+	s->peek_from = SCAN_NO_PEEK;
 	s->kind = kind;
 	s->cfg = *cfg;
+	if (s->cfg.settle_ms == 0) {
+		s->cfg.settle_ms = SCAN_SETTLE_MS;
+	}
 	s->tuned_ms = now_ms;
 	phase(s, SCAN_PH_LISTEN, now_ms);
 }
@@ -85,13 +90,46 @@ void scan_tuned(scan_t *s, uint32_t now_ms)
 	s->heard = false;
 	s->synced = false;
 	s->quiet = 0;
+	s->early = 0;
+	s->peek_back = false;
 	s->steps++;
 	phase(s, SCAN_PH_LISTEN, now_ms);
 }
 
+void scan_watch(scan_t *s, uint16_t pos)
+{
+	s->priority_pos = pos;
+	s->watch = true;
+	s->cfg.priority = true;
+	s->since_priority = SCAN_PRIORITY_EVERY;	// the priority channel first
+}
+
+bool scan_peek_due(const scan_t *s, uint16_t at, uint32_t now_ms)
+{
+	return s->watch && s->kind == SCAN_ZONE && s->phase == SCAN_PH_HOLD && at != s->priority_pos &&
+	       s->peek_from == SCAN_NO_PEEK && now_ms - s->tuned_ms >= SCAN_PEEK_MS &&
+	       !scan_pos_skipped(s, s->priority_pos);
+}
+
+void scan_peek_begin(scan_t *s, uint16_t from)
+{
+	s->peek_from = from;
+	s->peek_hold_ms = s->phase_ms;	// a hold a peek came back to carries the first one's (scan_peek_back)
+	s->since_priority = 0;		// this look is the priority visit
+	s->peeks++;
+}
+
+void scan_peek_back(scan_t *s)
+{
+	s->peek_from = SCAN_NO_PEEK;
+	s->peek_back = true;
+	s->phase = SCAN_PH_HOLD;
+	s->phase_ms = s->peek_hold_ms;
+}
+
 void scan_quiet(scan_t *s, uint32_t now_ms, bool quiet)
 {
-	if (now_ms - s->tuned_ms < SCAN_SETTLE_MS) {
+	if (now_ms - s->tuned_ms < s->cfg.settle_ms) {
 		return;
 	}
 	if (!quiet) {
@@ -101,9 +139,16 @@ void scan_quiet(scan_t *s, uint32_t now_ms, bool quiet)
 	}
 }
 
+void scan_early(scan_t *s, bool quiet)
+{
+	if (s->early == 0) {
+		s->early = quiet ? 1 : -1;
+	}
+}
+
 void scan_level(scan_t *s, uint32_t now_ms, int16_t dbm)
 {
-	if (now_ms - s->tuned_ms < SCAN_SETTLE_MS) {
+	if (now_ms - s->tuned_ms < s->cfg.settle_ms) {
 		return;
 	}
 	if (!s->stop_min_ok || dbm < s->stop_min_dbm) {
@@ -131,12 +176,14 @@ void scan_pause(scan_t *s, bool paused, uint32_t now_ms)
 {
 	if (paused && s->phase != SCAN_PH_PAUSED) {
 		s->t_open = false;	// not a stop's own time
+		s->peek_from = SCAN_NO_PEEK;	// monitor on the priority channel: it is where the scan stays
 		phase(s, SCAN_PH_PAUSED, now_ms);
 	} else if (!paused && s->phase == SCAN_PH_PAUSED) {
 		s->tuned_ms = now_ms;
 		s->heard = false;
 		s->synced = false;
 		s->quiet = 0;
+		s->early = 0;
 		phase(s, SCAN_PH_LISTEN, now_ms);
 	}
 }
@@ -144,16 +191,19 @@ void scan_pause(scan_t *s, bool paused, uint32_t now_ms)
 void scan_talked(scan_t *s, uint32_t now_ms)
 {
 	s->t_open = false;
+	s->peek_from = SCAN_NO_PEEK;	// a transmission on the priority channel: the reply comes there
 	s->tuned_ms = now_ms;	// the settle again: the receiver comes back from transmitting
 	s->heard = false;
 	s->synced = false;
 	s->quiet = 0;
+	s->early = 0;
 	phase(s, SCAN_PH_RESUME, now_ms);
 }
 
 static scan_act_t hold(scan_t *s, uint32_t now_ms)
 {
 	s->holds++;
+	s->peek_from = SCAN_NO_PEEK;	// a call on the priority channel during a peek: it stays there
 	phase(s, SCAN_PH_HOLD, now_ms);
 	return s->cfg.resume == SCAN_RESUME_STOP ? SCAN_ACT_STOP : SCAN_ACT_NONE;
 }
@@ -165,7 +215,7 @@ scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool
 	}
 	uint32_t since_tune = now_ms - s->tuned_ms;
 	uint32_t in_phase = now_ms - s->phase_ms;
-	if (since_tune < SCAN_SETTLE_MS) {
+	if (since_tune < s->cfg.settle_ms) {
 		return SCAN_ACT_NONE;
 	}
 	if (carrier || sync) {
@@ -217,6 +267,9 @@ scan_act_t scan_poll(scan_t *s, uint32_t now_ms, bool active, bool carrier, bool
 	case SCAN_PH_RESUME:
 		if (active) {
 			phase(s, SCAN_PH_HOLD, now_ms);	// the same signal again (a pause between overs)
+			if (s->peek_back) {
+				s->phase_ms = s->peek_hold_ms;	// the gap was the peek's (a DMR late entry): the hold's time counts on
+			}
 			return SCAN_ACT_NONE;
 		}
 		return in_phase >= s->cfg.delay_ms ? SCAN_ACT_NEXT : SCAN_ACT_NONE;
@@ -265,15 +318,15 @@ int scan_next_pos(scan_t *s, uint16_t count, scan_usable_fn usable, void *ctx)
 	if (count == 0) {
 		return -1;
 	}
-	// Only priority revisits the start channel, so only then is it read here (a codeplug read on every step)
-	bool origin_ok = s->cfg.priority && s->origin_pos < count && pos_ok(s, s->origin_pos, usable, ctx);
-	if (origin_ok && s->since_priority >= SCAN_PRIORITY_EVERY) {
+	// Only priority revisits its channel, so only then is it read here (a codeplug read on every step)
+	bool prio_ok = s->cfg.priority && s->priority_pos < count && pos_ok(s, s->priority_pos, usable, ctx);
+	if (prio_ok && s->since_priority >= SCAN_PRIORITY_EVERY) {
 		s->since_priority = 0;
-		return s->origin_pos;
+		return s->priority_pos;
 	}
 	for (uint16_t i = 1; i <= count; i++) {
 		uint16_t p = (uint16_t)((s->sweep_pos + i) % count);
-		if (s->cfg.priority && p == s->origin_pos && count > 1) {
+		if (s->cfg.priority && p == s->priority_pos && count > 1) {
 			continue;	// visited by the priority revisits
 		}
 		if (pos_ok(s, p, usable, ctx)) {
@@ -284,9 +337,9 @@ int scan_next_pos(scan_t *s, uint16_t count, scan_usable_fn usable, void *ctx)
 			return p;
 		}
 	}
-	if (origin_ok) {
+	if (prio_ok) {
 		s->since_priority = 0;
-		return s->origin_pos;	// priority on and the start channel is the only one left
+		return s->priority_pos;	// priority on and its channel is the only one left
 	}
 	return -1;
 }

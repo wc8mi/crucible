@@ -38,6 +38,9 @@ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 star
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
 _Static_assert(offsetof(settings_t, ref_trim_vhf_ppb) == 458, "ref_trim_vhf_ppb: the P25 block's reserved bytes");
 _Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offset (Crucible)");
+_Static_assert(offsetof(settings_t, mic_auto) == 461, "Mic input Auto offset (Crucible)");
+_Static_assert(SETTINGS_MIC_AUTO_STEP_BIAS == -HAL_MIC_INPUT_MIN && HAL_MIC_INPUT_MAX + SETTINGS_MIC_AUTO_STEP_BIAS <=
+	       (int)SETTINGS_MIC_AUTO_STEP_MASK, "Mic input Auto step range");
 _Static_assert(offsetof(settings_t, fm_flags) == 463, "FM flags offset (Crucible): byte 463 is free in 0.10.0 too");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
@@ -54,7 +57,9 @@ _Static_assert(offsetof(settings_t, tx_level_m17) == 447, "M17 TX level offset (
 _Static_assert(offsetof(settings_t, rx_agc_m17) == 448, "M17 RX AGC offset (Crucible)");
 _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codeplug frequency mark offset");
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
-_Static_assert(sizeof(settings_t) == 464, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, mdc_id) == 464 && offsetof(settings_t, mdc_when) == 466, "MDC-1200 block (Crucible)");
+_Static_assert(offsetof(settings_t, sql_floor) == 468, "the squelch floors (Crucible)");
+_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -112,6 +117,7 @@ void settings_defaults(settings_t *s)
 	s->p25_nac = SETTINGS_P25_NAC;
 	s->p25_tg = SETTINGS_P25_TG;
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
+	s->mic_auto = settings_mic_auto_byte(true, 0);	// Auto, from the board's level
 }
 
 // A stored level of a record with old_count levels, on a board with power_bytes (board.h): through the byte it had on
@@ -318,13 +324,22 @@ static void p25_block_check(settings_t *s, size_t bytes)
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
 		memset(s->sound_reserved, 0, sizeof s->sound_reserved);
 	}
+	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
+		s->mic_auto = 0;
+	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
+	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
+	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))
+		s->mic_auto = settings_mic_auto_byte(s->mic_input == 0, 0);
+	else
+		s->mic_auto = settings_mic_auto_byte((s->mic_auto & SETTINGS_MIC_AUTO_ON) != 0,
+						     settings_mic_auto_step(s->mic_auto));
 	if (bytes < offsetof(settings_t, fm_flags) + sizeof s->fm_flags || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_flags = 0;	// before it, or another firmware's byte
 	}
 	if (!(s->fm_flags & SETTINGS_FM_SET)) {
 		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
 	}
-	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;	// bits this firmware doesn't know read 0
+	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
@@ -485,6 +500,13 @@ settings_load_t settings_init(void)
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		p25_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
+		live.mdc_when &= SETTINGS_MDC_WHEN_MASK;	// a shorter record left the defaults: none, off
+		live.mdc_roger = live.mdc_roger == 1u;	// 0 before it: off
+		for (unsigned b = 0; b < 2; b++) {	// a shorter record left 0: not set
+			if (live.sql_floor[b] < SETTINGS_SQL_FLOOR_LO || live.sql_floor[b] > SETTINGS_SQL_FLOOR_HI) {
+				live.sql_floor[b] = 0;
+			}
+		}
 	}
 	storage_unlock();
 	saved = live;

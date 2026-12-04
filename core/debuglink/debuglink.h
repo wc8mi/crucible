@@ -67,6 +67,7 @@ enum {
 	DL_VIEW_M17,		// M17: the Codec 2 benchmark's result (debuglink_view_m17.c)
 	DL_VIEW_TXMIC,		// the raw mic of the latest digital transmission; M17's bench probe (the same file)
 	DL_VIEW_SCAN,		// the scan's empty stops: what a stop costs (debuglink_view_radio.c)
+	DL_VIEW_DSTAR,		// D-STAR on the channel: the call heard, engine and voice counters (debuglink_view_dstar.c)
 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
 #if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
@@ -109,10 +110,16 @@ void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
 void debuglink_nxdn_reset(void);
 // The ysf section (debuglink_view_ysf.c; "ysf.built=0" without CONFIG_YSF) and its counter reset
 void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
+// The mdc.* keys in the aprs section (debuglink_view_mdc.c; "mdc.built=0" without CONFIG_MDC1200): rs the radio's
+// settings, now_ms hal_millis()
+void debuglink_view_mdc(const radio_view_t *v, const radio_settings_t *rs, uint32_t now_ms, dl_text_t *t);
 // The m17 section (debuglink_view_m17.c; "m17.built=0" without CONFIG_M17), its counter reset, and the Codec 2
 // benchmark's keys in it (debuglink_m17_bench.c)
 void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
 void debuglink_m17_reset(void);
+// The dstar section (debuglink_view_dstar.c; "dstar.built=0" without CONFIG_DSTAR) and its counter reset
+void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t);
+void debuglink_dstar_reset(void);
 void debuglink_view_m17_bench(dl_text_t *t);
 // The txmic section: the raw mic of the latest digital transmission, any mode (audio/tx_meter.h), and with
 // CONFIG_M17_TX_CAPTURE where M17's bench probe lies. Its own section: in m17 they outgrew a reply (truncated=1 before
@@ -141,8 +148,13 @@ enum {
 #define DL_SETTING_TONES_OFF	36u	// Settings > Sound tones (radio_settings_t.tones_off)
 #define DL_SETTING_GPS		37u	// Settings > Location > GPS (settings_t.gps, board_t.gps)
 #define DL_SETTING_REF_TRIM_VHF	38u	// the VHF reference trim, as DL_SETTING_REF_TRIM
-// radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's (120-124 are taken in later releases)
+// radio_settings_t fields Crucible adds: ids from 120 up, clear of upstream's (123-124 are taken in later releases)
+#define DL_SETTING_MDC_ID	120u	// the radio-wide MDC-1200 ID (radio_settings_t.fm_mdc_id)
+#define DL_SETTING_MDC_WHEN	121u	// when it is sent (fm_mdc_when: 1 start, 2 end)
+#define DL_SETTING_MDC_ROGER	122u	// the ID at the end in place of the roger beep (fm_mdc_roger: 0 off, 1 on)
 #define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
+#define DL_SETTING_SQL_FLOOR_VHF	126u	// its On-Manual VHF floor (radio_settings_t.sql_floor_dbm[0])
+#define DL_SETTING_SQL_FLOOR_UHF	127u	// ... and UHF floor
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,

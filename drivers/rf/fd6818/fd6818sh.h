@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // FD6818 in a superheterodyne: the main transceiver (receives at the IF, transmits on the channel) and the local
 // oscillator, an FD6818 or its 0x7813 sibling (docs/spec/hardware-db25d.md 4.8). Independent of the board.
 //
@@ -75,6 +76,7 @@ typedef struct {
 	bool rx_inverted;	// set by the board: a high-side LO turns the IF spectrum over, so DCS arrives inverted
 	fd6818sh_tone_t rx_type;	// the receive sub-audio fd6818sh_set_rx_tone last set, as the board passed it
 	uint16_t rx_value;
+	int8_t mic_steps;	// main: the analog microphone level's offset, fd6818sh_set_mic
 } fd6818sh_t;
 
 // 0x03 values. Every change goes through idle, as the working firmware does
@@ -124,6 +126,12 @@ void fd6818sh_init_main(fd6818sh_t *dev);
 // The analog mode set (also the end of DMR) and the digital one (DMR receive, the modem drives the modulation).
 // Both leave the chip idle; the caller tunes and sets the state
 void fd6818sh_analog_mode(fd6818sh_t *dev);
+// Main: the analog mode's microphone level (page 1 0x17, 0..63) moved by steps, one chip step each (its dB a step is
+// unknown), held in range (the Mic input setting). Written now in analog mode and at each analog mode entry; a board's
+// own analog words (cfg->analog) keep their level. The digital set's level stays: DMR voice goes through the modem
+void fd6818sh_set_mic(fd6818sh_t *dev, int8_t steps);
+// The analog microphone level for steps, as fd6818sh_set_mic writes it
+uint8_t fd6818sh_mic_level(int8_t steps);
 void fd6818sh_dmr_mode(fd6818sh_t *dev);
 void fd6818sh_set_state(fd6818sh_t *dev, uint16_t state);
 // Band word and frequency; the state is left as it is

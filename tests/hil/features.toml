@@ -112,6 +112,18 @@ switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
+[feature.mic_test]
+switch = "MIC_TEST"
+spec = "docs/spec/radio-features.md"
+source = ["core/audio/mic_test.c", "core/audio/mic_test.h", "core/dsp/mic_meter.h", "core/radio/radio_sm.c"]
+manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for normal speech; Too loud or Clipping when shouting close; the reading follows Up and Down"
+
+[feature.mic_auto]
+switch = "MIC_AUTO"
+spec = "docs/spec/radio-features.md"
+source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/audio/tx_meter.c", "core/ui/ui_svc_radio.c"]
+manual = "Mic input auto On, Reset mic level. DMR: talk normally for 10 s, then the Mic level row reads about -25 dBFS and stays after power-off; shout close, the step goes down at once. FM: the next transmission starts at the learned step and sounds like DMR's level."
+
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
 spec = "docs/spec/settings-store.md"
@@ -175,6 +187,14 @@ switch = "M17_TX_CAPTURE"
 spec = "docs/spec/m17.md"
 source = ["core/m17/m17_voice.c", "core/m17/m17_voice.h", "core/debuglink/debuglink_view_m17.c"]
 manual = """A bench build only, never a release (m17.md 7.4): transmit M17 for two seconds or more, then view txmic shows m17.cap_frames and m17.cap_sent at 64, and rfoundry_debug.py dump at m17.cap_addr for m17.cap_bytes gives the capture."""
+
+[feature.dstar]
+switch = "DSTAR"
+spec = "docs/spec/dstar.md"
+source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h", "core/radio/radio_dstar.c",
+          "core/radio/radio_dstar.h", "core/radio/radio_dstar_mem.c", "core/debuglink/debuglink_view_dstar.c"]
+planned_tests = ["tests/hil/test_dstar.py::test_dstar_rx"]
+manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. PTT on the channel is refused."""
 
 [feature.mbe2400]
 switch = "MBE2400"
@@ -297,6 +317,11 @@ spec = "docs/spec/radio-features.md"
 [feature.dual_watch]
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
+
+[feature.zone_priority]
+switch = "ZONE_PRIORITY"
+spec = "docs/spec/radio-features.md"
+manual = """Set a zone's priority channel (a channel's actions in the zone's list, Set as priority), key a radio on another channel of the zone, start a zone scan and let it hold there; key the priority channel: within about 2 s the scan moves to it. Clear priority removes the `*` on the zone's list."""
 
 [feature.speaker_route]
 spec = "docs/spec/radio-features.md"
@@ -422,11 +447,25 @@ spec = "docs/spec/aprs.md"
 switch = "APRS_IGATE"
 spec = "docs/spec/aprs.md"
 
+[feature.mdc1200]
+switch = "MDC1200"
+spec = "docs/spec/radio-features.md"
+
+[feature.mdc1200_rx]
+switch = "MDC1200_RX"
+spec = "docs/spec/radio-features.md"
+
 [feature.gps_sky]
 switch = "GPS_SKY"
 hardware = "a GPS receiver"
 spec = "docs/spec/position.md"
 source = ["core/position/nmea_sky.c", "core/ui/ui_gps.c"]
+
+[feature.gps_utm]
+switch = "GPS_UTM"
+spec = "docs/spec/position.md"
+source = ["core/position/utm.c", "core/ui/ui_gps.c"]
+manual = ["Set Settings > Location > Position format to UTM and check the GPS Status page against a map or PROJ for the fix."]
 
 # ── Host link and USB ──
 
@@ -736,8 +775,15 @@ spec = "docs/spec/ui.md"
 source = ["core/ui/ui_signal.h", "core/ui/ui_screens.c", "core/ui/ui_dual.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/radio/radio_sm.c"]
 manual = ["Check the receive meter and source letter in analog and digital reception, correction in both bands, and return of ordinary controls after reception."]
 
+[feature.rssi_graph]
+switch = "RSSI_GRAPH"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_rssi.c", "core/ui/ui_menus.c"]
+manual = ["Open Tools > RSSI graph, key a nearby radio on the channel, and check the graph follows the signal meter's dBm; change the window and the scale."]
+
 [feature.sql_tone_hold]
 switch = "SQL_TONE_HOLD"
 spec = "docs/spec/radio-features.md"
-source = ["core/radio/radio_sm.c", "core/radio/radio_sm.h", "core/debuglink/debuglink_view.c"]
-manual = ["Turn on Experimental squelch, walk with a toned repeater in a fade: audio holds through tone dropouts, no squelch burst at the unkey; read tsq.* afterwards."]
+source = ["core/radio/radio_sm.c", "core/radio/radio_sm.h", "core/radio/noise_floor.h", "core/debuglink/debuglink_view.c"]
+manual = ["Turn on Experimental squelch, walk with a toned repeater in a fade: audio holds through tone dropouts, no squelch burst at the unkey; read tsq.* afterwards.",
+          "Experimental squelch On-Auto on a noisy VHF and UHF channel without a tone, untethered, at squelch 1, 5 and 9: no opens on the noise, a nearby radio opens it; read floor.* (the learned floor per band, its refused opens) afterwards. Then On-Manual with the floors set a few dB over the learned ones."]

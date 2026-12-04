@@ -1,9 +1,25 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // Bell 202 AFSK on PCM (afsk.h)
 #include <string.h>
 #include "aprs/afsk.h"
+#include "config.h"
+#if CONFIG_MBE
+#include "mbe/mbe_dsp.h"
+#endif
 
+#if CONFIG_MBE
+// One sine table in the image: the MBE core's quarter wave (mbe_dsp.h, sin(pi/2 i / 256) x 32767) holds this modem's
+// 256-step wave at every fourth point, the other quadrants by symmetry. Bit for bit the table below (sharedCodeTest)
+static inline int16_t sine_at(uint32_t i)
+{
+	uint32_t q = i & 63u;
+	int16_t v = mbe_sin_tab[4u * ((i & 64u) ? 64u - q : q)];
+	return (i & 128u) ? (int16_t)-v : v;
+}
+#else
 // sin(2 pi i / 256) x 32767
 static const int16_t sine[256] = {
 	0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179, 7962, 8739, 9512, 10278, 11039, 11793,
@@ -24,6 +40,12 @@ static const int16_t sine[256] = {
 	-12539, -11793, -11039, -10278, -9512, -8739, -7962, -7179, -6393, -5602, -4808, -4011, -3212, -2410, -1608, -804,
 };
 
+static inline int16_t sine_at(uint32_t i)
+{
+	return sine[i & 255u];
+}
+#endif
+
 static uint32_t phase_inc(uint32_t hz, uint32_t rate)
 {
 	return (uint32_t)(((uint64_t)hz << 32) / rate);
@@ -37,7 +59,13 @@ void afsk_mod_init(afsk_mod_t *m, uint32_t rate)
 
 size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, int16_t *out, size_t max)
 {
-	uint32_t inc_mark = phase_inc(AFSK_MARK_HZ, m->rate), inc_space = phase_inc(AFSK_SPACE_HZ, m->rate);
+	return afsk_mod_fsk(m, tones, nbits, amp, AFSK_MARK_HZ, AFSK_SPACE_HZ, out, max);
+}
+
+size_t afsk_mod_fsk(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, uint16_t mark_hz,
+		    uint16_t space_hz, int16_t *out, size_t max)
+{
+	uint32_t inc_mark = phase_inc(mark_hz, m->rate), inc_space = phase_inc(space_hz, m->rate);
 	size_t n = 0;
 	while (n < max) {
 		uint32_t bit = (uint32_t)(((uint64_t)m->sample * AFSK_BAUD) / m->rate);
@@ -45,7 +73,7 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 			break;
 		}
 		m->bit = bit;
-		out[n++] = (int16_t)(((int32_t)amp * sine[m->phase >> 24]) / 32767);
+		out[n++] = (int16_t)(((int32_t)amp * sine_at(m->phase >> 24)) / 32767);
 		m->phase += hdlc_tone_bit(tones, bit) ? inc_mark : inc_space;
 		m->sample++;
 	}
@@ -194,8 +222,8 @@ static void sample(afsk_demod_t *d, int16_t s)
 	int32_t osc[8];
 	for (int k = 0; k < 4; k++) {
 		uint32_t i = ph[k] >> 24;
-		osc[(k & 1) * 2 + (k >> 1) * 4] = sine[(i + 64u) & 255u];
-		osc[(k & 1) * 2 + (k >> 1) * 4 + 1] = sine[i];
+		osc[(k & 1) * 2 + (k >> 1) * 4] = sine_at((i + 64u) & 255u);
+		osc[(k & 1) * 2 + (k >> 1) * 4 + 1] = sine_at(i);
 	}
 	d->ph_mark += d->inc_mark;
 	d->ph_space += d->inc_space;

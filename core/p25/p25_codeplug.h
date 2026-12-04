@@ -25,6 +25,22 @@
 #define P25_CP_TG_ALL		0xFFFFu	// the all-call contact's talk group
 #define P25_CP_UNIT_MAX		0xFFFFFEu
 
+// What a contact calls on P25 (2): a group 1-65535 its talk group, a private contact a unit, the all-call contact
+// talk group 65535; a group out of range calls talk group 1. The channel editor shows the same (u85)
+static inline void p25_cp_contact_target(const contact_t *c, uint32_t *target, bool *unit)
+{
+	*target = P25_CP_TG_DEFAULT;
+	*unit = false;
+	if (c->type == CONTACT_ALL_CALL) {
+		*target = P25_CP_TG_ALL;
+	} else if (c->type == CONTACT_PRIVATE) {
+		*target = c->id;
+		*unit = true;
+	} else if (c->id >= 1u && c->id <= 0xFFFFu) {
+		*target = c->id;
+	}
+}
+
 // A conventional channel's parameter block (2)
 #define P25_CP_CONV_LEN		5u
 enum { P25_SQUELCH_NORMAL, P25_SQUELCH_SELECTIVE };

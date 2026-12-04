@@ -15,6 +15,7 @@
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
+#include "radio/noise_floor.h"
 #include "radio/ref_trim.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
@@ -67,7 +68,7 @@ static const char *state_key(uint8_t s)
 // The channel's mode (radio_mode_t) as the view names it
 static const char *mode_key(uint8_t m)
 {
-	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf", "m17" };
+	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar" };
 	return m < sizeof(names) / sizeof(names[0]) ? names[m] : "?";
 }
 
@@ -112,9 +113,11 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "satellite.tracking=%u\nsatellite.index=%u\nsatellite.status=%u\nsatellite.pass_valid=%u\n",
 		satellite.tracking.tracking, satellite.tracking.index, satellite.tracking.status,
 		have_satellite && satellite.valid);
-	// The pass squelch in force (0 open .. 9), none: the radio's own squelch (satellite.md, Pass squelch)
+	// The session's squelch in force (0 open .. 9): the pass squelch, or with squelch_wait 1 the level the radio waits
+	// on before AOS; none: the radio's own squelch (satellite.md, Pass squelch)
 	if (satellite.tracking.tracking && satellite.tracking.squelch <= 9u)
-		dl_text(t, "satellite.squelch=%u\n", satellite.tracking.squelch);
+		dl_text(t, "satellite.squelch=%u\nsatellite.squelch_wait=%u\n", satellite.tracking.squelch,
+			satellite.tracking.squelch_wait);
 	else
 		dl_text(t, "satellite.squelch=none\n");
 #endif
@@ -166,12 +169,27 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	// from the computer
 	radio_settings_t rs;
 	radio_get_settings(&rs);
-	dl_text(t, "set.tone_hold=%u\n", rs.tone_hold);
+	dl_text(t, "set.tone_hold=%u\nset.sql_floor_vhf=%d\nset.sql_floor_uhf=%d\n", rs.tone_hold, rs.sql_floor_dbm[0],
+		rs.sql_floor_dbm[1]);
 	const radio_tsq_view_t *q = &v->tsq;
 	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
 		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
-	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
-		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.close_max=%u\ntsq.tail_hook=%u\n",
+		q->close_gone, q->close_lost, q->close_tail, q->close_max, board.radio->rx_tone_tail != NULL);
+	// The noise floor per band (radio/noise_floor.h): learned (none before an idle poll), samples, ms since the last
+	// one (as of the view), opens the floor line refused; the band tuned now and whose floor rules it
+	static const char *const band[] = { "vhf", "uhf" };
+	uint32_t now = hal_millis();
+	for (unsigned b = 0; b < 2; b++) {
+		if (q->floor_dbm[b] == NOISE_FLOOR_NONE) {
+			dl_text(t, "floor.%s=none\n", band[b]);
+		} else {
+			dl_text(t, "floor.%s=%d\n", band[b], q->floor_dbm[b]);
+		}
+		dl_text(t, "floor.%s_n=%lu\nfloor.%s_age_ms=%lu\nfloor.%s_refused=%u\n", band[b], (unsigned long)q->floor_n[b],
+			band[b], (unsigned long)(q->floor_n[b] != 0 ? now - q->floor_ms[b] : 0), band[b], q->floor_refused[b]);
+	}
+	dl_text(t, "floor.band=%s\nfloor.src=%s\n", band[q->floor_band & 1u], q->floor_set ? "set" : "learned");
 #endif
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
@@ -424,6 +442,7 @@ static void link_section(dl_text_t *t)
 		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\nui.knob=%s\n", u.banner, u.toast,
 		u.query, (unsigned)u.draws, u.dual, u.knob);
+	dl_text(t, "ui.row=%s\n", u.row);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\nui.backlight_level=%u\nui.backlight_ramp=%u\n", (unsigned)input_idle_ms(),
 		ui_backlight(), ui_backlight_level(), ui_backlight_ramping() ? 1u : 0u);
 	if (board.display != NULL && board.display->panel != NULL) {
@@ -661,6 +680,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
+						  "dstar",
 #if CONFIG_DEBUGLINK_DMRIP
 						  "dmrip",
 #endif
@@ -723,6 +743,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		// The level an APRS RF transmission keys at (its own setting, else the radio's current one; HIL tests check
 		// it before keying)
 		dl_text(t, "aprs.tx_power=%u\n", aprs_tx_power(v->power));
+#endif
+#if CONFIG_MDC1200
+		{
+			radio_settings_t rs;
+			radio_get_settings(&rs);
+			debuglink_view_mdc(v, &rs, hal_millis(), t);
+		}
+#else
+		debuglink_view_mdc(v, NULL, 0, t);	// mdc.built=0, without a copy of the settings
 #endif
 		debuglink_view_position(0, t);
 		break;
@@ -820,6 +849,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_SCAN:
 		debuglink_view_scan(v, t);
+		break;
+	case DL_VIEW_DSTAR:
+		debuglink_view_dstar(v, t);
 		break;
 #if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:

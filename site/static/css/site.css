@@ -866,7 +866,7 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .sig-steps input { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; padding: var(--space-1) var(--space-2); }
 .sig-steps input.sig-bad { border-color: var(--bad); background: var(--bad-soft); }
 .sig-steps tr.sig-dim { opacity: 0.45; }
-.sig-total { margin: 0; }
+.sig-total, .sig-note { margin: 0; }
 .sig-head > :nth-child(2) { margin-left: auto; }
 .sig-body { display: grid; grid-template-columns: minmax(15rem, 2fr) minmax(0, 3fr); gap: var(--space-5); align-items: start; }
 .sig-side { display: grid; gap: var(--space-3); min-width: 0; }

@@ -17,6 +17,8 @@
 #                                     licenses, similarity; default all)
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
+#   RFOUNDRY_CI_ALLOW_SKIP=1 tools/ci.sh   with crucible.toml: the HIL steps may skip without pytest and numpy
+#                                     (else the python step fails)
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
 #                               a configuration that failed keeps its tree to debug)
@@ -43,7 +45,7 @@
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
-#      (tools/check_modes.py);
+#      (tools/check_modes.py); the editor's standard signaling tones match the firmware's (tools/sig_defaults.py --check);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
 #      documentation build and audit (tools/crucible_site.py --docs-only)
@@ -263,6 +265,10 @@ for f in sys.argv[1:]:
 	else
 		bad "python: syntax errors"
 	fi
+	# Crucible: the HIL steps below skip without pytest and numpy, and a skipped step once hid a failure
+	if [ -f crucible.toml ] && [ "${RFOUNDRY_CI_ALLOW_SKIP:-0}" != 1 ] && ! python3 -c 'import pytest, numpy' 2>/dev/null; then
+		bad "python: pytest or numpy not installed: uv run --no-project --with pytest --with pyserial --with numpy tools/ci.sh (RFOUNDRY_CI_ALLOW_SKIP=1 skips those steps)"
+	fi
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if python3 -m pytest tests/hil --collect-only -q -p no:cacheprovider > "$OUT/hil-collect.log" 2>&1; then
 			ok "HIL tests collect ($(grep -cE '::' "$OUT/hil-collect.log") tests; run them with the radio, tests/hil/README.md)"
@@ -295,7 +301,7 @@ for f in sys.argv[1:]:
 	# parsed, the ID database encoders against iddb_read.py (no radio, needs numpy)
 	if python3 -c 'import pytest, numpy' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_audio_check.py tests/hil/test_sdrmon_floor.py \
-			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py \
+			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py tests/hil/test_mdc1200_signal.py \
 			> "$OUT/hil-audio-check.log" 2>&1; then
 			ok "HIL speaker, SDR floor, APRS, FM record and ID database tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-audio-check.log"))"
 		else
@@ -387,6 +393,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/keys.log"
 		bad "settings area keys (see $OUT/keys.log)"
+	fi
+	if python3 tools/sig_defaults.py --check > "$OUT/sig-defaults.log" 2>&1; then
+		ok "signaling tone defaults: $(tail -1 "$OUT/sig-defaults.log" | sed 's/^sig_defaults: //')"
+	else
+		cat "$OUT/sig-defaults.log"
+		bad "signaling tone defaults (see $OUT/sig-defaults.log)"
 	fi
 	if python3 tools/check_modes.py > "$OUT/modes.log" 2>&1; then
 		ok "channel-mode registry: $(tail -1 "$OUT/modes.log" | sed 's/^check_modes: //')"

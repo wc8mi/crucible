@@ -37,6 +37,12 @@
 	"Time_zone:_UTC_Units:_metric_Echo:_off_Thanks."
 
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
+// Talk & listen counted from its end: Mic input auto (CONFIG_MIC_AUTO) is one more row above the TX levels
+#if CONFIG_MIC_AUTO
+#define TL_MAUTO_UP " up"
+#else
+#define TL_MAUTO_UP ""
+#endif
 static const struct { const char *name, *script; } gallery[] = {
 	{ "boot", "splash" },
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
@@ -156,9 +162,18 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "zone_offer", "zoneoffer:9991234 ctx" },
 	{ "zone_offer_preview", "zoneoffer:9991234 ctx 2" },
 	{ "zone_offer_ch", "zoneoffer:9991234,c ctx" },
+#if CONFIG_MIC_TEST
+	{ "mic_test", "dlmode:dmr ok 7 3 down down down down down ok" },	// Settings > Talk & listen > Mic test
+	{ "mic_test_good", "dlmode:dmr ok 7 3 down down down down down ok mictest:good" },
+	{ "mic_test_quiet", "dlmode:dmr ok 7 3 down down down down down ok mictest:quiet" },
+	{ "mic_test_clip", "dlmode:dmr ok 7 3 down down down down down ok mictest:clip" },
+	{ "mic_test_fm", "dlmode:fm ok 7 3 down down down down down ok mictest:good" },
+#endif
 #if CONFIG_TONE_SEARCH
-	{ "tone_search", "dlmode:fm ok 6 up ok ok tsearch:check" },	// Tools > Tone search, a search running
-	{ "tone_search_found", "dlmode:fm ok 6 up ok ok tsearch:found" },
+	{ "tone_search", "dlmode:fm ok 6 up up ok ok tsearch:check" },	// Tools > Tone search, a search running
+	{ "tone_search_found", "dlmode:fm ok 6 up up ok ok tsearch:found" },
+	// Tools > RSSI graph: a station rising out of the noise and fading, 5 s window, fixed scale
+	{ "rssi_graph", "dlmode:fm ok 6 up ok rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-115 rssi:-118 rssi:-115 rssi:-117 rssi:-113 rssi:-110 rssi:-111 rssi:-106 rssi:-107 rssi:-102 rssi:-97 rssi:-97 rssi:-93 rssi:-94 rssi:-90 rssi:-87 rssi:-89 rssi:-88 rssi:-92 rssi:-92 rssi:-92 rssi:-97 rssi:-98 rssi:-104 rssi:-105 rssi:-105 rssi:-111 rssi:-111 rssi:-115 rssi:-115 rssi:-114 rssi:-118 rssi:-116 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117" },
 #endif
 	{ "tools_zone_offer", "zoneoffer:9991234 back ok 6 down down down down down down down down down" },	// Tools > Zones/Chs Received
 	{ "zone_offer_channel", "zoneoffer:9991234,c ctx 1" },
@@ -180,6 +195,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "satellite", "ok 6 9 ok" },
 	{ "satellite_passes_predicting", "satpredict ok 6 9" },
 	{ "satellite_tle_text", "ok 6 9 ok ctx" },
+	// A session names the satellite, not the channel, and runs it as FM (u124). The default channel (DMR): the
+	// layout check runs each shot again with worst-case content, where a stand-in P25 record (chkind) has no room
+	{ "satellite_home", "sattrack:2" },
+	{ "satellite_quick", "ok 6 9 ok quick" },	// TX freq: the uplink, not a 290 MHz offset (u128)
 #endif
 	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
 	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
@@ -188,8 +207,11 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "gps_sky", "ok 6 2 2" },
 	{ "gps_signal", "ok 6 2 3" },
 	{ "gps_grid", "ok 6 2 4" },
+#if CONFIG_GPS_UTM
+	{ "gps_utm", "posfmt:3 ok 6 2" },	// Status with the Position format UTM (UI_POS_UTM)
+#endif
 	{ "hotspot_info", "ok 6 3" },
-	{ "diagnostics", "ok 6 7" },
+	{ "diagnostics", "battery-mv:7640 ok 6 7" },	// with the battery voltage line
 	{ "roaming", "ok 6 6 1 wait:4000" },
 	{ "settings", "ok 7" },
 	{ "settings_sound", "ok 7 1" },
@@ -262,13 +284,15 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
 	{ "dmr_id_entry", "ok 7 0 ok 3 1 0 9" },
+	{ "mic_level", "micin miclearn ok 7 0 up up up" },	// My radio > Mic level (Mic input auto)
+	{ "mic_reset", "micin miclearn ok 7 0 up up ok" },	// ... Reset mic level's confirmation
 #endif
 #if CONFIG_P25
 	// Settings > Talk & listen > P25 (ADR 009 4): the radio default's page, and the NAC edited by its cursor digit
 	// Settings > Keys with Hold Up/Down focused (Crucible): Scan by default
 	{ "settings_keys_hold", "ok 7 8 down down down" },
-	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up ok" },
-	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up ok ok up" },
+	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok" },
+	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok ok up" },
 #endif
 #if CONFIG_DMR_PRIVACY
 	{ "privacy", "ok 7 4" },	// the Privacy row, Off by default (ADR 009 6)
@@ -751,6 +775,14 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "ysfrx:N1ABC,12 wait:1000" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
+#if CONFIG_DSTAR
+	// D-STAR, receive only (docs/spec/dstar.md 10): idle, a call through a repeater with its message, and dual watch
+	{ "home_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar wait:500" },
+	{ "home_rx_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,Net_tonight "
+	  "wait:1000" },
+	{ "home_dual_rx_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar quick 7 ctx 3 5 ok wait:3000 tune:a "
+	  "dstarrx:N1ABC,CQCQCQ wait:1000" },
+#endif
 };
 
 static int run_air_gallery(const char *dir)

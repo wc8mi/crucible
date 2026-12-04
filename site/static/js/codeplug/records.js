@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
+// Copyright (c) 2026 David Behnke
 // The open-firmware codeplug's records (docs/spec/open-firmware-cps.md 7.2-7.3), decoded into plain objects and
 // encoded back. An encoder writes only the fields it owns onto the record as stored, so vendor bytes and flags no
 // field covers survive an edit. Addresses are image addresses (image.js). References between records (a channel's
@@ -19,6 +21,9 @@ export const LIMITS = {
 // --- Layout ---
 
 export const CH_SIZE = 56;
+// Channel byte 0x37, FM squelch: 0 the radio's default, 1-21 the codeplug's levels, 22 always open (the radio's level
+// 0; lyra XE1POC's value). Any other byte is no level: the radio default, as the firmware reads it
+export const SQUELCH_OPEN = 22;
 const CH_PER_BANK = 128;
 const BANK0 = EE + 0x3780;
 const BANK1 = FL + 0x7B1B0;
@@ -58,12 +63,24 @@ export function blankChannel() {
 	return r;
 }
 
+// An FM channel's signaling ID (open-firmware-cps.md 7.3.3.2), in the per-channel DMR ID bytes: byte 0x27 has bit 7
+// set (a kind's unit ID can too: channelmodes.js gives it back), whether received IDs are decoded in bit 6, when the
+// ID is sent in bits 5-4, the type in bits 3-0
+export const ANI_NONE = 0, ANI_MDC1200 = 1;
+export const ANI_SEND_OFF = 0, ANI_SEND_START = 1, ANI_SEND_END = 2, ANI_SEND_BOTH = 3;
+const ANI_TYPES = 2;
+// The byte 0x27 as the signaling ID of a channel (and its first two bytes with the ID, back to the number they were)
+export const aniByte = (c) => 0x80 | (c.aniDecode ? 0x40 : 0) | ((c.aniSend & 0x03) << 4) | (c.aniType & 0x0F);
+
 // A record, or null if its frequencies don't decode (an erased or broken record)
 export function decodeChannel(r) {
 	const rxHz = getFreq(r, 0x10), txHz = getFreq(r, 0x14);
 	if (rxHz === null || txHz === null) return null;
 	const l1 = r[0x26], f1 = r[0x30], f4 = r[0x33];
 	const hasLoc = (l1 & 0x08) !== 0;
+	// FM: the ID bytes may hold the signaling ID; a type this version doesn't know reads as none, the bytes unchanged
+	const ani = r[0x18] !== 1 && (l1 & 0x80) && (r[0x27] & 0x80) && (r[0x27] & 0x0F) !== ANI_NONE && (r[0x27] & 0x0F) < ANI_TYPES ? r[0x27] : 0;
+	const aniType = ani & 0x0F;
 	return {
 		name: getName(r, 0, 16),
 		rxHz, txHz,
@@ -77,13 +94,17 @@ export function decodeChannel(r) {
 		allSkip: (f4 & 0x10) !== 0,
 		zoneSkip: (f4 & 0x20) !== 0,
 		vox: (f4 & 0x40) !== 0,
-		squelch: r[0x37] <= 21 ? r[0x37] : 10,
+		squelch: r[0x37] <= SQUELCH_OPEN ? r[0x37] : 0,
 		colorCode: r[0x2C] & 0x0F,
 		timeslot: r[0x31] & 0x40 ? 2 : 1,
 		contact: u16(r, 0x2E),
 		rxList: r[0x2B],
 		aprs: r[0x2D],
-		dmrId: l1 & 0x80 ? (r[0x27] << 16) | (r[0x28] << 8) | r[0x29] : 0,
+		dmrId: (l1 & 0x80) && !ani ? (r[0x27] << 16) | (r[0x28] << 8) | r[0x29] : 0,
+		aniType,
+		aniSend: aniType ? (ani >> 4) & 0x03 : ANI_SEND_OFF,
+		aniDecode: aniType ? (ani & 0x40) !== 0 : false,
+		aniId: aniType ? (r[0x28] << 8) | r[0x29] : 0,
 		noBeep: (l1 & 0x40) !== 0,
 		noEco: (l1 & 0x20) !== 0,
 		dmo: (l1 & 0x04) !== 0,
@@ -114,7 +135,7 @@ export function encodeChannel(c, r) {
 	putTone(r, 0x22, c.txTone);
 	r[0x33] = (r[0x33] & ~0x76) | (c.bw === 25 ? 0x02 : 0) | (c.rxOnly ? 0x04 : 0) | (c.allSkip ? 0x10 : 0) |
 		(c.zoneSkip ? 0x20 : 0) | (c.vox ? 0x40 : 0);
-	r[0x37] = clamp(c.squelch, 0, 21);
+	r[0x37] = Number.isInteger(c.squelch) && c.squelch >= 0 && c.squelch <= SQUELCH_OPEN ? c.squelch : 0;
 	r[0x2C] = (r[0x2C] & 0xF0) | (c.colorCode & 0x0F);
 	r[0x31] = (r[0x31] & ~0x40) | (c.timeslot === 2 ? 0x40 : 0);
 	put16(r, 0x2E, c.contact || 0);
@@ -130,6 +151,12 @@ export function encodeChannel(c, r) {
 		r[0x27] = 0x00;
 		r[0x28] = 0x16;
 		r[0x29] = 0x00;
+	}
+	if (c.mode === "fm" && !c.kind && c.aniType) {
+		r[0x26] |= 0x80;
+		r[0x27] = aniByte(c);
+		r[0x28] = (c.aniId >> 8) & 0xFF;
+		r[0x29] = c.aniId & 0xFF;
 	}
 	r[0x30] = (r[0x30] & ~0x0F) | (c.aliasTs1 & 3) | ((c.aliasTs2 & 3) << 2);
 	// Location bytes only when they change, so a record whose location bytes hold something else keeps them

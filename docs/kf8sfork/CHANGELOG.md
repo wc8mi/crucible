@@ -5,9 +5,72 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.7.1.
+v0.7.1, and what is queued for v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.8.0, not released yet
+
+- **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
+  when the carrier goes as soon as the noise passes the normal close line with the signal strength down at the floor
+  (before, it needed the higher fast close line, which a receiver whose noise reading runs low may never reach). With
+  no floor known yet, the hold now ends after 2 s of noise past the close line. Weak repeaters well over the floor
+  still hold while their tone is heard. The debug link counts the new close as `tsq.close_max`.
+- **D-STAR receive is held back for a later release** (Regula u135). Calls from a real D-STAR radio played
+  high-pitched. The decoder agrees with a reference decoder on the host, so the cause needs a recording from a
+  real radio. 0.8.0 builds without D-STAR.
+- **Up and Down stay on the channels** (Regula u142, reported by Sean on the DB25-D). With the knob on Volume or
+  Zone (a key that does Selector toggle, such as the DB25-D's VOL), Up and Down on Home, the hand microphone's
+  arrows too, did the knob's job: they changed the volume. On a radio with a knob they now always change the
+  channel, and the knob alone does Volume or Zone. A radio without a knob keeps the selector on its arrows. A hold
+  of Up or Down still does what **Hold Up/Down** says.
+- **Satellite: quiet until the pass** (reported on v0.7.1 by Captain Don, RT3S and MD-390 Plus 10W). In a satellite
+  session the squelch could open before AOS: a channel or radio squelch at Open stayed in force until the pass, and
+  the Doppler retunes before AOS could open the squelch on an unsettled noise reading. Now the radio waits quiet
+  before AOS and after LOS: an Open squelch is the default level then (unless you set it during the session), the
+  receiver stays on the nominal downlink until AOS, and after each satellite retune the squelch ignores the readings
+  for 50 ms. At AOS the Pass squelch opens it as before; Monitor opens it any time.
+- **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
+  functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
+  or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
+  **P2**, what you set works on Home only, and in menus they stay **\*** and **#**. Hold **OK** on Home opens quick
+  settings only once no key's press does: on the DB25-D, move both **P1** and **P6**. About 340 bytes of flash.
+- **Signaling tones in every digital mode** (Regula u110). The digital start, end and idle tones (**Settings >
+  Signaling tones**, the Codeplug Editor's **Radio > Signaling tones**) now play in DMR, P25, NXDN, YSF and M17, not
+  only DMR: the rows are **Digital start tone**, **Digital end tone** and **Digital idle tone**. Digital tones sound on
+  the speaker only. **Behavior change:** a digital tone stored as **On air** or **Speaker + air** now plays on the
+  speaker, and DMR no longer sends a tone in the voice (that code is removed); FM is unchanged. The standard sounds are a classic chirp at the start
+  (a pause, then 1570, 1050, 1570 and 1320 Hz, 40 ms each) and 640 Hz then 950 Hz at a call's end. In the editor,
+  **Not set** has a **Play** button for the radio's own sound and **Customize** starts from it; on the radio, an
+  empty chain's steps screen shows the standard steps and the first edit keeps the others.
+- **Mic input auto** (Regula u106). **Settings > Talk & listen > Mic input auto**, On by default, sets **Mic input**
+  for you while you talk in a digital mode: a clipped microphone steps it down at once, and quiet or loud speech moves
+  it a step a second toward about -25 dBFS. The level is kept across power-off and FM transmits at it too (FM itself
+  isn't measured). **Settings > My radio > Mic level** shows it; **Reset mic level** forgets it after a confirmation.
+  On the DM-1701, DM-32UV, MD-UV380, MD-9600 and DB25-D. **Behavior change:** **Mic input** now moves FM transmit too, not
+  only digital. An upgraded radio with **Mic input** at 0 turns Auto on; one set by hand keeps its step and Auto off.
+  About 2 KB of flash.
+- **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last
+  2, 5, 10, 20 or 30 seconds (Up/Down), on a fixed -150 to -30 dBm scale or one that fits the signal (OK). It uses
+  the signal meter's reading and RSSI correction, and keeps the backlight on while it is open. Use it to aim an
+  antenna or compare two.
+- **UTM position** (Regula u89, from DM32-nxdn-p25). **Settings > Location > Position format** gains **UTM**
+  (WGS 84 zone, easting and northing in meters). The GPS **Status** page now shows the position in the chosen format,
+  with the speed first; before, it always showed decimal degrees (and degrees, minutes, seconds on a tall screen).
+  The projection is within a few cm of PROJ and adds about 1.3 KB of flash.
+- **Squelch per FM channel, and always open** (Regula u89, from DM32-nxdn-p25). The Codeplug Editor's channel
+  **Squelch** field now takes effect on the radio: **Radio Default**, a level from 1 to 21 (the radio's 1 to 9), or
+  the new **Always open**. Digital channels and the VFO keep the radio's default. An always-open channel still stops a
+  scan only on a signal. **Behavior change:** codeplugs from other tools that set the squelch byte (0x37) on FM
+  channels now apply it; before, the radio ignored it. A channel at 0 (Radio Default) behaves as before. A squelch
+  change saved with a long **OK** goes into the channel when the channel has its own level. CSV and qdmr carry the
+  field; a CSV without the Squelch column leaves each channel's squelch as it was.
+- **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
+  with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
+- **Hold Up/Down scans with the knob on Volume or Zone** (Regula u118). While a key set to **Selector toggle** has put
+  the knob on Volume or Zone, **Up** and **Down** on Home follow the knob, and a hold did nothing. A hold now does
+  what **Settings > Keys > Hold Up/Down** says, as with the knob on Channel: with **Scan**, it starts or stops a scan.
+  This matters most on a radio whose only Up and Down are the hand mic's keys. Dual watch is unchanged.
 
 ## v0.7.1, December 4, 2026
 
