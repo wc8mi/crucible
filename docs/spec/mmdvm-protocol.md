@@ -412,6 +412,26 @@ ACK and ignore them even without FM, so a misconfigured host still starts.
 D-Star, YSF, P25, NXDN, M17 and POCSAG data: NAK 2 (M17 data: see [hotspot-m17.md](hotspot-m17.md) in
 `CONFIG_HOTSPOT_M17` builds; NXDN data: [hotspot-nxdn.md](hotspot-nxdn.md) in `CONFIG_HOTSPOT_NXDN` builds).
 
+### 2.15 The transmit guard
+
+A radio made for push-to-talk is not made for a hotspot's or a repeater's duty cycle. The simplex engine, the SFR
+(sfr.md) and the raw air modes ([hotspot-air.md](hotspot-air.md), M17) are held to the same limits. The split duplex
+TX half keeps its own guard ([split-duplex.md](split-duplex.md) 5.6) and keys nothing while this one's cool-down runs.
+
+| Limit | Default | What |
+|---|---|---|
+| Power cap | 64 (about 25 %: the lowest step on most boards) | SET_FREQ's RF level (2.7) is capped, FF too. The split TX half's own cap applies under it, never above it |
+| Longest key-up | 180 s | One key-up (an SFR's hang included) is cut off after it: the transmission is aborted and what is queued dropped. The SFR stops; a raw air mode closes its session and keeps the radio |
+| Duty budget | 50 % over 600 s | A bucket fills while keyed and drains at the budget's share of the time. It holds 600 s of continuous transmission less what drains in that time, so key-ups shorter than the limit above with short gaps still use it up, and a duty under 50 % never does. Full: cut off as above |
+| Cool-down | 20 s, and until the bucket is half empty | After a cut-off: host DMR and M17 frames are NAKed with 2, GET_STATUS shows no space in any mode, SEND_CWID keys nothing, the SFR does not repeat or turn on (a retune or SET_CONFIG included), and a raw air mode keys nothing but still gives the radio back. What is heard still goes up |
+
+A board gives its own limits from a test on a dummy load at repeater duty (`board_t.hotspot_power_cap`,
+`hotspot_max_key_s`, `hotspot_cooldown_s`, `hotspot_duty_pct`, `hotspot_duty_window_s`; 0 = the default; a duty of
+100 % is no duty limit); its hardware page records the test. The debug link shows `hs.cooling`, `hs.guard_trips`,
+`hs.guard_duty_trips` and `hs.duty_fill` (the bucket, 0-100 %; debuglink.md, section 5). The guard runs only while the
+hotspot does: a cool-down and the bucket carry over to the next session, and a cool-down that ran out in between ends
+at its first poll. A host that keeps a repeater up for long hangs should drop the key between calls.
+
 ## 3. Handshake and timing
 
 ### 3.1 Standard host startup

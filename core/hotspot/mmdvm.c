@@ -395,6 +395,9 @@ static void get_status(void)
 		ext_prio->space(&slot1, &slot2);	// a split TX half: both slots' space (split-duplex.md 4.1)
 	}
 #endif
+	if (hotspot_guard_cooling()) {
+		slot1 = slot2 = 0;	// the transmit guard's cool-down: whichever mode said otherwise (mmdvm-protocol.md 2.15)
+	}
 	p[0] = modes & modes_known();
 	p[1] = state;
 	p[2] = flags;

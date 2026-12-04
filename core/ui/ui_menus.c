@@ -6401,6 +6401,37 @@ static void about_support(sbuf_t *b)
 }
 #endif
 
+#ifndef RFOUNDRY_PRESET
+#define RFOUNDRY_PRESET "full"		// the host tests: the normal image
+#endif
+
+// A release variant's image (the Makefile's RFOUNDRY_PRESET, the debug link's preset=): a line under the version that
+// says which (ADR 013 D5). The normal image (full), a custom build and an unknown one say nothing; a variant without a
+// name here shows its id
+static void about_preset(sbuf_t *b)
+{
+	static const struct {
+		const char *id;
+		tr_id_t name;
+	} names[] = {
+		{ "repeater", TRN(ABOUT_VALUE_PRESET_REPEATER, "Repeater build") },
+	};
+
+	if (!strcmp(RFOUNDRY_PRESET, "full") || !strcmp(RFOUNDRY_PRESET, "custom") || !strcmp(RFOUNDRY_PRESET, "unknown")) {
+		return;
+	}
+	for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) {
+		if (!strcmp(names[i].id, RFOUNDRY_PRESET)) {
+			sb_str(b, tr(names[i].name));
+			sb_chr(b, '\n');
+			return;
+		}
+	}
+	sb_str(b, TR(ABOUT_BODY_PRESET, "Variant: "));
+	sb_str(b, RFOUNDRY_PRESET);
+	sb_chr(b, '\n');
+}
+
 static const char *about_text(void)
 {
 	static char t[ABOUT_TEXT_MAX];
@@ -6416,6 +6447,7 @@ static const char *about_text(void)
 		sb_str(&b, RFOUNDRY_RELEASE);
 		sb_chr(&b, '\n');
 	}
+	about_preset(&b);
 	sb_str(&b, TR(ABOUT_BODY_BUILD, "Build: "));
 	sb_str(&b, RFOUNDRY_GIT);
 	// the commit's date (UTC; a dirty build's: the build's), which the web editor's update notice compares with a

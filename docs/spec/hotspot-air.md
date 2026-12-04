@@ -90,6 +90,7 @@ again. SET_FREQ and the end of the hotspot close the session too.
 | Queue empty mid-transmission | Fill frames while the air can spare them, up to `hang_frames`, then off. "Can spare": less than the provider's lead and one chunk is queued, counted in the provider's symbols (twice the profile's on a provider that sends each symbol twice, `air_session_tx_lead`) |
 | End frame with nothing behind | Off at once after it |
 | SET_MODE 00, DMR_ABORT | Nothing new goes out; the frame on air ends the transmission, the rest is dropped |
+| Transmit guard | The hotspot's ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15): a key-up past its limit or its duty budget closes the session and drops the queue; in the cool-down frames get NAK 2, the space is 0 and nothing keys up, while the mode still takes or gives back the radio as SET_MODE asks |
 
 ## 6. Air to host
 
