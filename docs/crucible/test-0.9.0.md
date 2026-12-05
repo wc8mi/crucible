@@ -33,6 +33,16 @@ rows of the 0.8.0 cards; this sheet adds the 0.9.0 cards only.
 |---|---|---|---|---|---|
 | 1 | u97 | A zone with FM channels you know are empty, squelch 5; start a zone scan and let it run a minute | A reading, not a pass: does the noise on an empty FM stop clear the squelch line plus 6 dB? The level 5 open line is 52 (64 minus 3 per level over 1). Same row as 0.8.0 MD-9600 row 1: do it once | `noise`, `rssi_dbm`, `squelch`, `sql_close`; `scan.t_same`, `scan.t_change`, `scan_phase`. The one tethered item: read `view` while the scan sits on an empty stop | RX |
 
+## DM-32 or another radio: Last caller scan display (u148)
+
+Use a zone with FM and DMR channels and leave Scan resume on Carrier.
+
+| # | Do | Expect | Mark |
+|---|---|---|---|
+| 1 | Check **Settings > Display > Scan display**, switch from **Traditional** to **Last caller**, then start a zone scan | Home shows **Scanning**. **# > 4** leaves the scan running and says **No calls heard yet**. Press **Back** to close the menu | RX |
+| 2 | Let the scan stop for an FM signal, then a DMR call. Wait for the scan to move on after each | The usual receive display appears during each call. **Last heard** then shows the FM channel on its own, or the DMR channel and caller | RX |
+| 3 | While it is checking other channels, press **# > 4**. Then start another zone scan | The radio stops on the recorded channel without transmitting. A new scan starts with an empty **Last heard** display and the jump unavailable | RX |
+
 ## Any one radio: DMR talkgroups (u78, ADR 010)
 
 A DMR channel on a repeater whose RX group list holds two or more talkgroups (for example TG 51 and 52), and one on a

@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.9.0, not released yet
 
+- **Last caller scan display** (Regula u148). Settings > Display > Scan display offers **Traditional** and
+  **Last caller**. Last caller keeps the most recent channel and digital caller visible while the zone scan
+  continues. In either display, **# > Go to last heard channel** stops the scan and selects that channel.
+
 - **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each
   key the radio lets you assign, a press and a long press. The rows are the keys of the radio connected, else of the
   radio the codeplug is made for, else of the radio picked there. Each list offers only what that radio's firmware has.

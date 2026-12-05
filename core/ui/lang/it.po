@@ -1798,7 +1798,7 @@ msgctxt "HUB_VALUE_NEW"
 msgid " new"
 msgstr " nuovi"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HUB_VALUE_SCANNING"
 msgid "Scanning"
 msgstr "Scansione"
@@ -4654,6 +4654,16 @@ msgid "Idle steps"
 msgstr "Passi libero"
 
 #: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_TRADITIONAL"
+msgid "Traditional"
+msgstr "Tradizionale"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_LAST_CALLER"
+msgid "Last caller"
+msgstr "Ultimo chiamante"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Luminosità"
@@ -4692,6 +4702,11 @@ msgstr "Riga suggerim."
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"
 msgid "RX audio levels"
 msgstr "Livelli audio RX"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_DISPLAY"
+msgid "Scan display"
+msgstr "Vista scansione"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -5732,6 +5747,11 @@ msgstr "Resta qui"
 msgctxt "SCAN_ROW_ALWAYS_SKIP"
 msgid "Always skip"
 msgstr "Salta sempre"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD"
+msgid "{Go to last heard channel|Go to last heard}"
+msgstr "{Vai all'ultimo canale ricevuto|Ultimo canale RX}"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
@@ -6832,6 +6852,11 @@ msgstr "via"
 msgctxt "CALL_DSTAR_DIRECT"
 msgid "Direct"
 msgstr "Diretto"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "Ultima ricezione"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"

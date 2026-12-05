@@ -2187,6 +2187,21 @@ static void ptt(bool down)
 }
 void radio_req_ptt(bool down) { ptt(down); }
 
+#if CONFIG_SCAN
+static void scan_rx_start(uint32_t id, const char *caller)
+{
+	if (view.scan != SCAN_ZONE)
+		return;
+	view.scan_phase = SCAN_PH_HOLD;
+	view.scan_heard.number = view.channel_number;
+	view.scan_heard.pos = view.zone_pos;
+	view.scan_heard.mode = view.ch.mode;
+	view.scan_heard.caller_id = id;
+	str_copy(view.scan_heard.channel, sizeof view.scan_heard.channel, view.ch.name);
+	str_copy(view.scan_heard.caller, sizeof view.scan_heard.caller, caller);
+}
+#endif
+
 static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 {
 	view.state = RS_RX;
@@ -2203,6 +2218,9 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
 	rx_on = true;
+#if CONFIG_SCAN
+	scan_rx_start(src, view.dmr.call.src_name);
+#endif
 	if (!group) {
 		ui_event_t ev;
 		memset(&ev, 0, sizeof ev);
@@ -2223,6 +2241,8 @@ static void rx_end(void)
 	view.dmr.last_ms = now_ms;
 	view.state = RS_IDLE;
 	view.dmr.state = RDMR_IDLE;
+	if (view.scan == SCAN_ZONE)
+		view.scan_phase = SCAN_PH_RESUME;
 	view.dmr.alias[0] = 0;
 	view.last_rx_ms = now_ms;
 	// The reply window: PTT answers on their talkgroup (or them, privately)
@@ -2622,6 +2642,11 @@ bool ui_svc_scan(bool on)
 	if (on && !view.vfo && view.zone_index == CODEPLUG_ZONE_ALL)
 		return true;	// as the radio core (scan_start): no zone scan in All channels, the request is dropped
 	view.scan = on ? (view.vfo ? 2 : 1) : 0;	// scan_kind_t: zone, VFO
+#if CONFIG_SCAN
+	view.scan_phase = SCAN_PH_LISTEN;
+	if (on)
+		memset(&view.scan_heard, 0, sizeof view.scan_heard);
+#endif
 	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
 	return true;
@@ -2705,6 +2730,15 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		board.radio->fm_rx_level(hal_fm_rx_level(board.radio, value));		// as ui_svc_radio.c
 }
 bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
+#if CONFIG_SCAN
+void ui_svc_scan_last_heard(void)
+{
+	if (view.scan == SCAN_ZONE && view.scan_heard.number != 0) {
+		ui_svc_scan(false);
+		radio_req_zone_pos(view.scan_heard.pos);
+	}
+}
+#endif
 // Dual watch as the radio core does it with a receiver per channel: the view stays on the selected channel (the
 // keys act on it); `tune:a` / `tune:b` move it to a channel, as the alternating receiver does when a call holds it
 // Each channel keeps its changes for now while the receiver is on the other (as radio_sm.c's dual_keep)
@@ -3436,6 +3470,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SCAN_DELAY_MS - UI_SET_RAM_COUNT] = RADIO_SCAN_DELAY_MS;	// the radio core's default
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
+	sim_late[UI_SET_SCAN_DISPLAY - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
 	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
@@ -4120,6 +4155,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "scan_delay") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DELAY_MS));
 	else if (strcmp(key, "scan_resume") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_RESUME));
 	else if (strcmp(key, "scan_hold") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_HOLD_S));
+	else if (strcmp(key, "scan_display") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DISPLAY));
 	else if (strcmp(key, "radio_tot") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tot_s);
 	else if (strcmp(key, "radio_backlight") == 0) snprintf(got, sizeof got, "%ld", (long)sim_rec.backlight_s);
 	else if (strcmp(key, "count") == 0) snprintf(got, sizeof got, "%u", s.count);
@@ -4347,6 +4383,21 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_SCAN
+	if (strcmp(t, "scandisplay") == 0 && arg != NULL) {
+		int32_t value = strcmp(arg, "last") == 0;
+		ui_svc_setting_set(UI_SET_SCAN_DISPLAY, value);
+		ui_apply_setting(UI_SET_SCAN_DISPLAY, value);
+		return true;
+	}
+	if (strcmp(t, "scanhop") == 0 && arg != NULL && view.scan == SCAN_ZONE) {
+		// Move the scan to the next position supplied by the flow, after the resume wait.
+		radio_req_zone_pos((uint16_t)(atoi(arg) - 1));
+		view.scan_phase = SCAN_PH_LISTEN;
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "scanhold") == 0 && arg != NULL) {	// the debug link's SETTING 7
 		if (!ui_svc_setting_set(UI_SET_SCAN_HOLD_S, atoi(arg))) {
 			snprintf(err, len, "scanhold: out of range, %s", arg);
@@ -4996,12 +5047,17 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "fmrx") == 0) {		// an FM signal opens the squelch; fmrxend closes it
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
+#if CONFIG_SCAN
+		scan_rx_start(0, "");
+#endif
 		changed();
 		advance(300);
 		return true;
 	}
 	if (strcmp(t, "fmrxend") == 0) {
 		view.state = RS_IDLE;
+		if (view.scan == SCAN_ZONE)
+			view.scan_phase = SCAN_PH_RESUME;
 		view.last_rx_ms = now_ms;
 		changed();
 		advance(200);

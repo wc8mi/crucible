@@ -8232,6 +8232,12 @@ static const set_item_t s_sigtones[] = {
 	ACTION(TRN(SIG_ROW_IDLE_STEPS, "Idle steps"), "signaling chain frequency length pitch channel free", SA_SIG_IDLE),
 };
 #endif
+#if CONFIG_SCAN
+static const int16_t v_scan_display[] = { 0, 1 };
+static const tr_id_t n_scan_display[] = {
+	TRN(SCAN_DISPLAY_VALUE_TRADITIONAL, "Traditional"), TRN(SCAN_DISPLAY_VALUE_LAST_CALLER, "Last caller"),
+};
+#endif
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
@@ -8249,6 +8255,10 @@ static const set_item_t s_display[] = {
 #endif
 #if CONFIG_RX_AGC
 	TOGGLE(TRN(SET_LABEL_RX_AUDIO_LEVELS, "RX audio levels"), "receive input output AGC dBFS", UI_SET_RX_AUDIO_LEVELS),
+#endif
+#if CONFIG_SCAN
+	LIST(TRN(SET_LABEL_SCAN_DISPLAY, "Scan display"), "scanning last caller", UI_SET_SCAN_DISPLAY, v_scan_display,
+		n_scan_display),
 #endif
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
@@ -10742,16 +10752,30 @@ static const ui_scr_def_t picker_screen = {
 
 // ======================= Scan: what to do with the channel that stopped it =======================
 
-static uint16_t scan_count(void) { return 3; }
+static uint16_t scan_count(void)
+{
+	return CONFIG_SCAN && ui_view()->scan == SCAN_ZONE ? 4 : 3;
+}
+
+static const char *scan_hint(void)
+{
+	return scan_count() == 4 ? TR(HINT_1_4_PICK_BACK, "1-4 pick  Back") : TR(HINT_1_3_PICK_BACK, "1-3 pick  Back");
+}
 
 static void scan_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(SCAN_ROW_SKIP_FOR_NOW, "Skip channel for now"),
-		TRN(SCAN_ROW_STAY_HERE, "Stay here"), TRN(SCAN_ROW_ALWAYS_SKIP, "Always skip") };
+		TRN(SCAN_ROW_STAY_HERE, "Stay here"), TRN(SCAN_ROW_ALWAYS_SKIP, "Always skip"),
+		TRN(SCAN_ROW_GO_LAST_HEARD, TEXT_ALT_OPEN "Go to last heard channel"
+			TEXT_ALT_NEXT "Go to last heard" TEXT_ALT_CLOSE) };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == 2)
 		it->flags |= UI_ITEM_DIM;
+#if CONFIG_SCAN
+	if (i == 3 && ui_view()->scan_heard.number == 0)
+		it->flags |= UI_ITEM_DIM;
+#endif
 }
 
 static void scan_select(uint16_t i, bool hold)
@@ -10766,14 +10790,21 @@ static void scan_select(uint16_t i, bool hold)
 		ui_st.scanning = false;
 		ui_go_home();
 		ui_toast(TR(SCAN_TOAST_STOPPED_HERE, "Scan stopped here"));
-	} else {
+	} else if (i == 2) {
 		ui_toast(TR(SCAN_TOAST_LISTS_USE_QDMR, "Edit scan lists in qdmr"));
+#if CONFIG_SCAN
+	} else if (ui_view()->scan == SCAN_ZONE && ui_view()->scan_heard.number != 0) {
+		ui_svc_scan_last_heard();
+		ui_go_home();
+	} else {
+		ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
+#endif
 	}
 }
 
 static const ui_scr_def_t scan_screen = {
-	.name = "scan", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(WORD_SCAN, "Scan"),
-	.hint = TRN(HINT_1_3_PICK_BACK, "1-3 pick  Back"),
+	.name = "scan", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(WORD_SCAN, "Scan"),
+	.hint_fn = scan_hint,
 	.count = scan_count, .item = scan_item, .select = scan_select,
 };
 

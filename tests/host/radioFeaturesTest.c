@@ -1459,6 +1459,8 @@ static void test_zone_scan(void)
 	// Nothing heard: every usable channel in turn, skipping the scan-skip one and the empty slot
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1);
+	req(RREQ_SCAN, RSCAN_LAST_HEARD);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && sm.view.scan_heard.number == 0);
 	uint16_t seen[12];
 	int n = 0;
 	seen[n++] = sm.view.zone_pos;
@@ -1478,6 +1480,9 @@ static void test_zone_scan(void)
 		run(25);
 	}
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX && hw.audio);
+	CHECK(sm.view.scan_heard.number == sm.view.channel_number && sm.view.scan_heard.pos == 4 &&
+	      strcmp(sm.view.scan_heard.channel, "Other") == 0 && sm.view.scan_heard.caller_id == 0 &&
+	      sm.view.scan_heard.caller[0] == '\0');
 	run(10000);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);	// carrier mode: stays while it lasts
 	// The signal ends: the resume delay, then on
@@ -1486,6 +1491,7 @@ static void test_zone_scan(void)
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_RESUME);
 	run(700);
 	CHECK(sm.view.zone_pos != 4);
+	CHECK(sm.view.scan_heard.pos == 4 && strcmp(sm.view.scan_heard.channel, "Other") == 0);
 
 	// Nuisance delete: back on Other, delete it, it is never visited again
 	hw.sig[0].hz = 145500000;
@@ -2416,7 +2422,8 @@ static void test_scan_mixed_frequency(void)
 	for (int how = CALL; how <= FM_SIGNAL; how++) {
 		start();
 		all_dmr();
-		add(7, "Mixed", 438500000, RADIO_MODE_FM);	// position 6: FM on the DMR channel's frequency (position 5)
+		// Position 6 is FM with the same name and receive frequency as the DMR record at position 5.
+		add(7, chans[6].name, 438500000, RADIO_MODE_FM);
 		signal_on(0, 438500000, 30, no_tone);
 		if (how != FM_SIGNAL) {
 			hw.sig[0].tdma = true;
@@ -2432,27 +2439,40 @@ static void test_scan_mixed_frequency(void)
 		}
 		req(RREQ_SCAN, RSCAN_ZONE);
 		bool fm_held = false, dmr_held = false;
+		bool fm_recorded = false;
 		uint32_t fm_ms = 0;
 		for (int i = 0; i < 160; i++) {
 			run(25);
 			bool hold = sm.view.scan_phase == SCAN_PH_HOLD || sm.view.scan_phase == SCAN_PH_RESUME;
 			fm_held |= hold && sm.view.zone_pos == 6;
 			dmr_held |= hold && sm.view.zone_pos == 5 && sm.view.dmr.state == RDMR_RX;
+			fm_recorded |= sm.view.scan_heard.number == 7;
 			fm_ms = hold && sm.view.zone_pos == 6 ? fm_ms + 25 : 0;
 		}
 		if (how == FM_SIGNAL) {
 			// Held on the FM stop to the end, after one check of the DMR channel
-			CHECK(!dmr_held && fm_ms >= 3000 && sm.view.zone_pos == 6);
+			CHECK(!dmr_held && fm_ms >= 3000 && sm.view.zone_pos == 6 && fm_recorded);
 		} else {
 			if (fm_held || !dmr_held) {
 				printf("  mixed frequency, %s: FM stop held %d, DMR call held %d\n",
 				       how == CALL ? "call" : "hear all", fm_held, dmr_held);
 			}
-			CHECK(!fm_held && dmr_held && sm.view.zone_pos == 5);
+			CHECK(!fm_held && !fm_recorded && dmr_held && sm.view.zone_pos == 5);
+			CHECK(sm.view.scan_heard.number == 6 && sm.view.scan_heard.caller_id == 9995555);
 		}
-		req(RREQ_SCAN, RSCAN_STOP);
+		uint16_t heard_pos = sm.view.zone_pos;
 		air.on = false;
 		hw.sig[0].hz = 0;
+		for (int i = 0; i < 320 && sm.view.zone_pos == heard_pos; i++) {
+			run(25);
+		}
+		CHECK(sm.view.zone_pos != heard_pos && sm.view.scan_heard.pos == heard_pos);
+		req(RREQ_SCAN, RSCAN_LAST_HEARD);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == heard_pos &&
+		      sm.view.channel_number == heard_pos + 1 && hw.tx_calls == 0);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_heard.number == 0);
+		req(RREQ_SCAN, RSCAN_STOP);
 	}
 }
 

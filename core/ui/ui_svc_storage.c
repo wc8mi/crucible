@@ -399,6 +399,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(pos_send_s);
 	case UI_SET_LANGUAGE:
 		return (int32_t)((uint8_t)SETTINGS_FIELD(lang[0]) << 8 | (uint8_t)SETTINGS_FIELD(lang[1]));
+#if CONFIG_SCAN
+	case UI_SET_SCAN_DISPLAY:
+		return SETTINGS_FIELD(scan_last_caller);
+#endif
 	case UI_SET_LARGE_TEXT:
 	case UI_SET_HINTS:
 	case UI_SET_MESSAGE_TONE:
@@ -812,6 +816,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return value == 0 || value == 1;
 #endif
 #if CONFIG_SCAN
+	case UI_SET_SCAN_DISPLAY:
+		if (value != 0 && value != 1)
+			return false;
+		st = settings_begin();
+		st->scan_last_caller = (uint8_t)value;
+		settings_end(hal_millis());
+		return true;
 	case UI_SET_SCAN_DELAY_MS:	// as those, in range only: the menu offers 1 to 15 s, a value past the most is refused
 		return value >= 0 && value <= (int32_t)RADIO_SCAN_DELAY_MAX_MS;
 	case UI_SET_SCAN_RESUME:
