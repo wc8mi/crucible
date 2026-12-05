@@ -70,7 +70,7 @@ The Upstream sync workflow does this every Monday and opens a pull request, or a
 
 ```
 tools/crucible_sync.sh        # fetches upstream, merges into sync/upstream-<date>-<hash>; pushes nothing
-JOBS=8 tools/ci.sh            # ends with "all checks passed"
+JOBS=8 python3 tools/crucible_ci.py   # ends with "all runs passed"
 ```
 
 The script keeps files Crucible deleted deleted (RadioFoundry's workflows, the feature and radio request forms) when
@@ -115,11 +115,23 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
-Locally, `JOBS=8 uv run --no-project --with pytest --with pyserial --with numpy tools/ci.sh` runs the same with
-Crucible's boards. Without pytest or numpy the python step fails; `RFOUNDRY_CI_ALLOW_SKIP=1` lets the HIL steps skip
-instead. C-SKY boards build through `tools/docker/csky-toolchain/run.sh tools/ci.sh ...` on the build host. A bare
-ci.sh without `csky-elf-gcc` skips them and still prints "all checks passed": check each board's `ok` line. Listening
-tests on the radios go in the bring-up records (`tools/bringup.py`); recordings are never committed.
+Locally, `JOBS=8 python3 tools/crucible_ci.py` (Arm toolchain on `PATH`, Docker for C-SKY) runs it all on the build
+host as three runs side by side, each in its own build tree: the checks (every `tools/ci.sh` step but firmware, under
+uv, `build/ci`), the Arm boards' firmware (`build/ci-arm`) and the C-SKY boards' firmware in
+`tools/docker/csky-toolchain/run.sh` (`build/ci-csky`). It fails unless all pass and each board selected has an `ok`
+line (a bare ci.sh without `csky-elf-gcc` skips those boards and still prints "all checks passed"). Its options are
+ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`. Listening tests on the radios go in the bring-up records
+(`tools/bringup.py`); recordings are never committed.
+
+**When to run what.** CI runs once per release, and a fix is checked where it is made (Dave, 2026-12-04):
+
+| When | Run |
+|---|---|
+| A pull request into a release branch or `main` that changes firmware | `crucible_ci.py --board <each board it touches> --steps host,python,firmware`: the full matrix of those boards, so the release gate confirms instead of discovering. A change to shared code (`core/`, `drivers/`, `platform/`) touches every board |
+| A docs, site or tools change | `crucible_ci.py --steps python` (and `--steps host` for a test change) |
+| The release gate | `crucible_ci.py` once on the release branch's tip |
+| A failure at the gate, fixed by a narrow change | Only what the fix touches: the board's `--steps firmware`, plus `host` when tests or shared code changed. Not the whole gate again |
+| `main` after the release branch merges | Nothing, when its tree is the tested tip's ([Merging RadioFoundry](#merging-radiofoundry) still runs the full gate after an upstream merge) |
 
 ## Build and package
 
