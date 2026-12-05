@@ -568,8 +568,8 @@ Fast step. A hold keeps its Hold Up/Down job on every knob job (Scan starts or s
 except with dual watch on, where it does nothing: a radio whose only arrows are a hand mic's has no other hold for a
 scan. On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
 their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
-zones there without such a key toasts "No knob on this radio". A radio with a knob keeps Up / Down on the channels
-whatever the selector does: the knob alone does that job (u142: a hand microphone's arrows changed the volume).
+zones there without such a key toasts "No knob on this radio". On a radio with a knob, Up / Down keep their configured
+Home job. With the default Channel setting, they change channels while the knob does the selector's job (u142).
 
 Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
 Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then

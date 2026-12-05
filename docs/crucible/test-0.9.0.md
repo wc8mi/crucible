@@ -36,13 +36,14 @@ rows of the 0.8.0 cards; this sheet adds the 0.9.0 cards only.
 ## Any one radio: DMR talkgroups (u78, ADR 010)
 
 A DMR channel on a repeater whose RX group list holds two or more talkgroups (for example TG 51 and 52), and one on a
-hotspot (your own Pi-Star or any MMDVM hotspot). Settings > Keys: set one key to Next talkgroup and one to Prev
-talkgroup; Settings > Keys > Knob: Talkgroups on a radio with a knob.
+hotspot (your own Pi-Star or any MMDVM hotspot). In Settings > Keys, set one key to Next talkgroup and one to Prev
+talkgroup. Set Knob to Talkgroups on a radio with a knob. Map a key to Call back before step 2. You can reuse one of
+the talkgroup keys after step 1.
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
-| 1 | u78 | On the repeater channel, press Next talkgroup, then Prev talkgroup; turn the knob on Talkgroups | The talk target steps through the RX group list only, in its order, and wraps; Home's talk line shows an arrow while the target is chosen for now | `dmr.target_id`, `dmr.target_manual` | RX |
-| 2 | u78 | Leave the target on TG 51. Wait for a group call on TG 52 (or have a second radio send one) | The call screen's talkgroup line is inverted; the hint reads "Call back: this TG" | `dmr.target_id` (still 51) | RX |
+| 1 | u78 | On the repeater channel, press Next talkgroup, then Prev talkgroup. Turn the knob on Talkgroups if the radio has a knob | The list starts with the channel's talkgroup, then follows the RX group list without duplicates. The selection wraps. Home's talk line shows an arrow while the target is chosen for now | `dmr.target_id`, `dmr.target_manual` | RX |
+| 2 | u78 | Leave the target on TG 51. Wait for a group call on TG 52 (or have a second radio send one) | The call screen's talkgroup line is inverted. On screens with room for the hint, it reads "Call back: this TG" | `dmr.target_id` (still 51) | RX |
 | 3 | u78 | During or just after that call, press Call back, then key up; press Call back a second time | The first press targets TG 52 and PTT goes there; the second press returns to the channel's talkgroup | `dmr.target_id`, `dmr.reply_active`, `dmr.reply_s` | TX-air |
 | 4 | u78 | On the hotspot channel, with Digital monitor on, let calls on other talkgroups play; then Call back to one | Each call not on the talk target is inverted, digital monitor too; Call back takes the last talkgroup heard | `dmr.hear_all`, `dmr.target_id` | TX-air |
 | 5 | u78 | During a group call on the talk target, then a private call (a second radio calls your ID) | The call screen shows its hint in the row above the receive meter: "PTT replies", or "MON: digital monitor" with Digital monitor on. On a radio with a small screen the meter keeps its row and the hint is not shown | `ui.screen`; `dmr.reply_active` | RX |

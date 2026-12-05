@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (2026-12-04, KF8S); revision 1 (2026-12-04, KF8S) |
+| Status | Accepted (2026-12-04, KF8S), revision 2 (D-STAR deferred) |
 | Date | 2026-12-03 |
 | Target | 0.8.0 |
 | Decides | Which radios run D-STAR DV and how, the voice codec, what comes from DM32-nxdn-p25 and what we write, the channel kind and codeplug fields, the Codeplug Editor, the switch and its flash, routing without our hotspot, and the tests |
