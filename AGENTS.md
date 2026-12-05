@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Notes for coding agents
 
@@ -84,6 +85,9 @@ python3 -m pytest tests/hil -v -rs   # HIL, radio only; every test skips without
 
 Boards on the `hrc7000` platform (C-SKY) need `csky-elf-gcc` (`tools/build-csky-toolchain.sh`); ci.sh reports them
 as skipped when it's missing.
+
+In a Crucible tree, run ci.sh as `uv run --no-project --with pytest --with pyserial --with numpy tools/ci.sh`. Without
+pytest or numpy the python step fails; `RFOUNDRY_CI_ALLOW_SKIP=1` lets the HIL steps skip instead.
 
 ## Where things are
 
