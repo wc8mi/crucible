@@ -997,6 +997,23 @@ static void test_copied_vfo_pages(void)
 	boot();
 	settings_read(&s);
 	CHECK(s.vfo_rx_hz == 434100000u && s.vfo_memory[0].mode == 0);
+
+	// A short third page can have a valid CRC and sequence, but only a full profile page is usable.
+	settings_get_stats(&st);
+	uint32_t seq = st.seq + 3u;
+	uint16_t slot = (uint16_t)(st.slot + 1u);
+	s.vfo_memory[0].mode = RADIO_MODE_M17 + 1u;
+	s.vfo_memory[0].rx_only = 1;
+	s.vfo_memory_stamp = (uint16_t)(0x8000u | (seq & 0x7FFFu));
+	put_record(&map, st.sector, slot, seq - 2u, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), 4,
+		   s.vfo_memory, true, true);
+	put_record(&map, st.sector, (uint16_t)(slot + 1u), seq - 1u, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+		   SETTINGS_PAGE_BYTES, (const uint8_t *)&s + SETTINGS_PAGE_BYTES, true, true);
+	put_record(&map, st.sector, (uint16_t)(slot + 2u), seq, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &s, true, true);
+	boot();
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_UPGRADED && s.vfo_memory[0].mode == 0 && !s.vfo_memory[0].rx_only);
 }
 
 // The payload is settings_t as in RAM, and layout 1 is frozen: fields are only appended (settings-store.md 3). A

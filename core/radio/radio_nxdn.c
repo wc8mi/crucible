@@ -12,6 +12,7 @@
 #include "nxdn/nxdn_engine.h"
 #include "nxdn/nxdn_codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "storage/storage.h"
 #include "codeplug/codeplug_tag.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
@@ -31,6 +32,8 @@ static const radio_nxdn_settings_t defaults = {
 };
 static radio_nxdn_settings_t set;
 static radio_nxdn_memory_t *vfo_memory;
+static radio_nxdn_settings_t vfo_active;	// RAM-only edits also use this copy
+static bool tuned_rate9600;
 static nxdn_engine_t *eng;		// while running
 static radio_nxdn_stats_t stats;
 static nxdn_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
@@ -45,16 +48,19 @@ void radio_nxdn_init(bool rate9600, uint8_t rx_ran, uint8_t tx_ran, uint16_t tg)
 	s.rx_ran = rx_ran;
 	s.tx_ran = tx_ran;
 	s.tx_dst = tg;
+	tuned_rate9600 = rate9600;
 	radio_nxdn_use_vfo_memory(NULL);
-	radio_nxdn_set_settings(&s);
+	radio_nxdn_set_settings(&s, false);
 	eng = NULL;
 }
 
-bool radio_nxdn_settings(radio_nxdn_settings_t *out)
+bool radio_nxdn_settings(radio_nxdn_settings_t *out, bool saved_vfo)
 {
-	const radio_nxdn_memory_t *m = __atomic_load_n(&vfo_memory, __ATOMIC_ACQUIRE);
-	*out = m != NULL ? m->settings : set;
-	return m != NULL;
+	storage_quick_lock();
+	bool copied = vfo_memory != NULL;
+	*out = copied ? (saved_vfo ? vfo_memory->settings : vfo_active) : set;
+	storage_quick_unlock();
+	return copied;
 }
 
 void radio_nxdn_default_settings(radio_nxdn_settings_t *out)
@@ -64,22 +70,36 @@ void radio_nxdn_default_settings(radio_nxdn_settings_t *out)
 
 void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory)
 {
-	__atomic_store_n(&vfo_memory, memory, __ATOMIC_RELEASE);
+	storage_quick_lock();
+	if (vfo_memory != memory) {
+		vfo_memory = memory;
+		if (memory != NULL)
+			vfo_active = vfo_memory->settings;
+	}
+	storage_quick_unlock();
 }
 
-void radio_nxdn_set_settings(const radio_nxdn_settings_t *s)
+void radio_nxdn_set_settings(const radio_nxdn_settings_t *s, bool save_vfo)
 {
-	radio_nxdn_settings_t *p = vfo_memory != NULL ? &vfo_memory->settings : &set;
-	*p = *s;
-	p->reserved = 0;
-	if (p->rx_ran > RADIO_NXDN_RAN_MAX)
-		p->rx_ran = NXDN_RAN_ANY;
-	if (p->tx_ran > RADIO_NXDN_RAN_MAX)
-		p->tx_ran = 1;
-	if (p->unit_id > RADIO_NXDN_UNIT_MAX)
-		p->unit_id = 0;	// the radio's own (nxdn_radio_unit_id)
-	if (p->tx_dst == 0 && (vfo_memory == NULL || p->unit_call))
-		p->tx_dst = defaults.tx_dst;	// only a copied RAN-only group uses destination 0
+	radio_nxdn_settings_t value = *s;
+	value.reserved = 0;
+	if (value.rx_ran > RADIO_NXDN_RAN_MAX)
+		value.rx_ran = NXDN_RAN_ANY;
+	if (value.tx_ran > RADIO_NXDN_RAN_MAX)
+		value.tx_ran = 1;
+	if (value.unit_id > RADIO_NXDN_UNIT_MAX)
+		value.unit_id = 0;	// the radio's own (nxdn_radio_unit_id)
+	if (value.tx_dst == 0 && (vfo_memory == NULL || value.unit_call))
+		value.tx_dst = defaults.tx_dst;	// only a copied RAN-only group uses destination 0
+	storage_quick_lock();
+	if (vfo_memory != NULL) {
+		vfo_active = value;
+		if (save_vfo)
+			vfo_memory->settings = value;
+	} else {
+		set = value;
+	}
+	storage_quick_unlock();
 }
 
 uint32_t radio_nxdn_fit(bool rate9600)
@@ -110,16 +130,8 @@ bool radio_nxdn_receives(const channel_t *ch, uint16_t number)
 		return slow != 0;	// the rate doesn't matter: no channel record to read
 	if (number != 0 && nxdn_conv_load(number, ch, &cc))
 		return cc.conv.rate9600 ? fast != 0 : slow != 0;
-	radio_nxdn_settings_t p;
-	radio_nxdn_settings(&p);
-	return p.rate9600 ? fast != 0 : slow != 0;
-}
-
-bool radio_nxdn_memory_fits(const channel_t *ch, uint16_t number)
-{
-	nxdn_conv_cfg_t cc;
-	bool rate9600 = nxdn_conv_load(number, ch, &cc) ? cc.conv.rate9600 : set.rate9600;
-	return (radio_nxdn_fit(rate9600) & (AIR_FIT_RX | AIR_FIT_TX)) != 0;
+	bool rate9600 = number == 0 && vfo_memory != NULL ? vfo_active.rate9600 : set.rate9600;
+	return rate9600 ? fast != 0 : slow != 0;
 }
 
 // Digital monitor (radio_nxdn_monitor): every RAN and every call heard, whatever the channel says
@@ -163,7 +175,7 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		return;
 	}
 	const radio_nxdn_memory_t *m = number == 0 ? vfo_memory : NULL;
-	const radio_nxdn_settings_t *p = m != NULL ? &m->settings : &set;
+	const radio_nxdn_settings_t *p = m != NULL ? &vfo_active : &set;
 	c->rate9600 = p->rate9600;
 	c->rx_ran = p->rx_ran;
 	c->tx_ran = p->tx_ran;
@@ -264,6 +276,7 @@ bool radio_nxdn_begin(const channel_t *ch, uint16_t number)
 	radio_nxdn_end();
 	stats.begins++;
 	params_monitored(ch, number, &cfg);
+	tuned_rate9600 = cfg.rate9600;
 	eng = radio_air_engine_get(sizeof(nxdn_engine_t));
 	if (eng == NULL || board.air == NULL || nxdn_engine_fit(board.air, cfg.rate9600) == 0) {
 		eng = NULL;
@@ -369,7 +382,8 @@ static void settings_view(radio_nxdn_view_t *n)
 	n->rx_ran = s.rx_ran;
 	n->tx_ran = s.tx_ran;
 	n->talk = s.tx_dst;
-	n->fit = (uint16_t)radio_nxdn_fit(s.rate9600);
+	// Even if no engine started, report fit for the channel's requested rate.
+	n->fit = (uint16_t)radio_nxdn_fit(eng != NULL ? s.rate9600 : tuned_rate9600);
 	if (s.unit_call)
 		n->flags |= RADIO_NXDN_TALK_UNIT;
 	if (s.rate9600)
@@ -429,6 +443,12 @@ static bool nxdn_no_tx(void)
 
 static bool nxdn_tx_prepare(void)
 {
+	const radio_nxdn_memory_t *m = vfo_memory;
+	if (m != NULL && (m->system != CODEPLUG_SYSTEM_NONE || m->cipher != NXDN_CIPHER_NONE)) {
+		uint16_t own_id;
+		if (!nxdn_system_load(m->system, &own_id))
+			return false;
+	}
 	if (eng == NULL || !nxdn_engine_tx_prepare(eng))
 		return false;
 	ambeVoiceTxProfile(AMBE_TX_NXDN);	// its own leveling target (ambeVoice.h); begin() takes it

@@ -117,7 +117,7 @@ __attribute__((noinline)) bool ui_svc_vox(bool on)	// its copy of the settings s
 // Outside the DMR block: an FM-only build has a VFO too, and the weak stub would refuse every copy as "no VFO"
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
-	radio_vfo_copy_t r = radio_vfo_copy_check(&v->ch, v->channel_number, v->vfo);
+	radio_vfo_copy_t r = radio_vfo_copy_check(v);
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
 	}
@@ -199,7 +199,7 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 
 	if (dgid > RADIO_YSF_DGID_MAX)
 		return false;
-	radio_ysf_settings(&s);
+	radio_ysf_settings(&s, false);
 	if (chan == 0) {
 		s.tx_dgid = dgid;
 		s.rx_dgid = dgid;
@@ -207,7 +207,7 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 		s.temp_chan = chan;
 		s.temp_dgid = dgid;
 	}
-	radio_req_ysf_settings(&s);
+	radio_req_ysf_settings(&s, false);
 	return true;
 }
 
@@ -219,10 +219,10 @@ __attribute__((noinline)) bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)	//
 		return false;
 	if (chan == 0)
 		return ui_svc_setting_set(UI_SET_YSF_VOICE, voice);	// the VFO's sticks, as the Settings row
-	radio_ysf_settings(&s);
+	radio_ysf_settings(&s, false);
 	s.temp_voice_chan = chan;
 	s.temp_voice = voice;
-	radio_req_ysf_settings(&s);
+	radio_req_ysf_settings(&s, false);
 	return true;
 }
 
@@ -344,11 +344,13 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 	radio_nxdn_settings_t n;
 	uint16_t dst;
 
-	radio_nxdn_settings(&n);
+	bool copied = radio_nxdn_settings(&n, life == UI_TALK_DEFAULT);
 	if (life == UI_TALK_DEFAULT) {
-		n.tx_dst = (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
-		n.unit_call = false;
-		radio_req_nxdn_settings(&n);
+		if (!copied) {
+			n.tx_dst = (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+			n.unit_call = false;
+		}
+		radio_req_nxdn_settings(&n, false);
 		return true;
 	}
 	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_nxdn_talk_id(id, &dst))
@@ -357,7 +359,7 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 		return ui_svc_setting_set(UI_SET_NXDN_TG, dst);	// stored, and in force at once
 	n.tx_dst = dst;
 	n.unit_call = private_call;
-	radio_req_nxdn_settings(&n);
+	radio_req_nxdn_settings(&n, false);
 	return true;
 }
 #endif
@@ -371,11 +373,13 @@ static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
 	radio_p25_settings_t p;
 	uint32_t dst;
 
-	radio_p25_settings(&p);
+	bool copied = radio_p25_settings(&p, life == UI_TALK_DEFAULT);
 	if (life == UI_TALK_DEFAULT) {
-		p.tx_dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
-		p.unit_call = false;
-		radio_req_p25_settings(&p);
+		if (!copied) {
+			p.tx_dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+			p.unit_call = false;
+		}
+		radio_req_p25_settings(&p, false);
 		return true;
 	}
 	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_p25_talk_id(id, private_call, &dst))
@@ -386,7 +390,7 @@ static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
 		return ui_svc_setting_set(UI_SET_P25_TG, (int32_t)dst);	// stored, and in force at once
 	p.tx_dst = dst;
 	p.unit_call = private_call;
-	radio_req_p25_settings(&p);
+	radio_req_p25_settings(&p, false);
 	return true;
 }
 #endif

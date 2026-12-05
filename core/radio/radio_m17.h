@@ -99,8 +99,8 @@ bool radio_m17_take(channel_t *ch);
 bool radio_m17_receives(void);
 // Digital monitor (radio task): every CAN, whatever the settings in force say; the next apply takes it
 void radio_m17_monitor(bool on);
-bool radio_m17_settings(radio_m17_settings_t *out);		// true for a copied VFO, any task
-void radio_m17_set_settings(const radio_m17_settings_t *s);	// radio task
+bool radio_m17_settings(radio_m17_settings_t *out, bool saved_vfo);		// true for a copied VFO, any task
+void radio_m17_set_settings(const radio_m17_settings_t *s, bool save_vfo);	// radio task
 void radio_m17_memory_settings(const channel_t *ch, uint16_t number, radio_m17_settings_t *out);
 void radio_m17_use_vfo_memory(radio_m17_settings_t *memory);	// NULL to use the radio defaults
 // The parameters in force: false when the engine isn't running (diagnostics only)

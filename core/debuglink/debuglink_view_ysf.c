@@ -37,7 +37,7 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ysf.rid=%s\nysf.rid_weak=%u\nysf.callsign=%s\n", rid, weak, call);
 	// What the board's provider gives YSF (AIR_FIT_*: 1 receive, 2 transmit, 4 soft values, 32768 untested)
 	dl_text(t, "ysf.fit=%u\n", (unsigned)radio_ysf_fit());
-	radio_ysf_settings(&s);
+	radio_ysf_settings(&s, false);
 	dl_text(t, "ysf.tx_dgid=%u\nysf.rx_dgid=%u\nysf.run.tx_dgid=%u\nysf.run.rx_dgid=%u\n", s.tx_dgid, s.rx_dgid,
 		y->tx_dgid, y->rx_dgid);
 	// The voice mode (ysf_cp_voice_t) and deviation: the VFO's settings, and those in force (a stored channel's own)

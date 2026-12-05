@@ -508,7 +508,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		    p.tx_dst > (p.unit_call ? 0xFFFFFFu : 0xFFFFu)) {
 			return DL_ST_BAD_ARG;
 		}
-		radio_req_p25_settings(&p);
+		radio_req_p25_settings(&p, false);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -536,7 +536,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (n.unit_id > RADIO_NXDN_UNIT_MAX) {
 			return DL_ST_BAD_ARG;
 		}
-		radio_req_nxdn_settings(&n);
+		radio_req_nxdn_settings(&n, false);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -555,7 +555,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 #if CONFIG_YSF
 		radio_ysf_settings_t y;
-		radio_ysf_settings(&y);
+		radio_ysf_settings(&y, false);
 		y.tx_dgid = a[0];
 		y.rx_dgid = a[1];
 		y.temp_chan = 0;	// the DG-IDs given are in force at once: a quick DG-ID on a channel goes
@@ -570,7 +570,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (len >= 3)
 			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
 #endif
-		radio_req_ysf_settings(&y);
+		radio_req_ysf_settings(&y, false);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -600,7 +600,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			}
 			m.dest[i - 2] = (char)a[i];
 		}
-		radio_req_m17_settings(&m);
+		radio_req_m17_settings(&m, false);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -625,6 +625,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		case VFO_COPY_OK:
 			return DL_ST_OK;
 		case VFO_COPY_NO_MODE:
+		case VFO_COPY_NO_RATE:
 		case VFO_COPY_CHANNEL_TYPE:
 		case VFO_COPY_OUT_OF_BAND:
 			return DL_ST_REFUSED;

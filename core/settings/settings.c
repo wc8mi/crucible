@@ -476,10 +476,11 @@ settings_load_t settings_init(void)
 		uint16_t page1_bytes = 0;
 		// Second pass: each other page, the newest of it older than page 0 (an older firmware's save wrote
 		// page 0 alone: the page from before it, else the defaults)
+		bool same_save_stamp = false;
 		for (unsigned k = 1; k < SETTINGS_PAGES; k++) {
 			// A two-page save can follow a torn three-page save. The page 1 stamp says whether this save
 			// wrote a page 2, even when the torn page immediately precedes the committed ones in the ring.
-			if (k == VFO_MEMORY_PAGE && live.vfo_memory_stamp != vfo_memory_stamp(seq0))
+			if (k == VFO_MEMORY_PAGE && !same_save_stamp)
 				break;
 			bool found = false;
 			uint32_t qk = 0;
@@ -501,13 +502,15 @@ settings_load_t settings_init(void)
 			}
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				if (k == VFO_MEMORY_PAGE && qk != seq0 - k) {
+				if (k == VFO_MEMORY_PAGE && (qk != seq0 - k || nk != page_len(k))) {
 					whole = false;
 					continue;
 				}
 				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
 				if (k == 1) {
 					page1_bytes = nk;
+					same_save_stamp = qk == seq0 - 1u && nk == page_len(k) &&
+							  live.vfo_memory_stamp == vfo_memory_stamp(seq0);
 				}
 				whole = whole && nk == page_len(k) && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either

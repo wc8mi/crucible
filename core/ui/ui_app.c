@@ -1204,6 +1204,9 @@ static void copy_to_vfo(void)
 	case VFO_COPY_CHANNEL_TYPE:
 		ui_toast(TR(VFO_WHY_TRUNKED_CHANNEL, "Trunked channel"));
 		break;
+	case VFO_COPY_NO_RATE:
+		ui_toast(TR(VFO_WHY_NXDN_RATE_UNAVAILABLE, "NXDN rate unsupported"));
+		break;
 	case VFO_COPY_OUT_OF_BAND:
 		ui_toast(TR(VFO_WHY_OUTSIDE_BANDS, "VFO: frequency outside its bands"));
 		break;

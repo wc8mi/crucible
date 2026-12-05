@@ -69,6 +69,9 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
+#if CONFIG_AIR
+static uint32_t shared_vfo_target;
+#endif
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t shared_satellite_view;
 // A static for now, not pvPortMalloc: the RTOS heap holds every task stack and, where it is only the CPU RAM the statics
@@ -78,16 +81,16 @@ static satellite_service_t *const satellite_service = &satellite_service_state;
 static SemaphoreHandle_t satellite_lock;
 #endif
 #if CONFIG_P25
-static radio_p25_settings_t pending_p25;	// radio_req_p25_settings -> the radio task, under view_lock
+static struct { radio_p25_settings_t value; uint32_t target; bool save_vfo; } pending_p25;	// radio_req_p25_settings -> the radio task, under view_lock
 #endif
 #if CONFIG_NXDN
-static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the radio task, under view_lock
+static struct { radio_nxdn_settings_t value; uint32_t target; bool save_vfo; } pending_nxdn;	// radio_req_nxdn_settings -> the radio task, under view_lock
 #endif
 #if CONFIG_M17
-static radio_m17_settings_t pending_m17;	// radio_req_m17_settings -> the radio task, under view_lock
+static struct { radio_m17_settings_t value; uint32_t target; bool save_vfo; } pending_m17;	// radio_req_m17_settings -> the radio task, under view_lock
 #endif
 #if CONFIG_YSF
-static radio_ysf_settings_t pending_ysf;	// radio_req_ysf_settings -> the radio task, under view_lock
+static struct { radio_ysf_settings_t value; uint32_t target; bool save_vfo; } pending_ysf;	// radio_req_ysf_settings -> the radio task, under view_lock
 static struct { uint8_t cmd; uint32_t arg; char text[YSF_WX_TEXT_LEN + 1]; } pending_wx;	// radio_req_ysf_wx
 #endif
 #if CONFIG_AIR_RAW
@@ -179,6 +182,9 @@ static void publish(void)
 	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
+#if CONFIG_AIR
+	shared_vfo_target = radio_sm_vfo_target(&sm, sm.view.ch.mode);
+#endif
 #if CONFIG_SATELLITE_TLE
 	shared_satellite_view.tracking = sm.satellite_view;
 	shared_satellite_view.valid = sm.satellite_view.tracking && satellite_live.pass_valid;
@@ -319,39 +325,51 @@ static void radio_task(void *arg)
 					woken = true;
 #if CONFIG_P25
 				} else if (req.type == RREQ_P25_SET) {
-					radio_p25_settings_t p;
 					xSemaphoreTake(view_lock, portMAX_DELAY);
-					p = pending_p25;
+					radio_p25_settings_t p = pending_p25.value;
+					uint32_t target = pending_p25.target;
+					bool save_vfo = pending_p25.save_vfo;
 					xSemaphoreGive(view_lock);
-					radio_p25_set_settings(&p);
-					radio_sm_request(&sm, &req, hal_millis());
+					if (target == radio_sm_vfo_target(&sm, RADIO_MODE_P25)) {
+						radio_p25_set_settings(&p, save_vfo);
+						radio_sm_request(&sm, &req, hal_millis());
+					}
 #endif
 #if CONFIG_NXDN
 				} else if (req.type == RREQ_NXDN_SET) {
-					radio_nxdn_settings_t n;
 					xSemaphoreTake(view_lock, portMAX_DELAY);
-					n = pending_nxdn;
+					radio_nxdn_settings_t n = pending_nxdn.value;
+					uint32_t target = pending_nxdn.target;
+					bool save_vfo = pending_nxdn.save_vfo;
 					xSemaphoreGive(view_lock);
-					radio_nxdn_set_settings(&n);
-					radio_sm_request(&sm, &req, hal_millis());
+					if (target == radio_sm_vfo_target(&sm, RADIO_MODE_NXDN)) {
+						radio_nxdn_set_settings(&n, save_vfo);
+						radio_sm_request(&sm, &req, hal_millis());
+					}
 #endif
 #if CONFIG_M17
 				} else if (req.type == RREQ_M17_SET) {
-					radio_m17_settings_t m;
 					xSemaphoreTake(view_lock, portMAX_DELAY);
-					m = pending_m17;
+					radio_m17_settings_t m = pending_m17.value;
+					uint32_t target = pending_m17.target;
+					bool save_vfo = pending_m17.save_vfo;
 					xSemaphoreGive(view_lock);
-					radio_m17_set_settings(&m);
-					radio_sm_request(&sm, &req, hal_millis());
+					if (target == radio_sm_vfo_target(&sm, RADIO_MODE_M17)) {
+						radio_m17_set_settings(&m, save_vfo);
+						radio_sm_request(&sm, &req, hal_millis());
+					}
 #endif
 #if CONFIG_YSF
 				} else if (req.type == RREQ_YSF_SET) {
-					radio_ysf_settings_t y;
 					xSemaphoreTake(view_lock, portMAX_DELAY);
-					y = pending_ysf;
+					radio_ysf_settings_t y = pending_ysf.value;
+					uint32_t target = pending_ysf.target;
+					bool save_vfo = pending_ysf.save_vfo;
 					xSemaphoreGive(view_lock);
-					radio_ysf_set_settings(&y);
-					radio_sm_request(&sm, &req, hal_millis());
+					if (target == radio_sm_vfo_target(&sm, RADIO_MODE_YSF)) {
+						radio_ysf_set_settings(&y, save_vfo);
+						radio_sm_request(&sm, &req, hal_millis());
+					}
 				} else if (req.type == RREQ_YSF_WX) {
 					uint8_t wcmd;
 					uint32_t warg;
@@ -506,6 +524,9 @@ void radio_core_start(void)
 	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
+#if CONFIG_AIR
+	shared_vfo_target = radio_sm_vfo_target(&sm, sm.view.ch.mode);
+#endif
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
 #if CONFIG_HOTSPOT
@@ -760,11 +781,8 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	radio_vfo_copy_t r = VFO_COPY_NO_VFO;
 	if (view_lock != NULL) {
 		xSemaphoreTake(view_lock, portMAX_DELAY);
-		channel_t ch = shared_view.ch;
-		uint16_t number = shared_view.channel_number;
-		bool in_vfo = shared_view.vfo;
+		r = radio_vfo_copy_check(&shared_view);
 		xSemaphoreGive(view_lock);
-		r = radio_vfo_copy_check(&ch, number, in_vfo);
 	}
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
@@ -866,13 +884,15 @@ void radio_get_detour(radio_detour_view_t *d)
 }
 #endif
 #if CONFIG_P25
-void radio_req_p25_settings(const radio_p25_settings_t *s)
+void radio_req_p25_settings(const radio_p25_settings_t *s, bool save_vfo)
 {
 	if (view_lock == NULL) {
 		return;
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	pending_p25 = *s;
+	pending_p25.value = *s;
+	pending_p25.target = shared_view.ch.mode == RADIO_MODE_P25 ? shared_vfo_target : 0;
+	pending_p25.save_vfo = save_vfo;
 	xSemaphoreGive(view_lock);
 	post(RREQ_P25_SET, 0, pdMS_TO_TICKS(50));
 }
@@ -909,37 +929,43 @@ bool radio_req_codec_diagnostic(uint8_t command, bool agc, int8_t target_dbfs, u
 uint8_t radio_p25_parrot_state(void) { return parrot_request_state; }
 #endif
 #if CONFIG_NXDN
-void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
+void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, bool save_vfo)
 {
 	if (view_lock == NULL) {
 		return;
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	pending_nxdn = *s;
+	pending_nxdn.value = *s;
+	pending_nxdn.target = shared_view.ch.mode == RADIO_MODE_NXDN ? shared_vfo_target : 0;
+	pending_nxdn.save_vfo = save_vfo;
 	xSemaphoreGive(view_lock);
 	post(RREQ_NXDN_SET, 0, pdMS_TO_TICKS(50));
 }
 #endif
 #if CONFIG_M17
-void radio_req_m17_settings(const radio_m17_settings_t *s)
+void radio_req_m17_settings(const radio_m17_settings_t *s, bool save_vfo)
 {
 	if (view_lock == NULL) {
 		return;
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	pending_m17 = *s;
+	pending_m17.value = *s;
+	pending_m17.target = shared_view.ch.mode == RADIO_MODE_M17 ? shared_vfo_target : 0;
+	pending_m17.save_vfo = save_vfo;
 	xSemaphoreGive(view_lock);
 	post(RREQ_M17_SET, 0, pdMS_TO_TICKS(50));
 }
 #endif
 #if CONFIG_YSF
-void radio_req_ysf_settings(const radio_ysf_settings_t *s)
+void radio_req_ysf_settings(const radio_ysf_settings_t *s, bool save_vfo)
 {
 	if (view_lock == NULL) {
 		return;
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	pending_ysf = *s;
+	pending_ysf.value = *s;
+	pending_ysf.target = shared_view.ch.mode == RADIO_MODE_YSF ? shared_vfo_target : 0;
+	pending_ysf.save_vfo = save_vfo;
 	xSemaphoreGive(view_lock);
 	post(RREQ_YSF_SET, 0, pdMS_TO_TICKS(50));
 }

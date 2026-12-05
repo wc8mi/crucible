@@ -2013,7 +2013,7 @@ void radio_req_vfo_tx(uint32_t hz)
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
 	const channel_t *ch = &v->ch;
-	if (!CONFIG_VFO)
+	if (!CONFIG_VFO_FM && !CONFIG_VFO_DMR)
 		return VFO_COPY_NO_VFO;
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
@@ -2037,7 +2037,8 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 	}
 	retune();
 	vfo_rx_hz = v->ch.rx_hz;
-	vfo_tx_hz = v->ch.tx_hz && !v->ch.dmo ? v->ch.tx_hz : v->ch.rx_hz;
+	bool simplex = ch->dmo && (ch->mode == RADIO_MODE_FM || ch->mode == RADIO_MODE_DMR);
+	vfo_tx_hz = ch->tx_hz && !simplex ? ch->tx_hz : ch->rx_hz;
 	vfo_bw = v->ch.bw;
 	vfo_mode = v->ch.mode;
 	if (v->ch.mode == RADIO_MODE_DMR) {

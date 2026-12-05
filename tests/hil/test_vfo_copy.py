@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Copy memory channels to the VFO over the debug link without transmitting."""
 from contextlib import contextmanager
 from time import monotonic, sleep
@@ -20,15 +21,16 @@ def _find_channel(radio, mode):
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
     try:
-        dmrip = radio.view(["dmrip"])
-    except DebugLinkError:
-        dmrip = {}
-    if dmrip.get("dmrip.built") != "1":
-        skip("not_built", "detour support is needed to restore the original VFO")
-    try:
         return radio.find_channel(None, mode)
     except AssertionError:
         skip("state", f"no {mode.upper()} channel in any zone")
+
+
+def _has_detour(radio):
+    try:
+        return radio.view(["dmrip"]).get("dmrip.built") == "1"
+    except DebugLinkError:
+        return False
 
 
 @contextmanager
@@ -53,6 +55,34 @@ def _copied_vfo(radio):
         assert st["phase"] == "idle" and st["last"]["restored"], st
 
 
+@contextmanager
+def _fm_copy_without_detour(radio):
+    if radio.core().get("vfo_profile", "0") != "0":
+        skip("state", "the VFO has a copied profile that this build cannot restore without a detour")
+    if radio.view(["channel"]).get("ch.rx_only") == "1":
+        skip("state", "copying this receive-only channel creates a profile that needs a detour to restore")
+    channel = _channel(radio)
+    if channel["rx_hz"] != channel["tx_hz"]:
+        skip("state", "restoring a split frequency needs a detour")
+    link = radio.link
+    with radio.vfo_session():
+        before = _channel(radio)
+        if before["rx_hz"] != before["tx_hz"]:
+            skip("state", "restoring the existing split VFO needs a detour")
+        radio.leave_vfo()
+        try:
+            link.vfo_copy()
+            v = radio.wait_for(lambda v: v.get("vfo") == "1", what="the VFO opened")
+            assert v["temporary"] == "0" and v["channel_number"] == "0"
+            yield
+        finally:
+            if radio.core().get("vfo") != "1":
+                link.vfo(True)
+                radio.wait_for(lambda v: v.get("vfo") == "1", what="the VFO")
+            link.bandwidth(before["ch.bw"] == "25k")
+    radio.leave_vfo()
+
+
 @pytest.mark.feature("vfo")
 def test_copy_to_vfo(radio):
     if "VFO_FM" not in radio.features():
@@ -60,7 +90,8 @@ def test_copy_to_vfo(radio):
     pos = _find_channel(radio, "fm")
     chan = _channel(radio)
     link = radio.link
-    with _copied_vfo(radio):
+    copied = _copied_vfo if _has_detour(radio) else _fm_copy_without_detour
+    with copied(radio):
         now = _channel(radio)
         del now["channel_number"]
         assert now == {k: chan[k] for k in now}
@@ -79,6 +110,8 @@ def test_copy_to_vfo(radio):
 def test_copy_m17_to_vfo(radio):
     if radio.view(["m17"]).get("m17.built") != "1":
         skip("not_built", "built without M17")
+    if not _has_detour(radio):
+        skip("not_built", "detour support is needed to restore the original VFO")
     _find_channel(radio, "m17")
     chan = _channel(radio)
     before = radio.view(["m17"])

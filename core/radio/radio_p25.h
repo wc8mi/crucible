@@ -137,9 +137,9 @@ bool radio_p25_fits(void);
 // CONFIG_P25_TRUNK a trunked one (kind 3), becomes RADIO_MODE_P25 where the board runs P25 and its frequency allows a
 // digital mode. False: left as read (parked)
 bool radio_p25_take(channel_t *ch);
-bool radio_p25_settings(radio_p25_settings_t *out);	// true for a copied VFO, any task
+bool radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo);	// true for a copied VFO, any task
 void radio_p25_default_settings(radio_p25_settings_t *out);
-void radio_p25_set_settings(const radio_p25_settings_t *s);	// radio task (RREQ_P25_SET)
+void radio_p25_set_settings(const radio_p25_settings_t *s, bool save_vfo);	// radio task (RREQ_P25_SET)
 void radio_p25_memory_settings(const channel_t *ch, uint16_t number, uint32_t own_id, radio_p25_settings_t *out);
 void radio_p25_use_vfo_memory(radio_p25_settings_t *memory);
 // The engine's configuration for channel ch, stored at number (0: the VFO, or none): the one place P25 parameters come

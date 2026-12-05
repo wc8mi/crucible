@@ -13,6 +13,7 @@
 #include "ysf/ysf_codeplug.h"
 #include "ysf/ysf_id.h"
 #include "codeplug/codeplug_modes.h"
+#include "storage/storage.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
 #if CONFIG_YSF_VW
@@ -27,6 +28,7 @@ _Static_assert(RADIO_YSF_RID_LEN == YSF_RID_LEN && RADIO_YSF_CALL_LEN == YSF_CS_
 
 static radio_ysf_settings_t set;
 static radio_ysf_settings_t *vfo_memory;
+static radio_ysf_settings_t vfo_active;	// RAM-only edits also use this copy
 // Rooms: the command armed for the next transmission, and the node's last reply as published (the provider's task
 // writes it, any task reads it: wx_seq odd while it writes). The room list itself stays in the engine's parser
 // (ysf_wx_rx_t.out): it goes with the engine, as the page needs the YSF channel anyway
@@ -79,32 +81,48 @@ void radio_ysf_init(uint8_t voice, bool narrow)
 	rid_update();		// the chip's ID now; a fallback is worked out again at each begin, once the codeplug is read
 }
 
-bool radio_ysf_settings(radio_ysf_settings_t *out)
+bool radio_ysf_settings(radio_ysf_settings_t *out, bool saved_vfo)
 {
-	const radio_ysf_settings_t *p = __atomic_load_n(&vfo_memory, __ATOMIC_ACQUIRE);
-	*out = p != NULL ? *p : set;
-	return p != NULL;
+	storage_quick_lock();
+	bool copied = vfo_memory != NULL;
+	*out = copied ? (saved_vfo ? *vfo_memory : vfo_active) : set;
+	storage_quick_unlock();
+	return copied;
 }
 
 void radio_ysf_use_vfo_memory(radio_ysf_settings_t *memory)
 {
-	__atomic_store_n(&vfo_memory, memory, __ATOMIC_RELEASE);
+	storage_quick_lock();
+	if (vfo_memory != memory) {
+		vfo_memory = memory;
+		if (memory != NULL)
+			vfo_active = *vfo_memory;
+	}
+	storage_quick_unlock();
 }
 
-void radio_ysf_set_settings(const radio_ysf_settings_t *s)
+void radio_ysf_set_settings(const radio_ysf_settings_t *s, bool save_vfo)
 {
-	radio_ysf_settings_t *p = vfo_memory != NULL ? vfo_memory : &set;
-	*p = *s;
-	if (p->tx_dgid > RADIO_YSF_DGID_MAX)
-		p->tx_dgid = 0;
-	if (p->rx_dgid > RADIO_YSF_DGID_MAX)
-		p->rx_dgid = 0;
-	if (p->temp_dgid > RADIO_YSF_DGID_MAX)
-		p->temp_chan = 0;
-	if (p->voice > YSF_CP_VOICE_VD1)
-		p->voice = YSF_CP_VOICE_DN;
-	if (p->temp_voice > YSF_CP_VOICE_VD1)
-		p->temp_voice_chan = 0;
+	radio_ysf_settings_t value = *s;
+	if (value.tx_dgid > RADIO_YSF_DGID_MAX)
+		value.tx_dgid = 0;
+	if (value.rx_dgid > RADIO_YSF_DGID_MAX)
+		value.rx_dgid = 0;
+	if (value.temp_dgid > RADIO_YSF_DGID_MAX)
+		value.temp_chan = 0;
+	if (value.voice > YSF_CP_VOICE_VD1)
+		value.voice = YSF_CP_VOICE_DN;
+	if (value.temp_voice > YSF_CP_VOICE_VD1)
+		value.temp_voice_chan = 0;
+	storage_quick_lock();
+	if (vfo_memory != NULL) {
+		vfo_active = value;
+		if (save_vfo)
+			*vfo_memory = value;
+	} else {
+		set = value;
+	}
+	storage_quick_unlock();
 }
 
 uint32_t radio_ysf_fit(void)
@@ -162,10 +180,12 @@ void radio_ysf_callsign(const char *radio_name, char out[RADIO_YSF_CALL_LEN + 1]
 // Not from params: a dual watch look starts the other channel's engine, and the radio core leaves those out
 void radio_ysf_channel(uint16_t number)
 {
+	storage_quick_lock();
 	if (number != set.temp_chan)
 		set.temp_chan = 0;	// another channel (or the VFO): the quick DG-ID was for the one left
 	if (number != set.temp_voice_chan)
 		set.temp_voice_chan = 0;	// ... and the quick voice mode
+	storage_quick_unlock();
 }
 
 // The stored channel's DG-IDs, voice mode and deviation, including its quick overrides.
@@ -178,6 +198,7 @@ void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_s
 	if (ysf_chan_load(number, ch, &yc))
 		*p = (radio_ysf_settings_t){ .rx_dgid = yc.rx_dgid, .tx_dgid = yc.tx_dgid,
 					      .voice = yc.voice, .narrow = yc.narrow };
+	storage_quick_lock();
 	if (number == set.temp_chan)
 		p->rx_dgid = p->tx_dgid = set.temp_dgid;
 	if (number == set.temp_voice_chan) {
@@ -186,6 +207,7 @@ void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_s
 		else
 			p->voice = set.temp_voice;	// the quick voice mode, until another channel (ysf.md 5)
 	}
+	storage_quick_unlock();
 }
 
 static void params(const channel_t *ch, uint16_t number, const char *radio_name, ysf_engine_cfg_t *c)
@@ -194,7 +216,7 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 	bool weak;
 
 	if (number == 0)
-		radio_ysf_settings(&p);
+		radio_ysf_settings(&p, false);
 	else
 		radio_ysf_memory_settings(ch, number, &p);
 	memset(c, 0, sizeof *c);

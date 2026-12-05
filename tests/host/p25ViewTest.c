@@ -35,17 +35,18 @@ uint32_t settings_read_field(size_t offset, size_t size)
 
 void p25VoiceParrotView(p25_parrot_view_t *out) { *out = parrot; }
 
-void radio_p25_settings(radio_p25_settings_t *out)
+bool radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo)
 {
 	*out = (radio_p25_settings_t){
 		.rx_nac = 659, .tx_nac = 659, .rx_tgid = 1, .talkaround = RADIO_P25_TA_ON,
 		.tx_dst = 293, .unit_id = 2718281,
 	};
+	return false;
 }
 
 bool radio_p25_in_force(radio_p25_settings_t *out)
 {
-	radio_p25_settings(out);
+	radio_p25_settings(out, false);
 	return running;
 }
 

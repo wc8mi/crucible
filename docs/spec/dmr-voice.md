@@ -138,7 +138,7 @@ back the channel as it was, without the temporary changes, as any channel change
 
 | Channel | VFO |
 |---|---|
-| RX and TX frequency | Both, so a repeater offset stays (the VFO is then a split VFO; a new RX frequency, typed or stepped, keeps the offset while RX stays in its transmit band and TX lands there too, `board_offset_carries`; a move to another band, or TX off the band, makes the VFO simplex). Direct-mode channels (DMO) copy RX only |
+| RX and TX frequency | Both, so a repeater offset stays (the VFO is then a split VFO; a new RX frequency, typed or stepped, keeps the offset while RX stays in its transmit band and TX lands there too, `board_offset_carries`; a move to another band, or TX off the band, makes the VFO simplex). FM or DMR direct-mode channels copy RX only. P25 talkaround changes signaling and preserves the programmed split |
 | Mode, bandwidth | Both |
 | Power | The level in effect; a channel on "default" stays on the radio's default |
 | CTCSS / DCS, RX and TX (FM) | Both. A DMR channel has none: the VFO keeps its own for its FM mode |
@@ -156,6 +156,8 @@ The VFO continues to use the radio-wide DMR basic privacy key, timeout and squel
 roaming, channel-specific data and emergency settings, and talker alias stay with the memory channel.
 
 The VFO's values are saved as its own settings (`settings-store.md` 3) and the VFO's temporary marks are cleared.
+Each VFO keeps its own copied digital settings. If the CPS changes VFO A's settings, VFO A discards its copied
+profile. Reading and writing the same CPS record preserves the profile.
 Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 
 | Reason | Toast | Debug link status |
@@ -163,7 +165,8 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
 | A DMR channel without `CONFIG_VFO_DMR`, or an FM channel without `CONFIG_VFO_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
-| The channel's digital mode or NXDN rate is unavailable | "Mode unavailable" | REFUSED |
+| The channel's digital mode is unavailable | "Mode unavailable" | REFUSED |
+| The board cannot run the channel's NXDN rate | "NXDN rate unsupported" | REFUSED |
 | The channel follows a trunked system | "Trunked channel" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 

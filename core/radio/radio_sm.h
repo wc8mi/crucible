@@ -363,6 +363,9 @@ typedef struct {
 	bool vfo_talk_private;
 	uint8_t vfo_idx;		// which VFO the four above are: 0 or 1 (view.vfo_index)
 	radio_vfo_memory_t vfo_memory[CONFIG_DUAL_WATCH ? 2 : 1];
+#if CONFIG_AIR
+	uint32_t vfo_memory_generation[CONFIG_DUAL_WATCH ? 2 : 1];
+#endif
 #if CONFIG_DUAL_WATCH
 	radio_vfo_t vfo_other;		// the other VFO, swapped in by vfo_use
 #endif
@@ -759,6 +762,10 @@ extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its br
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+#if CONFIG_AIR
+// Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.
+uint32_t radio_sm_vfo_target(const radio_sm_t *sm, uint8_t mode);
+#endif
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
 

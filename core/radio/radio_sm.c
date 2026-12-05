@@ -12,6 +12,7 @@
 #include "radio/tones.h"
 #include "radio/ref_trim.h"
 #include "settings/settings.h"
+#include "storage/storage.h"
 #include "config.h"
 #include "audio/mic_test.h"
 #if CONFIG_MIC_TEST
@@ -273,6 +274,7 @@ static bool satellite_same_channel(const radio_sm_t *sm);
 static void changed(radio_sm_t *sm)
 {
 	step_update(sm);	// every change that can move the width comes here
+	sm->view.vfo_profile = sm->vfo_memory[sm->vfo_idx].mode;
 #if CONFIG_SATELLITE_TLE
 	sm->view.sat_pass = satellite_pass_up(sm);	// every satellite update ends here (or in tune, which comes here)
 	sm->view.sat_session = sm->satellite_session && sm->satellite_view.tracking && satellite_same_channel(sm);
@@ -1277,6 +1279,7 @@ static bool tone_search_stop(radio_sm_t *sm)
 #if CONFIG_AIR
 static void vfo_bind_air_memory(radio_sm_t *sm);
 #endif
+static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -1315,10 +1318,13 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		// AM or broadcast there, whatever the channel says; the VFO stays FM when it leaves the band. The channel's
 		// own mode follows, so FM there is not a temporary change (dual watch brings a pane back already FM)
 		sm->view.ch.mode = RADIO_MODE_FM;
-		if (sm->view.vfo)
+		if (sm->view.vfo) {
 			sm->vfo_ch.mode = RADIO_MODE_FM;
-		else
+			vfo_memory_fields(&sm->vfo_ch, &sm->vfo_memory[sm->vfo_idx]);
+			vfo_memory_fields(&sm->view.ch, &sm->vfo_memory[sm->vfo_idx]);
+		} else {
 			sm->base_mode = RADIO_MODE_FM;
+		}
 		set_temporary(sm);
 	}
 #if CONFIG_AM_RX
@@ -1775,43 +1781,53 @@ static void vfo_use(radio_sm_t *sm, uint8_t idx)
 }
 #endif
 
-static bool vfo_copy_mode(const channel_t *ch, uint16_t number)
+static bool vfo_copy_mode(const channel_t *ch)
 {
-	(void)number;
 	switch (ch->mode) {
 	case RADIO_MODE_FM: return CONFIG_VFO_FM;
 	case RADIO_MODE_DMR: return CONFIG_VFO_DMR && !radio_listen_band(ch->rx_hz);
 	case RADIO_MODE_P25: return p25_ok() && !radio_listen_band(ch->rx_hz);
-#if CONFIG_NXDN
-	case RADIO_MODE_NXDN: return !radio_listen_band(ch->rx_hz) && radio_nxdn_memory_fits(ch, number);
-#endif
+	case RADIO_MODE_NXDN: return nxdn_ok() && !radio_listen_band(ch->rx_hz);
 	case RADIO_MODE_YSF: return ysf_ok() && !radio_listen_band(ch->rx_hz);
 	case RADIO_MODE_M17: return m17_ok() && !radio_listen_band(ch->rx_hz);
 	default: return false;
 	}
 }
 
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, uint16_t number, bool in_vfo)
+radio_vfo_copy_t radio_vfo_copy_check(const radio_view_t *v)
 {
 	if (!VFO_AVAILABLE) {
 		return VFO_COPY_NO_VFO;
 	}
-	if (in_vfo) {
+	if (v->vfo) {
 		return VFO_COPY_ALREADY;
 	}
+	const channel_t *ch = &v->ch;
 	if (codeplug_kind_trunked(ch->kind)) {
 		return VFO_COPY_CHANNEL_TYPE;	// the system, not the channel, supplies the frequencies
 	}
 	if (!board_in_band(ch->rx_hz, false) || (ch->tx_hz != 0 && !board_in_band(ch->tx_hz, false))) {
 		return VFO_COPY_OUT_OF_BAND;
 	}
-	if (parked(ch) || !vfo_copy_mode(ch, number)) {
+	if (parked(ch) || !vfo_copy_mode(ch)) {
 		return VFO_COPY_NO_MODE;
 	}
+#if CONFIG_NXDN
+	if (ch->mode == RADIO_MODE_NXDN && (v->nxdn.fit & (AIR_FIT_RX | AIR_FIT_TX)) == 0) {
+		return VFO_COPY_NO_RATE;
+	}
+#endif
 	return VFO_COPY_OK;
 }
 
 #if CONFIG_AIR
+uint32_t radio_sm_vfo_target(const radio_sm_t *sm, uint8_t mode)
+{
+	uint8_t idx = sm->vfo_idx;
+	return sm->view.vfo && sm->view.ch.mode == mode && sm->vfo_memory[idx].mode == mode + 1u ?
+	       sm->vfo_memory_generation[idx] << 1 | idx : 0;
+}
+
 static void vfo_bind_air_memory(radio_sm_t *sm)
 {
 	radio_vfo_memory_t *m = &sm->vfo_memory[sm->vfo_idx];
@@ -1837,8 +1853,8 @@ static uint32_t p25_own_id(const radio_sm_t *sm);
 
 static void vfo_capture_memory(radio_sm_t *sm, const channel_t *ch)
 {
-	radio_vfo_memory_t *m = &sm->vfo_memory[sm->vfo_idx];
-	*m = (radio_vfo_memory_t){ .mode = (uint8_t)(ch->mode + 1u), .rx_only = ch->rx_only };
+	radio_vfo_memory_t copy = { .mode = (uint8_t)(ch->mode + 1u), .rx_only = ch->rx_only };
+	radio_vfo_memory_t *m = &copy;
 	uint16_t number = sm->view.channel_number;
 	(void)number;
 	switch (ch->mode) {
@@ -1877,13 +1893,21 @@ static void vfo_capture_memory(radio_sm_t *sm, const channel_t *ch)
 	}
 	if ((ch->mode == RADIO_MODE_FM || ch->mode == RADIO_MODE_DMR) && m->kind == CODEPLUG_KIND_NONE && !m->rx_only)
 		m->mode = 0;	// ordinary FM and DMR settings already fit in the VFO's fields
+	storage_quick_lock();
+	sm->vfo_memory[sm->vfo_idx] = copy;
+	storage_quick_unlock();
+#if CONFIG_AIR
+	sm->vfo_memory_generation[sm->vfo_idx]++;
+#endif
 }
 
 static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m)
 {
 	v->rx_only = m->rx_only != 0;
-	v->kind = m->kind == CODEPLUG_KIND_DMR_AES ? m->kind : CODEPLUG_KIND_NONE;
+	v->kind = v->mode == RADIO_MODE_DMR && m->kind == CODEPLUG_KIND_DMR_AES ? m->kind : CODEPLUG_KIND_NONE;
+#if CONFIG_DMR_AES
 	v->aes_ref = v->kind == CODEPLUG_KIND_DMR_AES ? m->air.aes.ref : 0;
+#endif
 	v->system = v->kind == CODEPLUG_KIND_DMR_AES ? m->air.aes.system : CODEPLUG_SYSTEM_NONE;
 }
 
@@ -1904,12 +1928,13 @@ static void vfo_sfr_set(channel_t *c, uint8_t a)
 static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 {
 	const channel_t *c = &sm->view.ch;
-	if (radio_vfo_copy_check(c, sm->view.channel_number, sm->view.vfo) != VFO_COPY_OK) {
+	if (radio_vfo_copy_check(&sm->view) != VFO_COPY_OK) {
 		return;
 	}
 	channel_t *v = &sm->vfo_ch;
 	v->rx_hz = c->rx_hz;
-	v->tx_hz = c->tx_hz != 0 && !c->dmo ? c->tx_hz : c->rx_hz;
+	bool simplex = c->dmo && (c->mode == RADIO_MODE_FM || c->mode == RADIO_MODE_DMR);
+	v->tx_hz = c->tx_hz != 0 && !simplex ? c->tx_hz : c->rx_hz;
 	v->mode = c->mode;
 	v->bw = c->bw;
 	v->power = sm->temp_power ? sm->view.power : c->power;
@@ -2145,7 +2170,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 #if CONFIG_P25
 	// Its owner set encryption (another editor writes it): never sent in clear. Read at each check, so no stale state
 	// lets it through
-	if (sm->view.vfo ? sm->vfo_memory[sm->vfo_idx].encrypted != 0 :
+	if (sm->view.vfo ? ch->mode == RADIO_MODE_P25 && sm->vfo_memory[sm->vfo_idx].encrypted != 0 :
 	    p25_conv_encrypted(sm->view.channel_number, ch)) {
 		return TXDENY_ENCRYPTED;
 	}
@@ -9247,17 +9272,21 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 {
 	vfo_saved_t v;
 	vfo_saved_get(st, idx, &v);
-	sm->vfo_memory[idx] = (radio_vfo_memory_t){ 0 };
+	bool valid = v.rx_hz != 0 && board_in_band(v.rx_hz, false);
+	storage_quick_lock();
+	sm->vfo_memory[idx] = valid ? st->vfo_memory[idx] : (radio_vfo_memory_t){ 0 };
+	storage_quick_unlock();
+#if CONFIG_AIR
+	sm->vfo_memory_generation[idx]++;
+#endif
 #if CONFIG_VFO_DMR
 	uint32_t id = v.talk & 0xFFFFFFu;
 	sm->vfo_talk_id = id <= DMR_ID_MAX ? id : 0;
 	sm->vfo_talk_private = sm->vfo_talk_id != 0 && (v.talk & 0x80000000u) != 0;
 #endif	// a build without the DMR VFO leaves the saved target alone (persist() doesn't write it)
-	if (v.rx_hz == 0 || !board_in_band(v.rx_hz, false)) {
+	if (!valid) {
 		return;
 	}
-	sm->vfo_memory[idx] = st->vfo_memory[idx];
-	vfo_memory_fields(&sm->vfo_ch, &sm->vfo_memory[idx]);
 	sm->vfo_ch.rx_hz = v.rx_hz;
 	sm->vfo_ch.tx_hz = v.tx_hz != 0 ? v.tx_hz : v.rx_hz;
 	// The saved mode if this build has that VFO (P25: and the board runs it); an older record holds FM
@@ -9274,6 +9303,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	if (sm->vfo_ch.mode != v.mode) {
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
 	}
+	vfo_memory_fields(&sm->vfo_ch, &sm->vfo_memory[idx]);
 	sm->vfo_ch.bw = v.bw == RADIO_BW_25K ? RADIO_BW_25K : RADIO_BW_12K5;
 	sm->vfo_ch.power = v.power < board.power_count ? v.power : CODEPLUG_POWER_DEFAULT;
 	sm->vfo_ch.color_code = v.cc <= 15 ? v.cc : 1;
@@ -10001,6 +10031,18 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	settings_t *st = &st_copy;
 	settings_read(st);
 	const radio_detour_home_t *h = &sm->detour;
+#if CONFIG_P25
+	radio_p25_use_vfo_memory(NULL);
+#endif
+#if CONFIG_NXDN
+	radio_nxdn_use_vfo_memory(NULL);
+#endif
+#if CONFIG_YSF
+	radio_ysf_use_vfo_memory(NULL);
+#endif
+#if CONFIG_M17
+	radio_m17_use_vfo_memory(NULL);
+#endif
 #if CONFIG_DUAL_WATCH
 	detour_vfo(sm, st, 1);
 	detour_vfo(sm, st, 0);
@@ -10020,11 +10062,11 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	kv_load(sm, now_ms);
 #if CONFIG_P25
 	radio_p25_use_vfo_memory(NULL);
-	radio_p25_set_settings(&h->p25);
+	radio_p25_set_settings(&h->p25, false);
 #endif
 #if CONFIG_NXDN
 	radio_nxdn_use_vfo_memory(NULL);
-	radio_nxdn_set_settings(&h->nxdn);
+	radio_nxdn_set_settings(&h->nxdn, false);
 #endif
 	if ((st->vfo && VFO_AVAILABLE) || !sm->have_channels) {
 		if (VFO_AVAILABLE) {
@@ -10881,7 +10923,7 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 // A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6)
 static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 {
-	if (sm->view.ch.kind != CODEPLUG_KIND_NONE || mode == sm->view.ch.mode) {
+	if ((!sm->view.vfo && sm->view.ch.kind != CODEPLUG_KIND_NONE) || mode == sm->view.ch.mode) {
 		return false;
 	}
 	switch (mode) {
@@ -10916,6 +10958,8 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	if (sm->view.vfo) {
 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
+		vfo_memory_fields(&sm->vfo_ch, &sm->vfo_memory[sm->vfo_idx]);
+		vfo_memory_fields(&sm->view.ch, &sm->vfo_memory[sm->vfo_idx]);
 	}
 	set_temporary(sm);
 	tune(sm, now_ms);	// the call stack starts or stops with the mode

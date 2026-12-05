@@ -462,7 +462,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_YSF_VOICE:
 	case UI_SET_YSF_NARROW: {
 		radio_ysf_settings_t y;
-		if (radio_ysf_settings(&y))
+		if (radio_ysf_settings(&y, true))
 			return id == UI_SET_YSF_VOICE ? y.voice : y.narrow;
 		uint8_t flags = SETTINGS_FIELD(ysf_vfo);
 		return id == UI_SET_YSF_VOICE ? flags & SETTINGS_YSF_VOICE : (flags & SETTINGS_YSF_NARROW) != 0;
@@ -472,7 +472,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_M17_CAN:
 	case UI_SET_M17_HEAR_ANY: {
 		radio_m17_settings_t m;
-		if (radio_m17_settings(&m))
+		if (radio_m17_settings(&m, true))
 			return id == UI_SET_M17_CAN ? m.can : m.hear_any;
 		uint8_t flags = SETTINGS_FIELD(m17_vfo);
 		return id == UI_SET_M17_CAN ? flags & SETTINGS_M17_CAN : (flags & SETTINGS_M17_HEAR_ANY) != 0;
@@ -484,7 +484,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_P25_NAC:
 	case UI_SET_P25_TG: {
 		radio_p25_settings_t p;
-		bool copied = radio_p25_settings(&p);
+		bool copied = radio_p25_settings(&p, true);
 		if (id == UI_SET_P25_NAC)
 			return copied ? p.tx_nac : SETTINGS_FIELD(p25_nac);
 		return copied && !p.unit_call ? (int32_t)p.tx_dst : SETTINGS_FIELD(p25_tg);
@@ -496,7 +496,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_NXDN_TX_RAN:
 	case UI_SET_NXDN_TG: {
 		radio_nxdn_settings_t n;
-		bool copied = radio_nxdn_settings(&n);
+		bool copied = radio_nxdn_settings(&n, true);
 		if (id == UI_SET_NXDN_RATE)
 			return copied ? n.rate9600 : (SETTINGS_FIELD(nxdn_flags) & SETTINGS_NXDN_9600) != 0;
 		if (id == UI_SET_NXDN_RX_RAN)
@@ -614,7 +614,7 @@ static bool nxdn_default_set(uint8_t id, int32_t value)
 	if (id == UI_SET_NXDN_RATE && (radio_nxdn_fit(value != 0) & (AIR_FIT_RX | AIR_FIT_TX)) == 0)
 		return false;	// the board's provider runs nothing at this rate
 	radio_nxdn_settings_t n;
-	bool copied = radio_nxdn_settings(&n);
+	bool copied = radio_nxdn_settings(&n, true);
 	settings_t *st = copied ? NULL : settings_begin();
 	switch (id) {
 	case UI_SET_NXDN_RATE:
@@ -641,7 +641,7 @@ static bool nxdn_default_set(uint8_t id, int32_t value)
 	}
 	if (st != NULL)
 		settings_end(hal_millis());
-	radio_req_nxdn_settings(&n);
+	radio_req_nxdn_settings(&n, true);
 	return true;
 }
 #endif
@@ -654,7 +654,7 @@ static bool p25_default_set(uint8_t id, int32_t value)
 	if (id == UI_SET_P25_NAC ? value < 0 || value > (int32_t)SETTINGS_P25_NAC_MAX : value < 1 || value > 0xFFFF)
 		return false;
 	radio_p25_settings_t p;
-	bool copied = radio_p25_settings(&p);
+	bool copied = radio_p25_settings(&p, true);
 	settings_t *st = copied ? NULL : settings_begin();
 	if (id == UI_SET_P25_NAC) {
 		if (st != NULL)
@@ -668,7 +668,7 @@ static bool p25_default_set(uint8_t id, int32_t value)
 	}
 	if (st != NULL)
 		settings_end(hal_millis());
-	radio_req_p25_settings(&p);
+	radio_req_p25_settings(&p, true);
 	return true;
 }
 #endif
@@ -681,7 +681,7 @@ static bool ysf_vfo_set(uint8_t id, int32_t value)
 	if (id == UI_SET_YSF_VOICE ? value < YSF_CP_VOICE_DN || value > YSF_CP_VOICE_VD1 : value != 0 && value != 1)
 		return false;
 	radio_ysf_settings_t y;
-	bool copied = radio_ysf_settings(&y);
+	bool copied = radio_ysf_settings(&y, true);
 	settings_t *st = copied ? NULL : settings_begin();
 	if (id == UI_SET_YSF_VOICE) {
 		if (st != NULL)
@@ -694,7 +694,7 @@ static bool ysf_vfo_set(uint8_t id, int32_t value)
 	}
 	if (st != NULL)
 		settings_end(hal_millis());
-	radio_req_ysf_settings(&y);
+	radio_req_ysf_settings(&y, true);
 	return true;
 }
 #endif
@@ -706,7 +706,7 @@ static bool m17_vfo_set(uint8_t id, int32_t value)
 	if (id == UI_SET_M17_CAN ? value < 0 || value > (int32_t)M17_CP_CAN_MAX : value != 0 && value != 1)
 		return false;
 	radio_m17_settings_t m;
-	bool copied = radio_m17_settings(&m);
+	bool copied = radio_m17_settings(&m, true);
 	settings_t *st = copied ? NULL : settings_begin();
 	if (id == UI_SET_M17_CAN) {
 		if (st != NULL)
@@ -719,14 +719,14 @@ static bool m17_vfo_set(uint8_t id, int32_t value)
 	}
 	if (st != NULL)
 		settings_end(hal_millis());
-	radio_req_m17_settings(&m);
+	radio_req_m17_settings(&m, true);
 	return true;
 }
 
 void ui_svc_m17_dest(char out[M17_CP_DEST_LEN + 1])
 {
 	radio_m17_settings_t m;
-	if (radio_m17_settings(&m)) {
+	if (radio_m17_settings(&m, true)) {
 		memcpy(out, m.dest, sizeof m.dest);
 		return;
 	}
@@ -756,14 +756,14 @@ bool ui_svc_set_m17_dest(const char *dest)
 	if (!m17_dest_ok(d))
 		return false;
 	radio_m17_settings_t m;
-	if (!radio_m17_settings(&m)) {
+	if (!radio_m17_settings(&m, true)) {
 		settings_t *st = settings_begin();
 		memset(st->m17_dest, ' ', sizeof st->m17_dest);
 		memcpy(st->m17_dest, d, n);
 		settings_end(hal_millis());
 	}
 	memcpy(m.dest, d, n + 1);
-	radio_req_m17_settings(&m);
+	radio_req_m17_settings(&m, true);
 	return true;
 }
 #endif
@@ -1709,7 +1709,7 @@ static channel_t job_ch;	// the job's working copy of the stored channel
 static bool p25_save_now(uint16_t number, const channel_t *ch, const p25_conv_t *given)
 {
 	radio_p25_settings_t s;
-	radio_p25_settings(&s);
+	radio_p25_settings(&s, false);
 	p25_conv_t conv = { .rx_nac = s.rx_nac, .tx_nac = s.tx_nac,
 			    .squelch = s.rx_tgid != 0 ? P25_SQUELCH_SELECTIVE : P25_SQUELCH_NORMAL };
 	if (given != NULL)
@@ -1733,7 +1733,7 @@ static bool p25_save_now(uint16_t number, const channel_t *ch, const p25_conv_t 
 static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_t *given)
 {
 	radio_nxdn_settings_t s;
-	radio_nxdn_settings(&s);
+	radio_nxdn_settings(&s, false);
 	nxdn_conv_t conv = { .rate9600 = s.rate9600, .rx_ran = s.rx_ran, .tx_ran = s.tx_ran,
 			     .squelch = s.rx_gid != 0 ? NXDN_SQUELCH_SELECTIVE : NXDN_SQUELCH_RAN };
 	if (given != NULL)
@@ -1751,7 +1751,7 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t *given)
 {
 	radio_ysf_settings_t s;
-	radio_ysf_settings(&s);
+	radio_ysf_settings(&s, false);
 	ysf_chan_t yc = { .tx_dgid = s.tx_dgid, .rx_dgid = s.rx_dgid, .voice = s.voice, .narrow = s.narrow };
 	if (given != NULL)
 		yc = *given;
@@ -1769,7 +1769,7 @@ static bool m17_save_now(uint16_t number, const channel_t *ch, const m17_chan_t 
 	radio_m17_settings_t s;
 	m17_chan_t mc;
 
-	radio_m17_settings(&s);
+	radio_m17_settings(&s, false);
 	mc.can = s.can;
 	mc.hear_any = s.hear_any;
 	memcpy(mc.dest, s.dest, sizeof mc.dest);

@@ -107,8 +107,8 @@ uint32_t radio_ysf_fit(void);
 // A channel read from the codeplug, as the radio runs it: a live YSF channel (kind 0x67) becomes RADIO_MODE_YSF where
 // the board carries YSF and its frequency allows a digital mode. False: left as read (parked)
 bool radio_ysf_take(channel_t *ch);
-bool radio_ysf_settings(radio_ysf_settings_t *out);		// true for a copied VFO, any task
-void radio_ysf_set_settings(const radio_ysf_settings_t *s);	// radio task (RREQ_YSF_SET)
+bool radio_ysf_settings(radio_ysf_settings_t *out, bool saved_vfo);		// true for a copied VFO, any task
+void radio_ysf_set_settings(const radio_ysf_settings_t *s, bool save_vfo);	// radio task (RREQ_YSF_SET)
 void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_settings_t *out);
 void radio_ysf_use_vfo_memory(radio_ysf_settings_t *memory);
 // This radio's RID, a copy (any task; the radio task works it out at init). weak: it comes from the fallback (no
