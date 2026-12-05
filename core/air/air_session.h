@@ -91,5 +91,9 @@ uint16_t air_session_tx_space(const air_session_t *s);
 bool air_session_tx(air_session_t *s, const uint8_t *syms, uint16_t first, uint16_t n);
 uint16_t air_session_tx_queued(const air_session_t *s);
 void air_session_tx_finish(air_session_t *s);
+// Inside tx_fill: symbols that must stay queued for the air never to run dry (the provider's lead plus one chunk),
+// counted as the queue counts them: twice the profile's on a provider that sends each symbol twice
+// (AIR_FIT_RATE_DOUBLED). Below it, a feed sends fill rather than wait for its next frame
+uint16_t air_session_tx_lead(const air_session_t *s);
 
 #endif

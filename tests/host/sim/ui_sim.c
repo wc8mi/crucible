@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
 // services other packages own (ui_svc.h; the settings store is the weak one from ui_svc_stub.c).
@@ -65,6 +66,12 @@
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
+//   hotspot:cool        ... enters it in the transmit guard's cool-down (mmdvm-protocol.md 2.15): the screen shows COOLING
+//   hotspot:m17         ... enters it as an M17 hotspot (CONFIG_HOTSPOT_AIR): the M17 mode holds the radio, the last
+//                       call an RF one from OH6HL to @ALL on CAN 0
+//   hscall:<src>,<dst>[,rf|net]  the hotspot's last call becomes src to dst (call signs in a raw air mode, IDs in DMR,
+//                       a DMR destination a talkgroup), heard on RF or from the network (net if left out)
+//   hsrx:on|off         the hotspot hears a call on RF (RX RF) or no longer
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
@@ -604,7 +611,13 @@ uint32_t hal_millis(void) { return now_ms; }
 uint32_t sim_now(void) { return now_ms; }
 
 // Stand-ins for firmware pieces core/ui calls
-static bool hotspot_on;
+static bool hotspot_on, hotspot_cool;
+#if CONFIG_HOTSPOT_AIR
+static bool hotspot_m17, hotspot_nxdn, hotspot_ysf;
+#endif
+static bool hs_rx;
+static char hs_src[16], hs_dst[16];	// hscall: "" keeps each mode's own
+static bool hs_net = true;
 hostlink_mode_t hostlink_mode(void) { return hotspot_on ? HOSTLINK_HOTSPOT : HOSTLINK_IDLE; }
 void hostlink_hotspot_exit(void) { hotspot_on = false; }
 static bool usb_net;	// the USB personality (Tools > USB network)
@@ -738,6 +751,43 @@ void hotspot_get_view(hotspot_view_t *v)
 	v->dst = 91;
 	v->group = true;
 	v->from_net = true;
+	v->cooling = hotspot_cool;
+#if CONFIG_HOTSPOT_AIR
+	if (hotspot_m17) {
+		v->air = v->air_call = true;
+		v->air_name = "M17";
+		v->air_code_name = "CAN";
+		v->air_code = 0;
+		strcpy(v->air_src, "OH6HL");
+		strcpy(v->air_dst, "@ALL");
+	} else if (hotspot_nxdn) {
+		v->air = v->air_call = true;
+		v->air_name = "NXDN";
+		v->air_code_name = "RAN";
+		v->air_code = 1;
+		strcpy(v->air_src, "4001");
+		strcpy(v->air_dst, "65000");
+		v->air_group = true;
+	} else if (hotspot_ysf) {
+		v->air = v->air_call = true;
+		v->air_name = "YSF";
+		v->air_code_name = "DG-ID";
+		v->air_code = 0;
+		strcpy(v->air_src, "JA1YSF");
+		strcpy(v->air_dst, "ALL");
+	}
+	if (v->air && hs_src[0] != '\0') {
+		snprintf(v->air_src, sizeof v->air_src, "%.*s", (int)sizeof v->air_src - 1, hs_src);
+		snprintf(v->air_dst, sizeof v->air_dst, "%.*s", (int)sizeof v->air_dst - 1, hs_dst);
+		v->air_from_net = hs_net;
+	}
+#endif
+	if (hs_src[0] != '\0') {
+		v->src = (uint32_t)strtoul(hs_src, NULL, 10);
+		v->dst = (uint32_t)strtoul(hs_dst, NULL, 10);
+		v->from_net = hs_net;
+	}
+	v->receiving = hs_rx;
 }
 uint32_t input_raw_keys(void) { return 0; }
 int32_t input_encoder_total(void) { return 0; }
@@ -3484,7 +3534,13 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
-	hotspot_on = rx_on = usb_net = usb_up = false;
+	hotspot_on = hotspot_cool = rx_on = usb_net = usb_up = false;
+#if CONFIG_HOTSPOT_AIR
+	hotspot_m17 = hotspot_nxdn = hotspot_ysf = false;
+#endif
+	hs_rx = false;
+	hs_src[0] = hs_dst[0] = '\0';
+	hs_net = true;
 	board.netif = &sim_netif;
 	aprs_sim_reset();
 #if CONFIG_DMR_TRUNK
@@ -3512,6 +3568,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	no_listen_list = false;
 	ui_svc_setting_set(UI_SET_REPLY_S, 10);	// "reply:N" ends with the script (the stub's default)
 	view.volume = -1;	// no level passed on yet (power-up)
+	view.sq_force = RADIO_SAT_SQUELCH_NONE;	// the radio's own squelch, as radio_sm_init sets it (no satellite session)
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
 	p25_radio = false;
@@ -5049,8 +5106,36 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(100);
 		return true;
 	}
+	if (strcmp(t, "hscall") == 0 && arg != NULL) {
+		char a[48];
+		snprintf(a, sizeof a, "%s", arg);
+		char *d = strchr(a, ',');
+		if (d == NULL)
+			return false;
+		*d++ = '\0';
+		char *how = strchr(d, ',');
+		if (how != NULL)
+			*how++ = '\0';
+		snprintf(hs_src, sizeof hs_src, "%.*s", (int)sizeof hs_src - 1, a);
+		snprintf(hs_dst, sizeof hs_dst, "%.*s", (int)sizeof hs_dst - 1, d);
+		hs_net = how == NULL || strcmp(how, "rf") != 0;
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "hsrx") == 0 && arg != NULL) {
+		hs_rx = strcmp(arg, "on") == 0;
+		advance(300);
+		return true;
+	}
 	if (strcmp(t, "hotspot") == 0 && arg != NULL) {
-		hotspot_on = strcmp(arg, "on") == 0;
+		hotspot_cool = strcmp(arg, "cool") == 0;
+		hotspot_on = strcmp(arg, "on") == 0 || hotspot_cool;
+#if CONFIG_HOTSPOT_AIR
+		hotspot_m17 = strcmp(arg, "m17") == 0;
+		hotspot_nxdn = strcmp(arg, "nxdn") == 0;
+		hotspot_ysf = strcmp(arg, "ysf") == 0;
+		hotspot_on = hotspot_on || hotspot_m17 || hotspot_nxdn || hotspot_ysf;
+#endif
 		if (hotspot_on && view.scan != 0)
 			view.scan = 0;	// as the radio core: hotspot mode ends any scan, dual watch too
 		advance(300);

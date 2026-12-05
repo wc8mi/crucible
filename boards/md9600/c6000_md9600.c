@@ -148,7 +148,7 @@ static void dmr_pair(uint32_t hz, uint8_t *mod2, uint8_t *mod1)
 
 // Two callers: the core's FM squelch (md9600_speaker_fm, radio task) and PCM (speaker_pcm, the audio task or the radio
 // task). The mutex keeps their register and pin writes from interleaving
-static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted;
+static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted, tx_on;
 static bool click_suppress = true;	// Settings > Sound > Click suppress (the UI sets it at start-up)
 static SemaphoreHandle_t speaker_lock;
 
@@ -174,7 +174,7 @@ static void speaker_apply(void)
 	if (locked) {
 		xSemaphoreTake(speaker_lock, portMAX_DELAY);
 	}
-	md9600_speaker_t s = md9600_speaker_lines(fm_wanted, pcm_wanted, diag.dmr, band_vhf, warm_wanted);
+	md9600_speaker_t s = md9600_speaker_lines(fm_wanted, pcm_wanted, diag.dmr, band_vhf, warm_wanted, tx_on);
 	if (s.af_mute) {
 		md9600_af_set(md9600_af_mute_duty(true, click_suppress));	// mute first, then switch
 	}
@@ -187,7 +187,7 @@ static void speaker_apply(void)
 		md9600_af_set(0);	// switch first, then unmute
 	}
 	diag.speaker = (uint8_t)((s.af_mute ? 0u : 1u) | (s.fm_pass ? 2u : 0u) | (s.codec_out ? 4u : 0u) |
-				 (warm_wanted ? 8u : 0u));
+				 (warm_wanted ? 8u : 0u) | (tx_on ? 16u : 0u));
 	if (locked) {
 		xSemaphoreGive(speaker_lock);
 	}
@@ -684,6 +684,18 @@ static void speaker_warm(bool on)
 		return;
 	}
 	warm_wanted = on;
+	speaker_apply();
+}
+
+// The radio keys or unkeys, in any mode (radio_md9600.c tx and tx_end): the amplifier hang alone doesn't hold the
+// amplifier on during a transmission (speaker_md9600.h). The mute at key-up takes the click suppression duty, as every
+// mute does (speaker_apply)
+void md9600_speaker_tx(bool on)
+{
+	if (on == tx_on) {
+		return;
+	}
+	tx_on = on;
 	speaker_apply();
 }
 

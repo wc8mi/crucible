@@ -24,7 +24,7 @@ rows of the 0.8.0 cards; this sheet adds the 0.9.0 cards only.
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
-| 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band (VHF 136-174, UHF 400-480 MHz). Then raise one High cell a few counts, store it, key that level again, and Back to factory. Last: UHF High at 55-67 near 400 MHz | Each level near its rated power; the raised cell gives more power; Back to factory restores the first reading. Note the highest High that is safe on each band: it sets `DM32_PA_TUNE_MAX_VHF` and `_UHF`. Near 400 MHz every level reads about 500 mW (the UHF floor, channels.md) | `rfoundry_debug.py patune`: `patune.<b>.max`, `.ignored` | TX-load |
+| 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band (VHF 136-174, UHF 400-480 MHz). Then raise one High cell a few counts, store it, key that level again, and Back to factory. Last: try a UHF High value below the 500 mW drive floor near 400 MHz | Each level near its rated power; the raised cell gives more power; Back to factory restores the first reading. Note the highest High that is safe on each band: it sets `DM32_PA_TUNE_MAX_VHF` and `_UHF`. The radio refuses a value that would put 500 mW below the drive floor, and keeps the saved values | `rfoundry_debug.py patune`: `patune.<b>.max`, `.ignored` | TX-load |
 | 2 | u109 | An FM channel; Settings > Talk & listen > Mic input auto On, My radio > Reset mic level. Key up and talk normally for 10 s, then 20 s more; then once loud and close to the mic | During FM TX, `micauto.fm_reads` climbs about 50 a second; `avg_db` settles near -25 with a step change or two; the loud try raises `clips` and drops the step at once. If `fm_reads` stays 0, the hook comes out | `micauto.fm` (1), `.fm_reads`, `.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load |
 
 ## MD-9600
@@ -57,9 +57,3 @@ the release/0.9.0 build.
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u117 | Read the radio. In the editor's Keys section, set a side key's press to Scan and its hold to Monitor; set a home key if the radio has one. Review changes, Store in radio | Only the functions the radio's firmware offers are listed; Review shows the key changes. On the radio, Settings > Keys shows the same; the press starts a scan and the hold opens the squelch | `ui.screen`; `scan`; `monitor` | RX |
-
-## Off the radio
-
-| Card | Do |
-|---|---|
-| u100 | Blind listening: the D-STAR codec WAVs in `~/ci-logs/dstar-bakeoff/listening` (the key is in `key.txt`); say which codec sounds better. It decides the D-STAR TX encoder (u130) |

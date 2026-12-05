@@ -136,6 +136,17 @@ the board gets it at key-up. So the two sides have separate deadbands (`core/rad
 Both values are well above every board's frequency step (tens of Hz at most). The receiver moves to the exact target
 when the difference reaches the deadband, so the offset left stays under 1 kHz.
 
+The receiver follows the Doppler only from AOS to LOS (tracking status `VISIBLE`). Before AOS and after LOS there is
+nothing to hear, so the downlink stays on its nominal frequency: no receive retune while the radio waits for a pass,
+one retune at AOS onto the Doppler target (about 10 kHz on 70 cm, under the pass squelch) and one back at LOS. The
+transmit side follows the target all the time, as above. After every receive retune of the session the squelch
+ignores the noise readings for 50 ms (`RADIO_SAT_RETUNE_SETTLE_MS`, as a scan stop's settle): a reading just after a
+retune is not the new frequency's yet, and one quiet reading would open the squelch on noise. The settle neither
+opens a closed squelch nor teaches the noise floor; a squelch open before the retune (the pass playing) reopens at once.
+
+Tracking status turns `VISIBLE` at 0° elevation and back to `BELOW_HORIZON` only under -1° (1° of hysteresis), so a
+pass that grazes the horizon doesn't flicker AOS and LOS.
+
 Every target still passes through the normal radio state machine and board band/range validation. A target rejected by
 those checks is not applied. Tracking must not undo a transmit inhibit or other channel safety rule. When tracking is
 stopped, the selected channel changes, or required inputs become invalid, remove the tracking override and restore the
@@ -175,9 +186,26 @@ the radio's own level.
 - A change of the setting applies at once, also to a pass under way. It goes to the radio core as its own request
   (`RREQ_SATELLITE_SQUELCH`), not as a settings reload: a reload reads the channel again, which ends the tracking
   session.
-- Below the horizon, with tracking unavailable, or with tracking off, the radio's own squelch applies.
-- Debug link view key `satellite.squelch`: the level in force (0 open to 9), or `none` when the radio's own squelch
-  applies.
+- With the satellite down the radio waits quiet for the pass: before AOS, after LOS, and while tracking is unavailable
+  (no GPS fix, an old TLE, a frequency out of band), since then the pass squelch can never open on its own. The
+  radio's own squelch applies, except that an Open squelch (a channel whose own squelch is Open, or the radio's at 0)
+  is the default level (`RADIO_SQUELCH_DEFAULT`). A squelch the user sets during the session (the squelch keys on a
+  channel or the VFO, or Default squelch) is theirs, Open included; one set before the session is not. Monitor still
+  opens the squelch any time.
+- The wait also sets an RX tone: CTCSS 254.1 Hz (`RADIO_SAT_WAIT_TONE_TENTHS`), which no satellite and next to no ground
+  station sends. The receiver's tone decoder then keeps any carrier and any noise under a low squelch's line muted until
+  AOS (0.8.2; on v0.8.1 a radio gave a squelch burst now and then while it waited). AOS drops the tone
+  (carrier squelch for the pass), LOS sets it again, and the end of the session (stop, another channel or VFO) restores
+  the channel's own RX tone. The TX tone (the uplink's, 67.0 Hz on most FM satellites) is never changed. A tone change
+  retunes (`tune`), so a squelch level waits out the retune's settle at AOS; the VFO's saved channel never takes the
+  tone. Home shows it as `R254.1` in the warning color while the radio waits. With tracking unavailable (no GPS fix,
+  no TLE) the tone stays on through a real pass too: Monitor is the way to hear it.
+- With tracking off (the session ended), the radio's own squelch applies, as it was before the session.
+- The level in force is in `radio_view_t.sq_force` (with `sq_wait` for the wait before AOS), so the screens show it in
+  place of the radio's own: Home's `SQ` chip and the Quick TX squelch tile, in the warning color, with an up arrow
+  (as the AOS countdown's) while it is the wait.
+- Debug link view keys: `satellite.squelch`, the level in force (0 open to 9), or `none` when the radio's own squelch
+  applies; `satellite.squelch_wait` 1 when that level is the wait for AOS.
 
 ### Screen during a pass
 

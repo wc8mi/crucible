@@ -492,12 +492,19 @@ high:
 
 | State | Duty |
 |---|---|
-| Playing (FM squelch open, PCM, held warm) | 0 % |
+| Playing (FM squelch open, PCM, held warm while not transmitting) | 0 % |
 | Muted, Click suppress on (`radio-features.md` 4.5) | 30 % (`MD9600_AF_PARTIAL_PCT`) |
 | Muted, Click suppress off | 100 % |
 | Before the DMR chip's init, standby, power-off | 100 %, the pin a GPIO driven high |
 
-Transmit has no case of its own: a mute while transmitting is the same mute. The order is kept: mute before the
+While the radio transmits, in any mode, the hang alone does not hold the amplifier on (`md9600_speaker_tx`, from
+`tx` and `tx_end` in `radio_md9600.c`). With no source through it, an unmuted amplifier amplifies what reaches its
+input: at 25-40 W the PA's current pulses (DMR's 17 Hz TDMA) come through the supply and ground, a "motorboat" buzz
+from an external speaker (a user report; FM's steady carrier gives none). A sound during the transmission (the talk
+permit tone, a beep) still unmutes it through PCM, behind the 80 ms lead-in (`speaker_lead_ms`) that a cold amplifier
+needs. After the transmission the hang holds it on again, so the next beep plays at once. The debug link's
+`speaker=` has bit 4 (16) while transmitting. The mute at key-up is the same mute: the partial duty with Click
+suppress on, so PTT adds no click. The order is kept: mute before the
 routing changes, unmute after (`speaker_apply`). The partial duty is another
 firmware's documented figure for this radio, for the loud click some radios make when the amplifier turns on; that
 firmware says a quiet click stays and only a hardware change removes it. The amplifier also mutes `speaker_hang_s`
@@ -919,6 +926,7 @@ last (unidentified synthesizer, needs its power-on quirk).
 | 24 | The V1-V3 per-channel reference divider setting (5.3) | Retune across a band on V1-V3 |
 | 25 | Receiver probe thresholds per revision (section 19.3) | Noise readings per revision with the probe words |
 | 26 | Synthesizer settle times, the APC ramp, the PA drive rows and the squelch thresholds as RadioFoundry uses them (19.8) | Scope the synthesizer and PA lines on a retune and a key-up; power meter per level |
+| 27 | The hotspot's transmit guard at repeater duty ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15): `board_t.hotspot_power_cap` 64, `hotspot_max_key_s` 180, `hotspot_cooldown_s` 20, `hotspot_duty_pct` 50 and `hotspot_duty_window_s` 600 are placeholders (the core's defaults) until this test sets them. The repeater image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md) D7) is not released before | The owner on a dummy load: each band, the levels a repeater would use, an hour each, the heat sink's temperature noted |
 
 ## 18. Sources
 

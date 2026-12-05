@@ -471,6 +471,26 @@ characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its 
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
 
+### 2.6 Hotspot screen
+
+In hotspot mode (`CONFIG_HOTSPOT`) one screen replaces the others (`ui_draw_hotspot`); **\*** swaps it with the
+diagnostics page.
+
+| Line | Font | What |
+|---|---|---|
+| State | large | STARTING, READY, RX RF, TX NET or COOLING, in the state's color. Right-aligned on its baseline, small and dim: how long ago the last call was heard (`sb_age`: "12s ago", then "12s"), only while nothing is on the air and where the state word leaves room |
+| Caller | medium | The current or last call: `Net`/`RF`, the source, an arrow, the destination (`TG ` for a group). Text alternates: without the direction, then the source alone, so no call sign is cut |
+| Setup | small, dim | The frequency (or RX and TX), then the color code, a raw mode's code (`CAN 0`) or its mode word where it has none, then the power, two spaces apart. Alternates: without `MHz` and `RX`/`TX` |
+| Earlier | small | Where the heading and at least one row fit: the calls before, newest first, without the direction (so the call signs line up), the age right-aligned without "ago" (`sb_age_short`: "57s", "3m"), 2 px from the edge |
+
+The UI notes the calls itself (`ui_hotspot_note`, each tick in hotspot mode), as the hotspot core keeps only the last
+call: `UI_HS_CALLS` (5) entries, newest first. A call is new when the DMR side's or the raw mode's last call changes,
+each compared with its own (a mode change is no new call); while it is on the air (RX RF or TX NET) its time is kept
+current. The list lives in RAM until the UI starts again.
+
+**OK** asks first ("OK again to stop", for as long as the toast shows); a second **OK** stops the hotspot. A long
+**BACK** stops it at once. Any other key says how to stop it.
+
 ## 3. Key meanings
 
 The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
@@ -488,7 +508,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle on a radio without a knob, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
 `settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
 
 | Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
@@ -542,13 +562,14 @@ With the job Volume, the VOL key (`ACT_VOLUME`, a press or a long press) on Home
 volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
 another job, VOL opens the volume screen as before.
 
-Up / Down on Home follow the selector too while a key is set to Selector toggle and Settings > Keys > Up/Down on Home
-is Channel (its default): on Zone or Volume a press is one knob detent and a repeat steps again only with Hold Up/Down
+On a radio without a knob (no `CAP_ENCODER`), Up / Down on Home follow the selector while a key is set to Selector
+toggle and Settings > Keys > Up/Down on Home is Channel (its default): on Zone, Volume or Talkgroup a press is one knob detent and a repeat steps again only with Hold Up/Down
 Fast step. A hold keeps its Hold Up/Down job on every knob job (Scan starts or stops the scan, Nothing does nothing),
 except with dual watch on, where it does nothing: a radio whose only arrows are a hand mic's has no other hold for a
 scan. On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
 their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
-zones there without such a key toasts "No knob on this radio".
+zones there without such a key toasts "No knob on this radio". A radio with a knob keeps Up / Down on the channels
+whatever the selector does: the knob alone does that job (u142: a hand microphone's arrows changed the volume).
 
 Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
 Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then
@@ -853,6 +874,7 @@ draw the anti-aliased fonts (`CONFIG_FONT_AA`), and `240x320i10x5` the larger te
 | `wait:<ms>` | time passes |
 | `rx:<src>,<dst>,g\|p[,name]`, `rxend`, `call:<src>,<dst>,g\|p` | a DMR call heard |
 | `msg:<src>,<text>`, `alert:<src>`, `emergency:<src>`, `privcall:<src>`, `hotspot:on\|off`, `battery:<pct>` | events |
+| `hscall:<src>,<dst>[,rf\|net]`, `hsrx:on\|off` | the hotspot's last call and whether a call is heard on RF (the hotspot screen's age and Earlier list) |
 | `shot:<name>` | save the screen |
 | `offfailed` | the auto power off didn't cut the power (`UI_EV_POWER_OFF_FAILED`) |
 | `worst` | worst-case codeplug content from here on (`sim_worst`: 16-character names, 8-digit talkgroups, 7-digit IDs, channels 985-1024, 80-channel zones) |

@@ -12,6 +12,9 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
+// No satellite squelch in force: the radio's own (radio_view_t.sq_force, radio_satellite_tracking_view_t.squelch)
+#define RADIO_SAT_SQUELCH_NONE	0xFFu
+
 #if CONFIG_SATELLITE_TLE
 #include "satellite/path.h"
 #include "satellite/store.h"
@@ -35,11 +38,12 @@ typedef struct {
 	uint8_t status;
 	uint32_t nominal_rx_hz, nominal_tx_hz;
 	int64_t rx_offset_hz, tx_offset_hz;
-	uint8_t squelch;	// the pass squelch in force (0 open .. 9), RADIO_SAT_SQUELCH_NONE: the radio's own
+	uint8_t squelch;	// the session's squelch in force (0 open .. 9): the pass squelch, or the level the radio
+				// waits on before AOS (squelch_wait); RADIO_SAT_SQUELCH_NONE: the radio's own
+	bool squelch_wait;	// squelch is the wait for the pass: an Open squelch closed to the default (satellite.md)
 	uint8_t notice;		// radio_sat_notice_t: what the last Track request did besides tracking (satellite.md)
 	uint8_t notice_seq;	// counts notices: the UI shows one when this changes
 } radio_satellite_tracking_view_t;
-#define RADIO_SAT_SQUELCH_NONE	0xFFu
 // A Track request's reply for the UI's toast: a scan stopped or dual watch paused for the session, or no session
 typedef enum {
 	RADIO_SAT_NOTICE_NONE,
@@ -113,6 +117,7 @@ typedef struct {
 	uint16_t close_gone;	// closes on the carrier gone, at once
 	uint16_t close_lost;	// closes on the tone lost past the grace, the carrier still there
 	uint16_t close_tail;	// closes on the board's tail flag (hal_radio_t.rx_tone_tail), at once
+	uint16_t close_max;	// closes with no floor known after RADIO_TSQ_HOLD_MAX_POLLS past the close line
 	// The noise floor per band (radio/noise_floor.h; 0 VHF, 1 UHF): the learned one (NOISE_FLOOR_NONE before an idle
 	// poll measured it), its samples since boot and the last one's hal_millis(), and the opens the floor line refused
 	// (a signal under it, counted once while it stays). floor_band: the band tuned now; floor_set: its floor in force
@@ -576,6 +581,9 @@ typedef struct {
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
 	uint8_t squelch;	// 0 = open .. 9 = tight
+	uint8_t sq_force;	// the FM squelch level in force when it is not squelch: a satellite session's (the pass
+				// squelch, or the wait for AOS), RADIO_SAT_SQUELCH_NONE otherwise. The screens show it
+	bool sq_wait;		// sq_force is the wait for AOS (radio_satellite_tracking_view_t.squelch_wait)
 	bool monitor;		// squelch held open by the user
 	bool tone_ok;		// the RX tone or code is heard (debounced; true when the channel has no RX tone)
 	int16_t rssi_dbm;

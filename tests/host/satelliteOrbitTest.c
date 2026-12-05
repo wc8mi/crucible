@@ -473,6 +473,28 @@ static void test_utc_and_tracking_lifecycle(void)
 		CHECK(tracking.pass_search_started);
 		CHECK(tracking.pass_search.start_s == retained_start_s);
 		CHECK(tracking.pass_search.cursor_s == retained_cursor_s);
+		// LOS with 1 degree of hysteresis: still VISIBLE between 0 and -1 degree, BELOW_HORIZON under it. On a copy,
+		// so the pass search below goes on from where it was
+		{
+			static satellite_tracking_t t2;
+			t2 = tracking;
+			const int64_t los_s = t2.pass_search.pass.los_s;
+			uint32_t ms = 300000u;
+			bool held = false, dropped = false;
+			for (int64_t t = los_s - 60; t < los_s + 600 && !dropped; t += 5, ms += 5000u) {
+				satellite_tracking_status_t st = satellite_tracking_update(&t2, &fix, POSITION_SRC_FIXED, t,
+											  ms, 10u);
+				int16_t el = t2.observation.elevation_tenths_deg;
+				if (el < 0 && el >= -10) {
+					CHECK(st == SATELLITE_TRACKING_VISIBLE);
+					held = true;
+				} else if (el < -10) {
+					CHECK(st == SATELLITE_TRACKING_BELOW_HORIZON);
+					dropped = true;
+				}
+			}
+			CHECK(held && dropped);
+		}
 		fix.lat = 60000;
 		int64_t next_start_s = tracking.pass_search.pass.los_s + 60;
 		CHECK(satellite_tracking_update(&tracking, &fix, POSITION_SRC_FIXED, next_start_s,

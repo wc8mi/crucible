@@ -3,18 +3,20 @@
 // DM-32UV transmit power tuning (hal/hal_pa_tune.h, docs/spec/hardware-dm32.md 11.5): a person's own bytes for the
 // factory calibration's three PA rows (low, mid, high) at each of its five points per band, laid over the factory rows
 // by baofeng_cal.c (bf_cal_power_own) and stored in the power tuning sector (DM32_PA_SECTOR). The factory page is only
-// read. The levels are those of power_levels.h on the rows in force: the lowest is a fixed drive (level_fixed), VHF's
-// others are places on all three rows, UHF's others are parts of the high row alone, so UHF's low and mid rows change
-// no level: set refuses a value there (row_used), and the editor shows them greyed.
+// read: nothing here writes outside that sector. The levels are those of power_levels.h on the rows in force: VHF's
+// are places on all three rows, UHF's parts of the high row alone, so UHF's low and mid rows change no level: set
+// refuses a value there (row_used), and the editor shows them greyed. The lowest, 500 mW, is extended down from 1 W
+// and 2.5 W (dm32_floor_drive), so a tuning moves it too: at every point it must stay at or over DM32_TUNE_FLOOR_DAC,
+// or over the factory rows' own 500 mW where that is lower, so no tuning can put it under the PA's turn-on.
 //
 // Checked twice. At set: each value from the band's min to its cap, none on a row no level uses, and with the factory
-// bytes where none is set, the used rows rise at every point; else nothing is stored. At start-up: a stored band that
-// no longer passes (a changed calibration, a lower cap in a newer firmware) is ignored, the factory rows apply, and
-// patune.ignored says so. The cap is DM32_PA_TUNE_MAX_VHF / _UHF, or while that is 0 the highest byte of the band's
-// high row, so a tuning never drives harder than the factory's top. The min is the 500 mW level's fixed drive at the
-// band's top in row bytes: under it a row is below the lowest level everywhere on the band, and every level placed on
-// it would only take that fixed drive. Pure: the flash comes in at load, so this runs in dm32PaTuneTest against a RAM
-// flash and a calibration image.
+// bytes where none is set, the used rows rise at every point and 500 mW stays over its floor; else nothing is stored.
+// At start-up: a stored band that no longer passes (a changed calibration, a lower cap or a higher floor in a newer
+// firmware) is ignored, the factory rows apply, and patune.ignored says so. The cap is DM32_PA_TUNE_MAX_VHF / _UHF,
+// or while that is 0 the highest byte of the band's high row, so a tuning never drives harder than the factory's top.
+// The min is DM32_TUNE_FLOOR_DAC in row bytes: 500 mW is under the first row's drive (VHF) or a part of the high row
+// (UHF), so a row under it leaves 500 mW under the floor. Pure: the flash comes in at load, so this runs in
+// dm32PaTuneTest against a RAM flash and a calibration image.
 #include <string.h>
 #include "config.h"
 #include "pa_tune_dm32.h"
@@ -28,8 +30,6 @@
 #define ROWS		BF_CAL_PA_ROWS
 #define POINTS		BF_CAL_PA_POINTS
 #define BAND_VALUES	(ROWS * POINTS)
-#define VHF_TOP_HZ	174000000u	// the bands' tops (board.toml): the floor is lowest there
-#define UHF_TOP_HZ	480000000u
 
 // The radio's own per-band cap in row bytes, set from a wattmeter. 0: the band's highest high-row byte
 #ifndef DM32_PA_TUNE_MAX_VHF
@@ -40,15 +40,19 @@
 #endif
 static const uint8_t cap_own[BANDS] = { DM32_PA_TUNE_MAX_VHF, DM32_PA_TUNE_MAX_UHF };
 
+// The least drive a tuning may give the 500 mW level at a calibration point: the highest PA drop-out swept on the
+// measured radio (934, hardware-dm32.md 11.4) and the 60 counts of margin the factory rows' 500 mW keeps over it. A
+// radio whose factory rows give less there keeps its factory value as the floor: a tuning may not lower it further
+#define DM32_TUNE_FLOOR_DAC	994u
+
 static const record_sector_t pa_sector = {
 	.addr = DM32_PA_SECTOR, .size = DM32_PA_SECTOR_SIZE, .magic = { 'D', '3', '2', 'P' },
 	.record_size = 4u + DM32_PA_TUNE_BYTES + 4u,
 };
 
 static uint32_t vhf_hz[POINTS], uhf_hz[POINTS];
-// The range is set at load: the min from the floor, the cap from the calibration when the radio has none of its own.
-// first_min 0: no rule of its own for the first row. The 500 mW level is a fixed drive, but the levels over it never
-// go under that floor (dm32_level_drive), so no first row leaves a level dark and set refuses none for it
+// The range is set at load: the cap from the calibration when the radio has none of its own. first_min 0: no rule of
+// its own for the first row; the 500 mW floor check covers the rows the lowest level is made from
 static pa_tune_band_t bands[BANDS] = {
 	[BF_CAL_VHF] = { .name = "VHF", .points = POINTS, .point_hz = vhf_hz, .first_min = 0 },
 	[BF_CAL_UHF] = { .name = "UHF", .points = POINTS, .point_hz = uhf_hz, .first_min = 0 },
@@ -79,11 +83,20 @@ static uint8_t cap(uint8_t band)
 	return cap_own[band] != 0u && top != 0u ? cap_own[band] : top;
 }
 
-// A band's own rows (0 = the factory's) in range, none on an unused row, and the used rows rising over the factory's
+// The 500 mW level's drive at a band's point on rows of bytes (x 16 = DAC)
+static uint16_t floor_at(uint8_t band, uint8_t point, const uint8_t v[ROWS])
+{
+	const bf_cal_power_points_t rows = { .low = (uint16_t)(v[0] * 16u), .mid = (uint16_t)(v[1] * 16u),
+		.high = (uint16_t)(v[2] * 16u) };
+	return dm32_floor_drive(&rows, bands[band].point_hz[point]);
+}
+
+// A band's own rows (0 = the factory's) in range, none on an unused row, the used rows rising over the factory's, and
+// the 500 mW level at every point at or over DM32_TUNE_FLOOR_DAC or the factory rows' own 500 mW, the lower
 static pa_tune_result_t check(uint8_t band, const uint8_t *t)
 {
 	for (uint8_t i = 0; i < POINTS; i++) {
-		uint8_t prev = 0;
+		uint8_t prev = 0, fac[ROWS], use[ROWS];
 		bool first = true;
 		for (uint8_t r = 0; r < ROWS; r++) {
 			uint8_t v = t[r * POINTS + i], f;
@@ -93,15 +106,22 @@ static pa_tune_result_t check(uint8_t band, const uint8_t *t)
 			if (!bf_cal_power_factory(band, r, i, &f)) {
 				return PA_TUNE_RANGE;	// no calibration: nothing to tune
 			}
+			fac[r] = f;
+			use[r] = v != 0u ? v : f;
 			if (!row_used(band, r)) {
 				continue;
 			}
-			v = v != 0u ? v : f;
+			v = use[r];
 			if (!first && v <= prev) {
 				return PA_TUNE_ORDER;
 			}
 			prev = v;
 			first = false;
+		}
+		uint16_t least = floor_at(band, i, fac);
+		least = least < DM32_TUNE_FLOOR_DAC ? least : DM32_TUNE_FLOOR_DAC;
+		if (floor_at(band, i, use) < least) {
+			return PA_TUNE_RANGE;	// 500 mW would sit under the PA's turn-on: it drops out
 		}
 	}
 	return PA_TUNE_OK;
@@ -132,9 +152,8 @@ void dm32_pa_tune_load(const hal_flash_t *flash)
 		vhf_hz[i] = bf_cal_power_point_hz(BF_CAL_VHF, i);
 		uhf_hz[i] = bf_cal_power_point_hz(BF_CAL_UHF, i);
 	}
-	bands[BF_CAL_VHF].min = (uint16_t)((dm32_floor_drive(VHF_TOP_HZ) + 15u) / 16u);
-	bands[BF_CAL_UHF].min = (uint16_t)((dm32_floor_drive(UHF_TOP_HZ) + 15u) / 16u);
 	for (uint8_t b = 0; b < BANDS; b++) {
+		bands[b].min = (DM32_TUNE_FLOOR_DAC + 15u) / 16u;
 		bands[b].max = cap(b);
 	}
 	if (store == NULL || !record_sector_load(store, &pa_sector, stored)) {
@@ -213,12 +232,6 @@ static bool ignored(uint8_t band)
 	return band < BANDS && ignored_band[band];
 }
 
-// The 500 mW level is a fixed drive over the PA's turn-on (dm32_floor_drive), not made from the rows
-static bool level_fixed(uint8_t level)
-{
-	return level == 0u;
-}
-
 const hal_pa_tune_t dm32_pa_tune = {
 	.rows = ROWS,
 	.row_names = row_names,
@@ -232,7 +245,6 @@ const hal_pa_tune_t dm32_pa_tune = {
 	.clear = clear,
 	.level_drive = level_drive,
 	.ignored = ignored,
-	.level_fixed = level_fixed,
 	.row_used = row_used,
 };
 

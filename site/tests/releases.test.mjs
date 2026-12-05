@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A site's prebuilt releases (releases.js): the index read safely, the images that fit a radio, and which way an
 // update goes.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FORMAT, parseIndex, forRadio, hiddenTests, showTests, optionsMatch, direction, optionMismatches, checkManifest, noteBlocks, ReleaseError }
+import { FORMAT, parseIndex, forRadio, hiddenTests, showTests, variantFor, optionsMatch, direction, optionMismatches, checkManifest, noteBlocks, ReleaseError }
 	from "../static/js/flasher/releases.js";
 
 const img = (board, git, git_time, options = {}) => ({ board, options, git, git_time, size: 100,
@@ -52,6 +53,25 @@ test("only images for the board and its exact options fit; tests hidden unless a
 	assert.deepEqual(forRadio(ix, "nope"), []);
 });
 
+test("a variant image fits only when that variant is asked for; the normal image only without one", () => {
+	const rep = { ...img("boardx", "4444444", 400), variant: "repeater", image: "releases/t/boardx-repeater.bin" };
+	const ix = parseIndex({ format: FORMAT, releases: [
+		{ tag: "v-1", published: "2026-12-01T00:00:00Z", images: [img("boardx", "4444444", 400), rep] },
+		{ tag: "v-0", published: "2026-11-01T00:00:00Z", images: [img("boardx", "3333333", 300)] }] });
+	assert.deepEqual(forRadio(ix, "boardx").map((e) => [e.release.tag, e.image.variant]), [["v-1", "full"], ["v-0", "full"]]);
+	assert.deepEqual(forRadio(ix, "boardx", {}, { variant: "repeater" }).map((e) => [e.release.tag, e.image.image]),
+		[["v-1", "releases/t/boardx-repeater.bin"]]);
+	assert.equal(showTests(ix, "boardx", {}, false, "repeater"), false);
+	assert.equal(hiddenTests(ix, "boardx", {}, "repeater"), 0);
+	assert.deepEqual(forRadio(ix, "boardx", {}, { variant: "other" }), []);
+	// an update: the radio's preset= picks the variant when a release has that image for the board, else the normal one
+	assert.equal(variantFor(ix, "boardx", "repeater"), "repeater");
+	for (const said of [undefined, "", "full", "custom", "amateur"]) assert.equal(variantFor(ix, "boardx", said), "full", String(said));
+	assert.equal(variantFor(ix, "boardo", "repeater"), "full", "another board has no repeater image");
+	assert.equal(parseIndex({ format: FORMAT, releases: [{ tag: "f", images: [{ ...img("boardx", "1", 1), variant: "full" }] }] })
+		.releases[0].images[0].variant, "full");
+});
+
 test("pre-releases show when asked or when the radio has no full release", () => {
 	const ix = parseIndex(INDEX);
 	assert.equal(showTests(ix, "boardx"), false);
@@ -92,6 +112,12 @@ test("the manifest must be the listed image's", () => {
 	assert.throws(() => checkManifest(i, { board: "boardy", git: "2222222", image: { size: 100 } }), ReleaseError);
 	assert.throws(() => checkManifest(i, { board: "boardx", git: "9999999", image: { size: 100 } }), ReleaseError);
 	assert.throws(() => checkManifest(i, { board: "boardx", git: "2222222", image: { size: 5 } }), ReleaseError);
+	// the picked image's variant: the normal image's manifest says full or custom, a variant's its own id
+	for (const v of ["full", "custom", undefined]) checkManifest(i, { board: "boardx", git: "2222222", image: { size: 100 }, variant: v });
+	assert.throws(() => checkManifest(i, { board: "boardx", git: "2222222", image: { size: 100 }, variant: "repeater" }), ReleaseError);
+	const r = { ...i, variant: "repeater" };
+	checkManifest(r, { board: "boardx", git: "2222222", image: { size: 100 }, variant: "repeater" });
+	assert.throws(() => checkManifest(r, { board: "boardx", git: "2222222", image: { size: 100 }, variant: "custom" }), ReleaseError);
 });
 
 test("notes become plain paragraphs and list items", () => {

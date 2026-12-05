@@ -16,7 +16,9 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# The hotspot's modes follow the hotspot (config/features.mk); the hotspot image (config/crucible-variants/hotspot.mk)
+# turns them on
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF SFR ZONE_SHARE
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 
@@ -25,10 +27,9 @@ MAXIMAL_SKIP += BACKLIGHT_TEST
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
-# D-STAR DV receive (u101, docs/spec/dstar.md): on in every Crucible build where P25 is, since it plays its voice
-# through P25's voice path (the 2400 bit/s decoder follows it). Receive only. CONFIG_DSTAR=n on the command line builds
-# without it; CI builds that too (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
-CONFIG_DSTAR ?= $(CONFIG_P25)
+# D-STAR is out of the release images and the maximal build.
+CONFIG_DSTAR ?= n
+MAXIMAL_SKIP += DSTAR MBE2400
 
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The automated UI checks of docs/ux/usability-tests.md 2, in the host simulator:
 // - press budgets: each task flow of docs/ux/task-flows.md as a script on the reference key maps, at most its budget
 //   (impossible on a key map that should have it = failure);
@@ -215,6 +216,8 @@ typedef struct {
 #endif
 
 static const flow_t flows[] = {
+	// The squelch chip shows the radio's own level outside a satellite session (sq_force none, #334)
+	{ "Home squelch chip on a plain FM channel", "down", "back", "screen=home mode=fm shows=SQ5", 1, false },
 	{ "Context Select opens Home menu", "", "selectab", "screen=hub", 1, false },
 	{ "Context Select opens menu row", "selectab", "selectab", "screen=contacts", 1, false },
 	{ "Context Select hold in channel Home explains A/B", "", "long:selectab",
@@ -1610,7 +1613,36 @@ static const flow_t flows[] = {
 	  false },
 	{ "15 VFO SFR slot needs a role", "ok 4 up up ok ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
 #endif
-	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
+	{ "15 stop hotspot", "hotspot:on", "ok ok", "hotspot=0", 2, false },
+	// One OK only asks: the network would lose the hotspot at once
+	{ "15 one OK asks before the hotspot stops", "hotspot:on", "ok", "hotspot=1 shows=OK_again_to_stop", 2, false },
+	{ "15 the question times out", "hotspot:on", "ok wait:2500 ok", "hotspot=1 shows=OK_again_to_stop", 2, false },
+	{ "15 long BACK stops the hotspot at once", "hotspot:on", "long:back", "hotspot=0", 2, false },
+#if CONFIG_HOTSPOT_AIR
+	// The last call's age, beside the state word; none while a call is on the air (the state word says so)
+	{ "15 hotspot: the last call's age", "hotspot:ysf hscall:JA2AAA,ALL,rf wait:12000", "",
+	  "screen=hotspot shows=RF_JA2AAA shows=12s_ago", 0, false },
+	{ "15 hotspot: no age while a call is heard", "hotspot:ysf hsrx:on wait:5000", "",
+	  "screen=hotspot shows=RX_RF shows=JA1YSF hides=ago", 0, false },
+#endif
+	{ "15 hotspot: the DMR call's age", "hotspot:on hscall:3100001,91,rf wait:90000", "",
+	  "screen=hotspot shows=3100001 shows=1m_ago", 0, false },
+	{ "15 DMR hotspot shows its color code and DMR call", "hotspot:on", "",
+	  "screen=hotspot shows=CC1 shows=9991234 hides=CAN hides=OH6HL", 0, false },
+	{ "15 the transmit guard's cool-down shows COOLING", "hotspot:cool", "",
+	  "screen=hotspot shows=COOLING hides=READY", 0, false },
+#if CONFIG_HOTSPOT_AIR
+	// The M17 mode holding the radio: the last call's CAN and call signs, nothing of the DMR session's (the mode word
+	// is in the strip only where the title doesn't share it: checked on 240x320 below)
+	{ "15 M17 hotspot shows its CAN and last M17 call", "hotspot:m17", "",
+	  "screen=hotspot shows=CAN_0 shows=OH6HL shows=ALL hides=CC1 hides=9991234", 0, false },
+	// The NXDN mode holding the radio: the last call's RAN and IDs, nothing of the DMR session's
+	{ "15 NXDN hotspot shows its RAN and last NXDN call", "hotspot:nxdn", "",
+	  "screen=hotspot shows=RAN_1 shows=4001 shows=TG_65000 hides=CC1 hides=9991234 hides=CAN", 0, false },
+	// The YSF mode holding the radio: the last call's DG-ID and call signs, nothing of the DMR session's
+	{ "15 YSF hotspot shows its DG-ID and last YSF call", "hotspot:ysf", "",
+	  "screen=hotspot shows=DG-ID_0 shows=JA1YSF shows=ALL hides=CC1 hides=9991234 hides=RAN hides=TG", 0, false },
+#endif
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
 	// usual offsets out from Off; digits a TX frequency; a new RX in the same band keeps the offset
@@ -2639,6 +2671,11 @@ static const flow_t satellite_small_detail_flows[] = {
 
 // GD-77 key map on its 128x64 monochrome screen only (it has the Left / Right arrow keys)
 static const flow_t flows_mono[] = {
+#if CONFIG_HOTSPOT_AIR
+	// The caller in the larger font: two long call signs drop "Net" before either is cut
+	{ "M hotspot: long call signs fit", "hotspot:ysf hscall:JA1ABC/P,JA2XYZ/M", "",
+	  "screen=hotspot shows=JA1ABC/P_\x82_JA2XYZ/M hides=Net_JA1ABC/P", 0, false },
+#endif
 	// Knob: zones on a radio without an encoder: a toast, nothing else (u74)
 	{ "M Knob: zones without a knob", "", "knobkey", "knobzone=0 toast=No_knob_on_this_radio hides=ZONE", 1, false },
 	// Selector toggle without a knob (u92): Up/Down on Home carry the selector, once a key is set to it
@@ -2913,7 +2950,7 @@ static const flow_t flows_k[] = {
 	{ "K Knob Talkgroup: no list", "nolist " KNOB_KEYS " ok ok long:back", "enc+", "talk=3100 toast=No_talkgroup_list",
 	  1, false },
 	{ "K Knob Talkgroup: TG in the top strip", KNOB_KEYS " ok ok long:back", "", "knob=3 shows=TG", 0, false },
-	{ "K Selector toggle Talkgroup: Up/Down step the talkgroup", SEL_KEY " selkey selkey", "up", "talk=91 pos=3", 1,
+	{ "K Selector toggle Talkgroup: Up/Down keep stepping channels", SEL_KEY " selkey selkey", "up", "pos=4", 1,
 	  false },
 	// ADR 010 D3: the call screen's hint. A group call PTT does not answer offers Call back where a key has it; with
 	// no reply window, where PTT goes; digital monitor's found call says so
@@ -2970,7 +3007,8 @@ static const flow_t flows_k[] = {
 	// A key left on Default whose board default is Selector toggle counts as one set to it (u99)
 	{ "K Knob sticky shown with a board default Selector toggle key", "defsel ok 7 8", "up",
 	  "focus=Knob_sticky knobsticky=0", 1, false },
-	{ "K board default Selector toggle: Up/Down step the zone", "defsel selkey", "up", "zone=1", 1, false },
+	{ "K board default Selector toggle Zone: Up/Down step the channel (u142)", "defsel selkey", "up", "zone=0 pos=4", 1,
+	  false },
 	{ "K Selector toggle: Volume", "softvol " SEL_KEY, "selkey", "knobjob=1 toast=Knob:_Volume", 1, false },
 	{ "K Selector toggle: Zone", "softvol " SEL_KEY " selkey", "selkey", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1,
 	  false },
@@ -2985,9 +3023,11 @@ static const flow_t flows_k[] = {
 	{ "K Selector toggle with a volume knob: then Channel", SEL_KEY " selkey selkey", "selkey",
 	  "knobjob=0 toast=Knob:_Channels", 1, false },
 	{ "K Selector toggle Zone: the knob steps the zone", SEL_KEY " selkey", "enc+", "zone=1", 1, false },
-	{ "K Selector toggle Zone: Up/Down step the zone", SEL_KEY " selkey", "up", "zone=1", 1, false },
-	{ "K Selector toggle Volume: Up sets the volume", "softvol " SEL_KEY " selkey", "up", "screen=volume vol=17 pos=3", 1,
-	  false },
+	// A radio with a knob keeps Up/Down on the channels whatever the knob does: the knob alone does its job (u142).
+	// Without a knob they carry the selector (flows_mono)
+	{ "K Selector toggle Zone: Up/Down step the channel (u142)", SEL_KEY " selkey", "up", "zone=0 pos=4", 1, false },
+	{ "K Selector toggle Volume: Up steps the channel (u142)", "softvol " SEL_KEY " selkey", "up",
+	  "screen=home vol=16 pos=4", 1, false },
 	{ "K no Selector toggle key: Up/Down step the channel", "", "up", "zone=0 pos=4", 1, false },
 	{ "K Knob Zone, no Selector toggle key: Up/Down step the channel", KNOB_KEYS " ok long:back", "up",
 	  "zone=0 pos=4", 1, false },
@@ -3223,16 +3263,18 @@ static const flow_t flows_d[] = {
 	{ "D VOL set to Power: its hold is still Volume", "softvol keyfn:8,4", "long:vol", "screen=volume", 1, false },
 #if CONFIG_SCAN
 	// Hold Up/Down keeps its job on every knob job (u118): the mic's * and # are this radio's only Up and Down, so
-	// with VOL's Selector toggle on Volume or Zone a tap follows the knob and a hold still scans
-	{ "D Knob Volume: a tap of Up turns the volume", "softvol vol", "up", "vol=17 scanning=0", 1, false },
+	// with VOL's Selector toggle on Volume or Zone a hold still scans. A tap steps the channel: the knob alone does
+	// the volume (u142, Sean: the mic's arrows changed the volume)
+	{ "D Knob Volume: a tap of Up steps the channel (u142)", "softvol vol", "up", "screen=home vol=16 pos=4 scanning=0",
+	  1, false },
 	{ "D Knob Volume: a hold of Up scans", "softvol vol", "long:up rep:up rep:up", "scanning=1 vol=16 knobjob=1", 1,
 	  false },
 	{ "D Knob Volume: a second hold stops the scan", "softvol vol long:up", "long:down", "scanning=0", 1, false },
 	{ "D Knob Zones: a hold of Down scans", "softvol vol vol", "long:down", "scanning=1 knobjob=2", 1, false },
 	{ "D Knob Volume, Hold Up/Down Nothing: a hold does nothing", HOLD_NOTHING " softvol vol", "long:up rep:up",
 	  "scanning=0 vol=16", 1, false },
-	{ "D Knob Volume, Hold Up/Down Fast step: the repeats turn the volume", HOLD_FAST " softvol vol",
-	  "long:up rep:up rep:up", "scanning=0 vol=18", 1, false },
+	{ "D Knob Volume, Hold Up/Down Fast step: the repeats step the channel (u142)", HOLD_FAST " softvol vol",
+	  "long:up rep:up rep:up", "screen=home scanning=0 vol=16 pos=6", 1, false },
 #if CONFIG_DUAL_WATCH
 	{ "D Knob Volume in dual watch: a hold doesn't scan", "softvol quick 7 ctx 3 5 ok wait:3000 vol", "long:up",
 	  "dual=1 scanning=0", 1, false },
@@ -4603,6 +4645,51 @@ int main(void)
 	const sim_geom_t *satellite_small_geom = sim_geom_find("128x64");
 	for (size_t i = 0; i < sizeof satellite_small_detail_flows / sizeof satellite_small_detail_flows[0]; i++)
 		run_flow(&satellite_small_detail_flows[i], satellite_small_geom, SIM_MAP_M, "M GD-77 satellite");
+#endif
+#if CONFIG_HOTSPOT_AIR
+	{
+		// A tall screen's strip names the hotspot's mode: M17 while the M17 mode holds the radio, though the radio
+		// core keeps the board in DMR for the hotspot
+		char err[256];
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:m17 expect:screen=hotspot expect:shows=M17 expect:hides=DMR", err, sizeof err)) {
+			printf("FAIL M17 hotspot strip shows M17: %s\n", err);
+			fails++;
+		}
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:nxdn expect:screen=hotspot expect:shows=NXDN expect:hides=DMR", err, sizeof err)) {
+			printf("FAIL NXDN hotspot strip shows NXDN: %s\n", err);
+			fails++;
+		}
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:ysf expect:screen=hotspot expect:shows=YSF expect:hides=DMR", err, sizeof err)) {
+			printf("FAIL YSF hotspot strip shows YSF: %s\n", err);
+			fails++;
+		}
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:on expect:screen=hotspot expect:shows=DMR expect:hides=M17", err, sizeof err)) {
+			printf("FAIL DMR hotspot strip shows DMR: %s\n", err);
+			fails++;
+		}
+		// The calls before the last one, newest first with their age, where the screen has room for them
+		static const char *const earlier_geoms[] = { "240x320", "160x128", "160x120i5" };	// a heading only with a row
+		for (size_t g = 0; g < sizeof earlier_geoms / sizeof earlier_geoms[0]; g++) {
+			sim_reset(sim_geom_find(earlier_geoms[g]), SIM_MAP_K);
+			if (!sim_run("hotspot:ysf hscall:JA2AAA,ALL,rf wait:60000 hscall:JA3BBB,CQCQCQ wait:5000 "
+				     "expect:shows=JA3BBB expect:shows=5s_ago expect:shows=Earlier expect:shows=JA2AAA "
+				     "expect:shows=1m expect:hides=RF_JA2AAA", err, sizeof err)) {
+				printf("FAIL hotspot lists the calls before [%s]: %s\n", earlier_geoms[g], err);
+				fails++;
+			}
+		}
+		// A mode change is no new call: back in YSF, its last call keeps its age and is not listed twice
+		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+		if (!sim_run("hotspot:ysf wait:20000 hotspot:on wait:1000 hotspot:ysf wait:1000 "
+			     "expect:shows=RF_JA1YSF expect:shows=22s_ago expect:shows=9991234", err, sizeof err)) {
+			printf("FAIL hotspot mode change keeps the call's age: %s\n", err);
+			fails++;
+		}
+	}
 #endif
 	for (size_t i = 0; i < sizeof flows_mono / sizeof flows_mono[0]; i++)
 		run_flow(&flows_mono[i], sim_geom_find("128x64"), SIM_MAP_M, "M GD-77");

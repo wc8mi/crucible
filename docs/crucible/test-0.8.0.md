@@ -26,9 +26,8 @@ Do these on each of the six radios, in the same sitting as the radio's own secti
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
-| 1 | u101 | A D-STAR channel (kind 9, made in the Codeplug Editor); Settings > My radio > D-PRS position On. The ID-52 and the TH-D75 each send voice with a slow-data message and D-PRS. Key one up after this radio is already on the channel, and once with the call already running (late entry) | Clean voice, as ID-52 to TH-D75 sounds; the caller's callsigns, the message and the grid square show; a late entry still plays | `dstar.rx.played`, `.rx.late`, `.rx.my`, `.rx.ur`, `.rx.msg`, `.rx.pos`; `dstar.headers`, `.hdr_fail`, `.frames`, `.lost`, `.v_bad`, `.v_concealed`, `.v_underruns` | RX (the Icom and Kenwood transmit) |
-| 2 | u106 | Settings > Talk & listen > Mic input auto On (the default). Talk on FM and on one digital mode, once loud and once quiet | The TX audio levels line stops showing CLIP after the first words. My radio > Mic level reads about -25 dBFS; it stays after a power cycle. My radio > Reset mic level asks first (starts on "No, keep it") | `micauto.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load (TX-2 to listen) |
-| 3 | u96 | On a digital channel, Settings > Talk & listen > Mic test; talk at your normal level and note the verdict. Then call a second radio with the same voice | The verdict (Too quiet / Good / Too loud / Clipping) matches what the listener hears. On FM it says "FM isn't measured" | `mictest.verdict`, `.level_db`, `.peak_db`, `.speech_db`, `.gain_db`, `.clips` | RX for the test; TX-2 to compare |
+| 1 | u106 | Settings > Talk & listen > Mic input auto On (the default). Talk on FM and on one digital mode, once loud and once quiet | The TX audio levels line stops showing CLIP after the first words. My radio > Mic level reads about -25 dBFS; it stays after a power cycle. My radio > Reset mic level asks first (starts on "No, keep it") | `micauto.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load (TX-2 to listen) |
+| 2 | u96 | On a digital channel, Settings > Talk & listen > Mic test; talk at your normal level and note the verdict. Then call a second radio with the same voice | The verdict (Too quiet / Good / Too loud / Clipping) matches what the listener hears. On FM it says "FM isn't measured" | `mictest.verdict`, `.level_db`, `.peak_db`, `.speech_db`, `.gain_db`, `.clips` | RX for the test; TX-2 to compare |
 
 u106 on FM starts from the learned step and does not meter FM; FM learning is a later card (u109). The DM-36 has
 not run the Mic test on a radio yet.
@@ -38,7 +37,7 @@ not run the Mic test on a radio yet.
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u107 | Mic input auto Off; Settings > Talk & listen > Mic input, step it down and up while you talk on a digital channel, then FM | Each step changes the level; CLIP goes away at the lower steps | `micauto.step`, `.avg_db`, `.clips`; `txmic.blocks` | TX-load (TX-2 to listen) |
-| 2 | u107 | Mic input auto On, then Every radio 2 | As Every radio 2 | As Every radio 2 | TX-load |
+| 2 | u107 | Mic input auto On, then Every radio 1 | As Every radio 1 | As Every radio 1 | TX-load |
 | 3 | u118 | Settings > Keys > Hold Up/Down: Scan (the default). On Home, press VOL so the knob is on Volume (the fault was there), then hold the mic's # or *; hold it again. Once more with the knob on Zone | A scan starts, then stops, with the knob on Volume and on Zone | `scan`, `scan_phase` | RX |
 | 4 | u116 | Hand mic only: Settings > Keys > Mic P6 and Mic P7 (new rows), set one to Quick menu and one to OK. On Home press the mic's Quick key, then pick in Quick with its OK; press OK on Home | Quick opens from the mic; the mapped OK picks in Quick and opens the menu on Home; no front-panel key needed | `ui.screen` | RX |
 | 5 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band. Then raise one H cell a few counts, store it, key that level again, and Back to factory | Each level near its rated power; the raised cell gives more power; Back to factory restores the first reading. Note the highest H that is safe: it sets the caps (`DB25D_PA_TUNE_MAX_VHF`, `_UHF`) | `rfoundry_debug.py patune`: `patune.<b>.max`, `.ignored` | TX-load |
@@ -53,6 +52,7 @@ u107 asks one more question: note whether the FM level line moves on this radio.
 | 2 | u120 | Only on an MD-9600 whose factory VHF L row is under the floor (`patune.vhf.first_min` 56). Codeplug Editor > Radio > Power tuning…, VHF: the refused factory cells show in amber with their passing range. Enter 56 in each, Review changes, Store in radio. Wattmeter on the dummy load: key the lowest level at 136.0 and 155.0 MHz | The editor names each refused cell, factory or own, and Review stays off until they pass; the store is accepted; the level transmits at both frequencies | `rfoundry_debug.py patune`: `patune.vhf.first_min`, `.ignored` | TX-load |
 | 3 | u124 | Select a P25 channel. Tools > Satellite: select a pass that is up now (or soon) and press **OK** to start tracking. Listen through the pass. Put the dummy load on, then key PTT once for 2 s. Stop the tracking at the end | Home shows the satellite's name in place of the channel name. The downlink opens the squelch and plays on the speaker. PTT keys FM at the uplink with the wattmeter showing power, not NO TX. After the session the radio is back on the P25 channel in P25 | During the pass, if tethered: `satellite.tracking` 1, `mode` fm, `tx_deny` none. After: `mode` p25 | RX, TX-load |
 | 4 | u128 | During the pass of row 3: look at Home's info line, then press Quick and look at the TX freq tile | Home shows the downlink and the uplink as frequencies (for example "144.9988 →435.0036"). The Quick TX freq tile shows the uplink ("435.004"). No offset such as "+290.004M" or "-291.042ML". After the session the channel's own split shows again | None: by eye | RX |
+| 5 | u119 (#337) | Settings > Talk & listen > Experimental squelch On (On-Auto). A repeater channel with an RX tone, squelch 5. Let the radio sit on it a minute first (it learns the floor). Listen to several overs, and wait after each unkey | The squelch closes within a second of each unkey (after the repeater's tail), and holds through the overs. Never stays open on the empty channel | `tsq.close_gone`, `tsq.close_lost`, `tsq.close_max`, `tsq.last_noise`, `floor.uhf` / `floor.vhf` | RX |
 
 ## MD-UV380 and DM-1701
 
@@ -62,6 +62,7 @@ u77's power tuning is in 0.8.0 (its card is 0.9.0, for the DM-32 step). Do it on
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band. Then raise one high-row cell a few counts, store it, key that level again, and Back to factory | Each level near its rated power; on the DM-1701 the Fixed levels (100 mW, 500 mW) don't change; the raised cell gives more power; Back to factory restores the first reading. Note the highest high-row value that is safe: it sets `uvf_variant.pa_tune_max` | `rfoundry_debug.py patune`: `patune.<b>.max`, `patune.fixed`, `.ignored` | TX-load |
+| 2 | u119 (#334) | On the MD-UV380 (or the Plus 10 W): an FM channel with its squelch set to Open in the codeplug. Tools > Satellite: track a pass that starts in 5 to 15 minutes. Wait for AOS without Monitor, listen through the pass, wait 2 minutes after LOS. Then press Monitor once and release it | Quiet from the start of tracking to AOS, no noise bursts. At AOS the squelch opens (Pass squelch Open) and the downlink plays. Quiet again after LOS. Monitor opens the speaker at any time | If tethered before AOS: `satellite.tracking` 1, `satellite.squelch` none, `state` idle | RX |
 
 ## Any one radio: FM and squelch
 
@@ -89,7 +90,8 @@ Not a DB25-D for rows 4 and 5: it doesn't decode MDC-1200 IDs yet.
 
 | Card | Do |
 |---|---|
-| u100 | Blind listening: the D-STAR codec WAVs in `~/ci-logs/dstar-bakeoff/listening` (the key is in `key.txt`); say which codec sounds better |
 | u96 | Decide whether the Mic test's band ticks need labels on the small screens (critique P2) |
+
+D-STAR is off in 0.8.0 (`CONFIG_DSTAR=n`): its rows (u101, u100) are left out of this sheet.
 
 u86 (M17 hi-fi decoder) has no radio build yet: it is not on this sheet until you adopt it.

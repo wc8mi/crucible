@@ -1,12 +1,15 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The MMDVM modem protocol (public; written from its description): frames E0 <length> <command> <payload>, the
 // length counting the whole frame. The radio answers as a protocol 1 modem with DMR only, simplex on slot 2
 // (MMDVMHost Duplex=0, the SDR bench tools). Other modes' commands are refused (NAK), except
 // what docs/spec/mmdvm-protocol.md says to take quietly: DMR_SHORTLC and DMR_START (dropped), SERIAL, TRANSPARENT
 // and QSO_INFO (dropped), FM_PARAMS1-4 (ACKed, ignored), the POCSAG mode (ACKed, never transmits pages).
 // SEND_CWID is ACKed in idle; it keys only on radios whose radio core has the cw_id op (hotspot.h), elsewhere no ID
-// goes out (counted).
+// goes out (counted). With CONFIG_HOTSPOT_M17 it is also an M17 modem (docs/spec/hotspot-m17.md): the M17 mode bit,
+// state and commands, and the M17 space at status offset 13, through core/hotspot/hotspotM17.c.
 //
 // The framer splits a byte stream (USB CDC, a UART, UDP datagrams) into frames by the length byte, resynchronizing
 // on 0xE0 (docs/spec/gotchas.md 8.10). The responder answers them and runs the DMR side through hotspot.c.
@@ -41,9 +44,16 @@
 #define MMDVM_DMR_SHORTLC	0x1C
 #define MMDVM_DMR_START		0x1D
 #define MMDVM_DMR_ABORT		0x1E
-#define MMDVM_YSF_DATA		0x20
+#define MMDVM_YSF_DATA		0x20	// YSF (docs/spec/hotspot-ysf.md): 00 + 120 bytes of on-air bits, both ways
+#define MMDVM_YSF_LOST		0x21	// modem to host: the call heard is gone
 #define MMDVM_P25_HDR		0x30
-#define MMDVM_NXDN_DATA		0x40
+#define MMDVM_NXDN_DATA		0x40	// NXDN (docs/spec/hotspot-nxdn.md): 00 + 48 bytes of on-air bits, both ways
+#define MMDVM_NXDN_LOST		0x41	// modem to host: the call heard is gone
+#define MMDVM_M17_LINK_SETUP	0x45	// M17 (docs/spec/hotspot-m17.md): 00 + 48 bytes of on-air bits, both ways
+#define MMDVM_M17_STREAM	0x46
+#define MMDVM_M17_PACKET	0x47
+#define MMDVM_M17_LOST		0x48	// modem to host: the signal went without an EoT
+#define MMDVM_M17_EOT		0x49	// host to modem: the EoT frame; modem to host: an EoT heard (no payload)
 #define MMDVM_POCSAG_DATA	0x50
 #define MMDVM_FM_PARAMS1	0x60
 #define MMDVM_FM_PARAMS2	0x61
@@ -78,6 +88,7 @@
 #define MMDVM_MODE_P25		4
 #define MMDVM_MODE_NXDN		5
 #define MMDVM_MODE_POCSAG	6
+#define MMDVM_MODE_M17		7
 #define MMDVM_MODE_FM		10
 #define MMDVM_MODE_CW		98
 #define MMDVM_MODE_LOCKOUT	99
@@ -86,11 +97,18 @@
 // SET_CONFIG (protocol 1) payload: [0] flags, [1] modes enabled, [2] TX delay / 10 ms, [3] state, [4] RX level,
 // [5] CW ID level, [6] DMR color code, [7] DMR delay, [8] oscillator offset, [10] DMR TX level, ...
 #define MMDVM_CONFIG_SIMPLEX	0x80	// flags: Duplex=0
+#define MMDVM_CONFIG_YSF_LODEV	0x08	// flags: [System Fusion] LowDeviation=1
 #define MMDVM_MODE_BIT_DMR	0x02	// modes enabled / GET_STATUS byte 3
+#define MMDVM_MODE_BIT_YSF	0x04	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_YSF builds)
+#define MMDVM_MODE_BIT_NXDN	0x10	// SET_CONFIG and GET_STATUS byte 3 (CONFIG_HOTSPOT_NXDN builds)
 #define MMDVM_MODE_BIT_POCSAG	0x20
+#define MMDVM_MODE_BIT_M17	0x40	// SET_CONFIG and GET_STATUS byte 3 (the reference hotspot firmware reports 80 there)
+#define MMDVM_M17_FRAME_LEN	48
 
 // GET_STATUS (protocol 1) frame bytes: 3 modes enabled, 4 state, 5 flags, 6 D-Star space, 7 DMR slot 1 space,
-// 8 DMR slot 2 space, 9 YSF, 10 P25, 11 NXDN, 12 POCSAG space; 13 on: our extension's bytes (SFR debug counters)
+// 8 DMR slot 2 space, 9 YSF (while YSF is enabled), 10 P25, 11 NXDN (while NXDN is enabled), 12 POCSAG space; 13
+// M17 space while M17 is enabled, else our extension's bytes from 13 on (SFR debug counters; the SFR stays off while
+// M17 is enabled, not NXDN or YSF)
 #define MMDVM_STATUS_TX			0x01
 #define MMDVM_STATUS_ADC_OVERFLOW	0x02
 #define MMDVM_STATUS_RX_OVERFLOW	0x04

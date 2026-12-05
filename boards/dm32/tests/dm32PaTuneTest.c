@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // DM-32UV power tuning (pa_tune_dm32.c) on the Baofeng calibration reader (baofeng_cal.c) with a synthetic image and a
-// RAM flash: the description (rows, points, range from the floor and the high row or the radio's cap, the fixed
-// 500 mW level, UHF's unused low and mid rows), the factory values, tables refused for range, an unused row or order
-// with nothing stored, a stored table laid over the factory rows and the levels made from it, the record read back at
-// start-up, the store failing, back to factory, a stored table that no longer passes ignored, no calibration and no
-// flash. Built with no cap of its own, with -DTEST_CAP, and with the switch off (dm32PaTuneTestOff).
+// RAM flash: the description (rows, points, range from the 500 mW floor and the high row or the radio's cap, UHF's
+// unused low and mid rows), the factory values, tables refused for range, an unused row, order or a 500 mW under its
+// floor with nothing stored, a stored table laid over the factory rows and the levels made from it, the record read back
+// at start-up, the store failing, back to factory, a stored table that no longer passes ignored (a changed calibration,
+// a table stored under older rules), no calibration and no flash, and never a write or erase outside the tuning sector. Built with no cap of its own, with -DTEST_CAP, and with the switch off (dm32PaTuneTestOff).
 #include <stdio.h>
 #include <string.h>
 #include "config.h"
@@ -51,6 +51,7 @@ enum { VHF = BF_CAL_VHF, UHF = BF_CAL_UHF, LOW = 0, MID = 1, HIGH = 2 };
 static uint8_t mem[DM32_PA_SECTOR_SIZE];
 static bool write_fails;
 static int writes;
+static int outside;	// writes and erases anywhere but the tuning sector: the factory calibration is never written
 
 static bool in_sector(uint32_t addr, uint32_t len)
 {
@@ -67,6 +68,7 @@ static bool f_read(uint32_t addr, void *buf, uint32_t len)
 static bool f_write(uint32_t addr, const void *buf, uint32_t len)
 {
 	writes++;
+	outside += !in_sector(addr, len);
 	if (write_fails || !in_sector(addr, len)) {
 		return false;
 	}
@@ -78,6 +80,7 @@ static bool f_write(uint32_t addr, const void *buf, uint32_t len)
 static bool f_erase(uint32_t addr)
 {
 	if (addr != DM32_PA_SECTOR) {
+		outside++;
 		return false;
 	}
 	memset(mem, 0xFF, sizeof mem);
@@ -88,6 +91,8 @@ static hal_flash_t flash = {
 };
 
 #if CONFIG_PA_TUNE
+
+#include "storage/record_sector.h"
 
 static const hal_pa_tune_t *pt = &dm32_pa_tune;
 
@@ -144,11 +149,10 @@ static void test_describe(void)
 	CHECK(pt->bands[VHF].points == 5 && pt->bands[VHF].point_hz[0] == 136000000u &&
 	      pt->bands[VHF].point_hz[1] == 145500000u && pt->bands[VHF].point_hz[4] == 174000000u);
 	CHECK(pt->bands[UHF].point_hz[0] == 400000000u && pt->bands[UHF].point_hz[4] == 470000000u);
-	// The floor in row bytes, rounded up: 925 on VHF, 877 at 480 MHz
-	CHECK(pt->bands[VHF].min == 58 && pt->bands[UHF].min == 55);
+	// The 500 mW floor (994) in row bytes, rounded up
+	CHECK(pt->bands[VHF].min == 63 && pt->bands[UHF].min == 63);
 	CHECK(pt->bands[VHF].first_min == 0 && pt->bands[UHF].first_min == 0);	// no first-row rule
 	CHECK(pt->bands[VHF].max == VHF_MAX && pt->bands[UHF].max == UHF_MAX);
-	CHECK(pt->level_fixed(0) && !pt->level_fixed(1) && !pt->level_fixed(4));
 	for (uint8_t r = 0; r < 3; r++) {
 		CHECK(pt->row_used(VHF, r));
 		CHECK(pt->row_used(UHF, r) == (r == HIGH));
@@ -157,7 +161,7 @@ static void test_describe(void)
 	CHECK(pt->factory(2, 0, 0) == NONE && pt->factory(VHF, 3, 0) == NONE && pt->factory(VHF, 0, 5) == NONE);
 	CHECK(pt->own(VHF, LOW, 0) == NONE && !pt->ignored(VHF) && !pt->ignored(UHF));
 	// The levels as power_levels.h gives them on the factory rows
-	CHECK(pt->level_drive(UHF, 2, 0) == dm32_floor_drive(435000000u));
+	CHECK(pt->level_drive(UHF, 2, 0) == dm32_level_drive_at(435000000u, 0));
 	CHECK(pt->level_drive(VHF, 2, 3) == dm32_level_drive_at(155000000u, 3));
 	CHECK(pt->level_drive(VHF, 0, 5) == NONE && pt->level_drive(VHF, 5, 0) == NONE);
 }
@@ -167,7 +171,7 @@ static void test_refused(void)
 	uint16_t t[N];
 	start();
 	table(t);
-	t[LOW * 5 + 0] = 57;	// under the VHF min
+	t[LOW * 5 + 0] = 62;	// under the VHF min
 	CHECK(pt->set(VHF, t) == PA_TUNE_RANGE);
 	table(t);
 	t[HIGH * 5 + 0] = VHF_MAX + 1;
@@ -192,31 +196,31 @@ static void test_store(void)
 	start();
 	uint16_t uhf_l1 = pt->level_drive(UHF, 0, 1), vhf_l1 = pt->level_drive(VHF, 0, 1);
 	uint16_t uhf_l0 = pt->level_drive(UHF, 0, 0);
-	// UHF high under the factory mid: only high is in use there, so the order of low and mid doesn't matter
+	// UHF high lower: every level moves with it, 500 mW too (a part of the high row)
 	table(t);
-	t[HIGH * 5 + 0] = 120;
+	t[HIGH * 5 + 0] = 170;
 	CHECK(pt->set(UHF, t) == PA_TUNE_OK);
-	CHECK(pt->own(UHF, HIGH, 0) == 120 && pt->own(UHF, HIGH, 1) == NONE && pt->own(UHF, LOW, 0) == NONE);
-	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 120u * 16u && p.low == 92u * 16u);
-	CHECK(pt->level_drive(UHF, 0, 1) < uhf_l1 && pt->level_drive(UHF, 0, 0) == uhf_l0);
-	CHECK(pt->level_drive(UHF, 0, 4) == 120u * 16u);
-	// VHF low lower at 136 MHz: level 1 is a place on it
+	CHECK(pt->own(UHF, HIGH, 0) == 170 && pt->own(UHF, HIGH, 1) == NONE && pt->own(UHF, LOW, 0) == NONE);
+	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 170u * 16u && p.low == 92u * 16u);
+	CHECK(pt->level_drive(UHF, 0, 1) < uhf_l1 && pt->level_drive(UHF, 0, 0) < uhf_l0);
+	CHECK(pt->level_drive(UHF, 0, 0) >= 994u && pt->level_drive(UHF, 0, 4) == 170u * 16u);
+	// VHF low higher at 136 MHz: 1 W is a place on it
 	table(t);
-	t[LOW * 5 + 0] = 70;
+	t[LOW * 5 + 0] = 90;
 	CHECK(pt->set(VHF, t) == PA_TUNE_OK);
-	CHECK(bf_cal_power_held(136000000u, &p) && p.low == 70u * 16u && p.mid == 116u * 16u);
-	CHECK(pt->level_drive(VHF, 0, 1) < vhf_l1);
-	CHECK(pt->own(UHF, HIGH, 0) == 120);	// the other band kept
+	CHECK(bf_cal_power_held(136000000u, &p) && p.low == 90u * 16u && p.mid == 116u * 16u);
+	CHECK(pt->level_drive(VHF, 0, 1) > vhf_l1);
+	CHECK(pt->own(UHF, HIGH, 0) == 170);	// the other band kept
 	// Read back at start-up
 	dm32_pa_tune_load(&flash);
-	CHECK(pt->own(VHF, LOW, 0) == 70 && pt->own(UHF, HIGH, 0) == 120 && !pt->ignored(VHF) && !pt->ignored(UHF));
-	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 120u * 16u);
+	CHECK(pt->own(VHF, LOW, 0) == 90 && pt->own(UHF, HIGH, 0) == 170 && !pt->ignored(VHF) && !pt->ignored(UHF));
+	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 170u * 16u);
 	// The store failing: nothing changes
 	write_fails = true;
 	table(t);
-	t[HIGH * 5 + 0] = 130;
-	CHECK(pt->set(UHF, t) == PA_TUNE_STORE && pt->own(UHF, HIGH, 0) == 120);
-	CHECK(!pt->clear() && pt->own(VHF, LOW, 0) == 70);
+	t[HIGH * 5 + 0] = 169;
+	CHECK(pt->set(UHF, t) == PA_TUNE_STORE && pt->own(UHF, HIGH, 0) == 170);
+	CHECK(!pt->clear() && pt->own(VHF, LOW, 0) == 90);
 	write_fails = false;
 	// Back to factory, also after a restart
 	CHECK(pt->clear());
@@ -241,23 +245,23 @@ static void test_torn(void)
 {
 	bf_cal_power_points_t p;
 	start();
-	uhf_high(120);	// slot 0
-	uhf_high(130);	// slot 1
+	uhf_high(168);	// slot 0
+	uhf_high(169);	// slot 1
 	CHECK(mem[REC - 1u] != 0xFFu && mem[2u * REC] == 0xFFu);	// two records, the third slot blank
 	// slot 1 cut short: its CRC and the last payload bytes never written
 	memset(&mem[2u * REC - 8u], 0xFF, 8u);
 	dm32_pa_tune_load(&flash);
-	CHECK(pt->own(UHF, HIGH, 0) == 120 && !pt->ignored(UHF));
-	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 120u * 16u);
+	CHECK(pt->own(UHF, HIGH, 0) == 168 && !pt->ignored(UHF));
+	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 168u * 16u);
 	// the next save goes after the torn record, and counts
-	uhf_high(140);
+	uhf_high(170);
 	CHECK(mem[2u * REC] == 'D' && mem[2u * REC - 1u] == 0xFFu);
 	dm32_pa_tune_load(&flash);
-	CHECK(pt->own(UHF, HIGH, 0) == 140);
+	CHECK(pt->own(UHF, HIGH, 0) == 170);
 	// a bit gone in the newest payload (NOR loses a 1): the CRC fails, the one before counts
 	mem[2u * REC + 4u + BF_CAL_UHF * N + HIGH * 5u] &= 0x7Fu;
 	dm32_pa_tune_load(&flash);
-	CHECK(pt->own(UHF, HIGH, 0) == 120);
+	CHECK(pt->own(UHF, HIGH, 0) == 168);
 	// every record bad: the factory rows, nothing shown as stored or ignored
 	mem[0] = 0x00u;	// slot 0's magic; slot 1 is the torn one, slot 2 the bad bit
 	dm32_pa_tune_load(&flash);
@@ -265,19 +269,51 @@ static void test_torn(void)
 	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 176u * 16u);
 }
 
-// A UHF high row under the 500 mW floor at 400 MHz (1085 = 67.8 row bytes): 55-67 can be stored (the min is the floor at
-// the band's top) and every level there takes the floor; from 68 the top level is over it (hardware-dm32.md 11.5)
-static void test_uhf_floor(void)
+// 500 mW is made from the tuned rows (power_levels.h dm32_floor_drive), so a table that puts it under its floor is
+// refused: at or over 994 counts, or over the factory rows' own 500 mW where that is lower (hardware-dm32.md 11.5)
+static void test_floor(void)
 {
-	uint16_t floor = dm32_floor_drive(400000000u);
+	uint16_t t[N];
 	start();
-	CHECK(pt->bands[UHF].min == 55);
-	uhf_high(67);
-	for (uint8_t l = 0; l < DM32_POWER_LEVELS; l++) {
-		CHECK(pt->level_drive(UHF, 0, l) == floor);
-	}
-	uhf_high(68);
-	CHECK(pt->level_drive(UHF, 0, DM32_POWER_LEVELS - 1u) > floor && pt->level_drive(UHF, 0, 1) == floor);
+	// UHF: 500 mW is about 0.37 of the high row, so 168 (994) passes and 167 (988) doesn't
+	uhf_high(168);
+	CHECK(pt->level_drive(UHF, 0, 0) == 994u);
+	table(t);
+	t[HIGH * 5 + 0] = 167;
+	CHECK(pt->set(UHF, t) == PA_TUNE_RANGE && pt->own(UHF, HIGH, 0) == 168);
+	// VHF at 136 MHz: the factory rows give 956, under 994, so 956 is the floor there: the low row can't go lower,
+	// and a mid row more than a step higher takes 500 mW under it too (2.5 W rises, 500 mW is extended down from 1 W)
+	CHECK(pt->level_drive(VHF, 0, 0) == 956u);
+	table(t);
+	t[LOW * 5 + 0] = 85;
+	CHECK(pt->set(VHF, t) == PA_TUNE_RANGE);
+	table(t);
+	t[MID * 5 + 0] = 118;
+	CHECK(pt->set(VHF, t) == PA_TUNE_RANGE);
+	t[MID * 5 + 0] = 117;
+	CHECK(pt->set(VHF, t) == PA_TUNE_OK && pt->level_drive(VHF, 0, 0) == 956u);
+	CHECK(pt->own(VHF, LOW, 0) == NONE && pt->own(UHF, HIGH, 0) == 168);
+}
+
+// A table stored under older rules (a newer firmware's, whose lowest level was a fixed drive and allowed UHF high 120)
+// put in the sector directly: at start-up its UHF band is ignored and the factory rows apply; VHF in it still counts
+static void test_floor_ignored(void)
+{
+	static const record_sector_t sector = {
+		.addr = DM32_PA_SECTOR, .size = DM32_PA_SECTOR_SIZE, .magic = { 'D', '3', '2', 'P' },
+		.record_size = 4u + DM32_PA_TUNE_BYTES + 4u,
+	};
+	uint8_t rec[DM32_PA_TUNE_BYTES] = { 0 };
+	bf_cal_power_points_t p;
+	start();
+	rec[BF_CAL_UHF * N + HIGH * 5u] = 120;
+	rec[BF_CAL_VHF * N + LOW * 5u] = 90;
+	CHECK(record_sector_save(&flash, &sector, rec));
+	dm32_pa_tune_load(&flash);
+	CHECK(pt->ignored(UHF) && !pt->ignored(VHF));
+	CHECK(bf_cal_power_held(400000000u, &p) && p.high == 176u * 16u);
+	CHECK(bf_cal_power_held(136000000u, &p) && p.low == 90u * 16u);
+	CHECK(pt->own(UHF, HIGH, 0) == 120 && pt->level_drive(UHF, 0, 0) > 994u);	// shown, so it can be corrected
 }
 
 // A stored table that no longer passes: the factory mid row now as low as the stored low (a new calibration)
@@ -307,9 +343,9 @@ static void test_no_calibration(void)
 	CHECK(pt->bands[VHF].max == 0 && pt->bands[UHF].max == 0);
 	CHECK(pt->factory(VHF, LOW, 0) == NONE);
 	table(t);
-	t[HIGH * 5 + 0] = 60;
+	t[HIGH * 5 + 0] = 170;
 	CHECK(pt->set(UHF, t) == PA_TUNE_RANGE && writes == 0);
-	CHECK(pt->level_drive(UHF, 0, 0) == dm32_floor_drive(400000000u));
+	CHECK(pt->level_drive(UHF, 0, 0) == dm32_level_drive_at(400000000u, 0));
 }
 
 static void test_no_flash(void)
@@ -321,7 +357,7 @@ static void test_no_flash(void)
 	memset(mem, 0xFF, sizeof mem);
 	dm32_pa_tune_load(NULL);
 	table(t);
-	t[HIGH * 5 + 0] = 120;
+	t[HIGH * 5 + 0] = 170;
 	CHECK(pt->set(UHF, t) == PA_TUNE_STORE && pt->own(UHF, HIGH, 0) == NONE);
 	dm32_pa_tune_load(&odd);
 	CHECK(pt->set(UHF, t) == PA_TUNE_STORE && sector_blank());
@@ -336,7 +372,8 @@ int main(void)
 	test_refused();
 	test_store();
 	test_torn();
-	test_uhf_floor();
+	test_floor();
+	test_floor_ignored();
 	test_ignored();
 	test_no_calibration();
 	test_no_flash();
@@ -345,6 +382,7 @@ int main(void)
 	(void)writes;
 	(void)write_fails;
 #endif
+	CHECK(outside == 0);	// nothing but the tuning sector was ever written or erased
 	if (failures) {
 		printf("%s: %d failures\n", TEST_NAME, failures);
 		return 1;
