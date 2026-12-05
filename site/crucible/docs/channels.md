@@ -223,6 +223,19 @@ The radio calculates the drive of each power level from the rows. **Drive of eac
 values. They show the values in use now, not the values in the table. A level that cannot transmit at a frequency
 shows **does not transmit**.
 
+On some radios, a band has rows that no power level uses. A value in such a row does not change the power, so the
+radio does not accept it. The page shows these rows in gray with **not used**, and their boxes are off. The rows above
+and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
+that box.
+
+On the {{boards/dm32}}, the UHF power levels use only the **High** row. The radio calculates 500 mW from the 1 W and
+2.5 W drives, so your values change 500 mW too. Under a small drive the amplifier stops. Thus the radio keeps 500 mW at
+or above a minimum drive: 994, or the factory drive where that is lower. The radio does not accept a band that puts
+500 mW under this minimum at a frequency.
+
+Thus you can only lower the **High** row of UHF a small quantity. On VHF, a lower **Low** row or a much higher **Mid**
+row also lowers 500 mW.
+
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 

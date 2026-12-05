@@ -174,6 +174,7 @@ void md9600_c6000_mode(bool dmr, uint32_t hz);	// set_mode: into or out of DMR a
 void md9600_c6000_mic_input(int8_t steps);	// hal mic_input: 4:0xE4 on the mode's level, now in DMR or FM TX, else at entry
 void md9600_c6000_retune(uint32_t hz);		// after every receiver retune: reference offset, DMR receiver restart
 void md9600_speaker_fm(bool on, bool vhf);	// the core's FM squelch (hal_radio_t.audio)
+void md9600_speaker_tx(bool on);	// the radio transmits: the amplifier hang alone doesn't unmute (speaker_md9600.h)
 // FM transmit: the chip in FM TX (the microphone, the band's FM modulation pair) before the PA keys, and back to the
 // receive set-up after the over (a no-op when not in FM TX)
 void md9600_c6000_fm_tx(uint32_t hz, bool wide);
@@ -202,7 +203,7 @@ typedef struct {
 	bool up;		// the chip answered after its power-on set-up
 	bool dmr;		// in DMR
 	uint8_t r10;		// 4:0x10 read after the set-up
-	uint8_t speaker;	// bit 0 amplifier on, bit 1 FM audio through, bit 2 codec line out
+	uint8_t speaker;	// bit 0 amplifier on, bit 1 FM audio through, bit 2 codec line out, bit 3 held warm, bit 4 transmitting
 	uint32_t errors;	// bus transfers that failed
 	uint32_t tx_refused;	// bursts the RF switch refused to key
 	int8_t ref;		// the reference offset last written (calibration byte - 128; 4:0x04, 0x47 / 0x48)
