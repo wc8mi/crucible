@@ -499,6 +499,11 @@ static void test_vfo(void)
 	ch.rx_hz = ch.tx_hz = 433500000;
 	ch.bw = RADIO_BW_12K5;
 	codeplug_openfw_encode(&ch, &sec[0x590]);
+	sim_flash_bad_range(map.journal_addr + STORAGE_SECTOR, STORAGE_SECTOR);
+	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && !x_commit());
+	sim_flash_bad_range(0, 0);
+	settings_read(&st);
+	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_memory[0].rx_only);
 	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && x_commit());
 	settings_read(&st);
 	CHECK(st.vfo_rx_hz == 433500000 && st.vfo_bw == RADIO_BW_12K5 && st.vfo_memory[0].mode == 0);

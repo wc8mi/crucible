@@ -73,6 +73,7 @@ static uint16_t vfo_memory_stamp(uint32_t sequence)
 }
 
 static settings_t live;			// under the quick lock
+static uint32_t vfo_import_serial;	// CPS writes to VFO A, under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
 static settings_t before;		// live at settings_begin
 static bool have_flash;
@@ -640,6 +641,9 @@ settings_t *settings_begin(void)
 	before = live;
 	return &live;
 }
+
+void settings_vfo_imported(void) { vfo_import_serial++; }
+uint32_t settings_vfo_import_serial(void) { return vfo_import_serial; }
 
 void settings_end(uint32_t now_ms)
 {

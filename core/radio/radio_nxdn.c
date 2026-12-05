@@ -32,6 +32,7 @@ static const radio_nxdn_settings_t defaults = {
 };
 static radio_nxdn_settings_t set;
 static radio_nxdn_memory_t *vfo_memory;
+static uint32_t vfo_target;
 static radio_nxdn_settings_t vfo_active;	// RAM-only edits also use this copy
 static bool tuned_rate9600;
 static nxdn_engine_t *eng;		// while running
@@ -49,18 +50,19 @@ void radio_nxdn_init(bool rate9600, uint8_t rx_ran, uint8_t tx_ran, uint16_t tg)
 	s.tx_ran = tx_ran;
 	s.tx_dst = tg;
 	tuned_rate9600 = rate9600;
-	radio_nxdn_use_vfo_memory(NULL);
+	radio_nxdn_use_vfo_memory(NULL, 0);
 	radio_nxdn_set_settings(&s, false);
 	eng = NULL;
 }
 
-bool radio_nxdn_settings(radio_nxdn_settings_t *out, bool saved_vfo)
+uint32_t radio_nxdn_settings(radio_nxdn_settings_t *out, bool saved_vfo)
 {
 	storage_quick_lock();
-	bool copied = vfo_memory != NULL;
-	*out = copied ? (saved_vfo ? vfo_memory->settings : vfo_active) : set;
+	uint32_t target = vfo_target;
+	if (out != NULL)
+		*out = target != 0 ? (saved_vfo ? vfo_memory->settings : vfo_active) : set;
 	storage_quick_unlock();
-	return copied;
+	return target;
 }
 
 void radio_nxdn_default_settings(radio_nxdn_settings_t *out)
@@ -68,11 +70,12 @@ void radio_nxdn_default_settings(radio_nxdn_settings_t *out)
 	*out = set;
 }
 
-void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory)
+void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory, uint32_t target)
 {
 	storage_quick_lock();
-	if (vfo_memory != memory) {
+	if (vfo_memory != memory || vfo_target != target) {
 		vfo_memory = memory;
+		vfo_target = target;
 		if (memory != NULL)
 			vfo_active = vfo_memory->settings;
 	}
@@ -382,6 +385,9 @@ static void settings_view(radio_nxdn_view_t *n)
 	n->rx_ran = s.rx_ran;
 	n->tx_ran = s.tx_ran;
 	n->talk = s.tx_dst;
+	n->copied = vfo_memory != NULL;
+	n->saved_talk = vfo_memory != NULL ? vfo_memory->settings.tx_dst : 0;
+	n->saved_unit = vfo_memory != NULL && vfo_memory->settings.unit_call;
 	// Even if no engine started, report fit for the channel's requested rate.
 	n->fit = (uint16_t)radio_nxdn_fit(eng != NULL ? s.rate9600 : tuned_rate9600);
 	if (s.unit_call)

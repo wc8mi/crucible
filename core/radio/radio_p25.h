@@ -137,11 +137,11 @@ bool radio_p25_fits(void);
 // CONFIG_P25_TRUNK a trunked one (kind 3), becomes RADIO_MODE_P25 where the board runs P25 and its frequency allows a
 // digital mode. False: left as read (parked)
 bool radio_p25_take(channel_t *ch);
-bool radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo);	// true for a copied VFO, any task
+uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo);	// copied VFO target, or 0 for defaults
 void radio_p25_default_settings(radio_p25_settings_t *out);
 void radio_p25_set_settings(const radio_p25_settings_t *s, bool save_vfo);	// radio task (RREQ_P25_SET)
 void radio_p25_memory_settings(const channel_t *ch, uint16_t number, uint32_t own_id, radio_p25_settings_t *out);
-void radio_p25_use_vfo_memory(radio_p25_settings_t *memory);
+void radio_p25_use_vfo_memory(radio_p25_settings_t *memory, uint32_t target);
 // The engine's configuration for channel ch, stored at number (0: the VFO, or none): the one place P25 parameters come
 // from. A live P25 channel's tag and record give them, else the settings. own_id: the radio's DMR ID, the last resort
 // for our unit ID (after the settings' and the channel's, then the radio-wide P25 one)

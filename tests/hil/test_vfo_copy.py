@@ -16,14 +16,15 @@ def _channel(radio):
     return {k: v.get(k) for k in ("mode", "rx_hz", "tx_hz", "ch.bw", "ch.rx_tone", "ch.tx_tone", "channel_number")}
 
 
-def _find_channel(radio, mode):
+def _find_channel(radio, mode, *, simplex=False):
     radio.go_home()
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
     try:
-        return radio.find_channel(None, mode)
+        return radio.find_channel(None, mode, simplex=simplex)
     except AssertionError:
-        skip("state", f"no {mode.upper()} channel in any zone")
+        kind = " simplex" if simplex else ""
+        skip("state", f"no{kind} {mode.upper()} channel in any zone")
 
 
 def _has_detour(radio):
@@ -59,7 +60,8 @@ def _copied_vfo(radio):
 def _fm_copy_without_detour(radio):
     if radio.core().get("vfo_profile", "0") != "0":
         skip("state", "the VFO has a copied profile that this build cannot restore without a detour")
-    if radio.view(["channel"]).get("ch.rx_only") == "1":
+    source = radio.view(["channel"])
+    if source.get("ch.rx_only") == "1":
         skip("state", "copying this receive-only channel creates a profile that needs a detour to restore")
     channel = _channel(radio)
     if channel["rx_hz"] != channel["tx_hz"]:
@@ -69,6 +71,9 @@ def _fm_copy_without_detour(radio):
         before = _channel(radio)
         if before["rx_hz"] != before["tx_hz"]:
             skip("state", "restoring the existing split VFO needs a detour")
+        settings = radio.view(["channel"])
+        if settings["ch.power"] != source["ch.power"] or settings["ch.sfr"] != "0,0":
+            skip("state", "restoring different VFO power or an SFR role needs a detour")
         radio.leave_vfo()
         try:
             link.vfo_copy()
@@ -87,10 +92,11 @@ def _fm_copy_without_detour(radio):
 def test_copy_to_vfo(radio):
     if "VFO_FM" not in radio.features():
         skip("not_built", "built without the FM VFO")
-    pos = _find_channel(radio, "fm")
+    detour = _has_detour(radio)
+    pos = _find_channel(radio, "fm", simplex=not detour)
     chan = _channel(radio)
     link = radio.link
-    copied = _copied_vfo if _has_detour(radio) else _fm_copy_without_detour
+    copied = _copied_vfo if detour else _fm_copy_without_detour
     with copied(radio):
         now = _channel(radio)
         del now["channel_number"]

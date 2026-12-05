@@ -1821,7 +1821,18 @@ radio_vfo_copy_t radio_vfo_copy_check(const radio_view_t *v)
 }
 
 #if CONFIG_AIR
-uint32_t radio_sm_vfo_target(const radio_sm_t *sm, uint8_t mode)
+// Apply only the selected fields to the latest saved settings, including edits already dequeued.
+static void air_merge_fields(void *settings, const void *edit, size_t size, uint16_t fields)
+{
+	uint8_t *dst = settings;
+	const uint8_t *src = edit;
+	for (size_t i = 0; i < size; i++) {
+		if (fields & (1u << i))
+			dst[i] = src[i];
+	}
+}
+
+static uint32_t vfo_target(const radio_sm_t *sm, uint8_t mode)
 {
 	uint8_t idx = sm->vfo_idx;
 	return sm->view.vfo && sm->view.ch.mode == mode && sm->vfo_memory[idx].mode == mode + 1u ?
@@ -1833,16 +1844,20 @@ static void vfo_bind_air_memory(radio_sm_t *sm)
 	radio_vfo_memory_t *m = &sm->vfo_memory[sm->vfo_idx];
 	uint8_t mode = sm->view.vfo && m->mode == sm->view.ch.mode + 1u ? sm->view.ch.mode : UINT8_MAX;
 #if CONFIG_P25
-	radio_p25_use_vfo_memory(mode == RADIO_MODE_P25 ? &m->air.p25 : NULL);
+	radio_p25_use_vfo_memory(mode == RADIO_MODE_P25 ? &m->air.p25 : NULL,
+				  vfo_target(sm, RADIO_MODE_P25));
 #endif
 #if CONFIG_NXDN
-	radio_nxdn_use_vfo_memory(mode == RADIO_MODE_NXDN ? &m->air.nxdn : NULL);
+	radio_nxdn_use_vfo_memory(mode == RADIO_MODE_NXDN ? &m->air.nxdn : NULL,
+				  vfo_target(sm, RADIO_MODE_NXDN));
 #endif
 #if CONFIG_YSF
-	radio_ysf_use_vfo_memory(mode == RADIO_MODE_YSF ? &m->air.ysf : NULL);
+	radio_ysf_use_vfo_memory(mode == RADIO_MODE_YSF ? &m->air.ysf : NULL,
+				  vfo_target(sm, RADIO_MODE_YSF));
 #endif
 #if CONFIG_M17
-	radio_m17_use_vfo_memory(mode == RADIO_MODE_M17 ? &m->air.m17 : NULL);
+	radio_m17_use_vfo_memory(mode == RADIO_MODE_M17 ? &m->air.m17 : NULL,
+				  vfo_target(sm, RADIO_MODE_M17));
 #endif
 }
 #endif
@@ -9318,6 +9333,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 // The VFO in use (vfo_ch and its target) into VFO idx's settings fields
 static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 {
+	if (idx == 0 && sm->vfo_import_serial != settings_vfo_import_serial())
+		return;		// the CPS wrote VFO A and the radio has yet to reload it
 	const channel_t *v = &sm->vfo_ch;
 	uint8_t power = v->power == CODEPLUG_POWER_DEFAULT ? SETTINGS_UNSET8 : v->power;
 	if (sm->vfo_seeded)
@@ -9831,13 +9848,30 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t *st = &st_copy;
 	roam_cancel(sm, now_ms);	// back to the site the search started from first
+	uint32_t codeplug = codeplug_serial();
+	storage_quick_lock();
 	settings_read(st);
+	uint32_t serial = settings_vfo_import_serial();
+	storage_quick_unlock();
+	if (serial != sm->vfo_import_serial) {
+#if CONFIG_DUAL_WATCH
+		uint8_t active = sm->vfo_idx;
+		vfo_use(sm, 0);
+#endif
+		vfo_defaults(&sm->vfo_ch);
+		sm->vfo_seeded = false;
+		restore_vfo(sm, st, 0);
+#if CONFIG_DUAL_WATCH
+		vfo_use(sm, active);
+#endif
+		sm->vfo_import_serial = serial;
+	}
 #if CONFIG_DMR_ROAMING
 	memcpy(sm->roam_zones, st->roam_zones, sizeof(sm->roam_zones));
 	sm->roam_dirty = true;
 #endif
 	sm->reload_pending = false;
-	sm->codeplug_serial = codeplug_serial();
+	sm->codeplug_serial = codeplug;
 	sm->view.source = codeplug_source();
 #if CONFIG_DSTAR
 	radio_dstar_reload();	// the radio record's D-PRS setting
@@ -10032,16 +10066,16 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	settings_read(st);
 	const radio_detour_home_t *h = &sm->detour;
 #if CONFIG_P25
-	radio_p25_use_vfo_memory(NULL);
+	radio_p25_use_vfo_memory(NULL, 0);
 #endif
 #if CONFIG_NXDN
-	radio_nxdn_use_vfo_memory(NULL);
+	radio_nxdn_use_vfo_memory(NULL, 0);
 #endif
 #if CONFIG_YSF
-	radio_ysf_use_vfo_memory(NULL);
+	radio_ysf_use_vfo_memory(NULL, 0);
 #endif
 #if CONFIG_M17
-	radio_m17_use_vfo_memory(NULL);
+	radio_m17_use_vfo_memory(NULL, 0);
 #endif
 #if CONFIG_DUAL_WATCH
 	detour_vfo(sm, st, 1);
@@ -10061,11 +10095,11 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	use_settings(sm, &rs, now_ms);
 	kv_load(sm, now_ms);
 #if CONFIG_P25
-	radio_p25_use_vfo_memory(NULL);
+	radio_p25_use_vfo_memory(NULL, 0);
 	radio_p25_set_settings(&h->p25, false);
 #endif
 #if CONFIG_NXDN
-	radio_nxdn_use_vfo_memory(NULL);
+	radio_nxdn_use_vfo_memory(NULL, 0);
 	radio_nxdn_set_settings(&h->nxdn, false);
 #endif
 	if ((st->vfo && VFO_AVAILABLE) || !sm->have_channels) {
@@ -10223,13 +10257,17 @@ static bool air_mic_gate(void)
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t st;
+	storage_quick_lock();
 	settings_read(&st);	// a zone add or delete a power cut interrupted is settled first (radio_core_start)
+	uint32_t vfo_import_serial = settings_vfo_import_serial();
+	storage_quick_unlock();
 #if CONFIG_POSITION
 	position_init();
 	position_load(&st);
 #endif
 
 	memset(sm, 0, sizeof(*sm));
+	sm->vfo_import_serial = vfo_import_serial;
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res, st.aes_migration != SETTINGS_AES_READY);
 #endif
@@ -11670,17 +11708,57 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_DTMF: dtmf_key(sm, (char)(req->arg & 0xFF), (req->arg & 0x100) != 0, now_ms); break;
 #endif
 #if CONFIG_P25
-	case RREQ_P25_SET: p25_set_request(sm); break;
+	case RREQ_P25_SET:
+		if (req->arg2 == vfo_target(sm, RADIO_MODE_P25)) {
+			radio_p25_settings_t value = req->air_settings.p25;
+			if (req->arg != 0) {
+				radio_p25_settings(&value, true);
+				air_merge_fields(&value, &req->air_settings.p25, sizeof value, (uint16_t)req->arg);
+			}
+			radio_p25_set_settings(&value, req->arg != 0);
+			p25_set_request(sm);
+		}
+		break;
 #endif
 #if CONFIG_NXDN
-	case RREQ_NXDN_SET: nxdn_set_request(sm); break;
+	case RREQ_NXDN_SET:
+		if (req->arg2 == vfo_target(sm, RADIO_MODE_NXDN)) {
+			radio_nxdn_settings_t value = req->air_settings.nxdn;
+			if (req->arg != 0) {
+				radio_nxdn_settings(&value, true);
+				air_merge_fields(&value, &req->air_settings.nxdn, sizeof value, (uint16_t)req->arg);
+			}
+			radio_nxdn_set_settings(&value, req->arg != 0);
+			nxdn_set_request(sm);
+		}
+		break;
 #endif
 #if CONFIG_YSF
-	case RREQ_YSF_SET: ysf_set_request(sm); break;
+	case RREQ_YSF_SET:
+		if (req->arg2 == vfo_target(sm, RADIO_MODE_YSF)) {
+			radio_ysf_settings_t value = req->air_settings.ysf;
+			if (req->arg != 0) {
+				radio_ysf_settings(&value, true);
+				air_merge_fields(&value, &req->air_settings.ysf, sizeof value, (uint16_t)req->arg);
+			}
+			radio_ysf_set_settings(&value, req->arg != 0);
+			ysf_set_request(sm);
+		}
+		break;
 	case RREQ_YSF_WX: ysf_wx_request(sm, now_ms); break;
 #endif
 #if CONFIG_M17
-	case RREQ_M17_SET: m17_set_request(sm); break;
+	case RREQ_M17_SET:
+		if (req->arg2 == vfo_target(sm, RADIO_MODE_M17)) {
+			radio_m17_settings_t value = req->air_settings.m17;
+			if (req->arg != 0) {
+				radio_m17_settings(&value, true);
+				air_merge_fields(&value, &req->air_settings.m17, sizeof value, (uint16_t)req->arg);
+			}
+			radio_m17_set_settings(&value, req->arg != 0);
+			m17_set_request(sm);
+		}
+		break;
 #endif
 #if CONFIG_RADIO_DETOUR
 	case RREQ_DETOUR:

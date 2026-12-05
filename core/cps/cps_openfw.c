@@ -169,7 +169,7 @@ void cps_openfw_vfo_overlay(uint32_t addr, uint8_t *buf, uint32_t len)
 	}
 }
 
-// A commit that changed the VFO A record (the CPS edited it): the VFO takes the new settings at the next boot
+// A commit that changed the VFO A record: use the new settings when the radio reloads the codeplug.
 void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 {
 	uint32_t v = map()->openfw_eeprom + EE_VFO_A;
@@ -194,6 +194,7 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 	st->vfo_tx_tone = ch.tx_tone.value;
 	st->vfo_power = ch.power == CODEPLUG_POWER_DEFAULT ? SETTINGS_UNSET8 : ch.power;
 	settings_set_vfo_cc_ts(st, ch.color_code, ch.timeslot);
+	settings_vfo_imported();
 	settings_end(now_ms);
 }
 
@@ -443,10 +444,11 @@ static void cmd_write(void)
 			refuse();
 			return;
 		}
-		cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
 		// A settings area sector that would wipe or overwrite the radio's keys against the transfer rule (a tool
 		// without the area writes it 0xFF) is acknowledged and left as it is (codeplug-settings.md 6)
 		bool ok = codeplug_kv_commit(sector_addr, sector);
+		if (ok)
+			cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
 		drop_sector();
 		if (!ok) {
 			refuse();

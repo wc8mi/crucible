@@ -23,6 +23,7 @@
 static const hal_audio_t *aud;
 static radio_m17_settings_t set;
 static radio_m17_settings_t *vfo_memory;
+static uint32_t vfo_target;
 static radio_m17_settings_t vfo_active;	// RAM-only edits also use this copy
 static m17_engine_t *eng;		// while running
 static radio_m17_settings_t run;	// the parameters in force while running
@@ -44,7 +45,7 @@ void radio_m17_init(const hal_audio_t *audio)
 {
 	aud = audio;
 	memset(&set, 0, sizeof set);
-	radio_m17_use_vfo_memory(NULL);
+	radio_m17_use_vfo_memory(NULL, 0);
 	eng = NULL;
 	streaming = false;
 }
@@ -101,20 +102,22 @@ bool radio_m17_receives(void)
 	return (radio_m17_fit() & AIR_FIT_RX) != 0;
 }
 
-bool radio_m17_settings(radio_m17_settings_t *out, bool saved_vfo)
+uint32_t radio_m17_settings(radio_m17_settings_t *out, bool saved_vfo)
 {
 	storage_quick_lock();
-	bool copied = vfo_memory != NULL;
-	*out = copied ? (saved_vfo ? *vfo_memory : vfo_active) : set;
+	uint32_t target = vfo_target;
+	if (out != NULL)
+		*out = target != 0 ? (saved_vfo ? *vfo_memory : vfo_active) : set;
 	storage_quick_unlock();
-	return copied;
+	return target;
 }
 
-void radio_m17_use_vfo_memory(radio_m17_settings_t *memory)
+void radio_m17_use_vfo_memory(radio_m17_settings_t *memory, uint32_t target)
 {
 	storage_quick_lock();
-	if (vfo_memory != memory) {
+	if (vfo_memory != memory || vfo_target != target) {
 		vfo_memory = memory;
+		vfo_target = target;
 		if (memory != NULL)
 			vfo_active = *vfo_memory;
 	}

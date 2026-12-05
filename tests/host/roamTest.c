@@ -857,7 +857,7 @@ static radio_sm_t sm;
 
 static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 {
-	radio_req_t r = { type, arg, arg2 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
 	radio_sm_request(&sm, &r, now);
 }
 static void req(uint8_t type, int32_t arg) { req2(type, arg, 0); }

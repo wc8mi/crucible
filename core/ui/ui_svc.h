@@ -750,12 +750,14 @@ enum {
 int32_t ui_svc_setting_get(uint8_t id);
 bool ui_svc_setting_set(uint8_t id, int32_t value);
 #if CONFIG_NXDN
-// NXDN on the radio's settings calls something other than the stored talk group (a unit, or another group): a
-// temporary talk target, which Back on Home undoes (UI_TALK_DEFAULT)
+// Back on Home restores the stored NXDN destination and call type.
 static inline bool ui_nxdn_talk_temporary(const radio_view_t *v)
 {
-	return ui_nxdn_on_settings(v) && ((v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0 ||
-					  v->nxdn.talk != (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG));
+	if (!ui_nxdn_on_settings(v))
+		return false;
+	bool unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+	uint16_t saved = v->nxdn.copied ? v->nxdn.saved_talk : (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+	return unit != v->nxdn.saved_unit || v->nxdn.talk != saved;
 }
 #endif
 // The RAM table behind the stub (defaults until set): for the settings no package stores

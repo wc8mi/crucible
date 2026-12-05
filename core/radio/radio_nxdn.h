@@ -59,11 +59,14 @@ typedef struct {
 	uint8_t rx_ran;		// the settings' (0: any)
 	uint8_t tx_ran;
 	bool emergency;		// the call heard has the emergency bit
+	bool copied;		// the VFO has a copied memory profile
+	bool saved_unit;	// the copied VFO's saved destination calls a unit
 	uint16_t fit;		// what the board's provider gives this rate (AIR_FIT_*), 0: nothing
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called
 	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT; 0 a
 				// RAN-only call (the Null Group ID: a stored channel with no contact)
+	uint16_t saved_talk;	// the copied VFO's saved destination
 } radio_nxdn_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)
@@ -92,11 +95,11 @@ bool radio_nxdn_take(channel_t *ch);
 // The board's provider receives channel ch at number (0: the VFO) at its rate (a stored channel's own, else the
 // settings'): what scan and dual watch visit
 bool radio_nxdn_receives(const channel_t *ch, uint16_t number);
-bool radio_nxdn_settings(radio_nxdn_settings_t *out, bool saved_vfo);		// true for a copied VFO, any task
+uint32_t radio_nxdn_settings(radio_nxdn_settings_t *out, bool saved_vfo);		// copied VFO target, or 0 for defaults
 void radio_nxdn_default_settings(radio_nxdn_settings_t *out);
 void radio_nxdn_set_settings(const radio_nxdn_settings_t *s, bool save_vfo);	// radio task (RREQ_NXDN_SET)
 void radio_nxdn_memory_settings(const channel_t *ch, uint16_t number, radio_nxdn_memory_t *out);
-void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory);
+void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory, uint32_t target);
 
 // The parameters in force, as settings: false when the engine isn't running. Any task: a read that crosses a change
 // of channel may mix the two (diagnostics only)

@@ -28,6 +28,7 @@ _Static_assert(RADIO_YSF_RID_LEN == YSF_RID_LEN && RADIO_YSF_CALL_LEN == YSF_CS_
 
 static radio_ysf_settings_t set;
 static radio_ysf_settings_t *vfo_memory;
+static uint32_t vfo_target;
 static radio_ysf_settings_t vfo_active;	// RAM-only edits also use this copy
 // Rooms: the command armed for the next transmission, and the node's last reply as published (the provider's task
 // writes it, any task reads it: wx_seq odd while it writes). The room list itself stays in the engine's parser
@@ -74,27 +75,29 @@ static void rid_update(void)
 void radio_ysf_init(uint8_t voice, bool narrow)
 {
 	memset(&set, 0, sizeof set);
-	radio_ysf_use_vfo_memory(NULL);
+	radio_ysf_use_vfo_memory(NULL, 0);
 	set.voice = voice <= YSF_CP_VOICE_VD1 ? voice : YSF_CP_VOICE_DN;
 	set.narrow = narrow;
 	eng = NULL;
 	rid_update();		// the chip's ID now; a fallback is worked out again at each begin, once the codeplug is read
 }
 
-bool radio_ysf_settings(radio_ysf_settings_t *out, bool saved_vfo)
+uint32_t radio_ysf_settings(radio_ysf_settings_t *out, bool saved_vfo)
 {
 	storage_quick_lock();
-	bool copied = vfo_memory != NULL;
-	*out = copied ? (saved_vfo ? *vfo_memory : vfo_active) : set;
+	uint32_t target = vfo_target;
+	if (out != NULL)
+		*out = target != 0 ? (saved_vfo ? *vfo_memory : vfo_active) : set;
 	storage_quick_unlock();
-	return copied;
+	return target;
 }
 
-void radio_ysf_use_vfo_memory(radio_ysf_settings_t *memory)
+void radio_ysf_use_vfo_memory(radio_ysf_settings_t *memory, uint32_t target)
 {
 	storage_quick_lock();
-	if (vfo_memory != memory) {
+	if (vfo_memory != memory || vfo_target != target) {
 		vfo_memory = memory;
+		vfo_target = target;
 		if (memory != NULL)
 			vfo_active = *vfo_memory;
 	}

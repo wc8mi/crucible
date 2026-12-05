@@ -86,6 +86,7 @@ static const radio_p25_settings_t defaults = {
 };
 static radio_p25_settings_t set;
 static radio_p25_settings_t *vfo_memory;
+static uint32_t vfo_target;
 static radio_p25_settings_t vfo_active;	// RAM-only edits also use this copy
 static p25_mem_t *mem;			// while running
 static radio_p25_stats_t stats;
@@ -157,7 +158,7 @@ static void nogo_keep(p25_trunk_t *t)
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
-	radio_p25_use_vfo_memory(NULL);
+	radio_p25_use_vfo_memory(NULL, 0);
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
@@ -175,13 +176,14 @@ void radio_p25_seed(uint16_t nac, uint16_t tg)
 	set.unit_call = false;
 }
 
-bool radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo)
+uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo)
 {
 	storage_quick_lock();
-	bool copied = vfo_memory != NULL;
-	*out = copied ? (saved_vfo ? *vfo_memory : vfo_active) : set;
+	uint32_t target = vfo_target;
+	if (out != NULL)
+		*out = target != 0 ? (saved_vfo ? *vfo_memory : vfo_active) : set;
 	storage_quick_unlock();
-	return copied;
+	return target;
 }
 
 void radio_p25_default_settings(radio_p25_settings_t *out)
@@ -189,11 +191,12 @@ void radio_p25_default_settings(radio_p25_settings_t *out)
 	*out = set;
 }
 
-void radio_p25_use_vfo_memory(radio_p25_settings_t *memory)
+void radio_p25_use_vfo_memory(radio_p25_settings_t *memory, uint32_t target)
 {
 	storage_quick_lock();
-	if (vfo_memory != memory) {
+	if (vfo_memory != memory || vfo_target != target) {
 		vfo_memory = memory;
+		vfo_target = target;
 		if (memory != NULL)
 			vfo_active = *vfo_memory;
 	}
