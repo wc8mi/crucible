@@ -619,6 +619,21 @@
     "SCAN"
    ]
   },
+  "scan_last_empty": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS"
+   ]
+  },
+  "scan_last_caller": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS",
+    "DMR"
+   ]
+  },
   "home_dual": {
    "group": "home",
    "needs": [
@@ -913,6 +928,13 @@
    "group": "settings",
    "needs": [
     "UI_SETTINGS"
+   ]
+  },
+  "scan_display": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "SCAN"
    ]
   },
   "settings_advanced": {
