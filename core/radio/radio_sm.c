@@ -1126,6 +1126,12 @@ static void bcast_status(radio_sm_t *sm, radio_status_t *st)
 // The receiver's noise reading after a satellite retune is not the new frequency's yet; the squelch waits this long
 // before it can open on it, as a scan stop does (SCAN_SETTLE_MS)
 #define RADIO_SAT_RETUNE_SETTLE_MS 50u
+// The RX tone a session waits on before AOS (and after LOS): a CTCSS tone no satellite and next to no ground station
+// sends, so the receiver stays muted on noise and on any carrier until the pass. 254.1 Hz is the top of the EIA table:
+// every board's tone decoder has it (core/radio/tones.c, the chips' own tables), and it is the one least used on a
+// repeater. AOS drops it (carrier squelch for the pass); the session's end restores the channel's own RX tone. The
+// TX tone is never touched (satellite.md 4)
+#define RADIO_SAT_WAIT_TONE_TENTHS 2541u
 
 static bool satellite_same_channel(const radio_sm_t *sm)
 {
@@ -1417,13 +1423,26 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 		sm->satellite_config_pending = false;
 		sm->satellite_restore_config_pending = false;
 	}
-	// Only a new receive frequency (or set-up) retunes: the transmit one is handed to the board when it keys (key_tx)
+	// Waiting for the pass, the receiver needs a tone nothing sends; from AOS, carrier squelch (the session's own: no RX
+	// tone). Only in a session on its channel: the end restores the channel's own above
+	bool changed_tone = false;
+	if (sm->satellite_session && satellite_same_channel(sm)) {
+		subtone_t want = sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE ?
+			(subtone_t){ TONE_CTCSS, RADIO_SAT_WAIT_TONE_TENTHS } : (subtone_t){ TONE_NONE, 0u };
+		if (!same_tone(&want, &sm->view.ch.rx_tone)) {
+			sm->view.ch.rx_tone = want;
+			changed_tone = true;
+			set_temporary(sm);	// Home shows it (R254.1) in the warning color, as the session's other changes
+		}
+	}
+	// Only a new receive frequency, RX tone (or set-up) retunes: the transmit one is handed to the board when it keys
+	// (key_tx)
 	bool changed_rx = sm->view.ch.rx_hz != rx_hz;
 	sm->view.ch.rx_hz = rx_hz;
 	sm->view.ch.tx_hz = tx_hz;
 	sm->satellite_applied_rx_hz = rx_hz;
 	sm->satellite_applied_tx_hz = tx_hz;
-	if (changed_rx || changed_config) {
+	if (changed_rx || changed_config || changed_tone) {
 		bool was_open = sm->view.state == RS_RX;
 		tune(sm, now_ms);
 		// The settle keeps noise from opening a closed squelch; an open one (the pass playing) reopens at once

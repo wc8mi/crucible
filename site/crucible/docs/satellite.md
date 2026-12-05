@@ -65,6 +65,10 @@ Before AOS and after LOS, the radio is quiet. The radio is also quiet when it ca
 with no GPS fix. If the squelch of the channel or the radio is open, the radio uses the default squelch level. Home
 shows this level with an up arrow. If you change the squelch after you start the satellite, the radio uses your level.
 
+Before AOS and after LOS, the radio also sets the RX tone to 254.1 Hz. Satellites and ground stations do not send this
+tone, thus no signal and no noise opens the squelch. Home shows **R254.1** in the warning color. At AOS, the radio removes
+this RX tone. When you stop the satellite, the radio sets the RX tone of the channel again. The radio does not change the TX tone.
+
 **Settings > Talk & listen > Pass squelch** sets the squelch during a pass. The default is **Open**. Before AOS, or
 when Pass squelch is **Normal**, push **\*** and then **6** to open the squelch. Push **\*** and then **6** again to
 close the squelch.

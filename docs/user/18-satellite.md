@@ -150,7 +150,9 @@ pass without holding Monitor. Settings > Talk & listen > **Pass squelch** choose
 pass ends; the next pass starts on the setting again. Before AOS, after LOS, and while tracking can't run (no GPS
 fix, old satellite data), the radio waits quiet: its own squelch applies, and a squelch at Open (the channel's or the
 radio's) closes to the default level, unless you set it after tracking started. Home shows the level in force, with
-**↑** while it waits for AOS. When tracking stops, the radio's own squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
+**↑** while it waits for AOS. While it waits, the radio also listens for an RX tone that no one sends (CTCSS 254.1 Hz,
+**R254.1** on Home), so no carrier and no noise opens it; at AOS the tone goes, and the end of tracking gives the
+channel its own RX tone back. The TX tone stays as it is. When tracking stops, the radio's own squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
 any FM channel ([Monitor](08-fm.md#monitor)); **\***, **6** again closes it.
 
 The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the
