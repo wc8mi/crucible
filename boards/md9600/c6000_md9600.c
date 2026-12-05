@@ -200,6 +200,18 @@ void md9600_speaker_fm(bool on, bool vhf)
 	speaker_apply();
 }
 
+// The radio keys or unkeys, in any mode (radio_md9600.c tx and tx_end): the amplifier hang alone doesn't hold the
+// amplifier on during a transmission (speaker_md9600.h). The mute at key-up takes the click suppression duty, as every
+// mute does (speaker_apply). Outside the DMR block: the FM path keys through it too
+void md9600_speaker_tx(bool on)
+{
+	if (on == tx_on) {
+		return;
+	}
+	tx_on = on;
+	speaker_apply();
+}
+
 // --- FM transmit ---
 
 static bool fm_tx;
@@ -684,18 +696,6 @@ static void speaker_warm(bool on)
 		return;
 	}
 	warm_wanted = on;
-	speaker_apply();
-}
-
-// The radio keys or unkeys, in any mode (radio_md9600.c tx and tx_end): the amplifier hang alone doesn't hold the
-// amplifier on during a transmission (speaker_md9600.h). The mute at key-up takes the click suppression duty, as every
-// mute does (speaker_apply)
-void md9600_speaker_tx(bool on)
-{
-	if (on == tx_on) {
-		return;
-	}
-	tx_on = on;
 	speaker_apply();
 }
 
