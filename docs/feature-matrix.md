@@ -150,7 +150,7 @@ is `tools/bringup.py list --radio <id>`.
 | `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `pa_tune` | not written | not written | not written | not written | not written | not written | not recorded | not written | not written |
+| `pa_tune` | not recorded | not written | not written | not written | not written | not written | not recorded | not written | not written |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off |
@@ -331,7 +331,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `WATCHDOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `PA_TUNE` | … | … | … | … | … | … | ● | … | … |
+| `PA_TUNE` | ● | … | … | … | … | … | ● | … | … |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ● |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ | ● |

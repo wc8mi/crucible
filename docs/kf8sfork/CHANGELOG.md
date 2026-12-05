@@ -9,6 +9,23 @@ v0.8.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.8.2, not released yet
+
+- **DM-32UV: 500 mW from the radio's own calibration** (from RadioFoundry, Regula u143). 500 mW was one fixed drive
+  for every DM-32UV, set just over one radio's amplifier turn-on. On another radio that drive could sit under its
+  turn-on: a hotspot heard such a radio at 1 W but not at 500 mW. 500 mW now follows each radio's own 1 W and
+  2.5 W settings and reads 0.6-0.75 W, a margin over the turn-on. Untested on the radio.
+- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
+  your own drive for the factory calibration's low, mid and high rows at its five points per band, kept in a sector of
+  its own. The factory calibration is only read, never written; **Back to factory** removes your values. Because 500 mW
+  is made from the rows, the radio refuses values that would take 500 mW under its minimum drive (994, or the factory
+  drive where that is lower), so the rows that 500 mW comes from can go down only a little. On UHF every level is made
+  from the high row alone, so the low and mid rows show in gray as **not used**. Values can't go over the factory's
+  top until a wattmeter check sets the radio's cap. Not on the DM-36: its RF output isn't checked. Untested on the
+  radio.
+- **A restore keeps the power tuning** (Regula u77). Restoring a DM-32UV backup no longer writes the backup's power
+  tuning sector: the radio keeps its own.
+
 ## v0.8.1, December 4, 2026
 
 - **A Hotspot image for every radio** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md)

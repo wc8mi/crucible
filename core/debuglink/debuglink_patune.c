@@ -46,6 +46,15 @@ static void info(const hal_pa_tune_t *pt, dl_text_t *t)
 		if (band->first_min > band->min) {
 			dl_text(t, "patune.%u.first_min=%u\n", b, band->first_min);
 		}
+		if (pt->row_used != NULL) {	// only from a board with rows no level uses
+			dl_text(t, "patune.%u.unused=", b);
+			for (uint8_t r = 0, n = 0; r < pt->rows; r++) {
+				if (!pt->row_used(b, r)) {
+					dl_text(t, n++ ? "|%u" : "%u", r);
+				}
+			}
+			dl_text(t, "\n");
+		}
 	}
 }
 

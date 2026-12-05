@@ -2850,6 +2850,10 @@
  "editor.patune.band_factory": "Use factory values for this band",
  "editor.patune.levels": "Drive of each power level now",
  "editor.patune.levels_help": "The radio calculates these from the rows. They show the values in use now, not the values in the table above.",
+ "editor.patune.unused": "not used",
+ "editor.patune.unused_note": "On {band}, no power level is made from the rows {rows}. The radio takes no value in them, so only their factory values show.",
+ "editor.patune.why_unused": "{cell}: {value} is on a row that no power level uses. The radio refuses a value here.",
+ "editor.patune.fix_clear": "Clear the box.",
  "editor.patune.level": "Level",
  "editor.patune.review": "Review changes ({n})",
  "editor.patune.all_factory": "Back to factory",
@@ -2865,6 +2869,6 @@
  "editor.patune.working": "Sending to the radio…",
  "editor.patune.stored": "The radio stored your values. Measure the power before you use the radio on the air.",
  "editor.patune.cleared": "The radio uses its factory values again.",
- "editor.patune.err_values": "The radio did not accept the values: a value is out of range, or a row is not higher than the row above it. The radio did not store them.",
+ "editor.patune.err_values": "The radio did not accept the values: a value is out of range, a row is not higher than the row above it, or the lowest power level would get too little drive to transmit. The radio did not store them.",
  "editor.patune.err_refused": "The radio did not store the values. It can be transmitting, or it could not write them. Try again when the radio is not transmitting."
 }

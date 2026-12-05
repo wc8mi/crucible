@@ -21,3 +21,22 @@ dm32PowerTest: $(HERE)dm32PowerTest.c $(HERE)../power_levels.h $(ROOT)/drivers/c
 
 run-boards:: dm32PowerTest
 	./dm32PowerTest
+
+# Transmit power tuning (pa_tune_dm32.c) on the calibration reader and a RAM flash: no cap of its own, with one, and
+# the switch off
+DM32_PAT = $(HERE)dm32PaTuneTest.c $(HERE)../pa_tune_dm32.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c \
+	$(CORE)/storage/record_sector.c $(HERE)../pa_tune_dm32.h $(HERE)../power_levels.h \
+	$(ROOT)/drivers/cal/baofeng/baofeng_cal.h $(ROOT)/hal/hal_pa_tune.h $(CORE)/storage/record_sector.h
+DM32_PAT_FLAGS = -I$(ROOT)/hal -I$(dir $<).. -Wshadow
+TESTS   += dm32PaTuneTest dm32PaTuneTestCap dm32PaTuneTestOff
+dm32PaTuneTest: $(DM32_PAT)
+	$(CC) $(CFLAGS) $(DM32_PAT_FLAGS) -o $@ $(filter %.c,$^)
+dm32PaTuneTestCap: $(DM32_PAT)
+	$(CC) $(CFLAGS) -DTEST_CAP=1 -DDM32_PA_TUNE_MAX_VHF=180u -DDM32_PA_TUNE_MAX_UHF=170u $(DM32_PAT_FLAGS) -o $@ $(filter %.c,$^)
+dm32PaTuneTestOff: $(DM32_PAT)
+	$(CC) $(CFLAGS) -DCONFIG_PA_TUNE=0 $(DM32_PAT_FLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: dm32PaTuneTest dm32PaTuneTestCap dm32PaTuneTestOff
+	./dm32PaTuneTest
+	./dm32PaTuneTestCap
+	./dm32PaTuneTestOff
