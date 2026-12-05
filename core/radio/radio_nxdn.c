@@ -30,6 +30,7 @@ static const radio_nxdn_settings_t defaults = {
 	.tx_dst = 1, .emergency = false,
 };
 static radio_nxdn_settings_t set;
+static radio_nxdn_memory_t *vfo_memory;
 static nxdn_engine_t *eng;		// while running
 static radio_nxdn_stats_t stats;
 static nxdn_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
@@ -44,26 +45,41 @@ void radio_nxdn_init(bool rate9600, uint8_t rx_ran, uint8_t tx_ran, uint16_t tg)
 	s.rx_ran = rx_ran;
 	s.tx_ran = tx_ran;
 	s.tx_dst = tg;
+	radio_nxdn_use_vfo_memory(NULL);
 	radio_nxdn_set_settings(&s);
 	eng = NULL;
 }
 
-void radio_nxdn_settings(radio_nxdn_settings_t *out)
+bool radio_nxdn_settings(radio_nxdn_settings_t *out)
+{
+	const radio_nxdn_memory_t *m = __atomic_load_n(&vfo_memory, __ATOMIC_ACQUIRE);
+	*out = m != NULL ? m->settings : set;
+	return m != NULL;
+}
+
+void radio_nxdn_default_settings(radio_nxdn_settings_t *out)
 {
 	*out = set;
 }
 
+void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory)
+{
+	__atomic_store_n(&vfo_memory, memory, __ATOMIC_RELEASE);
+}
+
 void radio_nxdn_set_settings(const radio_nxdn_settings_t *s)
 {
-	set = *s;
-	if (set.rx_ran > RADIO_NXDN_RAN_MAX)
-		set.rx_ran = NXDN_RAN_ANY;
-	if (set.tx_ran > RADIO_NXDN_RAN_MAX)
-		set.tx_ran = 1;
-	if (set.unit_id > RADIO_NXDN_UNIT_MAX)
-		set.unit_id = 0;	// the radio's own (nxdn_radio_unit_id)
-	if (set.tx_dst == 0)
-		set.tx_dst = defaults.tx_dst;	// no call goes to 0
+	radio_nxdn_settings_t *p = vfo_memory != NULL ? &vfo_memory->settings : &set;
+	*p = *s;
+	p->reserved = 0;
+	if (p->rx_ran > RADIO_NXDN_RAN_MAX)
+		p->rx_ran = NXDN_RAN_ANY;
+	if (p->tx_ran > RADIO_NXDN_RAN_MAX)
+		p->tx_ran = 1;
+	if (p->unit_id > RADIO_NXDN_UNIT_MAX)
+		p->unit_id = 0;	// the radio's own (nxdn_radio_unit_id)
+	if (p->tx_dst == 0 && (vfo_memory == NULL || p->unit_call))
+		p->tx_dst = defaults.tx_dst;	// only a copied RAN-only group uses destination 0
 }
 
 uint32_t radio_nxdn_fit(bool rate9600)
@@ -92,7 +108,18 @@ bool radio_nxdn_receives(const channel_t *ch, uint16_t number)
 
 	if (slow == fast)
 		return slow != 0;	// the rate doesn't matter: no channel record to read
-	return (number != 0 && nxdn_conv_load(number, ch, &cc) ? cc.conv.rate9600 : set.rate9600) ? fast != 0 : slow != 0;
+	if (number != 0 && nxdn_conv_load(number, ch, &cc))
+		return cc.conv.rate9600 ? fast != 0 : slow != 0;
+	radio_nxdn_settings_t p;
+	radio_nxdn_settings(&p);
+	return p.rate9600 ? fast != 0 : slow != 0;
+}
+
+bool radio_nxdn_memory_fits(const channel_t *ch, uint16_t number)
+{
+	nxdn_conv_cfg_t cc;
+	bool rate9600 = nxdn_conv_load(number, ch, &cc) ? cc.conv.rate9600 : set.rate9600;
+	return (radio_nxdn_fit(rate9600) & (AIR_FIT_RX | AIR_FIT_TX)) != 0;
 }
 
 // Digital monitor (radio_nxdn_monitor): every RAN and every call heard, whatever the channel says
@@ -135,14 +162,37 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		}
 		return;
 	}
-	c->rate9600 = set.rate9600;
-	c->rx_ran = set.rx_ran;
-	c->tx_ran = set.tx_ran;
-	c->rx_gid = set.rx_gid;
-	c->unit_id = set.unit_id != 0 ? set.unit_id : nxdn_radio_unit_id();
-	c->tx_call_type = set.unit_call ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP;
-	c->tx_dst = set.tx_dst;
-	c->emergency = set.emergency;
+	const radio_nxdn_memory_t *m = number == 0 ? vfo_memory : NULL;
+	const radio_nxdn_settings_t *p = m != NULL ? &m->settings : &set;
+	c->rate9600 = p->rate9600;
+	c->rx_ran = p->rx_ran;
+	c->tx_ran = p->tx_ran;
+	c->rx_gid = p->rx_gid;
+	c->unit_id = p->unit_id != 0 ? p->unit_id : nxdn_radio_unit_id();
+	c->tx_call_type = p->unit_call ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP;
+	c->tx_dst = p->tx_dst;
+	c->emergency = p->emergency;
+	if (m != NULL) {
+		c->ran_only = !p->unit_call && p->tx_dst == NXDN_CP_GROUP_NULL;
+		c->tx_cipher = m->cipher;
+		c->tx_key_id = m->key_id;
+		c->tx_inhibit = m->tx_inhibit != 0;
+#if CONFIG_NXDN_SCRAMBLER
+		c->system = m->system;
+#endif
+	}
+}
+
+void radio_nxdn_memory_settings(const channel_t *ch, uint16_t number, radio_nxdn_memory_t *out)
+{
+	nxdn_engine_cfg_t c;
+	params(ch, number, &c);
+	*out = (radio_nxdn_memory_t){
+		.settings = { .rate9600 = c.rate9600, .rx_ran = c.rx_ran, .tx_ran = c.tx_ran,
+			      .rx_gid = c.rx_gid, .unit_id = c.unit_id, .unit_call = c.tx_call_type == NXDN_CALL_INDIVIDUAL,
+			      .tx_dst = c.tx_dst, .emergency = c.emergency },
+		.system = ch->system, .cipher = c.tx_cipher, .key_id = c.tx_key_id, .tx_inhibit = c.tx_inhibit,
+	};
 }
 
 // Digital monitor on top of the channel's parameters: the receive side only, what PTT sends stays the channel's

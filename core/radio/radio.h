@@ -822,12 +822,13 @@ void radio_req_satellite_squelch(uint8_t value);	// the Pass squelch setting (se
 typedef enum {
 	VFO_COPY_OK,
 	VFO_COPY_NO_VFO,	// the build has no VFO
-	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (CONFIG_VFO_FM / CONFIG_VFO_DMR)
+	VFO_COPY_NO_MODE,	// the firmware or board cannot run this mode
 	VFO_COPY_OUT_OF_BAND,	// a frequency outside the board's bands: the VFO can't hold it
 	VFO_COPY_ALREADY,	// already in the VFO (the VFO is not a channel)
+	VFO_COPY_CHANNEL_TYPE,	// the VFO cannot represent this kind of channel
 } radio_vfo_copy_t;
 // Whether the VFO can take ch (the channel on view); implemented in radio_sm.c, safe to call from any task
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo);
+radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, uint16_t number, bool in_vfo);
 // The check on the shared view, then the request when it passes (the debug link); returns the check's answer
 radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact

@@ -245,18 +245,24 @@ key "Copy to VFO", on a press or a hold.
 
 | Copied | Notes |
 |---|---|
-| RX and TX frequency | A repeater's offset stays until you step the frequency |
+| RX and TX frequency | A repeater's offset stays while both frequencies still fit when you tune within the band |
 | Mode, bandwidth, power | Power stays "default" if the channel's is |
 | Tones (FM) | CTCSS or DCS, RX and TX |
 | Color code, timeslot, talk target (DMR) | The talk target is the contact's ID, as a group or private call. A channel with no contact gives what it would send now |
+| DMR AES | The VFO uses the same stored key reference |
+| P25 | RX and TX NAC, talk target, unit ID and talkaround |
+| NXDN | Rate, RX and TX RAN, talk target, unit ID and scrambler settings |
+| YSF | Voice mode, RX and TX DGID and deviation |
+| M17 | CAN, destination and digital monitor setting |
+| Receive only | The VFO keeps the channel's transmit restriction |
 
 - The VFO gets what is in effect now, so a temporary change you made on the channel (a bandwidth, a power level, a
   talk target) is copied too.
 - The channel stays as it was. The VFO keeps the values like its other settings, also after a restart.
-- Not copied: the RX group list, the privacy key, roaming, the data and emergency settings, and the squelch level.
-  The VFO uses the radio's own values for these.
-- A channel the VFO can't hold is refused with a short message and nothing changes: a DMR channel on a radio build
-  whose VFO is FM only (or the other way round), or a frequency outside the radio's bands.
+- DMR RX group lists, roaming, data and emergency settings stay with the channel. The VFO uses the radio-wide basic
+  privacy key and squelch level.
+- A toast gives the reason if the radio cannot copy the channel. It may be outside the radio's bands, use an
+  unavailable mode or follow a trunked system.
 - In the VFO the same key says "Already in VFO".
 
 ### Typing a frequency

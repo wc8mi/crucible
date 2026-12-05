@@ -127,10 +127,10 @@ A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quic
 
 ### 2.2 Copy to VFO
 
-From a channel (FM or DMR), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
-own and opens the VFO. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
-VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO_FM` or
-`CONFIG_VFO_DMR`.
+Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) opens the VFO with the settings of a conventional memory channel
+in a supported mode. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
+VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). FM and DMR need their respective
+VFO switches. P25, NXDN, YSF and M17 need a VFO and a board and build that support the channel's mode.
 
 What is copied is what is in effect now, so a temporary change on the channel (bandwidth, tone, mode, color code,
 timeslot, power, a talk target chosen for now) goes along. The channel itself is unchanged: leaving the VFO brings
@@ -145,10 +145,15 @@ back the channel as it was, without the temporary changes, as any channel change
 | Color code, timeslot (DMR) | Both. The slot is the one in use: a timeslot chosen for now, else the talk contact's override, else the channel's |
 | Talk target (DMR) | The ID and the group / private flag of what the channel would send now: a target chosen for now, else its contact, else the first talkgroup of its RX group list, else talkgroup 9 (the channel default). A one-shot or reply target is not copied |
 | FM channel into a VFO that has DMR values | Color code, timeslot and talk target stay as the VFO had them |
+| DMR AES | The reference to the stored key and system. The key material stays in the key store |
+| P25 | RX and TX NAC, talk target, unit ID and talkaround selection. A channel that requires encryption remains blocked from clear transmission |
+| NXDN | Rate, RX and TX RAN, talk target, unit ID, emergency options and stored scrambler reference |
+| YSF | Voice mode, RX and TX DGID and deviation |
+| M17 | CAN, destination and digital monitor setting |
+| Receive only | The VFO carries the channel's transmit restriction |
 
-Not copied, because the VFO has nothing to hold them: the RX group list, the privacy key, roaming, the data and
-emergency settings, the talker alias, TOT and the squelch level (a radio setting, not the VFO's). They apply to the VFO
-as the radio-wide values.
+The VFO continues to use the radio-wide DMR basic privacy key, timeout and squelch settings. DMR RX group lists,
+roaming, channel-specific data and emergency settings, and talker alias stay with the memory channel.
 
 The VFO's values are saved as its own settings (`settings-store.md` 3) and the VFO's temporary marks are cleared.
 Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
@@ -158,6 +163,8 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
 | A DMR channel without `CONFIG_VFO_DMR`, or an FM channel without `CONFIG_VFO_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
+| The channel's digital mode or NXDN rate is unavailable | "Mode unavailable" | REFUSED |
+| The channel follows a trunked system | "Trunked channel" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 
 The radio core also ignores the request while transmitting and in hotspot mode. A scan in progress ends first (the

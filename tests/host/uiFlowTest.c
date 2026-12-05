@@ -1714,6 +1714,28 @@ static const flow_t flows[] = {
 	{ "18 Copy to VFO: the channel is unchanged", "quick 3 7 ok back quick 4", "ok 4 ok", "vfo=0 cc=1 temporary=0",
 	  3, false },
 	{ "18 Copy to VFO writes no codeplug", "quick 3 7 ok back", "quick 4", "writes=0", 2, false },
+#if CONFIG_P25
+	{ "Copy a stored P25 channel to VFO", "p25 chkind:3,p25 dlpos:3 dlmode:p25", "quick 4",
+	  "screen=home vfo=1 mode=p25 toast=Copied_to_VFO writes=0", 2, false },
+	{ "Copy to VFO reports a parked mode", "chkind:3,p25 dlpos:3", "quick 4",
+	  "vfo=0 toast=Mode_unavailable writes=0", 2, false },
+	{ "Copy to VFO reports a trunked system", "chkind:3,trunk dlpos:3", "quick 4",
+	  "vfo=0 toast=Trunked_channel writes=0", 2, false },
+#endif
+#if CONFIG_NXDN
+	{ "Copy a stored NXDN channel to VFO", "nxdn chkind:3,nxdn dlpos:3 dlmode:nxdn", "quick 4",
+	  "screen=home vfo=1 mode=nxdn toast=Copied_to_VFO writes=0", 2, false },
+#endif
+#if CONFIG_YSF
+	{ "Copy a stored YSF channel to VFO", "ysf chkind:3,ysf dlpos:3 dlmode:ysf", "quick 4",
+	  "screen=home vfo=1 mode=ysf toast=Copied_to_VFO writes=0", 2, false },
+#endif
+#if CONFIG_M17
+	{ "Copy a stored M17 channel to VFO", "m17 chkind:3,m17,M17-Hotspot dlpos:3 dlmode:m17", "quick 4",
+	  "screen=home vfo=1 mode=m17 toast=Copied_to_VFO writes=0", 2, false },
+#endif
+	{ "Copy to VFO reports an out-of-band frequency", "chhz:3,520000000 dlpos:3", "quick 4",
+	  "vfo=0 toast=VFO:_frequency_outside_its_bands writes=0", 2, false },
 	{ "19 hear all latched", "", "quick 6", "hearall=1", 2, false },
 	{ "19 hear all off on BACK", "quick 6 back", "back", "hearall=0", 1, false },
 	{ "19 hear all ends with the channel", "quick 6 back", "up", "hearall=0", 1, false },

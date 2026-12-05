@@ -21,6 +21,7 @@
 
 static const hal_audio_t *aud;
 static radio_m17_settings_t set;
+static radio_m17_settings_t *vfo_memory;
 static m17_engine_t *eng;		// while running
 static radio_m17_settings_t run;	// the parameters in force while running
 static bool no_call;			// no callsign to send as (the view says so; PTT is refused)
@@ -41,6 +42,7 @@ void radio_m17_init(const hal_audio_t *audio)
 {
 	aud = audio;
 	memset(&set, 0, sizeof set);
+	radio_m17_use_vfo_memory(NULL);
 	eng = NULL;
 	streaming = false;
 }
@@ -97,9 +99,16 @@ bool radio_m17_receives(void)
 	return (radio_m17_fit() & AIR_FIT_RX) != 0;
 }
 
-void radio_m17_settings(radio_m17_settings_t *out)
+bool radio_m17_settings(radio_m17_settings_t *out)
 {
-	*out = set;
+	const radio_m17_settings_t *p = __atomic_load_n(&vfo_memory, __ATOMIC_ACQUIRE);
+	*out = p != NULL ? *p : set;
+	return p != NULL;
+}
+
+void radio_m17_use_vfo_memory(radio_m17_settings_t *memory)
+{
+	__atomic_store_n(&vfo_memory, memory, __ATOMIC_RELEASE);
 }
 
 // A destination as the codeplug holds it: upper case, the set m17_addr_dest takes, "ALL" as ""
@@ -120,16 +129,15 @@ static void dest_clean(char d[RADIO_M17_DEST_LEN + 1])
 
 void radio_m17_set_settings(const radio_m17_settings_t *s)
 {
-	set = *s;
-	set.can &= M17_CP_CAN_MASK;
-	dest_clean(set.dest);
+	radio_m17_settings_t *target = vfo_memory != NULL ? vfo_memory : &set;
+	*target = *s;
+	target->can &= M17_CP_CAN_MASK;
+	dest_clean(target->dest);
 }
 
-// The parameters for channel ch at number (0: the VFO): a live stored M17 channel's block, else the settings
-static void params(const channel_t *ch, uint16_t number, const char *radio_name, radio_m17_settings_t *p)
+void radio_m17_memory_settings(const channel_t *ch, uint16_t number, radio_m17_settings_t *p)
 {
 	m17_chan_t mc;
-	char call[M17_CP_CALL_LEN + 1];
 
 	if (number != 0 && m17_chan_load(number, ch, &mc)) {
 		p->can = mc.can;
@@ -139,6 +147,17 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 	} else {
 		*p = set;
 	}
+}
+
+// A memory's own settings, or the VFO's copy when it has one
+static void params(const channel_t *ch, uint16_t number, const char *radio_name, radio_m17_settings_t *p)
+{
+	char call[M17_CP_CALL_LEN + 1];
+
+	if (number == 0)
+		radio_m17_settings(p);
+	else
+		radio_m17_memory_settings(ch, number, p);
 	m17_callsign(radio_name, call);
 	no_call = call[0] == '\0' || !m17_addr_encode(call, strlen(call), &tx_id.src);
 	if (!m17_addr_dest(p->dest, strlen(p->dest), &tx_id.dst))

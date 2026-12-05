@@ -26,6 +26,7 @@ _Static_assert(RADIO_YSF_RID_LEN == YSF_RID_LEN && RADIO_YSF_CALL_LEN == YSF_CS_
 
 
 static radio_ysf_settings_t set;
+static radio_ysf_settings_t *vfo_memory;
 // Rooms: the command armed for the next transmission, and the node's last reply as published (the provider's task
 // writes it, any task reads it: wx_seq odd while it writes). The room list itself stays in the engine's parser
 // (ysf_wx_rx_t.out): it goes with the engine, as the page needs the YSF channel anyway
@@ -71,30 +72,39 @@ static void rid_update(void)
 void radio_ysf_init(uint8_t voice, bool narrow)
 {
 	memset(&set, 0, sizeof set);
+	radio_ysf_use_vfo_memory(NULL);
 	set.voice = voice <= YSF_CP_VOICE_VD1 ? voice : YSF_CP_VOICE_DN;
 	set.narrow = narrow;
 	eng = NULL;
 	rid_update();		// the chip's ID now; a fallback is worked out again at each begin, once the codeplug is read
 }
 
-void radio_ysf_settings(radio_ysf_settings_t *out)
+bool radio_ysf_settings(radio_ysf_settings_t *out)
 {
-	*out = set;
+	const radio_ysf_settings_t *p = __atomic_load_n(&vfo_memory, __ATOMIC_ACQUIRE);
+	*out = p != NULL ? *p : set;
+	return p != NULL;
+}
+
+void radio_ysf_use_vfo_memory(radio_ysf_settings_t *memory)
+{
+	__atomic_store_n(&vfo_memory, memory, __ATOMIC_RELEASE);
 }
 
 void radio_ysf_set_settings(const radio_ysf_settings_t *s)
 {
-	set = *s;
-	if (set.tx_dgid > RADIO_YSF_DGID_MAX)
-		set.tx_dgid = 0;
-	if (set.rx_dgid > RADIO_YSF_DGID_MAX)
-		set.rx_dgid = 0;
-	if (set.temp_dgid > RADIO_YSF_DGID_MAX)
-		set.temp_chan = 0;
-	if (set.voice > YSF_CP_VOICE_VD1)
-		set.voice = YSF_CP_VOICE_DN;
-	if (set.temp_voice > YSF_CP_VOICE_VD1)
-		set.temp_voice_chan = 0;
+	radio_ysf_settings_t *p = vfo_memory != NULL ? vfo_memory : &set;
+	*p = *s;
+	if (p->tx_dgid > RADIO_YSF_DGID_MAX)
+		p->tx_dgid = 0;
+	if (p->rx_dgid > RADIO_YSF_DGID_MAX)
+		p->rx_dgid = 0;
+	if (p->temp_dgid > RADIO_YSF_DGID_MAX)
+		p->temp_chan = 0;
+	if (p->voice > YSF_CP_VOICE_VD1)
+		p->voice = YSF_CP_VOICE_DN;
+	if (p->temp_voice > YSF_CP_VOICE_VD1)
+		p->temp_voice_chan = 0;
 }
 
 uint32_t radio_ysf_fit(void)
@@ -158,40 +168,44 @@ void radio_ysf_channel(uint16_t number)
 		set.temp_voice_chan = 0;	// ... and the quick voice mode
 }
 
-// The engine's configuration for channel ch at number (0: the VFO): a live stored YSF channel's tag gives the
-// DG-IDs (or the quick settings' DG-ID for it, for now), the voice mode (or the quick settings' one) and the deviation,
-// else the settings
-static void params(const channel_t *ch, uint16_t number, const char *radio_name, ysf_engine_cfg_t *c)
+// The stored channel's DG-IDs, voice mode and deviation, including its quick overrides.
+void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_settings_t *p)
 {
 	ysf_chan_t yc;
+
+	*p = (radio_ysf_settings_t){ .rx_dgid = set.rx_dgid, .tx_dgid = set.tx_dgid,
+				      .voice = set.voice, .narrow = set.narrow };
+	if (ysf_chan_load(number, ch, &yc))
+		*p = (radio_ysf_settings_t){ .rx_dgid = yc.rx_dgid, .tx_dgid = yc.tx_dgid,
+					      .voice = yc.voice, .narrow = yc.narrow };
+	if (number == set.temp_chan)
+		p->rx_dgid = p->tx_dgid = set.temp_dgid;
+	if (number == set.temp_voice_chan) {
+		if (set.temp_voice == p->voice)
+			set.temp_voice_chan = 0;	// toggled back to the channel's own mode: nothing to override
+		else
+			p->voice = set.temp_voice;	// the quick voice mode, until another channel (ysf.md 5)
+	}
+}
+
+static void params(const channel_t *ch, uint16_t number, const char *radio_name, ysf_engine_cfg_t *c)
+{
+	radio_ysf_settings_t p;
 	bool weak;
 
+	if (number == 0)
+		radio_ysf_settings(&p);
+	else
+		radio_ysf_memory_settings(ch, number, &p);
 	memset(c, 0, sizeof *c);
 	c->silence = dmr_ambe_silence;
 #if CONFIG_YSF_VW
 	c->silence_vw = imbe_silence;
 #endif
-	if (number != 0 && ysf_chan_load(number, ch, &yc)) {
-		c->rx_dgid = yc.rx_dgid;
-		c->tx.dgid = yc.tx_dgid;
-		c->voice = yc.voice;
-		c->narrow = yc.narrow;
-	} else {
-		c->rx_dgid = set.rx_dgid;
-		c->tx.dgid = set.tx_dgid;
-		c->voice = set.voice;
-		c->narrow = set.narrow;
-	}
-	if (number != 0 && number == set.temp_chan) {
-		c->rx_dgid = set.temp_dgid;	// the quick DG-ID: the channel's voice mode and deviation stay
-		c->tx.dgid = set.temp_dgid;
-	}
-	if (number != 0 && number == set.temp_voice_chan) {
-		if (set.temp_voice == c->voice)
-			set.temp_voice_chan = 0;	// toggled back to the channel's own mode: nothing to override
-		else
-			c->voice = set.temp_voice;	// the quick voice mode, until another channel (ysf.md 5)
-	}
+	c->rx_dgid = p.rx_dgid;
+	c->tx.dgid = p.tx_dgid;
+	c->voice = p.voice;
+	c->narrow = p.narrow;
 	if (c->voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && c->voice == YSF_CP_VOICE_VW))
 		c->voice = YSF_CP_VOICE_DN;	// only a mode this build sends (ADR 005 6: a VW channel sends DN without VW)
 	c->tx.mr = YSF_MR_DIRECT;

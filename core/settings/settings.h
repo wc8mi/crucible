@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "config.h"
+#include "radio/radio_vfo_memory.h"
 
 #define SETTINGS_LAYOUT		1	// bumped only when a field changes meaning or moves (old records then reset)
 #define SETTINGS_SAVE_DELAY_MS	2000
@@ -359,10 +360,12 @@ typedef struct {
 	uint8_t mdc_roger;
 	// The Experimental squelch's manual noise floors (Crucible, radio-features.md 3.5; radio_settings_t.sql_floor_dbm),
 	// VHF then UHF, at 468: minus the floor in dBm (60 to 130), 0 = not set. A record shorter than 470 bytes reads 0,
-	// and so does a value out of range. sql_floor_reserved: written 0. With them the record fills its two pages
+	// and so does a value out of range. The stamp was reserved (0). With it the record fills its two pages
 	// (SETTINGS_PAGE_BYTES): a field after them starts a third
 	uint8_t sql_floor[2];
-	uint8_t sql_floor_reserved[2];
+	uint16_t vfo_memory_stamp;	// on flash only: binds page 2 to a save that includes it
+	// Page 2 starts here. A VFO without a copied memory uses the radio defaults.
+	radio_vfo_memory_t vfo_memory[2];
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)

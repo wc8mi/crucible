@@ -77,19 +77,23 @@ so with two pages a sector is erased once every 64 saves.
 ### 2.1 Pages
 
 `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
-`SETTINGS_PAGES` is the number its size needs (2 now, 472 bytes: both full); the page field allows 16 (3776 bytes). Each page is
+`SETTINGS_PAGES` is the number its size needs (3 now, 512 bytes). The page field allows 16 (3776 bytes). Each page is
 a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
 
 | Rule | Why |
 |---|---|
-| A save writes every page, the last first and page 0 last, each with the next sequence number | Page 0's commit makes the set the one in force. A cut before it leaves the previous set |
+| A save writes pages in descending order, each with the next sequence number. It writes page 2 only when a VFO has a copied profile | Page 0's commit makes the set the one in force. A cut before it leaves the previous set |
 | Load: the newest page 0, then for each other page k the newest page k older than that page 0 | A page newer than page 0 belongs to a save that was cut |
-| `loaded` only when every page is exact (page 0's sequence minus k) and full length, else `upgraded` | A firmware with one page (before pages) writes page 0 alone: the other pages come from the set before it, or their defaults |
+| `loaded` requires exact, full records for pages 0 and 1 and for page 2 when the stamp asks for it | An older one-page firmware can reuse page 1 from a prior set. A missing or invalid optional page falls back to empty profiles |
 | The next save numbers past the newest record of any page | Sequence numbers stay unique |
 | No save erases a sector holding a page of the set in force (up to 32 sectors are tracked) | A page that an older firmware left behind stays readable until the next full save |
 
 Firmware from before pages reads a page 1 record as an ordinary record of layout 0x1001, which it doesn't know, and
 never sees it as newest: page 0 is always written last.
+
+For page 2, page 1 must be part of the same save. Its stamp has bit 15 set and the low 15 bits of the committing page
+0's sequence number. Page 2 must have the full profile payload and a sequence exactly two before page 0. Older
+firmware writes zero in the stamp field. These checks reject an orphaned page 2 left by a cut or an older writer.
 
 **When**: `settings_begin()` returns the live copy under a short RAM-only lock (`storage_quick_lock`) and
 `settings_end(now)` releases it. If anything changed, it notes the time. No flash operation happens inside, so the
@@ -192,7 +196,9 @@ callsign. The own DMR ID is always the codeplug's.
 | Mic input auto (Crucible) | Page 1, offset 461: `mic_auto` (`radio-features.md` 3.6). Bit 7 (`SETTINGS_MIC_AUTO_MARK`) is set when this firmware wrote it; bit 6 (`_ON`) is Mic input auto; bits 0-4 are the learned step + 7 (`_STEP_BIAS`), -7 to +8; a value past +8 reads 0. Default: on, step 0. A record without the mark (written 0 before) reads on when Mic input is 0, else off; a record shorter than 462 bytes, or without 0xA9 at 452, reads as unmarked. Saved after a transmission when the learned step changed |
 | FM flags (Crucible) | Page 1, offset 463: `fm_flags`, bit 0 `SETTINGS_FM_TONE_HOLD` the Experimental squelch On (`radio-features.md` 3.5), bit 1 `SETTINGS_FM_FLOOR_MANUAL` with bit 0 On-Manual (without it On-Auto, as an earlier release's On reads), bit 7 `SETTINGS_FM_SET` bit 0 is this firmware's (a default or the user's choice); other bits read 0. A record without bit 7 (the release before wrote 463 as 0), shorter than 464 bytes, or without 0xA9 at 452, reads the board's default once: bit 7, and bit 0 where `board_t.sql_tone_hold_default` is set |
 | MDC-1200 radio-wide ID (Crucible) | Page 1, offsets 464-467 (`radio-features.md` 3.8): `mdc_id` at 464 (u16) is the ID the FM VFO and FM channels without their own send (0 none); `mdc_when` at 466 is when (bit 0 at the start, bit 1 at the end; 0 off); `mdc_roger` at 467 is the MDC roger (1 on, 0 off; written 0 before it, so an older record reads off, and any other value reads off). A record shorter than 468 bytes reads none and off. Other bits of 466 are dropped at load |
-| Squelch floors (Crucible) | Page 1, offsets 468-471 (`radio-features.md` 3.5): `sql_floor` at 468 (VHF) and 469 (UHF) is the Experimental squelch's On-Manual floor as minus dBm (60 to 130); 0 is not set. A record shorter than 470 bytes reads 0, and so does a value out of range. 470-471 are written 0. The record fills both pages: a field after them starts a third page, one more slot written on each save |
+| Squelch floors (Crucible) | Page 1, offsets 468-469 (`radio-features.md` 3.5). `sql_floor` at 468 (VHF) and 469 (UHF) is the Experimental squelch's On-Manual floor as minus dBm (60 to 130). A short record or a value out of range reads 0 (unset) |
+| Copied VFO stamp (Crucible) | Page 1, offsets 470-471, as described in 2.1. The on-disk stamp is cleared in the live settings |
+| Copied VFO profiles (Crucible) | Optional page 2, offsets 472-511. Two 20-byte `radio_vfo_memory_t` records carry their mode, receive-only flag and applicable mode settings or key references. See [Copy to VFO](dmr-voice.md#22-copy-to-vfo) |
 | DMR AES recovery state | Page 1, offsets 416-419 hold `aes_migration`, a u32 marker. Factory reset preserves it. See [Receive audio preferences](#receive-audio-preferences). |
 | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
 

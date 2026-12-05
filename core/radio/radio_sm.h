@@ -18,6 +18,7 @@
 #include "radio/sigtone.h"	// SIG_STEPS
 #include "radio/tone_search.h"
 #include "radio/noise_floor.h"
+#include "radio/radio_vfo_memory.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -361,6 +362,7 @@ typedef struct {
 	uint32_t vfo_talk_id;		// the DMR VFO's talk target (CONFIG_VFO_DMR), 0 = none chosen: talkgroup 9
 	bool vfo_talk_private;
 	uint8_t vfo_idx;		// which VFO the four above are: 0 or 1 (view.vfo_index)
+	radio_vfo_memory_t vfo_memory[CONFIG_DUAL_WATCH ? 2 : 1];
 #if CONFIG_DUAL_WATCH
 	radio_vfo_t vfo_other;		// the other VFO, swapped in by vfo_use
 #endif

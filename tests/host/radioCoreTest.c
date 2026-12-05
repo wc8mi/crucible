@@ -2035,7 +2035,7 @@ static void test_parked_kind(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE && hw.tx_calls == 0);
 	req(RREQ_PTT, 0);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) != VFO_COPY_OK);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) != VFO_COPY_OK);
 	// P25 trunked and NXDN the same where the board can't carry them (with their switches on or off), unknown ids too.
 	// A board that carries the mode runs it: test_p25_stored, test_nxdn_stored
 	static const uint8_t kinds[] = {
@@ -3794,7 +3794,7 @@ static void test_vfo_copy(void)
 	req(RREQ_ZONE_POS, 1);
 	req(RREQ_ZONE_POS, 0);
 	run(20);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_OUT_OF_BAND);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) == VFO_COPY_OUT_OF_BAND);
 	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_REFUSED);
 	req(RREQ_VFO_COPY, 0);
 	run(20);
@@ -3811,7 +3811,7 @@ static void test_vfo_copy(void)
 	run(20);
 	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_tone.type == TONE_NONE);
 	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_UNAVAILABLE);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, true) == VFO_COPY_ALREADY);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, true) == VFO_COPY_ALREADY);
 	// The DTMF op (radio-features.md 3.7): a key's edges, refused unless a key would send now
 	CHECK(debuglink_is_feature_op(DL_OP_DTMF));
 	CHECK(debuglink_radio_feature_op(DL_OP_DTMF, (const uint8_t[]){ '5', 1 }, 2) == DL_ST_REFUSED);
@@ -3935,7 +3935,7 @@ static void test_vfo_copy_dmr(void)
 {
 	// Without the DMR VFO a DMR channel is refused, nothing changes
 	dmr_start(true);
-	CHECK(radio_vfo_copy_check(&sm.view.ch, false) == VFO_COPY_NO_MODE);
+	CHECK(radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, false) == VFO_COPY_NO_MODE);
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_NO_MODE);
 	CHECK(debuglink_radio_feature_op(DL_OP_VFO_COPY, NULL, 0) == DL_ST_REFUSED);
 	req(RREQ_VFO_COPY, 0);
@@ -4864,6 +4864,16 @@ static void test_dmr_voice_features(void)
 	req(RREQ_PTT, 0);
 	run(100);
 	CHECK(sm.view.data_deny == TXDENY_AES_KEY && sm.view.packet_deny == TXDENY_AES_KEY);	// the UI says why
+#if CONFIG_VFO_DMR
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	CHECK(sm.view.vfo && sm.view.ch.kind == CODEPLUG_KIND_DMR_AES && sm.view.ch.system == 2 &&
+	      sm.view.ch.aes_ref == 1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_AES_KEY && sim.air_count == first);
+	req(RREQ_PTT, 0);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.channel_number == 4 && sm.view.ch.kind == CODEPLUG_KIND_DMR_AES);
+#endif
 	kv_t3_set(CODEPLUG_KEY_TRAFFIC, traffic, sizeof traffic);
 	reload_channel();
 	CHECK(d->privacy);
@@ -5728,7 +5738,7 @@ void radio_req_p25_settings(const radio_p25_settings_t *s) { radio_p25_set_setti
 void radio_req_vfo_copy(void) { req(RREQ_VFO_COPY, 0); }
 radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 {
-	radio_vfo_copy_t r = radio_vfo_copy_check(&sm.view.ch, sm.view.vfo);
+	radio_vfo_copy_t r = radio_vfo_copy_check(&sm.view.ch, sm.view.channel_number, sm.view.vfo);
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
 	}
@@ -8325,8 +8335,8 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	// Both settings pages commit, then the native erase fails. Appended settings must not move the cut earlier.
-	sim_flash_cut_after(sizeof(settings_t) + SETTINGS_PAGES * (STORAGE_SLOT_HDR + 8u));
+	// The reset writes two settings pages, then the native erase fails.
+	sim_flash_cut_after(2u * (SETTINGS_PAGE_BYTES + STORAGE_SLOT_HDR + 8u));
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
@@ -13112,6 +13122,119 @@ static void m17_far_call(const char *src, const char *dst, uint8_t can, uint16_t
 	run(300);	// the voice queue drains and the call ends
 }
 
+static void test_m17_copy_to_vfo(void)
+{
+	char dest[M17_CP_DEST_LEN + 1];
+	setup_codeplug();
+	add(3, "M17 repeater", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].tx_hz = 441100000;
+	chans[3].kind = CODEPLUG_KIND_M17;
+	chans[3].system = CODEPLUG_SYSTEM_NONE;
+	stored_m17[3] = (m17_chan_t){ .can = 5, .hear_any = true, .dest = "M17-M17 A" };
+	air_nofit = false;
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(!sm.view.vfo && sm.view.channel_number == 3 && radio_m17_running());
+
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	run(200);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	CHECK(sm.view.ch.rx_hz == 446100000 && sm.view.ch.tx_hz == 441100000);
+	CHECK(sm.view.m17.run_can == 5 && (sm.view.m17.flags & RADIO_M17_ANY));
+	CHECK(strcmp(sm.view.m17.run_dst, "M17-M17 A") == 0);
+	CHECK(ui_svc_setting_get(UI_SET_M17_CAN) == 5 && ui_svc_setting_get(UI_SET_M17_HEAR_ANY) == 1);
+	ui_svc_m17_dest(dest);
+	CHECK(strcmp(dest, "M17-M17 A") == 0);
+	CHECK(chans[3].kind == CODEPLUG_KIND_M17 && stored_m17[3].can == 5 && stored_m17[3].hear_any);
+	CHECK(strcmp(stored_m17[3].dest, "M17-M17 A") == 0);
+
+	run(5000);
+	boot();
+	run(200);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	CHECK(sm.view.ch.rx_hz == 446100000 && sm.view.ch.tx_hz == 441100000);
+	CHECK(sm.view.m17.run_can == 5 && (sm.view.m17.flags & RADIO_M17_ANY));
+	CHECK(strcmp(sm.view.m17.run_dst, "M17-M17 A") == 0);
+	CHECK(ui_svc_setting_set(UI_SET_M17_CAN, 9));
+	CHECK(ui_svc_set_m17_dest("M17-M17 B"));
+	CHECK(sm.view.m17.run_can == 9 && strcmp(sm.view.m17.run_dst, "M17-M17 B") == 0);
+#if CONFIG_DUAL_WATCH
+	uint8_t first = sm.view.vfo_index;
+	req(RREQ_VFO_SWAP, 0);
+	CHECK(sm.view.vfo && sm.view.vfo_index != first);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	CHECK(sm.view.m17.run_can == 0 && strcmp(sm.view.m17.run_dst, "M17-M17 B") != 0);
+	req(RREQ_VFO_SWAP, 0);
+	CHECK(sm.view.vfo_index == first && sm.view.m17.run_can == 9);
+#endif
+	req(RREQ_VFO, 0);
+	run(200);
+	CHECK(!sm.view.vfo && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_M17);
+	CHECK(sm.view.m17.run_can == 5 && strcmp(sm.view.m17.run_dst, "M17-M17 A") == 0);
+}
+
+#if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
+static void test_other_air_memory_to_vfo(void)
+{
+	setup_codeplug();
+	add(1, "P25 repeater", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[1].kind = CODEPLUG_KIND_P25;
+	chans[1].tx_hz = 441100000;
+	stored_p25[1] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE },
+					  .unit_id = 1234567, .target = 201 };
+	p25_encrypted[1] = true;
+	add(2, "NXDN repeater", 446200000, RADIO_MODE_DMR, false, 2);
+	chans[2].kind = CODEPLUG_KIND_NXDN;
+	chans[2].tx_hz = 441200000;
+	chans[2].system = CODEPLUG_SYSTEM_NONE;
+	stored_nxdn[2] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 8,
+						     .squelch = NXDN_SQUELCH_SELECTIVE }, .unit_id = 4321, .target = 20 };
+	add(3, "YSF repeater", 446300000, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].tx_hz = 441300000;
+	stored_ysf[3] = (ysf_chan_t){ .voice = YSF_CP_VOICE_VD1, .rx_dgid = 5, .tx_dgid = 9, .narrow = true };
+	air_nofit = false;
+	start();
+
+	CHECK(radio_req_vfo_copy_checked() == VFO_COPY_OK);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && sm.view.ch.tx_hz == 441100000);
+	radio_p25_settings_t p;
+	CHECK(radio_p25_in_force(&p) && p.rx_nac == 0x2A0 && p.tx_nac == 0x2A1 && p.rx_tgid == 201 &&
+	      p.tx_dst == 201 && p.unit_id == 1234567 && p.talkaround == RADIO_P25_TA_OFF);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_ENCRYPTED && !hw.keyed);
+	req(RREQ_PTT, 0);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.channel_number == 1 && p25_encrypted[1]);
+	stored_nxdn[2].conv.rate9600 = false;
+	air_fit2400[0] = 0;
+	req(RREQ_ZONE_POS, 1);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_NO_MODE && !sm.view.vfo);
+	stored_nxdn[2].conv.rate9600 = true;
+	air_fit2400[0] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+	req(RREQ_RETUNE, 0);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_NXDN && sm.view.ch.tx_hz == 441200000);
+	radio_nxdn_settings_t n;
+	CHECK(radio_nxdn_in_force(&n) && n.rate9600 && n.rx_ran == 7 && n.tx_ran == 8 && n.rx_gid == 20 &&
+	      n.tx_dst == 20 && n.unit_id == 4321 && !n.unit_call);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.channel_number == 2 && stored_nxdn[2].conv.tx_ran == 8);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_OK);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_YSF && sm.view.ch.tx_hz == 441300000 && sm.view.ch.rx_only);
+	CHECK(sm.view.ysf.rx_dgid == 5 && sm.view.ysf.tx_dgid == 9 && sm.view.ysf.voice == YSF_CP_VOICE_VD1 &&
+	      ui_svc_setting_get(UI_SET_YSF_NARROW));
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && !hw.keyed);
+	req(RREQ_PTT, 0);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.channel_number == 3 && stored_ysf[3].tx_dgid == 9 && chans[3].rx_only);
+	p25_encrypted[1] = false;
+}
+#endif
+
 static void test_m17(void)
 {
 	radio_m17_stats_t s0, s1;
@@ -16820,6 +16943,10 @@ int main(void)
 #endif
 #endif
 #if CONFIG_M17
+	test_m17_copy_to_vfo();
+#if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
+	test_other_air_memory_to_vfo();
+#endif
 	test_m17();
 #endif
 #if CONFIG_DSTAR

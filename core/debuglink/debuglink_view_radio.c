@@ -625,6 +625,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		case VFO_COPY_OK:
 			return DL_ST_OK;
 		case VFO_COPY_NO_MODE:
+		case VFO_COPY_CHANNEL_TYPE:
 		case VFO_COPY_OUT_OF_BAND:
 			return DL_ST_REFUSED;
 		default:

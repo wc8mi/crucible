@@ -667,7 +667,7 @@ static void power_record_with(uint32_t seq, uint8_t levels, uint8_t vfo, uint8_t
 	old.power_levels = levels;
 	sim_flash_create(FLASH_SIZE, &map);
 	put_record(&map, 0, 0, seq, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
-		   (uint16_t)(sizeof(settings_t) - SETTINGS_PAGE_BYTES), (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true,
+		   SETTINGS_PAGE_BYTES, (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true,
 		   true);
 	put_record(&map, 0, 1, seq + 1u, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
 	boot();
@@ -866,7 +866,7 @@ static void test_settings_pages(void)
 	settings_t s, pl;
 	settings_stats_t st;
 
-	CHECK(SETTINGS_PAGES == 2);
+	CHECK(SETTINGS_PAGES == 3);
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	settings_t *w = settings_begin();
@@ -906,11 +906,11 @@ static void test_settings_pages(void)
 	pl.squelch = 1;
 	pl.vfo2_rx_hz = 440000000u;
 	sim_flash_create(FLASH_SIZE, &map);
-	put_record(&map, 1, 0, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof pl - SETTINGS_PAGE_BYTES,
+	put_record(&map, 1, 0, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
 	put_record(&map, 1, 1, 11, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
 	pl.vfo2_rx_hz = 450000000u;
-	put_record(&map, 1, 2, 12, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof pl - SETTINGS_PAGE_BYTES,
+	put_record(&map, 1, 2, 12, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
 	boot();
 	settings_read(&s);
@@ -931,7 +931,7 @@ static void test_settings_pages(void)
 	settings_defaults(&pl);
 	pl.vfo2_rx_hz = 445000000u;
 	sim_flash_create(FLASH_SIZE, &map);
-	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof pl - SETTINGS_PAGE_BYTES,
+	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
 	for (uint32_t i = 1; i < 8u * 16u; i++) {
 		pl.squelch = (uint8_t)(i % 10u);
@@ -951,6 +951,52 @@ static void test_settings_pages(void)
 	settings_get_stats(&st);
 	CHECK(st.load == SETTINGS_LOADED && s.squelch == 4 && s.vfo2_rx_hz == 445000000u);
 	CHECK(sim_flash_violations() == 0);
+}
+
+static void test_copied_vfo_pages(void)
+{
+	settings_t s;
+	settings_stats_t st;
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *w = settings_begin();
+	w->vfo_rx_hz = 446100000u;
+	w->vfo_memory[0] = (radio_vfo_memory_t){ .mode = RADIO_MODE_M17 + 1u, .air.m17 = { .can = 5 } };
+	w->vfo_memory[1] = (radio_vfo_memory_t){ .mode = RADIO_MODE_NXDN + 1u, .air.nxdn = { .settings.tx_ran = 8 } };
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED && st.seq == 3 && s.vfo_rx_hz == 446100000u &&
+	      s.vfo_memory[0].air.m17.can == 5 && s.vfo_memory[1].air.nxdn.settings.tx_ran == 8);
+	CHECK(s.vfo_memory_stamp == 0);
+
+	// Old firmware writes the first two pages, even if it kept a previous page 1 stamp.
+	s.vfo_memory_stamp = 0x8003u;
+	s.vfo_rx_hz = 433500000u;
+	put_record(&map, 0, 4, 4, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+		   (const uint8_t *)&s + SETTINGS_PAGE_BYTES, true, true);
+	put_record(&map, 0, 5, 5, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &s, true, true);
+	boot();
+	settings_read(&s);
+	CHECK(s.vfo_rx_hz == 433500000u && s.vfo_memory[0].mode == 0 && s.vfo_memory[1].mode == 0);
+
+	// A power cut commits just the new page 2. Another save without a profile follows it, two slots later.
+	w = settings_begin();
+	w->vfo_memory[0] = (radio_vfo_memory_t){ .mode = RADIO_MODE_M17 + 1u, .air.m17 = { .can = 9 } };
+	settings_end(2);
+	sim_flash_cut_after(sizeof s.vfo_memory + STORAGE_SLOT_HDR + 8u);
+	CHECK(!settings_flush() && sim_flash_is_cut());
+	boot();
+	settings_read(&s);
+	CHECK(s.vfo_rx_hz == 433500000u && s.vfo_memory[0].mode == 0);
+	settings_begin()->vfo_rx_hz = 434100000u;
+	settings_end(3);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.vfo_rx_hz == 434100000u && s.vfo_memory[0].mode == 0);
 }
 
 // The payload is settings_t as in RAM, and layout 1 is frozen: fields are only appended (settings-store.md 3). A
@@ -1067,8 +1113,10 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, mdc_id), 464 },
 		{ offsetof(settings_t, mdc_when), 466 },
 		{ offsetof(settings_t, sql_floor), 468 },
+		{ offsetof(settings_t, vfo_memory_stamp), 470 },
+		{ offsetof(settings_t, vfo_memory), 472 },
 	};
-	CHECK(sizeof(settings_t) == 472);
+	CHECK(sizeof(settings_t) == 512);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -2544,6 +2592,7 @@ int main(void)
 	test_map_end();
 	test_map_for();
 	test_settings_pages();
+	test_copied_vfo_pages();
 	test_settings_gateway_upgrade();
 	test_settings_power_levels();
 	test_settings_radio_defaults();

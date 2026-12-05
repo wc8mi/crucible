@@ -21,15 +21,22 @@
 // The NXDN settings (RAM, seeded at start-up from the stored radio default; nxdn.md 6.2): the VFO's, and the shape of
 // what is in force
 typedef struct {
+	uint16_t rx_gid;	// 0: every call of the RAN (the RAN squelch); else group calls to it, to all and to us
+	uint16_t unit_id;	// ours, the source of what we send: 1 to 65519, 0 the radio's (nxdn_radio_unit_id)
+	uint16_t tx_dst;
 	bool rate9600;		// 9600 bit/s (4800 symbols/s), else 4800 bit/s (2400 symbols/s)
 	uint8_t rx_ran;		// 0 (every RAN) to 63
 	uint8_t tx_ran;		// 1 to 63 (0 sends RAN 0)
-	uint16_t rx_gid;	// 0: every call of the RAN (the RAN squelch); else group calls to it, to all and to us
-	uint16_t unit_id;	// ours, the source of what we send: 1 to 65519, 0 the radio's (nxdn_radio_unit_id)
 	bool unit_call;		// PTT calls the unit tx_dst (individual), else the group tx_dst
-	uint16_t tx_dst;
 	bool emergency;		// what we send has the emergency bit
+	uint8_t reserved;
 } radio_nxdn_settings_t;
+
+typedef struct {
+	radio_nxdn_settings_t settings;
+	uint8_t system, cipher, key_id;
+	uint8_t tx_inhibit;
+} radio_nxdn_memory_t;
 
 #define RADIO_NXDN_RAN_MAX	63
 #define RADIO_NXDN_UNIT_MAX	65519u	// the IDs above are special (TS 1-B)
@@ -85,8 +92,12 @@ bool radio_nxdn_take(channel_t *ch);
 // The board's provider receives channel ch at number (0: the VFO) at its rate (a stored channel's own, else the
 // settings'): what scan and dual watch visit
 bool radio_nxdn_receives(const channel_t *ch, uint16_t number);
-void radio_nxdn_settings(radio_nxdn_settings_t *out);		// any task
+bool radio_nxdn_settings(radio_nxdn_settings_t *out);		// true for a copied VFO, any task
+void radio_nxdn_default_settings(radio_nxdn_settings_t *out);
 void radio_nxdn_set_settings(const radio_nxdn_settings_t *s);	// radio task (RREQ_NXDN_SET)
+void radio_nxdn_memory_settings(const channel_t *ch, uint16_t number, radio_nxdn_memory_t *out);
+void radio_nxdn_use_vfo_memory(radio_nxdn_memory_t *memory);
+bool radio_nxdn_memory_fits(const channel_t *ch, uint16_t number);
 
 // The parameters in force, as settings: false when the engine isn't running. Any task: a read that crosses a change
 // of channel may mix the two (diagnostics only)
