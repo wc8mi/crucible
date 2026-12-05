@@ -11,6 +11,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.8.2, not released yet
 
+- **Satellite: a tone keeps the wait quiet** (reported on v0.8.1 by Captain Don, MD-UV380 family). While the radio
+  waited for a pass, a squelch burst could still come through now and then: a carrier or noise under a low squelch
+  level's line. Now the radio waits with an RX tone that no one sends (CTCSS 254.1 Hz, **R254.1** on Home), so nothing
+  opens it until AOS. At AOS the tone goes (carrier squelch for the pass), and the end of tracking gives the channel
+  its own RX tone back. The TX tone (the uplink's 67.0 Hz) never changes. Monitor still opens the squelch.
+
 - **DM-32UV: 500 mW from the radio's own calibration** (from RadioFoundry, Regula u143). 500 mW was one fixed drive
   for every DM-32UV, set just over one radio's amplifier turn-on. On another radio that drive could sit under its
   turn-on: a hotspot heard such a radio at 1 W but not at 500 mW. 500 mW now follows each radio's own 1 W and

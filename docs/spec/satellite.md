@@ -192,6 +192,14 @@ the radio's own level.
   is the default level (`RADIO_SQUELCH_DEFAULT`). A squelch the user sets during the session (the squelch keys on a
   channel or the VFO, or Default squelch) is theirs, Open included; one set before the session is not. Monitor still
   opens the squelch any time.
+- The wait also sets an RX tone: CTCSS 254.1 Hz (`RADIO_SAT_WAIT_TONE_TENTHS`), which no satellite and next to no ground
+  station sends. The receiver's tone decoder then keeps any carrier and any noise under a low squelch's line muted until
+  AOS (0.8.2; on v0.8.1 a radio gave a squelch burst now and then while it waited). AOS drops the tone
+  (carrier squelch for the pass), LOS sets it again, and the end of the session (stop, another channel or VFO) restores
+  the channel's own RX tone. The TX tone (the uplink's, 67.0 Hz on most FM satellites) is never changed. A tone change
+  retunes (`tune`), so a squelch level waits out the retune's settle at AOS; the VFO's saved channel never takes the
+  tone. Home shows it as `R254.1` in the warning color while the radio waits. With tracking unavailable (no GPS fix,
+  no TLE) the tone stays on through a real pass too: Monitor is the way to hear it.
 - With tracking off (the session ended), the radio's own squelch applies, as it was before the session.
 - The level in force is in `radio_view_t.sq_force` (with `sq_wait` for the wait before AOS), so the screens show it in
   place of the radio's own: Home's `SQ` chip and the Quick TX squelch tile, in the warning color, with an up arrow
