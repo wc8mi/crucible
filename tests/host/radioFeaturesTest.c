@@ -1583,6 +1583,7 @@ static void test_zone_priority_watch(void)
 	}
 	CHECK(sm.scan.peeks - peeks0 == 3 && longest > 0 && longest <= 60);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+	CHECK(sm.view.scan_heard.pos == 4 && sm.view.scan_heard.number == sm.view.channel_number);
 
 	// A call on the priority channel: the next look finds it and holds there
 	signal_on(1, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
@@ -1591,6 +1592,7 @@ static void test_zone_priority_watch(void)
 	}
 	run(500);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.scan.peek_from == SCAN_NO_PEEK);
+	CHECK(sm.view.scan_heard.pos == 1 && sm.view.scan_heard.number == sm.view.channel_number);
 	uint32_t peeks1 = sm.scan.peeks;
 	run(5000);
 	CHECK(sm.view.zone_pos == 1 && sm.scan.peeks == peeks1);	// no look away from the priority channel

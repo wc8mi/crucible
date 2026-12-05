@@ -10766,9 +10766,15 @@ static void scan_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(SCAN_ROW_SKIP_FOR_NOW, "Skip channel for now"),
 		TRN(SCAN_ROW_STAY_HERE, "Stay here"), TRN(SCAN_ROW_ALWAYS_SKIP, "Always skip"),
-		TRN(SCAN_ROW_GO_LAST_HEARD, TEXT_ALT_OPEN "Go to last heard channel"
-			TEXT_ALT_NEXT "Go to last heard" TEXT_ALT_CLOSE) };
-	str_copy(it->label, sizeof it->label, tr(names[i]));
+		TRN(SCAN_ROW_GO_LAST_HEARD, "Go to last heard channel") };
+	const char *label = tr(names[i]);
+	if (i == 3) {
+		const font_t *font = ui_layout.small;
+		int room = gfx_width() - gfx_text_width(font, " 4 ") - 1;
+		if (strlen(label) >= sizeof it->label || gfx_text_width(font, label) > room)
+			label = TR(SCAN_ROW_GO_LAST_HEARD_SHORT, "Go to last heard");
+	}
+	str_copy(it->label, sizeof it->label, label);
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == 2)
 		it->flags |= UI_ITEM_DIM;

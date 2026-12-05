@@ -188,6 +188,9 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "scan=%s\nscan_phase=%s\nscan_skipped=%u\n", word(v->scan, kinds, 4), word(v->scan_phase, phases, 5),
 		v->scan_skipped);
 	dl_text(t, "scan_probes=%u\nscan_synced=%u\n", v->scan_probes, v->scan_synced);
+#if CONFIG_SCAN
+	dl_text(t, "scan_heard_number=%u\n", v->scan_heard.number);
+#endif
 	// Dual watch: the two channels ("vfo", or zone index:position), the selected one and the one the receiver is on
 	// now; "-" while it is off
 	radio_dual_ref_t dual[2];

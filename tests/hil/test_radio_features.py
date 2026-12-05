@@ -967,7 +967,8 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
     """A zone scan over FM, DMR, P25 and NXDN channels on one frequency (radio-features.md 2.1, the mixed frequency):
     the bench sends each mode in turn and the scan holds on that mode's channel only. A digital call opens the FM
     squelch, so the FM stop (first in the zone) checks the frequency's digital channels before it holds; an FM
-    signal, which none of them hears, holds the FM stop. P25 and NXDN where the radio has them"""
+    signal, which none of them hears, holds the FM stop. After DMR receive, wait for the scanner to move away,
+    then jump back to the exact channel record without keying. P25 and NXDN where the radio has them"""
     import tempfile
     import cps_client
     from test_cps import codeplug_edited, read_backup
@@ -1048,7 +1049,8 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
         time.sleep(0.3)
         sql, noise = _quiet_squelch(radio)
         print(f"  squelch {sql} (noise {min(noise)}-{max(noise)} with the bench off)")
-        with tempfile.TemporaryDirectory() as tmp, squelch_at(radio, sql), sdr_bench.lease():
+        with (tempfile.TemporaryDirectory() as tmp, squelch_at(radio, sql), sdr_bench.lease(),
+              settings(radio, scan_resume=1, scan_delay_ms=1000)):
             for mode in modes:
                 held, last, done, trail, on_air = {}, [None, 0.0], threading.Event(), [], [False]
 
@@ -1089,24 +1091,40 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
                 t = threading.Thread(target=watch, daemon=True)
                 t.start()
                 try:
-                    for _ in range(1 if mode in ("fm", "dmr") else MIX_CALLS):
-                        sent.append(round(time.monotonic() - t_watch, 1))
-                        job = send(mode, tmp)
-                        on_air[0] = True
-                        sent.append(round(time.monotonic() - t_watch, 1))
-                        while not job.req.done.is_set():
-                            time.sleep(0.1)
-                            if last[0] == mode and time.monotonic() - last[1] >= MIX_HOLD_S:
+                    try:
+                        for _ in range(1 if mode in ("fm", "dmr") else MIX_CALLS):
+                            sent.append(round(time.monotonic() - t_watch, 1))
+                            job = send(mode, tmp)
+                            on_air[0] = True
+                            sent.append(round(time.monotonic() - t_watch, 1))
+                            while not job.req.done.is_set():
+                                time.sleep(0.1)
+                                if last[0] == mode and time.monotonic() - last[1] >= MIX_HOLD_S:
+                                    break
+                            r = job.wait(60)
+                            on_air[0] = False
+                            if isinstance(r, dict):
+                                sent.append({k: r.get(k) for k in ("on_air_s", "cut") if k in r})
+                            if mode in held:
                                 break
-                        r = job.wait(60)
-                        on_air[0] = False
-                        if isinstance(r, dict):
-                            sent.append({k: r.get(k) for k in ("on_air_s", "cut") if k in r})
-                        if mode in held:
-                            break
+                    finally:
+                        done.set()
+                        t.join(2)
+                    if mode == "dmr" and mode in held:
+                        number = str(numbers["dmr"])
+                        away = radio.wait_for(
+                            lambda v: v.get("scan") == "zone" and v.get("scan_heard_number") == number
+                            and v.get("channel_number") in by_number and v["channel_number"] != number,
+                            8.0, sections=("core", "features"), what="scan moved off the recorded DMR channel")
+                        radio.press("context")
+                        radio.wait_for(lambda v: v.get("ui.screen") == "scan",
+                                       sections=("link",), what="scan actions")
+                        radio.press("4")
+                        stopped = radio.wait_for(
+                            lambda v: v.get("scan") == "off" and v.get("channel_number") == number,
+                            sections=("core", "features"), what="scan stopped on the recorded DMR channel")
+                        assert stopped["last_tx_ms"] == away["last_tx_ms"], "the channel jump keyed the radio"
                 finally:
-                    done.set()
-                    t.join(2)
                     scan_off(radio)
                 results[mode] = dict(held)
                 print(f"  {mode} signal: holds (reads) {held}")

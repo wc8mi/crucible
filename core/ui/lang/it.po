@@ -5750,8 +5750,13 @@ msgstr "Salta sempre"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_GO_LAST_HEARD"
-msgid "{Go to last heard channel|Go to last heard}"
-msgstr "{Vai all'ultimo canale ricevuto|Ultimo canale RX}"
+msgid "Go to last heard channel"
+msgstr "Vai all'ultimo canale ricevuto"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD_SHORT"
+msgid "Go to last heard"
+msgstr "Ultimo canale RX"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
@@ -6859,6 +6864,11 @@ msgid "Last heard"
 msgstr "Ultima ricezione"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_OPTIONS"
+msgid "# options  Back stop"
+msgstr "# opzioni  Indietro ferma"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"
 msgid "Heard "
 msgstr "Sentito "
@@ -6912,11 +6922,6 @@ msgstr "{# 1 parla su B  Indietro ferma|# 1 parla su B}"
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
 msgstr "{# 1 parla su A  Indietro ferma|# 1 parla su A}"
-
-#: core/ui/ui_screens.c
-msgctxt "DUAL_HINT_OPTIONS"
-msgid "# options  Back stop"
-msgstr "# opzioni  Indietro ferma"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_WHY_NOT_PLAYED"

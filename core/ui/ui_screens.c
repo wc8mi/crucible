@@ -508,7 +508,7 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 // of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR). An empty mode also
 // hides the signal bars and SCAN chip on the zone scan summary: neither the current stop nor its level is shown.
 static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name,
-		       const char *mode)
+		       const char *mode, bool scan_summary)
 {
 	ui_strip_draws++;
 	const ui_layout_t *L = &ui_layout;
@@ -596,7 +596,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 			rx -= bw + 2;
 			gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
 		}
-		if (mode == NULL || *mode) {
+		if (!scan_summary) {
 			int sw = bh + 4;
 			rx -= sw + f->w / 2;
 			gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm),
@@ -643,7 +643,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	}
 	// Left side: the mode, and one mode word when there is room for it with a space either side. In dual watch the
 	// mode is the selected channel's (the tuned one alternates) and the word is DUAL
-	const char *mw = mode != NULL ? mode : mode_word(v);
+	const char *mw = scan_summary ? "" : mode != NULL ? mode : mode_word(v);
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx)
 		mw = dual_mode_word(&s->dual.pane[s->dual.sel]);
@@ -662,7 +662,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
 	else
 #endif
-	if (s->scanning && (mode == NULL || *mode) && strip_fits(f, lx, rx, TR(TOP_CHIP_SCAN, "SCAN")))
+	if (s->scanning && !scan_summary && strip_fits(f, lx, rx, TR(TOP_CHIP_SCAN, "SCAN")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_SCAN, "SCAN"), swarn);
 #if CONFIG_DMR_ROAMING
 	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
@@ -708,7 +708,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 
 int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name)
 {
-	return draw_top_as(v, v->state, s, prefix, name, NULL);
+	return draw_top_as(v, v->state, s, prefix, name, NULL, false);
 }
 
 // The prefix (dim when a name follows) and the name, centered on the screen and moved as little as needed to stay
@@ -3633,7 +3633,7 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 {
 	const ui_layout_t *L = &ui_layout;
 	gfx_clear(ui_col.bg);
-	int y = draw_top_as(v, RS_IDLE, s, NULL, TR(HUB_VALUE_SCANNING, "Scanning"), "") + 2;
+	int y = draw_top_as(v, RS_IDLE, s, NULL, TR(HUB_VALUE_SCANNING, "Scanning"), NULL, true) + 2;
 	if (v->scan_heard.number != 0) {
 		y = call_line(L->small, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
 		y = call_line(L->medium, y, v->scan_heard.channel, ui_col.fg);
@@ -5269,7 +5269,7 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs
 	gfx_clear(ui_col.bg);
 	// the strip's pill shows what the hotspot does
 	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
-		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word) + 1;
+		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word, false) + 1;
 	// COOLING: the transmit guard's cool-down (mmdvm-protocol.md 2.15): it still receives, but keys nothing
 	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") : h->transmitting ?
 		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->cooling ? TR(HOTSPOT_STATE_COOLING, "COOLING") :
