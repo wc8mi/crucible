@@ -1412,6 +1412,33 @@ static void boot_audio_record(const settings_t *settings, uint16_t bytes)
 	boot();
 }
 
+static void test_settings_scan_display(void)
+{
+	settings_t record, loaded;
+	settings_defaults(&record);
+	CHECK(record.scan_last_caller == 0);
+	boot_audio_record(&record, CURRENT_SETTINGS_BYTES);	// previous releases wrote zero to the reserved byte
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == 0);
+
+	settings_t *w = settings_begin();
+	w->scan_last_caller = 1;
+	settings_end(0);
+	settings_poll(5000);
+	boot();
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == 1);
+
+	record.scan_last_caller = 1;
+	boot_audio_record(&record, offsetof(settings_t, scan_last_caller));
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == 0);
+	record.p25_marker = 0;
+	boot_audio_record(&record, CURRENT_SETTINGS_BYTES);
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == 0);
+}
+
 static void check_audio_record(const settings_t *expected, settings_load_t load, uint32_t seq)
 {
 	settings_t s;
@@ -2478,6 +2505,7 @@ static void test_settings_aes_recovery_clear(void)
 
 int main(void)
 {
+	test_settings_scan_display();
 	test_journal_basic();
 	test_journal_cuts();
 	test_settings_basic();

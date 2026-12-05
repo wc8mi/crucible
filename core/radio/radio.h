@@ -636,6 +636,15 @@ typedef struct {
 	uint16_t scan_quiet;	// ... of them, left early: clearly empty before the dwell (radio-features.md 2, early exit)
 	uint16_t scan_prio_pos;	// the zone's priority channel being watched: its position, 0xFFFF none (radio-features.md 2)
 	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
+#if CONFIG_SCAN
+	struct {
+		uint16_t number, pos;	// channel record and position in this scan's zone; number 0 before reception
+		uint32_t caller_id;	// 0 if unavailable or the mode identifies callers by callsign
+		uint8_t mode;
+		char channel[CODEPLUG_NAME_LEN + 1];
+		char caller[CODEPLUG_NAME_LEN + 1];
+	} scan_heard;
+#endif
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
@@ -931,7 +940,9 @@ void radio_req_dmr_privacy(uint8_t type, uint16_t key);
 // and zone position pos. Stop stays where the scan is, cancel goes back to where it started. Nuisance leaves the
 // current stop out until the scan ends and moves on. Any channel, zone or VFO change, PTT, or hotspot mode stops it
 // (dual watch: PTT doesn't, and a change starts from the selected channel; radio_req_dual)
-typedef enum { RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCAN_NUISANCE, RSCAN_TOGGLE } radio_scan_cmd_t;
+typedef enum {
+	RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCAN_NUISANCE, RSCAN_TOGGLE, RSCAN_LAST_HEARD
+} radio_scan_cmd_t;
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos

@@ -248,6 +248,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "talk_target_picker", "call:9991234,91,g tt" },
 	{ "talk_target_picker_vfo", "ok 4 up up ok quick 4 tt" },
 	{ "scan_actions", "ok 6 1 ctx" },
+	{ "scan_display", "ok 7 2 up up ok" },
+	{ "scan_last_empty", "scandisplay:last ok 6 1 wait:2500" },
+	{ "scan_last_caller", "scandisplay:last ok 6 1 call:9991234,91,g scanhop:4 wait:2500" },
 #if CONFIG_DUAL_WATCH
 	// Dual watch (docs/ux/dual-watch.md): A = channel 3, B = channel 5 of the zone unless the script picks another
 	{ "dual_pick", "quick 7 ctx 3" },

@@ -440,6 +440,11 @@ bool ui_svc_scan_skip(void)
 	radio_req_scan(RSCAN_NUISANCE);
 	return true;
 }
+
+void ui_svc_scan_last_heard(void)
+{
+	radio_req_scan(RSCAN_LAST_HEARD);
+}
 #endif
 
 #if CONFIG_DUAL_WATCH

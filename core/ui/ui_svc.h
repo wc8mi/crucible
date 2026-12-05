@@ -288,6 +288,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
+void ui_svc_scan_last_heard(void);		// stop the zone scan on the last channel it heard
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
 // watch on the selected one. False: the radio can't watch this pair (today's radio core: two channels of one zone)
@@ -720,6 +721,7 @@ typedef enum {
 	UI_SET_TONE_HOLD,
 	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
 	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
+	UI_SET_SCAN_DISPLAY,	// Settings > Display: 0 Traditional, 1 Last caller (settings_t.scan_last_caller)
 	UI_SET_COUNT
 } ui_setting_t;
 

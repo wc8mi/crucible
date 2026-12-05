@@ -897,6 +897,9 @@ void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 {
 	static const char *const kinds[] = { "same", "change" };
 	dl_text(t, "scan.built=%u\n", CONFIG_SCAN);
+#if CONFIG_SCAN
+	dl_text(t, "scan.heard_number=%u\n", v->scan_heard.number);
+#endif
 	for (uint8_t k = 0; k < 2; k++) {
 		const radio_scan_time_t *st = &v->scan_t[k];
 		dl_text(t, "scan.t_%s=%u/%u/%u/%lu/%lu\n", kinds[k], st->n, st->stop_ms, st->stop_max_ms,

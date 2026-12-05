@@ -337,14 +337,14 @@ typedef struct {
 	int16_t ref_trim_vhf_ppb;
 	// Settings > Sound > FM receive level (Crucible; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
-	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
+	// marker (another firmware's bytes), reads 0.
 	uint8_t fm_rx_level;
 	// Mic input Auto (Crucible, radio-features.md 3.6; core/audio/mic_auto.h), was sound_reserved[0] (written 0):
 	// SETTINGS_MIC_AUTO_MARK when this firmware wrote it, SETTINGS_MIC_AUTO_ON, and the step the loop learned + 7
 	// (SETTINGS_MIC_AUTO_STEP_MASK). A record without the mark (older, or behind another firmware's P25 block) reads
 	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
 	uint8_t mic_auto;
-	uint8_t sound_reserved[1];
+	uint8_t scan_last_caller;	// Settings > Display > Scan display: 1 Last caller, 0 Traditional (was reserved)
 	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD,
 	// SETTINGS_FM_FLOOR_MANUAL, and SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
 	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once

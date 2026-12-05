@@ -55,7 +55,7 @@ codeplugs that wrote 0 for "no time-out" now get the radio's.
 
 ## 2. Scan (CONFIG_SCAN)
 
-Requests: `radio_req_scan(cmd)` with stop, zone, VFO, dual, cancel, nuisance or toggle; `radio_req_scan_vfo(lo, hi)`;
+Requests: `radio_req_scan(cmd)` with stop, zone, VFO, dual, cancel, nuisance, toggle or last heard; `radio_req_scan_vfo(lo, hi)`;
 `radio_req_scan_dual(pos)`; `radio_req_dual(ref, sel)` (2.1). The view shows `scan` (off / zone / vfo / dual), `scan_phase` and `scan_skipped`; the
 tuned channel or frequency is the core view's as usual.
 
@@ -145,6 +145,12 @@ section counts the stops left early (`scan.quiet`) and times the empty stops (`s
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
+
+A zone scan keeps the latest confirmed hold in `radio_view_t.scan_heard`: the stored channel number and zone
+position, the channel name, and any digital caller data. It records the hold after the mixed-frequency check and
+can update the caller as more metadata arrives. The next scan clears the record. `RSCAN_LAST_HEARD` checks the
+position against the stored number, then stops and selects that channel for receive. The request requires both
+an active zone scan and a recorded channel.
 
 The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
 work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while

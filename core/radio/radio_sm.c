@@ -5397,6 +5397,47 @@ static void scan_publish(radio_sm_t *sm)
 	}
 }
 
+// Keep caller data with the confirmed hold. Retuning can discard the current call before the UI sees it.
+static void scan_heard(radio_sm_t *sm, bool continuing)
+{
+	radio_view_t *v = &sm->view;
+	const char *caller = "";
+	uint32_t id = 0;
+	switch (v->ch.mode) {
+#if CONFIG_DMR
+	case RADIO_MODE_DMR:
+		id = v->dmr.call.src;
+		caller = v->dmr.call.src_name;
+		break;
+#endif
+#if CONFIG_P25
+	case RADIO_MODE_P25: id = v->p25.src; break;
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN: id = v->nxdn.src; break;
+#endif
+#if CONFIG_YSF
+	case RADIO_MODE_YSF: caller = v->ysf.src; break;
+#endif
+#if CONFIG_M17
+	case RADIO_MODE_M17: caller = v->m17.src; break;
+#endif
+	default: break;
+	}
+	if (!continuing || v->scan_heard.number != v->channel_number || v->scan_heard.pos != v->zone_pos) {
+		v->scan_heard.number = v->channel_number;
+		v->scan_heard.pos = v->zone_pos;
+		v->scan_heard.mode = v->ch.mode;
+		memcpy(v->scan_heard.channel, v->ch.name, sizeof v->scan_heard.channel);
+	} else if ((id == 0 && *caller == '\0') ||
+		   (id == v->scan_heard.caller_id && strcmp(caller, v->scan_heard.caller) == 0)) {
+		return;
+	}
+	v->scan_heard.caller_id = id;
+	memcpy(v->scan_heard.caller, caller, strlen(caller) + 1);	// the protocol IDs and names fit
+	changed(sm);
+}
+
 // End the scan: stay where it is, or (cancel) go back to where it started
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
@@ -5675,6 +5716,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
+	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
 	scan_begin(sc, kind, &cfg, now_ms);
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
 	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
@@ -6050,6 +6092,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	// comes back here (scan_step), a call there holds it (docs/spec/radio-features.md 2)
 #if CONFIG_ZONE_PRIORITY
 	if (active && scan_peek_due(sc, sm->view.zone_pos, now_ms) && scan_usable(sc->priority_pos, sm)) {
+		scan_heard(sm, true);
 		scan_peek_begin(sc, sm->view.zone_pos);
 		sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 		if (!scan_tune_pos(sm, sc->priority_pos, now_ms)) {
@@ -6065,6 +6108,9 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	if (scan_mixed(sm, was, act, digital, now_ms)) {
 		scan_publish(sm);
 		return;
+	}
+	if (sc->kind == SCAN_ZONE && sc->phase == SCAN_PH_HOLD && active) {
+		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back));
 	}
 	switch (act) {
 	case SCAN_ACT_NEXT:
@@ -6109,6 +6155,19 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	case RSCAN_CANCEL:
 		scan_stop_asked(sm, true, now_ms);
 		break;
+	case RSCAN_LAST_HEARD: {
+		uint16_t pos = sm->view.scan_heard.pos, number = sm->view.scan_heard.number;
+		channel_t ch;
+		if (sm->scan.kind == SCAN_ZONE && number != 0 && codeplug_zone_at(&sm->zone, pos) == number &&
+		    channel_read(number, &ch)) {
+			scan_stop(sm, false, now_ms);
+			if (pos != sm->view.zone_pos) {
+				set_channel(sm, pos, &ch);
+				tune(sm, now_ms);
+			}
+		}
+		break;
+	}
 	case RSCAN_ZONE:
 		scan_start(sm, SCAN_ZONE, 0, 0, now_ms);
 		break;
