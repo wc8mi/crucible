@@ -5653,18 +5653,30 @@ void radio_req_volume_override(int8_t step) { req(RREQ_VOLUME_OVERRIDE, step); }
 void radio_req_volume_hold(bool hold) { req(RREQ_VOLUME_HOLD, hold); }
 void radio_req_clear_temporary(void) { req(RREQ_CLEAR_TEMP, 0); }
 void radio_req_retune(void) { req(RREQ_RETUNE, 0); }
+#if CONFIG_AIR
+uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out)
+{
+	radio_vfo_memory_t memory;
+	uint32_t target = radio_sm_selected_vfo_memory(&sm, &memory);
+	if (target == 0 || memory.mode != mode + 1u)
+		return 0;
+	if (out != NULL)
+		*out = memory;
+	return target;
+}
+#endif
 #if CONFIG_NXDN
 // As radio_task.c does it: the settings to the module, the request to the state machine
-void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint32_t edit)
 {
-	const radio_req_t r = { .type = RREQ_NXDN_SET, .arg = fields, .arg2 = target, .air_settings.nxdn = *s };
+	const radio_req_t r = { .type = RREQ_NXDN_SET, .arg = (int32_t)edit, .arg2 = target, .air_settings.nxdn = *s };
 	radio_sm_request(&sm, &r, now);
 }
 #endif
 #if CONFIG_YSF
-void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint32_t edit)
 {
-	const radio_req_t r = { .type = RREQ_YSF_SET, .arg = fields, .arg2 = target, .air_settings.ysf = *s };
+	const radio_req_t r = { .type = RREQ_YSF_SET, .arg = (int32_t)edit, .arg2 = target, .air_settings.ysf = *s };
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
@@ -5674,9 +5686,9 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 }
 #endif
 #if CONFIG_M17
-void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint32_t edit)
 {
-	const radio_req_t r = { .type = RREQ_M17_SET, .arg = fields, .arg2 = target, .air_settings.m17 = *s };
+	const radio_req_t r = { .type = RREQ_M17_SET, .arg = (int32_t)edit, .arg2 = target, .air_settings.m17 = *s };
 	radio_sm_request(&sm, &r, now);
 }
 #endif
@@ -5739,9 +5751,9 @@ void radio_req_mic_input(int8_t steps)
 }
 #if CONFIG_P25
 // As radio_task.c: the settings copied in, then the request
-void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint32_t edit)
 {
-	const radio_req_t r = { .type = RREQ_P25_SET, .arg = fields, .arg2 = target, .air_settings.p25 = *s };
+	const radio_req_t r = { .type = RREQ_P25_SET, .arg = (int32_t)edit, .arg2 = target, .air_settings.p25 = *s };
 	radio_sm_request(&sm, &r, now);
 }
 #endif
@@ -13179,6 +13191,16 @@ static void test_m17_copy_to_vfo(void)
 	CHECK(sm.view.m17.run_can == 0 && strcmp(sm.view.m17.run_dst, "M17-M17 B") != 0);
 	req(RREQ_VFO_SWAP, 0);
 	CHECK(sm.view.vfo_index == first && sm.view.m17.run_can == 9);
+#if CONFIG_SCAN
+	const ui_dual_ref_t watch[] = { { true, 0, first }, { true, 0, (uint8_t)!first } };
+	CHECK(ui_svc_dual(watch, 0) && sm.view.scan == SCAN_DUAL);
+	for (unsigned i = 0; i < 4000 / RADIO_POLL_MS && sm.view.vfo_index == first; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.vfo_index != first && ui_svc_setting_get(UI_SET_M17_CAN) == 9);
+	CHECK(ui_svc_setting_set(UI_SET_M17_CAN, 8));
+	CHECK(sm.view.vfo_index == first && sm.view.m17.run_can == 8 && ui_svc_setting_get(UI_SET_M17_CAN) == 8);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+#endif
 #endif
 	req(RREQ_VFO, 0);
 	run(200);
@@ -13286,6 +13308,10 @@ static void test_other_air_memory_to_vfo(void)
 	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_YSF && sm.view.ch.tx_hz == 441300000 && sm.view.ch.rx_only);
 	CHECK(sm.view.ysf.rx_dgid == 5 && sm.view.ysf.tx_dgid == 9 && sm.view.ysf.voice == YSF_CP_VOICE_VD1 &&
 	      ui_svc_setting_get(UI_SET_YSF_NARROW));
+	CHECK(ui_svc_ysf_dgid(12, 0));
+	CHECK(ui_svc_setting_set(UI_SET_YSF_NARROW, 0));
+	CHECK(sm.view.ysf.rx_dgid == 12 && sm.view.ysf.tx_dgid == 12 && !ui_svc_setting_get(UI_SET_YSF_NARROW));
+	CHECK(sm.vfo_memory[sm.vfo_idx].air.ysf.tx_dgid == 9);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && !hw.keyed);
 	req(RREQ_PTT, 0);

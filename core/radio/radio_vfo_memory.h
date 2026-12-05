@@ -30,4 +30,7 @@ typedef struct {
 	} air;
 } radio_vfo_memory_t;
 
+// UI edits follow the selected pane. For a copied VFO this returns the profile and its edit target.
+uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out);
+
 #endif

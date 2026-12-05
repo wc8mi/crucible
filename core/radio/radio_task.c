@@ -69,6 +69,10 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
+#if CONFIG_AIR
+static radio_vfo_memory_t selected_vfo_memory;
+static uint32_t selected_vfo_target;
+#endif
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t shared_satellite_view;
 // A static for now, not pvPortMalloc: the RTOS heap holds every task stack and, where it is only the CPU RAM the statics
@@ -169,6 +173,9 @@ static void publish(void)
 	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
+#if CONFIG_AIR
+	selected_vfo_target = radio_sm_selected_vfo_memory(&sm, &selected_vfo_memory);
+#endif
 #if CONFIG_SATELLITE_TLE
 	shared_satellite_view.tracking = sm.satellite_view;
 	shared_satellite_view.valid = sm.satellite_view.tracking && satellite_live.pass_valid;
@@ -462,6 +469,9 @@ void radio_core_start(void)
 	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
+#if CONFIG_AIR
+	selected_vfo_target = radio_sm_selected_vfo_memory(&sm, &selected_vfo_memory);
+#endif
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
 #if CONFIG_HOTSPOT
@@ -475,6 +485,20 @@ void radio_core_start(void)
 	hotspot_set_radio(&radio_hs_ops);
 #endif
 }
+
+#if CONFIG_AIR
+uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out)
+{
+	if (view_lock == NULL)
+		return 0;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	uint32_t target = selected_vfo_memory.mode == mode + 1u ? selected_vfo_target : 0;
+	if (target != 0 && out != NULL)
+		*out = selected_vfo_memory;
+	xSemaphoreGive(view_lock);
+	return target;
+}
+#endif
 
 void radio_get_view(radio_view_t *v)
 {
@@ -819,10 +843,10 @@ void radio_get_detour(radio_detour_view_t *d)
 }
 #endif
 #if CONFIG_P25
-void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint32_t edit)
 {
 	if (view_lock != NULL) {
-		const radio_req_t req = { .type = RREQ_P25_SET, .arg = fields, .arg2 = target,
+		const radio_req_t req = { .type = RREQ_P25_SET, .arg = (int32_t)edit, .arg2 = target,
 					  .air_settings.p25 = *s };
 		send(&req, pdMS_TO_TICKS(50));
 	}
@@ -860,30 +884,30 @@ bool radio_req_codec_diagnostic(uint8_t command, bool agc, int8_t target_dbfs, u
 uint8_t radio_p25_parrot_state(void) { return parrot_request_state; }
 #endif
 #if CONFIG_NXDN
-void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint32_t edit)
 {
 	if (view_lock != NULL) {
-		const radio_req_t req = { .type = RREQ_NXDN_SET, .arg = fields, .arg2 = target,
+		const radio_req_t req = { .type = RREQ_NXDN_SET, .arg = (int32_t)edit, .arg2 = target,
 					  .air_settings.nxdn = *s };
 		send(&req, pdMS_TO_TICKS(50));
 	}
 }
 #endif
 #if CONFIG_M17
-void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint32_t edit)
 {
 	if (view_lock != NULL) {
-		const radio_req_t req = { .type = RREQ_M17_SET, .arg = fields, .arg2 = target,
+		const radio_req_t req = { .type = RREQ_M17_SET, .arg = (int32_t)edit, .arg2 = target,
 					  .air_settings.m17 = *s };
 		send(&req, pdMS_TO_TICKS(50));
 	}
 }
 #endif
 #if CONFIG_YSF
-void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint16_t fields)
+void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint32_t edit)
 {
 	if (view_lock != NULL) {
-		const radio_req_t req = { .type = RREQ_YSF_SET, .arg = fields, .arg2 = target,
+		const radio_req_t req = { .type = RREQ_YSF_SET, .arg = (int32_t)edit, .arg2 = target,
 					  .air_settings.ysf = *s };
 		send(&req, pdMS_TO_TICKS(50));
 	}

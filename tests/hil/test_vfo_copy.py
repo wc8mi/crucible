@@ -58,8 +58,11 @@ def _copied_vfo(radio):
 
 @contextmanager
 def _fm_copy_without_detour(radio):
-    if radio.core().get("vfo_profile", "0") != "0":
+    core = radio.core()
+    if core.get("vfo_profile", "0") != "0":
         skip("state", "the VFO has a copied profile that this build cannot restore without a detour")
+    if core.get("temporary") == "1":
+        skip("state", "temporary channel settings need a detour")
     source = radio.view(["channel"])
     if source.get("ch.rx_only") == "1":
         skip("state", "copying this receive-only channel creates a profile that needs a detour to restore")
@@ -72,7 +75,7 @@ def _fm_copy_without_detour(radio):
         if before["rx_hz"] != before["tx_hz"]:
             skip("state", "restoring the existing split VFO needs a detour")
         settings = radio.view(["channel"])
-        if settings["ch.power"] != source["ch.power"] or settings["ch.sfr"] != "0,0":
+        if settings["ch.power"] != source["ch.power"] or settings["ch.sfr"] != "0,0" or source["ch.sfr"] != "0,0":
             skip("state", "restoring different VFO power or an SFR role needs a detour")
         radio.leave_vfo()
         try:

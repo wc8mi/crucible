@@ -874,9 +874,11 @@ void radio_req_mode(uint8_t mode);
 // For a saved edit, select the bytes of each changed field to preserve other queued edits.
 #define RADIO_AIR_FIELD(type, field) \
 	((uint16_t)(((1u << sizeof(((type *)0)->field)) - 1u) << offsetof(type, field)))
+#define RADIO_AIR_SELECTED	(1u << 16)	// follow the selected dual-watch pane
+#define RADIO_AIR_TEMPORARY	(1u << 17)	// a masked change to the active settings only
 #if CONFIG_P25
 // The P25 settings (RAM only, radio_p25.h): copied now, in force from the radio task's next turn
-void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint16_t fields);
+void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint32_t edit);
 #if CONFIG_P25_PARROT
 bool radio_req_p25_parrot(uint8_t command, bool agc, int8_t target_dbfs);
 bool radio_req_codec_diagnostic(uint8_t command, bool agc, int8_t target_dbfs, uint8_t mode, bool dc);
@@ -885,18 +887,18 @@ uint8_t radio_p25_parrot_state(void);
 #endif
 #if CONFIG_NXDN
 // The NXDN settings (RAM only, radio_nxdn.h): the same
-void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint16_t fields);
+void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint32_t edit);
 #endif
 #if CONFIG_YSF
 // The YSF settings (RAM only, radio_ysf.h): the same
-void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint16_t fields);
+void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint32_t edit);
 // A room command to the node (docs/spec/ysf.md 9; YSF_WX_*: arg the room ID for CONNECT, the first entry for ALL,
 // text for SEARCH). Sent as a short transmission on a YSF channel, refused as PTT would be (view.tx_deny says why)
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 #endif
 #if CONFIG_M17
 // The M17 settings (RAM only, radio_m17.h): the same
-void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint16_t fields);
+void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint32_t edit);
 #endif
 // A channel whose monitor key toggles digital monitor (the hear all latch) on its release instead of opening the
 // squelch while held: DMR, conventional NXDN and P25, and M17 (every CAN; ADR 009 3.3). The radio core and the UI

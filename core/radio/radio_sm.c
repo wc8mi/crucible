@@ -1832,11 +1832,16 @@ static void air_merge_fields(void *settings, const void *edit, size_t size, uint
 	}
 }
 
+static uint32_t vfo_memory_target(const radio_sm_t *sm, uint8_t idx)
+{
+	return sm->vfo_memory_generation[idx] << 1 | idx;
+}
+
 static uint32_t vfo_target(const radio_sm_t *sm, uint8_t mode)
 {
 	uint8_t idx = sm->vfo_idx;
 	return sm->view.vfo && sm->view.ch.mode == mode && sm->vfo_memory[idx].mode == mode + 1u ?
-	       sm->vfo_memory_generation[idx] << 1 | idx : 0;
+	       vfo_memory_target(sm, idx) : 0;
 }
 
 static void vfo_bind_air_memory(radio_sm_t *sm)
@@ -11481,6 +11486,45 @@ static void mic_request(radio_sm_t *sm, const radio_req_t *req)
 	}
 }
 
+#if CONFIG_AIR
+uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out)
+{
+	uint8_t idx = sm->vfo_idx;
+	bool vfo = sm->view.vfo;
+	uint8_t mode = sm->view.ch.mode;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (dual_running(sm)) {
+		const radio_dual_ref_t *r = &sm->dual[sm->dual_sel];
+		vfo = r->vfo;
+		idx = r->pos & 1u;
+		mode = idx == sm->vfo_idx ? sm->vfo_ch.mode : sm->vfo_other.ch.mode;
+	}
+#endif
+	const radio_vfo_memory_t *m = &sm->vfo_memory[idx];
+	if (!vfo || m->mode != mode + 1u)
+		return 0;
+	*out = *m;
+	return vfo_memory_target(sm, idx);
+}
+
+static bool air_edit_applies(radio_sm_t *sm, const radio_req_t *req, uint8_t mode, bool busy, uint32_t now_ms)
+{
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (((uint32_t)req->arg & RADIO_AIR_SELECTED) != 0 && dual_running(sm) && !dual_here(sm, sm->dual_sel)) {
+		if (busy)
+			return false;
+		dual_to_selected(sm, now_ms);
+		if (!dual_running(sm))
+			return false;
+	}
+#else
+	(void)busy;
+	(void)now_ms;
+#endif
+	return req->arg2 == vfo_target(sm, mode);
+}
+#endif
+
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
@@ -11709,39 +11753,66 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_P25
 	case RREQ_P25_SET:
-		if (req->arg2 == vfo_target(sm, RADIO_MODE_P25)) {
-			radio_p25_settings_t value = req->air_settings.p25;
-			if (req->arg != 0) {
-				radio_p25_settings(&value, true);
-				air_merge_fields(&value, &req->air_settings.p25, sizeof value, (uint16_t)req->arg);
+		if (air_edit_applies(sm, req, RADIO_MODE_P25, busy, now_ms)) {
+			radio_p25_settings_t active = req->air_settings.p25;
+			uint16_t fields = (uint16_t)req->arg;
+			storage_quick_lock();
+			if (fields != 0) {
+				radio_p25_settings(&active, false);
+				air_merge_fields(&active, &req->air_settings.p25, sizeof active, fields);
+				if (req->arg2 != 0 && ((uint32_t)req->arg & RADIO_AIR_TEMPORARY) == 0) {
+					radio_p25_settings_t saved;
+					radio_p25_settings(&saved, true);
+					air_merge_fields(&saved, &req->air_settings.p25, sizeof saved, fields);
+					radio_p25_set_settings(&saved, true);
+				}
 			}
-			radio_p25_set_settings(&value, req->arg != 0);
+			radio_p25_set_settings(&active, false);
+			storage_quick_unlock();
 			p25_set_request(sm);
 		}
 		break;
 #endif
 #if CONFIG_NXDN
 	case RREQ_NXDN_SET:
-		if (req->arg2 == vfo_target(sm, RADIO_MODE_NXDN)) {
-			radio_nxdn_settings_t value = req->air_settings.nxdn;
-			if (req->arg != 0) {
-				radio_nxdn_settings(&value, true);
-				air_merge_fields(&value, &req->air_settings.nxdn, sizeof value, (uint16_t)req->arg);
+		if (air_edit_applies(sm, req, RADIO_MODE_NXDN, busy, now_ms)) {
+			radio_nxdn_settings_t active = req->air_settings.nxdn;
+			uint16_t fields = (uint16_t)req->arg;
+			storage_quick_lock();
+			if (fields != 0) {
+				radio_nxdn_settings(&active, false);
+				air_merge_fields(&active, &req->air_settings.nxdn, sizeof active, fields);
+				if (req->arg2 != 0 && ((uint32_t)req->arg & RADIO_AIR_TEMPORARY) == 0) {
+					radio_nxdn_settings_t saved;
+					radio_nxdn_settings(&saved, true);
+					air_merge_fields(&saved, &req->air_settings.nxdn, sizeof saved, fields);
+					radio_nxdn_set_settings(&saved, true);
+				}
 			}
-			radio_nxdn_set_settings(&value, req->arg != 0);
+			radio_nxdn_set_settings(&active, false);
+			storage_quick_unlock();
 			nxdn_set_request(sm);
 		}
 		break;
 #endif
 #if CONFIG_YSF
 	case RREQ_YSF_SET:
-		if (req->arg2 == vfo_target(sm, RADIO_MODE_YSF)) {
-			radio_ysf_settings_t value = req->air_settings.ysf;
-			if (req->arg != 0) {
-				radio_ysf_settings(&value, true);
-				air_merge_fields(&value, &req->air_settings.ysf, sizeof value, (uint16_t)req->arg);
+		if (air_edit_applies(sm, req, RADIO_MODE_YSF, busy, now_ms)) {
+			radio_ysf_settings_t active = req->air_settings.ysf;
+			uint16_t fields = (uint16_t)req->arg;
+			storage_quick_lock();
+			if (fields != 0) {
+				radio_ysf_settings(&active, false);
+				air_merge_fields(&active, &req->air_settings.ysf, sizeof active, fields);
+				if (req->arg2 != 0 && ((uint32_t)req->arg & RADIO_AIR_TEMPORARY) == 0) {
+					radio_ysf_settings_t saved;
+					radio_ysf_settings(&saved, true);
+					air_merge_fields(&saved, &req->air_settings.ysf, sizeof saved, fields);
+					radio_ysf_set_settings(&saved, true);
+				}
 			}
-			radio_ysf_set_settings(&value, req->arg != 0);
+			radio_ysf_set_settings(&active, false);
+			storage_quick_unlock();
 			ysf_set_request(sm);
 		}
 		break;
@@ -11749,13 +11820,22 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_M17
 	case RREQ_M17_SET:
-		if (req->arg2 == vfo_target(sm, RADIO_MODE_M17)) {
-			radio_m17_settings_t value = req->air_settings.m17;
-			if (req->arg != 0) {
-				radio_m17_settings(&value, true);
-				air_merge_fields(&value, &req->air_settings.m17, sizeof value, (uint16_t)req->arg);
+		if (air_edit_applies(sm, req, RADIO_MODE_M17, busy, now_ms)) {
+			radio_m17_settings_t active = req->air_settings.m17;
+			uint16_t fields = (uint16_t)req->arg;
+			storage_quick_lock();
+			if (fields != 0) {
+				radio_m17_settings(&active, false);
+				air_merge_fields(&active, &req->air_settings.m17, sizeof active, fields);
+				if (req->arg2 != 0 && ((uint32_t)req->arg & RADIO_AIR_TEMPORARY) == 0) {
+					radio_m17_settings_t saved;
+					radio_m17_settings(&saved, true);
+					air_merge_fields(&saved, &req->air_settings.m17, sizeof saved, fields);
+					radio_m17_set_settings(&saved, true);
+				}
 			}
-			radio_m17_set_settings(&value, req->arg != 0);
+			radio_m17_set_settings(&active, false);
+			storage_quick_unlock();
 			m17_set_request(sm);
 		}
 		break;

@@ -55,6 +55,15 @@ typedef struct {
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;
 	uint8_t power, temp, squelch;
+#if CONFIG_NXDN
+	radio_nxdn_view_t nxdn;
+#endif
+#if CONFIG_P25
+	uint16_t p25_tx_nac;
+#endif
+#if CONFIG_YSF
+	uint8_t ysf_voice, ysf_tx_dgid;
+#endif
 #if CONFIG_DMR
 	bool active, rmo, alias_tx, target_private, target_manual, hear_all_latch;
 	uint8_t cc, ts;
@@ -304,6 +313,16 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->power = v->power;
 	s->temp = v->temp;
 	s->squelch = v->squelch;
+#if CONFIG_NXDN
+	s->nxdn = v->nxdn;
+#endif
+#if CONFIG_P25
+	s->p25_tx_nac = v->p25.tx_nac;
+#endif
+#if CONFIG_YSF
+	s->ysf_voice = v->ysf.voice;
+	s->ysf_tx_dgid = v->ysf.tx_dgid;
+#endif
 #if CONFIG_DMR
 	s->active = v->dmr.active;
 	s->rmo = v->dmr.rmo;
@@ -338,6 +357,8 @@ static void snap_put(uint8_t i, radio_view_t *v)
 {
 	const snap_t *s = &snap[i];
 	v->vfo = s->vfo;
+	if (s->vfo)
+		v->vfo_index = (uint8_t)ref[i].pos;
 	v->temporary = s->temporary;
 	v->am = s->am;
 	v->vox_on = s->vox_on;
@@ -353,6 +374,16 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->squelch = s->squelch;
 	v->sq_force = RADIO_SAT_SQUELCH_NONE;	// a satellite session's level is the tuned side's only
 	v->sq_wait = false;
+#if CONFIG_NXDN
+	v->nxdn = s->nxdn;
+#endif
+#if CONFIG_P25
+	v->p25.tx_nac = s->p25_tx_nac;
+#endif
+#if CONFIG_YSF
+	v->ysf.voice = s->ysf_voice;
+	v->ysf.tx_dgid = s->ysf_tx_dgid;
+#endif
 #if CONFIG_DMR
 	v->dmr.active = s->active;
 	v->dmr.rmo = s->rmo;

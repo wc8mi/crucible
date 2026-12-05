@@ -445,7 +445,7 @@ static void test_fm_and_dmr(void)
 #if CONFIG_DUAL_WATCH
 	// Dual watch back and forth with AirDMR: it comes back FM each time, never a temporary change
 	const radio_dual_ref_t a = { false, 0, 3 }, b = { false, 0, 2 };
-	radio_req_t r = { .type = RREQ_DUAL, .arg = (int32_t)radio_dual_arg(&a, .arg2 = true), radio_dual_arg(&b, false) };
+	radio_req_t r = { .type = RREQ_DUAL, .arg = (int32_t)radio_dual_arg(&a, true), .arg2 = radio_dual_arg(&b, false) };
 	radio_sm_request(&sm, &r, now);
 	int visits = 0;
 	for (int i = 0; i < 300; i++) {
