@@ -505,8 +505,8 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 
 // The pill shows st instead of v->state: the hotspot screen shows what the hotspot does without a copy of the whole
 // view on the UI task's stack (the UI task's deepest path, stack check). mode, when not NULL, is the mode word instead
-// of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR). An empty mode also
-// hides the signal bars and SCAN chip on the zone scan summary: neither the current stop nor its level is shown.
+// of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR). The zone scan summary
+// hides the changing mode and signal bars. Its title serves as the scan indicator.
 static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name,
 		       const char *mode, bool scan_summary)
 {
@@ -1918,6 +1918,19 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 
 #endif
 
+#if CONFIG_DMR || CONFIG_AIR || CONFIG_SCAN
+// One text line above the hint row, if it fits. Returns the next y.
+static int call_line(const font_t *f, int y, const char *text, color_t c)
+{
+	char fit[48];
+	if (y + f->h > ui_layout.hint_y)
+		return y;
+	gfx_text_fit(f, text, gfx_width(), fit, sizeof fit);
+	gfx_text(f, 0, y, fit, c);
+	return y + f->h;
+}
+#endif
+
 #if CONFIG_DMR
 // The caller as the big line: the contact name, else the ID
 static void sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
@@ -2323,17 +2336,6 @@ static void draw_last_heard_ysf(const ui_state_t *s, int y)
 	gfx_text(sm, w - gfx_text_width(sm, fit), y, fit, ui_col.dim);
 }
 #endif
-
-// One text line of the call screens, if it still fits above the hint row; returns the next y
-static int call_line(const font_t *f, int y, const char *text, color_t c)
-{
-	char fit[48];
-	if (y + f->h > ui_layout.hint_y)
-		return y;
-	gfx_text_fit(f, text, gfx_width(), fit, sizeof fit);
-	gfx_text(f, 0, y, fit, c);
-	return y + f->h;
-}
 
 #if CONFIG_RX_AGC
 static bool rx_audio_levels(void)

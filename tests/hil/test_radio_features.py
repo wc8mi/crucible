@@ -1078,19 +1078,17 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
                         time.sleep(0.1)
 
                 radio.link.scan("zone")
-                wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
-                # Only the bench's own signal counts: another user of the frequency holds the scan too (the bench
-                # also waits for a clear channel before it keys). Wait for no hold first
-                clear_by = time.monotonic() + MIX_CLEAR_S
-                while radio.link.view(["features"]).get("scan_phase") in ("hold", "resume"):
-                    if time.monotonic() > clear_by:
-                        scan_off(radio)
-                        skip("bench", f"{freq} MHz busy for {MIX_CLEAR_S:.0f} s (another user holds the scan)")
-                    time.sleep(0.5)
-                t_watch, sent = time.monotonic(), []
-                t = threading.Thread(target=watch, daemon=True)
-                t.start()
                 try:
+                    wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
+                    # The bench waits for a clear frequency before it keys. Wait for no scan hold first.
+                    clear_by = time.monotonic() + MIX_CLEAR_S
+                    while features(radio).get("scan_phase") in ("hold", "resume"):
+                        if time.monotonic() > clear_by:
+                            skip("bench", f"{freq} MHz busy for {MIX_CLEAR_S:.0f} s (another user holds the scan)")
+                        time.sleep(0.5)
+                    t_watch, sent = time.monotonic(), []
+                    t = threading.Thread(target=watch, daemon=True)
+                    t.start()
                     try:
                         for _ in range(1 if mode in ("fm", "dmr") else MIX_CALLS):
                             sent.append(round(time.monotonic() - t_watch, 1))
@@ -1113,9 +1111,9 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
                     if mode == "dmr" and mode in held:
                         number = str(numbers["dmr"])
                         away = radio.wait_for(
-                            lambda v: v.get("scan") == "zone" and v.get("scan_heard_number") == number
+                            lambda v: v.get("scan") == "zone" and v.get("scan.heard_number") == number
                             and v.get("channel_number") in by_number and v["channel_number"] != number,
-                            8.0, sections=("core", "features"), what="scan moved off the recorded DMR channel")
+                            8.0, sections=("core", "features", "scan"), what="scan moved off the recorded DMR channel")
                         radio.press("context")
                         radio.wait_for(lambda v: v.get("ui.screen") == "scan",
                                        sections=("link",), what="scan actions")
