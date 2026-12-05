@@ -5,7 +5,7 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.8.1.
+v0.8.2.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
@@ -38,7 +38,7 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
   goes, "PTT: TG 3100".
 
-## v0.8.2, not released yet
+## v0.8.2, December 4, 2026
 
 - **Satellite: a tone keeps the wait quiet** (reported on v0.8.1 by Captain Don, MD-UV380 family). While the radio
   waited for a pass, a squelch burst could still come through now and then: a carrier or noise under a low squelch
@@ -556,11 +556,11 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.8.1`](https://github.com/wc8mi/crucible/releases/tag/v0.8.1) (full release) |
-| Firmware source | `694e25e0` |
+| Version | [`v0.8.2`](https://github.com/wc8mi/crucible/releases/tag/v0.8.2) (full release) |
+| Firmware source | `5d969938` |
 | Upstream main included | `72242ab0` |
-| ZIP | `crucible-v0.8.1.zip` |
-| ZIP SHA-256 | `371237fd530e8d291a84bbdcfdec7ee01749f695af06c524625ca8b124d32bef` |
+| ZIP | `crucible-v0.8.2.zip` |
+| ZIP SHA-256 | `a581a865e377f136051483a245986719866b755011e30faba563211deb09d14d` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
 | AMBE codec | Not included |
 
