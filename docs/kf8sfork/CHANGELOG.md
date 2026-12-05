@@ -5,7 +5,7 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.8.0.
+v0.8.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
@@ -26,7 +26,7 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **A restore keeps the power tuning** (Regula u77). Restoring a DM-32UV backup no longer writes the backup's power
   tuning sector: the radio keeps its own.
 
-## v0.8.1, not released yet
+## v0.8.1, December 4, 2026
 
 - **A Hotspot image for every radio** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md)
   revision 2). Each radio has a second image in the same release: the MMDVM hotspot in DMR, YSF, NXDN and M17 for
@@ -516,12 +516,12 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.8.0`](https://github.com/wc8mi/crucible/releases/tag/v0.8.0) (full release) |
-| Firmware source | `b4e1f4cf` |
+| Version | [`v0.8.1`](https://github.com/wc8mi/crucible/releases/tag/v0.8.1) (full release) |
+| Firmware source | `694e25e0` |
 | Upstream main included | `72242ab0` |
-| ZIP | `crucible-v0.8.0.zip` |
-| ZIP SHA-256 | `836dc807f657ca9cb79610151185b9a9442338c7ac7bbf35789383b000f2b40a` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental) |
+| ZIP | `crucible-v0.8.1.zip` |
+| ZIP SHA-256 | `371237fd530e8d291a84bbdcfdec7ee01749f695af06c524625ca8b124d32bef` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
