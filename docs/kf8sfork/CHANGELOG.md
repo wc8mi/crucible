@@ -5,9 +5,37 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.8.1.
+v0.8.2.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.8.2, December 4, 2026
+
+- **Satellite: a tone keeps the wait quiet** (reported on v0.8.1 by Captain Don, MD-UV380 family). While the radio
+  waited for a pass, a squelch burst could still come through now and then: a carrier or noise under a low squelch
+  level's line. Now the radio waits with an RX tone that no one sends (CTCSS 254.1 Hz, **R254.1** on Home), so nothing
+  opens it until AOS. At AOS the tone goes (carrier squelch for the pass), and the end of tracking gives the channel
+  its own RX tone back. The TX tone (the uplink's 67.0 Hz) never changes. Monitor still opens the squelch.
+
+- **DM-32UV: 500 mW from the radio's own calibration** (from RadioFoundry, Regula u143). 500 mW was one fixed drive
+  for every DM-32UV, set just over one radio's amplifier turn-on. On another radio that drive could sit under its
+  turn-on: a hotspot heard such a radio at 1 W but not at 500 mW. 500 mW now follows each radio's own 1 W and
+  2.5 W settings and reads 0.6-0.75 W, a margin over the turn-on. Untested on the radio.
+- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
+  your own drive for the factory calibration's low, mid and high rows at its five points per band, kept in a sector of
+  its own. The factory calibration is only read, never written; **Back to factory** removes your values. Because 500 mW
+  is made from the rows, the radio refuses values that would take 500 mW under its minimum drive (994, or the factory
+  drive where that is lower), so the rows that 500 mW comes from can go down only a little. On UHF every level is made
+  from the high row alone, so the low and mid rows show in gray as **not used**. Values can't go over the factory's
+  top until a wattmeter check sets the radio's cap. Not on the DM-36: its RF output isn't checked. Untested on the
+  radio.
+- **A restore keeps the power tuning** (Regula u77). Restoring a DM-32UV backup no longer writes the backup's power
+  tuning sector: the radio keeps its own.
+- **MD-9600: no buzz from the external speaker while you transmit DMR** (a user report). After a key press or PTT the
+  speaker amplifier stays on for 30 s, so the next beep plays at once. During a DMR transmission at high power that
+  idle amplifier picked up the transmitter's pulses and gave a "motorboat" buzz. Now the amplifier stays off while the
+  radio transmits, in every mode, unless a beep plays. After the transmission it stays on for the next beep, as before.
+  Untested on the radio.
 
 ## v0.8.1, December 4, 2026
 
@@ -499,11 +527,11 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.8.1`](https://github.com/wc8mi/crucible/releases/tag/v0.8.1) (full release) |
-| Firmware source | `694e25e0` |
+| Version | [`v0.8.2`](https://github.com/wc8mi/crucible/releases/tag/v0.8.2) (full release) |
+| Firmware source | `5d969938` |
 | Upstream main included | `72242ab0` |
-| ZIP | `crucible-v0.8.1.zip` |
-| ZIP SHA-256 | `371237fd530e8d291a84bbdcfdec7ee01749f695af06c524625ca8b124d32bef` |
+| ZIP | `crucible-v0.8.2.zip` |
+| ZIP SHA-256 | `a581a865e377f136051483a245986719866b755011e30faba563211deb09d14d` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
 | AMBE codec | Not included |
 

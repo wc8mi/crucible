@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # Baofeng DM-32UV: HR_C7000 SoC (C-SKY CK803S + DMR modem) + FD6818 + ST7789 240x320 on i8080
 PLATFORM   := hrc7000
 # Behind the Baofeng bootloader (hardware-dm32.md 2)
@@ -13,3 +14,5 @@ BOARD_DIRS := boards/dm32 drivers/rf/rfbus drivers/rf/fd6818 drivers/rf/subaudio
 # The 240x320 panel at full resolution in 16 colors (display_dm32.c). The frame buffer holds only the safe area inside
 # the bezel's insets, so config.mk sizes it (GFX_FB_BYTES) once the insets are known. 320 panel rows
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_SAFE_AREA=1 -DGFX_MAX_ROWS=320u
+# Transmit power tuning (pa_tune_dm32.c): own bytes for the factory calibration's three PA rows, stored at 0x71F000
+BOARD_PA_TUNE := y

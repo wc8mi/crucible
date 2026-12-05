@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Baofeng HR_C7000 factory calibration: TX I/Q center, modulation balance and PA drive (docs/spec/hardware-dm32.md 11).
 // Every Baofeng HR_C7000 radio keeps it in the same page with the same field offsets (hardware-dm1801pro.md 6.4).
 // bf_cal_tx_byte reads a row the stock firmware's way, at the page's own TX points, not at even steps.
@@ -33,13 +34,14 @@
 #define OFF_K_VHF		0x16Du
 #define OFF_K_UHF		0x171u
 
-#define FALLBACK_DAC		1408u
+#define FALLBACK_DAC		BF_CAL_FALLBACK_DAC
 #define MODCAL_NONE		0x4D4Du
 
 static const uint8_t header[8] = { 0x00, 0x40, 0x00, 0x47, 0xFF, 0xFF, 0xFF, 0xFF };
 
 static uint8_t image[BF_CAL_LEN];
 static bool valid;
+static const uint8_t *own_rows[2];	// bf_cal_power_own: [BF_CAL_VHF], [BF_CAL_UHF]
 static const char *source = "none";
 
 static uint32_t rd32(const uint8_t *p)
@@ -221,21 +223,51 @@ static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t st
 	return (uint16_t)(v < 0 ? 0 : v > 4096 ? 4096 : v);
 }
 
+static const uint32_t point_base[2] = { 13600000u, 40000000u };	// 10 Hz units: VHF, UHF
+static const uint32_t point_step[2] = { 950000u, 1750000u };
+
+uint32_t bf_cal_power_point_hz(uint8_t band, uint8_t point)
+{
+	return band < 2u && point < BF_CAL_PA_POINTS ? (point_base[band] + point * point_step[band]) * 10u : 0u;
+}
+
+bool bf_cal_power_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v)
+{
+	if (!valid || band >= 2u || row >= BF_CAL_PA_ROWS || point >= BF_CAL_PA_POINTS) {
+		return false;
+	}
+	*v = image[(band == BF_CAL_UHF ? OFF_UHF_POWER : OFF_VHF_POWER) + row * BF_CAL_PA_POINTS + point];
+	return true;
+}
+
+void bf_cal_power_own(uint8_t band, const uint8_t *rows)
+{
+	if (band < 2u) {
+		own_rows[band] = rows;
+	}
+}
+
 static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
 {
 	if (!valid) {
 		return false;
 	}
 	uint32_t f = hz / 10u;	// 10 Hz units, as the tables
+	uint8_t band = f > 28000000u ? BF_CAL_UHF : BF_CAL_VHF;
+	// The band's rows: the factory's, with a board's own bytes over them where it set one (bf_cal_power_own)
+	uint8_t t[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS];
+	memcpy(t, image + (band == BF_CAL_UHF ? OFF_UHF_POWER : OFF_VHF_POWER), sizeof t);
+	const uint8_t *own = own_rows[band];	// once: the debug link swaps it while the radio receives
+	for (uint8_t i = 0; own != NULL && i < sizeof t; i++) {
+		t[i] = own[i] != 0u ? own[i] : t[i];
+	}
 	if (f < 13600000u) {
-		p->low = (uint16_t)(image[OFF_VHF_POWER + 0] << 4);
-		p->mid = (uint16_t)(image[OFF_VHF_POWER + 5] << 4);
-		p->high = (uint16_t)(image[OFF_VHF_POWER + 10] << 4);
+		p->low = (uint16_t)(t[0] << 4);
+		p->mid = (uint16_t)(t[5] << 4);
+		p->high = (uint16_t)(t[10] << 4);
 	} else {
-		bool uhf = f > 28000000u;
-		uint32_t base = uhf ? 40000000u : 13600000u;
-		uint32_t step = uhf ? 1750000u : 950000u;
-		const uint8_t *t = image + (uhf ? OFF_UHF_POWER : OFF_VHF_POWER);
+		uint32_t base = point_base[band];
+		uint32_t step = point_step[band];
 		// Below the UHF base the first point is used (an unsigned subtraction would wrap to the last: 11.3)
 		uint32_t d = f > base ? f - base : 0;
 		uint32_t idx = d / step;

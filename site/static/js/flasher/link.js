@@ -403,8 +403,9 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
-	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, bands: [{name, hz: [point Hz], min, max, ignored,
-	// first_min}]};
+	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, fixed: [level], bands: [{name, hz: [point Hz], min,
+	// max, ignored, first_min, unused: [row]}]}; fixed: the levels whose drive the rows don't make; unused: the band's
+	// rows no level is made from;
 	// null from firmware without power tuning (status 1 unknown, 4 not built in)
 	async patuneInfo() {
 		let kv;
@@ -424,6 +425,8 @@ export class Link {
 				min: n(`patune.${b}.min`), max: n(`patune.${b}.max`), ignored: kv[`patune.${b}.ignored`] === "1",
 				// the lowest value the first row may hold (debuglink.md 3.31); 0 from firmware that doesn't tell it: min
 				first_min: n(`patune.${b}.first_min`),
+				// rows no level uses: the radio refuses an own value there. Empty from firmware that doesn't tell it
+				unused: (kv[`patune.${b}.unused`] || "").split("|").filter(Boolean).map(Number),
 			})),
 		};
 	}

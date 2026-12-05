@@ -1977,6 +1977,11 @@ def self_test():
        "write_test: refuses satellite data")
     ok(write_test_problems(0x71E000, False, 0x1000000, areas, prot, size=0x2000) == [],
        "write_test: accepts the remaining two sectors")
+    tuned = prot + [{"start": 0x71F000, "end": 0x720000, "what": "power tuning records"}]
+    ok(write_test_problems(0x71E000, False, 0x1000000, areas, tuned, size=0x2000) ==
+       ["overlaps the protected region power tuning records (0x71F000-0x720000)"] and
+       write_test_problems(0x71E000, False, 0x1000000, areas, tuned, size=0x1000) == [],
+       "write_test: refuses a size that reaches a protected sector after it, accepts the one before")
     ok(write_test_problems(0x71E000, False, 0x1000000, areas, prot, size=0x1800) ==
        ["size is not a positive multiple of 0x1000"], "write_test: requires whole sectors")
     ok(len(write_test_problems(0xC00000, False, 0x1000000, areas, prot)) == 1, "write_test: inside the flash image")

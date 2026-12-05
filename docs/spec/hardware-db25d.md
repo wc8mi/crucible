@@ -198,7 +198,11 @@ gives the radio core an amplifier hang (`hal_audio_t.speaker_warm`, `speaker_han
 after a key, PTT, reception or beep, PTA24 stays low with the source muted (PTB15 high) for 5 s, and the beeps and
 calls in that time play without the enable's pop. Only the first sound after a quiet spell still pops. On the radio
 the debug link's `beep.warm` went to 1 on a key and on a beep and back to 0 after 5 s, and the warm beeps carried no
-pop at the amplifier's turn-on (measured; `test_speaker_beeps`, a microphone at the speaker).
+pop at the amplifier's turn-on (measured; `test_speaker_beeps`, a microphone at the speaker). The hang stays on while
+the radio transmits DMR: a radio of another board whose hang left its amplifier on with no source through it buzzed
+with the PA's TDMA pulses during DMR transmit at high power. Here the source is muted while warm, and no such report
+exists. If one comes, the same rule fits `speaker_pins` (no warm while `transmitting`), at the cost of the enable's pop
+at each key-up.
 
 The front keys are power (PTB12), P1, P2, P3, VOL/SQL, TONE/T.SEL, B/E and the encoder push; there's no separate
 Menu/OK key (measured). Their matrix positions, found by pressing each key on the radio, with the key code the vendor firmware uses

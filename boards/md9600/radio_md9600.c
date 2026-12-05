@@ -704,6 +704,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		dmr_rx_early = false;
 		__DMB();
 		dmr_armed = true;
+		md9600_speaker_tx(true);	// before the first burst: the hang alone no longer holds the amplifier on
 		stm32_hrc_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
 		return true;
 #else
@@ -713,9 +714,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (md9600_rf_tx_check(&rf, hz, power) != MD9600_RF_OK) {
 		return md9600_rf_tx(&rf, hz, bw == RADIO_BW_25K, power) == MD9600_RF_OK;	// records the refusal
 	}
+	md9600_speaker_tx(true);	// before the PA keys
 	md9600_c6000_fm_tx(hz, bw == RADIO_BW_25K);	// the modulator first: the PA keys at the end of rf_tx
 	if (md9600_rf_tx(&rf, hz, bw == RADIO_BW_25K, power) != MD9600_RF_OK) {
 		md9600_c6000_fm_tx_end();
+		md9600_speaker_tx(false);
 		return false;
 	}
 #if MD9600_TX_SUBTONE
@@ -779,6 +782,7 @@ static void tx_end(bool keep)
 		md9600_rf_tx_off(&rf);
 	}
 	md9600_c6000_fm_tx_end();
+	md9600_speaker_tx(false);	// after the PA is off: the hang holds the amplifier on again, for the next beep
 	drive_override = 0;	// one transmission only
 }
 
