@@ -198,7 +198,8 @@ the radio's own level.
   (carrier squelch for the pass), LOS sets it again, and the end of the session (stop, another channel or VFO) restores
   the channel's own RX tone. The TX tone (the uplink's, 67.0 Hz on most FM satellites) is never changed. A tone change
   retunes (`tune`), so a squelch level waits out the retune's settle at AOS; the VFO's saved channel never takes the
-  tone. Home shows it as `R254.1` in the warning color while the radio waits.
+  tone. Home shows it as `R254.1` in the warning color while the radio waits. With tracking unavailable (no GPS fix,
+  no TLE) the tone stays on through a real pass too: Monitor is the way to hear it.
 - With tracking off (the session ended), the radio's own squelch applies, as it was before the session.
 - The level in force is in `radio_view_t.sq_force` (with `sq_wait` for the wait before AOS), so the screens show it in
   place of the radio's own: Home's `SQ` chip and the Quick TX squelch tile, in the warning color, with an up arrow

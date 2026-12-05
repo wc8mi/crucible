@@ -152,7 +152,9 @@ fix, old satellite data), the radio waits quiet: its own squelch applies, and a 
 radio's) closes to the default level, unless you set it after tracking started. Home shows the level in force, with
 **↑** while it waits for AOS. While it waits, the radio also listens for an RX tone that no one sends (CTCSS 254.1 Hz,
 **R254.1** on Home), so no carrier and no noise opens it; at AOS the tone goes, and the end of tracking gives the
-channel its own RX tone back. The TX tone stays as it is. When tracking stops, the radio's own squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
+channel its own RX tone back. The TX tone stays as it is. R254.1 in the warning color is this wait, not a mistake in the
+channel. Without tracking (no GPS fix, old satellite data) the tone stays on even while a satellite is overhead: use
+Monitor (**\***, **6**) to hear it. When tracking stops, the radio's own squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
 any FM channel ([Monitor](08-fm.md#monitor)); **\***, **6** again closes it.
 
 The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the
