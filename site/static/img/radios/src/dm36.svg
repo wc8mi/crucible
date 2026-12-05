@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 12 336 918" data-undrawn="left right">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 74 336 856" data-undrawn="left right">
   <defs>
     <linearGradient id="rubber">
       <stop stop-color="#101112"/>
