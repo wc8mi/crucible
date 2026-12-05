@@ -145,6 +145,8 @@ const initialState = () => ({
 	langAdded: null,	// the language pack that pick put in the build, taken out again when the pick changes
 	customPicked: false,	// the Custom card picked before any feature changed
 	build: null,		// a custom build in progress: {selection, text, error}
+	image: null,		// the Image picked on a release page ("full" or a [[variants]] id); null: the one it runs, else full
+	imageOk: false,		// the user's word for a change of image (imageNeedsOk)
 	useId: null,		// the flash log's id for this use (see useId)
 	openGroups: new Set(),	// feature groups expanded on the build step
 	openTip: null,		// the feature whose ⓘ bubble is open
@@ -443,7 +445,7 @@ function cardResult(id) {
 	if (id === "radio") return S.radio?.name || "";
 	if (id === "build") {
 		const opts = Object.entries(S.buildOptions || {}).map(([k, v]) => buildOptions().find((o) => o.name === k)?.values.find((x) => x.id === v)?.title || v);
-		return [S.firmware?.source, ...opts].filter(Boolean).join(" · ");
+		return [S.firmware?.source, imagesOf(S.radio).length ? imageTitle(imagePicked()) : null, ...opts].filter(Boolean).join(" · ");
 	}
 	if (id === "codec") return S.stock?.info?.known?.match(/V\d+(?:\.\d+)+/)?.[0] || S.stock?.name || def?.result || "";
 	return def?.result || "";
@@ -1223,22 +1225,66 @@ function updateView() {
 	return out;
 }
 
+// A radio's second images (crucible.toml [[variants]], radios.json images: ADR 013 D6). "full" is its normal image.
+// An install offers the normal one; an update the one the radio runs (its preset=). Any other needs the user's word
+const imagesOf = (r) => r?.images || [];
+const imageTitle = (id) => (id === "full" ? t("flash.image.normal")
+	: tOr(`flash.image.title.${id}`, imagesOf(S.radio).find((i) => i.id === id)?.title || id));
+const imageNote = (img) => tOr(`flash.image.note.${S.radio.id}.${img.id}`, img.note);
+const imageNow = () => (S.task === "install" || !S.data.index ? null : rel.variantFor(S.data.index, S.board.id, S.now?.probe?.version?.preset));
+const imagePicked = () => S.image || imageNow() || "full";
+const imageNeedsOk = () => imagesOf(S.radio).length > 0 && imagePicked() !== (imageNow() || "full");
+
+// The Image choice of a release page, for a radio with a second image: the normal one and each variant with its note,
+// as native radios (arrow keys move the pick). A change of image (a variant on an install; another image on an update)
+// shows a warning and a box to confirm it. The redraw keeps the keyboard focus where it was; the release picked stays
+// when the new image has it (releasePick)
+function imageChoice(draw) {
+	const imgs = imagesOf(S.radio);
+	if (!imgs.length) return [];
+	const pick = imagePicked(), now = imageNow();
+	const redraw = (sel) => { draw(); document.querySelector(sel)?.focus(); };
+	const choose = (id) => { S.image = id; S.imageOk = false; S.firmware = null; S.releaseError = null; redraw(".image-choice input:checked"); };
+	const card = (id, text) => h("label", { class: `choice image-choice${pick === id ? " picked" : ""}` },
+		h("span", { class: "image-choice-head" },
+			h("input", { type: "radio", name: "image", value: id, checked: pick === id, onchange: () => choose(id) }),
+			h("strong", {}, imageTitle(id)),
+			now === id ? h("span", { class: "release-tag release-tag-installed" }, t("flash.image.running")) : null),
+		h("span", { class: "small muted" }, text));
+	const out = [h("h3", { id: "image-heading" }, t("flash.image.heading")), h("p", { class: "small muted" }, t("flash.image.help")),
+		h("div", { class: "choice-grid image-grid", role: "radiogroup", "aria-labelledby": "image-heading" },
+			card("full", t("flash.image.normal_text")), ...imgs.map((i) => card(i.id, imageNote(i))))];
+	if (imageNeedsOk()) {
+		// polite, not an alert: it is redrawn with every tick of its box
+		out.push(h("div", { class: "notice warn image-warning", "aria-live": "polite" },
+			h("p", {}, pick === "full" ? t("flash.image.back", { image: imageTitle(now) }) : t("flash.image.warning", { image: imageTitle(pick) })),
+			h("label", { class: "accept" },
+				h("input", { type: "checkbox", checked: !!S.imageOk, onchange: (e) => { S.imageOk = e.target.checked; redraw(".image-warning input"); } }),
+				h("span", {}, t("flash.image.confirm", { image: imageTitle(pick) })))));
+	}
+	return [h("div", { class: "image-pick" }, ...out)];
+}
+
 // A page of prebuilt releases (releases.js): the releases with an image for this radio and its options, newest first,
 // the one it runs marked. The picked one is installed as it is; one older than what the radio runs needs the user's
 // word, since newer firmware may have changed what it keeps in settings
 function releasePick(out, status, draw) {
 	const p = S.task === "install" ? null : S.now?.probe, ix = S.data.index, opts = S.buildOptions || {};
-	const withTests = rel.showTests(ix, S.board.id, opts, !!S.showTests);
-	const list = rel.forRadio(ix, S.board.id, opts, { tests: withTests });
-	const hidden = withTests ? 0 : rel.hiddenTests(ix, S.board.id, opts);
+	// the Image picked: on an update the one the radio runs until the user picks another (ADR 013 D6)
+	const variant = imagePicked();
+	const withTests = rel.showTests(ix, S.board.id, opts, !!S.showTests, variant);
+	const list = rel.forRadio(ix, S.board.id, opts, { tests: withTests, variant });
+	const hidden = withTests ? 0 : rel.hiddenTests(ix, S.board.id, opts, variant);
 	if (S.pick && !list.includes(S.pick)) S.pick = list.find((e) => e.release === S.pick.release) || null;
 	S.pick ||= list[0] || null;
 	if (S.firmware && S.firmware.tag !== S.pick?.release.tag) S.firmware = null;
-	const dir = S.pick ? rel.direction(p, S.pick.image) : null;
+	// another image is no reinstall, even on the same commit: "unknown" says neither installed, newer nor older
+	const direction = (img) => { const d = rel.direction(p, img); return d === "same" && imageNeedsOk() ? "unknown" : d; };
+	const dir = S.pick ? direction(S.pick.image) : null;
 	const date = (iso) => (iso ? localTime(iso) : "");
 	const choose = (e) => { S.pick = e; S.downOk = false; S.releaseError = null; draw(); };
 	const rows = list.map((e) => {
-		const d = rel.direction(p, e.image);
+		const d = direction(e.image);
 		const tags = [d === "same" && ["installed", "flash.release.installed"], e.release.prerelease && ["test", "flash.release.test"],
 			d === "older" && ["older", "flash.release.older"]].filter(Boolean);
 		return h("label", { class: `release-row${e === S.pick ? " picked" : ""}` },
@@ -1286,11 +1332,13 @@ function releasePick(out, status, draw) {
 		if (!S.firmware) await loadRelease(S.pick, draw);
 		if (S.firmware) next();
 	};
-	const blocked = !S.pick || S.releaseLoading || (dir === "older" && !S.downOk) || !optionsChosen();
+	const needOk = imageNeedsOk() && !S.imageOk;
+	const blocked = !S.pick || S.releaseLoading || (dir === "older" && !S.downOk) || !optionsChosen() || needOk;
 	// a first install picks the release and goes on to the radio; an update writes it next
 	const label = !p && S.task === "install" ? t("flash.nav.to_now") : t(dir === "same" ? "flash.release.reinstall" : "flash.release.go", { name: S.pick?.release.name || "" });
 	S.forward(button(S.releaseLoading ? [spinner(), t("flash.release.loading")] : label,
-		go, { primary: true, disabled: blocked }), dir === "older" && !S.downOk ? t("flash.release.older_first") : null);
+		go, { primary: true, disabled: blocked }), needOk ? t("flash.image.confirm_first") : dir === "older" && !S.downOk ? t("flash.release.older_first") : null);
+	out.querySelector(".kv-list")?.after(...imageChoice(draw));
 }
 
 // A first install from a page of prebuilt releases: the build step picks a release instead of asking the build service,
@@ -1391,6 +1439,8 @@ function variantLines(r) {
 
 function selectRadio(r) {
 	if (S.radio && S.radio.id !== r.id) {
+		S.image = null;		// another radio's image choice is not this one's
+		S.imageOk = false;
 		Promise.resolve(backend().release?.()).then(() => { S.c7 = null; });
 		// another radio's backup is not this one's: its install backs up again and brings back no channels of the other
 		S.backupDone = false;

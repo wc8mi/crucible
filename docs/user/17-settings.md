@@ -221,12 +221,12 @@ press and its hold set, Home has no **#** key: call back, the talk target, scan 
 have. The key settings are also in the codeplug, so a codeplug
 written to the radio can set them, and a change here is written to the codeplug.
 
-**Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone, Talkgroup;
-Volume only where the Knob row offers it) and shows "Knob: Channels", "Knob: Volume", "Knob: Zones" or "Knob:
-Talkgroups". While a key is set to it
-and Up/Down on Home is Channel, **Up** and **Down** do the knob's job too, one step a press, so a radio without a knob
-gets the selector on its arrows. Holding them still does what **Hold Up/Down** says: with **Scan**, a hold starts or
-stops a scan whatever the knob's job. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
+**Selector toggle** changes the knob's job on Home: each press goes to the next one (Channel, Volume, Zone, Talkgroup; Volume only
+where the Knob row offers it) and shows "Knob: Channels", "Knob: Volume", "Knob: Zones" or "Knob: Talkgroups". With
+**Up/Down on Home** set to **Channel**, **Up** and **Down** change channels on a radio with a knob. On a radio without
+a knob, the arrows do the selector's job, one step per press. **Zone** and **Talk target** keep their own arrow jobs.
+Holding the arrows still does what **Hold Up/Down** says: with **Scan**, a hold starts or stops a scan whatever the
+knob's job. A key left at Default whose default is Selector toggle ([key roles](23-radios.md#key-roles)) counts as set to it. **Knob: zones** goes straight to Zone.
 
 **Satellite** opens Tools > Satellite, the pass list, from any screen; **Back** goes back to where you were. While
 a satellite is tracked, the key goes back to its tracking screen. On a satellite screen, the key goes to Home, which

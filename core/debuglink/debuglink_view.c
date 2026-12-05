@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The radio view as key=value text for GET_VIEW (docs/spec/debuglink.md 3.7). One key per line; keys are stable
 // (DL_VIEW_VERSION is bumped when one changes meaning or goes away); new keys may appear anywhere in a section.
 #include "config.h"
@@ -58,6 +59,18 @@
 #include "net/ppp.h"
 #endif
 #endif
+#if CONFIG_HOTSPOT_AIR
+#include "hotspot/hotspotAir.h"
+#endif
+#if CONFIG_HOTSPOT_M17
+#include "hotspot/hotspotM17.h"
+#endif
+#if CONFIG_HOTSPOT_NXDN
+#include "hotspot/hotspotNxdn.h"
+#endif
+#if CONFIG_HOTSPOT_YSF
+#include "hotspot/hotspotYsf.h"
+#endif
 
 static const char *state_key(uint8_t s)
 {
@@ -113,9 +126,11 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "satellite.tracking=%u\nsatellite.index=%u\nsatellite.status=%u\nsatellite.pass_valid=%u\n",
 		satellite.tracking.tracking, satellite.tracking.index, satellite.tracking.status,
 		have_satellite && satellite.valid);
-	// The pass squelch in force (0 open .. 9), none: the radio's own squelch (satellite.md, Pass squelch)
+	// The session's squelch in force (0 open .. 9): the pass squelch, or with squelch_wait 1 the level the radio waits
+	// on before AOS; none: the radio's own squelch (satellite.md, Pass squelch)
 	if (satellite.tracking.tracking && satellite.tracking.squelch <= 9u)
-		dl_text(t, "satellite.squelch=%u\n", satellite.tracking.squelch);
+		dl_text(t, "satellite.squelch=%u\nsatellite.squelch_wait=%u\n", satellite.tracking.squelch,
+			satellite.tracking.squelch_wait);
 	else
 		dl_text(t, "satellite.squelch=none\n");
 #endif
@@ -172,8 +187,8 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	const radio_tsq_view_t *q = &v->tsq;
 	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
 		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
-	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
-		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.close_max=%u\ntsq.tail_hook=%u\n",
+		q->close_gone, q->close_lost, q->close_tail, q->close_max, board.radio->rx_tone_tail != NULL);
 	// The noise floor per band (radio/noise_floor.h): learned (none before an idle poll), samples, ms since the last
 	// one (as of the view), opens the floor line refused; the band tuned now and whose floor rules it
 	static const char *const band[] = { "vhf", "uhf" };
@@ -368,6 +383,8 @@ static void hotspot_section(dl_text_t *t)
 	dl_text(t, "hs.cwid_requests=%u\nhs.cwid_unsent=%u\nhs.enter_attempts=%u\n", (unsigned)s.cwid_requests,
 		(unsigned)s.cwid_unsent, (unsigned)s.enter_attempts);
 	dl_text(t, "hs.starts=%u\nhs.stops=%u\n", (unsigned)s.starts, (unsigned)s.stops);
+	dl_text(t, "hs.cooling=%u\nhs.guard_trips=%u\nhs.guard_duty_trips=%u\nhs.duty_fill=%u\n", h.cooling,
+		(unsigned)s.guard_trips, (unsigned)s.guard_duty_trips, h.duty_fill);
 #else
 	dl_text(t, "hs.built=0\n");
 #endif
@@ -630,6 +647,66 @@ static void cps_section(dl_text_t *t)
 #endif
 }
 
+// The hotspot_air section: the MMDVM hotspot's raw air modes (docs/spec/hotspot-air.md 8): what the hotspot screen
+// shows while one holds the radio, the shared layer's counters, and each mode's own. In a section of its own (hotspot
+// and m17 each fill a reply on some radios). "hsair.built=0" without CONFIG_HOTSPOT_AIR
+static void view_hotspot_air(dl_text_t *t)
+{
+#if CONFIG_HOTSPOT_AIR
+	hotspot_view_t h;
+	hotspot_air_stats_t s;
+	const hotspot_air_mode_t *on = hotspot_air_on();
+
+	hotspot_get_view(&h);
+	hotspot_air_get_stats(&s);
+	dl_text(t, "hsair.built=1\nhsair.modes=");
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		const hotspot_air_mode_t *m = hotspot_air_mode_at(i);
+
+		dl_text(t, "%s%s%s", i ? "," : "", m->name, hotspot_air_available(m) ? "" : "-");	// "-": the provider can't
+	}
+	dl_text(t, "\nhsair.on=%s\nhsair.tx=%u\nhsair.rx=%u\nhsair.space=%u\n", on != NULL ? on->name : "",
+		hotspot_air_transmitting(), hotspot_air_carrier(), on != NULL ? hotspot_air_space(on) : 0);
+	dl_text(t, "hsair.call=%u\nhsair.from_net=%u\nhsair.code=%s%u\nhsair.src=%s\nhsair.dst=%s\n", h.air_call,
+		h.air_from_net, h.air_code_name != NULL ? h.air_code_name : "", h.air_code, h.air_src, h.air_dst);
+	dl_text(t, "hsair.net_frames=%u\nhsair.net_refused=%u\nhsair.tx_keyups=%u\nhsair.tx_frames=%u\n",
+		(unsigned)s.net_frames, (unsigned)s.net_refused, (unsigned)s.tx_keyups, (unsigned)s.tx_frames);
+	dl_text(t, "hsair.tx_fill=%u\nhsair.tx_preambles=%u\nhsair.rx_frames=%u\nhsair.rx_flywheel=%u\n",
+		(unsigned)s.tx_fill, (unsigned)s.tx_preambles, (unsigned)s.rx_frames, (unsigned)s.rx_flywheel);
+	dl_text(t, "hsair.rx_eot=%u\nhsair.rx_lost=%u\nhsair.rx_dropped=%u\nhsair.opens=%u\nhsair.open_fails=%u\n",
+		(unsigned)s.rx_eot, (unsigned)s.rx_lost, (unsigned)s.rx_dropped, (unsigned)s.opens,
+		(unsigned)s.open_fails);
+	dl_text(t, "hsair.takes=%u\nhsair.gives=%u\n", (unsigned)s.takes, (unsigned)s.gives);
+#if CONFIG_HOTSPOT_M17
+	hotspot_m17_stats_t m;
+
+	hotspot_m17_get_stats(&m);
+	// LSFs decoded for the screen, and late-entry locks on a stream sync the next frame didn't confirm (noise kept
+	// from the host)
+	dl_text(t, "hsm17.lsf_ok=%u\nhsm17.lsf_bad=%u\nhsm17.rx_unconfirmed=%u\n", (unsigned)m.lsf_ok,
+		(unsigned)m.lsf_bad, (unsigned)m.rx_unconfirmed);
+#endif
+#if CONFIG_HOTSPOT_NXDN
+	hotspot_nxdn_stats_t x;
+
+	hotspot_nxdn_get_stats(&x);
+	// First and last frames decoded for the screen, and late-entry locks on an FSW the next frame didn't confirm
+	dl_text(t, "hsnxdn.vcall_ok=%u\nhsnxdn.vcall_bad=%u\nhsnxdn.rx_unconfirmed=%u\n", (unsigned)x.vcall_ok,
+		(unsigned)x.vcall_bad, (unsigned)x.rx_unconfirmed);
+#endif
+#if CONFIG_HOTSPOT_YSF
+	hotspot_ysf_stats_t y;
+
+	hotspot_ysf_get_stats(&y);
+	// Headers and terminators decoded for the screen
+	dl_text(t, "hsysf.head_ok=%u\nhsysf.head_bad=%u\nhsysf.lodev=%u\n", (unsigned)y.head_ok, (unsigned)y.head_bad,
+		(unsigned)y.lodev);
+#endif
+#else
+	dl_text(t, "hsair.built=0\n");
+#endif
+}
+
 // The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
 // 3.7)
 static void board_section(dl_text_t *t)
@@ -678,7 +755,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
-						  "dstar",
+						  "dstar", "vprompt", "hotspot_air",
 #if CONFIG_DEBUGLINK_DMRIP
 						  "dmrip",
 #endif
@@ -850,6 +927,12 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_DSTAR:
 		debuglink_view_dstar(v, t);
+		break;
+	case DL_VIEW_VPROMPT:
+		dl_text(t, "vprompt.built=0\n");	// no voice prompts in this release (debuglink.h)
+		break;
+	case DL_VIEW_HOTSPOT_AIR:
+		view_hotspot_air(t);
 		break;
 #if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:

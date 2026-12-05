@@ -337,8 +337,11 @@ def make_vars(root, board, names, args=()):
     import subprocess
     # A calling make can export its BUILD and CONFIG_ overrides through MAKEFLAGS and as individual variables.
     # The registry queries use each board's own features and build directory unless an explicit argument overrides them.
+    # A command-line VARIANT (make BOARD=x VARIANT=y regenerating the registry) reaches us in the environment too: a
+    # variant made for one board would be read for every board, whose own switches may not allow it
     env = {k: v for k, v in os.environ.items()
-           if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "BUILD") and not k.startswith("CONFIG_")}
+           if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "BUILD", "VARIANT", "RFOUNDRY_PRESET")
+           and not k.startswith("CONFIG_")}
     try:
         r = subprocess.run(["make", "-s", "--no-print-directory", "-C", root, "BOARD=" + board, *args,
                             "print-vars", "VARS=" + " ".join(names)], capture_output=True, text=True, timeout=60,
@@ -1873,15 +1876,19 @@ def self_test():
     with tempfile.TemporaryDirectory(prefix="rfoundry-boards-env-") as tmpenv:
         with open(os.path.join(tmpenv, "Makefile"), "w", encoding="utf-8") as f:
             f.write("CONFIG_REGISTRY_PROBE ?= n\nBUILD ?= default\nprint-vars:\n"
-                    "\t@echo CONFIG_REGISTRY_PROBE=$(CONFIG_REGISTRY_PROBE)\n\t@echo BUILD=$(BUILD)\n")
-        names = ["CONFIG_REGISTRY_PROBE", "BUILD"]
-        with patch.dict(os.environ, {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "caller",
-                                    "MAKEFLAGS": "CONFIG_REGISTRY_PROBE=y BUILD=caller",
-                                    "MAKEOVERRIDES": "CONFIG_REGISTRY_PROBE=y BUILD=caller"}):
-            ok(make_vars(tmpenv, "fixture", names) == {"CONFIG_REGISTRY_PROBE": "n", "BUILD": "default"},
-               "make_vars ignores inherited feature and build assignments")
-            ok(make_vars(tmpenv, "fixture", names, ["CONFIG_REGISTRY_PROBE=y", "BUILD=explicit"])
-               == {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "explicit"}, "make_vars honors explicit query arguments")
+                    "\t@echo CONFIG_REGISTRY_PROBE=$(CONFIG_REGISTRY_PROBE)\n\t@echo BUILD=$(BUILD)\n"
+                    "\t@echo VARIANT=$(VARIANT)\n\t@echo RFOUNDRY_PRESET=$(RFOUNDRY_PRESET)\n")
+        names = ["CONFIG_REGISTRY_PROBE", "BUILD", "VARIANT", "RFOUNDRY_PRESET"]
+        with patch.dict(os.environ, {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "caller", "VARIANT": "repeater",
+                                    "RFOUNDRY_PRESET": "repeater",
+                                    "MAKEFLAGS": "CONFIG_REGISTRY_PROBE=y BUILD=caller VARIANT=repeater",
+                                    "MAKEOVERRIDES": "CONFIG_REGISTRY_PROBE=y BUILD=caller VARIANT=repeater"}):
+            ok(make_vars(tmpenv, "fixture", names) == {"CONFIG_REGISTRY_PROBE": "n", "BUILD": "default",
+                                                       "VARIANT": "", "RFOUNDRY_PRESET": ""},
+               "make_vars ignores inherited feature, build and variant assignments")
+            ok(make_vars(tmpenv, "fixture", names, ["CONFIG_REGISTRY_PROBE=y", "BUILD=explicit", "VARIANT=amateur"])
+               == {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "explicit", "VARIANT": "amateur", "RFOUNDRY_PRESET": ""},
+               "make_vars honors explicit query arguments")
 
     # list's selection (ci.sh --platform, the workflows' per-platform jobs)
     from types import SimpleNamespace as NS

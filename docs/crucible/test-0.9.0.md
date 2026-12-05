@@ -24,7 +24,7 @@ rows of the 0.8.0 cards; this sheet adds the 0.9.0 cards only.
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
-| 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band (VHF 136-174, UHF 400-480 MHz). Then raise one High cell a few counts, store it, key that level again, and Back to factory. Last: UHF High at 55-67 near 400 MHz | Each level near its rated power; the raised cell gives more power; Back to factory restores the first reading. Note the highest High that is safe on each band: it sets `DM32_PA_TUNE_MAX_VHF` and `_UHF`. Near 400 MHz every level reads about 500 mW (the UHF floor, channels.md) | `rfoundry_debug.py patune`: `patune.<b>.max`, `.ignored` | TX-load |
+| 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band (VHF 136-174, UHF 400-480 MHz). Then raise one High cell a few counts, store it, key that level again, and Back to factory. Last: try a UHF High value below the 500 mW drive floor near 400 MHz | Each level near its rated power; the raised cell gives more power; Back to factory restores the first reading. Note the highest High that is safe on each band: it sets `DM32_PA_TUNE_MAX_VHF` and `_UHF`. The radio refuses a value that would put 500 mW below the drive floor, and keeps the saved values | `rfoundry_debug.py patune`: `patune.<b>.max`, `.ignored` | TX-load |
 | 2 | u109 | An FM channel; Settings > Talk & listen > Mic input auto On, My radio > Reset mic level. Key up and talk normally for 10 s, then 20 s more; then once loud and close to the mic | During FM TX, `micauto.fm_reads` climbs about 50 a second; `avg_db` settles near -25 with a step change or two; the loud try raises `clips` and drops the step at once. If `fm_reads` stays 0, the hook comes out | `micauto.fm` (1), `.fm_reads`, `.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load |
 
 ## MD-9600
@@ -36,13 +36,14 @@ rows of the 0.8.0 cards; this sheet adds the 0.9.0 cards only.
 ## Any one radio: DMR talkgroups (u78, ADR 010)
 
 A DMR channel on a repeater whose RX group list holds two or more talkgroups (for example TG 51 and 52), and one on a
-hotspot (your own Pi-Star or any MMDVM hotspot). Settings > Keys: set one key to Next talkgroup and one to Prev
-talkgroup; Settings > Keys > Knob: Talkgroups on a radio with a knob.
+hotspot (your own Pi-Star or any MMDVM hotspot). In Settings > Keys, set one key to Next talkgroup and one to Prev
+talkgroup. Set Knob to Talkgroups on a radio with a knob. Map a key to Call back before step 2. You can reuse one of
+the talkgroup keys after step 1.
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
-| 1 | u78 | On the repeater channel, press Next talkgroup, then Prev talkgroup; turn the knob on Talkgroups | The talk target steps through the RX group list only, in its order, and wraps; Home's talk line shows an arrow while the target is chosen for now | `dmr.target_id`, `dmr.target_manual` | RX |
-| 2 | u78 | Leave the target on TG 51. Wait for a group call on TG 52 (or have a second radio send one) | The call screen's talkgroup line is inverted; the hint reads "Call back: this TG" | `dmr.target_id` (still 51) | RX |
+| 1 | u78 | On the repeater channel, press Next talkgroup, then Prev talkgroup. Turn the knob on Talkgroups if the radio has a knob | The list starts with the channel's talkgroup, then follows the RX group list without duplicates. The selection wraps. Home's talk line shows an arrow while the target is chosen for now | `dmr.target_id`, `dmr.target_manual` | RX |
+| 2 | u78 | Leave the target on TG 51. Wait for a group call on TG 52 (or have a second radio send one) | The call screen's talkgroup line is inverted. On screens with room for the hint, it reads "Call back: this TG" | `dmr.target_id` (still 51) | RX |
 | 3 | u78 | During or just after that call, press Call back, then key up; press Call back a second time | The first press targets TG 52 and PTT goes there; the second press returns to the channel's talkgroup | `dmr.target_id`, `dmr.reply_active`, `dmr.reply_s` | TX-air |
 | 4 | u78 | On the hotspot channel, with Digital monitor on, let calls on other talkgroups play; then Call back to one | Each call not on the talk target is inverted, digital monitor too; Call back takes the last talkgroup heard | `dmr.hear_all`, `dmr.target_id` | TX-air |
 | 5 | u78 | During a group call on the talk target, then a private call (a second radio calls your ID) | The call screen shows its hint in the row above the receive meter: "PTT replies", or "MON: digital monitor" with Digital monitor on. On a radio with a small screen the meter keeps its row and the hint is not shown | `ui.screen`; `dmr.reply_active` | RX |
@@ -57,9 +58,3 @@ the release/0.9.0 build.
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u117 | Read the radio. In the editor's Keys section, set a side key's press to Scan and its hold to Monitor; set a home key if the radio has one. Review changes, Store in radio | Only the functions the radio's firmware offers are listed; Review shows the key changes. On the radio, Settings > Keys shows the same; the press starts a scan and the hold opens the squelch | `ui.screen`; `scan`; `monitor` | RX |
-
-## Off the radio
-
-| Card | Do |
-|---|---|
-| u100 | Blind listening: the D-STAR codec WAVs in `~/ci-logs/dstar-bakeoff/listening` (the key is in `key.txt`); say which codec sounds better. It decides the D-STAR TX encoder (u130) |

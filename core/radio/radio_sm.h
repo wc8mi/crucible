@@ -89,6 +89,12 @@
 // fade's noise can read as high as an empty channel's, its strength doesn't fall to the floor (-90 against -100 dBm)
 #define RADIO_TSQ_GRACE_POLLS	10
 #define RADIO_TSQ_GONE_DB	6
+// The carrier gone with a floor known is the noise past the close line (not the fast close line) with the strength at
+// the floor: a receiver whose noise reading runs low (the lowest reading in a window) still closes on an empty
+// channel. With no floor known the tone lost stands in for the strength, so a tone that a noisy detector keeps now and
+// then would hold for good: there the hold ends after RADIO_TSQ_HOLD_MAX_POLLS (2 s) past the close line in a row
+// (a fade lasts 250-500 ms), and the tone and carrier open it again when the signal returns
+#define RADIO_TSQ_HOLD_MAX_POLLS 80
 // The floor line (radio-features.md 3.5): with the Experimental squelch On, an FM channel at level n opens only on a
 // signal RADIO_FLOOR_L1_DB + (n - 1) * RADIO_SQL_DB_PER_STEP or more over the band's floor (6 dB at level 1, 30 at 9),
 // besides the noise or tone open. Where the tone hold rules, level 1's at every level, as its tone open (a field log's
@@ -216,6 +222,7 @@ typedef enum {
 	RREQ_DMR_HEAR_ALL,	// DMR: arg = 1 latch hear all, 0 off
 	RREQ_DMR_FOCUS,		// DMR: arg = ID (bits 23:0) | private (bit 24) of the focused row, 0 = none
 	RREQ_HS_CWID,		// hotspot: key the CW ID left by radio_hs_ops.cw_id (radio_hotspot.h)
+	RREQ_HS_CW_ABORT,	// hotspot: cut the CW ID short, the DMR set-up back (radio_hs_ops.cw_abort)
 	RREQ_ROAM,		// DMR roaming: arg = radio_roam_cmd_t
 	RREQ_VFO_STEP_SIZE,	// arg: the VFO step in Hz
 	RREQ_VIBRATE,		// arg: vibe_t (radio/vibe.h)
@@ -396,6 +403,7 @@ typedef struct {
 	noise_floor_t floor;		// the receiver's floor per band, from idle polls (track_floor)
 #if CONFIG_SQL_TONE_HOLD
 	bool floor_refusing;		// the floor line refused the last poll's open (counted once while it does)
+	uint8_t tsq_past;		// polls in a row past the close line while open, no floor known (RADIO_TSQ_HOLD_MAX_POLLS)
 #endif
 #if CONFIG_DMR
 	int16_t rssi_ring[RADIO_RSSI_HOLD_POLLS];	// the last polls' readings while the DMR path runs (peak hold)
@@ -725,6 +733,10 @@ typedef struct {
 	// the squelch during this pass, which hands it back to theirs until LOS or the session ends
 	uint8_t satellite_squelch;
 	bool satellite_squelch_yield;
+	bool satellite_squelch_set;	// the user set the squelch during this session (keys, VFO, Default squelch)
+	// A satellite retune's settle (RADIO_SAT_RETUNE_SETTLE_MS): the squelch doesn't open on the readings until then
+	bool satellite_settling;
+	uint32_t satellite_settle_ms;
 #if CONFIG_FM_TX_TONES
 	bool satellite_arm_active;
 	uint32_t satellite_arm_end_ms;

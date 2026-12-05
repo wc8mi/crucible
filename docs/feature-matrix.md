@@ -1,5 +1,6 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
 
 # Feature matrix
 
@@ -72,8 +73,8 @@ is `tools/bringup.py list --radio <id>`.
 | `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off |
-| `dstar` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `mbe2400` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
+| `dstar` | off | off | off | off | off | off | off | off | off |
+| `mbe2400` | off | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
 | `dmr_talkgroups` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
@@ -136,6 +137,9 @@ is `tools/bringup.py list --radio <id>`.
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | off | off | off | off | off | off | off | off | off |
+| `hotspot_m17` | off | off | off | off | off | off | off | off | off |
+| `hotspot_nxdn` | off | off | off | off | off | off | off | off | off |
+| `hotspot_ysf` | off | off | off | off | off | off | off | off | off |
 | `split_duplex` | off | off | off | not written | not written | off | off | not written | off |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
@@ -281,6 +285,9 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | ○ |
+| `HOTSPOT_M17` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_NXDN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_YSF` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -365,8 +372,8 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `AIR_RX_ADAPT` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● |
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `DSTAR` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `MBE2400` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -411,7 +418,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | YSF VW and V/D mode 1: VW calls received and sent through P25's full-rate IMBE voice path, which the radio core switches to for the call (and keeps on a VW channel); V/D mode 1 through the DMR vocoder path | `YSF_VW` | — | — | Needs `YSF` and `P25`. V/D mode 1 comes with `YSF`; the switch adds VW ([ysf.md](spec/ysf.md) 3.5, 4.4, 5.5). VW transmits at P25's TX level. A radio without a lending vocoder gives the YSF engine a block of its own, as P25's memory holds the VW call's voice: about 4.2 KB of CCM taken from the RTOS heap, which keeps 4 KB above its floor. About 0.8 KB of flash on an ARM radio. Untested on air |
 | Digital receive audio AGC with per-mode targets and recent-caller memory | `RX_AGC` | 3,892 | — | Digital AGC RX (on by default) sets each radio's target ([defaults](#digital-agc-defaults)); Off, each mode's row. DM-1701 figure with LTO, GCC 13.3 (2026-11-22); hardware listening and timing untested ([receive AGC](spec/rx-agc.md)) |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | Counted in `DSTAR`, the one mode that uses it; without D-STAR the link leaves it out. About 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
-| D-STAR DV receive: the header, voice and slow data (message, D-PRS), channels of kind 9, Home and the call screen, the debug link `dstar` view. Receive only | `DSTAR` | 12,532 | — | Needs `P25` and `MBE2400`; on where the board has P25 (`config/crucible.mk`). With the MBE2400 codec; RAM about 0.7 KB, the voice in the vocoder's lent memory ([dstar.md](spec/dstar.md)) |
+| D-STAR DV receive: the header, voice and slow data (message, D-PRS), channels of kind 9, Home and the call screen, the debug link `dstar` view. Receive only | `DSTAR` | 12,532 | — | Needs `P25` and `MBE2400`. Off in the release images ([ADR 012](crucible/adr/012-dstar.md)). With the MBE2400 codec, RAM use is about 0.7 KB, with voice in the vocoder's lent memory ([dstar.md](spec/dstar.md)) |
 | M17 voice, being written: the frames and station addresses, the Codec 2 3200 codec (codec2-fixed-point), receive and transmit (the call layer, the engine, the M17 mode in the radio core, Home), channels of kind 7 read from the codeplug and the debug link's Codec 2 benchmark | `M17` | 27,712 | 28,752 | Builds the air interface. Calls are received and played; PTT sends a voice stream with the radio's M17 callsign, the channel's CAN and destination, leveled on the radio's default target. Its pulse is the chip's DMR one (RRC 0.2). The VFO's mode tile, the debug link or a stored M17 channel sets it ([m17.md](spec/m17.md) 6, [m17-codeplug.md](spec/m17-codeplug.md), [ADR 006](crucible/adr/006-m17.md)). The codec runs in the vocoder's lent memory or P25's; the engine takes the air interface's shared block, else YSF VW's or a block of its own. The figures are from before receive; with transmit it is about 40 kB. Not yet run on a radio |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
@@ -494,6 +501,9 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | USB device | `USB` | 212,740 | 182,860 | DM-32 has no USB (host link on the programming cable's UART). Includes everything on USB |
 | Host link: hotspot, CPS, debug link on the host port | `HOSTLINK` | 199,640 | 171,960 | Includes its children |
 | MMDVM hotspot | `HOTSPOT` | 33,868 | 12,700 | Includes split duplex and MMDVM SFR where built. MD-380: size estimated |
+| MMDVM hotspot as an M17 modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_M17` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits M17; on by default with `M17`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-m17.md](spec/hotspot-m17.md)) |
+| MMDVM hotspot as an NXDN modem (NXDN48): the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_NXDN` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits NXDN48; on by default with `NXDN`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-nxdn.md](spec/hotspot-nxdn.md)) |
+| MMDVM hotspot as a YSF (C4FM) modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio, wide or low deviation | `HOTSPOT_YSF` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits YSF; on by default with `YSF`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-ysf.md](spec/hotspot-ysf.md)) |
 | Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |

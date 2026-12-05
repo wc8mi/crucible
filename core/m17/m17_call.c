@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The M17 call layer, receive (m17_call.h; docs/spec/m17.md 6)
 #include <string.h>
 
@@ -232,22 +233,12 @@ static void rx_lost(void *ctx)
 	call_end(ctx);
 }
 
-// Preamble: +3 -3 alternating (0x77 as dibits)
-#define PRE	0x77
+#define PRE	M17_PREAMBLE_BYTE
 
 const air_mode_t m17_air_mode = {
 	.name = "M17",
 	.profile = {
-		.sym_rate = 4800,
-		.levels = 4,
-		.shape = AIR_SHAPE_RRC,		// m17.md 1: root raised cosine 0.5
-		.shape_param = 50,
-		.dev_outer_hz = 2400,
-		.timing = AIR_TIMING_CONTINUOUS,
-		.bw = RADIO_BW_12K5,
-		.sync_every_syms = 0,		// no recurring 24-symbol pattern
-		.sync_any_syms = M17_FRAME_SYMS,	// a sync opens every frame
-		.idle = PRE,
+		M17_AIR_PROFILE_PHY,		// m17_call.h: shared with the hotspot's M17 mode
 		.rx_opts = 0,
 		.nsyncs = 5,
 		.sync = {

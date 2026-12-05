@@ -5,19 +5,11 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.7.1, and what is queued for v0.8.0.
+v0.8.2.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
 ## v0.9.0, not released yet
-
-- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
-  your own drive for the factory calibration's low, mid and high rows at its five points per band, stored apart from
-  the factory values (which are only read). The 500 mW level keeps its fixed drive. On UHF every level over 500 mW is
-  made from the high row alone, so the low and mid rows show in gray as **not used** and take no value. Values can't
-  go over the factory's top until a wattmeter check sets the radio's cap. Not on the DM-36 yet: its RF output isn't
-  checked. A restore of a backup keeps the radio's own tuning: the tuning is that radio's calibration, so a backup from
-  an older state or from another radio does not replace it. Untested on the radio.
 
 - **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each
   key the radio lets you assign, a press and a long press. The rows are the keys of the radio connected, else of the
@@ -46,8 +38,71 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
   goes, "PTT: TG 3100".
 
-## v0.8.0, not released yet
+## v0.8.2, December 4, 2026
 
+- **Satellite: a tone keeps the wait quiet** (reported on v0.8.1 by Captain Don, MD-UV380 family). While the radio
+  waited for a pass, a squelch burst could still come through now and then: a carrier or noise under a low squelch
+  level's line. Now the radio waits with an RX tone that no one sends (CTCSS 254.1 Hz, **R254.1** on Home), so nothing
+  opens it until AOS. At AOS the tone goes (carrier squelch for the pass), and the end of tracking gives the channel
+  its own RX tone back. The TX tone (the uplink's 67.0 Hz) never changes. Monitor still opens the squelch.
+
+- **DM-32UV: 500 mW from the radio's own calibration** (from RadioFoundry, Regula u143). 500 mW was one fixed drive
+  for every DM-32UV, set just over one radio's amplifier turn-on. On another radio that drive could sit under its
+  turn-on: a hotspot heard such a radio at 1 W but not at 500 mW. 500 mW now follows each radio's own 1 W and
+  2.5 W settings and reads 0.6-0.75 W, a margin over the turn-on. Untested on the radio.
+- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
+  your own drive for the factory calibration's low, mid and high rows at its five points per band, kept in a sector of
+  its own. The factory calibration is only read, never written; **Back to factory** removes your values. Because 500 mW
+  is made from the rows, the radio refuses values that would take 500 mW under its minimum drive (994, or the factory
+  drive where that is lower), so the rows that 500 mW comes from can go down only a little. On UHF every level is made
+  from the high row alone, so the low and mid rows show in gray as **not used**. Values can't go over the factory's
+  top until a wattmeter check sets the radio's cap. Not on the DM-36: its RF output isn't checked. Untested on the
+  radio.
+- **A restore keeps the power tuning** (Regula u77). Restoring a DM-32UV backup no longer writes the backup's power
+  tuning sector: the radio keeps its own.
+- **MD-9600: no buzz from the external speaker while you transmit DMR** (a user report). After a key press or PTT the
+  speaker amplifier stays on for 30 s, so the next beep plays at once. During a DMR transmission at high power that
+  idle amplifier picked up the transmitter's pulses and gave a "motorboat" buzz. Now the amplifier stays off while the
+  radio transmits, in every mode, unless a beep plays. After the transmission it stays on for the next beep, as before.
+  Untested on the radio.
+
+## v0.8.1, December 4, 2026
+
+- **A Hotspot image for every radio** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md)
+  revision 2). Each radio has a second image in the same release: the MMDVM hotspot in DMR, YSF, NXDN and M17 for
+  Pi-Star or MMDVMHost, the single frequency repeater, and two radios as one duplex repeater through
+  `tools/split_duplex_bridge.py` (not on the DB25-D PRO). The radio stays a DMR, FM, YSF, NXDN and M17 radio; P25,
+  D-STAR, APRS and scan are left out. Pick it in the flasher under **Image > Hotspot**; an update keeps the image a
+  radio has, and About says "Hotspot build". It takes the place of the MD-9600 Repeater image, which was never
+  released. The hotspot limits its transmissions (25 % power, 180 s a key-up, a duty budget, a cool-down with
+  COOLING on the hotspot screen); the power, the duty cycle and the cooling of the station are the user's to check.
+  The hotspot screen shows the caller first, the call's age and the calls before it. The DM-1701, MD-UV380 and
+  MD-9600 run the hotspot for the first time. The hotspot comes in a patch release by the owner's choice: its code
+  is on only in the hotspot images.
+- **The normal images do not change.** The hotspot code comes from 0.10.0 but stays off in each radio's normal
+  image, which keeps every mode and feature of 0.8.0.
+
+## v0.8.0, December 4, 2026
+
+- **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
+  when the carrier goes as soon as the noise passes the normal close line with the signal strength down at the floor
+  (before, it needed the higher fast close line, which a receiver whose noise reading runs low may never reach). With
+  no floor known yet, the hold now ends after 2 s of noise past the close line. Weak repeaters well over the floor
+  still hold while their tone is heard. The debug link counts the new close as `tsq.close_max`.
+- **D-STAR receive is held back for a later release** (Regula u135). Calls from a real D-STAR radio played
+  high-pitched. The decoder agrees with a reference decoder on the host, so the cause needs a recording from a
+  real radio. 0.8.0 builds without D-STAR.
+- **Up and Down stay on the channels** (Regula u142, reported by Sean on the DB25-D). With the knob on Volume or
+  Zone (a key that does Selector toggle, such as the DB25-D's VOL), Up and Down on Home, the hand microphone's
+  arrows too, did the knob's job: they changed the volume. On a radio with a knob they now always change the
+  channel, and the knob alone does Volume or Zone. A radio without a knob keeps the selector on its arrows. A hold
+  of Up or Down still does what **Hold Up/Down** says.
+- **Satellite: quiet until the pass** (reported on v0.7.1 by Captain Don, RT3S and MD-390 Plus 10W). In a satellite
+  session the squelch could open before AOS: a channel or radio squelch at Open stayed in force until the pass, and
+  the Doppler retunes before AOS could open the squelch on an unsettled noise reading. Now the radio waits quiet
+  before AOS and after LOS: an Open squelch is the default level then (unless you set it during the session), the
+  receiver stays on the nominal downlink until AOS, and after each satellite retune the squelch ignores the readings
+  for 50 ms. At AOS the Pass squelch opens it as before; Monitor opens it any time.
 - **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
   functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
   or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
@@ -501,12 +556,12 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.7.1`](https://github.com/wc8mi/crucible/releases/tag/v0.7.1) (full release) |
-| Firmware source | `5f051875` |
-| Upstream main included | `a8941a69` |
-| ZIP | `crucible-v0.7.1.zip` |
-| ZIP SHA-256 | `361967c1cab1f72c9d264d30625caef1b503edbf2af81a9e0302ce41d153d7e1` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental) |
+| Version | [`v0.8.2`](https://github.com/wc8mi/crucible/releases/tag/v0.8.2) (full release) |
+| Firmware source | `5d969938` |
+| Upstream main included | `72242ab0` |
+| ZIP | `crucible-v0.8.2.zip` |
+| ZIP SHA-256 | `a581a865e377f136051483a245986719866b755011e30faba563211deb09d14d` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.

@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The simplex DMR hotspot engine: between the MMDVM host's 33-byte DMR frames and the DMR modem (hal_dmr_modem.h).
 //
 //   host -> RF   DMR_DATA2 frames are typed from the burst itself (docs/spec/gotchas.md 8.2), voice is buffered and
@@ -14,6 +16,7 @@
 #ifndef RFOUNDRY_HOTSPOT_H
 #define RFOUNDRY_HOTSPOT_H
 
+#include "config.h"	// CONFIG_HOTSPOT_AIR is derived there
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -60,6 +63,9 @@ typedef struct {
 	bool (*cw_id)(const char *callsign, uint8_t len);
 	// Optional, with cw_id: true while the CW ID is keyed (the GET_STATUS TX flag stays set meanwhile)
 	bool (*cw_busy)(void);
+	// Optional, with cw_id: cut the ID short (non-blocking). cw_busy turns false once the DMR setup is fully back.
+	// False if the request could not be handed over (ask again)
+	bool (*cw_abort)(void);
 } hotspot_radio_ops_t;
 
 #define HOTSPOT_ENTER_RETRY_MS	1000	// enter() refused: tried again at most this often
@@ -91,6 +97,11 @@ void hotspot_net_idle(void);
 void hotspot_set_uplink(bool on);
 // SEND_CWID accepted (the caller checked the state and ACKed): hand it to the radio's cw_id. True if it is sent
 bool hotspot_cwid(const uint8_t *callsign, uint8_t len);
+// The CW ID is keyed or still to be keyed (the radio's cw_busy): from hotspot_cwid until the DMR set-up is back
+bool hotspot_cw_busy(void);
+// Cut the CW ID short (the radio's cw_abort): hotspot_cw_busy turns false once the DMR set-up is back. False if the
+// radio couldn't take the request now (or has no cw_abort): ask again
+bool hotspot_cw_abort(void);
 
 // A DMR_DATA2 frame from the host (control byte, 33 bytes). 0 if taken, else the MMDVM NAK reason
 uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms);
@@ -106,6 +117,7 @@ void hotspot_poll(uint32_t now_ms);
 // ---- Another mode on the same modem (the SFR, core/hotspot/hotspotSfr.c) ----
 // While active() it gets the modem's events, the host's DMR frames for either slot and DMR_ABORT, and the simplex
 // engine above stays idle. poll() runs on every hotspot_poll(), active or not (it decides when to become active)
+struct hotspot_view;
 typedef struct {
 	bool (*active)(void);
 	void (*poll)(uint32_t now_ms);
@@ -114,9 +126,16 @@ typedef struct {
 	void (*net_abort)(void);
 	bool (*transmitting)(void);
 	void (*stopped)(void);		// the modem is being given back, or retuned: drop everything, inactive
+#if CONFIG_HOTSPOT_AIR
+	// Optional (the raw air modes): its own fields of the screen's view while it holds the radio (receiving, its last
+	// call); true when the call shown changed. Called from hotspot_poll()
+	bool (*view)(struct hotspot_view *v);
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	// Optional: event() with the event's arg (DMR_EV_BURST_RX: the slot counter it was heard in), called instead
 	void (*event_arg)(uint8_t kind, const dmr_burst_t *burst, uint32_t arg, uint32_t now_ms);
+	// Optional: keyed on the air now (a split TX half), for the transmit guard's duty bucket below
+	bool (*on_air)(void);
 #endif
 } hotspot_alt_t;
 void hotspot_set_alt(const hotspot_alt_t *alt);
@@ -124,11 +143,59 @@ void hotspot_set_alt(const hotspot_alt_t *alt);
 // A second other mode ahead of the first (the split duplex roles, core/hotspot/hotspotSplit.c): while it is active it
 // gets everything above, and the first is stopped and not polled
 void hotspot_set_alt_priority(const hotspot_alt_t *alt);
-// The second RSSI byte after an uplink burst (the AT1846S raw scale, docs/spec/mmdvm-protocol.md 5.4); false: unknown
-bool hotspot_rssi_byte(int16_t rssi_dbm, uint8_t *raw);
-// A cap on SET_FREQ's RF level (the split duplex TX half's power cap); 0 or 255: none
+// A cap on SET_FREQ's RF level (the split duplex TX half's power cap); 0 or 255: none. The guard's cap below
+// still applies
 void hotspot_set_power_cap(uint8_t cap);
 #endif
+#if CONFIG_HOTSPOT_SPLIT || CONFIG_HOTSPOT_AIR
+// The second RSSI byte after an uplink burst (the AT1846S raw scale, docs/spec/mmdvm-protocol.md 5.4); false: unknown
+bool hotspot_rssi_byte(int16_t rssi_dbm, uint8_t *raw);
+#endif
+#if CONFIG_HOTSPOT_AIR
+// The raw air modes (core/hotspot/hotspotAir.c), ahead of the others: they run on the air interface instead of the modem.
+// While it holds the radio (hotspot_dmr_release to hotspot_dmr_resume, or hotspot_stop) it is the other mode above:
+// it gets the host's DMR frames (to refuse), DMR_ABORT and SET_MODE idle, and gives the TX flag. Its poll() runs on
+// every hotspot_poll(), holding or not (it decides when to take the radio). stopped(): the hotspot stops or retunes;
+// its air session closes (and opens again after a retune while it still holds the radio)
+void hotspot_set_alt_air(const hotspot_alt_t *alt);
+// A raw air mode takes the radio: the simplex engine drops what it has (an uplink call gets its DMR_LOST2), the SFR
+// and the DMR modem stop. Returns the engine's data list memory (HOTSPOT_DMR_LEND_BYTES, aligned for any type), the
+// mode's until it gives the radio back; the same memory when it holds the radio already. NULL when the hotspot
+// doesn't run or DMR traffic is still going out (asked again later)
+void *hotspot_dmr_release(void);
+// ... and gives it back: the DMR modem started again as hotspot_start starts it (refused: still held, asked again on
+// the mode's next poll)
+void hotspot_dmr_resume(void);
+bool hotspot_dmr_held(void);
+// The data list: DMR_DATA_MAX_BURSTS bursts of 27 bytes; with YSF's 120-byte frames built in (an 8-frame ring and
+// the frame buffers), up to 192 bytes more, which the list's memory grows by
+#if CONFIG_HOTSPOT_YSF
+#define HOTSPOT_DMR_LEND_BYTES	1920
+#else
+#define HOTSPOT_DMR_LEND_BYTES	1728
+#endif
+#endif
+
+// ---- The transmit guard (docs/spec/mmdvm-protocol.md 2.15) ----
+// A radio made for push-to-talk heats up as a hotspot or repeater. The simplex engine, the SFR and the raw air modes
+// are held to the same limits (a split duplex TX half times its own key-up and caps its own level, split-duplex.md 5.6,
+// but its air time fills the same duty bucket, and it unkeys and keys nothing in a cool-down): SET_FREQ's RF level
+// capped at power_cap; one key-up at most max_key_s long; and a duty budget, a bucket
+// that fills while keyed and drains at duty_pct of the time, as big as duty_window_s of continuous transmission less
+// what drains in that time. Either limit starts a cool-down: at least cooldown_s and until the bucket is half empty,
+// with nothing keyed, host frames NAKed, no space, and no SFR repeat. The key-up defaults are the split guard's; a
+// board may give its own (board_t.hotspot_*), from a test on a dummy load
+#define HOTSPOT_GUARD_POWER_CAP		64	// about 25 %: the second step on most boards
+#define HOTSPOT_GUARD_MAX_KEY_S		180
+#define HOTSPOT_GUARD_COOLDOWN_S	20
+#define HOTSPOT_GUARD_DUTY_PCT		50	// 100: no duty limit
+#define HOTSPOT_GUARD_DUTY_WINDOW_S	600	// at most 3600
+// 0 in any argument: its default. Set after hotspot_init()
+void hotspot_set_guard(uint8_t power_cap, uint16_t max_key_s, uint8_t cooldown_s, uint8_t duty_pct,
+		       uint16_t duty_window_s);
+// The cool-down now: nothing of the hotspot may key up (the SFR, the raw air modes and a split TX half ask it)
+bool hotspot_guard_cooling(void);
+
 bool hotspot_alt_active(void);
 // The SFR mode (the other mode, not a split role) repeats right now. Read from its state each call, safe from an
 // interrupt (the board asks it as it keys each burst: hal_radio_t.dmr_direct_query)
@@ -159,7 +226,8 @@ bool hotspot_rx_overflow(void);		// sticky until read: an RF burst was lost (eve
 bool hotspot_tx_overflow(void);		// sticky until read: a host frame was refused for lack of space
 
 // ---- For the UI's hotspot screen (a snapshot; fields may be a poll apart) ----
-typedef struct {
+#define HOTSPOT_AIR_CALL_LEN	10	// a call sign as text on the screen (M17: M17_CALL_TEXT, core/m17/m17.h)
+typedef struct hotspot_view {
 	bool running;
 	bool transmitting;	// sending what the host sent
 	bool receiving;		// a call or data heard on RF is going up
@@ -168,6 +236,22 @@ typedef struct {
 	uint32_t src, dst;	// the last call's IDs (either direction), 0 = none yet
 	bool group;		// that call was a group call
 	bool from_net;		// that call came from the host
+	bool cooling;		// the transmit guard's cool-down: nothing keys up
+	uint8_t duty_fill;	// its duty bucket, 0-100 % full (100 starts a cool-down)
+#if CONFIG_HOTSPOT_AIR
+	// While a raw air mode holds the radio (hotspotAir.c) the screen shows its name and these instead of cc and the
+	// DMR call. The mode fills in its last call (hotspot_air_mode_t.view)
+	bool air;
+	const char *air_name;	// the mode word ("M17")
+	bool air_call;		// a call was noted since boot, either direction
+	bool air_from_net;	// that call came from the host
+	bool air_group;		// its destination is a group (NXDN), shown as DMR's talkgroup is
+	const char *air_code_name;	// the name of the call's code ("CAN"), NULL for none
+	uint8_t air_code;	// its value (M17: the channel access number from the LSF's TYPE)
+	// Its call signs ("" for one not spelled), rewritten once per call: the last byte is never written, so even a
+	// copy taken mid-write ends in a NUL
+	char air_src[HOTSPOT_AIR_CALL_LEN], air_dst[HOTSPOT_AIR_CALL_LEN];
+#endif
 } hotspot_view_t;
 void hotspot_get_view(hotspot_view_t *v);
 
@@ -178,6 +262,8 @@ typedef struct {
 	uint32_t cwid_requests, cwid_unsent;	// SEND_CWID accepted; of those, not keyed (no cw_id op, or it refused)
 	uint32_t enter_attempts;		// hotspot_start() calls that asked the radio (all sessions since boot)
 	uint32_t starts, stops;			// the modem taken / given back (sessions since boot)
+	uint32_t guard_trips;			// key-ups the transmit guard cut off at max_key_s
+	uint32_t guard_duty_trips;		// ... and those cut off by the duty budget
 } hotspot_stats_t;
 void hotspot_get_stats(hotspot_stats_t *s);
 

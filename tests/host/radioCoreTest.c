@@ -93,6 +93,10 @@ static struct {
 } hw;
 
 static void r_init(void) {}
+// A receiver whose noise reading is not settled yet just after a retune: the next retune_blip reads say 0 (quiet,
+// as a carrier). Off (0) in every test but the one that sets it
+static int retune_blip;
+static int retune_blip_left;
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
@@ -103,6 +107,7 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 	hw.rx_tone = *t;
 	hw.rx_calls++;
 	hw.rx_since_tx = true;
+	retune_blip_left = retune_blip;
 	return true;
 }
 // tx() while keyed with neither tx_off() nor rx() between, over the whole run (hw is cleared per test): a board then
@@ -135,6 +140,10 @@ static bool far_on_air(void);
 static void r_status(radio_status_t *st)
 {
 	*st = hw.st;
+	if (retune_blip_left > 0) {
+		retune_blip_left--;
+		st->noise = 0;
+	}
 	if (far_hz != 0) {
 		bool here = hw.rx_hz == far_hz && far_on_air();
 		st->noise = here ? 20 : 120;
@@ -1059,8 +1068,8 @@ static void test_satellite_pass_squelch(void)
 	rx_signal(n, true);
 	poll_for(4 * RADIO_POLL_MS);
 	CHECK(sm.view.state == RS_IDLE);
-	sat_pass(SATELLITE_TRACKING_VISIBLE);
-	poll_for(RADIO_POLL_MS);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS retunes (the wait tone goes): a level waits out the settle
+	poll_for(50u + RADIO_POLL_MS);
 	CHECK(sm.view.state == RS_RX && sm.satellite_view.squelch == 3);
 
 	// Normal: the radio's own squelch through the pass (an open one holds on that signal: its hysteresis), so the
@@ -1105,6 +1114,252 @@ static void test_satellite_pass_squelch(void)
 	settings_defaults(settings_begin());
 	settings_end(now);
 	setup_codeplug();
+}
+
+// Before AOS the session is quiet (Captain Don, 2026-12-04): a channel whose own squelch is Open still waits closed
+// for the pass, opens at AOS (the pass squelch) and closes again after LOS. The monitor still opens it any time
+static void test_satellite_quiet_before_aos_open_channel(void)
+{
+	setup_codeplug();
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	CHECK(sm.view.squelch == 0);
+	rx_signal(120, true);				// no carrier
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	req(RREQ_MONITOR, 1);
+	poll_for(RADIO_POLL_MS);
+	CHECK(hw.audio);
+	req(RREQ_MONITOR, 0);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	setup_codeplug();
+}
+
+// Quiet before AOS, the choices around it (#334 review): a squelch opened before the session is not a choice made in
+// it (stays quiet); Open set during the session, here in the VFO, is (opens); stopping mid-wait gives the channel's
+// own Open back; with no tracking (no GPS fix, old TLE, out of band) the radio is quiet too, and Monitor opens it.
+// The screens and the debug link show the level in force (view.sq_force, satellite_view.squelch) and the wait
+static void test_satellite_quiet_before_aos_choices(void)
+{
+	setup_codeplug();
+	start();
+	rx_signal(120, true);
+	req(RREQ_SQUELCH, -9);				// Open on the channel, before the session
+	CHECK(sm.view.squelch == 0 && sm.temp_squelch);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	CHECK(sm.view.sq_force == RADIO_SQUELCH_DEFAULT && sm.view.sq_wait);
+	CHECK(sm.satellite_view.squelch == RADIO_SQUELCH_DEFAULT && sm.satellite_view.squelch_wait);
+	CHECK(sm.view.squelch == 0);			// the radio's own level is untouched
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS: the pass squelch (Open) in force, no wait
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.view.sq_force == 0 && !sm.view.sq_wait);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.view.sq_wait);
+	// Stopped mid-wait: the channel's squelch as it was (Open) plays again
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.sq_force == RADIO_SAT_SQUELCH_NONE && !sm.view.sq_wait);
+	CHECK(sm.satellite_view.squelch == RADIO_SAT_SQUELCH_NONE && !sm.satellite_view.squelch_wait);
+	CHECK(sm.view.state == RS_RX);
+
+	// No tracking (status 1 or UNAVAILABLE): quiet, Monitor opens it
+	start();
+	setup_codeplug();
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	rx_signal(120, true);
+	radio_sm_satellite_update(&sm, true, 2u, SATELLITE_TRACKING_UNAVAILABLE, 437800000u, 145990000u, 670u, false,
+				  0u, 0u, 0, 0, now);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && sm.view.sq_wait);
+	req(RREQ_MONITOR, 1);
+	poll_for(RADIO_POLL_MS);
+	CHECK(hw.audio);
+	req(RREQ_MONITOR, 0);
+	poll_for(RADIO_POLL_MS);
+	CHECK(!hw.audio);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+
+	// Open set during the session, in the VFO: the user's choice, it opens before AOS
+	setup_codeplug();
+	start();
+	rx_signal(120, true);
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.vfo && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.sq_wait);
+	req(RREQ_SQUELCH, -9);
+	CHECK(sm.view.squelch == 0 && sm.satellite_squelch_set);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.view.sq_force == RADIO_SAT_SQUELCH_NONE && !sm.view.sq_wait);
+	// The next session starts without that choice: its Open is from before it, so the radio waits quiet again
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(!sm.satellite_squelch_set && sm.view.state == RS_IDLE && sm.view.sq_wait);
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT);	// the radio-wide default back (the VFO's squelch is saved)
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	req(RREQ_VFO, 0);
+	poll_for(4 * RADIO_POLL_MS);
+	setup_codeplug();
+}
+
+// The Doppler and the squelch (satellite.md 4, Pass squelch). Below the horizon the downlink stays on its nominal
+// frequency: no retune while the radio waits. In the pass it follows in RADIO_SATELLITE_RX_DEADBAND_HZ steps; a
+// receiver whose noise reading needs a moment after each retune must not open the squelch on it (the settle)
+static void sat_doppler(uint8_t status, uint32_t rx_hz)
+{
+	radio_sm_satellite_update(&sm, true, 2u, status, 437800000u, 145990000u, 670u, true, rx_hz, 145990000u,
+				  (int64_t)rx_hz - 437800000, 0, now);
+}
+
+// The tone wait (0.8.2, Captain Don: a squelch burst now and then before AOS on an MD-UV380-family radio): while the
+// session waits, the receiver gets an RX tone nothing sends (RADIO_SAT_WAIT_TONE_TENTHS, 254.1 Hz), so a carrier with
+// no tone (noise under a low squelch's line, a ground station on the downlink) can't open it; AOS drops it (carrier
+// squelch through the pass), LOS gives it back, and the end restores the channel's own RX tone. The TX tone (the
+// uplink's 67.0 Hz) is never touched. A channel change mid-wait and the VFO's saved channel keep their own
+static bool same_subtone(const subtone_t *a, const subtone_t *b)
+{
+	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
+}
+
+static bool sat_tone_heard(void)
+{
+	return hw.rx_tone.type == TONE_NONE;	// a carrier with no subtone: the decoder matches only "no tone"
+}
+
+static void test_satellite_tone_wait(void)
+{
+	const subtone_t wait = { TONE_CTCSS, 2541 }, own = { TONE_CTCSS, 1000 }, up = { TONE_CTCSS, 670 };
+	setup_codeplug();
+	chans[1].rx_tone = own;
+	chans[1].squelch = 2;				// a low squelch: noise and weak carriers come under its line
+	start();
+	CHECK(same_subtone(&hw.rx_tone, &own));
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// the session waits
+	CHECK(same_subtone(&hw.rx_tone, &wait) && same_subtone(&sm.view.ch.rx_tone, &wait));
+	CHECK(same_subtone(&sm.view.ch.tx_tone, &up));
+	// The burst path: a carrier strong enough for any squelch level, with no tone, for 30 s of updates
+	int opened = 0;
+	for (int i = 0; i < 30; i++) {
+		rx_signal(20, sat_tone_heard());
+		sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+		for (int p = 0; p < 40; p++) {
+			poll_for(RADIO_POLL_MS);
+			opened += sm.view.state == RS_RX || hw.audio;
+		}
+	}
+	CHECK(opened == 0);
+	CHECK(same_subtone(&sm.view.ch.tx_tone, &up));
+	sat_pass(SATELLITE_TRACKING_VISIBLE);		// AOS: carrier squelch for the pass
+	CHECK(hw.rx_tone.type == TONE_NONE && same_subtone(&sm.view.ch.tx_tone, &up));
+	rx_signal(20, sat_tone_heard());
+	poll_for(50u + 2 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);	// LOS: the wait tone again
+	rx_signal(20, sat_tone_heard());
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(same_subtone(&hw.rx_tone, &wait) && sm.view.state == RS_IDLE && !hw.audio);
+	req(RREQ_MONITOR, 1);				// the monitor still opens it
+	poll_for(RADIO_POLL_MS);
+	CHECK(hw.audio);
+	req(RREQ_MONITOR, 0);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);	// the end
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(same_subtone(&hw.rx_tone, &own) && same_subtone(&sm.view.ch.rx_tone, &own));
+	CHECK(same_subtone(&sm.view.ch.tx_tone, &chans[1].tx_tone));
+
+	// Stopped mid-wait (abort): the channel's own back
+	sat_pass(SATELLITE_TRACKING_UNAVAILABLE);	// no GPS fix yet: waits too
+	CHECK(same_subtone(&hw.rx_tone, &wait));
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(same_subtone(&hw.rx_tone, &own));
+
+	// Another channel mid-wait: that channel's own tone, and the session is over
+	sat_pass(SATELLITE_TRACKING_BELOW_HORIZON);
+	CHECK(same_subtone(&hw.rx_tone, &wait));
+	uint16_t pos = sm.view.zone_pos;
+	req(RREQ_ZONE_POS, 3);				// the DMR repeater
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.zone_pos != pos && !sm.satellite_session && !same_subtone(&hw.rx_tone, &wait));
+	CHECK(!same_subtone(&sm.view.ch.rx_tone, &wait));
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
+	req(RREQ_ZONE_POS, pos);
+	poll_for(4 * RADIO_POLL_MS);
+	setup_codeplug();
+}
+
+static void test_satellite_quiet_before_aos_retunes(void)
+{
+	setup_codeplug();
+	start();
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_NORMAL);	// the radio's squelch through the pass: the settle shows
+	rx_signal(120, true);
+	retune_blip = 1;
+	uint32_t f = 437810000u;
+	sat_doppler(SATELLITE_TRACKING_BELOW_HORIZON, f);
+	CHECK(hw.rx_hz == 437800000u && sm.satellite_view.rx_offset_hz == 0);	// nominal, not the Doppler
+	int rx_calls = hw.rx_calls, opened = 0;
+	for (int i = 0; i < 10; i++) {
+		f -= 1000u;
+		sat_doppler(SATELLITE_TRACKING_BELOW_HORIZON, f);
+		for (int p = 0; p < 20; p++) {
+			poll_for(RADIO_POLL_MS);
+			opened += sm.view.state == RS_RX || hw.audio;
+		}
+	}
+	CHECK(hw.rx_calls == rx_calls && hw.rx_hz == 437800000u);	// no retune before AOS
+	CHECK(opened == 0);
+
+	f = 437810000u;
+	sat_doppler(SATELLITE_TRACKING_VISIBLE, f);		// AOS: one retune onto the Doppler
+	CHECK(hw.rx_hz == f && sm.satellite_view.rx_offset_hz == 10000);
+	poll_for(RADIO_POLL_MS);				// the first poll reads the unsettled noise
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	for (int i = 0; i < 10; i++) {
+		f -= 1000u;
+		sat_doppler(SATELLITE_TRACKING_VISIBLE, f);
+		for (int p = 0; p < 20; p++) {
+			poll_for(RADIO_POLL_MS);
+			opened += sm.view.state == RS_RX || hw.audio;
+		}
+	}
+	CHECK(hw.rx_hz == f && hw.rx_calls == rx_calls + 11);
+	CHECK(opened == 0);
+	retune_blip = 0;
+	rx_signal(20, true);					// a signal opens it after a retune's settle
+	f -= 1000u;
+	sat_doppler(SATELLITE_TRACKING_VISIBLE, f);
+	poll_for(50u + RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	f -= 1000u;
+	sat_doppler(SATELLITE_TRACKING_VISIBLE, f);		// open already: no settle, the pass plays on
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	rx_signal(120, true);
+	sat_doppler(SATELLITE_TRACKING_BELOW_HORIZON, f);	// LOS: back on the nominal downlink
+	CHECK(hw.rx_hz == 437800000u);
+	poll_for(20 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+	sat_squelch_setting(SETTINGS_SAT_SQUELCH_OPEN);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(4 * RADIO_POLL_MS);
 }
 
 // A listen-only profile (TX 0): tracking tunes the downlink and PTT is refused as receive only, whatever the channel
@@ -2426,6 +2681,100 @@ static void tsq_open(void)
 	tsq_signal(60, true, -90);	// over level 5's line (52), under level 1's (64)
 	poll_for(RADIO_POLL_MS * RADIO_TONE_ON_POLLS);
 	CHECK(sm.view.state == RS_RX && hw.audio);
+}
+
+// The Experimental squelch on a receiver like the MD-9600's (Dave, 2026-12-04: open for good after a repeater unkeys).
+// Its noise reading is the lowest over a 160 ms window (rfseq_md9600.c md9600_noise_floor), so an empty channel reads
+// under the level's fast close line while it is past the close line; its strength comes in 2 dB steps that spread over
+// the floor; and a software tone detector fed noise keeps "tone" now and then, which restarts its close count. After
+// the unkey: noise between the close line (55) and the fast close line (67), the strength over the floor + 6 on many
+// polls, the tone held on two polls in three. It must close, and soon (a fade lasts 250-500 ms)
+static int tsq_unkey_polls_open(uint8_t noise, int16_t floor_dbm, int16_t rssi_lo, int16_t rssi_hi, int tone_every)
+{
+	int open = 0;
+	for (int p = 0; p < 400; p++) {			// 10 s
+		int16_t r = (int16_t)(rssi_lo + (p * 7) % (rssi_hi - rssi_lo + 1));
+		r = (int16_t)(r - (r - floor_dbm) % 2);		// 2 dB steps
+		tsq_signal(noise, tone_every != 0 && p % tone_every != 0, r);
+		poll_for(RADIO_POLL_MS);
+		open += sm.view.state == RS_RX;
+	}
+	return open;
+}
+
+static void test_tone_hold_unkey_md9600(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+	req(RREQ_CH_STEP, 1);			// RX DCS 754
+	radio_settings_t rs = sm.set;
+	rs.tone_hold = RADIO_TSQ_AUTO;
+	radio_sm_set_settings(&sm, &rs, now);
+	CHECK(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) == 52);	// the close line 55, the fast close line 67
+	tsq_signal(76, false, -100);		// the empty channel: the floor
+	poll_for(500);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.active && noise_floor_dbm(&sm.floor, 1) == -100);
+	radio_tsq_view_t before = sm.view.tsq;
+
+	// The repeater unkeys: noise 66 (the window's low: past the close line, under the fast close line and over level
+	// 1's open line), strength floor to floor + 10 in 2 dB steps, the tone kept 2 polls in 3. Closes on the carrier
+	// gone: the noise past the close line with the strength at the floor
+	tsq_open();
+	int open = tsq_unkey_polls_open(66, -100, -100, -90, 3);
+	CHECK(sm.view.state == RS_IDLE && open < 10);
+	CHECK(sm.view.tsq.close_gone > before.close_gone);
+
+	// Deliberate: a weak signal near the floor (+4 dB) with the noise past the close line closes, as the normal squelch
+	// would
+	tsq_open();
+	tsq_signal(60, true, -96);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// The field log's repeater (-90 dBm over the -100 floor, noise past level 5's close line, the tone there): the
+	// tone hold keeps it open, 10 s and more. The setting exists for this signal: don't tighten the rule past it
+	tsq_open();
+	tsq_signal(58, true, -90);
+	for (int p = 0; p < 400; p++) {
+		poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.state == RS_RX && hw.audio);
+	}
+
+	// No floor known: the tone lost stands in for the strength. A tone that stays (a detector that keeps it on noise)
+	// holds RADIO_TSQ_HOLD_MAX_POLLS past the close line in a row, then closes
+	noise_floor_reset(&sm.floor);
+	tsq_signal(62, true, -95);
+	for (int p = 0; p < RADIO_TSQ_HOLD_MAX_POLLS - 1; p++) {
+		poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.state == RS_RX);
+	}
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.close_max == before.close_max + 1);
+
+	// No floor: a 1.5 s fade (noise past the close line, the tone there) holds; any poll under the line starts the
+	// count again; a 3 s one closes, and the signal's return opens it again
+	tsq_open();
+	CHECK(noise_floor_dbm(&sm.floor, 1) == NOISE_FLOOR_NONE);
+	for (int i = 0; i < 3; i++) {
+		tsq_signal(70, true, -92);
+		for (int p = 0; p < 60; p++) {		// 1.5 s
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX);
+		}
+		tsq_signal(50, true, -85);		// under the close line: the count starts again
+		poll_for(RADIO_POLL_MS);
+	}
+	tsq_signal(70, true, -92);
+	poll_for(RADIO_POLL_MS * 120);			// 3 s
+	CHECK(sm.view.state == RS_IDLE && sm.view.tsq.close_max == before.close_max + 2);
+	tsq_signal(60, true, -85);
+	poll_for(RADIO_POLL_MS * RADIO_TONE_ON_POLLS);
+	CHECK(sm.view.state == RS_RX);
+
+	rs.tone_hold = RADIO_TSQ_OFF;
+	radio_sm_set_settings(&sm, &rs, now);
+	setup_codeplug();
 }
 
 static void test_tone_hold(void)
@@ -3944,15 +4293,20 @@ static void radio_pass(void)
 	radio_hs_publish(&sm);
 }
 
-static void hs_post(const radio_req_t *r, bool must)
+static int hs_drop;			// posts lost (a full queue) before one is taken
+
+static bool hs_post(const radio_req_t *r, bool must)
 {
 	(void)must;
-	if (hs_qn < HS_Q) {
-		hs_q[hs_qn++] = *r;
+	if ((hs_drop > 0) || (hs_qn >= HS_Q)) {
+		hs_drop -= (hs_drop > 0) ? 1 : 0;
+		return false;
 	}
+	hs_q[hs_qn++] = *r;
 	if (radio_preempts) {
 		radio_pass();
 	}
+	return true;
 }
 
 static void mm_write(const uint8_t *buf, size_t len)
@@ -5045,6 +5399,43 @@ static void test_hotspot_cwid(void)
 	radio_sm_set_settings(&sm, &set, now);
 	hs_run(100);
 	CHECK(sm.dmr_keyed && hw_mode == RADIO_MODE_DMR);
+	radio_hs_cw_get_stats(&cs0);
+
+	// cw_abort (a split role ending, its longest key-up or a guard trip) in the middle: cut, counted as not sent, the
+	// DMR set-up back with the keying armed, the hotspot still on; cw_busy turns false only then
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST", 4);
+	hs_run(300);
+	CHECK(sm.cw_phase != 0 && tone.hz == 800 && radio_hs_ops.cw_busy());
+	radio_hs_ops.cw_abort();
+	hs_run(100);
+	radio_hs_cw_get_stats(&cs);
+	CHECK(cs.refused == cs0.refused + 1 && cs.sent == cs0.sent && !radio_hs_ops.cw_busy());
+	CHECK(sm.cw_phase == 0 && tone.hz == 0 && sm.hotspot && hw_mode == RADIO_MODE_DMR && sm.dmr_keyed);
+	CHECK(radio_hs_ops.cw_abort());		// none running: nothing posted, nothing changes
+	hs_run(100);
+	CHECK(sm.dmr_keyed && hw_mode == RADIO_MODE_DMR);
+	radio_hs_cw_get_stats(&cs0);
+
+	// The radio's queue full: the ID is refused at once, nothing left waiting (cw_busy false)
+	hs_drop = 1;
+	CHECK(!radio_hs_ops.cw_id("AB", 2) && !radio_hs_ops.cw_busy());
+	radio_hs_cw_get_stats(&cs);
+	CHECK(cs.refused == cs0.refused + 1 && sm.cw_phase == 0 && sm.dmr_keyed);
+	// An abort lost the same way says so (the hotspot asks again)
+	CHECK(radio_hs_ops.cw_id("TEST", 4) && sm.cw_phase != 0);
+	hs_drop = 1;
+	CHECK(!radio_hs_ops.cw_abort() && radio_hs_ops.cw_busy());
+	CHECK(radio_hs_ops.cw_abort());
+	hs_run(100);
+	CHECK(!radio_hs_ops.cw_busy() && sm.cw_phase == 0 && sm.dmr_keyed);
+	// An ID whose RREQ_HS_CWID never reached the radio task: the abort after it ends the wait
+	radio_preempts = false;
+	CHECK(radio_hs_ops.cw_id("AB", 2) && hs_qn == 1);
+	hs_qn = 0;			// lost
+	CHECK(radio_hs_ops.cw_abort());
+	radio_pass();
+	CHECK(!radio_hs_ops.cw_busy() && sm.cw_phase == 0);
+	radio_preempts = true;
 	radio_hs_cw_get_stats(&cs0);
 
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
@@ -16268,6 +16659,10 @@ int main(void)
 	test_satellite_override();
 	test_satellite_pass_retunes();
 	test_satellite_pass_squelch();
+	test_satellite_quiet_before_aos_open_channel();
+	test_satellite_quiet_before_aos_choices();
+	test_satellite_quiet_before_aos_retunes();
+	test_satellite_tone_wait();
 	test_satellite_pass_backlight();
 	test_satellite_listen_only_refuses_ptt();
 	test_satellite_from_digital();
@@ -16297,6 +16692,7 @@ int main(void)
 	test_tone_squelch();
 #if CONFIG_SQL_TONE_HOLD
 	test_tone_hold();
+	test_tone_hold_unkey_md9600();
 	test_floor_line();
 #endif
 	test_temp_bw_tone();
