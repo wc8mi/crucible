@@ -492,12 +492,19 @@ high:
 
 | State | Duty |
 |---|---|
-| Playing (FM squelch open, PCM, held warm) | 0 % |
+| Playing (FM squelch open, PCM, held warm while not transmitting) | 0 % |
 | Muted, Click suppress on (`radio-features.md` 4.5) | 30 % (`MD9600_AF_PARTIAL_PCT`) |
 | Muted, Click suppress off | 100 % |
 | Before the DMR chip's init, standby, power-off | 100 %, the pin a GPIO driven high |
 
-Transmit has no case of its own: a mute while transmitting is the same mute. The order is kept: mute before the
+While the radio transmits, in any mode, the hang alone does not hold the amplifier on (`md9600_speaker_tx`, from
+`tx` and `tx_end` in `radio_md9600.c`). With no source through it, an unmuted amplifier amplifies what reaches its
+input: at 25-40 W the PA's current pulses (DMR's 17 Hz TDMA) come through the supply and ground, a "motorboat" buzz
+from an external speaker (a user report; FM's steady carrier gives none). A sound during the transmission (the talk
+permit tone, a beep) still unmutes it through PCM, behind the 80 ms lead-in (`speaker_lead_ms`) that a cold amplifier
+needs. After the transmission the hang holds it on again, so the next beep plays at once. The debug link's
+`speaker=` has bit 4 (16) while transmitting. The mute at key-up is the same mute: the partial duty with Click
+suppress on, so PTT adds no click. The order is kept: mute before the
 routing changes, unmute after (`speaker_apply`). The partial duty is another
 firmware's documented figure for this radio, for the loud click some radios make when the amplifier turns on; that
 firmware says a quiet click stays and only a hardware change removes it. The amplifier also mutes `speaker_hang_s`
