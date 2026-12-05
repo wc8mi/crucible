@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Factory calibration of the Baofeng HR_C7000 radios (docs/spec/radios.md): where it is, what it holds and the
 // values derived from it (docs/spec/hardware-dm32.md 11, hardware-dm1801pro.md 6.4). Never writes.
 #ifndef BAOFENG_CAL_H
@@ -25,6 +26,23 @@ uint16_t bf_cal_modcal(uint32_t hz);
 bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p);
 // The same with the rows held at the last point past it, not extrapolated (hardware-dm32.md 11.4)
 bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p);
+// The PA rows' points: band BF_CAL_VHF or BF_CAL_UHF, rows low, mid, high (BF_ROW_PA_LOW..HIGH), five points each at
+// the frequencies power_points interpolates between (hardware-dm32.md 11.3)
+#define BF_CAL_VHF		0u
+#define BF_CAL_UHF		1u
+#define BF_CAL_PA_ROWS		3u
+#define BF_CAL_PA_POINTS	5u
+// The point's frequency in Hz; 0 for an unknown band or point
+uint32_t bf_cal_power_point_hz(uint8_t band, uint8_t point);
+// The factory byte (x 16 = DAC) of a PA row at a point; false without calibration or for an unknown band, row or point
+bool bf_cal_power_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v);
+// A board's own PA row bytes laid over the factory's for a band (power tuning, hal_pa_tune.h): rows x points, row-major,
+// 0 where the factory byte applies. NULL: the factory rows. The table is read at each use, so it must stay in place;
+// the factory calibration itself is never changed
+void bf_cal_power_own(uint8_t band, const uint8_t *rows);
+
+// The drive an uncalibrated radio gets at every level (11.3, about 2 W)
+#define BF_CAL_FALLBACK_DAC	1408u
 // DAC value for a power level 0..8 (hardware-dm32.md 11.3), clamped to 4095; the uncalibrated fallback when false
 uint16_t bf_cal_power_level(uint32_t hz, uint8_t level);
 // A drive placed on the radio's own rows (hardware-dm32.md 11.4), pos in thousandths of a row: 0..1000 a part of the

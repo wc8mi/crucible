@@ -34,6 +34,7 @@ codeplug. [Flash driver](../../platform/hrc7000/flash_spi0.c)
 | Settings ring (8 sectors) | `0x711000` |
 | Settings journal (2 sectors) | `0x719000` |
 | Satellite element snapshots (3 sectors when enabled) | `0x71B000` |
+| Power tuning records (1 sector, on a board with power tuning) | `0x71F000` |
 | Open-firmware flash image | `0x720000` |
 | Native codeplug (1 MiB) | `0xF00000` |
 
