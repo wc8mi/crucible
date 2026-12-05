@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 //
 // The open-firmware CPS protocol engine
 // (cps_openfw.h). Requests are assembled from the byte stream: the host link sees no USB packet boundaries, so a
@@ -168,7 +169,7 @@ void cps_openfw_vfo_overlay(uint32_t addr, uint8_t *buf, uint32_t len)
 	}
 }
 
-// A commit that changed the VFO A record (the CPS edited it): the VFO takes the new settings at the next boot
+// A commit that changed the VFO A record: use the new settings when the radio reloads the codeplug.
 void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 {
 	uint32_t v = map()->openfw_eeprom + EE_VFO_A;
@@ -182,6 +183,7 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 		return;		// unchanged (written back as read), or not a valid record
 	}
 	settings_t *st = settings_begin();
+	st->vfo_memory[0] = (radio_vfo_memory_t){ 0 };
 	st->vfo_rx_hz = ch.rx_hz;
 	st->vfo_tx_hz = ch.tx_hz;
 	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && CONFIG_VFO_DMR ? RADIO_MODE_DMR :
@@ -192,6 +194,7 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 	st->vfo_tx_tone = ch.tx_tone.value;
 	st->vfo_power = ch.power == CODEPLUG_POWER_DEFAULT ? SETTINGS_UNSET8 : ch.power;
 	settings_set_vfo_cc_ts(st, ch.color_code, ch.timeslot);
+	settings_vfo_imported();
 	settings_end(now_ms);
 }
 
@@ -441,10 +444,11 @@ static void cmd_write(void)
 			refuse();
 			return;
 		}
-		cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
 		// A settings area sector that would wipe or overwrite the radio's keys against the transfer rule (a tool
 		// without the area writes it 0xFF) is acknowledged and left as it is (codeplug-settings.md 6)
 		bool ok = codeplug_kv_commit(sector_addr, sector);
+		if (ok)
+			cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
 		drop_sector();
 		if (!ok) {
 			refuse();

@@ -18,6 +18,7 @@
 #include "radio/sigtone.h"	// SIG_STEPS
 #include "radio/tone_search.h"
 #include "radio/noise_floor.h"
+#include "radio/radio_vfo_memory.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -286,6 +287,14 @@ typedef struct {
 	uint8_t type;		// radio_req_type_t
 	int32_t arg;
 	uint32_t arg2;
+#if CONFIG_AIR
+	union {
+		radio_p25_settings_t p25;
+		radio_nxdn_settings_t nxdn;
+		radio_ysf_settings_t ysf;
+		radio_m17_settings_t m17;
+	} air_settings;	// RREQ_*_SET carries its own payload and VFO target (arg2)
+#endif
 } radio_req_t;
 
 #if CONFIG_DMR
@@ -361,6 +370,11 @@ typedef struct {
 	uint32_t vfo_talk_id;		// the DMR VFO's talk target (CONFIG_VFO_DMR), 0 = none chosen: talkgroup 9
 	bool vfo_talk_private;
 	uint8_t vfo_idx;		// which VFO the four above are: 0 or 1 (view.vfo_index)
+	uint32_t vfo_import_serial;	// the CPS VFO A settings read by the radio
+	radio_vfo_memory_t vfo_memory[CONFIG_DUAL_WATCH ? 2 : 1];
+#if CONFIG_AIR
+	uint32_t vfo_memory_generation[CONFIG_DUAL_WATCH ? 2 : 1];
+#endif
 #if CONFIG_DUAL_WATCH
 	radio_vfo_t vfo_other;		// the other VFO, swapped in by vfo_use
 #endif
@@ -756,7 +770,13 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
+#if CONFIG_AIR
+uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
+#endif
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+#if CONFIG_AIR
+// Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.
+#endif
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
 

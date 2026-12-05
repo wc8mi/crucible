@@ -59,9 +59,21 @@ _Static_assert(offsetof(settings_t, aprs_cp_freq) == 399, "upstream's APRS codep
 _Static_assert(offsetof(settings_t, aes_mi_res) + sizeof(uint32_t) == UPSTREAM_BYTES, "upstream's record ends after aes_mi_res");
 _Static_assert(offsetof(settings_t, mdc_id) == 464 && offsetof(settings_t, mdc_when) == 466, "MDC-1200 block (Crucible)");
 _Static_assert(offsetof(settings_t, sql_floor) == 468, "the squelch floors (Crucible)");
-_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(offsetof(settings_t, vfo_memory) == 472, "copied VFO settings start on page 2");
+_Static_assert(sizeof(radio_nxdn_memory_t) == 16 && sizeof(radio_p25_settings_t) == 16 &&
+	       sizeof(radio_ysf_settings_t) == 10 && sizeof(radio_m17_settings_t) == 12 &&
+	       sizeof(radio_vfo_memory_t) == 20, "copied VFO settings must have the same size in every build");
+_Static_assert(sizeof(settings_t) == 512, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+
+enum { VFO_MEMORY_PAGE = 2 };
+
+static uint16_t vfo_memory_stamp(uint32_t sequence)
+{
+	return 0x8000u | (sequence & 0x7FFFu);
+}
 
 static settings_t live;			// under the quick lock
+static uint32_t vfo_import_serial;	// CPS writes to VFO A, under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
 static settings_t before;		// live at settings_begin
 static bool have_flash;
@@ -465,7 +477,12 @@ settings_load_t settings_init(void)
 		uint16_t page1_bytes = 0;
 		// Second pass: each other page, the newest of it older than page 0 (an older firmware's save wrote
 		// page 0 alone: the page from before it, else the defaults)
+		bool same_save_stamp = false;
 		for (unsigned k = 1; k < SETTINGS_PAGES; k++) {
+			// A two-page save can follow a torn three-page save. The page 1 stamp says whether this save
+			// wrote a page 2, even when the torn page immediately precedes the committed ones in the ring.
+			if (k == VFO_MEMORY_PAGE && !same_save_stamp)
+				break;
 			bool found = false;
 			uint32_t qk = 0;
 			uint16_t sk = 0, lk = 0;
@@ -486,9 +503,15 @@ settings_load_t settings_init(void)
 			}
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
+				if (k == VFO_MEMORY_PAGE && (qk != seq0 - k || nk != page_len(k))) {
+					whole = false;
+					continue;
+				}
 				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
 				if (k == 1) {
 					page1_bytes = nk;
+					same_save_stamp = qk == seq0 - 1u && nk == page_len(k) &&
+							  live.vfo_memory_stamp == vfo_memory_stamp(seq0);
 				}
 				whole = whole && nk == page_len(k) && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
@@ -496,6 +519,7 @@ settings_load_t settings_init(void)
 				whole = false;
 			}
 		}
+		live.vfo_memory_stamp = 0;	// encoding only, never an in-memory setting
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
 		power_levels_check(&live);
 		aes_migration_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
@@ -618,6 +642,9 @@ settings_t *settings_begin(void)
 	return &live;
 }
 
+void settings_vfo_imported(void) { vfo_import_serial++; }
+uint32_t settings_vfo_import_serial(void) { return vfo_import_serial; }
+
 void settings_end(uint32_t now_ms)
 {
 	if (memcmp(&live, &before, sizeof(live)) != 0) {
@@ -703,19 +730,23 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 }
 
 // Every page, the last first and page 0 last: page 0's commit makes the set the one in force
-static bool save(const settings_t *s)
+static bool save(settings_t *s)
 {
 	bool ok = true;
+	// Ordinary VFO settings fit in the first two pages. Write the extra page only while it holds a copied channel.
+	unsigned pages = s->vfo_memory[0].mode || s->vfo_memory[1].mode ? SETTINGS_PAGES : VFO_MEMORY_PAGE;
 
 	storage_lock();
 	save_mask = 0;
-	for (unsigned k = SETTINGS_PAGES; ok && k-- > 0;) {
+	s->vfo_memory_stamp = pages == SETTINGS_PAGES ? vfo_memory_stamp(next_seq + pages - 1u) : 0;
+	for (unsigned k = pages; ok && k-- > 0;) {
 		ok = put_record((uint16_t)k, (const uint8_t *)s + k * SETTINGS_PAGE_BYTES, page_len(k));
 	}
 	if (ok) {
 		valid_mask = save_mask;
 		stats.seq = next_seq - 1u;
 	}
+	s->vfo_memory_stamp = 0;
 	save_mask = 0;
 	storage_unlock();
 	if (ok) {

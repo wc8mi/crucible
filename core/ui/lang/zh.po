@@ -426,6 +426,21 @@ msgid "VFO: no FM in this build"
 msgstr "VFO：本版本无 FM"
 
 #: core/ui/ui_app.c
+msgctxt "VFO_WHY_MODE_UNAVAILABLE"
+msgid "Mode unavailable"
+msgstr "模式不可用"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_TRUNKED_CHANNEL"
+msgid "Trunked channel"
+msgstr "集群信道"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_NXDN_RATE_UNAVAILABLE"
+msgid "NXDN rate unsupported"
+msgstr "不支持此 NXDN 速率"
+
+#: core/ui/ui_app.c
 msgctxt "VFO_WHY_OUTSIDE_BANDS"
 msgid "VFO: frequency outside its bands"
 msgstr "VFO：频率超出频段"

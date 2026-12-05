@@ -11,6 +11,7 @@
 #include "radio/radio_p25.h"
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "storage/storage.h"
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
@@ -84,6 +85,9 @@ static const radio_p25_settings_t defaults = {
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
 };
 static radio_p25_settings_t set;
+static radio_p25_settings_t *vfo_memory;
+static uint32_t vfo_target;
+static radio_p25_settings_t vfo_active;	// RAM-only edits also use this copy
 static p25_mem_t *mem;			// while running
 static radio_p25_stats_t stats;
 static p25_call_stats_t call_base;	// the call layer's counters when the engine started (they restart with it)
@@ -154,6 +158,7 @@ static void nogo_keep(p25_trunk_t *t)
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
+	radio_p25_use_vfo_memory(NULL, 0);
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
@@ -171,20 +176,51 @@ void radio_p25_seed(uint16_t nac, uint16_t tg)
 	set.unit_call = false;
 }
 
-void radio_p25_settings(radio_p25_settings_t *out)
+uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo)
+{
+	storage_quick_lock();
+	uint32_t target = vfo_target;
+	if (out != NULL)
+		*out = target != 0 ? (saved_vfo ? *vfo_memory : vfo_active) : set;
+	storage_quick_unlock();
+	return target;
+}
+
+void radio_p25_default_settings(radio_p25_settings_t *out)
 {
 	*out = set;
 }
 
-void radio_p25_set_settings(const radio_p25_settings_t *s)
+void radio_p25_use_vfo_memory(radio_p25_settings_t *memory, uint32_t target)
 {
-	set = *s;
-	set.rx_nac &= 0xFFFu;
-	set.tx_nac &= 0xFFFu;
-	set.unit_id &= 0xFFFFFFu;
-	set.tx_dst &= set.unit_call ? 0xFFFFFFu : 0xFFFFu;
-	if (set.talkaround > RADIO_P25_TA_OFF)
-		set.talkaround = RADIO_P25_TA_AUTO;
+	storage_quick_lock();
+	if (vfo_memory != memory || vfo_target != target) {
+		vfo_memory = memory;
+		vfo_target = target;
+		if (memory != NULL)
+			vfo_active = *vfo_memory;
+	}
+	storage_quick_unlock();
+}
+
+void radio_p25_set_settings(const radio_p25_settings_t *s, bool save_vfo)
+{
+	radio_p25_settings_t value = *s;
+	value.rx_nac &= 0xFFFu;
+	value.tx_nac &= 0xFFFu;
+	value.unit_id &= 0xFFFFFFu;
+	value.tx_dst &= value.unit_call ? 0xFFFFFFu : 0xFFFFu;
+	if (value.talkaround > RADIO_P25_TA_OFF)
+		value.talkaround = RADIO_P25_TA_AUTO;
+	storage_quick_lock();
+	if (vfo_memory != NULL) {
+		vfo_active = value;
+		if (save_vfo)
+			*vfo_memory = value;
+	} else {
+		set = value;
+	}
+	storage_quick_unlock();
 }
 
 // What PTT calls: talk group or unit dst
@@ -214,7 +250,7 @@ static void monitored(p25_engine_cfg_t *cfg)
 	}
 }
 
-void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)
+static void params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)
 {
 	p25_conv_cfg_t cc;
 
@@ -230,16 +266,21 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 		cfg->unit_id = (set.unit_id != 0 ? set.unit_id : cc.unit_id) & 0xFFFFFFu;
 		talk_lc(&cfg->tx_lc, cc.target_unit, cc.target);
 		cfg->talkaround = cc.talkaround;
-		monitored(cfg);
 		return;
 	}
-	cfg->rx_nac = set.rx_nac;
-	cfg->tx_nac = set.tx_nac;
-	cfg->rx_tgid = set.rx_tgid;
-	cfg->unit_id = (set.unit_id != 0 ? set.unit_id : p25_radio_unit_id(own_id)) & 0xFFFFFFu;
-	talk_lc(&cfg->tx_lc, set.unit_call, set.tx_dst);
-	cfg->talkaround = set.talkaround == RADIO_P25_TA_ON ||
-			  (set.talkaround == RADIO_P25_TA_AUTO && (ch->tx_hz == ch->rx_hz || ch->tx_hz == 0));
+	const radio_p25_settings_t *p = number == 0 && vfo_memory != NULL ? &vfo_active : &set;
+	cfg->rx_nac = p->rx_nac;
+	cfg->tx_nac = p->tx_nac;
+	cfg->rx_tgid = p->rx_tgid;
+	cfg->unit_id = (p->unit_id != 0 ? p->unit_id : p25_radio_unit_id(own_id)) & 0xFFFFFFu;
+	talk_lc(&cfg->tx_lc, p->unit_call, p->tx_dst);
+	cfg->talkaround = p->talkaround == RADIO_P25_TA_ON ||
+			  (p->talkaround == RADIO_P25_TA_AUTO && (ch->tx_hz == ch->rx_hz || ch->tx_hz == 0));
+}
+
+void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)
+{
+	params(ch, number, own_id, cfg);
 	monitored(cfg);
 }
 
@@ -253,6 +294,13 @@ static void cfg_settings(const p25_engine_cfg_t *c, radio_p25_settings_t *out)
 	out->unit_call = c->tx_lc.lcf == P25_LCF_UNIT;
 	out->tx_dst = out->unit_call ? c->tx_lc.dst : c->tx_lc.tgid;
 	out->unit_id = c->unit_id;
+}
+
+void radio_p25_memory_settings(const channel_t *ch, uint16_t number, uint32_t own_id, radio_p25_settings_t *out)
+{
+	p25_engine_cfg_t cfg;
+	params(ch, number, own_id, &cfg);
+	cfg_settings(&cfg, out);
 }
 
 bool radio_p25_in_force(radio_p25_settings_t *out)

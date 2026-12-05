@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
@@ -571,6 +572,7 @@ typedef struct {
 	uint8_t leds;		// RADIO_LED_* bits: what the radio core drives its LEDs to (board.power->led)
 	bool vfo;		// tuning a frequency by hand rather than a channel
 	uint8_t vfo_index;	// which VFO: 0, or 1 the second (dual watch gives each channel its own)
+	uint8_t vfo_profile;	// the selected VFO's copied channel mode + 1, even while viewing memory; 0 if none
 	uint16_t zone_index;
 	uint16_t zone_pos;	// position in the zone, 0-based
 	uint16_t zone_size;
@@ -822,12 +824,14 @@ void radio_req_satellite_squelch(uint8_t value);	// the Pass squelch setting (se
 typedef enum {
 	VFO_COPY_OK,
 	VFO_COPY_NO_VFO,	// the build has no VFO
-	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (CONFIG_VFO_FM / CONFIG_VFO_DMR)
+	VFO_COPY_NO_MODE,	// the firmware or board cannot run this mode
 	VFO_COPY_OUT_OF_BAND,	// a frequency outside the board's bands: the VFO can't hold it
 	VFO_COPY_ALREADY,	// already in the VFO (the VFO is not a channel)
+	VFO_COPY_CHANNEL_TYPE,	// the VFO cannot represent this kind of channel
+	VFO_COPY_NO_RATE,	// the board cannot run the channel's NXDN rate
 } radio_vfo_copy_t;
 // Whether the VFO can take ch (the channel on view); implemented in radio_sm.c, safe to call from any task
-radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo);
+radio_vfo_copy_t radio_vfo_copy_check(const radio_view_t *v);
 // The check on the shared view, then the request when it passes (the debug link); returns the check's answer
 radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact
@@ -866,9 +870,15 @@ void radio_req_tone_search(radio_tone_search_t cmd);
 // band, and for a mode the build, the board or the VFO doesn't have
 void radio_req_mode(uint8_t mode);
 #endif
+// An air settings request with no field mask applies the supplied settings in RAM.
+// For a saved edit, select the bytes of each changed field to preserve other queued edits.
+#define RADIO_AIR_FIELD(type, field) \
+	((uint16_t)(((1u << sizeof(((type *)0)->field)) - 1u) << offsetof(type, field)))
+#define RADIO_AIR_SELECTED	(1u << 16)	// follow the selected dual-watch pane
+#define RADIO_AIR_TEMPORARY	(1u << 17)	// a masked change to the active settings only
 #if CONFIG_P25
 // The P25 settings (RAM only, radio_p25.h): copied now, in force from the radio task's next turn
-void radio_req_p25_settings(const radio_p25_settings_t *s);
+void radio_req_p25_settings(const radio_p25_settings_t *s, uint32_t target, uint32_t edit);
 #if CONFIG_P25_PARROT
 bool radio_req_p25_parrot(uint8_t command, bool agc, int8_t target_dbfs);
 bool radio_req_codec_diagnostic(uint8_t command, bool agc, int8_t target_dbfs, uint8_t mode, bool dc);
@@ -877,18 +887,18 @@ uint8_t radio_p25_parrot_state(void);
 #endif
 #if CONFIG_NXDN
 // The NXDN settings (RAM only, radio_nxdn.h): the same
-void radio_req_nxdn_settings(const radio_nxdn_settings_t *s);
+void radio_req_nxdn_settings(const radio_nxdn_settings_t *s, uint32_t target, uint32_t edit);
 #endif
 #if CONFIG_YSF
 // The YSF settings (RAM only, radio_ysf.h): the same
-void radio_req_ysf_settings(const radio_ysf_settings_t *s);
+void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint32_t edit);
 // A room command to the node (docs/spec/ysf.md 9; YSF_WX_*: arg the room ID for CONNECT, the first entry for ALL,
 // text for SEARCH). Sent as a short transmission on a YSF channel, refused as PTT would be (view.tx_deny says why)
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 #endif
 #if CONFIG_M17
 // The M17 settings (RAM only, radio_m17.h): the same
-void radio_req_m17_settings(const radio_m17_settings_t *s);
+void radio_req_m17_settings(const radio_m17_settings_t *s, uint32_t target, uint32_t edit);
 #endif
 // A channel whose monitor key toggles digital monitor (the hear all latch) on its release instead of opening the
 // squelch while held: DMR, conventional NXDN and P25, and M17 (every CAN; ADR 009 3.3). The radio core and the UI

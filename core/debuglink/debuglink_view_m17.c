@@ -47,7 +47,7 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	// The settings in force (a stored channel's own while the engine runs, else the VFO's), then the VFO's
 	dl_text(t, "m17.run.can=%u\nm17.run.any=%u\nm17.run.dst=%s\n", m->run_can, (m->flags & RADIO_M17_ANY) != 0,
 		m->run_dst[0] != '\0' ? m->run_dst : "ALL");
-	radio_m17_settings(&s);
+	radio_m17_settings(&s, false);
 	dl_text(t, "m17.set.can=%u\nm17.set.any=%u\nm17.set.dst=%s\n", s.can, s.hear_any,
 		s.dest[0] != '\0' ? s.dest : "ALL");
 	radio_m17_stats(&c);

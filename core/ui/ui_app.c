@@ -1195,8 +1195,17 @@ static void copy_to_vfo(void)
 		ui_toast(TR(VFO_TOAST_ALREADY_IN_VFO, "Already in VFO"));
 		break;
 	case VFO_COPY_NO_MODE:
-		ui_toast(view->ch.mode == RADIO_MODE_DMR ? TR(WHY_VFO_NO_DMR_IN_BUILD, "VFO: no DMR in this build") :
-			TR(WHY_VFO_NO_FM_IN_BUILD, "VFO: no FM in this build"));
+		ui_toast(view->ch.kind == CODEPLUG_KIND_NONE && view->ch.mode == RADIO_MODE_DMR && !CONFIG_VFO_DMR ?
+			 TR(WHY_VFO_NO_DMR_IN_BUILD, "VFO: no DMR in this build") :
+			 view->ch.kind == CODEPLUG_KIND_NONE && view->ch.mode == RADIO_MODE_FM && !CONFIG_VFO_FM ?
+			 TR(WHY_VFO_NO_FM_IN_BUILD, "VFO: no FM in this build") :
+			 TR(VFO_WHY_MODE_UNAVAILABLE, "Mode unavailable"));
+		break;
+	case VFO_COPY_CHANNEL_TYPE:
+		ui_toast(TR(VFO_WHY_TRUNKED_CHANNEL, "Trunked channel"));
+		break;
+	case VFO_COPY_NO_RATE:
+		ui_toast(TR(VFO_WHY_NXDN_RATE_UNAVAILABLE, "NXDN rate unsupported"));
 		break;
 	case VFO_COPY_OUT_OF_BAND:
 		ui_toast(TR(VFO_WHY_OUTSIDE_BANDS, "VFO: frequency outside its bands"));

@@ -1966,13 +1966,14 @@ static void sim_vfo(bool on)
 	}
 }
 // board_tx_band on this file's writable board (board.h's inline one reads the const declaration)
-static int sim_tx_band(uint32_t hz)
+static int sim_band(uint32_t hz, bool tx)
 {
 	for (uint8_t i = 0; i < board.band_count; i++)
-		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz && board.bands[i].tx)
+		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz && (!tx || board.bands[i].tx))
 			return i;
 	return -1;
 }
+static int sim_tx_band(uint32_t hz) { return sim_band(hz, true); }
 // As the radio core (vfo_set_hz): a split keeps its offset within one transmit band, else it is simplex
 static void sim_vfo_rx(uint32_t hz)
 {
@@ -2011,12 +2012,24 @@ void radio_req_vfo_tx(uint32_t hz)
 // Copy to VFO as the radio core does (core/radio/radio_sm.c vfo_copy): what is in effect now is the VFO's own
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
+	const channel_t *ch = &v->ch;
+	if (!CONFIG_VFO_FM && !CONFIG_VFO_DMR)
+		return VFO_COPY_NO_VFO;
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
-	if (v->ch.mode == RADIO_MODE_DMR ? !CONFIG_VFO_DMR : !CONFIG_VFO_FM)
-		return VFO_COPY_NO_MODE;
-	if (v->ch.rx_hz < 136000000 || v->ch.rx_hz > 480000000 || (v->ch.rx_hz > 174000000 && v->ch.rx_hz < 400000000))
+	if (codeplug_kind_trunked(ch->kind))
+		return VFO_COPY_CHANNEL_TYPE;
+	if (sim_band(ch->rx_hz, false) < 0 || (ch->tx_hz && sim_band(ch->tx_hz, false) < 0))
 		return VFO_COPY_OUT_OF_BAND;
+	bool plain = ch->kind == CODEPLUG_KIND_NONE;
+	bool available = ch->mode == RADIO_MODE_FM ? plain && CONFIG_VFO_FM :
+		ch->mode == RADIO_MODE_DMR ? (plain || ch->kind == CODEPLUG_KIND_DMR_AES) && CONFIG_VFO_DMR :
+		ch->mode == RADIO_MODE_P25 ? (plain || ch->kind == CODEPLUG_KIND_P25) && CONFIG_P25 :
+		ch->mode == RADIO_MODE_NXDN ? (plain || ch->kind == CODEPLUG_KIND_NXDN) && CONFIG_NXDN :
+		ch->mode == RADIO_MODE_YSF ? (plain || ch->kind == CODEPLUG_KIND_YSF) && CONFIG_YSF :
+		ch->mode == RADIO_MODE_M17 ? (plain || ch->kind == CODEPLUG_KIND_M17) && CONFIG_M17 : false;
+	if (!available)
+		return VFO_COPY_NO_MODE;
 	if (view.scan == 3) {	// dual watch: a VFO the other channel isn't on
 		const ui_dual_ref_t *o = &sim_dual[!sim_sel];
 		uint8_t idx = view.vfo_index;
@@ -2024,7 +2037,8 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 	}
 	retune();
 	vfo_rx_hz = v->ch.rx_hz;
-	vfo_tx_hz = v->ch.tx_hz ? v->ch.tx_hz : v->ch.rx_hz;
+	bool simplex = ch->dmo && (ch->mode == RADIO_MODE_FM || ch->mode == RADIO_MODE_DMR);
+	vfo_tx_hz = ch->tx_hz && !simplex ? ch->tx_hz : ch->rx_hz;
 	vfo_bw = v->ch.bw;
 	vfo_mode = v->ch.mode;
 	if (v->ch.mode == RADIO_MODE_DMR) {
@@ -2032,7 +2046,7 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 		vfo_ts = v->ch.timeslot;
 		vfo_talk = v->dmr.target_id;
 		vfo_talk_private = v->dmr.target_private;
-	} else {
+	} else if (v->ch.mode == RADIO_MODE_FM) {
 		vfo_rx_tone = v->ch.rx_tone;
 		vfo_tx_tone = v->ch.tx_tone;
 	}
@@ -4796,7 +4810,8 @@ static bool run_token(char *t, char *err, size_t len)
 				if (*ch == '_')
 					*ch = ' ';
 		}
-		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
+		c.kind = strcmp(k, "trunk") == 0 ? CODEPLUG_KIND_P25_TRUNK :
+			 strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
 			 strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 : strcmp(k, "dstar") == 0 ? CODEPLUG_KIND_DSTAR :
 			 CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
