@@ -16,7 +16,9 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-MAXIMAL_SKIP += HOTSPOT SFR ZONE_SHARE
+# The hotspot's modes follow the hotspot (config/features.mk); the hotspot image (config/crucible-variants/hotspot.mk)
+# turns them on
+MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF SFR ZONE_SHARE
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 

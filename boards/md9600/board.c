@@ -175,6 +175,15 @@ const board_t board = {
 #if CONFIG_DEBUGLINK
 	.view_line = md9600_view_line,
 #endif
+#if CONFIG_HOTSPOT
+	// The hotspot's transmit guard (hardware-md9600.md 17): the core's defaults. The power and the duty limits are the
+	// user's to set and check for their own station (ADR 013 revision 2, R8)
+	.hotspot_power_cap = 64,
+	.hotspot_max_key_s = 180,
+	.hotspot_cooldown_s = 20,
+	.hotspot_duty_pct = 50,
+	.hotspot_duty_window_s = 600,
+#endif
 #if CONFIG_USB
 	.host_port = &usb_cdc_stream,
 #if CONFIG_NET_PPP

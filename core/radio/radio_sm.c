@@ -8664,7 +8664,7 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 }
 
 #if CONFIG_HOTSPOT
-// Leaving hotspot mode or retuning in the middle: the ID is cut
+// Leaving hotspot mode, retuning or a split role ending (RREQ_HS_CW_ABORT) in the middle: the ID is cut
 static void cw_abort(radio_sm_t *sm)
 {
 	if (sm->cw_phase != CW_OFF) {
@@ -11378,6 +11378,15 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_HS_LEAVE: hotspot_leave(sm, now_ms); break;
 #if CONFIG_HOTSPOT
 	case RREQ_HS_CWID: cw_start(sm, now_ms); break;
+	case RREQ_HS_CW_ABORT:
+		if (sm->cw_phase != CW_OFF) {
+			if (!sm->cw_sfr) {
+				cw_abort(sm);	// the hotspot's ID only; the repeater's own ID is cw_cancel's
+			}
+		} else if (radio_hs_cw_waiting()) {
+			radio_hs_cw_ended(false, 0);	// its RREQ_HS_CWID, queued before this one, never came: nothing holds
+		}
+		break;
 #endif
 #endif
 #if CONFIG_DMR_ROAMING
