@@ -19,6 +19,7 @@
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
 #   RFOUNDRY_CI_ALLOW_SKIP=1 tools/ci.sh   with crucible.toml: the HIL steps may skip without pytest and numpy
 #                                     (else the python step fails)
+#   RFOUNDRY_CI_OUT=build/ci-x tools/ci.sh   another build and log tree than build/ci (two runs side by side)
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
 #                               a configuration that failed keeps its tree to debug)
@@ -107,7 +108,7 @@ done
 [ -n "$ONLY" ] && [ -n "$PLATFORMS$TOOLCHAINS" ] && { echo "ci: --board excludes --platform and --toolchain" >&2; exit 2; }
 step() { case ",$STEPS," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)}
-OUT=build/ci
+OUT=${RFOUNDRY_CI_OUT:-build/ci}
 mkdir -p "$OUT"
 REPORT="$OUT/size-report.md"
 FAILED=""
