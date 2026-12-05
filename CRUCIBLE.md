@@ -115,11 +115,11 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
 Locally, `JOBS=8 python3 tools/crucible_ci.py` (Arm toolchain on `PATH`, Docker for C-SKY) runs it all on the build
-host: `tools/ci.sh` under uv for the Arm boards and every other step, and the C-SKY boards' firmware in
-`tools/docker/csky-toolchain/run.sh`, side by side in their own build trees (`build/ci`, `build/ci-csky`). It fails
-unless both pass and each board selected has an `ok` line (a bare ci.sh without `csky-elf-gcc` skips those boards and
-still prints "all checks passed"). Its options are ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints
-the two commands. Logs are in `build/crucible-ci/`. Listening tests on the radios go in the bring-up records
+host as three runs side by side, each in its own build tree: the checks (every `tools/ci.sh` step but firmware, under
+uv, `build/ci`), the Arm boards' firmware (`build/ci-arm`) and the C-SKY boards' firmware in
+`tools/docker/csky-toolchain/run.sh` (`build/ci-csky`). It fails unless all pass and each board selected has an `ok`
+line (a bare ci.sh without `csky-elf-gcc` skips those boards and still prints "all checks passed"). Its options are
+ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`. Listening tests on the radios go in the bring-up records
 (`tools/bringup.py`); recordings are never committed.
 
 **When to run what.** CI runs once per release, and a fix is checked where it is made (Dave, 2026-12-04):

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""Crucible's CI in one command: tools/ci.sh for the Arm boards and every other step, and the C-SKY boards' firmware
-in the toolchain container (tools/docker/csky-toolchain/run.sh), side by side, each in its own build tree
-(build/ci and build/ci-csky, RFOUNDRY_CI_OUT). About half the time of running them one after the other.
+"""Crucible's CI in one command, as three runs side by side, each in its own build tree (RFOUNDRY_CI_OUT):
+
+    checks  tools/ci.sh's steps other than firmware (registry, host, codeplug, python, licenses...), build/ci
+    arm     the firmware of the boards built natively, build/ci-arm
+    csky    the firmware of the C-SKY boards, in tools/docker/csky-toolchain/run.sh, build/ci-csky
 
     python3 tools/crucible_ci.py                    the release gate: every step, every board in crucible.toml
     python3 tools/crucible_ci.py --quick            default and maximal builds only
-    python3 tools/crucible_ci.py --board dm32,md9600 --steps firmware   a fix PR: the full matrix of the boards it touches
-    python3 tools/crucible_ci.py --dry-run ...      print the two commands, run nothing
+    python3 tools/crucible_ci.py --board a,b --steps host,python,firmware   a fix PR: the boards it touches
+    python3 tools/crucible_ci.py --dry-run ...      print the commands, run nothing
 
-Other tools/ci.sh options pass through. The Arm run goes through uv with pytest, pyserial and numpy (the HIL steps
-need them) unless --no-uv; put the Arm toolchain on PATH first. The run fails unless both runs pass AND each board
-selected has its "ci: ok <board> default" (or a variant) line: a run whose toolchain is missing skips its boards and
-still says "all checks passed". Logs: build/crucible-ci/arm.log and csky.log. CRUCIBLE.md "CI" says when to run what.
+Other tools/ci.sh options pass through. The checks and arm runs go through uv with pytest, pyserial and numpy (the
+HIL steps need them) unless --no-uv; put the Arm toolchain on PATH first. The run fails unless every run passes AND
+each board selected has a "ci: ok <board> <config>:" line: a run whose toolchain is missing skips its boards and still
+says "all checks passed". Logs: build/crucible-ci/<run>.log. CRUCIBLE.md "CI" says when to run what.
 """
 import os
 import re
@@ -33,7 +35,7 @@ def radios(root=ROOT):
 
 
 def platform(board, root=ROOT, depth=0):
-    """The board's PLATFORM from its board.mk, following an include of another board's (the DM-36's is the DM-32's)."""
+    """The board's PLATFORM from its board.mk, following an include of another board's board.mk."""
     with open(os.path.join(root, 'boards', board, 'board.mk')) as f:
         text = f.read()
     m = re.search(r'^\s*PLATFORM\s*:?=\s*(\S+)', text, re.MULTILINE)
@@ -75,32 +77,28 @@ def split_args(argv):
 
 
 def plan(boards, steps, rest, all_boards, platform_of, no_uv=False):
-    """The commands to run: [(name, argv, env extra, the boards it must report ok)]."""
+    """The runs: [(name, argv, env extra, the boards it must report ok)]."""
     sel = boards if boards is not None else all_boards
     unknown = [b for b in sel if b not in all_boards]
     if unknown:
         raise ValueError('not a Crucible radio: ' + ','.join(unknown))
-    firmware = steps is None or 'firmware' in steps
-    csky = [b for b in sel if platform_of(b) == CSKY_PLATFORM] if firmware else []
-    arm = [b for b in sel if b not in csky]
+    steps = steps if steps is not None else ci_steps()
+    uv = [] if no_uv else ['uv', 'run', '--no-project', '--with', 'pytest', '--with', 'pyserial', '--with', 'numpy']
+    board_arg = ['--board', ','.join(sel)] if boards is not None else []
     runs = []
-    arm_steps = steps
-    if csky and not arm:
-        # C-SKY boards only: the native run keeps the other steps and leaves firmware to the container
-        arm_steps = [s for s in (steps or ci_steps()) if s != 'firmware']
-    if arm or arm_steps:
-        cmd = ['tools/ci.sh'] + rest
-        if arm and (boards is not None or csky):
-            cmd += ['--board', ','.join(arm)]
-        if arm_steps is not None:
-            cmd += ['--steps', ','.join(arm_steps)]
-        if not no_uv:
-            cmd = ['uv', 'run', '--no-project', '--with', 'pytest', '--with', 'pyserial', '--with', 'numpy'] + cmd
-        runs.append(('arm', cmd, {}, arm if firmware and (arm_steps is None or 'firmware' in arm_steps) else []))
-    if csky:
-        inner = ' '.join(['RFOUNDRY_CI_OUT=build/ci-csky', 'tools/ci.sh', '--steps', 'firmware', '--board',
-                  ','.join(csky)] + [a for a in rest if a in ('--quick', '--matrix')])
-        runs.append(('csky', ['tools/docker/csky-toolchain/run.sh', 'sh', '-c', inner], {}, csky))
+    other = [s for s in steps if s != 'firmware']
+    if other:
+        runs.append(('checks', uv + ['tools/ci.sh'] + rest + board_arg + ['--steps', ','.join(other)], {}, []))
+    if 'firmware' in steps:
+        csky = [b for b in sel if platform_of(b) == CSKY_PLATFORM]
+        arm = [b for b in sel if b not in csky]
+        fw = ['--steps', 'firmware'] + [a for a in rest if a in ('--quick', '--matrix')]
+        if arm:
+            runs.append(('arm', uv + ['tools/ci.sh', '--board', ','.join(arm)] + fw,
+                         {'RFOUNDRY_CI_OUT': 'build/ci-arm'}, arm))
+        if csky:
+            inner = ' '.join(['RFOUNDRY_CI_OUT=build/ci-csky', 'tools/ci.sh', '--board', ','.join(csky)] + fw)
+            runs.append(('csky', ['tools/docker/csky-toolchain/run.sh', 'sh', '-c', inner], {}, csky))
     return runs
 
 
@@ -145,21 +143,23 @@ def run(argv):
 
 
 def self_test():
-    plat = {'db25d': 'hrc7000', 'dm32': 'hrc7000', 'dm1701': 'stm32f4', 'md9600': 'stm32f4'}.get
-    allb = ['db25d', 'dm1701', 'dm32', 'md9600']
+    plat = {'c1': CSKY_PLATFORM, 'c2': CSKY_PLATFORM, 'a1': 'stm32f4', 'a2': 'stm32f4'}.get
+    allb = ['c1', 'a1', 'c2', 'a2']
+    every = ci_steps()
     r = plan(None, None, [], allb, plat, no_uv=True)
-    assert [x[0] for x in r] == ['arm', 'csky'], r
-    assert r[0][1] == ['tools/ci.sh', '--board', 'dm1701,md9600'] and r[0][3] == ['dm1701', 'md9600'], r[0]
-    assert 'db25d,dm32' in r[1][1][-1] and r[1][3] == ['db25d', 'dm32'], r[1]
-    r = plan(['md9600'], ['firmware'], ['--quick'], allb, plat, no_uv=True)
-    assert len(r) == 1 and r[0][1] == ['tools/ci.sh', '--quick', '--board', 'md9600', '--steps', 'firmware'], r
-    r = plan(['dm32'], ['firmware'], [], allb, plat, no_uv=True)
-    assert [x[0] for x in r] == ['csky'] and r[0][3] == ['dm32'], r
-    r = plan(['dm32'], None, ['--quick'], allb, plat, no_uv=True)
-    assert [x[0] for x in r] == ['arm', 'csky'] and 'firmware' not in r[0][1][-1] and r[0][3] == [], r
-    assert '--quick' in r[1][1][-1]
+    assert [x[0] for x in r] == ['checks', 'arm', 'csky'], r
+    assert r[0][1] == ['tools/ci.sh', '--steps', ','.join(s for s in every if s != 'firmware')] and r[0][3] == [], r[0]
+    assert r[1][1] == ['tools/ci.sh', '--board', 'a1,a2', '--steps', 'firmware'] and r[1][3] == ['a1', 'a2'], r[1]
+    assert r[1][2] == {'RFOUNDRY_CI_OUT': 'build/ci-arm'}
+    assert r[2][1][-1] == 'RFOUNDRY_CI_OUT=build/ci-csky tools/ci.sh --board c1,c2 --steps firmware' and \
+        r[2][3] == ['c1', 'c2'], r[2]
+    r = plan(['a2'], ['firmware'], ['--quick'], allb, plat, no_uv=True)
+    assert len(r) == 1 and r[0][1] == ['tools/ci.sh', '--board', 'a2', '--steps', 'firmware', '--quick'], r
+    r = plan(['c2'], ['host', 'firmware'], ['--quick'], allb, plat, no_uv=True)
+    assert [x[0] for x in r] == ['checks', 'csky'] and r[0][1][-2:] == ['--steps', 'host'], r
+    assert r[0][1][:4] == ['tools/ci.sh', '--quick', '--board', 'c2'] and r[1][1][-1].endswith('--quick'), r
     r = plan(None, ['host', 'python'], [], allb, plat, no_uv=True)
-    assert len(r) == 1 and r[0][1] == ['tools/ci.sh', '--steps', 'host,python'] and r[0][3] == [], r
+    assert len(r) == 1 and r[0][1] == ['tools/ci.sh', '--steps', 'host,python'], r
     assert plan(None, None, [], allb, plat)[0][1][:2] == ['uv', 'run']
     try:
         plan(['x9'], None, [], allb, plat)
@@ -168,8 +168,8 @@ def self_test():
         pass
     assert split_args(['--board', 'a,b', '--quick', '--dry-run', '--steps', 'firmware']) == \
         (['a', 'b'], ['firmware'], ['--quick'], True, False)
-    log = 'ci: ok    dm32 default: 1 bytes\nci: skip  db25d: no csky-elf-gcc\n'
-    assert missing_ok(log, ['dm32', 'db25d']) == ['db25d']
+    log = 'ci: ok    c1 default: 1 bytes\nci: skip  c2: no csky-elf-gcc\n'
+    assert missing_ok(log, ['c1', 'c2']) == ['c2']
     assert all(platform(b) for b in radios())
     print('crucible ci: plan, arguments and ok-line checks passed')
     return 0
