@@ -413,6 +413,10 @@
 #ifndef CONFIG_M17_TX_CAPTURE
 #define CONFIG_M17_TX_CAPTURE		0
 #endif
+
+#ifndef CONFIG_M17_TX_RUMBLE_FILTER
+#define CONFIG_M17_TX_RUMBLE_FILTER	0
+#endif
 // D-STAR DV receive (core/dstar): the air profile, the header's code, its voice through MBE2400. Needs P25 and MBE2400
 #ifndef CONFIG_DSTAR
 #define CONFIG_DSTAR			0
@@ -751,6 +755,9 @@
 #endif
 #if CONFIG_M17_TX_CAPTURE && !CONFIG_M17
 #error "CONFIG_M17_TX_CAPTURE needs CONFIG_M17"
+#endif
+#if CONFIG_M17_TX_RUMBLE_FILTER && !CONFIG_M17
+#error "CONFIG_M17_TX_RUMBLE_FILTER needs CONFIG_M17"
 #endif
 #if CONFIG_DSTAR && !(CONFIG_P25 && CONFIG_MBE2400)
 #error "CONFIG_DSTAR needs CONFIG_P25 and CONFIG_MBE2400"
