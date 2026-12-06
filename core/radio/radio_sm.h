@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 David Behnke
 // The radio core's state machine, without the RTOS: it takes requests and the time, polls board.radio and keeps
 // the view. radio_task.c runs it in a task; the host tests run it against a fake board.
 #ifndef RADIO_SM_H
@@ -23,7 +24,6 @@
 #include "aprs/aprs.h"
 #endif
 #if CONFIG_DMR_ROAMING
-#include "radio/roam.h"
 #include "settings/settings.h"	// SETTINGS_ROAM_ZONE_BYTES
 #endif
 #if CONFIG_DMR_TRUNK

@@ -757,9 +757,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
 						  "dstar", "vprompt", "hotspot_air",
-#if CONFIG_DEBUGLINK_DMRIP
-						  "dmrip",
-#endif
+						  "dmrip", "roam_extra",
 };
 
 const char *debuglink_view_name(uint8_t section)
@@ -935,11 +933,16 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_HOTSPOT_AIR:
 		view_hotspot_air(t);
 		break;
-#if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:
+#if CONFIG_DEBUGLINK_DMRIP
 		debuglink_view_dmrip(t);
-		break;
+#else
+		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
+	case DL_VIEW_ROAM_EXTRA:
+		debuglink_view_roam_extra(v, t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);

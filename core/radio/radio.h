@@ -13,6 +13,9 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
+#if CONFIG_DMR_ROAMING
+#include "radio/roam.h"
+#endif
 // No satellite squelch in force: the radio's own (radio_view_t.sq_force, radio_satellite_tracking_view_t.squelch)
 #define RADIO_SAT_SQUELCH_NONE	0xFFu
 
@@ -316,8 +319,6 @@ typedef struct {
 #endif
 
 #if CONFIG_DMR_ROAMING
-#define RADIO_ROAM_SITES	16	// = ROAM_SITES_MAX (radio/roam.h)
-
 // Why roaming can't start a search now (docs/spec/dmr-roaming.md 4.3)
 typedef enum {
 	RROAM_BLOCK_NONE, RROAM_BLOCK_MODE, RROAM_BLOCK_HOTSPOT, RROAM_BLOCK_SCAN, RROAM_BLOCK_TX, RROAM_BLOCK_CALL,
@@ -348,15 +349,15 @@ typedef struct {
 // ... and the rest, for the debug link: radio_with_roam_detail, one copy (the view itself is copied by every task)
 typedef struct {
 	uint32_t searches, stays, aborts, probes, triggers;
-	uint16_t site_number[RADIO_ROAM_SITES];	// codeplug channel numbers
-	int16_t site_rssi[RADIO_ROAM_SITES];	// last measurement (the current site: its average), 0 = none
+	uint16_t site_number[ROAM_SITES_MAX];	// codeplug channel numbers
+	int16_t site_rssi[ROAM_SITES_MAX];	// last measurement (the current site: its average), 0 = none
 	// The survey (docs/spec/dmr-roaming.md 4.8 - 4.10)
 	uint32_t win_next_ms;	// ms until the next window, 0 = not known
 	uint32_t surveys, visits, cuts, beacons, confirms;
-	int16_t site_surv[RADIO_ROAM_SITES];	// the survey's average, 0 = none / not heard
-	uint16_t site_age_s[RADIO_ROAM_SITES];	// s since the survey measured it, 0xFFFF = never
-	uint32_t site_phase_ms[RADIO_ROAM_SITES];	// its last beacon's start in the interval (ms), UINT32_MAX = unknown
-	uint16_t site_fresh16;	// bit i: site i's survey data is fresh
+	int16_t site_surv[ROAM_SITES_MAX];	// the survey's average, 0 = none / not heard
+	uint16_t site_age_s[ROAM_SITES_MAX];	// s since the survey measured it, 0xFFFF = never
+	uint32_t site_phase_ms[ROAM_SITES_MAX];	// its last beacon's start in the interval (ms), UINT32_MAX = unknown
+	uint32_t site_fresh;	// bit i: site i's survey data is fresh
 } radio_roam_detail_t;
 #endif
 

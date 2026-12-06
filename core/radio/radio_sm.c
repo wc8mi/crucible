@@ -6472,9 +6472,9 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->cuts = r->cuts;
 	d->beacons = r->beacons;
 	d->confirms = r->confirms;
-	d->site_fresh16 = 0;
+	d->site_fresh = 0;
 	uint32_t period = (uint32_t)r->cfg.beacon_s * 1000u;
-	for (uint8_t i = 0; i < RADIO_ROAM_SITES; i++) {
+	for (uint8_t i = 0; i < ROAM_SITES_MAX; i++) {
 		const roam_site_t *s = &r->site[i];
 		bool here = i < sites;
 		uint32_t age = here && s->surv_ms != 0 ? (now_ms - s->surv_ms) / 1000u : 0xFFFFu;
@@ -6482,7 +6482,7 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 		d->site_age_s[i] = (uint16_t)(age > 0xFFFEu && age != 0xFFFFu ? 0xFFFEu : age);
 		d->site_phase_ms[i] = here && s->phase_ms != 0 && period != 0 ? s->phase_ms % period : UINT32_MAX;
 		if (here && roam_site_fresh(r, i, now_ms)) {
-			d->site_fresh16 |= (uint16_t)(1u << i);
+			d->site_fresh |= 1u << i;
 		}
 	}
 	v->zone_on = zone_on;
@@ -6500,7 +6500,7 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->aborts = r->aborts;
 	d->probes = r->probes;
 	d->triggers = r->triggers;
-	for (uint8_t i = 0; i < RADIO_ROAM_SITES; i++) {
+	for (uint8_t i = 0; i < ROAM_SITES_MAX; i++) {
 		d->site_number[i] = i < sites ? r->site[i].number : 0;
 		d->site_rssi[i] = i < sites ? r->site[i].rssi_dbm : 0;
 	}
@@ -6510,7 +6510,6 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 static void roam_rebuild(radio_sm_t *sm, uint32_t now_ms, bool user)
 {
 	roam_site_t sites[ROAM_SITES_MAX];
-	bool flagged[ROAM_SITES_MAX];
 	uint8_t n = 0;
 	int cur = -1;
 	channel_t here, ch;
@@ -6532,8 +6531,12 @@ static void roam_rebuild(radio_sm_t *sm, uint32_t now_ms, bool user)
 		if (!channel_read(sm->zone.channels[p], &ch)) {
 			continue;
 		}
-		any_flag |= ch.roam;
-		if (n >= ROAM_SITES_MAX || !roam_repeater(&ch)) {
+		if (ch.roam && !any_flag) {
+			// Once the zone uses the Roaming flag, discard the unflagged fallback list.
+			any_flag = true;
+			n = 0;
+		}
+		if (n >= ROAM_SITES_MAX || (any_flag && !ch.roam) || !roam_repeater(&ch)) {
 			continue;
 		}
 		roam_talk_of(&ch, &id, &priv);
@@ -6543,18 +6546,7 @@ static void roam_rebuild(radio_sm_t *sm, uint32_t now_ms, bool user)
 		memset(&sites[n], 0, sizeof(sites[n]));
 		sites[n].pos = p;
 		sites[n].number = sm->zone.channels[p];
-		flagged[n] = ch.roam;
 		n++;
-	}
-	if (any_flag) {
-		// The open-firmware Roaming flag narrows the zone to the flagged channels
-		uint8_t k = 0;
-		for (uint8_t i = 0; i < n; i++) {
-			if (flagged[i]) {
-				sites[k++] = sites[i];
-			}
-		}
-		n = k;
 	}
 	for (uint8_t i = 0; i < n; i++) {
 		if (sites[i].pos == sm->view.zone_pos) {

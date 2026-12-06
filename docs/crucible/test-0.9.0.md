@@ -68,3 +68,12 @@ the release/0.9.0 build.
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
 | 1 | u117 | Read the radio. In the editor's Keys section, set a side key's press to Scan and its hold to Monitor; set a home key if the radio has one. Review changes, Store in radio | Only the functions the radio's firmware offers are listed; Review shows the key changes. On the radio, Settings > Keys shows the same; the press starts a scan and the hold opens the squelch | `ui.screen`; `scan`; `monitor` | RX |
+
+## Any one radio: DMR roaming with 18 repeaters (u153)
+
+Use an 80-channel-format zone with 18 DMR repeater channels on the same contact. If the zone uses the Roaming flag,
+set it on all 18 channels. Leave **Wake probe** off.
+
+| # | Card | Do | Expect | Read after | Mark |
+|---|---|---|---|---|---|
+| 1 | u153 | Select the 18th channel. Open **Tools > Roaming** and turn on **Roam in this zone** | Roaming is active on the 18th channel. The view lists all 18 sites in zone order | `roam.sites` (18), `roam.home` (17), `site.17` in `roam_extra` | RX |
