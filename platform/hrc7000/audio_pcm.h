@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include "config.h"
 #include "hal_audio.h"
+#include "hal_radio.h"
 #include "modem/hrc7000/hrc7000.h"
 
 #if CONFIG_DMR
@@ -66,7 +67,7 @@ void hrc_audio_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, b
 // The FM mic level for Mic input auto (hal_radio_t.fm_mic_level), from the same mic PCM. HRC_FM_MIC_LEVEL is the hook
 // for a board's hal_radio_t, NULL in a build without the PCM stream or Mic input auto
 #if CONFIG_DMR && CONFIG_MIC_AUTO
-unsigned hrc_audio_pcm_fm_mic(uint32_t *power, uint16_t *peak);
+unsigned hrc_audio_pcm_fm_mic(hal_mic_level_t *level);
 #define HRC_FM_MIC_LEVEL	hrc_audio_pcm_fm_mic
 #else
 #define HRC_FM_MIC_LEVEL	NULL

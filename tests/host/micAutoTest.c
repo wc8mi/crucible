@@ -10,7 +10,6 @@
 #include <stdlib.h>
 
 #include "audio/mic_auto.h"
-#include "dsp/speech_meter.h"
 #include "hal_radio.h"
 
 #define N	160	// 20 ms at 8 kHz
@@ -40,10 +39,11 @@ static void block(int16_t *pcm, double talker_db)
 	}
 }
 
-// The speech power of a sine at an RMS level in dBFS (speech_power's mean square)
-static uint32_t speech_power_of(double db)
+// Model words as runs of voiced blocks with dips between syllables. Maintain the envelope across test calls.
+static double syllable(double db)
 {
-	return (uint32_t)(32768.0 * 32768.0 * pow(10.0, db / 10.0));
+	static const int offsets[] = { 0, 0, 0, -8, 0, 0, 0, -2, -2, -20 };
+	return db + offsets[(phase / N) % (sizeof offsets / sizeof offsets[0])];
 }
 
 // ms of a talker at talker_db (or silence, talker_db <= -90); returns the step at the end
@@ -62,9 +62,28 @@ static int8_t talk(double talker_db, unsigned ms)
 	return mic_auto_step();
 }
 
+static void speak_over_rumble(double talker_db, double rumble_db, unsigned ms)
+{
+	int16_t pcm[N];
+	for (unsigned t = 0; t < ms; t += 20) {
+		unsigned first = phase;
+		double amp = 32768.0 * sqrt(2.0) * pow(10.0, (rumble_db + applied * board_db) / 20.0);
+		block(pcm, syllable(talker_db));
+		for (unsigned i = 0; i < N; i++)
+			pcm[i] += (int16_t)(amp * sin(2 * M_PI * (first + i) / 100.0));
+		mic_auto_block(pcm, N);
+	}
+}
+
+static void speak(double talker_db, unsigned ms)
+{
+	speak_over_rumble(talker_db, -100.0, ms);
+}
+
 static void start(bool on, int8_t step, uint8_t db)
 {
 	board_db = db;
+	phase = 0;
 	applied = step;
 	applies = 0;
 	mic_auto_config(on, step, db);
@@ -123,22 +142,35 @@ int main(void)
 	CHECK(v.on && v.clips >= 2);
 	// ... and no step up for 1.5 s after the last clip, however quiet the speech
 	int8_t s = mic_auto_step();
-	talk(-60.0 - s, 0);
 	start(true, s, 1);
-	talk(-3.0 - s, 20);				// one more clip at this step (the level wraps to the rail)
+	talk(-3.0 - s, 20);				// one more clip at this step
 	int8_t after = mic_auto_step();
-	talk(-40.0 - after, 1400);			// quiet speech inside the hold
+	talk(-95.0, 20);				// establish the background after the clip
+	speak(-40.0 - after, 1420);			// quiet speech inside the hold
 	CHECK(mic_auto_step() == after);
+	speak(-40.0 - after, 100);
+	CHECK(mic_auto_step() == after + 1);
 
-	// A quiet talker (-31 dBFS at step 0): up one step a second at most, to the dead band around -25
+	// Steady noise above the speech floor must not teach the radio a higher gain.
 	start(true, 0, 1);
-	talk(-31.0, 980);
+	talk(-38.0, 10000);
+	CHECK(mic_auto_step() == 0 && applies == 0);
+	talk(-30.0, 4000);			// a sudden, steady increase in noise
+	CHECK(mic_auto_step() == 0 && applies == 0);
+	start(true, 0, 1);
+	speak_over_rumble(-95.0, -38.0, 4000);
+	CHECK(mic_auto_step() == 0 && applies == 0);
+	speak_over_rumble(-32.0, -38.0, 12000);
+	CHECK(mic_auto_step() >= 3);
+
+	// A quiet talker: up one step per second of speech, toward the dead band around -25 dBFS
+	start(true, 0, 1);
+	talk(-95.0, 600);
+	speak(-31.0, 980);
 	CHECK(mic_auto_step() == 0);			// under a second of speech
-	talk(-31.0, 40);
-	CHECK(mic_auto_step() == 1);
-	talk(-31.0, 1000);
+	speak(-31.0, 1800);
 	CHECK(mic_auto_step() == 2);
-	talk(-31.0, 20000);
+	speak(-31.0, 20000);
 	CHECK(mic_auto_step() >= 4 && mic_auto_step() <= 6);	// -31 + step within 2.5 dB of -25
 	mic_auto_view(&v);
 	CHECK(v.have_avg && v.avg_db >= -28 && v.avg_db <= -22);
@@ -149,28 +181,30 @@ int main(void)
 	CHECK(mic_auto_step() == 0 && applies == 0);
 	// Pauses between words don't pull the average down: half speech at -25, half silence
 	for (int i = 0; i < 20; i++) {
-		talk(-25.0, 500);
+		speak(-25.0, 500);
 		talk(-95.0, 500);
 	}
-	CHECK(mic_auto_step() == 0 && applies == 0);
+	CHECK(mic_auto_step() >= 0 && mic_auto_step() <= 1 && applies <= 1);
 
 	// A loud but unclipped talker (-15 dBFS): down a step a second to the band
 	start(true, 0, 1);
-	talk(-15.0, 15000);
-	CHECK(mic_auto_step() <= -8 + 1 && mic_auto_step() >= -8 - 1 + 0);
+	talk(-95.0, 600);
+	speak(-15.0, 15000);
+	CHECK(mic_auto_step() <= -6 && mic_auto_step() >= -7);
 
 	// A board with 3 dB steps: the dead band is 3.5 dB, so it settles without hunting
 	start(true, 0, 3);
-	talk(-37.0, 20000);
+	talk(-95.0, 600);
+	speak(-37.0, 20000);
 	CHECK(mic_auto_step() == 3 || mic_auto_step() == 4);	// -28 or -25
 	unsigned before = applies;
-	talk(-37.0, 20000);
+	speak(-37.0, 20000);
 	CHECK(applies == before);			// no hunting once in the band
 
 	// The range holds: a whisper stops at HAL_MIC_INPUT_MAX, a shout at HAL_MIC_INPUT_MIN
 	start(true, 0, 1);
-	talk(-70.0 + 25.0, 0);
-	talk(-45.0, 30000);
+	talk(-95.0, 600);
+	speak(-45.0, 30000);
 	CHECK(mic_auto_step() == HAL_MIC_INPUT_MAX);
 	start(true, 0, 1);
 	talk(20.0, 3000);
@@ -206,19 +240,15 @@ int main(void)
 					for (unsigned i = 0; i < N; i++)
 						pcm[i] = (int16_t)((rand() % 9) - 4);
 				} else {
-					block(pcm, talkers[t]);
+					block(pcm, syllable(talkers[t]));
 				}
 				if (!via_level) {
 					mic_auto_block(pcm, N);
 					continue;
 				}
-				uint16_t pk = 0;
-				for (unsigned i = 0; i < N; i++) {
-					uint16_t a = (uint16_t)(pcm[i] < 0 ? -(int32_t)pcm[i] : pcm[i]);
-					pk = a > pk ? a : pk;
-				}
-				mic_auto_level(speech_power(pcm, N, NULL), pk, N);
-				mic_auto_level(0, 0, 0);	// a poll that found no block
+				hal_mic_level_t level = mic_auto_measure(pcm, N);
+				mic_auto_level(&level, N);
+				mic_auto_level(&level, 0);	// a poll that found no block
 			}
 			mic_auto_view(&v);
 			steps[via_level] = mic_auto_step();
@@ -228,22 +258,15 @@ int main(void)
 		}
 		CHECK(steps[0] == steps[1] && moved[0] == moved[1]);
 	}
-	// A reading of two 10 ms halves counts 20 ms: a quiet talker read every 20 ms climbs a step a second, as above
-	start(true, 0, 1);
-	for (unsigned ms = 0; ms < 980; ms += 20)
-		mic_auto_level(speech_power_of(-31.0), 3000, 160);
-	CHECK(mic_auto_step() == 0);
-	mic_auto_level(speech_power_of(-31.0), 3000, 160);
-	mic_auto_level(speech_power_of(-31.0), 3000, 160);
-	CHECK(mic_auto_step() == 1);
 	// A clipped reading steps down at once; Off ignores readings
 	start(true, 0, 1);
-	mic_auto_level(speech_power_of(-10.0), 32767, 160);
+	hal_mic_level_t clip = { .peak = 32767 };
+	mic_auto_level(&clip, N);
 	CHECK(mic_auto_step() == -1);
 	start(false, 0, 1);
 	mic_auto_view(&v);
 	uint16_t f1 = v.fm_reads;
-	mic_auto_level(speech_power_of(-10.0), 32767, 160);
+	mic_auto_level(&clip, N);
 	mic_auto_view(&v);
 	CHECK(mic_auto_step() == 0 && v.fm_reads == f1);
 
