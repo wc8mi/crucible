@@ -472,6 +472,9 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 No **Power level** key and no emergency key by default. Give them to P1 or P2 in Settings > Keys (emergency on a
 hold), or change the power with **\***, **1**.
 
+For **Settings > Talk & listen > Mic test**, unplug the programming cable at the radio. The plug disconnects the
+built-in microphone.
+
 ### DM-32UV power levels
 
 Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
