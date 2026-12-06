@@ -133,5 +133,8 @@ Roaming moves the radio to the repeater with the best signal.
 2. Open **Tools > Roaming**.
 3. Select **Roam in this zone**.
 
+The radio uses the first 32 eligible sites in zone order. If any channel in the zone has the **Roaming** flag, only channels with the flag qualify.
+To use more than 16 sites, use a zone in the 80-channel format.
+
 **Tools > Roaming** also has **Roam now**, **Lock to this site** and **Site survey**.
 <!-- spec: docs/spec/dmr-roaming.md -->
