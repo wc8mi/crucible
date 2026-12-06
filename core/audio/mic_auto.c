@@ -20,8 +20,9 @@ static uint8_t step_db = 1;
 // The loop (audio task)
 static int16_t avg_q8;		// speech average, dBFS Q8 (log domain)
 static bool seeded;
-static uint32_t since_clip_ms = MIC_AUTO_CLIP_HOLD_MS;	// time since the latest clip
-static uint32_t since_down_ms = MIC_AUTO_CLIP_GAP_MS;	// ... and since the latest step down for one
+static uint32_t since_hot_ms = MIC_AUTO_PEAK_HOLD_MS;
+static uint32_t since_down_ms = MIC_AUTO_PEAK_GAP_MS;
+static uint32_t hot_ms;
 static uint32_t low_ms, high_ms;	// speech time under / over the dead band since the latest change
 // The view
 static int8_t view_avg;
@@ -48,8 +49,9 @@ void mic_auto_config(bool auto_on, int8_t start, uint8_t db)
 void mic_auto_begin(void)
 {
 	seeded = false;
-	since_clip_ms = MIC_AUTO_CLIP_HOLD_MS;
-	since_down_ms = MIC_AUTO_CLIP_GAP_MS;
+	since_hot_ms = MIC_AUTO_PEAK_HOLD_MS;
+	since_down_ms = MIC_AUTO_PEAK_GAP_MS;
+	hot_ms = 0;
 	low_ms = high_ms = 0;
 }
 
@@ -71,19 +73,24 @@ static void move(int d)
 // The loop on one measurement: ms of audio, its largest raw sample and its speech power (speech_power)
 static void feed(uint32_t ms, uint16_t peak, uint32_t power)
 {
-	if (since_clip_ms < MIC_AUTO_CLIP_HOLD_MS)
-		since_clip_ms += ms;
-	if (since_down_ms < MIC_AUTO_CLIP_GAP_MS)
+	if (since_hot_ms < MIC_AUTO_PEAK_HOLD_MS)
+		since_hot_ms += ms;
+	if (since_down_ms < MIC_AUTO_PEAK_GAP_MS)
 		since_down_ms += ms;
-	// Protect: the rail was reached, so no software gain after it repairs the block; one step down at once, and
-	// another each MIC_AUTO_CLIP_GAP_MS while it still clips (the step before needs the radio task to land)
-	if (peak >= MIC_AUTO_CLIP) {
+	bool clipped = peak >= MIC_AUTO_CLIP;
+	if (clipped)
 		STORE(clips, (uint16_t)(LOAD(clips) + 1u));
-		if (since_down_ms >= MIC_AUTO_CLIP_GAP_MS) {
+	if (peak < MIC_AUTO_PEAK)
+		hot_ms = 0;
+	else if (hot_ms < MIC_AUTO_PEAK_MS)
+		hot_ms += ms;
+	// React to actual clipping immediately. Leave headroom when quieter peaks persist across blocks.
+	if (clipped || hot_ms >= MIC_AUTO_PEAK_MS) {
+		if (since_down_ms >= MIC_AUTO_PEAK_GAP_MS) {
 			move(-1);
 			since_down_ms = 0;
 		}
-		since_clip_ms = 0;
+		since_hot_ms = 0;
 		return;
 	}
 	int16_t lvl = speech_level_q8(power);
@@ -102,7 +109,7 @@ static void feed(uint32_t ms, uint16_t peak, uint32_t power)
 	if (avg_q8 < target - w) {
 		high_ms = 0;
 		low_ms += ms;
-		if (low_ms >= MIC_AUTO_TRACK_MS && since_clip_ms >= MIC_AUTO_CLIP_HOLD_MS)
+		if (low_ms >= MIC_AUTO_TRACK_MS && since_hot_ms >= MIC_AUTO_PEAK_HOLD_MS)
 			move(+1);
 	} else if (avg_q8 > target + w) {
 		low_ms = 0;

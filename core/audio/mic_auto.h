@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Mic input Auto (docs/spec/radio-features.md 3.6, Mic input): a loop on the board's analog microphone input step
-// (hal_radio_t.mic_input) that runs while the radio transmits. A block that reached the ADC's rail steps
-// the gain down at once; speech that stays quiet or loud for a second moves it a step toward MIC_AUTO_TARGET_DB. The
+// (hal_radio_t.mic_input) that runs while the radio transmits. A clip lowers gain at once; sustained peaks near
+// the rail also lower it. Speech that stays quiet or loud for a second moves it a step toward MIC_AUTO_TARGET_DB. The
 // step it learns is kept (settings_t.mic_auto) so the next transmission, FM too, starts at the user's level. Each
 // voice path feeds it the raw mic, before any software gain, from its audio task; in FM, where no voice stream runs,
 // the radio task feeds it a board's measurement instead (hal_radio_t.fm_mic_level). It calls no RTOS and touches no
@@ -19,8 +19,10 @@
 #define MIC_AUTO_TARGET_DB	(-25)	// speech RMS at the mic input, dBFS
 #define MIC_AUTO_SPEECH_DB	(-48)	// a block at or above this RMS is speech; quieter ones move nothing
 #define MIC_AUTO_CLIP		32000u	// a sample at or above this reached the rail (TX_METER_CLIP)
-#define MIC_AUTO_CLIP_GAP_MS	60u	// between two steps down for clipping: the radio task's apply, no pumping
-#define MIC_AUTO_CLIP_HOLD_MS	1500u	// no step up this long after a clip
+#define MIC_AUTO_PEAK		23170u	// -3 dBFS peak, leaving room before clipping
+#define MIC_AUTO_PEAK_MS	40u	// ignore an isolated block below the clip threshold
+#define MIC_AUTO_PEAK_GAP_MS	60u	// give the radio task time to apply each reduction
+#define MIC_AUTO_PEAK_HOLD_MS	1500u	// no step up this long after a hot peak
 #define MIC_AUTO_TRACK_MS	1000u	// speech outside the dead band this long moves one step
 #define MIC_AUTO_AVG_SHIFT	4	// the speech average's weight, 1/16 a speech block
 
