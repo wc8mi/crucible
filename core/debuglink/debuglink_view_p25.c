@@ -19,9 +19,6 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_P25
 	dl_text(t, "p25.lookup.built=%u\np25.lookup.enabled=%u\n", CONFIG_P25_ID_LOOKUP,
 		CONFIG_P25_ID_LOOKUP && (SETTINGS_FIELD(caller_flags) & SETTINGS_CALLER_P25_DMR) != 0);
-#if CONFIG_P25_RX_SMOOTHING
-	dl_text(t, "p25v.smoothing=%u\n", (SETTINGS_FIELD(caller_flags) & SETTINGS_P25_RX_SMOOTHING) != 0);
-#endif
 #if CONFIG_P25_PARROT
 	p25_parrot_view_t pv;
 	p25VoiceParrotView(&pv);
