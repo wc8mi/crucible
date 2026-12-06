@@ -11,6 +11,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.9.0, not released yet
 
+- **DM-32UV and DM-36 power levels.** Both radios show **-L**, **L**, **M**, **H**, and **H+** on each band.
+  **L**, **M**, and **H** use the radio's own factory **Low**, **Mid**, and **High** drives. **-L** follows **L**
+  and **H+** follows **H** until tuned. The Codeplug Editor can tune all five power levels and all three
+  calibration rows at each frequency point. The radios store overrides separately from factory calibration.
+  **Guided calibration** uses a wattmeter and dummy load to set the five levels at an editable frequency, with
+  separate profiles for VHF and the lower and upper portions of 70 cm.
+
 - **Last caller scan display** (Regula u148). Settings > Display > Scan display offers **Traditional** and
   **Last caller**. Last caller keeps the most recent channel and digital caller visible while the zone scan
   continues. In either display, **# > Go to last heard channel** stops the scan and selects that channel.

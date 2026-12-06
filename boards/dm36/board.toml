@@ -16,7 +16,7 @@ hardware = "docs/spec/hardware-dm36.md"
 
 [hardware]
 bands = "136-174 / 400-470 MHz rated, UHF tuning to 480 MHz"
-power = "4.4 W VHF / 4.1 W UHF (FCC); the levels are the factory calibration's, checked on frequency at the lowest only"
+power = "4.4 W VHF / 4.1 W UHF (FCC); five relative levels derived from the factory calibration"
 display = "2.0 inch 240x320 color, ST7789-class"
 # Shared renderer; bezel-safe insets remain unverified.
 gallery = "240x320i10x5"
@@ -70,6 +70,12 @@ mem = "data"
 start = 0x6DC000
 end = 0x6E8000
 what = "sparse radio-owned sectors (hardware-dm36.md 10)"
+
+[[flash.protect]]
+mem = "data"
+start = 0x71F000
+end = 0x720000
+what = "power tuning records: the restore keeps the radio's own values (hardware-dm36.md 10.3)"
 
 [flash.bootloader]
 keys = "PTT and SK1 (the bottom side key)"	# confirmed on the owner's radio (2026-12-01)

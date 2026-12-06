@@ -28,15 +28,18 @@ DM32_PAT = $(HERE)dm32PaTuneTest.c $(HERE)../pa_tune_dm32.c $(ROOT)/drivers/cal/
 	$(CORE)/storage/record_sector.c $(HERE)../pa_tune_dm32.h $(HERE)../power_levels.h \
 	$(ROOT)/drivers/cal/baofeng/baofeng_cal.h $(ROOT)/hal/hal_pa_tune.h $(CORE)/storage/record_sector.h
 DM32_PAT_FLAGS = -I$(ROOT)/hal -I$(dir $<).. -Wshadow
-TESTS   += dm32PaTuneTest dm32PaTuneTestCap dm32PaTuneTestOff
+TESTS   += dm32PaTuneTest dm32PaTuneTestCap dm32PaTuneTestBench dm32PaTuneTestOff
 dm32PaTuneTest: $(DM32_PAT)
 	$(CC) $(CFLAGS) $(DM32_PAT_FLAGS) -o $@ $(filter %.c,$^)
 dm32PaTuneTestCap: $(DM32_PAT)
 	$(CC) $(CFLAGS) -DTEST_CAP=1 -DDM32_PA_TUNE_MAX_VHF=180u -DDM32_PA_TUNE_MAX_UHF=170u $(DM32_PAT_FLAGS) -o $@ $(filter %.c,$^)
+dm32PaTuneTestBench: $(DM32_PAT)
+	$(CC) $(CFLAGS) -DDM32_PA_BENCH=1 $(DM32_PAT_FLAGS) -o $@ $(filter %.c,$^)
 dm32PaTuneTestOff: $(DM32_PAT)
 	$(CC) $(CFLAGS) -DCONFIG_PA_TUNE=0 $(DM32_PAT_FLAGS) -o $@ $(filter %.c,$^)
 
-run-boards:: dm32PaTuneTest dm32PaTuneTestCap dm32PaTuneTestOff
+run-boards:: dm32PaTuneTest dm32PaTuneTestCap dm32PaTuneTestBench dm32PaTuneTestOff
 	./dm32PaTuneTest
 	./dm32PaTuneTestCap
+	./dm32PaTuneTestBench
 	./dm32PaTuneTestOff

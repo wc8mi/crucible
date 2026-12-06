@@ -17,6 +17,7 @@
 
 import { h, button, download as saveFile } from "../flasher/dom.js";
 import { openModal } from "./modal.js";
+import { showCalibration } from "./pa_calibration.js";
 
 // The lowest value a row may hold: the band's min, and for the first row the radio's first_min where it tells one
 // (PATUNE INFO: the first row drives the lowest tuned level, which must drive over a fixed one under it)
@@ -34,15 +35,16 @@ export const rowUsed = (band, r) => !(band.unused || []).includes(r);
 // v the value, factory true when it is the factory's, prev the value of that row above, lo..hi the values that would
 // pass in that box with the rest as it is (lo > hi: none, a neighbor must move first). Rows no level uses are skipped
 // in the order: the radio doesn't compare them
-export function checkBand(band, factory, own) {
+export function checkBand(band, factory, own, unordered = []) {
 	const bad = new Map();
 	const at = (r, i) => own[r][i] ?? factory[r][i];
 	const num = (v) => Number.isInteger(v);
-	const above = (r) => { while (--r >= 0 && !rowUsed(band, r)); return r; };	// the row in use above r, -1: none
-	const below = (r) => { while (++r < factory.length && !rowUsed(band, r)); return r; };
+	const ordered = (r) => rowUsed(band, r) && !unordered.includes(r);
+	const above = (r) => { while (--r >= 0 && !ordered(r)); return r; };	// the row in use above r, -1: none
+	const below = (r) => { while (++r < factory.length && !ordered(r)); return r; };
 	const put = (r, i, why) => {
 		if (bad.has(`${r},${i}`)) return;
-		const a = above(r), z = below(r);
+		const a = ordered(r) ? above(r) : -1, z = ordered(r) ? below(r) : factory.length;
 		let lo = rowMin(band, r), hi = band.max;
 		if (a >= 0 && num(at(a, i))) lo = Math.max(lo, at(a, i) + 1);
 		if (z < factory.length && num(at(z, i))) hi = Math.min(hi, at(z, i) - 1);
@@ -56,7 +58,7 @@ export function checkBand(band, factory, own) {
 		for (let r = 0; r < factory.length; r++) {
 			const v = at(r, i), a = above(r);
 			if (factory[r][i] == null) put(r, i, "none");
-			else if (!rowUsed(band, r)) continue;
+			else if (!ordered(r)) continue;
 			else if (r === 0 && num(v) && v < rowMin(band, 0)) put(r, i, "first");
 			else if (a >= 0 && num(v) && num(at(a, i)) && v <= at(a, i)) put(r, i, "order");
 		}
@@ -131,22 +133,26 @@ export function fromFile(text, { info, data, board }) {
 	if (!f || typeof f !== "object" || f.format !== FILE_FORMAT) return { error: "file_bad" };
 	if (f.version !== FILE_VERSION) return { error: "file_version", params: { v: String(f.version) } };
 	if (f.board !== board) return { error: "file_board", params: { file: String(f.radio || f.board), board: String(board) } };
+	const fileRows = Array.isArray(f.rows) ? f.rows.length : 0;
+	const unordered = info.unordered || [];
+	const missing = info.rows.slice(fileRows).some((_, i) => !unordered.includes(fileRows + i));
 	// rows match by position, not by name: the firmware may rename a row ("25 W" became "H (25 W)") and a file from
 	// either firmware must still load. The row names in the file are for a person.
-	if (f.unit !== info.unit || !Array.isArray(f.rows) || f.rows.length !== info.rows.length ||
+	if (f.unit !== info.unit || !fileRows || fileRows > info.rows.length || missing ||
 	    !Array.isArray(f.bands) || f.bands.length !== info.bands.length) {
 		return { error: "file_shape" };
 	}
 	const own = [], differ = [];
 	for (let bi = 0; bi < info.bands.length; bi++) {
 		const b = info.bands[bi], fb = f.bands.find((x) => x && x.name === b.name);
-		if (!fb || !same(fb.hz, b.hz) || !tableOk(fb.own, info.rows.length, b.hz.length) ||
-		    !tableOk(fb.factory, info.rows.length, b.hz.length)) return { error: "file_shape" };
+		if (!fb || !same(fb.hz, b.hz) || !tableOk(fb.own, fileRows, b.hz.length) ||
+		    !tableOk(fb.factory, fileRows, b.hz.length)) return { error: "file_shape" };
 		const factory = data[bi].factory;
 		let n = 0;
 		fb.factory.forEach((r, ri) => r.forEach((v, i) => { if (v !== factory[ri][i]) n++; }));
 		if (n) differ.push({ band: bi, n });
-		own.push(fb.own.map((r, ri) => r.map((v, i) => (v === factory[ri][i] ? null : v))));
+		own.push([...fb.own.map((r, ri) => r.map((v, i) => (!unordered.includes(ri) && v === factory[ri][i] ? null : v))),
+			...data[bi].own.slice(fileRows).map((r) => [...r])]);
 	}
 	return { own, differ };
 }
@@ -155,7 +161,7 @@ export function fromFile(text, { info, data, board }) {
 // store(band, own) stores a band's own values; clear() removes them all; reload() reads every band again. Each returns
 // a promise and throws on a refusal: error(e) turns it into the text shown. radio: {board, name, firmware} for a saved
 // file; download(name, bytes) saves one
-export function patuneDialog({ info, data, t, store, clear, reload, error = (e) => String(e?.message || e),
+export function patuneDialog({ info, data, t, store, clear, reload, guide, error = (e) => String(e?.message || e),
 	radio = { board: "", name: "", firmware: "" }, download = saveFile }) {
 	const dlg = h("dialog", { class: "confirm editor-dialog patune-dialog" });
 	const heading = h("h2", {}, t("editor.patune.title"));
@@ -170,18 +176,29 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 	let edit = current.map((d) => d.own.map((r) => [...r]));
 	let band = Math.max(0, info.bands.findIndex((_, bi) => current[bi].own.some((r) => r.some((v) => v != null))));
 	let busy = false;
+	const unordered = info.unordered || [];
+	const points = info.levels === 5 && guide ? info.guided || [] : [];
+	let point = 0;
 
 	const say = (text, kind = "") => {
 		live.textContent = text || "";
 		live.className = `patune-live${kind ? ` notice ${kind}` : ""}`;
 	};
 
+	function guided() {
+		showCalibration({
+			dialog: dlg, body, acts, heading, points, guide, t, say, initial: point, benchMax: info.benchMax,
+			advanced: (selected) => { point = selected; table(); acts.firstElementChild?.focus(); },
+			reload: async () => { current = await reload(); },
+		});
+	}
+
 	// ---- 1. The warnings: nothing else until a person ticks that they understand them
 	function warnings() {
 		say("");
 		heading.textContent = t("editor.patune.title");
 		const ok = h("input", { type: "checkbox", id: "patune-ok" });
-		const go = button(t("editor.patune.continue"), () => table(), { primary: true, disabled: true });
+		const go = button(t("editor.patune.continue"), points.length ? guided : table, { primary: true, disabled: true });
 		ok.addEventListener("change", () => { go.disabled = !ok.checked; });
 		body.replaceChildren(
 			h("p", {}, t("editor.patune.intro")),
@@ -198,7 +215,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 		return ok;
 	}
 
-	// ---- 2. One band's table: factory and own value at each point, rows lowest drive first
+	// ---- 2. One band's table: factory and own value at each point
 	function bandState(bi) {
 		if (info.bands[bi].ignored) return "ignored";
 		return current[bi].own.some((r) => r.some((v) => v != null)) ? "own" : "factory";
@@ -207,8 +224,12 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 	// Built once for a band; typing updates the cells, the errors and Review in place, so focus and Tab stay where they
 	// are. A box holds only the person's own value (empty: factory), the factory value is under it
 	function table() {
-		heading.textContent = t("editor.patune.title");
+		heading.textContent = t(points.length ? "editor.patune.advanced" : "editor.patune.title");
 		const b = info.bands[band], d = current[band], own = edit[band];
+		const rows = info.rows.map((_, r) => r);
+		const usedRows = rows.filter((r) => rowUsed(b, r));
+		const singleRow = usedRows.length === 1 ? usedRows[0] : null;
+		const displayRows = singleRow == null ? rows : [singleRow, ...rows.filter((r) => r !== singleRow)];
 		const tabs = h("div", { class: "ed-tabs patune-bands", role: "tablist", "aria-label": t("editor.patune.band") },
 			...info.bands.map((x, bi) => h("button", { type: "button", role: "tab", "aria-selected": String(bi === band),
 				onclick: () => { band = bi; table(); } },
@@ -228,21 +249,28 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			input.addEventListener("input", () => {
 				const s = input.value.trim();
 				own[r][i] = s === "" ? null : /^\d+$/.test(s) ? Number(s) : NaN;
-				if (own[r][i] === f) own[r][i] = null;	// the factory value typed in is the factory value
+				if (!unordered.includes(r) && own[r][i] === f) own[r][i] = null;	// typing a raw factory value clears the override
 				update();
 			});
 			input.setAttribute("aria-describedby", desc);
+			const defaultKey = unordered.includes(r) ? "editor.patune.default_n" : "editor.patune.factory_n";
 			const td = h("td", { class: "patune-cell" }, input,
-				h("span", { class: "patune-f", id: `${id}-f` }, f == null ? t("editor.patune.no_factory") : t("editor.patune.factory_n", { n: f })));
+				h("span", { class: "patune-f", id: `${id}-f` }, f == null ? t("editor.patune.no_factory") : t(defaultKey, { n: f })));
 			cells.push({ r, i, td, input, used, desc });
 			return td;
 		};
+		const row = (r) => h("tr", rowUsed(b, r) ? {} : { class: "patune-unused" }, h("th", { scope: "row" }, info.rows[r],
+			rowUsed(b, r) ? null : h("span", { class: "patune-unused-tag" }, t("editor.patune.unused"))),
+			...b.hz.map((_, i) => cell(r, i)));
+		const group = (name, indices) => h("tbody", {},
+			h("tr", { class: "patune-group" }, h("th", { scope: "rowgroup", colspan: b.hz.length + 1 }, t(name))), ...indices.map(row));
+		const bodies = unordered.length ? [group("editor.patune.presets", unordered),
+			group("editor.patune.calibration_rows", displayRows.filter((r) => !unordered.includes(r)))] :
+			[h("tbody", {}, ...displayRows.map(row))];
 		const grid = h("table", { class: "patune-table" },
 			h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("editor.patune.row")),
 				...b.hz.map((hz) => h("th", { scope: "col" }, t("editor.patune.mhz", { mhz: mhz(hz) }))))),
-			h("tbody", {}, ...info.rows.map((name, r) => h("tr", rowUsed(b, r) ? {} : { class: "patune-unused" }, h("th", { scope: "row" }, name,
-				rowUsed(b, r) ? null : h("span", { class: "patune-unused-tag" }, t("editor.patune.unused"))),
-				...b.hz.map((_, i) => cell(r, i))))));
+			...bodies);
 		// the cells the radio would refuse, one line each: polite, it changes as the person types
 		const errHead = h("p", { class: "patune-bad-head" });
 		const errList = h("ul", { class: "patune-why" });
@@ -255,18 +283,39 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			if (file) loadText(await file.text());
 		});	// polite: it changes as the person types
 		// the scale helper: one row at a percentage of its factory values
-		const rowPick = h("select", { id: "patune-scale-row" },
-			...info.rows.map((n, r) => (rowUsed(b, r) ? h("option", { value: String(r) }, n) : null)).filter(Boolean));
+		const rowPick = singleRow == null ? h("select", { id: "patune-scale-row" },
+			...usedRows.map((r) => h("option", { value: String(r) }, info.rows[r]))) : null;
 		const pct = h("input", { type: "text", inputmode: "numeric", id: "patune-scale-pct", class: "patune-pct", value: "100", maxlength: "3" });
+		const minPct = 1, maxPct = 200;
+		let scaleFields;
+		if (rowPick) {
+			scaleFields = [h("label", { for: rowPick.id }, t("editor.patune.scale")), rowPick,
+				h("label", { for: pct.id }, t("editor.patune.scale_to")), pct, h("span", {}, "%")];
+		} else {
+			const label = t("editor.patune.drive_pct");
+			const slider = h("input", { type: "range", id: "patune-scale-slider", class: "patune-slider",
+				min: minPct, max: maxPct, value: "100", oninput: () => { pct.value = slider.value; } });
+			pct.setAttribute("aria-label", label);
+			pct.addEventListener("input", () => {
+				const p = Number(pct.value);
+				if (Number.isInteger(p) && p >= minPct && p <= maxPct) slider.value = String(p);
+			});
+			scaleFields = [h("label", { for: slider.id }, label), slider, pct];
+		}
 		const scale = button(t("editor.apply"), () => {
 			const p = Number(pct.value);
-			if (!Number.isInteger(p) || p < 1 || p > 200) return say(t("editor.patune.bad_pct"), "bad");
+			if (!Number.isInteger(p) || p < minPct || p > maxPct) return say(t("editor.patune.bad_pct"), "bad");
 			say("");
-			const r = Number(rowPick.value);
+			const r = singleRow ?? Number(rowPick.value);
 			own[r] = scaleRow(b, d.factory[r], p, r);
 			for (const c of cells) if (c.r === r) c.input.value = own[r][c.i] == null ? "" : String(own[r][c.i]);
 			update();
 		});
+		const scaleTools = h("div", { class: "patune-tools" }, ...scaleFields, scale,
+			button(t("editor.patune.band_factory"), () => {
+				edit[band] = d.factory.map((r) => r.map(() => null));
+				table();
+			}, { quiet: true }));
 		const fixed = new Set(info.fixed || []);
 		const levels = h("details", { class: "patune-levels" }, h("summary", {}, t("editor.patune.levels")),
 			h("p", { class: "small muted" }, t("editor.patune.levels_help")),
@@ -274,29 +323,30 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 				h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("editor.patune.level")),
 					...b.hz.map((hz) => h("th", { scope: "col" }, mhz(hz))))),
 				h("tbody", {}, ...d.levels.map((row, l) => h("tr", fixed.has(l) ? { class: "patune-fixed" } : {},
-					h("th", { scope: "row" }, String(l + 1),
+					h("th", { scope: "row" }, unordered.length === info.levels ? info.rows[unordered[l]] : String(l + 1),
 						fixed.has(l) ? h("span", { class: "patune-fixed-tag" }, t("editor.patune.fixed")) : null),
 					...row.map((v) => (v == null ? h("td", { class: "patune-notx" }, t("editor.patune.no_tx")) :
 						h("td", {}, String(v))))))))));
+		// Keep “5 W” and similar row names together in the note.
+		const unusedNote = b.unused?.length ? h("p", { class: "small muted patune-unused-note", id: "patune-unused-note" },
+			t("editor.patune.unused_note", { band: b.name, rows: b.unused.map((r) => info.rows[r].replace(/ /g, "\u00a0")).join(", ") })) : null;
 		body.replaceChildren(...[
 			tabs,
 			info.bands[band].ignored ? h("p", { class: "notice warn" }, t("editor.patune.ignored_help")) : null,
-			h("p", { class: "small" }, t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit }),
-				rowMin(b, 0) > b.min && rowUsed(b, 0) ? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
+			h("p", { class: "small" }, unordered.length ? t("editor.patune.presets_help", { min: b.min, max: b.max, unit: info.unit }) : singleRow == null
+				? t("editor.patune.how", { min: b.min, max: b.max, unit: info.unit })
+				: t("editor.patune.how_single", { band: b.name, row: info.rows[singleRow], min: rowMin(b, singleRow), max: b.max, unit: info.unit }),
+				singleRow == null && rowMin(b, 0) > b.min && rowUsed(b, 0)
+					? [" ", t("editor.patune.how_first", { row: info.rows[0], n: rowMin(b, 0) })] : null),
+			singleRow != null ? scaleTools : null,
 			fixed.size ? h("p", { class: "small muted patune-fixed-note" }, t("editor.patune.fixed_note",
 				{ levels: [...fixed].sort((x, y) => x - y).map((l) => String(l + 1)).join(", ") })) : null,
-			(b.unused || []).length ? h("p", { class: "small muted patune-unused-note", id: "patune-unused-note" }, t("editor.patune.unused_note",
-				{ band: b.name, rows: b.unused.map((r) => info.rows[r].replace(/ /g, "\u00a0")).join(", ") })) : null,	// "5 W" kept on one line
-			h("p", { class: "small muted" }, t("editor.patune.caption", { band: b.name })),
+			singleRow == null ? unusedNote : null,
+			unordered.length ? null : h("p", { class: "small muted" }, t("editor.patune.caption", { band: b.name })),
 			h("div", { class: "patune-scroll" }, grid),
+			singleRow != null ? unusedNote : null,
 			errBox,
-			h("div", { class: "patune-tools" },
-				h("label", { for: rowPick.id }, t("editor.patune.scale")), rowPick,
-				h("label", { for: pct.id }, t("editor.patune.scale_to")), pct, h("span", {}, "%"), scale,
-				button(t("editor.patune.band_factory"), () => {
-					edit[band] = d.factory.map((r) => r.map(() => null));
-					table();
-				}, { quiet: true })),
+			singleRow == null ? scaleTools : null,
 			h("div", { class: "patune-tools patune-file" },
 				h("span", { class: "patune-tools-head" }, t("editor.patune.file")),
 				button(t("editor.patune.save"), () => saveToFile(), { quiet: true }),
@@ -304,14 +354,15 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			levels,
 		].filter(Boolean));
 		const review = button(t("editor.patune.review", { n: 0 }), () => confirmStore(changes(current.map((x) => x.own), edit)), { primary: true });
-		const anyOwn = current.some((x) => x.own.some((r) => r.some((v) => v != null)));
+		const anyOwn = points.length > 0 || current.some((x) => x.own.some((r) => r.some((v) => v != null)));
 		acts.replaceChildren(
+			...(points.length ? [button(t("editor.patune.guide_title"), guided, { quiet: true })] : []),
 			button(t("editor.patune.all_factory"), () => confirmClear(), { quiet: true, disabled: !anyOwn }),
 			h("span", { class: "patune-gap" }),
 			button(t("editor.close"), () => dlg.close()), review);
 
 		function update() {
-			const bad = checkBand(b, d.factory, own);
+			const bad = checkBand(b, d.factory, own, unordered);
 			const lines = [];
 			for (const c of cells) {
 				const w = bad.get(`${c.r},${c.i}`);
@@ -350,7 +401,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 		return new Set(changes(current.map((x) => x.own), edit).map((c) => c.band));
 	}
 	function blocked(bi) {
-		return checkBand(info.bands[bi], current[bi].factory, edit[bi]).size > 0;
+		return checkBand(info.bands[bi], current[bi].factory, edit[bi], unordered).size > 0;
 	}
 
 	// One refused cell in words: where, what is wrong, and what would pass there
@@ -363,7 +414,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 			range: () => t("editor.patune.why_range", { cell: cellName, value, min: b.min, max: b.max }),
 			none: () => t("editor.patune.why_none", { cell: cellName, band: b.name }),
 			first: () => t("editor.patune.why_first", { cell: cellName, value, n: rowMin(b, 0), row: info.rows[r] }),
-			order: () => t("editor.patune.why_order", { cell: cellName, value, prev: w.prev, row: info.rows[info.rows.findLastIndex((_, x) => x < r && rowUsed(b, x))] }),
+			order: () => t("editor.patune.why_order", { cell: cellName, value, prev: w.prev, row: info.rows[info.rows.findLastIndex((_, x) => x < r && rowUsed(b, x) && !unordered.includes(x))] }),
 		}[w.why]();
 		if (w.why === "none") return say;
 		if (w.why === "unused") return `${say} ${t("editor.patune.fix_clear")}`;
@@ -420,11 +471,11 @@ export function patuneDialog({ info, data, t, store, clear, reload, error = (e) 
 	function confirmStore(ch) {
 		say("");
 		heading.textContent = t("editor.patune.review_title");
-		const val = (v, f) => (v == null ? t("editor.patune.factory_v", { n: f }) : String(v));
+		const val = (v, f, r) => (v == null ? t(unordered.includes(r) ? "editor.patune.default_n" : "editor.patune.factory_v", { n: f }) : String(v));
 		const items = ch.map((c) => {
 			const b = info.bands[c.band], f = current[c.band].factory[c.row][c.point];
 			return h("li", {}, t("editor.patune.change", { band: b.name, mhz: mhz(b.hz[c.point]), row: info.rows[c.row],
-				from: val(c.from, f), to: val(c.to, f) }));
+				from: val(c.from, f, c.row), to: val(c.to, f, c.row) }));
 		});
 		body.replaceChildren(
 			h("p", {}, t("editor.patune.review_intro", { n: ch.length })),

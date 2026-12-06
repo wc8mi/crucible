@@ -829,6 +829,11 @@ function openPowerTuning() {
 			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
 			const probe = c.probe || S.conn?.probe;
 			patuneDialog({ info, data, t, reload: read,
+				guide: {
+					read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),
+					test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
+					store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
+				},
 				radio: { board: probe?.board || c.radio.id, name: c.radio.name, firmware: probe?.version?.release || probe?.git || "" },
 				store: (b, own) => link.patuneSet(b, own).then(() => diag.note("power tuning stored", { band: info.bands[b].name })),
 				clear: () => link.patuneClear().then(() => diag.note("power tuning cleared")),
@@ -999,14 +1004,15 @@ async function connect() {
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
 		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses;
-		// &rows=unused: a band whose levels come from its top row only
+		// &rows=unused: a band whose levels come from its top row only; &guide=1: guided calibration
 		const patune = hash.startsWith("#sim-patune");
 		// &board=NAME: another radio (its debug link board name); &keys=N, &off=A,B: VERSION keys= and off=
 		const arg = (k) => hash.match(new RegExp(`[#&]${k}=([^&]*)`))?.[1];
-		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) : patune ? "MD-9600" : "DM-1701",
+		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) :
+			patune ? (arg("guide") === "1" ? "Baofeng DM-36" : "MD-9600") : "DM-1701",
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
 			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
-				unused: arg("rows") === "unused" ? UNUSED_ROWS : [] }) : null,
+				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1" }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
 			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });

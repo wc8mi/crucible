@@ -652,6 +652,12 @@
      "start": 7192576,
      "end": 7241728,
      "what": "sparse radio-owned sectors (hardware-dm36.md 10)"
+    },
+    {
+     "mem": "data",
+     "start": 7467008,
+     "end": 7471104,
+     "what": "power tuning records: the restore keeps the radio's own values (hardware-dm36.md 10.3)"
     }
    ],
    "keep_codec_supported": false,

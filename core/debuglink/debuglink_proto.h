@@ -134,6 +134,9 @@ enum {
 	DL_PATUNE_OP_CLEAR	= 3,	// none -> none: back to the factory values
 	DL_PATUNE_OP_COMMIT	= 4,	// band u8 -> none: store the band's held rows, all of them (bad argument: range,
 					// order or a row missing; refused: on air or not stored)
+	DL_PATUNE_OP_GUIDED_GET	= 5,	// point u8, Hz u32 -> Hz u32, max u16, flags u8, levels u16
+	DL_PATUNE_OP_GUIDED_TEST = 6,	// point u8, Hz u32, step u16, DMR u8 -> none; zero step cancels
+	DL_PATUNE_OP_GUIDED_SET	= 7,	// point u8, Hz u32, levels u16 -> none; all zero clears this point
 };
 
 // DL_CMD_SUPPORT operations (the only payload byte; docs/spec/debuglink.md 3.29)
