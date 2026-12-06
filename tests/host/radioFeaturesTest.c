@@ -51,7 +51,7 @@ static struct {
 	uint32_t rx_ms;		// when rx() last tuned
 	subtone_t rx_tone;
 	int rx_calls;
-	int tx_calls;
+	int tx_calls, tx_ptt_calls;
 	uint32_t tx_hz;
 	int tx_off_calls;
 	bool audio;
@@ -110,6 +110,11 @@ static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 	hw.tx_calls++;
 	hw.tx_hz = hz;
 	return true;
+}
+static bool r_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	hw.tx_ptt_calls++;
+	return r_tx(hz, bw, p, t);
 }
 static void r_tx_off(void) { hw.tx_off_calls++; hw.tone_hz = 0; hw.tail_on = false; }
 static bool r_tx_tail(bool on)
@@ -186,6 +191,7 @@ static void r_rx_sleep(bool sleep)
 }
 static const hal_radio_t fake_radio = {
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
+	.tx_ptt = r_tx_ptt,
 	.audio = r_audio, .tx_tone = r_tx_tone, .tx_dtmf = r_tx_dtmf, .rx_sleep = r_rx_sleep, .tx_tail = r_tx_tail,
 };
 static const hal_radio_t fake_radio_no_dtmf = {
@@ -4466,7 +4472,7 @@ static void test_vox(void)
 	CHECK(sm.view.state == RS_IDLE);
 	hw.mic = 70;				// threshold 100 - 8 x 5 = 60
 	run(100);
-	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_ptt_calls == 0);
 	hw.mic = 20;
 	run(900);
 	CHECK(sm.view.state == RS_TX);
@@ -4511,6 +4517,10 @@ static void test_vox(void)
 	CHECK(sm.view.state == RS_IDLE && !sm.view.vox_keyed);
 	hw.mic = 0;
 	chans[7].vox = false;
+	// A fresh operator PTT uses the board's trial hook. VOX and a PTT takeover did not.
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_ptt_calls == 1);
+	req(RREQ_PTT, 0);
 }
 
 static void set_batt_off(radio_settings_t *s) { s->battery_off_s = 60; }
