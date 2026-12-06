@@ -90,6 +90,46 @@ static void begin(void)
 	p25VoiceBegin(&vmem, P25_VOICE_PRIME, RX_AGC_P25);
 }
 
+#if CONFIG_P25_RX_SMOOTHING
+static void capture_smoothing(rx_agc_mode_t mode, bool on, bool toggle_midcall,
+			      int16_t pcm[P25_VOICE_FRAMES][AUDIO_BLOCK_SAMPLES])
+{
+	int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
+
+	p25VoiceEnd();
+	p25VoiceBegin(&vmem, P25_VOICE_PRIME, mode);
+	p25VoiceSetRxSmoothing(on);
+	hk->rx_start(NULL, NULL);
+	p25VoicePoll();
+	ldu(0);
+	for (int i = 0; i < P25_VOICE_LEAD; i++)
+		p25VoiceAudioBlock(mic, spk, NULL);
+	if (toggle_midcall)
+		p25VoiceSetRxSmoothing(!on);
+	for (int i = 0; i < P25_VOICE_FRAMES; i++)
+		p25VoiceAudioBlock(mic, pcm[i], NULL);
+	p25VoiceEnd();
+}
+
+static void testRxSmoothing(void)
+{
+	static int16_t off[P25_VOICE_FRAMES][AUDIO_BLOCK_SAMPLES], trial[P25_VOICE_FRAMES][AUDIO_BLOCK_SAMPLES];
+
+	capture_smoothing(RX_AGC_P25, false, false, off);
+	capture_smoothing(RX_AGC_P25, false, true, trial);
+	CHECK(memcmp(off, trial, sizeof off) == 0, "the switch changed P25 synthesis during a call");
+	capture_smoothing(RX_AGC_P25, true, false, trial);
+	CHECK(memcmp(off, trial, sizeof off) != 0, "the switch did not change P25 playback");
+	capture_smoothing(RX_AGC_P25, false, false, trial);
+	CHECK(memcmp(off, trial, sizeof off) == 0, "switching off did not restore the original P25 playback");
+
+	capture_smoothing(RX_AGC_YSF, false, false, off);
+	capture_smoothing(RX_AGC_YSF, true, false, trial);
+	CHECK(memcmp(off, trial, sizeof off) == 0, "the P25 switch changed YSF VW playback");
+	p25VoiceSetRxSmoothing(false);
+}
+#endif
+
 static void testPlayback(void)
 {
 	p25_voice_stats_t s;
@@ -1102,6 +1142,9 @@ int main(void)
 	p25VoiceInit(&audio);
 	hk = p25VoiceHooks();
 	testPlayback();
+#if CONFIG_P25_RX_SMOOTHING
+	testRxSmoothing();
+#endif
 	testBadAndOverflow();
 	testShortCallAndNewCall();
 	testCallSequenceWrap();

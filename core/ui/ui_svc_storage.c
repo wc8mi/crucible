@@ -31,6 +31,9 @@
 #include "hal_time.h"
 #include "config.h"
 #include "audio/rx_agc.h"
+#if CONFIG_P25_RX_SMOOTHING
+#include "p25/p25Voice.h"
+#endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
 #endif
@@ -425,6 +428,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return settings_updown_home_of(SETTINGS_FIELD(updown_home));
 	case UI_SET_P25_ID_LOOKUP:
 		return CONFIG_P25_ID_LOOKUP && (SETTINGS_FIELD(caller_flags) & SETTINGS_CALLER_P25_DMR) != 0;
+	case UI_SET_P25_RX_SMOOTHING:
+		return CONFIG_P25_RX_SMOOTHING && (SETTINGS_FIELD(caller_flags) & SETTINGS_P25_RX_SMOOTHING) != 0;
 	case UI_SET_LABEL_FIRST:
 		return (SETTINGS_FIELD(updown_home) & SETTINGS_HOME_LABEL_FIRST) != 0;
 	case UI_SET_LOW_BATTERY:
@@ -1093,6 +1098,15 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 						st->caller_flags & ~SETTINGS_CALLER_P25_DMR);
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_P25_RX_SMOOTHING
+	case UI_SET_P25_RX_SMOOTHING:
+		st = settings_begin();
+		st->caller_flags = (uint8_t)(value ? st->caller_flags | SETTINGS_P25_RX_SMOOTHING :
+						st->caller_flags & ~SETTINGS_P25_RX_SMOOTHING);
+		settings_end(hal_millis());
+		p25VoiceSetRxSmoothing(value != 0);
+		return true;
+#endif
 	case UI_SET_BRIGHTNESS:
 		st = settings_begin();
 		st->brightness = (uint8_t)(value < 10 ? 10 : value > 100 ? 100 : value);

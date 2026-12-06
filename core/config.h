@@ -387,6 +387,9 @@
 #ifndef CONFIG_P25_TX_AGC
 #define CONFIG_P25_TX_AGC 0
 #endif
+#ifndef CONFIG_P25_RX_SMOOTHING
+#define CONFIG_P25_RX_SMOOTHING 0
+#endif
 #ifndef CONFIG_P25_PARROT
 #define CONFIG_P25_PARROT 0
 #endif
@@ -478,7 +481,7 @@
 // Derived: the MBE core's per-frame options (core/mbe/mbe.h: MBE_UV_DENSITY, MBE_PHASE_REGEN) are built with a front
 // end that sets them. Another front end that sets them adds its switch here: without it the flags are not defined
 #ifndef CONFIG_MBE_OPTS
-#define CONFIG_MBE_OPTS			CONFIG_MBE2400
+#define CONFIG_MBE_OPTS			(CONFIG_MBE2400 || CONFIG_P25_RX_SMOOTHING)
 #endif
 // Derived: zone sharing carries channels of a kind and their systems (docs/spec/zone-share.md 4.2) in a build with a
 // mode's codec. Without it a share leaves channels of a kind out and refuses a record that has them
@@ -743,8 +746,8 @@
 #if CONFIG_MIC_AUTO && !(CONFIG_TX_MIC_LIMITER && CONFIG_RX_AGC)
 #error "CONFIG_MIC_AUTO needs CONFIG_TX_MIC_LIMITER and CONFIG_RX_AGC"
 #endif
-#if (CONFIG_P25_TX_AGC || CONFIG_P25_PARROT) && !CONFIG_P25
-#error "P25 input leveling and parrot need CONFIG_P25"
+#if (CONFIG_P25_TX_AGC || CONFIG_P25_RX_SMOOTHING || CONFIG_P25_PARROT) && !CONFIG_P25
+#error "P25 input leveling, RX smoothing, and parrot need CONFIG_P25"
 #endif
 #if CONFIG_TX_RUMBLE_FILTER && !(CONFIG_P25_TX_AGC && CONFIG_TX_DC_BLOCK)
 #error "CONFIG_TX_RUMBLE_FILTER needs CONFIG_P25_TX_AGC and CONFIG_TX_DC_BLOCK"

@@ -747,12 +747,12 @@ static void test_settings_caller_lookup(void)
 	boot();
 	settings_read(&s);
 	CHECK(s.caller_flags == 0);
-	settings_begin()->caller_flags = SETTINGS_CALLER_P25_DMR;
+	settings_begin()->caller_flags = SETTINGS_CALLER_P25_DMR | SETTINGS_P25_RX_SMOOTHING;
 	settings_end(1);
 	CHECK(settings_flush());
 	boot();
 	settings_read(&s);
-	CHECK(s.caller_flags == SETTINGS_CALLER_P25_DMR);
+	CHECK(s.caller_flags == (SETTINGS_CALLER_P25_DMR | SETTINGS_P25_RX_SMOOTHING));
 	settings_begin()->caller_flags = 0;
 	settings_end(2);
 	CHECK(settings_flush());

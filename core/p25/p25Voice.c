@@ -75,6 +75,9 @@ static uint8_t cb_lead;			// silent blocks left before the first frame plays
 static uint8_t prime = P25_VOICE_PRIME;	// p25VoiceBegin: frames queued before playback starts
 static rx_agc_mode_t agc_mode = RX_AGC_P25;	// p25VoiceBegin: whose receive AGC settings apply
 static uint32_t cb_call_frames;
+#if CONFIG_P25_RX_SMOOTHING
+static bool rx_smoothing;
+#endif
 
 #if CONFIG_RX_AGC
 static rx_agc_t agc;
@@ -202,7 +205,7 @@ static void silence(int16_t *spk)
 }
 
 // The receive decoder in force: full rate, or 2400 bit/s for p25VoiceBegin2400. frame NULL: none came in time
-static void dec_init(void)
+static void dec_init(bool new_call)
 {
 #if CONFIG_MBE2400
 	if (use2400) {
@@ -210,7 +213,15 @@ static void dec_init(void)
 		return;
 	}
 #endif
+#if CONFIG_P25_RX_SMOOTHING
+	bool phase_regen = new_call ? agc_mode == RX_AGC_P25 && LOAD(rx_smoothing) : dec.s->phase_regen;
+#else
+	(void)new_call;
+#endif
 	imbe_dec_init(&dec);
+#if CONFIG_P25_RX_SMOOTHING
+	dec.s->phase_regen = phase_regen;
+#endif
 }
 
 static int dec_frame(const uint8_t *frame, uint8_t errs, int16_t *spk)
@@ -246,7 +257,7 @@ static void rx_block(int16_t *spk)
 		cb_lead = 0;
 		cb_call_frames = 0;
 		stats.rx_peak = 0;
-		dec_init();
+		dec_init(true);
 	}
 	// Drop entries of earlier calls
 	uint8_t t = rx_tail, h = LOAD(rx_head);
@@ -801,7 +812,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		if ((cb_tx_gen & 1u) != 0) {
 			// The encoder used the decoder's prediction state: a call still coming in starts from none
 			cb_tx_gen = g;
-			dec_init();
+			dec_init(false);
 		}
 		rx_block(spk);
 	}
@@ -1050,6 +1061,10 @@ void p25VoiceTx(bool on)
 		stream_start();
 	}
 }
+
+#if CONFIG_P25_RX_SMOOTHING
+void p25VoiceSetRxSmoothing(bool on) { STORE(rx_smoothing, on); }
+#endif
 
 void p25VoiceSetTxTarget(uint16_t rms) { STORE(tx_target, rms); }
 bool p25VoiceAgc(void) { return CONFIG_P25_TX_AGC && LOAD(tx_target) != 0; }
