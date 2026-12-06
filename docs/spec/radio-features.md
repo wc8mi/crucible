@@ -150,8 +150,8 @@ A zone scan keeps the latest confirmed hold in `radio_view_t.scan_heard`: the st
 position, the channel name, and any digital caller data. It records the hold after the mixed-frequency check and
 can update the caller as more metadata arrives. The next scan clears the record. `RSCAN_LAST_HEARD` checks the
 position against the stored number, then stops and selects that channel for receive. The request requires both
-an active zone scan and a recorded channel. The Last caller display shows the **# 4 Last heard** shortcut once
-a recorded channel is available.
+an active zone scan and a recorded channel. The Last caller display shows the shortcut once a recorded channel
+is available. The hint uses the board's context key label when it has one.
 
 The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
 work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while

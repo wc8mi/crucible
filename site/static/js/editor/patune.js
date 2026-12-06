@@ -87,7 +87,7 @@ export function changes(before, after) {
 	return out;
 }
 
-const mhz = (hz) => (hz / 1e6).toFixed(hz % 1e5 ? 2 : 1);
+const mhz = (hz) => (hz / 1e6).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
 
 export const FILE_FORMAT = "crucible-power-tuning";
 export const FILE_VERSION = 1;
@@ -202,6 +202,12 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 			Math.abs(hz - reference) < Math.abs(b.hz[best] - reference) ? i : best, 0);
 	}
 
+	function selectBand(next) {
+		if (next === band) return;
+		band = next;
+		factoryPoint = referencePoint(info.bands[band]);
+	}
+
 	// Radios without temporary tests use the same stored overrides as the advanced table.
 	// Guide the user through one factory frequency at a time and keep the existing review and write step.
 	function guidedRows() {
@@ -217,8 +223,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 			} }, ...values.map(([value, label]) => h("option", { value, selected: value === selected }, label)));
 			return select;
 		};
-		const bandInput = choices("guide-factory-band", info.bands.map((x, n) => [n, x.name]), band,
-			(n) => { band = n; factoryPoint = referencePoint(info.bands[n]); });
+		const bandInput = choices("guide-factory-band", info.bands.map((x, n) => [n, x.name]), band, selectBand);
 		const frequency = choices("guide-factory-point", b.hz.map((hz, n) => [n, mhz(hz)]), i, (n) => { factoryPoint = n; });
 		const row = choices("guide-factory-row", available.map((n) => [n, info.rows[n]]), r, (n) => { factoryRow = n; });
 		const review = button(t("editor.patune.review", { n: 0 }),
@@ -263,12 +268,19 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 		function updateReview() {
 			const pending = pendingBands();
 			const n = changes(current.map((x) => x.own), edit).length;
-			const bad = r == null ? null : checkBand(b, d.factory, own, unordered).get(`${r},${i}`);
 			const blockedBands = [...pending].filter(blocked);
 			review.textContent = t("editor.patune.review", { n });
 			review.disabled = !n || blockedBands.length > 0;
-			problems.textContent = bad && pending.has(band) ? why(b, r, i, bad) :
-				blockedBands.length ? t("editor.patune.bad_other", { bands: blockedBands.map((bi) => info.bands[bi].name).join(", ") }) : "";
+			problems.textContent = "";
+			if (blockedBands.length) {
+				const bi = blockedBands.includes(band) ? band : blockedBands[0];
+				const invalidBand = info.bands[bi];
+				const errors = checkBand(invalidBand, current[bi].factory, edit[bi], unordered);
+				const selected = `${r},${i}`;
+				const location = bi === band && errors.has(selected) ? selected : errors.keys().next().value;
+				const [row, point] = location.split(",").map(Number);
+				problems.textContent = why(invalidBand, row, point, errors.get(location));
+			}
 			problems.hidden = !problems.textContent;
 		}
 		say("");
@@ -281,6 +293,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 			h("label", { for: frequency.id }, t("editor.patune.guide_frequency")), frequency,
 			h("p", {}, t("editor.patune.guide_setup_radio")),
 			...controls, problems,
+			h("p", { class: "small" }, t("editor.patune.guide_factory_level")),
 			h("p", { class: "small" }, t("editor.patune.guide_factory_measure")));
 		acts.replaceChildren(
 			button(t("editor.patune.advanced"), () => { table(); acts.firstElementChild?.focus(); }, { quiet: true }),
@@ -327,7 +340,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 		const displayRows = singleRow == null ? rows : [singleRow, ...rows.filter((r) => r !== singleRow)];
 		const tabs = h("div", { class: "ed-tabs patune-bands", role: "tablist", "aria-label": t("editor.patune.band") },
 			...info.bands.map((x, bi) => h("button", { type: "button", role: "tab", "aria-selected": String(bi === band),
-				onclick: () => { band = bi; table(); } },
+				onclick: () => { selectBand(bi); table(); } },
 				x.name, " ", h("span", { class: `patune-state patune-${bandState(bi)}` }, t(`editor.patune.state_${bandState(bi)}`)))));
 		const cells = [];
 		const cell = (r, i) => {
@@ -541,8 +554,8 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 		const pending = pendingBands();
 		const bad = edit.findIndex((_, bi) => pending.has(bi) && blocked(bi));
 		const changed = changes(current.map((x) => x.own), edit)[0]?.band ?? -1;
-		if (bad >= 0) band = bad;
-		else if (changed >= 0) band = changed;
+		if (bad >= 0) selectBand(bad);
+		else if (changed >= 0) selectBand(changed);
 		table();
 		const n = changes(current.map((x) => x.own), edit).length;
 		say(t(n ? "editor.patune.loaded" : "editor.patune.loaded_same", { n }), "ok");

@@ -2849,6 +2849,7 @@
  "editor.patune.advanced": "高级功率表",
  "editor.patune.guide_factory_reset": "使用出厂驱动值",
  "editor.patune.guide_factory_percent": "出厂驱动值的 {n}%",
+ "editor.patune.guide_factory_level": "在电台上设置功率档位。要查看各档的驱动值，请打开高级功率表，然后打开当前各功率档的驱动值。",
  "editor.patune.guide_factory_measure": "选择允许发射的出厂频率。保存调整后，用功率计测量功率。驱动值保持有效，直到再次调整或恢复出厂值。",
  "editor.patune.guide_title": "引导校准",
  "editor.patune.guide_back": "返回设置",

@@ -2849,6 +2849,7 @@
  "editor.patune.advanced": "Tabella di potenza avanzata",
  "editor.patune.guide_factory_reset": "Usa il livello di fabbrica",
  "editor.patune.guide_factory_percent": "{n}% del livello di fabbrica",
+ "editor.patune.guide_factory_level": "Imposta il livello di potenza sulla radio. Per vedere il pilotaggio di ogni livello, apri Tabella di potenza avanzata, poi Pilotaggio di ogni livello di potenza ora.",
  "editor.patune.guide_factory_measure": "Scegli una frequenza di fabbrica su cui puoi trasmettere. Dopo aver salvato una regolazione, misura la potenza con il wattmetro. Il livello resta attivo finché non lo cambi o ripristini il valore di fabbrica.",
  "editor.patune.guide_title": "Calibrazione guidata",
  "editor.patune.guide_back": "Torna alla configurazione",

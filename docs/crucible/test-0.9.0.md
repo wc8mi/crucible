@@ -22,8 +22,10 @@ rows of the 0.8.0 cards; this sheet adds the 0.9.0 cards only.
 
 ## DM-32 and DM-36 power tuning (u77)
 
-Confirm the editor reads the radio's factory values. The wattmeter measurements are follow-up checks.
-Use a wattmeter and a dummy load for those checks. Open **Codeplug Editor > Radio > Power tuning**.
+Open **Codeplug Editor > Radio > Power tuning**. Confirm that **Guided calibration** opens and reads the radio's
+factory values. Radios with a factory-point guide list the factory frequencies for each band.
+
+The measurements below are follow-up checks for the DM-32 and DM-36. Use a wattmeter and a dummy load.
 Start with factory defaults.
 
 | # | Do | Expect | Mark |
@@ -51,8 +53,8 @@ Use a zone with FM and DMR channels and leave Scan resume on Carrier.
 | # | Do | Expect | Mark |
 |---|---|---|---|
 | 1 | Check **Settings > Display > Scan display**, switch from **Traditional** to **Last caller**, then start a zone scan | Home shows **Scanning**. **# > 4** leaves the scan running and says **No calls heard yet**. Press **Back** to close the menu | RX |
-| 2 | Let the scan stop for an FM signal, then a DMR call. Wait for the scan to move on after each | The usual receive display appears during each call. **Last heard** then shows the FM channel on its own, or the DMR channel and caller. The footer shows **# 4 Last heard** | RX |
-| 3 | While it is checking other channels, press **# > 4**. Then start another zone scan | The radio stops on the recorded channel without transmitting. A new scan starts with an empty **Last heard** display and the jump unavailable | RX |
+| 2 | Let the scan stop for an FM signal, then a DMR call. Wait for the scan to move on after each | The usual receive display appears during each call. **Last heard** then shows the FM channel on its own, or the DMR channel and caller. The footer shows which key opens **Last heard** | RX |
+| 3 | While it is checking other channels, press the key shown by **Last heard**. Select **Go to last heard channel**. Then start another zone scan | The radio stops on the recorded channel without transmitting. A new scan starts with an empty **Last heard** display and the jump unavailable | RX |
 
 ## Any one radio: DMR talkgroups (u78, ADR 010)
 

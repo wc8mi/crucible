@@ -2849,6 +2849,7 @@
  "editor.patune.advanced": "Tabla de potencia avanzada",
  "editor.patune.guide_factory_reset": "Usar el nivel de fábrica",
  "editor.patune.guide_factory_percent": "{n}% del nivel de fábrica",
+ "editor.patune.guide_factory_level": "Ajusta el nivel de potencia en la radio. Para ver la excitación de cada nivel, abre Tabla de potencia avanzada y después Excitación de cada nivel de potencia ahora.",
  "editor.patune.guide_factory_measure": "Selecciona una frecuencia de fábrica en la que puedas transmitir. Después de guardar un ajuste, mide la potencia con el vatímetro. El nivel sigue activo hasta que lo cambies o restaures el valor de fábrica.",
  "editor.patune.guide_title": "Calibración guiada",
  "editor.patune.guide_back": "Volver a la configuración",

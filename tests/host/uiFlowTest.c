@@ -1106,7 +1106,7 @@ static const flow_t flows[] = {
 	{ "11 Last caller keeps the live digital call", "scandisplay:last ok 6 1 wait:2500", "rx:9991234,91,g",
 	  "shows=Q1ABC hides=Last_heard", 0, false },
 	{ "11 Last caller retains the digital caller during the sweep", "scandisplay:last ok 6 1 rx:9991234,91,g",
-	  "rxend scanhop:4 wait:2500", "shows=Last_heard shows=COUNTY_DMR shows=Q1ABC shows=#_4_Last_heard hides=County_fire pos=4", 0, false },
+	  "rxend scanhop:4 wait:2500", "shows=Last_heard shows=COUNTY_DMR shows=Q1ABC hides=County_fire pos=4", 0, false },
 	{ "11 Go to last heard stops on the recorded channel", "scandisplay:last ok 6 1 call:9991234,91,g scanhop:4",
 	  "ctx 4", "screen=home scanning=0 pos=3 tx=0", 2, false },
 	{ "11 A new zone scan clears the last caller", "scandisplay:last ok 6 1 call:9991234,91,g back",
@@ -2786,6 +2786,10 @@ static const flow_t flows_mono[] = {
 // DM-1701 key map only: the top side key, long waits
 static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
+#if CONFIG_SCAN && CONFIG_CHANNEL_LIST && CONFIG_DMR
+	{ "K Last caller shows the keypad shortcut", "scandisplay:last long:up call:9991234,91,g scanhop:4",
+	  "wait:2500", "shows=#_4_Last_heard scanning=1 pos=4", 0, false },
+#endif
 #if CONFIG_MIC_TEST
 	// The mic tester's figures and notes, on a display with room for them
 	{ "K mic test: figures and the paused receiver", "dlmode:dmr " MIC_TEST_OPEN, "mictest:good",
@@ -3305,6 +3309,12 @@ static const flow_t flows_p[] = {
 // lent back to Channels while it is on Volume. Set to another function, VOL keeps it and Knob sticky goes
 #if CONFIG_KEY_ASSIGN
 static const flow_t flows_d[] = {
+#if CONFIG_SCAN && CONFIG_CHANNEL_LIST && CONFIG_DMR
+	{ "D Last caller shows the panel key", "scandisplay:last long:up call:9991234,91,g scanhop:4",
+	  "wait:2500", "shows=P2_Last_heard scanning=1 pos=4", 0, false },
+	{ "D Last heard opens from P2", "scandisplay:last long:up call:9991234,91,g scanhop:4",
+	  "ctx down down down ok", "screen=home scanning=0 pos=3 tx=0", 5, false },
+#endif
 	{ "D Knob sticky shown with VOL on its default", "ok 7 8", "up", "focus=Knob_sticky knobsticky=0", 1, false },
 	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up up up up up", "focus=VOL_hold", 11, false },
 	{ "D VOL press: Volume", "softvol", "vol", "knobjob=1 toast=Knob:_Volume", 1, false },

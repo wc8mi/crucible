@@ -6884,14 +6884,19 @@ msgid "Last heard"
 msgstr "Última recepción"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_OPTIONS"
+msgid "# options  Back stop"
+msgstr "# opciones  Atrás parar"
+
+#: core/ui/ui_screens.c
 msgctxt "SCAN_HINT_LAST_HEARD"
 msgid "# 4 Last heard"
 msgstr "# 4 Última llamada"
 
 #: core/ui/ui_screens.c
-msgctxt "DUAL_HINT_OPTIONS"
-msgid "# options  Back stop"
-msgstr "# opciones  Atrás parar"
+msgctxt "SCAN_HINT_LAST_HEARD_MENU"
+msgid "# Last heard"
+msgstr "# Última llamada"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"
