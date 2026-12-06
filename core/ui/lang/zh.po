@@ -6886,6 +6886,11 @@ msgid "Last heard"
 msgstr "最后接收"
 
 #: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD"
+msgid "# 4 Last heard"
+msgstr "# 4 最近收到"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# 选项  返回 停止"

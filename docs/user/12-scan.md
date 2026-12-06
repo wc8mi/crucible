@@ -60,7 +60,8 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 **Settings > Display > Scan display** chooses what Home shows as a zone scan searches. **Traditional**, the default,
 shows the channel the receiver is checking. **Last caller** shows **Scanning** and keeps the last channel heard on
 screen after the scan moves on. FM shows the channel name. Digital calls also show the name, callsign, or ID when
-available. Home shows the usual receive screen while a call plays. Starting a new zone scan clears **Last heard**.
+available. Home shows the usual receive screen while a call plays. When Home shows **# 4 Last heard**, press **#**,
+then **4** to stop on that channel. Starting a new zone scan clears **Last heard**.
 
 <img src="../ux/screens/160x120i5/scan_last_caller.png" width="200" alt="Last caller display after a DMR call">
 

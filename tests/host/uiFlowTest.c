@@ -1106,7 +1106,7 @@ static const flow_t flows[] = {
 	{ "11 Last caller keeps the live digital call", "scandisplay:last ok 6 1 wait:2500", "rx:9991234,91,g",
 	  "shows=Q1ABC hides=Last_heard", 0, false },
 	{ "11 Last caller retains the digital caller during the sweep", "scandisplay:last ok 6 1 rx:9991234,91,g",
-	  "rxend scanhop:4 wait:2500", "shows=Last_heard shows=COUNTY_DMR shows=Q1ABC hides=County_fire pos=4", 0, false },
+	  "rxend scanhop:4 wait:2500", "shows=Last_heard shows=COUNTY_DMR shows=Q1ABC shows=#_4_Last_heard hides=County_fire pos=4", 0, false },
 	{ "11 Go to last heard stops on the recorded channel", "scandisplay:last ok 6 1 call:9991234,91,g scanhop:4",
 	  "ctx 4", "screen=home scanning=0 pos=3 tx=0", 2, false },
 	{ "11 A new zone scan clears the last caller", "scandisplay:last ok 6 1 call:9991234,91,g back",

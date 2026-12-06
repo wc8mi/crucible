@@ -3655,7 +3655,9 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 			call_line(L->small, y, caller, ui_col.fg);
 	}
 	ui_draw_banner(s);
-	ui_draw_bottom(s, s->locked ? home_hint(v, s) : TR(DUAL_HINT_OPTIONS, "# options  Back stop"));
+	const char *hint = v->scan_heard.number ? TR(SCAN_HINT_LAST_HEARD, "# 4 Last heard") :
+		TR(DUAL_HINT_OPTIONS, "# options  Back stop");
+	ui_draw_bottom(s, s->locked ? home_hint(v, s) : hint);
 }
 #endif
 
