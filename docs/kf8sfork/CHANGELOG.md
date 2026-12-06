@@ -18,6 +18,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   **Guided calibration** uses a wattmeter and dummy load to set the five levels at an editable frequency, with
   separate profiles for VHF and the lower and upper portions of 70 cm.
 
+- **Transmit microphone audio.** Mic test reads the handheld microphone on the DM-32UV and DM-36. Mic input auto
+  uses speech level to raise gain for quiet voices and reduces gain promptly when the input clips. P25 and YSF VW
+  filter low-frequency rumble before the vocoder with Digital AGC TX on.
+
 - **Last caller scan display** (Regula u148). Settings > Display > Scan display offers **Traditional** and
   **Last caller**. Last caller keeps the most recent channel and digital caller visible while the zone scan
   continues. In either display, **# > Go to last heard channel** stops the scan and selects that channel.
