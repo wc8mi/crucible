@@ -2815,6 +2815,7 @@
  "screen.p25_parrot_report": "P25 校准建议",
  "screen.p25_parrot_speech": "P25 校准麦克风测量",
  "screen.p25_parrot_gain": "P25 校准增益与限幅",
+ "screen.p25_rx_smoothing": "实验性 P25 接收语音平滑",
  "screen.mic_test": "麦克风测试：等待说话",
  "screen.mic_test_good": "麦克风测试：语音电平合适",
  "screen.mic_test_quiet": "麦克风测试：太小，增大麦克风增益",

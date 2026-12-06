@@ -141,6 +141,12 @@ spec = "docs/spec/p25.md"
 source = ["core/dsp/rumble_filter.h", "core/p25/p25Voice.c", "core/mbe/mbe_est.c"]
 manual = "Play clean speech and the same speech mixed with car cabin noise into the mic at a fixed volume. Compare P25 recordings on a bench receiver with the filter enabled and compiled out, using the same leveled TX setting and fixed Mic input. Audio from clean speech should sound the same. Listen for fewer pitch errors in the noisy speech."
 
+[feature.p25_rx_smoothing]
+switch = "P25_RX_SMOOTHING"
+spec = "docs/spec/p25.md"
+source = ["core/mbe/imbe_dec.c", "core/mbe/mbe_synth.c", "core/p25/p25Voice.c", "core/ui/ui_svc_storage.c"]
+manual = "On a P25 channel, compare the same caller at the same speaker volume with P25 RX smooth (exp.) Off and On. Compare the voice quality and note any audio breaks. Each change applies on the next call. Restart the radio and check that it keeps the selected setting."
+
 [feature.p25_parrot]
 switch = "P25_PARROT"
 spec = "docs/spec/p25.md"

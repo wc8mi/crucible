@@ -7,12 +7,6 @@ order: 30
 requires: RX_AGC
 summary: Digital AGC, the microphone, beeps, the volume bar, the signal meter and the RSSI graph.
 ---
-## P25 receive smoothing
-
-Go to **Settings > Talk & listen > P25 RX smooth (exp.)**. Set this option to **On** to try a different sound
-for P25 calls. The default is **Off**. The change starts with the next P25 call. Use the same volume when you
-compare the two settings with the same caller.
-
 ## Digital AGC
 
 Digital AGC sets the level of digital voice. It applies to DMR, P25, NXDN, YSF and M17. It does not apply to FM.

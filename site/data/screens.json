@@ -1151,6 +1151,12 @@
     "P25_PARROT"
    ]
   },
+  "p25_rx_smoothing": {
+   "group": "settings",
+   "needs": [
+    "P25_RX_SMOOTHING"
+   ]
+  },
   "mic_test": {
    "group": "settings",
    "needs": [

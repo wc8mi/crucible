@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """P25 conventional on the radio, with nothing sent (docs/spec/p25.md 7). Radio only: the radio never transmits.
 
 test_p25_channel_switch: the channel on view becomes P25 by a temporary mode change (the debug link's mode request,
@@ -536,11 +537,21 @@ PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py);
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("VFO")
-def test_p25_rx_speech(radio, sdr_bench, pytestconfig):
+@pytest.mark.parametrize("require_smoothing", [
+    pytest.param(False, id="normal"),
+    pytest.param(True, marks=pytest.mark.feature("p25_rx_smoothing"), id="experimental"),
+])
+def test_p25_rx_speech(radio, sdr_bench, pytestconfig, require_smoothing):
     imbe = speech_file(pytestconfig, "--imbe", 11)
     p25_ready(radio)
-    if p25_view(radio).get("p25v.built") != "1":
+    view = p25_view(radio)
+    if view.get("p25v.built") != "1":
         skip("not_built", "built without CONFIG_IMBE: no full-rate decoder to play the call")
+    if require_smoothing:
+        if "p25v.smoothing" not in view:
+            skip("not_built", "built without CONFIG_P25_RX_SMOOTHING")
+        if view["p25v.smoothing"] != "1":
+            skip("state", "set P25 RX smooth (exp.) to On before running this playback check")
     frames = min(RX_PAIRS * 18, os.path.getsize(imbe) // 11)
     sent = RX_PAIRS * 18                # the call's LDUs (the bench's symbol limit); a short file's last frame repeats
     v0, v1 = rx_call(radio, sdr_bench, pytestconfig, ["--voice-file", imbe])

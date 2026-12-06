@@ -100,12 +100,12 @@ static void capture_smoothing(rx_agc_mode_t mode, bool on, bool toggle_midcall,
 	p25VoiceBegin(&vmem, P25_VOICE_PRIME, mode);
 	p25VoiceSetRxSmoothing(on);
 	hk->rx_start(NULL, NULL);
+	if (toggle_midcall)
+		p25VoiceSetRxSmoothing(!on);
 	p25VoicePoll();
 	ldu(0);
 	for (int i = 0; i < P25_VOICE_LEAD; i++)
 		p25VoiceAudioBlock(mic, spk, NULL);
-	if (toggle_midcall)
-		p25VoiceSetRxSmoothing(!on);
 	for (int i = 0; i < P25_VOICE_FRAMES; i++)
 		p25VoiceAudioBlock(mic, pcm[i], NULL);
 	p25VoiceEnd();
