@@ -1180,9 +1180,10 @@ the maximum for a saved profile. Zero in GUIDED_TEST cancels the trial.
 
 `rfoundry_debug.py patune` prints the description and each band's values (`--json` as JSON). `patune set BAND ROW POINT
 VALUE ...` changes own values and keeps the band's others (`factory` for VALUE removes one); `patune clear` removes them
-all. The Codeplug Editor's Power tuning dialog does the same. For a band with one usable row, the editor offers a
-slider to scale that row's factory drive values together. Applying the scale stages one value per frequency point
-for review and uses the same band store operation as individual edits.
+all. The Codeplug Editor uses guided profiles when advertised. Otherwise it guides measurements at the radio's
+factory frequency points and stages edits to the selected row for review. Edits use ROW and COMMIT and remain in
+use until changed or cleared. For a band with one usable row, the advanced table offers a slider to scale the
+factory drive values together. The scale uses the same band store operation as individual edits.
 
 ## 4. Safety
 
