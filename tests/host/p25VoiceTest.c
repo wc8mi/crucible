@@ -1066,6 +1066,37 @@ static void test2400(void)
 }
 #endif
 
+#if CONFIG_TX_RUMBLE_FILTER
+static void testTxRumble(void)
+{
+	static mbe_params_t pr;
+	imbe_state_t st;
+	uint8_t f[P25_IMBE_BYTES];
+	int16_t mic[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+	int voiced_pitch = 0;
+
+	begin();
+	p25VoiceSetTxTarget(1036);
+	p25VoiceTx(true);
+	imbe_state_reset(&st);
+	mic_n = 0;
+	for (int block = 0; block < 100; block++) {
+		mic_block(mic, 1000);
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			double phase = 2 * M_PI * (block * AUDIO_BLOCK_SAMPLES + i) / 100.0;
+			mic[i] += (int16_t)(2400 * (sin(phase) + 0.24 * sin(2 * phase)));
+		}
+		p25VoiceAudioBlock(mic, spk, NULL);
+		CHECK(hk->tx_voice(f, NULL), "no frame for noisy mic block %d", block);
+		if (imbe_unpack(&st, f, &pr) == IMBE_FRAME_OK && block >= 10)
+			voiced_pitch += pr.L >= 28 && pr.L <= 30 && pr.v[1];
+	}
+	CHECK(voiced_pitch >= 85, "125 Hz voiced pitch in %d of 90 noisy frames", voiced_pitch);
+	p25VoiceSetTxTarget(0);
+	p25VoiceEnd();
+}
+#endif
+
 int main(void)
 {
 	p25VoiceInit(&audio);
@@ -1088,6 +1119,9 @@ int main(void)
 	testTxManualCeiling();
 #if CONFIG_P25_TX_AGC
 	testTxAgc();
+#if CONFIG_TX_RUMBLE_FILTER
+	testTxRumble();
+#endif
 #endif
 #if CONFIG_P25_TX_AGC && CONFIG_TX_DC_BLOCK
 	testMicGateHoldsLeveling();

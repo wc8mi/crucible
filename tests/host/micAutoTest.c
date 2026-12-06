@@ -83,11 +83,42 @@ int main(void)
 	CHECK(mic_auto_step() == -1);			// 40 ms: inside the gap
 	talk(0.0, 20);
 	CHECK(mic_auto_step() == -2);			// 60 ms after the first
-	// Hot enough to clip at peaks: it walks down until no block clips (a sine at -3 dBFS RMS just clips)
+	// A sustained peak near the rail drops one step before clipping; a single block may be a mic bump.
+	mic_auto_view_t v;
+	mic_auto_view(&v);
+	uint16_t clips_before = v.clips;
+	start(true, 0, 1);
+	talk(-5.0, 20);
+	CHECK(mic_auto_step() == 0);
+	talk(-30.0, 20);
+	talk(-5.0, 20);
+	CHECK(mic_auto_step() == 0);
+	talk(-5.0, 20);
+	CHECK(mic_auto_step() == -1);
+	mic_auto_view(&v);
+	CHECK(v.clips == clips_before);
+	talk(-40.0, 1400);
+	CHECK(mic_auto_step() == -1);
+	// A single 3 dB step gives enough headroom on a coarser input stage.
+	start(true, 0, 3);
+	talk(-5.0, 40);
+	CHECK(mic_auto_step() == -1 && applied == -1);
+	talk(-5.0, 400);
+	mic_auto_view(&v);
+	CHECK(applies == 1 && v.clips == clips_before);
+
+	// A talker growing louder over a quarter second. The analog steps leave enough headroom for the next block.
+	start(true, 0, 1);
+	for (int db = -7; db <= -1; db++)
+		talk(db, 40);
+	mic_auto_view(&v);
+	CHECK(v.clips == clips_before);
+	CHECK(mic_auto_step() <= -4);
+
+	// Hot enough to clip at peaks: it walks down to leave headroom after the initial clips.
 	start(true, 0, 1);
 	talk(-1.0, 1000);
-	CHECK(mic_auto_step() <= -2 && mic_auto_step() >= -4);
-	mic_auto_view_t v;
+	CHECK(mic_auto_step() <= -5 && mic_auto_step() >= -6);
 	mic_auto_view(&v);
 	CHECK(v.on && v.clips >= 2);
 	// ... and no step up for 1.5 s after the last clip, however quiet the speech

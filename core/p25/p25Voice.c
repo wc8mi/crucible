@@ -13,6 +13,9 @@
 #include "dsp/tx_level.h"
 #include "audio/tx_meter.h"
 #include "dsp/dc_block.h"
+#if CONFIG_TX_RUMBLE_FILTER
+#include "dsp/rumble_filter.h"
+#endif
 #if CONFIG_P25_PARROT
 #include "dsp/speech_meter.h"
 #endif
@@ -55,6 +58,9 @@ static uint16_t tx_target;	// p25VoiceSetTxTarget: the leveling target (RMS), 0 
 static tx_level_t input_level;
 #if CONFIG_TX_DC_BLOCK
 static dc_block_t input_dc;
+#endif
+#if CONFIG_TX_RUMBLE_FILTER
+static rumble_filter_t input_rumble;
 #endif
 static uint16_t mic_gain_q8 = 256;	// p25VoiceSetMicGain: the mic samples times this / 256 before encoding
 
@@ -316,6 +322,17 @@ static void rx_block(int16_t *spk)
 	}
 }
 
+static void input_reset(uint32_t gain)
+{
+	tx_level_reset(&input_level, gain);
+#if CONFIG_TX_DC_BLOCK
+	dc_block_reset(&input_dc);
+#endif
+#if CONFIG_TX_RUMBLE_FILTER
+	rumble_filter_reset(&input_rumble);
+#endif
+}
+
 static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, uint16_t target,
 			    tx_level_meter_t *input, bool remove_dc, tx_level_meter_t *conditioned)
 {
@@ -327,6 +344,12 @@ static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, 
 	}
 #else
 	(void)remove_dc;
+#endif
+#if CONFIG_TX_RUMBLE_FILTER
+	if (remove_dc && target != 0)
+		rumble_filter_process(&input_rumble, scaled, AUDIO_BLOCK_SAMPLES);
+	else
+		rumble_filter_reset(&input_rumble);
 #endif
 	if (conditioned != NULL) *conditioned = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, true);
 	if (CONFIG_TX_MIC_LIMITER || target != 0) {
@@ -642,10 +665,7 @@ static void parrot_block(const int16_t *mic, int16_t *spk)
 		parrot_ac_power = parrot_conditioned_power = 0;
 		parrot_count = parrot_played = 0;
 		imbe_enc_init(&enc);
-		tx_level_reset(&input_level, parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? TX_LEVEL_UNITY : manual);
-#if CONFIG_TX_DC_BLOCK
-		dc_block_reset(&input_dc);
-#endif
+		input_reset(parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? TX_LEVEL_UNITY : manual);
 		STORE(parrot_command, 0);
 	}
 	if (calibrating) {
@@ -766,11 +786,8 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			tx_meter_begin();
 			imbe_enc_init(&enc);
 			uint32_t initial = p25VoiceAgc() ? TX_LEVEL_UNITY : (uint32_t)LOAD(mic_gain_q8) << 8;
-			tx_level_reset(&input_level, initial);
+			input_reset(initial);
 			stats.tx_gain_q16 = initial;	// what a block the mic gate mutes reports: the gain held for the speech
-#if CONFIG_TX_DC_BLOCK
-			dc_block_reset(&input_dc);
-#endif
 		}
 		p25_voice_mic_gate_t gate = LOAD(mic_gate);
 		if (gate != NULL && gate()) {

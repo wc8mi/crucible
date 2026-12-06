@@ -581,7 +581,8 @@ stream, so in FM transmit the radio task feeds it the board's measurement instea
 
 | Event | Action |
 |---|---|
-| A block reaches 32000 (`MIC_AUTO_CLIP`) | One step down at once, then one each 60 ms while it still clips; no step up for 1.5 s after the last clip |
+| A block reaches 32000 (`MIC_AUTO_CLIP`) | Count a clipped block and step down immediately if the last reduction was at least 60 ms ago |
+| Peaks reach -3 dBFS for at least 40 ms | Step down, with at least 60 ms between reductions. Hold off increases for 1.5 s after the last sustained high peak or clip |
 | Speech (block RMS at or above -48 dBFS) averaged for 1 s below the dead band | One step up |
 | Speech averaged for 1 s above the dead band | One step down |
 | A pause (quieter blocks) | Nothing: the average holds |

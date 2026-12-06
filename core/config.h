@@ -368,6 +368,9 @@
 #ifndef CONFIG_TX_DC_BLOCK
 #define CONFIG_TX_DC_BLOCK 0
 #endif
+#ifndef CONFIG_TX_RUMBLE_FILTER
+#define CONFIG_TX_RUMBLE_FILTER 0
+#endif
 // The mic level tester (core/audio/mic_test.h): needs DMR's PCM stream
 #ifndef CONFIG_MIC_TEST
 #define CONFIG_MIC_TEST 0
@@ -742,6 +745,9 @@
 #endif
 #if (CONFIG_P25_TX_AGC || CONFIG_P25_PARROT) && !CONFIG_P25
 #error "P25 input leveling and parrot need CONFIG_P25"
+#endif
+#if CONFIG_TX_RUMBLE_FILTER && !(CONFIG_P25_TX_AGC && CONFIG_TX_DC_BLOCK)
+#error "CONFIG_TX_RUMBLE_FILTER needs CONFIG_P25_TX_AGC and CONFIG_TX_DC_BLOCK"
 #endif
 #if CONFIG_M17_TX_CAPTURE && !CONFIG_M17
 #error "CONFIG_M17_TX_CAPTURE needs CONFIG_M17"
