@@ -5466,16 +5466,14 @@ static void dtmf(char d, bool down) { req(RREQ_DTMF, (uint8_t)d | (down ? 0x100 
 // receive, a digital channel and Off never read it
 static struct {
 	unsigned reads;
-	uint16_t peak;		// what the next readings say
-	uint32_t power;
+	hal_mic_level_t level;	// what the next readings say
 	int8_t applied;
 	unsigned applies;
 } fmm;
-static unsigned r_fm_mic(uint32_t *power, uint16_t *peak)
+static unsigned r_fm_mic(hal_mic_level_t *level)
 {
 	fmm.reads++;
-	*power = fmm.power;
-	*peak = fmm.peak;
+	*level = fmm.level;
 	return 160;
 }
 static void r_mic_input(int8_t steps) { (void)steps; }
@@ -5501,8 +5499,7 @@ static void test_fm_mic_auto(void)
 	run(500);
 	CHECK(fmm.reads == 0);
 	// FM transmit, a clipping talker: the first reading starts the meter, the next ones step down
-	fmm.peak = 32767;
-	fmm.power = 0x10000000u;
+	fmm.level = (hal_mic_level_t){ .peak = 32767, .power = 0x10000000u };
 	req(RREQ_PTT, 1);
 	run(RADIO_TICK_MS);
 	CHECK(sm.view.state == RS_TX && fmm.reads == 1 && fmm.applies == 0);

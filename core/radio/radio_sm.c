@@ -12814,23 +12814,22 @@ static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
 		sm->fm_mic_on = false;
 		return;
 	}
-	uint32_t power = 0;
-	uint16_t peak = 0;
+	hal_mic_level_t level;
 	if (!sm->fm_mic_on) {
 		sm->fm_mic_on = true;
 		sm->fm_mic_ms = now_ms;
 		mic_auto_begin();
-		(void)board.radio->fm_mic_level(&power, &peak);	// what it held from before the transmission is dropped
+		(void)board.radio->fm_mic_level(&level);	// what it held from before the transmission is dropped
 		return;
 	}
 	if (now_ms - sm->fm_mic_ms < RADIO_FM_MIC_MS)
 		return;
 	sm->fm_mic_ms = now_ms;
-	unsigned n = board.radio->fm_mic_level(&power, &peak);
+	unsigned n = board.radio->fm_mic_level(&level);
 	bool tones = sm->view.tone_burst || sm->view.roger || sm->view.dtmf != 0 ||
 		     (board.afsk != NULL && board.afsk->tx_busy != NULL && board.afsk->tx_busy());
 	if (!tones)
-		mic_auto_level(power, peak, n);
+		mic_auto_level(&level, n);
 }
 #endif
 

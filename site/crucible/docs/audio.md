@@ -59,8 +59,8 @@ level while you talk in a digital mode:
 
 | Condition | Result |
 |---|---|
-| The microphone signal touches the limit. | The level goes down one step at once. |
-| You speak quietly for 1 s. | The level goes up one step. The target is -25 dBFS. |
+| The microphone signal touches the limit or stays near it. | The level goes down one step. |
+| The radio detects quiet speech for 1 s. | The level goes up one step. The target is -25 dBFS. |
 | You speak loudly for 1 s. | The level goes down one step. |
 | You do not talk. | The level stays the same. |
 
