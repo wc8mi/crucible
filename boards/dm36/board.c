@@ -8,6 +8,7 @@
 #error "This board has no GPS module"
 #endif
 #include "dm32.h"
+#include "pa_tune_dm32.h"
 #include "platform.h"
 #include "hrc_afsk.h"
 #include "hrc_bcast.h"

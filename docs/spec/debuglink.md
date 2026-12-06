@@ -1144,12 +1144,30 @@ tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, li
 | 0 | INFO | none | key=value text: `patune.unit`, `patune.rows`, `patune.levels`, `patune.fixed` (the levels, from 0, whose drive is a fixed value of the board and not made from the rows, separated by `\|`; empty when none), `patune.bands`, per row r `patune.row.<r>.name`, per band b `patune.<b>.name`, `patune.<b>.points`, `patune.<b>.hz` (the points' frequencies in Hz separated by `\|`), `patune.<b>.min`, `patune.<b>.max`, `patune.<b>.ignored` (1: the stored values failed the check at use and the factory values apply), `patune.<b>.first_min` (only when above `min`: the lowest value the first row may hold, factory or own, for the levels it gives to transmit; COMMIT refuses a band under it), `patune.<b>.unused` (only from a board that tells it: the rows, from 0, that no power level on the band is made from, separated by `\|`, empty when none; COMMIT refuses an own value on one, and the rows need rise only through the others) |
 | 1 | GET | band u8 | rows x points factory values, then rows x points own values (0xFFFF: none set), both row-major, then levels x points level drives (DAC counts in force now; 0xFFFF: the level can't transmit there) |
 | 2 | ROW | band u8, row u8, points values | none. One row of a band's new table, held until COMMIT. 0xFFFF at a point leaves the factory value in force there |
-| 3 | CLEAR | none | none. Every own value on every band is removed: the factory values apply. Drops held rows |
+| 3 | CLEAR | none | none. Removes every override, including guided profiles, and drops held rows |
 | 4 | COMMIT | band u8 | none. Stores the band's held rows as its own values: the whole band or nothing. Drops the held rows |
+| 5 | GUIDED_GET | slot u8, frequency u32 (Hz, 0 selects the saved or default frequency) | frequency u32, max step u16, flags u8 (bit 0: trial used, bit 1: profile saved at this frequency), one u16 drive step per power level |
+| 6 | GUIDED_TEST | slot u8, frequency u32, drive step u16 (0 cancels), mode u8 (0 FM, 1 DMR) | none. Stages the drive for one matching key-up |
+| 7 | GUIDED_SET | slot u8, frequency u32, one u16 drive step per power level (all 0 clears the slot) | none. Stores all levels together |
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band
 drops the rows held before it. COMMIT without every row of the band held answers bad argument (2) and stores nothing.
+
+INFO can also include `patune.unordered`, a list of row indexes separated by `|`. These editable rows use the
+band's numeric range and have their own drive rules in the board. They are outside the ordering of the raw
+calibration rows. For them, GET reports the nominal calculated drive in the factory-value table, and 0xFFFF in a
+ROW request selects the automatic drive.
+
+Boards with guided calibration advertise `patune.guided`, the default frequencies in Hz separated by `|`, and
+`patune.guide.<slot>.range`, the inclusive lower and upper bounds in Hz separated by `|`. GUIDED_GET reports a
+maximum of 0 if the frequency lacks usable calibration. GUIDED_TEST requires an idle radio on a transmit-enabled
+simplex channel with the requested mode and frequency. It never starts a transmission. The trial expires after
+30 seconds or the next simplex PTT key-up, whichever comes first. Automatic transmissions leave it armed. A
+matching PTT key-up sets bit 0 in GUIDED_GET at the tested frequency until the trial is canceled, restaged, or saved. GUIDED_SET refuses writes while transmitting (7), and
+refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted.
+An opt-in bench build can advertise `patune.guide.bench_max` for temporary FM trials. GUIDED_GET still reports
+the maximum for a saved profile. Zero in GUIDED_TEST cancels the trial.
 
 - COMMIT and CLEAR are refused (7) while transmitting, and when the board can't store them. ROW only holds values, so
   it is taken at any time.
@@ -1162,7 +1180,9 @@ drops the rows held before it. COMMIT without every row of the band held answers
 
 `rfoundry_debug.py patune` prints the description and each band's values (`--json` as JSON). `patune set BAND ROW POINT
 VALUE ...` changes own values and keeps the band's others (`factory` for VALUE removes one); `patune clear` removes them
-all. The Codeplug Editor's Power tuning dialog does the same.
+all. The Codeplug Editor's Power tuning dialog does the same. For a band with one usable row, the editor offers a
+slider to scale that row's factory drive values together. Applying the scale stages one value per frequency point
+for review and uses the same band store operation as individual edits.
 
 ## 4. Safety
 
@@ -1180,8 +1200,8 @@ all. The Codeplug Editor's Power tuning dialog does the same.
 - RX2 BRIDGE and RESTART need their token and are refused while transmitting. The bridge keeps the transmitter off
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
-- PATUNE writes only the board's own tuning record, never the factory calibration. COMMIT and CLEAR are refused while
-  transmitting, and COMMIT stores only a whole band of values in the board's range with rising rows (3.31).
+- PATUNE writes only the board's own tuning record. COMMIT, CLEAR, and GUIDED_SET are refused while transmitting.
+  GUIDED_TEST stages a drive value for a matching key-up (3.31).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).

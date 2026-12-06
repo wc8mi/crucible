@@ -123,7 +123,7 @@ manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for norma
 switch = "MIC_AUTO"
 spec = "docs/spec/radio-features.md"
 source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/audio/tx_meter.c", "core/ui/ui_svc_radio.c", "core/radio/radio_sm.c", "platform/hrc7000/audio_pcm.c"]
-manual = "Mic input auto On, Reset mic level. DMR: talk normally for 10 s, then the Mic level row reads about -25 dBFS and stays after power-off; shout close, the step goes down at once. FM: the next transmission starts at the learned step and sounds like DMR's level. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."
+manual = "Mic input auto On, Reset mic level. DMR: send 10 s of steady car cabin noise alone. Mic input stays at its current step. Speak quietly over the noise and check that it can step up. Speak loudly and check that it steps down. The learned step stays after power-off. FM: the next transmission starts at the learned step. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."
 
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
@@ -134,6 +134,12 @@ source = ["core/settings/settings.c"]
 switch = "P25_TX_AGC"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/tx_level.h", "core/p25/p25Voice.c"]
+
+[feature.tx_rumble_filter]
+switch = "TX_RUMBLE_FILTER"
+spec = "docs/spec/p25.md"
+source = ["core/dsp/rumble_filter.h", "core/p25/p25Voice.c", "core/mbe/mbe_est.c"]
+manual = "Play clean speech and the same speech mixed with car cabin noise into the mic at a fixed volume. Compare P25 recordings on a bench receiver with the filter enabled and compiled out, using the same leveled TX setting and fixed Mic input. Audio from clean speech should sound the same. Listen for fewer pitch errors in the noisy speech."
 
 [feature.p25_parrot]
 switch = "P25_PARROT"

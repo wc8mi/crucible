@@ -472,17 +472,21 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 No **Power level** key and no emergency key by default. Give them to P1 or P2 in Settings > Keys (emergency on a
 hold), or change the power with **\***, **1**.
 
+For **Settings > Talk & listen > Mic test**, unplug the programming cable at the radio. The plug disconnects the
+built-in microphone.
+
 ### DM-32UV power levels
 
-Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
-VHF. Over each band 1 W to 5 W read within about 1 dB of their names, and the top level falls to about 6.3 W at the
-top of the UHF band. The top level differs by band, and the screen shows the level for the channel's band. Every level
-is set from the radio's own factory calibration, so a radio whose amplifier needs more drive gets more. 500 mW is
-extended down from the radio's 1 W and 2.5 W settings and reads 0.6-0.75 W: a little under 0.5 W the amplifier's
-output drops out, and that point differs between radios, so 500 mW keeps a margin above that point
-([how](../spec/hardware-dm32.md#114-power-levels)). A radio without a valid factory calibration
-keeps 500 mW and about 1 W, and its upper three levels give about 2 W. A channel without a
-power in the codeplug uses 1 W unless Default TX power is changed. **\***, **1** opens all five levels in a picker.
+Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
+radio's factory **Low**, **Mid**, and **High** drives at the transmit frequency. **-L** follows **L** and **H+** follows **H** until tuned. A channel without a power in
+the codeplug uses **L** unless Default TX power is changed.
+Press **\***, **1** to open the power picker.
+
+Open **Power tuning** in the Codeplug Editor. **Guided calibration** helps you measure and save the five levels at a
+frequency you choose in each range. Select **Advanced power table** to edit the drive steps directly.
+Check the output with a wattmeter and dummy load before and after tuning. **Back to factory** in the table removes
+your overrides.
+[Power drive and bench measurements](../spec/hardware-dm32.md#114-power-levels)
 
 ### DM-32UV battery
 
@@ -916,8 +920,14 @@ and GT36D. Boot and the debug link run over the programming cable; two-way FM an
 The DM-36 and the DM-32UV share the cable and the loader. The installer checks the connected radio and stops before
 writing when it is not the one picked.
 
-The DM-36 builds the DM-32UV's five power levels and names: 500 mW, 1 W, 2.5 W, 5 W, and 8 W (UHF) or 9 W (VHF) at the
-top ([DM-32UV](#baofeng-dm-32uv)). They were set on a DM-32UV and are not yet measured on a DM-36.
+### DM-36 power levels
+
+Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
+radio's factory **Low**, **Mid**, and **High** drives at the transmit frequency. **-L** follows **L** and **H+** follows **H** until tuned.
+Open **Power tuning** in the Codeplug Editor. **Guided calibration** helps you measure and save the five levels at a
+frequency you choose in each range. Select **Advanced power table** to edit the drive steps directly.
+Check the output with a wattmeter and dummy load before and after tuning. **Back to factory** in the table removes
+your overrides.
 
 ## Planned radios
 

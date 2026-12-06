@@ -51,7 +51,7 @@ static struct {
 	uint32_t rx_ms;		// when rx() last tuned
 	subtone_t rx_tone;
 	int rx_calls;
-	int tx_calls;
+	int tx_calls, tx_ptt_calls;
 	uint32_t tx_hz;
 	int tx_off_calls;
 	bool audio;
@@ -110,6 +110,11 @@ static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 	hw.tx_calls++;
 	hw.tx_hz = hz;
 	return true;
+}
+static bool r_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	hw.tx_ptt_calls++;
+	return r_tx(hz, bw, p, t);
 }
 static void r_tx_off(void) { hw.tx_off_calls++; hw.tone_hz = 0; hw.tail_on = false; }
 static bool r_tx_tail(bool on)
@@ -186,6 +191,7 @@ static void r_rx_sleep(bool sleep)
 }
 static const hal_radio_t fake_radio = {
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
+	.tx_ptt = r_tx_ptt,
 	.audio = r_audio, .tx_tone = r_tx_tone, .tx_dtmf = r_tx_dtmf, .rx_sleep = r_rx_sleep, .tx_tail = r_tx_tail,
 };
 static const hal_radio_t fake_radio_no_dtmf = {
@@ -4466,7 +4472,7 @@ static void test_vox(void)
 	CHECK(sm.view.state == RS_IDLE);
 	hw.mic = 70;				// threshold 100 - 8 x 5 = 60
 	run(100);
-	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_ptt_calls == 0);
 	hw.mic = 20;
 	run(900);
 	CHECK(sm.view.state == RS_TX);
@@ -4511,6 +4517,10 @@ static void test_vox(void)
 	CHECK(sm.view.state == RS_IDLE && !sm.view.vox_keyed);
 	hw.mic = 0;
 	chans[7].vox = false;
+	// A fresh operator PTT uses the board's trial hook. VOX and a PTT takeover did not.
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_ptt_calls == 1);
+	req(RREQ_PTT, 0);
 }
 
 static void set_batt_off(radio_settings_t *s) { s->battery_off_s = 60; }
@@ -5466,16 +5476,14 @@ static void dtmf(char d, bool down) { req(RREQ_DTMF, (uint8_t)d | (down ? 0x100 
 // receive, a digital channel and Off never read it
 static struct {
 	unsigned reads;
-	uint16_t peak;		// what the next readings say
-	uint32_t power;
+	hal_mic_level_t level;	// what the next readings say
 	int8_t applied;
 	unsigned applies;
 } fmm;
-static unsigned r_fm_mic(uint32_t *power, uint16_t *peak)
+static unsigned r_fm_mic(hal_mic_level_t *level)
 {
 	fmm.reads++;
-	*power = fmm.power;
-	*peak = fmm.peak;
+	*level = fmm.level;
 	return 160;
 }
 static void r_mic_input(int8_t steps) { (void)steps; }
@@ -5501,8 +5509,7 @@ static void test_fm_mic_auto(void)
 	run(500);
 	CHECK(fmm.reads == 0);
 	// FM transmit, a clipping talker: the first reading starts the meter, the next ones step down
-	fmm.peak = 32767;
-	fmm.power = 0x10000000u;
+	fmm.level = (hal_mic_level_t){ .peak = 32767, .power = 0x10000000u };
 	req(RREQ_PTT, 1);
 	run(RADIO_TICK_MS);
 	CHECK(sm.view.state == RS_TX && fmm.reads == 1 && fmm.applies == 0);

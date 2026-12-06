@@ -20,13 +20,11 @@ ROW = "Mic test"
 
 
 def _need(radio):
-    if "MIC_TEST" not in radio.features():
-        skip("not_built", "built without the mic tester (CONFIG_MIC_TEST)")
+    if radio.view(["txmic"]).get("mictest.built") != "1":
+        skip("not_built", "firmware without the mic tester (CONFIG_MIC_TEST)")
     radio.go_home()
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
-    if radio.view(["txmic"]).get("mictest.built") != "1":
-        skip("not_built", "firmware without the mictest view keys")
     if radio.view(["link"]).get("ui.row") is None:
         skip("not_built", "firmware without the ui.row view key")
 
@@ -63,10 +61,11 @@ def test_mic_test_screen(radio):
         radio.wait_for(lambda v: v.get("mictest.state") == str(MIC_TEST_ON) and v.get("mictest.running") == "1", 3,
                        sections=("txmic",), what="the tester holds the receiver, its stream running")
         first = int(_tester(radio)["blocks"])
-        time.sleep(1.0)
+        # Keep the live meter drawing long enough to catch a watchdog reset during Mic test.
+        time.sleep(5.0)
         t = _tester(radio)
         # 50 blocks a second: a stalled stream stops the meter (the radio core's 200 ms stall check)
-        assert int(t["blocks"]) - first >= 25, f"mic blocks didn't arrive: {t}"
+        assert int(t["blocks"]) - first >= 125, f"mic blocks didn't arrive: {t}"
         assert t["running"] == "1", f"the tester's stream stopped: {t}"
         assert 0 <= int(t["verdict"]) < len(VERDICTS)
     finally:

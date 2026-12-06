@@ -21,6 +21,12 @@ typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
 #define HAL_MIC_INPUT_MIN	(-7)
 #define HAL_MIC_INPUT_MAX	8
 
+typedef struct {
+	uint32_t power;		// mean square with DC removed
+	uint32_t detail;	// mean square of the half-amplitude difference over four 8 kHz samples
+	uint16_t peak;		// largest raw magnitude
+} hal_mic_level_t;
+
 typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
 // hal_radio_t.dmr_keying
 typedef struct {
@@ -47,6 +53,8 @@ typedef struct {
 	bool (*rx)(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone);
 	// Transmit FM (or key up for DMR) on hz at a board power level index. False: not allowed here
 	bool (*tx)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
+	// Optional: key for an operator's PTT, so a board can distinguish a one-shot calibration test from automatic TX.
+	bool (*tx_ptt)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
 	// Back to receive with the last rx() settings
 	void (*tx_off)(void);
 	// Optional (DMR): the end of a DMR transmission, once the stack is off the air. Ends it as tx_off() does, but
@@ -150,11 +158,10 @@ typedef struct {
 	// as 1
 	uint8_t mic_input_db;
 	// Optional, with mic_input: the FM transmit microphone as Mic input auto sees it (core/audio/mic_auto.h), where FM
-	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none; with any, power
-	// is their mean square from each block's mean (dsp/speech_meter.h speech_power) and peak their largest magnitude,
-	// both after the mic_input gain on the scale of the digital voice paths' PCM. The first call may only start the
+	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none. Averages the
+	// power and detail of the blocks and reports the largest peak after mic_input gain. The first call may only start the
 	// meter. Radio task only, polled during FM transmit. NULL = the loop holds in FM
-	unsigned (*fm_mic_level)(uint32_t *power, uint16_t *peak);
+	unsigned (*fm_mic_level)(hal_mic_level_t *level);
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;

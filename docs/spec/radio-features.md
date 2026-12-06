@@ -581,10 +581,16 @@ stream, so in FM transmit the radio task feeds it the board's measurement instea
 
 | Event | Action |
 |---|---|
-| A block reaches 32000 (`MIC_AUTO_CLIP`) | One step down at once, then one each 60 ms while it still clips; no step up for 1.5 s after the last clip |
-| Speech (block RMS at or above -48 dBFS) averaged for 1 s below the dead band | One step up |
+| A block reaches 32000 (`MIC_AUTO_CLIP`) | Count a clipped block and step down immediately if the last reduction was at least 60 ms ago |
+| Peaks reach -3 dBFS for at least 40 ms | Step down, with at least 60 ms between reductions. Hold off increases for 1.5 s after the last sustained high peak or clip |
+| Detected speech averaged for 1 s below the dead band | One step up |
 | Speech averaged for 1 s above the dead band | One step down |
-| A pause (quieter blocks) | Nothing: the average holds |
+| A pause or background noise | The gain and speech average hold. After 600 ms, the one-second timer starts over |
+
+The speech detector measures changes across four samples to emphasize speech harmonics above low-frequency rumble.
+The band level must rise 5 dB above a running background estimate, with at least one sixteenth of the raw power
+in the band and a block-level change of 3 dB within the last 200 ms. The raw RMS must reach -48 dBFS. A qualifying
+block contributes its raw RMS to the speech average. Peak protection always uses the raw ADC peak.
 
 The target is -25 dBFS RMS at the mic input (`MIC_AUTO_TARGET_DB`); the dead band is half a step plus 2 dB either side,
 so one step can't cross it. The speech average is in the log domain, weight 1/16 a block, and moves with each step at
@@ -594,8 +600,8 @@ only when it changed (`settings_t.mic_auto`, [settings-store.md](settings-store.
 step.
 
 *FM transmit.* A board whose FM microphone reaches a meter after the Mic input gain gives `hal_radio_t.fm_mic_level`:
-the samples measured since the call before, their mean square from each block's mean (`speech_power`) and their
-largest magnitude, on the scale of the digital paths' PCM. The radio task reads it each `RADIO_FM_MIC_MS` (20 ms, one
+the samples measured since the call before, their mean-square and speech-band power, and their largest magnitude,
+on the scale of the digital paths' PCM. The radio task reads it each `RADIO_FM_MIC_MS` (20 ms, one
 PCM path block) while an FM channel transmits and feeds `mic_auto_level`: the same loop, constants and time base as
 the PCM. The first reading of a transmission only starts the board's meter. Readings taken while a tone is on the air
 (the 1750 Hz burst, the roger beep, DTMF, AFSK) are dropped, since a tone can reach the same input. A board without the

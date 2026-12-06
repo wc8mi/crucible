@@ -1347,21 +1347,27 @@ For a UHF frequency below 400 MHz an unsigned subtraction gives idx 4. Clamp to 
 
 ### 11.4 Power levels
 
-RadioFoundry has five levels: 500 mW, 1 W, 2.5 W, 5 W, and the high row H at the top (8 W on UHF, 9 W on VHF). The
-lower four are the same power on both bands. The drives are in `boards/dm32/power_levels.h`
-(`dm32_floor_drive`, `dm32_level_drive`), on the rows of 11.3 with one change: past the last point (470 MHz) the rows
-are held at that point, not extrapolated (`bf_cal_power_held`). Extrapolated, the falling low row put the two lowest
-levels at 479.975 MHz at 639 and 790, where the PA gives nothing.
+Crucible displays five levels on VHF and UHF. By default **L**, **M**, and **H** use the radio's own **Low**,
+**Mid**, and **High** factory drive at the transmit frequency. **-L** follows **L** and **H+** follows **H** until
+tuned. The factory drive is interpolated between frequency points and held past the last point. The labels do not
+specify watts. The Codeplug Editor can override each preset or its underlying row (11.5).
 
-| Level | UHF drive | VHF drive |
-|---|---|---|
-| 500 mW | 1 W's drive less a third of the step from 1 W to 2.5 W (0.370 · H) | the same (about place 696) |
-| 1 W | 0.418 · H | place 782 (0.782 · L) |
-| 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
-| 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
-| 8 W (UHF), 9 W (VHF) | H | H |
+#### Earlier power measurements
 
-A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
+The table below records the drives used for the earlier bench measurements, before the factory presets.
+The former -L curve still supplies the PA ramps' turn-on reference. Those power targets do not set the
+current presets.
+
+| Level | Original nominal label | UHF drive | VHF drive |
+|---|---|---|---|
+| -L | 500 mW | L's drive less a third of the step from L to M (0.370 · H) | the same (about place 696) |
+| L | 1 W | 0.418 · H | place 782 (0.782 · L) |
+| M | 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
+| H | 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
+| H+ | 8 W (UHF), 9 W (VHF) | H | H |
+
+The drive formulas use L, M, and H for the factory low, mid, and high rows. A place is in thousandths of a row
+(`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
 to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
 every level, because the factory calibration puts each radio's rows at the same powers.
 
@@ -1387,10 +1393,9 @@ every level, because the factory calibration puts each radio's rows at the same 
   0.6 dB, so the line through them is the one extended.
 - **UHF on H, VHF on L and M.** On UHF the low row doesn't follow the PA: as places on the rows, 1 W and 2.5 W were
   1.0-1.6 dB off over the band at best; as parts of H, 0.6 dB. On VHF the places are within 0.5 dB.
-- **Without calibration** the levels take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on
-  VHF) and are capped at the fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before
-  (`dm32_level_drive_at`): 500 mW is 1076 at 440 MHz and 946 at 155 MHz, 1 W 1217 and 1064, and 2.5 W, 5 W and the
-  top level are 1408.
+- **Without calibration**, the earlier firmware used 1076 on UHF and 946 on VHF for 500 mW, 1217 and 1064 for 1 W,
+  and 1408 for the higher levels. Those drives are still the fallback for the ramp reference, L, and the higher
+  presets, respectively.
 
 Measured on one radio, FM, into a dummy load: a receiver through a 60 dB pad, its readings set by the top level's
 wattmeter reading at each frequency (the path is flat within 0.3 dB against the wattmeter), watts:
@@ -1417,8 +1422,8 @@ read the same as FM within 0.1 dB, and spread 0.11 dB at most.
 
 **The PA ramps.** DAC B moves in two parts on the shared APC ramp's curve (`core/radio/apc_ramp.h`), with the PA
 selected. The crawl runs between a part of the knee and the knee (or the level's own drive, when lower): the PA's
-turn-on lies between them. The knee is 0.92 of the lowest level's drive (`dm32_knee_drive`): swept, the turn-on is
-0.83-0.91 of that drive, and 0.92 puts the knee within 0.94-1.02 of the fixed knee the edges below were measured with.
+turn-on lies between them. The knee is 0.92 of the ramp reference (`dm32_knee_drive`). The swept turn-on is
+0.83–0.91 of that reference. The knee is within 0.94–1.02 of the fixed knee used for the edge measurements below.
 The key-up's start (90 % of the knee) is at or under the swept turn-on at every swept frequency, and the key-down's end
 (80 %) under it. The rise runs between the knee and the level's drive. The constants are in
 `boards/dm32/power_levels.h`.
@@ -1502,28 +1507,31 @@ and over at 479.975 MHz and the key-down −34 to −45 dBc at 400.025 MHz.
 
 ### 11.5 Power tuning
 
-`CONFIG_PA_TUNE`, `boards/dm32/pa_tune_dm32.c`, [debuglink.md](debuglink.md) 3.31. A person can set their own byte
-for any of the calibration's three PA rows (11.2) at any of its points, in place of the factory byte. The levels of
-11.4 are then made from the rows in force, the same way. The factory page and the decoded copy at 0x710000 are never
-written.
+`CONFIG_PA_TUNE`, `boards/dm32/pa_tune_dm32.c`, [debuglink.md](debuglink.md) 3.31. At each frequency point, users
+can override a calibration row or the drive for a radio power level. The factory page and the decoded copy at
+0x710000 are never written.
 
 | What | Value |
 |---|---|
-| Rows | low, mid, high (11.2), lowest drive first |
+| Calibration rows | Low, Mid, and High (11.2), in ascending drive order |
+| Radio levels | -L, L, M, H, and H+. A direct override takes precedence over the drive calculated from the calibration rows. An empty -L or H+ follows L or H, respectively. |
 | Points | the five points of 11.3 per band: 136, 145.5, 155, 164.5, 174 MHz and 400, 417.5, 435, 452.5, 470 MHz |
 | Unit | the row byte: × 16 is the DAC B drive of 11.3 |
-| Rows in use | VHF: all three. UHF: only high, because every level is made from the high row there (11.4). An own value on UHF low or mid is refused; PATUNE INFO lists them as `unused` |
-| 500 mW | made from the rows in force like the others (11.4: the 1 W drive less a third of the step to 2.5 W), so a tuning moves it. At each point it must stay at or over the tuning floor, 994 (the highest swept drop-out, 934, and the 60 of margin the factory rows keep), or over the factory rows' own 500 mW there where that is lower: under the PA's turn-on it drops out, which a DMR burst re-keys every time. `DM32_TUNE_FLOOR_DAC`, `test_floor` |
-| Range | the band's min to its cap. Min: the tuning floor in row bytes, rounded up (63). The floor check is stricter: on the factory rows of `dm32PaTuneTest`, UHF high goes down to 168 at 400 MHz (500 mW 994); on VHF, where the factory 500 mW at 136 MHz is 956, the low row can't go lower and the mid row only one byte higher |
-| Cap | `DM32_PA_TUNE_MAX_VHF` / `DM32_PA_TUNE_MAX_UHF`; while that is 0, the highest byte of the band's factory high row. So a tuning cannot drive harder than the factory's top level |
-| Check at set | every value in range, none on a row not in use, and with the factory bytes where none is set, the rows in use rise at every point and 500 mW stays at or over its floor. Else the radio stores nothing |
-| Storage | the power tuning sector at 0x71F000 (10.1): 38-byte records, `D32P`, the 30 bytes (VHF low, mid, high, then UHF low, mid, high, 5 bytes each; 0 = the factory byte), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
+| Base drive | L, M, and H use the corresponding Low, Mid, and High rows on both bands. In a segment with a preset override, the radio interpolates the five effective drives between its frequency points. |
+| Advanced table minimum | The selected -L drive and the ramp reference must stay at or above 994 DAC counts (highest swept drop-out 934 plus 60), or the factory Low or ramp reference where either is lower. `DM32_TUNE_FLOOR_DAC`, `test_floor` |
+| Range | 1 to the band's cap. The radio checks the calculated -L drive and the row order at each point, which can limit the values that work together. |
+| Override cap | `DM32_PA_TUNE_MAX_VHF` / `DM32_PA_TUNE_MAX_UHF`; while that is 0, the highest byte of the band's factory High row. |
+| Check at set | At an edited frequency, the actual drives must rise through L, M, and H. -L may equal L and H+ may equal H. Edited calibration rows must rise through Low, Mid, and High. |
+| Guided calibration | One user-selected calibration frequency in each of 144–148, 430–<440, and 440–450 MHz. The radio uses the five saved drive steps at that frequency. Elsewhere in the same range it scales drive by the ratio of the local to the calibration-point factory High drive, subject to the local limit. The guided profile takes priority over manual edits in its range. Guided measurements can find a usable drive below the Advanced table minimum. |
+| Storage | The power tuning sector at 0x71F000 (10.1) appends 114-byte `D32Q` records with 30 calibration bytes, 50 level bytes, 25 guided-profile bytes, one reserved byte, and CRC-32. Guided data holds a format byte and three profiles, each with a 24-bit frequency offset in units of 10 Hz and five one-byte drive steps. A zero drive byte selects the automatic value. If no valid `D32Q` record exists, the most recent 38-byte `D32P` record supplies the calibration rows. |
 | Check at start-up | a band whose stored values fail the check at set is ignored, and the factory rows apply. PATUNE INFO says `ignored` (`patune.<b>.ignored=1`), and the Codeplug Editor's Power tuning shows it on the band. A table stored by a firmware with a fixed 500 mW (UHF high under 168 here) is ignored this way (`test_floor_ignored`) |
 | Without calibration | nothing can be set: the band's range is empty, and the levels stay those of 11.4 without calibration |
 | Back to factory | an all-zero record |
 
 The cap is a draft: no wattmeter session has set it yet. Set it per band from the measurements of
 [power-calibration.md](../testing/power-calibration.md), never above the PA's rating.
+An opt-in build with `DM32_PA_BENCH=y` allows one-shot FM trials up to step 255 on the supported calibration
+frequencies. It keeps the normal limits for saved profiles, manual tables, and DMR trials.
 
 ---
 

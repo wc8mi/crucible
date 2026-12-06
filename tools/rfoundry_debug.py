@@ -115,6 +115,7 @@ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, 
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 PATUNE = 0x29                       # transmit power tuning (CONFIG_PA_TUNE; docs/spec/debuglink.md 3.31)
 PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_ROW, PATUNE_OP_CLEAR, PATUNE_OP_COMMIT = range(5)
+PATUNE_OP_GUIDED_GET = 5
 PATUNE_NONE = 0xFFFF
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 AIR_OPEN_SOFT = 0x01
@@ -819,6 +820,14 @@ class DebugLink:
     def patune_clear(self):
         """Remove every own value: back to the factory values"""
         self.request(PATUNE, bytes([PATUNE_OP_CLEAR]))
+
+    def patune_guided_get(self, slot, levels, hz=0):
+        """Read the drive limit and level steps at a frequency (0 selects the saved or default frequency)."""
+        _, data = self.request(PATUNE, struct.pack("<BBI", PATUNE_OP_GUIDED_GET, slot, hz))
+        if len(data) != 7 + 2 * levels:
+            raise DebugLinkError(f"patune: invalid guided reply ({len(data)} bytes)")
+        hz, limit, flags, *steps = struct.unpack(f"<IHB{levels}H", data)
+        return {"hz": hz, "max": limit, "tested": bool(flags & 1), "saved": bool(flags & 2), "steps": steps}
 
     # ── the air interface (CONFIG_AIR_RAW, docs/spec/debuglink.md 3.28) ──
     def air_status(self):
@@ -2998,6 +3007,11 @@ def cmd_watchdog(link, a):
 
 def patune_info_parse(kv):
     rows = int(kv.get("patune.rows", "0"))
+    guided = []
+    for slot, hz in enumerate(kv.get("patune.guided", "").split("|")):
+        if hz:
+            low, high = kv[f"patune.guide.{slot}.range"].split("|")
+            guided.append({"hz": int(hz), "low": int(low), "high": int(high)})
     bands = []
     for b in range(int(kv.get("patune.bands", "0"))):
         hz = kv.get(f"patune.{b}.hz", "")
@@ -3007,7 +3021,8 @@ def patune_info_parse(kv):
                       "first_min": int(kv.get(f"patune.{b}.first_min", "0")),
                       "unused": [int(x) for x in kv.get(f"patune.{b}.unused", "").split("|") if x]})
     return {"unit": kv.get("patune.unit", ""), "rows": [kv.get(f"patune.row.{r}.name", "") for r in range(rows)],
-            "levels": int(kv.get("patune.levels", "0")), "bands": bands,
+            "levels": int(kv.get("patune.levels", "0")), "bands": bands, "guided": guided,
+            "unordered": [int(x) for x in kv.get("patune.unordered", "").split("|") if x],
             "fixed": [int(x) for x in kv.get("patune.fixed", "").split("|") if x]}
 
 
@@ -3056,7 +3071,7 @@ def cmd_patune(link, a):
     if a.json:
         print(json.dumps(out, indent=1))
         return 0
-    print(f"unit: {info['unit']}; rows: {', '.join(info['rows'])} (the factory's names, not measured power)")
+    print(f"unit: {info['unit']}; rows: {', '.join(info['rows'])}")
     if info["fixed"]:
         print(f"levels {', '.join(str(l + 1) for l in info['fixed'])}: a fixed drive, not made from the rows")
     for b, band in enumerate(info["bands"]):

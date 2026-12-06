@@ -233,7 +233,7 @@ void radio_core_safe_start(bool on)
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
 // Used ahead of their definitions by the emergency and trunking code
-static void ptt_down(radio_sm_t *sm, uint32_t now_ms);
+static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt);
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 
 #if CONFIG_DMR_TRUNK
@@ -2141,7 +2141,8 @@ static bool tx_held(const radio_sm_t *sm)
 	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
-static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
+			 const subtone_t *tone, bool ptt)
 {
 	if (tx_held(sm)) {
 		return false;
@@ -2151,6 +2152,13 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 		return false;
 	}
 	radio_ref_trim_tune(hz, false);		// the transmit band's trim: a split may cross to the other band
+#if CONFIG_PA_TUNE
+	if (ptt && board.radio->tx_ptt != NULL) {
+		return board.radio->tx_ptt(hz, bw, power, tone);
+	}
+#else
+	(void)ptt;
+#endif
 	return board.radio->tx(hz, bw, power, tone);
 }
 
@@ -2778,7 +2786,7 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 			     SFR_RPT_RESUMING(sm), 0)) {	// the beacon schedule starts at the first poll
 		return false;
 	}
-	sm->dmr_keyed = key_tx(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none);
+	sm->dmr_keyed = key_tx(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none, false);
 	if (!sm->dmr_keyed) {
 		radio_sfr_stop();	// the board refused the keying: no repeater that can't send
 		return false;
@@ -3278,7 +3286,7 @@ static void one_shot_follow(radio_sm_t *sm, uint32_t now_ms)
 
 // PTT on a DMR channel (band, RX-only and frequency checks passed): arm the board's per-burst keying, then the stack
 // decides when the bursts go out
-static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
+static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 	const channel_t *ch = &sm->view.ch;
 	if (!sm->codec) {
@@ -3295,7 +3303,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
+		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, operator_ptt)) {
 			deny(sm, board_refusal());
 			return;
 		}
@@ -3444,7 +3452,7 @@ static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
 		const channel_t *ch = &sm->view.ch;
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
+		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
 			return false;
 		}
 		sm->dmr_keyed = true;
@@ -3774,7 +3782,7 @@ static void data_save_settings(uint32_t now_ms)
 // the alert tone and keeps the settings in the store (settings_t em_*) ---
 
 static uint32_t em_saved_serial;
-static void ptt_down(radio_sm_t *sm, uint32_t now_ms);
+static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt);
 
 static void emergency_init(const settings_t *st)
 {
@@ -3837,7 +3845,7 @@ static void emergency_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 	bool want = dmr_emergency_hot_mic();
 	if (want && !sm->em_keyed && !sm->ptt) {
-		ptt_down(sm, now_ms);
+		ptt_down(sm, now_ms, false);
 		sm->em_keyed = sm->ptt;		// held by the hot mic, even when refused (the deny shows until it ends)
 	} else if (!want && sm->em_keyed) {
 		sm->em_keyed = false;
@@ -4154,7 +4162,7 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none)) {
+		if (!key_tx(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none, false)) {
 			t3_send_refused(tx_held(sm) ? &radio_t3v.send_inhibit
 				      : tx_limit_allows(sm->view.ch.tx_hz) ? &radio_t3v.send_key : &radio_t3v.send_limit, now_ms);
 			return;
@@ -5021,7 +5029,7 @@ static void t3_als_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	bool want = t3_ms_als_tx(&t3m, now_ms);
 	if (want && !sm->t3_als_keyed && !sm->ptt) {
-		ptt_down(sm, now_ms);
+		ptt_down(sm, now_ms, false);
 		sm->t3_als_keyed = sm->ptt;
 		sm->t3_als_quiet_ms = 0;
 	} else if (!want && sm->t3_als_keyed) {
@@ -5182,7 +5190,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->t3_ptt_wait = false;
 			if (sm->ptt) {
 				sm->ptt = false;	// ptt_down runs again on the payload channel
-				ptt_down(sm, now_ms);
+				ptt_down(sm, now_ms, false);
 			}
 		} else if (t3m.ax.state == T3_AX_IDLE && t3m.ax.result != T3_RES_PENDING &&
 			   t3m.ax.result != T3_RES_GRANTED) {
@@ -6658,7 +6666,7 @@ static bool roam_probe(radio_sm_t *sm)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
+		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
 			return false;
 		}
 		sm->dmr_keyed = true;
@@ -6996,7 +7004,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
 		// APRS's own power level when it has one, else the radio's current one (a temporary change included), as for
 		// PTT. The settings' default (the board's default power) ignored a lowered level
 		if (!key_tx(sm, sm->aprs_job.hz, sm->aprs_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K,
-				     aprs_tx_power(sm->view.power), &none)) {
+				     aprs_tx_power(sm->view.power), &none, false)) {
 			aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
 		}
 		break;
@@ -8180,7 +8188,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	sm->view.tx_elapsed_ms = 0;
 	sm->tx_start_ms = now_ms;
 	outputs(sm);
-	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
+	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none, false)) {
 		o->tx_abort();
 		deny(sm, board_refusal());
 		return;
@@ -8272,7 +8280,7 @@ static void p25t_burst(radio_sm_t *sm, uint32_t hz)
 		return;
 	}
 	sm->air_tx = true;
-	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
+	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none, false)) {
 		radio_p25_tx_abort();		// AIR_TX_DONE follows: air_tick clears it
 		return;
 	}
@@ -8357,7 +8365,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 			fm_tx_end(sm, true, now_ms);	// (the transmitter is off already)
 			if (sm->ptt) {
 				sm->ptt = false;	// pressed again while the last one ended: a new transmission
-				ptt_down(sm, now_ms);
+				ptt_down(sm, now_ms, false);
 			}
 		}
 		changed(sm);
@@ -8416,7 +8424,7 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
+static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 	if (sm->ptt) {
 		return;
@@ -8501,7 +8509,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
-		dmr_ptt_down(sm, now_ms);
+		dmr_ptt_down(sm, now_ms, operator_ptt);
 		return;
 	}
 #endif
@@ -8560,7 +8568,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	sm->tx_start_ms = now_ms;
 	outputs(sm);
 	const channel_t *ch = &sm->view.ch;
-	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
+	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone, operator_ptt)) {
 		deny(sm, board_refusal());
 		return;
 	}
@@ -8602,7 +8610,7 @@ static void satellite_arm(radio_sm_t *sm, uint32_t now_ms)
 	}
 	subtone_t normal_tone = sm->view.ch.tx_tone;
 	sm->view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 744u };
-	ptt_down(sm, now_ms);
+	ptt_down(sm, now_ms, false);
 	sm->view.ch.tx_tone = normal_tone;
 	if (sm->view.state != RS_TX || !sm->ptt) {
 		ptt_release(sm, false, now_ms);
@@ -8765,7 +8773,7 @@ static void hotspot_arm(radio_sm_t *sm)
 		hw_tx_off();
 	}
 	sm->hs_power_due = false;
-	sm->dmr_keyed = key_tx(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none);
+	sm->dmr_keyed = key_tx(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, false);
 	if (was && !sm->dmr_keyed) {
 		hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
 	}
@@ -8869,7 +8877,7 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 	sm->board_mode = RADIO_MODE_FM;
 	board.radio->set_mode(RADIO_MODE_FM);
 	sm->cw_phase = CW_KEYING;	// before tx(): cw_restore and outputs see it
-	if (!key_tx(sm, hz, RADIO_BW_12K5, power, &none) || !board.radio->tx_tone(sm->cw_tone_hz)) {
+	if (!key_tx(sm, hz, RADIO_BW_12K5, power, &none, false) || !board.radio->tx_tone(sm->cw_tone_hz)) {
 		cw_restore(sm);
 		cw_ended(sm, false, 0);
 		return 0;
@@ -9126,7 +9134,7 @@ static void bench_key(radio_sm_t *sm, uint16_t max_ms, uint32_t now_ms)
 	if (!sm->air_bench || sm->bench_keyed || board.air == NULL || max_ms == 0 || tx_check(sm) != TXDENY_NONE) {
 		return;
 	}
-	if (!key_tx(sm, sm->view.ch.tx_hz, RADIO_BW_12K5, 0, &none)) {	// level 0: the board's lowest (bench signals)
+	if (!key_tx(sm, sm->view.ch.tx_hz, RADIO_BW_12K5, 0, &none, false)) {	// level 0: the board's lowest (bench signals)
 		return;
 	}
 	if (!board.air->tx_begin()) {
@@ -10436,7 +10444,7 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 			return;
 		}
 		if (sm->view.state != RS_TX || !sm->ptt) {
-			ptt_down(sm, now_ms);
+			ptt_down(sm, now_ms, false);
 			sm->burst_keyed = sm->ptt;	// held by the burst, even when refused (the deny shows until release)
 			if (sm->view.state != RS_TX) {
 				return;
@@ -10709,7 +10717,7 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_FM_TX_TONES
 	bool was_tx = sm->view.state == RS_TX && !sm->view.tx_auto;	// the radio's own transmission is not the user's key-up
 #endif
-	ptt_down(sm, now_ms);
+	ptt_down(sm, now_ms, !sm->host_audio);
 #if CONFIG_FM_TX_TONES
 	if (!was_tx) {
 		channel_burst(sm, now_ms);
@@ -12299,7 +12307,7 @@ static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 		}
 		sm->vox_count = 0;
 		sm->vox_quiet_ms = 0;
-		ptt_down(sm, now_ms);
+		ptt_down(sm, now_ms, false);
 		sm->vox_keyed = sm->ptt;
 		sm->view.vox_keyed = sm->vox_keyed;
 		changed(sm);
@@ -12814,23 +12822,22 @@ static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
 		sm->fm_mic_on = false;
 		return;
 	}
-	uint32_t power = 0;
-	uint16_t peak = 0;
+	hal_mic_level_t level;
 	if (!sm->fm_mic_on) {
 		sm->fm_mic_on = true;
 		sm->fm_mic_ms = now_ms;
 		mic_auto_begin();
-		(void)board.radio->fm_mic_level(&power, &peak);	// what it held from before the transmission is dropped
+		(void)board.radio->fm_mic_level(&level);	// what it held from before the transmission is dropped
 		return;
 	}
 	if (now_ms - sm->fm_mic_ms < RADIO_FM_MIC_MS)
 		return;
 	sm->fm_mic_ms = now_ms;
-	unsigned n = board.radio->fm_mic_level(&power, &peak);
+	unsigned n = board.radio->fm_mic_level(&level);
 	bool tones = sm->view.tone_burst || sm->view.roger || sm->view.dtmf != 0 ||
 		     (board.afsk != NULL && board.afsk->tx_busy != NULL && board.afsk->tx_busy());
 	if (!tones)
-		mic_auto_level(power, peak, n);
+		mic_auto_level(&level, n);
 }
 #endif
 

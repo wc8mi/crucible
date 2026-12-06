@@ -20,6 +20,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #include "fm_rx_audio.h"
 #include "audio_route.h"
+#include "pa_tune_dm32.h"
 #include "hrc_afsk.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
@@ -146,7 +147,7 @@ static volatile uint16_t tx_drive;	// DAC B value for the transmission
 static pa_keyup_t ku;			// the transmission's DMR key-up, set before the RF task is armed
 static uint16_t last_rssi_raw, last_noise_raw;
 static bool pcm_on;		// a beep or DMR voice plays through the codec
-#if CONFIG_P25_PARROT
+#if CONFIG_MIC_TEST || CONFIG_P25_PARROT
 static bool pcm_mic_local;	// local capture needs the digital transmit microphone route
 #endif
 static bool rx_audio;		// the squelch is open (the radio's audio hook)
@@ -640,7 +641,11 @@ static volatile uint16_t drive_override;
 // hardware-dm32.md 11.4)
 static uint16_t level_drive(uint32_t hz, uint8_t level)
 {
+#if CONFIG_PA_TUNE
+	return dm32_pa_tune_drive(hz, level);
+#else
 	return dm32_level_drive_at(hz, level);
+#endif
 }
 
 #if CONFIG_DMR
@@ -658,7 +663,7 @@ static void keyup_plan(uint32_t hz)
 }
 #endif
 
-static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, bool ptt)
 {
 	if (!board_in_band(hz, true) || rf_unlocked) {
 		return false;
@@ -666,10 +671,20 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	wake();
 	tx_uhf = hz >= UHF_FROM_HZ;
 	tx_drive = level_drive(hz, power);
-	ramp_floor = dm32_knee_drive(level_drive(hz, 0u));
+	// Keep the calibrated PA turn-on reference independent of the selected preset.
+	ramp_floor = dm32_knee_drive(dm32_ramp_drive_at(hz));
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
 	}
+#if CONFIG_PA_TUNE
+	uint16_t trial = dm32_pa_tune_trial(hz, ptt && have_rx && rx_hz == hz,
+					 mode == RADIO_MODE_FM, mode == RADIO_MODE_DMR, hal_millis());
+	if (trial != 0u) {
+		tx_drive = trial;
+	}
+#else
+	(void)ptt;
+#endif
 #if CONFIG_DMR
 	if (mode == RADIO_MODE_DMR) {
 		keyup_plan(hz);
@@ -728,6 +743,18 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	ring_play();
 	return true;
 }
+
+static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+{
+	return tx_start(hz, bw, power, tone, false);
+}
+
+#if CONFIG_PA_TUNE
+static bool tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+{
+	return tx_start(hz, bw, power, tone, true);
+}
+#endif
 
 static void tx_end(bool keep)
 {
@@ -872,7 +899,7 @@ static void speaker_source(void)
 	hrc_pin_write(PIN_SPK_SOURCE, r.fd6818_spk ? SPK_SOURCE_FD6818 : !SPK_SOURCE_FD6818);
 	if (!transmitting) {
 		bool mic = r.path_pin;
-#if CONFIG_P25_PARROT
+#if CONFIG_MIC_TEST || CONFIG_P25_PARROT
 		mic = mic && !pcm_mic_local;
 #endif
 		hrc_pin_write(PIN_MIC_PATH, mic);
@@ -887,7 +914,7 @@ static void speaker_source(void)
 	}
 }
 
-#if CONFIG_P25_PARROT
+#if CONFIG_MIC_TEST || CONFIG_P25_PARROT
 static void pcm_mic_route(bool on)
 {
 	uint32_t s = hrc_irq_save();	// the PCM speaker hook also sets this route
@@ -1187,6 +1214,9 @@ const hal_radio_t dm32_radio = {
 	.set_mode = set_mode,
 	.rx = rx,
 	.tx = tx,
+#if CONFIG_PA_TUNE
+	.tx_ptt = tx_ptt,
+#endif
 	.tx_off = tx_off,
 	.dmr_tx_end = hrc_dmr_tx_end,
 	.tx_tone = tx_tone,
@@ -1202,7 +1232,7 @@ const hal_radio_t dm32_radio = {
 #endif
 	.status = status,
 	.audio = audio,
-#if CONFIG_P25_PARROT
+#if CONFIG_MIC_TEST || CONFIG_P25_PARROT
 	.pcm_mic_route = pcm_mic_route,
 #endif
 #ifdef BOARD_VOLUME_HEADER

@@ -191,14 +191,55 @@ start, for example the manufacturer's CPS or a debug tool.
 1. Click **Read from Radio**.
 2. Open the **Radio** tab. Below **Connected Radio**, click **Power tuning…**.
 3. Read the warnings. Select **I understand these risks**, then click **Continue**.
-4. Select the band. Write your values in the boxes.
-5. Click **Review changes**. Read the list of changes.
-6. Click **Store in radio**.
-7. Measure the power on each level that you changed.
+
+### Guided calibration
+
+On the {{boards/dm32}} and {{boards/dm36}}, the editor opens **Guided calibration** after the warnings.
+Each range has its own profile.
+
+| Range | Default frequency |
+|---|---:|
+| 144–148 MHz | 146.000 MHz |
+| 430 MHz to below 440 MHz | 436.000 MHz |
+| 440–450 MHz | 446.000 MHz |
+
+1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
+2. Select a calibration range. Enter a frequency in that range.
+3. Set the radio to simplex FM at that frequency. Select **Start measurements**.
+4. Select **Prepare FM test**. Wait for the ready message.
+5. Within 30 seconds, press and hold the push-to-talk (PTT) button. Read the wattmeter when the value is steady.
+6. Release PTT. Enter the value in watts. Select **Record reading**.
+7. To measure again, select **Prepare FM test** again. To accept the result, select **Use this reading**.
+8. Review the power values. Select **Store calibration** to save the profile for this range.
+
+The test value applies to the first transmission only. The next transmission uses the radio's usual power setting.
+Prepare a new test for each measurement.
+
+Aim for 1 W on **L** and 5 W on **H**, within your radio's limit. **M** aims halfway between your measured **L** and
+**H** in watts. For **-L**, seek the lowest reliable output. **H+** uses the highest verified drive. It can be the same
+as **H**. If you use a hotspot, the review screen lets you test **-L** in simplex DMR before you save.
+
+The radio uses the measured drive at your calibration frequency. It estimates drive at other frequencies in
+the same range from its factory data. Measure power at the frequencies you use. A saved profile takes priority
+over the power table in that range. **Remove calibration** clears the selected profile.
+**Back to factory** in the power table clears all profiles and power table changes.
+
+### Edit the power table
+
+If the editor opens **Guided calibration**, select **Advanced power table**.
+
+1. Select the band. Write your values in the boxes.
+2. Click **Review changes**. Read the list of changes.
+3. Click **Store in radio**.
+4. Use a wattmeter and dummy load to measure the output at each power level after a change.
 
 The table has a row for each factory power row and a column for each frequency. Each box shows your value. The
 factory value is below the box. An empty box uses the factory value. Each row has the name of its power level and
 the factory name, for example **L (5 W)**. A factory name does not tell you the power of the row.
+
+Some radios show **Radio power levels** above **Factory calibration rows**. An entry in the upper group sets that
+level's drive directly. For a blank box the radio calculates the drive from its calibration and any row overrides
+in the lower group. The radio checks the order of the power levels before it stores changes.
 
 The values are drive steps, not watts. One step does not give the same change in power on each band or on each row.
 For example, the row with the name H (25 W) can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
@@ -216,8 +257,10 @@ The page checks the values as the radio uses them: your value, or the factory va
 shows each box with a problem in red. Below the table, it tells you the problem in each box and the values that you
 can write in it. **Review changes** stays off while a band that you changed has a problem.
 
-**Set row** sets one row to a percentage of its factory steps, not of the power. For example, 90 % gives a lower power on that row at
-each frequency. **Use factory values for this band** empties all of the boxes of the band.
+**Set row** scales one row by a percentage of its factory drive steps. If the band has only one editable row, the
+**Factory drive (%)** slider does this for that row. Click **Apply** to fill the frequency boxes. You can then
+edit each box. The percentage sets the drive and the measured watts can change by a different amount.
+**Use factory values for this band** empties all of the boxes of the band.
 
 The radio calculates the drive of each power level from the rows. **Drive of each power level now** shows these
 values. They show the values in use now, not the values in the table. A level that cannot transmit at a frequency
@@ -231,29 +274,29 @@ radio does not accept it. The page shows these rows in gray with **not used**, a
 and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
 that box.
 
-On the {{boards/dm32}}, the UHF power levels use only the **High** row. The radio calculates 500 mW from the 1 W and
-2.5 W drives, so your values change 500 mW too. Under a small drive the amplifier stops. Thus the radio keeps 500 mW at
-or above a minimum drive: 994, or the factory drive where that is lower. The radio does not accept a band that puts
-500 mW under this minimum at a frequency.
+The {{boards/dm32}} and {{boards/dm36}} use the factory **Low**, **Mid**, and **High** drives on both bands.
+These are **L**, **M**, and **H**. **-L** follows **L** and **H+** follows **H** until you set a value.
+The letters do not specify watts.
 
-Thus you can only lower the **High** row of UHF a small quantity. On VHF, a lower **Low** row or a much higher **Mid**
-row also lowers 500 mW.
+You can set a value for any of the five levels or any of the three calibration rows at each frequency. Use a
+wattmeter and dummy load to check the output after a change.
 
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 
 ### Keep your values in a file
 
-You can keep a copy of your values in a file on your computer. Then you can put them back after a firmware update or
-after **Back to factory**.
+You can keep a copy of the power table in a file on your computer. Then you can put the table back after a
+firmware update or after **Back to factory**. Guided calibration profiles stay in the radio and are separate from
+the table file.
 
-1. Open **Power tuning…** and accept the warnings.
+1. Open **Power tuning…** and accept the warnings. If guided calibration opens, select **Advanced power table**.
 2. Below the table, click **Save to file**. The file has the values that are in the radio now, and the factory values
    of the radio. It does not have changes that you did not store.
 
 To put the values back:
 
-1. Open **Power tuning…** and accept the warnings.
+1. Open **Power tuning…** and accept the warnings. If guided calibration opens, select **Advanced power table**.
 2. Click **Load from file…** and select the file. The values go into the boxes only. The radio does not get them yet.
 3. Click **Review changes**, then **Store in radio**.
 4. Measure the power on each level that changed.

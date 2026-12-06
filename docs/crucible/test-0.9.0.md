@@ -20,12 +20,21 @@ you power the radio off. Results go in the card (Regula) and the bring-up record
 Nothing on this sheet transmits until you run it. The 0.8.0 sheet ([test-0.8.0.md](test-0.8.0.md)) still holds the
 rows of the 0.8.0 cards; this sheet adds the 0.9.0 cards only.
 
-## DM-32
+## DM-32 and DM-36 power tuning (u77)
+
+Use a wattmeter and a dummy load. Open **Codeplug Editor > Radio > Power tuning**. Start with factory defaults.
+
+| # | Do | Expect | Mark |
+|---|---|---|---|
+| 1 | In simplex FM, measure -L, L, M, H, and H+ at 146.000, 436.000, and 446.000 MHz | Record the baseline. By default -L matches L, H+ matches H, and L, M, and H use the factory rows | TX-load |
+| 2 | Follow [Guided calibration](../../site/crucible/docs/channels.md#guided-calibration) in each range. After preparing a test, record the first transmission. Key again before preparing another test | The second transmission uses the radio's selected power level. After saving, the five levels in that range reproduce the measured outputs | TX-load |
+| 3 | Remove one range's calibration. Then open the Advanced power table and select **Back to factory** | Removing one calibration restores the underlying settings in that range. Back to factory restores the baseline across all three ranges | TX-load |
+
+## DM-32 automatic FM microphone gain
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
-| 1 | u77 | Wattmeter on the dummy load. Codeplug Editor > Radio > Power tuning… on the factory values: key each power level at a low, a middle and a high frequency of each band (VHF 136-174, UHF 400-480 MHz). Then raise one High cell a few counts, store it, key that level again, and Back to factory. Last: try a UHF High value below the 500 mW drive floor near 400 MHz | Each level near its rated power; the raised cell gives more power; Back to factory restores the first reading. Note the highest High that is safe on each band: it sets `DM32_PA_TUNE_MAX_VHF` and `_UHF`. The radio refuses a value that would put 500 mW below the drive floor, and keeps the saved values | `rfoundry_debug.py patune`: `patune.<b>.max`, `.ignored` | TX-load |
-| 2 | u109 | An FM channel; Settings > Talk & listen > Mic input auto On, My radio > Reset mic level. Key up and talk normally for 10 s, then 20 s more; then once loud and close to the mic | During FM TX, `micauto.fm_reads` climbs about 50 a second; `avg_db` settles near -25 with a step change or two; the loud try raises `clips` and drops the step at once. If `fm_reads` stays 0, the hook comes out | `micauto.fm` (1), `.fm_reads`, `.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load |
+| 1 | u109 | An FM channel; Settings > Talk & listen > Mic input auto On, My radio > Reset mic level. Key up and talk normally for 10 s, then 20 s more; then once loud and close to the mic | During FM TX, `micauto.fm_reads` climbs about 50 a second; `avg_db` settles near -25 with a step change or two; the loud try raises `clips` and drops the step at once. If `fm_reads` stays 0, the hook comes out | `micauto.fm` (1), `.fm_reads`, `.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load |
 
 ## MD-9600
 
