@@ -94,6 +94,11 @@ static uint8_t fm_flags_default(void)
 	return (uint8_t)(SETTINGS_FM_SET | (board.sql_tone_hold_default ? SETTINGS_FM_TONE_HOLD : 0u));
 }
 
+static uint8_t p25_rx_smoothing_default(void)
+{
+	return board.p25_rx_smoothing_default ? SETTINGS_P25_RX_SMOOTHING : 0u;
+}
+
 void settings_defaults(settings_t *s)
 {
 	memset(s, 0, sizeof(*s));
@@ -128,6 +133,7 @@ void settings_defaults(settings_t *s)
 	s->p25_marker = SETTINGS_P25_MARKER;	// NAC 0x293, talk group 1
 	s->p25_nac = SETTINGS_P25_NAC;
 	s->p25_tg = SETTINGS_P25_TG;
+	s->caller_flags = SETTINGS_P25_RX_SMOOTHING_SET | p25_rx_smoothing_default();
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
 	s->mic_auto = settings_mic_auto_byte(true, 0);	// Auto, from the board's level
 }
@@ -332,6 +338,10 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 // marked in RAM as the NXDN block; a marked one has each value out of range read as its default
 static void p25_block_check(settings_t *s, size_t bytes)
 {
+	// An unmarked record uses the board's default. Keep On from an earlier test build.
+	if ((s->caller_flags & (SETTINGS_P25_RX_SMOOTHING | SETTINGS_P25_RX_SMOOTHING_SET)) == 0u)
+		s->caller_flags |= p25_rx_smoothing_default();
+	s->caller_flags |= SETTINGS_P25_RX_SMOOTHING_SET;
 	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
 	}

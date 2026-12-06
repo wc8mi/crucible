@@ -488,6 +488,10 @@ Check the output with a wattmeter and dummy load before and after tuning. **Back
 your overrides.
 [Power drive and bench measurements](../spec/hardware-dm32.md#114-power-levels)
 
+### DM-32UV P25 receive audio
+
+**P25 RX smooth (exp.)** is On by default. To change it, use **Settings > Talk & listen**.
+
 ### DM-32UV battery
 
 The percentage is linear from 6.4 V (0 %) to 8.2 V (100 %). There are no voltage thresholds: only the percentage
@@ -919,6 +923,10 @@ and GT36D. Boot and the debug link run over the programming cable; two-way FM an
 
 The DM-36 and the DM-32UV share the cable and the loader. The installer checks the connected radio and stops before
 writing when it is not the one picked.
+
+### DM-36 P25 receive audio
+
+**P25 RX smooth (exp.)** is On by default. To change it, use **Settings > Talk & listen**.
 
 ### DM-36 power levels
 
