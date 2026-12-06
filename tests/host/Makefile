@@ -643,7 +643,7 @@ powerKeyTest: powerKeyTest.c $(CORE)/radio/power_key.c $(CORE)/radio/power_key.h
 
 # DMR repeater roaming: the engine, and through the radio core against fake repeaters on the simulated modem
 TESTS   += roamTest
-ROAMT   := roamTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
+ROAMT   := roamTest.c $(filter-out radioFeaturesTest.c,$(RFTEST)) $(CORE)/debuglink/debuglink_view_roam.c $(CORE)/debuglink/dl_fmt.c
 
 roamTest: $(ROAMT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -o $@ \

@@ -469,8 +469,10 @@ on its own schedule, pick **Per site**. If they don't beacon, pick **None**: the
 The screen says "Beacons: learning" until the radio knows the schedule, then "Beacons: surveying".
 
 A site is a repeater channel in the zone (TX and RX frequencies differ) with the same contact as the channel you
-picked. When any channel in the zone has the codeplug's Roaming flag set, only flagged channels are sites. You need
-at least two sites. Changing channel or zone yourself makes the new channel home.
+picked. When any channel in the zone has the codeplug's Roaming flag set, only flagged channels qualify. The radio
+uses the first 32 qualifying channels in zone order. You need at least two sites. Put the sites you want to use
+first if more than 32 qualify. Newer codeplug zones can hold 80 channels. Older zones hold 16, so use the newer
+zone format for a system with more than 16 sites. Changing channel or zone yourself makes the new channel home.
 
 The threshold (default -105 dBm), the hysteresis (6 dB) and the optional periodic search of the other sites are set
 over the debug link for now ([dmr-roaming](../spec/dmr-roaming.md) section 5.1). The debug link also sets the idle
