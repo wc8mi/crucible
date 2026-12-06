@@ -480,6 +480,7 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CALLER_P25_DMR		0x01u	// use private contacts and DMR ID database for P25 caller labels
 #define SETTINGS_P25_RX_SMOOTHING	0x02u	// use experimental phase reconstruction on P25 receive
+#define SETTINGS_P25_RX_SMOOTHING_SET	0x04u	// On or Off has been initialized
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
