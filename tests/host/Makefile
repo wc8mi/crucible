@@ -195,9 +195,11 @@ codec2RefTest: codec2RefTest.c codec2_ref.h ../data/voice/test_transmission.pcm 
 	$(CC) $(CFLAGS) -O2 -I$(C2)/include -o $@ codec2RefTest.c $(C2SRC) -lm
 
 M17V    := $(CORE)/m17/m17_voice.c $(CORE)/m17/m17_bench.c
-TESTS   += m17VoiceTest
-m17VoiceTest: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(wildcard $(CORE)/m17/*.h) $(C2SRC)
-	$(CC) $(CFLAGS) -O2 -DCONFIG_M17=1 -DCONFIG_M17_TX_CAPTURE=1 -I$(C2)/include -I$(ROOT)/hal -o $@ m17VoiceTest.c $(M17V) $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(C2SRC) -lm
+TESTS   += m17VoiceTest m17VoiceRumbleTest
+m17VoiceRumbleTest: M17_VOICE_FLAGS := -DCONFIG_M17_TX_RUMBLE_FILTER=1
+m17VoiceRumbleTest: ../data/voice/ten_second_countdown.pcm $(CORE)/dsp/rumble_filter.h
+m17VoiceTest m17VoiceRumbleTest: m17VoiceTest.c ../data/voice/test_transmission.pcm $(M17V) $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(wildcard $(CORE)/m17/*.h) $(C2SRC)
+	$(CC) $(CFLAGS) -O2 -DCONFIG_M17=1 -DCONFIG_M17_TX_CAPTURE=1 $(M17_VOICE_FLAGS) -I$(C2)/include -I$(ROOT)/hal -o $@ m17VoiceTest.c $(M17V) $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(C2SRC) -lm
 
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)

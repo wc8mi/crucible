@@ -73,6 +73,7 @@ is `tools/bringup.py list --radio <id>`.
 | `ysf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded |
 | `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `m17_tx_rumble_filter` | off | off | off | off | off | off | off | off | off |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off |
 | `dstar` | off | off | off | off | off | off | off | off | off |
 | `mbe2400` | off | off | off | off | off | off | off | off | off |
@@ -377,6 +378,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `M17_TX_RUMBLE_FILTER` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |

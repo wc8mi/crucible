@@ -501,6 +501,59 @@ static void testDcOffset(void)
 	free(pcm);
 }
 
+#if CONFIG_M17_TX_RUMBLE_FILTER
+static void testTxRumble(void)
+{
+	size_t blocks;
+	int16_t *speech = load_pcm("../data/voice/ten_second_countdown.pcm", &blocks);
+	CHECK(speech != NULL && blocks > 100, "the test speech is available");
+	if (!speech)
+		return;
+	int *clean_pitch = calloc(blocks, sizeof(*clean_pitch));
+	CHECK(clean_pitch != NULL, "space for the clean pitch reference");
+	if (!clean_pitch) {
+		free(speech);
+		return;
+	}
+	unsigned agree = 0, voiced = 0;
+	for (int noisy = 0; noisy <= 1; noisy++) {
+		m17_voice_begin(&vmem);
+		m17_voice_set_tx_level(tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-30)), 256);
+		m17_voice_tx(true);
+		c2fxp_decoder_init(&ref_dec);
+		for (size_t b = 0; b < blocks; b++) {
+			int16_t mic[M17_VOICE_SAMPLES], spk[M17_VOICE_SAMPLES];
+			uint8_t bits[M17_VOICE_BYTES];
+			for (unsigned i = 0; i < M17_VOICE_SAMPLES; i++) {
+				size_t n = b * M17_VOICE_SAMPLES + i;
+				double phase = 2 * M_PI * n / 100.0;	// 80 Hz, with its second harmonic
+				double rumble = noisy ? 1000 * (sin(phase) + 0.24 * sin(2 * phase)) : 0;
+				mic[i] = (int16_t)lrint(speech[n] * 0.25 + rumble);
+			}
+			m17_voice_block(mic, spk);
+			if (!m17_voice_tx_next(bits)) {
+				CHECK(false, "a frame for block %zu", b);
+				break;
+			}
+			c2fxp_decode(&ref_dec, spk, bits);
+			int pitch = ref_dec.prev_voiced_dec ? (ref_dec.prev_wq_dec * 25 + 64) / 128 : 0;
+			if (!noisy)
+				clean_pitch[b] = pitch;
+			else if (b >= 4 && clean_pitch[b] != 0) {
+				voiced++;
+				agree += pitch != 0 && abs(pitch - clean_pitch[b]) <= 12;
+			}
+		}
+		m17_voice_end();
+	}
+	m17_voice_set_tx_level(0, 256);
+	// With the filter bypassed, the same mix agrees in only 108 of 396 clean voiced frames.
+	CHECK(voiced >= 380 && agree >= 200, "rumble pitch within 12 Hz of clean speech: %u/%u", agree, voiced);
+	free(clean_pitch);
+	free(speech);
+}
+#endif
+
 #if CONFIG_RX_AGC
 // The raw mic's statistics (audio/tx_meter.h): a tone (not a divisor of 8 kHz, so the joins see every phase) with DC shows its mean, little below 150 Hz and continuous
 // joins; the same tone with each block's halves swapped shows the joins; hum shows a low share near 0 dB
@@ -768,6 +821,9 @@ int main(void)
 	testMicGate();
 	testLevel();
 	testDcOffset();
+#if CONFIG_M17_TX_RUMBLE_FILTER
+	testTxRumble();
+#endif
 	testMicPace();
 #if CONFIG_M17_TX_CAPTURE
 	testCapture();
