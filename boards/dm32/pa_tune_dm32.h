@@ -23,8 +23,8 @@
 // can't store
 void dm32_pa_tune_load(const hal_flash_t *flash);
 uint16_t dm32_pa_tune_drive(uint32_t hz, uint8_t level);
-// Consume the next-key-up calibration trial, 0 if it does not apply to this transmission.
-uint16_t dm32_pa_tune_trial(uint32_t hz, bool fm, bool dmr, uint32_t now_ms);
+// Consume the next simplex PTT calibration trial, 0 if it does not apply to this transmission.
+uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, uint32_t now_ms);
 extern const hal_pa_tune_t dm32_pa_tune;
 
 #endif

@@ -54,7 +54,7 @@ enum { VHF = BF_CAL_VHF, UHF = BF_CAL_UHF, LOW = 0, MID, HIGH, MINUS_L, L, M, H,
 
 // A RAM data flash around the power tuning sector: erase to 0xFF, a write clears bits as NOR does
 static uint8_t mem[DM32_PA_SECTOR_SIZE];
-static bool write_fails;
+static bool write_fails, write_torn;
 static int writes;
 static int outside;	// writes and erases anywhere but the tuning sector: the factory calibration is never written
 
@@ -77,7 +77,7 @@ static bool f_write(uint32_t addr, const void *buf, uint32_t len)
 	if (write_fails || !in_sector(addr, len)) {
 		return false;
 	}
-	for (uint32_t i = 0; i < len; i++) {
+	for (uint32_t i = write_torn ? 1u : 0u; i < len; i++) {
 		mem[addr - DM32_PA_SECTOR + i] &= ((const uint8_t *)buf)[i];
 	}
 	return true;
@@ -456,11 +456,16 @@ static void test_legacy_migration(void)
 	CHECK(record_sector_save(&flash, &sector, legacy));
 	dm32_pa_tune_load(&flash);
 	CHECK(pt->own(UHF, HIGH, 0) == 169 && pt->own(UHF, H_PLUS, 0) == NONE);
+	write_torn = true;
+	CHECK(!pt->clear());	// a bad new record cannot confirm an all-zero clear
+	write_torn = false;
+	dm32_pa_tune_load(&flash);
+	CHECK(pt->own(UHF, HIGH, 0) == 169);
 	table(t);
 	t[L * 5 + 0] = 70;
 	t[H * 5 + 0] = 125;
 	CHECK(pt->set(VHF, t) == PA_TUNE_OK);
-	CHECK(mem[0] == 'D' && mem[REC] == 'D');
+	CHECK(mem[0] == 'D' && mem[2u * REC] == 'D');
 	dm32_pa_tune_load(&flash);
 	CHECK(pt->own(VHF, L, 0) == 70 && pt->own(UHF, HIGH, 0) == 169);
 	CHECK(pt->level_drive(VHF, 0, 0) == 70 * 16u && pt->level_drive(VHF, 0, 4) == 125 * 16u);
@@ -552,8 +557,8 @@ static void test_guided_trial(void)
 	CHECK(!g->test(0, hz, 256, false, 100u));
 	CHECK(!g->test(0, hz, 255, true, 100u));
 	CHECK(g->test(0, hz, 255, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, true, false, 110u) == 4080u);
-	CHECK(dm32_pa_tune_trial(hz, true, false, 120u) == 0u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, 110u) == 4080u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, 120u) == 0u);
 	const uint16_t above_factory[DM32_POWER_LEVELS] = { 10u, 20u, 30u, 40u, 255u };
 	CHECK(g->set(0, hz, above_factory) == PA_TUNE_RANGE);
 #else
@@ -561,19 +566,21 @@ static void test_guided_trial(void)
 	CHECK(!g->test(0, hz, 255, false, 100u));
 #endif
 	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz + 10u, true, false, 110u) == 0);
-	CHECK(dm32_pa_tune_trial(hz, true, false, 120u) == 0);
+	CHECK(dm32_pa_tune_trial(hz + 10u, true, true, false, 110u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, 120u) == 0);
 	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, false, true, 110u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, false, true, 110u) == 0);
 	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, true, false, 30100u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, 30100u) == 0);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested && !saved);
 	CHECK(g->test(0, hz, 16, false, UINT32_MAX - 5u));
-	CHECK(dm32_pa_tune_trial(hz, true, false, 10u) == 256u);
+	CHECK(dm32_pa_tune_trial(hz, false, true, false, 5u) == 0u);
+	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, 10u) == 256u);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && tested && !saved);
-	CHECK(dm32_pa_tune_trial(hz, true, false, 11u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, 11u) == 0);
 	CHECK(g->test(0, hz, 8, true, 200u));
-	CHECK(dm32_pa_tune_trial(hz, false, true, 210u) == 128u);
+	CHECK(dm32_pa_tune_trial(hz, true, false, true, 210u) == 128u);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && tested);
 	CHECK(g->test(0, hz, 0, false, 220u));
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);

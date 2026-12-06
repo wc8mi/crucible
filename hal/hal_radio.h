@@ -53,6 +53,8 @@ typedef struct {
 	bool (*rx)(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone);
 	// Transmit FM (or key up for DMR) on hz at a board power level index. False: not allowed here
 	bool (*tx)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
+	// Optional: key for an operator's PTT, so a board can distinguish a one-shot calibration test from automatic TX.
+	bool (*tx_ptt)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
 	// Back to receive with the last rx() settings
 	void (*tx_off)(void);
 	// Optional (DMR): the end of a DMR transmission, once the stack is off the air. Ends it as tx_off() does, but

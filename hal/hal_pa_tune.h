@@ -52,7 +52,7 @@ typedef struct {
 	uint16_t (*get)(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved);
 	// Store every level in this slot, or clear it with an all-zero table.
 	pa_tune_result_t (*set)(uint8_t point, uint32_t hz, const uint16_t *values);
-	// Arm a time-limited test for the next key-up at this frequency and mode. Zero cancels it.
+	// Arm a time-limited test for the next simplex PTT at this frequency and mode. Zero cancels it.
 	bool (*test)(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms);
 } pa_tune_guided_t;
 

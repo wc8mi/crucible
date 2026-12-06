@@ -12,6 +12,7 @@
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_frame.h"
 #include "hal_time.h"
+#include "fuzz.h"
 #include "radio/radio.h"
 
 static int failures;
@@ -81,7 +82,8 @@ static pa_tune_result_t guide_set(uint8_t point, uint32_t hz, const uint16_t *va
 
 static bool guide_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now)
 {
-	CHECK(point == 0 && hz == guide_point.hz && !dmr && now == 1234);
+	CHECK(point == 0 && now == 1234);
+	CHECK(step == 0 || (hz == guide_point.hz && !dmr));
 	trial_step = step;
 	return true;
 }
@@ -212,6 +214,31 @@ static void test_guided(void)
 	CHECK(cmd(get, sizeof get) == 14 && out[0] == DL_ST_OK && at(2) == 154 && out[7] == 2 &&
 	      out[8] == 12 && out[10] == 50 && out[12] == 154);
 }
+static void fuzz_guided(void)
+{
+	static const uint8_t seed[][12] = {
+		{ DL_PATUNE_OP_GUIDED_GET, 0 },
+		{ DL_PATUNE_OP_GUIDED_TEST, 0, 0x80, 0x6b, 0x95, 0x1a, 12 },
+		{ DL_PATUNE_OP_GUIDED_SET, 0, 0x80, 0x6b, 0x95, 0x1a, 12, 0, 50, 0, 154 },
+	};
+	static const uint8_t lengths[] = { 6, 9, 12 };
+	fuzz_t f;
+	fuzz_init(&f, 0x50415455);
+	for (long i = 0; i < fuzz_iters(2000); i++) {
+		unsigned op = fuzz_below(&f, 3);
+		uint8_t frame[DL_REQ_MAX];
+		memcpy(frame, seed[op], lengths[op]);
+		int len = fuzz_mutate(&f, frame, lengths[op], sizeof frame);
+		if (len != 0) {
+			frame[0] = seed[op][0];
+		}
+		uint8_t *req = fuzz_exact(frame, len);
+		size_t n = cmd(req, (uint16_t)len);
+		CHECK(n == 1 || n == 14);
+		free(req);
+	}
+}
+
 #endif
 
 int main(void)
@@ -304,6 +331,7 @@ int main(void)
 	CHECK(cmd(info_long, 2) == 1 && out[0] == DL_ST_BAD_ARG);
 	CHECK(cmd(get0, 1) == 1 && out[0] == DL_ST_BAD_ARG);
 	test_guided();
+	fuzz_guided();
 #endif
 	printf("paTuneDlTest: %s (%d failures)\n", failures ? "FAILED" : "passed", failures);
 	return failures ? 1 : 0;

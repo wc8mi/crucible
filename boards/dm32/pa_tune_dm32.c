@@ -79,23 +79,37 @@ static const char *const row_names[ROWS] = { "Low", "Mid", "High", "-L", "L", "M
 
 static const hal_flash_t *store;	// NULL: nothing can be stored
 static tuning_record_t stored;
-static uint8_t live[BANDS][RAW_VALUES];	// what baofeng_cal.c lays over the factory rows while the band passes
-static bool ignored_band[BANDS];
-static uint16_t direct_drives[BANDS][POINTS][LEVELS];
-static uint8_t direct_points[BANDS];
 typedef struct {
 	uint32_t hz;
 	uint16_t max;
 	uint8_t steps[LEVELS];
 } guided_profile_t;
 
-static guided_profile_t profiles[2][GUIDED_POINTS];
-static uint8_t active_profiles;
+typedef struct {
+	uint8_t raw[BANDS][RAW_VALUES];
+	bool ignored[BANDS];
+	uint16_t drives[BANDS][POINTS][LEVELS];
+	uint8_t points[BANDS];
+	guided_profile_t profiles[GUIDED_POINTS];
+} tuning_snapshot_t;
+
+static tuning_snapshot_t snapshots[2];
+static uint8_t active_snapshot;
 static volatile uint32_t trial_hz, trial_start, tested_hz;
 static volatile uint16_t trial_step;
 static volatile bool trial_dmr;
 
-static void apply_guided(void);
+static void build_guided(guided_profile_t *profiles);
+
+static const tuning_snapshot_t *active_tuning(void)
+{
+	return &snapshots[__atomic_load_n(&active_snapshot, __ATOMIC_ACQUIRE)];
+}
+
+static const uint8_t *calibration_rows(uint8_t band)
+{
+	return active_tuning()->raw[band];
+}
 
 // The highest byte the high row has on the band, or the radio's own cap; 0 without calibration
 static uint8_t cap(uint8_t band)
@@ -176,56 +190,54 @@ static pa_tune_result_t check(uint8_t band, const uint8_t *t, const uint8_t dire
 	return PA_TUNE_OK;
 }
 
-static void apply_direct(uint8_t band)
+static void build_direct(tuning_snapshot_t *next, uint8_t band)
 {
-	direct_points[band] = 0u;
-	if (ignored_band[band]) {
-		return;
-	}
 	for (uint8_t l = 0; l < LEVELS; l++) {
 		for (uint8_t i = 0; i < POINTS; i++) {
 			if (stored.levels[band][l][i] != 0u) {
-				direct_points[band] |= (uint8_t)(1u << i);
+				next->points[band] |= (uint8_t)(1u << i);
 			}
 		}
 	}
-	if (direct_points[band] == 0u) {
+	if (next->points[band] == 0u) {
 		return;
 	}
 	for (uint8_t i = 0; i < POINTS; i++) {
-		uint32_t hz = bands[band].point_hz[i];
-		bf_cal_power_points_t rows;
-		if (bf_cal_power_held(hz, &rows)) {
-			level_drives(&rows, hz, stored.levels[band], i, direct_drives[band][i]);
+		uint8_t effective[RAW_ROWS];
+		for (uint8_t r = 0; r < RAW_ROWS; r++) {
+			uint8_t own_value = next->raw[band][r * POINTS + i];
+			uint8_t factory_value = 0;
+			(void)bf_cal_power_factory(band, r, i, &factory_value);
+			effective[r] = own_value != 0u ? own_value : factory_value;
 		}
+		bf_cal_power_points_t rows = drive_rows(effective);
+		level_drives(&rows, bands[band].point_hz[i], stored.levels[band], i, next->drives[band][i]);
 	}
 }
 
-// The stored bytes into the rows baofeng_cal.c lays over the factory's, each band checked as at set
 static void apply(void)
 {
+	// Host Link is the only runtime writer. The higher-priority radio task can key while a write is in
+	// progress, so publish the raw rows, effective preset drives and guided profiles together.
+	uint8_t index = active_snapshot ^ 1u;
+	tuning_snapshot_t *next = &snapshots[index];
+	memset(next, 0, sizeof *next);
 	for (uint8_t b = 0; b < BANDS; b++) {
-		const uint8_t *t = stored.raw[b];
-		bool any = false, direct = false;
-		for (uint8_t i = 0; i < RAW_VALUES; i++) {
-			any |= t[i] != 0u;
+		static const uint8_t empty_rows[RAW_VALUES];
+		static const uint8_t empty_levels[LEVELS][POINTS];
+		const uint8_t *raw = stored.raw[b];
+		const uint8_t (*levels)[POINTS] = stored.levels[b];
+		if ((memcmp(raw, empty_rows, sizeof empty_rows) != 0 ||
+		     memcmp(levels, empty_levels, sizeof empty_levels) != 0) &&
+		    check(b, raw, levels) != PA_TUNE_OK) {
+			next->ignored[b] = true;
+			continue;
 		}
-		for (uint8_t l = 0; l < LEVELS; l++) {
-			for (uint8_t i = 0; i < POINTS; i++) {
-				direct |= stored.levels[b][l][i] != 0u;
-			}
-		}
-		bool bad = (any || direct) && check(b, t, stored.levels[b]) != PA_TUNE_OK;
-		// The radio task reads the rows at each key-up; the debug link only writes them while the radio receives
-		bf_cal_power_own(b, NULL);
-		memcpy(live[b], t, sizeof live[b]);
-		ignored_band[b] = bad;
-		bf_cal_power_own(b, any && !bad ? live[b] : NULL);
+		memcpy(next->raw[b], raw, sizeof next->raw[b]);
+		build_direct(next, b);
 	}
-	for (uint8_t b = 0; b < BANDS; b++) {
-		apply_direct(b);
-	}
-	apply_guided();
+	build_guided(next->profiles);
+	__atomic_store_n(&active_snapshot, index, __ATOMIC_RELEASE);
 }
 
 void dm32_pa_tune_load(const hal_flash_t *flash)
@@ -246,6 +258,7 @@ void dm32_pa_tune_load(const hal_flash_t *flash)
 		(void)record_sector_load(store, &legacy_sector, (uint8_t *)&stored);
 	}
 	apply();
+	bf_cal_power_own(calibration_rows);
 }
 
 static uint16_t factory(uint8_t band, uint8_t row, uint8_t point)
@@ -373,10 +386,8 @@ static pa_tune_result_t guided_check(uint16_t max, const uint16_t *v)
 	return PA_TUNE_OK;
 }
 
-static void apply_guided(void)
+static void build_guided(guided_profile_t *profiles)
 {
-	// The radio task reads drive values at key-up. Publish the complete set after building the new profiles.
-	uint8_t next = active_profiles ^ 1u;
 	for (uint8_t p = 0; p < GUIDED_POINTS; p++) {
 		const uint8_t *f = stored.guided_offset[p];
 		uint32_t offset = f[0] | ((uint32_t)f[1] << 8) | ((uint32_t)f[2] << 16);
@@ -386,17 +397,17 @@ static void apply_guided(void)
 			v[l] = stored.guided[p][l];
 		}
 		uint16_t cap = guided_cap(p, hz);
-		guided_profile_t *profile = &profiles[next][p];
+		guided_profile_t *profile = &profiles[p];
 		profile->max = cap;
 		profile->hz = stored.guided_tag == GUIDED_TAG && guided_check(cap, v) == PA_TUNE_OK ? hz : 0u;
 		memcpy(profile->steps, stored.guided[p], sizeof profile->steps);
 	}
-	__atomic_store_n(&active_profiles, next, __ATOMIC_RELEASE);
 }
 
 uint16_t dm32_pa_tune_drive(uint32_t hz, uint8_t level)
 {
-	const guided_profile_t *profile = profiles[__atomic_load_n(&active_profiles, __ATOMIC_ACQUIRE)];
+	const tuning_snapshot_t *tuning = active_tuning();
+	const guided_profile_t *profile = tuning->profiles;
 	for (uint8_t p = 0; p < GUIDED_POINTS; p++) {
 		if (profile[p].hz == 0u || !guided_frequency(p, hz)) {
 			continue;
@@ -411,12 +422,12 @@ uint16_t dm32_pa_tune_drive(uint32_t hz, uint8_t level)
 		}
 	}
 	uint8_t band = hz < DM32_UHF_FROM_HZ ? BF_CAL_VHF : BF_CAL_UHF;
-	if (direct_points[band] != 0u) {
+	if (tuning->points[band] != 0u) {
 		frequency_window_t window = frequency_window(band, hz);
-		if ((direct_points[band] & ((1u << window.low) | (1u << window.high))) != 0u) {
+		if ((tuning->points[band] & ((1u << window.low) | (1u << window.high))) != 0u) {
 			// Interpolate the already ordered outputs together across a segment with a direct edit.
 			uint8_t i = level < LEVELS ? level : LEVELS - 1u;
-			return (uint16_t)interpolate(window, direct_drives[band][window.low][i], direct_drives[band][window.high][i]);
+			return (uint16_t)interpolate(window, tuning->drives[band][window.low][i], tuning->drives[band][window.high][i]);
 		}
 	}
 	return dm32_level_drive_at(hz, level);
@@ -424,7 +435,7 @@ uint16_t dm32_pa_tune_drive(uint32_t hz, uint8_t level)
 
 static uint16_t guided_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved)
 {
-	uint32_t saved_hz = profiles[__atomic_load_n(&active_profiles, __ATOMIC_ACQUIRE)][point].hz;
+	uint32_t saved_hz = active_tuning()->profiles[point].hz;
 	if (*hz == 0u) {
 		*hz = saved_hz != 0u ? saved_hz : guided_points[point].hz;
 	}
@@ -493,8 +504,11 @@ static bool guided_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uin
 	return true;
 }
 
-uint16_t dm32_pa_tune_trial(uint32_t hz, bool fm, bool dmr, uint32_t now_ms)
+uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, uint32_t now_ms)
 {
+	if (!simplex_ptt) {
+		return 0u;
+	}
 	uint16_t step = trial_step;
 	trial_step = 0u;
 	if (step == 0u || !(trial_dmr ? dmr : fm) || hz != trial_hz || now_ms - trial_start >= TRIAL_MS) {
@@ -523,7 +537,7 @@ static uint16_t level_drive(uint8_t band, uint8_t point, uint8_t level)
 
 static bool ignored(uint8_t band)
 {
-	return band < BANDS && ignored_band[band];
+	return band < BANDS && active_tuning()->ignored[band];
 }
 
 const hal_pa_tune_t dm32_pa_tune = {
