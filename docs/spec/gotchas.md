@@ -915,7 +915,11 @@ check every new radio (adding-a-radio.md, bring-up order). The gate alone still 
 presses in 100 s (2026-10-22). A key scan that ran late caught up with two scans in the same millisecond, and both
 read the low bits of the first byte of a burst 65 ms after the last one, before the UART had reported it. Rule:
 debounce the shared pin by time, not by scan count. The pin must read low, and not gated, for 20 ms
-(`SHARED_PTT_HOLD_MS`). `tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
+(`SHARED_PTT_HOLD_MS`). Noise on the line with the radio idle (issue #877, a 3 kHz square too slow for the UART's baud
+rate) still pressed: a scan in step with the square read the low half every time, and the UART received only flagged
+characters, no good byte. Restart the 20 ms hold when a scan observes a change in the error counter. A held key gives
+its break and bounce, then stays low with no further UART characters.
+`tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
 picked up on a coiled cable, also reads as a press: the line goes low with flagged characters and no good byte, and
 the press keeps the radio keyed, a latch (measured: a minute keyed, nothing touched). Rule: while the radio
 transmits, no new press starts on the shared line, and a held press ends at a flagged character after its own break,

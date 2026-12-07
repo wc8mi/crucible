@@ -388,7 +388,7 @@ To run `test_p25_rx_speech[experimental]`, first set **P25 RX smooth (exp.)** to
 | `boards/<id>/hil/test_*.py` | A board's own checks, which no other radio has a use for (for example `boards/md380/hil/test_md380_rfbus.py`: the bit-banged RF bus reads back and the synthesizer locks). A run of `tests/hil` runs them too; on another radio they skip `other_board` | radio |
 | `test_boot.py` | version / features, ping latency, screenshot geometry (in the packed form), firmware clock vs wall clock (no stalls), view sections, diagnostics clock, error replies (unknown command, bad CRC, oversized request), log ring | radio |
 | `test_task_stacks.py` | after every view section and a screenshot, the `tasks` view section: every task has at least 64 bytes of stack left since it started (`RFOUNDRY_HIL_STACK_MIN_FREE` overrides), none untracked, the core's and the kernel's tasks present; prints each task's least free stack. Skipped without the section | radio, firmware with `CONFIG_TASK_STACKS` |
-| `test_ptt_host_traffic.py` | Host traffic never makes a PTT press (radios whose PTT pin is also the cable's serial line, [gotchas](../../docs/spec/gotchas.md) 16.2; trivially passes elsewhere): 30 s of polling with gaps of 40 to 120 ms around the 50 ms gate and some requests back to back, TX inhibit on (RAM, put back): `input.ptt_downs` unchanged, the state never `tx` | |
+| `test_ptt_host_traffic.py` | Host traffic never makes a PTT press (radios whose PTT pin is also the cable's serial line, [gotchas](../../docs/spec/gotchas.md) 16.2; trivially passes elsewhere): 30 s of polling with gaps of 40 to 120 ms around the 50 ms gate and some requests back to back, TX inhibit temporarily enabled during polling: `input.ptt_downs` unchanged, the state never `tx`. `test_line_noise_no_ptt` checks that eight two-second bursts of 0x55 at 6000 baud leave `input.ptt_downs` unchanged and the serial debug link responsive. It checks that the radio is idle with the RAM-only firmware limit `txlim=block` before driving the line. For bench qualification, also check CPS reads and deliberate PTT with the cable unplugged and idle | Line-noise test requires `--mic-inject`, a local serial device, and exclusive access |
 | `test_ui.py` | UP / DOWN change the channel on Home; OK opens the Hub (6 rows), digits open its destinations, BACK goes up, long BACK goes Home from depth 3; Quick settings open and close (BACK and QUICK); digits on Home start Find (`ui.query`); long QUICK locks and unlocks; long # opens Recent; diagnostics through Tools (Hub 5, 7); screenshots `ui_quick.png` and `ui_find.png`; injected keys count as activity; the Quick tiles for now (DMR: slot `dmr.ts` + temp 0x20, color code `dmr.cc` + 0x40, hear all `dmr.hear_all_latch`; FM: monitor latch, VOX `vox_on`), each undone by BACK on Home or a second press; Quick 4 on a DMR channel copies it to the VFO (`vfo`, `mode`, the toast; the channel unchanged, the VFO's own values put back); the picker's focus row (`dmr.focus_id`, cleared by long BACK); Settings long press time (`input.long_ms`, set back) and auto lock 30 s (`ui.locked` after 30 s, set back to Off); opt-in: the timeslot saved to the channel and back (`storage.job_busy`, `temporary`), the zone editor's Move down and Move up on the channel in use (`zone.edits`, `zone.edit_last`, `zone_pos`; the zone ends as it was), deleting the newest message (on an isolated receiver with `RFOUNDRY_HIL_DELETE_MESSAGE=hil`, only a message starting `RadioFoundry HIL `; `RFOUNDRY_HIL_DELETE_MESSAGE=1` permits deleting any message in a disposable inbox), factory reset with a restart (`$RFOUNDRY_HIL_FACTORY_RESET=1`). State is read from the link section (`ui.screen`, `ui.depth`, `ui.count`, `ui.locked`, `ui.query`, `ui.toast`) | radio; `--allow-codeplug-write`, `--allow-reboot` |
 | `test_encoder.py` | The channel knob: injected detents move to the next channel on Home and down a list (forward), back the other way; with `--manual`, asks for 10 clicks each way and a wobble and checks the decoder's counts (`input.enc_detents` = clicks, `input.enc_transitions` = clicks x `input.enc_steps`, `input.enc_illegal` near 0, no count from the wobble) | radio; a zone of 3+ channels; `--manual -s` and a person for the second test |
 | `test_vfo_copy.py` | Copy to VFO (`dmr-voice.md` 2.2), nothing transmitted: RADIO op 32 puts the first FM channel of the zone into the VFO (frequencies, mode, bandwidth, tones), the channel stays as it was, a second copy in the VFO is refused, the VFO keeps the values over a channel and back, then its own values are put back | radio with the FM VFO |
@@ -524,6 +524,15 @@ with every counter clean). One concealed block is allowed only for a single unde
 call stack (`call.rx_voice_bursts`, `call.rx_lost_frames`), voice layer (`voice.rx_in`, `voice.rx_frames`,
 `voice.rx_concealed`, `voice.rx_underruns`, `voice.rx_overflows`) or audio (`audio.ov`, `audio.dr`).
 
+For an owner-authorized comparison of DMR receive concealment, use two builds that differ only in the slot timing
+bound. Use the same clear speech, receive path, signal level, and sync in both runs. On C7000, compare an actual
+repeater call and a mobile-sync simplex call. Repeat ordinary reception on C6000 as a control. Read
+`call.rx_voice_bursts`, `call.rx_lost_frames`, and `voice.rx_overflows` from `dmr_stats` before and after each run.
+On the candidate, also read `call.rx_index_jumps` from `dmr_tx_audio`. Record the reported A–F order and listen
+on a separate pass if the programming or logging cable mutes the speaker. With reordered labels and regular slot
+timing, expect fewer lost frames, the same played burst count and order, and no added overflows. Include a controlled
+real gap and check that concealment remains. Keep any audio capture in local bench storage.
+
 For owner qualification of a split DMR receive return, use the split repeater setup in
 `test_dmr_tx_split_repeater` and a separate direct-mode run. Check that the first response is heard following a
 complete over and an interrupted key-up. Measure reply timing from the terminator's start. The direct
@@ -551,8 +560,10 @@ Talker alias: `call.alias` equals the text sent, `call.rx_alias_complete` 1. GPS
 another ID): `call.rx_late_entries` 1, 18 to 20 voice bursts played of the 28 sent after the gap (voice is taken from
 the first burst A, the embedded LC is complete at the next F, burst 18 of 36); the same late call again (same LC as the
 last one, so the modem's sticky LC rule waits one superframe more): 12 to 14. Privacy option without a key: 0 bursts played, 20 or more
-dropped as encrypted; with a key: none dropped, 22 or more played. PI bit: only that one call is heard (the
-DM-1701's modem driver clears PI on voice, so it plays as clear). Call end tone: no tone counted after the call with the tone off (`beep.tones_off` bit 0), at least one
+dropped as encrypted; with a key: none dropped, 22 or more played. For the PI bit on B-F, both mobile and base-station
+sync fixtures play 22 or more bursts of clear voice, with `call.rx_encrypted_calls=0`, `last.encrypted=0` and no
+privacy drops. The base-station fixture omits CACH. Check actual repeater reverse-channel signaling on F separately.
+Call end tone: no tone counted after the call with the tone off (`beep.tones_off` bit 0), at least one
 with it on.
 
 `test_dmr_data` (counters from the `dmr_data` section, `docs/spec/debuglink.md` 3.7): unconfirmed data:

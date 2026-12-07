@@ -1623,6 +1623,7 @@
  "editor.csv.row_skipped": "Se omitió la fila.",
  "editor.csv.err.too_long": "Más de {max} caracteres.",
  "editor.csv.err.bad_freq": "No es una frecuencia. Usa MHz, por ejemplo 446.00625.",
+ "editor.csv.err.tx_rx_only": "Importado como canal de solo recepción. Introduce una frecuencia de TX válida antes de habilitar la transmisión.",
  "editor.csv.err.bad_tone": "No es un tono. Usa una frecuencia CTCSS como 88.5, un código DCS como D023N, o déjalo vacío.",
  "editor.csv.err.id_range": "No es un ID DMR (1 a 16777215).",
  "editor.csv.err.bad_value": "\"{value}\" no es ninguno de: {allowed}.",

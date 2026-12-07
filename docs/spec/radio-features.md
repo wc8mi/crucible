@@ -269,12 +269,17 @@ A detector with a wide match window can match a nearby lower CTCSS tone first. T
 
 ### 3.1 Busy channel lockout and TX inhibit
 
-`tx_check` refuses PTT, before keying: TX inhibit (`inhibit`), a critical battery (`battery`, 5.2), busy channel
-lockout (`busy`; carrier = squelch open or noise below the open threshold; wrong tone = that, while the channel's RX
-tone is not decoded). The deny beep sounds, except for `busy`; the state is `tx_denied` until PTT is released. A
-busy refusal is quiet so the call being received is heard in full: no deny beep (FM and DMR), and on FM a reception
-that was playing plays on while PTT is held (`deny_rx`), until the squelch would have closed. After the release it is
-an ordinary reception again, its RX tone still counted as heard.
+Before it ends reception for PTT, `tx_check` checks TX eligibility, including TX inhibit (`inhibit`), critical
+battery (`battery`, 5.2), and busy channel lockout (`busy`). FM carrier lockout uses the effective squelch level,
+including the [satellite pass override](satellite.md#pass-squelch). At a numbered level, it detects carrier when
+reception is active or the last noise reading is below that level's opening threshold. Active reception can hold
+above the threshold through hysteresis or a voice peak. At Open (level 0), only a noise reading below the default
+level's opening threshold counts as carrier. Wrong-tone lockout also requires a configured RX tone that the radio
+has yet to decode.
+
+The state is `tx_denied` until PTT is released. A busy refusal during an audible call skips the deny beep. In FM the
+audio stays on while PTT is held (`deny_rx`) until the squelch closes. Releasing PTT returns a call that is still
+playing to ordinary reception and keeps its RX tone marked as heard.
 
 TX inhibit, a critical battery and a hardware option still to be set or applied hold for every transmission, not only
 PTT: `key_tx`, which every keying goes through (the list below), refuses them too. What the radio sends by itself

@@ -1623,6 +1623,7 @@
  "editor.csv.row_skipped": "该行已跳过。",
  "editor.csv.err.too_long": "超过 {max} 个字符。",
  "editor.csv.err.bad_freq": "不是频率。请使用 MHz，例如 446.00625。",
+ "editor.csv.err.tx_rx_only": "已导入为仅接收信道。启用发射前，请输入有效的发射频率。",
  "editor.csv.err.bad_tone": "不是亚音。请使用 CTCSS 频率（如 88.5）、DCS 码（如 D023N），或留空。",
  "editor.csv.err.id_range": "不是 DMR ID（1 到 16777215）。",
  "editor.csv.err.bad_value": "“{value}”不属于：{allowed}。",
