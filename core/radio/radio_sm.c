@@ -621,10 +621,56 @@ static bool same_tone(const subtone_t *a, const subtone_t *b)
 	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
 }
 
+#if CONFIG_REPEATER_OPERATION
+// The operation overlays a saved repeater pair (radio-features.md 6.3). Only conventional FM and DMR
+// qualify, and only FM can reverse. The derived frequencies must both be usable on this board.
+static bool repeater_allowed(const radio_sm_t *sm, uint8_t operation)
+{
+	const channel_t *ch = &sm->view.ch;
+	if (sm->view.vfo || !sm->have_channels || sm->view.channel_number == 0 || ch->rx_only ||
+	    ch->kind != CODEPLUG_KIND_NONE || ch->mode != sm->base_mode || sm->base_tx_hz == 0 ||
+	    sm->base_tx_hz == sm->base_rx_hz || radio_listen_band(sm->base_rx_hz)) {
+		return false;
+	}
+	bool fm = CONFIG_FM && ch->mode == RADIO_MODE_FM;
+	bool dmr = CONFIG_DMR && ch->mode == RADIO_MODE_DMR && !ch->dmo &&
+		   !(ch->sfr_flag1 & SFR_CHANNEL_FLAG1_ENABLED);
+	uint32_t rx = operation == RADIO_REPEATER_REVERSE ? sm->base_tx_hz : sm->base_rx_hz;
+	return (fm || (dmr && operation == RADIO_REPEATER_TALKAROUND)) &&
+	       board_in_band(rx, false) && !radio_listen_band(rx) &&
+	       board_in_band(sm->base_rx_hz, true) && tx_limit_allows(sm->base_rx_hz);
+}
+
+static void repeater_apply(radio_sm_t *sm, uint8_t operation)
+{
+	channel_t *ch = &sm->view.ch;
+	if (sm->view.repeater_operation == RADIO_REPEATER_NORMAL) {
+		sm->repeater_rx_tone = ch->rx_tone;
+		sm->repeater_tx_tone = ch->tx_tone;
+	}
+	sm->view.repeater_operation = operation;
+	ch->rx_hz = operation == RADIO_REPEATER_REVERSE ? sm->base_tx_hz : sm->base_rx_hz;
+	ch->tx_hz = operation == RADIO_REPEATER_NORMAL ? sm->base_tx_hz : sm->base_rx_hz;
+	ch->rx_tone = sm->repeater_rx_tone;
+	ch->tx_tone = sm->repeater_tx_tone;
+	if (operation == RADIO_REPEATER_REVERSE) {
+		ch->rx_tone = sm->base_tx_tone;
+		ch->tx_tone = sm->base_rx_tone;
+	} else if (operation == RADIO_REPEATER_TALKAROUND) {
+		ch->rx_tone = sm->base_rx_tone;
+		ch->tx_tone = sm->base_rx_tone.type == TONE_NONE ? sm->base_tx_tone : sm->base_rx_tone;
+	}
+}
+#endif
+
 // Recompute the temporary flags. Bandwidth and tones count against the channel's own values; in the VFO they are
 // the VFO's settings, never temporary
 static void set_temporary(radio_sm_t *sm)
 {
+	bool repeater = false;
+#if CONFIG_REPEATER_OPERATION
+	repeater = sm->view.repeater_operation != RADIO_REPEATER_NORMAL;
+#endif
 	uint8_t t = 0;
 	if (sm->temp_power) {
 		t |= RADIO_TEMP_POWER;
@@ -636,10 +682,10 @@ static void set_temporary(radio_sm_t *sm)
 		if (sm->view.ch.bw != sm->base_bw) {
 			t |= RADIO_TEMP_BW;
 		}
-		if (!same_tone(&sm->view.ch.tx_tone, &sm->base_tx_tone)) {
+		if (!repeater && !same_tone(&sm->view.ch.tx_tone, &sm->base_tx_tone)) {
 			t |= RADIO_TEMP_TX_TONE;
 		}
-		if (!same_tone(&sm->view.ch.rx_tone, &sm->base_rx_tone)) {
+		if (!repeater && !same_tone(&sm->view.ch.rx_tone, &sm->base_rx_tone)) {
 			t |= RADIO_TEMP_RX_TONE;
 		}
 		if (sm->view.ch.mode != sm->base_mode) {
@@ -655,7 +701,7 @@ static void set_temporary(radio_sm_t *sm)
 		}
 	}
 	sm->view.temp = t;
-	sm->view.temporary = t != 0;
+	sm->view.temporary = t != 0 || repeater;
 }
 
 // Back to the channel's own settings. Returns whether the receiver needs retuning (bandwidth, RX tone, mode, color
@@ -664,6 +710,12 @@ static bool clear_temporary(radio_sm_t *sm)
 {
 	bool retune = (sm->view.temp & (RADIO_TEMP_BW | RADIO_TEMP_RX_TONE | RADIO_TEMP_MODE | RADIO_TEMP_CC |
 					RADIO_TEMP_TS)) != 0;
+#if CONFIG_REPEATER_OPERATION
+	if (sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		repeater_apply(sm, RADIO_REPEATER_NORMAL);
+		retune = true;
+	}
+#endif
 	sm->temp_power = false;
 	sm->temp_squelch = false;
 	sm->temp_ts = 0;
@@ -700,6 +752,16 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->timeslot = ch->timeslot;
 	k->rx_tone = ch->rx_tone;
 	k->tx_tone = ch->tx_tone;
+#if CONFIG_REPEATER_OPERATION
+	k->repeater_operation = sm->view.repeater_operation;
+	if (k->repeater_operation != RADIO_REPEATER_NORMAL) {
+		k->repeater_rx_hz = sm->base_rx_hz;
+		k->repeater_tx_hz = sm->base_tx_hz;
+		k->repeater_channel = sm->view.channel_number;
+		k->rx_tone = sm->repeater_rx_tone;
+		k->tx_tone = sm->repeater_tx_tone;
+	}
+#endif
 #if CONFIG_DMR
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
 	k->manual_id = sm->manual_id;
@@ -739,6 +801,14 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 		ch->rx_tone = k->rx_tone;
 		ch->tx_tone = k->tx_tone;
 		sm->temp_ts = k->temp_ts;
+#if CONFIG_REPEATER_OPERATION
+		if (k->repeater_operation != RADIO_REPEATER_NORMAL &&
+		    k->repeater_channel == sm->view.channel_number &&
+		    k->repeater_rx_hz == sm->base_rx_hz && k->repeater_tx_hz == sm->base_tx_hz &&
+		    repeater_allowed(sm, k->repeater_operation)) {
+			repeater_apply(sm, k->repeater_operation);
+		}
+#endif
 	}
 	set_temporary(sm);
 #if CONFIG_DMR
@@ -1411,6 +1481,9 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	uint32_t tx_hz = sm->satellite_pending_tx_hz;
 	bool changed_config = sm->satellite_config_pending;
 	if (changed_config) {
+#if CONFIG_REPEATER_OPERATION
+		sm->view.repeater_operation = RADIO_REPEATER_NORMAL;
+#endif
 		if (sm->satellite_restore_config_pending) {
 			sm->view.ch.mode = sm->satellite_saved_mode;
 			sm->view.ch.kind = sm->satellite_saved_kind;
@@ -1542,6 +1615,16 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_saved_vfo_power = sm->vfo_ch.power;
 			sm->satellite_restore_rx_hz = sm->view.ch.rx_hz;
 			sm->satellite_restore_tx_hz = sm->view.ch.tx_hz;
+#if CONFIG_REPEATER_OPERATION
+			// End the operation at the pass's first safe retune, or when an unapplied pass is
+			// canceled. A transmission already in progress keeps its current pair until then.
+			if (sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+				sm->satellite_restore_rx_hz = sm->base_rx_hz;
+				sm->satellite_restore_tx_hz = sm->base_tx_hz;
+				sm->satellite_saved_rx_tone = sm->repeater_rx_tone;
+				sm->satellite_saved_tx_tone = sm->repeater_tx_tone;
+			}
+#endif
 		}
 		sm->satellite_view.nominal_rx_hz = nominal_rx_hz;
 		sm->satellite_view.nominal_tx_hz = nominal_tx_hz;
@@ -1644,6 +1727,11 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	sm->base_mode = sm->view.ch.mode;
 	sm->base_cc = sm->view.ch.color_code;
 	sm->base_ts = sm->view.ch.timeslot;
+#if CONFIG_REPEATER_OPERATION
+	sm->view.repeater_operation = RADIO_REPEATER_NORMAL;
+	sm->base_rx_hz = sm->view.ch.rx_hz;
+	sm->base_tx_hz = sm->view.ch.tx_hz;
+#endif
 	clear_temporary(sm);
 	apply_tot(sm);
 }
@@ -1755,6 +1843,9 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
+#if CONFIG_REPEATER_OPERATION
+	sm->view.repeater_operation = RADIO_REPEATER_NORMAL;
+#endif
 #if CONFIG_MDC1200_RX
 	sm->view.mdc.source = sm->view.mdc.last_source = 0;	// as set_channel
 	sm->view.mdc.last_ms = 0;
@@ -10533,6 +10624,11 @@ static void channel_burst(radio_sm_t *sm, uint32_t now_ms)
 	    board.radio->tx_tone == NULL || sm->view.state != RS_TX || sm->view.tone_burst) {
 		return;
 	}
+#if CONFIG_REPEATER_OPERATION
+	if (sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		return;	// the automatic access burst belongs to the repeater input
+	}
+#endif
 	tone_burst(sm, true, 0, now_ms);
 	sm->burst_timed = sm->view.tone_burst;
 	sm->burst_held = false;
@@ -10849,6 +10945,11 @@ static void squelch_request(radio_sm_t *sm, const radio_req_t *req)
 
 static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 {
+#if CONFIG_REPEATER_OPERATION
+	if ((busy || sm->ptt) && sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		return;	// keep the effective pair until the transmitter has released it
+	}
+#endif
 	if (!sm->view.temporary) {
 		return;
 	}
@@ -11037,6 +11138,11 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	if (busy || !mode_allowed(sm, req->arg)) {
 		return;
 	}
+#if CONFIG_REPEATER_OPERATION
+	if (sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		repeater_apply(sm, RADIO_REPEATER_NORMAL);
+	}
+#endif
 	sm->view.ch.mode = (uint8_t)req->arg;
 	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 		sm->view.ch.timeslot = 1;
@@ -11573,6 +11679,69 @@ static bool air_edit_applies(radio_sm_t *sm, const radio_req_t *req, uint8_t mod
 }
 #endif
 
+#if CONFIG_REPEATER_OPERATION
+static bool repeater_busy(const radio_sm_t *sm)
+{
+	if (sm->ptt || sm->view.state == RS_TX || sm->hotspot || sm->host_audio || sm->view.am || sm->view.bcast) {
+		return true;
+	}
+#if CONFIG_DMR
+	if (sm->dmr_keyed || dmr_call_data_busy())
+		return true;
+#endif
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_tagged)
+		return true;
+#endif
+#if CONFIG_AIR_RAW
+	if (sm->air_bench)
+		return true;
+#endif
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session || sm->satellite_pending)
+		return true;
+#endif
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan))
+		return true;	// no change to a channel the main receiver is visiting
+#endif
+#if CONFIG_DMR_ROAMING
+	if (roam_searching(&sm->roam))
+		return true;
+#endif
+#if CONFIG_APRS
+	if (sm->aprs_phase != APRS_RF_OFF)
+		return true;
+#endif
+	return false;
+}
+
+// Validate before general request handling can interrupt background tuning or transmit. An explicit request to
+// restore the pair is allowed even if a transmit limit now denies it; PTT still checks the restored frequency.
+static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
+{
+	if (operation < RADIO_REPEATER_NORMAL || operation > RADIO_REPEATER_REVERSE) {
+		return;
+	}
+	if (repeater_busy(sm) || (operation != RADIO_REPEATER_NORMAL &&
+	    (tx_held(sm) || !repeater_allowed(sm, (uint8_t)operation)))) {
+		sm->view.repeater_reply_seq++;
+		sm->view.repeater_reply = RADIO_REPEATER_REFUSED;
+		changed(sm);
+		return;
+	}
+	if (operation == sm->view.repeater_operation) {
+		return;
+	}
+	sm->view.repeater_reply_seq++;
+	sm->view.repeater_reply = (uint8_t)operation;
+	activity(sm, now_ms);
+	repeater_apply(sm, (uint8_t)operation);
+	set_temporary(sm);
+	tune(sm, now_ms);
+}
+#endif
+
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
@@ -11616,6 +11785,12 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 			break;
 		default: return;
 		}
+	}
+#endif
+#if CONFIG_REPEATER_OPERATION
+	if (req->type == RREQ_REPEATER_OPERATION) {
+		repeater_request(sm, req->arg, now_ms);
+		return;
 	}
 #endif
 #if CONFIG_TONE_SEARCH

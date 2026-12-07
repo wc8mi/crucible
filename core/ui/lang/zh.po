@@ -905,6 +905,26 @@ msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "%：请尽快充电"
 
+#: core/ui/ui_app.c
+msgctxt "REPEATER_TOAST_UNAVAILABLE"
+msgid "Repeater operation unavailable"
+msgstr "中继操作不可用"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_REPEATER_REVERSE"
+msgid "Repeater reverse"
+msgstr "中继频率对调"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround"
+msgstr "直通"
+
+#: core/ui/ui_app.c
+msgctxt "REPEATER_TOAST_NORMAL"
+msgid "Repeater frequencies restored"
+msgstr "已恢复中继频率"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "MIC_TEST_UNAVAILABLE"
 msgid "Not now: the radio is busy"

@@ -1340,6 +1340,31 @@ A board's ranges come from its receiver chip's documents. Nothing past the rated
 measured: front-end filters may cut sensitivity well inside the chip's range, and spurs aren't specified.
 A radio's ranges are on its hardware page.
 
+### 6.3 Talkaround and Repeater Reverse (CONFIG_REPEATER_OPERATION)
+
+Two assignable key functions temporarily change a saved conventional repeater channel. **Talkaround**
+(DIR) uses the receive frequency for both directions. On FM it transmits the stored receive tone when
+there is one, or the stored transmit tone otherwise. On conventional DMR it uses simplex framing.
+**Repeater reverse** (RVS) is FM only and swaps the stored frequencies and tones. Press the active
+function again to restore the repeater pair. The other function switches directly to its operation
+where that operation is allowed.
+
+The controller validates the effective receive and transmit frequencies, including receive-only
+bands and the TX limit. PTT still applies all its usual protections, including busy channel lockout.
+The functions require a saved, non-simplex conventional channel with transmit enabled. They are
+unavailable during TX, hotspot operation, scan, dual watch, roaming search, an APRS transmission,
+and satellite tracking or pending restore. Refusal leaves the current receive or transmit operation
+in progress. Home's status strip shows DIR or RVS when space permits, after DUAL, SCAN and ROAM
+and before MON. APRS TX hides the indicator.
+
+Back or a normal channel or mode change ends the override. A detour can restore it when the
+same saved channel and pair remain eligible. Satellite tuning ends the override at the first safe
+retune and restores the original pair after the pass. The automatic channel access burst is bypassed
+while DIR or RVS is active. The manual Tone burst key keeps its own behavior.
+Ordinary channel saves exclude the derived frequencies and tones. Temporary tone edits while DIR
+or RVS is active apply to that operation. **Copy to VFO** and **New from current** explicitly copy the
+frequencies and tones in use.
+
 ## 7. Verification status
 
 Host-tested (`radioFeaturesTest`): scan engine and glue (zone, skip flags, nuisance, resume modes,

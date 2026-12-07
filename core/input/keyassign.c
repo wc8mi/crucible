@@ -23,6 +23,9 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_MONITOR_TOGGLE] = ACT_MONITOR_TOGGLE, [KEYFN_BACK] = ACT_BACK, [KEYFN_KNOB_ZONE] = ACT_KNOB_ZONE,
 	[KEYFN_SELECTOR_TOGGLE] = ACT_SELECTOR_TOGGLE, [KEYFN_TG_NEXT] = ACT_TG_NEXT, [KEYFN_TG_PREV] = ACT_TG_PREV,
 	[KEYFN_QUICK] = ACT_QUICK, [KEYFN_OK] = ACT_SELECT,
+#if CONFIG_REPEATER_OPERATION
+	[KEYFN_TALKAROUND] = ACT_TALKAROUND, [KEYFN_REPEATER_REVERSE] = ACT_REPEATER_REVERSE,
+#endif
 #if CONFIG_YSF
 	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
 #endif
@@ -57,6 +60,11 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 #if !CONFIG_SATELLITE_TLE
 	if (fn == KEYFN_SATELLITE) {
 		return false;	// not listed: a stored value reads as Default
+	}
+#endif
+#if !CONFIG_REPEATER_OPERATION
+	if (fn == KEYFN_TALKAROUND || fn == KEYFN_REPEATER_REVERSE) {
+		return false;
 	}
 #endif
 	// Quick menu is a press only: a long QUICK is the key lock (Key lock is its own function)

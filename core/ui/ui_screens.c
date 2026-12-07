@@ -667,6 +667,11 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ROAM, "ROAM"), swarn);	// searching the zone's sites
 #endif
+#if CONFIG_REPEATER_OPERATION
+	else if (!v->aprs_tx && v->repeater_operation != RADIO_REPEATER_NORMAL &&
+		 strip_fits(f, lx, rx, v->repeater_operation == RADIO_REPEATER_REVERSE ? "RVS" : "DIR"))
+		lx = gfx_text(f, lx + f->w, ty, v->repeater_operation == RADIO_REPEATER_REVERSE ? "RVS" : "DIR", swarn);
+#endif
 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
 #if CONFIG_USB_NETWORK && CONFIG_HOSTLINK

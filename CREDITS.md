@@ -50,6 +50,8 @@ revision `4a85cf8a2f0d1bfa1884163a17853e8d80708083` (The RadioFoundry Authors, M
 Third-party libraries and fonts (FreeRTOS, TinyUSB, the STM32 HAL and CMSIS, the fonts) keep their own licenses, in
 [LICENSES/](LICENSES/), in each submodule and in `platform/<platform>/THIRD_PARTY`.
 
+The temporary Talkaround and Repeater Reverse operation adapts [RadioFoundry #1234](https://github.com/radiofoundry/radiofoundry/pull/1234) by Alan Barrow KM4BA, under MIT.
+
 ## Adding a source
 
 When code from another project comes in, the same commit:

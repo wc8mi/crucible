@@ -2813,6 +2813,8 @@
  "editor.keys.fn.talk_label": "TG 名称/号码",
  "editor.keys.fn.tg_next": "下一通话组",
  "editor.keys.fn.tg_prev": "上一通话组",
+ "editor.keys.fn.talkaround": "直通",
+ "editor.keys.fn.repeater_reverse": "中继频率对调",
  "editor.keys.fn.ab": "A/B",
  "editor.keys.fn.dual_watch": "双守候",
  "editor.keys.fn.back": "返回",

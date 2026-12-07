@@ -48,6 +48,8 @@ export const FUNCTIONS = [
 	{ id: 26, name: "SATELLITE", press: true, hold: true, needs: ["SATELLITE_TLE"] },
 	{ id: 27, name: "QUICK", press: true, hold: false },
 	{ id: 28, name: "OK", press: true, hold: true },
+	{ id: 31, name: "TALKAROUND", press: true, hold: true, needs: ["REPEATER_OPERATION"] },
+	{ id: 32, name: "REPEATER_REVERSE", press: true, hold: true, needs: ["REPEATER_OPERATION"] },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
 export const KEYS_BEFORE_REPORT = 29;

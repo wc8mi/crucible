@@ -187,6 +187,9 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 
 ### Keys (key 8)
 
+**Talkaround** and **Repeater reverse** can each be assigned to a side or Home key's press or
+long press. See [Talkaround and Repeater Reverse](07-channels-zones-vfo.md#talkaround-and-repeater-reverse).
+
 **Tone burst** opens FM repeaters that need a 1750 Hz access tone. Assign it to a side key's press slot: tap for
 1 second, or hold for longer. It uses the whole key, so its long-press assignment does not run. During PTT the tone
 replaces the microphone temporarily; releasing PTT stops it. The usual transmit restrictions apply. It gives an

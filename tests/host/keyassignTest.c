@@ -5,6 +5,7 @@
 // what each slot may hold, and the key map built from them, run through the gesture engine
 #include <stdio.h>
 #include <string.h>
+#include "config.h"
 #include "input/keyassign.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
@@ -156,6 +157,10 @@ static void test_toggles(void)
 		{ KEYFN_SCAN_SKIP, 20, ACT_SCAN_SKIP }, { KEYFN_MONITOR_TOGGLE, 21, ACT_MONITOR_TOGGLE },
 		{ KEYFN_BACK, 22, ACT_BACK }, { KEYFN_KNOB_ZONE, 24, ACT_KNOB_ZONE },
 		{ KEYFN_SELECTOR_TOGGLE, 25, ACT_SELECTOR_TOGGLE },
+#if CONFIG_REPEATER_OPERATION
+		{ KEYFN_TALKAROUND, 31, ACT_TALKAROUND },
+		{ KEYFN_REPEATER_REVERSE, 32, ACT_REPEATER_REVERSE },
+#endif
 #if CONFIG_SATELLITE_TLE
 		{ KEYFN_SATELLITE, 26, ACT_SATELLITE },
 #endif
@@ -166,7 +171,12 @@ static void test_toggles(void)
 	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SCAN_SKIP == 20 && KEYFN_MONITOR_TOGGLE == 21 &&
 	      KEYFN_BACK == 22 && KEYFN_YSF_ROOMS == 23 && KEYFN_KNOB_ZONE == 24 &&
 	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_SATELLITE == 26 && KEYFN_QUICK == 27 && KEYFN_OK == 28 &&
-	      KEYFN_TG_NEXT == 29 && KEYFN_TG_PREV == 30 && KEYFN_COUNT == 31);
+	      KEYFN_TG_NEXT == 29 && KEYFN_TG_PREV == 30 && KEYFN_TALKAROUND == 31 &&
+	      KEYFN_REPEATER_REVERSE == 32 && KEYFN_COUNT == 33);
+	CHECK(ACT_TG_PREV == 54 && ACT_TALKAROUND == 55 && ACT_REPEATER_REVERSE == 56);
+#if !CONFIG_REPEATER_OPERATION
+	CHECK(!keyassign_allowed(KEYFN_TALKAROUND, false) && !keyassign_home_allowed(KEYFN_REPEATER_REVERSE, true));
+#endif
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
 		CHECK(t[i].fn == t[i].value);

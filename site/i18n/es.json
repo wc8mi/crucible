@@ -2813,6 +2813,8 @@
  "editor.keys.fn.talk_label": "Nombre / número TG",
  "editor.keys.fn.tg_next": "Grupo siguiente",
  "editor.keys.fn.tg_prev": "Grupo anterior",
+ "editor.keys.fn.talkaround": "Modo directo",
+ "editor.keys.fn.repeater_reverse": "Invertir repetidor",
  "editor.keys.fn.ab": "A/B",
  "editor.keys.fn.dual_watch": "Doble escucha",
  "editor.keys.fn.back": "Atrás",

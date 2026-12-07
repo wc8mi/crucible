@@ -3417,6 +3417,103 @@ static void test_temp_bw_tone(void)
 	CHECK(hw.rx_bw == RADIO_BW_25K);
 }
 
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation(void)
+{
+	setup_codeplug();
+	chans[7].rx_tone = (subtone_t){ TONE_CTCSS, 885 };
+	start();
+	req(RREQ_ZONE, 2);
+	CHECK(sm.view.channel_number == 7);
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_TALKAROUND && hw.rx_calls == calls + 1);
+	CHECK(sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_hz == 146940000);
+	CHECK(sm.view.ch.tx_tone.value == 885 && sm.view.temporary && sm.view.temp == 0);
+	uint8_t reply = sm.view.repeater_reply_seq;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(hw.rx_calls == calls + 1 && sm.view.repeater_reply_seq == reply);
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_hz == 146940000 && hw.tx_tone.value == 885);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED &&
+	      sm.view.repeater_operation == RADIO_REPEATER_TALKAROUND && hw.rx_calls == calls + 1);
+	req(RREQ_PTT, 0);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REVERSE && hw.rx_hz == 146340000 && hw.rx_tone.value == 1000);
+	CHECK(sm.view.ch.tx_hz == 146940000 && sm.view.ch.tx_tone.value == 885 && sm.view.temp == 0);
+	req(RREQ_BANDWIDTH, RADIO_BW_12K5);
+	CHECK(sm.view.temp == RADIO_TEMP_BW);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(!sm.view.temporary && hw.rx_hz == 146940000 && sm.view.ch.tx_hz == 146340000 &&
+	      hw.rx_tone.value == 885 && sm.view.ch.tx_tone.value == 1000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	req(RREQ_VFO_COPY, 0);
+	CHECK(sm.view.vfo && sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
+	CHECK(sm.view.ch.rx_hz == 146340000 && sm.view.ch.tx_hz == 146940000 && sm.view.ch.rx_tone.value == 1000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_hz == 146340000);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL && sm.view.ch.rx_hz == 146940000 &&
+	      sm.view.ch.tx_hz == 146340000 && chans[7].tx_tone.value == 1000 && chans[7].rx_tone.value == 885);
+	chans[7].rx_tone = (subtone_t){ TONE_NONE, 0 };
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.ch.tx_tone.value == 1000);
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL && sm.view.ch.tx_hz == 146340000);
+	chans[7].rx_only = true;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls);
+}
+
+static void test_repeater_operation_owners(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+#if CONFIG_SCAN
+	req(RREQ_SCAN, RSCAN_ZONE);
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.view.scan == SCAN_ZONE && hw.rx_calls == calls);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+#if CONFIG_DUAL_WATCH
+	radio_dual_ref_t ref[2] = { { false, 2, 0 }, { false, 2, 1 } };
+	radio_req_dual(ref, 0);
+	poll_for(2 * RADIO_DUAL_DELAY_MS);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 0);
+	for (int i = 0; sm.dual_at != 1 && i < 500; i++) {
+		poll_for(RADIO_POLL_MS);
+	}
+	CHECK(sm.dual_at == 1);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.view.scan == SCAN_DUAL &&
+	      sm.dual_sel == 0 && sm.dual_at == 1 && hw.rx_calls == calls);
+	req(RREQ_DUAL, 0);
+#endif
+#endif
+#if CONFIG_SATELLITE_TLE
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_REVERSE);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL && sm.view.ch.rx_hz == 437800000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.view.ch.rx_hz == 437800000);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(5 * RADIO_POLL_MS);
+	CHECK(sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_hz == 146340000 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
+#endif
+}
+#endif
+
 static void test_tone_lists(void)
 {
 	// Spot checks and order
@@ -3645,6 +3742,38 @@ static void test_dmr_rx(void)
 	req(RREQ_CH_STEP, -1);
 	CHECK(sim.started && d->active);
 }
+
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_dmr(void)
+{
+	setup_codeplug();
+	chans[4].tx_hz = 433500000;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sm.view.dmr.rmo && sim.cfg.repeater);
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sim.cfg.repeater);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_TALKAROUND && !sm.view.dmr.rmo && !sim.cfg.repeater);
+	CHECK(sm.view.ch.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000 && sm.view.temp == 0);
+	CHECK(sm.view.dmr.cc == 2 && sm.view.dmr.ts == 1 && sm.view.dmr.target_id == 201);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 438500000);
+	req(RREQ_PTT, 0);
+	run(1000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_NORMAL);
+	CHECK(sm.view.dmr.rmo && sim.cfg.repeater && sm.view.ch.tx_hz == 433500000);
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sim.cfg.repeater);
+}
+#endif
 
 static void test_dmr_tx(void)
 {
@@ -17415,6 +17544,10 @@ int main(void)
 	test_floor_line();
 #endif
 	test_temp_bw_tone();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation();
+	test_repeater_operation_owners();
+#endif
 	test_tone_lists();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
@@ -17423,6 +17556,9 @@ int main(void)
 	test_display_rssi_publication();
 #endif
 	test_dmr_tx();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_dmr();
+#endif
 	test_dmr_tx_end();
 #if CONFIG_DMR_TRUNK_TX
 	test_t3_at();
