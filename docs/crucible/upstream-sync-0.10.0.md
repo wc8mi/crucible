@@ -76,6 +76,14 @@ Qualify one synchronous indexed writer with the overlapping #1439 work. The writ
 
 On `f2bfc3e3e`, the ST7789 and graphics host tests passed along with 4,872 UI flows. The same release tree passed the default and maximal DM-32UV and DM-36 builds and their stack checks. [Release matrix evidence](https://github.com/wc8mi/crucible/pull/399)
 
+### u176 · C-SKY image, CDC buffers, and DMR storage
+
+Keep the first-party C-SKY image at `20261011b`. RadioFoundry #1395 remains open and blocked at `01ed4aaa6`. The experimental native Linux arm64 image built the four default configurations for DB25-D PRO, DM-1801 Pro, DM-32UV, and DM-36, plus the three shipping C-SKY hotspot configurations, from archived candidate `0e9039c60`. All seven passed their stack checks. RT10 failed to compile because its menu references an unavailable Mic test screen. The same failure reproduced with native macOS GCC on release base `f2bfc3e3e`. Previous attempts at the pinned amd64 image under emulation hit compiler crashes. First-party publication and matching fixed-stamp artifacts on native amd64 and arm64 remain the qualification gates. Include every C-SKY board and the shipping variants once the baseline build is clean. [Reviewed analysis](https://github.com/wc8mi/crucible/pull/378#issuecomment-7475123975) · [Publication proposal](https://github.com/RadioFoundry/RadioFoundry/pull/1395)
+
+Allow independent CDC buffer overrides and retain 512 bytes in each direction by default. The header accepts 64–32,768 bytes for RX and 1–32,768 bytes for TX. The compile fixture covered 12 accepted and eight rejected configurations. The DM-1701 normal image linked with a 256-byte RX buffer, the hotspot linked with a 1,024-byte TX buffer, and the USB-off image linked. Changing a shipped size still requires owner USB throughput and reconnect checks. [USB change and tests](https://github.com/wc8mi/crucible/pull/400)
+
+Defer the expanded DMR TX ring overlay. The 380-byte softmodem state fits in the current 384-byte region. The upstream 418-byte allowance includes the queue indices and cached header. A selected larger modem must demonstrate bounds, queue ownership through STM32 failure rollback and stale calls, and a fresh DMR header after handoff on both platforms. The release base passed the CPS Fast, software modem, both modem platform, and MMDVM host suites. [Upstream storage change](https://github.com/RadioFoundry/RadioFoundry/pull/1442)
+
 ## Skip
 
 | Change | Disposition |
