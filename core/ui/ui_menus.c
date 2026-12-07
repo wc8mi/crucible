@@ -8328,7 +8328,7 @@ static const set_item_t s_talk[] = {
 #endif
 	NUMBER(TRN(SET_LABEL_MIC_GAIN, "Mic gain"), NULL, UI_SET_MIC_GAIN, 0, 10, 1, NULL),
 #if CONFIG_MIC_TEST
-	ACTION(TRN(MIC_TEST_TITLE, "Mic test"), "microphone level meter loud quiet clipping distortion", SA_MIC_TEST),
+	ACTION(TRN(MIC_TEST_TITLE, "Mic test"), "microphone input gain level meter loud quiet clipping distortion", SA_MIC_TEST),
 #endif
 	TOGGLE(TRN(SET_LABEL_MIC_AGC, "Mic AGC"), "automatic gain level", UI_SET_MIC_AGC),
 	TOGGLE(TRN(SET_LABEL_MIC_NOISE_REDUCTION, "Mic noise reduction"), "noise suppression background",
@@ -8423,8 +8423,10 @@ static const set_item_t s_talk[] = {
 	TOGGLE(TRN(SET_LABEL_MIC_INPUT_AUTO, "Mic input auto"), "microphone analog gain automatic clipping learn level",
 		UI_SET_MIC_AUTO),
 #endif
+#if CONFIG_MIC_AUTO || !CONFIG_MIC_TEST
 	NUMBER(TRN(SET_LABEL_MIC_INPUT, "Mic input"), "microphone analog gain clipping digital", UI_SET_MIC_INPUT,
 		HAL_MIC_INPUT_MIN, HAL_MIC_INPUT_MAX, 1, NULL),
+#endif
 #endif
 #if CONFIG_P25_ID_LOOKUP
 	TOGGLE(TRN(SET_LABEL_P25_CONTACT_LOOKUP, "P25 contact lookup"), "DMR caller callsign name database",
@@ -9361,11 +9363,16 @@ static bool mic_agc_on(void)
 // ======================= Mic test (Settings > Talk & listen) =======================
 // The mic level tester (radio.h RADIO_MIC_TEST_*, audio/mic_test.h): the receiver is borrowed and the mic metered with
 // the transmitter off. The verdict and the bar read what digital voice would send, after Mic gain and before the TX
-// leveler; Up / Down change Mic gain and the reading follows. FM's mic doesn't pass the PCM stream: never measured
+// leveler; Up / Down adjust Mic input or Mic gain and the meter follows. FM audio does not pass through this meter
 #define MT_BAR_LO_DB	(-60)	// the bar's left end, dBFS; its right end is 0
 #define MT_REFRESH_MS	100u
 
 static void mt_leave(void) { (void)ui_svc_mic_test(RADIO_MIC_TEST_CLOSE); }
+
+static bool mt_adjusts_input(void)
+{
+	return CONFIG_TX_MIC_LIMITER && !CONFIG_MIC_AUTO && board.radio != NULL && board.radio->mic_input != NULL;
+}
 
 static const char *mt_verdict_text(uint8_t v)
 {
@@ -9504,7 +9511,7 @@ static void mt_draw(void)
 	}
 
 	int bh = L->row_h > 12 ? L->row_h * 2 / 3 : 8;
-	// The band's ticks take 6 rows: left out where they would push Mic gain, the value the keys change, off the screen
+	// The band's ticks take 6 rows: left out where they would push the adjustment row off the screen
 	bool scale = bottom - (y + bh + 1 + 6 + 2) + 1 >= f->h + 1;
 	y = mt_bar(3, y, w - 6, bh, &m, scale);
 	// The scale's marks named where the display is wide enough: the Good band's ends and the target
@@ -9551,6 +9558,11 @@ static void mt_draw(void)
 			y = mt_row(f, y, TR(MIC_TEST_CLIPS, "Clipped samples"), ui_col.dim, buf, m.clips ? ui_col.tx : ui_col.fg);
 			break;
 		case MT_GAIN: {
+			if (mt_adjusts_input()) {
+				sb_i32(&b, ui_svc_setting_get(UI_SET_MIC_INPUT));
+				y = mt_row(f, y, TR(SET_LABEL_MIC_INPUT, "Mic input"), ui_col.dim, buf, ui_col.fg);
+				break;
+			}
 			bool act;
 			if (mic_agc_on())
 				sb_str(&b, "AGC");
@@ -9577,15 +9589,19 @@ static bool mt_key(const input_event_t *ev)
 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
 	if (dir == 0 || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT && ev->action != ACT_ENC_STEP))
 		return false;
-	if (mic_agc_on()) {
+	bool input = mt_adjusts_input();
+	if (!input && mic_agc_on()) {
 		ui_toast(TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level"));
 		return true;
 	}
-	int32_t step = ui_svc_setting_get(UI_SET_MIC_GAIN) + dir;
-	if (step < 0 || step > (int32_t)MIC_GAIN_STEPS)
+	uint8_t setting = input ? UI_SET_MIC_INPUT : UI_SET_MIC_GAIN;
+	int32_t step = ui_svc_setting_get(setting) + dir;
+	int min = input ? HAL_MIC_INPUT_MIN : 0;
+	int max = input ? HAL_MIC_INPUT_MAX : (int)MIC_GAIN_STEPS;
+	if (step < min || step > max)
 		return true;
-	if (ui_svc_setting_set(UI_SET_MIC_GAIN, step))
-		ui_svc_apply(UI_SET_MIC_GAIN, step);	// the tester takes the new gain from there (ui_svc_apply)
+	if (ui_svc_setting_set(setting, step))
+		ui_svc_apply(setting, step);
 	else
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 	ui_dirty();

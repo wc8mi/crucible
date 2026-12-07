@@ -2711,12 +2711,13 @@ void ui_svc_vibrate(uint8_t vibe) { sim_rec.vibes++; sim_rec.last_vibe = vibe; }
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
 void ui_svc_volume_hold(bool hold) { vol_held = hold; }
-// txapply_<mode>: the last TX level the UI applied for that row (ui_svc_apply), -1 none: what the radio core levels to
+// txapply_*: the last transmit audio setting applied by the UI (ui_svc_apply)
 static const struct { const char *key; uint8_t id; } sim_tx_rows[] = {
 	{ "txapply_dmr", UI_SET_TX_LEVEL_DMR }, { "txapply_ysf", UI_SET_TX_LEVEL_YSF }, { "txapply_nxdn", UI_SET_TX_LEVEL_NXDN },
 	{ "txapply_p25", UI_SET_TX_LEVEL_P25 }, { "txapply_m17", UI_SET_TX_LEVEL_M17 },
+	{ "txapply_mic_input", UI_SET_MIC_INPUT },
 };
-static int32_t sim_tx_applied[sizeof sim_tx_rows / sizeof sim_tx_rows[0]] = { -1, -1, -1, -1, -1 };
+static int32_t sim_tx_applied[sizeof sim_tx_rows / sizeof sim_tx_rows[0]];
 void ui_svc_apply(uint8_t id, int32_t value)
 {
 	for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
@@ -3463,7 +3464,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
-	sim_late[UI_SET_MIC_AUTO - UI_SET_RAM_COUNT] = 1;	// Mic input auto on, as a new radio starts
+	sim_late[UI_SET_MIC_AUTO - UI_SET_RAM_COUNT] = CONFIG_MIC_AUTO;	// the firmware default
 	// The signaling tone chains start empty each run, as a new radio's: the sig-chain flows edit them
 	for (unsigned i = 0; i < 30; i++) {
 		sim_late[UI_SET_SIG_HZ + i - UI_SET_RAM_COUNT] = sim_late[UI_SET_SIG_MS + i - UI_SET_RAM_COUNT] = 0;
@@ -4170,6 +4171,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "scan_delay") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DELAY_MS));
 	else if (strcmp(key, "scan_resume") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_RESUME));
 	else if (strcmp(key, "scan_hold") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_HOLD_S));
+	else if (strcmp(key, "mic_input") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_MIC_INPUT));
 	else if (strcmp(key, "p25_rx_smoothing") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_P25_RX_SMOOTHING));
 	else if (strcmp(key, "scan_display") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DISPLAY));
 	else if (strcmp(key, "radio_tot") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tot_s);

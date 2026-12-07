@@ -63,6 +63,10 @@ endif
 # A radio whose own config.mk turns one on keeps it in its maximal build
 MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
 
+# Hold Mic input auto out of release builds while we investigate the transmit watchdog resets (u155).
+CONFIG_MIC_AUTO ?= n
+MAXIMAL_SKIP += MIC_AUTO
+
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y

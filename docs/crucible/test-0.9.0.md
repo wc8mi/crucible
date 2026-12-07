@@ -34,11 +34,13 @@ Start with factory defaults.
 | 2 | Follow [Guided calibration](../../site/crucible/docs/channels.md#guided-calibration) in each range. After preparing a test, record the first transmission. Key again before preparing another test | The second transmission uses the radio's selected power level. After saving, the five levels in that range reproduce the measured outputs | TX-load |
 | 3 | Remove one range's calibration. Then open the Advanced power table and select **Back to factory** | Removing one calibration restores the underlying settings in that range. Back to factory restores the baseline across all three ranges | TX-load |
 
-## DM-32 automatic FM microphone gain
+## DM-32 and DM-36 microphone input (u155)
 
-| # | Card | Do | Expect | Read after | Mark |
-|---|---|---|---|---|---|
-| 1 | u109 | An FM channel; Settings > Talk & listen > Mic input auto On, My radio > Reset mic level. Key up and talk normally for 10 s, then 20 s more; then once loud and close to the mic | During FM TX, `micauto.fm_reads` climbs about 50 a second; `avg_db` settles near -25 with a step change or two; the loud try raises `clips` and drops the step at once. If `fm_reads` stays 0, the hook comes out | `micauto.fm` (1), `.fm_reads`, `.step`, `.avg_db`, `.clips`, `.changes`; `set.mic_gain` | TX-load |
+| # | Do | Expect | Mark |
+|---|---|---|---|
+| 1 | From a digital channel, open **Settings > Talk & listen > Mic test**. On a radio that used Mic input auto, check the indicated step. Speak at your usual distance | Mic input starts at 0. The bar responds to speech without transmitting | RX |
+| 2 | Press **Down** once, close the screen and reopen it. Press **Up** to return to 0 | The step shows -1 when you reopen the screen and goes back to 0 | RX |
+| 3 | Make several normal DMR calls | The radio completes the calls without resetting. If it restarts, leave it powered on and read the retained watchdog record | TX-air |
 
 ## MD-9600
 

@@ -16794,6 +16794,18 @@ static void test_mic_test(void)
 	run(40);
 	mic_test_view(&v);
 	CHECK(v.gain_db == 6 && v.speech_db >= -25 && v.speech_db <= -23);
+
+	// Changing the analog input step replaces the meter's average with speech at the new gain.
+	int16_t quieter[AUDIO_BLOCK_SAMPLES];
+	for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+		quieter[i] = (int16_t)((talk[i] - 1180) / 4 + 1180);
+	aud.mic = quieter;
+	radio_req_mic_input(-3);
+	run(40);
+	mic_test_view(&v);
+	CHECK(mic_input_steps == -3 && v.gain_db == 6 && v.speech_db <= -34 && hw.tx_calls == keyed);
+	aud.mic = talk;
+
 	// A board that sets Mic gain in its ADC: its mic input is written again now, and the meter adds nothing
 	fake_radio.mic_gain = mt_mic_gain;
 	radio_req_mic_input(-2);

@@ -11484,8 +11484,13 @@ static void mic_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	if (req->arg == RADIO_MIC_INPUT) {
 		sm->mic_input_steps = (int8_t)(int32_t)req->arg2;
-		if (board.radio->mic_input != NULL)
+		if (board.radio->mic_input != NULL) {
 			board.radio->mic_input(sm->mic_input_steps);
+#if CONFIG_MIC_TEST
+			if (sm->mic_test)
+				mic_test_set_gain(radio_mic_pcm_db(), true);
+#endif
+		}
 	}
 }
 

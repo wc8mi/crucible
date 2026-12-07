@@ -38,11 +38,13 @@
 	"Time_zone:_UTC_Units:_metric_Echo:_off_Thanks."
 
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
-// Talk & listen counted from its end: Mic input auto (CONFIG_MIC_AUTO) is one more row above the TX levels
+// Talk & listen counted from its end: with Auto, the menu has both Mic input rows
 #if CONFIG_MIC_AUTO
-#define TL_MAUTO_UP " up"
+#define TL_MIC_INPUT_UP " up up"
+#elif CONFIG_MIC_TEST
+#define TL_MIC_INPUT_UP ""
 #else
-#define TL_MAUTO_UP ""
+#define TL_MIC_INPUT_UP " up"
 #endif
 #if CONFIG_P25_RX_SMOOTHING
 #define TL_SMOOTHING_UP " up"
@@ -179,10 +181,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "zone_offer_ch", "zoneoffer:9991234,c ctx" },
 #if CONFIG_MIC_TEST
 	{ "mic_test", "dlmode:dmr ok 7 3 down down down down down ok" },	// Settings > Talk & listen > Mic test
-	{ "mic_test_good", "dlmode:dmr ok 7 3 down down down down down ok mictest:good" },
-	{ "mic_test_quiet", "dlmode:dmr ok 7 3 down down down down down ok mictest:quiet" },
-	{ "mic_test_clip", "dlmode:dmr ok 7 3 down down down down down ok mictest:clip" },
-	{ "mic_test_fm", "dlmode:fm ok 7 3 down down down down down ok mictest:good" },
+	{ "mic_test_good", "micin dlmode:dmr ok 7 3 down down down down down ok mictest:good" },
+	{ "mic_test_quiet", "micin dlmode:dmr ok 7 3 down down down down down ok mictest:quiet" },
+	{ "mic_test_clip", "micin dlmode:dmr ok 7 3 down down down down down ok mictest:clip" },
+	{ "mic_test_fm", "micin dlmode:fm ok 7 3 down down down down down ok mictest:good" },
 #endif
 #if CONFIG_TONE_SEARCH
 	{ "tone_search", "dlmode:fm ok 6 up up ok ok tsearch:check" },	// Tools > Tone search, a search running
@@ -302,15 +304,17 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
 	{ "dmr_id_entry", "ok 7 0 ok 3 1 0 9" },
+#if CONFIG_MIC_AUTO
 	{ "mic_level", "micin miclearn ok 7 0 up up up" },	// My radio > Mic level (Mic input auto)
 	{ "mic_reset", "micin miclearn ok 7 0 up up ok" },	// ... Reset mic level's confirmation
+#endif
 #endif
 #if CONFIG_P25
 	// Settings > Talk & listen > P25 (ADR 009 4): the radio default's page, and the NAC edited by its cursor digit
 	// Settings > Keys with Hold Up/Down focused (Crucible): Scan by default
 	{ "settings_keys_hold", "ok 7 8 down down down" },
-	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP TL_SMOOTHING_UP " ok" },
-	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP TL_SMOOTHING_UP " ok ok up" },
+	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up" TL_MIC_INPUT_UP TL_SMOOTHING_UP " ok" },
+	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up" TL_MIC_INPUT_UP TL_SMOOTHING_UP " ok ok up" },
 #endif
 #if CONFIG_DMR_PRIVACY
 	{ "privacy", "ok 7 4" },	// the Privacy row, Off by default (ADR 009 6)

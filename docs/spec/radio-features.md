@@ -542,8 +542,8 @@ when the transmission starts.
 off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
 (`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). It is refused
 while PTT is held, a transmission runs, or the hotspot, the bench or the parrot holds the radio. On exit (Back, the
-power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, only Mic gain,
-Mic AGC, volume and power requests pass; a stream that stalls for 8 polls closes it.
+power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, microphone
+adjustments and volume and power requests pass. After eight polls without a block, the meter reports no audio.
 
 Each 20 ms block goes to `core/dsp/mic_meter.h`. Clipping is counted on the raw samples (`MIC_METER_CLIP`, 32000);
 the level is measured after a DC block, as the TX paths do, and the software gain the TX path adds
@@ -562,20 +562,23 @@ does not change with Digital AGC TX.
 
 The screen shows the verdict, a bar from -60 to 0 dBFS with the good band, the -30 dBFS target
 (`MIC_METER_TARGET_DB`) and a 2 s peak hold, then as many rows as fit: Mic gain, speech level, "Receive paused, no
-RF", clipped samples, peak, and with Mic AGC on a note that the AGC lifts quiet speech. Up, Down and the encoder step
-Mic gain (stored and applied at once); with Mic AGC on they show a toast instead. FM's mic does not pass the PCM
-stream, so on an FM channel the screen says FM isn't measured. The debug link's `txmic` section carries the
-`mictest.*` keys (debuglink.md 3.7).
+RF", clipped samples, peak, and an AGC note. With `CONFIG_MIC_AUTO` off and a board that provides analog input
+adjustment, Up, Down and the encoder change the saved Mic input step, even with Mic AGC enabled. The meter restarts
+its speech measurement at the new input level. Otherwise the keys adjust Mic gain when Mic AGC is off. The screen
+meters digital voice and displays **FM isn't measured** on an FM channel. The debug link's `txmic` section carries
+the `mictest.*` keys (debuglink.md 3.7).
 
-**Mic input.** Settings > Talk & listen > Mic input is a step of the board's analog microphone input gain,
+**Mic input.** Mic input is a step of the board's analog microphone input gain,
 `HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) either side of the mode's own level: the digital level in a
 digital mode, the FM level in FM. It sets the level the codec ADC sees before any software gain, so it is the control
 for clipping at the ADC: a target can't undo a clipped input. The board applies it through `hal_radio_t.mic_input` in
 the radio task: at once when that mode's mic path is live, else at the next mode entry or transmit start.
-`hal_radio_t.mic_input_db` is the dB one step moves (0 reads as 1). Boards without the hook dim the row;
-[feature-matrix.md](../feature-matrix.md) lists them.
+`hal_radio_t.mic_input_db` is the dB one step moves (0 reads as 1). The factory level is step 0. In a build with
+Mic test and without Mic input auto, the user sets this step in **Mic test**. Other builds with input adjustment
+provide a separate Mic input row. On upgrade to a build without Mic input auto, a saved automatic choice returns to
+step 0. A saved manual input step stays in force.
 
-**Mic input auto** (`CONFIG_MIC_AUTO`, on with `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
+**Mic input auto** (optional `CONFIG_MIC_AUTO`, requires `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
 Mic input auto, On by default, learns the Mic input step while the radio transmits (`core/audio/mic_auto.h`). Each
 digital voice path feeds it the raw mic block through `tx_meter_block`, before any software gain. FM sends no voice
 stream, so in FM transmit the radio task feeds it the board's measurement instead (`hal_radio_t.fm_mic_level`, below):
