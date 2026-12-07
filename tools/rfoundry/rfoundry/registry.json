@@ -1308,18 +1308,18 @@
     {
      "name": "POWER",
      "title": "Power",
-     "help": "The MD-UV380, MD-UV390 and RT3S are 5 W radios. Choose 10 W only for an MD-UV390 Plus, whose box and label say 10 W.",
+     "help": "Check the output wattage printed on the radio. Plus models are sold at 5 W and 10 W. The RT3S uses the 5 W image.",
      "values": [
       {
        "id": "5w",
        "title": "5 W",
-       "text": "MD-UV380, MD-UV390, RT3S",
+       "text": "5 W label or RT3S",
        "board_name": "MD-UV380"
       },
       {
        "id": "10w",
        "title": "10 W",
-       "text": "MD-UV390 Plus 10 W",
+       "text": "10 W label",
        "board_name": "MD-UV380 10W"
       }
      ]
