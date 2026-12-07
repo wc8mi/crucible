@@ -542,8 +542,10 @@ Talker alias: `call.alias` equals the text sent, `call.rx_alias_complete` 1. GPS
 another ID): `call.rx_late_entries` 1, 18 to 20 voice bursts played of the 28 sent after the gap (voice is taken from
 the first burst A, the embedded LC is complete at the next F, burst 18 of 36); the same late call again (same LC as the
 last one, so the modem's sticky LC rule waits one superframe more): 12 to 14. Privacy option without a key: 0 bursts played, 20 or more
-dropped as encrypted; with a key: none dropped, 22 or more played. PI bit: only that one call is heard (the
-DM-1701's modem driver clears PI on voice, so it plays as clear). Call end tone: no tone counted after the call with the tone off (`beep.tones_off` bit 0), at least one
+dropped as encrypted; with a key: none dropped, 22 or more played. For the PI bit on B-F, both mobile and base-station
+sync fixtures play 22 or more bursts of clear voice, with `call.rx_encrypted_calls=0`, `last.encrypted=0` and no
+privacy drops. The base-station fixture omits CACH. Check actual repeater reverse-channel signaling on F separately.
+Call end tone: no tone counted after the call with the tone off (`beep.tones_off` bit 0), at least one
 with it on.
 
 `test_dmr_data` (counters from the `dmr_data` section, `docs/spec/debuglink.md` 3.7): unconfirmed data:

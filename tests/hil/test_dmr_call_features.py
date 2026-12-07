@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """DMR voice call features: private calls, emergency, talker alias, late entry, privacy marking (opt-in RF:
 --allow-rf --allow-service-stop; the SDR bench's transmitter is the other station), and the talk target / privacy key
 requests over the debug link (radio only, nothing transmits).
@@ -197,12 +198,18 @@ def test_privacy_service_option(radio, sdr_bench, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_pi_bit(radio, sdr_bench, pytestconfig):
-    """The EMB PI bit on B-F. The HR_C6000 reports PI unreliably for voice, so its driver clears it (gotcha 6.4):
-    on the DM-1701 the call plays as clear. Recorded, not asserted beyond one call heard."""
+@pytest.mark.parametrize("family", ["ms", "bs"])
+def test_pi_bit(radio, sdr_bench, pytestconfig, family):
+    """Clear voice with EMB PI on B-F plays with both mobile and base-station sync.
+
+    The base-station fixture exercises the sync pattern without CACH. A repeater carrying
+    reverse-channel signaling on F is a separate bench check.
+    """
     _on_dmr_channel(radio, pytestconfig)
-    d, _ = _bench_call(radio, sdr_bench, pytestconfig, pi=True)
-    assert d["call.rx_calls"] == 1, d
+    d, v = _bench_call(radio, sdr_bench, pytestconfig, pi=True, family=family)
+    assert d["call.rx_calls"] == 1 and d["call.rx_encrypted_calls"] == 0, d
+    assert d["call.rx_enc_dropped"] == 0 and d["call.rx_pi_headers"] == 0 and d["call.rx_voice_bursts"] >= 22, d
+    assert v["last.encrypted"] == "0", v
 
 
 @pytest.mark.feature("dmr_voice")

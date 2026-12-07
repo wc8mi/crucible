@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR modem contract (docs/spec/dmr-modem.md section 6): the driver owns the chip, its interrupts and the per-slot
 // register work; the DMR stack (core/dmr) owns calls, filters and policy. They meet through a TX queue and RX events,
 // so the stack runs at task level and never inside the slot interrupt.
@@ -53,7 +54,7 @@ typedef struct {
 	uint8_t cc;
 	int8_t ts;		// 1 or 2, 0 = unknown
 	bool crc_ok;
-	bool pi;
+	bool pi;		// EMB pre-emption and power control indicator (RC in burst F's field)
 	bool in_step;		// reported in time to be trusted (HR_C6000: unreliable while we transmit)
 	bool lc_valid;		// lc[] holds a complete embedded LC (voice F) or the header / terminator LC
 	int16_t rssi_dbm;	// 0 = unknown
