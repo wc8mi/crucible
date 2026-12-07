@@ -793,6 +793,12 @@ static bool crypt_rx(uint8_t v[DMR_VOICE_BYTES], uint8_t i)
 }
 #endif
 
+static bool rx_voice_protected(void)
+{
+	// EMB PI signals pre-emption and power control. A clear voice burst can carry a reverse channel.
+	return (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+}
+
 // slot: the modem's slot counter for the burst (0 = none). Bursts may arrive in batches, so a repeat is told by the
 // burst index and the slot counter, never by arrival time (that is only the fallback for a modem without a counter)
 static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
@@ -826,7 +832,7 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	s.last_voice_ms = now;
 	s.last_voice_slot = slot;
 
-	bool enc = b->pi || (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+	bool enc = rx_voice_protected();
 
 	if (enc && !s.view.caller.encrypted) {
 		s.view.caller.encrypted = true;
@@ -900,8 +906,7 @@ static void dual_flush(void)
 // A voice burst of the call to play. Encrypted voice can't be checked (the FEC is over the scrambled bits): played
 static void dual_take(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
-	bool enc = b->pi || (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
-	uint8_t bad = enc ? 0 : frames_bad(b->payload);
+	uint8_t bad = rx_voice_protected() ? 0 : frames_bad(b->payload);
 
 	if (bad == 0 && s.vq_n == 0) {
 		rx_play(b, now, slot);
