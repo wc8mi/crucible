@@ -42,6 +42,16 @@ This is the review list for the upstream sync. Critical items have a concrete co
 | C-SKY arm64 Docker and transport/softmodem internals | Try the native Docker build against the failure seen during u153. Check USB FIFO defaults and the DMR TX queue overlay during merge. [RadioFoundry #1395, open](https://github.com/RadioFoundry/RadioFoundry/pull/1395), [#1400, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1400), [#1442, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1442) |
 | RX counters, compact Last Heard, and digital EQ | Review if there is a downstream diagnostic, display, or audio need. [Fork `23fbc9923`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/23fbc9923), [`f342ebc7d`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/f342ebc7d), [`db3d9abc5`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/db3d9abc5) |
 
+## 0.10.0 dispositions
+
+### u164 · DMR transmit resets under serial load
+
+Hold the CPU headroom changes until a Crucible build reproduces the kind-5 hang or consistently loses watchdog margin during mic PTT with the same serial PPP workload. RadioFoundry #1439 remains open at `559079f32`. Its reproduction used a 116-byte UDP payload every 20 ms. [Upstream reproduction](https://github.com/RadioFoundry/RadioFoundry/pull/1439) · [Reviewed analysis](https://github.com/wc8mi/crucible/pull/378#issuecomment-7473402506)
+
+Hold reset attribution until RadioFoundry #1528 lands or a recurring unexplained software restart warrants it. It remains open at `ef23d63cd`. The DM-36 watchdog that sampled `mic_stats` is tracked in Crucible #375, which merged into 0.9.1 and still needs a repeater run. Its report does not document the matching serial workload. [Reset attribution](https://github.com/RadioFoundry/RadioFoundry/pull/1528) · [DM-36 mic metering fix](https://github.com/wc8mi/crucible/pull/375)
+
+On the 0.10.0 tree at `4e7d83680`, the watchdog (126 checks), crash decoding and capture, UART idle (8 checks), IRQ stack and stall, and RF burst timing host suites passed. The owner-authorized timing and reset capture on a radio remains open.
+
 ## Skip
 
 | Change | Disposition |
