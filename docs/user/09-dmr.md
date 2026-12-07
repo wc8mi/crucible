@@ -46,7 +46,8 @@ through shows that call's caller and talkgroup, never those of a call on the oth
 4. The channel's talk target from the codeplug. A channel without one talks to the first talkgroup of its RX group
    list, and uses talkgroup 9 only when it has no list either.
 
-Home shows the result after "PTT→".
+Home shows the result after "PTT→". After the transmission ends, a split-frequency repeater channel returns to its
+receive frequency for the reply.
 
 ## Choosing a talk target
 
