@@ -276,3 +276,41 @@ for (const back of [false, true]) test(
 	assert.match(label(out), /flash.f4.failed_bootloader/);
 	assert.doesNotMatch(label(out), /flash.f4.guard_restarted/);
 });
+
+for (const collapse of [false, true]) test(
+	`DFU: replacing stock releases the confirmed ${collapse ? "collapsed" : "open"} fallback connection`, async () => {
+	const S = { task: "update", radio, board: {}, firmware: { manifest: manifest("5w") } };
+	const fallback = node("details");
+	Object.defineProperties(fallback, {
+		children: { get: () => fallback.childNodes },
+		firstChild: { get: () => fallback.childNodes[0] },
+	});
+	let stockPicked, closed = 0;
+	const connection = { close: async () => { closed++; } };
+	fallback.addEventListener = (event, fn) => { assert.equal(event, "toggle"); fallback.toggle = fn; };
+	const app = evaluate(ui(S, {
+		h: (tag, attrs, ...children) => {
+			if (tag !== "details") return node(tag, attrs, ...children);
+			fallback.append(...children);
+			return fallback;
+		},
+		stubRoute: () => true,
+		next: () => {},
+		stubPanel: (_fallback, _next, _what, onStockPicked) => {
+			stockPicked = onStockPicked;
+			return node("section");
+		},
+		bootloaderPanel: () => node("section", {}, node("button", { onclick: () => app.setConnection(connection) }, "Connect")),
+	}), "({ writeView, setConnection: (tr) => { pendingWriteDfu = tr; }, closing: () => closingWriteDfu })",
+		["let pendingWriteDfu", "async function connectDfu"], ["function writeView()", "// The segments the loader writes"]);
+	app.writeView();
+	fallback.open = true;
+	fallback.toggle();
+	within(fallback).find((e) => e.tagName === "BUTTON").onclick();
+	fallback.open = !collapse;
+	S.stock = { name: "second stock file" };
+	stockPicked();
+	await app.closing();
+	assert.equal(closed, 1);
+	assert.equal(fallback.children.length, collapse ? 1 : 2);
+});

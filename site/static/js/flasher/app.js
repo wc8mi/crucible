@@ -2885,7 +2885,10 @@ function writeView() {
 	}
 	// the bootloader route stays one click away: it finishes an install the loader couldn't
 	const fallback = h("details", { class: "panel" }, h("summary", {}, t("flash.f4.bootloader")));
-	const fillFallback = () => fallback.replaceChildren(fallback.firstChild, ...(fallback.open ? [dfu({ inline: true })] : []));
+	const fillFallback = () => {
+		if (fallback.children.length > 1) releaseDfuWrite();
+		fallback.replaceChildren(fallback.firstChild, ...(fallback.open ? [dfu({ inline: true })] : []));
+	};
 	fallback.addEventListener("toggle", () => { if (fallback.open && fallback.children.length < 2) fillFallback(); });
 	// a stock file picked in the cable route's panel: the bootloader route's plan was made from the earlier one (or none)
 	const stockPicked = () => { if (fallback.children.length > 1) fillFallback(); };
