@@ -135,9 +135,7 @@ void debuglink_m17_reset(void);
 void debuglink_view_dstar(const radio_view_t *v, dl_text_t *t);
 void debuglink_dstar_reset(void);
 void debuglink_view_m17_bench(dl_text_t *t);
-// The txmic section: the raw mic of the latest digital transmission, any mode (audio/tx_meter.h), and with
-// CONFIG_M17_TX_CAPTURE where M17's bench probe lies. Its own section: in m17 they outgrew a reply (truncated=1 before
-// m17.cap_*, and the benchmark's keys lost)
+// The txmic section: Mic test, optional Mic input Auto, and the optional M17 bench capture.
 void debuglink_view_txmic(dl_text_t *t);
 // RADIO op 45: start the Codec 2 benchmark in a task of its own (DL_ST_OK); DL_ST_BUSY running or no heap for its
 // stack, DL_ST_REFUSED not on an FM channel, DL_ST_UNAVAILABLE no voice block

@@ -101,7 +101,7 @@ def over(radio, s, inject):
 def test_mic_uart_inject(radio, inject_port, pytestconfig):
     f = radio.view(["dmr"])
     if "voice.tx_mic_level_db" not in f:
-        skip("not_built", "this build has no voice.tx_mic_* statistics")
+        skip("not_built", "mic statistics need a bench build with CONFIG_AUDIO_PROBE")
     radio.find_channel(int(round(rig(pytestconfig, "dmr-freq") * 1e6)), mode="dmr")
     radio.lowest_power()
     quiet = over(radio, inject_port, inject=False)

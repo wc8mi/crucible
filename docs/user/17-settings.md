@@ -87,9 +87,9 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | P25 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for P25. While leveling, builds with `CONFIG_TX_RUMBLE_FILTER` reduce sustained low-frequency rumble before encoding. Off uses Mic gain. Only in builds with `CONFIG_P25_TX_AGC` | Host tested; on-air checks pending |
 | NXDN TX level | Off, -40 to -10 dBFS | the DMR TX level's | The same for NXDN. Only in builds with NXDN | Host tested; on-air checks pending |
 | YSF TX level | Off, -40 to -10 dBFS | Off | The same for YSF. Only in builds with YSF | Host tested; on-air checks pending |
-| M17 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for M17. M17 starts at -30, the lowest of the modes' defaults, which leaves its codec headroom. If the TX screen shows CLIP when you talk close to the microphone, lower Mic input. Only in builds with M17 | Works |
+| M17 TX level | Off, -40 to -10 dBFS | -30 dBFS | The same for M17. M17 starts at -30, the lowest of the modes' defaults, which leaves its codec headroom. Use **Mic test** to check for clipping. Only in builds with M17 | Works |
 | Mic input auto | On, Off | On | Sets **Mic input** for you while you talk in a digital mode, and in FM on radios that can measure their FM microphone ([which radios](../feature-matrix.md)). It lowers the input gain when peaks approach clipping or the input clips. It raises gain only when it detects quiet speech, up to one step per second of speech, toward -25 dBFS. The radio keeps the level it learned after power-off, and FM transmits at it too. **My radio > Mic level** shows it. On radios without Mic input it is dimmed. In builds with `CONFIG_MIC_AUTO` | Host tested; on-air checks pending |
-| Mic input | -7 to +8 | 0 | The analog input level for digital voice and FM. In builds with Mic test and without Mic input auto, adjust it in **Mic test**. Other builds offer this row on radios with analog input adjustment. Lower it if you see `CLIP` on the transmit screen | Host tested; on-air checks pending |
+| Mic input | -7 to +8 | 0 | The analog input level for digital voice and FM. In builds with Mic test and without Mic input auto, adjust it in **Mic test**. Other builds offer this row on radios with analog input adjustment. Lower it if **Mic test** shows **Clipping** | Host tested; on-air checks pending |
 | NXDN | | | Opens the [NXDN radio default](#nxdn-radio-default). On radios with NXDN | Host tested |
 | P25 | | | Opens the [P25 radio default](#p25-radio-default). On radios with P25 | Host tested |
 | MDC-1200 | | | Opens the [MDC-1200 radio-wide ID](#mdc-1200-radio-wide-id). Only in builds with MDC-1200 | Host tested |
@@ -490,10 +490,9 @@ limits garbled or lost-frame audio; it cannot repair the sound.
 Enable **Settings > Display > RX audio levels** to see a compact row such as `AGC -37 > -25 dBFS`
 while receiving: input on the left, output on the right. These are averaged audio levels before volume,
 not RF signal strength. Pauses show dashes after one second. `AGC Off` means the AGC really is off: Digital AGC RX
-is off and that mode's RX AGC is Off. While you talk in a digital mode, the same setting shows `Mic -18 > -30 dBFS`
-in place of the time left: your microphone's level, then what goes into the voice encoder. `CLIP` after it means the
-microphone reached its limit in this transmission. Lower **Mic input** in **Mic test**. To set levels between two radios, step the
-TX level on one until the other's `AGC` input figure reads what you want. The caller's ID tops the screen, or the callsign on YSF and M17. Small screens give this
+is off and that mode's RX AGC is Off. Use **Settings > Talk & listen > Mic test** to check the microphone level and
+clipping without transmitting. To set levels between two radios, step the TX level on one until the other's `AGC`
+input figure reads what you want. The caller's ID tops the screen, or the callsign on YSF and M17. Small screens give this
 row space by hiding optional alias or location details. P25/NXDN large-text and all dual-watch layouts retain their
 usual information. See [receive AGC](../spec/rx-agc.md) for the measurement and limits.
 
