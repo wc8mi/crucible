@@ -36,7 +36,7 @@ test("POWER: verify the final manifest for packaged images and keep recovery evi
 	assert.equal(power("5w", null, { manifest: { dev_build: true } }).wrongImage, false);
 	assert.equal(power("5w", null, { manifest: { dev_build: true } }).verified, false);
 	assert.equal(power(null, null, { manifest: manifest("10w") }).wrongImage, true);
-	const restore = power(null, null, { restore: true, restoreVersion: "MD-UV380 10 W V19.74 CSV" });
+	const restore = power(null, null, { restore: true, restoreVersion: "Test radio 10 W V19.74 CSV" });
 	assert.equal(restore.power, "10 W");
 	assert.equal(restore.verified, false);
 	assert.equal(restore.wrongImage, false);
@@ -75,10 +75,10 @@ test("POWER: final confirmation can honor the physical label and is scoped to un
 	assert.equal(app.samePowerProof(proof, install), false, "in-place change of the final manifest invalidates confirmation");
 	assert.throws(() => app.confirmPower(app.powerProof(install)), /flash.power.wrong_image/);
 	const restore = { task: "restore", source: "stock" };
-	S.stock = { info: { known: "MD-UV380 10 W V19.74 CSV" } };
+	S.stock = { info: { known: "Test radio 10 W V19.74 CSV" } };
 	assert.equal(app.powerProof(restore).check.power, "10 W");
 	const re = app.powerProof(restore);
-	S.stock.info.known = "MD-UV380 V19.74 CSV";
+	S.stock.info.known = "Test radio V19.74 CSV";
 	assert.ok(!app.samePowerProof(re, restore));
 });
 

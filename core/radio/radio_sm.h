@@ -781,7 +781,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
 
-// Every RADIO_TICK_MS: the DMR call stack (poll, PTT keying, TX done, the DMR view). Nothing without CONFIG_DMR
+// Every RADIO_TICK_MS with monotonic time, including without DMR: live position and APRS deadlines, radio
+// timers and the DMR call stack when built.
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms);
 
 // Hotspot frequencies the board can use: RX in a band, TX in a band that allows transmit (the amateur band plan does

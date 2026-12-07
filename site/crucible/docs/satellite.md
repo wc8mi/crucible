@@ -31,6 +31,8 @@ the TLEs are 14 days old.
 3. Push **OK** to track the pass.
 4. Push **OK** again to stop.
 
+On the small display, a diamond shows the satellite position during the pass.
+
 You can set a key to **Satellite** in **Settings > Keys**. Push that key to open the list of passes from any screen.
 Push **Back** to return. When the radio tracks a satellite, the key opens the Satellite screen again. When you push
 the key on a satellite screen, the radio goes to the Home screen and stops the satellite.

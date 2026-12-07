@@ -624,8 +624,23 @@ void aprs_ax25_poll(uint32_t now_ms)
 	}
 }
 
+// Called under the APRS lock. Retire each wait once so an old timestamp cannot block the queue again.
+static void rf_retry_expire(uint32_t now_ms)
+{
+	if (aprs_s.rf_retry_wait && now_ms - aprs_s.rf_retry_ms >= RF_RETRY_MS)
+		aprs_s.rf_retry_wait = false;
+}
+
+void aprs_rf_retry_tick(uint32_t now_ms)
+{
+	LOCK();
+	rf_retry_expire(now_ms);
+	UNLOCK();
+}
+
 void aprs_ax25_tick(uint32_t now_ms)
 {
+	rf_retry_expire(now_ms);
 	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
 		aprs_s.host_tokens++;
 		aprs_s.host_refill_ms += HOST_REFILL_MS;
@@ -1145,10 +1160,15 @@ bool aprs_rx_listening(void)
 #endif
 }
 
+static bool rf_ready(void)
+{
+	return aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && !aprs_s.rf_retry_wait;
+}
+
 bool aprs_rf_pending(void)
 {
 	LOCK();
-	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0;
+	bool p = rf_ready();
 	UNLOCK();
 	return p;
 }
@@ -1166,7 +1186,7 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 {
 	LOCK();
 	aprs_s.now = now_ms;
-	if (aprs_s.qn == 0 || aprs_s.block != APRS_OK || aprs_s.taken != 0) {
+	if (!rf_ready()) {
 		UNLOCK();
 		return false;
 	}
@@ -1245,7 +1265,8 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 		}
 		aprs_s.q_used = (uint16_t)wr;
 		aprs_s.qn = keep;
-		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
+		aprs_s.rf_retry_ms = now_ms;
+		aprs_s.rf_retry_wait = true;
 	}
 	aprs_s.taken = 0;
 	aprs_s.v.rf_active = false;

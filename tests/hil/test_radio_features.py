@@ -36,7 +36,7 @@ Pass criteria:
 - test_zone_scan_nuisance: (zone of 3+ channels) NUISANCE while scanning: scan_skipped=1 within 1 s; STOP: scan=off,
   scan_skipped=0.
 - test_vfo_scan: (FM VFO) SCAN_VFO over the VFO frequency + 0..10 steps: rx_hz takes 3+ values, all inside the range,
-  within 4 s; CANCEL: the starting frequency again.
+  within 4 s; CANCEL: the starting RX and TX frequencies again.
 - test_dual_watch: (zone of 2+ channels) dual watch with the next position: dual.a / dual.b are the two, dual.sel=a;
   zone_pos alternates between exactly the two positions and dual.at between a and b; CANCEL: back to the start.
 - test_dual_watch_debug_link: (zone of 3+ channels, a build with dual.stops) dual watch with the next position; SCAN
@@ -400,7 +400,9 @@ def test_vfo_scan(radio):
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     with radio.vfo_session() as hz:
-        step = as_int(radio.core().get("vfo_step_hz"), 12500) or 12500
+        start = radio.core()
+        tx = start["tx_hz"]
+        step = as_int(start.get("vfo_step_hz"), 12500) or 12500
         lo, hi = hz, hz + 10 * step
         radio.link.scan_vfo(lo, hi)
         try:
@@ -412,7 +414,8 @@ def test_vfo_scan(radio):
             assert len(vals) >= 3 or f.get("scan_phase") in ("probe", "hold", "resume"), (sorted(vals), f)
         finally:
             scan_off(radio)
-        radio.wait_for(lambda v: v.get("rx_hz") == str(hz), 1.0, what="back on the starting frequency")
+        radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("tx_hz") == tx,
+                       1.0, what="back on the starting RX and TX frequencies")
 
 
 @pytest.mark.feature("scan")

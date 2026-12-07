@@ -282,6 +282,167 @@ const row = (text, name) => {
 	return Object.fromEntries(rows[0].map((h, i) => [h, r[i]]));
 };
 
+const p25View = (m) => m.channels.map((c) => [c.kind, c.params.rxNac, c.params.txNac, c.tagTx, c.txHz]);
+
+test("conventional P25 NACs travel through a table, ZIP and native image even on receive-only channels", async () => {
+	const m = empty();
+	const { problems } = importTable(m, "Name,TX NAC,TX,RX NAC,RX,Mode,RX Only\n" +
+		"Split,abc,433.5,0x001,438.5,P25,No\n" +
+		"Zero,,438.6,000,438.6,P25,No\n" +
+		"Any,,438.7,F7e,438.7,P25,Yes\n" +
+		"Listen,000,,293,438.8,P25,Yes\n");
+	assert.deepEqual(problems.map((p) => [p.row, p.code]), [[5, "bad_freq"]]);
+	const expected = [
+		[2, 0x001, 0xABC, true, 433500000], [2, 0x000, 0x000, true, 438600000],
+		[2, 0xF7E, 0x293, false, 438700000], [2, 0x293, 0x000, false, 438800000],
+	];
+	assert.deepEqual(p25View(m), expected);
+	const text = exportTable(m, "channels");
+	assert.deepEqual(["Split", "Zero", "Any", "Listen"].map((name) => [row(text, name)["RX NAC"], row(text, name)["TX NAC"]]),
+		[["001", "ABC"], ["000", "000"], ["F7E", "293"], ["293", "000"]]);
+	const table = empty();
+	assert.deepEqual(importTable(table, text).problems, []);
+	assert.deepEqual(p25View(table), expected);
+	const archive = await openFile("tables.zip", await zip(exportAll(m)));
+	const merged = empty();
+	assert.deepEqual(importAll(merged, archive.files).results.flatMap((r) => r.problems), []);
+	assert.deepEqual(p25View(decode(encode(merged))), expected);
+});
+
+test("partial P25 rows update inherited NACs and keep distinct TX overrides on both blank and absent cells", () => {
+	const m = empty();
+	importTable(m, "Name,Mode,RX,TX,RX NAC,TX NAC\nInherited,P25,438.1,438.1,001,\nOverride,P25,438.2,438.2,001,000\n");
+	const update = (columns, rows) => assert.deepEqual(importTable(m, `Name,${columns}\n${rows}`, "channels").problems, []);
+	const nacs = () => m.channels.map((c) => [c.params.rxNac, c.params.txNac]);
+	update("RX NAC", "Inherited,ABC\nOverride,ABC\n");
+	assert.deepEqual(nacs(), [[0xABC, 0xABC], [0xABC, 0x000]]);
+	update("TX NAC,RX NAC", "Inherited,,F7E\nOverride,,F7E\n");
+	assert.deepEqual(nacs(), [[0xF7E, 0x293], [0xF7E, 0x000]]);
+	update("TX NAC,RX NAC", "Inherited,001,\nOverride,293,\n");
+	assert.deepEqual(nacs(), [[0xF7E, 0x001], [0xF7E, 0x293]]);
+});
+
+test("P25 CSV rejects reserved and malformed NACs and requires an explicit usable TX frequency to re-enable", () => {
+	const m = empty();
+	const { problems } = importTable(m, "Name,Mode,RX,TX,RX Only,RX NAC,TX NAC\n" +
+		"WildTX,P25,438.1,434.1,No,F7F,F7E\nReserved,P25,438.2,434.2,No,,F7F\n" +
+		"Malformed,P25,438.3,434.3,No,0x,garbage\nWidth,P25,438.4,434.4,No,0001,0x1000\n");
+	assert.deepEqual(problems.map((p) => [p.row, p.column, p.code, !!p.txNacRxOnly]), [
+		[2, "RX NAC", "bad_value", false], [2, "TX NAC", "bad_value", true], [3, "TX NAC", "bad_value", true],
+		[4, "RX NAC", "bad_value", false], [4, "TX NAC", "bad_value", true],
+		[5, "RX NAC", "bad_value", false], [5, "TX NAC", "bad_value", true],
+	]);
+	assert.deepEqual(p25View(m).map((c) => c.slice(1, 4)), Array.from({ length: 4 }, () => [0x293, 0x293, false]));
+	const reopened = decode(encode(m));
+	const update = importTable(reopened, "Name,RX Only,TX NAC\nWildTX,No,ABC\n", "channels");
+	assert.deepEqual(update.problems.map((p) => [p.column, p.code]), [["TX Frequency (MHz)", "tx_rx_only"]]);
+	assert.deepEqual(p25View(reopened), [[2, 0x293, 0xABC, false, 434100000]]);
+	assert.deepEqual(importTable(reopened, "Name,RX Only,TX,RX NAC\nWildTX,No,438.1,001\n", "channels").problems, []);
+	assert.deepEqual(p25View(reopened), [[2, 0x001, 0xABC, true, 438100000]]);
+	assert.deepEqual(importTable(reopened, "Name,RX NAC,TX NAC\nWildTX,ABC,F7F\n", "channels").problems.map((p) => p.code), ["bad_value"]);
+	assert.deepEqual(p25View(reopened), [[2, 0xABC, 0xABC, true, 438100000]]);
+	assert.deepEqual(importTable(reopened, "Name,RX NAC,TX NAC\nWildTX,000,F7F\n", "channels").problems.map((p) => p.code), ["bad_value"]);
+	assert.deepEqual(p25View(reopened), [[2, 0x000, 0xABC, true, 438100000]]);
+});
+
+test("blank or omitted permission keeps matched plain and tagged receive-only channels protected", () => {
+	for (const permission of [",RX Only", ""]) {
+		const m = empty();
+		importTable(m, "Name,Mode,RX,TX,RX Only\nPlain,FM,146.5,146.5,Yes\nTagged,YSF,145.7,145.7,Yes\nP25,P25,438.5,433.5,Yes\n");
+		const blank = permission ? "," : "";
+		assert.deepEqual(importTable(m, `Name,RX,TX${permission}\nPlain,146.6,146.6${blank}\n` +
+			`Tagged,145.8,145.8${blank}\nP25,438.6,433.6${blank}\n`).problems, []);
+		assert.deepEqual(m.channels.map((c) => c.kind ? !c.tagTx : c.rxOnly), [true, true, true]);
+	}
+});
+
+test("converting a matched receive-only P25 channel requires a valid TX frequency to enable transmission", () => {
+	const original = empty();
+	importTable(original, "Name,Mode,RX,TX,RX Only\nPlaceholder,P25,438.1,,No\nSplit,P25,438.2,433.2,Yes\n");
+	const native = encode(original);
+	const view = (m) => m.channels.map((c) => [c.kind, c.txHz, c.kind ? !c.tagTx : c.rxOnly]);
+	const m = decode(native);
+	const { problems } = importTable(m, "Name,Mode,TX,RX Only\nPlaceholder,FM,,No\nSplit,YSF,bad,No\n", "channels");
+	assert.deepEqual(problems.map((p) => [p.column, p.code, p.txRxOnly]), [
+		["TX Frequency (MHz)", "bad_freq", true], ["TX Frequency (MHz)", "bad_freq", true],
+	]);
+	assert.deepEqual(view(decode(encode(m))), [[0, 438100000, true], [103, 433200000, true]]);
+	const supplyingTx = decode(native);
+	assert.deepEqual(importTable(supplyingTx, "Name,Mode,TX,RX Only\nPlaceholder,FM,438.1,No\nSplit,YSF,433.2,No\n", "channels").problems, []);
+	assert.deepEqual(view(decode(encode(supplyingTx))), [[0, 438100000, false], [103, 433200000, false]]);
+});
+
+test("a later ZIP channel table still needs explicit TX after converting a protected P25 channel", async () => {
+	for (const encrypted of [false, true]) {
+		for (const tx of ["", "433.3"]) {
+			const m = empty();
+			const c = newChannel({ name: "Local", rxHz: 438500000, txHz: 433500000 });
+			setKind(m, c, 2);
+			if (encrypted) c.params.encrypted = true;
+			else c.tagTx = false;
+			m.channels = [c];
+			const last = tx ? `Name,Mode,RX,TX,RX Only\nLocal,FM,438.5,${tx},No\n` : "Name,Mode,RX,RX Only\nLocal,FM,438.5,No\n";
+			const archive = await openFile("tables.zip", await zip([
+				{ name: "channels.csv", data: "Name,Mode,RX\nLocal,FM,438.5\n" }, { name: "other.csv", data: last },
+			]));
+			const { results } = importAll(m, archive.files);
+			assert.deepEqual(results[1].problems.map((p) => p.code), tx ? [] : ["tx_rx_only"]);
+			assert.deepEqual([c.kind, c.rxOnly, c.txHz], [0, !tx, tx ? 433300000 : 433500000]);
+		}
+	}
+});
+
+test("a second ZIP channel table cannot undo an invalid TX NAC without correcting it", async () => {
+	for (const nac of ["", "ABC"]) {
+		const archive = await openFile("tables.zip", await zip([
+			{ name: "channels.csv", data: "Name,Mode,RX,TX,TX NAC\nLocal,P25,438.5,433.5,F7F\n" },
+			{ name: "other.csv", data: `Name,Mode,RX,TX,TX NAC,RX Only\nLocal,P25,438.5,433.5,${nac},No\n` },
+		]));
+		const m = empty();
+		const { results } = importAll(m, archive.files);
+		assert.deepEqual(results[1].problems.map((p) => p.code), nac ? [] : ["tx_nac_rx_only"]);
+		assert.deepEqual(p25View(m), [[2, 0x293, nac ? 0xABC : 0x293, !!nac, 433500000]]);
+	}
+});
+
+test("other kinds and opaque conventional tags leave NAC columns blank and reject supplied values", () => {
+	const m = kinds();
+	m.systems.push(newSystem(m, 3, "P25 Site"));
+	m.systems[1].fields.ccNac = 0x123;
+	const trunk = newChannel({ name: "Trunk" });
+	setKind(m, trunk, 3);
+	const opaque = m.channels.find((c) => c.kind === 2);
+	opaque.opaque = true;
+	m.channels.push(trunk);
+	const original = m.channels.map((c) => [c.name, c.kind, c.params, c.opaque]);
+	const text = exportTable(m, "channels");
+	for (const c of m.channels) assert.deepEqual([row(text, c.name)["RX NAC"], row(text, c.name)["TX NAC"]], ["", ""]);
+	const { problems } = importTable(m, "Name,TX NAC,RX NAC\n" + m.channels.map((c) => `${c.name},000,001`).join("\n"), "channels");
+	assert.equal(problems.length, 2 * original.length);
+	assert.ok(problems.every((p) => p.code === "not_mode"));
+	assert.deepEqual(m.channels.map((c) => [c.name, c.kind, c.params, c.opaque]), original);
+	assert.equal(trunk.system.fields.ccNac, 0x123);
+});
+
+test("the editor warns on CSV downloads that can only carry encryption-required P25 as receive-only", async () => {
+	const model = kinds(), downloads = [], notices = [];
+	const encrypted = model.channels.find((c) => c.kind === 2);
+	encrypted.params.encrypted = true;
+	const api = { model, tab: "channels", fileName: "native.bin", t: (key) => key,
+		download: (name, bytes) => downloads.push({ name, bytes }), say: (message, kind) => notices.push([message, kind]) };
+	const [[, saveChannels], [, saveZip]] = extensions.saveItems(api);
+	await saveChannels();
+	await saveZip();
+	api.tab = "contacts";
+	const [[, saveContacts]] = extensions.saveItems(api);
+	await saveContacts();
+	assert.deepEqual(notices, Array.from({ length: 2 }, () => ["editor.csv.encrypted_p25_export", "warn"]));
+	const archive = await openFile(downloads[1].name, downloads[1].bytes);
+	assert.equal(row(new TextDecoder().decode(downloads[0].bytes), encrypted.name)["RX Only"], "Yes");
+	assert.equal(row(archive.files.find((f) => f.name === "channels.csv").text, encrypted.name)["RX Only"], "Yes");
+	assert.equal(encrypted.tagTx, true);
+});
+
 test("a channel's mode is its kind in a file, with its YSF fields, and RX Only as the channel form shows it", () => {
 	const text = exportTable(kinds(), "channels");
 	assert.deepEqual(["FM", "YSF VW", "YSF VD1", "P25", "NXDN", "T3"].map((n) => row(text, n).Mode), ["FM", "YSF", "YSF", "P25", "NXDN", "T3"]);

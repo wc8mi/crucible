@@ -52,8 +52,8 @@ Pass: the bench heard a call from the radio's ID with at least 30 frames a secon
 AMBE silence frame and at most 10 % equal to the frame before, at least a tenth of them distinct (the test signal
 repeats its cycle); the radio's encoder made as many frames with at most 10 % repeats. Then the bench plays the recorded call back to the radio as in
 test_dmr_audio_rx: the radio's own decoder must find audio in what it sent (rx_peak at least PEAK_MIN). The mic level
-the board delivered during the over (voice.tx_mic_peak) is printed: with a speaker-mic cable that cuts the mic it is
-0, and that alone doesn't fail. The test signal is turned off in a finally block (it is RAM only).
+the board delivered during the over is printed when CONFIG_AUDIO_PROBE provides voice.tx_mic_peak. The test signal
+is turned off in a finally block (it is RAM only).
 """
 import os
 import time
@@ -80,7 +80,7 @@ BITS_DEV = 0.8              # FEC corrections a frame near sensitivity: 0.6 or l
 STRONG_DBM = (-75, -55)     # strong simplex signals at the radio
 BITS_STRONG = 0.2           # a settled AGC: 0.01 or less a frame; a slow one 1-1.5 (DM-1701)
 ALL_CALL = 0xFFFFFF
-STATS_KEYS = ("voice.rx_peak", "voice.rx_repeats", "voice.tx_repeats", "voice.tx_mic_peak", "voice.tx_test")
+STATS_KEYS = ("voice.rx_peak", "voice.rx_repeats", "voice.tx_repeats", "voice.tx_test")
 
 pytestmark = [pytest.mark.audio_smoke]
 
@@ -401,7 +401,9 @@ def test_dmr_audio_tx(radio, sdr_bench, pytestconfig, tmp_path):
     tx = counter_deltas(before, after, ["voice.tx_frames", "voice.tx_repeats", "call.tx_calls"])
     mic_peak = radio.view(["dmr"]).get("voice.tx_mic_peak")
     calls = sorted((r for r in heard if "call" in r and r.get("src") == own), key=lambda r: -r.get("ambe_frames", 0))
-    print(f"radio: {tx}, mic peak during the over {mic_peak} (0: no mic, e.g. a speaker-mic cable that cuts it)")
+    print(f"radio: {tx}")
+    if mic_peak is not None:
+        print(f"mic peak during the over: {mic_peak}")
     print(f"bench heard: {[{k: r.get(k) for k in ('call', 'src', 'dst', 'voice', 'ambe_frames', 'ambe_silence_frames', 'ended')} for r in heard if 'call' in r]}")
     min_frames = int(30 * TX_S)
     assert tx["call.tx_calls"] == 1, f"the radio didn't make one TX call: {tx}"

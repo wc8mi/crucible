@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The scan engine (docs/spec/radio-features.md 2): when to move on, where to go next, nuisance delete. No hardware and
 // no channel reading here: the radio core (radio_sm.c) tunes, reads the codeplug and tells the engine what it hears.
@@ -69,6 +70,7 @@ typedef struct {
 	// in the radio core, which alternates between them on SCAN_ACT_NEXT
 	uint16_t origin_pos;
 	uint32_t origin_hz;
+	uint32_t origin_tx_hz;
 	bool origin_vfo;
 	uint16_t sweep_pos;	// the zone sweep's last position (priority revisits don't move it)
 	uint8_t since_priority;	// stops since the priority channel
