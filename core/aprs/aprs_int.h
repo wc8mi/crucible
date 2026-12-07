@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Inside the APRS engine: what aprs.c (the engine: settings, beacon triggers, the view) and aprs_ax25.c (everything
 // AX.25: frames, AFSK jobs, messages, KISS, receive; CONFIG_APRS_AFSK) share. One state block, aprs_s: the radio task
 // changes it in aprs_tick / aprs_rf_* / aprs_rx_*, other tasks through the any-task calls; every access is under
@@ -49,7 +50,8 @@ typedef struct {
 	uint16_t q_used;
 	uint8_t qn;
 	uint8_t taken;		// frames in the transmission under way
-	uint32_t rf_next_ms;	// no transmission before
+	bool rf_retry_wait;	// a busy or failed try is holding the queue
+	uint32_t rf_retry_ms;	// when that try ended
 	uint8_t tones[TONES_BYTES];
 	struct {
 		bool active;

@@ -395,6 +395,13 @@ requires = "GPS"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_screens.c", "core/ui/ui_app.c"]
 
+[feature.gps_fix_beep]
+requires = "GPS"
+hardware = "a GPS receiver and speaker"
+spec = "docs/spec/position.md"
+source = ["core/position/position.c", "core/radio/beep.c", "core/radio/radio_sm.c"]
+manual = "Turn on Settings > Location > Fix beep. Power on outdoors and listen for one beep at the first fix. Turn GPS off and on and wait for a new fix. Verify silence. Turn Fix beep off, restart and verify silence at the first fix."
+
 # The position service: built for GPS, APRS, DMR_LRRP or DMR_GPS, so it has no switch of its own
 [feature.position]
 spec = "docs/spec/position.md"

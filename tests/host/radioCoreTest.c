@@ -6224,6 +6224,197 @@ static void test_dual_two_vfos(void)
 }
 #endif
 
+#if CONFIG_GPS && CONFIG_BEEP
+static void test_gps_fix_beep(void)
+{
+	static const char fix[] = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
+	static const char lost[] = "$GPRMC,123519,V,,,,,,,230394,,,N*51";
+	beep_stats_t before, after;
+	setup_codeplug();
+	gps_here = true;
+	start();
+	aud.feed = true;
+	beep_reset_stats();
+
+	// An older record starts with the option off. Turning it on after the first fix does not replay it.
+	CHECK(ui_svc_setting_get(UI_SET_GPS_FIX_BEEP) == 0);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	CHECK(ui_svc_setting_set(UI_SET_GPS_FIX_BEEP, 1));
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+
+	boot();
+	aud.feed = true;
+	beep_reset_stats();
+	CHECK(ui_svc_setting_get(UI_SET_GPS_FIX_BEEP) == 1);
+	position_nmea(lost, sizeof lost - 1, true, now);
+	position_nmea(fix, sizeof fix - 1, false, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+
+	// A real GPS fix while the radio is keyed waits for the speaker. The notification never keys the radio.
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	beep_get_stats(&before);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played);
+	req(RREQ_PTT, 0);
+	int keyed = hw.tx_calls;
+	run(500);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1 && after.last == BEEP_GPS_FIX && hw.tx_calls == keyed);
+	position_nmea(lost, sizeof lost - 1, true, now);
+	run(100);
+	position_gps_enable(false);
+	position_gps_enable(true);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1);
+
+	boot();
+	aud.feed = true;
+	beep_reset_stats();
+	position_gps_enable(false);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+	position_gps_enable(true);
+	settings_t *st = settings_begin();
+	st->beeps = 0;
+	settings_end(now);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+
+	// A new sentence between ticks must not revive a first fix after a full minute of silence.
+	boot();
+	position_nmea(fix, sizeof fix - 1, true, now);
+	CHECK(position_gps_first_fix_pending());
+	position_nmea(fix, sizeof fix - 1, true, now + POSITION_STALE_MS);
+	CHECK(!position_gps_first_fix_pending());
+
+	// The tick also retires a pending fix while the radio has not been quiet enough to play the tone.
+	boot();
+	position_nmea(fix, sizeof fix - 1, true, now);
+	radio_sm_tick(&sm, now + POSITION_STALE_MS - 1u);
+	CHECK(position_gps_first_fix_pending());
+	radio_sm_tick(&sm, now + POSITION_STALE_MS);
+	CHECK(!position_gps_first_fix_pending());
+	position_nmea(fix, sizeof fix - 1, true, now + POSITION_STALE_MS + 1u);
+	CHECK(!position_gps_first_fix_pending());
+
+	// The DMR audio stream stays up between calls. It can mix the tone once the call ends.
+	dmr_start(true);
+	aud.feed = true;
+	CHECK(ui_svc_setting_set(UI_SET_GPS_FIX_BEEP, 1));
+	hear_call(true, 201, 9991234, 2, 1, false);
+	CHECK(sm.view.state == RS_RX);
+	beep_get_stats(&before);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(60);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played);
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991234);
+	burst_lc(lc, 2, true);
+	run(500);
+	beep_get_stats(&after);
+	CHECK(sm.view.state == RS_IDLE && ambeVoiceStreaming());
+	// The normal call-end tone can play first. The GPS tone follows through the same PCM mixer.
+	CHECK(after.shared > before.shared && after.last == BEEP_GPS_FIX);
+	ambeVoiceResetStats();
+	codec_present = false;
+	gps_here = false;
+}
+#endif
+
+// Expiry proceeds even when no consumer asks, and when the GPS masks a dormant host source.
+static void test_position_expiry(void)
+{
+	static const char rmc[] = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,271126,003.1,W*64";
+	static const char rmc_date[] = "$GPRMC,,A,4807.038,N,01131.000,E,022.4,084.4,271126,003.1,W*69";
+	static const char gga[] = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
+	const uint32_t t0 = UINT32_MAX - 30000u;
+	const uint32_t expiry = t0 + POSITION_STALE_MS;
+	const uint32_t later = t0 + 0x80000010u;
+	position_fix_t fix;
+	position_gps_t gps;
+	uint32_t err;
+#if CONFIG_SATELLITE_TLE
+	uint32_t date, utc;
+#endif
+	setup_codeplug();
+	gps_here = true;
+	start();
+	position_cfg_t cfg;
+	position_get_cfg(&cfg);
+	cfg.fix_lat = 490583333;
+	cfg.fix_lon = -720291667;
+	cfg.fix_alt_m = 30;
+	position_set_cfg(&cfg, now);
+#if CONFIG_MIC_TEST
+	// The normal radio state-machine tick is paused while the mic test holds the receiver.
+	sm.mic_test = true;
+#endif
+#if CONFIG_CLOCK
+	clock_init(t0);
+#endif
+#if CONFIG_POSITION_HOST
+	position_nmea(rmc, sizeof rmc - 1u, false, t0);
+#endif
+	position_nmea(rmc, sizeof rmc - 1u, true, t0);
+	CHECK(position_fix(&fix, t0 + 61000u) == POSITION_SRC_FIXED);
+	CHECK(position_fix(&fix, t0) == POSITION_SRC_GPS && fix.date == 271126u && fix.utc_hms == 123519u);
+
+	// A GPS sentence may arrive just after the radio task captured its timestamp.
+	position_nmea(gga, sizeof gga - 1u, true, expiry);
+	radio_sm_tick(&sm, expiry - 1u);
+	CHECK(position_fix(&fix, expiry - 1u) == POSITION_SRC_GPS && fix.date == 271126u);
+	CHECK(position_report(&fix, &err, expiry) == POSITION_SRC_GPS && fix.date == 0 && fix.utc_hms == 123519u);
+	radio_sm_tick(&sm, expiry);
+	CHECK(position_gps(&gps, expiry) && gps.fix && gps.utc_hms == 123519u);
+#if CONFIG_SATELLITE_TLE
+	CHECK(!position_utc_fields(&date, &utc, expiry));
+#endif
+#if CONFIG_CLOCK
+	int64_t clock_utc;
+	CHECK(clock_now(&clock_utc, NULL, expiry) && clock_utc == INT64_C(1795782979));
+#endif
+	// A date-only update cannot retain expired time in a current fix or the GPS status display.
+	position_nmea(rmc_date, sizeof rmc_date - 1u, true, expiry + POSITION_STALE_MS);
+	radio_sm_tick(&sm, expiry + POSITION_STALE_MS);
+	CHECK(position_fix(&fix, expiry + POSITION_STALE_MS) == POSITION_SRC_GPS &&
+	      fix.date == 271126u && fix.utc_hms == UINT32_MAX);
+	CHECK(position_gps(&gps, expiry + POSITION_STALE_MS) && gps.fix && gps.utc_hms == UINT32_MAX);
+
+	radio_sm_tick(&sm, expiry + 2u * POSITION_STALE_MS);
+	// The signed age now makes the original stamps look newer than the query. None is still valid.
+	CHECK(position_fix(&fix, later) == POSITION_SRC_FIXED);
+	CHECK(!position_gps(&gps, later));
+#if CONFIG_SATELLITE_TLE
+	CHECK(!position_utc_fields(&date, &utc, later));
+#endif
+	position_nmea(gga, sizeof gga - 1u, true, later);
+	CHECK(position_fix(&fix, later) == POSITION_SRC_GPS && fix.date == 0 && fix.utc_hms == 123519u);
+	position_gps_enable(false);
+	CHECK(position_fix(&fix, later) == POSITION_SRC_FIXED && !position_gps(&gps, later));
+#if CONFIG_POSITION_HOST
+	cfg.pref = POSITION_HOST;
+	position_set_cfg(&cfg, now);
+	CHECK(position_fix(&fix, later) == POSITION_SRC_NONE);
+#endif
+	gps_here = false;
+}
+
 // The board GPS for everything that reports a position (#466): the Position screen, LRRP's answer and DMR GPS Info
 // read the position service, and the stored position settings apply. radioCoreTest builds it without APRS,
 // radioCoreTestAprs with
@@ -17127,6 +17318,10 @@ int main(void)
 	printf("# radioCoreTestAirHold: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 #endif
+	// The simulated power cycle does not reset the beep mixer globals. Start with them in their boot state.
+#if CONFIG_GPS && CONFIG_BEEP
+	test_gps_fix_beep();
+#endif
 	test_tx_limit_op();
 	test_startup();
 #if CONFIG_SATELLITE_TLE
@@ -17257,6 +17452,7 @@ int main(void)
 	test_ui_requests();
 	test_ui_glue();
 	test_position();
+	test_position_expiry();
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
 	test_dual_two_vfos();
