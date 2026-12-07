@@ -28,7 +28,7 @@ import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, hasNoScreen } from "./radiotop.js";
 import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
 import { verify, segments, forDevBuild } from "./manifest.js";
-import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
+import { Dfu, DfuError, NormalModeError, UnknownDfuModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
 import { Link, LinkError, CableError, SerialStream, RFOUNDRY_USB, RFOUNDRY_NET, CABLES, probe, whyNoAnswer, noAnswerKey, serialSupported, serialApi, browserErrorKey, noDeviceChosen, knownRadioPort } from "./link.js";
 import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName, describeFirmware, CODEPLUG_SPAN } from "./backup.js";
 import { targets, planInternal, planStock, codeplugSectors, writeCodeplug, codeplugLayout } from "./restore.js";
@@ -62,7 +62,7 @@ import { hiddenRelease, optionWords } from "./hidden.js";
 import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
 import { storageClaimStep, storageRegion } from "./storageclaim.js";
 import * as rel from "./releases.js";
-import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js";
+import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
 import { toSerial, CLICK_WAIT_MS } from "./netmode.js";
 
@@ -691,26 +691,32 @@ async function dropSerial() {
 	S.link = null;
 }
 
-async function connectBootloader() {
-	if (S.dfuReady) {	// found by the help task's update mode check a moment ago
-		const tr = S.dfuReady;
-		S.dfuReady = null;
-		return tr;
-	}
+async function connectDfu(board, { originalRead = false } = {}) {
 	if (S.fakeRadio) {
-		if (S.fakeRadio.mode !== "bootloader") throw new Error(t("flash.err.not_in_bootloader"));
+		if (!originalRead && S.fakeRadio.mode !== "bootloader") throw new Error(t("flash.err.not_in_bootloader"));
 		return S.fakeRadio.dfuTransport();
 	}
 	if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
 	let tr;
 	try {
-		tr = await WebUsbTransport.request(S.board);
+		tr = await WebUsbTransport.request(board, { originalRead });
 	} catch (e) {
 		if (e instanceof NormalModeError) throw new Error(t("flash.err.normal_mode"));
+		if (e instanceof UnknownDfuModeError) throw new Error(t("flash.err.unknown_dfu_mode"));
 		throw e;
 	}
 	useAdapter(adapter.fromUsbDevice(tr.device));
 	return tr;
+}
+
+// Two radios can expose the very same DFU fingerprint, even though they need different images and keys.
+// Ask for the physical model on every real, positively identified connection used by a DFU read or write.
+function confirmDfuModel(radio, board, fp, tr, box) {
+	if (!box.isConnected || radio !== S.radio || board !== S.board || tr.device && !tr.device.opened) return false;
+	if (!tr.device) return true;
+	if (board.dfu_string1 && fp?.string1 && fp.string1 !== board.dfu_string1)
+		throw new Error(t("flash.write.unexpected", { what: fp.string1 }));
+	return window.confirm(t("flash.dfu.confirm_model", { radio: radio.name }));
 }
 
 const KEY_STORE = (id) => `rfoundry-key-${id}`;
@@ -1924,7 +1930,8 @@ function nowView() {
 // without it, or with a version the board doesn't list, the radio tells what it can by itself, and what it can't the
 // page asks for after the install (hwoptPrompt)
 function originalVersionPanel() {
-	const spec = S.board.original_version;
+	const { board, radio } = S;
+	const spec = board.original_version;
 	const box = h("div", { class: "notice info" });
 	const status = h("div");
 	const args = (L) => ({ version: L.version, option: spec.hwopt, choice: L.choice || "" });
@@ -1942,16 +1949,17 @@ function originalVersionPanel() {
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.orig.reading")));
 		let tr = null;
 		try {
-			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
-			else {
-				if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
-				tr = await WebUsbTransport.request(S.board);
-				useAdapter(adapter.fromUsbDevice(tr.device));
-			}
-			// the interface strings tell the original firmware from the bootloader: nothing is sent to the bootloader
+			tr = await connectDfu(board, { originalRead: true });
 			const fp = await tr.fingerprint?.();
-			const r = runsOriginal(spec, fp?.interfaces) ? await readDfuInfo(new Guard(tr, { original: true }), { log: (m) => diag.note("original version", { m }) })
-				: { kind: fp?.interfaces?.length ? BOOTLOADER : null, version: null };	// no strings: unknown, nothing sent
+			const kind = deviceKind(board, fp);
+			if (kind === "original" && !confirmDfuModel(radio, board, fp, tr, box)) {
+				status.replaceChildren();
+				draw();
+				return;
+			}
+			const r = kind === "original" ? await readDfuInfo(new Guard(tr, { original: true }), { log: (m) => diag.note("original version", { m }) })
+				: { kind: kind === "bootloader" ? BOOTLOADER : null, version: null };
+			if (!box.isConnected || board !== S.board || radio !== S.radio) return;
 			diag.note("original version", r);
 			S.learned = { version: r.version, choice: choiceFor(spec, r.version), bootloader: r.kind === BOOTLOADER,
 				device: r.version ? tr.device || null : null, stored: false };
@@ -1973,13 +1981,18 @@ function originalVersionPanel() {
 // The bootloader takes 91 01 once, so the write in that session starts at 91 31; a radio switched off and on is a new
 // device and gets the whole sequence
 let loaderProgramMode = null;
+if (usbSupported()) navigator.usb.addEventListener("disconnect", ({ device }) => {
+	if (loaderProgramMode === device) loaderProgramMode = null;
+	if (S.learned?.device === device) S.learned.device = null;
+});
 
 // A board with [flash.original_backup] (origbackup.js): back up what the original firmware (or, in update mode, the
 // bootloader) lets a host read, before anything is written. Recommended, never required. The bundle is saved on this
 // computer only: it holds the radio's calibration and the start of its program memory (its bootloader), so it is kept
 // out of S.lastBackup and every report
 function originalBackupPanel() {
-	const spec = S.board.original_backup;
+	const { board, radio: selectedRadio } = S;
+	const spec = board.original_backup;
 	const box = h("div", { class: "notice info" });
 	const status = h("div");
 	const prog = progressBar();
@@ -1994,20 +2007,23 @@ function originalBackupPanel() {
 		let tr = null;
 		abort = new AbortController();
 		try {
-			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
-			else {
-				if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
-				tr = await WebUsbTransport.request(S.board);
-				useAdapter(adapter.fromUsbDevice(tr.device));
-			}
-			const kind = deviceKind(S.board, await tr.fingerprint?.());
+			tr = await connectDfu(board, { originalRead: true });
+			const fp = await tr.fingerprint?.();
+			const kind = deviceKind(board, fp);
 			if (!kind) throw new Error(t("flash.origbackup.unknown_device"));
+			if (!confirmDfuModel(selectedRadio, board, fp, tr, box)) {
+				status.replaceChildren();
+				return;
+			}
+			const usbId = S.fakeRadio || tr.device;
+			if (loaderProgramMode === usbId) loaderProgramMode = null;
 			status.replaceChildren(prog.el, h("p", {}, stop),
 				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : "");
-			const res = await readOriginal(tr, S.board, kind, { spi: choice, signal: abort.signal,
+			const res = await readOriginal(tr, board, kind, { spi: choice, signal: abort.signal,
 				log: (m) => diag.note("original backup", { m }),
 				progress: (what, d, n) => prog.set(d, n, t(`flash.origbackup.reading_${what}`)) });
-			if (res.programMode) loaderProgramMode = S.fakeRadio || tr.device;
+			if (!box.isConnected || board !== S.board || selectedRadio !== S.radio) return;
+			if (res.programMode) loaderProgramMode = usbId;
 			if (res.version && !S.learned?.version) {
 				const L = { version: res.version, choice: choiceFor(S.board.original_version, res.version), bootloader: false, device: null, stored: false };
 				S.learned = L;
@@ -2566,6 +2582,7 @@ function withPicture(steps) {
 // radio, firmware, variant, features, build). inline: the button sits in the panel (it is the folded alternative
 // under another route), not in the nav bar.
 function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {}) {
+	const { board, radio, firmware, stock } = S;
 	const box = h("section", { class: "panel" });
 	const log = logBox();
 	const prog = progressBar();
@@ -2584,22 +2601,20 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 			box.replaceChildren(h("h2", {}, title), failureNotice(e, S.stock));
 			return;
 		}
-		const fp = h("div");
+
 		const connect = button(t("flash.write.connect"), async () => {
+			connect.disabled = true;
+			let accepted = false;
 			try {
-				transport = await connectBootloader();
+				transport = await connectDfu(board);
 				const f = await transport.fingerprint?.();
 				// the original firmware has the bootloader's USB IDs: its interface strings (or the very device that
 				// answered the version read) stop the write before any request
-				if (stillOriginal(transport) || runsOriginal(S.board.original_version, f?.interfaces)) {
-					await transport.close?.();
-					transport = null;
+				if (stillOriginal(transport) || deviceKind(board, f) === "original")
 					throw new Error(t("flash.orig.still_running"));
-				}
-				if (f) {
-					log.add(`bootloader: ${f.string1 || "?"} / ${f.product || "?"} / serial ${f.serial || "?"} / ${f.interfaces?.[0] || ""}`);
-					if (S.board.dfu_string1 && f.string1 && f.string1 !== S.board.dfu_string1) fp.append(notice(t("flash.write.unexpected", { what: f.string1 })));
-				}
+				if (!confirmDfuModel(radio, board, f, transport, box)) return;
+				accepted = true;
+				if (f) log.add(`bootloader: ${f.string1 || "?"} / ${f.product || "?"} / serial ${f.serial || "?"} / ${f.primary || ""}`);
 				status.replaceChildren(notice(t("flash.write.found"), "ok"));
 				if (onWindows() && !S.fakeRadio) try { localStorage.setItem(WINUSB_STORE, "1"); } catch (e) { /* not remembered */ }
 				winHelp?.replaceChildren();
@@ -2609,6 +2624,12 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 					onWindows() && usbSupported() ? windowsDriverHelp({ failed: true }) : null,
 					e?.name === "NotFoundError" ? null : manualKitLine()).childNodes);
 				winHelp?.replaceChildren();
+			} finally {
+				if (!accepted) {
+					await transport?.close?.();
+					transport = null;
+					connect.disabled = false;
+				}
 			}
 		}, { primary: true });
 		const winHelp = onWindows() ? h("div", {}, windowsDriverHelp()) : null;
@@ -2625,19 +2646,24 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 			let started = null;
 			try {
 				await dropSerial();
+				if (!transport || !box.isConnected || board !== S.board || radio !== S.radio || firmware !== S.firmware || stock !== S.stock
+						|| transport.device && (!transport.device.opened || transport.mode !== "bootloader"))
+					throw new Error(t("flash.err.unknown_dfu_mode"));
 				started = flashStarted(what);
 				const programMode = !!loaderProgramMode && loaderProgramMode === (S.fakeRadio || transport.device);
+				loaderProgramMode = null;
 				await new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
 					if (d > 0) flashMark(started, "first_byte");
 					prog.set(d, total, t("flash.write.writing"));
 				}, { programMode });
-				loaderProgramMode = null;
 				flashMark(started, "last_byte");
 				flashFinished(started);
 				log.add(t("flash.write.finished"));
 				await transport.close?.();
 				onDone();
 			} catch (e) {
+				await transport?.close?.();
+				transport = null;
 				flashFinished(started, e);
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.write.failed", { error: errorText(e) })), helpLink(), manualKitLine()).childNodes);
 				write.disabled = false;
@@ -2652,7 +2678,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 			withPicture(h("ol", { class: "steps" }, S.radio.flash.bootloader.map((s) => h("li", {}, tOr("flash.bootloader." + s, s))),
 				h("li", {}, t("flash.write.then_connect")))),
 			S.fakeRadio ? h("p", {}, button(t("flash.sim.enter_bootloader"), () => { S.fakeRadio.enterBootloader(); log.add("(simulated) radio in update mode"); }, { quiet: true })) : null,
-			winHelp, inline ? slot : null, fp, status,
+			winHelp, inline ? slot : null, status,
 			h("details", { class: "small" }, h("summary", {}, t("flash.write.plan", { erase: plan.erase.length, blocks: plan.totalBlocks })), planTable(plan),
 				h("pre", { class: "log" }, plan.describe().join("\n")))).childNodes);
 	};
@@ -3461,7 +3487,8 @@ function updateModeCheck(go) {
 	const check = button(t("flash.help.um_check"), async () => {
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
 		try {
-			S.dfuReady = await connectBootloader();
+			const tr = await connectDfu(S.board);
+			await tr.close?.();
 			go("fix", { fine: true });
 		} catch (e) {
 			status.replaceChildren(notice(t("flash.help.um_not_found"), "bad"),
