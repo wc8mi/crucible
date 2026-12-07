@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "platform.h"
 #include "dm32.h"
+#include "hal_dtmf.h"
 
 static uint32_t irq_save(void) { return 0; }
 static void irq_restore(uint32_t flags) { (void)flags; }
