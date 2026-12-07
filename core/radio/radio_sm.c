@@ -622,19 +622,24 @@ static bool same_tone(const subtone_t *a, const subtone_t *b)
 }
 
 #if CONFIG_REPEATER_OPERATION
+static bool tx_held(const radio_sm_t *sm);
+
 // The operation overlays a saved repeater pair (radio-features.md 6.3). Only conventional FM and DMR
 // qualify, and only FM can reverse. The derived frequencies must both be usable on this board.
 static bool repeater_allowed(const radio_sm_t *sm, uint8_t operation)
 {
 	const channel_t *ch = &sm->view.ch;
-	if (sm->view.vfo || !sm->have_channels || sm->view.channel_number == 0 || ch->rx_only ||
+	if (tx_held(sm) || sm->view.vfo || !sm->have_channels || sm->view.channel_number == 0 || ch->rx_only ||
 	    ch->kind != CODEPLUG_KIND_NONE || ch->mode != sm->base_mode || sm->base_tx_hz == 0 ||
 	    sm->base_tx_hz == sm->base_rx_hz || radio_listen_band(sm->base_rx_hz)) {
 		return false;
 	}
 	bool fm = CONFIG_FM && ch->mode == RADIO_MODE_FM;
-	bool dmr = CONFIG_DMR && ch->mode == RADIO_MODE_DMR && !ch->dmo &&
-		   !(ch->sfr_flag1 & SFR_CHANNEL_FLAG1_ENABLED);
+	bool dmr = false;
+#if CONFIG_DMR
+	dmr = ch->mode == RADIO_MODE_DMR && !sm->dmr_killed && !ch->dmo &&
+	      !(ch->sfr_flag1 & SFR_CHANNEL_FLAG1_ENABLED);
+#endif
 	uint32_t rx = operation == RADIO_REPEATER_REVERSE ? sm->base_tx_hz : sm->base_rx_hz;
 	return (fm || (dmr && operation == RADIO_REPEATER_TALKAROUND)) &&
 	       board_in_band(rx, false) && !radio_listen_band(rx) &&
@@ -758,8 +763,8 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 		k->repeater_rx_hz = sm->base_rx_hz;
 		k->repeater_tx_hz = sm->base_tx_hz;
 		k->repeater_channel = sm->view.channel_number;
-		k->rx_tone = sm->repeater_rx_tone;
-		k->tx_tone = sm->repeater_tx_tone;
+		k->repeater_rx_tone = sm->repeater_rx_tone;
+		k->repeater_tx_tone = sm->repeater_tx_tone;
 	}
 #endif
 #if CONFIG_DMR
@@ -802,11 +807,16 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 		ch->tx_tone = k->tx_tone;
 		sm->temp_ts = k->temp_ts;
 #if CONFIG_REPEATER_OPERATION
-		if (k->repeater_operation != RADIO_REPEATER_NORMAL &&
-		    k->repeater_channel == sm->view.channel_number &&
-		    k->repeater_rx_hz == sm->base_rx_hz && k->repeater_tx_hz == sm->base_tx_hz &&
-		    repeater_allowed(sm, k->repeater_operation)) {
-			repeater_apply(sm, k->repeater_operation);
+		if (k->repeater_operation != RADIO_REPEATER_NORMAL) {
+			ch->rx_tone = k->repeater_rx_tone;
+			ch->tx_tone = k->repeater_tx_tone;
+			if (k->repeater_channel == sm->view.channel_number &&
+			    k->repeater_rx_hz == sm->base_rx_hz && k->repeater_tx_hz == sm->base_tx_hz &&
+			    repeater_allowed(sm, k->repeater_operation)) {
+				repeater_apply(sm, k->repeater_operation);
+				ch->rx_tone = k->rx_tone;
+				ch->tx_tone = k->tx_tone;
+			}
 		}
 #endif
 	}
@@ -11690,7 +11700,7 @@ static bool repeater_busy(const radio_sm_t *sm)
 		return true;
 #endif
 #if CONFIG_DMR_TRUNK
-	if (sm->t3_tagged)
+	if (sm->t3_tagged || sm->t3_on)
 		return true;
 #endif
 #if CONFIG_AIR_RAW
@@ -11709,7 +11719,7 @@ static bool repeater_busy(const radio_sm_t *sm)
 	if (roam_searching(&sm->roam))
 		return true;
 #endif
-#if CONFIG_APRS
+#if CONFIG_APRS_AFSK
 	if (sm->aprs_phase != APRS_RF_OFF)
 		return true;
 #endif
@@ -11723,8 +11733,8 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 	if (operation < RADIO_REPEATER_NORMAL || operation > RADIO_REPEATER_REVERSE) {
 		return;
 	}
-	if (repeater_busy(sm) || (operation != RADIO_REPEATER_NORMAL &&
-	    (tx_held(sm) || !repeater_allowed(sm, (uint8_t)operation)))) {
+	if (repeater_busy(sm) ||
+	    (operation != RADIO_REPEATER_NORMAL && !repeater_allowed(sm, (uint8_t)operation))) {
 		sm->view.repeater_reply_seq++;
 		sm->view.repeater_reply = RADIO_REPEATER_REFUSED;
 		changed(sm);

@@ -1357,8 +1357,8 @@ and satellite tracking or pending restore. Refusal leaves the current receive or
 in progress. Home's status strip shows DIR or RVS when space permits, after DUAL, SCAN and ROAM
 and before MON. APRS TX hides the indicator.
 
-Back or a normal channel or mode change ends the override. A detour can restore it when the
-same saved channel and pair remain eligible. Satellite tuning ends the override at the first safe
+Back, saving another temporary setting, or a normal channel or mode change ends the override.
+A detour can restore it and its temporary tones when the same saved channel and pair remain eligible. Satellite tuning ends the override at the first safe
 retune and restores the original pair after the pass. The automatic channel access burst is bypassed
 while DIR or RVS is active. The manual Tone burst key keeps its own behavior.
 Ordinary channel saves exclude the derived frequencies and tones. Temporary tone edits while DIR

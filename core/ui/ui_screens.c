@@ -649,6 +649,10 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #endif
 	if (v->aprs_tx)
 		mw = "FM";
+#if CONFIG_REPEATER_OPERATION
+	const char *repeater_word = v->repeater_operation == RADIO_REPEATER_REVERSE ? TR(TOP_CHIP_REPEATER_REVERSE, "RVS") :
+				    TR(TOP_CHIP_TALKAROUND, "DIR");
+#endif
 	int lx = gfx_text(f, x, ty, mw, sfg);
 	// The knob steps zones (its job now: Settings > Keys > Knob, Selector toggle or Knob zones): first, so it shows
 	// beside any other word
@@ -669,8 +673,8 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #endif
 #if CONFIG_REPEATER_OPERATION
 	else if (!v->aprs_tx && v->repeater_operation != RADIO_REPEATER_NORMAL &&
-		 strip_fits(f, lx, rx, v->repeater_operation == RADIO_REPEATER_REVERSE ? "RVS" : "DIR"))
-		lx = gfx_text(f, lx + f->w, ty, v->repeater_operation == RADIO_REPEATER_REVERSE ? "RVS" : "DIR", swarn);
+		 strip_fits(f, lx, rx, repeater_word))
+		lx = gfx_text(f, lx + f->w, ty, repeater_word, swarn);
 #endif
 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
@@ -3343,8 +3347,12 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 			return TR(HOME_HINT_DMON, "Digital monitor  Back off");
 	}
 #endif
-	if (v->temporary)
+	if (v->temp != 0)
 		return TR(HOME_HINT_UNSAVED, "Back undo  Hold OK save");
+#if CONFIG_REPEATER_OPERATION
+	if (v->repeater_operation != RADIO_REPEATER_NORMAL)
+		return TR(HOME_HINT_REPEATER_UNDO, "Back undo");
+#endif
 #if CONFIG_DMR
 	if ((v->ch.mode == RADIO_MODE_DMR && v->dmr.target_manual) || nxdn_talk_temporary(v))
 		return v->vfo ?

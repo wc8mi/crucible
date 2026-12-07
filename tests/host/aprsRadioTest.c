@@ -631,6 +631,26 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_during_aprs(void)
+{
+	reset();
+	chan.tx_hz = CH_HZ - 600000;
+	radio_sm_init(&sm, now);
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(61u * 1000u);
+	CHECK(hw.rx_hz == APRS_HZ && hw.tx_calls == 0 && sm.aprs_phase != 0);
+	uint8_t phase = sm.aprs_phase;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.aprs_phase == phase &&
+	      hw.rx_hz == APRS_HZ && hw.tx_calls == 0);
+	run(10u * 1000u);
+	CHECK(hw.rx_hz == CH_HZ && sm.view.ch.tx_hz == CH_HZ - 600000 && hw.tx_calls == 0);
+}
+#endif
+
 static void test_retry_wait_uptime(void)
 {
 	reset();
@@ -2947,6 +2967,9 @@ int main(void)
 	test_tx_limit();
 	test_min_interval();
 	test_busy_channel();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_during_aprs();
+#endif
 	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();

@@ -6154,6 +6154,16 @@ msgid "NO TX"
 msgstr "NO TX"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEATER_REVERSE"
+msgid "RVS"
+msgstr "INV"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_ZONE"
 msgid "ZONE"
 msgstr "ZONA"
@@ -6867,6 +6877,11 @@ msgstr "Monitor digitale  Indietro off"
 msgctxt "HOME_HINT_UNSAVED"
 msgid "Back undo  Hold OK save"
 msgstr "Indietro annulla  Tieni OK salva"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_REPEATER_UNDO"
+msgid "Back undo"
+msgstr "Indietro annulla"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_TALK_TARGET_VFO"

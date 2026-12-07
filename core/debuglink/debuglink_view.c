@@ -258,7 +258,8 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	dl_text_kv_str(t, "ch.name", c->name);
 	dl_text(t, "ch.rx_hz=%u\nch.tx_hz=%u\n", (unsigned)c->rx_hz, (unsigned)c->tx_hz);
 #if CONFIG_REPEATER_OPERATION
-	dl_text(t, "ch.repeater_operation=%u\n", (unsigned)v->repeater_operation);
+	dl_text(t, "ch.repeater_operation=%u\nch.repeater_reply=%u\nch.repeater_reply_seq=%u\n",
+		(unsigned)v->repeater_operation, (unsigned)v->repeater_reply, (unsigned)v->repeater_reply_seq);
 #endif
 	dl_text(t, "ch.mode=%s\n", mode_key(c->mode));
 	dl_text(t, "ch.kind=%u\n", c->kind);	// channel-modes.md 4: 0 a plain channel

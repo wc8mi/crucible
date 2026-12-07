@@ -3422,6 +3422,7 @@ static void test_repeater_operation(void)
 {
 	setup_codeplug();
 	chans[7].rx_tone = (subtone_t){ TONE_CTCSS, 885 };
+	chans[7].tone_burst = true;
 	start();
 	req(RREQ_ZONE, 2);
 	CHECK(sm.view.channel_number == 7);
@@ -3438,6 +3439,12 @@ static void test_repeater_operation(void)
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
 	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED &&
 	      sm.view.repeater_operation == RADIO_REPEATER_TALKAROUND && hw.rx_calls == calls + 1);
+#if CONFIG_FM_TX_TONES
+	CHECK(!sm.view.tone_burst && tone.hz == 0);
+	req(RREQ_TONE_BURST, 1);
+	CHECK(sm.view.tone_burst && tone.hz == RADIO_BURST_HZ);
+	req(RREQ_TONE_BURST, 0);
+#endif
 	req(RREQ_PTT, 0);
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
 	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REVERSE && hw.rx_hz == 146340000 && hw.rx_tone.value == 1000);
@@ -3447,6 +3454,18 @@ static void test_repeater_operation(void)
 	req(RREQ_CLEAR_TEMP, 0);
 	CHECK(!sm.view.temporary && hw.rx_hz == 146940000 && sm.view.ch.tx_hz == 146340000 &&
 	      hw.rx_tone.value == 885 && sm.view.ch.tx_tone.value == 1000);
+#if CONFIG_FM_TX_TONES
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tone_burst && tone.hz == RADIO_BURST_HZ && hw.tx_hz == 146340000);
+	req(RREQ_PTT, 0);
+#endif
+#if CONFIG_DEBUGLINK
+	CHECK(tx_limit_set(false, (const uint32_t[]){ 146340000 }, 1));
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sm.view.ch.tx_hz == 146340000);
+	CHECK(tx_limit_set(false, NULL, 0));
+#endif
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
 	req(RREQ_VFO_COPY, 0);
 	CHECK(sm.view.vfo && sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
@@ -3469,6 +3488,13 @@ static void test_repeater_operation(void)
 	req(RREQ_ZONE_POS, 0);
 	calls = hw.rx_calls;
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls);
+	req(RREQ_ZONE_POS, 1);
+	chans[7].rx_only = false;
+	chans[7].tx_hz = 530000000;
+	req(RREQ_ZONE_POS, 0);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
 	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls);
 }
 
@@ -3502,7 +3528,15 @@ static void test_repeater_operation_owners(void)
 #if CONFIG_SATELLITE_TLE
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
 	CHECK(sm.view.repeater_operation == RADIO_REPEATER_REVERSE);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 146940000);
 	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.state == RS_TX && sm.satellite_pending && sm.view.ch.rx_hz == 146340000 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_REVERSE && hw.tx_hz == 146940000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_NORMAL);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.satellite_pending);
+	req(RREQ_PTT, 0);
+	poll_for(5 * RADIO_POLL_MS);
 	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL && sm.view.ch.rx_hz == 437800000);
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
 	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.view.ch.rx_hz == 437800000);
@@ -3772,6 +3806,12 @@ static void test_repeater_operation_dmr(void)
 	calls = hw.rx_calls;
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
 	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sim.cfg.repeater);
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	sm.dmr_killed = true;
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sm.view.ch.tx_hz == 433500000);
 }
 #endif
 
@@ -15021,6 +15061,27 @@ static void t3_stage_start(void)
 	t3_stage_with(T3_OPT_PRIVATE | T3_OPT_STUN, NULL);
 }
 
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_debug_trunk(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = 433500000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	sim.repeater = true;
+	t3_stage_start();
+	CHECK(sm.t3_on && !sm.t3_tagged);
+	uint32_t rx = hw.rx_hz;
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.t3_on &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL && hw.rx_calls == calls && hw.rx_hz == rx);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+#endif
+
 static void t3_data_rx(uint8_t kind, const uint8_t *d, int8_t ts)
 {
 	if (kind == DMR_BURST_DATA_HEADER) {
@@ -17114,6 +17175,51 @@ static void detour_req(uint8_t op, uint32_t backstop_ms)
 	radio_sm_request(&sm, &r, now);
 }
 
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_detour(void)
+{
+	sim_flash_create(0x40000u, &reset_map);
+	CHECK(storage_init());
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+	CHECK(settings_flush());
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, (subtone_t){ TONE_DCS, 023 }));
+	detour_req(RADIO_DETOUR_MARK, 5000);
+	CHECK(sm.view.detour.armed);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(sm.view.detour.restored && sm.view.channel_number == 7);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_REVERSE && hw.rx_hz == 146340000 &&
+	      sm.view.ch.tx_hz == 146940000 && sm.view.temp == 0);
+	CHECK(hw.rx_tone.type == TONE_DCS && hw.rx_tone.value == 023);
+	detour_req(RADIO_DETOUR_MARK, 5000);
+	req(RREQ_ZONE_POS, 1);
+	chans[7].tx_hz = 146300000;
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && !sm.view.detour.restored && sm.view.channel_number == 7 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL &&
+	      hw.rx_hz == 146940000 && sm.view.ch.tx_hz == 146300000 && hw.rx_tone.type == TONE_NONE);
+#if CONFIG_DEBUGLINK
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	detour_req(RADIO_DETOUR_MARK, 5000);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(tx_limit_set(true, NULL, 0));
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && !sm.view.detour.restored && sm.view.channel_number == 7 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL &&
+	      sm.view.ch.tx_hz == 146300000);
+	CHECK(tx_limit_set(false, NULL, 0));
+#endif
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
+#endif
+
 // A detour (docs/spec/debuglink.md 7.4): every setting the debug link can change while one runs is back after the
 // deadline, and nothing of it was stored, not by the save timer, not by a power-off's flush
 // The Mic input setting reaches the board's hook, a negative step intact
@@ -17586,6 +17692,9 @@ int main(void)
 	test_t3_stun();
 	test_t3_stun_kept();
 	test_t3_kill_kept();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_debug_trunk();
+#endif
 	test_t3_poll();
 	test_t3_ip_gateway();
 	test_t3_ip_advice();
@@ -17698,6 +17807,9 @@ int main(void)
 #endif
 #if CONFIG_RADIO_DETOUR
 	test_detour();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_detour();
+#endif
 	test_mic();
 #endif
 #if CONFIG_MIC_TEST

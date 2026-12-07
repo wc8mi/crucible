@@ -333,6 +333,7 @@ typedef struct {
 	subtone_t rx_tone, tx_tone;
 #if CONFIG_REPEATER_OPERATION
 	uint32_t repeater_rx_hz, repeater_tx_hz;
+	subtone_t repeater_rx_tone, repeater_tx_tone;
 	uint16_t repeater_channel;
 	uint8_t repeater_operation;
 #endif
