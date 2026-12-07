@@ -494,6 +494,12 @@
      "start": 7405568,
      "end": 7409664,
      "what": "a decoded calibration copy an earlier firmware left, the fallback when no factory page is found (hardware-dm32.md 10.1, 17)"
+    },
+    {
+     "mem": "data",
+     "start": 7467008,
+     "end": 7471104,
+     "what": "power tuning records: this radio's own PA calibration, which the firmware writes; a restore keeps the radio's, not a backup's (hardware-dm32.md 10.1, 11.5)"
     }
    ],
    "keep_codec_supported": false,
@@ -565,7 +571,7 @@
     },
     "write_test": [
      7462912,
-     7471104
+     7467008
     ]
    },
    "build_options": [],

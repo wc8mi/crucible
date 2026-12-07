@@ -59,19 +59,33 @@ bool md9600_flash_rev_store(md9600_rev_t rev);
 
 // Factory calibration and the hardware option block: cal_md9600.h (docs/spec/hardware-md9600.md 11)
 #include "cal_md9600.h"
-// What the RF code takes from it (rfcal_md9600.c): PA drive per power level and the squelch thresholds, each used
-// only when its rows look plausible (md9600_cal_rf_rows). The power levels: UHF 100 mW, 1 W, 5 W, 10 W, 25 W, 45 W;
-// VHF 250 mW, 1 W, 5 W, 10 W, 25 W, 50 W (hardware-md9600.md 5.6)
-#define MD9600_POWER_LEVELS	6u
+// What the RF code takes from it (rfcal_md9600.c): PA drive per power level, refused level by level where the rows it
+// needs hold no value at the frequency, and the squelch thresholds, used only when their rows look plausible. The power
+// levels: -L (the hotspot minimum, about 100 mW UHF and 250 mW VHF), L, M, H on the factory 5, 10 and 25 W rows, H+ the
+// most (hardware-md9600.md 5.6)
+#define MD9600_POWER_LEVELS	5u
 #define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows, labeled 5, 10, 25, 40 W (5.6)
 #define MD9600_APC_MAX		3500u		// the most drive a power level gets: the top level stops here (5.6)
 #define MD9600_APC_DAC_MAX	4095u		// the APC DAC's full scale (12 bit): the debug link override's only bound
 enum { MD9600_CALOK_RX = 1u << 0, MD9600_CALOK_PA = 1u << 1, MD9600_CALOK_SQL = 1u << 2 };
-bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac);	// false: no plausible PA rows
-bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac);	// a factory PA row as stored
+bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac);	// false: this level can't be set here
+bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac);	// a factory PA row as stored, if set at hz
 uint16_t md9600_cal_apc_floor(uint8_t band);	// the drive where the PA's output reaches zero (the ramp's ends)
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open);	// 12-bit noise readings
-uint8_t md9600_cal_rf_rows(uint8_t band);	// MD9600_CALOK_* bits for a band (md9600_band_t)
+uint8_t md9600_cal_rf_rows(uint8_t band);	// MD9600_CALOK_* bits for a band (md9600_band_t): the whole band
+// Power tuning (pa_tune_md9600.c, hal_pa_tune.h): a person's own PA row bytes in place of the factory's. own tables
+// are MD9600_FACTORY_PA_ROWS x MD9600_PA_POINTS_MAX bytes, row by row, 0 where the factory value applies
+#define MD9600_PA_POINTS_MAX	9u
+void md9600_cal_pa_range(uint8_t band, uint8_t *min, uint8_t *max);	// an own value's range, in row bytes
+bool md9600_cal_pa_check(uint8_t band, const uint8_t *own);	// in range, and every level transmits at every point
+uint16_t md9600_cal_apc_level(uint8_t band, uint8_t point, uint8_t power);	// drive in force; 0xFFFF: none
+bool md9600_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v);	// a factory PA row's byte
+const uint8_t *md9600_pa_tune_own(uint8_t band);	// the own table in force; NULL: the factory rows alone
+void md9600_pa_tune_load(void);		// board_init, after md9600_cal_load: the stored tuning, checked
+extern const hal_pa_tune_t md9600_pa_tune;
+// The power tuning record (store_md9600.h) on the data flash; false when there is none or no flash
+bool md9600_flash_pa_load(uint8_t own[56]);
+bool md9600_flash_pa_store(const uint8_t own[56]);
 
 // Board revision in use and the RF state (radio_md9600.c, rfseq_md9600.c)
 md9600_rev_state_t md9600_rev_state(void);
@@ -157,13 +171,19 @@ void md9600_c6000_init(void);
 extern const hal_audio_tap_t md9600_audio_tap;
 #endif
 void md9600_c6000_mode(bool dmr, uint32_t hz);	// set_mode: into or out of DMR at the receive frequency
-void md9600_c6000_mic_input(int8_t steps);	// hal mic_input: 4:0xE4 for DMR, now in DMR mode, else at entry
+void md9600_c6000_mic_input(int8_t steps);	// hal mic_input: 4:0xE4 on the mode's level, now in DMR or FM TX, else at entry
 void md9600_c6000_retune(uint32_t hz);		// after every receiver retune: reference offset, DMR receiver restart
 void md9600_speaker_fm(bool on, bool vhf);	// the core's FM squelch (hal_radio_t.audio)
 // FM transmit: the chip in FM TX (the microphone, the band's FM modulation pair) before the PA keys, and back to the
 // receive set-up after the over (a no-op when not in FM TX)
 void md9600_c6000_fm_tx(uint32_t hz, bool wide);
 void md9600_c6000_fm_tx_end(void);
+// Settings > Mic gain as a dB offset (hal_radio_t.mic_gain, any task): only stored; the next FM TX start, DMR entry
+// or DMR TX start (md9600_c6000_dmr_tx, radio task) writes it into 4:0xE4 (hrc6000_mic_gain)
+void md9600_c6000_mic_gain(int8_t db);
+#if CONFIG_MD9600_DMR_TX
+void md9600_c6000_dmr_tx(void);
+#endif
 // The chip's tone generator in FM TX: the 1750 Hz burst, the roger beep, DTMF and APRS
 #define MD9600_TX_SIG	(CONFIG_MD9600_TX && (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_APRS_AFSK))
 // CTCSS and DCS from the chip in FM TX, PWM on PC7 the fallback (subtone_chip_md9600.h)

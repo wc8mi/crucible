@@ -113,8 +113,9 @@ adjusted RX/TX frequencies available to the user.
 
 Tracking is an explicit user-selected mode for one satellite. Its nominal RX/TX frequencies and optional TX CTCSS come
 from the persisted catalog-ID frequency profile, independently of the selected VFO or codeplug channel. IDs without a
-stored profile cannot start tracking; do not substitute the selected channel's frequencies. Tracking temporarily
-selects FM mode and 12.5 kHz bandwidth, then restores the prior radio settings when stopped. Optional channel
+stored profile cannot start tracking; do not substitute the selected channel's frequencies. No tracked satellite is
+digital: tracking temporarily selects FM mode and 12.5 kHz bandwidth from any channel or VFO mode (DMR, P25, NXDN, YSF,
+M17), so RX, TX and PTT are FM for the session, then restores the prior radio settings when stopped. Optional channel
 synchronization only creates editable codeplug entries; those entries are not used by runtime tracking. While enabled,
 update the orbital state and frequency targets at a bounded cadence (nominally once per second). Do not retune the receiver
 for changes smaller than a deadband chosen to avoid audible interruptions and repeated synthesizer programming; the
@@ -218,11 +219,48 @@ change the profile's normal 67.0 Hz tone, and PTT release never starts an arm tr
 The store derives the arm capability from the catalog ID when it validates a TLE; the UI uses that capability rather
 than identifying the satellite by name or number. This does not change the stored TLE format.
 
+### Mode and power
+
+The session runs the channel as a plain FM channel: FM, 12.5 kHz, the satellite's tones, and record kind none. A
+channel whose record has a kind (P25, NXDN, YSF, M17, DMR with AES) would otherwise read as parked under FM: the
+squelch never opens, the speaker stays off and PTT is refused. The session transmits at the board's top power level
+(`board.power_count - 1`), as a temporary level. A power key changes it for the rest of the session, through LOS.
+Leaving restores exactly what was there before: mode, record kind, bandwidth, tones, frequencies and power, a
+temporary power level from before the session included, and in the VFO its own level. `radioCoreTest` checks each
+mode from a channel with its record kind, that the downlink opens the squelch, and the power cases
+(`test_satellite_from_digital`, `test_satellite_power`).
+
+While the session runs on the channel on view, `radio_view_t.sat_session` is set and `sat_index` names the tracked
+record. The screens show that record's name in place of the channel's (`ui_channel_name`): Home, Large text, the
+selected dual watch pane and the Quick title. A channel named for another mode no longer reads as that mode running.
+`uiFlowTestSatellite` checks each place.
+
+The TX field gives the uplink itself, not its offset from the downlink (a 290 MHz "split" read as a fault, u128):
+Home's frequency line shows the downlink, then the arrow PTT uses and the uplink (`144.9988 →435.0036`), and the
+Quick **TX freq** value is the uplink to the kHz (`435.004`; a tile has no room for the 10 Hz digits). Outside a
+session both show the offset as before (`sb_split`).
+
+### Scan and dual watch
+
+A scan moves the receiver, so the service refuses a channel while one runs. A Track request first calls
+`radio_sm_satellite_prepare` (`radio_task.c`): a running zone or VFO scan stops, where the scan key would stop it, and
+is not started again; dual watch pauses on its selected channel, with its pair, selection and each channel's changes
+kept, and resumes when the session ends (Back, OK or tracking stopped) or at once when the request is refused. While
+paused, `radio_view_t.sat_dual_paused` is set and the UI's dual watch does not start the watch again. A channel change
+during the session ends the session where the user went, and the UI's dual watch decides from there.
+
+The request's reply is `radio_satellite_tracking_view_t.notice`, counted by `notice_seq`. The UI shows one toast per
+reply: "Scan stopped for tracking", "Dual watch paused", or "Satellite unavailable" when the service refuses the request
+(a hotspot, a missing profile).
+
 Manual channel and VFO operation remain unchanged when tracking is off. Leaving the Satellite detail screen stops
 tracking and restores the prior channel or VFO frequencies, mode, bandwidth and tones. A temporary screen above it,
-such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking.
+such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking. A key set to
+Satellite (`KEYFN_SATELLITE`, `ui.md` 3.1) goes back down to the detail screen while it is on the stack, and on a
+satellite screen goes Home, which stops tracking as long Back does.
 Restoration waits until an active transmission ends. Starting another satellite replaces the previous tracking session.
-Changing channel/VFO context, entering scan or hotspot mode, or losing required inputs stops the session.
+Changing channel/VFO context, starting a scan or hotspot mode during the session, or losing required inputs stops
+the session.
 
 Press **#** on a selected satellite's detail screen to replace its orbital elements on the radio. Enter line 1 and
 line 2 as separate exact 69-character fields with the keypad editor. The catalog ID and name stay unchanged. The radio
@@ -346,11 +384,12 @@ The separate `SYNC_CHANNELS` operation, when explicitly requested, queues work o
 `BUSY` if another storage job is active. Poll `SYNC_CHANNELS_STATUS` for `IDLE=0`, `RUNNING=1`, `COMPLETE=2`, or
 `FAILED=3`. It ensures a `Satellites` codeplug zone contains one channel for each installed TLE, reusing an existing
 same-name channel when possible. A missing channel is created from the current channel profile with its name set to the
-TLE name (truncated to the codeplug's 16-character limit), FM mode, and transmit enabled. For satellites in the
+TLE name (truncated to the codeplug's 16-character limit), FM mode, transmit enabled, and the radio's default power level
+(`CODEPLUG_POWER_DEFAULT`, as a new VFO gets), not the current channel's. For satellites in the
 radio's built-in frequency table, the new channel uses the listed downlink for receive, uplink for transmit, and
 listed uplink CTCSS tone; a listen-only profile makes a receive-only channel with TX set to the downlink. Other new
-channels copy the current channel's frequencies. Existing channel frequencies, tones and other settings are not
-overwritten. PC installs do not request this operation. The frequency table (`core/satellite/frequency.c`) is a
+channels copy the current channel's frequencies. Existing channel frequencies, tones, power and other settings are
+not overwritten. PC installs do not request this operation. The frequency table (`core/satellite/frequency.c`) is a
 snapshot updated November 27, 2026: FM voice satellites from AMSAT's status page, plus listen-only SSTV and telemetry
 downlinks. Operating status can change, so check AMSAT's live page before transmitting. SO-50 requires a 2-second 74.4 Hz CTCSS transmission to arm its timer before use; its normal uplink tone
 is 67.0 Hz.

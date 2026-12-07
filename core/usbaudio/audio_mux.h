@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Shares the board's one PCM stream (hal_audio_t) between the radio's own users (DMR voice, beeps) and a host audio
  * session (USRP over the network, docs/spec/usb-audio.md 5.1). The radio's users get a wrapped hal_audio_t
@@ -70,15 +71,18 @@ uint32_t audio_mux_host_pushes(void);
 #define AUDIO_MUX_HOST_STALE_MS	1000u
 
 // APRS receive audio (radio task): on keeps the stream running and fills a ring of its own with the stream's input
-// (FM receive audio on boards with AUDIO_TAP_FM_RX); read takes up to n samples, returns how many
+// (FM receive audio on boards with AUDIO_TAP_FM_RX). The reader works in place: peek gives the oldest unread
+// samples up to the ring's end (0 when none), consume frees n of them. The writer never touches unread samples
 #define AUDIO_MUX_APRS_CAP	1024u	// samples (128 ms), power of two
 void audio_mux_aprs_rx(bool on);
-uint32_t audio_mux_aprs_read(int16_t *pcm, uint32_t n);
+uint32_t audio_mux_aprs_peek(const int16_t **pcm);
+void audio_mux_aprs_consume(uint32_t n);
 
 // Radio task: start or stop the board's stream as the host side needs (every poll)
 void audio_mux_service(uint32_t now_ms);
 
-// Radio task: temporarily give a local codec diagnostic exclusive use of the microphone and speaker PCM.
+// Radio task: temporarily give a local diagnostic (the P25 parrot, the mic tester) exclusive use of the microphone and
+// speaker PCM.
 void audio_mux_local(bool on);
 
 // FM transmit audio for hal_audio_tap_t.fm_tx_inject (the board's interrupt)

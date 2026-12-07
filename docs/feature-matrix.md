@@ -1,5 +1,6 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
 
 # Feature matrix
 
@@ -44,6 +45,7 @@ is `tools/bringup.py list --radio <id>`.
 | `fm` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
 | `ref_trim` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `subtone` | pass (seed) | pass (seed) | pass (seed) | not recorded | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
+| `tone_search` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
 | `dtmf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | pass, needs re-run | ✕ | not recorded |
@@ -58,6 +60,8 @@ is `tools/bringup.py list --radio <id>`.
 | `tx_mic_limiter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `digital_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `tx_dc_block` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mic_test` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mic_auto` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `audio_agc_on_update` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `p25_tx_agc` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `p25_parrot` | off | off | off | off | off | off | off | off | off |
@@ -69,8 +73,12 @@ is `tools/bringup.py list --radio <id>`.
 | `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off |
-| `mbe2400` | off | off | off | off | off | off | off | off | off |
+| `dstar` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
+| `dstar_tx` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
+| `dstar_heard` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
+| `mbe2400` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
+| `dmr_talkgroups` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dmr_aes` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_data_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -94,8 +102,12 @@ is `tools/bringup.py list --radio <id>`.
 | `volume_bar` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `volume_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `key_assign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `home_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | ✕ | not recorded |
+| `zone_priority` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `speaker_route` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `fm_rx_level` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
 | `signaling_tones` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | not written |
@@ -111,20 +123,28 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_lrrp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
 | `dmr_udp_compress` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dmr_confirmed` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | partial | not recorded |
-| `sfr` | off | off | off | off | ✕ | off | ✕ | off | off |
-| `sfr_dualpath_rx` | off | off | off | off | ✕ | off | off | off | off |
-| `sfr_cwid` | off | off | off | off | ✕ | off | off | off | off |
+| `sfr` | not recorded | off | pass (seed) | not recorded | ✕ | off | ✕ | partial | not recorded |
+| `sfr_dualpath_rx` | not recorded | off | not recorded | not recorded | ✕ | off | off | not recorded | not recorded |
+| `sfr_cwid` | not recorded | off | not recorded | not recorded | ✕ | off | off | pass, needs re-run | not recorded |
 | `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
 | `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
+| `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
+| `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
+| `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `hotspot` | off | off | off | off | off | off | off | off | off |
-| `split_duplex` | off | off | off | not written | not written | off | off | not written | off |
+| `hotspot` | pass (seed) | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
+| `hotspot_m17` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_nxdn` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_ysf` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_dstar` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not recorded |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
@@ -135,6 +155,7 @@ is `tools/bringup.py list --radio <id>`.
 | `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not written |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off |
@@ -153,7 +174,7 @@ is `tools/bringup.py list --radio <id>`.
 | `mdns` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | ✕ | not recorded |
+| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
 | `snmp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
@@ -171,12 +192,12 @@ is `tools/bringup.py list --radio <id>`.
 | `lang_es` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | not recorded |
 | `lang_it` | off | off | off | off | off | off | off | ✕ | off |
 | `lang_fr` | off | off | off | off | off | off | off | off | off |
-| `lang_zh` | off | off | ✕ | ✕ | ✕ | off | off | ✕ | off |
+| `lang_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | ✕ | off |
 | `cjk_glyphs` | off | off | off | off | off | off | off | off | off |
 | `lang_default_es` | off | off | off | off | off | off | off | ✕ | off |
 | `lang_default_it` | off | off | off | off | off | off | off | ✕ | off |
 | `lang_default_fr` | off | off | off | off | off | off | off | off | off |
-| `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | off | ✕ | off |
+| `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | ✕ | off |
 | `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `settings_store` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
 | `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
@@ -188,6 +209,8 @@ is `tools/bringup.py list --radio <id>`.
 | `audio_probe` | not written | off | not written | not written | not written | off | off | not written | not written |
 | `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_meter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `rssi_graph` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `sql_tone_hold` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
@@ -221,6 +244,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `USB_SERIAL_REQUEST` | ○ | ● | ○ | ○ | ● | ● | ● | ○ | ○ |
 | `FM` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SUBTONE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `TONE_SEARCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_PRIVACY` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -255,16 +279,20 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ✕ |
 | `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_DUALPATH_RX` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_CWID` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
+| `SFR` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
+| `SFR_DUALPATH_RX` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
+| `SFR_CWID` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
 | `TASK_STACKS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | ○ |
+| `HOTSPOT` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_SPLIT` | ● | ○ | ● | … | … | ○ | ○ | … | ● |
+| `HOTSPOT_M17` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_NXDN` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_YSF` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_DSTAR` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -280,16 +308,17 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `LANG_ES` | ● | ● | ● | ● | ● | ● | ○ | ✕ | ● |
 | `LANG_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ○ | ✕ | ○ |
+| `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | ○ |
 | `CJK_GLYPHS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_DEFAULT_ES` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_DEFAULT_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ○ | ✕ | ○ |
+| `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | ○ |
 | `UI_COLOR` | ● | ● | ✕ | ● | ● | ● | ✕ | ✕ | ● |
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `ZONE_PRIORITY` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `BEEP` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `FM_TX_TONES` | ● | ● | ● | ● | … | ● | ● | ● | ● |
@@ -308,6 +337,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `WATCHDOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `PA_TUNE` | ● | ● | … | ● | … | ● | ● | … | … |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ● |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ | ● |
@@ -317,6 +347,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `APRS_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
 | `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ✕ | ✕ |
+| `GPS_UTM` | ● | ● | ○ | ● | ● | ● | ● | ○ | ○ |
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -331,8 +362,12 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `P25_ID_LOOKUP` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MIC_AUTO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SQL_TONE_HOLD` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `P25_TRUNK` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ |
@@ -342,9 +377,14 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `AIR_RX_ADAPT` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● |
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DSTAR` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `MBE2400` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `DSTAR_TX` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
+| `VOICE_PROMPTS` | ● | ● | ● | … | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
@@ -355,30 +395,38 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 |---|---|---:|---:|---|
 | Analog FM receive and transmit | `FM` | 36,252 | 24,324 | Includes its children (tones, VOX, APRS, FM VFO) |
 | CTCSS / DCS encode and decode | `SUBTONE` | 1,104 | 3,724 | MD-380: software decode (ADC) and PWM encode; CTCSS 100.0 Hz works on air both ways, DCS not yet checked |
+| Receive tone search: Tools > Tone search finds the CTCSS tone or DCS code heard | `TONE_SEARCH` | 1,744 | — | Every board with `CAP_TONE_SEARCH` (an `rx_tone_test` hook); settle times untested on the radios. Needs `SUBTONE` ([radio-features.md](spec/radio-features.md) 2.3). Measured 2026-12-03 |
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
+| Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | 3,084 | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); the MD-380 has none. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
 | Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, FM, off by default; ranges from each receiver chip's documents. MD-380: no receiver range in its chip documents |
 | DMR Tier II voice (modem, call stack, AMBE FEC, vocoder) | `DMR` | 377,332 | 275,716 | Includes every DMR feature and everything on IP over DMR |
-| Digital microphone peak limiter and TX levels | `TX_MIC_LIMITER` | — | — | Protects microphone PCM before AMBE encoding, including NXDN, and during manual P25 gain; the DMR, NXDN and YSF TX level targets and Digital AGC TX ([defaults](#digital-agc-defaults)). The Mic input setting (`hal_radio_t.mic_input`) is on the DM-1701, DM-32UV, MD-UV380 and MD-9600; elsewhere it is dimmed. See [Mic gain](spec/radio-features.md#36-mic-gain). |
+| Digital microphone peak limiter and TX levels | `TX_MIC_LIMITER` | — | — | Protects microphone PCM before AMBE encoding, including NXDN, and during manual P25 gain; the DMR, NXDN and YSF TX level targets and Digital AGC TX ([defaults](#digital-agc-defaults)). The Mic input setting (`hal_radio_t.mic_input`) is on the DB25-D PRO (FM and digital), DM-1701, DM-32UV, MD-UV380 and MD-9600; elsewhere it is dimmed. See [Mic gain](spec/radio-features.md#36-mic-gain). |
 | P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 24,640* | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Off on the MD-380 until receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). Receive and transmit checked on air against the SDR bench on the DM-32UV and the DM-1701, receive, zone scan and dual watch on the MD-9600; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701, 424 B on the MD-380 |
 | Computed microphone DC removal before digital TX gain | `TX_DC_BLOCK` | — | — | Shared streaming blocker, reset per transmission, before P25 and AMBE (DMR, NXDN, YSF V/D) gain; enabled before the temporary P25 calibration capture. FM/RX unchanged. See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
-| Mic AGC and both Digital AGC switches set On after each firmware change | `AUDIO_AGC_ON_UPDATE` | 92 | — | A downstream opinion: off in this tree's defaults, on in Crucible (`config/crucible.mk`). The settings record keeps the last build that started (`fw_build`); the user's Off stays until the next firmware change. See [ADR 003, revision 1](crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update) |
+| Mic test: Settings > Talk & listen > Mic test meters speech after Mic gain, with the transmitter off, and gives a verdict | `MIC_TEST` | 4,340 | 5,100 | Digital voice only; FM isn't measured. Receive is paused while it is open. About 96 B of RAM ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
+| Mic input auto: learns the analog Mic input step while you talk, kept across power-off; My radio shows it and resets it | `MIC_AUTO` | 1,940 | — | Steps down on a clip, toward -25 dBFS on speech; digital voice paths feed it; FM transmit feeds it on a board with `hal_radio_t.fm_mic_level` (DM-32UV), else transmits at the learned step unmetered. Needs `TX_MIC_LIMITER` and `RX_AGC`; does something only on a board with `hal_radio_t.mic_input` ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
+| Mic AGC and both Digital AGC switches set On after each firmware change | `AUDIO_AGC_ON_UPDATE` | 92 | — | A downstream opinion: off in this tree's defaults, on in Crucible (`config/crucible.mk`). The settings record keeps the last build that started (`fw_build`); the user's Off stays until the next firmware change. The same start turns DMR privacy off and sets Speaker back to the board's default. See [ADR 003, revision 1](crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update) |
+| Experimental squelch: the RX tone holds an FM squelch through fades, and an FM channel opens only over the band's noise floor | `SQL_TONE_HOLD` | 1,580 | 1,712 | Off in this tree's defaults, on in Crucible (`config/crucible.mk`). The setting is On-Auto by default on the DM-32 and DM-36 (`board_t.sql_tone_hold_default`, the update included), Off on the others. See [radio-features.md](spec/radio-features.md) 3.5 |
 | P25 transmit microphone AGC | `P25_TX_AGC` | — | — | The P25 TX level enables automatic PCM gain and peak protection before IMBE encoding: the radio's TX default (-30 dBFS) while Digital AGC TX is On (the default). See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
 | Rich DMR and P25 caller identity in single and dual Home | `CALLER_DETAILS` | — | — | Needs `DMR`; preserves the numeric ID with database callsign and name. P25 labels require its opt-in lookup setting. Shares the deferred cache with `P25_ID_LOOKUP` ([p25.md](spec/p25.md) 7.3.1) |
 | Optional P25 caller names from private contacts and the DMR ID database | `P25_ID_LOOKUP` | — | — | Needs `P25`; shares the deferred label cache with `CALLER_DETAILS`. The Talk & listen option is off by default. Host tested; radio listening check pending ([p25.md](spec/p25.md) 7.3.1) |
 | Home signal meter in S units and dBm, Advanced RSSI correction | `SIGNAL_METER` | — | — | 13 S/over cells and numeric dBm on Home, power metadata in dual panes, and a display-only VHF/UHF RSSI offset under Settings > Advanced. Off keeps the earlier layouts; stored offsets stay ([ui.md](spec/ui.md)) |
+| Tools > RSSI graph: the receive level over 2 to 30 s, fixed or auto scale | `RSSI_GRAPH` | 1,656 | — | Needs `SIGNAL_METER`; off by default, on in Crucible |
 | NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | — | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). RAM: 2,184 B on the DM-1701; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
 | NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 448 | — | Needs `NXDN`; supports conventional voice calls. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
 | Soft modem receive options: an equalizer, a CTCSS notch and a DCS remover, for a mode that asks for them | `AIR_RX_ADAPT` | — | — | HR_C7000 only so far (not written on these two radios). On the DM-32UV: 4,104 B flash, of which about 1.1 KB is copied to RAM (`RFOUNDRY_HOT_CODE`), and 20 B of static RAM; the options' state (about 1.6 KB) is lent by the mode's engine. Needs `SUBTONE` ([air-interface.md](spec/air-interface.md) 6.1). Measured 2026-11-25 |
 | YSF (C4FM) DN voice: the frame codec, receive, the call layer, the engine, the YSF mode in the radio core, the radio ID and rooms | `YSF` | — | — | Needs `DMR` (its voice goes through the DMR vocoder path, as NXDN's) and a board with an air interface provider (`board.air`). The VFO's mode tile, the debug link or a stored YSF channel sets it ([ysf.md](spec/ysf.md) 5, [ysf-codeplug.md](spec/ysf-codeplug.md)). The radio ID comes from the MCU's unique ID ([ysf.md](spec/ysf.md) 6). Checked on air on a DM-32UV: direct, through a repeater and a hotspot ([bring-up](testing/dm32-bringup.md#ysf-c4fm)). DM-32UV: 19,556 B flash, 3,392 B RAM with the room commands ([ysf.md](spec/ysf.md) 9) and the soft modem's equalizer and tone notch ([air-interface.md](spec/air-interface.md) 6.1, 3.1 KB and 1.2 KB of it); the engine shares NXDN's block; ARM sizes not measured yet |
 | YSF VW and V/D mode 1: VW calls received and sent through P25's full-rate IMBE voice path, which the radio core switches to for the call (and keeps on a VW channel); V/D mode 1 through the DMR vocoder path | `YSF_VW` | — | — | Needs `YSF` and `P25`. V/D mode 1 comes with `YSF`; the switch adds VW ([ysf.md](spec/ysf.md) 3.5, 4.4, 5.5). VW transmits at P25's TX level. A radio without a lending vocoder gives the YSF engine a block of its own, as P25's memory holds the VW call's voice: about 4.2 KB of CCM taken from the RTOS heap, which keeps 4 KB above its floor. About 0.8 KB of flash on an ARM radio. Untested on air |
 | Digital receive audio AGC with per-mode targets and recent-caller memory | `RX_AGC` | 3,892 | — | Digital AGC RX (on by default) sets each radio's target ([defaults](#digital-agc-defaults)); Off, each mode's row. DM-1701 figure with LTO, GCC 13.3 (2026-11-22); hardware listening and timing untested ([receive AGC](spec/rx-agc.md)) |
-| The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
+| The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | Counted in `DSTAR`, the one mode that uses it; without D-STAR the link leaves it out. About 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
+| D-STAR DV receive: the header, voice and slow data (message, D-PRS), channels of kind 9, Home and the call screen, the debug link `dstar` view. Receive only | `DSTAR` | 12,532 | — | Needs `P25` and `MBE2400`; on where the board has P25 (`config/crucible.mk`). With the MBE2400 codec; RAM about 0.7 KB, the voice in the vocoder's lent memory ([dstar.md](spec/dstar.md)) |
+| D-STAR DV transmit: the header with the channel's route, the 2400 bit/s encoder's voice, the slow data's message and D-PRS with each transmission | `DSTAR_TX` | 4,800 | — | Needs `DSTAR`; on with it on every radio (`config/crucible.mk`). About 4.8 KB on the STM32 radios, 5.5 KB on the HR_C7000 radios (2026-12-04). DM-1701: 216 B of static RAM; the call layer's state in the engine's memory. Host tested; untested on air, including whether the 100 ms lead-in is enough for the transmitter's ramp and a repeater ([dstar.md](spec/dstar.md) 11) |
 | M17 voice, being written: the frames and station addresses, the Codec 2 3200 codec (codec2-fixed-point), receive and transmit (the call layer, the engine, the M17 mode in the radio core, Home), channels of kind 7 read from the codeplug and the debug link's Codec 2 benchmark | `M17` | 27,712 | 28,752 | Builds the air interface. Calls are received and played; PTT sends a voice stream with the radio's M17 callsign, the channel's CAN and destination, leveled on the radio's default target. Its pulse is the chip's DMR one (RRC 0.2). The VFO's mode tile, the debug link or a stored M17 channel sets it ([m17.md](spec/m17.md) 6, [m17-codeplug.md](spec/m17-codeplug.md), [ADR 006](crucible/adr/006-m17.md)). The codec runs in the vocoder's lent memory or P25's; the engine takes the air interface's shared block, else YSF VW's or a block of its own. The figures are from before receive; with transmit it is about 40 kB. Not yet run on a radio |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
@@ -404,9 +452,12 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
+| Zone priority channel: a zone scan comes back to it and looks at it every 2 s during a hold elsewhere; Set as priority in the zone editor | `ZONE_PRIORITY` | 1,224 | — | Needs `SCAN`. About 136 B of RAM. Off: the codeplug's priority keys are kept but not read ([radio-features.md](spec/radio-features.md) 2). Measured 2026-12-03 |
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Click suppression (Settings > Sound > Click suppress) | none | — | — | A board hook (`hal_audio_t.click_suppress`), no switch: the MD-9600 only, its amplifier mute as PWM. See [Click suppression](spec/radio-features.md#45-click-suppression). |
+| Speaker route (Settings > Sound > Speaker) | none | — | — | A board hook (`hal_audio_t.speakers`, `speaker_route`), no switch: the DB25-D only, its body and mic speaker enables; Both by default and again after each firmware change, untested on a radio. See [Speaker route](spec/radio-features.md#46-speaker-route). |
+| FM receive level (Settings > Sound > FM receive level) | none | — | — | A board hook (`hal_radio_t.fm_rx_level`), no switch: the DB25-D only, the HR_C7000 line out's gain on FM receive at the default volume step; 0 to +12 dB in 2 dB steps, 0 by default, untested on a radio. See [FM receive level](spec/radio-features.md#47-fm-receive-level). |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | 9,568 | 9,556 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). The DM-1701 has none from the factory but listens for an owner-fitted one |
 
@@ -445,7 +496,11 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | APRS on FM: AX.25 / AFSK packets, messages, KISS TNC | `APRS_AFSK` | 23,956 | 12,124 | Needs APRS and FM. Includes APRS receive, KISS over TCP and APRS-IS where built. Off, APRS sends positions over DMR only |
 | APRS over DMR: LRRP or UDT positions to a gateway ID | `APRS_DMR` | 728 | 104 | Needs APRS and DMR. Off, APRS is FM only |
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |
+| MDC-1200 PTT ID on FM: send at start and end, per channel and radio-wide ID | `MDC1200` | 1,268 | — | Needs APRS_AFSK (its AFSK sender plays the burst) |
+| MDC-1200 decode: received ID on Home | `MDC1200_RX` | 1,992 | — | Needs MDC1200 and APRS_RX; borrows the idle APRS demodulator's memory |
+| Voice prompts from a voice pack in data flash: the pack reader, the IMA ADPCM decoder, the player on the beep path, the sentence builder, the Voice prompts and Callsigns settings, Say again and Say status, the prompts the radio starts (channel, zone, mode, VFO, scan stop, caller), DMR ducking, menu titles, rows and values, typed text and the talk target, the debug link's `vprompt` view, loading a pack over CPS-fast (area 1) with no restart | `VOICE_PROMPTS` | 8,376 | 8,380 | Needs `BEEP` and a board with a voice area (`hal_flash_map_t` `voice_addr`). Off in the shared defaults; on in Crucible's builds of a radio with a voice area (`config/crucible.mk`). Speaks only with a pack loaded ([voice-prompts.md](spec/voice-prompts.md)) |
 | GPS screen: sky plot, signal bars, grid locator (Tools > Position) | `GPS_SKY` | 6,200 | 5,332 | Needs GPS. 176 B of RAM |
+| UTM position format (Settings > Location > Position format; the GPS Status page) | `GPS_UTM` | 1,340 | — | Follows `GPS_SKY`. 32 B of RAM; single-precision float, no double math library |
 | APRS iGate rules (with tools/aprs_gate.py) | `APRS_IGATE` | 1,420* | — | Needs APRS receive. DM-1701: off by default |
 
 ## Host link and USB
@@ -455,6 +510,10 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | USB device | `USB` | 212,740 | 182,860 | DM-32 has no USB (host link on the programming cable's UART). Includes everything on USB |
 | Host link: hotspot, CPS, debug link on the host port | `HOSTLINK` | 199,640 | 171,960 | Includes its children |
 | MMDVM hotspot | `HOTSPOT` | 33,868 | 12,700 | Includes split duplex and MMDVM SFR where built. MD-380: size estimated |
+| MMDVM hotspot as an M17 modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_M17` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits M17; on by default with `M17`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-m17.md](spec/hotspot-m17.md)) |
+| MMDVM hotspot as an NXDN modem (NXDN48): the host's coded frames on air, raw frames up, no FEC or codec in the radio | `HOTSPOT_NXDN` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits NXDN48; on by default with `NXDN`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-nxdn.md](spec/hotspot-nxdn.md)) |
+| MMDVM hotspot as a YSF (C4FM) modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio, wide or low deviation | `HOTSPOT_YSF` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits YSF; on by default with `YSF`. Its buffers borrow the DMR hotspot's data list while it holds the radio ([hotspot-ysf.md](spec/hotspot-ysf.md)) |
+| MMDVM hotspot as a D-STAR DV modem: the host's header coded and its frames on air, the header heard decoded and sent up with the frames, no codec in the radio | `HOTSPOT_DSTAR` | — | — | Needs `HOTSPOT` and a board with an air interface provider that fits D-STAR and a vocoder that lends memory; on by default with `DSTAR`. Its buffers borrow the DMR hotspot's data list, and the header coding the vocoder's memory, while it holds the radio ([hotspot-dstar.md](spec/hotspot-dstar.md)) |
 | Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |

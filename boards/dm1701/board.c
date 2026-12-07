@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Baofeng DM-1701: board descriptor, key map and what sets it apart in the UV380 family (boards/uv380_family/uvf.h)
 #include "board.h"
 #include "config.h"
@@ -92,10 +93,10 @@ static const char *const power_names[] = { "100mW", "500mW", "1W", "2.5W", "5W" 
 
 // docs/ux/information-architecture.md 7.1
 static const keymap_entry_t keymap[] = {
-	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 },
-	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
-	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
-	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 'D' },
+	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 'B' },
+	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 'C' },
 	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
 	{ KEY_HASH, ACT_CONTEXT, ACT_CONTEXT, false, false, '#' },
 	{ KEY_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
@@ -144,7 +145,8 @@ static const hal_cps_t cps = {
 const board_t board = {
 	.name = "DM-1701",
 	// CAP_GPS: no module from the factory, but the pins are there for one; board_t.gps says whether one was heard
-	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0),
+	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0) |
+		(CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
@@ -206,6 +208,9 @@ const board_t board = {
 #endif
 #if CONFIG_APRS_AFSK
 	.afsk = &uvf_afsk,
+#endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &uvf_pa_tune,
 #endif
 };
 

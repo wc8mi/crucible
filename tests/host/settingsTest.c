@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include "storage/storage.h"
 #include "settings/settings.h"
+#include "hal_audio.h"
+#include "hal_radio.h"
 #include "audio/rx_agc.h"
 #include "dsp/tx_level.h"
 #include "sim/sim_flash.h"
@@ -31,7 +33,17 @@ static const hal_flash_map_t map = {
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
 };
 
+#ifdef POWER_BYTES
+// A board whose levels changed and that set power_bytes for its old ones (board.h): stored levels are remapped, not reset.
+// It also has the Experimental squelch On by default (board_t.sql_tone_hold_default)
+static const uint8_t power_bytes[] = { 1, 5, 6, 8, 10 };
+const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5, .power_bytes = power_bytes,
+			.sql_tone_hold_default = true };
+#define FM_DEFAULT	(SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD)
+#else
 const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
+#define FM_DEFAULT	SETTINGS_FM_SET
+#endif
 
 static void boot(void)
 {
@@ -643,15 +655,15 @@ static void test_settings_gateway_upgrade(void)
 // Stored power levels count against the board's level count (power_levels): a record from before it (0), or from a
 // build whose board had another count, loads with the levels back to the defaults, since the same index may name a
 // higher power now; a record of this count keeps them
-static void power_record(uint32_t seq, uint8_t levels)
+static void power_record_with(uint32_t seq, uint8_t levels, uint8_t vfo, uint8_t vfo2, uint8_t master, uint8_t aprs)
 {
 	settings_t old;
 	settings_defaults(&old);
 	old.squelch = 3;
-	old.vfo_power = 4;
-	old.master_power = 4;
-	old.aprs_power = 5;
-	old.vfo2_power = 3;
+	old.vfo_power = vfo;
+	old.master_power = master;
+	old.aprs_power = aprs;
+	old.vfo2_power = vfo2;
 	old.power_levels = levels;
 	sim_flash_create(FLASH_SIZE, &map);
 	put_record(&map, 0, 0, seq, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
@@ -659,6 +671,11 @@ static void power_record(uint32_t seq, uint8_t levels)
 		   true);
 	put_record(&map, 0, 1, seq + 1u, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
 	boot();
+}
+
+static void power_record(uint32_t seq, uint8_t levels)
+{
+	power_record_with(seq, levels, 4, 3, 4, 5);
 }
 
 static void test_settings_power_levels(void)
@@ -669,7 +686,27 @@ static void test_settings_power_levels(void)
 	CHECK(board.power_count == 5);
 	settings_defaults(&s);
 	CHECK(s.power_levels == 5);
+#ifdef POWER_BYTES
+	// Six levels stored on the ten-step scale as 1, 3, 5, 6, 8, 10; the table keeps 1, 5, 6, 8, 10: level 1 (byte 3)
+	// goes down to 0, the others keep their power (0,1->0; 2->1; 3->2; 4->3; 5->4)
+	power_record_with(1, 6, 1, 1, 1, 2);
+	settings_read(&s);
+	CHECK(s.vfo_power == 0 && s.vfo2_power == 0 && s.master_power == 0 && s.aprs_power == 1 && s.power_levels == 5);
+	power_record_with(1, 6, 2, 3, 4, 6);
+	settings_read(&s);
+	CHECK(s.vfo_power == 1 && s.vfo2_power == 2 && s.master_power == 3 && s.aprs_power == 5 && s.power_levels == 5);
+	power_record_with(1, 6, 5, 0, SETTINGS_UNSET8, 0);
+	settings_read(&s);
+	CHECK(s.vfo_power == 4 && s.vfo2_power == 0 && s.master_power == SETTINGS_UNSET8 && s.aprs_power == 0);
+	// Nine levels store level + 1: 4 (byte 5) -> 1, 3 (byte 4) -> 0, APRS 5 (level 4) -> level 1
+	power_record(1, 9);
+	settings_read(&s);
+	CHECK(s.vfo_power == 1 && s.vfo2_power == 0 && s.master_power == 1 && s.aprs_power == 2 && s.power_levels == 5);
+	// A level past the old count, or a record from before the count (0), goes back to the default
+	static const uint8_t other[] = { 0, 2 };
+#else
 	static const uint8_t other[] = { 0, 2, 9 };	// an older record, then other counts
+#endif
 	for (unsigned i = 0; i < sizeof(other); i++) {
 		power_record(1, other[i]);
 		settings_read(&s);
@@ -1025,8 +1062,13 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, p25_tg), 456 },
 		{ offsetof(settings_t, trim_flags), 453 },
 		{ offsetof(settings_t, ref_trim_vhf_ppb), 458 },
+		{ offsetof(settings_t, fm_rx_level), 460 },
+		{ offsetof(settings_t, mic_auto), 461 },
+		{ offsetof(settings_t, mdc_id), 464 },
+		{ offsetof(settings_t, mdc_when), 466 },
+		{ offsetof(settings_t, sql_floor), 468 },
 	};
-	CHECK(sizeof(settings_t) == 460);
+	CHECK(sizeof(settings_t) == 472);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1355,7 +1397,10 @@ enum {
 	PRE_SAT_SQUELCH_SETTINGS_BYTES = 436,
 	PRE_M17_SETTINGS_BYTES = 440,
 	PRE_P25_SETTINGS_BYTES = 452,
-	CURRENT_SETTINGS_BYTES = 460,
+	PRE_FM_RX_LEVEL_SETTINGS_BYTES = 460,
+	PRE_MDC_SETTINGS_BYTES = 464,
+	PRE_SQL_FLOOR_SETTINGS_BYTES = 468,
+	CURRENT_SETTINGS_BYTES = 472,
 };
 
 static void boot_audio_record(const settings_t *settings, uint16_t bytes)
@@ -1525,7 +1570,8 @@ static void test_settings_tx_level_1db(void)
 }
 
 // Crucible's audio defaults after a firmware change (settings_fw_build_check; boot-level cases in settingsFwTest.c):
-// another build sets Mic AGC, Digital AGC RX and TX On and records the build, the same build changes nothing, an
+// another build sets Mic AGC, Digital AGC RX and TX On, turns DMR basic privacy off, sets Speaker back to the board's
+// default and records the build, the same build changes nothing, an
 // unknown build (0) changes nothing. Only the low 24 bits of the commit count
 static void test_settings_fw_build(void)
 {
@@ -1554,6 +1600,17 @@ static void test_settings_fw_build(void)
 	CHECK(!settings_fw_build_check(&s, 0x12abcdeeu) && s.privacy_active == 1);
 	CHECK(settings_fw_build_check(&s, 0x12abcdedu));
 	CHECK(s.privacy_active == 0 && s.privacy_type[0] == 1 && s.privacy_key[0] == 0x1234);
+
+	// Speaker (radio-features.md 4.6): the user's set kept by the same build, back to none chosen (the board's
+	// default) at a firmware change; the other trim_flags bits kept
+	s.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | (SPEAKER_RADIO << SETTINGS_SPEAKER_SHIFT);
+	CHECK(!settings_fw_build_check(&s, 0x12abcdedu));
+	CHECK((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT == SPEAKER_RADIO);
+	CHECK(settings_fw_build_check(&s, 0x12abcdecu));
+	CHECK((s.trim_flags & SETTINGS_SPEAKER_MASK) == 0 &&
+	      s.trim_flags == (SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS));
+	static const hal_audio_t both_default = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_ALL };
+	CHECK(hal_speaker_set(&both_default, 0) == SPEAKER_ALL);	// a board whose default is both: both after the update
 }
 
 // The P25 radio default (ADR 009 4): kept across a save; a record without the block (an older Crucible record, or
@@ -1561,6 +1618,91 @@ static void test_settings_fw_build(void)
 static void p25_block_is_default(const settings_t *s)
 {
 	CHECK(s->p25_marker == SETTINGS_P25_MARKER && s->p25_nac == SETTINGS_P25_NAC && s->p25_tg == SETTINGS_P25_TG);
+}
+
+// The radio-wide MDC-1200 ID (radio-features.md 3.8): kept across a save; a record from before it reads none, off;
+// bits of mdc_when past start and end are dropped; the MDC roger is kept, and a value other than 1 reads off
+static void test_settings_mdc(void)
+{
+	settings_t set;
+	settings_defaults(&set);
+	CHECK(set.mdc_id == 0 && set.mdc_when == 0 && set.mdc_roger == 0);
+	set.squelch = 3;
+	set.mdc_id = 0xBEEF;
+	set.mdc_when = SETTINGS_MDC_WHEN_MASK;
+	set.mdc_roger = 1;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK && s.mdc_roger == 1);
+	settings_begin()->squelch = 6;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.mdc_id == 0xBEEF && s.mdc_when == SETTINGS_MDC_WHEN_MASK);
+
+	boot_audio_record(&set, PRE_MDC_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.mdc_id == 0 && s.mdc_when == 0 && s.mdc_roger == 0);
+
+	set.mdc_when = 0xFE;
+	set.mdc_roger = 0x55;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mdc_when == 0x02 && s.mdc_roger == 0);
+}
+
+static void test_settings_voice(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.voice_flags == 0);	// Voice prompts Off, Callsigns Letters
+
+	settings_t own = d, s;
+	own.squelch = 3;
+	own.voice_flags = 2u | SETTINGS_VOICE_PHONETIC;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == (2u | SETTINGS_VOICE_PHONETIC));
+	settings_begin()->squelch = 6;	// saved again: the byte goes with it
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.voice_flags == (2u | SETTINGS_VOICE_PHONETIC));
+
+	// Mic input Auto's byte (461) and this one (462) are separate: each keeps its own value
+	own.voice_flags = 1u;
+	own.mic_auto = settings_mic_auto_byte(false, 3);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == 1u && s.mic_auto == settings_mic_auto_byte(false, 3));
+	own.mic_auto = settings_mic_auto_byte(true, 0);
+
+	// Records from before it: the byte was sound_reserved[1], written 0, or not there at all (a record that ends at
+	// mic_auto). Each reads Off, Letters
+	own.voice_flags = 3u;
+	boot_audio_record(&own, offsetof(settings_t, voice_flags));
+	settings_read(&s);
+	CHECK(s.voice_flags == 0);
+	own.voice_flags = 0;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.voice_flags == 0);
+	own.voice_flags = 3u;
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && s.voice_flags == 0);
+	own.p25_marker = 0x55;	// another firmware's bytes
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == 0);
+	own.p25_marker = SETTINGS_P25_MARKER;
+	own.voice_flags = 0xFF;	// bits past the level and Phonetic are dropped
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.voice_flags == (SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC));
 }
 
 static void test_settings_p25_default(void)
@@ -1608,6 +1750,114 @@ static void test_settings_p25_default(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// The FM flags (byte 463; the Experimental squelch, SETTINGS_FM_TONE_HOLD): the board's default until the user chooses
+// (FM_DEFAULT: On on a board with sql_tone_hold_default); a record from before the setting (no SETTINGS_FM_SET: older
+// releases wrote 463 as 0), before the P25 block or with another firmware's marker takes the default once; a choice
+// is kept across a save, Off too; bits this firmware doesn't know read 0
+static void test_settings_fm_flags(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.fm_flags == FM_DEFAULT);
+
+	settings_t set = d;
+	set.fm_flags = SETTINGS_FM_SET;		// the user's Off
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.fm_flags == SETTINGS_FM_SET);
+	settings_begin()->squelch = 6;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.fm_flags == SETTINGS_FM_SET);
+
+	set.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;	// the user's On
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD));
+
+	// An upgrade: byte 463 written 0 by the release before. The board's default, kept once saved; then the user's Off
+	settings_t old = d;
+	old.fm_flags = 0;
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+	settings_begin()->fm_flags = SETTINGS_FM_SET;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.fm_flags == SETTINGS_FM_SET);
+	old.fm_flags = SETTINGS_FM_TONE_HOLD;	// a test build that wrote the bit without the mark: the default too
+	boot_audio_record(&old, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+
+	boot_audio_record(&set, PRE_P25_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+
+	settings_t foreign = set;
+	foreign.p25_marker = 0x11;
+	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == FM_DEFAULT);
+
+	settings_t wild = set;
+	wild.fm_flags = 0xFF;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL));
+	CHECK(sim_flash_violations() == 0);
+}
+
+// The Experimental squelch's manual floors (bytes 468-469, minus dBm): kept with On-Manual's bit across a save; a
+// record from before them (468 bytes) reads 0, not set; a value out of 60..130 reads 0
+static void test_settings_sql_floor(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.sql_floor[0] == 0 && d.sql_floor[1] == 0);
+
+	settings_t set = d;
+	set.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;
+	set.sql_floor[0] = 85;
+	set.sql_floor[1] = 104;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.fm_flags == set.fm_flags && s.sql_floor[0] == 85 && s.sql_floor[1] == 104);
+	settings_begin()->squelch = 4;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 4 && s.fm_flags == set.fm_flags && s.sql_floor[0] == 85 && s.sql_floor[1] == 104);
+
+	// 0.7.0's record: On, no floors. Read as On-Auto (no Manual bit), the floors not set
+	settings_t old = d;
+	old.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD;
+	old.sql_floor[0] = 90;		// past the record: not read
+	boot_audio_record(&old, PRE_SQL_FLOOR_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD) && s.sql_floor[0] == 0 && s.sql_floor[1] == 0);
+
+	settings_t wild = set;
+	wild.sql_floor[0] = 59;
+	wild.sql_floor[1] = 131;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sql_floor[0] == 0 && s.sql_floor[1] == 0);
+	wild.sql_floor[0] = SETTINGS_SQL_FLOOR_LO;
+	wild.sql_floor[1] = SETTINGS_SQL_FLOOR_HI;
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.sql_floor[0] == 60 && s.sql_floor[1] == 130);
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The VHF reference trim (radio-features.md 6.1): an update from the single trim gives VHF the value it had, from a
 // record of this firmware with the P25 block (whose two reserved bytes it takes) or one from before the block; a
 // record that has its own VHF value keeps it, a value of 0 too
@@ -1639,11 +1889,11 @@ static void test_settings_ref_trim_vhf(void)
 	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == -2100 && s.trim_flags == SETTINGS_TRIM_VHF);
 	p25_block_is_default(&s);
 
-	// Set apart: kept, 0 on VHF too, and unknown flag bits dropped
+	// Set apart: kept, 0 on VHF too (every trim_flags bit has a use now; test_settings_knob has the knob's)
 	settings_t own = d;
 	own.ref_trim_ppb = -2100;
 	own.ref_trim_vhf_ppb = 0;
-	own.trim_flags = SETTINGS_TRIM_VHF | 0x80u;
+	own.trim_flags = SETTINGS_TRIM_VHF;
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.ref_trim_ppb == -2100 && s.ref_trim_vhf_ppb == 0 && s.trim_flags == SETTINGS_TRIM_VHF);
@@ -1722,6 +1972,164 @@ static void test_settings_click_suppress(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// Speaker (Crucible; trim_flags bits 4-5, radio-features.md 4.6): none chosen in a new or older record, a set kept
+// across a load beside the other bits; hal_speaker_set gives the set in force
+static void test_settings_speaker(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK((d.trim_flags & SETTINGS_SPEAKER_MASK) == 0);
+
+	settings_t own = d, s;
+	own.trim_flags = SETTINGS_TRIM_VHF | SETTINGS_NO_CLICK_SUPPRESS | (SPEAKER_ALL << SETTINGS_SPEAKER_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_ALL &&
+	      (s.trim_flags & SETTINGS_NO_CLICK_SUPPRESS));
+	own.trim_flags = SETTINGS_TRIM_VHF | (SPEAKER_MIC << SETTINGS_SPEAKER_SHIFT) | (SETTINGS_HOLD_UPDOWN_NOTHING << SETTINGS_HOLD_UPDOWN_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_MIC &&
+	      settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING);
+
+	static const hal_audio_t one = { .speakers = 0 }, two = { .speakers = SPEAKER_ALL },
+				 mic_first = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_MIC };
+	CHECK(hal_speaker_set(NULL, SPEAKER_MIC) == SPEAKER_RADIO);	// no audio: the radio's own
+	CHECK(hal_speaker_set(&one, SPEAKER_ALL) == SPEAKER_RADIO);	// one speaker: nothing to pick
+	CHECK(hal_speaker_set(&two, 0) == SPEAKER_RADIO && hal_speaker_set(&two, SPEAKER_MIC) == SPEAKER_MIC);
+	CHECK(hal_speaker_set(&two, SPEAKER_ALL) == SPEAKER_ALL);
+	CHECK(hal_speaker_set(&mic_first, 0) == SPEAKER_MIC && hal_speaker_set(&mic_first, SPEAKER_RADIO) == SPEAKER_RADIO);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// Mic input Auto (Crucible; offset 461, radio-features.md 3.6): on from the board's level in a new record; a record
+// from before reads Auto when Mic input was 0 and keeps a step chosen by hand fixed; a learned step and Off survive a
+// load; stray bits and an out-of-range step are dropped
+static void test_settings_mic_auto(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.mic_auto == (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON | 7u));
+	CHECK(settings_mic_auto_step(d.mic_auto) == 0);
+	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MIN)) == HAL_MIC_INPUT_MIN);
+	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MAX)) == HAL_MIC_INPUT_MAX);
+	CHECK(settings_mic_auto_step(SETTINGS_MIC_AUTO_MARK | 0x1Fu) == 0);	// past the range
+
+	settings_t own = d, s;
+	own.mic_auto = settings_mic_auto_byte(true, -3);	// learned
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, -3));
+	own.mic_auto = settings_mic_auto_byte(false, 5);	// Off keeps its step
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 5));
+	own.mic_auto = SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON | 0x20u | 0x1Eu;	// a stray bit, step 23
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, 0));
+
+	// From before: the byte was written 0
+	own.mic_auto = 0;
+	own.mic_input = 0;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, 0) && s.mic_input == 0);
+	own.mic_input = -2;	// chosen by hand: stays, Auto off
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);	// shorter: the byte isn't there
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	own.mic_auto = settings_mic_auto_byte(true, 4);
+	boot_audio_record(&own, offsetof(settings_t, mic_auto));	// the FM receive level there, this byte not
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+	own.p25_marker = 0x55;	// another firmware's bytes: unmarked, so the rule above
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+}
+
+// FM receive level (Crucible; offset 460, radio-features.md 4.7): none chosen in a new or older record or behind another
+// firmware's P25 block, a level kept across a load; hal_fm_rx_level gives the level in force
+static void fm_rx_set(int8_t db) { (void)db; }
+static void test_settings_fm_rx_level(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(d.fm_rx_level == 0);
+
+	settings_t own = d, s;
+	own.fm_rx_level = 1;	// 0 dB
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_rx_level == 1 && s.p25_marker == SETTINGS_P25_MARKER);
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);	// a record from before: the byte isn't there
+	settings_read(&s);
+	CHECK(s.fm_rx_level == 0);
+	own.p25_marker = 0x55;	// another firmware's bytes
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_rx_level == 0);
+
+	static const hal_radio_t none = { .fm_rx_level_max_db = 12 },
+				 twelve = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 12, .fm_rx_level_default_db = 12,
+					    .fm_rx_level = fm_rx_set },
+				 fine = { .fm_rx_level_max_db = 9, .fm_rx_level = fm_rx_set };
+	CHECK(!hal_fm_rx_level_offered(NULL) && !hal_fm_rx_level_offered(&none) && hal_fm_rx_level_offered(&twelve));
+	CHECK(hal_fm_rx_level(NULL, 6) == 0 && hal_fm_rx_level(&none, 6) == 0);	// no setting: 0 dB
+	CHECK(hal_fm_rx_level(&twelve, -1) == 12 && hal_fm_rx_level(&twelve, 0) == 0 && hal_fm_rx_level(&twelve, 12) == 12);
+	CHECK(hal_fm_rx_level(&twelve, 6) == 12 && hal_fm_rx_level(&twelve, 13) == 12);	// not offered: its default
+	CHECK(hal_fm_rx_level_ok(&twelve, 0) && !hal_fm_rx_level_ok(&twelve, 6) && !hal_fm_rx_level_ok(&twelve, -1));
+	CHECK(hal_fm_rx_level_ok(&fine, 3) && !hal_fm_rx_level_ok(&fine, 12) && hal_fm_rx_level(&fine, -1) == 0);	// no default: 0 dB
+	static const hal_radio_t def6 = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 2, .fm_rx_level_default_db = 6,
+					  .fm_rx_level = fm_rx_set },
+				 def_odd = { .fm_rx_level_max_db = 12, .fm_rx_level_step_db = 2, .fm_rx_level_default_db = 5,
+					     .fm_rx_level = fm_rx_set };
+	CHECK(hal_fm_rx_level(&def6, -1) == 6 && hal_fm_rx_level(&def6, 0) == 0 && hal_fm_rx_level(&def6, 7) == 6);
+	CHECK(hal_fm_rx_level(&def_odd, -1) == 0);	// a default it doesn't offer: 0 dB
+	CHECK(sim_flash_violations() == 0);
+}
+
+// Settings > Keys > Knob (Crucible; trim_flags bits 6-7) and Knob sticky (nxdn_flags bits 1-3): Channel and sticky
+// off in a new record; an older record's Volume bit still reads Volume; Zone, sticky and its job kept across a load
+// beside the other bits; a record without the NXDN block reads sticky off
+static void test_settings_knob(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(!(d.trim_flags & SETTINGS_KNOB_MASK) && !(d.nxdn_flags & (SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK)));
+
+	settings_t own = d, s;
+	own.trim_flags = SETTINGS_TRIM_VHF | 0x40u | (SPEAKER_ALL << SETTINGS_SPEAKER_SHIFT);	// a 0.7 release's Volume
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT == 1 && (s.trim_flags & SETTINGS_TRIM_VHF) &&
+	      ((s.trim_flags & SETTINGS_SPEAKER_MASK) >> SETTINGS_SPEAKER_SHIFT) == SPEAKER_ALL);
+	own.trim_flags = SETTINGS_TRIM_VHF | (2u << SETTINGS_KNOB_SHIFT);
+	own.nxdn_flags = SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | (2u << SETTINGS_KNOB_JOB_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT == 2 && (s.trim_flags & SETTINGS_TRIM_VHF));
+	CHECK(s.nxdn_flags == own.nxdn_flags);
+	own.trim_flags = SETTINGS_TRIM_VHF | (3u << SETTINGS_KNOB_SHIFT);	// Talkgroup (ADR 010), in both fields
+	own.nxdn_flags = SETTINGS_KNOB_STICKY | (3u << SETTINGS_KNOB_JOB_SHIFT);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.trim_flags & SETTINGS_KNOB_MASK) >> SETTINGS_KNOB_SHIFT == 3 && s.nxdn_flags == own.nxdn_flags);
+	own.trim_flags = SETTINGS_TRIM_VHF;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(!(s.trim_flags & SETTINGS_KNOB_MASK));
+	own.nxdn_marker = 0;		// another firmware's byte: the block's defaults, sticky off
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(!(s.nxdn_flags & (SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK)));
+	CHECK(sim_flash_violations() == 0);
+}
+
 // The NXDN radio default (Crucible): kept across a save; a record without the block (shorter, or another firmware's
 // byte at 428) reads the defaults; a value out of range reads its default, All (0xFFFF) is kept
 static void nxdn_block_is_default(const settings_t *s)
@@ -1773,7 +2181,7 @@ static void test_settings_nxdn_default(void)
 
 	// Marked, out of range: each value its default
 	settings_t wild = set;
-	wild.nxdn_flags = 0xFE;		// no 9600 bit, the rest unknown
+	wild.nxdn_flags = 0xF0;		// no 9600 bit, no knob bits, the rest unknown
 	wild.nxdn_rx_ran = 64;
 	wild.nxdn_tx_ran = 200;
 	wild.nxdn_tg = 65520;
@@ -2131,9 +2539,17 @@ int main(void)
 	test_settings_fw_build();
 	test_settings_nxdn_default();
 	test_settings_p25_default();
+	test_settings_mdc();
+	test_settings_fm_flags();
+	test_settings_sql_floor();
 	test_settings_ref_trim_vhf();
 	test_settings_hold_updown();
 	test_settings_click_suppress();
+	test_settings_speaker();
+	test_settings_fm_rx_level();
+	test_settings_voice();
+	test_settings_mic_auto();
+	test_settings_knob();
 	test_settings_mic_input_move();
 	test_settings_legacy_audio_tail();
 	test_settings_incomplete_aes_tail();

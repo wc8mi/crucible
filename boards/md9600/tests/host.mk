@@ -24,6 +24,7 @@ md9600RfTestV5: $(MD9600_RF) $(MD9600_RF_H)
 
 # The RF sequencing and the calibration rows against a fake board, with transmit in the build and without it
 MD9600_SEQ := $(MD9600_T)/md9600RfSeqTest.c $(MD9600)/rfseq_md9600.c $(MD9600)/cal_md9600.c $(MD9600)/rfcal_md9600.c \
+	$(MD9600)/pa_tune_md9600.c \
 	$(MD9600)/hwopt_md9600.c $(ROOT)/drivers/cal/calblock/calblock.c $(filter-out $(MD9600_T)/md9600RfTest.c,$(MD9600_RF)) \
 	$(CORE)/radio/ref_trim.c
 MD9600_SEQ_H := $(MD9600_RF_H) $(MD9600)/rfseq_md9600.h $(MD9600)/md9600.h $(CORE)/radio/ref_trim.h
@@ -52,7 +53,7 @@ md9600AudioTest: $(MD9600_T)/md9600AudioTest.c $(MD9600)/speaker_md9600.h
 	$(CC) $(CFLAGS) -I$(MD9600) -Wshadow -o $@ $(MD9600_T)/md9600AudioTest.c
 
 # The data flash map under core/storage and core/settings and the board record sector, on spiNorTest.c's chip model
-MD9600_STORE := $(MD9600)/store_md9600.c $(MD9600)/rev_md9600.c
+MD9600_STORE := $(MD9600)/store_md9600.c $(MD9600)/rev_md9600.c $(CORE)/storage/record_sector.c
 TESTS   += md9600StoreTest
 
 md9600StoreTest: $(MD9600_T)/md9600StoreTest.c spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c \
@@ -71,7 +72,7 @@ md9600SubtoneTest: $(MD9600_TONE) $(MD9600)/subtone_chip_md9600.h $(ROOT)/driver
 	$(CC) $(CFLAGS) -I$(MD9600) -I$(ROOT)/hal -Wshadow -o $@ $(MD9600_TONE)
 
 run-boards:: md9600RfTest md9600RfTestV5 md9600RfSeqTest md9600RfSeqTestNoTx md9600RfSeqTestV5 md9600CalTest \
-             md9600AudioTest md9600StoreTest md9600SubtoneTest
+             md9600AudioTest md9600StoreTest md9600SubtoneTest md9600PaTuneTest md9600PaTuneTestOff
 	./md9600RfTest
 	./md9600RfTestV5
 	./md9600CalTest
@@ -81,3 +82,17 @@ run-boards:: md9600RfTest md9600RfTestV5 md9600RfSeqTest md9600RfSeqTestNoTx md9
 	./md9600AudioTest
 	./md9600StoreTest
 	./md9600SubtoneTest
+	./md9600PaTuneTest
+	./md9600PaTuneTestOff
+
+# Transmit power tuning (pa_tune_md9600.c) on the calibration reader and the PA levels, with the switch on and off
+MD9600_PAT := $(MD9600_T)/md9600PaTuneTest.c $(MD9600)/pa_tune_md9600.c $(MD9600)/rfcal_md9600.c $(MD9600)/cal_md9600.c \
+	$(ROOT)/drivers/cal/calblock/calblock.c
+MD9600_PAT_H := $(MD9600)/md9600.h $(MD9600)/cal_md9600.h $(MD9600)/store_md9600.h $(ROOT)/hal/hal_pa_tune.h
+TESTS   += md9600PaTuneTest md9600PaTuneTestOff
+
+md9600PaTuneTest: $(MD9600_PAT) $(MD9600_PAT_H)
+	$(CC) $(CFLAGS) -I$(MD9600) -I$(ROOT)/hal -Wshadow $(MD9600_ALL) -DCONFIG_MD9600_TX=1 -o $@ $(MD9600_PAT)
+
+md9600PaTuneTestOff: $(MD9600_PAT) $(MD9600_PAT_H)
+	$(CC) $(CFLAGS) -I$(MD9600) -I$(ROOT)/hal -Wshadow $(MD9600_ALL) -DCONFIG_MD9600_TX=1 -DCONFIG_PA_TUNE=0 -o $@ $(MD9600_PAT)

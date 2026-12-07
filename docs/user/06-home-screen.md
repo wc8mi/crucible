@@ -115,6 +115,8 @@ it fits. The radio keeps this setting across power off. It keeps **Settings > Di
 On a P25 or NXDN channel the second line shows the mode and power until a call comes in. During a call it shows the
 call's talk group ("TG 8501"), with the contact's name when the talk group is in Contacts ("TG 8501 Law 1", or
 "Law 1" with **Talkgroup name first** on). In dual watch, the channel that receives keeps the caller below its name.
+On an M17 channel a call played shows its caller and destination ("N1ABC→#ECHO"), or the caller alone in a call to
+all.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
 
@@ -132,3 +134,10 @@ still identifies the one shown. The meter does not rotate between callers.
 
 Normal dual panes also show the effective transmit-power label with their mode details where space permits. On
 short displays, selected power appears in the idle footer. These labels are settings, not measured transmit watts.
+
+### RSSI graph
+
+Builds with the RSSI graph add **Tools > RSSI graph**: the same dBm reading over time, with the frequency and the
+latest value above the plot. Up and Down set the time shown (2, 5, 10, 20 or 30 seconds); OK switches the scale
+between Fixed (−150 to −30 dBm) and Auto. The graph uses the RSSI correction. It has a gap while you transmit, scan or
+the reading is unavailable, and a frequency change clears it. The backlight stays on while it is open.

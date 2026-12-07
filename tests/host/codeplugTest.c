@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // core/codeplug against synthetic flash images: an open-firmware codeplug, an erased flash, no flash at all, another
 // firmware's codeplug in the open-firmware area (foreign: shown as none)
@@ -547,7 +548,7 @@ static void test_iddb(void)
 	char text[DMR_IDDB_TEXT_MAX + 1];
 	uint32_t area2 = FL + 0xB8000;
 
-	build_openfw();
+	CHECK(!dmr_iddb_init() && dmr_iddb_count() == 0 && !dmr_iddb_lookup(9991234, text, sizeof(text)) && !dmr_iddb_too_big());
 	CHECK(!dmr_iddb_init() && dmr_iddb_count() == 0 && !dmr_iddb_lookup(9991234, text, sizeof(text)));
 
 	// 17500 records with IDs 1000000 + 7 i: 17475 fit in area 1, the rest are in area 2
@@ -571,9 +572,10 @@ static void test_iddb(void)
 	// A header whose records run past the database's room is no database, so a lookup never reads what follows it:
 	// the chip's end here (area 2 runs from 0xD8000 to 0x100000: 28397 records of 15 bytes in all)...
 	put_iddb_header('N', 15, 28397);
-	CHECK(dmr_iddb_init() && dmr_iddb_count() == 28397);
+	CHECK(dmr_iddb_init() && dmr_iddb_count() == 28397 && !dmr_iddb_too_big());
 	put_iddb_header('N', 15, 28398);
 	CHECK(!dmr_iddb_init() && dmr_iddb_count() == 0 && !dmr_iddb_lookup(1000000, text, sizeof(text)));
+	CHECK(dmr_iddb_too_big());	// a database's header, too long for the room: named (voice-prompts.md 7)
 	put_iddb_header('N', 15, 0x3FFFFF);
 	CHECK(!dmr_iddb_init());
 	// ...and the open-firmware area's end on a board with a map, whatever follows it (the native codeplug)
@@ -582,7 +584,7 @@ static void test_iddb(void)
 	put_iddb_header('N', 15, n);
 	CHECK(dmr_iddb_init() && dmr_iddb_lookup(1000000 + 7 * 17499, text, sizeof(text)) && strcmp(text, "K17499 Op9") == 0);
 	m.openfw_end--;
-	CHECK(!dmr_iddb_init());
+	CHECK(!dmr_iddb_init() && dmr_iddb_too_big());	// a room that shrank under a stored database
 	m.openfw_end = area2;		// no area 2: area 1's records only
 	CHECK(!dmr_iddb_init());
 	put_iddb_header('N', 15, 17475);
@@ -594,7 +596,7 @@ static void test_iddb(void)
 	CHECK(!dmr_iddb_init());
 	m.openfw_end = FL + 0x30000 + 11;		// not even the header: it isn't read
 	unsigned before = reads;
-	CHECK(!dmr_iddb_init() && reads == before);
+	CHECK(!dmr_iddb_init() && reads == before && !dmr_iddb_too_big());
 	flash.map = NULL;
 
 	// Plain format: 4-byte BCD IDs (LE word) and ASCII text
@@ -807,9 +809,9 @@ static void test_iddb_compact(void)
 	// a size past the open-firmware area's end: the board's map, not the chip, bounds the database
 	hal_flash_map_t m = { .openfw_flash = FL, .openfw_end = FL + 0xB8000 + 0x1000 };
 	flash.map = &m;
-	CHECK(dmr_iddb_init());
+	CHECK(dmr_iddb_init() && !dmr_iddb_too_big());
 	m.openfw_end--;
-	CHECK(!dmr_iddb_init());
+	CHECK(!dmr_iddb_init() && dmr_iddb_too_big());
 	m.openfw_end = FL + 0x30000 + 31;	// room for the plain header, not format C's: only the plain one is read
 	unsigned before = reads;
 	CHECK(!dmr_iddb_init() && reads == before + 1);
@@ -1121,6 +1123,93 @@ static void test_name_field_ok(void)
 	CHECK(name_field_ok(buf, sizeof buf, &empty) && empty);
 }
 
+#if CONFIG_MDC1200
+// An FM channel's signaling ID in the per-channel DMR ID bytes (open-firmware-cps.md 7.3.3.2)
+static void test_fm_signaling_id(void)
+{
+	uint8_t rec[CODEPLUG_OPENFW_CHANNEL_SIZE];
+	channel_t ch, back;
+	memset(rec, 0xFF, sizeof(rec));
+	memset(&ch, 0, sizeof(ch));
+	strcpy(ch.name, "Dispatch");
+	ch.rx_hz = ch.tx_hz = 155475000;
+	ch.mode = RADIO_MODE_FM;
+	ch.timeslot = 1;
+	ch.power = CODEPLUG_POWER_DEFAULT;
+
+	// None: the bytes a CPS writes for a channel without its own ID
+	codeplug_openfw_encode(&ch, rec);
+	CHECK(!(rec[0x26] & 0x80) && rec[0x27] == 0x00 && rec[0x28] == 0x16 && rec[0x29] == 0x00);
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.ani_id == 0);
+
+	// MDC-1200, ID 0x1A2B, sent at the start and the end
+	ch.ani_type = CODEPLUG_ANI_MDC1200;
+	ch.ani_opts = CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST;
+	ch.ani_id = 0x1A2B;
+	codeplug_openfw_encode(&ch, rec);
+	CHECK((rec[0x26] & 0x80) && rec[0x27] == 0xB1 && rec[0x28] == 0x1A && rec[0x29] == 0x2B);
+	CHECK(codeplug_openfw_decode(rec, &back));
+	CHECK(back.ani_type == CODEPLUG_ANI_MDC1200 && back.ani_opts == (CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST));
+	CHECK(back.ani_id == 0x1A2B && back.dmr_id == 0);
+
+	// The decode option alone, and no ID: stored as it is
+	ch.ani_opts = CODEPLUG_ANI_DECODE;
+	ch.ani_id = 0;
+	codeplug_openfw_encode(&ch, rec);
+	CHECK(rec[0x27] == 0xC1 && rec[0x28] == 0 && rec[0x29] == 0);
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_opts == CODEPLUG_ANI_DECODE && back.ani_id == 0);
+
+	// A type this firmware doesn't know reads as none, and the bytes stay as they are (written back when saved)
+	rec[0x27] = 0x97;
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.ani_opts == 0);
+	CHECK(back.ani_id == 0 && back.dmr_id == 0x970000);
+	codeplug_openfw_encode(&back, rec);
+	CHECK(rec[0x27] == 0x97 && rec[0x28] == 0 && rec[0x29] == 0);
+
+	// A DMR ID left on an FM channel is not a signaling ID (no DMR ID has bit 23), and stays
+	rec[0x27] = 0x2F;
+	rec[0x28] = 0x7D;
+	rec[0x29] = 0x99;
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.dmr_id == 0x2F7D99);
+	codeplug_openfw_encode(&back, rec);
+	CHECK((rec[0x26] & 0x80) && rec[0x27] == 0x2F && rec[0x28] == 0x7D && rec[0x29] == 0x99);
+
+	// The other modes keep their own ID there: the signaling fields are FM's only
+	ch.mode = RADIO_MODE_DMR;
+	ch.dmr_id = 3112345;
+	ch.ani_opts = CODEPLUG_ANI_PRE;
+	ch.ani_id = 0x1A2B;
+	codeplug_openfw_encode(&ch, rec);
+	CHECK(rec[0x27] == 0x2F && rec[0x28] == 0x7D && rec[0x29] == 0x99);
+	CHECK(codeplug_openfw_decode(rec, &back) && back.dmr_id == 3112345 && back.ani_type == CODEPLUG_ANI_NONE);
+}
+#else
+// Without CONFIG_MDC1200 an FM channel's signaling ID is not read, and its bytes stay as they are: a firmware that
+// leaves MDC-1200 out writes back the ID another one set (codeplugTestNoMdc)
+static void test_fm_signaling_id(void)
+{
+	uint8_t rec[CODEPLUG_OPENFW_CHANNEL_SIZE];
+	channel_t ch, back;
+	memset(rec, 0xFF, sizeof(rec));
+	memset(&ch, 0, sizeof(ch));
+	strcpy(ch.name, "Dispatch");
+	ch.rx_hz = ch.tx_hz = 155475000;
+	ch.mode = RADIO_MODE_FM;
+	ch.timeslot = 1;
+	ch.power = CODEPLUG_POWER_DEFAULT;
+	codeplug_openfw_encode(&ch, rec);
+	// MDC-1200, ID 0x1A2B, sent at the start and the end, as a firmware with the switch on writes it
+	rec[0x26] |= 0x80;
+	rec[0x27] = 0xB1;
+	rec[0x28] = 0x1A;
+	rec[0x29] = 0x2B;
+	CHECK(codeplug_openfw_decode(rec, &back) && back.ani_type == CODEPLUG_ANI_NONE && back.dmr_id == 0xB11A2B);
+	memset(rec, 0xFF, sizeof(rec));
+	codeplug_openfw_encode(&back, rec);
+	CHECK((rec[0x26] & 0x80) && rec[0x27] == 0xB1 && rec[0x28] == 0x1A && rec[0x29] == 0x2B);
+}
+#endif
+
 int main(void)
 {
 	image = malloc(IMAGE_SIZE);
@@ -1128,6 +1217,7 @@ int main(void)
 		return 1;
 	}
 	test_openfw();
+	test_fm_signaling_id();
 #if CONFIG_APRS
 	test_aprs_records();
 #endif

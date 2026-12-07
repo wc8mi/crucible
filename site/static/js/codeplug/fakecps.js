@@ -16,9 +16,12 @@ export class FakeCpsRadio {
 	// smaller than the board's flash map needs: no settings region (STORAGE answers unavailable). region: the STORAGE
 	// INFO region byte instead of ours or foreign (0: a map whose flash didn't start). radioInfo: area 9
 	// answered, with the chip's size (core/cps/cps_openfw.c). views: optional GET_VIEW sections, indexed by section number.
+	// patune: a FakePaTune (fakepatune.js) that answers PATUNE; without one PATUNE is an unknown command. keys, off: VERSION's
+	// keys= (the key functions the firmware knows) and off= (the switches its build left off); null: not sent.
 	constructor({ board = "DM-1701", base = 0, end = 0xE00000, size = 0x1000000, image = null, cable = false, foreign = false, uid = 0x11,
-		features = "FM,DMR", release = null, gitTime = 0, noMap = false, radioInfo = false, region = null, views = {} } = {}) {
-		Object.assign(this, { board, base, end, cable, foreign, uid, features, release, gitTime, noMap, radioInfo, region, views });
+		features = "FM,DMR", release = null, gitTime = 0, noMap = false, radioInfo = false, region = null, views = {}, patune = null,
+		off = null, keys = null } = {}) {
+		Object.assign(this, { board, base, end, cable, foreign, uid, features, release, gitTime, noMap, radioInfo, region, views, patune, off, keys });
 		this.spi = new Uint8Array(size).fill(0xFF);
 		if (image) this.spi.set(image.subarray(0, Math.min(image.length, end - base)), base);
 		this.writes = [];		// [addr, length] of every X 2
@@ -37,7 +40,8 @@ export class FakeCpsRadio {
 		if (req[0] === 0xA5) {
 			const f = parseFrames(req)[0];
 			if (f?.cmd === 0x02) {
-				const text = `proto=1\ngit=0123abcd\n${this.gitTime ? `git_time=${this.gitTime}\n` : ""}${this.release ? `release=${this.release}\n` : ""}board=${this.board}\nfeatures=${this.features}\ncodec=present\n`;
+				const text = `proto=1\ngit=0123abcd\n${this.gitTime ? `git_time=${this.gitTime}\n` : ""}${this.release ? `release=${this.release}\n` : ""}board=${this.board}\nfeatures=${this.features}\ncodec=present\n` +
+					(this.keys != null ? `keys=${this.keys}\n` : "") + (this.off != null ? `off=${this.off}\n` : "");
 				return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
 			}
 			const ok = (...b) => frame(f.cmd | 0x80, f.seq, new Uint8Array([0, ...b]));
@@ -46,6 +50,7 @@ export class FakeCpsRadio {
 				if (!view) return frame(0x89, f.seq, new Uint8Array([2]));
 				return ok(0, 0, 0, 0, view.next ?? 255, ...new TextEncoder().encode(view.text));
 			}
+			if (f?.cmd === 0x29 && this.patune) return frame(0xA9, f.seq, new Uint8Array(this.patune.answer(f.payload)));
 			if (f?.cmd === 0x0B) return ok(...new Uint8Array(28).fill(this.uid));	// INFO_CHIP: the UID's low word 0x11111111 by default
 			if (f?.cmd === 0x0F && this.noMap) return frame(0x8F, f.seq, new Uint8Array([4]));
 			if (f?.cmd === 0x0F && f.payload[0] === 0) return ok(this.region ?? (this.foreign ? 2 : 1), 0, ...new Uint8Array(24));

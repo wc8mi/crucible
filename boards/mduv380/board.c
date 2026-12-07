@@ -144,10 +144,10 @@ static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1
 // are reached from the menus. SK1 is the upper side key (held with PTT at power-on it is the bootloader combination,
 // which the running firmware never sees), SK2 the lower one (hardware-mduv380.md 5)
 static const keymap_entry_t keymap[] = {
-	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 },
-	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
-	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
-	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 'D' },
+	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 'B' },
+	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 'C' },
 	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
 	{ KEY_HASH, ACT_CONTEXT, ACT_CONTEXT, false, false, '#' },
 	{ KEY_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
@@ -187,7 +187,8 @@ static const hal_cps_t cps = {
 const board_t board = {
 	.name = BOARD_NAME,
 	// CAP_GPS: the G models; board_t.gps says whether this one has the module (hardware-mduv380.md 9)
-	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0),
+	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0) |
+		(CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
@@ -249,5 +250,8 @@ const board_t board = {
 #endif
 #if CONFIG_APRS_AFSK
 	.afsk = &uvf_afsk,
+#endif
+#if CONFIG_PA_TUNE
+	.pa_tune = &uvf_pa_tune,
 #endif
 };

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Internal interfaces between the DB25-D board files
 #ifndef DB25D_H
 #define DB25D_H
@@ -75,6 +76,25 @@ typedef struct {
 	uint16_t off_us;	// at TX end, before the ramp down
 } db25d_tx_plan_t;
 bool db25d_cal_tx_plan(uint32_t hz, bool high, uint8_t drive_pct, db25d_tx_plan_t *p);
+
+// --- Transmit power tuning (pa_tune_db25d.c, hardware-db25d.md 6.7) ---
+// The page's two PA tables as tuning rows: 0 the low table (0x056), 1 the high one (0x045), DB25D_CAL_POINTS each
+#define DB25D_PA_ROWS		2u
+#define DB25D_PA_VHF		0u
+#define DB25D_PA_UHF		1u
+#define DB25D_PA_SECTOR		0x01E000u	// the storage's power tuning sector (6.6)
+#define DB25D_PA_TUNE_BYTES	(2u * DB25D_PA_ROWS * DB25D_CAL_POINTS * 2u)	// VHF low, high, UHF low, high; u16 LE
+const uint32_t *db25d_cal_points(uint8_t band);		// the band's DB25D_CAL_POINTS calibration frequencies
+// The page's value of a row at a point; false without a page or with no usable value there
+bool db25d_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint16_t *v);
+// Own rows laid over the page's in db25d_cal_pa: low then high, DB25D_CAL_POINTS each, 0 = the page's; NULL: none
+void db25d_cal_pa_own(uint8_t band, const uint16_t *own);
+// Level's PA drive at hz as a transmission would use it (radio_db25d.c); 0 when it can't transmit there
+uint16_t db25d_level_drive(uint32_t hz, uint8_t level);
+void db25d_pa_tune_load(void);			// at start-up, after the calibration and the storage
+bool db25d_flash_pa_load(uint8_t own[DB25D_PA_TUNE_BYTES]);
+bool db25d_flash_pa_store(const uint8_t own[DB25D_PA_TUNE_BYTES]);
+extern const hal_pa_tune_t db25d_pa_tune;
 // The PA ramp: DAC B at step 0..DB25D_APC_STEPS of a ramp to target (smooth start and end; the stock's shaping table
 // isn't reproduced). Ramping down runs the steps backwards
 #define DB25D_APC_STEPS		180u
@@ -144,6 +164,9 @@ uint8_t db25d_mic_lines(uint16_t *a9_changes, uint16_t *c11_changes);
 void db25d_mic_lines_reset(void);
 uint32_t db25d_input_ptt_ignored(void);	// key scans with PTA9 low that the shared-line gate took for serial data
 bool db25d_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
+// CHIP_REG chips 2 (the HR_C7000's registers, offset page << 8 | reg) and 3 (its codec, page 0): radio_db25d.c,
+// hrc7000_bench_reg. Writes refused while the radio transmits
+bool db25d_modem_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 uint8_t db25d_input_ptt_armed(void);	// bit 0: PTA9, bit 1: PTC11 has idled high since power-on, so a low on it is a press (3.3)
 // The hand mic's key held now (its key number, 0xFF for none; mic_db25d.c)
 uint8_t db25d_mic_key(void);
@@ -154,6 +177,7 @@ void db25d_miccap_arm(void);
 uint8_t db25d_miccap_last(uint8_t *b, uint8_t max);
 uint16_t db25d_miccap_count(void);
 bool db25d_diag_line(uint8_t i, char *buf, uint8_t len);
+bool db25d_view_line(uint8_t i, char *buf, uint8_t len);	// radio_db25d.c: debug link board keys
 void db25d_diag_reset(void);
 
 #endif

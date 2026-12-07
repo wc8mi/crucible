@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """tools/cps_fast.py against cpsSim (the fast codeplug protocol on the debug link, beside the CPS shim, on a simulated
 DM-1701 flash): INFO, a read that matches the CPS's, delta reads from a cache, staged and direct writes of only the
-changed blocks, bytes outside the regions kept, the command line, and the bytes on the wire against the CPS's. Run by
-`make -C tests/host`."""
+changed blocks, bytes outside the regions kept, the command line, the bytes on the wire against the CPS's, and a voice
+pack loaded into the voice area (area 1). Run by `make -C tests/host`."""
 import os
 import shlex
 import sys
@@ -25,6 +26,64 @@ def check(cond, what):
     if not cond:
         print(f"FAIL {what}")
         failures += 1
+
+
+def voice_cases(sim):
+    """A pack built by the tool, loaded, then loaded again after a change: only the changed blocks move, the header
+    block last; the codeplug is not touched; the command line refuses a file that is not a pack"""
+    import voice_pack
+    with tempfile.TemporaryDirectory(prefix="rfoundry voice ") as d:
+        dump = os.path.join(d, "flash.bin")
+        subprocess.run([sim, "--populate", "--dump", dump], stdin=subprocess.DEVNULL, check=True)
+        voice_pack.fixture(d)
+        wavs = os.path.join(d, "wav")
+        pack = voice_pack.build_from_wavs(wavs, "en", "fixture", 202612031)
+        cmd = f"{shlex.quote(sim)} --image {shlex.quote(dump)} --dump {shlex.quote(dump)}"
+        link = cps_fast.open_link(exec_cmd=cmd)
+        check(link.info()["voice"] == 0xC0000, f"voice area {link.info()}")
+        before = link.read_image(cps_client.REGIONS["radio"])
+        n, sent = link.write_voice(pack)
+        blocks = (len(pack) + 4095) // 4096
+        check(blocks >= 2, f"the fixture spans {blocks} blocks")
+        check(n == blocks and sent > 0, f"first load: {n} of {blocks} blocks")
+        got = b"".join(link.read_block(a, cps_fast.AREA_VOICE) for a in range(0, blocks * 4096, 4096))
+        check(got[:len(pack)] == pack, "the pack reads back")
+        check(link.write_voice(pack) == (0, 0), "the same pack again: nothing moves")
+        check(link.read_image(cps_client.REGIONS["radio"]) == before, "the codeplug as it was")
+
+        # A new version of the same pack: the header block alone changes, which its CRC-32 can't show (the header
+        # ends with the CRC-32 of the bytes before it): the client compares that block's bytes
+        newer = voice_pack.build_from_wavs(wavs, "en", "fixture", 202612032)
+        check(cps_fast.crc32(newer[:4096]) == cps_fast.crc32(pack[:4096]), "the header blocks' CRC-32s are the same")
+        log = []
+        real = link.write_block
+        link.write_block = lambda a, data, tries=3: (log.append(a), real(a, data, tries))[1]
+        n, _ = link.write_voice(newer)
+        check(n == 1 and log == [0], f"version only: {n} {log}")
+
+        # A pack that does not fit, and a radio without a voice area
+        try:
+            link.write_voice(b"\xff" * (0xC0000 + 1))
+            check(False, "too big refused")
+        except cps_fast.FastError as e:
+            check("voice area" in str(e), f"too big: {e}")
+        link.close()
+        link = cps_fast.open_link(exec_cmd=cmd)
+        link.info()["voice"] = 0
+        try:
+            link.write_voice(pack)
+            check(False, "no area refused")
+        except cps_fast.FastError as e:
+            check("no voice area" in str(e), f"no area: {e}")
+        link.close()
+
+        path = os.path.join(d, "p.cvp")
+        with open(path, "wb") as f:
+            f.write(pack)
+        check(cps_fast.main(["--exec", cmd, "--quiet", "voice", path]) == 0, "cps_fast voice")
+        with open(path, "wb") as f:
+            f.write(b"not a pack")
+        check(cps_fast.main(["--exec", cmd, "--quiet", "voice", path]) == 2, "cps_fast voice refuses a non-pack")
 
 
 def main():
@@ -120,6 +179,8 @@ def main():
         except cps_fast.FastError as e:
             check(e.reason == 1, f"refused as outside: {e}")
         link.close()
+
+    voice_cases(sim)
 
     # The settings area: written only when the file's is valid and the radio's isn't newer, as cps_client.py
     radio = cps_client.REGIONS["radio"]

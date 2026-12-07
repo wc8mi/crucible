@@ -26,6 +26,9 @@
 #include "cps/cps_fast.h"
 #endif
 #include "input/input.h"
+#if CONFIG_KEY_ASSIGN
+#include "input/keyassign.h"
+#endif
 #include "radio/radio.h"
 #include "storage/storage.h"
 #include "settings/settings.h"
@@ -202,6 +205,7 @@ static size_t cmd_reset(uint8_t *out)
 	debuglink_nxdn_reset();
 	debuglink_ysf_reset();
 	debuglink_m17_reset();
+	debuglink_dstar_reset();
 	uint32_t now = hal_millis();
 	dlog("debuglink: counters reset");
 	out[0] = DL_ST_OK;
@@ -242,6 +246,10 @@ static size_t cmd_version(uint8_t *out, size_t cap)
 	if (CONFIG_FM_TX_TONES) {
 		dl_text(&t, "tone_burst_max_ms=%u\n", INPUT_INJECT_MAX_MS);	// the burst ends by itself (TONE_BURST, op 23)
 	}
+#if CONFIG_KEY_ASSIGN
+	// the key functions this firmware knows (keyfn_t): the Codeplug Editor offers none past them
+	dl_text(&t, "keys=%u\n", (unsigned)KEYFN_COUNT);
+#endif
 	// last: a long list that doesn't fit drops only itself (a host then treats the build as unknown). dl_text, not
 	// dl_text_kv_str: that cuts a value at 39 characters, and a cut off= list would read as complete
 	dl_text(&t, "start=%s\n", build_start_now());
@@ -874,6 +882,10 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 		return debuglink_cmd_chip_reg(req, len, out, cap);
 	case DL_CMD_HWOPT:
 		return debuglink_cmd_hwopt(req, len, out, cap);
+#if CONFIG_PA_TUNE
+	case DL_CMD_PATUNE:
+		return debuglink_cmd_patune(req, len, out, cap);
+#endif
 	case DL_CMD_SATELLITE:
 		return debuglink_cmd_satellite(req, len, out, cap);
 #if CONFIG_AIR_RAW

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D RF chips (rfchip_db25d.h; docs/spec/hardware-db25d.md 4.2, 4.8). Both chips sit on one bit-banged 3-wire bus
 // with an enable each; every part answers the same frame, so each chip gets an rfbus_3w_t and its driver.
 #include "rfchip_db25d.h"
@@ -129,6 +130,7 @@ bool db25d_rf_init(void)
 		fd_main.rx_inverted = true;
 		fd6818sh_init_main(&fd_main);
 		hrc_pin_in(PIN_RF_CSS);
+		hrc_pin_in(PIN_RF_SQ);
 		sh_main = (superhet_main_t){ &fd6818sh_superhet_main, &fd_main };
 	}
 	switch (lo_chip) {
@@ -231,11 +233,13 @@ void db25d_main_to_if(void) { sh_main.ops->to_if(sh_main.chip, IF_HZ); }
 void db25d_main_bandwidth(radio_bw_t bw) { sh_main.ops->bandwidth(sh_main.chip, bw == RADIO_BW_25K); }
 void db25d_main_rx_tone(uint8_t type, uint16_t value) { sh_main.ops->rx_tone(sh_main.chip, sh_tone(type), value); }
 
-bool db25d_main_tone_heard(uint16_t r0c, uint8_t type)
+bool db25d_main_tone_heard(uint16_t r0c, uint8_t type, bool may_clear)
 {
 	if (main_chip == CHIP_FD6818) {
-		// The FD6818 has no status bit for it: its GPIO0 carries the compare result to PTB27
-		return type == TONE_NONE || hrc_pin_read(PIN_RF_CSS);
+		// No status bit read here: the chip's compare (GPIO0) and squelch (GPIO6) lines, and the driver clears a held
+		// match (4.8)
+		bool gate = fd6818sh_rx_tone_gate(&fd_main, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), may_clear);
+		return type == TONE_NONE || gate;
 	}
 	return bk4819_heard(&bk_main, r0c, bk_tone(type));
 }
@@ -256,11 +260,45 @@ bool db25d_main_is_fd6818(void)
 	return main_chip == CHIP_FD6818 || main_chip == CHIP_7813;
 }
 
+// IO mux bits a bench poke may write: IO_DIPLEX0 bits 17 and 18, the pads of PTA15 (the mic speaker) and PTA16 (the
+// backlight), PWM0's and PWM1's. Any other bit could hand a TX or RF bus pad to a peripheral
+#define BENCH_MUX_PTA15	17u
+#define BENCH_MUX_PTA16	18u
+
+// Pins a bench poke (CHIP_REG chip 4) never writes: the TX supplies and TX switches, the RX supply (low in TX), the
+// bit-banged RF bus and the power latch. One of these moved by hand could key the PA or corrupt a chip write; only the
+// radio's own transmit path (and a HIL test with --allow-rf, through it) drives them
+static const uint8_t bench_pin_deny[] = {
+	PIN_TX_SUPPLY_A, PIN_TX_SUPPLY_B, PIN_UHF_TX, PIN_VHF_TX, PIN_RX_SUPPLY,
+	PIN_RF_CLK, PIN_RF_DATA, PIN_RF_SEN_MAIN, PIN_RF_SEN_LO, PIN_POWER_LATCH,
+};
+
+static bool bench_soc(uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (write) {
+		if (db25d_radio_transmitting()) return false;
+		if (page == 0) {
+			for (unsigned i = 0; i < sizeof bench_pin_deny; i++) {
+				if (bench_pin_deny[i] == reg) return false;
+			}
+		} else if (reg != BENCH_MUX_PTA15 && reg != BENCH_MUX_PTA16) {
+			return false;
+		}
+	}
+	return page == 0 ? hrc_bench_pin(reg, val, write) : hrc_bench_mux(reg, val, write);	// the SoC's pins, IO mux
+}
+
 // Page 0 only: an FD6818-family page select and the access would be two frames, and the radio task's frames could
 // fall between them. Each frame is atomic (rfbus.h), so a single read or write is safe next to the radio task. Straight
 // on the bus: no driver follows a write, and its next set-up overwrites it
 bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
+	if (chip == 2 || chip == 3) {
+		return db25d_modem_reg(chip, page, reg, val, write);	// the HR_C7000 and its codec
+	}
+	if (chip == 4 && page <= 1) {
+		return bench_soc(page, reg, val, write);
+	}
 	chip_t k = chip == 0 ? main_chip : chip == 1 ? lo_chip : CHIP_NONE;
 	if (k == CHIP_NONE || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu)) {
 		return false;	// CHIP_NONE also before db25d_rf_init identified the chips
@@ -297,6 +335,13 @@ void db25d_main_tone_key(bool down) { sh_main.ops->tone_key(sh_main.chip, down);
 void db25d_main_dtmf(uint16_t low_hz, uint16_t high_hz) { sh_main.ops->dtmf(sh_main.chip, low_hz, high_hz); }
 void db25d_main_dmr_enter(uint8_t af_gain) { sh_main.ops->dmr_enter(sh_main.chip, af_gain); }
 void db25d_main_dmr_leave(void) { sh_main.ops->dmr_leave(sh_main.chip); }
+
+void db25d_main_mic(int8_t steps)
+{
+	if (sh_main.ops != NULL && sh_main.ops->mic_gain != NULL) {
+		sh_main.ops->mic_gain(sh_main.chip, steps);
+	}
+}
 
 void db25d_main_dmr_tx_prepare(uint32_t hz)
 {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The radio core's side of the hotspot (see radio_hotspot.h)
 #include "config.h"
 #if CONFIG_HOTSPOT	// the whole file
@@ -34,13 +35,11 @@ void radio_hs_init(radio_hs_post_fn post)
 	cw_pending = false;
 }
 
-static void post(uint8_t type, int32_t arg, uint32_t arg2, bool must)
+static bool post(uint8_t type, int32_t arg, uint32_t arg2, bool must)
 {
 	radio_req_t req = { .type = type, .arg = arg, .arg2 = arg2 };
 
-	if (post_fn != NULL) {
-		post_fn(&req, must);
-	}
+	return (post_fn != NULL) && post_fn(&req, must);
 }
 
 void radio_hs_publish(const radio_sm_t *sm)
@@ -141,13 +140,30 @@ static bool hs_cw_id(const char *callsign, uint8_t len)
 	}
 	memcpy(cw_text, callsign, len);
 	cw_len = len;
-	cw_pending = true;
+	cw_pending = true;		// before the post: the radio task may take it at once
 	cw_stats.requests++;
-	post(RREQ_HS_CWID, 0, 0, true);
+	if (!post(RREQ_HS_CWID, 0, 0, true)) {
+		cw_len = 0;		// the queue full: refused, nothing waits for a request that never comes
+		cw_pending = false;
+		cw_stats.refused++;
+		return false;
+	}
 	return true;
 }
 
 static bool hs_cw_busy(void)
+{
+	return cw_pending;
+}
+
+// After RREQ_HS_CWID in the queue, so the radio task has started (or refused) the ID by then; cw_busy turns false
+// once the DMR set-up is back. False if the request was lost (the caller asks again)
+static bool hs_cw_abort(void)
+{
+	return !cw_pending || post(RREQ_HS_CW_ABORT, 0, 0, true);
+}
+
+bool radio_hs_cw_waiting(void)
 {
 	return cw_pending;
 }
@@ -194,7 +210,7 @@ void radio_hs_cw_get_stats(radio_hs_cw_stats_t *out)
 const hotspot_radio_ops_t radio_hs_ops = {
 	.enter = hs_enter, .active = hs_is_active, .set_freq = hs_set_freq, .set_power = hs_set_power, .leave = hs_leave,
 	.carrier = hs_carrier_fn, .changed = hs_changed, .rssi_dbm = hs_rssi_fn,
-	.cw_id = hs_cw_id, .cw_busy = hs_cw_busy,	// keyed by the radio task (radio_sm.c cw_*), on boards with tx_tone
+	.cw_id = hs_cw_id, .cw_busy = hs_cw_busy, .cw_abort = hs_cw_abort,	// keyed by the radio task (radio_sm.c cw_*), on boards with tx_tone
 };
 
 #endif	// CONFIG_HOTSPOT

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 # Radioddity DB25-D PRO hardware
 
 This page holds the facts a firmware needs to bring up the DB25-D PRO mobile: SoC, memory, pins,
@@ -123,25 +124,74 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | PTA17 (17) | Unused, set high at init |
 | PTB0, PTB1 (32, 33) | Status LEDs, high = on: PTB0 green, PTB1 red (measured) |
 | PTB14, PTB15 (46, 47) | Audio path selects: audio on = PTB14 high, PTB15 low; off = PTB14 low, PTB15 high |
-| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the mic speaker. Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO). **PTA15 low also darkens the LCD backlight** on the owner's radio, so RadioFoundry keeps it high and drives the body speaker only (measured) |
-| PTC18 (82) | Speaker source: high next to every main-chip AF on and side tone (analog squelch open, tone burst), low for the modem's audio (DMR call start, beeps, call end). Taken to select the main chip's AF (high) or the modem's line out (low) for the amplifier. RadioFoundry drives it low in DMR, high otherwise |
+| PTA15, PTA24 (15, 24) | Speaker enables, low = on: PTA24 the body speaker, PTA15 the mic speaker. Both high when audio is off. IO_DIPLEX1 bits 11 and 12 set (GPIO). **PTA15 low also darkens the LCD backlight** on the owner's radio (measured). Settings > Sound > Speaker picks Radio (PTA24), Mic speaker (PTA15) or Both (`hal_audio_t.speaker_route`, [radio-features.md](radio-features.md) 4.6; the speaker route below). Crucible's default is Both, set again after each firmware change (the owner's decision, 2026-12-03) |
+| PTC18 (82) | Speaker source: high next to every main-chip AF on and side tone (analog squelch open, tone burst), low for the modem's audio (DMR call start, beeps, call end). Taken to select the main chip's AF (high) or the modem's line out (low) for the amplifier. Crucible drives it low in DMR and FM receive alike (FM receive through the line out, below); `DB25D_FM_LINE_OUT=0` gives RadioFoundry's high in FM |
 | PTA19 (19) | FM broadcast audio enable |
 | ADC 2 | Board ID: display bus mode |
 | ADC 6 | RSSI (squelch and channel busy) |
 | ADC 0, ADC 7 | Neither is shown to be the supply, and no supply-voltage read is known. ADC 7 is a hysteresis input that drives an output of the LO chip (register 0x33, 4.3): below 465 the output goes high, above 527 low, in between it stays. The pin is 2 on a BK4819 LO, 4 on the FD6818 and AT1141. What ADC 7 measures and what the output drives are unknown (unverified). At a 13.5 V supply: ADC 0 reads 0, ADC 2 about 0, ADC 6 594 (no signal), ADC 7 742 (measured). ADC 7 follows the transmitter's load, not a slow temperature curve: keyed into a dummy load at the lowest power it fell from 726 to 559 in 1 s, below 465 in 3 s and to 425 by 10 s, and was back at 670 about 1 s after the transmission ended (measured). RadioFoundry reads it at every status poll, transmitting too (`radio_db25d.c`, `db25d_lo_aux`) |
 
+**Speaker route.** `radio_db25d.c` drives the enables of the chosen set (`speaker_enables`) wherever it drove PTA24
+alone before: an open squelch, the PCM stream (DMR voice, beeps), the amplifier hang (`speaker_warm`) and, off, at
+transmit and when audio stops. A change while the amplifier is on moves the enables at once. Crucible's default is Both
+(`speaker_default`, the owner's decision of 2026-12-03), and the first start after a firmware change sets it again
+(`radio-features.md` 4.6); `io_init` still starts PTA15 high. The Mic speaker and Both choices are host-tested.
+u58 checked them on the owner's radio: all three worked after a power cycle, and PTA15 low at full and 50 %
+brightness left the light unchanged, so the darkening seen once was not reproduced.
+
+**PTA15 and the backlight (open).** Why PTA15 low darkens the light is not found. From the code (2026-12-02, not
+measured), in the order to check on the radio:
+
+1. Pad mux. On the HR_C7000, PTA15 is also PWM0's pad: IO_DIPLEX0 bit 17, 1 = GPIO, 0 = PWM0
+   (`DIPLEX0_PWM_GPIO(0)` in `platform/hrc7000/backlight.c`). `io_init` never sets that bit; the IO_DIPLEX1 bits 11-12
+   it sets for "the speaker GPIOs" lie in the PTA23-PTA27 range (PTA24's), not PTA15's. So PTA15 is in whatever mode
+   the IAP loader left. Check: read IO_DIPLEX0 on the radio; set bit 17 before PTA15 moves, and see whether the light
+   still darkens.
+2. The PWM block. PWM1 (the light, PTA16) runs only at levels 1-99 %; at 100 % and 0 the pin is a plain GPIO
+   (`hrc_backlight_pwm`). Check: pick Mic speaker at full brightness, then at a dimmed level. Dark only when dimmed
+   points at PWM0 / PWM1 or their mux (re-apply the PWM1 set-up after PTA15 moves); dark in both points at the board.
+3. The board. PTA15 may also drive the backlight's driver, or the mic speaker's amplifier may pull down a rail the
+   light shares. Check: with and without a speaker microphone plugged in; with the stock firmware, play audio on a
+   speaker microphone and watch the light.
+
+**Audio bench session.** `boards/db25d/hil/test_db25d_audio_session.py` (`--manual -s`, receive only) runs the checks
+above and those of the quiet FM receive: the main chip's AF RX gain 2 at 63, FM through the HR_C7000's line out, and
+the four levels of PTB14 / PTB15. It reads each register and pin first, prints the path as found, and puts each one
+back. The levels come from the bench microphone (`--microphone`) or from the person's ear.
+
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than
-volume (unverified). RadioFoundry gives the radio a volume of its own: 16 steps (`RADIO_VOLUME_MAX`) on the AF DAC gain nibble (bits 3:0, the public BK4819 meaning), with the other fields of 0x48 left at 0xB3B3's upper bits. Step 0 is mute (register 0x47 to its mute word, and the chip's output off); steps 1..16 give nibble 0..15, the table being `nibble = (step - 1) * DB25D_VOL_GAIN_TOP / 15` in `radio_db25d.c` (`DB25D_VOL_GAIN_TOP` is 15; lower it if the top steps distort). Nibble 3 is step 4; the default step 8 gives nibble 7. The dB per nibble step, and whether the top steps distort the speaker, are not measured (unverified). The debug link can set a step (`radio-features.md` 4.2). In DMR the chip's
+volume (unverified). RadioFoundry gives the radio a volume of its own: `RADIO_VOLUME_MAX` steps (32) on the AF DAC gain nibble (bits 3:0), step 1 = nibble 0 up to `DB25D_VOL_GAIN_TOP` (15) at the top, with the other fields of 0x48 left as the radio set them; Crucible keeps that only with `DB25D_FM_LINE_OUT=0`. With the line out route (below) the nibble stays at `DB25D_FM_AF_GAIN` (3, the stock init's) and the volume is the line out's curve. Step 0 is mute (register 0x47 to its mute word, and the chip's output off). By ear on the owner's radio, with the nibble as the volume, steps 1-8 played louder than steps 9-16; an earlier bench measurement on another radio found the nibble rising from 0 to 15 (RadioFoundry's `audio-cal-md9600-db25d` branch). Not resolved; the line out route no longer moves the nibble. The debug link can set a step (`radio-features.md` 4.2). In DMR the chip's
 output is the modem's input (4.5): it gets the digital gain word 0xB174 (nibble 4) and the volume step comes back when the radio
 returns to FM. DMR voice and beeps leave the modem's codec line out instead (4.5), so the same step also sets the HR_C7000 line out
-gain (GCR_DACL, `hrc7000_volume_db`): 0 dB at the default step 8, 3 dB less a step below it (step 1 is -21 dB) and up to
-`DB25D_PCM_VOL_TOP_DB` (12 dB) at step 16; step 0 keeps the amplifier off. The radio sets `volume_pcm`, so beeps play at
-`beep_level` and the volume scales them on the way out. The board also gives the radio core the line out gain as its curve
-(`volume_db10`), so above step 7 each beep is played softer by the gain added over step 7's (`radio-features.md` 4):
-at step 16 the beep is 15 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
+gain (GCR_DACL). With `DB25D_FM_LINE_OUT=0` that is RadioFoundry's `hrc7000_volume_db`: 0 dB at the default step, 3 dB
+less a step below it and up to `DB25D_PCM_VOL_DEFAULT_DB` + `DB25D_VOL_BOOST_DB` (12 dB) at the top step. With the line out route it is the volume curve
+below. Step 0 keeps the amplifier off. The radio sets `volume_pcm`, so beeps play at `beep_level` and the volume scales
+them on the way out. The board also gives the radio core the line out gain as its curve (`volume_db10`, in tenths of a
+dB), so above `RADIO_BEEP_VOLUME_STEP` (14 of 32) each beep is played softer by the gain added over that step's
+(`radio-features.md` 4): on the curve (-4.1 dB at step 14), step 32 plays the beep 16.1 dB below `beep_level`. The speaker volume itself never changes for a beep. The curve is the
 register's nominal dB, not measured at the speaker (unverified): if the line out gains less than that, beeps at the top
-steps sound softer than at step 7, never louder.
+steps sound softer than at step 14, never louder.
+
+**FM receive through the line out (Crucible).** FM receive leaves through the HR_C7000's codec line out as DMR voice
+does, not straight from the main chip to the amplifier: the main chip's AF output is the modem's input (4.5), and the
+modem's FM playback plays it. On each FM receive set (`rx_set`) the board writes `hrc7000_fm_rx`: FM_BANDWIDTH and
+FM_DEV_COEF for the channel's bandwidth (0x4F / 0x40A20 at 12.5 kHz, 0x40 / 0x40A25 at 25 kHz), FM_PTT 0,
+AUDIO_CONTROL bit 6 (FM_PLAY), GCR_DACL and WORK_MODE 0x80. PTC18 stays low. Register 0x48 keeps the radio's own value:
+0xB3B4 and 0xB3BF there were quieter. A beep in FM takes the line out at the volume's gain (above) while it plays, then
+FM gets its own gain back; FM_PLAY stays set beside the beep. DMR entry and the FM idle clear FM_PLAY.
+`DB25D_FM_LINE_OUT=0` in `radio_db25d.c` gives the main chip's direct path back (PTC18 high in FM). Untested on a radio.
+
+| Item | What |
+|---|---|
+| Volume curve | One curve for FM and the PCM path, on the line out (`db25d_line_out_db10`, `audio_route_db25d.h`), in two even pieces: -31 dB (the register's floor) at step 1, the path's level at the default step (`RADIO_VOLUME_MAX / 2`), then `DB25D_VOL_BOOST_DB` (12 dB) more to the top step, clamped at +32 dB. At 32 steps that is 2.07 dB a step below the default from a 0 dB level and 0.75 dB a step above it, where some steps give the same register code; at 16 steps 4.4 and 1.5 dB. Step 0 mutes |
+| FM level | The FM receive level (`radio-features.md` 4.7), Settings > Sound > FM receive level: FM's gain at the default step, 0 to +12 dB in 2 dB steps, 0 by default (`DB25D_FM_RX_LEVEL_*`): the owner's choice by ear after three listening rounds (2026-12-02), FM at the PCM path's level with a boost in the menu |
+| PCM level | `DB25D_PCM_VOL_DEFAULT_DB`, 0 dB at the default step and +12 at the top, as before the curve; step 1 is -31 dB |
+| Why anchored | The owner, at 32 steps (Regula u57, u91): with one even 46.5 dB span the default step sat 24 dB under the top, and FM at +12 was too quiet there |
+| FM against digital voice | Digital voice reaches the codec at the RX AGC's -27 dBFS (`rx_agc_default_db`). FM's level at the codec is not measured, so neither is the match: the owner heard 0 dB, the PCM path's own level, as right. The FM receive level is the trim that matches them (unverified) |
+| Main chip | The AF DAC gain nibble stays at `DB25D_FM_AF_GAIN` (3), the rest of 0x48 as the radio set it: it only feeds the modem |
+| Debug link | `audio.fm_rx_db`, the FM receive level in force; `board.line_out_db`, the line out gain in force (the register's nominal dB: FM's or the PCM path's, whichever plays), and `board.vol_step`, the volume step it follows |
+| To listen for | Steps rising evenly from a quiet step 1, FM and DMR as loud at the same step, squelch tail and clicks at open and close, CTCSS or DCS leaking at +12 dB, a second de-emphasis (main chip and modem both), FM to DMR and back, the amplifier hang, each speaker route |
 
 Switching the amplifier on (PTA24 low) pops, whatever the order of the other speaker pins (measured). So the board
 gives the radio core an amplifier hang (`hal_audio_t.speaker_warm`, `speaker_hang_s` 5 s, `radio-features.md` 4):
@@ -208,7 +258,18 @@ The firmware reads register 0 of each chip at boot and writes the letters into i
 
 The debug link's CHIP_REG ([debuglink.md 3.24](debuglink.md#324-chip_reg)) reaches the main transceiver as chip 0 and
 the LO as chip 1, page 0, registers 0x00-0x7F: `rfoundry_debug.py reg 0 0x0C` reads the main chip's squelch and
-sub-audio status.
+sub-audio status. For bench work on the audio path it also reaches:
+
+| Chip | Page, register | What |
+|---|---|---|
+| 2 | offset >> 8, offset & 0xFF | An HR_C7000 register at byte offset 0x060-0x5FC, a multiple of 4 (`modem-hrc7000.md`). The interrupt list, mask and clear words (0x398-0x3B3) are refused. No write while the radio transmits (`hrc7000_bench_reg`) |
+| 3 | 0, 0x00-0x3F | An HR_C7000 codec byte register: CR_DAC 0x0D, GCR_DACL 0x1F (the line out gain) |
+| 4 | 0, pin 0-95 | A SoC pin's level, 0 or 1 (PTA15 = 0x0F, PTB14 = 0x2E, PTC18 = 0x52). Only an output can be written (`hrc_bench_pin`). Never written: the TX supplies (PTA27, PTB2), the TX switches (PTA26, PTB3), the RX supply (PTA23), the RF bus (PTB16, PTB24, PTB25, PTC20) and the power latch (PTB13) |
+| 4 | 1, bit 0-95 | IO mux bit n x 32 + b of IO_DIPLEX0..2, 1 = GPIO (`hrc_bench_mux`). Any bit reads; only bits 17 and 18 (the pads of PTA15 and PTA16) can be written |
+
+Chip 4 changes a pin under the same interrupt lock as the radio's own pin changes. A word write through the SoC form
+could undo a bit-banged RF bus edge in the same bank. No chip 4 write is taken while the radio transmits. No driver follows a poke: the radio's next set-up of the
+register or pin puts its own value back.
 
 ### 4.3 BK4819 registers (address: value, in order)
 
@@ -255,6 +316,12 @@ pair and the TX center go to the C7000 modem's DMR registers, and the modem is n
 (4.1), so analog deviation on this board comes from the chip's own registers: 0x40 (written before each transmission,
 0x34D0 or 0x34A8 with a sub-audio tone), microphone gain 0x7D = 0xE34A, the same for 12.5 and 25 kHz (unverified).
 
+The Mic input setting (`hal_radio_t.mic_input`, 1 dB a step) moves the microphone gain on both paths, at once in any
+mode: FM through the main chip's own gain, digital voice through the modem's ADC (GCR_ADCL, 11 dB at step 0, written
+again at each DMR entry). On a BK4819 main chip a step is two of 0x7D bits 4:0 (0.5 dB each by the datasheet, level 10
+at step 0, held in 0..31). On an FD6818 a step is one of page 1 0x17 bits 13:8 (level 48 at step 0, held in 0..63); its
+dB per step is not measured. Host tested (`superhetTest`); untested on a radio.
+
 TX on f (the order the radio's firmware uses; RadioFoundry differs where noted):
 
 | Step | Action |
@@ -281,7 +348,8 @@ steps. `DB25D_TX_DRIVE_PCT` defaults to 100 (the page's value, the PA measured w
 Five power levels: 2 ("L") is table 0x056 and 4 ("H") table 0x045. Levels 0 and 1 are 75 % and 87 % of the low
 table's drive, level 3 is halfway between the tables. Drafts, to be set with a wattmeter
 ([power-calibration.md](../testing/power-calibration.md)). On the SDR bench at 445 MHz (DMR bursts, relative to "L",
-drive 999): drive 750 gave -12.9 dB and 600 gave -21.9 dB. Level 1 and level 3 are not measured.
+drive 999): drive 750 gave -12.9 dB and 600 gave -21.9 dB. Level 1 and level 3 are not measured. Power tuning (6.7)
+changes the two tables' values, and the levels follow them.
 
 **FM TX tone** (`tx_tone` / `tx_tone_key`: the 1750 Hz burst, roger beep, CW ID, a test tone). Single tone, in TX
 with the main chip at 0xC3FE:
@@ -358,7 +426,7 @@ RadioFoundry (`bk4819_dmr_rx_enter`, `db25d_dmr_enter`, tests/host/bk4819Test.c)
 | AF gain | `DB25D_DMR_AF_GAIN` (default 4) over the 0xB174 word, whatever the volume step. A volume of 0 entering DMR left the modem with no input before this |
 | AF output | 0x47 = 0x6143 for as long as the radio is in DMR |
 | RF_MODE | `DB25D_DMR_RF_MODE` (default 0x034C9860), written after the DMR entry |
-| PTC18 | Low in DMR, high in FM; `DB25D_DMR_SPK_SWITCH=1` keeps it high |
+| PTC18 | Low in DMR and in FM (high in FM with `DB25D_FM_LINE_OUT=0`); `DB25D_DMR_SPK_SWITCH=1` keeps it high |
 | Speaker in DMR | The PCM stream (`db25d_speaker_pcm`, from the modem's playback callback) turns the amplifier on and PTC18 low, as `audio()` does for an open squelch. The radio core never opens the squelch path for DMR voice, so before this every call played into a muted amplifier; beeps went silent the same way |
 | Voice-access slot | `HRC7000_RX_NEXT_SLOT_XOR=0` (the driver's default since 2026-10-22; it was 1): the flag (modem-hrc7000.md 5.3) belongs on the slot LAYER2_STATUS b30 shows at this board's RX timeslot interrupt. With 1 the chip never wrote received voice to its voice RAM: every frame was the same stale bytes, decoded to silence (peak 6 of 32767) with every counter clean. With 0, bench speech decodes with peaks near 16,000 (measured, 2026-10-17) |
 
@@ -644,10 +712,13 @@ writes 0x3C, 0x3D, 0x40, 0x1A, 0x2A:
 FD6818 and 0x7813 LOs end their init with 0x40 = 0, 0x51 = 0x1050, 0x73 = 0x4E52, 0x28 = 0x003F, GPIO3 and GPIO4 low.
 The AT1141's GPIO3 is the same RX band flag. The 2022 builds use 0xC1FE for an LO's output and 0xC3FE for a tone.
 
-**Sub-audio detect.** The FD6818 has no found bits in 0x0C. The vendor firmware routes the code stream to GPIO0 (output
-select 5), which reaches PTB27, and decodes it in software. RadioFoundry selects the chip's own compare result instead
-(output select 4) and reads PTB27 as the tone-heard flag (`PIN_RF_CSS`): high = the tone or code set for receive is
-heard (untested).
+**Sub-audio detect.** The FD6818 has no found bits in 0x0C. GPIO0 reaches PTB27 and GPIO6 PTB26. RadioFoundry sets
+GPIO0 to the chip's compare result (output select 4, `PIN_RF_CSS`: high = the tone or code set for receive is heard)
+and GPIO6 to the chip's squelch (output select 2, `PIN_RF_SQ`: high = open). The compare holds a match after the
+carrier and through the next one, whatever its tone, until the sub-audio set is written again. A match therefore
+counts only with PTB26 high, and the driver writes the set again when it finds PTB26 low with PTB27 high
+(`fd6818sh_rx_tone_gate`, [gotchas](gotchas.md) 3.20). Without that, one match left the tone squelch open on every
+later carrier and on noise. Untested on an FD6818 DB25-D.
 
 **PA gain.** 0x09B (6.3) holds the FD6818's PA gain per point. The value for a frequency is the entry of the last
 calibration point at or below it (point 1's below the first), not interpolated, capped at 15. The BK4819 batch doesn't
@@ -832,6 +903,7 @@ Logical map (the core's `storage_map_t`, [settings-store.md](settings-store.md))
 | Open-firmware codeplug, EEPROM part | 0x000000 | 64 KB |
 | Settings ring | 0x011000 | 32 KB |
 | Sector journal | 0x019000 | 4 KB |
+| Power tuning (6.7) | 0x01E000 | 4 KB |
 | Open-firmware codeplug, flash part | 0x020000 | 1 MB |
 | Native codeplug | 0x120000 | 1 MB |
 | Staging | 0x220000 | 256 KB |
@@ -867,6 +939,29 @@ The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-15, after the
 | `nst st<status>` | Without storage, line 13 shows this instead: the mount status (0 never mounted, no NAND; 2 bad set-up; 3 foreign data) |
 | `nst t<torn> r<retired> #<seq>` | Torn pages the mount set aside, blocks retired this session, the next sequence number |
 | `set <state> #<seq> s<saves> f<failures>` | Where the settings came from (`ram`, `dflt`, `load`, `upgr`, `frgn`), the settings record's sequence, saves and failed saves this session |
+### 6.7 Power tuning
+
+`CONFIG_PA_TUNE`, `boards/db25d/pa_tune_db25d.c`, [debuglink.md](debuglink.md) 3.31. A person can set their own DAC
+value for either of the page's two PA tables (6.3) at any of its points: 32 values, 2 x 8 per band. The five power
+levels are then made from the rows in force, the same way (4.4), so no level is fixed. The page
+in NAND block 20 and its copy in program flash are never written.
+
+| What | Value |
+|---|---|
+| Rows | low (table 0x056, "L"), high (table 0x045, "H"), lowest drive first |
+| Points | the page's eight points per band (6.2) |
+| Unit | DAC B counts at the top of the ramp, before `DB25D_TX_DRIVE_PCT` |
+| Range | 1 to the band's cap |
+| Cap | `DB25D_PA_TUNE_MAX_VHF` / `DB25D_PA_TUNE_MAX_UHF`; while that is 0, the highest value of the band's high row on the page. So a tuning cannot drive harder than the page's top level |
+| Check at set | every value in range, and with the page's values where none is set, low under high at every point. Else the radio stores nothing |
+| Storage | the power tuning sector at 0x01E000 (6.6): 72-byte records, `DBP1`, the 64 bytes (VHF low, VHF high, UHF low, UHF high, 8 x u16 little endian each; 0 = the page's value), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and the page's rows apply. PATUNE INFO says `ignored` |
+| Without a page | the band's range is empty and nothing is stored; the radio refuses to transmit as before |
+| Without storage | (`CONFIG_NAND_STORAGE` off, or the mount failed) nothing is loaded and a store fails |
+| Back to factory | an all-zero record |
+
+The cap is a draft: no wattmeter session has set it yet. Set it per band from the measurements of
+[power-calibration.md](../testing/power-calibration.md), never above the PA's rating.
 
 ## 7. PC link, update and recovery
 
@@ -1058,7 +1153,7 @@ State on a radio:
 | TX | Analog FM (4.4) and DMR (4.5), both measured on the SDR bench with the frequency trim of 4.6. Refused without a valid calibration page or outside the bands. The diagnostics page shows the PA drive for the tuned frequency, low / high |
 | Display | `st7735` on a 4-wire serial bus: SPI2 or bit-banged, chosen by the ADC 2 strap |
 | Power | No battery (`CAP_NO_BATTERY`): a mobile on a fixed 13.8 V supply with no supply reading (3.3). The core shows no battery icon, percentage, Battery saver or Low battery warning setting, and has no battery monitor, so it never warns or refuses to transmit for the battery. `hal_power_t` has no `battery_mv` or `battery_pct`. The diagnostics page shows the raw ADC channels |
-| Keys | Matrix and encoder positions checked on the radio. VOL/SQL is `ACT_VOLUME`: the volume screen, then the encoder (`radio-features.md` 4.2) |
+| Keys | Matrix and encoder positions checked on the radio. VOL/SQL is the fifth side key (`board.side_keys`, after Mic P5, so the earlier keys keep their slots): its press is `ACT_SELECTOR_TOGGLE` (the knob's next job, `ui.md`), its long press `ACT_VOLUME` (the volume screen, then the encoder, `radio-features.md` 4.2; with the knob on Volume, the lend to Channels). Both can be set in Settings > Keys. P2 and P1 (CONTEXT and QUICK) are home keys after it (roles 5 and 6, `ui.md` 3.1): programmable on Home only. Untested on the radio |
 | Volume | No knob (`hal_power_t.volume()` is -1): the stored step (0..16) goes to `hal_radio_t.volume()` and sets the BK4819 AF DAC gain (3.3) for FM and the HR_C7000 line out gain for DMR voice and beeps; the debug link sets it too (op 30). Checked on the radio in FM: the steps change the level and step 0 is silent. DMR: not yet checked on the radio |
 | Storage | `CONFIG_NAND_STORAGE` (on): settings kept in NAND blocks 1920-1951 through `drivers/flash/nand_sectors` (6.6). On the owner's radio the region mounted clean (no foreign data, no bad blocks) and the VFO frequency survived a chip reset |
 | Codeplug over the cable | `CONFIG_CPS_OPENFW` (on): the open-firmware CPS on the host link (UART1, 115200) over the codeplug areas of 6.6, at the STM32 radios' addresses (EEPROM part at 0, flash part at 0x20000, no `--offset`). Radio info reports type 6; no MCU ROM or flash security register area; no calibration window. `tools/cps_client.py --port /dev/ttyUSB1 read / write / verify`, qdmr should work as well (not tried). The channels and zones come from the stored codeplug (`core/codeplug`), which the radio re-reads at the end of a session. Host-tested on a simulated NAND with power cuts; read, write and verify run on the owner's radio (read 63 s, write 76 s). `CONFIG_APRS_RX` and `CONFIG_APRS_IGATE` are off (no FM receive PCM on this radio) |

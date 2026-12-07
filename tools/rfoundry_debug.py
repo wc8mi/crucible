@@ -16,7 +16,7 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ, power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf|m17
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf|m17|dstar
                                                 the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
@@ -27,7 +27,7 @@
                                                 the YSF DG-IDs (CONFIG_YSF; RAM only, view section ysf)
     rfoundry_debug.py radio m17 [can=N] [any=0|1] [dst=CALL|ALL]
                                                 the M17 settings (CONFIG_M17; RAM only, view section m17)
-    rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
+    rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..volume.max) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
     rfoundry_debug.py chip                           chip ID, flash size, UID, option bytes (RDP, write protection)
     rfoundry_debug.py dump --addr A --len N -o F     read flash or another readable window to a file (debuglink.md 3.10)
@@ -113,6 +113,9 @@ AIR = 0x24                          # the air interface on the bench (CONFIG_AIR
 AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
+PATUNE = 0x29                       # transmit power tuning (CONFIG_PA_TUNE; docs/spec/debuglink.md 3.31)
+PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_ROW, PATUNE_OP_CLEAR, PATUNE_OP_COMMIT = range(5)
+PATUNE_NONE = 0xFFFF
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
@@ -213,7 +216,9 @@ SHOT_HDR = 28           # its reply bytes before the palette, status included
 ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "green": 5, "back": 6, "exit": 6,
            "red": 6, "quick": 7, "star": 7, "context": 8, "hash": 8, "ptt": 19, "monitor": 20, "tt": 21,
            "talk_target": 21, "emergency": 22, "enc": 23, "user1": 24, "user2": 25, "user3": 26, "user4": 27,
-           "vfo_toggle": 37, "select_ab": 48}
+           "volume": 36, "vfo_toggle": 37, "select_ab": 49, "knob_zone": 50,
+           "selector_toggle": 51, "satellite": 52, "tg_next": 53, "tg_prev": 54, "say_again": 55,
+           "say_status": 56, "monitor_hold": 57}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
@@ -221,7 +226,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf",
-                 "m17", "txmic", "scan", "dmrip"]
+                 "m17", "txmic", "scan", "dstar", "vprompt", "hotspot_air", "dmrip"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -250,9 +255,10 @@ OP_YSF = 44
 OP_M17_BENCH = 45
 OP_M17 = 46
 OP_SUBTONE_TX = 47
+OP_VOICE_SAY = 120                  # Crucible's ops start at 120
 SUBTONE_SOURCES = {"default": 0, "chip": 1, "pwm": 2}  # hal_radio_t.tx_subtone_src, RADIO op 47
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5, "dstar": 6}
 YSF_VOICES = {"dn": 0, "vw": 1, "vd1": 2}  # ysf_cp_voice_t, RADIO op 44
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
@@ -276,7 +282,9 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38}
+            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "mdc_id": 120, "mdc_when": 121, "mdc_roger": 122,
+            "voice_level": 123, "voice_phonetic": 124,
+            "tone_hold": 125, "sql_floor_vhf": 126, "sql_floor_uhf": 127}
 
 
 class DebugLinkError(Exception):
@@ -370,7 +378,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "patune": ("show",), "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -787,6 +795,33 @@ class DebugLink:
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
         self.request(HWOPT, bytes([HWOPT_OP_SET, option, choice]))
+
+    # ── transmit power tuning (CONFIG_PA_TUNE, docs/spec/debuglink.md 3.31) ──
+    def patune_info(self):
+        """The tuning's description: {unit, rows: [names], levels, bands: [{name, hz: [...], min, max, ignored, unused}]}.
+        Raises DebugLinkError (status 4) on a radio without tuning."""
+        kv = parse_kv(self.request(PATUNE, bytes([PATUNE_OP_INFO]))[1].decode("ascii", "replace"))
+        return patune_info_parse(kv)
+
+    def patune_get(self, band, info):
+        """A band's values: {factory, own, levels}, each a list of rows (levels: of power levels) of one value per
+        point; None where there is none (no own value: the factory's applies; a level that can't transmit there)"""
+        data = self.request(PATUNE, bytes([PATUNE_OP_GET, band]))[1]
+        return patune_get_parse(data, len(info["rows"]), info["levels"], len(info["bands"][band]["hz"]))
+
+    def patune_set(self, band, values, rows):
+        """Store a band's own values, row-major (rows x points; None: the factory value). A band is bigger than a
+        request, so each row goes on its own and COMMIT stores them all at once. Raises DebugLinkError (status 2) for
+        a value out of range or rows that don't rise, (status 7) while transmitting or when it can't be stored."""
+        points = len(values) // rows
+        for r in range(rows):
+            self.request(PATUNE, bytes([PATUNE_OP_ROW, band, r]) + b"".join(
+                struct.pack("<H", PATUNE_NONE if v is None else v) for v in values[r * points:(r + 1) * points]))
+        self.request(PATUNE, bytes([PATUNE_OP_COMMIT, band]))
+
+    def patune_clear(self):
+        """Remove every own value: back to the factory values"""
+        self.request(PATUNE, bytes([PATUNE_OP_CLEAR]))
 
     # ── the air interface (CONFIG_AIR_RAW, docs/spec/debuglink.md 3.28) ──
     def air_status(self):
@@ -1438,7 +1473,7 @@ class DebugLink:
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf" / "m17"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf" / "m17" / "dstar"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -1626,7 +1661,7 @@ class DebugLink:
     def tx_drive(self, drive=0):
         """The PA drive of the next transmission (RADIO op 36; power calibration), in the board's own units, in place of
         its power level's; it lasts until that transmission ends. 0: the level's again. Set it before key-up. The core
-        view's tx_drive lists each level's drive. Raises DebugLinkError over the board's limit or without the hook."""
+        view's tx_drive (power section) lists each level's drive. Raises DebugLinkError over the board's limit or without the hook."""
         self.radio(OP_TX_DRIVE, struct.pack("<H", int(drive)))
 
     def subtone_tx(self, source="default", level=0, flip_dcs=False):
@@ -1638,13 +1673,27 @@ class DebugLink:
         src = SUBTONE_SOURCES[source] if isinstance(source, str) else int(source)
         self.radio(OP_SUBTONE_TX, struct.pack("<BBB", src, int(level), 1 if flip_dcs else 0))
 
+    def voice_say(self, what):
+        """A voice prompt (RADIO op 120; docs/spec/voice-prompts.md 10): "again", "status", or a key, played as from
+        the key actions at any Voice prompts level. A VOICE_ key is hashed as its name; anything else is taken as the
+        English of a screen text (the clip of a TR key). The vprompt view shows the result. Raises DebugLinkError
+        without CONFIG_VOICE_PROMPTS."""
+        if what in ("again", "status"):
+            self.radio(OP_VOICE_SAY, struct.pack("<B", 0 if what == "again" else 1))
+            return
+        h = 0x811C9DC5
+        for b in what.encode("utf-8"):
+            h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+        self.radio(OP_VOICE_SAY, struct.pack("<BI", 2, h))
+
     def pa_keyup(self, dead_pm=None, knee_us=None, slope_us=None, window_us=None, settle_us=None, pa_us=None,
-                 ease_pm=0):
+                 ease_pm=0, lift_pm=0):
         """The DMR PA key-up constants (RADIO op 37; docs/spec/pa-keyup.md), RAM only, from the next key-up: the dead
         zone (1/1000 of the calibration's anchor drive), the knee and the slope (us), the window (the earliest start
         before the first symbol), the boost's end before it (settle), the PA's point and the fastest approach (ease_pm,
-        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six). No arguments: the board's
-        again. The core view shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
+        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six) and a
+        boost's least drive (lift_pm, 1/1000 of the anchor; 0: none, and then not sent). No arguments: the board's
+        again. The power view section shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
         the highest drive) and the last key-up (pa_keyup.last: boost, drive, the boost's, PA's and drive's points in
         us, then the top drive and the anchor it was planned against). Raises DebugLinkError out of range or on a
         radio without it."""
@@ -1654,7 +1703,7 @@ class DebugLink:
             return
         if any(x is None for x in v):
             raise ValueError("pa_keyup: the six values, or none")
-        v = v + (ease_pm,) if ease_pm else v
+        v = v + (ease_pm, lift_pm) if lift_pm else v + (ease_pm,) if ease_pm else v
         self.radio(OP_PA_KEYUP, struct.pack(f"<{len(v)}H", *(int(x) for x in v)))
 
     def pa_sweep(self, start, step, count, on_ms, off_ms, ceiling=100, mark_ms=0):
@@ -1672,7 +1721,8 @@ class DebugLink:
     def pa_keyrun(self, drives, key_ms, gap_ms, constants=None, reattach=False, restart=False):
         """One PA key run (RADIO op 40; docs/spec/pa-keyup.md 7): the radio keys DMR on its channel once per drive, for
         key_ms each with gap_ms between, by itself: the link is quiet until it is done, for a radio whose own RF upsets
-        its USB link. constants: the seven key-up constants set first (as pa_keyup), or None to keep the ones it has.
+        its USB link. constants: the key-up constants set first (as pa_keyup: six to eight; an eighth, lift_pm, only
+        when not 0), or None to keep the ones it has.
         reattach: after the reply the radio's USB port leaves the bus and comes back (what a replug does), for a host
         that gave up on the port while the radio transmitted; the link is then closed here, and the caller opens it
         again and reads pa_keyrun.last itself. restart: the radio restarts after the reply instead (a USB controller
@@ -1682,11 +1732,14 @@ class DebugLink:
         drives = [int(d) for d in drives]
         if not drives or len(drives) > (PA_KEYRUN_MAX if constants is not None else 28):
             raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX} drives with the constants, 28 without")
-        flags = (1 if constants is not None else 0) | (2 if reattach else 0) | (4 if restart else 0)
+        c = [int(x) for x in constants] + [0] * (8 - len(constants)) if constants is not None else None
+        lift = c is not None and c[7] != 0
+        if lift and len(drives) > PA_KEYRUN_MAX - 1:
+            raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX - 1} drives with a lift")
+        flags = (1 if c is not None else 0) | (2 if reattach else 0) | (4 if restart else 0) | (8 if lift else 0)
         args = struct.pack("<HHBB", int(key_ms), int(gap_ms), flags, len(drives))
-        if constants is not None:
-            c = [int(x) for x in constants] + [0] * (7 - len(constants))
-            args += struct.pack("<7H", *c[:7])
+        if c is not None:
+            args += struct.pack("<7H", *c[:7]) + (struct.pack("<H", c[7]) if lift else b"")
         args += struct.pack(f"<{len(drives)}H", *drives)
         run_s = len(drives) * (key_ms + gap_ms + 1000) / 1000.0
         self.request(RADIO, bytes([OP_PA_KEYRUN]) + args, timeout=self.timeout + run_s)
@@ -2403,6 +2456,10 @@ def cmd_radio(link, a):
         flip = "flip" in rest
         nums = [a for a in rest if a != "flip"]
         link.subtone_tx(args[0], int(nums[0], 0) if nums else 0, flip)
+    elif op == "say":                 # say again|status|KEY (a voice prompt, as from the key actions)
+        if not args:
+            raise SystemExit("say again|status|KEY")
+        link.voice_say(" ".join(args))
     elif op == "pa-keyrun":           # pa-keyrun KEY_MS GAP_MS DRIVE... (keys DMR itself, the board's constants)
         if len(args) < 3:
             raise SystemExit("pa-keyrun KEY_MS GAP_MS DRIVE...")
@@ -2410,8 +2467,8 @@ def cmd_radio(link, a):
     elif op == "pa-sweep":            # pa-sweep START STEP COUNT ON_MS OFF_MS [CEILING_PCT] [MARK_MS] (keys FM itself)
         runs = link.pa_sweep_grid(*[num(i) for i in range(len(args))])
         print("points", sum(n for _, n in runs), "sweeps", " ".join(f"{d}:{n}" for d, n in runs))
-    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM]|default (RAM only)
-        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(7 if len(args) > 6 else 6)]))
+    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM [LIFT_PM]]|default (RAM only)
+        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(min(max(len(args), 6), 8))]))
     elif op == "set":                 # set NAME VALUE
         link.setting(args[0], num(1))
     elif op == "usb":                 # usb network|serial
@@ -2959,6 +3016,84 @@ def cmd_watchdog(link, a):
                 print(f"{k}={v}")
 
 
+def patune_info_parse(kv):
+    rows = int(kv.get("patune.rows", "0"))
+    bands = []
+    for b in range(int(kv.get("patune.bands", "0"))):
+        hz = kv.get(f"patune.{b}.hz", "")
+        bands.append({"name": kv.get(f"patune.{b}.name", ""), "hz": [int(x) for x in hz.split("|") if x],
+                      "min": int(kv.get(f"patune.{b}.min", "0")), "max": int(kv.get(f"patune.{b}.max", "0")),
+                      "ignored": kv.get(f"patune.{b}.ignored") == "1",
+                      "first_min": int(kv.get(f"patune.{b}.first_min", "0")),
+                      "unused": [int(x) for x in kv.get(f"patune.{b}.unused", "").split("|") if x]})
+    return {"unit": kv.get("patune.unit", ""), "rows": [kv.get(f"patune.row.{r}.name", "") for r in range(rows)],
+            "levels": int(kv.get("patune.levels", "0")), "bands": bands,
+            "fixed": [int(x) for x in kv.get("patune.fixed", "").split("|") if x]}
+
+
+def patune_get_parse(data, rows, levels, points):
+    v = [None if x == PATUNE_NONE else x for x in struct.unpack(f"<{len(data) // 2}H", data[:len(data) // 2 * 2])]
+    if len(v) != (2 * rows + levels) * points:
+        raise DebugLinkError(f"patune: {len(v)} values, expected {(2 * rows + levels) * points}")
+    table = [v[i:i + points] for i in range(0, len(v), points)]
+    return {"factory": table[:rows], "own": table[rows:2 * rows], "levels": table[2 * rows:]}
+
+
+def patune_band(info, name):
+    names = [b["name"].lower() for b in info["bands"]]
+    if name.isdigit() and int(name) < len(names):
+        return int(name)
+    if name.lower() in names:
+        return names.index(name.lower())
+    raise DebugLinkError(f"patune: no band {name!r}; the bands are {', '.join(b['name'] for b in info['bands'])}")
+
+
+def cmd_patune(link, a):
+    info = link.patune_info()
+    if a.op == "clear":
+        link.patune_clear()
+        print("power tuning removed: the factory values apply")
+        return 0
+    if a.op == "set":
+        # BAND, then ROW POINT VALUE triples; VALUE "factory" removes an own value. The band's other own values stay
+        if len(a.args) < 4 or (len(a.args) - 1) % 3:
+            print("patune set: BAND then ROW POINT VALUE ... (VALUE a number or 'factory')", file=sys.stderr)
+            return 2
+        b = patune_band(info, a.args[0])
+        cur = link.patune_get(b, info)
+        own = [list(r) for r in cur["own"]]
+        for i in range(1, len(a.args), 3):
+            r, p, v = int(a.args[i]), int(a.args[i + 1]), a.args[i + 2]
+            if r in info["bands"][b]["unused"] and v != "factory":
+                print(f"patune set: no level uses row {r} ({info['rows'][r]}) on {info['bands'][b]['name']}",
+                      file=sys.stderr)
+                return 2
+            own[r][p] = None if v == "factory" else int(v)
+        link.patune_set(b, [v for row in own for v in row], len(own))
+        print(f"{info['bands'][b]['name']}: stored")
+        return 0
+    out = {"info": info, "bands": [link.patune_get(b, info) for b in range(len(info["bands"]))]}
+    if a.json:
+        print(json.dumps(out, indent=1))
+        return 0
+    print(f"unit: {info['unit']}; rows: {', '.join(info['rows'])} (the factory's names, not measured power)")
+    if info["fixed"]:
+        print(f"levels {', '.join(str(l + 1) for l in info['fixed'])}: a fixed drive, not made from the rows")
+    for b, band in enumerate(info["bands"]):
+        v = out["bands"][b]
+        print(f"\n{band['name']} ({band['min']}-{band['max']})" + ("  IGNORED: the factory values apply" if band["ignored"] else ""))
+        if band["unused"]:
+            print(f"rows {', '.join(info['rows'][r] for r in band['unused'])}: no level uses them, so they can't be set")
+        print("MHz      " + "".join(f"{r:>12}" for r in info["rows"]))
+        for p, hz in enumerate(band["hz"]):
+            cells = []
+            for r in range(len(info["rows"])):
+                f, o = v["factory"][r][p], v["own"][r][p]
+                cells.append(f"{'-' if f is None else f:>5}" + (f" > {o:<4}" if o is not None else "       "))
+            print(f"{hz / 1e6:<9.3f}" + "".join(cells))
+    return 0
+
+
 def cmd_hwopt(link, a):
     opts = link.hwopts()
     if a.option is not None:
@@ -3221,8 +3356,44 @@ def self_test():
         check(changes_radio(reboot) and not changes_radio(view) and changes_radio(ap_(cmd="ptt")) and
               changes_radio(ap_(cmd="crash", op="test")) and not changes_radio(ap_(cmd="crash", op="show")) and
               changes_radio(ap_(cmd="hwopt", option="x", choice="V4")) and not changes_radio(ap_(cmd="hwopt", option=None, choice=None)) and
-              changes_radio(ap_(cmd="reg", chip=1, reg=2, value=3)) and not changes_radio(ap_(cmd="reg", chip=1, reg=2, value=None)),
+              changes_radio(ap_(cmd="reg", chip=1, reg=2, value=3)) and not changes_radio(ap_(cmd="reg", chip=1, reg=2, value=None)) and
+              changes_radio(ap_(cmd="patune", op="set")) and changes_radio(ap_(cmd="patune", op="clear")) and
+              not changes_radio(ap_(cmd="patune", op="show")),
               "restart and write commands told from reads")
+        info = patune_info_parse(parse_kv("patune.unit=drive step\npatune.rows=2\npatune.levels=1\npatune.bands=1\n"
+                                          "patune.row.0.name=5 W\npatune.row.1.name=40 W\npatune.0.name=UHF\n"
+                                          "patune.0.points=2\npatune.0.hz=400000000|410000000\npatune.0.min=28\n"
+                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\npatune.0.unused=0\n"
+                                          "patune.fixed=0|1\n"))
+        vals = patune_get_parse(struct.pack("<10H", 65, 66, 119, 120, 70, PATUNE_NONE, PATUNE_NONE, PATUNE_NONE, 1040,
+                                            PATUNE_NONE), 2, 1, 2)
+        check(info["rows"] == ["5 W", "40 W"] and info["bands"][0]["hz"] == [400000000, 410000000] and
+              info["bands"][0]["ignored"] and info["bands"][0]["first_min"] == 29 and info["bands"][0]["unused"] == [0] and
+              patune_band(info, "uhf") == 0 and info["fixed"] == [0, 1] and
+              vals == {"factory": [[65, 66], [119, 120]], "own": [[70, None], [None, None]], "levels": [[1040, None]]},
+              "power tuning description and values parsed")
+
+        class PatuneFake:
+            """Takes requests as the radio does: none over REQ_MAX"""
+            def __init__(self):
+                self.sent = []
+
+            def request(self, cmd, payload=b""):
+                if len(payload) > REQ_MAX:
+                    raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
+                self.sent.append((cmd, bytes(payload)))
+                return 0, b""
+        fake = PatuneFake()
+        uhf = [None] * 36
+        uhf[2 * 9 + 4], uhf[2 * 9 + 5] = 84, 92
+        DebugLink.patune_set(fake, 0, uhf, 4)
+        rows = [p for c, p in fake.sent if p[0] == PATUNE_OP_ROW]
+        check(len(fake.sent) == 5 and all(c == PATUNE for c, _ in fake.sent) and len(rows) == 4 and
+              all(len(p) == 3 + 2 * 9 for p in rows) and rows[2][:3] == bytes([PATUNE_OP_ROW, 0, 2]) and
+              struct.unpack_from("<9H", rows[2], 3)[4:6] == (84, 92) and
+              struct.unpack_from("<H", rows[0], 3)[0] == PATUNE_NONE and
+              fake.sent[-1][1] == bytes([PATUNE_OP_COMMIT, 0]),
+              "power tuning SET goes a row a request (within the request limit), then COMMIT")
         try:
             pick_port(None, True)
             refused = False
@@ -3327,7 +3498,7 @@ def main(argv=None):
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
-                                  "m17", "m17-bench", "roam", "subtone-tx"])
+                                  "m17", "m17-bench", "roam", "subtone-tx", "say"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",
@@ -3366,6 +3537,11 @@ def main(argv=None):
     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
+    p = sub.add_parser("patune", help="transmit power tuning: show, set BAND ROW POINT VALUE ..., clear "
+                       "(docs/spec/debuglink.md 3.31). A wrong value can damage the PA: read docs first")
+    p.add_argument("op", nargs="?", default="show", choices=["show", "set", "clear"])
+    p.add_argument("args", nargs="*")
+    p.add_argument("--json", action="store_true", help="show: the description and values as JSON")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
@@ -3499,6 +3675,8 @@ def main(argv=None):
                 return cmd_watchdog(link, a)
             elif a.cmd == "hwopt":
                 return cmd_hwopt(link, a)
+            elif a.cmd == "patune":
+                return cmd_patune(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
             elif a.cmd == "air":

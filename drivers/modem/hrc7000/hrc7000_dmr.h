@@ -185,6 +185,7 @@ typedef struct {
 	uint8_t cc_cur;		// receive code; LOCAL_CC uses cfg.cc during TX
 	uint8_t emb_pending;	// bit n: embedded LC waiting for chip slot n
 	uint8_t emb_rx[2][9];
+	uint32_t emb_tick[2];	// the tick each one came in: older than EMB_FRESH_TICKS it is dropped, not handed over
 	// Transmit
 	uint8_t tx_state;
 	uint8_t tx_timing;

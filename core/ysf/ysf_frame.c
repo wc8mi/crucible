@@ -201,6 +201,24 @@ void ysf_fich_put(uint8_t *frame, const ysf_fich_t *f)
 	chan_put(&fich_ch, frame, in);
 }
 
+int ysf_fich_fi_peek(const uint8_t *hard)
+{
+	// The Golay words are systematic and the code starts in state 0: FI is the first two inputs, and the first two
+	// coded pairs depend on them alone
+	uint8_t got = 0;
+
+	for (uint16_t i = 0; i < 2; i++)
+		got = (uint8_t)(got << 2 | air_sym_get(hard, chan_sym(&fich_ch, chan_pos(&fich_ch, i))));
+	for (uint8_t fi = 0; fi < 4; fi++) {
+		uint8_t in = (uint8_t)(fi << 6), enc = 0;
+
+		fec_conv_encode(&code, &in, 2, &enc);
+		if ((enc >> 4) == got)
+			return fi;
+	}
+	return -1;
+}
+
 int ysf_fich_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, ysf_fich_t *f)
 {
 	uint8_t in[13] = { 0 }, b[6] = { 0 };

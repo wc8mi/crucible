@@ -6,7 +6,7 @@
 
 **English** · [简体中文](README.zh.md)
 
-**Experimental firmware for four DMR radios, by KF8S.** Crucible is a downstream build of
+**Experimental firmware for six DMR radios, by KF8S.** Crucible is a downstream build of
 [RadioFoundry](https://github.com/radiofoundry/radiofoundry): the same core, cut down to the radios we
 use and tuned the way we like them.
 
@@ -16,7 +16,7 @@ use and tuned the way we like them.
 
 ## What Crucible is
 
-- **A subset.** Six radios, listed below; two of them are experimental. Other radios RadioFoundry supports aren't
+- **A subset.** Six radios, listed below; one of them is experimental. Other radios RadioFoundry supports aren't
   built or tested here.
 - **Opinionated.** Features we want are on, some defaults differ, and changes run on our radios before they go
   anywhere else. What's different is in the [changelog](docs/kf8sfork/CHANGELOG.md).
@@ -38,12 +38,9 @@ use and tuned the way we like them.
 <!-- end generated -->
 
 > [!WARNING]
-> **Two radios are EXPERIMENTAL.** They get every release, but they have known problems. Install Crucible on one
-> only if you accept them. The flasher, the Codeplug Editor and the release notes mark them the same way.
->
-> - **Radioddity DB25-D PRO: experimental.** FM receive volume is low. Only the radio's own speaker works for now;
->   the speaker of the hand microphone does not.
-> - **Baofeng DM-36: experimental.** Still needs work in RadioFoundry. The speaker has a noticeable hiss.
+> **The Baofeng DM-36 is EXPERIMENTAL.** It gets every release, but it has known problems: it still needs work in
+> RadioFoundry, and the speaker has a noticeable hiss. Install Crucible on it only if you accept them. The flasher,
+> the Codeplug Editor and the release notes mark it the same way.
 
 The table is RadioFoundry's status: what was checked on air with RadioFoundry's firmware. Crucible's builds leave out
 the hotspot with its split duplex halves, single frequency repeating and zone sharing, to make room for YSF VW and M17

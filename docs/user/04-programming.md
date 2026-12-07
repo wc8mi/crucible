@@ -42,8 +42,9 @@ After a read, the editor says when a newer RadioFoundry release is out for the r
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)
 in a new tab and lets go of the radio's port, so the installer can connect. The codeplug and settings stay on the radio
 through the update. If the update changes the radio's power levels, the power picked in Settings, for the VFOs and for
-APRS goes back to the radio's default: check it before you transmit. A channel's power in the codeplug maps to the
-nearest new level.
+APRS goes back to the radio's default, or on a radio that maps its old levels, to the same or the next lower level:
+check it before you transmit. A channel's power in the codeplug maps to the nearest new level, or on such a radio the
+same or the next lower one ([radios](23-radios.md)).
 
 ### Programming several radios
 
@@ -93,7 +94,7 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 
 | Tab | Holds |
 |---|---|
-| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway |
+| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway, signaling tones, keys ([below](#keys)) |
 | Channels | Every channel. The pencil button opens the full form: FM, DMR, scan and power, location, single frequency repeater |
 | Zones | Zones and their channels |
 | Contacts | Talkgroups and private-call contacts |
@@ -127,6 +128,20 @@ either: the radio keeps its own unless the software writes them in RadioFoundry'
 The page keeps the working codeplug in the browser, so closing or reloading the page doesn't lose edits. **New** starts
 over.
 
+### Keys
+
+**Keys** on the Radio tab is Settings > Keys ([Settings](17-settings.md)): what each key the radio lets you assign
+does on a press and on a long press. **Default** keeps the key's own job. The rows are the keys of one radio, since
+every radio has its own: the radio connected, else the one the codeplug is made for, else the one picked above the
+table. A key marked **(on Home)** does its function on the Home screen only and keeps its own job elsewhere.
+
+Each list offers only what that radio's firmware has: a function its build leaves out, or one newer than its firmware,
+is not listed. A value the codeplug holds that the radio doesn't offer shows as "(not on this radio)" and stays until
+you change it; the radio reads it as Default. **All keys to Default** sets every key back in one step.
+
+Before a write, **Write to Radio** lists each key the write changes, with its old and new function. Keys set on the
+radio itself are in the codeplug too, so the next read shows them.
+
 ### Digital modes and systems
 
 Besides FM and DMR, a channel can be of another digital mode, such as a trunked system. The channel form's **Mode**
@@ -151,8 +166,8 @@ Per system:
 When the codeplug holds keys, **Save** as a codeplug file asks whether to include them;
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
-hold no systems or keys. A channel's **Mode** and its mode's own columns go into one (the YSF, NXDN and M17 columns
-below), but not which system it uses. Keep a codeplug file for them.
+hold no systems or keys. A channel's **Mode** and its mode's own columns go into one (the YSF, NXDN, M17 and D-STAR
+columns below), but not which system it uses. Keep a codeplug file for them.
 
 ### P25 and NXDN
 
@@ -271,7 +286,7 @@ Pick **YSF** in the channel form's **Mode** for YSF (C4FM DN voice). Using it on
 | Field | Meaning |
 |---|---|
 | TX DG-ID | DG-ID sent, 0-99 |
-| RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID |
+| RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID. Any other value also hears calls sent with DG-ID 0 or 127 |
 | Voice mode | How PTT sends: **DN** (V/D mode 2, the default), **VW** (Voice Wide, full rate) or **V/D 1** |
 | Deviation | **Wide** (the default) or **Narrow**. Use Narrow only where the system asks for it |
 
@@ -310,10 +325,34 @@ CSV files carry them as **M17 CAN**, **M17 Destination** (`ALL` for BROADCAST) a
 |---|---|
 | M17 callsign | The callsign M17 sends, up to 9 letters, digits, - and /. Blank: the YSF callsign, else the radio name's first word |
 
+### D-STAR
+
+Pick **D-STAR** in the channel form's **Mode** when the radio has D-STAR (the editor offers it only then). The block
+is the one the other D-STAR firmware for these radios writes, so a channel made in either editor reads in the other.
+
+**D-STAR channel:**
+
+| Field | Meaning |
+|---|---|
+| UR | Whom the call is for. Blank is everyone (CQCQCQ). The list offers E (echo test), I (repeater info) and U (unlink); type a reflector link such as `REF001CL` |
+| RPT1 | The repeater or hotspot and its module, such as `N0ABC B`. Blank for simplex |
+| RPT2 | Its gateway, such as `N0ABC G`. Set both RPT fields or neither |
+
+CSV files carry them as **D-STAR UR**, **D-STAR RPT1** and **D-STAR RPT2**. A file from the other editor
+(**D-STAR URCALL**, **RPT1**, **RPT2**) imports too.
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| MY callsign | Up to 8 letters, digits and /. Blank: the YSF callsign, when it fits in 8 characters |
+| Suffix | Up to 4 letters, digits and spaces sent after MY. Optional |
+| TX message | Up to 20 characters other radios show during your call. Sent once D-STAR transmit is in the firmware |
+| Show D-PRS position | Shows the position a caller sends. Off by default |
+
 ### A codeplug from another editor
 
-Another editor based on this one writes some channel modes this firmware doesn't run (AM, its own YSF and D-STAR, NXDN
-with AES). When the editor opens such a codeplug it says how many channels use them. Those channels show the mode
+Another editor based on this one writes some channel modes this firmware doesn't run (AM, its own YSF, NXDN with AES). When the editor opens such a codeplug it says how many channels use them. Those channels show the mode
 **?** and load as unsupported, on the radio too. Saving keeps their mode settings byte for byte. Pick another mode to
 make a channel usable here ([the rules](../spec/channel-modes.md#25-another-editors-layout)).
 
@@ -420,6 +459,7 @@ TFTP (USB network mode) and other CPS programs use the older format.
 | DMR ID database | Names for DMR IDs that aren't contacts, shown on the receive screen |
 | VFO A | Frequency and settings of the VFO, read after the next restart |
 | Boot text | The two lines on the boot screen |
+| Keys | Settings > Keys: each assignable key's press and long press ([Keys](#keys)) |
 
 The radio keeps every other part of the codeplug unchanged (boot image, DTMF contacts and so on), so the editor and
 qdmr read back what they wrote, but RadioFoundry doesn't act on those parts.
@@ -430,8 +470,9 @@ codeplug, so the next read shows them.
 The codeplug can't set these yet:
 
 - Privacy keys ([DMR](09-dmr.md#privacy)).
-- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The codeplug's
-  quick key assignments are ignored.
+- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. Settings >
+  Keys is the exception: it is kept in the codeplug ([Keys](#keys)). Another program's quick key assignments there are
+  ignored.
 - Emergency and text message format.
 - SFR settings, in qdmr. The Codeplug Editor sets them on each channel.
 

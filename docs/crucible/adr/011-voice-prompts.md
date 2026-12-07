@@ -7,7 +7,7 @@
 |---|---|
 | Status | Accepted (2026-12-03) |
 | Date | 2026-12-03 |
-| Target | 0.10.0 (was 0.9.0 until the releases moved up one for D-STAR, 2026-12-03) |
+| Target | 0.11.0 (previously 0.10.0 before the upstream sync release was scheduled) |
 | Decides | What the radio speaks, the phrase list and its keys, the pack format, where a pack is stored on each radio, how it is loaded, the codec, how callsigns are spoken, how prompts share the speaker with receive and stay off the air, the switch, and the text-to-speech source and its license |
 
 ## Context
@@ -157,7 +157,7 @@ A new `hal_flash_map_t` field pair, `voice_addr` and `voice_size`, as `satellite
 | DM-1701, MD-UV380, MD-9600 | 0xF40000, 768 KB | none: the range is free |
 | DM-36 | 0xE00000, 1 MiB | uses the reserved MiB under the native area |
 | DM-32 | 0xE00000, 1 MiB | `openfw_end` from 0xF00000 to 0xE00000, as on the DM-36. The ID database's room goes from about 7.2 MB to 6.2 MB, the DM-36's size. A measured 133,148-record database takes 3.6 MB in format N and about 1.45 MB in format C ([iddb-compact.md](../../spec/iddb-compact.md) 1); a format N database of more than about 220,000 records no longer fits and needs format C or fewer records. A stored database that runs past the new end fails the header check and must be loaded again; the flasher says so before it writes a pack |
-| DB25-D | none in 0.10.0 | `BOARD_NOT_WRITTEN` until a NAND block range is checked as unused on the owner's radio, read only, against the vendor firmware |
+| DB25-D | none in 0.11.0 | `BOARD_NOT_WRITTEN` until a NAND block range is checked as unused on the owner's radio, read only, against the vendor firmware |
 
 ### 6. How a pack is loaded
 
@@ -259,9 +259,9 @@ The owner took every recommended answer ("all recommended for the adrs").
 | 1. Voice | **af_heart** (graded A). Before the pack is final, the owner listens to the sample files through IMA at 8 kHz |
 | 2. Codec | **IMA ADPCM 4-bit with a trellis encoder.** Before the pack is final, the owner listens to the sample files. If the hiss is too much, G.726 32k is the next step at the same size |
 | 3. DM-32 space | Lower `openfw_end` to **0xE00000**, as the DM-36 |
-| 4. DB25-D | **`BOARD_NOT_WRITTEN` in 0.10.0**, and a card to read the NAND's block use on the owner's radio (read only) |
+| 4. DB25-D | **`BOARD_NOT_WRITTEN` in 0.11.0**, and a card to read the NAND's block use on the owner's radio (read only) |
 | 5. Callsign default | **Letters**, with Phonetic as a setting |
-| 6. Level 3's caller callsign | **In 0.10.0** |
+| 6. Level 3's caller callsign | **In 0.11.0** |
 | 7. Pack license | **CC0-1.0**, with credit (section 11). We ask the Mutara side to record the Kokoro model and voice in its THIRD_PARTY.md as checked for redistribution of output. If it cannot, this record says so |
 | 8. Turn-on key at power-on | **Decided in the plan:** the same key on every radio the keypads allow, tested blind |
 
@@ -278,7 +278,7 @@ Estimated with trimmed TTS at speed 1.0:
 | Name words, level 3 | about 30 | 12 | 48 |
 | **Total** | about 500 | 199 | **796** |
 
-That is over the 768 KB area. The phrase list for 0.10.0 therefore drops whole numbers 10-100 (91 clips, about 33 s:
+That is over the 768 KB area. The phrase list for 0.11.0 therefore drops whole numbers 10-100 (91 clips, about 33 s:
 numbers are read digit by digit, -132 KB) to land near 664 KB, and the tool's limit enforces it. Whole numbers come back if a later pack format
 adds a denser codec.
 
@@ -301,7 +301,7 @@ adds a denser codec.
 
 ## Consequences
 
-- A blind operator can use the menus and hear callsigns, on five of the six radios in 0.10.0.
+- A blind operator can use the menus and hear callsigns, on five of the six radios in 0.11.0.
 - A release gets one more asset per language (about 0.7 MB). The release build needs the voice server or kokoro-onnx.
 - The DM-32's ID database room shrinks by 1 MiB, to the DM-36's. A database stored there that runs past 0xE00000 must be
   loaded again, and a very large format N database needs format C.

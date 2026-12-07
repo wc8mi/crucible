@@ -1,6 +1,8 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
 // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
 #include <string.h>
@@ -23,6 +25,9 @@
 #endif
 #if CONFIG_M17
 #include "m17/m17_engine.h"	// why a call is not played (M17_DENY_*)
+#endif
+#if CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
+#include "position/maidenhead.h"	// a D-STAR caller's D-PRS position as a grid square
 #endif
 
 ui_layout_t ui_layout;
@@ -368,6 +373,11 @@ static uint8_t channel_power(const radio_view_t *v)
 	return v->ch.power >= board.power_count ? ui_default_power() : v->ch.power;
 }
 
+bool ui_power_temporary(const radio_view_t *v)
+{
+	return v->power != channel_power(v);
+}
+
 void ui_bands_text(char *out, size_t len, bool tx)
 {
 	sbuf_t b;
@@ -493,8 +503,10 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 }
 
 // The pill shows st instead of v->state: the hotspot screen shows what the hotspot does without a copy of the whole
-// view on the UI task's stack (the UI task's deepest path, stack check)
-static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name)
+// view on the UI task's stack (the UI task's deepest path, stack check). mode, when not NULL, is the mode word instead
+// of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR)
+static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name,
+		       const char *mode)
 {
 	ui_strip_draws++;
 	const ui_layout_t *L = &ui_layout;
@@ -626,7 +638,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	}
 	// Left side: the mode, and one mode word when there is room for it with a space either side. In dual watch the
 	// mode is the selected channel's (the tuned one alternates) and the word is DUAL
-	const char *mw = mode_word(v);
+	const char *mw = mode != NULL ? mode : mode_word(v);
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx)
 		mw = dual_mode_word(&s->dual.pane[s->dual.sel]);
@@ -634,6 +646,12 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (v->aprs_tx)
 		mw = "FM";
 	int lx = gfx_text(f, x, ty, mw, sfg);
+	// The knob steps zones (its job now: Settings > Keys > Knob, Selector toggle or Knob zones): first, so it shows
+	// beside any other word
+	if (s->knob == UI_KNOB_ZONE && strip_fits(f, lx, rx, TR(TOP_CHIP_ZONE, "ZONE")))
+		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ZONE, "ZONE"), swarn);
+	else if (CONFIG_DMR && s->knob == UI_KNOB_TALKGROUP && strip_fits(f, lx, rx, "TG"))
+		lx = gfx_text(f, lx + f->w, ty, "TG", swarn);
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
@@ -685,7 +703,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 
 int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name)
 {
-	return draw_top_as(v, v->state, s, prefix, name);
+	return draw_top_as(v, v->state, s, prefix, name, NULL);
 }
 
 // The prefix (dim when a name follows) and the name, centered on the screen and moved as little as needed to stay
@@ -1210,14 +1228,27 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	if (v->temporary)
 		avail -= L->medium->w;
 	const font_t *nf = L->large;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	const char *name = ui_channel_name(v);
+	if (gfx_text_width(nf, name) > avail)
 		nf = L->medium;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	if (gfx_text_width(nf, name) > avail)
 		nf = L->small;
-	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
+	gfx_text_fit(nf, name, avail, fit, sizeof fit);
 	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
 	if (v->temporary)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
+}
+
+// Where a channel's TX goes, after its RX frequency: a repeater's offset ("+600k"), or in a satellite session the
+// uplink itself after the arrow PTT shows ("\x82" 435.0036): a 290 MHz "offset" read as a fault (u128)
+static void sb_tx_after_rx(sbuf_t *b, const radio_view_t *v)
+{
+	if (v->sat_session) {
+		sb_str(b, GLYPH_ARROW);
+		sb_freq(b, v->ch.tx_hz);
+		return;
+	}
+	sb_split(b, v->ch.rx_hz, v->ch.tx_hz);
 }
 
 static void draw_talk(const radio_view_t *v, bool label_first)
@@ -1323,6 +1354,16 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_str(&b, "DG-ID ");
 		sb_u32(&b, v->ysf.tx_dgid, 2);
 #endif
+#if CONFIG_DSTAR
+	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0 && v->dstar.msg[0] != '\0') {
+		sb_str(&b, v->dstar.msg);	// the call's slow-data message (dstar.md 4.3) while it is heard
+		c = ui_col.rx;
+#if CONFIG_DSTAR_TX
+	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_NO_CALL) != 0) {
+		sb_str(&b, TR(HOME_STATE_NO_CALLSIGN, "No callsign"));	// PTT is refused (dstar.md 11.2), as M17's
+		c = ui_col.warn;
+#endif
+#endif
 #if CONFIG_M17
 	} else if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0 && v->m17.text[0] != '\0') {
 		sb_str(&b, v->m17.text);	// the call's META text (m17.md 6.1) while it is heard
@@ -1346,11 +1387,11 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_str(&b, " MHz");
 		if (!arrow && v->ch.tx_hz != v->ch.rx_hz) {
 			sb_chr(&b, ' ');
-			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+			sb_tx_after_rx(&b, v);
 			sb_str(&b, TEXT_ALT_NEXT);
 			sb_freq(&b, hz);
 			sb_chr(&b, ' ');
-			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+			sb_tx_after_rx(&b, v);
 		}
 		sb_str(&b, TEXT_ALT_NEXT);
 		sb_freq(&b, hz);
@@ -1444,6 +1485,21 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 #endif
 		return;
 	}
+#if CONFIG_DSTAR
+	if (v->ch.mode == RADIO_MODE_DSTAR) {
+		// The power; without D-STAR transmit (dstar.md 9), that the radio only listens
+		if (pw_temp)
+			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
+		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+#if !CONFIG_DSTAR_TX
+		if (x + gfx_text_width(f, TR(WORD_RX_ONLY, "RX only")) <= w)
+			gfx_text(f, x, y, TR(WORD_RX_ONLY, "RX only"), ui_col.dim);
+#else
+		(void)w;
+#endif
+		return;
+	}
+#endif
 #if CONFIG_M17
 	if (v->ch.mode == RADIO_MODE_M17) {
 		// The same for M17: the power and the CAN heard (*: every CAN)
@@ -1452,12 +1508,16 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "CAN ");
-		if ((v->m17.flags & RADIO_M17_ANY) != 0)
+		// While a call is heard, its CAN, in the receive color: an "Other CAN" call then says which (m17.md 6.4)
+		bool heard = (v->m17.flags & RADIO_M17_RX) != 0 && v->m17.src[0] != '\0';
+		if (heard)
+			sb_u32(&b, v->m17.can, 1);
+		else if ((v->m17.flags & RADIO_M17_ANY) != 0)
 			sb_chr(&b, '*');
 		else
 			sb_u32(&b, v->m17.run_can, 1);
 		if (x + gfx_text_width(f, buf) <= w)
-			gfx_text(f, x, y, buf, ui_col.fg);
+			gfx_text(f, x, y, buf, heard ? ui_col.rx : ui_col.fg);
 		return;
 	}
 #endif
@@ -1900,7 +1960,8 @@ static bool dmr_call_screen(const radio_view_t *v)
 }
 
 // Talk target line on Home: an arrow and "TG 201 Main Ops", or an inverted return arrow and "TG 9 (8s)" in warn color
-// during the reply window. Icons, not words, so a small display keeps room for the label (#336)
+// during the reply window. A talk target chosen for now (target_manual: a talkgroup step, a contact, call back) has the
+// arrow inverted and the name as ever (ADR 010 D2). Icons, not words, so a small display keeps room for the label (#336)
 static bool ui_st_dmr_off;		// ui_state_t.dmr_off of the frame being drawn
 
 static void draw_talk_dmr(const radio_view_t *v, bool label_first)
@@ -1917,6 +1978,7 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 	// on purpose: the glyph's own blank column (or the inverted cell) sets it apart, and the space is one more
 	// character of the label on a small display
 	int x = d->reply_active ? gfx_text_bg(f, 0, L->talk_y, GLYPH_REPLY, ui_col.bg, ui_col.warn)
+		: d->target_manual ? gfx_text_bg(f, 0, L->talk_y, GLYPH_ARROW, ui_col.bg, ui_col.fg)
 		: gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim);
 	size_t room = x < w ? (size_t)((w - x) / f->w) : 0;
 	sb_init(&b, buf, sizeof buf);
@@ -2103,7 +2165,7 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 // with the system's settings (dmr-trunking.md 12.4): "Heard: Huge, net 0" / "site 83" (and the category when the
 // site takes one only), or the first line alone where there is room for one. A system of another kind (no C_SYScode):
 // "Incompatible system" / "Cannot join"
-static void draw_t3_other(const radio_view_t *v, int y)
+static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y)
 {
 	const font_t *sm = ui_layout.small;
 	int w = gfx_width();
@@ -2180,7 +2242,7 @@ static void caller_fit_line(const font_t *f, const char *caller, int w, char *ou
 
 // Activity on Home, DMR idle: the last call heard. Two lines where they fit (the caller, then where and when), else
 // one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s ago"
-static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
+static __attribute__((noinline)) void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 {
 	const font_t *sm = ui_layout.small;
 	const radio_dmr_view_t *d = &v->dmr;
@@ -2441,7 +2503,55 @@ static const char *dmr_why(const radio_dmr_view_t *d)
 }
 
 // Receiving and Transmitting: the call takes the screen below the status strip
-static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
+// A DMR group call playing that PTT does not send to (ADR 010 D3): not an all call, and not to the talk target. Its
+// talkgroup line is drawn inverted, and Call back takes it
+static bool dmr_call_elsewhere(const radio_view_t *v)
+{
+	const radio_dmr_view_t *d = &v->dmr;
+	return d->call.group && d->call.dst != 0xFFFFFFu && (d->target_private || d->target_id != d->call.dst);
+}
+
+// The call screen's hint (ADR 010 D3): digital monitor's found call says so; a call PTT does not answer offers Call
+// back when a key has it; with no reply window, where PTT goes ("PTT: TG 51 ...", shorter forms as alternates), since
+// PTT does not reply then; else "PTT replies"
+static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, char *buf, size_t n)
+{
+	const radio_dmr_view_t *d = &v->dmr;
+	if (d->state == RDMR_RX_OTHER)
+		return TR(CALL_HINT_MON_DMON, "MON: digital monitor");
+	if (s->call_back_key && dmr_call_elsewhere(v))
+		return TR(CALL_HINT_CALL_BACK_THIS_TG, "Call back: this TG");
+	if (ui_svc_setting_get(UI_SET_REPLY_S) != 0)
+		return TR(HINT_PTT_REPLIES, "PTT replies");
+	sbuf_t b;
+	sb_init(&b, buf, n);
+	sb_str(&b, TR(CALL_HINT_PTT_TO, "PTT: "));
+	sb_target_alts(&b, d->target_id, d->target_private, d->target_name, "");
+	return buf;
+}
+
+// The receive meter takes the hint row during a call (draw_receive_signal), so the hint goes in the row above it
+// when that row is free; with none free, the meter wins (ADR 010 D3), and this returns false for the caller to draw
+// the hint in its usual row. Not inlined: its buffers would sit in the Home draw's frame (the stack check)
+static bool __attribute__((noinline)) draw_call_hint(const char *hint, const ui_state_t *s, int y)
+{
+	const ui_layout_t *L = &ui_layout;
+	int hy = L->hint_y - L->small->h;
+	if (!CONFIG_SIGNAL_METER || s->large_text || !s->hints || y > hy)
+		return false;
+	char form[64], fit[64];
+	bool more = true;
+	for (int level = 0; more; level++) {
+		gfx_text_alt(hint, level, form, sizeof form, &more);
+		if (gfx_text_width(L->small, key_names(form, fit, sizeof fit, true)) <= gfx_width())
+			break;
+	}
+	call_line(L->small, hy, key_names(form, fit, sizeof fit, true), gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
+	return true;
+}
+
+// Not inlined: its frame would sit in the Home draw's, under the deepest UI path (draw_activity; the stack check)
+static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	const radio_dmr_view_t *d = &v->dmr;
@@ -2614,12 +2724,24 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	}
 	// Then why it isn't heard, or where the call goes ("TG 91 World")
 	const char *why = dmr_why(d);
-	if (why != NULL) {
+	if (why != NULL && d->state == RDMR_RX_OTHER && dmr_call_elsewhere(v) && y + L->small->h <= L->hint_y) {
+		// a call on another talkgroup, not played: its line stands for the talkgroup line, inverted too (ADR 010 D3)
+		gfx_text_fit(L->small, why, w, title, sizeof title);
+		gfx_text_bg(L->small, 0, y, title, ui_col.bg, ui_col.warn);
+		y += L->small->h;
+	} else if (why != NULL) {
 		y = call_line(L->small, y, why, ui_col.warn);
 	} else {
 		sb_init(&b, buf, sizeof buf);
 		sb_call_dst(&b, &d->call);
-		y = call_line(L->small, y, buf, ui_col.fg);
+		if (dmr_call_elsewhere(v) && y + L->small->h <= L->hint_y) {
+			// a talkgroup PTT does not send to: inverted, so it shows on a monochrome display too (ADR 010 D3)
+			gfx_text_fit(L->small, buf, w, title, sizeof title);
+			gfx_text_bg(L->small, 0, y, title, ui_col.bg, ui_col.fg);
+			y += L->small->h;
+		} else {
+			y = call_line(L->small, y, buf, ui_col.fg);
+		}
 	}
 #if CONFIG_CALLER_DETAILS
 	if (caller_levels && ui_svc_rx_audio_text(RADIO_MODE_DMR, buf, sizeof buf))
@@ -2643,11 +2765,12 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_RX_AGC && !CONFIG_CALLER_DETAILS
 	if (levels) {
 		rx_audio_text(RX_AGC_DMR, buf, sizeof buf);
-		call_line(L->small, y + L->small->h, buf, ui_col.dim);
+		y = call_line(L->small, y + L->small->h, buf, ui_col.dim);
 	}
 #endif
-	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
-		TR(HINT_PTT_REPLIES, "PTT replies"), false);
+	const char *hint = dmr_call_hint(v, s, buf, sizeof buf);
+	if (!draw_call_hint(hint, s, y))
+		ui_draw_hint(hint, false);
 }
 #endif
 
@@ -2664,6 +2787,9 @@ typedef struct {
 	const char *m17_src, *m17_dst;
 	uint8_t m17_can, m17_deny;	// M17_DENY_*
 #endif
+#if CONFIG_DSTAR
+	const char *ds_my, *ds_ur;	// D-STAR names both by callsign; ds_ur "CQCQCQ" when the header isn't known
+#endif
 #if CONFIG_YSF
 	bool not_dn, data;
 	const char *call;
@@ -2676,6 +2802,17 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 {
 	memset(c, 0, sizeof *c);
 	c->name = c->dst_name = "";
+#if CONFIG_DSTAR
+	if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0) {
+		c->played = (v->dstar.flags & RADIO_DSTAR_PLAYED) != 0;
+		c->ds_my = v->dstar.my;
+		c->ds_ur = v->dstar.ur[0] != '\0' ? v->dstar.ur : "CQCQCQ";
+#if CONFIG_YSF
+		c->dgid = -1;
+#endif
+		return true;
+	}
+#endif
 #if CONFIG_M17
 	if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0) {
 		c->played = (v->m17.flags & RADIO_M17_PLAYED) != 0;
@@ -2744,6 +2881,10 @@ static const char *const ysf_voice_mode[4] = { " V/D1", "", " DN", " VW" };
 // call line and dual watch's expanded pane say it
 static const char *air_why(const air_call_t *c)
 {
+#if CONFIG_DSTAR
+	if (c->ds_my != NULL)
+		return NULL;	// every D-STAR voice call plays; the caller shows while its first frames prime
+#endif
 #if CONFIG_M17
 	if (c->m17_src != NULL) {
 		// The reason (m17.md 6): encrypted, voice and data (Codec 2 1600), a stream without voice, another CAN
@@ -2812,6 +2953,22 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y, bool name
 		gfx_text(f, 0, y, fit, ui_col.warn);
 		return;
 	}
+#if CONFIG_DSTAR
+	if (c->ds_my != NULL) {
+		// "N0CALL > CQCQCQ", the callsign alone where both don't fit
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, c->ds_my[0] ? c->ds_my : "?");
+		sb_str(&b, " " GLYPH_ARROW " ");
+		sb_str(&b, c->ds_ur);
+		if (gfx_text_width(f, buf) > gfx_width()) {
+			sb_init(&b, buf, sizeof buf);
+			sb_str(&b, c->ds_my[0] ? c->ds_my : "?");
+		}
+		gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
+		gfx_text(f, 0, y, fit, ui_col.rx);
+		return;
+	}
+#endif
 #if CONFIG_M17
 	if (c->m17_src != NULL) {
 		// "N0CALL > @ALL CAN 5", shorter as it must: the CAN goes first, the callsign is kept longest
@@ -2910,7 +3067,12 @@ static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 	char buf[64];
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
-	// YSF and M17 name the caller by callsign and carry no numeric ID ("?" until the callsign is heard)
+	// YSF, M17 and D-STAR name the caller by callsign and carry no numeric ID ("?" until the callsign is heard)
+#if CONFIG_DSTAR
+	if (c.ds_my != NULL)
+		sb_str(&b, c.ds_my[0] ? c.ds_my : "?");
+	else
+#endif
 #if CONFIG_M17
 	if (c.m17_src != NULL)
 		sb_str(&b, c.m17_src[0] ? c.m17_src : "?");
@@ -2942,58 +3104,97 @@ static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 }
 #endif
 
-static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+#if CONFIG_MDC1200_RX
+// An FM channel that decodes MDC-1200 IDs (radio-features.md 3.8): the view's mdc fields hold the IDs heard
+static bool mdc_channel(const radio_view_t *v)
+{
+	return v->ch.mode == RADIO_MODE_FM && v->ch.ani_type == CODEPLUG_ANI_MDC1200 &&
+	       (v->ch.ani_opts & CODEPLUG_ANI_DECODE) != 0;
+}
+
+// An MDC-1200 unit ID as it is written: 4 hex digits
+static void sb_mdc_id(sbuf_t *b, uint32_t id)
+{
+	for (int sh = 12; sh >= 0; sh -= 4)
+		sb_chr(b, "0123456789ABCDEF"[(id >> sh) & 0xFu]);
+}
+
+// The receive line with the caller's MDC-1200 ID once its burst is heard: "ID 0644" in place of "Receiving"
+static bool mdc_rx_line(const radio_view_t *v, const font_t *f, int y)
+{
+	if (!mdc_channel(v) || v->mdc.source == 0)
+		return false;
+	char buf[12];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_str(&b, "ID ");
+	sb_mdc_id(&b, v->mdc.source);
+	gfx_text(f, 0, y, buf, ui_col.rx);
+	return true;
+}
+#endif
+
+// Receiving, or the monitor open: in a frame of its own, without the other states' buffers under the call line's text
+// (the UI task's deepest chain)
+static __attribute__((noinline)) void activity_rx(const radio_view_t *v, const ui_state_t *s, const font_t *big,
+	const font_t *sm, int y, int y2, bool two)
+{
+	int w = gfx_width();
+	char buf[24];	// "-120 dBm"
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+#if CONFIG_AIR
+	air_call_t ac;
+	bool air_rx = air_call(v, &ac);
+	if (!two && air_rx) {
+		air_call_line(&ac, sm, y, s->label_first);	// one line: who calls says more than the meter
+		return;
+	}
+#endif
+	if (CONFIG_SIGNAL_METER && !s->large_text) {
+#if CONFIG_AIR
+		if (air_rx)
+			air_call_line(&ac, sm, y, s->label_first);
+		else
+#endif
+#if CONFIG_MDC1200_RX
+		if (!mdc_rx_line(v, sm, y))
+#endif
+			gfx_text(sm, 0, y, TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
+		return;
+	}
+	sb_i32(&b, v->rssi_dbm);
+	sb_str(&b, " dBm");
+	int tw = gfx_text_width(big, buf);
+	gfx_text(big, w - tw, y, buf, ui_col.fg);
+	draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+	if (!two)
+		return;
+#if CONFIG_AIR
+	if (air_rx) {
+		air_call_line(&ac, sm, y2, s->label_first);
+		return;
+	}
+#endif
+#if CONFIG_MDC1200_RX
+	if (mdc_rx_line(v, sm, y2))
+		return;
+#endif
+	gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
+		TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
+}
+
+// Transmitting, refused or idle: draw_activity's other states, with their buffers in a frame of their own
+static __attribute__((noinline)) void activity_other(const radio_view_t *v, const ui_state_t *s, const font_t *big,
+	const font_t *sm, int y, int y2, bool two)
 {
 	const ui_layout_t *L = &ui_layout;
-	const font_t *big = L->medium, *sm = L->small;
 	int w = gfx_width();
-	int y = L->activity_y;
-	bool two = L->activity_h >= big->h + sm->h;
-	if (!two)
-		big = sm;
-	int y2 = y + big->h;
 	char buf[96], fit[48];
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
 
-	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
-	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
-	switch (meter ? RS_RX : v->state) {
-	case RS_RX: {
-#if CONFIG_AIR
-		air_call_t ac;
-		bool air_rx = air_call(v, &ac);
-		if (!two && air_rx) {
-			air_call_line(&ac, sm, y, s->label_first);	// one line: who calls says more than the meter
-			break;
-		}
-#endif
-		if (CONFIG_SIGNAL_METER && !s->large_text && meter) {
-#if CONFIG_AIR
-			if (air_rx)
-				air_call_line(&ac, sm, y, s->label_first);
-			else
-#endif
-				gfx_text(sm, 0, y, TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
-			break;
-		}
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
-		if (!two)
-			break;
-#if CONFIG_AIR
-		if (air_rx) {
-			air_call_line(&ac, sm, y2, s->label_first);
-			break;
-		}
-#endif
-		gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
-			TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
-		break;
-	}
+	switch (v->state) {
 	case RS_TX: {
 		if (v->aprs_tx) {
 			gfx_text(big, 0, y, TR(STATE_SENDING, "SENDING"), ui_col.tx);
@@ -3075,6 +3276,18 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
+#if CONFIG_MDC1200_RX
+		if (mdc_channel(v) && v->mdc.last_ms != 0) {
+			sb_str(&b, TR(ACTIVITY_BODY_LAST_ID, "Last ID "));
+			sb_mdc_id(&b, v->mdc.last_source);	// "Last ID 0644 2s ago"
+			sb_chr(&b, ' ');
+			sb_age(&b, s->now_ms - v->mdc.last_ms);
+			y += (L->activity_h - sm->h) / 2;
+			gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
+			gfx_text(sm, 0, y, fit, ui_col.dim);
+			break;
+		}
+#endif
 #if CONFIG_APRS_RX
 		{
 			aprs_view_t aprs_v;
@@ -3107,6 +3320,22 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			gfx_text(sm, 0, y + sm->h, TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open"), ui_col.warn);
 		break;
 	}
+}
+
+static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *big = L->medium, *sm = L->small;
+	int y = L->activity_y;
+	bool two = L->activity_h >= big->h + sm->h;
+	if (!two)
+		big = sm;
+	int y2 = y + big->h;
+	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
+	if (v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR))
+		activity_rx(v, s, big, sm, y, y2, two);
+	else
+		activity_other(v, s, big, sm, y, y2, two);
 }
 
 #if CONFIG_DMR
@@ -3215,7 +3444,7 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
-		sb_str(&b, v->ch.name);
+		sb_str(&b, ui_channel_name(v));
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
 	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
@@ -3241,6 +3470,23 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 		// (a P25 or NXDN call heard takes the line, as DMR's target does)
 	} else
 #endif
+#if CONFIG_M17
+	if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_PLAYED) != 0 && v->m17.src[0] != '\0') {
+		// An M17 call played takes it too: the caller, and where it calls unless that is everyone; the caller alone
+		// when both don't fit (m17.md 6.4)
+		bool dst = v->m17.dst[0] != '\0' && strcmp(v->m17.dst, "@ALL") != 0;
+		if (dst) {
+			sb_str(&b, TEXT_ALT_OPEN);
+			sb_str(&b, v->m17.src);
+			sb_str(&b, GLYPH_ARROW);
+			sb_str(&b, v->m17.dst);
+			sb_str(&b, TEXT_ALT_NEXT);
+		}
+		sb_str(&b, v->m17.src);
+		if (dst)
+			sb_str(&b, TEXT_ALT_CLOSE);
+	} else
+#endif
 	{
 		sb_str(&b, mode_word(v));
 		sb_chr(&b, ' ');
@@ -3260,6 +3506,10 @@ static bool air_call_screen(const radio_view_t *v, const ui_state_t *s, air_call
 {
 	if (s->large_text || !air_call(v, c) || !c->played)
 		return false;
+#if CONFIG_DSTAR
+	if (c->ds_my != NULL)
+		return true;
+#endif
 #if CONFIG_M17
 	if (c->m17_src != NULL)
 		return true;
@@ -3271,7 +3521,7 @@ static bool air_call_screen(const radio_view_t *v, const ui_state_t *s, air_call
 	return v->ch.mode == RADIO_MODE_P25 && c->src != 0;
 }
 
-#if CONFIG_YSF || CONFIG_M17
+#if CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
 // A callsign as large as it fits ("?" until it is heard, as the call line); no numeric ID goes below it
 static int draw_callsign(const char *call, int y, int rows)
 {
@@ -3291,7 +3541,7 @@ static int draw_callsign(const char *call, int y, int rows)
 static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_call_t *c)
 {
 	const ui_layout_t *L = &ui_layout;
-#if CONFIG_M17 || CONFIG_YSF
+#if CONFIG_M17 || CONFIG_YSF || CONFIG_DSTAR
 	int rows = gfx_height() > 64 ? 3 : 2;
 #endif
 	char buf[48], dst[CODEPLUG_NAME_LEN + 16];
@@ -3299,6 +3549,11 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 
 	// Where the call goes, the title; the details line below says it again with what else the call carries
 	sb_init(&b, dst, sizeof dst);
+#if CONFIG_DSTAR
+	if (c->ds_my != NULL)
+		sb_str(&b, c->ds_ur);
+	else
+#endif
 #if CONFIG_M17
 	if (c->m17_src != NULL)
 		sb_str(&b, c->m17_dst);
@@ -3316,6 +3571,28 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(v, s, NULL, dst) + 1;
 	sb_init(&b, buf, sizeof buf);
+#if CONFIG_DSTAR
+	if (c->ds_my != NULL) {
+		// The callsign large, its suffix and the route below: "/ID51 via N0ABC B", "/ID51 Direct". The repeater's module
+		// sits in its last column ("N0ABC  B"): one space before it here
+		y = draw_callsign(c->ds_my, y, rows);
+		if (v->dstar.suffix[0] != '\0') {
+			sb_chr(&b, '/');
+			sb_str(&b, v->dstar.suffix);
+			sb_chr(&b, ' ');
+		}
+		if ((v->dstar.flags & RADIO_DSTAR_RPT) != 0 && v->dstar.rpt1[0] != '\0') {
+			sb_str(&b, TR(CALL_DSTAR_VIA, "via"));
+			sb_chr(&b, ' ');
+			for (const char *p = v->dstar.rpt1; *p != '\0'; p++) {
+				if (*p != ' ' || p[1] != ' ')
+					sb_chr(&b, *p);
+			}
+		} else if ((v->dstar.flags & RADIO_DSTAR_HDR) != 0) {
+			sb_str(&b, TR(CALL_DSTAR_DIRECT, "Direct"));
+		}
+	} else
+#endif
 #if CONFIG_M17
 	if (c->m17_src != NULL) {
 		y = draw_callsign(c->m17_src, y, rows);
@@ -3348,6 +3625,17 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 	if (c->m17_src != NULL && v->m17.text[0] != '\0')
 		y = call_line(L->small, y, v->m17.text, ui_col.rx);	// the call's META text (m17.md 6.1), as Home's line
 #endif
+#if CONFIG_DSTAR
+	if (c->ds_my != NULL && v->dstar.msg[0] != '\0')
+		y = call_line(L->small, y, v->dstar.msg, ui_col.rx);	// the slow-data message, as Home's line
+#if CONFIG_APRS && CONFIG_POSITION
+	if (c->ds_my != NULL && (v->dstar.flags & RADIO_DSTAR_POS) != 0) {
+		char grid[7];
+		maidenhead_format(v->dstar.lat_e7, v->dstar.lon_e7, 6, grid);	// the caller's D-PRS position
+		y = call_line(L->small, y, grid, ui_col.dim);
+	}
+#endif
+#endif
 	if (ui_svc_rx_audio_text(v->ch.mode, buf, sizeof buf))
 		y = call_line(L->small, y, buf, ui_col.rx);
 	if (!CONFIG_SIGNAL_METER && y + L->small->h <= L->hint_y) {
@@ -3361,14 +3649,10 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 }
 #endif
 
-void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+// The Home draw without dual watch. A function of its own, not inlined, so its frame and the dual-watch draw's are
+// never on the stack together (ui_draw_home; the stack check)
+static void __attribute__((noinline)) draw_home_single(const radio_view_t *v, const ui_state_t *s)
 {
-#if CONFIG_DUAL_WATCH
-	if (s->dual.on) {
-		ui_draw_home_dual(v, s);
-		return;
-	}
-#endif
 #ifdef AIR_CALL_SCREEN
 	air_call_t ac;
 	if (air_call_screen(v, s, &ac)) {
@@ -3412,6 +3696,17 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	ui_draw_banner(s);
 	ui_draw_bottom(s, home_hint(v, s));
 	draw_receive_signal(v, s);
+}
+
+void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+{
+#if CONFIG_DUAL_WATCH
+	if (s->dual.on) {
+		ui_draw_home_dual(v, s);
+		return;
+	}
+#endif
+	draw_home_single(v, s);
 }
 
 #if CONFIG_DUAL_WATCH
@@ -3469,8 +3764,9 @@ static int dual_pill_w(const char *word)
 // The channel number's font next to a name in f: medium beside the large font, else the name's
 static const font_t *dual_num_font(const font_t *f) { return f == ui_layout.large ? ui_layout.medium : f; }
 
-// The pane's first-row text: the channel name, the VFO's frequency, or the selected VFO's typed digits
-static void dual_name(const ui_state_t *s, int i, char *buf, size_t len)
+// The pane's first-row text: the channel name, the VFO's frequency, or the selected VFO's typed digits. A satellite
+// session pauses the watch on the selected pane's channel: that pane names the satellite (ui_channel_name)
+static void dual_name(const radio_view_t *v, const ui_state_t *s, int i, char *buf, size_t len)
 {
 	const ui_dual_pane_t *p = &s->dual.pane[i];
 	if (p->vfo && s->entry && s->dual.sel == i) {
@@ -3482,12 +3778,12 @@ static void dual_name(const ui_state_t *s, int i, char *buf, size_t len)
 	if (p->vfo)
 		sb_freq(&b, p->rx_hz);
 	else
-		sb_str(&b, p->name);
+		sb_str(&b, v->sat_session && s->dual.sel == i ? ui_channel_name(v) : p->name);
 }
 
 // The largest font up to the layout's name font in which pane i's name fits whole next to its number and the
 // widest pill (PTT)
-static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf)
+static const font_t *dual_name_font(const radio_view_t *v, const ui_state_t *s, int i, const font_t *nf)
 {
 	const ui_layout_t *L = &ui_layout;
 	const ui_dual_pane_t *p = &s->dual.pane[i];
@@ -3496,7 +3792,7 @@ static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf
 	sbuf_t nb;
 	sb_init(&nb, num, sizeof num);
 	sb_u32(&nb, p->number, 1);
-	dual_name(s, i, buf, sizeof buf);
+	dual_name(v, s, i, buf, sizeof buf);
 	int room = gfx_width() - dual_x0(nf) - dual_pill_w("PTT") - L->small->w / 2 - 1;
 	for (unsigned k = 0; k < 3; k++) {
 		const font_t *f = order[k];
@@ -3647,7 +3943,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	const char *word = tx ? "TX" : "PTT";
 	bool pill3 = false;
 	if ((tx || sel) && ft->detail != NULL) {
-		dual_name(s, i, buf, sizeof buf);
+		dual_name(v, s, i, buf, sizeof buf);
 		int need = gfx_text_width(f, buf);
 		if (!p->vfo) {
 			sb_init(&b, fit, sizeof fit);
@@ -3679,7 +3975,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		x = gfx_text(mf, x, base - mf->ascent, num, quiet || gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
 			mf->w / 2;
 	}
-	dual_name(s, i, buf, sizeof buf);
+	dual_name(v, s, i, buf, sizeof buf);
 	if (tx && p->vfo && !entry) {	// the VFO transmitting: its TX frequency (the view's channel is the selected pane's)
 		sb_init(&b, buf, sizeof buf);
 		sb_freq(&b, v->ch.tx_hz);
@@ -3804,7 +4100,7 @@ static void dual_large(const radio_view_t *v, const ui_state_t *s)
 		sb_str(&b, i ? "B " : "A ");
 		if (p->vfo) {
 			char name[24];
-			dual_name(s, i, name, sizeof name);
+			dual_name(v, s, i, name, sizeof name);
 			sb_str(&b, name);
 		} else
 			sb_str(&b, p->name);
@@ -4200,7 +4496,7 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 		sbuf_t b;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, i ? "B " : "A ");
-		dual_name(s, i, fit, sizeof fit);
+		dual_name(v, s, i, fit, sizeof fit);
 		sb_str(&b, fit);
 		// The collapsed pane's one row: its caller while a call comes in there too (two receivers), else its target
 		const char *row1 = pane->rx ? (pane->caller[0] ? pane->caller : TR(STATE_RECEIVING, "Receiving")) :
@@ -4232,7 +4528,8 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 	return true;
 }
 
-void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
+// Not inlined into ui_draw_home, for the same reason as draw_home_single
+__attribute__((noinline)) void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
@@ -4251,7 +4548,7 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 		dual_choose(L->hint_y - top, gap, &fit, &pad);
 		const dual_fit_t *ft = &fit;
 		const font_t *sm = L->small;
-		const font_t *f0 = dual_name_font(s, 0, ft->name), *f1 = dual_name_font(s, 1, ft->name);
+		const font_t *f0 = dual_name_font(v, s, 0, ft->name), *f1 = dual_name_font(v, s, 1, ft->name);
 		dual_nf = f0->h < f1->h ? f0 : f1;
 		if (dual_nf->h < ft->target->h)
 			dual_nf = ft->target;	// never smaller than the row under it: a long name is shortened instead
@@ -4476,12 +4773,15 @@ static int wrap_text(const font_t *f, const char *t, int y, int y_end, bool draw
 }
 
 // The length of a text line's "Label:" (colon included) when the line starts with one: a colon within its first 20
-// characters followed by a space or the line's end. 0 when it has none
+// bytes followed by a space or the line's end. 0 when it has none. A CJK catalog ends its labels with the fullwidth
+// colon (U+FF1A, three bytes of UTF-8), under the same rule
 static size_t label_len(const char *t)
 {
 	for (size_t n = 0; n < 20 && t[n] != 0 && t[n] != '\n'; n++) {
-		if (t[n] == ':')
-			return t[n + 1] == ' ' || t[n + 1] == '\n' || t[n + 1] == 0 ? n + 1 : 0;
+		// byte by byte, so a line that ends early is never read past
+		size_t c = t[n] == ':' ? 1 : (t[n] == '\xEF' && t[n + 1] == '\xBC' && t[n + 2] == '\x9A') ? 3 : 0;
+		if (c != 0)
+			return t[n + c] == ' ' || t[n + c] == '\n' || t[n + c] == 0 ? n + c : 0;
 	}
 	return 0;
 }
@@ -4764,10 +5064,22 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(EMERG_HINT, "OK acknowledge  Back hide"), s->toast != NULL);
 }
 
-// The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar
+// Under this pitch a segment is 2 px or less, too narrow for an outline to show hollow (on a one-color display a
+// filled and an empty segment look the same): a solid bar instead
+#define VOLUME_PITCH_MIN	4
+
+// The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar. Where
+// the segments would be too thin (a narrow screen), an outlined bar filled to step's share of it
 static void volume_segments(int x, int y, int w, int h, int step)
 {
 	int pitch = w / RADIO_VOLUME_MAX, gap = pitch >= 6 ? 2 : 1;
+	if (pitch < VOLUME_PITCH_MIN) {
+		int fill = step <= 0 ? 0 : step >= RADIO_VOLUME_MAX ? w - 2 : (w - 2) * step / RADIO_VOLUME_MAX;
+		gfx_rect(x, y, w, h, ui_col.line);
+		if (fill > 0)
+			gfx_fill(x + 1, y + 1, fill < 1 ? 1 : fill, h - 2, ui_col.fg);
+		return;
+	}
 	x += (w - pitch * RADIO_VOLUME_MAX) / 2;
 	for (int i = 0; i < RADIO_VOLUME_MAX; i++) {
 		if (i < step)
@@ -4828,60 +5140,268 @@ void ui_draw_volume(const radio_view_t *v, const ui_state_t *s)
 
 // --- Hotspot ---
 #if CONFIG_HOTSPOT
-void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s)
+// The view's last call as the screen names it; false before the first
+static bool hs_call_of(const hotspot_view_t *h, ui_hs_call_t *c)
+{
+	sbuf_t b;
+
+	memset(c, 0, sizeof *c);
+#if CONFIG_HOTSPOT_AIR
+	if (h->air) {
+		if (!h->air_call)
+			return false;
+		c->from_net = h->air_from_net;
+		str_copy(c->src, sizeof c->src, h->air_src[0] != '\0' ? h->air_src : "?");
+		sb_init(&b, c->dst, sizeof c->dst);
+		if (h->air_dst[0] != '\0') {
+			if (h->air_group)
+				sb_str(&b, "TG ");	// as the DMR call
+			sb_str(&b, h->air_dst);
+		}
+		return true;
+	}
+#endif
+	if (h->src == 0)
+		return false;
+	c->from_net = h->from_net;
+	sb_init(&b, c->src, sizeof c->src);
+	sb_u32(&b, h->src, 1);
+	sb_init(&b, c->dst, sizeof c->dst);
+	if (h->group)
+		sb_str(&b, "TG ");
+	sb_u32(&b, h->dst, 1);
+	return true;
+}
+
+static bool hs_same(const ui_hs_call_t *a, const ui_hs_call_t *b)
+{
+	return a->from_net == b->from_net && strcmp(a->src, b->src) == 0 && strcmp(a->dst, b->dst) == 0;
+}
+
+static uint32_t hs_hash(const ui_hs_call_t *c)
+{
+	uint32_t x = c->from_net ? 0x9E3779B9u : 2166136261u;
+	for (const char *p = c->src; *p != '\0'; p++)
+		x = (x ^ (uint8_t)*p) * 16777619u;
+	x = (x ^ '>') * 16777619u;
+	for (const char *p = c->dst; *p != '\0'; p++)
+		x = (x ^ (uint8_t)*p) * 16777619u;
+	return x;
+}
+
+void ui_hotspot_note(ui_hs_calls_t *c, const hotspot_view_t *h, uint32_t now_ms)
+{
+	ui_hs_call_t n;
+	if (!hs_call_of(h, &n))
+		return;
+	n.ms = now_ms;
+	bool on_air = h->transmitting || h->receiving;
+#if CONFIG_HOTSPOT_AIR
+	uint8_t side = h->air ? 1 : 0;
+#else
+	uint8_t side = 0;
+#endif
+	uint32_t id = hs_hash(&n);
+	bool fresh = !c->seen_set[side] || c->seen[side] != id;
+	if (!fresh && !on_air)
+		return;		// the same last call, over: its age runs
+	c->seen[side] = id;
+	c->seen_set[side] = true;
+	// A new call, or the same one still on the air: to the top, with the time
+	uint8_t i = 0;
+	while (i < c->n && !hs_same(&c->call[i], &n))
+		i++;
+	if (i == c->n) {
+		if (c->n < UI_HS_CALLS)
+			c->n++;
+		i = (uint8_t)(c->n - 1u);	// the oldest goes when the list is full
+	}
+	memmove(&c->call[1], &c->call[0], (size_t)i * sizeof c->call[0]);
+	c->call[0] = n;
+}
+
+// "Net JA1DST → CQCQCQ", then without the direction, then the caller alone (text alternates: the longest that fits).
+// The Earlier rows leave the direction out, so their call signs line up
+static void hs_call_text(sbuf_t *b, const ui_hs_call_t *c, bool dir_on)
+{
+	const char *dir = c->from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ";
+	sb_str(b, TEXT_ALT_OPEN);
+	for (int level = dir_on ? 0 : 1; level < 3; level++) {
+		if (level > (dir_on ? 0 : 1))
+			sb_str(b, TEXT_ALT_NEXT);
+		if (level == 0)
+			sb_str(b, dir);
+		sb_str(b, c->src);
+		if (level < 2 && c->dst[0] != '\0') {
+			sb_str(b, " " GLYPH_ARROW " ");
+			sb_str(b, c->dst);
+		}
+	}
+	sb_str(b, TEXT_ALT_CLOSE);
+}
+
+void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs_calls_t *c, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
-	char buf[48];
+	char buf[96], fit[48];
 	sbuf_t b;
+#if CONFIG_HOTSPOT_AIR
+	bool air = h->air;	// a raw air mode holds the radio: its mode word, code and last call, nothing of DMR's
+	const char *air_word = air ? h->air_name : NULL;
+#else
+	const bool air = false;
+	const char *air_word = NULL;
+#endif
 
 	gfx_clear(ui_col.bg);
 	// the strip's pill shows what the hotspot does
 	int y = draw_top_as(v, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, s,
-		TR(TITLE_HOTSPOT, "Hotspot"), NULL) + 1;
+		TR(TITLE_HOTSPOT, "Hotspot"), NULL, air_word) + 1;
+	// COOLING: the transmit guard's cool-down (mmdvm-protocol.md 2.15): it still receives, but keys nothing
 	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") : h->transmitting ?
-		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") :
-		TR(HOTSPOT_STATE_READY, "READY");
+		TR(HOTSPOT_STATE_TX_NET, "TX NET") : h->cooling ? TR(HOTSPOT_STATE_COOLING, "COOLING") :
+		h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") : TR(HOTSPOT_STATE_READY, "READY");
 	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
-	gfx_text_fit(big, word, w, buf, sizeof buf);	// a translation too wide even for the medium font
-	gfx_text(big, 0, y, buf, h->transmitting ? ui_col.tx : h->receiving ? ui_col.rx : ui_col.fg);
+	gfx_text_fit(big, word, w, fit, sizeof fit);	// a translation too wide even for the medium font
+	gfx_text(big, 0, y, fit, h->transmitting ? ui_col.tx : h->cooling ? ui_col.warn : h->receiving ? ui_col.rx : ui_col.fg);
+	int word_w = gfx_text_width(big, fit);
+
+	ui_hs_call_t now;
+	bool have = hs_call_of(h, &now);
+	const ui_hs_call_t *shown = NULL;
+	for (uint8_t i = 0; have && i < c->n && shown == NULL; i++)
+		if (hs_same(&c->call[i], &now))
+			shown = &c->call[i];
+	// How long ago the last call was heard, while nothing is on the air: on the state's row, right-aligned on its
+	// baseline, where the state word leaves room ("12s ago", then "12s")
+	if (shown != NULL && !h->transmitting && !h->receiving) {
+		char age[24];
+		sbuf_t a;
+		sb_init(&a, age, sizeof age);
+		sb_age(&a, s->now_ms - shown->ms);
+		int room = w - word_w - L->small->w - 2;
+		if (room >= gfx_text_width_min(L->small, age)) {
+			gfx_text_fit(L->small, age, room, fit, sizeof fit);
+			gfx_text(L->small, w - 2 - gfx_text_width(L->small, fit), y + big->ascent - L->small->ascent, fit,
+				 ui_col.dim);
+		}
+	}
 	y += big->h + 1;
 
+	// Who: the line a glance looks for, so the larger font
 	sb_init(&b, buf, sizeof buf);
-	if (h->rx_hz == 0) {
-		sb_str(&b, TR(HOTSPOT_BODY_NO_FREQUENCY, "No frequency yet"));
-	} else if (h->rx_hz == h->tx_hz) {
-		sb_freq(&b, h->rx_hz);
-		sb_str(&b, " MHz");
-	} else {
-		sb_str(&b, "RX ");
-		sb_freq(&b, h->rx_hz);
-		sb_str(&b, " TX ");
-		sb_freq(&b, h->tx_hz);
-	}
-	y = call_line(L->medium, y, buf, ui_col.fg);
-	sb_init(&b, buf, sizeof buf);
-	sb_str(&b, "CC");
-	sb_u32(&b, h->cc, 1);
-	sb_str(&b, " ");
-	// What the hotspot keys; the radio's own power until the radio core has entered hotspot mode
-	sb_str(&b, ui_power_name(v->hotspot ? v->hs_power : v->power, h->tx_hz != 0 ? h->tx_hz : v->ch.tx_hz));
-	y = call_line(L->small, y, buf, ui_col.dim);
-	sb_init(&b, buf, sizeof buf);
-	if (h->src != 0) {
-		sb_str(&b, h->from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ");
-		sb_u32(&b, h->src, 1);
-		sb_str(&b, " " GLYPH_ARROW " ");
-		if (h->group)
-			sb_str(&b, "TG ");
-		sb_u32(&b, h->dst, 1);
-	} else {
+	if (have)
+		hs_call_text(&b, &now, true);
+	else
 		sb_str(&b, TR(HOTSPOT_EMPTY_NO_CALLS, "No calls yet"));
+	y = call_line(L->medium, y, buf, have ? ui_col.fg : ui_col.dim) + 1;
+
+	// Where and how: set by the host, so quieter. The frequency, then the code (or the mode word where there is none)
+	// and the power the hotspot keys (the radio's own until the radio core has entered hotspot mode)
+	char freq[2][28], tail[32];
+	sbuf_t t;
+	sb_init(&t, tail, sizeof tail);
+	if (!air) {
+		sb_str(&t, "CC");
+		sb_u32(&t, h->cc, 1);
+		sb_str(&t, "  ");
 	}
-	call_line(L->small, y, buf, ui_col.fg);
+#if CONFIG_HOTSPOT_AIR
+	else if (h->air_call && (h->air_code_name != NULL)) {
+		// The host never tells the modem the call's code (M17's CAN): this is the last call's, as heard
+		sb_str(&t, h->air_code_name);
+		sb_str(&t, " ");
+		sb_u32(&t, h->air_code, 1);
+		sb_str(&t, "  ");
+	} else if (air_word != NULL) {
+		// No code to show (before the first call, or a mode without one: D-STAR): the mode word, which the small
+		// screens' title bar has no room for
+		sb_str(&t, air_word);
+		sb_str(&t, "  ");
+	}
+#endif
+	sb_str(&t, ui_power_name(v->hotspot ? v->hs_power : v->power, h->tx_hz != 0 ? h->tx_hz : v->ch.tx_hz));
+	for (int i = 0; i < 2; i++) {
+		sb_init(&t, freq[i], sizeof freq[i]);
+		if (h->rx_hz == 0) {
+			sb_str(&t, TR(HOTSPOT_BODY_NO_FREQUENCY, "No frequency yet"));
+		} else if (h->rx_hz == h->tx_hz) {
+			sb_freq(&t, h->rx_hz);
+			if (i == 0)
+				sb_str(&t, " MHz");
+		} else {
+			if (i == 0)
+				sb_str(&t, "RX ");
+			sb_freq(&t, h->rx_hz);
+			sb_str(&t, i == 0 ? " TX " : "/");
+			sb_freq(&t, h->tx_hz);
+		}
+	}
+	sb_init(&b, buf, sizeof buf);
+	sb_str(&b, TEXT_ALT_OPEN);
+	sb_str(&b, freq[0]);
+	sb_str(&b, "  ");
+	sb_str(&b, tail);
+	sb_str(&b, TEXT_ALT_NEXT);
+	sb_str(&b, freq[1]);
+	sb_str(&b, " ");
+	sb_str(&b, tail);
+	sb_str(&b, TEXT_ALT_CLOSE);
+	y = call_line(L->small, y, buf, ui_col.dim);
+
+	// The calls before, newest first, as many as the screen holds below a heading
+	uint8_t earlier = 0;
+	for (uint8_t i = 0; i < c->n; i++)
+		earlier += &c->call[i] != shown;
+	int gap = 1 + L->small->h / 2;
+	if (earlier > 0 && y + gap + 2 * L->small->h <= L->hint_y) {	// the heading and at least one row
+		y += gap;
+		y = call_line(L->small, y, TR(HOTSPOT_LABEL_EARLIER, "Earlier"), ui_col.dim);
+		for (uint8_t i = 0; i < c->n && y + L->small->h <= L->hint_y; i++) {
+			const ui_hs_call_t *e = &c->call[i];
+			if (e == shown)
+				continue;
+			char age[16];
+			sb_init(&t, age, sizeof age);
+			sb_age_short(&t, s->now_ms - e->ms);	// the heading says these are past: "57s", "3m"
+			int aw = gfx_text_width(L->small, age);
+			gfx_text(L->small, w - 2 - aw, y, age, ui_col.dim);
+			sb_init(&b, buf, sizeof buf);
+			hs_call_text(&b, e, false);
+			gfx_text_fit(L->small, buf, w - 2 - aw - L->small->w, fit, sizeof fit);
+			gfx_text(L->small, 0, y, fit, ui_col.fg);
+			y += L->small->h;
+		}
+	}
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(HOTSPOT_HINT_OK_STOPS, "OK stop hotspot"), s->toast != NULL);
 }
 #endif
+
+const char *ui_channel_name(const radio_view_t *v)
+{
+#if CONFIG_SATELLITE_TLE
+	// A session runs the channel as the satellite's FM for the pass: its name is what the screen is about, and a
+	// channel named for another mode ("Club P25") read as that mode still running. Read once per satellite and
+	// element set, not per draw
+	static uint8_t index = 0xFFu;
+	static uint32_t generation;
+	static satellite_record_brief_t brief;
+	if (v->sat_session) {
+		uint32_t g = ui_svc_satellite_generation();
+		if (index != v->sat_index || generation != g) {
+			index = v->sat_index;
+			generation = g;
+			if (!ui_svc_satellite_summary(index, &brief))
+				brief.name[0] = '\0';
+			brief.name[SATELLITE_RECORD_BRIEF_NAME_MAX] = '\0';
+		}
+		if (brief.name[0] != '\0')
+			return brief.name;
+	}
+#endif
+	return v->ch.name;
+}
 
 // --- Quick settings (3x3 grid, positions match the keypad; a numbered list on 128x64) ---
 
@@ -4897,6 +5417,8 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 		[RADIO_MODE_NXDN] = { QT_SQUELCH, QT_NXDN_RATE, QT_HEAR_ALL, QT_TALKGROUP },
 		[RADIO_MODE_YSF] = { QT_SQUELCH, QT_YSF_ROOMS, QT_YSF_VOICE, QT_DGID },
 		[RADIO_MODE_M17] = { QT_SQUELCH, QT_M17_CAN, QT_HEAR_ALL, QT_M17_TARGET },
+		// D-STAR receives only and has no access code (dstar.md 9): FM's tiles, which say "FM only" there
+		[RADIO_MODE_DSTAR] = { QT_SQUELCH, QT_TONE, QT_MONITOR, QT_BANDWIDTH },
 	};
 	static const uint8_t fixed[UI_QUICK_TILES] = {
 		QT_POWER, 0, 0, QT_MODE, QT_SPLIT, 0, QT_SCAN, 0, QT_BRIGHTNESS,
@@ -5014,6 +5536,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_SPLIT:
 		if (editing && s->entry_len > 0) {
 			sb_str(&b, "TX");	// the typed frequency is too wide for a tile: the hint row has it whole
+		} else if (v->sat_session) {
+			// The uplink itself, under "TX freq" (u128), to the kHz: its 10 Hz digits don't fit a tile, and Home's
+			// talk line has them
+			sb_freq(&b, (v->ch.tx_hz + 500u) / 1000u * 1000u);
 		} else {
 			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
 		}
@@ -5199,7 +5725,7 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
 	quick_v = v;
 	quick_s = s;
 	quick_list_focus = s->quick_focus;
-	ui_list_t l = { TR(QUICK_TITLE, "Quick"), v->vfo ? "VFO" : v->ch.name, NULL, NULL, UI_QUICK_TILES,
+	ui_list_t l = { TR(QUICK_TITLE, "Quick"), v->vfo ? "VFO" : ui_channel_name(v), NULL, NULL, UI_QUICK_TILES,
 		quick_list_focus, &top,
 			quick_list_item, NULL, split_hint != NULL ? split_hint :
 				TR(QUICK_HINT, "1-9 change  Hold OK save") };
@@ -5210,7 +5736,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width(), h = gfx_height();
-	const char *name = v->vfo ? "VFO" : v->ch.name;
+	const char *name = v->vfo ? "VFO" : ui_channel_name(v);
 	char label[24];	// a tile's label, and the hint's text after the tiles (one buffer: the ui task's stack is tight)
 	const char *split_hint = quick_split_hint(v, s, label, sizeof label);
 
@@ -5342,6 +5868,27 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 		sb_str(&b, v->tone_ok ? " tone" : " -tone");
 	gfx_text(f, 0, y, buf, ui_col.fg);
 	y += f->h;
+
+	// The measured voltage to a tenth of a volt (lyra XE1POC's fork, CREDITS.md): the battery with its percentage, or the
+	// DC input of a radio without one; no line on a radio that measures neither
+	board_volts_t volts = board_volts();
+	uint16_t mv = volts == BOARD_VOLTS_BATTERY ? v->battery_mv : v->supply_mv;
+	if (volts != BOARD_VOLTS_NONE && mv != 0) {
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, volts == BOARD_VOLTS_BATTERY ? "batt " : "supply ");
+		uint32_t dv = (mv + 50u) / 100u;
+		sb_u32(&b, dv / 10u, 1);
+		sb_chr(&b, '.');
+		sb_u32(&b, dv % 10u, 1);
+		sb_str(&b, " V");
+		if (volts == BOARD_VOLTS_BATTERY && v->battery_pct != 0) {
+			sb_chr(&b, ' ');
+			sb_u32(&b, v->battery_pct, 1);
+			sb_chr(&b, '%');
+		}
+		gfx_text(f, 0, y, buf, ui_col.fg);
+		y += f->h;
+	}
 
 	diag_lines_per_page = 0;
 	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= gfx_height() - f->h; i++) {

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # The DM-32UV's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and the
 # web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in boards/dm32/memory.ld.
 
@@ -62,6 +63,12 @@ start = 0x710000
 end = 0x711000
 what = "a decoded calibration copy an earlier firmware left, the fallback when no factory page is found (hardware-dm32.md 10.1, 17)"
 
+[[flash.protect]]
+mem = "data"
+start = 0x71F000
+end = 0x720000
+what = "power tuning records: this radio's own PA calibration, which the firmware writes; a restore keeps the radio's, not a backup's (hardware-dm32.md 10.1, 11.5)"
+
 # Baofeng's update mode: keys is the short form tools print, steps the web flasher's and the manual's, id the string
 # the loader answers (also the magic of its firmware files), sign what the radio shows in update mode
 [flash.bootloader]
@@ -87,9 +94,10 @@ progmem = 0x100000
 tested = true
 # the factory calibration: the 4 KB page of the stock codeplug area whose last byte is 2 (hardware-dm32.md 11.1)
 calibration = { area = 0xC9000, page_id = 2 }
-# The last two sectors before the open-firmware flash image; the first three are satellite inventory when enabled
+# The sector before the power tuning sector (0x71F000, pa_tune_dm32.h); the three before it are satellite inventory
+# when enabled
 write_test = 0x71E000
-write_test_size = 0x2000
+write_test_size = 0x1000
 
 # The codec slot and windows come from boards/dm32/memory.ld (__codec_*); profile is the id rfoundry gives a merged codec
 [codec]
@@ -118,7 +126,8 @@ no_features = ["USB"]
 flash_jedec = ["C84018", "852018", "EF4018", "684018"]
 calibration = true
 battery_mv = [5500, 8800]
-codec = ["049", "046"]
+# The version number of every codec build with a map in tools/rfoundry/rfoundry/codec_maps/dm32
+codec = ["032", "037", "046", "047", "048", "049", "050"]
 
 # The stock codeplug in a data flash backup (tools/backup_codeplug.py): the pages of its translation layer, each with
 # its logical block in its last byte (docs/spec/hardware-dm32.md 10.1), decoded by qdmr's dm32uv driver

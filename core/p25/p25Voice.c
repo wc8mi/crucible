@@ -37,6 +37,13 @@ static bool streaming;			// radio task only
 static p25_voice_mem_t *mem;		// set before the stream starts, cleared after it stops
 static imbe_mem_t dec;			// the decoder's pointers into mem
 static imbe_enc_mem_t enc;		// the encoder's: the decoder's prediction state and scratch, its own history
+#if CONFIG_MBE2400
+static mbe2400_mem_t dec2400;		// p25VoiceBegin2400's decoder, on the same memory
+static bool use2400;			// set before the stream starts, as mem
+#endif
+#if CONFIG_DSTAR_TX
+static mbe2400_enc_mem_t enc2400;	// ... and its encoder, on the memory the full-rate encoder uses
+#endif
 
 // Queue: producer the provider's task (head), consumer the audio callback (tail)
 static uint8_t rx_head, rx_tail;
@@ -191,6 +198,64 @@ static void silence(int16_t *spk)
 	memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
 }
 
+// The receive decoder in force: full rate, or 2400 bit/s for p25VoiceBegin2400. frame NULL: none came in time
+static void dec_init(void)
+{
+#if CONFIG_MBE2400
+	if (use2400) {
+		mbe2400_dec_init(&dec2400);
+		return;
+	}
+#endif
+	imbe_dec_init(&dec);
+}
+
+// The transmit encoder in force: full rate, or 2400 bit/s for p25VoiceBegin2400 (D-STAR transmit)
+static void enc_init(void)
+{
+#if CONFIG_DSTAR_TX
+	if (use2400) {
+		mbe2400_enc_init(&enc2400);
+		return;
+	}
+#endif
+	imbe_enc_init(&enc);
+}
+
+// One block into frame (P25_IMBE_BYTES; a 2400 bit/s frame takes the first MBE2400_BYTES, the rest zero). True when
+// the encoder made its silence frame
+static bool enc_frame(const int16_t *pcm, uint8_t frame[P25_IMBE_BYTES])
+{
+#if CONFIG_DSTAR_TX
+	if (use2400) {
+		memset(frame, 0, P25_IMBE_BYTES);
+		mbe2400_enc_frame(&enc2400, pcm, frame);
+		return false;	// not counted: what the 2400 bit/s encoder makes of no signal varies
+	}
+#endif
+	imbe_enc_frame(&enc, pcm, frame);
+	return memcmp(frame, imbe_silence, P25_IMBE_BYTES) == 0;
+}
+
+static int dec_frame(const uint8_t *frame, uint8_t errs, int16_t *spk)
+{
+#if CONFIG_MBE2400
+	if (use2400) {
+		uint8_t e;
+		int run = mbe2400_dec_frame(&dec2400, frame, &e, spk);
+
+		if (frame != NULL) {
+			if (MBE2400_ERRS_BAD(e))
+				stats.rx_bad++;
+			else
+				stats.rx_bit_errors += MBE2400_ERRS_C0(e) + MBE2400_ERRS_C1(e);
+		}
+		return run;
+	}
+#endif
+	return imbe_dec_frame(&dec, frame != NULL ? frame : imbe_silence, frame != NULL ? errs : IMBE_ERRS_LOST, spk);
+}
+
 static void rx_block(int16_t *spk)
 {
 	uint8_t seq = LOAD(rx_seq);
@@ -205,7 +270,7 @@ static void rx_block(int16_t *spk)
 		cb_lead = 0;
 		cb_call_frames = 0;
 		stats.rx_peak = 0;
-		imbe_dec_init(&dec);
+		dec_init();
 	}
 	// Drop entries of earlier calls
 	uint8_t t = rx_tail, h = LOAD(rx_head);
@@ -258,11 +323,11 @@ static void rx_block(int16_t *spk)
 		stats.rx_underruns++;
 		stats.rx_underrun_at = cb_call_frames;
 		stats.rx_concealed++;
-		imbe_dec_frame(&dec, imbe_silence, IMBE_ERRS_LOST, spk);
+		dec_frame(NULL, 0, spk);
 		return;
 	}
 	const p25_voice_entry_t *e = &mem->q[t & (P25_VOICE_QUEUE - 1)];
-	int run = imbe_dec_frame(&dec, e->imbe, e->errs, spk);
+	int run = dec_frame(e->imbe, e->errs, spk);
 	STORE(rx_tail, (uint8_t)(t + 1));
 	if (run != 0) {
 		stats.rx_concealed++;
@@ -690,16 +755,16 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		// The engine is not taking frames (not started yet, or ending): the encoder still runs, to keep its history
 		uint8_t drop[P25_IMBE_BYTES];
 
-		imbe_enc_frame(&enc, scaled, drop);
+		enc_frame(scaled, drop);
 		stats.tx_encoded++;
 		stats.tx_dropped++;
 		return;
 	}
 	p25_voice_tx_entry_t *e = &mem->tq[h & (P25_VOICE_TX_QUEUE - 1)];
 	e->gen = g;
-	imbe_enc_frame(&enc, scaled, e->imbe);
+	bool quiet = enc_frame(scaled, e->imbe);
 	stats.tx_encoded++;
-	if (memcmp(e->imbe, imbe_silence, P25_IMBE_BYTES) == 0) {
+	if (quiet) {
 		stats.tx_silent++;
 	}
 	STORE(tx_head, (uint8_t)(h + 1));
@@ -729,7 +794,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			stats.tx_limited_blocks = 0;
 			stats.tx_mic_muted = 0;
 			tx_meter_begin();
-			imbe_enc_init(&enc);
+			enc_init();
 			uint32_t initial = p25VoiceAgc() ? TX_LEVEL_UNITY : (uint32_t)LOAD(mic_gain_q8) << 8;
 			tx_level_reset(&input_level, initial);
 			stats.tx_gain_q16 = initial;	// what a block the mic gate mutes reports: the gain held for the speech
@@ -749,7 +814,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		if ((cb_tx_gen & 1u) != 0) {
 			// The encoder used the decoder's prediction state: a call still coming in starts from none
 			cb_tx_gen = g;
-			imbe_dec_init(&dec);
+			dec_init();
 		}
 		rx_block(spk);
 	}
@@ -928,7 +993,7 @@ void p25VoiceInit(const hal_audio_t *audio)
 	aud = audio;
 }
 
-void p25VoiceBegin(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode)
+static void begin(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode, bool m2400)
 {
 	prime = burst != 0 && burst <= P25_VOICE_QUEUE / 2 ? burst : P25_VOICE_PRIME;
 	agc_mode = mode;
@@ -956,8 +1021,38 @@ void p25VoiceBegin(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode)
 	enc.est = &m->est;
 	enc.p = &m->pr;
 	enc.buf = m->buf;
+#if CONFIG_MBE2400
+	use2400 = m2400;
+	dec2400.s = &m->st2400;
+	dec2400.p = &m->pr;
+	dec2400.mbe = dec.mbe;
+	if (m2400)
+		mbe2400_dec_init(&dec2400);
+#if CONFIG_DSTAR_TX
+	// The full-rate encoder's memory: the prediction state is the decoder's (a radio receives or transmits), the
+	// estimator's history its own
+	enc2400.s = &m->st2400;
+	enc2400.est = &m->est;
+	enc2400.p = &m->pr;
+	enc2400.buf = m->buf;
+#endif
+#else
+	(void)m2400;
+#endif
 	STORE(mem, m);
 }
+
+void p25VoiceBegin(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode)
+{
+	begin(m, burst, mode, false);
+}
+
+#if CONFIG_MBE2400
+void p25VoiceBegin2400(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode)
+{
+	begin(m, burst, mode, true);
+}
+#endif
 
 void p25VoicePoll(void)
 {

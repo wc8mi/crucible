@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Baofeng HR_C7000 factory calibration: TX I/Q center, modulation balance and PA drive (docs/spec/hardware-dm32.md 11).
 // Every Baofeng HR_C7000 radio keeps it in the same page with the same field offsets (hardware-dm1801pro.md 6.4).
 // bf_cal_tx_byte reads a row the stock firmware's way, at the page's own TX points, not at even steps.
@@ -40,6 +41,7 @@ static const uint8_t header[8] = { 0x00, 0x40, 0x00, 0x47, 0xFF, 0xFF, 0xFF, 0xF
 
 static uint8_t image[BF_CAL_LEN];
 static bool valid;
+static const uint8_t *own_rows[2];	// bf_cal_power_own: [BF_CAL_VHF], [BF_CAL_UHF]
 static const char *source = "none";
 
 static uint32_t rd32(const uint8_t *p)
@@ -212,30 +214,60 @@ uint16_t bf_cal_modcal(uint32_t hz)
 	return (uint16_t)(b << 8 | b);
 }
 
-// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3), clamped 0..4096
-static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step)
+// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3, or v4 held), clamped 0..4096
+static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step, bool hold)
 {
 	int32_t lo = (int32_t)t[idx] << 4;
-	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : 2 * lo - ((int32_t)t[idx - 1] << 4);
+	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : hold ? lo : 2 * lo - ((int32_t)t[idx - 1] << 4);
 	int32_t v = lo + (hi - lo) * (int32_t)rem / (int32_t)step;
 	return (uint16_t)(v < 0 ? 0 : v > 4096 ? 4096 : v);
 }
 
-bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
+static const uint32_t point_base[2] = { 13600000u, 40000000u };	// 10 Hz units: VHF, UHF
+static const uint32_t point_step[2] = { 950000u, 1750000u };
+
+uint32_t bf_cal_power_point_hz(uint8_t band, uint8_t point)
+{
+	return band < 2u && point < BF_CAL_PA_POINTS ? (point_base[band] + point * point_step[band]) * 10u : 0u;
+}
+
+bool bf_cal_power_factory(uint8_t band, uint8_t row, uint8_t point, uint8_t *v)
+{
+	if (!valid || band >= 2u || row >= BF_CAL_PA_ROWS || point >= BF_CAL_PA_POINTS) {
+		return false;
+	}
+	*v = image[(band == BF_CAL_UHF ? OFF_UHF_POWER : OFF_VHF_POWER) + row * BF_CAL_PA_POINTS + point];
+	return true;
+}
+
+void bf_cal_power_own(uint8_t band, const uint8_t *rows)
+{
+	if (band < 2u) {
+		own_rows[band] = rows;
+	}
+}
+
+static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
 {
 	if (!valid) {
 		return false;
 	}
 	uint32_t f = hz / 10u;	// 10 Hz units, as the tables
+	uint8_t band = f > 28000000u ? BF_CAL_UHF : BF_CAL_VHF;
+	// The band's rows: the factory's, with a board's own bytes over them where it set one (bf_cal_power_own)
+	uint8_t t[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS];
+	memcpy(t, image + (band == BF_CAL_UHF ? OFF_UHF_POWER : OFF_VHF_POWER), sizeof t);
+	const uint8_t *own = own_rows[band];	// once: the debug link swaps it while the radio receives
+	for (uint8_t i = 0; own != NULL && i < sizeof t; i++) {
+		t[i] = own[i] != 0u ? own[i] : t[i];
+	}
 	if (f < 13600000u) {
-		p->low = (uint16_t)(image[OFF_VHF_POWER + 0] << 4);
-		p->mid = (uint16_t)(image[OFF_VHF_POWER + 5] << 4);
-		p->high = (uint16_t)(image[OFF_VHF_POWER + 10] << 4);
+		p->low = (uint16_t)(t[0] << 4);
+		p->mid = (uint16_t)(t[5] << 4);
+		p->high = (uint16_t)(t[10] << 4);
 	} else {
-		bool uhf = f > 28000000u;
-		uint32_t base = uhf ? 40000000u : 13600000u;
-		uint32_t step = uhf ? 1750000u : 950000u;
-		const uint8_t *t = image + (uhf ? OFF_UHF_POWER : OFF_VHF_POWER);
+		uint32_t base = point_base[band];
+		uint32_t step = point_step[band];
 		// Below the UHF base the first point is used (an unsigned subtraction would wrap to the last: 11.3)
 		uint32_t d = f > base ? f - base : 0;
 		uint32_t idx = d / step;
@@ -247,12 +279,24 @@ bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
 				rem = step;
 			}
 		}
-		p->low = interp(t, idx, rem, step);
-		p->mid = interp(t + 5, idx, rem, step);
-		p->high = interp(t + 10, idx, rem, step);
+		p->low = interp(t, idx, rem, step, hold);
+		p->mid = interp(t + 5, idx, rem, step, hold);
+		p->high = interp(t + 10, idx, rem, step, hold);
 	}
 	p->very_low = (uint16_t)(p->low * 9u / 10u);
 	return true;
+}
+
+bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
+{
+	return power_points(hz, p, false);
+}
+
+// 11.4: past the last point the PA gives less per count, so a row extrapolated down there (2 v4 - v3 on a row that
+// fell from v3 to v4) left the low levels dark; held at v4 they stay lit
+bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p)
+{
+	return power_points(hz, p, true);
 }
 
 // 11.3 fractions f1..f5 in thousandths (f0 = 0.90 is very_low), per band
@@ -282,6 +326,34 @@ uint16_t bf_cal_power_level(uint32_t hz, uint8_t level)
 	default: v = h; break;
 	}
 	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+}
+
+// 11.4: a fixed place between the rows, so a radio whose PA needs more drive per watt gets more at every level
+uint16_t bf_cal_drive_pos(const bf_cal_power_points_t *p, uint16_t pos)
+{
+	int32_t a, b, part;
+	if (pos <= BF_CAL_POS_LOW) {
+		a = 0;
+		b = p->low;
+		part = pos;
+	} else if (pos <= BF_CAL_POS_MID) {
+		a = p->low;
+		b = p->mid;
+		part = pos - BF_CAL_POS_LOW;
+	} else {
+		a = p->mid;
+		b = p->high;
+		part = pos < BF_CAL_POS_HIGH ? pos - BF_CAL_POS_MID : 1000;
+	}
+	int32_t d = b - a;
+	int32_t v = a + (d * part + (d < 0 ? -500 : 500)) / 1000;
+	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+}
+
+uint16_t bf_cal_power_pos(uint32_t hz, uint16_t pos)
+{
+	bf_cal_power_points_t p;
+	return bf_cal_power_held(hz, &p) ? bf_cal_drive_pos(&p, pos) : FALLBACK_DAC;
 }
 
 // Band limit in 10 Hz units from a BCD halfword in 100 kHz units (four zero digits below it give the 10 Hz value).

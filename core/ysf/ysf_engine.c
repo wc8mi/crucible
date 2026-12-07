@@ -18,13 +18,14 @@ uint32_t ysf_engine_fit(const hal_air_t *air, bool narrow)
 }
 
 // ── Receive (provider's task) ──
-// Voice this build plays (DN, V/D mode 1, VW with CONFIG_YSF_VW) whose DG-ID is ours, or every call with ours at 0
-// (ysf.md 5.1)
+// Voice this build plays (DN, V/D mode 1, VW with CONFIG_YSF_VW) whose DG-ID is ours, 0 or break-out (127), or every
+// call with ours at 0 (ysf.md 5.1)
 static bool wanted(const ysf_engine_t *e, const ysf_call_t *c)
 {
 	bool voice = c->dt == YSF_DT_VD2 || c->dt == YSF_DT_VD1 || (CONFIG_YSF_VW && c->dt == YSF_DT_VW);
 
-	return voice && (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid);
+	return voice && (e->cfg.rx_dgid == YSF_DGID_ALL || c->dgid == e->cfg.rx_dgid || c->dgid == YSF_DGID_ALL ||
+			 c->dgid == YSF_DGID_BREAK_OUT);
 }
 
 // A voice frame for path: asked for (the radio core switches to it), and true when it may go there now, the path

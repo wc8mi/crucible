@@ -129,17 +129,17 @@ own. Some clash with ours:
 | 5 | AM receive, no parameter block | DMR AES-256; the block always starts with algorithm 0x25 |
 | 6 | YSF | not ours |
 | 8 | NXDN scrambler | not ours |
-| 9 | D-STAR | not ours |
+| 9 | D-STAR | D-STAR, the same block (UR, RPT1, RPT2; [dstar.md](dstar.md) 8) |
 
 **Signs.** Any one of these marks a codeplug as that editor's:
 
 - a tag of kind 5 whose block is shorter than 2 octets or starts with neither 0x25 nor 0x00 (our editors write an AES
   channel with no key picked as 00 00);
-- a tag of kind 6, 8 or 9 while our registry (4) has no row for that id;
+- a tag of kind 6 or 8 while our registry (4) has no row for that id (9 has one: D-STAR, read as ours);
 - its AES keyring header at EEPROM offset 0x7C00 of the open-firmware image: `DVAES1`, two NULs, slot count 4, entry
   size 96, then the CRC-32 (IEEE, little endian) of octets 0-11 at 12. Our layout leaves 0x7C00 unused.
 
-**Reading.** A live tag of kind 5 that is such a sign, or of kind 6, 8 or 9, makes its channel unsupported (6): it reads as
+**Reading.** A live tag of kind 5 that is such a sign, or of kind 6 or 8, makes its channel unsupported (6): it reads as
 kind 0xFE (`CODEPLUG_KIND_OTHER`), which no build runs. That AM channel is never an AES channel. When the codeplug shows
 a sign, a kind 4 tag with byte 3 bit 0 set is that editor's AES and reads as unsupported too, never as a scrambled
 channel. Kind 0xFE is never stored. A write from the radio lets such a tag follow its channel (2.4) and keeps its kind
@@ -151,10 +151,10 @@ in practice. One made by hand without the keyring and without another sign still
 It never transmits in clear: transmit needs the scrambler key, and the radio holds none under that ID unless the owner
 provisioned it.
 
-A merge that gives 6, 8 or 9 a row in our registry drops that id from the signs.
+A merge that gives 6 or 8 a row in our registry drops that id from the signs, as D-STAR did for 9.
 
 Debug link (`storage` view): `codeplug.other_layout` (1: a sign was found) and `codeplug.other_tags` (the tags of
-kind 5 that are signs, and of kinds 6, 8 and 9). The Codeplug Editor applies the same rules and warns when it opens such a codeplug.
+kind 5 that are signs, and of kinds 6 and 8). The Codeplug Editor applies the same rules and warns when it opens such a codeplug.
 
 ## 3. Key families
 
@@ -191,6 +191,7 @@ Ids are only appended and never reused. A kind and a system type that belong tog
 | 4 | NXDN conventional | NXDN | `CONFIG_NXDN` and a board whose air interface carries NXDN (`radio_nxdn_fits`) | [nxdn-codeplug.md](nxdn-codeplug.md) |
 | 5 | Conventional DMR AES-256 | AES | `CONFIG_DMR_AES` | See below |
 | 7 | M17 voice | M17 | `CONFIG_M17` and a board whose air interface carries M17 (`radio_m17_fits`) | [m17-codeplug.md](m17-codeplug.md) |
+| 9 | D-STAR DV voice, receive | D-STAR | `CONFIG_DSTAR` and a board whose air interface receives D-STAR (`radio_dstar_fits`) | [dstar.md](dstar.md) 8 |
 | 103 | YSF (C4FM), DN voice | YSF | `CONFIG_YSF` and a board whose air interface carries YSF (`radio_ysf_fits`) | [ysf-codeplug.md](ysf-codeplug.md) |
 
 | System type | Name | Short | Built when | Spec |

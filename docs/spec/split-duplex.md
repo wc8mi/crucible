@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Split duplex repeater (two radios as one duplex MMDVM modem)
 
@@ -144,7 +145,7 @@ The host measures t4 when the reply arrives and estimates the offset radio minus
 before burst `ts`), its count and its time in the TX half's modem clock; **ts**: the outbound slot that started there
 (1 or 2); flags: 01 keyed, 02 the slot clock runs. Result 2 when not TX half or no slot clock runs yet. The TX half runs
 its slot clock from SET_ROLE 1 until the role ends, keyed or not, so one epoch holds for the whole role (re-read it
-after a retune, which restarts the clock: SET_FREQ). Successive outbound slots are period_ns apart on the TX half's
+after a retune, which restarts the clock: SET_FREQ, and after a CW ID, which stops it: 4.1). Successive outbound slots are period_ns apart on the TX half's
 crystal; the host measures the ratio of the two crystals (section 6).
 
 ### 3.5 SET_EPOCH (04), RX half
@@ -316,6 +317,7 @@ A burst that fails its CRC still gets its event (flag 01 clear), though no uplin
 | DMR_SHORTLC `1C <9 bytes>` | the CACH short LC, sent from the next 4-CACH boundary and repeated every 120 ms until replaced (section 5.3). ACKed |
 | DMR_ABORT `1E <slot>` | drop what is buffered for that slot (not yet on air). ACKed |
 | GET_STATUS | byte 5 flag 01 TX while keyed (and while buffered bursts wait); bytes 7 / 8 the free space of slot 1 / slot 2 less a margin of 2 (the hosts write while above 1); flag 08 TX overflow once after a NAK 5; nothing else changes |
+| SEND_CWID | the CW ID, in the role. NAK 5 while keyed, while a burst is buffered or scheduled, in a cool-down (the role's or the guard's) or during another ID. Else ACK at once; the slot clock stops (the role stays) and the radio keys the ID as in role normal (`mmdvm-protocol.md` 2.11: FM on f_out, at the role's capped level). During the ID: GET_STATUS TX set and no space, DMR_DATA NAK 5, INFO / STATUS flag 08 clear, GET_EPOCH result 2; SET_AT, STATUS and TIME answered as usual; a DMR_START 01 is kept and keys after it, a DMR_START 00 after it drops it. The ID is a key-up (5.6): its time fills the guard's duty bucket, the role's max_key cuts it (then the role's cool-down) and so does a guard trip; either cut drops a kept DMR_START 01, so nothing keys when the cool-down ends. SET_FREQ, SET_ROLE to another role and the lease running out cut it too. The role takes the modem back only once the radio has the DMR set-up again (`hs.cw_active=0`): a new role's slot clock or slot lock waits for that. After it the slot clock starts again: a new epoch, or back onto the last ALIGN's grid (3.8), and a kept DMR_START 01 keys once the clock is on that grid (at most 500 ms after the clock starts; at once on a modem without a clock restart, `bs_restart`). The host reads the epoch again once flag 08 is set (8.7). A radio that can't key CW ACKs and starts the clock again at once |
 
 ### 4.2 RX half
 
@@ -323,7 +325,7 @@ A burst that fails its CRC still gets its event (flag 01 clear), though no uplin
 |---|---|
 | SET_FREQ | the repeater pair: RX = f_in, TX = f_out (not used: this half never transmits) |
 | SET_CONFIG | color code of the inbound |
-| DMR_DATA1 / DMR_DATA2 | NAK 2 (receive only) |
+| DMR_DATA1 / DMR_DATA2, SEND_CWID | NAK 2 (receive only) |
 | DMR_START, DMR_SHORTLC, DMR_ABORT | ACKed, no effect |
 | GET_STATUS | flag 40 carrier detect while bursts are heard; flag 04 RX overflow when uplink frames were lost; space bytes 0 |
 | Uplink | every burst heard as DMR_DATA1 (labeled TS1) or DMR_DATA2 (TS2), framed as the simplex uplink frames them (`mmdvm-protocol.md` 2.8: headers, voice A-F with EMB and the call's embedded LC, terminators, data; late entry with a header made from the embedded LC; silence fill), RSSI bytes; DMR_LOST1 / DMR_LOST2 500 ms after the last burst of a call without a terminator, per slot |
@@ -413,13 +415,21 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
 
 - Keyed by DMR_START 01 or the first DMR_DATA; unkeyed by DMR_START 00 (after the buffers drain, at most 1 s), SET_MODE
   idle, DMR_ABORT of both slots while idle, the end of the role, or the guard.
-- **Power**: the RF level from SET_FREQ is capped by the role's power cap (default 64, about 25 %: the lowest step on
+- **Power**: the RF level from SET_FREQ is capped by the role's power cap (default 64, about 25 %: the second step on
   most boards). A handheld's PA and battery aren't made for continuous transmission; use mains power and a low step.
   A cap that changes the power step during a key-up takes effect when the key drops; the same step again changes
-  nothing.
-- **Duty**: one key-up lasts at most max_key (default 180 s), then the TX half unkeys for the cool-down (default 20 s),
+  nothing. The hotspot's transmit guard ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15) caps the level too: the role's cap
+  applies under the guard's, never above it.
+- **Duty**: one key-up, a CW ID's included (4.1), lasts at most max_key (default 180 s), then the TX half unkeys for the cool-down (default 20 s),
   during which DMR_DATA is NAKed with 2, DMR_START 01 is ignored and the INFO / STATUS flag 04 is set. A host that keeps
   a repeater up for long hangs should drop the key between calls (MMDVMHost duplex does after its mode hang).
+- **Duty budget**: the time keyed on the air (not a key-up waiting to start), a CW ID's too (4.1), fills the hotspot's duty bucket
+  ([mmdvm-protocol.md](mmdvm-protocol.md) 2.15: the board's or the default duty and window). A full bucket starts the
+  guard's cool-down: the TX half unkeys at its next poll through the same path as the longest key-up (the buffers
+  dropped), and until the cool-down ends (at least its time, and the bucket half empty) the host sees what it sees in
+  the role's own: DMR_DATA NAKed with 2, TX_SCHED answered full, GET_STATUS with TX clear and no space, DMR_START 01
+  ignored, INFO / STATUS flag 04. A CW ID still keying is cut. `hs.guard_duty_trips` counts it; `hs.cooling` and
+  `hs.duty_fill` show it.
 - The TX half also unkeys when the host goes silent for 2 s while keyed (no frame of any kind).
 
 ## 6. Time sync
@@ -518,7 +528,7 @@ the two radios.
 | DMR_START | TX | |
 | DMR_SHORTLC | TX | |
 | DMR_ABORT | TX | |
-| SEND_CWID | TX only when TX is not keyed (it is a normal FM ID: SET_ROLE 0 first, then back to 1, or skip CW ID) | the halves only key CW in role normal |
+| SEND_CWID | TX | the TX half sends the ID inside its role and answers at once: ACK when it is unkeyed with empty buffers and out of its cool-down, else NAK 5. Its answer goes up. While the ID is sent its slot clock stops (STATUS flag 08 clear) and its own TX flag and zero space hold MMDVMHost back; the bridge holds the uplink until the clock runs again and a new epoch is out (8.5) |
 | DMR_ALOHA, other modes | NAK 2 from the host | |
 
 ### 8.3 The virtual status
@@ -533,7 +543,12 @@ the two radios.
 ### 8.4 Uplink and AT
 
 - Forward every DMR_DATA1 / DMR_DATA2 / DMR_LOST1 / DMR_LOST2 from RX upstream unchanged: they are already a duplex
-  board's uplink frames (slot labeled, control byte, RSSI).
+  board's uplink frames (slot labeled, control byte, RSSI). One exception: a CSBK heard while TX is not keyed gets
+  IDLE_RX (control byte bit 7, 0x80) set. A duplex MMDVM board's idle receiver hears only CSBKs while its transmitter
+  is off and marks them so, and MMDVMHost in duplex keys the repeater only for a BS_Dwn_Act with that mark (its
+  `processWakeup`: the first sets DMR mode, the next sends DMR_START). The RX half hears everything and marks nothing,
+  so without the mark the repeater never keys. A subscriber sends BS_Dwn_Act before a call on a repeater channel
+  (ours: `dmr_csbk_bs_activation`).
 - AT: whenever RX's inbound busy mask changes (from STATUS byte 2, or from the uplink frames themselves: a call open on
   a slot is busy until its 42 terminator or DMR_LOST), send SET_AT with the mask to TX. Re-send at least every 1 s
   (TX drops a mask older than 2 s).
@@ -551,6 +566,42 @@ the two radios.
 
 If only the RX half is a RadioFoundry (for example the TX chip can't make a CACH, 5.4): the epoch must then come
 from the MMDVM board's slot timing, which MMDVM doesn't expose. Not supported by this extension; noted for completeness.
+
+### 8.7 The bridge
+
+`tools/split_duplex_bridge.py` is this section as a program: the virtual modem for MMDVMHost on a Raspberry Pi or any
+host with the two radios on USB. It is a UDP modem (MMDVMHost `[Modem] Protocol=udp`), not a serial device:
+MMDVMHost always sets RTS on a UART modem, and a pty refuses that ioctl. It binds `127.0.0.1:3334` (`ModemPort`),
+sends to `127.0.0.1:3335` (`LocalPort`) and takes datagrams from there only; `--modem` and `--host` change them. An
+MMDVMHost from before its UDP modem (February 2021, g4klx/MMDVMHost 8ace65b8) can't use it; such a binary lacks the
+string `ModemAddress`.
+
+It answers nothing upstream until 8.1 is done, because MMDVMHost exits when its first open gets no answer; then it
+tells systemd READY=1. `tools/split-duplex/` has the unit (`Type=notify`, no start timeout, so MMDVMHost waits while a
+radio is absent; `WatchdogSec=10`, fed every second by the loop), its environment file and a drop-in for
+mmdvmhost.service (`Wants=` and `After=` the bridge, `Restart=on-failure` for an MMDVMHost started too early). No
+`BindsTo=`: over UDP a bridge restart is only silence to a running MMDVMHost.
+
+When a radio fails (no TIME for 3 s, a role lost, a malformed reply, a serial write stalled 0.5 s) the bridge unkeys
+the TX half (DMR_START 00, SET_MODE idle: MMDVMHost's own unkey can't reach it while upstream is ignored) and goes
+silent, so MMDVMHost resets after 2 s and retries every 5 s. Each restart asks the RX half first and sends the TX half
+nothing more until the RX half answers, so the TX half's 2 s host-silence unkey isn't reset.
+
+On a stop (SIGTERM from `systemctl stop`, or Ctrl-C) the bridge sends the same unkey, then SET_ROLE normal to both
+halves, without waiting for replies (`SplitBridge.stop`). Neither radio waits out its 2 s host silence or a lease, and
+both are ordinary radios again at once. No restart follows.
+
+The TX half's ACK of SEND_CWID starts the ID (4.1), so the bridge holds the uplink from that ACK, and also whenever
+the TX half's STATUS shows its slot clock stopped (flag 08 clear). While it holds, it asks for the TX half's STATUS
+every 250 ms. When the clock runs again it relays a new epoch, as after a retune, and then lets the uplink go on. A
+clock that stopped and ran again between two polls still gets that epoch, since the ACK marked it stopped. A stop seen
+during a retune is covered by the retune's own epoch: no second one follows. A clock stopped for 190 s while TIME
+still answers (the role's max_key, 180 s, cuts any ID before then) takes the pair down, as a lost radio does.
+
+| Test | What |
+|---|---|
+| `tests/host/sim/splitBridgeTest.py` (`run-split`, in CI) | The core in virtual time against two `splitSim` radios and a client that behaves as MMDVMHost: opening, status, wake-up, two overlapping calls repeated, AT, retune, a radio lost and back |
+| `tests/host/sim/splitBridgeLive.py` (opt-in) | The program in real time, the radios behind ptys; with `--mmdvmhost BIN`, MMDVMHost itself takes the wake-up and repeats both calls |
 
 ## 9. Frequency accuracy, calibration and antennas
 

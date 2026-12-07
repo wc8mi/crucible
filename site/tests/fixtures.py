@@ -23,6 +23,7 @@ Python it was ported from (site/tests/flasher.test.mjs):
   - for the STM32F4 loader: each radio's board record from stub/f4stub.py config_record(), and the HELLO replies its
     simulated stub (FakeF4) gives before and after CONFIG, so f4stub.js sends and parses the Python tool's bytes; and
     f4stub's test profile, a board with other SPI wiring
+  - for the Voice prompts page: two versions of one voice pack from tools/voice_pack.py (codeplug.json "voice")
   - for the codeplug editor: the radio's own codeplug code on the host (tests/host/cpsSim), a codeplug it stored
     and what it reads back, so site/tests/codeplug.test.mjs checks the JavaScript decoder and encoder against it;
     and for the codeplug regression check (site/tests/cpcheck.test.mjs) cpsSim under the sanitizers with every mode
@@ -54,6 +55,7 @@ from rfoundry.fakedfu import synthetic_key  # noqa: E402
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from crucible import editor_radios, mark_experimental, mark_paused  # noqa: E402  (Crucible's codeplug-only and paused radios, as tools/crucible_site.py adds them)
+import voice_pack  # noqa: E402
 
 
 def codec_map_vectors(out):
@@ -425,8 +427,18 @@ def codeplug(out):
 	dumps += [{"off": x, "program": os.path.join(host, "cpsSim-no-" + x)} for x in off]
 	for d in dumps:
 		d["kinds"] = kinds(d["program"])
+	# Two versions of one voice pack from tools/voice_pack.py, for the Voice prompts page's load into cpsSim's voice
+	# area (site/tests/voice-pack.test.mjs)
+	vdir = os.path.join(out, "voice")
+	voice_pack.fixture(vdir)
+	packs = []
+	for version in (202612031, 202612032):
+		path = os.path.join(out, "voice_%d.cvp" % version)
+		with open(path, "wb") as f:
+			f.write(voice_pack.build_from_wavs(os.path.join(vdir, "wav"), "en", "fixture", version))
+		packs.append(path)
 	with open(os.path.join(out, "codeplug.json"), "w") as f:
-		json.dump({"cpssim": sim, "detail": detail, "cpdump": dumps}, f, indent=1)
+		json.dump({"cpssim": sim, "detail": detail, "cpdump": dumps, "voice": packs}, f, indent=1)
 
 
 def _cstr(v):
@@ -448,7 +460,11 @@ def sim_header(name, fmap, profile, features):
 	if profile["bands"]:
 		lines.append("static const board_power_band_t sim_power_bands[] = { %s };" % ", ".join(
 			"{ %du, %du, sim_power_band%d }" % (b["lo"], b["hi"], i) for i, b in enumerate(profile["bands"])))
-	lines += ["#define SIM_POWER_BANDS %s" % ("sim_power_bands" if profile["bands"] else "NULL"),
+	# the board's byte for each level (board_t.power_bytes), so the simulated radio decodes as the firmware does
+	if profile.get("bytes"):
+		lines.append("static const uint8_t sim_power_bytes[] = { %s };" % ", ".join("%du" % x for x in profile["bytes"]))
+	lines += ["#define SIM_POWER_BYTES %s" % ("sim_power_bytes" if profile.get("bytes") else "NULL"),
+		  "#define SIM_POWER_BANDS %s" % ("sim_power_bands" if profile["bands"] else "NULL"),
 		  "#define SIM_POWER_BAND_COUNT %du" % len(profile["bands"]), ""]
 	return "\n".join(lines)
 
@@ -482,7 +498,7 @@ def sim_radios(out, radios):
 			sims.append({"key": key, "radio": r["id"], "board_name": p["board_name"], "program": prog,
 				     "base": eeprom, "end": b.flash_map["openfw_end"], "staging": bool(b.flash_map.get("staging_size")),
 				     "cable": (r.get("flash") or {}).get("link") == "serial-cable", "features": features, "map": b.flash_map,
-				     "profile": {k: p[k] for k in ("names", "bands", "default")}})
+				     "profile": {k: p.get(k) for k in ("names", "bands", "default", "bytes")}})
 	with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
 		for res in pool.map(lambda c: subprocess.run(c, capture_output=True, text=True), jobs):
 			if res.returncode != 0:

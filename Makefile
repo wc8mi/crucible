@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 ## Firmware build, one tree for every radio:
 ##
 ##   make BOARD=<radio>         -> build/<radio>/rfoundry_<radio>.{elf,bin,map}, plus rfoundry_<radio>_codec.bin when the
@@ -41,11 +42,13 @@ include boards/$(BOARD)/board.mk
 # A release variant (config/variants/<name>.mk): a preset that turns features off. Read before the board's defaults,
 # so it wins over them and the command line wins over it. Empty: the full default build (docs/build-config.md)
 VARIANT ?=
+# Crucible's own variants (config/crucible-variants/) may also turn switches on; RadioFoundry's site never reads them
 ifneq ($(VARIANT),)
-ifeq ($(wildcard config/variants/$(VARIANT).mk),)
-$(error unknown VARIANT=$(VARIANT): the variants are $(basename $(notdir $(wildcard config/variants/*.mk))))
+VARIANT_MK := $(firstword $(wildcard config/variants/$(VARIANT).mk config/crucible-variants/$(VARIANT).mk))
+ifeq ($(VARIANT_MK),)
+$(error unknown VARIANT=$(VARIANT): the variants are $(basename $(notdir $(wildcard config/variants/*.mk config/crucible-variants/*.mk))))
 endif
-include config/variants/$(VARIANT).mk
+include $(VARIANT_MK)
 endif
 -include boards/$(BOARD)/config.mk
 # The platform's defaults, after the board's: ?= keeps the first value, so the board's wins
@@ -82,6 +85,10 @@ ifeq ($(filter $(APRS_TOCALL_ID),1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O
 $(error boards/$(BOARD)/board.toml: aprs_tocall "$(APRS_TOCALL_ID)" is not one character 1-9 or A-Z (docs/dev/board-registry.md))
 endif
 MCU_DEFS += -DAPRS_TOCALL_ID='"$(APRS_TOCALL_ID)"'
+# The fastest APRS receive audio the board gives (board.afsk rx_rate_hz; the audio mux's copy is 8 kHz): sizes the
+# demodulator's bit of input (core/aprs/afsk.h). A board with a faster receive path sets it in its board.mk
+AFSK_RATE_MAX ?= 9600
+MCU_DEFS += -DAFSK_RATE_MAX=$(AFSK_RATE_MAX)u
 
 BUILD := build/$(BOARD)$(if $(VARIANT),-$(VARIANT))$(OPTION_SUFFIX)
 TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
@@ -127,8 +134,14 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_MDC1200),y)
+CORE_DIRS += core/mdc
+endif
 ifeq ($(CONFIG_YSF),y)
 CORE_DIRS += core/ysf
+endif
+ifeq ($(CONFIG_VOICE_PROMPTS),y)
+CORE_DIRS += core/voice
 endif
 # M17 and its Codec 2 3200 codec: codec2-fixed-point's native API only (codec2_fxp.h), without its libcodec2 layer
 # (codec2_compat.c). Named one by one: $(wildcard) can't see a submodule read through RFOUNDRY_THIRD_PARTY
@@ -141,6 +154,9 @@ PLATFORM_3P_SRC += $(M17_CODEC_SRC)
 endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
+endif
+ifeq ($(CONFIG_DSTAR),y)
+CORE_DIRS += core/dstar
 endif
 ifeq ($(CONFIG_POSITION),y)
 CORE_DIRS += core/position
@@ -390,9 +406,13 @@ RFOUNDRY_OFF := $(subst $(RFOUNDRY_EMPTY) ,$(strip ,),$(sort $(foreach f,$(filte
 # switch is set on the command line. The build service sets every switch, and passes RFOUNDRY_PRESET=<variant> when
 # they are a variant's (the start language aside), so an update keeps the radio on that variant
 RFOUNDRY_PRESET := $(if $(strip $(foreach v,$(filter CONFIG_%,$(.VARIABLES)),$(filter command line,$(origin $(v))))),custom,$(or $(VARIANT),full))
-$(if $(filter $(RFOUNDRY_PRESET),full custom $(basename $(notdir $(wildcard config/variants/*.mk)))),,\
+$(if $(filter $(RFOUNDRY_PRESET),full custom $(basename $(notdir $(wildcard config/variants/*.mk config/crucible-variants/*.mk)))),,\
 	$(error unknown RFOUNDRY_PRESET=$(RFOUNDRY_PRESET): full, custom or a variant))
 
+# Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
+# unrolling and scheduling pay for their flash. LTO keeps each function's level
+OPT_HOT ?= -O2
+HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c
 # Rebuild everything when the compile flags change (feature switches and build values), and the objects that carry
 # the version when it changes. Checked while the Makefile is read, before make looks at any object: the stale objects
 # are removed outright, because make's 1 s timestamps can't order a stamp written in the same second as an object
@@ -403,14 +423,19 @@ VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
 ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars \
 	print-vars,$(MAKECMDGOALS)),)
-$(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
-	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
-	rm -f $(OBJ) $(TR_USED); })
+# The flags as each object gets them (LTO_EXCLUDE's -fno-lto, the hot sources' level), and every object and call graph
+# in the tree goes, not only this build's: a .ci left by a source this configuration doesn't build, or by a build
+# without LTO (an LTO object writes none), would be merged into the stack check's graph
+FLAGS_STAMP := $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) lto-exclude: $(LTO_EXCLUDE) hot: $(OPT_HOT) $(HOT_SRC)
+$(shell mkdir -p $(BUILD); echo '$(FLAGS_STAMP)' | cmp -s - $(BUILD)/flags || \
+	{ echo '$(FLAGS_STAMP)' > $(BUILD)/flags; \
+	rm -f $(OBJ) $(TR_USED); find $(BUILD) -type f \( -name '*.o' -o -name '*.ci' -o -name '*.su' -o -name '*.tr' \) \
+	-exec rm -f {} +; })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
 	rm -f $(VERSION_OBJ) $(VERSION_TR); })
 $(shell echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' | cmp -s - $(BUILD)/build_info || { echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' > $(BUILD)/build_info; \
-	rm -f $(BUILD)/core/hostlink/build_info.o $(BUILD_INFO_TR); })
+	rm -f $(BUILD)/core/hostlink/build_info.o $(BUILD)/core/ui/ui_menus.o $(BUILD_INFO_TR); })
 # The About page's authors and third-party list (tools/gen_about.py), and the objects that include it when it changed
 ABOUT_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -l rfoundry_about.h $(APP_SRC) 2>/dev/null))
 # The maintainers it lists: a downstream build's own (MAINTAINERS, FORKING.md), else AUTHORS'
@@ -447,6 +472,8 @@ endif
 endif
 $(APP_OBJ) $(TP_OBJ) $(TR_USED): $(BUILD)/flags
 $(BUILD)/core/hostlink/build_info.o $(BUILD_INFO_TR): CFLAGS_APP += -DRFOUNDRY_FEATURES_OFF=\"$(RFOUNDRY_OFF)\" -DRFOUNDRY_PRESET=\"$(RFOUNDRY_PRESET)\"
+# About names a release variant's image (core/ui/ui_menus.c about_preset)
+$(BUILD)/core/ui/ui_menus.o: CFLAGS_APP += -DRFOUNDRY_PRESET=\"$(RFOUNDRY_PRESET)\"
 $(VERSION_OBJ) $(VERSION_TR): $(BUILD)/version
 $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)\" -DRFOUNDRY_GIT_ID=$(RFOUNDRY_GIT_ID) -DRFOUNDRY_GIT_DIRTY=$(RFOUNDRY_GIT_DIRTY) \
 	-DRFOUNDRY_RELEASE=\"$(RFOUNDRY_RELEASE)\" -DRFOUNDRY_GIT_TIME=$(or $(RFOUNDRY_GIT_TIME),0)u \
@@ -457,9 +484,11 @@ ifeq ($(LTO),1)
 $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
 endif
 
+# A failed placement check removes the image, so a second make doesn't package it
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
 	@rm -f $@.ltrans*.ci	# LTO's call graphs, one per partition: none left from a link with more partitions
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) -lm
+	$(if $(PLACEMENT_CHECK),$(PLACEMENT_CHECK) || { rm -f $@; exit 1; })
 $(TARGET).bin: $(TARGET).elf
 	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
 	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes, version $(RFOUNDRY_VERSION)$(if $(RFOUNDRY_RELEASE), ($(RFOUNDRY_RELEASE)))"
@@ -469,10 +498,6 @@ ifneq ($(BOOT_STAGE),)
 include boot/boot.mk
 endif
 
-# Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
-# unrolling and scheduling pay for their flash. LTO keeps each function's level
-OPT_HOT ?= -O2
-HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c
 $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
 
 $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c

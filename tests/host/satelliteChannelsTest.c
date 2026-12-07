@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Host tests for codeplug channels created from the installed satellite inventory.
 #include <stdio.h>
 #include <string.h>
@@ -259,6 +260,23 @@ static void test_sync_listen_only_channel_is_rx_only(void)
 	CHECK(sonate.tx_tone.type == TONE_NONE);
 }
 
+// A new satellite channel transmits at the radio's default level, not at the level of the channel the radio was on
+// (Regula u68); a level the user set on one stays through a later sync
+static void test_sync_new_channel_gets_default_power(void)
+{
+	reset();
+	profile.power = 2u;	// the current channel's own level
+	add_record(25544u, "ISS");
+	CHECK(satellite_channels_sync());
+	uint16_t number = zones[0].channels[0];
+	CHECK(channels[number].power == CODEPLUG_POWER_DEFAULT);
+	channels[number].power = 1u;
+	add_record(20580u, "HUBBLE");
+	CHECK(satellite_channels_sync());
+	CHECK(channels[number].power == 1u);
+	CHECK(channels[zones[0].channels[1]].power == CODEPLUG_POWER_DEFAULT);
+}
+
 static void test_repeat_sync_preserves_channel_edits_and_adds_new_records(void)
 {
 	reset();
@@ -295,6 +313,7 @@ int main(void)
 	test_sync_creates_zone_and_safe_editable_channels();
 	test_repeat_sync_preserves_channel_edits_and_adds_new_records();
 	test_sync_reuses_existing_channel();
+	test_sync_new_channel_gets_default_power();
 	test_sync_listen_only_channel_is_rx_only();
 	test_sync_job_reports_completion_and_failure();
 	printf("satelliteChannelsTest: %u checks, %u failures\n", checks, failures);

@@ -86,7 +86,7 @@ RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' vi
 # (docs/spec/cps-fast.md)
 FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
                     "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
-                    "satellite_addr", "satellite_size")
+                    "satellite_addr", "satellite_size", "voice_addr", "voice_size")
 OPENFW_FLASH_OFFSET = 0x20000
 APP_SLOT = "app+slot"		# [flash] sectors: one sector for the application, one for the codec slot (no geometry)
 NAND_DRIVER = "drivers/flash/spi_nand"	# in BOARD_DIRS: the board's data memory is SPI NAND (the stub's nand flag)
@@ -337,8 +337,11 @@ def make_vars(root, board, names, args=()):
     import subprocess
     # A calling make can export its BUILD and CONFIG_ overrides through MAKEFLAGS and as individual variables.
     # The registry queries use each board's own features and build directory unless an explicit argument overrides them.
+    # A command-line VARIANT (make BOARD=x VARIANT=y regenerating the registry) reaches us in the environment too: a
+    # variant made for one board would be read for every board, whose own switches may not allow it
     env = {k: v for k, v in os.environ.items()
-           if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "BUILD") and not k.startswith("CONFIG_")}
+           if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "BUILD", "VARIANT", "RFOUNDRY_PRESET")
+           and not k.startswith("CONFIG_")}
     try:
         r = subprocess.run(["make", "-s", "--no-print-directory", "-C", root, "BOARD=" + board, *args,
                             "print-vars", "VARS=" + " ".join(names)], capture_output=True, text=True, timeout=60,
@@ -476,7 +479,8 @@ def board_t_names(board_dir):
 
 def flash_map(board_dir):
     """The board's hal_flash_map_t fields as {field: address}, ignoring maps for smaller chips. For satellite
-    ternaries, reserve the feature-on satellite area and the smaller staging size."""
+    ternaries, reserve the feature-on satellite area and the smaller staging size; for others (voice prompts) take the
+    feature-on value, and the smaller open-firmware end."""
     sources = list(_c_sources(board_dir))
     small_maps = {name for _, text in sources
                   for name in re.findall(r"\.small_map\s*=\s*&\s*(\w+)", text)}
@@ -494,7 +498,10 @@ def flash_map(board_dir):
                 if k not in FLASH_MAP_FIELDS:
                     continue
                 av, bv = int(a, 0), int(b, 0)
-                found[k] = min(av, bv) if k == "staging_size" else max(av, bv) if k == "satellite_size" else av or bv
+                # the smallest open-firmware room any build has: the editor never offers an ID database that one
+                # build (voice prompts on, docs/spec/voice-prompts.md 7) would not load
+                found[k] = (min(av, bv) if k in ("staging_size", "openfw_end") and av and bv else
+                            max(av, bv) if k == "satellite_size" else av or bv)
             if where is not None and found != out:
                 d = board_dir if isinstance(board_dir, str) else board_dir[0]
                 raise RegistryError("%s: hal_flash_map_t in %s and %s differ" % (os.path.relpath(d, ROOT), where, f))
@@ -568,11 +575,15 @@ def _hz(v):
     return int(re.sub(r"[uUlL]+$", "", v), 0)
 
 
+# core/input/keyassign.h KEYASSIGN_ROLES: a slot each after the marker
+KEYASSIGN_ROLES = 9
+
+
 def radio_profile(board_dir, defines=None):
     """What the codeplug editor knows of a board without the radio: its power levels and frequency ranges, from board_t
-    .power_names, .power_bands, .power_default and .bands in the board's sources, for the build defines gives (a build
-    option's RFOUNDRY_<OPTION>_<VALUE>). {"names": [label], "bands": [{"lo", "hi", "names"}], "default": level or
-    None, "ranges": [[lo_hz, hi_hz, tx, extra]]}; ranges keeps every range a feature switch may add (they count as on);
+    .power_names, .power_bands, .power_default, .power_bytes and .bands in the board's sources, for the build defines
+    gives (a build option's RFOUNDRY_<OPTION>_<VALUE>). {"names": [label], "bands": [{"lo", "hi", "names"}], "default":
+    level or None, "ranges": [[lo_hz, hi_hz, tx, extra]], "keys": {"side": [name], "home": [name]}}, and "bytes": [byte] when the board sets power_bytes; ranges keeps every range a feature switch may add (they count as on);
     extra marks receive past the rated bands (CONFIG_RX_EXT), which also needs the user's setting on. None without a
     board_t that names its power levels."""
     defines = defines or {}
@@ -595,6 +606,11 @@ def radio_profile(board_dir, defines=None):
         d = re.search(r"\.power_default\s*=\s*(\d+)", body)
         if d:
             out["default"] = int(d.group(1))
+        # the board's own power scale (board_t.power_bytes): each level's codeplug byte; absent, the scale is spread
+        pbytes = re.search(r"\.power_bytes\s*=\s*(\w+)", body)
+        if pbytes:
+            out["bytes"] = [int(x, 0) for x in re.findall(r"\b(\d+)[uU]?\b",
+                                                          _c_array(text, "uint8_t", pbytes.group(1)) or "")]
         def ranges(src):
             sbt = re.search(r"\bboard_t\s+\w+\s*=\s*\{", src)
             b = re.search(r"\.bands\s*=\s*(\w+)", _braced(src, sbt.end())) if sbt else None
@@ -606,6 +622,20 @@ def radio_profile(board_dir, defines=None):
             raise RegistryError("%s: power_names and power_bands must list the same number of levels" % where)
         if out["default"] is not None and out["default"] >= len(out["names"]):
             raise RegistryError("%s: power_default is past the last level" % where)
+        pb_ = out.get("bytes")
+        if pb_ is not None and (len(pb_) != len(out["names"]) or any(not 1 <= x <= 10 for x in pb_)
+                                or any(x >= y for x, y in zip(pb_, pb_[1:]))):
+            raise RegistryError("%s: power_bytes must give each level a byte 1-10, rising" % where)
+        # the keys Settings > Keys assigns (core/input/keyassign.h roles): the side keys, then the keys programmable on
+        # Home only, by their names on the radio
+        keys = {}
+        for part in ("side", "home"):
+            k = re.search(r"\.%s_key_names\s*=\s*(\w+)" % part, body)
+            keys[part] = labels(k.group(1)) if k else []
+        if len(keys["side"]) + len(keys["home"]) > KEYASSIGN_ROLES:
+            raise RegistryError("%s: more than %d side and home keys" % (where, KEYASSIGN_ROLES))
+        if keys["side"] or keys["home"]:
+            out["keys"] = keys      # none: the editor has no Keys rows for the radio (keyspart.js no_radio)
         return out
     return None
 
@@ -900,7 +930,8 @@ class Board:
                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
                             ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
-                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0))):
+                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0)),
+                            ("voice pack", m.get("voice_addr", 0), m.get("voice_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
         return out
@@ -1088,7 +1119,8 @@ def load(root=ROOT, only=None):
         out[bid].write_floor = write_floor(srcs)
         out[bid].volts = source_volts(srcs)
         out[bid].nand_geo = nand_geometry(srcs) if out[bid].nand else None
-        nw = {**not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
+        nw = {**not_written_reasons(os.path.join(root, "config", "features.mk")),
+              **not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
               **not_written_reasons(os.path.join(bdir, "config.mk"))}
         out[bid].not_written = {s: nw.get(s, "") for s in mk.get("BOARD_NOT_WRITTEN", "").split()}
         off = {**default_off_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
@@ -1189,6 +1221,20 @@ def hardware_problems(bid, unsupported, unconfirmed, built, hw):
     for s in sorted(set(unconfirmed) - set(hw)):
         out.append("boards/%s/board.toml: hardware.unconfirmed %s is not a hardware switch (tests/hil/features.toml)"
                    % (bid, s))
+    return out
+
+
+def map_problems(areas, spi_size):
+    """What is wrong with a board's flash map areas (Board.map_areas()): an area past the data flash's end ([flash]
+    backup spi_size; 0, a board whose data memory isn't SPI NOR, is not checked) or two areas that overlap."""
+    out = []
+    for lo, hi, name in areas:
+        if spi_size and hi > spi_size:
+            out.append("%s (0x%X-0x%X) ends past the data flash ([flash] backup spi_size 0x%X)" % (name, lo, hi, spi_size))
+    srt = sorted(areas)
+    for (alo, ahi, an), (blo, bhi, bn) in zip(srt, srt[1:]):
+        if blo < ahi:
+            out.append("%s (0x%X-0x%X) overlaps %s (0x%X-0x%X)" % (an, alo, ahi, bn, blo, bhi))
     return out
 
 
@@ -1469,6 +1515,8 @@ def check(root=ROOT):
                 bad("flash.original_backup spi, quick and loader_spi are whole 1 KB blocks, quick at most spi")
             if ob["spi"] > fl["backup"]["spi_size"]:
                 bad("flash.original_backup spi is more than the board's SPI flash (backup.spi_size)")
+        for why in map_problems(b.map_areas(), fl["backup"]["spi_size"]):
+            bad("hal_flash_map_t: %s" % why)
         stub = fl.get("stub")
         bs = b.platform.data.get("board_stub")
         if stub is not None:
@@ -1849,15 +1897,19 @@ def self_test():
     with tempfile.TemporaryDirectory(prefix="rfoundry-boards-env-") as tmpenv:
         with open(os.path.join(tmpenv, "Makefile"), "w", encoding="utf-8") as f:
             f.write("CONFIG_REGISTRY_PROBE ?= n\nBUILD ?= default\nprint-vars:\n"
-                    "\t@echo CONFIG_REGISTRY_PROBE=$(CONFIG_REGISTRY_PROBE)\n\t@echo BUILD=$(BUILD)\n")
-        names = ["CONFIG_REGISTRY_PROBE", "BUILD"]
-        with patch.dict(os.environ, {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "caller",
-                                    "MAKEFLAGS": "CONFIG_REGISTRY_PROBE=y BUILD=caller",
-                                    "MAKEOVERRIDES": "CONFIG_REGISTRY_PROBE=y BUILD=caller"}):
-            ok(make_vars(tmpenv, "fixture", names) == {"CONFIG_REGISTRY_PROBE": "n", "BUILD": "default"},
-               "make_vars ignores inherited feature and build assignments")
-            ok(make_vars(tmpenv, "fixture", names, ["CONFIG_REGISTRY_PROBE=y", "BUILD=explicit"])
-               == {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "explicit"}, "make_vars honors explicit query arguments")
+                    "\t@echo CONFIG_REGISTRY_PROBE=$(CONFIG_REGISTRY_PROBE)\n\t@echo BUILD=$(BUILD)\n"
+                    "\t@echo VARIANT=$(VARIANT)\n\t@echo RFOUNDRY_PRESET=$(RFOUNDRY_PRESET)\n")
+        names = ["CONFIG_REGISTRY_PROBE", "BUILD", "VARIANT", "RFOUNDRY_PRESET"]
+        with patch.dict(os.environ, {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "caller", "VARIANT": "repeater",
+                                    "RFOUNDRY_PRESET": "repeater",
+                                    "MAKEFLAGS": "CONFIG_REGISTRY_PROBE=y BUILD=caller VARIANT=repeater",
+                                    "MAKEOVERRIDES": "CONFIG_REGISTRY_PROBE=y BUILD=caller VARIANT=repeater"}):
+            ok(make_vars(tmpenv, "fixture", names) == {"CONFIG_REGISTRY_PROBE": "n", "BUILD": "default",
+                                                       "VARIANT": "", "RFOUNDRY_PRESET": ""},
+               "make_vars ignores inherited feature, build and variant assignments")
+            ok(make_vars(tmpenv, "fixture", names, ["CONFIG_REGISTRY_PROBE=y", "BUILD=explicit", "VARIANT=amateur"])
+               == {"CONFIG_REGISTRY_PROBE": "y", "BUILD": "explicit", "VARIANT": "amateur", "RFOUNDRY_PRESET": ""},
+               "make_vars honors explicit query arguments")
 
     # list's selection (ci.sh --platform, the workflows' per-platform jobs)
     from types import SimpleNamespace as NS
@@ -1953,6 +2005,21 @@ def self_test():
        any("satellite data" in p for p in write_test_problems(0xF3D000, False, 0x1000000,
                                                                fixture_board.map_areas(), [])),
        "map_areas: the satellite sectors are protected from stub writes")
+    ok(map_problems([(0, 0x10000, "a"), (0x10000, 0x20000, "b")], 0x20000) == [], "map_problems: areas end to end")
+    ok(map_problems([(0, 0x10000, "a"), (0xF40000, 0x1000001, "voice pack")], 0x1000000) ==
+       ["voice pack (0xF40000-0x1000001) ends past the data flash ([flash] backup spi_size 0x1000000)"],
+       "map_problems: an area past the chip")
+    ok(map_problems([(0xE00000, 0xF00000, "native"), (0xE00000, 0xF00000, "voice pack")], 0) ==
+       ["native (0xE00000-0xF00000) overlaps voice pack (0xE00000-0xF00000)"], "map_problems: overlapping areas")
+    tmpv = os.path.join(tmpc, "voice")
+    os.makedirs(tmpv)
+    with open(os.path.join(tmpv, "flash.c"), "w", encoding="utf-8") as f:
+        f.write("static const hal_flash_map_t fmap = {\n\t.openfw_eeprom = 0x700000u,\n"
+                "\t.openfw_end = CONFIG_VOICE_PROMPTS ? 0xE00000u : 0xF00000u,\n"
+                "\t.voice_addr = CONFIG_VOICE_PROMPTS ? 0xE00000u : 0u,\n"
+                "\t.voice_size = CONFIG_VOICE_PROMPTS ? 0x100000u : 0u,\n};\n")
+    ok(flash_map(tmpv) == {"openfw_eeprom": 0x700000, "openfw_end": 0xE00000, "voice_addr": 0xE00000,
+                           "voice_size": 0x100000}, "flash_map: the voice pack and the smaller open-firmware end")
     areas = [(0x700000, 0x710000, "EEPROM"), (0x711000, 0x719000, "settings"), (0x719000, 0x71B000, "journal"),
              (0x71B000, 0x71E000, "satellite data"), (0x720000, 0xF00000, "flash image")]
     prot = [{"start": 0x1000, "end": 0xC9000, "what": "cal"}]
@@ -1960,6 +2027,11 @@ def self_test():
        "write_test: refuses satellite data")
     ok(write_test_problems(0x71E000, False, 0x1000000, areas, prot, size=0x2000) == [],
        "write_test: accepts the remaining two sectors")
+    tuned = prot + [{"start": 0x71F000, "end": 0x720000, "what": "power tuning records"}]
+    ok(write_test_problems(0x71E000, False, 0x1000000, areas, tuned, size=0x2000) ==
+       ["overlaps the protected region power tuning records (0x71F000-0x720000)"] and
+       write_test_problems(0x71E000, False, 0x1000000, areas, tuned, size=0x1000) == [],
+       "write_test: refuses a size that reaches a protected sector after it, accepts the one before")
     ok(write_test_problems(0x71E000, False, 0x1000000, areas, prot, size=0x1800) ==
        ["size is not a positive multiple of 0x1000"], "write_test: requires whole sectors")
     ok(len(write_test_problems(0xC00000, False, 0x1000000, areas, prot)) == 1, "write_test: inside the flash image")
@@ -2109,6 +2181,7 @@ def self_test():
         ok(lo["names"] == ["1W", "5W"] and hi["names"] == ["1W", "10W"], "radio_profile: the build option's levels")
         ok(lo["bands"] == [{"lo": 136000000, "hi": 174000000, "names": ["2W", "6W"]}] and lo["default"] == 1,
            "radio_profile: power bands and the default")
+        ok("bytes" not in lo, "radio_profile: no bytes without power_bytes")
         ok(lo["ranges"] == [[136000000, 174000000, True, False], [108000000, 136000000, False, False],
                             [200000000, 260000000, False, True]],
            "radio_profile: ranges keep a switch's receive-only range; receive past the bands is marked extra")
@@ -2122,6 +2195,21 @@ def self_test():
         ok(shared == {"names": ["L", "H"], "default": 1, "bands": [],
                       "ranges": [[136000000, 174000000, True, False]]},
            "radio_profile follows local headers for shared descriptor fields and levels")
+        volts_of('static const char *const sk[] = { "SK1", "SK2" };\nstatic const char *const hk[] = { "P1" };\n'
+                 'static const char *const pn[] = { "L", "H" };\n'
+                 'const board_t board = { .power_names = pn, .side_key_names = sk, .home_key_names = hk };')
+        ok(radio_profile(tmpv)["keys"] == {"side": ["SK1", "SK2"], "home": ["P1"]},
+           "radio_profile: the side and home keys' names")
+        volts_of('static const char *const pn[] = { "-L", "L", "H" };\nstatic const uint8_t pbt[] = { 1, 5u, 10 };\n'
+                 'const board_t board = { .power_names = pn, .power_bytes = pbt };')
+        ok(radio_profile(tmpv)["bytes"] == [1, 5, 10], "radio_profile: power_bytes")
+        volts_of('static const char *const pn[] = { "-L", "L", "H" };\nstatic const uint8_t pbt[] = { 1, 5, 5 };\n'
+                 'const board_t board = { .power_names = pn, .power_bytes = pbt };')
+        try:
+            radio_profile(tmpv)
+            ok(False, "radio_profile: power_bytes not rising is refused")
+        except RegistryError:
+            ok(True, "radio_profile: power_bytes not rising is refused")
         ok(preprocess("a\n#if X && !Y\nb\n#elif defined(Z)\nc\n#else\nd\n#endif\ne", {"X": 1, "Z": 1}) == "a\nb\ne"
            and preprocess("#if X\nb\n#elif defined(Z)\nc\n#else\nd\n#endif", {"Z": 1}) == "c"
            and preprocess("#ifndef Z\nb\n#else\n#if 1\nc\n#endif\n#endif", {"Z": 1}) == "c",

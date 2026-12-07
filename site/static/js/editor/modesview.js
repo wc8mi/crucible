@@ -404,15 +404,25 @@ export function modeSettingsPart(api, features) {
 		const now = m.modeSettings?.[k.id] ?? st.decode(null);
 		const rows = st.fields.map((spec) => {
 			const id = `ms-${k.id}-${spec.key}`;
-			const input = h("input", { type: "text", id, value: formatSpec(spec, now[spec.key] || null, t), spellcheck: "false" });
+			const name = `${k.short}: ${label(t, spec.label)}`;
+			const help = spec.help ? h("span", { class: "small muted" }, t(spec.help)) : null;
+			const put = (v) => api.change(t("editor.undo.edit"), () => (m.modeSettings = { ...m.modeSettings, [k.id]: { ...(m.modeSettings?.[k.id] ?? now), [spec.key]: v } }));
+			if (spec.type === "bool") {
+				const box = h("input", { type: "checkbox", id });
+				box.checked = !!now[spec.key];
+				box.addEventListener("change", () => put(box.checked));
+				return h("div", { class: "form-row form-check" }, h("label", { for: id }, name), box, help);
+			}
+			const input = h("input", { type: "text", id, value: formatSpec(spec, now[spec.key] || null, t), spellcheck: "false",
+				...(spec.maxLength != null ? { maxlength: String(spec.maxLength) } : {}) });
 			const err = h("span", { class: "small ed-err" });
 			input.addEventListener("change", () => {
 				const res = parseSpec(spec, input.value, t, now);
 				err.textContent = res.error ?? "";
 				if (res.error) return;
-				api.change(t("editor.undo.edit"), () => (m.modeSettings = { ...m.modeSettings, [k.id]: { ...(m.modeSettings?.[k.id] ?? now), [spec.key]: res.value } }));
+				put(res.value);
 			});
-			return h("div", { class: "form-row" }, h("label", { for: id }, `${k.short}: ${label(t, spec.label)}`), input, spec.help ? h("span", { class: "small muted" }, t(spec.help)) : null, err);
+			return h("div", { class: "form-row" }, h("label", { for: id }, name), input, help, err);
 		});
 		out.push(...rows);
 	}

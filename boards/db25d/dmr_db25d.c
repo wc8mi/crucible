@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D DMR: the HR_C7000's modem on the shared glue (platform/hrc7000/dmr_glue.c) with the main transceiver (BK4819
 // or FD6818, rfchip_db25d.c) as the RF front end (docs/spec/hardware-db25d.md 4.5, 9).
 //
@@ -19,7 +20,6 @@
 
 #if CONFIG_DMR
 
-#define MIC_GAIN_DB		DB25D_MIC_GAIN_DB
 #define C7_PHASE_OUT		0x128u	// RO: largest / smallest 14-bit AF phase seen (modem-hrc7000.md 2.1)
 
 // The modem's receive mode word as the stock firmware builds it for this board (hardware-db25d.md 4.5): AF receive with
@@ -48,9 +48,10 @@ static const hrc_dmr_board_t dmr_board = {
 #endif
 };
 
-// The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM audio path
-// isn't used on this board (the main chip's audio goes by its own route, 3.3), so it stays off. The modem's line out
-// reaches the speaker amplifier with PTC18 low (radio_db25d.c speaker_pins())
+// The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM playback
+// (AUDIO_CONTROL b6) is the radio's: on in FM receive with the FM line out route, off in DMR (radio_db25d.c rx_set,
+// hrc7000_fm_rx / fm_idle / dmr_enter), and a beep plays beside it. The modem's line out reaches the speaker
+// amplifier with PTC18 low (radio_db25d.c speaker_pins())
 static void speaker_pcm(bool on)
 {
 	// beep.c repeats the call every block: rewriting AUDIO_CONTROL 50 times a second made its tones scratchy
@@ -60,7 +61,6 @@ static void speaker_pcm(bool on)
 	}
 	last = (int8_t)on;
 	uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
-	hrc7000_audio_bits(modem, 0, C7_AUDIO_FM_PLAY);
 	hrc_audio_pcm_ring(modem, on);	// held off while the DMR engine transmits (audio_pcm.c)
 	hrc_irq_restore(s);
 	db25d_speaker_pcm(on);	// the amplifier and its source: the squelch path never opens for DMR voice
@@ -73,11 +73,11 @@ void db25d_dmr_init(hrc7000_t *m)
 	hrc_audio_pcm_attach(modem, speaker_pcm);
 }
 
-void db25d_dmr_enter(uint32_t rx_hz)
+void db25d_dmr_enter(uint32_t rx_hz, uint8_t mic_db)
 {
 	db25d_main_idle();
 	db25d_main_dmr_enter(DB25D_DMR_AF_GAIN);
-	hrc7000_dmr_enter(modem, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(rx_hz)), MIC_GAIN_DB);
+	hrc7000_dmr_enter(modem, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(rx_hz)), mic_db);
 	hrc7000_wr(modem, C7_RF_MODE, DB25D_DMR_RF_MODE);	// the stock writes it once at start-up; it only acts in DMR
 	hrc_dmr_enter();
 }

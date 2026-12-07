@@ -143,6 +143,11 @@ typedef struct {
 	bool vibrate;		// vibrate for messages, calls to us, emergencies (Settings > Sound, CONFIG_VIBRATE)
 	uint8_t updown;		// what Up / Down change on Home: 0 channel, 1 zone, 2 talk target (Settings > Keys)
 	uint8_t hold_updown;	// what holding them does there: SETTINGS_HOLD_UPDOWN_* (Settings > Keys > Hold Up/Down)
+	uint8_t knob;		// what the encoder does on Home now: UI_KNOB_CHANNEL / _VOLUME / _ZONE / _TALKGROUP
+	bool call_back_key;	// a key sends Call back (the DMR call screen's hint offers it, ADR 010 D3)
+	uint8_t knob_home;	// ... and its default job, Settings > Keys > Knob, which Back and power on go back to
+	bool knob_sticky;	// Settings > Keys > Knob sticky: the job the key chose stays (and is saved) instead
+	bool knob_channels;	// Knob is Volume and VOL gave the encoder the channels, until a pause or Back
 	uint8_t low_batt_pct;	// warn at this battery percent, 0 = never (Settings > Power saving)
 	uint8_t volume;		// speaker volume step 0..RADIO_VOLUME_MAX of a radio without a knob (the volume screen, Settings > Sound)
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
@@ -175,6 +180,9 @@ enum {
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
+// The name the screens give the channel on view: the tracked satellite's while a satellite session runs on it (u124),
+// else the channel's own
+const char *ui_channel_name(const radio_view_t *v);
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 
@@ -289,8 +297,24 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s);
 #endif
 void ui_draw_quick(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_HOTSPOT
-// Hotspot mode (hostlink in MMDVM mode): frequencies, color code, TX / RX, last call, how to leave
-void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s);
+// The hotspot's calls as the screen saw them, newest first: the last call's age and the ones before it. Noted from
+// each view the UI reads (ui_hotspot_note), every mode alike; the hotspot core keeps only the last call
+#define UI_HS_CALLS	5
+typedef struct {
+	char src[12], dst[16];	// as shown: a call sign or an ID; the destination with "TG " for a group
+	bool from_net;
+	uint32_t ms;		// last heard: the call noted, or still on the air
+} ui_hs_call_t;
+typedef struct {
+	ui_hs_call_t call[UI_HS_CALLS];
+	uint8_t n;
+	uint32_t seen[2];	// the last call of the DMR side and of a raw air mode, so a mode change is no new call
+	bool seen_set[2];
+} ui_hs_calls_t;
+void ui_hotspot_note(ui_hs_calls_t *c, const hotspot_view_t *h, uint32_t now_ms);
+// Hotspot mode (hostlink in MMDVM mode): what it does, the last call and its age, frequencies, code and power, the calls
+// before it where there is room, how to leave
+void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_hs_calls_t *c, const ui_state_t *s);
 #endif
 #if CONFIG_DMR_TRUNK
 // Incoming private call: the caller and how to answer.
@@ -328,6 +352,8 @@ void ui_bands_text(char *out, size_t len, bool tx);
 const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t len);
 // The board's power level name
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
+// The power level is a temporary change, not the channel's own (shown in the warning color)
+bool ui_power_temporary(const radio_view_t *v);
 uint8_t ui_default_power(void);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source

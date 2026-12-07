@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // FD6818 in a superheterodyne: the main transceiver (receives at the IF, transmits on the channel) and the local
 // oscillator, an FD6818 or its 0x7813 sibling (docs/spec/hardware-db25d.md 4.8). Independent of the board.
 //
@@ -73,6 +74,9 @@ typedef struct {
 	bool digital;		// the DMR set is in effect
 	bool tx_sub, tail_on;	// the transmission sends sub-audio; its tail is on
 	bool rx_inverted;	// set by the board: a high-side LO turns the IF spectrum over, so DCS arrives inverted
+	fd6818sh_tone_t rx_type;	// the receive sub-audio fd6818sh_set_rx_tone last set, as the board passed it
+	uint16_t rx_value;
+	int8_t mic_steps;	// main: the analog microphone level's offset, fd6818sh_set_mic
 } fd6818sh_t;
 
 // 0x03 values. Every change goes through idle, as the working firmware does
@@ -89,9 +93,10 @@ typedef struct {
 #define FD6818SH_AF_SIDETONE	0x7840u
 #define FD6818SH_AF_DMR		0x6140u		// RX audio in the digital mode, for the modem
 
-// The main chip's GPIO0 output, set by fd6818sh_init_main: the sub-audio compare result (high = the tone or code set by
-// fd6818sh_set_rx_tone is heard). The chip has no status bit for it
+// The main chip's GPIO outputs, set by fd6818sh_init_main: GPIO0 the sub-audio compare result (high = the tone or code
+// set by fd6818sh_set_rx_tone is heard; read it through fd6818sh_rx_tone_gate), GPIO6 the chip's squelch (high = open)
 #define FD6818SH_GPIO_CSS	0
+#define FD6818SH_GPIO_SQ	6
 
 // --- Pure helpers ---
 
@@ -121,6 +126,12 @@ void fd6818sh_init_main(fd6818sh_t *dev);
 // The analog mode set (also the end of DMR) and the digital one (DMR receive, the modem drives the modulation).
 // Both leave the chip idle; the caller tunes and sets the state
 void fd6818sh_analog_mode(fd6818sh_t *dev);
+// Main: the analog mode's microphone level (page 1 0x17, 0..63) moved by steps, one chip step each (its dB a step is
+// unknown), held in range (the Mic input setting). Written now in analog mode and at each analog mode entry; a board's
+// own analog words (cfg->analog) keep their level. The digital set's level stays: DMR voice goes through the modem
+void fd6818sh_set_mic(fd6818sh_t *dev, int8_t steps);
+// The analog microphone level for steps, as fd6818sh_set_mic writes it
+uint8_t fd6818sh_mic_level(int8_t steps);
 void fd6818sh_dmr_mode(fd6818sh_t *dev);
 void fd6818sh_set_state(fd6818sh_t *dev, uint16_t state);
 // Band word and frequency; the state is left as it is
@@ -130,6 +141,12 @@ void fd6818sh_set_af(fd6818sh_t *dev, uint16_t af);
 // Volume 0..15 (analog only; the digital mode has its own gain)
 void fd6818sh_set_af_gain(fd6818sh_t *dev, uint8_t gain);
 void fd6818sh_set_rx_tone(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value);
+// The receive tone gate, from the board's reads of the squelch (sq) and compare (css) lines, high = open / heard. The
+// compare holds a match after the carrier and through the next one, whatever its tone, until the sub-audio set is
+// written again. So a match counts only with the squelch open, and one held with the squelch closed is cleared by
+// writing the set again, when may_clear: only in analog receive, as 0x51 holds the TX sub-audio while keyed and
+// nothing in DMR. True when no receive tone is set
+bool fd6818sh_rx_tone_gate(fd6818sh_t *dev, bool sq, bool css, bool may_clear);
 // FM TX words while still receiving: deviation, sub-audio, PA gain
 void fd6818sh_tx_prepare(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain);
 // Tune to hz and enter TX

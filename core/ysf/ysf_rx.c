@@ -58,26 +58,7 @@ static void rx_lost(void *ctx)
 // The mode at an outer deviation: Wide 2700 Hz, Narrow 1350 Hz (ADR 005 5); everything else the same
 #define YSF_AIR_MODE(dev) { \
 	.name = "YSF", \
-	.profile = { \
-		.sym_rate = 4800, \
-		.levels = 4, \
-		.shape = AIR_SHAPE_RRC,		/* ysf.md 2: root raised cosine 0.2 */ \
-		.shape_param = 20, \
-		.dev_outer_hz = (dev), \
-		.timing = AIR_TIMING_CONTINUOUS, \
-		.bw = RADIO_BW_12K5, \
-		.sync_every_syms = 0,		/* no 24-symbol pattern */ \
-		.sync_any_syms = YSF_FRAME_SYMS,	/* a sync opens every frame */ \
-		.idle = 0x77,			/* +3 -3 +3 -3: the preamble's pattern */ \
-		/* A soft modem adds its equalizer and tone notch (ysf.md 5.4): repeaters cut the 4FSK's upper band and some */ \
-		/* send a CTCSS tone under it */ \
-		.rx_opts = AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS, \
-		.nsyncs = 1, \
-		.sync = { \
-			/* D4 71 C9 63 4D: 40 bits, 20 symbols */ \
-			{ .id = 0, .nsyms = 20, .max_errs = 3, .frame_at = 0, .syms = { 0xD4, 0x71, 0xC9, 0x63, 0x4D } }, \
-		}, \
-	}, \
+	.profile = YSF_AIR_PROFILE(dev), \
 	.frame_syms = YSF_FRAME_SYMS, \
 	.head_syms = YSF_HEAD_SYMS, \
 	.lost_frames = 4,			/* 400 ms without a sync */ \

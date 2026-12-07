@@ -1,4 +1,6 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Hotspot Mode
 
@@ -53,13 +55,171 @@ Slot2=1
 - Transmit power: with `RFLevel` in `[Modem]` left at 100 (the default), the radio transmits at the power set on the
   radio before the hotspot starts. A lower `RFLevel` picks a power step instead: 0 is the lowest step, and the steps
   spread evenly up to 99 %.
-- Leave the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) off. The radio refuses them. POCSAG is accepted but never
+- Leave the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) off unless a section below says the radio has them. The
+  radio refuses the others. POCSAG is accepted but never
   transmitted.
 
 On Pi-Star style images, choose a USB MMDVM modem on the radio's serial port and the settings above.
 
 The radio reports itself to the host as "RadioFoundry", the radio model (for example "RadioFoundry XR-100UV")
 and the firmware version.
+
+## M17
+
+Radios that have M17 can also be an M17 hotspot ([feature matrix](../feature-matrix.md): built with
+`CONFIG_HOTSPOT_M17`). The radio sends the host's M17 frames on air and passes what it hears to the host; the host
+codes and decodes everything, so the radio's own M17 voice settings play no part. This needs an MMDVMHost with M17
+(the M17 Project's MMDVMHost) and its M17 gateway. The same code was tested on air with them on one radio in Henri
+Lavikainen OH6HL's fork: a local parrot, a reflector's echo and info services, a reflector link.
+
+For an M17 hotspot, turn DMR off and M17 on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[M17]
+Enable=1
+CAN=0
+TXHang=5
+
+[M17 Network]
+Enable=1
+LocalAddress=127.0.0.1
+LocalPort=17011
+GatewayAddress=127.0.0.1
+GatewayPort=17010
+```
+
+- `CAN` is the channel access number radios nearby use (0-15). The host checks it, not the radio: calls with
+  another CAN are not passed to the network, and the host sends its own CAN to the radios.
+- `TXHang` and `[Modem] M17TXLevel` are accepted and not used: the radio unkeys when it has nothing more to send,
+  and M17's deviation is fixed.
+- `[M17 Network]` points at the M17 gateway (its default ports shown). Set the reflector in the gateway.
+- The host's log should show `M17` among the modes (`Modes: ... M17 ...`). If it says "M17 enabled in the host but not
+  in the modem firmware", the radio's image has no M17 hotspot.
+- With DMR and M17 both enabled the radio listens for DMR while idle. M17 calls from the network still go out, and
+  for a few seconds after one the radio hears M17, but an M17 call from a radio nearby is not heard while the hotspot
+  waits on DMR. Turn DMR off for an M17 hotspot.
+- MMDVM SFR is off while M17 is enabled: the host reads the M17 space in the status bytes where the SFR puts its
+  own, so the two can't run together. With `Duplex=1` and RX = TX, a set-up with M17 enabled gets a simplex hotspot.
+
+The radio reports its name, the model and the firmware version as before, followed by " M17 v1.6.0".
+That text is what an M17 host looks for to use M17; it is not the radio's version.
+
+## NXDN
+
+Radios that have NXDN can also be an NXDN hotspot ([feature matrix](../feature-matrix.md): built with
+`CONFIG_HOTSPOT_NXDN`). The radio sends the host's NXDN frames on air and passes what it hears to the host; the host
+codes and decodes everything. It speaks NXDN48 (4800 bit/s, 6.25 kHz), the rate MMDVMHost uses. Any MMDVMHost with
+NXDN works, with NXDNGateway for the network. This is tested on the host only so far, not on air.
+
+For an NXDN hotspot, turn DMR off and NXDN on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[NXDN]
+Enable=1
+RAN=1
+
+[NXDN Network]
+Enable=1
+Protocol=Icom
+LocalAddress=127.0.0.1
+LocalPort=14021
+GatewayAddress=127.0.0.1
+GatewayPort=14020
+```
+
+- `RAN` is the radio access number of the radios nearby (0-63). The host checks it, not the radio.
+- `TXHang` and `[Modem] NXDNTXLevel` are accepted and not used: the radio unkeys a short time after the host's last
+  frame, and NXDN's deviation is fixed.
+- `[NXDN Network]` points at NXDNGateway (its default ports shown). Set the reflector in the gateway.
+- With DMR and NXDN both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for an NXDN hotspot.
+- MMDVM SFR still works with NXDN enabled.
+
+## YSF
+
+Radios that have YSF can also be a YSF (System Fusion) hotspot ([feature matrix](../feature-matrix.md): built with
+`CONFIG_HOTSPOT_YSF`). The radio sends the host's YSF frames on air and passes what it hears to the host; the host
+codes and decodes everything. Any MMDVMHost with System Fusion works, with YSFGateway for the network. This is tested
+on the host only so far, not on air.
+
+For a YSF hotspot, turn DMR off and System Fusion on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
+
+```
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[System Fusion]
+Enable=1
+LowDeviation=0
+
+[System Fusion Network]
+Enable=1
+LocalAddress=127.0.0.1
+LocalPort=3200
+GatewayAddress=127.0.0.1
+GatewayPort=4200
+```
+
+- `LowDeviation=1` halves the deviation, for radios set up for a low-deviation hotspot. Leave it at 0 otherwise.
+- `TXHang` and `[Modem] YSFTXLevel` are accepted and not used: the radio unkeys right after a call's last frame, or a
+  short time after the host's last frame when the call's end is missing.
+- `[System Fusion Network]` points at YSFGateway (its default ports shown). Set the reflector and DG-ID in the gateway.
+- With DMR and YSF both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for a YSF hotspot.
+- MMDVM SFR still works with YSF enabled.
+
+## D-STAR
+
+Radios that have D-STAR can also be a D-STAR hotspot ([feature matrix](../feature-matrix.md): built with
+`CONFIG_HOTSPOT_DSTAR`). As every MMDVM D-Star modem does, the radio codes the radio header the host sends and decodes
+the header it hears; voice frames pass through as they are. Any MMDVMHost with D-Star works, with ircDDBGateway or
+DStarGateway for the network. This is tested on the host only so far, not on air. The radio's D-STAR transmit has not
+yet been checked by a D-STAR receiver, so treat the hotspot's transmit as untested too.
+
+For a D-STAR hotspot, turn DMR off and D-Star on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
+
+```
+[General]
+Callsign=N0CALL
+
+[DMR]
+Enable=0
+
+[DMR Network]
+Enable=0
+
+[D-Star]
+Enable=1
+Module=B
+
+[D-Star Network]
+Enable=1
+LocalAddress=127.0.0.1
+LocalPort=20011
+GatewayAddress=127.0.0.1
+GatewayPort=20010
+```
+
+- `Callsign` and `Module` name the hotspot on the D-STAR network (the module letter as set in the gateway).
+- `TXHang`, `[Modem] TXDelay` and `DStarTXLevel` are accepted and not used: the radio sends 200 ms of preamble before
+  each call and unkeys right after its end.
+- `[D-Star Network]` points at the gateway (its default ports shown). Link reflectors in the gateway.
+- With DMR and D-Star both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for a D-STAR
+  hotspot.
+- MMDVM SFR still works with D-Star enabled.
 
 ## Starting
 
@@ -70,9 +230,56 @@ changes to the hotspot screen.
 
 The hotspot screen shows:
 
-- the state: STARTING, HOTSPOT, RX RF while a radio nearby talks, TX NET while a network call goes out;
-- the frequency, the color code and the power the hotspot transmits at;
-- the current or last call, with its source ("RF" or "Net"), the caller and the talkgroup.
+- the state: STARTING, READY, RX RF while a radio nearby talks, TX NET while a network call goes out, COOLING
+  during the transmit guard's cool-down. Beside it, while nothing is on the air, how long ago the last call ended
+  ("12s ago");
+- the current or last call, in a larger font: its source ("RF" or "Net"), the caller and the talkgroup. When the line
+  is too long for the screen, the source goes first, then the destination; the caller always shows;
+- one line with the frequency, the color code and the power the hotspot transmits at;
+- under "Earlier", the calls before the last one with their age ("57s", "3m"), as many as the screen has room for (up
+  to four).
+  The list is kept until the radio is switched off.
+
+<img src="../ux/screens/160x128/hotspot_calls.png" width="200" alt="The hotspot screen after a few calls">
+
+As an M17 hotspot the screen shows M17 instead of DMR:
+
+<img src="../ux/screens/160x120i5/hotspot_m17.png" width="200" alt="The hotspot screen as an M17 hotspot">
+
+- M17 as the mode, in the status bar on screens tall enough to show it;
+- "CAN" and the channel access number of the last M17 call instead of the color code. The host doesn't tell the radio
+  its CAN, so the radio reads it from each call; it appears after the first call;
+- the last M17 call: "RF" or "Net", the caller's call sign, an arrow and the destination ("@ALL" for everyone). A call
+  the radio joined late, without its first frame, doesn't change it.
+
+The color code the host sends in an M17-only set-up is its `[DMR] ColorCode` (1 unless set), unused while DMR is off.
+
+As an NXDN hotspot the screen shows NXDN the same way:
+
+<img src="../ux/screens/160x120i5/hotspot_nxdn.png" width="200" alt="The hotspot screen as an NXDN hotspot">
+
+- NXDN as the mode, in the status bar on screens tall enough to show it;
+- "RAN" and the radio access number of the last NXDN call instead of the color code, after the first call;
+- the last NXDN call: "RF" or "Net", the caller's unit ID, an arrow and the group or unit called. A call the radio
+  joined late shows when it ends.
+
+As a YSF hotspot the screen shows YSF the same way:
+
+<img src="../ux/screens/160x120i5/hotspot_ysf.png" width="200" alt="The hotspot screen as a YSF hotspot">
+
+- YSF as the mode, in the status bar on screens tall enough to show it;
+- "DG-ID" and the DG-ID of the last YSF call instead of the color code, after the first call;
+- the last YSF call: "RF" or "Net", the caller's call sign, an arrow and the call sign called ("ALL" for everyone). A
+  call the radio joined late shows when it ends.
+
+As a D-STAR hotspot the screen shows D-STAR the same way:
+
+<img src="../ux/screens/160x120i5/hotspot_dstar.png" width="200" alt="The hotspot screen as a D-STAR hotspot">
+
+- D-STAR as the mode, in the status bar on screens tall enough to show it;
+- "D-STAR" and the power on the third line: D-STAR has no access code;
+- the last D-STAR call: "RF" or "Net", the caller's call sign (MY), an arrow and the call sign called (UR, "CQCQCQ"
+  for everyone). A call the radio joined late, without its header, shows as "RF ?".
 
 **OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
 row.
@@ -81,6 +288,7 @@ row.
 
 - **\*** switches between the hotspot screen and the diagnostics page.
 - **PTT** doesn't transmit ("Hotspot mode: PTT off").
+- **OK** asks first: "OK again to stop". A second **OK** while the question shows stops the hotspot.
 - Any other key shows "Hotspot on: OK stops it".
 - If the host asks for a CW ID, the radio sends it in Morse on FM on the hotspot frequency, then returns to DMR. The
   Morse is 20 words per minute at 800 Hz.
@@ -89,7 +297,7 @@ row.
 
 The radio leaves hotspot mode and returns to its channel when:
 
-- you press **OK** or hold **Back** ("Hotspot stopped");
+- you press **OK** twice, or hold **Back** ("Hotspot stopped");
 - the host closes the port, or the USB cable is unplugged;
 - the host sends nothing for 20 s.
 

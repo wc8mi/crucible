@@ -1,6 +1,7 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 David Behnke
+# Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 #
 # The feature checklist (tests/hil/README.md, "Bring-up mode"): one table per feature, never a column per radio. The
 # tests say which feature they check (@pytest.mark.feature("<id>")), so this file lists no tests. A radio's state for
@@ -39,6 +40,10 @@ spec = "docs/spec/radio-features.md"
 
 [feature.subtone]
 switch = "SUBTONE"
+spec = "docs/spec/radio-features.md"
+
+[feature.tone_search]
+switch = "TONE_SEARCH"
 spec = "docs/spec/radio-features.md"
 
 [feature.fm_tx_tones]
@@ -108,6 +113,18 @@ switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
 
+[feature.mic_test]
+switch = "MIC_TEST"
+spec = "docs/spec/radio-features.md"
+source = ["core/audio/mic_test.c", "core/audio/mic_test.h", "core/dsp/mic_meter.h", "core/radio/radio_sm.c"]
+manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for normal speech; Too loud or Clipping when shouting close; the reading follows Up and Down"
+
+[feature.mic_auto]
+switch = "MIC_AUTO"
+spec = "docs/spec/radio-features.md"
+source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/audio/tx_meter.c", "core/ui/ui_svc_radio.c", "core/radio/radio_sm.c", "platform/hrc7000/audio_pcm.c"]
+manual = "Mic input auto On, Reset mic level. DMR: talk normally for 10 s, then the Mic level row reads about -25 dBFS and stays after power-off; shout close, the step goes down at once. FM: the next transmission starts at the learned step and sounds like DMR's level. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."
+
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
 spec = "docs/spec/settings-store.md"
@@ -172,6 +189,26 @@ spec = "docs/spec/m17.md"
 source = ["core/m17/m17_voice.c", "core/m17/m17_voice.h", "core/debuglink/debuglink_view_m17.c"]
 manual = """A bench build only, never a release (m17.md 7.4): transmit M17 for two seconds or more, then view txmic shows m17.cap_frames and m17.cap_sent at 64, and rfoundry_debug.py dump at m17.cap_addr for m17.cap_bytes gives the capture."""
 
+[feature.dstar]
+switch = "DSTAR"
+spec = "docs/spec/dstar.md"
+source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h", "core/radio/radio_dstar.c",
+          "core/radio/radio_dstar.h", "core/radio/radio_dstar_mem.c", "core/debuglink/debuglink_view_dstar.c"]
+planned_tests = ["tests/hil/test_dstar.py::test_dstar_rx"]
+manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. Built without DSTAR_TX, PTT on the channel is refused."""
+
+[feature.dstar_tx]
+switch = "DSTAR_TX"
+spec = "docs/spec/dstar.md"
+source = ["core/dstar/dstar_tx.c", "core/dstar/dstar_tx.h", "core/dstar/dstar_engine.c", "core/radio/radio_dstar.c",
+          "core/p25/p25Voice.c", "core/debuglink/debuglink_view_dstar.c"]
+manual = """Transmits: run only with --allow-rf and the owner present. With a D-STAR callsign set, PTT on a simplex kind 9 channel: a D-STAR radio on the frequency shows our MY and suffix, UR CQCQCQ, the message, and plays the voice; view dstar shows dstar.tx_calls +1, dstar.tx_syms rising and dstar.tx_underruns 0. Through a repeater (RPT1 and RPT2 set): the repeater relays the call. Send D-PRS on, with a position: the far radio shows our position. With no callsign, Home says No callsign and dstar.tx.no_call=1. A short press (under 0.2 s) still gives the far radio our header: the 100 ms lead-in covers the transmitter's ramp."""
+
+[feature.dstar_heard]
+requires = "DSTAR"
+spec = "docs/spec/dstar.md"
+source = ["core/radio/radio_dstar.c", "core/radio/radio_dstar.h", "core/ui/ui_menus.c", "core/debuglink/debuglink_view_dstar.c"]
+
 [feature.mbe2400]
 switch = "MBE2400"
 spec = "docs/spec/mbe-2400.md"
@@ -181,6 +218,11 @@ source = ["core/mbe", "core/fec/golay.c", "core/fec/golay.h"]
 switch = "DMR"
 spec = "docs/spec/dmr-voice.md"
 source = ["core/dmr/call", "core/dmr/ambe", "core/dmr/fec", "drivers/modem", "hal/hal_dmr_modem.h", "hal/hal_vocoder.h"]
+
+[feature.dmr_talkgroups]
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_app.c", "core/input/keyassign.c", "core/ui/ui_menus.c"]
+manual = "A repeater channel whose RX group list holds two talkgroups, and a hotspot channel. Next and Prev talkgroup, and the knob on Talkgroup, step the talk target through the list and wrap; Home's talk line shows an inverted arrow while a target is chosen for now. A group call on a talkgroup not on the talk target (digital monitor too) inverts the call screen's talkgroup line, and the hint reads Call back: this TG. With Reply window 0 the hint names where PTT goes (PTT: TG 51), never PTT replies."
 
 [feature.dmr_privacy]
 switch = "DMR_PRIVACY"
@@ -279,6 +321,14 @@ spec = "docs/spec/radio-features.md"
 [feature.key_assign]
 switch = "KEY_ASSIGN"
 spec = "docs/spec/ui.md"
+source = ["core/input/keyassign.c", "core/input/keyassign.h", "core/hostlink/build_info.c",
+          "site/static/js/codeplug/keys.js"]
+
+[feature.home_knob]
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_app.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/settings/settings.c",
+          "core/input/keyassign.c"]
+manual = """On a radio with a channel knob and no volume knob, set Settings > Keys > Knob to Volume: a turn on Home sets the volume, VOL then a turn steps the channel, Back gives the knob the volume again. On any radio with a knob, set a side key to Knob: zones: a press shows ZONE, a turn steps the zone, a press again steps channels; a power-off ends it."""
 
 [feature.scan]
 switch = "SCAN"
@@ -287,6 +337,21 @@ spec = "docs/spec/radio-features.md"
 [feature.dual_watch]
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
+
+[feature.zone_priority]
+switch = "ZONE_PRIORITY"
+spec = "docs/spec/radio-features.md"
+manual = """Set a zone's priority channel (a channel's actions in the zone's list, Set as priority), key a radio on another channel of the zone, start a zone scan and let it hold there; key the priority channel: within about 2 s the scan moves to it. Clear priority removes the `*` on the zone's list."""
+
+[feature.speaker_route]
+spec = "docs/spec/radio-features.md"
+source = ["hal/hal_audio.h", "core/ui/ui_menus.c", "core/ui/ui_svc_radio.c"]
+manual = "Settings > Sound > Speaker on a radio with two speakers: listen to Radio, Mic speaker and Both"
+
+[feature.fm_rx_level]
+spec = "docs/spec/radio-features.md"
+source = ["hal/hal_radio.h", "core/ui/ui_menus.c", "core/ui/ui_svc_radio.c"]
+manual = "Settings > Sound > FM receive level on a radio that offers it: listen to each level on an FM signal, with squelch open and close"
 
 [feature.beep]
 switch = "BEEP"
@@ -402,11 +467,32 @@ spec = "docs/spec/aprs.md"
 switch = "APRS_IGATE"
 spec = "docs/spec/aprs.md"
 
+[feature.mdc1200]
+switch = "MDC1200"
+spec = "docs/spec/radio-features.md"
+
+[feature.mdc1200_rx]
+switch = "MDC1200_RX"
+spec = "docs/spec/radio-features.md"
+
+[feature.voice_prompts]
+switch = "VOICE_PROMPTS"
+spec = "docs/spec/voice-prompts.md"
+source = ["core/voice", "core/debuglink/debuglink_view_vprompt.c", "tools/cps_fast.py"]
+manual = ["With a voice pack loaded, hold SK3 on Home: the radio speaks the channel, the mode and the battery. Listen for clipped or skipped clips.",
+          "Load a pack with tools/cps_fast.py voice <file.cvp> while the radio is on Home: no restart, and Say status speaks with the new pack."]
+
 [feature.gps_sky]
 switch = "GPS_SKY"
 hardware = "a GPS receiver"
 spec = "docs/spec/position.md"
 source = ["core/position/nmea_sky.c", "core/ui/ui_gps.c"]
+
+[feature.gps_utm]
+switch = "GPS_UTM"
+spec = "docs/spec/position.md"
+source = ["core/position/utm.c", "core/ui/ui_gps.c"]
+manual = ["Set Settings > Location > Position format to UTM and check the GPS Status page against a map or PROJ for the fix."]
 
 # ── Host link and USB ──
 
@@ -423,6 +509,26 @@ switch = "HOTSPOT"
 spec = "docs/spec/mmdvm-protocol.md"
 source = ["core/hotspot", "core/hostlink", "docs/spec/mmdvm-protocol.md"]
 
+[feature.hotspot_m17]
+switch = "HOTSPOT_M17"
+spec = "docs/spec/hotspot-m17.md"
+source = ["core/hotspot", "core/air", "core/m17/m17_call.h", "docs/spec/hotspot-air.md", "docs/spec/hotspot-m17.md"]
+
+[feature.hotspot_nxdn]
+switch = "HOTSPOT_NXDN"
+spec = "docs/spec/hotspot-nxdn.md"
+source = ["core/hotspot", "core/air", "core/nxdn/nxdn.h", "docs/spec/hotspot-air.md", "docs/spec/hotspot-nxdn.md"]
+
+[feature.hotspot_ysf]
+switch = "HOTSPOT_YSF"
+spec = "docs/spec/hotspot-ysf.md"
+source = ["core/hotspot", "core/air", "core/ysf/ysf.h", "docs/spec/hotspot-air.md", "docs/spec/hotspot-ysf.md"]
+
+[feature.hotspot_dstar]
+switch = "HOTSPOT_DSTAR"
+spec = "docs/spec/hotspot-dstar.md"
+source = ["core/hotspot", "core/air", "core/dstar/dstar.h", "core/dstar/dstar_frame.c", "docs/spec/hotspot-air.md", "docs/spec/hotspot-dstar.md"]
+
 [feature.split_duplex]
 switch = "HOTSPOT_SPLIT"
 spec = "docs/spec/split-duplex.md"
@@ -432,6 +538,7 @@ source = [
     "core/hotspot",
     "drivers/modem",
     "hal/hal_dmr_modem.h",
+    "tools/split_duplex_bridge.py",
     "tools/split_duplex_host.py",
 ]
 
@@ -474,6 +581,10 @@ spec = "docs/spec/watchdog.md"
 [feature.support_info]
 switch = "SUPPORT_INFO"
 spec = "docs/spec/support-info.md"
+
+[feature.pa_tune]
+switch = "PA_TUNE"
+spec = "docs/spec/debuglink.md"
 
 [feature.fault_trace]
 switch = "FAULT_TRACE"
@@ -711,3 +822,16 @@ switch = "SIGNAL_METER"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_signal.h", "core/ui/ui_screens.c", "core/ui/ui_dual.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/radio/radio_sm.c"]
 manual = ["Check the receive meter and source letter in analog and digital reception, correction in both bands, and return of ordinary controls after reception."]
+
+[feature.rssi_graph]
+switch = "RSSI_GRAPH"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_rssi.c", "core/ui/ui_menus.c"]
+manual = ["Open Tools > RSSI graph, key a nearby radio on the channel, and check the graph follows the signal meter's dBm; change the window and the scale."]
+
+[feature.sql_tone_hold]
+switch = "SQL_TONE_HOLD"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio/radio_sm.c", "core/radio/radio_sm.h", "core/radio/noise_floor.h", "core/debuglink/debuglink_view.c"]
+manual = ["Turn on Experimental squelch, walk with a toned repeater in a fade: audio holds through tone dropouts, no squelch burst at the unkey; read tsq.* afterwards.",
+          "Experimental squelch On-Auto on a noisy VHF and UHF channel without a tone, untethered, at squelch 1, 5 and 9: no opens on the noise, a nearby radio opens it; read floor.* (the learned floor per band, its refused opens) afterwards. Then On-Manual with the floors set a few dB over the learned ones."]

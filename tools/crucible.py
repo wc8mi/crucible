@@ -12,6 +12,7 @@
     tools/crucible.py experimental                the experimental radios' ids ([[experimental]]), comma separated
     tools/crucible.py paused                      the paused radios' ids ([[paused]]), comma separated
     tools/crucible.py hidden                      the hidden radios' ids ([[hidden]]), comma separated
+    tools/crucible.py variants [--board ID]       the release variants ([[variants]]), board:id per line
     tools/crucible.py --self-test
 
 Tools shared with RadioFoundry call these helpers instead of carrying their own Crucible logic, so each upstream file
@@ -125,6 +126,37 @@ def hidden(root=ROOT, cfg=None):
         if cfg is None and not os.path.isfile(os.path.join(root, "boards", rid, "board.toml")):
             raise ValueError("crucible.toml [[hidden]] %s: not in boards/" % rid)
         out.append({"id": rid, "under": under})
+    return out
+
+
+VARIANT_DIR = os.path.join("config", "crucible-variants")
+
+
+def variants(root=ROOT, cfg=None):
+    """crucible.toml [[variants]]: second images of a radio in [radios], as [{id, board, title, note}]. Each one is
+    make VARIANT=<id> on that board, from config/crucible-variants/<id>.mk (docs/crucible/adr/013). The radio's normal
+    image stays the full build. [] without crucible.toml or the table."""
+    c = config(root) if cfg is None else cfg
+    if not c:
+        return []
+    shipped, out = set(c["radios"]["boards"]), []
+    for e in c.get("variants", []):
+        vid, board = e.get("id", ""), e.get("board", "")
+        title, note = e.get("title", ""), e.get("note", "")
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", vid) or vid == "full" or vid == "custom":
+            raise ValueError("crucible.toml [[variants]] %r: id is lowercase letters, digits and -, not full or custom" % vid)
+        if board not in shipped:
+            raise ValueError("crucible.toml [[variants]] %s: board %r is not in [radios]" % (vid, board))
+        if not title or not note:
+            raise ValueError("crucible.toml [[variants]] %s: needs a title and a note" % vid)
+        # The Makefile takes config/variants/<id>.mk first: a Crucible variant of the same name would never be read
+        if os.path.isfile(os.path.join(root, "config", "variants", vid + ".mk")):
+            raise ValueError("crucible.toml [[variants]] %s: RadioFoundry's config/variants/ has that name" % vid)
+        if any(x["id"] == vid and x["board"] == board for x in out):
+            raise ValueError("crucible.toml [[variants]] %s: once per board (%s)" % (vid, board))
+        if cfg is None and not os.path.isfile(os.path.join(root, VARIANT_DIR, vid + ".mk")):
+            raise ValueError("crucible.toml [[variants]] %s: no %s/%s.mk" % (vid, VARIANT_DIR, vid))
+        out.append({"id": vid, "board": board, "title": title, "note": note})
     return out
 
 
@@ -329,6 +361,23 @@ def self_test():
         pass
     else:
         raise AssertionError("a radio marked experimental twice accepted")
+    if config() is not None:
+        variants()
+    vcfg = {"radios": {"boards": ["a"]}, "variants": [{"id": "repeater", "board": "a", "title": "Repeater", "note": "N."}]}
+    assert variants(cfg=vcfg) == [{"id": "repeater", "board": "a", "title": "Repeater", "note": "N."}]
+    assert variants(cfg={"radios": {"boards": ["a"]}}) == []
+    for bad in ({"board": "x"}, {"id": "full"}, {"id": "Rep"}, {"title": ""}, {"note": ""}, {"id": "amateur"}):
+        try:
+            variants(cfg=dict(vcfg, variants=[dict(vcfg["variants"][0], **bad)]))
+        except ValueError:
+            continue
+        raise AssertionError("variant accepted: %s" % bad)
+    try:
+        variants(cfg=dict(vcfg, variants=vcfg["variants"] * 2))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a variant twice on one board accepted")
     print("crucible: release tag checks passed")
 
 
@@ -365,6 +414,12 @@ def main(argv):
         return 0
     if argv[:1] == ["hidden"]:
         print(",".join(e["id"] for e in hidden()))
+        return 0
+    if argv[:1] == ["variants"]:
+        board = argv[2] if argv[1:2] == ["--board"] and len(argv) > 2 else None
+        for e in variants():
+            if board is None or e["board"] == board:
+                print("%s:%s" % (e["board"], e["id"]))
         return 0
     if argv[:1] == ["editor"]:
         print(",".join(e["id"] for e in c.get("editor", {}).get("radios", [])))

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The Baofeng factory calibration decoder (drivers/cal/baofeng) on a synthetic factory page in a fake data flash:
 // page search, the three pieces, BCD frequency tables, K values, modulation balance, PA drive interpolation and
 // power levels, the L / M / H diagnostics text, and the fallbacks (docs/spec/hardware-dm32.md 11); the DM-1801 Pro's
@@ -111,6 +112,8 @@ static void test_values(void)
 	CHECK(bf_cal_power(426250000u, &p) && p.low == 184);	// halfway between points 1 and 2
 	CHECK(bf_cal_power(470000000u, &p) && p.low == 224);	// the last point
 	CHECK(bf_cal_power(480000000u, &p) && p.low == 233);	// past it: 2 v4 - v3, 10 of 17.5 MHz
+	CHECK(bf_cal_power_held(480000000u, &p) && p.low == 224);	// held at the last point
+	CHECK(bf_cal_power_held(426250000u, &p) && p.low == 184);	// under it: as bf_cal_power
 	CHECK(bf_cal_power(350000000u, &p) && p.low == 160);	// UHF below 400 MHz: the first point, not the last
 	CHECK(bf_cal_power(145500000u, &p) && p.low == 336 && p.high == 1936);
 	CHECK(bf_cal_power(130000000u, &p) && p.low == 320 && p.mid == 960);	// below 136 MHz: VHF point 0
@@ -123,6 +126,36 @@ static void test_values(void)
 	CHECK(bf_cal_power_level(145000000u, 3) > bf_cal_power_level(145000000u, 2));
 	CHECK(bf_cal_byte(0x16) == 0x85 && bf_cal_byte(BF_CAL_LEN) == 0);
 	test_drive_text();
+}
+
+// A board's own PA row bytes over the factory rows (bf_cal_power_own, power tuning): 0 keeps the factory byte, the
+// other band and bf_cal_tx_byte stay factory, NULL is back to factory; the rows' points and factory bytes
+static void test_own(void)
+{
+	static uint8_t uhf[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS], vhf[BF_CAL_PA_ROWS * BF_CAL_PA_POINTS];
+	bf_cal_power_points_t p;
+	uint8_t v = 0;
+	CHECK(bf_cal_power_point_hz(BF_CAL_VHF, 1) == 145500000u && bf_cal_power_point_hz(BF_CAL_UHF, 4) == 470000000u);
+	CHECK(bf_cal_power_point_hz(2, 0) == 0 && bf_cal_power_point_hz(BF_CAL_VHF, 5) == 0);
+	CHECK(bf_cal_power_factory(BF_CAL_UHF, 2, 4, &v) && v == 104);
+	CHECK(bf_cal_power_factory(BF_CAL_VHF, 0, 0, &v) && v == 20);
+	CHECK(!bf_cal_power_factory(BF_CAL_VHF, 3, 0, &v) && !bf_cal_power_factory(BF_CAL_VHF, 0, 5, &v));
+	uint8_t tx_high = bf_cal_tx_byte(435000000u, BF_ROW_PA_HIGH);
+	uhf[2 * 5 + 2] = 110;	// UHF high at 435 MHz
+	vhf[0] = 30;		// VHF low at 136 MHz
+	bf_cal_power_own(BF_CAL_UHF, uhf);
+	bf_cal_power_own(BF_CAL_VHF, vhf);
+	CHECK(bf_cal_power(435000000u, &p) && p.low == 192 && p.mid == 832 && p.high == 1760);
+	CHECK(bf_cal_power(426250000u, &p) && p.high == (1616 + 1760) / 2);	// interpolated to the own point
+	CHECK(bf_cal_power(130000000u, &p) && p.low == 480 && p.mid == 960);
+	CHECK(bf_cal_power(145500000u, &p) && p.low == 336);			// a factory point of the band
+	CHECK(bf_cal_power_factory(BF_CAL_UHF, 2, 2, &v) && v == 102);	// the factory byte still reads
+	CHECK(bf_cal_tx_byte(435000000u, BF_ROW_PA_HIGH) == tx_high);
+	bf_cal_power_own(BF_CAL_UHF, NULL);
+	bf_cal_power_own(BF_CAL_VHF, NULL);
+	bf_cal_power_own(2, uhf);	// an unknown band: ignored
+	CHECK(bf_cal_power(435000000u, &p) && p.high == 1632);
+	CHECK(bf_cal_power(130000000u, &p) && p.low == 320);
 }
 
 // The DM-1801 Pro's own lookup (bf_cal_tx_byte, hardware-dm1801pro.md 6.4) on a page with TX point lists that differ
@@ -178,8 +211,28 @@ static void test_tx_byte(void)
 	CHECK(bf_cal_tx_byte(145500000u, BF_ROW_MOD) == 0);		// no calibration
 }
 
+// A drive placed on the rows (bf_cal_drive_pos, hardware-dm32.md 11.4): a part of the low row, the rows themselves,
+// past the high row
+static void test_drive_pos(void)
+{
+	static const bf_cal_power_points_t p = { .low = 1000, .mid = 2000, .high = 2500 };
+	CHECK(bf_cal_drive_pos(&p, 0) == 0);
+	CHECK(bf_cal_drive_pos(&p, 500) == 500);
+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_LOW) == 1000);
+	CHECK(bf_cal_drive_pos(&p, 1500) == 1500);
+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_MID) == 2000);
+	CHECK(bf_cal_drive_pos(&p, 2500) == 2250);
+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_HIGH) == 2500);
+	CHECK(bf_cal_drive_pos(&p, 4000) == 2500);
+	static const bf_cal_power_points_t hot = { .low = 3000, .mid = 4000, .high = 4080 };
+	CHECK(bf_cal_drive_pos(&hot, BF_CAL_POS_HIGH) == 4080);
+	static const bf_cal_power_points_t down = { .low = 1000, .mid = 900, .high = 800 };	// rounded either way
+	CHECK(bf_cal_drive_pos(&down, 1505) == 949);
+}
+
 int main(void)
 {
+	test_drive_pos();
 	// Nothing in flash: no calibration, fallbacks
 	CHECK(!bf_cal_load(&flash, COPY_ADDR));
 	CHECK(strcmp(bf_cal_source(), "none") == 0);
@@ -195,6 +248,7 @@ int main(void)
 	have_page = true;
 	CHECK(bf_cal_load(&flash, COPY_ADDR) && strcmp(bf_cal_source(), "factory") == 0);
 	test_values();
+	test_own();
 
 	// No factory page: the decoded copy, only with the right header
 	have_page = false;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A simulated split duplex modem for host tests (see split_sim_modem.h)
 #include <string.h>
 #include "split_sim_modem.h"
@@ -26,8 +27,9 @@ static void stop(void)
 }
 
 static void configure(const dmr_config_t *cfg) { ssim.cfg = *cfg; }
-static void rx_restart(void) { ssim.rx_restarts++; }
-static void rx_lock_slot(int8_t ts) { ssim.locked_ts = ts; }
+static void fm_touch(void) { ssim.fm_touches += ((ssim.fm != NULL) && *ssim.fm) ? 1u : 0u; }
+static void rx_restart(void) { fm_touch(); ssim.rx_restarts++; }
+static void rx_lock_slot(int8_t ts) { fm_touch(); ssim.locked_ts = ts; }
 static bool tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access) { return false; }
 static bool tx_queue(const dmr_tx_burst_t *b) { return false; }
 static uint8_t tx_queue_space(void) { return 0; }
@@ -64,6 +66,7 @@ static bool slot_clock(uint32_t *counter, uint32_t *t_us, int8_t *ts)
 
 static bool bs_start(const dmr_bs_config_t *cfg)
 {
+	fm_touch();
 	if (!ssim.started) {
 		return false;
 	}
@@ -80,6 +83,7 @@ static bool bs_start(const dmr_bs_config_t *cfg)
 
 static void bs_key(bool on)
 {
+	fm_touch();
 	if (on && !ssim.keyed) {
 		ssim.keyups++;
 	}
@@ -124,6 +128,7 @@ static bool bs_queue_at(uint32_t counter, int8_t ts, const dmr_tx_burst_t *b, co
 
 static bool bs_restart(uint32_t t_us, int8_t ts)
 {
+	fm_touch();
 	if (!ssim.bs || ssim.keyed) {
 		return false;
 	}
@@ -174,6 +179,7 @@ static uint8_t bs_space(int8_t ts)
 
 static void bs_stop(void)
 {
+	fm_touch();
 	ssim.bs = false;
 	ssim.keyed = false;
 	ssim.counter = 0;

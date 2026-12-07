@@ -186,6 +186,13 @@ static inline uint32_t hrc_gpio_bit(uint8_t pin)
 void hrc_pin_out(uint8_t pin, bool level);
 void hrc_pin_in(uint8_t pin);
 void hrc_pin_write(uint8_t pin, bool level);	// read-modify-write of the bank's DR with interrupts off
+// Bench access for a board's CHIP_REG hook (debuglink.md 3.24), with the same interrupt lock as every pin change, so a
+// poke never undoes another pin's change in the same bank (a word write through the SoC form could, mid-way through a
+// bit-banged frame). hrc_bench_pin: pin 0-95; read gives an output's set level or an input's level, write sets an
+// output to 0 or 1 (an input is refused). hrc_bench_mux: IO mux bit n * 32 + b of IO_DIPLEX0..2 (1 = GPIO), 0 or 1.
+// False: refused
+bool hrc_bench_pin(uint8_t pin, uint32_t *val, bool write);
+bool hrc_bench_mux(uint8_t bit, uint32_t *val, bool write);
 
 static inline bool hrc_pin_read(uint8_t pin)
 {
@@ -257,8 +264,11 @@ void hrc_dac_b_power(bool on);	// the PA drive DAC powered up or down (FM receiv
 // Runs from RAM (it reprograms the XIP flash controller)
 void hrc_clock_init(void);
 // Back to the clocks the loader left (a no-op when the application never changed them). From RAM, interrupts off,
-// nothing running from XIP flash. The caller reprograms the UART divisor afterwards (hrc_host_uart_settle)
+// nothing running from XIP flash. The caller reprograms the UART divisor afterwards (hrc_host_uart_settle). Only when
+// the loader runs another clock: its callers have the same guard
+#if HRC_LOADER_CPU_HZ != HRC_CPU_HZ
 void hrc_clock_restore_loader(void);
+#endif
 // Vector table in RAM, PIC to a known state (everything masked and cleared)
 void hrc_irq_init(void);
 void hrc_time_init(void);
@@ -363,8 +373,10 @@ extern const hal_stream_t hrc_host_uart_stream;
 void hrc_host_uart_init(void);
 // The hand-over to the runtime stub: drain the transmitter while the clocks are still ours, restore the loader's clocks
 // (hrc_clock_restore_loader), then set the divisor for the loader's APB clock. Both run from RAM
+#if HRC_LOADER_CPU_HZ != HRC_CPU_HZ
 void hrc_host_uart_drain(void);
 void hrc_host_uart_loader_div(void);
+#endif
 // Weak, called from the receive interrupt for every character (error: the UART flagged it)
 void hrc_host_uart_rx_tap(uint8_t b, bool error);
 // Weak, called from the audio task with each decoded DMR voice frame (160 samples). A board can override it to act

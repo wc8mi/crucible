@@ -12,16 +12,17 @@ modes and options depend on the radio and build.
 
 ## Which build to test
 
-Test the newest release, **v0.6.0**: a full release (not a pre-release) with 1 dB TX level steps, corrected P25 and
-YSF VW voice, All channels, faster scan, and two experimental radios. The
-[Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is `crucible-v0.6.0.zip` on the
-[GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.6.0), with its `.zip.sha256` beside it. It has an
+Test the newest release, **v0.7.0**: a full release (not a pre-release) with MD-9600 power levels and power tuning,
+programmable keys, a knob that steps channels, volume or zones, 32 volume steps, and new talk permit and call end
+tones. The [Crucible flasher](https://tinker.wc8mi.net/crucible/) selects it by default. The ZIP is
+`crucible-v0.7.0.zip` on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.7.0), with its
+`.zip.sha256` beside it. It has an
 image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO and DM-36.
 
 ## Radios
 
-From v0.6.0, each release has an image for six radios. Two are **EXPERIMENTAL**: they have known problems. Install
-Crucible on one only if you accept them.
+Each release has an image for six radios. The DM-36 is **EXPERIMENTAL**: it has known problems. Install Crucible on
+it only if you accept them.
 
 | Radio | Mark | Known problems |
 |---|---|---|
@@ -29,10 +30,44 @@ Crucible on one only if you accept them.
 | MD9600 | | |
 | DM1701 | | |
 | DM32 | | |
-| DB25-D PRO | **EXPERIMENTAL** | FM receive volume is low. Only the radio's own speaker works for now; the speaker of the hand microphone does not. |
+| DB25-D PRO | | |
 | DM-36 | **EXPERIMENTAL** | Still needs work in RadioFoundry. The speaker has a noticeable hiss. |
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
+
+## MD-9600 Repeater image to test (v0.11.0)
+
+The Repeater image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md)) is not released until these tests set
+its transmit limits. Nothing here keys the radio without you: use a dummy load for every transmit test.
+
+- **Duty cycle on a dummy load.** For each band, at the power levels a repeater would use, run the radio as a
+  hotspot with network traffic for an hour. Note the heat sink's temperature every 10 minutes and the debug link's
+  `hs.duty_fill`, `hs.guard_trips` and `hs.guard_duty_trips`. The results set `hotspot_power_cap`,
+  `hotspot_max_key_s`, `hotspot_cooldown_s`, `hotspot_duty_pct` and `hotspot_duty_window_s` in
+  `boards/md9600/board.c` and in [hardware-md9600.md](../spec/hardware-md9600.md) 17.
+- **Cool-down.** Make one network call longer than the longest key-up. The radio stops it, the hotspot screen shows
+  COOLING, and Pi-Star logs NAKs from the modem. After the cool-down the next call goes out.
+- **Pi-Star, simplex.** A USB MMDVM modem, one frequency, `Duplex=0`, network slot 2: calls both ways.
+- **MMDVMHost, SFR.** `Duplex=1` with equal frequencies: a call on timeslot 1 is repeated on timeslot 2 and goes to
+  the network. Pi-Star cannot start the SFR (mmdvm-protocol.md 6).
+- **Two radios (bench).** `tools/split_duplex_host.py --repeat` with two MD-9600s: a call on the input frequency is
+  heard on the output. Pi-Star does not run the pair yet.
+- **The flasher.** Update one radio to the Repeater image and back to Normal: the warning, the confirm box, and the
+  settings and channels kept. The About screen shows the image.
+
+## New in v0.7.0 to test
+
+- MD-9600: the five power levels -L, L, M, H and H+. Channels that were on 1 W are on -L. Check each level on a
+  wattmeter and a dummy load, and the Codeplug Editor's Power tuning with Save to file and Load from file.
+- MD-9600 P1 to P4 and the orange key, DB25-D P1, P2 and VOL: set a function on press and hold, and check it on Home
+  and in menus.
+- Settings > Keys > Knob: Channel, Volume and Zone, the Selector toggle key and Knob sticky.
+- Volume: 32 steps. A stored volume keeps its loudness. On the DM-36, step 1 is for quiet rooms and the middle is
+  quieter than before.
+- Talk permit and call end tones in DMR, P25, NXDN, YSF and M17: heard on the speaker, never on air.
+- DB25-D PRO: FM receive level (Settings > Sound), and Speaker: Radio, Mic speaker or Both.
+- Tools > Tone search on an FM signal with a known tone or code.
+- Satellite: Track from a digital channel; the channel comes back after the pass.
 
 ## New in v0.6.0 to test
 

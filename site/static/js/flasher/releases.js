@@ -5,8 +5,9 @@
 //
 // The index (release-index/1), written by the site build that copies the images next to it:
 //   {format, repo, releases: [{tag, name, prerelease, published, url, notes,
-//                              images: [{board, options: {NAME: value}, image, manifest, git, git_time, size}]}]}
-// image and manifest are paths relative to the index.
+//                              images: [{board, options: {NAME: value}, variant, image, manifest, git, git_time, size}]}]}
+// image and manifest are paths relative to the index. variant: a second image of the radio (crucible.toml [[variants]],
+// ADR 013), absent for its normal full build.
 
 export const FORMAT = "release-index/1";
 
@@ -23,7 +24,8 @@ export function parseIndex(json) {
 	for (const r of json.releases) {
 		if (!r || !str(r.tag)) continue;
 		const images = (Array.isArray(r.images) ? r.images : []).filter((i) => i && str(i.board) && safePath(i.image) && safePath(i.manifest))
-			.map((i) => ({ board: i.board, options: i.options && typeof i.options === "object" ? { ...i.options } : {}, image: i.image,
+			.map((i) => ({ board: i.board, options: i.options && typeof i.options === "object" ? { ...i.options } : {},
+				variant: str(i.variant) && i.variant !== "full" ? i.variant : "full", image: i.image,
 				manifest: i.manifest, git: str(i.git) ? i.git : "", git_time: Number(i.git_time) || 0, size: Number(i.size) || 0 }));
 		if (!images.length) continue;
 		releases.push({ tag: r.tag, name: str(r.name) ? r.name : r.tag, prerelease: !!r.prerelease, published: str(r.published) ? r.published : "",
@@ -42,27 +44,36 @@ export function optionsMatch(imageOptions, chosen) {
 	return true;
 }
 
-// The releases that have an image for this board and these options: [{release, image}], newest first. Pre-releases
-// only with tests
-export function forRadio(index, board, options = {}, { tests = false } = {}) {
+// The releases that have an image for this board, these options and this variant ("full": the radio's normal image):
+// [{release, image}], newest first. Pre-releases only with tests
+export function forRadio(index, board, options = {}, { tests = false, variant = "full" } = {}) {
 	const out = [];
 	for (const release of index.releases) {
 		if (release.prerelease && !tests) continue;
-		const image = release.images.find((i) => i.board === board && optionsMatch(i.options, options));
+		const image = release.images.find((i) => i.board === board && optionsMatch(i.options, options) &&
+			(i.variant || "full") === variant);
 		if (image) out.push({ release, image });
 	}
 	return out;
 }
 
+// Which image an update offers a radio that reports this preset (the debug link's preset=): its variant's, when some
+// release has a variant image of that name for the board, so a repeater stays a repeater; else the normal one.
+// full, custom, a RadioFoundry preset or none: "full". An install passes nothing until it offers the choice
+export function variantFor(index, board, preset) {
+	if (!str(preset) || preset === "full") return "full";
+	return index.releases.some((r) => r.images.some((i) => i.board === board && i.variant === preset)) ? preset : "full";
+}
+
 // Whether the list shows pre-releases: when asked, or when the radio has no full release yet (a project that only
 // publishes pre-releases would otherwise offer nothing)
-export function showTests(index, board, options = {}, asked = false) {
-	return asked || forRadio(index, board, options).length === 0;
+export function showTests(index, board, options = {}, asked = false, variant = "full") {
+	return asked || forRadio(index, board, options, { variant }).length === 0;
 }
 
 // How many pre-releases for this radio the list hides
-export function hiddenTests(index, board, options = {}) {
-	return forRadio(index, board, options, { tests: true }).filter((e) => e.release.prerelease).length;
+export function hiddenTests(index, board, options = {}, variant = "full") {
+	return forRadio(index, board, options, { tests: true, variant }).filter((e) => e.release.prerelease).length;
 }
 
 const gitSame = (a, b) => {
@@ -97,6 +108,9 @@ export function checkManifest(image, manifest) {
 	if (manifest?.board !== image.board) throw new ReleaseError(`the manifest is for ${manifest?.board}, not ${image.board}`);
 	if (image.git && manifest.git && !gitSame(image.git, manifest.git)) throw new ReleaseError(`the manifest is commit ${manifest.git}, the list says ${image.git}`);
 	if (image.size && Number(manifest.image?.size) !== image.size) throw new ReleaseError("the manifest's image size differs from the list's");
+	// the image the user picked (a variant's, or the normal one, whose manifest may say full or custom)
+	const said = manifest.variant || "full", want = image.variant || "full";
+	if (want === "full" ? !["full", "custom"].includes(said) : said !== want) throw new ReleaseError(`the manifest is the ${said} image, the list says ${want}`);
 }
 
 // A release's notes as plain paragraphs and list items, for text nodes (never HTML): [{kind: "p" | "li", text}].

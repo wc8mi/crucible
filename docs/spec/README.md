@@ -1,5 +1,6 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
 
 # Specifications
 
@@ -20,6 +21,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [position.md](position.md) | The radio's position: sources, settings, who reads it |
 | [satellite.md](satellite.md) | PC-managed orbital data, satellite passes and Doppler frequency compensation |
 | [clock.md](clock.md) | UTC clock for satellite prediction: sources, real-time clock writes |
+| [voice-prompts.md](voice-prompts.md) | Voice prompts: keys, the IMA ADPCM codec, the voice pack format, its reader and tool |
 | [ui.md](ui.md) | The user interface as built: screens, keys, the drawing layer ([docs/ux](../ux/) has the design) |
 
 ## DMR
@@ -55,6 +57,8 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [cps-fast.md](cps-fast.md) | The fast codeplug protocol: block sums, LZ4, staged commit |
 | [iddb-compact.md](iddb-compact.md) | The compact DMR ID database (format C): dictionary, pages, compatibility |
 | [mmdvm-protocol.md](mmdvm-protocol.md) | The MMDVM modem protocol (hotspot mode) |
+| [hotspot-air.md](hotspot-air.md) | The hotspot's raw air modes: what every mode the host codes itself shares (queues, keying, who holds the radio) |
+| [hotspot-m17.md](hotspot-m17.md) | The hotspot as an M17 modem: what M17 adds to the MMDVM protocol |
 | [usb-network.md](usb-network.md) | USB network personality, the IP gateway, control station mode |
 | [ppp.md](ppp.md) | PPP on the serial host link |
 | [tcp-services.md](tcp-services.md) | TCP, HTTP, rigctld, KISS over TCP, APRS-IS |

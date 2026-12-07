@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The board descriptor: everything the core may know about the radio it runs on.
 // Core code reads this at run time; it never tests a radio define.
 #ifndef HAL_BOARD_H
@@ -27,6 +28,7 @@
 #include "hal_baseband.h"
 #include "hal_rx2.h"
 #include "hal_hwopt.h"
+#include "hal_pa_tune.h"
 
 typedef struct {
 	uint32_t lo_hz;
@@ -52,6 +54,9 @@ enum {
 	// talk permit then plays before the first burst: DMR voice keys after a short hold in which the radio still
 	// receives and the tone sounds (dmr_call_config_t.permit_hold_ms)
 	CAP_BEEP_NOT_ON_AIR = 1u << 8,
+	// The FM receiver's tone detector can test one CTCSS tone or DCS code at a time without a retune
+	// (hal_radio_t.rx_tone_test): Tools > Tone search is offered (CONFIG_TONE_SEARCH)
+	CAP_TONE_SEARCH	= 1u << 9,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)
@@ -86,11 +91,19 @@ typedef struct {
 	const board_power_band_t *power_bands;
 	uint8_t power_band_count;
 	uint8_t power_default;
+	// Optional: each level's byte on the codeplug's ten-step power scale (1 min ... 10 max; open-firmware-cps.md
+	// 7.3.3), power_count entries, rising. NULL spreads the scale over the levels (board_power_byte). A board whose
+	// levels change sets the bytes its old levels were stored with, so stored channels keep their power: a byte reads as
+	// the highest level whose byte is not above it, never a higher one
+	const uint8_t *power_bytes;
 	// Optional: the radio's Digital AGC defaults (radio/digital_agc.h), in force while the switch is On: the receive
 	// target of every digital mode and the transmit target of DMR, NXDN and YSF, in dBFS. 0 = the core's (-30). P25
 	// transmit is the core's on every radio
 	int8_t rx_agc_default_db;
 	int8_t tx_level_default_db;
+	// Optional: the Experimental squelch (CONFIG_SQL_TONE_HOLD, radio-features.md 3.5) On until the user chooses, and
+	// once on a record from before the setting. false (the default): Off
+	bool sql_tone_hold_default;
 	const hal_display_t *display;
 	const hal_input_t *input;
 	const keymap_entry_t *keymap;
@@ -174,6 +187,18 @@ typedef struct {
 	const hal_hwopt_t *hwopts;
 	uint8_t hwopt_count;
 #endif
+	// Optional: transmit power tuning, a person's own drive values in place of the factory calibration
+	// (hal_pa_tune.h; the debug link's PATUNE). NULL = none
+	const hal_pa_tune_t *pa_tune;
+	// Optional: the MMDVM hotspot's transmit guard on this radio (docs/spec/mmdvm-protocol.md 2.15), from a test on a
+	// dummy load at repeater duty: the highest RF level, the longest key-up, the cool-down after it, and the duty
+	// budget (the share of the time it may transmit, and the window: continuous transmission that long uses it up).
+	// 0 = the core's default (HOTSPOT_GUARD_*)
+	uint8_t hotspot_power_cap;
+	uint16_t hotspot_max_key_s;
+	uint8_t hotspot_cooldown_s;
+	uint8_t hotspot_duty_pct;
+	uint16_t hotspot_duty_window_s;
 } board_t;
 
 extern const board_t board;
@@ -294,6 +319,48 @@ static inline const char *board_power_name(uint8_t level, uint32_t tx_hz)
 		}
 	}
 	return board.power_names != NULL ? board.power_names[level] : "?";
+}
+
+// A level's byte on the codeplug's ten-step power scale when the levels are spread over it: count levels, as a board
+// without power_bytes stores them. Nine or more levels store level + 1
+static inline uint8_t board_power_spread_byte(uint8_t level, uint8_t count)
+{
+	if (count < 2u || count >= 9u) {
+		return (uint8_t)(level + 1u);
+	}
+	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
+}
+
+// A level's byte on the codeplug's ten-step power scale (board_t.power_bytes, else spread over the levels)
+static inline uint8_t board_power_byte(uint8_t level)
+{
+	if (board.power_bytes != NULL && level < board.power_count) {
+		return board.power_bytes[level];
+	}
+	return board_power_spread_byte(level, board.power_count);
+}
+
+// The level a byte of the codeplug's ten-step power scale (1..10) names on this radio. power_bytes: the highest level
+// whose byte is not above it. Else the scale spread over the levels, so a 2-level radio runs Min and Low at its low
+// level and Mid and above at its high one; radios with 9 or more levels read level n - 1, clamped to the top level
+static inline uint8_t board_power_level(uint8_t n)
+{
+	uint8_t count = board.power_count;
+	if (board.power_bytes != NULL && count != 0u) {
+		uint8_t l = 0;
+		while (l + 1u < count && board.power_bytes[l + 1u] <= n) {
+			l++;
+		}
+		return l;
+	}
+	uint8_t step = (uint8_t)(n - 1u);
+	if (count == 0 || count >= 9u) {
+		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
+	}
+	if (step > 9u) {
+		step = 9u;
+	}
+	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
 }
 
 static inline bool board_offset_carries(uint32_t old_rx, uint32_t new_rx, uint32_t new_tx)

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // MD-9600 data flash layout and the board's own record sector (store_md9600.h, docs/spec/hardware-md9600.md 12.2).
 // Pure: it works through the hal_flash_t operations, so tests/host/spiNorTest.c runs it on the SPI NOR model with
 // power cuts.
 #include <stddef.h>
 #include "config.h"
+#include <string.h>
 #include "store_md9600.h"
+#include "storage/storage.h"
+#include "storage/record_sector.h"
 
 // The map of the other usb-dfu radios with this flash layout: the open-firmware codeplug where the CPS tools expect it; settings and journal at
 // 0x011000-0x01AFFF. 0x010000-0x010FFF stays free (no calibration copy: the calibration is in the security
@@ -25,6 +29,8 @@ const hal_flash_map_t md9600_flash_map = {
 	.staging_size = CONFIG_SATELLITE_TLE ? 0x03D000u : 0x040000u,
 	.satellite_addr = CONFIG_SATELLITE_TLE ? 0xF3D000u : 0u,
 	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,
+	.voice_addr = CONFIG_VOICE_PROMPTS ? 0xF40000u : 0u,	// the top 768 KB, unused before (hardware-md9600.md 19.5)
+	.voice_size = CONFIG_VOICE_PROMPTS ? 0x0C0000u : 0u,
 };
 
 #define SLOTS		(MD9600_STORE_SECTOR_SIZE / MD9600_REV_RECORD_SIZE)
@@ -102,4 +108,24 @@ bool md9600_store_rev_save(const hal_flash_t *f, md9600_rev_t rev)
 	md9600_rev_record_encode(rev, rec);
 	return f->write(MD9600_STORE_REV_SECTOR + slot * MD9600_REV_RECORD_SIZE, rec, sizeof rec) &&
 	       md9600_store_rev_load(f) == rev;
+}
+
+// Power tuning records: 64 to the sector, appended (storage/record_sector.h)
+static const record_sector_t pa_sector = {
+	.addr = MD9600_STORE_PA_SECTOR, .size = MD9600_STORE_SECTOR_SIZE, .magic = { 'M', '9', 'P', '1' },
+	.record_size = MD9600_PA_RECORD_SIZE,
+};
+
+bool md9600_store_pa_load(const hal_flash_t *f, uint8_t own[MD9600_PA_TUNE_BYTES])
+{
+	if (!usable(f)) {
+		memset(own, 0, MD9600_PA_TUNE_BYTES);
+		return false;
+	}
+	return record_sector_load(f, &pa_sector, own);
+}
+
+bool md9600_store_pa_save(const hal_flash_t *f, const uint8_t own[MD9600_PA_TUNE_BYTES])
+{
+	return usable(f) && record_sector_save(f, &pa_sector, own);
 }

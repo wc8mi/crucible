@@ -171,6 +171,128 @@ selected rows are in a closed list. Click the list to open it.
 
 **Undo** removes all of the change. **Problems** examines the channels again.
 
+## Set the transmit power
+<!-- requires: PA_TUNE -->
+
+On some radios, you can set the transmit power values yourself. The radio keeps its factory values and does not
+change them. It uses your values in their place. The radios with this feature are in the features table.
+
+**WARNING:** An incorrect value can make the power amplifier too hot. This can cause permanent damage to the radio.
+
+**WARNING:** Too much power can be more than your license permits. You are responsible for the power and the
+frequencies that you transmit on.
+
+**CAUTION:** A change to the transmit power can cancel the warranty of the radio. Measure the power with a wattmeter
+and a dummy load after each change, before you use the radio on the air.
+
+Only one program at a time can use the port of the radio. Close all other programs that use the radio before you
+start, for example the manufacturer's CPS or a debug tool.
+
+1. Click **Read from Radio**.
+2. Open the **Radio** tab. Below **Connected Radio**, click **Power tuning…**.
+3. Read the warnings. Select **I understand these risks**, then click **Continue**.
+4. Select the band. Write your values in the boxes.
+5. Click **Review changes**. Read the list of changes.
+6. Click **Store in radio**.
+7. Measure the power on each level that you changed.
+
+The table has a row for each factory power row and a column for each frequency. Each box shows your value. The
+factory value is below the box. An empty box uses the factory value. Each row has the name of its power level and
+the factory name, for example **L (5 W)**. A factory name does not tell you the power of the row.
+
+The values are drive steps, not watts. One step does not give the same change in power on each band or on each row.
+For example, the row with the name H (25 W) can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
+decrease the power by 20 % on one band and by 33 % on the other band. Measure the power after each change.
+
+| Rule | Result |
+|---|---|
+| A value outside the range of the band | The page does not let you store it. The range is above the table. |
+| At a frequency, a row that is not higher than the row above it | The page does not let you store it. |
+| At a frequency, a value in the first row that is less than the minimum of that row | The power level of that row does not transmit at that frequency. The page does not let you store it. The minimum is above the table. |
+| A factory value that does not obey a rule | The radio does not store a change to that band. Write a correct value in that box. |
+| The radio finds a problem with your values when it starts | The radio uses the factory values for that band. The band shows **Ignored**. |
+
+The page checks the values as the radio uses them: your value, or the factory value where the box is empty. It
+shows each box with a problem in red. Below the table, it tells you the problem in each box and the values that you
+can write in it. **Review changes** stays off while a band that you changed has a problem.
+
+**Set row** sets one row to a percentage of its factory steps, not of the power. For example, 90 % gives a lower power on that row at
+each frequency. **Use factory values for this band** empties all of the boxes of the band.
+
+The radio calculates the drive of each power level from the rows. **Drive of each power level now** shows these
+values. They show the values in use now, not the values in the table. A level that cannot transmit at a frequency
+shows **does not transmit**.
+
+On some radios, the lowest power levels have a fixed drive. Your values do not change these levels. The page shows
+these levels as **Fixed**, and gives their numbers above the table.
+
+On some radios, a band has rows that no power level uses. A value in such a row does not change the power, so the
+radio does not accept it. The page shows these rows in gray with **not used**, and their boxes are off. The rows above
+and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
+that box.
+
+On the {{boards/dm32}}, the UHF power levels use only the **High** row. At 400 MHz, a **High** value from 55 to 67
+gives each power level the same power as the lowest level, 500 mW. To keep the higher levels at 400 MHz, use 68 or
+more.
+
+To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
+factory values on all bands. The radio does not store a change while it transmits.
+
+### Keep your values in a file
+
+You can keep a copy of your values in a file on your computer. Then you can put them back after a firmware update or
+after **Back to factory**.
+
+1. Open **Power tuning…** and accept the warnings.
+2. Below the table, click **Save to file**. The file has the values that are in the radio now, and the factory values
+   of the radio. It does not have changes that you did not store.
+
+To put the values back:
+
+1. Open **Power tuning…** and accept the warnings.
+2. Click **Load from file…** and select the file. The values go into the boxes only. The radio does not get them yet.
+3. Click **Review changes**, then **Store in radio**.
+4. Measure the power on each level that changed.
+
+| The file | Result |
+|---|---|
+| Is for a different type of radio | The page does not load it. |
+| Has a different number of rows, or bands or frequencies that are not the same as the radio | The page does not load it. |
+| Has factory values that are not the factory values of this radio | The page shows a warning first. Click **Cancel**, or **Load anyway** to put the values in the boxes. |
+| Has a value outside the range | The page shows the value and an error. You cannot store it. |
+
+**WARNING:** Each radio has its own factory values. Values from a different radio can give too much power and cause
+damage. If you load them, measure each level with a wattmeter and a dummy load. Do this before you use the radio on the
+air.
+
+The page does not write the factory values from a file to the radio. Only your own values go to the radio.
+
+## Set the keys
+<!-- requires: KEY_ASSIGN -->
+<!-- spec: docs/spec/ui.md#31-key-assignment -->
+
+The **Keys** section of the **Radio** tab is the same as Settings > Keys on the radio. It shows the function of each
+key for a short push and for a long push. **Default** keeps the usual function of the key.
+
+1. Click **Read from Radio**.
+2. Open the **Radio** tab and go to **Keys**.
+3. For each key to change, select a function for a short push or a long push.
+4. Click **Write to Radio**. The page shows each key that the write changes, with its old and new function.
+5. Make sure that the list is correct, then continue.
+
+Each radio has its own keys. The table shows the keys of the radio that you connected. With no radio connected, it
+shows the keys of the radio in **Made for**, or of the radio that you select above the table.
+
+A list shows only the functions that the firmware of that radio has. An older firmware has fewer functions.
+
+| You see | What it tells you |
+|---|---|
+| **(on Home)** after a key | The key does the function on the Home screen only. On other screens, it does its usual function. |
+| "(not on this radio)" | The channel file has a function that this radio does not have. The radio uses **Default** for that key. Select a different function to remove the message. |
+
+To set all keys back to **Default**, click **All keys to Default**. A change that you make on the radio in Settings >
+Keys is in the channel file too. The next read shows it.
+
 ## CSV files
 
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and

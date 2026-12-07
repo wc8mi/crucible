@@ -196,6 +196,7 @@ void hrc_host_uart_init(void)
 	set_div(hrc_uart_div(HRC_APB_HZ, BAUD));
 }
 
+#if HRC_LOADER_CPU_HZ != HRC_CPU_HZ
 // Transmit holding register and shifter empty (LSR bit 6), with a bound so a dead UART can't hang the hand-over
 HRC_RAMFUNC void hrc_host_uart_drain(void)
 {
@@ -207,6 +208,7 @@ HRC_RAMFUNC void hrc_host_uart_loader_div(void)
 {
 	set_div(hrc_uart_div(HRC_LOADER_APB_HZ, BAUD));
 }
+#endif
 
 static bool start(void)
 {
