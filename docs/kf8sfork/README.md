@@ -21,8 +21,7 @@ image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1
 
 ## Radios
 
-Each release has an image for six radios. The DM-36 is **EXPERIMENTAL**: it has known problems. Install Crucible on
-it only if you accept them.
+Each release has an image for six radios. The DM-36 is **EXPERIMENTAL** while FM and DMR voice testing continues.
 
 | Radio | Mark | Known problems |
 |---|---|---|
@@ -31,7 +30,7 @@ it only if you accept them.
 | DM1701 | | |
 | DM32 | | |
 | DB25-D PRO | | |
-| DM-36 | **EXPERIMENTAL** | Still needs work in RadioFoundry. The speaker has a noticeable hiss. |
+| DM-36 | **EXPERIMENTAL** | FM and DMR voice testing is ongoing. |
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
 

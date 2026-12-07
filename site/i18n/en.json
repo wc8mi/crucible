@@ -617,7 +617,7 @@
  "flash.radio.experimental": "Experimental",
  "flash.experimental.title": "The {radio} is experimental.",
  "flash.experimental.accept": "Its releases have known problems. Install only if you accept them, and report any other problem as an issue.",
- "flash.experimental.note.dm36": "Still needs work in RadioFoundry. The speaker has a noticeable hiss.",
+ "flash.experimental.note.dm36": "This radio is still in testing. FM and DMR voice testing is ongoing.",
  "crucible.support.link": "Support {name}",
  "crucible.support.line": "{name} is free. If it is useful to you, you can {link}.",
  "crucible.support.line_link": "support it on Ko-fi",

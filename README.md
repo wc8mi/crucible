@@ -38,9 +38,8 @@ use and tuned the way we like them.
 <!-- end generated -->
 
 > [!WARNING]
-> **The Baofeng DM-36 is EXPERIMENTAL.** It gets every release, but it has known problems: it still needs work in
-> RadioFoundry, and the speaker has a noticeable hiss. Install Crucible on it only if you accept them. The flasher,
-> the Codeplug Editor and the release notes mark it the same way.
+> **The Baofeng DM-36 is EXPERIMENTAL.** It gets every release. FM and DMR voice testing is ongoing.
+> The flasher, the Codeplug Editor, and the release notes show this label.
 
 The table is RadioFoundry's status: what was checked on air with RadioFoundry's firmware. Crucible's builds leave out
 the hotspot with its split duplex halves, single frequency repeating and zone sharing, to make room for YSF VW and M17

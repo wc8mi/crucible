@@ -617,7 +617,7 @@
  "flash.radio.experimental": "Sperimentale",
  "flash.experimental.title": "La {radio} è sperimentale.",
  "flash.experimental.accept": "Le sue versioni hanno problemi noti. Installala solo se li accetti, e segnala ogni altro problema come issue.",
- "flash.experimental.note.dm36": "Richiede ancora lavoro in RadioFoundry. L'altoparlante ha un fruscio evidente.",
+ "flash.experimental.note.dm36": "Questa radio è ancora in fase di test. Le prove vocali in FM e DMR sono in corso.",
  "crucible.support.link": "Sostieni {name}",
  "crucible.support.line": "{name} è gratuito. Se ti è utile, puoi {link}.",
  "crucible.support.line_link": "sostenerlo su Ko-fi",
