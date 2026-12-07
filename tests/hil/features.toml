@@ -32,6 +32,7 @@
 switch = "FM"
 spec = "docs/spec/radio-features.md"
 source = ["core/radio", "drivers/rf", "hal/hal_radio.h", "hal/hal_audio.h"]
+manual = "On an authorized RF bench, enable carrier lockout on an FM channel with numbered squelch. Open the receiver with a test signal, then adjust it so the core noise reading reaches or exceeds the opening threshold while reception continues. Press PTT. Confirm Channel busy, no RF or deny beep, and continued receive audio through release."
 
 [feature.ref_trim]
 switch = "REF_TRIM"

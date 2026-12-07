@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // DM-32UV radio: FD6818 RF transceiver (bit-banged), the HR_C7000 baseband for FM and DMR, LNA / PA selects and the
 // PA drive on DAC channel B (docs/spec/hardware-dm32.md 3.8, 8, 9, 11.3; modem-hrc7000.md 4, 5.1, 8).
 //
@@ -559,14 +560,16 @@ static void set_mode(radio_mode_t m)
 }
 
 // FM (or DMR) receive, or AM in FM mode: the same set-up, only the FD6818's AF output differs. keep (the end of a DMR
-// transmission, dmr_tx_end): the burst switch already put the FD6818 in RX; on the same channel it stays as it is
+// transmission, dmr_tx_end): the burst switch normally put the FD6818 back in RX at the channel frequency
 static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, bool keep)
 {
 	if (!board_in_band(hz, false) || (am && mode != RADIO_MODE_FM)) {
 		return false;
 	}
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
-	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
+	// An interrupted burst or a band change can leave the chip on an old state or synthesizer word.
+	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep &&
+		fd6818_receiving_at(&fd, synth_hz(hz));
 	wake();
 	fm_key_down();
 	pa_off();

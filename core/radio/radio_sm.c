@@ -2084,10 +2084,9 @@ static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
 }
 
 // Something on the channel by the noise reading, at the squelch level (the default level when the squelch is open)
-static bool carrier_heard(const radio_sm_t *sm, uint8_t noise)
+static bool carrier_heard(uint8_t sq, uint8_t noise)
 {
-	uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
-	return noise < radio_sm_squelch_open_below(sq);
+	return noise < radio_sm_squelch_open_below(sq != 0 ? sq : RADIO_SQUELCH_DEFAULT);
 }
 
 #if CONFIG_TONE_SEARCH
@@ -2095,7 +2094,7 @@ static bool carrier_heard(const radio_sm_t *sm, uint8_t noise)
 static void tone_search_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	tone_search_t *s = &sm->tone_search;
-	tone_search_step_t step = tone_search_poll(s, now_ms, carrier_heard(sm, st->noise), st->tone_ok);
+	tone_search_step_t step = tone_search_poll(s, now_ms, carrier_heard(sm->view.squelch, st->noise), st->tone_ok);
 	if (step == TONE_SEARCH_TEST) {
 		subtone_t c = tone_search_candidate(s);
 		step = tone_search_tested(s, now_ms, board.radio->rx_tone_test(&c));
@@ -2113,7 +2112,10 @@ static bool bcl_busy(const radio_sm_t *sm)
 	if (sm->view.ch.mode != RADIO_MODE_FM || sm->set.bcl == RADIO_BCL_OFF) {
 		return false;
 	}
-	bool carrier = sm->view.state == RS_RX || carrier_heard(sm, sm->view.noise);
+	// A numbered squelch can hold an active call above its opening threshold. Open needs a carrier reading
+	// at the default threshold, including when Open is forced during a satellite pass.
+	uint8_t sq = effective_squelch(sm);
+	bool carrier = (sm->view.state == RS_RX && sq != 0) || carrier_heard(sq, sm->view.noise);
 	if (sm->set.bcl == RADIO_BCL_CARRIER) {
 		return carrier;
 	}
@@ -6058,7 +6060,7 @@ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
 // The look doesn't feed scan_level: a signal on the other channel never raises this stop's floor
 static bool dual_look_heard(const radio_sm_t *sm, const radio_status_t *st)
 {
-	if (carrier_heard(sm, st->noise)) {
+	if (carrier_heard(sm->view.squelch, st->noise)) {
 		return true;
 	}
 #if CONFIG_DMR || CONFIG_AIR
@@ -6179,7 +6181,7 @@ static void scan_early_service(radio_sm_t *sm, uint32_t now_ms)
 	radio_status_t st;
 	board.radio->status(&st);
 	int16_t floor_dbm;
-	bool quiet = !carrier_heard(sm, st.noise) && !dmr_strength_heard(sm, st.rssi_dbm) &&
+	bool quiet = !carrier_heard(sm->view.squelch, st.noise) && !dmr_strength_heard(sm, st.rssi_dbm) &&
 		     scan_floor_stops(sc) >= SCAN_QUIET_FLOOR_STOPS && scan_floor(sc, &floor_dbm) &&
 		     st.rssi_dbm <= floor_dbm + RADIO_SCAN_QUIET_FLOOR_DB;
 	scan_early(sc, quiet);
@@ -6203,7 +6205,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	scan_pause(sc, sm->view.monitor, now_ms);
 	bool dmr = sm->view.ch.mode == RADIO_MODE_DMR;
 	bool air = air_mode(sm->view.ch.mode);
-	bool carrier = carrier_heard(sm, st->noise);
+	bool carrier = carrier_heard(sm->view.squelch, st->noise);
 	bool active, sync = false, digital = false;	// digital: the stop's own digital mode heard (scan_mixed)
 #if CONFIG_DMR
 	if (dmr) {
@@ -8499,9 +8501,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	}
 #endif
 	bool was_rx = sm->view.state == RS_RX;
+	uint8_t reason = tx_check(sm);	// busy channel lockout needs the receive state
 	end_reception(sm, now_ms);
 
-	uint8_t reason = tx_check(sm);
 	if (reason != TXDENY_NONE) {
 		if (reason == TXDENY_INHIBIT && !sm->set.tx_inhibit) {
 			tx_limit_refused(sm->view.ch.tx_hz);	// counted here: tx_check is also a plain test elsewhere
