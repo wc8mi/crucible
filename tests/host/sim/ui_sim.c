@@ -3485,6 +3485,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SCAN_RESUME - UI_SET_RAM_COUNT] = SCAN_RESUME_CARRIER;		// its defaults too
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
 	sim_late[UI_SET_SCAN_DISPLAY - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_P25_RX_SMOOTHING - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
 	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
@@ -4169,6 +4170,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "scan_delay") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DELAY_MS));
 	else if (strcmp(key, "scan_resume") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_RESUME));
 	else if (strcmp(key, "scan_hold") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_HOLD_S));
+	else if (strcmp(key, "p25_rx_smoothing") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_P25_RX_SMOOTHING));
 	else if (strcmp(key, "scan_display") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_DISPLAY));
 	else if (strcmp(key, "radio_tot") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tot_s);
 	else if (strcmp(key, "radio_backlight") == 0) snprintf(got, sizeof got, "%ld", (long)sim_rec.backlight_s);

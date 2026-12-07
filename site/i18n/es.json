@@ -2815,6 +2815,7 @@
  "screen.p25_parrot_report": "Recomendación de calibración P25",
  "screen.p25_parrot_speech": "Medidas del micrófono para P25",
  "screen.p25_parrot_gain": "Ganancia y limitación de la calibración P25",
+ "screen.p25_rx_smoothing": "Suavizado experimental de la recepción P25",
  "screen.mic_test": "Prueba de micrófono: esperando la voz",
  "screen.mic_test_good": "Prueba de micrófono: nivel de voz correcto",
  "screen.mic_test_quiet": "Prueba de micrófono: muy bajo, suba la ganancia",

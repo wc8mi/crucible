@@ -80,6 +80,9 @@ void debuglink_view_audio(dl_text_t *t)
 			dagc_rx((manual & SETTINGS_AGC_RX_MANUAL) != 0, stored, board.rx_agc_default_db));
 	}
 #endif
+#if CONFIG_P25_RX_SMOOTHING
+	dl_text(t, "voice.rx_smooth_p25=%u\n", (SETTINGS_FIELD(caller_flags) & SETTINGS_P25_RX_SMOOTHING) != 0);
+#endif
 #if CONFIG_P25 && CONFIG_IMBE
 	dl_text(t, "voice.tx_target_p25=%u\n", p25VoiceTxTarget());
 #endif

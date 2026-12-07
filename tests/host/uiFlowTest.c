@@ -94,7 +94,14 @@
 #else
 #define TL_MAUTO ""
 #endif
-#define TL_MIC		"ok 7 3 up up up"
+#if CONFIG_P25_RX_SMOOTHING
+#define TL_SMOOTHING " up"
+#define TL_SMOOTHING_N 1
+#else
+#define TL_SMOOTHING ""
+#define TL_SMOOTHING_N 0
+#endif
+#define TL_MIC		"ok 7 3 up up up" TL_SMOOTHING
 #define TL_M17_TX	TL_MIC TL_MAUTO TL_M17
 #define TL_YSF_TX	TL_MIC TL_MAUTO TL_M17 TL_YSF
 #define TL_P25_TX	TL_MIC TL_MAUTO TL_M17 TL_YSF TL_NXDN " up"
@@ -533,10 +540,10 @@ static const flow_t flows[] = {
 	  "toast=P25:_set_in_the_channel", 2, false },
 #endif
 #if CONFIG_P25_ID_LOOKUP
-	{ "P25 lookup setting is opt in", "", CONFIG_TX_POWER_MENU ? "ok 7 3 up up" : "ok 7 3 up",
-	  "screen=group focus=P25_contact_lookup shows=Off", 4 + CONFIG_TX_POWER_MENU, false },
-	{ "P25 lookup enabled through its menu", CONFIG_TX_POWER_MENU ? "p25 dlmode:p25 p25rx:9991234,1 ok 7 3 up up" :
-	  "p25 dlmode:p25 p25rx:9991234,1 ok 7 3 up",
+	{ "P25 lookup setting is opt in", "", CONFIG_TX_POWER_MENU ? "ok 7 3 up up" TL_SMOOTHING : "ok 7 3 up" TL_SMOOTHING,
+	  "screen=group focus=P25_contact_lookup shows=Off", 4 + CONFIG_TX_POWER_MENU + TL_SMOOTHING_N, false },
+	{ "P25 lookup enabled through its menu", CONFIG_TX_POWER_MENU ? "p25 dlmode:p25 p25rx:9991234,1 ok 7 3 up up" TL_SMOOTHING :
+	  "p25 dlmode:p25 p25rx:9991234,1 ok 7 3 up" TL_SMOOTHING,
 	  "ok back back back", "screen=home shows=Q1ABC shows=ID_9991234", 4, false },
 	{ "P25 caller names default off", "p25 dlmode:p25 p25rx:9991234,1", "",
 	  "screen=home shows=ID_9991234 hides=Q1ABC", 0, false },
@@ -1938,17 +1945,22 @@ static const flow_t flows[] = {
 	  "screen=group focus=M17_TX_level shows=-29_dBFS txapply_m17=12", 2, false },
 #endif
 #if CONFIG_YSF
-	{ "S YSF TX level row", "", TL_YSF_TX, "screen=group focus=YSF_TX_level", 14, false },
+	{ "S YSF TX level row", "", TL_YSF_TX, "screen=group focus=YSF_TX_level", 14 + TL_SMOOTHING_N, false },
 #endif
-	{ "S Mic input row", "", "ok 7 3 up up up", "screen=group focus=Mic_input", 6, false },
+#if CONFIG_P25_RX_SMOOTHING
+	{ "S P25 RX smoothing defaults off", "ok 7 3 up up", "", "screen=group focus=P25_RX_smooth_(exp.) p25_rx_smoothing=0", 0, false },
+	{ "S P25 RX smoothing on", "ok 7 3 up up", "ok", "p25_rx_smoothing=1", 1, false },
+	{ "S P25 RX smoothing off", "ok 7 3 up up ok", "ok", "p25_rx_smoothing=0", 1, false },
+#endif
+	{ "S Mic input row", "", TL_MIC, "screen=group focus=Mic_input", 6 + TL_SMOOTHING_N, false },
 	{ "S Digital AGC TX on: DMR TX level dimmed", "", TL_DMR_TX " ok",
-	  "screen=group focus=DMR_TX_level shows=-30_dBFS toast=Digital_AGC_sets", 16, false },
+	  "screen=group focus=DMR_TX_level shows=-30_dBFS toast=Digital_AGC_sets", 16 + TL_SMOOTHING_N, false },
 #if CONFIG_P25_TX_AGC
-	{ "S Digital AGC TX on: P25 TX level -30", "", TL_P25_TX, "screen=group focus=P25_TX_level shows=-30_dBFS", 16,
+	{ "S Digital AGC TX on: P25 TX level -30", "", TL_P25_TX, "screen=group focus=P25_TX_level shows=-30_dBFS", 16 + TL_SMOOTHING_N,
 	  false },
 #endif
 	{ "S Digital AGC RX on: DMR RX AGC dimmed", "", TL_DMR_RX " ok",
-	  "screen=group focus=DMR_RX_AGC shows=-30_dBFS toast=Digital_AGC_sets", 22, false },
+	  "screen=group focus=DMR_RX_AGC shows=-30_dBFS toast=Digital_AGC_sets", 22 + TL_SMOOTHING_N, false },
 	{ "S Digital AGC RX off: DMR RX AGC editable", TL_AGC_RX " ok", "down",
 	  "screen=group focus=DMR_RX_AGC shows=Off", 1, false },
 #if CONFIG_NXDN
@@ -2015,8 +2027,8 @@ static const flow_t flows[] = {
 	{ "S M17 destination typed and kept", "m17 " TL_M17_PAGE " ok down down ok", "2 ok",
 	  "screen=group toast=Saved focus=Destination shows=A hides=ALL", 2, false },
 	{ "S M17 VFO without M17 on the radio", TL_M17_PAGE, "ok", "screen=group toast=Not_on_this_radio", 1, false },
-	{ "S M17 RX AGC row", "", TL_M17_RX, "screen=group focus=M17_RX_AGC", 20, false },
-	{ "S M17 TX level row", "", TL_M17_TX, "screen=group focus=M17_TX_level", 12, false },
+	{ "S M17 RX AGC row", "", TL_M17_RX, "screen=group focus=M17_RX_AGC", 20 + TL_SMOOTHING_N, false },
+	{ "S M17 TX level row", "", TL_M17_TX, "screen=group focus=M17_TX_level", 12 + TL_SMOOTHING_N, false },
 #endif
 #endif
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
@@ -2176,8 +2188,8 @@ static const flow_t flows[] = {
 	{ "S Reset mic level: Yes resets", "micin miclearn ok 7 0 " MYR_IDS "down down down down down ok", "down ok up",
 	  "screen=group toast=Mic_level_reset focus=Mic_level shows=Auto_0", 3, false },
 	// Talk & listen: Mic input auto above Mic input; on, it dims Mic input with the reason
-	{ "S Mic input auto row", "micin", "ok 7 3 up up up up", "screen=group focus=Mic_input_auto shows=On", 7, false },
-	{ "S Mic input auto on: Mic input dimmed", "micin ok 7 3 up up up", "ok",
+	{ "S Mic input auto row", "micin", TL_MIC " up", "screen=group focus=Mic_input_auto shows=On", 7 + TL_SMOOTHING_N, false },
+	{ "S Mic input auto on: Mic input dimmed", "micin " TL_MIC, "ok",
 	  "screen=group focus=Mic_input toast=Mic_input_auto_sets", 1, false },
 #endif
 	{ "S DMR ID typed and saved", "ok 7 0", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },

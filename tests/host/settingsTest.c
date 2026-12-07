@@ -38,7 +38,7 @@ static const hal_flash_map_t map = {
 // It also has the Experimental squelch On by default (board_t.sql_tone_hold_default)
 static const uint8_t power_bytes[] = { 1, 5, 6, 8, 10 };
 const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5, .power_bytes = power_bytes,
-			.sql_tone_hold_default = true };
+			.sql_tone_hold_default = true, .p25_rx_smoothing_default = true };
 #define FM_DEFAULT	(SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD)
 #else
 const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
@@ -741,24 +741,27 @@ static void test_settings_radio_defaults(void)
 static void test_settings_caller_lookup(void)
 {
 	settings_t s;
+	const uint8_t marked = SETTINGS_P25_RX_SMOOTHING_SET;
+	const uint8_t on = SETTINGS_P25_RX_SMOOTHING;
+	const uint8_t default_flags = marked | (board.p25_rx_smoothing_default ? on : 0u);
 	settings_defaults(&s);
-	CHECK(s.caller_flags == 0);
+	CHECK(s.caller_flags == default_flags);
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	settings_read(&s);
-	CHECK(s.caller_flags == 0);
-	settings_begin()->caller_flags = SETTINGS_CALLER_P25_DMR;
+	CHECK(s.caller_flags == default_flags);
+	settings_begin()->caller_flags = marked | SETTINGS_CALLER_P25_DMR | on;
 	settings_end(1);
 	CHECK(settings_flush());
 	boot();
 	settings_read(&s);
-	CHECK(s.caller_flags == SETTINGS_CALLER_P25_DMR);
-	settings_begin()->caller_flags = 0;
+	CHECK(s.caller_flags == (marked | SETTINGS_CALLER_P25_DMR | on));
+	settings_begin()->caller_flags = marked | SETTINGS_CALLER_P25_DMR;
 	settings_end(2);
 	CHECK(settings_flush());
 	boot();
 	settings_read(&s);
-	CHECK(s.caller_flags == 0);
+	CHECK(s.caller_flags == (marked | SETTINGS_CALLER_P25_DMR));
 }
 
 // hal_flash_map_end: where a map's highest area ends, so a driver can refuse a map its chip is too small for
@@ -1475,6 +1478,28 @@ static void boot_audio_record(const settings_t *settings, uint16_t bytes)
 		   bytes - SETTINGS_PAGE_BYTES, (const uint8_t *)settings + SETTINGS_PAGE_BYTES, true, true);
 	put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, settings, true, true);
 	boot();
+}
+
+static void test_p25_rx_smoothing_upgrade(void)
+{
+	settings_t record, loaded;
+	const uint8_t caller_lookup = SETTINGS_CALLER_P25_DMR;
+	const uint8_t marked = SETTINGS_P25_RX_SMOOTHING_SET;
+	const uint8_t on = SETTINGS_P25_RX_SMOOTHING;
+	const uint8_t default_flags = marked | (board.p25_rx_smoothing_default ? on : 0u);
+
+	settings_defaults(&record);
+	record.caller_flags = caller_lookup;
+	boot_audio_record(&record, CURRENT_SETTINGS_BYTES);
+	settings_read(&loaded);
+	CHECK(loaded.caller_flags == (caller_lookup | default_flags));
+	boot_audio_record(&record, offsetof(settings_t, caller_flags));
+	settings_read(&loaded);
+	CHECK(loaded.caller_flags == default_flags);
+	record.caller_flags = caller_lookup | on;
+	boot_audio_record(&record, CURRENT_SETTINGS_BYTES);
+	settings_read(&loaded);
+	CHECK(loaded.caller_flags == (caller_lookup | marked | on));
 }
 
 static void test_settings_scan_display(void)
@@ -2570,6 +2595,7 @@ static void test_settings_aes_recovery_clear(void)
 
 int main(void)
 {
+	test_p25_rx_smoothing_upgrade();
 	test_settings_scan_display();
 	test_journal_basic();
 	test_journal_cuts();

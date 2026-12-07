@@ -722,6 +722,7 @@ typedef enum {
 	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
 	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
 	UI_SET_SCAN_DISPLAY,	// Settings > Display: 0 Traditional, 1 Last caller (settings_t.scan_last_caller)
+	UI_SET_P25_RX_SMOOTHING,	// Settings > Talk & listen: experimental P25 receive smoothing
 	UI_SET_COUNT
 } ui_setting_t;
 

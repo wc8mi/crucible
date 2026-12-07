@@ -156,6 +156,7 @@ below are for an STM32F4 radio.
 | `CONFIG_MIC_AUTO` | = TX_MIC_LIMITER and RX_AGC | Mic input auto: a loop on the board's analog mic input step, fed by the TX meter's raw mic blocks, saved in the settings, with the My radio Mic level and Reset mic level rows (`docs/spec/radio-features.md` 3.6). Needs `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`. About 2 KB of flash |
 | `CONFIG_AUDIO_AGC_ON_UPDATE` | n | the first start after a firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On, turns DMR privacy off and sets Speaker back to the board's default; the user can change them until the next change. The record keeps the low 24 bits of the commit that last started (`fw_build`; `docs/spec/settings-store.md`). A downstream opinion: Crucible turns it on (`config/crucible.mk`) |
 | `CONFIG_SQL_TONE_HOLD` | n | the Experimental squelch, an opt-in setting Off by default: on an FM channel with an RX tone the tone opens and holds the squelch through fades, and it closes on the poll the carrier goes; every FM channel opens only on a signal over the band's noise floor, learned or set (`docs/spec/radio-features.md` 3.5); needs FM. A downstream opinion: Crucible turns it on (`config/crucible.mk`) |
+| `CONFIG_P25_RX_SMOOTHING` | = P25 | Experimental option to reconstruct voiced phases on receive. The radio supplies the default setting. Needs P25 ([p25.md](spec/p25.md) 5) |
 | `CONFIG_P25_TX_AGC` | = P25 | microphone PCM leveling for the existing Mic AGC setting, targeting the radio's TX default (`tx_level_default_db`, -30 dBFS) at the IMBE encoder; needs P25 (`docs/spec/p25.md` 5.2) |
 | `CONFIG_TX_RUMBLE_FILTER` | = P25_TX_AGC and TX_DC_BLOCK | adaptive low-cut filter before IMBE transmit leveling. Needs `CONFIG_P25_TX_AGC` and `CONFIG_TX_DC_BLOCK` (`docs/spec/p25.md` 5.2) |
 | `CONFIG_P25_PARROT` | n | temporary local P25 AGC calibration under Settings > Advanced; retains two seconds of DC-conditioned PCM (32,000 bytes) plus up to 5500 encoded bytes partly shared with the idle engine. Sweeps and verifies a suggested input target for -25 dBFS decoded speech; no RF or saved setting. Requires a compact memory profile and DC removal for calibration. Needs P25 (`docs/spec/p25.md` 5.3) |
@@ -241,7 +242,7 @@ Derived (not set by hand): `CONFIG_DMR_DATA_CORE`, the shared packet data / CSBK
 `CONFIG_M17` or `CONFIG_DSTAR`;
 `CONFIG_IMBE` (the full-rate voice decoder) follows `CONFIG_P25`, `CONFIG_MBE` (the MBE core) `CONFIG_IMBE` or
 `CONFIG_MBE2400`; a command line or a board's `config.mk` that sets one stops the build. `CONFIG_MBE_OPTS` (the MBE
-core's per-frame options, `docs/spec/mbe.md` 1.1) is on with `CONFIG_MBE2400`, derived in `core/config.h`.
+core's per-frame options, `docs/spec/mbe.md` 1.1) is on with `CONFIG_MBE2400` or `CONFIG_P25_RX_SMOOTHING`, derived in `core/config.h`.
 `CONFIG_ZONE_SHARE_MODES`: zone sharing carries channels of a kind and their systems (`docs/spec/zone-share.md` 4.2), on
 with `CONFIG_ZONE_SHARE` and `CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF` or `CONFIG_DMR_TRUNK`. `CONFIG_LANG_ANY`
 (`core/config.h`): on when any `CONFIG_LANG_*` is, the translation lookup and the fonts' Latin-1 glyphs.

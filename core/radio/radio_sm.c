@@ -9194,6 +9194,9 @@ static void apply_prefs(radio_sm_t *sm, const settings_t *st)
 		rx_agc_configure((rx_agc_mode_t)mode, dagc_rx((st->agc_manual & SETTINGS_AGC_RX_MANUAL) != 0,
 							      settings_rx_agc(st, mode), board.rx_agc_default_db));
 #endif
+#if CONFIG_P25_RX_SMOOTHING
+	p25VoiceSetRxSmoothing((st->caller_flags & SETTINGS_P25_RX_SMOOTHING) != 0);
+#endif
 	master_power = st->master_power;
 	sm->vol_step = radio_volume_step(st->volume);
 #if CONFIG_SATELLITE_TLE

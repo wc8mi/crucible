@@ -261,7 +261,7 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t caller_flags;		// was reserved11[0]: SETTINGS_CALLER_* (0: numeric P25 caller IDs)
+	uint8_t caller_flags;		// was reserved11[0]: P25 caller lookup and RX smoothing flags
 	uint8_t tx_level_dmr;		// was reserved11[0]: DMR TX leveling, a tx_level_choice (0 Off: manual gain)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
@@ -479,6 +479,8 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CALLER_P25_DMR		0x01u	// use private contacts and DMR ID database for P25 caller labels
+#define SETTINGS_P25_RX_SMOOTHING	0x02u	// use experimental phase reconstruction on P25 receive
+#define SETTINGS_P25_RX_SMOOTHING_SET	0x04u	// On or Off has been initialized
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)

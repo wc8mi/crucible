@@ -2815,6 +2815,7 @@
  "screen.p25_parrot_report": "Raccomandazione di taratura P25",
  "screen.p25_parrot_speech": "Misure del microfono per P25",
  "screen.p25_parrot_gain": "Guadagno e limitazione di taratura P25",
+ "screen.p25_rx_smoothing": "Attenuazione sperimentale della risonanza in ricezione P25",
  "screen.mic_test": "Test microfono: in attesa della voce",
  "screen.mic_test_good": "Test microfono: livello della voce corretto",
  "screen.mic_test_quiet": "Test microfono: troppo basso, alza il guadagno",

@@ -8430,6 +8430,10 @@ static const set_item_t s_talk[] = {
 	TOGGLE(TRN(SET_LABEL_P25_CONTACT_LOOKUP, "P25 contact lookup"), "DMR caller callsign name database",
 		UI_SET_P25_ID_LOOKUP),
 #endif
+#if CONFIG_P25_RX_SMOOTHING
+	TOGGLE(TRN(SET_LABEL_P25_RX_SMOOTHING, "P25 RX smooth (exp.)"), "p25 receive speech audio experimental phase",
+		UI_SET_P25_RX_SMOOTHING),
+#endif
 #if CONFIG_SATELLITE_TLE
 	// The squelch while a tracked satellite is up: Open, a level, or Normal (the radio's own); satellite.md.
 	// Near the end, so the rows above keep their places (Default TX power stays the last)

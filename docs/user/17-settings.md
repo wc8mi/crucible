@@ -468,6 +468,11 @@ values.
 
 ## Digital receive audio levels
 
+**P25 RX smooth (exp.)** under **Settings > Talk & listen** changes how the radio plays received P25 speech.
+It may make a hollow voice sound more natural. The [default depends on the radio](23-radios.md). A change applies
+to the next P25 call.
+To compare the two settings, listen to the same caller at the same volume.
+
 **Settings > Talk & listen** has **Digital AGC RX**, On by default: every digital mode uses the radio's own receive
 target ([which targets](../feature-matrix.md)), and the rows below it are dimmed and show it. Turn it Off to set
 separate **DMR RX AGC**, **P25 RX AGC**, **NXDN RX AGC**, **YSF RX AGC** and **M17 RX AGC** targets for the modes included in the

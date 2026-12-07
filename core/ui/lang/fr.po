@@ -4919,6 +4919,11 @@ msgid "P25 contact lookup"
 msgstr "Recherche de contacts P25"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_RX_SMOOTHING"
+msgid "P25 RX smooth (exp.)"
+msgstr "Lissage P25 (exp.)"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PASS_SQUELCH"
 msgid "Pass squelch"
 msgstr "Squelch passage"

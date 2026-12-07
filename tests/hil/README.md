@@ -373,6 +373,9 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_p25_rx_speech` | `test_transmission.imbe` | the first 72 (4 LDU pairs, the bench's symbol limit) |
 | `test_speaker_ear.py` (the DMR calls) | `ten_second_countdown.ambe` | 540 |
 
+To run `test_p25_rx_speech[experimental]`, first set **P25 RX smooth (exp.)** to **On** under
+**Settings > Talk & listen**. This checks playback with the option enabled.
+
 `--ambe FILE` replaces both AMBE+2 files, `--imbe FILE` the full-rate one. `test_usrp_dmr_rx` sends speech only with
 `--ambe`: it counts frames of a call at least 10 superframes long, and a bench call with a file is as long as the file.
 
