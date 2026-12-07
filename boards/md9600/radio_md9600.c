@@ -913,6 +913,9 @@ static uint16_t rx_tone_test(const subtone_t *tone)
 #endif
 
 const hal_radio_t md9600_radio = {
+#if CONFIG_SUBTONE
+	.scan_ctcss_min_ms = 700,	// a live 151.4 Hz signal took about 510 ms to match after retune
+#endif
 #if CONFIG_TONE_SEARCH
 	.rx_tone_test = rx_tone_test,
 #endif
