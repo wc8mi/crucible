@@ -2708,17 +2708,14 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				status.replaceChildren(errorNotice(errorText(e)));
 				return;
 			}
-			write.disabled = true;
 			// an install that keeps a codec known to be missing: asked once more (not again on a retry), with the way back
 			// to the codec step. Only a forced Keep gets here, so going back drops it: a stock file picked there is used
 			if (what?.task === "install" && S.decision?.expectCodec === false && !noCodecOk) {
 				const back = stepsFor()[S.step - 1] === "codec" ? () => { S.requested = null; S.step--; render(); } : null;
-				if (!(await confirmNoCodec(back))) {
-					write.disabled = false;
-					return;
-				}
+				if (!(await confirmNoCodec(back))) return;
 				noCodecOk = true;
 			}
+			write.disabled = true;
 			box.append(prog.el, log.el);
 			let started = null;
 			try {
