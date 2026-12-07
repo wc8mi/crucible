@@ -277,15 +277,15 @@ for (const back of [false, true]) test(
 	assert.doesNotMatch(label(out), /flash.f4.guard_restarted/);
 });
 
-for (const collapse of [false, true]) test(
-	`DFU: replacing stock releases the confirmed ${collapse ? "collapsed" : "open"} fallback connection`, async () => {
+for (const mode of ["open", "collapsed", "detached"]) test(
+	`DFU: replacing stock handles the confirmed connection for a ${mode} fallback`, async () => {
 	const S = { task: "update", radio, board: {}, firmware: { manifest: manifest("5w") } };
 	const fallback = node("details");
 	Object.defineProperties(fallback, {
 		children: { get: () => fallback.childNodes },
 		firstChild: { get: () => fallback.childNodes[0] },
 	});
-	let stockPicked, closed = 0;
+	let stockPicked, closed = 0, newConnectionClosed = 0;
 	const connection = { close: async () => { closed++; } };
 	fallback.addEventListener = (event, fn) => { assert.equal(event, "toggle"); fallback.toggle = fn; };
 	const app = evaluate(ui(S, {
@@ -301,16 +301,45 @@ for (const collapse of [false, true]) test(
 			return node("section");
 		},
 		bootloaderPanel: () => node("section", {}, node("button", { onclick: () => app.setConnection(connection) }, "Connect")),
-	}), "({ writeView, setConnection: (tr) => { pendingWriteDfu = tr; }, closing: () => closingWriteDfu })",
+	}), "({ writeView, releaseDfuWrite, setConnection: (tr) => { pendingWriteDfu = tr; }, closing: () => closingWriteDfu })",
 		["let pendingWriteDfu", "async function connectDfu"], ["function writeView()", "// The segments the loader writes"]);
 	app.writeView();
 	fallback.open = true;
 	fallback.toggle();
 	within(fallback).find((e) => e.tagName === "BUTTON").onclick();
-	fallback.open = !collapse;
+	fallback.open = mode !== "collapsed";
+	if (mode === "detached") {
+		fallback.isConnected = false;
+		app.releaseDfuWrite();
+		await app.closing();
+		app.setConnection({ close: async () => { newConnectionClosed++; } });
+	}
 	S.stock = { name: "second stock file" };
 	stockPicked();
 	await app.closing();
 	assert.equal(closed, 1);
-	assert.equal(fallback.children.length, collapse ? 1 : 2);
+	assert.equal(newConnectionClosed, 0);
+	assert.equal(fallback.children.length, mode === "collapsed" ? 1 : 2);
+});
+
+test("F4: a stock file that finishes loading after Back leaves the new view’s stock and connection alone", async () => {
+	const old = { name: "current stock file", info: {} };
+	const key = new Uint8Array([1, 2, 3]);
+	const S = { task: "install", radio, board: {}, stock: old, key, forward: () => {} };
+	const reading = latch();
+	let pick, changed = 0;
+	const panel = evaluate(ui(S, {
+		logBox: () => ({}), progressBar: () => ({}),
+		codecMoves: () => true, savedKept: () => false, stockGivesCodec: () => true, stockFiles: () => [],
+		filePicker: (_label, _pattern, onPick) => { pick = onPick; return node("input"); },
+		pickedStock: () => reading.promise,
+	}), "stubPanel", stubCode);
+	const out = panel({ open: false }, () => {}, { task: "install" }, () => { changed++; });
+	const picking = pick({ name: "old pending file" });
+	out.isConnected = false;
+	reading.resolve({ name: "old pending file", info: {} });
+	await picking;
+	assert.equal(S.stock, old);
+	assert.equal(S.key, key);
+	assert.equal(changed, 0);
 });

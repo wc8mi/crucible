@@ -2886,6 +2886,7 @@ function writeView() {
 	// the bootloader route stays one click away: it finishes an install the loader couldn't
 	const fallback = h("details", { class: "panel" }, h("summary", {}, t("flash.f4.bootloader")));
 	const fillFallback = () => {
+		if (!fallback.isConnected) return;
 		if (fallback.children.length > 1) releaseDfuWrite();
 		fallback.replaceChildren(fallback.firstChild, ...(fallback.open ? [dfu({ inline: true })] : []));
 	};
@@ -3076,7 +3077,9 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const needStock = () => codecMoves() && !savedKept() && !stockGivesCodec();
 	const stockBox = h("div");
 	const useStock = async (f) => {
-		S.stock = await pickedStock(f);
+		const stock = await pickedStock(f);
+		if (!box.isConnected) return;
+		S.stock = stock;
 		if (!S.keyFromRadio) S.key = S.keySource = null;
 		drawStock();
 		stockPicked();
