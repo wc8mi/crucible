@@ -1147,11 +1147,13 @@ micGainTest: micGainTest.c $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(R
 	$(CC) $(CFLAGS) -DCONFIG_P25=1 -DCONFIG_IMBE=1 -I$(ROOT)/hal -Wshadow -o $@ micGainTest.c $(CORE)/radio/mic_gain.c
 
 # The DMR debug view must leave room for all existing fields in a single reply.
-TESTS   += dmrViewTest dmrViewNoLimiterTest
+TESTS   += dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
 DMRVIEW := dmrViewTest.c $(CORE)/debuglink/debuglink_view_dmr.c $(CORE)/debuglink/dl_fmt.c
-dmrViewTest: DMRVIEW_LIMITER := -DCONFIG_TX_MIC_LIMITER=1
-dmrViewTest dmrViewNoLimiterTest: $(DMRVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/mic_gain.h
-	$(CC) $(CFLAGS) $(DMRVIEW_LIMITER) -I$(ROOT)/hal -Wshadow -o $@ $(DMRVIEW)
+dmrViewTest: DMRVIEW_FLAGS := -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_AUDIO_PROBE=1
+dmrViewNoLimiterTest: DMRVIEW_FLAGS := -DCONFIG_AUDIO_PROBE=1
+dmrViewNoProbeTest: DMRVIEW_FLAGS := -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_AUDIO_PROBE=0
+dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest: $(DMRVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/mic_gain.h
+	$(CC) $(CFLAGS) $(DMRVIEW_FLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(DMRVIEW)
 
 # The debug link's Tier III view sections (core/debuglink/debuglink_t3.c): each fits a reply at its widest
 TESTS   += t3ViewTest
@@ -1256,7 +1258,7 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest sigToneTest micGainTest refTrimTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest sigToneTest micGainTest refTrimTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceLevelTest
@@ -1267,6 +1269,7 @@ run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambe
 	./micGainTest
 	./dmrViewTest
 	./dmrViewNoLimiterTest
+	./dmrViewNoProbeTest
 	./refTrimTest
 	./paKeyupTest
 	./paSweepTest

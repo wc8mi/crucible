@@ -512,8 +512,9 @@ frames a second of PTT with at most 10 % `voice.tx_repeats`; the bench heard a c
 as many frames, at most 15 % of them the AMBE silence frame, at most 10 % equal to the frame before and at least a
 tenth distinct (the test signal repeats its cycle); played back to the radio, the RX criteria without the FEC limit (the recording carries what the bench heard).
 Why: the DM-1801 Pro once played every DMR call silent with every counter clean (each burst read the same stale voice
-RAM: `voice.rx_peak` 6, exactly 3 bits corrected a frame). `voice.tx_mic_peak` 0 means the board delivered no mic
-signal (a speaker-mic cable that cuts the mic gives 0 too); it is printed, not judged.
+RAM: `voice.rx_peak` 6, exactly 3 bits corrected a frame). With `CONFIG_AUDIO_PROBE`, the test prints
+`voice.tx_mic_peak` for diagnosis. A zero peak means the board delivered no mic signal, which also happens if a
+speaker-mic cable cuts the mic.
 
 `test_dmr_voice`: frames into the AMBE voice layer = the frames sent (the speech file padded to whole superframes of 18
 frames; the countdown is 540, 30 superframes); frames played at least sent - 3 (`AMBE_VOICE_PRIME`) and at most sent; no late entry; zero concealed,
