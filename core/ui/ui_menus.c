@@ -8480,6 +8480,9 @@ static const set_item_t s_location[] = {
 	ACTION(TRN(SET_LABEL_DATE_TIME, "Date & time"), "clock UTC time date set satellite", SA_CLOCK),
 #endif
 #endif
+#if CONFIG_GPS && CONFIG_BEEP
+	TOGGLE(TRN(SET_LABEL_GPS_FIX_BEEP, "Fix beep"), "GPS lock beep", UI_SET_GPS_FIX_BEEP),
+#endif
 };
 static const set_item_t s_connections[] = {
 	TOGGLE(TRN(SET_LABEL_HOTSPOT_ALLOWED, "Hotspot allowed"), "MMDVM", UI_SET_HOTSPOT_AUTO),
@@ -8791,6 +8794,10 @@ static uint16_t hwopt_visible(void)
 // shown disabled
 static bool set_hidden(const set_item_t *s)
 {
+#if CONFIG_GPS && CONFIG_BEEP
+	if (s->type == ST_TOGGLE && s->id == UI_SET_GPS_FIX_BEEP)
+		return !board_has_gps();
+#endif
 #if CONFIG_DMR_AES
 	if (s->type == ST_ACTION && s->id == SA_AES_RECOVERY)
 		return !ui_svc_aes_migration_required();
