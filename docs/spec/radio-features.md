@@ -1164,9 +1164,16 @@ last transmission began, so an unattended one can be placed afterwards (debuglin
 ### 5.4 Receiver battery save (CONFIG_BATTERY_SAVE, `rx_save` off by default)
 
 On an idle FM channel after `rx_save_idle_s` without activity (keys, requests, receptions, PTT), the receiver sleeps
-200 / 400 / 800 ms and listens 100 ms (`rx_sleeping` in the view). Any signal in the listen window keeps it awake;
-anything else (a key, a request, MONITOR, scan, VOX, DMR channel, hotspot, a channel with the codeplug "no eco" flag,
-APRS receive listening on the APRS frequency, `aprs.md` 5.3) stops it. The board's `rx_sleep` hook turns the receiver off and back on. A board that sets `rx_sleep_dmr` also lets a
+200 / 400 / 800 ms and listens 100 ms (`rx_sleeping` in the view). A carrier heard in the listen window keeps the
+receiver awake while the RX tone detector acquires. The saver uses the effective squelch threshold, Level 1 for
+active Experimental squelch, and the default threshold for Open squelch. A weaker carrier can go undetected while
+cycling at Open. Once awake, the existing tone and squelch rules control the audio. A carrier with the wrong or
+no tone can keep the receiver awake with audio muted. The idle delay starts again when the carrier clears.
+The hold does not use stale satellite retune readings or the temporary satellite wait tone.
+
+A key, a request, MONITOR, scan, VOX, a DMR channel, hotspot, a channel with the codeplug "no eco" flag, or APRS
+receive listening on the APRS frequency (`aprs.md` 5.3) stops cycling. The board's `rx_sleep` hook turns the
+receiver off and back on. A board that sets `rx_sleep_dmr` also lets a
 trunked system's power save use it on a DMR channel (`dmr-trunking.md` 7.13). On air
 on an AT1846S board since 2026-10-10 (`test_battery_save*`: cycles when idle, MONITOR and a call wake it); the setting stays off by default.
 

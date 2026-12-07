@@ -559,6 +559,7 @@ typedef struct {
 #if CONFIG_BATTERY_SAVE
 	bool save_on;			// duty cycling now
 	bool save_asleep;
+	bool save_tone_wait;		// last poll heard a carrier while waiting for the RX tone
 	uint32_t save_ms;		// start of the current sleep / wake
 #endif
 	uint32_t codeplug_serial;	// codeplug_serial() when the zone and channel were last read

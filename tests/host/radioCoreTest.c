@@ -3024,6 +3024,177 @@ static void test_floor_line(void)
 }
 #endif
 
+#if CONFIG_BATTERY_SAVE
+// Sleeping restarts the simulated tone detector. Its acquisition time exceeds the saver listen window.
+#define SAVE_TONE_LOCK_MS 300u
+static bool save_asleep_hw;
+static uint32_t save_awake_ms;
+static unsigned save_sleeps;
+
+static void save_rx_sleep(bool sleep)
+{
+	if (sleep && !save_asleep_hw) {
+		save_sleeps++;
+	}
+	if (!sleep && save_asleep_hw) {
+		save_awake_ms = now;
+	}
+	save_asleep_hw = sleep;
+}
+
+static void save_air(uint32_t ms, uint8_t noise, bool matching)
+{
+	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
+		bool locked = !save_asleep_hw && now - save_awake_ms >= SAVE_TONE_LOCK_MS;
+		rx_signal(save_asleep_hw ? 120 : noise, matching && locked && noise < 100);
+		if (!save_asleep_hw && noise < 100) {
+			hw.st.rssi_dbm = -80;
+		}
+		poll_for(RADIO_POLL_MS);
+	}
+}
+
+static void save_test_start(uint8_t level, uint8_t squelch, uint16_t idle_s, subtone_t expected_rx_tone,
+			    bool experimental)
+{
+	setup_codeplug();
+	chans[1].rx_tone = expected_rx_tone;
+	start();
+	req(RREQ_SQUELCH, -RADIO_SQUELCH_MAX);
+	if (squelch != 0) {
+		req(RREQ_SQUELCH, squelch);
+	}
+	CHECK(sm.view.squelch == squelch && hw.rx_tone.type == expected_rx_tone.type &&
+	      hw.rx_tone.value == expected_rx_tone.value);
+	fake_radio.rx_sleep = save_rx_sleep;
+	save_asleep_hw = false;
+	save_awake_ms = now;
+	save_sleeps = 0;
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	rs.rx_save = level;
+	rs.rx_save_idle_s = idle_s;
+#if CONFIG_SQL_TONE_HOLD
+	rs.tone_hold = experimental ? RADIO_TSQ_AUTO : RADIO_TSQ_OFF;
+#else
+	(void)experimental;
+#endif
+	radio_set_settings(&rs);
+}
+
+static void save_test_finish(void)
+{
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	rs.rx_save = 0;
+	radio_set_settings(&rs);
+	save_air(RADIO_POLL_MS, 120, false);
+	fake_radio.rx_sleep = NULL;
+}
+
+static void save_wait_until_asleep(void)
+{
+	uint32_t limit_ms = (uint32_t)sm.set.rx_save_idle_s * 1000u + 2000u;
+	for (uint32_t t = 0; !save_asleep_hw && t < limit_ms; t += RADIO_POLL_MS) {
+		save_air(RADIO_POLL_MS, 120, false);
+	}
+	CHECK(save_asleep_hw && sm.view.state == RS_IDLE && !hw.audio);
+}
+
+static void test_rx_save_tone(void)
+{
+	const uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	const subtone_t tones[] = { { TONE_CTCSS, 1000 }, { TONE_DCS, 0754 } };
+	for (uint8_t saver = 0; saver <= 3; saver++) {
+		for (unsigned tone_case = 0; tone_case < sizeof(tones) / sizeof(tones[0]); tone_case++) {
+			save_test_start(saver, RADIO_SQUELCH_DEFAULT, 2, tones[tone_case], false);
+			if (saver != 0) {
+				save_wait_until_asleep();
+			}
+			// One burst spans a sleep cycle and one simulated tone acquisition even at level 3.
+			save_air(1500, thr - 20, true);
+			CHECK(sm.view.state == RS_RX && hw.audio && sm.view.tone_ok && !save_asleep_hw);
+			save_air(4000, 120, false);
+			CHECK(sm.view.state == RS_IDLE && !hw.audio && ((saver == 0) == (save_sleeps == 0)));
+			save_test_finish();
+		}
+	}
+	save_test_start(1, RADIO_SQUELCH_DEFAULT, 2, (subtone_t){ TONE_NONE, 0 }, false);
+	save_wait_until_asleep();
+	save_air(500, thr - 20, false);
+	CHECK(sm.view.state == RS_RX && hw.audio && !save_asleep_hw);
+	save_test_finish();
+}
+
+static void test_rx_save_tone_threshold(uint8_t squelch, uint16_t idle_s, bool experimental)
+{
+	const uint8_t ordinary = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	const uint8_t carrier = experimental ? ordinary + 4 : ordinary - 20;
+	save_test_start(1, squelch, idle_s, (subtone_t){ TONE_DCS, 0754 }, experimental);
+	if (squelch == 0) {
+		save_air(4000, ordinary, false);
+		CHECK(save_sleeps >= 3 && sm.view.state == RS_IDLE && !hw.audio);  // exactly at the saver line
+	}
+	save_wait_until_asleep();
+	unsigned sleeps = save_sleeps;
+	save_air(1500, carrier, false);
+	CHECK(save_sleeps == sleeps && !save_asleep_hw && sm.view.state == RS_IDLE && !hw.audio && !sm.view.tone_ok);
+	save_air(1500, carrier, true);
+	CHECK(sm.view.state == RS_RX && hw.audio && sm.view.tone_ok && !save_asleep_hw);
+	save_air(4000, 120, false);
+	CHECK(save_sleeps > sleeps && sm.view.state == RS_IDLE && !hw.audio);
+	save_test_finish();
+}
+
+static void test_rx_save_tone_idle_delay(void)
+{
+	const uint16_t idle_s = 10;
+	save_test_start(1, RADIO_SQUELCH_DEFAULT, idle_s, (subtone_t){ TONE_CTCSS, 1000 }, false);
+	save_wait_until_asleep();
+	unsigned sleeps = save_sleeps;
+	save_air(1500, 20, false);
+	CHECK(save_sleeps == sleeps && sm.view.state == RS_IDLE && !hw.audio);
+	save_air(idle_s * 1000u - RADIO_POLL_MS, 120, false);
+	CHECK(save_sleeps == sleeps && !save_asleep_hw);
+	save_wait_until_asleep();
+	CHECK(save_sleeps == sleeps + 1);
+	save_test_finish();
+}
+
+#if CONFIG_SATELLITE_TLE
+static void test_rx_save_satellite_tone(void)
+{
+	const subtone_t wait_hz_tone = { TONE_CTCSS, 2541 };
+	const subtone_t restored_rx_tone = { TONE_CTCSS, 1000 };
+	save_test_start(1, 0, 0, restored_rx_tone, false);
+	save_air(RADIO_SAVE_SETTLE_MS, 120, false);
+	sm.satellite_session = true;
+	sm.satellite_view.status = SATELLITE_TRACKING_VISIBLE;
+	sm.satellite_settling = true;
+	sm.satellite_settle_ms = now;
+	uint32_t activity_before = sm.activity_ms;
+	save_air(RADIO_POLL_MS, 20, false);
+	CHECK(sm.view.squelch == 0 && sm.view.sq_force == RADIO_SAT_SQUELCH_NONE);
+	CHECK(sm.activity_ms == activity_before && sm.view.noise == 20 && sm.view.state == RS_IDLE && !hw.audio);
+	sm.satellite_session = false;
+	sm.satellite_settling = false;
+
+	sat_pass(SATELLITE_TRACKING_UNAVAILABLE);
+	CHECK(same_subtone(&hw.rx_tone, &wait_hz_tone) && same_subtone(&sm.view.ch.rx_tone, &wait_hz_tone));
+	unsigned sleeps = save_sleeps;
+	save_air(1500, 20, false);
+	CHECK(save_sleeps > sleeps && sm.view.state == RS_IDLE && !hw.audio);
+
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(same_subtone(&hw.rx_tone, &restored_rx_tone) && same_subtone(&sm.view.ch.rx_tone, &restored_rx_tone));
+	save_wait_until_asleep();
+	save_air(1500, 20, true);
+	CHECK(sm.view.state == RS_RX && sm.view.tone_ok && hw.audio);
+	save_test_finish();
+}
+#endif
+#endif
+
 static void test_temp_bw_tone(void)
 {
 	setup_codeplug();
@@ -16911,6 +17082,18 @@ int main(void)
 	test_all_channels();
 	test_codeplug_tones();
 	test_tone_squelch();
+#if CONFIG_BATTERY_SAVE
+	test_rx_save_tone();
+	test_rx_save_tone_idle_delay();
+	test_rx_save_tone_threshold(0, 2, false);
+	test_rx_save_tone_threshold(RADIO_SQUELCH_DEFAULT, 0, false);
+#if CONFIG_SQL_TONE_HOLD
+	test_rx_save_tone_threshold(RADIO_SQUELCH_DEFAULT, 2, true);
+#endif
+#if CONFIG_SATELLITE_TLE
+	test_rx_save_satellite_tone();
+#endif
+#endif
 #if CONFIG_SQL_TONE_HOLD
 	test_tone_hold();
 	test_tone_hold_unkey_md9600();

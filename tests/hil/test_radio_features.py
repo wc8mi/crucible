@@ -79,6 +79,8 @@ Pass criteria:
 - test_battery_save_wakes_for_signal (rf): the same, asleep, then the bench sends a 20 superframe call on that
   frequency: the receiver was asleep before, opens (state rx) within 4 s of the bench tool's start (it keys about 2 s
   in), stays open at least 3 s of the 6 s call, and rx_sleeping stays 0 while open.
+- test_battery_save_acquires_rx_tone (rf): CTCSS or DCS on the sleeping FM VFO. Matching tone opens and holds audio.
+  Wrong or absent tone keeps audio muted and the receiver awake during the carrier. Cycling resumes after each call.
 """
 import contextlib
 import os
@@ -1243,7 +1245,7 @@ def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
 
 
 @contextlib.contextmanager
-def _battery_save(radio, pytestconfig, mhz=None):
+def _battery_save(radio, pytestconfig, mhz=None, rx_tone=None):
     """The FM VFO on mhz (None: the DMR test frequency) with the receiver asleep"""
     if "BATTERY_SAVE" not in radio.features():
         skip("not_built", "built without CONFIG_BATTERY_SAVE")
@@ -1260,9 +1262,17 @@ def _battery_save(radio, pytestconfig, mhz=None):
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
         # VOX listens to the microphone and keeps the receiver awake, so it goes off for the test
         with settings(radio, rx_save=1, rx_save_idle_s=3, vox=0):
-            v = radio.wait_for(lambda x: x.get("rx_sleeping") == "1", 8.0, interval=0.05, sections=("features",),
-                               what="the receiver asleep (rx_sleeping=1)")
-            yield v
+            if rx_tone is not None:
+                kind, value = rx_tone
+                radio.link.tone(2, kind, value)
+                radio.wait_for(lambda x: x.get("ch.rx_tone") == f"{kind}:{value}", sections=("channel",),
+                               what="RX tone set")
+            yield _wait_battery_save_asleep(radio)
+
+
+def _wait_battery_save_asleep(radio):
+    return radio.wait_for(lambda x: x.get("rx_sleeping") == "1", 8.0, interval=0.05, sections=("features",),
+                          what="the receiver asleep (rx_sleeping=1)")
 
 
 @pytest.mark.feature("battery_save")
@@ -1303,6 +1313,41 @@ def test_battery_save_wakes_for_signal(radio, sdr_bench, pytestconfig):
     assert t_open - t_start <= 4.0, f"opened {t_open - t_start:.2f} s after the bench started (it keys after ~2 s)"
     assert not asleep_during, f"asleep during the call at {asleep_during}"
     assert rx[-1][0] - t_open >= 3.0, f"open for only {rx[-1][0] - t_open:.1f} s of the {BENCH_FM_CALL_S:g} s signal"
+
+
+@pytest.mark.feature("battery_save", "subtone")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.parametrize("rx_tone, match, wrong", [
+    (("ctcss", 1000), {"ctcss": 100.0}, {"ctcss": 131.8}),
+    (("dcs", 0o23), {"dcs": "023N"}, {"dcs": "025N"}),
+], ids=["ctcss", "dcs"])
+def test_battery_save_acquires_rx_tone(radio, sdr_bench, pytestconfig, rx_tone, match, wrong):
+    if "SUBTONE" not in radio.features():
+        skip("not_built", "built without CTCSS / DCS")
+    mhz = rig(pytestconfig, "fm-mhz")
+    radio.skip_out_of_band(round(mhz * 1e6))
+    program = [{"kind": "tone", "hz": 1000, "s": BENCH_FM_CALL_S, "level": 0.6}]
+    with _battery_save(radio, pytestconfig, mhz, rx_tone), sdr_bench.lease():
+        for sub in (match, wrong, {}):
+            tx = sdr_bench.fm_tx_start(mhz, program, **sub)
+            # Sample the middle of the call. The bench's done record and the radio's status arrive separately.
+            sample_end = time.monotonic() + BENCH_FM_CALL_S - 2.0
+            time.sleep(2.0)
+            seen = []
+            while time.monotonic() < sample_end and tx.poll() is None:
+                v = radio.link.view(["core", "features"])
+                if time.monotonic() < sample_end and tx.poll() is None:
+                    seen.append((v["state"], v["tone_ok"], v["rx_sleeping"]))
+                time.sleep(0.05)
+            done = tx.wait(5)
+            assert not done.get("cut"), f"the bench cut its transmission: {done}"
+            assert len(seen) >= 5, f"too few samples during {sub}: {seen}"
+            expected = ("rx", "1", "0") if sub == match else ("idle", "0", "0")
+            assert set(seen) == {expected}, (sub, set(seen))
+            _wait_battery_save_asleep(radio)
 
 
 def _mic_meter_line(radio):

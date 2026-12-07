@@ -1143,6 +1143,13 @@ static bool satellite_same_channel(const radio_sm_t *sm)
 	       sm->view.channel_number == sm->satellite_saved_channel;
 }
 
+// The temporary wait tone also applies when tracking is unavailable.
+static bool satellite_wait_tone(const radio_sm_t *sm)
+{
+	return sm->satellite_session && sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE &&
+	       satellite_same_channel(sm);
+}
+
 static bool satellite_tx_active(const radio_sm_t *sm)
 {
 	if (sm->ptt || sm->view.state == RS_TX || sm->tx_no_ptt)
@@ -1333,6 +1340,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	reset_tone(sm);
 #if CONFIG_BATTERY_SAVE
 	sm->save_on = sm->save_asleep = false;	// rx() below wakes the receiver
+	sm->save_tone_wait = false;
 	sm->view.rx_sleeping = false;
 #endif
 	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && !parked(&sm->view.ch)) ?
@@ -1439,7 +1447,7 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	// tone). Only in a session on its channel: the end restores the channel's own above
 	bool changed_tone = false;
 	if (sm->satellite_session && satellite_same_channel(sm)) {
-		subtone_t want = sm->satellite_view.status != SATELLITE_TRACKING_VISIBLE ?
+		subtone_t want = satellite_wait_tone(sm) ?
 			(subtone_t){ TONE_CTCSS, RADIO_SAT_WAIT_TONE_TENTHS } : (subtone_t){ TONE_NONE, 0u };
 		if (!same_tone(&want, &sm->view.ch.rx_tone)) {
 			sm->view.ch.rx_tone = want;
@@ -12059,7 +12067,7 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 }
 
 #if CONFIG_BATTERY_SAVE
-static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
+static bool save_eligible(const radio_sm_t *sm)
 {
 #if CONFIG_TONE_SEARCH
 	if (tone_search_running(&sm->tone_search)) {
@@ -12090,14 +12098,41 @@ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 		return false;	// VOX listens to the microphone; keep the radio fully awake
 	}
 #endif
-	return now_ms - sm->activity_ms >= (uint32_t)sm->set.rx_save_idle_s * 1000u;
+	return true;
+}
+
+static void save_note_tone_wait(radio_sm_t *sm, uint32_t now_ms, uint8_t noise, uint8_t sq, uint8_t open_below)
+{
+	if (sm->view.tone_ok || dual_peeking(sm) || parked(&sm->view.ch)) {
+		return;
+	}
+	// Open squelch needs a carrier threshold for the saver even though audio only needs the tone.
+	uint8_t threshold = sq == 0 ? radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) : open_below;
+#if CONFIG_SQL_TONE_HOLD
+	if (sm->view.tsq.active) {
+		threshold = RADIO_SQL_OPEN_L1;
+	}
+#endif
+	if (noise >= threshold || !save_eligible(sm)) {
+		return;
+	}
+#if CONFIG_SATELLITE_TLE
+	// A retune reading can be stale, and the synthetic wait tone would keep the receiver awake between passes.
+	if (satellite_settling(sm, now_ms) || satellite_wait_tone(sm)) {
+		return;
+	}
+#endif
+	sm->save_tone_wait = true;
+	sm->activity_ms = now_ms;
 }
 
 // Receiver duty cycling while idle on an FM channel. True: skip this poll's status and squelch (asleep, or the
 // readings right after waking)
 static bool save_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!save_allowed(sm, now_ms)) {
+	bool tone_wait = sm->save_tone_wait;
+	sm->save_tone_wait = false;
+	if (tone_wait || !save_eligible(sm) || now_ms - sm->activity_ms < (uint32_t)sm->set.rx_save_idle_s * 1000u) {
 		if (sm->save_on) {
 			if (sm->save_asleep) {
 				board.radio->rx_sleep(false);
@@ -12380,6 +12415,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
+#if CONFIG_BATTERY_SAVE
+		sm->save_tone_wait = false;
+#endif
 		parrot_poll(sm);
 		follow_volume(sm);
 		battery_poll(sm, now_ms);
@@ -12388,6 +12426,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_MIC_TEST
 	if (sm->mic_test) {
+#if CONFIG_BATTERY_SAVE
+		sm->save_tone_wait = false;
+#endif
 		mic_test_poll(sm);
 		follow_volume(sm);
 		battery_poll(sm, now_ms);
@@ -12720,6 +12761,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 			changed(sm);
 		} else if (!settling) {
+#if CONFIG_BATTERY_SAVE
+			save_note_tone_wait(sm, now_ms, st.noise, sq, open_below);
+#endif
 			track_floor(sm, &st, now_ms);
 		}
 	} else if (holds) {
