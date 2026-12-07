@@ -263,7 +263,8 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes
   and systems a Crucible radio runs, so no trunking, even with no radio picked; `data-update="off"` drops the offer
   of RadioFoundry releases after a read; `data-rid="file"` builds the DMR ID database from a `user.csv` file only,
-  since the RadioID API needs a proxy the page's policy does not allow. CSV import and export work as upstream's
+  since the RadioID API needs a proxy the page's policy does not allow. A new channel from a CSV table needs a
+  usable explicit TX frequency to transmit. The import report identifies the rows imported as receive-only
 - adds the codeplug-only radios of crucible.toml `[[editor.radios]]` to the editor, as radios.json `editor`: radios
   the editor reads and writes, and offers in **Made for**, that Crucible builds no image for. Each one reuses the
   codeplug profile of a radio in `[radios]` (`like`), with its own debug link names, codeplug end and switches off.

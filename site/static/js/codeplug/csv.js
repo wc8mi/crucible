@@ -596,7 +596,7 @@ export function importTable(m, text, table = detect(text)) {
 	return out;
 }
 
-function importOne(m, text, table, pending) {
+function importOne(m, text, table, pending, protectedChannels = new Set()) {
 	if (!table) throw new Bad("not_a_table");
 	const spec = TABLES[table];
 	const rows = parse(text);
@@ -630,16 +630,21 @@ function importOne(m, text, table, pending) {
 		else taken.add(rec);
 		const work = { ...rec };
 		let skip = false;
+		let needsTx = table === "channels" && (fresh || protectedChannels.has(rec));
+		let txProblem;
 		for (const { col, index } of ordered) {
 			try {
 				col.set(work, row[index] ?? "", m, (e) => problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params }));
+				if (col.key === "txHz") needsTx = false;
 			} catch (e) {
 				if (!(e instanceof Bad)) throw e;
 				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it. So
 				// would a new channel whose Mode can't be used (an unknown word, a trunked kind without its system): it
 				// would be saved as FM
 				const lost = fresh && (spec.required.includes(col.key) || (table === "channels" && col.key === "mode"));
-				problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost });
+				const problem = { row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost };
+				problems.push(problem);
+				if (col.key === "txHz") txProblem = problem;
 				skip ||= lost;
 			}
 		}
@@ -648,6 +653,17 @@ function importOne(m, text, table, pending) {
 			skip = true;
 		}
 		if (skip) continue;
+		if (needsTx) {
+			// RX is a placeholder until the file supplies TX. Enforce this after RX Only and Mode are read.
+			work.txHz = work.rxHz;
+			work.rxOnly = true;
+			if (work.kind) work.tagTx = false;
+			protectedChannels.add(rec);
+			if (txProblem) txProblem.txRxOnly = true;
+			else problems.push({ row: i + 1, column: "TX Frequency (MHz)", code: "tx_rx_only", params: {} });
+		} else {
+			protectedChannels.delete(rec);
+		}
 		Object.assign(rec, work);
 		if (PRIO in rec) {
 			pending.set(rec, rec[PRIO]);
@@ -671,8 +687,9 @@ export function importAll(m, files) {
 	const results = [], skipped = [];
 	const tagged = files.map((f) => ({ ...f, table: detect(f.text) }));
 	const pending = new Map();	// channels' Priority Zones, applied again once zones.csv made its zones
+	const protectedChannels = new Set();	// another table in this ZIP may match a channel just created without TX
 	for (const table of ORDER) for (const f of tagged.filter((x) => x.table === table)) {
-		results.push({ name: f.name, ...importOne(m, f.text, table, pending) });
+		results.push({ name: f.name, ...importOne(m, f.text, table, pending, protectedChannels) });
 		applyPriority(m, pending);
 	}
 	for (const f of tagged) if (!f.table) skipped.push(f.name);
