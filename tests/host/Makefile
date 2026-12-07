@@ -38,6 +38,31 @@ TESTS   := digitalAgcTest dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmr
 
 all: run
 
+# A board can size each CDC FIFO independently in serial and network builds.
+run: run-usb-cdc-config
+run-usb-cdc-config:
+	@set -e; for network in 0 1; do \
+		flags="-fsyntax-only -Werror -DCFG_TUSB_MCU=1 -DCONFIG_USB_NETWORK=$$network"; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=512 -DEXPECTED_TX=512 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=256 -DEXPECTED_TX=512 -DCFG_TUD_CDC_RX_BUFSIZE=256 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=512 -DEXPECTED_TX=1024 -DCFG_TUD_CDC_TX_BUFSIZE=1024 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=256 -DEXPECTED_TX=1024 \
+			-DCFG_TUD_CDC_RX_BUFSIZE=256 -DCFG_TUD_CDC_TX_BUFSIZE=1024 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=64 -DEXPECTED_TX=1 \
+			-DCFG_TUD_CDC_RX_BUFSIZE=64 -DCFG_TUD_CDC_TX_BUFSIZE=1 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=32768 -DEXPECTED_TX=32768 \
+			-DCFG_TUD_CDC_RX_BUFSIZE=32768 -DCFG_TUD_CDC_TX_BUFSIZE=32768 usbCdcConfigTest.c; \
+		for sizes in 63/512 512/0 32769/512 512/32769; do \
+			rx=$${sizes%/*}; tx=$${sizes#*/}; \
+			if $(CC) $(CFLAGS) $$flags -DEXPECTED_RX=$$rx -DEXPECTED_TX=$$tx \
+				-DCFG_TUD_CDC_RX_BUFSIZE=$$rx -DCFG_TUD_CDC_TX_BUFSIZE=$$tx usbCdcConfigTest.c 2>/dev/null; then \
+				printf 'usbCdcConfigTest: accepted invalid RX/TX sizes %s\n' "$$sizes" >&2; exit 1; \
+			fi; \
+		done; \
+	done
+	@printf '%s\n' 'usbCdcConfigTest: passed 12 valid and 8 invalid configurations'
+.PHONY: run-usb-cdc-config
+
 dmrFecTest: dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrFec.h
 	$(CC) $(CFLAGS) -o $@ dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c
 

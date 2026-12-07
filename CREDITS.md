@@ -11,6 +11,7 @@ wrote it, and this page names each project Crucible builds on or takes code from
 
 | Project | Authors | License | What Crucible uses |
 |---|---|---|---|
+| [RadioFoundry #1400](https://github.com/RadioFoundry/RadioFoundry/pull/1400) | AF (andrewsf), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | Independent USB CDC FIFO defaults from `f8f2a0db1`, with each default set to 512 bytes. |
 | [RadioFoundry #1399](https://github.com/RadioFoundry/RadioFoundry/pull/1399) | Alan Barrow KM4BA (pinztrek), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | The MD-9600 supplemental DMR mic gain guard from `33e07055`, with Crucible's fixed Mic input calibration. |
 | [RadioFoundry #1443](https://github.com/RadioFoundry/RadioFoundry/pull/1443) | AF (andrewsf), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | Distinct Quick power levels in builds without the full picker, from `b33afb41f`. |
 | [RadioFoundry #1504](https://github.com/RadioFoundry/RadioFoundry/pull/1504) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | One-shot AFSK transmit retry wait from `0824f06f0`, adapted to also expire when radio modes pause APRS polling |
