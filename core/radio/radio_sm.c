@@ -808,14 +808,17 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 		sm->temp_ts = k->temp_ts;
 #if CONFIG_REPEATER_OPERATION
 		if (k->repeater_operation != RADIO_REPEATER_NORMAL) {
-			ch->rx_tone = k->repeater_rx_tone;
-			ch->tx_tone = k->repeater_tx_tone;
+			ch->rx_tone = sm->base_rx_tone;
+			ch->tx_tone = sm->base_tx_tone;
 			if (k->repeater_channel == sm->view.channel_number &&
-			    k->repeater_rx_hz == sm->base_rx_hz && k->repeater_tx_hz == sm->base_tx_hz &&
-			    repeater_allowed(sm, k->repeater_operation)) {
-				repeater_apply(sm, k->repeater_operation);
-				ch->rx_tone = k->rx_tone;
-				ch->tx_tone = k->tx_tone;
+			    k->repeater_rx_hz == sm->base_rx_hz && k->repeater_tx_hz == sm->base_tx_hz) {
+				ch->rx_tone = k->repeater_rx_tone;
+				ch->tx_tone = k->repeater_tx_tone;
+				if (repeater_allowed(sm, k->repeater_operation)) {
+					repeater_apply(sm, k->repeater_operation);
+					ch->rx_tone = k->rx_tone;
+					ch->tx_tone = k->tx_tone;
+				}
 			}
 		}
 #endif
@@ -4709,6 +4712,12 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		t3_publish(sm);
 		return;
 	}
+#if CONFIG_REPEATER_OPERATION
+	if (sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		repeater_apply(sm, RADIO_REPEATER_NORMAL);
+		set_temporary(sm);
+	}
+#endif
 	if (t3s.cfg.leave_dbm == 0) {
 		t3s.cfg.leave_dbm = sm->set.roam_rssi_dbm;	// the roaming threshold: weak below it (6.3.2.3)
 	}

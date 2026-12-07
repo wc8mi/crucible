@@ -15068,9 +15068,11 @@ static void test_repeater_operation_debug_trunk(void)
 	chans[4].tx_hz = 433500000;
 	req(RREQ_ZONE_POS, 0);
 	req(RREQ_ZONE_POS, 3);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_TALKAROUND && sm.view.ch.tx_hz == 438500000);
 	sim.repeater = true;
 	t3_stage_start();
-	CHECK(sm.t3_on && !sm.t3_tagged);
+	CHECK(sm.t3_on && !sm.t3_tagged && sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
 	uint32_t rx = hw.rx_hz;
 	int calls = hw.rx_calls;
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
@@ -15078,6 +15080,8 @@ static void test_repeater_operation_debug_trunk(void)
 	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL && hw.rx_calls == calls && hw.rx_hz == rx);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
+	CHECK(!sm.t3_on && sm.view.repeater_operation == RADIO_REPEATER_NORMAL &&
+	      !sm.view.temporary && sm.view.ch.tx_hz == 433500000);
 	sim.repeater = false;
 }
 #endif
@@ -17198,10 +17202,13 @@ static void test_repeater_operation_detour(void)
 	detour_req(RADIO_DETOUR_MARK, 5000);
 	req(RREQ_ZONE_POS, 1);
 	chans[7].tx_hz = 146300000;
+	chans[7].rx_tone = (subtone_t){ TONE_CTCSS, 885 };
+	chans[7].tx_tone = (subtone_t){ TONE_CTCSS, 915 };
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	CHECK(!sm.view.detour.armed && !sm.view.detour.restored && sm.view.channel_number == 7 &&
 	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL &&
-	      hw.rx_hz == 146940000 && sm.view.ch.tx_hz == 146300000 && hw.rx_tone.type == TONE_NONE);
+	      hw.rx_hz == 146940000 && sm.view.ch.tx_hz == 146300000 && sm.view.temp == 0);
+	CHECK(hw.rx_tone.type == TONE_CTCSS && hw.rx_tone.value == 885 && sm.view.ch.tx_tone.value == 915);
 #if CONFIG_DEBUGLINK
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
 	detour_req(RADIO_DETOUR_MARK, 5000);
