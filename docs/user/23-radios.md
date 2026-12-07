@@ -389,6 +389,9 @@ Follow [Installing](02-installing.md) with these values.
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
 | Board name | `mduv380` |
 
+Check the radio’s output label before installing or restoring an image. A known original firmware version
+can help check the selection. During Update, the wattage the running image reports describes the installed image.
+
 ### MD-UV380 keys
 
 | Key | Role |

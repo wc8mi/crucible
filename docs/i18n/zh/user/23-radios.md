@@ -287,6 +287,8 @@ Anytone AT-D578UV 是双接收机场景的目标机型：其硬件有两颗接�
 | 引导程序 USB 设备（Zadig） | “Digital Radio in USB mode”（0483:DF11），[驱动步骤](02-installing.md#windows-the-bootloader-driver)（假定与 DM-1701 相同） |
 | 板名 | `mduv380` |
 
+安装或恢复备份前，请核对电台标签上的输出功率。已知的原厂固件版本可辅助判断。更新时，正在运行的镜像所报告的功率表示已安装的版本。
+
 ### MD-UV380 按键
 
 | 按键 | 角色 |

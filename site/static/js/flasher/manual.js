@@ -166,6 +166,9 @@ export function kitReadme(o) {
 		wattage ? `Before installing, check that the connected radio's output label matches this ${wattage.title} image.`
 			: "Before installing, check the image's wattage against the output wattage printed on the connected radio.",
 		"A Plus marking alone does not establish wattage.", "");
+	if (wattage && route === "dfu") add(
+		"If the running image reports a different wattage from the radio label, use a supported stock file with",
+		"--stock and put the radio in update mode before running either command. See the key sequence below.", "");
 	const optionArg = wattage ? ` --option POWER=${wattage.id}` : "";
 	const cmd = `rfoundry.py flash ${q(img)}${stockArg}${port}${optionArg}`;
 

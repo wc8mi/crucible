@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import * as rel from "../static/js/flasher/releases.js";
 import { powerCheck, stockPower } from "../static/js/flasher/stockline.js";
 
+const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 const dir = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const radios = JSON.parse(readFileSync(join(dir, "radios.json"), "utf8")).radios;
 const radio = radios.find((r) => r.flash.build_options?.some((o) => o.name === "POWER"));
@@ -42,7 +44,6 @@ test("POWER: verify the final manifest for packaged images and keep recovery evi
 });
 
 test("POWER: final confirmation can honor the physical label and is scoped to unchanged write inputs", () => {
-	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const keys = [];
 	const S = { radio, board: {}, now: { kind: "stock", version: "10W V19.74 CSV" }, buildOptions: { POWER: "5w" },
 		firmware: { manifest: manifest("5w") } };
@@ -78,4 +79,168 @@ test("POWER: final confirmation can honor the physical label and is scoped to un
 	const re = app.powerProof(restore);
 	S.stock.info.known = "MD-UV380 V19.74 CSV";
 	assert.ok(!app.samePowerProof(re, restore));
+});
+
+function node(tag, attrs = {}, ...children) {
+	const out = { ...attrs, tagName: tag.toUpperCase(), isConnected: true, childNodes: [] };
+	out.append = (...items) => { out.childNodes.push(...items.flat(Infinity).filter((item) => item != null)); };
+	out.replaceChildren = (...items) => { out.childNodes.length = 0; out.append(...items); };
+	out.querySelector = (selector) => within(out).find((e) => selector === "h2" ? e.tagName === "H2" : e.class === "kv-list");
+	out.after = (...items) => out.append(...items);
+	out.append(...children);
+	return out;
+}
+
+function within(el) {
+	return [el, ...(el.childNodes || []).flatMap(within)];
+}
+
+const label = (el) => within(el).filter((e) => typeof e === "string").join("");
+
+function ui(S, env = {}) {
+	return {
+		S, h: node, panel: (title, ...children) => node("section", {}, node("h2", {}, title), ...children),
+		button: (title, onclick, { disabled = false } = {}) => node("button", { onclick, disabled }, title),
+		t: (key) => key, notice: (key) => node("p", {}, key), errorNotice: (e) => node("p", {}, String(e)),
+		buildOptions: () => S.radio.flash.build_options,
+		optionsChosen: () => !!S.buildOptions.POWER, powerCheck, stockPower,
+		...env,
+	};
+}
+
+function evaluate(context, name, ...pieces) {
+	return runInNewContext(pieces.map(([start, end]) => src.slice(src.indexOf(start), src.indexOf(end))).join("\n")
+		+ `\n(${name})`, context);
+}
+
+const proofCode = ["const powerOption", "// connections (real or simulated)"];
+const updateCode = ["function updateView()", "// when the new image has it (releasePick)"];
+const releaseCode = ["function releasePick(", "// The picked release's image and manifest"];
+const stockCode = ["function stockVersionChoice(", "function nowView()"];
+const writeCode = ["function bootloaderPanel(", "function writeView()"];
+const stubCode = ["function stubPanel(", "// install or update: after the write"];
+
+test("POWER: release Update can replace the running wattage and discard the old image", () => {
+	let forward;
+	const git = "abcd1234";
+	const S = { task: "update", radio, board: { id: radio.flash.board },
+		buildOptions: { POWER: "10w" }, now: { probe: { board: option.values.find((v) => v.id === "10w").board_name, git } },
+		firmware: { manifest: manifest("10w"), tag: "v1" }, downOk: true,
+		data: { index: rel.parseIndex({ format: rel.FORMAT, releases: [{ tag: "v1", images: option.values.map((v) => ({
+			board: radio.flash.board, options: { POWER: v.id }, image: `${v.id}.bin`, manifest: `${v.id}.json`, git,
+		})) }] }) }, forward: (btn) => { forward = btn; } };
+	const view = evaluate(ui(S, { RELEASES: true, rel, imagePicked: () => "full", imageNeedsOk: () => false,
+		imageChoice: () => [], firmwareName: () => "v1", vtitle: (s) => s }), "updateView", proofCode, updateCode, releaseCode);
+	const out = view();
+	assert.equal(S.pick.image.options.POWER, "10w");
+	within(out).find((el) => el.role === "radio" && label(el.childNodes[0]) === "5 W").onclick();
+	assert.equal(S.pick.image.options.POWER, "5w");
+	assert.equal(S.firmware, null);
+	assert.equal(S.downOk, false);
+	assert.equal(forward.disabled, false);
+	assert.equal(label(forward), "flash.release.go");
+});
+
+test("POWER: Crucible Install Version step shows the selected original version advisory in either direction", () => {
+	const S = { task: "install", radio, board: { id: radio.flash.board }, buildOptions: {}, now: { kind: "stock" },
+		data: { index: { releases: [] } }, forward: () => {} };
+	const view = evaluate(ui(S, { rel, imagePicked: () => "full", imageNeedsOk: () => false, imageChoice: () => [] }),
+		"releaseBuildView", proofCode, releaseCode, stockCode);
+	const out = view();
+	const select = () => within(out).find((el) => el.tagName === "SELECT");
+	const choose = (wattage) => within(out).find((el) => el.role === "radio" && label(el.childNodes[0]) === wattage).onclick();
+	assert.match(label(select()), /flash.now.version_unknown/);
+	choose("5 W");
+	select().onchange({ target: { value: "10W V19.74 CSV" } });
+	assert.match(label(out), /flash.power.stock_hint/);
+	choose("10 W");
+	assert.doesNotMatch(label(out), /flash.power.stock_hint/);
+	select().onchange({ target: { value: "V19.74 CSV" } });
+	assert.match(label(out), /flash.power.stock_hint/);
+	assert.equal(S.stock, undefined, "a version report never becomes the codec file");
+});
+
+const latch = () => {
+	let resolve;
+	const promise = new Promise((done) => { resolve = done; });
+	return { promise, resolve };
+};
+
+test("POWER: DFU Connect and Write stay bound to the confirmed USB connection", async () => {
+	let forward, connects = 0, confirms = 0;
+	const S = { task: "install", radio, board: {}, buildOptions: { POWER: "5w" },
+		firmware: { manifest: manifest("5w") }, forward: (btn) => { forward = btn; } };
+	const usb = { device: { opened: true }, close: async () => { usb.device.opened = false; } };
+	const connecting = latch(), dropping = latch(), writes = [];
+	const panel = evaluate(ui(S, {
+		window: { confirm: () => { confirms++; return true; } },
+		logBox: () => ({ add: () => {} }), progressBar: () => ({}),
+		getKey: async () => ({}), connectBootloader: () => { connects++; return connecting.promise; },
+		stillOriginal: () => false, runsOriginal: () => false, onWindows: () => false, withPicture: (x) => x,
+		tOr: (key) => key, planTable: () => null, dropSerial: () => dropping.promise,
+		flashStarted: () => null, flashFinished: () => {}, flashMark: () => {},
+		errorText: (e) => e.message, helpLink: () => null, manualKitLine: () => null, loaderProgramMode: null,
+		Dfu: class { constructor(transport) { this.transport = transport; } async run() { writes.push(this.transport); } },
+	}), "bootloaderPanel", proofCode, writeCode);
+	const out = panel("install", async () => ({ erase: [], describe: () => [] }), () => {}, { task: "install" });
+	await new Promise(setImmediate);
+	const connect = forward;
+	const selected = connect.onclick();
+	await connect.onclick();
+	assert.equal(connects, 1);
+	connecting.resolve(usb);
+	await selected;
+	const write = forward;
+	const writing = write.onclick();
+	await write.onclick();
+	assert.equal(confirms, 1);
+	usb.device.opened = false;
+	dropping.resolve();
+	await writing;
+	assert.deepEqual(writes, []);
+	assert.match(label(out), /flash.write.failed/);
+});
+
+test("POWER: F4 repick confirms one stream and declining an interrupted retry opens recovery", async () => {
+	let forward, picks = 0, confirms = 0, resets = 0, completed = 0;
+	const S = { task: "update", radio, board: {}, buildOptions: { POWER: "5w" },
+		firmware: { manifest: manifest("5w") }, forward: (btn) => { forward = btn; } };
+	const fallback = { open: false };
+	const chooser = latch(), config = latch(), wrote = [];
+	const stream = { close: async () => {} };
+	const panel = evaluate(ui(S, {
+		window: { confirm: () => ++confirms === 1 },
+		logBox: () => ({ add: () => {} }), progressBar: () => ({ set: () => {} }),
+		codecMoves: () => false, stubSegments: async () => [], connectSerial: async () => ({ s: {} }),
+		f4StubJson: async () => ({}), f4Board: () => ({}), f4Image: () => null, reopenRFoundryPort: () => {},
+		flashStarted: () => null, flashFinished: () => {}, errorText: (e) => e.message,
+		helpLink: () => null, SerialStream: { request: () => { picks++; return chooser.promise; } },
+		F4Stub: class {
+			async enterFromRFoundry() { this.jumped = true; throw new Error("repick"); }
+			async helloWithin() {}
+			attached() {}
+			configure() { return config.promise; }
+			async writeImage() { wrote.push(this.s); this.erased = true; throw new Error("write interrupted"); }
+			async resetChip() { if (++resets === 1) throw new Error("no reply"); }
+			async attach() { return true; }
+		},
+	}), "stubPanel", proofCode, stubCode);
+	const out = panel(fallback, () => { completed++; }, { task: "install" });
+	await forward.onclick();
+	const repick = forward;
+	const choosing = repick.onclick();
+	await repick.onclick();
+	assert.equal(picks, 1);
+	chooser.resolve(stream);
+	config.resolve();
+	await choosing;
+	assert.deepEqual(wrote, [stream]);
+	assert.equal(label(forward), "flash.f4.again");
+	await forward.onclick();
+	assert.equal(completed, 0);
+	assert.equal(forward, null);
+	assert.equal(fallback.open, true);
+	assert.deepEqual(wrote, [stream]);
+	assert.match(label(out), /flash.f4.failed_bootloader/);
+	assert.doesNotMatch(label(out), /flash.f4.guard_restarted/);
 });

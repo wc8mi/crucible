@@ -277,6 +277,7 @@ test("kit: power images identify the physical label and pass the manifest option
 			manifest: { ...manifest(b.id), build_options: { POWER } } });
 		assert.match(text, /output label/);
 		assert.match(text, /Plus marking/);
+		assert.match(text, /--stock and put the radio in update mode before running either command/);
 		assert.equal(text.split(`--option POWER=${POWER}`).length - 1, 4, "both platforms get dry-run and write");
 	}
 });

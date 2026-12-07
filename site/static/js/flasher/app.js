@@ -1171,7 +1171,12 @@ function updateView() {
 				status));
 			return;
 		}
-		if (RELEASES) return releasePick(out, status, draw);
+		if (RELEASES) {
+			releasePick(out, status, draw);
+			const option = powerOption();
+			if (option) out.querySelector("h2")?.after(releaseOption(option, draw));
+			return;
+		}
 		const p = S.now.probe, cur = S.current;
 		// the radio's own build, unless the build step has the selection (edits kept when the user comes back)
 		const plan = S.editBuild ? { preset: S.selection.matches(startCode), added: [], needed: [], dropped: [], ask: [], startAsk: [], ready: true }
@@ -1318,7 +1323,12 @@ function releasePick(out, status, draw) {
 	S.pick ||= list[0] || null;
 	if (S.firmware && S.firmware.tag !== S.pick?.release.tag) S.firmware = null;
 	// another image is no reinstall, even on the same commit: "unknown" says neither installed, newer nor older
-	const direction = (img) => { const d = rel.direction(p, img); return d === "same" && imageNeedsOk() ? "unknown" : d; };
+	const runningPower = powerOption()?.values.find((v) => v.board_name === p?.board)?.id;
+	const powerChanged = runningPower && opts.POWER !== runningPower;
+	const direction = (img) => {
+		const d = rel.direction(p, img);
+		return d === "same" && (imageNeedsOk() || powerChanged) ? "unknown" : d;
+	};
 	const dir = S.pick ? direction(S.pick.image) : null;
 	const date = (iso) => (iso ? localTime(iso) : "");
 	const choose = (e) => { S.pick = e; S.downOk = false; S.releaseError = null; draw(); };
@@ -1380,17 +1390,29 @@ function releasePick(out, status, draw) {
 	out.querySelector(".kv-list")?.after(...imageChoice(draw));
 }
 
+function releaseOption(option, draw) {
+	return h("div", {},
+		h("h3", {}, option.title), option.help ? h("p", { class: "small muted" }, option.help) : null,
+		h("div", { class: "choice-grid", role: "radiogroup" }, option.values.map((v) =>
+			h("button", { class: "choice", type: "button", role: "radio", disabled: !!S.releaseLoading,
+				"aria-checked": String(S.buildOptions?.[option.name] === v.id),
+				onclick: () => {
+					if (S.releaseLoading || S.buildOptions?.[option.name] === v.id) return;
+					S.buildOptions = { ...S.buildOptions, [option.name]: v.id };
+					S.pick = S.firmware = S.releaseError = null;
+					S.downOk = false;
+					draw();
+				} },
+			h("strong", {}, v.title), v.text ? h("span", { class: "small muted" }, v.text) : null))));
+}
+
 // A first install from a page of prebuilt releases: the build step picks a release instead of asking the build service,
 // after the radio's build options (the MD-380's band) are chosen; the image then waits for the codec and write steps
 function releaseBuildView() {
 	const out = h("div", { class: "flasher" }), status = h("div");
 	const draw = () => {
-		const options = buildOptions().map((o) => h("div", {},
-			h("h3", {}, o.title), o.help ? h("p", { class: "small muted" }, o.help) : null,
-			h("div", { class: "choice-grid", role: "radiogroup" }, o.values.map((v) =>
-				h("button", { class: "choice", type: "button", role: "radio", "aria-checked": String(S.buildOptions?.[o.name] === v.id),
-					onclick: () => { S.buildOptions = { ...S.buildOptions, [o.name]: v.id }; S.pick = null; S.firmware = null; draw(); } },
-				h("strong", {}, v.title), v.text ? h("span", { class: "small muted" }, v.text) : null)))));
+		const options = buildOptions().map((o) => releaseOption(o, draw));
+		if (S.now?.kind === "stock" && powerOption()) options.push(stockVersionChoice(draw));
 		if (!optionsChosen()) {
 			out.replaceChildren(panel(t("flash.release.title"), ...options));
 			return S.forward(button(t("flash.nav.to_now"), () => {}, { primary: true, disabled: true }));
@@ -1882,6 +1904,21 @@ function slug(text) {
 // ---------------------------------------------------------------------------------------------------------------
 // install: what runs on the radio now
 
+function stockVersionChoice(draw) {
+	const versions = S.radio.flash.stock_versions;
+	const option = powerOption();
+	const hint = option && stockPower(versions, S.now.version);
+	const chosen = option && S.buildOptions?.[option.name];
+	return h("div", {},
+		h("label", {}, t("flash.now.which_version"), " ",
+			h("select", { onchange: (e) => { S.now.version = e.target.value || null; draw(); } },
+				h("option", { value: "" }, t("flash.now.version_unknown")),
+				versions.map((v) => h("option", { value: v, selected: S.now.version === v }, v)))),
+		hint && chosen && chosen !== hint.power ? notice(t("flash.power.stock_hint", {
+			version: hint.version, power: option.values.find((v) => v.id === hint.power)?.title,
+		})) : null);
+}
+
 function nowView() {
 	const out = h("div", { class: "flasher" });
 	const forward = S.forward;
@@ -1904,17 +1941,8 @@ function nowView() {
 			S.now.storage?.region === "nomap" ? notice(t("flash.now.no_storage"), "info") : "",
 			S.backupDone ? notice(t("flash.backup.done_before"), "ok") : backupNow({ when: "before", onDone: draw, actions: (b) => { runBackup = b; } }));
 		} else if (S.now?.kind === "stock") {
-			const versions = S.radio.flash.stock_versions;
-			detail.append(h("label", {}, t("flash.now.which_version"), " ",
-				h("select", { onchange: (e) => { S.now.version = e.target.value || null; draw(); } },
-					h("option", { value: "" }, t("flash.now.version_unknown")),
-					versions.map((v) => h("option", { value: v, selected: S.now.version === v }, v)))),
-			notice(t(S.radio.backup.stock === "none" ? "flash.now.stock_backup_later" : "flash.now.stock_backup_planned"), "info"));
-			const option = powerOption();
-			const hint = option && stockPower(versions, S.now.version);
-			if (hint && S.buildOptions?.[option.name] && S.buildOptions[option.name] !== hint.power)
-				detail.append(notice(t("flash.power.stock_hint", { version: hint.version,
-					power: option.values.find((v) => v.id === hint.power)?.title })));
+			detail.append(stockVersionChoice(draw),
+				notice(t(S.radio.backup.stock === "none" ? "flash.now.stock_backup_later" : "flash.now.stock_backup_planned"), "info"));
 		} else if (openfwShown()) {
 			detail.append(openfwDetail({ draw, check: checkRFoundry, setRun: (b) => { runBackup = b; } }));
 		}
@@ -2631,6 +2659,8 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 		}
 		const fp = h("div");
 		const connect = button(t("flash.write.connect"), async () => {
+			if (connect.disabled) return;
+			connect.disabled = true;
 			try {
 				transport = await connectBootloader();
 				const f = await transport.fingerprint?.();
@@ -2641,6 +2671,10 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 					transport = null;
 					throw new Error(t("flash.orig.still_running"));
 				}
+				if (!box.isConnected) {
+					await transport.close?.();
+					return;
+				}
 				if (f) {
 					log.add(`bootloader: ${f.string1 || "?"} / ${f.product || "?"} / serial ${f.serial || "?"} / ${f.interfaces?.[0] || ""}`);
 					if (S.board.dfu_string1 && f.string1 && f.string1 !== S.board.dfu_string1) fp.append(notice(t("flash.write.unexpected", { what: f.string1 })));
@@ -2650,6 +2684,9 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				winHelp?.replaceChildren();
 				place(write);
 			} catch (e) {
+				try { await transport?.close?.(); } catch (err) { /* gone */ }
+				transport = null;
+				connect.disabled = false;
 				status.replaceChildren(...h("div", {}, errorNotice(errorText(e)),
 					onWindows() && usbSupported() ? windowsDriverHelp({ failed: true }) : null,
 					e?.name === "NotFoundError" ? null : manualKitLine()).childNodes);
@@ -2658,6 +2695,8 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 		}, { primary: true });
 		const winHelp = onWindows() ? h("div", {}, windowsDriverHelp()) : null;
 		const write = button(t(S.task === "update" ? "flash.update.go" : "flash.write.go"), async () => {
+			if (write.disabled) return;
+			const connected = transport;
 			try {
 				if (!samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
 				if (!confirmPower(plannedPower)) return;
@@ -2665,22 +2704,27 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				status.replaceChildren(errorNotice(errorText(e)));
 				return;
 			}
+			write.disabled = true;
 			// an install that keeps a codec known to be missing: asked once more (not again on a retry), with the way back
 			// to the codec step. Only a forced Keep gets here, so going back drops it: a stock file picked there is used
 			if (what?.task === "install" && S.decision?.expectCodec === false && !noCodecOk) {
 				const back = stepsFor()[S.step - 1] === "codec" ? () => { S.requested = null; S.step--; render(); } : null;
-				if (!(await confirmNoCodec(back))) return;
+				if (!(await confirmNoCodec(back))) {
+					write.disabled = false;
+					return;
+				}
 				noCodecOk = true;
 			}
-			write.disabled = true;
 			box.append(prog.el, log.el);
 			let started = null;
 			try {
 				await dropSerial();
 				if (!box.isConnected || !samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
+				if (transport !== connected || !connected || connected.device?.opened === false)
+					throw new Error(t("flash.c7.write.lost"));
 				started = flashStarted(what);
-				const programMode = !!loaderProgramMode && loaderProgramMode === (S.fakeRadio || transport.device);
-				await new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
+				const programMode = !!loaderProgramMode && loaderProgramMode === (S.fakeRadio || connected.device);
+				await new Dfu(connected, { log: log.add }).run(plan, planKey, (d, total) => {
 					if (d > 0) flashMark(started, "first_byte");
 					prog.set(d, total, t("flash.write.writing"));
 				}, { programMode });
@@ -2688,10 +2732,12 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				flashMark(started, "last_byte");
 				flashFinished(started);
 				log.add(t("flash.write.finished"));
-				await transport.close?.();
+				await connected.close?.();
 				onDone();
 			} catch (e) {
 				flashFinished(started, e);
+				try { await connected?.close?.(); } catch (err) { /* gone */ }
+				transport = null;
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.write.failed", { error: errorText(e) })), helpLink(), manualKitLine()).childNodes);
 				write.disabled = false;
 				place(connect);
@@ -2784,12 +2830,19 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	let segs = null;	// what the loader writes (stubSegments), made before the hand-over
 	const openFallback = () => { fallback.open = true; };
 	const install = async () => {
+		const loader = stub, stream = loader.s;
 		const current = box.isConnected && samePowerProof(plannedPower, what);
 		if (!current || !confirmPower(plannedPower)) {
 			let restarted = false;
-			try { await stub.resetChip(); restarted = true; } catch (e) { /* disconnected */ }
-			try { await stub.s.close?.(); } catch (e) { /* disconnected */ }
+			try { await loader.resetChip(); restarted = true; } catch (e) { /* disconnected */ }
+			try { await stream.close?.(); } catch (e) { /* disconnected */ }
 			if (!box.isConnected) return;
+			if (loader.erased) {
+				status.replaceChildren(notice(t(restarted ? "flash.f4.failed_bootloader" : "flash.f4.after_fail"), "action"));
+				S.forward(null);
+				openFallback();
+				return;
+			}
 			status.replaceChildren(current ? notice(t(restarted ? "flash.f4.guard_restarted" : "flash.f4.guard_leave"))
 				: errorNotice(t("flash.power.stale")));
 			go.disabled = false;
@@ -2799,10 +2852,11 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 		let started = null;
 		try {
 			started = flashStarted(what);
-			await stub.configure();	// the radio's board record, its echo checked before any write
+			await loader.configure();	// the radio's board record, its echo checked before any write
 			if (!box.isConnected || !samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
+			if (stub !== loader || loader.s !== stream) throw new Error(t("flash.c7.write.lost"));
 			prog.set(0, 1, t("flash.f4.reading"));
-			const r = await stub.writeImage(f4Board().owned, segs, {
+			const r = await loader.writeImage(f4Board().owned, segs, {
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first
 				onKept: async (sec) => {
 					const file = `${S.board.id}_sector${sec.index}_${hex(sec.addr)}.bin`;
@@ -2868,6 +2922,8 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	// the loader came up on a port this page can't open without asking: one click picks it
 	const repick = () => {
 		const pick = button(t("flash.f4.repick_button"), async () => {
+			if (pick.disabled) return;
+			pick.disabled = true;
 			try {
 				stub.s = await SerialStream.request();
 				await stub.helloWithin(2000, t("flash.c7.write.lost"));
@@ -2876,6 +2932,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				await install();
 			} catch (err) {
 				status.replaceChildren(errorNotice(t("flash.f4.enter_failed", { error: errorText(err) })));
+				pick.disabled = false;
 				openFallback();
 			}
 		}, { primary: true });
@@ -2883,6 +2940,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 		S.forward(pick);
 	};
 	const go = button(t("flash.f4.go"), async () => {
+		if (go.disabled) return;
 		go.disabled = true;
 		box.append(prog.el, log.el);
 		status.replaceChildren();
