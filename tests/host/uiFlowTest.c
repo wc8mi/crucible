@@ -442,6 +442,11 @@ static const flow_t flows[] = {
 	{ "GPS icon: searching", "gps:search", "", "gps=2 screen=home", 0, false },
 	{ "GPS icon: fix", "gps:fix", "", "gps=3 screen=home", 0, false },
 	{ "GPS icon: setting off hollows it", "gps:fix ok 7 5", "ok wait:1100", "gps=1 focus=GPS", 1, false },
+#if CONFIG_GPS && CONFIG_BEEP
+	{ "GPS fix beep starts off", "gps:search", "ok 7 5 up", "focus=Fix_beep set211=0", 4, false },
+	{ "GPS fix beep can be enabled", "gps:search ok 7 5 up", "ok", "focus=Fix_beep set211=1", 1, false },
+	{ "GPS fix beep is hidden without GPS", "gps:none", "ok 7 5 up", "hides=Fix_beep", 4, false },
+#endif
 	{ "1 next channel", "", "up", "pos=4", 1, false },
 	{ "1 channel 12 by number", "", "1 2 ok", "pos=12 screen=home", 3, false },
 	// A P25 channel (the debug link's mode): named P25 in the strip; FM's tiles say why they are off

@@ -4994,6 +4994,11 @@ msgid "Save GPS position"
 msgstr "Enregistrer la position GPS"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_GPS_FIX_BEEP"
+msgid "Fix beep"
+msgstr "Bip GPS"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
 msgid "Hotspot allowed"
 msgstr "Hotspot autorisé"
