@@ -11,6 +11,8 @@ wrote it, and this page names each project Crucible builds on or takes code from
 
 | Project | Authors | License | What Crucible uses |
 |---|---|---|---|
+| [RadioFoundry #1504](https://github.com/RadioFoundry/RadioFoundry/pull/1504) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | One-shot AFSK transmit retry wait from `0824f06f0`, adapted to also expire when radio modes pause APRS polling |
+| [RadioFoundry #1505](https://github.com/RadioFoundry/RadioFoundry/pull/1505) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | Stale NMEA input fix from `3704c3120`, adapted to expire each field on the common radio tick and omit expired UTC from position reports |
 | [RadioFoundry #1371](https://github.com/RadioFoundry/RadioFoundry/pull/1371) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | Earth-fixed satellite range-rate correction and range-slope regression, from `b993e20451a2669f12ce03700ba3d9be41bda9d7`. |
 | [DM32-nxdn-p25 conventional P25 CSV](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/1314b25dab1161c5ed7db1020845aa69dc67f85d) | lyra XE1POC | GPL-3.0-or-later ([LICENSE](LICENSE)) | Independent RX and TX NAC columns, implemented with Crucible’s mode rules, partial updates, and receive-only safeguards. |
 | [RadioFoundry #1541](https://github.com/RadioFoundry/RadioFoundry/pull/1541) | Spencer Fowler N4NQV (sfowlr), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | Physical output-label guidance for selecting 5 W or 10 W images and removal of the false-positive security-byte warning. The raw byte and build wattage remain available in diagnostics. Crucible checks the final manifest, shows the stock-version hint, and asks for confirmation from the label (revision `706495def28709a4cefc62ce63ae0f7d9e7833e1`). |

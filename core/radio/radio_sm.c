@@ -12908,6 +12908,12 @@ static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
 
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_POSITION && (CONFIG_GPS || CONFIG_POSITION_HOST)
+	position_tick(now_ms);
+#endif
+#if CONFIG_APRS_AFSK
+	aprs_rf_retry_tick(now_ms);
+#endif
 	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) return;
