@@ -11,6 +11,7 @@ wrote it, and this page names each project Crucible builds on or takes code from
 
 | Project | Authors | License | What Crucible uses |
 |---|---|---|---|
+| [RadioFoundry #1443](https://github.com/RadioFoundry/RadioFoundry/pull/1443) | AF (andrewsf), as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | Distinct Quick power levels in builds without the full picker, from `b33afb41f`. |
 | [RadioFoundry #1504](https://github.com/RadioFoundry/RadioFoundry/pull/1504) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | One-shot AFSK transmit retry wait from `0824f06f0`, adapted to also expire when radio modes pause APRS polling |
 | [RadioFoundry #1505](https://github.com/RadioFoundry/RadioFoundry/pull/1505) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | Stale NMEA input fix from `3704c3120`, adapted to expire each field on the common radio tick and omit expired UTC from position reports |
 | [RadioFoundry #1371](https://github.com/RadioFoundry/RadioFoundry/pull/1371) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | Earth-fixed satellite range-rate correction and range-slope regression, from `b993e20451a2669f12ce03700ba3d9be41bda9d7`. |

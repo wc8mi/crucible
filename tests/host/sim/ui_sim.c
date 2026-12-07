@@ -3465,6 +3465,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	parrot_sim_result = P25_CAL_OK;
 #endif
 	sim_caller_database = false;
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
@@ -5627,6 +5629,15 @@ static bool run_token(char *t, char *err, size_t len)
 		view.power = (uint8_t)atoi(arg);
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {
+		unsigned count, factory;
+		if (sscanf(arg, "%u,%u", &count, &factory) != 2 || count == 0 ||
+		    count > sizeof power_names / sizeof power_names[0] || factory >= count)
+			return false;
+		board.power_count = (uint8_t)count;
+		board.power_default = (uint8_t)factory;
 		return true;
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)

@@ -909,7 +909,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   2 presses); the VFO row is first, so entering it takes 4 (OK 4 Up OK). The test uses 4; the owner decides.
 - With `CONFIG_TX_POWER_MENU`, the Quick Power tile opens the full board-provided level list; selecting applies
   a temporary override and Back cancels. Settings > Talk & listen > Default TX power exposes Factory default and
-  every supported level. Without the switch, Quick cycles lowest, factory default and highest.
+  every supported level. Without the switch, Quick cycles lowest, factory default and highest. A factory default
+  at either endpoint uses the second level as the middle stop when at least three levels are available. With fewer
+  levels, Quick cycles only the available levels.
 - Long BACK on Home no longer opens diagnostics (P3: one meaning per key); they are in Tools 7. The firmware boots
   into Home.
 - The long-press and key-repeat times are stored in `settings_t` and handed to the input layer (`input_set_timing`,

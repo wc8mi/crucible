@@ -1254,8 +1254,10 @@ changes; explicit saved channel power and the VFO's power keep their values. The
 migration still resets stored power preferences when a board changes its number of steps.
 
 Quick settings opens every supported step in a picker, initially focused on the current power. OK applies a temporary
-channel override; Back cancels without changing it. Without this switch, Quick retains its three-step cycle and the
-new default setting is omitted. The channel editor always retains its full picker and an inherited-default choice.
+channel override; Back cancels without changing it. Without this switch, the default-power menu is omitted and Quick
+cycles through lowest, factory default and highest. With at least three levels, a factory default at either endpoint
+uses the second level as the middle stop. With fewer levels, Quick cycles only the available levels. The channel
+editor always retains its full picker and an inherited-default choice.
 
 ### 6.1 Reference trim
 
