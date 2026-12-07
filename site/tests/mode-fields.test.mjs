@@ -214,6 +214,45 @@ test("P25: byte 5 bit 0 (encryption required) warns, never set by the editor, an
 	assert.equal(channelForm(d, t).some((x) => String(x.key).includes("encrypted")), false);
 });
 
+test("P25 CSV preserves an existing encryption requirement and exports a fresh copy as receive-only", () => {
+	const m = empty();
+	const channel = chan(m, "Encrypted", 2, { squelch: 1, rxNac: 0x001, txNac: 0xABC });
+	channel.txHz = 433500000;
+	numberAll(m);
+	const img = encode(m);
+	const key = MODE_KEY.tag + channel.number - 1;
+	const enc = Uint8Array.from([...getValue(area(img), key), 0x03, 0x34, 0x12, 0xA5]);
+	putArea(img.bytes, setValue(area(img), key, enc));
+	const native = decode(img);
+	const [original] = native.channels;
+	assert.equal(original.tagTx, true);
+	assert.equal(original.params.encrypted, true);
+
+	const csv = exportTable(native, "channels");
+	const record = row(csv, "Encrypted");
+	assert.equal(record["RX Only"], "Yes");
+	assert.equal(record["TX Frequency (MHz)"], "433.500");
+	assert.ok(Object.keys(record).every((h) => !/encrypt|key id/i.test(h) || h === "NXDN Scrambler Key ID"));
+	const fresh = empty();
+	assert.deepEqual(importTable(fresh, csv).problems, []);
+	const [copied] = decode(encode(fresh)).channels;
+	assert.equal(copied.tagTx, false);
+	assert.equal(copied.params.encrypted, undefined);
+	assert.equal(copied.txHz, original.txHz);
+
+	const edit = "Name,TX NAC,RX Only,RX NAC,TX\nEncrypted,000,No,F7E,433.6\n";
+	assert.deepEqual(importTable(native, edit, "channels").problems, []);
+	const edited = encode(native);
+	assert.deepEqual([...decodeTag(getValue(area(edited), key)).params.subarray(5)], [0x03, 0x34, 0x12, 0xA5]);
+	const [reopened] = decode(edited).channels;
+	assert.deepEqual([reopened.tagTx, reopened.txHz, reopened.params], [true, 433600000,
+		{ squelch: 1, rxNac: 0xF7E, txNac: 0x000, encrypted: true }]);
+	// A mode edit alone must also preserve the restriction, even if the new mode has no encryption flag.
+	const converted = decode(img);
+	assert.deepEqual(importTable(converted, "Name,Mode\nEncrypted,FM\n", "channels").problems, []);
+	assert.deepEqual([converted.channels[0].kind, converted.channels[0].rxOnly], [0, true]);
+});
+
 // --- D-STAR: the radio-wide record (dstar.md 8.2), the UR pick list, the CSV columns ---
 
 test("D-STAR record: MY, suffix, message and the D-PRS flag, read and written as the radio does", () => {
