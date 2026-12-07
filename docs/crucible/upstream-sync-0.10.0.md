@@ -68,6 +68,14 @@ Defer native YSF position sharing. A future port needs separate default-off cons
 
 On `f2bfc3e3e`, the YSF host suite passed 467 checks, the codeplug suite passed 34 vectors, and the MMDVM and both hotspot configurations passed offline.
 
+### u175 · LCD transfer timing
+
+Keep the stock `0x303` controller word, per-byte wait, and final wait before releasing the keypad pins. The release display and keypad paths at `f2bfc3e3e` match the analyzed tree. The fork's timing report used one DM-32UV and extrapolated from a large band transfer. Whole key-to-visible redraw and other panel revisions await measurement. The fork PR remains open at `dbb33c769`. [Reviewed analysis](https://github.com/wc8mi/crucible/pull/378#issuecomment-7474949640) · [Fork timing report](https://github.com/donttellmeimcute/DM32-nxdn-p25/pull/212)
+
+Qualify one synchronous indexed writer with the overlapping #1439 work. The writer must consume the palette and framebuffer before returning and preserve the final bus wait. Test stock waits first on both full-width and safe-area transfers. Evaluate the zero software gap, controller word, and row-band scheduling separately. The owner bench needs panel integrity, final strobe and pin handoff, key and PTT latency, radio and audio timing, and watchdog margin before changing a default. [Shared writer proposal](https://github.com/RadioFoundry/RadioFoundry/pull/1439)
+
+On `f2bfc3e3e`, the ST7789 and graphics host tests passed along with 4,872 UI flows. The same release tree passed the default and maximal DM-32UV and DM-36 builds and their stack checks. [Release matrix evidence](https://github.com/wc8mi/crucible/pull/399)
+
 ## Skip
 
 | Change | Disposition |
