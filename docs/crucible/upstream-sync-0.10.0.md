@@ -84,6 +84,16 @@ Allow independent CDC buffer overrides and retain 512 bytes in each direction by
 
 Defer the expanded DMR TX ring overlay. The 380-byte softmodem state fits in the current 384-byte region. The upstream 418-byte allowance includes the queue indices and cached header. A selected larger modem must demonstrate bounds, queue ownership through STM32 failure rollback and stale calls, and a fresh DMR header after handoff on both platforms. The release base passed the CPS Fast, software modem, both modem platform, and MMDVM host suites. [Upstream storage change](https://github.com/RadioFoundry/RadioFoundry/pull/1442)
 
+### u177 · RX telemetry, Last Heard, and speaker EQ
+
+Keep the existing diagnostic views. All 14 normal and hotspot configurations checked on `ac3f02b6e` enable diagnostics, including both MD-UV380 power classes. The shared DM-32UV and DM-36 diagnostics report the raw RF readings and modem counters. In a synthetic test, the fork parser dropped Crucible's counter line because it expected a separate unlocked count. Gate any additive named telemetry on a reproduced support case with diagnostics disabled. Tier III stays off in these profiles. A future Tier III tap needs sample validity and age. The modem CRC status and the delivered header's software CRC check can describe different stages after combining. [Reviewed analysis](https://github.com/wc8mi/crucible/pull/378#issuecomment-7475333479) · [Fork collector](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/23fbc9923dd3bb6009bf4c7c92122aba2b4b78fb)
+
+Skip the compact Last Heard overlay. Crucible's idle Home can show one prior call, and Recent retains the stored labels and reply IDs. The fork's first-token rule shortened the local label `Room7 Dispatch` to `Room7` and displayed only the numeric ID for `Rowan Smith`. A layout change needs a reproducible Crucible screen case and tests for portable calls, local names, and reply behavior. [Fork overlay](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/f342ebc7df464cff15419be6cc598f672f779e68)
+
+Defer the digital speaker EQ. The fork's Flat path passed a bit-exact comparison, but setting both controls to +12 dB boosted 1 kHz by 6.10 dB and clipped 120 of 1,600 samples in a synthetic 300 Hz tone before receive level control. Its filter history also persisted into silence. A future speaker-only candidate needs headroom, a reset at stream and route transitions, Flat defaults, and a measured playout budget across supported decode paths. [Fork EQ](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/db3d9abc5cee724a8f94f1faf123b366cf59cb9d)
+
+The `ac3f02b6e` tree passed the Tier III PDU and view tests, receive gain and settings host tests, and 4,872 UI flows. The parser, label, and EQ results used offline fixtures from the reviewed upstream overlays.
+
 ## Skip
 
 | Change | Disposition |
