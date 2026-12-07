@@ -2003,13 +2003,15 @@ function originalVersionPanel() {
 // Write once. A failed transfer leaves the mode uncertain until the radio is restarted.
 const dfuSessions = new WeakMap();
 const dfuRestartNeeded = new WeakSet();
-if (usbSupported()) navigator.usb.addEventListener("disconnect", ({ device }) => {
+if (usbSupported()) navigator.usb.addEventListener("disconnect", dfuDisconnected);
+
+function dfuDisconnected({ device }) {
 	const session = dfuSessions.get(device);
-	if (session?.mode === "program") dfuRestartNeeded.add(session.board);
+	if (session) dfuRestartNeeded.add(session.board);
 	dfuSessions.delete(device);
 	if (S.learned?.device === device) S.learned.device = null;
 	if (pendingWriteDfu?.device === device) releaseDfuWrite();
-});
+}
 
 function enterSimDfu() {
 	dfuSessions.delete(S.fakeRadio);

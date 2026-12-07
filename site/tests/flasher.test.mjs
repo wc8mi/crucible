@@ -1139,10 +1139,11 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			fn("let pendingWriteDfu", "async function connectDfu"),
 			fn("function confirmDfuModel", "const KEY_STORE"),
 			fn("function originalVersionPanel", "// Loader and stock program mode"),
+			fn("function dfuDisconnected", "function enterSimDfu"),
 			fn("function dfuSessionState", "// A board with [flash.original_backup]"),
 			fn("function originalBackupPanel", "const stillOriginal"),
 			fn("function bootloaderPanel", "function writeView"),
-			"({ originalVersionPanel, originalBackupPanel, bootloaderPanel, releaseDfuWrite })",
+			"({ originalVersionPanel, originalBackupPanel, bootloaderPanel, releaseDfuWrite, dfuDisconnected })",
 		].join("\n"), env);
 		if (action === "version") {
 			app.originalVersionPanel();
@@ -1154,7 +1155,7 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			app.bootloaderPanel("Write", async () => ({ erase: [], describe: () => [] }), noop, {});
 			await new Promise(setImmediate);
 			await buttons.get("flash.write.connect").click();
-			await beforeWrite?.(device, S, app.releaseDfuWrite);
+			await beforeWrite?.(device, S, app.releaseDfuWrite, app.dfuDisconnected);
 			if (S.action === buttons.get("flash.write.go")) await S.action.click();
 		}
 		return confirms;
@@ -1221,6 +1222,18 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 	await page(failedStock, "md9600", true, "backup", null, stockSession);
 	await page(failedStock, "md9600", true, "version", null, stockSession);
 	assert.equal(failedStock.calls.filter((c) => c === "class").length, 1, "stock backup failures also invalidate read retries");
+
+	const lost = dfuDevice();
+	const inFlight = { sessions: new WeakMap([[lost, { mode: "uncertain", board: fb.boards.md9600 }]]),
+		needsRestart: new WeakSet(), didRestart: false };
+	await page(lost, "md9600", true, "write", (device, _S, _leave, disconnect) => {
+		device.opened = false;
+		disconnect({ device });
+	}, inFlight);
+	const reconnected = dfuDevice();
+	assert.deepEqual(await page(reconnected, "md9600", true, "write", null, inFlight),
+		["md9600", "flash.dfu.confirm_restart"]);
+	assert.ok(!reconnected.calls.includes("class"), "disconnect retains an in-flight uncertainty across USB objects");
 
 	const fresh = dfuDevice();
 	assert.deepEqual(await page(fresh, "md9600", true, "write", null, failedSession), ["md9600", "flash.dfu.confirm_restart"]);
