@@ -356,6 +356,42 @@ test("blank or omitted permission keeps matched plain and tagged receive-only ch
 	}
 });
 
+test("converting a matched receive-only P25 channel requires a valid TX frequency to enable transmission", () => {
+	const original = empty();
+	importTable(original, "Name,Mode,RX,TX,RX Only\nPlaceholder,P25,438.1,,No\nSplit,P25,438.2,433.2,Yes\n");
+	const native = encode(original);
+	const view = (m) => m.channels.map((c) => [c.kind, c.txHz, c.kind ? !c.tagTx : c.rxOnly]);
+	const m = decode(native);
+	const { problems } = importTable(m, "Name,Mode,TX,RX Only\nPlaceholder,FM,,No\nSplit,YSF,bad,No\n", "channels");
+	assert.deepEqual(problems.map((p) => [p.column, p.code, p.txRxOnly]), [
+		["TX Frequency (MHz)", "bad_freq", true], ["TX Frequency (MHz)", "bad_freq", true],
+	]);
+	assert.deepEqual(view(decode(encode(m))), [[0, 438100000, true], [103, 433200000, true]]);
+	const supplyingTx = decode(native);
+	assert.deepEqual(importTable(supplyingTx, "Name,Mode,TX,RX Only\nPlaceholder,FM,438.1,No\nSplit,YSF,433.2,No\n", "channels").problems, []);
+	assert.deepEqual(view(decode(encode(supplyingTx))), [[0, 438100000, false], [103, 433200000, false]]);
+});
+
+test("a later ZIP channel table still needs explicit TX after converting a protected P25 channel", async () => {
+	for (const encrypted of [false, true]) {
+		for (const tx of ["", "433.3"]) {
+			const m = empty();
+			const c = newChannel({ name: "Local", rxHz: 438500000, txHz: 433500000 });
+			setKind(m, c, 2);
+			if (encrypted) c.params.encrypted = true;
+			else c.tagTx = false;
+			m.channels = [c];
+			const last = tx ? `Name,Mode,RX,TX,RX Only\nLocal,FM,438.5,${tx},No\n` : "Name,Mode,RX,RX Only\nLocal,FM,438.5,No\n";
+			const archive = await openFile("tables.zip", await zip([
+				{ name: "channels.csv", data: "Name,Mode,RX\nLocal,FM,438.5\n" }, { name: "other.csv", data: last },
+			]));
+			const { results } = importAll(m, archive.files);
+			assert.deepEqual(results[1].problems.map((p) => p.code), tx ? [] : ["tx_rx_only"]);
+			assert.deepEqual([c.kind, c.rxOnly, c.txHz], [0, !tx, tx ? 433300000 : 433500000]);
+		}
+	}
+});
+
 test("a second ZIP channel table cannot undo an invalid TX NAC without correcting it", async () => {
 	for (const nac of ["", "ABC"]) {
 		const archive = await openFile("tables.zip", await zip([

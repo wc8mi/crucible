@@ -623,7 +623,7 @@ export function importTable(m, text, table = detect(text)) {
 	return out;
 }
 
-function importOne(m, text, table, pending, protectedChannels = new Set(), blockedNacs = new Set()) {
+function importOne(m, text, table, pending, protectedChannels = new Map(), blockedNacs = new Set()) {
 	if (!table) throw new Bad("not_a_table");
 	const spec = TABLES[table];
 	const rows = parse(text);
@@ -682,22 +682,26 @@ function importOne(m, text, table, pending, protectedChannels = new Set(), block
 		}
 		if (skip) continue;
 		if (table === "channels") {
-			const p25 = isP25(work);
-			const enablingNac = p25 && (fresh || !isP25(rec) || rxOnly(rec));
-			const reenable = !rxOnly(work) && ((p25 && rxOnly(rec)) || (encryptedP25(rec) && !p25));
-			const placeholder = fresh || protectedChannels.has(rec);
+			const wasP25 = isP25(rec), p25 = isP25(work);
+			const wasRxOnly = rxOnly(rec);
+			const convertedRxOnly = wasP25 && !p25 && (wasRxOnly || encryptedP25(rec));
+			const placeholder = fresh || protectedChannels.get(rec) === "placeholder";
+			if (validTx) protectedChannels.delete(rec);
+			else if (placeholder) protectedChannels.set(rec, "placeholder");
+			else if (convertedRxOnly) protectedChannels.set(rec, "converted");
+			const reenable = !rxOnly(work) && (protectedChannels.has(rec) || ((p25 || wasP25) && wasRxOnly));
 			if (!validTx && (placeholder || reenable)) {
 				// Only channels without a supplied TX frequency use RX as a placeholder.
 				if (placeholder) {
 					work.txHz = work.rxHz;
 					work.rxOnly = true;
-					protectedChannels.add(rec);
 				}
 				setRxOnly(work, true);
 				if (txProblem) txProblem.txRxOnly = true;
 				else problems.push({ row: i + 1, column: "TX Frequency (MHz)", code: "tx_rx_only", params: {} });
-			} else protectedChannels.delete(rec);
+			}
 			if (p25) {
+				const enablingNac = fresh || !wasP25 || wasRxOnly;
 				if (txNacProblem && enablingNac) blockedNacs.add(rec);
 				else if (!txNacProblem && cell(TX_NAC_KEY)?.trim()) blockedNacs.delete(rec);
 				if (txNacProblem && !enablingNac) work.params.txNac = rec.params.txNac;
@@ -731,7 +735,7 @@ export function importAll(m, files) {
 	const results = [], skipped = [];
 	const tagged = files.map((f) => ({ ...f, table: detect(f.text) }));
 	const pending = new Map();	// channels' Priority Zones, applied again once zones.csv made its zones
-	const protectedChannels = new Set();	// another table in this ZIP may match a channel just created without TX
+	const protectedChannels = new Map();	// a later table may match a channel created or converted without TX
 	const blockedNacs = new Set();	// a later table must supply a valid TX NAC to clear an earlier rejection
 	for (const table of ORDER) for (const f of tagged.filter((x) => x.table === table)) {
 		results.push({ name: f.name, ...importOne(m, f.text, table, pending, protectedChannels, blockedNacs) });

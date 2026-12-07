@@ -117,8 +117,9 @@ absent or blank TX NAC follows an edited RX NAC when the old TX NAC was the old 
 kept. An explicit TX NAC wins regardless of column order. The default TX NAC for `F7E` RX is `293`. These rules
 also apply to receive-only channels.
 
-Blank or absent **RX Only** keeps the existing permission. A new channel, or a matched receive-only conventional
-P25 channel explicitly enabled by CSV, needs a valid explicit TX frequency before it can transmit. An invalid
+Blank or absent **RX Only** keeps the existing permission. A new channel, or a matched receive-only channel with
+conventional P25 as its old or new mode, needs a valid explicit TX frequency before CSV can enable TX. The same
+requirement applies when a later table in a ZIP matches a P25 channel converted to another mode. An invalid
 explicit TX NAC prevents new transmit permission. A later channel table in the same ZIP must supply a valid TX
 NAC to clear that rejection. A matched conventional channel already enabled for TX keeps its previous TX NAC when
 the supplied TX NAC is invalid.
