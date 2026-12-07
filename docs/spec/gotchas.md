@@ -1018,3 +1018,10 @@ level), so every stop counted a carrier and probed for 700 ms instead of the 150
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
 last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
+
+**17.5 A software CTCSS detector must start from the ADC bias on every retune.**
+Symptom: a zone scan passes an FM memory with a 151.4 Hz RX tone, but the same memory plays the call when selected
+manually. The DC tracker started at zero on a biased ADC input, so the first tone windows failed the detector's
+AC-power test. The detector opened at 650 ms in a host reproduction, after the 150 ms dwell and 350 ms probe.
+Start the tracker at the first sample after a reset, as the DCS slicer does. The same signal then holds the scan
+(`test_scan_software_ctcss`).
