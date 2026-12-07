@@ -51,6 +51,7 @@
 //                       rpt1 "-" for a direct call; dstarend ends it
 //   chkind:<n>,p25|nxdn|ysf|m17|dstar[,<name>]  a stored digital channel, with an optional name (_ = space)
 //   sattrack:<i>        a satellite session for record i on the channel on view, the screen left as it is
+//   satpos:<az>,<el>    the satellite's current azimuth and elevation in whole degrees
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
@@ -3078,6 +3079,8 @@ bool ui_svc_satellite_select(uint8_t index)
 	return true;
 }
 
+static uint16_t sim_satellite_azimuth;
+static uint8_t sim_satellite_elevation;
 static bool dual_paused;	// a session paused dual watch (radio_sm_satellite_prepare); sim_reset clears it
 
 bool ui_svc_satellite_track(bool enabled, uint8_t index)
@@ -3162,7 +3165,8 @@ bool ui_svc_satellite_view(radio_satellite_view_t *pass)
 			sim_satellite_los_pending ? 0u : 5500u) : 0u;
 	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
 	// Below the horizon before a future pass, as the tracker reports it (signed, service.c)
-	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 : 330;
+	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 :
+	                         sim_satellite_elevation * 10;
 	return true;
 }
 
@@ -3249,7 +3253,7 @@ bool ui_svc_satellite_path(satellite_path_view_t *path)
 	};
 	memcpy(path->points, points, sizeof(points));
 	path->count = sizeof(points) / sizeof(points[0]);
-	path->azimuth_deg = 60u;
+	path->azimuth_deg = sim_satellite_azimuth;
 	return true;
 }
 
@@ -3461,6 +3465,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	parrot_sim_result = P25_CAL_OK;
 #endif
 	sim_caller_database = false;
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
@@ -3487,6 +3493,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_late[UI_SET_SCAN_HOLD_S - UI_SET_RAM_COUNT] = RADIO_SCAN_HOLD_S;
 	sim_late[UI_SET_SCAN_DISPLAY - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_P25_RX_SMOOTHING - UI_SET_RAM_COUNT] = 0;
+	sim_late[UI_SET_GPS_FIX_BEEP - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_SAT_SQUELCH - UI_SET_RAM_COUNT] = SETTINGS_SAT_SQUELCH_OPEN;	// Pass squelch: Open
 	sim_late[UI_SET_P25_NAC - UI_SET_RAM_COUNT] = SETTINGS_P25_NAC;	// the P25 radio default: NAC 293, group 1
 	sim_late[UI_SET_P25_TG - UI_SET_RAM_COUNT] = SETTINGS_P25_TG;
@@ -3556,6 +3563,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_path_pending = false;
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
+	sim_satellite_azimuth = 60u;
+	sim_satellite_elevation = 33u;
 	sim_satellite_empty = false;
 	sim_satellite_missing = 0;
 	sim_satellite_tle_age_days = 1u;
@@ -5586,6 +5595,19 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(100);
 		return true;
 	}
+	if (strcmp(t, "satpos") == 0 && arg != NULL) {
+		unsigned az, el;
+		char extra;
+		if (sscanf(arg, "%u,%u%c", &az, &el, &extra) != 2 || az >= 360u || el > 90u) {
+			snprintf(err, len, "expected satellite azimuth 0..359 and elevation 0..90");
+			return false;
+		}
+		sim_satellite_azimuth = (uint16_t)az;
+		sim_satellite_elevation = (uint8_t)el;
+		changed();
+		advance(100);
+		return true;
+	}
 	if (strcmp(t, "satstopfail") == 0) {
 		sim_satellite_stop_fails = true;
 		return true;
@@ -5607,6 +5629,15 @@ static bool run_token(char *t, char *err, size_t len)
 		view.power = (uint8_t)atoi(arg);
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {
+		unsigned count, factory;
+		if (sscanf(arg, "%u,%u", &count, &factory) != 2 || count == 0 ||
+		    count > sizeof power_names / sizeof power_names[0] || factory >= count)
+			return false;
+		board.power_count = (uint8_t)count;
+		board.power_default = (uint8_t)factory;
 		return true;
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)

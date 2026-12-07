@@ -1,3 +1,4 @@
+# Copyright (c) 2026 David Behnke
 version = 1
 
 [[annotations]]
@@ -13,6 +14,12 @@ SPDX-License-Identifier = "BSD-3-Clause"
 [[annotations]]
 path = ["site/templates/**", "site/**/*.json", "site/**/*.png", "site/**/*.svg"]
 SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["site/i18n/en.json", "site/i18n/es.json", "site/i18n/it.json", "site/i18n/zh.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 David Behnke"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]

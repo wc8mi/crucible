@@ -631,6 +631,44 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+static void test_retry_wait_uptime(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	now = 0x80000000u + 1000u;
+	run(RADIO_POLL_MS);
+	CHECK(aprs_send_status("Long uptime"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	aprs_view_t view;
+	aprs_get_view(&view);
+	CHECK(view.block == APRS_OK && view.rf_sent == 1);
+
+	// Complete two unsuccessful attempts, including a wait spanning rollover. Only the common tick
+	// runs during the second wait, as when a radio mode pauses APRS polling.
+	static const aprs_rf_result_t results[] = { APRS_RF_BUSY, APRS_RF_NO_KEY };
+	aprs_rf_job_t job;
+	now = UINT32_MAX - 29000u;
+	CHECK(aprs_send_status("Retry"));
+	for (size_t i = 0; i < sizeof results / sizeof results[0]; i++) {
+		CHECK(aprs_rf_pending() && aprs_rf_take(&job, now));
+		aprs_rf_done(results[i], now);
+		radio_sm_tick(&sm, now + 14999u);
+		CHECK(!aprs_rf_pending() && !aprs_rf_take(&job, now + 14999u));
+		now += 15000u;
+		radio_sm_tick(&sm, now);
+		CHECK(aprs_rf_pending());
+	}
+	aprs_get_view(&view);
+	CHECK(view.rf_busy == 1 && view.rf_failed == 1 && view.rf_fail == APRS_RF_NO_KEY && view.block == APRS_OK);
+	now += 0x80000000u;
+	CHECK(wait_start(2, 5000));
+	wait_idle();
+	aprs_get_view(&view);
+	CHECK(view.rf_sent == 2 && !aprs_rf_pending());
+}
+
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
 static void test_bcast_channel(void)
 {
@@ -2909,6 +2947,7 @@ int main(void)
 	test_tx_limit();
 	test_min_interval();
 	test_busy_channel();
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH

@@ -486,11 +486,12 @@ writes there. So the step needs no backup and loses nothing:
 |---|---|
 | 0. Skip | Not an install, a radio that ran RadioFoundry before, or a board without a paged stock area (`calibration.area`) or a codeplug base |
 | 1. Read | The stock area as this visit's check step read it (`c.calArea`). Without one (the factory update mode route reads no data memory), RadioFoundry reads it over the CPS, area 1 at its physical addresses |
-| 2. Convert | `convertPagedStock`. No stock codeplug, or one without channels, ends the step |
+| 2. Convert | `convertPagedStock` reads the first 84 stock slots. A codeplug without recognized channels ends the step. The Editor and Tools read continuation banks only when a user converts a file |
 | 3. Write | `writeConverted` through the Codeplug Editor's transport (`CpsSerial`), which adds the board's codeplug base: the settings area claimed when foreign, the radio's codeplug read, the bytes that differ written and read back. A codeplug with channels already on the radio is replaced only when the user says so |
 | 4. Check | The radio's codeplug read again and counted. A mismatch is reported as a problem |
-The HR_C7000 backend has no conversion: its stock codeplug stays in the data flash and in the backup
-(`original-channels.bin`), and `tools/backup_codeplug.py` ports it.
+The original pages stay in the data flash. A backup that includes those pages stores them in
+`original-channels.bin` or `data-memory.bin`. `tools/backup_codeplug.py` can port a stock format with a
+registered page layout and a qdmr decoder.
 
 A bundle can hold both codeplugs, the stock one and RadioFoundry's:
 
@@ -498,7 +499,7 @@ A bundle can hold both codeplugs, the stock one and RadioFoundry's:
 |---|---|
 | RadioFoundry's | The Tools page's `backup-to-image` (`codeplug.js`) and the Codeplug Editor's open (`editor/files.js`): the `spi-flash` part, from address 0 |
 | A stock TYT-family codeplug | The same, converted by `codeplug/stock_tyt.js` ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
-| A stock Baofeng codeplug with a spec in `docs/spec/` | The same, converted by `codeplug/stock_baofeng.js` (the first 84 channels) |
+| A supported paged stock codeplug | The same, using a data flash part of a stock backup. `codeplug/stock_baofeng.js` reads later channel banks during file conversion |
 | Any other stock codeplug | Nowhere: no spec in `docs/spec/` describes its records, and only `dmrconf` (GPL, never in the page) decodes it |
 
 `tools/backup_codeplug.py` extracts both offline, from any data flash part, at the board's `openfw_eeprom` and through

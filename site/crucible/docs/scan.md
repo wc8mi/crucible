@@ -15,7 +15,8 @@ on the Home screen, or hold **Up** or **Down** again.
 
 During a scan:
 
-- **PTT** transmits on the channel that stopped the scan.
+- **PTT** transmits on the channel where the scan holds. If you push **PTT** during a search, the radio returns to
+  the start. In the VFO, it restores both the receive and transmit frequencies.
 - Push the Options key on the screen to open **Skip for now**, **Stay here** and **Go to last heard channel**.
 - A side key set to **Scan skip** skips the channel until the scan stops.
 

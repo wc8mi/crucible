@@ -92,8 +92,17 @@ int main(void)
 	CHECK(strstr(text, "voice.mic_pcm_db=22\n") != NULL);
 	CHECK(strstr(text, CONFIG_TX_MIC_LIMITER ? "voice.tx_mic_low_db=-1\n" : "voice.tx_mic_low_db=-\n") != NULL);
 	CHECK(strstr(text, "dmr.modem_lost_regs=1,40,80,0\n") != NULL);
+#if CONFIG_AUDIO_PROBE
+	CHECK(strstr(text, "voice.tx_mic_peak=32768\n") != NULL);
 	CHECK(strstr(text, "voice.tx_mic_level_db=51\nvoice.tx_mic_spread_db=21\nvoice.tx_mic_zc=84\n"
 			   "voice.tx_mic_blocks=300\n") != NULL);
+#else
+	CHECK(strstr(text, "voice.tx_mic_peak=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_level_db=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_spread_db=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_zc=") == NULL);
+	CHECK(strstr(text, "voice.tx_mic_blocks=") == NULL);
+#endif
 	size_t dmr_size = t.len;
 
 	dl_text_init(&t, text, sizeof(text));
