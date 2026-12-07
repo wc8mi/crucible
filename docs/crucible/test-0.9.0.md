@@ -3,12 +3,13 @@
 
 # v0.9.0 radio test sheet
 
-The owner's checks still open on the 0.9.0 cards (Regula, milestone 0.9.0), one sitting per radio. Install the
-release/0.9.0 build on each radio first. Each step can be done away from the computer. After the sitting, plug the
+On December 6, Dave signed off the microphone input (u155), Last caller channel jump (u148), DMR talkgroups
+(u78), and 18-site roaming (u153) for 0.9.0. The MD-9600 scan noise measurement (u97) moves to 0.9.1.
+
+To repeat the checks below, install the release/0.9.0 build on each radio first. After the sitting, plug the
 radio in and read the counters in the last column: `tools/rfoundry_debug.py view` prints every section; filter it,
-for example `tools/rfoundry_debug.py view | grep -E '^(micauto|dmr)\.'`. A key written `.x` takes the first word of
-the full key before it: after `micauto.step`, `.clips` is `micauto.clips`. They are RAM counters, so read them before
-you power the radio off. Results go in the card (Regula) and the bring-up records (`tools/bringup.py`).
+for example `tools/rfoundry_debug.py view | grep -E '^(scan|dmr)\.'`. Read the counters before you power the radio
+off. Results go in the card (Regula) and the bring-up records (`tools/bringup.py`).
 
 | Mark | Needs |
 |---|---|
@@ -43,6 +44,8 @@ Start with factory defaults.
 | 3 | Make several normal DMR calls | The radio completes the calls without resetting. If it restarts, leave it powered on and read the retained watchdog record | TX-air |
 
 ## MD-9600
+
+The FM scan noise measurement is scheduled for 0.9.1.
 
 | # | Card | Do | Expect | Read after | Mark |
 |---|---|---|---|---|---|
