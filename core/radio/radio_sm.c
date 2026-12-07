@@ -5626,9 +5626,19 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 				dual_tune(sm, sm->dual_sel, now_ms);	// dual watch: back on the selected channel
 			}
 		} else if (kind == SCAN_VFO) {
-			if (sm->view.ch.rx_hz != sc->origin_hz) {
-				vfo_set_hz(sm, sc->origin_hz);
-				tune(sm, now_ms);
+			bool changed_rx = sm->view.ch.rx_hz != sc->origin_hz;
+			if (changed_rx || sm->view.ch.tx_hz != sc->origin_tx_hz) {
+				// A stop can drop the split at a band edge, so restore the pair even after RX wraps.
+				sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = sc->origin_hz;
+				sm->vfo_ch.tx_hz = sm->view.ch.tx_hz = sc->origin_tx_hz;
+				if (changed_rx) {
+					tune(sm, now_ms);
+#if CONFIG_DMR
+				} else if (sm->view.ch.mode == RADIO_MODE_DMR) {
+					// A split changes repeater/direct operation without retuning the receiver.
+					dmr_reconfigure_sfr(sm);
+#endif
+				}
 			}
 		} else if (sm->view.zone_pos != sc->origin_pos) {
 			channel_t ch;
@@ -5846,10 +5856,22 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 		if (!sm->view.vfo) {
 			return;
 		}
+		const channel_t *origin = &sm->view.ch;
+		uint32_t origin_rx = origin->rx_hz;
+#if CONFIG_SATELLITE_TLE
+		bool tracking = sm->satellite_session && satellite_same_channel(sm);
+		if (tracking) {
+			if (satellite_tx_active(sm)) {
+				return;
+			}
+			origin = &sm->vfo_ch;
+			origin_rx = sm->satellite_restore_rx_hz;
+		}
+#endif
 		if (lo_hz == 0 && hi_hz == 0) {
 			// The band the VFO is in
 			for (uint8_t i = 0; i < board_band_count(); i++) {
-				if (sm->view.ch.rx_hz >= board.bands[i].lo_hz && sm->view.ch.rx_hz <= board.bands[i].hi_hz) {
+				if (origin_rx >= board.bands[i].lo_hz && origin_rx <= board.bands[i].hi_hz) {
 					lo_hz = board.bands[i].lo_hz;
 					hi_hz = board.bands[i].hi_hz;
 				}
@@ -5863,9 +5885,16 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 				same_band = true;
 			}
 		}
-		if (!same_band || hi_hz < lo_hz + sm->view.vfo_step_hz || !scan_listens(&sm->view.ch, 0)) {
+		if (!same_band || hi_hz < lo_hz + sm->view.vfo_step_hz || !scan_listens(origin, 0)) {
 			return;
 		}
+#if CONFIG_SATELLITE_TLE
+		if (tracking) {
+			// A VFO scan replaces tracking. Restore the saved channel before recording its start.
+			sm->satellite_dual_paused = false;
+			radio_sm_satellite_update(sm, false, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, now_ms);
+		}
+#endif
 	} else if (sm->view.vfo || !sm->have_channels) {
 		return;
 	}
@@ -5880,6 +5909,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_vfo = sm->view.vfo;
 	sc->origin_pos = sm->view.zone_pos;
 	sc->origin_hz = sm->view.ch.rx_hz;
+	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
 	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
