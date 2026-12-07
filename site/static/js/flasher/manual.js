@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The manual install kit: when the page can't install (a browser without WebUSB or Web Serial, an install that keeps
 // failing), a zip with what the user needs to install from the command line: rfoundry from the site's own commit
 // (downloads/rfoundry-tool.zip, checked against site.json "tool"), the firmware built here with its manifest, the
@@ -159,7 +160,14 @@ export function kitReadme(o) {
 	}
 	const stockArg = ` --stock ${q(stock || `stock/${files[0] || "STOCK.bin"}`)}`;
 	const port = route === "serial" ? " --port PORT" : "";
-	const cmd = `rfoundry.py flash ${q(img)}${stockArg}${port}`;
+	const power = o.radio.flash.build_options?.find((option) => option.name === "POWER");
+	const wattage = power?.values.find((v) => v.id === m.build_options?.POWER);
+	if (power) add(
+		wattage ? `Before installing, check that the connected radio's output label matches this ${wattage.title} image.`
+			: "Before installing, check the image's wattage against the output wattage printed on the connected radio.",
+		"A Plus marking alone does not establish wattage.", "");
+	const optionArg = wattage ? ` --option POWER=${wattage.id}` : "";
+	const cmd = `rfoundry.py flash ${q(img)}${stockArg}${port}${optionArg}`;
 
 	add(`${n++}. CHECK FIRST (WRITES NOTHING)`, "", ...both(`${cmd} --dry-run`), "",
 		"rfoundry checks the image against its manifest and prints exactly what it would erase and write.");

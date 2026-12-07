@@ -56,6 +56,7 @@ import * as diag from "../diag.js";
 import { initReporting, reportLine, reportingActive, errorNotice, reportButton, setAdapter } from "../report.js";
 import * as adapter from "./adapter.js";
 import * as crumbs from "./trail.js";
+import { powerCheck, stockPower } from "./stockline.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
 import { hiddenRelease, optionWords } from "./hidden.js";
@@ -527,10 +528,48 @@ function optionsFromProbe(p) {
 // the option a radio's debug link name says, if it contradicts the one chosen: [option, value] or null
 function optionMismatch(p) {
 	for (const o of buildOptions()) {
+		// A reported POWER is the installed image. The label may call for correcting that image.
+		if (o.name === "POWER") continue;
 		const v = o.values.find((x) => x.board_name === p.board);
 		if (v && S.buildOptions?.[o.name] && S.buildOptions[o.name] !== v.id) return [o, v];
 	}
 	return null;
+}
+
+// The running board name can prefill Update's picker. The last confirmation always uses the radio label and the
+// actual image chosen for the write. Capture the inputs too, so a hand-over or retry can't reuse a stale answer.
+const powerOption = () => buildOptions().find((o) => o.name === "POWER");
+function powerProof(what) {
+	const option = powerOption();
+	if (!option) return null;
+	const restore = what?.task === "restore";
+	const manifest = S.firmware?.manifest;
+	const snapshot = { radio: S.radio, board: S.board, bundle: S.bundle, target: S.restoreTarget, firmware: S.firmware,
+		manifestPower: manifest?.build_options?.[option.name], sha: manifest?.image?.sha256, stock: S.stock,
+		stockKnown: S.stock?.info?.known, version: S.now?.kind === "stock" ? S.now.version : null, chosen: S.buildOptions?.[option.name] };
+	const stockRestore = restore && what.source === "stock";
+	const check = powerCheck(option, { chosen: snapshot.chosen, manifest,
+		versions: S.radio.flash.stock_versions, stockVersion: snapshot.version,
+		restoreVersion: stockRestore ? snapshot.stockKnown : null, restore });
+	return { snapshot, check };
+}
+
+function samePowerProof(proof, what) {
+	if (!proof) return !powerOption();
+	const now = powerProof(what)?.snapshot;
+	return !!now && Object.entries(proof.snapshot).every(([k, v]) => now[k] === v);
+}
+
+function confirmPower(proof) {
+	if (!proof) return true;
+	const { check } = proof;
+	if (check.wrongImage) throw new Error(t("flash.power.wrong_image"));
+	const message = check.verified ? t("flash.power.confirm", { power: check.power })
+		: t(check.power ? "flash.power.confirm_unverified" : "flash.power.confirm_unknown", { power: check.power });
+	const warning = check.mismatch ? t("flash.power.stock_hint", {
+		version: check.hint.version, power: powerOption().values.find((v) => v.id === check.hint.power)?.title,
+	}) : "";
+	return window.confirm([warning, message].filter(Boolean).join("\n\n"));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1867,10 +1906,15 @@ function nowView() {
 		} else if (S.now?.kind === "stock") {
 			const versions = S.radio.flash.stock_versions;
 			detail.append(h("label", {}, t("flash.now.which_version"), " ",
-				h("select", { onchange: (e) => { S.now.version = e.target.value || null; } },
+				h("select", { onchange: (e) => { S.now.version = e.target.value || null; draw(); } },
 					h("option", { value: "" }, t("flash.now.version_unknown")),
 					versions.map((v) => h("option", { value: v, selected: S.now.version === v }, v)))),
 			notice(t(S.radio.backup.stock === "none" ? "flash.now.stock_backup_later" : "flash.now.stock_backup_planned"), "info"));
+			const option = powerOption();
+			const hint = option && stockPower(versions, S.now.version);
+			if (hint && S.buildOptions?.[option.name] && S.buildOptions[option.name] !== hint.power)
+				detail.append(notice(t("flash.power.stock_hint", { version: hint.version,
+					power: option.values.find((v) => v.id === hint.power)?.title })));
 		} else if (openfwShown()) {
 			detail.append(openfwDetail({ draw, check: checkRFoundry, setRun: (b) => { runBackup = b; } }));
 		}
@@ -2566,6 +2610,7 @@ function withPicture(steps) {
 // radio, firmware, variant, features, build). inline: the button sits in the panel (it is the folded alternative
 // under another route), not in the nav bar.
 function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {}) {
+	const plannedPower = powerProof(what);
 	const box = h("section", { class: "panel" });
 	const log = logBox();
 	const prog = progressBar();
@@ -2613,6 +2658,13 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 		}, { primary: true });
 		const winHelp = onWindows() ? h("div", {}, windowsDriverHelp()) : null;
 		const write = button(t(S.task === "update" ? "flash.update.go" : "flash.write.go"), async () => {
+			try {
+				if (!samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
+				if (!confirmPower(plannedPower)) return;
+			} catch (e) {
+				status.replaceChildren(errorNotice(errorText(e)));
+				return;
+			}
 			// an install that keeps a codec known to be missing: asked once more (not again on a retry), with the way back
 			// to the codec step. Only a forced Keep gets here, so going back drops it: a stock file picked there is used
 			if (what?.task === "install" && S.decision?.expectCodec === false && !noCodecOk) {
@@ -2625,6 +2677,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 			let started = null;
 			try {
 				await dropSerial();
+				if (!box.isConnected || !samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
 				started = flashStarted(what);
 				const programMode = !!loaderProgramMode && loaderProgramMode === (S.fakeRadio || transport.device);
 				await new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
@@ -2727,15 +2780,27 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const log = logBox();
 	const prog = progressBar();
 	const status = h("div");
-	let stub = null;
+	let stub = null, plannedPower = null;
 	let segs = null;	// what the loader writes (stubSegments), made before the hand-over
 	const openFallback = () => { fallback.open = true; };
 	const install = async () => {
-		const fw = S.firmware;
+		const current = box.isConnected && samePowerProof(plannedPower, what);
+		if (!current || !confirmPower(plannedPower)) {
+			let restarted = false;
+			try { await stub.resetChip(); restarted = true; } catch (e) { /* disconnected */ }
+			try { await stub.s.close?.(); } catch (e) { /* disconnected */ }
+			if (!box.isConnected) return;
+			status.replaceChildren(current ? notice(t(restarted ? "flash.f4.guard_restarted" : "flash.f4.guard_leave"))
+				: errorNotice(t("flash.power.stale")));
+			go.disabled = false;
+			S.forward(go);
+			return;
+		}
 		let started = null;
 		try {
 			started = flashStarted(what);
 			await stub.configure();	// the radio's board record, its echo checked before any write
+			if (!box.isConnected || !samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
 			prog.set(0, 1, t("flash.f4.reading"));
 			const r = await stub.writeImage(f4Board().owned, segs, {
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first
@@ -2822,7 +2887,10 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 		box.append(prog.el, log.el);
 		status.replaceChildren();
 		try {
+			plannedPower = powerProof(what);
+			if (plannedPower?.check.wrongImage) throw new Error(t("flash.power.wrong_image"));
 			segs = await stubSegments(S.firmware, log);
+			if (!box.isConnected || !samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
 		} catch (e) {
 			// nothing to write the codec from, or the stock file doesn't open: the radio was not touched
 			status.replaceChildren(errorNotice(errorText(e)));
@@ -2834,6 +2902,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 		try {
 			const link = await connectSerial();
 			const json = await f4StubJson();
+			if (!box.isConnected || !samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
 			stub = new F4Stub(link.s, { log: log.add, reopen: reopenRFoundryPort, board: f4Board() });
 			S.link = null;		// the port belongs to the loader from here
 			await stub.enterFromRFoundry(f4Image(json), (d, n) => prog.set(d, n, t("flash.f4.sending")), { entry: json.run });

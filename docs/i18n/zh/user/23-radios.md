@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # 电台参考
 
@@ -270,7 +271,7 @@ Anytone AT-D578UV 是双接收机场景的目标机型：其硬件有两颗接�
 
 ## TYT MD-UV380
 
-涵盖 TYT MD-UV380、MD-UV390、Retevis RT3S 和 MD-UV390 Plus 10 W，带或不带 GPS。**处于 bring-up 阶段：尚未在电台上运行任何功能。** 它采用 DM-1701 的板级设计，镜像基于 DM-1701 的代码，使用本机的按键、显示屏、功率表和 GPS（[bring-up 检查表](../testing/mduv380-bringup.md)）。
+涵盖 TYT MD-UV380、MD-UV390、Retevis RT3S 以及 5 W 和 10 W 的 Plus 型号，带或不带 GPS。**处于 bring-up 阶段：尚未在电台上运行任何功能。** 它采用 DM-1701 的板级设计，镜像基于 DM-1701 的代码，使用本机的按键、显示屏、功率表和 GPS（[bring-up 检查表](../testing/mduv380-bringup.md)）。
 
 设置 > 通话与收听 > 麦克风增益在此电台上设置 FM 和 DMR 的麦克风电平。电台以 3 dB 为一级设置电平，因此相邻两级麦克风增益可能得到相同的电平。
 
@@ -282,7 +283,7 @@ Anytone AT-D578UV 是双接收机场景的目标机型：其硬件有两颗接�
 |---|---|
 | 原厂固件文件 | 任何受支持的 TYT 或 Retevis 文件：18.11、18.16、19.06、19.26、19.74、219.60 或 219.74（[列表](../spec/codec-mduv380.md#stock-files)）。它提供引导程序密钥和语音编解码器；所有文件中的编解码器相同，因此任一文件都适用于这些电台中的任一款 |
 | 引导程序按键 | 开机时按住 **PTT** 和其正上方的侧键（SK1） |
-| 镜像 | 两个：5 W（MD-UV380、MD-UV390 和 RT3S）和 10 W（MD-UV390 Plus）。rfoundry 接受 `--option POWER=10w`。**请按电台或其包装上的标签选择**：两个版本交换了发射机的频段选择和背光引脚，电台尚无法区分，因此错误的镜像不会被发现 |
+| 镜像 | 按电台标签上标注的输出功率选择 5 W 或 10 W 镜像。Plus 有 5 W 和 10 W 两种，RT3S 使用 5 W 镜像。使用 rfoundry 安装 10 W 镜像时，请指定 `--option POWER=10w`。两个版本的发射频段选择和背光引脚不同。 |
 | 引导程序 USB 设备（Zadig） | “Digital Radio in USB mode”（0483:DF11），[驱动步骤](02-installing.md#windows-the-bootloader-driver)（假定与 DM-1701 相同） |
 | 板名 | `mduv380` |
 
