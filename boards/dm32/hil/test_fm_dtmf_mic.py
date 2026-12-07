@@ -1,7 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
 
-"""Acoustic DTMF qualification with the internal keypad and microphone."""
+"""Acoustic DTMF qualification with the internal keypad and microphone.
+
+Use --manual -s --allow-rf --allow-service-stop and the rig's FM frequency.
+For each channel width, send two keypad 5s with the programming cable out,
+first in quiet and then with a steady acoustic 1 kHz tone at the microphone.
+Both overs must decode 55 over one unbroken carrier. Digit peak deviation
+must be 300–2500 Hz at 12.5 kHz or 300–5000 Hz at 25 kHz, with received twist
+from -8 to +4 dB. The 1 kHz amplitude must reach 300 PCM counts before,
+between, and after the digits. During either digit it must be no more than
+one quarter of the lowest of those three amplitudes (at least 12 dB down).
+Repeat the paired baseline and candidate runs on both bands and RF setups.
+"""
 import numpy as np
 import pytest
 
