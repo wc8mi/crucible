@@ -7,6 +7,7 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int
+from rfoundry_debug import DETOUR, DMRIP, ST_BAD_ARG, VIEW_SECTIONS
 
 
 @pytest.mark.feature("debuglink")
@@ -66,6 +67,39 @@ def test_view_sections(radio):
     # The core section fits one reply: a cut one drops its last keys (hotspot, hs_power, serial) without an error
     core = radio.core()
     assert core.get("truncated") != "1" and "serial" in core, core
+
+
+@pytest.mark.feature("debuglink")
+def test_view_wire_map(radio):
+    assert radio.version()["view"] == "6"
+    views = []
+    for section, name in enumerate(VIEW_SECTIONS):
+        _, nxt, view = radio.link.view_section(section)
+        assert nxt == (section + 1 if section + 1 < len(VIEW_SECTIONS) else 0xFF)
+        assert view["section"] == name, (section, view)
+        views.append(view)
+    with pytest.raises(DebugLinkError) as exc:
+        radio.link.view_section(len(VIEW_SECTIONS))
+    assert exc.value.status == ST_BAD_ARG
+    assert views[0]["view"] == "6"
+
+    for section, key in ((37, "p25t.built"), (46, "vprompt.built"), (47, "hsair.built")):
+        assert views[section][key] in ("0", "1")
+        if views[section][key] == "0":
+            assert views[section] == {"section": VIEW_SECTIONS[section], key: "0"}
+    if int(views[12].get("roam.sites", 0)) <= 16:
+        assert views[49] == {"section": "roam_extra"}
+    # VERSION can omit DEBUGLINK_DMRIP, so confirm the transport through its registered view and opcodes.
+    if views[48]["dmrip.built"] == "0":
+        assert views[48] == {"section": "dmrip", "dmrip.built": "0"}
+        for cmd, status_op in ((DMRIP, 0), (DETOUR, 4)):
+            with pytest.raises(DebugLinkError) as exc:
+                radio.link.request(cmd, bytes([status_op]))
+            assert exc.value.status == 1  # unknown command
+    else:
+        assert views[48]["dmrip.built"] == "1" and "dmrip.port" in views[48]
+        radio.link.request(DMRIP, b"\x00")  # STATUS
+        radio.link.request(DETOUR, b"\x04")  # STATUS
 
 
 @pytest.mark.feature("debuglink")

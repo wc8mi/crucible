@@ -1,8 +1,10 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 evilgenius79 (changes)
 // The DMR parts of the debug link: the GET_VIEW sections dmr, dmr_call, dmr_stats, and dmr_tx_audio (the AMBE
-// encoder input leveling and the mic gate's muted-block count), the diagnostics lines and their counter reset. Kept apart from debuglink_view.c so DMR work can extend it on its own: add keys
-// freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
+// audio diagnostics), the diagnostic lines and their counter reset. Kept apart from debuglink_view.c so DMR
+// work can extend it on its own: add keys freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
 #include "config.h"
 #include "board.h"
 #include "debuglink/debuglink.h"
@@ -220,6 +222,11 @@ void debuglink_view_dmr_tx_audio(dl_text_t *t)
 	dl_text(t, "voice.tx_target_dmr=%u\nvoice.tx_target_ysf=%u\nvoice.tx_target_nxdn=%u\n",
 		ambeVoiceTxTarget(AMBE_TX_DMR), ambeVoiceTxTarget(AMBE_TX_YSF), ambeVoiceTxTarget(AMBE_TX_NXDN));
 #endif
+
+	// The call and stats sections can fill a reply; the audio section has room for this RX diagnostic.
+	dmr_call_stats_t c;
+	dmr_call_get_stats(&c);
+	dl_text(t, "call.rx_index_jumps=%u\n", (unsigned)c.rx_index_jumps);
 }
 
 bool debuglink_dmr_diag_line(uint8_t i, char *buf, uint8_t len)

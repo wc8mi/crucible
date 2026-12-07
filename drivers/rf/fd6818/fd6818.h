@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // FD6818 single-chip VHF/UHF transceiver: chip driver, independent of the board
 // (docs/spec/hardware-dm32.md 8). No datasheet exists; register values are the ones the working firmware uses.
 //
@@ -198,6 +199,8 @@ void fd6818_init(fd6818_t *dev);
 void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode);
 // Mute (0x30 = idle), band select, frequency (8.3 order). The state stays idle: set_state next
 void fd6818_set_freq(fd6818_t *dev, uint32_t hz);
+// The last programmed state is RX and the last frequency word matches hz on the synthesizer's 10 Hz grid.
+bool fd6818_receiving_at(const fd6818_t *dev, uint32_t hz);
 void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg);
 void fd6818_set_state(fd6818_t *dev, uint16_t state);
 // Polls 0x0C bit 9 for up to timeout_ms after a tune; true once the synthesizer is locked (FD6818_LOCK_READS reads

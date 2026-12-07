@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 evilgenius79 (changes)
 // The DMR voice call stack (core/dmr/call) against a simulated modem (sim/dmr_sim_modem.c), plus its link control
 // coding checked against references written here from the ETSI TS 102 361-1 definitions and against the older
 // clean-tree checkers (sfr.c's RS(12,9) / CRC check, dmrData.c's CSBK builder)
@@ -452,7 +453,7 @@ static void setup(const dmr_call_config_t *c)
 static const dmr_call_view_t *V(void) { return dmr_call_view(); }
 
 // Received bursts as a driver reports them
-static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+static void rx_header_at(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -465,11 +466,17 @@ static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, 
 	b.in_step = true;
 	b.len = 12;
 	dmr_lc_encode_full(lc, terminator ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, b.payload);
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+{
+	rx_header_at(lc, cc, ts, sync, terminator, 0);
 }
 
 // Voice burst; frames numbered from *frame; lc != NULL: the modem reports an assembled embedded LC with it
-static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+static void rx_voice_at(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc,
+			bool pi, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -492,7 +499,12 @@ static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigne
 		b.lc_valid = true;
 		memcpy(b.lc, lc, 9);
 	}
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+{
+	rx_voice_at(index, cc, ts, sync, frame, lc, pi, 0);
 }
 
 // A call as heard: header (optional), superframes from burst `from`, embedded LC reported on each F, terminator
@@ -2424,12 +2436,13 @@ static void test_alias_and_privacy(void)
 	run_ms(20);
 	CHECK(strcmp(V()->last_heard.alias, "Q0TEST Charlie") == 0);
 
-	// PI set and no key: shown as encrypted, never played
+	// The privacy service option and no key: shown as encrypted, never played
 	setup(&c);
+	lc[2] = DMR_SVC_PRIVACY;
 	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
 	run_ms(60);
 	for (int i = 0; i < 6; i++) {
-		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, true);
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
 		run_ms(60);
 	}
 	CHECK(sink_log.begins == 1 && sink_log.frames == 0 && sink_log.losts == 18 && V()->caller.encrypted);
@@ -2473,6 +2486,236 @@ static void test_privacy_hook(void)
 	CHECK(sim.air[3].kind == DMR_BURST_VOICE && sim.air[3].payload[9] == (2 ^ 0x10));
 	CHECK(privacy_calls > 0);
 }
+
+// A call's superframes with the EMB PI bit set on the bursts in pi_mask (bit i: burst i), the embedded LC on F
+static void rx_superframes_pi(const uint8_t lc[9], int superframes, uint8_t pi_mask, unsigned *frame,
+			      uint8_t cc, int8_t ts, uint8_t sync)
+{
+	for (int sf = 0; sf < superframes; sf++)
+		for (int i = 0; i < 6; i++) {
+			rx_voice((uint8_t)i, cc, ts, sync, frame, i == 5 ? lc : NULL, ((pi_mask >> i) & 1u) != 0);
+			run_ms(60);
+		}
+}
+
+// A modem event can set EMB PI on clear voice (ETSI TS 102 361-1 9.3.2, 6.4.2). Its signaling status does not
+// determine privacy. These mobile-sync fixtures vary the reported bit and the decoded link control.
+static void test_emb_pi_not_privacy(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	// EMB PI reported on F only, or on B-F: every clear frame plays
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 0, false, &frame);
+		rx_superframes_pi(lc, 2, k == 0 ? 0x20 : 0x3E, &frame, 1, 0, DMR_SYNC_MS);
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == 36 && sink_log.losts == 0 && !V()->caller.encrypted);
+		CHECK(st.rx_enc_dropped == 0 && st.rx_encrypted_calls == 0);
+		rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+		run_ms(500);
+	}
+
+	// Late entry with EMB PI reported on F: played from the first decoded embedded LC onward
+	setup(&c);
+	rx_superframes_pi(lc, 2, 0x20, &frame, 1, 0, DMR_SYNC_MS);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.begins == 1 && sink_log.caller.late_entry && !V()->caller.encrypted);
+	CHECK(sink_log.frames == 21 && st.rx_enc_dropped == 0);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// An encrypted call (privacy service option) with the bit clear, as on air: not played without a key, by its
+	// header and by late entry, where nothing is played before the embedded LC that says so
+	uint8_t enc[9];
+
+	memcpy(enc, lc, sizeof(enc));
+	enc[2] = DMR_SVC_PRIVACY;
+	for (int late = 0; late < 2; late++) {
+		setup(&c);
+		if (!late)
+			rx_call(enc, 1, true, 0, 0, false, &frame);
+		rx_superframes_pi(enc, 2, 0, &frame, 1, 0, DMR_SYNC_MS);
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == 0 && V()->caller.encrypted && st.rx_encrypted_calls == 1);
+		CHECK(st.rx_enc_dropped == (late ? 7u : 12u));
+		rx_header(enc, 1, 0, DMR_SYNC_MS, true);
+		run_ms(500);
+	}
+}
+
+static void test_emb_pi_private_call(void)
+{
+	static const struct {
+		uint32_t dst;
+		uint8_t cc;
+		int8_t ts;
+		uint8_t frames;
+		bool late, monitor;
+	} cases[] = {
+		{ OWN_ID, 1, 1, 36, false, false },
+		{ OWN_ID, 1, 1, 21, true, false },
+		{ 9997007, 1, 1, 0, false, false },
+		{ OWN_ID, 2, 1, 0, false, false },
+		{ OWN_ID, 1, 2, 0, false, false },
+		{ 9997007, 2, 2, 36, false, true },
+	};
+	dmr_call_config_t c = base_cfg();
+	c.rmo = true;
+	c.privacy = privacy_xor;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		uint8_t lc[9];
+		unsigned frame = 1;
+		dmr_call_stats_t st;
+
+		c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = cases[i].monitor;
+		setup(&c);
+		privacy_calls = 0;
+		mk_lc(lc, DMR_FLCO_UNIT_VOICE, cases[i].dst, 9997030);
+		if (!cases[i].late) {
+			rx_header(lc, cases[i].cc, cases[i].ts, DMR_SYNC_BS, false);
+			run_ms(60);
+		}
+		// A late entry includes the modem's assembled B-E LC. An open call can carry RC on F without an LC.
+		rx_superframes_pi(cases[i].late ? lc : NULL, 2, 0x20, &frame, cases[i].cc, cases[i].ts, DMR_SYNC_BS);
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == cases[i].frames && sink_log.losts == 0);
+		CHECK(st.rx_enc_dropped == 0 && st.rx_encrypted_calls == 0 && privacy_calls == 0);
+		if (cases[i].frames != 0) {
+			CHECK(!V()->caller.encrypted && !V()->caller.pi_header && !V()->caller.group);
+			CHECK(V()->caller.late_entry == cases[i].late && V()->caller.to_us == (cases[i].dst == OWN_ID));
+		}
+	}
+}
+
+static void test_voice_index_replay(void)
+{
+	static const uint8_t orders[][6] = {
+		{ 0, 1, 2, 5, 3, 4 },
+		{ 0, 1, 2, 3, 5, 4 },
+		{ 0, 1, 5, 2, 3, 4 },
+	};
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, 9997030);
+	for (size_t k = 0; k < sizeof(orders) / sizeof(orders[0]); k++) {
+		unsigned frame = 1;
+		dmr_call_stats_t st;
+
+		setup(&c);
+		rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 98);
+		run_ms(60);
+		for (uint32_t i = 0; i < 30; i++) {
+			rx_voice_at(orders[k][i % 6], 1, 0, DMR_SYNC_MS, &frame, NULL, false, 100 + 2 * i);
+			// Cover multiple events delivered in one call-task poll as well as individually.
+			if (k != 1 || i % 3 == 2)
+				run_ms(k == 1 ? 180 : 60);
+		}
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == 90 && sink_log.losts == 0 && st.rx_lost_frames == 0);
+		CHECK(st.rx_voice_bursts == 30 && st.rx_dup_dropped == 0 && V()->phase == DMR_CALL_PHASE_RX_VOICE);
+		CHECK(st.rx_index_jumps == 14);
+		for (unsigned i = 0; i < 90; i++)
+			CHECK(sink_log.seq[i] == (uint8_t)(i + 1));
+	}
+}
+
+static void test_voice_index_timing_edges(void)
+{
+	static const struct {
+		uint32_t slot_a, slot_next, elapsed;
+		uint8_t index, lost, duplicates;
+	} cases[] = {
+		{ 100, 104, 120, 2, 3, 0 },	// one missing burst
+		{ 100, 103, 120, 2, 3, 0 },	// one missing burst, one slot of jitter
+		{ 100, 103,  90, 4, 3, 0 },	// inaccurate label, room for one loss
+		{ 100, 102, 120, 2, 3, 0 },	// wall time allows a loss despite a compressed slot count
+		{ 100, 100,   0, 0, 0, 1 },	// same-slot duplicate, same label
+		{ 100, 100,  60, 2, 3, 0 },	// same-slot report, different label
+		{ 100,   0,  60, 2, 3, 0 },	// missing slot count
+		{   2,   4, 120, 2, 3, 0 },	// HR_C7000 post-wrap half-slot adjustment
+		{ UINT32_MAX - 1u, 1, 120, 2, 3, 0 },
+		{ 200,  10, 120, 2, 3, 0 },	// reset
+		{ 100, 112, 360, 0, 15, 0 },	// same label after a whole cycle
+		{ 100, 114, 420, 1, 0, 0 },	// modulo-one advance after a whole cycle
+	};
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+
+	c.fade_ms = 600;	// let the whole-cycle case stay in an open call
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, 9997030);
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		unsigned frame = 1;
+		dmr_call_stats_t st;
+
+		setup(&c);
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+		rx_voice_at(0, 1, 0, DMR_SYNC_MS, &frame, NULL, false, cases[i].slot_a);
+		dmr_call_poll(now);
+		run_ms(cases[i].elapsed);
+		rx_voice_at(cases[i].index, 1, 0, DMR_SYNC_MS, &frame, NULL, false, cases[i].slot_next);
+		dmr_call_poll(now);
+		dmr_call_get_stats(&st);
+		CHECK(st.rx_lost_frames == cases[i].lost && sink_log.losts == cases[i].lost);
+		CHECK(st.rx_dup_dropped == cases[i].duplicates && sink_log.frames == 6u - 3u * cases[i].duplicates);
+	}
+
+	// Keep concealment from the header and from an explicit modem voice-loss event.
+	setup(&c);
+	unsigned frame = 1;
+	rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 100);
+	run_ms(60);
+	rx_voice_at(1, 1, 0, DMR_SYNC_MS, &frame, NULL, false, 102);
+	run_ms(60);
+	CHECK(sink_log.frames == 3 && sink_log.losts == 3);
+	sim_event(DMR_EV_VOICE_LOST, 0);
+	run_ms(30);
+	rx_voice_at(3, 1, 0, DMR_SYNC_MS, &frame, NULL, false, 106);
+	run_ms(60);
+	CHECK(sink_log.frames == 6 && sink_log.losts == 6);
+}
+
+#if CONFIG_SFR
+static void test_voice_index_timing_sfr(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	static const uint8_t modes[] = {
+		DMR_SFR_RX_FIRST,
+#if CONFIG_SFR_DUALPATH_RX
+		DMR_SFR_RX_DUALPATH,
+#endif
+	};
+
+	c.sfr_user = true;
+	c.tx_sync = DMR_SYNC_TS1;
+	c.rx_sync = DMR_SYNC_TS2;
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, 9997030);
+	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+		dmr_call_stats_t st;
+		unsigned frame = 1;
+
+		c.sfr_rx = modes[i];
+		setup(&c);
+		rx_header_at(lc, 1, 1, DMR_SYNC_TS1, false, 98);
+		run_ms(60);
+		rx_voice_at(0, 1, 1, DMR_SYNC_TS1, &frame, NULL, false, 100);
+		run_ms(60);
+		rx_voice_at(2, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 102);
+		run_ms(260);
+		dmr_call_get_stats(&st);
+		CHECK(st.rx_index_jumps == 0 && st.rx_lost_frames == 3);
+		CHECK(st.rx_voice_bursts == 2 && sink_log.frames == 6);
+	}
+}
+#endif
 
 // An emergency call (docs/spec/dmr-emergency.md 3): the emergency service option in the voice LC headers, the embedded
 // LC and the terminator, sent with impolite access as the radio core sets it in emergency
@@ -2873,6 +3116,7 @@ static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc
 	sim_rx(&b);
 }
 
+#if CONFIG_DMR_AES
 // The MI-based encryption hook (dmr_crypt_fn): a call with a PI header goes through it with the PI header's algorithm,
 // key ID and MI and the burst's superframe, counted from the PI header across superframes heard and lost
 static struct dmr_crypt_pos crypt_log[64];
@@ -3053,6 +3297,25 @@ static void test_crypt_hook(void)
 		CHECK(crypt_log[6].superframe == 1 && crypt_log[6].voice_index == 0);
 	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
 	run_ms(500);
+
+	// Preserve the protected call's original loss concealment and hook positions at a short reported gap.
+	setup(&c);
+	crypt_n = 0;
+	frame = 1;
+	rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 96);
+	run_ms(60);
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_voice_at(0, 1, 0, DMR_SYNC_MS, &frame, NULL, false, 100);
+	run_ms(60);
+	rx_voice_at(2, 1, 0, DMR_SYNC_MS, &frame, NULL, false, 102);
+	run_ms(60);
+	dmr_call_stats_t st;
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.frames == 6 && sink_log.losts == 3 && st.rx_index_jumps == 0);
+	CHECK(sink_log.seq[0] == 1 && sink_log.seq[3] == 4);
+	CHECK(crypt_n == 2 && crypt_log[0].superframe == 0 && crypt_log[0].voice_index == 0 &&
+	      crypt_log[1].superframe == 0 && crypt_log[1].voice_index == 2 && crypt_log[1].mi == 0xCD6554E0);
 }
 
 // An encrypted over: voice LC headers with FID 0x10 and the privacy option, our PI header with the new MI, then every
@@ -3168,6 +3431,7 @@ static void test_crypt_tx(void)
 	for (unsigned k = 0; k < sim.air_count; k++)
 		CHECK(sim.air[k].kind != DMR_BURST_VOICE && sim.air[k].kind != DMR_BURST_VOICE_LC_HEADER);
 }
+#endif
 
 static void test_pi_header_and_emergency(void)
 {
@@ -3224,6 +3488,38 @@ static void test_pi_header_and_emergency(void)
 	lc[2] = DMR_SVC_EMERGENCY;
 	rx_call(lc, 1, true, 0, 1, false, &frame);
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.emergency);
+}
+
+static void test_pi_header_filter(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+	dmr_call_stats_t st;
+	dmr_burst_t pi = {
+		.kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_BS, .cc = 1, .ts = 1,
+		.crc_ok = true, .in_step = true, .len = 9, .payload = { 0x25, 0x10, 1, 0xCD, 0x65, 0x54, 0xE0 },
+	};
+
+	c.rmo = true;
+	setup(&c);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, 9997030);
+	rx_header(lc, 1, 1, DMR_SYNC_BS, false);
+	run_ms(60);
+	sim_rx(&pi);	// incomplete, even though the modem reports a good CRC
+	run_ms(60);
+	pi.len = 10;	// the modem has checked and stripped the CRC
+	pi.cc = 2;
+	sim_rx(&pi);
+	run_ms(60);
+	pi.cc = 1;
+	pi.ts = 2;
+	sim_rx(&pi);
+	run_ms(60);
+	rx_superframes_pi(NULL, 1, 0x20, &frame, 1, 1, DMR_SYNC_BS);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.frames == 18 && !V()->caller.encrypted && !V()->caller.pi_header);
+	CHECK(st.rx_pi_headers == 0 && st.rx_enc_dropped == 0 && st.rx_cc_dropped == 1 && st.rx_ts_dropped == 1);
 }
 
 static void test_private_calls(void)
@@ -3773,6 +4069,8 @@ static void dual_frame(unsigned n, bool bad, uint8_t out[9])
 	}
 }
 
+static bool dual_pi;	// the EMB PI bit on every voice burst (a reverse channel, not privacy)
+
 // One SFR call, as in sfr_rx_call, with real frames. bad_direct / bad_repeat: bit k = burst k's frame 1 is bad in
 // that copy. repeat: the repeater is heard
 static void sfr_dual_call(int superframes, uint32_t bad_direct, uint32_t bad_repeat, bool repeat)
@@ -3806,6 +4104,7 @@ static void sfr_dual_call(int superframes, uint32_t bad_direct, uint32_t bad_rep
 			b.ts = ts;
 			b.crc_ok = true;
 			b.in_step = true;
+			b.pi = dual_pi;
 			b.len = 27;
 			uint32_t bad = copy == 0 ? bad_direct : bad_repeat;
 
@@ -3862,6 +4161,14 @@ static void test_sfr_dualpath_rx(void)
 	dmr_call_get_stats(&st);
 	CHECK(sink_log.begins == 1 && sink_log.ends == 1 && dual_played_good(36));
 	CHECK(st.rx_sfr_held == 2 && st.rx_sfr_fixed == 2 && st.rx_sfr_dup == 12);
+
+	// The same with the EMB PI bit on every burst: a clear call still, its frames checked and fixed the same way
+	dual_pi = true;
+	setup(&c);
+	sfr_dual_call(2, (1u << 1) | (1u << 4), 0, true);
+	dual_pi = false;
+	dmr_call_get_stats(&st);
+	CHECK(dual_played_good(36) && st.rx_sfr_held == 2 && st.rx_sfr_fixed == 2 && st.rx_enc_dropped == 0);
 
 	// The repeat bad where the talker's copy is good: nothing held (the first copy decodes), the talker's played
 	setup(&c);
@@ -3939,6 +4246,13 @@ int main(void)
 	test_late_entry();
 	test_alias_and_privacy();
 	test_privacy_hook();
+	test_emb_pi_not_privacy();
+	test_emb_pi_private_call();
+	test_voice_index_replay();
+	test_voice_index_timing_edges();
+#if CONFIG_SFR
+	test_voice_index_timing_sfr();
+#endif
 	test_emergency_tx();
 	test_impolite_over_call();
 	test_modem_color_code();
@@ -3947,8 +4261,11 @@ int main(void)
 	test_tx_alias();
 	test_alias_formats();
 	test_pi_header_and_emergency();
+	test_pi_header_filter();
+#if CONFIG_DMR_AES
 	test_crypt_hook();
 	test_crypt_tx();
+#endif
 	test_private_calls();
 	test_basic_privacy();
 	test_gps_lc();
