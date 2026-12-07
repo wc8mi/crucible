@@ -94,7 +94,7 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 |---|---|
 | FM, DMR, P25, NXDN | On |
 | YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
-| Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.10.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
+| Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.11.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
 | MMDVM hotspot, split duplex, single frequency repeater | Per radio, where the flash allows (`config/crucible.mk`, u121, KF8S 2026-12-04): the DM-32UV and DM-36 have all three, the DB25-D the hotspot and the single frequency repeater (its board leaves split duplex off). The STM32F4 radios leave their flash to YSF VW and M17; the MD-9600 is to get a repeater image of its own. Set by platform in `config/crucible.mk` (the HR_C7000 radios), not by radio. The maximal build keeps each radio's choice and leaves out Chinese, the CJK glyphs and French on the HR_C7000 radios, so it still fits with D-STAR transmit to come; the STM32F4 radios' maximal builds still build French. No Crucible radio ships Chinese, so CI no longer builds it |

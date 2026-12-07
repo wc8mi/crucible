@@ -9,7 +9,7 @@ v0.7.1, and what is queued for v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.10.0, not released yet
+## v0.11.0, not released yet
 
 - **The MMDVM hotspot is back** (Regula u121). The DM-32UV, DM-36 and DB25-D can again be a DMR modem for MMDVMHost
   or Pi-Star, in their normal firmware. They also have the single frequency repeater (MMDVM SFR and standalone), and

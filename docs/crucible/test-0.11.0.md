@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
-# v0.10.0 radio test sheet
+# v0.11.0 radio test sheet
 
-The owner's checks still open on the 0.10.0 cards (Regula, milestone 0.10.0), one sitting per radio. Install the
-release/0.10.0 build on each radio first. Each step can be done away from the computer, except the hotspot rows,
+The owner's checks still open on the 0.11.0 cards (Regula, milestone 0.11.0), one sitting per radio. Install the
+release/0.11.0 build on each radio first. Each step can be done away from the computer, except the hotspot rows,
 which need the computer that runs MMDVMHost or Pi-Star. After the sitting, plug the radio in and read the counters
 in the last column: `tools/rfoundry_debug.py view` prints every section; filter it, for example
 `tools/rfoundry_debug.py view | grep -E '^(hs|hsair)\.'`. A key written `.x` takes the first word of the full key

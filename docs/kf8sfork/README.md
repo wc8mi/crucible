@@ -35,7 +35,7 @@ it only if you accept them.
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
 
-## MD-9600 Repeater image to test (v0.10.0)
+## MD-9600 Repeater image to test (v0.11.0)
 
 The Repeater image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md)) is not released until these tests set
 its transmit limits. Nothing here keys the radio without you: use a dummy load for every transmit test.
