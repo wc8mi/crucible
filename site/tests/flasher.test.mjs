@@ -1109,7 +1109,7 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			return { isConnected: true, childNodes: [], append: noop, replaceChildren: noop };
 		};
 		const call = (tr) => tr.in(3, 6);
-		const env = { S, h, deviceKind, Guard, BOOTLOADER: "bootloader", loaderSessions: sessions,
+		const env = { S, h, deviceKind, Guard, BOOTLOADER: "bootloader", dfuSessions: sessions,
 			t: (key, args) => args?.radio ?? key, tOr: (key) => key, HOME: "/", UnknownDfuModeError,
 			notice: h, errorNotice: h, diag: { note: noop }, errorText: () => "", onWindows: () => false,
 			progressBar: () => ({ el: h(), set: noop }), logBox: () => ({ el: h(), add: noop }),
@@ -1135,8 +1135,8 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 		const app = runInNewContext([
 			fn("let pendingWriteDfu", "async function connectDfu"),
 			fn("function confirmDfuModel", "const KEY_STORE"),
-			fn("function originalVersionPanel", "// Bootloader program mode"),
-			fn("function loaderState", "// A board with [flash.original_backup]"),
+			fn("function originalVersionPanel", "// Loader and stock program mode"),
+			fn("function dfuSessionState", "// A board with [flash.original_backup]"),
 			fn("function originalBackupPanel", "const stillOriginal"),
 			fn("function bootloaderPanel", "function writeView"),
 			"({ originalVersionPanel, originalBackupPanel, bootloaderPanel, releaseDfuWrite })",
@@ -1212,6 +1212,12 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 	await page(failed, "md9600", true, "backup", null, failedSession);
 	await page(failed, "md9600", true, "write", null, failedSession);
 	assert.equal(failed.calls.filter((c) => c === "class").length, 1, "failed transfer invalidates retries on the same loader");
+	const failedStock = dfuDevice({ actual: STOCK_DFU });
+	await page(failedStock, "md9600", true, "backup", null, failedSession);
+	await page(failedStock, "md9600", true, "backup", null, failedSession);
+	await page(failedStock, "md9600", true, "version", null, failedSession);
+	assert.equal(failedStock.calls.filter((c) => c === "class").length, 1, "stock backup failures also invalidate read retries");
+
 	const fresh = dfuDevice();
 	await page(fresh, "md9600", true, "write", null, failedSession);
 	assert.ok(fresh.calls.includes("write from idle"));

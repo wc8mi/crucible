@@ -1971,6 +1971,7 @@ function originalVersionPanel() {
 				draw();
 				return;
 			}
+			if (kind === "original") dfuSessionState(tr);
 			const r = kind === "original" ? await readDfuInfo(new Guard(tr, { original: true }), { log: (m) => diag.note("original version", { m }) })
 				: { kind: kind === "bootloader" ? BOOTLOADER : null, version: null };
 			if (!box.isConnected || board !== S.board || radio !== S.radio) return;
@@ -1991,22 +1992,22 @@ function originalVersionPanel() {
 	return box;
 }
 
-// Bootloader program mode survives closing the WebUSB handle. A completed backup can hand it to Write once.
-// A failed transfer leaves the mode uncertain, so a fresh device session must follow a radio restart.
-const loaderSessions = new WeakMap();
+// Loader and stock program mode survive closing the WebUSB handle. A completed loader backup can hand it to
+// Write once. A failed transfer leaves the mode uncertain until the radio is restarted.
+const dfuSessions = new WeakMap();
 if (usbSupported()) navigator.usb.addEventListener("disconnect", ({ device }) => {
-	loaderSessions.delete(device);
+	dfuSessions.delete(device);
 	if (S.learned?.device === device) S.learned.device = null;
 	if (pendingWriteDfu?.device === device) releaseDfuWrite();
 });
 
 function enterSimDfu() {
-	loaderSessions.delete(S.fakeRadio);
+	dfuSessions.delete(S.fakeRadio);
 	S.fakeRadio.enterBootloader();
 }
 
-function loaderState(tr, { backup = false } = {}) {
-	const state = loaderSessions.get(S.fakeRadio || tr.device);
+function dfuSessionState(tr, { backup = false } = {}) {
+	const state = dfuSessions.get(S.fakeRadio || tr.device);
 	if (state === "uncertain" || (backup && state === "program"))
 		throw new Error(t("flash.dfu.restart"));
 	return state;
@@ -2030,7 +2031,7 @@ function originalBackupPanel() {
 	const run = button(t("flash.origbackup.run"), async () => {
 		run.disabled = true;
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
-		let tr = null;
+		let tr = null, session = null;
 		abort = new AbortController();
 		try {
 			tr = await connectDfu(board, { originalRead: true });
@@ -2041,20 +2042,17 @@ function originalBackupPanel() {
 				status.replaceChildren();
 				return;
 			}
-			const session = S.fakeRadio || tr.device;
-			if (kind === "bootloader") {
-				loaderState(tr, { backup: true });
-				loaderSessions.set(session, "uncertain");
-			}
+			dfuSessionState(tr, { backup: true });
+			session = S.fakeRadio || tr.device;
+			dfuSessions.set(session, "uncertain");
 			status.replaceChildren(prog.el, h("p", {}, stop),
 				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : "");
 			const res = await readOriginal(tr, board, kind, { spi: choice, signal: abort.signal,
 				log: (m) => diag.note("original backup", { m }),
 				progress: (what, d, n) => prog.set(d, n, t(`flash.origbackup.reading_${what}`)) });
-			if (kind === "bootloader") {
-				if (res.programMode && (S.fakeRadio || tr.device.opened)) loaderSessions.set(session, "program");
-				else if (!res.programMode) loaderSessions.delete(session);
-			}
+			if (res.programMode && (S.fakeRadio || tr.device.opened)) dfuSessions.set(session, "program");
+			// Real stock firmware is expected to disconnect on restart. A timeout alone does not prove it restarted.
+			if (S.fakeRadio && res.restarted) dfuSessions.delete(session);
 			if (!box.isConnected || board !== S.board || selectedRadio !== S.radio) return;
 			if (res.version && !S.learned?.version) {
 				const L = { version: res.version, choice: choiceFor(S.board.original_version, res.version), bootloader: false, device: null, stored: false };
@@ -2075,7 +2073,8 @@ function originalBackupPanel() {
 				spi && !spi.complete && choice === "full" ? notice(t(kind === "bootloader" ? "flash.origbackup.loader_partial" : "flash.origbackup.stopped")) : "",
 				notice(t(kind === "bootloader" ? "flash.origbackup.loader_after" : res.restarted ? "flash.origbackup.restarting" : "flash.origbackup.done_normal"), "info"));
 		} catch (e) {
-			status.replaceChildren(e?.name === "NotFoundError" ? h("div") : errorNotice(errorText(e)));
+			status.replaceChildren(e?.name === "NotFoundError" ? h("div") : errorNotice(errorText(e)),
+				session && dfuSessions.get(session) === "uncertain" ? notice(t("flash.dfu.restart")) : "");
 		} finally {
 			run.disabled = false;
 			abort = null;
@@ -2645,7 +2644,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				if (stillOriginal(transport) || deviceKind(board, f) === "original")
 					throw new Error(t("flash.orig.still_running"));
 				if (!confirmDfuModel(radio, board, f, transport, box)) return;
-				loaderState(transport);
+				dfuSessionState(transport);
 				pendingWriteDfu = transport;
 				accepted = true;
 				if (f) log.add(`bootloader: ${f.string1 || "?"} / ${f.product || "?"} / serial ${f.serial || "?"} / ${f.primary || ""}`);
@@ -2688,14 +2687,14 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 					throw new Error(t("flash.err.unknown_dfu_mode"));
 				pendingWriteDfu = null;
 				const session = S.fakeRadio || transport.device;
-				const programMode = loaderState(transport) === "program";
+				const programMode = dfuSessionState(transport) === "program";
 				started = flashStarted(what);
-				loaderSessions.set(session, "uncertain");
+				dfuSessions.set(session, "uncertain");
 				await new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
 					if (d > 0) flashMark(started, "first_byte");
 					prog.set(d, total, t("flash.write.writing"));
 				}, { programMode });
-				loaderSessions.delete(session);
+				dfuSessions.delete(session);
 				flashMark(started, "last_byte");
 				flashFinished(started);
 				log.add(t("flash.write.finished"));
@@ -2707,7 +2706,8 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				transport = null;
 				flashFinished(started, e);
 				if (!box.isConnected) return;
-				status.replaceChildren(...h("div", {}, errorNotice(t("flash.write.failed", { error: errorText(e) })), helpLink(), manualKitLine()).childNodes);
+				status.replaceChildren(...h("div", {}, errorNotice(t("flash.write.failed", { error: errorText(e) })),
+					started ? notice(t("flash.dfu.restart")) : null, helpLink(), manualKitLine()).childNodes);
 				write.disabled = false;
 				place(connect);
 				connect.disabled = false;
