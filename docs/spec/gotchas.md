@@ -1030,5 +1030,6 @@ still holds the scan, by the noise reading or by the strength alone (`test_scan_
 Symptom: a zone scan passes an FM memory with a 151.4 Hz RX tone, but the same memory plays the call when selected
 manually. The DC tracker started at zero on a biased ADC input, so the first tone windows failed the detector's
 AC-power test. The detector opened at 650 ms in a host reproduction, after the 150 ms dwell and 350 ms probe.
-Start the tracker at the first sample after a reset, as the DCS slicer does. The same signal then holds the scan
-(`test_scan_software_ctcss`).
+Start the tracker at the first sample after a reset, as the DCS slicer does. An over-the-air signal still took
+about 510 ms to match after a retune. The board can extend the acquisition window for a CTCSS carrier.
+Empty channels keep their usual dwell, and a probe ends early when the carrier drops (`test_scan_software_ctcss`).

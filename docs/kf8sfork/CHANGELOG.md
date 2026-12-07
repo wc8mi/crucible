@@ -11,8 +11,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-- **FM scan with CTCSS.** The software tone decoder starts from the receiver's ADC bias after a retune. This
-  fixes an MD-9600 scan miss reproduced with a 151.4 Hz receive tone.
+- **FM scan with CTCSS.** At the default scan dwell, the MD-9600 gives its decoder up to 700 ms from retune
+  to recognize a receive tone while a carrier is present. The decoder starts from the ADC bias after each retune.
 
 ## v0.9.1, December 7, 2026
 

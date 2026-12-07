@@ -1692,6 +1692,36 @@ static void test_scan_software_ctcss(void)
 	CHECK(sm.view.zone_pos == 1);
 	run(RADIO_SCAN_DWELL_MS + RADIO_SCAN_FM_PROBE_MS);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.tone_ok && hw.audio);
+
+	// A radio can take longer than the default window to decode a tone after a retune. The carrier is already
+	// present while the tone path settles, and the longer window should still end early if the carrier goes away.
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	hal_radio_t soft_radio = fake_radio;
+	soft_radio.scan_ctcss_min_ms = 700;
+	board.radio = &soft_radio;
+	signal_on(0, 146940000, 30, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(350);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE && !hw.audio);
+	hw.sig[0].tone = chans[2].rx_tone;
+	run(350);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.tone_ok && hw.audio);
+
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	hw.sig[0].tone = (subtone_t){ TONE_CTCSS, 1000 };
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(600);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE && !hw.audio);
+	run(150);
+	CHECK(sm.view.zone_pos != 1);
+
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(210);
+	hw.sig[0].hz = 0;
+	run(100);
+	CHECK(sm.view.zone_pos != 1);
+	board.radio = &fake_radio;
 }
 
 // The scan delay (Settings > Talk & listen > Scan delay; radio-features.md 1): RADIO_SCAN_DELAY_MS by default, a change
