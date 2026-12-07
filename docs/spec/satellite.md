@@ -43,7 +43,8 @@ math, libm calls and 64-bit division out of the firmware path.
 ## 2. Satellite and pass results
 
 For a selected satellite and UTC instant, the calculation reports its topocentric azimuth, elevation, range and range
-rate. Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
+rate. The range rate is measured in the Earth-fixed frame, including the observer's motion from Earth's rotation.
+Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
 signal (LOS), maximum elevation and the time of maximum elevation. Prediction is bounded to a 24-hour horizon and
 retains only the earliest current or upcoming pass. It stops sampling at that pass's LOS; after LOS, tracking starts a
 new search for the next pass. The retained pass includes at most 16 packed azimuth/elevation samples for its sky path.
