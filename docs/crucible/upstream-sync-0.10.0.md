@@ -52,6 +52,14 @@ Hold reset attribution until RadioFoundry #1528 lands or a recurring unexplained
 
 On the 0.10.0 tree at `4e7d83680`, the watchdog (126 checks), crash decoding and capture, UART idle (8 checks), IRQ stack and stall, and RF burst timing host suites passed. The owner-authorized timing and reset capture on a radio remains open.
 
+### u165 · RF-B DMR receive gain and VHF FM squelch
+
+Hold the DMR receive gain change for a Crucible comparison on the DM-32UV RF-B receiver identified by its boot probe. RadioFoundry #909 remains open at `501acb1b2`. The release table uses `B2FD` for that receiver and `B2F8` on the DM-36, where the higher setting was measured to overdrive the modem. Compare `B2FD`, `B2FE`, and `B2FF` across weak and strong signals before deciding on the DM-32UV-only change. [RadioFoundry gain proposal](https://github.com/RadioFoundry/RadioFoundry/pull/909) · [Reviewed analysis](https://github.com/wc8mi/crucible/pull/378#issuecomment-7473511575)
+
+Hold the fork's FM curve for a separate measured VHF reception or gating problem. In the offline comparison, the final VHF curve kept the raw level-9 opening cutoff at 14 and moved the holding cutoff from 17 to 25. The level-5 opening cutoff moved from 26 to 43. A downstream trial also needs tone hold, scan, busy-channel lockout, and battery-saver checks, with UHF and AM on their current paths. [Fork VHF delta](https://github.com/donttellmeimcute/DM32-nxdn-p25/blob/1314b25dab1161c5ed7db1020845aa69dc67f85d/integration/current/dec05-radio-fixes.patch#L205-L228)
+
+On `4e7d83680`, the FD6818, radio core (9,143 checks), and radio features (1,653 checks) host suites passed. The arithmetic probe compared the proposed map with the release scale. Signal, deviation, and false-open measurements still require an owner-authorized radio trial.
+
 ## Skip
 
 | Change | Disposition |
