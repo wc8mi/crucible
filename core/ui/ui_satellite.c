@@ -434,6 +434,22 @@ static void path_horizon_arc_circle(int cx, int cy, int radius, int mark_x, int 
 	}
 }
 
+enum { LIVE_MARKER_RADIUS = 3, LIVE_MARKER_MARGIN = LIVE_MARKER_RADIUS + 1 };
+
+static void path_live_marker(int x, int y)
+{
+	// Clear a one-pixel gap around the diamond so the grid and track cannot blend into it on a mono LCD.
+	for (int row = -LIVE_MARKER_MARGIN; row <= LIVE_MARKER_MARGIN; row++) {
+		int half_width = LIVE_MARKER_MARGIN - (row < 0 ? -row : row);
+		gfx_hline(x - half_width, y + row, 2 * half_width + 1, ui_col.bg);
+		if (half_width != 0) {
+			gfx_pixel(x - half_width + 1, y + row, ui_col.fg);
+			gfx_pixel(x + half_width - 1, y + row, ui_col.fg);
+		}
+	}
+	gfx_pixel(x, y, ui_col.fg);
+}
+
 // The radar in the box from x, y, width wide, down to bottom, as large as it fits: at the top of the box, or
 // centered in it (beside the text)
 static void draw_path_box(int x, int y, int width, int bottom, bool center, const radio_satellite_view_t *pass,
@@ -446,12 +462,12 @@ static void draw_path_box(int x, int y, int width, int bottom, bool center, cons
 	}
 	int available = bottom - plot_y;
 	int side = width < available ? width : available;
-	int radius_y = side / 2 - 1;
+	int radius_y = side / 2 - (center ? LIVE_MARKER_MARGIN : 1);
 	int radius_x = radius_y;
 	if (radius_x < 5 || radius_y < 5)
 		return;
 	int cx = x + width / 2;
-	int cy = plot_y + radius_y + (center ? (available - side) / 2 + 1 : 0);
+	int cy = plot_y + (center ? available / 2 : radius_y);
 	path_circle(cx, cy, radius_y, ui_col.line);
 	path_circle(cx, cy, radius_y / 2, ui_col.line);
 	gfx_hline(cx - radius_x, cy, 2 * radius_x + 1, ui_col.line);
@@ -496,9 +512,14 @@ static void draw_path_box(int x, int y, int width, int bottom, bool center, cons
 		int current_x, current_y;
 		path_sky_xy(path->azimuth_deg, (uint8_t)elevation, cx, cy, radius_x, radius_y,
 			    &current_x, &current_y);
-		gfx_fill(current_x - 1, current_y - 1, 3, 3, ui_col.warn);
+		if (center)
+			path_live_marker(current_x, current_y);
+		else
+			gfx_fill(current_x - 1, current_y - 1, 3, 3, ui_col.warn);
 	}
-	gfx_text(ui_layout.tiny, cx + 2, cy - radius_y, "N", ui_col.dim);
+	// On the compact plot, keep the north label clear of the marker at the rim.
+	int north_x = center ? x + width - gfx_text_width(ui_layout.tiny, "N") - 1 : cx + 2;
+	gfx_text(ui_layout.tiny, north_x, center ? plot_y : cy - radius_y, "N", ui_col.dim);
 }
 
 static void draw_path(int y, const radio_satellite_view_t *pass, const satellite_path_view_t *path)

@@ -12,6 +12,7 @@
 // - long presses keep their one meaning on every screen: long BACK Home, long QUICK lock, long CONTEXT the talk target picker on DMR (P3);
 // - the Transmitting screen names a private call's contact and tells it apart from a group call (P2).
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
@@ -4409,17 +4410,13 @@ static int check_name_is_id(void)
 }
 
 #if CONFIG_SATELLITE_TLE
-// The text column's right edge on the satellite screen: the screen's, or beside the plot on a short screen (128x64)
-// the plot's left edge less its gap. from_x: right of the text; rows y0 down to the hint row
-static int satellite_text_right(int from_x, int y0)
+// The compact plot occupies a square from the north label's row to the bottom, with a two-pixel gap to the text.
+static int satellite_text_right(void)
 {
 	if (gfx_height() > 64)
 		return gfx_width();
-	for (int x = from_x; x < gfx_width(); x++)
-		for (int y = y0; y < ui_layout.hint_y; y++)
-			if (gfx_get_pixel(x, y) != 0)
-				return x - 3;
-	return -1;
+	int x, plot_top, w, h;
+	return sim_text_bounds("N", &x, &plot_top, &w, &h) ? gfx_width() - (gfx_height() - plot_top) - 2 : -1;
 }
 
 static int check_satellite_countdowns(void)
@@ -4438,7 +4435,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("1:32", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right() ||
 		    !sim_text_has_color(GLYPH_UP, ui_col.dim) || !sim_text_has_color("Now", ui_col.fg)) {
 			printf("FAIL satellite countdown alignment/colors [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -4473,7 +4470,7 @@ static int check_satellite_countdowns(void)
 		    !sim_text_bounds("0:03", &los_x, &los_y, &los_w, &los_h) ||
 		    up_x != 0 || up_y != now_y || now_y != down_y || down_y != los_y ||
 		    now_x <= up_x + up_w || down_x <= now_x + now_w ||
-		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right(los_x + los_w, up_y) ||
+		    los_x <= down_x + down_w || los_x + los_w != satellite_text_right() ||
 		    (gfx_bpp() != 1 && sim_text_has_color("0:02", ui_col.rx))) {
 			printf("FAIL satellite future countdowns [%s]: %s\n", geoms[i], err);
 			return 1;
@@ -4527,6 +4524,41 @@ static int check_satellite_small_plot(void)
 			printf("FAIL satellite 128x64 plot: ink %d, below the hint line %d, Back %d, elevation %d at %d,%d "
 			       "%dx%d\n", ink_right, ink_bottom_right, back, elevation, x, y, w, h);
 			return 1;
+		}
+	}
+	return 0;
+}
+
+static int check_satellite_live_marker(void)
+{
+	// A north horizon point, a point on the predicted track, and the center of the grid.
+	static const struct { const char *script; int x, y; } positions[] = {
+		{ "satpos:0,0", 100, 13 },
+		{ "satpos:60,33", 112, 29 },
+		{ "satpos:0,90", 100, 36 },
+	};
+	char err[160];
+	sim_reset(sim_geom_find("128x64"), SIM_MAP_M);
+	if (!sim_run("ok 6 9 ok", err, sizeof err)) {
+		printf("FAIL satellite marker: %s\n", err);
+		return 1;
+	}
+	for (size_t i = 0; i < sizeof positions / sizeof positions[0]; i++) {
+		if (!sim_run(positions[i].script, err, sizeof err) ||
+		    !sim_run("expect:shows=RX_144.9988 expect:shows=435.0036_5W expect:shows=Now expect:shows=1:32",
+		             err, sizeof err)) {
+			printf("FAIL satellite marker %s: %s\n", positions[i].script, err);
+			return 1;
+		}
+		for (int dy = -4; dy <= 4; dy++) {
+			for (int dx = -4; dx <= 4; dx++) {
+				int distance = abs(dx) + abs(dy);
+				bool ink = gfx_get_pixel(positions[i].x + dx, positions[i].y + dy) != 0;
+				if (distance <= 4 && ink != (distance == 0 || distance == 3)) {
+					printf("FAIL satellite marker %s at offset %d,%d\n", positions[i].script, dx, dy);
+					return 1;
+				}
+			}
 		}
 	}
 	return 0;
@@ -4693,7 +4725,7 @@ int main(void)
 		return 1;
 	if (check_satellite_path_endpoint_colors() != 0)
 		return 1;
-	if (check_satellite_small_plot() != 0)
+	if (check_satellite_small_plot() != 0 || check_satellite_live_marker() != 0)
 		return 1;
 #endif
 	static const struct { sim_map_t map; const char *name, *geom; } runs[] = {
