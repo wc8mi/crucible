@@ -132,6 +132,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
 | Date & time | UTC date, UTC time | Not set | The clock satellite prediction uses. A GPS or computer fix sets it; type it here when neither has. See Date & time below | Satellite builds |
+| Fix beep | On, Off | Off | Play one tone when the GPS receiver gets its first fix after power-on. The tone waits until the radio is idle. Set **Tone volume** in **Settings > Sound** | Radios with GPS and sound |
 
 #### Date & time
 
