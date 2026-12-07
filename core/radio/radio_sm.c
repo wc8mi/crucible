@@ -12419,6 +12419,17 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		sm->beep_due = BEEP_NONE;
 		beep(sm, b);
 	}
+#if CONFIG_GPS
+	if (position_gps_first_fix_pending()) {
+		bool enabled = (SETTINGS_FIELD(sound_flags) & SETTINGS_GPS_FIX_BEEP) != 0 && SETTINGS_FIELD(beeps) != 0 &&
+			       sm->set.beep_level != 0;
+		// The digital voice stream can stay open between calls and mix the tone while idle.
+		bool quiet = sm->view.state == RS_IDLE && !sm->view.monitor && !sm->ptt && !sm->hotspot &&
+		             !BENCH_HELD(sm) && !sm->power_off_req && !beep_busy();
+		if ((!enabled || quiet) && position_gps_take_first_fix(now_ms) && enabled)
+			beep(sm, BEEP_GPS_FIX);
+	}
+#endif
 	beep_service(shared, now_ms);
 #endif
 #if CONFIG_VIBRATE

@@ -91,6 +91,11 @@ the GPS driver's task, readers are the radio, UI and debug link tasks. Each read
 sentence came for 60 s, else the last fix (60 s old at most), satellites used and HDOP (GGA), speed, course and time
 (RMC).
 
+With `CONFIG_GPS` and `CONFIG_BEEP`, the position service records the first valid fix from the receiver after startup.
+When **Settings > Location > Fix beep** is on, the radio plays a speaker tone when idle and the fix is fresh. GPS off or
+a lost fix cancels a pending tone. The notification is consumed once per boot, including while the tone is off or muted.
+A host or fixed position cannot trigger it.
+
 With `CONFIG_GPS_SKY`, `nmea_sky.c` also reads the board GPS's satellite sentences:
 
 | Sentence | What it gives |
@@ -134,6 +139,7 @@ Settings > Location, with `CONFIG_POSITION`:
 | Fixed position | opens the page below |
 | Save GPS position | copies the current fresh board fix to the fixed position (`CONFIG_GPS` only) |
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
+| Fix beep | Off by default. On plays one speaker tone at the first receiver fix after power-on, at the Tone volume setting. Requires a GPS receiver and `CONFIG_BEEP` |
 
 Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0). OK opens an
 editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a

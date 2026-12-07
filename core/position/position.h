@@ -92,6 +92,11 @@ bool position_save_gps(uint32_t now_ms);
 #endif
 // Settings > Location > GPS as last applied, by whichever path (the menu, the debug link, start-up)
 bool position_gps_enabled(void);
+#if CONFIG_BEEP
+// The first onboard fix after boot, for the radio task. Taking it consumes the event even if it has gone stale.
+bool position_gps_first_fix_pending(void);
+bool position_gps_take_first_fix(uint32_t now_ms);
+#endif
 // The board GPS as it is now, for the Position screen: false when it is off or has sent nothing for a minute
 typedef struct {
 	bool fix;		// a position under a minute old

@@ -5971,6 +5971,102 @@ static void test_dual_two_vfos(void)
 }
 #endif
 
+#if CONFIG_GPS && CONFIG_BEEP
+static void test_gps_fix_beep(void)
+{
+	static const char fix[] = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
+	static const char lost[] = "$GPRMC,123519,V,,,,,,,230394,,,N*51";
+	beep_stats_t before, after;
+	setup_codeplug();
+	gps_here = true;
+	start();
+	aud.feed = true;
+	beep_reset_stats();
+
+	// An older record starts with the option off. Turning it on after the first fix does not replay it.
+	CHECK(ui_svc_setting_get(UI_SET_GPS_FIX_BEEP) == 0);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	CHECK(ui_svc_setting_set(UI_SET_GPS_FIX_BEEP, 1));
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+
+	boot();
+	aud.feed = true;
+	beep_reset_stats();
+	CHECK(ui_svc_setting_get(UI_SET_GPS_FIX_BEEP) == 1);
+	position_nmea(lost, sizeof lost - 1, true, now);
+	position_nmea(fix, sizeof fix - 1, false, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+
+	// A real GPS fix while the radio is keyed waits for the speaker. The notification never keys the radio.
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	beep_get_stats(&before);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played);
+	req(RREQ_PTT, 0);
+	int keyed = hw.tx_calls;
+	run(500);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1 && after.last == BEEP_GPS_FIX && hw.tx_calls == keyed);
+	position_nmea(lost, sizeof lost - 1, true, now);
+	run(100);
+	position_gps_enable(false);
+	position_gps_enable(true);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1);
+
+	boot();
+	aud.feed = true;
+	beep_reset_stats();
+	position_gps_enable(false);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+	position_gps_enable(true);
+	settings_t *st = settings_begin();
+	st->beeps = 0;
+	settings_end(now);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(300);
+	beep_get_stats(&after);
+	CHECK(after.played == 0);
+
+	// The DMR audio stream stays up between calls. It can mix the tone once the call ends.
+	dmr_start(true);
+	aud.feed = true;
+	CHECK(ui_svc_setting_set(UI_SET_GPS_FIX_BEEP, 1));
+	hear_call(true, 201, 9991234, 2, 1, false);
+	CHECK(sm.view.state == RS_RX);
+	beep_get_stats(&before);
+	position_nmea(fix, sizeof fix - 1, true, now);
+	run(60);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played);
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991234);
+	burst_lc(lc, 2, true);
+	run(500);
+	beep_get_stats(&after);
+	CHECK(sm.view.state == RS_IDLE && ambeVoiceStreaming());
+	// The normal call-end tone can play first. The GPS tone follows through the same PCM mixer.
+	CHECK(after.shared > before.shared && after.last == BEEP_GPS_FIX);
+	ambeVoiceResetStats();
+	codec_present = false;
+	gps_here = false;
+}
+#endif
+
 // The board GPS for everything that reports a position (#466): the Position screen, LRRP's answer and DMR GPS Info
 // read the position service, and the stored position settings apply. radioCoreTest builds it without APRS,
 // radioCoreTestAprs with
@@ -16873,6 +16969,10 @@ int main(void)
 	CHECK(rekeys == 0);
 	printf("# radioCoreTestAirHold: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
+#endif
+	// The simulated power cycle does not reset the beep mixer globals. Start with them in their boot state.
+#if CONFIG_GPS && CONFIG_BEEP
+	test_gps_fix_beep();
 #endif
 	test_tx_limit_op();
 	test_startup();

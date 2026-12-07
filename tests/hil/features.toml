@@ -122,7 +122,7 @@ manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for norma
 [feature.mic_auto]
 switch = "MIC_AUTO"
 spec = "docs/spec/radio-features.md"
-source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/audio/tx_meter.c", "core/ui/ui_svc_radio.c", "core/radio/radio_sm.c", "platform/hrc7000/audio_pcm.c"]
+source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/ui/ui_svc_radio.c", "core/radio/radio_sm.c", "platform/hrc7000/audio_pcm.c"]
 manual = "Mic input auto On, Reset mic level. DMR: send 10 s of steady car cabin noise alone. Mic input stays at its current step. Speak quietly over the noise and check that it can step up. Speak loudly and check that it steps down. The learned step stays after power-off. FM: the next transmission starts at the learned step. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."
 
 [feature.audio_agc_on_update]
@@ -393,6 +393,13 @@ source = ["core/clock", "core/position/position.c", "core/radio/radio_task.c", "
 requires = "GPS"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_screens.c", "core/ui/ui_app.c"]
+
+[feature.gps_fix_beep]
+requires = "GPS"
+hardware = "a GPS receiver and speaker"
+spec = "docs/spec/position.md"
+source = ["core/position/position.c", "core/radio/beep.c", "core/radio/radio_sm.c"]
+manual = "Turn on Settings > Location > Fix beep. Power on outdoors and listen for one beep at the first fix. Turn GPS off and on and wait for a new fix. Verify silence. Turn Fix beep off, restart and verify silence at the first fix."
 
 # The position service: built for GPS, APRS, DMR_LRRP or DMR_GPS, so it has no switch of its own
 [feature.position]

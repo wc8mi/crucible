@@ -516,8 +516,9 @@ uses the board's baseline ADC gain and derives a software gain from the measured
 The local P25 diagnostic follows the same rules with its own AGC setting. The AMBE PCM calibration applies only
 to AMBE. The ADC gain must remain low enough to avoid clipping before software can measure the samples.
 
-The debug link exposes the requested AMBE software gain (`voice.mic_pcm_db`), input and encoder peaks
-(`voice.tx_mic_peak voice.tx_enc_peak`), lowest gain in dB (`voice.tx_mic_low_db`). The separate `dmr_tx_audio` view exposes the last actual Q16 gain
+The debug link exposes the requested AMBE software gain (`voice.mic_pcm_db`), encoder peak
+(`voice.tx_enc_peak`) and lowest gain in dB (`voice.tx_mic_low_db`). A bench build with `CONFIG_AUDIO_PROBE` also
+reports the mic input peak and signal statistics. The separate `dmr_tx_audio` view exposes the last actual Q16 gain
 (`voice.tx_gain_q16`), peak-limited block count (`voice.tx_limited_blocks`) and limiter availability
 (`voice.mic_limiter`). A peak-limited block means the
 peak ceiling reduced the requested gain, rather than ordinary recovery or RMS attenuation.
@@ -580,7 +581,7 @@ step 0. A saved manual input step stays in force.
 
 **Mic input auto** (optional `CONFIG_MIC_AUTO`, requires `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
 Mic input auto, On by default, learns the Mic input step while the radio transmits (`core/audio/mic_auto.h`). Each
-digital voice path feeds it the raw mic block through `tx_meter_block`, before any software gain. FM sends no voice
+digital voice path feeds it the raw mic block through `mic_auto_block`, before any software gain. FM sends no voice
 stream, so in FM transmit the radio task feeds it the board's measurement instead (`hal_radio_t.fm_mic_level`, below):
 
 | Event | Action |
@@ -609,7 +610,7 @@ on the scale of the digital paths' PCM. The radio task reads it each `RADIO_FM_M
 PCM path block) while an FM channel transmits and feeds `mic_auto_level`: the same loop, constants and time base as
 the PCM. The first reading of a transmission only starts the board's meter. Readings taken while a tone is on the air
 (the 1750 Hz burst, the roger beep, DTMF, AFSK) are dropped, since a tone can reach the same input. A board without the
-hook holds the loop in FM; the TX audio levels line stays digital only. Which boards give it: the hardware pages.
+hook holds the loop in FM. The hardware pages list which boards provide the hook.
 
 With
 Auto on, Mic input is dimmed ("Mic input auto sets the level"). Settings > My radio shows the step in force and the
@@ -624,12 +625,7 @@ transmitting radio's TX level until the receiver reads the level wanted, then sw
 `dmr_tx_audio` view shows `voice.tx_profile`, `voice.tx_target_rms`, `voice.tx_target_dmr` and
 `voice.tx_target_ysf`.
 
-**TX audio levels.** With Settings > Display > RX audio levels on, a digital transmission (DMR, P25, NXDN, YSF, M17)
-shows one line in place of the time left: `Mic -18 > -30 dBFS`, the mic before the TX leveler and the encoder's
-input after it, and `CLIP` once a mic block reached 32000 (`TX_METER_CLIP`) in this transmission. The levels are
-speech levels averaged as the receive row's are ([rx-agc.md](rx-agc.md)); pauses don't lower them. Each voice path
-feeds `core/audio/tx_meter.h` one block at a time. With the receiving radio's row this closes the loop: step the TX
-level until the receiver's input figure reads the level wanted, and lower Mic input while CLIP shows.
+Use Mic test to check the mic input level and clipping before transmitting. The transmit screen shows call timing.
 
 The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the
 next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). On an HR_C6000 radio the
@@ -814,6 +810,7 @@ The ID is 4 hex digits. There are no names for IDs yet. Untested on a radio.
 | emergency | 1500 / 900 Hz warble, 6 x 160 ms | someone's emergency heard (alarm or emergency call), if the emergency setting's tone is on (Settings > Sound > Emergency tone, `dmr-emergency.md`) |
 | message | 1000, 1300, 1700 Hz rising, 60-90 ms each | a text message arrived: the UI asks for it (`radio_req_beep(BEEP_MESSAGE)`) when Settings > Sound > Message tone is on |
 | system back | 1000 Hz, 1400 Hz, 60 ms each | a trunked system found again from its fallback channel ([dmr-trunking.md](dmr-trunking.md) 12.5) |
+| GPS fix | 1200 Hz for 45 ms, 30 ms silence, then 1800 Hz for 80 ms | the first receiver fix after power-on, with Settings > Location > Fix beep on. Plays on the speaker when the radio is idle. See [Position](position.md#4-the-board-gpss-state-and-satellites) |
 | call alert | 1400 / 1100 Hz trill, 40 ms steps, twice with 200 ms between (680 ms) | DMR: a call alert received: the UI asks for the ring (`radio_req_beep(BEEP_CALL_ALERT)`) with the banner; also every 2 s while a Tier III individual call rings this radio ([dmr-trunking.md](dmr-trunking.md)). No setting of its own: only Tone volume 0 (or a volume of 0, where beeps follow the volume) silences the ring, so a setting meant for messages never hides a page |
 | sweep | 400 ms silence, then 150 Hz to 3.8 kHz over 4 s, phase continuous | the speaker test, from the debug link only (op 22, which can delay it); `test_speaker_sweep` measures the speaker's response and whether the audio path plays it whole |
 

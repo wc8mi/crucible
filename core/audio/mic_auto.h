@@ -19,7 +19,7 @@
 
 #define MIC_AUTO_TARGET_DB	(-25)	// speech RMS at the mic input, dBFS
 #define MIC_AUTO_SPEECH_DB	(-48)	// minimum RMS for speech tracking
-#define MIC_AUTO_CLIP		32000u	// a sample at or above this reached the rail (TX_METER_CLIP)
+#define MIC_AUTO_CLIP		32000u	// a sample at or above this reached the ADC rail
 #define MIC_AUTO_PEAK		23170u	// -3 dBFS peak, leaving room before clipping
 #define MIC_AUTO_PEAK_MS	40u	// ignore an isolated block below the clip threshold
 #define MIC_AUTO_PEAK_GAP_MS	60u	// give the radio task time to apply each reduction

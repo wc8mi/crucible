@@ -9,7 +9,7 @@
 #include "dsp/fxp.h"
 #include "dsp/mic_gain.h"
 #include "dsp/tx_level.h"
-#include "audio/tx_meter.h"
+#include "audio/mic_auto.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -448,6 +448,7 @@ static void rx_block(int16_t *spk)
 	}
 }
 
+#if CONFIG_AUDIO_PROBE
 // The mic statistics (ambe_voice_stats_t.tx_mic_*): histograms of the blocks' levels and zero crossings, the audio
 // callback only
 #define MIC_LEVEL_BINS	32u	// floor(log2(mean square)): 3 dB a bin
@@ -513,6 +514,7 @@ static void mic_stats(const int16_t *mic)
 	stats.tx_mic_spread_db = 3u * (loud - hist_at(mic_level_hist, MIC_LEVEL_BINS, n, 100u));
 	stats.tx_mic_zc = 8u * hist_at(mic_zc_hist, MIC_ZC_BINS, n, 500u) + 4u;
 }
+#endif
 
 #if CONFIG_TX_MIC_LIMITER
 static uint16_t tx_target_of(uint8_t profile)
@@ -530,13 +532,16 @@ static void tx_block(const int16_t *mic)
 	}
 	if (seq != cb_tx_seq) {
 		cb_tx_seq = seq;
+#if CONFIG_AUDIO_PROBE
 		stats.tx_mic_level_db = stats.tx_mic_spread_db = stats.tx_mic_zc = stats.tx_mic_blocks = 0;
+		stats.tx_mic_peak = 0;
+#endif
 		if (voc_ok()) {
 			voc->reset();	// fresh encoder: the first frame of a transmission
 		}
-		stats.tx_mic_peak = stats.tx_enc_peak = stats.tx_limited_blocks = 0;
+		stats.tx_enc_peak = stats.tx_limited_blocks = 0;
 		stats.tx_mic_muted = 0;
-		tx_meter_begin();
+		mic_auto_begin();
 		uint16_t gain_q8 = LOAD(mic_gain_q8);
 		stats.tx_gain_q16 = (uint32_t)gain_q8 << 8;
 #if CONFIG_TX_MIC_LIMITER
@@ -550,7 +555,6 @@ static void tx_block(const int16_t *mic)
 		dc_block_reset(&mic_dc);
 #endif
 	}
-	mic_stats(mic);	// the board's samples, before the gain scaling
 	// Options change only between frames, in this task, so both halves of a frame see the same ones
 	uint32_t opts = LOAD(enc_opts);
 #if CONFIG_TX_MIC_LIMITER
@@ -565,10 +569,13 @@ static void tx_block(const int16_t *mic)
 		cb_enc_opts = opts;
 		cb_enc_opts_set = true;
 	}
+#if CONFIG_AUDIO_PROBE
+	mic_stats(mic);
 	uint16_t mic_peak = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, false).peak;
 	if (mic_peak > stats.tx_mic_peak) {
 		stats.tx_mic_peak = mic_peak;
 	}
+#endif
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
 	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal
@@ -592,7 +599,7 @@ static void tx_block(const int16_t *mic)
 		// were, so the speech after the beep starts at the gain it had before it
 		enc_peak = 0;
 	} else {
-		const int16_t *raw = mic;	// the call screen's TX levels: before and after the gain (tx_meter.h)
+		mic_auto_block(mic, AUDIO_BLOCK_SAMPLES);
 #if CONFIG_TX_DC_BLOCK
 		// A board's mic can carry a steady offset (a thousand counts and more): the leveler would take it for speech
 		// level and the manual gain would multiply it, so it goes before both. Only the mic's own blocks feed the
@@ -623,7 +630,6 @@ static void tx_block(const int16_t *mic)
 		}
 		enc_peak = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, false).peak;
 #endif
-		tx_meter_block(raw, mic, AUDIO_BLOCK_SAMPLES);
 	}
 	if (enc_peak > stats.tx_enc_peak) {
 		stats.tx_enc_peak = enc_peak;

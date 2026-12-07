@@ -18,7 +18,6 @@
 #include "audio/rx_agc.h"
 #include "radio/digital_agc.h"	// the RX AGC choice in force (Digital AGC)
 #include "radio/scan.h"
-#include "audio/tx_meter.h"
 #include "ui_signal.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_DMR_TRUNK
@@ -2371,30 +2370,6 @@ static void rx_audio_text(rx_agc_mode_t mode, char *buf, size_t len)
 	}
 	sb_str(&b, " dBFS");
 }
-// A digital transmission's levels, with RX audio levels on: "Mic -18 > -30 dBFS", the mic before the TX leveler
-// and the encoder's input after it, and CLIP once the mic reached the ADC's rail in this transmission
-static bool tx_audio_text(const radio_view_t *v, char *buf, size_t len)
-{
-	if (!rx_audio_levels() || v->ch.mode == RADIO_MODE_FM || sending_data(v))
-		return false;
-	tx_meter_view_t m;
-	tx_meter_view(&m);
-	sbuf_t b;
-	sb_init(&b, buf, len);
-	sb_str(&b, TR(CALL_LABEL_TX_MIC, "Mic "));
-	if (m.valid) {
-		sb_i32(&b, m.mic_dbfs);
-		sb_str(&b, " > ");
-		sb_i32(&b, m.enc_dbfs);
-	} else {
-		sb_str(&b, "-- > --");
-	}
-	sb_str(&b, " dBFS");
-	if (m.clipped != 0)
-		sb_str(&b, TR(CALL_STATE_TX_CLIP, " CLIP"));
-	return true;
-}
-
 bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 {
 	rx_agc_mode_t agc;
@@ -2610,10 +2585,6 @@ static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const
 		if (d->privacy)
 			sb_str(&b, " ENC");
 		y = call_line(L->small, y, buf, ui_col.dim);
-#if CONFIG_RX_AGC
-		if (tx_audio_text(v, buf, sizeof buf))
-			y = call_line(L->small, y, buf, ui_col.dim);
-#endif
 		sb_init(&b, buf, sizeof buf);
 		sb_mmss(&b, v->tx_elapsed_ms / 1000u);
 		if (v->tot_s) {
@@ -3212,12 +3183,6 @@ static __attribute__((noinline)) void activity_other(const radio_view_t *v, cons
 				gfx_text(sm, 0, y2, buf, ui_col.fg);
 				break;
 			}
-#if CONFIG_RX_AGC
-			if (tx_audio_text(v, buf, sizeof buf)) {	// the levels in place of the time left
-				gfx_text(sm, 0, y2, buf, ui_col.dim);
-				break;
-			}
-#endif
 			if (v->tot_s) {
 				uint32_t el = v->tx_elapsed_ms / 1000u;
 				sb_mmss(&b, el < v->tot_s ? v->tot_s - el : 0);
