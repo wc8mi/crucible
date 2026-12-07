@@ -305,7 +305,7 @@ embedded LC fragments correctly is unverified; follow the datasheet.
 | 21:20 | cach_lcss | CACH LCSS |
 | 19 | current_rx_slot | slot number |
 | 18 | save_soft_finish | soft information stored |
-| 17 | pi | privacy indicator of the received voice burst |
+| 17 | pi | EMB pre-emption and power control indicator of the received voice burst |
 | 16:15 | lcss | voice burst LCSS |
 | 14:12 | current_voice_burst | voice burst number, **1–6 = A–F** (0 when not voice) |
 | 11:8 | data_type | slot type data type |
@@ -706,7 +706,11 @@ terminator (a MOTOTRBO portable's link ACK to confirmed data), and a receive set
 synthesizer, receive) misses it. The radio core ends a DMR transmission through `hal_radio_t.dmr_tx_end`, which the
 glue implements (`hrc_dmr_tx_end`): when the last burst's switch put the RF back to receive, the board's `tx_end`
 (`hrc_dmr_board_t`) ends the transmission and leaves the RF as it is if it is on the last `rx()` settings (frequency,
-trim, awake). Otherwise, and on a board without `tx_end`, the core calls `tx_off()` (`gotchas.md` 3.14).
+trim, awake). On the FD6818 path, the board checks the last programmed RF state and 10 Hz synthesizer word after it
+disarms burst keying. If they differ from RX at the requested trim-adjusted frequency, it runs the full receive
+sequence with the PA off. An interrupted burst can leave TX or idle selected. A cross-band split can leave RX on the
+word set with the TX band's trim. The cache reports what the driver programmed. If the modem glue declines the
+shortcut or the board has no end hook, the core calls `tx_off()` (`gotchas.md` 3.14).
 
 On the SDR bench (an MS simulator answering a confirmed packet with MS sync, 4-6 sends per case):
 

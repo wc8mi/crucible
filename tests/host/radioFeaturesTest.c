@@ -3806,15 +3806,51 @@ static void test_bcl_inhibit(void)
 	req(RREQ_PTT, 0);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
 	run(100);
-	// Another refusal still has its tone
+	// The squelch holds open a little above the line it opens at. A reception whose last noise reading is in
+	// between is still a busy channel
+	hw.sig[0].hz = 146520000;
+	run(100);
+	hw.sig[0].noise = (uint8_t)(radio_sm_squelch_open_below(sm.view.squelch) + 1);
+	run(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == 0 && hw.audio);
+	run(100);
+	beep_get_stats(&b1);
+	CHECK(hw.audio && b1.played == b0.played);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].hz = 0;
+	hw.sig[0].noise = 30;
+	run(300);
+	CHECK(sm.view.state == RS_IDLE);
+	// Squelch level 0 is always open: it is no sign of a carrier, the noise reading alone decides
+	uint8_t sq = sm.view.squelch;
+	int keyed = hw.tx_calls;
+	req(RREQ_SQUELCH, -9);
+	run(100);
+	CHECK(sm.view.squelch == 0 && sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_SQUELCH, sq);
+	run(300);
+	CHECK(sm.view.squelch == sq && sm.view.state == RS_IDLE);
+	// Inhibit takes priority even when carrier lockout would refuse an active reception
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	CHECK(sm.view.state == RS_RX);
 	settings(set_inhibit);
 	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
-	CHECK(sm.view.tx_deny == TXDENY_INHIBIT);
+	CHECK(sm.view.tx_deny == TXDENY_INHIBIT && hw.tx_calls == keyed + 1);
 	run(50);
 	beep_get_stats(&b1);
 	CHECK(b1.played > b0.played);
 	req(RREQ_PTT, 0);
+	hw.sig[0].hz = 0;
 	run(600);
 	settings(clear_inhibit);
 	req(RREQ_PTT, 1);
@@ -3840,7 +3876,7 @@ static void test_bcl_inhibit(void)
 	CHECK(sm.view.state == RS_TX);
 	req(RREQ_PTT, 0);
 	hw.sig[0].hz = 0;
-	// Carrier mode on a channel without tone and wrong-tone mode on it: no tone, no lockout
+	// Wrong-tone lockout allows PTT on a channel with no receive tone
 	req(RREQ_ZONE_POS, 0);
 	signal_on(0, 146520000, 30, no_tone);
 	run(100);
@@ -3855,6 +3891,41 @@ static void test_bcl_inhibit(void)
 	req(RREQ_PTT, 0);
 }
 
+static void test_bcl_open_channel(void)
+{
+	start();
+	chans[2].squelch = CODEPLUG_SQUELCH_OPEN;
+	chans[2].rx_tone = no_tone;
+	req(RREQ_ZONE_POS, 1);
+	uint8_t line = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	signal_on(0, 146940000, line - 1, no_tone);
+	run(100);
+	CHECK(sm.view.squelch == 0 && sm.view.state == RS_RX && hw.audio);
+	req(RREQ_PTT, 1);	// BCL Off allows a transmission even with a carrier
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	run(600);
+
+	settings(set_bcl_carrier);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	hw.sig[0].noise = line;	// Open alone is not carrier. The default threshold excludes equality
+	run(100);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 2);
+	req(RREQ_PTT, 0);
+
+	chans[5].rx_only = true;
+	req(RREQ_ZONE_POS, 4);
+	signal_on(0, 145500000, 30, no_tone);
+	run(100);
+	CHECK(sm.view.state == RS_RX && sm.view.ch.rx_only);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == 2);
+	req(RREQ_PTT, 0);
+}
+
 // The test TX limit (tx_limit.h): block refuses PTT as the inhibit does, a list lets only its frequencies key, off is
 // no limit; the inhibit setting is never touched
 static void test_tx_limit(void)
@@ -3863,6 +3934,10 @@ static void test_tx_limit(void)
 	static const uint32_t pos0[] = { 146520000 }, many[TX_LIMIT_MAX + 1] = { 0 };
 	tx_limit_info_t l;
 	start();
+	settings(set_bcl_carrier);
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	CHECK(sm.view.state == RS_RX);
 	CHECK(tx_limit_set(true, NULL, 0));
 	tx_limit_get(&l, NULL, 0);
 	uint32_t refused = l.refused;
@@ -3873,6 +3948,8 @@ static void test_tx_limit(void)
 	CHECK(l.refused == refused + 1 && l.last_hz == 146520000);	// a refused PTT counts
 	req(RREQ_PTT, 0);
 	CHECK(!sm.set.tx_inhibit);
+	hw.sig[0].hz = 0;
+	run(300);
 	CHECK(tx_limit_set(false, pos0, 1));
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX && hw.tx_hz == 146520000);
@@ -5879,6 +5956,7 @@ int main(void)
 	test_beep_volume_cap();
 	test_beep_knob_cap();
 	test_bcl_inhibit();
+	test_bcl_open_channel();
 	test_dmr_busy_quiet();
 	test_rx_open();
 	test_tx_limit();

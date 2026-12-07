@@ -47,7 +47,10 @@ const dmr_call_view_t *dmr_call_view(void)
 	return &call;
 }
 
-void dmr_call_get_stats(dmr_call_stats_t *s) { memset(s, 0, sizeof(*s)); }
+void dmr_call_get_stats(dmr_call_stats_t *s)
+{
+	*s = (dmr_call_stats_t){ .rx_index_jumps = UINT32_MAX };
+}
 void dmr_call_reset_stats(void) {}
 void dmr_call_tx_alias(char out[DMR_TA_TEXT_MAX + 1])
 {
@@ -105,6 +108,7 @@ int main(void)
 #if CONFIG_TX_MIC_LIMITER
 	CHECK(strstr(text, "voice.tx_target_dmr=3277\nvoice.tx_target_ysf=2068\n") != NULL);
 #endif
+	CHECK(strstr(text, "call.rx_index_jumps=4294967295\n") != NULL);
 	printf("dmrViewTest: dmr %zu bytes, dmr_tx_audio %zu bytes, %d failures\n", dmr_size, t.len, failures);
 	return failures != 0;
 }

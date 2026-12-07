@@ -75,8 +75,12 @@ The backlight also comes on for what needs you:
 ## Battery saver
 
 **Settings > Power saving > Battery saver** puts the receiver to sleep on an idle FM channel. After 10 s without activity the
-receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully. It is off
-by default.
+receiver sleeps and wakes for 100 ms at a time to listen. It is off by default.
+
+A carrier heard during a listening window keeps the receiver awake so it can check the channel's RX tone. With
+squelch set to Open, the saver uses the default squelch level to detect a carrier. A weaker call can be missed
+while the receiver is cycling. A carrier with the wrong tone or no tone keeps the receiver awake with the speaker
+muted and can use more battery. The idle delay starts again when the carrier clears.
 
 These stop the battery saver:
 
