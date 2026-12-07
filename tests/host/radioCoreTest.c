@@ -1143,6 +1143,82 @@ static void test_satellite_quiet_before_aos_open_channel(void)
 	setup_codeplug();
 }
 
+// A satellite override can open the FM squelch while the underlying level is tight.
+static void test_bcl_satellite_open(void)
+{
+	setup_codeplug();
+	start();
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_SQUELCH, RADIO_SQUELCH_MAX);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_MAX);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	poll_for(3 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.satellite_view.squelch == 0);
+
+	int keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1);
+	req(RREQ_PTT, 0);
+	poll_for(10 * RADIO_POLL_MS);
+
+	uint8_t noise = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) - 1;
+	CHECK(noise >= radio_sm_squelch_open_below(sm.view.squelch));
+	rx_signal(noise, true);
+	poll_for(3 * RADIO_POLL_MS);
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == keyed);
+	CHECK(hw.audio);
+	req(RREQ_PTT, 0);
+}
+
+// Conversely, a numbered pass level can take effect over a stored Open level.
+static void test_bcl_satellite_held(void)
+{
+	setup_codeplug();
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	sat_squelch_setting(3);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.squelch == 0 && sm.satellite_view.squelch == 3);
+	rx_signal(30, true);
+	poll_for(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	rx_signal(radio_sm_squelch_open_below(3) + 1, true);
+	poll_for(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	int keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == keyed);
+	CHECK(hw.audio);
+	req(RREQ_PTT, 0);
+}
+
+// A tighter pass may leave the receiver idle at a noise level that the stored threshold calls busy.
+static void test_bcl_satellite_idle(void)
+{
+	setup_codeplug();
+	start();
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	sat_squelch_setting(RADIO_SQUELCH_MAX);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	uint8_t noise = radio_sm_squelch_open_below(RADIO_SQUELCH_MAX);
+	CHECK(noise < radio_sm_squelch_open_below(sm.view.squelch));
+	rx_signal(noise, true);
+	poll_for(100);
+	CHECK(sm.view.state == RS_IDLE && sm.satellite_view.squelch == RADIO_SQUELCH_MAX);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+}
+
 // Quiet before AOS, the choices around it (#334 review): a squelch opened before the session is not a choice made in
 // it (stays quiet); Open set during the session, here in the VFO, is (opens); stopping mid-wait gives the channel's
 // own Open back; with no tracking (no GPS fix, old TLE, out of band) the radio is quiet too, and Monitor opens it.
@@ -1714,6 +1790,12 @@ static void test_satellite_listen_only_refuses_ptt(void)
 	radio_sm_satellite_update(&sm, true, 1u, 3u, 145880000u, 0u, 0u,
 				 true, 145880010u, 0u, 10, 0, now);
 	CHECK(sm.satellite_view.tracking && sm.view.ch.rx_hz == 145880010u && sm.view.ch.tx_hz == 0u);
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	rx_signal(30, true);
+	poll_for(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
 	int tx_calls = hw.tx_calls;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == tx_calls);
@@ -16880,6 +16962,9 @@ int main(void)
 	test_satellite_override();
 	test_satellite_pass_retunes();
 	test_satellite_pass_squelch();
+	test_bcl_satellite_open();
+	test_bcl_satellite_held();
+	test_bcl_satellite_idle();
 	test_satellite_quiet_before_aos_open_channel();
 	test_satellite_quiet_before_aos_choices();
 	test_satellite_quiet_before_aos_retunes();
