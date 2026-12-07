@@ -1,0 +1,64 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+
+# 0.10.0 upstream sync review
+
+This is the review list for the upstream sync. Critical items have a concrete correctness, safety, or compatibility reason to investigate first. Maybe items need evidence or a release decision. Skip items have no standalone port planned. PR status and reference ranges reflect the review snapshot.
+
+| Source | What was reviewed |
+| --- | --- |
+| Crucible | The last RadioFoundry commit already in the release ancestry was `72242ab0c`. The downstream check used [`add28b63a`](https://github.com/wc8mi/crucible/commit/add28b63aa2d3145852fe9d4ed1210558e01814c). |
+| RadioFoundry | Six commits since the last check at [`352a320e4…a4b7d594f`](https://github.com/RadioFoundry/RadioFoundry/compare/352a320e4...a4b7d594f), plus seven earlier commits after the last synced point at [`72242ab0c…352a320e4`](https://github.com/RadioFoundry/RadioFoundry/compare/72242ab0c...352a320e4). |
+| DM32-nxdn-p25 | 37 commits since the last check at [`a04699171…6a459d9fe`](https://github.com/donttellmeimcute/DM32-nxdn-p25/compare/a04699171...6a459d9fe). |
+
+## Critical
+
+| Change | Why review it first |
+| --- | --- |
+| Fail closed on missing or invalid CSV TX frequency | Reproduced on the Crucible baseline. With RX at 145.500 MHz, a missing or invalid TX produced a TX-enabled channel at 446.00625 MHz. A missing TX header produced no warning. A valid explicit TX imported correctly. [RadioFoundry #1506, open](https://github.com/RadioFoundry/RadioFoundry/pull/1506) |
+| Reject noise on the shared serial and PTT line | Spurious PTT is a transmit risk. Check the DM-32 and DB25-D paths and the shared DM-36 code. [RadioFoundry #1525, open](https://github.com/RadioFoundry/RadioFoundry/pull/1525) |
+| Busy channel lockout | Evaluate TX permission while the receive squelch still reflects the busy channel. Exercise the open-squelch PTT path in the downstream test. [RadioFoundry #1372, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1372) |
+| DMR clear speech dropouts | Both relevant paths currently use the burst PI field as a privacy indication. Check the proposed fix and verify clear and private RX. Track the separate out-of-order burst trace independently. Some parts of that fork patch still need field evidence. [RadioFoundry #1524, open](https://github.com/RadioFoundry/RadioFoundry/pull/1524), [fork #163, open](https://github.com/donttellmeimcute/DM32-nxdn-p25/pull/163) |
+| Restore RF receive setup after split-frequency PTT | Crucible has the same shortcut in the return-to-RX path. Isolate the RF restoration hunk and check RX frequency and audio after PTT release. [Fork `e0315a15c`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/e0315a15c) |
+| Battery saver with RX tone squelch | The upstream report has a bench reproduction. Verify the tone-squelch and saver interaction on the shared path. [RadioFoundry #1432, open](https://github.com/RadioFoundry/RadioFoundry/pull/1432) |
+| Fixed debug-link view numbering | Upstream assigns `dmrip` to 40, which Crucible uses for `power`. Preserve every released Crucible view number, including `dmrip=48` and `roam_extra=49` from u153. Check feature-off responses and host readers. [RadioFoundry #1491, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1491), [Crucible debug-link spec at the baseline](../spec/debuglink.md) |
+
+## Maybe
+
+| Change | What would settle it |
+| --- | --- |
+| DMR TX reset under serial load | Compare downstream reset signatures with the upstream failure and the proposed diagnostics. [RadioFoundry #1439, open](https://github.com/RadioFoundry/RadioFoundry/pull/1439), [#1528, open](https://github.com/RadioFoundry/RadioFoundry/pull/1528) |
+| RF-B modem drive and VHF squelch | Measure each RF variant. The Crucible `B2F8` variant can overdrive at a lower setting than the proposed `B2FF` level. [Fork `1314b25da`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/1314b25da), [RadioFoundry #909, open](https://github.com/RadioFoundry/RadioFoundry/pull/909) |
+| Physical FM mic mute during DTMF | Check transmitted tone quality, mic leakage, and restoration after each digit. [Fork `b5a52b9c7`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/b5a52b9c7) |
+| Stock codeplug reads beyond 84 channels | Verify the inferred layout using real data, with attention to contacts, zones, and bounds. [RadioFoundry #1511, open](https://github.com/RadioFoundry/RadioFoundry/pull/1511) |
+| Browser DFU backup and MD-UV380 5 W/10 W handling | Verify the current flasher's behavior and representative hardware before adopting either change. [RadioFoundry #1479, open](https://github.com/RadioFoundry/RadioFoundry/pull/1479), [#1541, open](https://github.com/RadioFoundry/RadioFoundry/pull/1541) |
+| P25 NAC and TX fields in CSV, and codeplug identity with built-in channels | Check CSV round-tripping and compare identity reads against the downstream loader. [Fork `1314b25da`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/1314b25da), [`30d365c00`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/30d365c00) |
+| Satellite Doppler and GPS/APRS fixes | Prioritize the observer's Earth-rotation contribution to Doppler, then reproduce stale GPS and APRS long-uptime behavior. [RadioFoundry #1371, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1371), [#1505, open](https://github.com/RadioFoundry/RadioFoundry/pull/1505), [#1504, open](https://github.com/RadioFoundry/RadioFoundry/pull/1504) |
+| Talkaround/Reverse and power UI | Decide whether the combined key and three-choice power menu fit Crucible. Check that the power warning accurately describes the setting. [RadioFoundry #1234, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1234), [#1443, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1443), [#1388, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1388) |
+| HR_C6000 mic gain guard and Italian maximal build | Check the uninitialized modem path and revisit the language exclusion only if the Crucible build exceeds its flash budget. [RadioFoundry #1399, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1399), [#1458, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1458) |
+| Frequency scan and FM Morse | Field-test band traversal, original VFO split restoration, and Morse audio decoding. [Fork `7dbaf9043`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/7dbaf9043), [`46a4e9c33`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/46a4e9c33) |
+| YSF station identity and optional position | Review framing and keep position opt-in. Handle hotspot deviation under the existing Crucible policy. [Fork `bbe82114b`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/bbe82114b) |
+| Faster LCD updates | Measure display latency and verify the affected boards before relying on timing changes. [Fork #212, open](https://github.com/donttellmeimcute/DM32-nxdn-p25/pull/212) |
+| C-SKY arm64 Docker and transport/softmodem internals | Try the native Docker build against the failure seen during u153. Check USB FIFO defaults and the DMR TX queue overlay during merge. [RadioFoundry #1395, open](https://github.com/RadioFoundry/RadioFoundry/pull/1395), [#1400, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1400), [#1442, merged](https://github.com/RadioFoundry/RadioFoundry/pull/1442) |
+| RX counters, compact Last Heard, and digital EQ | Review if there is a downstream diagnostic, display, or audio need. [Fork `23fbc9923`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/23fbc9923), [`f342ebc7d`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/f342ebc7d), [`db3d9abc5`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/db3d9abc5) |
+
+## Skip
+
+| Change | Disposition |
+| --- | --- |
+| DM-32UV 500 mW and fast same-ID simplex parrot | Already shipped in Crucible. Check for regressions during the sync. [Crucible #348](https://github.com/wc8mi/crucible/pull/348), [RadioFoundry #1452](https://github.com/RadioFoundry/RadioFoundry/pull/1452), [#1275](https://github.com/RadioFoundry/RadioFoundry/pull/1275), [fork `9256c4530`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/9256c4530) |
+| DM-36 offline CPS board catalog | Redundant with downstream board identification. [Fork `5d86423d4`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/5d86423d4) |
+| Trunking and passive discovery | Skip standalone Tier III TX, NXDN Type-C, P25 trunking backup, and AUTO grants, mappings, and editor changes. [Fork `46a1338e4`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/46a1338e4), [`a0bae490e`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/a0bae490e), [`e76073eb0`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/e76073eb0), [`07e7b334d`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/07e7b334d), [`64855aacd`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/64855aacd), [`6a459d9fe`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/6a459d9fe) |
+| Fork D-STAR TX EQ, CPS keys and PIN, and theme cloning | Leave these out of the sync scope. [Fork `da4d7d082`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/da4d7d082), [`d0ba4777d`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/d0ba4777d), [`31479366e`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/31479366e) |
+| Rig control demo and upstream board port status | Let these come through the RadioFoundry merge where applicable. [RadioFoundry #1083](https://github.com/RadioFoundry/RadioFoundry/pull/1083), [#1462](https://github.com/RadioFoundry/RadioFoundry/pull/1462) |
+| Fork YSF hotspot deviation changes | Keep Crucible's hotspot deviation policy. [Fork `cb302f905`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/cb302f905), [`f95ac5d0b`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/f95ac5d0b), [`aad38e351`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/aad38e351) |
+| MD-UV380 wider TX | Leave this proposal out pending measurements. [RadioFoundry #1539, open](https://github.com/RadioFoundry/RadioFoundry/pull/1539) |
+
+## Review checkpoints
+
+- [ ] Confirm the RadioFoundry merge point and recheck open upstream PRs before choosing patches.
+- [ ] Review the critical rows and split any accepted ports into testable PRs. Preserve upstream license headers and add credit for imported code.
+- [ ] Check debug-link numbering, feature-off behavior, and host tools against released Crucible builds.
+- [ ] Decide the Maybe items and record any changes to the Skip list.
+- [ ] Forward-merge landed 0.9.1 fixes into 0.10.0. Run host tests and the firmware matrix for the resulting sync, then record owner bench checks for RF-path changes.
+- [ ] Forward-merge the reviewed sync into 0.11.0, then into 0.12.0.
