@@ -5,9 +5,23 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.9.0.
+v0.9.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## Unreleased
+
+- **FM scan with CTCSS.** The software tone decoder starts from the receiver's ADC bias after a retune. This
+  fixes an MD-9600 scan miss reproduced with a 151.4 Hz receive tone.
+
+## v0.9.1, December 7, 2026
+
+- **Digital transmit stability.** Microphone analysis and the live meter run in **Mic test**. Digital TX AGC
+  continues to feed the voice encoder. This change addresses a reboot reported during DMR transmit on the DM-36.
+- **GPS first-fix beep** (Regula u147). Turn on **Settings > Location > Fix beep** on a GPS-equipped radio to hear
+  one tone at the first valid fix after power-on. The tone waits until the radio is idle. The setting defaults to Off.
+- **Satellite position marker** (Regula u154). The MD-9600's monochrome satellite plot uses a larger diamond
+  with a clear edge so the current position stands out over the predicted track and grid.
 
 ## v0.9.0, December 6, 2026
 
