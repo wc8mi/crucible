@@ -1099,7 +1099,7 @@ test("WebUSB classifies only selected DFU alternate zero and retries missing evi
 test("Version, Backup and Write reach DFU class traffic only for a confirmed model in the intended mode", async () => {
 	const source = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const fn = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
-	const page = async (device, selected, confirm, action, beforeWrite = null, { sessions = new WeakMap(), backupOk = false } = {}) => {
+	const page = async (device, selected, confirm, action, beforeWrite = null, { sessions = new WeakMap(), needsRestart = new WeakSet(), backupOk = false, didRestart = true } = {}) => {
 		const buttons = new Map(), confirms = [];
 		const S = { board: fb.boards[selected], radio: { name: selected, flash: { bootloader: [] } }, fakeRadio: null,
 			forward: (btn) => { S.action = btn; }, data: { site: {} } };
@@ -1109,14 +1109,17 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			return { isConnected: true, childNodes: [], append: noop, replaceChildren: noop };
 		};
 		const call = (tr) => tr.in(3, 6);
-		const env = { S, h, deviceKind, Guard, BOOTLOADER: "bootloader", dfuSessions: sessions,
+		const env = { S, h, deviceKind, Guard, BOOTLOADER: "bootloader", dfuSessions: sessions, dfuRestartNeeded: needsRestart,
 			t: (key, args) => args?.radio ?? key, tOr: (key) => key, HOME: "/", UnknownDfuModeError,
 			notice: h, errorNotice: h, diag: { note: noop }, errorText: () => "", onWindows: () => false,
 			progressBar: () => ({ el: h(), set: noop }), logBox: () => ({ el: h(), add: noop }),
 			withPicture: h, planTable: h, getKey: noop, manualKitLine: h, helpLink: h, stillOriginal: () => false,
 			button: (key, click) => { const btn = { click }; buttons.set(key, btn); return btn; },
 			connectDfu: (board, opts) => WebUsbTransport.open(device, board, opts),
-			window: { confirm: (radio) => { confirms.push(radio); return confirm; } },
+			window: { confirm: (prompt) => {
+				confirms.push(prompt);
+				return prompt === "flash.dfu.confirm_restart" ? didRestart : confirm;
+			} },
 			readDfuInfo: async (tr) => { await call(tr); return { version: null }; },
 			choiceFor: () => null, spiSeconds: () => 1, AbortController,
 			readOriginal: async (tr) => {
@@ -1207,19 +1210,23 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 	assert.ok(handedOff.calls.includes("write from program"));
 
 	const failed = dfuDevice();
-	const failedSession = { sessions: new WeakMap() };
+	const failedSession = { sessions: new WeakMap(), needsRestart: new WeakSet(), didRestart: false };
 	await page(failed, "md9600", true, "backup", null, failedSession);
 	await page(failed, "md9600", true, "backup", null, failedSession);
 	await page(failed, "md9600", true, "write", null, failedSession);
 	assert.equal(failed.calls.filter((c) => c === "class").length, 1, "failed transfer invalidates retries on the same loader");
+	const stockSession = { sessions: new WeakMap(), needsRestart: new WeakSet() };
 	const failedStock = dfuDevice({ actual: STOCK_DFU });
-	await page(failedStock, "md9600", true, "backup", null, failedSession);
-	await page(failedStock, "md9600", true, "backup", null, failedSession);
-	await page(failedStock, "md9600", true, "version", null, failedSession);
+	await page(failedStock, "md9600", true, "backup", null, stockSession);
+	await page(failedStock, "md9600", true, "backup", null, stockSession);
+	await page(failedStock, "md9600", true, "version", null, stockSession);
 	assert.equal(failedStock.calls.filter((c) => c === "class").length, 1, "stock backup failures also invalidate read retries");
 
 	const fresh = dfuDevice();
-	await page(fresh, "md9600", true, "write", null, failedSession);
+	assert.deepEqual(await page(fresh, "md9600", true, "write", null, failedSession), ["md9600", "flash.dfu.confirm_restart"]);
+	assert.ok(!fresh.calls.includes("class"), "USB-only reconnect does not reset the powered loader");
+	assert.deepEqual(await page(fresh, "md9600", true, "write", null, { ...failedSession, didRestart: true }),
+		["md9600", "flash.dfu.confirm_restart"]);
 	assert.ok(fresh.calls.includes("write from idle"));
 
 });

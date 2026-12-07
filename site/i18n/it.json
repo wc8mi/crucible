@@ -938,6 +938,7 @@
  "flash.write.found": "Radio trovata in modalità aggiornamento.",
  "flash.dfu.confirm_model": "Controlla il modello sulla radio collegata. È {radio}?",
  "flash.dfu.restart": "La radio potrebbe essere ancora in modalità di programmazione dopo un trasferimento precedente. Spegnila prima di scollegarla. Poi ricollegala e accendila nella modalità indicata in questo passaggio.",
+ "flash.dfu.confirm_restart": "Hai spento e riacceso la radio dopo il trasferimento precedente?",
  "flash.dfu.manual": "Guida per l’installazione manuale",
  "flash.write.go": "Installa",
  "flash.write.unexpected": "La radio indica “{what}”, che non corrisponde a questo modello. Verifica di aver scelto la radio giusta.",

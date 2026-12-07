@@ -938,6 +938,7 @@
  "flash.write.found": "Radio found in update mode.",
  "flash.dfu.confirm_model": "Check the model on the connected radio. Is it {radio}?",
  "flash.dfu.restart": "The radio may still be in programming mode from a previous transfer. Turn the radio off before unplugging it. Then reconnect it and turn it on in the mode required by this step.",
+ "flash.dfu.confirm_restart": "Did you turn the radio off and back on after the previous transfer?",
  "flash.dfu.manual": "Manual installation guide",
  "flash.write.go": "Install",
  "flash.write.unexpected": "The radio reports “{what}”, which does not match this model. Verify that you selected the correct radio.",

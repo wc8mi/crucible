@@ -1971,7 +1971,14 @@ function originalVersionPanel() {
 				draw();
 				return;
 			}
-			if (kind === "original") dfuSessionState(tr);
+			if (kind === "original") {
+				dfuSessionState(tr);
+				if (!confirmDfuRestart(board, tr)) {
+					status.replaceChildren(notice(t("flash.dfu.restart")));
+					read.disabled = false;
+					return;
+				}
+			}
 			const r = kind === "original" ? await readDfuInfo(new Guard(tr, { original: true }), { log: (m) => diag.note("original version", { m }) })
 				: { kind: kind === "bootloader" ? BOOTLOADER : null, version: null };
 			if (!box.isConnected || board !== S.board || radio !== S.radio) return;
@@ -1995,7 +2002,10 @@ function originalVersionPanel() {
 // Loader and stock program mode survive closing the WebUSB handle. A completed loader backup can hand it to
 // Write once. A failed transfer leaves the mode uncertain until the radio is restarted.
 const dfuSessions = new WeakMap();
+const dfuRestartNeeded = new WeakSet();
 if (usbSupported()) navigator.usb.addEventListener("disconnect", ({ device }) => {
+	const session = dfuSessions.get(device);
+	if (session?.mode === "program") dfuRestartNeeded.add(session.board);
 	dfuSessions.delete(device);
 	if (S.learned?.device === device) S.learned.device = null;
 	if (pendingWriteDfu?.device === device) releaseDfuWrite();
@@ -2007,10 +2017,18 @@ function enterSimDfu() {
 }
 
 function dfuSessionState(tr, { backup = false } = {}) {
-	const state = dfuSessions.get(S.fakeRadio || tr.device);
+	const state = dfuSessions.get(S.fakeRadio || tr.device)?.mode;
 	if (state === "uncertain" || (backup && state === "program"))
 		throw new Error(t("flash.dfu.restart"));
 	return state;
+}
+
+// A USB-only reconnect may leave the previous programming mode intact on a radio with its own power supply.
+function confirmDfuRestart(board, tr) {
+	if (!tr.device || !dfuRestartNeeded.has(board)) return true;
+	if (!window.confirm(t("flash.dfu.confirm_restart"))) return false;
+	dfuRestartNeeded.delete(board);
+	return true;
 }
 
 // A board with [flash.original_backup] (origbackup.js): back up what the original firmware (or, in update mode, the
@@ -2043,14 +2061,18 @@ function originalBackupPanel() {
 				return;
 			}
 			dfuSessionState(tr, { backup: true });
+			if (!confirmDfuRestart(board, tr)) {
+				status.replaceChildren(notice(t("flash.dfu.restart")));
+				return;
+			}
 			session = S.fakeRadio || tr.device;
-			dfuSessions.set(session, "uncertain");
+			dfuSessions.set(session, { mode: "uncertain", board });
 			status.replaceChildren(prog.el, h("p", {}, stop),
 				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : "");
 			const res = await readOriginal(tr, board, kind, { spi: choice, signal: abort.signal,
 				log: (m) => diag.note("original backup", { m }),
 				progress: (what, d, n) => prog.set(d, n, t(`flash.origbackup.reading_${what}`)) });
-			if (res.programMode && (S.fakeRadio || tr.device.opened)) dfuSessions.set(session, "program");
+			if (res.programMode && (S.fakeRadio || tr.device.opened)) dfuSessions.set(session, { mode: "program", board });
 			// Real stock firmware is expected to disconnect on restart. A timeout alone does not prove it restarted.
 			if (S.fakeRadio && res.restarted) dfuSessions.delete(session);
 			if (!box.isConnected || board !== S.board || selectedRadio !== S.radio) return;
@@ -2073,8 +2095,10 @@ function originalBackupPanel() {
 				spi && !spi.complete && choice === "full" ? notice(t(kind === "bootloader" ? "flash.origbackup.loader_partial" : "flash.origbackup.stopped")) : "",
 				notice(t(kind === "bootloader" ? "flash.origbackup.loader_after" : res.restarted ? "flash.origbackup.restarting" : "flash.origbackup.done_normal"), "info"));
 		} catch (e) {
+			const uncertain = session && dfuSessions.get(session)?.mode !== "program";
+			if (uncertain && tr?.device) dfuRestartNeeded.add(board);
 			status.replaceChildren(e?.name === "NotFoundError" ? h("div") : errorNotice(errorText(e)),
-				session && dfuSessions.get(session) === "uncertain" ? notice(t("flash.dfu.restart")) : "");
+				uncertain ? notice(t("flash.dfu.restart")) : "");
 		} finally {
 			run.disabled = false;
 			abort = null;
@@ -2645,6 +2669,10 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 					throw new Error(t("flash.orig.still_running"));
 				if (!confirmDfuModel(radio, board, f, transport, box)) return;
 				dfuSessionState(transport);
+				if (!confirmDfuRestart(board, transport)) {
+					status.replaceChildren(notice(t("flash.dfu.restart")));
+					return;
+				}
 				pendingWriteDfu = transport;
 				accepted = true;
 				if (f) log.add(`bootloader: ${f.string1 || "?"} / ${f.product || "?"} / serial ${f.serial || "?"} / ${f.primary || ""}`);
@@ -2689,7 +2717,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				const session = S.fakeRadio || transport.device;
 				const programMode = dfuSessionState(transport) === "program";
 				started = flashStarted(what);
-				dfuSessions.set(session, "uncertain");
+				dfuSessions.set(session, { mode: "uncertain", board });
 				await new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
 					if (d > 0) flashMark(started, "first_byte");
 					prog.set(d, total, t("flash.write.writing"));
@@ -2701,6 +2729,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				await transport.close?.();
 				onDone();
 			} catch (e) {
+				if (started && transport?.device) dfuRestartNeeded.add(board);
 				if (pendingWriteDfu === transport) pendingWriteDfu = null;
 				if (box.isConnected || started) await transport?.close?.();
 				transport = null;
