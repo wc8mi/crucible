@@ -723,6 +723,7 @@ typedef enum {
 	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
 	UI_SET_SCAN_DISPLAY,	// Settings > Display: 0 Traditional, 1 Last caller (settings_t.scan_last_caller)
 	UI_SET_P25_RX_SMOOTHING,	// Settings > Talk & listen: experimental P25 receive smoothing
+	UI_SET_GPS_FIX_BEEP,	// Settings > Location: beep on the first GPS fix (settings_t.sound_flags)
 	UI_SET_COUNT
 } ui_setting_t;
 

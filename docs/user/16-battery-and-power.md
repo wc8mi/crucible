@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Battery and Power
 
@@ -47,8 +48,10 @@ current radio default. Names follow the transmit band where the board provides d
 | **Power level** key on Home | All of the radio's levels, one per press (radios with that key only) |
 
 Both changes are temporary on a saved channel. Hold **OK** on Home to save the level to the channel.
-The VFO keeps its own power across restarts. Builds without `CONFIG_TX_POWER_MENU` keep the older
-three-step Quick cycle and omit the default-power menu; the channel editor still offers every level.
+The VFO keeps its own power across restarts. Builds without `CONFIG_TX_POWER_MENU` omit the default-power menu.
+Quick Power cycles through the lowest, factory default and highest levels. If the factory default is the lowest
+or highest and the radio has at least three levels, the second level serves as the middle stop. On a radio with
+one or two levels, Quick Power uses those levels. The channel editor still offers every level.
 
 Power levels use the radio's factory calibration. Use the lowest power that reaches the other station.
 

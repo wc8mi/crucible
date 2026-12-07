@@ -1924,7 +1924,7 @@ static void test_vfo_scan(void)
 	}
 	CHECK(wrapped && !hit);
 	req(RREQ_SCAN, RSCAN_CANCEL);
-	CHECK(sm.view.ch.rx_hz == 146000000 && sm.view.scan == SCAN_OFF);
+	CHECK(sm.view.ch.rx_hz == 146000000 && sm.view.ch.tx_hz == 146000000 && sm.view.scan == SCAN_OFF);
 	// The whole band by default; a range across bands or out of band is refused; a zone scan in the VFO is refused
 	req(RREQ_SCAN, RSCAN_VFO);
 	CHECK(sm.view.scan == SCAN_VFO && sm.scan.lo_hz == 136000000 && sm.scan.hi_hz == 174000000);
@@ -1938,6 +1938,112 @@ static void test_vfo_scan(void)
 	CHECK(sm.view.scan == SCAN_VFO);
 	req(RREQ_SCAN, RSCAN_STOP);
 	hw.sig[0].hz = 0;
+}
+
+static void test_vfo_scan_split(void)
+{
+	const uint32_t rx = 173975000, tx = 174000000, stop = 173987500;
+	start();
+#if CONFIG_DUAL_WATCH
+	req(RREQ_VFO_SET, 446000000);
+	req(RREQ_VFO_TX, 445000000);
+	req(RREQ_VFO_SWAP, 0);
+	CHECK(sm.view.vfo_index == 1);
+#endif
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	// Carrying the offset to the first stop would exceed the transmit band.
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == stop && sm.view.ch.tx_hz == stop);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && hw.rx_hz == rx && sm.view.ch.tx_hz == tx);
+	settings_t saved;
+	settings_read(&saved);
+#if CONFIG_DUAL_WATCH
+	CHECK(saved.vfo2_rx_hz == rx && saved.vfo2_tx_hz == tx);
+	CHECK(saved.vfo_rx_hz == 446000000 && saved.vfo_tx_hz == 445000000);
+#else
+	CHECK(saved.vfo_rx_hz == rx && saved.vfo_tx_hz == tx);
+#endif
+
+	req(RREQ_VFO_TX, tx);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.state == RS_TX && hw.tx_hz == tx);
+	req(RREQ_PTT, 0);
+
+	// The scan can return to the original RX by itself while the original TX is still lost.
+	req(RREQ_VFO_TX, tx);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	for (int i = 0; i < 40 && sm.view.ch.rx_hz != rx; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == rx);
+	int tunes = hw.rx_calls;
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == tx && hw.rx_calls == tunes);
+
+	req(RREQ_VFO_TX, tx);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == stop && sm.view.ch.tx_hz == stop);
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_VFO_TX, rx);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == stop && sm.view.ch.tx_hz == rx);
+
+	// Held and resume PTT both talk back on the stop. Stop on first signal keeps the stop too.
+	for (int i = 0; i < 3; i++) {
+		settings(i == 2 ? set_resume_stop : set_resume_carrier);
+		req(RREQ_VFO_SET, rx);
+		req(RREQ_VFO_TX, tx);
+		signal_on(0, stop, 30, no_tone);
+		req2(RREQ_SCAN_VFO, rx, tx);
+		for (int t = 0; t < 40 && sm.view.scan_phase != SCAN_PH_HOLD && sm.view.scan != SCAN_OFF; t++) {
+			run(25);
+		}
+		CHECK(i == 2 ? sm.view.scan == SCAN_OFF : sm.view.scan_phase == SCAN_PH_HOLD);
+		if (i == 1) {
+			hw.sig[0].hz = 0;
+			run(100);
+			CHECK(sm.view.scan_phase == SCAN_PH_RESUME);
+		}
+		req(RREQ_PTT, 1);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == stop && hw.tx_hz == stop);
+		req(RREQ_PTT, 0);
+		hw.sig[0].hz = 0;
+	}
+
+#if CONFIG_DUAL_WATCH
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_VFO_SWAP, 0);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.vfo_index == 0 && sm.view.ch.rx_hz == 446000000 &&
+	      sm.view.ch.tx_hz == 445000000);
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.vfo_index == 0 && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == tx);
+	req(RREQ_VFO_SWAP, 0);
+	CHECK(sm.view.vfo_index == 1 && sm.view.ch.rx_hz == stop && sm.view.ch.tx_hz == stop);
+#endif
+
+	start();
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	req(RREQ_VFO_TX, tx);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.dmr.rmo);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	for (int i = 0; i < 80 && sm.view.ch.rx_hz != rx; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == rx && !sm.view.dmr.rmo);
+	tunes = hw.rx_calls;
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.tx_hz == tx && sm.view.dmr.rmo && hw.rx_calls == tunes);
 }
 
 // ---- DMR on the simulated modem (as in radioCoreTest.c) ----
@@ -3752,6 +3858,70 @@ static void set_bcl_carrier(radio_settings_t *s) { s->bcl = RADIO_BCL_CARRIER; }
 static void set_bcl_tone(radio_settings_t *s) { s->bcl = RADIO_BCL_WRONG_TONE; }
 static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
 static void clear_inhibit(radio_settings_t *s) { s->tx_inhibit = false; }
+
+static void test_vfo_scan_tx_checks(void)
+{
+	const uint32_t rx = 173975000, tx = 174000000, stop = 173987500;
+	start();
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	settings(set_inhibit);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.tx_hz == tx && sm.view.tx_deny == TXDENY_INHIBIT && hw.tx_calls == 0);
+	req(RREQ_PTT, 0);
+	settings(clear_inhibit);
+
+	// A supported RX range can have TX disabled by the active band table.
+	static const band_t listen_bands[] = { { 136000000, 174000000, false }, { 400000000, 480000000, true } };
+	board.bands = listen_bands;
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.tx_hz == tx && sm.view.tx_deny == TXDENY_BAND && hw.tx_calls == 0);
+	req(RREQ_PTT, 0);
+	board.bands = bands;
+
+	settings(set_bcl_carrier);
+	signal_on(0, stop, 30, no_tone);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	for (int i = 0; i < 40 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.tx_hz == stop && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == 0);
+	req(RREQ_PTT, 0);
+
+	chans[1].rx_hz = rx;
+	chans[1].tx_hz = tx;
+	chans[1].rx_only = true;
+	req(RREQ_VFO, 0);
+	req(RREQ_VFO_COPY, 0);
+	CHECK(sm.view.vfo && sm.view.ch.rx_only);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.tx_hz == tx && sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == 0);
+	req(RREQ_PTT, 0);
+
+	// PTT while searching after a wrap keeps the existing CTCSS match for wrong-tone BCL.
+	start();
+	settings(set_bcl_tone);
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	const subtone_t wanted = { TONE_CTCSS, 1000 };
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, wanted));
+	signal_on(0, rx, 30, wanted);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	for (int i = 0; i < 40 && sm.view.ch.rx_hz != rx; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == rx);
+	run(50);
+	CHECK(sm.view.scan_phase == SCAN_PH_LISTEN && sm.view.state == RS_RX && sm.view.tone_ok);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.state == RS_TX && hw.tx_hz == tx);
+	req(RREQ_PTT, 0);
+}
 
 // A DMR call that plays: PTT refused as busy is quiet (no deny tone, no call end tone), the call plays on
 static void test_dmr_busy_quiet(void)
@@ -5932,6 +6102,8 @@ int main(void)
 	test_scan_resume_hold();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
+	test_vfo_scan_split();
+	test_vfo_scan_tx_checks();
 	test_scan_stop_times();
 	test_scan_early_exit();
 	test_mixed_scan();

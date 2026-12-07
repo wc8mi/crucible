@@ -1087,7 +1087,7 @@ MD-UV380 panels are always treated as RGB order. MADCTL (0x36) written at the en
 type 2, 0xA0 for types 0 and 3. Color: RGB565 big-endian on the bus (high byte first); in BGR panels red and blue fields
 are swapped.
 
-On the MD-UV380, security register 3 byte 0x1C = 0xF4 identifies a Plus 10 W radio (seen, not used).
+A 5 W radio in the MD-UV380 family reported 0xF4 in security register 3 byte 0x1C, the proposed 10 W marker. The [MD-UV380 hardware note](hardware-mduv380.md#10-usb-and-model-reporting) describes the diagnostic byte and image selection.
 
 ### 9.3 Init sequences (data)
 
@@ -1630,7 +1630,7 @@ records are in `open-firmware-cps.md`.
 | 0xF00000 - 0xF3FFFF | (ours) | 256 KB | staging area for a codeplug written over TFTP (`tftp.md` 4): the commit record, then the staged image |
 | 0xF40000 - 0xFFFFFF | | 768 KB | unused |
 | security register 1-2 | | 512 B | factory calibration (read only) |
-| security register 3 | | 256 B | factory flags: 0x1C (0xF4 = MD-UV390 Plus 10 W), 0x1D (LCD type) |
+| security register 3 | | 256 B | factory flags: 0x1C (raw diagnostic byte on the MD-UV380 family), 0x1D (LCD type) |
 
 
 ---
@@ -1901,7 +1901,7 @@ Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS. The MD-2017 is not buil
 | Power fractions | 7, 12.1 DM-1701 rows | same | 5 W rows | 10 W rows | |
 | AT1846S count | 1 | 1 | 1 | 1 | 2 (two independent receivers) |
 | DFU key | DM-1701 key | DM-1701 key (unverified) | MD-UV380 key | MD-UV380 key | MD-UV380 key |
-| 10 W identification | n/a | n/a | sec. reg 3 byte 0x1C = 0xF4 means Plus 10 W | | |
+| 10 W identification | n/a | n/a | Output wattage on the radio label. Security register 3 byte 0x1C is diagnostic. | | |
 | Soft volume (volume shown on screen) | yes | yes | yes | yes | no |
 
 Everything else (MCU pins for RF, HR_C6000, AT1846S, SPI flash, USB, clocks, flash layout, codec address) is the same

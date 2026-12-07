@@ -4994,6 +4994,11 @@ msgid "Save GPS position"
 msgstr "Enregistrer la position GPS"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_GPS_FIX_BEEP"
+msgid "Fix beep"
+msgstr "Bip GPS"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
 msgid "Hotspot allowed"
 msgstr "Hotspot autorisé"
@@ -6647,16 +6652,6 @@ msgstr ", catégorie B seule"
 msgctxt "AGC_LABEL_PREFIX"
 msgid "AGC "
 msgstr "AGC "
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_LABEL_TX_MIC"
-msgid "Mic "
-msgstr "Micro "
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_STATE_TX_CLIP"
-msgid " CLIP"
-msgstr " SAT"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_ENCRYPTED"

@@ -43,7 +43,8 @@ math, libm calls and 64-bit division out of the firmware path.
 ## 2. Satellite and pass results
 
 For a selected satellite and UTC instant, the calculation reports its topocentric azimuth, elevation, range and range
-rate. Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
+rate. The range rate is measured in the Earth-fixed frame, including the observer's motion from Earth's rotation.
+Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
 signal (LOS), maximum elevation and the time of maximum elevation. Prediction is bounded to a 24-hour horizon and
 retains only the earliest current or upcoming pass. It stops sampling at that pass's LOS; after LOS, tracking starts a
 new search for the next pass. The retained pass includes at most 16 packed azimuth/elevation samples for its sky path.
@@ -62,7 +63,8 @@ and TX without the unit, the AOS and LOS countdowns) keep to its left, over the 
 in a large font. The elevation is in the text color while the satellite is up, and dimmed and negative before AOS.
 There is no key hint; the keys are the same as on other displays. While the pass is still predicted, the plot is
 empty, the countdowns read `--` and no elevation shows. AOS and LOS endpoints are interpolated to the horizon, and
-adjacent projected samples are smoothly connected across azimuth wrap. The live position is marked separately.
+adjacent projected samples are smoothly connected across azimuth wrap. On the compact plot, a 7x7 diamond with a
+center dot marks the live position. A one-pixel gap separates it from the projected path, grid, and horizon.
 
 The radio task allocates its satellite service workspace from the RTOS heap at startup and retains it while running.
 Allocation failure triggers the normal RTOS assertion. The task-stack hardware test checks the heap's minimum free

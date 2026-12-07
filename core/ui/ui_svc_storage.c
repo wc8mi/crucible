@@ -394,6 +394,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_GPS:
 		return SETTINGS_FIELD(gps) != 0;
+#if CONFIG_GPS && CONFIG_BEEP
+	case UI_SET_GPS_FIX_BEEP:
+		return (SETTINGS_FIELD(sound_flags) & SETTINGS_GPS_FIX_BEEP) != 0;
+#endif
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= UI_POS_FORMAT_MAX ? format : UI_POS_DEGREES;
@@ -1084,6 +1088,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 							st->sound_flags & ~SETTINGS_KNOB_LOCK);
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_GPS && CONFIG_BEEP
+	case UI_SET_GPS_FIX_BEEP:
+		st = settings_begin();
+		if (value)
+			st->sound_flags |= SETTINGS_GPS_FIX_BEEP;
+		else
+			st->sound_flags &= (uint8_t)~SETTINGS_GPS_FIX_BEEP;
+		settings_end(hal_millis());
+		return true;
+#endif
 	case UI_SET_VOLUME:
 		st = settings_begin();
 		st->volume = radio_volume_stored((uint8_t)clamp16(value, 0, RADIO_VOLUME_MAX));

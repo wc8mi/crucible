@@ -9,7 +9,6 @@
 #include "hrc/dmr_glue.h"
 #include "hrc/vocoder.h"
 #include "pins.h"
-#include "variant_mduv380.h"
 #include "fsmc_keypad/fsmc_keypad.h"
 #include "ui/fmt.h"
 #if CONFIG_GPS
@@ -23,7 +22,6 @@
 #include "hostlink/hostlink_ppp.h"
 #endif
 
-// The Plus 10 W marker (variant_mduv380.h): a disagreement with the image is a warning, never a refusal to transmit
 // Matrix positions, [row][column D0..D7] (hardware-mduv380.md 5): no P1/P2, no top key, no third side key
 const uint8_t uvf_key_matrix[3][8] = {
 	{ KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_0, KEY_STAR },
@@ -32,16 +30,11 @@ const uint8_t uvf_key_matrix[3][8] = {
 	  STM32_KEYPAD_NO_KEY, KEY_SK2, KEY_SK1 },
 };
 
-static uint8_t mark_10w;	// security register 3 byte 0x1C, read at start-up
+static uint8_t power_mark;	// security register 3 byte 0x1C, read at start-up
 static bool mark_read;		// ... and the read worked
 
-static bool variant_mismatch(void)
-{
-	return mduv380_variant_mismatch(mark_read, mark_10w, RFOUNDRY_POWER_10W != 0);
-}
-
-// The support info: the Plus 10 W marker as start-up read it (hardware-mduv380.md 4; "--" unreadable), and the power
-// this image drives
+// Report the installed image's power and the raw security byte ("--" when unreadable). The same byte can occur
+// on either hardware variant, so it cannot establish a mismatch (hardware-mduv380.md 4, issue #773).
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
 	if (i != 0) {
@@ -56,7 +49,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	sb_str(&b, "5 W image, mark ");
 #endif
 	if (mark_read) {
-		sb_hex(&b, mark_10w, 2);
+		sb_hex(&b, power_mark, 2);
 	} else {
 		sb_str(&b, "--");	// unreadable
 	}
@@ -65,7 +58,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 
 static void init(void)
 {
-	mark_read = stm32_spi_flash_read_security(3, 0x1C, &mark_10w, 1);
+	mark_read = stm32_spi_flash_read_security(3, 0x1C, &power_mark, 1);
 #if CONFIG_GPS
 	uvf_gps_init();	// the G models' module (hardware-mduv380.md 9)
 #endif
@@ -217,7 +210,6 @@ const board_t board = {
 	.diag_line = uvf_diag_line,
 	.diag_reset = uvf_diag_reset,
 #endif
-	.variant_mismatch = variant_mismatch,
 #if CONFIG_DMR
 	.dmr = &stm32_hrc_dmr,
 #if CONFIG_AIR

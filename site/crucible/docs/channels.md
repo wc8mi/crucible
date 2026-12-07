@@ -366,6 +366,13 @@ The editor sets a new channel to receive-only if its TX frequency is absent, bla
 lists each affected row. For a new simplex channel that should transmit, enter its RX frequency in **TX Frequency (MHz)** as well.
 CSV files do not contain systems or keys.
 
+For conventional P25, **RX NAC** and **TX NAC** hold the receive and transmit codes. Use hexadecimal digits.
+If **TX NAC** is blank, the editor keeps a separate TX code. A TX code that uses the default follows the RX code.
+To transmit on a receive-only P25 channel, set **RX Only** to **No** and supply a valid **TX Frequency (MHz)**.
+
+If P25 encryption is necessary on a channel, the editor exports its CSV row as receive-only.
+Save a **codeplug file** to keep the encryption requirement.
+
 ## CHIRP files
 
 The **Codeplug** page opens a CHIRP CSV file with **Open File**. If the radio has channels, select one of two
