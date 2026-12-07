@@ -5626,8 +5626,10 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 				dual_tune(sm, sm->dual_sel, now_ms);	// dual watch: back on the selected channel
 			}
 		} else if (kind == SCAN_VFO) {
-			if (sm->view.ch.rx_hz != sc->origin_hz) {
-				vfo_set_hz(sm, sc->origin_hz);
+			if (sm->view.ch.rx_hz != sc->origin_hz || sm->view.ch.tx_hz != sc->origin_tx_hz) {
+				// A stop can drop the split at a band edge, so restore the pair even after RX wraps.
+				sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = sc->origin_hz;
+				sm->vfo_ch.tx_hz = sm->view.ch.tx_hz = sc->origin_tx_hz;
 				tune(sm, now_ms);
 			}
 		} else if (sm->view.zone_pos != sc->origin_pos) {
@@ -5880,6 +5882,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_vfo = sm->view.vfo;
 	sc->origin_pos = sm->view.zone_pos;
 	sc->origin_hz = sm->view.ch.rx_hz;
+	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
 	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
