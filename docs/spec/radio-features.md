@@ -516,8 +516,9 @@ uses the board's baseline ADC gain and derives a software gain from the measured
 The local P25 diagnostic follows the same rules with its own AGC setting. The AMBE PCM calibration applies only
 to AMBE. The ADC gain must remain low enough to avoid clipping before software can measure the samples.
 
-The debug link exposes the requested AMBE software gain (`voice.mic_pcm_db`), input and encoder peaks
-(`voice.tx_mic_peak voice.tx_enc_peak`), lowest gain in dB (`voice.tx_mic_low_db`). The separate `dmr_tx_audio` view exposes the last actual Q16 gain
+The debug link exposes the requested AMBE software gain (`voice.mic_pcm_db`), encoder peak
+(`voice.tx_enc_peak`) and lowest gain in dB (`voice.tx_mic_low_db`). A bench build with `CONFIG_AUDIO_PROBE` also
+reports the mic input peak and signal statistics. The separate `dmr_tx_audio` view exposes the last actual Q16 gain
 (`voice.tx_gain_q16`), peak-limited block count (`voice.tx_limited_blocks`) and limiter availability
 (`voice.mic_limiter`). A peak-limited block means the
 peak ceiling reduced the requested gain, rather than ordinary recovery or RMS attenuation.
@@ -580,7 +581,7 @@ step 0. A saved manual input step stays in force.
 
 **Mic input auto** (optional `CONFIG_MIC_AUTO`, requires `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
 Mic input auto, On by default, learns the Mic input step while the radio transmits (`core/audio/mic_auto.h`). Each
-digital voice path feeds it the raw mic block through `tx_meter_block`, before any software gain. FM sends no voice
+digital voice path feeds it the raw mic block through `mic_auto_block`, before any software gain. FM sends no voice
 stream, so in FM transmit the radio task feeds it the board's measurement instead (`hal_radio_t.fm_mic_level`, below):
 
 | Event | Action |
@@ -609,7 +610,7 @@ on the scale of the digital paths' PCM. The radio task reads it each `RADIO_FM_M
 PCM path block) while an FM channel transmits and feeds `mic_auto_level`: the same loop, constants and time base as
 the PCM. The first reading of a transmission only starts the board's meter. Readings taken while a tone is on the air
 (the 1750 Hz burst, the roger beep, DTMF, AFSK) are dropped, since a tone can reach the same input. A board without the
-hook holds the loop in FM; the TX audio levels line stays digital only. Which boards give it: the hardware pages.
+hook holds the loop in FM. The hardware pages list which boards provide the hook.
 
 With
 Auto on, Mic input is dimmed ("Mic input auto sets the level"). Settings > My radio shows the step in force and the
@@ -624,12 +625,7 @@ transmitting radio's TX level until the receiver reads the level wanted, then sw
 `dmr_tx_audio` view shows `voice.tx_profile`, `voice.tx_target_rms`, `voice.tx_target_dmr` and
 `voice.tx_target_ysf`.
 
-**TX audio levels.** With Settings > Display > RX audio levels on, a digital transmission (DMR, P25, NXDN, YSF, M17)
-shows one line in place of the time left: `Mic -18 > -30 dBFS`, the mic before the TX leveler and the encoder's
-input after it, and `CLIP` once a mic block reached 32000 (`TX_METER_CLIP`) in this transmission. The levels are
-speech levels averaged as the receive row's are ([rx-agc.md](rx-agc.md)); pauses don't lower them. Each voice path
-feeds `core/audio/tx_meter.h` one block at a time. With the receiving radio's row this closes the loop: step the TX
-level until the receiver's input figure reads the level wanted, and lower Mic input while CLIP shows.
+Use Mic test to check the mic input level and clipping before transmitting. The transmit screen shows call timing.
 
 The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the
 next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). On an HR_C6000 radio the
