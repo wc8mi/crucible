@@ -339,7 +339,17 @@ static void radio_task(void *arg)
 				}
 #endif
 				else {
+#if CONFIG_SATELLITE_TLE && CONFIG_SCAN
+					bool tracking = sm.satellite_view.tracking;
+#endif
 					radio_sm_request(&sm, &req, hal_millis());
+#if CONFIG_SATELLITE_TLE && CONFIG_SCAN
+					// The VFO scan has restored the channel. Stop its tracking service before the next request.
+					if (tracking && !sm.satellite_view.tracking &&
+					    (req.type == RREQ_SCAN || req.type == RREQ_SCAN_VFO)) {
+						satellite_request(false, 0, hal_millis());
+					}
+#endif
 #if CONFIG_MIC_TEST
 					if (req.type == RREQ_MIC_TEST && req.arg == RADIO_MIC_TEST_OPEN &&
 					    mic_test_request_state == MIC_TEST_OPENING)

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
-// Copyright (c) 2026 David Behnke
 // The radio core's everyday features (docs/spec/radio-features.md): the scan, beep and battery modules on their own,
 // then scan, TX time-out warning, busy channel lockout, roger beep, 1750 Hz burst, VOX, battery monitor, receiver
 // battery saving and the DMR beeps through radio_sm.c, against a fake board whose receiver hears signals per frequency
@@ -1980,8 +1979,9 @@ static void test_vfo_scan_split(void)
 		run(25);
 	}
 	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == rx);
+	int tunes = hw.rx_calls;
 	req(RREQ_SCAN, RSCAN_CANCEL);
-	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == tx);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == tx && hw.rx_calls == tunes);
 
 	req(RREQ_VFO_TX, tx);
 	req2(RREQ_SCAN_VFO, rx, tx);
@@ -2030,6 +2030,20 @@ static void test_vfo_scan_split(void)
 	req(RREQ_VFO_SWAP, 0);
 	CHECK(sm.view.vfo_index == 1 && sm.view.ch.rx_hz == stop && sm.view.ch.tx_hz == stop);
 #endif
+
+	start();
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	req(RREQ_VFO_TX, tx);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.dmr.rmo);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	for (int i = 0; i < 80 && sm.view.ch.rx_hz != rx; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == rx && !sm.view.dmr.rmo);
+	tunes = hw.rx_calls;
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.tx_hz == tx && sm.view.dmr.rmo && hw.rx_calls == tunes);
 }
 
 // ---- DMR on the simulated modem (as in radioCoreTest.c) ----
@@ -3887,6 +3901,25 @@ static void test_vfo_scan_tx_checks(void)
 	req2(RREQ_SCAN_VFO, rx, tx);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.tx_hz == tx && sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == 0);
+	req(RREQ_PTT, 0);
+
+	// PTT while searching after a wrap keeps the existing CTCSS match for wrong-tone BCL.
+	start();
+	settings(set_bcl_tone);
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	const subtone_t wanted = { TONE_CTCSS, 1000 };
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, wanted));
+	signal_on(0, rx, 30, wanted);
+	req2(RREQ_SCAN_VFO, rx, tx);
+	for (int i = 0; i < 40 && sm.view.ch.rx_hz != rx; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == rx);
+	run(50);
+	CHECK(sm.view.scan_phase == SCAN_PH_LISTEN && sm.view.state == RS_RX && sm.view.tone_ok);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.state == RS_TX && hw.tx_hz == tx);
 	req(RREQ_PTT, 0);
 }
 

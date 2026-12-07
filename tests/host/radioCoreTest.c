@@ -1033,6 +1033,38 @@ static void sat_pass(uint8_t status)
 				  0, 0, now);
 }
 
+#if CONFIG_SCAN
+static void test_satellite_vfo_scan_origin(void)
+{
+	const uint32_t rx = 146000000, tx = 146600000;
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.sat_session && sm.view.ch.rx_hz == 437800000 && sm.view.ch.tx_hz == 145990000);
+
+	const radio_req_t invalid = { .type = RREQ_SCAN_VFO, .arg = rx, .arg2 = 437825000 };
+	radio_sm_request(&sm, &invalid, now);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.sat_session);
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(sm.view.scan == SCAN_VFO && !sm.view.sat_session && sm.scan.lo_hz <= rx && sm.scan.hi_hz >= rx &&
+	      sm.scan.hi_hz < 437800000);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == tx);
+
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	const radio_req_t range = { .type = RREQ_SCAN_VFO, .arg = 437800000, .arg2 = 437825000 };
+	radio_sm_request(&sm, &range, now);
+	CHECK(sm.view.scan == SCAN_VFO && !sm.view.sat_session && sm.view.ch.rx_hz == 437800000);
+	// The next queued PTT can arrive before the satellite service ticks.
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.state == RS_TX && hw.tx_hz == tx);
+	req(RREQ_PTT, 0);
+}
+#endif
+
 static void sat_squelch_setting(uint8_t v)
 {
 	settings_begin()->sat_squelch = v;
@@ -17327,6 +17359,9 @@ int main(void)
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
 	test_satellite_pass_retunes();
+#if CONFIG_SCAN
+	test_satellite_vfo_scan_origin();
+#endif
 	test_satellite_pass_squelch();
 	test_bcl_satellite_open();
 	test_bcl_satellite_held();

@@ -68,7 +68,7 @@ Starting a new zone scan clears **Last heard**.
 
 | Key | Does |
 |---|---|
-| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel. A VFO scan restores both starting frequencies before it transmits |
+| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits |
 | **#** or **P2** (as shown) | Opens the scan actions |
 | **Back** | Stops the scan |
 | Changing channel, zone or VFO yourself | Ends the scan where you put it |

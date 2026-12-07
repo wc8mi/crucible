@@ -161,8 +161,9 @@ task (the watchdog) no time.
 STOP stays where the scan is. CANCEL goes back to the starting channel or frequency. PTT on a held signal or during
 the resume delay stops there and talks back. PTT while still searching returns to the start before the usual transmit
 checks. On a VFO scan, CANCEL and PTT during search restore both starting frequencies, even if RX has wrapped back
-to the start after the scan dropped the split. A channel, zone, VFO or frequency change by the user ends the scan
-where the user put it. **Nuisance delete** skips
+to the start after the scan dropped the split. If only TX changes, the receiver stays tuned. A VFO scan started
+during satellite tracking ends tracking and starts from the saved VFO channel. A channel, zone, VFO or frequency
+change by the user ends the scan where the user put it. **Nuisance delete** skips
 the current channel (VFO: frequency, up to 8) until the scan ends, and moves on (not in dual watch). A scan starts
 only when there is another channel to go to; it does not run in hotspot mode or while transmitting.
 
