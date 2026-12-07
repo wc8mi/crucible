@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Software CTCSS and DCS detection (subaudio_rx.h)
 #include <string.h>
 #include "subaudio_rx.h"
