@@ -1003,7 +1003,7 @@ uiFlowTest: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level
 # ... and with MDC-1200 PTT ID: the FM signaling ID rows in the channel editor, the setting, and the caller's ID on Home
 TESTS   += uiFlowTestMdc
 uiFlowTestMdc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 TESTS   += uiFlowTestP25NoAgc
 uiFlowTestP25NoAgc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
@@ -1038,7 +1038,7 @@ uiSim: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiFlowTest: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiSim: uiSim.c $(UIDEPS) $(CJK)
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
-		-DCONFIG_MIC_AUTO=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+		-o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 uiSimParrot: uiSim.c $(UIDEPS) $(CJK) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_P25_PARROT=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
@@ -1926,9 +1926,9 @@ TESTS   += settingsTest settingsPowerBytesTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
-# The same with a board that set power_bytes (board.h): stored power levels remapped through the table, not reset
+# Check a board with power_bytes (board.h) and a build with Mic input auto enabled.
 settingsPowerBytesTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DPOWER_BYTES -o $@ settingsTest.c $(STORE)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_MIC_AUTO=1 -DPOWER_BYTES -o $@ settingsTest.c $(STORE)
 
 # Crucible's audio defaults after a firmware change, through settings_init: the switch on, a fixed commit
 TESTS   += settingsFwTest

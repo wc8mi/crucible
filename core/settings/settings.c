@@ -135,7 +135,7 @@ void settings_defaults(settings_t *s)
 	s->p25_tg = SETTINGS_P25_TG;
 	s->caller_flags = SETTINGS_P25_RX_SMOOTHING_SET | p25_rx_smoothing_default();
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
-	s->mic_auto = settings_mic_auto_byte(true, 0);	// Auto, from the board's level
+	s->mic_auto = settings_mic_auto_byte(CONFIG_MIC_AUTO, 0);	// start at the board's level
 }
 
 // A stored level of a record with old_count levels, on a board with power_bytes (board.h): through the byte it had on
@@ -350,6 +350,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 		s->scan_last_caller = 0;
 	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
 		s->mic_auto = 0;
+#if CONFIG_MIC_AUTO
 	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
 	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
 	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))
@@ -357,6 +358,13 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	else
 		s->mic_auto = settings_mic_auto_byte((s->mic_auto & SETTINGS_MIC_AUTO_ON) != 0,
 						     settings_mic_auto_step(s->mic_auto));
+#else
+	// A radio that used a learned gain starts at the board's level. Keep manually chosen steps.
+	if ((s->mic_auto & (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON)) ==
+	    (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON))
+		s->mic_input = 0;
+	s->mic_auto = settings_mic_auto_byte(false, 0);
+#endif
 	if (bytes < offsetof(settings_t, fm_flags) + sizeof s->fm_flags || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_flags = 0;	// before it, or another firmware's byte
 	}

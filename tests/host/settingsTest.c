@@ -2067,20 +2067,20 @@ static void test_settings_speaker(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
-// Mic input Auto (Crucible; offset 461, radio-features.md 3.6): on from the board's level in a new record; a record
-// from before reads Auto when Mic input was 0 and keeps a step chosen by hand fixed; a learned step and Off survive a
-// load; stray bits and an out-of-range step are dropped
+// The mic input starts at the board's level. Check upgrades from saved automatic and manual levels,
+// including builds without the automatic loop (radio-features.md 3.6).
 static void test_settings_mic_auto(void)
 {
 	settings_t d;
 	settings_defaults(&d);
-	CHECK(d.mic_auto == (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON | 7u));
+	CHECK(d.mic_input == 0 && d.mic_auto == settings_mic_auto_byte(CONFIG_MIC_AUTO, 0));
 	CHECK(settings_mic_auto_step(d.mic_auto) == 0);
 	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MIN)) == HAL_MIC_INPUT_MIN);
 	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MAX)) == HAL_MIC_INPUT_MAX);
 	CHECK(settings_mic_auto_step(SETTINGS_MIC_AUTO_MARK | 0x1Fu) == 0);	// past the range
 
 	settings_t own = d, s;
+#if CONFIG_MIC_AUTO
 	own.mic_auto = settings_mic_auto_byte(true, -3);	// learned
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
@@ -2115,6 +2115,30 @@ static void test_settings_mic_auto(void)
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+#else
+	own.mic_auto = settings_mic_auto_byte(true, 6);
+	own.mic_input = -3;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_input == 0 && s.mic_auto == settings_mic_auto_byte(false, 0));
+
+	settings_begin()->mic_input = -2;	// the step chosen in Mic test survives the next boot
+	settings_end(100);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.mic_input == -2 && s.mic_auto == settings_mic_auto_byte(false, 0));
+
+	own.mic_auto = settings_mic_auto_byte(false, 6);
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_input == -3 && s.mic_auto == settings_mic_auto_byte(false, 0));
+
+	own.mic_auto = settings_mic_auto_byte(true, 6);
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.mic_input == -3 && s.mic_auto == settings_mic_auto_byte(false, 0));
+#endif
 }
 
 // FM receive level (Crucible; offset 460, radio-features.md 4.7): none chosen in a new or older record or behind another

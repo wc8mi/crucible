@@ -50,7 +50,7 @@
 #define TL_ABOVE_MIC		""
 #endif
 // Talk & listen's Digital AGC rows, reached with up from its first row (the list wraps to its end). The rows a build
-// lacks are not there. Mic input is three up; below it the rows after the TX levels
+// lacks are not there. Mic input sits below the TX levels when it has its own row
 #if CONFIG_YSF
 #define TL_YSF " up"
 #else
@@ -101,7 +101,12 @@
 #define TL_SMOOTHING ""
 #define TL_SMOOTHING_N 0
 #endif
-#define TL_MIC		"ok 7 3 up up up" TL_SMOOTHING
+#if CONFIG_MIC_AUTO || !CONFIG_MIC_TEST
+#define TL_INPUT " up"
+#else
+#define TL_INPUT ""
+#endif
+#define TL_MIC		"ok 7 3 up up" TL_SMOOTHING TL_INPUT
 #define TL_M17_TX	TL_MIC TL_MAUTO TL_M17
 #define TL_YSF_TX	TL_MIC TL_MAUTO TL_M17 TL_YSF
 #define TL_P25_TX	TL_MIC TL_MAUTO TL_M17 TL_YSF TL_NXDN " up"
@@ -1952,7 +1957,9 @@ static const flow_t flows[] = {
 	{ "S P25 RX smoothing on", "ok 7 3 up up", "ok", "p25_rx_smoothing=1", 1, false },
 	{ "S P25 RX smoothing off", "ok 7 3 up up ok", "ok", "p25_rx_smoothing=0", 1, false },
 #endif
+#if CONFIG_MIC_AUTO || !CONFIG_MIC_TEST
 	{ "S Mic input row", "", TL_MIC, "screen=group focus=Mic_input", 6 + TL_SMOOTHING_N, false },
+#endif
 	{ "S Digital AGC TX on: DMR TX level dimmed", "", TL_DMR_TX " ok",
 	  "screen=group focus=DMR_TX_level shows=-30_dBFS toast=Digital_AGC_sets", 16 + TL_SMOOTHING_N, false },
 #if CONFIG_P25_TX_AGC
@@ -2052,6 +2059,19 @@ static const flow_t flows[] = {
 	  "down down down down down down", "screen=mictest set13=0", 6, false },
 	{ "S mic test: Mic AGC holds the gain", "dlmode:dmr ok 7 3 " TL_BELOW_MIC "down down down down down ok long:back "
 	  MIC_TEST_OPEN, "up", "screen=mictest toast=Mic_AGC_sets set13=5", 1, false },
+#if CONFIG_TX_MIC_LIMITER && !CONFIG_MIC_AUTO
+	{ "S mic test: input starts at 0", "micin dlmode:dmr", MIC_TEST_OPEN,
+	  "screen=mictest shows=Mic_input shows=0 mic_input=0", 9, false },
+	{ "S mic test: Up changes input with Mic AGC on", "micin dlmode:dmr ok 7 3 " TL_BELOW_MIC
+	  "down down down down down ok long:back " MIC_TEST_OPEN,
+	  "up", "screen=mictest mic_input=1 txapply_mic_input=1 set13=5", 1, false },
+	{ "S mic test: input gain survives reopening", "micin dlmode:dmr " MIC_TEST_OPEN,
+	  "down down back ok", "screen=mictest shows=-2 mic_input=-2 txapply_mic_input=-2", 4, false },
+	{ "S mic test: input gain stops at -7", "micin dlmode:dmr " MIC_TEST_OPEN,
+	  "down down down down down down down down", "screen=mictest mic_input=-7", 8, false },
+	{ "S mic test: input gain stops at +8", "micin dlmode:dmr " MIC_TEST_OPEN,
+	  "up up up up up up up up up", "screen=mictest mic_input=8", 9, false },
+#endif
 	{ "S mic test: refused while the radio is busy", "mictest:busy", MIC_TEST_OPEN,
 	  "screen=group focus=Mic_test toast=Not_now", 9, false },
 	{ "S mic test: Back returns to its row", "dlmode:dmr " MIC_TEST_OPEN, "back", "screen=group focus=Mic_test", 1,

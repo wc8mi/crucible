@@ -18,9 +18,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   **Guided calibration** uses a wattmeter and dummy load to set the five levels at an editable frequency, with
   separate profiles for VHF and the lower and upper portions of 70 cm.
 
-- **Transmit microphone audio.** Mic test reads the handheld microphone on the DM-32UV and DM-36. Mic input auto
-  uses speech level to raise gain for quiet voices and reduces gain promptly when the input clips. P25 and YSF VW
-  filter low-frequency rumble before the vocoder with Digital AGC TX on.
+- **Transmit microphone audio.** Mic test reads the handheld microphone on the DM-32UV and DM-36. **Mic input**
+  starts at 0 for new settings and for radios that used Mic input auto. Use **Up** or **Down** in **Mic test** to
+  adjust it. P25 and YSF VW filter low-frequency rumble before the vocoder with Digital AGC TX on.
 
 - **Experimental P25 receive smoothing.** **Settings > Talk & listen > P25 RX smooth (exp.)** changes how the
   radio reconstructs received P25 speech. It defaults to On for the DM-32UV and DM-36 and Off for other radios.
