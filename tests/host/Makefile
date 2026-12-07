@@ -38,6 +38,20 @@ TESTS   := digitalAgcTest dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmr
 
 all: run
 
+# A board can size each CDC FIFO independently in serial and network builds.
+run: run-usb-cdc-config
+run-usb-cdc-config:
+	@set -e; for network in 0 1; do \
+		flags="-fsyntax-only -Werror -DCFG_TUSB_MCU=1 -DCONFIG_USB_NETWORK=$$network"; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=512 -DEXPECTED_TX=512 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=256 -DEXPECTED_TX=512 -DCFG_TUD_CDC_RX_BUFSIZE=256 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=512 -DEXPECTED_TX=1024 -DCFG_TUD_CDC_TX_BUFSIZE=1024 usbCdcConfigTest.c; \
+		$(CC) $(CFLAGS) $$flags -DEXPECTED_RX=256 -DEXPECTED_TX=1024 \
+			-DCFG_TUD_CDC_RX_BUFSIZE=256 -DCFG_TUD_CDC_TX_BUFSIZE=1024 usbCdcConfigTest.c; \
+	done
+	@printf '%s\n' 'usbCdcConfigTest: passed 8 configurations'
+.PHONY: run-usb-cdc-config
+
 dmrFecTest: dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrFec.h
 	$(CC) $(CFLAGS) -o $@ dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c
 
