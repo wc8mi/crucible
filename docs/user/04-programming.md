@@ -166,7 +166,7 @@ Per system:
 When the codeplug holds keys, **Save** as a codeplug file asks whether to include them;
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
-hold no systems or keys. A channel's **Mode** and its mode's own columns go into one (the YSF, NXDN, M17 and D-STAR
+hold no systems or keys. A channel's **Mode** and its mode's own columns go into one (the P25, YSF, NXDN, M17 and D-STAR
 columns below), but not which system it uses. Keep a codeplug file for them.
 
 ### P25 and NXDN
@@ -183,6 +183,13 @@ channel.
 | Squelch | Normal: every call on the NAC. Selective: the talk group, calls to everyone and calls to this radio |
 | RX NAC | Network access code heard, 3 hex digits. Blank: 293. F7E receives every NAC |
 | TX NAC | Code sent. Blank: the RX NAC (293 when the RX NAC is F7E) |
+
+CSV files carry **RX NAC** and **TX NAC** for conventional P25. A blank or absent TX NAC keeps a separate TX code
+on an existing channel. When the TX code used the previous default, it follows the RX code. To enable transmission
+on an existing receive-only P25 channel in a CSV import, set **RX Only** to **No** and enter a valid TX frequency.
+An invalid TX NAC keeps a channel receive-only if the import would enable transmission. When exporting a P25
+channel that requires encryption, the editor sets **RX Only** to **Yes** in CSV. Save a native codeplug file to
+retain the encryption requirement.
 
 **NXDN channel:**
 
@@ -383,7 +390,7 @@ saving it again replaces the date and time.
 
 CSV files have a header row with the column names, and refer to other records by name (a channel's TX contact, a
 zone's channels). Save a table first to see the columns. An import matches rows to existing records by number, then by
-name. A file can hold only some columns; the others keep their values. Records missing from the file are removed.
+name. Omitted columns and blank **RX Only** cells keep their values. Records missing from the file are removed.
 Values the editor can't take are listed by row and column after the import. A new channel with a missing, blank, or
 invalid TX frequency is imported as receive-only, and the report identifies the row. To enable transmission on a new
 simplex channel, enter its RX frequency in **TX Frequency (MHz)** as well. A new channel whose Mode the editor
