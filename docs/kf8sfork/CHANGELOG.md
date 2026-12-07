@@ -5,11 +5,11 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.8.2.
+v0.9.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.9.0, not released yet
+## v0.9.0, December 6, 2026
 
 - **DM-32UV and DM-36 power levels.** Both radios show **-L**, **L**, **M**, **H**, and **H+** on each band.
   **L**, **M**, and **H** use the radio's own factory **Low**, **Mid**, and **High** drives. **-L** follows **L**
