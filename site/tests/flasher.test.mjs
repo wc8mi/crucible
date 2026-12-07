@@ -1099,15 +1099,18 @@ test("WebUSB classifies only selected DFU alternate zero and retries missing evi
 test("Version, Backup and Write reach DFU class traffic only for a confirmed model in the intended mode", async () => {
 	const source = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const fn = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
-	const page = async (device, selected, confirm, action, beforeWrite = null) => {
+	const page = async (device, selected, confirm, action, beforeWrite = null, { sessions = new WeakMap(), backupOk = false } = {}) => {
 		const buttons = new Map(), confirms = [];
 		const S = { board: fb.boards[selected], radio: { name: selected, flash: { bootloader: [] } }, fakeRadio: null,
 			forward: (btn) => { S.action = btn; }, data: { site: {} } };
 		const noop = () => {};
-		const h = () => ({ isConnected: true, childNodes: [], append: noop, replaceChildren: noop });
+		const h = (tag, attrs) => {
+			if (tag === "a") device.calls.push(attrs.href);
+			return { isConnected: true, childNodes: [], append: noop, replaceChildren: noop };
+		};
 		const call = (tr) => tr.in(3, 6);
-		const env = { S, h, deviceKind, Guard, BOOTLOADER: "bootloader", loaderProgramMode: null,
-			t: (key, args) => args?.radio ?? key, tOr: (key) => key,
+		const env = { S, h, deviceKind, Guard, BOOTLOADER: "bootloader", loaderSessions: sessions,
+			t: (key, args) => args?.radio ?? key, tOr: (key) => key, HOME: "/", UnknownDfuModeError,
 			notice: h, errorNotice: h, diag: { note: noop }, errorText: () => "", onWindows: () => false,
 			progressBar: () => ({ el: h(), set: noop }), logBox: () => ({ el: h(), add: noop }),
 			withPicture: h, planTable: h, getKey: noop, manualKitLine: h, helpLink: h, stillOriginal: () => false,
@@ -1116,15 +1119,27 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			window: { confirm: (radio) => { confirms.push(radio); return confirm; } },
 			readDfuInfo: async (tr) => { await call(tr); return { version: null }; },
 			choiceFor: () => null, spiSeconds: () => 1, AbortController,
-			readOriginal: async (tr) => { await call(tr); throw new Error("stop after first request"); },
-			Dfu: class { constructor(tr) { this.tr = tr; } async run() { await call(this.tr); } },
-			dropSerial: noop, flashStarted: noop, flashMark: noop, flashFinished: noop };
+			readOriginal: async (tr) => {
+				await call(tr);
+				if (backupOk) return { programMode: true, parts: [] };
+				throw new Error("USB failure after class mode may have changed");
+			},
+			Dfu: class {
+				constructor(tr) { this.tr = tr; }
+				async run(_plan, _key, _progress, { programMode }) {
+					device.calls.push(programMode ? "write from program" : "write from idle");
+					await call(this.tr);
+				}
+			},
+			dropSerial: noop, flashStarted: () => ({}), flashMark: noop, flashFinished: noop };
 		const app = runInNewContext([
+			fn("let pendingWriteDfu", "async function connectDfu"),
 			fn("function confirmDfuModel", "const KEY_STORE"),
-			fn("function originalVersionPanel", "// The bootloader session a backup"),
+			fn("function originalVersionPanel", "// Bootloader program mode"),
+			fn("function loaderState", "// A board with [flash.original_backup]"),
 			fn("function originalBackupPanel", "const stillOriginal"),
 			fn("function bootloaderPanel", "function writeView"),
-			"({ originalVersionPanel, originalBackupPanel, bootloaderPanel })",
+			"({ originalVersionPanel, originalBackupPanel, bootloaderPanel, releaseDfuWrite })",
 		].join("\n"), env);
 		if (action === "version") {
 			app.originalVersionPanel();
@@ -1136,7 +1151,7 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			app.bootloaderPanel("Write", async () => ({ erase: [], describe: () => [] }), noop, {});
 			await new Promise(setImmediate);
 			await buttons.get("flash.write.connect").click();
-			beforeWrite?.(device, S);
+			await beforeWrite?.(device, S, app.releaseDfuWrite);
 			if (S.action === buttons.get("flash.write.go")) await S.action.click();
 		}
 		return confirms;
@@ -1146,6 +1161,7 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 		const unknown = dfuDevice({ actual: null });
 		assert.deepEqual(await page(unknown, "md9600", true, action), []);
 		assert.ok(!unknown.calls.includes("class"), action);
+		if (action === "write") assert.ok(unknown.calls.includes("/docs/user/02-installing.html#advanced-rfoundry-on-the-command-line"));
 	}
 	for (const action of ["version", "backup"]) {
 		const stock = dfuDevice({ actual: STOCK_DFU, delayed: true });
@@ -1174,6 +1190,32 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 		await page(changed, "md9600", true, "write", change);
 		assert.ok(!changed.calls.includes("class"));
 	}
+	const abandoned = dfuDevice();
+	await page(abandoned, "md9600", true, "write", async (_usb, _state, leave) => leave());
+	assert.ok(!abandoned.opened);
+	assert.ok(!abandoned.calls.includes("class"));
+	await page(abandoned, "md9600", true, "write");
+	assert.ok(abandoned.calls.includes("class"));
+
+	const session = { sessions: new WeakMap(), backupOk: true };
+	const handedOff = dfuDevice();
+	await page(handedOff, "md9600", true, "backup", null, session);
+	assert.equal(handedOff.calls.filter((c) => c === "class").length, 1);
+	await page(handedOff, "md9600", true, "backup", null, session);
+	assert.equal(handedOff.calls.filter((c) => c === "class").length, 1, "repeat backup needs a fresh loader");
+	await page(handedOff, "md9600", true, "write", null, session);
+	assert.ok(handedOff.calls.includes("write from program"));
+
+	const failed = dfuDevice();
+	const failedSession = { sessions: new WeakMap() };
+	await page(failed, "md9600", true, "backup", null, failedSession);
+	await page(failed, "md9600", true, "backup", null, failedSession);
+	await page(failed, "md9600", true, "write", null, failedSession);
+	assert.equal(failed.calls.filter((c) => c === "class").length, 1, "failed transfer invalidates retries on the same loader");
+	const fresh = dfuDevice();
+	await page(fresh, "md9600", true, "write", null, failedSession);
+	assert.ok(fresh.calls.includes("write from idle"));
+
 });
 
 // A radio quiet for a few seconds mid-backup (it read 45% of a 17 MB backup, then went silent) is asked again with

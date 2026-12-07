@@ -937,6 +937,8 @@
  "flash.write.connect": "连接",
  "flash.write.found": "已在更新模式下找到电台。",
  "flash.dfu.confirm_model": "请查看已连接电台上的型号标识。它是 {radio} 吗？",
+ "flash.dfu.restart": "引导加载器可能仍处于上次传输的编程模式。请关闭电台并断开连接，然后以更新模式重新启动电台再试。",
+ "flash.dfu.manual": "手动安装指南",
  "flash.write.go": "安装",
  "flash.write.unexpected": "电台报告“{what}”，与此型号不符。请确认您选择了正确的电台。",
  "flash.write.writing": "正在安装",

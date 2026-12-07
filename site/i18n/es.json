@@ -937,6 +937,8 @@
  "flash.write.connect": "Conectar",
  "flash.write.found": "Radio encontrada en modo de actualización.",
  "flash.dfu.confirm_model": "Compruebe el modelo en la radio conectada. ¿Es {radio}?",
+ "flash.dfu.restart": "El cargador puede seguir en el modo de programación de la transferencia anterior. Apague la radio, desconéctela y vuelva a iniciarla en modo de actualización antes de intentarlo otra vez.",
+ "flash.dfu.manual": "Guía de instalación manual",
  "flash.write.go": "Instalar",
  "flash.write.unexpected": "La radio indica “{what}”, que no corresponde a este modelo. Verifica que seleccionaste la radio correcta.",
  "flash.write.writing": "Instalando",

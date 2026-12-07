@@ -937,6 +937,8 @@
  "flash.write.connect": "Connetti",
  "flash.write.found": "Radio trovata in modalità aggiornamento.",
  "flash.dfu.confirm_model": "Controlla il modello sulla radio collegata. È {radio}?",
+ "flash.dfu.restart": "Il bootloader potrebbe essere ancora in modalità di programmazione dal trasferimento precedente. Spegni la radio, scollegala e riavviala in modalità aggiornamento prima di riprovare.",
+ "flash.dfu.manual": "Guida per l’installazione manuale",
  "flash.write.go": "Installa",
  "flash.write.unexpected": "La radio indica “{what}”, che non corrisponde a questo modello. Verifica di aver scelto la radio giusta.",
  "flash.write.writing": "Installazione",
