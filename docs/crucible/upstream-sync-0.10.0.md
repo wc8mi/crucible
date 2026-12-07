@@ -60,6 +60,14 @@ Hold the fork's FM curve for a separate measured VHF reception or gating problem
 
 On `4e7d83680`, the FD6818, radio core (9,143 checks), and radio features (1,653 checks) host suites passed. The arithmetic probe compared the proposed map with the release scale. Signal, deviation, and false-open measurements still require an owner-authorized radio trial.
 
+### u174 · YSF station identity and position
+
+Keep Crucible's callsign selection, RID, equipment status, and frame layout for native YSF, WIRES-X, and the hotspot. The YSF builders, codeplug path, and hotspot payload paths at `f2bfc3e3e` match the analyzed tree. The fork changes Rem4 in several modes and assigns its location option to the existing Crucible APRS mute bit. Loading that saved bit in the fork made a stored position eligible for YSF transmit in a synthetic migration test. [Reviewed analysis](https://github.com/wc8mi/crucible/pull/378#issuecomment-7474803966) · [Fork overlay](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/bbe82114b1433deb6556cf19b04bab636f6af444)
+
+Defer native YSF position sharing. A future port needs separate default-off consent, a consistent snapshot of permission and a usable fix for each accepted call, and gateway interoperability checks on an owner-approved bench. The release already expires stale GPS and host fixes periodically. The location setting would still need to disclose that receiving gateways can forward coordinates. [Periodic expiry fix](https://github.com/wc8mi/crucible/commit/9698aac99) · [Gateway forwarding](https://github.com/g4klx/YSFClients/blob/b709e418f21000ebbad0b9599ff0158a7b216137/YSFGateway/GPS.cpp#L248-L286)
+
+On `f2bfc3e3e`, the YSF host suite passed 467 checks, the codeplug suite passed 34 vectors, and the MMDVM and both hotspot configurations passed offline.
+
 ## Skip
 
 | Change | Disposition |
