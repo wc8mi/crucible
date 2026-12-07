@@ -26,7 +26,13 @@ On the [**Codeplug** page](../channels/index.html), set these fields:
 The **Radio** tab has **NXDN unit ID**. When it is empty, the radio uses its DMR ID. When there is no DMR ID, it
 uses 1.
 
-On the radio, a channel has the rows **RAN**, **Rate**, **TX contact** and **Own ID**.
+On the radio, a channel has the rows **RAN**, **Rate**, **Group / unit** and **Own ID**.
+
+**Group / unit** is the TX contact. It shows the number that the channel calls, for example "TG 3100 USA" or "ID
+1234 Joe". It shows "All" for an all call. It shows "RAN only" when the channel has no contact and no RX group list.
+
+An NXDN ID is 1 to 65519. The radio does not let you pick a contact with an ID above 65519, because the radio would
+call group 1. A DMR unit ID is too long for NXDN.
 
 ## The NXDN radio default
 

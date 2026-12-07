@@ -337,12 +337,35 @@ typedef struct {
 	int16_t ref_trim_vhf_ppb;
 	// Settings > Sound > FM receive level (Crucible; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
-	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
+	// marker (another firmware's bytes), reads 0
 	uint8_t fm_rx_level;
-	uint8_t sound_reserved[2];
-	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD. A record shorter
-	// than 464 bytes, or one without the P25 block's marker, reads 0
+	// Mic input Auto (Crucible, radio-features.md 3.6; core/audio/mic_auto.h), was sound_reserved[0] (written 0):
+	// SETTINGS_MIC_AUTO_MARK when this firmware wrote it, SETTINGS_MIC_AUTO_ON, and the step the loop learned + 7
+	// (SETTINGS_MIC_AUTO_STEP_MASK). A record without the mark (older, or behind another firmware's P25 block) reads
+	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
+	uint8_t mic_auto;
+	// Settings > Sound > Voice prompts and Callsigns (Crucible, CONFIG_VOICE_PROMPTS; voice-prompts.md 10): bits 0-1
+	// the level (0 off .. 3), bit 2 SETTINGS_VOICE_PHONETIC. Byte 462, was sound_reserved[1] (written 0), so an older
+	// record, or one without the P25 block's marker, reads 0: Off, Letters. Other bits are dropped at load
+	uint8_t voice_flags;
+	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD,
+	// SETTINGS_FM_FLOOR_MANUAL, and SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
+	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
 	uint8_t fm_flags;
+	// The radio-wide MDC-1200 PTT ID (Crucible, radio-features.md 3.8), for the FM VFO and FM channels without an ID
+	// of their own: the unit ID (0 none, 0x0001-0xFFFF) and when it is sent (CODEPLUG_ANI_PRE | _POST; 0 off). A
+	// record shorter than 468 bytes reads 0 and 0: none, off. Other bits of mdc_when are dropped at load. mdc_roger:
+	// 1 = the MDC roger (the ID at the end in place of the roger beep), 0 off; written 0 before it, other values
+	// read 0
+	uint16_t mdc_id;
+	uint8_t mdc_when;
+	uint8_t mdc_roger;
+	// The Experimental squelch's manual noise floors (Crucible, radio-features.md 3.5; radio_settings_t.sql_floor_dbm),
+	// VHF then UHF, at 468: minus the floor in dBm (60 to 130), 0 = not set. A record shorter than 470 bytes reads 0,
+	// and so does a value out of range. sql_floor_reserved: written 0. With them the record fills its two pages
+	// (SETTINGS_PAGE_BYTES): a field after them starts a third
+	uint8_t sql_floor[2];
+	uint8_t sql_floor_reserved[2];
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -350,6 +373,21 @@ typedef struct {
 #define SETTINGS_AGC_MARKER_2DB	0xA6u
 #define SETTINGS_AGC_RX_MANUAL	0x01u	// Digital AGC RX is Off: each mode's RX AGC row is in force
 #define SETTINGS_AGC_TX_MANUAL	0x02u	// Digital AGC TX is Off: each mode's TX level row is in force
+#define SETTINGS_MIC_AUTO_MARK		0x80u
+#define SETTINGS_MIC_AUTO_ON		0x40u
+#define SETTINGS_MIC_AUTO_STEP_MASK	0x1Fu
+#define SETTINGS_MIC_AUTO_STEP_BIAS	7	// -HAL_MIC_INPUT_MIN
+// The learned step a mic_auto byte holds (out of range reads 0), and the byte for Auto and a step
+static inline int8_t settings_mic_auto_step(uint8_t v)
+{
+	int s = (int)(v & SETTINGS_MIC_AUTO_STEP_MASK) - SETTINGS_MIC_AUTO_STEP_BIAS;
+	return (int8_t)(s >= -SETTINGS_MIC_AUTO_STEP_BIAS && s <= SETTINGS_MIC_AUTO_STEP_BIAS + 1 ? s : 0);
+}
+static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
+{
+	return (uint8_t)(SETTINGS_MIC_AUTO_MARK | (on ? SETTINGS_MIC_AUTO_ON : 0u) |
+			 ((unsigned)(step + SETTINGS_MIC_AUTO_STEP_BIAS) & SETTINGS_MIC_AUTO_STEP_MASK));
+}
 #define SETTINGS_NXDN_MARKER	0xA8u	// 0xA8 since mic_input moved into the block (ADR 004)
 #define SETTINGS_SAT_SQUELCH_OPEN	0u	// sat_squelch: open for the pass
 #define SETTINGS_SAT_SQUELCH_NORMAL	10u	// sat_squelch: the radio's own squelch (1 to 9: that level)
@@ -368,15 +406,24 @@ typedef struct {
 #define SETTINGS_TRIM_VHF	0x01u	// trim_flags: ref_trim_vhf_ppb is set
 // fm_flags: Settings > Talk & listen > Experimental squelch On (radio_settings_t.tone_hold, CONFIG_SQL_TONE_HOLD)
 #define SETTINGS_FM_TONE_HOLD	0x01u
+// fm_flags: with SETTINGS_FM_TONE_HOLD, On-Manual: the squelch's floors are sql_floor's (0: On-Auto, the learned ones;
+// 0.7.0's On)
+#define SETTINGS_FM_FLOOR_MANUAL	0x02u
+// sql_floor's range: minus dBm (radio.h RADIO_FLOOR_MAX_DBM to RADIO_FLOOR_MIN_DBM)
+#define SETTINGS_SQL_FLOOR_LO	60u
+#define SETTINGS_SQL_FLOOR_HI	130u
 // fm_flags: bit 0 is this firmware's (a default or the user's choice); a record without it takes the board's default
 // (board_t.sql_tone_hold_default) once
 #define SETTINGS_FM_SET		0x80u
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 // trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
-// 1 Volume (the bit a release before Zone set), 2 Zone; 3 is kept for a fourth job and reads Channel until then.
+// 1 Volume (the bit a release before Zone set), 2 Zone, 3 Talkgroup (DMR; ADR 010 D1).
 // nxdn_flags SETTINGS_KNOB_JOB_* holds the job the Selector toggle key chose while Knob sticky is on, in the same values
 #define SETTINGS_KNOB_SHIFT	6
 #define SETTINGS_KNOB_MASK	0xC0u
+#define SETTINGS_VOICE_LEVEL	0x03u	// voice_flags: the Voice prompts level, 0 off .. 3
+#define SETTINGS_VOICE_PHONETIC	0x04u	// voice_flags: Callsigns Phonetic (0: Letters)
+#define SETTINGS_MDC_WHEN_MASK	0x03u	// mdc_when: CODEPLUG_ANI_PRE (at start) | CODEPLUG_ANI_POST (at end)
 // trim_flags bits 4-5: Settings > Sound > Speaker (Crucible), a hal_audio_t SPEAKER_* set; 0 (an older record): the
 // board's default (hal_speaker_set)
 #define SETTINGS_SPEAKER_SHIFT		4

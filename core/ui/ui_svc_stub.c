@@ -99,6 +99,10 @@ WEAK bool ui_svc_vfo_get(uint8_t index, channel_t *out) { (void)index; (void)out
 WEAK uint8_t ui_svc_receivers(void) { return 1; }
 WEAK bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out) { (void)pane; (void)out; return false; }
 WEAK void ui_svc_beep(uint8_t beep) { (void)beep; }
+WEAK void ui_svc_say(uint8_t what) { (void)what; }
+WEAK void ui_svc_say_stop(void) {}
+WEAK void ui_svc_say_text(uint32_t seq) { (void)seq; }
+WEAK bool ui_svc_voice_pack(char *out, size_t len) { (void)out; (void)len; return false; }
 WEAK void ui_svc_vibrate(uint8_t vibe) { (void)vibe; }
 WEAK void ui_svc_ptt_block(bool blocked) { (void)blocked; }
 WEAK void ui_svc_dtmf_block(bool blocked) { (void)blocked; }
@@ -124,12 +128,20 @@ WEAK const char *ui_svc_p25_name(uint32_t id) { (void)id; return ""; }
 // Without key assignment no home key sends ACT_HOME_KEY_n: every action is the key map's
 WEAK uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home) { (void)gesture; (void)home; return action; }
 WEAK bool ui_svc_home_key_moves(uint8_t action, bool hold) { (void)action; (void)hold; return false; }
+WEAK bool ui_svc_key_press_sends(uint8_t action)
+{
+	for (uint8_t i = 0; i < board.keymap_len; i++)
+		if (board.keymap[i].short_action == action)
+			return true;
+	return false;
+}
 WEAK bool ui_svc_key_offered(uint8_t id, int32_t value) { (void)id; (void)value; return false; }
 WEAK void ui_svc_apply(uint8_t id, int32_t value) { (void)id; (void)value; }
 
 WEAK uint16_t ui_svc_msg_count(void) { return 0; }
 WEAK uint16_t ui_svc_msg_unread(void) { return 0; }
 WEAK bool ui_svc_msg_get(uint16_t i, ui_msg_t *out) { (void)i; (void)out; return false; }
+WEAK bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms) { (void)i; (void)age_ms; return false; }
 WEAK void ui_svc_msg_read(uint16_t i) { (void)i; }
 WEAK bool ui_svc_msg_delete(uint16_t i) { (void)i; return false; }
 WEAK bool ui_svc_msg_send(uint32_t dst, bool group, const char *text) { (void)dst; (void)group; (void)text; return false; }
@@ -275,6 +287,7 @@ static uint8_t rx_audio_preferences[UI_SET_RX_AUDIO_LEVELS - UI_SET_RX_AGC_DMR +
 static uint8_t rx_agc_m17;	// M17's choice: its id came later, past the range
 #endif
 static int8_t tx_audio_preferences[UI_SET_MIC_INPUT - UI_SET_TX_LEVEL_DMR + 1];	// past the table: kept here
+static int32_t mic_auto_chosen = 1;	// Mic input Auto: on, as a new radio starts
 // Digital AGC (radio/digital_agc.h), past the table too, held as settings_t holds them: the switches as manual bits
 // (0 = both On, as the store starts), P25 and NXDN as a choice + 1 (0 = unset)
 static uint8_t agc_manual, agc_tx_p25, agc_tx_nxdn;
@@ -292,9 +305,12 @@ static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the tabl
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
+static int32_t callsigns_phonetic;	// Callsigns, past the table too: letters
+static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the MDC roger: none, off, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
 static int32_t tone_hold;		// Experimental squelch, past the table too: Off
+static int32_t sql_floor[2] = { RADIO_FLOOR_SEED_DBM, RADIO_FLOOR_SEED_DBM };	// its On-Manual floors
 #if CONFIG_RX_AGC
 // The RX choice in force for every mode, after a row or the switch changed
 static void agc_rx_configure(void)
@@ -338,12 +354,20 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return click_suppress;
 	if (id == UI_SET_TONE_HOLD)
 		return tone_hold;
+	if (id == UI_SET_SQL_FLOOR_VHF || id == UI_SET_SQL_FLOOR_UHF)
+		return sql_floor[id - UI_SET_SQL_FLOOR_VHF];
 	if (id == UI_SET_KNOB_HOME)
 		return knob_home;
 	if (id == UI_SET_KNOB_STICKY)
 		return knob_sticky;
 	if (id == UI_SET_KNOB_JOB)
 		return knob_job;
+	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER)
+		return mdc_default[id - UI_SET_MDC_ID];
+	if (id == UI_SET_CALLSIGNS)
+		return callsigns_phonetic;
+	if (id == UI_SET_MIC_AUTO)
+		return mic_auto_chosen;
 	if (id == UI_SET_SPEAKER)
 		return hal_speaker_set(board.audio, speaker_chosen);
 	if (id == UI_SET_FM_RX_LEVEL)
@@ -454,7 +478,15 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		return true;
 	}
 	if (id == UI_SET_TONE_HOLD) {
-		tone_hold = value != 0;
+		if (value < RADIO_TSQ_OFF || value > RADIO_TSQ_MANUAL)
+			return false;
+		tone_hold = value;
+		return true;
+	}
+	if (id == UI_SET_SQL_FLOOR_VHF || id == UI_SET_SQL_FLOOR_UHF) {
+		if (value < RADIO_FLOOR_MIN_DBM || value > RADIO_FLOOR_MAX_DBM)
+			return false;
+		sql_floor[id - UI_SET_SQL_FLOOR_VHF] = value;
 		return true;
 	}
 	if (id == UI_SET_KNOB_HOME) {
@@ -471,6 +503,22 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value >= UI_KNOB_JOBS)
 			return false;
 		knob_job = value;
+		return true;
+	}
+	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER) {
+		if (value < 0 || value > (id == UI_SET_MDC_ID ? 0xFFFF : id == UI_SET_MDC_WHEN ? 3 : 1))
+			return false;
+		mdc_default[id - UI_SET_MDC_ID] = value;
+		return true;
+	}
+	if (id == UI_SET_CALLSIGNS) {
+		if (value != 0 && value != 1)
+			return false;
+		callsigns_phonetic = value;
+		return true;
+	}
+	if (id == UI_SET_MIC_AUTO) {
+		mic_auto_chosen = value != 0;
 		return true;
 	}
 	if (id == UI_SET_SPEAKER) {
@@ -501,6 +549,32 @@ WEAK bool ui_svc_setting_set(uint8_t id, int32_t value)
 	}
 	return ui_svc_ram_set(id, value);
 }
+
+// Mic input Auto's stand-in: a learned step the UI can show and reset (ui_svc_mic_auto_learn sets one in a test)
+static int8_t mic_auto_learned;
+static int8_t mic_auto_avg = -96;
+void ui_svc_mic_auto_learn(int8_t step, int8_t avg_db)
+{
+	mic_auto_learned = step;
+	mic_auto_avg = avg_db;
+}
+WEAK int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg)
+{
+	*avg_db = mic_auto_avg;
+	*have_avg = mic_auto_avg > -96;
+	return mic_auto_chosen ? mic_auto_learned : tx_audio_preferences[UI_SET_MIC_INPUT - UI_SET_TX_LEVEL_DMR];
+}
+WEAK void ui_svc_mic_auto_poll(bool transmitting) { (void)transmitting; }
+WEAK void ui_svc_mic_auto_reset(void)
+{
+	mic_auto_learned = 0;
+}
+
+#if CONFIG_MIC_TEST
+__attribute__((weak)) bool ui_svc_mic_test(uint8_t command) { return false; }
+__attribute__((weak)) uint8_t ui_svc_mic_test_state(void) { return MIC_TEST_OFF; }
+__attribute__((weak)) void ui_svc_mic_test_view(mic_test_view_t *out) { memset(out, 0, sizeof *out); }
+#endif
 
 #if CONFIG_P25_PARROT
 __attribute__((weak)) bool ui_svc_p25_parrot(uint8_t command, bool agc, int8_t target) { return false; }

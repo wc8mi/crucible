@@ -5,6 +5,7 @@
 // what each slot may hold, and the key map built from them, run through the gesture engine
 #include <stdio.h>
 #include <string.h>
+#include "config.h"
 #include "input/keyassign.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
@@ -156,13 +157,20 @@ static void test_toggles(void)
 		{ KEYFN_SCAN_SKIP, 20, ACT_SCAN_SKIP }, { KEYFN_MONITOR_TOGGLE, 21, ACT_MONITOR_TOGGLE },
 		{ KEYFN_BACK, 22, ACT_BACK }, { KEYFN_KNOB_ZONE, 24, ACT_KNOB_ZONE },
 		{ KEYFN_SELECTOR_TOGGLE, 25, ACT_SELECTOR_TOGGLE },
+#if CONFIG_SATELLITE_TLE
+		{ KEYFN_SATELLITE, 26, ACT_SATELLITE },
+#endif
 	};
 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
 	CHECK(KEYFN_DEFAULT == 0 && KEYFN_NONE == 1 && KEYFN_MONITOR == 2 && KEYFN_TALK_TARGET == 3 &&
 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
 	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SCAN_SKIP == 20 && KEYFN_MONITOR_TOGGLE == 21 &&
 	      KEYFN_BACK == 22 && KEYFN_YSF_ROOMS == 23 && KEYFN_KNOB_ZONE == 24 &&
-	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_COUNT == 26);
+	      KEYFN_SELECTOR_TOGGLE == 25 && KEYFN_SATELLITE == 26 && KEYFN_QUICK == 27 && KEYFN_OK == 28 &&
+	      KEYFN_TG_NEXT == 29 && KEYFN_TG_PREV == 30 && KEYFN_SAY_AGAIN == 31 && KEYFN_SAY_STATUS == 32 &&
+	      KEYFN_MONITOR_HOLD == 33 && KEYFN_COUNT == 34);
+	// Voice prompts' keys: refused in a build without them (this one), so a codeplug can't give a key that does nothing
+	CHECK(CONFIG_VOICE_PROMPTS || (!keyassign_allowed(KEYFN_SAY_AGAIN, false) && !keyassign_allowed(KEYFN_SAY_STATUS, true)));
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
 		CHECK(t[i].fn == t[i].value);
@@ -181,6 +189,13 @@ static void test_toggles(void)
 			      !m->repeat);
 		}
 	}
+#if !CONFIG_SATELLITE_TLE
+	// Satellite in a build without tracking: not offered, and a CPS's stored value reads as the default
+	CHECK(!keyassign_allowed(KEYFN_SATELLITE, false) && !keyassign_allowed(KEYFN_SATELLITE, true));
+	CHECK(keyassign_action(KEYFN_SATELLITE) == ACT_NONE);
+	uint16_t sat[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER, (uint16_t)(KEYFN_SATELLITE | (KEYFN_SATELLITE << 8)) };
+	CHECK(keyassign_get(sat, 0, false) == KEYFN_DEFAULT && keyassign_get(sat, 0, true) == KEYFN_DEFAULT);
+#endif
 	// A value one past the last is not a function: it reads as the default
 	uint16_t s[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER, KEYFN_COUNT, KEYFN_COUNT };
 	CHECK(keyassign_get(s, 0, false) == KEYFN_DEFAULT && keyassign_get(s, 0, true) == KEYFN_DEFAULT);
@@ -295,6 +310,40 @@ static void test_burst_edges(void)
 		CHECK(nev == 2 && evs[0].action == ACT_TONE_BURST && evs[0].gesture == GESTURE_DOWN &&
 		      evs[1].action == ACT_TONE_BURST && evs[1].gesture == GESTURE_UP);
 	}
+}
+
+// Monitor (hold): raw edges however long the key is held, with no hold function; a press only, never a home key
+static void test_monitor_hold(void)
+{
+	uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+	input_engine_t e;
+	uint32_t now = 1000;
+	CHECK(keyassign_allowed(KEYFN_MONITOR_HOLD, false) && !keyassign_allowed(KEYFN_MONITOR_HOLD, true));
+	CHECK(!keyassign_home_allowed(KEYFN_MONITOR_HOLD, false) && !keyassign_home_allowed(KEYFN_MONITOR_HOLD, true));
+	CHECK(keyassign_action(KEYFN_MONITOR_HOLD) == ACT_MONITOR_HOLD);
+	keyassign_set(s, 0, false, KEYFN_MONITOR_HOLD);
+	keyassign_set(s, 0, true, KEYFN_POWER);
+	keyassign_set(s, 1, true, KEYFN_MONITOR_HOLD);	// refused as a hold: Default
+	CHECK(keyassign_get(s, 0, false) == KEYFN_MONITOR_HOLD && keyassign_get(s, 1, true) == KEYFN_DEFAULT);
+	keyassign_build(base, N, side, 3, s, map);
+	CHECK(map[1].raw_edges && map[1].short_action == ACT_MONITOR_HOLD &&
+	      map[1].long_action == ACT_MONITOR_HOLD && !map[1].repeat);
+	input_engine_init(&e, map, N, now);
+	input_engine_step(&e, 0, 0, now, emit, NULL);
+	for (unsigned ms = 100; ms <= 3000; ms += 2900) {
+		nev = 0;
+		hold(&e, &now, 1u << K_SK1, ms);
+		CHECK(nev == 2 && evs[0].action == ACT_MONITOR_HOLD && evs[0].gesture == GESTURE_DOWN &&
+		      evs[1].action == ACT_MONITOR_HOLD && evs[1].gesture == GESTURE_UP);
+	}
+	// Back to Default: the key's own entry again (the board's Monitor). A key with a press and a long press of its
+	// own becomes a held key, its long press gone
+	keyassign_set(s, 0, false, KEYFN_DEFAULT);
+	keyassign_set(s, 1, false, KEYFN_MONITOR_HOLD);
+	keyassign_build(base, N, side, 3, s, map);
+	CHECK(map[1].raw_edges && map[1].short_action == ACT_MONITOR);
+	CHECK(entry(K_SK2)->raw_edges && entry(K_SK2)->short_action == ACT_MONITOR_HOLD &&
+	      entry(K_SK2)->long_action == ACT_MONITOR_HOLD);
 }
 
 static void test_burst_lock(void)
@@ -481,6 +530,51 @@ static void test_home_moves(void)
 #undef HM
 }
 
+// Quick menu and OK (u116): what each sends and where it may go, and keyassign_press_sends, which finds the Quick key
+// a radio still has on Home. A second QUICK key (a mic's P6 as a home key) keeps quick settings on a press, so the
+// long OK fallback stays off until it is moved too; a side key set to Quick menu does the same
+static void test_quick_ok(void)
+{
+	enum { K_P1 = 5, K_P6 = 6, K_P7 = 7 };
+	static const keymap_entry_t qb[] = {
+		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+		{ K_SK1, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+		{ K_P1, ACT_QUICK, ACT_QUICK, false, false, 0 },
+		{ K_P6, ACT_QUICK, ACT_QUICK, false, false, 0 },
+		{ K_P7, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },
+	};
+	enum { QN = sizeof(qb) / sizeof(qb[0]) };
+	static const uint8_t sk[] = { K_SK1 };
+	static const uint8_t home[] = { K_P1, K_P6, K_P7 };
+	uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+
+	CHECK(keyassign_action(KEYFN_QUICK) == ACT_QUICK && keyassign_action(KEYFN_OK) == ACT_SELECT);
+	CHECK(keyassign_allowed(KEYFN_QUICK, false) && !keyassign_allowed(KEYFN_QUICK, true));	// a long QUICK locks
+	CHECK(keyassign_allowed(KEYFN_OK, false) && keyassign_allowed(KEYFN_OK, true));
+	CHECK(keyassign_home_allowed(KEYFN_QUICK, false) && keyassign_home_allowed(KEYFN_OK, true));
+#define PS(a) keyassign_press_sends(qb, QN, sk, 1, home, 3, s, a)
+	CHECK(PS(ACT_QUICK) && PS(ACT_CONTEXT) && PS(ACT_SELECT) && !PS(ACT_MONITOR_TOGGLE));	// no marker: the map's
+	keyassign_set(s, 1, false, KEYFN_POWER);	// P1's press: P6 is still Quick
+	CHECK(PS(ACT_QUICK) && keyassign_home_moves(qb, QN, home, 3, 1, s, ACT_QUICK, false));
+	keyassign_set(s, 2, false, KEYFN_SCAN);		// P6's too: no Quick press is left
+	CHECK(!PS(ACT_QUICK));
+	keyassign_set(s, 2, true, KEYFN_QUICK);		// a hold of Quick menu doesn't count (not allowed: Default)
+	CHECK(!PS(ACT_QUICK));
+	keyassign_set(s, 0, false, KEYFN_QUICK);	// SK1 set to Quick menu
+	CHECK(PS(ACT_QUICK));
+	keyassign_set(s, 0, false, KEYFN_DEFAULT);
+	keyassign_set(s, 0, true, KEYFN_QUICK);		// a hold doesn't
+	CHECK(!PS(ACT_QUICK));
+	keyassign_set(s, 3, false, KEYFN_QUICK);	// P7 (a Context key) set to Quick menu on Home
+	CHECK(PS(ACT_QUICK) && !PS(ACT_CONTEXT));
+	keyassign_set(s, 0, true, KEYFN_OK);		// SK1 held: OK, a press-only check leaves it out
+	CHECK(PS(ACT_SELECT) && keyassign_sends(qb, QN, sk, 1, home, 3, s, ACT_SELECT));
+	keymap_entry_t m[QN];
+	keyassign_build(qb, QN, sk, 1, s, m);
+	CHECK(m[1].long_action == ACT_SELECT);
+#undef PS
+}
+
 // A side key added after the last one with its own default (a VOL key, u99: press Selector toggle, held Volume): a
 // codeplug saved before the update leaves its slot at Default, so it gets the board's new default; the keys before it
 // keep what was stored. A function set for it later is kept. keyassign_sends sees the default too
@@ -568,12 +662,14 @@ int main(void)
 	test_toggles();
 	test_engine();
 	test_burst_edges();
+	test_monitor_hold();
 	test_burst_lock();
 	test_microphone_roles();
 	test_board_defaults();
 	test_home_keys();
 	test_home_moves();
 	test_appended_default();
+	test_quick_ok();
 	printf("# keyassignTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

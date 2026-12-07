@@ -74,6 +74,9 @@ static hal_flash_map_t map = {
 	.calibration_addr = 0x010000u, .calibration_size = 0x200u,
 	.native_addr = 0xE00000u, .native_size = 0x100000u,
 	.staging_addr = 0xF00000u, .staging_size = 0x040000u,
+#if CONFIG_VOICE_PROMPTS
+	.voice_addr = 0xF40000u, .voice_size = 0x0C0000u,	// the DM-1701's voice area (CPS-fast area 1)
+#endif
 };
 #endif
 
@@ -89,6 +92,9 @@ bool radio_ysf_fits(void) { return true; }
 #endif
 #if CONFIG_M17
 bool radio_m17_fits(void) { return true; }
+#endif
+#if CONFIG_DSTAR
+bool radio_dstar_fits(void) { return true; }
 #endif
 
 static uint32_t radio_type(void) { return 8; }
@@ -387,6 +393,9 @@ static const char *features = SIM_FEATURES;
 static const char *features = "FM,DMR,CPS_FAST,"
 #if CONFIG_IDDB_COMPACT
 	"IDDB_COMPACT,"
+#endif
+#if CONFIG_VOICE_PROMPTS
+	"VOICE_PACK,"
 #endif
 	"HOSTLINK,DEBUGLINK";
 #endif

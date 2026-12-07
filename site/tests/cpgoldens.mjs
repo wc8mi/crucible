@@ -206,18 +206,18 @@ function trunk() {
 	return encode(m);
 }
 
-// Another editor's layout (channel-modes.md 2.5): its AM (kind 5, no block), YSF (6), D-STAR (9) and NXDN AES (kind
+// Another editor's layout (channel-modes.md 2.5): its AM (kind 5, no block), YSF (6), its kind 8 and NXDN AES (kind
 // 4, byte 3 bit 0), its keyring, and beside them our AES channel with no key and our scrambled NXDN
 function other() {
 	const m = blank();
-	const names = ["AM", "YSF6", "DSTAR", "NXDN AES", "Our NoKey", "Our Scr", "Plain"];
+	const names = ["AM", "YSF6", "Kind8", "NXDN AES", "Our NoKey", "Our Scr", "Plain"];
 	for (const name of names) m.channels.push(newChannel({ name, mode: "dmr", rxOnly: true, rxHz: 145500000, txHz: 145500000 }));
 	numberAll(m);
 	const img = encode(m);
 	putTags(img, names, {
 		"AM": { kind: 5, params: [] },
 		"YSF6": { kind: 6, params: [1, 2, 3] },
-		"DSTAR": { kind: 9, params: [0xAA] },
+		"Kind8": { kind: 8, params: [0xAA] },
 		"NXDN AES": { kind: 4, params: [0x04, 1, 0, 0x01, 7] },
 		"Our NoKey": { kind: 5, params: [0x00, 0x00] },
 		"Our Scr": { kind: 4, params: [0x04, 1, 0, 0x01, 5], flags: 0x00 },

@@ -20,7 +20,6 @@
 
 #if CONFIG_DMR
 
-#define MIC_GAIN_DB		DB25D_MIC_GAIN_DB
 #define C7_PHASE_OUT		0x128u	// RO: largest / smallest 14-bit AF phase seen (modem-hrc7000.md 2.1)
 
 // The modem's receive mode word as the stock firmware builds it for this board (hardware-db25d.md 4.5): AF receive with
@@ -74,11 +73,11 @@ void db25d_dmr_init(hrc7000_t *m)
 	hrc_audio_pcm_attach(modem, speaker_pcm);
 }
 
-void db25d_dmr_enter(uint32_t rx_hz)
+void db25d_dmr_enter(uint32_t rx_hz, uint8_t mic_db)
 {
 	db25d_main_idle();
 	db25d_main_dmr_enter(DB25D_DMR_AF_GAIN);
-	hrc7000_dmr_enter(modem, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(rx_hz)), MIC_GAIN_DB);
+	hrc7000_dmr_enter(modem, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(rx_hz)), mic_db);
 	hrc7000_wr(modem, C7_RF_MODE, DB25D_DMR_RF_MODE);	// the stock writes it once at start-up; it only acts in DMR
 	hrc_dmr_enter();
 }

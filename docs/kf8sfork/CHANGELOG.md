@@ -5,9 +5,181 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.7.1.
+v0.7.1, and what is queued for v0.8.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.11.0, not released yet
+
+- **The MMDVM hotspot is back** (Regula u121). The DM-32UV, DM-36 and DB25-D can again be a DMR modem for MMDVMHost
+  or Pi-Star, in their normal firmware. They also have the single frequency repeater (MMDVM SFR and standalone), and
+  the DM-32UV and DM-36 the split duplex pair. The AMBE codec file is not needed for the hotspot. The DM-1701,
+  MD-9600 and MD-UV380 keep their flash for YSF VW and M17. Zone sharing stays off. Untested on the radios.
+- **The hotspot's transmit limits** (Regula u129). Every radio with the hotspot now limits its transmissions to keep
+  the power amplifier cool: at most 25 % power (`RFLevel` 25 and higher, Pi-Star's default of 100 included), 180 s a
+  transmission, and a 50 % duty cycle over 10 minutes. After a stop the radio does not transmit for a cool-down, and
+  the hotspot screen shows COOLING. The values are temporary until a test on a dummy load
+  ([Hotspot docs](../../site/crucible/docs/hotspot.md#transmit-limits)).
+- **MD-9600 Repeater image** (Regula u129, ADR 013). A second MD-9600 image for an MMDVM hotspot, SFR or split duplex
+  repeater, without P25, NXDN, YSF, M17, D-STAR, APRS and scan. The flasher's Image choice installs it. Not released
+  until the dummy-load test sets its limits. Two radios as one duplex repeater: see the bridge below (u133).
+- **The hotspot's M17, NXDN and YSF modes** (Regula u122). On the DM-32UV, DM-36 and DB25-D, the hotspot is also an
+  M17, NXDN (NXDN48) and YSF modem for MMDVMHost with M17Gateway, NXDNGateway or YSFGateway. The computer codes the
+  frames; the radio sends and receives them. The hotspot screen shows the mode, the CAN, RAN or DG-ID, and the
+  callsigns or IDs of the call. YSF is wide deviation only (`LowDeviation=0`). With M17 enabled in MMDVMHost, the
+  single frequency repeater stays off; NXDN and YSF leave it on. Not in the MD-9600 Repeater image. M17 is from
+  DM32-nxdn-p25. Untested on the radios: NXDN and YSF through MMDVMHost are tested on a computer only.
+- **Two radios as one duplex repeater** (Regula u133). `tools/split_duplex_bridge.py` makes two radios in split duplex
+  roles, one receiving and one transmitting, into one duplex MMDVM modem for MMDVMHost or Pi-Star, over MMDVMHost's
+  UDP modem. systemd units start it before MMDVMHost. If a radio stops, the bridge unkeys the transmitter and
+  MMDVMHost waits until the pair is back. The Repeater page tells how to set it up. MMDVMHost's CW ID goes out on the
+  transmitting radio after the repeater unkeys. Untested on the
+  radios.
+- **A duplex repeater's transmit radio counts toward the duty limit** (Regula u137). In a two-radio repeater, the
+  transmitting radio's time on air now fills the hotspot's duty cycle count, as one radio's does. A full count stops
+  the transmitter for the cool-down.
+- **D-STAR transmit** (Regula u130, ADR 012). PTT on a D-STAR channel sends a DV call on every radio: the header from
+  the channel's route (UR, RPT1, RPT2; CQCQCQ when UR is empty, direct when RPT1 is empty or in the VFO), voice, the
+  20-character message, then your position as D-PRS when **Send D-PRS** is On (Settings > My radio), and the header
+  again for a late listener. MY and the suffix come from Settings > My radio > D-STAR callsign, else the YSF
+  callsign; with neither, Home shows "No callsign" and PTT does not transmit. The slow data schedule is from
+  DM32-nxdn-p25. Untested on the radios.
+- **M17: the caller on the talk line** (Regula u132). With Large text, Home's talk line shows the caller and the
+  destination of an M17 call (`SRC→DST`), or the caller alone for a call to all or when both do not fit. While a call
+  is heard, the CAN on Home is the call's, in the receive color. From mjwgeek (WG5EEK)'s patch in DM32-nxdn-p25.
+- **More free flash on the DM-32UV, DM-36 and DB25-D** (Regula u136). Their firmware is now built with link time
+  optimization: the same features in about 49 KB less flash, room for what comes next. Untested on the radios.
+- **D-STAR heard** (Regula u135). Tools > D-STAR heard shows the last D-STAR message in full, who sent it and when,
+  and the last D-PRS position: whose, the grid, the distance and direction from yours, and its age. Both stay after
+  the call. Ideas from DM32-nxdn-p25.
+
+- **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
+  prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.
+  Settings > Sound > Voice prompts sets how much it says.
+
+- **Voice prompts: settings and two key functions** (Regula u80, builds with voice prompts). Settings > Sound >
+  Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic). Say again and Say status are key functions; hold
+  SK3 for Say status. Both speak at every level, Off included. About shows the voice pack's language and version.
+  The radio speaks only with a voice pack loaded.
+- **Voice prompts: the radio speaks its own changes** (Regula u80, builds with voice prompts). Level 1 says the channel
+  number on a change and the mode; level 2 also the zone and channel names, the VFO frequency and the channel a scan
+  stops on, once the call is over; level 3 also the caller after a received call. Any key stops a prompt. On DMR the
+  call plays 12 dB quieter while a prompt plays.
+- **Voice prompts: menus speak** (Regula u80, builds with voice prompts). At every level but Off, a key in a menu says
+  the new screen's title, the row you move to and its value, or a changed value. A list of channels, contacts, zones,
+  messages or calls says the name only. A text the pack has no clip for is silent, never spelled. Voice packs now hold
+  each clip under its translation too, so a translated radio finds it.
+
+- **Voice prompts: typed text and the talk target** (Regula u80, builds with voice prompts). Each letter or digit you
+  type in a name, a message, Find or the VFO entry is said, and a deleted one; the text editor says its field and the
+  text in it when it opens. At levels 2 and 3, a new talk target is said ("Talking to TG 3100"). A row such as "Talk
+  to TG 91" says "Talk to", then the target.
+
+- **Voice prompts: loading a pack** (Regula u80, builds with voice prompts). `tools/cps_fast.py voice <file.cvp>`
+  loads a voice pack over USB while the radio runs; no restart. Only the changed 4 KB blocks move. A cut load leaves
+  no pack, never half of one: the radio plays beeps until a pack loads whole. With Voice prompts Off, a loaded pack
+  turns them to 1. VERSION lists `VOICE_PACK`.
+
+- **Voice prompts page on the site** (Regula u80). The site's Voice prompts page (in the menu as Voice) loads a
+  `.cvp` file into a radio over USB from the browser. It checks the pack first and shows its language, version and
+  size. Only the changed parts are written; the same pack again writes nothing.
+
+- **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
+  the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
+  (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug
+  Editor offers that room on every DM-32 build, voice prompts on or off, since it can't tell which build a radio runs.
+  A database stored past 0xE00000 is not used on a build with voice prompts: the radio shows no names from it, and
+  the debug link's `iddb.too_big=1` says why. Load a smaller database. Channels, zones, contacts and settings do not
+  move.
+- **Monitor (hold) key function** (Regula u104). A side key set to **Monitor (hold)** keeps digital monitor on only
+  while it is held, on DMR, NXDN, conventional P25 and M17 channels; on FM it opens the squelch while held, as
+  **Monitor**. A call heard at the release plays to its end. With digital monitor already on, the key does nothing.
+  Press only, side keys only; no key's default changes.
+- **Key function numbers moved** (forward merge of v0.9.0). This release includes v0.9.0, whose Satellite, Quick
+  menu, OK, Next talkgroup and Prev talkgroup key functions came first. Say again, Say status and Monitor (hold) are
+  now key functions 31, 32 and 33, and debug link keys 55, 56 and 57. Keys set on a 0.9.0 or 0.10.0 test build need
+  setting again. v0.7.0 stops at 25, so no release is affected.
+
+## v0.9.0, not released yet
+
+- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
+  your own drive for the factory calibration's low, mid and high rows at its five points per band, stored apart from
+  the factory values (which are only read). The 500 mW level keeps its fixed drive. On UHF every level over 500 mW is
+  made from the high row alone, so the low and mid rows show in gray as **not used** and take no value. Values can't
+  go over the factory's top until a wattmeter check sets the radio's cap. Not on the DM-36 yet: its RF output isn't
+  checked. A restore of a backup keeps the radio's own tuning: the tuning is that radio's calibration, so a backup from
+  an older state or from another radio does not replace it. Untested on the radio.
+
+- **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each
+  key the radio lets you assign, a press and a long press. The rows are the keys of the radio connected, else of the
+  radio the codeplug is made for, else of the radio picked there. Each list offers only what that radio's firmware has.
+  **Write to Radio** lists the keys a write changes before it starts. Radios now report how many key functions their
+  firmware knows (debug link VERSION `keys=`); a radio with older firmware is offered the functions of v0.8.0.
+
+- **Mic input auto learns on FM too** (Regula u109). On the DM-32UV, FM transmit now feeds Mic input auto
+  the same way digital voice does: a clipped microphone steps **Mic input** down at once, and quiet or loud speech
+  moves it a step a second toward about -25 dBFS. A radio used only on FM now finds its level. Other radios still
+  learn on digital calls only and transmit FM at that level. Untested on the radio.
+
+- **DMR talkgroups on a channel** (ADR 010, Regula u78). **Next talkgroup** and **Prev talkgroup** key functions,
+  and a fourth knob job, **Talkgroup** (also in **Selector toggle**'s cycle): each step talks for now to the next
+  talkgroup of the channel's list, the channel's talkgroup then its RX group list, round again. "No talkgroup list"
+  when the channel has none. A talk target chosen for now draws Home's arrow inverted; **Back** on Home or a channel
+  change ends it.
+- **A group call PTT doesn't answer is marked** (ADR 010 D3). The call screen inverts the talkgroup line of a group call
+  that isn't on your talk target (a listen list talkgroup, digital monitor, or "Other TG: not played"); an all call or a private call is never
+  inverted. With a key set to **Call back**, the hint reads "Call back: this TG".
+- **Call back goes back** (ADR 010 D4). During a call it takes the call playing. Pressed when the talk target is
+  already that call's, it returns to the channel's talkgroup ("Default: TG ...").
+- **The call screen's hint is shown again.** Since the receive meter took the hint row, "PTT replies" and "MON:
+  digital monitor" were hidden during a call. The hint now takes the free row above the meter; on a small screen
+  without one, the meter keeps its row.
+- **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
+  goes, "PTT: TG 3100".
+
+## v0.8.0, not released yet
+
+- **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
+  functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
+  or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
+  **P2**, what you set works on Home only, and in menus they stay **\*** and **#**. Hold **OK** on Home opens quick
+  settings only once no key's press does: on the DB25-D, move both **P1** and **P6**. About 340 bytes of flash.
+- **Signaling tones in every digital mode** (Regula u110). The digital start, end and idle tones (**Settings >
+  Signaling tones**, the Codeplug Editor's **Radio > Signaling tones**) now play in DMR, P25, NXDN, YSF and M17, not
+  only DMR: the rows are **Digital start tone**, **Digital end tone** and **Digital idle tone**. Digital tones sound on
+  the speaker only. **Behavior change:** a digital tone stored as **On air** or **Speaker + air** now plays on the
+  speaker, and DMR no longer sends a tone in the voice (that code is removed); FM is unchanged. The standard sounds are a classic chirp at the start
+  (a pause, then 1570, 1050, 1570 and 1320 Hz, 40 ms each) and 640 Hz then 950 Hz at a call's end. In the editor,
+  **Not set** has a **Play** button for the radio's own sound and **Customize** starts from it; on the radio, an
+  empty chain's steps screen shows the standard steps and the first edit keeps the others.
+- **Mic input auto** (Regula u106). **Settings > Talk & listen > Mic input auto**, On by default, sets **Mic input**
+  for you while you talk in a digital mode: a clipped microphone steps it down at once, and quiet or loud speech moves
+  it a step a second toward about -25 dBFS. The level is kept across power-off and FM transmits at it too (FM itself
+  isn't measured). **Settings > My radio > Mic level** shows it; **Reset mic level** forgets it after a confirmation.
+  On the DM-1701, DM-32UV, MD-UV380, MD-9600 and DB25-D. **Behavior change:** **Mic input** now moves FM transmit too, not
+  only digital. An upgraded radio with **Mic input** at 0 turns Auto on; one set by hand keeps its step and Auto off.
+  About 2 KB of flash.
+- **RSSI graph** (Regula u89, from DM32-nxdn-p25). **Tools > RSSI graph** draws the receive level in dBm over the last
+  2, 5, 10, 20 or 30 seconds (Up/Down), on a fixed -150 to -30 dBm scale or one that fits the signal (OK). It uses
+  the signal meter's reading and RSSI correction, and keeps the backlight on while it is open. Use it to aim an
+  antenna or compare two.
+- **UTM position** (Regula u89, from DM32-nxdn-p25). **Settings > Location > Position format** gains **UTM**
+  (WGS 84 zone, easting and northing in meters). The GPS **Status** page now shows the position in the chosen format,
+  with the speed first; before, it always showed decimal degrees (and degrees, minutes, seconds on a tall screen).
+  The projection is within a few cm of PROJ and adds about 1.3 KB of flash.
+- **Squelch per FM channel, and always open** (Regula u89, from DM32-nxdn-p25). The Codeplug Editor's channel
+  **Squelch** field now takes effect on the radio: **Radio Default**, a level from 1 to 21 (the radio's 1 to 9), or
+  the new **Always open**. Digital channels and the VFO keep the radio's default. An always-open channel still stops a
+  scan only on a signal. **Behavior change:** codeplugs from other tools that set the squelch byte (0x37) on FM
+  channels now apply it; before, the radio ignored it. A channel at 0 (Radio Default) behaves as before. A squelch
+  change saved with a long **OK** goes into the channel when the channel has its own level. CSV and qdmr carry the
+  field; a CSV without the Squelch column leaves each channel's squelch as it was.
+- **Battery voltage** (Regula u89, from DM32-nxdn-p25). **Tools > Diagnostics** shows the battery voltage to 0.1 V
+  with the level (`batt 7.6 V 84%`), or the supply voltage on a radio powered by a DC supply that it measures.
+- **Hold Up/Down scans with the knob on Volume or Zone** (Regula u118). While a key set to **Selector toggle** has put
+  the knob on Volume or Zone, **Up** and **Down** on Home follow the knob, and a hold did nothing. A hold now does
+  what **Settings > Keys > Hold Up/Down** says, as with the knob on Channel: with **Scan**, it starts or stops a scan.
+  This matters most on a radio whose only Up and Down are the hand mic's keys. Dual watch is unchanged.
 
 ## v0.7.1, December 4, 2026
 

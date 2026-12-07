@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // The radio view as key=value text for GET_VIEW (docs/spec/debuglink.md 3.7). One key per line; keys are stable
 // (DL_VIEW_VERSION is bumped when one changes meaning or goes away); new keys may appear anywhere in a section.
 #include "config.h"
@@ -15,10 +16,14 @@
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
+#include "radio/noise_floor.h"
 #include "radio/ref_trim.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
+#if CONFIG_DMR
+#include "codeplug/dmr_iddb.h"
+#endif
 #if CONFIG_CLOCK
 #include "clock/clock.h"
 #endif
@@ -57,6 +62,21 @@
 #include "net/ppp.h"
 #endif
 #endif
+#if CONFIG_HOTSPOT_AIR
+#include "hotspot/hotspotAir.h"
+#endif
+#if CONFIG_HOTSPOT_M17
+#include "hotspot/hotspotM17.h"
+#endif
+#if CONFIG_HOTSPOT_NXDN
+#include "hotspot/hotspotNxdn.h"
+#endif
+#if CONFIG_HOTSPOT_YSF
+#include "hotspot/hotspotYsf.h"
+#endif
+#if CONFIG_HOTSPOT_DSTAR
+#include "hotspot/hotspotDstar.h"
+#endif
 
 static const char *state_key(uint8_t s)
 {
@@ -67,7 +87,7 @@ static const char *state_key(uint8_t s)
 // The channel's mode (radio_mode_t) as the view names it
 static const char *mode_key(uint8_t m)
 {
-	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf", "m17" };
+	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar" };
 	return m < sizeof(names) / sizeof(names[0]) ? names[m] : "?";
 }
 
@@ -166,12 +186,27 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	// from the computer
 	radio_settings_t rs;
 	radio_get_settings(&rs);
-	dl_text(t, "set.tone_hold=%u\n", rs.tone_hold);
+	dl_text(t, "set.tone_hold=%u\nset.sql_floor_vhf=%d\nset.sql_floor_uhf=%d\n", rs.tone_hold, rs.sql_floor_dbm[0],
+		rs.sql_floor_dbm[1]);
 	const radio_tsq_view_t *q = &v->tsq;
 	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
 		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
 	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
 		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+	// The noise floor per band (radio/noise_floor.h): learned (none before an idle poll), samples, ms since the last
+	// one (as of the view), opens the floor line refused; the band tuned now and whose floor rules it
+	static const char *const band[] = { "vhf", "uhf" };
+	uint32_t now = hal_millis();
+	for (unsigned b = 0; b < 2; b++) {
+		if (q->floor_dbm[b] == NOISE_FLOOR_NONE) {
+			dl_text(t, "floor.%s=none\n", band[b]);
+		} else {
+			dl_text(t, "floor.%s=%d\n", band[b], q->floor_dbm[b]);
+		}
+		dl_text(t, "floor.%s_n=%lu\nfloor.%s_age_ms=%lu\nfloor.%s_refused=%u\n", band[b], (unsigned long)q->floor_n[b],
+			band[b], (unsigned long)(q->floor_n[b] != 0 ? now - q->floor_ms[b] : 0), band[b], q->floor_refused[b]);
+	}
+	dl_text(t, "floor.band=%s\nfloor.src=%s\n", band[q->floor_band & 1u], q->floor_set ? "set" : "learned");
 #endif
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
@@ -352,6 +387,8 @@ static void hotspot_section(dl_text_t *t)
 	dl_text(t, "hs.cwid_requests=%u\nhs.cwid_unsent=%u\nhs.enter_attempts=%u\n", (unsigned)s.cwid_requests,
 		(unsigned)s.cwid_unsent, (unsigned)s.enter_attempts);
 	dl_text(t, "hs.starts=%u\nhs.stops=%u\n", (unsigned)s.starts, (unsigned)s.stops);
+	dl_text(t, "hs.cooling=%u\nhs.guard_trips=%u\nhs.guard_duty_trips=%u\nhs.duty_fill=%u\n", h.cooling,
+		(unsigned)s.guard_trips, (unsigned)s.guard_duty_trips, h.duty_fill);
 #else
 	dl_text(t, "hs.built=0\n");
 #endif
@@ -424,6 +461,7 @@ static void link_section(dl_text_t *t)
 		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\nui.knob=%s\n", u.banner, u.toast,
 		u.query, (unsigned)u.draws, u.dual, u.knob);
+	dl_text(t, "ui.row=%s\n", u.row);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\nui.backlight_level=%u\nui.backlight_ramp=%u\n", (unsigned)input_idle_ms(),
 		ui_backlight(), ui_backlight_level(), ui_backlight_ramping() ? 1u : 0u);
 	if (board.display != NULL && board.display->panel != NULL) {
@@ -506,6 +544,15 @@ static void __attribute__((noinline)) cpkv_section(dl_text_t *t)
 }
 #endif
 
+#if CONFIG_DMR
+// 1: a DMR ID database is stored but runs past its room, so none is used: load it again, smaller (voice-prompts.md 7).
+// noinline: its header read stays off storage_section's frame
+static void __attribute__((noinline)) iddb_section(dl_text_t *t)
+{
+	dl_text(t, "iddb.too_big=%u\n", (unsigned)dmr_iddb_too_big());
+}
+#endif
+
 static void storage_section(dl_text_t *t)
 {
 	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign" };
@@ -517,6 +564,9 @@ static void storage_section(dl_text_t *t)
 
 	settings_get_stats(&ss);
 	storage_get_stats(&st);
+#if CONFIG_DMR
+	iddb_section(t);
+#endif
 	dl_text(t, "settings.load=%s\nsettings.dirty=%u\nsettings.seq=%u\n", ss.load < 5 ? loads[ss.load] : "?", ss.dirty,
 		(unsigned)ss.seq);
 	dl_text(t, "settings.saves=%u\nsettings.erases=%u\nsettings.failures=%u\n", (unsigned)ss.saves,
@@ -613,6 +663,77 @@ static void cps_section(dl_text_t *t)
 #endif
 }
 
+// The hotspot_air section: the MMDVM hotspot's raw air modes (docs/spec/hotspot-air.md 8): what the hotspot screen
+// shows while one holds the radio, the shared layer's counters, and each mode's own. In a section of its own (hotspot
+// and m17 each fill a reply on some radios). "hsair.built=0" without CONFIG_HOTSPOT_AIR
+static void view_hotspot_air(dl_text_t *t)
+{
+#if CONFIG_HOTSPOT_AIR
+	hotspot_view_t h;
+	hotspot_air_stats_t s;
+	const hotspot_air_mode_t *on = hotspot_air_on();
+
+	hotspot_get_view(&h);
+	hotspot_air_get_stats(&s);
+	dl_text(t, "hsair.built=1\nhsair.modes=");
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		const hotspot_air_mode_t *m = hotspot_air_mode_at(i);
+
+		dl_text(t, "%s%s%s", i ? "," : "", m->name, hotspot_air_available(m) ? "" : "-");	// "-": the provider can't
+	}
+	dl_text(t, "\nhsair.on=%s\nhsair.tx=%u\nhsair.rx=%u\nhsair.space=%u\n", on != NULL ? on->name : "",
+		hotspot_air_transmitting(), hotspot_air_carrier(), on != NULL ? hotspot_air_space(on) : 0);
+	dl_text(t, "hsair.call=%u\nhsair.from_net=%u\nhsair.code=%s%u\nhsair.src=%s\nhsair.dst=%s\n", h.air_call,
+		h.air_from_net, h.air_code_name != NULL ? h.air_code_name : "", h.air_code, h.air_src, h.air_dst);
+	dl_text(t, "hsair.net_frames=%u\nhsair.net_refused=%u\nhsair.tx_keyups=%u\nhsair.tx_frames=%u\n",
+		(unsigned)s.net_frames, (unsigned)s.net_refused, (unsigned)s.tx_keyups, (unsigned)s.tx_frames);
+	dl_text(t, "hsair.tx_fill=%u\nhsair.tx_preambles=%u\nhsair.rx_frames=%u\nhsair.rx_flywheel=%u\n",
+		(unsigned)s.tx_fill, (unsigned)s.tx_preambles, (unsigned)s.rx_frames, (unsigned)s.rx_flywheel);
+	dl_text(t, "hsair.rx_eot=%u\nhsair.rx_lost=%u\nhsair.rx_dropped=%u\nhsair.opens=%u\nhsair.open_fails=%u\n",
+		(unsigned)s.rx_eot, (unsigned)s.rx_lost, (unsigned)s.rx_dropped, (unsigned)s.opens,
+		(unsigned)s.open_fails);
+	dl_text(t, "hsair.takes=%u\nhsair.gives=%u\n", (unsigned)s.takes, (unsigned)s.gives);
+#if CONFIG_HOTSPOT_M17
+	hotspot_m17_stats_t m;
+
+	hotspot_m17_get_stats(&m);
+	// LSFs decoded for the screen, and late-entry locks on a stream sync the next frame didn't confirm (noise kept
+	// from the host)
+	dl_text(t, "hsm17.lsf_ok=%u\nhsm17.lsf_bad=%u\nhsm17.rx_unconfirmed=%u\n", (unsigned)m.lsf_ok,
+		(unsigned)m.lsf_bad, (unsigned)m.rx_unconfirmed);
+#endif
+#if CONFIG_HOTSPOT_NXDN
+	hotspot_nxdn_stats_t x;
+
+	hotspot_nxdn_get_stats(&x);
+	// First and last frames decoded for the screen, and late-entry locks on an FSW the next frame didn't confirm
+	dl_text(t, "hsnxdn.vcall_ok=%u\nhsnxdn.vcall_bad=%u\nhsnxdn.rx_unconfirmed=%u\n", (unsigned)x.vcall_ok,
+		(unsigned)x.vcall_bad, (unsigned)x.rx_unconfirmed);
+#endif
+#if CONFIG_HOTSPOT_YSF
+	hotspot_ysf_stats_t y;
+
+	hotspot_ysf_get_stats(&y);
+	// Headers and terminators decoded for the screen
+	dl_text(t, "hsysf.head_ok=%u\nhsysf.head_bad=%u\nhsysf.lodev=%u\n", (unsigned)y.head_ok, (unsigned)y.head_bad,
+		(unsigned)y.lodev);
+#endif
+#if CONFIG_HOTSPOT_DSTAR
+	hotspot_dstar_stats_t d;
+
+	hotspot_dstar_get_stats(&d);
+	// Headers heard (decoded, FCS failed, bits corrected), headers coded for the air, end patterns, late entries,
+	// silence frames in a gap and host frames whose data sync was moved to the count
+	dl_text(t, "hsdstar.hdr_ok=%u\nhsdstar.hdr_bad=%u\nhsdstar.hdr_fixed=%u\nhsdstar.hdr_tx=%u\nhsdstar.eot_rx=%u\n"
+		"hsdstar.late=%u\nhsdstar.tx_silence=%u\nhsdstar.tx_resync=%u\n", (unsigned)d.hdr_ok, (unsigned)d.hdr_bad,
+		(unsigned)d.hdr_fixed, (unsigned)d.hdr_tx, (unsigned)d.eot_rx, (unsigned)d.late, (unsigned)d.tx_silence,
+		(unsigned)d.tx_resync);
+#endif
+#else
+	dl_text(t, "hsair.built=0\n");
+#endif
+}
+
 // The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
 // 3.7)
 static void board_section(dl_text_t *t)
@@ -661,6 +782,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
 						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
+						  "dstar", "vprompt", "hotspot_air",
 #if CONFIG_DEBUGLINK_DMRIP
 						  "dmrip",
 #endif
@@ -723,6 +845,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		// The level an APRS RF transmission keys at (its own setting, else the radio's current one; HIL tests check
 		// it before keying)
 		dl_text(t, "aprs.tx_power=%u\n", aprs_tx_power(v->power));
+#endif
+#if CONFIG_MDC1200
+		{
+			radio_settings_t rs;
+			radio_get_settings(&rs);
+			debuglink_view_mdc(v, &rs, hal_millis(), t);
+		}
+#else
+		debuglink_view_mdc(v, NULL, 0, t);	// mdc.built=0, without a copy of the settings
 #endif
 		debuglink_view_position(0, t);
 		break;
@@ -820,6 +951,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_SCAN:
 		debuglink_view_scan(v, t);
+		break;
+	case DL_VIEW_DSTAR:
+		debuglink_view_dstar(v, t);
+		break;
+	case DL_VIEW_VPROMPT:
+		debuglink_view_vprompt(t);
+		break;
+	case DL_VIEW_HOTSPOT_AIR:
+		view_hotspot_air(t);
 		break;
 #if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:

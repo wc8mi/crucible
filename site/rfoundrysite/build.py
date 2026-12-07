@@ -380,6 +380,7 @@ class Site:
 			self.flash_page(lang)
 			self.tools_page(lang)
 			self.satellite_tle_page(lang)
+			self.voice_pack_page(lang)
 			self.support_pages(lang)
 			self.codeplug_page(lang)
 			self.docs_pages(lang)
@@ -775,6 +776,15 @@ class Site:
 			   '<script type="module" src="{{root}}static/js/tletool.js?v=%s"></script>' % (strings, self.asset_version))
 		self.page(lang, "tools/satellite/index.html", self.t(lang, "tools.satellite.title"),
 			  self.tpl.render("satellite_tle", {}, lang), "tools", scripts=scripts, nav="tools")
+
+	def voice_pack_page(self, lang):
+		"""The Voice prompts page (templates/voice_pack.html, static/js/voicetool.js): a voice pack checked in the page and
+		loaded over USB (docs/spec/voice-prompts.md 7.1)"""
+		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.voice.", "flash.err.")), ensure_ascii=False).replace("</", "<\\/")
+		scripts = ('<script type="application/json" id="i18n">%s</script>'
+			   '<script type="module" src="{{root}}static/js/voicetool.js?v=%s"></script>' % (strings, self.asset_version))
+		self.page(lang, "tools/voice/index.html", self.t(lang, "tools.voice.title"),
+			  self.tpl.render("voice_pack", {}, lang), "tools", scripts=scripts, nav="tools")
 
 	def support_pages(self, lang):
 		"""Support: the FAQ, the reminder to update, and the support download (static/js/supportpage.js) with the About

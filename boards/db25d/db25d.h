@@ -76,6 +76,25 @@ typedef struct {
 	uint16_t off_us;	// at TX end, before the ramp down
 } db25d_tx_plan_t;
 bool db25d_cal_tx_plan(uint32_t hz, bool high, uint8_t drive_pct, db25d_tx_plan_t *p);
+
+// --- Transmit power tuning (pa_tune_db25d.c, hardware-db25d.md 6.7) ---
+// The page's two PA tables as tuning rows: 0 the low table (0x056), 1 the high one (0x045), DB25D_CAL_POINTS each
+#define DB25D_PA_ROWS		2u
+#define DB25D_PA_VHF		0u
+#define DB25D_PA_UHF		1u
+#define DB25D_PA_SECTOR		0x01E000u	// the storage's power tuning sector (6.6)
+#define DB25D_PA_TUNE_BYTES	(2u * DB25D_PA_ROWS * DB25D_CAL_POINTS * 2u)	// VHF low, high, UHF low, high; u16 LE
+const uint32_t *db25d_cal_points(uint8_t band);		// the band's DB25D_CAL_POINTS calibration frequencies
+// The page's value of a row at a point; false without a page or with no usable value there
+bool db25d_cal_pa_factory(uint8_t band, uint8_t row, uint8_t point, uint16_t *v);
+// Own rows laid over the page's in db25d_cal_pa: low then high, DB25D_CAL_POINTS each, 0 = the page's; NULL: none
+void db25d_cal_pa_own(uint8_t band, const uint16_t *own);
+// Level's PA drive at hz as a transmission would use it (radio_db25d.c); 0 when it can't transmit there
+uint16_t db25d_level_drive(uint32_t hz, uint8_t level);
+void db25d_pa_tune_load(void);			// at start-up, after the calibration and the storage
+bool db25d_flash_pa_load(uint8_t own[DB25D_PA_TUNE_BYTES]);
+bool db25d_flash_pa_store(const uint8_t own[DB25D_PA_TUNE_BYTES]);
+extern const hal_pa_tune_t db25d_pa_tune;
 // The PA ramp: DAC B at step 0..DB25D_APC_STEPS of a ramp to target (smooth start and end; the stock's shaping table
 // isn't reproduced). Ramping down runs the steps backwards
 #define DB25D_APC_STEPS		180u

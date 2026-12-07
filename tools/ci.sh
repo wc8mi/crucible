@@ -7,7 +7,8 @@
 #
 #   tools/ci.sh                 host tests, Python checks, every board with its feature matrix, license checks
 #   tools/ci.sh --quick         the same with only each board's default and maximal builds (no matrix)
-#   tools/ci.sh --board dm1701  one board only (or a comma separated list: --board dm1701,md380); an unknown id fails
+#   tools/ci.sh --board dm1701  one board only (or a comma separated list: --board dm1701,md380); an unknown id fails.
+#                               Repeated, --board, --platform and --toolchain add to their list, as a comma would
 #   tools/ci.sh --toolchain arm every board whose platform builds with that toolchain (platform.toml [toolchain] id,
 #                               or a comma separated list), from the registry; what each CI firmware job runs
 #   tools/ci.sh --platform stm32f4   every board on that platform (or a comma separated list); with --toolchain,
@@ -17,6 +18,8 @@
 #                                     licenses, similarity; default all)
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
+#   RFOUNDRY_CI_ALLOW_SKIP=1 tools/ci.sh   with crucible.toml: the HIL steps may skip without pytest and numpy
+#                                     (else the python step fails)
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
 #                               a configuration that failed keeps its tree to debug)
@@ -43,7 +46,7 @@
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
-#      (tools/check_modes.py);
+#      (tools/check_modes.py); the editor's standard signaling tones match the firmware's (tools/sig_defaults.py --check);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
 #      documentation build and audit (tools/crucible_site.py --docs-only)
@@ -65,8 +68,8 @@
 #                           needs to fit)
 #      and each platform.toml stubs entry (a flash stub: make -C <dir> all check) of a platform with a selected board,
 #      with that platform's compiler.
-#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
-#      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
+#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default, the
+#      maximal and the fm-minimal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
 #   4. tools/license_grep.sh, and `reuse lint` (reuse on PATH, else a pinned reuse through uvx; skipped with a notice
 #      when neither is there, or when uvx can't fetch reuse)
@@ -89,9 +92,10 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--quick) QUICK=1 ;;
 	--matrix) MATRIX=1 ;;
-	--board) ONLY="$2"; shift ;;
-	--platform) PLATFORMS="$2"; shift ;;
-	--toolchain) TOOLCHAINS="$2"; shift ;;
+	# repeated, these add to the list: a second --board once kept only the last board, and the run still passed
+	--board) ONLY="${ONLY:+$ONLY,}$2"; shift ;;
+	--platform) PLATFORMS="${PLATFORMS:+$PLATFORMS,}$2"; shift ;;
+	--toolchain) TOOLCHAINS="${TOOLCHAINS:+$TOOLCHAINS,}$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
 	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
@@ -134,6 +138,10 @@ if [ -n "$PLATFORMS$TOOLCHAINS" ]; then
 	echo "ci: $sel: ${ONLY:-no boards}"
 	[ -n "$ONLY" ] || ONLY=","
 fi
+# before Crucible narrows the list, which would drop a misspelled id and pass with it unbuilt
+for b in $(echo "$ONLY" | tr ',' ' '); do
+	[ -f "boards/$b/board.mk" ] || { echo "ci: unknown board $b (no boards/$b/board.mk)" >&2; exit 2; }
+done
 # Crucible (crucible.toml): only the boards it ships, of those selected; the same message as an empty selection
 if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	if [ -z "$ONLY" ]; then ONLY=$($REG_PY tools/crucible.py boards)
@@ -141,10 +149,9 @@ if [ -f crucible.toml ] && [ -n "$REG_PY" ]; then
 	echo "ci: Crucible's boards: ${ONLY:-none of those selected}"
 	[ -n "$ONLY" ] || ONLY=","
 	CRUCIBLE_MATRIX=" $($REG_PY tools/crucible.py matrix) "
+	# board:id per line ([[variants]], ADR 013); a bad table fails CI (in the firmware step, where bad is counted)
+	CRUCIBLE_VARIANTS=$($REG_PY tools/crucible.py variants 2>&1) || CRUCIBLE_VARIANTS_ERR=$CRUCIBLE_VARIANTS
 fi
-for b in $(echo "$ONLY" | tr ',' ' '); do
-	[ -f "boards/$b/board.mk" ] || { echo "ci: unknown board $b (no boards/$b/board.mk)" >&2; exit 2; }
-done
 
 # ── 0. board registry ────────────────────────────────────────────────────────
 if step registry; then
@@ -263,6 +270,10 @@ for f in sys.argv[1:]:
 	else
 		bad "python: syntax errors"
 	fi
+	# Crucible: the HIL steps below skip without pytest and numpy, and a skipped step once hid a failure
+	if [ -f crucible.toml ] && [ "${RFOUNDRY_CI_ALLOW_SKIP:-0}" != 1 ] && ! python3 -c 'import pytest, numpy' 2>/dev/null; then
+		bad "python: pytest or numpy not installed: uv run --no-project --with pytest --with pyserial --with numpy tools/ci.sh (RFOUNDRY_CI_ALLOW_SKIP=1 skips those steps)"
+	fi
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if python3 -m pytest tests/hil --collect-only -q -p no:cacheprovider > "$OUT/hil-collect.log" 2>&1; then
 			ok "HIL tests collect ($(grep -cE '::' "$OUT/hil-collect.log") tests; run them with the radio, tests/hil/README.md)"
@@ -295,7 +306,7 @@ for f in sys.argv[1:]:
 	# parsed, the ID database encoders against iddb_read.py (no radio, needs numpy)
 	if python3 -c 'import pytest, numpy' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_audio_check.py tests/hil/test_sdrmon_floor.py \
-			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py \
+			tests/hil/test_aprs_board.py tests/hil/test_fm_measure.py tests/hil/test_iddb_write.py tests/hil/test_mdc1200_signal.py \
 			> "$OUT/hil-audio-check.log" 2>&1; then
 			ok "HIL speaker, SDR floor, APRS, FM record and ID database tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-audio-check.log"))"
 		else
@@ -387,6 +398,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/keys.log"
 		bad "settings area keys (see $OUT/keys.log)"
+	fi
+	if python3 tools/sig_defaults.py --check > "$OUT/sig-defaults.log" 2>&1; then
+		ok "signaling tone defaults: $(tail -1 "$OUT/sig-defaults.log" | sed 's/^sig_defaults: //')"
+	else
+		cat "$OUT/sig-defaults.log"
+		bad "signaling tone defaults (see $OUT/sig-defaults.log)"
 	fi
 	if python3 tools/check_modes.py > "$OUT/modes.log" 2>&1; then
 		ok "channel-mode registry: $(tail -1 "$OUT/modes.log" | sed 's/^check_modes: //')"
@@ -514,8 +531,9 @@ build() {
 		grep -i 'warning:' "$log" | sort -u | head -10
 		bad "$b $name: warnings ($*; see $log)"
 	fi
-	# the static stack check (docs/dev/stack-check.md) on the default and the maximal configuration
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
+	# the static stack check (docs/dev/stack-check.md) on the default, the maximal, fm-minimal (other stack sizes:
+	# no DMR, no debug link) and a Crucible variant's configuration
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "$name" = fm-minimal ] || [ "${name#variant-}" != "$name" ]; then
 		if make -s BOARD="$b" BUILD="$dir" "$@" stack-check > "$dir.stack.log" 2>&1; then
 			ok "$b $name: $(grep -E '^stack check .*: every task fits' "$dir.stack.log" | sed 's/^stack check [^:]*: //')"
 		else
@@ -524,7 +542,7 @@ build() {
 		fi
 	fi
 	# double and libm in a release image: a warning, not a failure (docs/spec/gotchas.md 13.12)
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
+	if [ "$name" = default ] || [ "$name" = maximal ] || [ "${name#variant-}" != "$name" ]; then
 		cross=$(make -s BOARD="$b" BUILD="$dir" "$@" print-vars VARS=CROSS | sed 's/^CROSS=//')
 		soft=$("${cross}nm" "$target.elf" 2>/dev/null | awk '$2 ~ /^[TtWw]$/ { print $3 }' |
 			grep -E '^(__aeabi_(d[a-z]+|[iu]?l?2d|f2d|d2[a-z]+)|__(add|sub|mul|div|extendsf|truncdf|float[a-z]*|fix[a-z]*)df[0-9]?|(sin|cos|tan|asin|acos|atan2?|sqrt|pow|exp|log|log10|floor|ceil|fmod|round|hypot)f?)$' |
@@ -636,6 +654,19 @@ for bm in boards/*/board.mk boards/*/; do
 	# Maximal with --quick too: its flash and the stack check's deepest chains are where a pull request runs out first
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
+	# Crucible's second images of this board (crucible.toml [[variants]]): built as released, with the stack check.
+	# The board registry is made stale first: its regeneration inside a variant's make must not read the variant for
+	# every other board (boards.py make_vars)
+	if [ -n "${CRUCIBLE_VARIANTS_ERR:-}" ]; then
+		bad "crucible.toml [[variants]]: $CRUCIBLE_VARIANTS_ERR"
+		CRUCIBLE_VARIANTS_ERR=""; CRUCIBLE_VARIANTS=""		# once, not for every board
+	else
+		for bv in ${CRUCIBLE_VARIANTS:-}; do
+			[ "${bv%%:*}" = "$b" ] || continue
+			touch -t 200001010000 tools/rfoundry/rfoundry/registry.json
+			build "$b" "variant-${bv#*:}" "VARIANT=${bv#*:}"
+		done
+	fi
 done
 # Each platform's flash stubs (platform.toml stubs), once, when any board on the platform was built: one image serves
 # every board on it. Built with that platform's compiler (the first board's print-cc), then the stub's own check target

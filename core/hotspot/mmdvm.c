@@ -1,10 +1,15 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The MMDVM modem protocol: framer and responder (see mmdvm.h)
 #include <string.h>
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspot.h"
 #include "product.h"		// the name users see (Crucible)
+#if CONFIG_HOTSPOT_AIR
+#include "hotspot/hotspotAir.h"
+#endif
 
 #define DESCRIPTION_MAX		96	// any build ID plus an extension suffix fits (docs/spec/gotchas.md 8.11)
 // a modem doesn't acknowledge DMR data frames (it only NAKs a refused one); hosts don't wait for an answer
@@ -121,6 +126,89 @@ static void nak(uint8_t command, uint8_t reason)
 	mmdvm_send(MMDVM_NAK, p, 2);
 }
 
+// The enable bits SET_CONFIG keeps: a raw air mode's only where the board's provider can carry it
+static uint8_t modes_known(void)
+{
+	uint8_t k = MODES_KNOWN;
+
+#if CONFIG_HOTSPOT_AIR
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		if (hotspot_air_available(hotspot_air_mode_at(i))) {
+			k |= hotspot_air_mode_at(i)->mode_bit;
+		}
+	}
+#endif
+	return k;
+}
+
+#if CONFIG_HOTSPOT_AIR
+// The raw air mode the host enabled for state st (NULL: none)
+static const hotspot_air_mode_t *air_enabled(uint8_t st)
+{
+	const hotspot_air_mode_t *m = hotspot_air_by_mode(st);
+
+	return (m != NULL) && (modes & m->mode_bit) ? m : NULL;
+}
+
+// The enabled raw air modes' bits
+static uint8_t air_bits(void)
+{
+	uint8_t b = 0;
+
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		b |= hotspot_air_mode_at(i)->mode_bit;
+	}
+	return modes & b;
+}
+
+// The enabled raw modes whose space is past the protocol 1 base status, where the SFR's debug bytes go (M17's at frame
+// offset 13). NXDN's, YSF's and D-Star's are inside the base (frame offsets 11, 9 and 6) and leave the SFR alone
+static uint8_t air_bits_past_base(void)
+{
+	uint8_t b = 0;
+
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		if (hotspot_air_mode_at(i)->status_at >= (MMDVM_STATUS_BASE_LEN - 3)) {
+			b |= hotspot_air_mode_at(i)->mode_bit;
+		}
+	}
+	return modes & b;
+}
+
+// Who holds the radio (docs/spec/hotspot-air.md 4): the mode of the host's state; in idle, without DMR, the first raw
+// mode enabled (one listens at a time: the radio has one receiver). DMR and a raw mode together listen for DMR in idle;
+// RF of the raw mode is heard only in its state
+static void air_select(void)
+{
+	const hotspot_air_mode_t *on = air_enabled(state);
+
+	if ((on == NULL) && (state == MMDVM_MODE_IDLE) && !(modes & MMDVM_MODE_BIT_DMR)) {
+		for (uint8_t i = 0; (on == NULL) && (hotspot_air_mode_at(i) != NULL); i++) {
+			on = air_enabled(hotspot_air_mode_at(i)->mode);
+		}
+	}
+	if ((on == NULL) && (state == MMDVM_MODE_POCSAG) && !(modes & MMDVM_MODE_BIT_DMR)) {
+		for (uint8_t i = 0; (on == NULL) && (hotspot_air_mode_at(i) != NULL); i++) {
+			on = air_enabled(hotspot_air_mode_at(i)->mode);	// received, not passed up
+		}
+	}
+#if CONFIG_HOTSPOT_SPLIT
+	if ((ext_prio != NULL) && (ext_prio->owns != NULL) && ext_prio->owns()) {
+		on = NULL;	// a split role has the modem
+	}
+#endif
+	hotspot_air_set_uplink(state != MMDVM_MODE_POCSAG);
+	hotspot_air_want(on);
+}
+
+// The SFR and a raw air mode whose space is past the base status exclude each other: the space is in the bytes the
+// SFR's debug bytes would take (M17's at offset 13), so the SFR is never turned on while one is enabled. A mode inside
+// the base runs with the SFR (docs/spec/hotspot-air.md 3)
+#define SFR_SIMPLEX	(simplex || (air_bits_past_base() != 0))
+#else
+#define SFR_SIMPLEX	simplex
+#endif
+
 void mmdvm_init(const mmdvm_io_t *i)
 {
 	io = i;
@@ -141,7 +229,7 @@ void mmdvm_set_ext_priority(const mmdvm_ext_t *e)
 void mmdvm_ext_refresh(void)
 {
 	if ((EXT != NULL) && (EXT->config_changed != NULL)) {
-		EXT->config_changed(simplex, rx_hz, tx_hz);
+		EXT->config_changed(SFR_SIMPLEX, rx_hz, tx_hz);
 	}
 }
 #endif
@@ -162,8 +250,11 @@ void mmdvm_end(void)
 	simplex = true;
 	rx_hz = 0;
 	tx_hz = 0;
+#if CONFIG_HOTSPOT_AIR
+	hotspot_air_want(NULL);
+#endif
 	if ((EXT != NULL) && (EXT->config_changed != NULL)) {
-		EXT->config_changed(simplex, rx_hz, tx_hz);	// a new session starts without the extension's mode
+		EXT->config_changed(SFR_SIMPLEX, rx_hz, tx_hz);	// a new session starts without the extension's mode
 	}
 }
 
@@ -186,6 +277,11 @@ static bool host_like(uint8_t command, const uint8_t *p, uint8_t plen)
 	case MMDVM_GET_STATUS:
 		return plen == 0;
 	case MMDVM_SET_MODE:
+#if CONFIG_HOTSPOT_AIR
+		if ((plen == 1) && (hotspot_air_by_mode(p[0]) != NULL)) {
+			return true;
+		}
+#endif
 		return (plen == 1) && ((p[0] == MMDVM_MODE_IDLE) || (p[0] == MMDVM_MODE_DMR) || (p[0] == MMDVM_MODE_POCSAG));
 	case MMDVM_SET_FREQ:
 		return plen >= 9;
@@ -224,6 +320,17 @@ static void get_version(void)
 			p[1 + n++] = (uint8_t)suffix[i];
 		}
 	}
+#if CONFIG_HOTSPOT_AIR
+	// A raw mode's marker: the text its hosts look for before they use it (M17: hotspot-m17.md 2)
+	for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+		const hotspot_air_mode_t *am = hotspot_air_mode_at(i);
+
+		for (const char *m = am->marker; (m != NULL) && hotspot_air_available(am) && (*m != '\0') &&
+		     (n < DESCRIPTION_MAX); m++) {
+			p[1 + n++] = (uint8_t)*m;
+		}
+	}
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	if ((ext_prio != NULL) && (ext_prio->version_suffix != NULL) && (n < DESCRIPTION_MAX)) {
 		char suffix[DESCRIPTION_MAX];	// " SPLIT1", announced role or not (split-duplex.md 3.7)
@@ -243,6 +350,9 @@ static void get_status(void)
 	uint8_t n = MMDVM_STATUS_BASE_LEN - 3;
 	uint8_t flags = 0;
 	bool dmr = hotspot_running() && (modes & MMDVM_MODE_BIT_DMR);
+#if CONFIG_HOTSPOT_AIR
+	dmr = dmr && (hotspot_air_on() == NULL);	// a raw mode holds the radio: no DMR frames now
+#endif
 	uint8_t slot1 = 0, slot2 = dmr ? hotspot_space() : 0;
 
 	memset(p, 0, sizeof(p));
@@ -258,6 +368,19 @@ static void get_status(void)
 	if (hotspot_carrier()) {
 		flags |= MMDVM_STATUS_CD;
 	}
+#if CONFIG_HOTSPOT_AIR
+	if (hotspot_air_transmitting()) {
+		flags |= MMDVM_STATUS_TX;
+	} else if (hotspot_air_carrier()) {
+		flags |= MMDVM_STATUS_CD;
+	}
+	if (hotspot_air_rx_overflow()) {
+		flags |= MMDVM_STATUS_RX_OVERFLOW;
+	}
+	if (hotspot_air_tx_overflow()) {
+		flags |= MMDVM_STATUS_TX_OVERFLOW;
+	}
+#endif
 	if ((EXT != NULL) && (EXT->status_flags != NULL)) {
 		flags |= EXT->status_flags();
 	}
@@ -272,13 +395,39 @@ static void get_status(void)
 		ext_prio->space(&slot1, &slot2);	// a split TX half: both slots' space (split-duplex.md 4.1)
 	}
 #endif
-	p[0] = modes & MODES_KNOWN;
+	if (hotspot_guard_cooling()) {
+		slot1 = slot2 = 0;	// the transmit guard's cool-down: whichever mode said otherwise (mmdvm-protocol.md 2.15)
+	}
+	p[0] = modes & modes_known();
 	p[1] = state;
 	p[2] = flags;
 	p[4] = slot1;		// DMR slot 1: 0 in simplex (the spec allows 0 or 10; the host then never writes DATA1)
 	p[5] = slot2;		// DMR slot 2: frames the host may send
 	p[9] = 0;		// POCSAG space: 0, the host never writes pages (spec 2.6)
-	if ((EXT != NULL) && (EXT->status_extra != NULL)) {
+#if CONFIG_HOTSPOT_AIR
+	if (air_bits() != 0) {
+		// Each enabled raw mode's space at its offset, while it can take frames: in idle or its own state. A host
+		// reads M17's (13) in any status of 14 bytes or more, so the SFR's bytes never follow one past the base (the
+		// SFR is off then, SFR_SIMPLEX)
+		for (uint8_t i = 0; hotspot_air_mode_at(i) != NULL; i++) {
+			const hotspot_air_mode_t *am = hotspot_air_mode_at(i);
+
+			if (!(modes & am->mode_bit) || (am->status_at >= sizeof(p))) {
+				continue;
+			}
+			bool can = hotspot_running() && ((state == MMDVM_MODE_IDLE) || (state == am->mode));
+
+			p[am->status_at] = can ? hotspot_air_space(am) : 0;
+			if (n <= am->status_at) {
+				n = (uint8_t)(am->status_at + 1);
+			}
+		}
+	}
+	bool sfr_bytes = (air_bits_past_base() == 0);	// no raw mode's space where the SFR's bytes would go
+#else
+	bool sfr_bytes = true;
+#endif
+	if (sfr_bytes && (EXT != NULL) && (EXT->status_extra != NULL)) {
 		n = (uint8_t)(n + EXT->status_extra(p + n, MMDVM_STATUS_EXTRA_MAX));
 	}
 	mmdvm_send(MMDVM_GET_STATUS, p, n);
@@ -290,7 +439,16 @@ static void set_config(const uint8_t *p, uint8_t len)
 		nak(MMDVM_SET_CONFIG, MMDVM_NAK_INVALID);
 		return;
 	}
-	if ((p[3] != MMDVM_MODE_IDLE) && (p[3] != MMDVM_MODE_DMR) && (p[3] != MMDVM_MODE_POCSAG)) {
+	bool state_ok = (p[3] == MMDVM_MODE_IDLE) || (p[3] == MMDVM_MODE_DMR) || (p[3] == MMDVM_MODE_POCSAG);
+
+#if CONFIG_HOTSPOT_AIR
+	// A raw mode's state, with its bit enabled and its provider able. (Its own TX level and hang, such as M17's at
+	// offsets 21 and 22, are not used: the deviation is its profile's, and a simplex modem has no TX hang)
+	const hotspot_air_mode_t *am = hotspot_air_by_mode(p[3]);
+
+	state_ok = state_ok || ((am != NULL) && (p[1] & modes_known() & am->mode_bit));
+#endif
+	if (!state_ok) {
 		nak(MMDVM_SET_CONFIG, MMDVM_NAK_INVALID);
 		return;
 	}
@@ -299,13 +457,17 @@ static void set_config(const uint8_t *p, uint8_t len)
 		return;
 	}
 	simplex = (p[0] & MMDVM_CONFIG_SIMPLEX) != 0;
-	modes = p[1] & MODES_KNOWN;	// other modes asked for are simply not enabled
+	modes = p[1] & modes_known();	// other modes asked for are simply not enabled
 	state = p[3];
 	hotspot_set_uplink(state != MMDVM_MODE_POCSAG);
 	hotspot_config(p[6], simplex, (uint16_t)(p[2] * 10));
 	if ((EXT != NULL) && (EXT->config_changed != NULL)) {
-		EXT->config_changed(simplex, rx_hz, tx_hz);
+		EXT->config_changed(SFR_SIMPLEX, rx_hz, tx_hz);
 	}
+#if CONFIG_HOTSPOT_AIR
+	hotspot_air_config(p, len);	// a mode's own settings (YSF: low deviation), before the mode is chosen
+	air_select();
+#endif
 	ack(MMDVM_SET_CONFIG);
 }
 
@@ -331,7 +493,7 @@ static void set_freq(const uint8_t *p, uint8_t len)
 	rx_hz = rx;
 	tx_hz = tx;
 	if ((EXT != NULL) && (EXT->config_changed != NULL)) {
-		EXT->config_changed(simplex, rx_hz, tx_hz);
+		EXT->config_changed(SFR_SIMPLEX, rx_hz, tx_hz);
 	}
 	ack(MMDVM_SET_FREQ);
 }
@@ -340,7 +502,13 @@ static void set_freq(const uint8_t *p, uint8_t len)
 // up while in it, and no page is ever sent (status POCSAG space 0, POCSAG_DATA NAK 2; spec 2.6)
 static void set_mode(const uint8_t *p, uint8_t len)
 {
-	if ((len < 1) || ((p[0] != MMDVM_MODE_IDLE) && (p[0] != MMDVM_MODE_DMR) && (p[0] != MMDVM_MODE_POCSAG))) {
+	bool known = (len >= 1) && ((p[0] == MMDVM_MODE_IDLE) || (p[0] == MMDVM_MODE_DMR) || (p[0] == MMDVM_MODE_POCSAG));
+
+#if CONFIG_HOTSPOT_AIR
+	// A raw mode's state: taken once the mode is enabled; NAK 4 otherwise, as the reference modems answer
+	known = known || ((len >= 1) && (air_enabled(p[0]) != NULL));
+#endif
+	if (!known) {
 		nak(MMDVM_SET_MODE, MMDVM_NAK_INVALID);
 		return;
 	}
@@ -353,6 +521,9 @@ static void set_mode(const uint8_t *p, uint8_t len)
 	}
 	state = p[0];
 	hotspot_set_uplink(state != MMDVM_MODE_POCSAG);
+#if CONFIG_HOTSPOT_AIR
+	air_select();
+#endif
 	ack(MMDVM_SET_MODE);
 }
 
@@ -372,6 +543,12 @@ static void send_cwid(const uint8_t *p, uint8_t len)
 
 static void dmr_data(uint8_t command, const uint8_t *p, uint8_t len, uint32_t now_ms)
 {
+#if CONFIG_HOTSPOT_AIR
+	if (hotspot_air_on() != NULL) {
+		nak(command, MMDVM_NAK_WRONG_MODE);	// a raw mode holds the radio (its state, or being given back)
+		return;
+	}
+#endif
 	if (hotspot_alt_active() && (len == (1 + MMDVM_DMR_FRAME_LEN)) && (modes & MMDVM_MODE_BIT_DMR) &&
 	    (state != MMDVM_MODE_POCSAG)) {
 		// SFR (spec 6.2): either slot's command carries the outbound slot's stream
@@ -411,6 +588,43 @@ static void dmr_data(uint8_t command, const uint8_t *p, uint8_t len, uint32_t no
 	}
 }
 
+#if CONFIG_HOTSPOT_AIR
+// A raw mode's data from the host (M17_LINK_SETUP, M17_STREAM, M17_PACKET, M17_EOT ...): 00 and one frame of on-air
+// bits, all queued alike (the sync word inside says what it is). Nothing on success; NAK 4 for a bad length, 2 for the
+// mode not enabled or another state, 5 for a full buffer. Data in idle switches to the mode, as the reference modems do
+// (hotspot-air.md 5)
+static void air_data(const hotspot_air_mode_t *am, uint8_t command, const uint8_t *p, uint8_t len, uint32_t now_ms)
+{
+	if (!hotspot_air_available(am)) {
+		nak(command, MMDVM_NAK_WRONG_MODE);
+		return;
+	}
+	if ((am->net_slots != NULL) ? (am->net_slots(command, len) == 0) : (len != (1 + am->frame_bytes))) {
+		nak(command, MMDVM_NAK_INVALID);
+		return;
+	}
+	if (!hotspot_running() || !(modes & am->mode_bit) || ((state != MMDVM_MODE_IDLE) && (state != am->mode))) {
+		nak(command, MMDVM_NAK_WRONG_MODE);
+		return;
+	}
+	bool switched = (state == MMDVM_MODE_IDLE);
+
+	if (switched) {
+		state = am->mode;	// its data in idle switches to it, as the reference modems do ...
+		air_select();
+	}
+	uint8_t r = hotspot_air_net_cmd(am, command, p, len, now_ms);
+
+	if (r != 0) {
+		if (switched && (r == MMDVM_NAK_WRONG_MODE)) {
+			state = MMDVM_MODE_IDLE;	// ... only when the frame is taken (DMR still on air: try again)
+			air_select();
+		}
+		nak(command, r);
+	}
+}
+#endif
+
 bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 {
 	if ((len < 3) || (frame[0] != MMDVM_FRAME_START) || (frame[1] != len)) {
@@ -433,6 +647,17 @@ bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 		}
 	}
 	last_frame_ms = (now_ms != 0) ? now_ms : 1;
+#if CONFIG_HOTSPOT_SPLIT && CONFIG_HOTSPOT_AIR
+	// A raw mode holds the radio (its state, or being given back): the DMR modem is stopped, so no split role can start
+	// or pass DMR frames until the mode has given it back (docs/spec/hotspot-air.md 4). air_select() keeps a role that
+	// came first from being taken over; this keeps a role from coming second
+	if ((ext_prio != NULL) && (hotspot_air_on() != NULL)) {
+		if (command == MMDVM_RFOUNDRY_SPLIT) {
+			nak(command, MMDVM_NAK_WRONG_MODE);	// the hotspot runs: a mode holds the radio
+			return true;
+		}
+	} else
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 	if ((ext_prio != NULL) && (ext_prio->frame != NULL) && ext_prio->frame(command, p, plen, now_ms)) {
 		if (!hold && !hotspot_running()) {
@@ -480,6 +705,7 @@ bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 	case MMDVM_SEND_CWID:
 		send_cwid(p, plen);
 		break;
+
 	case MMDVM_FM_PARAMS1:
 	case MMDVM_FM_PARAMS2:
 	case MMDVM_FM_PARAMS3:
@@ -506,6 +732,12 @@ bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 		}
 		break;
 	default:
+#if CONFIG_HOTSPOT_AIR
+		if (hotspot_air_by_cmd(command) != NULL) {
+			air_data(hotspot_air_by_cmd(command), command, p, plen, now_ms);
+			break;
+		}
+#endif
 		// D-Star, YSF, P25, NXDN, POCSAG, FM, M17, calibration, serial passthrough ...
 		nak(command, (command >= MMDVM_DSTAR_HEADER) && (command < MMDVM_ACK) ? MMDVM_NAK_WRONG_MODE
 										       : MMDVM_NAK_UNKNOWN);

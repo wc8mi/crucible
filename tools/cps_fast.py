@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Read and write the radio's codeplug over the fast codeplug protocol (docs/spec/cps-fast.md): the debug link's
 CODEPLUG command, in 4 KB blocks, blank blocks skipped, only blocks whose CRC-32 differs moved, LZ4 both ways.
 
@@ -9,6 +10,9 @@ CODEPLUG command, in 4 KB blocks, blank blocks skipped, only blocks whose CRC-32
   cps_fast.py write image.bin [--direct]             write the blocks that differ (staged and committed where the
                                                      radio has a staging area); the radio re-reads its codeplug
   cps_fast.py verify image.bin                       compare by CRC-32, block by block
+  cps_fast.py voice pack.cvp                         load a voice pack into the voice area (area 1, firmware with
+                                                     VOICE_PACK; docs/spec/voice-prompts.md 7.1): only the changed
+                                                     blocks, the header block last, then a check by CRC-32
 
 Image files are the ones tools/cps_client.py keeps (file offset = image offset = the STM32 wire address). Regions
 (--regions) as cps_client.py's: radio (default), qdmr, codeplug, all. Whole blocks travel: a write keeps the radio's
@@ -36,6 +40,7 @@ CMD = 0x1C
 OP_INFO, OP_SUMS, OP_READ, OP_BEGIN, OP_BLOCK, OP_DATA, OP_END, OP_COMMIT, OP_STATUS, OP_ABORT = range(10)
 FMT_LZ4, FMT_BLANK = 1, 2
 MODE_DIRECT, MODE_STAGED = 0, 1
+AREA_IMAGE, AREA_VOICE = 0, 1
 ST_IDLE, ST_OPEN, ST_BLOCK, ST_COMMITTING, ST_DONE, ST_FAILED = range(6)
 BLOCK = 4096
 BLANK = b"\xff" * BLOCK
@@ -174,12 +179,18 @@ class FastLink:
                  "read_max": struct.unpack_from("<H", d, 6)[0]}
             v["ee_size"], v["flash_start"], v["end"], v["base"] = struct.unpack_from("<IIII", d, 8)
             v["stage_max"] = struct.unpack_from("<H", d, 24)[0]
+            v["voice"] = struct.unpack_from("<I", d, 26)[0] if len(d) >= 30 else 0     # the voice area's size
             if v["block"] != BLOCK:
                 raise FastError(f"block size {v['block']}")
             self.info_ = v
         return self.info_
 
-    def sums(self, addrs):
+    @staticmethod
+    def _area(area):
+        """The optional area byte: left out for the image, so a radio from before areas answers as it did"""
+        return bytes([area]) if area else b""
+
+    def sums(self, addrs, area=AREA_IMAGE):
         """{addr: (crc, blank)} for block addresses, asked in runs of up to sums_max"""
         out = {}
         n = self.info()["sums_max"]
@@ -188,18 +199,18 @@ class FastLink:
             k = 1
             while k < n and i + k < len(addrs) and addrs[i + k] == addrs[i] + k * BLOCK:
                 k += 1
-            d = self.ok(OP_SUMS, struct.pack("<IB", addrs[i], k))
+            d = self.ok(OP_SUMS, struct.pack("<IB", addrs[i], k) + self._area(area))
             mask = struct.unpack_from("<H", d, 5)[0]
             for j in range(k):
                 out[addrs[i] + j * BLOCK] = (struct.unpack_from("<I", d, 7 + 4 * j)[0], bool(mask >> j & 1))
             i += k
         return out
 
-    def read_block(self, addr):
+    def read_block(self, addr, area=AREA_IMAGE):
         stream = bytearray()
         total, fmt, crc = None, None, None
         while total is None or len(stream) < total:
-            d = self.ok(OP_READ, struct.pack("<IH", addr, len(stream)))
+            d = self.ok(OP_READ, struct.pack("<IH", addr, len(stream)) + self._area(area))
             a, fmt_, total_, crc_, off = struct.unpack_from("<IBHIH", d, 0)
             if a != addr or off != len(stream) or (total is not None and (crc_, total_) != (crc, total)):
                 raise FastError(f"READ {addr:#x}: the block changed while being read")
@@ -214,8 +225,8 @@ class FastLink:
             raise FastError(f"READ {addr:#x}: CRC mismatch")
         return data
 
-    def begin(self, mode):
-        return struct.unpack("<H", self.ok(OP_BEGIN, bytes([mode])))[0]
+    def begin(self, mode, area=AREA_IMAGE):
+        return struct.unpack("<H", self.ok(OP_BEGIN, bytes([mode]) + self._area(area)))[0]
 
     def write_block(self, addr, data, tries=3):
         """One block: BLOCK, DATA pieces, END. A block that fails on the way (no answer, a corrupt piece) is sent again
@@ -352,6 +363,45 @@ class FastLink:
         return bad
 
 
+    # ── the voice area ──
+    def write_voice(self, pack, progress=None):
+        """Load a voice pack (voice-prompts.md 7.1): the blocks of the area that differ from the pack's, in a direct
+        session of area 1. The radio erases the old header before the first other block changes, so the header block
+        goes last, and is sent whenever any other block is. Then a check by CRC-32. Returns (blocks written, stream
+        bytes)"""
+        size = self.info()["voice"]
+        if size == 0:
+            raise FastError("the radio has no voice area: firmware without VOICE_PACK, or a radio without one")
+        if len(pack) > size:
+            raise FastError(f"the pack is {len(pack)} bytes, the radio's voice area {size}")
+        img = bytes(pack) + b"\xff" * (-len(pack) % BLOCK)
+        addrs = list(range(0, len(img), BLOCK))
+        sums = self.sums(addrs, AREA_VOICE)
+        # The header block by its bytes: the header ends with the CRC-32 of the bytes before it, and CRC-32 over
+        # message and CRC is the same constant for any message, so the block's CRC can't see a header change
+        jobs = [a for a in addrs if a != 0 and crc32(img[a:a + BLOCK]) != sums[a][0]]
+        if not jobs and self.read_block(0, AREA_VOICE) == img[:BLOCK]:
+            return 0, 0
+        jobs.append(0)
+        self.begin(MODE_DIRECT, AREA_VOICE)
+        sent = 0
+        try:
+            for i, a in enumerate(jobs):
+                sent += self.write_block(a, img[a:a + BLOCK])
+                if progress:
+                    progress(i + 1, len(jobs))
+        except FastError:
+            self.abort()
+            raise
+        self.commit(timeout=10.0)
+        bad = [a for a, (crc, _) in self.sums(addrs, AREA_VOICE).items() if a != 0 and crc != crc32(img[a:a + BLOCK])]
+        if self.read_block(0, AREA_VOICE) != img[:BLOCK]:
+            bad.insert(0, 0)
+        if bad:
+            raise FastError(f"{len(bad)} block(s) of the voice area differ after the write, from {bad[0]:#x}")
+        return len(jobs), sent
+
+
 def open_link(port=None, exec_cmd=None, timeout=2.0):
     if exec_cmd:
         return FastLink(cps_client.ExecTransport(exec_cmd), timeout)
@@ -377,9 +427,21 @@ def main(argv=None):
     w.add_argument("--direct", action="store_true", help="write in place through the journal, no staging")
     v = sub.add_parser("verify")
     v.add_argument("image")
+    vp = sub.add_parser("voice")
+    vp.add_argument("pack", help="a .cvp file (tools/voice_pack.py build)")
     a = ap.parse_args(argv)
     regions = cps_client.REGIONS[a.regions]
     progress = None if a.quiet else cps_client.bar
+    pack = None
+    if a.cmd == "voice":
+        import voice_pack
+        with open(a.pack, "rb") as f:
+            pack = f.read()
+        try:
+            vinfo, _ = voice_pack.parse(pack)
+        except voice_pack.PackError as e:
+            print(f"error: {a.pack}: {e}", file=sys.stderr)
+            return 2
     try:
         link = open_link(a.port, a.exec_cmd)
     except (FastError, cps_client.CpsError) as e:
@@ -389,7 +451,7 @@ def main(argv=None):
         t0 = time.monotonic()
         if a.cmd == "info":
             for k, val in link.info().items():
-                print(f"{k}={val:#x}" if k in ("ee_size", "flash_start", "end", "base") else f"{k}={val}")
+                print(f"{k}={val:#x}" if k in ("ee_size", "flash_start", "end", "base", "voice") else f"{k}={val}")
         elif a.cmd == "read":
             cache = cps_client.load_image(a.cache) if a.cache else None
             img = link.read_image(regions, cache=cache, progress=progress)
@@ -407,6 +469,10 @@ def main(argv=None):
                 print(f"block {addr:#08x} differs")
             print("match" if not bad else f"{len(bad)} block(s) differ")
             return 0 if not bad else 1
+        elif a.cmd == "voice":
+            n, sent = link.write_voice(pack, progress=progress)
+            print(f"loaded {a.pack} ({vinfo['lang']} {vinfo['version']}, {vinfo['clips']} clips): {n} block(s), "
+                  f"{sent} stream bytes, {time.monotonic() - t0:.1f} s" if n else f"{a.pack} is already on the radio")
     except FastError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

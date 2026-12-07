@@ -13,12 +13,12 @@ import { decode, encode, empty, remove, validate, newChannel, newContact, number
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
-import { FakePaTune, REFUSED_FIRST } from "../codeplug/fakepatune.js";
+import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
 import { patuneDialog } from "./patune.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
@@ -41,6 +41,8 @@ import * as diag from "../diag.js";
 import { initReporting, reportedLine } from "../report.js";
 import { updateFor } from "../flasher/version.js";
 import { radioTargets, targetFor, targetProblems } from "../codeplug/targets.js";
+import { readSlots, switchTest, knownCount } from "../codeplug/keys.js";
+import { keysPart, keysReview } from "./keyspart.js";
 
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
@@ -54,6 +56,7 @@ const S = {
 	grid: null,
 	radios: [],
 	targets: [],		// one per radio image the codeplug may be made for (targets.js), from radios.json
+	keysRadio: null,	// the radio whose keys the Radio tab shows when the codeplug is made for none or all (keysTarget)
 	targetKey: "",		// the one picked: "" none, "all", or a target's key (madeFor)
 	conn: null,		// {transport, radio, image: the radio's bytes as last read or written, cable}
 	lastRadioImage: null,	// the last connection's image, for a bug report after it closed
@@ -615,7 +618,10 @@ function openRecord(tab, r) {
 		}));
 	} else if (tab === "zones") {
 		membersDialog(t("editor.zone_title", { name: r.name }), r.channels, [...S.model.channels].sort((a, b) => a.number - b.number), LIMITS.zoneChannels, t,
-			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)), { name: r.name });
+			(c) => `${c.number} · ${c.name}`, (list, prio) => change(t("editor.undo.edit"), () => {
+				r.channels = list;
+				r.priority = prio && list.includes(prio) ? prio : null;
+			}), { name: r.name, pick: { label: t("editor.zone_priority"), none: t("editor.none"), value: r.priority ?? null } });
 	} else if (tab === "rxLists") {
 		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
 			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)), { name: r.name });
@@ -669,16 +675,20 @@ function radioTab() {
 		const put = (next) => change(t("editor.undo.edit"), () => (S.model.general = { ...S.model.general, [row.name]: next }));
 		const title = h("h4", { class: "sig-title" }, t(`editor.sig.${row.name.slice(3).toLowerCase()}`));
 		if (rec == null) {
+			// Not set: the radio's own sound, which Play previews and Customize starts from (kv.js sigStandard)
+			const std = sigStandard(row);
+			const play = button(t("editor.sig.play"), () => sigPlay(std, play, t), { quiet: true });
+			play.setAttribute("aria-label", t("editor.sig.play_standard"));
 			return h("section", { class: "sig-card sig-off" }, h("div", { class: "sig-head" }, title,
-				h("span", { class: "small muted sig-state" }, t("editor.sig.unset")),
-				button(t("editor.sig.customize"), () => put({ dmr: 0, fm: 0, hz: Array(SIG_STEPS).fill(0), ms: Array(SIG_STEPS).fill(0) }), { quiet: true })));
+				h("span", { class: "small muted sig-state" }, t("editor.sig.unset")), play,
+				button(t("editor.sig.customize"), () => put(std), { quiet: true })));
 		}
 		const outputs = (key, air) => {
 			const o = h("select", { id: `${id}-${key}` },
 				...[0, 1, 2, 3, 4].filter((v) => air || (v !== 3 && v !== 4)).map((v) => h("option", { value: String(v) }, t(`editor.sig.out.${v}`))));
 			o.value = String(rec[key]);
 			o.addEventListener("change", () => put({ ...rec, [key]: Number(o.value) }));
-			return h("div", { class: "form-row" }, h("label", { for: o.id }, t(`editor.sig.${key}`)), o);
+			return h("div", { class: "form-row" }, h("label", { for: o.id }, t(key === "dmr" ? "editor.sig.digital" : "editor.sig.fm")), o);
 		};
 		// a step's cell: a number that stays as typed until it is valid; an out of range one is marked, never clamped
 		const cell = (key, i, max, step) => {
@@ -713,7 +723,8 @@ function radioTab() {
 		return h("section", { class: "sig-card" },
 			h("div", { class: "sig-head" }, title, play, button(t("editor.sig.reset"), () => put(null), { quiet: true })),
 			h("div", { class: "sig-body" },
-				h("div", { class: "sig-side" }, h("div", { class: "sig-outs" }, outputs("dmr", row.air), outputs("fm", row.fmAir)), roll, sum),
+				h("div", { class: "sig-side" }, h("div", { class: "sig-outs" }, outputs("dmr", row.air), outputs("fm", row.fmAir)),
+					h("p", { class: "small muted sig-note" }, t("editor.sig.digital_note")), roll, sum),
 				h("div", { class: "sig-tables" }, ...[rows.slice(0, SIG_STEPS / 2), rows.slice(SIG_STEPS / 2)].map((half) =>
 					h("table", { class: "sig-steps" },
 						h("thead", {}, h("tr", {}, h("th", {}, t("editor.sig.step_col")), h("th", {}, t("editor.sig.hz")), h("th", {}, t("editor.sig.ms")))),
@@ -737,6 +748,7 @@ function radioTab() {
 		h("h3", {}, t("editor.sig.title")),
 		h("p", { class: "small muted" }, t("editor.sig.help")),
 		h("div", { class: "sig-grid" }, ...RECORD_KEYS.map(sigBlock)),
+		keysSection(),
 	];
 	if (S.conn) {
 		const p = S.conn.probe;
@@ -750,6 +762,51 @@ function radioTab() {
 		}
 	}
 	return h("div", {}, ...parts);
+}
+
+// --- Keys (keyspart.js): Settings > Keys of one radio ---
+
+// The radio whose keys the Radio tab shows: the one on the line, else the one the codeplug is made for, else the one
+// picked in the section (every radio stores the same slots, but each has its own keys). A radio, not an image: the
+// images of one radio have the same keys
+const KEYS_PREF = "rfoundry-editor-keys-radio";
+function keysTarget() {
+	const on = madeFor();
+	if (S.conn || on.length === 1) return on[0] ?? null;
+	const radios = keysRadios();
+	let want = S.keysRadio;
+	if (want == null) {
+		try {
+			want = localStorage.getItem(KEYS_PREF);
+		} catch { /* a private window */ }
+	}
+	return radios.find((x) => x.radio === want) || radios[0] || null;
+}
+const keysRadios = () => S.targets.filter((x, i, all) => x.keys && all.findIndex((y) => y.radio === x.radio) === i);
+
+function keysSection() {
+	const x = keysTarget();
+	let picker = null;
+	if (!S.conn && madeFor().length !== 1 && keysRadios().length > 1) {
+		picker = h("select", { id: "ed-keys-radio", onchange: () => {
+			S.keysRadio = picker.value;
+			try {
+				localStorage.setItem(KEYS_PREF, picker.value);
+			} catch { /* a private window: the choice lasts this page */ }
+			refresh();
+		} }, ...keysRadios().map((y) => h("option", { value: y.radio }, S.radios.find((r) => r.id === y.radio)?.name || y.name)));
+		picker.value = x?.radio ?? "";
+	}
+	const version = S.conn ? S.conn.probe?.version ?? null : null;
+	const has = S.conn ? switchTest({ version, board: S.radios.find((r) => r.id === x?.radio) }) : switchTest({ features: x?.features });
+	const radio = x ? { name: S.conn ? S.conn.radio.name : S.radios.find((r) => r.id === x.radio)?.name || x.name, keys: x.keys } : null;
+	return keysPart({ slots: S.model.general.keySlots, radio, has, count: knownCount(version), picker, t,
+		put: (next) => {
+			// the tab is drawn again: focus goes back to the select that changed, so a keyboard keeps its place
+			const at = document.activeElement?.id;
+			change(t("editor.undo.edit"), () => (S.model.general = { ...S.model.general, keySlots: next }));
+			if (at) document.getElementById(at)?.focus();
+		} });
 }
 
 // --- Transmit power tuning (patune.js) ---
@@ -941,10 +998,15 @@ async function connect() {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
-		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses
+		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses;
+		// &rows=unused: a band whose levels come from its top row only
 		const patune = hash.startsWith("#sim-patune");
-		S.fake = S.fake || new FakeCpsRadio({ board: patune ? "MD-9600" : "DM-1701", image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign",
-			patune: patune ? new FakePaTune({ factory: /[#&]factory=refused/.test(hash) ? [REFUSED_FIRST] : [] }) : null,
+		// &board=NAME: another radio (its debug link board name); &keys=N, &off=A,B: VERSION keys= and off=
+		const arg = (k) => hash.match(new RegExp(`[#&]${k}=([^&]*)`))?.[1];
+		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) : patune ? "MD-9600" : "DM-1701",
+			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
+			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
+				unused: arg("rows") === "unused" ? UNUSED_ROWS : [] }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
 			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
@@ -1328,6 +1390,9 @@ async function planWrite() {
 		};
 		summarize();
 		const body = [summary];
+		// the keys this write changes on this radio, by name, before they reach it (keyspart.js)
+		const keyLines = keysReview({ before: readSlots(c.image.bytes), after: readSlots(file.bytes), radio: madeFor()[0] ?? null, t });
+		if (keyLines) body.push(keyLines);
 		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep
 		if (differs) {
 			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");

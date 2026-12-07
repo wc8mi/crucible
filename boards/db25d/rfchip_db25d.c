@@ -336,6 +336,13 @@ void db25d_main_dtmf(uint16_t low_hz, uint16_t high_hz) { sh_main.ops->dtmf(sh_m
 void db25d_main_dmr_enter(uint8_t af_gain) { sh_main.ops->dmr_enter(sh_main.chip, af_gain); }
 void db25d_main_dmr_leave(void) { sh_main.ops->dmr_leave(sh_main.chip); }
 
+void db25d_main_mic(int8_t steps)
+{
+	if (sh_main.ops != NULL && sh_main.ops->mic_gain != NULL) {
+		sh_main.ops->mic_gain(sh_main.chip, steps);
+	}
+}
+
 void db25d_main_dmr_tx_prepare(uint32_t hz)
 {
 	db25d_main_band(hz);

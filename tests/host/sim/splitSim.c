@@ -9,9 +9,10 @@
 //   s <modem_us>                         set the modem clock (first, before anything else)
 //   t <modem_us>                         advance the modem clock (u32, wraps) to modem_us, polling every 5 ms
 //   h <hex>                              one MMDVM frame from the host, taken now
-//   r <kind> <index> <t_start> <seed> <lc 18 hex>
+//   r <kind> <index> <t_start> <seed> <lc 18 hex> [<payload hex>]
 //                                        an inbound burst whose slot started at t_start (modem clock), reported now
-//                                        (voice: 27 payload bytes of seed; header / terminator: the LC)
+//                                        (voice: 27 payload bytes of seed; header / terminator: the LC; another
+//                                        kind, such as a CSBK: the payload, its CRC included)
 //   q                                    quit
 // Output lines:
 //   o <modem_us> <hex>                   a frame the radio wrote to the host
@@ -42,8 +43,27 @@ static bool r_enter(uint32_t rx) { (void)rx; return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { (void)rx; (void)tx; return true; }
 static void r_set_power(uint8_t level) { (void)level; }
 static void r_leave(void) {}
+
+// A CW ID: printed as "c <callsign>", keyed until the control line "c" ends it (the test decides how long it takes)
+static bool cw_keyed;
+
+static bool r_cw_id(const char *callsign, uint8_t len)
+{
+	if (cw_keyed) {
+		return false;
+	}
+	printf("c %.*s\n", (int)len, callsign);
+	cw_keyed = true;
+	return true;
+}
+
+static bool r_cw_busy(void)
+{
+	return cw_keyed;
+}
+
 static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power,
-	.leave = r_leave };
+	.leave = r_leave, .cw_id = r_cw_id, .cw_busy = r_cw_busy };
 
 static uint32_t ms_clock = 1000;	// the core's millisecond clock (its own counter: the modem clock wraps)
 
@@ -121,7 +141,9 @@ int main(void)
 		if (line[0] == 'q') {
 			break;
 		}
-		if (line[0] == 's') {
+		if (line[0] == 'c') {
+			cw_keyed = false;	// the CW ID is over
+		} else if (line[0] == 's') {
 			ssim.now_us = (uint32_t)strtoul(line + 2, NULL, 10);
 			poll_us = ssim.now_us;
 		} else if (line[0] == 't') {
@@ -137,11 +159,13 @@ int main(void)
 		} else if (line[0] == 'r') {
 			unsigned kind, index, seed;
 			unsigned long t;
-			char lch[32] = { 0 };
+			char lch[32] = { 0 }, ph[2 * DMR_PAYLOAD_MAX + 2] = { 0 };
 			dmr_burst_t b;
+			int n;
 
 			memset(&b, 0, sizeof(b));
-			if (sscanf(line + 2, "%u %u %lu %u %31s", &kind, &index, &t, &seed, lch) == 5) {
+			n = sscanf(line + 2, "%u %u %lu %u %31s %55s", &kind, &index, &t, &seed, lch, ph);
+			if (n >= 5) {
 				b.kind = (uint8_t)kind;
 				b.voice_index = (uint8_t)index;
 				b.crc_ok = true;
@@ -153,6 +177,8 @@ int main(void)
 					if (index == 5) {
 						b.lc_valid = unhex(lch, b.lc, 9) == 9;
 					}
+				} else if (n == 6) {
+					b.len = (uint8_t)unhex(ph, b.payload, DMR_PAYLOAD_MAX);
 				} else {
 					b.len = 12;
 					b.lc_valid = unhex(lch, b.lc, 9) == 9;

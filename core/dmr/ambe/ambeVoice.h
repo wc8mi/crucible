@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR voice between the call stack (core/dmr/call, 72-bit air frames) and the board's PCM audio and vocoder
  * (hal_audio_t, hal_vocoder_t, 49 parameter bits).
@@ -124,15 +125,6 @@ void ambeVoiceTxProfile(ambe_tx_profile_t profile);
 // Test signal for DMR transmissions (the debug link's RADIO op 33, RAM only): on, the encoder gets a generated tone
 // that changes pitch every 60 ms in place of the mic, so an over carries known, varying audio whatever the mic hears
 // (the HIL audio smoke test). Any task
-#if CONFIG_SIG_TONES
-// A tone sequence (up to SIG_AIR_STEPS steps of {Hz, ms}, sigtone.h) sent as voice in place of the mic: from the next block
-// of the transmission, or from its first if it has not started. Encoded as a tone frame, noise reduction off for it.
-// final: after the tone the mic stays muted until the transmission ends (an end of transmission tone). The encoder
-// waits for room in its queue, so none of the tone is lost. Radio task. A request for a transmission that never
-// starts is cancelled by ambeVoiceTxToneCancel (the stack's end of transmission drops it too, in the audio callback)
-void ambeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final);
-void ambeVoiceTxToneCancel(void);
-#endif
 void ambeVoiceSetTestSignal(bool on);
 bool ambeVoiceTestSignal(void);
 // Encode options for DMR transmissions (VOCODER_OPT_*, default VOCODER_OPT_DEFAULT; Settings > Talk & listen > Mic

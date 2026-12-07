@@ -223,6 +223,18 @@ The radio calculates the drive of each power level from the rows. **Drive of eac
 values. They show the values in use now, not the values in the table. A level that cannot transmit at a frequency
 shows **does not transmit**.
 
+On some radios, the lowest power levels have a fixed drive. Your values do not change these levels. The page shows
+these levels as **Fixed**, and gives their numbers above the table.
+
+On some radios, a band has rows that no power level uses. A value in such a row does not change the power, so the
+radio does not accept it. The page shows these rows in gray with **not used**, and their boxes are off. The rows above
+and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
+that box.
+
+On the {{boards/dm32}}, the UHF power levels use only the **High** row. At 400 MHz, a **High** value from 55 to 67
+gives each power level the same power as the lowest level, 500 mW. To keep the higher levels at 400 MHz, use 68 or
+more.
+
 To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
 factory values on all bands. The radio does not store a change while it transmits.
 
@@ -254,6 +266,32 @@ damage. If you load them, measure each level with a wattmeter and a dummy load. 
 air.
 
 The page does not write the factory values from a file to the radio. Only your own values go to the radio.
+
+## Set the keys
+<!-- requires: KEY_ASSIGN -->
+<!-- spec: docs/spec/ui.md#31-key-assignment -->
+
+The **Keys** section of the **Radio** tab is the same as Settings > Keys on the radio. It shows the function of each
+key for a short push and for a long push. **Default** keeps the usual function of the key.
+
+1. Click **Read from Radio**.
+2. Open the **Radio** tab and go to **Keys**.
+3. For each key to change, select a function for a short push or a long push.
+4. Click **Write to Radio**. The page shows each key that the write changes, with its old and new function.
+5. Make sure that the list is correct, then continue.
+
+Each radio has its own keys. The table shows the keys of the radio that you connected. With no radio connected, it
+shows the keys of the radio in **Made for**, or of the radio that you select above the table.
+
+A list shows only the functions that the firmware of that radio has. An older firmware has fewer functions.
+
+| You see | What it tells you |
+|---|---|
+| **(on Home)** after a key | The key does the function on the Home screen only. On other screens, it does its usual function. |
+| "(not on this radio)" | The channel file has a function that this radio does not have. The radio uses **Default** for that key. Select a different function to remove the message. |
+
+To set all keys back to **Default**, click **All keys to Default**. A change that you make on the radio in Settings >
+Keys is in the channel file too. The next read shows it.
 
 ## CSV files
 

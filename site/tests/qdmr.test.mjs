@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 
 import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
-import { decode, encode, empty, validate } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, validate, newChannel } from "../static/js/codeplug/model.js";
 import { parse, stringify, flow, Tag, YamlError } from "../static/js/codeplug/yaml.js";
 import { importQdmr, exportQdmr, QdmrError, parseFrequency, parseDuration, fromLocator, toLocator } from "../static/js/codeplug/qdmr.js";
 import { convertersFor } from "../static/js/flasher/codeplug.js";
@@ -224,10 +224,11 @@ test("import: every table and setting qdmr's file holds", () => {
 	// ch2's "infinite": a channel can't turn its timeout off, so it takes the radio's
 	assert.deepEqual(codes, { path_cut: 1, aprs_period: 1, dmr_positioning: 1, tot_off: 1, scan_lists: 1 });
 
-	// qdmr has no ARS server or IP gateway: the settings area's keys stay absent
+	// qdmr has no ARS server or IP gateway: the settings area's keys stay absent; nor key assignments: the model's
+	// slots (a blank image's) stay as they were
 	assert.deepEqual(m.general, { radioName: "Q0TST", dmrId: 9990567, groupHang: 6, privateHang: 10, bootLine1: "Test Radio", bootLine2: "Q0TST",
 		arsServer: null, ipGateway: null, callEndTone: null, totWarnTone: null, batteryTone: null, txDenyTone: null,
-		sigBegin: null, sigEnd: null, sigIdle: null });
+		sigBegin: null, sigEnd: null, sigIdle: null, keySlots: new Array(10).fill(0xFFFF) });
 	assert.deepEqual(m.contacts.map((c) => [c.number, c.name, c.id, c.type, c.timeslot]),
 		[[1, "TG 9", 9, "group", 0], [2, "Echo Test", 9990, "private", 2], [3, "201", 201, "group", 0], [4, "All Call", 0xFFFFFF, "all", 0]]);
 	assert.deepEqual(m.dtmfContacts.map((d) => [d.name, d.code]), [["Gate", "123*#A"]]);
@@ -303,6 +304,17 @@ test("export: model to YAML to model keeps every field qdmr has", () => {
 	assert.deepEqual(strip(m2.aprs), strip(m.aprs));
 	assert.deepEqual(m2.zones.map((z) => [z.name, z.channels.map((c) => c.number)]), m.zones.map((z) => [z.name, z.channels.map((c) => c.number)]));
 	assert.deepEqual(m2.general, m.general);
+});
+
+test("export: always open squelch becomes qdmr's default, with a note", () => {
+	const m = empty();
+	m.channels.push(newChannel({ name: "Monitor", squelch: 22 }));
+	const { text, notes } = exportQdmr(m);
+	assert.match(text, /squelch: !default ""/);
+	assert.deepEqual(notes, [{ code: "squelch_open", n: 1 }]);
+	const back = empty();
+	importQdmr(back, text);
+	assert.equal(back.channels[0].squelch, 0);
 });
 
 test("export: cpsSim's codeplug round-trips through YAML", () => {

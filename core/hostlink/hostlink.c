@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+// Copyright (c) 2026 David Behnke
 // The host link task (see hostlink.h)
 #include "config.h"
 #include "hostlink/hostlink.h"
@@ -13,6 +15,21 @@
 #endif
 #if CONFIG_HOTSPOT_SPLIT
 #include "hotspot/hotspotSplit.h"
+#endif
+#if CONFIG_HOTSPOT_AIR
+#include "hotspot/hotspotAir.h"
+#endif
+#if CONFIG_HOTSPOT_M17
+#include "hotspot/hotspotM17.h"
+#endif
+#if CONFIG_HOTSPOT_NXDN
+#include "hotspot/hotspotNxdn.h"
+#endif
+#if CONFIG_HOTSPOT_YSF
+#include "hotspot/hotspotYsf.h"
+#endif
+#if CONFIG_HOTSPOT_DSTAR
+#include "hotspot/hotspotDstar.h"
 #endif
 #endif
 #if CONFIG_DEBUGLINK
@@ -55,8 +72,11 @@
 // on air > the radio view copied, with the trunked system's view in it, or an HTTP request > a debug link view) reads
 // up to 2648 bytes with the CI's toolchain on the deepest board, and stack-check.md's overhead and margin come on top.
 // The HTTP dispatch checks a request's Origin and Host (four words), and link-time inlining moves the frames by a word
-// or two from build to build (three words)
-#define HOSTLINK_TASK_STACK	752
+// or two from build to build (three words). A platform may set its own (platform.mk)
+#ifndef HOSTLINK_TASK_STACK_DEBUGLINK
+#define HOSTLINK_TASK_STACK_DEBUGLINK	752
+#endif
+#define HOSTLINK_TASK_STACK	HOSTLINK_TASK_STACK_DEBUGLINK
 #else
 // words: MMDVM frames are built on the stack. The deepest chain without the debug link is a CPS write through the stub
 // entry's listener into the VFO record, which copies the settings: 1768 bytes on the deepest board with the CI's
@@ -480,6 +500,15 @@ void hostlink_settings_changed(void)
 #endif
 }
 
+#if CONFIG_HOTSPOT_DSTAR
+// The hotspot's D-STAR header coding works in what the board's vocoder lends: no DMR voice runs in hotspot mode, and
+// the codec rebuilds its own state when voice starts again (hal_vocoder.h). None lent: no D-STAR mode
+static void *dstar_mem(size_t *len)
+{
+	*len = 0;
+	return board.vocoder != NULL && board.vocoder->lend != NULL ? board.vocoder->lend(len) : NULL;
+}
+#endif
 static void hostlink_task(void *arg)
 {
 	(void)arg;
@@ -489,12 +518,34 @@ static void hostlink_task(void *arg)
 #if CONFIG_HOTSPOT
 	make_description();
 	hotspot_init(board.dmr, mmdvm_send);
+	hotspot_set_guard(board.hotspot_power_cap, board.hotspot_max_key_s, board.hotspot_cooldown_s, board.hotspot_duty_pct,
+			  board.hotspot_duty_window_s);
 	mmdvm_init(&mmdvm_io);
 #if CONFIG_SFR
 	hotspot_sfr_init();
 #endif
 #if CONFIG_HOTSPOT_SPLIT
 	hotspot_split_init();		// after the SFR's: the priority extension (docs/spec/split-duplex.md)
+#endif
+#if CONFIG_HOTSPOT_AIR
+	// The raw air modes on the air interface (docs/spec/hotspot-air.md), one table entry each
+	hotspot_air_init(board.air, mmdvm_send);
+#endif
+#if CONFIG_HOTSPOT_M17
+	hotspot_m17_register();		// docs/spec/hotspot-m17.md
+#endif
+#if CONFIG_HOTSPOT_NXDN
+	hotspot_nxdn_register();	// docs/spec/hotspot-nxdn.md
+#endif
+#if CONFIG_HOTSPOT_YSF
+	hotspot_ysf_register();		// docs/spec/hotspot-ysf.md
+#endif
+#if CONFIG_HOTSPOT_DSTAR
+#if defined(HAL_VOCODER_LEND_BYTES)
+	hotspot_dstar_register(dstar_mem, HAL_VOCODER_LEND_BYTES);	// docs/spec/hotspot-dstar.md
+#else
+	hotspot_dstar_register(dstar_mem, 0);	// no vocoder lends memory: no D-STAR mode
+#endif
 #endif
 	mmdvm_framer_reset(&framer);
 #endif

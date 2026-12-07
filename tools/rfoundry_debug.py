@@ -16,7 +16,7 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ, power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf|m17
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf|m17|dstar
                                                 the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
@@ -217,7 +217,8 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "red": 6, "quick": 7, "star": 7, "context": 8, "hash": 8, "ptt": 19, "monitor": 20, "tt": 21,
            "talk_target": 21, "emergency": 22, "enc": 23, "user1": 24, "user2": 25, "user3": 26, "user4": 27,
            "volume": 36, "vfo_toggle": 37, "select_ab": 49, "knob_zone": 50,
-           "selector_toggle": 51}
+           "selector_toggle": 51, "satellite": 52, "tg_next": 53, "tg_prev": 54, "say_again": 55,
+           "say_status": 56, "monitor_hold": 57}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
@@ -225,7 +226,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf",
-                 "m17", "txmic", "scan", "dmrip"]
+                 "m17", "txmic", "scan", "dstar", "vprompt", "hotspot_air", "dmrip"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -254,9 +255,10 @@ OP_YSF = 44
 OP_M17_BENCH = 45
 OP_M17 = 46
 OP_SUBTONE_TX = 47
+OP_VOICE_SAY = 120                  # Crucible's ops start at 120
 SUBTONE_SOURCES = {"default": 0, "chip": 1, "pwm": 2}  # hal_radio_t.tx_subtone_src, RADIO op 47
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5, "dstar": 6}
 YSF_VOICES = {"dn": 0, "vw": 1, "vd1": 2}  # ysf_cp_voice_t, RADIO op 44
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
@@ -280,7 +282,9 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "tone_hold": 125}
+            "tones_off": 36, "gps": 37, "ref_trim_vhf": 38, "mdc_id": 120, "mdc_when": 121, "mdc_roger": 122,
+            "voice_level": 123, "voice_phonetic": 124,
+            "tone_hold": 125, "sql_floor_vhf": 126, "sql_floor_uhf": 127}
 
 
 class DebugLinkError(Exception):
@@ -794,7 +798,7 @@ class DebugLink:
 
     # ── transmit power tuning (CONFIG_PA_TUNE, docs/spec/debuglink.md 3.31) ──
     def patune_info(self):
-        """The tuning's description: {unit, rows: [names], levels, bands: [{name, hz: [...], min, max, ignored}]}.
+        """The tuning's description: {unit, rows: [names], levels, bands: [{name, hz: [...], min, max, ignored, unused}]}.
         Raises DebugLinkError (status 4) on a radio without tuning."""
         kv = parse_kv(self.request(PATUNE, bytes([PATUNE_OP_INFO]))[1].decode("ascii", "replace"))
         return patune_info_parse(kv)
@@ -1469,7 +1473,7 @@ class DebugLink:
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf" / "m17"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf" / "m17" / "dstar"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -1668,6 +1672,19 @@ class DebugLink:
         board doesn't know."""
         src = SUBTONE_SOURCES[source] if isinstance(source, str) else int(source)
         self.radio(OP_SUBTONE_TX, struct.pack("<BBB", src, int(level), 1 if flip_dcs else 0))
+
+    def voice_say(self, what):
+        """A voice prompt (RADIO op 120; docs/spec/voice-prompts.md 10): "again", "status", or a key, played as from
+        the key actions at any Voice prompts level. A VOICE_ key is hashed as its name; anything else is taken as the
+        English of a screen text (the clip of a TR key). The vprompt view shows the result. Raises DebugLinkError
+        without CONFIG_VOICE_PROMPTS."""
+        if what in ("again", "status"):
+            self.radio(OP_VOICE_SAY, struct.pack("<B", 0 if what == "again" else 1))
+            return
+        h = 0x811C9DC5
+        for b in what.encode("utf-8"):
+            h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+        self.radio(OP_VOICE_SAY, struct.pack("<BI", 2, h))
 
     def pa_keyup(self, dead_pm=None, knee_us=None, slope_us=None, window_us=None, settle_us=None, pa_us=None,
                  ease_pm=0, lift_pm=0):
@@ -2439,6 +2456,10 @@ def cmd_radio(link, a):
         flip = "flip" in rest
         nums = [a for a in rest if a != "flip"]
         link.subtone_tx(args[0], int(nums[0], 0) if nums else 0, flip)
+    elif op == "say":                 # say again|status|KEY (a voice prompt, as from the key actions)
+        if not args:
+            raise SystemExit("say again|status|KEY")
+        link.voice_say(" ".join(args))
     elif op == "pa-keyrun":           # pa-keyrun KEY_MS GAP_MS DRIVE... (keys DMR itself, the board's constants)
         if len(args) < 3:
             raise SystemExit("pa-keyrun KEY_MS GAP_MS DRIVE...")
@@ -3003,9 +3024,11 @@ def patune_info_parse(kv):
         bands.append({"name": kv.get(f"patune.{b}.name", ""), "hz": [int(x) for x in hz.split("|") if x],
                       "min": int(kv.get(f"patune.{b}.min", "0")), "max": int(kv.get(f"patune.{b}.max", "0")),
                       "ignored": kv.get(f"patune.{b}.ignored") == "1",
-                      "first_min": int(kv.get(f"patune.{b}.first_min", "0"))})
+                      "first_min": int(kv.get(f"patune.{b}.first_min", "0")),
+                      "unused": [int(x) for x in kv.get(f"patune.{b}.unused", "").split("|") if x]})
     return {"unit": kv.get("patune.unit", ""), "rows": [kv.get(f"patune.row.{r}.name", "") for r in range(rows)],
-            "levels": int(kv.get("patune.levels", "0")), "bands": bands}
+            "levels": int(kv.get("patune.levels", "0")), "bands": bands,
+            "fixed": [int(x) for x in kv.get("patune.fixed", "").split("|") if x]}
 
 
 def patune_get_parse(data, rows, levels, points):
@@ -3041,6 +3064,10 @@ def cmd_patune(link, a):
         own = [list(r) for r in cur["own"]]
         for i in range(1, len(a.args), 3):
             r, p, v = int(a.args[i]), int(a.args[i + 1]), a.args[i + 2]
+            if r in info["bands"][b]["unused"] and v != "factory":
+                print(f"patune set: no level uses row {r} ({info['rows'][r]}) on {info['bands'][b]['name']}",
+                      file=sys.stderr)
+                return 2
             own[r][p] = None if v == "factory" else int(v)
         link.patune_set(b, [v for row in own for v in row], len(own))
         print(f"{info['bands'][b]['name']}: stored")
@@ -3050,9 +3077,13 @@ def cmd_patune(link, a):
         print(json.dumps(out, indent=1))
         return 0
     print(f"unit: {info['unit']}; rows: {', '.join(info['rows'])} (the factory's names, not measured power)")
+    if info["fixed"]:
+        print(f"levels {', '.join(str(l + 1) for l in info['fixed'])}: a fixed drive, not made from the rows")
     for b, band in enumerate(info["bands"]):
         v = out["bands"][b]
         print(f"\n{band['name']} ({band['min']}-{band['max']})" + ("  IGNORED: the factory values apply" if band["ignored"] else ""))
+        if band["unused"]:
+            print(f"rows {', '.join(info['rows'][r] for r in band['unused'])}: no level uses them, so they can't be set")
         print("MHz      " + "".join(f"{r:>12}" for r in info["rows"]))
         for p, hz in enumerate(band["hz"]):
             cells = []
@@ -3332,11 +3363,13 @@ def self_test():
         info = patune_info_parse(parse_kv("patune.unit=drive step\npatune.rows=2\npatune.levels=1\npatune.bands=1\n"
                                           "patune.row.0.name=5 W\npatune.row.1.name=40 W\npatune.0.name=UHF\n"
                                           "patune.0.points=2\npatune.0.hz=400000000|410000000\npatune.0.min=28\n"
-                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\n"))
+                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\npatune.0.unused=0\n"
+                                          "patune.fixed=0|1\n"))
         vals = patune_get_parse(struct.pack("<10H", 65, 66, 119, 120, 70, PATUNE_NONE, PATUNE_NONE, PATUNE_NONE, 1040,
                                             PATUNE_NONE), 2, 1, 2)
         check(info["rows"] == ["5 W", "40 W"] and info["bands"][0]["hz"] == [400000000, 410000000] and
-              info["bands"][0]["ignored"] and info["bands"][0]["first_min"] == 29 and patune_band(info, "uhf") == 0 and
+              info["bands"][0]["ignored"] and info["bands"][0]["first_min"] == 29 and info["bands"][0]["unused"] == [0] and
+              patune_band(info, "uhf") == 0 and info["fixed"] == [0, 1] and
               vals == {"factory": [[65, 66], [119, 120]], "own": [[70, None], [None, None]], "levels": [[1040, None]]},
               "power tuning description and values parsed")
 
@@ -3465,7 +3498,7 @@ def main(argv=None):
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
-                                  "m17", "m17-bench", "roam", "subtone-tx"])
+                                  "m17", "m17-bench", "roam", "subtone-tx", "say"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",

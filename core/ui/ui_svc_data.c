@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The ui_svc.h calls for text messages, call alert and radio check, on the DMR data service's API
 // (core/dmr/dmr_data_api.h, safe from any task). Its events are polled (dmr_data_serial) and handed to the UI as
 // ui_notify events, which become banners. Built only with the data core; otherwise the weak stubs stay.
@@ -57,6 +58,14 @@ bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 	return true;
 }
 
+bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms)
+{
+	if (!sms_inbox_get(i, &inbox_message))
+		return false;
+	*age_ms = hal_millis() - inbox_message.receivedAt;
+	return true;
+}
+
 void ui_svc_msg_read(uint16_t i)
 {
 	sms_inbox_mark_read(i);
@@ -103,7 +112,8 @@ bool ui_svc_call_alert(uint32_t id)
 	return dmr_signal_call_alert(id);
 }
 
-void ui_svc_poll(void)
+// Out of line: under LTO its locals joined ui_app_tick's frame, below every screen the tick pushes
+__attribute__((noinline)) void ui_svc_poll(void)
 {
 #if CONFIG_DMR_EMERGENCY
 	ui_svc_emergency_poll();

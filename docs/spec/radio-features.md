@@ -72,6 +72,21 @@ tuned channel or frequency is the core view's as usual.
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
 - **Priority** (zone scan): the start channel again after every 2 others.
+- **Zone priority channel** (zone scan, `CONFIG_ZONE_PRIORITY`): a zone can name one of its channels its priority channel (codeplug key
+  0x1E00, [codeplug-settings.md](codeplug-settings.md)). A zone scan of that zone then watches it, whatever
+  `scan_priority` is: the priority channel is the first stop and comes again after every 2 others, in place of the
+  start channel. While the scan holds on a signal elsewhere (`hold`, not the `resume` wait), it looks at the
+  priority channel every 2 s from the held channel's retune (`SCAN_PEEK_MS`). A look is one stop with the usual
+  settle, early exit and probe. Empty, the scan goes back to the held channel: each look takes the held channel off
+  the air for 35-60 ms (two retunes and a 25 ms stop, 50 ms on DMR). An FM or continuous digital signal plays on at
+  once; a DMR call is joined again by late entry, about 360 ms (the next superframe's embedded LC), so a DMR hold
+  loses about 0.4 s every 2 s. A call heard on the priority channel holds there instead, and then follows
+  `scan_resume` as any stop does. Going back keeps the hold's timing: time mode's `scan_hold_s` counts from the
+  first stop on the held channel, not from the last look, and the user's resume setting is never changed. No looks
+  while paused (MONITOR) or after talking back. CANCEL still returns to the start channel. A priority channel the
+  scan can't stop on (zone skip, a nuisance delete, a channel left out above) is not watched. A zone of one channel
+  has no watch. The debug link's `scan` section shows the watched position (`scan.prio`) and counts the looks
+  (`scan.peeks`).
 
 Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening. A signal
 is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
@@ -109,16 +124,23 @@ channels are not stops (above), so they are never checked.
 **Early exit.** A zone or VFO stop that reads clearly empty moves on before the dwell ends. Clearly empty means the
 usual tests hear no carrier, sync or signal of the stop's mode, and also:
 
-| Stop | Reading | Polls in a row past the settle | Leaves at |
+| Stop | Reading | Zone scan: polls past its 25 ms settle, leaves at | VFO scan: polls past the 50 ms settle, leaves at |
 |---|---|---|---|
-| FM | noise at least 6 dB above the squelch level's open line | 2 | 75 ms |
-| DMR, P25, NXDN, YSF | strength at most 6 dB above the floor, from at least 4 stops | 3 | 100 ms |
+| FM | noise at least 6 dB above the squelch level's open line | 1, 25 ms | 2, 75 ms |
+| DMR | strength at most 6 dB above the floor, from at least 4 stops | 2 and the extra reading, 50 ms; else 3, 75 ms | 3, 100 ms |
+| P25, NXDN, YSF, M17 | as DMR | 1, 25 ms | 3, 100 ms |
 
-Readings come every 25 ms, so three digital readings span 50 ms and one falls in a direct mode burst (30 ms on air in
-60). A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
+Readings come every 25 ms from the retune. A zone scan steps faster (`RADIO_SCAN_ZONE_*` in `radio_sm.h`): its settle
+is one poll, and a stop of a continuous mode leaves after one quiet reading. DMR's direct mode is on air 30 ms in
+every 60, so a DMR stop also takes one extra reading on the 10 ms modem tick, 5-20 ms after the retune
+(`scan_early_service`). That reading and the polls at 25 and 50 ms leave no gap of 30 ms, so one falls in a burst: with
+all three quiet the stop leaves at 50 ms. When the extra reading is missing or heard something, the stop takes a third
+poll, 75 ms. The extra reading uses the polls' test, never opens the squelch, starts a probe or joins the floor. The VFO
+scan keeps three readings over 50 ms. A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
 test's loosest line (level 1, 6 dB above the floor), so a carrier the usual tests would hear is never cut short. A
 floor learned on a busy band only raises both lines together. Until 4 stops have a floor, digital stops take the full
-dwell. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
+dwell. A zone scan's empty stop costs its retune plus 25 ms (DMR 50 ms), against about 113 ms per empty stop measured
+with the 50 ms settle. Dual watch and a mixed frequency's check of a digital channel keep the full dwell. The debug link's `scan`
 section counts the stops left early (`scan.quiet`) and times the empty stops (`scan.t_same`, `scan.t_change`).
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
@@ -354,16 +376,31 @@ VOX is set in Settings (the `vox` setting); Crucible's quick menu has no VOX til
 ([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3). `vox_on` in the view says whether VOX is armed on the
 current channel; it stays off on a board without the hook.
 
-### 3.5 Squelch tail elimination
+### 3.5 Channel squelch and tail elimination
+
+An FM channel's byte 0x37 ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3) sets its own squelch: 0 follows the
+radio default, 1-21 is the radio's 1-9 as (n+1)/2 (the codeplug's scale is qdmr's 1-10 doubled), and 22 is level 0,
+always open. Any value above 22 reads as 0, so a stray byte never opens or tightens the squelch. A channel load, Clear
+changes and a restart give the stored level; a temporary change that returns to it is no longer temporary. Saving a
+temporary squelch (hold OK) writes it into the channel when the channel has its own level (the radio's n as 2n, 0 as
+22), else into the radio default as before. Digital channels and the VFO use the radio default. An always-open
+channel does not stop a scan on noise: the scan's carrier check uses the default level when the squelch is 0
+(`channel_squelch` in `radio_sm.c`, from lyra XE1POC's fork).
+
+Codeplugs from other tools that set byte 0x37 on FM channels apply it from this change on; before, the radio ignored
+the byte. A codeplug with 0 there behaves as before.
+
+#### Tail elimination
 
 No reverse burst or tone-loss signal from the other station is acted on yet, except by the Experimental squelch
 below; closing early on CTCSS loss conflicts with the tone debounce (8 polls) that keeps fades from chopping audio.
 
 **Experimental squelch** (internal; `CONFIG_SQL_TONE_HOLD`, `radio_settings_t.tone_hold`; not in the user docs while it
-is tested). Off by default; On on a board that sets `board_t.sql_tone_hold_default` ([feature-matrix.md](../feature-matrix.md)
-names them), also once on an update from a release before the setting (`settings-store.md`, byte 463). A user's
-choice is kept. Only with the setting on, a squelch level other than 0, and an FM channel with an RX
-tone (not AM, not a broadcast or scan listen):
+is tested). Off, On-Auto or On-Manual. Off by default; On-Auto on a board that sets `board_t.sql_tone_hold_default`
+([feature-matrix.md](../feature-matrix.md) names them), also once on an update from a release before the setting
+(`settings-store.md`, byte 463). An earlier release's On reads On-Auto. A user's choice is kept. On either, the tone
+hold below and the floor line after it apply. The tone hold rules only with a squelch level other than 0 and an FM
+channel with an RX tone (not AM, not a broadcast or scan listen):
 
 | Case | Rule |
 |---|---|
@@ -376,6 +413,33 @@ tone (not AM, not a broadcast or scan listen):
 A fade's noise can read as high as an empty channel's while its strength stays well over the floor, so noise alone
 can't tell a fade from an unkey. With the floor unknown or raised by local noise, an unkey can take the tone debounce
 (200 ms) to close. The debug link's core view counts opens, rides and closes by reason (`tsq.*`, `debuglink.md`).
+
+**The floor line.** At a site with local noise the signal strength of an empty channel can read S8 (about -80 dBm),
+where a quiet site reads -120. With the Experimental squelch On, every FM channel with a squelch level other than 0
+(not a broadcast listen) opens only on a signal this far over the band's noise floor, besides the noise or tone open:
+
+| Level | Over the floor |
+|---|---|
+| 1 | `RADIO_FLOOR_L1_DB`, 6 dB |
+| n | 6 dB + (n - 1) x `RADIO_SQL_DB_PER_STEP` (3 dB): 18 dB at 5, 30 dB at 9 |
+| Any, where the tone hold rules | 6 dB, as its tone open at level 1's line |
+
+The line applies to the open only. The close stays the noise's or the tone hold's, so a reception that sinks under the
+line holds, and nothing chatters at it. With no floor known yet there is no line. A refused open is counted once per
+signal (`floor.*_refused`). The S-meter stays absolute.
+
+The floor is per band: VHF (under 300 MHz) and UHF, `core/radio/noise_floor.h`. On-Auto learns it in RAM from idle
+polls with the noise over the level 1 close line, on the channel itself (not a dual watch peek, not a parked
+channel), and starts again at power on. Each floor is a running 20th percentile: a reading under it moves it down
+4/32 dB, one over it up 1/32 dB. At the 25 ms poll it rises at most 1.25 dB/s, so a neighbor's 1 s burst moves it
+about 1 dB, and falls 5 dB/s. The first reading seeds it. An average would climb with a carrier too weak to open the
+squelch (it passes the learn gate); a minimum would sit on the lowest outlier. On-Manual takes the VHF and UHF floors
+from the settings (-130 to -60 dBm, `radio_settings_t.sql_floor_dbm`, bytes 468-469). A floor not set yet is set when
+On-Manual is chosen: to the band's learned floor, or -110 dBm. Off and On-Auto keep the stored floors. The tone
+hold's carrier-gone test and the voice peak hold below use the floor in force too.
+
+A radio whose squelch reads only signal strength against fixed thresholds (`core/radio/sql_rssi.c`) learns the floor
+only below its level 1 threshold. At a site noisier than that, use On-Manual.
 
 The noise squelch shortens the tail itself. It closes after `RADIO_SQL_CLOSE_POLLS` (2) polls over the close line
 (open threshold + `RADIO_SQL_HYST_DB`), 50 ms, but after one poll when the noise is `RADIO_SQL_FAST_CLOSE_DB` (12 dB)
@@ -390,9 +454,9 @@ reading lags the noise reading by a poll, the second poll sees the drop and clos
 as before. Wider channels never hold.
 
 The hold needs a carrier `RADIO_SQL_PEAK_FLOOR_DB` (10 dB) over the receiver's floor, so that a weak carrier's drop
-always moves the strength by more than 3 dB. The core learns the floor from idle polls with the noise over the level
-1 close line: the floor follows a lower reading at once and rises 1 dB every `RADIO_SQL_FLOOR_RISE_POLLS` (4) polls.
-Until the first idle poll there is no floor and no hold. A weaker carrier closes on voice peaks as before.
+always moves the strength by more than 3 dB. The floor is the band's, learned as the floor line's (above), whatever
+the Experimental squelch setting. Until the first idle poll there is no floor and no hold. A weaker carrier closes on
+voice peaks as before.
 
 The core view's `sql_close` gives the number of polls over the line at the last close: 1 or 2 for a carrier that went,
 16 for a hold that ran out. Widening the receive filter also lowered the reading on voice, but raised the reading on
@@ -410,7 +474,7 @@ the debug link's SETTING op 29 sets it in RAM only.
 
 | Board audio gain hook | FM | AMBE microphone PCM |
 |---|---|---|
-| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level (moved by Mic input, below) plus the same offset, at each DMR entry and DMR transmit start; the board applies the user step in hardware and the PCM gain is the board's `mic_pcm_db` alone |
+| with `hal_radio_t.mic_gain` (HR_C6000 and HR_C7000 boards) | the board's FM level for the channel bandwidth (moved by Mic input, below) plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | DMR: the board's DMR level (moved by Mic input, below) plus the same offset, at each DMR entry and DMR transmit start; the board applies the user step in hardware and the PCM gain is the board's `mic_pcm_db` alone |
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM calibration and protection.** `hal_radio_t.mic_pcm_db` is an optional fixed AMBE calibration offset.
@@ -460,11 +524,76 @@ target runs the same controller as P25 AGC (`tx_level_process`) and clears the c
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched
 when the transmission starts.
 
+**Mic test (`CONFIG_MIC_TEST`).** Settings > Talk & listen > Mic test meters the microphone with the transmitter
+off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
+(`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). It is refused
+while PTT is held, a transmission runs, or the hotspot, the bench or the parrot holds the radio. On exit (Back, the
+power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, only Mic gain,
+Mic AGC, volume and power requests pass; a stream that stalls for 8 polls closes it.
+
+Each 20 ms block goes to `core/dsp/mic_meter.h`. Clipping is counted on the raw samples (`MIC_METER_CLIP`, 32000);
+the level is measured after a DC block, as the TX paths do, and the software gain the TX path adds
+(`radio_mic_pcm_db()`) is added. On a board with hardware mic gain the gain is already in the samples: a change is
+written to the modem at once (`hal_radio_t.mic_input`) and the speech level starts again. Blocks of a key beep's
+echo are skipped (`beep_mic_echo`). The point measured is after Mic gain and before the TX leveler, so the reading
+does not change with Digital AGC TX.
+
+| Verdict | Speech level after gain | Constant |
+|---|---|---|
+| Talk | no block over -55 dBFS in 2 s | `MIC_METER_SPEECH_DB`, `MIC_METER_TALK_BLOCKS` |
+| Too quiet | below -45 dBFS | `MIC_METER_QUIET_DB` |
+| Good | -45 to -20 dBFS | |
+| Too loud | above -20 dBFS | `MIC_METER_LOUD_DB` |
+| Clipping | a raw sample at 32000 or more in the last 2 s | `MIC_METER_CLIP`, `MIC_METER_HOLD_BLOCKS` |
+
+The screen shows the verdict, a bar from -60 to 0 dBFS with the good band, the -30 dBFS target
+(`MIC_METER_TARGET_DB`) and a 2 s peak hold, then as many rows as fit: Mic gain, speech level, "Receive paused, no
+RF", clipped samples, peak, and with Mic AGC on a note that the AGC lifts quiet speech. Up, Down and the encoder step
+Mic gain (stored and applied at once); with Mic AGC on they show a toast instead. FM's mic does not pass the PCM
+stream, so on an FM channel the screen says FM isn't measured. The debug link's `txmic` section carries the
+`mictest.*` keys (debuglink.md 3.7).
+
 **Mic input.** Settings > Talk & listen > Mic input is a step of the board's analog microphone input gain,
-`HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) around its default. It sets the level the codec ADC sees
-before any software gain, so it is the control for clipping at the ADC: a target can't undo a clipped input. The
-board applies it through `hal_radio_t.mic_input` in the radio task, at once when in digital mode and again on each
-digital mode entry. Boards without the hook dim the row; [feature-matrix.md](../feature-matrix.md) lists them.
+`HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) either side of the mode's own level: the digital level in a
+digital mode, the FM level in FM. It sets the level the codec ADC sees before any software gain, so it is the control
+for clipping at the ADC: a target can't undo a clipped input. The board applies it through `hal_radio_t.mic_input` in
+the radio task: at once when that mode's mic path is live, else at the next mode entry or transmit start.
+`hal_radio_t.mic_input_db` is the dB one step moves (0 reads as 1). Boards without the hook dim the row;
+[feature-matrix.md](../feature-matrix.md) lists them.
+
+**Mic input auto** (`CONFIG_MIC_AUTO`, on with `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
+Mic input auto, On by default, learns the Mic input step while the radio transmits (`core/audio/mic_auto.h`). Each
+digital voice path feeds it the raw mic block through `tx_meter_block`, before any software gain. FM sends no voice
+stream, so in FM transmit the radio task feeds it the board's measurement instead (`hal_radio_t.fm_mic_level`, below):
+
+| Event | Action |
+|---|---|
+| A block reaches 32000 (`MIC_AUTO_CLIP`) | One step down at once, then one each 60 ms while it still clips; no step up for 1.5 s after the last clip |
+| Speech (block RMS at or above -48 dBFS) averaged for 1 s below the dead band | One step up |
+| Speech averaged for 1 s above the dead band | One step down |
+| A pause (quieter blocks) | Nothing: the average holds |
+
+The target is -25 dBFS RMS at the mic input (`MIC_AUTO_TARGET_DB`); the dead band is half a step plus 2 dB either side,
+so one step can't cross it. The speech average is in the log domain, weight 1/16 a block, and moves with each step at
+once. Digital AGC TX then levels to each mode's target as before. The loop asks the radio task for each step
+(`radio_req_mic_input`); it calls no RTOS and touches no settings. The UI saves the learned step after the transmission,
+only when it changed (`settings_t.mic_auto`, [settings-store.md](settings-store.md)). FM transmit starts at the learned
+step.
+
+*FM transmit.* A board whose FM microphone reaches a meter after the Mic input gain gives `hal_radio_t.fm_mic_level`:
+the samples measured since the call before, their mean square from each block's mean (`speech_power`) and their
+largest magnitude, on the scale of the digital paths' PCM. The radio task reads it each `RADIO_FM_MIC_MS` (20 ms, one
+PCM path block) while an FM channel transmits and feeds `mic_auto_level`: the same loop, constants and time base as
+the PCM. The first reading of a transmission only starts the board's meter. Readings taken while a tone is on the air
+(the 1750 Hz burst, the roger beep, DTMF, AFSK) are dropped, since a tone can reach the same input. A board without the
+hook holds the loop in FM; the TX audio levels line stays digital only. Which boards give it: the hardware pages.
+
+With
+Auto on, Mic input is dimmed ("Mic input auto sets the level"). Settings > My radio shows the step in force and the
+latest speech average (Mic level, read only) and offers Reset mic level, behind a confirmation that starts on No: the
+step goes back to 0 and Auto learns again from the next transmission. A record from before the setting reads Auto on
+when Mic input was 0, else off with Mic input kept. The debug link's `txmic` section carries the `micauto.*` keys
+(debuglink.md 3.7).
 
 **Setting a target.** Two radios: one transmits, the other's receive audio levels row
 ([rx-agc.md](rx-agc.md)) shows the decoded level of each call before its receive AGC (the `in` figure). Step the
@@ -482,8 +611,8 @@ level until the receiver's input figure reads the level wanted, and lower Mic in
 The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the
 next block). On an HR_C7000 radio the register is clamped to 0-42 dB (`hrc7000_mic_db`). On an HR_C6000 radio the
 register (4:0xE4 bits 3-0) moves in 3 dB steps, so `hrc6000_mic_gain` rounds the offset to the nearest step and clamps
-the result to 0-15. On an HR_C6000 radio Mic input moves the same register first, one register step a step, and Mic
-gain's offset goes on top of it, both held in 0-15. Steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 register steps around the board's level
+the result to 0-15. On an HR_C6000 radio Mic input moves the same register first (in DMR and in FM), one register
+step a step, and Mic gain's offset goes on top of it, both held in 0-15. Steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 register steps around the board's level
 (-9 to +9 dB). Host audio injected into the microphone input for FM transmit (`fm_tx_inject`) keeps the board's level,
 so the setting doesn't move a host's audio. On an HR_C7000 radio the VOX meter reads the same codec ADC, so the
 board's mic gain also moves the VOX level; the PCM gain doesn't. The HR_C6000 boards read VOX from an MCU ADC level tap
@@ -496,7 +625,8 @@ Touch tones on FM while PTT is held (#54, step 1: manual digits). Stored DTMF co
 
 **Keys.** With PTT held on an FM channel, 0-9, \* and # (the QUICK and CONTEXT keys on keypad radios) send their DTMF
 pair for as long as the key is held. A key map entry names its digit (`keymap_entry_t.dtmf`); a digit key's is its
-own digit. A microphone with extra keys (P4-P7) sends A-D. The input engine hands these keys' down and up edges to the input task
+own digit. A microphone with extra keys (P4-P7) sends A-D, and so do a keypad radio's green, up, down and red keys
+(A, B, C, D: their map entries name them; a repeating key sends one digit for the whole hold). The input engine hands these keys' down and up edges to the input task
 before any gesture. When the radio core's `dtmf_ready` is set (`radio_dtmf_ready()`), the input task sends the edge
 to the radio core (`radio_req_dtmf(digit, down)`), as it does for PTT, and the engine sends none of that hold's
 gestures: no Find, Quick settings or key lock under the TX screen, and the tone follows the key, not the UI. Locked
@@ -555,6 +685,94 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 
 None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
+
+### 3.8 MDC-1200 PTT ID (CONFIG_MDC1200, CONFIG_MDC1200_RX)
+
+An FM channel can identify itself with an MDC-1200 data burst when a transmission starts, when PTT is released, or
+both, and can decode the bursts it receives to show who is calling. The channel holds the settings
+(`open-firmware-cps.md` 7.3.3.2): the ID type (none, MDC-1200), when it is sent, the 16-bit unit ID, and whether
+received IDs are decoded. Sending and decoding are separate: a channel can do either, both or neither.
+
+The radio-wide ID (Settings > Talk & listen > MDC-1200: Send ID and Own ID, `settings-store.md` 3) is for the FM VFO
+and FM channels without an ID of their own. A channel with an MDC-1200 ID uses its own ID and its own timing, also
+when that timing is Off. With no ID anywhere, nothing is sent. Decoding is a channel's choice only.
+
+The MDC roger (Settings > Talk & listen > MDC-1200 > MDC roger, off by default) sends the ID at PTT release in place
+of the roger beep, the classic two-way radio chirp at the end of a transmission: the channel's own ID if it has one, else the radio-wide ID, whatever
+their timing says. The start burst still follows the timing. The roger beep does not sound after it; with no ID to
+send, the roger beep plays as before. Only the default end tone gives way: a signaling-tones chain set for FM still
+plays. Its origin is in [CREDITS.md](../../CREDITS.md).
+
+| Switch | What | Default |
+| --- | --- | --- |
+| `CONFIG_MDC1200` | Sending, the channel fields and the radio-wide ID. Needs `CONFIG_APRS_AFSK` | On in Crucible where APRS on FM is built |
+| `CONFIG_MDC1200_RX` | Decoding. Needs `CONFIG_APRS_RX` | On with both |
+
+The burst (`core/mdc/mdc1200.c`):
+
+| Part | Content |
+| --- | --- |
+| Line code | 1200 bit/s, one tone per bit: 1200 Hz when the bit equals the one before, 1800 Hz when it differs |
+| Preamble | 7 bytes 0x55 |
+| Sync | 07 09 2A 44 6F |
+| Data | 112 bits: op, argument, unit ID high and low, CRC low and high, 0, each bit followed (7 bytes later) by a parity bit over it and the bits 2, 5 and 6 before it; the 112 bits interleaved 16 apart |
+| CRC | CRC-16/CCITT, bit-reversed, start 0, inverted, over the first four bytes |
+| PTT ID | op 0x01; argument 0x80 at the start of a transmission, 0x00 at its end |
+| Length | 208 bits, 173 ms |
+
+The board sends it through `hal_afsk_t.tx_start` (1200 baud, mark 1200 Hz, space 1800 Hz), the sender APRS uses, so
+the switch needs `CONFIG_APRS_AFSK`. The microphone is muted while a burst plays; the sub-audio tone stays on.
+
+| Rule | Value |
+| --- | --- |
+| Start burst | after the carrier has been up 100 ms, 300 ms on a channel with a TX tone (the far squelch opens first) |
+| End burst | at PTT release, before the roger beep and the sub-audio tail (with the MDC roger, in place of the roger beep). Only when the user lets go: not at the time-out or after a 1750 Hz burst |
+| Level | `hal_afsk_t` level 50 on a 25 kHz channel (the board's nominal, about 3 kHz peak), 25 on 12.5 kHz |
+| PTT released during the start burst | the burst is cut; the end burst (if set) follows |
+| PTT pressed again during the end burst | the burst is cut and the transmission goes on, with no second start burst |
+| DTMF | no digit while a burst is pending or on the air |
+| 1750 Hz burst | drops a pending or playing ID |
+| Host audio (USRP), hotspot | no ID |
+| Sender refuses or never ends | the transmission is an ordinary one; a burst still busy after 600 ms is stopped |
+
+With APRS built, the burst's 26 bytes of tones use the APRS transmit buffer: PTT has ended any APRS transmission, and
+none starts during one of ours. Untested on air: the pretimes and the 12.5 kHz level are first values.
+
+#### Decoding (CONFIG_MDC1200_RX)
+
+On a channel set to decode, the receive audio APRS receive uses runs through `mdc1200_dec` every poll while the
+channel is received. The source is chosen as APRS chooses it (`aprs_rx_lend_start`): the board's `hal_afsk_t` rx path
+(not squelched) where the board has one, else FM receive audio from the audio stream at 8 kHz. The decoder takes the
+source's sample rate, 7200 to 12000 Hz (`mdc1200_dec_init`; 8000 and 9146 Hz are tested), and builds its bit kernels
+for it at start.
+
+| Step | How |
+| --- | --- |
+| Bits | The tones are phase continuous, so the wave ends each bit rising or falling as the bit is 1 or 0. The samples of one bit (7 at 8 kHz) are correlated with a 1200 Hz and an 1800 Hz sine ending at the bit's end; the sign of the stronger is the bit. A 250 Hz high pass comes first (hum, sub-audio tones) |
+| Timing | No clock recovery: 6 bit timings a sixth of a bit apart run side by side, each with its own sync search. Holds for a baud rate within 0.1 % |
+| Sync | The last 40 bits against the sync word, 3 bits may differ; all but 3 differing is the word inverted (an inverting audio path), and the data is inverted back |
+| Data | 112 bits de-interleaved; each data bit is in four parity checks, and one with three or more failing is flipped (majority decoding); then the CRC must match. A failed CRC gives nothing |
+| Result | The unit ID of any packet (a PTT ID at either end of a transmission, or another message type); the other timings drop the same burst |
+
+| Rule | Value |
+| --- | --- |
+| Runs | FM channel with decode on, receiving (not transmitting, PTT up), no scan or dual watch, no hotspot, not AM or broadcast receive |
+| APRS | On the frequency APRS receive listens on, the audio path is APRS's and nothing is decoded |
+| Squelch | Decoded with the squelch closed too (another group's tone, a weak signal) |
+| Battery saver | Off while the decoder runs: a sleeping receiver would miss the burst at the start |
+| Speaker | The channel's audio plays through the modem's codec while the decoder runs, as on the APRS frequency (the board's `hal_afsk_t` rx route) |
+| Memory | The decoder's 180 bytes and the sample buffer are the idle APRS demodulator's (`aprs_rx_scratch`); the board's audio ring comes from the heap while it runs |
+
+What the screen shows is in `radio_view_t.mdc`: `source` is the ID heard in the reception in progress, `last_source`
+and `last_ms` the last one heard on the channel.
+
+| When | Home screen |
+| --- | --- |
+| Receiving, an ID heard in this reception (or up to 1 s before the squelch opened) | `ID 0644` in place of "Receiving", where the layout has that line |
+| Idle, an ID heard on this channel | `Last ID 0644 2s ago` |
+| Channel change | The last ID is forgotten |
+
+The ID is 4 hex digits. There are no names for IDs yet. Untested on a radio.
 
 ## 4. Beeps (CONFIG_BEEP)
 
@@ -615,8 +833,8 @@ voice stream's first blocks, which go out as silence. A key-up held for the tail
 those blocks fall in the time the user takes to start talking after the permit. A muted block skips the encoder
 input leveling (the software mic gain, its peak limiter, AGC and DC blocker): their gain and state carry over to the
 speech after the beep. `voice.tx_mic_muted` (DMR, NXDN and YSF, `dmr_tx_audio` section), `p25v.tx_mic_muted` and
-`m17.tx_mic_muted` count the muted blocks of the latest transmission. Signaling tones sent on air and the test signal
-replace the mic and are not muted, nor is a host audio session's audio ([usb-audio.md](usb-audio.md)), which never
+`m17.tx_mic_muted` count the muted blocks of the latest transmission. The test signal replaces the mic and is not
+muted, nor is a host audio session's audio ([usb-audio.md](usb-audio.md)), which never
 hears the speaker. DMR on a board whose audio path drops the speaker's audio while DMR is on air
 (`hal_audio_t.speaker_blocked`) has no gate: its speaker sounds nothing while DMR transmits. A board with a second
 speaker output (4.4) keeps the gate, held also while that output is powered (`spk_aux_pending`): its sound reaches the
@@ -725,15 +943,21 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 
-Short tone sequences at three events, on the speaker, on air or both, set separately for DMR and for FM
-(`core/radio/sigtone.h`, Settings > Sound). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
+Short tone sequences at three events, on the speaker, on air or both, set separately for the digital modes (DMR, P25,
+NXDN, YSF and M17: the `sig_dmr` output, "Digital" in the menu) and for FM (`core/radio/sigtone.h`, Settings > Sound). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
 all (`SIG_MAX_MS`), a pause being a step of 0 Hz: the shape of the rows of a CPS alert tone page.
 
 | Event | Where it fires | Default (the output setting 0) |
 |---|---|---|
-| start (`SIG_EV_BEGIN`) | DMR: the talk permit's place. FM: when the transmitter keys | DMR: the talk permit (`talk_permit`). FM: none |
-| end (`SIG_EV_END`) | DMR: our transmission is over. FM: PTT released | DMR: none. FM: the roger beep, if `roger_beep` is on |
-| idle (`SIG_EV_IDLE`) | DMR: a call heard ended. FM: the squelch closed after a reception | DMR: the call end beep. FM: none |
+| start (`SIG_EV_BEGIN`) | Digital: the talk permit's place. FM: when the transmitter keys | Digital: the talk permit (`talk_permit`). FM: none |
+| end (`SIG_EV_END`) | Digital: our transmission is over. FM: PTT released | Digital: none. FM: the roger beep, if `roger_beep` is on |
+| idle (`SIG_EV_IDLE`) | Digital: a call heard ended. FM: the squelch closed after a reception | Digital: the call end beep. FM: none |
+
+**Digital tones are local only** (Crucible, [the design note](../crucible/signaling-tones-digital.md)). The Digital
+output offers *default*, *off* and *speaker*, in the menu and in the Codeplug Editor. A record that holds *on air* or
+*speaker + air* for it (older firmware, another tool) plays on the speaker (`sig_out`), and the menu shows it as
+*speaker*; the stored bytes stay until the record is changed. No signaling tone goes on air in a digital mode: Crucible
+removed the DMR on air copy (the encoder's tone requests and its guards). FM keeps all five outputs.
 
 Output (`sig_out_t`): *default* leaves the row above as it was and an older settings record reads it, *off* silences
 the event (the talk permit, the call end beep and the roger beep included), *speaker*, *on air* and *speaker + air*
@@ -744,10 +968,12 @@ the speaker or on air copies. The tones on the speaker are the `BEEP_CUSTOM` pat
 two copies of the steps alternate, so a pattern still playing is not rewritten), and a *default* output keeps the fixed
 beeps and their Settings > Sound switches (the FM roger beep has none: `roger_beep` is set over the debug link). The sound is the event's chain (`sig_chain`): up to `SIG_STEPS` (10) steps, each a frequency (0 = a pause, up to
 `SIG_HZ_MAX`, 3400 Hz, a multiple of `SIG_HZ_UNIT`, 10 Hz) and a length (multiples of 10 ms), the same shape as the Frequency / Period rows of a CPS alert
-tone page. A step of length 0 ends the chain, and the whole chain is cut to `SIG_MAX_MS` (900 ms: on air the call stack holds the over open for three superframes, about 1.08 s). A chain with no step
-is the event's standard sound (the permit beep at the start, the call end beep otherwise). Settings > Signaling tones
-edits the three chains in `settings_t` (the `sig-chain` screen, [ui.md](ui.md) 2): nothing is built in beyond that standard
-sound.
+tone page. A step of length 0 ends the chain, and the whole chain is cut to `SIG_MAX_MS` (900 ms). A chain with no step
+is the event's standard sound (the permit beep at the start, the call end beep otherwise): one table,
+`core/radio/sig_defaults.h`, which the fixed beeps, `sig_chain` and the Codeplug Editor (`sigdefaults.js`, written by
+`tools/sig_defaults.py`) all read. Settings > Signaling tones edits the three chains in `settings_t` (the `sig-chain`
+screen, [ui.md](ui.md) 2). On an empty chain the screen shows the standard sound's steps; the first step edited writes
+them with that step changed, in one record write (`UI_SIG_STEP_FILL`). Nothing is built in beyond that standard sound.
 
 The three events are also keys of the codeplug's settings area (0x0007-0x0009, [codeplug-settings.md](codeplug-settings.md)
 3.3): the outputs and the chain of an event, as one record. A key that is present holds over the radio's own copy, and a
@@ -757,23 +983,10 @@ and carried but do nothing.
 
 | On air | How |
 |---|---|
-| DMR start | `ambeVoiceTxTone` is asked for as PTT goes down; the encoder sends the sequence in place of the microphone from the transmission's first block, after the headers. The encoder waits for room in its queue (`AMBE_VOICE_QUEUE`, 8 frames) before each block of the tone, so none of it is lost to an overflow |
-| DMR end | asked for as PTT is let go while on air, with the microphone muted after it (`final`). The call stack holds the over open while the source is busy (`dmr_voice_source_t.busy`: the tone not yet pulled), one superframe at a time, at most `DMR_CALL_TX_TAIL_HOLDS` (3, about 1.1 s). A time-out ends the over at once |
 | FM end | `roger_poll` steps through the sequence with `hal_radio_t.tx_tone`, from each step's own start (a step begins at the first poll, `RADIO_POLL_MS`, after its time), then unkeys. The default is the two step roger beep. A board with no `tx_tone` sends none |
 
-The tone is encoded as a tone frame (`VOCODER_OPT_TONE_FRAMES`) with the noise reduction off while it plays, and the
-options are put back after it. AMBE is a speech codec: a steady tone passes, a sequence of steps shorter than about
-60 ms is two or three frames each and may sound rough, and what another make's radio does with a tone frame is not
-specified here. A start tone is sent with the host's audio (USRP) never, and a start tone longer than the encoder queue
-can hold waits for the call stack, which delays the voice that much. The tone counts in the TX time-out.
-
-The DMR on air copy carries `SIG_AIR_GUARD_MS` (60 ms) of silence on its outer side before a start tone and `SIG_AIR_END_GUARD_MS` (100 ms) after an end tone, which a receiver slow to close its audio cut now and then at 60. A
-link that drops the first or last frames of a transmission (a hotspot, a repeater that opens late) then loses the
-silence and not the tone. The guard counts in the tone's length for the tail hold: 900 ms and the longer guard (1000 ms) are inside the
-three superframes (1080 ms) the over is held for.
-
-On the speaker the start tone follows the board: a board with `CAP_BEEP_NOT_ON_AIR` plays a DMR start tone before keying,
-in the talk permit's hold (`permit_before_key`), and plays the FM start tone on the speaker as it keys (only the DMR engine closes the audio path). A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
+On the speaker the start tone follows the board: a board with `CAP_BEEP_NOT_ON_AIR` plays a digital start tone before keying,
+in the talk permit's hold (`permit_before_key`, `air_hold`), and plays the FM start tone on the speaker as it keys (only the DMR engine closes the audio path). A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.

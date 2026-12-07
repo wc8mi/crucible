@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Package built firmware images as release artifacts (docs/dev/release.md "Release artifacts").
 
     tools/release.py --board ID --version v26.11 [--bin build/ID/rfoundry_ID.bin] [--out dist]
@@ -102,8 +103,9 @@ def main(argv=None):
     except KeyError as e:
         raise SystemExit("release: %s" % e.args[0])
     variant = None if args.variant in (None, "", "full") else args.variant
-    if variant and not os.path.isfile(os.path.join(ROOT, "config", "variants", variant + ".mk")):
-        raise SystemExit("release: unknown variant %s (config/variants/)" % variant)
+    if variant and not any(os.path.isfile(os.path.join(ROOT, "config", d, variant + ".mk"))
+                           for d in ("variants", "crucible-variants")):
+        raise SystemExit("release: unknown variant %s (config/variants/, config/crucible-variants/)" % variant)
     options = {}
     for opt in args.build_option:
         name, _, value = opt.partition("=")

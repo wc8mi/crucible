@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Host test of the MMDVM protocol (core/hotspot/mmdvm.c) and the simplex hotspot engine (core/hotspot/hotspot.c),
 // against a fake DMR modem (hal_dmr_modem_t) and a fake radio core. Frames are checked with independent decoding:
 // the RS(12,9) check evaluates the codeword at a, a^2, a^3 rather than dividing like the encoder; the uplink EMB and
@@ -536,7 +537,7 @@ static void test_config(void)
 	CHECK(m.cc == 2 && m.cc_filter == 2);
 	set_freq(438800000, 438800000, 128);
 	CHECK(ack_for(MMDVM_SET_FREQ));
-	CHECK(r.rx == 438800000 && r.tx == 438800000 && r.level == 128);
+	CHECK(r.rx == 438800000 && r.tx == 438800000 && r.level == HOTSPOT_GUARD_POWER_CAP);	// the guard's cap
 	set_freq(50000, 50000, 128);	// out of range for the fake radio
 	CHECK(nak_for(MMDVM_SET_FREQ, MMDVM_NAK_INVALID));
 
@@ -692,6 +693,105 @@ static void test_net_call(void)
 	hotspot_stats_t st;
 	hotspot_get_stats(&st);
 	CHECK(st.net_calls == 1);
+}
+
+// The transmit guard (docs/spec/mmdvm-protocol.md 2.15): the power cap, a key-up longer than max_key_s cut off, the
+// cool-down (NAK 2, no space, no CW ID), then a call keys up again
+static void test_guard(void)
+{
+	hotspot_stats_t st;
+	hotspot_view_t v;
+
+	reset_world();
+	configure(2);
+	set_freq(438800000, 438800000, 255);
+	CHECK(r.level == HOTSPOT_GUARD_POWER_CAP);	// FF too
+	hotspot_set_guard(200, 2, 1, 0, 0);			// a board's own: 200, 2 s, 1 s
+	CHECK(r.level == 200);
+	set_freq(438800000, 438800000, 128);
+	CHECK(r.level == 128);				// under the cap: as the host asks
+
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	poll_for(60);
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	int sent = 0;
+	uint8_t nak = 0;
+	for (; (sent < 60) && (nak == 0); sent++) {	// 60 ms a frame: 3.6 s of voice, if nothing stops it
+		poll_for(60);
+		air();
+		nak = net((uint8_t[33]){ 0 });
+	}
+	hotspot_get_stats(&st);
+	hotspot_get_view(&v);
+	CHECK(m.begins == 1 && m.aborts == 1 && st.guard_trips == 1 && v.cooling);
+	CHECK(sent >= 33 && sent <= 36);		// cut off at 2 s of key-up, not before
+	CHECK(nak == MMDVM_NAK_WRONG_MODE);
+	CHECK(hotspot_space() == 0 && !hotspot_transmitting());
+	int cw = r.cw_calls;
+	host(MMDVM_SEND_CWID, (const uint8_t *)"N0CALL", 6);
+	CHECK(r.cw_calls == cw);			// no CW ID in the cool-down either
+
+	poll_for(1000);
+	hotspot_get_view(&v);
+	CHECK(!v.cooling && hotspot_space() > 0);
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+	poll_for(60);
+	CHECK(m.begins == 2);				// keys up again after it
+	hotspot_set_guard(0, 0, 0, 0, 0);
+}
+
+// A call from the host, ms long (a frame every 60 ms), to its end on air; it stops where the transmit guard cuts
+// it off (true)
+static bool call_for(uint32_t ms)
+{
+	hotspot_view_t v;
+
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	for (uint32_t t = 0; t < ms; t += 60) {
+		poll_for(60);
+		air();
+		hotspot_get_view(&v);
+		if (v.cooling) {
+			return true;
+		}
+		net_voice((uint8_t)((t / 60) % 6), (uint8_t)t);
+	}
+	net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+	poll_for(60);
+	air();
+	tx_done();
+	poll_for(10);
+	return false;
+}
+
+// The duty budget: calls shorter than max_key_s with short gaps between them, about 94 % of the time on air, use
+// it up (a window of 10 s at 50 %: some 11 s here); the cool-down then lasts until the bucket is half empty (5 s)
+static void test_guard_duty(void)
+{
+	hotspot_stats_t st;
+	hotspot_view_t v;
+	int calls = 0;
+
+	reset_world();
+	configure(2);
+	set_freq(438800000, 438800000, 128);
+	hotspot_set_guard(0, 600, 1, 50, 10);
+	for (; (calls < 6) && !call_for(8000); calls++) {
+		poll_for(500);
+	}
+	hotspot_get_stats(&st);
+	hotspot_get_view(&v);
+	CHECK(st.guard_duty_trips == 1 && st.guard_trips == 0 && calls == 1 && v.cooling);
+	CHECK(net((uint8_t[33]){ 0 }) == MMDVM_NAK_WRONG_MODE && hotspot_space() == 0);
+	poll_for(3500);
+	hotspot_get_view(&v);
+	CHECK(v.cooling && v.duty_fill > 50);		// past cooldown_s, the bucket still over half full
+	poll_for(2500);
+	hotspot_get_view(&v);
+	CHECK(!v.cooling && v.duty_fill <= 50);
+	hotspot_set_guard(0, 0, 0, 0, 0);
 }
 
 // A call shorter than the prebuffer starts on its terminator
@@ -1500,6 +1600,8 @@ int main(void)
 	test_extension();
 	test_net_call();
 	test_short_call();
+	test_guard();
+	test_guard_duty();
 	test_back_to_back();
 	test_full();
 	test_net_lost();

@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // Feature switches (config/features.mk sets them for firmware builds; everything defaults on here, e.g. for host
 // tests). Always defined to 0 or 1: test with #if CONFIG_X, never #ifdef. See docs/build-config.md.
 #ifndef RFOUNDRY_CONFIG_H
@@ -241,6 +242,9 @@
 #ifndef CONFIG_DUAL_WATCH
 #define CONFIG_DUAL_WATCH		CONFIG_SCAN
 #endif
+#ifndef CONFIG_ZONE_PRIORITY
+#define CONFIG_ZONE_PRIORITY		CONFIG_SCAN
+#endif
 #ifndef CONFIG_TX_POWER_MENU
 #define CONFIG_TX_POWER_MENU		1
 #endif
@@ -364,6 +368,13 @@
 #ifndef CONFIG_TX_DC_BLOCK
 #define CONFIG_TX_DC_BLOCK 0
 #endif
+// The mic level tester (core/audio/mic_test.h): needs DMR's PCM stream
+#ifndef CONFIG_MIC_TEST
+#define CONFIG_MIC_TEST 0
+#endif
+#ifndef CONFIG_MIC_AUTO
+#define CONFIG_MIC_AUTO 0
+#endif
 #ifndef CONFIG_AUDIO_AGC_ON_UPDATE
 #define CONFIG_AUDIO_AGC_ON_UPDATE 0
 #endif
@@ -399,13 +410,25 @@
 #ifndef CONFIG_M17_TX_CAPTURE
 #define CONFIG_M17_TX_CAPTURE		0
 #endif
+// D-STAR DV receive (core/dstar): the air profile, the header's code, its voice through MBE2400. Needs P25 and MBE2400
+#ifndef CONFIG_DSTAR
+#define CONFIG_DSTAR			0
+#endif
+// D-STAR DV transmit (core/dstar/dstar_tx.c): the call layer, the 2400 bit/s encoder in P25's voice path. Needs DSTAR
+#ifndef CONFIG_DSTAR_TX
+#define CONFIG_DSTAR_TX			CONFIG_DSTAR
+#endif
 #ifndef CONFIG_AIR
-#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
+#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
 #endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
+#endif
+// Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
+#ifndef CONFIG_RSSI_GRAPH
+#define CONFIG_RSSI_GRAPH		0
 #endif
 #ifndef CONFIG_CALLER_DETAILS
 #define CONFIG_CALLER_DETAILS		CONFIG_DMR
@@ -415,6 +438,31 @@
 #endif
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
+#endif
+// The MMDVM hotspot as an M17 modem (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md): raw M17 frames between an
+// M17-capable host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and M17
+#ifndef CONFIG_HOTSPOT_M17
+#define CONFIG_HOTSPOT_M17		0
+#endif
+// The MMDVM hotspot as an NXDN modem, NXDN48 (core/hotspot/hotspotNxdn.c, docs/spec/hotspot-nxdn.md): raw NXDN frames
+// between an MMDVM host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and NXDN
+#ifndef CONFIG_HOTSPOT_NXDN
+#define CONFIG_HOTSPOT_NXDN		0
+#endif
+// The MMDVM hotspot as a YSF (System Fusion) modem (core/hotspot/hotspotYsf.c, docs/spec/hotspot-ysf.md): raw YSF
+// frames between an MMDVM host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and YSF
+#ifndef CONFIG_HOTSPOT_YSF
+#define CONFIG_HOTSPOT_YSF		0
+#endif
+// The MMDVM hotspot as a D-STAR DV modem (core/hotspot/hotspotDstar.c, docs/spec/hotspot-dstar.md): the header coded
+// and decoded in the radio, voice frames raw, no voice codec. Needs HOTSPOT and DSTAR
+#ifndef CONFIG_HOTSPOT_DSTAR
+#define CONFIG_HOTSPOT_DSTAR		0
+#endif
+// The raw air modes' shared layer (core/hotspot/hotspotAir.c): on with any of them. The UI tests set it alone: the
+// hotspot screen's raw mode fields, without a mode linked
+#ifndef CONFIG_HOTSPOT_AIR
+#define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF || CONFIG_HOTSPOT_DSTAR)
 #endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
@@ -428,7 +476,7 @@
 #endif
 // The 2400 bit/s MBE voice codec (core/mbe/mbe2400.h), compatible with D-STAR's voice frames; MBE is on with it too
 #ifndef CONFIG_MBE2400
-#define CONFIG_MBE2400			0
+#define CONFIG_MBE2400			CONFIG_DSTAR
 #endif
 #ifndef CONFIG_MBE
 #define CONFIG_MBE			(CONFIG_IMBE || CONFIG_MBE2400)
@@ -448,11 +496,23 @@
 #ifndef CONFIG_GPS_SKY
 #define CONFIG_GPS_SKY			CONFIG_GPS
 #endif
+#ifndef CONFIG_GPS_UTM
+#define CONFIG_GPS_UTM			CONFIG_GPS_SKY
+#endif
 #ifndef CONFIG_NET_KISS
 #define CONFIG_NET_KISS			(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
 #endif
 #ifndef CONFIG_NET_APRSIS
 #define CONFIG_NET_APRSIS		(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
+#endif
+#ifndef CONFIG_VOICE_PROMPTS
+#define CONFIG_VOICE_PROMPTS		0
+#endif
+#ifndef CONFIG_MDC1200
+#define CONFIG_MDC1200			0
+#endif
+#ifndef CONFIG_MDC1200_RX
+#define CONFIG_MDC1200_RX		(CONFIG_MDC1200 && CONFIG_APRS_RX)
 #endif
 
 // Large state that only the CPU touches (never a DMA buffer) can go in RAM the board keeps for that, the STM32F4's
@@ -537,6 +597,12 @@
 
 #if CONFIG_SUBTONE && !CONFIG_FM
 #error "CONFIG_SUBTONE needs CONFIG_FM"
+#endif
+#if CONFIG_RSSI_GRAPH && !CONFIG_SIGNAL_METER
+#error "CONFIG_RSSI_GRAPH needs CONFIG_SIGNAL_METER"
+#endif
+#if CONFIG_ZONE_PRIORITY && !CONFIG_SCAN
+#error "CONFIG_ZONE_PRIORITY needs CONFIG_SCAN"
 #endif
 #if CONFIG_TONE_SEARCH && !CONFIG_SUBTONE
 #error "CONFIG_TONE_SEARCH needs CONFIG_SUBTONE"
@@ -668,6 +734,9 @@
 #if CONFIG_GPS_SKY && !CONFIG_GPS
 #error "CONFIG_GPS_SKY needs CONFIG_GPS"
 #endif
+#if CONFIG_GPS_UTM && !CONFIG_GPS_SKY
+#error "CONFIG_GPS_UTM needs CONFIG_GPS_SKY"
+#endif
 #if CONFIG_CALLER_DETAILS && !CONFIG_DMR
 #error "CONFIG_CALLER_DETAILS needs CONFIG_DMR"
 #endif
@@ -677,17 +746,41 @@
 #if CONFIG_TX_DC_BLOCK && !CONFIG_DMR
 #error "CONFIG_TX_DC_BLOCK needs CONFIG_DMR"
 #endif
+#if CONFIG_MIC_TEST && !CONFIG_DMR
+#error "CONFIG_MIC_TEST needs CONFIG_DMR"
+#endif
+#if CONFIG_MIC_AUTO && !(CONFIG_TX_MIC_LIMITER && CONFIG_RX_AGC)
+#error "CONFIG_MIC_AUTO needs CONFIG_TX_MIC_LIMITER and CONFIG_RX_AGC"
+#endif
 #if (CONFIG_P25_TX_AGC || CONFIG_P25_PARROT) && !CONFIG_P25
 #error "P25 input leveling and parrot need CONFIG_P25"
 #endif
 #if CONFIG_M17_TX_CAPTURE && !CONFIG_M17
 #error "CONFIG_M17_TX_CAPTURE needs CONFIG_M17"
 #endif
+#if CONFIG_DSTAR && !(CONFIG_P25 && CONFIG_MBE2400)
+#error "CONFIG_DSTAR needs CONFIG_P25 and CONFIG_MBE2400"
+#endif
+#if CONFIG_DSTAR_TX && !CONFIG_DSTAR
+#error "CONFIG_DSTAR_TX needs CONFIG_DSTAR"
+#endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_HOTSPOT_M17 && !(CONFIG_HOTSPOT && CONFIG_M17 && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_M17 needs CONFIG_HOTSPOT and CONFIG_M17 (core/m17 decodes the screen's call; M17's air interface)"
+#endif
+#if CONFIG_HOTSPOT_NXDN && !(CONFIG_HOTSPOT && CONFIG_NXDN && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_NXDN needs CONFIG_HOTSPOT, CONFIG_NXDN and CONFIG_AIR (core/nxdn decodes the screen's call; the air interface carries NXDN48)"
+#endif
+#if CONFIG_HOTSPOT_YSF && !(CONFIG_HOTSPOT && CONFIG_YSF && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_YSF needs CONFIG_HOTSPOT, CONFIG_YSF and CONFIG_AIR (core/ysf decodes the screen's call; the air interface carries YSF)"
+#endif
+#if CONFIG_HOTSPOT_DSTAR && !(CONFIG_HOTSPOT && CONFIG_DSTAR && CONFIG_AIR)
+#error "CONFIG_HOTSPOT_DSTAR needs CONFIG_HOTSPOT, CONFIG_DSTAR and CONFIG_AIR (core/dstar codes the header; the air interface carries D-STAR)"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"

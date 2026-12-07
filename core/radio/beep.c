@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Beeps and alert tones (beep.h)
 #include <string.h>
 #include "radio/beep.h"
+#include "radio/sig_defaults.h"
 #include "config.h"
 
 #if CONFIG_BEEP
@@ -24,13 +25,13 @@
 // Distinct sounds (radio users tell them apart without looking, docs/ux/survey.md)
 static const beep_seg_t p_key[] = { { 1000, 25 } };
 static const beep_seg_t p_error[] = { { 400, 150 } };
-// The talk permit and call end tones are Dave's pick, a classic two-way radio chirp (2026-12-03). The
-// permit: four quick notes after a pause (200 ms), the same before keying (BEEP_TX_PERMIT_SHORT: the key-up waits for
+// The talk permit and call end tones are Dave's pick, a classic two-way radio chirp (2026-12-03), from
+// sig_defaults.h, the table an empty signaling tone chain and the Codeplug Editor play too. The permit: four quick notes after a pause (200 ms), the same before keying (BEEP_TX_PERMIT_SHORT: the key-up waits for
 // all of it). The pause is part of the pattern, so the beep (and the mic gate's echo, beep_mic_echo) starts with it
-static const beep_seg_t p_permit[] = { { 0, 40 }, { 1570, 40 }, { 1050, 40 }, { 1570, 40 }, { 1320, 40 } };
+static const beep_seg_t p_permit[] = { SIG_DEFAULT_PERMIT };
 static const beep_seg_t p_deny[] = { { 300, 400 } };
 // A low note, then a higher one (150 ms)
-static const beep_seg_t p_call_end[] = { { 640, 100 }, { 950, 50 } };
+static const beep_seg_t p_call_end[] = { SIG_DEFAULT_CALL_END };
 static const beep_seg_t p_tot[] = { { 1000, 100 }, { 0, 100 }, { 1000, 100 } };
 static const beep_seg_t p_batt_low[] = { { 800, 150 }, { 0, 100 }, { 600, 200 } };
 static const beep_seg_t p_batt_crit[] = { { 600, 150 }, { 0, 80 }, { 600, 150 }, { 0, 80 }, { 600, 150 } };
@@ -102,6 +103,10 @@ static uint8_t req_slot;
 #endif
 static uint8_t req_level;
 static uint8_t req_seq;
+#if CONFIG_VOICE_PROMPTS
+static beep_pcm_fn req_pcm;	// BEEP_PCM's source
+static beep_pcm_fn cb_pcm;	// audio side: the source playing
+#endif
 
 // Radio task only
 static bool own_stream;
@@ -178,7 +183,8 @@ bool beep_busy(void)
 
 void beep_play(beep_t b, uint8_t level, bool shared)
 {
-	if (b <= BEEP_NONE || (b >= BEEP_COUNT && (!CONFIG_SIG_TONES || b != BEEP_CUSTOM)) || level == 0) {
+	if (b <= BEEP_NONE || (b >= BEEP_COUNT && (!CONFIG_SIG_TONES || b != BEEP_CUSTOM) &&
+			       (!CONFIG_VOICE_PROMPTS || b != BEEP_PCM)) || level == 0) {
 		return;
 	}
 	stats.last = (uint8_t)b;
@@ -242,6 +248,17 @@ void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool sha
 	cust_n[slot] = n;
 	req_slot = slot;
 	beep_play(BEEP_CUSTOM, level, shared);
+}
+#endif
+
+#if CONFIG_VOICE_PROMPTS
+void beep_play_pcm(beep_pcm_fn fn, uint8_t level, bool shared)
+{
+	if (fn == NULL) {
+		return;
+	}
+	req_pcm = fn;	// published to the audio side by beep_play's sequence store
+	beep_play(BEEP_PCM, level, shared);
 }
 #endif
 
@@ -361,6 +378,27 @@ bool beep_gen_block(beep_gen_t *g, int16_t *pcm, unsigned count)
 	return beep_gen_more(g);
 }
 
+#if CONFIG_VOICE_PROMPTS
+// The voice stream under a prompt: a quarter, -12 dB (voice-prompts.md 10), so the words stay clear over a call
+#define PCM_DUCK_SHIFT	2
+
+// A BEEP_PCM block into spk, scaled as a tone of the same level (cb_gen.amp, Q15), over the voice stream ducked
+static bool pcm_mix(int16_t *spk)
+{
+	static int16_t pcm[AUDIO_BLOCK_SAMPLES];	// audio side only; off the callback's stack
+	cb_idle = 0;
+	stats.blocks++;
+	if (!cb_pcm(pcm, AUDIO_BLOCK_SAMPLES)) {
+		cb_active = false;	// this block is its last
+	}
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		int32_t out = (spk[i] >> PCM_DUCK_SHIFT) + (((int32_t)pcm[i] * cb_gen.amp) >> 15);
+		spk[i] = (int16_t)(out > 32767 ? 32767 : out < -32768 ? -32768 : out);
+	}
+	return true;
+}
+#endif
+
 // The pattern into one block (both streams)
 static bool tone_mix(int16_t *spk)
 {
@@ -368,12 +406,21 @@ static bool tone_mix(int16_t *spk)
 	if (seq != cb_seq) {
 		cb_seq = seq;
 		cb_pattern = req_pattern;
+#if CONFIG_VOICE_PROMPTS
+		cb_pcm = req_pcm;
+#endif
 		const beep_seg_t *segs;
 		uint8_t count;
 #if CONFIG_SIG_TONES
 		if (cb_pattern == BEEP_CUSTOM) {
 			segs = cust[req_slot];
 			count = cust_n[req_slot];
+		} else
+#endif
+#if CONFIG_VOICE_PROMPTS
+		if (cb_pattern == BEEP_PCM) {
+			segs = NULL;
+			count = 0;
 		} else
 #endif
 		{
@@ -383,6 +430,11 @@ static bool tone_mix(int16_t *spk)
 		beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
 		cb_active = true;
 	}
+#if CONFIG_VOICE_PROMPTS
+	if (cb_active && cb_pattern == BEEP_PCM) {
+		return pcm_mix(spk);
+	}
+#endif
 	if (!cb_active) {
 		if (cb_idle < 255) {
 			cb_idle++;

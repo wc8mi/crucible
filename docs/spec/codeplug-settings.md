@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Codeplug settings area
 
@@ -114,6 +115,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x1800 | Target lists | record list | 0x1800-0x18FF: receive lists of targets ([channel-modes.md](channel-modes.md) 5.3) | none | a kind that uses them built |
 | 0x1900 | Traffic keys | record list | 0x1900-0x1CFF: keys that encrypt traffic, each a system's ([channel-modes.md](channel-modes.md) 5.4) | none | a type that uses them built |
 | 0x1D00 | Zone tags | record list | 0x1D00-0x1DFF: reserved for per-zone mode records ([channel-modes.md](channel-modes.md) 5.6) | none | none yet |
+| 0x1E00 | Zone priority | record list | 0x1E00-0x1EFF: the priority channel of the zone in record slot n, a 2-byte little-endian channel number (1-based). A zone scan watches it ([radio-features.md](radio-features.md) 2). Read only when the channel is in the zone; no key, 0 or a channel not in it: none | none: zone priority is codeplug data | `CONFIG_ZONE_PRIORITY`; set and cleared on the radio with zone editing too (`CONFIG_ZONE_EDIT`) |
 
 **Radio's own copy** is the setting's field in the settings store ([settings-store.md](settings-store.md) 3). Every
 scalar key has one (3.2).
@@ -187,7 +189,7 @@ it had them, and the other five follow):
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Output in DMR: 0 the radio's own sound, 1 off, 2 speaker, 3 on air, 4 speaker and on air |
+| 0 | 1 | Output in the digital modes (DMR, P25, NXDN, YSF, M17): 0 the radio's own sound, 1 off, 2 speaker, 3 on air, 4 speaker and on air |
 | 1 | 1 | Output in FM, the same values |
 | 2 | 10 | Frequencies of steps 1 to 5 in Hz, u16 each; 0 is a pause. Multiples of 10, at most 3400 |
 | 12 | 5 | Lengths of steps 1 to 5 in units of 10 ms. A step of length 0 ends the chain, and a chain with no step is the event's own sound. At most 90 (900 ms) |
@@ -199,6 +201,9 @@ it had them, and the other five follow):
 - The record is absent for the reader when a field is outside what the setting takes: an output of 3 or 4 for the end
   of a reception, a frequency over 3400 Hz or not a multiple of 10, or a length over 900 ms. Nothing is
   clamped (3.1).
+- Crucible plays a digital output of 3 or 4 on the speaker, as 2: its digital tones are local only
+  ([radio-features.md](radio-features.md) 4.3). Its menu and the Codeplug Editor offer 0 to 2 there and keep a stored 3
+  or 4 until the record is changed.
 - A record whose key is present holds over the radio's own copy (5.2). The radio writes the whole record when one of
   its fields changes from the menu, and keeps the bytes after the 32nd (4).
 

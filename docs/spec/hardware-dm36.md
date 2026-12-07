@@ -92,7 +92,7 @@ The factory calibration is in the page pool below 0xC9000. The owner's handset h
 
 ### 10.3 RadioFoundry storage
 
-The DM-36 uses the [16 MiB data flash layout](platform-hrc7000.md#data-flash-layout). Its open-firmware region ends at 0xE00000. The next MiB stays reserved before the native codeplug at 0xF00000.
+The DM-36 uses the [16 MiB data flash layout](platform-hrc7000.md#data-flash-layout). Its open-firmware region ends at 0xE00000. The next MiB stays reserved before the native codeplug at 0xF00000; with `CONFIG_VOICE_PROMPTS` it holds the voice prompt pack ([voice-prompts.md](voice-prompts.md) 7).
 
 ## 11. Bring-up checks
 

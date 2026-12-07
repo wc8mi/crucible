@@ -43,7 +43,9 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    Three more tables are in the tools for later use, none in use now: `[[paused]]`, a radio left out of `[radios]`
    whose development is paused (the flasher offers its releases up to `last`); `[[hidden]]`, a radio built and
    packaged but never listed, installed when the radio connected for its `under` radio turns out to be it
-   (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. Other boards' files stay
+   (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. `[[variants]]` is in use: a
+   second image of a radio in `[radios]`, built with `make VARIANT=<id>` from `config/crucible-variants/<id>.mk` (the
+   MD-9600's repeater image, [ADR 013](docs/crucible/adr/013-md9600-repeater-image.md)). Other boards' files stay
    untouched: deleting them would turn every upstream change to them into a conflict. These lists are the one
    exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
@@ -92,9 +94,11 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 |---|---|
 | FM, DMR, P25, NXDN | On |
 | YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
+| Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.11.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
-| MMDVM hotspot with split duplex, single frequency repeater, zone sharing | Off (`config/crucible.mk`), and out of the maximal build: their flash goes to YSF VW and M17 |
+| MMDVM hotspot, split duplex, single frequency repeater | Per radio, where the flash allows (`config/crucible.mk`, u121, KF8S 2026-12-04): the DM-32UV and DM-36 have all three, the DB25-D the hotspot and the single frequency repeater (its board leaves split duplex off). The STM32F4 radios leave their flash to YSF VW and M17; the MD-9600 is to get a repeater image of its own. Set by platform in `config/crucible.mk` (the HR_C7000 radios), not by radio. The maximal build keeps each radio's choice and leaves out Chinese, the CJK glyphs and French on the HR_C7000 radios, so it still fits with D-STAR transmit to come; the STM32F4 radios' maximal builds still build French. No Crucible radio ships Chinese, so CI no longer builds it |
+| Zone sharing | Off (`config/crucible.mk`), and out of the maximal build: 18 KB of flash |
 | Audio after an update | The first start after each firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On (`CONFIG_AUDIO_AGC_ON_UPDATE`, [ADR 003](docs/crucible/adr/003-digital-agc.md) revision 1). Users can turn them Off until the next release |
 | Scan delay | 5 s by default (RadioFoundry's is 2 s): the value of `RADIO_SCAN_DELAY_MS` in `core/radio/radio.h`; keep 5000u on a merge conflict |
 | IP services, satellite tracking | On, best effort: upstream maintains them; their host tests run, but a failure alone doesn't block a release |
@@ -107,7 +111,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Part | What |
 |---|---|
 | Boards | Only crucible.toml `[radios]` (and `[[hidden]]`, none now): `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
-| Builds | Each board's default and maximal configuration, plus each switch in crucible.toml `[ci] matrix` built off |
+| Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check), plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
@@ -133,8 +137,12 @@ the wrapper prints how many, the newest one and its date, and how to merge (`too
 building. `build.json` records `upstream`, `upstream_main` and `upstream_behind`, and `crucible_release.py notes` says
 how many newer commits were left out. `--upstream <commit>` pins a different RadioFoundry commit; it must be on
 RadioFoundry's main and in the build. It builds each
-radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), runs each image's stack
+radio in crucible.toml `[radios]` (and `[[hidden]]`) with every band/power option (`--board` narrows that), then each
+`[[variants]]` image of that radio (`VARIANT=<id>`, `"variant"` in `build.json`, `rfoundry-<board>-<id>-<version>.bin`), runs each image's stack
 check, rejects build warnings, and packages codec-free images with flasher manifests and license notices.
+`--voice-pack <file.cvp>` (repeat it for more languages) adds a voice pack under `voice/` in the ZIP, in `SHA256SUMS`,
+in `build.json` `voice` and in the README. Each pack is checked as the radio checks it before anything is built; two
+packs with the same language and name are refused. A release with no pack is as before: the radio stays silent.
 
 Every image, manifest and ZIP in one batch is named by its version (see [Versions](#versions)), for example
 `v0.1.0`. The ZIP is `crucible-<version>.zip`; its README says the build
@@ -236,7 +244,13 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   page HTTPS. The page
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
-- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites and Docs; the mark leads home
+- builds the shared Voice prompts page at `tools/voice/index.html` in the same shell. The front page links it. A
+  user picks a `.cvp` file, or a pack from the releases; the page checks it and loads it over USB (voice-prompts.md
+  7.1). The tool copies each release's `voice/*.cvp` (checked against `SHA256SUMS`, `build.json` and the pack's own
+  CRCs) to `releases/<tag>/voice/` and lists them in `releases/voice.json` (`voice-packs/1`): one entry per language
+  and pack name, the newest version, a full release's copy before a test release's. With no release pack, the
+  page's `data-packs` stays unset and it offers the file picker alone
+- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice and Docs; the mark leads home
 - builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes

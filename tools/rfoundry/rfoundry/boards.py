@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Board descriptions for flashing: flash sectors, where the application and the codec live, how the bootloader is
 reached. Read from registry.json, which tools/boards.py generates from boards/*/board.toml, the boards' board.mk and
 linker scripts (docs/dev/release.md "Sector maps"). The flashing tools (rfoundry, tools/release.py, stub/stubtool.py,
@@ -198,24 +199,50 @@ def _load():
     return {bid: Board(e) for bid, e in data["boards"].items()}
 
 
-def _warn_if_stale():
+def _warn_if_stale(registry=REGISTRY, root=None):
     """From a source tree: warn when a registry source is newer than registry.json (it was edited and not regenerated;
-    the build regenerates it, tools/boards.py check fails on it)."""
+    the build regenerates it, tools/boards.py check fails on it). A newer source alone is not enough: git writes files
+    in no set order, so a checkout can leave a board.toml newer than an up-to-date registry.json. Then the registry is
+    generated again in memory (tools/boards.py json --check) and the warning given only when its bytes differ; when they
+    are the same, registry.json's time is moved up, so the check runs once. Returns the warning, or None."""
     import glob
     import sys
-    root = os.path.normpath(os.path.join(os.path.dirname(REGISTRY), "..", "..", ".."))
+    if root is None:
+        root = os.path.normpath(os.path.join(os.path.dirname(registry), "..", "..", ".."))
     if not os.path.isfile(os.path.join(root, "tools", "boards.py")):
-        return		# the rfoundry executable or an installed package: no sources
+        return None	# the rfoundry executable or an installed package: no sources
     try:
-        built = os.path.getmtime(REGISTRY)
+        built = os.path.getmtime(registry)
         srcs = [p for pat in ("boards/*/board.toml", "boards/*/board.mk", "boards/*/*.ld", "boards/*/pins.h",
                               "platform/*/platform.toml") for p in glob.glob(os.path.join(root, pat))]
         newer = [os.path.relpath(p, root) for p in srcs if os.path.getmtime(p) > built + 1]
     except OSError:
-        return
-    if newer:
-        sys.stderr.write("rfoundry: warning: %s is older than %s; run make or tools/boards.py json --for rfoundry --out "
-                         "%s\n" % (os.path.relpath(REGISTRY, root), newer[0], os.path.relpath(REGISTRY, root)))
+        return None
+    if not newer or _registry_current(registry, root):
+        return None
+    msg = ("rfoundry: warning: %s is older than %s; run make or tools/boards.py json --for rfoundry --out %s\n"
+           % (os.path.relpath(registry, root), newer[0], os.path.relpath(registry, root)))
+    sys.stderr.write(msg)
+    return msg
+
+
+def _registry_current(registry, root):
+    """Whether tools/boards.py would write registry.json byte for byte as it is; if so, touch it. False when that can't
+    be told (no Python 3.11 for tools/boards.py, an error), so the warning stays."""
+    import subprocess
+    try:
+        py = subprocess.run([os.path.join(root, "tools", "rfoundry_python.sh")], cwd=root, capture_output=True,
+                            text=True, timeout=30, check=False).stdout.strip()
+        if not py:
+            return False
+        r = subprocess.run([py, os.path.join(root, "tools", "boards.py"), "json", "--for", "rfoundry", "--check",
+                            registry], cwd=root, capture_output=True, timeout=120, check=False)
+        if r.returncode != 0:
+            return False
+        os.utime(registry)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 BOARDS = _load()

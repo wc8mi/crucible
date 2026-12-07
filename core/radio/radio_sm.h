@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The radio core's state machine, without the RTOS: it takes requests and the time, polls board.radio and keeps
 // the view. radio_task.c runs it in a task; the host tests run it against a fake board.
@@ -16,6 +17,7 @@
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
 #include "radio/tone_search.h"
+#include "radio/noise_floor.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -28,9 +30,12 @@
 #endif
 
 #define RADIO_SM_CW		(CONFIG_HOTSPOT || CONFIG_SFR_CWID)	// the CW keyer (radio_sm.c)
+// MDC-1200 IDs decoded from an FM channel's receive audio (radio-features.md 3.8)
+#define RADIO_MDC_RX_LEAD_MS	1000u	// an ID heard this long before the squelch opened belongs to that reception
 #define RADIO_POLL_MS		25	// status poll and squelch period
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
+#define RADIO_FM_MIC_MS		20	// Mic input auto's FM mic reading: one PCM path block (mic_auto.h)
 // The LEDs on a repeater wake-up and a TX deny (docs/spec/radio-features.md 5.7): while the radio waits for a
 // repeater to wake, red blinks once per wake-up burst sent, not solid (a burst is 30 ms: stretched to be seen); a
 // deny flashes red, green, red, green, red, green, RADIO_LED_DENY_STEP_MS each
@@ -58,13 +63,12 @@
 // line for 100-300 ms, past the fast close line when the sender deviates wide, while the carrier stays as strong as it
 // was (#906). Noise over the line with the signal strength within RADIO_SQL_PEAK_RSSI_DB of the last poll the squelch
 // held closes only after RADIO_SQL_PEAK_POLLS polls (400 ms: the longest sibilant plus 100 ms; radio-features.md 3.5).
-// Only for a carrier RADIO_SQL_PEAK_FLOOR_DB or more over the receiver's floor (sql_floor, learned on idle polls,
-// rising RADIO_SQL_FLOOR_RISE_POLLS polls a dB): when that carrier goes or fades, its strength falls by more than
+// Only for a carrier RADIO_SQL_PEAK_FLOOR_DB or more over the receiver's floor (floor_now: the band's, learned on idle
+// polls, radio/noise_floor.h): when that carrier goes or fades, its strength falls by more than
 // RADIO_SQL_PEAK_RSSI_DB in the same poll or the next, and the squelch closes as before
 #define RADIO_SQL_PEAK_RSSI_DB	3
 #define RADIO_SQL_PEAK_POLLS	16
 #define RADIO_SQL_PEAK_FLOOR_DB	10
-#define RADIO_SQL_FLOOR_RISE_POLLS	4
 // DMR scan: a stop also hears a carrier by its signal strength, as the squelch levels do on noise: level 1 above
 // RADIO_DMR_SQL_L1_DBM, RADIO_SQL_DB_PER_STEP more a level (5, the default, above -100 dBm). Some receivers' noise
 // reading doesn't follow a DMR signal (gotchas 17.3)
@@ -81,10 +85,17 @@
 // holds while the tone is heard, whatever the noise. With the tone lost (after the RADIO_TONE_OFF_POLLS debounce) and
 // the carrier still there it closes after RADIO_TSQ_GRACE_POLLS (250 ms): a moving radio loses the tone for 250-500 ms
 // in a fade (a field log, 2026-12-03). The carrier gone closes at once: the noise past the level's fast close line with
-// the strength within RADIO_TSQ_GONE_DB of the receiver's floor (sql_floor; the tone lost while no floor is known). A
+// the strength within RADIO_TSQ_GONE_DB of the receiver's floor (floor_now; the tone lost while no floor is known). A
 // fade's noise can read as high as an empty channel's, its strength doesn't fall to the floor (-90 against -100 dBm)
 #define RADIO_TSQ_GRACE_POLLS	10
 #define RADIO_TSQ_GONE_DB	6
+// The floor line (radio-features.md 3.5): with the Experimental squelch On, an FM channel at level n opens only on a
+// signal RADIO_FLOOR_L1_DB + (n - 1) * RADIO_SQL_DB_PER_STEP or more over the band's floor (6 dB at level 1, 30 at 9),
+// besides the noise or tone open. Where the tone hold rules, level 1's at every level, as its tone open (a field log's
+// repeater: -90 dBm over a -100 floor, noise near level 3's line). Only the open: the close stays the noise's or the tone hold's, so a reception that
+// sinks under the line isn't cut, and nothing chatters at it. No floor known (the first idle poll after power on):
+// no line. A noisy site (a floor of S8) then needs as much signal over its floor as a quiet one
+#define RADIO_FLOOR_L1_DB	6
 
 // RX tone debounce: the AT1846S tone flag can drop out for a poll or two on a weak or fluttering signal. The tone
 // counts as heard after RADIO_TONE_ON_POLLS matching polls in a row and as gone after RADIO_TONE_OFF_POLLS missing
@@ -114,6 +125,17 @@
 // burst (30 ms on air in 60)
 #define RADIO_SCAN_QUIET_FM_POLLS	2
 #define RADIO_SCAN_QUIET_DIGITAL_POLLS	3
+// A zone scan steps faster (radio-features.md 2, early exit): a 25 ms settle, one poll, and an empty stop leaves after
+// one quiet poll past it, 25 ms from the retune. DMR's direct mode is on air 30 ms in every 60: an extra reading on the
+// modem tick RADIO_SCAN_ZONE_EARLY_MIN_MS..MAX after the retune and the polls at 25 and 50 ms leave no gap of 30 ms, so
+// a DMR stop with all three quiet leaves at 50 ms, and at 75 (three polls) when that reading is missing or heard
+// something. VFO scan and dual watch keep the 50 ms settle and the counts above. Design from the GPL fork credited in
+// CREDITS.md (its zone-scan-25ms and dmr-fast-empty-scan patches)
+#define RADIO_SCAN_ZONE_SETTLE_MS	25
+#define RADIO_SCAN_ZONE_QUIET_POLLS	1
+#define RADIO_SCAN_ZONE_DMR_QUIET_POLLS	2	// with the extra reading quiet; else RADIO_SCAN_QUIET_DIGITAL_POLLS
+#define RADIO_SCAN_ZONE_EARLY_MIN_MS	5
+#define RADIO_SCAN_ZONE_EARLY_MAX_MS	20
 // ... clearly empty: FM, the noise reading this far above the squelch level's open line; digital, the strength at most
 // this far above the scan's floor (scan_floor, from SCAN_QUIET_FLOOR_STOPS stops or more), under the strength test's
 // loosest line (RADIO_DMR_SQL_L1_FLOOR_DB). And on both, no carrier by the usual tests
@@ -194,6 +216,7 @@ typedef enum {
 	RREQ_DMR_HEAR_ALL,	// DMR: arg = 1 latch hear all, 0 off
 	RREQ_DMR_FOCUS,		// DMR: arg = ID (bits 23:0) | private (bit 24) of the focused row, 0 = none
 	RREQ_HS_CWID,		// hotspot: key the CW ID left by radio_hs_ops.cw_id (radio_hotspot.h)
+	RREQ_HS_CW_ABORT,	// hotspot: cut the CW ID short, the DMR set-up back (radio_hs_ops.cw_abort)
 	RREQ_ROAM,		// DMR roaming: arg = radio_roam_cmd_t
 	RREQ_VFO_STEP_SIZE,	// arg: the VFO step in Hz
 	RREQ_VIBRATE,		// arg: vibe_t (radio/vibe.h)
@@ -231,6 +254,9 @@ typedef enum {
 	RREQ_MIC,		// arg RADIO_MIC_INPUT (arg2: hal mic_input steps)
 	RREQ_M17_SET,		// radio_task.c: the same for M17 (radio_m17_set_settings)
 	RREQ_DUAL_HEAR_ALL,	// dual watch: arg = the channel (0 A, 1 B) to latch hear all on, while the receiver is on it
+	RREQ_MIC_TEST,		// the mic level tester (CONFIG_MIC_TEST): arg RADIO_MIC_TEST_*; never keys the transmitter
+	RREQ_SAY,		// voice prompts (CONFIG_VOICE_PROMPTS): arg radio_say_t, arg2 RADIO_SAY_KEY's key hash or
+				// RADIO_SAY_TEXT's slot seq (voice_text.h)
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -370,7 +396,10 @@ typedef struct {
 #endif
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
-	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
+	noise_floor_t floor;		// the receiver's floor per band, from idle polls (track_floor)
+#if CONFIG_SQL_TONE_HOLD
+	bool floor_refusing;		// the floor line refused the last poll's open (counted once while it does)
+#endif
 #if CONFIG_DMR
 	int16_t rssi_ring[RADIO_RSSI_HOLD_POLLS];	// the last polls' readings while the DMR path runs (peak hold)
 	uint8_t rssi_ring_n;		// readings in the ring (0 outside DMR)
@@ -412,6 +441,17 @@ typedef struct {
 	uint8_t p25_parrot_stall_polls;
 	bool p25_parrot;
 	bool p25_parrot_capture;
+#endif
+#if CONFIG_MIC_TEST
+	bool mic_test;			// the mic level tester holds the receiver (RREQ_MIC_TEST)
+	bool mic_test_stalled;		// its stream stopped delivering blocks: stopped, the receiver still held
+	uint8_t mic_test_stall_polls;
+	uint32_t mic_test_blocks;	// the stream's block count at the last poll
+#endif
+	int8_t mic_input_steps;		// the last RREQ_MIC input (hal mic_input), applied again by the mic tester
+#if CONFIG_MIC_AUTO
+	bool fm_mic_on;			// Mic input auto reads the board's FM mic in this transmission (fm_mic_auto)
+	uint32_t fm_mic_ms;		// ... its latest reading
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
@@ -464,6 +504,14 @@ typedef struct {
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
 #endif
+#if CONFIG_VOICE_PROMPTS
+	// A prompt the radio starts by itself (voice-prompts.md 10): it waits for the speaker (say_due_poll)
+	uint8_t say_due;		// SAY_DUE_*, SAY_DUE_NONE = none
+	uint32_t say_due_ms;		// when it was set: dropped after RADIO_SAY_DUE_MS
+	uint32_t say_id;		// SAY_DUE_CALLER: the caller's number when there is no text
+	char say_text[CODEPLUG_NAME_LEN + 1];	// SAY_DUE_CALLER: the callsign or name, "" none
+	uint32_t voice_area_seen;	// voice_area_serial() when the pack was last opened or closed (voice_area_poll)
+#endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;
 	bool burst_key_owned;		// side-key release owns the burst or its TX denial
@@ -476,6 +524,11 @@ typedef struct {
 	bool roger_lead;		// the tone running is the start tone on air (PTT is down): it ends with the microphone live
 	beep_seg_t roger_seg[SIG_STEPS];
 #endif
+#endif
+#if CONFIG_MDC1200
+	uint32_t mdc_ms;		// the MDC-1200 burst on the air started
+	uint8_t mdc_phase;		// the channel's MDC-1200 ID (radio_sm.c MDC_*), 0 = none on its way
+	bool mdc_rx;			// the MDC-1200 decoder has the receive audio (CONFIG_MDC1200_RX)
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
@@ -509,6 +562,7 @@ typedef struct {
 	uint32_t detour_poll_ms;	// the last poll's time, for the summary's durations
 	uint8_t detour_state;		// view.state at that poll
 	uint8_t detour_why;		// the return asked: RADIO_DETOUR_WHY_*
+	bool detour_scan;		// a mark stopped a scan (detour.scan_*, dual*): the next mark arms and keeps it
 #endif
 	bool power_off_req;		// RREQ_POWER_OFF seen
 	bool power_off_busy;		// still sending what has to go out before the supply drops

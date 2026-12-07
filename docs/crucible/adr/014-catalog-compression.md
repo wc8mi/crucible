@@ -7,7 +7,7 @@
 |---|---|
 | Status | Proposed |
 | Date | 2026-12-04 |
-| Target | 0.11.0 (Regula u138) |
+| Target | 0.12.0 (Regula u138) |
 | Decides | How the language tables are packed in flash, how `tr()` gives back text it must first decode, how long that text stays valid and how the tests enforce it, what runs off the UI task, the switch, and its flash, RAM and time costs |
 
 ## Context
@@ -270,7 +270,7 @@ each radio with it off, as `[ci] matrix`.
 
 ## Plan
 
-After acceptance, in the 0.11.0 release branch:
+After acceptance, in the 0.12.0 release branch:
 
 1. The host-side pieces: `tools/i18n.py` BPE tables and their self-test, the decoder, `tr_sb()`, the arena, the
    poisoned host arena, the overflow check, `ui_toast()` copying, `i18nTest`. Switch off by default in this step.
@@ -278,5 +278,5 @@ After acceptance, in the 0.11.0 release branch:
 3. The switch on, the debug link keys and the task check, the build docs, the feature matrix row, the rule in
    `i18n.h`, `translating.md` and `gotchas.md`. Measured flash and RAM per radio in the pull request. Gallery
    identical.
-4. The HIL test, and a row in the 0.11.0 test sheet: a menu crawl in Spanish on the DM-1701 and the MD-UV380, then
+4. The HIL test, and a row in the 0.12.0 test sheet: a menu crawl in Spanish on the DM-1701 and the MD-UV380, then
    read the `i18n.` keys and `tasks.heap_min_free`.

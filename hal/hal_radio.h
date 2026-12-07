@@ -10,10 +10,12 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF and RADIO_MODE_M17 are a channel's modes only (the radio core runs
-// them with the board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6,
-// docs/spec/ysf.md 5, docs/spec/m17.md 6): set_mode never gets them
-typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17 } radio_mode_t;
+// RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17 and RADIO_MODE_DSTAR are a channel's modes only (the
+// radio core runs them with the board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7,
+// docs/spec/nxdn.md 6, docs/spec/ysf.md 5, docs/spec/m17.md 6, docs/spec/dstar.md 9): set_mode never gets them
+typedef enum {
+	RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17, RADIO_MODE_DSTAR
+} radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
 // hal_radio_t.mic_input's range, chip steps either side of the board's level
 #define HAL_MIC_INPUT_MIN	(-7)
@@ -137,11 +139,22 @@ typedef struct {
 	void (*pcm_mic_gain)(int8_t db);
 	// Optional: route the transmit microphone to the PCM ADC without arming RF. Restore receive routing on false.
 	void (*pcm_mic_route)(bool on);
-	// Optional: the microphone ADC's analog gain for digital voice (DMR, and the voice the air interface frames),
-	// in the chip's own steps relative to the board's level (the Mic input setting, HAL_MIC_INPUT_MIN..MAX). It sets
-	// how hot the samples reach the shared chain (mic_pcm_db, gain, leveler), so a mic that clips before it can be
-	// turned down. Applied now in DMR mode and at every entry to it. Radio task only. NULL = no such gain
+	// Optional: the microphone's analog input gain, in the chip's own steps either side of the board's level for the
+	// mode in force (the Mic input setting or the step Mic input Auto learned, HAL_MIC_INPUT_MIN..MAX): FM's level
+	// plus steps in FM, the digital level plus steps in DMR and the voice the air interface frames. It sets how hot
+	// the samples reach the shared chain (mic_pcm_db, gain, leveler), so a mic that clips before it can be turned
+	// down. Applied now when that mode's mic path is live, a transmission included, else at the next mode entry or
+	// transmit start. Radio task only. NULL = no such gain
 	void (*mic_input)(int8_t steps);
+	// Optional, with mic_input: dB one step moves, for Mic input Auto's dead band (core/audio/mic_auto.h). 0 reads
+	// as 1
+	uint8_t mic_input_db;
+	// Optional, with mic_input: the FM transmit microphone as Mic input auto sees it (core/audio/mic_auto.h), where FM
+	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none; with any, power
+	// is their mean square from each block's mean (dsp/speech_meter.h speech_power) and peak their largest magnitude,
+	// both after the mic_input gain on the scale of the digital voice paths' PCM. The first call may only start the
+	// meter. Radio task only, polled during FM transmit. NULL = the loop holds in FM
+	unsigned (*fm_mic_level)(uint32_t *power, uint16_t *peak);
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Position
 
@@ -180,5 +181,6 @@ ambiguity, and its NMEA operation (host half), are answered by the position serv
 |---|---|
 | `tests/host/radioCoreTest.c` `test_position` (a build without APRS) | GPS fix to LRRP and the Position screen; UTC date retained from void RMC through a valid GGA, independent UTC when Fixed is selected; saving a current GPS fix to persistent fixed fallback and using it after the live fix ages out; "Send in DMR calls" saved with its own marker and back after a restart; GPS Info sent with it on, not with it off; the fixed position on a radio without a GPS answers LRRP and goes out in calls after a restart; source GPS excludes the fixed position; a record APRS stored before; defaults |
 | `tests/host/aprsRadioTest.c` | APRS saves its settings without changing the position's; the host NMEA path |
-| `tests/host/uiFlowTest.c` | the Settings > Location rows, the Fixed position page and its editor |
+| `tests/host/uiFlowTest.c` | the Settings > Location rows, the Fixed position page and its editor; each Position format on the GPS Status page |
+| `tests/host/utmTest.c` | `utm_from_e7` (`core/position/utm.c`, `CONFIG_GPS_UTM`) against PROJ: 32 points in both hemispheres, at zone edges and in the Norway and Svalbard zones, within 1 m; no result past 80 S, 84 N or 180 degrees |
 | `tests/hil/test_gps.py` (opt-in) | the position keys and settings on the radio, with and without APRS |

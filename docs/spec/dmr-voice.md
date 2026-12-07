@@ -54,13 +54,24 @@ PTT sends to, in order:
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
    (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it.
-2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
-   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
-   until the channel changes or it is cleared.
+2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), a step of
+   the talkgroup list (Next / Previous talkgroup, the knob's Talkgroup job: the channel's talkgroup, then its RX group
+   list, wrapping; [ui.md](ui.md)), or "call back", which takes the last call heard (its caller for a private call,
+   its talkgroup for a group call; during a call, the call playing). Call back when the target is already that call's
+   goes back to the channel's target ("Default: TG ..."). It lasts until the channel changes or BACK on Home clears it
+   (ADR 010 D1, D4, D6). Home draws its arrow inverted while it is in effect (`dmr.target_manual`; D2).
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
 The call is unit to unit (FLCO 3) for a private target, else group (FLCO 0).
+
+During a group call that PTT doesn't answer (not an all call, and not the talk target's talkgroup: a listen list
+talkgroup, one heard with digital monitor, or one not played, whose "Other TG: not played" line takes the talkgroup
+line's place), the call screen draws that line inverted. A private call or an
+all call is never inverted. The hint names what PTT does instead: "Call back: this TG" when a key is set to Call back,
+else "PTT replies" (the reply window will answer it), or "PTT: <talk target>" with the reply time 0; a call not
+played keeps "MON: digital monitor" (turn digital monitor on to hear it). The hint takes the free row above the receive meter; without
+one, the meter keeps its row and the hint is not drawn (ADR 010 D3).
 
 For now changes (Quick settings, P7): `radio_req_dmr_timeslot` and `radio_req_dmr_color_code` set the timeslot
 (temp bit 0x20; it overrides a contact's timeslot) and the color code (0x40) without touching the channel;
@@ -361,6 +372,9 @@ codec bits.
 * `ambeVoiceSetEncodeOptions` may be called from any task. The audio callback hands the options to the vocoder before
   the next frame it encodes, so every codec call of a frame uses the same options. The board keeps them across
   `reset()`, so a new transmission starts with the options in force.
+* Ahead of all this, the board's analog Mic input step sets the level the ADC sees ([radio-features.md](radio-features.md)
+  3.6). With Mic input auto on (`CONFIG_MIC_AUTO`), each raw mic block also feeds its loop, which steps the analog
+  gain down on a clip and toward -25 dBFS on speech; the leveler then works on a block that did not clip.
 * The options are read at start-up from the settings and on every change (`ui_svc_apply`). With AGC on, the mic gain
   is step 5, the board's levels (FM too on a radio whose board sets the gain), and Mic gain is dimmed, showing "AGC".
 * Voice is simplex: while a transmission runs, nothing is decoded. A call still being heard goes on as silence, and
@@ -370,23 +384,13 @@ codec bits.
 * Each board's codec mapping is on its `codec-<id>.md` page ("Encode flags"). Boards with an AMBE+2 host share
   `drivers/vocoder/ambe2_flags.h`.
 
-### 6.1 A tone in place of the microphone
+### 6.1 A tail after PTT
 
-`ambeVoiceTxTone` (`ambeVoice.h`, radio task) hands the audio callback a tone sequence of up to `SIG_AIR_STEPS` steps (`SIG_STEPS` and a guard of silence, `SIG_AIR_GUARD_MS`)
-([radio-features.md](radio-features.md) 4.3). From the next block of a transmission (the first, if it has not started)
-the encoder gets the generated tone instead of the microphone, after the mic gain. While it plays the encode options are
-`VOCODER_OPT_TONE_FRAMES` set and `VOCODER_OPT_NOISE_REDUCTION` cleared, and the options in force come back after it.
-
-* The encoder waits for room in its queue (`AMBE_VOICE_QUEUE`) before each block of the tone, instead of letting the
-  queue overflow, so a tone longer than the headers' time is not cut.
-* `final`: the microphone stays muted after the tone until the transmission ends.
-* `dmr_voice_source_t.busy` tells the call stack the tone's frames are not all pulled yet. After PTT is let go the stack
-  then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the over
-  with the terminator. A time-out ends it at once.
-* `ambeVoiceTxToneCancel` drops a request, and the source's `end` does it too: a request for a transmission that never
-  went on air is not played in the next one. `busy` is false while no transmission runs.
-* The tone's amplitude is fixed (`TONE_AMP_Q15`). It is not checked on air, nor how other makes of radio play a tone
-  frame.
+`dmr_voice_source_t.busy` (optional) tells the call stack the source still has voice to send after PTT is let go. The
+stack then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the
+over with the terminator. A time-out ends it at once. The AMBE voice glue sets no `busy`: Crucible removed its tone in
+place of the microphone, since digital signaling tones play on the speaker only
+([radio-features.md](radio-features.md) 4.3).
 
 ## 7. Observing it
 

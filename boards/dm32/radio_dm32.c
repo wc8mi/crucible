@@ -519,7 +519,7 @@ static void css_words(bool dcs)
 	}
 }
 
-static int8_t mic_input_steps;	// the Mic input setting, dB on MIC_GAIN_DIGITAL_DB (radio task)
+static int8_t mic_input_steps;	// the Mic input step, dB on the mode's level: MIC_GAIN_DIGITAL_DB or _FM_DB (radio task)
 
 static void set_mode(radio_mode_t m)
 {
@@ -544,7 +544,8 @@ static void set_mode(radio_mode_t m)
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
 		hrc7000_fm_idle(&modem);
-		hrc7000_set_mic_gain(&modem, MIC_GAIN_FM_DB);	// FM's level back: the FM mic path and VOX keep 11 dB
+		// FM's level back, with the Mic input step: the FM mic path and VOX take 11 dB at step 0
+		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(MIC_GAIN_FM_DB, mic_input_steps));
 		mode = RADIO_MODE_FM;
 		if (BOARD_FM_AF_GATED) {
 			fm_af_ready = true;
@@ -1141,13 +1142,12 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return true;
 }
 
-// The Mic input setting (hal_radio_t.mic_input): DMR mode's ADC gain, now if in DMR mode, else at the next entry
+// The Mic input step (hal_radio_t.mic_input): the ADC gain on the mode's level, now (one register, live during a
+// transmission too), else at the next mode entry
 static void mic_input(int8_t steps)
 {
 	mic_input_steps = steps;
-	if (mode == RADIO_MODE_DMR) {
-		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(MIC_GAIN_DIGITAL_DB, steps));
-	}
+	hrc7000_set_mic_gain(&modem, hrc7000_mic_db(mode == RADIO_MODE_DMR ? MIC_GAIN_DIGITAL_DB : MIC_GAIN_FM_DB, steps));
 }
 
 // Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured
@@ -1181,6 +1181,9 @@ const hal_radio_t dm32_radio = {
 #endif
 	.mic_pcm_db = MIC_PCM_DB,
 	.mic_input = mic_input,
+	.mic_input_db = 1,
+	// FM transmit takes the codec ADC as its input, so the mic PCM meter sees what goes on air (untested on the radio)
+	.fm_mic_level = HRC_FM_MIC_LEVEL,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

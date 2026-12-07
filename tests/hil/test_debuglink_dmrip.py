@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The debug link over the air (docs/spec/debuglink.md 7), firmware built with CONFIG_DEBUGLINK_DMRIP.
 
 Over the cable (radio only, nothing transmitted): the dmrip view section and DMRIP STATUS, a key set and back to the
 chip UID's, a short detour that changes the squelch and the power, back at its deadline with nothing kept, and RETURN
-before the deadline.
+before the deadline; a detour started during a zone scan stops it, comes back on the scan's start channel with
+`restored` set, and the scan runs again.
 
 Over the air (opt-in: --allow-rf and --dmrip-relay): the radio on the rig's DMR channel (--dmr-freq, --dmr-cc) at its
 lowest power, the key learned over the cable, then PING, VERSION and a paged view through an IP gateway on that
@@ -89,6 +91,37 @@ def test_detour_comes_back(radio):
     st = _wait_idle(radio.link, 5)
     assert st["phase"] == "idle" and st["last"]["restored"], st
     assert radio.core().get("power") == before.get("power")
+
+
+@pytest.mark.feature("debuglink_dmrip")
+def test_detour_during_scan(radio):
+    """A mark during a scan stops it as Cancel does (7.4): home is the channel the scan started from"""
+    _setup(radio)
+    radio.go_home()
+    radio.leave_vfo()
+    f = radio.view(["features"])
+    if f.get("scan.built") != "1":
+        skip("not_built", "built without CONFIG_SCAN")
+    core = radio.core()
+    if int(core.get("zone_size") or 0) < 3:
+        skip("state", "the current zone has fewer than 3 channels")
+    origin = core.get("zone_pos")
+    import rfoundry_debug
+    items = rfoundry_debug.detour_steps(["radio squelch 1"])
+    radio.link.scan("zone")
+    try:
+        radio.wait_for(lambda v: v.get("zone_pos") != origin, 10.0, what="the scan past its start")
+        radio.link.detour_run(3, items)
+        time.sleep(1.0)
+        during = radio.core()
+        assert during.get("zone_pos") == origin, (origin, during.get("zone_pos"))
+        assert radio.view(["features"]).get("scan") == "off"
+        st = _wait_idle(radio.link, 15)
+        assert st["phase"] == "idle" and st["result"] == 0, st
+        assert st["last"]["restored"], st
+        radio.wait_for(lambda v: v.get("scan") == "zone", 3.0, sections=("features",), what="the scan running again")
+    finally:
+        radio.link.scan("cancel")
 
 
 @pytest.mark.feature("debuglink_dmrip")

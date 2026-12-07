@@ -17,6 +17,9 @@
 #if CONFIG_M17
 #include "radio/radio_m17.h"
 #endif
+#if CONFIG_DSTAR
+#include "radio/radio_dstar.h"
+#endif
 #include <string.h>
 
 #ifndef RFOUNDRY_PRESET
@@ -220,6 +223,9 @@ static const char features[] =
 #if CONFIG_CPS_FAST
 	"CPS_FAST,"
 #endif
+#if CONFIG_CPS_FAST && CONFIG_VOICE_PROMPTS
+	"VOICE_PACK,"	// a voice pack loads over CPS-fast's area 1 (voice-prompts.md 7.1)
+#endif
 #if CONFIG_PA_TUNE
 	"PA_TUNE,"	// the Codeplug Editor offers power tuning (debuglink.md 3.31)
 #endif
@@ -231,12 +237,12 @@ static const char features[] =
 #endif
 	"HOSTLINK";	// both listeners run on the host link (USB CDC or a UART)
 
-// P25, NXDN and YSF run where the board's air interface carries them: the Codeplug Editor offers their channels only
+// P25, NXDN, YSF, M17 and D-STAR run where the board's air interface carries them: the Codeplug Editor offers their channels only
 // there
 const char *build_modes_now(void)
 {
 	// One buffer, rebuilt at each call: its callers copy it into their reply at once
-	static char modes[sizeof("P25,P25_TRUNK,NXDN,YSF,M17,")];
+	static char modes[sizeof("P25,P25_TRUNK,NXDN,YSF,M17,DSTAR,")];
 
 	modes[0] = '\0';
 #if CONFIG_P25
@@ -254,6 +260,10 @@ const char *build_modes_now(void)
 #if CONFIG_M17
 	if (radio_m17_fits())
 		strcat(modes, "M17,");
+#endif
+#if CONFIG_DSTAR
+	if (radio_dstar_fits())
+		strcat(modes, "DSTAR,");
 #endif
 	return modes;
 }

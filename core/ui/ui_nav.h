@@ -59,6 +59,15 @@ typedef enum {
 #if CONFIG_P25_PARROT
 	SCR_P25_PARROT,
 #endif
+#if CONFIG_MIC_TEST
+	SCR_MIC_TEST,			// Settings > Talk & listen > Mic test (audio/mic_test.h)
+#endif
+#if CONFIG_MIC_AUTO && CONFIG_UI_SETTINGS
+	SCR_MIC_RESET,			// Settings > My radio > Reset mic level: the confirmation (defaults to No)
+#endif
+#if CONFIG_DSTAR
+	SCR_DSTAR_HEARD,		// Tools > D-STAR heard: the last message and position heard
+#endif
 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
@@ -74,6 +83,9 @@ typedef enum {
 #endif
 #if CONFIG_TONE_SEARCH
 	SCR_TONE_SEARCH,		// Tools > Tone search (radio/tone_search.h)
+#endif
+#if CONFIG_RSSI_GRAPH
+	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
 	SCR_COUNT
 } ui_scr_t;
@@ -150,7 +162,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MIC_TEST
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
@@ -163,6 +175,10 @@ void ui_rooms_open(void);
 #if CONFIG_CHANNEL_EDIT
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
 void ui_menus_text(char *target, uint8_t max, void (*done)(void));
+#endif
+#if CONFIG_VOICE_PROMPTS
+// The text being typed when scr is the text editor, and the field's name in title; NULL on another screen
+const char *ui_menus_typed(uint8_t scr, const char **title);
 #endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
@@ -199,6 +215,7 @@ bool ui_has_action(uint8_t action);
 // A setting the UI acts on itself changed (brightness, hints, large text, theme, lock, Home keys, ...)
 void ui_apply_setting(uint8_t id, int32_t v);
 bool ui_knob_key_set(void);	// a key is set to Selector toggle (Knob sticky's row)
+bool ui_key_sends(uint8_t action);	// a key sends action in the key map in use (Settings > Keys over the board's)
 bool ui_context_on_hold(void);	// a CONTEXT home key's hold opens the Context actions on Home (its press moved)
 // Settings navigation shared with Find and host UI flows.
 uint8_t ui_set_group_count(void);
@@ -320,5 +337,12 @@ void ui_crash_tick(uint32_t now_ms);
 // Text helpers
 void ui_sb_target(char *buf, size_t len, const ui_target_t *t);	// "TG 91 World", "Joe 9991234"
 void ui_sb_age(char *buf, size_t len, uint32_t ms);
+
+#if CONFIG_RSSI_GRAPH
+// Tools > RSSI graph (ui_rssi.c): its screen, its state cleared at start, and one sample each 100 ms while it is open
+extern const ui_scr_def_t ui_rssi_graph_screen;
+void ui_rssi_reset(void);
+void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
+#endif
 
 #endif

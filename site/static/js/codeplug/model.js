@@ -20,6 +20,7 @@ import { validateAprs } from "./aprs.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
+import { readZonePriority } from "./zones.js";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -66,8 +67,10 @@ export function decode(image) {
 		const r = b.subarray(ZONE_DATA + slot * rec, ZONE_DATA + (slot + 1) * rec);
 		if (r[0] === 0x00 || r[0] === 0xFF) continue;
 		const z = decodeZone(r, per);
-		m.zones.push({ name: z.name, channels: z.channels.map((x) => find(m.channels, x)), slot });
+		m.zones.push({ name: z.name, channels: z.channels.map((x) => find(m.channels, x)), slot, priority: null });
 	}
+	const area = decodeArea(b);
+	readZonePriority(m.zones, area.state === "valid" ? area.entries : []);
 	return m;
 }
 
@@ -141,6 +144,7 @@ const CHANNEL_KEYS = [
 	"name", "rxHz", "txHz", "mode", "power", "tot", "rxTone", "txTone", "bw", "rxOnly", "allSkip", "zoneSkip", "vox",
 	"squelch", "colorCode", "timeslot", "contact", "rxList", "aprs", "dmrId", "noBeep", "noEco", "dmo", "roam",
 	"aliasTs1", "aliasTs2", "useLocation", "lat", "lon", "sfr", "sfrA", "sfrB", "toneBurst",
+	"aniType", "aniSend", "aniDecode", "aniId",
 	"acceptBadCrc",
 ];
 
@@ -260,7 +264,7 @@ export function newChannel(fields = {}) {
 		txTone: "", bw: 12.5, rxOnly: false, allSkip: false, zoneSkip: false, vox: false, squelch: 0, colorCode: 1,
 		timeslot: 1, contact: null, rxList: null, aprs: null, dmrId: 0, noBeep: false, noEco: false, dmo: false,
 		roam: false, aliasTs1: 0, aliasTs2: 0, useLocation: false, lat: 0, lon: 0, sfr: false, sfrA: 0, sfrB: 0,
-		toneBurst: false, acceptBadCrc: false, kind: 0, ...fields,
+		toneBurst: false, acceptBadCrc: false, aniType: 0, aniSend: 0, aniDecode: false, aniId: 0, kind: 0, ...fields,
 	};
 }
 
@@ -274,7 +278,10 @@ export function remove(m, table, items) {
 	m[table] = m[table].filter((x) => !gone.has(x));
 	removeModes(m, table, gone);
 	if (table === "channels") {
-		for (const z of m.zones) z.channels = z.channels.filter((c) => !gone.has(c));
+		for (const z of m.zones) {
+			z.channels = z.channels.filter((c) => !gone.has(c));
+			if (gone.has(z.priority)) z.priority = null;
+		}
 	} else if (table === "contacts") {
 		for (const c of [...m.channels, ...m.vfo]) if (c && gone.has(c.contact)) c.contact = null;
 		for (const l of m.rxLists) l.contacts = l.contacts.filter((c) => !gone.has(c));

@@ -65,6 +65,19 @@ A talk target has three lifetimes.
 A permanent talk target must be a contact in the codeplug. A typed number is used for now only. The radio shows
 "Not a stored contact: for now only".
 
+While a talk target for now is in effect, Home draws the arrow before it inverted (a light arrow on a dark block).
+The name stays normal. **Back** on Home or a channel change ends it.
+
+<img src="../ux/screens/160x120i5/home_talkgroup_for_now.png" width="200" alt="Home with a talkgroup chosen for now">
+
+### Stepping through talkgroups
+
+Set a side key to **Next talkgroup** or **Prev talkgroup** ([Settings > Keys](17-settings.md#keys-key-8)), or set the
+knob's job to **Talkgroup**. Each press or click goes to the next talkgroup for now: the channel's talkgroup, then the
+talkgroups of its RX group list, then round again. The radio shows "Talking to ..." for each, and "Default: ..." back
+on the channel's own talkgroup. A channel without an RX group list, or the VFO, shows "No talkgroup list"; an FM
+channel shows "Talkgroups: DMR only".
+
 ### The talk target picker
 
 Press **Talk target** on a DMR channel (or **\***, **8**). The picker lists, in order:
@@ -118,6 +131,30 @@ The window lasts as long as **Settings > Talk & listen > Reply window** says (0 
 setting is left at its start value, the codeplug's hang time applies. Without a hang time in the codeplug, the window
 lasts 10 s. **Back** on Home ends the
 window ("Reply ended").
+
+## A call PTT doesn't answer
+
+When the radio shows a group call on a talkgroup that **PTT** doesn't go to (a talkgroup of the RX group list, one
+heard with digital monitor, or one not played), the call screen draws the talkgroup line inverted ("Other TG: not
+played" for a call not played). An all call or a private call is
+never inverted. The hint above the signal meter says what to do:
+
+| Hint | When |
+|---|---|
+| Call back: this TG | A key is set to **Call back**. Press it to talk to this talkgroup for now |
+| PTT replies | After the call, the reply window answers it |
+| PTT: TG 3100 | The reply window is 0 s: **PTT** goes to the talk target shown |
+| MON: digital monitor | The call is not played: turn digital monitor on to hear it |
+
+<img src="../ux/screens/160x120i5/rx_group_elsewhere.png" width="200" alt="A call on another talkgroup, with Call back">
+
+On a small screen, the hint shows only when a row above the meter is free.
+
+### Call back
+
+A key set to **Call back** talks for now to the last call heard: during a call, the call playing; a group call's
+talkgroup, a private call's caller. Press it again to go back: when the talk target is already that call's, it goes
+back to the channel's talk target ("Default: TG ...").
 
 ## Calling back later
 
@@ -267,6 +304,8 @@ when it differs from the channel's ("TS2 CC7"). To talk to them, set the channel
   the chips show "DMon". Press it again to turn it off. On an FM channel the same key opens the squelch while you hold it.
 - Or **\***, **6**.
 - Or a key set to **Monitor toggle** in [Settings > Keys](17-settings.md), which does what **\***, **6** does.
+- Or hold a key set to **Monitor (hold)** in [Settings > Keys](17-settings.md): digital monitor is on only while you
+  hold it. A call that started meanwhile plays to its end. If digital monitor was already on, the key leaves it on.
 
 Digital monitor stays on until you turn it off, change the channel or the mode, or press **Back** on Home. A
 [scan](12-scan.md) started with it on keeps it on at every channel. While it

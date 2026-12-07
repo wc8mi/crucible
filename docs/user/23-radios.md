@@ -55,7 +55,7 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | MD-380 | SK1, SK2 |
 | MD-UV380 | SK1, SK2 |
 | DM-32UV | SK1, SK2, and P1, P2 on Home |
-| DB25-D PRO | P3, TONE/T.SEL, the microphone's P4 and P5 |
+| DB25-D PRO | P3, TONE/T.SEL, VOL, the microphone's P4 and P5, and P1, P2 and the microphone's P6 and P7 on Home |
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
 
 OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are. Where the arrows are
@@ -622,6 +622,9 @@ FM receive plays through the same output stage as DMR voice. The volume follows 
 a quiet step 1, the middle step at the usual level, and 12 dB more at the top. Settings > Sound > FM receive level
 adds a boost to FM: 0 to +12 dB in 2 dB steps, **0 dB** by default. Raise it if FM sounds quieter than DMR at the same volume, lower it
 if louder. Untested on a radio.
+
+Settings > Talk & listen > **Mic input** works on FM and on digital channels: each step is about 1 dB at the
+microphone. Lower it if the TX screen shows CLIP or your voice sounds distorted. Untested on a radio.
 
 ### DB25-D PRO power and supply
 

@@ -230,6 +230,16 @@ temporary power level from before the session included, and in the VFO its own l
 mode from a channel with its record kind, that the downlink opens the squelch, and the power cases
 (`test_satellite_from_digital`, `test_satellite_power`).
 
+While the session runs on the channel on view, `radio_view_t.sat_session` is set and `sat_index` names the tracked
+record. The screens show that record's name in place of the channel's (`ui_channel_name`): Home, Large text, the
+selected dual watch pane and the Quick title. A channel named for another mode no longer reads as that mode running.
+`uiFlowTestSatellite` checks each place.
+
+The TX field gives the uplink itself, not its offset from the downlink (a 290 MHz "split" read as a fault, u128):
+Home's frequency line shows the downlink, then the arrow PTT uses and the uplink (`144.9988 →435.0036`), and the
+Quick **TX freq** value is the uplink to the kHz (`435.004`; a tile has no room for the 10 Hz digits). Outside a
+session both show the offset as before (`sb_split`).
+
 ### Scan and dual watch
 
 A scan moves the receiver, so the service refuses a channel while one runs. A Track request first calls
@@ -245,7 +255,9 @@ reply: "Scan stopped for tracking", "Dual watch paused", or "Satellite unavailab
 
 Manual channel and VFO operation remain unchanged when tracking is off. Leaving the Satellite detail screen stops
 tracking and restores the prior channel or VFO frequencies, mode, bandwidth and tones. A temporary screen above it,
-such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking.
+such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking. A key set to
+Satellite (`KEYFN_SATELLITE`, `ui.md` 3.1) goes back down to the detail screen while it is on the stack, and on a
+satellite screen goes Home, which stops tracking as long Back does.
 Restoration waits until an active transmission ends. Starting another satellite replaces the previous tracking session.
 Changing channel/VFO context, starting a scan or hotspot mode during the session, or losing required inputs stops
 the session.

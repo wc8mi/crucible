@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # The Board Registry
 
@@ -208,7 +209,8 @@ without `PIN_LED_RED` or `PIN_LED_GREEN` gets 255 (no LED) for it.
 #### Protected regions
 
 `[[flash.protect]]` lists flash that no tool erases or writes: factory data that can't be made again, the calibration
-first. One table per region:
+first, and calibration of the radio's own that the firmware writes (a power tuning sector), which a restore of an older
+backup or of another radio's must not replace. One table per region:
 
 ```toml
 [[flash.protect]]
@@ -321,6 +323,11 @@ example `ARM_GCC_VERSION`) to a literal other than the pin: take it from `platfo
 
 `make registry` regenerates `tools/rfoundry/rfoundry/registry.json` when a source changed. `make` does too, before
 every build.
+
+From a source tree, rfoundry warns when a source is newer than `registry.json` and the registry it would generate
+differs from it. A newer source with the same registry (a checkout writes files in no set order) gives no warning:
+rfoundry moves `registry.json`'s time up instead, so the check runs once. tools/ci.sh fails its host step on the
+warning.
 
 ## The views
 

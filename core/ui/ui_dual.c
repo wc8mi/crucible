@@ -179,9 +179,10 @@ static uint8_t shown_mode(const channel_t *c)
 {
 	if (!codeplug_kind_built(c->kind) || c->kind == CODEPLUG_KIND_DMR_TRUNK)
 		return c->mode;
-	// The other kinds a build runs: P25 (trunked too), NXDN, YSF and M17
+	// The other kinds a build runs: P25 (trunked too), NXDN, YSF, M17 and D-STAR
 	return c->kind == CODEPLUG_KIND_NXDN ? RADIO_MODE_NXDN : c->kind == CODEPLUG_KIND_YSF ? RADIO_MODE_YSF :
-	       c->kind == CODEPLUG_KIND_M17 ? RADIO_MODE_M17 : RADIO_MODE_P25;
+	       c->kind == CODEPLUG_KIND_M17 ? RADIO_MODE_M17 : c->kind == CODEPLUG_KIND_DSTAR ? RADIO_MODE_DSTAR :
+	       RADIO_MODE_P25;
 }
 
 static void pane_fill(uint8_t i)
@@ -231,7 +232,8 @@ static void pane_fill(uint8_t i)
 	p->bw = ch.bw;
 	p->no_tone = ch.rx_tone.type == TONE_NONE && ch.tx_tone.type == TONE_NONE;
 #endif
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF ||
+	    p->mode == RADIO_MODE_DSTAR)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
@@ -868,19 +870,21 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
 	if (p->mode == RADIO_MODE_M17)
 		return TR(DUAL_VALUE_M17_CALL, "M17 call");
+	if (p->mode == RADIO_MODE_DSTAR)
+		return TR(DUAL_VALUE_DSTAR_CALL, "D-STAR call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
 // "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last (NXDN: the
-// unit ID, "1234 TG 5"). YSF and M17 name the caller by callsign (name): "N1ABC DG-ID 12" on YSF, the callsign alone
-// on M17. P25 and NXDN with the called group's stored contact: "Joe / Law 1", the group's name cut to fit out, with
+// unit ID, "1234 TG 5"). YSF, M17 and D-STAR name the caller by callsign (name): "N1ABC DG-ID 12" on YSF, the
+// callsign alone on M17 and D-STAR. P25 and NXDN with the called group's stored contact: "Joe / Law 1", the group's name cut to fit out, with
 // "Joe" the shorter alternate. Without a caller: what pane p hears ("FM signal")
 static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr, uint32_t src, const char *name,
 			uint32_t dst, bool group, const char *dst_name)
 {
 	sbuf_t b;
 	sb_init(&b, out, len);
-	if (!dmr && (p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17)) {
+	if (!dmr && (p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17 || p->mode == RADIO_MODE_DSTAR)) {
 		if (!name[0]) {
 			sb_str(&b, signal_word(p, dmr));
 		} else if (p->mode == RADIO_MODE_YSF) {
@@ -1246,6 +1250,14 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				x->dst = v->m17.can;
 				str_copy(x->src_name, sizeof x->src_name, v->m17.src);
 				x->heard = (v->m17.flags & RADIO_M17_PLAYED) != 0;
+			}
+#endif
+#if CONFIG_DSTAR
+			if (shown_mode(&v->ch) == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0) {
+				x->src = 0;	// the caller is its callsign
+				x->dst = 0;
+				str_copy(x->src_name, sizeof x->src_name, v->dstar.my);
+				x->heard = (v->dstar.flags & RADIO_DSTAR_PLAYED) != 0;
 			}
 #endif
 #if CONFIG_NXDN

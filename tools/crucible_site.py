@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import boards  # noqa: E402
 import crucible  # noqa: E402
+import voice_pack  # noqa: E402
 
 FORMAT = 'release-index/1'
 SAFE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -438,7 +439,8 @@ def sidecar_digest(text, name):
 
 
 def read_package(zip_path, digest, boards):
-    """The images of one release package: [(board, options, member name, manifest name, manifest dict, bytes...)]."""
+    """One release package: build.json, its images for these boards, and its voice packs ([(entry, bytes)], build.json
+    'voice': each in SHA256SUMS, matching its entry, and a pack the firmware would accept)."""
     data = Path(zip_path).read_bytes()
     if sha256(data) != digest:
         raise SiteError(f'{Path(zip_path).name}: SHA-256 does not match its sidecar')
@@ -470,9 +472,31 @@ def read_package(zip_path, digest, boards):
             manifest = json.loads(files['manifest'][1])
             if manifest.get('board') != entry['board'] or manifest.get('image', {}).get('size') != len(files['image'][1]):
                 raise SiteError(f'{Path(zip_path).name}: {files["manifest"][0]} does not describe its image')
+            # A Crucible variant image (ADR 013 D6): build.json and its manifest must agree; none is the full build
+            # (kf8s's normal images report custom: it sets switches on the make command line)
+            variant = entry.get('variant') or None
+            said = manifest.get('variant') or 'full'
+            if (variant is None and said not in ('full', 'custom')) or (variant is not None and said != variant):
+                raise SiteError(f'{Path(zip_path).name}: {files["manifest"][0]} is variant {manifest.get("variant")!r}, '
+                                f'build.json says {variant or "full"!r}')
             images.append({'board': entry['board'], 'options': dict(entry.get('options') or {}), 'files': files,
-                           'manifest': manifest})
-    return build, images
+                           'manifest': manifest, **({'variant': variant} if variant else {})})
+        packs = []
+        for entry in build.get('voice', []):
+            name = entry.get('file', '')
+            if not (name.startswith('voice/') and SAFE.match(name[6:]) and name.endswith('.cvp')) or name not in z.namelist():
+                raise SiteError(f'{Path(zip_path).name}: voice pack {name!r} missing or unsafe')
+            blob = z.read(name)
+            if sums.get(name) != sha256(blob) or entry.get('sha256') != sha256(blob):
+                raise SiteError(f'{Path(zip_path).name}: {name} does not match SHA256SUMS and build.json')
+            try:
+                info, _ = voice_pack.parse(blob)
+            except voice_pack.PackError as error:
+                raise SiteError(f'{Path(zip_path).name}: {name}: {error}') from None
+            if any(entry.get(k) != info[k] for k in ('lang', 'name', 'version', 'size')):
+                raise SiteError(f'{Path(zip_path).name}: build.json does not describe {name}')
+            packs.append((entry, blob))
+    return build, images, packs
 
 
 def github_releases(repo, cache):
@@ -517,26 +541,37 @@ def local_release(zip_path):
     return {'tag': tag, 'name': tag, 'prerelease': prerelease, 'published': '', 'url': '', 'notes': '', 'zip': path}
 
 
-def write_releases(releases, out, boards, repo, paused=()):
+def write_releases(releases, out, boards, repo, paused=(), variants=()):
     """Copy each release's images for Crucible's radios under out/releases/<tag>/ and write the index. A radio is
     offered the releases whose package holds its image; a paused one ([[paused]]: {id, last}) only those up to last,
-    so no newer release lists it or reads as its update."""
+    so no newer release lists it or reads as its update. A variant image only while crucible.toml [[variants]]
+    (variants: {board, id}) still names it for its board: one taken out of the table is not offered, as a radio taken
+    out of [radios] is not."""
+    known = {(v['board'], v['id']) for v in variants}
     rdir = out / 'releases'
     rdir.mkdir(parents=True, exist_ok=True)
     index = {'format': FORMAT, 'repo': repo, 'releases': []}
+    voice = []			# every release's voice packs, for voice_index
     features = {}		# (tag, image path): the switches its manifest records, for the documentation
     for rel in releases:
         if not SAFE.match(rel['tag']):
             raise SiteError(f'unsafe tag {rel["tag"]!r}')
         side = Path(str(rel['zip']) + '.sha256')
         digest = sidecar_digest(side.read_text(), rel['zip'].name)
-        build, images = read_package(rel['zip'], digest, boards)
+        build, images, packs = read_package(rel['zip'], digest, boards)
         version = build.get('version', '') or rel['tag']
-        images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))]
+        images = [i for i in images if crucible.offered(i['board'], version, pause=list(paused))
+                  and (not i.get('variant') or (i['board'], i['variant']) in known)]
         if not images:
             continue
         folder = rdir / rel['tag']
         folder.mkdir(exist_ok=True)
+        for entry, blob in packs:
+            (folder / 'voice').mkdir(exist_ok=True)
+            (folder / entry['file']).write_bytes(blob)
+            voice.append({k: entry[k] for k in ('lang', 'name', 'version', 'size', 'sha256')}
+                         | {'file': f'{rel["tag"]}/{entry["file"]}', 'release': rel['tag'],
+                            'prerelease': rel['prerelease'], 'published': rel['published']})
         entries = []
         for img in images:
             for name, blob in img['files'].values():
@@ -544,13 +579,47 @@ def write_releases(releases, out, boards, repo, paused=()):
             m = img['manifest']
             features[(rel['tag'], f'{rel["tag"]}/{img["files"]["image"][0]}')] = m.get('features', '')
             entries.append({'board': img['board'], 'options': img['options'],
+                            **({'variant': img['variant']} if img.get('variant') else {}),
                             'image': f'{rel["tag"]}/{img["files"]["image"][0]}',
                             'manifest': f'{rel["tag"]}/{img["files"]["manifest"][0]}',
                             'git': m.get('git', ''), 'git_time': m.get('git_time', 0), 'size': m['image']['size']})
         index['releases'].append({k: rel[k] for k in ('tag', 'name', 'prerelease', 'published', 'url', 'notes')}
                                  | {'version': build.get('version', ''), 'images': entries})
     (rdir / 'index.json').write_text(json.dumps(index, indent=1) + '\n')
+    packs = voice_index(voice)
+    if packs:
+        (rdir / VOICE_INDEX).write_text(json.dumps({'format': VOICE_FORMAT, 'packs': packs}, indent=1) + '\n')
     return index, features
+
+
+# The Voice prompts page's pack list (releases/voice.json, the page's data-packs): one entry for each language and
+# pack name, the newest version any release carries, preferring a full release's copy of that version over a test
+# release's. Files are relative to the list
+VOICE_INDEX = 'voice.json'
+VOICE_FORMAT = 'voice-packs/1'
+
+
+def voice_index(voice):
+    best = {}
+    for p in voice:
+        key = (p['lang'], p['name'])
+        rank = (p['version'], not p['prerelease'], p['published'])
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, p)
+    return [{k: p[k] for k in ('file', 'lang', 'name', 'version', 'size', 'sha256', 'release')}
+            for _, p in sorted(best.values(), key=lambda x: (x[1]['lang'], x[1]['name']))]
+
+
+def offer_packs(out):
+    """Point the Voice prompts page at the release packs, when there are any; else it offers the file picker alone."""
+    if not (out / 'releases' / VOICE_INDEX).exists():
+        return False
+    page = out / VOICE_PAGE
+    text = page.read_text()
+    old = '<section class="wrap section voice-pack" id="voice-pack"'
+    one(re.escape(old), text, 'voice form')
+    page.write_text(text.replace(old, old + f' data-packs="../../releases/{VOICE_INDEX}"', 1))
+    return True
 
 
 def docs(out, project, boards, radios, assets, built, index=None, features=None):
@@ -560,7 +629,7 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
     index = {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image']), ''))
                                           for i in r['images']]) for r in index['releases']]} if index else None
     ctx = crucible_docs.context(project, boards, radios, assets, latest=newest(index), index=index,
-                                update_mode=update_mode())
+                                update_mode=update_mode(), variants=crucible.variants(ROOT))
 
     def page(doc, title, body):
         return shell(doc, project, assets, built, '../', title, body,
@@ -612,7 +681,8 @@ def catalog_words(page, project, extra=None):
 
 
 # The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
-NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('docs/index.html', 'Docs'))
+NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
+       ('docs/index.html', 'Docs'))
 
 
 def nav(root, here=None):
@@ -710,6 +780,28 @@ def satellite_page(tle, project, assets, built):
             + m.group(6) + page[m.end():])
     m = one(r'<section class="wrap section satellite-tle" id="satellite-tle"', page, 'satellite form')
     page = page[:m.end()] + f' data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' + page[m.end():]
+    return page
+
+
+# The Voice prompts page: the shared page (site/templates/voice_pack.html) in Crucible's shell. A pack comes from a
+# file; the page reads it in the browser and sends it to the radio over USB, nothing else
+VOICE_PAGE = 'tools/voice/index.html'
+VOICE_LEAD = ('Load a voice pack into a {name} radio over USB. The radio keeps running and only the changed parts are '
+              'written. The radio needs a {name} build with voice prompts.')
+
+
+def voice_page(voice, project, assets, built):
+    """The shared Voice prompts page in Crucible's shell."""
+    page = catalog_words(voice, project)
+    name = html.escape(project['name'])
+    page = shell(page, project, assets, built, '../../', f'{name} · Voice prompts',
+                 '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
+                 'The pack you choose stays on your computer and goes to the radio only. ', here=VOICE_PAGE)
+    m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
+            page, 'voice page head')
+    page = (page[:m.start()] + m.group(1) + m.group(2) + 'Voice prompts' + m.group(4) + VOICE_LEAD.format(name=name)
+            + m.group(6) + page[m.end():])
+    one(r'<section class="wrap section voice-pack" id="voice-pack"', page, 'voice form')
     return page
 
 
@@ -910,6 +1002,30 @@ def experimental_notes(radios, catalogs=None):
             raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
 
 
+IMAGE_TITLE_KEY = 'flash.image.title.'
+IMAGE_NOTE_KEY = 'flash.image.note.'
+
+
+def image_texts(radios, variants, catalogs=None):
+    """A radio's second images (crucible.toml [[variants]], ADR 013 D6) as radios.json images: [{id, title, note}],
+    for the flasher's Image choice. Each title has its site/i18n key (IMAGE_TITLE_KEY + id) and each note its own
+    (IMAGE_NOTE_KEY + board.id), the English the same as crucible.toml's, in every language; else the build fails."""
+    catalogs = catalogs or {p.stem: json.loads(p.read_text()) for p in (ROOT / 'site' / 'i18n').glob('[a-z][a-z].json')}
+    by_id = {r['id']: r for r in radios}
+    for v in variants:
+        r = by_id.get(v['board'])
+        if r is None:
+            continue
+        for key, english in ((IMAGE_TITLE_KEY + v['id'], v['title']), (IMAGE_NOTE_KEY + f'{v["board"]}.{v["id"]}', v['note'])):
+            if catalogs.get('en', {}).get(key) != english:
+                raise SiteError(f'site/i18n/en.json {key}: must be crucible.toml [[variants]] {v["board"]}:{v["id"]}\'s '
+                                f'{"title" if key.startswith(IMAGE_TITLE_KEY) else "note"}')
+            missing = sorted(lang for lang, cat in catalogs.items() if not cat.get(key))
+            if missing:
+                raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
+        r.setdefault('images', []).append({'id': v['id'], 'title': v['title'], 'note': v['note']})
+
+
 def front_page(template, project, radios, assets, built, news='', news_more=''):
     """Crucible's front page (site/crucible/installer/page.html): the browser gate, the terms, the Install and Update
     doors and the news (the newest posts as HTML; news_more the More button's markup, or empty when every post is shown)."""
@@ -969,6 +1085,8 @@ def build(out, packages, github, site_out=None):
         for r in radios['radios']:
             if r.get('experimental'):
                 r['flash'].pop('notice', None)
+        # second images ([[variants]]): the Image choice of a release install or update, in every language
+        image_texts(radios['radios'], crucible.variants(ROOT))
         # radios the editor reads and writes with no image of ours: a key of their own, which the flasher never reads
         radios['editor'] = crucible.editor_radios(radios['radios'])
         modes = update_mode()
@@ -996,6 +1114,8 @@ def build(out, packages, github, site_out=None):
         (out / 'update.html').write_text(crucible_page(flash, project, assets, built))
         (out / SAT_PAGE).parent.mkdir(parents=True)
         (out / SAT_PAGE).write_text(satellite_page((site / SAT_PAGE).read_text(), project, assets, built))
+        (out / VOICE_PAGE).parent.mkdir(parents=True)
+        (out / VOICE_PAGE).write_text(voice_page((site / VOICE_PAGE).read_text(), project, assets, built))
         (out / EDITOR_PAGE).parent.mkdir(parents=True)
         (out / EDITOR_PAGE).write_text(editor_page((site / 'codeplug' / 'index.html').read_text(), project, assets, built))
         no_upstream_api(out)
@@ -1014,8 +1134,10 @@ def build(out, packages, github, site_out=None):
     releases = [local_release(p) for p in packages]
     if github:
         releases += github_releases(repo_slug, ROOT / 'build' / 'crucible-releases')
-    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT))
+    index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
+                                     crucible.variants(ROOT))
     docs(out, project, boards, radios['radios'], assets, built, index, features)
+    offer_packs(out)
     after_update(out)
     local_links(out)
     return index
@@ -1029,6 +1151,61 @@ def after_update(out):
             raise SiteError(f'{js}: the satellite offer changed (the shared page changed?)')
     if 'data-home=""' not in (out / 'update.html').read_text() or not (out / SAT_PAGE).is_file():
         raise SiteError(f'update.html: the satellite offer does not reach {SAT_PAGE}')
+
+
+def test_voice_packs(d, man):
+    """Release voice packs: copied under releases/<tag>/voice/, one list entry per language and name (the newest
+    version, a full release's copy over a test release's), a tampered pack refused, the page pointed at the list."""
+    clips = voice_pack.say_fixture_clips()
+    def pack(lang, version):
+        return voice_pack.pack_bytes(clips, lang, 'Crucible', version)
+    def release(tag, prerelease, packs, entries=None):
+        f = {'i.bin': b'\x01\x02\x03', 'i.json': json.dumps(man).encode()}
+        f.update({f'voice/{n}': b for n, b in packs.items()})
+        voice = entries if entries is not None else [
+            {'file': f'voice/{n}', 'sha256': sha256(b)} | {k: voice_pack.parse(b)[0][k] for k in ('lang', 'name', 'version', 'size')}
+            for n, b in packs.items()]
+        f['build.json'] = json.dumps({'version': tag, 'prerelease': prerelease, 'voice': voice, 'images': [
+            {'board': 'b1', 'options': {}, 'image': 'i.bin', 'manifest': 'i.json'}]}).encode()
+        f['SHA256SUMS'] = ''.join(f'{sha256(f[n])}  {n}\n' for n in f if n not in ('build.json',)).encode()
+        z = d / f'crucible-{tag}.zip'
+        with zipfile.ZipFile(z, 'w') as zf:
+            for n, b in f.items():
+                zf.writestr(n, b)
+        Path(str(z) + '.sha256').write_text(f'{sha256(z.read_bytes())}  {z.name}\n')
+        return local_release(z)
+    rels = [release('v0.9.0', False, {'en.cvp': pack('en', 1)}), release('v0.10.0', True, {'en.cvp': pack('en', 2), 'es.cvp': pack('es', 1)}),
+            release('v0.10.1', False, {'es.cvp': pack('es', 1)})]
+    out = d / 'vout'
+    write_releases(rels, out, {'b1'}, 'o/r')
+    listed = json.loads((out / 'releases' / VOICE_INDEX).read_text())
+    assert listed['format'] == VOICE_FORMAT
+    assert [(p['lang'], p['version'], p['release'], p['file']) for p in listed['packs']] == [
+        ('en', 2, 'v0.10.0', 'v0.10.0/voice/en.cvp'), ('es', 1, 'v0.10.1', 'v0.10.1/voice/es.cvp')]
+    assert sha256((out / 'releases' / 'v0.10.0' / 'voice' / 'en.cvp').read_bytes()) == listed['packs'][0]['sha256']
+    # the page: pointed at the list when there is one; the file picker alone when not
+    page = out / VOICE_PAGE
+    page.parent.mkdir(parents=True)
+    page.write_text('<section class="wrap section voice-pack" id="voice-pack" hidden>')
+    assert offer_packs(out) and 'id="voice-pack" data-packs="../../releases/voice.json" hidden' in page.read_text()
+    bare = d / 'vbare'
+    write_releases([local_release(d / 'crucible-t-1.zip')], bare, {'b1'}, 'o/r')
+    assert not (bare / 'releases' / VOICE_INDEX).exists() and not offer_packs(bare)
+    # refused: a pack whose bytes are not the ones listed, an unsafe name, a pack the firmware would not accept
+    good = pack('en', 3)
+    entry = {'file': 'voice/en.cvp', 'sha256': sha256(good)} | {k: voice_pack.parse(good)[0][k] for k in ('lang', 'name', 'version', 'size')}
+    cut = good[:-1]
+    for tag, packs, entries in (('v1.0.0', {'en.cvp': good}, [dict(entry, sha256='0' * 64)]),
+                                ('v1.0.1', {'en.cvp': good}, [dict(entry, file='voice/../en.cvp')]),
+                                ('v1.0.2', {'en.cvp': cut}, [dict(entry, sha256=sha256(cut))]),
+                                ('v1.0.3', {'en.cvp': good}, [dict(entry, version=4)])):
+        r = release(tag, False, packs, entries)
+        try:
+            read_package(r['zip'], sha256(r['zip'].read_bytes()), {'b1'})
+        except SiteError:
+            pass
+        else:
+            raise AssertionError(f'{tag}: a bad voice pack accepted')
 
 
 def self_test():
@@ -1067,6 +1244,35 @@ def self_test():
         assert [i['board'] for i in index['releases'][0]['images']] == ['b1'], 'only Crucible boards'
         assert (out / 'releases' / 'crucible-t-1' / 'i.bin').read_bytes() == b'\x01\x02\x03'
         assert index['releases'][0]['images'][0]['options'] == {'POWER': '5w'}
+        assert 'variant' not in index['releases'][0]['images'][0], 'the normal image has no variant key'
+        # a variant image ([[variants]]): build.json and its manifest name it; the normal image may report custom
+        def variant_zip(name, entries):
+            vf = {'i.bin': files['i.bin']}
+            for (fname, said) in entries:
+                vf[fname] = json.dumps(dict(man, variant=said)).encode()
+            vf['build.json'] = json.dumps({'version': 'v', 'images': [
+                {'board': 'b1', 'options': {}, 'image': 'i.bin', 'manifest': fname, **({'variant': v} if v else {})}
+                for (fname, said), v in zip(entries, (None, 'repeater'))]}).encode()
+            vf['SHA256SUMS'] = ''.join(f'{sha256(vf[n])}  {n}\n' for n in vf if n != 'build.json').encode()
+            vz = d / name
+            with zipfile.ZipFile(vz, 'w') as z:
+                for n, blob in vf.items():
+                    z.writestr(n, blob)
+            Path(str(vz) + '.sha256').write_text(f'{sha256(vz.read_bytes())}  {vz.name}\n')
+            return vz
+        vrel = [local_release(variant_zip('crucible-v0.9.1.zip', [('n.json', 'custom'), ('r.json', 'repeater')]))]
+        vix, _ = write_releases(vrel, d / 'vout', {'b1'}, 'o/r', variants=[{'board': 'b1', 'id': 'repeater'}])
+        assert [i.get('variant') for i in vix['releases'][0]['images']] == [None, 'repeater']
+        for other in ([], [{'board': 'b2', 'id': 'repeater'}], [{'board': 'b1', 'id': 'other'}]):
+            vix, _ = write_releases(vrel, d / 'vout2', {'b1'}, 'o/r', variants=other)
+            assert [i.get('variant') for i in vix['releases'][0]['images']] == [None], 'a variant not in [[variants]]'
+        try:
+            write_releases([local_release(variant_zip('crucible-v0.9.2.zip', [('n.json', 'custom'), ('r.json', 'custom')]))],
+                           d / 'vbad', {'b1'}, 'o/r', variants=[{'board': 'b1', 'id': 'repeater'}])
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a variant image whose manifest is not that variant accepted')
         # a paused radio ([[paused]] last 0.5.1): offered from v0.5.1, not from v0.5.2 even when its package has it
         pz = []
         for v in ('v0.5.1', 'v0.5.2'):
@@ -1100,6 +1306,7 @@ def self_test():
             pass
         else:
             raise AssertionError('image not matching SHA256SUMS accepted')
+        test_voice_packs(d, man)
     flash = ('<html><head><title>x</title></head><body class="page-flash" data-root="../" data-home="../">'
              '<header class="site-header">nav</header><main><section class="wrap section page-head">\n<h1>Install</h1>\n'
              '<p class="lead">l</p></section><dialog id="beta-notice">b</dialog>\n<link href="../static/css/x.css?v=1">'
@@ -1140,6 +1347,16 @@ def self_test():
     assert '<h1>Satellites</h1>' in sat and 'eyebrow' not in sat and 'tools/index.html' not in sat and 'site-header' not in sat
     assert f'id="satellite-tle" data-amsat-api="{SAT_API}" data-pe0sat-api="{SAT_PE0SAT_API}"' in sat
     assert not any(a.startswith(('/', 'http')) for a in (SAT_API, SAT_PE0SAT_API))
+    # the voice page: the shared template in Crucible's shell, with Crucible's head
+    vp = ('<html><head><title>x</title></head><body class="page-tools" data-root="../../" data-home="../../">'
+          '<header class="site-header">nav</header><main><section class="wrap section page-head">\n'
+          '<p class="eyebrow"><a href="../../tools/index.html">Tools</a></p>\n<h1>Voice Prompts</h1>\n<p class="lead">l</p>'
+          '</section><section class="wrap section voice-pack" id="voice-pack"></section>'
+          '</main><footer class="site-footer">f</footer><script type="application/json" id="i18n">{"b": "RadioFoundry"}</script>'
+          '<script type="module" src="../../static/js/voicetool.js?v=1"></script></body></html>')
+    vpage = voice_page(vp, proj, '1', 'v')
+    assert '<h1>Voice prompts</h1>' in vpage and 'eyebrow' not in vpage and 'site-header' not in vpage and CSP in vpage
+    assert f'href="../../{VOICE_PAGE}" aria-current="page"' in vpage and '"Crucible"' in vpage
     # the channel editor: the shared page in Crucible's shell, set for every Crucible radio, with no update offer and
     # no RadioID API; tom-select's stylesheet survives the new head
     ed = ('<html><head><title>x</title><link rel="stylesheet" href="../static/vendor/tom-select/tom-select.default.css"></head>'
@@ -1285,9 +1502,11 @@ def self_test():
             assert not re.search(banned, x, re.I) and len(x.split()) <= 25, f'front page: {x}'
     assert f'href="{SAT_PAGE}"' in home, 'the front page links the satellite page'
     assert f'href="{EDITOR_PAGE}"' in home, 'the front page links the channel editor'
+    assert f'href="{VOICE_PAGE}"' in home, 'the front page links the voice page'
     assert 'href="update.html#backup"' in home and 'href="update.html#restore"' in home, 'the front page links backup and restore'
     assert not re.search(banned, EDITOR_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(EDITOR_LEAD))
     assert not re.search(banned, SAT_LEAD, re.I)
+    assert not re.search(banned, VOICE_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(VOICE_LEAD))
     for v in [*WORDS.values(), *(w for p in CARD_PAGE.values() for w in p.values())]:
         assert not re.search(banned, v, re.I), v
         assert all(len(x.split()) <= 25 for x in sentences(v)), f'too long: {v}'
@@ -1307,6 +1526,20 @@ def self_test():
     assert 'radio-flag' not in front, 'only a paused or experimental radio is marked'
     cats = {'en': {EXPERIMENTAL_KEY + 'e': 'Hiss.'}, 'es': {EXPERIMENTAL_KEY + 'e': 'Siseo.'}}
     experimental_notes([{'id': 'e', 'experimental': {'note': 'Hiss.'}}, {'id': 'a'}], cats)
+    # a second image's title and note, from crucible.toml, in every language
+    icats = {lang: {'flash.image.title.rep': 'Rep', 'flash.image.note.e.rep': 'For a repeater.'} for lang in ('en', 'es')}
+    rads = [{'id': 'e'}, {'id': 'a'}]
+    image_texts(rads, [{'id': 'rep', 'board': 'e', 'title': 'Rep', 'note': 'For a repeater.'},
+                       {'id': 'rep', 'board': 'gone', 'title': 'Rep', 'note': 'x'}], icats)
+    assert rads == [{'id': 'e', 'images': [{'id': 'rep', 'title': 'Rep', 'note': 'For a repeater.'}]}, {'id': 'a'}]
+    for bad in ({'en': dict(icats['en'], **{'flash.image.note.e.rep': 'Old.'}), 'es': icats['es']},
+                {'en': icats['en'], 'es': {'flash.image.title.rep': 'Rep'}}):
+        try:
+            image_texts([{'id': 'e'}], [{'id': 'rep', 'board': 'e', 'title': 'Rep', 'note': 'For a repeater.'}], bad)
+        except SiteError:
+            pass
+        else:
+            raise AssertionError('a stale or missing image text accepted: %s' % bad)
     for bad in ({'en': {}, 'es': cats['es']}, {'en': {EXPERIMENTAL_KEY + 'e': 'Old.'}, 'es': cats['es']},
                 {'en': cats['en'], 'es': {}}):
         try:
@@ -1364,7 +1597,7 @@ def self_test():
         raise AssertionError('a title over 10 words after the radio name passed')
     front = front_page('{{news}}|{{news_more}}', proj, radios, '1', 'v', item, '<button>')
     assert front == item + '|<button>'
-    print('crucible site: package checks, index, page shell, front page, news checks passed')
+    print('crucible site: package checks, index, voice packs, page shell, front page, news checks passed')
 
 
 def main():
