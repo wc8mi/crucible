@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Bringing the original firmware's channels over at the end of an install (docs/dev/web-flasher.md "Channels after
 // an install"). A radio installed from its stock firmware still holds the stock codeplug in its memory chip, in a
 // layout RadioFoundry does not read, so the radio would start without channels. The install converts it into the
@@ -104,7 +105,8 @@ export function checkMigration(sectors, readBack, want) {
 export function convertPagedStock(bytes) {
 	if (!bytes || detectPaged(bytes) !== DM32_STOCK) return null;
 	const m = empty();
-	const { counts, notes } = importPaged(m, bytes);
+	// Continuation reads are only for file import until a known stock codeplug has been compared.
+	const { counts, notes } = importPaged(m, bytes, { continuation: false });
 	return { image: encode(m), counts, notes };
 }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Codeplug files for the editor: what a file holds and the image in it (a codeplug image, a radio backup bundle, the
 // USB network codeplug.bin), and the draft the page keeps in the browser between visits. A file in another layout (a
 // stock TYT-family codeplug, docs/spec/codeplug-stock-tyt.md, or a stock DM-32UV one, dm32-stock-codeplug.md) is
@@ -46,11 +47,11 @@ export function imageFrom(bytes) {
 //     model (on a blank image), image its encoding; notes are {code, n} with qdmr.js's note codes
 //   {kind: "foreign", format, board}: a layout the editor can't read ("tyt-uv380-rdt" or "unknown")
 export function fromBytes(bytes, board = null) {
-	const { layout } = classify(bytes);
+	const { layout } = classify(bytes, { dm32Continuation: true });
 	if (layout === "openfw" || layout === "blank") return { kind: "image", image: imageFrom(bytes), board };
 	if (STOCK[layout] || layout === DM32_STOCK) {
 		const model = empty();
-		const { counts, notes } = STOCK[layout] ? importStock(model, bytes, layout) : importDm32(model, bytes);
+		const { counts, notes } = STOCK[layout] ? importStock(model, bytes, layout) : importDm32(model, bytes, { continuation: true });
 		return { kind: "converted", from: layout, model, image: encode(model), counts, notes, board };
 	}
 	return { kind: "foreign", format: layout, board };
