@@ -53,4 +53,12 @@
 #define CFG_TUD_CDC_RX_EPSIZE		64
 #define CFG_TUD_CDC_TX_EPSIZE		64
 
+// TinyUSB queues OUT only with room for a full packet and limits FIFO depth to 32768 bytes.
+#if CFG_TUD_CDC_RX_BUFSIZE < CFG_TUD_CDC_RX_EPSIZE || CFG_TUD_CDC_RX_BUFSIZE > 32768
+#error USB CDC RX FIFO must hold one endpoint packet and be at most 32768 bytes
+#endif
+#if CFG_TUD_CDC_TX_BUFSIZE < 1 || CFG_TUD_CDC_TX_BUFSIZE > 32768
+#error USB CDC TX FIFO must be between 1 and 32768 bytes
+#endif
+
 #endif
