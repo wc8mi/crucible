@@ -121,7 +121,8 @@ test("NXDN CSV columns: RX and TX RAN, the scrambler key and TX read back unchan
 
 test("NXDN CSV: a blank TX RAN is the RX RAN's default, a changed RX RAN takes a default TX RAN along", () => {
 	const m = empty();
-	const r = importTable(m, "Name,Mode,RX Frequency,RX RAN,TX RAN\nA,NXDN,451.25,9,\nB,NXDN,451.25,0,\nC,NXDN,451.25,9,4\n");
+	const r = importTable(m, "Name,Mode,RX Frequency,TX Frequency,RX RAN,TX RAN\n" +
+		"A,NXDN,451.25,451.25,9,\nB,NXDN,451.25,451.25,0,\nC,NXDN,451.25,451.25,9,4\n");
 	assert.deepEqual(r.problems, []);
 	assert.deepEqual(m.channels.map((c) => [c.params.rxRan, c.params.txRan]), [[9, 9], [0, 1], [9, 4]]);
 	// TX RAN before RX RAN in the file: the blank still follows the row's RX RAN
@@ -146,7 +147,7 @@ test("NXDN CSV: Scrambler TX No sends in the clear, Yes needs a key ID; values o
 	assert.equal(p("Same").txKeyId, 3);
 	// the key must be one of the channel's system: the editor says so
 	assert.ok(validate(m).some((x) => x.code === "nxdn_missing_tx_key" && x.item === m.channels[2]));
-	const bad = importTable(empty(), "Name,Mode,RX Frequency,NXDN Scrambler Key ID\nA,FM,146.52,3\n");
+	const bad = importTable(empty(), "Name,Mode,RX Frequency,TX Frequency,NXDN Scrambler Key ID\nA,FM,146.52,146.52,3\n");
 	assert.deepEqual(bad.problems.map((x) => [x.code, x.params]), [["not_mode", { mode: "NXDN" }]]);
 });
 
@@ -297,8 +298,8 @@ test("D-STAR channels in a file: UR, RPT1, RPT2 columns, the source fork's names
 	assert.deepEqual(importTable(back, text).problems, []);
 	assert.deepEqual(back.channels.filter((x) => x.kind === 9).map((x) => x.params), [c.params]);
 	const f = empty();
-	const res = importTable(f, "Name,Mode,RX Frequency,D-STAR URCALL,RPT1,RPT2\n" +
-		"A,D-STAR,145.67,CQCQCQ,,\nB,D-STAR,145.67,CQ&,N0ABC,N0ABC G\nC,FM,146.52,E,,\n");
+	const res = importTable(f, "Name,Mode,RX Frequency,TX Frequency,D-STAR URCALL,RPT1,RPT2\n" +
+		"A,D-STAR,145.67,145.67,CQCQCQ,,\nB,D-STAR,145.67,145.67,CQ&,N0ABC,N0ABC G\nC,FM,146.52,146.52,E,,\n");
 	assert.deepEqual(res.problems.map((p) => [p.row, p.column, p.code]), [
 		[3, "D-STAR UR", "dstar_ur"], [3, "D-STAR RPT1", "dstar_rpt"], [4, "D-STAR UR", "not_dstar"],
 	]);

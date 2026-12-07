@@ -475,6 +475,9 @@ hold), or change the power with **\***, **1**.
 For **Settings > Talk & listen > Mic test**, unplug the programming cable at the radio. The plug disconnects the
 built-in microphone.
 
+The cable shares a line with **PTT**. If cable noise delays a press, let the serial traffic finish or unplug the cable
+at the radio before pressing again.
+
 ### DM-32UV power levels
 
 Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
@@ -606,7 +609,8 @@ aren't decoded yet, so there are no number keys.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
-unplugging the microphone, since the plug's contacts can key the radio as they slide in or out.
+unplugging the microphone, since the plug's contacts can key the radio as they slide in or out. On microphones whose
+PTT shares the serial line, cable noise can delay a press until the line settles.
 
 A press of **VOL/SQL** changes the front knob's job on Home: Channel, then Volume, then Zone, with "Knob: Channels",
 "Knob: Volume" or "Knob: Zones" on the screen. Settings > Keys > Knob sticky sets whether the job stays
@@ -922,7 +926,8 @@ and GT36D. Boot and the debug link run over the programming cable; two-way FM an
 | Board name | `dm36` |
 
 The DM-36 and the DM-32UV share the cable and the loader. The installer checks the connected radio and stops before
-writing when it is not the one picked.
+writing when it is not the one picked. Both radios use the same cable and PTT input rules. See
+[DM-32UV keys](#dm-32uv-keys).
 
 ### DM-36 P25 receive audio
 

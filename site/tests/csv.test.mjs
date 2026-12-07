@@ -14,6 +14,10 @@ import { decode, encode, empty, newChannel, newContact } from "../static/js/code
 import { channelAddr } from "../static/js/codeplug/records.js";
 import { parse, stringify, detect, exportTable, importTable, exportAll, importAll, ORDER } from "../static/js/codeplug/csv.js";
 import { setKind, newSystem } from "../static/js/codeplug/channelmodes.js";
+import { extensions } from "../static/js/editor/extensions.js";
+import "../static/js/editor/csvpart.js";
+import { openFile } from "../static/js/editor/files.js";
+import { zip } from "../static/js/flasher/zip.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const sim = () => decode(CodeplugImage.from(new Uint8Array(readFileSync(join(DIR, "codeplug_sim.bin"))).slice(0, CODEPLUG_SPAN)));
@@ -70,12 +74,12 @@ test("all tables into a blank codeplug give the same records", () => {
 
 test("CSV: the Squelch column carries always open (22); a CSV without the column leaves each channel's squelch", () => {
 	const m = empty();
-	let r = importTable(m, "Name,RX Frequency,Squelch\nMonitor,146.52,22\nQuiet,146.55,8\n", "channels");
+	let r = importTable(m, "Name,RX Frequency,TX Frequency,Squelch\nMonitor,146.52,146.52,22\nQuiet,146.55,146.55,8\n", "channels");
 	assert.deepEqual(r.problems, []);
 	assert.equal(m.channels[0].squelch, 22);
 	const [head, row] = parse(exportTable(m, "channels"));
 	assert.equal(row[head.indexOf("Squelch")], "22");
-	r = importTable(m, "Name,RX Frequency\nMonitor,146.52\nQuiet,146.55\nNew,146.58\n", "channels");
+	r = importTable(m, "Name,RX Frequency,TX Frequency\nMonitor,146.52,146.52\nQuiet,146.55,146.55\nNew,146.58,146.58\n", "channels");
 	assert.deepEqual(r.problems, []);
 	assert.deepEqual(m.channels.map((c) => [c.name, c.squelch]), [["Monitor", 22], ["Quiet", 8], ["New", 0]]);
 	r = importTable(m, "Name,RX Frequency,Squelch\nMonitor,146.52,23\n", "channels");
@@ -132,6 +136,58 @@ test("a partial file changes only its columns", () => {
 	assert.equal(ch.txHz, 449000000);
 	assert.equal(ch.rxTone, "100.0");
 	assert.equal(ch.power, 9);
+	const badTx = importTable(m, "Name,RX,TX\nRpt,444.2,garbage\n");
+	assert.deepEqual(badTx.problems.map((p) => [p.code, p.txRxOnly]), [["bad_freq", undefined]]);
+	assert.deepEqual([ch.rxHz, ch.txHz, ch.rxOnly], [444200000, 449000000, false]);
+});
+
+test("new CSV channels need a usable explicit TX frequency to transmit, including through ZIP and binary saves", async () => {
+	const view = (m) => m.channels.map((c) => [c.name, c.rxHz, c.txHz, c.kind ? !c.tagTx : c.rxOnly]);
+	const single = empty();
+	const result = importTable(single, "Name,Mode,RX,RX Only\nMissing,FM,145.5,No\n");
+	assert.deepEqual(result.problems.map(({ row, column, code }) => [row, column, code]), [[2, "TX Frequency (MHz)", "tx_rx_only"]]);
+	assert.deepEqual(view(single), [["Missing", 145500000, 145500000, true]]);
+
+	const text = "Name,Mode,RX,TX Freq,RX Only\nBlank,DMR,438.1,,No\nBad,YSF,145.6,garbage,No\n" +
+		"Short,FM,146.4\nSplit,DMR,438.5,433.5,No\nSimplex,YSF,145.7,145.7,No\nListen,YSF,145.8,145.8,Yes\n";
+	const file = await openFile("tables.zip", await zip([{ name: "channels.csv", data: text }]));
+	assert.equal(file.kind, "csv-set");
+	const model = empty();
+	const { results: [channels] } = importAll(model, file.files);
+	assert.deepEqual(channels.problems.map(({ row, column, code, txRxOnly }) => [row, column, code, txRxOnly]),
+		[2, 3, 4].map((row) => [row, "TX Frequency (MHz)", "bad_freq", true]));
+	const expected = [
+		["Blank", 438100000, 438100000, true], ["Bad", 145600000, 145600000, true], ["Short", 146400000, 146400000, true],
+		["Split", 438500000, 433500000, false], ["Simplex", 145700000, 145700000, false], ["Listen", 145800000, 145800000, true],
+	];
+	assert.deepEqual(view(model), expected);
+	const copied = empty();
+	assert.deepEqual(importTable(copied, exportTable(model, "channels")).problems, []);
+	assert.deepEqual(view(copied), expected);
+	assert.deepEqual(view(decode(encode(copied))), expected);
+});
+
+test("a second channel table in one import cannot enable TX on a new row without supplying a frequency", () => {
+	const m = empty();
+	const first = { name: "channels.csv", text: "Name,Mode,RX\nLocal,YSF,145.6\n" };
+	const second = { name: "other.csv", text: "Name,Mode,RX,RX Only\nLocal,YSF,145.7,No\n" };
+	importAll(m, [first, second]);
+	assert.deepEqual(m.channels.map((c) => [c.rxHz, c.txHz, c.tagTx]), [[145700000, 145700000, false]]);
+	second.text = "Name,Mode,RX,TX,RX Only\nLocal,YSF,145.7,145.1,No\n";
+	const withTx = empty();
+	importAll(withTx, [first, second]);
+	assert.deepEqual(withTx.channels.map((c) => [c.rxHz, c.txHz, c.tagTx]), [[145700000, 145100000, true]]);
+});
+
+test("the CSV import report shows the invalid frequency and receive-only result on one row", async () => {
+	const td = [];
+	const api = {
+		model: empty(), t: (key) => key, say: () => {}, dialog: () => {},
+		change: (_label, update) => update(),
+		h: (tag, _attrs, ...children) => { if (tag === "td") td.push(children.join("")); },
+	};
+	await extensions.openText({ kind: "csv", text: "Name,RX,TX\nCalling,145.5,garbage\n" }, "channels.csv", api);
+	assert.deepEqual(td, ["2", "TX Frequency (MHz)", "editor.csv.err.bad_freq editor.csv.err.tx_rx_only"]);
 });
 
 test("references by name, '#n' for duplicate names, and problems for unknown ones", () => {
@@ -283,8 +339,8 @@ test("M17 channels in a file: their columns, BROADCAST as ALL, other tools' name
 	assert.deepEqual(importTable(blank, text).problems, []);
 	assert.deepEqual(blank.channels.filter((x) => x.kind === 7).map((x) => x.params), [{ can: 4, hearAny: true, dest: "M17-M17 A" }]);
 	const f = empty();
-	const r = importTable(f, "Name,Mode,RX Frequency,CAN,Destination,Hear Every CAN\n" +
-		"A,M17,433.475,2,all,No\nB,M17,433.475,16,W1AW&,\nC,FM,146.52,3,,\n");
+	const r = importTable(f, "Name,Mode,RX Frequency,TX Frequency,CAN,Destination,Hear Every CAN\n" +
+		"A,M17,433.475,433.475,2,all,No\nB,M17,433.475,433.475,16,W1AW&,\nC,FM,146.52,146.52,3,,\n");
 	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code]), [
 		[3, "M17 CAN", "range"], [3, "M17 Destination", "m17_dest"], [4, "M17 CAN", "not_m17"],
 	]);
@@ -295,8 +351,8 @@ test("M17 channels in a file: their columns, BROADCAST as ALL, other tools' name
 
 test("YSF values a channel can't take are problems naming row and column; the row is kept", () => {
 	const m = empty();
-	const r = importTable(m, "Name,Mode,RX Frequency,YSF Voice Mode,YSF Deviation,YSF TX DG-ID\n" +
-		"A,FM,146.52,VW,,\nB,YSF,145.6,Turbo,Medium,100\n");
+	const r = importTable(m, "Name,Mode,RX Frequency,TX Frequency,YSF Voice Mode,YSF Deviation,YSF TX DG-ID\n" +
+		"A,FM,146.52,146.52,VW,,\nB,YSF,145.6,145.6,Turbo,Medium,100\n");
 	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, !!p.skipped]), [
 		[2, "YSF Voice Mode", "not_ysf", false],
 		[3, "YSF Voice Mode", "bad_value", false],
@@ -317,7 +373,7 @@ test("YSF values a channel can't take are problems naming row and column; the ro
 
 test("a new channel whose Mode can't be used is skipped, not saved as FM; an existing one keeps its mode", () => {
 	const m = empty();
-	const r = importTable(m, "Name,Mode,RX Frequency\nX,TETRA,145.6\nY,,145.7\nZ,DMR,438.5\n");
+	const r = importTable(m, "Name,Mode,RX Frequency,TX Frequency\nX,TETRA,145.6,145.6\nY,,145.7,145.7\nZ,DMR,438.5,438.5\n");
 	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, !!p.skipped]), [[2, "Mode", "bad_value", true]]);
 	assert.deepEqual(m.channels.map((c) => [c.name, c.kind || 0, c.mode]), [["Y", 0, "fm"], ["Z", 0, "dmr"]]);
 	// the same word on a channel the codeplug has: reported, the channel stays as it was
@@ -379,17 +435,17 @@ test("FM signaling ID: record layout, CSV round trip, the other modes keep their
 	assert.equal(n.channels[1].aniType, 0);
 	// typed by hand: the words in any case, the ID in hex; a blank cell keeps the value
 	const typed = empty();
-	const ok = importTable(typed, "Name,RX Frequency (MHz),ID Type,Send ID,MDC ID\nA,155.475,mdc-1200,start,beef\nB,155.475,,,\n");
+	const ok = importTable(typed, "Name,RX Frequency,TX Frequency,ID Type,Send ID,MDC ID\nA,155.475,155.475,mdc-1200,start,beef\nB,155.475,155.475,,,\n");
 	assert.deepEqual(ok.problems, []);
 	// decode alone: a channel that only listens for IDs needs none of its own
 	const listen = empty();
-	assert.deepEqual(importTable(listen, "Name,RX Frequency (MHz),ID Type,Decode ID\nL,155.475,MDC-1200,yes\n").problems, []);
+	assert.deepEqual(importTable(listen, "Name,RX Frequency,TX Frequency,ID Type,Decode ID\nL,155.475,155.475,MDC-1200,yes\n").problems, []);
 	assert.deepEqual([listen.channels[0].aniType, listen.channels[0].aniDecode, listen.channels[0].aniSend, listen.channels[0].aniId], [1, true, 0, 0]);
 	const { encodeChannel: enc, blankChannel: blank } = await import("../static/js/codeplug/records.js");
 	assert.equal(enc(listen.channels[0], blank())[0x27], 0xC1);
 	assert.deepEqual([typed.channels[0].aniType, typed.channels[0].aniSend, typed.channels[0].aniId], [1, 1, 0xBEEF]);
 	assert.equal(typed.channels[1].aniType, 0);
-	const bad = importTable(empty(), "Name,RX Frequency (MHz),ID Type,MDC ID\nX,155.475,five-tone,12345\n");
+	const bad = importTable(empty(), "Name,RX Frequency,TX Frequency,ID Type,MDC ID\nX,155.475,155.475,five-tone,12345\n");
 	assert.deepEqual(bad.problems.map((p) => p.code).sort(), ["bad_value", "range"]);
 });
 
