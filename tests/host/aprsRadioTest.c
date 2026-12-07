@@ -132,9 +132,20 @@ static bool r_tone(uint16_t hz)
 	hw.tone_hz = hz;
 	return true;
 }
+#if CONFIG_MDC1200 && CONFIG_DTMF
+static bool r_dtmf(char digit)
+{
+	(void)digit;
+	return true;
+}
+#endif
+
 static hal_radio_t fake_radio = {	// not const: test_mute gives it speaker_mute
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
 	.audio = r_audio, .tx_tone = r_tone,
+#if CONFIG_MDC1200 && CONFIG_DTMF
+	.tx_dtmf = r_dtmf,
+#endif
 };
 
 static void p_led(uint8_t which, bool on) { (void)which; (void)on; }
@@ -2575,6 +2586,33 @@ static void test_mdc_roger(void)
 	radio_sm_set_settings(&sm, &s, now);
 }
 
+#if CONFIG_DTMF
+static void test_mdc_dtmf_handoff(void)
+{
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(25);
+	req(RREQ_DTMF, '5' | 0x100);
+	CHECK(!sm.view.dtmf_ready && sm.view.dtmf == 0);
+	req(RREQ_DTMF, '5');
+	req(RREQ_PTT, 0);
+
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.afsk_busy);
+	req(RREQ_DTMF, '7' | 0x100);
+	CHECK(!sm.view.dtmf_ready && sm.view.dtmf == 0);
+	req(RREQ_DTMF, '7');
+	run(300);
+	CHECK(!hw.afsk_busy && sm.view.dtmf_ready);
+	req(RREQ_DTMF, '8' | 0x100);
+	CHECK(sm.view.dtmf == '8');
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.dtmf == 0);
+}
+#endif
+
 static void test_mdc_ptt_id(void)
 {
 	// A channel without an ID type: PTT sends nothing
@@ -2898,6 +2936,9 @@ int main(void)
 {
 #if CONFIG_MDC1200
 	test_mdc_ptt_id();
+#if CONFIG_DTMF
+	test_mdc_dtmf_handoff();
+#endif
 	test_mdc_radio_wide();
 	test_mdc_roger();
 #if CONFIG_APRS_RX

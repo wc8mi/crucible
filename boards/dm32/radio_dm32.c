@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Copyright (c) 2026 lyra XE1POC (changes)
+// Copyright (c) 2026 Henri Lavikainen OH6HL (DTMF microphone diversion)
 // DM-32UV radio: FD6818 RF transceiver (bit-banged), the HR_C7000 baseband for FM and DMR, LNA / PA selects and the
 // PA drive on DAC channel B (docs/spec/hardware-dm32.md 3.8, 8, 9, 11.3; modem-hrc7000.md 4, 5.1, 8).
 //
@@ -17,6 +18,7 @@
 #include "platform.h"
 #include "hal_vocoder.h"
 #include "hal_time.h"
+#include "hal_dtmf.h"
 #include "rf/fd6818/fd6818.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "fm_rx_audio.h"
@@ -168,6 +170,40 @@ static bool afsk_tx;		// APRS tones play through the prompt FIFO into the modula
 #endif
 #ifndef BOARD_FM_AF_GATED
 #define BOARD_FM_AF_GATED	0
+#endif
+
+#if CONFIG_DTMF && !BOARD_PATH_PIN_BY_MODE
+static bool dtmf_mic_active;
+static bool fm_signal_adc_was_muted;
+
+// Route the analog mic to the muted codec until both signalling sources have finished. The DAC carries
+// generated audio and is owned separately.
+static void fm_signal_mic_route(bool was_active)
+{
+	bool active = dtmf_mic_active || afsk_tx;
+	if (active == was_active) {
+		return;
+	}
+	uint8_t adc = hrc7000_codec_rd(&modem, C7_CODEC_CR_ADC);
+	if (active) {
+		fm_signal_adc_was_muted = (adc & 0x80u) != 0;
+		hrc7000_codec_wr(&modem, C7_CODEC_CR_ADC, adc | 0x80u);
+		hrc_pin_write(PIN_MIC_PATH, false);
+	} else {
+		if (mode == RADIO_MODE_FM) {
+			hrc_pin_write(PIN_MIC_PATH, true);
+		}
+		hrc7000_codec_wr(&modem, C7_CODEC_CR_ADC,
+			fm_signal_adc_was_muted ? (adc | 0x80u) : (adc & 0x7Fu));
+	}
+}
+
+static void dtmf_mic_route(bool on)
+{
+	bool was_active = dtmf_mic_active || afsk_tx;
+	dtmf_mic_active = on;
+	fm_signal_mic_route(was_active);
+}
 #endif
 
 // A PCM callback may write the FM output only after RF setup has finished.
@@ -773,6 +809,9 @@ static void tx_end(bool keep)
 	if (mode == RADIO_MODE_FM) {
 		hrc7000_fm_idle(&modem);
 	}
+#if CONFIG_DTMF && !BOARD_PATH_PIN_BY_MODE
+	dtmf_mic_route(false);
+#endif
 	transmitting = false;
 	ring_play();
 	if (have_rx) {
@@ -860,7 +899,22 @@ static bool tx_dtmf(char digit)
 	if (!transmitting || mode != RADIO_MODE_FM) {
 		return false;
 	}
+#if BOARD_PATH_PIN_BY_MODE
 	return hrc7000_tx_dtmf(&modem, digit, hrc7000_dtmf_dev(tx_hz, tx_wide));
+#else
+	uint16_t low = 0, high = 0;
+	if (digit != 0 && !dtmf_pair(digit, &low, &high)) {
+		return false;
+	}
+	if (digit != 0) {
+		dtmf_mic_route(true);
+	}
+	hrc7000_tx_pair(&modem, low, high, hrc7000_dtmf_dev(tx_hz, tx_wide));
+	if (digit == 0) {
+		dtmf_mic_route(false);
+	}
+	return true;
+#endif
 }
 #endif
 
@@ -1106,11 +1160,20 @@ static bool afsk_tx_route(bool on)
 	if (on && (!transmitting || mode != RADIO_MODE_FM)) {
 		return false;
 	}
+#if CONFIG_DTMF && !BOARD_PATH_PIN_BY_MODE
+	bool was_active = dtmf_mic_active || afsk_tx;
+	afsk_tx = on;
+	fm_signal_mic_route(was_active);
+	// The prompt FIFO uses the DAC. Keep the AFSK path's line-out enable.
+	uint8_t dac = hrc7000_codec_rd(&modem, C7_CODEC_CR_DAC);
+	hrc7000_codec_wr(&modem, C7_CODEC_CR_DAC, dac & 0x7Fu);
+#else
 	afsk_tx = on;
 	hrc7000_codec_mute(&modem, on, false);
 	if (!BOARD_PATH_PIN_BY_MODE) {
 		hrc_pin_write(PIN_MIC_PATH, !on);
 	}
+#endif
 	ring_play();
 	return true;
 }

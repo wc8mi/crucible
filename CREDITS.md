@@ -11,6 +11,7 @@ wrote it, and this page names each project Crucible builds on or takes code from
 
 | Project | Authors | License | What Crucible uses |
 |---|---|---|---|
+| [DM32-nxdn-p25 `b5a52b9c7`](https://github.com/donttellmeimcute/DM32-nxdn-p25/commit/b5a52b9c7bae43a1b80dd443ffe2851c57d852f2) | Henri Lavikainen OH6HL | GPL-3.0-or-later ([LICENSE](LICENSE)) | Divert the analog FM microphone during DTMF, adapted to preserve mode-selected routing and share microphone mute with AFSK. |
 | [RadioFoundry #1506](https://github.com/RadioFoundry/RadioFoundry/pull/1506) | evilgenius79 | MIT ([LICENSE-MIT](LICENSE-MIT)) | Native CSV transmit-frequency fallback. Crucible requires a usable explicit TX frequency for new channels and applies receive-only to conventional records and channel tags. |
 | [RadioFoundry](https://github.com/radiofoundry/radiofoundry) | The RadioFoundry Authors ([AUTHORS](AUTHORS), [CONTRIBUTORS](CONTRIBUTORS)) | MIT ([LICENSE-MIT](LICENSE-MIT)) | The whole base: core, drivers, platforms, boards, site, tools. Merged from `upstream/main` |
 | [RadioFoundry pull request #1432](https://github.com/radiofoundry/radiofoundry/pull/1432) | insideTheFlux, as The RadioFoundry Authors | MIT ([LICENSE-MIT](LICENSE-MIT)) | Keep the idle FM receiver awake while its RX tone is pending, adapted in `radio_sm.c` for Crucible's saver and squelch paths |

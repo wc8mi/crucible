@@ -661,8 +661,8 @@ keys send nothing (`input_set_dtmf_block`, from the UI's key lock). On DMR the d
 # keep their usual meaning.
 
 **Accepted** only while `dtmf_ready`: state TX on an FM channel, PTT held (the radio's key or the host's), no roger
-beep or 1750 Hz burst on the air, no host audio (USRP), not a hotspot, and a board with `tx_dtmf`. Anything else is
-ignored, never queued. PTT release and the time-out end a digit still sounding before the roger beep and the DCS
+beep or 1750 Hz burst on the air, no pending or active MDC-1200 PTT ID, no host audio (USRP), not a hotspot, and a
+board with `tx_dtmf`. A digit pressed during the leading ID delay or burst is ignored and must be pressed again. PTT release and the time-out end a digit still sounding before the roger beep and the DCS
 turn-off tail (3.3a) start, so a digit never sounds over either; PTT is up during the tail, so keys send nothing then.
 
 **Timing** (radio core, every poll):

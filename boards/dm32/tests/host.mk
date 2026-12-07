@@ -43,3 +43,17 @@ run-boards:: dm32PaTuneTest dm32PaTuneTestCap dm32PaTuneTestBench dm32PaTuneTest
 	./dm32PaTuneTestCap
 	./dm32PaTuneTestBench
 	./dm32PaTuneTestOff
+
+# Exercise FM signal routing with both analog-mic switch policies. LTO discards unused target hardware.
+FM_SIGNAL_TEST := $(HERE)fmSignalRouteTest.c $(HERE)../radio_dm32.c $(HERE)../audio_route.h $(HERE)../pins.h \
+	$(HERE)../../dm36/pins.h $(ROOT)/hal/hal_dtmf.h $(ROOT)/drivers/modem/hrc7000/hrc7000.h
+FM_SIGNAL_LD := $(if $(and $(findstring clang,$(CC)),$(filter Linux,$(shell uname -s)),$(shell command -v ld.lld)),-fuse-ld=lld)
+FM_SIGNAL_WARN := $(if $(findstring clang,$(shell $(CC) --version 2>/dev/null)),-Wno-asm-operand-widths)
+TESTS += fmSignalRouteTest fmSignalModeRouteTest
+fmSignalRouteTest fmSignalModeRouteTest: $(FM_SIGNAL_TEST)
+	$(CC) $(CFLAGS) -U__attribute__ $(FM_SIGNAL_WARN) -O2 -flto $(FM_SIGNAL_LD) \
+		$(if $(filter fmSignalModeRouteTest,$@),-I$(ROOT)/boards/dm36) -I$(ROOT)/boards/dm32 \
+		-I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -o $@ $<
+run-boards:: fmSignalRouteTest fmSignalModeRouteTest
+	./fmSignalRouteTest
+	./fmSignalModeRouteTest
