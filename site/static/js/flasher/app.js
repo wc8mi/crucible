@@ -2646,7 +2646,11 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 	// planKey: the key the plan was made with. A stock file picked again after this (useStock) clears S.key, and a
 	// write with no key would erase the sectors and then stop at the first block, leaving no application
 	let plan = null, planKey = null, transport = null, noCodecOk = false;
-	const place = (btn) => (inline ? slot.replaceChildren(btn) : S.forward(btn));
+	const place = (btn) => {
+		if (!box.isConnected) return;
+		if (inline) slot.replaceChildren(btn);
+		else S.forward(btn);
+	};
 	const slot = h("div", { class: "actions" });
 	const draw = async () => {
 		try {
@@ -2659,7 +2663,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 		}
 		const fp = h("div");
 		const connect = button(t("flash.write.connect"), async () => {
-			if (connect.disabled) return;
+			if (connect.disabled || !box.isConnected) return;
 			connect.disabled = true;
 			try {
 				transport = await connectBootloader();
@@ -2695,7 +2699,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 		}, { primary: true });
 		const winHelp = onWindows() ? h("div", {}, windowsDriverHelp()) : null;
 		const write = button(t(S.task === "update" ? "flash.update.go" : "flash.write.go"), async () => {
-			if (write.disabled) return;
+			if (write.disabled || !box.isConnected) return;
 			const connected = transport;
 			try {
 				if (!samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
@@ -2830,7 +2834,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	let segs = null;	// what the loader writes (stubSegments), made before the hand-over
 	const openFallback = () => { fallback.open = true; };
 	const install = async () => {
-		const loader = stub, stream = loader.s;
+		const loader = stub, stream = loader.s.plain || loader.s;
 		const current = box.isConnected && samePowerProof(plannedPower, what);
 		if (!current || !confirmPower(plannedPower)) {
 			let restarted = false;
@@ -2854,7 +2858,8 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			started = flashStarted(what);
 			await loader.configure();	// the radio's board record, its echo checked before any write
 			if (!box.isConnected || !samePowerProof(plannedPower, what)) throw new Error(t("flash.power.stale"));
-			if (stub !== loader || loader.s !== stream) throw new Error(t("flash.c7.write.lost"));
+			// HELLO can replace the macOS escape decoder while retaining the same serial stream.
+			if (stub !== loader || (loader.s.plain || loader.s) !== stream) throw new Error(t("flash.c7.write.lost"));
 			prog.set(0, 1, t("flash.f4.reading"));
 			const r = await loader.writeImage(f4Board().owned, segs, {
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first

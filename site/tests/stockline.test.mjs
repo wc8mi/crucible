@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { unescaping } from "../static/js/flasher/f4stub.js";
 import * as rel from "../static/js/flasher/releases.js";
 import { powerCheck, stockPower } from "../static/js/flasher/stockline.js";
 
@@ -166,12 +167,13 @@ const latch = () => {
 	return { promise, resolve };
 };
 
-test("POWER: DFU Connect and Write stay bound to the confirmed USB connection", async () => {
+for (const back of [false, true]) test(
+	`POWER: DFU cannot write after ${back ? "Back navigation" : "USB disconnect"}`, async () => {
 	let forward, connects = 0, confirms = 0;
 	const S = { task: "install", radio, board: {}, buildOptions: { POWER: "5w" },
 		firmware: { manifest: manifest("5w") }, forward: (btn) => { forward = btn; } };
 	const usb = { device: { opened: true }, close: async () => { usb.device.opened = false; } };
-	const connecting = latch(), dropping = latch(), writes = [];
+	const planning = latch(), connecting = latch(), dropping = latch(), writes = [];
 	const panel = evaluate(ui(S, {
 		window: { confirm: () => { confirms++; return true; } },
 		logBox: () => ({ add: () => {} }), progressBar: () => ({}),
@@ -182,6 +184,13 @@ test("POWER: DFU Connect and Write stay bound to the confirmed USB connection", 
 		errorText: (e) => e.message, helpLink: () => null, manualKitLine: () => null, loaderProgramMode: null,
 		Dfu: class { constructor(transport) { this.transport = transport; } async run() { writes.push(this.transport); } },
 	}), "bootloaderPanel", proofCode, writeCode);
+	const noPlanYet = panel("install", () => planning.promise, () => {}, { task: "install" });
+	noPlanYet.isConnected = false;
+	const newStep = node("button");
+	forward = newStep;
+	planning.resolve({ erase: [], describe: () => [] });
+	await new Promise(setImmediate);
+	assert.equal(forward, newStep, "a late plan cannot publish Connect on a new step");
 	const out = panel("install", async () => ({ erase: [], describe: () => [] }), () => {}, { task: "install" });
 	await new Promise(setImmediate);
 	const connect = forward;
@@ -194,11 +203,15 @@ test("POWER: DFU Connect and Write stay bound to the confirmed USB connection", 
 	const writing = write.onclick();
 	await write.onclick();
 	assert.equal(confirms, 1);
-	usb.device.opened = false;
+	if (back) {
+		out.isConnected = false;
+		forward = newStep;
+	} else usb.device.opened = false;
 	dropping.resolve();
 	await writing;
 	assert.deepEqual(writes, []);
-	assert.match(label(out), /flash.write.failed/);
+	if (back) assert.equal(forward, newStep, "a stale write cannot replace the new step’s action");
+	else assert.match(label(out), /flash.write.failed/);
 });
 
 test("POWER: F4 repick confirms one stream and declining an interrupted retry opens recovery", async () => {
@@ -217,10 +230,10 @@ test("POWER: F4 repick confirms one stream and declining an interrupted retry op
 		helpLink: () => null, SerialStream: { request: () => { picks++; return chooser.promise; } },
 		F4Stub: class {
 			async enterFromRFoundry() { this.jumped = true; throw new Error("repick"); }
-			async helloWithin() {}
+			async helloWithin() { this.s = unescaping(this.s); }
 			attached() {}
-			configure() { return config.promise; }
-			async writeImage() { wrote.push(this.s); this.erased = true; throw new Error("write interrupted"); }
+			async configure() { await config.promise; this.s = unescaping(this.s.plain); }
+			async writeImage() { wrote.push(this.s.plain); this.erased = true; throw new Error("write interrupted"); }
 			async resetChip() { if (++resets === 1) throw new Error("no reply"); }
 			async attach() { return true; }
 		},

@@ -1087,7 +1087,7 @@ MD-UV380 panels are always treated as RGB order. MADCTL (0x36) written at the en
 type 2, 0xA0 for types 0 and 3. Color: RGB565 big-endian on the bus (high byte first); in BGR panels red and blue fields
 are swapped.
 
-MD-UV380 family radios labeled both 5 W and 10 W have reported security register 3 byte 0x1C as 0xF4. The [MD-UV380 hardware note](hardware-mduv380.md#10-usb-and-model-reporting) describes the diagnostic byte and image selection.
+A 5 W radio in the MD-UV380 family reported 0xF4 in security register 3 byte 0x1C, the proposed 10 W marker. The [MD-UV380 hardware note](hardware-mduv380.md#10-usb-and-model-reporting) describes the diagnostic byte and image selection.
 
 ### 9.3 Init sequences (data)
 

@@ -389,8 +389,9 @@ Follow [Installing](02-installing.md) with these values.
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
 | Board name | `mduv380` |
 
-Check the radio’s output label before installing or restoring an image. A known original firmware version
-can help check the selection. During Update, the wattage the running image reports describes the installed image.
+The web installer asks you to confirm the output wattage on the radio label before writing. A known original firmware
+version can help check your selection. During Update, the wattage the running image reports describes the installed image.
+When restoring an image without power metadata, check the file or backup against the connected radio’s label.
 
 ### MD-UV380 keys
 
@@ -406,10 +407,6 @@ can help check the selection. During Update, the wattage the running image repor
 
 No **P1**, **P2**, **SK3** or top key, so no **Power level** or zone keys and no emergency key. Change the zone with
 **OK**, **4**, the power with **\***, **1**.
-
-The web installer asks you to confirm the output wattage before writing. A known original firmware version can
-suggest a different wattage. Use the physical label for the final choice. When restoring an image without power
-metadata, check the file or backup against the connected radio's label.
 
 ### MD-UV390 Plus 10 W microphone
 
