@@ -232,6 +232,19 @@ A call lost for a moment, with no terminator heard, ends and has to be joined ag
 same call is back, that takes one superframe instead of two, and it counts as one call
 ([dmr-modem.md](dmr-modem.md) 2.4).
 
+### 4.1 Concealment and burst order
+
+The modem can report clear voice in air order with burst labels such as A B C F D E. When two received bursts
+have usable slot stamps, their slot spacing bounds how many bursts the call stack conceals. A missing burst
+needs two slots and modem reports can vary by one slot. Delivery time can preserve concealment if it allows a
+larger gap and the preceding bursts did not share a delivery timestamp.
+
+This bound applies to clear voice continuation on a single receive path. The existing burst-index rules handle
+repeated labels, equal or unavailable slot stamps, counter resets and rollover, the first burst after a header or
+an explicit voice-loss event, protected calls, and SFR reception of both copies. The bound leaves the received
+burst order and LC processing as reported by the modem. Its diagnostic counter is `call.rx_index_jumps` in
+the `dmr_tx_audio` Debug Link view. See [GET_VIEW](debuglink.md#37-get_view).
+
 ## 5. Privacy
 
 Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255) and Anytone 16-bit BP (`dmrPrivacy.c`). The keystream
