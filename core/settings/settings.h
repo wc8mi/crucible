@@ -234,7 +234,7 @@ typedef struct {
 	// (docs/spec/zone-share.md 5.4); key 0 = unused, the oldest replaced first
 	settings_zs_import_t zs_import[SETTINGS_ZS_IMPORTS];
 	// Sound options: SETTINGS_KNOB_LOCK, SETTINGS_GPS_FIX_BEEP, then Settings > Sound tones off in bits 4..7.
-	// Older records have the knob enabled and the GPS fix beep off.
+	// Older records keep the stored knob-lock choice and have the GPS fix beep off.
 	uint8_t sound_flags;
 	// The VFOs' SFR role (docs/spec/sfr.md 4): byte A of a codeplug channel's SFR bytes (core/dmr/sfr.h), role bits 0 =
 	// none (was reserved9[0..1]: an older record reads none). The VFO's outbound color code is its own (no byte B)

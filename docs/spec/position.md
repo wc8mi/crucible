@@ -53,8 +53,8 @@ Position source (setting: Auto, GPS, Computer, Fixed):
   field independently for both live sources, including an unused source. A reader also checks freshness at the time
   it requests without changing the stored data. A fresh GGA can provide coordinates and time after the last RMC date
   has expired.
-- Host fixes and their UTC are not saved across a restart. The host must send fresh position, altitude and date/time
-  sentences again; a fixed position still needs fresh UTC for satellite prediction.
+- Host fixes and their UTC are not saved across a restart. The host must send fresh position and altitude again.
+  Satellite prediction without `CONFIG_CLOCK` requires fresh NMEA date and time even with a fixed position.
 - **Save GPS position** in Settings > Location copies the current fresh board fix into the fixed-position settings.
   In Auto, that saved coordinate is used after fresh GPS and host fixes are unavailable, including while GPS acquires
   a fix after startup. Saving requires a current GPS fix and does not change the selected source.
