@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # TYT MD-UV380 hardware (MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W)
 
@@ -224,6 +225,10 @@ firmware's untested estimates):
 
 On the 10 W radio the top four levels are 2, 3, 5 and 10 W ([hardware-dm1701.md](hardware-dm1701.md) 7). Measured output (one radio) UHF 1.4 / 2.6 / 5.1 W,
 VHF 1.1 / 2.1 / 4.3 W (unverified).
+
+Power tuning works as on the DM-1701 ([hardware-dm1701.md](hardware-dm1701.md) 7.3). All nine levels come from the
+rows, so none is fixed. The 5 W and 10 W radios have no cap of their own yet (`pa_tune_max` 0): the cap is the highest
+value of each band's high row in the calibration table until a wattmeter session sets one.
 
 ---
 

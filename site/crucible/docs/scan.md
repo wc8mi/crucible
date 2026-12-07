@@ -16,8 +16,12 @@ on the Home screen, or hold **Up** or **Down** again.
 During a scan:
 
 - **PTT** transmits on the channel that stopped the scan.
-- **#** opens the actions: **Skip for now** or **Stay here**.
+- Push the Options key on the screen to open **Skip for now**, **Stay here** and **Go to last heard channel**.
 - A side key set to **Scan skip** skips the channel until the scan stops.
+
+Set **Settings > Display > Scan display** to **Last caller** to show the last channel and caller while the scan
+continues. To return to that channel, push the key shown next to **Last heard**. Select **Go to last heard channel**.
+If the screen shows **# 4 Last heard**, push **#**, then **4**.
 
 ## Scan settings
 

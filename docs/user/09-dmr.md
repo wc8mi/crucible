@@ -65,6 +65,19 @@ A talk target has three lifetimes.
 A permanent talk target must be a contact in the codeplug. A typed number is used for now only. The radio shows
 "Not a stored contact: for now only".
 
+While a talk target for now is in effect, Home draws the arrow before it inverted (a light arrow on a dark block).
+The name stays normal. **Back** on Home or a channel change ends it.
+
+<img src="../ux/screens/160x120i5/home_talkgroup_for_now.png" width="200" alt="Home with a talkgroup chosen for now">
+
+### Stepping through talkgroups
+
+Set a side key to **Next talkgroup** or **Prev talkgroup** ([Settings > Keys](17-settings.md#keys-key-8)), or set the
+knob's job to **Talkgroup**. Each press or click goes to the next talkgroup for now: the channel's talkgroup, then the
+talkgroups of its RX group list, then round again. The radio shows "Talking to ..." for each, and "Default: ..." back
+on the channel's own talkgroup. A channel without an RX group list, or the VFO, shows "No talkgroup list"; an FM
+channel shows "Talkgroups: DMR only".
+
 ### The talk target picker
 
 Press **Talk target** on a DMR channel (or **\***, **8**). The picker lists, in order:
@@ -118,6 +131,30 @@ The window lasts as long as **Settings > Talk & listen > Reply window** says (0 
 setting is left at its start value, the codeplug's hang time applies. Without a hang time in the codeplug, the window
 lasts 10 s. **Back** on Home ends the
 window ("Reply ended").
+
+## A call PTT doesn't answer
+
+When the radio shows a group call on a talkgroup that **PTT** doesn't go to (a talkgroup of the RX group list, one
+heard with digital monitor, or one not played), the call screen draws the talkgroup line inverted ("Other TG: not
+played" for a call not played). An all call or a private call is
+never inverted. The hint above the signal meter says what to do:
+
+| Hint | When |
+|---|---|
+| Call back: this TG | A key is set to **Call back**. Press it to talk to this talkgroup for now |
+| PTT replies | After the call, the reply window answers it |
+| PTT: TG 3100 | The reply window is 0 s: **PTT** goes to the talk target shown |
+| MON: digital monitor | The call is not played: turn digital monitor on to hear it |
+
+<img src="../ux/screens/160x120i5/rx_group_elsewhere.png" width="200" alt="A call on another talkgroup, with Call back">
+
+On a small screen, the hint shows only when a row above the meter is free.
+
+### Call back
+
+A key set to **Call back** talks for now to the last call heard: during a call, the call playing; a group call's
+talkgroup, a private call's caller. Press it again to go back: when the talk target is already that call's, it goes
+back to the channel's talk target ("Default: TG ...").
 
 ## Calling back later
 
@@ -432,8 +469,10 @@ on its own schedule, pick **Per site**. If they don't beacon, pick **None**: the
 The screen says "Beacons: learning" until the radio knows the schedule, then "Beacons: surveying".
 
 A site is a repeater channel in the zone (TX and RX frequencies differ) with the same contact as the channel you
-picked. When any channel in the zone has the codeplug's Roaming flag set, only flagged channels are sites. You need
-at least two sites. Changing channel or zone yourself makes the new channel home.
+picked. When any channel in the zone has the codeplug's Roaming flag set, only flagged channels qualify. The radio
+uses the first 32 qualifying channels in zone order. You need at least two sites. Put the sites you want to use
+first if more than 32 qualify. Newer codeplug zones can hold 80 channels. Older zones hold 16, so use the newer
+zone format for a system with more than 16 sites. Changing channel or zone yourself makes the new channel home.
 
 The threshold (default -105 dBm), the hysteresis (6 dB) and the optional periodic search of the other sites are set
 over the debug link for now ([dmr-roaming](../spec/dmr-roaming.md) section 5.1). The debug link also sets the idle

@@ -236,8 +236,8 @@ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard 
 
 # The P25 voice path: engine frames through the full-rate decoder to PCM blocks (core/p25/p25Voice.c)
 TESTS   += p25VoiceTest p25Voice2400Test p25VoiceCodecTest p25VoiceLevelTest p25VoiceParrotTest p25ViewTest txLevelTest micMeterTest micAutoTest noiseFloorTest sharedCodeTest sharedCodeTestNoMbe
-p25VoiceLevelTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/dsp/tx_level.h $(MBE)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
+p25VoiceLevelTest: $(CORE)/dsp/rumble_filter.h $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/dsp/tx_level.h $(MBE)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_RUMBLE_FILTER=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
 # Diagnostic leveling remains available with transmit AGC and DC removal compiled out.
 p25VoiceParrotTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/speech_meter.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/p25/p25Voice.h $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h $(MBE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=0 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=0 -DCONFIG_P25_PARROT=1 -o $@ $(CORE)/audio/rx_agc.c $(CORE)/audio/tx_meter.c p25VoiceTest.c $(CORE)/p25/p25Voice.c $(MBE) -lm
@@ -613,6 +613,12 @@ radioFeaturesTest: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dm
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
 		-DCONFIG_NET_USRP=1 -o $@ $(RFTEST) -lm
 
+# The same with Mic input auto: the FM transmit reading (radio_sm fm_mic_auto)
+TESTS   += radioFeaturesTestMicAuto
+radioFeaturesTestMicAuto: $(RFTEST) $(CORE)/audio/mic_auto.c $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
+		-DCONFIG_NET_USRP=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_MIC_AUTO=1 -o $@ $(RFTEST) $(CORE)/audio/mic_auto.c -lm
+
 # The same without CONFIG_DUAL_WATCH: only the debug link's dual watch, two channels of one zone, ended by PTT
 TESTS   += radioFeaturesTestNoDual
 radioFeaturesTestNoDual: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
@@ -637,7 +643,7 @@ powerKeyTest: powerKeyTest.c $(CORE)/radio/power_key.c $(CORE)/radio/power_key.h
 
 # DMR repeater roaming: the engine, and through the radio core against fake repeaters on the simulated modem
 TESTS   += roamTest
-ROAMT   := roamTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
+ROAMT   := roamTest.c $(filter-out radioFeaturesTest.c,$(RFTEST)) $(CORE)/debuglink/debuglink_view_roam.c $(CORE)/debuglink/dl_fmt.c
 
 roamTest: $(ROAMT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -o $@ \
@@ -691,6 +697,12 @@ keyassignNoSatTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h 
 		-DCONFIG_SATELLITE_TLE=0 -o $@ keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/input_engine.c \
 		$(CORE)/input/input_forward.c
 
+# The key assignment slots against tests/vectors/key-assign.txt, which the Codeplug Editor's tests read too
+TESTS   += keyassignVectorTest
+keyassignVectorTest: keyassignVectorTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h ../vectors/key-assign.txt
+	$(CC) $(CFLAGS) $(CORE_HAL) -Wshadow -DCONFIG_DMR=1 -DCONFIG_YSF=1 -DCONFIG_SATELLITE_TLE=1 -DCONFIG_FM_TX_TONES=1 \
+		-o $@ keyassignVectorTest.c $(CORE)/input/keyassign.c
+
 # The rotary encoder's quadrature decoder (drivers/input/quadrature), shared by the boards
 quadratureTest: quadratureTest.c $(ROOT)/drivers/input/quadrature/quadrature.c $(ROOT)/drivers/input/quadrature/quadrature.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ quadratureTest.c $(ROOT)/drivers/input/quadrature/quadrature.c
@@ -725,8 +737,8 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestDstar radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
-          rx2LinkTest keyassignTest keyassignNoSatTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest backlightRampTest
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestM17 radioCoreTestDstar radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
+          rx2LinkTest keyassignTest keyassignNoSatTest keyassignVectorTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest backlightRampTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
 	./radioCoreTest
@@ -744,6 +756,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./radioCoreTestAprs
 	./radioCoreTestAprsDmr
 	./radioFeaturesTest
+	./radioFeaturesTestMicAuto
 	./radioFeaturesTestNoDual
 	./roamTest
 	./radioListenBandsTest
@@ -756,6 +769,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25
 	./rx2LinkTest
 	./keyassignTest
 	./keyassignNoSatTest
+	./keyassignVectorTest
 	./volumePotTest
 	./powerSwitchTest
 	./powerKeyTest
@@ -984,12 +998,12 @@ uiFlowTestNoPowerMenu: uiFlowTest.c $(UIDEPS)
 
 
 uiFlowTest: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # ... and with MDC-1200 PTT ID: the FM signaling ID rows in the channel editor, the setting, and the caller's ID on Home
 TESTS   += uiFlowTestMdc
 uiFlowTestMdc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 TESTS   += uiFlowTestP25NoAgc
 uiFlowTestP25NoAgc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
@@ -1023,8 +1037,8 @@ UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z
 uiSim: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiFlowTest: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiSim: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
-		-DCONFIG_MIC_AUTO=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
+		-o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 uiSimParrot: uiSim.c $(UIDEPS) $(CJK) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_P25_PARROT=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
@@ -1168,7 +1182,7 @@ run-hwopt: hwoptTest hwoptTestNone
 # The debug link's PATUNE (transmit power tuning) against a fake board, and against a board without tuning
 TESTS   += paTuneDlTest paTuneDlTestNone
 PATUNET  := paTuneDlTest.c $(CORE)/debuglink/debuglink_patune.c $(CORE)/debuglink/dl_fmt.c
-PATUNET_H := $(ROOT)/hal/hal_pa_tune.h $(ROOT)/hal/board.h $(CORE)/debuglink/debuglink.h $(CORE)/debuglink/debuglink_proto.h
+PATUNET_H := fuzz.h $(ROOT)/hal/hal_pa_tune.h $(ROOT)/hal/board.h $(CORE)/debuglink/debuglink.h $(CORE)/debuglink/debuglink_proto.h
 paTuneDlTest: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(PATUNET)
 paTuneDlTestNone: $(PATUNET) $(PATUNET_H)
@@ -1351,6 +1365,8 @@ TESTS   += hotspotM17Test hotspotM17TestSplit mmdvmTestM17
 
 hotspotM17Test: $(HSM17T) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(HSM17T) -lm
+
+hotspotM17Test hotspotM17TestSplit hotspotM17TestAir3: fuzz.h
 
 mmdvmTestM17: $(MMDVM) $(HSM17) $(M17) $(FEC) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(MMDVM) $(HSM17) $(M17) $(FEC)
@@ -1910,9 +1926,9 @@ TESTS   += settingsTest settingsPowerBytesTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
-# The same with a board that set power_bytes (board.h): stored power levels remapped through the table, not reset
+# Check a board with power_bytes (board.h) and a build with Mic input auto enabled.
 settingsPowerBytesTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DPOWER_BYTES -o $@ settingsTest.c $(STORE)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_MIC_AUTO=1 -DPOWER_BYTES -o $@ settingsTest.c $(STORE)
 
 # Crucible's audio defaults after a firmware change, through settings_init: the switch on, a fixed commit
 TESTS   += settingsFwTest

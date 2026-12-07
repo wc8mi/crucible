@@ -352,7 +352,8 @@ steps. `DB25D_TX_DRIVE_PCT` defaults to 100 (the page's value, the PA measured w
 Five power levels: 2 ("L") is table 0x056 and 4 ("H") table 0x045. Levels 0 and 1 are 75 % and 87 % of the low
 table's drive, level 3 is halfway between the tables. Drafts, to be set with a wattmeter
 ([power-calibration.md](../testing/power-calibration.md)). On the SDR bench at 445 MHz (DMR bursts, relative to "L",
-drive 999): drive 750 gave -12.9 dB and 600 gave -21.9 dB. Level 1 and level 3 are not measured.
+drive 999): drive 750 gave -12.9 dB and 600 gave -21.9 dB. Level 1 and level 3 are not measured. Power tuning (6.7)
+changes the two tables' values, and the levels follow them.
 
 **FM TX tone** (`tx_tone` / `tx_tone_key`: the 1750 Hz burst, roger beep, CW ID, a test tone). Single tone, in TX
 with the main chip at 0xC3FE:
@@ -906,6 +907,7 @@ Logical map (the core's `storage_map_t`, [settings-store.md](settings-store.md))
 | Open-firmware codeplug, EEPROM part | 0x000000 | 64 KB |
 | Settings ring | 0x011000 | 32 KB |
 | Sector journal | 0x019000 | 4 KB |
+| Power tuning (6.7) | 0x01E000 | 4 KB |
 | Open-firmware codeplug, flash part | 0x020000 | 1 MB |
 | Native codeplug | 0x120000 | 1 MB |
 | Staging | 0x220000 | 256 KB |
@@ -941,6 +943,29 @@ The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-15, after the
 | `nst st<status>` | Without storage, line 13 shows this instead: the mount status (0 never mounted, no NAND; 2 bad set-up; 3 foreign data) |
 | `nst t<torn> r<retired> #<seq>` | Torn pages the mount set aside, blocks retired this session, the next sequence number |
 | `set <state> #<seq> s<saves> f<failures>` | Where the settings came from (`ram`, `dflt`, `load`, `upgr`, `frgn`), the settings record's sequence, saves and failed saves this session |
+### 6.7 Power tuning
+
+`CONFIG_PA_TUNE`, `boards/db25d/pa_tune_db25d.c`, [debuglink.md](debuglink.md) 3.31. A person can set their own DAC
+value for either of the page's two PA tables (6.3) at any of its points: 32 values, 2 x 8 per band. The five power
+levels are then made from the rows in force, the same way (4.4), so no level is fixed. The page
+in NAND block 20 and its copy in program flash are never written.
+
+| What | Value |
+|---|---|
+| Rows | low (table 0x056, "L"), high (table 0x045, "H"), lowest drive first |
+| Points | the page's eight points per band (6.2) |
+| Unit | DAC B counts at the top of the ramp, before `DB25D_TX_DRIVE_PCT` |
+| Range | 1 to the band's cap |
+| Cap | `DB25D_PA_TUNE_MAX_VHF` / `DB25D_PA_TUNE_MAX_UHF`; while that is 0, the highest value of the band's high row on the page. So a tuning cannot drive harder than the page's top level |
+| Check at set | every value in range, and with the page's values where none is set, low under high at every point. Else the radio stores nothing |
+| Storage | the power tuning sector at 0x01E000 (6.6): 72-byte records, `DBP1`, the 64 bytes (VHF low, VHF high, UHF low, UHF high, 8 x u16 little endian each; 0 = the page's value), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and the page's rows apply. PATUNE INFO says `ignored` |
+| Without a page | the band's range is empty and nothing is stored; the radio refuses to transmit as before |
+| Without storage | (`CONFIG_NAND_STORAGE` off, or the mount failed) nothing is loaded and a store fails |
+| Back to factory | an all-zero record |
+
+The cap is a draft: no wattmeter session has set it yet. Set it per band from the measurements of
+[power-calibration.md](../testing/power-calibration.md), never above the PA's rating.
 
 ## 7. PC link, update and recovery
 

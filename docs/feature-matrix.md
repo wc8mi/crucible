@@ -61,9 +61,11 @@ is `tools/bringup.py list --radio <id>`.
 | `digital_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `tx_dc_block` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mic_test` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `mic_auto` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mic_auto` | off | off | off | off | off | off | off | off | off |
 | `audio_agc_on_update` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `p25_tx_agc` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
+| `tx_rumble_filter` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
+| `p25_rx_smoothing` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `p25_parrot` | off | off | off | off | off | off | off | off | off |
 | `p25_trunk` | off | off | off | off | not written | off | off | off | off |
 | `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run | not recorded |
@@ -76,6 +78,7 @@ is `tools/bringup.py list --radio <id>`.
 | `dstar` | off | off | off | off | off | off | off | off | off |
 | `mbe2400` | off | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
+| `dmr_talkgroups` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dmr_aes` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_data_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -150,7 +153,7 @@ is `tools/bringup.py list --radio <id>`.
 | `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `pa_tune` | not recorded | not written | not written | not written | not written | not written | not recorded | not written | not written |
+| `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not recorded |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off |
@@ -331,7 +334,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `WATCHDOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `PA_TUNE` | ● | … | … | … | … | … | ● | … | … |
+| `PA_TUNE` | ● | ● | … | ● | … | ● | ● | … | ● |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ● |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ | ● |
@@ -358,11 +361,13 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `TX_RUMBLE_FILTER` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `MIC_AUTO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MIC_AUTO` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SQL_TONE_HOLD` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `P25_RX_SMOOTHING` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `P25_TRUNK` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ |
 | `NXDN` | ● | ● | ● | ● | … | ● | ● | ● | ● |
@@ -391,18 +396,20 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
-| Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | — | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); neither radio here has it, so not measured. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
+| Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | 3,084 | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); the MD-380 has none. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
 | Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, FM, off by default; ranges from each receiver chip's documents. MD-380: no receiver range in its chip documents |
 | DMR Tier II voice (modem, call stack, AMBE FEC, vocoder) | `DMR` | 377,332 | 275,716 | Includes every DMR feature and everything on IP over DMR |
+| Experimental P25 receive smoothing | `P25_RX_SMOOTHING` | — | — | Radio preference under Talk & listen with a board default. Reconstructs voiced harmonic phases during P25 receive. See [p25.md](spec/p25.md#54-experimental-receive-smoothing). |
 | Digital microphone peak limiter and TX levels | `TX_MIC_LIMITER` | — | — | Protects microphone PCM before AMBE encoding, including NXDN, and during manual P25 gain; the DMR, NXDN and YSF TX level targets and Digital AGC TX ([defaults](#digital-agc-defaults)). The Mic input setting (`hal_radio_t.mic_input`) is on the DB25-D PRO (FM and digital), DM-1701, DM-32UV, MD-UV380 and MD-9600; elsewhere it is dimmed. See [Mic gain](spec/radio-features.md#36-mic-gain). |
 | P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 24,640* | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Off on the MD-380 until receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). Receive and transmit checked on air against the SDR bench on the DM-32UV and the DM-1701, receive, zone scan and dual watch on the MD-9600; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701, 424 B on the MD-380 |
 | Computed microphone DC removal before digital TX gain | `TX_DC_BLOCK` | — | — | Shared streaming blocker, reset per transmission, before P25 and AMBE (DMR, NXDN, YSF V/D) gain; enabled before the temporary P25 calibration capture. FM/RX unchanged. See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
+| Adaptive low-cut filter for IMBE transmit | `TX_RUMBLE_FILTER` | — | — | Reduces sustained low-frequency rumble when automatic leveling is active. Needs `P25_TX_AGC` and `TX_DC_BLOCK`. See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
 | Mic test: Settings > Talk & listen > Mic test meters speech after Mic gain, with the transmitter off, and gives a verdict | `MIC_TEST` | 4,340 | 5,100 | Digital voice only; FM isn't measured. Receive is paused while it is open. About 96 B of RAM ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
-| Mic input auto: learns the analog Mic input step while you talk, kept across power-off; My radio shows it and resets it | `MIC_AUTO` | 1,940 | — | Steps down on a clip, toward -25 dBFS on speech; digital voice paths feed it, FM transmits at the learned step unmetered. Needs `TX_MIC_LIMITER` and `RX_AGC`; does something only on a board with `hal_radio_t.mic_input` ([radio-features.md](spec/radio-features.md) 3.6). Measured 2026-12-03 |
+| Mic input auto: learns the analog Mic input step while you talk, kept across power-off; My radio shows it and resets it | `MIC_AUTO` | 1,940 | — | Steps down on a clip or sustained peaks near clipping. Tracks a -25 dBFS target during detected speech. Digital voice paths feed it. FM transmit feeds it on a board with `hal_radio_t.fm_mic_level` (DM-32UV), else transmits at the learned step unmetered. Needs `TX_MIC_LIMITER` and `RX_AGC`; requires a board with `hal_radio_t.mic_input` ([radio-features.md](spec/radio-features.md) 3.6). Size measured 2026-12-03 |
 | Mic AGC and both Digital AGC switches set On after each firmware change | `AUDIO_AGC_ON_UPDATE` | 92 | — | A downstream opinion: off in this tree's defaults, on in Crucible (`config/crucible.mk`). The settings record keeps the last build that started (`fw_build`); the user's Off stays until the next firmware change. The same start turns DMR privacy off and sets Speaker back to the board's default. See [ADR 003, revision 1](crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update) |
 | Experimental squelch: the RX tone holds an FM squelch through fades, and an FM channel opens only over the band's noise floor | `SQL_TONE_HOLD` | 1,580 | 1,712 | Off in this tree's defaults, on in Crucible (`config/crucible.mk`). The setting is On-Auto by default on the DM-32 and DM-36 (`board_t.sql_tone_hold_default`, the update included), Off on the others. See [radio-features.md](spec/radio-features.md) 3.5 |
 | P25 transmit microphone AGC | `P25_TX_AGC` | — | — | The P25 TX level enables automatic PCM gain and peak protection before IMBE encoding: the radio's TX default (-30 dBFS) while Digital AGC TX is On (the default). See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
@@ -417,7 +424,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | YSF VW and V/D mode 1: VW calls received and sent through P25's full-rate IMBE voice path, which the radio core switches to for the call (and keeps on a VW channel); V/D mode 1 through the DMR vocoder path | `YSF_VW` | — | — | Needs `YSF` and `P25`. V/D mode 1 comes with `YSF`; the switch adds VW ([ysf.md](spec/ysf.md) 3.5, 4.4, 5.5). VW transmits at P25's TX level. A radio without a lending vocoder gives the YSF engine a block of its own, as P25's memory holds the VW call's voice: about 4.2 KB of CCM taken from the RTOS heap, which keeps 4 KB above its floor. About 0.8 KB of flash on an ARM radio. Untested on air |
 | Digital receive audio AGC with per-mode targets and recent-caller memory | `RX_AGC` | 3,892 | — | Digital AGC RX (on by default) sets each radio's target ([defaults](#digital-agc-defaults)); Off, each mode's row. DM-1701 figure with LTO, GCC 13.3 (2026-11-22); hardware listening and timing untested ([receive AGC](spec/rx-agc.md)) |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | Counted in `DSTAR`, the one mode that uses it; without D-STAR the link leaves it out. About 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
-| D-STAR DV receive: the header, voice and slow data (message, D-PRS), channels of kind 9, Home and the call screen, the debug link `dstar` view. Receive only | `DSTAR` | 12,532 | — | Needs `P25` and `MBE2400`; on where the board has P25 (`config/crucible.mk`). With the MBE2400 codec; RAM about 0.7 KB, the voice in the vocoder's lent memory ([dstar.md](spec/dstar.md)) |
+| D-STAR DV receive: the header, voice and slow data (message, D-PRS), channels of kind 9, Home and the call screen, the debug link `dstar` view. Receive only | `DSTAR` | 12,532 | — | Needs `P25` and `MBE2400`. Off in the release images ([ADR 012](crucible/adr/012-dstar.md)). With the MBE2400 codec, RAM use is about 0.7 KB, with voice in the vocoder's lent memory ([dstar.md](spec/dstar.md)) |
 | M17 voice, being written: the frames and station addresses, the Codec 2 3200 codec (codec2-fixed-point), receive and transmit (the call layer, the engine, the M17 mode in the radio core, Home), channels of kind 7 read from the codeplug and the debug link's Codec 2 benchmark | `M17` | 27,712 | 28,752 | Builds the air interface. Calls are received and played; PTT sends a voice stream with the radio's M17 callsign, the channel's CAN and destination, leveled on the radio's default target. Its pulse is the chip's DMR one (RRC 0.2). The VFO's mode tile, the debug link or a stored M17 channel sets it ([m17.md](spec/m17.md) 6, [m17-codeplug.md](spec/m17-codeplug.md), [ADR 006](crucible/adr/006-m17.md)). The codec runs in the vocoder's lent memory or P25's; the engine takes the air interface's shared block, else YSF VW's or a block of its own. The figures are from before receive; with transmit it is about 40 kB. Not yet run on a radio |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |

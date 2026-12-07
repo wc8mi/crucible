@@ -9,6 +9,7 @@
 #include "audio/tx_meter.h"
 #include "audio/mic_test.h"
 #include "audio/mic_auto.h"
+#include "board.h"
 #if CONFIG_MIC_TEST
 #include "radio/radio.h"
 #endif
@@ -46,7 +47,7 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	// The settings in force (a stored channel's own while the engine runs, else the VFO's), then the VFO's
 	dl_text(t, "m17.run.can=%u\nm17.run.any=%u\nm17.run.dst=%s\n", m->run_can, (m->flags & RADIO_M17_ANY) != 0,
 		m->run_dst[0] != '\0' ? m->run_dst : "ALL");
-	radio_m17_settings(&s);
+	radio_m17_settings(&s, false);
 	dl_text(t, "m17.set.can=%u\nm17.set.any=%u\nm17.set.dst=%s\n", s.can, s.hear_any,
 		s.dest[0] != '\0' ? s.dest : "ALL");
 	radio_m17_stats(&c);
@@ -113,13 +114,16 @@ void debuglink_view_txmic(dl_text_t *t)
 		mv.gain_db, (unsigned)mv.clips, (unsigned)mv.blocks);
 #endif
 	// Mic input auto (audio/mic_auto.h): in force or not, the step in force, the latest speech average (dBFS, -96
-	// before any), and the clipped blocks and step changes since start-up
+	// before any), and the clipped blocks and step changes since start-up; whether the board reads its FM mic, and the
+	// FM readings fed (a board whose meter sees nothing in FM transmit leaves them at 0)
 	dl_text(t, "micauto.built=%u\n", CONFIG_MIC_AUTO != 0);
 #if CONFIG_MIC_AUTO
 	mic_auto_view_t av;
 	mic_auto_view(&av);
 	dl_text(t, "micauto.on=%u\nmicauto.step=%d\nmicauto.avg_db=%d\nmicauto.clips=%u\nmicauto.changes=%u\n",
 		av.on ? 1u : 0u, av.step, av.have_avg ? av.avg_db : -96, (unsigned)av.clips, (unsigned)av.changes);
+	dl_text(t, "micauto.fm=%u\nmicauto.fm_reads=%u\n", board.radio != NULL && board.radio->fm_mic_level != NULL,
+		(unsigned)av.fm_reads);
 #endif
 #if CONFIG_M17_TX_CAPTURE
 	// The bench probe (m17_voice.h): where to dump it from and how much

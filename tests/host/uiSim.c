@@ -38,13 +38,23 @@
 	"Time_zone:_UTC_Units:_metric_Echo:_off_Thanks."
 
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
-// Talk & listen counted from its end: Mic input auto (CONFIG_MIC_AUTO) is one more row above the TX levels
+// Talk & listen counted from its end: with Auto, the menu has both Mic input rows
 #if CONFIG_MIC_AUTO
-#define TL_MAUTO_UP " up"
+#define TL_MIC_INPUT_UP " up up"
+#elif CONFIG_MIC_TEST
+#define TL_MIC_INPUT_UP ""
 #else
-#define TL_MAUTO_UP ""
+#define TL_MIC_INPUT_UP " up"
+#endif
+#if CONFIG_P25_RX_SMOOTHING
+#define TL_SMOOTHING_UP " up"
+#else
+#define TL_SMOOTHING_UP ""
 #endif
 static const struct { const char *name, *script; } gallery[] = {
+#if CONFIG_P25_RX_SMOOTHING
+	{ "p25_rx_smoothing", "ok 7 3 up up up" },
+#endif
 	{ "boot", "splash" },
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
 #if CONFIG_P25_ID_LOOKUP
@@ -60,6 +70,12 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
 	{ "home_reply", "call:9991234,91,g" },
+	// ADR 010: a talkgroup chosen for now (D2, the arrow inverted); a call PTT does not answer (D3, its talkgroup
+	// inverted) with each hint: Call back on a key, Reply time 0, and a call on the talk target (not inverted)
+	{ "home_talkgroup_for_now", "hints:on tgnext wait:3000" },
+	{ "rx_group_elsewhere", "hints:on keyfn:0,12 rx:9995678,91,g" },
+	{ "rx_group_elsewhere_reply0", "hints:on reply:0 rx:9995678,91,g" },
+	{ "rx_group_talk_target", "hints:on rx:9995678,3100,g" },
 	{ "home_fm", "down" },
 #if CONFIG_TX_POWER_MENU
 	{ "home_temporary", "down quick 1 down ok 2 up back" },
@@ -165,10 +181,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "zone_offer_ch", "zoneoffer:9991234,c ctx" },
 #if CONFIG_MIC_TEST
 	{ "mic_test", "dlmode:dmr ok 7 3 down down down down down ok" },	// Settings > Talk & listen > Mic test
-	{ "mic_test_good", "dlmode:dmr ok 7 3 down down down down down ok mictest:good" },
-	{ "mic_test_quiet", "dlmode:dmr ok 7 3 down down down down down ok mictest:quiet" },
-	{ "mic_test_clip", "dlmode:dmr ok 7 3 down down down down down ok mictest:clip" },
-	{ "mic_test_fm", "dlmode:fm ok 7 3 down down down down down ok mictest:good" },
+	{ "mic_test_good", "micin dlmode:dmr ok 7 3 down down down down down ok mictest:good" },
+	{ "mic_test_quiet", "micin dlmode:dmr ok 7 3 down down down down down ok mictest:quiet" },
+	{ "mic_test_clip", "micin dlmode:dmr ok 7 3 down down down down down ok mictest:clip" },
+	{ "mic_test_fm", "micin dlmode:fm ok 7 3 down down down down down ok mictest:good" },
 #endif
 #if CONFIG_TONE_SEARCH
 	{ "tone_search", "dlmode:fm ok 6 up up ok ok tsearch:check" },	// Tools > Tone search, a search running
@@ -242,6 +258,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "talk_target_picker", "call:9991234,91,g tt" },
 	{ "talk_target_picker_vfo", "ok 4 up up ok quick 4 tt" },
 	{ "scan_actions", "ok 6 1 ctx" },
+	{ "scan_display", "ok 7 2 up up ok" },
+	{ "scan_last_empty", "scandisplay:last ok 6 1 wait:2500" },
+	{ "scan_last_caller", "scandisplay:last ok 6 1 call:9991234,91,g scanhop:4 wait:2500" },
 #if CONFIG_DUAL_WATCH
 	// Dual watch (docs/ux/dual-watch.md): A = channel 3, B = channel 5 of the zone unless the script picks another
 	{ "dual_pick", "quick 7 ctx 3" },
@@ -285,15 +304,17 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
 	{ "dmr_id_entry", "ok 7 0 ok 3 1 0 9" },
+#if CONFIG_MIC_AUTO
 	{ "mic_level", "micin miclearn ok 7 0 up up up" },	// My radio > Mic level (Mic input auto)
 	{ "mic_reset", "micin miclearn ok 7 0 up up ok" },	// ... Reset mic level's confirmation
+#endif
 #endif
 #if CONFIG_P25
 	// Settings > Talk & listen > P25 (ADR 009 4): the radio default's page, and the NAC edited by its cursor digit
 	// Settings > Keys with Hold Up/Down focused (Crucible): Scan by default
 	{ "settings_keys_hold", "ok 7 8 down down down" },
-	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok" },
-	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up up" TL_MAUTO_UP " ok ok up" },
+	{ "settings_p25", "p25 ok 7 3 up up up up up up up up up" TL_MIC_INPUT_UP TL_SMOOTHING_UP " ok" },
+	{ "settings_p25_nac", "p25 ok 7 3 up up up up up up up up up" TL_MIC_INPUT_UP TL_SMOOTHING_UP " ok ok up" },
 #endif
 #if CONFIG_DMR_PRIVACY
 	{ "privacy", "ok 7 4" },	// the Privacy row, Off by default (ADR 009 6)

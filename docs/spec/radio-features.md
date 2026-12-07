@@ -55,7 +55,7 @@ codeplugs that wrote 0 for "no time-out" now get the radio's.
 
 ## 2. Scan (CONFIG_SCAN)
 
-Requests: `radio_req_scan(cmd)` with stop, zone, VFO, dual, cancel, nuisance or toggle; `radio_req_scan_vfo(lo, hi)`;
+Requests: `radio_req_scan(cmd)` with stop, zone, VFO, dual, cancel, nuisance, toggle or last heard; `radio_req_scan_vfo(lo, hi)`;
 `radio_req_scan_dual(pos)`; `radio_req_dual(ref, sel)` (2.1). The view shows `scan` (off / zone / vfo / dual), `scan_phase` and `scan_skipped`; the
 tuned channel or frequency is the core view's as usual.
 
@@ -145,6 +145,13 @@ section counts the stops left early (`scan.quiet`) and times the empty stops (`s
 The view counts the stops probed (`scan_probes`) and those with sync (`scan_synced`) for each scan. Active: the scan holds
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
+
+A zone scan keeps the latest confirmed hold in `radio_view_t.scan_heard`: the stored channel number and zone
+position, the channel name, and any digital caller data. It records the hold after the mixed-frequency check and
+can update the caller as more metadata arrives. The next scan clears the record. `RSCAN_LAST_HEARD` checks the
+position against the stored number, then stops and selects that channel for receive. The request requires both
+an active zone scan and a recorded channel. The Last caller display shows the shortcut once a recorded channel
+is available. The hint uses the board's context key label when it has one.
 
 The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
 work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while
@@ -535,8 +542,8 @@ when the transmission starts.
 off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
 (`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). It is refused
 while PTT is held, a transmission runs, or the hotspot, the bench or the parrot holds the radio. On exit (Back, the
-power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, only Mic gain,
-Mic AGC, volume and power requests pass; a stream that stalls for 8 polls closes it.
+power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, microphone
+adjustments and volume and power requests pass. After eight polls without a block, the meter reports no audio.
 
 Each 20 ms block goes to `core/dsp/mic_meter.h`. Clipping is counted on the raw samples (`MIC_METER_CLIP`, 32000);
 the level is measured after a DC block, as the TX paths do, and the software gain the TX path adds
@@ -555,36 +562,56 @@ does not change with Digital AGC TX.
 
 The screen shows the verdict, a bar from -60 to 0 dBFS with the good band, the -30 dBFS target
 (`MIC_METER_TARGET_DB`) and a 2 s peak hold, then as many rows as fit: Mic gain, speech level, "Receive paused, no
-RF", clipped samples, peak, and with Mic AGC on a note that the AGC lifts quiet speech. Up, Down and the encoder step
-Mic gain (stored and applied at once); with Mic AGC on they show a toast instead. FM's mic does not pass the PCM
-stream, so on an FM channel the screen says FM isn't measured. The debug link's `txmic` section carries the
-`mictest.*` keys (debuglink.md 3.7).
+RF", clipped samples, peak, and an AGC note. With `CONFIG_MIC_AUTO` off and a board that provides analog input
+adjustment, Up, Down and the encoder change the saved Mic input step, even with Mic AGC enabled. The meter restarts
+its speech measurement at the new input level. Otherwise the keys adjust Mic gain when Mic AGC is off. The screen
+meters digital voice and displays **FM isn't measured** on an FM channel. The debug link's `txmic` section carries
+the `mictest.*` keys (debuglink.md 3.7).
 
-**Mic input.** Settings > Talk & listen > Mic input is a step of the board's analog microphone input gain,
+**Mic input.** Mic input is a step of the board's analog microphone input gain,
 `HAL_MIC_INPUT_MIN` to `HAL_MIC_INPUT_MAX` (-7 to +8) either side of the mode's own level: the digital level in a
 digital mode, the FM level in FM. It sets the level the codec ADC sees before any software gain, so it is the control
 for clipping at the ADC: a target can't undo a clipped input. The board applies it through `hal_radio_t.mic_input` in
 the radio task: at once when that mode's mic path is live, else at the next mode entry or transmit start.
-`hal_radio_t.mic_input_db` is the dB one step moves (0 reads as 1). Boards without the hook dim the row;
-[feature-matrix.md](../feature-matrix.md) lists them.
+`hal_radio_t.mic_input_db` is the dB one step moves (0 reads as 1). The factory level is step 0. In a build with
+Mic test and without Mic input auto, the user sets this step in **Mic test**. Other builds with input adjustment
+provide a separate Mic input row. On upgrade to a build without Mic input auto, a saved automatic choice returns to
+step 0. A saved manual input step stays in force.
 
-**Mic input auto** (`CONFIG_MIC_AUTO`, on with `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
-Mic input auto, On by default, learns the Mic input step while a digital voice path transmits (`core/audio/mic_auto.h`).
-Each path feeds it the raw mic block through `tx_meter_block`, before any software gain:
+**Mic input auto** (optional `CONFIG_MIC_AUTO`, requires `CONFIG_TX_MIC_LIMITER` and `CONFIG_RX_AGC`). Settings > Talk & listen >
+Mic input auto, On by default, learns the Mic input step while the radio transmits (`core/audio/mic_auto.h`). Each
+digital voice path feeds it the raw mic block through `tx_meter_block`, before any software gain. FM sends no voice
+stream, so in FM transmit the radio task feeds it the board's measurement instead (`hal_radio_t.fm_mic_level`, below):
 
 | Event | Action |
 |---|---|
-| A block reaches 32000 (`MIC_AUTO_CLIP`) | One step down at once, then one each 60 ms while it still clips; no step up for 1.5 s after the last clip |
-| Speech (block RMS at or above -48 dBFS) averaged for 1 s below the dead band | One step up |
+| A block reaches 32000 (`MIC_AUTO_CLIP`) | Count a clipped block and step down immediately if the last reduction was at least 60 ms ago |
+| Peaks reach -3 dBFS for at least 40 ms | Step down, with at least 60 ms between reductions. Hold off increases for 1.5 s after the last sustained high peak or clip |
+| Detected speech averaged for 1 s below the dead band | One step up |
 | Speech averaged for 1 s above the dead band | One step down |
-| A pause (quieter blocks) | Nothing: the average holds |
+| A pause or background noise | The gain and speech average hold. After 600 ms, the one-second timer starts over |
+
+The speech detector measures changes across four samples to emphasize speech harmonics above low-frequency rumble.
+The band level must rise 5 dB above a running background estimate, with at least one sixteenth of the raw power
+in the band and a block-level change of 3 dB within the last 200 ms. The raw RMS must reach -48 dBFS. A qualifying
+block contributes its raw RMS to the speech average. Peak protection always uses the raw ADC peak.
 
 The target is -25 dBFS RMS at the mic input (`MIC_AUTO_TARGET_DB`); the dead band is half a step plus 2 dB either side,
 so one step can't cross it. The speech average is in the log domain, weight 1/16 a block, and moves with each step at
 once. Digital AGC TX then levels to each mode's target as before. The loop asks the radio task for each step
 (`radio_req_mic_input`); it calls no RTOS and touches no settings. The UI saves the learned step after the transmission,
 only when it changed (`settings_t.mic_auto`, [settings-store.md](settings-store.md)). FM transmit starts at the learned
-step; the MCU gets no FM mic samples on these boards, so FM is not metered and the loop holds during an FM call. With
+step.
+
+*FM transmit.* A board whose FM microphone reaches a meter after the Mic input gain gives `hal_radio_t.fm_mic_level`:
+the samples measured since the call before, their mean-square and speech-band power, and their largest magnitude,
+on the scale of the digital paths' PCM. The radio task reads it each `RADIO_FM_MIC_MS` (20 ms, one
+PCM path block) while an FM channel transmits and feeds `mic_auto_level`: the same loop, constants and time base as
+the PCM. The first reading of a transmission only starts the board's meter. Readings taken while a tone is on the air
+(the 1750 Hz burst, the roger beep, DTMF, AFSK) are dropped, since a tone can reach the same input. A board without the
+hook holds the loop in FM; the TX audio levels line stays digital only. Which boards give it: the hardware pages.
+
+With
 Auto on, Mic input is dimmed ("Mic input auto sets the level"). Settings > My radio shows the step in force and the
 latest speech average (Mic level, read only) and offers Reset mic level, behind a confirmation that starts on No: the
 step goes back to 0 and Auto learns again from the next transmission. A record from before the setting reads Auto on

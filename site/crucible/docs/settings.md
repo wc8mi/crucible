@@ -39,11 +39,13 @@ a side key does **Selector toggle**.
   change the channel with the knob, push **VOL** first. If **VOL** does **Selector toggle**, hold **VOL**. The knob changes the channel until you stop for 3 seconds or
   push **Back**.
 - **Zone**: Turn the knob to go to the next zone. The radio shows **ZONE** on the status line.
+- **Talkgroup**: Turn the knob to go to the next talkgroup of a DMR channel. The radio shows **TG** on the status
+  line. Refer to [DMR](dmr.md#talkgroups).
 
 Set a side key to **Selector toggle** to change the job of the knob quickly. Push the key to go to the next job:
-**Channel**, **Volume**, then **Zone**. The radio shows **Knob: Channels**, **Knob: Volume** or **Knob: Zones**. On a
-radio with a knob, **Up** and **Down** on the Home screen change the channel for all knob jobs. On a radio without a
-knob, **Up** and **Down** on the Home screen do the knob job. This occurs only when **Up/Down on Home** is **Channel**.
+**Channel**, **Volume**, **Zone**, then **Talkgroup**. The radio shows **Knob: Channels**, **Knob: Volume**, **Knob: Zones** or **Knob: Talkgroups**.
+When **Up/Down on Home** is **Channel**, **Up** and **Down** change the channel on a radio with a knob. On a radio
+without a knob, **Up** and **Down** do the knob job. The **Zone** and **Talk target** settings always use their own jobs.
 
 When you hold **Up** or **Down**, the radio does the **Hold Up/Down** job. Thus with **Scan**, a hold starts or stops a scan for all knob jobs.
 

@@ -15,6 +15,31 @@ not.
 A DMR channel has a color code, a timeslot, a TX contact and an RX group list. A DMR channel must have a TX contact,
 except a channel for receive only.
 
+## Talkgroups
+
+To talk to a different talkgroup for a short time, set a side key to **Next talkgroup** or **Prev talkgroup** in
+**Settings > Keys**. You can also set the knob to **Talkgroup**. Each push or each click goes to the next talkgroup:
+first the talkgroup of the channel, then the talkgroups of the RX group list. The radio shows **Talking to** and the
+talkgroup. When you return to the talkgroup of the channel, the radio shows **Default**.
+
+When you select a talkgroup for a short time, the arrow on the Home screen has a dark background. To return to the
+talkgroup of the channel, push **Back** on the Home screen or change the channel.
+
+When the radio shows a group call that **PTT** does not answer, the talkgroup line of the call has a dark background.
+This does not occur for an all call or a private call. Above the signal meter, the radio shows what to do:
+
+| Text | Use |
+|---|---|
+| **Call back: this TG** | Push the **Call back** key to talk to this talkgroup. |
+| **PTT replies** | After the call, **PTT** sends to this talkgroup for a short time. |
+| **PTT:** and a talkgroup | **PTT** sends to the talkgroup that the radio shows. |
+| **MON: digital monitor** | The radio does not play the call. To hear it, set the digital monitor to on. |
+
+On a small display, the radio shows this text only when there is space above the signal meter.
+
+The **Call back** key selects the talkgroup of the last call, or the caller of a private call. Push the key again to
+return to the talkgroup of the channel.
+
 ## Digital monitor
 
 The digital monitor plays all calls on the channel. Push **Monitor** one time, or push **\*** and then **6**. The
@@ -107,6 +132,9 @@ Roaming moves the radio to the repeater with the best signal.
 1. Put the channels of the repeater sites in one zone, with the same contact.
 2. Open **Tools > Roaming**.
 3. Select **Roam in this zone**.
+
+The radio uses the first 32 eligible sites in zone order. If any channel in the zone has the **Roaming** flag, only channels with the flag qualify.
+To use more than 16 sites, use a zone in the 80-channel format.
 
 **Tools > Roaming** also has **Roam now**, **Lock to this site** and **Site survey**.
 <!-- spec: docs/spec/dmr-roaming.md -->

@@ -288,6 +288,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
+void ui_svc_scan_last_heard(void);		// stop the zone scan on the last channel it heard
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
 // watch on the selected one. False: the radio can't watch this pair (today's radio core: two channels of one zone)
@@ -367,6 +368,8 @@ typedef struct {
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
 bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
+// Only how long ago message i came: no copy of the message and no contact lookup (the Messages list sorts by it)
+bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms);
 void ui_svc_msg_read(uint16_t i);		// mark read
 bool ui_svc_msg_delete(uint16_t i);
 // Queue a text message; the result comes back as a ui_notify() event
@@ -545,7 +548,8 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_KNOB_CHANNEL		0
 #define UI_KNOB_VOLUME		1
 #define UI_KNOB_ZONE		2
-#define UI_KNOB_JOBS		3	// a fourth job (Talkgroup) is the next value, and SETTINGS_KNOB_*'s 3
+#define UI_KNOB_TALKGROUP	3	// DMR: the channel's talkgroup list (ADR 010 D1)
+#define UI_KNOB_JOBS		4
 #define UI_DUAL_B_VFO	(CODEPLUG_CHANNELS_MAX + 1)
 #define UI_DUAL_B_VFO2	(UI_DUAL_B_VFO + 1)
 #define UI_DUAL_CODE	0xFFFF
@@ -692,9 +696,10 @@ typedef enum {
 	// Speaker (Settings > Sound; hal_audio_t.speakers, radio-features.md 4.6): the SPEAKER_* set in force, 1 to 3.
 	// Shown only on a board with more than one speaker (settings_t.trim_flags SETTINGS_SPEAKER_*)
 	UI_SET_SPEAKER,
-	// The knob's default job on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default), UI_KNOB_VOLUME or
-	// UI_KNOB_ZONE. Shown only on a board with an encoder (CAP_ENCODER); Volume is offered only where the radio sets
-	// the volume (UI_FEAT_VOLUME), and works only there (settings_t.trim_flags SETTINGS_KNOB_*)
+	// The knob's default job on Home (Settings > Keys > Knob): UI_KNOB_CHANNEL (0, the default), UI_KNOB_VOLUME,
+	// UI_KNOB_ZONE or UI_KNOB_TALKGROUP. Shown only on a board with an encoder (CAP_ENCODER); Volume is offered only
+	// where the radio sets the volume (UI_FEAT_VOLUME), Talkgroup only in a build with DMR, and each works only there
+	// (settings_t.trim_flags SETTINGS_KNOB_*)
 	UI_SET_KNOB_HOME,
 	// Settings > Keys > Knob sticky: 1 keeps the job the Selector toggle key chose (UI_SET_KNOB_JOB, a UI_KNOB_* value
 	// saved with each press) over Back and a power-off; 0 (the default) goes back to UI_SET_KNOB_HOME. Shown, and in
@@ -716,6 +721,8 @@ typedef enum {
 	UI_SET_TONE_HOLD,
 	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
 	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
+	UI_SET_SCAN_DISPLAY,	// Settings > Display: 0 Traditional, 1 Last caller (settings_t.scan_last_caller)
+	UI_SET_P25_RX_SMOOTHING,	// Settings > Talk & listen: experimental P25 receive smoothing
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -744,12 +751,14 @@ enum {
 int32_t ui_svc_setting_get(uint8_t id);
 bool ui_svc_setting_set(uint8_t id, int32_t value);
 #if CONFIG_NXDN
-// NXDN on the radio's settings calls something other than the stored talk group (a unit, or another group): a
-// temporary talk target, which Back on Home undoes (UI_TALK_DEFAULT)
+// Back on Home restores the stored NXDN destination and call type.
 static inline bool ui_nxdn_talk_temporary(const radio_view_t *v)
 {
-	return ui_nxdn_on_settings(v) && ((v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0 ||
-					  v->nxdn.talk != (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG));
+	if (!ui_nxdn_on_settings(v))
+		return false;
+	bool unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+	uint16_t saved = v->nxdn.copied ? v->nxdn.saved_talk : (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+	return unit != v->nxdn.saved_unit || v->nxdn.talk != saved;
 }
 #endif
 // The RAM table behind the stub (defaults until set): for the settings no package stores

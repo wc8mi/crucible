@@ -208,6 +208,7 @@ bool ui_has_action(uint8_t action);
 // A setting the UI acts on itself changed (brightness, hints, large text, theme, lock, Home keys, ...)
 void ui_apply_setting(uint8_t id, int32_t v);
 bool ui_knob_key_set(void);	// a key is set to Selector toggle (Knob sticky's row)
+bool ui_key_sends(uint8_t action);	// a key sends action in the key map in use (Settings > Keys over the board's)
 bool ui_context_on_hold(void);	// a CONTEXT home key's hold opens the Context actions on Home (its press moved)
 // Settings navigation shared with Find and host UI flows.
 uint8_t ui_set_group_count(void);

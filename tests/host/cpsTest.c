@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The open-firmware CPS shim (core/cps) against a simulated flash holding an open-firmware codeplug, driven like qdmr's
 // open-firmware UV380 driver does it: radio info, the session opening, 32-byte block reads of the regions it
 // transfers, prepare / data / commit per sector, close, save and reboot. Plus request assembly from arbitrary chunks,
@@ -478,6 +479,7 @@ static void test_vfo(void)
 	w->vfo_tx_hz = 146520000;
 	w->vfo_bw = RADIO_BW_25K;
 	w->vfo_power = SETTINGS_UNSET8;
+	w->vfo_memory[0] = (radio_vfo_memory_t){ .mode = RADIO_MODE_FM + 1u, .rx_only = 1 };
 	settings_end(now);
 	CHECK(read_block(1, EE + 0x7580, 96, b));
 	memcpy(rec, b + 0x10, 56);
@@ -493,13 +495,18 @@ static void test_vfo(void)
 	}
 	CHECK(x_commit());
 	settings_read(&st);
-	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_bw == RADIO_BW_25K);
+	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_bw == RADIO_BW_25K && st.vfo_memory[0].rx_only);
 	ch.rx_hz = ch.tx_hz = 433500000;
 	ch.bw = RADIO_BW_12K5;
 	codeplug_openfw_encode(&ch, &sec[0x590]);
+	sim_flash_bad_range(map.journal_addr + STORAGE_SECTOR, STORAGE_SECTOR);
+	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && !x_commit());
+	sim_flash_bad_range(0, 0);
+	settings_read(&st);
+	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_memory[0].rx_only);
 	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && x_commit());
 	settings_read(&st);
-	CHECK(st.vfo_rx_hz == 433500000 && st.vfo_bw == RADIO_BW_12K5);
+	CHECK(st.vfo_rx_hz == 433500000 && st.vfo_bw == RADIO_BW_12K5 && st.vfo_memory[0].mode == 0);
 }
 
 static void test_session_timeout(void)

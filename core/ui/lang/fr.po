@@ -424,6 +424,21 @@ msgid "VFO: no FM in this build"
 msgstr "VFO: pas de FM"
 
 #: core/ui/ui_app.c
+msgctxt "VFO_WHY_MODE_UNAVAILABLE"
+msgid "Mode unavailable"
+msgstr "Mode indisponible"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_TRUNKED_CHANNEL"
+msgid "Trunked channel"
+msgstr "Canal trunking"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_NXDN_RATE_UNAVAILABLE"
+msgid "NXDN rate unsupported"
+msgstr "Débit NXDN incompatible"
+
+#: core/ui/ui_app.c
 msgctxt "VFO_WHY_OUTSIDE_BANDS"
 msgid "VFO: frequency outside its bands"
 msgstr "VFO: hors bandes"
@@ -484,9 +499,24 @@ msgid "Default: "
 msgstr "Par défaut : "
 
 #: core/ui/ui_app.c
+msgctxt "TALK_WHY_TG_DMR_ONLY"
+msgid "Talkgroups: DMR only"
+msgstr "Groupes : DMR seul"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_NO_TG_LIST"
+msgid "No talkgroup list"
+msgstr "Pas de liste de TG"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_ZONES"
 msgid "Knob: Zones"
 msgstr "Bouton : zones"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_TALKGROUPS"
+msgid "Knob: Talkgroups"
+msgstr "Bouton : groupes"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
@@ -1783,7 +1813,7 @@ msgctxt "HUB_VALUE_NEW"
 msgid " new"
 msgstr " nouveaux"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HUB_VALUE_SCANNING"
 msgid "Scanning"
 msgstr "Balayage"
@@ -4319,6 +4349,11 @@ msgid "Volume"
 msgstr "Volume"
 
 #: core/ui/ui_menus.c
+msgctxt "WORD_TALKGROUP"
+msgid "Talkgroup"
+msgstr "Groupe"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "Rien"
@@ -4387,6 +4422,16 @@ msgstr "Rappeler"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "Nom / numéro TG"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NEXT_TG"
+msgid "Next talkgroup"
+msgstr "Groupe suiv."
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_PREV_TG"
+msgid "Prev talkgroup"
+msgstr "Groupe préc."
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_BACK"
@@ -4624,6 +4669,16 @@ msgid "Idle steps"
 msgstr "Étapes de repos"
 
 #: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_TRADITIONAL"
+msgid "Traditional"
+msgstr "Traditionnel"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_LAST_CALLER"
+msgid "Last caller"
+msgstr "Dernier appelant"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Luminosité"
@@ -4662,6 +4717,11 @@ msgstr "Ligne d'aide"
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"
 msgid "RX audio levels"
 msgstr "Niveaux audio RX"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_DISPLAY"
+msgid "Scan display"
+msgstr "Affichage scan"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -4857,6 +4917,11 @@ msgstr "Entrée micro"
 msgctxt "SET_LABEL_P25_CONTACT_LOOKUP"
 msgid "P25 contact lookup"
 msgstr "Recherche de contacts P25"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_RX_SMOOTHING"
+msgid "P25 RX smooth (exp.)"
+msgstr "Lissage P25 (exp.)"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PASS_SQUELCH"
@@ -5702,6 +5767,16 @@ msgstr "Rester ici"
 msgctxt "SCAN_ROW_ALWAYS_SKIP"
 msgid "Always skip"
 msgstr "Toujours ignorer"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD"
+msgid "Go to last heard channel"
+msgstr "Aller au dernier canal reçu"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD_SHORT"
+msgid "Go to last heard"
+msgstr "Dernier canal reçu"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
@@ -6594,6 +6669,21 @@ msgid "Other TG: not played"
 msgstr "Autre TG : non lu"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_HINT_MON_DMON"
+msgid "MON: digital monitor"
+msgstr "MON: moniteur num."
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_CALL_BACK_THIS_TG"
+msgid "Call back: this TG"
+msgstr "Rappel : ce TG"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_PTT_TO"
+msgid "PTT: "
+msgstr "PTT : "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "Privé "
@@ -6652,11 +6742,6 @@ msgstr " tardif"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " URGENCE"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_HINT_MON_DMON"
-msgid "MON: digital monitor"
-msgstr "MON: moniteur num."
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_M17_1600"
@@ -6794,6 +6879,26 @@ msgid "Direct"
 msgstr "Direct"
 
 #: core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "Dernière réception"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_OPTIONS"
+msgid "# options  Back stop"
+msgstr "# options  Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD"
+msgid "# 4 Last heard"
+msgstr "# 4 Dernier appel"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD_MENU"
+msgid "# Last heard"
+msgstr "# Dernier appel"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"
 msgid "Heard "
 msgstr "Entendu "
@@ -6847,11 +6952,6 @@ msgstr "{# 1 parl B Ret stop|# 1 parl B}"
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
 msgstr "{# 1 parl A Ret stop|# 1 parl A}"
-
-#: core/ui/ui_screens.c
-msgctxt "DUAL_HINT_OPTIONS"
-msgid "# options  Back stop"
-msgstr "# options  Ret stop"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_WHY_NOT_PLAYED"

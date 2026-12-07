@@ -13,6 +13,9 @@
 #include "dsp/tx_level.h"
 #include "audio/tx_meter.h"
 #include "dsp/dc_block.h"
+#if CONFIG_TX_RUMBLE_FILTER
+#include "dsp/rumble_filter.h"
+#endif
 #if CONFIG_P25_PARROT
 #include "dsp/speech_meter.h"
 #endif
@@ -45,7 +48,9 @@ static bool use2400;			// set before the stream starts, as mem
 // Queue: producer the provider's task (head), consumer the audio callback (tail)
 static uint8_t rx_head, rx_tail;
 // Call boundaries, written by the provider's task only: a start bumps the sequence, an end copies it
-static uint8_t rx_seq, rx_end_seq;
+static uint16_t rx_call;		// low byte: sequence. Upper bits: options latched with the call
+static uint8_t rx_end_seq;
+#define P25_CALL_PHASE_REGEN	0x100u
 
 // Transmit. The radio task counts transmissions (odd while one is on); the queue's producer is the audio callback
 // (head), its consumer the provider's task (tail). Frames of an earlier transmission are dropped by their count
@@ -56,11 +61,14 @@ static tx_level_t input_level;
 #if CONFIG_TX_DC_BLOCK
 static dc_block_t input_dc;
 #endif
+#if CONFIG_TX_RUMBLE_FILTER
+static rumble_filter_t input_rumble;
+#endif
 static uint16_t mic_gain_q8 = 256;	// p25VoiceSetMicGain: the mic samples times this / 256 before encoding
 
 // Audio callback state
 static uint8_t cb_tx_gen;		// the transmission the encoder runs for (even: none)
-static uint8_t cb_seq;
+static uint16_t cb_call;
 static bool cb_live, cb_primed, cb_playing, cb_speaker, cb_mixing;
 // The stream just (re)started: the speaker route is what its last user left, which may be a beep's own stream that
 // had it on. The first block sends cb_speaker whatever it was, or the route (and the board's amplifier) stays on
@@ -69,6 +77,9 @@ static uint8_t cb_lead;			// silent blocks left before the first frame plays
 static uint8_t prime = P25_VOICE_PRIME;	// p25VoiceBegin: frames queued before playback starts
 static rx_agc_mode_t agc_mode = RX_AGC_P25;	// p25VoiceBegin: whose receive AGC settings apply
 static uint32_t cb_call_frames;
+#if CONFIG_P25_RX_SMOOTHING
+static bool rx_smoothing;
+#endif
 
 #if CONFIG_RX_AGC
 static rx_agc_t agc;
@@ -91,8 +102,13 @@ static void rx_start(const p25_call_t *c, void *ctx)
 	(void)c;
 #endif
 	(void)ctx;
-	uint8_t next = (uint8_t)(rx_seq + 1u);
-	STORE(rx_seq, next == 0 ? 1u : next);	// zero is "no call yet" to p25VoicePoll, so it is skipped on a wrap
+	uint8_t next = (uint8_t)(rx_call + 1u);
+	uint16_t call = next == 0 ? 1u : next;	// zero is "no call yet" to p25VoicePoll
+#if CONFIG_P25_RX_SMOOTHING
+	if (agc_mode == RX_AGC_P25 && LOAD(rx_smoothing))
+		call |= P25_CALL_PHASE_REGEN;
+#endif
+	STORE(rx_call, call);
 }
 
 static void rx_update(const p25_call_t *c, void *ctx)
@@ -109,7 +125,7 @@ static void rx_update(const p25_call_t *c, void *ctx)
 static void rx_voice(const uint8_t imbe[P25_IMBE_BYTES], uint8_t errs, void *ctx)
 {
 	(void)ctx;
-	if (rx_end_seq == rx_seq) {
+	if (rx_end_seq == (uint8_t)rx_call) {
 		rx_start(NULL, NULL);	// frames with no call open: a new call
 	}
 	stats.rx_in++;
@@ -131,7 +147,7 @@ static void rx_voice(const uint8_t imbe[P25_IMBE_BYTES], uint8_t errs, void *ctx
 	e->source = rx_source;
 	e->scope = rx_scope;
 #endif
-	e->seq = rx_seq;
+	e->seq = (uint8_t)rx_call;
 	e->errs = errs;
 	memcpy(e->imbe, imbe, P25_IMBE_BYTES);
 	STORE(rx_head, (uint8_t)(h + 1));
@@ -151,7 +167,7 @@ void p25VoiceRxIdentity(uint32_t source, uint16_t scope)
 static void rx_end(void *ctx)
 {
 	(void)ctx;
-	STORE(rx_end_seq, rx_seq);
+	STORE(rx_end_seq, (uint8_t)rx_call);
 }
 
 // The encoder's next frame (false: none ready; the engine waits while the air can spare it, then sends silence and
@@ -196,7 +212,7 @@ static void silence(int16_t *spk)
 }
 
 // The receive decoder in force: full rate, or 2400 bit/s for p25VoiceBegin2400. frame NULL: none came in time
-static void dec_init(void)
+static void dec_init(uint16_t call)
 {
 #if CONFIG_MBE2400
 	if (use2400) {
@@ -205,6 +221,11 @@ static void dec_init(void)
 	}
 #endif
 	imbe_dec_init(&dec);
+#if CONFIG_P25_RX_SMOOTHING
+	dec.s->phase_regen = (call & P25_CALL_PHASE_REGEN) != 0;
+#else
+	(void)call;
+#endif
 }
 
 static int dec_frame(const uint8_t *frame, uint8_t errs, int16_t *spk)
@@ -228,28 +249,29 @@ static int dec_frame(const uint8_t *frame, uint8_t errs, int16_t *spk)
 
 static void rx_block(int16_t *spk)
 {
-	uint8_t seq = LOAD(rx_seq);
-	if (seq != cb_seq) {
+	uint16_t call = LOAD(rx_call);
+	uint8_t seq = (uint8_t)call;
+	if (seq != (uint8_t)cb_call) {
 		// A new call: the decoder starts over. The speaker route may be off (an end, a stop): sent again in any case
 #if CONFIG_RX_AGC
 		rx_agc_end(&agc);
 #endif
-		cb_seq = seq;
+		cb_call = call;
 		cb_live = true;
 		cb_primed = cb_playing = cb_speaker = false;
 		cb_lead = 0;
 		cb_call_frames = 0;
 		stats.rx_peak = 0;
-		dec_init();
+		dec_init(call);
 	}
 	// Drop entries of earlier calls
 	uint8_t t = rx_tail, h = LOAD(rx_head);
-	while (t != h && mem->q[t & (P25_VOICE_QUEUE - 1)].seq != cb_seq) {
+	while (t != h && mem->q[t & (P25_VOICE_QUEUE - 1)].seq != seq) {
 		t++;
 	}
 	STORE(rx_tail, t);
 
-	bool ended = LOAD(rx_end_seq) == cb_seq;
+	bool ended = LOAD(rx_end_seq) == seq;
 	uint8_t queued = (uint8_t)(h - t);
 #if CONFIG_RX_AGC
 	if (queued != 0) {
@@ -316,6 +338,17 @@ static void rx_block(int16_t *spk)
 	}
 }
 
+static void input_reset(uint32_t gain)
+{
+	tx_level_reset(&input_level, gain);
+#if CONFIG_TX_DC_BLOCK
+	dc_block_reset(&input_dc);
+#endif
+#if CONFIG_TX_RUMBLE_FILTER
+	rumble_filter_reset(&input_rumble);
+#endif
+}
+
 static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, uint16_t target,
 			    tx_level_meter_t *input, bool remove_dc, tx_level_meter_t *conditioned)
 {
@@ -327,6 +360,12 @@ static uint16_t input_block(const int16_t *mic, int16_t *scaled, uint16_t gain, 
 	}
 #else
 	(void)remove_dc;
+#endif
+#if CONFIG_TX_RUMBLE_FILTER
+	if (remove_dc && target != 0)
+		rumble_filter_process(&input_rumble, scaled, AUDIO_BLOCK_SAMPLES);
+	else
+		rumble_filter_reset(&input_rumble);
 #endif
 	if (conditioned != NULL) *conditioned = tx_level_measure(mic, AUDIO_BLOCK_SAMPLES, true);
 	if (CONFIG_TX_MIC_LIMITER || target != 0) {
@@ -642,10 +681,7 @@ static void parrot_block(const int16_t *mic, int16_t *spk)
 		parrot_ac_power = parrot_conditioned_power = 0;
 		parrot_count = parrot_played = 0;
 		imbe_enc_init(&enc);
-		tx_level_reset(&input_level, parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? TX_LEVEL_UNITY : manual);
-#if CONFIG_TX_DC_BLOCK
-		dc_block_reset(&input_dc);
-#endif
+		input_reset(parrot_agc && parrot_view.mode == CODEC_DIAG_P25 ? TX_LEVEL_UNITY : manual);
 		STORE(parrot_command, 0);
 	}
 	if (calibrating) {
@@ -766,11 +802,8 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			tx_meter_begin();
 			imbe_enc_init(&enc);
 			uint32_t initial = p25VoiceAgc() ? TX_LEVEL_UNITY : (uint32_t)LOAD(mic_gain_q8) << 8;
-			tx_level_reset(&input_level, initial);
+			input_reset(initial);
 			stats.tx_gain_q16 = initial;	// what a block the mic gate mutes reports: the gain held for the speech
-#if CONFIG_TX_DC_BLOCK
-			dc_block_reset(&input_dc);
-#endif
 		}
 		p25_voice_mic_gate_t gate = LOAD(mic_gate);
 		if (gate != NULL && gate()) {
@@ -784,7 +817,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		if ((cb_tx_gen & 1u) != 0) {
 			// The encoder used the decoder's prediction state: a call still coming in starts from none
 			cb_tx_gen = g;
-			dec_init();
+			dec_init(cb_call);
 		}
 		rx_block(spk);
 	}
@@ -975,10 +1008,10 @@ static void begin(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode, bool m2
 #endif
 	// The stream is stopped (p25VoiceEnd) and the engine not started: nothing else touches this state now
 	rx_head = rx_tail = 0;
-	rx_seq = rx_end_seq = 0;
+	rx_call = rx_end_seq = 0;
 	tx_head = tx_tail = 0;
 	tx_gen = cb_tx_gen = 0;
-	cb_seq = 0;
+	cb_call = 0;
 	cb_live = cb_primed = cb_playing = cb_speaker = cb_mixing = false;
 	dec.s = &m->st;
 	dec.p = &m->pr;
@@ -1018,7 +1051,7 @@ void p25VoiceBegin2400(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode)
 
 void p25VoicePoll(void)
 {
-	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_seq) != 0) {
+	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_call) != 0) {
 		stream_start();
 	}
 }
@@ -1033,6 +1066,10 @@ void p25VoiceTx(bool on)
 		stream_start();
 	}
 }
+
+#if CONFIG_P25_RX_SMOOTHING
+void p25VoiceSetRxSmoothing(bool on) { STORE(rx_smoothing, on); }
+#endif
 
 void p25VoiceSetTxTarget(uint16_t rms) { STORE(tx_target, rms); }
 bool p25VoiceAgc(void) { return CONFIG_P25_TX_AGC && LOAD(tx_target) != 0; }

@@ -17,6 +17,7 @@
 #include "radio/beep.h"
 #include "radio/vibe.h"
 #include "usbaudio/audio_mux.h"
+#include "audio/mic_auto.h"
 #include "radio/battery.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
@@ -50,7 +51,7 @@ static struct {
 	uint32_t rx_ms;		// when rx() last tuned
 	subtone_t rx_tone;
 	int rx_calls;
-	int tx_calls;
+	int tx_calls, tx_ptt_calls;
 	uint32_t tx_hz;
 	int tx_off_calls;
 	bool audio;
@@ -109,6 +110,11 @@ static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 	hw.tx_calls++;
 	hw.tx_hz = hz;
 	return true;
+}
+static bool r_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	hw.tx_ptt_calls++;
+	return r_tx(hz, bw, p, t);
 }
 static void r_tx_off(void) { hw.tx_off_calls++; hw.tone_hz = 0; hw.tail_on = false; }
 static bool r_tx_tail(bool on)
@@ -185,6 +191,7 @@ static void r_rx_sleep(bool sleep)
 }
 static const hal_radio_t fake_radio = {
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
+	.tx_ptt = r_tx_ptt,
 	.audio = r_audio, .tx_tone = r_tx_tone, .tx_dtmf = r_tx_dtmf, .rx_sleep = r_rx_sleep, .tx_tail = r_tx_tail,
 };
 static const hal_radio_t fake_radio_no_dtmf = {
@@ -458,7 +465,7 @@ static radio_sm_t sm;
 
 static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 {
-	radio_req_t r = { type, arg, arg2 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
 	radio_sm_request(&sm, &r, now);
 }
 static void req(uint8_t type, int32_t arg) { req2(type, arg, 0); }
@@ -1458,6 +1465,8 @@ static void test_zone_scan(void)
 	// Nothing heard: every usable channel in turn, skipping the scan-skip one and the empty slot
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1);
+	req(RREQ_SCAN, RSCAN_LAST_HEARD);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && sm.view.scan_heard.number == 0);
 	uint16_t seen[12];
 	int n = 0;
 	seen[n++] = sm.view.zone_pos;
@@ -1477,6 +1486,9 @@ static void test_zone_scan(void)
 		run(25);
 	}
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX && hw.audio);
+	CHECK(sm.view.scan_heard.number == sm.view.channel_number && sm.view.scan_heard.pos == 4 &&
+	      strcmp(sm.view.scan_heard.channel, "Other") == 0 && sm.view.scan_heard.caller_id == 0 &&
+	      sm.view.scan_heard.caller[0] == '\0');
 	run(10000);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);	// carrier mode: stays while it lasts
 	// The signal ends: the resume delay, then on
@@ -1485,6 +1497,7 @@ static void test_zone_scan(void)
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_RESUME);
 	run(700);
 	CHECK(sm.view.zone_pos != 4);
+	CHECK(sm.view.scan_heard.pos == 4 && strcmp(sm.view.scan_heard.channel, "Other") == 0);
 
 	// Nuisance delete: back on Other, delete it, it is never visited again
 	hw.sig[0].hz = 145500000;
@@ -1576,6 +1589,7 @@ static void test_zone_priority_watch(void)
 	}
 	CHECK(sm.scan.peeks - peeks0 == 3 && longest > 0 && longest <= 60);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+	CHECK(sm.view.scan_heard.pos == 4 && sm.view.scan_heard.number == sm.view.channel_number);
 
 	// A call on the priority channel: the next look finds it and holds there
 	signal_on(1, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
@@ -1584,6 +1598,7 @@ static void test_zone_priority_watch(void)
 	}
 	run(500);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.scan.peek_from == SCAN_NO_PEEK);
+	CHECK(sm.view.scan_heard.pos == 1 && sm.view.scan_heard.number == sm.view.channel_number);
 	uint32_t peeks1 = sm.scan.peeks;
 	run(5000);
 	CHECK(sm.view.zone_pos == 1 && sm.scan.peeks == peeks1);	// no look away from the priority channel
@@ -2415,7 +2430,8 @@ static void test_scan_mixed_frequency(void)
 	for (int how = CALL; how <= FM_SIGNAL; how++) {
 		start();
 		all_dmr();
-		add(7, "Mixed", 438500000, RADIO_MODE_FM);	// position 6: FM on the DMR channel's frequency (position 5)
+		// Position 6 is FM with the same name and receive frequency as the DMR record at position 5.
+		add(7, chans[6].name, 438500000, RADIO_MODE_FM);
 		signal_on(0, 438500000, 30, no_tone);
 		if (how != FM_SIGNAL) {
 			hw.sig[0].tdma = true;
@@ -2431,27 +2447,40 @@ static void test_scan_mixed_frequency(void)
 		}
 		req(RREQ_SCAN, RSCAN_ZONE);
 		bool fm_held = false, dmr_held = false;
+		bool fm_recorded = false;
 		uint32_t fm_ms = 0;
 		for (int i = 0; i < 160; i++) {
 			run(25);
 			bool hold = sm.view.scan_phase == SCAN_PH_HOLD || sm.view.scan_phase == SCAN_PH_RESUME;
 			fm_held |= hold && sm.view.zone_pos == 6;
 			dmr_held |= hold && sm.view.zone_pos == 5 && sm.view.dmr.state == RDMR_RX;
+			fm_recorded |= sm.view.scan_heard.number == 7;
 			fm_ms = hold && sm.view.zone_pos == 6 ? fm_ms + 25 : 0;
 		}
 		if (how == FM_SIGNAL) {
 			// Held on the FM stop to the end, after one check of the DMR channel
-			CHECK(!dmr_held && fm_ms >= 3000 && sm.view.zone_pos == 6);
+			CHECK(!dmr_held && fm_ms >= 3000 && sm.view.zone_pos == 6 && fm_recorded);
 		} else {
 			if (fm_held || !dmr_held) {
 				printf("  mixed frequency, %s: FM stop held %d, DMR call held %d\n",
 				       how == CALL ? "call" : "hear all", fm_held, dmr_held);
 			}
-			CHECK(!fm_held && dmr_held && sm.view.zone_pos == 5);
+			CHECK(!fm_held && !fm_recorded && dmr_held && sm.view.zone_pos == 5);
+			CHECK(sm.view.scan_heard.number == 6 && sm.view.scan_heard.caller_id == 9995555);
 		}
-		req(RREQ_SCAN, RSCAN_STOP);
+		uint16_t heard_pos = sm.view.zone_pos;
 		air.on = false;
 		hw.sig[0].hz = 0;
+		for (int i = 0; i < 320 && sm.view.zone_pos == heard_pos; i++) {
+			run(25);
+		}
+		CHECK(sm.view.zone_pos != heard_pos && sm.view.scan_heard.pos == heard_pos);
+		req(RREQ_SCAN, RSCAN_LAST_HEARD);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == heard_pos &&
+		      sm.view.channel_number == heard_pos + 1 && hw.tx_calls == 0);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_heard.number == 0);
+		req(RREQ_SCAN, RSCAN_STOP);
 	}
 }
 
@@ -4443,7 +4472,7 @@ static void test_vox(void)
 	CHECK(sm.view.state == RS_IDLE);
 	hw.mic = 70;				// threshold 100 - 8 x 5 = 60
 	run(100);
-	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_ptt_calls == 0);
 	hw.mic = 20;
 	run(900);
 	CHECK(sm.view.state == RS_TX);
@@ -4488,6 +4517,10 @@ static void test_vox(void)
 	CHECK(sm.view.state == RS_IDLE && !sm.view.vox_keyed);
 	hw.mic = 0;
 	chans[7].vox = false;
+	// A fresh operator PTT uses the board's trial hook. VOX and a PTT takeover did not.
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_ptt_calls == 1);
+	req(RREQ_PTT, 0);
 }
 
 static void set_batt_off(radio_settings_t *s) { s->battery_off_s = 60; }
@@ -5437,6 +5470,86 @@ static void test_dmr_short_press_wake(void)
 // are RADIO_DTMF_GAP_MS apart, one digit waits in a rollover, and nothing sends outside an FM transmission PTT holds
 static void dtmf(char d, bool down) { req(RREQ_DTMF, (uint8_t)d | (down ? 0x100 : 0)); }
 
+#if CONFIG_MIC_AUTO
+// Mic input auto in FM transmit (radio_sm fm_mic_auto): the board's FM mic reading feeds the loop each RADIO_FM_MIC_MS
+// while an FM channel transmits; the first reading of a transmission only starts the meter; tones on the air hold it;
+// receive, a digital channel and Off never read it
+static struct {
+	unsigned reads;
+	hal_mic_level_t level;	// what the next readings say
+	int8_t applied;
+	unsigned applies;
+} fmm;
+static unsigned r_fm_mic(hal_mic_level_t *level)
+{
+	fmm.reads++;
+	*level = fmm.level;
+	return 160;
+}
+static void r_mic_input(int8_t steps) { (void)steps; }
+static void fmm_apply(int8_t step)
+{
+	fmm.applied = step;
+	fmm.applies++;
+}
+static const hal_radio_t fake_radio_fm_mic = {
+	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
+	.audio = r_audio, .tx_tone = r_tx_tone, .tx_dtmf = r_tx_dtmf, .rx_sleep = r_rx_sleep, .tx_tail = r_tx_tail,
+	.mic_input = r_mic_input, .mic_input_db = 1, .fm_mic_level = r_fm_mic,
+};
+
+static void test_fm_mic_auto(void)
+{
+	board.radio = &fake_radio_fm_mic;
+	start();
+	memset(&fmm, 0, sizeof(fmm));
+	mic_auto_set_apply(fmm_apply);
+	mic_auto_config(true, 0, 1);
+	// Receive: no reading
+	run(500);
+	CHECK(fmm.reads == 0);
+	// FM transmit, a clipping talker: the first reading starts the meter, the next ones step down
+	fmm.level = (hal_mic_level_t){ .peak = 32767, .power = 0x10000000u };
+	req(RREQ_PTT, 1);
+	run(RADIO_TICK_MS);
+	CHECK(sm.view.state == RS_TX && fmm.reads == 1 && fmm.applies == 0);
+	run(1000);
+	CHECK(fmm.reads >= 45 && fmm.reads <= 52);		// one each 20 ms
+	CHECK(fmm.applies == 7 && fmm.applied == HAL_MIC_INPUT_MIN);	// a step each 60 ms while it clips, to the end
+	// A DTMF tone on the air, from step 0 again: its readings clip but are dropped
+	mic_auto_config(true, 0, 1);
+	unsigned applies = fmm.applies;
+	dtmf('5', true);
+	run(200);
+	CHECK(sm.view.dtmf == '5' && fmm.applies == applies);
+	dtmf('5', false);
+	run(RADIO_DTMF_MIN_MS);
+	req(RREQ_PTT, 0);
+	run(100);
+	unsigned reads = fmm.reads;
+	run(500);
+	CHECK(fmm.reads == reads);				// back in receive: no more readings
+	// Off: nothing read in FM transmit
+	mic_auto_config(false, 0, 1);
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(fmm.reads == reads);
+	req(RREQ_PTT, 0);
+	run(100);
+	// A digital channel transmits without the FM reading
+	mic_auto_config(true, 0, 1);
+	req(RREQ_ZONE_POS, 5);
+	run(200);
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && fmm.reads == reads);
+	req(RREQ_PTT, 0);
+	run(500);
+	mic_auto_set_apply(NULL);
+	board.radio = &fake_radio;
+}
+#endif
+
 static void test_dtmf(void)
 {
 	start();
@@ -5778,6 +5891,9 @@ int main(void)
 	test_burst_power_off();
 	test_burst_stray_up();
 	test_dtmf();
+#if CONFIG_MIC_AUTO
+	test_fm_mic_auto();
+#endif
 	test_subtone_tail();
 	test_dtmf_tail();
 	test_tot_tones_and_clamps();

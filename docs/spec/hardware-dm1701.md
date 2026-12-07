@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Baofeng DM-1701 hardware (and its STM32 siblings)
 
@@ -876,6 +877,30 @@ Relative output against the DAC value, same radio and frequencies (dB below the 
 | 2080 | 0 | 2062 | 0 |
 | 2800 | +0.5 | 2800 | +1.7 |
 
+### 7.3 Power tuning
+
+`CONFIG_PA_TUNE`, `boards/uv380_family/pa_tune_uvf.c`, [debuglink.md](debuglink.md) 3.31. The family's radios share it.
+A person can set their own byte for any of the four power rows of the calibration table (section 12) at any of its
+points: 56 values, VHF 4 x 5 and UHF 4 x 9. The levels above are then made from the rows in force, the same way. The
+table, its working copy at 0x010000 and the factory copy in the security registers are never written.
+
+| What | Value |
+|---|---|
+| Rows | very low, low, mid, high (the table's names, lowest drive first) |
+| Points | VHF 135-175 MHz, UHF 400-480 MHz, 10 MHz apart (12.3) |
+| Unit | the row byte, a "drive step": the DAC drive is the byte x 16 |
+| Range | 11 to the band's cap. 11 (176 counts) keeps level 0 of the nine-level radios (very low - 160) above zero |
+| Cap | the radio's `uvf_variant.pa_tune_max` for the band; while that is 0, the highest value of the band's high row in the table. So a tuning cannot drive harder than the calibration's top level |
+| Check at set | every value in range, and with the table's values where none is set, the rows rise at every point (very low < low < mid < high). Else the radio stores nothing |
+| Storage | the power tuning sector at 0x01E000 (13.2): 64-byte records, `UVP1`, the 56 bytes (VHF rows, then UHF rows; 0 = the table's value), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and the table's rows apply. PATUNE INFO says `ignored` |
+| Without calibration | the band's range is empty and nothing is stored; the safe drive applies as before |
+| Back to factory | an all-zero record |
+| Fixed levels | on the DM-1701, levels 0 and 1 are fixed DAC values (7.1): the rows don't change them. PATUNE INFO lists them in `patune.fixed`, and the editor marks them |
+
+The cap is a draft: no wattmeter session has set `pa_tune_max` on any radio of the family yet. Set it per band from
+the measurements of [power-calibration.md](../testing/power-calibration.md), never above the PA's rating.
+
 ### 7.2 DMR key-up
 
 The PA is keyed by the shared rule ([pa-keyup.md](pa-keyup.md)), with constants per band
@@ -1591,6 +1616,7 @@ records are in `open-firmware-cps.md`.
 | 0x010000 | (local) | 512 B | calibration working copy (12.1). CPS reads/writes it through a 0x10000 window |
 | 0x011000 | (ours) | 32 KB | RadioFoundry settings ring (`settings-store.md` 2); no open-firmware tool uses it, the CPS shim refuses writes |
 | 0x019000 | (ours) | 8 KB | RadioFoundry sector journal (`settings-store.md` 4) |
+| 0x01E000 | (ours) | 4 KB | power tuning records (7.3); no CPS address maps here |
 | 0x020000 | flash 0x00000 | 4 KB | custom data: boot image and boot melody, themes (one 4 KB sector; erased when the user clears custom data) |
 | 0x050000 | flash 0x30000 | 256 KB | DMR ID database part 1 (header "Id" + type byte + record length + entry count; see the CPS spec) |
 | 0x09B1B0 | flash 0x7B1B0 | | channels 129-1024 (bank headers 16 B before each bank, data from 0x9B1C0) |

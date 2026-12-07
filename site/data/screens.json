@@ -138,6 +138,12 @@
     "DMR"
    ]
   },
+  "home_talkgroup_for_now": {
+   "group": "home",
+   "needs": [
+    "DMR"
+   ]
+  },
   "quick_fm": {
    "group": "home",
    "needs": [
@@ -233,6 +239,24 @@
    ]
   },
   "rx_private": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_elsewhere": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_elsewhere_reply0": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
+  "rx_group_talk_target": {
    "group": "calls",
    "needs": [
     "DMR"
@@ -595,6 +619,21 @@
     "SCAN"
    ]
   },
+  "scan_last_empty": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS"
+   ]
+  },
+  "scan_last_caller": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS",
+    "DMR"
+   ]
+  },
   "home_dual": {
    "group": "home",
    "needs": [
@@ -891,6 +930,13 @@
     "UI_SETTINGS"
    ]
   },
+  "scan_display": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "SCAN"
+   ]
+  },
   "settings_advanced": {
    "group": "settings",
    "needs": [
@@ -1103,6 +1149,12 @@
    "group": "settings",
    "needs": [
     "P25_PARROT"
+   ]
+  },
+  "p25_rx_smoothing": {
+   "group": "settings",
+   "needs": [
+    "P25_RX_SMOOTHING"
    ]
   },
   "mic_test": {

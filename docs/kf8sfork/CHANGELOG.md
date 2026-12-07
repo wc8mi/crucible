@@ -9,6 +9,49 @@ v0.8.2.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## v0.9.0, not released yet
+
+- **DM-32UV and DM-36 power levels.** Both radios show **-L**, **L**, **M**, **H**, and **H+** on each band.
+  **L**, **M**, and **H** use the radio's own factory **Low**, **Mid**, and **High** drives. **-L** follows **L**
+  and **H+** follows **H** until tuned. The Codeplug Editor can tune all five power levels and all three
+  calibration rows at each frequency point. The radios store overrides separately from factory calibration.
+  **Guided calibration** uses a wattmeter and dummy load to set the five levels at an editable frequency, with
+  separate profiles for VHF and the lower and upper portions of 70 cm.
+
+- **Transmit microphone audio.** Mic test reads the handheld microphone on the DM-32UV and DM-36. **Mic input**
+  starts at 0 for new settings and for radios that used Mic input auto. Use **Up** or **Down** in **Mic test** to
+  adjust it. P25 and YSF VW filter low-frequency rumble before the vocoder with Digital AGC TX on.
+
+- **Experimental P25 receive smoothing.** **Settings > Talk & listen > P25 RX smooth (exp.)** changes how the
+  radio reconstructs received P25 speech. It defaults to On for the DM-32UV and DM-36 and Off for other radios.
+  A change applies to the next call.
+
+- **Last caller scan display** (Regula u148). Settings > Display > Scan display offers **Traditional** and
+  **Last caller**. Last caller keeps the most recent channel and digital caller visible while the zone scan
+  continues. In either display, **# > Go to last heard channel** stops the scan and selects that channel.
+
+- **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each
+  key the radio lets you assign, a press and a long press. The rows are the keys of the radio connected, else of the
+  radio the codeplug is made for, else of the radio picked there. Each list offers only what that radio's firmware has.
+  **Write to Radio** lists the keys a write changes before it starts. Radios now report how many key functions their
+  firmware knows (debug link VERSION `keys=`); a radio with older firmware is offered the functions of v0.8.0.
+
+- **DMR talkgroups on a channel** (ADR 010, Regula u78). **Next talkgroup** and **Prev talkgroup** key functions,
+  and a fourth knob job, **Talkgroup** (also in **Selector toggle**'s cycle): each step talks for now to the next
+  talkgroup of the channel's list, the channel's talkgroup then its RX group list, round again. "No talkgroup list"
+  when the channel has none. A talk target chosen for now draws Home's arrow inverted; **Back** on Home or a channel
+  change ends it.
+- **A group call PTT doesn't answer is marked** (ADR 010 D3). The call screen inverts the talkgroup line of a group call
+  that isn't on your talk target (a listen list talkgroup, digital monitor, or "Other TG: not played"); an all call or a private call is never
+  inverted. With a key set to **Call back**, the hint reads "Call back: this TG".
+- **Call back goes back** (ADR 010 D4). During a call it takes the call playing. Pressed when the talk target is
+  already that call's, it returns to the channel's talkgroup ("Default: TG ...").
+- **The call screen's hint is shown again.** Since the receive meter took the hint row, "PTT replies" and "MON:
+  digital monitor" were hidden during a call. The hint now takes the free row above the meter; on a small screen
+  without one, the meter keeps its row.
+- **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
+  goes, "PTT: TG 3100".
+
 ## v0.8.2, December 4, 2026
 
 - **Satellite: a tone keeps the wait quiet** (reported on v0.8.1 by Captain Don, MD-UV380 family). While the radio

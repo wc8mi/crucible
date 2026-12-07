@@ -27,11 +27,9 @@ MAXIMAL_SKIP += BACKLIGHT_TEST
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
-# D-STAR DV receive (u101, docs/spec/dstar.md): off in 0.8.0 only. Calls from a real D-STAR radio play high-pitched
-# (Regula u135), and the host could not find the cause. Receive plays its voice through P25's voice path; the 2400
-# bit/s decoder follows CONFIG_DSTAR. A forward of release/0.8.0 into a later release keeps D-STAR on: there this line
-# stays CONFIG_DSTAR ?= $(CONFIG_P25), recursive so a board's own CONFIG_P25 is read at use
+# D-STAR is out of the release images and the maximal build.
 CONFIG_DSTAR ?= n
+MAXIMAL_SKIP += DSTAR MBE2400
 
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
@@ -64,6 +62,10 @@ endif
 # 29.5 KB that no user gets, the room a new mode needs (u101: D-STAR overflowed one C-SKY radio's maximal build by 6 KB).
 # A radio whose own config.mk turns one on keeps it in its maximal build
 MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
+
+# Hold Mic input auto out of release builds while we investigate the transmit watchdog resets (u155).
+CONFIG_MIC_AUTO ?= n
+MAXIMAL_SKIP += MIC_AUTO
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again

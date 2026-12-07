@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // UV380 family data flash: W25Q128 on SPI1 (PB3 SCK, PB4 MISO, PB5 MOSI, AF5), mode 0, APB2/16, chip select PD7
 // (docs/spec/hardware-dm1701.md 13), through the shared driver (platform/stm32f4/spi_flash).
+#include <string.h>
 #include "uvf.h"
 #include "pins.h"
 #include "config.h"
 #include "spi_flash/spi_flash_board.h"
+#include "storage/record_sector.h"
 
 // docs/spec/hardware-dm1701.md 13.2. The open-firmware codeplug stays where the CPS tools expect it; our own areas sit
 // in the gap between the calibration copy and the open-firmware flash image (0x011000..0x01FFFF, which no CPS address
@@ -43,4 +46,29 @@ static const stm32_spi_flash_cfg_t cfg = {
 bool uvf_flash_init(void)
 {
 	return stm32_spi_flash_init(&cfg);
+}
+
+// Power tuning records (pa_tune_uvf.c): "UVP1", the own rows, the CRC; 64 to the sector at UVF_PA_SECTOR, the newest
+// valid one counts (storage/record_sector.h). No CPS address maps there
+static const record_sector_t pa_sector = {
+	.addr = UVF_PA_SECTOR, .size = 0x1000u, .magic = { 'U', 'V', 'P', '1' }, .record_size = UVF_PA_TUNE_BYTES + 8u,
+};
+
+static bool pa_usable(void)
+{
+	return stm32_spi_flash.size != 0u && stm32_spi_flash.map == &map && stm32_spi_flash.erase_size == pa_sector.size;
+}
+
+bool uvf_flash_pa_load(uint8_t own[UVF_PA_TUNE_BYTES])
+{
+	if (!pa_usable()) {
+		memset(own, 0, UVF_PA_TUNE_BYTES);
+		return false;
+	}
+	return record_sector_load(&stm32_spi_flash, &pa_sector, own);
+}
+
+bool uvf_flash_pa_store(const uint8_t own[UVF_PA_TUNE_BYTES])
+{
+	return pa_usable() && record_sector_save(&stm32_spi_flash, &pa_sector, own);
 }

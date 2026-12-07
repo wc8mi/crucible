@@ -426,6 +426,21 @@ msgid "VFO: no FM in this build"
 msgstr "VFO：本版本无 FM"
 
 #: core/ui/ui_app.c
+msgctxt "VFO_WHY_MODE_UNAVAILABLE"
+msgid "Mode unavailable"
+msgstr "模式不可用"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_TRUNKED_CHANNEL"
+msgid "Trunked channel"
+msgstr "集群信道"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_NXDN_RATE_UNAVAILABLE"
+msgid "NXDN rate unsupported"
+msgstr "不支持此 NXDN 速率"
+
+#: core/ui/ui_app.c
 msgctxt "VFO_WHY_OUTSIDE_BANDS"
 msgid "VFO: frequency outside its bands"
 msgstr "VFO：频率超出频段"
@@ -486,9 +501,24 @@ msgid "Default: "
 msgstr "默认： "
 
 #: core/ui/ui_app.c
+msgctxt "TALK_WHY_TG_DMR_ONLY"
+msgid "Talkgroups: DMR only"
+msgstr "通话组：仅 DMR"
+
+#: core/ui/ui_app.c
+msgctxt "TALK_TOAST_NO_TG_LIST"
+msgid "No talkgroup list"
+msgstr "无通话组列表"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_ZONES"
 msgid "Knob: Zones"
 msgstr "旋钮：区域"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KNOB_TALKGROUPS"
+msgid "Knob: Talkgroups"
+msgstr "旋钮：通话组"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KNOB_VOLUME"
@@ -1785,7 +1815,7 @@ msgctxt "HUB_VALUE_NEW"
 msgid " new"
 msgstr " 新建"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HUB_VALUE_SCANNING"
 msgid "Scanning"
 msgstr "扫描中"
@@ -4321,6 +4351,11 @@ msgid "Volume"
 msgstr "音量"
 
 #: core/ui/ui_menus.c
+msgctxt "WORD_TALKGROUP"
+msgid "Talkgroup"
+msgstr "通话组"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "无"
@@ -4389,6 +4424,16 @@ msgstr "回呼"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "TG 名称/号码"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NEXT_TG"
+msgid "Next talkgroup"
+msgstr "下一通话组"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_PREV_TG"
+msgid "Prev talkgroup"
+msgstr "上一通话组"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_BACK"
@@ -4626,6 +4671,16 @@ msgid "Idle steps"
 msgstr "空闲步骤"
 
 #: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_TRADITIONAL"
+msgid "Traditional"
+msgstr "标准"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_LAST_CALLER"
+msgid "Last caller"
+msgstr "最后呼叫者"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "亮度"
@@ -4664,6 +4719,11 @@ msgstr "提示行"
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"
 msgid "RX audio levels"
 msgstr "接收音频电平"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_DISPLAY"
+msgid "Scan display"
+msgstr "扫描显示"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -4859,6 +4919,11 @@ msgstr "麦克风输入"
 msgctxt "SET_LABEL_P25_CONTACT_LOOKUP"
 msgid "P25 contact lookup"
 msgstr "P25 联系人查询"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_RX_SMOOTHING"
+msgid "P25 RX smooth (exp.)"
+msgstr "P25 音色 (exp.)"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PASS_SQUELCH"
@@ -5704,6 +5769,16 @@ msgstr "留在此处"
 msgctxt "SCAN_ROW_ALWAYS_SKIP"
 msgid "Always skip"
 msgstr "总是跳过"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD"
+msgid "Go to last heard channel"
+msgstr "转到最后接收的信道"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD_SHORT"
+msgid "Go to last heard"
+msgstr "最后接收信道"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
@@ -6596,6 +6671,21 @@ msgid "Other TG: not played"
 msgstr "其他通话组：不播放"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_HINT_MON_DMON"
+msgid "MON: digital monitor"
+msgstr "MON：数字监听"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_CALL_BACK_THIS_TG"
+msgid "Call back: this TG"
+msgstr "回呼：此通话组"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_PTT_TO"
+msgid "PTT: "
+msgstr "PTT： "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "个呼 "
@@ -6654,11 +6744,6 @@ msgstr " 晚"
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
 msgstr " 紧急"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_HINT_MON_DMON"
-msgid "MON: digital monitor"
-msgstr "MON：数字监听"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_M17_1600"
@@ -6796,6 +6881,26 @@ msgid "Direct"
 msgstr "直接"
 
 #: core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "最后接收"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_OPTIONS"
+msgid "# options  Back stop"
+msgstr "# 选项  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD"
+msgid "# 4 Last heard"
+msgstr "# 4 最近收到"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD_MENU"
+msgid "# Last heard"
+msgstr "# 最近收到"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"
 msgid "Heard "
 msgstr "收到 "
@@ -6849,11 +6954,6 @@ msgstr "{# 1 在 B 通话  返回 停止|# 1 在 B 通话}"
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
 msgstr "{# 1 在 A 通话  返回 停止|# 1 在 A 通话}"
-
-#: core/ui/ui_screens.c
-msgctxt "DUAL_HINT_OPTIONS"
-msgid "# options  Back stop"
-msgstr "# 选项  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_WHY_NOT_PLAYED"

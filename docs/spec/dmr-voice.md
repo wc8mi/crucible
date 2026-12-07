@@ -54,13 +54,24 @@ PTT sends to, in order:
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
    (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it.
-2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
-   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
-   until the channel changes or it is cleared.
+2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), a step of
+   the talkgroup list (Next / Previous talkgroup, the knob's Talkgroup job: the channel's talkgroup, then its RX group
+   list, wrapping; [ui.md](ui.md)), or "call back", which takes the last call heard (its caller for a private call,
+   its talkgroup for a group call; during a call, the call playing). Call back when the target is already that call's
+   goes back to the channel's target ("Default: TG ..."). It lasts until the channel changes or BACK on Home clears it
+   (ADR 010 D1, D4, D6). Home draws its arrow inverted while it is in effect (`dmr.target_manual`; D2).
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
 The call is unit to unit (FLCO 3) for a private target, else group (FLCO 0).
+
+During a group call that PTT doesn't answer (not an all call, and not the talk target's talkgroup: a listen list
+talkgroup, one heard with digital monitor, or one not played, whose "Other TG: not played" line takes the talkgroup
+line's place), the call screen draws that line inverted. A private call or an
+all call is never inverted. The hint names what PTT does instead: "Call back: this TG" when a key is set to Call back,
+else "PTT replies" (the reply window will answer it), or "PTT: <talk target>" with the reply time 0; a call not
+played keeps "MON: digital monitor" (turn digital monitor on to hear it). The hint takes the free row above the receive meter; without
+one, the meter keeps its row and the hint is not drawn (ADR 010 D3).
 
 For now changes (Quick settings, P7): `radio_req_dmr_timeslot` and `radio_req_dmr_color_code` set the timeslot
 (temp bit 0x20; it overrides a contact's timeslot) and the color code (0x40) without touching the channel;
@@ -116,10 +127,10 @@ A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quic
 
 ### 2.2 Copy to VFO
 
-From a channel (FM or DMR), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
-own and opens the VFO. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
-VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO_FM` or
-`CONFIG_VFO_DMR`.
+Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) opens the VFO with the settings of a conventional memory channel
+in a supported mode. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
+VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). FM and DMR need their respective
+VFO switches. P25, NXDN, YSF and M17 need a VFO and a board and build that support the channel's mode.
 
 What is copied is what is in effect now, so a temporary change on the channel (bandwidth, tone, mode, color code,
 timeslot, power, a talk target chosen for now) goes along. The channel itself is unchanged: leaving the VFO brings
@@ -127,19 +138,26 @@ back the channel as it was, without the temporary changes, as any channel change
 
 | Channel | VFO |
 |---|---|
-| RX and TX frequency | Both, so a repeater offset stays (the VFO is then a split VFO; a new RX frequency, typed or stepped, keeps the offset while RX stays in its transmit band and TX lands there too, `board_offset_carries`; a move to another band, or TX off the band, makes the VFO simplex). Direct-mode channels (DMO) copy RX only |
+| RX and TX frequency | Both, so a repeater offset stays (the VFO is then a split VFO; a new RX frequency, typed or stepped, keeps the offset while RX stays in its transmit band and TX lands there too, `board_offset_carries`; a move to another band, or TX off the band, makes the VFO simplex). FM or DMR direct-mode channels copy RX only. P25 talkaround changes signaling and preserves the programmed split |
 | Mode, bandwidth | Both |
 | Power | The level in effect; a channel on "default" stays on the radio's default |
 | CTCSS / DCS, RX and TX (FM) | Both. A DMR channel has none: the VFO keeps its own for its FM mode |
 | Color code, timeslot (DMR) | Both. The slot is the one in use: a timeslot chosen for now, else the talk contact's override, else the channel's |
 | Talk target (DMR) | The ID and the group / private flag of what the channel would send now: a target chosen for now, else its contact, else the first talkgroup of its RX group list, else talkgroup 9 (the channel default). A one-shot or reply target is not copied |
 | FM channel into a VFO that has DMR values | Color code, timeslot and talk target stay as the VFO had them |
+| DMR AES | The reference to the stored key and system. The key material stays in the key store |
+| P25 | RX and TX NAC, talk target, unit ID and talkaround selection. A channel that requires encryption remains blocked from clear transmission |
+| NXDN | Rate, RX and TX RAN, talk target, unit ID, emergency options and stored scrambler reference |
+| YSF | Voice mode, RX and TX DGID and deviation |
+| M17 | CAN, destination and digital monitor setting |
+| Receive only | The VFO carries the channel's transmit restriction |
 
-Not copied, because the VFO has nothing to hold them: the RX group list, the privacy key, roaming, the data and
-emergency settings, the talker alias, TOT and the squelch level (a radio setting, not the VFO's). They apply to the VFO
-as the radio-wide values.
+The VFO continues to use the radio-wide DMR basic privacy key, timeout and squelch settings. DMR RX group lists,
+roaming, channel-specific data and emergency settings, and talker alias stay with the memory channel.
 
 The VFO's values are saved as its own settings (`settings-store.md` 3) and the VFO's temporary marks are cleared.
+Each VFO keeps its own copied digital settings. If the CPS changes VFO A's settings, VFO A discards its copied
+profile. Reading and writing the same CPS record preserves the profile.
 Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 
 | Reason | Toast | Debug link status |
@@ -147,6 +165,9 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
 | A DMR channel without `CONFIG_VFO_DMR`, or an FM channel without `CONFIG_VFO_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
+| The channel's digital mode is unavailable | "Mode unavailable" | REFUSED |
+| The board cannot run the channel's NXDN rate | "NXDN rate unsupported" | REFUSED |
+| The channel follows a trunked system | "Trunked channel" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 
 The radio core also ignores the request while transmitting and in hotspot mode. A scan in progress ends first (the

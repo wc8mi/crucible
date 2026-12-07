@@ -72,10 +72,8 @@ enum {
 	DL_VIEW_VPROMPT,	// voice prompts on release/0.10.0, not in this release: vprompt.built=0, so that the
 				// sections after it keep 0.10.0's numbers
 	DL_VIEW_HOTSPOT_AIR,	// the MMDVM hotspot's raw air modes (M17): the screen's call, holding the radio, counters
-	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
-#if CONFIG_DEBUGLINK_DMRIP
 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
-#endif
+	DL_VIEW_ROAM_EXTRA,	// DMR roaming: per-site detail after the first 16 sites
 	DL_VIEW_COUNT
 };
 #define DL_VIEW_VERSION		6	// bumped when a key changes meaning or goes away (new keys don't bump it)
@@ -208,8 +206,9 @@ size_t debuglink_cmd_audio_probe(const uint8_t *req, uint16_t len, uint8_t *out,
 size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The dmr_ext section (debuglink_view_ext.c): emergency state, alert and settings, the ETSI data counters, CW ID
 void debuglink_view_dmr_ext(dl_text_t *t);
-// The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"
+// The roam and roam_extra sections (debuglink_view_roam.c); without CONFIG_DMR_ROAMING, roam says "roam.built=0"
 void debuglink_view_roam(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_roam_extra(const radio_view_t *v, dl_text_t *t);
 // APRS (debuglink_aprs.c): the aprs section and the APRS command; without CONFIG_APRS "aprs.built=0" / unavailable
 void debuglink_view_aprs(uint8_t part, dl_text_t *t);	// part 0: state and counters, 1: settings
 size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);

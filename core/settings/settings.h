@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "config.h"
+#include "radio/radio_vfo_memory.h"
 
 #define SETTINGS_LAYOUT		1	// bumped only when a field changes meaning or moves (old records then reset)
 #define SETTINGS_SAVE_DELAY_MS	2000
@@ -260,7 +261,7 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t caller_flags;		// was reserved11[0]: SETTINGS_CALLER_* (0: numeric P25 caller IDs)
+	uint8_t caller_flags;		// was reserved11[0]: P25 caller lookup and RX smoothing flags
 	uint8_t tx_level_dmr;		// was reserved11[0]: DMR TX leveling, a tx_level_choice (0 Off: manual gain)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
@@ -337,14 +338,14 @@ typedef struct {
 	int16_t ref_trim_vhf_ppb;
 	// Settings > Sound > FM receive level (Crucible; hal_radio_t.fm_rx_level, radio-features.md 4.7): the gain in dB
 	// + 1, 0 = none chosen: the board's top level. A record shorter than 461 bytes, or one without the P25 block's
-	// marker (another firmware's bytes), reads 0. sound_reserved: written 0
+	// marker (another firmware's bytes), reads 0.
 	uint8_t fm_rx_level;
 	// Mic input Auto (Crucible, radio-features.md 3.6; core/audio/mic_auto.h), was sound_reserved[0] (written 0):
 	// SETTINGS_MIC_AUTO_MARK when this firmware wrote it, SETTINGS_MIC_AUTO_ON, and the step the loop learned + 7
 	// (SETTINGS_MIC_AUTO_STEP_MASK). A record without the mark (older, or behind another firmware's P25 block) reads
 	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
 	uint8_t mic_auto;
-	uint8_t sound_reserved[1];
+	uint8_t scan_last_caller;	// Settings > Display > Scan display: 1 Last caller, 0 Traditional (was reserved)
 	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD,
 	// SETTINGS_FM_FLOOR_MANUAL, and SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
 	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
@@ -359,10 +360,12 @@ typedef struct {
 	uint8_t mdc_roger;
 	// The Experimental squelch's manual noise floors (Crucible, radio-features.md 3.5; radio_settings_t.sql_floor_dbm),
 	// VHF then UHF, at 468: minus the floor in dBm (60 to 130), 0 = not set. A record shorter than 470 bytes reads 0,
-	// and so does a value out of range. sql_floor_reserved: written 0. With them the record fills its two pages
+	// and so does a value out of range. The stamp was reserved (0). With it the record fills its two pages
 	// (SETTINGS_PAGE_BYTES): a field after them starts a third
 	uint8_t sql_floor[2];
-	uint8_t sql_floor_reserved[2];
+	uint16_t vfo_memory_stamp;	// on flash only: binds page 2 to a save that includes it
+	// Page 2 starts here. A VFO without a copied memory uses the radio defaults.
+	radio_vfo_memory_t vfo_memory[2];
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -414,7 +417,7 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 #define SETTINGS_FM_SET		0x80u
 #define SETTINGS_NO_CLICK_SUPPRESS	0x08u	// trim_flags: Settings > Sound > Click suppress off (Crucible; 0 = on)
 // trim_flags bits 6-7: Settings > Keys > Knob (Crucible), the knob's default job on Home: 0 Channel (an older record),
-// 1 Volume (the bit a release before Zone set), 2 Zone; 3 is kept for a fourth job and reads Channel until then.
+// 1 Volume (the bit a release before Zone set), 2 Zone, 3 Talkgroup (DMR; ADR 010 D1).
 // nxdn_flags SETTINGS_KNOB_JOB_* holds the job the Selector toggle key chose while Knob sticky is on, in the same values
 #define SETTINGS_KNOB_SHIFT	6
 #define SETTINGS_KNOB_MASK	0xC0u
@@ -476,6 +479,8 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CALLER_P25_DMR		0x01u	// use private contacts and DMR ID database for P25 caller labels
+#define SETTINGS_P25_RX_SMOOTHING	0x02u	// use experimental phase reconstruction on P25 receive
+#define SETTINGS_P25_RX_SMOOTHING_SET	0x04u	// On or Off has been initialized
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
@@ -756,6 +761,9 @@ bool settings_aes_recover(settings_t *s, bool keep_reservation);
 // Change: begin returns the live copy (under a short lock), end releases it and notes the time if anything changed
 settings_t *settings_begin(void);
 void settings_end(uint32_t now_ms);
+// CPS import sequence. Increment within the VFO A settings edit. The radio reads it with the settings lock held.
+void settings_vfo_imported(void);
+uint32_t settings_vfo_import_serial(void);
 
 // Save once the changes have rested SETTINGS_SAVE_DELAY_MS (call it every 100 ms or so)
 void settings_poll(uint32_t now_ms);

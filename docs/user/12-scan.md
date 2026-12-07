@@ -57,10 +57,19 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 
 ## While scanning
 
+**Settings > Display > Scan display** chooses what Home shows as a zone scan searches. **Traditional**, the default,
+shows the channel the receiver is checking. **Last caller** shows **Scanning** and keeps the last channel heard on
+screen after the scan moves on. FM shows the channel name. Digital calls also show the name, callsign, or ID when
+available. Home shows the usual receive screen while a call plays. When Home shows the **Last heard** shortcut, open
+the scan actions with the indicated key. Select **Go to last heard channel**, or press **4** on a keypad.
+Starting a new zone scan clears **Last heard**.
+
+<img src="../ux/screens/160x120i5/scan_last_caller.png" width="200" alt="Last caller display after a DMR call">
+
 | Key | Does |
 |---|---|
 | **PTT** | Stops on the channel that last held the scan and talks there. While the scan is still searching, it goes back to the start channel and talks there |
-| **#** | Opens the scan actions for the channel that stopped the scan |
+| **#** or **P2** (as shown) | Opens the scan actions |
 | **Back** | Stops the scan |
 | Changing channel, zone or VFO yourself | Ends the scan where you put it |
 
@@ -73,6 +82,7 @@ The scan actions:
 | 1 | Skip channel for now | Skips the channel until the scan stops ("Skipped until the scan stops") |
 | 2 | Stay here | Stops the scan on this channel |
 | 3 | Always skip | Not built yet. Edit scan lists in qdmr |
+| 4 | Go to last heard channel | In either zone scan display, stops the scan and selects the last channel heard, even after the receiver has moved on. Available after the scan hears its first signal |
 
 A noisy channel takes two presses this way (**#**, then **1**). Set a side key to **Scan skip** in
 [Settings > Keys](17-settings.md), on its press or its long press, and one press does what action 1 does.

@@ -403,7 +403,7 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
-	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, fixed: [level], bands: [{name, hz: [point Hz], min,
+	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, fixed: [level], unordered: [row], bands: [{name, hz: [point Hz], min,
 	// max, ignored, first_min, unused: [row]}]}; fixed: the levels whose drive the rows don't make; unused: the band's
 	// rows no level is made from;
 	// null from firmware without power tuning (status 1 unknown, 4 not built in)
@@ -420,6 +420,13 @@ export class Link {
 			unit: kv["patune.unit"] || "",
 			rows: Array.from({ length: n("patune.rows") }, (_, r) => kv[`patune.row.${r}.name`] || ""),
 			levels: n("patune.levels"),
+			fixed: (kv["patune.fixed"] || "").split("|").filter(Boolean).map(Number),
+			unordered: (kv["patune.unordered"] || "").split("|").filter(Boolean).map(Number),
+			benchMax: n("patune.guide.bench_max"),
+			guided: (kv["patune.guided"] || "").split("|").filter(Boolean).map((hz, i) => {
+				const [low, high] = (kv[`patune.guide.${i}.range`] || "").split("|").map(Number);
+				return { hz: Number(hz), low, high };
+			}),
 			bands: Array.from({ length: n("patune.bands") }, (_, b) => ({
 				name: kv[`patune.${b}.name`] || "", hz: (kv[`patune.${b}.hz`] || "").split("|").filter(Boolean).map(Number),
 				min: n(`patune.${b}.min`), max: n(`patune.${b}.max`), ignored: kv[`patune.${b}.ignored`] === "1",
@@ -456,6 +463,33 @@ export class Link {
 			await this.request(CMD.PATUNE, p);
 		}
 		await this.request(CMD.PATUNE, new Uint8Array([4, band]));
+	}
+
+	// The guided operations carry one calibration frequency per slot.
+	async patuneGuide(op, point, hz, values = [], mode) {
+		const p = new Uint8Array(6 + 2 * values.length + (mode === undefined ? 0 : 1));
+		const v = new DataView(p.buffer);
+		p.set([op, point]);
+		v.setUint32(2, hz, true);
+		values.forEach((x, i) => v.setUint16(6 + 2 * i, x, true));
+		if (mode !== undefined) p[p.length - 1] = Number(mode);
+		return this.request(CMD.PATUNE, p);
+	}
+
+	async patuneGuideRead(point, hz, levels) {
+		const d = await this.patuneGuide(5, point, hz);
+		if (d.length !== 7 + 2 * levels) throw new Error("Invalid calibration reply");
+		const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+		return { hz: v.getUint32(0, true), max: v.getUint16(4, true), tested: (d[6] & 1) !== 0, saved: (d[6] & 2) !== 0,
+			steps: Array.from({ length: levels }, (_, i) => v.getUint16(7 + 2 * i, true)) };
+	}
+
+	async patuneGuideTest(point, hz, step, dmr = false) {
+		await this.patuneGuide(6, point, hz, [step], dmr);
+	}
+
+	async patuneGuideSet(point, hz, steps) {
+		await this.patuneGuide(7, point, hz, steps);
 	}
 
 	// PATUNE CLEAR: every own value removed, the factory values apply (status 7: transmitting, or not stored)

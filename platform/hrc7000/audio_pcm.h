@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 PCM audio shared by the boards (audio_pcm.c): the modem's two 10 ms PCM buffers in the shared SRAM as
 // hal_audio_t, paced by the microphone interrupt
 #ifndef HRC_AUDIO_PCM_H
@@ -10,6 +11,7 @@
 #include <stdbool.h>
 #include "config.h"
 #include "hal_audio.h"
+#include "hal_radio.h"
 #include "modem/hrc7000/hrc7000.h"
 
 #if CONFIG_DMR
@@ -60,6 +62,15 @@ void hrc_audio_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, b
 #define HRC_MIC_LEVEL		hrc_audio_pcm_mic_level
 #else
 #define HRC_MIC_LEVEL		NULL
+#endif
+
+// The FM mic level for Mic input auto (hal_radio_t.fm_mic_level), from the same mic PCM. HRC_FM_MIC_LEVEL is the hook
+// for a board's hal_radio_t, NULL in a build without the PCM stream or Mic input auto
+#if CONFIG_DMR && CONFIG_MIC_AUTO
+unsigned hrc_audio_pcm_fm_mic(hal_mic_level_t *level);
+#define HRC_FM_MIC_LEVEL	hrc_audio_pcm_fm_mic
+#else
+#define HRC_FM_MIC_LEVEL	NULL
 #endif
 
 #if !CONFIG_DMR

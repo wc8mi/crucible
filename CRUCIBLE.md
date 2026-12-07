@@ -94,6 +94,7 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 |---|---|
 | FM, DMR, P25, NXDN | On |
 | YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
+| D-STAR | Off. The owner deferred it on 2026-12-04 ([ADR 012](docs/crucible/adr/012-dstar.md)). |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
 | MMDVM hotspot with split duplex, single frequency repeater, zone sharing | Off (`config/crucible.mk`), and out of the maximal build: their flash goes to YSF VW and M17 |

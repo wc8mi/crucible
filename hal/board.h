@@ -104,6 +104,7 @@ typedef struct {
 	// Optional: the Experimental squelch (CONFIG_SQL_TONE_HOLD, radio-features.md 3.5) On until the user chooses, and
 	// once on a record from before the setting. false (the default): Off
 	bool sql_tone_hold_default;
+	bool p25_rx_smoothing_default;	// experimental receive smoothing, before a preference is saved
 	const hal_display_t *display;
 	const hal_input_t *input;
 	const keymap_entry_t *keymap;

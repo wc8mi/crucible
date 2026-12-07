@@ -376,6 +376,12 @@ static uint32_t power_to_dac(const uvf_cal_point_t *cal, uint8_t level, bool uhf
 	return (uint32_t)v > DAC_MAX ? DAC_MAX : (uint32_t)v;
 }
 
+uint16_t uvf_level_dac(uint32_t hz, uint8_t level)
+{
+	uvf_cal_point_t cal;
+	return uvf_cal_at(hz, &cal) && cal.valid ? (uint16_t)power_to_dac(&cal, level, hz >= UHF_MIN_HZ) : 0xFFFFu;
+}
+
 // --- Helpers ---
 
 static const band_t *find_band(uint32_t hz)

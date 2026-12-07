@@ -115,6 +115,7 @@ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, 
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 PATUNE = 0x29                       # transmit power tuning (CONFIG_PA_TUNE; docs/spec/debuglink.md 3.31)
 PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_ROW, PATUNE_OP_CLEAR, PATUNE_OP_COMMIT = range(5)
+PATUNE_OP_GUIDED_GET = 5
 PATUNE_NONE = 0xFFFF
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 AIR_OPEN_SOFT = 0x01
@@ -217,7 +218,7 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "red": 6, "quick": 7, "star": 7, "context": 8, "hash": 8, "ptt": 19, "monitor": 20, "tt": 21,
            "talk_target": 21, "emergency": 22, "enc": 23, "user1": 24, "user2": 25, "user3": 26, "user4": 27,
            "volume": 36, "vfo_toggle": 37, "select_ab": 49, "knob_zone": 50,
-           "selector_toggle": 51, "satellite": 52}
+           "selector_toggle": 51, "satellite": 52, "tg_next": 53, "tg_prev": 54}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
@@ -225,7 +226,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf",
-                 "m17", "txmic", "scan", "dstar", "vprompt", "hotspot_air", "dmrip"]
+                 "m17", "txmic", "scan", "dstar", "vprompt", "hotspot_air", "dmrip", "roam_extra"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -819,6 +820,14 @@ class DebugLink:
     def patune_clear(self):
         """Remove every own value: back to the factory values"""
         self.request(PATUNE, bytes([PATUNE_OP_CLEAR]))
+
+    def patune_guided_get(self, slot, levels, hz=0):
+        """Read the drive limit and level steps at a frequency (0 selects the saved or default frequency)."""
+        _, data = self.request(PATUNE, struct.pack("<BBI", PATUNE_OP_GUIDED_GET, slot, hz))
+        if len(data) != 7 + 2 * levels:
+            raise DebugLinkError(f"patune: invalid guided reply ({len(data)} bytes)")
+        hz, limit, flags, *steps = struct.unpack(f"<IHB{levels}H", data)
+        return {"hz": hz, "max": limit, "tested": bool(flags & 1), "saved": bool(flags & 2), "steps": steps}
 
     # ── the air interface (CONFIG_AIR_RAW, docs/spec/debuglink.md 3.28) ──
     def air_status(self):
@@ -2998,6 +3007,11 @@ def cmd_watchdog(link, a):
 
 def patune_info_parse(kv):
     rows = int(kv.get("patune.rows", "0"))
+    guided = []
+    for slot, hz in enumerate(kv.get("patune.guided", "").split("|")):
+        if hz:
+            low, high = kv[f"patune.guide.{slot}.range"].split("|")
+            guided.append({"hz": int(hz), "low": int(low), "high": int(high)})
     bands = []
     for b in range(int(kv.get("patune.bands", "0"))):
         hz = kv.get(f"patune.{b}.hz", "")
@@ -3007,7 +3021,9 @@ def patune_info_parse(kv):
                       "first_min": int(kv.get(f"patune.{b}.first_min", "0")),
                       "unused": [int(x) for x in kv.get(f"patune.{b}.unused", "").split("|") if x]})
     return {"unit": kv.get("patune.unit", ""), "rows": [kv.get(f"patune.row.{r}.name", "") for r in range(rows)],
-            "levels": int(kv.get("patune.levels", "0")), "bands": bands}
+            "levels": int(kv.get("patune.levels", "0")), "bands": bands, "guided": guided,
+            "unordered": [int(x) for x in kv.get("patune.unordered", "").split("|") if x],
+            "fixed": [int(x) for x in kv.get("patune.fixed", "").split("|") if x]}
 
 
 def patune_get_parse(data, rows, levels, points):
@@ -3055,7 +3071,9 @@ def cmd_patune(link, a):
     if a.json:
         print(json.dumps(out, indent=1))
         return 0
-    print(f"unit: {info['unit']}; rows: {', '.join(info['rows'])} (the factory's names, not measured power)")
+    print(f"unit: {info['unit']}; rows: {', '.join(info['rows'])}")
+    if info["fixed"]:
+        print(f"levels {', '.join(str(l + 1) for l in info['fixed'])}: a fixed drive, not made from the rows")
     for b, band in enumerate(info["bands"]):
         v = out["bands"][b]
         print(f"\n{band['name']} ({band['min']}-{band['max']})" + ("  IGNORED: the factory values apply" if band["ignored"] else ""))
@@ -3340,12 +3358,13 @@ def self_test():
         info = patune_info_parse(parse_kv("patune.unit=drive step\npatune.rows=2\npatune.levels=1\npatune.bands=1\n"
                                           "patune.row.0.name=5 W\npatune.row.1.name=40 W\npatune.0.name=UHF\n"
                                           "patune.0.points=2\npatune.0.hz=400000000|410000000\npatune.0.min=28\n"
-                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\npatune.0.unused=0\n"))
+                                          "patune.0.max=218\npatune.0.ignored=1\npatune.0.first_min=29\npatune.0.unused=0\n"
+                                          "patune.fixed=0|1\n"))
         vals = patune_get_parse(struct.pack("<10H", 65, 66, 119, 120, 70, PATUNE_NONE, PATUNE_NONE, PATUNE_NONE, 1040,
                                             PATUNE_NONE), 2, 1, 2)
         check(info["rows"] == ["5 W", "40 W"] and info["bands"][0]["hz"] == [400000000, 410000000] and
               info["bands"][0]["ignored"] and info["bands"][0]["first_min"] == 29 and info["bands"][0]["unused"] == [0] and
-              patune_band(info, "uhf") == 0 and
+              patune_band(info, "uhf") == 0 and info["fixed"] == [0, 1] and
               vals == {"factory": [[65, 66], [119, 120]], "own": [[70, None], [None, None]], "levels": [[1040, None]]},
               "power tuning description and values parsed")
 

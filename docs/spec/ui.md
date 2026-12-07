@@ -78,7 +78,10 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
 - Home's talk target line (DMR target or FM frequency) drops to the small font as a whole, then takes the target's
   short form; a frequency is never shortened. An FM channel's line is its RX frequency and a repeater's offset
   ("147.060 MHz +600k", no arrow), which drops " MHz", then the offset. While PTT is held (transmitting or refused),
-  and in the VFO, the line is the arrow and the TX frequency. A trunked P25 channel's line is the follower's state
+  and in the VFO, the line is the arrow and the TX frequency. On a DMR channel with a talk target chosen for now (`dmr.target_manual`: a
+  typed or picked target, a talkgroup step, Call back), the arrow is drawn inverted (background on foreground) and the
+  name stays normal, so the line shows it isn't the channel's own target (ADR 010 D2). During the reply window the reply mark
+  takes the arrow's place, as before. A trunked P25 channel's line is the follower's state
   ([p25-trunking.md](p25-trunking.md) 7); idle on the control channel of a system that can't transmit (listen only,
   or blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. Large-text Home picks the
   largest font each line fits in, and takes the short form before it would go below the medium font. The short form
@@ -529,13 +532,13 @@ frequency being typed; every other screen keeps its own knob):
 | Channel (default) | the channel or VFO step as before | always |
 | Volume | opens the volume screen (`SCR_VOLUME`) and steps the volume, as the VOL key does | only with `UI_FEAT_VOLUME` (the radio sets its own volume; a radio with an analog volume knob has no Volume) |
 | Zone | `zone_step` once per detent, dual watch included; ZONE in the status strip | always |
+| Talkgroup | the talkgroup list one step a detent (Next / Previous talkgroup, below); TG in the status strip | builds with DMR |
 
-The values are `UI_KNOB_*`, in cycle order; `UI_KNOB_JOBS` counts them. A fourth job (Talkgroup) is the next value: it
-joins the cycle, the Knob list and the stored field's free value 3 with an offered rule of its own.
+The values are `UI_KNOB_*`, in cycle order; `UI_KNOB_JOBS` counts them.
 
 | Setting | Values | Stored |
 |---|---|---|
-| Settings > Keys > Knob (`UI_SET_KNOB_HOME`): the default job | Channel (default), Volume, Zone | `settings_t.trim_flags` bits 6-7 (`SETTINGS_KNOB_*`): 0 Channel, 1 Volume (the bit a release before Zone set), 2 Zone, 3 reads Channel |
+| Settings > Keys > Knob (`UI_SET_KNOB_HOME`): the default job | Channel (default), Volume, Zone, Talkgroup | `settings_t.trim_flags` bits 6-7 (`SETTINGS_KNOB_*`): 0 Channel, 1 Volume (the bit a release before Zone set), 2 Zone, 3 Talkgroup (Channel in a build without DMR) |
 | Settings > Keys > Knob sticky (`UI_SET_KNOB_STICKY`) | Off (default), On | `settings_t.nxdn_flags` `SETTINGS_KNOB_STICKY` |
 | the job Selector toggle chose, while sticky (`UI_SET_KNOB_JOB`) | as Knob | `nxdn_flags` bits 2-3 (`SETTINGS_KNOB_JOB_*`); 0 in a record without the block |
 
@@ -547,7 +550,7 @@ whose board key map sends `ACT_SELECTOR_TOGGLE` on a press or long press.
 
 | Event | Job after it |
 |---|---|
-| Selector toggle (key function 25) | the next offered job in `UI_KNOB_*` order, round again; toast "Knob: Channels" / "Knob: Volume" / "Knob: Zones". Saved in `UI_SET_KNOB_JOB` while sticky is in force |
+| Selector toggle (key function 25) | the next offered job in `UI_KNOB_*` order, round again; toast "Knob: Channels" / "Knob: Volume" / "Knob: Zones" / "Knob: Talkgroups". Saved in `UI_SET_KNOB_JOB` while sticky is in force |
 | Knob: zones (key function 24) | Zone, with its toast (a Selector toggle press straight to Zone); again stays on Zone |
 | Back on Home, sticky not in force | the default job, with its toast; Back then does its own Home job too. VOL's lend (below) ends first, and that Back does only that |
 | Power on | the saved job while sticky is in force, else the default |
@@ -560,13 +563,13 @@ volume job comes back after 3 s without a key (the volume screen's time) or on B
 another job, VOL opens the volume screen as before.
 
 On a radio without a knob (no `CAP_ENCODER`), Up / Down on Home follow the selector while a key is set to Selector
-toggle and Settings > Keys > Up/Down on Home is Channel (its default): on Zone or Volume a press is one knob detent and a repeat steps again only with Hold Up/Down
+toggle and Settings > Keys > Up/Down on Home is Channel (its default): on Zone, Volume or Talkgroup a press is one knob detent and a repeat steps again only with Hold Up/Down
 Fast step. A hold keeps its Hold Up/Down job on every knob job (Scan starts or stops the scan, Nothing does nothing),
 except with dual watch on, where it does nothing: a radio whose only arrows are a hand mic's has no other hold for a
 scan. On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
 their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
-zones there without such a key toasts "No knob on this radio". A radio with a knob keeps Up / Down on the channels
-whatever the knob does: the knob alone does Volume or Zone (u142: a hand microphone's arrows changed the volume).
+zones there without such a key toasts "No knob on this radio". On a radio with a knob, Up / Down keep their configured
+Home job. With the default Channel setting, they change channels while the knob does the selector's job (u142).
 
 Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
 Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then
@@ -663,7 +666,7 @@ position in the list is its role. Each role has a press and a long press, and ea
 | (9) | retired (was Hear all / Digital monitor): reads as Default. The Monitor function toggles digital monitor on DMR (#19) | no | no |
 | (10) | retired (was Monitor on/off): reads as Default. The Monitor function does both jobs (#19) | no | no |
 | Key lock (11) | LOCK: lock, and unlock while locked (as long QUICK) | yes | yes |
-| Call back (12) | CALL_BACK: talk for now to the last call heard, its talkgroup or, for a private call, its caller (`dmr-voice.md` 2) | yes | yes |
+| Call back (12) | CALL_BACK: talk for now to the last call heard (the call playing, during a call), its talkgroup or, for a private call, its caller (`dmr-voice.md` 2). Press again to go back: when the target is already that call's, it goes back to the channel's target, toast "Default: TG ...". Settings > Keys has no help text, so the user guide says so | yes | yes |
 | Home zone (13) | HOME_ZONE: the codeplug's first zone (the CPS's zone order picks it; no setting, the settings record has no byte to spare). Leaves the VFO; "Home zone: <name>" | yes | yes |
 | Copy to VFO (14) | COPY_VFO: copy the channel in effect to the VFO and open it (`dmr-voice.md` 2.2). In the VFO: "Already in VFO". A channel the VFO can't hold gets a "VFO: ..." toast and nothing changes. Offered in builds with a VFO (`CONFIG_VFO_FM` or `CONFIG_VFO_DMR`) | yes | yes |
 | VFO/Channel (17) | VFO_TOGGLE: between the channel and the VFO, as a VFO / MR key does ("VFO", "Back to channels"; in dual watch, the selected side). Offered in builds with a VFO | yes | yes |
@@ -673,12 +676,13 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 6 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR, NXDN, conventional P25 or M17 channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
 | Back (22) | BACK: the normal Back event, including unsaved-edit confirmation. A long press follows normal Home navigation; it never bypasses a screen's navigation checks | yes | yes |
 | Knob: zones (24) | KNOB_ZONE: the selector's job becomes Zone (the knob, and Up / Down as the selector table says), toast "Knob: Zones"; again stays on Zone. Back on Home and power-on go back to Settings > Keys > Knob unless Knob sticky is in force. Without `CAP_ENCODER` and with no key set to Selector toggle: toast "No knob on this radio". Offered on every radio (a list row has no per-radio values) | yes | yes |
-| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio | yes | yes |
+| Selector toggle (25) | SELECTOR_TOGGLE: the selector's next job (Channel, Volume, Zone, Talkgroup; above), a toast each press. Turns on Knob sticky's row and Up / Down following the selector. Offered on every radio | yes | yes |
 | Satellite (26) | SATELLITE: Tools > Satellite's pass list (`SCR_SATELLITE_PASSES`), pushed on any screen, so Back returns there. While the live screen (`SCR_SATELLITE`) is on the stack (a tracking session lives only there, `satellite.md` 5), the screens above it are popped instead of a second one pushed. On either satellite screen, Home (the live screen's leave stops tracking, as long Back). Offered with `CONFIG_SATELLITE_TLE`; in a build without it, not listed and a stored value reads as Default | yes | yes |
 | Quick menu (27) | QUICK: what the QUICK key's press does (quick settings on Home; in a list, what QUICK does there). A key with it counts as a Quick key for the long OK fallback below. Not on a long press: a long QUICK is the key lock, which is Key lock (11). Offered on every radio | yes | no |
 | OK (28) | SELECT: the OK key, on a press and, held, a long OK (save on Home, as a long OK does). Offered on every radio | yes | yes |
+| Next talkgroup (29), Prev talkgroup (30) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
 
-POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE and TALK_LABEL do the same on a press and a long
+POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT and TG_PREV do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
 are locked, to unlock them. TALK_TARGET opens the picker on
 a long press too. A monitor key given a press of its own loses its hold: its long press is nothing until set. A Monitor press with a hold
@@ -695,6 +699,14 @@ its long press, 3 roles) is still read; the first change rewrites it as layout 2
 marker the slots are another firmware's and every key is the board's; the first change clears them and writes the
 marker. A value that isn't a `keyfn_t`, or isn't allowed in its
 slot (monitor on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
+
+The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
+above. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their order and build
+switches), and `tests/vectors/key-assign.txt` holds the cases the firmware (`keyassignVectorTest`) and the editor
+(`site/tests/keys.test.mjs`) both pass; a new function fails that test until the editor's table has it. The rows come
+from each board's `side_key_names` and `home_key_names` (radios.json `codeplug.profiles[].keys`). The editor offers a
+connected radio only the functions its build has (VERSION `off=`) and its firmware knows (VERSION `keys=`,
+`KEYFN_COUNT`, debuglink.md 3.1).
 
 **Home keys.** A board may also list keys the menus need but that are printed as programmable keys (arrows printed P1,
 P2, or QUICK and CONTEXT printed P1, P2 on a panel without * and #): `board.home_keys`, `home_key_names`, `home_key_count`, up to `KEYASSIGN_HOME_KEYS` (4). Their roles follow the
@@ -746,7 +758,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `ui_svc_focus_target` (one-shot PTT to the focused row), `ui_svc_dmr_timeslot`, `ui_svc_dmr_color_code`, `ui_svc_mode`, `ui_svc_hear_all` | dmr-voice / radio core | `ui_svc_radio.c` on the new requests `radio_req_dmr_focus`, `radio_req_dmr_timeslot`, `radio_req_dmr_color_code`, `radio_req_mode`, `radio_req_dmr_hear_all` (radio-features.md, dmr-voice.md). Timeslot, color code and mode are temporary changes (temp bits 0x20, 0x40, 0x80) that BACK on Home undoes and Save to channel keeps; the hear-all latch ends with the channel, a mode change or BACK on Home (not with the call) |
 | `ui_svc_privacy`, `ui_svc_monitor`, `ui_svc_vox` | radio core | `ui_svc_radio.c`: `radio_req_dmr_privacy` on the active privacy slot (else the first set one), `radio_req_monitor` as a latch, the `vox` setting (all / off) with `radio_view_t.vox_on` for the tile |
 | `ui_svc_emergency`, `ui_svc_feat_ext` | dmr-ext | weak seams: the EMERGENCY key action calls `ui_svc_emergency`, and dmr-ext reports `UI_FEAT_EMERGENCY` through its own strong `ui_svc_feat_ext`; without it the key says "Emergency isn't in this build" |
-| `ui_svc_scan`, `ui_svc_scan_skip`, `ui_svc_feat_radio`; scanning state from `radio_view_t.scan` | radio-features | `ui_svc_radio.c`: `radio_req_scan` (toggle, stop, nuisance) |
+| `ui_svc_scan`, `ui_svc_scan_skip`, `ui_svc_scan_last_heard`, `ui_svc_feat_radio`; scanning state from `radio_view_t.scan` | radio-features | `ui_svc_radio.c`: `radio_req_scan` (toggle, stop, nuisance, last heard) |
 | `ui_svc_roam` (`UI_FEAT_ROAMING`); roaming state from `radio_view_t.roam` (the Home chip, `ROAM` in the strip, Tools > Roaming, the "Moved to" toast) | radio core (CONFIG_DMR_ROAMING) | `ui_svc_radio.c`: `radio_req_roam` |
 | `hostlink_network_mode`, `board.netif->up`: the strip's USB word (`ui_state_t.usb_net`, polled in `ui_app_tick` so a change without a key press redraws): `IP` while USB is a network adapter, and right after it an up and a down arrow standing close (as U+21C5, a phone's data link mark) once the computer has brought the adapter up (the debug link's `usb.net_up`, [usb-network.md](usb-network.md) 1); after SCAN / ROAM / MON, which win while they last; not on screens that merge their title into the strip | host link and the board's netif (CONFIG_USB_NETWORK, CONFIG_HOSTLINK) | direct calls; Tools > USB network uses the first too |
 | `ui_svc_beep` | radio-features | `ui_svc_radio.c`: `radio_req_beep(BEEP_KEY)` on every press and long press |

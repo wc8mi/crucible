@@ -129,6 +129,9 @@ typedef struct {
 	uint8_t usb_net;	// UI_USB_NET_*: the status strip's USB network word and link arrows
 	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
 	bool hints;		// the hint row is shown (Settings > Display)
+#if CONFIG_SCAN
+	bool scan_last_caller;	// show the last heard channel while a zone scan searches
+#endif
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
 	bool privacy;		// the next DMR transmission is encrypted
 	bool hear_all;		// hear all latched (quick tile 5 on DMR); follows the radio view where the radio has it
@@ -143,7 +146,8 @@ typedef struct {
 	bool vibrate;		// vibrate for messages, calls to us, emergencies (Settings > Sound, CONFIG_VIBRATE)
 	uint8_t updown;		// what Up / Down change on Home: 0 channel, 1 zone, 2 talk target (Settings > Keys)
 	uint8_t hold_updown;	// what holding them does there: SETTINGS_HOLD_UPDOWN_* (Settings > Keys > Hold Up/Down)
-	uint8_t knob;		// what the encoder does on Home now: UI_KNOB_CHANNEL / _VOLUME / _ZONE (Selector toggle)
+	uint8_t knob;		// what the encoder does on Home now: UI_KNOB_CHANNEL / _VOLUME / _ZONE / _TALKGROUP
+	bool call_back_key;	// a key sends Call back (the DMR call screen's hint offers it, ADR 010 D3)
 	uint8_t knob_home;	// ... and its default job, Settings > Keys > Knob, which Back and power on go back to
 	bool knob_sticky;	// Settings > Keys > Knob sticky: the job the key chose stays (and is saved) instead
 	bool knob_channels;	// Knob is Volume and VOL gave the encoder the channels, until a pause or Back
