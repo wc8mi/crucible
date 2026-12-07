@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Gotchas: DMR modem and radio bring-up
 
@@ -359,13 +360,15 @@ pin set-up ran after the clock set-up. Rule: every fault handler, crash hook, so
 `board_rf_safe()` first, and so does `main()` before the clocks ([crash-log.md](crash-log.md) 8). A new board must
 provide it, and a new reset or jump path must call it.
 
-**3.14 No receive set-up at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
+**3.14 Keep a healthy receive return at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
 data, which comes one frame after our terminator in our own timeslot, was missed on every try on several radios. Cause: the board's `tx_off()` set the receiver up again
 (idle, synthesizer, receive) just as the answer came in; the per-burst switch had already left the receiver on the
 channel. Each radio that had fixed it did so with its own check in `rx()`. Rule: the radio core ends a DMR
 transmission through `hal_radio_t.dmr_tx_end`; the modem glue implements it once and has the board's `tx_end` keep the
 RF when the last burst's switch left it on the last `rx()` settings ([modem-hrc7000.md](modem-hrc7000.md) 5.2a).
-`rx()` is always a full set-up. Radios: the boards on both DMR modem glues. Test: `test_dmr_tx_end` (radioCoreTest).
+`rx()` is always a full set-up. The FD6818 end hook checks the cached RX state and trim-adjusted frequency after burst
+disarm, so an interrupted or cross-band return can still run the full sequence. Radios: the boards on both DMR modem
+glues. Tests: `test_dmr_tx_end` (radioCoreTest), `receiveControlTest` and `test_burst_split` (fd6818Test).
 
 **3.15 End the HR_C6000 transmission at the interrupt its queue runs dry.** Symptom: a link ACK starting as our last
 data burst ended was missed on every try; one a slot later was taken. Cause: the slot engine went to its ending state

@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // FD6818 transceiver driver (docs/spec/hardware-dm32.md 8)
 #include <stddef.h>
 #include "fd6818.h"
@@ -190,9 +191,19 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode)
 	}
 }
 
+static uint32_t frequency_word(uint32_t hz)
+{
+	return (hz + 5u) / 10u;
+}
+
+bool fd6818_receiving_at(const fd6818_t *dev, uint32_t hz)
+{
+	return dev->state == FD6818_STATE_RX && hz != 0 && dev->freq_10hz == frequency_word(hz);
+}
+
 void fd6818_set_freq(fd6818_t *dev, uint32_t hz)
 {
-	uint32_t f = (hz + 5u) / 10u;
+	uint32_t f = frequency_word(hz);
 	uint16_t r1a, r40;
 	fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
 	if (dev->variant->band_words(f, &r1a, &r40)) {
@@ -573,7 +584,7 @@ void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw)
 
 void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
 {
-	if (hz != 0 && (hz + 5u) / 10u != dev->freq_10hz) {
+	if (hz != 0 && frequency_word(hz) != dev->freq_10hz) {
 		fd6818_set_freq(dev, hz);	// leaves the chip idle, as the burst switch below expects
 	}
 	fd6818_dmr_burst(dev, tx, rx_bw);

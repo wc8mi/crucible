@@ -524,6 +524,15 @@ with every counter clean). One concealed block is allowed only for a single unde
 call stack (`call.rx_voice_bursts`, `call.rx_lost_frames`), voice layer (`voice.rx_in`, `voice.rx_frames`,
 `voice.rx_concealed`, `voice.rx_underruns`, `voice.rx_overflows`) or audio (`audio.ov`, `audio.dr`).
 
+For owner qualification of a split DMR receive return, use the split repeater setup in
+`test_dmr_tx_split_repeater` and a separate direct-mode run. Check that the first response is heard following a
+complete over and an interrupted key-up. Measure reply timing from the terminator's start. The direct
+`test_confirmed_tx_link_ack` fixture checks a same-slot response at 60 ms, a later 180 ms response, and an optional
+30 ms other-slot stress case.
+Use each supported FD6818 RF setup, and include a supported cross-band split with different reference trims.
+Record received sync or ACK, the PA-off state and the programmed receive frequency. Compare a healthy return to
+an interrupted return with the same receive settings.
+
 `test_dmr_tx`, `test_fm_tx`, `test_radio_features`, `test_hotspot_sfr`, `test_sfr_standalone`: the criteria are in
 each module's docstring (`dmr_bench.check_tx` for DMR TX; CTCSS within 0.5 Hz and 200-900 Hz deviation at 12.5
 kHz, DCS with the right polarity, the 25 / 12.5 kHz deviation ratio 1.5-2.6 for FM; for the radio features: warning
