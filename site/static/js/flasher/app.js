@@ -841,26 +841,31 @@ async function codecFromRadio(link, probe, status) {
 // opened by vendorfile.js: the best file for this radio, identified, one line per file for the page (report), and
 // what is wrong with it when nothing in it serves (explain.js): problem for the codec, keyProblem for a restore of the
 // original firmware, which takes any build of this radio. What was picked also goes into error reports (S.vendorPick)
-async function pickedStock(f) {
+async function pickedStock(f, isCurrent = () => true) {
+	const boardId = S.board.id, profiles = fb();
 	const picked = { name: f.name, size: f.data.length, sha256: await sha256(f.data) };
 	const none = { sha: null, known: null, profile: null };
 	try {
-		const opened = await openVendorFile(f.name, f.data, fb(), S.board.id);
-		const report = describeVendorFile(opened, fb(), S.board.id);
+		const opened = await openVendorFile(f.name, f.data, profiles, boardId);
+		const report = describeVendorFile(opened, profiles, boardId);
 		const b = opened.best;
-		const common = { picked, opened, report, analysis: analysisCandidate(opened, fb(), S.board.id),
-			problem: pickProblem(opened, S.board.id), keyProblem: pickProblem(opened, S.board.id, { need: "key" }) };
-		S.vendorPick = { picked, opened, problem: common.problem };
-		const info = b ? await stockfw.identify(b.data, fb(), S.board?.id) : none;
+		const common = { picked, opened, report, analysis: analysisCandidate(opened, profiles, boardId),
+			problem: pickProblem(opened, boardId), keyProblem: pickProblem(opened, boardId, { need: "key" }) };
+		const info = b ? await stockfw.identify(b.data, profiles, boardId) : none;
 		const got = b ? { name: b.path.split("/").pop(), data: b.data, ...common, match: b.match, info } : { ...f, ...common, info };
-		diag.note(...crumbs.filePicked(picked, got));
-		S.picked = { name: f.name, data: f.data };
+		if (isCurrent()) {
+			S.vendorPick = { picked, opened, problem: common.problem };
+			diag.note(...crumbs.filePicked(picked, got));
+			S.picked = { name: f.name, data: f.data };
+		}
 		return got;
 	} catch (e) {
 		// the opener reports what it can't read as a file problem, so this is the page's own fault
-		diag.error("flash/open file", e);
 		const problem = { problem: "internal", file: f.name, raw: e.message };
-		S.vendorPick = { picked, opened: null, problem };
+		if (isCurrent()) {
+			diag.error("flash/open file", e);
+			S.vendorPick = { picked, opened: null, problem };
+		}
 		return { ...f, picked, report: [e.message], problem, keyProblem: problem, info: none };
 	}
 }
@@ -3077,7 +3082,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const needStock = () => codecMoves() && !savedKept() && !stockGivesCodec();
 	const stockBox = h("div");
 	const useStock = async (f) => {
-		const stock = await pickedStock(f);
+		const stock = await pickedStock(f, () => box.isConnected);
 		if (!box.isConnected) return;
 		S.stock = stock;
 		if (!S.keyFromRadio) S.key = S.keySource = null;

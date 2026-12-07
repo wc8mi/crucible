@@ -322,24 +322,39 @@ for (const mode of ["open", "collapsed", "detached"]) test(
 	assert.equal(fallback.children.length, mode === "collapsed" ? 1 : 2);
 });
 
-test("F4: a stock file that finishes loading after Back leaves the new view’s stock and connection alone", async () => {
-	const old = { name: "current stock file", info: {} };
-	const key = new Uint8Array([1, 2, 3]);
-	const S = { task: "install", radio, board: {}, stock: old, key, forward: () => {} };
-	const reading = latch();
+test("F4: a stock file that finishes loading after Back leaves the new view’s stock and metadata alone", async () => {
+	const old = { name: "current stock file", info: {} }, vendorPick = { picked: old };
+	const key = new Uint8Array([1, 2, 3]), data = new Uint8Array(32);
+	const S = { task: "install", radio, board: { id: radio.flash.board }, stock: old, key, vendorPick, picked: old,
+		forward: () => {} };
+	const hash = latch();
+	const boards = [], diagnostics = [];
 	let pick, changed = 0;
 	const panel = evaluate(ui(S, {
 		logBox: () => ({}), progressBar: () => ({}),
 		codecMoves: () => true, savedKept: () => false, stockGivesCodec: () => true, stockFiles: () => [],
 		filePicker: (_label, _pattern, onPick) => { pick = onPick; return node("input"); },
-		pickedStock: () => reading.promise,
-	}), "stubPanel", stubCode);
+		fb: () => ({}), sha256: () => hash.promise,
+		openVendorFile: async (_name, bytes, _profiles, board) => {
+			boards.push(board);
+			return { best: { path: "old-pending.bin", data: bytes } };
+		},
+		describeVendorFile: () => [], analysisCandidate: () => null, pickProblem: () => null,
+		stockfw: { identify: async (_data, _profiles, board) => { boards.push(board); return {}; } },
+		diag: { note: (...args) => diagnostics.push(args), error: (...args) => diagnostics.push(args) },
+		crumbs: { filePicked: () => ["stock selection"] },
+	}), "stubPanel", ["async function pickedStock", "// A stock file for this radio"], stubCode);
 	const out = panel({ open: false }, () => {}, { task: "install" }, () => { changed++; });
-	const picking = pick({ name: "old pending file" });
+	const picking = pick({ name: "old pending file", data });
 	out.isConnected = false;
-	reading.resolve({ name: "old pending file", info: {} });
+	S.board = { id: "new-radio" };
+	hash.resolve("sha");
 	await picking;
+	assert.deepEqual(boards, [radio.flash.board, radio.flash.board]);
+	assert.deepEqual(diagnostics, []);
 	assert.equal(S.stock, old);
+	assert.equal(S.vendorPick, vendorPick);
+	assert.equal(S.picked, old);
 	assert.equal(S.key, key);
 	assert.equal(changed, 0);
 });
