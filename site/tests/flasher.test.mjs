@@ -1099,7 +1099,7 @@ test("WebUSB classifies only selected DFU alternate zero and retries missing evi
 test("Version, Backup and Write reach DFU class traffic only for a confirmed model in the intended mode", async () => {
 	const source = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const fn = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
-	const page = async (device, selected, confirm, action, beforeWrite = null, { sessions = new WeakMap(), needsRestart = new WeakSet(), backupOk = false, didRestart = true } = {}) => {
+	const page = async (device, selected, confirm, action, beforeWrite = null, { sessions = new WeakMap(), needsRestart = new WeakSet(), backupOk = false, didRestart = true, writeOk = true } = {}) => {
 		const buttons = new Map(), confirms = [];
 		const S = { board: fb.boards[selected], radio: { name: selected, flash: { bootloader: [] } }, fakeRadio: null,
 			forward: (btn) => { S.action = btn; }, data: { site: {} } };
@@ -1109,7 +1109,7 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			return { isConnected: true, childNodes: [], append: noop, replaceChildren: noop };
 		};
 		const call = (tr) => tr.in(3, 6);
-		const env = { S, h, deviceKind, Guard, BOOTLOADER: "bootloader", dfuSessions: sessions, dfuRestartNeeded: needsRestart,
+		const env = { S, h, buildOptions: () => [], deviceKind, Guard, BOOTLOADER: "bootloader", dfuSessions: sessions, dfuRestartNeeded: needsRestart,
 			t: (key, args) => args?.radio ?? key, tOr: (key) => key, HOME: "/", UnknownDfuModeError,
 			notice: h, errorNotice: h, diag: { note: noop }, errorText: () => "", onWindows: () => false,
 			progressBar: () => ({ el: h(), set: noop }), logBox: () => ({ el: h(), add: noop }),
@@ -1132,10 +1132,12 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 				async run(_plan, _key, _progress, { programMode }) {
 					device.calls.push(programMode ? "write from program" : "write from idle");
 					await call(this.tr);
+					if (!writeOk) throw new Error("loader timed out during write");
 				}
 			},
-			dropSerial: noop, flashStarted: () => ({}), flashMark: noop, flashFinished: noop };
+			dropSerial: noop, flashStarted: () => null, flashMark: noop, flashFinished: noop };
 		const app = runInNewContext([
+			fn("const powerOption", "// connections (real or simulated)"),
 			fn("let pendingWriteDfu", "async function connectDfu"),
 			fn("function confirmDfuModel", "const KEY_STORE"),
 			fn("function originalVersionPanel", "// Loader and stock program mode"),
@@ -1222,6 +1224,15 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 	await page(failedStock, "md9600", true, "backup", null, stockSession);
 	await page(failedStock, "md9600", true, "version", null, stockSession);
 	assert.equal(failedStock.calls.filter((c) => c === "class").length, 1, "stock backup failures also invalidate read retries");
+
+	const failedWrite = dfuDevice();
+	const afterWrite = { sessions: new WeakMap(), needsRestart: new WeakSet(), writeOk: false, didRestart: false };
+	await page(failedWrite, "md9600", true, "write", null, afterWrite);
+	assert.ok(failedWrite.calls.includes("class"));
+	const usbOnly = dfuDevice();
+	assert.deepEqual(await page(usbOnly, "md9600", true, "write", null, afterWrite),
+		["md9600", "flash.dfu.confirm_restart"]);
+	assert.ok(!usbOnly.calls.includes("class"), "a failed write requires restart even when reporting is off");
 
 	const lost = dfuDevice();
 	const inFlight = { sessions: new WeakMap([[lost, { mode: "uncertain", board: fb.boards.md9600 }]]),
