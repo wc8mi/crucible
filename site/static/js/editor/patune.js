@@ -87,7 +87,7 @@ export function changes(before, after) {
 	return out;
 }
 
-const mhz = (hz) => (hz / 1e6).toFixed(hz % 1e5 ? 2 : 1);
+const mhz = (hz) => (hz / 1e6).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
 
 export const FILE_FORMAT = "crucible-power-tuning";
 export const FILE_VERSION = 1;
@@ -179,6 +179,9 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 	const unordered = info.unordered || [];
 	const points = info.levels === 5 && guide ? info.guided || [] : [];
 	let point = 0;
+	let factoryPoint = referencePoint(info.bands[band]);
+	let factoryRow = 0;
+	const guideView = points.length ? guided : guidedRows;
 
 	const say = (text, kind = "") => {
 		live.textContent = text || "";
@@ -193,12 +196,116 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 		});
 	}
 
+	function referencePoint(b) {
+		const reference = b.hz[0] < 280e6 ? 146e6 : 446e6;
+		return b.hz.reduce((best, hz, i) =>
+			Math.abs(hz - reference) < Math.abs(b.hz[best] - reference) ? i : best, 0);
+	}
+
+	function selectBand(next) {
+		if (next === band) return;
+		band = next;
+		factoryPoint = referencePoint(info.bands[band]);
+	}
+
+	// Radios without temporary tests use the same stored overrides as the advanced table.
+	// Guide the user through one factory frequency at a time and keep the existing review and write step.
+	function guidedRows() {
+		const b = info.bands[band], d = current[band], own = edit[band];
+		const available = info.rows.flatMap((_, r) => rowUsed(b, r) && d.factory[r][factoryPoint] != null ? [r] : []);
+		if (!available.includes(factoryRow)) factoryRow = available[0];
+		const r = factoryRow, i = factoryPoint;
+		const choices = (id, values, selected, change) => {
+			const select = h("select", { id, onchange: () => {
+				change(Number(select.value));
+				guidedRows();
+				document.getElementById(id)?.focus();
+			} }, ...values.map(([value, label]) => h("option", { value, selected: value === selected }, label)));
+			return select;
+		};
+		const bandInput = choices("guide-factory-band", info.bands.map((x, n) => [n, x.name]), band, selectBand);
+		const frequency = choices("guide-factory-point", b.hz.map((hz, n) => [n, mhz(hz)]), i, (n) => { factoryPoint = n; });
+		const row = choices("guide-factory-row", available.map((n) => [n, info.rows[n]]), r, (n) => { factoryRow = n; });
+		const review = button(t("editor.patune.review", { n: 0 }),
+			() => confirmStore(changes(current.map((x) => x.own), edit), guidedRows), { primary: true });
+		const allFactory = button(t("editor.patune.all_factory"), () => confirmClear(guidedRows), { quiet: true,
+			disabled: !current.some((x) => x.own.some((values) => values.some((v) => v != null))) });
+		const problems = h("p", { class: "notice bad", role: "status" });
+		const controls = [];
+		if (r != null) {
+			const factory = d.factory[r][i];
+			const drive = h("input", { id: "guide-factory-drive", class: "patune-slider", type: "range",
+				min: Math.min(rowMin(b, r), factory, own[r][i] ?? factory),
+				max: Math.max(b.max, factory, own[r][i] ?? factory), value: own[r][i] ?? factory, step: 1 });
+			const value = h("output", { for: drive.id });
+			const reset = button(t("editor.patune.guide_factory_reset"), () => {
+				own[r][i] = null;
+				drive.value = String(factory);
+				update();
+			}, { quiet: true });
+			drive.addEventListener("input", () => {
+				const n = Number(drive.value);
+				own[r][i] = n === factory ? null : n;
+				update();
+			});
+			function update() {
+				const n = own[r][i] ?? factory;
+				const description = n === factory ? t("editor.patune.state_factory") :
+					factory > 0 ? t("editor.patune.guide_factory_percent", { n: Math.round(100 * n / factory) }) : String(n);
+				value.textContent = description;
+				drive.setAttribute("aria-valuetext", description);
+				reset.disabled = own[r][i] == null;
+				updateReview();
+			}
+			controls.push(h("label", { for: row.id }, t("editor.patune.row")), row,
+				h("label", { for: drive.id }, t("editor.patune.guide_drive")),
+				h("div", { class: "patune-tools" }, drive, value, reset));
+			update();
+		} else {
+			controls.push(h("p", { class: "notice warn" }, t("editor.patune.guide_missing_factory")));
+			updateReview();
+		}
+		function updateReview() {
+			const pending = pendingBands();
+			const n = changes(current.map((x) => x.own), edit).length;
+			const blockedBands = [...pending].filter(blocked);
+			review.textContent = t("editor.patune.review", { n });
+			review.disabled = !n || blockedBands.length > 0;
+			problems.textContent = "";
+			if (blockedBands.length) {
+				const bi = blockedBands.includes(band) ? band : blockedBands[0];
+				const invalidBand = info.bands[bi];
+				const errors = checkBand(invalidBand, current[bi].factory, edit[bi], unordered);
+				const selected = `${r},${i}`;
+				const location = bi === band && errors.has(selected) ? selected : errors.keys().next().value;
+				const [row, point] = location.split(",").map(Number);
+				problems.textContent = why(invalidBand, row, point, errors.get(location));
+			}
+			problems.hidden = !problems.textContent;
+		}
+		say("");
+		heading.textContent = t("editor.patune.guide_title");
+		body.classList.add("patune-guide");
+		body.replaceChildren(
+			h("p", {}, t("editor.patune.guide_setup")),
+			...(b.ignored ? [h("p", { class: "notice warn" }, t("editor.patune.ignored_help"))] : []),
+			h("label", { for: bandInput.id }, t("editor.patune.band")), bandInput,
+			h("label", { for: frequency.id }, t("editor.patune.guide_frequency")), frequency,
+			h("p", {}, t("editor.patune.guide_setup_radio")),
+			...controls, problems,
+			h("p", { class: "small" }, t("editor.patune.guide_factory_level")),
+			h("p", { class: "small" }, t("editor.patune.guide_factory_measure")));
+		acts.replaceChildren(
+			button(t("editor.patune.advanced"), () => { table(); acts.firstElementChild?.focus(); }, { quiet: true }),
+			allFactory, h("span", { class: "patune-gap" }), button(t("editor.close"), () => dlg.close()), review);
+	}
+
 	// ---- 1. The warnings: nothing else until a person ticks that they understand them
 	function warnings() {
 		say("");
 		heading.textContent = t("editor.patune.title");
 		const ok = h("input", { type: "checkbox", id: "patune-ok" });
-		const go = button(t("editor.patune.continue"), points.length ? guided : table, { primary: true, disabled: true });
+		const go = button(t("editor.patune.continue"), guideView, { primary: true, disabled: true });
 		ok.addEventListener("change", () => { go.disabled = !ok.checked; });
 		body.replaceChildren(
 			h("p", {}, t("editor.patune.intro")),
@@ -224,7 +331,8 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 	// Built once for a band; typing updates the cells, the errors and Review in place, so focus and Tab stay where they
 	// are. A box holds only the person's own value (empty: factory), the factory value is under it
 	function table() {
-		heading.textContent = t(points.length ? "editor.patune.advanced" : "editor.patune.title");
+		body.classList.remove("patune-guide");
+		heading.textContent = t("editor.patune.advanced");
 		const b = info.bands[band], d = current[band], own = edit[band];
 		const rows = info.rows.map((_, r) => r);
 		const usedRows = rows.filter((r) => rowUsed(b, r));
@@ -232,7 +340,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 		const displayRows = singleRow == null ? rows : [singleRow, ...rows.filter((r) => r !== singleRow)];
 		const tabs = h("div", { class: "ed-tabs patune-bands", role: "tablist", "aria-label": t("editor.patune.band") },
 			...info.bands.map((x, bi) => h("button", { type: "button", role: "tab", "aria-selected": String(bi === band),
-				onclick: () => { band = bi; table(); } },
+				onclick: () => { selectBand(bi); table(); } },
 				x.name, " ", h("span", { class: `patune-state patune-${bandState(bi)}` }, t(`editor.patune.state_${bandState(bi)}`)))));
 		const cells = [];
 		const cell = (r, i) => {
@@ -356,7 +464,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 		const review = button(t("editor.patune.review", { n: 0 }), () => confirmStore(changes(current.map((x) => x.own), edit)), { primary: true });
 		const anyOwn = points.length > 0 || current.some((x) => x.own.some((r) => r.some((v) => v != null)));
 		acts.replaceChildren(
-			...(points.length ? [button(t("editor.patune.guide_title"), guided, { quiet: true })] : []),
+			button(t("editor.patune.guide_title"), guideView, { quiet: true }),
 			button(t("editor.patune.all_factory"), () => confirmClear(), { quiet: true, disabled: !anyOwn }),
 			h("span", { class: "patune-gap" }),
 			button(t("editor.close"), () => dlg.close()), review);
@@ -446,8 +554,8 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 		const pending = pendingBands();
 		const bad = edit.findIndex((_, bi) => pending.has(bi) && blocked(bi));
 		const changed = changes(current.map((x) => x.own), edit)[0]?.band ?? -1;
-		if (bad >= 0) band = bad;
-		else if (changed >= 0) band = changed;
+		if (bad >= 0) selectBand(bad);
+		else if (changed >= 0) selectBand(changed);
 		table();
 		const n = changes(current.map((x) => x.own), edit).length;
 		say(t(n ? "editor.patune.loaded" : "editor.patune.loaded_same", { n }), "ok");
@@ -468,7 +576,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 	}
 
 	// ---- 3. Every change listed before anything is stored
-	function confirmStore(ch) {
+	function confirmStore(ch, back = table) {
 		say("");
 		heading.textContent = t("editor.patune.review_title");
 		const val = (v, f, r) => (v == null ? t(unordered.includes(r) ? "editor.patune.default_n" : "editor.patune.factory_v", { n: f }) : String(v));
@@ -483,23 +591,23 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 			h("p", { class: "notice warn" }, t("editor.patune.review_warn")));
 		const go = button(t("editor.patune.store"), () => run(async () => {
 			for (const bi of [...new Set(ch.map((c) => c.band))]) await store(bi, edit[bi]);
-		}, "editor.patune.stored"), { primary: true });
-		acts.replaceChildren(button(t("editor.patune.back"), () => table()), go);
+		}, "editor.patune.stored", back), { primary: true });
+		acts.replaceChildren(button(t("editor.patune.back"), back), go);
 		go.focus?.();
 	}
 
 	// ---- 4. Back to factory, with its own confirmation
-	function confirmClear() {
+	function confirmClear(back = table) {
 		say("");
 		heading.textContent = t("editor.patune.clear_title");
 		body.replaceChildren(h("p", {}, t("editor.patune.clear_text")));
-		const go = button(t("editor.patune.all_factory"), () => run(() => clear(), "editor.patune.cleared"), { primary: true });
-		acts.replaceChildren(button(t("editor.patune.back"), () => table()), go);
+		const go = button(t("editor.patune.all_factory"), () => run(() => clear(), "editor.patune.cleared", back), { primary: true });
+		acts.replaceChildren(button(t("editor.patune.back"), back), go);
 		go.focus?.();
 	}
 
 	// Store or clear, then read every band again: the table shows what the radio has now
-	async function run(fn, done) {
+	async function run(fn, done, back) {
 		if (busy) return;
 		busy = true;
 		for (const b of acts.children || []) if (b.tagName === "BUTTON") b.disabled = true;
@@ -508,14 +616,14 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, error
 			await fn();
 			current = await reload();
 			edit = current.map((d) => d.own.map((r) => [...r]));
-			table();
+			back();
 			say(t(done), "ok");
 		} catch (e) {
 			// the radio stored nothing it refused: what it has is read again, the person's edits stay
 			try {
 				current = await reload();
 			} catch { /* the error below says what went wrong */ }
-			table();
+			back();
 			say(error(e), "bad");
 		} finally {
 			busy = false;

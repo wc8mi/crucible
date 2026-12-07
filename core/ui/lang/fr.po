@@ -6889,6 +6889,16 @@ msgid "# options  Back stop"
 msgstr "# options  Ret stop"
 
 #: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD"
+msgid "# 4 Last heard"
+msgstr "# 4 Dernier appel"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD_MENU"
+msgid "# Last heard"
+msgstr "# Dernier appel"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"
 msgid "Heard "
 msgstr "Entendu "

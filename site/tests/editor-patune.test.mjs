@@ -186,7 +186,7 @@ const RADIO = { board: "RADIO-A", name: "Test Radio A", firmware: "v0.7.0" };
 
 async function open(before = async () => {}, { radio: who = RADIO, fake = {}, factory } = {}) {
 	const { pt, link } = radio({ ...fake, ...(factory ? { factory } : {}) });
-	await before(link);
+	await before(link, pt);
 	const info = await link.patuneInfo();
 	const data = await readAll(link, info);
 	const calls = [], files = [];
@@ -215,17 +215,89 @@ test("the dialog shows the warnings first: nothing to edit until they are accept
 	ok.dispatch("change");
 	assert.ok(!go.disabled);
 	go.click();
+	assert.ok(find(dlg, (e) => e.id === "guide-factory-drive"), "guided calibration opens first");
+	assert.equal(find(dlg, (e) => e.className === "patune-in"), null, "the table is under Advanced");
+	buttonNamed(dlg, "editor.patune.advanced").click();
 	assert.ok(find(dlg, (e) => e.className === "patune-in"), "the table");
 });
 
-function accept(dlg) {
+function accept(dlg, advanced = true) {
 	const ok = find(dlg, (e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
 	ok.checked = true;
 	ok.dispatch("change");
 	buttonNamed(dlg, "editor.patune.continue").click();
+	if (advanced && find(dlg, (e) => e.id === "guide-factory-band")) buttonNamed(dlg, "editor.patune.advanced").click();
 }
 
 const cell = (dlg, band, r, i) => find(dlg, (e) => e.id === `patune-${band}-${r}-${i}`);
+
+test("the factory-point guide reviews, stores and restores a single adjustment", async () => {
+	const { pt, link, info, dlg, calls } = await open();
+	accept(dlg, false);
+	const part = (id) => find(dlg, (e) => e.id === `guide-factory-${id}`);
+	const select = (id, i) => {
+		const el = part(id);
+		el.value = String(i);
+		el.dispatch("change");
+	};
+	select("band", 1);
+	select("point", 4);
+	select("row", 2);
+	assert.equal(Number(part("drive").value), pt.bands[1].factory[2][4]);
+	part("drive").value = "84";
+	part("drive").dispatch("input");
+	assert.equal(calls.length, 0);
+	buttonNamed(dlg, "editor.patune.review").click();
+	assert.match(dlg.textContent, /"row":"25 W"/);
+	assert.equal(calls.length, 0);
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal(calls.length, 1);
+	assert.equal(pt.bands[1].own[2][4], 84);
+	assert.equal(pt.bands[1].factory[2][4], 93);
+	assert.equal((await readAll(link, info))[1].own[2][3], null);
+	assert.ok(info.bands[1].hz.includes(440e6));
+	assert.equal(Number(part("drive").value), 84);
+	buttonNamed(dlg, "editor.patune.guide_factory_reset").click();
+	buttonNamed(dlg, "editor.patune.review").click();
+	buttonNamed(dlg, "editor.patune.store").click();
+	await tick();
+	assert.equal((await readAll(link, info))[1].own[2][4], null);
+	assert.equal(Number(part("drive").value), 93);
+});
+
+test("the factory-point guide identifies the neighboring row that blocks an adjustment", async () => {
+	const { dlg, pt, calls } = await open();
+	accept(dlg, false);
+	const drive = find(dlg, (e) => e.id === "guide-factory-drive");
+	drive.value = String(pt.bands[0].factory[1][1]);
+	drive.dispatch("input");
+	assert.equal(buttonNamed(dlg, "editor.patune.review").disabled, true);
+	assert.match(dlg.textContent, /why_order/);
+	assert.match(dlg.textContent, /145\.5/);
+	assert.equal(calls.length, 0);
+});
+
+test("the guide keeps factory frequencies exact when returning from a different Advanced band", async () => {
+	const { dlg } = await open((_link, pt) => {
+		pt.bands[0].hz = [136000000, 146125000, 155000000, 164500000, 174000000];
+	});
+	accept(dlg, false);
+	const part = (id) => find(dlg, (e) => e.id === `guide-factory-${id}`);
+	part("band").value = "1";
+	part("band").dispatch("change");
+	part("point").value = "8";
+	part("point").dispatch("change");
+	buttonNamed(dlg, "editor.patune.advanced").click();
+	find(dlg, (e) => e.attrs.role === "tab" && e.textContent.startsWith("VHF")).click();
+	buttonNamed(dlg, "editor.patune.guide_title").click();
+	assert.ok(part("point").textContent.includes("146.125"));
+	assert.equal(Number(part("drive").value), 66);
+	part("drive").value = "65";
+	part("drive").dispatch("input");
+	buttonNamed(dlg, "editor.patune.review").click();
+	assert.match(dlg.textContent, /"mhz":"146\.125"/);
+});
 
 test("guided calibration measures at a custom frequency, confirms PTT, and stores only the selected range", async () => {
 	const { pt, link, info, dlg } = await open(undefined, { fake: { guided: true } });

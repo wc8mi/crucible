@@ -3655,7 +3655,11 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 			call_line(L->small, y, caller, ui_col.fg);
 	}
 	ui_draw_banner(s);
-	ui_draw_bottom(s, s->locked ? home_hint(v, s) : TR(DUAL_HINT_OPTIONS, "# options  Back stop"));
+	const char *hint = TR(DUAL_HINT_OPTIONS, "# options  Back stop");
+	if (v->scan_heard.number != 0)
+		hint = board.context_label == NULL && board_has_digits() ? TR(SCAN_HINT_LAST_HEARD, "# 4 Last heard") :
+			TR(SCAN_HINT_LAST_HEARD_MENU, "# Last heard");
+	ui_draw_bottom(s, s->locked ? home_hint(v, s) : hint);
 }
 #endif
 

@@ -194,8 +194,11 @@ start, for example the manufacturer's CPS or a debug tool.
 
 ### Guided calibration
 
-On the {{boards/dm32}} and {{boards/dm36}}, the editor opens **Guided calibration** after the warnings.
-Each range has its own profile.
+The editor opens **Guided calibration** after the warnings. The radio determines the available controls.
+
+#### Radios with one-transmission tests
+
+On the {{boards/dm32}} and {{boards/dm36}}, each range has its own profile.
 
 | Range | Default frequency |
 |---|---:|
@@ -224,9 +227,22 @@ the same range from its factory data. Measure power at the frequencies you use. 
 over the power table in that range. **Remove calibration** clears the selected profile.
 **Back to factory** in the power table clears all profiles and power table changes.
 
+#### Radios with factory frequency points
+
+1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
+2. Select a band, a factory frequency, and a factory power row.
+3. Set the radio to simplex FM at the selected frequency. Select a power level that uses that row.
+4. Adjust the drive. Select **Review changes**. Select **Store in radio**.
+5. Press and hold PTT. Read the wattmeter when the value is steady. Release PTT.
+6. Adjust the drive again if necessary. To restore a row at this frequency, select **Use factory drive**. Review and
+   store the change.
+
+The drive stays in use after measurement. A percentage of factory drive does not specify a percentage of RF power.
+Use the wattmeter to check output at the frequencies and power levels you use.
+
 ### Edit the power table
 
-If the editor opens **Guided calibration**, select **Advanced power table**.
+In **Guided calibration**, select **Advanced power table**.
 
 1. Select the band. Write your values in the boxes.
 2. Click **Review changes**. Read the list of changes.

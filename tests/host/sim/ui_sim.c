@@ -3528,7 +3528,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
-	board.context_label = map == SIM_MAP_P ? "P2" : NULL;
+	board.context_label = map == SIM_MAP_P || map == SIM_MAP_D ? "P2" : NULL;
 	cur_map = map;
 	gfx_init(&disp);
 	gfx_invalidate();
