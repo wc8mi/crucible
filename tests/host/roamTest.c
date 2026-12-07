@@ -1046,13 +1046,25 @@ static void test_large_roam_zone(void)
 	until_search(ROAM_QUIET_MS + 100);
 	until_watch(18 * (ROAM_SETTLE_MS + ROAM_LISTEN_MS) + 1000);
 	CHECK(RV->state == ROAM_WATCH && on_ch() == 18 && RV->site == 17 && RD->probes == 0);
+	char text[DL_REPLY_MAX - 6 - 16];
+	dl_text_t t;
+	dl_text_init(&t, text, sizeof(text));
+	dl_text(&t, "section=roam\n");
+	debuglink_view_roam(&sm.view, &t);
+	CHECK(strstr(text, "site.15=16:") != NULL && strstr(text, "surv.0=") != NULL);
+	CHECK(strstr(text, "site.16=") == NULL && strstr(text, "surv.16=") == NULL);
+	dl_text_init(&t, text, sizeof(text));
+	dl_text(&t, "section=roam_extra\n");
+	debuglink_view_roam_extra(&sm.view, &t);
+	CHECK(!t.full && strstr(text, "site.16=17:") != NULL && strstr(text, "site.17=18:") != NULL);
+	CHECK(strstr(text, "surv.16=") != NULL && strstr(text, "surv.17=") != NULL);
+	CHECK(strstr(text, "site.15=") == NULL && strstr(text, "surv.15=") == NULL && strstr(text, "site.18=") == NULL);
 
 	zone.count = NCH;
 	start_radio(true);
 	CHECK(RV->sites == 32 && RD->site_number[31] == 32);
-	char text[DL_REPLY_MAX - 6 - 16];
-	dl_text_t t;
 	dl_text_init(&t, text, sizeof(text));
+	dl_text(&t, "section=roam_extra\n");
 	debuglink_view_roam_extra(&sm.view, &t);
 	CHECK(!t.full && strstr(text, "site.31=32:0\n") != NULL && strstr(text, "surv.31=0:-1:-1:0\n") != NULL);
 	// The flag must narrow the candidates before the cap is applied.
