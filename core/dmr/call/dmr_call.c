@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 evilgenius79 (changes)
 // The DMR voice call stack (see dmr_call.h). Two independent halves share this file: the RX side (rx_*: is a call
 // on our slot, and do we play it) and the TX side (tx_*: from PTT to the modem's tx_done). RX bursts are ignored while
 // the modem transmits (their status can't be trusted then, docs/spec/dmr-modem.md 6.5).
@@ -86,6 +87,8 @@ static struct {
 	int8_t call_ts;
 	bool rx_cc_known;	// view.rx_cc came from a burst that carries a color code (not burst A)
 	bool have_index;
+	bool last_index_from_voice;
+	bool last_voice_batched;	// the last two bursts share a delivery timestamp
 	uint8_t next_index;
 	uint32_t last_voice_ms;	// last voice burst of the call played (arrival)
 	uint32_t last_voice_slot;	// ... its slot counter from the modem, 0 = none
@@ -799,6 +802,31 @@ static bool rx_voice_protected(void)
 	return (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
 }
 
+static uint8_t rx_limit_missing(uint8_t missing, uint32_t now, uint32_t slot)
+{
+	uint32_t previous = s.last_voice_slot;
+
+	// The first slot stamps after a reset or rollover can repeat or advance by less than a real slot.
+	if (!s.last_index_from_voice || previous <= 2u || slot <= previous || sfr_both() || rx_voice_protected())
+		return missing;
+	uint32_t gap = slot - previous;
+
+	// A missing burst needs two slots. Allow a one-slot variation in the modem's report of the burst.
+	uint32_t room = (gap - 1u) / 2u;
+	uint32_t elapsed_ms = now - s.last_voice_ms;
+	if (!s.last_voice_batched && elapsed_ms >= VOICE_PERIOD_MS / 2u) {
+		// Delivery time can leave room for a loss when a slot tick was missed. It can only preserve concealment.
+		uint32_t elapsed_room = (elapsed_ms - VOICE_PERIOD_MS / 2u) / VOICE_PERIOD_MS;
+
+		if (elapsed_room > room)
+			room = elapsed_room;
+	}
+	if (missing <= room)
+		return missing;
+	stats.rx_index_jumps++;
+	return (uint8_t)room;
+}
+
 // slot: the modem's slot counter for the burst (0 = none). Bursts may arrive in batches, so a repeat is told by the
 // burst index and the slot counter, never by arrival time (that is only the fallback for a modem without a counter)
 static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
@@ -820,7 +848,8 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 				TR_WHAT('d');
 				return;
 			}
-		}
+		} else if (missing != 0)
+			missing = rx_limit_missing(missing, now, slot);
 		sink_lost((uint8_t)(missing * DMR_AMBE_FRAMES_PER_BURST));
 	}
 #if CONFIG_DMR_AES
@@ -828,6 +857,8 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		crypt_advance(i, now, slot);
 #endif
 	s.next_index = (uint8_t)((i + 1) % 6);
+	s.last_voice_batched = s.have_index && s.last_index_from_voice && now == s.last_voice_ms;
+	s.last_index_from_voice = true;
 	s.have_index = true;
 	s.last_voice_ms = now;
 	s.last_voice_slot = slot;
@@ -1218,6 +1249,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 				if (was && sfr_both())
 					break;	// the other copy of the call's header: its voice may be playing already
 				s.have_index = true;
+				s.last_index_from_voice = false;
 				s.next_index = 0;
 				s.last_voice_ms = now;
 				s.last_voice_slot = slot;
@@ -2010,6 +2042,7 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 		if (s.rx == RXC_PLAY && !transmitting() && (it->ts == 0 || s.call_ts == 0 || it->ts == s.call_ts)) {
 			// The next burst is concealed now; if it still comes, the repeat rule drops it (same index)
 			sink_lost(DMR_AMBE_FRAMES_PER_BURST);
+			s.last_index_from_voice = false;
 			if (s.have_index)
 				s.next_index = (uint8_t)((s.next_index + 1) % 6);
 		}

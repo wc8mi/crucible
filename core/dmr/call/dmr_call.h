@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 evilgenius79 (changes)
 /*
  * The DMR voice call stack, modem neutral: it talks only to a hal_dmr_modem_t (docs/spec/dmr-modem.md section 6) and
  * runs at task level.
@@ -301,6 +302,7 @@ typedef struct {
 	uint32_t rx_voice_bursts;	// voice bursts handed to the sink (3 frames each)
 	uint32_t rx_lost_frames;	// frames reported lost to the sink (missing bursts, voice lost, no privacy key)
 	uint32_t rx_dup_dropped;	// voice bursts dropped as a repeated report of the previous one
+	uint32_t rx_index_jumps;	// voice index gaps limited by the call's modem timing
 	uint32_t rx_enc_dropped;	// voice bursts not played: privacy without a key
 	uint32_t tx_calls;		// transmissions started
 	uint32_t tx_denied;		// PTT refused (any dmr_tx_error_t)

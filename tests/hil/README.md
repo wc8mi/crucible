@@ -524,6 +524,15 @@ with every counter clean). One concealed block is allowed only for a single unde
 call stack (`call.rx_voice_bursts`, `call.rx_lost_frames`), voice layer (`voice.rx_in`, `voice.rx_frames`,
 `voice.rx_concealed`, `voice.rx_underruns`, `voice.rx_overflows`) or audio (`audio.ov`, `audio.dr`).
 
+For an owner-authorized comparison of DMR receive concealment, use two builds that differ only in the slot timing
+bound. Use the same clear speech, receive path, signal level, and sync in both runs. On C7000, compare an actual
+repeater call and a mobile-sync simplex call. Repeat ordinary reception on C6000 as a control. Read
+`call.rx_voice_bursts`, `call.rx_lost_frames`, and `voice.rx_overflows` from `dmr_stats` before and after each run.
+On the candidate, also read `call.rx_index_jumps` from `dmr_tx_audio`. Record the reported A–F order and listen
+on a separate pass if the programming or logging cable mutes the speaker. With reordered labels and regular slot
+timing, expect fewer lost frames, the same played burst count and order, and no added overflows. Include a controlled
+real gap and check that concealment remains. Keep any audio capture in local bench storage.
+
 `test_dmr_tx`, `test_fm_tx`, `test_radio_features`, `test_hotspot_sfr`, `test_sfr_standalone`: the criteria are in
 each module's docstring (`dmr_bench.check_tx` for DMR TX; CTCSS within 0.5 Hz and 200-900 Hz deviation at 12.5
 kHz, DCS with the right polarity, the 25 / 12.5 kHz deviation ratio 1.5-2.6 for FM; for the radio features: warning
