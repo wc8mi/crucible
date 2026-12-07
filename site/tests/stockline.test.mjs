@@ -214,13 +214,15 @@ for (const back of [false, true]) test(
 	else assert.match(label(out), /flash.write.failed/);
 });
 
-test("POWER: F4 repick confirms one stream and declining an interrupted retry opens recovery", async () => {
+for (const back of [false, true]) test(
+	`POWER: F4 repick keeps one stream and ${back ? "Back preserves the new step’s action" : "an interrupted retry opens recovery"}`, async () => {
 	let forward, picks = 0, confirms = 0, resets = 0, completed = 0;
 	const S = { task: "update", radio, board: {}, buildOptions: { POWER: "5w" },
 		firmware: { manifest: manifest("5w") }, forward: (btn) => { forward = btn; } };
 	const fallback = { open: false };
-	const chooser = latch(), config = latch(), wrote = [];
-	const stream = { close: async () => {} };
+	const chooser = latch(), configuring = latch(), config = latch(), wrote = [];
+	let closed = false;
+	const stream = { close: async () => { closed = true; } };
 	const panel = evaluate(ui(S, {
 		window: { confirm: () => ++confirms === 1 },
 		logBox: () => ({ add: () => {} }), progressBar: () => ({ set: () => {} }),
@@ -232,7 +234,7 @@ test("POWER: F4 repick confirms one stream and declining an interrupted retry op
 			async enterFromRFoundry() { this.jumped = true; throw new Error("repick"); }
 			async helloWithin() { this.s = unescaping(this.s); }
 			attached() {}
-			async configure() { await config.promise; this.s = unescaping(this.s.plain); }
+			async configure() { configuring.resolve(); await config.promise; this.s = unescaping(this.s.plain); }
 			async writeImage() { wrote.push(this.s.plain); this.erased = true; throw new Error("write interrupted"); }
 			async resetChip() { if (++resets === 1) throw new Error("no reply"); }
 			async attach() { return true; }
@@ -245,8 +247,20 @@ test("POWER: F4 repick confirms one stream and declining an interrupted retry op
 	await repick.onclick();
 	assert.equal(picks, 1);
 	chooser.resolve(stream);
+	await configuring.promise;
+	if (back) {
+		out.isConnected = false;
+		forward = node("button", {}, "new step");
+	}
 	config.resolve();
 	await choosing;
+	if (back) {
+		assert.deepEqual(wrote, []);
+		assert.equal(resets, 1);
+		assert.equal(closed, true);
+		assert.equal(label(forward), "new step");
+		return;
+	}
 	assert.deepEqual(wrote, [stream]);
 	assert.equal(label(forward), "flash.f4.again");
 	await forward.onclick();

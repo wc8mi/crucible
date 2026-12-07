@@ -2737,7 +2737,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				flashFinished(started);
 				log.add(t("flash.write.finished"));
 				await connected.close?.();
-				onDone();
+				if (box.isConnected) onDone();
 			} catch (e) {
 				flashFinished(started, e);
 				try { await connected?.close?.(); } catch (err) { /* gone */ }
@@ -2832,7 +2832,8 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 	const status = h("div");
 	let stub = null, plannedPower = null;
 	let segs = null;	// what the loader writes (stubSegments), made before the hand-over
-	const openFallback = () => { fallback.open = true; };
+	const openFallback = () => { if (box.isConnected) fallback.open = true; };
+	const place = (btn) => { if (box.isConnected) S.forward(btn); };
 	const install = async () => {
 		const loader = stub, stream = loader.s.plain || loader.s;
 		const current = box.isConnected && samePowerProof(plannedPower, what);
@@ -2843,14 +2844,14 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			if (!box.isConnected) return;
 			if (loader.erased) {
 				status.replaceChildren(notice(t(restarted ? "flash.f4.failed_bootloader" : "flash.f4.after_fail"), "action"));
-				S.forward(null);
+				place(null);
 				openFallback();
 				return;
 			}
 			status.replaceChildren(current ? notice(t(restarted ? "flash.f4.guard_restarted" : "flash.f4.guard_leave"))
 				: errorNotice(t("flash.power.stale")));
 			go.disabled = false;
-			S.forward(go);
+			place(go);
 			return;
 		}
 		let started = null;
@@ -2879,7 +2880,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			await stub.resetChip();
 			try { await stub.s.close?.(); } catch (e) { /* gone */ }
 			flashFinished(started);
-			onDone();
+			if (box.isConnected) onDone();
 		} catch (e) {
 			flashFinished(started, e);
 			if (e.codecGuard) {
@@ -2889,7 +2890,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				try { await stub.s.close?.(); } catch (err) { /* gone */ }
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
 					h("p", {}, t(restarted ? "flash.f4.guard_restarted" : "flash.f4.guard_leave")), helpLink()).childNodes);
-				S.forward(null);
+				place(null);
 				openFallback();
 				return;
 			}
@@ -2901,11 +2902,12 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				await stub.resetChip();
 				restarted = true;
 			} catch (err) { /* gone: try again below */ }
-			if (restarted) {
+			if (restarted || !box.isConnected) {
 				try { await stub.s.close?.(); } catch (err) { /* gone */ }
+				if (!box.isConnected) return;
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
 					h("p", {}, t(stub.erased ? "flash.f4.failed_bootloader" : "flash.f4.guard_restarted")), helpLink()).childNodes);
-				S.forward(null);
+				place(null);
 				openFallback();
 				return;
 			}
@@ -2916,18 +2918,18 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 					return install();
 				}
 				status.replaceChildren(notice(t("flash.f4.failed", { error: t("flash.c7.write.lost") }), "bad"), h("p", {}, t("flash.f4.after_fail")), reportLine());
-				S.forward(null);
+				place(null);
 			}, { primary: true });
 			status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
 				h("p", {}, t("flash.f4.after_fail")), helpLink()).childNodes);
-			S.forward(again);
+			place(again);
 			openFallback();
 		}
 	};
 	// the loader came up on a port this page can't open without asking: one click picks it
 	const repick = () => {
 		const pick = button(t("flash.f4.repick_button"), async () => {
-			if (pick.disabled) return;
+			if (pick.disabled || !box.isConnected) return;
 			pick.disabled = true;
 			try {
 				stub.s = await SerialStream.request();
@@ -2942,10 +2944,10 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			}
 		}, { primary: true });
 		status.replaceChildren(notice(t("flash.f4.repick"), "action"));
-		S.forward(pick);
+		place(pick);
 	};
 	const go = button(t("flash.f4.go"), async () => {
-		if (go.disabled) return;
+		if (go.disabled || !box.isConnected) return;
 		go.disabled = true;
 		box.append(prog.el, log.el);
 		status.replaceChildren();
@@ -2958,7 +2960,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			// nothing to write the codec from, or the stock file doesn't open: the radio was not touched
 			status.replaceChildren(errorNotice(errorText(e)));
 			go.disabled = false;
-			S.forward(go);
+			place(go);
 			openFallback();
 			return;
 		}
@@ -2974,7 +2976,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			await dropSerial();
 			status.replaceChildren(errorNotice(t("flash.f4.enter_failed", { error: errorText(e) })));
 			go.disabled = false;
-			S.forward(go);
+			place(go);
 			openFallback();
 			return;
 		}
