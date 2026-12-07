@@ -361,8 +361,10 @@ Keys is in the channel file too. The next read shows it.
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
 `contacts.csv`. Records refer to each other by name.
 
-An import deletes the rows that are not in the file. Columns that are not in the file keep their values. CSV files
-do not contain systems or keys.
+An import deletes the rows that are not in the file. Existing rows keep their values for columns omitted from the file.
+A new channel with a missing, blank, or invalid TX frequency is imported as receive-only and listed in the import
+report. For a new simplex channel that should transmit, enter its RX frequency in **TX Frequency (MHz)** as well.
+CSV files do not contain systems or keys.
 
 ## CHIRP files
 
