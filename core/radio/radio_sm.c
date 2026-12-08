@@ -7114,6 +7114,10 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_MDC1200
+enum { MDC_OFF = 0, MDC_PRE_WAIT, MDC_PRE, MDC_POST };	// radio_sm_t.mdc_phase
+#endif
+
 // --- DTMF (CONFIG_DTMF; radio-features.md 3.7): a digit key held during an FM transmission sends its pair ---
 
 #if CONFIG_DTMF
@@ -7127,6 +7131,11 @@ static bool dtmf_allowed(const radio_sm_t *sm)
 #if CONFIG_FM_TX_TONES
 	if (sm->roger_ms != 0 || sm->view.tone_burst || sm->burst_keyed) {
 		return false;
+	}
+#endif
+#if CONFIG_MDC1200
+	if (sm->mdc_phase != MDC_OFF) {
+		return false;		// the PTT ID owns the signal path, including its leading delay
 	}
 #endif
 	return true;
@@ -7238,8 +7247,6 @@ static inline void dtmf_cancel(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (voi
 #if CONFIG_MDC1200
 // --- MDC-1200 PTT ID (radio-features.md 3.8): the channel's ID as a data burst at the start of a transmission, at
 // its end, or both. The board's AFSK sender plays the tones in place of the microphone (hal_afsk.h) ---
-
-enum { MDC_OFF = 0, MDC_PRE_WAIT, MDC_PRE, MDC_POST };	// radio_sm_t.mdc_phase
 
 // Carrier up this long before the first burst, so the far receiver's squelch is open for it; longer when it also
 // has to detect our sub-audio tone
