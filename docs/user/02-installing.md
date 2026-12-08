@@ -157,9 +157,12 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
 3. **Save a backup first** is optional and off. An update keeps the channels, settings, calibration and codec.
 4. Press **Update**. The installer builds the image, writes it and checks the version.
 
-The radio goes straight from RadioFoundry into the loader: no keys to hold, no stock file. The codeplug and the settings
-stay: they live in flash that updating never touches. **Install** still works on a radio that runs RadioFoundry, with
-every question asked.
+For a normal cable update, the radio goes straight from RadioFoundry into the loader. The update keeps the codeplug
+and settings. **Install** still works on a radio that runs RadioFoundry, with every question asked.
+
+Some radios report less flash than they have. The web flasher checks the upper flash before it allows a normal
+cable update. If it cannot verify the flash needed for the update, follow the factory update mode steps shown
+when you select a release.
 
 ### Backing up and restoring
 

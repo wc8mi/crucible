@@ -383,7 +383,14 @@ test("the update mode picture comes from the radio's data", () => {
 	// every bootloader step list sits beside the picture
 	const lists = [...src.matchAll(/S\.radio\.flash\.bootloader\.map/g)].length;
 	assert.ok(lists >= 3);
-	assert.equal([...src.matchAll(/withPicture\(h\("ol", \{ class: "steps[^"]*" \}, S\.radio\.flash\.bootloader\.map/g)].length, lists);
+	assert.equal([...src.matchAll(/withPicture\(h\("ol", \{ class: "steps[^"]*" \},\s*S\.radio\.flash\.bootloader\.map/g)].length, lists);
+});
+
+test("the release picker shows update mode steps when the connected chip reports too little flash", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const picker = src.slice(src.indexOf("function releasePick("), src.indexOf("function releaseBuildView("));
+	assert.match(picker, /p && list\.length && shortRegister\(\) \? h\("div".*?bootloaderSteps\(\)\) : null/s);
+	assert.match(picker, /updateMode,\s*h\("h3", \{\}, t\("flash\.release\.choose"\)\)/);
 });
 
 // app.js needs the DOM, so its source is checked: the bootloader route's Install asks once more (nocodec.js) when the
