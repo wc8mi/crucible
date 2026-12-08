@@ -1318,12 +1318,17 @@ function releasePick(out, status, draw) {
 	const tests = hidden || S.showTests ? h("label", { class: "toggle release-tests" },
 		h("input", { type: "checkbox", checked: !!S.showTests, onchange: (ev) => { S.showTests = ev.target.checked; S.pick = null; draw(); } }),
 		h("span", {}, h("b", {}, t("flash.release.show_tests")), h("span", { class: "why" }, t("flash.release.show_tests_text", { n: hidden }))), h("span")) : null;
+	// Show the power-up steps as soon as the connected radio needs its factory updater.
+	const updateMode = p && list.length && shortRegister() ? h("div", {},
+		h("h3", {}, t("flash.write.bootloader_title")), notice(t("flash.f4.register_short", { kb: S.now.flashKb }), "action"),
+		bootloaderSteps()) : null;
 	out.replaceChildren(panel(t("flash.release.title"),
 		h("dl", { class: "kv-list" },
 			h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name + (optionText ? ` (${optionText})` : "")),
 			p ? [h("dt", {}, t("flash.release.running")), h("dd", {}, firmwareName(p.version))] : null),
 		// a radio whose development is paused (radios.json paused): its releases stop at its last (the index has no newer)
 		S.radio.paused ? notice(t("flash.release.paused", { version: `v${S.radio.paused.last}` }), "warn") : null,
+		updateMode,
 		h("h3", {}, t("flash.release.choose")),
 		none, list.length ? h("div", { class: "release-list", role: "radiogroup" }, rows) : null, tests, notesBox, down,
 		S.releaseError ? notice(S.releaseError, "bad") : null,
@@ -1338,7 +1343,7 @@ function releasePick(out, status, draw) {
 	const label = !p && S.task === "install" ? t("flash.nav.to_now") : t(dir === "same" ? "flash.release.reinstall" : "flash.release.go", { name: S.pick?.release.name || "" });
 	S.forward(button(S.releaseLoading ? [spinner(), t("flash.release.loading")] : label,
 		go, { primary: true, disabled: blocked }), needOk ? t("flash.image.confirm_first") : dir === "older" && !S.downOk ? t("flash.release.older_first") : null);
-	out.querySelector(".kv-list")?.after(...imageChoice(draw));
+	(updateMode || out.querySelector(".kv-list"))?.after(...imageChoice(draw));
 }
 
 // A first install from a page of prebuilt releases: the build step picks a release instead of asking the build service,
@@ -2561,6 +2566,11 @@ function withPicture(steps) {
 	return pic ? h("div", { class: "radio-grid" }, steps, pic) : steps;
 }
 
+function bootloaderSteps(...after) {
+	return withPicture(h("ol", { class: "steps" },
+		S.radio.flash.bootloader.map((s) => h("li", {}, tOr("flash.bootloader." + s, s))), ...after));
+}
+
 // The bootloader panel: instructions, then one button that connects and, once the radio is found, installs.
 // makePlanFn returns the plan once the key is known. what: the flash log's description of this write (task, source,
 // radio, firmware, variant, features, build). inline: the button sits in the panel (it is the folded alternative
@@ -2649,8 +2659,7 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 		// through h(): the DOM's own replaceChildren writes a null as the text "null"
 		box.replaceChildren(...h("div", {}, inline ? null : h("h2", {}, title),
 			h("h3", {}, t("flash.write.bootloader_title")),
-			withPicture(h("ol", { class: "steps" }, S.radio.flash.bootloader.map((s) => h("li", {}, tOr("flash.bootloader." + s, s))),
-				h("li", {}, t("flash.write.then_connect")))),
+			bootloaderSteps(h("li", {}, t("flash.write.then_connect"))),
 			S.fakeRadio ? h("p", {}, button(t("flash.sim.enter_bootloader"), () => { S.fakeRadio.enterBootloader(); log.add("(simulated) radio in update mode"); }, { quiet: true })) : null,
 			winHelp, inline ? slot : null, fp, status,
 			h("details", { class: "small" }, h("summary", {}, t("flash.write.plan", { erase: plan.erase.length, blocks: plan.totalBlocks })), planTable(plan),
