@@ -57,8 +57,8 @@ Pass criteria:
   has left tx and the over (tx_elapsed_ms) lasted 1.0-2.5 s.
 - test_scan_stops_on_dmr_call (rf): the zone holding the DMR test channel scans while the bench sends a 20 superframe
   group call there: the scan holds on that channel (scan_phase hold, rx_hz the test frequency) while the call runs.
-- test_vfo_scan_stops_on_signal (rf): the FM VFO scans the DMR test frequency +- 5 steps while the bench sends a 20
-  superframe call there: the scan holds (scan_phase hold) with rx_hz the test frequency.
+- test_vfo_scan_stops_on_signal (rf): the FM VFO scans the bench frequency +- 5 steps while the bench sends FM with
+  carrier squelch or matching 151.4 Hz CTCSS. The scan holds on the test frequency.
 - test_dual_watch_stops_on_call (rf): dual watch between another channel of the zone and the DMR test channel,
   started on the other one: while the bench calls, the scan holds on the test channel's position.
 - test_vox_quiet (radio_tx): VOX all, level 5 (the default), tail 500 ms, TOT 5 s as a guard, on the FM VFO at the
@@ -1142,7 +1142,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
 BENCH_FM_CALL_S = 6.0      # the FM signal's length, as long as the DMR call and under the 10 s key limit
 
 
-def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"), fm_mhz=None):
+def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"), fm_mhz=None, ctcss=None):
     """The bench sends a 20 superframe group call on the DMR test channel, or with fm_mhz a 1 kHz FM tone as long,
     while a thread records the view; returns (views with their monotonic time, the time the bench started). An FM
     receiver gets the FM tone: the bench's DMR call keys one slot, so its carrier comes and goes every 30 ms, and a
@@ -1162,7 +1162,8 @@ def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"),
             t_start = time.monotonic()
             if fm_mhz is not None:
                 tone = [{"kind": "tone", "hz": 1000, "s": BENCH_FM_CALL_S, "level": 0.6}]
-                sdr_bench.fm_tx_start(fm_mhz, tone).wait(BENCH_FM_CALL_S + 15)
+                subtone = {} if ctcss is None else {"ctcss": ctcss / 10}
+                sdr_bench.fm_tx_start(fm_mhz, tone, **subtone).wait(BENCH_FM_CALL_S + 15)
             else:
                 sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1)
         finally:
@@ -1176,10 +1177,13 @@ def _bench_call_watch(radio, sdr_bench, pytestconfig, keys=("core", "features"),
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("VFO_FM")
-def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig):
+@pytest.mark.parametrize("ctcss", [None, 1514], ids=["carrier", "ctcss_151_4"])
+def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig, ctcss):
     need_scan(radio)
     if "VFO_FM" not in radio.features():
         skip("not_built", "built without the FM VFO")
+    if ctcss is not None and "SUBTONE" not in radio.features():
+        skip("not_built", "built without CTCSS")
     if features(radio).get("rx_save.hw") == "0":
         skip("no_hw", "this radio's driver can't switch the receiver off (no rx_sleep)")
     mhz = rig(pytestconfig, "fm-mhz")
@@ -1189,14 +1193,26 @@ def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig):
         radio.link.vfo_set(hz)
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
         step = as_int(radio.core().get("vfo_step_hz"), 12500) or 12500
-        with settings(radio, scan_resume=1):
-            radio.link.scan_vfo(hz - 5 * step, hz + 5 * step)
-            try:
-                wait_features(radio, lambda v: v.get("scan") == "vfo", 1.0, "scan=vfo")
-                seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig, fm_mhz=mhz)
-            finally:
-                scan_off(radio)
-    held = [v.get("rx_hz") for _, v in seen if v.get("scan_phase") == "hold"]
+        kind0, value0 = radio.view(["channel"])["ch.rx_tone"].split(":")
+        kind, value = ("none", 0) if ctcss is None else ("ctcss", ctcss)
+        try:
+            if (kind, value) != (kind0, int(value0)):
+                radio.link.tone(2, kind, value)
+                radio.wait_for(lambda v: v.get("ch.rx_tone") == f"{kind}:{value}", sections=("channel",),
+                               what="scan RX tone")
+            with settings(radio, scan_resume=0, scan_dwell_ms=150):
+                radio.link.scan_vfo(hz - 5 * step, hz + 5 * step)
+                try:
+                    wait_features(radio, lambda v: v.get("scan") == "vfo", 1.0, "scan=vfo")
+                    seen, _ = _bench_call_watch(radio, sdr_bench, pytestconfig, fm_mhz=mhz, ctcss=ctcss)
+                finally:
+                    scan_off(radio)
+        finally:
+            if (kind, value) != (kind0, int(value0)):
+                radio.link.tone(2, kind0, int(value0))
+                radio.wait_for(lambda v: v.get("ch.rx_tone") == f"{kind0}:{value0}", sections=("channel",),
+                               what="RX tone restored")
+    held = [v.get("rx_hz") for _, v in seen if v.get("scan_phase") == "hold" and v.get("tone_ok") == "1"]
     print(f"held on {sorted(set(held))} ({len(held)} views of {len(seen)})")
     assert str(hz) in held, f"the VFO scan never held on {hz}: {sorted(set(held))}"
 

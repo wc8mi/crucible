@@ -27,6 +27,7 @@
 #include "radio/tx_limit.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
 #include "radio/radio_keys.h"
+#include "rf/subaudio/subaudio_rx.h"
 
 static int failures;
 static int checks;
@@ -34,6 +35,8 @@ static int checks;
 
 // ---- fake board: signals on frequencies ----
 #define MAX_SIG 4
+#define SOFT_TONE_RATE 2287u
+#define SOFT_TONE_BLOCK 16u
 typedef struct {
 	uint32_t hz;
 	uint8_t noise;
@@ -50,6 +53,9 @@ static struct {
 	int16_t floor_dbm;	// the strength reading with no signal (0 = -125)
 	uint32_t rx_ms;		// when rx() last tuned
 	subtone_t rx_tone;
+	bool soft_ctcss;
+	uint32_t tone_sample;
+	subaudio_rx_t tone_detector;
 	int rx_calls;
 	int tx_calls, tx_ptt_calls;
 	uint32_t tx_hz;
@@ -98,6 +104,10 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 	hw.rx_hz = hz;
 	hw.rx_ms = now;
 	hw.rx_tone = *t;
+	if (hw.soft_ctcss) {
+		hw.tone_sample = 0;
+		subaudio_rx_set(&hw.tone_detector, t->type == TONE_CTCSS ? SUBAUDIO_CTCSS : SUBAUDIO_NONE, t->value, false);
+	}
 	hw.rx_calls++;
 	hw.asleep = false;
 	return true;
@@ -127,6 +137,18 @@ static bool r_tx_tail(bool on)
 	hw.mixed += on && hw.dtmf != 0;
 	return true;
 }
+// Model the single-ended ADC feeding a software detector in DMA blocks between radio polls.
+static bool software_tone_match(uint16_t hz_x10)
+{
+	uint32_t samples = (now - hw.rx_ms) * SOFT_TONE_RATE / 1000u;
+	samples -= samples % SOFT_TONE_BLOCK;
+	for (; hw.tone_sample < samples; hw.tone_sample++) {
+		double phase = 6.28318530718 * hz_x10 * hw.tone_sample / (10.0 * SOFT_TONE_RATE);
+		subaudio_rx_feed(&hw.tone_detector, (int16_t)(16384 + 1000 * sin(phase)));
+	}
+	return subaudio_rx_match(&hw.tone_detector);
+}
+
 static void r_status(radio_status_t *st)
 {
 	if (hw.asleep) {
@@ -136,12 +158,17 @@ static void r_status(radio_status_t *st)
 	st->rssi_dbm = hw.floor_dbm != 0 ? hw.floor_dbm : -125;
 	st->carrier = false;
 	st->tone_ok = hw.rx_tone.type == TONE_NONE;
+	uint16_t ctcss = 0;
 	for (int i = 0; i < MAX_SIG; i++) {
 		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hw.rx_hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
 			st->noise = hw.sig[i].noise;
 			st->rssi_dbm = hw.sig[i].dbm != 0 ? hw.sig[i].dbm : -80;
 			st->tone_ok = hw.rx_tone.type == TONE_NONE || same_tone(hw.rx_tone, hw.sig[i].tone);
+			ctcss = hw.sig[i].tone.type == TONE_CTCSS ? hw.sig[i].tone.value : 0;
 		}
+	}
+	if (hw.soft_ctcss && hw.rx_tone.type == TONE_CTCSS) {
+		st->tone_ok = software_tone_match(ctcss);
 	}
 }
 static void r_audio(bool on) { hw.audio = on; }
@@ -1647,6 +1674,55 @@ static void test_zone_priority_watch(void)
 
 static uint16_t scan_delay_set;
 static void set_scan_delay(radio_settings_t *s) { s->scan_delay_ms = scan_delay_set; }
+
+// The carrier is present on arrival. Its ADC bias must not consume the scan's window for a valid RX tone.
+static void test_scan_software_ctcss(void)
+{
+	start();
+	hw.soft_ctcss = true;
+	subaudio_rx_init(&hw.tone_detector, SOFT_TONE_RATE, 8.0f * 8);
+	chans[2].rx_tone = (subtone_t){ TONE_CTCSS, 1514 };
+	signal_on(0, 146940000, 30, chans[2].rx_tone);
+	req(RREQ_ZONE_POS, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_RX && sm.view.tone_ok && hw.audio);
+
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.zone_pos == 1);
+	run(RADIO_SCAN_DWELL_MS + RADIO_SCAN_FM_PROBE_MS);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.tone_ok && hw.audio);
+
+	// A radio can take longer than the default window to decode a tone after a retune. The carrier is already
+	// present while the tone path settles, and the longer window should still end early if the carrier goes away.
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	hal_radio_t soft_radio = fake_radio;
+	soft_radio.scan_ctcss_min_ms = 700;
+	board.radio = &soft_radio;
+	signal_on(0, 146940000, 30, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(350);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE && !hw.audio);
+	hw.sig[0].tone = chans[2].rx_tone;
+	run(350);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.tone_ok && hw.audio);
+
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	hw.sig[0].tone = (subtone_t){ TONE_CTCSS, 1000 };
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(600);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE && !hw.audio);
+	run(150);
+	CHECK(sm.view.zone_pos != 1);
+
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(210);
+	hw.sig[0].hz = 0;
+	run(100);
+	CHECK(sm.view.zone_pos != 1);
+	board.radio = &fake_radio;
+}
 
 // The scan delay (Settings > Talk & listen > Scan delay; radio-features.md 1): RADIO_SCAN_DELAY_MS by default, a change
 // in force at once (in a scan already running too), stored with the radio core's settings and read back at start-up
@@ -5850,6 +5926,7 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_scan_software_ctcss();
 	test_zone_priority_watch();
 	test_scan_delay();
 	test_scan_resume_hold();

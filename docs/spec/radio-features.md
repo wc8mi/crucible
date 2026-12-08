@@ -90,8 +90,10 @@ tuned channel or frequency is the core view's as usual.
 
 Each stop: 50 ms settle (readings from the previous frequency are ignored), then `scan_dwell_ms` listening. A signal
 is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
-A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
-250 ms), 700 ms on DMR; other FM channels move on at once. On DMR a carrier is the noise reading at the squelch level
+A carrier that isn't active yet earns a probe: normally 350 ms on FM channels that need a tone, 700 ms on DMR.
+A board can provide a longer CTCSS acquisition window from retune through the end of the probe. A carrier still
+has to be present for the probe to start or continue. A software decoder starts its DC tracker at the first
+ADC sample after each retune ([gotchas](gotchas.md) 17.5). On DMR a carrier is the noise reading at the squelch level
 or the signal strength at the DMR scale (level 1 above -112 dBm, 3 dB a level: -100 dBm at the default level; some
 receivers' noise reading doesn't follow a DMR signal, [gotchas](gotchas.md) 17.3). Level 1 is also at least 6 dB above
 the floor: the lowest strength read past the settle on the last 8 stops (the first stop has none), since a strength
