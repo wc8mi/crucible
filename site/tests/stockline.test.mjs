@@ -118,7 +118,7 @@ const proofCode = ["const powerOption", "// connections (real or simulated)"];
 const updateCode = ["function updateView()", "// when the new image has it (releasePick)"];
 const releaseCode = ["function releasePick(", "// The picked release's image and manifest"];
 const stockCode = ["function stockVersionChoice(", "function nowView()"];
-const writeCode = ["function bootloaderPanel(", "function writeView()"];
+const writeCode = ["function bootloaderSteps(", "function writeView()"];
 const stubCode = ["function stubPanel(", "// install or update: after the write"];
 
 test("POWER: release Update can replace the running wattage and discard the old image", () => {
@@ -131,7 +131,7 @@ test("POWER: release Update can replace the running wattage and discard the old 
 			board: radio.flash.board, options: { POWER: v.id }, image: `${v.id}.bin`, manifest: `${v.id}.json`, git,
 		})) }] }) }, forward: (btn) => { forward = btn; } };
 	const view = evaluate(ui(S, { RELEASES: true, rel, imagePicked: () => "full", imageNeedsOk: () => false,
-		imageChoice: () => [], firmwareName: () => "v1", vtitle: (s) => s }), "updateView", proofCode, updateCode, releaseCode);
+		imageChoice: () => [], firmwareName: () => "v1", vtitle: (s) => s, shortRegister: () => false }), "updateView", proofCode, updateCode, releaseCode);
 	const out = view();
 	assert.equal(S.pick.image.options.POWER, "10w");
 	within(out).find((el) => el.role === "radio" && label(el.childNodes[0]) === "5 W").onclick();
@@ -223,6 +223,7 @@ for (const back of [false, true]) test(
 	`POWER: F4 repick keeps one stream and ${back ? "Back preserves the new step’s action" : "an interrupted retry opens recovery"}`, async () => {
 	let forward, picks = 0, confirms = 0, resets = 0, completed = 0;
 	const S = { task: "update", radio, board: {}, buildOptions: { POWER: "5w" },
+		now: { kind: "rfoundry", flash1M: false },
 		firmware: { manifest: manifest("5w") }, forward: (btn) => { forward = btn; } };
 	const fallback = { open: false };
 	const chooser = latch(), configuring = latch(), config = latch(), wrote = [];
@@ -231,7 +232,8 @@ for (const back of [false, true]) test(
 	const panel = evaluate(ui(S, {
 		window: { confirm: () => ++confirms === 1 },
 		logBox: () => ({ add: () => {} }), progressBar: () => ({ set: () => {} }),
-		codecMoves: () => false, stubSegments: async () => [], connectSerial: async () => ({ s: {} }),
+		codecMoves: () => false, stubSegments: async () => [], dropSerial: async () => {},
+		connectSerial: async () => ({ s: {} }),
 		f4StubJson: async () => ({}), f4Board: () => ({}), f4Image: () => null, reopenRFoundryPort: () => {},
 		flashStarted: () => null, flashFinished: () => {}, errorText: (e) => e.message,
 		helpLink: () => null, SerialStream: { request: () => { picks++; return chooser.promise; } },

@@ -1151,7 +1151,7 @@ test("Version, Backup and Write reach DFU class traffic only for a confirmed mod
 			fn("function dfuDisconnected", "function enterSimDfu"),
 			fn("function dfuSessionState", "// A board with [flash.original_backup]"),
 			fn("function originalBackupPanel", "const stillOriginal"),
-			fn("function bootloaderPanel", "function writeView"),
+			fn("function bootloaderSteps", "function writeView"),
 			"({ originalVersionPanel, originalBackupPanel, bootloaderPanel, releaseDfuWrite, dfuDisconnected })",
 		].join("\n"), env);
 		if (action === "version") {
