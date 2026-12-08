@@ -64,7 +64,7 @@ The implementation PRs below target `release/0.10.0`. Use the linked PRs and the
 | u168 | MD-UV380 installs bind confirmation to the selected wattage and write connection. The WebUSB backup candidate stays in draft. [#393](https://github.com/wc8mi/crucible/pull/393) · [#392](https://github.com/wc8mi/crucible/pull/392) | Check both power variants on hardware and verify backup and loader identification in Chromium on Windows and macOS. |
 | u169 | CSV preserves conventional P25 RX and TX NACs. The built-in-channel identity overlay is deferred. [#394](https://github.com/wc8mi/crucible/pull/394) | Establish identity provenance and check its consumers before changing the loader. |
 | u170 | Correct satellite Earth-rotation Doppler, expire stale GPS and host fixes, and bound APRS RF retry waits. [#395](https://github.com/wc8mi/crucible/pull/395) | Owner observation of a real pass and release timing. |
-| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | Clean USB PTT release during RF and a saved Back assignment after reboot. [Bench results](#bench-results) |
+| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | The saved Back check passed. Clean USB PTT release during RF remains open. [Bench results](#bench-results) |
 | u172 | Guard the MD-9600 DMR mic gain write. Keep Crucible's shared Italian exclusions for maximal builds. [#397](https://github.com/wc8mi/crucible/pull/397) | Confirm physical gain, audio after restart, and the receive/transmit sequence. |
 | u173 | VFO Cancel and PTT during search restore both starting frequencies. Wider scan and FM Morse are deferred. [#399](https://github.com/wc8mi/crucible/pull/399) | Receive-only Cancel passed on the bench. The related frequency work stays in [#149](https://github.com/wc8mi/crucible/pull/149). |
 | u174 | Keep native and hotspot YSF identity and defer position sharing. [Recorded disposition](#u174--ysf-station-identity-and-position) | Separate position consent and gateway checks. |
@@ -107,6 +107,22 @@ The GPS first-fix tone, live satellite marker, and generated GPS feature row fro
   The harness used the firmware's 1,100 ms injected-PTT timer for release.
   After the trials, the original codeplug matched byte for byte and the
   original settings and both installed images were verified.
+  [Draft #401](https://github.com/wc8mi/crucible/pull/401)
+- **u171 Back**. The DM-32UV saved Back as ID 22 on SK1 through Settings >
+  Keys and reported the same assignment after reboot. Injecting the
+  physical SK1 bit through the debug link closed Quick Settings and
+  returned to Home. This check used no RF. The original SK1 assignment
+  and runtime TX limit were restored. The CPS codeplug and both active
+  saved-settings pages matched their original contents.
+  [Draft #401](https://github.com/wc8mi/crucible/pull/401)
+- **u171 USB PTT control**. On the same DM-32UV build, the host PTT-up
+  command also timed out on ordinary FM simplex at 446.000 MHz and
+  the lowest power setting into the dummy load. The host sent PTT-up
+  466 ms after the trial began. Receiver RSSI returned to the noise
+  floor at 1,192 ms, consistent with the 1,100 ms firmware timeout.
+  The recovered log contained PTT down and no PTT-up entry, with
+  zero dropped records. This trial ended before enabling Talkaround.
+  The original codeplug matched byte for byte after recovery.
   [Draft #401](https://github.com/wc8mi/crucible/pull/401)
 - **u173**. On the receive-only MD-9600, Cancel restored the original
   VFO RX and TX frequencies after a scan step. The detour restored the
