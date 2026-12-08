@@ -61,7 +61,7 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
 
    On some radios, **Original firmware** and **Other / Not sure** also offer **Back Up Now** before anything is
    written (recommended). Connect the radio switched on normally and pick **Everything** (several minutes) or
-   **Channels and settings only** (under a minute). The installer reads the radio's factory data, the start of its
+   **Channels and settings only** (under a minute). Confirm the model on the connected radio when prompted. The installer reads the radio's factory data, the start of its
    program memory and its memory chip, saves them as a `.zip` on your computer and restarts the radio. Nothing is
    written to the radio and nothing is sent anywhere. In update mode the radio gives less (part of the memory chip);
    the installer says so, and the installation can go on from there. Keep the file, and keep it private: it holds
@@ -69,7 +69,7 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
 
    Some radios come in hardware revisions that RadioFoundry can't always tell apart, while the version of their original
    firmware does. On such a radio, **Original firmware** and **Other / Not sure** offer **Read Firmware Version**:
-   connect the radio switched on normally (not in its bootloader) and select it. Reading changes nothing on the radio.
+   connect the radio switched on normally and confirm its model when prompted. Reading changes nothing on the radio.
    After the installation the installer stores the revision on the radio, so you don't have to pick it. If the radio
    already holds a different one, the installer shows both and keeps yours (Settings > Advanced > Hardware). The step
    is optional: when the radio can't detect the revision itself, the installer asks for it right after the
@@ -350,7 +350,9 @@ and only when you click. An automatic error report names the file (name, size an
 
 The bootloader lives in a part of the flash the installer never erases, so you can always start over: put the radio in
 its bootloader and install again. If the radio stays dark after flashing, that's what to do. The web installer's help
-page walks through the update mode. See also [Troubleshooting](20-troubleshooting.md#installing).
+page walks through the update mode. When prompted, compare the selected model with the label on the connected
+radio. If the browser still cannot verify update mode after you reconnect, use the
+[manual installation guide](#advanced-rfoundry-on-the-command-line). See also [Troubleshooting](20-troubleshooting.md#installing).
 
 **Report a Problem** sits under every failure, in the bar of buttons under every step and on the Verify step. Use it
 when the page seems stuck with no error, before reloading: a reload loses its log. It sends what the installer decided

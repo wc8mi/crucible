@@ -1033,6 +1033,38 @@ static void sat_pass(uint8_t status)
 				  0, 0, now);
 }
 
+#if CONFIG_SCAN
+static void test_satellite_vfo_scan_origin(void)
+{
+	const uint32_t rx = 146000000, tx = 146600000;
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, rx);
+	req(RREQ_VFO_TX, tx);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.sat_session && sm.view.ch.rx_hz == 437800000 && sm.view.ch.tx_hz == 145990000);
+
+	const radio_req_t invalid = { .type = RREQ_SCAN_VFO, .arg = rx, .arg2 = 437825000 };
+	radio_sm_request(&sm, &invalid, now);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.sat_session);
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(sm.view.scan == SCAN_VFO && !sm.view.sat_session && sm.scan.lo_hz <= rx && sm.scan.hi_hz >= rx &&
+	      sm.scan.hi_hz < 437800000);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.ch.tx_hz == tx);
+
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	const radio_req_t range = { .type = RREQ_SCAN_VFO, .arg = 437800000, .arg2 = 437825000 };
+	radio_sm_request(&sm, &range, now);
+	CHECK(sm.view.scan == SCAN_VFO && !sm.view.sat_session && sm.view.ch.rx_hz == 437800000);
+	// The next queued PTT can arrive before the satellite service ticks.
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.state == RS_TX && hw.tx_hz == tx);
+	req(RREQ_PTT, 0);
+}
+#endif
+
 static void sat_squelch_setting(uint8_t v)
 {
 	settings_begin()->sat_squelch = v;
@@ -1141,6 +1173,82 @@ static void test_satellite_quiet_before_aos_open_channel(void)
 	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
 	poll_for(4 * RADIO_POLL_MS);
 	setup_codeplug();
+}
+
+// A satellite override can open the FM squelch while the underlying level is tight.
+static void test_bcl_satellite_open(void)
+{
+	setup_codeplug();
+	start();
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	req(RREQ_SQUELCH, RADIO_SQUELCH_MAX);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_MAX);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	poll_for(3 * RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX && sm.satellite_view.squelch == 0);
+
+	int keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1);
+	req(RREQ_PTT, 0);
+	poll_for(10 * RADIO_POLL_MS);
+
+	uint8_t noise = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) - 1;
+	CHECK(noise >= radio_sm_squelch_open_below(sm.view.squelch));
+	rx_signal(noise, true);
+	poll_for(3 * RADIO_POLL_MS);
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == keyed);
+	CHECK(hw.audio);
+	req(RREQ_PTT, 0);
+}
+
+// Conversely, a numbered pass level can take effect over a stored Open level.
+static void test_bcl_satellite_held(void)
+{
+	setup_codeplug();
+	chans[1].squelch = CODEPLUG_SQUELCH_OPEN;
+	start();
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	sat_squelch_setting(3);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.squelch == 0 && sm.satellite_view.squelch == 3);
+	rx_signal(30, true);
+	poll_for(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	rx_signal(radio_sm_squelch_open_below(3) + 1, true);
+	poll_for(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	int keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == keyed);
+	CHECK(hw.audio);
+	req(RREQ_PTT, 0);
+}
+
+// A tighter pass may leave the receiver idle at a noise level that the stored threshold calls busy.
+static void test_bcl_satellite_idle(void)
+{
+	setup_codeplug();
+	start();
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	sat_squelch_setting(RADIO_SQUELCH_MAX);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	uint8_t noise = radio_sm_squelch_open_below(RADIO_SQUELCH_MAX);
+	CHECK(noise < radio_sm_squelch_open_below(sm.view.squelch));
+	rx_signal(noise, true);
+	poll_for(100);
+	CHECK(sm.view.state == RS_IDLE && sm.satellite_view.squelch == RADIO_SQUELCH_MAX);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
 }
 
 // Quiet before AOS, the choices around it (#334 review): a squelch opened before the session is not a choice made in
@@ -1714,6 +1822,12 @@ static void test_satellite_listen_only_refuses_ptt(void)
 	radio_sm_satellite_update(&sm, true, 1u, 3u, 145880000u, 0u, 0u,
 				 true, 145880010u, 0u, 10, 0, now);
 	CHECK(sm.satellite_view.tracking && sm.view.ch.rx_hz == 145880010u && sm.view.ch.tx_hz == 0u);
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	rx_signal(30, true);
+	poll_for(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
 	int tx_calls = hw.tx_calls;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == tx_calls);
@@ -3024,6 +3138,177 @@ static void test_floor_line(void)
 }
 #endif
 
+#if CONFIG_BATTERY_SAVE
+// Sleeping restarts the simulated tone detector. Its acquisition time exceeds the saver listen window.
+#define SAVE_TONE_LOCK_MS 300u
+static bool save_asleep_hw;
+static uint32_t save_awake_ms;
+static unsigned save_sleeps;
+
+static void save_rx_sleep(bool sleep)
+{
+	if (sleep && !save_asleep_hw) {
+		save_sleeps++;
+	}
+	if (!sleep && save_asleep_hw) {
+		save_awake_ms = now;
+	}
+	save_asleep_hw = sleep;
+}
+
+static void save_air(uint32_t ms, uint8_t noise, bool matching)
+{
+	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
+		bool locked = !save_asleep_hw && now - save_awake_ms >= SAVE_TONE_LOCK_MS;
+		rx_signal(save_asleep_hw ? 120 : noise, matching && locked && noise < 100);
+		if (!save_asleep_hw && noise < 100) {
+			hw.st.rssi_dbm = -80;
+		}
+		poll_for(RADIO_POLL_MS);
+	}
+}
+
+static void save_test_start(uint8_t level, uint8_t squelch, uint16_t idle_s, subtone_t expected_rx_tone,
+			    bool experimental)
+{
+	setup_codeplug();
+	chans[1].rx_tone = expected_rx_tone;
+	start();
+	req(RREQ_SQUELCH, -RADIO_SQUELCH_MAX);
+	if (squelch != 0) {
+		req(RREQ_SQUELCH, squelch);
+	}
+	CHECK(sm.view.squelch == squelch && hw.rx_tone.type == expected_rx_tone.type &&
+	      hw.rx_tone.value == expected_rx_tone.value);
+	fake_radio.rx_sleep = save_rx_sleep;
+	save_asleep_hw = false;
+	save_awake_ms = now;
+	save_sleeps = 0;
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	rs.rx_save = level;
+	rs.rx_save_idle_s = idle_s;
+#if CONFIG_SQL_TONE_HOLD
+	rs.tone_hold = experimental ? RADIO_TSQ_AUTO : RADIO_TSQ_OFF;
+#else
+	(void)experimental;
+#endif
+	radio_set_settings(&rs);
+}
+
+static void save_test_finish(void)
+{
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	rs.rx_save = 0;
+	radio_set_settings(&rs);
+	save_air(RADIO_POLL_MS, 120, false);
+	fake_radio.rx_sleep = NULL;
+}
+
+static void save_wait_until_asleep(void)
+{
+	uint32_t limit_ms = (uint32_t)sm.set.rx_save_idle_s * 1000u + 2000u;
+	for (uint32_t t = 0; !save_asleep_hw && t < limit_ms; t += RADIO_POLL_MS) {
+		save_air(RADIO_POLL_MS, 120, false);
+	}
+	CHECK(save_asleep_hw && sm.view.state == RS_IDLE && !hw.audio);
+}
+
+static void test_rx_save_tone(void)
+{
+	const uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	const subtone_t tones[] = { { TONE_CTCSS, 1000 }, { TONE_DCS, 0754 } };
+	for (uint8_t saver = 0; saver <= 3; saver++) {
+		for (unsigned tone_case = 0; tone_case < sizeof(tones) / sizeof(tones[0]); tone_case++) {
+			save_test_start(saver, RADIO_SQUELCH_DEFAULT, 2, tones[tone_case], false);
+			if (saver != 0) {
+				save_wait_until_asleep();
+			}
+			// One burst spans a sleep cycle and one simulated tone acquisition even at level 3.
+			save_air(1500, thr - 20, true);
+			CHECK(sm.view.state == RS_RX && hw.audio && sm.view.tone_ok && !save_asleep_hw);
+			save_air(4000, 120, false);
+			CHECK(sm.view.state == RS_IDLE && !hw.audio && ((saver == 0) == (save_sleeps == 0)));
+			save_test_finish();
+		}
+	}
+	save_test_start(1, RADIO_SQUELCH_DEFAULT, 2, (subtone_t){ TONE_NONE, 0 }, false);
+	save_wait_until_asleep();
+	save_air(500, thr - 20, false);
+	CHECK(sm.view.state == RS_RX && hw.audio && !save_asleep_hw);
+	save_test_finish();
+}
+
+static void test_rx_save_tone_threshold(uint8_t squelch, uint16_t idle_s, bool experimental)
+{
+	const uint8_t ordinary = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	const uint8_t carrier = experimental ? ordinary + 4 : ordinary - 20;
+	save_test_start(1, squelch, idle_s, (subtone_t){ TONE_DCS, 0754 }, experimental);
+	if (squelch == 0) {
+		save_air(4000, ordinary, false);
+		CHECK(save_sleeps >= 3 && sm.view.state == RS_IDLE && !hw.audio);  // exactly at the saver line
+	}
+	save_wait_until_asleep();
+	unsigned sleeps = save_sleeps;
+	save_air(1500, carrier, false);
+	CHECK(save_sleeps == sleeps && !save_asleep_hw && sm.view.state == RS_IDLE && !hw.audio && !sm.view.tone_ok);
+	save_air(1500, carrier, true);
+	CHECK(sm.view.state == RS_RX && hw.audio && sm.view.tone_ok && !save_asleep_hw);
+	save_air(4000, 120, false);
+	CHECK(save_sleeps > sleeps && sm.view.state == RS_IDLE && !hw.audio);
+	save_test_finish();
+}
+
+static void test_rx_save_tone_idle_delay(void)
+{
+	const uint16_t idle_s = 10;
+	save_test_start(1, RADIO_SQUELCH_DEFAULT, idle_s, (subtone_t){ TONE_CTCSS, 1000 }, false);
+	save_wait_until_asleep();
+	unsigned sleeps = save_sleeps;
+	save_air(1500, 20, false);
+	CHECK(save_sleeps == sleeps && sm.view.state == RS_IDLE && !hw.audio);
+	save_air(idle_s * 1000u - RADIO_POLL_MS, 120, false);
+	CHECK(save_sleeps == sleeps && !save_asleep_hw);
+	save_wait_until_asleep();
+	CHECK(save_sleeps == sleeps + 1);
+	save_test_finish();
+}
+
+#if CONFIG_SATELLITE_TLE
+static void test_rx_save_satellite_tone(void)
+{
+	const subtone_t wait_hz_tone = { TONE_CTCSS, 2541 };
+	const subtone_t restored_rx_tone = { TONE_CTCSS, 1000 };
+	save_test_start(1, 0, 0, restored_rx_tone, false);
+	save_air(RADIO_SAVE_SETTLE_MS, 120, false);
+	sm.satellite_session = true;
+	sm.satellite_view.status = SATELLITE_TRACKING_VISIBLE;
+	sm.satellite_settling = true;
+	sm.satellite_settle_ms = now;
+	uint32_t activity_before = sm.activity_ms;
+	save_air(RADIO_POLL_MS, 20, false);
+	CHECK(sm.view.squelch == 0 && sm.view.sq_force == RADIO_SAT_SQUELCH_NONE);
+	CHECK(sm.activity_ms == activity_before && sm.view.noise == 20 && sm.view.state == RS_IDLE && !hw.audio);
+	sm.satellite_session = false;
+	sm.satellite_settling = false;
+
+	sat_pass(SATELLITE_TRACKING_UNAVAILABLE);
+	CHECK(same_subtone(&hw.rx_tone, &wait_hz_tone) && same_subtone(&sm.view.ch.rx_tone, &wait_hz_tone));
+	unsigned sleeps = save_sleeps;
+	save_air(1500, 20, false);
+	CHECK(save_sleeps > sleeps && sm.view.state == RS_IDLE && !hw.audio);
+
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	CHECK(same_subtone(&hw.rx_tone, &restored_rx_tone) && same_subtone(&sm.view.ch.rx_tone, &restored_rx_tone));
+	save_wait_until_asleep();
+	save_air(1500, 20, true);
+	CHECK(sm.view.state == RS_RX && sm.view.tone_ok && hw.audio);
+	save_test_finish();
+}
+#endif
+#endif
+
 static void test_temp_bw_tone(void)
 {
 	setup_codeplug();
@@ -3131,6 +3416,137 @@ static void test_temp_bw_tone(void)
 	CHECK(sm.view.ch.bw == RADIO_BW_25K && sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 885);
 	CHECK(hw.rx_bw == RADIO_BW_25K);
 }
+
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation(void)
+{
+	setup_codeplug();
+	chans[7].rx_tone = (subtone_t){ TONE_CTCSS, 885 };
+	chans[7].tone_burst = true;
+	start();
+	req(RREQ_ZONE, 2);
+	CHECK(sm.view.channel_number == 7);
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_TALKAROUND && hw.rx_calls == calls + 1);
+	CHECK(sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_hz == 146940000);
+	CHECK(sm.view.ch.tx_tone.value == 885 && sm.view.temporary && sm.view.temp == 0);
+	uint8_t reply = sm.view.repeater_reply_seq;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(hw.rx_calls == calls + 1 && sm.view.repeater_reply_seq == reply);
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_hz == 146940000 && hw.tx_tone.value == 885);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED &&
+	      sm.view.repeater_operation == RADIO_REPEATER_TALKAROUND && hw.rx_calls == calls + 1);
+#if CONFIG_FM_TX_TONES
+	CHECK(!sm.view.tone_burst && tone.hz == 0);
+	req(RREQ_TONE_BURST, 1);
+	CHECK(sm.view.tone_burst && tone.hz == RADIO_BURST_HZ);
+	req(RREQ_TONE_BURST, 0);
+#endif
+	req(RREQ_PTT, 0);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REVERSE && hw.rx_hz == 146340000 && hw.rx_tone.value == 1000);
+	CHECK(sm.view.ch.tx_hz == 146940000 && sm.view.ch.tx_tone.value == 885 && sm.view.temp == 0);
+	req(RREQ_BANDWIDTH, RADIO_BW_12K5);
+	CHECK(sm.view.temp == RADIO_TEMP_BW);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(!sm.view.temporary && hw.rx_hz == 146940000 && sm.view.ch.tx_hz == 146340000 &&
+	      hw.rx_tone.value == 885 && sm.view.ch.tx_tone.value == 1000);
+#if CONFIG_FM_TX_TONES
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tone_burst && tone.hz == RADIO_BURST_HZ && hw.tx_hz == 146340000);
+	req(RREQ_PTT, 0);
+#endif
+#if CONFIG_DEBUGLINK
+	CHECK(tx_limit_set(false, (const uint32_t[]){ 146340000 }, 1));
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sm.view.ch.tx_hz == 146340000);
+	CHECK(tx_limit_set(false, NULL, 0));
+#endif
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	req(RREQ_VFO_COPY, 0);
+	CHECK(sm.view.vfo && sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
+	CHECK(sm.view.ch.rx_hz == 146340000 && sm.view.ch.tx_hz == 146940000 && sm.view.ch.rx_tone.value == 1000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_hz == 146340000);
+	req(RREQ_VFO, 0);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL && sm.view.ch.rx_hz == 146940000 &&
+	      sm.view.ch.tx_hz == 146340000 && chans[7].tx_tone.value == 1000 && chans[7].rx_tone.value == 885);
+	chans[7].rx_tone = (subtone_t){ TONE_NONE, 0 };
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.ch.tx_tone.value == 1000);
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL && sm.view.ch.tx_hz == 146340000);
+	chans[7].rx_only = true;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls);
+	req(RREQ_ZONE_POS, 1);
+	chans[7].rx_only = false;
+	chans[7].tx_hz = 530000000;
+	req(RREQ_ZONE_POS, 0);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls);
+}
+
+static void test_repeater_operation_owners(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+#if CONFIG_SCAN
+	req(RREQ_SCAN, RSCAN_ZONE);
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.view.scan == SCAN_ZONE && hw.rx_calls == calls);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+#if CONFIG_DUAL_WATCH
+	radio_dual_ref_t ref[2] = { { false, 2, 0 }, { false, 2, 1 } };
+	radio_req_dual(ref, 0);
+	poll_for(2 * RADIO_DUAL_DELAY_MS);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 0);
+	for (int i = 0; sm.dual_at != 1 && i < 500; i++) {
+		poll_for(RADIO_POLL_MS);
+	}
+	CHECK(sm.dual_at == 1);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.view.scan == SCAN_DUAL &&
+	      sm.dual_sel == 0 && sm.dual_at == 1 && hw.rx_calls == calls);
+	req(RREQ_DUAL, 0);
+#endif
+#endif
+#if CONFIG_SATELLITE_TLE
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_REVERSE);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 146940000);
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.view.state == RS_TX && sm.satellite_pending && sm.view.ch.rx_hz == 146340000 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_REVERSE && hw.tx_hz == 146940000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_NORMAL);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.satellite_pending);
+	req(RREQ_PTT, 0);
+	poll_for(5 * RADIO_POLL_MS);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL && sm.view.ch.rx_hz == 437800000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.view.ch.rx_hz == 437800000);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(5 * RADIO_POLL_MS);
+	CHECK(sm.view.ch.rx_hz == 146940000 && sm.view.ch.tx_hz == 146340000 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
+#endif
+}
+#endif
 
 static void test_tone_lists(void)
 {
@@ -3360,6 +3776,44 @@ static void test_dmr_rx(void)
 	req(RREQ_CH_STEP, -1);
 	CHECK(sim.started && d->active);
 }
+
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_dmr(void)
+{
+	setup_codeplug();
+	chans[4].tx_hz = 433500000;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sm.view.dmr.rmo && sim.cfg.repeater);
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sim.cfg.repeater);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_TALKAROUND && !sm.view.dmr.rmo && !sim.cfg.repeater);
+	CHECK(sm.view.ch.rx_hz == 438500000 && sm.view.ch.tx_hz == 438500000 && sm.view.temp == 0);
+	CHECK(sm.view.dmr.cc == 2 && sm.view.dmr.ts == 1 && sm.view.dmr.target_id == 201);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == 438500000);
+	req(RREQ_PTT, 0);
+	run(1000);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_NORMAL);
+	CHECK(sm.view.dmr.rmo && sim.cfg.repeater && sm.view.ch.tx_hz == 433500000);
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sim.cfg.repeater);
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	sm.dmr_killed = true;
+	calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sm.view.ch.tx_hz == 433500000);
+}
+#endif
 
 static void test_dmr_tx(void)
 {
@@ -5615,6 +6069,7 @@ uint32_t hal_millis(void) { return now; }
 uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+void radio_get_channel_profile(channel_t *ch) { *ch = sm.view.ch; }
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
@@ -6042,6 +6497,23 @@ static void test_gps_fix_beep(void)
 	beep_get_stats(&after);
 	CHECK(after.played == 0);
 
+	// A new sentence between ticks must not revive a first fix after a full minute of silence.
+	boot();
+	position_nmea(fix, sizeof fix - 1, true, now);
+	CHECK(position_gps_first_fix_pending());
+	position_nmea(fix, sizeof fix - 1, true, now + POSITION_STALE_MS);
+	CHECK(!position_gps_first_fix_pending());
+
+	// The tick also retires a pending fix while the radio has not been quiet enough to play the tone.
+	boot();
+	position_nmea(fix, sizeof fix - 1, true, now);
+	radio_sm_tick(&sm, now + POSITION_STALE_MS - 1u);
+	CHECK(position_gps_first_fix_pending());
+	radio_sm_tick(&sm, now + POSITION_STALE_MS);
+	CHECK(!position_gps_first_fix_pending());
+	position_nmea(fix, sizeof fix - 1, true, now + POSITION_STALE_MS + 1u);
+	CHECK(!position_gps_first_fix_pending());
+
 	// The DMR audio stream stays up between calls. It can mix the tone once the call ends.
 	dmr_start(true);
 	aud.feed = true;
@@ -6066,6 +6538,84 @@ static void test_gps_fix_beep(void)
 	gps_here = false;
 }
 #endif
+
+// Expiry proceeds even when no consumer asks, and when the GPS masks a dormant host source.
+static void test_position_expiry(void)
+{
+	static const char rmc[] = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,271126,003.1,W*64";
+	static const char rmc_date[] = "$GPRMC,,A,4807.038,N,01131.000,E,022.4,084.4,271126,003.1,W*69";
+	static const char gga[] = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
+	const uint32_t t0 = UINT32_MAX - 30000u;
+	const uint32_t expiry = t0 + POSITION_STALE_MS;
+	const uint32_t later = t0 + 0x80000010u;
+	position_fix_t fix;
+	position_gps_t gps;
+	uint32_t err;
+#if CONFIG_SATELLITE_TLE
+	uint32_t date, utc;
+#endif
+	setup_codeplug();
+	gps_here = true;
+	start();
+	position_cfg_t cfg;
+	position_get_cfg(&cfg);
+	cfg.fix_lat = 490583333;
+	cfg.fix_lon = -720291667;
+	cfg.fix_alt_m = 30;
+	position_set_cfg(&cfg, now);
+#if CONFIG_MIC_TEST
+	// The normal radio state-machine tick is paused while the mic test holds the receiver.
+	sm.mic_test = true;
+#endif
+#if CONFIG_CLOCK
+	clock_init(t0);
+#endif
+#if CONFIG_POSITION_HOST
+	position_nmea(rmc, sizeof rmc - 1u, false, t0);
+#endif
+	position_nmea(rmc, sizeof rmc - 1u, true, t0);
+	CHECK(position_fix(&fix, t0 + 61000u) == POSITION_SRC_FIXED);
+	CHECK(position_fix(&fix, t0) == POSITION_SRC_GPS && fix.date == 271126u && fix.utc_hms == 123519u);
+
+	// A GPS sentence may arrive just after the radio task captured its timestamp.
+	position_nmea(gga, sizeof gga - 1u, true, expiry);
+	radio_sm_tick(&sm, expiry - 1u);
+	CHECK(position_fix(&fix, expiry - 1u) == POSITION_SRC_GPS && fix.date == 271126u);
+	CHECK(position_report(&fix, &err, expiry) == POSITION_SRC_GPS && fix.date == 0 && fix.utc_hms == 123519u);
+	radio_sm_tick(&sm, expiry);
+	CHECK(position_gps(&gps, expiry) && gps.fix && gps.utc_hms == 123519u);
+#if CONFIG_SATELLITE_TLE
+	CHECK(!position_utc_fields(&date, &utc, expiry));
+#endif
+#if CONFIG_CLOCK
+	int64_t clock_utc;
+	CHECK(clock_now(&clock_utc, NULL, expiry) && clock_utc == INT64_C(1795782979));
+#endif
+	// A date-only update cannot retain expired time in a current fix or the GPS status display.
+	position_nmea(rmc_date, sizeof rmc_date - 1u, true, expiry + POSITION_STALE_MS);
+	radio_sm_tick(&sm, expiry + POSITION_STALE_MS);
+	CHECK(position_fix(&fix, expiry + POSITION_STALE_MS) == POSITION_SRC_GPS &&
+	      fix.date == 271126u && fix.utc_hms == UINT32_MAX);
+	CHECK(position_gps(&gps, expiry + POSITION_STALE_MS) && gps.fix && gps.utc_hms == UINT32_MAX);
+
+	radio_sm_tick(&sm, expiry + 2u * POSITION_STALE_MS);
+	// The signed age now makes the original stamps look newer than the query. None is still valid.
+	CHECK(position_fix(&fix, later) == POSITION_SRC_FIXED);
+	CHECK(!position_gps(&gps, later));
+#if CONFIG_SATELLITE_TLE
+	CHECK(!position_utc_fields(&date, &utc, later));
+#endif
+	position_nmea(gga, sizeof gga - 1u, true, later);
+	CHECK(position_fix(&fix, later) == POSITION_SRC_GPS && fix.date == 0 && fix.utc_hms == 123519u);
+	position_gps_enable(false);
+	CHECK(position_fix(&fix, later) == POSITION_SRC_FIXED && !position_gps(&gps, later));
+#if CONFIG_POSITION_HOST
+	cfg.pref = POSITION_HOST;
+	position_set_cfg(&cfg, now);
+	CHECK(position_fix(&fix, later) == POSITION_SRC_NONE);
+#endif
+	gps_here = false;
+}
 
 // The board GPS for everything that reports a position (#466): the Position screen, LRRP's answer and DMR GPS Info
 // read the position service, and the stored position settings apply. radioCoreTest builds it without APRS,
@@ -11005,6 +11555,12 @@ static void test_tx_level_manual(void)
 	CHECK(p25VoiceTxTarget() == want_p25);
 #endif
 #if CONFIG_TX_MIC_LIMITER
+	CHECK(ui_svc_setting_get(UI_SET_MIC_INPUT) == 0);
+	ui_svc_apply(UI_SET_MIC_INPUT, 0);
+	CHECK(mic_input_steps == -4);
+	tx_level_set(UI_SET_MIC_INPUT, 1);
+	CHECK(SETTINGS_FIELD(mic_input) == -3 && mic_input_steps == -3);
+	tx_level_set(UI_SET_MIC_INPUT, 0);
 	CHECK(ambeVoiceTxTarget(AMBE_TX_DMR) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-33)));
 	CHECK(ambeVoiceTxTarget(AMBE_TX_NXDN) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-22)));
 	CHECK(ambeVoiceTxTarget(AMBE_TX_YSF) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-17)));
@@ -14512,6 +15068,31 @@ static void t3_stage_start(void)
 	t3_stage_with(T3_OPT_PRIVATE | T3_OPT_STUN, NULL);
 }
 
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_debug_trunk(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = 433500000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_TALKAROUND && sm.view.ch.tx_hz == 438500000);
+	sim.repeater = true;
+	t3_stage_start();
+	CHECK(sm.t3_on && !sm.t3_tagged && sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
+	uint32_t rx = hw.rx_hz;
+	int calls = hw.rx_calls;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.t3_on &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL && hw.rx_calls == calls && hw.rx_hz == rx);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	CHECK(!sm.t3_on && sm.view.repeater_operation == RADIO_REPEATER_NORMAL &&
+	      !sm.view.temporary && sm.view.ch.tx_hz == 433500000);
+	sim.repeater = false;
+}
+#endif
+
 static void t3_data_rx(uint8_t kind, const uint8_t *d, int8_t ts)
 {
 	if (kind == DMR_BURST_DATA_HEADER) {
@@ -16605,6 +17186,54 @@ static void detour_req(uint8_t op, uint32_t backstop_ms)
 	radio_sm_request(&sm, &r, now);
 }
 
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_detour(void)
+{
+	sim_flash_create(0x40000u, &reset_map);
+	CHECK(storage_init());
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 2);
+	CHECK(settings_flush());
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, (subtone_t){ TONE_DCS, 023 }));
+	detour_req(RADIO_DETOUR_MARK, 5000);
+	CHECK(sm.view.detour.armed);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_NORMAL);
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(sm.view.detour.restored && sm.view.channel_number == 7);
+	CHECK(sm.view.repeater_operation == RADIO_REPEATER_REVERSE && hw.rx_hz == 146340000 &&
+	      sm.view.ch.tx_hz == 146940000 && sm.view.temp == 0);
+	CHECK(hw.rx_tone.type == TONE_DCS && hw.rx_tone.value == 023);
+	detour_req(RADIO_DETOUR_MARK, 5000);
+	req(RREQ_ZONE_POS, 1);
+	chans[7].tx_hz = 146300000;
+	chans[7].rx_tone = (subtone_t){ TONE_CTCSS, 885 };
+	chans[7].tx_tone = (subtone_t){ TONE_CTCSS, 915 };
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && !sm.view.detour.restored && sm.view.channel_number == 7 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL &&
+	      hw.rx_hz == 146940000 && sm.view.ch.tx_hz == 146300000 && sm.view.temp == 0);
+	CHECK(hw.rx_tone.type == TONE_CTCSS && hw.rx_tone.value == 885 && sm.view.ch.tx_tone.value == 915);
+#if CONFIG_DEBUGLINK
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_TALKAROUND);
+	detour_req(RADIO_DETOUR_MARK, 5000);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(tx_limit_set(true, NULL, 0));
+	detour_req(RADIO_DETOUR_RETURN, 0);
+	CHECK(!sm.view.detour.armed && !sm.view.detour.restored && sm.view.channel_number == 7 &&
+	      sm.view.repeater_operation == RADIO_REPEATER_NORMAL &&
+	      sm.view.ch.tx_hz == 146300000);
+	CHECK(tx_limit_set(false, NULL, 0));
+#endif
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
+#endif
+
 // A detour (docs/spec/debuglink.md 7.4): every setting the debug link can change while one runs is back after the
 // deadline, and nothing of it was stored, not by the save timer, not by a power-off's flush
 // The Mic input setting reaches the board's hook, a negative step intact
@@ -16979,7 +17608,13 @@ int main(void)
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
 	test_satellite_pass_retunes();
+#if CONFIG_SCAN
+	test_satellite_vfo_scan_origin();
+#endif
 	test_satellite_pass_squelch();
+	test_bcl_satellite_open();
+	test_bcl_satellite_held();
+	test_bcl_satellite_idle();
 	test_satellite_quiet_before_aos_open_channel();
 	test_satellite_quiet_before_aos_choices();
 	test_satellite_quiet_before_aos_retunes();
@@ -17011,12 +17646,28 @@ int main(void)
 	test_all_channels();
 	test_codeplug_tones();
 	test_tone_squelch();
+#if CONFIG_BATTERY_SAVE
+	test_rx_save_tone();
+	test_rx_save_tone_idle_delay();
+	test_rx_save_tone_threshold(0, 2, false);
+	test_rx_save_tone_threshold(RADIO_SQUELCH_DEFAULT, 0, false);
+#if CONFIG_SQL_TONE_HOLD
+	test_rx_save_tone_threshold(RADIO_SQUELCH_DEFAULT, 2, true);
+#endif
+#if CONFIG_SATELLITE_TLE
+	test_rx_save_satellite_tone();
+#endif
+#endif
 #if CONFIG_SQL_TONE_HOLD
 	test_tone_hold();
 	test_tone_hold_unkey_md9600();
 	test_floor_line();
 #endif
 	test_temp_bw_tone();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation();
+	test_repeater_operation_owners();
+#endif
 	test_tone_lists();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
@@ -17025,6 +17676,9 @@ int main(void)
 	test_display_rssi_publication();
 #endif
 	test_dmr_tx();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_dmr();
+#endif
 	test_dmr_tx_end();
 #if CONFIG_DMR_TRUNK_TX
 	test_t3_at();
@@ -17052,6 +17706,9 @@ int main(void)
 	test_t3_stun();
 	test_t3_stun_kept();
 	test_t3_kill_kept();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_debug_trunk();
+#endif
 	test_t3_poll();
 	test_t3_ip_gateway();
 	test_t3_ip_advice();
@@ -17089,6 +17746,7 @@ int main(void)
 	test_ui_requests();
 	test_ui_glue();
 	test_position();
+	test_position_expiry();
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
 	test_dual_two_vfos();
@@ -17163,6 +17821,9 @@ int main(void)
 #endif
 #if CONFIG_RADIO_DETOUR
 	test_detour();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_detour();
+#endif
 	test_mic();
 #endif
 #if CONFIG_MIC_TEST

@@ -1110,7 +1110,7 @@ bool ui_try_save_channel(void)
 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
 	} else if (view->hotspot) {
 		ui_toast(TR(CHAN_TOAST_STOP_HOTSPOT_TO_SAVE, "Stop hotspot to save"));
-	} else if (!view->temporary) {
+	} else if (view->temp == 0) {
 		ui_toast(TR(CHAN_TOAST_NOTHING_TO_SAVE, "Nothing to save"));
 	} else if (view->channel_number == 0) {
 		ui_toast(TR(CHAN_TOAST_PICK_SAVED_CHANNEL, "Pick a saved channel"));
@@ -2107,10 +2107,12 @@ static void quick_activate(int tile)
 		break;
 #else
 	case QT_POWER: {
-		// A cycle tile over three steps, low / the board's default / high, each press the next one up, wrapping
-		// (information-architecture.md 5). Other levels come from the channel
+		// Use the second level as the middle stop when the factory default is already an endpoint.
 		uint8_t hi = board.power_count ? (uint8_t)(board.power_count - 1u) : 0;
-		uint8_t next = view->power < board.power_default ? board.power_default : view->power < hi ? hi : 0;
+		uint8_t mid = board.power_default;
+		if (board.power_count >= 3u && (mid == 0 || mid >= hi))
+			mid = 1u;
+		uint8_t next = view->power < mid ? mid : view->power < hi ? hi : 0;
 		for (int n = next - view->power; n != 0; n += n > 0 ? -1 : 1)
 			radio_req_power(n > 0 ? 1 : -1);
 		static char msg[16];
@@ -2530,8 +2532,15 @@ static uint32_t roams_seen;	// radio_view_t.roam.roams last tick (a change: "Mov
 static bool roams_known;
 #endif
 
+#if CONFIG_REPEATER_OPERATION
+static uint8_t repeater_reply_seen;
+#endif
+
 void ui_app_init(void)
 {
+#if CONFIG_REPEATER_OPERATION
+	repeater_reply_seen = 0;
+#endif
 #if CONFIG_UI_SETTINGS && CONFIG_KEY_ASSIGN
 	ui_menus_keys_reset();
 #endif
@@ -3035,6 +3044,14 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	// A reassigned side key (core/input/keyassign.h): the same on a press and a long press, on any screen
 	if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) {
 		switch (ev->action) {
+#if CONFIG_REPEATER_OPERATION
+		case ACT_TALKAROUND:
+		case ACT_REPEATER_REVERSE: {
+			uint8_t operation = ev->action == ACT_TALKAROUND ? RADIO_REPEATER_TALKAROUND : RADIO_REPEATER_REVERSE;
+			radio_req_repeater_operation(view->repeater_operation == operation ? RADIO_REPEATER_NORMAL : operation);
+			return;
+		}
+#endif
 		case ACT_POWER:
 			power_key();
 			return;
@@ -3414,6 +3431,18 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+#if CONFIG_REPEATER_OPERATION
+	if (repeater_reply_seen != v->repeater_reply_seq) {
+		repeater_reply_seen = v->repeater_reply_seq;
+		if (v->repeater_reply == RADIO_REPEATER_REFUSED) {
+			ui_toast(TR(REPEATER_TOAST_UNAVAILABLE, "Repeater operation unavailable"));
+		} else if (v->repeater_reply == view->repeater_operation) {
+			ui_toast(v->repeater_reply == RADIO_REPEATER_REVERSE ? TR(KEYFN_VALUE_REPEATER_REVERSE, "Repeater reverse") :
+				 v->repeater_reply == RADIO_REPEATER_TALKAROUND ? TR(KEYFN_VALUE_TALKAROUND, "Talkaround") :
+				 TR(REPEATER_TOAST_NORMAL, "Repeater frequencies restored"));
+		}
+	}
+#endif
 #if CONFIG_SIGNAL_METER
 	static bool signal_valid_seen;
 	bool signal_valid = v->display_rssi_dbm != 0 && v->display_rssi_hz == v->ch.rx_hz &&

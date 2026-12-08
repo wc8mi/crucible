@@ -5,7 +5,7 @@ title: DMR
 group: Modes
 order: 20
 requires: DMR
-summary: DMR Tier II voice, privacy, messages, location, emergency and roaming.
+summary: DMR Tier II voice, privacy, messages, location and roaming.
 ---
 DMR voice uses the AMBE voice codec of the radio. The Crucible images do not contain this codec. The update keeps the
 codec that is in the radio. Without the codec, DMR text messages, call alert and radio check operate, but voice does
@@ -108,21 +108,6 @@ Push **#** on a contact or a call. Then push **5** for a call alert or **4** for
 registration to off. The radio answers location requests when **Settings > Location > Answer GPS requests** is on.
 Without a GPS fix, it answers **no fix**.
 <!-- spec: docs/spec/dmr-data.md -->
-
-## Emergency
-<!-- requires: DMR_EMERGENCY -->
-
-Hold the emergency key for 1.5 s to start an emergency. Hold the key again to stop it. The radio sends 3 alarms.
-Then it transmits your microphone for 10 s. Emergency does not operate on FM, on a channel for receive only or
-without a DMR ID.
-
-On {{boards/dm1701}}, the emergency key is the lowest side key. A push of that key changes the transmit power. The
-other radios have no emergency key from the start. In **Settings > Keys**, set the hold of a side key to
-**Emergency**.
-<!-- spec: docs/spec/dmr-emergency.md -->
-
-When the radio receives an emergency, push **OK** to accept it. Push **#** for the actions. Push **Back** to hide
-the alert.
 
 ## Roaming
 <!-- requires: DMR_ROAMING -->

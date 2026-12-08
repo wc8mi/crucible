@@ -268,6 +268,8 @@ bool aprs_to_codeplug(void);
 // The level an RF transmission keys at: APRS's own setting (aprs_cfg_t.power: n = the board's level n - 1, capped at
 // its highest) or, with none (0), the radio's current level
 uint8_t aprs_tx_power(uint8_t current);
+// Retire the transmit retry wait on the common radio tick, even when APRS polling is paused.
+void aprs_rf_retry_tick(uint32_t now_ms);
 // A transmission is waiting (the radio core then checks it can start)
 bool aprs_rf_pending(void);
 // The radio can receive APRS: a build with CONFIG_APRS_RX on a board with an AFSK receive path (board.afsk->rx_*) or

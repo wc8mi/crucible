@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C6000 DMR: register sequences, burst status decode and the slot engine (see hrc6000_dmr.h for the model).
 // Register facts: docs/spec/modem-hrc6000.md 2-7. Behavior rules: docs/spec/dmr-modem.md 6, docs/spec/gotchas.md 1, 3, 5.
 #include <stddef.h>
@@ -243,7 +244,7 @@ void hrc6000_dmr_decode(uint8_t r51, uint8_t r52, uint8_t r5f, hrc6000_rx_status
 	//   class 0: a voice B-F candidate; its number from the low 3 bits when 1-6, else unknown. The engine takes it
 	//            only within a superframe in progress on that slot, by sequence
 	//   class 3: reverse channel, dropped
-	// For voice, bit 3 (PI) is unreliable (it is set on plain calls)
+	// Clear bit 3 for voice. The chip can report it spuriously, and call privacy comes from LC and PI headers.
 	uint8_t low = nib & 7u;
 	switch (st->sync_class) {
 	case 2:

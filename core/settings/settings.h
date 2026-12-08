@@ -234,7 +234,7 @@ typedef struct {
 	// (docs/spec/zone-share.md 5.4); key 0 = unused, the oldest replaced first
 	settings_zs_import_t zs_import[SETTINGS_ZS_IMPORTS];
 	// Sound options: SETTINGS_KNOB_LOCK, SETTINGS_GPS_FIX_BEEP, then Settings > Sound tones off in bits 4..7.
-	// Older records have the knob enabled and the GPS fix beep off.
+	// Older records keep the stored knob-lock choice and have the GPS fix beep off.
 	uint8_t sound_flags;
 	// The VFOs' SFR role (docs/spec/sfr.md 4): byte A of a codeplug channel's SFR bytes (core/dmr/sfr.h), role bits 0 =
 	// none (was reserved9[0..1]: an older record reads none). The VFO's outbound color code is its own (no byte B)
@@ -292,7 +292,7 @@ typedef struct {
 	uint8_t nxdn_rx_ran;		// 0 (every RAN) to 63
 	uint8_t nxdn_tx_ran;		// 0 to 63
 	uint16_t nxdn_tg;		// the group PTT calls: 1 to 65519, or SETTINGS_NXDN_TG_ALL
-	// The Mic input setting: hal mic_input steps (0: the board's level; out of range reads 0). Crucible's own, so it
+	// The Mic input setting in hardware steps. Out-of-range values use HAL_MIC_INPUT_DEFAULT. Crucible's own, so it
 	// sits here rather than in a byte upstream may take: a Crucible release kept it at 399, now aprs_cp_freq, and a
 	// record longer than upstream's 412 bytes without this marker has it read from there at load (ADR 004)
 	int8_t mic_input;

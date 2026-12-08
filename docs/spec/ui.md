@@ -681,6 +681,7 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Quick menu (27) | QUICK: what the QUICK key's press does (quick settings on Home; in a list, what QUICK does there). A key with it counts as a Quick key for the long OK fallback below. Not on a long press: a long QUICK is the key lock, which is Key lock (11). Offered on every radio | yes | no |
 | OK (28) | SELECT: the OK key, on a press and, held, a long OK (save on Home, as a long OK does). Offered on every radio | yes | yes |
 | Next talkgroup (29), Prev talkgroup (30) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
+| Talkaround (31), Repeater reverse (32) | TALKAROUND and REPEATER_REVERSE toggle a temporary repeater operation. Requires `CONFIG_REPEATER_OPERATION`. See [Radio features](radio-features.md#63-talkaround-and-repeater-reverse-config_repeater_operation) | yes | yes |
 
 POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT and TG_PREV do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
@@ -909,7 +910,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   2 presses); the VFO row is first, so entering it takes 4 (OK 4 Up OK). The test uses 4; the owner decides.
 - With `CONFIG_TX_POWER_MENU`, the Quick Power tile opens the full board-provided level list; selecting applies
   a temporary override and Back cancels. Settings > Talk & listen > Default TX power exposes Factory default and
-  every supported level. Without the switch, Quick cycles lowest, factory default and highest.
+  every supported level. Without the switch, Quick cycles lowest, factory default and highest. A factory default
+  at either endpoint uses the second level as the middle stop when at least three levels are available. With fewer
+  levels, Quick cycles only the available levels.
 - Long BACK on Home no longer opens diagnostics (P3: one meaning per key); they are in Tools 7. The firmware boots
   into Home.
 - The long-press and key-repeat times are stored in `settings_t` and handed to the input layer (`input_set_timing`,

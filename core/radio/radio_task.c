@@ -339,7 +339,17 @@ static void radio_task(void *arg)
 				}
 #endif
 				else {
+#if CONFIG_SATELLITE_TLE && CONFIG_SCAN
+					bool tracking = sm.satellite_view.tracking;
+#endif
 					radio_sm_request(&sm, &req, hal_millis());
+#if CONFIG_SATELLITE_TLE && CONFIG_SCAN
+					// The VFO scan has restored the channel. Stop its tracking service before the next request.
+					if (tracking && !sm.satellite_view.tracking &&
+					    (req.type == RREQ_SCAN || req.type == RREQ_SCAN_VFO)) {
+						satellite_request(false, 0, hal_millis());
+					}
+#endif
 #if CONFIG_MIC_TEST
 					if (req.type == RREQ_MIC_TEST && req.arg == RADIO_MIC_TEST_OPEN &&
 					    mic_test_request_state == MIC_TEST_OPENING)
@@ -763,6 +773,9 @@ void radio_req_volume(uint8_t step) { post(RREQ_VOLUME, step, pdMS_TO_TICKS(50))
 void radio_req_volume_override(int8_t step) { post(RREQ_VOLUME_OVERRIDE, step, pdMS_TO_TICKS(50)); }
 void radio_req_volume_hold(bool hold) { post(RREQ_VOLUME_HOLD, hold, pdMS_TO_TICKS(50)); }
 void radio_req_clear_temporary(void) { post(RREQ_CLEAR_TEMP, 0, 0); }
+#if CONFIG_REPEATER_OPERATION
+void radio_req_repeater_operation(uint8_t operation) { post(RREQ_REPEATER_OPERATION, operation, 0); }
+#endif
 void radio_req_retune(void) { post(RREQ_RETUNE, 0, pdMS_TO_TICKS(50)); }
 void radio_req_reload(void) { post(RREQ_RELOAD, 0, pdMS_TO_TICKS(50)); }
 void radio_req_bandwidth(radio_bw_t bw) { post(RREQ_BANDWIDTH, bw, 0); }

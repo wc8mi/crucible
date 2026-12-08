@@ -1139,11 +1139,17 @@ voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the div
 | `cal.dmr_i`, `cal.dmr_q`, `cal.fm_i`, `cal.fm_q` | the raw DMR and FM modulation rows in hex, UHF's 9 points / VHF's 5 (11.2) |
 | `cal.uhf_rx_khz`, `cal.uhf_tx_khz`, `cal.vhf_rx_khz`, `cal.vhf_tx_khz` | the frequencies the factory stored for its calibration points, in kHz, 0 where blank (11.2) |
 | `c6000.ref`, `c6000.mod` | what the board last wrote to the HR_C6000: the reference offset (4:0x04, 0x47 / 0x48) and the modulation pair (4:0x45 / 0x46: DMR, or FM in FM transmit). Physical layer transmit (P25, NXDN, YSF, M17) scales this DMR pair to its deviation (modem-hrc6000.md 10.3) |
-| `c6000`, `c6000.dmr`, `c6000.errors`, `c6000.tx_refused` | the HR_C6000 answered after set-up (with 4:0x10), in DMR, failed transfers, bursts the RF switch refused |
+| `c6000`, `c6000.dmr`, `c6000.errors`, `c6000.tx_refused` | result of the 4:0x10 read after set-up, requested DMR mode, failed transfers, bursts the RF switch refused |
 | `speaker` | bit 0 amplifier on, bit 1 FM audio through, bit 2 codec line out, bit 3 amplifier held warm (`speaker_hang_s`) |
 | `mic_key` | the hand-mic key decoded on the last scan, 255 for none |
 | `subtone` | the sub-audio decoder (`CONFIG_SUBTONE`): samples fed / rate; the input's rms and mean over 0.11 s (12-bit counts); the tone kind (0 none, 1 CTCSS, 2 DCS, 3 DCS inverted); match; an ADC or DMA fault |
 | `tone.tx` | the FM sub-audio's generator (`CONFIG_SUBTONE`, `CONFIG_MD9600_TX`; 19.9.2): the last FM transmission's path (`off`, `chip`, `pwm`), RADIO op 47's choice (`src` 0 default, 1 chip, 2 PWM; `level`; `flags` bit 0 the other DCS polarity), and its plan: `dev` 4:0xA0, `tail_dev` the DCS tail's 4:0xA0, `inv` the DCS polarity given to the chip |
+
+The supplemental 4:0xE4 microphone gain write at DMR transmit start requires a successful set-up read and
+the DMR mode flag. Mic input still moves the fixed board level before the Mic gain offset is added and
+rounded in 3 dB steps. RF arming and the gain writes at DMR entry and on Mic input changes are separate.
+The GPIO configuration bus reports transfer success even for an all-ones read, so `c6000` indicates the
+transfer result. A byte of 0xFF cannot establish modem health.
 
 `tests/hil/test_md9600.py` checks them on a radio: identity, every key present, the transmitter switches low, the
 clock, the flash and its map, both blocks readable, no key or PTT down at rest, the ADC scan in range and a plausible

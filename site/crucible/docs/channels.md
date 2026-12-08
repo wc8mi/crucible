@@ -34,6 +34,20 @@ The radio does not save a channel without a name or with a receive frequency out
 To write a name, push the number keys as on a telephone. Push **#** to change between ABC, 123 and abc. **Back**
 deletes a character. A name has up to 16 characters.
 
+## Talkaround and repeater reverse
+<!-- requires: REPEATER_OPERATION -->
+
+Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](settings.md#keys). Stop scan or dual watch
+before you use either function.
+
+On a saved FM or conventional DMR repeater channel, **Talkaround** transmits on the receive frequency. Nearby
+stations can hear you directly. On a saved FM repeater channel, **Repeater reverse** swaps the receive and
+transmit frequencies and tones.
+
+Home shows **DIR** or **RVS** when there is room. Push the same key again, push **Back** on Home, or change
+channels to return to the stored settings. A channel save keeps the stored frequencies and tones. **Copy to VFO**
+and **New from current** use the frequencies and tones in use.
+
 ## Zones
 <!-- requires: ZONE_EDIT -->
 
@@ -361,8 +375,17 @@ Keys is in the channel file too. The next read shows it.
 The **Codeplug** page opens and saves CSV files: one file for each table. For example, `channels.csv` and
 `contacts.csv`. Records refer to each other by name.
 
-An import deletes the rows that are not in the file. Columns that are not in the file keep their values. CSV files
-do not contain systems or keys.
+An import deletes rows absent from the file. Rows the file names keep any values from columns it omits.
+The editor sets a new channel to receive-only if its TX frequency is absent, blank, or invalid. The import report
+lists each affected row. For a new simplex channel that should transmit, enter its RX frequency in **TX Frequency (MHz)** as well.
+CSV files do not contain systems or keys.
+
+For conventional P25, **RX NAC** and **TX NAC** hold the receive and transmit codes. Use hexadecimal digits.
+If **TX NAC** is blank, the editor keeps a separate TX code. A TX code that uses the default follows the RX code.
+To transmit on a receive-only P25 channel, set **RX Only** to **No** and supply a valid **TX Frequency (MHz)**.
+
+If P25 encryption is necessary on a channel, the editor exports its CSV row as receive-only.
+Save a **codeplug file** to keep the encryption requirement.
 
 ## CHIRP files
 

@@ -7968,6 +7968,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 	KEYFN_SATELLITE,
 #endif
 	KEYFN_QUICK, KEYFN_OK,
+#if CONFIG_REPEATER_OPERATION
+	KEYFN_TALKAROUND, KEYFN_REPEATER_REVERSE,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -8000,6 +8003,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 	TRN(SATELLITE_2, "Satellite"),
 #endif
 	TRN(KEYFN_VALUE_QUICK_MENU, "Quick menu"), TRN(KEYFN_VALUE_OK, "OK"),
+#if CONFIG_REPEATER_OPERATION
+	TRN(KEYFN_VALUE_TALKAROUND, "Talkaround"), TRN(KEYFN_VALUE_REPEATER_REVERSE, "Repeater reverse"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -8025,6 +8031,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 	KEYFN_SATELLITE,
 #endif
 	KEYFN_OK,
+#if CONFIG_REPEATER_OPERATION
+	KEYFN_TALKAROUND, KEYFN_REPEATER_REVERSE,
+#endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -8056,6 +8065,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(SATELLITE_2, "Satellite"),
 #endif
 	TRN(KEYFN_VALUE_OK, "OK"),
+#if CONFIG_REPEATER_OPERATION
+	TRN(KEYFN_VALUE_TALKAROUND, "Talkaround"), TRN(KEYFN_VALUE_REPEATER_REVERSE, "Repeater reverse"),
+#endif
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -8425,7 +8437,7 @@ static const set_item_t s_talk[] = {
 #endif
 #if CONFIG_MIC_AUTO || !CONFIG_MIC_TEST
 	NUMBER(TRN(SET_LABEL_MIC_INPUT, "Mic input"), "microphone analog gain clipping digital", UI_SET_MIC_INPUT,
-		HAL_MIC_INPUT_MIN, HAL_MIC_INPUT_MAX, 1, NULL),
+		UI_MIC_INPUT_MIN, UI_MIC_INPUT_MAX, 1, NULL),
 #endif
 #endif
 #if CONFIG_P25_ID_LOOKUP
@@ -9352,8 +9364,7 @@ static int32_t agc_in_force(uint8_t id)
 	return dagc_tx(mode, manual, c, board.tx_level_default_db);
 }
 
-// Mic gain doesn't apply (shown as "AGC", dimmed): in P25 while its TX level levels the mic, in the other modes while
-// Mic AGC (the vocoder's own) is on
+// The digital mic gain is fixed while AGC owns it, including in Mic test on an FM channel.
 static bool p25_leveling(void)
 {
 	return ui_view()->ch.mode == RADIO_MODE_P25 && CONFIG_P25_TX_AGC && agc_in_force(UI_SET_TX_LEVEL_P25) != 0;
@@ -9364,6 +9375,11 @@ static bool mic_agc_on(void)
 	if (ui_view()->ch.mode == RADIO_MODE_P25)
 		return p25_leveling();
 	return vocoder_has(VOCODER_OPT_AGC) && ui_svc_setting_get(UI_SET_MIC_AGC) != 0;
+}
+
+static bool mic_gain_fixed(void)
+{
+	return ui_view()->ch.mode != RADIO_MODE_FM && mic_agc_on();
 }
 
 #if CONFIG_MIC_TEST
@@ -9603,8 +9619,8 @@ static bool mt_key(const input_event_t *ev)
 	}
 	uint8_t setting = input ? UI_SET_MIC_INPUT : UI_SET_MIC_GAIN;
 	int32_t step = ui_svc_setting_get(setting) + dir;
-	int min = input ? HAL_MIC_INPUT_MIN : 0;
-	int max = input ? HAL_MIC_INPUT_MAX : (int)MIC_GAIN_STEPS;
+	int min = input ? UI_MIC_INPUT_MIN : 0;
+	int max = input ? UI_MIC_INPUT_MAX : (int)MIC_GAIN_STEPS;
 	if (step < min || step > max)
 		return true;
 	if (ui_svc_setting_set(setting, step))
@@ -9696,11 +9712,11 @@ static const char *set_why_not(const set_item_t *s)
 		return s->id == UI_SET_ACCENT && ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT ?
 			TR(SET_WHY_NIGHT_RED_ONLY, "Night theme: red only") : NULL;
 	case UI_SET_MIC_GAIN:
-		if (!mic_gain_available())
+		if (ui_view()->ch.mode == RADIO_MODE_FM ? !fm_mic_gain_on_board() : !mic_gain_available())
 			return TR(WHY_MIC_GAIN_NOT_IN_BUILD, "Mic gain: not in this build");
 		if (p25_leveling())
 			return TR(SET_WHY_P25_TX_LEVEL_SETS_LEVEL, "P25 TX level sets the level");
-		return mic_agc_on() ? TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level") : NULL;
+		return mic_gain_fixed() ? TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level") : NULL;
 	case UI_SET_NOISE_REDUCTION:
 		if (!CONFIG_DMR)
 			return TR(WHY_NOISE_REDUCTION_NOT_IN_BUILD, "Noise reduction: not in this build");
@@ -9885,7 +9901,7 @@ static void group_item(uint16_t i, ui_item_t *it)
 		dmr_id_item((uint16_t)(s->id - SA_MY_ROW), it);
 	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
 		strcpy(it->value, "-");
-	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_agc_on())
+	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_gain_fixed())
 		strcpy(it->value, "AGC");
 	if (s->type == ST_LIST && !edit && agc_auto_row(s->id))	// the radio's default, while Digital AGC is On
 		set_value_text(s, agc_in_force(s->id), it->value, sizeof it->value);

@@ -1,6 +1,8 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
+// Copyright (c) 2026 Henri Lavikainen OH6HL (DTMF microphone diversion)
 // DM-32UV radio: FD6818 RF transceiver (bit-banged), the HR_C7000 baseband for FM and DMR, LNA / PA selects and the
 // PA drive on DAC channel B (docs/spec/hardware-dm32.md 3.8, 8, 9, 11.3; modem-hrc7000.md 4, 5.1, 8).
 //
@@ -16,6 +18,7 @@
 #include "platform.h"
 #include "hal_vocoder.h"
 #include "hal_time.h"
+#include "hal_dtmf.h"
 #include "rf/fd6818/fd6818.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "fm_rx_audio.h"
@@ -167,6 +170,40 @@ static bool afsk_tx;		// APRS tones play through the prompt FIFO into the modula
 #endif
 #ifndef BOARD_FM_AF_GATED
 #define BOARD_FM_AF_GATED	0
+#endif
+
+#if CONFIG_DTMF && !BOARD_PATH_PIN_BY_MODE
+static bool dtmf_mic_active;
+static bool fm_signal_adc_was_muted;
+
+// Route the analog mic to the muted codec until both signalling sources have finished. The DAC carries
+// generated audio and is owned separately.
+static void fm_signal_mic_route(bool was_active)
+{
+	bool active = dtmf_mic_active || afsk_tx;
+	if (active == was_active) {
+		return;
+	}
+	uint8_t adc = hrc7000_codec_rd(&modem, C7_CODEC_CR_ADC);
+	if (active) {
+		fm_signal_adc_was_muted = (adc & 0x80u) != 0;
+		hrc7000_codec_wr(&modem, C7_CODEC_CR_ADC, adc | 0x80u);
+		hrc_pin_write(PIN_MIC_PATH, false);
+	} else {
+		if (mode == RADIO_MODE_FM) {
+			hrc_pin_write(PIN_MIC_PATH, true);
+		}
+		hrc7000_codec_wr(&modem, C7_CODEC_CR_ADC,
+			fm_signal_adc_was_muted ? (adc | 0x80u) : (adc & 0x7Fu));
+	}
+}
+
+static void dtmf_mic_route(bool on)
+{
+	bool was_active = dtmf_mic_active || afsk_tx;
+	dtmf_mic_active = on;
+	fm_signal_mic_route(was_active);
+}
 #endif
 
 // A PCM callback may write the FM output only after RF setup has finished.
@@ -520,7 +557,18 @@ static void css_words(bool dcs)
 	}
 }
 
-static int8_t mic_input_steps;	// the Mic input step, dB on the mode's level: MIC_GAIN_DIGITAL_DB or _FM_DB (radio task)
+static int8_t mic_input_steps;	// the Mic input step, dB on the mode's level (radio task)
+static volatile int8_t fm_mic_offset_db;
+
+static uint8_t fm_mic_gain(void)
+{
+	return hrc7000_mic_db(MIC_GAIN_FM_DB, mic_input_steps + fm_mic_offset_db);
+}
+
+static void set_fm_mic_gain(int8_t db)
+{
+	fm_mic_offset_db = db;
+}
 
 static void set_mode(radio_mode_t m)
 {
@@ -545,8 +593,8 @@ static void set_mode(radio_mode_t m)
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
 		hrc7000_fm_idle(&modem);
-		// FM's level back, with the Mic input step: the FM mic path and VOX take 11 dB at step 0
-		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(MIC_GAIN_FM_DB, mic_input_steps));
+		// Restore the FM mic level after DMR's mode table.
+		hrc7000_set_mic_gain(&modem, fm_mic_gain());
 		mode = RADIO_MODE_FM;
 		if (BOARD_FM_AF_GATED) {
 			fm_af_ready = true;
@@ -559,14 +607,16 @@ static void set_mode(radio_mode_t m)
 }
 
 // FM (or DMR) receive, or AM in FM mode: the same set-up, only the FD6818's AF output differs. keep (the end of a DMR
-// transmission, dmr_tx_end): the burst switch already put the FD6818 in RX; on the same channel it stays as it is
+// transmission, dmr_tx_end): the burst switch normally put the FD6818 back in RX at the channel frequency
 static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, bool keep)
 {
 	if (!board_in_band(hz, false) || (am && mode != RADIO_MODE_FM)) {
 		return false;
 	}
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
-	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
+	// An interrupted burst or a band change can leave the chip on an old state or synthesizer word.
+	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep &&
+		fd6818_receiving_at(&fd, synth_hz(hz));
 	wake();
 	fm_key_down();
 	pa_off();
@@ -724,6 +774,7 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 		tx_wide = bw == RADIO_BW_25K;
 		hrc7000_set_subtone(&modem, true, c7_tone(tone != NULL ? tone->type : TONE_NONE),
 			tone != NULL ? tone->value : 0);	// before FM_PTT: the modem takes the DCS code then
+		hrc7000_set_mic_gain(&modem, fm_mic_gain());
 		hrc7000_fm_tx(&modem, tx_wide);
 		if (!BOARD_PATH_PIN_BY_MODE) {
 			hrc_pin_write(PIN_MIC_PATH, true);
@@ -770,6 +821,9 @@ static void tx_end(bool keep)
 	if (mode == RADIO_MODE_FM) {
 		hrc7000_fm_idle(&modem);
 	}
+#if CONFIG_DTMF && !BOARD_PATH_PIN_BY_MODE
+	dtmf_mic_route(false);
+#endif
 	transmitting = false;
 	ring_play();
 	if (have_rx) {
@@ -857,7 +911,22 @@ static bool tx_dtmf(char digit)
 	if (!transmitting || mode != RADIO_MODE_FM) {
 		return false;
 	}
+#if BOARD_PATH_PIN_BY_MODE
 	return hrc7000_tx_dtmf(&modem, digit, hrc7000_dtmf_dev(tx_hz, tx_wide));
+#else
+	uint16_t low = 0, high = 0;
+	if (digit != 0 && !dtmf_pair(digit, &low, &high)) {
+		return false;
+	}
+	if (digit != 0) {
+		dtmf_mic_route(true);
+	}
+	hrc7000_tx_pair(&modem, low, high, hrc7000_dtmf_dev(tx_hz, tx_wide));
+	if (digit == 0) {
+		dtmf_mic_route(false);
+	}
+	return true;
+#endif
 }
 #endif
 
@@ -900,7 +969,9 @@ static void speaker_source(void)
 	if (!transmitting) {
 		bool mic = r.path_pin;
 #if CONFIG_MIC_TEST || CONFIG_P25_PARROT
-		mic = mic && !pcm_mic_local;
+		// Force the digital mic only when the path pin follows the speaker source. A mode-controlled pin already
+		// selects the digital mic in DMR, the mode used for local capture.
+		mic = mic && (BOARD_PATH_PIN_BY_MODE || !pcm_mic_local);
 #endif
 		hrc_pin_write(PIN_MIC_PATH, mic);
 	}
@@ -1103,11 +1174,20 @@ static bool afsk_tx_route(bool on)
 	if (on && (!transmitting || mode != RADIO_MODE_FM)) {
 		return false;
 	}
+#if CONFIG_DTMF && !BOARD_PATH_PIN_BY_MODE
+	bool was_active = dtmf_mic_active || afsk_tx;
+	afsk_tx = on;
+	fm_signal_mic_route(was_active);
+	// The prompt FIFO uses the DAC. Keep the AFSK path's line-out enable.
+	uint8_t dac = hrc7000_codec_rd(&modem, C7_CODEC_CR_DAC);
+	hrc7000_codec_wr(&modem, C7_CODEC_CR_DAC, dac & 0x7Fu);
+#else
 	afsk_tx = on;
 	hrc7000_codec_mute(&modem, on, false);
 	if (!BOARD_PATH_PIN_BY_MODE) {
 		hrc_pin_write(PIN_MIC_PATH, !on);
 	}
+#endif
 	ring_play();
 	return true;
 }
@@ -1173,7 +1253,7 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 static void mic_input(int8_t steps)
 {
 	mic_input_steps = steps;
-	hrc7000_set_mic_gain(&modem, hrc7000_mic_db(mode == RADIO_MODE_DMR ? MIC_GAIN_DIGITAL_DB : MIC_GAIN_FM_DB, steps));
+	hrc7000_set_mic_gain(&modem, mode == RADIO_MODE_DMR ? hrc7000_mic_db(MIC_GAIN_DIGITAL_DB, steps) : fm_mic_gain());
 }
 
 // Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured
@@ -1207,6 +1287,7 @@ const hal_radio_t dm32_radio = {
 #endif
 	.mic_pcm_db = MIC_PCM_DB,
 	.mic_input = mic_input,
+	.fm_mic_gain = set_fm_mic_gain,
 	.mic_input_db = 1,
 	// FM transmit takes the codec ADC as its input, so the mic PCM meter sees what goes on air (untested on the radio)
 	.fm_mic_level = HRC_FM_MIC_LEVEL,

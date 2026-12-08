@@ -360,13 +360,15 @@ pin set-up ran after the clock set-up. Rule: every fault handler, crash hook, so
 `board_rf_safe()` first, and so does `main()` before the clocks ([crash-log.md](crash-log.md) 8). A new board must
 provide it, and a new reset or jump path must call it.
 
-**3.14 No receive set-up at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
+**3.14 Keep a healthy receive return at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
 data, which comes one frame after our terminator in our own timeslot, was missed on every try on several radios. Cause: the board's `tx_off()` set the receiver up again
 (idle, synthesizer, receive) just as the answer came in; the per-burst switch had already left the receiver on the
 channel. Each radio that had fixed it did so with its own check in `rx()`. Rule: the radio core ends a DMR
 transmission through `hal_radio_t.dmr_tx_end`; the modem glue implements it once and has the board's `tx_end` keep the
 RF when the last burst's switch left it on the last `rx()` settings ([modem-hrc7000.md](modem-hrc7000.md) 5.2a).
-`rx()` is always a full set-up. Radios: the boards on both DMR modem glues. Test: `test_dmr_tx_end` (radioCoreTest).
+`rx()` is always a full set-up. The FD6818 end hook checks the cached RX state and trim-adjusted frequency after burst
+disarm, so an interrupted or cross-band return can still run the full sequence. Radios: the boards on both DMR modem
+glues. Tests: `test_dmr_tx_end` (radioCoreTest), `receiveControlTest` and `test_burst_split` (fd6818Test).
 
 **3.15 End the HR_C6000 transmission at the interrupt its queue runs dry.** Symptom: a link ACK starting as our last
 data burst ended was missed on every try; one a slot later was taken. Cause: the slot engine went to its ending state
@@ -913,7 +915,11 @@ check every new radio (adding-a-radio.md, bring-up order). The gate alone still 
 presses in 100 s (2026-10-22). A key scan that ran late caught up with two scans in the same millisecond, and both
 read the low bits of the first byte of a burst 65 ms after the last one, before the UART had reported it. Rule:
 debounce the shared pin by time, not by scan count. The pin must read low, and not gated, for 20 ms
-(`SHARED_PTT_HOLD_MS`). `tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
+(`SHARED_PTT_HOLD_MS`). Noise on the line with the radio idle (issue #877, a 3 kHz square too slow for the UART's baud
+rate) still pressed: a scan in step with the square read the low half every time, and the UART received only flagged
+characters, no good byte. Restart the 20 ms hold when a scan observes a change in the error counter. A held key gives
+its break and bounce, then stays low with no further UART characters.
+`tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
 picked up on a coiled cable, also reads as a press: the line goes low with flagged characters and no good byte, and
 the press keeps the radio keyed, a latch (measured: a minute keyed, nothing touched). Rule: while the radio
 transmits, no new press starts on the shared line, and a held press ends at a flagged character after its own break,

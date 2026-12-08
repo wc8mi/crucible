@@ -53,6 +53,8 @@ typedef enum {
 	KEYFN_OK,		// OK, as the OK key: a press is OK, a hold a held OK
 	KEYFN_TG_NEXT,		// DMR: the next talkgroup of the channel's list, a talk target for now (ADR 010 D1)
 	KEYFN_TG_PREV,		// DMR: the previous one
+	KEYFN_TALKAROUND,	// toggle transmit on the repeater output
+	KEYFN_REPEATER_REVERSE,	// toggle swapped FM repeater frequencies and tones
 	KEYFN_COUNT
 } keyfn_t;
 

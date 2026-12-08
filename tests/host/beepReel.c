@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Records the beep reel, a video of the UI simulator in which every beep in core/radio/beep.h plays once, in the
 // situation where a radio would play it. This program writes the pieces (PNG frames, the audio as a WAV, the captions
 // as ASS subtitles, and a WAV of each beep on its own) and tools/beep_reel.py encodes them into an MP4 with ffmpeg.

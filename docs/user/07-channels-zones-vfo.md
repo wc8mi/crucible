@@ -220,6 +220,18 @@ Editor): then it is saved in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
+## Talkaround and Repeater Reverse
+
+Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](17-settings.md#keys-key-8).
+Talkaround transmits on the repeater output so nearby stations can hear you directly. It works on
+saved FM and conventional DMR repeater channels. Repeater Reverse swaps the input and output
+frequencies and tones on a saved FM repeater channel.
+
+Home shows **DIR** or **RVS** when there is room. Press the same button again, use **Back** on
+Home, or change channels to return to the stored settings. Stop scan or dual watch before using
+either function. An ordinary channel save keeps the stored repeater pair. **Copy to VFO** and
+**New from current** take the frequencies and tones in use.
+
 ## The VFO
 
 The VFO is an FM VFO or, on a radio with DMR, a DMR VFO. It keeps its mode like its frequency. Everything you change in

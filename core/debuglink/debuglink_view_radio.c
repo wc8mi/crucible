@@ -278,8 +278,11 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_MDC1200
 	dl_text(t, "set.mdc_id=%u\nset.mdc_when=%u\nset.mdc_roger=%u\n", s.fm_mdc_id, s.fm_mdc_when, s.fm_mdc_roger);
 #endif
-	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
-	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
+	// Report the effective step and the gain hook for the selected mode.
+	bool fm_gain = v->ch.mode == RADIO_MODE_FM;
+	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n",
+		fm_gain ? radio_fm_mic_gain() : radio_mic_gain(),
+		fm_gain ? fm_mic_gain_on_board() : mic_gain_on_board());
 	if (s.reply_s <= 30) {
 		dl_text(t, "set.reply_s=%u\n", s.reply_s);
 	} else {
@@ -796,10 +799,19 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			if (v > MIC_GAIN_STEPS) {
 				return DL_ST_BAD_ARG;
 			}
-			if (!mic_gain_available()) {
-				return DL_ST_UNAVAILABLE;
+			channel_t ch;
+			radio_get_channel_profile(&ch);
+			if (ch.mode == RADIO_MODE_FM) {
+				if (!fm_mic_gain_on_board()) {
+					return DL_ST_UNAVAILABLE;
+				}
+				radio_set_fm_mic_gain((uint8_t)v);
+			} else {
+				if (!mic_gain_available()) {
+					return DL_ST_UNAVAILABLE;
+				}
+				radio_set_mic_gain((uint8_t)v);
 			}
-			radio_set_mic_gain((uint8_t)v);
 			return DL_ST_OK;
 		}
 		// As the mic gain: the UI stores them, this sets them in RAM only

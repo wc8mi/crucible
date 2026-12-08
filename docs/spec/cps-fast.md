@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Fast codeplug protocol
 
@@ -178,10 +179,10 @@ The debug link's `cps` view section has `cpsf.state`, `cpsf.read`, `cpsf.written
 
 ### 3.6 Pipelined DATA
 
-A host may send up to 8 DATA requests of one block before reading their answers. Nothing on the radio changes for it:
-the requests queue and are answered in order. 8 frames are at most 576 bytes: a UART host port's 1 KB receive ring
-holds them all, and USB holds back what its 512-byte CDC buffer can't take yet (an OUT packet isn't acknowledged
-until there is room), so nothing is lost on either. BLOCK and END are still sent alone, and END's answer waited for, since END writes the flash.
+A host may send up to 8 DATA requests of one block before reading their answers. The radio queues and answers them in
+order. A UART host port's 1 KB receive ring holds the maximum of 576 bytes. USB waits until there is room in its CDC receive
+FIFO before acknowledging an OUT packet. The FIFO defaults to 512 bytes and a board can override it. Send BLOCK and
+END alone and wait for END's answer while it writes the flash.
 
 A window that goes wrong (an answer missing, a refusal: a frame lost to an overrun leaves a gap, and the requests
 after it are refused with reason 8) is not repaired piece by piece: the host sends the block again from BLOCK, one

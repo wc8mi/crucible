@@ -27,8 +27,8 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 | `CONFIG_POSITION_HOST` | derived: `APRS` | the host half: a fix from NMEA sent by a computer. Its feeders are APRS's host port and the debug link's NMEA command |
 | `CONFIG_GPS_SKY` | the build (needs `GPS`) | the satellite table (section 4) |
 
-A radio without a GPS receiver, or a build with `CONFIG_GPS=n`, still has a position when one of the reporting
-switches is on: the fixed position.
+When a build has no onboard GPS, a reporting service can use the configured fixed position or fresh host
+coordinates if the host input is built in.
 
 ## 2. Sources
 
@@ -40,17 +40,21 @@ Position source (setting: Auto, GPS, Computer, Fixed):
 | Computer | host NMEA: `position_nmea(..., gps = false)` | the same |
 | Fixed | the settings: latitude, longitude, altitude | position only |
 
-- Auto takes a GPS fix younger than 60 s (`POSITION_STALE_MS`), else a configured fixed position, else a host fix
-  younger than 60 s. This lets a saved location remain in use while GPS acquires a lock.
-- Satellite prediction uses the selected source when it has coordinates and altitude, then falls back to an
+- Auto takes fresh board GPS, then fresh host coordinates, then a configured fixed position.
+- Satellite Auto prefers board GPS, then fixed, then host. Satellite prediction falls back to an
   altitude-bearing fixed position if that source is unavailable. A position still without altitude (a fixed
   position typed by hand, a GPS fix without GGA) counts as 0 m for satellite prediction only
   (`position_fix_for_satellite`): a few hundred meters move a low-orbit pass by seconds. Sent positions (DMR, LRRP,
   APRS) still report no altitude. It obtains date and UTC independently from a fresh
   GPS or host NMEA stream. RMC date and GGA/RMC time components are retained even when a sentence reports no position
-  fix, so a saved fixed coordinate can be used while the receiver acquires a fix.
-- Host fixes and their UTC are not saved across a restart. The host must send fresh position, altitude and date/time
-  sentences again; a fixed position still needs fresh UTC for satellite prediction.
+  fix, so a saved fixed coordinate can be used while the receiver acquires a fix. Builds with `CONFIG_CLOCK`
+  use the [running UTC clock](clock.md) for passes, which continues through loss of the input.
+- Coordinates, UTC date, UTC time, and GPS-heard status each expire after 60 seconds. The radio tick retires each
+  field independently for both live sources, including an unused source. A reader also checks freshness at the time
+  it requests without changing the stored data. A fresh GGA can provide coordinates and time after the last RMC date
+  has expired.
+- Host fixes and their UTC are not saved across a restart. The host must send fresh position and altitude again.
+  Satellite prediction without `CONFIG_CLOCK` requires fresh NMEA date and time even with a fixed position.
 - **Save GPS position** in Settings > Location copies the current fresh board fix into the fixed-position settings.
   In Auto, that saved coordinate is used after fresh GPS and host fixes are unavailable, including while GPS acquires
   a fix after startup. Saving requires a current GPS fix and does not change the selected source.

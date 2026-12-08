@@ -1081,15 +1081,32 @@ static const flow_t flows[] = {
 	{ "9 power opens every level", "", "quick 1", "screen=power focus=1W", 2, false },
 	{ "9 power selects intermediate level", "quick 1", "down ok back", "power=5 screen=home temporary=1", 3, false },
 	{ "9 power picker cancels", "quick 1", "down back back", "power=4 screen=home temporary=0", 3, false },
+	{ "9 power picker shows a single board level", "powercfg:1,0 power:0", "quick 1 down", "screen=power focus=50mW", 3, false },
+	{ "9 power picker uses both levels with factory at the top", "powercfg:2,1 power:1", "quick 1 up ok", "screen=quick power=0", 4, false },
 	{ "S default power opens all levels and factory", "", "ok 7 3 up ok", "screen=power focus=Factory_default", 5, false },
 	{ "S default power saves an explicit level", "ok 7 3 up ok", "down down ok", "masterpower=1 screen=group", 3, false },
 	{ "S default power cancellation preserves setting", "ok 7 3 up ok", "down down back", "masterpower=-1 screen=group", 3, false },
 	{ "S default power restores factory inheritance", "ok 7 3 up ok down down ok ok", "up up ok", "masterpower=-1 screen=group", 3, false },
 	{ "S inherited master power has no temporary dot", "ok 7 3 up ok down down ok long:back", "quick", "power=1 powerdot=0", 1, false },
 	{ "S changed power has a temporary dot", "ok 7 3 up ok down down ok long:back", "quick 1 down ok", "power=2 powerdot=1", 4, false },
+	{ "S lowest master power has no temporary dot", "powercfg:3,2 power:2 ok 7 3 up ok down ok long:back",
+	  "quick", "masterpower=0 power=0 powerdot=0", 1, false },
+	{ "S highest master power has no temporary dot", "powercfg:3,0 power:0 ok 7 3 up ok down down down ok long:back",
+	  "quick", "masterpower=2 power=2 powerdot=0", 1, false },
 	{ "S channel power names inherited master level", "ok 7 3 up ok down down ok long:back", "ok 5 ok down down down down down", "shows=Radio's_(250mW)", 8, false },
 #else
 	{ "9 power one step", "", "quick 1 back", "power=8 screen=home", 3, false },
+	{ "9 single power level", "powercfg:1,0 power:0", "quick 1", "power=0 toast=Power_50mW", 2, false },
+	{ "9 two power levels with factory at the top", "powercfg:2,1 power:1", "quick 1 expect:power=0 1",
+	  "power=1 toast=Power_250mW", 3, false },
+	{ "9 factory at the lowest power", "powercfg:4,0 power:0", "quick 1 expect:power=1 1 expect:power=3 1",
+	  "power=0 toast=Power_50mW", 4, false },
+	{ "9 factory at the highest power", "powercfg:4,3 power:3", "quick 1 expect:power=0 1",
+	  "power=1 toast=Power_250mW", 3, false },
+	{ "9 factory between power endpoints", "powercfg:4,2 power:1", "quick 1 expect:power=2 1",
+	  "power=3 toast=Power_750mW", 3, false },
+	{ "9 power key visits a level outside the Quick cycle", "powercfg:4,0 power:1", "powerkey",
+	  "power=2 toast=Power_500mW", 1, false },
 #endif
 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
@@ -2044,9 +2061,12 @@ static const flow_t flows[] = {
 #endif
 #endif
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
-	{ "S mic AGC on", "", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "set71=1 shows=AGC", 9 + TL_BELOW_MIC_N, false },
-	{ "S mic gain while AGC is on", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "up " TL_ABOVE_MIC "ok",
+	{ "S mic AGC on", "dlmode:dmr", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "set71=1 shows=AGC", 9 + TL_BELOW_MIC_N, false },
+	{ "S mic gain while AGC is on", "dlmode:dmr ok 7 3 " TL_BELOW_MIC "down down down down down ok", "up " TL_ABOVE_MIC "ok",
 	  "toast=Mic_AGC_sets set13=5", 2 + TL_BELOW_MIC_N, false },
+	{ "S FM mic gain is editable with Mic AGC on",
+	  "micin dlmode:fm ok 7 3 " TL_BELOW_MIC "down down down down down ok",
+	  "up " TL_ABOVE_MIC "ok down ok", "set71=1 set13=4", 5 + TL_BELOW_MIC_N, false },
 #if CONFIG_MIC_TEST
 	// Settings > Talk & listen > Mic test, under Mic gain: the verdict, Up and Down change Mic gain, Back gives the
 	// receiver back. The figures and notes a small display has no room for are checked on the DM-1701 (flows_k)
@@ -2064,6 +2084,9 @@ static const flow_t flows[] = {
 	  "down down down down down down", "screen=mictest set13=0", 6, false },
 	{ "S mic test: Mic AGC holds the gain", "dlmode:dmr ok 7 3 " TL_BELOW_MIC "down down down down down ok long:back "
 	  MIC_TEST_OPEN, "up", "screen=mictest toast=Mic_AGC_sets set13=5", 1, false },
+	{ "S mic test: Mic AGC holds the digital gain on FM", "dlmode:fm ok 7 3 " TL_BELOW_MIC
+	  "down down down down down ok long:back " MIC_TEST_OPEN,
+	  "up", "screen=mictest toast=Mic_AGC_sets set13=5", 1, false },
 #if CONFIG_TX_MIC_LIMITER && !CONFIG_MIC_AUTO
 	{ "S mic test: input starts at 0", "micin dlmode:dmr", MIC_TEST_OPEN,
 	  "screen=mictest shows=Mic_input shows=0 mic_input=0", 9, false },
@@ -2072,10 +2095,10 @@ static const flow_t flows[] = {
 	  "up", "screen=mictest mic_input=1 txapply_mic_input=1 set13=5", 1, false },
 	{ "S mic test: input gain survives reopening", "micin dlmode:dmr " MIC_TEST_OPEN,
 	  "down down back ok", "screen=mictest shows=-2 mic_input=-2 txapply_mic_input=-2", 4, false },
-	{ "S mic test: input gain stops at -7", "micin dlmode:dmr " MIC_TEST_OPEN,
-	  "down down down down down down down down", "screen=mictest mic_input=-7", 8, false },
-	{ "S mic test: input gain stops at +8", "micin dlmode:dmr " MIC_TEST_OPEN,
-	  "up up up up up up up up up", "screen=mictest mic_input=8", 9, false },
+	{ "S mic test: input gain stops at -3", "micin dlmode:dmr " MIC_TEST_OPEN,
+	  "down down down down down down down down", "screen=mictest mic_input=-3", 8, false },
+	{ "S mic test: input gain stops at +12", "micin dlmode:dmr " MIC_TEST_OPEN,
+	  "up up up up up up up up up up up up up", "screen=mictest mic_input=12", 13, false },
 #endif
 	{ "S mic test: refused while the radio is busy", "mictest:busy", MIC_TEST_OPEN,
 	  "screen=group focus=Mic_test toast=Not_now", 9, false },
@@ -2901,7 +2924,11 @@ static const flow_t flows_k[] = {
 	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
 	{ "K top key hold: OK last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
 	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+#if CONFIG_REPEATER_OPERATION
+	  "ok ok ok", "set47=0", 3, false },
+#else
 	  "ok", "set47=0", 1, false },
+#endif
 #else
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
@@ -2910,7 +2937,11 @@ static const flow_t flows_k[] = {
 	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
 	{ "K top key hold: OK last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
 	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+#if CONFIG_REPEATER_OPERATION
+	  "ok ok ok", "set47=0", 3, false },
+#else
 	  "ok", "set47=0", 1, false },
+#endif
 #endif
 	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
@@ -3021,6 +3052,17 @@ static const flow_t flows_k[] = {
 	  false },
 	// ADR 010 D1: Next / Previous talkgroup keys step ui_talk_step's list (the channel's TG 3100, then its RX group
 	// list: World 91, N.Amer 93, Mass 3125, TAC 310) and wrap; the channel's own is the default again
+#if CONFIG_REPEATER_OPERATION
+	{ "K Talkaround uses the repeater output", "dlpos:0", "talkaround",
+	  "freq=146940000 txfreq=146940000 toast=Talkaround shows=DIR", 1, false },
+	{ "K Repeater Reverse swaps the pair", "dlpos:0 talkaround", "long:reverse",
+	  "freq=146340000 txfreq=146940000 toast=Repeater_reverse shows=RVS", 1, false },
+	{ "K Reverse again restores the pair", "dlpos:0 reverse", "reverse",
+	  "freq=146940000 txfreq=146340000 toast=Repeater_frequencies_restored", 1, false },
+	{ "K Reverse refused on DMR", "", "reverse", "toast=Repeater_operation_unavailable", 1, false },
+	{ "K temporary repeater pair is not saved", "dlpos:0 reverse", "long:ok",
+	  "freq=146340000 txfreq=146940000 writes=0 toast=Nothing_to_save", 1, false },
+#endif
 	{ "K Next talkgroup", "", "tgnext", "talk=91 tgmanual=1 toast=Talking_to", 1, false },
 	{ "K Next talkgroup, long press", "", "long:tgnext", "talk=91", 1, false },
 	{ "K Next talkgroup again", "tgnext", "tgnext", "talk=93", 1, false },

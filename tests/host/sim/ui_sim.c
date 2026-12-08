@@ -557,7 +557,9 @@ static const hal_radio_t fm_rx_radio = { .fm_rx_level_max_db = 12, .fm_rx_level_
 // A board with a mic input step (the "micin" token), for Mic input auto's rows; "miclearn" gives it a learned step of
 // +2 and a speech level of -27 dBFS (ui_svc_stub.c's stand-in), "micfixed" turns Mic input auto off
 static void r_mic_input(int8_t steps) { (void)steps; }
-static const hal_radio_t mic_in_radio = { .mic_input = r_mic_input, .mic_input_db = 1 };
+static void r_fm_mic_gain(int8_t db) { (void)db; }
+static const hal_radio_t mic_in_radio = { .mic_input = r_mic_input, .mic_input_db = 1,
+					.fm_mic_gain = r_fm_mic_gain };
 void ui_svc_mic_auto_learn(int8_t step, int8_t avg_db);
 
 // The support info on About (docs/spec/support-info.md): an STM32F4, a small image to hash, a DMR and an RF chip
@@ -1866,6 +1868,9 @@ static void load_channel(void)
 	view.channel_number = codeplug_zone_at(&z, view.zone_pos);
 	codeplug_channel(view.channel_number, &ch_saved);
 	view.ch = ch_saved;
+#if CONFIG_REPEATER_OPERATION
+	view.repeater_operation = RADIO_REPEATER_NORMAL;
+#endif
 	view.power = ui_default_power();
 	view.temp = 0;
 #if CONFIG_YSF
@@ -2093,6 +2098,9 @@ void radio_req_clear_temporary(void)
 	if (view.vfo)
 		return;
 	view.ch = ch_saved;
+#if CONFIG_REPEATER_OPERATION
+	view.repeater_operation = RADIO_REPEATER_NORMAL;
+#endif
 	view.power = ui_default_power();
 	view.squelch = 5;
 	view.temp = 0;
@@ -2104,6 +2112,32 @@ void radio_req_clear_temporary(void)
 	default_target();
 	changed();
 }
+#if CONFIG_REPEATER_OPERATION
+void radio_req_repeater_operation(uint8_t operation)
+{
+	if (view.vfo || view.hotspot || view.scan || view.state == RS_TX || view.sat_session ||
+	    (operation != RADIO_REPEATER_NORMAL &&
+	     (view.ch.rx_only || ch_saved.rx_hz == ch_saved.tx_hz || !ch_saved.tx_hz ||
+	      view.ch.kind != CODEPLUG_KIND_NONE ||
+	      (ch_saved.mode != RADIO_MODE_FM &&
+	       (ch_saved.mode != RADIO_MODE_DMR || operation != RADIO_REPEATER_TALKAROUND))))) {
+		view.repeater_reply = RADIO_REPEATER_REFUSED;
+	} else {
+		view.repeater_operation = operation;
+		view.repeater_reply = operation;
+		view.ch.rx_hz = operation == RADIO_REPEATER_REVERSE ? ch_saved.tx_hz : ch_saved.rx_hz;
+		view.ch.tx_hz = operation == RADIO_REPEATER_NORMAL ? ch_saved.tx_hz : ch_saved.rx_hz;
+		view.ch.rx_tone = operation == RADIO_REPEATER_REVERSE ? ch_saved.tx_tone : ch_saved.rx_tone;
+		view.ch.tx_tone = operation == RADIO_REPEATER_REVERSE ||
+				  (operation == RADIO_REPEATER_TALKAROUND && ch_saved.rx_tone.type != TONE_NONE) ?
+				  ch_saved.rx_tone : ch_saved.tx_tone;
+		view.temporary = view.temp != 0 || operation != RADIO_REPEATER_NORMAL;
+	}
+	view.repeater_reply_seq++;
+	changed();
+}
+#endif
+
 // A setting that retunes ends dual watch on the selected channel, as the radio core does (radio-features.md 2.1): the
 // change is made there, and the UI starts the watch again
 static void sim_tune(int pane);
@@ -2646,7 +2680,19 @@ bool ui_svc_save_channel(void)
 	if (sim_hold())
 		return sim_held;
 	sim_rec.codeplug_writes++;
+#if CONFIG_REPEATER_OPERATION
+	channel_t previous = ch_saved;
+#endif
 	ch_saved = view.ch;
+#if CONFIG_REPEATER_OPERATION
+	if (view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		ch_saved.rx_hz = previous.rx_hz;
+		ch_saved.tx_hz = previous.tx_hz;
+		ch_saved.rx_tone = previous.rx_tone;
+		ch_saved.tx_tone = previous.tx_tone;
+		radio_req_clear_temporary();
+	}
+#endif
 	view.temp = 0;
 	view.temporary = false;
 	changed();
@@ -3465,6 +3511,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	parrot_sim_result = P25_CAL_OK;
 #endif
 	sim_caller_database = false;
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
 	sim_late[UI_SET_MIC_INPUT - UI_SET_RAM_COUNT] = 0;
@@ -3776,6 +3824,9 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "knobkey", ACT_KNOB_ZONE },		// a side key set to Knob: zones
 	{ "selkey", ACT_SELECTOR_TOGGLE },		// a side key set to Selector toggle
 	{ "satkey", ACT_SATELLITE },		// a side key set to Satellite
+#if CONFIG_REPEATER_OPERATION
+	{ "talkaround", ACT_TALKAROUND }, { "reverse", ACT_REPEATER_REVERSE },
+#endif
 	{ "tgnext", ACT_TG_NEXT }, { "tgprev", ACT_TG_PREV },	// side keys set to Next / Previous talkgroup
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
@@ -3883,7 +3934,8 @@ static bool on_map(uint8_t action, bool lng)
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
 	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
-	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV)
+	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV ||
+	    action == ACT_TALKAROUND || action == ACT_REPEATER_REVERSE)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -5627,6 +5679,15 @@ static bool run_token(char *t, char *err, size_t len)
 		view.power = (uint8_t)atoi(arg);
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {
+		unsigned count, factory;
+		if (sscanf(arg, "%u,%u", &count, &factory) != 2 || count == 0 ||
+		    count > sizeof power_names / sizeof power_names[0] || factory >= count)
+			return false;
+		board.power_count = (uint8_t)count;
+		board.power_default = (uint8_t)factory;
 		return true;
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)

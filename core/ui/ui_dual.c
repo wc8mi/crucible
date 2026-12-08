@@ -51,6 +51,9 @@ static uint32_t off_ms;		// the UI stopped the watch (the radio view may still s
 typedef struct {
 	bool valid;
 	bool vfo, temporary, am, vox_on;
+#if CONFIG_REPEATER_OPERATION
+	uint8_t repeater_operation;
+#endif
 	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;
@@ -301,6 +304,9 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->valid = true;
 	s->vfo = v->vfo;
 	s->temporary = v->temporary;
+#if CONFIG_REPEATER_OPERATION
+	s->repeater_operation = v->repeater_operation;
+#endif
 	s->am = v->am;
 	s->vox_on = v->vox_on;
 	s->zone_index = v->zone_index;
@@ -360,6 +366,9 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	if (s->vfo)
 		v->vfo_index = (uint8_t)ref[i].pos;
 	v->temporary = s->temporary;
+#if CONFIG_REPEATER_OPERATION
+	v->repeater_operation = s->repeater_operation;
+#endif
 	v->am = s->am;
 	v->vox_on = s->vox_on;
 	v->zone_index = s->zone_index;
