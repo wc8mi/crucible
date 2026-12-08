@@ -56,7 +56,7 @@ The implementation PRs below target `release/0.10.0`. Use the linked PRs and the
 | u160 | Separate fixes preserve clear DMR speech and limit false loss concealment from reordered burst labels. [#384](https://github.com/wc8mi/crucible/pull/384) · [#385](https://github.com/wc8mi/crucible/pull/385) | Repeater and simplex audio, C6000 control, and timing and loss comparisons. |
 | u161 | Split-frequency PTT restores FD6818 receive setup. [#386](https://github.com/wc8mi/crucible/pull/386) | Receive reacquisition and first reply on both RF setups and cross-band splits. |
 | u162 | Battery saver waits for receive-tone acquisition. [#387](https://github.com/wc8mi/crucible/pull/387) | Short calls, wrong-tone silence, acquisition, and receive current. |
-| u163 | Explicit view IDs preserve the released map, including `dmrip=48` and `roam_extra=49`. [#388](https://github.com/wc8mi/crucible/pull/388) | On-radio wire and USB-network HTTP checks. Legacy section 12 can truncate its survey lines in the 18-site fixture. The extension exposes sites 17 and 18. |
+| u163 | Explicit view IDs preserve the released map, including `dmrip=48` and `roam_extra=49`. [#388](https://github.com/wc8mi/crucible/pull/388) | The wire and USB-network HTTP checks passed. Legacy section 12 can truncate its survey lines in the 18-site fixture. The extension exposes sites 17 and 18. [Bench results](#bench-results) |
 | u164 | Hold the DMR TX reset bundle and reset attribution. [Recorded disposition](#u164--dmr-transmit-resets-under-serial-load) | Reproduce the reset with serial load or qualify a recurring unexplained restart. |
 | u165 | Keep current RF-B receive gain and FM squelch. [Recorded disposition](#u165--rf-b-dmr-receive-gain-and-vhf-fm-squelch) | Measured receive gain and a downstream VHF gating reproduction. |
 | u166 | Physical microphone mute during FM DTMF stays in draft and remains a 0.10.0 candidate pending the owner's bench test. [#390](https://github.com/wc8mi/crucible/pull/390) | Compare tone and mic leakage, including held-digit cleanup and route restoration. |
@@ -64,15 +64,37 @@ The implementation PRs below target `release/0.10.0`. Use the linked PRs and the
 | u168 | MD-UV380 installs bind confirmation to the selected wattage and write connection. The WebUSB backup candidate stays in draft. [#393](https://github.com/wc8mi/crucible/pull/393) · [#392](https://github.com/wc8mi/crucible/pull/392) | Check both power variants on hardware and verify backup and loader identification in Chromium on Windows and macOS. |
 | u169 | CSV preserves conventional P25 RX and TX NACs. The built-in-channel identity overlay is deferred. [#394](https://github.com/wc8mi/crucible/pull/394) | Establish identity provenance and check its consumers before changing the loader. |
 | u170 | Correct satellite Earth-rotation Doppler, expire stale GPS and host fixes, and bound APRS RF retry waits. [#395](https://github.com/wc8mi/crucible/pull/395) | Owner observation of a real pass and release timing. |
-| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. Talkaround/Reverse is deferred, and the existing temporary power display covers the upstream marker. [#396](https://github.com/wc8mi/crucible/pull/396) | Preserve stored key assignments and controller restrictions in a future Talkaround/Reverse change. |
+| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | Verify applied FM and DMR operation, Save, channel change, reboot, and the existing Back assignment on the bench. |
 | u172 | Guard the MD-9600 DMR mic gain write. Keep Crucible's shared Italian exclusions for maximal builds. [#397](https://github.com/wc8mi/crucible/pull/397) | Confirm physical gain, audio after restart, and the receive/transmit sequence. |
-| u173 | VFO Cancel and PTT during search restore both starting frequencies. Wider scan and FM Morse are deferred. [#399](https://github.com/wc8mi/crucible/pull/399) | Receive-only Cancel test on the radio. The related frequency work stays in [#149](https://github.com/wc8mi/crucible/pull/149). |
+| u173 | VFO Cancel and PTT during search restore both starting frequencies. Wider scan and FM Morse are deferred. [#399](https://github.com/wc8mi/crucible/pull/399) | Receive-only Cancel passed on the bench. The related frequency work stays in [#149](https://github.com/wc8mi/crucible/pull/149). |
 | u174 | Keep native and hotspot YSF identity and defer position sharing. [Recorded disposition](#u174--ysf-station-identity-and-position) | Separate position consent and gateway checks. |
 | u175 | Keep the LCD transfer and keypad handoff timing. [Recorded disposition](#u175--lcd-transfer-timing) | Qualify one indexed writer on the owner bench. |
 | u176 | Accept separate CDC FIFO overrides with 512-byte defaults. Hold the C-SKY image pin and the expanded modem overlay. [#400](https://github.com/wc8mi/crucible/pull/400) · [Recorded disposition](#u176--c-sky-image-cdc-buffers-and-dmr-storage) | First-party native image parity and a larger modem with ownership tests. |
 | u177 | Keep the diagnostic views, skip the compact Last Heard overlay, and defer digital speaker EQ. [Recorded disposition](#u177--rx-telemetry-last-heard-and-speaker-eq) | A reproduced diagnostic gap or layout defect, or an EQ candidate with playback qualification. |
 
 The GPS first-fix tone, live satellite marker, and generated GPS feature row from 0.9.1 are carried in #395. The 0.9.1 digital TX mic-meter fix is carried in #398. Its DM-36 repeater replay remains open. [GPS carry](https://github.com/wc8mi/crucible/pull/395) · [Mic-meter carry](https://github.com/wc8mi/crucible/pull/398) · [Repeater issue](https://github.com/wc8mi/crucible/pull/375)
+
+### Bench results
+
+- **u163**. The wire walk passed on the DM-32UV running 0.9.2 (view 6)
+  and the receive-only 0.10.0 MD-9600 at `64838c25` (view 7). Over the
+  MD-9600 USB network interface, all 50 HTTP sections resolved by name
+  and number, and section 50 returned HTTP 404. The initial macOS USB
+  network adapter registration succeeded with the console unlocked.
+  [Wire test update #408](https://github.com/wc8mi/crucible/pull/408)
+- **u168**. Chromium simulation downloaded the quick stock backup and
+  two bundles marked partial after a loader read and a canceled full
+  read. All three bundles reopened and matched their recorded part
+  sizes and hashes. Connected loader checks remain open.
+  [Draft #392](https://github.com/wc8mi/crucible/pull/392)
+- **u171**. With transmit blocked, both the MD-9600 and DM-32UV running
+  the draft refused Talkaround and Reverse and kept the original
+  frequency and tone pairs. The applied-operation and persistence tests
+  remain open. [Draft #401](https://github.com/wc8mi/crucible/pull/401)
+- **u173**. On the receive-only MD-9600, Cancel restored the original
+  VFO RX and TX frequencies after a scan step. The detour restored the
+  saved channel without writing to the settings journal.
+  [VFO scan fix #399](https://github.com/wc8mi/crucible/pull/399)
 
 ### u164 · DMR transmit resets under serial load
 
@@ -140,8 +162,8 @@ The `ac3f02b6e` tree passed the Tier III PDU and view tests, receive gain and se
 
 - [x] Confirm the source snapshots and recheck the RadioFoundry candidate PRs. RadioFoundry main remained at `a4b7d594f`. Fifteen further fork commits landed after the detailed review tip. The collector and both overlays reviewed under u177 kept the same file contents. [Reviewed fork tip to latest check](https://github.com/donttellmeimcute/DM32-nxdn-p25/compare/1294d99caac8c487b2aa6876a03a0cfa536a5ad4...0e9d40d5cba03ad2701903e884cd1584ade4031d)
 - [x] Split and independently review the selected Critical fixes, preserve source notices, and credit imported code.
-- [x] Verify the debug-link numbering, feature-off responses, and host readers offline. Track the pending physical and HTTP evidence under u163.
+- [x] Verify the debug-link numbering, feature-off responses, and host readers offline. The physical wire and HTTP checks also passed under u163.
 - [x] Record the reviewed Maybe dispositions. The Skip table remains as reviewed.
 - [x] Carry the landed 0.9.1 fixes and run the offline release checks. The `ac3f02b6e` release tree matches the tested head of #400. It passed 251 host suites, 91 codeplug checks, 1,348 flasher tests, and 134 firmware configurations on the six shipped boards. [Integrated release checks](https://github.com/wc8mi/crucible/pull/400)
-- [ ] Record owner results for the open bench, browser, and radio checks above. The DTMF and WebUSB candidates remain open drafts.
+- [ ] Record owner results for the open bench, browser, and radio checks above. The DTMF, WebUSB, and Talkaround/Reverse candidates remain open drafts.
 - [ ] Forward-merge the reviewed sync into 0.11.0, then into 0.12.0.
