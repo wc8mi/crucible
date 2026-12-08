@@ -216,7 +216,7 @@ export class FakeRadio {
 					: radio.board.original_backup ? [radio.board.original_backup.loader_interface, spi]
 						: ["@Internal Flash  /0x0800C000/01*016Kg,01*064Kg,07*128Kg"];
 				return { string1: radio.board.dfu_string1, manufacturer: "STMicroelectronics", product: "Digital Radio in USB mode",
-					serial: "SIMULATED", version: "2.0.0", interfaces };
+					serial: "SIMULATED", version: "2.0.0", primary: interfaces[0] };
 			},
 			async close() {},
 		};

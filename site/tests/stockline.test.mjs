@@ -167,23 +167,26 @@ const latch = () => {
 	return { promise, resolve };
 };
 
-for (const back of [false, true]) test(
-	`POWER: DFU cannot write after ${back ? "Back navigation" : "USB disconnect"}`, async () => {
-	let forward, connects = 0, confirms = 0;
+for (const interruption of ["USB disconnect", "Back navigation", "power change", null]) test(
+	`POWER: DFU ${interruption ? `rejects ${interruption} before writing` : "writes only the model and power confirmed by the user"}`, async () => {
+	let forward, connects = 0, done = 0;
+	const confirms = [];
 	const S = { task: "install", radio, board: {}, buildOptions: { POWER: "5w" },
 		firmware: { manifest: manifest("5w") }, forward: (btn) => { forward = btn; } };
-	const usb = { device: { opened: true }, close: async () => { usb.device.opened = false; } };
+	const usb = { mode: "bootloader", device: { opened: true }, close: async () => { usb.device.opened = false; } };
 	const planning = latch(), connecting = latch(), dropping = latch(), writes = [];
 	const panel = evaluate(ui(S, {
-		window: { confirm: () => { confirms++; return true; } },
+		window: { confirm: (key) => { confirms.push(key); return true; } },
 		logBox: () => ({ add: () => {} }), progressBar: () => ({}),
-		getKey: async () => ({}), connectBootloader: () => { connects++; return connecting.promise; },
-		stillOriginal: () => false, runsOriginal: () => false, onWindows: () => false, withPicture: (x) => x,
+		getKey: async () => ({}), connectDfu: () => { connects++; return connecting.promise; },
+		pendingWriteDfu: null, deviceKind: () => "bootloader", dfuSessionState: () => null, confirmDfuRestart: () => true,
+		dfuSessions: new WeakMap(), dfuRestartNeeded: new WeakSet(),
+		stillOriginal: () => false, onWindows: () => false, withPicture: (x) => x,
 		tOr: (key) => key, planTable: () => null, dropSerial: () => dropping.promise,
 		flashStarted: () => null, flashFinished: () => {}, flashMark: () => {},
-		errorText: (e) => e.message, helpLink: () => null, manualKitLine: () => null, loaderProgramMode: null,
+		errorText: (e) => e.message, helpLink: () => null, manualKitLine: () => null,
 		Dfu: class { constructor(transport) { this.transport = transport; } async run() { writes.push(this.transport); } },
-	}), "bootloaderPanel", proofCode, writeCode);
+	}), "bootloaderPanel", proofCode, ["function confirmDfuModel", "const KEY_STORE"], writeCode);
 	const noPlanYet = panel("install", () => planning.promise, () => {}, { task: "install" });
 	noPlanYet.isConnected = false;
 	const newStep = node("button");
@@ -191,7 +194,7 @@ for (const back of [false, true]) test(
 	planning.resolve({ erase: [], describe: () => [] });
 	await new Promise(setImmediate);
 	assert.equal(forward, newStep, "a late plan cannot publish Connect on a new step");
-	const out = panel("install", async () => ({ erase: [], describe: () => [] }), () => {}, { task: "install" });
+	const out = panel("install", async () => ({ erase: [], describe: () => [] }), () => { done++; }, { task: "install" });
 	await new Promise(setImmediate);
 	const connect = forward;
 	const selected = connect.onclick();
@@ -202,16 +205,18 @@ for (const back of [false, true]) test(
 	const write = forward;
 	const writing = write.onclick();
 	await write.onclick();
-	assert.equal(confirms, 1);
-	if (back) {
+	assert.deepEqual(confirms, ["flash.dfu.confirm_model", "flash.power.confirm"]);
+	if (interruption === "Back navigation") {
 		out.isConnected = false;
 		forward = newStep;
-	} else usb.device.opened = false;
+	} else if (interruption === "USB disconnect") usb.device.opened = false;
+	else if (interruption === "power change") S.buildOptions.POWER = "10w";
 	dropping.resolve();
 	await writing;
-	assert.deepEqual(writes, []);
-	if (back) assert.equal(forward, newStep, "a stale write cannot replace the new step’s action");
-	else assert.match(label(out), /flash.write.failed/);
+	assert.deepEqual(writes, interruption ? [] : [usb]);
+	assert.equal(done, interruption ? 0 : 1);
+	if (interruption === "Back navigation") assert.equal(forward, newStep, "a stale write cannot replace the new step’s action");
+	else if (interruption) assert.match(label(out), /flash.write.failed/);
 });
 
 for (const back of [false, true]) test(
@@ -270,4 +275,86 @@ for (const back of [false, true]) test(
 	assert.deepEqual(wrote, [stream]);
 	assert.match(label(out), /flash.f4.failed_bootloader/);
 	assert.doesNotMatch(label(out), /flash.f4.guard_restarted/);
+});
+
+for (const mode of ["open", "collapsed", "detached"]) test(
+	`DFU: replacing stock handles the confirmed connection for a ${mode} fallback`, async () => {
+	const S = { task: "update", radio, board: {}, firmware: { manifest: manifest("5w") } };
+	const fallback = node("details");
+	Object.defineProperties(fallback, {
+		children: { get: () => fallback.childNodes },
+		firstChild: { get: () => fallback.childNodes[0] },
+	});
+	let stockPicked, closed = 0, newConnectionClosed = 0;
+	const connection = { close: async () => { closed++; } };
+	fallback.addEventListener = (event, fn) => { assert.equal(event, "toggle"); fallback.toggle = fn; };
+	const app = evaluate(ui(S, {
+		h: (tag, attrs, ...children) => {
+			if (tag !== "details") return node(tag, attrs, ...children);
+			fallback.append(...children);
+			return fallback;
+		},
+		stubRoute: () => true,
+		next: () => {},
+		stubPanel: (_fallback, _next, _what, onStockPicked) => {
+			stockPicked = onStockPicked;
+			return node("section");
+		},
+		bootloaderPanel: () => node("section", {}, node("button", { onclick: () => app.setConnection(connection) }, "Connect")),
+	}), "({ writeView, releaseDfuWrite, setConnection: (tr) => { pendingWriteDfu = tr; }, closing: () => closingWriteDfu })",
+		["let pendingWriteDfu", "async function connectDfu"], ["function writeView()", "// The segments the loader writes"]);
+	app.writeView();
+	fallback.open = true;
+	fallback.toggle();
+	within(fallback).find((e) => e.tagName === "BUTTON").onclick();
+	fallback.open = mode !== "collapsed";
+	if (mode === "detached") {
+		fallback.isConnected = false;
+		app.releaseDfuWrite();
+		await app.closing();
+		app.setConnection({ close: async () => { newConnectionClosed++; } });
+	}
+	S.stock = { name: "second stock file" };
+	stockPicked();
+	await app.closing();
+	assert.equal(closed, 1);
+	assert.equal(newConnectionClosed, 0);
+	assert.equal(fallback.children.length, mode === "collapsed" ? 1 : 2);
+});
+
+test("F4: a stock file that finishes loading after Back leaves the new view’s stock and metadata alone", async () => {
+	const old = { name: "current stock file", info: {} }, vendorPick = { picked: old };
+	const key = new Uint8Array([1, 2, 3]), data = new Uint8Array(32);
+	const S = { task: "install", radio, board: { id: radio.flash.board }, stock: old, key, vendorPick, picked: old,
+		forward: () => {} };
+	const hash = latch();
+	const boards = [], diagnostics = [];
+	let pick, changed = 0;
+	const panel = evaluate(ui(S, {
+		logBox: () => ({}), progressBar: () => ({}),
+		codecMoves: () => true, savedKept: () => false, stockGivesCodec: () => true, stockFiles: () => [],
+		filePicker: (_label, _pattern, onPick) => { pick = onPick; return node("input"); },
+		fb: () => ({}), sha256: () => hash.promise,
+		openVendorFile: async (_name, bytes, _profiles, board) => {
+			boards.push(board);
+			return { best: { path: "old-pending.bin", data: bytes } };
+		},
+		describeVendorFile: () => [], analysisCandidate: () => null, pickProblem: () => null,
+		stockfw: { identify: async (_data, _profiles, board) => { boards.push(board); return {}; } },
+		diag: { note: (...args) => diagnostics.push(args), error: (...args) => diagnostics.push(args) },
+		crumbs: { filePicked: () => ["stock selection"] },
+	}), "stubPanel", ["async function pickedStock", "// A stock file for this radio"], stubCode);
+	const out = panel({ open: false }, () => {}, { task: "install" }, () => { changed++; });
+	const picking = pick({ name: "old pending file", data });
+	out.isConnected = false;
+	S.board = { id: "new-radio" };
+	hash.resolve("sha");
+	await picking;
+	assert.deepEqual(boards, [radio.flash.board, radio.flash.board]);
+	assert.deepEqual(diagnostics, []);
+	assert.equal(S.stock, old);
+	assert.equal(S.vendorPick, vendorPick);
+	assert.equal(S.picked, old);
+	assert.equal(S.key, key);
+	assert.equal(changed, 0);
 });

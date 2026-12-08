@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The web flasher's modules, checked against rfoundry (fixtures from site/tests/fixtures.py) and run end to end
 // against the simulated radio (fake.js). Run with site/tests/run.sh, or: node --test site/tests/
 
@@ -7,12 +8,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 
 import { fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
 import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
 import { verify, segments, ManifestError } from "../static/js/flasher/manifest.js";
-import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
+import { Dfu, NormalModeError, UnknownDfuModeError, WebUsbTransport, dfuMode, dfuRegion } from "../static/js/flasher/dfu.js";
 import { Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
 import { zip, unzip } from "../static/js/flasher/zip.js";
@@ -21,6 +23,7 @@ import * as explain from "../static/js/flasher/explain.js";
 import { pictureSrc } from "../static/js/flasher/radiotop.js";
 import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName, CODEPLUG_SPAN } from "../static/js/flasher/backup.js";
 import { targets, planInternal, planStock, codeplugSectors, writeCodeplug } from "../static/js/flasher/restore.js";
+import { Guard, deviceKind } from "../static/js/flasher/origbackup.js";
 import { Selection } from "../static/js/flasher/select.js";
 import { codecPresent, decideCodec, DecisionError } from "../static/js/flasher/decide.js";
 import { findKey, readBootKey } from "../static/js/flasher/bootkey.js";
@@ -1016,36 +1019,240 @@ test("a file picked as a backup that isn't one is named, so the restore says wha
 	assert.deepEqual(notBundle("firmware.bin", data, null), { kind: "other" });
 });
 
-// The radio switched on normally is a DFU device with the bootloader's IDs and strings; writing through it can erase
-// the bootloader. The transport refuses it before claiming the interface or sending any DFU request.
-test("WebUSB transport refuses the radio switched on normally", async () => {
-	const NORMAL = ["@Internal Flash   /0x08000000/03*016Kg", "@SPI Flash Memory /0x00000000/16*064Kg"];
-	const LOADER = ["@Internal Flash   /0x0800C000/01*016Kg,01*064Kg,07*128Kg", "@SPI Flash Memory /0x00000000/16*064Kg"];
-	const board = { dfu_ids: [0x0483, 0xDF11], dfu_layout: null };
-	assert.equal(normalMode(NORMAL, board), true);
-	assert.equal(normalMode(LOADER, board), false);
-	assert.equal(normalMode([undefined], board), false);
-	// a bootloader that showed the whole flash, not only the application area, is no normal mode
-	assert.equal(normalMode(["@Internal Flash  /0x08000000/03*016Kg,01*016Kg,01*064Kg,07*128Kg"], board), false);
-	assert.deepEqual(dfuRegion("@SPI Flash Memory /0x00000000/16*064Kg"), [0, 0x100000]);
-	const declared = { ...board, dfu_layout: "@Internal Flash /0x0800C000/01*016Kg,01*064Kg,07*128Kg" };
-	assert.equal(normalMode(LOADER, declared), false);
-	assert.equal(normalMode(["@Internal Flash /0x0800C000/01*016Kg"], declared), true);
-	const device = (names) => {
-		const calls = [];
-		const no = (what) => async () => { calls.push(what); return { status: "ok", data: new DataView(new ArrayBuffer(6)), bytesWritten: 0 }; };
-		return { calls, configuration: { interfaces: [{ interfaceNumber: 0, alternates: names.map((n) =>
-				({ interfaceClass: 0xFE, interfaceSubclass: 0x01, interfaceName: n })) }] },
-			open: async () => { calls.push("open"); }, close: async () => { calls.push("close"); },
-			selectConfiguration: no("selectConfiguration"), claimInterface: no("claimInterface"),
-			controlTransferOut: no("controlTransferOut"), controlTransferIn: no("controlTransferIn") };
+// A short stock layout, a full but unrecognized layout and a missing primary are distinct from loader evidence.
+const STOCK_DFU = "@Internal Flash   /0x08000000/03*016Kg";
+const LOADER_DFU = "@Internal Flash   /0x0800C000/01*016Kg,01*064Kg,07*128Kg";
+const SPI_DFU = "@SPI Flash Memory /0x00000000/16*064Kg";
+const dfuDevice = ({ primary = null, actual = LOADER_DFU, delayed = false, malformed = false, stalled = false,
+	string1 = "AnyRoad Technology" } = {}) => {
+	const calls = [];
+	const view = (bytes) => ({ status: "ok", data: new DataView(Uint8Array.from(bytes).buffer) });
+	const str = (name) => view([2 + name.length * 2, 3, ...name.split("").flatMap((c) => [c.charCodeAt(0), 0])]);
+	const cfg = [9, 2, 36, 0, 2, 2, 0, 0x80, 50, 9, 4, 0, 0, 0, 0xFF, 0, 0, 5,
+		9, 4, 2, 1, 0, 0xFE, 1, 2, 5, malformed ? 1 : 9, 4, 2, 0, 0, 0xFE, 1, 2, 4];
+	const other = { interfaceClass: 0xFF, interfaceSubclass: 0, alternateSetting: 0, interfaceName: LOADER_DFU };
+	const main = { interfaceClass: 0xFE, interfaceSubclass: 1, alternateSetting: 0, interfaceName: primary };
+	const spi = { ...main, alternateSetting: 1, interfaceName: SPI_DFU };
+	const configuration = { configurationValue: 2, interfaces: [{ interfaceNumber: 0, alternates: [other] },
+		{ interfaceNumber: 2, alternate: spi, alternates: [spi, main] }] };
+	const device = {
+		calls, vendorId: 0x0483, productId: 0xDF11, configuration, configurations: [{ configurationValue: 1 }, configuration],
+		opened: false, claimed: false,
+		async open() { this.opened = true; this.claimed = false; calls.push("open"); },
+		async close() { this.opened = false; calls.push("close"); },
+		async claimInterface(n) { this.claimed = true; calls.push(`claim ${n}`); },
+		async selectAlternateInterface(n, alt) { calls.push(`alternate ${n}/${alt}`); },
+		async controlTransferIn({ requestType, recipient, request, value, index }, len) {
+			if (requestType === "class") { calls.push("class"); return view(new Uint8Array(len)); }
+			assert.equal(recipient, "device");
+			assert.equal(request, 6);
+			calls.push(`descriptor ${value.toString(16)}`);
+			if (value === 0x0201 && stalled) return new Promise(() => {});
+			if (value === 0x0201) return view(cfg.slice(0, len));
+			assert.equal(index, 0x0409);
+			if (value === 0x0301 && string1) return str(string1);
+			if (value === 0x0304 && actual && (!delayed || this.claimed)) return str(actual);
+			if (value === 0x0305) return str(LOADER_DFU);
+			return { status: "stall" };
+		},
 	};
-	const normal = device(NORMAL);
-	await assert.rejects(WebUsbTransport.open(normal, board), NormalModeError);
+	return device;
+};
+
+test("WebUSB classifies only selected DFU alternate zero and retries missing evidence after claim", async () => {
+	const profile = fb.boards.md9600;
+	assert.equal(dfuMode(STOCK_DFU, profile), "original");
+	assert.equal(dfuMode(LOADER_DFU, profile), "bootloader");
+	assert.equal(dfuMode(SPI_DFU, profile), null);
+	assert.equal(dfuMode("@Internal Flash /0x0800C000/01*016Kg", profile), null);
+	assert.deepEqual(dfuRegion(SPI_DFU), [0, 0x100000]);
+
+	const normal = dfuDevice({ primary: STOCK_DFU });
+	await assert.rejects(WebUsbTransport.open(normal, profile), NormalModeError);
 	assert.deepEqual(normal.calls, ["open", "close"]);
-	const loader = device(LOADER);
-	await WebUsbTransport.open(loader, board);
-	assert.deepEqual(loader.calls, ["open", "claimInterface"]);
+	const stock = dfuDevice({ actual: STOCK_DFU, delayed: true });
+	await assert.rejects(WebUsbTransport.open(stock, profile), NormalModeError);
+	assert.ok(stock.calls.includes("claim 2"));
+	assert.ok(!stock.calls.includes("class"));
+	for (const device of [dfuDevice({ primary: LOADER_DFU }), dfuDevice(), dfuDevice({ delayed: true })]) {
+		const transport = await WebUsbTransport.open(device, profile);
+		assert.equal(transport.intf, 2);
+		assert.equal(transport.mode, "bootloader");
+		assert.equal((await transport.fingerprint()).primary, LOADER_DFU);
+		assert.ok(device.calls.includes("alternate 2/0"));
+		assert.ok(!device.calls.includes("class"));
+		assert.ok(!device.calls.includes("descriptor 305"), "never probes the unrelated or SPI alternate");
+	}
+	for (const device of [dfuDevice({ actual: null }), dfuDevice({ malformed: true }), dfuDevice({ stalled: true })]) {
+		await assert.rejects(WebUsbTransport.open(device, profile, { timeoutMs: 15 }), UnknownDfuModeError);
+		assert.ok(!device.opened);
+		assert.ok(!device.calls.includes("class"));
+	}
+	// The exact loader is known for some boards only. A complete internal-flash layout still establishes mode.
+	const generic = fb.boards.mduv380;
+	assert.equal(dfuMode(LOADER_DFU, generic), "bootloader");
+	assert.equal(dfuMode("@Internal Flash /0x08000000/03*016Kg,01*016Kg,01*064Kg,07*128Kg", generic), "bootloader");
+	assert.equal(dfuMode("@Internal Flash /0x0800C000/01*016Kg", generic), null);
+	assert.equal(dfuMode(LOADER_DFU + ",bad", generic), null);
+});
+
+test("Version, Backup and Write reach DFU class traffic only for a confirmed model in the intended mode", async () => {
+	const source = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const fn = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
+	const page = async (device, selected, confirm, action, beforeWrite = null, { sessions = new WeakMap(), needsRestart = new WeakSet(), backupOk = false, didRestart = true, writeOk = true } = {}) => {
+		const buttons = new Map(), confirms = [];
+		const S = { board: fb.boards[selected], radio: { name: selected, flash: { bootloader: [] } }, fakeRadio: null,
+			forward: (btn) => { S.action = btn; }, data: { site: {} } };
+		const noop = () => {};
+		const h = (tag, attrs) => {
+			if (tag === "a") device.calls.push(attrs.href);
+			return { isConnected: true, childNodes: [], append: noop, replaceChildren: noop };
+		};
+		const call = (tr) => tr.in(3, 6);
+		const env = { S, h, buildOptions: () => [], deviceKind, Guard, BOOTLOADER: "bootloader", dfuSessions: sessions, dfuRestartNeeded: needsRestart,
+			t: (key, args) => args?.radio ?? key, tOr: (key) => key, HOME: "/", UnknownDfuModeError,
+			notice: h, errorNotice: h, diag: { note: noop }, errorText: () => "", onWindows: () => false,
+			progressBar: () => ({ el: h(), set: noop }), logBox: () => ({ el: h(), add: noop }),
+			withPicture: h, planTable: h, getKey: noop, manualKitLine: h, helpLink: h, stillOriginal: () => false,
+			button: (key, click) => { const btn = { click }; buttons.set(key, btn); return btn; },
+			connectDfu: (board, opts) => WebUsbTransport.open(device, board, opts),
+			window: { confirm: (prompt) => {
+				confirms.push(prompt);
+				return prompt === "flash.dfu.confirm_restart" ? didRestart : confirm;
+			} },
+			readDfuInfo: async (tr) => { await call(tr); return { version: null }; },
+			choiceFor: () => null, spiSeconds: () => 1, AbortController,
+			readOriginal: async (tr) => {
+				await call(tr);
+				if (backupOk) return { programMode: true, parts: [] };
+				throw new Error("USB failure after class mode may have changed");
+			},
+			Dfu: class {
+				constructor(tr) { this.tr = tr; }
+				async run(_plan, _key, _progress, { programMode }) {
+					device.calls.push(programMode ? "write from program" : "write from idle");
+					await call(this.tr);
+					if (!writeOk) throw new Error("loader timed out during write");
+				}
+			},
+			dropSerial: noop, flashStarted: () => null, flashMark: noop, flashFinished: noop };
+		const app = runInNewContext([
+			fn("const powerOption", "// connections (real or simulated)"),
+			fn("let pendingWriteDfu", "async function connectDfu"),
+			fn("function confirmDfuModel", "const KEY_STORE"),
+			fn("function originalVersionPanel", "// Loader and stock program mode"),
+			fn("function dfuDisconnected", "function enterSimDfu"),
+			fn("function dfuSessionState", "// A board with [flash.original_backup]"),
+			fn("function originalBackupPanel", "const stillOriginal"),
+			fn("function bootloaderPanel", "function writeView"),
+			"({ originalVersionPanel, originalBackupPanel, bootloaderPanel, releaseDfuWrite, dfuDisconnected })",
+		].join("\n"), env);
+		if (action === "version") {
+			app.originalVersionPanel();
+			await buttons.get("flash.orig.read").click();
+		} else if (action === "backup") {
+			app.originalBackupPanel();
+			await buttons.get("flash.origbackup.run").click();
+		} else {
+			app.bootloaderPanel("Write", async () => ({ erase: [], describe: () => [] }), noop, {});
+			await new Promise(setImmediate);
+			await buttons.get("flash.write.connect").click();
+			await beforeWrite?.(device, S, app.releaseDfuWrite, app.dfuDisconnected);
+			if (S.action === buttons.get("flash.write.go")) await S.action.click();
+		}
+		return confirms;
+	};
+
+	for (const action of ["version", "backup", "write"]) {
+		const unknown = dfuDevice({ actual: null });
+		assert.deepEqual(await page(unknown, "md9600", true, action), []);
+		assert.ok(!unknown.calls.includes("class"), action);
+		if (action === "write") assert.ok(unknown.calls.includes("/docs/user/02-installing.html#advanced-rfoundry-on-the-command-line"));
+	}
+	for (const action of ["version", "backup"]) {
+		const stock = dfuDevice({ actual: STOCK_DFU, delayed: true });
+		assert.deepEqual(await page(stock, "md9600", false, action), ["md9600"]);
+		assert.ok(!stock.calls.includes("class"), action);
+		assert.deepEqual(await page(stock, "md9600", true, action), ["md9600"]);
+		assert.ok(stock.calls.includes("class"), action);
+	}
+	for (const selected of ["dm1701", "md9600"]) {
+		// The other radio's loader would look exactly like this selected profile. Declining must never get to Write.
+		const wronglySelected = dfuDevice();
+		assert.deepEqual(await page(wronglySelected, selected, false, "write"), [selected]);
+		assert.ok(!wronglySelected.calls.includes("class"));
+		const correct = dfuDevice();
+		assert.deepEqual(await page(correct, selected, true, "write"), [selected]);
+		assert.ok(correct.calls.includes("class"));
+	}
+	const wronglySelected = dfuDevice();
+	assert.deepEqual(await page(wronglySelected, "md9600", false, "backup"), ["md9600"]);
+	assert.ok(!wronglySelected.calls.includes("class"));
+	const loaderVersion = dfuDevice();
+	assert.deepEqual(await page(loaderVersion, "md9600", true, "version"), []);
+	assert.ok(!loaderVersion.calls.includes("class"));
+	for (const change of [(usb) => { usb.opened = false; }, (_, S) => { S.firmware = {}; }, (_, S) => { S.radio = {}; }]) {
+		const changed = dfuDevice();
+		await page(changed, "md9600", true, "write", change);
+		assert.ok(!changed.calls.includes("class"));
+	}
+	const abandoned = dfuDevice();
+	await page(abandoned, "md9600", true, "write", async (_usb, _state, leave) => leave());
+	assert.ok(!abandoned.opened);
+	assert.ok(!abandoned.calls.includes("class"));
+	await page(abandoned, "md9600", true, "write");
+	assert.ok(abandoned.calls.includes("class"));
+
+	const session = { sessions: new WeakMap(), backupOk: true };
+	const handedOff = dfuDevice();
+	await page(handedOff, "md9600", true, "backup", null, session);
+	assert.equal(handedOff.calls.filter((c) => c === "class").length, 1);
+	await page(handedOff, "md9600", true, "backup", null, session);
+	assert.equal(handedOff.calls.filter((c) => c === "class").length, 1, "repeat backup needs a fresh loader");
+	await page(handedOff, "md9600", true, "write", null, session);
+	assert.ok(handedOff.calls.includes("write from program"));
+
+	const failed = dfuDevice();
+	const failedSession = { sessions: new WeakMap(), needsRestart: new WeakSet(), didRestart: false };
+	await page(failed, "md9600", true, "backup", null, failedSession);
+	await page(failed, "md9600", true, "backup", null, failedSession);
+	await page(failed, "md9600", true, "write", null, failedSession);
+	assert.equal(failed.calls.filter((c) => c === "class").length, 1, "failed transfer invalidates retries on the same loader");
+	const stockSession = { sessions: new WeakMap(), needsRestart: new WeakSet() };
+	const failedStock = dfuDevice({ actual: STOCK_DFU });
+	await page(failedStock, "md9600", true, "backup", null, stockSession);
+	await page(failedStock, "md9600", true, "backup", null, stockSession);
+	await page(failedStock, "md9600", true, "version", null, stockSession);
+	assert.equal(failedStock.calls.filter((c) => c === "class").length, 1, "stock backup failures also invalidate read retries");
+
+	const failedWrite = dfuDevice();
+	const afterWrite = { sessions: new WeakMap(), needsRestart: new WeakSet(), writeOk: false, didRestart: false };
+	await page(failedWrite, "md9600", true, "write", null, afterWrite);
+	assert.ok(failedWrite.calls.includes("class"));
+	const usbOnly = dfuDevice();
+	assert.deepEqual(await page(usbOnly, "md9600", true, "write", null, afterWrite),
+		["md9600", "flash.dfu.confirm_restart"]);
+	assert.ok(!usbOnly.calls.includes("class"), "a failed write requires restart even when reporting is off");
+
+	const lost = dfuDevice();
+	const inFlight = { sessions: new WeakMap([[lost, { mode: "uncertain", board: fb.boards.md9600 }]]),
+		needsRestart: new WeakSet(), didRestart: false };
+	await page(lost, "md9600", true, "write", (device, _S, _leave, disconnect) => {
+		device.opened = false;
+		disconnect({ device });
+	}, inFlight);
+	const reconnected = dfuDevice();
+	assert.deepEqual(await page(reconnected, "md9600", true, "write", null, inFlight),
+		["md9600", "flash.dfu.confirm_restart"]);
+	assert.ok(!reconnected.calls.includes("class"), "disconnect retains an in-flight uncertainty across USB objects");
+
+	const fresh = dfuDevice();
+	assert.deepEqual(await page(fresh, "md9600", true, "write", null, failedSession), ["md9600", "flash.dfu.confirm_restart"]);
+	assert.ok(!fresh.calls.includes("class"), "USB-only reconnect does not reset the powered loader");
+	assert.deepEqual(await page(fresh, "md9600", true, "write", null, { ...failedSession, didRestart: true }),
+		["md9600", "flash.dfu.confirm_restart"]);
+	assert.ok(fresh.calls.includes("write from idle"));
+
 });
 
 // A radio quiet for a few seconds mid-backup (it read 45% of a 17 MB backup, then went silent) is asked again with
