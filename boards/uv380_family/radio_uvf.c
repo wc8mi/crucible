@@ -88,7 +88,7 @@ static struct {
 	bool asleep;			// rx_sleep(true): receiver off
 	volatile bool afsk;		// APRS AFSK running (afsk_uvf.c): the TIM6 interrupt owns I2C3
 	bool inject;			// FM TX audio from the MCU (fm_tx_inject) instead of the microphone
-	volatile int8_t mic_offset_db;	// hal_radio_t.mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
+	volatile int8_t mic_offset_db, fm_mic_offset_db;	// taken at the next TX start, or at DMR entry
 
 	// DMR per-burst keying (shared with the modem ISRs)
 	volatile bool dmr_armed;	// tx() in DMR mode: TX frequency and drive known
@@ -126,10 +126,10 @@ static uint8_t dmr_mic_gain(void)
 	return hrc6000_mic_gain(hrc_mic_gain_steps(DMR_MIC_LEVEL, mic_input_steps), r.mic_offset_db);
 }
 
-// FM's: the same, on FM_MIC_GAIN
+// FM uses its own baseline and the manual offset, independent of DMR Mic AGC
 static uint8_t fm_mic_gain(void)
 {
-	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), r.mic_offset_db);
+	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), r.fm_mic_offset_db);
 }
 
 static I2C_HandleTypeDef i2c3;
@@ -927,7 +927,7 @@ static void inject_stop(void)
 	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
 	}
-	count(hrc_set_mic_gain(&r.modem, hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db)));	// at the user's level
+	count(hrc_set_mic_gain(&r.modem, fm_mic_gain()));	// at the user's level
 }
 
 bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
@@ -960,8 +960,6 @@ static void inject_stop(void)
 // oscillator, so receive and transmit move together (uvf_ref_trimmed)
 static volatile int16_t trim_ppb;
 
-#if CONFIG_REF_TRIM
-// Taken at the next tune, so the RF chips' bus stays the radio task's: true asks the core for one
 // The mic ADC gain (4:0xE4) on the mode's level: now in DMR mode or during an FM transmission, else at dmr_enter or
 // the next FM transmission (leaving FM TX always passes through dmr_enter)
 static void mic_input(int8_t steps)
@@ -977,6 +975,8 @@ static void mic_input(int8_t steps)
 #endif
 }
 
+#if CONFIG_REF_TRIM
+// The next tune applies the trim in the radio task.
 static bool ref_trim(int16_t ppb)
 {
 	trim_ppb = ppb;
@@ -1400,14 +1400,18 @@ static void rx_sleep(bool sleep)
 	}
 }
 
-// SFR only (hal_radio_t.dmr_direct_query): rf_key asks at each burst whether it may key straight from RX
-// Settings > Mic gain as a dB offset (hal_radio_t.mic_gain): only stored, since any task may call; the next FM TX
-// start, DMR entry or DMR TX start writes 0xE4 with it
+// The next DMR entry or TX start writes the stored offset to the modem.
 static void mic_gain(int8_t db)
 {
 	r.mic_offset_db = db;
 }
 
+static void set_fm_mic_gain(int8_t db)
+{
+	r.fm_mic_offset_db = db;
+}
+
+// SFR only: rf_key asks at each burst whether it may key straight from RX.
 static void dmr_direct_query(bool (*sfr_repeats)(void))
 {
 	r.sfr_repeats = sfr_repeats;
@@ -1462,14 +1466,15 @@ const hal_radio_t uvf_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 	.ref_trim_hz = ref_trim_hz,
+#endif
 	.mic_input = mic_input,
 	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
-#endif
 	.dmr_direct_query = dmr_direct_query,
 	.dmr_keying = dmr_keying,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.mic_gain = mic_gain,
+	.fm_mic_gain = set_fm_mic_gain,
 };
 
 void uvf_radio_diag(uvf_radio_diag_t *d)

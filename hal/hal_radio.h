@@ -17,9 +17,10 @@ typedef enum {
 	RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17, RADIO_MODE_DSTAR
 } radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
-// hal_radio_t.mic_input's range, chip steps either side of the board's level
+// hal_radio_t.mic_input's hardware range and Crucible's default, relative to the board's original level.
 #define HAL_MIC_INPUT_MIN	(-7)
 #define HAL_MIC_INPUT_MAX	8
+#define HAL_MIC_INPUT_DEFAULT	(-4)
 
 typedef struct {
 	uint32_t power;		// mean square with DC removed
@@ -136,11 +137,12 @@ typedef struct {
 	// receiver's readings tells a carrier from an empty channel in AM, with its own scale and receiver gain taken into
 	// account. False: out of band or the board can't. NULL = no AM on this radio
 	bool (*rx_am)(uint32_t hz, radio_bw_t bw);
-	// Optional: the microphone gain of FM and DMR transmissions, db relative to the board's own levels (the Mic gain
-	// setting, -10..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
-	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
-	// vocoder and FM stays as it is
+	// Optional: DMR microphone gain in dB relative to the board's own level (core/radio/mic_gain.h).
+	// Store it for the next transmission, so any task may call it. NULL: DMR scales the PCM before the vocoder.
 	void (*mic_gain)(int8_t db);
+	// Optional: FM microphone gain in dB relative to the board's own level. Store it for the next transmission.
+	// Uses the manual Mic gain setting even while the vocoder's Mic AGC is enabled. NULL: FM has no Mic gain control.
+	void (*fm_mic_gain)(int8_t db);
 	// Optional: apply a digital microphone gain offset immediately, for P25 TX and local PCM diagnostics in receive.
 	// Uses the digital TX reference and leaves mic_gain's stored offset alone. Supply this hook if mic_gain's
 	// offset would also affect P25 TX. P25 applies manual gain in software when this hook is NULL. Radio task only.

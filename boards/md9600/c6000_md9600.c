@@ -82,7 +82,7 @@ static hrc_bus_t modem_bus;
 static hrc_t modem;
 static md9600_c6000_diag_t diag;
 static uint32_t tuned_hz;
-static volatile int8_t mic_offset_db;	// md9600_c6000_mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
+static volatile int8_t mic_offset_db, fm_mic_offset_db;	// taken at the next TX start, or at DMR entry
 
 // The DMR mic level: the board's level moved by Mic input (Crucible's, in register steps), then by Mic gain (3 dB a
 // step; at its middle while the vocoder's Mic AGC is on, mic_gain.c), clamped to the register's range
@@ -94,7 +94,7 @@ static uint8_t dmr_mic_gain(void)
 // FM's: the same, on FM_MIC_GAIN
 static uint8_t fm_mic_gain(void)
 {
-	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), mic_offset_db);
+	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), fm_mic_offset_db);
 }
 
 static void count(bool ok)
@@ -378,7 +378,7 @@ static void inject_stop(void)
 	uint8_t e0;
 	if (fm_tx && hrc_read(&modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
-		count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(FM_MIC_GAIN, mic_offset_db)));	// at the user's level
+		count(hrc_set_mic_gain(&modem, fm_mic_gain()));	// at the user's level
 	}
 }
 
@@ -530,6 +530,11 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 void md9600_c6000_mic_gain(int8_t db)
 {
 	mic_offset_db = db;
+}
+
+void md9600_c6000_fm_mic_gain(int8_t db)
+{
+	fm_mic_offset_db = db;
 }
 
 #if CONFIG_MD9600_DMR_TX

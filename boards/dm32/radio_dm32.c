@@ -557,7 +557,18 @@ static void css_words(bool dcs)
 	}
 }
 
-static int8_t mic_input_steps;	// the Mic input step, dB on the mode's level: MIC_GAIN_DIGITAL_DB or _FM_DB (radio task)
+static int8_t mic_input_steps;	// the Mic input step, dB on the mode's level (radio task)
+static volatile int8_t fm_mic_offset_db;
+
+static uint8_t fm_mic_gain(void)
+{
+	return hrc7000_mic_db(MIC_GAIN_FM_DB, mic_input_steps + fm_mic_offset_db);
+}
+
+static void set_fm_mic_gain(int8_t db)
+{
+	fm_mic_offset_db = db;
+}
 
 static void set_mode(radio_mode_t m)
 {
@@ -582,8 +593,8 @@ static void set_mode(radio_mode_t m)
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
 		hrc7000_fm_idle(&modem);
-		// FM's level back, with the Mic input step: the FM mic path and VOX take 11 dB at step 0
-		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(MIC_GAIN_FM_DB, mic_input_steps));
+		// Restore the FM mic level after DMR's mode table.
+		hrc7000_set_mic_gain(&modem, fm_mic_gain());
 		mode = RADIO_MODE_FM;
 		if (BOARD_FM_AF_GATED) {
 			fm_af_ready = true;
@@ -763,6 +774,7 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 		tx_wide = bw == RADIO_BW_25K;
 		hrc7000_set_subtone(&modem, true, c7_tone(tone != NULL ? tone->type : TONE_NONE),
 			tone != NULL ? tone->value : 0);	// before FM_PTT: the modem takes the DCS code then
+		hrc7000_set_mic_gain(&modem, fm_mic_gain());
 		hrc7000_fm_tx(&modem, tx_wide);
 		if (!BOARD_PATH_PIN_BY_MODE) {
 			hrc_pin_write(PIN_MIC_PATH, true);
@@ -1241,7 +1253,7 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 static void mic_input(int8_t steps)
 {
 	mic_input_steps = steps;
-	hrc7000_set_mic_gain(&modem, hrc7000_mic_db(mode == RADIO_MODE_DMR ? MIC_GAIN_DIGITAL_DB : MIC_GAIN_FM_DB, steps));
+	hrc7000_set_mic_gain(&modem, mode == RADIO_MODE_DMR ? hrc7000_mic_db(MIC_GAIN_DIGITAL_DB, steps) : fm_mic_gain());
 }
 
 // Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured
@@ -1275,6 +1287,7 @@ const hal_radio_t dm32_radio = {
 #endif
 	.mic_pcm_db = MIC_PCM_DB,
 	.mic_input = mic_input,
+	.fm_mic_gain = set_fm_mic_gain,
 	.mic_input_db = 1,
 	// FM transmit takes the codec ADC as its input, so the mic PCM meter sees what goes on air (untested on the radio)
 	.fm_mic_level = HRC_FM_MIC_LEVEL,

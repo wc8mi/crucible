@@ -6069,6 +6069,7 @@ uint32_t hal_millis(void) { return now; }
 uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+void radio_get_channel_profile(channel_t *ch) { *ch = sm.view.ch; }
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
@@ -11554,6 +11555,12 @@ static void test_tx_level_manual(void)
 	CHECK(p25VoiceTxTarget() == want_p25);
 #endif
 #if CONFIG_TX_MIC_LIMITER
+	CHECK(ui_svc_setting_get(UI_SET_MIC_INPUT) == 0);
+	ui_svc_apply(UI_SET_MIC_INPUT, 0);
+	CHECK(mic_input_steps == -4);
+	tx_level_set(UI_SET_MIC_INPUT, 1);
+	CHECK(SETTINGS_FIELD(mic_input) == -3 && mic_input_steps == -3);
+	tx_level_set(UI_SET_MIC_INPUT, 0);
 	CHECK(ambeVoiceTxTarget(AMBE_TX_DMR) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-33)));
 	CHECK(ambeVoiceTxTarget(AMBE_TX_NXDN) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-22)));
 	CHECK(ambeVoiceTxTarget(AMBE_TX_YSF) == tx_level_choice_rms(TX_LEVEL_CHOICE_OF_DBFS(-17)));
