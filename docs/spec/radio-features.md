@@ -543,7 +543,8 @@ when the transmission starts.
 
 **Mic test (`CONFIG_MIC_TEST`).** Settings > Talk & listen > Mic test meters the microphone with the transmitter
 off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
-(`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). It is refused
+(`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). Local
+capture uses the board's digital-voice mic route. It is refused
 while PTT is held, a transmission runs, or the hotspot, the bench or the parrot holds the radio. On exit (Back, the
 power key, a debug link detour) it stops the stream and tunes the channel back. While it is open, microphone
 adjustments and volume and power requests pass. After eight polls without a block, the meter reports no audio.

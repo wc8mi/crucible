@@ -900,7 +900,9 @@ static void speaker_source(void)
 	if (!transmitting) {
 		bool mic = r.path_pin;
 #if CONFIG_MIC_TEST || CONFIG_P25_PARROT
-		mic = mic && !pcm_mic_local;
+		// Force the digital mic only when the path pin follows the speaker source. A mode-controlled pin already
+		// selects the digital mic in DMR, the mode used for local capture.
+		mic = mic && (BOARD_PATH_PIN_BY_MODE || !pcm_mic_local);
 #endif
 		hrc_pin_write(PIN_MIC_PATH, mic);
 	}
