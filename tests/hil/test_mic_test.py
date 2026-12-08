@@ -33,11 +33,11 @@ def _open(radio):
     """Settings > Talk & listen, then Down until the focused row is Mic test (OK is never pressed on another row)"""
     radio.go_home()
     for k in ("ok", "7", "3"):
-        radio.press(k)
+        radio.press(k, settle=0.4)
     for _ in range(40):
         if radio.view(["link"]).get("ui.row") == ROW:
             break
-        radio.press("down")
+        radio.press("down", settle=0.4)
     else:
         radio.go_home()
         skip("state", f"no '{ROW}' row in Talk & listen (a translated UI?)")
