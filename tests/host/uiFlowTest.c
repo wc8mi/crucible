@@ -2918,7 +2918,11 @@ static const flow_t flows_k[] = {
 	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
 	{ "K top key hold: OK last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
 	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+#if CONFIG_REPEATER_OPERATION
+	  "ok ok ok", "set47=0", 3, false },
+#else
 	  "ok", "set47=0", 1, false },
+#endif
 #else
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
@@ -2927,7 +2931,11 @@ static const flow_t flows_k[] = {
 	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
 	{ "K top key hold: OK last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
 	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK,
+#if CONFIG_REPEATER_OPERATION
+	  "ok ok ok", "set47=0", 3, false },
+#else
 	  "ok", "set47=0", 1, false },
+#endif
 #endif
 	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
@@ -3038,6 +3046,17 @@ static const flow_t flows_k[] = {
 	  false },
 	// ADR 010 D1: Next / Previous talkgroup keys step ui_talk_step's list (the channel's TG 3100, then its RX group
 	// list: World 91, N.Amer 93, Mass 3125, TAC 310) and wrap; the channel's own is the default again
+#if CONFIG_REPEATER_OPERATION
+	{ "K Talkaround uses the repeater output", "dlpos:0", "talkaround",
+	  "freq=146940000 txfreq=146940000 toast=Talkaround shows=DIR", 1, false },
+	{ "K Repeater Reverse swaps the pair", "dlpos:0 talkaround", "long:reverse",
+	  "freq=146340000 txfreq=146940000 toast=Repeater_reverse shows=RVS", 1, false },
+	{ "K Reverse again restores the pair", "dlpos:0 reverse", "reverse",
+	  "freq=146940000 txfreq=146340000 toast=Repeater_frequencies_restored", 1, false },
+	{ "K Reverse refused on DMR", "", "reverse", "toast=Repeater_operation_unavailable", 1, false },
+	{ "K temporary repeater pair is not saved", "dlpos:0 reverse", "long:ok",
+	  "freq=146340000 txfreq=146940000 writes=0 toast=Nothing_to_save", 1, false },
+#endif
 	{ "K Next talkgroup", "", "tgnext", "talk=91 tgmanual=1 toast=Talking_to", 1, false },
 	{ "K Next talkgroup, long press", "", "long:tgnext", "talk=91", 1, false },
 	{ "K Next talkgroup again", "tgnext", "tgnext", "talk=93", 1, false },

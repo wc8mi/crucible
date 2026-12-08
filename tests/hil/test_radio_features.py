@@ -313,6 +313,33 @@ def test_volume_op(radio):
         wait_features(radio, lambda v: v.get("volume.step") == str(old), 1.0, "the old step back")
 
 
+@pytest.mark.feature("repeater_operation")
+def test_repeater_operation_tx_gate(radio):
+    """Under the harness's TX block, neither key changes the saved FM repeater pair."""
+    on_channel(radio, 1)
+    sections = ["core", "channel"]
+    v = radio.link.view(sections)
+    if "ch.repeater_operation" not in v:
+        skip("not_built", "built without CONFIG_REPEATER_OPERATION")
+    if v.get("txlim") != "block":
+        skip("not_built", "the test TX gate is unavailable")
+    feature_view = features(radio)
+    if v["state"] not in ("idle", "rx") or feature_view.get("scan") != "off":
+        skip("state", "stop scanning and transmission before the test")
+    if (v["ch.mode"] != "fm" or v["ch.kind"] != "0" or v["ch.rx_only"] != "0"
+            or v["ch.tx_hz"] in ("0", v["ch.rx_hz"]) or v["ch.repeater_operation"] != "0"):
+        skip("state", "select a saved conventional FM repeater channel with its original pair")
+    keys = ("ch.repeater_operation", "ch.rx_hz", "ch.tx_hz", "ch.rx_tone", "ch.tx_tone")
+    for action in ("talkaround", "repeater_reverse"):
+        reply_seq = v["ch.repeater_reply_seq"]
+        radio.press(action)
+        after = radio.wait_for(lambda values: values["ch.repeater_reply_seq"] != reply_seq,
+                               sections=sections, what=f"{action} acknowledgment")
+        assert after["ch.repeater_reply"] == "3", after
+        assert tuple(after[k] for k in keys) == tuple(v[k] for k in keys), after
+        v = after
+
+
 @pytest.mark.feature("scan")
 def test_zone_scan_cancel(radio):
     need_scan(radio)

@@ -34,6 +34,20 @@ The radio does not save a channel without a name or with a receive frequency out
 To write a name, push the number keys as on a telephone. Push **#** to change between ABC, 123 and abc. **Back**
 deletes a character. A name has up to 16 characters.
 
+## Talkaround and repeater reverse
+<!-- requires: REPEATER_OPERATION -->
+
+Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](settings.md#keys). Stop scan or dual watch
+before you use either function.
+
+On a saved FM or conventional DMR repeater channel, **Talkaround** transmits on the receive frequency. Nearby
+stations can hear you directly. On a saved FM repeater channel, **Repeater reverse** swaps the receive and
+transmit frequencies and tones.
+
+Home shows **DIR** or **RVS** when there is room. Push the same key again, push **Back** on Home, or change
+channels to return to the stored settings. A channel save keeps the stored frequencies and tones. **Copy to VFO**
+and **New from current** use the frequencies and tones in use.
+
 ## Zones
 <!-- requires: ZONE_EDIT -->
 

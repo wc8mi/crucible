@@ -262,6 +262,9 @@ typedef enum {
 	RREQ_M17_SET,		// radio_task.c: the same for M17 (radio_m17_set_settings)
 	RREQ_DUAL_HEAR_ALL,	// dual watch: arg = the channel (0 A, 1 B) to latch hear all on, while the receiver is on it
 	RREQ_MIC_TEST,		// the mic level tester (CONFIG_MIC_TEST): arg RADIO_MIC_TEST_*; never keys the transmitter
+#if CONFIG_REPEATER_OPERATION
+	RREQ_REPEATER_OPERATION,	// arg RADIO_REPEATER_*
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -328,6 +331,12 @@ typedef struct {
 	uint8_t power, squelch, temp_ts;
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
+#if CONFIG_REPEATER_OPERATION
+	uint32_t repeater_rx_hz, repeater_tx_hz;
+	subtone_t repeater_rx_tone, repeater_tx_tone;
+	uint16_t repeater_channel;
+	uint8_t repeater_operation;
+#endif
 	bool manual, manual_private, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
@@ -390,6 +399,10 @@ typedef struct {
 	uint8_t base_cc;		// the channel's own color code, timeslot and mode (temporary changes)
 	uint8_t base_ts;
 	uint8_t base_mode;
+#if CONFIG_REPEATER_OPERATION
+	uint32_t base_rx_hz, base_tx_hz;
+	subtone_t repeater_rx_tone, repeater_tx_tone;	// tones before the temporary operation
+#endif
 	uint8_t temp_ts;		// a timeslot chosen for now (RREQ_DMR_TS), 0 = none
 	uint8_t ts_pending;		// RREQ_DMR_TS that came during a transmission without PTT: applied at its end
 	uint8_t board_mode;		// radio_mode_t the board was last put in

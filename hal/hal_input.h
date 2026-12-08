@@ -38,6 +38,7 @@ typedef enum {
 	ACT_SELECTOR_TOGGLE,	// the encoder's next job on Home: Channel, Volume, Zone, Talkgroup (a side key function, Knob sticky)
 	ACT_SATELLITE,		// Tools > Satellite, or the live screen while tracking (a side key function)
 	ACT_TG_NEXT, ACT_TG_PREV,	// DMR: the next / previous talkgroup of the channel's list (a side key function, ADR 010 D1)
+	ACT_TALKAROUND, ACT_REPEATER_REVERSE,	// temporary repeater-channel operation
 	ACT_COUNT
 } input_action_t;
 

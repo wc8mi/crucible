@@ -103,6 +103,7 @@ is `tools/bringup.py list --radio <id>`.
 | `volume_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `key_assign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `repeater_operation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | ✕ | not recorded |
 | `zone_priority` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -244,6 +245,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `FM` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SUBTONE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TONE_SEARCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `REPEATER_OPERATION` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_PRIVACY` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -394,6 +396,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Analog FM receive and transmit | `FM` | 36,252 | 24,324 | Includes its children (tones, VOX, APRS, FM VFO) |
 | CTCSS / DCS encode and decode | `SUBTONE` | 1,104 | 3,724 | MD-380: software decode (ADC) and PWM encode; CTCSS 100.0 Hz works on air both ways, DCS not yet checked |
 | Receive tone search: Tools > Tone search finds the CTCSS tone or DCS code heard | `TONE_SEARCH` | 1,744 | — | Every board with `CAP_TONE_SEARCH` (an `rx_tone_test` hook); settle times untested on the radios. Needs `SUBTONE` ([radio-features.md](spec/radio-features.md) 2.3). Measured 2026-12-03 |
+| Programmable Talkaround and Repeater Reverse | `REPEATER_OPERATION` | 1,168 | — | Talkaround on saved FM and conventional DMR repeater channels. Reverse on FM only. Measured on Crucible with Arm GCC 13.3.1 on 2026-12-07. MD-380 size unmeasured. See [channel controls](user/07-channels-zones-vfo.md#talkaround-and-repeater-reverse). |
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |

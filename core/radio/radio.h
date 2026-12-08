@@ -582,7 +582,12 @@ typedef struct {
 	channel_t ch;		// what the radio is set to now (VFO: the VFO settings, with ch.name "VFO")
 	uint8_t power;		// effective board power level index
 	bool temporary;		// a temporary change (P7) is in effect on this channel
-	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
+	uint8_t temp;		// which settings are eligible to be saved as temporary changes: RADIO_TEMP_* bits
+#if CONFIG_REPEATER_OPERATION
+	uint8_t repeater_operation;	// RADIO_REPEATER_*; ch holds the effective frequencies and tones
+	uint8_t repeater_reply;		// last result (RADIO_REPEATER_* or REFUSED)
+	uint8_t repeater_reply_seq;	// advances for each result that can be shown to the user
+#endif
 	uint8_t squelch;	// 0 = open .. 9 = tight
 	uint8_t sq_force;	// the FM squelch level in force when it is not squelch: a satellite session's (the pass
 				// squelch, or the wait for AOS), RADIO_SAT_SQUELCH_NONE otherwise. The screens show it
@@ -736,6 +741,12 @@ typedef struct {
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
 #define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF (radio_req_mode)
 
+#if CONFIG_REPEATER_OPERATION
+enum {
+	RADIO_REPEATER_NORMAL, RADIO_REPEATER_TALKAROUND, RADIO_REPEATER_REVERSE, RADIO_REPEATER_REFUSED
+};
+#endif
+
 // Which tone radio_req_tone sets
 #define RADIO_TONE_TX		0x01u
 #define RADIO_TONE_RX		0x02u
@@ -849,6 +860,9 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+#if CONFIG_REPEATER_OPERATION
+void radio_req_repeater_operation(uint8_t operation);	// temporary, for a saved repeater channel
+#endif
 void radio_req_retune(void);			// tune again now, or after the transmission (the reference trim changed)
 void radio_req_reload(void);			// the settings' preferences changed (squelch, master power, DMR ID)
 // FM bandwidth and sub-audio. On a channel these are temporary changes (P7); in the VFO they change the VFO itself.
