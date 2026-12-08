@@ -206,6 +206,8 @@ typedef struct {
 	// in ms, or 0 when it can't now (not FM receive, asleep, transmitting). The core calls it again with the channel's
 	// own RX tone when the search ends. Radio task
 	uint16_t (*rx_tone_test)(const subtone_t *tone);
+	// Optional minimum time from retune for a scan to decode CTCSS on a carrier, in ms. Zero uses the core timing.
+	uint16_t scan_ctcss_min_ms;
 } hal_radio_t;
 
 // Whether the board has an FM receive level (hal_radio_t.fm_rx_level)
