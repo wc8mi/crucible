@@ -45,8 +45,10 @@ level**, **P25 TX level** and **M17 TX level**. Each row is off or -40 to -10 dB
 Push **OK** to open a row. Push **Up** or **Down** to change the level. The radio uses the new level at once, also if
 you push PTT before you close the row. Push **OK** to close the row. Push **Back** to return to the old level.
 
-- **Mic input** sets the analog input level, from -7 to +8. The default is 0. Set it in **Mic test**.
-- **Mic gain** sets the gain, from 0 to 10. The default is 5. Each step is 2 dB.
+- **Mic input** sets the analog input for FM and digital voice, from -3 to +12. The default 0 is four hardware
+  steps below the original factory level. Updates keep the gain you saved. Set it in **Mic test**.
+- **Mic gain** sets the gain, from 0 to 10. The default is 5. Each step requests 2 dB. FM uses this setting even
+  while **Mic AGC** is enabled for DMR.
 - A limiter stops peaks in digital voice.
 
 The radio removes the DC part of the microphone signal before the digital gain. This applies to all digital modes.

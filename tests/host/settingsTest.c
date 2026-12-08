@@ -2073,8 +2073,8 @@ static void test_settings_mic_auto(void)
 {
 	settings_t d;
 	settings_defaults(&d);
-	CHECK(d.mic_input == 0 && d.mic_auto == settings_mic_auto_byte(CONFIG_MIC_AUTO, 0));
-	CHECK(settings_mic_auto_step(d.mic_auto) == 0);
+	CHECK(d.mic_input == HAL_MIC_INPUT_DEFAULT && d.mic_auto == settings_mic_auto_byte(CONFIG_MIC_AUTO, HAL_MIC_INPUT_DEFAULT));
+	CHECK(settings_mic_auto_step(d.mic_auto) == HAL_MIC_INPUT_DEFAULT);
 	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MIN)) == HAL_MIC_INPUT_MIN);
 	CHECK(settings_mic_auto_step(settings_mic_auto_byte(true, HAL_MIC_INPUT_MAX)) == HAL_MIC_INPUT_MAX);
 	CHECK(settings_mic_auto_step(SETTINGS_MIC_AUTO_MARK | 0x1Fu) == 0);	// past the range
@@ -2099,45 +2099,45 @@ static void test_settings_mic_auto(void)
 	own.mic_input = 0;
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mic_auto == settings_mic_auto_byte(true, 0) && s.mic_input == 0);
+	CHECK(s.mic_auto == settings_mic_auto_byte(true, HAL_MIC_INPUT_DEFAULT) && s.mic_input == 0);
 	own.mic_input = -2;	// chosen by hand: stays, Auto off
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT) && s.mic_input == -2);
 	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);	// shorter: the byte isn't there
 	settings_read(&s);
-	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0) && s.mic_input == -2);
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT) && s.mic_input == -2);
 	own.mic_auto = settings_mic_auto_byte(true, 4);
 	boot_audio_record(&own, offsetof(settings_t, mic_auto));	// the FM receive level there, this byte not
 	settings_read(&s);
-	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT));
 	own.p25_marker = 0x55;	// another firmware's bytes: unmarked, so the rule above
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mic_auto == settings_mic_auto_byte(false, 0));
+	CHECK(s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT));
 #else
 	own.mic_auto = settings_mic_auto_byte(true, 6);
 	own.mic_input = -3;
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mic_input == 0 && s.mic_auto == settings_mic_auto_byte(false, 0));
+	CHECK(s.mic_input == HAL_MIC_INPUT_DEFAULT && s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT));
 
 	settings_begin()->mic_input = -2;	// the step chosen in Mic test survives the next boot
 	settings_end(100);
 	CHECK(settings_flush());
 	boot();
 	settings_read(&s);
-	CHECK(s.mic_input == -2 && s.mic_auto == settings_mic_auto_byte(false, 0));
+	CHECK(s.mic_input == -2 && s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT));
 
 	own.mic_auto = settings_mic_auto_byte(false, 6);
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mic_input == -3 && s.mic_auto == settings_mic_auto_byte(false, 0));
+	CHECK(s.mic_input == -3 && s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT));
 
 	own.mic_auto = settings_mic_auto_byte(true, 6);
 	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mic_input == -3 && s.mic_auto == settings_mic_auto_byte(false, 0));
+	CHECK(s.mic_input == -3 && s.mic_auto == settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT));
 #endif
 }
 
@@ -2232,7 +2232,7 @@ static void test_settings_nxdn_default(void)
 	settings_t d;
 	settings_defaults(&d);
 	nxdn_block_is_default(&d);
-	CHECK(d.mic_input == 0 && d.ysf_vfo == 0 && d.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
+	CHECK(d.mic_input == HAL_MIC_INPUT_DEFAULT && d.ysf_vfo == 0 && d.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
 	CHECK(d.m17_vfo == 0 && d.m17_dest[0] == '\0' && d.tx_level_m17 == 0 && d.rx_agc_m17 == 0);
 
 	settings_t set = d;
@@ -2375,7 +2375,7 @@ static void test_settings_mic_input_move(void)
 	settings_t s;
 	settings_t d;
 	settings_defaults(&d);
-	CHECK(d.nxdn_marker == 0xA8 && d.mic_input == 0 && d.aprs_cp_freq == 0);
+	CHECK(d.nxdn_marker == 0xA8 && d.mic_input == HAL_MIC_INPUT_DEFAULT && d.aprs_cp_freq == 0);
 
 	// A Crucible release with the Digital AGC block: 428 bytes, the Mic input at 399
 	settings_t rel = d;
@@ -2401,7 +2401,7 @@ static void test_settings_mic_input_move(void)
 	rel.aprs_cp_freq = (uint8_t)(HAL_MIC_INPUT_MAX + 1);	// out of range: the board's level
 	boot_audio_record(&rel, PRE_NXDN_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.mic_input == 0 && s.aprs_cp_freq == 0);
+	CHECK(s.mic_input == HAL_MIC_INPUT_DEFAULT && s.aprs_cp_freq == 0);
 	check_no_save_forced();
 
 	// The 26 Nov releases: 424 bytes, no Digital AGC block, the Mic input at 399
@@ -2436,11 +2436,11 @@ static void test_settings_mic_input_move(void)
 	rf.aprs_cp_freq = 0x5A;
 	boot_audio_record(&rf, LEGACY_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.squelch == 4 && s.aprs_cp_freq == 0x5A && s.mic_input == 0);
+	CHECK(s.squelch == 4 && s.aprs_cp_freq == 0x5A && s.mic_input == HAL_MIC_INPUT_DEFAULT);
 	check_no_save_forced();
 	boot_audio_record(&rf, PRE_AES_SETTINGS_BYTES);	// shorter still
 	settings_read(&s);
-	CHECK(s.aprs_cp_freq == 0x5A && s.mic_input == 0);
+	CHECK(s.aprs_cp_freq == 0x5A && s.mic_input == HAL_MIC_INPUT_DEFAULT);
 
 	// Longer than upstream's records and another firmware's bytes where the Crucible markers go (an upstream that grew
 	// past 412 bytes): read as a Crucible release, byte 399 a Mic input clamped to range (0x5A is out: 0) and the APRS
@@ -2451,7 +2451,7 @@ static void test_settings_mic_input_move(void)
 	foreign.mic_input = 4;
 	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.aprs_cp_freq == 0 && s.mic_input == 0 && s.agc_marker == SETTINGS_AGC_MARKER);
+	CHECK(s.aprs_cp_freq == 0 && s.mic_input == HAL_MIC_INPUT_DEFAULT && s.agc_marker == SETTINGS_AGC_MARKER);
 	nxdn_block_is_default(&s);
 
 	// The new layout: both kept, across a save too
@@ -2471,7 +2471,7 @@ static void test_settings_mic_input_move(void)
 	now.mic_input = HAL_MIC_INPUT_MIN - 1;	// out of range: the board's level
 	boot_audio_record(&now, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.aprs_cp_freq == 0x5A && s.mic_input == 0);
+	CHECK(s.aprs_cp_freq == 0x5A && s.mic_input == HAL_MIC_INPUT_DEFAULT);
 	CHECK(sim_flash_violations() == 0);
 }
 

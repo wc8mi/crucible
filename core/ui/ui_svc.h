@@ -17,6 +17,10 @@
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
 #include "audio/mic_test.h"
+
+// The Mic input menu shows steps relative to the default and preserves the hardware's full range.
+#define UI_MIC_INPUT_MIN	(HAL_MIC_INPUT_MIN - HAL_MIC_INPUT_DEFAULT)
+#define UI_MIC_INPUT_MAX	(HAL_MIC_INPUT_MAX - HAL_MIC_INPUT_DEFAULT)
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"

@@ -655,7 +655,7 @@ static void mic_input_apply(void)
 	if (board.radio == NULL || board.radio->mic_input == NULL)
 		return;
 	bool on = CONFIG_MIC_AUTO && ui_svc_setting_get(UI_SET_MIC_AUTO) != 0;
-	int8_t step = (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+	int8_t step = (int8_t)(ui_svc_setting_get(UI_SET_MIC_INPUT) + HAL_MIC_INPUT_DEFAULT);
 #if CONFIG_MIC_AUTO
 	if (on)
 		step = settings_mic_auto_step(SETTINGS_FIELD(mic_auto));
@@ -673,7 +673,7 @@ int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg)
 	mic_auto_view(&v);
 	*avg_db = v.avg_db;
 	*have_avg = v.have_avg;
-	return v.on ? v.step : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+	return v.on ? (int8_t)(v.step - HAL_MIC_INPUT_DEFAULT) : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
 }
 
 #if CONFIG_MIC_AUTO
@@ -702,7 +702,7 @@ void ui_svc_mic_auto_poll(bool transmitting)
 void ui_svc_mic_auto_reset(void)
 {
 #if CONFIG_MIC_AUTO
-	mic_auto_store(0);
+	mic_auto_store(HAL_MIC_INPUT_DEFAULT);
 	mic_input_apply();
 #endif
 }

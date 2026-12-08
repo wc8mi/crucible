@@ -135,7 +135,8 @@ void settings_defaults(settings_t *s)
 	s->p25_tg = SETTINGS_P25_TG;
 	s->caller_flags = SETTINGS_P25_RX_SMOOTHING_SET | p25_rx_smoothing_default();
 	s->trim_flags = SETTINGS_TRIM_VHF;	// both trims 0
-	s->mic_auto = settings_mic_auto_byte(CONFIG_MIC_AUTO, 0);	// start at the board's level
+	s->mic_input = HAL_MIC_INPUT_DEFAULT;
+	s->mic_auto = settings_mic_auto_byte(CONFIG_MIC_AUTO, HAL_MIC_INPUT_DEFAULT);
 }
 
 // A stored level of a record with old_count levels, on a board with power_bytes (board.h): through the byte it had on
@@ -266,7 +267,10 @@ static void agc_block_check(settings_t *s, size_t bytes)
 	s->tx_level_nxdn = 0;
 }
 
-static int8_t mic_input_in_range(int8_t v) { return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : 0; }
+static int8_t mic_input_in_range(int8_t v)
+{
+	return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : HAL_MIC_INPUT_DEFAULT;
+}
 
 // The M17 bytes' defaults (settings.h): the VFO on CAN 0 hearing only it, BROADCAST, both levels Off
 static void m17_vfo_default(settings_t *s)
@@ -286,7 +290,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 {
 	if (bytes < offsetof(settings_t, ysf_vfo) + sizeof s->ysf_vfo ||
 	    s->nxdn_marker != SETTINGS_NXDN_MARKER) {
-		int8_t mic = 0;
+		int8_t mic = HAL_MIC_INPUT_DEFAULT;
 		if (bytes > UPSTREAM_BYTES) {
 			mic = (int8_t)s->aprs_cp_freq;
 			s->aprs_cp_freq = 0;
@@ -354,16 +358,16 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	// Mic input Auto: unmarked (before it, or the marked block's byte written 0) is Auto when Mic input was left at
 	// the board's level; a step chosen by hand stays fixed. Bits past the step are dropped
 	if (!(s->mic_auto & SETTINGS_MIC_AUTO_MARK))
-		s->mic_auto = settings_mic_auto_byte(s->mic_input == 0, 0);
+		s->mic_auto = settings_mic_auto_byte(s->mic_input == 0 || bytes <= UPSTREAM_BYTES, HAL_MIC_INPUT_DEFAULT);
 	else
 		s->mic_auto = settings_mic_auto_byte((s->mic_auto & SETTINGS_MIC_AUTO_ON) != 0,
 						     settings_mic_auto_step(s->mic_auto));
 #else
-	// A radio that used a learned gain starts at the board's level. Keep manually chosen steps.
+	// Return to the default after using Auto. Keep manually chosen hardware steps.
 	if ((s->mic_auto & (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON)) ==
 	    (SETTINGS_MIC_AUTO_MARK | SETTINGS_MIC_AUTO_ON))
-		s->mic_input = 0;
-	s->mic_auto = settings_mic_auto_byte(false, 0);
+		s->mic_input = HAL_MIC_INPUT_DEFAULT;
+	s->mic_auto = settings_mic_auto_byte(false, HAL_MIC_INPUT_DEFAULT);
 #endif
 	if (bytes < offsetof(settings_t, fm_flags) + sizeof s->fm_flags || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_flags = 0;	// before it, or another firmware's byte
