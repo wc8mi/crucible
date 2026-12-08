@@ -59,12 +59,12 @@ The implementation PRs below target `release/0.10.0`. Use the linked PRs and the
 | u163 | Explicit view IDs preserve the released map, including `dmrip=48` and `roam_extra=49`. [#388](https://github.com/wc8mi/crucible/pull/388) | The wire and USB-network HTTP checks passed. Legacy section 12 can truncate its survey lines in the 18-site fixture. The extension exposes sites 17 and 18. [Bench results](#bench-results) |
 | u164 | Hold the DMR TX reset bundle and reset attribution. [Recorded disposition](#u164--dmr-transmit-resets-under-serial-load) | Reproduce the reset with serial load or qualify a recurring unexplained restart. |
 | u165 | Keep current RF-B receive gain and FM squelch. [Recorded disposition](#u165--rf-b-dmr-receive-gain-and-vhf-fm-squelch) | Measured receive gain and a downstream VHF gating reproduction. |
-| u166 | Physical microphone mute during FM DTMF stays in draft and remains a 0.10.0 candidate pending the owner's bench test. [#390](https://github.com/wc8mi/crucible/pull/390) | Compare tone and mic leakage, including held-digit cleanup and route restoration. |
+| u166 | Physical microphone mute during FM DTMF is included. [#390](https://github.com/wc8mi/crucible/pull/390) | Compare tone and mic leakage, including held-digit cleanup and route restoration. |
 | u167 | Detached stock files can read later channel banks. Automatic installer continuation stays gated. [#391](https://github.com/wc8mi/crucible/pull/391) | Compare against owner-known stock channel, contact, and zone data. |
-| u168 | MD-UV380 installs bind confirmation to the selected wattage and write connection. The WebUSB backup candidate stays in draft. [#393](https://github.com/wc8mi/crucible/pull/393) · [#392](https://github.com/wc8mi/crucible/pull/392) | Check both power variants on hardware and verify backup and loader identification in Chromium on Windows and macOS. |
+| u168 | MD-UV380 installs bind confirmation to the selected wattage and write connection. WebUSB backup and loader identification are included. [#393](https://github.com/wc8mi/crucible/pull/393) · [#392](https://github.com/wc8mi/crucible/pull/392) | Check both power variants on hardware and verify backup and loader identification in Chromium on Windows and macOS. |
 | u169 | CSV preserves conventional P25 RX and TX NACs. The built-in-channel identity overlay is deferred. [#394](https://github.com/wc8mi/crucible/pull/394) | Establish identity provenance and check its consumers before changing the loader. |
 | u170 | Correct satellite Earth-rotation Doppler, expire stale GPS and host fixes, and bound APRS RF retry waits. [#395](https://github.com/wc8mi/crucible/pull/395) | Owner observation of a real pass and release timing. |
-| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | The saved Back check passed. Clean USB PTT release during RF remains open. [Bench results](#bench-results) |
+| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse are included. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | The saved Back check passed. Clean USB PTT release during RF remains open. [Bench results](#bench-results) |
 | u172 | Guard the MD-9600 DMR mic gain write. Keep Crucible's shared Italian exclusions for maximal builds. [#397](https://github.com/wc8mi/crucible/pull/397) | Confirm physical gain, audio after restart, and the receive/transmit sequence. |
 | u173 | VFO Cancel and PTT during search restore both starting frequencies. Wider scan and FM Morse are deferred. [#399](https://github.com/wc8mi/crucible/pull/399) | Receive-only Cancel passed on the bench. The related frequency work stays in [#149](https://github.com/wc8mi/crucible/pull/149). |
 | u174 | Keep native and hotspot YSF identity and defer position sharing. [Recorded disposition](#u174--ysf-station-identity-and-position) | Separate position consent and gateway checks. |
@@ -92,7 +92,7 @@ The GPS first-fix tone, live satellite marker, and generated GPS feature row fro
   two bundles marked partial after a loader read and a canceled full
   read. All three bundles reopened and matched their recorded part
   sizes and hashes. Connected loader checks remain open.
-  [Draft #392](https://github.com/wc8mi/crucible/pull/392)
+  [PR #392](https://github.com/wc8mi/crucible/pull/392)
 - **u171**. On the DM-32UV running `f39c0a2b`, FM Talkaround and Reverse
   applied the expected frequencies and tones and restored the original pair.
   An ordinary Save with Reverse active kept the split and tones and retained
@@ -107,14 +107,14 @@ The GPS first-fix tone, live satellite marker, and generated GPS feature row fro
   The harness used the firmware's 1,100 ms injected-PTT timer for release.
   After the trials, the original codeplug matched byte for byte and the
   original settings and both installed images were verified.
-  [Draft #401](https://github.com/wc8mi/crucible/pull/401)
+  [PR #401](https://github.com/wc8mi/crucible/pull/401)
 - **u171 Back**. The DM-32UV saved Back as ID 22 on SK1 through Settings >
   Keys and reported the same assignment after reboot. Injecting the
   physical SK1 bit through the debug link closed Quick Settings and
   returned to Home. This check used no RF. The original SK1 assignment
   and runtime TX limit were restored. The CPS codeplug and both active
   saved-settings pages matched their original contents.
-  [Draft #401](https://github.com/wc8mi/crucible/pull/401)
+  [PR #401](https://github.com/wc8mi/crucible/pull/401)
 - **u171 USB PTT control**. On the same DM-32UV build, the host PTT-up
   command also timed out on ordinary FM simplex at 446.000 MHz and
   the lowest power setting into the dummy load. The host sent PTT-up
@@ -123,7 +123,7 @@ The GPS first-fix tone, live satellite marker, and generated GPS feature row fro
   The recovered log contained PTT down and no PTT-up entry, with
   zero dropped records. This trial ended before enabling Talkaround.
   The original codeplug matched byte for byte after recovery.
-  [Draft #401](https://github.com/wc8mi/crucible/pull/401)
+  [PR #401](https://github.com/wc8mi/crucible/pull/401)
 - **u173**. On the receive-only MD-9600, Cancel restored the original
   VFO RX and TX frequencies after a scan step. The detour restored the
   saved channel without writing to the settings journal.
@@ -198,5 +198,8 @@ The `ac3f02b6e` tree passed the Tier III PDU and view tests, receive gain and se
 - [x] Verify the debug-link numbering, feature-off responses, and host readers offline. The physical wire and HTTP checks also passed under u163.
 - [x] Record the reviewed Maybe dispositions. The Skip table remains as reviewed.
 - [x] Carry the landed 0.9.1 fixes and run the offline release checks. The `ac3f02b6e` release tree matches the tested head of #400. It passed 251 host suites, 91 codeplug checks, 1,348 flasher tests, and 134 firmware configurations on the six shipped boards. [Integrated release checks](https://github.com/wc8mi/crucible/pull/400)
-- [ ] Record owner results for the open bench, browser, and radio checks above. The DTMF, WebUSB, and Talkaround/Reverse candidates remain open drafts.
+- [x] Release 0.10.0 from the integrated tree. The local gate passed 140 firmware configurations across six boards,
+  253 host suites, 91 codeplug cases, and 1,358 browser flasher tests. The FM and digital mic gain change passed independent review.
+  [Release integration #417](https://github.com/wc8mi/crucible/pull/417) · [Microphone change #416](https://github.com/wc8mi/crucible/pull/416)
+- [ ] Record owner results for the open bench, browser, and radio checks above. The DTMF, WebUSB, and Talkaround/Reverse changes shipped with these checks open.
 - [ ] Forward-merge the reviewed sync into 0.11.0, then into 0.12.0.

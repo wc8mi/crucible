@@ -5,9 +5,21 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.9.2.
+v0.10.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.10.0, December 8, 2026
+
+- **Upstream sync.** The Codeplug Editor imports CSV channels without a usable TX frequency as receive-only.
+  FM busy-channel lockout uses the live squelch state. Battery saver waits for tone acquisition. On the FD6818 path,
+  releasing PTT on a split-frequency DMR channel restores the receive setup. Repeater Talkaround and Reverse are programmable keys.
+- **Microphone input.** The new Mic input 0 is the previous -4 for FM and digital voice. Updates preserve saved
+  hardware levels. FM Mic gain stays adjustable while DMR Mic AGC is on. Mic input auto remains disabled.
+- **Browser flasher.** WebUSB checks the model and mode before backup or write. MD-UV380 power confirmation follows
+  the selected image and write connection.
+- **DMR Emergency** is disabled in the release images. The [sync review](../crucible/upstream-sync-0.10.0.md)
+  records per-change outcomes and the remaining hardware checks.
 
 ## v0.9.2, December 7, 2026
 
