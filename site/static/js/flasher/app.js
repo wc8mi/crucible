@@ -48,7 +48,7 @@ import { FakeC7000, c7000Simulation, fakeC7000Options } from "./fakec7000.js";
 import { APP_ENTRY } from "./iap.js";
 import { slotBytes, locateCodec } from "./c7000.js";
 import { Stub, StubError } from "./stub.js";
-import { F4Stub, f4Image, registerShort, withCodec } from "./f4stub.js";
+import { F4Stub, f4Image, proveFlash1M, registerShort, withCodec } from "./f4stub.js";
 import { f4LoaderReader } from "./readers.js";
 import * as openfw from "./openfw.js";
 import { register, backendOf, bundleBackend, allBackends } from "./backends.js";
@@ -492,8 +492,8 @@ register({
 // The STM32F4 loader route (f4stub.js): the radio runs RadioFoundry with stub entry and its codec, the image leaves the codec
 // alone, and nobody asked for a bootloader mode. Everything else, a stock radio first of all, uses the bootloader.
 const f4Board = () => fb().f4stub?.boards[S.board?.id];
-// A chip whose flash size register reads less than the firmware's flash: the loader would refuse the top sectors
-const shortRegister = () => !!(f4Board() && S.now?.kind === "rfoundry" && registerShort(S.now.flashKb, f4Board().owned));
+// A short register without verified upper flash routes to update mode.
+const shortRegister = () => !!(f4Board() && S.now?.kind === "rfoundry" && !S.now.flash1M && registerShort(S.now.flashKb, f4Board().owned));
 // The radio reports a codec where an earlier release kept it (board.codec.former): partly in flash this release's
 // application uses, so the install moves it, from the copy read back from the radio before anything is erased
 const codecMoves = (probe = S.now?.probe) => !!probe?.codec && (S.board?.codec.former || []).includes(probe.codec);
@@ -538,7 +538,7 @@ function optionMismatch(p) {
 
 // What runs on the radio, once it answered as RadioFoundry: on the STM32 radios also whether it offers the loader hand-over
 // flashKb: the chip's flash size register (INFO_CHIP) on a loader board, null when the radio didn't say: the loader is
-// bounded by it, and some chips read less than the board's flash (f4stub.js registerShort). storage: its settings
+// bounded by it unless flash1M proves the upper flash. storage: its settings
 // region (link.js storageInfo), "none" on a memory chip too small to store anything. uid: the chip UID (INFO_CHIP), which
 // names the radio's codec copy in this browser (codecsave.js), null when the radio didn't say
 async function rfoundryNow(link, p) {
@@ -547,7 +547,10 @@ async function rfoundryNow(link, p) {
 	const chip = await Promise.resolve().then(() => link.chip()).catch(() => null);
 	const uid = chip?.uid || null;
 	if (!f4Board()) return { kind: "rfoundry", probe: p, stubOffer: null, storage, uid };
-	return { kind: "rfoundry", probe: p, stubOffer: await Stub.rfoundryOffer(link), flashKb: chip?.flashKb ?? null, storage, uid };
+	const stubOffer = await Stub.rfoundryOffer(link);
+	const flashKb = chip?.flashKb ?? null;
+	const flash1M = !!(stubOffer && await proveFlash1M(link, f4Board(), flashKb, codecPresent(S.board, p.codec)));
+	return { kind: "rfoundry", probe: p, stubOffer, flashKb, flash1M, storage, uid };
 }
 
 const grantedRFoundryPorts = async () => (await serialApi().getPorts()).filter((p) => {
@@ -2843,9 +2846,17 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 		try {
 			const link = await connectSerial();
 			const json = await f4StubJson();
+			if (S.now.flash1M) {
+				const p = await probe(link);
+				if (!p?.chip || p.chip.uid !== S.now.uid || p.board !== S.now.probe.board ||
+					!await proveFlash1M(link, f4Board(), p.chip.flashKb, codecPresent(S.board, p.codec))) {
+					throw new StubError(t("flash.f4.register_short", { kb: S.now.flashKb }));
+				}
+			}
+			const image = f4Image(json, S.now.flash1M);
 			stub = new F4Stub(link.s, { log: log.add, reopen: reopenRFoundryPort, board: f4Board() });
 			S.link = null;		// the port belongs to the loader from here
-			await stub.enterFromRFoundry(f4Image(json), (d, n) => prog.set(d, n, t("flash.f4.sending")), { entry: json.run });
+			await stub.enterFromRFoundry(image, (d, n) => prog.set(d, n, t("flash.f4.sending")), { entry: json.run });
 		} catch (e) {
 			if (stub?.jumped && !S.fakeRadio) return repick();
 			await dropSerial();

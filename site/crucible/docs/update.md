@@ -82,9 +82,9 @@ Then write your channel file with the CPS.
 11. Click **Make a backup of the radio**, or click **Finish without a backup**.
 
 If the radio cannot do the update through the cable, the site shows **Put the radio in update mode**. It shows the
-steps for your radio. If the chip reports too little memory for the update, these steps appear when the radio
-connects. Put the radio in update mode, select a version, then click **Connect** on the next page. The steps are also
-on the [Radios](radios.md) page.
+steps for your radio. If the chip reports too little flash, the site checks the upper flash. If the check fails,
+the steps appear when the radio connects. Put the radio in update mode, select a version, then click **Connect**
+on the next page. The steps are also on the [Radios](radios.md) page.
 
 ### What the update keeps
 
