@@ -525,7 +525,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_MIC_INPUT: {
 		int8_t v = (int8_t)SETTINGS_FIELD(mic_input);
-		return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v : 0;
+		return v >= HAL_MIC_INPUT_MIN && v <= HAL_MIC_INPUT_MAX ? v - HAL_MIC_INPUT_DEFAULT : 0;
 	}
 #endif
 #if CONFIG_MIC_AUTO
@@ -1188,7 +1188,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_MIC_INPUT:
 		st = settings_begin();
 		if (id == UI_SET_MIC_INPUT)
-			st->mic_input = (int8_t)(value >= HAL_MIC_INPUT_MIN && value <= HAL_MIC_INPUT_MAX ? value : 0);
+			st->mic_input = (int8_t)((value >= UI_MIC_INPUT_MIN && value <= UI_MIC_INPUT_MAX ? value : 0) +
+						HAL_MIC_INPUT_DEFAULT);
 		else if (id == UI_SET_TX_LEVEL_DMR)
 			st->tx_level_dmr = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value : 0);
 		else

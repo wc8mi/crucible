@@ -2061,9 +2061,12 @@ static const flow_t flows[] = {
 #endif
 #endif
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
-	{ "S mic AGC on", "", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "set71=1 shows=AGC", 9 + TL_BELOW_MIC_N, false },
-	{ "S mic gain while AGC is on", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "up " TL_ABOVE_MIC "ok",
+	{ "S mic AGC on", "dlmode:dmr", "ok 7 3 " TL_BELOW_MIC "down down down down down ok", "set71=1 shows=AGC", 9 + TL_BELOW_MIC_N, false },
+	{ "S mic gain while AGC is on", "dlmode:dmr ok 7 3 " TL_BELOW_MIC "down down down down down ok", "up " TL_ABOVE_MIC "ok",
 	  "toast=Mic_AGC_sets set13=5", 2 + TL_BELOW_MIC_N, false },
+	{ "S FM mic gain is editable with Mic AGC on",
+	  "micin dlmode:fm ok 7 3 " TL_BELOW_MIC "down down down down down ok",
+	  "up " TL_ABOVE_MIC "ok down ok", "set71=1 set13=4", 5 + TL_BELOW_MIC_N, false },
 #if CONFIG_MIC_TEST
 	// Settings > Talk & listen > Mic test, under Mic gain: the verdict, Up and Down change Mic gain, Back gives the
 	// receiver back. The figures and notes a small display has no room for are checked on the DM-1701 (flows_k)
@@ -2081,6 +2084,9 @@ static const flow_t flows[] = {
 	  "down down down down down down", "screen=mictest set13=0", 6, false },
 	{ "S mic test: Mic AGC holds the gain", "dlmode:dmr ok 7 3 " TL_BELOW_MIC "down down down down down ok long:back "
 	  MIC_TEST_OPEN, "up", "screen=mictest toast=Mic_AGC_sets set13=5", 1, false },
+	{ "S mic test: Mic AGC holds the digital gain on FM", "dlmode:fm ok 7 3 " TL_BELOW_MIC
+	  "down down down down down ok long:back " MIC_TEST_OPEN,
+	  "up", "screen=mictest toast=Mic_AGC_sets set13=5", 1, false },
 #if CONFIG_TX_MIC_LIMITER && !CONFIG_MIC_AUTO
 	{ "S mic test: input starts at 0", "micin dlmode:dmr", MIC_TEST_OPEN,
 	  "screen=mictest shows=Mic_input shows=0 mic_input=0", 9, false },
@@ -2089,10 +2095,10 @@ static const flow_t flows[] = {
 	  "up", "screen=mictest mic_input=1 txapply_mic_input=1 set13=5", 1, false },
 	{ "S mic test: input gain survives reopening", "micin dlmode:dmr " MIC_TEST_OPEN,
 	  "down down back ok", "screen=mictest shows=-2 mic_input=-2 txapply_mic_input=-2", 4, false },
-	{ "S mic test: input gain stops at -7", "micin dlmode:dmr " MIC_TEST_OPEN,
-	  "down down down down down down down down", "screen=mictest mic_input=-7", 8, false },
-	{ "S mic test: input gain stops at +8", "micin dlmode:dmr " MIC_TEST_OPEN,
-	  "up up up up up up up up up", "screen=mictest mic_input=8", 9, false },
+	{ "S mic test: input gain stops at -3", "micin dlmode:dmr " MIC_TEST_OPEN,
+	  "down down down down down down down down", "screen=mictest mic_input=-3", 8, false },
+	{ "S mic test: input gain stops at +12", "micin dlmode:dmr " MIC_TEST_OPEN,
+	  "up up up up up up up up up up up up up", "screen=mictest mic_input=12", 13, false },
 #endif
 	{ "S mic test: refused while the radio is busy", "mictest:busy", MIC_TEST_OPEN,
 	  "screen=group focus=Mic_test toast=Not_now", 9, false },

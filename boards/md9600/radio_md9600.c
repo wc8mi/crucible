@@ -944,12 +944,13 @@ const hal_radio_t md9600_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 	.ref_trim_hz = ref_trim_hz,
+#endif
 	.mic_input = md9600_c6000_mic_input,
 	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
-#endif
 #if CONFIG_MD9600_TX
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.mic_gain = md9600_c6000_mic_gain,
+	.fm_mic_gain = md9600_c6000_fm_mic_gain,
 #endif
 };

@@ -206,12 +206,13 @@ Test DMR separately; it does not use the P25 PCM target. Software cannot repair 
 |---|---|---|
 | DMR TX level | Off, -40 to -10 dBFS (1 dB steps) | The level the leveler holds your voice at before the AMBE encoder, for DMR and NXDN. A level replaces the codec's own AGC. Off keeps Mic gain and Mic AGC |
 | YSF TX level | the same | The same for YSF |
-| Mic input | -7 to +8 | The microphone's analog level into digital audio. Lower it if your audio sounds distorted at every TX level |
+| Mic input | -3 to +12, default 0 | The microphone's analog input level for FM and digital voice. Lower it if your audio sounds distorted |
 
-Mic input is dimmed ("Not on this radio") on a radio without an analog microphone step: the DM-32UV and the
-DB25-D PRO. On the DB25-D PRO, Crucible's Digital AGC and NXDN radio default have not been tested yet.
+The new Mic input 0 corresponds to the previous -4. Updating keeps the hardware gain you saved. Use **Mic test**
+to check for clipping on the digital audio path without transmitting. On the DB25-D PRO, Crucible's Digital AGC and
+NXDN radio default have not been tested yet.
 
-Set them with two radios. No diagnostic screen is involved:
+Set the digital TX levels with two radios:
 
 1. On radio B, turn on **Settings > Display > RX audio levels** and that mode's **RX AGC**.
 2. Talk on radio A at your normal voice and distance.

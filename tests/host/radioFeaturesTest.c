@@ -5827,7 +5827,7 @@ static void test_fm_mic_auto(void)
 	start();
 	memset(&fmm, 0, sizeof(fmm));
 	mic_auto_set_apply(fmm_apply);
-	mic_auto_config(true, 0, 1);
+	mic_auto_config(true, HAL_MIC_INPUT_DEFAULT, 1);
 	// Receive: no reading
 	run(500);
 	CHECK(fmm.reads == 0);
@@ -5838,7 +5838,7 @@ static void test_fm_mic_auto(void)
 	CHECK(sm.view.state == RS_TX && fmm.reads == 1 && fmm.applies == 0);
 	run(1000);
 	CHECK(fmm.reads >= 45 && fmm.reads <= 52);		// one each 20 ms
-	CHECK(fmm.applies == 7 && fmm.applied == HAL_MIC_INPUT_MIN);	// a step each 60 ms while it clips, to the end
+	CHECK(fmm.applies == HAL_MIC_INPUT_DEFAULT - HAL_MIC_INPUT_MIN && fmm.applied == HAL_MIC_INPUT_MIN);
 	// A DTMF tone on the air, from step 0 again: its readings clip but are dropped
 	mic_auto_config(true, 0, 1);
 	unsigned applies = fmm.applies;

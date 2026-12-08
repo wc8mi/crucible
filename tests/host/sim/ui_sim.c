@@ -557,7 +557,9 @@ static const hal_radio_t fm_rx_radio = { .fm_rx_level_max_db = 12, .fm_rx_level_
 // A board with a mic input step (the "micin" token), for Mic input auto's rows; "miclearn" gives it a learned step of
 // +2 and a speech level of -27 dBFS (ui_svc_stub.c's stand-in), "micfixed" turns Mic input auto off
 static void r_mic_input(int8_t steps) { (void)steps; }
-static const hal_radio_t mic_in_radio = { .mic_input = r_mic_input, .mic_input_db = 1 };
+static void r_fm_mic_gain(int8_t db) { (void)db; }
+static const hal_radio_t mic_in_radio = { .mic_input = r_mic_input, .mic_input_db = 1,
+					.fm_mic_gain = r_fm_mic_gain };
 void ui_svc_mic_auto_learn(int8_t step, int8_t avg_db);
 
 // The support info on About (docs/spec/support-info.md): an STM32F4, a small image to hash, a DMR and an RF chip
