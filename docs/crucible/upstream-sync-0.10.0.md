@@ -51,7 +51,7 @@ The implementation PRs below target `release/0.10.0`. Use the linked PRs and the
 | Card | 0.10.0 outcome | Remaining qualification |
 | --- | --- | --- |
 | u157 | CSV import makes new channels receive-only when TX is missing or unusable. [#381](https://github.com/wc8mi/crucible/pull/381) | Offline acceptance passed. |
-| u158 | The shared PTT and serial driver rejects framing noise during a PTT hold. [#382](https://github.com/wc8mi/crucible/pull/382) | Shared and independent PTT with serial traffic on the affected radios. |
+| u158 | The shared PTT and serial driver rejects framing noise during a PTT hold. The DM-32UV idle serial and line-noise checks passed. [#382](https://github.com/wc8mi/crucible/pull/382) | Deliberate PTT with the cable unplugged and with it connected but idle. Shared and independent PTT checks on the other affected radios. |
 | u159 | FM busy-channel lockout uses the active receive squelch state. [#383](https://github.com/wc8mi/crucible/pull/383) | Offline acceptance passed. |
 | u160 | Separate fixes preserve clear DMR speech and limit false loss concealment from reordered burst labels. [#384](https://github.com/wc8mi/crucible/pull/384) · [#385](https://github.com/wc8mi/crucible/pull/385) | Repeater and simplex audio, C6000 control, and timing and loss comparisons. |
 | u161 | Split-frequency PTT restores FD6818 receive setup. [#386](https://github.com/wc8mi/crucible/pull/386) | Receive reacquisition and first reply on both RF setups and cross-band splits. |
@@ -64,7 +64,7 @@ The implementation PRs below target `release/0.10.0`. Use the linked PRs and the
 | u168 | MD-UV380 installs bind confirmation to the selected wattage and write connection. The WebUSB backup candidate stays in draft. [#393](https://github.com/wc8mi/crucible/pull/393) · [#392](https://github.com/wc8mi/crucible/pull/392) | Check both power variants on hardware and verify backup and loader identification in Chromium on Windows and macOS. |
 | u169 | CSV preserves conventional P25 RX and TX NACs. The built-in-channel identity overlay is deferred. [#394](https://github.com/wc8mi/crucible/pull/394) | Establish identity provenance and check its consumers before changing the loader. |
 | u170 | Correct satellite Earth-rotation Doppler, expire stale GPS and host fixes, and bound APRS RF retry waits. [#395](https://github.com/wc8mi/crucible/pull/395) | Owner observation of a real pass and release timing. |
-| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | Verify applied FM and DMR operation, Save, channel change, reboot, and the existing Back assignment on the bench. |
+| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | Clean PTT release, FM Reverse reception, DMR Talkaround reception on a peer, and a saved Back assignment. [Bench results](#bench-results) |
 | u172 | Guard the MD-9600 DMR mic gain write. Keep Crucible's shared Italian exclusions for maximal builds. [#397](https://github.com/wc8mi/crucible/pull/397) | Confirm physical gain, audio after restart, and the receive/transmit sequence. |
 | u173 | VFO Cancel and PTT during search restore both starting frequencies. Wider scan and FM Morse are deferred. [#399](https://github.com/wc8mi/crucible/pull/399) | Receive-only Cancel passed on the bench. The related frequency work stays in [#149](https://github.com/wc8mi/crucible/pull/149). |
 | u174 | Keep native and hotspot YSF identity and defer position sharing. [Recorded disposition](#u174--ysf-station-identity-and-position) | Separate position consent and gateway checks. |
@@ -76,6 +76,12 @@ The GPS first-fix tone, live satellite marker, and generated GPS feature row fro
 
 ### Bench results
 
+- **u158**. On the DM-32UV running `f39c0a2b`, the PTT press counter
+  stayed at zero through 184 debug polls in 30 seconds and eight
+  two-second serial noise bursts with the RAM-only TX block active.
+  Debug responded after each burst. CPS readback matched the saved
+  codeplug byte for byte, and the original channel and settings
+  were verified. [Shared PTT fix #382](https://github.com/wc8mi/crucible/pull/382)
 - **u163**. The wire walk passed on the DM-32UV running 0.9.2 (view 6)
   and the receive-only 0.10.0 MD-9600 at `64838c25` (view 7). Over the
   MD-9600 USB network interface, all 50 HTTP sections resolved by name
@@ -87,10 +93,16 @@ The GPS first-fix tone, live satellite marker, and generated GPS feature row fro
   read. All three bundles reopened and matched their recorded part
   sizes and hashes. Connected loader checks remain open.
   [Draft #392](https://github.com/wc8mi/crucible/pull/392)
-- **u171**. With transmit blocked, both the MD-9600 and DM-32UV running
-  the draft refused Talkaround and Reverse and kept the original
-  frequency and tone pairs. The applied-operation and persistence tests
-  remain open. [Draft #401](https://github.com/wc8mi/crucible/pull/401)
+- **u171**. Earlier TX-block checks on both radios refused Talkaround and
+  Reverse and kept the original frequencies and tones. On the DM-32UV
+  running `f39c0a2b`, both FM operations applied the expected frequencies,
+  tones, and feedback. An ordinary Save with Reverse active kept the split
+  and tones and retained a 25 kHz bandwidth edit after reboot. Conventional
+  DMR switched from repeater to simplex and back and refused Reverse. The
+  receive-only MD-9600 received FM Talkaround at 446.000 MHz with 88.5 Hz
+  CTCSS before the DM-32UV's debug-link PTT-release command timed out. The original
+  DM-32UV codeplug and settings were verified after restoration.
+  [Draft #401](https://github.com/wc8mi/crucible/pull/401)
 - **u173**. On the receive-only MD-9600, Cancel restored the original
   VFO RX and TX frequencies after a scan step. The detour restored the
   saved channel without writing to the settings journal.
