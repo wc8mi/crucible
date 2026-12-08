@@ -5,11 +5,11 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.9.1.
+v0.9.2.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## Unreleased
+## v0.9.2, December 7, 2026
 
 - **FM scan with CTCSS.** At the default scan dwell, the MD-9600 gives its decoder up to 700 ms from retune
   to recognize a receive tone while a carrier is present. The decoder starts from the ADC bias after each retune.
