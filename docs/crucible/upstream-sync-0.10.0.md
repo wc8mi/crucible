@@ -64,7 +64,7 @@ The implementation PRs below target `release/0.10.0`. Use the linked PRs and the
 | u168 | MD-UV380 installs bind confirmation to the selected wattage and write connection. The WebUSB backup candidate stays in draft. [#393](https://github.com/wc8mi/crucible/pull/393) · [#392](https://github.com/wc8mi/crucible/pull/392) | Check both power variants on hardware and verify backup and loader identification in Chromium on Windows and macOS. |
 | u169 | CSV preserves conventional P25 RX and TX NACs. The built-in-channel identity overlay is deferred. [#394](https://github.com/wc8mi/crucible/pull/394) | Establish identity provenance and check its consumers before changing the loader. |
 | u170 | Correct satellite Earth-rotation Doppler, expire stale GPS and host fixes, and bound APRS RF retry waits. [#395](https://github.com/wc8mi/crucible/pull/395) | Owner observation of a real pass and release timing. |
-| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | Clean PTT release, FM Reverse reception, DMR Talkaround reception on a peer, and a saved Back assignment. [Bench results](#bench-results) |
+| u171 | In builds without the full power picker, Quick power reaches a distinct middle stop when available. The existing temporary power display covers the upstream marker. Talkaround and Repeater Reverse remain in draft. [#396](https://github.com/wc8mi/crucible/pull/396) · [#401](https://github.com/wc8mi/crucible/pull/401) | Clean USB PTT release during RF and a saved Back assignment after reboot. [Bench results](#bench-results) |
 | u172 | Guard the MD-9600 DMR mic gain write. Keep Crucible's shared Italian exclusions for maximal builds. [#397](https://github.com/wc8mi/crucible/pull/397) | Confirm physical gain, audio after restart, and the receive/transmit sequence. |
 | u173 | VFO Cancel and PTT during search restore both starting frequencies. Wider scan and FM Morse are deferred. [#399](https://github.com/wc8mi/crucible/pull/399) | Receive-only Cancel passed on the bench. The related frequency work stays in [#149](https://github.com/wc8mi/crucible/pull/149). |
 | u174 | Keep native and hotspot YSF identity and defer position sharing. [Recorded disposition](#u174--ysf-station-identity-and-position) | Separate position consent and gateway checks. |
@@ -93,15 +93,20 @@ The GPS first-fix tone, live satellite marker, and generated GPS feature row fro
   read. All three bundles reopened and matched their recorded part
   sizes and hashes. Connected loader checks remain open.
   [Draft #392](https://github.com/wc8mi/crucible/pull/392)
-- **u171**. Earlier TX-block checks on both radios refused Talkaround and
-  Reverse and kept the original frequencies and tones. On the DM-32UV
-  running `f39c0a2b`, both FM operations applied the expected frequencies,
-  tones, and feedback. An ordinary Save with Reverse active kept the split
-  and tones and retained a 25 kHz bandwidth edit after reboot. Conventional
-  DMR switched from repeater to simplex and back and refused Reverse. The
-  receive-only MD-9600 received FM Talkaround at 446.000 MHz with 88.5 Hz
-  CTCSS before the DM-32UV's debug-link PTT-release command timed out. The original
-  DM-32UV codeplug and settings were verified after restoration.
+- **u171**. On the DM-32UV running `f39c0a2b`, FM Talkaround and Reverse
+  applied the expected frequencies and tones and restored the original pair.
+  An ordinary Save with Reverse active kept the split and tones and retained
+  a 25 kHz bandwidth edit after reboot. The receive-only MD-9600 matched
+  88.5 Hz CTCSS for both FM operations at 446.000 MHz. The DM-32UV used its
+  lowest power into a dummy load. The USB PTT-up command timed out during
+  both FM operations. With transmit blocked, all six repeated trials
+  acknowledged release in 5–8 ms.
+- **u171 DMR**. Conventional DMR rejected Reverse. Talkaround switched
+  the channel to simplex, and the peer decoded one TG9 group call with
+  18 voice bursts, zero reported lost frames, and one call terminator.
+  The harness used the firmware's 1,100 ms injected-PTT timer for release.
+  After the trials, the original codeplug matched byte for byte and the
+  original settings and both installed images were verified.
   [Draft #401](https://github.com/wc8mi/crucible/pull/401)
 - **u173**. On the receive-only MD-9600, Cancel restored the original
   VFO RX and TX frequencies after a scan step. The detour restored the
