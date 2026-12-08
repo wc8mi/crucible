@@ -199,15 +199,16 @@ static void test_shared_receive_routes(void)
 	assert(rx_gate_word == FD_RX_GATE_CLOSED);
 	rf_b = false;
 	mode = RADIO_MODE_DMR;
-	speaker_pcm(true);
+	speaker_source();
 	assert(mic_path);
 	pcm_mic_route(true);
-	assert(!mic_path);
-	speaker_source();
-	assert(!mic_path);
-	pcm_mic_route(false);
+	assert(mic_path);	// Mic test needs the same switch level as digital voice
+	speaker_pcm(true);
 	assert(mic_path);
 	speaker_pcm(false);
+	assert(mic_path);
+	pcm_mic_route(false);
+	assert(mic_path);
 }
 
 static const band_t test_bands[] = {
