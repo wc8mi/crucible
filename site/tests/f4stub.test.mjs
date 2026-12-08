@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { crc32, equal, fromHex, toHex } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
-import { F4Stub, f4Image, f4StubHeader, HDR, APP_BASE, MEM_SPI, OP, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
+import { F4Stub, f4Image, f4StubHeader, HDR, APP_BASE, MEM_SPI, OP, proveFlash1M, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
 import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
 import { Stub, StubError } from "../static/js/flasher/stub.js";
 import { Link } from "../static/js/flasher/link.js";
@@ -48,9 +48,9 @@ async function running(boardId = "dm1701", opts = {}) {
 }
 
 // The hand-over, then the radio's board record as the install step sends it (configure: false leaves it out)
-async function enter(radio, { board = radio.board.id, configure = true } = {}) {
+async function enter(radio, { board = radio.board.id, configure = true, checkFlash1M = false } = {}) {
 	const s = new F4Stub(radio.serialStream(), { log: quiet, reopen: async () => radio.serialStream(), board: boards[board] });
-	await s.enterFromRFoundry(image, () => {}, { entry: stubJson.run });
+	await s.enterFromRFoundry(f4Image(stubJson, checkFlash1M), () => {}, { entry: stubJson.run });
 	if (configure) await s.configure();
 	return s;
 }
@@ -71,7 +71,7 @@ test("the embedded stub matches its checksum", async () => {
 	const src = readFileSync("stub/stm32f4/f4stub_header.h", "utf8");
 	const def = (n) => Number(new RegExp(`#define\\s+F4STUB_${n}\\s+(0x[0-9A-Fa-f]+|\\d+)u`).exec(src)[1]);
 	for (const [k, n] of [["OFFSET", "HDR_OFFSET"], ["MAGIC", "HDR_MAGIC"], ["LAYOUT", "HDR_LAYOUT"], ["SIZE", "HDR_SIZE"],
-		["VERSION_FEEDS_IWDG", "VERSION_FEEDS_IWDG"], ["FLAG_FEEDS_IWDG", "FLAG_FEEDS_IWDG"]])
+		["VERSION_FEEDS_IWDG", "VERSION_FEEDS_IWDG"], ["FLAG_FEEDS_IWDG", "FLAG_FEEDS_IWDG"], ["FLAG_CHECK_FLASH_1M", "FLAG_CHECK_FLASH_1M"]])
 		assert.equal(HDR[k], def(n), `HDR.${k} matches F4STUB_${n}`);
 });
 
@@ -299,6 +299,47 @@ test("the loader refuses a read past the chip's register size (what the debug li
 	const s = await enter(radio);
 	assert.equal(s.info.flashKb, 512);
 	await assert.rejects(s.readFlash(0x0807C000, 0x10000), /refused: status 0xd/);
+});
+
+test("proof at the top of 1 MiB admits a normal cable update on a chip reporting 512 KiB", async () => {
+	const { sim, radio } = await running("md9600", { flashKb: 512 });
+	const board = boards.md9600;
+	const link = new Link(radio.serialStream());
+	const hasCodec = radio.codecReport() === sim.board.codec.id;
+	assert.equal(hasCodec, true);
+	assert.equal(await proveFlash1M(link, board, 512, hasCodec), true);
+	const s = await enter(radio, { checkFlash1M: true });
+	assert.equal(s.info.flashKb, 1024);
+	const build = app(6, 0xA0000);
+	const bootloader = radio.flash.slice(0, APP_BASE - 0x08000000);
+	const codec = at(radio, board.codec[0], board.codec[1] - board.codec[0]).slice();
+	await s.writeImage(board.owned, [[APP_BASE, build]]);
+	assert.ok(radio.events.includes("erase 8"), "writes past 512 KiB");
+	assert.deepEqual(at(radio, APP_BASE, build.length), build);
+	assert.deepEqual(radio.flash.subarray(0, bootloader.length), bootloader);
+	assert.deepEqual(at(radio, board.codec[0], codec.length), codec);
+});
+
+test("missing, damaged, or mirrored evidence leaves a 512 KiB limit", async () => {
+	const { radio } = await running("md9600", { flashKb: 512 });
+	const board = boards.md9600;
+	const link = new Link(radio.serialStream());
+	const upper = radio.flash.slice(0xFFF80);
+	const lower = radio.flash.slice(0x7FF80, 0x80000);
+	for (const [high, low] of [[null, lower], [upper, null], [upper, lower.subarray(1)], [upper, upper]]) {
+		const reader = { cpsRead: async (area, addr) => addr === 0xFFF80 ? high : low };
+		assert.equal(await proveFlash1M(reader, board, 512, true), false);
+	}
+	const noRead = { cpsRead: () => assert.fail("unexpected upper flash read") };
+	assert.equal(await proveFlash1M(noRead, board, 512, false), false);
+	assert.equal(await proveFlash1M(noRead, board, 1024, true), false);
+	assert.equal(await proveFlash1M({ cpsRead: async () => { throw new Error("disconnected"); } }, board, 512, true), false);
+	radio.flash[0xFFFFF] ^= 1;
+	assert.equal(await proveFlash1M(link, board, 512, true), false);
+	const s = await enter(radio, { checkFlash1M: true });
+	assert.equal(s.info.flashKb, 512, "the loader rechecks the descriptor itself");
+	await assert.rejects(s.writeImage(board.owned, [[APP_BASE, app(6, 0xA0000)]]), /update mode/);
+	assert.ok(!radio.events.some((event) => event.startsWith("erase")));
 });
 
 test("a register that reads short: a backup whose INFO_CHIP goes unanswered still reads the internal flash in place", async () => {

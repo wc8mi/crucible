@@ -18,6 +18,7 @@
 
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
 import { FrameError, OK, Stub, StubError, unpack } from "./stub.js";
+import { AREA_MCU } from "./openfw.js";
 import * as protect from "./protect.js";
 import { readMode, pageReadMode, PIECE_SMALL, PIECE_MAX } from "./serialread.js";
 
@@ -95,13 +96,19 @@ export function unescaping(inner) {
 	});
 }
 
-export function f4Image(json) {
-	return Uint8Array.from(atob(json.data), (c) => c.charCodeAt(0));
+export function f4Image(json, checkFlash1M = false) {
+	const image = Uint8Array.from(atob(json.data), (c) => c.charCodeAt(0));
+	if (checkFlash1M) {
+		const header = f4StubHeader(image);
+		if ((header?.version ?? 0) < HDR.VERSION_CHECK_FLASH_1M) throw new StubError("the loader cannot verify 1 MiB flash");
+		new DataView(image.buffer).setUint32(HDR.OFFSET + 12, header.flags | HDR.FLAG_CHECK_FLASH_1M, true);
+	}
+	return image;
 }
 
 // The image header (stub/stm32f4/f4stub_header.h): 16 bytes at 0x10, little endian. A watchdog build of RadioFoundry enters
 // only a stub whose header has the magic, a version of at least 3 and the feed flag. null: no header (before version 3)
-export const HDR = { OFFSET: 0x10, MAGIC: 0x48533446, LAYOUT: 1, SIZE: 16, VERSION_FEEDS_IWDG: 3, FLAG_FEEDS_IWDG: 0x1 };
+export const HDR = { OFFSET: 0x10, MAGIC: 0x48533446, LAYOUT: 1, SIZE: 16, VERSION_FEEDS_IWDG: 3, FLAG_FEEDS_IWDG: 0x1, VERSION_CHECK_FLASH_1M: 8, FLAG_CHECK_FLASH_1M: 0x2 };
 export function f4StubHeader(image) {
 	if (image.length < HDR.OFFSET + HDR.SIZE) return null;
 	const v = new DataView(image.buffer, image.byteOffset + HDR.OFFSET, HDR.SIZE);
@@ -122,10 +129,6 @@ export function f405Sectors(flashKb = 1024) {
 	return out;
 }
 
-// Whether the chip's flash size register (the loader's HELLO, the debug link's INFO_CHIP: the same register) reads less
-// than the flash the firmware owns. Some radios' chips read 512 KB while the board's flash reaches 1 MB (the codec sits
-// in the top sectors): the loader refuses everything past the register's size, so their install goes through the
-// bootloader. owned: [[lo, hi)] (data/f4-stub.json). An unknown size (null, 0) is not short
 // The codec descriptor at the end of the codec flash (platform/stm32f4/codec_desc.h)
 const DESC_LEN = 0x80, DESC_MAGIC = 0x43534544;
 
@@ -141,7 +144,30 @@ export function withCodec(segs, codecSegs, codec) {
 	return [...segs, [lo, buf]];
 }
 
+// Whether the reported flash size falls short of any application-owned range. An unknown size (null, 0) is not short.
 export const registerShort = (flashKb, owned) => !!flashKb && owned.some(([, hi]) => hi > FLASH_BASE + flashKb * 1024);
+
+export function distinctDescriptor(upper, lower) {
+	return upper?.length === DESC_LEN && lower?.length === DESC_LEN &&
+		u32le(upper, 0) === DESC_MAGIC && u32le(upper, 4) === 1 &&
+		crc32(upper.subarray(0, DESC_LEN - 4)) === u32le(upper, DESC_LEN - 4) &&
+		u32le(upper, DESC_LEN - 4) !== u32le(lower, DESC_LEN - 4);
+}
+
+// Probe only a running build that already verified a codec in its current upper-flash layout.
+// CPS reads through the board's ROM map. READ_MEM uses the chip's size register instead.
+export async function proveFlash1M(link, board, flashKb, hasCurrentCodec) {
+	const end = FLASH_BASE + 1024 * 1024, half = 512 * 1024;
+	if (flashKb !== 512 || board?.codec?.[1] !== end || !hasCurrentCodec || !registerShort(flashKb, board.owned)) return false;
+	const at = end - FLASH_BASE - DESC_LEN;
+	try {
+		const upper = await link.cpsRead(AREA_MCU, at, DESC_LEN, 2);
+		const lower = upper ? await link.cpsRead(AREA_MCU, at - half, DESC_LEN, 2) : null;
+		return distinctDescriptor(upper, lower);
+	} catch {
+		return false;
+	}
+}
 
 export class F4Stub extends Stub {
 	// reopen: async () => a new stream, for a stub that enumerated again (the old port is gone), or null.
@@ -437,7 +463,7 @@ export class F4Stub extends Stub {
 		return this.request(OP.RESET, be32(F4_MAGIC), { retries: 0 });
 	}
 
-	// owned: the firmware's flash ([[lo, hi)]); the loader refuses everything past the register's size. More than 1 MB
+	// owned: the firmware's flash ([[lo, hi)]). HELLO gives the loader's flash limit. More than 1 MB
 	// is a part with another sector map
 	checkChip(owned) {
 		if (!this.info.flashKb || this.info.flashKb > 1024) throw new StubError(`the chip reports ${this.info.flashKb} KB of flash; the STM32F405 radios have 1024`);
