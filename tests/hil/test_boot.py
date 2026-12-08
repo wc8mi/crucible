@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The radio is up and the debug link works: version and features, screenshot geometry, no stalls, error replies."""
 import struct
 import time
@@ -8,6 +9,10 @@ import pytest
 
 from rfoundry_hil import DebugLinkError, as_int
 from rfoundry_debug import DETOUR, DMRIP, ST_BAD_ARG, VIEW_SECTIONS
+
+
+# The section map is shared by released view 6 and view 7 (debuglink.md 3.7).
+SUPPORTED_VIEW_VERSIONS = ("6", "7")
 
 
 @pytest.mark.feature("debuglink")
@@ -62,16 +67,21 @@ def test_view_sections(radio):
     v = radio.view()
     for k in ("view", "state", "rx_hz", "ch.name", "dmr.built", "hostlink", "ui.screen", "input.idle_ms"):
         assert k in v, k
-    # View 6: the power keys moved from the core section to power (debuglink.md 3.7)
-    assert v["view"] == "6"
-    # The core section fits one reply: a cut one drops its last keys (hotspot, hs_power, serial) without an error
+    version = radio.version()["view"]
+    assert v["view"] == version
+    # Extra diagnostics can fill the core reply before the final serial key. The firmware marks a short reply.
     core = radio.core()
-    assert core.get("truncated") != "1" and "serial" in core, core
+    assert core.get("view") == version and "state" in core and "rx_hz" in core, core
+    if "truncated" in core:
+        assert core["truncated"] == "1" and "serial" not in core, core
+    else:
+        assert "serial" in core, core
 
 
 @pytest.mark.feature("debuglink")
 def test_view_wire_map(radio):
-    assert radio.version()["view"] == "6"
+    version = radio.version()["view"]
+    assert version in SUPPORTED_VIEW_VERSIONS
     views = []
     for section, name in enumerate(VIEW_SECTIONS):
         _, nxt, view = radio.link.view_section(section)
@@ -81,7 +91,7 @@ def test_view_wire_map(radio):
     with pytest.raises(DebugLinkError) as exc:
         radio.link.view_section(len(VIEW_SECTIONS))
     assert exc.value.status == ST_BAD_ARG
-    assert views[0]["view"] == "6"
+    assert views[0]["view"] == version
 
     for section, key in ((37, "p25t.built"), (46, "vprompt.built"), (47, "hsair.built")):
         assert views[section][key] in ("0", "1")

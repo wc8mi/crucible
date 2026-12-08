@@ -6280,8 +6280,13 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	{
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
+	bool fm_tone = tone_needed(sm);
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
-			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
+			   fm_tone ? RADIO_SCAN_FM_PROBE_MS : 0;
+	if (fm_tone && sm->view.ch.rx_tone.type == TONE_CTCSS &&
+	    board.radio->scan_ctcss_min_ms > sc->cfg.dwell_ms + sc->cfg.probe_ms) {
+		sc->cfg.probe_ms = board.radio->scan_ctcss_min_ms - sc->cfg.dwell_ms;
+	}
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
 	// Held on another channel of a zone with a priority channel: a quick look at it every SCAN_PEEK_MS. A quiet one
