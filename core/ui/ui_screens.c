@@ -2597,7 +2597,9 @@ static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const
 		return;
 	}
 
-	#if CONFIG_RX_AGC && !CONFIG_CALLER_DETAILS
+	bool emergency = CONFIG_DMR_EMERGENCY && d->call.emergency;
+
+#if CONFIG_RX_AGC && !CONFIG_CALLER_DETAILS
 	bool levels = rx_audio_levels() && d->state == RDMR_RX && d->codec;
 	bool compact_levels = levels && gfx_height() <= 64;
 #endif
@@ -2621,7 +2623,7 @@ static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const
 	const font_t *big = gfx_text_width(L->large, buf) <= w ? L->large : L->medium;
 	char fit[40];
 	gfx_text_fit(big, buf, w, fit, sizeof fit);
-	gfx_text(big, 0, y, fit, d->call.emergency ? ui_col.warn : (d->state == RDMR_RX ? ui_col.fg : ui_col.dim));
+	gfx_text(big, 0, y, fit, emergency ? ui_col.warn : (d->state == RDMR_RX ? ui_col.fg : ui_col.dim));
 	y += big->h;
 	sb_init(&b, buf, sizeof buf);
 	if (d->call.src_name[0] != '\0') {
@@ -2639,16 +2641,16 @@ static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const
 		sb_str(&b, TR(CALL_CHIP_LATE, " late"));
 	if (d->call.encrypted)
 		sb_str(&b, " ENC");	// privacy marker (played only with the key, never after a PI header)
-	if (d->call.emergency)
+	if (emergency)
 		sb_str(&b, TR(CALL_CHIP_EMERGENCY, " EMERGENCY"));
 #if CONFIG_CALLER_DETAILS
 	if (!gateway)	// where or why, and the levels, stay below
 		y = draw_caller_identity(RADIO_MODE_DMR, d->call.src, d->call.src_name, 0, y,
 			L->hint_y - (caller_levels ? 2 : 1) * L->small->h, buf,
-			d->call.emergency ? ui_col.warn : ui_col.fg);
+			emergency ? ui_col.warn : ui_col.fg);
 	else
 #endif
-	y = call_line(L->small, y, buf, d->call.emergency ? ui_col.warn : ui_col.dim);
+	y = call_line(L->small, y, buf, emergency ? ui_col.warn : ui_col.dim);
 	if (d->alias[0] != '\0' && s->alias_show
 #if CONFIG_CALLER_DETAILS
 	    && (!caller_levels || gfx_height() > 64)

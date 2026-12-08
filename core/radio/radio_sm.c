@@ -79,7 +79,7 @@
 #include "position/nmea.h"	// DMR APRS positions heard (data_position)
 #endif
 #include "radio/radio_keys.h"	// the codeplug settings area's keys: tones, data service
-#if CONFIG_DMR_EMERGENCY || CONFIG_P25_PARROT
+#if CONFIG_DMR_EMERGENCY || CONFIG_P25_PARROT || CONFIG_MIC_TEST
 #include "dmr/dmr_emergency.h"
 #endif
 #if CONFIG_SFR
