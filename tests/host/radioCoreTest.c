@@ -15,6 +15,7 @@
 #endif
 #include "radio/radio_sfr.h"
 #include "radio/radio_bands.h"
+#include "rf/fd6818/fd6818.h"	// fd6818_fm_sql_noise: a board's noise value with RSSI credit
 #include "radio/tones.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/tracking.h"	// SATELLITE_TRACKING_*: the pass squelch test
@@ -2383,6 +2384,62 @@ static void test_squelch_voice_peak(void)
 	poll_for(RADIO_POLL_MS);
 	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 2);
 	req(RREQ_CLEAR_TEMP, 0);
+}
+
+// A board that reports fd6818_fm_sql_noise (drivers/rf/fd6818/fd6818.h; hardware-dm32.md 8.4): the RSSI credit inside
+// the noise value. n polls of the chip's noise reading raw at rssi dBm, through the driver, into the core
+static fd6818_fm_sql_t fm_sql;
+static void fm_sql_polls(uint8_t raw, int16_t rssi, int n)
+{
+	for (int i = 0; i < n; i++) {
+		hw.st.rssi_dbm = rssi;
+		hw.st.noise = fd6818_fm_sql_noise(&fm_sql, raw, rssi, sm.view.ch.rx_hz);
+		hw.st.tone_ok = true;
+		poll_for(RADIO_POLL_MS);
+	}
+}
+
+// The core's floor learner (track_floor) and the voice-peak hold on the driver's value: an idle channel teaches both
+// floors; a weak carrier (6 dB over the floor, the chip's noise reading 58) neither opens level 5 nor teaches the core's
+// floor, where fd6818_noise's 83 taught it the carrier's strength; a station opens, holds through a voice peak past the
+// close line (the hold's strength over the core's floor) and closes in two polls when it goes
+static void test_squelch_fm_sql_credit(void)
+{
+	setup_codeplug();
+	start();
+	uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	uint8_t b = noise_floor_band(sm.view.ch.rx_hz);
+	int16_t off = (int16_t)(sm.view.ch.rx_hz >= FD6818_FM_SQL_UHF_HZ ? FD6818_FM_SQL_OFF_UHF : FD6818_FM_SQL_OFF_VHF);
+	CHECK(sm.view.ch.bw == RADIO_BW_12K5);
+	fm_sql.init = false;
+	fd6818_fm_sql_reset(&fm_sql);
+
+	// Idle at -110 dBm, the chip reading 75: shut, and both learners at -110
+	fm_sql_polls(75, -110, 20);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	CHECK(fm_sql.learned[b] && fm_sql.floor_dbm[b] == -110 && noise_floor_dbm(&sm.floor, b) == -110);
+	CHECK(hw.st.noise >= RADIO_SQL_OPEN_L1 + RADIO_SQL_HYST_DB);
+
+	// A weak carrier: 6 dB of credit, the value under level 1's learn line, so the core's floor stays
+	fm_sql_polls(58, -104, 40);
+	CHECK(hw.st.noise == 58 + off - 6 && hw.st.noise < RADIO_SQL_OPEN_L1 + RADIO_SQL_HYST_DB);
+	CHECK(sm.view.state == RS_IDLE && noise_floor_dbm(&sm.floor, b) == -110 && fm_sql.floor_dbm[b] == -110);
+	fm_sql_polls(75, -110, 4);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// A station at -80 dBm, the chip reading 50: opens level 5
+	fm_sql_polls(50, -80, 3);
+	CHECK(hw.st.noise < thr && sm.view.state == RS_RX && hw.audio);
+	// A voice peak: the chip reads 77 for 6 polls at the same strength, the value past the close line; the hold
+	// (30 dB over the core's floor) keeps it open
+	fm_sql_polls(77, -80, 6);
+	CHECK(hw.st.noise >= thr + RADIO_SQL_HYST_DB && sm.view.state == RS_RX);
+	fm_sql_polls(50, -80, 3);
+	CHECK(sm.view.state == RS_RX);
+	// The carrier goes: the strength at the floor, no credit, the mean past the fast close line by the second poll
+	fm_sql_polls(75, -110, 2);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && sm.view.sql_close <= 2);
+	CHECK(noise_floor_dbm(&sm.floor, b) == -110 && fm_sql.floor_dbm[b] == -110);
 }
 
 static void test_tx(void)
@@ -17634,6 +17691,7 @@ int main(void)
 	test_squelch();
 	test_channel_squelch();
 	test_squelch_voice_peak();
+	test_squelch_fm_sql_credit();
 	test_parked_kind();
 	test_tx();
 	test_deny_flash_then_tx();
