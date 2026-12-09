@@ -7217,7 +7217,10 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	aprs_tick(&r, now_ms);
 #if CONFIG_APRS_AFSK
-	if (r.can_rf && aprs_rf_pending()) {
+	// Asked again: the tick may have queued a DMR report (Both on a DMR channel, aprs_dmr_send), and the data service
+	// sends it only while the radio stays on DMR. Retuning for the FM beacon now would hold the report back until
+	// after it, or drop it past the service's start timeout while it still counts as sent
+	if (r.can_rf && aprs_rf_pending() && aprs_can_start(sm)) {
 		aprs_rf_start(sm, now_ms);
 	}
 #endif

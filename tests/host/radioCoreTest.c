@@ -110,6 +110,22 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 	retune_blip_left = retune_blip;
 	return true;
 }
+#if CONFIG_APRS_AFSK
+// What the DMR data service was doing when the radio keyed on the APRS frequency and when the AFSK packet started
+// (test_aprs_both_order): Both on a DMR channel sends the DMR report first
+#include "hal_afsk.h"
+#include "dmr/dmrDataService.h"
+static struct {
+	unsigned starts, stops;
+	bool busy;
+	uint32_t end_ms;
+	bool dmr_busy;		// the data service had a list queued or on air at the last start
+	uint32_t dmr_lists;	// ... and had started this many (dmrDataStats_t.txLists)
+	uint32_t key_hz;	// keying on this frequency (the APRS one) records key_lists; 0 = none
+	unsigned keys;
+	uint32_t key_lists;	// dmrDataStats_t.txLists at the last such keying
+} afsk;
+#endif
 // tx() while keyed with neither tx_off() nor rx() between, over the whole run (hw is cleared per test): a board then
 // reprograms its synthesizer and RF switches under a PA that a DMR burst may be holding keyed (hal_radio_t.tx is
 // written to start from receive)
@@ -117,6 +133,14 @@ static int rekeys;
 static bool tx_fail;			// the board refuses to key (synthesizer won't lock, PA fault)
 static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 {
+#if CONFIG_APRS_AFSK
+	if (afsk.key_hz != 0 && hz == afsk.key_hz) {
+		dmrDataStats_t ds;
+		dmrDataServiceGetStats(&ds);
+		afsk.keys++;
+		afsk.key_lists = ds.txLists;
+	}
+#endif
 	if (tx_fail) {
 		return false;
 	}
@@ -161,6 +185,42 @@ static struct {
 	uint32_t edge_ms;
 } tone;
 static uint32_t now;
+#if CONFIG_APRS_AFSK
+// An AFSK transmitter (radioCoreTestAprs) that sends for the packet's length
+static bool a_tx_start(const uint8_t *tones, uint16_t nbits, uint16_t baud, uint16_t mark_hz, uint16_t space_hz,
+		       uint8_t level)
+{
+	(void)tones;
+	(void)mark_hz;
+	(void)space_hz;
+	(void)level;
+	if (!hw.keyed || baud == 0) {
+		return false;
+	}
+	dmrDataStats_t ds;
+	dmrDataServiceGetStats(&ds);
+	afsk.dmr_busy = dmrDataServiceIsBusy();
+	afsk.dmr_lists = ds.txLists;
+	CHECK(!afsk.dmr_busy);	// the radio left DMR with nothing of the data service's still to send
+	afsk.starts++;
+	afsk.busy = true;
+	afsk.end_ms = now + (uint32_t)nbits * 1000u / baud;
+	return true;
+}
+static bool a_tx_busy(void)
+{
+	if (afsk.busy && (int32_t)(now - afsk.end_ms) >= 0) {
+		afsk.busy = false;
+	}
+	return afsk.busy;
+}
+static void a_tx_stop(void)
+{
+	afsk.stops++;
+	afsk.busy = false;
+}
+static const hal_afsk_t fake_afsk = { .tx_start = a_tx_start, .tx_busy = a_tx_busy, .tx_stop = a_tx_stop };
+#endif
 static bool r_tx_tone(uint16_t hz) { tone.hz = hz; if (hz == 0) tone.down = false; return true; }
 static bool r_tx_tone_key(bool down)
 {
@@ -574,6 +634,9 @@ const board_t board = {
 	.vocoder = &fake_vocoder,
 #if CONFIG_AIR
 	.air = &fake_air0,
+#endif
+#if CONFIG_APRS_AFSK
+	.afsk = &fake_afsk,
 #endif
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 	.system = &fake_system,
@@ -5569,6 +5632,88 @@ static void test_dmr_contact_added(void)
 }
 
 #if CONFIG_APRS_DMR
+#if CONFIG_APRS_AFSK
+// Both on a DMR channel (docs/spec/aprs.md 8): one beacon, a DMR report and an FM packet. The report goes first, while
+// the radio is still on DMR; then the radio retunes for the FM packet and comes back to DMR. 0.10.0 retuned in the
+// poll that queued the report (aprs_can_start asked before the tick), so the report waited for the FM packet, or was
+// dropped after the data service's 10 s start timeout while counted as sent (found in DM32-nxdn-p25 d571b234)
+static void aprs_both_setup(aprs_cfg_t *c)
+{
+	aprs_set_test_call("Q1TST");
+	aprs_get_cfg(c);
+	c->via = APRS_VIA_BOTH;
+	c->tx_on = false;
+	c->dmr_udt = false;
+	aprs_set_cfg(c, now);
+	req(RREQ_ZONE_POS, 3);		// back on the DMR channel
+	run(200);
+	afsk.key_hz = aprs_cfg_freq(c);
+}
+
+static void test_aprs_both_order(void)
+{
+	aprs_view_t v0, v1;
+	aprs_cfg_t c;
+	dmrDataStats_t d0;
+
+	aprs_both_setup(&c);
+	CHECK(sm.dmr_running && sm.view.ch.mode == RADIO_MODE_DMR);
+	aprs_get_view(&v0);
+	dmrDataServiceGetStats(&d0);
+	unsigned starts = afsk.starts, keys = afsk.keys;
+	CHECK(aprs_send_now());
+	run(8000);
+	aprs_get_view(&v1);
+	CHECK(afsk.keys == keys + 1 && afsk.starts == starts + 1);
+	CHECK(afsk.key_lists == d0.txLists + 1 && afsk.dmr_lists == d0.txLists + 1 && !afsk.dmr_busy);
+	CHECK(v1.rf_sent == v0.rf_sent + 1 && v1.dmr_sent == v0.dmr_sent + 1 && v1.dmr_failed == v0.dmr_failed);
+	CHECK(sm.dmr_running && sm.view.ch.mode == RADIO_MODE_DMR && hw_mode == RADIO_MODE_DMR);
+
+	// The DMR channel busy for 5 s (another group's call): no FM key-up meanwhile. When it clears, the report goes
+	// first, then the FM packet
+	aprs_get_view(&v0);
+	dmrDataServiceGetStats(&d0);
+	starts = afsk.starts;
+	keys = afsk.keys;
+	hear_call(true, 3100, 9997777, 2, 1, false);
+	CHECK(!dmr_call_channel_clear(now));
+	CHECK(aprs_send_now());
+	hear_call(true, 3100, 9997777, 2, 13, false);	// 3 headers and 13 superframes: about 4.9 s more
+	CHECK(afsk.keys == keys && afsk.starts == starts && sm.dmr_running);
+	CHECK(dmrDataServiceIsBusy());			// the report waits for the channel
+	uint8_t lc[9];
+	mk_lc(lc, true, 3100, 9997777);
+	burst_lc(lc, 2, true);
+	run(8000);
+	aprs_get_view(&v1);
+	CHECK(afsk.keys == keys + 1 && afsk.starts == starts + 1);
+	CHECK(afsk.key_lists == d0.txLists + 1 && afsk.dmr_lists == d0.txLists + 1 && !afsk.dmr_busy);
+	CHECK(v1.rf_sent == v0.rf_sent + 1 && v1.dmr_sent == v0.dmr_sent + 1);
+	CHECK(sm.dmr_running && sm.view.ch.mode == RADIO_MODE_DMR);
+
+	// Busy past the data service's start timeout (10 s): it gives the report up, and the FM packet still goes out
+	aprs_get_view(&v0);
+	dmrDataServiceGetStats(&d0);
+	starts = afsk.starts;
+	CHECK(aprs_send_now());
+	hear_call(true, 3100, 9997777, 2, 31, false);	// about 11.3 s
+	dmrDataStats_t d1;
+	dmrDataServiceGetStats(&d1);
+	CHECK(d1.txGaveUp == d0.txGaveUp + 1 && d1.txLists == d0.txLists && !dmrDataServiceIsBusy());
+	burst_lc(lc, 2, true);
+	run(8000);
+	aprs_get_view(&v1);
+	CHECK(afsk.starts == starts + 1 && v1.rf_sent == v0.rf_sent + 1);
+	CHECK(sm.dmr_running && sm.view.ch.mode == RADIO_MODE_DMR);
+
+	afsk.key_hz = 0;
+	aprs_set_test_call("");
+	aprs_get_cfg(&c);
+	c.via = APRS_VIA_DMR;
+	aprs_set_cfg(&c, now);
+}
+#endif
+
 // APRS over DMR (docs/spec/aprs.md 8): a beacon goes to the data service as a position report, from a build with
 // the AX.25 backend and from one without it (radioCoreTestAprsDmr: no callsign, no APRS frequency, nothing of FM
 // APRS in the way). Where there is no choice the stored "Send via" is not asked
@@ -5620,6 +5765,9 @@ static void test_aprs_dmr_beacon(void)
 		aprs_get_view(&v1);
 		CHECK(v1.dmr_sent == v0.dmr_sent && v1.dmr_failed == v0.dmr_failed + 1);
 	}
+#if CONFIG_APRS_AFSK
+	test_aprs_both_order();
+#endif
 	position_cfg_t pc;
 	position_get_cfg(&pc);
 	pc.fix_lat = pc.fix_lon = 0;
