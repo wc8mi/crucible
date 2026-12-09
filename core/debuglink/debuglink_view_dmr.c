@@ -230,7 +230,7 @@ void debuglink_view_dmr_tx_audio(dl_text_t *t)
 	// The call and stats sections can fill a reply; the audio section has room for this RX diagnostic.
 	dmr_call_stats_t c;
 	dmr_call_get_stats(&c);
-	dl_text(t, "call.rx_index_jumps=%u\n", (unsigned)c.rx_index_jumps);
+	dl_text(t, "call.rx_index_jumps=%u\ncall.rx_gap_end=%u\n", (unsigned)c.rx_index_jumps, (unsigned)c.rx_gap_ends);
 }
 
 bool debuglink_dmr_diag_line(uint8_t i, char *buf, uint8_t len)
