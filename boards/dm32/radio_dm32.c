@@ -488,6 +488,18 @@ static const hrc_afsk_board_t afsk_board = {
 #define BOARD_FD6818_VARIANT_B	fd6818_variant_b_dmr6943
 #endif
 
+// FM squelch value (hardware-dm32.md 8.4, gotchas 17.6): 1 reports fd6818_fm_sql_noise in FM (the two-poll mean of
+// the noise reading less the strength over a learned floor), since this radio's noise reading falls too little on a
+// carrier for fd6818_noise; 0 keeps fd6818_noise. A board that builds this file and was never measured for the new
+// value sets it to 0 in its pins.h
+#ifndef BOARD_FD6818_FM_SQL_RSSI
+#define BOARD_FD6818_FM_SQL_RSSI	1
+#endif
+#if BOARD_FD6818_FM_SQL_RSSI
+// The FM squelch value's state (fd6818_fm_sql_noise): the last poll's noise reading and each band's floor
+static fd6818_fm_sql_t fm_sql;
+#endif
+
 static void rf_detect(void)
 {
 	static const fd6818_variant_t *const v[] = { &fd6818_variant_default, &BOARD_FD6818_VARIANT_B };
@@ -629,6 +641,9 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		fd6818_set_state(&fd, FD6818_STATE_RX);
 	} else {
 		fd6818_set_freq(&fd, synth_hz(hz));
+#if BOARD_FD6818_FM_SQL_RSSI
+		fd6818_fm_sql_reset(&fm_sql);	// a new channel: the two-poll mean starts again, the band floors stay
+#endif
 #if CONFIG_AM_RX
 		fd6818_set_bandwidth(&fd, am ? FD6818_BW_AM : fm_bw_reg(bw));
 #else
@@ -938,6 +953,12 @@ static void status(radio_status_t *st)
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
 	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
+#if BOARD_FD6818_FM_SQL_RSSI
+	if (mode == RADIO_MODE_FM && !transmitting) {
+		// This receiver's noise reading falls too little on a carrier: noise and strength over the floor together
+		st->noise = fd6818_fm_sql_noise(&fm_sql, r65, st->rssi_dbm, rx_hz);
+	}
+#endif
 #if CONFIG_AM_RX
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif
@@ -1214,6 +1235,18 @@ void dm32_radio_diag(dm32_radio_diag_t *d)
 	d->fm_noise = hrc7000_fm_noise(&modem);
 	d->fd_writes = fd_bus.bus.writes;
 	d->rf_setup = rf_unlocked ? '-' : rf_b ? 'B' : 'A';
+}
+
+void dm32_fm_sql_view(dm32_fm_sql_view_t *v)
+{
+	*v = (dm32_fm_sql_view_t){ .noise_raw = (uint8_t)last_noise_raw, .on = BOARD_FD6818_FM_SQL_RSSI != 0 };
+#if BOARD_FD6818_FM_SQL_RSSI
+	for (int b = 0; b < 2; b++) {
+		v->learned[b] = fm_sql.learned[b];
+		v->floor_dbm[b] = fm_sql.init ? fm_sql.floor_dbm[b] : FD6818_FM_SQL_FLOOR_START_DBM;
+	}
+	v->credit = fm_sql.credit;
+#endif
 }
 
 // Receiver battery saving (FM receive only, the radio's own sequence: hardware-dm32.md 8.8): FD6818 idle with its
