@@ -638,6 +638,7 @@ static const contact_t contacts[] = {
 	{ "Main Ops", 201, CONTACT_GROUP, 0 },
 	{ "Joe", 9991234, CONTACT_PRIVATE, 0 },
 	{ "Local", 9, CONTACT_GROUP, 0 },
+	{ "Ops TS2", 3200, CONTACT_GROUP, 2 },	// a contact with its own timeslot (the target fixed during an over)
 };
 uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
 
@@ -5226,6 +5227,260 @@ static void tx_once(void)
 	run(1000);
 }
 
+// An over's LCs on air from index first: every voice burst and LC on timeslot ts, the embedded voice LCs and the
+// terminator to dst
+static void check_over_target(unsigned first, uint32_t dst, int8_t ts)
+{
+	dmr_emb_rx_t rx;
+	uint8_t out[9];
+	dmr_lc_t l;
+	int embs = 0, terms = 0;
+
+	dmr_emb_rx_reset(&rx);
+	for (unsigned i = first; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+
+		if (a->kind == DMR_BURST_VOICE) {
+			CHECK(a->ts == ts);
+			if (dmr_emb_rx_push(&rx, a->voice_index, a->slot * 30u, a->emb, a->lcss, out) &&
+			    (out[0] & 0x3F) == DMR_FLCO_GROUP_VOICE) {
+				dmr_lc_unpack(out, &l);
+				CHECK(l.dst == dst);
+				embs++;
+			}
+		} else if (a->kind == DMR_BURST_VOICE_LC_HEADER || a->kind == DMR_BURST_TERMINATOR_LC) {
+			CHECK(a->ts == ts);
+			dmr_lc_unpack(a->payload, &l);
+			CHECK(l.dst == dst);
+			terms += a->kind == DMR_BURST_TERMINATOR_LC;
+		}
+	}
+	CHECK(embs > 0 && terms == 1);
+}
+
+// The talk target is fixed for an over (RadioFoundry #1548): every target change is refused until PTT is released,
+// so the screen, the over's LCs and its timeslot agree. On a channel and in the DMR VFO
+static void test_dmr_target_fixed_in_tx(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+
+	for (int vfo = 0; vfo <= CONFIG_VFO_DMR; vfo++) {
+		dmr_start(true);
+		if (vfo) {
+			req(RREQ_VFO_SET, 446000000);
+			req(RREQ_MODE, RADIO_MODE_DMR);
+			run(50);
+			CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR && sim.started);
+		}
+		hear_call(false, 9996543, 9995555, d->cc, 1, true);	// a call to us: call back has a target
+		req(RREQ_REPLY_CANCEL, 0);
+		req(RREQ_DMR_TARGET, 3100);
+		run(20);
+		int8_t ts = (int8_t)d->ts;
+		unsigned first = sim.air_count;
+
+		req(RREQ_PTT, 1);
+		run(600);
+		CHECK(sm.view.state == RS_TX && d->call.dst == 3100 && d->call.group);
+		req(RREQ_DMR_TARGET, 9);
+		run(20);
+		CHECK((vfo || d->target_manual) && d->target_id == 3100 && d->call.dst == 3100);
+		req(RREQ_DMR_CONTACT, 4);
+		run(20);
+		CHECK((vfo || d->target_manual) && d->target_id == 3100 && d->call.dst == 3100 && d->ts == (uint8_t)ts);
+		req(RREQ_DMR_TARGET_CLEAR, 0);
+		run(20);
+		CHECK((vfo || d->target_manual) && d->target_id == 3100 && d->call.dst == 3100);
+		req(RREQ_DMR_CALL_BACK, 0);
+		run(20);
+		CHECK((vfo || d->target_manual) && d->target_id == 3100 && d->call.dst == 3100);
+		run(1000);				// voice after the requests
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(sm.view.state != RS_TX && d->target_id == 3100);
+		check_over_target(first, 3100, ts);
+		// After the over a target request is taken
+		req(RREQ_DMR_CONTACT, 4);
+		run(20);
+		CHECK((vfo || d->target_manual) && d->target_id == 3200);
+		req(RREQ_DMR_TARGET_CLEAR, 0);
+		run(20);
+	}
+}
+
+// Cancelling the reply window (Back on Home) during a reply over is refused like the target requests (#1548): the over
+// goes to the caller in every LC, so the screen keeps the caller too. After the over the cancel works
+static void test_dmr_reply_cancel_in_tx(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	dmr_lc_t l;
+	unsigned first, lcs = 0;
+
+	dmr_start(true);
+	hear_call(false, 9996543, 9995555, 2, 1, true);
+	CHECK(d->reply_active && d->target_id == 9995555);
+	first = sim.air_count;
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(600);
+	CHECK(d->target_id == 9995555);
+	req(RREQ_PTT, 0);
+	run(1000);
+	for (unsigned i = first; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+
+		if (a->kind == DMR_BURST_VOICE_LC_HEADER || a->kind == DMR_BURST_TERMINATOR_LC) {
+			dmr_lc_unpack(a->payload, &l);
+			CHECK(l.dst == 9995555 && l.flco == DMR_FLCO_UNIT_VOICE);
+			lcs++;
+		}
+	}
+	CHECK(lcs >= 2 && sm.view.state != RS_TX && d->target_id == 9995555);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(20);
+	CHECK(!d->reply_active && d->target_id == 201);
+}
+
+#if CONFIG_DMR_PRIVACY
+#define PRIV_OVER_MAX	64
+#define PRIV_ARG(type, key)	((int32_t)(((uint32_t)(type) << 16) | (key)))
+
+// One over: PTT, a privacy request 300 ms in (arg < 0: none), released 1.3 s in. Its voice payloads into v; its
+// voice LC headers and terminator checked for fid and svc. Returns the voice bursts
+static unsigned privacy_over(int32_t arg, uint8_t v[PRIV_OVER_MAX][27], uint8_t fid, uint8_t svc)
+{
+	unsigned first = sim.air_count, n = 0, lcs = 0;
+	dmr_lc_t l;
+
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX);
+	if (arg >= 0) {
+		req(RREQ_DMR_PRIVACY, arg);
+	}
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(1000);
+	for (unsigned i = first; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+
+		if (a->kind == DMR_BURST_VOICE && n < PRIV_OVER_MAX) {
+			memcpy(v[n++], a->payload, 27);
+		} else if (a->kind == DMR_BURST_VOICE_LC_HEADER || a->kind == DMR_BURST_TERMINATOR_LC) {
+			dmr_lc_unpack(a->payload, &l);
+			CHECK(l.fid == fid && l.svc == svc);
+			lcs++;
+		}
+	}
+	CHECK(n >= 18 && lcs >= 2);
+	return n;
+}
+
+static bool same_voice(uint8_t a[][27], unsigned na, uint8_t b[][27], unsigned nb)
+{
+	unsigned n = na < nb ? na : nb;
+
+	for (unsigned i = 0; i < n; i++) {
+		if (memcmp(a[i], b[i], 27) != 0) {
+			return false;
+		}
+	}
+	return n >= 18;
+}
+
+// A privacy change made during an over applies from the next over: the over's LC was sent clear (or with the old
+// key), so its voice, to the end, must be too. The change is kept for the next over, across a channel change
+static void test_dmr_privacy_fixed_in_tx(void)
+{
+	static uint8_t ref[PRIV_OVER_MAX][27], got[PRIV_OVER_MAX][27], ref9[PRIV_OVER_MAX][27];
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	unsigned nr, ng, n9;
+
+	// Clear channel, Basic privacy key 7 asked for during the over: every voice burst stays clear
+	dmr_start(true);
+	CHECK(!d->privacy);
+	nr = privacy_over(-1, ref, 0, 0);
+	ng = privacy_over(PRIV_ARG(DMR_PRIVACY_MOTOROLA_BP, 7), got, 0, 0);
+	CHECK(same_voice(ref, nr, got, ng));
+	// The next over is private with key 7, the running key the one asked for
+	CHECK(d->privacy && sm.privacy_type == DMR_PRIVACY_MOTOROLA_BP && sm.privacy_key == 7 && !sm.privacy_pending);
+	ng = privacy_over(-1, got, 0x10, DMR_SVC_PRIVACY);
+	CHECK(!same_voice(ref, nr, got, ng));
+
+	// Privacy on with key 7, key 9 asked for during the over: that over keeps key 7 to its end
+	dmr_start(true);
+	req(RREQ_DMR_PRIVACY, PRIV_ARG(DMR_PRIVACY_MOTOROLA_BP, 9));
+	run(20);
+	n9 = privacy_over(-1, ref9, 0x10, DMR_SVC_PRIVACY);
+	req(RREQ_DMR_PRIVACY, PRIV_ARG(DMR_PRIVACY_MOTOROLA_BP, 7));
+	run(20);
+	nr = privacy_over(-1, ref, 0x10, DMR_SVC_PRIVACY);
+	CHECK(!same_voice(ref, nr, ref9, n9));
+	ng = privacy_over(PRIV_ARG(DMR_PRIVACY_MOTOROLA_BP, 9), got, 0x10, DMR_SVC_PRIVACY);
+	CHECK(same_voice(ref, nr, got, ng));
+	CHECK(sm.privacy_key == 9 && !sm.privacy_pending);
+	// The new key from the next over, on a channel changed to right after the over
+	reload_channel();
+	ng = privacy_over(-1, got, 0x10, DMR_SVC_PRIVACY);
+	CHECK(same_voice(ref9, n9, got, ng));
+
+	// Through the UI's key editor during an over: the settings and the running key agree after it
+	settings_t sv;
+	settings_t *st = settings_begin();
+
+	st->privacy_active = 1;
+	st->privacy_type[0] = DMR_PRIVACY_MOTOROLA_BP;
+	st->privacy_key[0] = 9;
+	settings_end(now);
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(ui_svc_setting_set(UI_SET_PRIVACY_KEY, 11));
+	run(300);
+	CHECK(sm.privacy_key == 9 && sm.privacy_pending);
+	req(RREQ_PTT, 0);
+	run(1000);
+	settings_read(&sv);
+	CHECK(sm.privacy_key == 11 && !sm.privacy_pending && sv.privacy_key[0] == 11 && d->privacy);
+	req(RREQ_DMR_PRIVACY, 0);
+	run(20);
+
+	// An over that ends refused (the time-out: RS_TX_DENIED, not the PTT release) keeps the change for the next over
+	unsigned first;
+	dmr_lc_t l;
+
+	for (int reload = 0; reload <= 1; reload++) {
+		dmr_start(true);
+		chans[4].tot_s = 2;
+		reload_channel();
+		CHECK(!d->privacy && sm.view.tot_s == 2);
+		req(RREQ_PTT, 1);
+		run(500);
+		req(RREQ_DMR_PRIVACY, PRIV_ARG(DMR_PRIVACY_MOTOROLA_BP, 7));
+		run(2500);
+		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+		if (reload) {
+			// A channel change in the refusal, PTT still held: dmr_configure takes the change in
+			CHECK(sm.privacy_pending);
+			reload_channel();
+			CHECK(!sm.privacy_pending && sm.privacy_type == DMR_PRIVACY_MOTOROLA_BP && sm.privacy_key == 7);
+		}
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(!sm.privacy_pending && d->privacy && sm.privacy_key == 7);
+		chans[4].tot_s = 0;
+		first = sim.air_count;
+		tx_once();
+		CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER);
+		air_lc(first, &l);
+		CHECK(l.fid == 0x10 && l.svc == DMR_SVC_PRIVACY);
+		req(RREQ_DMR_PRIVACY, 0);
+		run(20);
+	}
+}
+#endif
+
 static void test_dmr_voice_features(void)
 {
 	const radio_dmr_view_t *d = &sm.view.dmr;
@@ -8122,6 +8377,25 @@ static void test_ui_settings(void)
 	CHECK(n_ev == 1 && strcmp(tr_en(last_ev.why), "Codeplug not written: for now only") == 0);
 	cp_write_fails = false;
 	CHECK(cp_writes == w);
+	// During an over a permanent talk target is refused before any codeplug job: the radio keeps the over's target,
+	// so the channel would disagree with it. After the over it saves as before
+	uint16_t contact = chans[4].contact;
+	uint32_t target = sm.view.dmr.target_id;
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.view.state == RS_TX);
+	CHECK(!ui_svc_save_talk_target(9, false) && !storage_job_busy());
+	storage_job_poll();
+	CHECK(cp_writes == w && chans[4].contact == contact && sm.view.dmr.target_id == target);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(sm.view.state != RS_TX && ui_svc_save_talk_target(9, false));
+	storage_job_poll();
+	run(20);
+	CHECK(cp_writes == w + 1 && chans[4].contact == 3 && sm.view.dmr.target_id == 9);
+	chans[4].contact = contact;
+	w = cp_writes;
+	reload_channel();
 	// The squelch saved with the channel goes to the default squelch preference
 	ui_svc_setting_set(UI_SET_SQUELCH, 2);
 	req(RREQ_SQUELCH, 1);
@@ -17800,6 +18074,11 @@ int main(void)
 	test_dmr_rpt_ticks_alone();
 	test_dmr_wake_leds();
 	test_dmr_voice_features();
+	test_dmr_target_fixed_in_tx();
+#if CONFIG_DMR_PRIVACY
+	test_dmr_privacy_fixed_in_tx();
+#endif
+	test_dmr_reply_cancel_in_tx();
 	test_dmr_contact_added();
 	test_ui_requests();
 	test_ui_glue();

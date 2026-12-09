@@ -2542,6 +2542,19 @@ static void dmr_load_channel(radio_sm_t *sm)
 
 #if CONFIG_DMR_PRIVACY
 static dmrPrivacyKey_t privacy_key;	// the call stack's privacy hook context (radio task only)
+
+// A privacy change made during an over waits for its end (dmr_privacy_request): the over's LC was sent clear or
+// private, and its voice must stay so. Folded in once no over is on; true when it was
+static bool privacy_fold(radio_sm_t *sm)
+{
+	if (!sm->privacy_pending || sm->view.state == RS_TX) {
+		return false;
+	}
+	sm->privacy_type = sm->privacy_pending_type;
+	sm->privacy_key = sm->privacy_pending_key;
+	sm->privacy_pending = false;
+	return true;
+}
 #endif
 
 // Hang time (ms) as the call stack's reply window (whole seconds, rounded up); 0 keeps the stack's default
@@ -2578,6 +2591,9 @@ static bool hear_all_on(const radio_sm_t *sm)
 
 static void dmr_configure(radio_sm_t *sm)
 {
+#if CONFIG_DMR_PRIVACY
+	privacy_fold(sm);
+#endif
 	const channel_t *ch = &sm->view.ch;
 	dmr_call_config_t cfg;
 	dmr_call_config_default(&cfg);
@@ -3236,6 +3252,14 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 #endif
 		}
 	}
+#if CONFIG_DMR_PRIVACY
+	// A privacy change made during the over: from the next key-up, once the stack is off the air, however the over
+	// ended (PTT let go, or refused: a time-out or a repeater drop goes through RS_TX_DENIED, not the branch above,
+	// and is taken in when PTT is let go; a dmr_configure meanwhile takes it in too)
+	if (!tx && sm->view.state != RS_TX_DENIED && privacy_fold(sm) && sm->dmr_running) {
+		dmr_configure(sm);
+	}
+#endif
 #if CONFIG_DMR_GPS && CONFIG_APRS_RX
 	// A caller's position (ETSI GPS Info) into the APRS station list, once per change of the call view
 	if (cv->serial != sm->dmr_serial && cv->phase <= DMR_CALL_PHASE_RX_BUSY && cv->caller.gps_valid) {
@@ -3423,6 +3447,11 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 		}
 		sm->dmr_keyed = true;
 	}
+#if CONFIG_DMR_PRIVACY
+	if (privacy_fold(sm)) {
+		dmr_configure(sm);	// still pending from the last over: this one goes out with it
+	}
+#endif
 	one_shot_start(sm);
 	sm->view.state = RS_TX;
 	sm->view.tx_auto = false;
@@ -9656,10 +9685,14 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 	(void)vfo_index;
 #endif
 #if CONFIG_DMR_PRIVACY
-	if (sm->privacy_type != DMR_PRIVACY_OFF) {
+	// A change waiting for the over's end is what the user chose: saved as that
+	uint8_t ptype = sm->privacy_pending ? sm->privacy_pending_type : sm->privacy_type;
+	uint16_t pkey = sm->privacy_pending ? sm->privacy_pending_key : sm->privacy_key;
+
+	if (ptype != DMR_PRIVACY_OFF) {
 		st->privacy_active = 1;
-		st->privacy_type[0] = sm->privacy_type;
-		st->privacy_key[0] = sm->privacy_key;
+		st->privacy_type[0] = ptype;
+		st->privacy_key[0] = pkey;
 	} else {
 		st->privacy_active = 0;		// the key stays in its slot
 	}
@@ -11210,6 +11243,15 @@ static void dmr_privacy_request(radio_sm_t *sm, const radio_req_t *req)
 	if (type >= DMR_PRIVACY_NUM_TYPES || (type != DMR_PRIVACY_OFF && !dmrPrivacyKeyIsValid(type, key))) {
 		return;
 	}
+	if (sm->view.state == RS_TX) {
+		// Not during an over: the call stack reads the privacy hook per burst, but the LC is fixed at its start, so a
+		// change now would scramble voice in a call marked clear (or the reverse). From the next over
+		sm->privacy_pending = true;
+		sm->privacy_pending_type = type;
+		sm->privacy_pending_key = type != DMR_PRIVACY_OFF ? key : 0;
+		return;
+	}
+	sm->privacy_pending = false;
 	sm->privacy_type = type;
 	sm->privacy_key = type != DMR_PRIVACY_OFF ? key : 0;
 	if (sm->dmr_running) {
@@ -11914,15 +11956,33 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_DMR
 	case RREQ_REPLY_CANCEL:
-		dmr_call_reply_cancel();
-		one_shot_end(sm);
+		// Crucible: not during an over, like the target requests (#1548): the over keeps the reply target in every LC,
+		// so the screen must too. Back on Home in a reply over reached it. RadioFoundry has the same gap
+		if (!busy) {
+			dmr_call_reply_cancel();
+			one_shot_end(sm);
+		}
 		break;
 	case RREQ_DMR_TARGET:
-		dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
+		if (!busy) {
+			dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
+		}
 		break;
-	case RREQ_DMR_CONTACT: dmr_contact_request(sm, req); break;
-	case RREQ_DMR_CALL_BACK: dmr_call_back_request(sm); break;
-	case RREQ_DMR_TARGET_CLEAR: dmr_target_clear_request(sm); break;
+	case RREQ_DMR_CONTACT:
+		if (!busy) {
+			dmr_contact_request(sm, req);
+		}
+		break;
+	case RREQ_DMR_CALL_BACK:
+		if (!busy) {
+			dmr_call_back_request(sm);
+		}
+		break;
+	case RREQ_DMR_TARGET_CLEAR:
+		if (!busy) {
+			dmr_target_clear_request(sm);
+		}
+		break;
 	case RREQ_DMR_TS: dmr_set_timeslot(sm, req->arg, busy); break;
 	case RREQ_DMR_CC: dmr_cc_request(sm, req, busy); break;
 #if CONFIG_SFR

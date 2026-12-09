@@ -79,6 +79,8 @@ talkgroups of its RX group list, then round again. The radio shows "Talking to .
 on the channel's own talkgroup. A channel without an RX group list, or the VFO, shows "No talkgroup list"; an FM
 channel shows "Talkgroups: DMR only".
 
+The talk target cannot be changed while transmitting. Release **PTT** before choosing the target for the next over.
+
 ### The talk target picker
 
 Press **Talk target** on a DMR channel (or **\***, **8**). The picker lists, in order:
@@ -355,6 +357,8 @@ been checked against another radio yet ([Radio reference](23-radios.md)).
   not shown.
 - **\***, **6** turns privacy on for your calls ("Privacy on for now"). Home shows "Priv". **Back** on Home turns it
   off again.
+- A privacy change made while transmitting, on or off or a new key, starts with your next transmission. The current
+  one stays as it started.
 
 Most countries don't allow encrypted or scrambled messages on amateur frequencies: read
 [Encryption on amateur frequencies](04-programming.md#encryption-on-amateur-frequencies) before using basic privacy or AES
