@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A simulated hal_dmr_modem_t for host tests: keeps a slot clock, sends queued bursts one per frame on our slot
 // (recording what went "on air", with the embedded LC fragments it would spread over B-E), and lets a test inject
 // received bursts and repeater activity.
@@ -10,7 +11,7 @@
 #include <stdbool.h>
 #include "hal_dmr_modem.h"
 
-#define SIM_AIR_MAX	512
+#define SIM_AIR_MAX	1600	// enough bursts for a call beyond 256 superframes
 #define SIM_QUEUE_DEPTH	8
 
 typedef struct {

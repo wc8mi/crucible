@@ -66,6 +66,13 @@ PTT sends to, in order:
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
 The call is unit to unit (FLCO 3) for a private target, else group (FLCO 0).
+Choosing, clearing, or calling back a talk target, and cancelling the reply window (`RREQ_REPLY_CANCEL`), are refused
+while transmitting, so the target in the voice LC stays fixed for the whole over. Release PTT before choosing the target for the next over. A permanent target save
+(`ui_svc_save_talk_target`) is refused during a transmission, before any codeplug write, so the channel never
+disagrees with the target in use. A basic privacy change (`RREQ_DMR_PRIVACY`) during a transmission is held
+(`privacy_pending`) and applied when the transmission ends: the LC of an over is fixed at its start, and the voice
+must stay clear or keep its key to the end. An over that ends refused (the time-out, a repeater drop) applies it when
+PTT is let go, or at a channel change before that; the next key-up always goes out with it. A settings save in the meantime stores the held value.
 
 During a group call that PTT doesn't answer (not an all call, and not the talk target's talkgroup: a listen list
 talkgroup, one heard with digital monitor, or one not played, whose "Other TG: not played" line takes the talkgroup
@@ -81,8 +88,11 @@ For now changes (Quick settings, P7): `radio_req_dmr_timeslot` and `radio_req_dm
 BACK on Home (`radio_req_clear_temporary`) or a channel change undoes them. Save to channel writes them into the
 channel. In the VFO the same requests change the VFO's own settings instead (section 2.1).
 
-TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). The
-transmission ends at the next superframe boundary with its terminator, and PTT shows "timed out" until released.
+TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). It counts
+from the PTT press, including channel access and the talk permit hold, and continues after release while voice is
+still going out. No new superframe starts at or after expiry. The stack finishes the current on-air superframe and
+sends the Terminator with LC in the next slot. If the modem cannot drain without starting a late superframe, the
+stack aborts instead. TS 102 361-2 §6.1 allows either cutoff. A held PTT shows "timed out" until released.
 
 Stalled modem: PTT release and the time-out both wait for a superframe boundary, which only comes while the modem
 sends bursts. When the modem takes no burst for `DMR_CALL_TX_STALL_MS` (1.5 s; a burst counts when it is queued or its
@@ -187,8 +197,9 @@ starts a new alias; a new talker resets it.
 Transmit (`CONFIG_DMR_TALKER_ALIAS`): the radio name (the codeplug callsign, 8 characters) in ISO 8-bit, when the
 channel's talker alias setting asks for text on its timeslot. From the second superframe, every other superframe
 carries one alias LC instead of the voice LC (LC, header, LC, block 1, LC, header, ...), so late entry still finds the
-voice LC within two superframes. The modem takes the new embedded LC at the next burst A it sets up; the stack hands
-it over before queueing that burst A.
+voice LC within two superframes (TS 102 361-2 5.4.1). The transmit phase wraps at two superframes per inband LC,
+including GPS Info when present, so the same rotation continues throughout a long call. The modem takes the new
+embedded LC at the next burst A it sets up; the stack hands it over before queueing that burst A.
 
 ### 3.1 GPS Info
 
@@ -224,11 +235,23 @@ The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c
 
 ## 4. Late entry
 
-A call heard without its header is acquired from the embedded LC once two consecutive voice bursts were seen (a lone
-burst is noise) and the LC differs from the previous call's (the modem's stale LC, gotcha 1.4), or the same LC came
-in two superframes. Playback starts at the burst that completed the LC. A new talker on a running call (a repeater
-passing overs without a header) switches the caller from the embedded LC. The host tests cover joining at burst C,
-the lone burst, the stale LC needing confirmation, a fresh LC taken at once, and a talker change.
+A call heard without its header is acquired from a valid embedded voice LC once two consecutive voice bursts were
+seen (a lone burst is noise). The modem filters stale LC reports (gotcha 1.4). With the LC reported at F, playback
+starts at F if the call passes the filters. On a continuous repeater stream without a new header, the next valid
+voice LC switches the caller.
+
+On a single receive stream, a gap longer than the received voice indexes account for leaves room for a missed
+header. The receiver ends the old over and uses late entry before showing or playing the new one. It checks the
+modem's slot counter and the 60 ms burst cadence. A counter gap, or a wall-time gap too long to be task delivery
+latency, ends the old over. The wall-time check is skipped only when all three hold: the counter says on time, the
+call's previous voice came batched (more voice of its slot in the same poll of the call task), and more voice of the
+slot waits in the current poll. That is a stream the task receives in late batches, whose first burst of each batch is
+late by the delivery, not on the air. A call whose voice came one burst per poll keeps the wall-time check, so a
+stalled counter ends it even when the next call's first bursts arrive batched. One case is not told apart: a call
+delivered batched all along whose counter stalls across a lost terminator and header. There only the counter's own
+check ends the over, after two whole extra voice opportunities. `call.rx_gap_end` (debug link section 39) counts the
+overs this rule ends. A gap accounted for by the indexes still uses voice concealment. The gap check does not compare timing across the direct and repeated copies in SFR mode.
+See ETSI TS 102 361-1 §§5.1.2 and 7.1.3 and TS 102 361-2 §§5.2.1 and 5.2.2 for voice framing and late entry.
 
 A call lost for a moment, with no terminator heard, ends and has to be joined again. Where the modem can prove the
 same call is back, that takes one superframe instead of two, and it counts as one call
@@ -415,8 +438,8 @@ codec bits.
 
 `dmr_voice_source_t.busy` (optional) tells the call stack the source still has voice to send after PTT is let go. The
 stack then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the
-over with the terminator. A time-out ends it at once. The AMBE voice glue sets no `busy`: Crucible removed its tone in
-place of the microphone, since digital signaling tones play on the speaker only
+over with the terminator. A time-out prevents another tail superframe from starting. The AMBE voice glue sets no
+`busy`: Crucible removed its tone in place of the microphone, since digital signaling tones play on the speaker only
 ([radio-features.md](radio-features.md) 4.3).
 
 ## 7. Observing it
