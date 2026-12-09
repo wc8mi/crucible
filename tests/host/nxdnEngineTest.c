@@ -1,12 +1,14 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // The NXDN engine (core/nxdn/nxdn_engine.c) and the air interface session under it: two engines on two made-up
 // providers whose transmit queues feed each other's receivers a chunk at a time. A call from one is heard by the
 // other with its fields and its voice in order; an encoder that stalls is covered with silence and never underruns
 // the air; late entry; the RAN and group squelch; encrypted calls seen, not played; an abort; 9600 bit/s. Then a
 // call through a modeled discriminator tap and the soft modem at 2400 symbols/s, with noise, to where it breaks.
-// Voice frames are made-up 72-bit patterns.
+// Voice frames are made-up 72-bit patterns. Then frames built one at a time with a damaged SACCH or LICH: a
+// scrambled call bridges one SACCH loss, never two, and a 9600 bit/s FACCH1 slot without its LICH is not voice.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +18,9 @@
 #include "dmr/ambe/ambeFec.h"
 #include "air/air_syms.h"
 #include "air/air_softmodem.h"
+#if CONFIG_NXDN_SCRAMBLER
+#include "nxdn/nxdn_scramble.h"
+#endif
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -328,9 +333,11 @@ static void testDoubledLead(void)
 	nxdn_engine_end(&r[0].e);
 }
 
+// An EHR frame the scrambler takes (its FEC decodes)
+static const uint8_t valid_silence[NXDN_EHR_BYTES] = { 0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2a, 0x6b };
+
 static void testSystemKeys(bool rate9600)
 {
-	static const uint8_t valid_silence[9] = { 0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2a, 0x6b };
 	nxdn_engine_cfg_t tx = base_cfg(rate9600), rx = base_cfg(rate9600);
 	uint16_t first;
 
@@ -368,6 +375,155 @@ static void testSystemKeys(bool rate9600)
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "unsupported cipher refuses transmit");
 	nxdn_engine_end(&r[0].e);
 }
+
+// ── Frames with a damaged SACCH or LICH, built by the call layer's transmitter and fed to radio 1 ──
+// The frame in hand goes out whole. bad_sacch: random symbols where the SACCH was (its CRC fails); bad_lich: the
+// LICH's parity broken. A 9600 bit/s FACCH1 slot with a broken LICH carries voice that would play if taken for voice.
+// idle: the LICH says an idle superframe frame (TS 1-B 4.1.2.1), nothing stolen, over the voice
+static void feed_frame(nxdn_call_tx_t *tx, bool bad_sacch, bool bad_lich, bool idle)
+{
+	uint8_t frame[NXDN_FRAME_BYTES];
+	uint16_t first, n = nxdn_call_tx_ready(tx, &first);
+
+	CHECK(first == 0 && n != 0, "a whole frame or preamble is ready");
+	memcpy(frame, nxdn_call_tx_syms(tx), (size_t)(n + 3) / 4);
+	if (bad_sacch) {
+		nxdn_fec_work_t work;
+		uint8_t sacch[NXDN_SACCH_BYTES];
+
+		for (uint16_t i = NXDN_SACCH_SYM; i < NXDN_VCH_SYM(0); i++)
+			air_sym_put(frame, i, (uint8_t)(rng() & 3u));
+		CHECK(nxdn_sacch_get(frame, NULL, &work, sacch) < 0, "the damaged SACCH fails its CRC");
+	}
+	if (idle)
+		nxdn_frame_begin(frame, NXDN_LICH(NXDN_RF_RDCH, NXDN_USC_SACCH_SF_IDLE, NXDN_STEAL_NONE, NXDN_DIR_INBOUND));
+	if (bad_lich) {
+		uint16_t last = NXDN_LICH_SYM + 7u;
+
+		if (tx->rate9600 && (tx->sf_frame & 1)) {
+			for (uint8_t i = 0; i < NXDN_VOICE_FRAMES; i++) {
+				uint8_t ehr[NXDN_EHR_BYTES];
+
+				memcpy(ehr, valid_silence, sizeof ehr);
+#if CONFIG_NXDN_SCRAMBLER
+				if (tx->scramble_key)
+					CHECK(nxdn_scramble_vch(tx->scramble_key, tx->sf_frame, i, ehr), "plausible voice in the FACCH1 slot");
+#endif
+				nxdn_vch_put(frame, i, ehr);
+			}
+		}
+		air_sym_put(frame, last, (uint8_t)(air_sym_get(frame, last) ^ 2u));
+		CHECK(nxdn_lich_get(frame, NULL) < 0, "the damaged LICH fails its parity");
+	}
+	for (uint16_t i = 0; i < n; i += 48u) {
+		uint16_t count = n - i < 48 ? (uint16_t)(n - i) : 48u;
+
+		deliver(&prov[1], frame + i / 4, count);
+		prov[1].now_us += count * 1000000u / (tx->rate9600 ? 4800u : 2400u);
+	}
+	nxdn_call_tx_sent(tx, n);
+}
+
+// One superframe frame: its voice (if it carries any) filled, then fed
+static void feed_sf(nxdn_call_tx_t *tx, bool bad_sacch, bool bad_lich, bool idle)
+{
+	while (nxdn_call_tx_wants_voice(tx))
+		CHECK(nxdn_call_tx_voice(tx, valid_silence), "fill a voice frame");
+	feed_frame(tx, bad_sacch, bad_lich, idle);
+}
+
+// A call from its preamble: the preamble and header, then a superframe whose frame k has a damaged SACCH (bit k of
+// bad_sacch) or LICH (bit k of bad_lich), or is idle (bit k of idle). Voice heard after each frame must be heard[k]
+static void damaged_call(const char *name, bool rate9600, uint8_t cipher, uint8_t bad_sacch, uint8_t bad_lich,
+			 uint8_t idle, const uint8_t heard[4])
+{
+	nxdn_engine_cfg_t rx = base_cfg(rate9600);
+	nxdn_vcall_t v = { .msg = NXDN_MSG_VCALL, .call_type = NXDN_CALL_GROUP,
+		.voice_opt = rate9600 ? NXDN_VOICE_9600_EHR : NXDN_VOICE_4800_EHR, .src = 1001, .dst = rx.tx_dst,
+		.cipher = cipher, .key_id = 0 };
+	nxdn_call_tx_t tx;
+
+	rx.system = 2;		// h_key: key ID 0 of system 2
+	rx.silence = valid_silence;
+	begin(1, &rx, &hooks);
+	nxdn_call_tx_begin(&tx, &v, rx.tx_ran, NXDN_DIR_INBOUND, rate9600);
+#if CONFIG_NXDN_SCRAMBLER
+	if (cipher == NXDN_CIPHER_SCRAMBLE)
+		tx.scramble_key = h_key(2, cipher, 0, NULL);
+#endif
+	feed_frame(&tx, false, false, false);
+	feed_frame(&tx, false, false, false);
+	for (unsigned k = 0; k < 4; k++) {
+		feed_sf(&tx, bad_sacch >> k & 1, bad_lich >> k & 1, idle >> k & 1);
+		CHECK(r[1].nvoice == heard[k], "%s, frame %u: heard %u, expected %u", name, k, r[1].nvoice, heard[k]);
+	}
+	for (uint16_t i = 0; i < r[1].nvoice; i++)
+		CHECK(!memcmp(r[1].voice[i], valid_silence, sizeof valid_silence), "%s: voice %u is the voice sent", name, i);
+	nxdn_engine_end(&r[1].e);
+}
+
+static void testDamagedFrames(void)
+{
+	// A clear 9600 bit/s call: the FACCH1 slot without its LICH is not played, with or without its SACCH, and a voice
+	// slot without its LICH still is
+	damaged_call("clear 9600, LICH lost in a FACCH1 slot", true, NXDN_CIPHER_NONE, 0, 0x2, 0, (const uint8_t[]){ 4, 4, 8, 8 });
+	damaged_call("clear 9600, LICH and SACCH lost in a FACCH1 slot", true, NXDN_CIPHER_NONE, 0x2, 0x2, 0,
+		     (const uint8_t[]){ 4, 4, 8, 8 });
+	damaged_call("clear 9600, LICH lost in a voice slot", true, NXDN_CIPHER_NONE, 0, 0x4, 0, (const uint8_t[]){ 4, 4, 8, 8 });
+	// An idle superframe frame's payload is not voice
+	damaged_call("clear 4800, an idle frame", false, NXDN_CIPHER_NONE, 0, 0, 0x2, (const uint8_t[]){ 4, 4, 8, 12 });
+#if CONFIG_NXDN_SCRAMBLER
+	// Scrambled: one SACCH loss is bridged with the next position, a second in a row is held
+	damaged_call("scrambled 4800, one SACCH loss", false, NXDN_CIPHER_SCRAMBLE, 0x2, 0, 0, (const uint8_t[]){ 4, 8, 12, 16 });
+	damaged_call("scrambled 4800, two SACCH losses", false, NXDN_CIPHER_SCRAMBLE, 0x6, 0, 0, (const uint8_t[]){ 4, 8, 8, 12 });
+	// No bridge without the LICH
+	damaged_call("scrambled 4800, SACCH and LICH lost", false, NXDN_CIPHER_SCRAMBLE, 0x2, 0x2, 0, (const uint8_t[]){ 4, 4, 8, 12 });
+	// 9600: the FACCH1 slot without its LICH is not voice; its checked SACCH still bridges the next frame's loss
+	damaged_call("scrambled 9600, LICH lost, then a SACCH loss", true, NXDN_CIPHER_SCRAMBLE, 0x4, 0x2, 0,
+		     (const uint8_t[]){ 4, 4, 8, 8 });
+#endif
+}
+
+#if CONFIG_NXDN_SCRAMBLER
+// A call's last checked position never bridges the next call's first SACCH loss: call A's superframe ends with a
+// release, call B starts with its header and loses the SACCH of its first superframe frame
+static void testNoBridgeAcrossCalls(void)
+{
+	nxdn_engine_cfg_t rx = base_cfg(false);
+	nxdn_vcall_t v = { .msg = NXDN_MSG_VCALL, .call_type = NXDN_CALL_GROUP, .voice_opt = NXDN_VOICE_4800_EHR,
+		.src = 1001, .dst = rx.tx_dst, .cipher = NXDN_CIPHER_SCRAMBLE, .key_id = 0 };
+	nxdn_call_tx_t tx;
+	uint16_t heard;
+
+	rx.system = 2;
+	rx.silence = valid_silence;
+	begin(1, &rx, &hooks);
+	for (unsigned call = 0; call < 2; call++) {
+		nxdn_call_tx_begin(&tx, &v, rx.tx_ran, NXDN_DIR_INBOUND, false);
+		tx.scramble_key = h_key(2, NXDN_CIPHER_SCRAMBLE, 0, NULL);
+		feed_frame(&tx, false, false, false);
+		feed_frame(&tx, false, false, false);
+		heard = r[1].nvoice;
+		if (call == 0) {
+			// Three frames: the last checked position is 2, and the next call's first frame is 0
+			for (unsigned k = 0; k < 3; k++)
+				feed_sf(&tx, false, false, false);
+			CHECK(r[1].nvoice == heard + 12, "call A heard: %u", r[1].nvoice - heard);
+			nxdn_call_tx_end(&tx, valid_silence);
+			while (!nxdn_call_tx_done(&tx))
+				feed_frame(&tx, false, false, false);
+			CHECK(r[1].ends == 1, "call A ended: %u", r[1].ends);
+		} else {
+			feed_sf(&tx, true, false, false);
+			CHECK(r[1].nvoice == heard && r[1].starts == 2, "call B's first frame held: heard %u, starts %u",
+			      r[1].nvoice - heard, r[1].starts);
+			feed_sf(&tx, false, false, false);
+			CHECK(r[1].nvoice == heard + 4, "call B's next frame heard: %u", r[1].nvoice - heard);
+		}
+	}
+	nxdn_engine_end(&r[1].e);
+}
+#endif
 
 static void testCall(bool rate9600)
 {
@@ -901,6 +1057,10 @@ int main(void)
 	testRanOnly(true);
 	testSoftModem();
 	testDoubledLead();
+	testDamagedFrames();
+#if CONFIG_NXDN_SCRAMBLER
+	testNoBridgeAcrossCalls();
+#endif
 	printf("nxdnEngineTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

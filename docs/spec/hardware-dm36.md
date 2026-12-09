@@ -61,6 +61,13 @@ with a wattmeter before and after changing a value.
 
 On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 0x6740, 0x4A = 0x5450 and 0x13 = 0x03FF. The sequence preserves volume register 0x48. In FM the gated AF word is 0x6042 when muted and 0x6142 when open.
 
+### 8.5 FM squelch
+
+The DM-36 sets `BOARD_FD6818_FM_SQL_RSSI` to 0 in `boards/dm36/pins.h`, so its FM squelch value stays `fd6818_noise`.
+The shared radio file's `fd6818_fm_sql_noise` has band offsets that were measured on another radio only, and this
+handset has no reported squelch defect. Turning it on needs its own measurement of idle and carrier readings.
+[FM squelch value](rf-fd6818.md#fm-squelch-value)
+
 ## 9. Audio and power
 
 ### 9.1 Speaker route
