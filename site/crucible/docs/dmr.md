@@ -37,6 +37,8 @@ This does not occur for an all call or a private call. Above the signal meter, t
 
 On a small display, the radio shows this text only when there is space above the signal meter.
 
+When a scan goes to the next channel, **PTT** does not send to that talkgroup again.
+
 The **Call back** key selects the talkgroup of the last call, or the caller of a private call. Push the key again to
 return to the talkgroup of the channel.
 

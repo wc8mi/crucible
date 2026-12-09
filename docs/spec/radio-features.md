@@ -79,8 +79,8 @@ tuned channel or frequency is the core view's as usual.
   priority channel every 2 s from the held channel's retune (`SCAN_PEEK_MS`). A look is one stop with the usual
   settle, early exit and probe. Empty, the scan goes back to the held channel: each look takes the held channel off
   the air for 35-60 ms (two retunes and a 25 ms stop, 50 ms on DMR). Going back is not leaving the held channel:
-  its DMR reply window, started by a call that ended during the look, is kept ([dmr-voice.md](dmr-voice.md)). An FM or continuous digital signal plays on at
-  once; a DMR call is joined again by late entry, about 360 ms (the next superframe's embedded LC), so a DMR hold
+  its DMR reply window, started by a call that ended during the look, is kept ([dmr-voice.md](dmr-voice.md)). An FM
+  or continuous digital signal plays on at once; a DMR call is joined again by late entry, about 360 ms (the next superframe's embedded LC), so a DMR hold
   loses about 0.4 s every 2 s. A call heard on the priority channel holds there instead, and then follows
   `scan_resume` as any stop does. Going back keeps the hold's timing: time mode's `scan_hold_s` counts from the
   first stop on the held channel, not from the last look, and the user's resume setting is never changed. No looks

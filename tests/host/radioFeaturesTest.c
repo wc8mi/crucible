@@ -2558,8 +2558,6 @@ static void test_scan_skip_reply_window(void)
 	skip_delay_ms = 30000;
 }
 
-// The same in a VFO scan in DMR: a private call to us holds a frequency, and moving on from it (a skip) ends the reply
-// window to its caller, though the VFO's color code, slot and talk target stay the same
 // The zone-priority look (CONFIG_ZONE_PRIORITY) leaves the held stop for about 50 ms and comes back to it through the
 // scan's step. That return is not leaving the stop: a held call that ends during the look starts its reply window,
 // and the look's return keeps it. The priority channel has the same color code, slot and talk target, so the look
@@ -2604,6 +2602,8 @@ static void test_zone_priority_reply_window(void)
 #endif
 }
 
+// The same in a VFO scan in DMR: a private call to us holds a frequency, and moving on from it (a skip) ends the reply
+// window to its caller, though the VFO's color code, slot and talk target stay the same
 static void test_vfo_scan_skip_reply_window(void)
 {
 #if CONFIG_VFO_DMR
