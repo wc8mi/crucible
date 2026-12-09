@@ -3841,6 +3841,92 @@ static void test_gps_call(void)
 		CHECK(memcmp(got[k], lc, 9) == 0);
 }
 
+static void test_tx_inband_rotation(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_gps_t g = { .err = 1, .lat = 450000000, .lon = -900000000 };
+	uint8_t got[258][9];
+
+	strcpy(c.tx_alias, "Q0TEST A");	// ISO 8-bit: header and block 1, then GPS makes a six-superframe rotation
+	c.tx_alias_format = DMR_TA_ISO8;
+	c.tot_s = 180;
+	setup(&c);
+	dmr_call_set_tx_gps(&g);
+	dmr_call_ptt(true);
+	run_ms(360 * 259);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	int sfs = air_superframe_lcs(got, 258);
+	CHECK(sfs == 258);
+	if (sfs != 258)
+		return;
+	printf("# FLCO SF255=%02X SF256=%02X SF257=%02X SF258=%02X\n", got[254][0], got[255][0], got[256][0], got[257][0]);
+	CHECK(got[254][0] == DMR_FLCO_GROUP_VOICE);
+	CHECK(got[255][0] == DMR_FLCO_TA_BLOCK1);
+	CHECK(got[256][0] == DMR_FLCO_GROUP_VOICE);
+	CHECK(got[257][0] == DMR_FLCO_GPS);
+
+	// No alias and no GPS (tx_ta_n 0): every superframe of a long over carries the voice LC
+	uint8_t lc[9];
+
+	c = base_cfg();
+	c.tot_s = 180;
+	setup(&c);
+	dmr_call_set_tx_gps(NULL);
+	dmr_call_ptt(true);
+	run_ms(360 * 259);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	mk_lc(lc, 0, TG_TALK, OWN_ID);
+	sfs = air_superframe_lcs(got, 258);
+	CHECK(sfs == 258);
+	for (int k = 0; k < sfs; k++)
+		CHECK(memcmp(got[k], lc, 9) == 0);
+}
+
+#if CONFIG_DMR_AES
+// An encrypted over with a talker alias: GPS Info is left out (the embedded LC is in the clear), so the rotation is
+// the two alias blocks alone, and it still wraps back to the voice LC past superframe 256
+static void test_tx_inband_rotation_crypt(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_gps_t g = { .err = 1, .lat = 450000000, .lon = -900000000 };
+	dmr_call_stats_t st;
+	uint8_t got[258][9];
+	unsigned pi = 0;
+
+	c.crypt = crypt_hook;
+	c.crypt_mi = crypt_mi;
+	c.tx_crypt_alg = 0x25;
+	c.tx_crypt_key_id = 5;
+	c.tx_fid = 0x10;
+	c.tx_svc = DMR_SVC_PRIVACY;
+	strcpy(c.tx_alias, "Q0TEST A");	// ISO 8-bit: header and block 1
+	c.tx_alias_format = DMR_TA_ISO8;
+	c.tot_s = 180;
+	setup(&c);
+	dmr_call_set_tx_gps(&g);
+	dmr_call_ptt(true);
+	run_ms(360 * 259);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	dmr_call_set_tx_gps(NULL);
+	for (unsigned i = 0; i < sim.air_count; i++)
+		pi += sim.air[i].kind == DMR_BURST_PI_HEADER;
+	CHECK(pi == DMR_CALL_TX_PI_HEADERS);
+	dmr_call_get_stats(&st);
+	CHECK(st.tx_pi_headers == DMR_CALL_TX_PI_HEADERS && st.tx_gps_lcs == 0);
+	int sfs = air_superframe_lcs(got, 258);
+	CHECK(sfs == 258);
+	for (int k = 0; k < sfs; k++) {
+		if (!(k & 1))
+			CHECK(got[k][0] == DMR_FLCO_GROUP_VOICE && got[k][1] == 0x10);
+		else
+			CHECK(got[k][0] == (k % 4 == 1 ? DMR_FLCO_TA_HEADER : DMR_FLCO_TA_BLOCK1));
+	}
+}
+#endif
+
 // ---------------------------------------------------------------------------------------------------------------
 // SFR user (docs/spec/sfr.md 4)
 
@@ -4294,6 +4380,10 @@ int main(void)
 	test_basic_privacy();
 	test_gps_lc();
 	test_gps_call();
+	test_tx_inband_rotation();
+#if CONFIG_DMR_AES
+	test_tx_inband_rotation_crypt();
+#endif
 	test_sfr_user();
 #if CONFIG_SFR_DUALPATH_RX
 	test_sfr_dualpath_rx();
