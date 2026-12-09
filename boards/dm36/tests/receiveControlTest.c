@@ -333,14 +333,46 @@ static void test_normal_tx_off(void)
 	assert(freq_writes == 1 && fd.bw_reg == test_variant.bw_fm_12k5 && rx_tone_value == 1000);
 }
 
+// The DM-36 keeps fd6818_noise in FM (BOARD_FD6818_FM_SQL_RSSI 0, hardware-dm36.md 8.5): a strong carrier's
+// strength takes nothing off the value
+#if BOARD_FD6818_FM_SQL_RSSI
+#error "the DM-36 keeps fd6818_noise: BOARD_FD6818_FM_SQL_RSSI must be 0 in boards/dm36/pins.h"
+#endif
+static uint16_t reg65, reg67;
+uint16_t fd6818_read(fd6818_t *dev, uint8_t reg) { return reg == FD_REG_NOISE ? reg65 : reg == FD_REG_RSSI ? reg67 : 0; }
+bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type) { return true; }
+#if CONFIG_AM_RX
+bool fd6818_am_status(fd6818_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_dbm, uint8_t *noise) { return false; }
+#endif
+
+static void test_fm_squelch_value(void)
+{
+	static const struct { uint8_t raw; int16_t dbm; } polls[] = {
+		{ 75, -110 }, { 75, -110 }, { 50, -74 }, { 50, -74 }, { 8, -40 }, { 62, -95 },
+	};
+	mode = RADIO_MODE_FM;
+	transmitting = false;
+	rx_hz = 146520000u;
+	for (unsigned i = 0; i < sizeof(polls) / sizeof(polls[0]); i++) {
+		reg65 = (uint16_t)(0x4B00u | polls[i].raw);
+		reg67 = (uint16_t)((polls[i].dbm + 160) * 2);
+		radio_status_t st = { 0 };
+		status(&st);
+		assert(st.rssi_dbm == polls[i].dbm);
+		assert(st.noise == fd6818_noise(reg65));
+	}
+	assert(last_noise_raw == 62);	// the debug link's board.fd_noise_raw
+}
+
 int main(void)
 {
+	test_fm_squelch_value();
 	test_mode_change();
 	test_aprs_receive_mute();
 	test_volume_knob();
 	test_dmr_amp_gate();
 	test_shared_receive_routes();
-	puts("receiveControlTest: mode change, APRS receive mute, volume knob and DMR amp gate passed");
+	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob and DMR amp gate passed");
 	unsigned failures = test_dmr_tx_returns_to_rx();
 	test_normal_tx_off();
 	printf("receiveControlTest: %u TX return failures\n", failures);
