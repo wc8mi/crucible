@@ -3242,11 +3242,6 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 			sm->ts_pending = 0;	// taken or refused now, never left for a later transmission
 			dmr_set_timeslot(sm, ts, sm->hotspot);
 		}
-#if CONFIG_DMR_PRIVACY
-		if (privacy_fold(sm) && sm->dmr_running) {
-			dmr_configure(sm);	// a privacy change made during the over: from the next one
-		}
-#endif
 		if (cv->tx_error == DMR_TX_ERR_NO_REPEATER && !data) {	// a data sender hears about its own failure
 			// A short press goes on waking the repeater after the release: its failure still gets the deny tone and
 			// the deny flash
@@ -3257,6 +3252,14 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 #endif
 		}
 	}
+#if CONFIG_DMR_PRIVACY
+	// A privacy change made during the over: from the next key-up, once the stack is off the air, however the over
+	// ended (PTT let go, or refused: a time-out or a repeater drop goes through RS_TX_DENIED, not the branch above,
+	// and is taken in when PTT is let go; a dmr_configure meanwhile takes it in too)
+	if (!tx && sm->view.state != RS_TX_DENIED && privacy_fold(sm) && sm->dmr_running) {
+		dmr_configure(sm);
+	}
+#endif
 #if CONFIG_DMR_GPS && CONFIG_APRS_RX
 	// A caller's position (ETSI GPS Info) into the APRS station list, once per change of the call view
 	if (cv->serial != sm->dmr_serial && cv->phase <= DMR_CALL_PHASE_RX_BUSY && cv->caller.gps_valid) {
@@ -3444,6 +3447,11 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 		}
 		sm->dmr_keyed = true;
 	}
+#if CONFIG_DMR_PRIVACY
+	if (privacy_fold(sm)) {
+		dmr_configure(sm);	// still pending from the last over: this one goes out with it
+	}
+#endif
 	one_shot_start(sm);
 	sm->view.state = RS_TX;
 	sm->view.tx_auto = false;
@@ -11948,8 +11956,12 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_DMR
 	case RREQ_REPLY_CANCEL:
-		dmr_call_reply_cancel();
-		one_shot_end(sm);
+		// Crucible: not during an over, like the target requests (#1548): the over keeps the reply target in every LC,
+		// so the screen must too. Back on Home in a reply over reached it. RadioFoundry has the same gap
+		if (!busy) {
+			dmr_call_reply_cancel();
+			one_shot_end(sm);
+		}
 		break;
 	case RREQ_DMR_TARGET:
 		if (!busy) {

@@ -1631,11 +1631,13 @@ static void test_rmo_drop_under_over(void)
 	dmr_call_ptt(true);
 	run_ms(300);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && air_of(DMR_BURST_VOICE) > 0);
+	src.busy = true;	// a source with a tail to send: the drop ends the over all the same (no tail hold)
 	sim.repeater = false;
 	run_ms(200);
 	CHECK(rpt_drops() == d0 && sim.tx_aborts == 0);	// not yet: 240 ms
 	run_ms(500);
 	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && sim.tx_ends >= 1);	// ended, not aborted
+	src.busy = false;
 	run_ms(400);
 	unsigned v = air_of(DMR_BURST_VOICE);
 	CHECK(csbks_on_air() == 1 && sim.repeater);
@@ -1657,21 +1659,27 @@ static void test_rmo_drop_under_over(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && src.ends == 2);	// the dropped over's source ended too
 
 	// A neighbor's repeater on another color code heard between our bursts (a modem that doesn't filter the CC) is
-	// not ours: the drop of ours is still seen
-	setup(&c);
-	sim.held_slot_numbers = true;
-	sim.listen_bursts = true;
-	sim.repeater = true;
-	run_ms(180);
-	d0 = rpt_drops();
-	dmr_call_ptt(true);
-	run_ms(300);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && air_of(DMR_BURST_VOICE) > 0);
-	sim.listen_other_cc = true;	// ours down, the neighbor's on
-	run_ms(DMR_CALL_TX_DROP_MS + 470);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_ends >= 1);
-	dmr_call_ptt(false);
-	run_ms(4000);
+	// not ours: the drop of ours is still seen. With digital monitor on too (any CC heard: only own_bs, BS sync on our
+	// own color code, is our repeater's evidence under the over; v0.10.0 took any BS burst then and missed the drop)
+	for (int monitor = 0; monitor <= 1; monitor++) {
+		dmr_call_config_t cm = c;
+
+		cm.listen.hear_all = cm.listen.any_cc = cm.listen.both_ts = monitor;
+		setup(&cm);
+		sim.held_slot_numbers = true;
+		sim.listen_bursts = true;
+		sim.repeater = true;
+		run_ms(180);
+		d0 = rpt_drops();
+		dmr_call_ptt(true);
+		run_ms(300);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && air_of(DMR_BURST_VOICE) > 0);
+		sim.listen_other_cc = true;	// ours down, the neighbor's on
+		run_ms(DMR_CALL_TX_DROP_MS + 470);
+		CHECK(rpt_drops() == d0 + 1 && sim.tx_ends >= 1);
+		dmr_call_ptt(false);
+		run_ms(4000);
+	}
 
 	// The repeater still sends our aborted over (its echo, our ID) as it is woken: not a call that makes the channel
 	// busy, so the voice starts again (bench: refused as busy)
@@ -1906,7 +1914,69 @@ static void test_tx_timeout_rmo(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT);
 	dmr_call_ptt(false);
 	run_ms(600);
+
+	// The repeater drops at any time across the last 1.7 s before a 2 s time-out, PTT held: the drop found before the
+	// time-out and its over ended after it (TX done past the limit) must end as the time-out too, not start a new
+	// over with a fresh time-out (RadioFoundry #1550 re-keyed for drops 1255-1550 ms into the over: tx_rewake refused,
+	// tot_hit stayed clear and tx_finished took the held PTT as a new press)
+	unsigned bad = 0, rewakes = 0;
+
+	c.tot_s = 2;
+	for (uint32_t off = 300; off <= 2000; off += 5) {
+		setup(&c);
+		sim.held_slot_numbers = true;
+		sim.listen_bursts = true;
+		sim.repeater = true;
+		sim.wake_repeater_on_csbk = true;
+		run_ms(180);
+		ptt_slot = sim.slot;
+
+		dmr_call_ptt(true);
+		run_ms(off);
+		sim.repeater = false;
+		run_ms(4000 - off);
+		unsigned late_hdr = 0, late_csbk = 0;
+
+		for (unsigned i = 0; i < sim.air_count; i++) {
+			const sim_air_t *a = &sim.air[i];
+			uint32_t at = (a->slot - ptt_slot) * 30u;
+
+			if (at >= 2000u + 400u && a->kind == DMR_BURST_VOICE_LC_HEADER)
+				late_hdr++;
+			if (at >= 2000u && a->kind == DMR_BURST_CSBK)
+				late_csbk++;
+		}
+		if (csbks_on_air())
+			rewakes++;
+		if (late_hdr || late_csbk || V()->phase != DMR_CALL_PHASE_TX_DENIED || V()->tx_error != DMR_TX_ERR_TIMEOUT) {
+			if (!bad)
+				printf("# TOT drop sweep: drop at %u ms: late headers %u, late csbks %u, phase %u, err %u\n",
+				       off, late_hdr, late_csbk, V()->phase, V()->tx_error);
+			bad++;
+		}
+		dmr_call_ptt(false);
+		run_ms(600);
+	}
+	printf("# TOT drop sweep: %u of 341 drop times wrong, %u re-woke before the time-out\n", bad, rewakes);
+	CHECK(bad == 0 && rewakes > 0);
 	dmr_call_set_tx_listen(false);
+
+	// The time-out with no slot started yet (a modem that takes the headers but never starts the slot): nothing to
+	// drain at a boundary, so the over is aborted (tx_deny in TX_ON), no terminator
+	c = base_cfg();
+	c.tot_s = 1;
+	setup(&c);
+	run_ms(180);
+	sim.stalled = true;
+	dmr_call_ptt(true);
+	run_ms(1200);
+	printf("# TOT unstarted: phase %u err %u aborts %u terminators %u\n", V()->phase, V()->tx_error, sim.tx_aborts,
+	       air_of(DMR_BURST_TERMINATOR_LC));
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT);
+	CHECK(sim.tx_aborts == 1 && air_of(DMR_BURST_TERMINATOR_LC) == 0);
+	sim.stalled = false;
+	dmr_call_ptt(false);
+	run_ms(600);
 }
 
 // Only BS bursts of our own color code are the repeater's evidence during an over (own_bs). Our repeater heard between
@@ -1944,6 +2014,8 @@ static void test_rmo_own_bs_long_over(void)
 	setup(&c);
 	sim.held_slot_numbers = true;
 	sim.repeater = true;
+	sim.listen_bursts = true;	// the split listen on: the drop detector runs
+	sim.listen_deaf = true;		// ... and hears none of the sim's idles, only the bursts sent below
 	run_ms(180);
 	d0 = rpt_drops();
 	dmr_call_ptt(true);
@@ -1955,8 +2027,9 @@ static void test_rmo_own_bs_long_over(void)
 		sim_rx(&b);
 		run_ms(60);
 	}
+	dmr_call_get_stats(&st);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && V()->tx_error == DMR_TX_OK);
-	CHECK(rpt_drops() == d0 && csbks_on_air() == 0 && sim.tx_aborts == 0);
+	CHECK(rpt_drops() == d0 && csbks_on_air() == 0 && sim.tx_aborts == 0 && st.rx_bs_in_tx > 0);
 	dmr_call_ptt(false);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_error != DMR_TX_ERR_NO_REPEATER);

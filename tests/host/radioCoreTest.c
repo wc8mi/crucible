@@ -5308,6 +5308,41 @@ static void test_dmr_target_fixed_in_tx(void)
 	}
 }
 
+// Cancelling the reply window (Back on Home) during a reply over is refused like the target requests (#1548): the over
+// goes to the caller in every LC, so the screen keeps the caller too. After the over the cancel works
+static void test_dmr_reply_cancel_in_tx(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	dmr_lc_t l;
+	unsigned first, lcs = 0;
+
+	dmr_start(true);
+	hear_call(false, 9996543, 9995555, 2, 1, true);
+	CHECK(d->reply_active && d->target_id == 9995555);
+	first = sim.air_count;
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(600);
+	CHECK(d->target_id == 9995555);
+	req(RREQ_PTT, 0);
+	run(1000);
+	for (unsigned i = first; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+
+		if (a->kind == DMR_BURST_VOICE_LC_HEADER || a->kind == DMR_BURST_TERMINATOR_LC) {
+			dmr_lc_unpack(a->payload, &l);
+			CHECK(l.dst == 9995555 && l.flco == DMR_FLCO_UNIT_VOICE);
+			lcs++;
+		}
+	}
+	CHECK(lcs >= 2 && sm.view.state != RS_TX && d->target_id == 9995555);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(20);
+	CHECK(!d->reply_active && d->target_id == 201);
+}
+
 #if CONFIG_DMR_PRIVACY
 #define PRIV_OVER_MAX	64
 #define PRIV_ARG(type, key)	((int32_t)(((uint32_t)(type) << 16) | (key)))
@@ -5410,6 +5445,39 @@ static void test_dmr_privacy_fixed_in_tx(void)
 	CHECK(sm.privacy_key == 11 && !sm.privacy_pending && sv.privacy_key[0] == 11 && d->privacy);
 	req(RREQ_DMR_PRIVACY, 0);
 	run(20);
+
+	// An over that ends refused (the time-out: RS_TX_DENIED, not the PTT release) keeps the change for the next over
+	unsigned first;
+	dmr_lc_t l;
+
+	for (int reload = 0; reload <= 1; reload++) {
+		dmr_start(true);
+		chans[4].tot_s = 2;
+		reload_channel();
+		CHECK(!d->privacy && sm.view.tot_s == 2);
+		req(RREQ_PTT, 1);
+		run(500);
+		req(RREQ_DMR_PRIVACY, PRIV_ARG(DMR_PRIVACY_MOTOROLA_BP, 7));
+		run(2500);
+		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+		if (reload) {
+			// A channel change in the refusal, PTT still held: dmr_configure takes the change in
+			CHECK(sm.privacy_pending);
+			reload_channel();
+			CHECK(!sm.privacy_pending && sm.privacy_type == DMR_PRIVACY_MOTOROLA_BP && sm.privacy_key == 7);
+		}
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(!sm.privacy_pending && d->privacy && sm.privacy_key == 7);
+		chans[4].tot_s = 0;
+		first = sim.air_count;
+		tx_once();
+		CHECK(sim.air[first].kind == DMR_BURST_VOICE_LC_HEADER);
+		air_lc(first, &l);
+		CHECK(l.fid == 0x10 && l.svc == DMR_SVC_PRIVACY);
+		req(RREQ_DMR_PRIVACY, 0);
+		run(20);
+	}
 }
 #endif
 
@@ -18010,6 +18078,7 @@ int main(void)
 #if CONFIG_DMR_PRIVACY
 	test_dmr_privacy_fixed_in_tx();
 #endif
+	test_dmr_reply_cancel_in_tx();
 	test_dmr_contact_added();
 	test_ui_requests();
 	test_ui_glue();

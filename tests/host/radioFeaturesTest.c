@@ -6277,6 +6277,7 @@ int main(void)
 	test_dual_rx2();
 #endif
 	test_tot_and_beeps();
+	test_dmr_tot_warning();
 	test_mux_reset_after_dmr();
 	test_beep_follows_volume();
 	test_beep_volume_cap();
@@ -6309,7 +6310,6 @@ int main(void)
 	test_battery_save();
 	test_dmr_beeps();
 	test_dmr_permit_before_key();
-	test_dmr_tot_warning();
 	test_sig_fm();
 	test_sig_dmr();
 	test_sig_dmr_end_gate();

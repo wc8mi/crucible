@@ -1963,6 +1963,13 @@ static void tx_finished(uint32_t now)
 	s.rx_cut = false;	// a reply with headers after our over is a new call, not the one before resumed
 	s.rx_sync_cut = false;
 	s.dirty = true;
+	// Crucible: a drop found before the time-out whose over ends after it. tx_rewake refuses (timed out) and leaves
+	// drop_wait set but tot_hit clear, so a held PTT would start a whole new over below with a fresh time-out. End it
+	// as the time-out it is. RadioFoundry #1550 (ab08369b) has the same gap
+	if (s.drop_wait && !s.rewoken && !s.data_active && tx_timed_out(now)) {
+		s.drop_wait = false;
+		s.tot_hit = true;
+	}
 	if (s.drop_wait && s.rewoken) {
 		s.drop_wait = false;
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
