@@ -565,6 +565,15 @@ static void start(void)
 	run(100);
 }
 
+// The audio mux back to its start-up state. The DMR voice stream keeps the mux's wrapped HAL (its `aud`) from the
+// first voice of a DMR channel until the radio leaves DMR, so it stops first: audio_mux_reset() zeroes that HAL, and
+// start()'s ambeVoiceStop() would then call its NULL stop
+static void mux_reset(void)
+{
+	ambeVoiceStop();
+	audio_mux_reset();
+}
+
 static void settings(void (*edit)(radio_settings_t *))
 {
 	radio_settings_t s = sm.set;
@@ -3713,6 +3722,27 @@ static void r_volume(uint8_t percent) { soft_vol = percent; }
 static int8_t p_no_knob(void) { return -1; }
 static void set_beep_80(radio_settings_t *s) { s->beep_level = 80; }
 
+// A test after a DMR transmission resets the audio mux: the voice stream still running from that call must not be
+// left holding the zeroed HAL (a NULL stop in the next start(), when the beep tests ran after a DMR test)
+static void test_mux_reset_after_dmr(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	req(RREQ_PTT, 1);
+	run(2000);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(ambeVoiceStreaming());	// the stream stays up while the channel is DMR
+	mux_reset();
+	CHECK(!ambeVoiceStreaming());
+	start();
+	req(RREQ_ZONE_POS, 6);
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && !ambeVoiceStreaming());
+}
+
 // Beeps follow the soft volume up to beep_level (radio_beep_level), unless the board's volume already scales the PCM
 // path (volume_pcm), and radios without the hook (an analog knob) keep beep_level as it is
 static void test_beep_follows_volume(void)
@@ -3720,7 +3750,7 @@ static void test_beep_follows_volume(void)
 	CHECK(radio_beep_level(50, -1) == 50 && radio_beep_level(50, 100) == 50 && radio_beep_level(50, 50) == 50);
 	CHECK(radio_beep_level(50, 25) == 25 && radio_beep_level(50, 0) == 0 && radio_beep_level(0, 80) == 0);
 
-	audio_mux_reset();	// an earlier test's stream may still count as running
+	mux_reset();	// an earlier test's stream may still count as running
 	start();
 	req(RREQ_ZONE_POS, 6);	// FM: the beep starts its own stream
 	int analog = beep_peak();	// no volume hook: beep_level 50 whatever the volume
@@ -3732,7 +3762,7 @@ static void test_beep_follows_volume(void)
 	soft_power.volume = p_no_knob;
 	board.radio = &soft_radio;
 	board.power = &soft_power;
-	audio_mux_reset();
+	mux_reset();
 	start();
 	req(RREQ_ZONE_POS, 6);
 	settings(set_beep_80);
@@ -3835,7 +3865,7 @@ static void test_beep_volume_cap(void)
 	soft_power.volume = p_no_knob;
 	board.radio = &pcm_radio;
 	board.power = &soft_power;
-	audio_mux_reset();
+	mux_reset();
 	start();
 	req(RREQ_ZONE_POS, 6);
 	settings(set_beep_80);
@@ -3886,7 +3916,7 @@ static void test_beep_knob_cap(void)
 	knob_power.volume = p_knob;
 	board.radio = &knob_radio;
 	board.power = &knob_power;
-	audio_mux_reset();
+	mux_reset();
 	start();
 	req(RREQ_ZONE_POS, 6);
 	settings(set_beep_80);
@@ -6247,6 +6277,7 @@ int main(void)
 	test_dual_rx2();
 #endif
 	test_tot_and_beeps();
+	test_mux_reset_after_dmr();
 	test_beep_follows_volume();
 	test_beep_volume_cap();
 	test_beep_knob_cap();
