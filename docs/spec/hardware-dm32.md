@@ -743,7 +743,7 @@ step (4.4 Hz at 440 MHz, 1.4 Hz at 144 MHz) can leave it where it was. `ref_trim
 | Item | Register | Use |
 |---|---|---|
 | RSSI | 0x67 bits 8:0 | dBm = value / 2 - 160 (FD6818 programming guide; reg 0x2C bits 4:0 hold the external LNA gain the chip takes off) |
-| Noise | 0x65 low byte | Larger = more noise. No signal: 43-63 (UHF 43-51 on most channels, VHF 57-63); strong carrier: 8. The core's squelch levels open below 64 down to 40, so RadioFoundry adds 25 (`fd6818_noise`), or every level opens on noise. Measured on a DM-1801 Pro (measured) |
+| Noise | 0x65 low byte | Larger = more noise. On a DM-32UV (2026-11-30, read over the debug link's CHIP_REG, FM set-up, gain 0x037E; [gotchas.md](gotchas.md) 17.6): an empty 2 m channel 75 (49-77), UHF idle 55-65, a -74 dBm NOAA station 50 (43-60), which no gain, 0x4A or 0x7E setting moved much (only the 1.7 kHz filter, 0x43 = 0x0048: 20 against 67). `fd6818_noise`'s +25 came from another radio that reads 43-63 idle and 8 on a strong carrier; with it the station never opened level 1 here. FM uses `fd6818_fm_sql_noise` instead, under `BOARD_FD6818_FM_SQL_RSSI` (below): the mean of two polls plus 12 (VHF) or 18 (UHF), less the strength over the band's floor (measured) |
 | Sub-audio mode | 0x51 | b15 on (receive and transmit), b13 DCS inverted, b12 1 = CTCSS / 0 = DCS, b11 24-bit DCS, b6:0 gain. RadioFoundry: 0x9045 CTCSS, 0x8045 DCS, 0xA045 DCS inverted, 0 off |
 | Tone word | 0x07 | b12:0 = Hz × 20.64888 (88.5 Hz → 0x0723, 100.0 Hz → 0x0811); b13 set selects the second (tail) tone word. DCS uses 0x0AD7 (134.4 Hz, the bit rate) |
 | DCS code | 0x08 | written twice: the 23-bit word's low 12 bits (b15 = 0), then its high bits with b15 = 1 (023 → 0x0813, 0x8763). The word is the Golay(23,12) code word (`drivers/rf/subaudio`) |
@@ -760,6 +760,20 @@ detector hears nothing. The FD6818 detects on its own demodulated audio. RadioFo
 FM TX because 0x51 b15 also enables its transmitter. Entering DMR turns the sub-audio off too (`fd6818_set_mode`), and
 on set-up B puts 0x2E / 0x2F back to the no-tone pair: an FM channel's receive tone left in 0x51 (0x9045) put the tone
 on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and counted (gotchas 3.19).
+
+**FM squelch value.** `BOARD_FD6818_FM_SQL_RSSI` (default 1 in `boards/dm32/radio_dm32.c`) makes `status()` report
+the shared driver's `fd6818_fm_sql_noise` ([rf-fd6818.md](rf-fd6818.md#fm-squelch-value)) in FM receive, and
+`rx_tune` resets its two-poll mean at every FM tune; the band floors stay. A board that builds this radio file and was
+never measured for the new value sets it to 0 in its `pins.h` and keeps `fd6818_noise`. DMR, AM and transmit keep
+their own values. The driver learns its own floor per band, although the core keeps one too
+([radio-features.md](radio-features.md) 3.5, the peak hold and the floor line): the driver's rules read this chip
+(the two-poll mean of 0x65 of 62 or more, no first poll after a tune, nothing under -130 dBm, a fall only after 4 idle
+polls) and its floor works inside the value before the core sees it. Feeding the core's floor to the board would
+change the HAL; that is a later step. The value's inputs are in the debug link's `board` section: `board.fd_noise_raw`
+(0x65 bits 7:0 at the last poll), `board.fm_sql` (the switch), `board.fm_sql_floor_vhf` and `board.fm_sql_floor_uhf`
+(the learned floors in dBm, `none` before a band's first idle poll, when -95 dBm is in force) and
+`board.fm_sql_credit` (the dB the last FM poll took off). The core's `noise` and `rssi_dbm` are the value and the
+strength. Ported from RadioFoundry pull request 1615 (2a7004b9); untested on a Crucible radio.
 
 ### 8.5 TX/RX switching, PA and LNA
 
