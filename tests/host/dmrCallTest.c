@@ -700,6 +700,66 @@ static void test_tx_timeout_and_starve(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 }
 
+// The time-out counts permit time, cuts a busy tail, and does not send another A just because the FIFO has room
+static void test_tx_timeout_boundary(void)
+{
+	static const struct {
+		const char *name;
+		uint16_t tot_s, permit_ms, release_ms, tail_ms, term_ms;
+	} cases[] = {
+		{ "released", 15, 0, 14940, 15420, 15330 },
+		{ "permit", 15, 360, 0, 0, 15330 },
+		{ "busy tail", 1, 0, 940, 0, 1290 },
+		{ "queued ahead", 30, 0, 0, 0, 30090 },
+	};
+
+	for (unsigned j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+		dmr_call_config_t c = base_cfg();
+		unsigned limit = cases[j].tot_s * 1000u, late = 0, late_a = 0, term = 0;
+		uint8_t lc[9];
+		unsigned v;
+
+		c.tot_s = cases[j].tot_s;
+		c.permit_hold_ms = cases[j].permit_ms;
+		setup(&c);
+		dmr_call_ptt(true);
+		dmr_call_poll(now);
+		run_ms(c.permit_hold_ms + 10);
+		src.start_ms -= 240;	// prime the encoder to keep the modem FIFO full
+		if (cases[j].release_ms) {
+			run_ms(cases[j].release_ms - c.permit_hold_ms - 10);
+			src.busy = true;
+			dmr_call_ptt(false);
+			if (cases[j].tail_ms) {
+				run_ms(cases[j].tail_ms - cases[j].release_ms);
+				src.busy = false;
+			}
+		}
+		run_ms(limit + 1500 - (now - 1000));
+		for (unsigned i = 0; i < sim.air_count; i++) {
+			const sim_air_t *a = &sim.air[i];
+			unsigned ms = a->slot * 30;
+
+			if (a->kind == DMR_BURST_VOICE && ms >= limit && (a->voice_index == 0 || late_a)) {
+				late++;
+				if (a->voice_index == 0)
+					late_a++;
+			}
+			if (a->kind == DMR_BURST_TERMINATOR_LC)
+				term = ms;
+		}
+		printf("# TOT %s: %u extra voice bursts (%u A), terminator at %u ms, tx_error=%u\n",
+		       cases[j].name, late, late_a, term, V()->tx_error);
+		CHECK(late == 0 && term == cases[j].term_ms && V()->tx_error == DMR_TX_ERR_TIMEOUT);
+		CHECK(V()->phase == (cases[j].release_ms ? DMR_CALL_PHASE_IDLE : DMR_CALL_PHASE_TX_DENIED));
+		CHECK(sim.underflows == 0);
+		mk_lc(lc, 0, TG_TALK, OWN_ID);
+		check_tx_burst_sequence(0, lc, &v);
+		dmr_call_ptt(false);
+		run_ms(20);
+	}
+}
+
 // The reverse channel's cease (ETSI TS 102 361-4 6.4.15.2): heard twice within DMR_CALL_RC_CONFIRM_MS while our
 // voice goes out, the over ends after burst F with a terminator and PTT must be released. One alone, a bad CRC, a
 // power command or two too far apart don't stop it
@@ -1762,6 +1822,91 @@ static void test_rmo_drop_under_over(void)
 	CHECK(sim.tx_listens == 0 && rpt_drops() == d0 && sim.tx_aborts == 0 && V()->phase == DMR_CALL_PHASE_TX_VOICE);
 	dmr_call_ptt(false);
 	run_ms(600);
+}
+
+// The time-out through a repeater (RadioFoundry #1550 ab08369b): an aligned start holds the first voice burst for real
+// slot timing, then the over is cut at the boundary like a direct one; a time-out during the wake-up is a time-out,
+// and a drop after it wakes nothing
+static void test_tx_timeout_rmo(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint32_t ptt_slot;
+	unsigned hdr = 0, first_a = 0, term = 0, late = 0;
+
+	// (a) Aligned to the repeater, the modem holding slot numbers: no gap after the headers, no underflow
+	c.rmo = true;
+	c.tot_s = 2;
+	setup(&c);
+	sim.repeater = true;
+	sim.align_needs_repeater = true;
+	sim.held_slot_numbers = true;
+	run_ms(180);
+	CHECK(V()->repeater_up);
+	ptt_slot = sim.slot;
+	dmr_call_ptt(true);
+	run_ms(3500);
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+		unsigned ms = (a->slot - ptt_slot) * 30;
+
+		if (a->kind == DMR_BURST_VOICE_LC_HEADER)
+			hdr = i;
+		if (a->kind == DMR_BURST_VOICE && a->voice_index == 0 && !first_a)
+			first_a = i;
+		if (a->kind == DMR_BURST_VOICE && a->voice_index == 0 && ms >= c.tot_s * 1000u)
+			late++;
+		if (a->kind == DMR_BURST_TERMINATOR_LC)
+			term = ms;
+	}
+	printf("# TOT rmo: first A %u after header %u (slots %u), terminator at %u ms, late %u, underflows %u, err %u\n",
+	       first_a, hdr, first_a ? sim.air[first_a].slot - sim.air[hdr].slot : 0, term, late, sim.underflows,
+	       V()->tx_error);
+	CHECK(first_a == hdr + 1 && sim.air[first_a].slot - sim.air[hdr].slot == 2 && sim.underflows == 0);
+	CHECK(late == 0 && term == 2040);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT);
+	for (unsigned i = 1; i < sim.air_count; i++)
+		if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC)
+			CHECK(sim.air[i - 1].kind == DMR_BURST_VOICE && sim.air[i - 1].voice_index == 5);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// (c) No repeater: the time-out comes during the wake-up
+	c = base_cfg();
+	c.rmo = true;
+	c.tot_s = 1;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(2500);
+	printf("# TOT wake: phase %u err %u csbks %u\n", V()->phase, V()->tx_error, csbks_on_air());
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT && csbks_on_air() == 2);
+	CHECK(air_of(DMR_BURST_VOICE_LC_HEADER) == 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// A drop that ends the over after the time-out: no wake-up follows
+	c = base_cfg();
+	c.rmo = true;
+	c.ts = 2;
+	c.tot_s = 1;
+	dmr_call_set_tx_listen(true);
+	setup(&c);
+	sim.held_slot_numbers = true;
+	sim.listen_bursts = true;
+	sim.repeater = true;
+	sim.wake_repeater_on_csbk = true;
+	run_ms(180);
+	unsigned d0 = rpt_drops();
+	dmr_call_ptt(true);
+	run_ms(750);
+	sim.repeater = false;
+	run_ms(2000);
+	printf("# TOT drop: drops %u csbks %u err %u phase %u aborts %u\n", rpt_drops() - d0, csbks_on_air(),
+	       V()->tx_error, V()->phase, sim.tx_aborts);
+	CHECK(rpt_drops() == d0 + 1 && csbks_on_air() == 0 && sim.tx_aborts == 0);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT);
+	dmr_call_ptt(false);
+	run_ms(600);
+	dmr_call_set_tx_listen(false);
 }
 
 // Only BS bursts of our own color code are the repeater's evidence during an over (own_bs). Our repeater heard between
@@ -3662,6 +3807,42 @@ static void test_crypt_tx(void)
 	for (unsigned k = 0; k < sim.air_count; k++)
 		CHECK(sim.air[k].kind != DMR_BURST_VOICE && sim.air[k].kind != DMR_BURST_VOICE_LC_HEADER);
 }
+
+// (b) An encrypted over reaching the time-out: both PI headers before its voice, and the cut at the boundary (the last
+// superframe, started before the time-out, ends with F at 2070 ms; its terminator follows)
+static void test_tx_timeout_crypt(void)
+{
+	dmr_call_config_t c = base_cfg();
+	unsigned pi = 0, late = 0, term = 0;
+
+	c.crypt = crypt_hook;
+	c.crypt_mi = crypt_mi;
+	c.tx_crypt_alg = 0x25;
+	c.tx_crypt_key_id = 5;
+	c.tx_fid = 0x10;
+	c.tx_svc = DMR_SVC_PRIVACY;
+	c.tot_s = 2;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(3500);
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+		unsigned ms = a->slot * 30;
+
+		pi += a->kind == DMR_BURST_PI_HEADER;
+		if (a->kind == DMR_BURST_VOICE && a->voice_index == 0 && ms >= 2000u)
+			late++;
+		if (a->kind == DMR_BURST_TERMINATOR_LC) {
+			term = ms;
+			CHECK(i > 0 && sim.air[i - 1].kind == DMR_BURST_VOICE && sim.air[i - 1].voice_index == 5);
+		}
+	}
+	printf("# TOT crypt: PI headers %u, terminator at %u ms, late %u, err %u\n", pi, term, late, V()->tx_error);
+	CHECK(pi == DMR_CALL_TX_PI_HEADERS && late == 0 && term == 2130);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT && sim.underflows == 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+}
 #endif
 
 static void test_pi_header_and_emergency(void)
@@ -4538,6 +4719,7 @@ int main(void)
 	test_tx_tail_hold();
 	test_tx_permit_hold();
 	test_tx_timeout_and_starve();
+	test_tx_timeout_boundary();
 	test_tx_rc_cease();
 	test_tx_refused();
 	test_tx_done_wake();
@@ -4552,6 +4734,7 @@ int main(void)
 	test_rmo_drop_before_first_burst();
 	test_rmo_drop_under_over();
 	test_rmo_own_bs_long_over();
+	test_tx_timeout_rmo();
 	test_rmo_listen_gaps();
 	test_rmo_monitor_wakeup();
 	test_rmo_data_after_listened_over();
@@ -4588,6 +4771,7 @@ int main(void)
 #if CONFIG_DMR_AES
 	test_crypt_hook();
 	test_crypt_tx();
+	test_tx_timeout_crypt();
 #endif
 	test_private_calls();
 	test_basic_privacy();
