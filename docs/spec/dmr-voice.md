@@ -64,12 +64,13 @@ PTT sends to, in order:
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
 The call is unit to unit (FLCO 3) for a private target, else group (FLCO 0).
-Choosing, clearing, or calling back a talk target is refused while transmitting, so the target in the voice LC stays
-fixed for the whole over. Release PTT before choosing the target for the next over. A permanent target save
+Choosing, clearing, or calling back a talk target, and cancelling the reply window (`RREQ_REPLY_CANCEL`), are refused
+while transmitting, so the target in the voice LC stays fixed for the whole over. Release PTT before choosing the target for the next over. A permanent target save
 (`ui_svc_save_talk_target`) is refused during a transmission, before any codeplug write, so the channel never
 disagrees with the target in use. A basic privacy change (`RREQ_DMR_PRIVACY`) during a transmission is held
 (`privacy_pending`) and applied when the transmission ends: the LC of an over is fixed at its start, and the voice
-must stay clear or keep its key to the end. A settings save in the meantime stores the held value.
+must stay clear or keep its key to the end. An over that ends refused (the time-out, a repeater drop) applies it when
+PTT is let go, or at a channel change before that; the next key-up always goes out with it. A settings save in the meantime stores the held value.
 
 During a group call that PTT doesn't answer (not an all call, and not the talk target's talkgroup: a listen list
 talkgroup, one heard with digital monitor, or one not played, whose "Other TG: not played" line takes the talkgroup
